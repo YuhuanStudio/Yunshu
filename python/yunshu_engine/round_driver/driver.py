@@ -2001,10 +2001,13 @@ class RoundDriver:
             self.ahead_steps += 1
         if tok is None:
             tok = self._lone_draw(row, mx.array([row.pending], dtype=mx.int32))
-            mx.async_eval(tok, *self.batch.arrays())
+            mx.async_eval(tok)
         if row.generated + 2 <= row.req.max_tokens:
             row.ahead = self._lone_draw(row, tok.astype(mx.int32))
-            mx.async_eval(row.ahead, *self.batch.arrays())
+            # the token only: every layer's cache write is an ancestor of it, and listing the cache arrays as
+            # outputs keeps their old buffers alive, so the next step's in-place write copies the whole cache
+            # (-12% decode at 8K on Qwen2.5-3B, growing with context)
+            mx.async_eval(row.ahead)
         gpu_window.mark("plain.readback")
         toks = tok.tolist()  # waits for the step
         events: list[Event] = []

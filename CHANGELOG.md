@@ -44,6 +44,8 @@ patch release collects them.
 
 ### Added
 
+- A lone pipelined row on the generic layer queues its next step by the token alone, so the next step's KV
+  write stays in place instead of copying the whole cache (Qwen2.5-3B, 8K: 159 → 182 tok/s, growing with context).
 - Qwen3.5 MoE checkpoints with an MTP head (`qwen3_5_moe`) load it and draft with it on the round driver; draft off is unchanged (identity and KLD equal to the previous release).
 - `yunshu prepare <model>`: one-time repack of Flash-Next's PLE table for faster cold starts (cold TTFT -22..-26% at 1K, -5..-9% at 8K, lossless). It checks free disk first, shows progress and an ETA, skips a finished pack, rebuilds a partial one and `--remove` undoes it. `YUNSHU_PLE_STORAGE` now defaults to `auto`: the prepared copy is used when it matches the checkpoint, `ssd` otherwise (`ssd` forces the repack off); the load log names the storage and why and hints at `yunshu prepare` once. The console's model page has a "Prepare (faster cold start)" action with a prepared badge, progress, cancel and remove (`GET|POST|DELETE /v1/yunshu/models/{id}/prepare`).
 - `/v1/yunshu/status` and `/v1/yunshu/requests/recent` report `dropped`: finished-request rows pushed out of the full 512-row console ring (the oldest row goes first).

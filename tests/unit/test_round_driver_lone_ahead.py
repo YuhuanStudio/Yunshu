@@ -173,3 +173,21 @@ def test_finish_with_ahead_keeps_the_extra_position(monkeypatch):
         _run(d, row, 5)
         assert row.finished and row.ahead is None
         assert d.batch.cache[0].trimmed == 0
+
+
+def test_lone_step_evaluates_the_token_only(monkeypatch):
+    """The queued step's outputs are the token alone: listing the cache arrays as outputs keeps their previous
+    buffers referenced, so the next step's in-place KV write would copy the whole cache."""
+    from yunshu_engine.round_driver import driver as dm
+
+    d, _ = _lone(monkeypatch, trimmable=False)
+    cache_arrays = [object(), object()]
+    d.batch.arrays = lambda: cache_arrays
+    seen: list = []
+    monkeypatch.setattr(dm.mx, "async_eval", lambda *a: seen.append(a))
+    d._decode_step_lone()  # first step: draws a token and queues the next one
+    d._decode_step_lone()  # second step: only the next one is queued
+    assert len(seen) == 3
+    for outputs in seen:
+        assert len(outputs) == 1
+        assert not any(a is c for a in outputs for c in cache_arrays)
