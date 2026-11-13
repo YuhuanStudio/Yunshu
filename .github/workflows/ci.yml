@@ -29,7 +29,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PYTHON_VERSION: "3.13"
+  # Default interpreter (lint/typecheck/build); the macOS unit job also runs 3.13, the floor of requires-python.
+  PYTHON_VERSION: "3.14"
   # Keep in sync with the ruff pin in pyproject's dev group / uv.lock so Linux CI
   # matches `just lint` / `just format` locally on macOS.
   RUFF_VERSION: "0.17.0"
@@ -169,10 +170,14 @@ jobs:
   # publish a release or trigger it manually from the Actions tab. Day-to-day,
   # verify locally with `just test`.
   test-unit:
-    name: Unit Tests (macOS)
+    name: Unit Tests (macOS, py${{ matrix.python }})
     if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
     needs: lint
     runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
 
@@ -183,10 +188,10 @@ jobs:
           cache-dependency-glob: "uv.lock"
 
       - name: Set up Python
-        run: uv python install ${{ env.PYTHON_VERSION }}
+        run: uv python install ${{ matrix.python }}
 
       - name: Install dependencies (core + dev only — e2e needs models)
-        run: uv sync --dev --extra vision --extra compression
+        run: uv sync --python ${{ matrix.python }} --dev --extra vision --extra compression
 
       - name: Run unit tests
         run: uv run pytest tests/unit -q --tb=short -n auto --dist loadfile -m "not serial" && uv run pytest tests/unit -q --tb=short -m serial

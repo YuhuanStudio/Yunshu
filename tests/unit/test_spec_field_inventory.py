@@ -49,6 +49,7 @@ ACCEPTED_IGNORED = {
     "responses": {
         "access_programs": HOSTED,
         "moderation": HOSTED,
+        "image": "request-level image options (openai 3.50) for the hosted image_generation tool; none apply locally",
         "prompt": "stored prompt templates live on the hosted platform; KNOWN GAP",
     },
     "messages": {

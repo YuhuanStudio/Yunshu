@@ -188,13 +188,13 @@ def render_notes(
     )
     instructions = f"""### Install / upgrade
 
-macOS with Apple Silicon and Python 3.13+. Choose your package manager:
+macOS with Apple Silicon and Python 3.13+ (3.14 recommended). Choose your package manager:
 
 ```bash
 # pip: run inside a virtual environment
 python -m pip install --upgrade "yunshu[vision]=={version}"
 # uv: install or replace the isolated CLI tool
-uv tool install --upgrade --python 3.13 "yunshu[vision]=={version}"
+uv tool install --upgrade --python 3.14 "yunshu[vision]=={version}"
 {brew}yunshu --version
 yunshu doctor
 ```

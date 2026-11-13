@@ -6,7 +6,7 @@ working dev loop. Read [AGENTS.md](AGENTS.md) for the architectural scope and se
 ## Prerequisites
 
 - macOS with Apple Silicon (M-series) — Yunshu requires macOS and a native arm64 Python.
-- Python 3.13+
+- Python 3.13+ (the dev environment uses 3.14: `just setup` runs `uv sync --python 3.14`, and CI tests both 3.13 and 3.14)
 - [uv](https://github.com/astral-sh/uv) package manager
 - [just](https://github.com/casey/just) command runner (`brew install just`)
 
@@ -18,7 +18,7 @@ cd Yunshu
 just setup
 ```
 
-This runs `uv sync --all-extras --dev`. For a lighter
+This runs `uv sync --python 3.14 --all-extras --dev`. For a lighter
 checkout, pick just the extras you need instead of `--all-extras`:
 
 ```bash
@@ -84,7 +84,7 @@ Open a PR against `main`. Include:
 
 ## Code style
 
-- **Python:** ruff-formatted, 88-char line, Python 3.13+. `just lint` is authoritative.
+- **Python:** ruff-formatted, 88-char line, Python 3.13+ (develop on 3.14). `just lint` is authoritative.
 - Comments explain the **why** (hidden constraint, subtle invariant, workaround), not the what.
 
 ## License
@@ -114,7 +114,7 @@ Triage uses the [label vocabulary](.github/LABELS.md).
 ## Local CI and shared GPU verification
 
 `scripts/dev/ci-local <commit-sha>` reproduces release build-and-check in a clean
-Python 3.13 checkout: lint/format/mypy, frontend type/tests/build and YunUI checks, sandboxed unit tests, package build, twine validation
+Python 3.14 checkout: lint/format/mypy, frontend type/tests/build and YunUI checks, sandboxed unit tests, package build, twine validation
 and wheel-install smoke. It is CPU only. Use `nice -n 15` for heavy test/build
 commands on a shared benchmark Mac. The user docs live in the console (`frontend/docs/`);
 `docs/*.md` stay the GitHub-facing reference. Focused public-doc checks are:

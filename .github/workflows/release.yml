@@ -56,7 +56,7 @@ jobs:
 
       - name: Lint and unit tests
         run: |
-          uv python install 3.13
+          uv python install 3.14
           uv sync --dev --extra vision --extra compression
           uv run ruff check python/ tests/
           uv run ruff format --check python/ tests/
@@ -100,7 +100,7 @@ jobs:
 
       - name: Install the wheel into a clean tool env and run doctor
         run: |
-          uv tool install --python 3.13 "$(ls dist/yunshu-*.whl)"
+          uv tool install --python 3.14 "$(ls dist/yunshu-*.whl)"
           yunshu --version
           yunshu doctor --port 18999 || true  # Metal may be missing on a VM runner
 

@@ -41,11 +41,11 @@ TAG="$(git describe --tags --exact-match 2>/dev/null || true)"
 if [ -n "$TAG" ]; then
   grep -q "^## \[${TAG#v}\]" CHANGELOG.md || { echo "ci-local: CHANGELOG has no [${TAG#v}] section"; exit 1; }
 fi
-uv python install 3.13 >/dev/null
-UV_PROJECT_ENVIRONMENT="$WORK/.venv" uv sync -q --python 3.13 --dev --extra vision --extra compression
-uv run --python 3.13 ruff check python/ tests/
-uv run --python 3.13 ruff format --check python/ tests/
-uv run --python 3.13 python scripts/dev/mypy_gate.py
+uv python install 3.14 >/dev/null
+UV_PROJECT_ENVIRONMENT="$WORK/.venv" uv sync -q --python 3.14 --dev --extra vision --extra compression
+uv run --python 3.14 ruff check python/ tests/
+uv run --python 3.14 ruff format --check python/ tests/
+uv run --python 3.14 python scripts/dev/mypy_gate.py
 if [ "$STAGE" != gpu ]; then
 (cd frontend && pnpm install --frozen-lockfile && pnpm exec tsc --noEmit && pnpm test && pnpm build && pnpm exec yunui doctor --strict && pnpm exec yunui audit --strict)
 fi
@@ -154,7 +154,7 @@ with tarfile.open(glob.glob("dist/*.tar.gz")[0]) as source:
     assert any(name.endswith("python/yunshu_gateway/console_static/index.html") for name in source.getnames())
 PYCODE
 uvx -q twine check dist/*
-UV_TOOL_DIR="$WORK/tools" UV_TOOL_BIN_DIR="$WORK/bin" uv tool install --python 3.13 "$(ls dist/yunshu-*.whl)"
+UV_TOOL_DIR="$WORK/tools" UV_TOOL_BIN_DIR="$WORK/bin" uv tool install --python 3.14 "$(ls dist/yunshu-*.whl)"
 "$WORK/bin/yunshu" --version
 # A passing run's ~13 GB checkout + venv is not needed again (a failing one stays for debugging);
 # YUNSHU_CI_KEEP=1 keeps it.

@@ -104,8 +104,8 @@ fi
 section "Installing Python dependencies"
 
 if command -v uv &>/dev/null; then
-    info "Running: uv sync --all-extras --dev"
-    if uv sync --all-extras --dev; then
+    info "Running: uv sync --python 3.14 --all-extras --dev"
+    if uv sync --python 3.14 --all-extras --dev; then
         pass "Python dependencies installed"
     else
         fail "uv sync failed. Check pyproject.toml and network."

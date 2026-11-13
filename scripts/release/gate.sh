@@ -43,7 +43,7 @@ BA=$GATE_ROOT/bin-all/yunshu               # yunshu[all]: audio, omni, generatio
 export UV_CACHE_DIR=$GATE_ROOT/uv-cache UV_PYTHON_INSTALL_DIR=$GATE_ROOT/uv-python
 YENV=(env HOME=$GH HF_HOME=$GH/hf HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
       YUNSHU_MODELS_DIR=$MODELS_DIR)
-CLIENT=(uv run --no-project --quiet --python 3.13 --with openai --with anthropic
+CLIENT=(uv run --no-project --quiet --python 3.14 --with openai --with anthropic
         --with httpx --with pillow python $ROOT/scripts/release/gate_checks.py
         --results $RESULTS)
 
@@ -123,7 +123,7 @@ if has install; then
   WHEEL=$(ls $GATE_ROOT/dist/*.whl 2>/dev/null | head -1)
   for flavor in vision all; do
     if [ -n "$WHEEL" ] && UV_TOOL_DIR=$GATE_ROOT/tool-$flavor UV_TOOL_BIN_DIR=$GATE_ROOT/bin-$flavor \
-        uv tool install --python 3.13 "yunshu[$flavor] @ $WHEEL" > $OUT/install-$flavor.log 2>&1; then
+        uv tool install --python 3.14 "yunshu[$flavor] @ $WHEEL" > $OUT/install-$flavor.log 2>&1; then
       rec install.uv_tool_$flavor PASS "$GATE_ROOT/bin-$flavor/yunshu"
     else rec install.uv_tool_$flavor FAIL "uv tool install failed (install-$flavor.log)"; fi
   done

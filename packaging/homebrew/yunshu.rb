@@ -21,10 +21,10 @@ class Yunshu < Formula
 
   depends_on arch: :arm64
   depends_on macos: :sonoma
-  depends_on "python@3.13"
+  depends_on "python@3.14"
 
   def install
-    system "python3.13", "-m", "venv", libexec
+    system "python3.14", "-m", "venv", libexec
     # The vision extra (mlx-vlm) is what the Qwen3.5 / 3.6 / 3.8 family and
     # every VLM need; the other extras stay opt-in via pip in libexec.
     system libexec/"bin/pip", "install", "#{buildpath}[vision]"

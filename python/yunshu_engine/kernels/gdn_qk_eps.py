@@ -39,7 +39,7 @@ def install_lossless_default() -> bool:
     from importlib.metadata import PackageNotFoundError, version
 
     try:
-        reviewed = version("mlx-vlm") in ("0.7.10", "0.7.11", "0.7.12")
+        reviewed = version("mlx-vlm") in ("0.7.10", "0.7.11", "0.7.12", "0.8.0")
     except PackageNotFoundError:
         return False
     if not reviewed:

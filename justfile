@@ -8,8 +8,9 @@ default:
 
 # ── Setup ──
 
+# The dev interpreter is Python 3.14 (requires-python stays >=3.13; CI also tests 3.13).
 setup:
-    uv sync --all-extras --dev
+    uv sync --python 3.14 --all-extras --dev
 
 # ── Build ──
 # No build step for kernels: the Metal kernels in python/yunshu_engine/kernels/ are
@@ -18,7 +19,7 @@ setup:
 build: build-python
 
 build-python:
-    uv sync
+    uv sync --python 3.14
 
 
 # ── Test ──
