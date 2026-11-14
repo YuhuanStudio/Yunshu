@@ -1539,8 +1539,10 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
                 why = "cancelled"
             elif now > deadline:
                 why = "timeout"
-            elif now - pauser.total(now) - last_growth > job.get("stall_s", STALL_S):
+            elif _stalled(job, now - pauser.total(now) - last_growth):
                 why = "stalled"
+                log.write(_stall_note(job) + "\n")
+                log.flush()
             if why:
                 if why == "timeout" and _lane_short(job):
                     log.write(
@@ -1663,6 +1665,16 @@ def _alive(pid: int | None) -> bool:
     return True
 
 
+def _stalled(job: dict, quiet_s: float) -> bool:
+    """True when the job's log has not grown for its stall limit (stall_s <= 0 disables)."""
+    limit = job.get("stall_s", STALL_S)
+    return bool(limit) and limit > 0 and quiet_s > limit
+
+
+def _stall_note(job: dict) -> str:
+    return f"\ngpuq: stalled: no output for {job.get('stall_s', STALL_S) / 60:g} min"
+
+
 def _adopt(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     gate = gate or ServingGate()
     pid = job.get("pid")
@@ -1686,6 +1698,8 @@ def _adopt(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     monitor.record("adopt")
     why = None
     sigint_at = None
+    log_path = LOGS / f"{job['id']}.log"
+    last_size, last_growth = -1, _now()
     while _alive(pid):
         now = _now()
         if gate.enabled:
@@ -1701,8 +1715,18 @@ def _adopt(job: dict, path: Path, gate: ServingGate | None = None) -> None:
         deadline = (
             job.get("started", now) + job.get("timeout_s", 1200) + pauser.total(now)
         )
-        if not why and (cancelled or (now > deadline and not pauser.paused)):
-            why = "cancelled" if cancelled else "timeout"
+        try:
+            size = log_path.stat().st_size
+        except OSError:
+            size = 0
+        if size != last_size or pauser.paused:
+            last_size, last_growth = size, now
+        stalled = not why and _stalled(job, now - last_growth)
+        if stalled:
+            with open(log_path, "a") as lg:
+                lg.write(_stall_note(job) + "\n")
+        if not why and (cancelled or stalled or (now > deadline and not pauser.paused)):
+            why = "cancelled" if cancelled else "stalled" if stalled else "timeout"
             sigint_at = now
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(pid, signal.SIGINT)
@@ -1932,7 +1956,9 @@ def restart(max_wait_s: float = 4 * 3600) -> int:
             busy = [
                 j["id"]
                 for j in _jobs()
-                if j["state"] == "running" and not j.get("paused")
+                if j["state"] == "running"
+                and not j.get("paused")
+                and _alive(j.get("pid"))
             ]
             if not busy:
                 break
@@ -2242,6 +2268,8 @@ def status() -> None:
     ]
     daemon_up = _daemon_running()
     print(f"daemon: {'up' if daemon_up else 'down'}")
+    if not daemon_up:
+        print("daemon is down: run `gpuq restart` (or submit a job) to start it")
     if _draining():
         print("draining: a restart waits for the running job; nothing new starts")
     idle = _read(ROOT / "m3-idle.json") if (ROOT / "m3-idle.json").exists() else {}
@@ -2354,9 +2382,11 @@ def main() -> int:
         )
         p.add_argument(
             "--stall",
+            "--stall-min",
+            dest="stall",
             type=float,
             default=STALL_S / 60,
-            help="minutes without log output before stopping (default 10)",
+            help="minutes without log output before the job is killed as stalled (default 10; 0 disables)",
         )
         p.add_argument(
             "--serving-ok",
