@@ -24,6 +24,7 @@ from typing import Any, cast
 
 import mlx.core as mx
 
+from ..blocks import attn_chain
 from .batch import KVPlan, Slots, attend
 
 
@@ -82,14 +83,13 @@ class MTPHead:
             parts, s = [], 0
             for b, (cache, n) in enumerate(zip(caches, lengths, strict=True)):
                 pos = None if positions is None else positions[b]
-                queries, keys, values, gate, _ = at._prepare_projected_qkv(
+                queries, keys, values, gate, _ = attn_chain.prepare_qkv(
+                    at,
                     q[:, s : s + n],
                     k[:, s : s + n],
                     v[:, s : s + n],
                     cache[li],
                     None if pos is None else pos[:, None, :],
-                    None,
-                    None,
                 )
                 out = mx.fast.scaled_dot_product_attention(
                     queries,
@@ -98,9 +98,7 @@ class MTPHead:
                     scale=at.scale,
                     mask="causal" if n > 1 else None,
                 )
-                parts.append(
-                    out.transpose(0, 2, 1, 3).reshape(1, n, -1) * mx.sigmoid(gate)
-                )
+                parts.append(attn_chain.gated_output(out, gate))
                 s += n
             r = at.o_proj(mx.concatenate(parts, axis=1))
             hh = x + r

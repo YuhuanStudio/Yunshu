@@ -40,6 +40,7 @@ from typing import Any, cast
 import mlx.core as mx
 
 from . import gpu_window
+from .blocks import attn_chain
 from .blocks import kv as ragged_kv
 from .kernels import ragged_attention as ra
 from .kernels.omlx import qwen35_gdn_prework as gp
@@ -1264,6 +1265,20 @@ def _tick(name: str, arrays, t0: float) -> float:
     return now
 
 
+def window_positions(shape: TreeShape, base) -> mx.array:
+    """The mRoPE position ids ``[3, 1, W]`` of the window, materialized once per forward.
+
+    A broadcast view is not row-contiguous, so every fused rope launch of every attention layer copied it
+    again (one extra dispatch each); the copy happens once here."""
+    w = shape.width
+    if shape.dynamic:
+        pos = mx.broadcast_to((base + shape.depth_array())[None, None], (3, 1, w))
+        return mx.contiguous(pos)
+    return mx.array([[[base + d for d in shape.depths]]] * 3, dtype=mx.int32).reshape(
+        3, 1, w
+    )
+
+
 def _tree_forward(
     lm,
     tokens: mx.array,
@@ -1290,12 +1305,7 @@ def _tree_forward(
     if n0 is None:
         raise ValueError("tree verify needs the single-row lane cache")
     base = n0 + (_rope_delta(lm) if rope_delta is None else int(rope_delta))
-    if shape.dynamic:
-        pos = mx.broadcast_to((base + shape.depth_array())[None, None], (3, 1, w))
-    else:
-        pos = mx.array(
-            [[[base + d for d in shape.depths]]] * 3, dtype=mx.int32
-        ).reshape(3, 1, w)
+    pos = window_positions(shape, base)
     rc = RoundContext(shape, n0)
     h = model.embed_tokens(tokens)
     res = TreeResult(shape=shape, n0=n0, hidden=h)
@@ -1320,17 +1330,15 @@ def _tree_forward(
         else:
             at = layer.self_attn
             q, k, v = verifier._linears((at.q_proj, at.k_proj, at.v_proj), normed)
-            queries, _k, _v, gate, _ = at._prepare_projected_qkv(
-                q, k, v, c, pos, None, None
-            )
+            queries, _k, _v, gate, _ = attn_chain.prepare_qkv(at, q, k, v, c, pos)
             if prof:
                 # projections + RoPE + KV append, then the tree attention over the KV alone
                 t0 = _tick("attention_proj_ms", (queries, gate), t0)
             out = tree_attention(queries, c, at.scale, shape, n0, rc)
             if prof:
                 t0 = _tick("attention_kv_ms", out, t0)
-            out = out.transpose(0, 2, 1, 3).reshape(1, w, -1)
-            r = verifier._linear(at.o_proj, out * mx.sigmoid(gate))
+            out = attn_chain.gated_output(out, gate, consumer=at.o_proj)
+            r = verifier._linear(at.o_proj, out)
             rec = ("kv",)
             if prof:
                 t0 = _tick("attention_ms", r, t0)

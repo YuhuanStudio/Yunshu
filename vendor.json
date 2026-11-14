@@ -1000,6 +1000,22 @@
         "Diagnostic only: call installed qmm_t_impl with T partial output and the prior axis-0 sum; restrict to captured BF16 M15/K5120/N5-or-8 affine-q4/group64 geometry. No serving hook or default arithmetic changes."
       ],
       "why": "Test whether old split-K partial staging exactly reproduces fixed-input MLX0.32.3 readouts before any end-to-end experiment."
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/blocks/attn_chain.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "upstream_paths": [
+        "mlx_vlm/models/rope_utils.py",
+        "mlx_vlm/models/qwen3_5/language.py"
+      ],
+      "commit": "v0.7.12",
+      "license": "MIT",
+      "local_changes": [
+        "q-norm + k-norm + MRoPE in one launch reading the projection outputs and writing [B,H,L,D] (rope lines are _mrope_apply_kernel's own; RMSNorm square sums follow MLX's single-row rms kernel order), gate left in the q projection output; epilogue = transpose + sigmoid(gate) multiply + lane group sums in one launch, sigmoid expression probed against mx.sigmoid over all bf16 encodings"
+      ],
+      "why": "attention prologue (about twelve dependent dispatches) and epilogue (three) on the verify/decode chain as one launch each, selected by structure"
     }
   ],
   "inspired": [
@@ -1029,7 +1045,8 @@
       "license": "MIT",
       "local_changes": [
         "bounded one-dispatch best-first GPU proposal search and integer ancestry plan",
-        "original last-use row order and state-slot liveness; preserve original proposal-rank statistics"
+        "original last-use row order and state-slot liveness; preserve original proposal-rank statistics",
+        "plan_tree: best-first search, last-use reorder, ancestry tables and state-slot schedule in one dispatch (same integer outputs as the separate kernels)"
       ],
       "reviewed_commit": "f8fe17d24629aedabf90bbf78279dd776e6d62e7",
       "reviewed_date": "2026-10-08",
@@ -1860,6 +1877,20 @@
       "local_changes": [
         "Copy-island proposal adapter follows the upstream DFlash draft/readout contract; the retired stock-loop installer is removed and shared helpers remain."
       ]
+    },
+    {
+      "kind": "inspired",
+      "path": "python/yunshu_engine/kernels/swiglu_xsum.py",
+      "repo": "https://github.com/ashhart/TensorFold",
+      "clone": "reference/TensorFold",
+      "upstream_paths": [
+        "src/tensorfold/kernels/qwen/dense/v1/lane_qmm.py"
+      ],
+      "commit": "34bae79a",
+      "license": "MIT",
+      "local_changes": [
+        "own kernel: SwiGLU and the lane down projection's group sums in one launch (the idea of TensorFold's q27_mlp_xs); sums keep lane_qmm's xsum order, activation arithmetic probed bit-equal against mlx-vlm swiglu"
+      ]
     }
   ],
   "patches": [
@@ -2164,7 +2195,6 @@
       "installed_version": "0.7.12",
       "reviewed_date": "2026-11-07",
       "review_reason": "upstream packed kernel ADOPTED 2026-11-11 (w11_upstream): on M5 Max it is bitwise equal to the step kernel for T=2..4096, token-chained, batch-row and split invariant (probe lead/probe/upstreamgdn/gdn_packed_identity.py, 2x faster than step). gdn_prefill.install no longer nulls gd._gated_delta_kernel_packed; split-invariant prefill still uses mx.fast chunked (different bits, kept). Pinned by tests/unit/test_gdn_packed_probe.py."
-
     },
     {
       "kind": "patches",

@@ -34,6 +34,7 @@ import mlx.core as mx
 import numpy as np
 
 from .. import tree_verify as tv
+from ..blocks import attn_chain
 from ..blocks.kv import _scatter_rows
 from ..blocks.mlp import block_for
 from ..kernels import ragged_attention as ra
@@ -289,8 +290,8 @@ def attend(
         q, k, v = at.q_proj(xn), at.k_proj(xn), at.v_proj(xn)
     if pack is not None:
         q, k, v = pack.pad(q), pack.pad(k), pack.pad(v)
-    queries, keys, values, gate, _ = at._prepare_projected_qkv(
-        q, k, v, None, plan.positions, None, None
+    queries, keys, values, gate, _ = attn_chain.prepare_qkv(
+        at, q, k, v, None, plan.positions
     )
     B, H, T, D = (int(s) for s in queries.shape)
     HKV = int(keys.shape[1])
@@ -344,7 +345,7 @@ def attend(
             slots=plan.slot_ids,
             impl="tile" if tile else "auto",
         )
-    out = out.transpose(0, 2, 1, 3).reshape(B, T, -1) * mx.sigmoid(gate)
+    out = attn_chain.gated_output(out, gate)
     out = out if pack is None else pack.unpad(out)
     if verifier is not None:
         return cast(mx.array, verifier._linear(at.o_proj, out[None])[0])

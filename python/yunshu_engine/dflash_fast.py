@@ -432,7 +432,53 @@ class Verifier:
         result = grouped_linears(members, x)
         return self.original._linears(members, x) if result is None else result
 
+    def _swiglu_down(self, feed_forward, x):
+        """The dense MLP with SwiGLU and the down projection's group sums in one launch
+        (``kernels.swiglu_xsum``); None when the layer or call is not covered."""
+        from .blocks import linear as ll
+        from .kernels import swiglu_xsum
+        from .kernels.tensorfold import lane_qmm
+
+        gate_proj = getattr(feed_forward, "gate_proj", None)
+        up_proj = getattr(feed_forward, "up_proj", None)
+        down = getattr(feed_forward, "down_proj", None)
+        if (
+            not isinstance(down, ll.LaneLinear)
+            or not isinstance(gate_proj, ll.LaneLinear)
+            or not isinstance(up_proj, ll.LaneLinear)
+            or hasattr(feed_forward, "switch_mlp")
+            or x.ndim != 3
+            or x.dtype != mx.bfloat16
+            or down.group_size != 64
+            or not 0 < x.shape[0] * x.shape[1] <= lane_qmm.MAX_ROWS
+            or (ll.STOCK_ROWS and x.shape[0] * x.shape[1] > ll.STOCK_ROWS)
+            or down.input_dims != gate_proj.output_dims
+            or "bias" in down
+            or down.input_dims % 64
+            or not swiglu_xsum.available()
+        ):
+            return None
+        from .kernels import gdn_prefill
+
+        if gdn_prefill.split_enabled() and gdn_prefill.in_prefill():
+            return None
+        gate, up = self._linears((gate_proj, up_proj), x)
+        rows = int(gate.shape[0] * gate.shape[1])
+        n = int(gate.shape[-1])
+        fused = swiglu_xsum.swiglu_xsum(gate.reshape(rows, n), up.reshape(rows, n))
+        if fused is None:
+            return None
+        act2, xs = fused
+        act = act2.reshape(gate.shape)
+        swiglu_xsum.register(act, xs)
+        y = down._rows(act2, cache_input=act)
+        return y.reshape(*x.shape[:-1], down.output_dims)
+
     def _feed_forward(self, feed_forward, x):
+        if getattr(feed_forward, "down_proj", None) is not None:
+            out = self._swiglu_down(feed_forward, x)
+            if out is not None:
+                return out
         method = self.original._feed_forward
         if hasattr(method, "__func__"):
             return method.__func__(self, feed_forward, x)

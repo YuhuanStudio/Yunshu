@@ -28,6 +28,7 @@ from typing import Any
 import mlx.core as mx
 
 from . import tree_verify as tv
+from .blocks import attn_chain
 from .dflash_tree import walk
 from .spec_schedule import NodeBudget
 
@@ -68,9 +69,7 @@ def _forward_level(
         xn = layer.input_layernorm(h)
         at = layer.self_attn
         q, k, v = at.q_proj(xn), at.k_proj(xn), at.v_proj(xn)
-        queries, keys, values, gate, _ = at._prepare_projected_qkv(
-            q, k, v, None, pos, None, None
-        )
+        queries, keys, values, gate, _ = attn_chain.prepare_qkv(at, q, k, v, None, pos)
         parts_k = [cache.keys[..., :n_prefix, :]]
         parts_v = [cache.values[..., :n_prefix, :]]
         if tree_kv[li] is not None:
@@ -83,7 +82,7 @@ def _forward_level(
         out = mx.fast.scaled_dot_product_attention(
             queries, all_k, all_v, scale=at.scale, mask=mask
         )
-        out = out.transpose(0, 2, 1, 3).reshape(1, count, -1) * mx.sigmoid(gate)
+        out = attn_chain.gated_output(out, gate)
         hh = h + at.o_proj(out)
         h = hh + layer.mlp(layer.post_attention_layernorm(hh))
         tree_kv[li] = (

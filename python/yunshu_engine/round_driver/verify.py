@@ -14,6 +14,7 @@ from typing import Any
 import mlx.core as mx
 
 from .. import tree_verify as tv
+from ..blocks import attn_chain
 from ..blocks.mlp import block_for
 
 # The packed verify's row limit. The lane's fast tree widened to 64 rows (copy rounds,
@@ -112,14 +113,13 @@ def forward(lm, windows: list[Window], capture_ids=(), *, verifier=None):
                 for b, (w, res, (s, e)) in enumerate(
                     zip(windows, results, offsets, strict=True)
                 ):
-                    queries, _, _, gate, _ = a._prepare_projected_qkv(
+                    queries, _, _, gate, _ = attn_chain.prepare_qkv(
+                        a,
                         q[:, s:e],
                         k[:, s:e],
                         v[:, s:e],
                         w.cache[i],
                         positions[b],
-                        None,
-                        None,
                     )
                     # Record immediately: a later mixer/submission failure must
                     # undo this append even before its output projection exists.
@@ -127,8 +127,7 @@ def forward(lm, windows: list[Window], capture_ids=(), *, verifier=None):
                     out = tv.tree_attention(
                         queries, w.cache[i], a.scale, w.shape, res.n0, contexts[b]
                     )
-                    out = out.transpose(0, 2, 1, 3).reshape(1, w.shape.width, -1)
-                    mixed.append(out * mx.sigmoid(gate))
+                    mixed.append(attn_chain.gated_output(out, gate))
                 r = verifier._linear(a.o_proj, mx.concatenate(mixed, axis=1))
             # The lane's fused add/RMS has the same arithmetic as these ops.
             h = h + r

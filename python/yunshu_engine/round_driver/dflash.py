@@ -27,7 +27,8 @@ from ..constrained_spec import masks_every_row
 from ..copy_drafter import CopyDrafter
 from ..dflash_context import context_window
 from ..dflash_fast import Verifier, pack_readback, prepare, unpack_readback
-from ..dflash_plan import FastShape, remap_landed, reorder, search_tree
+from ..dflash_plan import FastShape, remap_landed
+from ..dflash_plan import plan_tree as plan_window_tree
 from .allocate import dflash_room, fair_nodes
 from .decode_set import DecodeSet
 from .forward import logits
@@ -371,11 +372,10 @@ class DFlashBatch(DecodeSet):
             for b in live:
                 r = rows[b]
                 lat = ready[b]
-                toks, parents = search_tree(lat, nodes[b])
-                toks, parents, ranks = reorder(toks, parents)
+                toks, _, _, shape = plan_window_tree(lat, nodes[b], 15)
                 proposals[b] = (
                     mx.concatenate([mx.array([r.pending], dtype=mx.int32), toks])[None],
-                    FastShape(parents, 15, original_ranks=ranks),
+                    shape,
                 )
         for b, copied in copies.items():
             count = nodes[b]

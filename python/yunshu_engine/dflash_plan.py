@@ -88,7 +88,10 @@ class FastShape:
     is_chain = False
     fast_glue = True
 
-    def __init__(self, parents, max_depth, *, original_ranks=None, is_chain=False):
+    def __init__(
+        self, parents, max_depth, *, original_ranks=None, is_chain=False, tables=None
+    ):
+        """``tables`` = (depths, paths, conv, (reads, writes)) already built by ``plan_tree``."""
         self.original_ranks = original_ranks
         self.is_chain = is_chain
         self._slots = None
@@ -97,6 +100,9 @@ class FastShape:
         self.max_depth = int(max_depth)
         self._parents = parents.astype(mx.int32)
         self.depths = None
+        if tables is not None:
+            self._depth, self._paths, self._conv, self._slots = tables
+            return
         if _PATH_KERNEL is None:
             _PATH_KERNEL = mx.fast.metal_kernel(
                 name="yunshu_fast_tree_plan",
@@ -393,3 +399,193 @@ def walk_gpu(window, parents, target):
         output_shapes=[(width,), (1,), (1,)],
         output_dtypes=[mx.int32] * 3,
     )
+
+
+_PLAN_KERNEL = None
+
+_PLAN_SOURCE = """
+    uint lane=thread_index_in_simdgroup;
+    uint tid=thread_index_in_threadgroup;
+    uint candidate=tid / 32;
+    threadgroup float scores[K];
+    threadgroup float heap_score[4*N+4];
+    threadgroup int heap_parent[4*N+4],heap_depth[4*N+4],heap_cand[4*N+4];
+    threadgroup int count,depth,parent,previous_cand,previous_depth;
+    threadgroup float cumulative;
+    threadgroup int tk[N],pr[W],np[W];
+    if(tid==0){
+        count=0;depth=0;parent=0;previous_cand=-1;previous_depth=-1;cumulative=0.0f;
+        pr[0]=-1;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    for(int node=0;node<N;++node){
+        if(depth<D){
+            float dot=0.0f;
+            for(int r=int(lane);r<R;r+=32){
+                float p=previous_depth<0 ? anchor[r] : pred[(previous_depth*K+previous_cand)*R+r];
+                dot+=p*hproj[depth*R+r]*succ[(depth*K+candidate)*R+r];
+            }
+            dot=simd_sum(dot);
+            if(lane==0)scores[candidate]=(unary[depth*K+candidate]+0.6f*dot)/1.5f;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        if(tid==0){
+            if(depth<D){
+                float top=scores[0];
+                for(int k=1;k<K;++k)top=max(top,scores[k]);
+                float z=0.0f;
+                for(int k=0;k<K;++k)z+=exp(scores[k]-top);
+                float norm=top+log(z);
+                for(int child=0;child<4;++child){
+                    int best=0;
+                    for(int k=1;k<K;++k)if(scores[k]>scores[best])best=k;
+                    heap_score[count]=cumulative+min(scores[best]-norm,-0.0001f);
+                    heap_parent[count]=parent;heap_depth[count]=depth;heap_cand[count]=best;
+                    ++count;scores[best]=-INFINITY;
+                }
+            }
+            int best=0;
+            for(int j=1;j<count;++j)if(heap_score[j]>heap_score[best])best=j;
+            int d=heap_depth[best],k=heap_cand[best];
+            tk[node]=int(cands[d*K+k]);pr[node+1]=heap_parent[best];
+            cumulative=heap_score[best];previous_cand=k;previous_depth=d;depth=d+1;parent=node+1;
+            --count;
+            heap_score[best]=heap_score[count];heap_parent[best]=heap_parent[count];
+            heap_depth[best]=heap_depth[count];heap_cand[best]=heap_cand[count];
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    // topological reorder of the finished tree (one thread), as yunshu_gdn_last_use_order
+    if(tid==0){
+        int need[W], stack[W], mapping[W];
+        bool pushed[W];
+        for (int r=W-1; r>=0; --r) {
+            mapping[r]=-1; pushed[r]=false;
+            int last=-1;
+            for (int c=r+1; c<W; ++c) if (pr[c]==r) {
+                if (last<0 || need[c]>=need[last]) last=c;
+            }
+            int rank=last<0 ? 0 : max(1,need[last]);
+            for (int c=r+1; c<W; ++c)
+                if (pr[c]==r && c!=last) rank=max(rank,1+need[c]);
+            need[r]=rank;
+        }
+        int cnt=1; stack[0]=0;
+        for (int row=0; row<W; ++row) {
+            int old=stack[--cnt]; mapping[old]=row;
+            permutation[row]=old;
+            int newp=old==0 ? -1 : mapping[pr[old]];
+            new_parents[row]=newp; np[row]=newp;
+            if (row>0) new_tokens[row-1]=tk[old-1];
+            while (true) {
+                int best=-1;
+                for (int c=old+1; c<W; ++c) if (pr[c]==old && !pushed[c])
+                    if (best<0 || need[c]>=need[best]) best=c;
+                if (best<0) break;
+                pushed[best]=true; stack[cnt++]=best;
+            }
+        }
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    // ancestry tables, as yunshu_fast_tree_plan (one thread per window row)
+    if(tid<uint(W)){
+        uint row=tid;
+        int depthr=0,cur=int(row);
+        while(np[cur]>=0 && depthr<M-1){cur=np[cur];++depthr;}
+        depths[row]=depthr;
+        for(int j=0;j<M;++j)paths[row*M+j]=int(row);
+        cur=int(row);
+        for(int j=depthr;j>=0;--j){paths[row*M+j]=cur;cur=max(np[cur],0);}
+        for(int m=3;m>=1;--m){
+            int value=3+depthr-m;
+            if(depthr>=m){cur=int(row);for(int j=0;j<m;++j)cur=max(np[cur],0);value=3+cur;}
+            conv[row*3+(3-m)]=value;
+        }
+    }
+    // state-slot schedule, as yunshu_tree_state_slots (one thread)
+    if(tid==32){
+        int remaining[W], slots[W]; bool used[LIVE];
+        for(int i=0;i<W;++i){remaining[i]=0;slots[i]=-1;}
+        for(int i=0;i<LIVE;++i)used[i]=false;
+        for(int r=1;r<W;++r)++remaining[np[r]];
+        for(int r=0;r<W;++r){
+            int par=np[r];
+            reads[r]=par<0?-1:slots[par];
+            if(par>=0 && --remaining[par]==0)used[slots[par]]=false;
+            int slot=-1;
+            if(remaining[r]>0){
+                for(int i=0;i<LIVE;++i)if(!used[i]){slot=i;used[i]=true;break;}
+            }
+            slots[r]=slot;writes[r]=slot;
+        }
+    }
+"""
+
+
+def plan_tree(lat, nodes, max_depth=15):
+    """``search_tree``, ``reorder`` and ``FastShape`` (ancestry tables and state-slot
+    schedule) in one dispatch: the integer plan chain of a round's tree is one launch
+    instead of four dependent ones, with the same outputs bit for bit.
+    Returns ``(tokens, parents, ranks, FastShape)`` like the separate calls."""
+    global _PLAN_KERNEL
+    if _PLAN_KERNEL is None:
+        _PLAN_KERNEL = mx.fast.metal_kernel(
+            name="yunshu_tree_plan",
+            input_names=["cands", "unary", "hproj", "succ", "pred", "anchor"],
+            output_names=[
+                "new_tokens",
+                "new_parents",
+                "permutation",
+                "depths",
+                "paths",
+                "conv",
+                "reads",
+                "writes",
+            ],
+            source=_PLAN_SOURCE,
+        )
+    d, k = lat.cands.shape
+    r = lat.hproj.shape[-1]
+    width = nodes + 1
+    m = max_depth + 1
+    (
+        tokens,
+        parents,
+        ranks,
+        depths,
+        paths,
+        conv,
+        reads,
+        writes,
+    ) = _PLAN_KERNEL(
+        inputs=[lat.cands, lat.unary, lat.hproj, lat.succ, lat.pred, lat.anchor],
+        template=[
+            ("D", d),
+            ("K", k),
+            ("R", r),
+            ("N", nodes),
+            ("W", width),
+            ("M", m),
+            ("LIVE", max(1, width // 2)),
+        ],
+        grid=(32 * k, 1, 1),
+        threadgroup=(32 * k, 1, 1),
+        output_shapes=[
+            (nodes,),
+            (width,),
+            (width,),
+            (width,),
+            (width, m),
+            (width * 3,),
+            (width,),
+            (width,),
+        ],
+        output_dtypes=[mx.int32] * 8,
+    )
+    shape = FastShape(
+        parents,
+        max_depth,
+        original_ranks=ranks,
+        tables=(depths, paths, conv, (reads, writes)),
+    )
+    return tokens, parents, ranks, shape
