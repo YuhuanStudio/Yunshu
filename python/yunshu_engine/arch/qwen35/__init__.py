@@ -1,0 +1,32 @@
+"""Packed Qwen3.5 family (dense and MoE): ``forward.py`` packed rows, slot-buffer decode, MTP / DFlash."""
+
+from ..manifest import Feature as F
+from ..manifest import Support, no, yes
+
+MANIFEST: dict[F, Support] = {
+    F.SPEC_MTP: yes("checkpoint MTP head"),
+    F.SPEC_DFLASH: yes("external DFlash drafter, tree verify"),
+    F.SPEC_NGRAM: no("spec runs through the head / DFlash batch, not row drafters"),
+    F.KV_INT8: yes("slot buffers bf16 or int8"),
+    F.SPLIT_INVARIANT_PREFILL: yes("64-aligned APC checkpoints, atoms merge"),
+    F.REPLAY_SLOTS: yes(),
+    F.SLOT_DECODE: yes(),
+    F.LAZY_HEAD: yes(),
+    F.LONE_PIPELINING: no("a lone row does not pipeline on the packed layer"),
+    F.IDENTITY_LOGITS: no("the layer returns hidden rows; the lane head makes logits"),
+    F.PER_TOKEN_ROWS: yes(),
+    F.FN_TRACE: no("Flash-Next telemetry only"),
+}
+
+from ..manifest import Block as B
+
+BLOCKS: dict[B, Support] = {
+    B.LANE_MATMUL: yes("blocks/linear.py LaneLinear, tensorfold lane_qmm"),
+    B.FUSED_SWIGLU_XSUM: yes("omlx verify kernels"),
+    B.ATTN_PREP: yes("packed attention prep"),
+    B.INT8_KV: yes(),
+    B.SLOT_KV: yes(),
+    B.FUSED_HEADS: yes(),
+    B.ROUTED_MOE: yes("Qwen3.5-MoE layers"),
+    B.GDN_ROWS: yes(),
+}

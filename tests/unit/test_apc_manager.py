@@ -1275,3 +1275,19 @@ def test_upstream_checkpoint_planner_keeps_yunshu_policy_with_stable_prefix():
     # Yunshu keeps its own bounded head/final/interval checkpoint policy.
     got = BatchGenerator._apc_exact_checkpoint_lengths(generator, ids, 71, 512)
     assert got == expected
+
+
+def test_store_reserve_follows_policy_and_defaults_to_static():
+    from yunshu_engine.apc_manager import YunshuAPCManager
+
+    m = YunshuAPCManager.__new__(YunshuAPCManager)
+    m.memory_reserve_bytes = 10 << 30
+    assert m.memory_reserve_bytes == 10 << 30
+    m.reserve_policy = lambda ctx, storing: ctx * (1000 if storing else 10)
+    assert m.memory_reserve_bytes == 10 << 30  # no request seen yet: static
+    m.reserve_context = 32768
+    assert m.memory_reserve_bytes == 32768 * 10  # a prefill-time check
+    m._storing = True
+    assert m.memory_reserve_bytes == 32768 * 1000  # a store: the next-turn estimate
+    m.reserve_policy = lambda ctx, storing: None
+    assert m.memory_reserve_bytes == 10 << 30

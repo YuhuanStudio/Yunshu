@@ -17,6 +17,9 @@ from typing import Any, ClassVar, Protocol, cast
 
 import mlx.core as mx
 
+from ..arch import registry as arch_registry
+from ..arch.manifest import caps_view
+from ..blocks import span
 from . import flashnext, forward, generic
 from .batch import MAX_WINDOW, DecodeBatch
 
@@ -129,32 +132,41 @@ class ModelLayer(Protocol):
         ...
 
 
-class PackedLayer:
-    """Qwen3.5 family (dense and MoE): ``forward.py`` packed rows, ``DecodeBatch`` slot buffers."""
-
-    name = "qwen3_5"
-    caps = LayerCaps(
-        split_invariant=True,
-        replay=True,
-        ngram=False,
-        lazy_head=True,
-        lone_pipelining=False,
-        slot_decode=True,
-        identity_logits=False,
-        per_token_rows=True,
-        fn_trace=False,
-    )
-
-    @classmethod
-    def supports(cls, lm: Any) -> bool:
-        # structural only (dense SwiGLU / Qwen3.5-MoE MLPs); the engine adds the spec family and the lane self-test
-        return forward.supports(lm)
+class _LayerBase:
+    """What every layer shares: the bound language model and the no-op hooks (a layer overrides what it uses)."""
 
     def __init__(self, lm: Any) -> None:
         self.lm = lm
 
     def new_cache(self) -> list:
         return cast(list, self.lm.make_cache())  # driver.py:585 (_new_cache)
+
+    def admit(self, row: Any, req: Any) -> None:
+        return None  # no per-row layer state
+
+    def begin_step(self, model: Any, drafted: bool) -> None:
+        return None  # no per-step state across steps
+
+    def ple_prefetch(self, lm: Any) -> Any:
+        return None
+
+    def apc_suffix(self) -> str:
+        return ""
+
+    def apc_view(self, cache: list) -> list:
+        return cache  # what an APC snapshot sees of a row's cache
+
+
+class PackedLayer(_LayerBase):
+    """Qwen3.5 family (dense and MoE): ``forward.py`` packed rows, ``DecodeBatch`` slot buffers."""
+
+    name = "qwen3_5"
+    caps = LayerCaps(**caps_view(arch_registry.load("qwen35").MANIFEST))
+
+    @classmethod
+    def supports(cls, lm: Any) -> bool:
+        # structural only (dense SwiGLU / Qwen3.5-MoE MLPs); the engine adds the spec family and the lane self-test
+        return forward.supports(lm)
 
     def logits(self, hidden: mx.array) -> mx.array:
         return forward.logits(self.lm, hidden)  # driver.py:576-581
@@ -190,41 +202,14 @@ class PackedLayer:
     def decode_set(self, kv_format: str, dflash: Any = None) -> Any:
         return dflash if dflash is not None else DecodeBatch(self.lm, kv_format)
 
-    def admit(self, row: Any, req: Any) -> None:
-        return None  # no per-row layer state (driver.py add)
-
     def begin_step(self, model: Any, drafted: bool) -> None:
         if drafted:
             from ..mrope import clear_rope_state
 
             clear_rope_state(model)
 
-    def apc_suffix(self) -> str:
-        return ""
-
-    def ple_prefetch(self, lm: Any) -> Any:
-        return None
-
     def cut(self, row: Any, start: int, atom: Callable[[int], int]) -> int:
-        """End of the one prompt atom that starts at ``start``: the next multiple of the atom size, cut at the
-        row's next APC checkpoint and at the prompt's end. Split-invariant prefill keeps the plan a function of
-        the prompt alone (grid plus checkpoints, so a restored row continues with a cold prefill's spans)."""
-        a = atom(start)
-        n = len(row.req.ids)
-        end = min((start // a + 1) * a, n)
-        # The prompt's tail (the rows after its last 64-aligned boundary) always runs apart, as in
-        # main's absolute prompt steps (boundary = min(grid, (end - 1) // 64 * 64)): a cell that
-        # contains the boundary is cut there even when no checkpoint is planned (a short prompt, a
-        # request that stores nothing). Without this cut a 99-row prompt ran as ONE span on the
-        # long kernels where main runs 64 rows + a 35-row tail on the tail kernels.
-        limit = (n - 1) // 64 * 64
-        if start < limit < end:
-            end = limit
-        for c in row.ckpts:
-            if start < c < end:
-                end = c
-                break
-        return end
+        return span.aligned_cut(row, start, atom)
 
     def span_end(
         self,
@@ -235,22 +220,9 @@ class PackedLayer:
         atom: Callable[[int], int],
         scoring: bool = False,
     ) -> int:
-        """End of the segment a prefill step runs for ``row`` from ``start``: consecutive atoms (as many as
-        ``budget`` takes) become ONE segment, so a step runs large matmuls and a restored prompt's remainder
-        is one forward (not one per grid cell). A run stops at a checkpoint (its state is stored there) and
-        before the prompt's tail (the tail runs apart, on the tail kernels, as in a restored run). Prefill
-        arithmetic is split-invariant at 64-aligned boundaries (nax matmul, BQ32 attention, chunked GDN), so
-        the segment size never changes a prompt's output. ``scoring`` (prompt_logprobs) is generic-only."""
-        end = self.cut(row, start, atom)
-        limit = (len(row.req.ids) - 1) // 64 * 64
-        while end not in row.ckpts and end < limit:
-            nxt = self.cut(row, end, atom)
-            # a run keeps one atom size (the long-position atoms read the KV in
-            # fewer, larger passes)
-            if nxt > limit or nxt - start > budget or atom(end) != atom(start):
-                break
-            end = nxt
-        return end
+        """Split-invariant prefill (nax matmul, BQ32 attention, chunked GDN): atoms merge into one segment
+        (``blocks/span.py``), so the segment size never changes a prompt's output. ``scoring`` is generic-only."""
+        return span.aligned_run(row, start, budget, atom)
 
     def prefill(
         self,
@@ -275,44 +247,15 @@ def language_model(model: Any) -> Any:
     return model.language_model if hasattr(model, "language_model") else model
 
 
-def _grid_cut(row: Any, start: int, atom: Callable[[int], int]) -> int:
-    """Flash-Next and generic prompt span: the absolute grid plus the row's checkpoints and nothing else.
-    Flash-Next prefill is not split-invariant (chunked GDN, stock matmuls), so a cold run and a hit run the
-    same spans (no 64-aligned tail cut, no run of several atoms)."""
-    a = atom(start)
-    n = len(row.req.ids)
-    end = min((start // a + 1) * a, n)
-    for c in row.ckpts:
-        if start < c < end:
-            return cast(int, c)
-    return end
-
-
-class FlashNextLayer:
+class FlashNextLayer(_LayerBase):
     """Flash-Next (Qwen4): ``flashnext.py`` HC/QSA/GDN/MoE forward, ``FlashNextBatch``."""
 
     name = "flash_next"
-    caps = LayerCaps(
-        split_invariant=False,
-        replay=True,
-        ngram=False,
-        lazy_head=True,
-        lone_pipelining=False,
-        slot_decode=False,
-        identity_logits=False,
-        per_token_rows=True,
-        fn_trace=True,
-    )
+    caps = LayerCaps(**caps_view(arch_registry.load("qwen4").MANIFEST))
 
     @classmethod
     def supports(cls, lm: Any) -> bool:
         return flashnext.is_flash_next(lm)  # driver.py:466
-
-    def __init__(self, lm: Any) -> None:
-        self.lm = lm
-
-    def new_cache(self) -> list:
-        return cast(list, self.lm.make_cache())  # driver.py:585 (_new_cache)
 
     def logits(self, hidden: mx.array) -> mx.array:
         return flashnext.logits(self.lm, hidden)  # driver.py:576-581
@@ -347,9 +290,6 @@ class FlashNextLayer:
             else flashnext.FlashNextBatch(self.lm, kv_format)
         )
 
-    def admit(self, row: Any, req: Any) -> None:
-        return None  # no per-row layer state (driver.py add)
-
     def span_end(
         self,
         row: Any,
@@ -359,13 +299,7 @@ class FlashNextLayer:
         atom: Callable[[int], int],
         scoring: bool = False,
     ) -> int:
-        return _grid_cut(row, start, atom)  # one span per grid cell, no run merge
-
-    def begin_step(self, model: Any, drafted: bool) -> None:
-        return None  # Flash-Next keeps no mRoPE state across steps
-
-    def apc_suffix(self) -> str:
-        return ""
+        return span.grid_cut(row, start, atom)  # one span per grid cell, no run merge
 
     def ple_prefetch(self, lm: Any) -> Any:
         # Flash-Next spans read their PLE rows from SSD on a background thread (None when in memory)
@@ -388,29 +322,35 @@ class FlashNextLayer:
         )
 
 
-class GenericLayer:
+class GenericLayer(_LayerBase):
     """Every other mlx-vlm family: the model's own upstream forward per row, no drafter (``generic.py``)."""
 
     name = "generic"
-    caps = LayerCaps(
-        split_invariant=False,
-        replay=False,
-        ngram=True,
-        lazy_head=False,
-        lone_pipelining=True,
-        slot_decode=False,
-        identity_logits=True,
-        per_token_rows=False,
-        fn_trace=False,
-    )
+    caps = LayerCaps(**caps_view(arch_registry.load("generic").MANIFEST))
+
+    def __init__(
+        self,
+        lm: Any,
+        model_type: str | None = None,
+        prefill_only_room: Callable[[int], int | None] | None = None,
+    ) -> None:
+        super().__init__(lm)
+        if model_type is None:
+            cfg = getattr(lm, "config", None) or getattr(lm, "args", None)
+            model_type = getattr(cfg, "model_type", None)
+        declared = arch_registry.declaration("PREFILL_ONLY_CACHES", model_type)
+        self.prefill_only: generic.PrefillOnly | None = (
+            generic.PrefillOnly(
+                tuple(getattr(declared, "slots", ())), prefill_only_room
+            )
+            if declared is not None and getattr(declared, "slots", ())
+            else None
+        )
 
     @classmethod
     def supports(cls, lm: Any) -> bool:
         # the fallback: the driver's generic arm is "neither Flash-Next nor packed" (engine: vlm_engine.py:2570)
         return True
-
-    def __init__(self, lm: Any) -> None:
-        self.lm = lm
 
     def new_cache(self) -> list:
         return generic.new_cache(self.lm)  # driver.py:585 (_new_cache)
@@ -455,7 +395,7 @@ class GenericLayer:
         atom: Callable[[int], int],
         scoring: bool = False,
     ) -> int:
-        end = _grid_cut(row, start, atom)
+        end = span.grid_cut(row, start, atom)
         if scoring:
             end = min(end, start + SCORING_SPAN)
         return end
@@ -471,13 +411,12 @@ class GenericLayer:
         captured: list | None = None,
     ) -> mx.array | None:
         # the model's own call: logits only for the span that ends the prompt
-        return generic.prefill(self.lm, row, start, end)
+        return generic.prefill(self.lm, row, start, end, self.prefill_only)
 
-    def begin_step(self, model: Any, drafted: bool) -> None:
-        return None  # no DFlash drafter on this layer
-
-    def ple_prefetch(self, lm: Any) -> Any:
-        return None
+    def apc_view(self, cache: list) -> list:
+        # the prefill-only slots stay out of snapshots (a restore re-expands from the compact cache)
+        only = self.prefill_only
+        return generic.apc_view(cache, only.slots) if only is not None else cache
 
     def apc_suffix(self) -> str:
         # Older generic reply checkpoints may contain suffix K rotated from zero after APC restore; never

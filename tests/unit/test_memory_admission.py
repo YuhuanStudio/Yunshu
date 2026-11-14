@@ -332,3 +332,35 @@ def test_kv_bytes_per_token_skips_kv_shared_layers_and_uses_global_head_dim():
     }
     # own layers: sliding, full, sliding -> one full layer: 2 (K,V) * 2 bytes * 1 * 512
     assert ma.kv_bytes_per_token(cfg) == 2 * 2 * 1 * 512
+
+
+def test_apc_reserve_is_the_next_turn_estimate_when_workspace_is_measured():
+    # GLM-like: small KV, measured flat prefill workspace of 5 GiB
+    measured = ma.MemoryGate(
+        kv_per_token=12_000,
+        act_per_token=0,
+        expand_per_token=65_536,
+        workspace=(5 * GIB, 0),
+    )
+    reserve = measured.apc_reserve_bytes(32768)
+    assert reserve == measured.estimate(32768, 0) - 32768 * 12_000
+    assert 5 * GIB < reserve < 8 * GIB  # not the fixed tenth-of-working-set (10.75 GiB)
+    assert measured.apc_reserve_bytes(0) is None
+    # a prefill-time check keeps only that prefill's workspace, not the whole next request
+    assert measured.apc_reserve_bytes(32768, storing=False) < reserve
+
+
+def test_apc_reserve_unchanged_for_unmeasured_gate():
+    # 27B-like gate (config geometry only): the cache keeps its default reserve
+    assert make_gate(host(100)).apc_reserve_bytes(32768) is None
+
+
+def test_hard_free_counts_evictable_apc_entries():
+    gate = ma.MemoryGate(
+        kv_per_token=1000,
+        act_per_token=0,
+        ceiling_free=lambda: 10 * GIB,
+    )
+    assert gate.hard_free() == 10 * GIB
+    gate.apc_resident = lambda: 3 * GIB
+    assert gate.hard_free() == 13 * GIB

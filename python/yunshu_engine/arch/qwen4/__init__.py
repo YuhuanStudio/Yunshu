@@ -1,0 +1,40 @@
+"""Flash-Next (Qwen4): HC / QSA / GDN / MoE forward, row caches, HyperState head, FlashNextDFlash."""
+
+from ..manifest import Feature as F
+from ..manifest import Support, no, yes
+
+MANIFEST: dict[F, Support] = {
+    F.SPEC_MTP: yes("hyper-state head"),
+    F.SPEC_DFLASH: yes("FlashNextDFlash"),
+    F.SPEC_NGRAM: no("spec runs through the head / DFlash batch, not row drafters"),
+    F.KV_INT8: no(
+        "Flash-Next serves bf16 KV only (FlashNextBatch rejects other formats)"
+    ),
+    F.SPLIT_INVARIANT_PREFILL: no(
+        "chunked GDN and stock matmuls: a cold run and a hit run the same grid spans"
+    ),
+    F.REPLAY_SLOTS: yes("indexer-aware"),
+    F.SLOT_DECODE: no("rows keep their own caches"),
+    F.LAZY_HEAD: yes(),
+    F.LONE_PIPELINING: no("a lone row does not pipeline on this layer"),
+    F.IDENTITY_LOGITS: no("the layer returns hidden rows; HC mix + head make logits"),
+    F.PER_TOKEN_ROWS: yes(),
+    F.FN_TRACE: yes("fn_span log lines"),
+}
+
+from ..manifest import Block as B
+
+_PENDING = (
+    "same structure, not yet adopted: wire the shared block (arch_blocks outlier)"
+)
+
+BLOCKS: dict[B, Support] = {
+    B.LANE_MATMUL: no(_PENDING),
+    B.FUSED_SWIGLU_XSUM: no(_PENDING),
+    B.ATTN_PREP: no(_PENDING),
+    B.INT8_KV: no("Flash-Next serves bf16 KV only"),
+    B.SLOT_KV: no("rows keep their own caches"),
+    B.FUSED_HEADS: yes(),
+    B.ROUTED_MOE: yes("fused router + experts"),
+    B.GDN_ROWS: no("own chunked GDN (kernels/qwen4_gdn.py)"),
+}

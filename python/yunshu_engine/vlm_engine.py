@@ -775,6 +775,9 @@ class VLMEngine:
                 # their shards, upstream's FP8 conversion would take them for an FP8 PLE pack (upstream
                 # drops them anyway when the shards are loaded)
                 weights = {k: v for k, v in weights.items() if not is_ple_scale(k)}
+        from .checkpoint_keys import checkpoint_key_remaps
+
+        weights = checkpoint_key_remaps(config, weights)
 
         reason = unsupported_pack_reason(config, weights)
         if reason:
@@ -2209,13 +2212,34 @@ class VLMEngine:
             model_path=model_path,
         )
 
-    def _build_memory_gate(self):
+    def _build_memory_gate(self, measure: bool = False):
+        """The admission gate. ``measure``: the generic layer serves this model, so its real cache cost per
+        token is measured (two short prefills) instead of read from the config geometry alone."""
         if not settings.get("YUNSHU_MEMORY_ADMISSION"):
             return None
         from .memory_admission import build_gate
 
+        measured = None
+        workspace = None
+        if measure:
+            from .round_driver import generic
+            from .round_driver.layer import GenericLayer, language_model
+
+            lm = language_model(self._model)
+            slots = GenericLayer(lm, self._config.get("model_type"))
+            only = slots.prefill_only.slots if slots.prefill_only else ()
+            try:
+                measured = generic.measure_cache_cost(lm, only)
+            except Exception:
+                logger.warning("cache cost probe failed", exc_info=True)
+            try:
+                workspace = generic.measure_prefill_workspace(lm)
+            except Exception:
+                logger.warning("prefill workspace probe failed", exc_info=True)
         gate = build_gate(
             self._config,
+            measured=measured,
+            workspace=workspace,
             total_bytes=self._memory_total_bytes(),
             ceiling_gb=settings.get("YUNSHU_MAX_MEMORY_GB"),
             reserve_gb=settings.get("YUNSHU_MEMORY_RESERVE_GB"),
@@ -2802,14 +2826,11 @@ class VLMEngine:
             # its native snapshot includes the window, absolute offset and
             # ring index. Upstream's grouped plan checks that every component
             # has a restore contract before admitting exact checkpoints.
-            from mlx_vlm.apc import model_apc_plan, semantic_extra_hash
+            from mlx_vlm.apc import semantic_extra_hash
 
-            from .apc_manager import YunshuAPCManager
+            from .apc_manager import YunshuAPCManager, prefix_cache_admitted
 
-            if model_apc_plan(lm).restorable and (
-                self._config.get("model_type") == "gemma4"
-                or not self.backend_capabilities(lm).cache.has_sliding_window
-            ):
+            if prefix_cache_admitted(lm):
                 warm_mode = str(settings.get("YUNSHU_VLM_APC_WARM"))
                 share = float(settings.get("YUNSHU_VLM_APC_WARM_SHARE"))
                 warm_gb = budget * share if warm_mode != "off" else 0.0
@@ -2839,7 +2860,18 @@ class VLMEngine:
                     num_blocks=512,
                     block_size=16,
                     disk=self._apc_disk_tier(),
-                    overrides={"memory_max_gb": budget - warm_gb},
+                    overrides={
+                        "memory_max_gb": budget - warm_gb,
+                        **(
+                            {
+                                "memory_reserve_gb": settings.get(
+                                    "YUNSHU_VLM_APC_RESERVE_GB"
+                                )
+                            }
+                            if settings.get("YUNSHU_VLM_APC_RESERVE_GB") is not None
+                            else {}
+                        ),
+                    },
                     head_marker=self._chatml_head_marker(),
                     warm_mode=warm_mode,
                     warm_bytes=int(warm_gb * (1 << 30)),
@@ -2907,7 +2939,21 @@ class VLMEngine:
         runner.clear_on_idle = bool(getattr(self, "_mx_large_model", False))
         runner.stop_tokens = set(self._get_eos_ids())
         runner.inflight = lambda: self._active_count
-        runner.memory_gate = self._build_memory_gate()
+        runner.memory_gate = self._build_memory_gate(measure=generic_layer)
+        apc = self._apc_backend
+        if (
+            runner.memory_gate is not None
+            and runner.memory_gate.workspace is not None
+            and apc is not None
+        ):
+            gate = runner.memory_gate
+            # APC RAM entries are evictable before a prefill, so admission counts them as free room;
+            # and (unless the user fixed it) a store keeps what the next turn of that conversation needs.
+            gate.apc_resident = apc.resident_bytes
+            if settings.get("YUNSHU_VLM_APC_RESERVE_GB") is None and hasattr(
+                apc, "reserve_policy"
+            ):
+                apc.reserve_policy = gate.apc_reserve_bytes
         # Per-row-length (ragged) KV + ragged decode attention for the shared
         # batch and the speculative lane: the layout for every model with
         # qwen3_5 attention (lossless; measured 2026-09-29).
@@ -2931,7 +2977,11 @@ class VLMEngine:
 
             runner.driver = RoundDriver(
                 self._model,
-                layer=GenericLayer(language_model(self._model)),
+                layer=GenericLayer(
+                    language_model(self._model),
+                    self._config.get("model_type"),
+                    runner.memory_gate.prefill_room if runner.memory_gate else None,
+                ),
                 stop_tokens=runner.stop_tokens,
                 chunk=PREFILL_STEP,
                 apc=self._apc_backend,

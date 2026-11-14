@@ -1932,6 +1932,7 @@
     "YUNSHU_SPEC_UNVERIFIED": "draft_family_coverage",
     "YUNSHU_DRAFT_MODEL": "draft_family_coverage",
     "YUNSHU_VLM_APC_MEMORY_GB": "apc_prefix_cache",
+    "YUNSHU_VLM_APC_RESERVE_GB": "apc_prefix_cache",
     "YUNSHU_VLM_APC_DISK": "apc_prefix_cache",
     "YUNSHU_VLM_APC_DISK_DIR": "apc_prefix_cache",
     "YUNSHU_VLM_APC_DISK_GB": "apc_prefix_cache",

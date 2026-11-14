@@ -1721,6 +1721,10 @@ class VLMBatchRunner:
             running = [j for j in active if not j.terminal]
             if job.mem_est == 0:
                 job.mem_est = gate.estimate(len(job.ids), job.max_tokens)
+                apc = getattr(self, "apc_manager", None)
+                if apc is not None and hasattr(apc, "reserve_context"):
+                    # the checkpoint this request leaves must keep room for the conversation's next turn
+                    apc.reserve_context = len(job.ids)
             decision = gate.decide(
                 job.mem_est, self._committed_bytes(running), any_active=bool(running)
             )

@@ -371,6 +371,8 @@ class MemoryGate:
         kv_per_token: int,
         act_per_token: int,
         attn_heads: int = 0,
+        expand_per_token: int = 0,
+        workspace: tuple[int, int] | None = None,
         reserve_bytes: int = 0,
         reclaimable: Callable[[], int] = lambda: 0,
         ceiling_free: Callable[[], int | None] = lambda: None,
@@ -381,7 +383,12 @@ class MemoryGate:
         self.kv_per_token = kv_per_token
         self.act_per_token = act_per_token
         self.attn_heads = attn_heads
+        self.expand_per_token = expand_per_token
+        # measured prefill workspace of one full PREFILL_STEP chunk: (fixed, per context token) bytes
+        self.workspace = workspace
         self.reserve = reserve_bytes
+        # bytes of APC RAM entries: evictable before a prefill, so they are free room for admission
+        self.apc_resident: Callable[[], int] = lambda: 0
         self._reclaimable = reclaimable
         self._ceiling_free = ceiling_free
         self._read = read
@@ -423,9 +430,64 @@ class MemoryGate:
         chunk = min(max(0, prompt_tokens - cached_tokens), PREFILL_STEP)
         return (
             kv
-            + chunk * self.act_per_token
-            + chunk * max(0, prompt_tokens) * self.attn_heads * 2
+            + max(0, prompt_tokens) * self.expand_per_token
+            + self.chunk_workspace(chunk, prompt_tokens)
+            + self.prompt_inputs(prompt_tokens)
         )
+
+    def hard_free(self) -> int | None:
+        """Bytes left under the hard limit, counting the APC RAM entries the prefill evicts first."""
+        hard = self._ceiling_free()
+        return None if hard is None else hard + max(0, int(self.apc_resident()))
+
+    def apc_reserve_bytes(
+        self, context_tokens: int, storing: bool = True
+    ) -> int | None:
+        """What the prefix cache must leave free under the working set at ``context_tokens``. Storing a
+        checkpoint: the estimate of the conversation's next request at that context (less its prefix KV, the
+        checkpoint itself; the re-expanded slots and the measured prefill workspace), so a store never costs the next turn its
+        room. Checking room for a prefill: that prefill's measured workspace (the cache growth is counted
+        by the cache itself). None unless the prefill workspace was measured: elsewhere the cache keeps
+        its default reserve."""
+        if self.workspace is None or context_tokens <= 0:
+            return None
+        if storing:
+            # the checkpoint being stored is that request's prefix KV: the cache counts it itself
+            return max(
+                0, self.estimate(context_tokens, 0) - context_tokens * self.kv_per_token
+            )
+        return self.chunk_workspace(PREFILL_STEP, context_tokens) + self.prompt_inputs(
+            context_tokens
+        )
+
+    def prompt_inputs(self, prompt_tokens: int) -> int:
+        """Bytes of the prompt's own input embeddings (bf16, every prompt token, alive through the prefill):
+        the probe measures one chunk, so with a measured workspace this prompt-sized part is added here."""
+        if self.workspace is None:
+            return 0
+        return max(0, prompt_tokens) * (self.act_per_token // ACT_EXPANSION)
+
+    def chunk_workspace(self, chunk: int, context: int) -> int:
+        """Peak bytes one prefill chunk of ``chunk`` tokens needs beyond the cache it grows, at ``context``
+        tokens. Measured when the model was probed (``workspace``: a full chunk's fixed part plus its part
+        per context token, which is flat past the window of a sparse-attention family because it was fitted
+        across contexts on both sides of it) and scaled by chunk size; else the dense formula."""
+        if self.workspace is not None:
+            fixed, per_ctx = self.workspace
+            return int(chunk / PREFILL_STEP * (fixed + per_ctx * max(0, context)))
+        return (
+            chunk * self.act_per_token + chunk * max(0, context) * self.attn_heads * 2
+        )
+
+    def prefill_room(self, prompt_tokens: int) -> int | None:
+        """Bytes a row's prefill-only cache slots may still grow into: what is free under the Metal working
+        set after the workspace of one prefill chunk (activations and scores against the prompt) and the OS
+        reserve. None when no ceiling is known."""
+        hard = self.hard_free()
+        if hard is None:
+            return None
+        chunk = min(max(0, prompt_tokens), PREFILL_STEP)
+        return hard - self.chunk_workspace(chunk, prompt_tokens) - self.reserve
 
     def available(self) -> int | None:
         """Bytes the engine can still grow into: host available + reclaimable buffers, bounded
@@ -460,7 +522,7 @@ class MemoryGate:
         requests already running (their KV will still grow into the headroom)."""
         host = self.host()
         avail = self.available()
-        hard = self._ceiling_free()
+        hard = self.hard_free()
         if not any_active and hard is not None and estimate > hard:
             self.last = {"available": avail, "estimate": estimate, "refused": True}
             return Decision(
@@ -536,9 +598,21 @@ def build_gate(
     ceiling_gb: float | None,
     reserve_gb: float | None,
     kv_bytes: int = 2,
+    measured: tuple[int, int, int] | None = None,
+    workspace: tuple[int, int] | None = None,
 ) -> MemoryGate | None:
-    """The runner's admission gate (None when the model geometry is unknown)."""
+    """The runner's admission gate (None when the model geometry is unknown).
+
+    ``measured`` is ``generic.measure_cache_cost`` of the model's real caches: ``(persistent, prefill_only,
+    slot_layers)`` bytes per token. The cache bytes per token are the larger of the config geometry and the
+    measurement (the geometry formula knows plain K/V layers only: an MLA / sparse-attention family reads 0
+    from it), and a model that re-expands its prefill-only slots needs that expansion as workspace."""
     kv = kv_bytes_per_token(config, kv_bytes)
+    expand = 0
+    if measured is not None:
+        persistent, slot, layers = measured
+        kv = max(kv, persistent)
+        expand = slot // layers if layers else 0
     if kv <= 0:
         return None
     reserve = (
@@ -573,6 +647,8 @@ def build_gate(
         attn_heads=int(
             (config.get("text_config") or config).get("num_attention_heads") or 0
         ),
+        expand_per_token=expand,
+        workspace=workspace,
         reserve_bytes=reserve,
         reclaimable=reclaimable,
         ceiling_free=ceiling_free,

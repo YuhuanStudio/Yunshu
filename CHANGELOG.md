@@ -19,6 +19,17 @@ patch release collects them.
   fixes for two upstream changes (below). Speculation on and off stay token-identical.
 - Gemma and other non-Qwen models on the round driver decode each concurrent row on its own, so a
   concurrent request returns exactly what it would return alone.
+- GLM-5.3 oQ2e (97.7 GiB loaded, 128 GB machine) keeps its prefix cache: a checkpoint is stored whenever the
+  conversation's next turn still fits (measured prefill workspace), instead of a fixed ~10.75 GiB reserve that
+  skipped every store. 32K follow-up TTFT 80.3 -> 2.9 s, 8K 19.3 -> 2.4 s; output identical to cold, peak 106.7 GiB
+  of 107.5. `YUNSHU_VLM_APC_RESERVE_GB` overrides.
+- DeepSeek-V4-Flash gets a prefix cache: windowed, compressed and pooled caches are admitted by their own
+  snapshot / restore contract instead of a model-name check. 8K follow-up TTFT 25.5 -> 2.1 s, 32K 104.7 -> 2.1 s,
+  token ids identical to cold.
+- GLM-5.3-Flash (oQ2e) loads and serves 32K on a 128 GB Mac: checkpoint layout differences are declared as data
+  on the architecture package; the expanded MLA keys / values used only during prefill are released when the
+  prompt ends (8K peak 109.1 -> 104.0 GiB); admission measures the real cache and prefill workspace per token
+  and refuses a request that would not fit (64K) instead of letting it swap.
 - Opt-in draft-model speculation for those models: any small draft LM (`YUNSHU_DRAFT_MODEL`) or the
   Gemma 4 assistant checkpoint (`YUNSHU_GEMMA4_ASSISTANT`).
 

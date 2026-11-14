@@ -497,7 +497,7 @@ def test_the_engine_builds_a_generic_driver_for_every_family_without_a_packed_la
 
     src = inspect.getsource(vlm_engine.VLMEngine._build_batch_runner)
     # one driver for every model: the packed layers when wanted, else the generic one (paravirtual too)
-    assert src.count("layer=GenericLayer(language_model(self._model))") == 2
+    assert src.count("layer=GenericLayer(") == 2
     assert "generic_layer = not use_driver" in src
 
 

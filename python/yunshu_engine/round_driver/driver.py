@@ -971,7 +971,7 @@ class RoundDriver:
             return  # X-Yunshu-Cache-Store: off: the plan and lookup stay an ordinary request's
         self._store_window(row, end)
         assert row.cache is not None
-        caches = list(row.cache)
+        caches = list(self.layer.apc_view(row.cache))
         if row.mtp_cache is not None:
             caches += row.mtp_cache
         apc = row.apc

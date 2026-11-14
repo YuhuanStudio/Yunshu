@@ -1,0 +1,168 @@
+"""Capability manifest schema: what an architecture supports, as data.
+
+``MANIFEST`` of an arch package maps every ``Feature`` to a ``Support``. An unsupported feature must say why;
+a supported one may carry a detail (formats, limits). ``validate`` is the schema check; docs and the path matrix
+are meant to be generated from manifests, and ``caps_view`` derives the driver's ``LayerCaps`` booleans.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+
+class Feature(StrEnum):
+    SPEC_MTP = "spec_mtp"  # checkpoint MTP head drafts
+    SPEC_DFLASH = "spec_dflash"  # external DFlash drafter
+    SPEC_NGRAM = "spec_ngram"  # head-less row drafters (n-gram, draft LM, assistant)
+    KV_INT8 = "kv_int8"  # int8 KV precision on the round driver
+    SPLIT_INVARIANT_PREFILL = (
+        "split_invariant_prefill"  # span plan is a function of the prompt alone
+    )
+    REPLAY_SLOTS = "replay_slots"  # prompt-tail replay capture / restore
+    SLOT_DECODE = "slot_decode"  # decode over shared slot buffers
+    LAZY_HEAD = "lazy_head"  # the head runs on window rows only
+    LONE_PIPELINING = "lone_pipelining"  # a lone row may pipeline its next step
+    IDENTITY_LOGITS = "identity_logits"  # the layer returns logits, not hidden rows
+    PER_TOKEN_ROWS = "per_token_rows"  # prefill returns one hidden row per token
+    FN_TRACE = "fn_trace"  # Flash-Next span / step telemetry
+
+
+class Block(StrEnum):
+    """Shared optimized blocks (``yunshu_engine/blocks``, kernels): every arch picks them by structure, so a block
+    engaged by one arch only is an outlier the engagement report flags (``outliers``)."""
+
+    LANE_MATMUL = (
+        "lane_matmul"  # row-invariant quantized projections (blocks/linear.py)
+    )
+    FUSED_SWIGLU_XSUM = (
+        "fused_swiglu_xsum"  # fused SwiGLU + activation row-sum verify kernels
+    )
+    ATTN_PREP = "attn_prep"  # fused QKV norm / rope / cache-write prep
+    INT8_KV = "int8_kv"  # int8 KV buffers (kernels/int8_kv.py)
+    SLOT_KV = "slot_kv"  # slot-buffer ragged KV (blocks/kv.py)
+    FUSED_HEADS = "fused_heads"  # lazy window-row head
+    ROUTED_MOE = "routed_moe"  # routed experts block (blocks/mlp.py)
+    GDN_ROWS = "gdn_rows"  # per-row-window gated-delta recurrence (blocks/recurrent.py)
+
+
+@dataclass(frozen=True)
+class Support:
+    supported: bool
+    detail: str = ""  # e.g. formats or limits when supported
+    reason: str = ""  # required when not supported
+
+
+@dataclass(frozen=True)
+class CheckpointAliases:
+    """Ordered checkpoint-name rewrites an arch applies before its upstream sanitize (data, not code).
+
+    ``rules`` are (regex, replacement) pairs applied in order with ``re.sub`` to every tensor name of a
+    checkpoint whose ``model_type`` the arch serves. Prior art: vLLM ``WeightsMapper`` (``orig_to_new_prefix``
+    / ``orig_to_new_substr`` / ``orig_to_new_regex``, declared on the model class) and HF transformers
+    ``key_mapping`` / ``_checkpoint_conversion_mapping``. A rule that matches nothing is a no-op, so a rule set
+    retires itself once the upstream layout already matches.
+    """
+
+    rules: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class PrefillOnlyCaches:
+    """Sub-cache slots of a layer's ``CacheList`` that only prefill reads (data, not code).
+
+    ``slots`` index ``CacheList.caches`` (negative counts from the end). Decode never reads them, so the
+    round driver's generic layer releases their arrays when a row's prefill ends, keeps them out of APC
+    snapshots, and stops growing them once the memory budget is gone (the model then re-expands from the
+    compact cache, its own fallback). Prior art: vLLM ``mla_attention.py`` keeps one latent entry per token
+    (:27) and expands it to per-head K/V only inside the prefill forward (``forward_mha`` :2246, ``kv_b_proj``
+    :2269), decoding absorbed on the latent (``forward_mqa`` :2319); SGLang ``MLATokenToKVPool``
+    (memory_pool.py:4860) stores the latent only.
+    """
+
+    slots: tuple[int, ...] = ()
+
+
+def yes(detail: str = "") -> Support:
+    return Support(True, detail)
+
+
+def no(reason: str) -> Support:
+    return Support(False, reason=reason)
+
+
+def validate(name: str, manifest: dict[Feature, Support]) -> list[str]:
+    """Schema problems of one manifest (empty when valid): every feature declared, no unknown key, a reason on
+    every unsupported feature, no reason on a supported one."""
+    problems: list[str] = []
+    for f in Feature:
+        if f not in manifest:
+            problems.append(f"{name}: feature {f.value} not declared")
+    for k, v in manifest.items():
+        if not isinstance(k, Feature):
+            problems.append(f"{name}: unknown key {k!r}")
+        elif not isinstance(v, Support):
+            problems.append(f"{name}: {k.value} is not a Support")
+        elif not v.supported and not v.reason.strip():
+            problems.append(f"{name}: {k.value} unsupported without a reason")
+        elif v.supported and v.reason:
+            problems.append(f"{name}: {k.value} supported but carries a reason")
+    return problems
+
+
+def caps_view(manifest: dict[Feature, Support]) -> dict[str, bool]:
+    """The ``LayerCaps`` fields a manifest implies (field name -> value)."""
+    return {
+        "split_invariant": manifest[Feature.SPLIT_INVARIANT_PREFILL].supported,
+        "replay": manifest[Feature.REPLAY_SLOTS].supported,
+        "ngram": manifest[Feature.SPEC_NGRAM].supported,
+        "lazy_head": manifest[Feature.LAZY_HEAD].supported,
+        "lone_pipelining": manifest[Feature.LONE_PIPELINING].supported,
+        "slot_decode": manifest[Feature.SLOT_DECODE].supported,
+        "identity_logits": manifest[Feature.IDENTITY_LOGITS].supported,
+        "per_token_rows": manifest[Feature.PER_TOKEN_ROWS].supported,
+        "fn_trace": manifest[Feature.FN_TRACE].supported,
+    }
+
+
+def validate_blocks(name: str, blocks: dict[Block, Support]) -> list[str]:
+    """Same schema rules as ``validate`` for the block declarations."""
+    problems: list[str] = []
+    for b in Block:
+        if b not in blocks:
+            problems.append(f"{name}: block {b.value} not declared")
+    for k, v in blocks.items():
+        if not isinstance(k, Block):
+            problems.append(f"{name}: unknown block key {k!r}")
+        elif not v.supported and not v.reason.strip():
+            problems.append(f"{name}: block {k.value} not engaged without a reason")
+        elif v.supported and v.reason:
+            problems.append(f"{name}: block {k.value} engaged but carries a reason")
+    return problems
+
+
+def engagement(per_arch: dict[str, dict[Block, Support]]) -> dict[Block, list[str]]:
+    """Per block, the archs that engage it (sorted)."""
+    return {b: sorted(a for a, m in per_arch.items() if m[b].supported) for b in Block}
+
+
+def outliers(per_arch: dict[str, dict[Block, Support]]) -> list[Block]:
+    """Blocks engaged by exactly one arch while others exist: a model-specific optimization."""
+    if len(per_arch) < 2:
+        return []
+    return [b for b, archs in engagement(per_arch).items() if len(archs) == 1]
+
+
+def report(per_arch: dict[str, dict[Block, Support]]) -> str:
+    """Markdown table of the engagement matrix plus the outlier list (generated from the manifests)."""
+    names = sorted(per_arch)
+    lines = ["| block | " + " | ".join(names) + " |", "|---|" + "---|" * len(names)]
+    for b in Block:
+        cells = [("yes" if per_arch[n][b].supported else "no") for n in names]
+        lines.append(f"| {b.value} | " + " | ".join(cells) + " |")
+    out = outliers(per_arch)
+    lines.append("")
+    lines.append(
+        "outliers (one arch only): " + (", ".join(b.value for b in out) or "none")
+    )
+    return "\n".join(lines)

@@ -23,6 +23,8 @@ values in and out around the upstream call.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any, cast
 
 import mlx.core as mx
@@ -112,11 +114,156 @@ def _call(lm: Any, row: Any, *args, **kwargs):
                 state.saved[name] = getattr(lm, name)
 
 
+@dataclass
+class PrefillOnly:
+    """One model's prefill-only cache slots (``arch.manifest.PrefillOnlyCaches``) and the memory they may use.
+
+    ``room(prompt_tokens)`` is the bytes the slots may still grow into (None: unbounded); the runner sets it
+    from the admission gate."""
+
+    slots: tuple[int, ...]
+    room: Callable[[int], int | None] | None = None
+
+
+def _slot_caches(cache: list, slots: tuple[int, ...]) -> list:
+    """The prefill-only sub-caches of a row's cache (the declared slots of every ``CacheList`` layer)."""
+    out = []
+    for c in cache:
+        subs = getattr(c, "caches", None)
+        if not subs:
+            continue
+        for i in sorted({i % len(subs) for i in slots}):
+            out.append(subs[i])
+    return out
+
+
+def prefill_only_bytes(cache: list, slots: tuple[int, ...]) -> int:
+    return sum(int(c.nbytes) for c in _slot_caches(cache, slots))
+
+
+def release_prefill_only(cache: list, slots: tuple[int, ...]) -> int:
+    """Drop the arrays of the prefill-only slots; returns the bytes released. The sub-caches stay (empty), so
+    the layout is unchanged and the model re-expands from its compact cache when it needs them again."""
+    freed = 0
+    for c in _slot_caches(cache, slots):
+        freed += int(c.nbytes)
+        c.keys = None
+        c.values = None
+        c.offset = 0
+    return freed
+
+
+def apc_view(cache: list, slots: tuple[int, ...]) -> list:
+    """``cache`` as an APC snapshot sees it: the prefill-only slots empty, nothing else touched (no copy)."""
+    from mlx_vlm.models.cache import CacheList
+
+    out = []
+    for c in cache:
+        subs = getattr(c, "caches", None)
+        if not subs:
+            out.append(c)
+            continue
+        keep = {i % len(subs) for i in slots}
+        out.append(
+            CacheList(*[type(s)() if i in keep else s for i, s in enumerate(subs)])
+        )
+    return out
+
+
+def fit_prefill_only(
+    cache: list, spec: PrefillOnly, prompt_tokens: int, span: int
+) -> int:
+    """Before a prefill span of ``span`` tokens: release the slots when growing them to the end of the prompt
+    (and the copy a growth step makes) does not fit ``spec.room``; the model then re-expands from the compact cache. Returns
+    the bytes released (0: kept)."""
+    if spec.room is None:
+        return 0
+    held = prefill_only_bytes(cache, spec.slots)
+    if held == 0:
+        return 0
+    have = max(int(getattr(c, "offset", 0)) for c in _slot_caches(cache, spec.slots))
+    if have <= 0:
+        return 0
+    room = spec.room(prompt_tokens)
+    # keep the slots only when they can grow to the end of the prompt (a drop in the middle is a late
+    # surprise); a growth step concatenates, so one more span of copy is alive with it
+    need = held / have * (max(prompt_tokens - have, span) + span)
+    if room is not None and need > room:
+        return release_prefill_only(cache, spec.slots)
+    return 0
+
+
+def measure_cache_cost(
+    lm: Any, slots: tuple[int, ...] = (), n1: int = 256, n2: int = 512
+) -> tuple[int, int, int]:
+    """Bytes one more prompt token adds to the row's cache, measured on the model's real caches: two short
+    prefills (``n1`` and ``n2`` tokens, multiples of the KV step so the capacity is exact) and the
+    difference of ``nbytes``. Returns ``(persistent, prefill_only, slot_layers)``: bytes per token that stay
+    for decode, bytes per token the prefill-only slots add, and how many layers carry such a slot."""
+
+    def run(n: int) -> tuple[int, int, int]:
+        cache = new_cache(lm)
+        saved = {a: getattr(lm, a) for a in STATE_ATTRS if hasattr(lm, a)}
+        try:
+            out = lm(mx.zeros((1, n), dtype=mx.int32), cache=cache)
+        finally:
+            for a, v in saved.items():
+                setattr(lm, a, v)
+        mx.eval(_logits_of(out), *cache_arrays(cache))
+        slot = _slot_caches(cache, slots)
+        slot_bytes = sum(int(c.nbytes) for c in slot)
+        total = sum(int(getattr(c, "nbytes", 0)) for c in cache)
+        del out, cache
+        mx.clear_cache()
+        return total - slot_bytes, slot_bytes, len(slot)
+
+    p1, s1, _ = run(n1)
+    p2, s2, layers = run(n2)
+    span = n2 - n1
+    return max(0, (p2 - p1) // span), max(0, (s2 - s1) // span), layers
+
+
+def measure_prefill_workspace(lm: Any, step: int = 2048) -> tuple[int, int] | None:
+    """Peak bytes one prefill chunk needs beyond the cache it grows, measured on the model's real forward:
+    three ``step``-token chunks back to back, the first against a ``step``-token context, the third against
+    ``3 * step`` (a longer lever than one chunk apart, so the slope stands out of the noise). Returns ``(fixed, per_context_token)`` bytes of a full chunk, the line through the two
+    points. A sparse-attention family whose window is at most ``step`` shows its flat part in ``fixed`` and
+    only its dense part (an indexer) in the slope, which a model-type check could not tell. None when the
+    probe cannot run."""
+    cache = new_cache(lm)
+    saved = {a: getattr(lm, a) for a in STATE_ATTRS if hasattr(lm, a)}
+    work: list[int] = []
+    try:
+        for i in range(3):
+            ids = (mx.arange(step, dtype=mx.int32) + i * step) % 1000 + 1
+            before_cache = sum(int(getattr(c, "nbytes", 0)) for c in cache)
+            mx.clear_cache()
+            before = mx.get_active_memory()
+            mx.reset_peak_memory()
+            out = lm(
+                ids[None], cache=cache
+            )  # whole-chunk logits, as the driver's chunk calls compute them
+            mx.eval(_logits_of(out), *cache_arrays(cache))
+            peak = mx.get_peak_memory()
+            grown = sum(int(getattr(c, "nbytes", 0)) for c in cache) - before_cache
+            work.append(max(0, peak - before - grown))
+            del out
+    finally:
+        for a, v in saved.items():
+            setattr(lm, a, v)
+        del cache
+        mx.clear_cache()
+    slope = (work[2] - work[0]) // (2 * step)
+    return max(0, work[0] - slope * step), max(0, slope)
+
+
 def _logits_of(out: Any) -> mx.array:
     return cast(mx.array, out.logits if hasattr(out, "logits") else out)
 
 
-def prefill(lm: Any, row: Any, start: int, end: int) -> mx.array | None:
+def prefill(
+    lm: Any, row: Any, start: int, end: int, only: PrefillOnly | None = None
+) -> mx.array | None:
     """Prompt positions ``[start, end)`` of ``row`` through the model; ``[1, V]`` logits of the last
     prompt position when the span ends the prompt, else None.
 
@@ -136,6 +283,8 @@ def prefill(lm: Any, row: Any, start: int, end: int) -> mx.array | None:
     n = len(row.req.ids)
     final = end == n
     stop = end - 1 if final else end
+    if only is not None and stop > start:
+        fit_prefill_only(row.cache, only, n, stop - start)
     if stop > start:
         out = _call(
             lm,
@@ -164,6 +313,8 @@ def prefill(lm: Any, row: Any, start: int, end: int) -> mx.array | None:
         logits_to_keep=1,
         **feats.span(n - 1, n),
     )
+    if only is not None:
+        release_prefill_only(row.cache, only.slots)  # decode never reads them
     # the decode offsets: the prompt's own, else what the call just recorded on the model
     row.state.rope_deltas = (
         ar.PromptProcessingBatch._capture_rope_deltas_from_prompt_kwargs(
@@ -300,6 +451,13 @@ class GenericBatch(DecodeSet):
 
 __all__ = [
     "GenericBatch",
+    "PrefillOnly",
+    "apc_view",
+    "fit_prefill_only",
+    "measure_cache_cost",
+    "measure_prefill_workspace",
+    "prefill_only_bytes",
+    "release_prefill_only",
     "PromptFeatures",
     "RowState",
     "cache_arrays",

@@ -10,7 +10,12 @@ helpers here are pure (name sets only) so the policy is unit-tested on CPU.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Iterable
+import re
+from collections.abc import Iterable, Mapping
+from typing import Any
+
+from .arch import registry
+from .arch.manifest import CheckpointAliases
 
 
 def key_rename(ckpt_keys: Iterable[str], model_keys: Iterable[str]) -> dict[str, str]:
@@ -72,3 +77,44 @@ def lenient_extras_load():
         yield
     finally:
         nn.Module.load_weights = orig
+
+
+def checkpoint_aliases_for(model_type: str) -> CheckpointAliases | None:
+    """The alias rules the arch serving ``model_type`` declares for it (None when none)."""
+    name = registry.resolve(model_type)
+    if name is None:
+        return None
+    return getattr(registry.load(name), "CHECKPOINT_ALIASES", {}).get(model_type)
+
+
+def apply_checkpoint_aliases(
+    aliases: CheckpointAliases, weights: Mapping[str, Any]
+) -> dict:
+    """Rewrite every tensor name through the ordered rules; raise when two names collide.
+
+    Pure key work: values pass through untouched. Identity when no rule matches.
+    """
+    compiled = [(re.compile(pattern), repl) for pattern, repl in aliases.rules]
+    out: dict[str, Any] = {}
+    for key, value in weights.items():
+        new = key
+        for pattern, repl in compiled:
+            new = pattern.sub(repl, new)
+        if new in out:
+            raise ValueError(f"checkpoint alias collision on {new!r}")
+        out[new] = value
+    return out
+
+
+def checkpoint_key_remaps(config: Mapping[str, Any] | None, weights: dict) -> dict:
+    """Apply the declared checkpoint aliases for the config's model_type (identity when none)."""
+    if not config:
+        return weights
+    model_type = config.get("model_type")
+    text = config.get("text_config")
+    if model_type is None and isinstance(text, Mapping):
+        model_type = text.get("model_type")
+    if not model_type:
+        return weights
+    aliases = checkpoint_aliases_for(model_type)
+    return weights if aliases is None else apply_checkpoint_aliases(aliases, weights)

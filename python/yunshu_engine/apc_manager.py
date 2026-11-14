@@ -320,7 +320,7 @@ def check_loaded_cache(
     with the target's attention geometry (gate agent.restart_idle, 0.1.7: every MTP
     checkpoint read back after a restart was dropped as foreign, 0 of 41375 cached).
     """
-    from mlx_vlm.models.cache import RotatingKVCache
+    from mlx_vlm.models.cache import CacheList, RotatingKVCache
 
     n_tokens = len(token_ids)
     if not prompt_cache or n_tokens <= 0:
@@ -329,11 +329,12 @@ def check_loaded_cache(
     if template is not None and len(prompt_cache) != len(template):
         if not heads or len(prompt_cache) != len(template) + heads:
             return False
-    for i, c in enumerate(prompt_cache):
-        if template is not None and i >= len(template):
+
+    def layer_ok(c, tmpl, head_layer):
+        if head_layer:
             if type(c).__name__ != "KVCache":
                 return False  # an MTP head layer is plain KV
-        elif template is not None and type(template[i]).__name__ != type(c).__name__:
+        elif tmpl is not None and type(tmpl).__name__ != type(c).__name__:
             return False
         keys, values = getattr(c, "keys", None), getattr(c, "values", None)
         if keys is not None or values is not None:
@@ -353,9 +354,9 @@ def check_loaded_cache(
                     or not 0 <= c.keep < c.max_size
                     or not 0 < c._idx <= keys.shape[2]
                     or (
-                        template is not None
+                        tmpl is not None
                         and (c.max_size, c.keep)
-                        != (template[i].max_size, template[i].keep)
+                        != (tmpl.max_size, tmpl.keep)
                     )
                 ):
                     return False
@@ -363,20 +364,29 @@ def check_loaded_cache(
                 keys.ndim != 4
                 or keys.shape[0] != 1
                 or keys.shape[:3] != values.shape[:3]
-                or keys.dtype != values.dtype
+                # a keys-only cache (compressed attention) keeps an empty placeholder value tensor
+                or (values.shape[-1] != 0 and keys.dtype != values.dtype)
                 or (not rotating and not offset == n_tokens <= keys.shape[2])
                 or (kv_heads is not None and keys.shape[1] != kv_heads)
                 or (head_dim is not None and keys.shape[3] != head_dim)
             ):
                 return False
-            continue
+            return True
+        if isinstance(c, CacheList):  # a composite layer: each part must pass on its own
+            parts = getattr(tmpl, "caches", None)
+            if parts is not None and len(parts) != len(c.caches):
+                return False
+            return all(
+                layer_ok(sub, parts[j] if parts is not None else None, False)
+                for j, sub in enumerate(c.caches)
+            )
         state = getattr(c, "cache", None)
         if state is None:
             state = getattr(c, "state", None)
         if state is None:
-            continue  # an empty layer
-        if template is not None:
-            tstate = getattr(template[i], "cache", None)
+            return True  # an empty layer
+        if tmpl is not None:
+            tstate = getattr(tmpl, "cache", None)
             if tstate is not None and len(tstate) != len(state):
                 return False
         for a in state:
@@ -384,7 +394,16 @@ def check_loaded_cache(
                 continue
             if a.ndim < 2 or a.shape[0] != 1 or a.size == 0:
                 return False
-    return True
+        return True
+
+    return all(
+        layer_ok(
+            c,
+            template[i] if template is not None and i < len(template) else None,
+            template is not None and i >= len(template),
+        )
+        for i, c in enumerate(prompt_cache)
+    )
 
 
 class SpillDiskStore(DiskBlockStore):
@@ -885,6 +904,19 @@ def materialize(target_lists, limit_bytes: int = MATERIALIZE_BYTES) -> None:
 
 
 SHARE_MAX_TAIL = 4096
+
+
+def prefix_cache_admitted(language_model) -> bool:
+    """Whether every cache component of the model has an exact snapshot / restore contract.
+
+    Windowed (``RotatingKVCache``: window, absolute offset and ring index), compressed-pooling
+    (``PoolingCache``: remainder buffer, pooled rows, ratio) and composite caches all snapshot their
+    full native state, so a checkpoint restores bit-exactly at the position it was taken; a
+    sliding window is not a reason to refuse the prefix cache.
+    """
+    from mlx_vlm.apc import model_apc_plan
+
+    return bool(model_apc_plan(language_model).restorable)
 
 
 def _extra_defer_types() -> tuple:
@@ -1765,6 +1797,27 @@ def _disk_keys(disk) -> list:
 
 
 class YunshuAPCManager(APCManager):
+    # reserve_policy(context_tokens, storing) -> bytes | None: the free room APC must leave under the working
+    # set at ``reserve_context`` tokens, from the engine's measured numbers: for a store the next request of
+    # the conversation (KV + expansion + prefill workspace), for a prefill-time check that request's own
+    # workspace. None (or no policy) keeps the static reserve.
+    reserve_policy: Any = None
+    reserve_context: int = 0
+    _storing: bool = False
+
+    @property
+    def memory_reserve_bytes(self) -> int:
+        static = int(getattr(self, "_static_reserve", 0))
+        policy = self.reserve_policy
+        if policy is None or self.reserve_context <= 0:
+            return static
+        derived = policy(self.reserve_context, self._storing)
+        return static if derived is None else int(derived)
+
+    @memory_reserve_bytes.setter
+    def memory_reserve_bytes(self, value: int) -> None:
+        self._static_reserve = int(value)
+
     def __init__(
         self,
         *args: Any,
@@ -2662,6 +2715,7 @@ class YunshuAPCManager(APCManager):
         """
         self.observation.reason = "memory_pressure"
         self._headroom_memo = None
+        self._storing = retain_bytes > 0
         try:
             if self._anchors:
                 self._headroom_memo = self._memory_headroom()
@@ -2692,6 +2746,7 @@ class YunshuAPCManager(APCManager):
         finally:
             self.observation.reason = "superseded"
             self._headroom_memo = None
+            self._storing = False
 
     def share_anchor_rows(self, donor_tokens, extra_hash: int = 0) -> int:
         """Share rows with the checkpoint just stored, then bring anchors under their budget."""

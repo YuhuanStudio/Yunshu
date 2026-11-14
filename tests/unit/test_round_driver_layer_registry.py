@@ -160,7 +160,7 @@ def test_prefill_dispatches_to_each_family_forward(
         flashnext, "prefill", lambda lm, seg, **kw: calls.append("flash") or "h"
     )
     monkeypatch.setattr(
-        generic, "prefill", lambda lm, row, s, e: calls.append("generic") or None
+        generic, "prefill", lambda lm, row, s, e, only=None: calls.append("generic") or None
     )
     seg = SimpleNamespace()
     row = SimpleNamespace()

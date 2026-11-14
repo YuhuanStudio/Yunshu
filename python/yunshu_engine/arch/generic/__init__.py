@@ -1,0 +1,50 @@
+"""Every other mlx-vlm family: the model's own upstream forward per row, no drafter (``generic.py``)."""
+
+from ..manifest import CheckpointAliases, PrefillOnlyCaches, Support, no, yes
+from ..manifest import Feature as F
+
+MANIFEST: dict[F, Support] = {
+    F.SPEC_MTP: no("the generic layer takes no drafter"),
+    F.SPEC_DFLASH: no("the generic layer takes no drafter"),
+    F.SPEC_NGRAM: yes("n-gram / suffix, draft LM, Gemma-4 assistant row drafters"),
+    F.KV_INT8: no("GenericBatch rejects non-bf16 KV"),
+    F.SPLIT_INVARIANT_PREFILL: no("upstream prefill: grid spans only"),
+    F.REPLAY_SLOTS: no("no replay capture for upstream caches"),
+    F.SLOT_DECODE: no(
+        "rows keep their caches until a second row merges into a batch cache"
+    ),
+    F.LAZY_HEAD: no("the model's forward returns logits"),
+    F.LONE_PIPELINING: yes(),
+    F.IDENTITY_LOGITS: yes(),
+    F.PER_TOKEN_ROWS: no("prefill returns the logits of the prompt-ending span only"),
+    F.FN_TRACE: no("Flash-Next telemetry only"),
+}
+
+from ..manifest import Block as B
+
+_NONE = "the generic layer runs the model's own upstream forward per row"
+
+BLOCKS: dict[B, Support] = {b: no(_NONE) for b in B}
+
+# Jundot oQ2e GLM-5.3 checkpoints nest the linear-attention decay and f_a/f_b tensors under forget_gate and name
+# the fused short conv conv1d; upstream mlx-vlm glm5_next wants them directly under self_attn / qkv_conv.conv.
+CHECKPOINT_ALIASES: dict[str, CheckpointAliases] = {
+    "glm5_next": CheckpointAliases(
+        rules=(
+            (
+                r"\.self_attn\.forget_gate\.(A_log|dt_bias|f_a_proj|f_b_proj)\b",
+                r".self_attn.\1",
+            ),
+            (r"\.self_attn\.conv1d\.weight$", ".self_attn.qkv_conv.conv.weight"),
+            # the vision tower is stored as vision_model.* (upstream sanitize only maps model.visual.*)
+            (r"^vision_model\.", "vision_tower."),
+        ),
+    ),
+}
+
+# glm5_next DSA layers cache (latent, indexer keys, pooled keys, expanded K/V) or (latent, expanded K/V): the
+# expanded K/V (64 heads x 512 bf16 = 64 KiB per token per layer) is read by prefill only, decode attends the
+# 512-wide latent. Always the last sub-cache.
+PREFILL_ONLY_CACHES: dict[str, PrefillOnlyCaches] = {
+    "glm5_next": PrefillOnlyCaches(slots=(-1,)),
+}
