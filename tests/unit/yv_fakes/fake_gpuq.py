@@ -28,12 +28,23 @@ if cmd == "submit":
     t0 = time.time()
     with log.open("w") as f:
         rc = subprocess.run(argv, stdout=f, stderr=subprocess.STDOUT).returncode
+    # attempt number from the label (`-a<N>-`): contention hits attempts 1..FAKE_GPUQ_CONTENDED_ATTEMPTS
+    m = re.search(r"-a(\d+)-", label)
+    attempt = int(m.group(1)) if m else 0
     cont = bool(
         quiet
         and os.environ.get("FAKE_GPUQ_CONTENDED")
         and re.search(os.environ["FAKE_GPUQ_CONTENDED"], label)
-        and "-a1-" in label
+        and 1 <= attempt <= int(os.environ.get("FAKE_GPUQ_CONTENDED_ATTEMPTS", "1"))
     )
+    # a paused first attempt (gpuq records a pause interval on the job)
+    paused = bool(
+        quiet
+        and os.environ.get("FAKE_GPUQ_PAUSED")
+        and re.search(os.environ["FAKE_GPUQ_PAUSED"], label)
+        and attempt == 1
+    )
+    now = time.time()
     (jobs / f"{jid}.json").write_text(
         json.dumps(
             {
@@ -42,6 +53,7 @@ if cmd == "submit":
                 "state": "done" if rc == 0 else "failed",
                 "rc": rc,
                 "contended": cont,
+                "pauses": [[now - 1.0, now]] if paused else [],
                 "cmd": argv,
                 "opts": opts,
                 "started": t0,

@@ -347,6 +347,34 @@ def speed_compare(
     }
 
 
+# A speed verdict needs every reported metric's noise (half range of the paired deltas, in % of the
+# median) at or below this bound; above it the suite is INCONCLUSIVE, never PASS. Calibrated on the
+# speed verdicts under the verify run dir (2026-11-14): clean decode noise is mostly under 5%, one
+# stalled rep alone gave +-25.8% (pipe-fn-plain2).
+SPEED_NOISE_MAX_PCT = 5.0
+# A time metric whose noise is below this many seconds is timer jitter (the regression rule's floor).
+SPEED_NOISE_MIN_ABS_S = 0.005
+
+
+def noisy_cells(
+    cells: Iterable[dict],
+    max_pct: float = SPEED_NOISE_MAX_PCT,
+    min_abs_s: float = SPEED_NOISE_MIN_ABS_S,
+) -> list:
+    """The speed cells (speed_compare rows) whose noise is above the bound: a percentage above
+    max_pct and, for a time metric, an absolute spread above min_abs_s."""
+    out = []
+    for c in cells:
+        if c["noise_pct"] <= max_pct:
+            continue
+        if c["metric"].endswith("_s"):
+            spread = c["noise_pct"] / 100.0 * max(c["base_median"], c["cand_median"])
+            if spread <= min_abs_s:
+                continue
+        out.append(c)
+    return out
+
+
 # ── memory ───────────────────────────────────────────────────────────────
 def memory_arm_metrics(rows: Iterable[dict], arm: str) -> dict:
     """Per rep: peak sampled footprint, footprint after idle, footprint held after the short

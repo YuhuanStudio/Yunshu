@@ -85,6 +85,10 @@ with open(a.out, "a") as out:
                 dec = (
                     100.0 + a.rep * 0.2 - (25.0 if env.get("FAKE_SLOW") == "1" else 0.0)
                 )
+                if a.rep in [
+                    int(x) for x in env.get("FAKE_NOISE_REPS", "").split(",") if x
+                ]:
+                    dec *= 0.6  # a jittery rep: the paired deltas spread, the median does not move
                 ttft = 1.0 + ctx / 10000.0
                 if phase == "warm":
                     spiked = [

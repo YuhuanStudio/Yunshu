@@ -777,14 +777,15 @@ def test_speed_spike_in_both_cand_reps_is_not_confirmed(world):
             reps=2,
             cand_env=["FAKE_SPIKE_REPS=0,1", "FAKE_SPIKE_KIND=prose"],
         )
-        == 0
-    )  # ... but the confirmation reps do not reproduce it
+        == 3
+    )  # ... the confirmation reps do not reproduce a regression, but the spread stays above the bound
     v, rd = verdict_of(world)
     s = v["stages"][0]
     cf = s["numbers"]["confirmation"]
     assert (
         cf["initial_verdict"] == "regression" and cf["confirmed_verdict"] == "neutral"
     )
+    assert s["status"] == "INCONCLUSIVE" and "warm_ttft_s" in s["reasons"][0]
     assert "confirmed: neutral" in (rd / "verdict.md").read_text()
     sub = _speed_cells_run(rd)
     assert "cand-r2@c1024prose" in sub and "base-r3@c1024prose" in sub
@@ -2467,3 +2468,75 @@ def test_phaseb_cells_pass_the_candidate_env(tmp_path):
 def test_phaseb_8k_suites_exist():
     assert suites.SUITES["phaseb-8k-ident"]["phaseb_arms"] == ["cand"]
     assert suites.SUITES["phaseb-8k-burst2"]["phaseb_scenarios"] == ["burst2"]
+
+
+# ── speed: noisy or contended measurements are never a PASS ─────────────────────
+def _cell(metric, base, cand, noise, deltas=(0.0, 0.0, 0.0)):
+    return {
+        "ctx": 1024,
+        "kind": "code",
+        "metric": metric,
+        "base_median": base,
+        "cand_median": cand,
+        "noise_pct": noise,
+        "rep_deltas_pct": list(deltas),
+    }
+
+
+def test_speed_noise_bound_flags_a_stalled_rep_and_passes_clean_cells():
+    # the pipe-fn-plain2 verdict (2026-11-14): one rep at -41.6% put decode noise at +-25.8%
+    jittery = _cell("decode_tps", 61.2, 64.1, 25.77, (9.93, -41.6, 4.74))
+    clean = _cell("decode_tps", 58.3, 63.3, 4.2, (3.0, 4.2, 5.1))
+    tiny_ttft = _cell(
+        "warm_ttft_s", 0.010, 0.011, 10.0
+    )  # 1 ms of jitter, not a noisy metric
+    real_ttft = _cell("cold_ttft_s", 1.169, 1.091, 60.9)  # 0.7 s over 1 s of noise
+    flagged = analyze.noisy_cells([jittery, clean, tiny_ttft, real_ttft])
+    assert [c["metric"] for c in flagged] == ["decode_tps", "cold_ttft_s"]
+    assert analyze.noisy_cells([clean, tiny_ttft]) == []
+    assert analyze.SPEED_NOISE_MAX_PCT == 5.0
+
+
+def test_speed_noisy_rep_is_inconclusive_not_pass(world):
+    # rep 1 of the candidate runs at 60% speed: no paired majority (no regression), but the noise is +-20%
+    assert go(world, suite="speed", cand_env=["FAKE_NOISE_REPS=1"]) == 3
+    v, _ = verdict_of(world)
+    assert v["overall"] == "INCONCLUSIVE" and v["inconclusive_stage"] == "speed"
+    s = v["stages"][0]
+    assert s["status"] == "INCONCLUSIVE"
+    assert "decode_tps" in s["reasons"][0] and "noise" in s["reasons"][0]
+
+
+def test_speed_contention_retries_are_bounded_then_inconclusive(world, monkeypatch):
+    # every attempt of the candidate's rep 1 is CPU-contended: 1 try + 2 retries, then no verdict
+    monkeypatch.setenv("FAKE_GPUQ_CONTENDED", "speed-cand-r1")
+    monkeypatch.setenv("FAKE_GPUQ_CONTENDED_ATTEMPTS", "9")
+    assert go(world, suite="speed") == 3
+    v, rd = verdict_of(world)
+    assert v["overall"] == "INCONCLUSIVE" and v["failed_stage"] is None
+    attempts = [
+        r["attempt"]
+        for r in core.read_jsonl(rd / "speed.jsonl")
+        if r.get("ev") == "cell_submitted" and r.get("cell") == "cand-r1"
+    ]
+    assert attempts == [1, 2, 3]
+    assert "timing not trusted" in v["stages"][0]["reasons"][0]
+
+
+def test_executor_contended_timing_cell_gets_two_retries(world, monkeypatch):
+    monkeypatch.setenv("FAKE_GPUQ_CONTENDED", "st-q")
+    monkeypatch.setenv("FAKE_GPUQ_CONTENDED_ATTEMPTS", "2")
+    rd, ex = mkexec(world)
+    res = ex.run_cells([cell("q", OK_BODY, quiet=True)])
+    assert res["q"].ok  # attempts 1 and 2 contended, attempt 3 clean
+    done = [r["ok"] for r in rd.rows("st") if r.get("ev") == "cell_done"]
+    assert done == [False, False, True]
+
+
+def test_executor_paused_timing_cell_is_not_used(world, monkeypatch):
+    monkeypatch.setenv("FAKE_GPUQ_PAUSED", "st-q")
+    rd, ex = mkexec(world)
+    res = ex.run_cells([cell("q", OK_BODY, quiet=True)])
+    assert res["q"].ok  # attempt 1 paused -> rejected, attempt 2 clean
+    done = [r for r in rd.rows("st") if r.get("ev") == "cell_done"]
+    assert [d["ok"] for d in done] == [False, True] and "paused" in done[0]["reason"]

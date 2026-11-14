@@ -11,6 +11,8 @@ from pathlib import Path
 from .core import VERIFY_ROOT, Gpuq, InfraError, RunDir, sha
 
 Validator = Callable[[Path], "tuple[bool, str]"]
+# A timing cell whose job was CPU-contended or paused is resubmitted at most this many times.
+TIMING_RETRIES = 2
 
 
 @dataclass
@@ -26,7 +28,8 @@ class Cell:
         True  # False: the tool writes its own evidence (quality); only rc matters
     )
     validate: Validator | None = None
-    retries: int = 1  # extra attempts for a contended timing cell
+    # extra attempts for a contended or paused timing cell
+    retries: int = TIMING_RETRIES
     priority: int = 0
     meta: dict = field(default_factory=dict)
     # Deterministic evidence (greedy digests of a base arm) that any run with the same inputs may
@@ -54,6 +57,12 @@ class CellResult:
     evidence: Path | None = None
     contended: bool = False
     cached: bool = False
+
+
+def timing_rejected(r: CellResult) -> bool:
+    """A timing cell whose measurement was not trusted (contended or paused job), not a failure of
+    the change: the cell is resubmitted, and a verdict that stays rejected is INCONCLUSIVE."""
+    return not r.ok and (r.contended or "timing not trusted" in r.reason)
 
 
 def reprioritize_run(run, gq: Gpuq, priority: int) -> list:
@@ -334,7 +343,7 @@ class Executor:
                 jid, attempt = live[c.key]
                 r = self._finish(c, jid, attempt)
                 tries = 0
-                while not r.ok and (r.contended or "timing not trusted" in r.reason):
+                while timing_rejected(r):
                     tries += 1
                     if tries > c.retries:
                         break

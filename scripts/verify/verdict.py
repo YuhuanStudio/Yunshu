@@ -53,10 +53,16 @@ def build_verdict(
                 }
             )
     failed = next((r["name"] for r in rows if r["status"] == "FAIL"), None)
+    inconclusive = next(
+        (r["name"] for r in rows if r["status"] == "INCONCLUSIVE"), None
+    )
     if infra_error:
         overall, exit_code = "INFRA_ERROR", 2
     elif failed:
         overall, exit_code = "FAIL", 1
+    elif inconclusive:
+        # untrusted evidence (noisy or contended timing): neither a pass nor a regression
+        overall, exit_code = "INCONCLUSIVE", 3
     elif all(r["status"] == "PASS" for r in rows):
         overall, exit_code = "PASS", 0
     else:
@@ -78,6 +84,7 @@ def build_verdict(
         "overall": overall,
         "exit_code": exit_code,
         "failed_stage": failed,
+        "inconclusive_stage": inconclusive,
         "infra_error": infra_error,
         "base": base,
         "cand": cand,
@@ -95,9 +102,12 @@ def build_verdict(
 
 
 def _stage_line_zh(s: dict) -> str:
-    mark = {"PASS": "通過", "FAIL": "失敗", "NOT_RUN": "未執行"}.get(
-        s["status"], s["status"]
-    )
+    mark = {
+        "PASS": "通過",
+        "FAIL": "失敗",
+        "INCONCLUSIVE": "無法判定",
+        "NOT_RUN": "未執行",
+    }.get(s["status"], s["status"])
     why = "；".join(str(x)[:160] for x in s["reasons"][:3])
     return f"- {s['name']}：{mark}" + (f"（{why}）" if why else "")
 
@@ -175,6 +185,7 @@ def render_md(v: dict) -> str:
     zh = {
         "PASS": "通過",
         "FAIL": "失敗",
+        "INCONCLUSIVE": "無法判定（量測不可信，不是通過也不是回歸）",
         "INFRA_ERROR": "基礎設施錯誤",
         "INCOMPLETE": "未完成",
     }[v["overall"]]
@@ -189,6 +200,10 @@ def render_md(v: dict) -> str:
     ]
     if v["failed_stage"]:
         lines.append(f"- 失敗階段：{v['failed_stage']}（之後的階段未執行）")
+    if v.get("inconclusive_stage"):
+        lines.append(
+            f"- 無法判定階段：{v['inconclusive_stage']}（量測受干擾或雜訊超過界線，請在安靜機器上重跑）"
+        )
     if v["infra_error"]:
         lines.append(f"- 基礎設施錯誤：{v['infra_error']}")
     gm = v.get("gpu_minutes")

@@ -32,7 +32,7 @@ from .core import (
     unmapped_python_files,
 )
 from .core import sha as _sha
-from .execute import Cell, Executor
+from .execute import Cell, Executor, timing_rejected
 from .snapshot import stage_snapshot
 
 DRAFTER_27B = "/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2"
@@ -98,11 +98,16 @@ class StageResult:
     reasons: list = field(default_factory=list)
     numbers: dict = field(default_factory=dict)
     jobs: list = field(default_factory=list)
+    # not passed, and not a failure of the change: the evidence is untrusted
+    inconclusive: bool = False
 
     def to_json(self) -> dict:
+        status = (
+            "PASS" if self.passed else ("INCONCLUSIVE" if self.inconclusive else "FAIL")
+        )
         return {
             "name": self.name,
-            "status": "PASS" if self.passed else "FAIL",
+            "status": status,
             "reasons": self.reasons,
             "numbers": self.numbers,
             "jobs": self.jobs,
@@ -282,6 +287,18 @@ def _finish(ctx: Ctx, res: StageResult) -> StageResult:
 
 def _failed_cells(results: dict) -> list:
     return [f"{k}: {r.reason}" for k, r in results.items() if not r.ok]
+
+
+def _split_failures(results: dict) -> tuple[list, list]:
+    """(failures of the change, timing rejections): a contended or paused measurement that stayed
+    rejected after its retries says nothing about the change (INCONCLUSIVE, not FAIL)."""
+    hard = [
+        f"{k}: {r.reason}"
+        for k, r in results.items()
+        if not r.ok and not timing_rejected(r)
+    ]
+    timing = [f"{k}: {r.reason}" for k, r in results.items() if timing_rejected(r)]
+    return hard, timing
 
 
 # pytest for the related tests: no -x (every failure is collected), short summary of failures
@@ -1496,6 +1513,13 @@ def _speed_reason(r: dict) -> str:
     )
 
 
+def _noise_reason(r: dict) -> str:
+    return (
+        f"{r['kind']}@{r['ctx']} {r['metric']}: noise +-{r['noise_pct']:.1f}% is above the "
+        f"{analyze.SPEED_NOISE_MAX_PCT:.1f}% bound (reps {r['rep_deltas_pct']}); not a verdict, rerun quiet"
+    )
+
+
 def _speed_expect(ctx: Ctx) -> dict:
     return {
         arm: expected_spec_mode(ctx.suite, ctx.arm_env(arm)) for arm in ("base", "cand")
@@ -1510,8 +1534,13 @@ def stage_speed(ctx: Ctx) -> StageResult:
     for rep in range(int(cfg["reps"])):
         cells += _speed_cells(ctx, rep, units)
     res = ctx.exe.run_cells(cells)
-    reasons = _failed_cells(res)
+    hard, timing = _split_failures(res)
+    reasons = hard
     numbers: dict = {}
+    if timing and not hard:
+        return _finish(
+            ctx, StageResult("speed", False, timing, numbers, inconclusive=True)
+        )
     if not reasons:
         reps = int(cfg["reps"])
 
@@ -1552,7 +1581,12 @@ def stage_speed(ctx: Ctx) -> StageResult:
             for rep in range(reps, reps + k_extra):
                 ccells += _speed_cells(ctx, rep, cunits, set(sus))
             cres = ctx.exe.run_cells(ccells)
-            reasons = _failed_cells(cres)
+            hard, timing = _split_failures(cres)
+            reasons = hard
+            if timing and not hard:
+                return _finish(
+                    ctx, StageResult("speed", False, timing, numbers, inconclusive=True)
+                )
             if not reasons:
                 allres = {**res, **cres}
                 res = allres
@@ -1601,6 +1635,19 @@ def stage_speed(ctx: Ctx) -> StageResult:
             reasons.append("no comparable speed cells")
         if cfg.get("spec_mode_change_ok") and base and cand:
             numbers["spec_mode"] = spec_mode_note(base[0], cand[0])
+        if not reasons:
+            noisy = analyze.noisy_cells(sp["cells"])
+            if noisy:
+                return _finish(
+                    ctx,
+                    StageResult(
+                        "speed",
+                        False,
+                        [_noise_reason(r) for r in noisy],
+                        numbers,
+                        inconclusive=True,
+                    ),
+                )
     return _finish(ctx, StageResult("speed", not reasons, reasons, numbers))
 
 
