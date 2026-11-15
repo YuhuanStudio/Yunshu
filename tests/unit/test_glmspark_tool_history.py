@@ -4,7 +4,6 @@ import json
 
 import pytest
 
-from yunshu_engine.batched_engine import BatchedEngine
 from yunshu_engine.tool_arguments import coerce_tool_arguments, tool_schemas
 from yunshu_engine.vlm_engine import VLMEngine
 from yunshu_gateway.routers.anthropic import (
@@ -43,15 +42,9 @@ def test_openai_empty_arguments_accepted(args):
 
 
 @pytest.mark.parametrize("args", [None, "", "null"])
-@pytest.mark.parametrize("path", ["text", "vlm"])
-def test_empty_history_arguments_render_no_synthetic_value(args, path):
+def test_empty_history_arguments_render_no_synthetic_value(args):
     calls = [{"id": "c1", "function": {"name": "ping", "arguments": args}}]
-    if path == "text":
-        calls = BatchedEngine._normalize_messages_for_chat_template(
-            [{"role": "assistant", "tool_calls": calls}]
-        )[0]["tool_calls"]
-    else:
-        calls = VLMEngine._normalize_vlm_tool_calls(calls)
+    calls = VLMEngine._normalize_vlm_tool_calls(calls)
     assert calls[0]["function"]["arguments"] == {}
 
 
@@ -357,7 +350,11 @@ def test_real_templates_keep_reasoning_and_empty_tool_arguments(family, wire):
                 ),
             ]
         )
-    messages = BatchedEngine._normalize_messages_for_chat_template(messages)
+    for message in messages:  # the engine's own normalisation before a render
+        if message.get("tool_calls"):
+            message["tool_calls"] = VLMEngine._normalize_vlm_tool_calls(
+                message["tool_calls"]
+            )
     env = Environment(extensions=["jinja2.ext.loopcontrols"])
     env.filters["tojson"] = lambda value, **kwargs: json.dumps(value, **kwargs)
 

@@ -29,16 +29,16 @@ async def main() -> int:
     if not os.path.exists(MODEL):
         print("SKIP: model not mounted")
         return 0
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
-    eng = BatchedEngine(model_name=MODEL)
+    eng = VLMEngine(MODEL, text_mode=True)
     await eng.start()
 
     Q = [{"role": "user", "content": "List three colors."}]
     try:
         # (1) XTC effect: same seed/temp, only XTC differs → output must change.
         base = _text(
-            await eng.chat(
+            await eng.generate(
                 messages=Q,
                 max_tokens=40,
                 temperature=1.0,
@@ -47,7 +47,7 @@ async def main() -> int:
             )
         )
         xtc = _text(
-            await eng.chat(
+            await eng.generate(
                 messages=Q,
                 max_tokens=40,
                 temperature=1.0,
@@ -60,7 +60,7 @@ async def main() -> int:
         # (2) thinking_budget: small vs large budget, both must run.
         TQ = [{"role": "user", "content": "What is 17 + 26? Think step by step."}]
         small = _text(
-            await eng.chat(
+            await eng.generate(
                 messages=TQ,
                 max_tokens=200,
                 temperature=0.0,
@@ -69,7 +69,7 @@ async def main() -> int:
             )
         )
         large = _text(
-            await eng.chat(
+            await eng.generate(
                 messages=TQ,
                 max_tokens=200,
                 temperature=0.0,

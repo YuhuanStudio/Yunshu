@@ -508,3 +508,53 @@ def convert(language_model: Any, *, skip: tuple[str, ...] = ()) -> dict:
 
 
 __all__ = ["LaneLinear", "convert", "eligible", "lane_head"]
+
+
+ROWS_PER_CALL = 8  # row_exact_qmv's row limit: more rows are issued in groups
+
+
+def row_exact(lin: Any, x: mx.array) -> mx.array:
+    """``lin`` over ``x`` [rows, K]: row-exact for a quantized layer (groups of ROWS_PER_CALL rows), else the layer.
+
+    Row ``r`` of a quantized result equals the stock one-row ``quantized_matmul`` of ``x[r]`` bit for bit, whatever
+    rows share the call. A float layer's batched GEMM is not row-invariant: one call per row (test models; the
+    engine keeps such models on the generic layer)."""
+    if not isinstance(lin, nn.QuantizedLinear):
+        return mx.concatenate([lin(x[r : r + 1]) for r in range(int(x.shape[0]))])
+    from ..kernels.omlx.row_exact_qmv import quantized_linear
+
+    rows = int(x.shape[0])
+    if rows <= ROWS_PER_CALL:
+        return quantized_linear(lin, x)
+    return mx.concatenate(
+        [
+            quantized_linear(lin, x[i : i + ROWS_PER_CALL])
+            for i in range(0, rows, ROWS_PER_CALL)
+        ]
+    )
+
+
+def head_linear(body: Any, top: Any) -> Any:
+    """The vocabulary projection as a linear: ``lm_head``, else the (quantized) embedding read as a linear so the
+    row-exact kernel can take it; None for a float embedding (``as_linear``)."""
+    head = getattr(top, "lm_head", None)
+    if head is not None:
+        return head
+    emb = body.embed_tokens
+    if isinstance(emb, nn.QuantizedEmbedding):
+        lin = nn.QuantizedLinear.__new__(nn.QuantizedLinear)
+        nn.Module.__init__(lin)
+        lin.weight, lin.scales, lin.biases = emb.weight, emb.scales, emb.biases
+        lin.group_size, lin.bits = emb.group_size, emb.bits
+        lin.mode = getattr(emb, "mode", "affine")
+        return lin
+    return None
+
+
+def head_rows(body: Any, head: Any, x: mx.array) -> mx.array:
+    """The head over ``x`` [rows, D]: the row-exact linear, or a float embedding read one row at a time."""
+    if head is not None:
+        return row_exact(head, x)
+    return mx.concatenate(
+        [body.embed_tokens.as_linear(x[r : r + 1]) for r in range(int(x.shape[0]))]
+    )

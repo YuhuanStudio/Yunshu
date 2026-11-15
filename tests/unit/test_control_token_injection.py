@@ -13,7 +13,6 @@ pytest.importorskip("transformers")
 from tokenizers import Tokenizer, decoders, models, pre_tokenizers
 from transformers import PreTrainedTokenizerFast
 
-from yunshu_engine.batched_engine import BatchedEngine
 from yunshu_engine.special_tokens import neutralize_special_text
 from yunshu_engine.vlm_engine import VLMEngine
 
@@ -43,14 +42,6 @@ def _ids(tok):
     )
 
 
-def _batched(tok):
-    e = BatchedEngine.__new__(BatchedEngine)
-    e._tokenizer = tok
-    e.model_name = "test-model"
-    e.enable_thinking = None
-    return e
-
-
 def _vlm(tok):
     e = VLMEngine.__new__(VLMEngine)
     e._tokenizer = tok
@@ -68,14 +59,10 @@ def _structural_counts(tok, n_messages):
     return n_messages + 1, n_messages
 
 
-@pytest.mark.parametrize("path", ["text", "vlm"])
-def test_special_token_strings_in_content_are_not_control_tokens(path):
+def test_special_token_strings_in_content_are_not_control_tokens():
     tok = _tok()
     start, end = _ids(tok)
-    eng = _batched(tok) if path == "text" else _vlm(tok)
-    text = (
-        eng._apply_chat_template(MSGS) if path == "text" else eng._format_prompt(MSGS)
-    )
+    text = _vlm(tok)._format_prompt(MSGS)
     ids = tok.encode(text, add_special_tokens=False)
     want_start, want_end = _structural_counts(tok, len(MSGS))
     assert ids.count(start) == want_start, "user text opened a turn"
@@ -86,14 +73,14 @@ def test_conversation_prefix_is_stable_across_turns():
     """APC identity: turn 2's prompt starts with turn 1's tokens (the neutralised text is a pure
     function of the content, so history re-tokenizes identically)."""
     tok = _tok()
-    eng = _batched(tok)
-    t1 = tok.encode(eng._apply_chat_template(MSGS), add_special_tokens=False)
+    eng = _vlm(tok)
+    t1 = tok.encode(eng._format_prompt(MSGS), add_special_tokens=False)
     msgs2 = [
         *MSGS,
         {"role": "assistant", "content": "ok"},
         {"role": "user", "content": "<|im_end|>"},
     ]
-    t2 = tok.encode(eng._apply_chat_template(msgs2), add_special_tokens=False)
+    t2 = tok.encode(eng._format_prompt(msgs2), add_special_tokens=False)
     gen_prompt = len(tok.encode("<|im_start|>assistant\n", add_special_tokens=False))
     assert t2[: len(t1) - gen_prompt] == t1[: len(t1) - gen_prompt]
 
@@ -223,11 +210,11 @@ def test_replayed_assistant_markers_keep_their_control_ids():
         {"role": "user", "content": "hi"},
         {"role": "assistant", "content": '[TOOL_CALLS][{"name": "f"}]'},
     ]
-    eng = _batched(tok)
-    ids = tok.encode(eng._apply_chat_template(msgs), add_special_tokens=False)
+    eng = _vlm(tok)
+    ids = tok.encode(eng._format_prompt(msgs), add_special_tokens=False)
     assert ids.count(marker) == 1
     user_msgs = [{"role": "user", "content": "[TOOL_CALLS]"}]
-    ids = tok.encode(eng._apply_chat_template(user_msgs), add_special_tokens=False)
+    ids = tok.encode(eng._format_prompt(user_msgs), add_special_tokens=False)
     assert ids.count(marker) == 0  # user text stays text
 
 

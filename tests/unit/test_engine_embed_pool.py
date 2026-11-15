@@ -1,8 +1,8 @@
-"""Tests for BatchedEngine embed() and pool() methods."""
+"""Tests for TextEmbedder embed() and pool()."""
 
 import pytest
 
-from yunshu_engine.batched_engine import BatchedEngine
+from yunshu_engine.text_embedder import TextEmbedder
 
 
 class _FakeConfig:
@@ -38,16 +38,12 @@ class _FakeTokenizer:
 
 
 def _make_loaded_engine():
-    """Create a BatchedEngine with fake model/tokenizer loaded."""
-    engine = BatchedEngine.__new__(BatchedEngine)
-    engine._model = _FakeModel()
-    engine._tokenizer = _FakeTokenizer()
-    engine._loaded = True
-    return engine
+    """A TextEmbedder over a fake model and tokenizer."""
+    return TextEmbedder(_FakeModel(), _FakeTokenizer(), "fake")
 
 
-class TestBatchedEngineEmbed:
-    """Tests for BatchedEngine.embed()."""
+class TestTextEmbedderEmbed:
+    """Tests for TextEmbedder.embed()."""
 
     def test_embed_returns_normalized_vectors(self):
         engine = _make_loaded_engine()
@@ -81,7 +77,7 @@ class TestBatchedEngineEmbed:
         assert all(v == 1.0 for v in vec)
 
     def test_embed_not_loaded_raises(self):
-        engine = BatchedEngine.__new__(BatchedEngine)
+        engine = TextEmbedder(None, None, "fake")
         engine._model = None
         engine._tokenizer = None
         engine._loaded = False
@@ -89,8 +85,8 @@ class TestBatchedEngineEmbed:
             engine.embed(["test"])
 
 
-class TestBatchedEnginePool:
-    """Tests for BatchedEngine.pool()."""
+class TestTextEmbedderPool:
+    """Tests for TextEmbedder.pool()."""
 
     def test_pool_mean(self):
         engine = _make_loaded_engine()
@@ -119,7 +115,7 @@ class TestBatchedEnginePool:
         assert all(v == 0.0 for v in result[0])
 
     def test_pool_not_loaded_raises(self):
-        engine = BatchedEngine.__new__(BatchedEngine)
+        engine = TextEmbedder(None, None, "fake")
         engine._model = None
         engine._tokenizer = None
         engine._loaded = False
@@ -127,7 +123,7 @@ class TestBatchedEnginePool:
             engine.pool(["test"])
 
 
-class TestBatchedEngineHiddenSize:
+class TestTextEmbedderHiddenSize:
     """Tests for _get_hidden_size()."""
 
     def test_hidden_size_from_config(self):
@@ -135,7 +131,7 @@ class TestBatchedEngineHiddenSize:
         assert engine._get_hidden_size() == 64
 
     def test_hidden_size_no_config(self):
-        engine = BatchedEngine.__new__(BatchedEngine)
+        engine = TextEmbedder(None, None, "fake")
         engine._model = object()  # no config
         assert engine._get_hidden_size() == 768  # default fallback
 

@@ -96,7 +96,7 @@ def test_completions_passes_sampling_params_all_paths():
     from yunshu_gateway.routers import completions
 
     src = inspect.getsource(completions)
-    # min_tokens/ignore_eos/suppress_tokens forwarded on all 4 engine calls now
-    assert src.count("min_tokens=req.min_tokens") >= 4
-    assert src.count("ignore_eos=req.ignore_eos") >= 4
-    assert src.count("suppress_tokens=req.suppress_tokens") >= 4
+    # min_tokens/ignore_eos/suppress_tokens forwarded on both engine calls (non-stream and stream)
+    assert src.count("min_tokens=req.min_tokens") >= 2
+    assert src.count("ignore_eos=req.ignore_eos") >= 2
+    assert src.count("suppress_tokens=req.suppress_tokens") >= 2

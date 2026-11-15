@@ -697,7 +697,7 @@ def _console_admin_config(c: Ctx):
     cfg = home / ".yunshu" / "config.toml"
     live, reload_, restart = (
         "YUNSHU_BATCH_MAX_ITEMS",
-        "YUNSHU_PREFIX_MAX_ENTRIES",
+        "YUNSHU_MAX_LORAS",
         "YUNSHU_KEEP_ALIVE_TIMEOUT",
     )
     try:

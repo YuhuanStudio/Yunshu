@@ -25,13 +25,10 @@ def test_extract_thinking_separates_cot_premise():
 
 
 def test_nonstream_extract_thinking_not_gated_on_enable_thinking():
-    # neither non-stream extract_thinking call (one uses `text`, one `result.text`) may be
-    # gated by an `if enable_thinking:` guard immediately before it.
+    # the non-stream extract_thinking call may not be gated by an `if enable_thinking:` guard
+    # immediately before it.
     src = inspect.getsource(A)
-    for call in (
-        "extract_thinking(text, req.model)",
-        "extract_thinking(result.text, req.model)",
-    ):
+    for call in ("extract_thinking(text, req.model)",):
         i = src.index(call)
         window = src[max(0, i - 160) : i]
         assert "if enable_thinking:" not in window, (
@@ -41,6 +38,6 @@ def test_nonstream_extract_thinking_not_gated_on_enable_thinking():
 
 def test_streaming_routes_on_is_reasoning_alone():
     src = inspect.getsource(A)
-    # BOTH streaming reasoning routings (batched + non-batched) drop the enable_thinking gate
+    # the streaming reasoning routing drops the enable_thinking gate
     assert "if enable_thinking and _is_reasoning and _token_text:" not in src
-    assert src.count("if _is_reasoning and _token_text:") >= 2
+    assert src.count("if _is_reasoning and _token_text:") >= 1

@@ -33,9 +33,9 @@ def cosine(a, b) -> float:
 def reference_embed(
     model_dir: str, texts: list[str], pooling: str = "last", add_eos: bool = True
 ) -> list[list[float]]:
-    import mlx.core as mx
     from pathlib import Path
 
+    import mlx.core as mx
     from mlx.utils import tree_flatten
     from mlx_lm.utils import load_model, load_tokenizer
 

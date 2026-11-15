@@ -6,7 +6,6 @@ import mlx.core as mx
 import pytest
 
 from yunshu_engine.constraint_eos import ConstrainedDecodingError, normalize_eos_ids
-from yunshu_engine.grammar_bitmask import BitmaskApplicator
 from yunshu_engine.grammar_constraint import ChoiceConstraint, RegexConstraint
 from yunshu_engine.json_schema import apply_json_constraint
 
@@ -69,25 +68,6 @@ def test_apply_json_constraint_all_allowed_neg_inf_raises():
 def test_apply_json_constraint_out_of_vocab_only_raises():
     with pytest.raises(ConstrainedDecodingError):
         apply_json_constraint(mx.array([[1.0, 5.0]]), [99])
-
-
-def test_bitmask_empty_raises_not_argmax():
-    app = BitmaskApplicator(4)
-    with pytest.raises(ConstrainedDecodingError):
-        app.apply(mx.array([1.0, 9.0, 2.0, 3.0]), mx.zeros((4,), dtype=mx.bool_))
-
-
-def test_bitmask_allowed_but_neg_inf_raises():
-    app = BitmaskApplicator(3)
-    mask = mx.array([True, False, False])
-    with pytest.raises(ConstrainedDecodingError):
-        app.apply(mx.array([float("-inf"), 9.0, 2.0]), mask)
-
-
-def test_bitmask_padding_positions_stay_blocked():
-    app = BitmaskApplicator(2)
-    out = app.apply(mx.array([1.0, 2.0, 99.0]), mx.array([True, True]))
-    assert float(out[2]) == float("-inf")
 
 
 class _MaskConstraint:

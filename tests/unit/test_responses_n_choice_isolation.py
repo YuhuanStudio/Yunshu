@@ -25,9 +25,9 @@ def test_n_choice_engine_calls_are_failure_isolated():
     code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
     # an accumulator for per-choice failures
     assert "_choice_errors" in code
-    # BOTH engine calls (batched chat + non-batched generate) skip on failure
-    assert code.count("_choice_errors.append(_choice_exc)") >= 2
-    assert code.count("continue") >= 2
+    # the engine call skips on failure
+    assert code.count("_choice_errors.append(_choice_exc)") >= 1
+    assert code.count("continue") >= 1
     # client-disconnect (HTTPException/499) must still propagate, not be swallowed as a choice failure
     assert "except HTTPException:" in code
 
@@ -41,11 +41,10 @@ def test_all_choices_failed_reraises_not_empty_200():
 
 
 def test_engine_call_wrapped_in_try():
-    # the wrap is around the engine.chat / engine.generate awaits specifically
+    # the wrap is around the engine.generate await specifically
     # (ruff may split the call across lines, so check helper + method separately)
     src = inspect.getsource(R.create_response)
     assert "run_with_disconnect_guard(" in src
-    assert "engine.chat(" in src
     assert "engine.generate(" in src
     # both are now inside a try (the except clause references the isolation var)
     assert "except Exception as _choice_exc:" in src

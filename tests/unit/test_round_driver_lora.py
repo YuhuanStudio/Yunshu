@@ -1,0 +1,239 @@
+"""Per-request LoRA adapters on the round driver (generic layer, tiny llama on CPU).
+
+Pinned: a row with an adapter decodes what mlx-lm's own ``LoRALinear`` model decodes; rows with other adapters or none
+share the round without affecting each other (solo == concurrent); the base row equals the model without any adapter; the
+dense layer applies each row's adapter (same tokens as the generic layer, solo == concurrent); an adapter on a layer type the bank cannot wrap fails the load of the adapter."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+mx = pytest.importorskip("mlx.core")
+pytest.importorskip("mlx_lm")
+
+from tests.unit.test_round_driver_textlm import (  # noqa: E402
+    make,
+    prompt,
+    request,
+    run,
+    tiny_model,
+)
+from yunshu_engine.round_driver import textlm  # noqa: E402
+from yunshu_engine.round_driver.lora import RowLoRABank  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def cpu_device():
+    previous = mx.default_device()
+    mx.set_default_device(mx.cpu)
+    yield
+    mx.set_default_device(previous)
+
+
+RANK = 4
+SCALE = 8.0
+TARGETS = ("q_proj", "v_proj", "down_proj")
+
+
+def write_adapter(root, name: str, seed: int, peft: bool = False, model=None):
+    """An mlx-lm adapter directory (adapters.safetensors) over the tiny llama's attention / MLP projections of layer 0
+    (or PEFT's layout: ``adapter_model.safetensors`` with transposed ``lora_A`` / ``lora_B``)."""
+    model = model if model is not None else tiny_model()
+    d = root / name
+    d.mkdir(parents=True)
+    mx.random.seed(seed)
+    tensors = {}
+    for path, module in model.named_modules():
+        if not path.startswith("model.layers.0.") or not path.endswith(TARGETS):
+            continue
+        out_dim, in_dim = module.weight.shape
+        a = mx.random.normal((in_dim, RANK)) * 0.3
+        b = mx.random.normal((RANK, out_dim)) * 0.3
+        if peft:
+            tensors[f"base_model.model.{path}.lora_A.weight"] = a.T
+            tensors[f"base_model.model.{path}.lora_B.weight"] = b.T
+        else:
+            tensors[f"{path}.lora_a"] = a
+            tensors[f"{path}.lora_b"] = b
+    (d / "adapter_config.json").write_text(
+        json.dumps({"lora_parameters": {"rank": RANK, "scale": SCALE}})
+    )
+    mx.save_safetensors(
+        str(d / ("adapter_model.safetensors" if peft else "adapters.safetensors")),
+        tensors,
+    )
+    return d
+
+
+def adapter_engine(tmp_path, names=("one", "two"), peft=False):
+    model = tiny_model()
+    adapter = textlm.TextModelAdapter(model)
+    bank = RowLoRABank(model)
+    for i, n in enumerate(names):
+        write_adapter(tmp_path / "adapters", n, seed=i + 1, peft=peft)
+    assert bank.discover_adapters(str(tmp_path)) == sorted(names)
+    adapter.language_model.row_adapters = bank
+    for n in names:
+        bank.load_adapter(n)
+    return model, adapter, bank
+
+
+def with_adapter(adapter, ids, handle, name, n=10):
+    r = request(adapter, ids, n=n, handle=handle)
+    r.adapter = name
+    return r
+
+
+def reference_tokens(tmp_path, name, ids, n):
+    """mlx-lm's own LoRALinear (merged by ``linear_to_lora_layers`` + ``load_weights``) greedy tokens."""
+    from mlx_lm.generate import generate_step
+    from mlx_lm.tuner.lora import LoRALinear
+
+    model = tiny_model()
+    for path, module in list(model.named_modules()):
+        if path.startswith("model.layers.0.") and path.endswith(TARGETS):
+            wrapped = LoRALinear.from_base(module, r=RANK, scale=SCALE)
+            *parents, leaf = path.split(".")
+            holder = model
+            for p in parents:
+                holder = (
+                    holder[int(p)] if isinstance(holder, list) else getattr(holder, p)
+                )
+            setattr(holder, leaf, wrapped)
+    model.load_weights(
+        str(tmp_path / "adapters" / name / "adapters.safetensors"), strict=False
+    )
+    mx.eval(model.parameters())
+    return [
+        int(t)
+        for t, _ in generate_step(
+            mx.array(ids, dtype=mx.int32), model, stream=mx.cpu, max_tokens=n
+        )
+    ]
+
+
+def test_an_adapter_row_equals_mlx_lm_lora_linear(tmp_path):
+    _model, adapter, _bank = adapter_engine(tmp_path)
+    ids = prompt(14)
+    got = run(make(adapter), [with_adapter(adapter, ids, "r", "one")])["r"]
+    assert got == reference_tokens(tmp_path, "one", ids, 10)
+    base = run(make(adapter), [request(adapter, ids, n=10, handle="b")])["b"]
+    assert (
+        got != base
+    )  # the adapter changes the reply (a vacuous adapter would pass the line above)
+
+
+def test_a_peft_adapter_loads_to_the_same_delta(tmp_path):
+    _model, adapter, _bank = adapter_engine(tmp_path / "m", names=("one",))
+    _pm, padapter, _pbank = adapter_engine(tmp_path / "p", names=("one",), peft=True)
+    ids = prompt(11, salt=3)
+    mlx = run(make(adapter), [with_adapter(adapter, ids, "r", "one")])["r"]
+    peft = run(make(padapter), [with_adapter(padapter, ids, "r", "one")])["r"]
+    assert mlx == peft
+
+
+def test_rows_with_different_adapters_do_not_affect_each_other(tmp_path):
+    _model, adapter, _bank = adapter_engine(tmp_path)
+    a, b, c = prompt(14), prompt(9, salt=4), prompt(12, salt=6)
+
+    def rows():
+        return [
+            with_adapter(adapter, a, "one", "one"),
+            with_adapter(adapter, b, "two", "two"),
+            request(adapter, c, n=10, handle="base"),
+        ]
+
+    solo = {r.handle: run(make(adapter), [r])[r.handle] for r in rows()}
+    together = run(make(adapter), rows())
+    staggered = run(make(adapter), rows(), join_at={"two": 3, "base": 5})
+    assert together == solo
+    assert staggered == solo
+    # the base row is the model without adapters, the adapter rows are not
+    plain = {
+        h: run(make(adapter), [request(adapter, p, n=10, handle=h)])[h]
+        for h, p in (("one", a), ("two", b))
+    }
+    assert (
+        solo["base"]
+        == run(make(adapter), [request(adapter, c, n=10, handle="base")])["base"]
+    )
+    assert solo["one"] != plain["one"] and solo["two"] != plain["two"]
+
+
+def test_the_dense_layer_applies_each_rows_adapter(tmp_path):
+    from tests.unit.test_round_driver_dense import make as make_dense
+    from tests.unit.test_round_driver_dense import tiny_dense
+
+    model = tiny_dense()
+    adapter = textlm.TextModelAdapter(model)
+    bank = RowLoRABank(model)
+    for i, n in enumerate(("one", "two")):
+        write_adapter(tmp_path / "adapters", n, seed=i + 1, model=model)
+    bank.discover_adapters(str(tmp_path))
+    adapter.language_model.row_adapters = bank
+    for n in ("one", "two"):
+        bank.load_adapter(n)
+    a, b, c = prompt(14), prompt(9, salt=4), prompt(12, salt=6)
+
+    def rows():
+        return [
+            with_adapter(adapter, a, "one", "one"),
+            with_adapter(adapter, b, "two", "two"),
+            request(adapter, c, n=10, handle="base"),
+        ]
+
+    solo = {r.handle: run(make_dense(adapter, True), [r])[r.handle] for r in rows()}
+    assert run(make_dense(adapter, True), rows()) == solo
+    assert run(make_dense(adapter, True), rows(), join_at={"two": 3, "base": 5}) == solo
+    # the generic layer (the model's own forward per row) decodes the same tokens
+    assert run(make_dense(adapter, False), rows()) == solo
+    base = run(make_dense(adapter, True), [request(adapter, a, n=10, handle="x")])["x"]
+    assert solo["one"] != base
+
+
+def test_the_dense_layer_refuses_an_adapter_that_targets_the_head():
+    from types import SimpleNamespace
+
+    from tests.unit.test_round_driver_dense import tiny_dense
+    from yunshu_engine.round_driver import dense
+
+    model = tiny_dense()
+    lm = textlm.TextLM(model)
+    lm.row_adapters = SimpleNamespace(weights={"bad": {"lm_head": (None, None, 1.0)}})
+    batch = dense.DenseBatch(lm)
+    row = SimpleNamespace(req=SimpleNamespace(adapter="bad"))
+    with pytest.raises(ValueError, match="does not apply"):
+        batch._check_adapters([row])
+
+
+def test_a_layer_without_adapter_support_refuses_an_adapter_row():
+    from dataclasses import replace
+
+    adapter = textlm.TextModelAdapter(tiny_model())
+    d = make(adapter)
+    d.layer.caps = replace(
+        d.layer.caps, row_adapters=False
+    )  # a layer like the packed ones
+    with pytest.raises(ValueError, match="LoRA"):
+        d.add(with_adapter(adapter, prompt(8), "r", "one"))
+
+
+def test_an_adapter_for_a_missing_projection_fails_to_load(tmp_path):
+    model = tiny_model()
+    bank = RowLoRABank(model)
+    d = tmp_path / "adapters" / "bad"
+    d.mkdir(parents=True)
+    (d / "adapter_config.json").write_text(json.dumps({"r": RANK, "lora_alpha": RANK}))
+    mx.save_safetensors(
+        str(d / "adapters.safetensors"),
+        {
+            "model.layers.9.self_attn.q_proj.lora_a": mx.zeros((32, RANK)),
+            "model.layers.9.self_attn.q_proj.lora_b": mx.zeros((RANK, 32)),
+        },
+    )
+    bank.discover_adapters(str(tmp_path))
+    with pytest.raises(ValueError, match="not a projection"):
+        bank.load_adapter("bad")
+    assert not bank.is_registered("nope")

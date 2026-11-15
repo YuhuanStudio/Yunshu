@@ -32,12 +32,12 @@ async def main() -> int:
 
     import httpx
 
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
     from yunshu_gateway.engine import set_engine
     from yunshu_gateway.main import create_app
     from yunshu_gateway.streaming import get_max_context_window
 
-    eng = BatchedEngine(model_name=MODEL)
+    eng = VLMEngine(MODEL, text_mode=True)
     await eng.start()
     set_engine(eng)
 

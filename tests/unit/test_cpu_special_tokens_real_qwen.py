@@ -1,5 +1,5 @@
 """Special-token injection on the REAL Qwen tokenizer (built from llama.cpp's vocab-only GGUF)
-through Yunshu's real render paths (BatchedEngine._apply_chat_template, VLMEngine._format_prompt)
+through Yunshu's real render paths (VLMEngine._format_prompt)
 with the repo's qwen38 chat template.
 
 Skipped when the vocabulary is absent: ``python -m tests.unit.cpu_models`` fetches it
@@ -15,7 +15,7 @@ pytest.importorskip("transformers")
 pytest.importorskip("gguf")
 
 from tests.unit.cpu_models import build_tokenizer, qwen_vocab_gguf, session_dir
-from tests.unit.test_control_token_injection import _batched, _vlm
+from tests.unit.test_control_token_injection import _vlm
 from yunshu_engine import special_tokens
 
 pytestmark = [
@@ -44,10 +44,7 @@ def ids(tok):
 
 
 def _render(path, tok, msgs):
-    eng = _batched(tok) if path == "text" else _vlm(tok)
-    return (
-        eng._apply_chat_template(msgs) if path == "text" else eng._format_prompt(msgs)
-    )
+    return _vlm(tok)._format_prompt(msgs)
 
 
 def _count(tok, text, ids):
@@ -136,6 +133,7 @@ def test_plain_text_renders_byte_identical_to_before(tok, monkeypatch, path):
     monkeypatch.setattr(special_tokens, "neutralize_special_text", lambda m, t: m)
     # both renderers import the name at module level: patch their bindings too
     import yunshu_engine.engine_templates as et
+
     import yunshu_engine.vlm_engine as ve
 
     monkeypatch.setattr(et, "neutralize_special_text", lambda m, t: m)

@@ -491,7 +491,7 @@ class PrometheusMetrics:
         )
         self._gauges["mtp_acceptance_rate"] = _Gauge(
             "yunshu_mtp_acceptance_rate",
-            "MTP acceptance rate (alternate gauge set from batched_engine)",
+            "MTP acceptance rate (alternate gauge set)",
         )
         self._counters["mtp_total_cycles"] = _Counter(
             "yunshu_mtp_cycles_total",

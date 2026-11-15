@@ -1122,61 +1122,6 @@ class TestCheckpointRollbackWithLiteralCounter:
         assert c.state in (JsonState.OBJECT_VALUE, JsonState.BOOLEAN_TRUE)
 
 
-class TestBuildConstrainedSamplerJsonString:
-    """Test that _build_constrained_sampler handles 'json_object' string correctly."""
-
-    def test_json_object_string(self):
-        import mlx.core as mx
-
-        from yunshu_engine.batched_engine import _build_constrained_sampler
-
-        def base_sampler(logits):
-            return mx.argmax(logits)
-
-        tokenizer = FakeTokenizer()
-        # This used to crash with json.JSONDecodeError
-        sampler = _build_constrained_sampler(base_sampler, "json_object", tokenizer)
-        assert isinstance(sampler, ConstrainedSampler)
-
-    def test_json_schema_string(self):
-        import json
-
-        import mlx.core as mx
-
-        from yunshu_engine.batched_engine import _build_constrained_sampler
-
-        def base_sampler(logits):
-            return mx.argmax(logits)
-
-        tokenizer = FakeTokenizer()
-        schema = json.dumps({"type": "object", "properties": {"x": {"type": "string"}}})
-        sampler = _build_constrained_sampler(base_sampler, schema, tokenizer)
-        assert isinstance(sampler, ConstrainedSampler)
-
-
-class TestGatewayCompletionsResponseFormat:
-    """Test completions.py response_format handling consistency."""
-
-    def test_json_object_mode(self):
-        """json_object type should produce a valid constraint."""
-        import mlx.core as mx
-
-        from yunshu_engine.batched_engine import _build_constrained_sampler
-
-        def base_sampler(logits):
-            return mx.argmax(logits)
-
-        tokenizer = FakeTokenizer()
-        # Empty dict should create a valid constraint (generic object)
-        sampler = _build_constrained_sampler(base_sampler, {}, tokenizer)
-        assert isinstance(sampler, ConstrainedSampler)
-        # Should constrain first token to '{'
-        logits = mx.full((1, tokenizer.vocab_size), -100.0)
-        logits[0, ord("{")] = 10.0
-        token = sampler(logits)
-        assert int(token) == ord("{")
-
-
 class TestConstrainedSamplerCheckpointRollback:
     """Test that ConstrainedSampler forwards checkpoint/rollback."""
 

@@ -2053,13 +2053,7 @@ async def create_response(req: ResponsesRequest, request: Request):
         # couldn't be honored). Non-stream only: the streaming path uses
         # ToolCallStreamer(forced_tool_name), and a shared prefill would leave its parser
         # without the opening marker. The prefill is prepended back before extraction.
-        from .chat import _native_tools_active
-
-        if (
-            not req.stream
-            and not getattr(req, "_native_tools", None)
-            and not _native_tools_active()
-        ):
+        if not req.stream and not getattr(req, "_native_tools", None):
             _tc = req.tool_choice
             if _tc == "required":
                 _resp_tool_prefill = "<tool_call>\n"
@@ -2129,84 +2123,6 @@ async def create_response(req: ResponsesRequest, request: Request):
 
     # Non-streaming: LoRA is released in the finally block below.
     try:
-        from yunshu_engine.batched_engine import BatchedEngine
-
-        is_batched = isinstance(engine, BatchedEngine)
-
-        # Non-batched Engine path: apply chat template ourselves before
-        # passing to engine.generate().  The legacy Engine path's
-        # _messages_to_text() does not call adapt_messages() and may strip
-        # tool-related fields, producing garbage for tool-use conversations.
-        _non_batched_prompt: str | list[dict] = messages
-        if not is_batched and not _engine_templates_itself(engine) and messages:
-            _tokenizer = getattr(engine, "_tokenizer", None)
-            if _tokenizer is not None and hasattr(_tokenizer, "apply_chat_template"):
-                # bring this deprecated non-batched path closer to the engine's
-                # hardened _apply_chat_template — remap OpenAI `developer`→`system` /
-                # legacy `function`→`tool` and run _normalize_messages_for_chat_template
-                # (dangling-<think> + tool-arg-JSON→dict) BEFORE the family adapter, so a
-                # developer-role / tool-use Responses request on the legacy Engine isn't
-                # passed raw to the template. (Assistant-prefill continue_final_message
-                # remains a documented gap of this deprecated path; default = BatchedEngine.)
-                _msgs = messages
-                try:
-                    from yunshu_engine.batched_engine import BatchedEngine as _BE
-
-                    _msgs = [
-                        (
-                            {
-                                **_m,
-                                "role": (
-                                    "system"
-                                    if _m.get("role") == "developer"
-                                    else "tool"
-                                ),
-                            }
-                            if _m.get("role") in ("developer", "function")
-                            else _m
-                        )
-                        for _m in messages
-                    ]
-                    _msgs = _BE._normalize_messages_for_chat_template(_msgs)
-                except Exception:
-                    _msgs = messages
-                try:
-                    from yunshu_engine.message_adapter import adapt_messages
-
-                    _adapted = adapt_messages(
-                        _msgs, getattr(engine, "model_name", "") or ""
-                    )
-                except Exception:
-                    _adapted = _msgs
-                try:
-                    _tpl_kwargs: dict = {
-                        "tokenize": False,
-                        "add_generation_prompt": True,
-                    }
-                    if req.enable_thinking is not None:
-                        _tpl_kwargs["enable_thinking"] = req.enable_thinking
-                    _rendered = _tokenizer.apply_chat_template(_adapted, **_tpl_kwargs)
-                    if _rendered:
-                        _non_batched_prompt = _rendered
-                except TypeError as _te:
-                    if "enable_thinking" in str(_te):
-                        _tpl_kwargs.pop("enable_thinking", None)
-                        _rendered = _tokenizer.apply_chat_template(
-                            _adapted, **_tpl_kwargs
-                        )
-                        if _rendered:
-                            _non_batched_prompt = _rendered
-                    else:
-                        logger.debug(
-                            "chat template failed for non-batched Responses path",
-                            exc_info=True,
-                        )
-                except Exception:
-                    logger.debug(
-                        "chat template failed for non-batched Responses path",
-                        exc_info=True,
-                    )
-
         # ── n>1 support: generate n responses sequentially ──
         # Single GPU cannot parallelize multiple generations; they run
         # sequentially.  Each choice gets its own message output item.
@@ -2225,150 +2141,69 @@ async def create_response(req: ResponsesRequest, request: Request):
         _choice_errors: list[Exception] = []
 
         for choice_idx in range(req.n):
-            result = None
             state = None
 
-            if is_batched:
-                # disconnect guard — set _ns_cancel_event on client disconnect so
-                # the engine decode loop stops (chat.py had this; responses only registered
-                # the event and never polled is_disconnected → ran to max_tokens/timeout).
-                try:
-                    result = await run_with_disconnect_guard(
-                        request,
-                        engine.chat(
-                            messages=messages,
-                            max_tokens=req.max_output_tokens,
-                            temperature=req.temperature,
-                            top_p=req.top_p,
-                            top_k=req.top_k,
-                            # per-choice seed for n>1 (was req.seed for EVERY choice →
-                            # with explicit seed + temp>0 + n>1 all n choices got the same RNG
-                            # base key → IDENTICAL token streams, still billed n×). chat/
-                            # completions already offset by +idx; Responses was the outlier.
-                            seed=_per_choice_seed(req.seed, choice_idx),
-                            enable_thinking=req.enable_thinking,
-                            thinking_budget=req.thinking_budget,
-                            reasoning_effort=req.reasoning_effort,
-                            repetition_penalty=req.repetition_penalty,
-                            frequency_penalty=req.frequency_penalty,
-                            presence_penalty=req.presence_penalty,
-                            min_tokens=req.min_tokens,
-                            ignore_eos=req.ignore_eos,
-                            suppress_tokens=req.suppress_tokens,
-                            logit_bias=_logit_bias,
-                            min_p=req.min_p,
-                            top_n_sigma=req.top_n_sigma,
-                            json_schema=json_schema,
-                            stop=req.stop,
-                            stop_token_ids=req.stop_token_ids,
-                            spec_decode=req.spec_decode,
-                            xtc_probability=req.xtc_probability,
-                            xtc_threshold=req.xtc_threshold,
-                            priority=req.priority,
-                            logprobs=req.logprobs,
-                            top_logprobs=req.top_logprobs,
-                            logits_processors=req.logits_processors,
-                            cancel_event=_ns_cancel_event,
-                            timeout_seconds=req.timeout,
-                            lora_adapter=loaded_adapter,
-                        ),
+            try:
+                state = await run_with_disconnect_guard(
+                    request,
+                    engine.generate(
+                        **_native_kw(req),
+                        **_cache_kw(req, engine),
+                        prompt=messages,
+                        max_tokens=req.max_output_tokens,
+                        temperature=req.temperature,
+                        top_p=req.top_p,
+                        top_k=req.top_k,
+                        seed=_per_choice_seed(
+                            req.seed, choice_idx
+                        ),  # per-choice (see chat path)
+                        enable_thinking=req.enable_thinking,
+                        thinking_budget=req.thinking_budget,
+                        reasoning_effort=req.reasoning_effort,
+                        repetition_penalty=req.repetition_penalty,
+                        frequency_penalty=req.frequency_penalty,
+                        presence_penalty=req.presence_penalty,
+                        min_tokens=req.min_tokens,
+                        ignore_eos=req.ignore_eos,
+                        suppress_tokens=req.suppress_tokens,
+                        logit_bias=_logit_bias,
+                        min_p=req.min_p,
+                        top_n_sigma=req.top_n_sigma,
+                        json_schema=json_schema,
+                        stop=req.stop,
+                        stop_token_ids=req.stop_token_ids,
+                        spec_decode=req.spec_decode,
+                        xtc_probability=req.xtc_probability,
+                        xtc_threshold=req.xtc_threshold,
+                        priority=req.priority,
+                        logprobs=req.logprobs,
+                        top_logprobs=req.top_logprobs,
+                        logits_processors=req.logits_processors,
                         cancel_event=_ns_cancel_event,
-                    )
-                except HTTPException:
-                    raise  # client-disconnect (499) etc. propagate, not a per-choice failure
-                except Exception as _choice_exc:  # isolate this choice's failure
-                    logger.warning(
-                        "responses n>1: choice %d failed (%s); skipping",
-                        choice_idx,
-                        _choice_exc,
-                    )
-                    _choice_errors.append(_choice_exc)
-                    continue
-                if result is None:
-                    raise HTTPException(status_code=499, detail="Client disconnected")
-                text = result.text
-                pt = result.prompt_tokens
-                ct = result.completion_tokens
-                finish_reason = _normalize_finish_reason(result.finish_reason)
-                _reasoning_tokens = getattr(result, "reasoning_tokens", 0)
-                _cached_tokens = getattr(result, "cached_tokens", 0)
-            else:
-                try:
-                    state = await run_with_disconnect_guard(
-                        request,
-                        engine.generate(
-                            **_native_kw(req),
-                            **_cache_kw(req, engine),
-                            prompt=_non_batched_prompt,
-                            max_tokens=req.max_output_tokens,
-                            temperature=req.temperature,
-                            top_p=req.top_p,
-                            top_k=req.top_k,
-                            seed=_per_choice_seed(
-                                req.seed, choice_idx
-                            ),  # per-choice (see chat path)
-                            enable_thinking=req.enable_thinking,
-                            thinking_budget=req.thinking_budget,
-                            reasoning_effort=req.reasoning_effort,
-                            repetition_penalty=req.repetition_penalty,
-                            frequency_penalty=req.frequency_penalty,
-                            presence_penalty=req.presence_penalty,
-                            min_tokens=req.min_tokens,
-                            ignore_eos=req.ignore_eos,
-                            suppress_tokens=req.suppress_tokens,
-                            logit_bias=_logit_bias,
-                            min_p=req.min_p,
-                            top_n_sigma=req.top_n_sigma,
-                            json_schema=json_schema,
-                            stop=req.stop,
-                            stop_token_ids=req.stop_token_ids,
-                            spec_decode=req.spec_decode,
-                            xtc_probability=req.xtc_probability,
-                            xtc_threshold=req.xtc_threshold,
-                            priority=req.priority,
-                            logprobs=req.logprobs,
-                            top_logprobs=req.top_logprobs,
-                            logits_processors=req.logits_processors,
-                            cancel_event=_ns_cancel_event,
-                            timeout_seconds=req.timeout,
-                            lora_adapter=loaded_adapter,
-                        ),
-                        cancel_event=_ns_cancel_event,
-                    )
-                except HTTPException:
-                    raise  # client-disconnect (499) etc. propagate, not a per-choice failure
-                except Exception as _choice_exc:  # isolate this choice's failure
-                    logger.warning(
-                        "responses n>1: choice %d failed (%s); skipping",
-                        choice_idx,
-                        _choice_exc,
-                    )
-                    _choice_errors.append(_choice_exc)
-                    continue
-                if state is None:
-                    raise HTTPException(status_code=499, detail="Client disconnected")
-
-                # VLMEngine returns a dict, BatchedEngine returns a state
-                # object. Use a unified accessor that reads from either.
-                def _get(name, fallback=None, default=None):
-                    if isinstance(state, dict):
-                        v = state.get(name)
-                        if v is None and fallback:
-                            v = state.get(fallback)
-                        return default if v is None else v
-                    v = getattr(state, name, None)
-                    if v is None and fallback:
-                        v = getattr(state, fallback, None)
-                    return default if v is None else v
-
-                text = _get("generated_text", "text", "")
-                pt = _get("prompt_token_count", "prompt_tokens", 0)
-                ct = _get("completion_token_count", "completion_tokens", 0)
-                finish_reason = _normalize_finish_reason(
-                    _get("finish_reason", None, None)
+                        timeout_seconds=req.timeout,
+                        lora_adapter=loaded_adapter,
+                    ),
+                    cancel_event=_ns_cancel_event,
                 )
-                _reasoning_tokens = _get("reasoning_tokens", None, 0) or 0
-                _cached_tokens = _get("cached_tokens", None, 0) or 0
+            except HTTPException:
+                raise  # client-disconnect (499) etc. propagate, not a per-choice failure
+            except Exception as _choice_exc:  # isolate this choice's failure
+                logger.warning(
+                    "responses n>1: choice %d failed (%s); skipping",
+                    choice_idx,
+                    _choice_exc,
+                )
+                _choice_errors.append(_choice_exc)
+                continue
+            if state is None:
+                raise HTTPException(status_code=499, detail="Client disconnected")
+
+            text = state.get("text") or ""
+            pt = state.get("prompt_tokens") or 0
+            ct = state.get("completion_tokens") or 0
+            finish_reason = _normalize_finish_reason(state.get("finish_reason"))
+            _reasoning_tokens = state.get("reasoning_tokens") or 0
+            _cached_tokens = state.get("cached_tokens") or 0
 
             # Stop-sequence overcount correction
             if req.stop and finish_reason == "stop":
@@ -2443,11 +2278,7 @@ async def create_response(req: ResponsesRequest, request: Request):
             # Responses API logprobs format: flat list of {"token", "logprob", "top_logprobs"}
             # NOT the Chat Completions {"content": [...]} wrapper.
             if req.logprobs:
-                _result_lp = (
-                    getattr(result, "logprobs", None)
-                    if is_batched
-                    else getattr(state, "logprobs", None)
-                )
+                _result_lp = getattr(state, "logprobs", None)
                 if isinstance(_result_lp, (list, tuple)) and len(_result_lp) > 0:
                     _chat_lp = _format_chat_logprobs(
                         _result_lp, top_logprobs=req.top_logprobs
@@ -2651,73 +2482,8 @@ async def _stream_response(
     n>1 is rejected at the router level (see create_response) before
     reaching this function.
     """
-    from yunshu_engine.batched_engine import BatchedEngine
-
     from ..streaming import with_sse_keepalive
     from .chat import _release_lora_adapter
-
-    is_batched = isinstance(engine, BatchedEngine)
-
-    # Non-batched Engine path: apply chat template ourselves before passing
-    # to engine.generate_stream().  The legacy Engine path's
-    # _messages_to_text() does not call adapt_messages() and may strip
-    # tool-related fields, producing garbage for tool-use conversations.
-    _stream_prompt: str | list[dict] = messages
-    if not is_batched and not _engine_templates_itself(engine) and messages:
-        _tokenizer = getattr(engine, "_tokenizer", None)
-        if _tokenizer is not None and hasattr(_tokenizer, "apply_chat_template"):
-            # same role-remap + normalize as the non-stream sibling above.
-            _msgs = messages
-            try:
-                from yunshu_engine.batched_engine import BatchedEngine as _BE
-
-                _msgs = [
-                    (
-                        {
-                            **_m,
-                            "role": (
-                                "system" if _m.get("role") == "developer" else "tool"
-                            ),
-                        }
-                        if _m.get("role") in ("developer", "function")
-                        else _m
-                    )
-                    for _m in messages
-                ]
-                _msgs = _BE._normalize_messages_for_chat_template(_msgs)
-            except Exception:
-                _msgs = messages
-            try:
-                from yunshu_engine.message_adapter import adapt_messages
-
-                _adapted = adapt_messages(
-                    _msgs, getattr(engine, "model_name", "") or ""
-                )
-            except Exception:
-                _adapted = _msgs
-            try:
-                _tpl_kwargs: dict = {"tokenize": False, "add_generation_prompt": True}
-                if req.enable_thinking is not None:
-                    _tpl_kwargs["enable_thinking"] = req.enable_thinking
-                _rendered = _tokenizer.apply_chat_template(_adapted, **_tpl_kwargs)
-                if _rendered:
-                    _stream_prompt = _rendered
-            except TypeError as _te:
-                if "enable_thinking" in str(_te):
-                    _tpl_kwargs.pop("enable_thinking", None)
-                    _rendered = _tokenizer.apply_chat_template(_adapted, **_tpl_kwargs)
-                    if _rendered:
-                        _stream_prompt = _rendered
-                else:
-                    logger.debug(
-                        "chat template failed for non-batched streaming Responses path",
-                        exc_info=True,
-                    )
-            except Exception:
-                logger.debug(
-                    "chat template failed for non-batched streaming Responses path",
-                    exc_info=True,
-                )
 
     _logit_bias = req.logit_bias
     if _logit_bias:
@@ -3010,169 +2776,78 @@ async def _stream_response(
                             seq=_next_seq(),
                         )
 
-            if is_batched:
-                async for output in engine.stream_chat(
-                    messages=messages,
-                    max_tokens=req.max_output_tokens,
-                    temperature=req.temperature,
-                    top_p=req.top_p,
-                    top_k=req.top_k,
-                    seed=req.seed,
-                    enable_thinking=req.enable_thinking,
-                    thinking_budget=req.thinking_budget,
-                    reasoning_effort=req.reasoning_effort,
-                    repetition_penalty=req.repetition_penalty,
-                    frequency_penalty=req.frequency_penalty,
-                    presence_penalty=req.presence_penalty,
-                    min_tokens=req.min_tokens,
-                    ignore_eos=req.ignore_eos,
-                    suppress_tokens=req.suppress_tokens,
-                    logit_bias=_logit_bias,
-                    min_p=req.min_p,
-                    top_n_sigma=req.top_n_sigma,
-                    json_schema=json_schema,
-                    stop=req.stop,
-                    stop_token_ids=req.stop_token_ids,
-                    spec_decode=req.spec_decode,
-                    xtc_probability=req.xtc_probability,
-                    xtc_threshold=req.xtc_threshold,
-                    priority=req.priority,
-                    logprobs=req.logprobs,
-                    top_logprobs=req.top_logprobs,
-                    logits_processors=req.logits_processors,
-                    cancel_event=_cancel_evt,
-                    timeout_seconds=req.timeout,
-                    lora_adapter=loaded_adapter,
-                ):
-                    if getattr(output, "error", None):
-                        raise EngineStreamError(str(output.error))
-                    if hasattr(output, "prompt_tokens") and output.prompt_tokens:
-                        prompt_tok = output.prompt_tokens
-                    if hasattr(output, "reasoning_tokens") and output.reasoning_tokens:
-                        reasoning_tok = output.reasoning_tokens
-                    if hasattr(output, "cached_tokens") and output.cached_tokens:
-                        cached_tok = max(cached_tok, output.cached_tokens)
-                    if (
-                        hasattr(output, "completion_tokens")
-                        and output.completion_tokens
-                    ):
-                        completion_tok = max(completion_tok, output.completion_tokens)
-                    elif (
-                        output.new_text
-                        and getattr(output, "current_state", None) != "reasoning"
-                    ):
-                        # Only count non-reasoning tokens toward completion_tok
-                        completion_tok += 1
-                    _is_reasoning = (
-                        getattr(output, "current_state", None) == "reasoning"
-                    )
-                    if output.new_text:
-                        if _is_reasoning:
-                            accumulated_thinking += output.new_text
-                        else:
-                            accumulated_text += output.new_text
-                    if len(accumulated_text) > _MAX_STREAMING_TEXT_BUFFER:
-                        logger.error(
-                            "Responses streaming text exceeded 1MB — truncating"
-                        )
-                        accumulated_text = accumulated_text[-_TRUNCATE_KEEP:]
-                    if output.finish_reason is not None:
-                        last_finish_reason = output.finish_reason
+            async for output in engine.generate_stream(
+                **_native_kw(req),
+                **_cache_kw(req, engine),
+                prompt=messages,
+                max_tokens=req.max_output_tokens,
+                temperature=req.temperature,
+                top_p=req.top_p,
+                top_k=req.top_k,
+                seed=req.seed,
+                enable_thinking=req.enable_thinking,
+                thinking_budget=req.thinking_budget,
+                reasoning_effort=req.reasoning_effort,
+                repetition_penalty=req.repetition_penalty,
+                frequency_penalty=req.frequency_penalty,
+                presence_penalty=req.presence_penalty,
+                min_tokens=req.min_tokens,
+                ignore_eos=req.ignore_eos,
+                suppress_tokens=req.suppress_tokens,
+                logit_bias=_logit_bias,
+                min_p=req.min_p,
+                top_n_sigma=req.top_n_sigma,
+                json_schema=json_schema,
+                stop=req.stop,
+                stop_token_ids=req.stop_token_ids,
+                spec_decode=req.spec_decode,
+                xtc_probability=req.xtc_probability,
+                xtc_threshold=req.xtc_threshold,
+                priority=req.priority,
+                logprobs=req.logprobs,
+                top_logprobs=req.top_logprobs,
+                logits_processors=req.logits_processors,
+                cancel_event=_cancel_evt,
+                timeout_seconds=req.timeout,
+                lora_adapter=loaded_adapter,
+            ):
+                if getattr(output, "error", None):
+                    raise EngineStreamError(str(output.error))
+                if hasattr(output, "prompt_tokens") and output.prompt_tokens:
+                    prompt_tok = output.prompt_tokens
+                if hasattr(output, "reasoning_tokens") and output.reasoning_tokens:
+                    reasoning_tok = output.reasoning_tokens
+                if hasattr(output, "cached_tokens") and output.cached_tokens:
+                    cached_tok = max(cached_tok, output.cached_tokens)
+                token_text = getattr(output, "token_text", "")
+                _is_reasoning = getattr(output, "current_state", None) == "reasoning"
+                if hasattr(output, "completion_tokens") and output.completion_tokens:
+                    completion_tok = max(completion_tok, output.completion_tokens)
+                elif token_text and not _is_reasoning:
+                    completion_tok += 1
+                if token_text:
+                    if _is_reasoning:
+                        accumulated_thinking += token_text
+                    else:
+                        accumulated_text += token_text
+                if len(accumulated_text) > _MAX_STREAMING_TEXT_BUFFER:
+                    logger.error("Responses streaming text exceeded 1MB — truncating")
+                    accumulated_text = accumulated_text[-_TRUNCATE_KEEP:]
+                if getattr(output, "finish_reason", None) is not None:
+                    last_finish_reason = output.finish_reason
 
-                    # ── Per-token emission via the shared lazy-item helper ──
-                    if output.new_text:
-                        _delta_lp = None
-                        if req.logprobs and not _is_reasoning:
-                            _flp = _format_chat_logprobs(
-                                getattr(output, "logprobs", None),
-                                tokenizer=getattr(engine, "_tokenizer", None),
-                                top_logprobs=req.top_logprobs,
-                            )
-                            _delta_lp = _flp.get("content", []) if _flp else None
-                        for _ev in _emit_token(
-                            output.new_text, _is_reasoning, _delta_lp
-                        ):
-                            yield _ev
-            else:
-                async for output in engine.generate_stream(
-                    **_native_kw(req),
-                    **_cache_kw(req, engine),
-                    prompt=_stream_prompt,
-                    max_tokens=req.max_output_tokens,
-                    temperature=req.temperature,
-                    top_p=req.top_p,
-                    top_k=req.top_k,
-                    seed=req.seed,
-                    enable_thinking=req.enable_thinking,
-                    thinking_budget=req.thinking_budget,
-                    reasoning_effort=req.reasoning_effort,
-                    repetition_penalty=req.repetition_penalty,
-                    frequency_penalty=req.frequency_penalty,
-                    presence_penalty=req.presence_penalty,
-                    min_tokens=req.min_tokens,
-                    ignore_eos=req.ignore_eos,
-                    suppress_tokens=req.suppress_tokens,
-                    logit_bias=_logit_bias,
-                    min_p=req.min_p,
-                    top_n_sigma=req.top_n_sigma,
-                    json_schema=json_schema,
-                    stop=req.stop,
-                    stop_token_ids=req.stop_token_ids,
-                    spec_decode=req.spec_decode,
-                    xtc_probability=req.xtc_probability,
-                    xtc_threshold=req.xtc_threshold,
-                    priority=req.priority,
-                    logprobs=req.logprobs,
-                    top_logprobs=req.top_logprobs,
-                    logits_processors=req.logits_processors,
-                    cancel_event=_cancel_evt,
-                    timeout_seconds=req.timeout,
-                    lora_adapter=loaded_adapter,
-                ):
-                    if getattr(output, "error", None):
-                        raise EngineStreamError(str(output.error))
-                    if hasattr(output, "prompt_tokens") and output.prompt_tokens:
-                        prompt_tok = output.prompt_tokens
-                    if hasattr(output, "reasoning_tokens") and output.reasoning_tokens:
-                        reasoning_tok = output.reasoning_tokens
-                    if hasattr(output, "cached_tokens") and output.cached_tokens:
-                        cached_tok = max(cached_tok, output.cached_tokens)
-                    token_text = getattr(output, "token_text", "")
-                    _is_reasoning = (
-                        getattr(output, "current_state", None) == "reasoning"
-                    )
-                    if (
-                        hasattr(output, "completion_tokens")
-                        and output.completion_tokens
-                    ):
-                        completion_tok = max(completion_tok, output.completion_tokens)
-                    elif token_text and not _is_reasoning:
-                        completion_tok += 1
-                    if token_text:
-                        if _is_reasoning:
-                            accumulated_thinking += token_text
-                        else:
-                            accumulated_text += token_text
-                    if len(accumulated_text) > _MAX_STREAMING_TEXT_BUFFER:
-                        logger.error(
-                            "Responses streaming text exceeded 1MB — truncating"
+                # ── Per-token emission via the shared lazy-item helper ──
+                if token_text:
+                    _delta_lp2 = None
+                    if req.logprobs and not _is_reasoning:
+                        _flp2 = _format_chat_logprobs(
+                            getattr(output, "logprobs", None),
+                            tokenizer=getattr(engine, "_tokenizer", None),
+                            top_logprobs=req.top_logprobs,
                         )
-                        accumulated_text = accumulated_text[-_TRUNCATE_KEEP:]
-                    if getattr(output, "finish_reason", None) is not None:
-                        last_finish_reason = output.finish_reason
-
-                    # ── Per-token emission via the shared lazy-item helper ──
-                    if token_text:
-                        _delta_lp2 = None
-                        if req.logprobs and not _is_reasoning:
-                            _flp2 = _format_chat_logprobs(
-                                getattr(output, "logprobs", None),
-                                tokenizer=getattr(engine, "_tokenizer", None),
-                                top_logprobs=req.top_logprobs,
-                            )
-                            _delta_lp2 = _flp2.get("content", []) if _flp2 else None
-                        for _ev in _emit_token(token_text, _is_reasoning, _delta_lp2):
-                            yield _ev
+                        _delta_lp2 = _flp2.get("content", []) if _flp2 else None
+                    for _ev in _emit_token(token_text, _is_reasoning, _delta_lp2):
+                        yield _ev
 
             # flush any text the tool streamer was holding back (a partial markup
             # prefix that turned out to be plain text) before the message item is finalized.
@@ -3361,8 +3036,7 @@ async def _stream_response(
             # Per OpenAI Responses API spec, output_tokens includes ALL tokens
             # (visible + reasoning), with reasoning_tokens as a SUBSET detail.
             # completion_tok already holds the engine's total completion_tokens
-            # (n_tok includes reasoning; only stop/suffix tokens are excluded — see
-            # batched_engine.py:4368), so output_tokens == completion_tok. The
+            # (n_tok includes reasoning; only stop/suffix tokens are excluded), so output_tokens == completion_tok. The
             # visible-only `elif completion_tok += 1` fallback never fires on the
             # real path (output.completion_tokens is always set). Previously this
             # ADDED reasoning_tok, double-counting it — the non-streaming path
@@ -4156,9 +3830,6 @@ async def count_input_tokens(request: Request):
                 parallel_tool_calls=req.parallel_tool_calls,
                 engine=engine,
             )
-            from yunshu_engine.batched_engine import _REQUEST_TOOLS
-
-            native = _REQUEST_TOOLS.get()
     return {
         "object": "response.input_tokens",
         "input_tokens": _count_prompt_tokens(tok, messages, native),

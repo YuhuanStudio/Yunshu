@@ -15,8 +15,6 @@ pattern.
 
 from __future__ import annotations
 
-import inspect
-
 from yunshu_engine.tool_call_streamer import ToolCallStreamer
 from yunshu_engine.tool_format import fallback_formats, parse_tool_output
 from yunshu_gateway.routers.chat import (
@@ -176,18 +174,3 @@ def test_streamer_named_force_seeded_with_args_only_completion():
 
     assert len(surfaced) == 1
     assert surfaced[0].name == "get_weather"
-
-
-# ── wiring: the endpoint applies prefill only for forced choices on BatchedEngine ──
-
-
-def test_prefill_gated_on_batched_engine_and_forced_choice():
-    from yunshu_gateway.routers import chat
-
-    src = inspect.getsource(chat._create_chat_completion)
-    # prefill is computed only when tools are present AND the engine is batched
-    # (only BatchedEngine's chat template honors a trailing-assistant prefill).
-    # (native tools skip it: tool-call grammar enforces a forced choice instead)
-    assert "if req.tools and is_batched and not _native_tools_active():" in src
-    assert "_tool_choice_prefill(req.tool_choice)" in src
-    assert "_append_tool_prefill(messages, _tool_prefill, engine)" in src

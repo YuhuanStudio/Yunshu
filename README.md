@@ -62,7 +62,7 @@ Everything Yunshu serves, grouped. Each row links to the guide with an example a
 | Capability | What it does |
 |---|---|
 | [Lossless speculative decoding](docs/guides/INFERENCE.md) | DFlash2, MTP and prompt-copy drafting with batch-invariant kernels; greedy output equals speculation off |
-| [Text-model speculation](docs/guides/INFERENCE.md) | n-gram / suffix drafting for mlx-lm models and the round driver's generic layer, per request (`spec_decode`) or by default (`YUNSHU_NGRAM_DEFAULT`); Gemma 4 assistant and draft-LM drafters are opt-in (`YUNSHU_GEMMA4_ASSISTANT`, `YUNSHU_DRAFT_MODEL`); the text-engine external draft stays experimental (`YUNSHU_SPEC_UNVERIFIED`) |
+| [Text-model speculation](docs/guides/INFERENCE.md) | n-gram / suffix drafting for mlx-lm models and the round driver's generic layer, per request (`spec_decode`) or by default (`YUNSHU_NGRAM_DEFAULT`); Gemma 4 assistant and draft-LM drafters are opt-in (`YUNSHU_GEMMA4_ASSISTANT`, `YUNSHU_DRAFT_MODEL`) |
 | [Prefix cache (APC)](docs/guides/KV_CACHE_MATRIX.md) | exact hybrid checkpoints in RAM, SSD and optional storage tiers; image and audio keys |
 | [Structured output](docs/guides/INFERENCE.md) | JSON schema, regex, choice and grammar enforced during decoding, including tool arguments |
 | [Lossy memory options](docs/guides/INFERENCE.md) | int8 KV (`YUNSHU_KV_PRECISION`: packed Qwen3.5 layer only; `YUNSHU_KV_QUANT_BITS`: text engine only), compressed WARM tier and load-time quantization; off by default |
@@ -260,8 +260,8 @@ To work on the console itself, run `pnpm install && pnpm dev` in `frontend/` (se
                                            ▼
                                   engine (one MLX thread)
           ┌────────────────────────────────┴───────────────────────────────┐
-   VLM round driver (every mlx-vlm model)                 text fast path (mlx-lm models)
-   packed rows, per-row sampling                          single-request generate_step
+   VLM round driver (every mlx-vlm model)                 round driver (mlx-lm text models)
+   packed rows, per-row sampling                          packed rows or generic layer
    speculation: DFlash2 / MTP (Qwen3.5 family, Flash-Next)
    prefix cache: RAM ─► SSD ─► optional storage tiers
 ```
@@ -397,7 +397,7 @@ TensorFold leads 27B decode at every depth (Yunshu −12 to −20 %; prose promp
 |---|---|
 | Qwen3.5 / 3.6 / 3.8 family (Qwen3.8-27B tuned first) | Round driver (packed Qwen3.5 layer; packed Flash-Next layer for Qwen3.8-Flash-Next) with prefix cache and MTP / DFlash2 speculation |
 | Other mlx-vlm models (Gemma, GLM, Qwen-VL, Qwen-Omni, …) | Same round driver (generic layer: one upstream call per decoding row, so a request's output does not depend on other requests); no drafter unless opted in (Gemma 4 assistant or draft LM, for requests with `spec_decode`); images, audio and video input where the model supports them; prefix cache where the cache layout allows |
-| Text-only mlx-lm models | Single-request fast path with constraints, tools and logprobs |
+| Text-only mlx-lm models | Same round driver (`text_mode`), with constraints, tools and logprobs |
 
 `/v1/models` returns each model's card: context length, output limit, and which inputs and features
 it actually supports.

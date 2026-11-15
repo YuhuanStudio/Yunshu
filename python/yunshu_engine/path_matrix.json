@@ -2,8 +2,7 @@
   "_doc": "Path-parity matrix. Every optimization or capability, on every serving path where it applies: engaged (with evidence), na (with reason), partial/missing (with owner and impact). tests/unit/test_path_parity.py enforces it; see that test for the rules. A new optimization module or performance setting fails CI until it has a row here.",
   "paths": {
     "batch": "Round driver, the unified runner for text requests of the Qwen3.5 family (dense and MoE) and of Flash-Next (Qwen4): spec on or off, one row or many (round_driver/; replaces the speculative lane and the shared batch for them)",
-    "generic": "Round driver, generic layer (round_driver/generic.py): every other mlx-vlm family (Gemma, Omni thinker, ...) on the model's own upstream forward, one call per row, no drafter and no packed kernels; also the paravirtual-Metal and no-lane-matmul hosts",
-    "text": "Text-only mlx-lm single-request fast path (_generate_fast)"
+    "generic": "Round driver, generic layer (round_driver/generic.py): every other mlx-vlm family (Gemma, Omni thinker, ...) on the model's own upstream forward, one call per row, no drafter and no packed kernels; also the paravirtual-Metal and no-lane-matmul hosts"
   },
   "features": {
     "draft_vocab": {
@@ -25,10 +24,6 @@
         "generic": {
           "s": "na",
           "why": "no drafter on this path"
-        },
-        "text": {
-          "s": "na",
-          "why": "n-gram drafts need no head"
         }
       }
     },
@@ -41,10 +36,6 @@
           "why": "round driver drafts chains only"
         },
         "generic": {
-          "s": "na",
-          "why": "no drafter on this path"
-        },
-        "text": {
           "s": "na",
           "why": "no drafter on this path"
         }
@@ -77,18 +68,6 @@
               "copy"
             ]
           ]
-        },
-        "text": {
-          "s": "partial",
-          "why": "separate n-gram/suffix proposer (ngram_proposer.py, suffix_proposer.py), non-streaming greedy only, default off",
-          "owner": "unassigned",
-          "impact": "high",
-          "ev": [
-            [
-              "python/yunshu_engine/batched_engine.py",
-              "_ngram_greedy_default"
-            ]
-          ]
         }
       }
     },
@@ -106,10 +85,6 @@
           ]
         },
         "generic": {
-          "s": "na",
-          "why": "no drafter on this path"
-        },
-        "text": {
           "s": "na",
           "why": "no drafter on this path"
         }
@@ -131,10 +106,6 @@
         "generic": {
           "s": "na",
           "why": "no drafter on this path"
-        },
-        "text": {
-          "s": "na",
-          "why": "ngram depth is its own controller"
         }
       }
     },
@@ -157,18 +128,6 @@
             [
               "python/yunshu_engine/round_driver/driver.py",
               "keyed_sampling.sample_rows"
-            ]
-          ]
-        },
-        "text": {
-          "s": "missing",
-          "why": "n-gram speculation is greedy-only",
-          "owner": "unassigned",
-          "impact": "medium",
-          "absent": [
-            [
-              "python/yunshu_engine/batched_engine.py",
-              "keyed_sampling"
             ]
           ]
         }
@@ -198,15 +157,6 @@
               "ToolCallProcessor(job.guide)"
             ]
           ]
-        },
-        "text": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/engine_fast.py",
-              "TokenStreamToolCallProcessor"
-            ]
-          ]
         }
       }
     },
@@ -234,15 +184,6 @@
               "Fp32LogitsProcessor"
             ]
           ]
-        },
-        "text": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/engine_fast.py",
-              "token_logprobs"
-            ]
-          ]
         }
       }
     },
@@ -262,19 +203,6 @@
             [
               "python/yunshu_engine/vlm_batch_runner.py",
               "def build_penalty_processors"
-            ]
-          ]
-        },
-        "text": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/text_logit_processors.py",
-              "FrequencyPresencePenalty"
-            ],
-            [
-              "python/yunshu_engine/engine_sampling.py",
-              "fpc = _mx.zeros"
             ]
           ]
         }
@@ -301,15 +229,6 @@
               "row.force"
             ]
           ]
-        },
-        "text": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/engine_fast.py",
-              "thinking_budget"
-            ]
-          ]
         }
       }
     },
@@ -329,10 +248,6 @@
         "generic": {
           "s": "na",
           "why": "no drafter on this path"
-        },
-        "text": {
-          "s": "na",
-          "why": "single request"
         }
       }
     },
@@ -350,10 +265,6 @@
           ]
         },
         "generic": {
-          "s": "na",
-          "why": "no speculative path to make identical"
-        },
-        "text": {
           "s": "na",
           "why": "no speculative path to make identical"
         }
@@ -379,10 +290,6 @@
         "generic": {
           "s": "na",
           "why": "Qwen3.5 layout kernels"
-        },
-        "text": {
-          "s": "na",
-          "why": "mlx-lm stock matmul"
         }
       }
     },
@@ -395,10 +302,6 @@
           "why": "round_driver/forward.py has its own packed forward"
         },
         "generic": {
-          "s": "na",
-          "why": "Qwen3.5 verifier patch"
-        },
-        "text": {
           "s": "na",
           "why": "Qwen3.5 verifier patch"
         }
@@ -428,10 +331,6 @@
               "ragged_kv.supports(self._model.language_model)) or"
             ]
           ]
-        },
-        "text": {
-          "s": "na",
-          "why": "single request, no batch to be ragged"
         }
       }
     },
@@ -454,58 +353,64 @@
           "why": "every driver row is int8 when YUNSHU_KV_PRECISION=int8: DecodeBatch slots (plain / MTP rows) and Int8KVCache rows (DFlash / plain-verify), quantized once at join; drafting and verify read the int8 KV"
         },
         "generic": {
-          "s": "missing",
-          "why": "YUNSHU_KV_PRECISION is silently a warning on non-Qwen3.5 attention; no KV quantization for Gemma/Qwen4",
-          "owner": "flashnext80",
-          "impact": "medium"
-        },
-        "text": {
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/batched_engine.py",
-              "settings.get(\"YUNSHU_KV_QUANT_BITS\")"
+              "python/yunshu_engine/kernels/int8_kv.py",
+              "class DequantKVCache"
+            ],
+            [
+              "python/yunshu_engine/round_driver/generic.py",
+              "DequantKVCache"
+            ],
+            [
+              "python/yunshu_engine/blocks/kv.py",
+              "if slots.int8:"
+            ],
+            [
+              "python/yunshu_engine/kernels/quant_kv.py",
+              "class QuantRowCache"
+            ],
+            [
+              "python/yunshu_engine/round_driver/generic.py",
+              "QuantRowCache.from_kv"
+            ],
+            [
+              "python/yunshu_engine/vlm_batch_runner.py",
+              "\"quantized KV\""
             ]
-          ]
+          ],
+          "why": "int8 KV on the generic layer: the dense layer reads int8 slots with its own kernel (blocks/kv.py slot_attention); every other family stores int8 codes + scales per row and hands its own attention bf16 (DequantKVCache: memory only). Text YUNSHU_KV_QUANT_BITS auto / 2 / 3 / 4 run on the generic layer (the dense layer's slots are bf16 / int8): QuantRowCache is mlx-lm's affine group-64 quantizer, applied once at join (auto: 8-bit once the row's KV reaches 2 GiB), and a quantized row's reply cache is never stored (tests/unit/test_driver_kv_quant.py). Flash-Next stays bf16 on the batch path (no int8 layout for its GDN/MoE cache)."
         }
       }
     },
     "weight_quant_on_load": {
-      "module": "python/yunshu_engine/batched_engine.py",
+      "module": "python/yunshu_engine/round_driver/textlm.py",
       "what": "In-memory weight quantization at load (YUNSHU_QUANT_MODE / YUNSHU_QUANT_CONFIG, lossy user option)",
       "cells": {
         "batch": {
-          "s": "missing",
-          "why": "same",
-          "owner": "unassigned",
-          "impact": "low",
-          "absent": [
-            [
-              "python/yunshu_engine/vlm_engine.py",
-              "YUNSHU_QUANT_MODE"
-            ]
-          ]
-        },
-        "generic": {
-          "s": "missing",
-          "why": "same (bf16 Gemma/Qwen4 checkpoints are the case it was made for)",
-          "owner": "unassigned",
-          "impact": "medium",
-          "absent": [
-            [
-              "python/yunshu_engine/vlm_engine.py",
-              "YUNSHU_QUANT_MODE"
-            ]
-          ]
-        },
-        "text": {
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/batched_engine.py",
-              "settings.get(\"YUNSHU_QUANT_MODE\")"
+              "python/yunshu_engine/vlm_engine.py",
+              "def _quantize_language_model"
             ]
-          ]
+          ],
+          "why": "the same load step quantizes the language model of Qwen3.5 / Flash-Next checkpoints (lossy user option, off by default)"
+        },
+        "generic": {
+          "s": "engaged",
+          "ev": [
+            [
+              "python/yunshu_engine/vlm_engine.py",
+              "def _quantize_language_model"
+            ],
+            [
+              "python/yunshu_engine/round_driver/textlm.py",
+              "def quantize_on_load"
+            ]
+          ],
+          "why": "text checkpoints and mlx-vlm families quantize their language model's projections on load (YUNSHU_QUANT_MODE; towers and quantized layers untouched)"
         }
       }
     },
@@ -537,10 +442,6 @@
               "gdn_prefill.install() and spec"
             ]
           ]
-        },
-        "text": {
-          "s": "na",
-          "why": "mlx-lm stock prefill (YUNSHU_PREFILL_STEP_SIZE)"
         }
       }
     },
@@ -563,18 +464,6 @@
           "why": "families with a sliding-window cache get no APC except gemma4 (vlm_engine.py _build_batch_runner: model_apc_plan.restorable and (model_type == gemma4 or no sliding window)); apcomni is working on checkpoint stores",
           "owner": "apcomni",
           "impact": "high"
-        },
-        "text": {
-          "s": "partial",
-          "why": "separate prefix systems (kv_prefix_cache, prompt_cache, ssd_kv_cache; YUNSHU_SSD_CACHE*) with no WARM tier or exact hybrid checkpoints",
-          "owner": "unassigned",
-          "impact": "medium",
-          "ev": [
-            [
-              "python/yunshu_engine/engine_fast.py",
-              "_capture_hybrid_prefix"
-            ]
-          ]
         }
       }
     },
@@ -596,10 +485,6 @@
           "why": "stride is 0 unless spec_family and invariant kernels: hit-vs-cold numerics are not pinned for other families",
           "owner": "unassigned",
           "impact": "low"
-        },
-        "text": {
-          "s": "na",
-          "why": "own prefix cache; no chunk-aligned checkpoints"
         }
       }
     },
@@ -628,10 +513,6 @@
               "def prepare_media"
             ]
           ]
-        },
-        "text": {
-          "s": "na",
-          "why": "text-only model"
         }
       }
     },
@@ -654,62 +535,11 @@
               "gemma4"
             ]
           ]
-        },
-        "text": {
-          "s": "partial",
-          "why": "Gemma-4 assistant only (YUNSHU_GEMMA4_ASSISTANT), non-streaming",
-          "owner": "unassigned",
-          "impact": "medium",
-          "ev": [
-            [
-              "python/yunshu_engine/batched_engine.py",
-              "gemma4_assistant"
-            ]
-          ]
-        }
-      }
-    },
-    "constrained_bitmask_engine": {
-      "module": "python/yunshu_engine/grammar_bitmask.py",
-      "what": "xgrammar-style bitmask constrained decoding (YUNSHU_GRAMMAR_BITMASK)",
-      "cells": {
-        "batch": {
-          "s": "missing",
-          "why": "same",
-          "owner": "unassigned",
-          "impact": "medium",
-          "absent": [
-            [
-              "python/yunshu_engine/vlm_batch_runner.py",
-              "grammar_bitmask"
-            ]
-          ]
-        },
-        "generic": {
-          "s": "missing",
-          "why": "same",
-          "owner": "unassigned",
-          "impact": "medium",
-          "absent": [
-            [
-              "python/yunshu_engine/vlm_batch_runner.py",
-              "grammar_bitmask"
-            ]
-          ]
-        },
-        "text": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/engine_sampling.py",
-              "grammar_bitmask"
-            ]
-          ]
         }
       }
     },
     "jump_forward": {
-      "module": "python/yunshu_engine/engine_fast.py",
+      "module": "python/yunshu_engine/round_driver/driver.py",
       "what": "Batch singleton grammar continuations into a target window (YUNSHU_JUMP_FORWARD, default off)",
       "cells": {
         "batch": {
@@ -737,73 +567,34 @@
               "self._lens"
             ]
           ]
-        },
-        "text": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/engine_fast.py",
-              "settings.get_bool(\"YUNSHU_JUMP_FORWARD\")"
-            ]
-          ]
-        }
-      }
-    },
-    "gpu_sampler": {
-      "module": "python/yunshu_engine/engine_sampling.py",
-      "what": "On-GPU Gumbel-max sampling without a per-token sync (the only temp>0 text sampler)",
-      "cells": {
-        "batch": {
-          "s": "na",
-          "why": "same keyed Gumbel path"
-        },
-        "generic": {
-          "s": "missing",
-          "why": "same as batch",
-          "owner": "unassigned",
-          "impact": "low",
-          "absent": [
-            [
-              "python/yunshu_engine/vlm_batch_runner.py",
-              "_build_gpu_sampler_text"
-            ]
-          ]
-        },
-        "text": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/engine_sampling.py",
-              "_engine._build_gpu_sampler_text("
-            ]
-          ]
         }
       }
     },
     "lora_adapters": {
-      "module": "python/yunshu_engine/lora_manager.py",
+      "module": "python/yunshu_engine/round_driver/lora.py",
       "what": "Per-request LoRA adapter and custom logits_processors",
       "cells": {
         "batch": {
-          "s": "missing",
-          "why": "same",
-          "owner": "unassigned",
-          "impact": "low"
+          "s": "na",
+          "why": "the packed Qwen3.5 / Flash-Next layers share the target's projections with their MTP / DFlash / n-gram drafters and fuse the window's lane projections in the verify kernels: an adapter on the target alone would make every draft disagree with its verification, and the fused lane kernels have no per-row delta hook. A request with an adapter fails at RoundDriver.add (round_driver/lora.py, 'Layers'); custom logits_processors work on these layers too"
         },
         "generic": {
-          "s": "missing",
-          "why": "same",
-          "owner": "unassigned",
-          "impact": "low"
-        },
-        "text": {
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/engine_fast.py",
-              "_run_with_lora"
+              "python/yunshu_engine/round_driver/lora.py",
+              "class RowLoRABank"
+            ],
+            [
+              "python/yunshu_engine/round_driver/generic.py",
+              "def row_adapter"
+            ],
+            [
+              "python/yunshu_engine/round_driver/dense.py",
+              "def adapter_linear"
             ]
-          ]
+          ],
+          "why": "per-request adapters are per row: the generic layer selects the row's adapter around its model call, the dense layer adds each row's delta inside its batched forward; custom logits_processors are driver-level (CustomLogitsProcessor)"
         }
       }
     },
@@ -828,16 +619,28 @@
               "IdleMemory"
             ]
           ]
-        },
-        "text": {
-          "s": "missing",
-          "why": "IdleMemory is imported only by vlm_batch_runner; BatchedEngine only calls mx.clear_cache at load/stop",
-          "owner": "memidle",
-          "impact": "medium",
-          "absent": [
+        }
+      }
+    },
+    "wired_limit_generation": {
+      "module": "python/yunshu_engine/idle_memory.py",
+      "what": "Raised wired limit while a model above half the working set generates (no weight swapping)",
+      "cells": {
+        "batch": {
+          "s": "engaged",
+          "ev": [
             [
-              "python/yunshu_engine/engine_fast.py",
-              "IdleMemory"
+              "python/yunshu_engine/vlm_batch_runner.py",
+              "hold_wired_for_generation"
+            ]
+          ]
+        },
+        "generic": {
+          "s": "engaged",
+          "ev": [
+            [
+              "python/yunshu_engine/vlm_batch_runner.py",
+              "hold_wired_for_generation"
             ]
           ]
         }
@@ -861,15 +664,6 @@
           "ev": [
             [
               "python/yunshu_engine/vlm_batch_runner.py",
-              "cancel_event"
-            ]
-          ]
-        },
-        "text": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/engine_fast.py",
               "cancel_event"
             ]
           ]
@@ -898,10 +692,6 @@
               "ple_parallel.install("
             ]
           ]
-        },
-        "text": {
-          "s": "na",
-          "why": "PLE tables exist only in qwen4_exp (Flash-Next), which is served on the generic runner"
         }
       }
     },
@@ -916,10 +706,6 @@
         "generic": {
           "s": "na",
           "why": "no drafter on this path"
-        },
-        "text": {
-          "s": "na",
-          "why": "n-gram drafts need no promotion"
         }
       }
     },
@@ -936,10 +722,6 @@
             ]
           ],
           "why": "the packed Flash-Next step runs the fused HC + router/expert kernels once over all rows"
-        },
-        "text": {
-          "s": "na",
-          "why": "qwen4_exp (Flash-Next) hyper-connection kernels exist only for that family, which is served on the generic runner"
         },
         "generic": {
           "s": "engaged",
@@ -963,10 +745,6 @@
         "generic": {
           "s": "na",
           "why": "preemption wraps the Qwen3.5 decoder layer only; other families report preempt.supported() False and never rehearse (a diverging request would wait a whole atom)"
-        },
-        "text": {
-          "s": "na",
-          "why": "text-only mlx-lm fast path has no APC checkpoints to rehearse into"
         }
       }
     },
@@ -991,10 +769,6 @@
               "gc_policy.install("
             ]
           ]
-        },
-        "text": {
-          "s": "na",
-          "why": "text-only mlx-lm path does not go through the VLM runner"
         }
       }
     },
@@ -1016,15 +790,6 @@
           "ev": [
             [
               "python/yunshu_engine/vlm_engine.py",
-              "prewarm_for_engine(self)"
-            ]
-          ]
-        },
-        "text": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/batched_engine.py",
               "prewarm_for_engine(self)"
             ]
           ]
@@ -1052,15 +817,6 @@
               "top_logprobs_device"
             ]
           ]
-        },
-        "text": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/engine_fast.py",
-              "blocks.head import top_logprobs"
-            ]
-          ]
         }
       }
     },
@@ -1082,15 +838,6 @@
           "ev": [
             [
               "python/yunshu_engine/vlm_engine.py",
-              "neutralize_special_text"
-            ]
-          ]
-        },
-        "text": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/engine_templates.py",
               "neutralize_special_text"
             ]
           ]
@@ -1118,15 +865,6 @@
               "require_non_empty_prompt"
             ]
           ]
-        },
-        "text": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/engine_fast.py",
-              "require_non_empty_prompt"
-            ]
-          ]
         }
       }
     },
@@ -1148,15 +886,6 @@
           "ev": [
             [
               "python/yunshu_engine/apc_manager.py",
-              "recurrent_state_finite"
-            ]
-          ]
-        },
-        "text": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/kv_prefix_cache.py",
               "recurrent_state_finite"
             ]
           ]
@@ -1184,15 +913,6 @@
               "allowed_mask"
             ]
           ]
-        },
-        "text": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/json_schema.py",
-              "apply_allowed_mask_from"
-            ]
-          ]
         }
       }
     },
@@ -1215,15 +935,6 @@
             [
               "python/yunshu_engine/vlm_engine.py",
               "_generation_suppress_ids"
-            ]
-          ]
-        },
-        "text": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/batched_engine.py",
-              "generation_suppress"
             ]
           ]
         }
@@ -1250,20 +961,11 @@
               "GrammarDeadEndError"
             ]
           ]
-        },
-        "text": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/json_schema.py",
-              "ConstrainedDecodingError"
-            ]
-          ]
         }
       }
     },
     "cache_store_opt_out": {
-      "module": "python/yunshu_engine/kv_prefix_cache.py",
+      "module": "python/yunshu_engine/apc_manager.py",
       "what": "Per-request cache-store opt-out (X-Yunshu-Cache-Store: off): the request reuses a cached prefix but stores nothing; the prefill plan is untouched, so its output equals a storing request's",
       "cells": {
         "batch": {
@@ -1285,23 +987,6 @@
             [
               "python/yunshu_engine/apc_manager.py",
               "_store_off"
-            ]
-          ]
-        },
-        "text": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/engine_fast.py",
-              "store_opt_out("
-            ],
-            [
-              "python/yunshu_engine/engine_stream.py",
-              "store_opt_out("
-            ],
-            [
-              "python/yunshu_engine/engine_ngram.py",
-              "store_opt_out("
             ]
           ]
         }
@@ -1328,15 +1013,6 @@
               "sdpa_chunk.install()"
             ]
           ]
-        },
-        "text": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/batched_engine.py",
-              "sdpa_chunk.install()"
-            ]
-          ]
         }
       }
     },
@@ -1356,10 +1032,6 @@
               "install_image_fixes"
             ]
           ]
-        },
-        "text": {
-          "s": "na",
-          "why": "text-only models take no images"
         }
       }
     },
@@ -1381,15 +1053,6 @@
           "ev": [
             [
               "python/yunshu_engine/vlm_batch_runner.py",
-              "effective_temperature("
-            ]
-          ]
-        },
-        "text": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/batched_engine.py",
               "effective_temperature("
             ]
           ]
@@ -1417,15 +1080,6 @@
               "adapt_messages"
             ]
           ]
-        },
-        "text": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/engine_templates.py",
-              "adapt_messages"
-            ]
-          ]
         }
       }
     },
@@ -1438,10 +1092,6 @@
           "why": "Console request preparation only; delegates unchanged chat inference to the attached engine."
         },
         "generic": {
-          "s": "na",
-          "why": "Console request preparation only; delegates unchanged chat inference to the attached engine."
-        },
-        "text": {
           "s": "na",
           "why": "Console request preparation only; delegates unchanged chat inference to the attached engine."
         }
@@ -1458,10 +1108,6 @@
         "generic": {
           "s": "na",
           "why": "dense Qwen3.5-family MLP only (Qwen3_5MLP class patch)"
-        },
-        "text": {
-          "s": "na",
-          "why": "mlx-lm stock prefill; the split patches the mlx-vlm Qwen3.5 MLP"
         }
       }
     },
@@ -1470,10 +1116,6 @@
       "what": "oMLX Qwen4 fused GDN verify plan + deferred rollback for the qwen4_exp layer loop (default)",
       "cells": {
         "batch": {
-          "s": "na",
-          "why": "qwen4_exp (Flash-Next) GDN verify plan exists only for that family, which is served on the generic runner"
-        },
-        "text": {
           "s": "na",
           "why": "qwen4_exp (Flash-Next) GDN verify plan exists only for that family, which is served on the generic runner"
         },
@@ -1509,16 +1151,6 @@
               "_ngram_window"
             ]
           ]
-        },
-        "text": {
-          "s": "engaged",
-          "why": "engine_ngram.py spec loop (greedy, non-streaming); deleted with the text path switch (T11)",
-          "ev": [
-            [
-              "python/yunshu_engine/batched_engine.py",
-              "_ngram_greedy_default"
-            ]
-          ]
         }
       }
     },
@@ -1541,16 +1173,6 @@
             [
               "python/yunshu_engine/round_driver/driver.py",
               "row_drafters"
-            ]
-          ]
-        },
-        "text": {
-          "s": "engaged",
-          "why": "engine_speculative.py route (non-stream, greedy / temperature); deleted with the text path switch (T11)",
-          "ev": [
-            [
-              "python/yunshu_engine/batched_engine.py",
-              "_generate_speculative"
             ]
           ]
         }
@@ -1577,14 +1199,50 @@
               "row_drafters"
             ]
           ]
+        }
+      }
+    },
+    "text_on_driver": {
+      "module": "python/yunshu_engine/round_driver/textlm.py",
+      "what": "Text-only mlx-lm checkpoints served by the round driver's generic layer by default; the single-request fast path keeps only what the driver does not carry yet (textlm.text_driver_blockers)",
+      "cells": {
+        "batch": {
+          "s": "na",
+          "why": "packed Qwen3.5 / Flash-Next layers serve mlx-vlm checkpoints; a text-only mlx-lm checkpoint runs the generic layer"
         },
-        "text": {
+        "generic": {
           "s": "engaged",
-          "why": "engine_speculative.py route (non-stream, greedy / temperature); deleted with the text path switch (T11)",
           "ev": [
             [
-              "python/yunshu_engine/batched_engine.py",
-              "_generate_gemma4_assistant_spec"
+              "python/yunshu_engine/model_manager.py",
+              "text_mode=True"
+            ],
+            [
+              "python/yunshu_engine/vlm_engine.py",
+              "_load_text_checkpoint"
+            ]
+          ]
+        }
+      }
+    },
+    "dense_layer": {
+      "module": "python/yunshu_engine/round_driver/dense.py",
+      "what": "Dense attention + SwiGLU models decode all rows in one forward on ragged slot KV with row-exact quantized projections (DenseLayer, default for text checkpoints that qualify)",
+      "cells": {
+        "batch": {
+          "s": "na",
+          "why": "the packed Qwen3.5 / Flash-Next layers have their own batched decode"
+        },
+        "generic": {
+          "s": "engaged",
+          "ev": [
+            [
+              "python/yunshu_engine/round_driver/layer.py",
+              "class DenseLayer"
+            ],
+            [
+              "python/yunshu_engine/vlm_engine.py",
+              "DenseLayer.supports"
             ]
           ]
         }
@@ -1630,19 +1288,6 @@
         ]
       ],
       "why": "Tool-call guides alone can use keyed fast-tree and copy rounds; these additional constraints retain the serial chain."
-    },
-    {
-      "id": "streaming-off-text-spec",
-      "a": "stream=true",
-      "b": "text-path n-gram / assistant speculation",
-      "kind": "unimplemented",
-      "ev": [
-        [
-          "python/yunshu_engine/batched_engine.py",
-          "(streaming ngram)"
-        ]
-      ],
-      "why": "Documented early-termination bug in _stream_generate_ngram_spec; agents stream, so spec is effectively off on the text path."
     },
     {
       "id": "lora-off-vlm",
@@ -1741,15 +1386,6 @@
       "unify": "A Proposer protocol (propose(tokens, k) -> list[int], observe(accepted)) with copy_drafter as the implementation; text path gains it and drops ngram_proposer."
     },
     {
-      "id": "depth-allocators",
-      "impls": [
-        "python/yunshu_engine/spec_schedule.py",
-        "python/yunshu_engine/adaptive_spec.py"
-      ],
-      "note": "Two draft-depth controllers: NodeBudget (lane trees/DFlash chain), adaptive_spec (legacy loop). MTP chain has none.",
-      "unify": "One expected-tokens-per-ms allocator (allocate.py form handles 1..n rows); the lane calls it with n=1."
-    },
-    {
       "id": "mtp-rounds",
       "impls": [
         "python/yunshu_engine/mtp_lane.py",
@@ -1766,35 +1402,6 @@
       ],
       "note": "Four verify/decode forwards for the same Qwen3.5 layers with their own GDN and attention handling.",
       "unify": "One packed row forward parameterized by window shape (chain, tree, ragged rows)."
-    },
-    {
-      "id": "prefix-caches",
-      "impls": [
-        "python/yunshu_engine/apc_manager.py",
-        "python/yunshu_engine/kv_prefix_cache.py",
-        "python/yunshu_engine/prompt_cache.py",
-        "python/yunshu_engine/ssd_kv_cache.py"
-      ],
-      "note": "Two prefix-cache stacks (VLM APC with WARM/SSD tiers vs text prefix/SSD cache) and two disk-cache setting families (YUNSHU_VLM_APC_DISK* vs YUNSHU_SSD_CACHE*).",
-      "unify": "Text path moves to APC (the plan to unify text onto the runner); one disk setting family."
-    },
-    {
-      "id": "request-processors",
-      "impls": [
-        "python/yunshu_engine/engine_fast.py",
-        "python/yunshu_engine/vlm_batch_runner.py"
-      ],
-      "note": "Penalty / logit_bias / min_tokens / suppress processors written twice (text_logit_processors FrequencyPresencePenalty/LogitBias/TokenBan vs build_penalty_processors + TokenMaskProcessor).",
-      "unify": "One processor set with a verify-window (multi-row) form; both paths and speculation use it."
-    },
-    {
-      "id": "tool-grammar-compile",
-      "impls": [
-        "python/yunshu_engine/engine_fast.py",
-        "python/yunshu_engine/vlm_engine.py"
-      ],
-      "note": "_tool_guide / validate_forced_tools copy-pasted between the fast path and VLMEngine.",
-      "unify": "Move to tool_call_grammar.py as one function taking a tokenizer."
     },
     {
       "id": "thinking-budget",
@@ -1827,7 +1434,6 @@
     "python/yunshu_engine/spec_prefill.py": "unwired: to be re-homed on the round driver; NOT in the text-engine plan, needs an owner and a decision (plan T4 is the closest step). Restored from history at T0 correction.",
     "python/yunshu_engine/spec_prefill_engine.py": "unwired: to be re-homed on the round driver; NOT in the text-engine plan, needs an owner and a decision (plan T4 is the closest step). Restored from history at T0 correction.",
     "python/yunshu_engine/mtp_tree.py": "MTP draft-tree rounds for mlx-vlm's single-request loop; its install() patch was dead on the round driver and was removed (deadcode-1110). Kept with mtp_lane.rounds / copy_graft / copy_cost for the planned MTP copy-and-graft port to the driver (MAINLINES 11-10); wire or delete after that A/B.",
-    "python/yunshu_engine/round_driver/textlm.py": "T7 text-model adapter for the round driver; routed by line-textdriver-1111 (text models onto the driver), then removed from orphans",
     "python/yunshu_engine/kernels/gdn_rows.py": "alias of blocks/recurrent.py (M3c): nothing in the package imports the old name; kept for test_gdn_rows"
   },
   "modules_other": {
@@ -1847,14 +1453,11 @@
     "python/yunshu_engine/copy_cost.py": "copy_rounds cost model",
     "python/yunshu_engine/spec_select.py": "drafter selection (draft_family_coverage)",
     "python/yunshu_engine/spec_metrics.py": "spec counters",
-    "python/yunshu_engine/spec_draft_verifier.py": "legacy text-path draft verifier",
     "python/yunshu_engine/spec_schedule.py": "cost_aware_depth",
-    "python/yunshu_engine/adaptive_spec.py": "legacy loop depth controller (depth-allocators duplicate group)",
     "python/yunshu_engine/apc_manager.py": "apc_prefix_cache",
     "python/yunshu_engine/apc_storage.py": "apc_prefix_cache storage",
     "python/yunshu_engine/apc_warm.py": "apc_prefix_cache WARM tier",
     "python/yunshu_engine/mlxvlm_mtp.py": "standalone EXPERIMENTAL MTP backend (mtp-rounds duplicate group)",
-    "python/yunshu_engine/engine_ngram.py": "text n-gram speculation loop (proposers duplicate group)",
     "python/yunshu_engine/ngram_proposer.py": "text n-gram (proposers duplicate group)",
     "python/yunshu_engine/suffix_proposer.py": "text suffix proposer (proposers duplicate group)",
     "python/yunshu_engine/kernels/batch_invariant.py": "batch_invariant_kernels",
@@ -1876,11 +1479,9 @@
     "python/yunshu_engine/kernels/tensorfold": "TensorFold lane kernels (lane_linear)",
     "python/yunshu_engine/cache_prefill.py": "prefill cache install",
     "python/yunshu_engine/cache_observation.py": "cache observation",
-    "python/yunshu_engine/cache_restore.py": "n/a placeholder",
     "python/yunshu_engine/constrained_spec.py": "guided_spec",
     "python/yunshu_engine/keyed_sampling.py": "sampled_spec",
     "python/yunshu_engine/kv_quantization.py": "kv_precision (text)",
-    "python/yunshu_engine/grammar_bitmask.py": "constrained_bitmask_engine",
     "python/yunshu_engine/grammar_constraint.py": "constrained decoding (shared)",
     "python/yunshu_engine/grammar_compile.py": "constrained decoding (shared)",
     "python/yunshu_engine/tool_call_grammar.py": "guided_spec (tool-call guide)",
@@ -1903,6 +1504,7 @@
     "python/yunshu_engine/ane/native/__init__.py": "Phase 1 research-only optional native ANE runtime; no serving importer or setting. GPU default unchanged; private API failures return unavailable.",
     "python/yunshu_engine/ane/native/mil.py": "CPU-only native ANE benchmark MIL builder; fp16/int8 numerics unqualified for serving.",
     "python/yunshu_engine/kernels/int8_kv.py": "int8 KV row cache (codes + per-32-dim fp16 scales) for the round driver's DFlash / plain-verify rows (kv_precision row); prefill and APC stay bf16, quantized once at join.",
+    "python/yunshu_engine/kernels/quant_kv.py": "affine group-64 2/3/4/8-bit KV row cache (YUNSHU_KV_QUANT_BITS auto / 2 / 3 / 4 on the generic layer; kv_precision row); a row is quantized once at join and its reply cache is never stored.",
     "python/yunshu_engine/kernels/int8_tile.py": "int8 KV tree-attention tile and fused kernels for the round driver (kv_precision row); installed by RoundDriver when YUNSHU_KV_PRECISION=int8 and the tile kernel runs.",
     "python/yunshu_engine/qwen4_dflash.py": "Flash-Next mixed layer capture adapter on its existing invariant forward; qwen4 native MTP retains full hyper-state.",
     "python/yunshu_engine/qwen4_norms.py": "Read legacy direct-gamma and residual Qwen4 norm formats; ordinary GDN/vision RMSNorm tensors are unchanged; MTP inherits base convention.",
@@ -1934,7 +1536,6 @@
     "YUNSHU_NGRAM_DEFAULT": "copy_rounds",
     "YUNSHU_SPEC_PROPOSER": "copy_rounds",
     "YUNSHU_GEMMA4_ASSISTANT": "draft_family_coverage",
-    "YUNSHU_SPEC_UNVERIFIED": "draft_family_coverage",
     "YUNSHU_DRAFT_MODEL": "draft_family_coverage",
     "YUNSHU_VLM_APC_MEMORY_GB": "apc_prefix_cache",
     "YUNSHU_VLM_APC_RESERVE_GB": "apc_prefix_cache",
@@ -1955,21 +1556,14 @@
     "YUNSHU_PREFILL_BUFFER_CACHE_GB": "prefill_kernels",
     "YUNSHU_QWEN4_LANE": "batch_invariant_kernels",
     "YUNSHU_JUMP_FORWARD": "jump_forward",
-    "YUNSHU_JSON_SCHEMA_ENGINE": "constrained_bitmask_engine",
-    "YUNSHU_GRAMMAR_BITMASK": "constrained_bitmask_engine",
+    "YUNSHU_JSON_SCHEMA_ENGINE": "grammar_mask_fast",
     "YUNSHU_QUANT_MODE": "weight_quant_on_load",
     "YUNSHU_QUANT_CONFIG": "weight_quant_on_load",
     "YUNSHU_VLM_MAX_IMAGE_BYTES": "media_input",
     "YUNSHU_VLM_MAX_VIDEO_BYTES": "media_input",
     "YUNSHU_VLM_INSECURE_SSL": "media_input",
-    "YUNSHU_PREFILL_STEP_SIZE": "text-only: the VLM runner uses a fixed PREFILL_STEP",
-    "YUNSHU_MEM_PRESSURE_THRESHOLD": "text-only",
-    "YUNSHU_PREFIX_MAX_ENTRIES": "apc_prefix_cache",
-    "YUNSHU_PREFIX_HOT_LIMIT": "apc_prefix_cache",
     "YUNSHU_SSD_CACHE": "apc_prefix_cache",
     "YUNSHU_SSD_CACHE_DIR": "apc_prefix_cache",
-    "YUNSHU_SSD_CACHE_PRECISION": "apc_prefix_cache",
-    "YUNSHU_SSD_CACHE_PREFILL_CEIL_TPS": "apc_prefix_cache",
     "YUNSHU_SSD_CACHE_MAX_GB": "apc_prefix_cache",
     "YUNSHU_CACHE_RESERVE_PCT": "apc_prefix_cache",
     "YUNSHU_CACHE_RESERVE_GB": "apc_prefix_cache",
@@ -1998,7 +1592,7 @@
     "YUNSHU_PLE_STORAGE": "ple_ssd_rows",
     "YUNSHU_PLE_ROWS_DIR": "ple_ssd_rows"
   },
-  "gap_budget": 24,
+  "gap_budget": 11,
   "settings_categories": [
     "speculative",
     "vlm-runner",
@@ -2194,12 +1788,6 @@
           ]
         ]
       },
-      "constrained_bitmask_engine": {
-        "s": "missing",
-        "why": "same",
-        "owner": "unassigned",
-        "impact": "medium"
-      },
       "jump_forward": {
         "s": "engaged",
         "ev": [
@@ -2212,12 +1800,6 @@
             "PACK_ROWS positions"
           ]
         ]
-      },
-      "gpu_sampler": {
-        "s": "missing",
-        "why": "same as batch",
-        "owner": "unassigned",
-        "impact": "low"
       },
       "lora_adapters": {
         "s": "missing",
@@ -2461,6 +2043,24 @@
             "and self.layer.caps.ngram"
           ]
         ]
+      },
+      "wired_limit_generation": {
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/vlm_batch_runner.py",
+            "hold_wired_for_generation"
+          ]
+        ],
+        "why": "the runner's slice holds the limit for every driver layer, Flash-Next included"
+      },
+      "text_on_driver": {
+        "s": "na",
+        "why": "text-checkpoint layers (mlx-lm models); Flash-Next is served by its own layer"
+      },
+      "dense_layer": {
+        "s": "na",
+        "why": "text-checkpoint layers (mlx-lm models); Flash-Next is served by its own layer"
       }
     }
   },
@@ -2749,23 +2349,11 @@
         "s": "na",
         "why": "feature is about other drafter families; this column is the Qwen3.5 family, whose MTP / DFlash rows are above"
       },
-      "constrained_bitmask_engine": {
-        "s": "missing",
-        "why": "xgrammar-style bitmask engine is wired on the text fast path only",
-        "owner": "phaseE",
-        "impact": "medium"
-      },
       "jump_forward": {
         "s": "missing",
         "why": "guided rows do not draft or jump on the driver",
         "owner": "phaseE",
         "impact": "medium"
-      },
-      "gpu_sampler": {
-        "s": "missing",
-        "why": "driver samples through keyed_sampling (sampled_spec); not verified as this on-GPU Gumbel sampler without per-token sync",
-        "owner": "phaseE",
-        "impact": "low"
       },
       "lora_adapters": {
         "s": "missing",
@@ -3064,6 +2652,24 @@
             "and self.layer.caps.ngram"
           ]
         ]
+      },
+      "wired_limit_generation": {
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/vlm_batch_runner.py",
+            "hold_wired_for_generation"
+          ]
+        ],
+        "real_check": "TODO"
+      },
+      "dense_layer": {
+        "s": "na",
+        "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
+      },
+      "text_on_driver": {
+        "s": "na",
+        "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
       }
     },
     "video": {
@@ -3333,23 +2939,11 @@
         "s": "na",
         "why": "feature is about other drafter families; this column is the Qwen3.5 family, whose MTP / DFlash rows are above"
       },
-      "constrained_bitmask_engine": {
-        "s": "missing",
-        "why": "xgrammar-style bitmask engine is wired on the text fast path only",
-        "owner": "phaseE",
-        "impact": "medium"
-      },
       "jump_forward": {
         "s": "missing",
         "why": "guided rows do not draft or jump on the driver",
         "owner": "phaseE",
         "impact": "medium"
-      },
-      "gpu_sampler": {
-        "s": "missing",
-        "why": "driver samples through keyed_sampling (sampled_spec); not verified as this on-GPU Gumbel sampler without per-token sync",
-        "owner": "phaseE",
-        "impact": "low"
       },
       "lora_adapters": {
         "s": "missing",
@@ -3648,6 +3242,24 @@
             "and self.layer.caps.ngram"
           ]
         ]
+      },
+      "wired_limit_generation": {
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/vlm_batch_runner.py",
+            "hold_wired_for_generation"
+          ]
+        ],
+        "real_check": "TODO"
+      },
+      "dense_layer": {
+        "s": "na",
+        "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
+      },
+      "text_on_driver": {
+        "s": "na",
+        "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
       }
     },
     "audio_in": {
@@ -3745,15 +3357,7 @@
         "s": "na",
         "why": "Qwen3.5-family VLM has no audio encoder (mlx_vlm qwen3_5 has no audio code); audio rows are media_input (missing)"
       },
-      "constrained_bitmask_engine": {
-        "s": "na",
-        "why": "Qwen3.5-family VLM has no audio encoder (mlx_vlm qwen3_5 has no audio code); audio rows are media_input (missing)"
-      },
       "jump_forward": {
-        "s": "na",
-        "why": "Qwen3.5-family VLM has no audio encoder (mlx_vlm qwen3_5 has no audio code); audio rows are media_input (missing)"
-      },
-      "gpu_sampler": {
         "s": "na",
         "why": "Qwen3.5-family VLM has no audio encoder (mlx_vlm qwen3_5 has no audio code); audio rows are media_input (missing)"
       },
@@ -3864,6 +3468,24 @@
       "gemma4_assistant_spec": {
         "s": "na",
         "why": "Qwen3.5-family VLM has no audio encoder (mlx_vlm qwen3_5 has no audio code); audio rows are media_input (missing)"
+      },
+      "wired_limit_generation": {
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/vlm_batch_runner.py",
+            "hold_wired_for_generation"
+          ]
+        ],
+        "real_check": "TODO"
+      },
+      "dense_layer": {
+        "s": "na",
+        "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
+      },
+      "text_on_driver": {
+        "s": "na",
+        "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
       }
     },
     "omni_speech": {
@@ -3995,23 +3617,11 @@
         "owner": "phaseE",
         "impact": "low"
       },
-      "constrained_bitmask_engine": {
-        "s": "missing",
-        "why": "no constrained decoding on OmniEngine.stream",
-        "owner": "phaseE",
-        "impact": "medium"
-      },
       "jump_forward": {
         "s": "missing",
         "why": "no constrained decoding on OmniEngine.stream",
         "owner": "phaseE",
         "impact": "low"
-      },
-      "gpu_sampler": {
-        "s": "missing",
-        "why": "Thinker and Talker sample inside mlx-vlm generate_stream, not the engine sampler",
-        "owner": "phaseE",
-        "impact": "medium"
       },
       "lora_adapters": {
         "s": "missing",
@@ -4160,6 +3770,20 @@
         "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no Gemma-4 assistant speculation",
         "owner": "phaseE",
         "impact": "low"
+      },
+      "wired_limit_generation": {
+        "s": "missing",
+        "why": "the raised wired limit is held by the VLM runner's slice only; this engine does not hold it while generating",
+        "owner": "phaseE",
+        "impact": "low"
+      },
+      "dense_layer": {
+        "s": "na",
+        "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
+      },
+      "text_on_driver": {
+        "s": "na",
+        "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
       }
     },
     "ocr": {
@@ -4291,21 +3915,9 @@
         "owner": "phaseE",
         "impact": "low"
       },
-      "constrained_bitmask_engine": {
-        "s": "missing",
-        "why": "no constrained decoding on OCREngine",
-        "owner": "phaseE",
-        "impact": "low"
-      },
       "jump_forward": {
         "s": "missing",
         "why": "no constrained decoding on OCREngine",
-        "owner": "phaseE",
-        "impact": "low"
-      },
-      "gpu_sampler": {
-        "s": "missing",
-        "why": "OCREngine uses mlx-vlm's stock sampler",
         "owner": "phaseE",
         "impact": "low"
       },
@@ -4456,6 +4068,20 @@
         "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no Gemma-4 assistant speculation",
         "owner": "phaseE",
         "impact": "low"
+      },
+      "wired_limit_generation": {
+        "s": "missing",
+        "why": "the raised wired limit is held by the VLM runner's slice only; this engine does not hold it while generating",
+        "owner": "phaseE",
+        "impact": "low"
+      },
+      "dense_layer": {
+        "s": "na",
+        "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
+      },
+      "text_on_driver": {
+        "s": "na",
+        "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
       }
     }
   }

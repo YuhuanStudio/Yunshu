@@ -24,14 +24,14 @@ def prompt(i):
 
 
 async def main():
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
-    e = BatchedEngine(model_name=MODEL)
+    e = VLMEngine(MODEL, text_mode=True)
     await e.start()
 
     async def one(i):
         t = time.perf_counter()
-        o = await e.chat(
+        o = await e.generate(
             messages=[{"role": "user", "content": prompt(i)}],
             max_tokens=MT,
             temperature=0.0,

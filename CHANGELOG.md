@@ -40,6 +40,28 @@ patch release collects them.
 - Generic-layer models (Gemma, Llama-style and other non-Qwen VLMs) lose some concurrent throughput in
   exchange for identical solo/concurrent output: Gemma 4 E2B with 2 rows, 206 → 173 tok/s.
 
+- Text-only models (Qwen2.5, Llama, and every other mlx-lm LLM without a vision tower) now run on the round driver: concurrent requests
+  interleave instead of serializing, follow-up TTFT drops (Qwen2.5-3B/7B: -35..-61 %), and single-row decode is 1..3 % slower. KV-cache
+  quantization is int8 (`YUNSHU_KV_PRECISION=int8`, `YUNSHU_KV_QUANT_BITS=8` or `kv_cache_quant_bits: 8`; other widths fail the load; dense
+  layer reads int8 directly, other families store int8 and save memory only); LoRA adapters in the model directory are applied per request on
+  the row that asks for them (linear projections only; dense and generic layers); custom `logits_processors` (Python API) apply per row. `YUNSHU_TEXT_ON_DRIVER` and `YUNSHU_DENSE_LAYER` are removed; unset them.
+- The single-request text engine is removed: the `_generate_fast` / `_stream_generate_fast` path, its speculative, n-gram
+  and streaming modules, and the prefix-cache modules that only it used (`engine_fast`, `engine_stream`, `engine_ngram`,
+  `engine_speculative`, `fast_path_stats`, `grammar_bitmask`, `streaming_optimizer`, `inflight_prefix_sharing`,
+  `prefill_progress`, `kv_prefix_cache`, `ssd_kv_cache`, `prompt_cache`). A text-only checkpoint that cannot load as a
+  text model is refused with the reason instead of falling back to that engine. `BatchedEngine` is dissolved with it:
+  every served model is a `VLMEngine`, `generate` returns one dict and `generate_stream` yields `RequestOutput` (the
+  `GenerationOutput` type is gone), and the gateway routes no longer branch on `is_batched`; text-only chat requests
+  take the same handler as vision requests (so server-side MCP tool execution now runs there too). Also removed with it,
+  as their only users: `engine_cache`, `engine_diagnostics`, `engine_sampling`, `engine_templates`, `engine_text`,
+  `speculative_decoder`, `spec_draft_verifier`, `adaptive_spec`, `memory_guard`, `stream_bridge`, `text_prep`,
+  `hybrid_ssd_snapshot`. `/debug/spec-decode` and `/debug/memory-guard` now report the round driver's counters and
+  memory-admission gate.
+- Removed settings (no reader left): `YUNSHU_GRAMMAR_BITMASK`, `YUNSHU_SPEC_UNVERIFIED`, `YUNSHU_PREFIX_HOT_LIMIT`,
+  `YUNSHU_PREFIX_MAX_ENTRIES`, `YUNSHU_MEM_PRESSURE_THRESHOLD`, `YUNSHU_PREFILL_STEP_SIZE`, `YUNSHU_SSD_CACHE_PRECISION`,
+  `YUNSHU_SSD_CACHE_PREFILL_CEIL_TPS`. Unset them; the round driver's own settings (`YUNSHU_DRAFT_MODEL`,
+  `YUNSHU_NGRAM_DEFAULT`, `YUNSHU_KV_QUANT_BITS`, `YUNSHU_MAX_LORAS`, ...) are unchanged.
+
 ### Performance
 
 | Machine | Model / mode | Metric / workload | Before → after | Recorded source |
@@ -55,6 +77,11 @@ patch release collects them.
 
 ### Added
 
+- `YUNSHU_KV_QUANT_BITS` (`auto`, 2, 3, 4) works for text models on the round driver: KV is stored affine-quantized
+  (memory only; each step dequantizes, so long contexts decode slower than bf16 until the shared KV codec block lands).
+  Quantized replies are not stored in the lossless prefix cache. Default stays bf16.
+- Driver metrics: inter-token latency, prefix-cache hit/miss counters, admit/APC latency marks; `YUNSHU_MAX_LORAS`
+  caps the per-row LoRA bank.
 - A lone pipelined row on the generic layer queues its next step by the token alone, so the next step's KV
   write stays in place instead of copying the whole cache (Qwen2.5-3B, 8K: 159 → 182 tok/s, growing with context).
 - Qwen3.5 MoE checkpoints with an MTP head (`qwen3_5_moe`) load it and draft with it on the round driver; draft off is unchanged (identity and KLD equal to the previous release).
@@ -66,6 +93,8 @@ patch release collects them.
 
 ### Changed
 
+- Text-only models use the round driver's dense or generic layer for every request, including single-row decode and the
+  prefix cache (APC); the `path_matrix` text column is removed.
 - A prompt too long for the memory budget answers the spec's context overflow: OpenAI routes 400 `context_length_exceeded`, Anthropic 400 `prompt is too long: N tokens > M maximum`, with `error.yunshu` carrying `reason: memory_limit` and `fits_tokens`. Agent clients auto-compact on it. Other memory refusals keep 507.
 - `reasoning_effort` outside the OpenAI / Anthropic vocabulary (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) is a 400 that lists the accepted values, on chat, responses, completions and messages. `output_config.effort` is checked the same way.
 - Seeded sampling uses the keyed sampler (`keyed_sampling.py`, noise hashed from seed, position and token id), so a seeded run does not reproduce `mlx_lm` `make_sampler` streams.
@@ -77,6 +106,10 @@ patch release collects them.
 
 ### Fixed
 
+- Text models on the round driver no longer leak `<|im_end|>` / `<|endoftext|>` / `<|end|>` markers into the reply
+  text (streamed segments and the drain tail go through the same cleaner the old text path used).
+- The round driver holds the raised wired limit during generation for models above half the recommended working
+  set (it was held only between requests since the batch generator was removed).
 - Console: nothing could be changed on a default install. With no `YUNSHU_AUTH_TOKEN`, every admin write (settings, CORS,
   keys, model load) answered 401, and creating the first API key locked the console out of its own routes. Callers on
   this machine (loopback peer, loopback `Host` / `Origin` / forwarded-for) now reach the console routes; remote callers

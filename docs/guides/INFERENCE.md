@@ -13,7 +13,7 @@ are in [Benchmarks](../BENCHMARKS.md) and [PERF_TREND](../reports/PERF_TREND.md)
 |---|---|---|---|
 | Qwen3.5 / 3.6 / 3.8 family (mlx-vlm) | Round driver, packed Qwen3.5 layer | DFlash2, MTP, prompt-copy (not on Flash-Next) | exact hybrid checkpoints (APC) |
 | Other mlx-vlm models | round driver, generic layer | none | APC where the cache layout allows it (including checkpoint-specific exact-window support; see model support) |
-| Text-only mlx-lm models | single-request fast path | optional n-gram / suffix, Gemma 4 assistant, external draft (experimental) | mlx-lm prompt cache |
+| Text-only mlx-lm models | round driver, dense or generic layer | n-gram / suffix, Gemma 4 assistant, external draft (`YUNSHU_DRAFT_MODEL`) | APC (exact hybrid checkpoints) |
 
 `/v1/models` reports what the loaded model supports.
 
@@ -33,8 +33,8 @@ are in [Benchmarks](../BENCHMARKS.md) and [PERF_TREND](../reports/PERF_TREND.md)
   (`YUNSHU_SPEC_PROPOSER` = `ngram` or `suffix`); a request can also ask for it with `spec_decode`.
   Gemma 4 text models can use an assistant drafter directory via `YUNSHU_GEMMA4_ASSISTANT`.
 - Experimental: `YUNSHU_QWEN4_LANE`
-  (Flash-Next dense projections as the row-invariant lane matmul: extra verify rows stop multiplying dense traffic),
-  `YUNSHU_SPEC_UNVERIFIED` with `YUNSHU_DRAFT_MODEL`. Experimental flags may be removed after measurement.
+  (Flash-Next dense projections as the row-invariant lane matmul: extra verify rows stop multiplying dense traffic).
+  Experimental flags may be removed after measurement.
 - Counters: `GET /v1/yunshu/spec-decode`, Prometheus `yunshu_spec_decode_*`, and per-request
   `x_yunshu.speculative`.
 
@@ -68,8 +68,7 @@ Qwen3.8-27B oQ4e-mtp + DFlash2: warm TTFT 1K 0.093 -> 0.011 s, 32K 0.166 -> 0.04
 
 `response_format` (`json_object`, strict `json_schema`), `regex`, `choice` and Lark `grammar` are
 enforced while decoding, including tool-call arguments. By default an in-house allowlist sampler is
-used, with llguidance for schemas outside its subset. Options: `YUNSHU_GRAMMAR_BITMASK=1`
-(xgrammar-style bitmask engine; text engine only, the round driver's constraints are llguidance-based and ignore it), `YUNSHU_JUMP_FORWARD=1` (emit grammar-forced tokens without a
+used, with llguidance for schemas outside its subset. Option: `YUNSHU_JUMP_FORWARD=1` (emit grammar-forced tokens without a
 forward pass). Unsupported constructs are an error,
 not silently ignored. Responses report `x_yunshu.structured_output` (`requested`, `enforced`, engine).
 Limit: enforcement guarantees the grammar, not that a `max_tokens` cut-off output is complete.
@@ -101,7 +100,7 @@ default. Qwen3.8-27B: thinking 1.0 / 0.95 / 20 / presence 0, non-thinking 0.7 / 
 | Setting | Effect |
 |---|---|
 | `YUNSHU_KV_PRECISION=int8` | int8 KV for the packed Qwen3.5 layer's decode rows (dense and MoE); Flash-Next and generic VLM layers stay bf16; smaller memory and bandwidth, small attention error |
-| `YUNSHU_KV_QUANT_BITS` | KV quantization on the text engine only (mlx-lm fast path); VLM rows stay bf16 |
+| `YUNSHU_KV_QUANT_BITS` | KV quantization (`auto`, 2, 3, 4, 8) for text-only models on the round driver; VLM rows stay bf16 |
 | `YUNSHU_VLM_APC_WARM=int8\|int4` | compressed WARM prefix tier (`lossless` is exact) |
 | `YUNSHU_QUANT_MODE` | quantize weights at load (mxfp4, nvfp4, mxfp8, affine) |
 
@@ -109,7 +108,6 @@ A lossy option never becomes a default because of a benchmark.
 
 ## Other engine options
 
-- `YUNSHU_PREFILL_STEP_SIZE`: prefill chunk size (lower it to cap the activation peak on small Macs).
 - Large mixture-of-experts checkpoints load with quantization bits and group size derived from the
   tensor shapes when a community pack's config disagrees (DeepSeek-V4-Flash packs); custom TurboQuant
   packs are refused with an explicit error. Whether a given large checkpoint fits is shown by

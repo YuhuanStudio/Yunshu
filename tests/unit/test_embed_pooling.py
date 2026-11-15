@@ -16,11 +16,11 @@ import json
 import os
 import tempfile
 
-from yunshu_engine.batched_engine import BatchedEngine
+from yunshu_engine.text_embedder import TextEmbedder
 
 
 def _engine_with_model(model_name):
-    eng = BatchedEngine.__new__(BatchedEngine)
+    eng = TextEmbedder.__new__(TextEmbedder)
     eng.model_name = model_name
     eng._embed_pooling = None
     return eng
@@ -62,7 +62,7 @@ def test_plain_model_dir_without_pooling_config_is_mean():
 
 
 def test_source_resolves_repo_id_before_lookup():
-    src = inspect.getsource(BatchedEngine._resolve_embedding_pooling)
+    src = inspect.getsource(TextEmbedder._resolve_embedding_pooling)
     code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
     # the raw-name join is now preceded by a repo-id → local-path resolution
     assert "hf_repo_to_path" in code

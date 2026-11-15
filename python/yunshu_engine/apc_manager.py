@@ -355,8 +355,7 @@ def check_loaded_cache(
                     or not 0 < c._idx <= keys.shape[2]
                     or (
                         tmpl is not None
-                        and (c.max_size, c.keep)
-                        != (tmpl.max_size, tmpl.keep)
+                        and (c.max_size, c.keep) != (tmpl.max_size, tmpl.keep)
                     )
                 ):
                     return False
@@ -372,7 +371,9 @@ def check_loaded_cache(
             ):
                 return False
             return True
-        if isinstance(c, CacheList):  # a composite layer: each part must pass on its own
+        if isinstance(
+            c, CacheList
+        ):  # a composite layer: each part must pass on its own
             parts = getattr(tmpl, "caches", None)
             if parts is not None and len(parts) != len(c.caches):
                 return False
@@ -1060,9 +1061,10 @@ class _Coordinator(APCCoordinator):
     @property
     def strategy(self):
         strategy = super().strategy
-        return (
-            "checkpoint" if self.media_checkpoint and strategy == "block" else strategy
+        dense_checkpoints = self.media_checkpoint or getattr(
+            self.manager, "checkpoint_dense", False
         )
+        return "checkpoint" if dense_checkpoints and strategy == "block" else strategy
 
     @property
     def legacy_mode(self):
@@ -1353,6 +1355,37 @@ class _Coordinator(APCCoordinator):
                 list(tokens[same : same + 4]),
                 list(token_ids[same : same + 4]),
             )
+            if (
+                salt == extra_hash
+                and self.manager.exact_cache_min_tokens <= same < min(n, len(token_ids))
+                and _plain_kv_rows(rows)
+                and kwargs["suffix_is_text_only"](same)
+            ):
+                # the reply was re-tokenized differently past ``same`` (code replies often are): its keys
+                # up to there are still the prompt's, so the rows resume in place cut to that length (a
+                # plain attention cache needs no trim, the follow-up's prefill overwrites the rest). Any cut
+                # is lossless; a shorter head than the exact-cache minimum is not reused (same rule as a stored
+                # checkpoint: a tiny shared head would split a cold prompt's prefill)
+                self.manager._standing = None
+                for c in rows:
+                    c.offset = same
+                with self.manager.lock:
+                    self.manager.stats.hits += 1
+                    self.manager.stats.matched_tokens += same
+                self.manager._last_hit = (tokens[:same], int(extra_hash))
+                logger.info(
+                    "APC: resumed the standing reply cache in place cut to %d of %d tokens",
+                    same,
+                    n,
+                )
+                return {
+                    "matched_blocks": [],
+                    "warm_cache": rows,
+                    "prefix_len": same,
+                    "extra_hash": extra_hash,
+                    "full_input_ids": list(token_ids),
+                    "standing": True,
+                }
             # Another prompt came first: the buffers go to the restore pool, where a finished
             # reply's buffers went before they were held standing (same memory, and this
             # request's restore writes into them instead of allocating).
@@ -1796,7 +1829,18 @@ def _disk_keys(disk) -> list:
     return keys
 
 
+def _plain_kv_rows(rows: Any) -> bool:
+    """Every layer is a plain attention ``KVCache`` holding keys (no recurrent state to cut)."""
+    from mlx_vlm.models.cache import KVCache
+
+    return bool(rows) and all(
+        type(c) is KVCache and c.keys is not None and c.values is not None for c in rows
+    )
+
+
 class YunshuAPCManager(APCManager):
+    # a plain-KV model stores exact checkpoints (the round driver restores checkpoints only), as a media row does
+    checkpoint_dense = False
     # reserve_policy(context_tokens, storing) -> bytes | None: the free room APC must leave under the working
     # set at ``reserve_context`` tokens, from the engine's measured numbers: for a store the next request of
     # the conversation (KV + expansion + prefill workspace), for a prefill-time check that request's own

@@ -17,7 +17,7 @@ patterns are common. It uses a fixed-capacity circular buffer with LCG
 hashing for O(1) operations at every layer: insert, lookup, and eviction.
 
 Integration:
-  - BatchedEngine fast path calls propose() before each decode step
+  - The round driver calls propose() before each decode step
   - Scheduler spec decode loop calls propose() per active request
   - Draft tokens are verified by the target model
   - Accepted tokens are kept; rejected tokens trigger resample

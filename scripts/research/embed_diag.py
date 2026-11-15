@@ -28,17 +28,19 @@ print("ref sims input vs labels", [round(cosine(ref[0], ref[j]), 3) for j in (1,
 print("mean sims", [round(cosine(mean[0], mean[j]), 3) for j in (1, 2, 3)])
 # what the engine would do
 import asyncio
-from yunshu_engine.batched_engine import BatchedEngine
+
+from yunshu_engine.vlm_engine import VLMEngine
 
 
 async def go():
-    e = BatchedEngine(model_name=M)
+    e = VLMEngine(M, text_mode=True)
     await e.start()
+    embedder = e.embed.__self__
     print(
         "pooling",
-        e._resolve_embedding_pooling(),
+        embedder._resolve_embedding_pooling(),
         "backbone",
-        type(e._get_backbone()).__name__,
+        type(embedder._get_backbone()).__name__,
     )
     got = e.embed(T)
     for i in range(len(T)):

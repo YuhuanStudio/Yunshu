@@ -12,10 +12,13 @@ Not routed yet: no engine selects this adapter (T11 does). Nothing here changes 
 from __future__ import annotations
 
 import inspect
+import logging
 from pathlib import Path
 from typing import Any, cast
 
 import mlx.core as mx
+
+logger = logging.getLogger(__name__)
 
 
 class TextFeatures:
@@ -43,6 +46,9 @@ class TextLM:
 
     def __init__(self, model: Any):
         self.__dict__["model"] = model
+        self.__dict__["row_adapters"] = (
+            None  # a ``lora.RowLoRABank`` once the engine installs one
+        )
         self.__dict__["_takes_embeddings"] = (
             "input_embeddings" in inspect.signature(type(model).__call__).parameters
         )
@@ -54,11 +60,18 @@ class TextLM:
         return getattr(model, name)
 
     def make_cache(self) -> list:
-        """The row's prompt cache, built by mlx-lm's own ``make_prompt_cache`` (the model's ``make_cache`` when
-        it has one): the cache classes whose ``update_and_fetch`` / ``trim`` the model's attention calls."""
+        """The row's prompt cache: the model's own, with every plain mlx-lm ``KVCache`` swapped for mlx-vlm's
+        ``KVCache`` (same arrays, same ``update_and_fetch`` / ``make_mask`` contract the mlx-lm attention calls),
+        because the prefix cache (APC) restores that class and has no contract for mlx-lm's. Sliding-window and
+        hybrid layers keep mlx-lm's classes."""
+        from mlx_lm.models.cache import KVCache as LmKVCache
         from mlx_lm.models.cache import make_prompt_cache
+        from mlx_vlm.models.cache import KVCache
 
-        return make_prompt_cache(self.model)
+        return [
+            KVCache() if type(c) is LmKVCache else c
+            for c in make_prompt_cache(self.model)
+        ]
 
     def __call__(
         self, inputs: mx.array, cache: list | None = None, **kwargs: Any
@@ -107,15 +120,132 @@ class TextModelAdapter:
         return TextFeatures(embed(input_ids))
 
 
-def load_text_model(path: str | Path) -> TextModelAdapter:
+def load_text_model(
+    path: str | Path, quantization: dict | None = None
+) -> TextModelAdapter:
     """Load an mlx-lm checkpoint directory (config.json + safetensors) into a ``TextModelAdapter``.
 
     Weights are materialized (``lazy=False``), as the engine's load path does; quantized checkpoints load as
     quantized. The tokenizer is not loaded here (the engine's tokenizer path owns it)."""
     from mlx_lm.utils import load_model
 
-    model, _config = load_model(Path(path), lazy=False)
+    # ``quantization`` ({"bits": .., "group_size": ..}) overrides the checkpoint's config.json value
+    # (YUNSHU_QUANT_CONFIG), the contract of mlx-lm's ``model_config``
+    model_config = {"quantization": quantization} if quantization else {}
+    try:
+        model, _config = load_model(Path(path), lazy=False, model_config=model_config)
+    except ValueError as exc:
+        # A checkpoint can ship weights its model class intentionally omits (Gemma-4 KV-shared layers store
+        # vestigial k/v/k_norm): retry strict=False for that extras-only error, never for missing parameters.
+        if "not in model" not in str(exc):
+            raise
+        logger.warning(
+            "checkpoint has extra params not in the model class; loading with strict=False (%s)",
+            str(exc)[:100],
+        )
+        model, _config = load_model(
+            Path(path), lazy=False, strict=False, model_config=model_config
+        )
+        _reload_dropped_weights(model, Path(path))
     return TextModelAdapter(model)
 
 
-__all__ = ["TextFeatures", "TextLM", "TextModelAdapter", "load_text_model"]
+def _reload_dropped_weights(model: Any, root: Path) -> None:
+    """After a strict=False load, load the checkpoint tensors the lenient load dropped because of a naming
+    difference (bare-backbone checkpoints lack the ``model.`` prefix)."""
+    import glob
+
+    from mlx.utils import tree_flatten
+
+    from ..checkpoint_keys import key_rename
+
+    weights: dict = {}
+    for f in sorted(glob.glob(str(root / "*.safetensors"))):
+        weights.update(mx.load(f))  # type: ignore[arg-type]
+    if hasattr(model, "sanitize"):
+        weights = model.sanitize(weights)
+    renames = key_rename(weights, [kv[0] for kv in tree_flatten(model.parameters())])
+    if renames:
+        logger.warning(
+            "checkpoint tensor names lack the model prefix; renaming %d tensors",
+            len(renames),
+        )
+        weights = {renames.get(k, k): v for k, v in weights.items()}
+        if hasattr(model, "sanitize"):
+            weights = model.sanitize(weights)
+        model.load_weights(list(weights.items()), strict=False)
+        mx.eval(model.parameters())
+
+
+_QUANT_DEFAULTS = {
+    "affine": (64, 4),
+    "mxfp4": (32, 4),
+    "nvfp4": (16, 4),
+    "mxfp8": (32, 8),
+}
+
+
+def quantize_on_load(model: Any, mode: str) -> bool:
+    """Quantize a loaded model's weights in memory (``YUNSHU_QUANT_MODE``: affine / mxfp4 / nvfp4 / mxfp8).
+
+    Layers without ``to_quantized`` or with a width the group does not divide are skipped, so an already
+    quantized checkpoint is a no-op. A mode that is not one of the four raises (a typo is never served
+    silently as bf16)."""
+    import mlx.nn as nn
+
+    if mode not in _QUANT_DEFAULTS:
+        raise ValueError(f"unknown YUNSHU_QUANT_MODE {mode!r}")
+    group_size, bits = _QUANT_DEFAULTS[mode]
+
+    def _pred(path, module):
+        weight = getattr(module, "weight", None)
+        return (
+            hasattr(module, "to_quantized")
+            and weight is not None
+            and weight.shape[-1] % group_size == 0
+        )
+
+    nn.quantize(model, group_size, bits, mode=mode, class_predicate=_pred)
+    return True
+
+
+def text_driver_supported(model_path: str | Path) -> bool:
+    """True when ``model_path`` is a local text-only checkpoint (no vision tower) that mlx-lm can load."""
+    import json
+
+    config_file = Path(model_path) / "config.json"
+    if not config_file.is_file():
+        return False
+    try:
+        config = json.loads(config_file.read_text())
+        if config.get("vision_config") or (config.get("thinker_config") or {}).get(
+            "vision_config"
+        ):
+            return False
+        from mlx_lm.utils import _get_classes
+
+        _get_classes(config)
+    except Exception:
+        return False
+    return True
+
+
+def text_driver_blockers(model_path: str | Path) -> list[str]:
+    """Why ``model_path`` cannot be served by the round driver (empty: it can). Every text-only checkpoint mlx-lm
+    can load runs on the driver; anything else is refused with these reasons."""
+    if not text_driver_supported(model_path):
+        return [
+            "not a local text-only checkpoint mlx-lm can load (no config.json, or it has a vision tower)"
+        ]
+    return []
+
+
+__all__ = [
+    "TextFeatures",
+    "TextLM",
+    "TextModelAdapter",
+    "load_text_model",
+    "quantize_on_load",
+    "text_driver_blockers",
+    "text_driver_supported",
+]

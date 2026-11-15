@@ -1,5 +1,5 @@
-"""Tests for coverage: finish_reason edge cases, GenerationOutput
-field correctness, RequestOutput.usage edge cases, streaming cancel_event
+"""Tests for coverage: finish_reason edge cases,
+RequestOutput.usage edge cases, streaming cancel_event
 propagation, VLM finish_reason error paths, and prompt tokens with KV prefix cache.
 """
 
@@ -11,7 +11,6 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from yunshu_engine.batched_engine import GenerationOutput
 from yunshu_engine.request import RequestOutput
 
 # ── 1. _normalize_finish_reason edge cases ──
@@ -82,104 +81,6 @@ class TestNormalizeFinishReasonEdgeCases:
 
 
 # ── 2. GenerationOutput field correctness ──
-
-
-class TestGenerationOutputFieldCorrectness:
-    """Verify GenerationOutput dataclass fields and defaults."""
-
-    def test_all_default_values(self):
-        """All fields should have sensible defaults."""
-        out = GenerationOutput()
-        assert out.text == ""
-        assert out.new_text == ""
-        assert out.prompt_tokens == 0
-        assert out.completion_tokens == 0
-        assert out.finished is False
-        assert out.finish_reason is None
-        assert out.cached_tokens == 0
-        assert out.logprobs is None
-        assert out.ttft_ms == 0.0
-        assert out.reasoning_tokens == 0
-        assert out.current_state is None
-        assert out.error is None
-
-    def test_text_and_new_text_independent(self):
-        """text and new_text are independent fields."""
-        out = GenerationOutput(text="full text", new_text=" text")
-        assert out.text == "full text"
-        assert out.new_text == " text"
-
-    def test_logprobs_list_structure(self):
-        """logprobs field accepts list of dicts."""
-        logprobs_data = [
-            {"token": "hello", "logprob": -1.5, "top_logprobs": []},
-            {"token": " world", "logprob": -0.3, "top_logprobs": []},
-        ]
-        out = GenerationOutput(logprobs=logprobs_data)
-        assert len(out.logprobs) == 2
-        assert out.logprobs[0]["token"] == "hello"
-        assert out.logprobs[1]["logprob"] == -0.3
-
-    def test_current_state_values(self):
-        """current_state should accept 'reasoning', 'normal', or None."""
-        out_reasoning = GenerationOutput(current_state="reasoning")
-        assert out_reasoning.current_state == "reasoning"
-
-        out_normal = GenerationOutput(current_state="normal")
-        assert out_normal.current_state == "normal"
-
-        out_none = GenerationOutput(current_state=None)
-        assert out_none.current_state is None
-
-    def test_error_field_for_failed_generation(self):
-        """error field carries error message for failed generations."""
-        out = GenerationOutput(
-            finished=True,
-            finish_reason="error",
-            error="Out of memory during generation",
-        )
-        assert out.error == "Out of memory during generation"
-        assert out.finish_reason == "error"
-
-    def test_mixed_fields_partial_set(self):
-        """Setting only some fields should leave others at defaults."""
-        out = GenerationOutput(
-            text="result",
-            prompt_tokens=100,
-            completion_tokens=50,
-            finished=True,
-            finish_reason="stop",
-        )
-        assert out.new_text == ""  # default
-        assert out.cached_tokens == 0  # default
-        assert out.logprobs is None  # default
-        assert out.reasoning_tokens == 0  # default
-
-    def test_large_token_counts(self):
-        """Token counts should handle large values."""
-        out = GenerationOutput(
-            prompt_tokens=1_000_000,
-            completion_tokens=500_000,
-        )
-        assert out.prompt_tokens == 1_000_000
-        assert out.completion_tokens == 500_000
-
-    def test_negative_ttft(self):
-        """ttft_ms can be negative (clock skew edge case) -- should still store."""
-        out = GenerationOutput(ttft_ms=-5.0)
-        assert out.ttft_ms == -5.0
-
-    def test_cached_tokens_with_kv_prefix(self):
-        """cached_tokens should be populated when KV prefix cache hits."""
-        out = GenerationOutput(
-            text="world",
-            prompt_tokens=20,
-            cached_tokens=15,
-            completion_tokens=1,
-        )
-        assert out.cached_tokens == 15
-        # Net prompt tokens after cache = 20 - 15 = 5
-        assert out.prompt_tokens - out.cached_tokens == 5
 
 
 # ── 3. RequestOutput.usage edge cases ──
@@ -358,19 +259,12 @@ class TestStreamingCancelEventPropagation:
         """
         import inspect
 
-        from yunshu_gateway.routers.anthropic import (
-            _non_stream_batched,
-            _non_stream_legacy,
-        )
+        from yunshu_gateway.routers.anthropic import _non_stream
 
-        sig_batched = inspect.signature(_non_stream_batched)
-        sig_legacy = inspect.signature(_non_stream_legacy)
+        sig_legacy = inspect.signature(_non_stream)
 
-        assert "cancel_event" in sig_batched.parameters, (
-            "_non_stream_batched must accept cancel_event parameter"
-        )
         assert "cancel_event" in sig_legacy.parameters, (
-            "_non_stream_legacy must accept cancel_event parameter"
+            "_non_stream must accept cancel_event parameter"
         )
 
     @pytest.mark.asyncio
@@ -396,37 +290,6 @@ class TestStreamingCancelEventPropagation:
 class TestPromptTokensWithKVPrefixCache:
     """Test prompt_tokens accuracy when KV prefix cache provides cached_tokens."""
 
-    def test_generation_output_with_cache(self):
-        """GenerationOutput with cached_tokens should have prompt_tokens > cached_tokens."""
-        out = GenerationOutput(
-            text="completion",
-            prompt_tokens=100,
-            completion_tokens=10,
-            cached_tokens=80,
-        )
-        assert out.prompt_tokens == 100
-        assert out.cached_tokens == 80
-        # 80 tokens came from cache, 20 were computed
-        assert out.prompt_tokens - out.cached_tokens == 20
-
-    def test_generation_output_full_cache_hit(self):
-        """When all prompt tokens are cached, cached_tokens == prompt_tokens."""
-        out = GenerationOutput(
-            prompt_tokens=50,
-            completion_tokens=5,
-            cached_tokens=50,
-        )
-        assert out.cached_tokens == out.prompt_tokens
-
-    def test_generation_output_no_cache(self):
-        """When no cache, cached_tokens == 0."""
-        out = GenerationOutput(
-            prompt_tokens=50,
-            completion_tokens=5,
-            cached_tokens=0,
-        )
-        assert out.cached_tokens == 0
-
     def test_request_output_with_cached_tokens(self):
         """RequestOutput carries cached_tokens for usage reporting."""
         out = RequestOutput(
@@ -439,25 +302,6 @@ class TestPromptTokensWithKVPrefixCache:
         # usage dict only has the basic fields
         assert out.usage["prompt_tokens"] == 100
         assert out.usage["completion_tokens"] == 10
-
-    def test_cache_tokens_usage_calculation_pattern(self):
-        """Gateway pattern: cache_creation = prompt - cached, cache_read = cached."""
-        out = GenerationOutput(
-            prompt_tokens=200,
-            cached_tokens=150,
-        )
-        cache_creation = max(0, out.prompt_tokens - out.cached_tokens)
-        cache_read = max(0, out.cached_tokens)
-        assert cache_creation == 50
-        assert cache_read == 150
-
-    def test_cache_tokens_zero_when_no_prefix_match(self):
-        """When KV prefix has no match, cached_tokens is 0."""
-        out = GenerationOutput(
-            prompt_tokens=100,
-            completion_tokens=10,
-        )
-        assert out.cached_tokens == 0
 
 
 # ── 7. Anthropic _map_stop_reason edge cases ──

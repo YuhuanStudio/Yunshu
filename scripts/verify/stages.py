@@ -3699,18 +3699,23 @@ def stage_kld(ctx: Ctx, decode: bool = False) -> StageResult:
     if str(REPO / "python") not in sys.path:
         sys.path.insert(0, str(REPO / "python"))
     try:
-        detect_arch(ctx.model)
+        detect_arch(ctx.model, decode=decode)
     except RuntimeError as e:
         # No capture hooks for this family: say so in the verdict instead of burning a GPU
         # job that fails at load. Cross-path accuracy then rests on smoke/identity/apc.
+        # An excused identity change needs the reference check; the arch-free decode capture
+        # (kld_decode, which this run also carries) is that check when prefill has no hooks.
+        decode_judges = (
+            not decode
+            and "kld_decode" in ctx.suite.get("stages", [])
+            and detect_arch(ctx.model, decode=True) == "generic"
+        )
         return _finish(
             ctx,
             StageResult(
                 stage_name,
-                not ctx.suite.get(
-                    "arith_change_ok"
-                ),  # an excused identity change needs the reference check
-                [f"n/a: {e}"],
+                decode_judges or not ctx.suite.get("arith_change_ok"),
+                [f"n/a: {e}" + ("; kld_decode judges" if decode_judges else "")],
                 numbers={"applicable": False},
             ),
         )

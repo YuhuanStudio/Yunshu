@@ -26,6 +26,9 @@ class Feature(StrEnum):
     IDENTITY_LOGITS = "identity_logits"  # the layer returns logits, not hidden rows
     PER_TOKEN_ROWS = "per_token_rows"  # prefill returns one hidden row per token
     FN_TRACE = "fn_trace"  # Flash-Next span / step telemetry
+    ROW_ADAPTERS = (
+        "row_adapters"  # a row may carry its own LoRA adapter (one model call per row)
+    )
 
 
 class Block(StrEnum):
@@ -122,6 +125,8 @@ def caps_view(manifest: dict[Feature, Support]) -> dict[str, bool]:
         "identity_logits": manifest[Feature.IDENTITY_LOGITS].supported,
         "per_token_rows": manifest[Feature.PER_TOKEN_ROWS].supported,
         "fn_trace": manifest[Feature.FN_TRACE].supported,
+        "kv_int8": manifest[Feature.KV_INT8].supported,
+        "row_adapters": manifest[Feature.ROW_ADAPTERS].supported,
     }
 
 

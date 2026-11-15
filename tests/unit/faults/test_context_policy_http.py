@@ -8,7 +8,7 @@ import json
 import pytest
 
 from .harness import (
-    FakeBatchedEngine,
+    FakeEngine,
     Script,
     asgi_call,
     parse_sse,
@@ -49,7 +49,7 @@ def _find(obj, key):
 
 @pytest.mark.parametrize("dialect", ["openai", "anthropic", "responses"])
 async def test_non_stream_reports_the_policy_in_body_and_header(make_app, dialect):
-    eng = FakeBatchedEngine(Script.ok("ok"))
+    eng = FakeEngine(Script.ok("ok"))
     eng.truncate = (_history(6), 120)
     app = make_app(eng)
     path, body = request_for(dialect, False)
@@ -70,7 +70,7 @@ async def test_non_stream_reports_the_policy_in_body_and_header(make_app, dialec
 
 @pytest.mark.parametrize("dialect", ["openai", "anthropic", "responses"])
 async def test_stream_reports_the_policy_in_the_stats(make_app, dialect):
-    eng = FakeBatchedEngine(Script.ok("ok"))
+    eng = FakeEngine(Script.ok("ok"))
     app = make_app(eng)
     path, body = request_for(dialect, True)
     async with running_app(app):
@@ -90,7 +90,7 @@ async def test_stream_reports_the_policy_in_the_stats(make_app, dialect):
 
 @pytest.mark.parametrize("dialect", ["openai", "anthropic", "responses"])
 async def test_no_truncation_no_report(make_app, dialect):
-    eng = FakeBatchedEngine(Script.ok("ok"))
+    eng = FakeEngine(Script.ok("ok"))
     app = make_app(eng)
     path, body = request_for(dialect, False)
     async with running_app(app):
@@ -103,7 +103,7 @@ async def test_no_truncation_no_report(make_app, dialect):
 async def test_responses_truncation_auto_reports_what_it_dropped(make_app):
     from types import SimpleNamespace
 
-    eng = FakeBatchedEngine(Script.ok("ok"))
+    eng = FakeEngine(Script.ok("ok"))
     eng._model = SimpleNamespace(max_seq_len=400)
     app = make_app(eng)
     items = [{"role": "user", "content": f"turn{i} " + "x" * 140} for i in range(5)]

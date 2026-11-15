@@ -187,16 +187,10 @@ _add("YUNSHU_FOOTPRINT_SAMPLE_MS", "int", 0, "Sample this process's phys_footpri
 _add("YUNSHU_MAX_MEMORY_GB", "gb", None, "Memory ceiling in GiB (multi-model mode, and the VLM runner's load-time budget and request admission: a request waits in the queue instead of growing past the ceiling), e.g. '48' or '48GB'; 'disabled' turns the enforcer off. Unset: 80% of unified memory.", "memory")
 _add("YUNSHU_MEMORY_ADMISSION", "bool", True, "VLM runner: hold a new request in the queue while the host has no memory headroom for its KV and prefill workspace (live macOS available memory + reclaimable MLX buffers, kernel pressure level, swap growth, and the YUNSHU_MAX_MEMORY_GB ceiling), shed APC RAM entries (to SSD where configured) when available memory falls below the reserve, and at load shrink the APC budget to fit weights + reserve + minimum KV (refusing with a clear error only when even that does not fit). The first request of an idle server is always admitted. Scheduling only: outputs are unchanged, and the held reason is reported in `x_yunshu.reasons.queue`, the console queue and `/metrics`. 0 = off.", "memory")
 _add("YUNSHU_MEMORY_RESERVE_GB", "float", None, "Memory the admission gate keeps free for macOS (page cache, compressor, other apps) in GiB. Unset: 5% of physical RAM, at least 4 GiB (128 GiB machine: 6.4; 16 GiB: 4). Also the line below which APC RAM entries are shed.", "memory", minimum=0.0)
-_add("YUNSHU_PREFILL_STEP_SIZE", "int", 2048, "Text engine: prompt tokens per prefill forward pass; lower it to cap the prefill activation peak on small-memory machines.", "memory", minimum=1)
-_add("YUNSHU_MEM_PRESSURE_THRESHOLD", "float", 85.0, "Text engine: evict prefix-cache entries above this memory use (percent, or a fraction <= 1).", "memory", minimum=0.0)
 
 # ── cache (text engine) ────────────────────────────────────────────────
-_add("YUNSHU_PREFIX_MAX_ENTRIES", "int", 64, "Text engine: prefix KV cache entries.", "cache", minimum=1)
-_add("YUNSHU_PREFIX_HOT_LIMIT", "int", 0, "Text engine: keep only this many prefix KV entries full precision and store older ones 4-bit in RAM (lossy on reuse; memory vs quality). 0 = every entry full precision.", "cache", minimum=0)
 _add("YUNSHU_SSD_CACHE", "bool", False, "Text engine: persist prefix KV to SSD.", "cache")
 _add("YUNSHU_SSD_CACHE_DIR", "path", "~/.cache/yunshu/kv-ssd", "Text engine: SSD prefix-cache directory.", "cache")
-_add("YUNSHU_SSD_CACHE_PRECISION", "enum", "native", "Text engine: SSD prefix-cache storage precision: 'native' (KV and recurrent state stored bit-exact; lossless) or 'int8' (per-tensor int8, about half the disk bytes of bf16; lossy on reuse; memory vs quality).", "cache", choices=("native", "int8"))
-_add("YUNSHU_SSD_CACHE_PREFILL_CEIL_TPS", "float", 20000.0, "Text engine: skip an SSD prefix restore when the model's observed prefill speed exceeds this (tokens/s): re-prefilling is then as fast as reading the KV back.", "cache", minimum=0.0)
 _add("YUNSHU_SSD_CACHE_MAX_GB", "float", 10.0, "Text engine: SSD prefix-cache size cap in GiB, one budget for the whole directory (all models together).", "cache", minimum=0.0)
 _add("YUNSHU_CACHE_RESERVE_PCT", "float", 10.0, "SSD prefix caches (APC and text): free space, as a percentage of the volume, that no cache write may eat into. The reserve is max(this percentage, YUNSHU_CACHE_RESERVE_GB); the effective cap of a cache root is also limited to what the reserve leaves it.", "cache", minimum=0.0)
 _add("YUNSHU_CACHE_RESERVE_GB", "float", 20.0, "SSD prefix caches (APC and text): minimum free space in GiB left on the volume (see YUNSHU_CACHE_RESERVE_PCT). A write that would leave less is dropped and spilling pauses until space is back.", "cache", minimum=0.0)
@@ -251,7 +245,6 @@ _add("YUNSHU_GEMMA4_ASSISTANT", "path", None, "Gemma-4 models (text engine, and 
 _add("YUNSHU_SDPA_CHUNK", "bool", False, "M1-M4 (pre-NAX GPUs), head_dim 256 or 512 (Gemma 4 global layers): run MLX 0.32.3's unfused long-prefill attention fallback on query-row chunks so its score tensor stays under 1 GiB instead of growing with context squared (adopted from omlx sdpa256_attention). Same arithmetic per row as the stock fallback; no effect on M5 or CPU.", "kernels", stability="experimental", decide="On an M1-M4 Mac: bitwise A/B of chunked vs stock SDPA at head_dim 256 over a long chunked prefill (causal and array masks, bf16) plus 27B-class prefill peak memory and TTFT; if bit-identical with lower peak memory it becomes the default and the flag is deleted, else kernels/sdpa_chunk.py and the flag are deleted", added="2026-10-26")
 _add("YUNSHU_JUMP_FORWARD", "bool", False, "Batch grammar-forced token runs into one forward; generic models may round differently.", "text-engine")
 _add("YUNSHU_JSON_SCHEMA_ENGINE", "enum", "llguidance", "Engine that masks JSON-schema / json_object constrained decoding: 'llguidance' (per-token mask about 0.25 ms median on a 248K vocabulary; properties in schema order, forced literals in canonical tokenization) or 'inhouse' (the Python state machine, about 3 ms median; any property order). A schema llguidance cannot compile falls back to the in-house engine when that supports it.", "text-engine", choices=("llguidance", "inhouse"))
-_add("YUNSHU_GRAMMAR_BITMASK", "bool", False, "Text engine only: constrained decoding with the xgrammar-style bitmask engine instead of the allowlist sampler (round-driver constraints are llguidance-based and ignore it).", "text-engine")
 _add("YUNSHU_GRAMMAR_PREWARM", "bool", True, "Build the llguidance token tables in the background when a model loads, so the first constrained request (response_format, regex, choice, cfg, forced tool_choice) does not spend about a second walking the vocabulary. Builds one table at the tokenizer width (about 0.45 GiB native heap at a 248K vocabulary, what the first constrained request would take anyway); the forced-tool grammar's padded-width table, when it differs, is built on its first use. 0 builds on first use instead. Needs llguidance and a Hugging Face tokenizer.", "text-engine")
 _add("YUNSHU_QUANT_MODE", "enum", "", "Quantize weights in memory at load (lossy; memory vs quality): mxfp4, nvfp4, mxfp8 or affine ('' keeps the checkpoint).", "text-engine", choices=("", "mxfp4", "nvfp4", "mxfp8", "affine"))
 _add("YUNSHU_QUANT_CONFIG", "str", None, "Bits/group for affine in-memory quantization: JSON ({\"bits\":4,\"group_size\":64}) or 'bits' / 'bits,group'.", "text-engine")
@@ -260,8 +253,7 @@ _add("YUNSHU_QUANT_CONFIG", "str", None, "Bits/group for affine in-memory quanti
 _add("YUNSHU_QSA_SPARSE_PREFILL", "bool", True, "Qwen3.8-Flash-Next (qwen4_exp), M5-class GPUs: run the prompt rows' indexed-sparse QSA attention on the tensor units, one threadgroup per (row, key head) with the 12 query heads that share a key head as one matmul operand and the selected keys read once, instead of upstream's scalar kernel that re-reads the selected keys for every query head. Each row's result depends on that row alone, so prefill stays independent of chunking; the arithmetic differs from upstream's (fp32 accumulate in a different order, not a quality change). Decode and speculative verify are untouched. On by default: cold TTFT 8K/32K/128K -25/-24/-20% on Flash-Next oQ2.5e; within-version identity holds (spec on == off, APC hit == miss) and the kld gate has the output closer to an fp32-attention reference than the stock kernel (KLD 0.0685 vs 0.0731). Off: upstream's scalar kernel.", "kernels", stability="stable")
 _add("YUNSHU_QWEN4_PREFILL_STEP", "int", 2048, "Qwen3.8-Flash-Next (qwen4_exp): prompt tokens per prefill forward, which is also the APC checkpoint grid (its prefill is not split-invariant). oMLX uses 8192 on NAX Macs with >= 64 GB (64K prompt: 8 forwards instead of 32). A different value changes the prefill arithmetic (cross-version drift, not a quality change) and the activation peak.", "kernels", stability="experimental", minimum=512, decide="Flash-Next oQ2.5e cold TTFT at 8K/32K/64K and peak memory for 2048/4096/8192 (yv speed + memory), KLD vs reference; the fastest value within the memory budget becomes the default and the flag is deleted", added="2026-11-11")
 _add("YUNSHU_QWEN4_LANE", "bool", False, "Qwen3.8-Flash-Next (qwen4_exp): run the dense quantized projections (GDN and attention mixers, out projections, indexer) as the row-invariant lane matmul for plain decode, speculative verify and drafting, instead of upstream's per-row singleton qmv. Upstream reads a dense weight once per verify row (T rows cost 1.4 / 2.4 / 8x the one-row dense time at T = 2 / 4 / 16); the lane matmul reads it once at any row count, with the same one-row time, and a row keeps its bits at every row count, so speculative output still equals plain decode. The output differs from the default arithmetic (last-bit drift, not a quality change). A head format upstream's fused head kernel cannot read (the oQ3e pack's 6-bit head) turns it on regardless, for the head and the dense projections. Prefill chunks wider than 32 rows keep MLX's quantized matmul.", "kernels", stability="experimental", decide="Flash-Next oQ3e verify/decode step time at 1/2/4/16 rows lane vs singleton (microbench: dense 8-bit projections 1.0x vs 1.4-1.55x at 2 rows, 2.1-2.6x at 4, 7-9x at 16), spec on == spec off identity, MMLU drift, cold/warm TTFT with the 32-row prefill split; then default on and this flag deleted", added="2026-10-25")
-_add("YUNSHU_SPEC_UNVERIFIED", "enum", "", "Text models: explicitly enable the unverified external mlx-lm draft experiment. 'eagle' is the historical route name; an ordinary LM draft works, no trained EAGLE head is required. Greedy, non-streaming ordinary requests with default sampling/penalties only; schema, custom processors, stop strings, thinking budgets, LoRA and token-mask options keep the regular fast path. Native MTP/DFlash belongs to the VLM runner. Option (not the default): output is not guaranteed token-identical to plain decode (2026-10-24: differed on 4/4 prompts; speed -5..+33%).", "speculative", stability="stable", choices=("", "eagle"))
-_add("YUNSHU_DRAFT_MODEL", "path", None, "External mlx-lm draft checkpoint (ordinary LM draft, not a trained EAGLE head). Round-driver generic layer: drafts for requests with spec_decode (greedy lone rows, same vocab as the target). Text engine: also needs YUNSHU_SPEC_UNVERIFIED=eagle.", "speculative", stability="stable")
+_add("YUNSHU_DRAFT_MODEL", "path", None, "External mlx-lm draft checkpoint (ordinary LM draft, not a trained EAGLE head). Round-driver generic layer: drafts for requests with spec_decode (greedy lone rows, same vocab as the target).", "speculative", stability="stable")
 _add("YUNSHU_NEXT_TURN_PREFILL", "enum", "decode", "VLM chats: how the next turn reuses a reply. decode (default, user 2026-11-02): the cache the reply was decoded into is stored when the reply ends, so a follow-up that repeats the conversation prefills only its new message (as TensorFold / mlx-serve do; the reused reply KV comes from decode kernels, so a hit may differ numerically from a cold recompute). stride / boundary / exact: while idle after a reply, prefill its rendered assistant text and store APC checkpoints instead (decode-time KV is never reused; hit == cold). Default stride on qualified split-invariant 27B stops at the last absolute 64-token boundary at or before assistant end; without split-invariant kernels it retains the full prefill-atom grid. A matching arriving request adopts in-flight work; other requests cancel at a preemptible boundary. off disables rehearsal. boundary/exact retain the legacy assistant-end split policy on unsupported configurations and may change their cold rounding. Costs idle GPU time and one cached prefix.", "vlm-runner", choices=("off", "decode", "stride", "boundary", "exact"), stability="stable")
 _add("YUNSHU_NEXT_TURN_DELAY_S", "float", 0.3, "Seconds between a finished reply and next-turn rehearsal. Default 0.3 lets an immediate follow-up (agent loops) arrive before rehearsal starts and prefill once, while a later one adopts running work; 0 starts as soon as idle, which costs an immediate follow-up about 0.15-0.25 s (rehearsal plus a short tail request). No GPU work is started while foreground requests are waiting.", "vlm-runner", minimum=0.0)
 
@@ -416,7 +408,6 @@ _LIVE = frozenset(
         "YUNSHU_COMPACT_MAX_TOKENS",
         "YUNSHU_ALLOW_AUTO_LOAD",
         "YUNSHU_DEBUG_STREAM_CAPTURE",
-        "YUNSHU_PREFILL_STEP_SIZE",
         "YUNSHU_CACHE_RESERVE_PCT",
         "YUNSHU_CACHE_RESERVE_GB",
         "YUNSHU_CACHE_STALE_DAYS",
@@ -424,7 +415,6 @@ _LIVE = frozenset(
         "YUNSHU_VLM_INSECURE_SSL",
         "YUNSHU_JUMP_FORWARD",
         "YUNSHU_JSON_SCHEMA_ENGINE",
-        "YUNSHU_GRAMMAR_BITMASK",
         "YUNSHU_GRAMMAR_PREWARM",
         "YUNSHU_OMNI_PERSONA",
         "YUNSHU_REALTIME_SILENCE_MS",
@@ -496,13 +486,8 @@ _RELOAD = frozenset(
         "YUNSHU_DECODE_TAIL_SHARE",
         "YUNSHU_DEFAULT_MAX_TOKENS",
         "YUNSHU_SAMPLING_DEFAULTS",
-        "YUNSHU_MEM_PRESSURE_THRESHOLD",
-        "YUNSHU_PREFIX_MAX_ENTRIES",
-        "YUNSHU_PREFIX_HOT_LIMIT",
         "YUNSHU_SSD_CACHE",
         "YUNSHU_SSD_CACHE_DIR",
-        "YUNSHU_SSD_CACHE_PRECISION",
-        "YUNSHU_SSD_CACHE_PREFILL_CEIL_TPS",
         "YUNSHU_SSD_CACHE_MAX_GB",
         "YUNSHU_KV_QUANT_BITS",
         "YUNSHU_VLM_APC_MEMORY_GB",
@@ -534,7 +519,6 @@ _RELOAD = frozenset(
         "YUNSHU_QWEN4_LANE",
         "YUNSHU_QWEN4_PREFILL_STEP",
         "YUNSHU_QSA_SPARSE_PREFILL",
-        "YUNSHU_SPEC_UNVERIFIED",
         "YUNSHU_DRAFT_MODEL",
         "YUNSHU_OMNI_THINKER_MAX",
         "YUNSHU_DIFFUSION_SCHEDULER",

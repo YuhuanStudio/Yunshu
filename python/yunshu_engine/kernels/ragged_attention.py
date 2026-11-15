@@ -484,6 +484,12 @@ _MERGE = r"""
   for (int i = 0; i < DPL; i++) dst[i] = static_cast<bfloat16_t>(o[i] * inv);
 """
 
+# float16 checkpoints (Qwen2.5-7B-4bit runs fp16 activations): the per-head partial and the merge, compiled with
+# ``half`` instead of ``bfloat16_t``. Every load is widened to float and every accumulator is float32, so the
+# arithmetic is the bf16 kernel's, only the stored type differs.
+_PARTIAL_F16 = _PARTIAL.replace("bfloat16_t", "half")
+_MERGE_F16 = _MERGE.replace("bfloat16_t", "half")
+
 _KERNELS: dict = {}
 
 
@@ -538,20 +544,22 @@ def _kernel(name: str):
                 source=_PARTIAL_Q8,
                 ensure_row_contiguous=False,
             )
-        elif name == "partial":
+        elif name in ("partial", "partial_f16"):
+            f16 = name == "partial_f16"
             _KERNELS[name] = mx.fast.metal_kernel(
-                name="yunshu_ragged_attn_partial",
+                name=f"yunshu_ragged_attn_{name}",
                 input_names=["queries", "keys", "values", "lengths", "slots", "scale"],
                 output_names=["PO", "PM", "PL"],
-                source=_PARTIAL,
+                source=_PARTIAL_F16 if f16 else _PARTIAL,
                 ensure_row_contiguous=False,
             )
         else:
+            f16 = name == "merge_f16"
             _KERNELS[name] = mx.fast.metal_kernel(
-                name="yunshu_ragged_attn_merge",
+                name=f"yunshu_ragged_attn_{name}",
                 input_names=["PO", "PM", "PL", "lengths", "wstart"],
                 output_names=["out"],
-                source=_MERGE,
+                source=_MERGE_F16 if f16 else _MERGE,
             )
     return _KERNELS[name]
 
@@ -808,8 +816,13 @@ def _attend(
             f"ragged_decode_attention: unsupported q={queries.shape} k={keys.shape}"
         )
     q8 = keys.dtype == mx.int8
-    if queries.dtype != mx.bfloat16 or keys.dtype not in (mx.bfloat16, mx.int8):
-        raise ValueError("ragged_decode_attention: bf16 queries, bf16 or int8 K/V")
+    f16 = queries.dtype == mx.float16 and keys.dtype == mx.float16
+    if not f16 and (
+        queries.dtype != mx.bfloat16 or keys.dtype not in (mx.bfloat16, mx.int8)
+    ):
+        raise ValueError(
+            "ragged_decode_attention: bf16 queries, bf16 or int8 K/V (float16 on the per-head path only)"
+        )
     if q8 and (k_scales is None or v_scales is None or values.dtype != mx.int8):
         raise ValueError("ragged_decode_attention: int8 K/V need k_scales/v_scales")
     G = H // HKV
@@ -840,6 +853,10 @@ def _attend(
     # the speculative lane's decode and verify).
     if impl == "auto":
         impl = "key_parallel" if D == 256 else "per_head"
+    if f16 and impl != "per_head":
+        raise ValueError(
+            "ragged_decode_attention: float16 needs impl='per_head' (D != 256)"
+        )
     tile = impl == "tile"
     if tile and (D != 256 or G > 8 or CAP < 64 or T > 8 or not tile_ready()):
         raise ValueError("ragged_decode_attention: tile needs D=256, G<=8")
@@ -877,7 +894,7 @@ def _attend(
             scale_arr,
         ]
     else:
-        name = "partial"
+        name = "partial_f16" if f16 else "partial"
         inputs = [queries, keys, values, lengths, slots, scale_arr]
     out_shapes = [(nslot * H * D,), (nslot * H,), (nslot * H,)]
     if tile and q8:
@@ -922,13 +939,13 @@ def _attend(
             output_shapes=out_shapes,
             output_dtypes=[mx.float32, mx.float32, mx.float32],
         )
-    return _kernel("merge")(
+    return _kernel("merge_f16" if f16 else "merge")(
         inputs=[po, pm, pl, lengths, wstart],
         template=[("D", D), ("T", T), ("H", H), ("NC", nc), ("CK", CHUNK)],
         grid=(32, B * T * H, 1),
         threadgroup=(32, 1, 1),
         output_shapes=[(B, H, T, D)],
-        output_dtypes=[mx.bfloat16],
+        output_dtypes=[mx.float16 if f16 else mx.bfloat16],
     )[0]
 
 

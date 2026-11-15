@@ -2,8 +2,7 @@
 
 The model's author bans these ids from the output (audio/image placeholder tokens and the like).
 A request's own ``suppress_tokens`` wins; when it sets none, the checkpoint's list applies.
-Shared by the text path (``BatchedEngine.generate`` / ``stream_generate``) and meant for the VLM
-path's identical rule, so a unified path keeps one reader.
+Read by VLMEngine for every request, text-only models included.
 """
 
 from __future__ import annotations

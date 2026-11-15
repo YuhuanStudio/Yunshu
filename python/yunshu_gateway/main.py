@@ -195,13 +195,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     _startup_time = time.monotonic()
 
     if DEFAULT_MODEL:
-        # Single-model mode. Pick the engine by model type: BatchedEngine can only
-        # load text models via mlx_lm, so a VLM/omni checkpoint (e.g. gemma-4-e4b
-        # vision, NVIDIA Nemotron-Omni) hard-fails "model type not supported" —
-        # those need VLMEngine (mlx_vlm loader). The chat/completions routers
-        # already handle a non-BatchedEngine global (is_batched=False → the
-        # VLM-compatible path), so this just removes the "VLM needs multi-model
-        # mode" caveat. Native-speech realtime keeps its own OmniEngine (omni.py).
+        # Single-model mode. Pick the engine by model type: text-only mlx-lm
+        # checkpoints and VLM/omni checkpoints (e.g. gemma-4-e4b vision, NVIDIA
+        # Nemotron-Omni) are both served by VLMEngine (mlx_vlm loader, round driver).
+        # The chat/completions routers serve every engine through that one path. Native-speech realtime keeps its own OmniEngine (omni.py).
         from .engine import set_engine
 
         _engine_mt = None
@@ -218,7 +215,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Build the right engine for ANY modality via the shared map (the same path
         # multi-model loading uses), so `serve -m <model>` works for text, VLM, image,
         # video, TTS, ASR, OCR, and embedding/reranker models alike — not just the few
-        # types previously special-cased (everything else fell to BatchedEngine and
+        # types previously special-cased (everything else fell to the text engine and
         # hard-failed "model type … not supported"). instantiate_engine also starts it.
         from yunshu_engine.model_manager import instantiate_engine
 

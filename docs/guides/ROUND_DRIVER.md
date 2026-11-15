@@ -225,6 +225,27 @@ long-literal schema requires forced-window engagement; the ordinary schema may
 have no singleton runs. It reports client decode tok/s; it is separate from the unconstrained
 `identity` suite and the GPU bit-equality tests.
 
+## Text-only mlx-lm models (the default text path)
+
+An LLM checkpoint that has no vision tower and loads in mlx-lm is served by `VLMEngine(text_mode=True)`:
+`round_driver/textlm.py` wraps the unmodified mlx-lm model (`TextModelAdapter`: the call shim, `make_cache`,
+token embeddings as prompt features). Dense attention + SwiGLU families with quantized projections (Qwen2.5, Llama:
+`dense.supports`, `dense.rows_exact`) run on `DenseLayer`, where all decoding rows share ONE forward on ragged slot KV with
+row-exact projections; every other text family runs on the generic layer, one upstream call per row per round. Either way
+concurrent text requests interleave instead of serializing and solo == concurrent holds. A plain-KV model builds mlx-vlm
+`KVCache` layers (the class the prefix cache restores); a model with its own `make_cache` keeps mlx-lm's. The tokenizer,
+chat template, stop / reasoning / logprobs / constrained / tool paths are the runner's; on load the model patches and
+`YUNSHU_QUANT_MODE` apply, and a request's `max_tokens` is clamped to the context window.
+
+Measured against the former single-request path, which is removed (Qwen2.5-3B/7B, `yv` dense-speed10): single-row decode
+-1..-3 %, cold TTFT and cached TTFT -35..-61 % (APC), and concurrent rows scale. The single-row residual is tracked for shared
+optimizations.
+
+Every text-only checkpoint mlx-lm can load runs on the driver. `textlm.text_driver_blockers` returns a reason only for a
+directory that is not a local text-only checkpoint (no `config.json`, or a vision tower); `model_manager` refuses such a
+model with that reason instead of routing it to a second engine. Custom `logits_processors` (a Python-API-only argument) are
+rejected on the driver path.
+
 ## n-gram / suffix speculation on the generic layer
 
 A request with `spec_decode: true` (or `YUNSHU_NGRAM_DEFAULT=1`) on a generic-layer model drafts from

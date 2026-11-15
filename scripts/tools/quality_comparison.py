@@ -134,13 +134,13 @@ def run_mlx_lm_baseline(model_path: str, prompts: list[dict]) -> list[str]:
 
 
 def run_yunshu_engine(model_path: str, prompts: list[dict]) -> list[str]:
-    """Run prompts through Yunshu's BatchedEngine."""
+    """Run prompts through Yunshu's VLMEngine."""
     import asyncio
 
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
     async def _run():
-        engine = BatchedEngine(model_path)
+        engine = VLMEngine(model_path, text_mode=True)
         await engine.start()
 
         results = []
@@ -150,7 +150,7 @@ def run_yunshu_engine(model_path: str, prompts: list[dict]) -> list[str]:
                 max_tokens=128,
                 temperature=0.0,
             )
-            results.append(result.text if hasattr(result, "text") else str(result))
+            results.append(result["text"] if hasattr(result, "text") else str(result))
         await engine.stop()
         return results
 

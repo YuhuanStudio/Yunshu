@@ -36,9 +36,9 @@ def test_zero_after_nonzero_restores_the_original_interval():
         sys.setswitchinterval(old)
 
 
-def test_batched_engine_start_applies_the_setting():
+def test_engine_load_applies_the_setting():
     import inspect
 
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
-    assert "gil_switch.apply()" in inspect.getsource(BatchedEngine.start)
+    assert "gil_switch.apply()" in inspect.getsource(VLMEngine._finish_vlm_load)

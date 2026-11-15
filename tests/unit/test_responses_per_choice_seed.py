@@ -22,11 +22,11 @@ def test_per_choice_seed_distinct_for_none():
 
 
 def test_responses_n_loop_uses_per_choice_seed():
-    """Both engine-call sites in the Responses n>1 loop must call _per_choice_seed,
+    """The engine call in the Responses n>1 loop must call _per_choice_seed,
     not pass req.seed verbatim."""
     root = pathlib.Path(__file__).resolve().parents[2]
     src = (root / "python/yunshu_gateway/routers/responses.py").read_text()
-    # The 2 sites inside `for choice_idx in range(req.n)` use the helper.
+    # The site inside `for choice_idx in range(req.n)` use the helper.
     # ruff may split _per_choice_seed(req.seed, choice_idx) across lines,
-    # so count all calls to the helper (must be exactly 2).
-    assert src.count("_per_choice_seed(") == 2
+    # so count all calls to the helper (must be exactly 1).
+    assert src.count("_per_choice_seed(") == 1

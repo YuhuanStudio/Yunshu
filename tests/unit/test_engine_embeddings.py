@@ -1,4 +1,4 @@
-"""Behaviour of engine_embeddings: pooling-mode detection, backbone / hidden-size resolution and pooling."""
+"""Behaviour of text_embedder: pooling-mode detection, backbone / hidden-size resolution and pooling."""
 
 import json
 from types import SimpleNamespace
@@ -9,7 +9,7 @@ pytest.importorskip("mlx.core")
 
 import mlx.core as mx  # noqa: E402
 
-from yunshu_engine.engine_embeddings import EngineEmbeddingsMixin as E  # noqa: E402
+from yunshu_engine.text_embedder import TextEmbedder as E  # noqa: E402
 
 
 def _pooling_dir(tmp_path, **flags):

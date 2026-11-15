@@ -74,10 +74,10 @@ def bench_mlx_lm(n_runs, max_tokens):
 
 
 def bench_yunshu(n_runs, max_tokens):
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
     async def _run():
-        engine = BatchedEngine(model_name=MODEL)
+        engine = VLMEngine(MODEL, text_mode=True)
         await engine.start()
 
         # Warmup
@@ -96,7 +96,7 @@ def bench_yunshu(n_runs, max_tokens):
                 enable_thinking=False,
             )
             elapsed = time.perf_counter() - t0
-            n_tok = r.completion_tokens if hasattr(r, "completion_tokens") else 0
+            n_tok = r["completion_tokens"] if hasattr(r, "completion_tokens") else 0
             speeds.append(n_tok / elapsed if elapsed > 0 else 0)
             # Approximate TTFT from total time minus generation time
             gen_time = n_tok / speeds[-1] if speeds[-1] > 0 else 0
@@ -173,7 +173,7 @@ def bench_vllm_mlx(n_runs, max_tokens):
                 out = await core.generate(prompt=text, sampling_params=sp)
                 elapsed = time.perf_counter() - t0
                 n_tok = (
-                    out.completion_tokens
+                    out["completion_tokens"]
                     if hasattr(out, "completion_tokens")
                     else max_tokens
                 )

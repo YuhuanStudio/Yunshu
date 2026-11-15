@@ -13,21 +13,6 @@ import inspect
 import pytest
 
 
-def test_inflight_register_accepts_engine_kwargs():
-    # batched_engine.py calls register(req_id, token_ids=..., kv_cache=...).
-    from yunshu_engine.inflight_prefix_sharing import InflightPrefixTracker
-
-    params = inspect.signature(InflightPrefixTracker.register).parameters
-    assert "kv_cache" in params
-    assert "kv_cache_ref" not in params  # the old wrong name
-    # The exact engine call (batched_engine.py:7234) must not raise and must
-    # store the entry. (An entry with kv_cache=None is intentionally not
-    # matchable by find_prefix until a KV ref is attached.)
-    tracker = InflightPrefixTracker(max_entries=4)
-    tracker.register("rid-1", token_ids=[1, 2, 3], kv_cache=None)
-    assert len(tracker._entries) == 1
-
-
 def test_bench_batch_accepts_prompts_not_num_requests():
     # bench.py router calls runner.bench_batch(prompts=<int>, ...).
     from yunshu_engine.benchmark import BenchmarkRunner

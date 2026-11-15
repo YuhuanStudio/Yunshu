@@ -41,8 +41,8 @@ import asyncio, time, json, psutil
 def rss(): return psutil.Process().memory_info().rss / 1048576
 
 async def main():
-    from yunshu_engine.batched_engine import BatchedEngine
-    engine = BatchedEngine(model_name="{MODEL}")
+    from yunshu_engine.vlm_engine import VLMEngine
+    engine = VLMEngine("{MODEL}", text_mode=True)
     await engine.start()
     rss_warm = rss()
 
@@ -63,7 +63,6 @@ def rss(): return psutil.Process().memory_info().rss / 1048576
 async def main():
     from vllm_mlx.engine.simple import SimpleEngine
     engine = SimpleEngine(model_name="{MODEL}")
-    engine._is_mllm = False
     await engine.start()
     await engine.generate("Hi", max_tokens=1, temperature=0.0)
     rss_warm = rss()
@@ -84,8 +83,8 @@ sys.path.insert(0, "./reference/omlx")
 def rss(): return psutil.Process().memory_info().rss / 1048576
 
 async def main():
-    from omlx.engine import BatchedEngine
-    engine = BatchedEngine(model_name="{MODEL}")
+    from omlx.engine import VLMEngine
+    engine = VLMEngine("{MODEL}", text_mode=True)
     await engine.start()
     await engine.generate("Hi", max_tokens=1, temperature=0.0)
     rss_warm = rss()

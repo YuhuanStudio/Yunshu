@@ -66,7 +66,7 @@ async def _chat(engine, messages, max_tokens):
             enable_thinking=False,
         )
     else:
-        raw = await engine.chat(
+        raw = await engine.generate(
             messages=messages,
             max_tokens=max_tokens,
             temperature=0.0,
@@ -108,9 +108,9 @@ async def main():
 
         engine = VLMEngine(MODEL, EngineConfig())
     else:
-        from yunshu_engine.batched_engine import BatchedEngine
+        from yunshu_engine.vlm_engine import VLMEngine
 
-        engine = BatchedEngine(model_name=MODEL)
+        engine = VLMEngine(MODEL, text_mode=True)
     await engine.start()
     pc = _pc(engine)
     await _chat(engine, [{"role": "user", "content": "hi"}], 4)

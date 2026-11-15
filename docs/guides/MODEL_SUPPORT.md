@@ -39,7 +39,7 @@ One `yunshu serve` per checkpoint on the M5 (default settings), then through the
 | `Qwen3.5-9B-MLX-4bit` | qwen3_5 (VLM runner, tuned family) | pass | pass | pass | pass | pass |  |
 | `Qwen3.5-2B-MLX-bf16` | qwen3_5 (VLM runner, tuned family) | pass | pass | pass | pass | pass |  |
 | `Qwen3.5-0.8B-MLX-bf16` | qwen3_5 (VLM runner, tuned family) | pass | pass | pass | pass | pass |  |
-| `Qwen2.5-3B-Instruct-4bit` | qwen2 (text fast path) | pass | pass | pass | pass | untested | vision: the model card does not advertise image input |
+| `Qwen2.5-3B-Instruct-4bit` | qwen2 (text-only, round driver) | pass | pass | pass | pass | untested | vision: the model card does not advertise image input |
 | `gemma-4-e4b-it-bf16` | gemma4 (VLM runner) | pass | pass | pass | pass | pass | forced `tool_choice` refused with 400; `auto` call parsed |
 | `gemma-4-e2b-it-4bit` | gemma4 (VLM runner) | pass | pass | pass | FAIL | pass | tools: BadRequestError: Error code: 400 - {'error': {'message': "Cannot guarantee forced tool_choice for this model a |
 | `Qwen3-Omni-30B-A3B-Instruct-4bit` | qwen3_omni_moe (VLM runner) | pass | pass | pass | pass | pass |  |

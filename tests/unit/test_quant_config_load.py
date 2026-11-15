@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import inspect
 
-from yunshu_engine.batched_engine import _parse_quant_config_env
+from yunshu_engine.engine_policy import _parse_quant_config_env
 
 
 def test_parse_json_dict():
@@ -36,13 +36,12 @@ def test_parse_unparseable_returns_none():
 
 def test_load_passes_model_config_not_quantization_kwarg():
     # the loader must use the valid mlx-lm `model_config` mechanism, never the bogus
-    # `quantization=` kwarg that caused the TypeError, and must guard TypeError.
-    import yunshu_engine.batched_engine as _m
+    # `quantization=` kwarg that caused the TypeError.
+    from yunshu_engine.round_driver import textlm
 
-    src = inspect.getsource(_m)
-    assert 'kwargs["quantization"] = qconfig' not in src
-    assert '"quantization": _qd' in src
-    assert "except TypeError as e:" in src
+    src = inspect.getsource(textlm.load_text_model)
+    assert 'kwargs["quantization"]' not in src
+    assert 'model_config = {"quantization": quantization}' in src
 
 
 def test_mlx_lm_load_has_no_quantization_param():

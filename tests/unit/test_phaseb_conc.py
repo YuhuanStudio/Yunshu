@@ -276,6 +276,13 @@ def test_speed_verdict_reports_uncovered_stagger_instead_of_aborting():
     assert any("stagger did not cover" in x for x in p.speed_verdict(rows)[0])
 
 
+def test_burst8_is_eight_distinct_rows_at_once():
+    rows = p.plans("burst8", 128, 0.5)
+    assert [r[0] for r in rows] == list("ABCDEFGH")
+    assert all(r[1] == 0.0 and r[2] == 128 for r in rows)
+    assert len({r[3] for r in rows}) == 8  # distinct seeds / salts
+
+
 def test_default_draft_fits_the_served_model():
     from types import SimpleNamespace
 

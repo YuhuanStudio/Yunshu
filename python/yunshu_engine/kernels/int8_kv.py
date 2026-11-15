@@ -179,6 +179,18 @@ class Int8KVCache(KVCache):
         )
 
 
+class DequantKVCache(Int8KVCache):
+    """An int8 row cache for models that run their own attention (the generic layer): K/V are stored as int8 codes
+    + fp16 group scales (the memory of ``Int8KVCache``), and ``update_and_fetch`` hands the model the bf16
+    ``dequantize_kv`` of everything stored, so any attention that takes the cache's return value works unchanged.
+    It saves memory; it does not save the bandwidth of the step (the dequantized keys are rebuilt each step), which
+    only the dense layer's int8 kernel does."""
+
+    def update_and_fetch(self, keys: mx.array, values: mx.array):
+        super().update_and_fetch(keys, values)
+        return self.dequantized(self.offset)
+
+
 def to_bf16_cache(cache):
     """A bf16 ``KVCache`` holding ``dequantize_kv`` of an int8 row cache's stored keys.
 
@@ -201,4 +213,10 @@ def is_int8_cache(cache) -> bool:
     return getattr(cache, "k_scales", None) is not None
 
 
-__all__ = ["Int8KVCache", "dequantize_kv", "is_int8_cache", "to_bf16_cache"]
+__all__ = [
+    "DequantKVCache",
+    "Int8KVCache",
+    "dequantize_kv",
+    "is_int8_cache",
+    "to_bf16_cache",
+]

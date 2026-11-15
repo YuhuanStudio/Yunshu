@@ -296,6 +296,52 @@ def test_standing_reply_cache_resumes_in_place_once(monkeypatch):
     assert pooled == [rows] and coordinator.take_standing() is None
 
 
+def _plain(n):
+    from mlx_vlm.models.cache import KVCache
+
+    kv = KVCache()
+    kv.update_and_fetch(mx.ones((1, 1, n, 4)), mx.ones((1, 1, n, 4)))
+    mx.eval(kv.keys, kv.values)
+    return [kv]
+
+
+def test_standing_reply_cache_resumes_cut_where_a_retokenized_reply_diverges():
+    """A reply whose text re-tokenizes differently (code) still shares its keys up to the divergence: the
+    follow-up resumes the standing rows cut there instead of restoring an older checkpoint (Qwen2.5-3B 8K code
+    turn 2: 0.138 s from the 8192 checkpoint vs 0.098 s)."""
+    manager = _mgr(prefill_stride=2048, prefill_alignment=64)
+    coordinator = _coordinator(manager)
+    ids = list(range(1300))
+    rows = _plain(1206)
+    coordinator.offer_standing(ids[:1206], rows, extra_hash=7)
+    follow = (
+        ids[:1100] + [9000, 9001] + ids[1102:]
+    )  # the reply tokens differ from 1100 on
+    hit = lookup(coordinator, follow)
+    assert hit["prefix_len"] == 1100 and hit["warm_cache"] is rows and hit["standing"]
+    assert all(c.offset == 1100 for c in rows)
+    assert coordinator.take_standing() is None
+    # a hybrid cache (recurrent state) cannot be cut: it is not resumed
+    hybrid = _cache(1206)
+    coordinator.offer_standing(ids[:1206], hybrid, extra_hash=7)
+    miss = lookup(coordinator, follow)
+    assert miss is None or miss["warm_cache"] is not hybrid
+
+    # any cut is lossless, so a divergence early in the held tokens resumes too (down to the exact-cache minimum)
+    rows = _plain(1206)
+    coordinator.offer_standing(ids[:1206], rows, extra_hash=7)
+    other = ids[:500] + [9999] * 800
+    hit = lookup(coordinator, other)
+    assert hit["prefix_len"] == 500 and hit["warm_cache"] is rows
+
+    # a shared head shorter than the minimum is not reused
+    rows = _plain(1206)
+    coordinator.offer_standing(ids[:1206], rows, extra_hash=7)
+    short = ids[: manager.exact_cache_min_tokens - 1] + [9999] * 800
+    miss = lookup(coordinator, short)
+    assert miss is None or miss["warm_cache"] is not rows
+
+
 def test_standing_reply_cache_is_found_by_another_generators_coordinator():
     """Every generator binds its own coordinator: the reply's group offered the standing cache
     on its coordinator and the follow-up's lookup ran on a new one, so it never resumed (8K

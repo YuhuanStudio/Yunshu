@@ -193,13 +193,43 @@ _BEAT_OPERAND = None
 _WIRED_BEFORE: int | None = None
 
 
+def model_parameter_bytes(model) -> int:
+    """Bytes of a model's parameters (the parameters() tree is nested: flatten it first)."""
+    from mlx.utils import tree_flatten
+
+    return sum(p.nbytes for _, p in tree_flatten(model.parameters()))
+
+
+def wired_wanted(model) -> bool:
+    """Whether generating with ``model`` needs the raised wired limit (model > half the working set)."""
+    try:
+        return wants_wired_limit(
+            model_parameter_bytes(model), recommended_wired_limit()
+        )
+    except Exception:  # noqa: BLE001
+        logger.debug("wired limit sizing failed", exc_info=True)
+        return False
+
+
+def hold_wired_for_generation() -> None:
+    """Raise the wired limit to the recommended working set if it is not held yet. This is the hold
+    the idle heartbeat keeps and the idle trim gives back, so it spans active generation (the stock
+    BatchGenerator did this while it lived) and the idle window after it."""
+    import mlx.core as mx
+
+    global _WIRED_BEFORE
+    if _WIRED_BEFORE is None:
+        _WIRED_BEFORE = mx.set_wired_limit(recommended_wired_limit())
+        logger.info(
+            "wired limit raised for generation (model above half the working set)"
+        )
+
+
 def _beat() -> None:
     import mlx.core as mx
 
     global _BEAT_OPERAND, _WIRED_BEFORE
-    if _WIRED_BEFORE is None:
-        _WIRED_BEFORE = mx.set_wired_limit(recommended_wired_limit())
-        logger.info("idle memory: holding the wired limit until the idle trim")
+    hold_wired_for_generation()
     if _BEAT_OPERAND is None:
         _BEAT_OPERAND = mx.ones((256, 256))
     mx.eval(_BEAT_OPERAND @ _BEAT_OPERAND)

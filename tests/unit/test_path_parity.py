@@ -240,7 +240,6 @@ FEATURES_2026_10_24 = {
     "draft_topk_tree",
     "draft_vocab",
     "gc_policy",
-    "gpu_sampler",
     "guided_spec",
     "idle_memory_return",
     "jump_forward",

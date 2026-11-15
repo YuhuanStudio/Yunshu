@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -410,3 +411,108 @@ def test_upcast_reference_counts_executed_calls_and_preserves_output_dtype(monke
     )
     assert calls == [("fp32", "fp32", "fp32", "fp32")]
     assert result.dtype == "bf16" and count == [1]
+
+
+def test_detect_arch_is_generic_for_decode_capture_only(tmp_path):
+    from verify.kld import capture
+
+    (tmp_path / "config.json").write_text(json.dumps({"model_type": "llama"}))
+    assert capture.detect_arch(str(tmp_path), decode=True) == "generic"
+    with pytest.raises(RuntimeError, match="no hooks"):
+        capture.detect_arch(str(tmp_path))
+
+
+def test_text_fast_path_decode_capture_records_teacher_forced_logprobs(
+    tmp_path, monkeypatch
+):
+    """The generate_step tap forces the reference tokens and records, per step, the top-K log-probabilities of the
+    distribution the model gives after the forced prefix (the arch-free decode capture)."""
+    import importlib
+
+    import mlx.core as mx
+    import numpy as np
+    from mlx_lm.models import llama
+    from verify.kld import capture
+
+    from yunshu_engine.round_driver import driver as rd
+
+    lm_generate = importlib.import_module("mlx_lm.generate")
+    monkeypatch.setattr(lm_generate, "generate_step", lm_generate.generate_step)
+    monkeypatch.setattr(rd.RoundDriver, "_logits", rd.RoundDriver._logits)
+    monkeypatch.setattr(rd.RoundDriver, "_draw", rd.RoundDriver._draw)
+    previous = mx.default_device()
+    mx.set_default_device(mx.cpu)
+    try:
+        mx.random.seed(0)
+        model = llama.Model(
+            llama.ModelArgs(
+                model_type="llama",
+                hidden_size=32,
+                num_hidden_layers=2,
+                intermediate_size=64,
+                num_attention_heads=2,
+                num_key_value_heads=2,
+                rms_norm_eps=1e-5,
+                vocab_size=64,
+                max_position_embeddings=512,
+            )
+        )
+        mx.eval(model.parameters())
+        prefix = [5 + (7 * i) % 50 for i in range(20)]
+        forced = [9, 14, 33, 2, 41, 17]
+        expect = tmp_path / "_current.json"
+        expect.write_text(json.dumps(dict(wid="w0", forced=forced)))
+        capture.install_decode("base", expect, tmp_path, [0])
+        out = list(
+            lm_generate.generate_step(
+                mx.array(prefix), model, max_tokens=len(forced), sampler=None
+            )
+        )
+        assert len(out) >= 1
+        doc = np.load(tmp_path / "w0.npz")
+        assert doc["tokens"].tolist() == forced[:-1]
+        full = model(mx.array([prefix + forced[:-1]]))[0]
+        for step in range(1, len(forced)):
+            logits = full[len(prefix) + step - 1].astype(mx.float32)
+            lp = logits - mx.logsumexp(logits)
+            top = np.argsort(-np.array(lp), kind="stable")[: capture.K]
+            # tiny random weights give near-ties: compare the distribution, not the order of ties
+            assert len(set(doc["ids"][step - 1].tolist()) & set(top.tolist())) >= 28
+            assert np.allclose(doc["lp"][step - 1], np.array(lp)[top], atol=2e-2)
+            assert abs(doc["next_lp"][step - 1] - float(lp[forced[step]])) < 2e-2
+    finally:
+        mx.set_default_device(previous)
+
+
+def test_capture_run_entry_point_takes_generic_arch_for_decode_only(
+    tmp_path, monkeypatch
+):
+    """The capture CLI itself (not just detect_arch) must pass decode=True: a qwen2 checkpoint raised
+    'no hooks' at the entry point in the real kld_decode job."""
+    import argparse
+
+    from verify.kld import capture
+
+    (tmp_path / "config.json").write_text(json.dumps({"model_type": "qwen2"}))
+    monkeypatch.setattr(corpus, "load_texts", lambda: [])
+    monkeypatch.setitem(sys.modules, "tfbench", type(sys)("tfbench"))
+
+    def args(steps):
+        return argparse.Namespace(
+            arm="base",
+            model=str(tmp_path),
+            cache_dir=str(tmp_path / "cache"),
+            shard="0/1",
+            env=[],
+            decode_steps=steps,
+            out=str(tmp_path / f"out{steps}.jsonl"),
+        )
+
+    monkeypatch.delenv("TFB_SKIP_ENGAGED", raising=False)
+    capture.run(args(128))
+    assert os.environ.get("TFB_SKIP_ENGAGED") == "1"
+    assert json.loads((tmp_path / "out128.jsonl").read_text().splitlines()[-1])[
+        "complete"
+    ]
+    with pytest.raises(RuntimeError, match="no hooks"):
+        capture.run(args(0))

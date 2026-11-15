@@ -37,6 +37,7 @@ def test_every_decode_set_runs_the_base_contract(cls):
 )
 def test_own_cache_sets_share_join_leave_and_keep_order(cls):
     s = cls.__new__(cls)
+    s.kv_format = "bf16"
     s.rows = []
     rows = [SimpleNamespace(cache=[], slot=None, n=i) for i in range(3)]
     s.join(rows)
@@ -51,6 +52,7 @@ def test_own_cache_sets_share_join_leave_and_keep_order(cls):
 )
 def test_own_cache_sets_cut_out_is_a_no_op(cls):
     s = cls.__new__(cls)
+    s.kv_format = "bf16"
     s.rows = []
     row = SimpleNamespace(cache=[], slot=None, n=2)
     s.join([row])

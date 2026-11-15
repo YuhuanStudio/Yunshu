@@ -317,8 +317,6 @@ async def _handle_tools_call(params: dict | None, req_id: int | str | None) -> d
 
 async def _tool_generate(args: dict, req_id: int | str | None) -> dict:
     """Execute LLM generation tool."""
-    from yunshu_engine.batched_engine import BatchedEngine
-
     from ..engine import get_engine, get_engine_for_model
 
     model = args.get("model", "")
@@ -379,45 +377,21 @@ async def _tool_generate(args: dict, req_id: int | str | None) -> dict:
                 JSONRPCError.INTERNAL_ERROR, "No engine available", req_id
             )
 
-        is_batched = isinstance(engine, BatchedEngine)
-
-        if is_batched:
-            result = await engine.chat(
-                messages=messages,
-                max_tokens=max_tokens,
-                temperature=temperature,
-                top_p=top_p,
-                top_k=top_k,
-                min_p=min_p,
-                repetition_penalty=repetition_penalty,
-                frequency_penalty=frequency_penalty,
-                presence_penalty=presence_penalty,
-                enable_thinking=enable_thinking,
-                seed=seed,
-                stop=stop,
-            )
-            text = result.text
-        else:
-            state = await engine.generate(
-                prompt=messages,
-                max_tokens=max_tokens,
-                temperature=temperature,
-                top_p=top_p,
-                top_k=top_k,
-                min_p=min_p,
-                repetition_penalty=repetition_penalty,
-                frequency_penalty=frequency_penalty,
-                presence_penalty=presence_penalty,
-                enable_thinking=enable_thinking,
-                seed=seed,
-                stop=stop,
-            )
-            # VLMEngine returns a dict; legacy engines return a state object.
-            text = (
-                state.get("text", "")
-                if isinstance(state, dict)
-                else state.generated_text
-            )
+        state = await engine.generate(
+            prompt=messages,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            top_p=top_p,
+            top_k=top_k,
+            min_p=min_p,
+            repetition_penalty=repetition_penalty,
+            frequency_penalty=frequency_penalty,
+            presence_penalty=presence_penalty,
+            enable_thinking=enable_thinking,
+            seed=seed,
+            stop=stop,
+        )
+        text = state.get("text", "")
 
         return _rpc_response(
             {

@@ -18,23 +18,23 @@ GEN_TOKENS = 128
 async def _run(auto_quant: str) -> dict:
     # "1": 8-bit KV regardless of size (what the auto gate picks at long context); else off.
     os.environ["YUNSHU_KV_QUANT_BITS"] = "8" if auto_quant == "1" else "off"
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
-    eng = BatchedEngine(MODEL)
+    eng = VLMEngine(MODEL, text_mode=True)
     await eng.start()
     ntok = len(eng._tokenizer.encode(LONG_PROMPT))
-    eff = eng._effective_kv_quant_bits(ntok + GEN_TOKENS)
+    eff = eng._text_kv_precision
     # warmup
     await eng.generate(LONG_PROMPT, max_tokens=8, temperature=0.0)
     t0 = time.perf_counter()
     r = await eng.generate(LONG_PROMPT, max_tokens=GEN_TOKENS, temperature=0.0)
     dt = time.perf_counter() - t0
     await eng.stop()
-    tps = r.completion_tokens / dt if dt > 0 else 0.0
+    tps = r["completion_tokens"] / dt if dt > 0 else 0.0
     return {
         "prompt_tokens": ntok,
         "kv_bits": eff,
-        "gen": r.completion_tokens,
+        "gen": r["completion_tokens"],
         "secs": round(dt, 2),
         "tok_s": round(tps, 1),
     }

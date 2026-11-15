@@ -174,7 +174,7 @@ def aclient(monkeypatch):
     monkeypatch.setattr(A, "_check_permission", lambda request, perm: None)
 
     async def resolve(model):
-        return NativeEngine(), False
+        return NativeEngine()
 
     monkeypatch.setattr(A, "_resolve_engine", resolve)
     app = FastAPI()

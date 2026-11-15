@@ -1,6 +1,6 @@
 """COMPLETE 4-tier KV-cache benchmark — every tier, isolated, per model.
 
-Drives BatchedEngine in-process (no gateway/HTTP) with a deliberately TINY prefix
+Drives VLMEngine in-process (no gateway/HTTP) with a deliberately TINY prefix
 cache (hot_limit=2, max_entries=4) so HOT->WARM->SSD->COLD can all be triggered
 with a handful of requests. For each tier it places the SAME primed prefix into
 that tier, then re-requests it and measures:
@@ -61,7 +61,7 @@ _IS_VLM = _is_vlm_model(MODEL)
 
 
 class _Out:
-    """Uniform accessor over BatchedEngine GenerationOutput (attrs) and VLMEngine
+    """Uniform accessor over VLMEngine GenerationOutput (attrs) and VLMEngine
     generate() dict, so the rest of the bench reads .text/.prompt_tokens/etc."""
 
     __slots__ = ("text", "prompt_tokens", "completion_tokens", "cached_tokens")
@@ -88,7 +88,7 @@ async def _chat(engine, system, user, max_tokens=1):
             messages=msgs, max_tokens=max_tokens, temperature=0.0, enable_thinking=False
         )
     else:
-        raw = await engine.chat(
+        raw = await engine.generate(
             messages=msgs, max_tokens=max_tokens, temperature=0.0, enable_thinking=False
         )
     return time.perf_counter() - t0, _Out(raw)
@@ -172,12 +172,12 @@ async def main():
         )
         engine = VLMEngine(MODEL, EngineConfig())
     else:
-        from yunshu_engine.batched_engine import BatchedEngine
+        from yunshu_engine.vlm_engine import VLMEngine
 
         print(
             "║ path: default fast path (_generate_fast) | KVPrefixCache 4-tier | ssd=1"
         )
-        engine = BatchedEngine(model_name=MODEL)
+        engine = VLMEngine(MODEL, text_mode=True)
     t0 = time.perf_counter()
     await engine.start()
     print(f"║ model loaded in {time.perf_counter() - t0:.1f}s")

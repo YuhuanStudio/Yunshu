@@ -3,7 +3,7 @@ natural-language system prompt by `_inject_tool_system_prompt` but never enforce
 extracted call list. A model that ignored the prompt could emit tool calls under
 tool_choice="none", emit a different tool than a forced named choice, or emit multiple
 calls under parallel_tool_calls=false. `_enforce_tool_choice` now applies the hard
-deterministic guarantees post-extraction across all 3 non-streaming response paths, and
+deterministic guarantees post-extraction on the non-streaming response path, and
 the streamer is gated off under tool_choice="none"."""
 
 from __future__ import annotations
@@ -62,21 +62,18 @@ def test_empty_input_unchanged():
     assert _enforce_tool_choice(None, "auto", True) is None
 
 
-def test_all_three_nonstream_paths_call_enforce():
+def test_nonstream_path_calls_enforce():
     import inspect
 
     from yunshu_gateway.routers import chat
 
     src = inspect.getsource(chat)
-    # the enforcement helper is invoked right after every model-aware extraction.
-    # renamed the extraction var to _raw_calls (cleanup now gates on the raw
-    # parse, not the enforced result) but enforcement is still called on all 3 paths.
-    # ruff may split the call across lines; count the helper invocations on _raw_calls.
-    assert src.count("_enforce_tool_choice(") >= 3
+    # the enforcement helper is invoked right after the model-aware extraction, on the raw parse
+    assert src.count("_enforce_tool_choice(") >= 2  # the definition and its one use
     flat = " ".join(src.split())
-    # every call also passes the request's tool schemas (typed arguments).
+    # and the call passes the request's tool schemas (typed arguments).
     call = "_raw_calls, req.tool_choice, req.parallel_tool_calls, tools=req.tools"
-    assert flat.count(call) >= 3
+    assert flat.count(call) >= 1
 
 
 def test_streamer_gated_on_not_none():
@@ -85,4 +82,4 @@ def test_streamer_gated_on_not_none():
     from yunshu_gateway.routers import chat
 
     src = inspect.getsource(chat)
-    assert src.count('len(req.tools) > 0 and req.tool_choice != "none"') >= 2
+    assert 'use_tool_streamer = bool(req.tools and req.tool_choice != "none")' in src

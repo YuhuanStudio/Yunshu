@@ -50,13 +50,13 @@ def test_min_tokens_negative_rejected():
 
 
 def test_responses_forwards_w735_at_every_engine_site():
-    """The 3 params must be passed at all 5 responses + 4 anthropic param sites."""
+    """The 3 params must be passed at all 3 responses + 2 anthropic param sites."""
     import pathlib
 
     root = pathlib.Path(__file__).resolve().parents[2]
     r = (root / "python/yunshu_gateway/routers/responses.py").read_text()
     a = (root / "python/yunshu_gateway/routers/anthropic.py").read_text()
-    assert r.count("min_tokens=req.min_tokens") == 5
-    assert r.count("suppress_tokens=req.suppress_tokens") == 5
-    assert a.count("min_tokens=req.min_tokens") == 4
-    assert a.count("suppress_tokens=req.suppress_tokens") == 4
+    assert r.count("min_tokens=req.min_tokens") == 3
+    assert r.count("suppress_tokens=req.suppress_tokens") == 3
+    assert a.count("min_tokens=req.min_tokens") == 2
+    assert a.count("suppress_tokens=req.suppress_tokens") == 2

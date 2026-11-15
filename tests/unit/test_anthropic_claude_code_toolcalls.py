@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 anthropic = pytest.importorskip("anthropic")
 pytest.importorskip("mlx_vlm")
 
-from yunshu_engine.batched_engine import BatchedEngine, GenerationOutput  # noqa: E402
+from tests.unit.engine_stub import chunk, loaded_engine, result
 from yunshu_engine.tool_format import (  # noqa: E402
     INJECTED_JSON,
     JSON_MESSAGE,
@@ -73,11 +73,7 @@ def engine():
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
     from yunshu_gateway.engine import set_engine
 
-    eng = BatchedEngine()
-    eng._model = object()
-    eng._loaded = True
-    eng.model_name = "claude-test"
-    eng._running = True
+    eng = loaded_engine("claude-test")
     eng._yunshu_tool_formats = (_upstream("qwen3_coder"), INJECTED_JSON, JSON_MESSAGE)
     set_engine(eng)
     yield eng
@@ -102,14 +98,14 @@ def _tokens(text: str, n: int):
         done = ""
         for i, p in enumerate(pieces):
             done += p
-            yield GenerationOutput(
+            yield chunk(
                 text=done,
                 new_text=p,
                 prompt_tokens=5,
                 completion_tokens=i + 1,
                 finished=False,
             )
-        yield GenerationOutput(
+        yield chunk(
             text=done,
             new_text="",
             prompt_tokens=5,
@@ -123,7 +119,7 @@ def _tokens(text: str, n: int):
 
 async def _whole(text: str):
     async def fn(*_a, **_k):
-        return GenerationOutput(
+        return result(
             text=text,
             new_text=text,
             prompt_tokens=5,
@@ -150,7 +146,9 @@ def _check(message, expected):
 @pytest.mark.parametrize("shape", sorted(SHAPES))
 def test_streaming_shapes_become_tool_use(engine, shape, n):
     text, expected = SHAPES[shape]
-    with patch.object(engine, "stream_chat", _tokens("Let me look.\n" + text, n)):
+    with patch.object(
+        engine, "generate_stream", new=_tokens("Let me look.\n" + text, n)
+    ):
         with _sdk().messages.stream(
             model="claude-test",
             max_tokens=256,
@@ -170,7 +168,7 @@ def test_non_streaming_shapes_become_tool_use(engine, shape):
     text, expected = SHAPES[shape]
 
     async def chat(*_a, **_k):
-        return GenerationOutput(
+        return result(
             text="Let me look.\n" + text,
             new_text="Let me look.\n" + text,
             prompt_tokens=5,
@@ -179,7 +177,9 @@ def test_non_streaming_shapes_become_tool_use(engine, shape):
             finish_reason="stop",
         )
 
-    with patch.object(engine, "chat", chat), patch.object(engine, "generate", chat):
+    with (
+        patch.object(engine, "generate", chat),
+    ):
         msg = _sdk().messages.create(
             model="claude-test",
             max_tokens=256,
@@ -191,7 +191,7 @@ def test_non_streaming_shapes_become_tool_use(engine, shape):
 
 def test_unreadable_call_never_leaks_streaming(engine):
     text = 'Sure.\n<tool_call>\n{"broken": [1,\n</tool_call>\nDone.'
-    with patch.object(engine, "stream_chat", _tokens(text, 3)):
+    with patch.object(engine, "generate_stream", new=_tokens(text, 3)):
         with _sdk().messages.stream(
             model="claude-test",
             max_tokens=64,
@@ -209,7 +209,7 @@ def _raw_events(engine, text, n=3, **extra):
     from yunshu_gateway.main import create_app
 
     client = TestClient(create_app(), raise_server_exceptions=False)
-    with patch.object(engine, "stream_chat", _tokens(text, n)):
+    with patch.object(engine, "generate_stream", new=_tokens(text, n)):
         r = client.post(
             "/v1/messages",
             json={
@@ -291,8 +291,8 @@ def test_tool_result_is_error_and_image_reach_the_model(engine, monkeypatch):
     seen = {}
 
     async def chat(*_a, **kwargs):
-        seen["messages"] = kwargs.get("messages") or _a[0]
-        return GenerationOutput(
+        seen["messages"] = kwargs.get("messages") or kwargs.get("prompt")
+        return result(
             text="ok",
             new_text="ok",
             prompt_tokens=3,
@@ -302,7 +302,9 @@ def test_tool_result_is_error_and_image_reach_the_model(engine, monkeypatch):
         )
 
     png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
-    with patch.object(engine, "chat", chat), patch.object(engine, "generate", chat):
+    with (
+        patch.object(engine, "generate", chat),
+    ):
         _sdk().messages.create(
             model="claude-test",
             max_tokens=32,
@@ -362,7 +364,7 @@ def test_tool_result_is_error_and_image_reach_the_model(engine, monkeypatch):
 
 def test_cache_control_is_accepted_everywhere_claude_code_sends_it(engine):
     async def chat(*_a, **_k):
-        return GenerationOutput(
+        return result(
             text="ok",
             new_text="ok",
             prompt_tokens=3,
@@ -374,7 +376,9 @@ def test_cache_control_is_accepted_everywhere_claude_code_sends_it(engine):
     cc = {"type": "ephemeral"}
     tools = [dict(t) for t in TOOLS]
     tools[-1]["cache_control"] = cc
-    with patch.object(engine, "chat", chat), patch.object(engine, "generate", chat):
+    with (
+        patch.object(engine, "generate", chat),
+    ):
         msg = _sdk().messages.create(
             model="claude-test",
             max_tokens=32,
@@ -397,7 +401,7 @@ def test_engine_error_after_stream_start_is_an_error_event_not_an_empty_message(
     from yunshu_gateway.main import create_app
 
     async def failing(*_a, **_k):
-        yield GenerationOutput(
+        yield chunk(
             text="",
             new_text="",
             finished=True,
@@ -406,7 +410,7 @@ def test_engine_error_after_stream_start_is_an_error_event_not_an_empty_message(
         )
 
     client = TestClient(create_app(), raise_server_exceptions=False)
-    with patch.object(engine, "stream_chat", failing):
+    with patch.object(engine, "generate_stream", new=failing):
         r = client.post(
             "/v1/messages",
             json={
@@ -425,7 +429,7 @@ def test_engine_error_reaches_openai_streams(engine, path):
     from yunshu_gateway.main import create_app
 
     async def failing(*_a, **_k):
-        yield GenerationOutput(
+        yield chunk(
             text="",
             new_text="",
             finished=True,
@@ -438,7 +442,7 @@ def test_engine_error_reaches_openai_streams(engine, path):
         "go" if "responses" in path else [{"role": "user", "content": "go"}]
     )
     client = TestClient(create_app(), raise_server_exceptions=False)
-    with patch.object(engine, "stream_chat", failing):
+    with patch.object(engine, "generate_stream", new=failing):
         r = client.post(path, json=body)
     assert "template exploded" in r.text
 

@@ -732,3 +732,106 @@ __all__ = [
     "install",
     "set_dense_lane",
 ]
+
+
+def slot_attention(
+    attn: Any,
+    h: mx.array,
+    i: int,
+    plan: Any,
+    slots: Any,
+    linear: Any,
+    kernel: bool,
+) -> mx.array:
+    """One attention layer over the decode rows' windows on ragged slot KV; ``h`` [B*T, D]; the keys are written
+    to the rows' slots. A one-token window is one stock ``sdpa_vector`` call per row, a wider one the ragged kernel."""
+    from ..kernels import ragged_attention as ra
+
+    B, T = len(plan.slots), plan.T
+    H, HKV = int(attn.n_heads), int(attn.n_kv_heads)
+    q = linear(attn.q_proj, h)
+    k = linear(attn.k_proj, h)
+    v = linear(attn.v_proj, h)
+    D = int(q.shape[-1]) // H
+    q = q.reshape(B, T, H, D).transpose(0, 2, 1, 3)
+    k = k.reshape(B, T, HKV, D).transpose(0, 2, 1, 3)
+    v = v.reshape(B, T, HKV, D).transpose(0, 2, 1, 3)
+    offsets = plan.offsets  # built once per step, shared by every layer
+    q = attn.rope(q, offset=offsets)
+    k = attn.rope(k, offset=offsets)
+    slots._buf(i, k)
+    k_buf, v_buf = slots.k[i], slots.v[i]
+    assert k_buf is not None and v_buf is not None
+    if slots.int8:
+        # lossy option (YUNSHU_KV_PRECISION=int8): the window's keys are quantized once on write and every row
+        # reads codes + scales through the per-head ragged kernel (bf16 queries; the kernel dequantizes in-kernel)
+        idx = plan.scatter_index(HKV, slots.cap)
+        kq, ks, vq, vs = ra.quantize_kv_pair(k, v)
+        ks_buf, vs_buf = slots.ks[i], slots.vs[i]
+        assert ks_buf is not None and vs_buf is not None
+        slots.k[i] = k_now = _scatter_rows(k_buf, idx, kq)
+        slots.v[i] = v_now = _scatter_rows(v_buf, idx, vq)
+        slots.ks[i] = ks_now = _scatter_rows(ks_buf, idx, ks)
+        slots.vs[i] = vs_now = _scatter_rows(vs_buf, idx, vs)
+        out = ra.ragged_decode_attention(
+            q.astype(mx.bfloat16),
+            k_now,
+            v_now,
+            plan.lengths,
+            attn.scale,
+            max_length=plan.max_length,
+            k_scales=ks_now,
+            v_scales=vs_now,
+            row_lengths=plan.length_list,
+            slots=plan.slot_ids,
+            impl="per_head",
+        ).astype(h.dtype)
+        out = out.transpose(0, 2, 1, 3).reshape(B * T, H * D)
+        int8_result: mx.array = linear(attn.o_proj, out)
+        return int8_result
+    if B == 1:
+        # one row: the same in-place slice copy the stock KV cache makes (a scatter by index costs more per
+        # layer: +0.1 ms per step on a 3B model at 8K); the values written are the same
+        s, n = int(plan.slots[0]), int(plan.n0[0])
+        k_buf[s : s + 1, :, n : n + T, :] = k
+        v_buf[s : s + 1, :, n : n + T, :] = v
+    else:
+        idx = plan.scatter_index(HKV, slots.cap)
+        slots.k[i] = k_buf = _scatter_rows(k_buf, idx, k)
+        slots.v[i] = v_buf = _scatter_rows(v_buf, idx, v)
+    if kernel and T > 1:
+        out = ra.ragged_decode_attention(
+            q,
+            k_buf,
+            v_buf,
+            plan.lengths,
+            attn.scale,
+            max_length=plan.max_length,
+            row_lengths=plan.length_list,
+            slots=plan.slot_ids,
+            impl="auto",
+        )
+    else:
+        # a one-token window (every plain decode step): each row is its own stock ``sdpa_vector`` call over
+        # exactly its own keys, the call the text fast path makes, so a row's bits are that of a lone decode
+        # whatever shares the step. The ragged kernel's per-key serial loop costs ~170 us per layer per
+        # token at D = 128 (half the step of a 3B model), so it serves only wider (speculative) windows.
+        # Off GPU the same loop is the reference (masked for T > 1).
+        rows_out = []
+        for b in range(B):
+            n_b = int(plan.n0[b]) + T
+            kb = k_buf[int(plan.slots[b]) : int(plan.slots[b]) + 1, :, :n_b, :]
+            vb = v_buf[int(plan.slots[b]) : int(plan.slots[b]) + 1, :, :n_b, :]
+            mask = None
+            if T > 1:
+                pos = int(plan.n0[b]) + mx.arange(T)
+                mask = (mx.arange(n_b)[None, :] <= pos[:, None])[None, None]
+            rows_out.append(
+                mx.fast.scaled_dot_product_attention(
+                    q[b : b + 1], kb, vb, scale=attn.scale, mask=mask
+                )
+            )
+        out = rows_out[0] if B == 1 else mx.concatenate(rows_out)
+    out = out.transpose(0, 2, 1, 3).reshape(B * T, H * D)
+    result: mx.array = linear(attn.o_proj, out)
+    return result

@@ -139,13 +139,25 @@ def test_concurrent_rows_equal_their_solo_runs():
     assert staggered["b"] == solo_b
 
 
-def test_make_cache_is_mlx_lm_s_cache_per_layer():
-    from mlx_lm.models.cache import KVCache
+def test_make_cache_is_the_prefix_cache_class_per_layer():
+    from mlx_vlm.apc import model_apc_plan
+    from mlx_vlm.models.cache import KVCache
 
     adapter = textlm.TextModelAdapter(tiny_model())
     cache = adapter.language_model.make_cache()
     assert len(cache) == ARGS["num_hidden_layers"]
     assert all(isinstance(c, KVCache) for c in cache)
+    # the prefix cache can restore these layers (mlx-lm's own KVCache is not eligible)
+    assert model_apc_plan(adapter.language_model).restorable
+
+
+def test_a_model_with_its_own_make_cache_keeps_mlx_lm_caches():
+    from mlx_lm.models.cache import RotatingKVCache
+
+    model = tiny_model()
+    model.make_cache = lambda: [RotatingKVCache(max_size=8) for _ in model.layers]
+    cache = textlm.TextLM(model).make_cache()
+    assert all(isinstance(c, RotatingKVCache) for c in cache)
 
 
 def test_logits_to_keep_keeps_the_last_rows_and_extra_kwargs_are_refused():
@@ -187,3 +199,66 @@ def test_a_checkpoint_on_disk_loads_to_the_same_model(tmp_path):
     loaded = textlm.load_text_model(tmp_path)
     got = run(make(loaded), [request(loaded, ids, n=6, handle="x")])["x"]
     assert got == want
+
+
+def test_a_lone_row_with_a_static_ban_decodes_pipelined_with_the_same_tokens():
+    """A checkpoint's default suppress list is a static ban: it must not turn the lone row's pipelined decode off
+    (that cost the text path's 4-13% decode speed), and the tokens must equal the serial step's."""
+    from yunshu_engine.vlm_batch_runner import TokenMaskProcessor
+
+    model = tiny_model()
+    adapter = textlm.TextModelAdapter(model)
+    ids = prompt(20)
+
+    def decode(logprobs):
+        d = make(adapter)
+        r = request(adapter, ids, n=12)
+        r.processors = [TokenMaskProcessor(suppress=[3, 4, 5, VOCAB - 1])]
+        r.logprobs = logprobs  # a reporting row decodes serially
+        d.add(r)
+        tokens, ahead = [], 0
+        while d.busy():
+            tokens += [e.token for e in d.step()]
+            ahead = max(ahead, d.ahead_steps)  # the idle step resets the counter
+        return tokens, ahead
+
+    serial, serial_ahead = decode(True)
+    piped, piped_ahead = decode(False)
+    assert serial_ahead == 0 and piped_ahead > 0
+    assert piped == serial
+
+
+def test_custom_logits_processors_apply_per_row_in_the_vllm_convention():
+    """A caller's ``(token_ids, logits) -> logits`` processor (python API) shapes only its own row: it sees the
+    whole token history as a list, and a row with another processor or none is untouched (solo == concurrent)."""
+    from yunshu_engine.vlm_batch_runner import CustomLogitsProcessor
+
+    model = tiny_model()
+    adapter = textlm.TextModelAdapter(model)
+    ids = prompt(12)
+    plain = run(make(adapter), [request(adapter, ids, n=8, handle="p")])["p"]
+    seen: list = []
+
+    def force_seven(token_ids, logits):
+        seen.append(list(token_ids))
+        return logits.at[..., 7].add(1e4)
+
+    def ban_plain_first(token_ids, logits):
+        return logits.at[..., plain[0]].add(-1e4)
+
+    def row(handle, fn):
+        r = request(adapter, ids, n=8, handle=handle)
+        if fn is not None:
+            r.processors = [CustomLogitsProcessor(fn)]
+        return r
+
+    solo = run(make(adapter), [row("f", force_seven)])["f"]
+    assert solo == [7] * 8
+    assert seen[0] == ids and seen[1] == [*ids, 7]  # prompt, then prompt + generated
+    together = run(
+        make(adapter),
+        [row("f", force_seven), row("b", ban_plain_first), row("p", None)],
+    )
+    assert together["f"] == solo
+    assert together["p"] == plain
+    assert together["b"][0] != plain[0]

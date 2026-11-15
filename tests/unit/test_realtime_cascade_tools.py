@@ -62,6 +62,6 @@ def test_native_tool_shapes():
 
 def test_generate_response_gives_tools_to_both_engine_paths():
     src = inspect.getsource(realtime.RealtimeSession._generate_response)
-    assert src.index("_with_tools_system(") < src.index("engine.stream_chat(")
+    assert src.index("_with_tools_system(") < src.index("engine.generate_stream(")
     stream = src.index("engine.generate_stream(")
     assert "**(_native_tools or {})" in src[stream : stream + 2000]

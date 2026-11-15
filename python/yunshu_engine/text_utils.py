@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+from typing import Any
 
 
 class StopHoldbackBuffer:
@@ -397,3 +398,51 @@ def token_id_to_bytes(
         except Exception:
             s = ""
     return list(s.encode("utf-8")) if s else []
+
+
+_SPECIAL_MARKERS = re.compile(r"<\|im_end\|>|<\|endoftext\|>|<\|end\|>")
+
+
+def clean_special_tokens(text: str) -> str:
+    """Drop the end-of-turn markers a stop token can leave in decoded text."""
+    return _SPECIAL_MARKERS.sub("", text) if text else ""
+
+
+def encode_raw_prompt(tokenizer: Any, text: str) -> list[int]:
+    """Encode a raw prompt string without a double BOS: text that already opens with the
+    tokenizer's bos_token (a rendered chat template) is encoded without adding one; a bare
+    /v1/completions string still gets its single BOS (mlx-lm's own generate.py guard)."""
+    bos = getattr(tokenizer, "bos_token", None)
+    add_special = not (isinstance(bos, str) and bos and text.startswith(bos))
+    try:
+        return tokenizer.encode(text, add_special_tokens=add_special)
+    except TypeError:
+        return tokenizer.encode(text)
+
+
+def close_dangling_think(messages: list[dict]) -> list[dict]:
+    """Close a ``<think>`` span left open before a raw ``<tool_call>`` in an assistant turn of the
+    history (Qwen 3.6 leaves it open when a call follows), so the next turn is not conditioned as
+    still reasoning. Other messages are returned as they are; the input is not mutated."""
+    out = []
+    for m in messages:
+        content = m.get("content")
+        if (
+            m.get("role") == "assistant"
+            and isinstance(content, str)
+            and "<tool_call>" in content
+            and "<think>" in content
+        ):
+            last_think = content.rfind("<think>")
+            last_close = content.rfind("</think>")
+            tool_pos = content.find("<tool_call>")
+            if (
+                not (last_close >= last_think and last_close != -1)
+                and tool_pos > last_think
+            ):
+                m = {
+                    **m,
+                    "content": content[:tool_pos] + "</think>" + content[tool_pos:],
+                }
+        out.append(m)
+    return out

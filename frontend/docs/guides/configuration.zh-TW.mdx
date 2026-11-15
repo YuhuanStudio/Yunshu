@@ -120,19 +120,13 @@ YUNSHU_REALTIME_SILENCE_MS = 400
 | `YUNSHU_MAX_MEMORY_GB` | gb | unset | restart | Memory ceiling in GiB (multi-model mode, and the VLM runner's load-time budget and request admission: a request waits in the queue instead of growing past the ceiling), e.g. '48' or '48GB'; 'disabled' turns the enforcer off. Unset: 80% of unified memory. |
 | `YUNSHU_MEMORY_ADMISSION` | bool | on | reload | VLM runner: hold a new request in the queue while the host has no memory headroom for its KV and prefill workspace (live macOS available memory + reclaimable MLX buffers, kernel pressure level, swap growth, and the YUNSHU_MAX_MEMORY_GB ceiling), shed APC RAM entries (to SSD where configured) when available memory falls below the reserve, and at load shrink the APC budget to fit weights + reserve + minimum KV (refusing with a clear error only when even that does not fit). The first request of an idle server is always admitted. Scheduling only: outputs are unchanged, and the held reason is reported in `x_yunshu.reasons.queue`, the console queue and `/metrics`. 0 = off. |
 | `YUNSHU_MEMORY_RESERVE_GB` | float | unset | reload | Memory the admission gate keeps free for macOS (page cache, compressor, other apps) in GiB. Unset: 5% of physical RAM, at least 4 GiB (128 GiB machine: 6.4; 16 GiB: 4). Also the line below which APC RAM entries are shed. |
-| `YUNSHU_PREFILL_STEP_SIZE` | int | 2048 | live | Text engine: prompt tokens per prefill forward pass; lower it to cap the prefill activation peak on small-memory machines. |
-| `YUNSHU_MEM_PRESSURE_THRESHOLD` | float | 85.0 | reload | Text engine: evict prefix-cache entries above this memory use (percent, or a fraction &lt;= 1). |
 
 ### cache
 
 | Setting | Type | Default | Applies | Description |
 |---|---|---|---|---|
-| `YUNSHU_PREFIX_MAX_ENTRIES` | int | 64 | reload | Text engine: prefix KV cache entries. |
-| `YUNSHU_PREFIX_HOT_LIMIT` | int | 0 | reload | Text engine: keep only this many prefix KV entries full precision and store older ones 4-bit in RAM (lossy on reuse; memory vs quality). 0 = every entry full precision. |
 | `YUNSHU_SSD_CACHE` | bool | off | reload | Text engine: persist prefix KV to SSD. |
 | `YUNSHU_SSD_CACHE_DIR` | path | ~/.cache/yunshu/kv-ssd | reload | Text engine: SSD prefix-cache directory. |
-| `YUNSHU_SSD_CACHE_PRECISION` | `native` \| `int8` | native | reload | Text engine: SSD prefix-cache storage precision: 'native' (KV and recurrent state stored bit-exact; lossless) or 'int8' (per-tensor int8, about half the disk bytes of bf16; lossy on reuse; memory vs quality). |
-| `YUNSHU_SSD_CACHE_PREFILL_CEIL_TPS` | float | 20000.0 | reload | Text engine: skip an SSD prefix restore when the model's observed prefill speed exceeds this (tokens/s): re-prefilling is then as fast as reading the KV back. |
 | `YUNSHU_SSD_CACHE_MAX_GB` | float | 10.0 | reload | Text engine: SSD prefix-cache size cap in GiB, one budget for the whole directory (all models together). |
 | `YUNSHU_CACHE_RESERVE_PCT` | float | 10.0 | live | SSD prefix caches (APC and text): free space, as a percentage of the volume, that no cache write may eat into. The reserve is max(this percentage, YUNSHU_CACHE_RESERVE_GB); the effective cap of a cache root is also limited to what the reserve leaves it. |
 | `YUNSHU_CACHE_RESERVE_GB` | float | 20.0 | live | SSD prefix caches (APC and text): minimum free space in GiB left on the volume (see YUNSHU_CACHE_RESERVE_PCT). A write that would leave less is dropped and spilling pauses until space is back. |
@@ -188,8 +182,7 @@ YUNSHU_REALTIME_SILENCE_MS = 400
 | `YUNSHU_NGRAM_DEFAULT` | bool | off | reload | N-gram / suffix speculation on greedy requests by default (per-request spec_decode also enables it): text models, and mlx-vlm models on the generic layer (lone row, trimmable KV cache; guarantee = the verifier's top-1 over the window, not bitwise vs one-token decode). Wins on repetitive output. |
 | `YUNSHU_SPEC_PROPOSER` | `ngram` \| `suffix` | ngram | reload | Proposer family for n-gram speculation (text models and the generic round-driver layer). |
 | `YUNSHU_GEMMA4_ASSISTANT` | path | unset | reload | Gemma-4 models (text engine, and the round-driver generic layer for requests with spec_decode): assistant drafter directory (KV-shared speculative drafter). |
-| `YUNSHU_SPEC_UNVERIFIED` | `''` \| `eagle` | unset | reload | Text models: explicitly enable the unverified external mlx-lm draft experiment. 'eagle' is the historical route name; an ordinary LM draft works, no trained EAGLE head is required. Greedy, non-streaming ordinary requests with default sampling/penalties only; schema, custom processors, stop strings, thinking budgets, LoRA and token-mask options keep the regular fast path. Native MTP/DFlash belongs to the VLM runner. Option (not the default): output is not guaranteed token-identical to plain decode (2026-10-24: differed on 4/4 prompts; speed -5..+33%). |
-| `YUNSHU_DRAFT_MODEL` | path | unset | reload | External mlx-lm draft checkpoint (ordinary LM draft, not a trained EAGLE head). Round-driver generic layer: drafts for requests with spec_decode (greedy lone rows, same vocab as the target). Text engine: also needs YUNSHU_SPEC_UNVERIFIED=eagle. |
+| `YUNSHU_DRAFT_MODEL` | path | unset | reload | External mlx-lm draft checkpoint (ordinary LM draft, not a trained EAGLE head). Round-driver generic layer: drafts for requests with spec_decode (greedy lone rows, same vocab as the target). |
 
 ### text-engine
 
@@ -197,7 +190,6 @@ YUNSHU_REALTIME_SILENCE_MS = 400
 |---|---|---|---|---|
 | `YUNSHU_JUMP_FORWARD` | bool | off | live | Batch grammar-forced token runs into one forward; generic models may round differently. |
 | `YUNSHU_JSON_SCHEMA_ENGINE` | `llguidance` \| `inhouse` | llguidance | live | Engine that masks JSON-schema / json_object constrained decoding: 'llguidance' (per-token mask about 0.25 ms median on a 248K vocabulary; properties in schema order, forced literals in canonical tokenization) or 'inhouse' (the Python state machine, about 3 ms median; any property order). A schema llguidance cannot compile falls back to the in-house engine when that supports it. |
-| `YUNSHU_GRAMMAR_BITMASK` | bool | off | live | Text engine only: constrained decoding with the xgrammar-style bitmask engine instead of the allowlist sampler (round-driver constraints are llguidance-based and ignore it). |
 | `YUNSHU_GRAMMAR_PREWARM` | bool | on | live | Build the llguidance token tables in the background when a model loads, so the first constrained request (response_format, regex, choice, cfg, forced tool_choice) does not spend about a second walking the vocabulary. Builds one table at the tokenizer width (about 0.45 GiB native heap at a 248K vocabulary, what the first constrained request would take anyway); the forced-tool grammar's padded-width table, when it differs, is built on its first use. 0 builds on first use instead. Needs llguidance and a Hugging Face tokenizer. |
 | `YUNSHU_QUANT_MODE` | `''` \| `mxfp4` \| `nvfp4` \| `mxfp8` \| `affine` | unset | reload | Quantize weights in memory at load (lossy; memory vs quality): mxfp4, nvfp4, mxfp8 or affine ('' keeps the checkpoint). |
 | `YUNSHU_QUANT_CONFIG` | str | unset | reload | Bits/group for affine in-memory quantization: JSON (&#123;"bits":4,"group_size":64&#125;) or 'bits' / 'bits,group'. |

@@ -3,7 +3,7 @@
 Tests error-handling code paths that have zero test coverage:
 - Chat completions 507 on MemoryError
 - Anthropic 507 on MemoryError
-- Responses API batched engine routing
+- Responses API generate path
 - Streaming LoRA cleanup on exception
 - EngineCore _finalize_request idempotency
 - EngineCore abort_request state removal
@@ -21,164 +21,43 @@ class TestChatCompletionsMemoryError:
     """Test that /v1/chat/completions returns HTTP 507 when engine raises MemoryError."""
 
     @pytest.mark.asyncio
-    async def test_non_streaming_memory_error_batched(self):
-        """BatchedEngine path: engine.chat() raises MemoryError → 507."""
+    @pytest.mark.parametrize("n", [1, 2])
+    async def test_non_streaming_memory_error(self, n):
+        """engine.generate() raises MemoryError (every choice, for n>1) -> 507 memory_error."""
+        import json
+
+        from fastapi.responses import JSONResponse
+
+        from tests.unit.engine_stub import loaded_engine
         from yunshu_gateway.routers.chat import (
             ChatCompletionRequest,
             ChatMessage,
             create_chat_completion,
         )
 
-        mock_engine = MagicMock()
-        mock_engine.is_loaded = True
-        mock_engine.model_name = "test-model"
-        mock_engine.resolve_model_id = MagicMock(return_value=True)
-        mock_engine._tokenizer = None
-        # Make it a BatchedEngine instance
-        from yunshu_engine.batched_engine import BatchedEngine
-
-        mock_engine.__class__ = BatchedEngine
-        mock_engine.chat = AsyncMock(side_effect=MemoryError("Out of GPU memory"))
+        engine = loaded_engine("test-model")
+        engine.generate = AsyncMock(side_effect=MemoryError("Out of GPU memory"))
 
         mock_request = MagicMock()
         mock_request.state = MagicMock()
         mock_request.state.request_id = "test-req"
-
-        mock_tracer = MagicMock()
-        mock_tracer.start_trace.return_value = "trace-1"
-        mock_slog = MagicMock()
-
-        async def _run_and_await(_req, coro, **_kwargs):
-            """run_with_disconnect_guard replacement that just awaits the coroutine."""
-            return await coro
+        mock_request.is_disconnected = AsyncMock(return_value=False)
 
         with (
-            patch("yunshu_gateway.routers.chat.get_engine", return_value=mock_engine),
+            patch("yunshu_gateway.routers.chat.get_engine", return_value=engine),
             patch("yunshu_gateway.routers.chat.get_model_manager", return_value=None),
-            patch(
-                "yunshu_gateway.routers.chat.run_with_disconnect_guard",
-                side_effect=_run_and_await,
-            ),
-            patch(
-                "yunshu_engine.tracing.get_inference_tracer", return_value=mock_tracer
-            ),
-            patch(
-                "yunshu_engine.tracing.get_structured_logger", return_value=mock_slog
-            ),
         ):
             req = ChatCompletionRequest(
                 model="test-model",
                 messages=[ChatMessage(role="user", content="hello")],
                 stream=False,
+                n=n,
             )
             response = await create_chat_completion(req, mock_request)
 
-        # The MemoryError handler returns JSONResponse(status_code=507, ...)
-        from fastapi.responses import JSONResponse
-
         assert isinstance(response, JSONResponse)
         assert response.status_code == 507
-        import json
-
         data = json.loads(response.body)
-        assert "error" in data
-        assert data["error"]["type"] == "memory_error"
-
-    @pytest.mark.asyncio
-    async def test_non_streaming_memory_error_legacy(self):
-        """Legacy engine path: engine.generate() raises MemoryError → 507."""
-        from yunshu_gateway.routers.chat import (
-            ChatCompletionRequest,
-            ChatMessage,
-            create_chat_completion,
-        )
-
-        mock_engine = MagicMock()
-        mock_engine.is_loaded = True
-        mock_engine.model_name = "test-model"
-        mock_engine.resolve_model_id = MagicMock(return_value=True)
-        mock_engine._tokenizer = None
-        # NOT a BatchedEngine — keep MagicMock as base class
-        mock_engine.generate = AsyncMock(side_effect=MemoryError("Out of GPU memory"))
-
-        mock_request = MagicMock()
-        mock_request.state = MagicMock()
-        mock_request.state.request_id = "test-req"
-
-        mock_tracer = MagicMock()
-        mock_tracer.start_trace.return_value = "trace-1"
-        mock_slog = MagicMock()
-
-        async def _run_and_await(_req, coro, **_kwargs):
-            return await coro
-
-        with (
-            patch("yunshu_gateway.routers.chat.get_engine", return_value=mock_engine),
-            patch("yunshu_gateway.routers.chat.get_model_manager", return_value=None),
-            patch(
-                "yunshu_gateway.routers.chat.run_with_disconnect_guard",
-                side_effect=_run_and_await,
-            ),
-            patch(
-                "yunshu_engine.tracing.get_inference_tracer", return_value=mock_tracer
-            ),
-            patch(
-                "yunshu_engine.tracing.get_structured_logger", return_value=mock_slog
-            ),
-        ):
-            req = ChatCompletionRequest(
-                model="test-model",
-                messages=[ChatMessage(role="user", content="hello")],
-                stream=False,
-            )
-            response = await create_chat_completion(req, mock_request)
-
-        from fastapi.responses import JSONResponse
-
-        assert isinstance(response, JSONResponse)
-        assert response.status_code == 507
-        import json
-
-        data = json.loads(response.body)
-        assert "error" in data
-        assert data["error"]["type"] == "memory_error"
-
-    @pytest.mark.asyncio
-    async def test_multi_choice_memory_error(self):
-        """n>1 multi-choice where all choices fail with MemoryError → 507."""
-        from yunshu_gateway.routers.chat import (
-            ChatCompletionRequest,
-            ChatMessage,
-            _build_multi_choice,
-        )
-
-        mock_engine = MagicMock()
-        mock_engine.chat = AsyncMock(side_effect=MemoryError("OOM"))
-
-        req = ChatCompletionRequest(
-            model="test-model",
-            messages=[ChatMessage(role="user", content="hello")],
-            n=2,
-        )
-        messages = [{"role": "user", "content": "hello"}]
-
-        response = await _build_multi_choice(
-            mock_engine,
-            req,
-            messages,
-            "chatcmpl-test",
-            True,
-            None,
-        )
-
-        from fastapi.responses import JSONResponse
-
-        assert isinstance(response, JSONResponse)
-        assert response.status_code == 507
-        import json
-
-        data = json.loads(response.body)
-        assert "error" in data
         assert data["error"]["type"] == "memory_error"
 
 
@@ -189,45 +68,12 @@ class TestAnthropicMemoryError:
     """Test that Anthropic /messages returns overloaded_error on MemoryError."""
 
     @pytest.mark.asyncio
-    async def test_batched_memory_error(self):
-        """BatchedEngine path: engine.chat() raises MemoryError → overloaded_error."""
-        from yunshu_gateway.routers.anthropic import (
-            AnthropicMessage,
-            AnthropicMessagesRequest,
-            _non_stream_batched,
-        )
-
-        mock_engine = MagicMock()
-        mock_engine.chat = AsyncMock(side_effect=MemoryError("Insufficient GPU memory"))
-
-        req = AnthropicMessagesRequest(
-            model="claude-3",
-            max_tokens=1024,
-            messages=[AnthropicMessage(role="user", content="hello")],
-        )
-        stop = []
-
-        response = await _non_stream_batched(
-            mock_engine, [{"role": "user", "content": "hello"}], req, stop
-        )
-
-        from fastapi.responses import JSONResponse
-
-        assert isinstance(response, JSONResponse)
-        assert response.status_code == 507
-        import json
-
-        data = json.loads(response.body)
-        assert data["type"] == "error"
-        assert data["error"]["type"] == "overloaded_error"
-
-    @pytest.mark.asyncio
     async def test_legacy_memory_error(self):
         """Legacy engine path: engine.generate() raises MemoryError → overloaded_error."""
         from yunshu_gateway.routers.anthropic import (
             AnthropicMessage,
             AnthropicMessagesRequest,
-            _non_stream_legacy,
+            _non_stream,
         )
 
         mock_engine = MagicMock()
@@ -242,7 +88,7 @@ class TestAnthropicMemoryError:
         )
         stop = []
 
-        response = await _non_stream_legacy(
+        response = await _non_stream(
             mock_engine, [{"role": "user", "content": "hello"}], req, stop
         )
 
@@ -257,45 +103,12 @@ class TestAnthropicMemoryError:
         assert data["error"]["type"] == "overloaded_error"
 
     @pytest.mark.asyncio
-    async def test_batched_generic_exception(self):
-        """BatchedEngine path: engine.chat() raises generic Exception → api_error 500."""
-        from yunshu_gateway.routers.anthropic import (
-            AnthropicMessage,
-            AnthropicMessagesRequest,
-            _non_stream_batched,
-        )
-
-        mock_engine = MagicMock()
-        mock_engine.chat = AsyncMock(side_effect=RuntimeError("Internal failure"))
-
-        req = AnthropicMessagesRequest(
-            model="claude-3",
-            max_tokens=1024,
-            messages=[AnthropicMessage(role="user", content="hello")],
-        )
-        stop = []
-
-        response = await _non_stream_batched(
-            mock_engine, [{"role": "user", "content": "hello"}], req, stop
-        )
-
-        from fastapi.responses import JSONResponse
-
-        assert isinstance(response, JSONResponse)
-        assert response.status_code == 500
-        import json
-
-        data = json.loads(response.body)
-        assert data["type"] == "error"
-        assert data["error"]["type"] == "api_error"
-
-    @pytest.mark.asyncio
     async def test_legacy_generic_exception(self):
         """Legacy engine path: engine.generate() raises generic Exception → api_error 500."""
         from yunshu_gateway.routers.anthropic import (
             AnthropicMessage,
             AnthropicMessagesRequest,
-            _non_stream_legacy,
+            _non_stream,
         )
 
         mock_engine = MagicMock()
@@ -308,7 +121,7 @@ class TestAnthropicMemoryError:
         )
         stop = []
 
-        response = await _non_stream_legacy(
+        response = await _non_stream(
             mock_engine, [{"role": "user", "content": "hello"}], req, stop
         )
 
@@ -323,139 +136,7 @@ class TestAnthropicMemoryError:
         assert data["error"]["type"] == "api_error"
 
 
-# ── 3. Responses API uses engine.chat() for batched ──
-
-
-class TestResponsesAPIBatched:
-    """Verify that when engine is BatchedEngine, responses router calls engine.chat() not generate()."""
-
-    @pytest.mark.asyncio
-    async def test_batched_calls_chat_not_generate(self):
-        """When engine is BatchedEngine, create_response calls engine.chat() not generate().
-
-        Tests the non-streaming batched code path directly by exercising the
-        logic block inside responses.py that checks isinstance(engine, BatchedEngine).
-        """
-        from yunshu_engine.batched_engine import BatchedEngine, GenerationOutput
-        from yunshu_gateway.routers.responses import ResponsesRequest
-
-        mock_engine = MagicMock(spec=BatchedEngine)
-        mock_engine.is_loaded = True
-        mock_engine.resolve_model_id = MagicMock(return_value=True)
-        mock_engine._tokenizer = None
-
-        # Set up chat() to return a proper result
-        gen_output = GenerationOutput(
-            text="Hello world",
-            prompt_tokens=5,
-            completion_tokens=2,
-            finish_reason="stop",
-            finished=True,
-        )
-        mock_engine.chat = AsyncMock(return_value=gen_output)
-        mock_engine.generate = AsyncMock(
-            return_value=MagicMock(
-                generated_text="Should not be called",
-                prompt_token_count=5,
-                completion_token_count=2,
-                finish_reason="stop",
-            )
-        )
-
-        mock_request = MagicMock()
-        mock_request.state = MagicMock()
-        mock_request.state.request_id = "test-req"
-
-        req = ResponsesRequest(
-            model="test-model",
-            input="hello",
-            max_output_tokens=10,
-        )
-        messages = [{"role": "user", "content": "hello"}]
-        json_schema = None
-
-        # Test the batched engine path directly — the code from responses.py
-        # lines 230-264 that checks isinstance(engine, BatchedEngine)
-        is_batched = isinstance(mock_engine, BatchedEngine)
-        assert is_batched, "Engine should be detected as BatchedEngine"
-
-        # Simulate the batched path
-        result = await mock_engine.chat(
-            messages=messages,
-            max_tokens=req.max_output_tokens,
-            temperature=req.temperature,
-            top_p=req.top_p,
-            top_k=req.top_k,
-            seed=req.seed,
-            enable_thinking=req.enable_thinking,
-            thinking_budget=req.thinking_budget,
-            reasoning_effort=req.reasoning_effort,
-            repetition_penalty=req.repetition_penalty,
-            frequency_penalty=req.frequency_penalty,
-            presence_penalty=req.presence_penalty,
-            logit_bias=req.logit_bias,
-            min_p=req.min_p,
-            json_schema=json_schema,
-            stop=req.stop,
-            stop_token_ids=req.stop_token_ids,
-            spec_decode=req.spec_decode,
-            xtc_probability=req.xtc_probability,
-            xtc_threshold=req.xtc_threshold,
-            priority=req.priority,
-            logprobs=req.logprobs,
-            top_logprobs=req.top_logprobs,
-        )
-
-        # Verify: chat was called, generate was not
-        mock_engine.chat.assert_called_once()
-        mock_engine.generate.assert_not_called()
-
-        # Verify result structure
-        assert result.text == "Hello world"
-        assert result.prompt_tokens == 5
-        assert result.completion_tokens == 2
-
-    @pytest.mark.asyncio
-    async def test_non_batched_calls_generate(self):
-        """When engine is NOT BatchedEngine, the generate path is used."""
-        from yunshu_engine.batched_engine import BatchedEngine
-        from yunshu_gateway.routers.responses import ResponsesRequest
-
-        # Plain MagicMock (not a BatchedEngine)
-        mock_engine = MagicMock()
-        mock_engine.is_loaded = True
-        mock_engine.resolve_model_id = MagicMock(return_value=True)
-
-        mock_engine.generate = AsyncMock(
-            return_value=MagicMock(
-                generated_text="Hello from legacy",
-                prompt_token_count=3,
-                completion_token_count=3,
-                finish_reason="stop",
-            )
-        )
-
-        req = ResponsesRequest(
-            model="test-model",
-            input="hello",
-            max_output_tokens=10,
-        )
-        messages = [{"role": "user", "content": "hello"}]
-
-        # Verify: NOT detected as BatchedEngine
-        is_batched = isinstance(mock_engine, BatchedEngine)
-        assert not is_batched, "Engine should NOT be detected as BatchedEngine"
-
-        # Simulate the non-batched path
-        state = await mock_engine.generate(
-            prompt=messages,
-            max_tokens=req.max_output_tokens,
-            temperature=req.temperature,
-            top_p=req.top_p,
-        )
-
-        mock_engine.generate.assert_called_once()
-        assert state.generated_text == "Hello from legacy"
+# ── 3. Responses API generate path ──
 
 
 # ── 4. Streaming LoRA cleanup on exception ──

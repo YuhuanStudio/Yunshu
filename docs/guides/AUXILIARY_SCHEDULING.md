@@ -54,7 +54,7 @@ captured-body fingerprint remains unchanged.
 A recognized auxiliary request waits 500 ms at the gateway to let the companion agent
 turn arrive (the existing captured replay sends it after 300 ms), then waits for
 interactive HTTP requests to drain, or its 10-second aging threshold, before entering the engine. This also prevents
-auxiliary work entering the serialized text fast path while a primary is present.
+auxiliary work entering the text round driver while a primary is present.
 The grace costs auxiliary latency and does not add a wait to ordinary requests.
 
 The VLM runner holds pending auxiliary rows while primary work exists (including calls still preparing before their row arrives), keeps the two
@@ -68,15 +68,12 @@ chunking and sampling path. Neither implementation cancels, drops, restarts or t
 the auxiliary output. Cancelled paused rows are still cleaned up at the next slice.
 
 Auxiliary requests have APC disabled (lookup and store); they cannot supersede / evict
-primary RAM or disk checkpoints. The text fast path similarly bypasses prefix and
-prompt caching for auxiliary requests. Auxiliary prompts do not update the APC
+primary RAM or disk checkpoints. Text-only models on the round driver follow the same rule. Auxiliary prompts do not update the APC
 prefill cost model either. Normal requests keep the existing APC policy.
 
 GPU kernels already submitted are non-preemptible. A primary arriving *after* auxiliary
 prefill started can wait for that in-flight operation / slice, never for the whole
-auxiliary generation. The text-only mlx-lm fast path still runs an already-started
-request to completion; its gateway deferral and cache protection do not turn it into a
-preemptible runner. The measured claim here is the 27B VLM runner. On the default runner, aging admits and services an auxiliary row after 10 seconds of waiting,
+auxiliary generation. The measured claim here is the 27B VLM runner. On the default runner, aging admits and services an auxiliary row after 10 seconds of waiting,
 but this is a service opportunity rather than a completion deadline: in-flight atoms,
 other older work, client cancellation and existing deadlines still apply. The
 round driver (every request's path now) keeps strict auxiliary priority and has no such

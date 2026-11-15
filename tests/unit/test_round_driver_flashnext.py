@@ -301,7 +301,12 @@ def test_request_kinds_draft_on_flash_rows_as_on_mtp_head_rows(tiny):
         assert (row.mtp_cache is not None) == bool(want)
         seen_draft += bool(want)
         seen_plain += not want
-    assert seen_draft > 20 and seen_plain == 0  # XTC alone stays plain (no keyed draw)
+        assert want == (name != "custom"), (
+            name
+        )  # a caller processor reads the history: never drafts
+    assert (
+        seen_draft > 20 and seen_plain == 4
+    )  # the "custom" kinds only; XTC alone stays plain (no keyed draw)
     assert not vbr.driver_allow_draft(True, [], False, None, xtc=True)
 
 

@@ -29,10 +29,8 @@ class _Tok:
         return "".join(self._M.get(i, "") for i in ids)
 
 
-class _State:
-    def __init__(self, prompt_logprobs, logprobs):
-        self.prompt_logprobs = prompt_logprobs
-        self.logprobs = logprobs
+def _State(prompt_logprobs, logprobs):
+    return {"prompt_logprobs": prompt_logprobs, "logprobs": logprobs}
 
 
 _PROMPT = "Hello world!"  # 12 chars; tokens Hello(5) " world"(6) "!"(1)

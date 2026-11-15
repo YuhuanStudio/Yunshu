@@ -147,7 +147,7 @@ own nanosecond fields (below). Real response, Qwen3.8-27B (MTP):
 | `cached_tokens` | Prompt tokens served from the prefix cache. |
 | `speculative` | `mode` (`mtp` / `dflash`) when a drafter served the request. `drafted` / `accepted` / `acceptance_rate` count the draft tokens of this request: the round driver counts them per row, the single-row lane (`mtp_lane`, the MTP / DFlash tree rounds, upstream's loops) bumps the drafter's lifetime counters and the runner takes the per-request difference. `null` when nothing was drafted. |
 
-Fields are `null` when a path cannot measure them. The text-only mlx-lm fast path fills the same
+Fields are `null` when a path cannot measure them. Text-only mlx-lm models on the round driver fill the same
 engine-side clocks as the VLM runner (queue wait, prefill progress from `generate_step`'s callback,
 TTFT, prefill and decode tokens per second).
 Non-streaming responses also carry `X-Yunshu-Queue-Wait-Ms`, `-TTFT-Ms`, `-Prefill-Tps`,

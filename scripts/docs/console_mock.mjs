@@ -21,7 +21,6 @@ const setting = (o) => ({ name: "X", value: 1, default: 1, type: "int", stabilit
 const CONFIG = [
   setting({ name: "YUNSHU_LOG_LEVEL", value: "INFO", default: "INFO", type: "enum", choices: ["DEBUG", "INFO", "WARNING"], description: "Log level." }),
   setting({ name: "YUNSHU_QUEUE_LIMIT", value: 64, default: 64, minimum: 0, description: "Requests in flight at once." }),
-  setting({ name: "YUNSHU_PREFIX_MAX_ENTRIES", value: 64, default: 64, minimum: 1, applies: "reload", description: "Prefix cache entries." }),
   setting({ name: "YUNSHU_KEEP_ALIVE_TIMEOUT", value: 5, default: 5, applies: "restart", source: "env", description: "Idle HTTP seconds." }),
   setting({ name: "YUNSHU_AUTH_TOKEN", value: "***", default: null, type: "str", secret: true, description: "Static admin token." }),
   setting({ name: "YUNSHU_PREFILL_GDN", value: false, default: false, type: "bool", stability: "experimental", description: "Experimental switch." }),

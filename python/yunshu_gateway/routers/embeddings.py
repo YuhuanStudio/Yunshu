@@ -704,7 +704,7 @@ async def _generate_embeddings(
                 exc_info=True,
             )
 
-    # ── Engine with embed() method (BatchedEngine.embed normalizes by default) ──
+    # ── Engine with embed() method (TextEmbedder.embed normalizes by default) ──
     if hasattr(engine, "embed"):
         import asyncio
 

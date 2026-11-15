@@ -33,7 +33,7 @@ def _mkprompt(tag, n=110):
 
 async def _chat(engine, system, user, max_tokens=1):
     t0 = time.perf_counter()
-    out = await engine.chat(
+    out = await engine.generate(
         messages=[
             {"role": "system", "content": system},
             {"role": "user", "content": user},
@@ -82,11 +82,11 @@ async def main():
 
     shutil.rmtree(os.environ["YUNSHU_SSD_CACHE_DIR"], ignore_errors=True)
     os.makedirs(os.environ["YUNSHU_SSD_CACHE_DIR"], exist_ok=True)
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
     print(f"\n╔══ DETAILED CACHE BENCH: {MODEL} ══")
     print(f"║ config: SSD=1")
-    engine = BatchedEngine(model_name=MODEL)
+    engine = VLMEngine(MODEL, text_mode=True)
     t0 = time.perf_counter()
     await engine.start()
     print(f"║ loaded in {time.perf_counter() - t0:.1f}s")

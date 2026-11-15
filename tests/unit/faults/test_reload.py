@@ -12,7 +12,7 @@ from yunshu_engine.model_manager import ModelEntry, ModelManager, ModelType
 from yunshu_gateway import engine as engine_mod
 
 from .harness import (
-    FakeBatchedEngine,
+    FakeEngine,
     Script,
     asgi_call,
     assert_one_terminal,
@@ -23,7 +23,7 @@ from .harness import (
 
 @pytest.fixture
 def managed(make_app):
-    eng = FakeBatchedEngine(Script.hang_after(1), model="fault-model")
+    eng = FakeEngine(Script.hang_after(1), model="fault-model")
     eng.has_active_requests = lambda: eng.inflight > 0  # type: ignore[method-assign]
     mgr = ModelManager()
     mgr._entries["fault-model"] = ModelEntry(

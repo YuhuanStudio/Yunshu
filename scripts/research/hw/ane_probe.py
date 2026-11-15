@@ -13,8 +13,8 @@ actually landed on the ANE.
 """
 
 import argparse
-import statistics
 import os
+import statistics
 import sys
 import time
 from pathlib import Path

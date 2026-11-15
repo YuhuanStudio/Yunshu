@@ -1,6 +1,6 @@
 """Reusable fault-injection harness for the failure-mode tests.
 
-Everything here is CPU only: a scripted fake engine (a real ``BatchedEngine`` subclass, so the
+Everything here is CPU only: a scripted fake engine (a real ``VLMEngine`` subclass, so the
 routers take their normal text path), an ASGI driver that can disconnect at an exact chunk,
 SSE parsers with a per-dialect "exactly one terminal" check, a leak audit (tracker entries, live
 engine calls, threads) and fake disks. No model, no Metal, no sockets.
@@ -16,10 +16,10 @@ import threading
 import time
 from collections import namedtuple
 from dataclasses import dataclass, field
-from types import SimpleNamespace
 from typing import Any
 
-from yunshu_engine.batched_engine import BatchedEngine
+from yunshu_engine.request import RequestOutput
+from yunshu_engine.vlm_engine import VLMEngine
 
 # --------------------------------------------------------------------------- fake engine
 
@@ -53,20 +53,19 @@ class Script:
         return cls(*[("text", f"t{i} ") for i in range(n)], ("hang",))
 
 
-class FakeBatchedEngine(BatchedEngine):
-    """A loaded engine whose ``chat`` / ``stream_chat`` follow a :class:`Script`.
+class FakeEngine(VLMEngine):
+    """A loaded engine whose ``generate`` (a dict, like VLMEngine's) / ``generate_stream``
+    (``RequestOutput`` items) follow a :class:`Script`.
 
     It honours ``cancel_event`` and ``timeout_seconds`` like the real loops and counts the calls
     that are still running (``inflight``), so a test can prove nothing was left behind.
     """
 
     def __init__(self, script: Script | None = None, model: str = "fault-model"):
-        super().__init__()
+        super().__init__(model)
         self._model = object()
-        self._loaded = True
         self._running = True
         self._tokenizer = _Tok()
-        self.model_name = model
         self.script = script or Script.ok()
         self.calls: list[dict] = []
         self.inflight = 0
@@ -99,13 +98,14 @@ class FakeBatchedEngine(BatchedEngine):
                             # final chunk arrives (flaky under load: waiting still 1)
                             self.waiting -= 1
                             queued = False
-                            yield SimpleNamespace(
+                            yield RequestOutput(
+                                request_id="fault",
                                 new_text="",
                                 finish_reason="cancel",
                                 finished=True,
                                 prompt_tokens=7,
                                 completion_tokens=0,
-                                current_state=None,
+                                current_state="normal",
                                 error=None,
                             )
                             return
@@ -148,13 +148,14 @@ class FakeBatchedEngine(BatchedEngine):
                     break
                 if kind == "text":
                     n += 1
-                    yield SimpleNamespace(
+                    yield RequestOutput(
+                        request_id="fault",
                         new_text=step[1],
                         finish_reason=None,
                         finished=False,
                         prompt_tokens=7,
                         completion_tokens=n,
-                        current_state=None,
+                        current_state="normal",
                         error=None,
                     )
                 elif kind == "sleep":
@@ -175,13 +176,14 @@ class FakeBatchedEngine(BatchedEngine):
                     break
             self.finish_reasons.append(reason)
             ended = True
-            yield SimpleNamespace(
+            yield RequestOutput(
+                request_id="fault",
                 new_text="",
                 finish_reason=reason,
                 finished=True,
                 prompt_tokens=7,
                 completion_tokens=n,
-                current_state=None,
+                current_state="normal",
                 error=None,
             )
         finally:
@@ -189,24 +191,33 @@ class FakeBatchedEngine(BatchedEngine):
             if not ended:  # the consumer closed us, or the script raised
                 self.finish_reasons.append("aborted")
 
-    async def stream_chat(self, **kwargs):
-        async for o in self._run(kwargs):
+    @staticmethod
+    def _as_chat(kwargs: dict) -> dict:
+        """The routers call ``generate`` / ``generate_stream`` with the messages as ``prompt``."""
+        kw = dict(kwargs)
+        prompt = kw.pop("prompt", None)
+        if isinstance(prompt, list):
+            kw.setdefault("messages", prompt)
+        return kw
+
+    async def generate_stream(self, **kwargs):
+        async for o in self._run(self._as_chat(kwargs)):
             yield o
 
-    async def chat(self, **kwargs):
+    async def generate(self, **kwargs):
         text, last = [], None
-        async for o in self._run(kwargs):
+        async for o in self._run(self._as_chat(kwargs)):
             text.append(o.new_text)
             last = o
-        return SimpleNamespace(
-            text="".join(text),
-            prompt_tokens=7,
-            completion_tokens=last.completion_tokens if last else 0,
-            finish_reason=last.finish_reason if last else "stop",
-            logprobs=None,
-            reasoning_tokens=0,
-            cached_tokens=0,
-        )
+        return {
+            "text": "".join(text),
+            "prompt_tokens": 7,
+            "completion_tokens": last.completion_tokens if last else 0,
+            "finish_reason": last.finish_reason if last else "stop",
+            "logprobs": None,
+            "reasoning_tokens": 0,
+            "cached_tokens": 0,
+        }
 
 
 # --------------------------------------------------------------------------- ASGI driver
@@ -332,7 +343,7 @@ async def running_app(app, *, warm: bool = True):
 
     async with app.router.lifespan_context(app):
         eng = engine_mod._engine
-        if warm and isinstance(eng, FakeBatchedEngine):
+        if warm and isinstance(eng, FakeEngine):
             saved = (eng.script, list(eng.calls), list(eng.cancel_events))
             eng.script = Script.ok("w")
             for dialect in DIALECTS:
@@ -420,7 +431,7 @@ def error_obj(dialect: str, payload: dict) -> dict:
 class LeakAudit:
     """Snapshot before, check after: tracker entries, engine calls still running, threads."""
 
-    def __init__(self, *engines: FakeBatchedEngine):
+    def __init__(self, *engines: FakeEngine):
         from yunshu_engine.request_tracker import get_request_tracker
 
         self.tracker = get_request_tracker()

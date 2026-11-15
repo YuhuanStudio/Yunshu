@@ -36,7 +36,7 @@ def test_runner_serves_every_request_knob():
 
 def test_unimplemented_knobs_are_rejected_not_ignored():
     engine = _engine()
-    for key in ("lora_adapter", "logits_processors"):
+    for key in ("lora_adapter",):
         with pytest.raises(ValueError, match=key):
             engine._check_request_supported([], [], {key: 1})
 

@@ -30,8 +30,8 @@ def _clean(monkeypatch):
 
 @pytest.mark.parametrize("text", ["1", "true", "YES", "on"])
 def test_bool_true(monkeypatch, text):
-    monkeypatch.setenv("YUNSHU_GRAMMAR_BITMASK", text)
-    assert settings.get_bool("YUNSHU_GRAMMAR_BITMASK") is True
+    monkeypatch.setenv("YUNSHU_JUMP_FORWARD", text)
+    assert settings.get_bool("YUNSHU_JUMP_FORWARD") is True
 
 
 @pytest.mark.parametrize("text", ["0", "false", "No", "off"])

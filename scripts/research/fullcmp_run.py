@@ -50,6 +50,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import math
 import os
@@ -57,9 +58,8 @@ import re
 import shlex
 import subprocess
 import sys
-import uuid
-import dataclasses
 import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -1316,7 +1316,7 @@ def submit_all(jobs: list[Job]) -> tuple[list[str], int]:
     return ids, bad
 
 
-JOB_OF_ID: dict[str, "Job"] = {}  # submitted job id -> its Job (engine, label) for the summary
+JOB_OF_ID: dict[str, Job] = {}  # submitted job id -> its Job (engine, label) for the summary
 
 
 def job_record(jid: str, env: dict | None = None) -> dict:
@@ -1365,7 +1365,7 @@ def quiet_holders(label: str) -> list:
     return []
 
 
-def retry_job(job: "Job", attempt: int, pin: dict, cells=None, tag: str = "retry") -> "Job":
+def retry_job(job: Job, attempt: int, pin: dict, cells=None, tag: str = "retry") -> Job:
     """The same planned slot under a new label (<label>-<tag><attempt>): new wrapper, new gate log.
     cells: the cells the retry runs (default: the job's own)."""
     label = f"{job.label}-{tag}{attempt}"
@@ -1390,7 +1390,7 @@ def cell_complete(engine: str, cell_id: str, rep: int) -> bool:
         return False
 
 
-def remaining_cells(job: "Job") -> list[dict]:
+def remaining_cells(job: Job) -> list[dict]:
     """The cells of a job that did not finish: a quiet refusal stops the chain, and the finished
     cells must not run again (their raw files are the record). Profile jobs rerun all of their cells."""
     if "profile" in job.flags:
@@ -1414,7 +1414,7 @@ def quiet_flagged(raw_root: Path, manifest: dict) -> list:
     return flagged
 
 
-def requeue_quiet_flagged(plan: "Plan", pin: dict, raw_root: Path, manifest: dict) -> int:
+def requeue_quiet_flagged(plan: Plan, pin: dict, raw_root: Path, manifest: dict) -> int:
     """Rerun each quiet-flagged cell in its own slot (label -qretry1). The flagged file is renamed to
     <cell>-rN.superseded-1.jsonl (kept as evidence; the audit skips superseded files), so the rerun
     writes the cell's own file. A cell flagged again (a superseded file exists) fails the batch.
@@ -1466,7 +1466,7 @@ def supersede_cell_files(path: Path, tag: str) -> list[Path]:
     return moved
 
 
-def supersede_selected(plan: "Plan") -> int:
+def supersede_selected(plan: Plan) -> int:
     """--cells re-run (real-1104 B2 fix, 2026-11-07): every selected cell x rep that already has files is superseded
     first, because a fullcmp cell refuses to overwrite a record (fullcmp_provenance). Returns the cells moved."""
     moved = 0
@@ -1481,7 +1481,7 @@ def supersede_selected(plan: "Plan") -> int:
     return moved
 
 
-def rerun_failed_cells(plan: "Plan", pin: dict, submit=None) -> tuple[list[str], int]:
+def rerun_failed_cells(plan: Plan, pin: dict, submit=None) -> tuple[list[str], int]:
     """Once, at the end of the batch and from the same snapshot: every cell of a (non-profile) job that has no complete
     record (it failed, was aborted, or never ran) goes into one job per original slot, labelled <slot>-rerun1, appended
     after every planned slot. The failed first record is renamed <cell>-rN.superseded-fail1.* (kept as evidence).
@@ -1507,7 +1507,7 @@ def rerun_failed_cells(plan: "Plan", pin: dict, submit=None) -> tuple[list[str],
 
 
 def submit_sequential(
-    jobs: list["Job"],
+    jobs: list[Job],
     pin: dict,
     run_one=None,
     sleep=time.sleep,
@@ -1553,7 +1553,7 @@ def submit_sequential(
     return ids, failed
 
 
-def _submit_and_wait(job: "Job") -> tuple[str, object, str]:
+def _submit_and_wait(job: Job) -> tuple[str, object, str]:
     """Submit one job, block until gpuq is done with it, return (job id, rc, state)."""
     refuse_real_queue(gpuq_env())
     write_wrapper(job)

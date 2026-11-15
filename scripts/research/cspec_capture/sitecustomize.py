@@ -119,6 +119,7 @@ if os.environ.get("CSPEC_TOKEN_TRACE"):
                     return x.tolist() if isinstance(x, mx.array) else x
 
                 from mlx_vlm.generate import ar
+
                 from yunshu_engine.constrained_spec import current_request
 
                 note = {

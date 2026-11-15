@@ -16,6 +16,6 @@ def test_trailing_assistant_text_survives_conversion_and_continues():
     )
     assert msgs[-1] == {"role": "assistant", "content": "The answer is"}
     tok = _RecordingTokenizer()
-    out = _engine(tok)._apply_chat_template(msgs)
+    out = _engine(tok)._format_prompt(msgs)
     assert tok.last_kwargs.get("continue_final_message") is True
     assert out.endswith("The answer is")

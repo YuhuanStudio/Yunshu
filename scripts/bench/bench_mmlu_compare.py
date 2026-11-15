@@ -200,7 +200,6 @@ async def run_vllm_mlx(questions, fewshot_by_cat):
     log("  Loading model...")
     engine = SimpleEngine(model_name=MODEL_PATH)
     # Qwen3.5- matches MLLM_PATTERNS in vllm-mlx, but Qwen3.5-9B is text-only
-    engine._is_mllm = False
     await engine.start()
     tokenizer = engine.tokenizer
     log(f"  Model loaded. tokenizer={type(tokenizer).__name__}")
@@ -230,7 +229,7 @@ async def run_vllm_mlx(questions, fewshot_by_cat):
         dt = time.perf_counter() - t0
         times.append(dt)
 
-        text = result.text if hasattr(result, "text") else str(result)
+        text = result["text"] if hasattr(result, "text") else str(result)
         predicted = extract_answer(text)
         answer = q["answer"]
         ok = predicted == answer and predicted in VALID
@@ -265,10 +264,10 @@ async def run_vllm_mlx(questions, fewshot_by_cat):
 
 async def run_omlx(questions, fewshot_by_cat):
     sys.path.insert(0, str(REF_DIR / "omlx"))
-    from omlx.engine import BatchedEngine
+    from omlx.engine import VLMEngine
 
     log("  Loading model...")
-    engine = BatchedEngine(model_name=MODEL_PATH)
+    engine = VLMEngine(MODEL_PATH, text_mode=True)
     await engine.start()
     tokenizer = engine.tokenizer
     log(f"  Model loaded. tokenizer={type(tokenizer).__name__}")
@@ -298,7 +297,7 @@ async def run_omlx(questions, fewshot_by_cat):
         dt = time.perf_counter() - t0
         times.append(dt)
 
-        text = result.text if hasattr(result, "text") else str(result)
+        text = result["text"] if hasattr(result, "text") else str(result)
         predicted = extract_answer(text)
         answer = q["answer"]
         ok = predicted == answer and predicted in VALID
@@ -359,7 +358,7 @@ async def main():
 
     # ── Framework 3: omlx ──
     log("─" * 70)
-    log("  Framework: omlx (BatchedEngine)")
+    log("  Framework: omlx (VLMEngine)")
     log("─" * 70)
     results.append(await run_omlx(questions, fewshot_by_cat))
     log("")

@@ -5,8 +5,8 @@ a unified Qwen3-VL backbone trained for retrieval. One model embeds **text,
 images, and cross-modal (text+image)** inputs into a single shared vector space;
 the reranker variant scores query↔document relevance as a true cross-encoder.
 
-Why a dedicated engine (not BatchedEngine.embed / VLMEngine):
-- BatchedEngine.embed() pools an mlx-lm *text* backbone — it can't ingest images
+Why a dedicated engine (not the text embedder / VLMEngine):
+- TextEmbedder.embed() pools an mlx-lm *text* backbone — it can't ingest images
   and never builds the vision tower, so it only does text.
 - VLMEngine does autoregressive *generation*, not pooled embeddings.
 - mlx_embeddings' top-level generate()/prepare_inputs() path is broken for this

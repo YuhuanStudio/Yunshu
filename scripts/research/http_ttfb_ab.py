@@ -1,7 +1,7 @@
 """CPU-only HTTP-layer latency probe: time to first SSE byte of a streaming chat request.
 
 The real gateway app (all middleware) runs in-process over httpx ASGITransport with a
-BatchedEngine subclass whose generate_stream yields the first token immediately, so the
+VLMEngine subclass whose generate_stream yields the first token immediately, so the
 number is framework + gateway overhead only.  Run it once per environment (for example an
 old and a new fastapi lock) and compare with ``compare``; arms must alternate in batches.
 
@@ -43,28 +43,32 @@ async def measure(n, warmup=10):
     import httpx
     import starlette
 
-    from yunshu_engine.batched_engine import BatchedEngine, GenerationOutput
+    from yunshu_engine.request import RequestOutput
+    from yunshu_engine.vlm_engine import VLMEngine
     from yunshu_gateway.engine import set_engine
     from yunshu_gateway.main import create_app
 
-    class Fast(BatchedEngine):
-        async def stream_chat(self, *a, **k):
-            yield GenerationOutput(
-                new_text="hi", text="hi", prompt_tokens=3, completion_tokens=1
+    class Fast(VLMEngine):
+        async def generate_stream(self, *a, **k):
+            yield RequestOutput(
+                request_id="probe",
+                new_text="hi",
+                output_text="hi",
+                prompt_tokens=3,
+                completion_tokens=1,
             )
-            yield GenerationOutput(
+            yield RequestOutput(
+                request_id="probe",
                 new_text="!",
-                text="hi!",
+                output_text="hi!",
                 prompt_tokens=3,
                 completion_tokens=2,
                 finished=True,
                 finish_reason="stop",
             )
 
-    engine = Fast()
+    engine = Fast("test-model")
     engine._model = object()
-    engine._loaded = True
-    engine.model_name = "test-model"
     engine._running = True
     set_engine(engine)
     app = create_app()

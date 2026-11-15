@@ -9,9 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from yunshu_engine.batched_engine import BatchedEngine
 from yunshu_engine.vlm_engine import VLMEngine
-from yunshu_gateway.routers.completions import _raw_prompt_kwargs
 
 
 class _FakeTok:
@@ -72,10 +70,3 @@ def test_raw_prompt_text_is_none_without_flag():
     msgs = [{"role": "user", "content": "hi"}]
     assert VLMEngine._raw_prompt_text(msgs, {}) is None
     assert VLMEngine._raw_prompt_text(msgs, {"raw_prompt": True}) == "hi"
-
-
-def test_router_sends_raw_flag_only_to_templating_engines():
-    vlm = VLMEngine.__new__(VLMEngine)
-    text = BatchedEngine.__new__(BatchedEngine)
-    assert _raw_prompt_kwargs(vlm) == {"raw_prompt": True}
-    assert _raw_prompt_kwargs(text) == {}

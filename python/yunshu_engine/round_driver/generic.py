@@ -23,6 +23,7 @@ values in and out around the upstream call.
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, cast
@@ -100,6 +101,18 @@ class RowState:
         self.rope_deltas: mx.array | None = None  # the decode kwarg (after the prompt)
 
 
+def row_adapter(lm: Any, row: Any):
+    """The scope of one model call of ``row``: its LoRA adapter selected (``lora.RowLoRABank.use``), the base
+    model for a row without one."""
+    adapter = getattr(getattr(row, "req", None), "adapter", None)
+    bank = getattr(lm, "row_adapters", None)
+    if bank is None:
+        if adapter:
+            raise ValueError("this model has no LoRA adapter bank")
+        return contextlib.nullcontext()
+    return bank.use(adapter)
+
+
 def _call(lm: Any, row: Any, *args, **kwargs):
     """The upstream call with this row's model state swapped in and saved back after."""
     state: RowState = row.state
@@ -107,7 +120,8 @@ def _call(lm: Any, row: Any, *args, **kwargs):
         if hasattr(lm, name):
             setattr(lm, name, state.saved.get(name))
     try:
-        return lm(*args, **kwargs)
+        with row_adapter(lm, row):
+            return lm(*args, **kwargs)
     finally:
         for name in STATE_ATTRS:
             if hasattr(lm, name):
@@ -332,6 +346,10 @@ def cache_arrays(cache: list) -> list:
     for c in cache:
         if getattr(c, "keys", None) is not None:
             out += [c.keys, c.values]
+            if getattr(c, "k_scales", None) is not None:
+                out += [c.k_scales, c.v_scales]
+            if getattr(c, "k_biases", None) is not None:
+                out += [c.k_biases, c.v_biases]
         elif getattr(c, "caches", None) is not None:
             out += cache_arrays(list(c.caches))
         else:
@@ -355,6 +373,10 @@ def _trimmable(cache: Any, extra: int) -> bool:
     return off + extra <= int(size)
 
 
+# "auto" and "q2" / "q3" / "q4" are the lossy YUNSHU_KV_QUANT_BITS options (kernels/quant_kv.py); only this layer carries them
+KV_FORMATS = ("bf16", "int8", "auto", "q2", "q3", "q4")
+
+
 class GenericBatch(DecodeSet):
     """The decoding rows of a generic target. Each row decodes on its own cache, one upstream call per
     row per step: exactly the call a lone request makes, so a row's output does not depend on which
@@ -372,10 +394,8 @@ class GenericBatch(DecodeSet):
     ``row.cache`` is always the row's own cache; ``restore`` has nothing to cut out."""
 
     def __init__(self, language_model: Any, kv_format: str = "bf16"):
-        if kv_format != "bf16":
-            raise ValueError(
-                f"YUNSHU_KV_PRECISION={kv_format} is not available for this model on the round driver"
-            )
+        if kv_format not in KV_FORMATS:
+            raise ValueError(f"generic round driver: unknown KV format {kv_format!r}")
         self.lm = language_model
         self.kv_format = kv_format
         self.rows: list = []
@@ -396,6 +416,38 @@ class GenericBatch(DecodeSet):
     def _row_arrays(self, row: Any) -> list:
         return cache_arrays(row.cache)
 
+    def join(self, rows: list) -> None:
+        """Admit prefilled rows. With int8 KV each row's plain full-attention KV layers are quantized once here
+        (``DequantKVCache``); sliding-window and recurrent layers keep their own caches. ``auto`` / ``qN`` quantize
+        a row's KV to N bits (``QuantRowCache``; ``auto``: 8-bit once the row's KV reaches 2 GiB), flagging the row
+        ``kv_quantized`` so its reply cache is never stored."""
+        if self.kv_format in ("auto", "q2", "q3", "q4"):
+            from mlx_vlm.models.cache import KVCache
+
+            from ..kernels.quant_kv import QuantRowCache, row_bits
+
+            for row in rows:
+                req = getattr(row, "req", None)
+                tokens = int(row.n) + int(getattr(req, "max_tokens", 0) or 0)
+                bits = row_bits(self.kv_format, row.cache, tokens)
+                if bits is not None:
+                    row.cache = [
+                        QuantRowCache.from_kv(c, bits) if type(c) is KVCache else c
+                        for c in row.cache
+                    ]
+                    row.kv_quantized = True
+        elif self.kv_format == "int8":
+            from mlx_vlm.models.cache import KVCache
+
+            from ..kernels.int8_kv import DequantKVCache
+
+            for row in rows:
+                row.cache = [
+                    DequantKVCache.from_kv(c) if type(c) is KVCache else c
+                    for c in row.cache
+                ]
+        super().join(rows)
+
     def forward(self, lens: list[int], tokens: mx.array) -> mx.array:
         """One upstream call per row over its decode window; logits in row/window order."""
         if len(lens) != len(self.rows) or any(int(n) < 1 for n in lens):
@@ -413,17 +465,19 @@ class GenericBatch(DecodeSet):
             if row.state.rope_deltas is not None:
                 kwargs["rope_deltas"] = row.state.rope_deltas
             if hidden:
-                out = self.lm(
-                    tokens[None, at : at + n],
-                    cache=row.cache,
-                    return_hidden=True,
-                    **kwargs,
-                )
+                with row_adapter(self.lm, row):
+                    out = self.lm(
+                        tokens[None, at : at + n],
+                        cache=row.cache,
+                        return_hidden=True,
+                        **kwargs,
+                    )
                 sink = getattr(out, "hidden_states", None)
                 if sink:
                     self.hidden = self.lm.speculative_draft_hidden(sink[-1])
             else:
-                out = self.lm(tokens[None, at : at + n], cache=row.cache, **kwargs)
+                with row_adapter(self.lm, row):
+                    out = self.lm(tokens[None, at : at + n], cache=row.cache, **kwargs)
             logits = _logits_of(out)
             outs.append(logits[:, -1, :] if n == 1 else logits[0, :n])
             at += n

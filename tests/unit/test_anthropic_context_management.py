@@ -106,11 +106,11 @@ def test_endpoint_applies_edits_and_reports(server):  # noqa: F811
 
 
 def test_endpoint_stream_reports_in_message_delta(server):  # noqa: F811
-    from yunshu_engine.batched_engine import GenerationOutput
+    from tests.unit.engine_stub import chunk
     from yunshu_gateway.engine import get_engine
 
     async def _stream(*args, **kwargs):
-        yield GenerationOutput(
+        yield chunk(
             text="ok",
             new_text="ok",
             prompt_tokens=1,
@@ -119,7 +119,7 @@ def test_endpoint_stream_reports_in_message_delta(server):  # noqa: F811
             finish_reason="stop",
         )
 
-    get_engine().stream_chat = _stream
+    get_engine().generate_stream = _stream
     client, _ = server
     r = client.post("/v1/messages", json=_body(stream=True))
     assert r.status_code == 200, r.text
@@ -220,11 +220,11 @@ def test_compaction_pause_returns_only_the_block(server, summarizer):  # noqa: F
 
 
 def test_compaction_stream_shifts_block_indexes(server, summarizer):  # noqa: F811
-    from yunshu_engine.batched_engine import GenerationOutput
+    from tests.unit.engine_stub import chunk
     from yunshu_gateway.engine import get_engine
 
     async def _stream(*args, **kwargs):
-        yield GenerationOutput(
+        yield chunk(
             text="ok",
             new_text="ok",
             prompt_tokens=1,
@@ -233,7 +233,7 @@ def test_compaction_stream_shifts_block_indexes(server, summarizer):  # noqa: F8
             finish_reason="stop",
         )
 
-    get_engine().stream_chat = _stream
+    get_engine().generate_stream = _stream
     client, _ = server
     r = client.post(
         "/v1/messages",

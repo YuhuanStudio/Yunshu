@@ -139,7 +139,7 @@ async def test_vlm_guard_reuses_exact_counts_without_changing_budget(
             model="i8-test",
             messages=[{"role": "user", "content": "hello"}],
             stream=True,
-            max_tokens=8,
+            max_tokens=250,
         )
         response = await chat._handle_vlm_chat(
             req, [{"role": "user", "content": "hello"}], None

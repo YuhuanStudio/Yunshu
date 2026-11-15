@@ -3,15 +3,11 @@
 
 from __future__ import annotations
 
-from unittest.mock import patch
-
 import pytest
 from pydantic import ValidationError
 
 from yunshu_engine import output_limits as ol
 from yunshu_engine import settings
-from yunshu_engine.memory_guard import MemoryGuard
-from yunshu_engine.memory_monitor import MemoryInfo, MemoryMonitor
 from yunshu_gateway import token_budget
 from yunshu_gateway.routers.anthropic import (
     AnthropicMessagesRequest,
@@ -118,56 +114,6 @@ def test_anthropic_max_tokens_is_required():
 
 def test_request_size_default_is_32_mib():
     assert settings.get("YUNSHU_MAX_REQUEST_SIZE") == 32 * 1024 * 1024
-
-
-# ── memory admission: long outputs are granted what fits, not a fixed 32K ──
-
-
-def _guard(available: int, **arch) -> MemoryGuard:
-    with patch("python.yunshu_engine.memory_monitor.HAS_MLX_METAL", False):
-        mon = MemoryMonitor()
-    mon.set_model_info(
-        num_layers=arch.get("layers", 16),
-        num_kv_heads=4,
-        head_dim=256,
-        num_attention_heads=24,
-    )
-    info = MemoryInfo(
-        total_bytes=available * 2,
-        active_bytes=available,
-        peak_bytes=available,
-        cache_bytes=0,
-        available_bytes=available,
-        utilization_pct=50.0,
-    )
-    mon.get_memory_info = lambda: info  # type: ignore[method-assign]
-    return MemoryGuard(memory_monitor=mon)
-
-
-def test_memory_model_has_no_fixed_32k_cap():
-    # 16 full-attention layers x 4 kv heads x 256 x 2 (k,v) x 2 bytes = 64 KiB / token
-    g = _guard(available=64 * 1024**3)
-    fit = g.get_recommended_max_tokens(1000)
-    assert fit > 32768
-    granted, _ = g.admit(1000, 262144)
-    assert granted == min(fit, 262144)
-
-
-def test_admit_grants_what_fits_and_refuses_an_unfit_prompt():
-    g = _guard(available=2 * 1024**3)
-    fit = g.get_recommended_max_tokens(1000)
-    assert 0 < fit < 262144
-    granted, reason = g.admit(1000, 262144)
-    assert granted == fit and "granted" in reason
-    ok, _ = g.admit(1000, 10)
-    assert ok == 10  # fits as asked
-    refused, why = _guard(available=4096).admit(100_000, 10)
-    assert refused == 0 and "does not fit" in why
-
-
-def test_longer_prompt_leaves_fewer_output_tokens():
-    g = _guard(available=16 * 1024**3)
-    assert g.admit(1000, 262144)[0] > g.admit(20_000, 262144)[0] > 0
 
 
 def test_sampling_mode_follows_effort_none_and_absent_anthropic_thinking():

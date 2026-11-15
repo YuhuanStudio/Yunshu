@@ -1362,21 +1362,6 @@
     },
     {
       "kind": "inspired",
-      "path": "python/yunshu_engine/prefill_progress.py",
-      "repo": "https://github.com/jundot/omlx",
-      "clone": "reference/omlx",
-      "upstream_paths": [
-        "omlx/prefill_progress.py"
-      ],
-      "commit": "deb9f00a",
-      "license": "Apache-2.0",
-      "why": "per-request prefill progress tracker",
-      "reviewed_commit": "0b07e88ea507d0037264c0931467dd6b44d1384c",
-      "reviewed_date": "2026-10-09",
-      "review_reason": "Reviewed upstream subjects: feat(server): stream prefill progress with return_progress (#4362). Candidates logged for the backlog, not ported in this sync: ce70139b Q8 GS64 W8A8 prefill projections on M5 (activation quantization is lossy, would be a user option), batched concurrent prefill 4c4e290c. Scheduler/web-UI/memory-guard changes target a different serving design."
-    },
-    {
-      "kind": "inspired",
       "path": "python/yunshu_kv/mlx_cache.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
@@ -1386,21 +1371,6 @@
       "commit": "deb9f00a",
       "license": "Apache-2.0",
       "why": "per cache-type slicing and assembly of MLX caches"
-    },
-    {
-      "kind": "inspired",
-      "path": "python/yunshu_engine/spec_draft_verifier.py",
-      "repo": "https://github.com/ml-explore/mlx-lm",
-      "clone": "reference/mlx-lm",
-      "upstream_paths": [
-        "mlx_lm/generate.py"
-      ],
-      "commit": "e5dd6100",
-      "license": "MIT",
-      "why": "speculative verification that re-includes the last token (speculative_generate_step)",
-      "reviewed_commit": "5cfec4cb39deba54210b3ff4d86f2337c7bc10b5",
-      "reviewed_date": "2026-10-04",
-      "review_reason": "Legacy generic verifier inspiration retained. Installed mlx-lm provides relevant stop-sequence/cache/sampler fixes; 27B uses the mlx-vlm lane and request-local state machine."
     },
     {
       "kind": "inspired",
@@ -1428,21 +1398,6 @@
       "reviewed_commit": "80e7fdec7e8641c8f81b01ece2d7cc256348b76f",
       "reviewed_date": "2026-10-04",
       "review_reason": "History contains 9a75b07 but the prompt_warmup.py blob at the copied base and current origin/main is identical. No source delta to port; retain local independent prompt warmup and admission behavior."
-    },
-    {
-      "kind": "inspired",
-      "path": "python/yunshu_engine/batched_engine.py",
-      "repo": "https://github.com/ml-explore/mlx-lm",
-      "clone": "reference/mlx-lm",
-      "upstream_paths": [
-        "mlx_lm/sample_utils.py"
-      ],
-      "commit": "e5dd6100",
-      "license": "MIT",
-      "why": "sampler order top_p, min_p, XTC, top_k and penalty semantics",
-      "reviewed_commit": "5cfec4cb39deba54210b3ff4d86f2337c7bc10b5",
-      "reviewed_date": "2026-10-04",
-      "review_reason": "Installed mlx-lm 0.32.0 supplies sampler fixes; local batched engine is legacy opt-in and its request-local sampler remains authoritative. No new batching default."
     },
     {
       "kind": "inspired",

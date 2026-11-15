@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from yunshu_engine.batched_engine import BatchedEngine
+from tests.unit.engine_stub import loaded_engine
 
 
 class TestMCPProtocol:
@@ -13,11 +13,7 @@ class TestMCPProtocol:
     def _setup(self):
         from yunshu_gateway.engine import set_engine
 
-        self._engine = BatchedEngine()
-        self._engine._model = object()
-        self._engine._loaded = True
-        self._engine.model_name = "test-model"
-        self._engine._running = True
+        self._engine = loaded_engine("test-model")
         set_engine(self._engine)
 
     def test_initialize(self):
@@ -227,11 +223,7 @@ class TestPrometheusMetrics:
     def _setup(self):
         from yunshu_gateway.engine import set_engine
 
-        self._engine = BatchedEngine()
-        self._engine._model = object()
-        self._engine._loaded = True
-        self._engine.model_name = "test-model"
-        self._engine._running = True
+        self._engine = loaded_engine("test-model")
         set_engine(self._engine)
 
     def test_metrics_endpoint(self):

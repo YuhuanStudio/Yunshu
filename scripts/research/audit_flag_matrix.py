@@ -63,9 +63,7 @@ def ensure_tiny_mtp(src=TINY_SRC, dst=TINY):
     return dst
 
 
-TEXT = Path("/Volumes/P5Plus/models/Qwen2.5-3B-Instruct-bf16")
-TEXT_DRAFT = Path("/Volumes/P5Plus/models/Qwen2.5-3B-Instruct-4bit")
-AREAS = ("tree", "tools", "external")
+AREAS = ("tree", "tools")
 
 
 def drafter_for(checkpoint):
@@ -473,48 +471,6 @@ def serving_arm(args, area, arm, rep, prepared, captured, drafter=None):
     return rows
 
 
-def subprocess_arm(args, area, arm, rep, context=None):
-    name = f"{area}-r{rep}-{arm}" + (f"-ctx{context}" if context else "")
-    path = args.out.parent / (name + ".jsonl")
-    if area == "external":
-        command = [
-            sys.executable,
-            str(ROOT / "scripts/research/audit_external_draft.py"),
-            "--target",
-            str(TEXT),
-            "--draft",
-            str(TEXT_DRAFT),
-            "--out",
-            str(path),
-            "--tokens",
-            "16" if args.smoke else "128",
-        ]
-        if args.smoke:
-            command.append("--smoke")
-        # This subprocess itself performs all three interleaved repetitions.
-    if args.dry_run:
-        command.append("--dry-run")
-    with path.open("w") as output:
-        # External writes its own JSON output. Keep stdout/log separate.
-        log = path.with_suffix(".log") if area == "external" else path
-        if area == "external":
-            with log.open("w") as external_log:
-                rc = subprocess.run(
-                    command, cwd=ROOT, stdout=external_log, stderr=subprocess.STDOUT
-                ).returncode
-        else:
-            rc = subprocess.run(
-                command, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT
-            ).returncode
-    if rc:
-        raise RuntimeError(f"{name} rc={rc}; read {log}")
-    if area == "external":
-        data = json.loads(path.read_text())
-        if not data.get("complete"):
-            raise RuntimeError("external output incomplete")
-        return data["rows"]
-
-
 def summarize(arms):
     """Evidence table only: never interpret a missing/failed cell as a win."""
     summary = {}
@@ -575,7 +531,7 @@ def validate_smoke(receipt, digest, areas):
     from device_evidence import require_same_device
 
     require_same_device([receipt], performance=True)
-    expected = sum(1 if area == "external" else 2 for area in areas)
+    expected = 2 * len(areas)
     summary = receipt.get("summary", {})
     parity_ok = all(
         area not in areas
@@ -663,11 +619,7 @@ def main():
     try:
         for rep in range(reps):
             for area in args.areas:
-                if area == "external" and rep:
-                    continue
                 arms = (0, 1) if rep % 2 == 0 else (1, 0)
-                if area == "external":
-                    arms = (0,)
                 for arm in arms:
                     for ctx in [None]:
                         receipt = {
@@ -678,11 +630,7 @@ def main():
                             "rc": 1,
                         }
                         try:
-                            if area == "external":
-                                receipt["rows"] = subprocess_arm(
-                                    args, area, arm, rep, ctx
-                                )
-                            elif args.dry_run:
+                            if args.dry_run:
                                 receipt["cases"] = (
                                     len(captured) * 2
                                     if area == "tools"

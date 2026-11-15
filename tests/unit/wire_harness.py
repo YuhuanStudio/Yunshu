@@ -1,19 +1,22 @@
 """A scripted engine behind the real routers, for client wire-contract tests (CPU only).
 
-``ScriptedEngine`` is a ``BatchedEngine`` (so every router takes its production batched branch)
-whose generation methods replay a ``Script``: one token per piece, cumulative token counts on
-every streamed output, ``max_tokens`` truncation, user ``stop`` sequences, an optional
-terminal error after N pieces. The same script drives ``chat`` / ``generate`` (non-stream) and
-``stream_chat`` / ``stream_generate`` / ``generate_stream`` (stream), so a dialect that counts
-differently between its stream and non-stream path shows up as a mismatch on identical input.
+``ScriptedEngine`` is a ``VLMEngine`` subclass (the engine class every served model has; the routers
+call ``generate`` / ``generate_stream`` with the chat messages as ``prompt``) whose generation methods
+replay a ``Script``: one token per piece, cumulative token counts on every streamed output,
+``max_tokens`` truncation, user ``stop`` sequences, an optional terminal error after N pieces. The same
+script drives ``generate`` (a dict, as VLMEngine returns) and ``generate_stream`` (``RequestOutput``
+items), so a dialect that counts differently between its stream and non-stream path shows up as a
+mismatch on identical input.
 """
 
 from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
-from yunshu_engine.batched_engine import BatchedEngine, GenerationOutput
+from yunshu_engine.request import RequestOutput
+from yunshu_engine.vlm_engine import VLMEngine
 
 
 @dataclass
@@ -44,26 +47,23 @@ def _piece(p):
     return (p, "normal") if isinstance(p, str) else (p[0], p[1])
 
 
-class ScriptedEngine(BatchedEngine):
+class ScriptedEngine(VLMEngine):
     def validate_forced_tools(self, tools, choice, parallel=True):
         # This engine replays fixtures; it has neither logits nor a real tokenizer.
         # Grammar preflight is tested separately against real tokenizers.
         pass
 
     def __init__(self, script: Script | None = None):
-        super().__init__()
+        super().__init__("scripted")
         self._model = object()
-        self._loaded = True
         self._running = True
         self._tokenizer = _Tok()
-        self.model_name = "scripted"
+        # an adapter bank that knows every id: the routers pass the adapter id through
+        self._lora_manager = SimpleNamespace(is_registered=lambda _id: True)
         self.script = script or Script()
         self.calls: list[dict] = []
         self.cancelled = 0  # streams that saw their cancel event set
         self.stopped_early = 0  # streams abandoned before their last output
-
-    def is_running(self) -> bool:  # noqa: D401
-        return True
 
     # ── shared replay ────────────────────────────────────────────────────────────
     @staticmethod
@@ -132,10 +132,14 @@ class ScriptedEngine(BatchedEngine):
                 if cancel_event is not None and cancel_event.is_set():
                     self.cancelled += 1
                     return
+                # the engine consumes the reasoning tags: they count as tokens, never as text
+                if state == "reasoning" and t in ("<think>", "</think>"):
+                    t = ""
                 acc += t
                 last = n == len(steps) and sc.error_after is None
-                yield GenerationOutput(
-                    text=acc,
+                yield RequestOutput(
+                    request_id="scripted",
+                    output_text=acc,
                     new_text=t,
                     prompt_tokens=sc.prompt_tokens,
                     completion_tokens=ct,
@@ -147,8 +151,9 @@ class ScriptedEngine(BatchedEngine):
                     current_state=state,
                 )
             if sc.error_after is not None:
-                yield GenerationOutput(
-                    text=acc,
+                yield RequestOutput(
+                    request_id="scripted",
+                    output_text=acc,
                     new_text="",
                     prompt_tokens=sc.prompt_tokens,
                     completion_tokens=len(steps),
@@ -157,7 +162,8 @@ class ScriptedEngine(BatchedEngine):
                     error=sc.error,
                 )
             elif not steps:
-                yield GenerationOutput(
+                yield RequestOutput(
+                    request_id="scripted",
                     prompt_tokens=sc.prompt_tokens,
                     finished=True,
                     finish_reason=finish,
@@ -171,45 +177,67 @@ class ScriptedEngine(BatchedEngine):
     async def _whole(self, max_tokens, stop, **kw):
         last = None
         text = ""
+        in_reasoning = False
         async for o in self._stream(max_tokens, stop, **kw):
-            text = o.text
+            # like the engine's non-stream text: reasoning wrapped in <think>..</think>
+            if o.current_state == "reasoning" and not in_reasoning:
+                text += "<think>"
+                in_reasoning = True
+            elif o.current_state != "reasoning" and in_reasoning and o.new_text:
+                text += "</think>"
+                in_reasoning = False
+            text += o.new_text
             last = o
         if last is not None and last.error:
             raise RuntimeError(last.error)
         assert last is not None
-        last.text = text
-        return last
+        return {
+            "text": text,
+            "finish_reason": last.finish_reason,
+            "model": self.model_name,
+            "prompt_tokens": last.prompt_tokens,
+            "completion_tokens": last.completion_tokens,
+            "reasoning_tokens": last.reasoning_tokens,
+            "cached_tokens": last.cached_tokens,
+            "logprobs": None,
+            "prompt_logprobs": None,
+            "stopped_by_stop_sequence": last.stopped_by_stop_sequence,
+        }
 
-    # ── BatchedEngine surface used by the routers ────────────────────────────────
-    async def chat(self, messages, max_tokens=256, stop=None, **kw):
+    # ── VLMEngine surface used by the routers ────────────────────────────────────
+    async def generate(
+        self, prompt=None, messages=None, max_tokens=256, stop=None, **kw
+    ):
+        # The routers hand the chat messages as ``prompt`` or ``messages`` (a list).
+        messages = prompt if isinstance(prompt, list) else messages
         self._record(
-            "chat", {"messages": messages, "max_tokens": max_tokens, "stop": stop, **kw}
+            "generate",
+            {
+                "prompt": prompt,
+                "messages": messages,
+                "max_tokens": max_tokens,
+                "stop": stop,
+                **kw,
+            },
         )
         return await self._whole(max_tokens, stop, messages=messages, **kw)
 
-    async def generate(self, prompt=None, max_tokens=256, stop=None, **kw):
+    async def generate_stream(
+        self, prompt=None, messages=None, max_tokens=256, stop=None, **kw
+    ):
+        messages = prompt if isinstance(prompt, list) else messages
         self._record(
-            "generate", {"prompt": prompt, "max_tokens": max_tokens, "stop": stop, **kw}
-        )
-        return await self._whole(max_tokens, stop, **kw)
-
-    async def stream_chat(self, messages, max_tokens=256, stop=None, **kw):
-        self._record(
-            "stream_chat",
-            {"messages": messages, "max_tokens": max_tokens, "stop": stop, **kw},
+            "generate_stream",
+            {
+                "prompt": prompt,
+                "messages": messages,
+                "max_tokens": max_tokens,
+                "stop": stop,
+                **kw,
+            },
         )
         async for o in self._stream(max_tokens, stop, messages=messages, **kw):
             yield o
-
-    async def stream_generate(self, prompt=None, max_tokens=256, stop=None, **kw):
-        self._record(
-            "stream_generate",
-            {"prompt": prompt, "max_tokens": max_tokens, "stop": stop, **kw},
-        )
-        async for o in self._stream(max_tokens, stop, **kw):
-            yield o
-
-    generate_stream = stream_generate
 
 
 def install(monkeypatch, script: Script | None = None):

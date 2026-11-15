@@ -101,16 +101,6 @@ def mock_engine():
 
 
 @pytest.fixture
-def mock_batched_engine():
-    """A minimal mock BatchedEngine that simulates a loaded+running state."""
-    engine = MagicMock()
-    engine._model_name = "test-model"
-    engine._running = True
-    engine._loaded = True
-    yield engine
-
-
-@pytest.fixture
 def set_engine(mock_engine):
     """Set a mock engine as the global engine, yield it, then clear.
 
@@ -132,18 +122,6 @@ def client(set_engine):
 
     with TestClient(create_app(), raise_server_exceptions=False) as c:
         yield c
-
-
-@pytest.fixture(autouse=True)
-def _isolate_native_tool_context():
-    """Direct router helpers must not leave request context for the next unit test."""
-    from yunshu_engine.batched_engine import _REQUEST_TOOL_USE, _REQUEST_TOOLS
-
-    tools = _REQUEST_TOOLS.set(None)
-    choice = _REQUEST_TOOL_USE.set(None)
-    yield
-    _REQUEST_TOOLS.reset(tools)
-    _REQUEST_TOOL_USE.reset(choice)
 
 
 @pytest.fixture(autouse=True)

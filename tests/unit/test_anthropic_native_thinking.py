@@ -13,21 +13,17 @@ from yunshu_gateway.routers import anthropic as anth
 @pytest.fixture
 def engine(monkeypatch):
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
-    from yunshu_engine.batched_engine import BatchedEngine, GenerationOutput
+    from tests.unit.engine_stub import loaded_engine, result
     from yunshu_gateway.engine import set_engine
 
-    eng = BatchedEngine()
-    eng._model = object()
-    eng._loaded = True
-    eng.model_name = "claude-3"
-    eng._running = True
+    eng = loaded_engine("claude-3")
     set_engine(eng)
     seen: dict = {}
 
     async def fake(*args, **kwargs):
         seen["kwargs"] = kwargs
         seen["args"] = args
-        return GenerationOutput(
+        return result(
             text="ok",
             new_text="ok",
             prompt_tokens=1,
@@ -37,7 +33,6 @@ def engine(monkeypatch):
         )
 
     monkeypatch.setattr(eng, "generate", fake)
-    monkeypatch.setattr(eng, "chat", fake)
     yield seen
     set_engine(None)
     os.environ.pop("YUNSHU_AUTH_DISABLED", None)

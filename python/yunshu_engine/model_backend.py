@@ -1,9 +1,8 @@
 """Backbone-agnostic serving-capability layer (Part 2/3).
 
-Yunshu serves two model families through two engines:
-- ``BatchedEngine`` drives mlx-lm language models (the L4 fast path + continuous
-  batching + 4-tier KV hierarchy).
-- ``VLMEngine`` drives mlx-vlm multimodal models (vision/audio + text).
+Yunshu serves two model families through one engine, ``VLMEngine`` (the round driver):
+- text-only mlx-lm language models (``text_mode``);
+- mlx-vlm multimodal models (vision/audio + text).
 
 The engines are NOT being merged — their decode drivers legitimately differ
 (vision feature caches, mRoPE, mlx_vlm's ``model.language_model`` wrapper). But
@@ -34,7 +33,7 @@ from typing import Any, Protocol, runtime_checkable
 class BackendKind(enum.StrEnum):
     """Which model family a backend serves."""
 
-    LM = "lm"  # mlx-lm language model (BatchedEngine)
+    LM = "lm"  # mlx-lm language model (VLMEngine, text_mode)
     VLM = "vlm"  # mlx-vlm multimodal model (VLMEngine)
 
 
@@ -146,7 +145,7 @@ def derive_capabilities(
 class ModelBackend(Protocol):
     """The interface a serving backend exposes to shared L2–L5 infrastructure.
 
-    Both ``BatchedEngine`` (LM) and ``VLMEngine`` (VLM) satisfy the lifecycle +
+    ``VLMEngine`` (LM and VLM) satisfies the lifecycle +
     generation surface already; this Protocol documents the contract and lets
     shared components type against a backend rather than a concrete engine. It is
     intentionally minimal — the goal is a pluggable middle layer for serving

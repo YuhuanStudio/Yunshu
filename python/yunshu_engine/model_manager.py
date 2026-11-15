@@ -448,7 +448,7 @@ async def instantiate_engine(
     if model_type == ModelType.TTS:
         from .audio_engine import TTSEngine
 
-        engine = TTSEngine(model_path, config)
+        engine: Any = TTSEngine(model_path, config)
         await engine.start()
         return engine
     if model_type == ModelType.ASR:
@@ -497,12 +497,18 @@ async def instantiate_engine(
         engine = OCREngine(model_path, shared_vlm=shared_vlm)
         await engine.start()
         return engine
-    from .batched_engine import BatchedEngine
+    from .round_driver.textlm import text_driver_blockers
 
-    engine = BatchedEngine(
-        model_name=model_path,
-        stream_interval=getattr(config, "stream_interval", 1) if config else 1,
-    )
+    blockers = text_driver_blockers(model_path)
+    if blockers:
+        raise RuntimeError(
+            f"'{model_path}' cannot be served: {'; '.join(blockers)}. Text-only mlx-lm "
+            "checkpoints run on the round driver; this one needs a config.json and a text "
+            "architecture mlx-lm can load."
+        )
+    from .vlm_engine import VLMEngine
+
+    engine = VLMEngine(model_path, config, text_mode=True)
     await engine.start()
     return engine
 

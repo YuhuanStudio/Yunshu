@@ -69,7 +69,7 @@ TECHNIQUES = [
         "GATED",
         "unit-tests",
         ["all LLM"],
-        "Default serving (_generate_fast). Exercised by ~40 verify_* sections.",
+        "Default serving (round driver, text_mode). Exercised by ~40 verify_* sections.",
     ),
     (
         "KV-prefix cache HOT",

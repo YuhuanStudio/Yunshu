@@ -158,17 +158,17 @@ def bench_mlx_lm(model_path: str, prompts: list[dict]) -> dict:
 
 
 def bench_yunshu(model_path: str, prompts: list[dict]) -> dict:
-    """Benchmark Yunshu BatchedEngine.
+    """Benchmark Yunshu VLMEngine.
 
     Must run start/generate/stop inside a single asyncio.run() so that
     EngineCore's _engine_loop task stays alive on the same event loop.
     """
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
     print("  Loading Yunshu engine...")
 
     async def _run():
-        engine = BatchedEngine(model_name=model_path)
+        engine = VLMEngine(model_path, text_mode=True)
         await engine.start()
 
         mem_after_load = mx.get_active_memory()
@@ -193,9 +193,9 @@ def bench_yunshu(model_path: str, prompts: list[dict]) -> dict:
             except Exception:
                 mem_peak = 0
 
-            output = result.text if hasattr(result, "text") else str(result)
+            output = result["text"] if hasattr(result, "text") else str(result)
             output_tokens = (
-                result.completion_tokens if hasattr(result, "completion_tokens") else 0
+                result["completion_tokens"] if hasattr(result, "completion_tokens") else 0
             )
 
             is_correct = check_answer(output, prompt["a"])

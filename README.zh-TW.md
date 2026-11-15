@@ -55,7 +55,7 @@ Yunshu 提供的所有能力，分組列出。每一列連到有範例與限制�
 | 能力 | 內容 |
 |---|---|
 | [無損推測解碼](docs/guides/INFERENCE.md) | DFlash2、MTP 與 prompt-copy 草稿，搭配批次不變 kernel；貪婪輸出與關閉推測時相同 |
-| [文字模型推測](docs/guides/INFERENCE.md) | n-gram / suffix 草稿，用於 mlx-lm 模型與 round driver 的通用層，逐請求（`spec_decode`）或預設（`YUNSHU_NGRAM_DEFAULT`）啟用；Gemma 4 assistant 與 draft LM 草稿需明確開啟（`YUNSHU_GEMMA4_ASSISTANT`、`YUNSHU_DRAFT_MODEL`）；文字引擎的外部草稿仍為實驗（`YUNSHU_SPEC_UNVERIFIED`） |
+| [文字模型推測](docs/guides/INFERENCE.md) | n-gram / suffix 草稿，用於 mlx-lm 模型與 round driver 的通用層，逐請求（`spec_decode`）或預設（`YUNSHU_NGRAM_DEFAULT`）啟用；Gemma 4 assistant 與 draft LM 草稿需明確開啟（`YUNSHU_GEMMA4_ASSISTANT`、`YUNSHU_DRAFT_MODEL`） |
 | [前綴快取（APC）](docs/guides/KV_CACHE_MATRIX.md) | 混合模型的精確 checkpoint，位於 RAM、SSD 與可選儲存層；圖片與音訊鍵 |
 | [結構化輸出](docs/guides/INFERENCE.md) | JSON schema、regex、選項與文法在解碼時強制，含工具參數 |
 | [有損記憶體選項](docs/guides/INFERENCE.md) | int8 KV（`YUNSHU_KV_PRECISION`：僅 packed Qwen3.5 層；`YUNSHU_KV_QUANT_BITS`：僅文字引擎）、壓縮 WARM 層與載入時量化；預設關閉 |
@@ -243,8 +243,8 @@ uv run yunshu serve -m <model>
                                            ▼
                                   engine (one MLX thread)
           ┌────────────────────────────────┴───────────────────────────────┐
-   VLM round driver (every mlx-vlm model)                 text fast path (mlx-lm models)
-   packed rows, per-row sampling                          single-request generate_step
+   VLM round driver (every mlx-vlm model)                 round driver (mlx-lm text models)
+   packed rows, per-row sampling                          packed rows or generic layer
    speculation: DFlash2 / MTP (Qwen3.5 family, Flash-Next)
    prefix cache: RAM ─► SSD ─► optional storage tiers
 ```
@@ -363,7 +363,7 @@ TensorFold 在所有深度的 27B 解碼領先（雲樞 −12 至 −20 %；一�
 |---|---|
 | Qwen3.5 / 3.6 / 3.8 家族（優先調校 Qwen3.8-27B） | Round driver（packed Qwen3.5 layer；Qwen3.8-Flash-Next 用 packed Flash-Next layer），含前綴快取與 MTP / DFlash2 推測解碼 |
 | 其他 mlx-vlm 模型（Gemma、GLM、Qwen-VL、Qwen-Omni…） | 同一個 round driver（通用層：每個解碼中的 row 各自呼叫一次上游模型，因此輸出不受其他請求影響）；除非明確開啟（Gemma 4 assistant 或 draft LM，僅限帶 `spec_decode` 的請求），否則不草稿；模型支援時可輸入圖片、音訊、影片；快取版面允許時使用前綴快取 |
-| 純文字 mlx-lm 模型 | 單請求快速路徑，含約束、工具與 logprobs |
+| 純文字 mlx-lm 模型 | 同一個 round driver（`text_mode`），含約束、工具與 logprobs |
 
 `/v1/models` 會回傳每個模型的資訊卡：上下文長度、輸出上限，以及實際支援哪些輸入與功能。
 

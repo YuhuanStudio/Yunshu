@@ -8,13 +8,11 @@
 2. Chunked prefill progress reporting ()
    - RequestOutput.prefill_progress field (processed, total) tuple
    - Scheduler emits synthetic progress outputs during chunked prefill
-   - GenerationOutput.prefill_progress forwarded to gateway
    - SSE comment emission for client-side progress bars
 """
 
 import pytest
 
-from yunshu_engine.batched_engine import GenerationOutput
 from yunshu_engine.request import RequestOutput
 
 # ── Fakes ──
@@ -146,17 +144,6 @@ class TestPrefillProgressField:
         assert output.prefill_progress == (1024, 4096)
         assert output.prefill_progress[0] == 1024
         assert output.prefill_progress[1] == 4096
-
-    def test_generation_output_has_prefill_progress(self):
-        """GenerationOutput should have a prefill_progress field."""
-        output = GenerationOutput()
-        assert hasattr(output, "prefill_progress")
-        assert output.prefill_progress is None
-
-    def test_generation_output_prefill_progress_tuple(self):
-        """GenerationOutput prefill_progress should accept (processed, total)."""
-        output = GenerationOutput(prefill_progress=(2048, 8192))
-        assert output.prefill_progress == (2048, 8192)
 
 
 class TestPrefillProgressSSEFormat:

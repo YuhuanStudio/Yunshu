@@ -24,7 +24,7 @@ MODEL = os.environ.get("YUNSHU_BENCH_MODEL", "./models/Qwen3.5-0.8B-MLX-bf16")
 
 
 def _txt(o):
-    return o["text"] if isinstance(o, dict) else o.text
+    return o["text"] if isinstance(o, dict) else o["text"]
 
 
 def _fr(o):
@@ -43,16 +43,16 @@ async def main() -> int:
     if not os.path.exists(MODEL):
         print("SKIP: model not mounted")
         return 0
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
-    eng = BatchedEngine(model_name=MODEL)
+    eng = VLMEngine(MODEL, text_mode=True)
     await eng.start()
 
     checks: dict[str, bool] = {}
     detail: list[str] = []
     try:
         # ── logprobs ────────────────────────────────────────────────────────
-        o = await eng.chat(
+        o = await eng.generate(
             messages=[
                 {"role": "user", "content": "Reply with exactly one word: hello"}
             ],
@@ -86,7 +86,7 @@ async def main() -> int:
         prompt = [
             {"role": "user", "content": "List the first eight planets, one per line."}
         ]
-        base = await eng.chat(
+        base = await eng.generate(
             messages=prompt, max_tokens=80, temperature=0.0, enable_thinking=False
         )
         base_txt = _txt(base)
@@ -94,7 +94,7 @@ async def main() -> int:
         words = [w.strip(".,") for w in base_txt.split() if len(w.strip(".,")) >= 4]
         stop_word = words[len(words) // 2] if words else None
         if stop_word and stop_word in base_txt:
-            cut = await eng.chat(
+            cut = await eng.generate(
                 messages=prompt,
                 max_tokens=80,
                 temperature=0.0,

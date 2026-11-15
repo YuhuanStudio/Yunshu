@@ -41,6 +41,9 @@ class LayerCaps:
     identity_logits: bool
     per_token_rows: bool
     fn_trace: bool  # Flash-Next span / decode-step telemetry (fn_span log lines)
+    kv_int8: bool = False  # the decode set can hold int8 KV (YUNSHU_KV_PRECISION=int8)
+    # a row may carry its own LoRA adapter (``Request.adapter``): the layer calls the model once per row
+    row_adapters: bool = False
 
 
 @dataclass
@@ -429,10 +432,36 @@ class GenericLayer(_LayerBase):
         return suffix
 
 
+class DenseLayer(GenericLayer):
+    """Dense attention + SwiGLU families with quantized projections (Qwen2.5, Llama; ``dense.supports``): the generic
+    layer's prefill, APC and row state, but the decoding rows run ONE forward on ragged slot KV with row-exact
+    projections (``dense.DenseBatch``) instead of one model call per row."""
+
+    name = "dense"
+    # rows leave their own caches in the slot buffers, so no n-gram windows (they trim a row's own cache)
+    caps = LayerCaps(**caps_view(arch_registry.load("dense").MANIFEST))
+
+    @classmethod
+    def supports(cls, lm: Any) -> bool:
+        from . import dense
+
+        return dense.supports(lm) and dense.rows_exact(lm)
+
+    def decode_set(self, kv_format: str, dflash: Any = None) -> Any:
+        from . import dense
+
+        return dense.DenseBatch(self.lm, kv_format)
+
+
 class LayerRegistry:
     """Layers in selection order: the first whose ``supports`` holds serves the model."""
 
-    layers: tuple[type[Any], ...] = (FlashNextLayer, PackedLayer, GenericLayer)
+    layers: tuple[type[Any], ...] = (
+        FlashNextLayer,
+        PackedLayer,
+        DenseLayer,
+        GenericLayer,
+    )
 
     def select(self, model: Any) -> Any:
         # the driver's own rule for the language model (driver.py: ``model.language_model`` if present)

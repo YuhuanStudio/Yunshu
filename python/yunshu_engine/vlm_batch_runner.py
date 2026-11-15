@@ -72,6 +72,16 @@ def media_token_ids(model) -> set[int]:
     return ids
 
 
+def _record_itl(gap: float) -> None:
+    """One inter-token gap into ServerMetrics (the ITL percentiles the console and /metrics read)."""
+    try:
+        from .server_metrics import get_server_metrics
+
+        get_server_metrics().record_itl(gap)
+    except Exception:
+        logger.debug("ITL recording failed", exc_info=True)
+
+
 @dataclass
 class RunStats:
     prompt_tokens: int = 0
@@ -337,6 +347,22 @@ class LogitBiasProcessor:
         if self._scatter is None:
             return logits
         return logits.at[..., self._scatter[0]].add(self._scatter[1])
+
+
+class CustomLogitsProcessor:
+    """A caller-supplied logits processor in the vLLM convention ``(token_ids: list[int], logits) -> logits``
+    (python API only; the HTTP validators do not accept one). The driver hands its processors the row's whole
+    token context (prompt + generated) as an array, mlx-lm's convention; this adapts it. It reads the token
+    history, so a row that carries one decodes one token per round (never drafts), and it is called once per
+    token with the row's own ``[1, V]`` logits, so solo == concurrent."""
+
+    def __init__(self, fn: Any):
+        if not callable(fn):
+            raise ValueError("logits_processors entries must be callable")
+        self._fn = fn
+
+    def __call__(self, tokens: Any, logits: mx.array) -> mx.array:
+        return cast(mx.array, self._fn([int(t) for t in tokens.tolist()], logits))
 
 
 def build_penalty_processors(
@@ -749,6 +775,7 @@ class VLMBatchRunner:
         guide: Any = None,
         prompt_cache_plan: dict | None = None,
         first_delivery: threading.Event | None = None,
+        adapter: str | None = None,
     ) -> Iterator[int]:
         """Yield generated token ids; ``stats`` is filled in as generation runs.
 
@@ -829,6 +856,7 @@ class VLMBatchRunner:
             ),
             budget=budget,
             first_delivery=first_delivery,
+            adapter=adapter or None,
         )
         job.allow_draft = driver_allow_draft(
             allow_draft,
@@ -1092,6 +1120,16 @@ class VLMBatchRunner:
             if job.prompt_kwargs is not None and job.salt is not None
             else self.apc_semantic_hash or 0
         )
+        if getattr(job, "adapter", None):
+            # K/V computed under an adapter belong to that adapter only
+            import hashlib
+
+            salt = int.from_bytes(
+                hashlib.blake2b(
+                    f"{salt}:lora:{job.adapter}".encode(), digest_size=8
+                ).digest(),
+                "little",
+            )
         if job.cache_plan is not None:
             import hashlib
 
@@ -1186,6 +1224,7 @@ class VLMBatchRunner:
                         if not isinstance(p, Fp32LogitsProcessor)
                     ],
                     prompt_logprobs=job.prompt_logprobs,
+                    adapter=job.adapter,
                     logprobs=job.logprobs,
                     top_logprobs=job.top_logprobs,
                     draft=job.allow_draft,
@@ -1204,6 +1243,8 @@ class VLMBatchRunner:
                 self.apc_manager.release_console_request(job.ids, request_id)
         hit_stages.add("add", time.perf_counter() - t_add)
         hit_stages.mark("add_end")
+        job.stats.latency_marks["apc_start"] = t_add
+        job.stats.latency_marks["apc_end"] = time.perf_counter()
         self._vocab_owner = driver
         # ``t_admit`` stays what ``_admit`` set before the driver looked the prefix up (the cache
         # provenance record and the prefill-speed observation are measured from it)
@@ -1287,6 +1328,8 @@ class VLMBatchRunner:
                 self._cleanup_step(
                     job, "note_cache", lambda job=job: self._note_cache(job)
                 )
+            if not first:
+                _record_itl(now - stats.t_last)
             stats.t_last = now
             stats.generated += 1
             self._emit(job, (int(event.token), event.logprob))
@@ -1480,6 +1523,11 @@ class VLMBatchRunner:
                     "int8 KV",
                     getattr(getattr(job, "driver", None), "kv_format", "bf16")
                     == "int8",
+                ),
+                (
+                    # lossy quantized KV (auto / 2-4 bit) never enters the lossless prefix-cache namespace
+                    "quantized KV",
+                    bool(getattr(row, "kv_quantized", False)),
                 ),
                 (
                     "MTP head row without its head cache",
@@ -1860,7 +1908,24 @@ class VLMBatchRunner:
     def _drive_slice(self, resubmit: bool = True) -> None:
         """One scheduling slice on the MLX thread, timed into ``busy_meter``."""
         with self.busy_meter.span():
+            self._hold_wired_limit()
             self._drive_slice_body(resubmit)
+
+    def _hold_wired_limit(self) -> None:
+        """Large models (> half the working set) generate under the raised wired limit, held until
+        the idle trim (parity row 74: the old fast path's ``_wired_limit_ctx``)."""
+        wanted = getattr(self, "_wired_wanted", None)
+        if wanted is None:
+            from .idle_memory import wired_wanted
+
+            wanted = self._wired_wanted = wired_wanted(self.model)
+        if wanted:
+            from .idle_memory import hold_wired_for_generation
+
+            try:
+                hold_wired_for_generation()
+            except Exception:  # noqa: BLE001
+                logger.debug("wired limit hold failed", exc_info=True)
 
     def _busy_for_decode_store(self) -> bool:
         with self._lock:
@@ -2167,6 +2232,7 @@ class _Job:
     # the client sent the chat history back with its reasoning (True), without any (False); None: no history
     client_echoes_reasoning: bool | None = None
     apc_salt: int | None = None
+    adapter: str | None = None  # LoRA adapter id of the request
     out: queue.Queue = field(default_factory=queue.Queue)
     start: float = 0.0
     abandoned: bool = False

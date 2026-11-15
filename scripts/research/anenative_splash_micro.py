@@ -14,7 +14,6 @@ from pathlib import Path
 import numpy as np
 
 from yunshu_engine.ane import convert
-from yunshu_engine.ane import ffn_program as P
 from yunshu_engine.ane.ffn_split import AneFfn, Layer, QProj
 
 

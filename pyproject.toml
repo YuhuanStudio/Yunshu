@@ -221,15 +221,13 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "SIM"]
 # E501 line-too-long: code prioritizes readability over strict 88-col
 # E402 module-level import not at top: PEP-563 `from __future__` then docstring;
 #      Typer/FastAPI subcommand registration after `typer.Typer()` is constructed
-# E702 multiple statements on one line: vectorized numpy one-liners in
-#      yunshu_engine/batched_engine.py for code locality
+# E702 multiple statements on one line: vectorized numpy one-liners kept together for code locality
 # E741 ambiguous variable name: matrix-math conventions Q/K/V/H/M/N/D
 # N803 invalid-argument-name: matrix-math kwargs (Q=..., K=..., V=...)
 # N806 invalid-variable-name: matrix-math local conventions Q/K/V/H/M/N/D in
-#      attention/GEMM/quant kernels — see python/yunshu_engine/batched_engine.py
+#      attention/GEMM/quant kernels
 # B008 function-call-in-default-arg: mandatory FastAPI DI pattern (Depends/Query/Path/Body/Header/Form/File/Security)
-# B023 function-uses-loop-variable: call-site false positives in
-#      python/yunshu_engine/batched_engine.py — see scheduler.py:1593 etc.
+# B023 function-uses-loop-variable: call-site false positives in the engine modules
 # --- documented intentional style categories ---
 # N801/N802 invalid-class/function-name: camelCase mirrors JSON-schema keywords
 #      (_flatten_allOf, _process_anyOf) + dunder methods defined inside monkey-patch
@@ -283,10 +281,11 @@ xfail_strict = true
 addopts = [
     "-ra",
     "--tb=short",
-    # default per-test cap: unit tests run in well under a second, so 300 s only fires on a hang. thread
-    # (not signal) because a hang inside native MLX/Metal code never returns to the Python signal handler.
+    # default per-test cap: unit tests run in well under a second, so 300 s only fires on a hang. signal, not
+    # thread: the thread method's faulthandler watchdog segfaults MLX prefill tests (test_text_on_driver.py).
+    # A hang inside native MLX code is caught by the m3run stall guard instead.
     "--timeout=300",
-    "--timeout-method=thread",
+    "--timeout-method=signal",
     "--durations=25",
     "--ignore=tests/integration",
 ]

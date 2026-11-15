@@ -336,31 +336,6 @@ def test_malformed_index_is_client_error(client, monkeypatch, tmp_path):
     )
 
 
-def test_fast_path_stage_marks_preserved(monkeypatch):
-    from yunshu_engine.fast_path_stats import FastPathStats
-    from yunshu_gateway import x_yunshu as x
-
-    clock = iter([10.0, 10.05, 10.09, 10.10])
-    monkeypatch.setattr(
-        "yunshu_engine.fast_path_stats.time.perf_counter", lambda: next(clock)
-    )
-    fp = FastPathStats(None, 100)
-    fp.stats.latency_marks.update(
-        engine_admit=10.01, apc_start=10.02, apc_end=10.03, prefill_start=10.04
-    )
-    fp.admit(0, 100)
-    fp.progress(100, 100)
-    fp.token(1)
-    info = x.RequestInfo(
-        "fast", "POST", "/", arrived=10.0, gen=SimpleNamespace(stats=fp.stats)
-    )
-    durations = x.latency_breakdown(info)["durations_ms"]
-    assert durations["engine_queue"] == 10.0
-    assert durations["apc_lookup_restore"] == 10.0
-    assert durations["prefill"] == 50.0
-    assert durations["first_decode"] == 10.0
-
-
 def test_single_engine_acquisition_marks(monkeypatch):
     from yunshu_engine.request_tracker import current_request_info
     from yunshu_gateway import engine as gateway_engine

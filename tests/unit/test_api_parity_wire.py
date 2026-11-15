@@ -421,7 +421,11 @@ def _fwd(name):
         if mode == "background":
             col = "background"
         frag, kw = PROBES[name][col]
-        c, eng = install(mp, Script())
+        # a constrained request's final text is validated against the constraint
+        constrained = name in ("structured_output", "json_object")
+        c, eng = install(
+            mp, Script(pieces=['{"a":', " 3}"]) if constrained else Script()
+        )
         if mode == "background":
             with c:
                 r = c.post(

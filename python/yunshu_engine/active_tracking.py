@@ -3,7 +3,7 @@
 The ModelManager only auto-evicts (LRU / memory-pressure) a model it can PROVE is
 idle — i.e. whose engine exposes a callable ``has_active_requests()`` returning
 False (see model_manager._find_lru_victim + _unload_model_locked's fail-safe).
-LLM/VLM engines have this (BatchedEngine._active_fast_path_count). The media engines
+LLM/VLM engines have this (VLMEngine._active_count). The media engines
 (Image/Video/TTS/ASR/STS/OCR) did NOT, so they were eviction-EXEMPT: under memory
 pressure their idle weights could never be reclaimed (→ MemoryError on the next LLM
 load) and the selector had to skip them to avoid a livelock.

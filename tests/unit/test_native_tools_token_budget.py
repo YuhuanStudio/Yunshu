@@ -11,7 +11,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from yunshu_engine.batched_engine import BatchedEngine
+from tests.unit.engine_stub import loaded_engine
 from yunshu_gateway import streaming
 from yunshu_gateway.routers import anthropic, chat, responses  # noqa: F401
 from yunshu_gateway.token_budget import estimate_tools_tokens
@@ -62,12 +62,7 @@ def engine():
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
     from yunshu_gateway.engine import set_engine
 
-    eng = BatchedEngine()
-    eng._model = object()
-    eng._loaded = True
-    eng.model_name = "claude-test"
-    eng._running = True
-    eng._tokenizer = _Tok()
+    eng = loaded_engine("claude-test", tokenizer=_Tok())
     set_engine(eng)
     yield eng
     set_engine(None)
@@ -125,21 +120,6 @@ def test_responses_guard_counts_tools(engine, seen):
     assert len(seen) == 2 and seen[1] - seen[0] >= 900
 
 
-def test_chat_text_path_guard_counts_native_tools(engine, seen, monkeypatch):
-    # native rendering: the tools stay out of `messages` (the template adds them)
-    monkeypatch.setattr(chat, "_inject_tool_system_prompt", lambda m, *a, **k: m)
-    monkeypatch.setattr(chat, "_native_tools_active", lambda: True)
-    # a window the tool schemas alone (about 900+ tokens) push past the cheap-bound shortcut
-    monkeypatch.setattr(streaming, "get_max_context_window", lambda *a, **k: 1000)
-    base = {
-        "model": "claude-test",
-        "max_tokens": 64,
-        "messages": [{"role": "user", "content": "hi"}],
-    }
-    _client().post("/v1/chat/completions", json={**base, "tools": OPENAI_TOOLS})
-    assert len(seen) == 1 and seen[0] >= 900
-
-
 @pytest.mark.asyncio
 async def test_chat_vlm_path_guard_counts_native_tools(monkeypatch):
     from yunshu_engine.vlm_engine import VLMEngine
@@ -160,7 +140,7 @@ async def test_chat_vlm_path_guard_counts_native_tools(monkeypatch):
             model="m",
             messages=[{"role": "user", "content": "hello"}],
             stream=True,
-            max_tokens=8,
+            max_tokens=99_000,
             tools=tools,
         )
         response = await chat._handle_vlm_chat(

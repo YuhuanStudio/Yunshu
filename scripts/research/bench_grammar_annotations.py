@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 from bench_grammar_compile import captured_schemas
+
 from yunshu_engine import grammar_compile as gc
 from yunshu_engine.grammar_constraint import (
     LlgJsonSchemaConstraint,
@@ -101,6 +102,7 @@ def main():
     if args.repeats < 3:
         ap.error("at least three interleaved repetitions required")
     from transformers import AutoTokenizer
+
     from yunshu_engine.tool_call_grammar import llg_tokenizer
 
     cases, corpus = captured_schemas(args.captures, 6)

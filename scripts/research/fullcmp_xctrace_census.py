@@ -26,7 +26,7 @@ from __future__ import annotations
 import json
 import re
 import xml.etree.ElementTree as ET
-from collections import Counter, defaultdict
+from collections import Counter
 
 # duration classes of one GPU encoder execution, in microseconds: [lo, hi)
 OP_CLASSES = (

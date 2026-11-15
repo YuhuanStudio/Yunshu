@@ -1,5 +1,5 @@
 """``/tokenize`` and ``/apply-template`` render a conversation exactly as generation does, on the text
-path (BatchedEngine) and the VLM path (VLMEngine): the family message adapter (a late system note after a
+path (VLMEngine text_mode) and the VLM path (VLMEngine): the family message adapter (a late system note after a
 tool result stays in place as a ``[System note]`` user turn, token-counter markers are stripped), tool-call
 history and role remaps all apply, so the previewed ids equal the ids the engine actually prefills.
 
@@ -67,25 +67,15 @@ CONVERSATION = [
 def _spy_encode(eng, monkeypatch):
     """Record every prompt the engine encodes for prefill (the encode point of each path)."""
     seen: list[list[int]] = []
-    if type(eng).__name__ == "BatchedEngine":
-        real = eng._encode_prompt
+    prefix = eng._text_prompt_cache.prefix_tokens
+    real = prefix.encode
 
-        def spy(tokenizer, text):
-            ids = real(tokenizer, text)
-            seen.append(list(ids))
-            return ids
+    def spy(tokenizer, text, **kw):
+        ids = real(tokenizer, text, **kw)
+        seen.append(list(ids))
+        return ids
 
-        monkeypatch.setattr(eng, "_encode_prompt", spy)
-    else:
-        prefix = eng._text_prompt_cache.prefix_tokens
-        real = prefix.encode
-
-        def spy(tokenizer, text, **kw):
-            ids = real(tokenizer, text, **kw)
-            seen.append(list(ids))
-            return ids
-
-        monkeypatch.setattr(prefix, "encode", spy)
+    monkeypatch.setattr(prefix, "encode", spy)
     return seen
 
 
@@ -96,9 +86,8 @@ def served(request):
     else:
         model_dir = build_qwen35_dir(session_dir("qwen35"))
     with serve(model_dir) as (client, eng):
-        assert type(eng).__name__ == (
-            "BatchedEngine" if request.param == "text" else "VLMEngine"
-        )
+        assert type(eng).__name__ == "VLMEngine"
+        assert eng._text_mode == (request.param == "text")
         yield client, eng
 
 

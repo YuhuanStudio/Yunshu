@@ -1,4 +1,4 @@
-"""Tests for per-model settings integration with BatchedEngine."""
+"""Tests for per-model settings."""
 
 
 class TestModelSettingsLoadApply:
@@ -59,11 +59,3 @@ class TestModelSettingsLoadApply:
         d = settings.to_dict()
         assert d["max_tokens"] == 2048
         assert d["temperature"] == 0.5
-
-
-class TestBatchedEngineSettingsAccess:
-    def test_settings_none_before_load(self):
-        from yunshu_engine.batched_engine import BatchedEngine
-
-        engine = BatchedEngine(model_name="test")
-        assert engine.get_settings() is None

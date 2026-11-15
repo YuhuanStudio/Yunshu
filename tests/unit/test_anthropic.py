@@ -610,14 +610,10 @@ class TestAnthropicStreamingEvents:
 def _setup_engine():
     """Set up a mock engine for endpoint tests."""
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
-    from yunshu_engine.batched_engine import BatchedEngine
+    from tests.unit.engine_stub import loaded_engine
     from yunshu_gateway.engine import set_engine
 
-    engine = BatchedEngine()
-    engine._model = object()
-    engine._loaded = True
-    engine.model_name = "claude-3"
-    engine._running = True
+    engine = loaded_engine("claude-3")
     set_engine(engine)
     yield engine
     set_engine(None)
@@ -713,7 +709,7 @@ class TestAnthropicEndpoint:
         it, so generation never saw any system prompt. The old inline-reimpl test
         missed it; this drives the real endpoint and captures what the engine got.
         """
-        from yunshu_engine.batched_engine import GenerationOutput
+        from tests.unit.engine_stub import result
 
         captured = {}
 
@@ -721,7 +717,7 @@ class TestAnthropicEndpoint:
             captured["prompt"] = kwargs.get(
                 "messages", kwargs.get("prompt", args[0] if args else None)
             )
-            return GenerationOutput(
+            return result(
                 text="ok",
                 new_text="ok",
                 prompt_tokens=1,
@@ -731,7 +727,6 @@ class TestAnthropicEndpoint:
             )
 
         monkeypatch.setattr(_setup_engine, "generate", _fake_generate)
-        monkeypatch.setattr(_setup_engine, "chat", _fake_generate)
 
         # (a) top-level system field
         client = _client()
@@ -888,7 +883,7 @@ class TestAnthropicStreamingEndpoint:
             return
             yield  # make it a generator
 
-        with patch.object(engine, "stream_chat", _gen):
+        with patch.object(engine, "generate_stream", _gen):
             resp = client.post(
                 "/v1/messages",
                 json={
@@ -1060,19 +1055,19 @@ class TestAnthropicStreamingStopSequence:
     def test_stream_reports_stop_sequence_and_completes(self, _setup_engine):
         """A user stop sequence that the engine already trimmed must still surface as
         stop_reason=stop_sequence, and the stream must run to message_stop."""
-        from yunshu_engine.batched_engine import GenerationOutput
+        from tests.unit.engine_stub import chunk
 
         engine = _setup_engine
 
         async def _gen(*args, **kwargs):
-            yield GenerationOutput(
+            yield chunk(
                 text="1 2 3 4 ",
                 new_text="1 2 3 4 ",
                 prompt_tokens=5,
                 completion_tokens=4,
                 finished=False,
             )
-            yield GenerationOutput(
+            yield chunk(
                 text="1 2 3 4 ",
                 new_text="",
                 prompt_tokens=5,
@@ -1082,7 +1077,7 @@ class TestAnthropicStreamingStopSequence:
                 stopped_by_stop_sequence=True,
             )
 
-        with patch.object(engine, "stream_chat", _gen):
+        with patch.object(engine, "generate_stream", _gen):
             resp = _client().post(
                 "/v1/messages",
                 json={

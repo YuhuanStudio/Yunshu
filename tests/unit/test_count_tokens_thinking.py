@@ -30,16 +30,11 @@ class _Tok:
 @pytest.fixture
 def client():
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
-    from yunshu_engine.batched_engine import BatchedEngine
+    from tests.unit.engine_stub import loaded_engine
     from yunshu_gateway.engine import set_engine
     from yunshu_gateway.main import create_app
 
-    engine = BatchedEngine()
-    engine._model = object()
-    engine._loaded = True
-    engine.model_name = "m"
-    engine._running = True
-    engine._tokenizer = _Tok()
+    engine = loaded_engine("m", tokenizer=_Tok())
     set_engine(engine)
     yield TestClient(create_app(), raise_server_exceptions=False), engine._tokenizer
     set_engine(None)

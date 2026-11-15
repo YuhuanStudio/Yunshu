@@ -5,25 +5,12 @@
   result method reported a successful "wan_native_*" → the router returned HTTP 200 with
   garbage (its 503 guard trips only on "fallback" in method). Tag the method ".._placeholder_
   fallback" when no callable transformer ran; the streaming native path falls back too.
-evict_under_pressure called select_victim WITHOUT exclude=_skipped_indices, so a pinned
-  victim was re-selected every iteration and the loop aborted ALL eviction on the first pin.
 response.output_item.added for a function_call omitted call_id/name/arguments.
 """
 
 from __future__ import annotations
 
 import inspect
-
-
-def test_evict_under_pressure_passes_exclude():
-    from yunshu_engine import kv_prefix_cache
-
-    src = (
-        inspect.getsource(kv_prefix_cache.KVPrefixCache.evict_under_pressure)
-        if hasattr(kv_prefix_cache.KVPrefixCache, "evict_under_pressure")
-        else inspect.getsource(kv_prefix_cache)
-    )
-    assert "exclude=_skipped_indices" in src
 
 
 def test_function_call_item_carries_fields():
@@ -60,7 +47,6 @@ def test_stream_function_call_added_uses_subscript_not_getattr():
     parse_tool_output → list[dict], so getattr(tc, "name", "") returns
     the EMPTY default on a dict, silently re-breaking only on the stream path.
     Guard the real call site against regression to getattr."""
-    import inspect
     import json
 
     from yunshu_gateway.routers import responses as _resp

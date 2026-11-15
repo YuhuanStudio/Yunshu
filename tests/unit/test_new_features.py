@@ -179,7 +179,7 @@ class TestContextWindowValidation:
         """the engine-side context resolver (used by the fast-path
         max_tokens clamp) must read mlx-lm's .args.max_position_embeddings, not
         only the bare max_seq_len the old code checked (dead for Qwen/Llama)."""
-        from yunshu_engine.batched_engine import _resolve_model_max_ctx
+        from yunshu_engine.engine_policy import _resolve_model_max_ctx
 
         class _Args:
             max_position_embeddings = 32768

@@ -6,7 +6,7 @@
 
 There are three distinct ways the major API vendors expose prompt caching. Yunshu
 implements the first two over the serving path's prefix cache: mlx-vlm APC on the
-VLM runner, `KVPrefixCache` on the text fast path — see [KV_CACHE_MATRIX](KV_CACHE_MATRIX.md).
+VLM runner, the same APC on text-only models — see [KV_CACHE_MATRIX](KV_CACHE_MATRIX.md).
 
 | paradigm | vendor | client surface | who decides what's cached |
 |---|---|---|---|
@@ -33,7 +33,7 @@ the response:
 - Handler: `routers/chat.py` (`usage.prompt_tokens_details.cached_tokens`),
   streaming via `streaming.py::format_openai_usage_chunk`, Responses API via
   `routers/responses.py` (`input_tokens_details.cached_tokens`).
-- Source: the engine's `GenerationOutput.cached_tokens` (the active prefix-cache hit).
+- Source: the engine result's `cached_tokens` (the active prefix-cache hit).
 - **Verified live:** call 1 `cached=0`, call 2 (same prefix) `cached=3264/3273`.
 
 ## 2. Anthropic — explicit breakpoint hints
@@ -54,8 +54,7 @@ Response usage splits the prompt into written-vs-read:
 
 - Handler: `routers/anthropic.py` — `_extract_cache_control_hints()` parses the
   breakpoints, passes token positions to the engine
-  (the text fast path stores explicit prefix entries; the VLM runner
-  uses APC checkpoint positions), and builds `cache_creation_input_tokens` /
+  (text-only models and the VLM runner both use APC checkpoint positions), and builds `cache_creation_input_tokens` /
   `cache_read_input_tokens` from the engine's `cached_tokens`.
 - **Verified live:** `cache_read_input_tokens` populated on a repeat with the same
   `cache_control` block.

@@ -19,6 +19,9 @@ MANIFEST: dict[F, Support] = {
     F.LONE_PIPELINING: no("a lone row does not pipeline on this layer"),
     F.IDENTITY_LOGITS: no("the layer returns hidden rows; HC mix + head make logits"),
     F.PER_TOKEN_ROWS: yes(),
+    F.ROW_ADAPTERS: no(
+        "Flash-Next rows share one forward; LoRA is rejected for this layer"
+    ),
     F.FN_TRACE: yes("fn_span log lines"),
 }
 

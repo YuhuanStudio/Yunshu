@@ -49,9 +49,7 @@ from ..streaming import (
     extract_thinking,
     format_openai_chunk,
     format_openai_done,
-    format_openai_non_stream,
     format_openai_usage_chunk,
-    run_with_disconnect_guard,
     validate_context_window,
     validate_prefill_memory,
     with_sse_keepalive,
@@ -201,8 +199,7 @@ def _record_metrics(prompt_tokens: int, completion_tokens: int) -> None:
     """Record token counts to metrics middleware and tracing counters.
 
     Does NOT call ServerMetrics.record_request_complete — the engine
-    already records it (batched_engine.py fast / streaming / engine.py
-    non-batched) with the FULL detail (cached_tokens, prefill/generation durations,
+    already records it (VLMEngine) with the FULL detail (cached_tokens, prefill/generation durations,
     model_id). The old duplicate call here (prompt/completion only, model_id="",
     durations=0) DOUBLED total_requests/prompt/completion in the billing-feeding totals and
     halved cache_efficiency_pct / throughput (doubled tokens, single-counted durations).
@@ -243,7 +240,7 @@ def _apply_lora_adapter(engine, adapter_id: str | None) -> str | None:
     # model and would have no way to know they got the wrong weights). Both paths below
     # raise HTTPException(404) when the adapter isn't registered/acquirable.
     lora_mgr = getattr(engine, "get_lora_manager", lambda: None)()
-    # LoRA concurrency keystone: for engines that self-manage LoRA (BatchedEngine),
+    # LoRA concurrency keystone: for engines that self-manage LoRA (VLMEngine),
     # do NOT acquire/apply here on the event loop — the engine acquires+applies inside its
     # executor closure, serialized with generation, so the model is never mutated off-thread
     # while another request generates. Just validate existence and pass the id through.
@@ -1124,13 +1121,6 @@ def _inject_tool_system_prompt(
     For models without native tool calling, we inject tool descriptions
     into the system message so the model can generate tool calls.
 
-    When ``engine`` is a BatchedEngine whose chat template natively supports a ``tools``
-    variable AND tool_choice is auto/None, the tools are instead handed to the engine for
-    NATIVE rendering (model's own format/special tokens → better adherence + parse rates)
-    via a per-request contextvar, and the generic injection is skipped. Forced tool_choice
-    (none/required/named) and non-BatchedEngine paths keep the injection (which handles
-    those modes).
-
     Supports tool_choice:
     - "auto" (default): model decides whether to call tools
     - "none": tools provided but model must NOT call them
@@ -1138,34 +1128,6 @@ def _inject_tool_system_prompt(
     """
     if not tools:
         return messages
-
-    # Native tool rendering: auto/None, or a forced choice that tool-call grammar
-    # enforces (otherwise the inject path handles forced choices).
-    try:
-        from yunshu_engine.batched_engine import (
-            _REQUEST_TOOL_USE,
-            _REQUEST_TOOLS,
-            BatchedEngine,
-            _template_supports_tools,
-        )
-
-        forced_by_grammar = tool_choice not in (None, "auto", "none")
-        if (
-            (tool_choice in (None, "auto") or forced_by_grammar)
-            and isinstance(engine, BatchedEngine)
-            and _template_supports_tools(getattr(engine, "_tokenizer", None))
-        ):
-            _REQUEST_TOOLS.set([t.model_dump() for t in tools])
-            _REQUEST_TOOL_USE.set(
-                {"tool_choice": tool_choice, "parallel": parallel_tool_calls}
-            )
-            return messages
-        _REQUEST_TOOLS.set(None)  # ensure no stale native tools leak in
-        _REQUEST_TOOL_USE.set(None)
-    except Exception:
-        logger.debug(
-            "native-tool decision failed; using prompt injection", exc_info=True
-        )
 
     # tool_choice="none": inject minimal info so model knows tools exist
     # but is instructed NOT to call them
@@ -1251,17 +1213,6 @@ def _inject_tool_system_prompt(
         messages.insert(0, {"role": "system", "content": tool_prompt})
 
     return messages
-
-
-def _native_tools_active() -> bool:
-    """True when this request's tools go to the chat template natively (the grammar
-    enforces a forced tool_choice; the JSON prefill below is for injected prompts)."""
-    try:
-        from yunshu_engine.batched_engine import _REQUEST_TOOLS
-
-        return bool(_REQUEST_TOOLS.get())
-    except Exception:
-        return False
 
 
 def _tool_choice_prefill(tool_choice: str | ToolChoiceFunction | None) -> str:
@@ -1555,270 +1506,6 @@ def _normalize_finish_reason(reason: str | None) -> str:
     return _INTERNAL_MAP.get(reason, "stop")
 
 
-async def _build_multi_choice(
-    engine,
-    req,
-    messages,
-    completion_id,
-    is_batched,
-    json_schema,
-    cancel_event=None,
-    lora_adapter=None,
-    tool_prefill: str = "",
-):
-    """Build n > 1 completions by running parallel generation calls.
-
-    ``tool_prefill`` is the prefill-forced tool_choice marker that was prepended to
-    the prompt's assistant turn; each choice prepends it back onto its generated text
-    before tool-call parsing (see the n=1 path)."""
-
-    prompt_tok = 0
-    completion_tok = 0
-    reasoning_tok = 0
-    cached_tok = 0
-    choices = []
-
-    async def _gen_one(idx: int):
-        # Init before the branch — only the batched branch assigned it,
-        # so n>1 on a non-batched (legacy) text engine hit UnboundLocalError at the
-        # shared read below → every choice failed → 500. (Mirrors the n=1 path's
-        # _n1_prompt_lp = None init.)
-        _prompt_lp = None
-        if is_batched:
-            result = await engine.chat(
-                messages=messages,
-                max_tokens=req.effective_max_tokens(),
-                temperature=req.temperature,
-                top_p=req.top_p,
-                top_k=req.top_k,
-                min_p=req.min_p,
-                repetition_penalty=req.repetition_penalty,
-                frequency_penalty=req.frequency_penalty,
-                presence_penalty=req.presence_penalty,
-                logit_bias=req.logit_bias,
-                stop=req.stop,
-                seed=_per_choice_seed(req.seed, idx),
-                enable_thinking=req.enable_thinking,
-                json_schema=json_schema,
-                spec_decode=req.spec_decode,
-                thinking_budget=req.thinking_budget,
-                stop_token_ids=req.stop_token_ids,
-                reasoning_effort=req.reasoning_effort,
-                xtc_probability=req.xtc_probability,
-                xtc_threshold=req.xtc_threshold,
-                top_n_sigma=req.top_n_sigma,
-                priority=req.priority,
-                logprobs=req.logprobs,
-                top_logprobs=req.top_logprobs,
-                logits_processors=req.logits_processors,
-                lora_adapter=lora_adapter,
-                cancel_event=cancel_event,
-                timeout_seconds=req.timeout,
-                min_tokens=req.min_tokens,
-                ignore_eos=req.ignore_eos,
-                suppress_tokens=req.suppress_tokens,
-                prompt_logprobs=req.prompt_logprobs,
-            )
-            text = result.text
-            pt = result.prompt_tokens
-            ct = result.completion_tokens
-            fr = _normalize_finish_reason(result.finish_reason)
-            _prompt_lp = getattr(result, "prompt_logprobs", None)
-            lp = _format_logprobs(
-                getattr(result, "logprobs", None),
-                getattr(engine, "_tokenizer", None),
-                req.top_logprobs,
-            )
-        else:
-            state = await engine.generate(
-                prompt=messages,
-                max_tokens=req.effective_max_tokens(),
-                temperature=req.temperature,
-                top_p=req.top_p,
-                top_k=req.top_k,
-                min_p=req.min_p,
-                repetition_penalty=req.repetition_penalty,
-                frequency_penalty=req.frequency_penalty,
-                presence_penalty=req.presence_penalty,
-                logit_bias=req.logit_bias,
-                stop=req.stop,
-                seed=_per_choice_seed(req.seed, idx),
-                enable_thinking=req.enable_thinking,
-                stop_token_ids=req.stop_token_ids,
-                thinking_budget=req.thinking_budget,
-                reasoning_effort=req.reasoning_effort,
-                xtc_probability=req.xtc_probability,
-                xtc_threshold=req.xtc_threshold,
-                top_n_sigma=req.top_n_sigma,
-                spec_decode=req.spec_decode,
-                json_schema=json_schema,
-                priority=req.priority,
-                logprobs=req.logprobs,
-                top_logprobs=req.top_logprobs,
-                logits_processors=req.logits_processors,
-                cancel_event=cancel_event,
-                timeout_seconds=req.timeout,
-                lora_adapter=lora_adapter,
-            )
-            text = state.generated_text
-            pt = state.prompt_token_count
-            ct = state.completion_token_count
-            fr = _normalize_finish_reason(state.finish_reason)
-            lp = _format_logprobs(
-                getattr(state, "logprobs", None),
-                getattr(engine, "_tokenizer", None),
-                req.top_logprobs,
-            )
-        # Stop-sequence overcount correction
-        if req.stop and fr == "stop":
-            for _seq in req.stop:
-                if _seq and _seq in text:
-                    _corrected = text[: text.find(_seq)]
-                    _tok = getattr(engine, "_tokenizer", None)
-                    if _tok:
-                        try:
-                            _cc = len(_tok.encode(_corrected))
-                            if _cc < ct:
-                                ct = _cc
-                        except Exception:
-                            pass
-                    break
-
-        # Prefill-forced tool_choice: prepend the prefilled marker back (see n=1 path)
-        # so the parser sees complete `<tool_call>…` markup.
-        if tool_prefill:
-            text = tool_prefill + text
-
-        thinking_content, regular_content = extract_thinking(text, req.model)
-        cleaned = regular_content.strip()
-
-        tool_calls = []
-        if req.tools:
-            _raw_calls, _content = _parse_tool_calls(
-                regular_content, engine, req.tools, tool_prefill
-            )
-            tool_calls = _enforce_tool_choice(
-                _raw_calls, req.tool_choice, req.parallel_tool_calls, tools=req.tools
-            )
-            # Content without markup whenever any call parsed — a suppressed
-            # wrong-named call's markup must not leak — or a prefill was applied.
-            if _raw_calls or tool_prefill:
-                cleaned = _content.strip()
-            if tool_calls:
-                fr = "tool_calls"
-
-        message = {"role": "assistant", "content": cleaned}
-        if thinking_content:
-            message["reasoning_content"] = thinking_content
-        if tool_calls:
-            from yunshu_engine.tool_arguments import arguments_json
-
-            message["tool_calls"] = [
-                {
-                    "id": _generate_tool_call_id(),
-                    "type": "function",
-                    "function": {
-                        "name": tc["name"],
-                        "arguments": arguments_json(tc.get("arguments", {})),
-                    },
-                }
-                for i, tc in enumerate(tool_calls)
-            ]
-
-        _gen_result = result if is_batched else state
-        # Both branches always execute exactly one, so result or state is always
-        # set. However, the ternary reads from the *closure* scope which is
-        # safe here — the if/else branches are guaranteed to execute.
-        _rt = (
-            getattr(_gen_result, "reasoning_tokens", 0)
-            if _gen_result is not None
-            else 0
-        )
-        # Reconcile the reasoning_tokens detail with the extracted reasoning: when
-        # the message carries reasoning_content but the engine's reasoning parser
-        # didn't count it (model-specific format mismatch, e.g. a model that
-        # doesn't natively emit <think>), derive the count from the thinking text
-        # so usage matches the message. Capped at ct — reasoning is a subset of
-        # the generated tokens, never an addend. Mirrors responses.py.
-        if thinking_content and _rt == 0:
-            _tok = getattr(engine, "_tokenizer", None)
-            if _tok is not None:
-                try:
-                    _rt = min(len(_tok.encode(thinking_content)), ct)
-                except Exception:
-                    _rt = 0
-        _ct_cached = (
-            getattr(_gen_result, "cached_tokens", 0) if _gen_result is not None else 0
-        )
-        choice = {"index": idx, "message": message, "finish_reason": fr}
-        if lp:
-            choice["logprobs"] = lp
-        if _prompt_lp is not None:  # prompt_logprobs (eval/perplexity)
-            choice["prompt_logprobs"] = _prompt_lp
-        return idx, pt, ct, _rt, _ct_cached, choice
-
-    # Run n>1 choices SEQUENTIALLY, not concurrently.
-    # The MLX executor is single-threaded (max_workers=1), so concurrent
-    # asyncio.gather just queues them anyway — but the interleaving corrupts
-    # the model's KV cache state between choices, causing "Either input_embeddings
-    # or prompt must be provided" errors and empty text on choice[1+].
-    results = []
-    for _i in range(req.n):
-        try:
-            results.append(await _gen_one(_i))
-        except Exception as exc:
-            # fix: was `except BaseException` which swallowed
-            # CancelledError → client disconnect kept generating tokens.
-            results.append(exc)
-
-    errors = []
-    for i, r in enumerate(results):
-        if isinstance(r, BaseException):
-            errors.append((i, r))
-            logger.error(f"choice {i} failed: {r}", exc_info=r)
-            continue
-        idx, pt, ct, _rt, _ct_cached, choice = r
-        choices.append(choice)
-        prompt_tok = max(prompt_tok, pt)
-        completion_tok += ct
-        reasoning_tok += _rt
-        cached_tok = max(cached_tok, _ct_cached)
-
-    if not choices and errors:
-        first_exc = errors[0][1]
-        if isinstance(first_exc, MemoryError):
-            return JSONResponse(
-                status_code=507,
-                content={
-                    "error": {"message": "Out of GPU memory", "type": "memory_error"}
-                },
-            )
-        return JSONResponse(status_code=500, content=server_error_body())
-
-    # Record metrics once for the entire n>1 request (not per-choice)
-    if prompt_tok > 0 or completion_tok > 0 or reasoning_tok > 0:
-        _record_metrics(
-            prompt_tok, completion_tok
-        )  # completion_tok already incl. reasoning
-
-    # completion_tok (engine n_tok) already includes reasoning tokens; reasoning_tok is
-    # the detail subset, not an addend.
-    usage: dict[str, Any] = openai_usage(
-        prompt_tok, completion_tok, reasoning_tok, cached_tok
-    )
-
-    return JSONResponse(
-        {
-            "id": completion_id,
-            "object": "chat.completion",
-            "created": int(time.time()),
-            "model": req.model,
-            "choices": sorted(choices, key=lambda c: c["index"]),
-            "usage": usage,
-        }
-    )
-
-
 # ── Endpoints ──
 
 
@@ -1991,36 +1678,28 @@ async def _create_chat_completion(req: ChatCompletionRequest, request: Request):
     manager = get_model_manager()
     if manager is not None:
         entry = manager.get_entry(req.model)
-        if entry is not None and entry.model_type.name == "VLM":
+        if entry is not None and entry.model_type.name in ("VLM", "LLM"):
             json_schema = _parse_response_format(req.response_format, req.grammar)
             return await _handle_vlm_chat(
                 req, messages, request, json_schema=json_schema
             )
 
-    # Single-model mode (no manager): a globally-set VLMEngine — e.g. a VLM/omni
-    # served via YUNSHU_MODEL — also routes through the VLM handler, even for a
-    # text-only request (the standard LLM path's legacy non-batched branch expects
-    # a state object, not VLMEngine's dict). _handle_vlm_chat resolves the global.
+    # Single-model mode (no manager): the global VLMEngine (a VLM/omni or a text-only model on
+    # the round driver) is served by the same handler. _handle_vlm_chat resolves the global.
     from yunshu_engine.vlm_engine import VLMEngine as _VLMEngine
 
     if isinstance(get_engine(), _VLMEngine):
-        json_schema = _parse_response_format(req.response_format, req.grammar)
-        return await _handle_vlm_chat(req, messages, request, json_schema=json_schema)
-
-    # Standard LLM chat
-    engine = get_engine()
-
-    # Single-model mode (no manager): the global engine IS the only model, so
-    # serve it for ANY requested name — matching Ollama / LM Studio / llama.cpp,
-    # and the quickstart's `model="local"`. Requiring the exact model id here
-    # 404'd every copy-pasted request that didn't echo the on-disk path.
-    if manager is None:
-        if engine is None or not engine.is_loaded:
+        if not get_engine().is_loaded:
             raise HTTPException(
                 status_code=503, detail="No model loaded (set YUNSHU_MODEL)"
             )
-    # Multi-model mode: resolve the requested model through the manager.
-    elif (
+        json_schema = _parse_response_format(req.response_format, req.grammar)
+        return await _handle_vlm_chat(req, messages, request, json_schema=json_schema)
+
+    # Text-only models run on the round driver inside VLMEngine, like every other chat model;
+    # the one chat handler serves them. Anything that is not such an engine has no chat interface.
+    engine = get_engine()
+    if manager is not None and (
         engine is None or not engine.is_loaded or not engine.resolve_model_id(req.model)
     ):
         from ..engine import get_engine_for_model
@@ -2031,470 +1710,21 @@ async def _create_chat_completion(req: ChatCompletionRequest, request: Request):
             raise HTTPException(
                 status_code=404, detail=f"Model '{req.model}' not found"
             ) from None
+    elif engine is None or not engine.is_loaded:
+        raise HTTPException(
+            status_code=503, detail="No model loaded (set YUNSHU_MODEL)"
+        )
 
     from ..model_guards import reject_embedding_only
 
     reject_embedding_only(engine, req.model)
-    from ..model_guards import validate_forced_tools
-
-    validate_forced_tools(engine, req.tools, req.tool_choice, req.parallel_tool_calls)
-
-    # Engines without a chat interface (OCR, ASR, TTS, image/video generation,
-    # embeddings) get a clear 400 instead of an AttributeError mid-stream.
-    if not any(
-        hasattr(engine, m)
-        for m in ("generate_stream", "stream_chat", "chat", "generate")
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"Model '{req.model}' is served by {type(engine).__name__}, which has "
-                "no chat interface; use its dedicated endpoint (e.g. /v1/ocr for OCR)."
-            ),
-        )
-
-    # Inject tool definitions if provided
-    if req.tools:
-        messages = _inject_tool_system_prompt(
-            messages, req.tools, req.tool_choice, req.parallel_tool_calls, engine=engine
-        )
-
-    # Parse response_format for structured output (JSON schema)
-    json_schema = _parse_response_format(req.response_format, req.grammar)
-
-    # Context window validation ()
-    # Estimate prompt tokens for validation before generation
-    try:
-        tokenizer = getattr(engine, "_tokenizer", None)
-        if tokenizer is not None:
-            from yunshu_control.token_counter import IMAGE_TOKEN_ESTIMATE
-
-            from ..streaming import get_max_context_window, get_max_prefill_tokens
-
-            # Cheap char-based UPPER bound first: a BPE token is always ≥1 char, so
-            # token_count ≤ char_count. Encoding the full prompt with the real tokenizer
-            # runs synchronously on the event loop and inflates TTFT (and scales with
-            # prompt length), so only pay for the exact count when the cheap upper bound
-            # is actually near a limit. The vast majority of prompts sit far below the
-            # context window and are provably safe without any encode.
-            # Bytes, not characters: a byte-fallback / byte-level tokenizer can spend several
-            # tokens on one non-ASCII character, but never more tokens than UTF-8 bytes.
-            char_upper = 0
-            image_count = 0
-            for m in messages:
-                content = m.get("content", "")
-                if isinstance(content, str):
-                    char_upper += len(content.encode("utf-8", "ignore"))
-                elif isinstance(content, list):
-                    for block in content:
-                        if isinstance(block, dict):
-                            if block.get("type") == "text":
-                                char_upper += len(
-                                    str(block.get("text", "")).encode("utf-8", "ignore")
-                                )
-                            elif block.get("type") in (
-                                "image_url",
-                                "image",
-                                "image_data",
-                            ):
-                                image_count += 1
-            char_upper += image_count * IMAGE_TOKEN_ESTIMATE
-            # tools a native chat template renders itself are not in `messages`
-            _tools_tok = 0
-            if req.tools and _native_tools_active():
-                from ..token_budget import estimate_tools_tokens
-
-                _tools_tok = estimate_tools_tokens(req.tools)
-                char_upper += (
-                    _tools_tok  # already tokens: not scaled into the bound's unit
-                )
-            _max_ctx = get_max_context_window(req.model, engine) or 0
-            _cap = get_max_prefill_tokens()
-            # Provably safe if the upper bound clears both limits with 10% headroom
-            # (covers chat-template framing tokens the char count doesn't see).
-            _ctx_safe = (_max_ctx == 0) or (
-                char_upper + (req.effective_max_tokens() or 0) < _max_ctx * 0.9
-            )
-            _cap_safe = char_upper < _cap * 0.9
-            if (
-                not _ctx_safe
-                and _cap_safe
-                and _max_ctx
-                and char_upper < _max_ctx * 0.9
-                and req.max_tokens_source() != SOURCE_REQUEST
-                and _max_ctx - char_upper
-                >= min(req.effective_max_tokens() or 0, _BOUND_CLAMP_MIN_ROOM)
-            ):
-                # No max_tokens from the client: the default is the model limit (as large as
-                # the window), so `char_upper + max_tokens` can never clear it and every such
-                # request paid a full encode. The prompt provably fits (tokens <= bytes), and
-                # the room it leaves is at least ctx - char_upper: clamp the default to that
-                # instead of encoding (a request's own max_tokens keeps the exact path). The
-                # bound over-states the prompt, so this is only taken while it still leaves a
-                # generous answer (_BOUND_CLAMP_MIN_ROOM); otherwise the exact count below
-                # decides, and a clamp from the bound says so (`prompt_tokens_basis`).
-                _apply_token_budget(req, char_upper, engine, basis="upper_bound")
-            elif not (_ctx_safe and _cap_safe):
-                # Near a limit — compute the precise count and enforce both guards.
-                # count_message_tokens already adds IMAGE_TOKEN_ESTIMATE
-                # per image block, so the old `+= image_count * IMAGE_TOKEN_ESTIMATE`
-                # here double-counted images — a multi-image prompt just under the
-                # window could be spuriously rejected. (The VLM sibling at ~1775
-                # already does this correctly.)
-                from ..token_budget import count_prompt_tokens_async
-
-                est_tokens = (
-                    await count_prompt_tokens_async(messages, tokenizer) + _tools_tok
-                )
-                validate_context_window(est_tokens, req.model, engine)
-                # Reject huge under-window prompts that would OOM-crash the prefill
-                # (uncatchable process death) before we attempt them.
-                validate_prefill_memory(est_tokens)
-                _apply_token_budget(req, est_tokens, engine)
-    except HTTPException:
-        raise
-    except Exception:
-        logger.debug("context window validation failed", exc_info=True)
-
-    # Check if this is a BatchedEngine ()
-    from yunshu_engine.batched_engine import BatchedEngine
-
-    is_batched = isinstance(engine, BatchedEngine)
-
-    # Prefill-forced tool_choice: for "required" / named-forced choices, prefill the
-    # assistant turn with the opening tool-call marker so the model is STRUCTURALLY
-    # committed to emitting a tool call (vs. the advisory-only system prompt, which a
-    # model can ignore). Only the BatchedEngine chat template honors a trailing-assistant
-    # prefill (continue_final_message); the legacy Engine always opens a fresh turn, so the
-    # prefill wouldn't take — gate on is_batched and fall back to advise-only there. The
-    # marker lives in the PROMPT, so the engine's generated text is only the continuation;
-    # each path below prepends `_tool_prefill` back (or seeds the streamer with it) before
-    # tool-call parsing so the parser sees complete `<tool_call>…` markup.
-    _tool_prefill = ""
-    if req.tools and is_batched and not _native_tools_active():
-        _tool_prefill = _tool_choice_prefill(req.tool_choice)
-        if _tool_prefill:
-            messages = _append_tool_prefill(messages, _tool_prefill, engine)
-
-    completion_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
-
-    if req.stream:
-        if req.n > 1:
-            return ClosingStreamingResponse(
-                _stream_response_multi(
-                    engine,
-                    messages,
-                    req,
-                    completion_id,
-                    request,
-                    is_batched=is_batched,
-                    json_schema=json_schema,
-                    tool_prefill=_tool_prefill,
-                ),
-                media_type="text/event-stream",
-                headers={
-                    "Cache-Control": "no-cache",
-                    "X-Accel-Buffering": "no",
-                },
-            )
-        return ClosingStreamingResponse(
-            _stream_response(
-                engine,
-                messages,
-                req,
-                completion_id,
-                request,
-                is_batched=is_batched,
-                json_schema=json_schema,
-                tool_prefill=_tool_prefill,
-            ),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "X-Accel-Buffering": "no",
-            },
-        )
-
-    # Non-streaming with disconnect guard ()
-    # Register with request tracker for cancellation support
-    _ns_tracker = None
-    _ns_gen = None
-    _ns_cancel_event = None
-    try:
-        from yunshu_engine.request_tracker import get_request_tracker
-
-        _ns_tracker = get_request_tracker()
-        _ns_gen = _ns_tracker.register(completion_id, req.model)
-        _ns_cancel_event = _ns_gen.cancel_event
-    except Exception:
-        _ns_tracker = None
-
-    async def _build_response():
-        loaded_adapter = _apply_lora_adapter(engine, req.lora_adapter)
-        try:
-            if req.n > 1:
-                return await _build_multi_choice(
-                    engine,
-                    req,
-                    messages,
-                    completion_id,
-                    is_batched,
-                    json_schema,
-                    cancel_event=_ns_cancel_event,
-                    lora_adapter=loaded_adapter,
-                    tool_prefill=_tool_prefill,
-                )
-
-            try:
-                _reasoning_tok = 0
-                _cached_tok = 0
-                _n1_prompt_lp = None  # prompt_logprobs for the n=1 path
-                if is_batched:
-                    result = await engine.chat(
-                        messages=messages,
-                        max_tokens=req.effective_max_tokens(),
-                        temperature=req.temperature,
-                        top_p=req.top_p,
-                        top_k=req.top_k,
-                        min_p=req.min_p,
-                        repetition_penalty=req.repetition_penalty,
-                        frequency_penalty=req.frequency_penalty,
-                        presence_penalty=req.presence_penalty,
-                        logit_bias=req.logit_bias,
-                        stop=req.stop,
-                        seed=req.seed,
-                        enable_thinking=req.enable_thinking,
-                        json_schema=json_schema,
-                        logprobs=req.logprobs,
-                        top_logprobs=req.top_logprobs,
-                        spec_decode=req.spec_decode,
-                        thinking_budget=req.thinking_budget,
-                        stop_token_ids=req.stop_token_ids,
-                        reasoning_effort=req.reasoning_effort,
-                        xtc_probability=req.xtc_probability,
-                        xtc_threshold=req.xtc_threshold,
-                        top_n_sigma=req.top_n_sigma,
-                        priority=req.priority,
-                        logits_processors=req.logits_processors,
-                        cancel_event=_ns_cancel_event,
-                        timeout_seconds=req.timeout,
-                        lora_adapter=loaded_adapter,
-                        min_tokens=req.min_tokens,
-                        ignore_eos=req.ignore_eos,
-                        suppress_tokens=req.suppress_tokens,
-                        prompt_logprobs=req.prompt_logprobs,
-                    )
-                    raw_text = result.text
-                    _n1_prompt_lp = getattr(result, "prompt_logprobs", None)
-                    prompt_tok = result.prompt_tokens
-                    completion_tok = result.completion_tokens
-                    finish = _normalize_finish_reason(result.finish_reason)
-                    _reasoning_tok = getattr(result, "reasoning_tokens", 0)
-                    _cached_tok = getattr(result, "cached_tokens", 0)
-                    logprobs_data = _format_logprobs(
-                        getattr(result, "logprobs", None),
-                        getattr(engine, "_tokenizer", None),
-                        req.top_logprobs,
-                    )
-                else:
-                    state = await engine.generate(
-                        prompt=messages,
-                        max_tokens=req.effective_max_tokens(),
-                        temperature=req.temperature,
-                        top_p=req.top_p,
-                        top_k=req.top_k,
-                        min_p=req.min_p,
-                        repetition_penalty=req.repetition_penalty,
-                        frequency_penalty=req.frequency_penalty,
-                        presence_penalty=req.presence_penalty,
-                        logit_bias=req.logit_bias,
-                        stop=req.stop,
-                        seed=req.seed,
-                        enable_thinking=req.enable_thinking,
-                        stop_token_ids=req.stop_token_ids,
-                        thinking_budget=req.thinking_budget,
-                        reasoning_effort=req.reasoning_effort,
-                        xtc_probability=req.xtc_probability,
-                        xtc_threshold=req.xtc_threshold,
-                        top_n_sigma=req.top_n_sigma,
-                        spec_decode=req.spec_decode,
-                        json_schema=json_schema,
-                        logprobs=req.logprobs,
-                        top_logprobs=req.top_logprobs,
-                        priority=req.priority,
-                        logits_processors=req.logits_processors,
-                        cancel_event=_ns_cancel_event,
-                        timeout_seconds=req.timeout,
-                        lora_adapter=loaded_adapter,
-                    )
-                    raw_text = state.generated_text
-                    prompt_tok = state.prompt_token_count
-                    completion_tok = state.completion_token_count
-                    finish = _normalize_finish_reason(state.finish_reason)
-                    _reasoning_tok = getattr(state, "reasoning_tokens", 0)
-                    _cached_tok = getattr(state, "cached_tokens", 0)
-                    logprobs_data = _format_logprobs(
-                        getattr(state, "logprobs", None),
-                        getattr(engine, "_tokenizer", None),
-                        req.top_logprobs,
-                    )
-            except MemoryError as mem_exc:
-                prompt_body = openai_prompt_too_long(mem_exc)
-                if prompt_body is not None:
-                    return JSONResponse(status_code=400, content=prompt_body)
-                return JSONResponse(
-                    status_code=507,
-                    content={
-                        "error": {
-                            "message": _memory_error_message(mem_exc),
-                            "type": "memory_error",
-                            "code": _memory_error_code(mem_exc),
-                        }
-                    },
-                )
-            except Exception:
-                logger.error("engine inference failed", exc_info=True)
-                return JSONResponse(status_code=500, content=server_error_body())
-
-            # Stop-sequence overcount correction
-            if req.stop and finish == "stop":
-                for _seq in req.stop:
-                    if _seq and _seq in raw_text:
-                        _corrected = raw_text[: raw_text.find(_seq)]
-                        _tok = getattr(engine, "_tokenizer", None)
-                        if _tok:
-                            try:
-                                _cc = len(_tok.encode(_corrected))
-                                if _cc < completion_tok:
-                                    completion_tok = _cc
-                            except Exception:
-                                pass
-                        break
-
-            # Prefill-forced tool_choice: the opening tool-call marker was prefilled into
-            # the PROMPT (continue_final_message), so raw_text is only the CONTINUATION.
-            # Prepend the marker back so the parser sees complete `<tool_call>…` markup.
-            if _tool_prefill:
-                raw_text = _tool_prefill + raw_text
-
-            # Extract thinking ()
-            thinking_content, regular_content = extract_thinking(raw_text, req.model)
-
-            # Reconcile reasoning_tokens with the extracted reasoning: when the
-            # response carries reasoning_content but the engine's reasoning parser
-            # didn't count it (model-specific format mismatch), derive the count
-            # so the usage detail matches the message. Capped at completion_tok —
-            # reasoning is a subset of the generated tokens, never an addend.
-            if thinking_content and not _reasoning_tok:
-                _rtok = getattr(engine, "_tokenizer", None)
-                if _rtok is not None:
-                    try:
-                        _reasoning_tok = min(
-                            len(_rtok.encode(thinking_content)), completion_tok
-                        )
-                    except Exception:
-                        _reasoning_tok = 0
-
-            # Extract tool calls using model-aware format detection (C15)
-            tool_calls = []
-            cleaned_content = regular_content
-            if req.tools:
-                _raw_calls, _content = _parse_tool_calls(
-                    regular_content, engine, req.tools, _tool_prefill
-                )
-                tool_calls = _enforce_tool_choice(
-                    _raw_calls,
-                    req.tool_choice,
-                    req.parallel_tool_calls,
-                    tools=req.tools,
-                )
-                # Content without markup whenever ANY call parsed (a suppressed
-                # call to another function must not leak its markup) or a prefill
-                # was applied.
-                if _raw_calls or _tool_prefill:
-                    cleaned_content = _content
-
-            finish_reason = "tool_calls" if tool_calls else finish
-
-            # Execute MCP tool calls if any (server-side tool execution)
-            mcp_results = []
-            if tool_calls:
-                try:
-                    mcp_results = await _try_execute_mcp_tools(tool_calls, request)
-                except Exception:
-                    logger.debug("MCP tool execution failed", exc_info=True)
-
-            # completion_tok (engine count) already includes reasoning.
-            _record_metrics(prompt_tok, completion_tok)
-
-            # End tracing
-            tracer.end_span(trace_id, "prefill")
-            tracer.end_trace(
-                trace_id,
-                result={
-                    "prompt_tokens": prompt_tok,
-                    # completion_tok (engine n_tok) already includes reasoning tokens;
-                    # adding _reasoning_tok again double-counts (and diverged from the
-                    # user-facing usage below, which correctly uses completion_tok).
-                    "completion_tokens": completion_tok,
-                    "finish_reason": finish_reason,
-                },
-            )
-            slog.info(
-                "inference_complete",
-                model=req.model,
-                trace_id=trace_id,
-                prompt_tokens=prompt_tok,
-                completion_tokens=completion_tok,
-            )
-
-            response_body = format_openai_non_stream(
-                completion_id=completion_id,
-                model=req.model,
-                content=cleaned_content.strip(),
-                prompt_tokens=prompt_tok,
-                # completion_tok already includes reasoning; reasoning attached
-                # separately as completion_tokens_details below (was double-counted).
-                completion_tokens=completion_tok,
-                finish_reason=finish_reason,
-                thinking_content=thinking_content if thinking_content else None,
-                tool_calls=tool_calls if tool_calls else None,
-                logprobs=logprobs_data,
-            )
-
-            # emit prompt_logprobs on the n=1 choice (the multi-choice
-            # path already emits it; format_openai_non_stream doesn't know about it).
-            if _n1_prompt_lp is not None:
-                with contextlib.suppress(KeyError, IndexError, TypeError):
-                    response_body["choices"][0]["prompt_logprobs"] = _n1_prompt_lp
-
-            # Attach reasoning_tokens and cached_tokens to usage
-            _u = response_body.setdefault("usage", {})
-            _u.update(
-                openai_usage(
-                    _u.get("prompt_tokens", 0),
-                    _u.get("completion_tokens", 0),
-                    _reasoning_tok or 0,
-                    _cached_tok or 0,
-                )
-            )
-
-            # Attach MCP tool execution results (if any were executed)
-            if mcp_results:
-                response_body["mcp_tool_results"] = mcp_results
-
-            return JSONResponse(response_body)
-        finally:
-            _release_lora_adapter(engine, loaded_adapter)
-
-    try:
-        return await run_with_disconnect_guard(
-            request, _build_response(), cancel_event=_ns_cancel_event
-        )
-    finally:
-        if _ns_tracker is not None:
-            with contextlib.suppress(Exception):
-                _ns_tracker.unregister(completion_id)
+    raise HTTPException(
+        status_code=400,
+        detail=(
+            f"Model '{req.model}' is served by {type(engine).__name__}, which has "
+            "no chat interface; use its dedicated endpoint (e.g. /v1/ocr for OCR)."
+        ),
+    )
 
 
 async def _handle_vlm_chat(
@@ -2550,9 +1780,9 @@ async def _handle_vlm_chat(
                     break
             if vlm_engine is None:
                 for entry in manager.list_entries():
-                    if (
-                        entry.model_id == req.model
-                        and entry.model_type == ModelType.VLM
+                    if entry.model_id == req.model and entry.model_type in (
+                        ModelType.VLM,
+                        ModelType.LLM,
                     ):
                         try:
                             vlm_engine = await manager.get_engine(entry.model_id)
@@ -2598,15 +1828,12 @@ async def _handle_vlm_chat(
         vlm_engine, req.tools, req.tool_choice, req.parallel_tool_calls
     )
 
-    # No VLM path implements LoRA adapters or custom logits processors; say so
+    # An engine without an adapter bank (every vision model) cannot serve a LoRA adapter; say so
     # instead of accepting the request and generating on the base model.
     _unsupported = [
         name
-        for name, value in (
-            ("lora_adapter", req.lora_adapter),
-            ("logits_processors", req.logits_processors),
-        )
-        if value
+        for name, value in (("lora_adapter", req.lora_adapter),)
+        if value and getattr(vlm_engine, "get_lora_manager", lambda: None)() is None
     ]
     if _unsupported:
         raise HTTPException(
@@ -2635,45 +1862,96 @@ async def _handle_vlm_chat(
             count_message_tokens,
         )
 
-        _vtok = getattr(vlm_engine, "_tokenizer", None)
-        if _vtok is not None:
-            from yunshu_engine.media_tokens import make_media_token_counter
-
-            # off the loop: media dimensions are read from disk, and a long prompt is encoded
-            _vlm_est = await asyncio.to_thread(
-                count_message_tokens,
-                messages,
-                _vtok,
-                text_counter=(
-                    getattr(
-                        getattr(vlm_engine, "_guard_token_counts", None), "count", None
-                    )
-                    if getattr(vlm_engine, "_prefix_invariant_dispatch", False)
-                    else None
-                ),
-                media_counter=make_media_token_counter(
-                    getattr(vlm_engine, "_processor", None),
-                    getattr(vlm_engine, "_config", None),
-                ),
-            )  # image/video cost from the processor's patch grid
-        else:
-            _img = sum(
-                1
-                for m in messages
-                if isinstance(m.get("content"), list)
-                for b in m["content"]
-                if isinstance(b, dict) and b.get("type") == "image_url"
+        # A text-only request is checked against the window without an encode when its byte count
+        # (an upper bound: a token is at least one byte) provably clears both limits, or when the
+        # default output limit can simply be clamped to the room that bound leaves: encoding a long
+        # prompt here costs time before the engine, which tokenizes it anyway, can start.
+        _bound_checked = False
+        if not any(
+            isinstance(m.get("content"), list)
+            and any(
+                isinstance(b, dict) and b.get("type") != "text" for b in m["content"]
             )
-            _vlm_est = sum(len(str(m.get("content", ""))) for m in messages) // 4
-            _vlm_est += _img * IMAGE_TOKEN_ESTIMATE
-        if native_tools:
-            # rendered by the template outside `messages`: count them like count_tokens does
-            from ..token_budget import estimate_tools_tokens
+            for m in messages
+        ):
+            from ..streaming import get_max_context_window, get_max_prefill_tokens
 
-            _vlm_est += estimate_tools_tokens(native_tools)
-        validate_context_window(_vlm_est, req.model, vlm_engine)
-        validate_prefill_memory(_vlm_est)
-        _apply_token_budget(req, _vlm_est, vlm_engine)
+            _upper = 0
+            for m in messages:
+                c = m.get("content", "")
+                if isinstance(c, str):
+                    _upper += len(c.encode("utf-8", "ignore"))
+                elif isinstance(c, list):
+                    for b in c:
+                        t = b.get("text", "") if isinstance(b, dict) else b
+                        _upper += len(str(t).encode("utf-8", "ignore"))
+            if native_tools:
+                from ..token_budget import estimate_tools_tokens
+
+                _upper += estimate_tools_tokens(native_tools)  # already tokens
+            _max_ctx = get_max_context_window(req.model, vlm_engine) or 0
+            _cap = get_max_prefill_tokens()
+            _ctx_safe = (_max_ctx == 0) or (
+                _upper + (req.effective_max_tokens() or 0) < _max_ctx * 0.9
+            )
+            _cap_safe = _upper < _cap * 0.9
+            if (
+                not _ctx_safe
+                and _cap_safe
+                and _max_ctx
+                and _upper < _max_ctx * 0.9
+                and req.max_tokens_source() != SOURCE_REQUEST
+                and _max_ctx - _upper
+                >= min(req.effective_max_tokens() or 0, _BOUND_CLAMP_MIN_ROOM)
+            ):
+                # no max_tokens from the client: the default is the window itself, so the sum above
+                # can never clear it; the prompt provably fits, so clamp the default to what is left
+                _apply_token_budget(req, _upper, vlm_engine, basis="upper_bound")
+                _bound_checked = True
+            elif _ctx_safe and _cap_safe:
+                _bound_checked = True
+        if not _bound_checked:
+            _vtok = getattr(vlm_engine, "_tokenizer", None)
+            if _vtok is not None:
+                from yunshu_engine.media_tokens import make_media_token_counter
+
+                # off the loop: media dimensions are read from disk, and a long prompt is encoded
+                _vlm_est = await asyncio.to_thread(
+                    count_message_tokens,
+                    messages,
+                    _vtok,
+                    text_counter=(
+                        getattr(
+                            getattr(vlm_engine, "_guard_token_counts", None),
+                            "count",
+                            None,
+                        )
+                        if getattr(vlm_engine, "_prefix_invariant_dispatch", False)
+                        else None
+                    ),
+                    media_counter=make_media_token_counter(
+                        getattr(vlm_engine, "_processor", None),
+                        getattr(vlm_engine, "_config", None),
+                    ),
+                )  # image/video cost from the processor's patch grid
+            else:
+                _img = sum(
+                    1
+                    for m in messages
+                    if isinstance(m.get("content"), list)
+                    for b in m["content"]
+                    if isinstance(b, dict) and b.get("type") == "image_url"
+                )
+                _vlm_est = sum(len(str(m.get("content", ""))) for m in messages) // 4
+                _vlm_est += _img * IMAGE_TOKEN_ESTIMATE
+            if native_tools:
+                # rendered by the template outside `messages`: count them like count_tokens does
+                from ..token_budget import estimate_tools_tokens
+
+                _vlm_est += estimate_tools_tokens(native_tools)
+            validate_context_window(_vlm_est, req.model, vlm_engine)
+            validate_prefill_memory(_vlm_est)
+            _apply_token_budget(req, _vlm_est, vlm_engine)
     except HTTPException:
         raise
     except Exception:
@@ -2738,6 +2016,8 @@ async def _handle_vlm_chat(
         gen_kwargs["tools"] = native_tools
         gen_kwargs["tool_choice"] = req.tool_choice
         gen_kwargs["parallel_tool_calls"] = req.parallel_tool_calls
+    if req.lora_adapter:
+        gen_kwargs["lora_adapter"] = req.lora_adapter
 
     tok = getattr(vlm_engine, "_tokenizer", None)
     # Pre-compute a text-only fallback prompt_tok for the case where the engine
@@ -2809,6 +2089,14 @@ async def _handle_vlm_chat(
         # streaming separates reasoning via current_state regardless). Strip unconditionally
         # to match — extract_thinking is a no-op when there is no think markup.
         thinking_content, content = extract_thinking(content, req.model)
+        # The message carries reasoning the engine did not count (a model whose reasoning markup its
+        # state machine does not know): derive the detail from the extracted text, as a subset of the
+        # completion tokens, so usage matches the message.
+        if thinking_content and rt == 0 and tok is not None:
+            try:
+                rt = min(len(tok.encode(thinking_content)), ct)
+            except Exception:
+                rt = 0
 
         tool_calls = None
         if req.tools:
@@ -2885,12 +2173,7 @@ async def _handle_vlm_chat(
                 _vlm_tracker.unregister(completion_id)
 
     if not results:
-        return JSONResponse(
-            status_code=500,
-            content={
-                "error": {"message": "All choices failed", "type": "inference_error"}
-            },
-        )
+        return JSONResponse(status_code=500, content=server_error_body())
 
     # Check for errors
     for _idx, _data, err in results:
@@ -2923,18 +2206,13 @@ async def _handle_vlm_chat(
                     "error": {"message": "Out of GPU memory", "type": "memory_error"}
                 },
             )
-        if err is not None:
+        if err is not None and err.startswith("input_error:"):
             return JSONResponse(
-                status_code=400 if err.startswith("input_error:") else 500,
-                content={
-                    "error": {
-                        "message": err,
-                        "type": "invalid_request_error"
-                        if err.startswith("input_error:")
-                        else "inference_error",
-                    }
-                },
+                status_code=400,
+                content={"error": {"message": err, "type": "invalid_request_error"}},
             )
+        if err is not None:
+            return JSONResponse(status_code=500, content=server_error_body())
 
     if json_schema is not None:
         for _idx, data, _err in results:
@@ -3008,16 +2286,39 @@ async def _handle_vlm_chat(
     if prompt_tok > 0 or total_completion_tok > 0 or total_reasoning_tok > 0:
         _record_metrics(prompt_tok, total_completion_tok)  # already incl. reasoning
 
-    return JSONResponse(
-        {
-            "id": completion_id,
-            "object": "chat.completion",
-            "created": int(time.time()),
-            "model": req.model,
-            "choices": choices,
-            "usage": vlm_usage,
-        }
-    )
+    # Server-side tool execution: a call that names a connected MCP tool is run here and its
+    # result rides in the body (client-side tools are skipped).
+    mcp_results: list[dict] = []
+    for _choice in choices:
+        _calls = _choice["message"].get("tool_calls")
+        if not _calls:
+            continue
+        try:
+            mcp_results += await _try_execute_mcp_tools(
+                [
+                    {
+                        "id": t["id"],
+                        "name": t["function"]["name"],
+                        "arguments": t["function"]["arguments"],
+                    }
+                    for t in _calls
+                ],
+                request,
+            )
+        except Exception:
+            logger.debug("MCP tool execution failed", exc_info=True)
+
+    body = {
+        "id": completion_id,
+        "object": "chat.completion",
+        "created": int(time.time()),
+        "model": req.model,
+        "choices": choices,
+        "usage": vlm_usage,
+    }
+    if mcp_results:
+        body["mcp_tool_results"] = mcp_results
+    return JSONResponse(body)
 
 
 @with_continuous_usage
@@ -3207,13 +2508,15 @@ async def _stream_vlm_response(
         tool_call_index = 0
         has_emitted_tool_call = False
         tc_args_streamed = False
+        tc_start_emitted = False
 
         def _tool_chunks(outputs):
             nonlocal \
                 first_chunk, \
                 tool_call_index, \
                 has_emitted_tool_call, \
-                tc_args_streamed
+                tc_args_streamed, \
+                tc_start_emitted
             for out in outputs:
                 if out.text:
                     yield format_openai_chunk(
@@ -3234,6 +2537,7 @@ async def _stream_vlm_response(
                     )
                     first_chunk = False
                     tc_args_streamed = False
+                    tc_start_emitted = True
                 elif out.tool_call_args_delta:
                     yield _format_tool_call_args_delta_chunk(
                         completion_id,
@@ -3243,6 +2547,19 @@ async def _stream_vlm_response(
                     )
                     tc_args_streamed = True
                 elif out.tool_call:
+                    if not tc_start_emitted:
+                        # a single-shot call (GLM: the name is bare text, so the streamer never
+                        # emits a start): the client keys the first delta of a tool-call index on
+                        # id + name, so send them before the arguments
+                        yield _format_tool_call_start_chunk(
+                            completion_id,
+                            req.model,
+                            tc_index=tool_call_index,
+                            tc_id=out.tool_call.id,
+                            tc_name=out.tool_call.name,
+                            include_role=first_chunk,
+                        )
+                        first_chunk = False
                     if not tc_args_streamed:
                         args = (out.tool_call.arguments or "").strip()
                         if args:
@@ -3255,6 +2572,7 @@ async def _stream_vlm_response(
                     has_emitted_tool_call = True
                     tool_call_index += 1
                     tc_args_streamed = False
+                    tc_start_emitted = False
 
         include_usage = (
             req.stream_options is not None and req.stream_options.include_usage
@@ -3298,6 +2616,8 @@ async def _stream_vlm_response(
             stream_kwargs["tools"] = native_tools
             stream_kwargs["tool_choice"] = req.tool_choice
             stream_kwargs["parallel_tool_calls"] = req.parallel_tool_calls
+        if req.lora_adapter:
+            stream_kwargs["lora_adapter"] = req.lora_adapter
         async with contextlib.aclosing(
             vlm_engine.generate_stream(**stream_kwargs)
         ) as stream:
@@ -3679,680 +2999,6 @@ def _format_tool_call_args_delta_chunk(
     return f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
 
 
-@with_continuous_usage
-async def _stream_response_multi(
-    engine,
-    messages: list[dict],
-    req: ChatCompletionRequest,
-    completion_id: str,
-    request: Request,
-    is_batched: bool = False,
-    json_schema: dict | str | None = None,
-    tool_prefill: str = "",
-) -> AsyncIterator[bytes]:
-    """n>1 streaming: generate each choice sequentially, emit with correct index.
-
-    On single-GPU systems parallel generation would serialize anyway, so we
-    run choices one after another, every chunk tagged with its choice `index`
-    (OpenAI allows any order). Each choice gets its own streaming loop with its `index` set correctly.
-
-    When tools are provided, each choice gets its own ToolCallStreamer for
-    independent per-choice tool call extraction and correct finish_reason.
-    """
-    from yunshu_engine.request_tracker import get_request_tracker
-
-    tracker = None
-    gen = None
-    try:
-        tracker = get_request_tracker()
-        gen = tracker.register(completion_id, req.model)
-    except Exception:
-        tracker = None
-    _multi_cancel_evt = gen.cancel_event if gen is not None else None
-    include_usage = req.stream_options is not None and req.stream_options.include_usage
-    use_tool_streamer = (
-        req.tools is not None and len(req.tools) > 0 and req.tool_choice != "none"
-    )
-    total_prompt_tok = 0
-    total_completion_tok = 0
-    total_reasoning_tok = 0
-    total_cached_tok = 0
-
-    async def _token_source():
-        nonlocal \
-            total_prompt_tok, \
-            total_completion_tok, \
-            total_reasoning_tok, \
-            total_cached_tok, \
-            done_emitted
-        for choice_idx in range(req.n):
-            if _multi_cancel_evt is not None and _multi_cancel_evt.is_set():
-                yield _format_choice_chunk(
-                    completion_id,
-                    req.model,
-                    choice_idx,
-                    "",
-                    "stop",
-                )
-                break
-            first_chunk_for_choice = True
-            choice_completion_tok = 0
-            choice_finish_reason = None  # track actual finish_reason from engine
-            choice_reasoning_tok = 0  # track per-choice reasoning tokens
-            # Per-choice tool call streamer for independent tool call extraction.
-            # thread tool_choice / parallel_tool_calls so streaming enforces
-            # the same contract the non-streaming path does via _enforce_tool_choice.
-            choice_tool_streamer = (
-                ToolCallStreamer(
-                    tool_formats(engine),
-                    forced_tool_name=(
-                        req.tool_choice.function.name
-                        if isinstance(req.tool_choice, ToolChoiceFunction)
-                        else None
-                    ),
-                    allow_parallel=req.parallel_tool_calls,
-                    tools=req.tools,
-                )
-                if use_tool_streamer
-                else None
-            )
-            choice_tool_call_index = 0
-            choice_has_tool_call = False
-            _choice_tc_args_streamed = (
-                False  # args delta emitted for current tool call?
-            )
-            _choice_tc_start_emitted = False  # start chunk (id+name) emitted?
-            _choice_streamed_text = (
-                ""  # track emitted text for stop-sequence correction
-            )
-            # Prefill-forced tool_choice marker, re-seeded for each choice (every choice
-            # generates fresh from the prefilled prompt). Fed onto the first streamer token.
-            _choice_pending_prefill = tool_prefill
-
-            if is_batched:
-                stream = engine.stream_chat(
-                    messages=messages,
-                    max_tokens=req.effective_max_tokens(),
-                    temperature=req.temperature,
-                    top_p=req.top_p,
-                    top_k=req.top_k,
-                    min_p=req.min_p,
-                    repetition_penalty=req.repetition_penalty,
-                    frequency_penalty=req.frequency_penalty,
-                    presence_penalty=req.presence_penalty,
-                    logit_bias=req.logit_bias,
-                    stop=req.stop,
-                    stop_token_ids=req.stop_token_ids,
-                    seed=_per_choice_seed(req.seed, choice_idx),
-                    enable_thinking=req.enable_thinking,
-                    json_schema=json_schema,
-                    thinking_budget=req.thinking_budget,
-                    reasoning_effort=req.reasoning_effort,
-                    xtc_probability=req.xtc_probability,
-                    xtc_threshold=req.xtc_threshold,
-                    top_n_sigma=req.top_n_sigma,
-                    spec_decode=req.spec_decode,
-                    priority=req.priority,
-                    logprobs=req.logprobs,
-                    top_logprobs=req.top_logprobs,
-                    logits_processors=req.logits_processors,
-                    cancel_event=_multi_cancel_evt,
-                    timeout_seconds=req.timeout,
-                    lora_adapter=loaded_adapter,
-                    min_tokens=req.min_tokens,
-                    ignore_eos=req.ignore_eos,
-                    suppress_tokens=req.suppress_tokens,
-                )
-                async for output in stream:
-                    if _multi_cancel_evt is not None and _multi_cancel_evt.is_set():
-                        yield _format_choice_chunk(
-                            completion_id,
-                            req.model,
-                            choice_idx,
-                            "",
-                            "stop",
-                        )
-                        done_emitted = True
-                        yield format_openai_done()
-                        return
-                    if hasattr(output, "prompt_tokens") and output.prompt_tokens:
-                        total_prompt_tok = output.prompt_tokens
-                    if hasattr(output, "reasoning_tokens") and output.reasoning_tokens:
-                        choice_reasoning_tok = output.reasoning_tokens
-                    if hasattr(output, "cached_tokens") and output.cached_tokens:
-                        total_cached_tok = max(total_cached_tok, output.cached_tokens)
-                    token_text = output.new_text
-                    # emit prefill progress as SSE comment
-                    _pf_prog = getattr(output, "prefill_progress", None)
-                    if _pf_prog is not None:
-                        yield f": prefill-progress {_pf_prog[0]}/{_pf_prog[1]}\n\n"
-                        continue
-                    if (
-                        hasattr(output, "completion_tokens")
-                        and output.completion_tokens is not None
-                        and output.completion_tokens > 0
-                    ):
-                        choice_completion_tok = output.completion_tokens
-                    elif (
-                        token_text
-                        and getattr(output, "current_state", None) != "reasoning"
-                    ):
-                        # Only count non-reasoning tokens toward completion_tok
-                        choice_completion_tok += 1
-                    update_usage(
-                        req,
-                        total_prompt_tok,
-                        total_completion_tok + choice_completion_tok,
-                        total_reasoning_tok + choice_reasoning_tok,
-                        total_cached_tok,
-                    )
-                    # Only set finish_reason on the final token from engine
-                    fr = output.finish_reason
-                    if fr is not None:
-                        choice_finish_reason = fr
-                    _chunk_lp = (
-                        _format_chat_logprobs(
-                            output.logprobs,
-                            tokenizer=getattr(engine, "_tokenizer", None),
-                            top_logprobs=req.top_logprobs,
-                        )
-                        if req.logprobs and hasattr(output, "logprobs")
-                        else None
-                    )
-                    # Track emitted text for stop-sequence correction
-                    if (
-                        token_text
-                        and getattr(output, "current_state", None) != "reasoning"
-                    ):
-                        _choice_streamed_text += token_text
-                        if len(_choice_streamed_text) > _MAX_STREAMING_TEXT_BUFFER:
-                            logger.error(
-                                "Choice streaming text buffer exceeded 1MB — truncating"
-                            )
-                            _choice_streamed_text = _choice_streamed_text[
-                                -_TRUNCATE_KEEP:
-                            ]
-                    # Detect stop-sequence overcount on final output
-                    if (
-                        req.stop
-                        and choice_finish_reason == "stop"
-                        and getattr(output, "finished", False)
-                    ):
-                        for _seq in req.stop:
-                            if _seq and _seq in _choice_streamed_text:
-                                _idx = _choice_streamed_text.find(_seq)
-                                _choice_streamed_text = _choice_streamed_text[:_idx]
-                                _tok = getattr(engine, "_tokenizer", None)
-                                if _tok:
-                                    try:
-                                        _correct_count = len(
-                                            _tok.encode(_choice_streamed_text)
-                                        )
-                                        if _correct_count < choice_completion_tok:
-                                            choice_completion_tok = _correct_count
-                                    except Exception:
-                                        pass
-                                break
-                    update_usage(
-                        req,
-                        total_prompt_tok,
-                        total_completion_tok + choice_completion_tok,
-                        total_reasoning_tok + choice_reasoning_tok,
-                        total_cached_tok,
-                    )
-                    # Route thinking content based on SequenceStateMachine state
-                    _is_reasoning = (
-                        getattr(output, "current_state", None) == "reasoning"
-                    )
-                    if _is_reasoning:
-                        # Skip empty thinking chunk when engine already signaled finish.
-                        if token_text or fr is None:
-                            yield _format_choice_chunk(
-                                completion_id,
-                                req.model,
-                                choice_idx,
-                                "",
-                                None,
-                                include_role=first_chunk_for_choice,
-                                logprobs=_chunk_lp,
-                                thinking_content=token_text,
-                            )
-                            first_chunk_for_choice = False
-                    elif use_tool_streamer and choice_tool_streamer and token_text:
-                        # Seed the prefill-forced tool-call marker onto the first token.
-                        if _choice_pending_prefill:
-                            token_text = _choice_pending_prefill + token_text
-                            _choice_pending_prefill = ""
-                        # Process through per-choice tool call streamer
-                        for out in choice_tool_streamer.process_token(token_text):
-                            if out.text:
-                                yield _format_choice_chunk(
-                                    completion_id,
-                                    req.model,
-                                    choice_idx,
-                                    out.text,
-                                    None,
-                                    include_role=first_chunk_for_choice,
-                                    logprobs=_chunk_lp,
-                                )
-                                first_chunk_for_choice = False
-                            elif out.tool_call_start:
-                                # First chunk for this tool call — carries id + name
-                                yield _format_tool_call_start_chunk(
-                                    completion_id,
-                                    req.model,
-                                    tc_index=choice_tool_call_index,
-                                    tc_id=out.tool_call_start.id,
-                                    tc_name=out.tool_call_start.name,
-                                    choice_index=choice_idx,
-                                    include_role=first_chunk_for_choice,
-                                )
-                                first_chunk_for_choice = False
-                                _choice_tc_args_streamed = False
-                                _choice_tc_start_emitted = True
-                            elif out.tool_call_args_delta:
-                                # Incremental arguments fragment
-                                yield _format_tool_call_args_delta_chunk(
-                                    completion_id,
-                                    req.model,
-                                    tc_index=choice_tool_call_index,
-                                    args_delta=out.tool_call_args_delta,
-                                    choice_index=choice_idx,
-                                )
-                                _choice_tc_args_streamed = True
-                            elif out.tool_call:
-                                # Complete tool call (closing tag found). (6th
-                                # audit): emit full args if none streamed (single-chunk
-                                # tool call) so arguments isn't empty client-side.
-                                # a single-shot complete tool_call with NO preceding
-                                # tool_call_start (GLM-4.x: the name is bare text so the streamer
-                                # never emits a start — fixed the streamer half, this is the
-                                # gateway half) must STILL send the id+name first, or an OpenAI
-                                # streaming client can't key the call → drops it.
-                                if not _choice_tc_start_emitted:
-                                    yield _format_tool_call_start_chunk(
-                                        completion_id,
-                                        req.model,
-                                        tc_index=choice_tool_call_index,
-                                        tc_id=out.tool_call.id,
-                                        tc_name=out.tool_call.name,
-                                        choice_index=choice_idx,
-                                        include_role=first_chunk_for_choice,
-                                    )
-                                if not _choice_tc_args_streamed:
-                                    _full_args = (out.tool_call.arguments or "").strip()
-                                    if _full_args:
-                                        yield _format_tool_call_args_delta_chunk(
-                                            completion_id,
-                                            req.model,
-                                            tc_index=choice_tool_call_index,
-                                            args_delta=_full_args,
-                                            choice_index=choice_idx,
-                                        )
-                                choice_has_tool_call = True
-                                choice_tool_call_index += 1
-                                first_chunk_for_choice = False
-                                _choice_tc_args_streamed = False
-                                _choice_tc_start_emitted = (
-                                    False  # next index needs its own start
-                                )
-                    else:
-                        # Skip empty intermediate chunk when engine already
-                        # signaled finish (e.g. stop-on-first-token).
-                        _is_final_from_engine = output.finish_reason is not None
-                        if token_text or not _is_final_from_engine:
-                            yield _format_choice_chunk(
-                                completion_id,
-                                req.model,
-                                choice_idx,
-                                token_text,
-                                None,  # intermediate: always None
-                                include_role=first_chunk_for_choice,
-                                logprobs=_chunk_lp,
-                            )
-                            first_chunk_for_choice = False
-            else:
-                stream = engine.generate_stream(
-                    prompt=messages,
-                    max_tokens=req.effective_max_tokens(),
-                    temperature=req.temperature,
-                    top_p=req.top_p,
-                    top_k=req.top_k,
-                    min_p=req.min_p,
-                    repetition_penalty=req.repetition_penalty,
-                    frequency_penalty=req.frequency_penalty,
-                    presence_penalty=req.presence_penalty,
-                    logit_bias=req.logit_bias,
-                    stop=req.stop,
-                    seed=_per_choice_seed(req.seed, choice_idx),
-                    enable_thinking=req.enable_thinking,
-                    stop_token_ids=req.stop_token_ids,
-                    thinking_budget=req.thinking_budget,
-                    reasoning_effort=req.reasoning_effort,
-                    xtc_probability=req.xtc_probability,
-                    xtc_threshold=req.xtc_threshold,
-                    spec_decode=req.spec_decode,
-                    json_schema=json_schema,
-                    priority=req.priority,
-                    logprobs=req.logprobs,
-                    top_logprobs=req.top_logprobs,
-                    logits_processors=req.logits_processors,
-                    cancel_event=_multi_cancel_evt,
-                    timeout_seconds=req.timeout,
-                    lora_adapter=loaded_adapter,
-                    min_tokens=req.min_tokens,
-                    ignore_eos=req.ignore_eos,
-                    suppress_tokens=req.suppress_tokens,
-                )
-                async for output in stream:
-                    if _multi_cancel_evt is not None and _multi_cancel_evt.is_set():
-                        yield _format_choice_chunk(
-                            completion_id,
-                            req.model,
-                            choice_idx,
-                            "",
-                            "stop",
-                        )
-                        done_emitted = True
-                        yield format_openai_done()
-                        return
-                    if hasattr(output, "prompt_tokens") and output.prompt_tokens:
-                        total_prompt_tok = output.prompt_tokens
-                    if hasattr(output, "reasoning_tokens") and output.reasoning_tokens:
-                        choice_reasoning_tok = output.reasoning_tokens
-                    if hasattr(output, "cached_tokens") and output.cached_tokens:
-                        total_cached_tok = max(total_cached_tok, output.cached_tokens)
-                    token_text = getattr(output, "token_text", "")
-                    if (
-                        hasattr(output, "completion_tokens")
-                        and output.completion_tokens is not None
-                        and output.completion_tokens > 0
-                    ):
-                        choice_completion_tok = output.completion_tokens
-                    elif (
-                        token_text
-                        and getattr(output, "current_state", None) != "reasoning"
-                    ):
-                        # Only count non-reasoning tokens toward completion_tok
-                        choice_completion_tok += 1
-                    update_usage(
-                        req,
-                        total_prompt_tok,
-                        total_completion_tok + choice_completion_tok,
-                        total_reasoning_tok + choice_reasoning_tok,
-                        total_cached_tok,
-                    )
-                    # Only set finish_reason on the final token from engine
-                    fr = getattr(output, "finish_reason", None)
-                    if fr is not None:
-                        choice_finish_reason = fr
-                    _chunk_lp = (
-                        _format_chat_logprobs(
-                            output.logprobs,
-                            tokenizer=getattr(engine, "_tokenizer", None),
-                            top_logprobs=req.top_logprobs,
-                        )
-                        if req.logprobs and hasattr(output, "logprobs")
-                        else None
-                    )
-                    # Track emitted text for stop-sequence correction
-                    if (
-                        token_text
-                        and getattr(output, "current_state", None) != "reasoning"
-                    ):
-                        _choice_streamed_text += token_text
-                        if len(_choice_streamed_text) > _MAX_STREAMING_TEXT_BUFFER:
-                            _choice_streamed_text = _choice_streamed_text[
-                                -_TRUNCATE_KEEP:
-                            ]
-                    # Detect stop-sequence overcount on final output
-                    if (
-                        req.stop
-                        and choice_finish_reason == "stop"
-                        and getattr(output, "finished", False)
-                    ):
-                        for _seq in req.stop:
-                            if _seq and _seq in _choice_streamed_text:
-                                _idx = _choice_streamed_text.find(_seq)
-                                _choice_streamed_text = _choice_streamed_text[:_idx]
-                                _tok = getattr(engine, "_tokenizer", None)
-                                if _tok:
-                                    try:
-                                        _correct_count = len(
-                                            _tok.encode(_choice_streamed_text)
-                                        )
-                                        if _correct_count < choice_completion_tok:
-                                            choice_completion_tok = _correct_count
-                                    except Exception:
-                                        pass
-                                break
-                    update_usage(
-                        req,
-                        total_prompt_tok,
-                        total_completion_tok + choice_completion_tok,
-                        total_reasoning_tok + choice_reasoning_tok,
-                        total_cached_tok,
-                    )
-                    # Route thinking content based on SequenceStateMachine state
-                    _is_reasoning = (
-                        getattr(output, "current_state", None) == "reasoning"
-                    )
-                    if _is_reasoning:
-                        # Skip empty thinking chunk when engine already signaled finish.
-                        if token_text or fr is None:
-                            yield _format_choice_chunk(
-                                completion_id,
-                                req.model,
-                                choice_idx,
-                                "",
-                                None,
-                                include_role=first_chunk_for_choice,
-                                logprobs=_chunk_lp,
-                                thinking_content=token_text,
-                            )
-                            first_chunk_for_choice = False
-                    elif use_tool_streamer and choice_tool_streamer and token_text:
-                        # Seed the prefill-forced tool-call marker onto the first token.
-                        if _choice_pending_prefill:
-                            token_text = _choice_pending_prefill + token_text
-                            _choice_pending_prefill = ""
-                        # Process through per-choice tool call streamer
-                        for out in choice_tool_streamer.process_token(token_text):
-                            if out.text:
-                                yield _format_choice_chunk(
-                                    completion_id,
-                                    req.model,
-                                    choice_idx,
-                                    out.text,
-                                    None,
-                                    include_role=first_chunk_for_choice,
-                                    logprobs=_chunk_lp,
-                                )
-                                first_chunk_for_choice = False
-                            elif out.tool_call_start:
-                                # First chunk for this tool call — carries id + name
-                                yield _format_tool_call_start_chunk(
-                                    completion_id,
-                                    req.model,
-                                    tc_index=choice_tool_call_index,
-                                    tc_id=out.tool_call_start.id,
-                                    tc_name=out.tool_call_start.name,
-                                    choice_index=choice_idx,
-                                    include_role=first_chunk_for_choice,
-                                )
-                                first_chunk_for_choice = False
-                                _choice_tc_args_streamed = False
-                                _choice_tc_start_emitted = True
-                            elif out.tool_call_args_delta:
-                                # Incremental arguments fragment
-                                yield _format_tool_call_args_delta_chunk(
-                                    completion_id,
-                                    req.model,
-                                    tc_index=choice_tool_call_index,
-                                    args_delta=out.tool_call_args_delta,
-                                    choice_index=choice_idx,
-                                )
-                                _choice_tc_args_streamed = True
-                            elif out.tool_call:
-                                # Complete tool call (closing tag found). (6th
-                                # audit): emit full args if none streamed (single-chunk
-                                # tool call) so arguments isn't empty client-side.
-                                # a single-shot complete tool_call with NO preceding
-                                # tool_call_start (GLM-4.x: the name is bare text so the streamer
-                                # never emits a start — fixed the streamer half, this is the
-                                # gateway half) must STILL send the id+name first, or an OpenAI
-                                # streaming client can't key the call → drops it.
-                                if not _choice_tc_start_emitted:
-                                    yield _format_tool_call_start_chunk(
-                                        completion_id,
-                                        req.model,
-                                        tc_index=choice_tool_call_index,
-                                        tc_id=out.tool_call.id,
-                                        tc_name=out.tool_call.name,
-                                        choice_index=choice_idx,
-                                        include_role=first_chunk_for_choice,
-                                    )
-                                if not _choice_tc_args_streamed:
-                                    _full_args = (out.tool_call.arguments or "").strip()
-                                    if _full_args:
-                                        yield _format_tool_call_args_delta_chunk(
-                                            completion_id,
-                                            req.model,
-                                            tc_index=choice_tool_call_index,
-                                            args_delta=_full_args,
-                                            choice_index=choice_idx,
-                                        )
-                                choice_has_tool_call = True
-                                choice_tool_call_index += 1
-                                first_chunk_for_choice = False
-                                _choice_tc_args_streamed = False
-                                _choice_tc_start_emitted = (
-                                    False  # next index needs its own start
-                                )
-                    else:
-                        # Skip empty intermediate chunk when engine already
-                        # signaled finish (e.g. stop-on-first-token).
-                        _fr = getattr(output, "finish_reason", None)
-                        _is_final_from_engine = _fr is not None
-                        if token_text or not _is_final_from_engine:
-                            yield _format_choice_chunk(
-                                completion_id,
-                                req.model,
-                                choice_idx,
-                                token_text,
-                                None,  # intermediate: always None
-                                include_role=first_chunk_for_choice,
-                                logprobs=_chunk_lp,
-                            )
-                            first_chunk_for_choice = False
-
-            # Flush any remaining content from per-choice tool streamer
-            if use_tool_streamer and choice_tool_streamer:
-                for out in choice_tool_streamer.flush():
-                    if out.text:
-                        yield _format_choice_chunk(
-                            completion_id,
-                            req.model,
-                            choice_idx,
-                            out.text,
-                            None,
-                            include_role=first_chunk_for_choice,
-                        )
-                        first_chunk_for_choice = False
-                    elif out.tool_call_start:
-                        yield _format_tool_call_start_chunk(
-                            completion_id,
-                            req.model,
-                            tc_index=choice_tool_call_index,
-                            tc_id=out.tool_call_start.id,
-                            tc_name=out.tool_call_start.name,
-                            choice_index=choice_idx,
-                            include_role=first_chunk_for_choice,
-                        )
-                        first_chunk_for_choice = False
-                    elif out.tool_call_args_delta:
-                        yield _format_tool_call_args_delta_chunk(
-                            completion_id,
-                            req.model,
-                            tc_index=choice_tool_call_index,
-                            args_delta=out.tool_call_args_delta,
-                            choice_index=choice_idx,
-                        )
-                    elif out.tool_call:
-                        choice_has_tool_call = True
-                        choice_tool_call_index += 1
-                        first_chunk_for_choice = False
-
-            total_completion_tok += choice_completion_tok
-            total_reasoning_tok += choice_reasoning_tok
-
-            # Emit final chunk with actual finish_reason for this choice.
-            # If tool calls were detected, override finish_reason to "tool_calls".
-            if choice_has_tool_call:
-                final_reason = "tool_calls"
-            else:
-                final_reason = _normalize_finish_reason(choice_finish_reason)
-            # If no tokens were emitted for this choice, this is also the first
-            # chunk for this choice and must include role=assistant per OpenAI spec.
-            yield _format_choice_chunk(
-                completion_id,
-                req.model,
-                choice_idx,
-                "",
-                final_reason,
-                include_role=first_chunk_for_choice,
-            )
-
-        if include_usage:
-            yield format_openai_usage_chunk(
-                completion_id=completion_id,
-                model=req.model,
-                prompt_tokens=total_prompt_tok,
-                completion_tokens=total_completion_tok,
-                reasoning_tokens=total_reasoning_tok,
-                cached_tokens=total_cached_tok,
-            )
-        done_emitted = True
-        yield format_openai_done()
-
-    done_emitted = False
-    loaded_adapter = _apply_lora_adapter(engine, req.lora_adapter)
-    try:
-        async for event in with_sse_keepalive(
-            _token_source(),
-            http_request=request,
-            cancel_event=_multi_cancel_evt,
-        ):
-            yield event.encode("utf-8")
-    except MemoryError:
-        if _multi_cancel_evt is not None:
-            _multi_cancel_evt.set()
-        yield b'data: {"error": {"message": "Out of GPU memory", "type": "memory_error", "code": "oom"}}\n\n'
-        if not done_emitted:
-            yield b"data: [DONE]\n\n"
-    except Exception:
-        if _multi_cancel_evt is not None:
-            _multi_cancel_evt.set()
-        logger.error("Chat multi-choice streaming error", exc_info=True)
-        yield server_error_sse()
-        if not done_emitted:
-            yield b"data: [DONE]\n\n"
-    finally:
-        _release_lora_adapter(engine, loaded_adapter)
-        if tracker is not None:
-            with contextlib.suppress(Exception):
-                tracker.unregister(completion_id)
-        # Record middleware/tracing metrics on BOTH success and error. The old
-        # `not done_emitted` guard skipped the SUCCESS path (done_emitted is set True
-        # before [DONE]) → n>1 streaming silently under-counted observability tokens.
-        # finally runs once; success and error are mutually exclusive, so no double-count.
-        if total_prompt_tok > 0 or total_completion_tok > 0 or total_reasoning_tok > 0:
-            with contextlib.suppress(Exception):
-                _record_metrics(
-                    total_prompt_tok, total_completion_tok
-                )  # already incl. reasoning
-
-
 def _format_choice_chunk(
     completion_id: str,
     model: str,
@@ -4453,594 +3099,3 @@ def _format_chat_logprobs(
             }
         )
     return {"content": content} if content else None
-
-
-@with_continuous_usage
-async def _stream_response(
-    engine,
-    messages: list[dict],
-    req: ChatCompletionRequest,
-    completion_id: str,
-    request: Request,
-    is_batched: bool = False,
-    json_schema: dict | str | None = None,
-    tool_prefill: str = "",
-) -> AsyncIterator[bytes]:
-    """SSE streaming response with keepalive and disconnect detection.
-
-    for robust streaming.
-    Supports both Engine (legacy) and BatchedEngine .
-    Uses engine's current_state (from SequenceStateMachine) to route
-    reasoning vs visible content, matching mlx-lm's server.py pattern.
-
-    When tools are provided, uses ToolCallStreamer for incremental
-    tool call detection — buffers tokens and emits tool_calls in
-    OpenAI streaming delta format when detected.
-    """
-    loaded_adapter = _apply_lora_adapter(engine, req.lora_adapter)
-    # Register with request tracker for cancellation support
-    _tracker = None
-    _tracker_gen = None
-    try:
-        from yunshu_engine.request_tracker import get_request_tracker
-
-        _tracker = get_request_tracker()
-        _tracker_gen = _tracker.register(completion_id, req.model)
-    except Exception:
-        _tracker = None
-    _cancel_evt = _tracker_gen.cancel_event if _tracker_gen is not None else None
-    use_tool_streamer = (
-        req.tools is not None and len(req.tools) > 0 and req.tool_choice != "none"
-    )
-    # thread tool_choice / parallel_tool_calls so streaming enforces the same
-    # contract the non-streaming path does via _enforce_tool_choice.
-    tool_streamer = (
-        ToolCallStreamer(
-            tool_formats(engine),
-            forced_tool_name=(
-                req.tool_choice.function.name
-                if isinstance(req.tool_choice, ToolChoiceFunction)
-                else None
-            ),
-            allow_parallel=req.parallel_tool_calls,
-            tools=req.tools,
-        )
-        if use_tool_streamer
-        else None
-    )
-    tool_call_index = 0  # Track index for streaming tool_calls delta
-    has_emitted_tool_call = False
-    _tc_args_streamed = False  # did we emit any args delta for the current tool call?
-    include_usage = req.stream_options is not None and req.stream_options.include_usage
-    prompt_tok = 0
-    completion_tok = 0
-    reasoning_tok = 0
-    cached_tok = 0
-
-    def _format_tool_call_chunk(tc, idx: int, include_role: bool = False) -> str:
-        """Format a tool_call as an OpenAI streaming chunk with delta."""
-        delta: dict[str, Any] = {}
-        if include_role:
-            delta["role"] = "assistant"
-        delta["content"] = None
-        delta["tool_calls"] = [
-            {
-                "index": idx,
-                "id": tc.id,
-                "type": "function",
-                "function": {
-                    "name": tc.name,
-                    "arguments": tc.arguments,
-                },
-            }
-        ]
-        chunk = {
-            "id": completion_id,
-            "object": "chat.completion.chunk",
-            "created": int(time.time()),
-            "model": req.model,
-            "choices": [
-                {
-                    "index": 0,
-                    "delta": delta,
-                    "finish_reason": None,
-                }
-            ],
-        }
-        return f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
-
-    async def _token_source():
-        # _tc_args_streamed (init'd in the outer scope) MUST be nonlocal: the batched
-        # branch assigns it before the shared flush reads it, but the non-batched
-        # branch does not — without nonlocal it becomes a local and the flush-path
-        # read raises UnboundLocalError on a truncated tool-call (max_tokens cut the
-        # call before its closing </tool_call> tag), crashing the stream.
-        nonlocal \
-            tool_call_index, \
-            has_emitted_tool_call, \
-            prompt_tok, \
-            completion_tok, \
-            reasoning_tok, \
-            cached_tok, \
-            done_emitted, \
-            _tc_args_streamed
-        first_chunk = True
-        last_finish_reason = None  # track actual finish_reason from engine
-        _streamed_text = ""  # track text emitted to client for stop-sequence correction
-        # Prefill-forced tool_choice: the opening <tool_call> marker lives in the PROMPT
-        # (continue_final_message), so the streamer must see it BEFORE the model's
-        # continuation or it never enters tool-call state. Seed it onto the first token
-        # fed to the streamer.
-        _pending_tool_prefill = tool_prefill
-
-        if is_batched:
-            async for output in engine.stream_chat(
-                messages=messages,
-                max_tokens=req.effective_max_tokens(),
-                temperature=req.temperature,
-                top_p=req.top_p,
-                top_k=req.top_k,
-                min_p=req.min_p,
-                repetition_penalty=req.repetition_penalty,
-                frequency_penalty=req.frequency_penalty,
-                presence_penalty=req.presence_penalty,
-                logit_bias=req.logit_bias,
-                stop=req.stop,
-                stop_token_ids=req.stop_token_ids,
-                seed=req.seed,
-                enable_thinking=req.enable_thinking,
-                json_schema=json_schema,
-                thinking_budget=req.thinking_budget,
-                reasoning_effort=req.reasoning_effort,
-                xtc_probability=req.xtc_probability,
-                xtc_threshold=req.xtc_threshold,
-                top_n_sigma=req.top_n_sigma,
-                priority=req.priority,
-                logprobs=req.logprobs,
-                top_logprobs=req.top_logprobs,
-                spec_decode=req.spec_decode,
-                logits_processors=req.logits_processors,
-                cancel_event=_cancel_evt,
-                timeout_seconds=req.timeout,
-                lora_adapter=loaded_adapter,
-                min_tokens=req.min_tokens,
-                ignore_eos=req.ignore_eos,
-                suppress_tokens=req.suppress_tokens,
-            ):
-                if getattr(output, "error", None):
-                    raise EngineStreamError(str(output.error))
-                token_text = output.new_text
-                # emit prefill progress as SSE comment for
-                # client-side progress bars during long chunked prefills.
-                _pf_prog = getattr(output, "prefill_progress", None)
-                if _pf_prog is not None:
-                    yield f": prefill-progress {_pf_prog[0]}/{_pf_prog[1]}\n\n"
-                    continue  # progress outputs carry no text
-                if output.finish_reason is not None:
-                    last_finish_reason = output.finish_reason
-                if hasattr(output, "prompt_tokens") and output.prompt_tokens:
-                    prompt_tok = output.prompt_tokens
-                if hasattr(output, "reasoning_tokens") and output.reasoning_tokens:
-                    reasoning_tok = output.reasoning_tokens
-                if hasattr(output, "cached_tokens") and output.cached_tokens:
-                    cached_tok = max(cached_tok, output.cached_tokens)
-                if (
-                    hasattr(output, "completion_tokens")
-                    and output.completion_tokens is not None
-                    and output.completion_tokens > 0
-                ):
-                    completion_tok = output.completion_tokens
-                elif (
-                    token_text and getattr(output, "current_state", None) != "reasoning"
-                ):
-                    # Only count non-reasoning tokens toward completion_tok
-                    completion_tok += 1
-                # Track streamed text for stop-sequence overcount correction
-                if token_text and getattr(output, "current_state", None) != "reasoning":
-                    _streamed_text += token_text
-                    if len(_streamed_text) > _MAX_STREAMING_TEXT_BUFFER:
-                        logger.error("Streaming text buffer exceeded 1MB — truncating")
-                        _streamed_text = _streamed_text[-_TRUNCATE_KEEP:]
-                # Detect stop-sequence overcount: if stop sequences are provided
-                # and the engine's finish_reason is "stop", the engine may have
-                # overcounted completion_tok when a multi-token stop suffix was
-                # matched (engine only decrements by 1 regardless of suffix length).
-                if (
-                    req.stop
-                    and last_finish_reason == "stop"
-                    and getattr(output, "finished", False)
-                ):
-                    for _seq in req.stop:
-                        if _seq and _seq in _streamed_text:
-                            _idx = _streamed_text.find(_seq)
-                            _streamed_text = _streamed_text[:_idx]
-                            # Use tokenizer to get accurate count of emitted tokens
-                            _tok = getattr(engine, "_tokenizer", None)
-                            if _tok:
-                                try:
-                                    _correct_count = len(_tok.encode(_streamed_text))
-                                    if _correct_count < completion_tok:
-                                        completion_tok = _correct_count
-                                except Exception:
-                                    pass
-                            break
-
-                update_usage(req, prompt_tok, completion_tok, reasoning_tok, cached_tok)
-                _chunk_lp = (
-                    _format_chat_logprobs(
-                        output.logprobs,
-                        tokenizer=getattr(engine, "_tokenizer", None),
-                        top_logprobs=req.top_logprobs,
-                    )
-                    if req.logprobs and hasattr(output, "logprobs")
-                    else None
-                )
-
-                # Route thinking content based on SequenceStateMachine state
-                _is_reasoning = getattr(output, "current_state", None) == "reasoning"
-                _is_final_from_engine = output.finish_reason is not None
-                if _is_reasoning:
-                    # Skip empty thinking chunk when engine already signaled finish.
-                    if token_text or not _is_final_from_engine:
-                        yield format_openai_chunk(
-                            completion_id=completion_id,
-                            model=req.model,
-                            delta_content="",
-                            thinking_content=token_text,
-                            finish_reason=None,
-                            include_role=first_chunk,
-                            logprobs=_chunk_lp,
-                        )
-                        first_chunk = False
-                elif use_tool_streamer and tool_streamer and token_text:
-                    # Seed the prefill-forced tool-call marker onto the first token.
-                    if _pending_tool_prefill:
-                        token_text = _pending_tool_prefill + token_text
-                        _pending_tool_prefill = ""
-                    # Run through tool call streamer
-                    outputs = tool_streamer.process_token(token_text)
-                    for out in outputs:
-                        if out.text:
-                            yield format_openai_chunk(
-                                completion_id=completion_id,
-                                model=req.model,
-                                delta_content=out.text,
-                                include_role=first_chunk,
-                                logprobs=_chunk_lp,
-                            )
-                            first_chunk = False
-                        elif out.tool_call_start:
-                            # First chunk for this tool call — carries id + name
-                            yield _format_tool_call_start_chunk(
-                                completion_id,
-                                req.model,
-                                tc_index=tool_call_index,
-                                tc_id=out.tool_call_start.id,
-                                tc_name=out.tool_call_start.name,
-                                include_role=first_chunk,
-                            )
-                            first_chunk = False
-                            _tc_args_streamed = False
-                        elif out.tool_call_args_delta:
-                            # Incremental arguments fragment
-                            yield _format_tool_call_args_delta_chunk(
-                                completion_id,
-                                req.model,
-                                tc_index=tool_call_index,
-                                args_delta=out.tool_call_args_delta,
-                            )
-                            _tc_args_streamed = True
-                        elif out.tool_call:
-                            # Complete tool call (closing tag found). (6th
-                            # audit): when the body+closing tag arrive in one chunk
-                            # (forced-grammar / single-token), NO tool_call_args_delta was
-                            # ever streamed → the client got name with arguments="". Emit
-                            # the full args once here if none streamed (mirrors the
-                            # Anthropic path's fix). Guard avoids duplicating args.
-                            if not _tc_args_streamed:
-                                _full_args = (out.tool_call.arguments or "").strip()
-                                if _full_args:
-                                    yield _format_tool_call_args_delta_chunk(
-                                        completion_id,
-                                        req.model,
-                                        tc_index=tool_call_index,
-                                        args_delta=_full_args,
-                                    )
-                            has_emitted_tool_call = True
-                            tool_call_index += 1
-                            first_chunk = False
-                            _tc_args_streamed = False
-                else:
-                    # Skip empty intermediate chunk when engine already signaled
-                    # finish (e.g. stop-on-first-token). The final chunk after
-                    # this loop will carry finish_reason and include_role.
-                    _is_final_from_engine = output.finish_reason is not None
-                    if token_text or not _is_final_from_engine:
-                        yield format_openai_chunk(
-                            completion_id=completion_id,
-                            model=req.model,
-                            delta_content=token_text,
-                            finish_reason=None,  # intermediate: always None
-                            include_role=first_chunk,
-                            logprobs=_chunk_lp,
-                        )
-                        first_chunk = False
-        else:
-            async for output in engine.generate_stream(
-                prompt=messages,
-                max_tokens=req.effective_max_tokens(),
-                temperature=req.temperature,
-                top_p=req.top_p,
-                top_k=req.top_k,
-                min_p=req.min_p,
-                repetition_penalty=req.repetition_penalty,
-                frequency_penalty=req.frequency_penalty,
-                presence_penalty=req.presence_penalty,
-                logit_bias=req.logit_bias,
-                stop=req.stop,
-                seed=req.seed,
-                enable_thinking=req.enable_thinking,
-                thinking_budget=req.thinking_budget,
-                reasoning_effort=req.reasoning_effort,
-                stop_token_ids=req.stop_token_ids,
-                xtc_probability=req.xtc_probability,
-                xtc_threshold=req.xtc_threshold,
-                spec_decode=req.spec_decode,
-                json_schema=json_schema,
-                priority=req.priority,
-                logprobs=req.logprobs,
-                top_logprobs=req.top_logprobs,
-                logits_processors=req.logits_processors,
-                cancel_event=_cancel_evt,
-                timeout_seconds=req.timeout,
-                lora_adapter=loaded_adapter,
-            ):
-                if getattr(output, "error", None):
-                    raise EngineStreamError(str(output.error))
-                # Track token counts for usage reporting
-                if hasattr(output, "prompt_tokens") and output.prompt_tokens:
-                    prompt_tok = output.prompt_tokens
-                if (
-                    hasattr(output, "completion_tokens")
-                    and output.completion_tokens is not None
-                    and output.completion_tokens > 0
-                ):
-                    completion_tok = output.completion_tokens
-                elif (
-                    hasattr(output, "token_text")
-                    and output.token_text
-                    and getattr(output, "current_state", None) != "reasoning"
-                ):
-                    # Only count non-reasoning tokens toward completion_tok
-                    completion_tok += 1
-                if hasattr(output, "reasoning_tokens") and output.reasoning_tokens:
-                    reasoning_tok = output.reasoning_tokens
-                if hasattr(output, "cached_tokens") and output.cached_tokens:
-                    cached_tok = max(cached_tok, output.cached_tokens)
-                if output.finish_reason is not None:
-                    last_finish_reason = output.finish_reason
-                update_usage(req, prompt_tok, completion_tok, reasoning_tok, cached_tok)
-                _chunk_lp = (
-                    _format_chat_logprobs(
-                        output.logprobs,
-                        tokenizer=getattr(engine, "_tokenizer", None),
-                        top_logprobs=req.top_logprobs,
-                    )
-                    if req.logprobs and hasattr(output, "logprobs")
-                    else None
-                )
-                # Track streamed text for stop-sequence overcount correction
-                _legacy_token_text = output.token_text or ""
-                if (
-                    _legacy_token_text
-                    and getattr(output, "current_state", None) != "reasoning"
-                ):
-                    _streamed_text += _legacy_token_text
-                    if len(_streamed_text) > _MAX_STREAMING_TEXT_BUFFER:
-                        logger.error("Streaming text buffer exceeded 1MB — truncating")
-                        _streamed_text = _streamed_text[-_TRUNCATE_KEEP:]
-                # Detect stop-sequence overcount on final output
-                if (
-                    req.stop
-                    and last_finish_reason == "stop"
-                    and getattr(output, "finished", False)
-                ):
-                    for _seq in req.stop:
-                        if _seq and _seq in _streamed_text:
-                            _idx = _streamed_text.find(_seq)
-                            _streamed_text = _streamed_text[:_idx]
-                            _tok = getattr(engine, "_tokenizer", None)
-                            if _tok:
-                                try:
-                                    _correct_count = len(_tok.encode(_streamed_text))
-                                    if _correct_count < completion_tok:
-                                        completion_tok = _correct_count
-                                except Exception:
-                                    pass
-                            break
-                # Route based on SequenceStateMachine state (mlx-lm pattern)
-                _is_final_from_engine = output.finish_reason is not None
-                if getattr(output, "current_state", None) == "reasoning":
-                    _thinking_text = output.token_text
-                    if _thinking_text or not _is_final_from_engine:
-                        yield format_openai_chunk(
-                            completion_id=completion_id,
-                            model=req.model,
-                            delta_content="",
-                            thinking_content=_thinking_text,
-                            finish_reason=None,  # intermediate: always None
-                            include_role=first_chunk,
-                            logprobs=_chunk_lp,
-                        )
-                        first_chunk = False
-                else:
-                    token_text = output.token_text
-                    if use_tool_streamer and tool_streamer and token_text:
-                        # Seed the prefill-forced tool-call marker onto the first token.
-                        if _pending_tool_prefill:
-                            token_text = _pending_tool_prefill + token_text
-                            _pending_tool_prefill = ""
-                        outputs = tool_streamer.process_token(token_text)
-                        for out in outputs:
-                            if out.text:
-                                yield format_openai_chunk(
-                                    completion_id=completion_id,
-                                    model=req.model,
-                                    delta_content=out.text,
-                                    include_role=first_chunk,
-                                    logprobs=_chunk_lp,
-                                )
-                                first_chunk = False
-                            elif out.tool_call_start:
-                                # First chunk for this tool call — carries id + name
-                                yield _format_tool_call_start_chunk(
-                                    completion_id,
-                                    req.model,
-                                    tc_index=tool_call_index,
-                                    tc_id=out.tool_call_start.id,
-                                    tc_name=out.tool_call_start.name,
-                                    include_role=first_chunk,
-                                )
-                                first_chunk = False
-                            elif out.tool_call_args_delta:
-                                # Incremental arguments fragment
-                                yield _format_tool_call_args_delta_chunk(
-                                    completion_id,
-                                    req.model,
-                                    tc_index=tool_call_index,
-                                    args_delta=out.tool_call_args_delta,
-                                )
-                            elif out.tool_call:
-                                # Complete tool call (closing tag found)
-                                has_emitted_tool_call = True
-                                tool_call_index += 1
-                                first_chunk = False
-                    else:
-                        # Skip empty intermediate chunk when engine already
-                        # signaled finish (e.g. stop-on-first-token). The final
-                        # chunk after this loop carries finish_reason + include_role.
-                        _is_final_from_engine = output.finish_reason is not None
-                        if token_text or not _is_final_from_engine:
-                            yield format_openai_chunk(
-                                completion_id=completion_id,
-                                model=req.model,
-                                delta_content=token_text,
-                                finish_reason=None,  # intermediate: always None
-                                include_role=first_chunk,
-                                logprobs=_chunk_lp,
-                            )
-                            first_chunk = False
-
-        # Flush any remaining content from tool streamer
-        if use_tool_streamer and tool_streamer:
-            for out in tool_streamer.flush():
-                if out.text:
-                    yield format_openai_chunk(
-                        completion_id=completion_id,
-                        model=req.model,
-                        delta_content=out.text,
-                        include_role=first_chunk,
-                    )
-                    first_chunk = False
-                elif out.tool_call_start:
-                    yield _format_tool_call_start_chunk(
-                        completion_id,
-                        req.model,
-                        tc_index=tool_call_index,
-                        tc_id=out.tool_call_start.id,
-                        tc_name=out.tool_call_start.name,
-                        include_role=first_chunk,
-                    )
-                    first_chunk = False
-                elif out.tool_call_args_delta:
-                    yield _format_tool_call_args_delta_chunk(
-                        completion_id,
-                        req.model,
-                        tc_index=tool_call_index,
-                        args_delta=out.tool_call_args_delta,
-                    )
-                    _tc_args_streamed = True
-                elif out.tool_call:
-                    # same empty-arguments fix on the flush path.
-                    if not _tc_args_streamed:
-                        _full_args = (out.tool_call.arguments or "").strip()
-                        if _full_args:
-                            yield _format_tool_call_args_delta_chunk(
-                                completion_id,
-                                req.model,
-                                tc_index=tool_call_index,
-                                args_delta=_full_args,
-                            )
-                    has_emitted_tool_call = True
-                    tool_call_index += 1
-                    first_chunk = False
-                    _tc_args_streamed = False
-
-        # Final chunk with finish_reason from engine
-        # If no tokens were emitted (first_chunk is still True), this is also
-        # the first chunk and must include role=assistant per OpenAI spec.
-        if has_emitted_tool_call:
-            final_reason = "tool_calls"
-        else:
-            final_reason = _normalize_finish_reason(last_finish_reason)
-        yield format_openai_chunk(
-            completion_id=completion_id,
-            model=req.model,
-            delta_content="",
-            finish_reason=final_reason,
-            include_role=first_chunk,
-        )
-
-        # Emit usage stats if stream_options.include_usage is true
-        if include_usage:
-            yield format_openai_usage_chunk(
-                completion_id=completion_id,
-                model=req.model,
-                prompt_tokens=prompt_tok,
-                completion_tokens=completion_tok,
-                reasoning_tokens=reasoning_tok,
-                cached_tokens=cached_tok,
-            )
-
-        done_emitted = True
-        yield format_openai_done()
-
-    done_emitted = False
-    try:
-        async for event in with_sse_keepalive(
-            _token_source(),
-            http_request=request,
-            cancel_event=_cancel_evt,
-        ):
-            # the per-request StreamingResponseBuffer was written here but NEVER
-            # read or flushed (the bytes actually sent are `encoded`), so once the 64KB ring
-            # filled it logged a truncation WARNING on every subsequent chunk — pure dead
-            # work + log spam on the hot streaming path. Removed; yield the encoded bytes.
-            yield event.encode("utf-8")
-    except MemoryError:
-        if _cancel_evt is not None:
-            _cancel_evt.set()
-        yield b'data: {"error": {"message": "Out of GPU memory", "type": "memory_error", "code": "oom"}}\n\n'
-        if not done_emitted:
-            yield b"data: [DONE]\n\n"
-    except Exception as _stream_exc:
-        if _cancel_evt is not None:
-            _cancel_evt.set()
-        logger.error("Chat streaming error", exc_info=True)
-        yield server_error_sse(
-            str(_stream_exc)
-            if isinstance(_stream_exc, EngineStreamError)
-            else "Internal server error"
-        )
-        if not done_emitted:
-            yield b"data: [DONE]\n\n"
-    finally:
-        _release_lora_adapter(engine, loaded_adapter)
-        if _tracker is not None:
-            with contextlib.suppress(Exception):
-                _tracker.unregister(completion_id)
-        if prompt_tok > 0 or completion_tok > 0 or reasoning_tok > 0:
-            with contextlib.suppress(Exception):
-                _record_metrics(
-                    prompt_tok, completion_tok
-                )  # completion_tok already incl. reasoning

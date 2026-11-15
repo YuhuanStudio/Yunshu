@@ -47,7 +47,6 @@ from typing import Any, cast
 import mlx.core as mx
 
 from . import gc_policy, netguard, next_turn, settings
-from .engine_templates import EngineTemplatesMixin
 from .memory_admission import (
     MemoryAdmissionError,
     memory_limit_error,
@@ -534,23 +533,62 @@ def _round_prefill_chunk() -> int:
     return CHUNK
 
 
+def clamp_to_context(model: Any, prompt_tokens: int, max_tokens: int) -> int:
+    """Refuse a prompt that fills the model's context window and cut ``max_tokens`` to what is left, so a
+    reply never decodes past ``max_position_embeddings`` into RoPE-extrapolated garbage (the text fast
+    path's rule). A model with no declared window (or none loaded) is unclamped."""
+    from .context_window import reject_overlong_prompt
+    from .engine_policy import _resolve_model_max_ctx
+
+    if model is None:
+        return max_tokens
+    max_ctx = _resolve_model_max_ctx(model.language_model)
+    if max_ctx <= 0:
+        return max_tokens
+    reject_overlong_prompt(prompt_tokens, max_ctx)
+    room = max_ctx - prompt_tokens
+    if max_tokens > room:
+        logger.info(
+            "Clamped max_tokens %d -> %d to fit the context (prompt=%d, ctx=%d)",
+            max_tokens,
+            room,
+            prompt_tokens,
+            max_ctx,
+        )
+        return room
+    return max_tokens
+
+
 class VLMEngine:
     """Multimodal (mlx-vlm) model engine.
 
     Every request is served by ``VLMBatchRunner``, which hosts the round driver
     (``round_driver/``): each request prefills on its own cache, then joins a
     shared decode batch with APC prefix reuse and — for Qwen3.5-family
-    checkpoints — MTP/DFlash speculative decoding. Text-only
-    models are served by ``BatchedEngine`` (model_manager routes them there).
+    checkpoints — MTP/DFlash speculative decoding. Text-only mlx-lm
+    models are served here too (``text_mode``, what model_manager builds for every text-only checkpoint); a
+    checkpoint the driver cannot load is refused (``textlm.text_driver_blockers``).
     The pre-runner generation loops are recorded in
     docs/archive/legacy_vlm_loop/README.md.
     """
 
-    def __init__(self, model_path: str, config: EngineConfig | None = None) -> None:
+    _text_mode: bool = (
+        False  # set per instance by __init__; a bare instance is a vision engine
+    )
+
+    def __init__(
+        self,
+        model_path: str,
+        config: EngineConfig | None = None,
+        text_mode: bool = False,
+    ) -> None:
         self._model_path = model_path
-        self._model = None
+        # a text-only mlx-lm checkpoint served on the generic layer (the round driver)
+        self._text_mode = text_mode
+        self._text_kv_precision = "bf16"
+        self._model: Any = None
         self._tokenizer = None
-        self._apc_backend = None
+        self._apc_backend: Any = None
         self._apc_semantic_hash = None
         self._batch_runner = None
         self._processor = None
@@ -669,8 +707,8 @@ class VLMEngine:
         """Load the model, tokenizer and processor with mlx_vlm.
 
         Runs on the MLX executor thread so weights and compute share the same
-        GPU stream. A model mlx_vlm cannot load is an error: text-only models
-        belong to BatchedEngine, not here.
+        GPU stream. A model mlx_vlm cannot load is an error (text-only models
+        take ``_load_text_checkpoint``).
         """
         from mlx_lm.utils import load_config, load_tokenizer
 
@@ -690,6 +728,9 @@ class VLMEngine:
             self._config.get("vision_config") or thinker_cfg.get("vision_config")
         )
         self._has_audio = _config_has_audio(self._config)
+        if self._text_mode:
+            self._load_text_checkpoint(model_path)
+            return
         try:
             with _quantize_shape_safety_patch():
                 self._model = self._load_vision_model(model_path)
@@ -704,10 +745,7 @@ class VLMEngine:
                     "Use a bf16 build of this model, or a 4-bit quant "
                     "produced with group_size matching the weight shapes."
                 ) from e
-            raise RuntimeError(
-                f"mlx_vlm could not load {model_path.name}: {e}. Text-only models "
-                "are served by the LLM engine (BatchedEngine), not VLMEngine."
-            ) from e
+            raise RuntimeError(f"mlx_vlm could not load {model_path.name}: {e}") from e
         self._tokenizer = load_tokenizer(model_path)
         from .text_utils import cache_tokenizer_vocab
 
@@ -718,6 +756,107 @@ class VLMEngine:
         self._resolve_reasoning_channel_ids()
         self._is_vlm = True
         logger.info("Loaded model via mlx_vlm (vision=%s)", self._has_vision)
+        self._finish_vlm_load(model_path)
+
+    @staticmethod
+    def _text_kv_format(model_path: Path) -> str:
+        """KV precision of a text checkpoint's decode rows: lossless ``bf16`` by default; the lossy user options are
+        ``int8`` (``YUNSHU_KV_PRECISION=int8`` or 8 bit), ``q2`` / ``q3`` / ``q4`` (that many bits) and ``auto`` (8-bit
+        once a row's KV reaches 2 GiB), from ``YUNSHU_KV_QUANT_BITS`` or model_settings.json ``kv_cache_quant_bits``.
+        An explicit ``off`` wins over model_settings.json."""
+        from .model_settings import load_model_settings
+
+        bits: str | None = settings.get("YUNSHU_KV_QUANT_BITS")
+        explicit_off = settings.is_set("YUNSHU_KV_QUANT_BITS") and bits == "off"
+        if bits in ("off", None, ""):
+            per_model = load_model_settings(
+                str(model_path), Path(model_path).name
+            ).kv_cache_quant_bits
+            bits = None if explicit_off or per_model is None else str(per_model)
+        if bits == "8" or settings.get("YUNSHU_KV_PRECISION") == "int8":
+            return "int8"
+        if bits == "auto":
+            return "auto"
+        if bits in ("2", "3", "4"):
+            return f"q{bits}"
+        if bits is not None:
+            raise RuntimeError(
+                f"unsupported KV quantization {bits!r}: use auto, 2, 3, 4 or 8"
+            )
+        return "bf16"
+
+    def _load_text_checkpoint(self, model_path: Path) -> None:
+        """Load a text-only mlx-lm checkpoint as a round driver target (generic layer, no processor)."""
+        self._text_kv_precision = self._text_kv_format(model_path)
+        self._lora_manager = None
+        from mlx_lm.utils import load_tokenizer
+
+        from .round_driver.textlm import load_text_model
+
+        qconfig = settings.get("YUNSHU_QUANT_CONFIG")
+        quantization = None
+        if qconfig:
+            from .engine_policy import _parse_quant_config_env
+
+            quantization = _parse_quant_config_env(qconfig)
+            if quantization is None:
+                logger.warning(
+                    "YUNSHU_QUANT_CONFIG=%r not parseable as JSON or bits[,group_size]; ignored",
+                    qconfig,
+                )
+        self._model = load_text_model(model_path, quantization)
+        from .round_driver.lora import RowLoRABank
+
+        bank = RowLoRABank(self._model.model)
+        found = bank.discover_adapters(str(model_path))
+        if found:
+            logger.info(
+                "LoRA adapters registered (per-request, loaded on first use): %s", found
+            )
+            self._model.language_model.row_adapters = bank
+            self._lora_manager = bank
+        self._tokenizer = load_tokenizer(model_path)
+        from .model_patches import apply_model_patches
+
+        patches = apply_model_patches(
+            self._model.model, self._tokenizer, str(self._model_path)
+        )
+        if patches:
+            logger.info("Model patches applied: %s", patches)
+        quant_mode = settings.get("YUNSHU_QUANT_MODE")
+        if quant_mode:
+            from .round_driver.textlm import quantize_on_load
+
+            quantize_on_load(self._model.model, quant_mode)
+            logger.info("On-the-fly quantization applied: mode=%s", quant_mode)
+        from .text_utils import cache_tokenizer_vocab
+
+        cache_tokenizer_vocab(self._tokenizer)
+        from .tool_call_grammar import prewarm_for_engine
+
+        prewarm_for_engine(self)
+        self._resolve_reasoning_channel_ids()
+        self._has_vision = False
+        self._has_audio = False
+        # per-model settings.json: the checkpoint's default for enable_thinking and the MoE top-k cap
+        from .model_settings import load_model_settings
+
+        per_model = load_model_settings(str(model_path), Path(model_path).name)
+        self._model_default_thinking = per_model.enable_thinking
+        if per_model.moe_top_k > 0:
+            from .moe_optimization import apply_moe_top_k
+
+            applied = apply_moe_top_k(self._model.model, per_model.moe_top_k)
+            if applied["patched_layers"] > 0:
+                logger.info("MoE top-k applied: %s", applied)
+        from .text_embedder import TextEmbedder
+
+        embedder = TextEmbedder(
+            self._model.model, self._tokenizer, str(self._model_path)
+        )
+        self.embed = embedder.embed  # type: ignore[method-assign]
+        self.pool = embedder.pool  # type: ignore[method-assign]
+        logger.info("Loaded text model via mlx_lm on the round driver")
         self._finish_vlm_load(model_path)
 
     def _load_vision_model(self, model_path):
@@ -950,20 +1089,35 @@ class VLMEngine:
         model.eval()
         return model
 
+    def _quantize_language_model(self) -> bool:
+        """``YUNSHU_QUANT_MODE`` on a vision-language checkpoint quantizes the language model's projections in
+        memory (a lossy user option; the vision / audio towers and already-quantized layers are left alone)."""
+        quant_mode = settings.get("YUNSHU_QUANT_MODE")
+        if not quant_mode or self._text_mode:
+            return False
+        from .round_driver.textlm import quantize_on_load
+
+        quantize_on_load(self._model.language_model, quant_mode)
+        logger.info("On-the-fly quantization applied: mode=%s", quant_mode)
+        return True
+
     def _finish_vlm_load(self, model_path) -> None:
         """Common post-load initialization."""
 
+        self._quantize_language_model()
+
         # The processor prepares image/audio/video inputs and renders media
         # chat templates; every mlx_vlm model needs it for media requests.
-        try:
-            from mlx_vlm.utils import load_processor
+        if not self._text_mode:
+            try:
+                from mlx_vlm.utils import load_processor
 
-            from .image_processor_fixes import install as install_image_fixes
+                from .image_processor_fixes import install as install_image_fixes
 
-            install_image_fixes()  # PIL images read channels-last (mlx-vlm 8dd7746)
-            self._processor = load_processor(Path(model_path))
-        except Exception as e:
-            logger.warning(f"Could not load VLM processor: {e}")
+                install_image_fixes()  # PIL images read channels-last (mlx-vlm 8dd7746)
+                self._processor = load_processor(Path(model_path))
+            except Exception as e:
+                logger.warning(f"Could not load VLM processor: {e}")
 
         if self._config.get("model_type") == "deepseek_v4":
             from .deepseek_v4_chat import install
@@ -1025,6 +1179,60 @@ class VLMEngine:
             raise
         self._running = True
         self._start_time = time.monotonic()
+        await self._warm_prompt_prefill()
+
+    def _warm_prompt_ids(self) -> list[list[int]]:
+        """Token ids of every ``YUNSHU_WARM_PROMPTS`` entry; empty without a prefix cache to fill."""
+        if self._apc_backend is None or self._tokenizer is None:
+            return []
+        from .model_optimizations import ModelWarmupManager
+
+        out = []
+        for text in ModelWarmupManager.resolve_warm_prompts():
+            ids = self._tokenizer.encode(text, add_special_tokens=False)
+            if ids:
+                out.append([int(i) for i in ids])
+        return out
+
+    async def _warm_prompt_prefill(self) -> None:
+        """Prefill ``YUNSHU_WARM_PROMPTS`` into the prefix cache at startup (one greedy token each), so the first
+        request that starts with one of them hits it. A failure costs only that warm-up, never the start."""
+        prompts = self._warm_prompt_ids()
+        if not prompts:
+            return
+        loop = asyncio.get_running_loop()
+        for ids in prompts:
+            params = self._runner_kwargs(
+                max_tokens=1,
+                temperature=0.0,
+                top_p=1.0,
+                top_k=0,
+                min_p=0.0,
+                seed=None,
+                stop=None,
+                stop_token_ids=[],
+                repetition_penalty=1.0,
+                logprobs=False,
+                top_logprobs=None,
+                enable_thinking=None,
+                thinking_budget=None,
+                cancel_event=threading.Event(),
+                kwargs={},
+            )
+            call = _RunnerCall(
+                self._generate_vlm_runner_text,
+                ids,
+                extras={},
+                prompt_kwargs=None,
+                apc_semantic_hash=None,
+                prompt_cache_plan=None,
+                **params,
+            )
+            try:
+                await loop.run_in_executor(self._runner_consumers(), call)
+                logger.info("Warm prompt prefilled: %d tokens", len(ids))
+            except Exception:
+                logger.warning("Warm prompt prefill failed", exc_info=True)
 
     async def stop(self) -> None:
         """Stop and release resources.
@@ -1350,7 +1558,7 @@ class VLMEngine:
             # record ServerMetrics for VLM NON-streaming. Only
             # generate_stream recorded (line ~1934); when the gateway stopped double-recording
             # (commit 37568f5), non-streaming VLM requests stopped being counted at all. The
-            # engine is the single source of truth (like BatchedEngine._generate_fast).
+            # engine is the single source of truth.
             try:
                 from .server_metrics import get_server_metrics
 
@@ -1611,7 +1819,7 @@ class VLMEngine:
 
         # Capture event loop for thread-safe queue writes from executor thread.
         # asyncio.Queue.put_nowait() is NOT thread-safe — must schedule puts
-        # via call_soon_threadsafe (same pattern as batched_engine.py).
+        # via call_soon_threadsafe.
         _loop_for_queue = asyncio.get_running_loop()
 
         _safe_queue = _ThreadSafeQueue(queue, _loop_for_queue)
@@ -1791,6 +1999,7 @@ class VLMEngine:
                             output.ttft_ms / 1000.0,
                             labels={"model_id": self.model_name},
                         )
+                        self._count_prefix_cache(output.cached_tokens or 0)
                     except Exception:
                         pass
                 yield output
@@ -2886,6 +3095,13 @@ class VLMEngine:
                         in ("boundary", "exact")
                     ),
                 )
+                self._apc_backend.checkpoint_dense = bool(self._text_mode)
+                if self._text_mode:
+                    # the text fast path reuses no prefix shorter than 32 tokens (min_prefix_length): a tiny shared
+                    # head (a warm-up's 21 tokens) would otherwise split a cold prompt's prefill and change its bits
+                    self._apc_backend.exact_cache_min_tokens = max(
+                        self._apc_backend.exact_cache_min_tokens, 32
+                    )
                 self._install_apc_identity(lm)
                 self._apc_semantic_hash = semantic_extra_hash(
                     image_hash=0,
@@ -2965,7 +3181,7 @@ class VLMEngine:
             ragged_kv.install()
             ragged_kv.enable(None)  # the runner sets the format while it steps
             runner.ragged_kv = precision
-        elif precision != "bf16":
+        elif precision != "bf16" and not generic_layer:
             logger.warning(
                 "YUNSHU_KV_PRECISION=%s applies to Qwen3.5-family attention "
                 "only; this model's KV stays bf16",
@@ -2973,15 +3189,46 @@ class VLMEngine:
             )
         if generic_layer:
             from .round_driver.driver import RoundDriver
-            from .round_driver.layer import GenericLayer, language_model
+            from .round_driver.layer import DenseLayer, GenericLayer, language_model
 
+            lm_generic = language_model(self._model)
+            # text checkpoints only: the dense layer was measured on mlx-lm text models, not on VLM towers
+            # the dense layer's slot buffers carry bf16 / int8 KV; auto and 2-4 bit KV quantization run on the
+            # generic layer (kernels/quant_kv.py)
+            quant_kv = getattr(self, "_text_kv_precision", "bf16") in (
+                "auto",
+                "q2",
+                "q3",
+                "q4",
+            )
+            dense_ok = (
+                self._text_mode and not quant_kv and DenseLayer.supports(lm_generic)
+            )
+            layer_cls = DenseLayer if dense_ok else GenericLayer
+            kv_format = (
+                getattr(self, "_text_kv_precision", "bf16")
+                if self._text_mode
+                else precision
+            )
+            if kv_format == "int8" and not layer_cls.caps.kv_int8:
+                raise RuntimeError(
+                    "int8 KV cache (YUNSHU_KV_PRECISION / YUNSHU_KV_QUANT_BITS / kv_cache_quant_bits) is "
+                    f"not available for this model on the round driver ({layer_cls.name} layer); unset it"
+                )
+            logger.info(
+                "Dense layer: %s",
+                "engaged"
+                if layer_cls is DenseLayer
+                else "not applicable (generic layer)",
+            )
             runner.driver = RoundDriver(
                 self._model,
-                layer=GenericLayer(
-                    language_model(self._model),
+                layer=layer_cls(
+                    lm_generic,
                     self._config.get("model_type"),
                     runner.memory_gate.prefill_room if runner.memory_gate else None,
                 ),
+                kv_format=kv_format,
                 stop_tokens=runner.stop_tokens,
                 chunk=PREFILL_STEP,
                 apc=self._apc_backend,
@@ -3158,6 +3405,25 @@ class VLMEngine:
                     fh.write(json.dumps(row, ensure_ascii=False) + "\n")
                 self._roundtrip_tracker.add(prompt_list, ids)
 
+    def _count_prefix_cache(self, cached_tokens: int) -> None:
+        """Prefix-cache hit / miss counter for one request (the fast path's accounting, per first token)."""
+        try:
+            from yunshu_gateway.middleware.prometheus_exporter import (
+                get_prometheus_metrics,
+            )
+
+            get_prometheus_metrics().inc_counter(
+                "kv_prefix_cache_hits"
+                if cached_tokens > 0
+                else "kv_prefix_cache_misses",
+                labels={"model_id": self.model_name},
+            )
+        except Exception:
+            logger.debug("prefix cache counter failed", exc_info=True)
+
+    def _clamp_to_context(self, prompt_tokens: int, max_tokens: int) -> int:
+        return clamp_to_context(self._model, prompt_tokens, max_tokens)
+
     def _runner_events_impl(
         self,
         input_ids: mx.array,
@@ -3195,6 +3461,8 @@ class VLMEngine:
         tools_declared: bool = False,
         first_delivery: threading.Event | None = None,
         spec_decode: bool = False,
+        logits_processors: list | None = None,
+        lora_adapter: str | None = None,
     ):
         """Yield ``(text, token_id, state, finish_reason, thinking_tokens, logprob)``.
 
@@ -3206,12 +3474,16 @@ class VLMEngine:
         """
         from .structural_tag import constrains_initial_output
         from .text_utils import StopHoldbackBuffer
+        from .text_utils import clean_special_tokens as _clean_special_tokens
         from .vlm_batch_runner import (
             ConstraintProcessor,
             TokenMaskProcessor,
             build_penalty_processors,
         )
 
+        max_tokens = clamp_to_context(
+            getattr(self, "_model", None), len(input_ids), max_tokens
+        )
         processors = build_penalty_processors(
             repetition_penalty, frequency_penalty, presence_penalty, logit_bias
         )
@@ -3227,6 +3499,10 @@ class VLMEngine:
             processors.append(
                 TokenMaskProcessor(eos_ids=list(self._get_eos_ids()), **mask_kw)
             )
+        if logits_processors:
+            from .vlm_batch_runner import CustomLogitsProcessor
+
+            processors.extend(CustomLogitsProcessor(p) for p in logits_processors)
         constraint = self._build_text_constraint(json_schema)
         from .structured_report import backend_name, report
 
@@ -3261,7 +3537,10 @@ class VLMEngine:
             """The text still held back at the end, and whether a stop string completed in
             it (only in the final detokenizer flush; stop strings never apply to reasoning)."""
             detok.finalize()
-            tail = holdback.feed(detok.last_segment) + holdback.flush()
+            tail = (
+                holdback.feed(_clean_special_tokens(detok.last_segment))
+                + holdback.flush()
+            )
             hit = holdback.stop_hit and not reasoning
             if hit:
                 stats.stop_string_hit = True
@@ -3308,8 +3587,11 @@ class VLMEngine:
             guide = (
                 CombinedGuide(constraint_guide, guide) if guide else constraint_guide
             )
+        if lora_adapter:
+            self._load_lora_adapter(lora_adapter)
         for token in self._batch_runner.iter_tokens(
             input_ids,
+            adapter=lora_adapter,
             max_tokens=max_tokens,
             temperature=temperature,
             top_p=top_p,
@@ -3384,7 +3666,8 @@ class VLMEngine:
                 thinking_tokens += 1
             state = "reasoning" if in_think else "normal"
             detok.add_token(token)
-            segment = detok.last_segment
+            # the same marker strip the fast path applies to output text (engine_text)
+            segment = _clean_special_tokens(detok.last_segment)
             if stop_strings and not in_think:
                 text = holdback.feed(segment)
                 if holdback.contains_stop():
@@ -3437,7 +3720,31 @@ class VLMEngine:
 
     # Request knobs no VLM path implements. They are rejected (400 at the
     # gateway) instead of being accepted and silently ignored.
-    _UNSUPPORTED_KWARGS = ("lora_adapter", "logits_processors")
+    _UNSUPPORTED_KWARGS: tuple[str, ...] = ()
+
+    # the engine acquires adapters itself (gateway: validate the id, pass it through)
+    _self_manages_lora = True
+
+    def get_lora_manager(self):
+        """The per-row adapter bank of a text model (None: this engine has no adapters)."""
+        return getattr(self, "_lora_manager", None)
+
+    def _load_lora_adapter(self, adapter_id: str | None) -> None:
+        """Load a requested adapter on the MLX thread (it wraps the model's projections), once; a request for
+        an unknown adapter is an error, never base-model output."""
+        if not adapter_id:
+            return
+        bank = self.get_lora_manager()
+        if bank is None or not bank.is_registered(adapter_id):
+            raise ValueError(f"LoRA adapter {adapter_id!r} is not registered")
+        entry = bank._adapters[adapter_id]
+        if entry.is_loaded:
+            return
+        executor = getattr(self._batch_runner, "_executor", None)
+        if executor is None:
+            bank.load_adapter(adapter_id)
+        else:
+            executor.submit(bank.load_adapter, adapter_id).result()
 
     def _default_enable_thinking(
         self, enable_thinking: bool | None, constrained: bool = False
@@ -3452,6 +3759,8 @@ class VLMEngine:
         therefore default to thinking off unless the caller asked for it."""
         if enable_thinking is not None:
             return enable_thinking
+        if getattr(self, "_model_default_thinking", None) is not None:
+            return self._model_default_thinking
         if constrained:
             return False
         model_type = str(self._config.get("model_type", "")).lower()
@@ -3477,6 +3786,11 @@ class VLMEngine:
 
     def _check_request_supported(self, image_paths, audio_paths, kwargs) -> None:
         unsupported = [k for k in self._UNSUPPORTED_KWARGS if kwargs.get(k)]
+        adapter = kwargs.get("lora_adapter")
+        if adapter and self.get_lora_manager() is None:
+            raise ValueError(
+                f"lora_adapter is not supported for model {self.model_name!r} (no adapters registered)"
+            )
         if unsupported:
             raise ValueError(
                 f"{', '.join(unsupported)} is not supported for multimodal (VLM) models"
@@ -3523,7 +3837,9 @@ class VLMEngine:
         thread. Returns ``(token_ids, prompt_kwargs, apc_semantic_hash)``."""
         if raw_text is not None:
             # Raw completion: tokenize the string exactly as the text engines do.
-            raw_ids = EngineTemplatesMixin._encode_prompt(self._tokenizer, raw_text)
+            from .text_utils import encode_raw_prompt
+
+            raw_ids = encode_raw_prompt(self._tokenizer, raw_text)
             return self._non_empty_ids(list(raw_ids)), None, None
         if image_paths or audio_paths:
             prompt = self._apply_vlm_template_with_cache(
@@ -3714,6 +4030,8 @@ class VLMEngine:
             frequency_penalty=kwargs.get("frequency_penalty", 0.0) or 0.0,
             presence_penalty=kwargs.get("presence_penalty", 0.0) or 0.0,
             logit_bias=kwargs.get("logit_bias"),
+            logits_processors=kwargs.get("logits_processors") or None,
+            lora_adapter=kwargs.get("lora_adapter") or None,
             json_schema=js,
             thinking_budget=tb,
             min_tokens=int(kwargs.get("min_tokens") or 0),
@@ -3980,8 +4298,7 @@ class VLMEngine:
     @staticmethod
     def _normalize_vlm_tool_calls(tool_calls: list) -> list:
         """Convert tool-call argument JSON strings to dicts so templates that
-        iterate argument keys (GLM-4V etc.) don't raise on a string. Mirrors
-        BatchedEngine._normalize_messages_for_chat_template's tool-call branch."""
+        iterate argument keys (GLM-4V etc.) don't raise on a string."""
         import json as _json
 
         patched = []
@@ -4116,12 +4433,11 @@ class VLMEngine:
     def _prepare_template_messages(self, messages: list[dict]) -> list[dict]:
         """Role remap, family adapter and special-token defusing: every text render of a
         conversation (generation, ``/tokenize``, ``/apply-template``) starts here."""
-        # this text-only-chat path (a VLM model serving a non-image chat
-        # turn) was a stale clone missing three BatchedEngine fixes — role
+        # The text-only chat path: role
         # normalization, family adapter, and the assistant-prefill gate
-        # — so a `developer`/`function` role or a mid-conversation system message
+        # — without them a `developer`/`function` role or a mid-conversation system message
         # raised in the template and collapsed to the lossy plaintext fallback, and an
-        # assistant prefill restarted the answer. Mirror BatchedEngine._apply_chat_template.
+        # assistant prefill restarted the answer.
         if any(m.get("role") in ("developer", "function") for m in messages):
             _remapped = []
             for _m in messages:
@@ -4138,6 +4454,9 @@ class VLMEngine:
                 messages = adapt_messages(messages, self.model_name)
         except Exception:
             logger.debug("VLM message adapter failed", exc_info=True)
+        from .text_utils import close_dangling_think
+
+        messages = close_dangling_think(messages)
         messages = neutralize_special_text(messages, getattr(self, "_tokenizer", None))
         return messages
 
@@ -4154,8 +4473,8 @@ class VLMEngine:
             # old code rebuilt {role, content} ONLY → every tool_call/tool_call_id/
             # name was dropped (tool-use history vanished), and string-form tool args
             # left intact would trip a GLM template's `is not mapping` raise → the
-            # whole prompt collapsing to the plaintext fallback. Mirror the
-            # BatchedEngine path: keep the fields + normalize string args to dicts.
+            # whole prompt collapsing to the plaintext fallback. Keep the fields and
+            # normalize string args to dicts.
             _tcs = msg.get("tool_calls")
             if isinstance(_tcs, list):
                 _c["tool_calls"] = self._normalize_vlm_tool_calls(_tcs)
@@ -4409,6 +4728,10 @@ class VLMEngine:
     def _extract_text(content) -> str:
         if isinstance(content, str):
             return content
+        if (
+            content is None
+        ):  # an assistant tool-call turn: str(None) would render the word "None"
+            return ""
         if isinstance(content, list):
             texts = []
             for part in content:
@@ -5093,7 +5416,10 @@ class VLMEngine:
         if apc is None:
             return None
         try:
-            return apc.snapshot() if hasattr(apc, "snapshot") else apc.stats_snapshot()
+            return cast(
+                "dict | None",
+                apc.snapshot() if hasattr(apc, "snapshot") else apc.stats_snapshot(),
+            )
         except Exception:
             logger.debug("APC snapshot unavailable", exc_info=True)
             return None

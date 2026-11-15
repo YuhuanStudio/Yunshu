@@ -285,7 +285,7 @@
      "ev": [
       [
        "python/yunshu_gateway/routers/chat.py",
-       "def _stream_response"
+       "async def _stream_vlm_response"
       ]
      ],
      "probe": "usage_counts",
@@ -349,7 +349,7 @@
      "ev": [
       [
        "python/yunshu_gateway/routers/anthropic.py",
-       "async def _non_stream_batched"
+       "async def _non_stream"
       ]
      ],
      "probe": "usage_counts",
@@ -6705,14 +6705,6 @@
    "impls": [
     [
      "python/yunshu_gateway/routers/chat.py",
-     "async def _build_multi_choice"
-    ],
-    [
-     "python/yunshu_gateway/routers/chat.py",
-     "async def _stream_response_multi"
-    ],
-    [
-     "python/yunshu_gateway/routers/chat.py",
      "async def _stream_vlm_response_multi"
     ],
     [
@@ -6720,39 +6712,8 @@
      "best_of"
     ]
    ],
-   "note": "n > 1 is implemented separately for chat text, chat VLM and completions (per-choice seed, shared cancel, summed usage) and not at all for the other routes.",
+   "note": "n > 1 is implemented separately for chat and completions (per-choice seed, shared cancel, summed usage) and not at all for the other routes.",
    "unify": "A fan-out helper above the engine call: run n requests with seed+index, share the cancel event, merge usage; routers only render choices."
-  },
-  {
-   "id": "path-split-inside-routers",
-   "impls": [
-    [
-     "python/yunshu_gateway/routers/chat.py",
-     "async def _handle_vlm_chat"
-    ],
-    [
-     "python/yunshu_gateway/routers/chat.py",
-     "async def _create_chat_completion"
-    ],
-    [
-     "python/yunshu_gateway/routers/chat.py",
-     "async def _stream_vlm_response"
-    ],
-    [
-     "python/yunshu_gateway/routers/anthropic.py",
-     "async def _non_stream_batched"
-    ],
-    [
-     "python/yunshu_gateway/routers/anthropic.py",
-     "async def _non_stream_legacy"
-    ],
-    [
-     "python/yunshu_gateway/routers/responses.py",
-     "async def _vlm_to_responses"
-    ]
-   ],
-   "note": "Chat has a text and a VLM implementation of both stream and non-stream; Messages has a batched and a legacy non-stream; Responses bridges VLM requests through the chat handler. Every feature has to be added to each branch.",
-   "unify": "Follows the engine path convergence (one runner): once text-only models run on the runner, the routers keep one generate / stream implementation per dialect."
   },
   {
    "id": "store-and-retrieve",

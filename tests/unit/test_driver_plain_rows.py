@@ -30,6 +30,7 @@ def _processors():
     mask = vbr.TokenMaskProcessor
     return {
         "none": [],
+        "custom": [vbr.CustomLogitsProcessor(lambda tokens, logits: logits)],
         "static_ban": [mask(suppress=[1], eos_ids=[2])],
         "ignore_eos": [mask(eos_ids=[2], ignore_eos=True)],
         "logit_bias": [vbr.LogitBiasProcessor({3: 1.0})],
@@ -109,6 +110,12 @@ def drafts_on_driver(k) -> bool:
 # regression). "blocker": main drafts it and the driver does not (a step-1 regression).
 PLAIN = [
     (
+        "caller logits processor",
+        lambda k: k.procs == "custom",
+        "main-plain",
+        "an arbitrary processor reads the whole token history: one token per round, never drafts",
+    ),
+    (
         "xtc sampling",
         lambda k: k.sampling == "xtc",
         "main-plain",
@@ -158,6 +165,7 @@ def test_every_processor_class_is_a_known_kind():
         "ConstraintProcessor",
         "ToolCallProcessor",
         "TokenStreamToolCallProcessor",
+        "CustomLogitsProcessor",
     }
     classes = {
         n

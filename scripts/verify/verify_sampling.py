@@ -21,13 +21,13 @@ async def main() -> int:
     if not os.path.exists(MODEL):
         print("SKIP: model not mounted")
         return 0
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
-    eng = BatchedEngine(model_name=MODEL)
+    eng = VLMEngine(MODEL, text_mode=True)
     await eng.start()
 
     async def gen(temp, seed):
-        o = await eng.chat(
+        o = await eng.generate(
             messages=[
                 {"role": "user", "content": "Write one short sentence about a river."}
             ],
@@ -36,7 +36,7 @@ async def main() -> int:
             seed=seed,
             enable_thinking=False,
         )
-        return (o["text"] if isinstance(o, dict) else o.text).strip()
+        return (o["text"] if isinstance(o, dict) else o["text"]).strip()
 
     try:
         det0, det1 = await gen(0.0, None), await gen(0.0, None)

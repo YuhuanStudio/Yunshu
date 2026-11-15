@@ -67,16 +67,10 @@ def test_helper_empty_on_unusable_input():
 
 def test_streaming_echo_branch_emits_prompt_logprobs_via_shared_helper():
     src = inspect.getsource(C._stream_completion)
-    echo = src.index("if req.echo:")
-    helper = src.index("_format_prompt_logprob_entries", echo)
-    # the echo chunk must compute prompt logprobs, reuse the shared helper, gate on batched,
-    # and hand the result to the echo chunk via logprobs=
-    assert "_compute_prompt_logprobs_for" in src[echo:helper], (
-        "streaming echo must compute prompt logprobs"
-    )
-    assert "is_batched" in src[echo:helper], (
-        "gated to the batched engine (where the forward lives)"
-    )
+    helper = src.index("_format_prompt_logprob_entries")
+    # the prompt logprobs come from the engine's first output, requested with prompt_logprobs=...
+    assert "prompt_logprobs=req.logprobs if _echo_wants_lp" in src
+    assert "output.prompt_logprobs" in src[helper - 200 : helper + 200]
     chunk = src.index("format_openai_completion_chunk", helper)
     assert "logprobs=_echo_lp" in src[chunk : chunk + 400], (
         "echo chunk must carry the logprobs"

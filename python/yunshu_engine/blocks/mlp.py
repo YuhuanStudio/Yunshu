@@ -25,6 +25,17 @@ def block_for(mlp: Any) -> DenseMLP | RoutedMoE:
     return RoutedMoE(mlp) if routed(mlp) else DenseMLP(mlp)
 
 
+def _swiglu() -> Any:
+    try:
+        from mlx_lm.models.activations import swiglu
+
+        return swiglu
+    except ImportError:  # pragma: no cover - older mlx-lm
+        import mlx.nn as nn
+
+        return lambda gate, up: nn.silu(gate) * up
+
+
 class DenseMLP:
     """Gated SwiGLU over ``gate_proj`` / ``up_proj`` / ``down_proj``."""
 
@@ -43,6 +54,15 @@ class DenseMLP:
             _project(mlp.up_proj, x, spans, lane),
         )
         return _project(mlp.down_proj, h, spans, lane)
+
+    def rows(self, x: mx.array, linear: Any) -> mx.array:
+        """The decode-batch form: ``x`` [rows, D] through gate / up / SwiGLU / down with ``linear`` (row-exact)."""
+        swiglu = _swiglu()
+        mlp = self.mlp
+        out: mx.array = linear(
+            mlp.down_proj, swiglu(linear(mlp.gate_proj, x), linear(mlp.up_proj, x))
+        )
+        return out
 
     def verified(self, verifier: Any, x: mx.array) -> mx.array:
         """The verifier's own feed-forward (a method call: the verify kernels patch it)."""

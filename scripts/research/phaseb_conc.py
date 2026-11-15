@@ -65,8 +65,8 @@ def parser():
 
 
 def plans(scenario, tokens, join):
-    if scenario in ("solo", "burst2", "burst4"):
-        n = {"solo": 1, "burst2": 2, "burst4": 4}[scenario]
+    if scenario in ("solo", "burst2", "burst4", "burst8"):
+        n = {"solo": 1, "burst2": 2, "burst4": 4, "burst8": 8}[scenario]
         return [(chr(65 + b), 0.0, tokens, 101 + b) for b in range(n)]
     if scenario == "stagger":
         return [("A", 0.0, tokens, 101), ("B", join, max(16, tokens // 3), 102)]

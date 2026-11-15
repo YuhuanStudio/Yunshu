@@ -7,7 +7,9 @@ MANIFEST: dict[F, Support] = {
     F.SPEC_MTP: no("the generic layer takes no drafter"),
     F.SPEC_DFLASH: no("the generic layer takes no drafter"),
     F.SPEC_NGRAM: yes("n-gram / suffix, draft LM, Gemma-4 assistant row drafters"),
-    F.KV_INT8: no("GenericBatch rejects non-bf16 KV"),
+    F.KV_INT8: yes(
+        "int8 rows dequantize through DequantKVCache for the upstream forward"
+    ),
     F.SPLIT_INVARIANT_PREFILL: no("upstream prefill: grid spans only"),
     F.REPLAY_SLOTS: no("no replay capture for upstream caches"),
     F.SLOT_DECODE: no(
@@ -18,6 +20,9 @@ MANIFEST: dict[F, Support] = {
     F.IDENTITY_LOGITS: yes(),
     F.PER_TOKEN_ROWS: no("prefill returns the logits of the prompt-ending span only"),
     F.FN_TRACE: no("Flash-Next telemetry only"),
+    F.ROW_ADAPTERS: yes(
+        "one model call per row, the row's own LoRA delta (round_driver/lora.py)"
+    ),
 }
 
 from ..manifest import Block as B

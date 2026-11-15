@@ -119,19 +119,8 @@ const settingdesc = {
     "VLM runner：主機沒有足夠記憶體餘裕容納新請求的 KV 與預填工作區時（即時 macOS 可用記憶體、核心壓力、swap 增長、記憶體上限），請求留在佇列等候；可用記憶體低於保留量時釋出 APC RAM 項目；載入時依權重縮小 APC 預算。閒置伺服器的第一個請求一律放行。只影響排程，輸出不變。0 表示關閉。",
   YUNSHU_MEMORY_RESERVE_GB:
     "為 macOS 保留的空閒記憶體（GiB）。未設定時為實體記憶體的 5%，至少 4 GiB。也是釋出 APC RAM 項目的門檻。",
-  YUNSHU_PREFILL_STEP_SIZE:
-    "文字引擎：每次預填前向傳遞處理的提示詞 token 數；在記憶體較小的機器上調低可限制預填啟動值的峰值。",
-  YUNSHU_MEM_PRESSURE_THRESHOLD:
-    "文字引擎：記憶體使用超過此值（百分比，或不大於 1 的小數）時淘汰前綴快取項目。",
-  YUNSHU_PREFIX_MAX_ENTRIES: "文字引擎：前綴 KV 快取的項目數。",
-  YUNSHU_PREFIX_HOT_LIMIT:
-    "文字引擎：僅讓這麼多筆前綴 KV 項目保持完整精度，較舊的在記憶體中以 4-bit 儲存（重用時有損，以品質換記憶體）。0 表示全部完整精度。",
   YUNSHU_SSD_CACHE: "文字引擎：將前綴 KV 持久化到 SSD。",
   YUNSHU_SSD_CACHE_DIR: "文字引擎：SSD 前綴快取目錄。",
-  YUNSHU_SSD_CACHE_PRECISION:
-    "文字引擎：SSD 前綴快取的儲存精度：`native`（KV 與遞迴狀態位元精確，無損）或 `int8`（逐張量 int8，磁碟用量約為 bf16 的一半，重用時有損）。",
-  YUNSHU_SSD_CACHE_PREFILL_CEIL_TPS:
-    "文字引擎：實測預填速度超過此值（tok/s）時略過 SSD 前綴還原，因為此時重新預填與讀回 KV 一樣快。",
   YUNSHU_SSD_CACHE_MAX_GB:
     "文字引擎：SSD 前綴快取的大小上限（GiB），整個目錄（所有模型合計）共用一份預算。",
   YUNSHU_CACHE_RESERVE_PCT:
@@ -207,8 +196,6 @@ const settingdesc = {
     "文字模型：JSON schema 輸出中由文法強制決定的結構性 token 直接輸出，不經過前向傳遞。",
   YUNSHU_JSON_SCHEMA_ENGINE:
     "負責 JSON schema 與 `json_object` 約束解碼遮罩的引擎：`llguidance`（248K 詞表上每 token 遮罩中位數約 0.25 ms；屬性依 schema 順序）或 `inhouse`（Python 狀態機，中位數約 3 ms；屬性順序不拘）。llguidance 無法編譯的 schema，在內建引擎支援時會退回內建引擎。",
-  YUNSHU_GRAMMAR_BITMASK:
-    "約束解碼改用 xgrammar 風格的位元遮罩引擎，而非允許清單取樣器。",
   YUNSHU_GRAMMAR_PREWARM:
     "模型載入時在背景建立 llguidance 詞元表，使第一個約束請求不必花約一秒走訪詞彙表。每種遮罩寬度約佔用 0.45 GiB 原生堆積；設為 0 則於首次使用時建立。",
   YUNSHU_QUANT_MODE:
@@ -227,10 +214,8 @@ const settingdesc = {
     "Qwen3.8-Flash-Next（qwen4_exp）：每次 prefill 前向處理的提示詞 token 數，同時也是 APC checkpoint 的格點。步長越大，長提示詞所需的前向次數越少，但激活峰值越高；改變數值會改變 prefill 的算術（跨版本漂移，不是品質變化）。",
   YUNSHU_QWEN4_LANE:
     "Qwen3.8-Flash-Next（qwen4_exp）：解碼、推測驗證與草稿一律以列不變的 lane 矩陣乘處理稠密量化投影，取代上游逐列的單列 qmv。多一列驗證不再倍增稠密權重讀取量；推測輸出仍與一般解碼相同。輸出與預設算術相差最後一位。上游融合 head 核心讀不了的 head 格式（如 6-bit）會強制啟用。寬於 32 列的預填區塊仍用 MLX 的量化矩陣乘。",
-  YUNSHU_SPEC_UNVERIFIED:
-    "文字模型：明確啟用未經驗證的外部 mlx-lm 草稿實驗。`eagle` 是沿用的路由名稱，一般語言模型草稿即可，不需要訓練過的 EAGLE 頭。僅適用於使用預設取樣與懲罰的貪婪、非串流請求；schema、自訂處理器、停止字串、思考預算、LoRA 與 token 遮罩選項仍走一般快速路徑。",
   YUNSHU_DRAFT_MODEL:
-    "供 `YUNSHU_SPEC_UNVERIFIED=eagle` 使用的外部 mlx-lm 草稿檢查點（一般語言模型草稿，而非訓練過的 EAGLE 頭）。",
+    "外部 mlx-lm 草稿檢查點（一般語言模型草稿，而非訓練過的 EAGLE 頭）。",
   YUNSHU_REALTIME_OMNI:
     "Realtime 連線上的原生 Qwen3-Omni 語音：`auto`（提供可說話的模型時啟用）、`on` 或 `off`（改用 ASR、LLM、TTS 串接流程）。",
   YUNSHU_OMNI_MODEL:

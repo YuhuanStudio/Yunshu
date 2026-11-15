@@ -29,6 +29,25 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 
+def _temperature_sampler(temperature: float):
+    """The temp>0 sampler: Gumbel-max keyed by an explicit per-call key. mlx-lm's make_sampler routes
+    through a compiled categorical sampler whose trapped global PRNG state collapses sequential or
+    concurrent requests to identical streams."""
+    import time
+
+    import mlx.core as mx
+
+    state = {"key": mx.random.key(time.time_ns() & ((1 << 63) - 1))}
+    inv_t = 1.0 / float(temperature)
+
+    def sampler(logprobs):
+        state["key"], sub = mx.random.split(state["key"])
+        u = mx.random.uniform(shape=logprobs.shape, key=sub)
+        return mx.argmax(logprobs * inv_t - mx.log(-mx.log(u)), axis=-1)
+
+    return sampler
+
+
 def _mlxvlm_has_mtp() -> bool:
     """True when the installed mlx-vlm ships the speculative MTP runtime (>=0.7)."""
     import importlib.util as u
@@ -287,15 +306,11 @@ class MLXVLMMtp:
         When the caller supplies a prompt already produced by the
         engine's _apply_chat_template (which has done role normalization +
         family-adapter + dangling-think close), encode it without re-adding BOS
-        if it already starts with the literal bos_token. Mirrors
-        BatchedEngine._encode_prompt.
+        if it already starts with the literal bos_token.
         """
-        bos = getattr(self.tokenizer, "bos_token", None)
-        add_special = not (isinstance(bos, str) and bos and text.startswith(bos))
-        try:
-            return self.tokenizer.encode(text, add_special_tokens=add_special)
-        except TypeError:
-            return self.tokenizer.encode(text)
+        from .text_utils import encode_raw_prompt
+
+        return encode_raw_prompt(self.tokenizer, text)
 
     def _encode(self, messages: list[dict]) -> list[int]:
         # Fallback when no pre-templated prompt is supplied. Normalize
@@ -360,11 +375,7 @@ class MLXVLMMtp:
         # seed is plumbed here, but a fresh numpy Generator per call already breaks the
         # shared-cache collapse. Greedy stays on argmax make_sampler.
         if not greedy:
-            from .batched_engine import _build_temp_sampler
-
-            sampler = _build_temp_sampler(
-                temperature=temperature, top_p=1.0, top_k=0, min_p=0.0, seed=None
-            )
+            sampler = _temperature_sampler(temperature)
         else:
             sampler = make_sampler(temp=0.0)
 

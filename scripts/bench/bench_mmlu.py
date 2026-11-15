@@ -657,10 +657,10 @@ def run_mlx_lm(model_path, subjects, max_tokens, thinking):
 
 
 def run_yunshu(model_path, subjects, max_tokens, thinking):
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
     async def _run():
-        engine = BatchedEngine(model_name=model_path)
+        engine = VLMEngine(model_path, text_mode=True)
         await engine.start()
         subj_res = {}
         all_c, all_t = 0, 0
@@ -675,8 +675,8 @@ def run_yunshu(model_path, subjects, max_tokens, thinking):
                     temperature=0.0,
                     enable_thinking=thinking if thinking else False,
                 )
-                output = r.text if hasattr(r, "text") else str(r)
-                r.completion_tokens if hasattr(r, "completion_tokens") else 0
+                output = r["text"] if hasattr(r, "text") else str(r)
+                r["completion_tokens"] if hasattr(r, "completion_tokens") else 0
                 pred = extract_answer(output)
                 if pred == q["answer"]:
                     c += 1
@@ -715,7 +715,7 @@ def run_omlx(model_path, subjects, max_tokens, thinking):
             enable_thinking=thinking if thinking else False,
         )
         return (
-            r.text,
+            r["text"],
             time.perf_counter() - t0,
             len(r.tokens) if hasattr(r, "tokens") else 0,
         )
@@ -753,7 +753,7 @@ def run_vllm_mlx(model_path, subjects, max_tokens, thinking):
                 try:
                     out = await core.generate(prompt=text, sampling_params=sp)
                     output = out.new_text if hasattr(out, "new_text") else str(out)
-                    out.completion_tokens if hasattr(out, "completion_tokens") else 0
+                    out["completion_tokens"] if hasattr(out, "completion_tokens") else 0
                 except Exception as e:
                     output = f"ERROR: {e}"
                 pred = extract_answer(output)

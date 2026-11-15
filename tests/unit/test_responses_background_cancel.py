@@ -8,19 +8,15 @@ import os
 
 async def _drive():
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
-    from yunshu_engine.batched_engine import BatchedEngine, GenerationOutput
+    from tests.unit.engine_stub import chunk, loaded_engine
     from yunshu_gateway.engine import set_engine
     from yunshu_gateway.main import create_app
 
-    engine = BatchedEngine()
-    engine._model = object()
-    engine._loaded = True
-    engine._running = True
-    engine.model_name = "m"
+    engine = loaded_engine("m")
     release = asyncio.Event()
 
     async def slow(*args, **kwargs):
-        yield GenerationOutput(
+        yield chunk(
             text="He",
             new_text="He",
             prompt_tokens=3,
@@ -29,7 +25,7 @@ async def _drive():
             finish_reason=None,
         )
         await release.wait()  # the generation keeps running after the cancel
-        yield GenerationOutput(
+        yield chunk(
             text="Hello",
             new_text="llo",
             prompt_tokens=3,
@@ -38,7 +34,7 @@ async def _drive():
             finish_reason="stop",
         )
 
-    engine.stream_chat = slow
+    engine.generate_stream = slow
     set_engine(engine)
     from starlette.requests import Request
 
@@ -68,8 +64,8 @@ async def _drive():
         )
         resp = await R.create_response(req, make_request())
         names, rid, cancelled = [], None, False
-        async for chunk in resp.body_iterator:
-            text = chunk.decode() if isinstance(chunk, bytes) else chunk
+        async for part in resp.body_iterator:
+            text = part.decode() if isinstance(part, bytes) else part
             for block in text.split("\n\n"):
                 for line in block.splitlines():
                     if line.startswith("event:"):

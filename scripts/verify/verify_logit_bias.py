@@ -41,9 +41,9 @@ async def main() -> int:
     if not os.path.exists(MODEL):
         print("SKIP: model not mounted")
         return 0
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
-    eng = BatchedEngine(model_name=MODEL)
+    eng = VLMEngine(MODEL, text_mode=True)
     await eng.start()
 
     checks: dict[str, bool] = {}
@@ -51,7 +51,7 @@ async def main() -> int:
     try:
 
         async def gen(bias=None):
-            return await eng.chat(
+            return await eng.generate(
                 messages=MSGS,
                 max_tokens=8,
                 temperature=0.0,

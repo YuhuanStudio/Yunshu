@@ -23,8 +23,8 @@ def test_non_batched_streaming_does_not_break_after_first_tool_call():
         "tool_use_block_started = False\n                                break"
         not in src
     )
-    # both paths now carry the no-break rationale
-    assert src.count("do NOT break") >= 2
+    # the streaming path now carries the no-break rationale
+    assert src.count("do NOT break") >= 1
 
 
 def test_streamer_yields_two_tool_calls_for_doubled_markup():

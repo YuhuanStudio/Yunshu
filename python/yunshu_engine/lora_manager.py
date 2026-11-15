@@ -116,7 +116,7 @@ class LoRAAdapterManager:
     - Merge option: permanently merge adapter weights into base model
     - Reference counting: in-use adapters cannot be evicted
 
-    Integration with BatchedEngine:
+    Integration with an engine:
     - Engine calls acquire_adapter() before generation (increments ref count)
     - Engine calls release_adapter() after generation (decrements ref count)
     - Or engine calls merge_adapter() for zero-overhead serving

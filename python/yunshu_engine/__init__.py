@@ -1,9 +1,7 @@
 """Yunshu L4 Engine — inference (LLM / VLM / audio / image)."""
 
 __all__ = [
-    "BatchedEngine",
     "EngineConfig",
-    "GenerationOutput",
     "RequestOutput",
 ]
 
@@ -11,9 +9,7 @@ __all__ = [
 def __getattr__(name):
     """Lazy imports for heavy modules — only loaded when accessed."""
     _lazy = {
-        "BatchedEngine": ".batched_engine",
         "EngineConfig": ".types",
-        "GenerationOutput": ".batched_engine",
         "RequestOutput": ".request",
         "ConstrainedSampler": ".json_schema",
         "JsonSchemaConstraint": ".json_schema",
@@ -25,26 +21,6 @@ def __getattr__(name):
         "Request": ".request",
         "RequestStatus": ".request",
         "SamplingParams": ".request",
-        "SpecHeadInfo": ".speculative_decoder",
-        "SpecDecodingConfig": ".speculative_decoder",
-        "auto_configure_speculative": ".speculative_decoder",
-        "detect_spec_heads": ".speculative_decoder",
-        "GrammarBitmaskEngine": ".grammar_bitmask",
-        "BitmaskApplicator": ".grammar_bitmask",
-        "BitmaskConstrainedSampler": ".grammar_bitmask",
-        "TokenStringTable": ".grammar_bitmask",
-        "build_bitmask_engine": ".grammar_bitmask",
-        "is_bitmask_enabled": ".grammar_bitmask",
-        # Streaming Optimizer (GPU/CPU overlap)
-        "TokenPipeline": ".streaming_optimizer",
-        "PipelineConfig": ".streaming_optimizer",
-        "PipelineStage": ".streaming_optimizer",
-        "PipelineToken": ".streaming_optimizer",
-        "PrefetchSampler": ".streaming_optimizer",
-        "SamplingPlan": ".streaming_optimizer",
-        "BatchedDetokenizer": ".streaming_optimizer",
-        "StreamingBackpressureController": ".streaming_optimizer",
-        "BackpressureConfig": ".streaming_optimizer",
         # Diffusion Infrastructure (scheduler + LoRA offloader + distributed coordinator)
         "DiffusionScheduler": ".diffusion_infra",
         "SchedulerType": ".diffusion_infra",

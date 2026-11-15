@@ -13,8 +13,6 @@ from yunshu_engine import settings
 
 LOSSLESS_DEFAULTS = {
     "YUNSHU_KV_QUANT_BITS": "off",  # text engine KV quantization
-    "YUNSHU_PREFIX_HOT_LIMIT": 0,  # text prefix cache 4-bit WARM tier
-    "YUNSHU_SSD_CACHE_PRECISION": "native",  # text SSD prefix-cache storage
     "YUNSHU_KV_PRECISION": "bf16",  # VLM runner shared-batch KV
     "YUNSHU_QUANT_MODE": "",  # in-memory weight quantization at load
     "YUNSHU_QUANT_CONFIG": None,
@@ -31,8 +29,6 @@ def test_lossy_setting_defaults_lossless(monkeypatch, name, lossless):
     "name",
     [
         "YUNSHU_KV_QUANT_BITS",
-        "YUNSHU_PREFIX_HOT_LIMIT",
-        "YUNSHU_SSD_CACHE_PRECISION",
         "YUNSHU_QUANT_MODE",
     ],
 )

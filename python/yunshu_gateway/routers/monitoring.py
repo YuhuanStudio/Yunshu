@@ -446,277 +446,50 @@ async def prometheus_export(request: Request) -> str:
     _check_permission(request)
     pm = get_prometheus_metrics()
 
-    # Refresh spec decode stats into Prometheus gauges (with model_id labels
-    # to prevent multi-model gauge overwrite — last-model-wins was a bug).
-    from yunshu_engine.batched_engine import BatchedEngine
+    # Per-model gauges (labelled with model_id so several loaded models do not overwrite each other).
+    from yunshu_engine.vlm_engine import VLMEngine
 
     from ..engine import get_engine, get_model_manager
 
+    engines: list[tuple[str, Any]] = []
     manager = get_model_manager()
     if manager is not None:
-        for entry in manager.list_entries():
-            if entry.is_loaded and isinstance(
-                getattr(entry, "engine", None), BatchedEngine
-            ):
-                mid = entry.model_id
-                ml = {"model_id": mid}  # model_id label for multi-model safety
-                ngram_stats = getattr(entry.engine, "_ngram_stats", {})
-                pm.set_counter(
-                    "spec_ngram_proposals", ngram_stats.get("proposals", 0), labels=ml
-                )
-                pm.set_counter(
-                    "spec_ngram_accepted", ngram_stats.get("accepted", 0), labels=ml
-                )
-                pm.set_counter(
-                    "spec_ngram_draft", ngram_stats.get("total_draft", 0), labels=ml
-                )
-                spec_enabled = getattr(entry.engine, "_spec_enabled", False)
-                ngram_proposer = getattr(entry.engine, "_ngram_proposer", None)
-                pm.set_gauge(
-                    "spec_enabled",
-                    1 if (spec_enabled or ngram_proposer is not None) else 0,
-                    labels=ml,
-                )
-
-                # Cross-model speculative decoder stats (SpeculativeDecoder._stats)
-                spec_decoder = getattr(entry.engine, "_spec_decoder", None)
-                if spec_decoder is not None:
-                    sd_stats = spec_decoder.get_stats()
-                    pm.set_counter(
-                        "spec_draft_tokens",
-                        sd_stats.get("total_draft_tokens", 0),
-                        labels=ml,
-                    )
-                    pm.set_counter(
-                        "spec_accepted_tokens",
-                        sd_stats.get("total_accepted_tokens", 0),
-                        labels=ml,
-                    )
-                    pm.set_gauge(
-                        "spec_acceptance_rate",
-                        sd_stats.get("acceptance_rate", 0.0),
-                        labels=ml,
-                    )
-                    pm.set_counter(
-                        "spec_bonus_tokens",
-                        sd_stats.get("total_bonus_tokens", 0),
-                        labels=ml,
-                    )
-                    pm.set_gauge(
-                        "spec_effective_speedup",
-                        sd_stats.get("effective_speedup", 0.0),
-                        labels=ml,
-                    )
-                else:
-                    pm.set_counter("spec_draft_tokens", 0, labels=ml)
-                    pm.set_counter("spec_accepted_tokens", 0, labels=ml)
-                    pm.set_gauge("spec_acceptance_rate", 0.0, labels=ml)
-                    pm.set_counter("spec_bonus_tokens", 0, labels=ml)
-                    pm.set_gauge("spec_effective_speedup", 0.0, labels=ml)
-
-                # MTP speculative decoding stats
-                mtp_decoder = getattr(entry.engine, "_mtp_decoder", None)
-                if mtp_decoder is not None and hasattr(mtp_decoder, "stats"):
-                    ms = mtp_decoder.stats
-                    mtp_total = ms.accepts + ms.rejects
-                    pm.set_counter("spec_mtp_accepts", ms.accepts, labels=ml)
-                    pm.set_counter("spec_mtp_rejects", ms.rejects, labels=ml)
-                    pm.set_gauge(
-                        "spec_mtp_acceptance_rate",
-                        ms.accepts / mtp_total if mtp_total > 0 else 0.0,
-                        labels=ml,
-                    )
-                else:
-                    pm.set_counter("spec_mtp_accepts", 0, labels=ml)
-                    pm.set_counter("spec_mtp_rejects", 0, labels=ml)
-                    pm.set_gauge("spec_mtp_acceptance_rate", 0.0, labels=ml)
-
-                # ITL stats from ServerMetrics
-                try:
-                    from yunshu_engine.server_metrics import get_server_metrics
-
-                    sm = get_server_metrics()
-                    itl = sm.get_itl_stats()
-                    pm.set_gauge("itl_p50_ms", itl.get("itl_p50_ms", 0), labels=ml)
-                    pm.set_gauge("itl_p99_ms", itl.get("itl_p99_ms", 0), labels=ml)
-                except Exception:
-                    logger.debug("ITL gauge population failed", exc_info=True)
-
-                # KV prefix cache gauges
-                try:
-                    kv_stats = entry.engine.get_kv_cache_stats()
-                    # KV prefix cache stats
-                    prefix = kv_stats.get("prefix_cache", {})
-                    if prefix:
-                        pm.set_gauge(
-                            "kv_prefix_cache_entries",
-                            prefix.get("entries", 0),
-                            labels=ml,
-                        )
-                        pm.set_counter(
-                            "kv_prefix_cache_hits", prefix.get("hits", 0), labels=ml
-                        )
-                        pm.set_counter(
-                            "kv_prefix_cache_misses", prefix.get("misses", 0), labels=ml
-                        )
-                        pm.set_counter(
-                            "kv_prefix_cache_hash_collisions",
-                            prefix.get("hash_collisions", 0),
-                            labels=ml,
-                        )
-                except Exception:
-                    logger.debug("KV cache gauge population failed", exc_info=True)
-
-                # Response cache Prometheus counters
-                try:
-                    s = (
-                        entry.engine.get_stats()
-                        if hasattr(entry.engine, "get_stats")
-                        else {}
-                    )
-                    rc = s.get("response_cache")
-                    if rc:
-                        pm.set_counter(
-                            "response_cache_hits_total", rc.get("hits", 0), labels=ml
-                        )
-                        pm.set_counter(
-                            "response_cache_misses_total",
-                            rc.get("misses", 0),
-                            labels=ml,
-                        )
-                except Exception:
-                    logger.debug(
-                        "response cache gauge population failed", exc_info=True
-                    )
-
+        engines = [
+            (entry.model_id, entry.engine)
+            for entry in manager.list_entries()
+            if entry.is_loaded and isinstance(getattr(entry, "engine", None), VLMEngine)
+        ]
     else:
-        # Single-model mode: refresh gauges from the default engine
         engine = get_engine()
-        if isinstance(engine, BatchedEngine):
-            mid = getattr(engine, "model_name", "default")
-            ml = {"model_id": mid}
+        if isinstance(engine, VLMEngine):
+            engines = [(getattr(engine, "model_name", "default"), engine)]
+    for mid, eng in engines:
+        ml = {"model_id": mid}
+        try:
+            from yunshu_engine.server_metrics import get_server_metrics
 
-            # N-gram spec decode stats
-            ngram_stats = getattr(engine, "_ngram_stats", {})
-            pm.set_counter(
-                "spec_ngram_proposals", ngram_stats.get("proposals", 0), labels=ml
-            )
-            pm.set_counter(
-                "spec_ngram_accepted", ngram_stats.get("accepted", 0), labels=ml
-            )
-            pm.set_counter(
-                "spec_ngram_draft", ngram_stats.get("total_draft", 0), labels=ml
-            )
-            spec_enabled = getattr(engine, "_spec_enabled", False)
-            ngram_proposer = getattr(engine, "_ngram_proposer", None)
-            pm.set_gauge(
-                "spec_enabled",
-                1 if (spec_enabled or ngram_proposer is not None) else 0,
-                labels=ml,
-            )
-
-            # Cross-model speculative decoder stats
-            spec_decoder = getattr(engine, "_spec_decoder", None)
-            if spec_decoder is not None:
-                sd_stats = spec_decoder.get_stats()
+            itl = get_server_metrics().get_itl_stats()
+            pm.set_gauge("itl_p50_ms", itl.get("itl_p50_ms", 0), labels=ml)
+            pm.set_gauge("itl_p99_ms", itl.get("itl_p99_ms", 0), labels=ml)
+        except Exception:
+            logger.debug("ITL gauge population failed", exc_info=True)
+        try:
+            prefix = eng.get_kv_cache_stats().get("prefix_cache", {})
+            if prefix:
+                pm.set_gauge(
+                    "kv_prefix_cache_entries", prefix.get("entries", 0), labels=ml
+                )
+                pm.set_counter("kv_prefix_cache_hits", prefix.get("hits", 0), labels=ml)
                 pm.set_counter(
-                    "spec_draft_tokens",
-                    sd_stats.get("total_draft_tokens", 0),
-                    labels=ml,
+                    "kv_prefix_cache_misses", prefix.get("misses", 0), labels=ml
                 )
                 pm.set_counter(
-                    "spec_accepted_tokens",
-                    sd_stats.get("total_accepted_tokens", 0),
+                    "kv_prefix_cache_hash_collisions",
+                    prefix.get("hash_collisions", 0),
                     labels=ml,
                 )
-                pm.set_gauge(
-                    "spec_acceptance_rate",
-                    sd_stats.get("acceptance_rate", 0.0),
-                    labels=ml,
-                )
-                pm.set_counter(
-                    "spec_bonus_tokens",
-                    sd_stats.get("total_bonus_tokens", 0),
-                    labels=ml,
-                )
-                pm.set_gauge(
-                    "spec_effective_speedup",
-                    sd_stats.get("effective_speedup", 0.0),
-                    labels=ml,
-                )
-            else:
-                pm.set_counter("spec_draft_tokens", 0, labels=ml)
-                pm.set_counter("spec_accepted_tokens", 0, labels=ml)
-                pm.set_gauge("spec_acceptance_rate", 0.0, labels=ml)
-                pm.set_counter("spec_bonus_tokens", 0, labels=ml)
-                pm.set_gauge("spec_effective_speedup", 0.0, labels=ml)
-
-            # MTP speculative decoding stats
-            mtp_decoder = getattr(engine, "_mtp_decoder", None)
-            if mtp_decoder is not None and hasattr(mtp_decoder, "stats"):
-                ms = mtp_decoder.stats
-                mtp_total = ms.accepts + ms.rejects
-                pm.set_counter("spec_mtp_accepts", ms.accepts, labels=ml)
-                pm.set_counter("spec_mtp_rejects", ms.rejects, labels=ml)
-                pm.set_gauge(
-                    "spec_mtp_acceptance_rate",
-                    ms.accepts / mtp_total if mtp_total > 0 else 0.0,
-                    labels=ml,
-                )
-            else:
-                pm.set_counter("spec_mtp_accepts", 0, labels=ml)
-                pm.set_counter("spec_mtp_rejects", 0, labels=ml)
-                pm.set_gauge("spec_mtp_acceptance_rate", 0.0, labels=ml)
-
-            # KV cache, ITL stats (same as multi-model path)
-            try:
-                kv_stats = engine.get_kv_cache_stats()
-                prefix = kv_stats.get("prefix_cache", {})
-                if prefix:
-                    pm.set_gauge(
-                        "kv_prefix_cache_entries", prefix.get("entries", 0), labels=ml
-                    )
-                    pm.set_counter(
-                        "kv_prefix_cache_hits", prefix.get("hits", 0), labels=ml
-                    )
-                    pm.set_counter(
-                        "kv_prefix_cache_misses", prefix.get("misses", 0), labels=ml
-                    )
-                    pm.set_counter(
-                        "kv_prefix_cache_hash_collisions",
-                        prefix.get("hash_collisions", 0),
-                        labels=ml,
-                    )
-            except Exception:
-                logger.debug(
-                    "single-engine KV cache gauge population failed", exc_info=True
-                )
-
-            try:
-                from yunshu_engine.server_metrics import get_server_metrics
-
-                sm = get_server_metrics()
-                itl = sm.get_itl_stats()
-                pm.set_gauge("itl_p50_ms", itl.get("itl_p50_ms", 0), labels=ml)
-                pm.set_gauge("itl_p99_ms", itl.get("itl_p99_ms", 0), labels=ml)
-            except Exception:
-                logger.debug("single-engine ITL gauge population failed", exc_info=True)
-
-            try:
-                s = engine.get_stats() if hasattr(engine, "get_stats") else {}
-                rc = s.get("response_cache")
-                if rc:
-                    pm.set_counter(
-                        "response_cache_hits_total", rc.get("hits", 0), labels=ml
-                    )
-                    pm.set_counter(
-                        "response_cache_misses_total", rc.get("misses", 0), labels=ml
-                    )
-            except Exception:
-                logger.debug(
-                    "single-engine response cache gauge population failed",
-                    exc_info=True,
-                )
+        except Exception:
+            logger.debug("KV cache gauge population failed", exc_info=True)
 
     _populate_apc_metrics(pm)
     _populate_busy_metrics(pm)
@@ -876,7 +649,6 @@ def _populate_apc_metrics(pm) -> None:
 async def kv_cache_stats(request: Request) -> dict[str, Any]:
     """KV prefix cache statistics."""
     _check_permission(request)
-    from yunshu_engine.batched_engine import BatchedEngine
     from yunshu_engine.vlm_engine import VLMEngine
 
     from ..engine import get_engine, get_model_manager
@@ -886,7 +658,7 @@ async def kv_cache_stats(request: Request) -> dict[str, Any]:
     if manager is not None:
         for entry in manager.list_entries():
             if entry.is_loaded and isinstance(
-                getattr(entry, "engine", None), (BatchedEngine, VLMEngine)
+                getattr(entry, "engine", None), VLMEngine
             ):
                 try:
                     stats = entry.engine.get_kv_cache_stats()
@@ -899,7 +671,7 @@ async def kv_cache_stats(request: Request) -> dict[str, Any]:
                     caches.append({"model_id": entry.model_id, "error": "unavailable"})
     else:
         engine = get_engine()
-        if engine and isinstance(engine, (BatchedEngine, VLMEngine)):
+        if engine and isinstance(engine, VLMEngine):
             try:
                 caches.append(
                     {"model_id": engine.model_name, **engine.get_kv_cache_stats()}
@@ -911,79 +683,50 @@ async def kv_cache_stats(request: Request) -> dict[str, Any]:
 
 @router.get("/spec-decode")
 async def spec_decode_stats(request: Request) -> dict[str, Any]:
-    """Speculative decoding statistics."""
+    """Speculative decoding: the draft kind each loaded engine runs and the driver's counters."""
     _check_permission(request)
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.spec_metrics import snapshot as spec_snapshot
+    from yunshu_engine.vlm_engine import VLMEngine
 
     from ..engine import get_engine, get_model_manager
 
-    def _spec_info(model_id: str, engine: BatchedEngine) -> dict:
-        decoder = getattr(engine, "_spec_decoder", None)
-        ngram = getattr(engine, "_ngram_proposer", None)
-        mtp = getattr(engine, "_mtp_decoder", None)
-        info = {
+    def _spec_info(model_id: str, engine: VLMEngine) -> dict:
+        kind = getattr(getattr(engine, "_batch_runner", None), "draft_kind", None)
+        return {
             "model_id": model_id,
-            "spec_enabled": decoder is not None
-            or ngram is not None
-            or getattr(engine, "_gemma4_assistant_proposer", None) is not None,
-            "ngram_enabled": ngram is not None,
-            "mtp_enabled": mtp is not None,
+            "spec_enabled": kind is not None,
+            "mtp_enabled": kind == "mtp",
+            "draft_kind": kind,
         }
-        if decoder is not None:
-            info["spec_stats"] = getattr(decoder, "_stats", {})
-        if ngram is not None:
-            info["ngram_stats"] = getattr(engine, "_ngram_stats", {})
-        if mtp is not None and hasattr(mtp, "stats"):
-            s = mtp.stats
-            info["mtp_stats"] = {
-                "accepts": s.accepts,
-                "rejects": s.rejects,
-                "cooldowns": s.cooldowns,
-                "tokens_generated": s.tokens_generated,
-                "total_cycles": s.total_cycles,
-                "acceptance_rate": (
-                    s.accepts / s.total_cycles if s.total_cycles > 0 else 0.0
-                ),
-            }
-        adaptive_spec = getattr(engine, "_adaptive_spec", None)
-        if adaptive_spec is not None:
-            info["adaptive_spec"] = adaptive_spec.get_stats()
-        return info
 
     results = []
     manager = get_model_manager()
     if manager is not None:
         for entry in manager.list_entries():
             if entry.is_loaded and isinstance(
-                getattr(entry, "engine", None), BatchedEngine
+                getattr(entry, "engine", None), VLMEngine
             ):
                 results.append(_spec_info(entry.model_id, entry.engine))
     else:
         # Single-model mode: no manager; fall back to the lone engine.
         engine = get_engine()
-        if engine and isinstance(engine, BatchedEngine):
+        if isinstance(engine, VLMEngine):
             results.append(_spec_info(engine.model_name, engine))
-    return {"models": results}
+    return {"models": results, "counters": spec_snapshot()["data"]}
 
 
 @router.get("/memory-guard")
 async def memory_guard_stats(request: Request) -> dict[str, Any]:
-    """Memory guard pressure statistics across all loaded engines."""
+    """Memory admission statistics (holds, sheds, host pressure) of every loaded engine."""
     _check_permission(request)
     from ..engine import get_engine, get_model_manager
 
     engines = _collect_engines(get_engine(), get_model_manager())
     results = []
     for model_id, engine in engines:
-        guard = getattr(engine, "_memory_guard", None)
-        if guard is not None:
-            guard_stats = guard.get_stats() if hasattr(guard, "get_stats") else {}
-            results.append(
-                {
-                    "model_id": model_id,
-                    **guard_stats,
-                }
-            )
+        snapshot = getattr(engine, "memory_admission_snapshot", lambda: None)()
+        if snapshot is not None:
+            results.append({"model_id": model_id, **snapshot})
     if not results:
         return {"active": False}
     return {"active": True, "models": results}

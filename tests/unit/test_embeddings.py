@@ -255,14 +255,10 @@ class TestEmbeddingEngineResolution:
 def _setup_engine():
     """Set up a mock engine for endpoint tests."""
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
-    from yunshu_engine.batched_engine import BatchedEngine
+    from tests.unit.engine_stub import loaded_engine
     from yunshu_gateway.engine import set_engine
 
-    engine = BatchedEngine()
-    engine._model = object()
-    engine._loaded = True
-    engine.model_name = "test-embedding"
-    engine._running = True
+    engine = loaded_engine("test-embedding")
     set_engine(engine)
     yield engine
     set_engine(None)

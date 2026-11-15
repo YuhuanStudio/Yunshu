@@ -166,7 +166,7 @@ def test_gemma4_thinking_defaults_off_in_both_entry_points():
     assert eng._default_enable_thinking(None) is None
 
 
-def test_gateway_rejects_lora_and_logits_processors_for_vlm():
+def test_gateway_rejects_lora_for_vlm():
     import inspect
 
     from yunshu_gateway.routers import chat

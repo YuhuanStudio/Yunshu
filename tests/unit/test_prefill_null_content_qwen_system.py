@@ -14,8 +14,8 @@ GLM/DeepSeek/Phi adapters all hoist). Now hoisted."""
 
 from __future__ import annotations
 
-from yunshu_engine.batched_engine import BatchedEngine
 from yunshu_engine.message_adapter import QwenMessageAdapter
+from yunshu_engine.vlm_engine import VLMEngine
 
 
 class _RecordingTokenizer:
@@ -30,10 +30,9 @@ class _RecordingTokenizer:
 
 
 def _engine(tok):
-    e = BatchedEngine.__new__(BatchedEngine)
+    e = VLMEngine.__new__(VLMEngine)
     e._tokenizer = tok
-    e.model_name = "test-model"
-    e.enable_thinking = None
+    e._model_name = "test-model"
     return e
 
 
@@ -55,7 +54,7 @@ def test_trailing_assistant_null_content_is_not_prefill():
             ],
         },
     ]
-    eng._apply_chat_template(msgs)
+    eng._format_prompt(msgs)
     assert "continue_final_message" not in tok.last_kwargs
     assert tok.last_kwargs.get("add_generation_prompt") is True
 
@@ -63,7 +62,7 @@ def test_trailing_assistant_null_content_is_not_prefill():
 def test_trailing_assistant_empty_string_is_not_prefill():
     tok = _RecordingTokenizer()
     eng = _engine(tok)
-    eng._apply_chat_template(
+    eng._format_prompt(
         [{"role": "user", "content": "x"}, {"role": "assistant", "content": ""}]
     )
     assert "continue_final_message" not in tok.last_kwargs
@@ -72,7 +71,7 @@ def test_trailing_assistant_empty_string_is_not_prefill():
 def test_trailing_assistant_real_text_is_prefill():
     tok = _RecordingTokenizer()
     eng = _engine(tok)
-    eng._apply_chat_template(
+    eng._format_prompt(
         [
             {"role": "user", "content": "2+2?"},
             {"role": "assistant", "content": "The answer is"},
@@ -101,7 +100,7 @@ def test_value_error_on_continue_final_message_degrades_not_collapses():
 
     tok = _RejectTok()
     eng = _engine(tok)
-    out = eng._apply_chat_template(
+    out = eng._format_prompt(
         [{"role": "user", "content": "x"}, {"role": "assistant", "content": "pre"}]
     )
     assert (

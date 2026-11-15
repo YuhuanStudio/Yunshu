@@ -12,8 +12,6 @@ the completion tokens continuing from the end of the echoed prompt.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 from yunshu_gateway.routers.completions import _format_logprobs
 
 
@@ -25,7 +23,7 @@ class _Tok:
 
 
 def test_echo_prepends_prompt_token_logprobs():
-    state = SimpleNamespace(
+    state = dict(
         # completion logprobs (one generated token "X")
         logprobs=[{"token_id": 10, "logprob": -0.3, "top_logprobs": []}],
         # vLLM-shaped prompt logprobs: [None, tok1, tok2] for prompt "abc"
@@ -46,7 +44,7 @@ def test_echo_prepends_prompt_token_logprobs():
 
 
 def test_no_echo_unchanged_completion_only():
-    state = SimpleNamespace(
+    state = dict(
         logprobs=[{"token_id": 10, "logprob": -0.3, "top_logprobs": []}],
         prompt_logprobs=[None, {"token_id": 1, "logprob": -0.5}],
     )
@@ -60,9 +58,7 @@ def test_no_echo_unchanged_completion_only():
 def test_echo_without_prompt_logprobs_falls_back_to_offset_shift():
     # if the engine didn't compute prompt_logprobs, echo still shifts completion offset
     # by len(prompt) (legacy behavior preserved, no crash)
-    state = SimpleNamespace(
-        logprobs=[{"token_id": 10, "logprob": -0.3, "top_logprobs": []}]
-    )
+    state = dict(logprobs=[{"token_id": 10, "logprob": -0.3, "top_logprobs": []}])
     out = _format_logprobs(state, _Tok(), top_logprobs=0, echo=True, prompt="abc")
     assert out["tokens"] == ["X"]
     assert out["text_offset"] == [3]  # shifted past the (absent-token) prompt

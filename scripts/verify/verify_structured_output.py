@@ -16,7 +16,7 @@ import json
 import os
 import sys
 
-from yunshu_engine.batched_engine import BatchedEngine
+from yunshu_engine.vlm_engine import VLMEngine
 
 MODEL = os.environ.get("YUNSHU_BENCH_MODEL", "./models/Qwen2.5-3B-Instruct-bf16")
 # The gate asserts json_schema's ENFORCED guarantee: parseable JSON with the
@@ -60,19 +60,19 @@ async def main() -> int:
     if not os.path.exists(MODEL):
         print("SKIP: model not mounted")
         return 0
-    eng = BatchedEngine(model_name=MODEL)
+    eng = VLMEngine(MODEL, text_mode=True)
     await eng.start()
     fails = 0
     try:
         for i, prompt in enumerate(PROMPTS):
-            o = await eng.chat(
+            o = await eng.generate(
                 messages=[{"role": "user", "content": prompt}],
                 max_tokens=220,
                 temperature=0.0,
                 json_schema=SCHEMA,
                 enable_thinking=False,  # reasoning preamble bypasses the JSON constraint
             )
-            text = o["text"] if isinstance(o, dict) else o.text
+            text = o["text"] if isinstance(o, dict) else o["text"]
             ok = _ok(text)
             print(f"  [{i}] {'OK ' if ok else 'BAD'}: {text[:90]!r}")
             if not ok:
@@ -86,14 +86,14 @@ async def main() -> int:
                 "Describe a teacher: name, age, city, school, subject, and years of experience.",
             ]
         ):
-            o = await eng.chat(
+            o = await eng.generate(
                 messages=[{"role": "user", "content": prompt}],
                 max_tokens=220,
                 temperature=0.0,
                 json_schema=strict,
                 enable_thinking=False,
             )
-            text = o["text"] if isinstance(o, dict) else o.text
+            text = o["text"] if isinstance(o, dict) else o["text"]
             try:
                 obj = json.loads(text)
                 extra = [k for k in obj if k not in ("name", "age", "city")]
@@ -118,14 +118,14 @@ async def main() -> int:
                 "The task hasn't started yet. status.",
             ]
         ):
-            o = await eng.chat(
+            o = await eng.generate(
                 messages=[{"role": "user", "content": prompt}],
                 max_tokens=24,
                 temperature=0.0,
                 json_schema=enum_schema,
                 enable_thinking=False,
             )
-            text = o["text"] if isinstance(o, dict) else o.text
+            text = o["text"] if isinstance(o, dict) else o["text"]
             try:
                 val = json.loads(text).get("status")
             except Exception:

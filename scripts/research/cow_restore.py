@@ -8,6 +8,7 @@ from the stored prefix without an intermediate full-prefix clone.
 
 def install():
     from mlx_vlm import apc_adapters
+
     from yunshu_engine.kernels.cache_restore import clone_native_restore
 
     installed = apc_adapters.clone_cache_entry

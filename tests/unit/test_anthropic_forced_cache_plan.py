@@ -4,7 +4,7 @@ import pytest
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from yunshu_engine.batched_engine import BatchedEngine
+from tests.unit.engine_stub import loaded_engine
 from yunshu_engine.prompt_caching import strip_markers
 from yunshu_gateway.engine import set_engine
 from yunshu_gateway.routers import anthropic
@@ -14,13 +14,9 @@ from yunshu_gateway.routers import anthropic
 @pytest.mark.parametrize("prefill", [False, True])
 def test_forced_tool_plan_matches_generated_messages(monkeypatch, choice, prefill):
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
-    engine = BatchedEngine()
+    engine = loaded_engine("forced-cache-test")
     # Generation is replaced below; this fixture tests prompt construction only.
     monkeypatch.setattr(engine, "validate_forced_tools", lambda *a: None)
-    engine._model = object()
-    engine._loaded = True
-    engine._running = True
-    engine.model_name = "forced-cache-test"
     seen = []
 
     async def capture(engine, messages, req, stop, **kwargs):
@@ -32,7 +28,7 @@ def test_forced_tool_plan_matches_generated_messages(monkeypatch, choice, prefil
         seen.append(messages)
         return JSONResponse({"ok": True})
 
-    monkeypatch.setattr(anthropic, "_non_stream_batched", capture)
+    monkeypatch.setattr(anthropic, "_non_stream", capture)
     from yunshu_gateway.main import create_app
 
     messages = [{"role": "user", "content": "Call shell"}]

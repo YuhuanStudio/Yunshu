@@ -10,15 +10,11 @@ from fastapi.testclient import TestClient
 @pytest.fixture
 def server():
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
-    from yunshu_engine.batched_engine import BatchedEngine, GenerationOutput
+    from tests.unit.engine_stub import chunk, loaded_engine
     from yunshu_gateway.engine import set_engine
     from yunshu_gateway.main import create_app
 
-    engine = BatchedEngine()
-    engine._model = object()
-    engine._loaded = True
-    engine._running = True
-    engine.model_name = "m"
+    engine = loaded_engine("m")
     seeds: list = []
 
     async def _stream(*args, **kwargs):
@@ -26,7 +22,7 @@ def server():
         tag = f"s{len(seeds)}"
         for i, piece in enumerate((f"{tag}a", f"{tag}b")):
             last = i == 1
-            yield GenerationOutput(
+            yield chunk(
                 text=piece,
                 new_text=piece,
                 prompt_tokens=4,
@@ -35,8 +31,7 @@ def server():
                 finish_reason="stop" if last else None,
             )
 
-    engine.stream_chat = _stream
-    engine.stream_generate = _stream
+    engine.generate_stream = _stream
     set_engine(engine)
     yield TestClient(create_app(), raise_server_exceptions=False), seeds
     set_engine(None)

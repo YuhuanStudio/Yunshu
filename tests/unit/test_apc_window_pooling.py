@@ -63,7 +63,9 @@ def test_a_cache_without_a_snapshot_contract_is_still_refused():
 @pytest.mark.parametrize("which", [0, 1, 2])
 def test_clone_restores_each_component_exactly(which):
     entry = _layout()[which]
-    _feed(entry, 0, 11)  # past the window and off the pooling ratio: remainder is non-empty
+    _feed(
+        entry, 0, 11
+    )  # past the window and off the pooling ratio: remainder is non-empty
     targets = []
     copy = clone_cache_entry(entry, min_capacity_tokens=None, eval_targets=targets)
     mx.eval(targets)
@@ -82,7 +84,9 @@ def test_clone_restores_each_component_exactly(which):
         else:
             assert (a.ratio, a.remainder) == (b.ratio, b.remainder)
             assert a.remainder == 11 % 4
-            assert mx.array_equal(a.buf_kv[:, : a.remainder], b.buf_kv[:, : b.remainder]).item()
+            assert mx.array_equal(
+                a.buf_kv[:, : a.remainder], b.buf_kv[:, : b.remainder]
+            ).item()
             assert (a.pooled is None) == (b.pooled is None)
             if a.pooled is not None:
                 assert mx.array_equal(a.pooled, b.pooled).item()
@@ -123,7 +127,9 @@ def test_keys_only_window_cache_with_placeholder_values_passes_the_check():
 
     entry = RotatingKVCache(max_size=8)
     kv = mx.ones((1, 1, 11, 4), dtype=mx.bfloat16)
-    entry.update_and_fetch(kv, mx.zeros((1, 1, 11, 0)))  # float32 placeholder, as the model passes
+    entry.update_and_fetch(
+        kv, mx.zeros((1, 1, 11, 0))
+    )  # float32 placeholder, as the model passes
     assert entry.values.dtype != entry.keys.dtype
     template = RotatingKVCache(max_size=8)
     assert check_loaded_cache(list(range(11)), [entry], template=[template])

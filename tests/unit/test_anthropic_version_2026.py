@@ -69,20 +69,16 @@ def test_batch_body_prefix():
 @pytest.fixture
 def server():
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
-    from yunshu_engine.batched_engine import BatchedEngine, GenerationOutput
+    from tests.unit.engine_stub import loaded_engine, result
     from yunshu_gateway.engine import set_engine
     from yunshu_gateway.main import create_app
 
-    engine = BatchedEngine()
-    engine._model = object()
-    engine._loaded = True
-    engine._running = True
-    engine.model_name = "Qwen3.8-27B"
+    engine = loaded_engine("Qwen3.8-27B")
     captured: dict = {}
 
     async def _fake(*args, **kwargs):
         captured["messages"] = kwargs.get("messages", kwargs.get("prompt"))
-        return GenerationOutput(
+        return result(
             text="ok",
             new_text="ok",
             prompt_tokens=1,
@@ -92,7 +88,6 @@ def server():
         )
 
     engine.generate = _fake
-    engine.chat = _fake
     set_engine(engine)
     client = TestClient(create_app(), raise_server_exceptions=False)
     yield client, captured

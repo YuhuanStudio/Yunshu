@@ -8,7 +8,6 @@ counted), and /v1/completions text agrees between stream and non-stream.
 
 from __future__ import annotations
 
-import contextlib
 from types import SimpleNamespace
 
 from yunshu_engine import tool_call_grammar as tcg
@@ -55,45 +54,6 @@ def test_messages_forced_without_flag():
     assert not anthropic._forced_by_grammar(None)
 
 
-def test_engine_constrains_forced_but_not_auto_without_flag():
-    """engine_fast._tool_call_processor: forced compiles a grammar, auto stays free."""
-    from yunshu_engine import batched_engine as be
-
-    called = []
-    orig = tcg.compile_tool_grammar
-    tcg.compile_tool_grammar = lambda *a, **k: (
-        called.append(k.get("tool_choice")) or None
-    )
-    try:
-        eng = SimpleNamespace(
-            _tokenizer=[0] * 8,
-            _model=SimpleNamespace(args=SimpleNamespace(vocab_size=8)),
-        )
-        eng.__dict__["_tool_grammars"] = {}
-        tools = [
-            {
-                "type": "function",
-                "function": {"name": "f", "parameters": {"type": "object"}},
-            }
-        ]
-        for choice, want in (
-            ({"tool_choice": "required"}, 1),
-            ({"tool_choice": "auto"}, 0),
-        ):
-            called.clear()
-            t1 = be._REQUEST_TOOLS.set(tools)
-            t2 = be._REQUEST_TOOL_USE.set({**choice, "parallel": True})
-            try:
-                with contextlib.suppress(Exception):
-                    be.BatchedEngine._tool_call_processor(eng, [1, 2])
-            finally:
-                be._REQUEST_TOOLS.reset(t1)
-                be._REQUEST_TOOL_USE.reset(t2)
-            assert len(called) == want, (choice, called)
-    finally:
-        tcg.compile_tool_grammar = orig
-
-
 def test_usage_excludes_server_prefill():
     class Tok:
         def encode(self, text, add_special_tokens=True):
@@ -120,33 +80,3 @@ def test_completions_untag_reasoning():
     assert f("<think>cut off", 3) == "cut off"
     assert f("<think>literal</think>x", 0) == "<think>literal</think>x"
     assert f("plain", 3) == "plain"
-
-
-def test_messages_native_tools_on_batched_engine():
-    """/v1/messages on a text engine (BatchedEngine) hands tools + tool_choice to the template
-    and the tool grammar. Before: _native_kw() is {} there (tools ride a contextvar), the
-    KeyError was swallowed and every request silently fell back to the injected prompt, so a
-    streamed forced call was prose about 1 time in 3."""
-    from yunshu_engine import batched_engine as be
-
-    class Tok:
-        chat_template = "{% for t in tools %}{{ t }}{% endfor %}"
-
-    eng = be.BatchedEngine.__new__(be.BatchedEngine)
-    eng._tokenizer = Tok()
-    tool = SimpleNamespace(
-        name="get_weather", description="w", input_schema={"type": "object"}
-    )
-    req = SimpleNamespace(
-        tools=[tool],
-        tool_choice={
-            "type": "tool",
-            "name": "get_weather",
-            "disable_parallel_tool_use": True,
-        },
-    )
-    assert anthropic._apply_native_tools(req, eng) is True
-    assert be._REQUEST_TOOLS.get()[0]["function"]["name"] == "get_weather"
-    use = be._REQUEST_TOOL_USE.get()
-    assert use["tool_choice"]["name"] == "get_weather" and use["parallel"] is False
-    assert req._native_active is True

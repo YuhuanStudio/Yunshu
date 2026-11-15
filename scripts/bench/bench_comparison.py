@@ -40,9 +40,9 @@ ENGINE_MAP = {
 
 async def bench_llm(model_path: str, args) -> dict:
     """Benchmark LLM engine: TTFT, tok/s, E2E latency."""
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
-    engine = BatchedEngine(model_name=model_path, stream_interval=1)
+    engine = VLMEngine(model_path, text_mode=True)
     await engine.start()
 
     prompt = (
@@ -70,7 +70,7 @@ async def bench_llm(model_path: str, args) -> dict:
         first_token_time = None
         token_count = 0
 
-        async for chunk in engine.stream_generate(
+        async for chunk in engine.generate_stream(
             prompt=prompt,
             max_tokens=args.max_tokens,
             temperature=0.0,

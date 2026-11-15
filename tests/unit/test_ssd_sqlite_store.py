@@ -1,7 +1,6 @@
 """Tests for SSDSQLiteStore — crash-consistent SQLite metadata for SSD KV cache."""
 
 import json
-import os
 import sqlite3
 import threading
 import time
@@ -378,30 +377,6 @@ class TestCloseReopen:
         store = SSDSQLiteStore(db_path)
         store.close()
         store.close()  # Should not raise
-
-
-# ── SSDKVCache Integration (backend env var) ──
-
-
-class TestSSDKVCacheBackendSelection:
-    def test_default_backend_is_sqlite(self, tmp_path):
-        """Without YUNSHU_SSD_BACKEND, sqlite is default."""
-        os.environ.pop("YUNSHU_SSD_BACKEND", None)
-        from yunshu_engine.ssd_kv_cache import SSDKVCache
-
-        cache = SSDKVCache(cache_dir=str(tmp_path / "kv"), backend="sqlite")
-        assert cache._backend == "sqlite"
-        assert cache._sqlite_store is not None
-        cache.close()
-
-    def test_json_backend(self, tmp_path):
-        """backend='json' skips SQLite store."""
-        from yunshu_engine.ssd_kv_cache import SSDKVCache
-
-        cache = SSDKVCache(cache_dir=str(tmp_path / "kv-json"), backend="json")
-        assert cache._backend == "json"
-        assert cache._sqlite_store is None
-        cache.close()
 
 
 class TestBatchOperations:

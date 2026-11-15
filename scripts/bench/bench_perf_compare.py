@@ -110,10 +110,10 @@ def bench_mlxlm():
 
 
 async def bench_yunshu():
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
     log("  Loading model...")
-    engine = BatchedEngine(model_name=MODEL_PATH)
+    engine = VLMEngine(MODEL_PATH, text_mode=True)
     await engine.start()
     rss = get_rss_mb()
     log(f"  Model loaded. RSS: {rss:.0f} MB")
@@ -136,7 +136,7 @@ async def bench_yunshu():
             t0 = time.perf_counter()
             first_tok_time = None
             n_tok = 0
-            async for _chunk in engine.stream_generate(
+            async for _chunk in engine.generate_stream(
                 prompt=prompt, max_tokens=max_tok, temperature=0.0
             ):
                 if first_tok_time is None:
@@ -173,7 +173,6 @@ async def bench_vllm_mlx():
 
     log("  Loading model...")
     engine = SimpleEngine(model_name=MODEL_PATH)
-    engine._is_mllm = False
     await engine.start()
     rss = get_rss_mb()
     log(f"  Model loaded. RSS: {rss:.0f} MB")
@@ -196,7 +195,7 @@ async def bench_vllm_mlx():
             t0 = time.perf_counter()
             first_tok_time = None
             n_tok = 0
-            async for _chunk in engine.stream_generate(
+            async for _chunk in engine.generate_stream(
                 prompt=prompt, max_tokens=max_tok, temperature=0.0
             ):
                 if first_tok_time is None:
@@ -229,10 +228,10 @@ async def bench_vllm_mlx():
 
 async def bench_omlx():
     sys.path.insert(0, str(REF_DIR / "omlx"))
-    from omlx.engine import BatchedEngine
+    from omlx.engine import VLMEngine
 
     log("  Loading model...")
-    engine = BatchedEngine(model_name=MODEL_PATH)
+    engine = VLMEngine(MODEL_PATH, text_mode=True)
     await engine.start()
     rss = get_rss_mb()
     log(f"  Model loaded. RSS: {rss:.0f} MB")
@@ -255,7 +254,7 @@ async def bench_omlx():
             t0 = time.perf_counter()
             first_tok_time = None
             n_tok = 0
-            async for _chunk in engine.stream_generate(
+            async for _chunk in engine.generate_stream(
                 prompt=prompt, max_tokens=max_tok, temperature=0.0
             ):
                 if first_tok_time is None:
@@ -305,7 +304,7 @@ async def main():
 
     # Yunshu
     log("\n─" * 70)
-    log("  Yunshu (BatchedEngine)")
+    log("  Yunshu (VLMEngine)")
     log("─" * 70)
     all_results.append(await bench_yunshu())
 
@@ -317,7 +316,7 @@ async def main():
 
     # omlx
     log("\n─" * 70)
-    log("  omlx (BatchedEngine)")
+    log("  omlx (VLMEngine)")
     log("─" * 70)
     all_results.append(await bench_omlx())
 

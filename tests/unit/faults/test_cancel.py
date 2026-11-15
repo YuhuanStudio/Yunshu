@@ -8,7 +8,7 @@ import asyncio
 import pytest
 
 from .harness import (
-    FakeBatchedEngine,
+    FakeEngine,
     Script,
     asgi_call,
     assert_one_terminal,
@@ -34,7 +34,7 @@ def _assert_engine_stopped(eng) -> None:
 async def test_stream_client_disconnect_stops_the_engine(
     make_app, audit, dialect, tokens_before
 ):
-    eng = FakeBatchedEngine(Script.hang_after(tokens_before))
+    eng = FakeEngine(Script.hang_after(tokens_before))
     app = make_app(eng)
     path, body = request_for(dialect, True)
     async with running_app(app):
@@ -51,7 +51,7 @@ async def test_stream_client_disconnect_stops_the_engine(
 
 @pytest.mark.parametrize("dialect", DIALECT_NAMES)
 async def test_nonstream_client_disconnect_stops_the_engine(make_app, audit, dialect):
-    eng = FakeBatchedEngine(Script.hang_after(0))
+    eng = FakeEngine(Script.hang_after(0))
     app = make_app(eng)
     path, body = request_for(dialect, False)
     async with running_app(app):
@@ -84,7 +84,7 @@ async def _start_and_cancel(app, dialect, stream, cancel, tokens=2):
 async def test_delete_request_by_client_id_ends_the_request(
     make_app, audit, dialect, stream
 ):
-    eng = FakeBatchedEngine(Script.hang_after(2))
+    eng = FakeEngine(Script.hang_after(2))
     app = make_app(eng)
     async with running_app(app):
         a = audit(eng)
@@ -111,7 +111,7 @@ async def test_delete_request_by_client_id_ends_the_request(
 
 @pytest.mark.parametrize("dialect", DIALECT_NAMES)
 async def test_cancel_endpoint_cancel_all(make_app, audit, dialect):
-    eng = FakeBatchedEngine(Script.hang_after(1))
+    eng = FakeEngine(Script.hang_after(1))
     app = make_app(eng)
     path, body = request_for(dialect, True)
     async with running_app(app):
@@ -134,7 +134,7 @@ async def test_cancel_endpoint_cancel_all(make_app, audit, dialect):
 
 
 async def test_cancel_unknown_request_is_404_in_both_endpoints(make_app):
-    app = make_app(FakeBatchedEngine())
+    app = make_app(FakeEngine())
     async with running_app(app):
         r = await asgi_call(app, "POST", "/v1/cancel", {"request_id": "nope"})
         assert r.status == 404
@@ -152,7 +152,7 @@ async def test_send_failure_closes_the_stream_and_releases_the_request(
     """uvicorn raises from ``send`` when the socket is gone; Starlette then abandons the body
     generator mid-iteration. Its ``finally`` (tracker entry, LoRA lease) must still run: every
     generation stream closes its iterator, not only the VLM one."""
-    eng = FakeBatchedEngine(Script.hang_after(tokens_before))
+    eng = FakeEngine(Script.hang_after(tokens_before))
     app = make_app(eng)
     path, body = request_for(dialect, True)
     async with running_app(app):

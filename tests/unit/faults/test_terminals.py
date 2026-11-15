@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from .harness import (
-    FakeBatchedEngine,
+    FakeEngine,
     Script,
     asgi_call,
     assert_one_terminal,
@@ -41,7 +41,7 @@ FAILURES = {
 async def test_stream_engine_exception_ends_in_one_error_terminal(
     make_app, audit, dialect, failure
 ):
-    eng = FakeBatchedEngine(FAILURES[failure])
+    eng = FakeEngine(FAILURES[failure])
     app = make_app(eng)
     path, body = request_for(dialect, True)
     async with running_app(app):
@@ -63,7 +63,7 @@ async def test_stream_engine_exception_ends_in_one_error_terminal(
 async def test_nonstream_engine_exception_is_a_5xx_in_the_dialect(
     make_app, audit, dialect, failure
 ):
-    eng = FakeBatchedEngine(FAILURES[failure])
+    eng = FakeEngine(FAILURES[failure])
     app = make_app(eng)
     path, body = request_for(dialect, False)
     async with running_app(app):
@@ -81,7 +81,7 @@ async def test_nonstream_engine_exception_is_a_5xx_in_the_dialect(
 
 @pytest.mark.parametrize("dialect", DIALECT_NAMES)
 async def test_stream_out_of_memory_has_one_terminal(make_app, audit, dialect):
-    eng = FakeBatchedEngine(Script.error_after(1, MemoryError()))
+    eng = FakeEngine(Script.error_after(1, MemoryError()))
     app = make_app(eng)
     path, body = request_for(dialect, True)
     async with running_app(app):
@@ -97,7 +97,7 @@ async def test_stream_out_of_memory_has_one_terminal(make_app, audit, dialect):
 async def test_nonstream_out_of_memory_is_507_with_a_dialect_shaped_error(
     make_app, dialect
 ):
-    eng = FakeBatchedEngine(Script.error_after(0, MemoryError()))
+    eng = FakeEngine(Script.error_after(0, MemoryError()))
     app = make_app(eng)
     path, body = request_for(dialect, False)
     async with running_app(app):
@@ -108,7 +108,7 @@ async def test_nonstream_out_of_memory_is_507_with_a_dialect_shaped_error(
 
 
 async def test_engine_exception_does_not_poison_the_next_request(make_app, audit):
-    eng = FakeBatchedEngine(Script.error_after(1, RuntimeError(SECRET)))
+    eng = FakeEngine(Script.error_after(1, RuntimeError(SECRET)))
     app = make_app(eng)
     path, body = request_for("openai", True)
     async with running_app(app):
@@ -136,7 +136,7 @@ async def test_engine_exception_does_not_poison_the_next_request(make_app, audit
 async def test_engine_timeout_is_reported_as_truncation(
     make_app, audit, dialect, marker, stream
 ):
-    eng = FakeBatchedEngine(Script.hang_after(2))
+    eng = FakeEngine(Script.hang_after(2))
     app = make_app(eng)
     path, body = request_for(dialect, stream, timeout=1)
     async with running_app(app):
@@ -162,7 +162,7 @@ async def test_engine_timeout_is_reported_as_truncation(
 async def test_prompt_past_the_context_window_is_a_400_before_the_engine(
     make_app, audit, dialect, stream
 ):
-    eng = FakeBatchedEngine(Script.ok("x"))
+    eng = FakeEngine(Script.ok("x"))
     eng._model = SimpleNamespace(max_seq_len=64)
     app = make_app(eng)
     path, body = request_for(dialect, stream)

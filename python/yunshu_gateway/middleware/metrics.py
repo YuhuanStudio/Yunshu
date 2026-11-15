@@ -465,46 +465,6 @@ class MetricsMiddleware:
             from .prometheus_exporter import get_prometheus_metrics
 
             pm = get_prometheus_metrics()
-            # Collect RadixTree eviction metrics from loaded engines
-            try:
-                from yunshu_engine.batched_engine import BatchedEngine
-
-                from ..engine import get_engine, get_model_manager
-
-                engines = []
-                engine = get_engine()
-                if engine and hasattr(engine, "is_loaded") and engine.is_loaded:
-                    engines.append(("default", engine))
-                manager = get_model_manager()
-                if manager:
-                    for entry in manager.list_entries():
-                        if entry.is_loaded and entry.engine:
-                            engines.append((entry.model_id, entry.engine))
-                for mid, eng in engines:
-                    ml = {"model_id": mid}
-                    if isinstance(eng, BatchedEngine):
-                        # Response cache
-                        try:
-                            s = eng.get_stats() if hasattr(eng, "get_stats") else {}
-                            rc = s.get("response_cache")
-                            if rc:
-                                pm.set_counter(
-                                    "response_cache_hits_total",
-                                    rc.get("hits", 0),
-                                    labels=ml,
-                                )
-                                pm.set_counter(
-                                    "response_cache_misses_total",
-                                    rc.get("misses", 0),
-                                    labels=ml,
-                                )
-                        except Exception:
-                            logger.debug(
-                                "response cache gauge population failed",
-                                exc_info=True,
-                            )
-            except Exception:
-                logger.debug("operation failed", exc_info=True)
             # The prefix cache (APC) of the VLM runner: this middleware serves
             # /metrics before the router does, so it fills these itself.
             from ..routers.monitoring import (

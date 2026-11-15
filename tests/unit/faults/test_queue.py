@@ -8,7 +8,7 @@ import asyncio
 import pytest
 
 from .harness import (
-    FakeBatchedEngine,
+    FakeEngine,
     Script,
     asgi_call,
     assert_one_terminal,
@@ -30,7 +30,7 @@ async def _until(pred, what, tries=500):
 async def test_queued_request_can_be_cancelled_and_never_runs(
     make_app, audit, dialect, stream
 ):
-    eng = FakeBatchedEngine(Script.hang_after(1))
+    eng = FakeEngine(Script.hang_after(1))
     eng.serial = asyncio.Semaphore(1)
     app = make_app(eng)
     path, body = request_for(dialect, stream)
@@ -71,7 +71,7 @@ async def test_full_queue_refuses_the_next_request_and_a_cancel_makes_room(
     make_app, audit, monkeypatch
 ):
     monkeypatch.setenv("YUNSHU_QUEUE_LIMIT", "2")
-    eng = FakeBatchedEngine(Script.hang_after(1))
+    eng = FakeEngine(Script.hang_after(1))
     eng.serial = asyncio.Semaphore(1)
     app = make_app(eng)
     path, body = request_for("openai", True)
@@ -103,7 +103,7 @@ async def test_full_queue_refuses_the_next_request_and_a_cancel_makes_room(
 async def test_cancelled_waiter_leaves_the_queue_when_its_final_chunk_is_delivered():
     """The fake engine's `waiting` must drop before the cancel chunk is yielded, not when the consumer
     next resumes the generator (a test read it in between under load)."""
-    eng = FakeBatchedEngine(Script.hang_after(1))
+    eng = FakeEngine(Script.hang_after(1))
     eng.serial = asyncio.Semaphore(0)  # never available: the request can only wait
     cancel = asyncio.Event()
     cancel.set()

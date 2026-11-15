@@ -389,32 +389,24 @@ def test_real_server_probe_on_cpu_fake_route(env, monkeypatch):
 
 
 def test_sdk_run_uses_real_chat_router_and_cancel_event(env, monkeypatch):
-    from types import SimpleNamespace
-
+    from tests.unit.engine_stub import loaded_engine, result
     from yunshu_gateway.routers import chat
 
     sdk, client, _, _ = env
     generated = []
     finished_calls = []
 
-    class FakeEngine:
-        is_loaded = True
-        _tokenizer = None
+    async def slow_generate(**kw):
+        generated.append(kw)
+        try:
+            await asyncio.sleep(30)
+        finally:
+            finished_calls.append(True)
+        return result("hello", prompt_tokens=2, completion_tokens=1)
 
-        async def generate(self, **kw):
-            generated.append(kw)
-            try:
-                await asyncio.sleep(30)
-            finally:
-                finished_calls.append(True)
-            return SimpleNamespace(
-                generated_text="hello",
-                prompt_token_count=2,
-                completion_token_count=1,
-                finish_reason="stop",
-            )
-
-    monkeypatch.setattr(chat, "get_engine", lambda: FakeEngine())
+    engine = loaded_engine("m")
+    engine.generate = slow_generate
+    monkeypatch.setattr(chat, "get_engine", lambda: engine)
     monkeypatch.setattr(chat, "get_model_manager", lambda: None)
     # Replace fixture's fake HTTP route with the actual normal request handler.
     client.app.router.routes = [
@@ -501,25 +493,17 @@ def test_stored_filters_are_intersection_and_zero_timestamp(env):
 
 
 def test_actual_stored_chat_ingestion_after_apiplanned_merge(env, monkeypatch):
-    from types import SimpleNamespace
-
+    from tests.unit.engine_stub import loaded_engine, result
     from yunshu_gateway.routers import chat
 
     sdk, client, _, _ = env
 
-    class FakeEngine:
-        is_loaded = True
-        _tokenizer = None
+    async def generate(**kw):
+        return result("hello", prompt_tokens=2, completion_tokens=1)
 
-        async def generate(self, **kw):
-            return SimpleNamespace(
-                generated_text="hello",
-                prompt_token_count=2,
-                completion_token_count=1,
-                finish_reason="stop",
-            )
-
-    monkeypatch.setattr(chat, "get_engine", lambda: FakeEngine())
+    engine = loaded_engine("m")
+    engine.generate = generate
+    monkeypatch.setattr(chat, "get_engine", lambda: engine)
     monkeypatch.setattr(chat, "get_model_manager", lambda: None)
     client.app.router.routes = [
         r

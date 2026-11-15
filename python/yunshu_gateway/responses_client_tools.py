@@ -383,10 +383,6 @@ async def create_client_tools(req, request, inner):
             }
         )
         raw_req._custom_raw_input = True
-        from yunshu_engine.batched_engine import _REQUEST_TOOL_USE, _REQUEST_TOOLS
-
-        tools_token = _REQUEST_TOOLS.set(None)
-        use_token = _REQUEST_TOOL_USE.set(None)
         previous_id = getattr(request.state, "_forced_response_id", None)
         if response_id:
             request.state._forced_response_id = response_id
@@ -395,8 +391,6 @@ async def create_client_tools(req, request, inner):
         finally:
             if response_id:
                 request.state._forced_response_id = previous_id
-            _REQUEST_TOOLS.reset(tools_token)
-            _REQUEST_TOOL_USE.reset(use_token)
         if response.status_code != 200 or isinstance(response, StreamingResponse):
             return response, None
         body = json.loads(response.body)
@@ -687,11 +681,8 @@ def stream_custom_input(response, req, request, declaration):
         call["namespace"] = declaration["namespace"]
 
     async def generate():
-        from yunshu_engine.batched_engine import _REQUEST_TOOL_USE, _REQUEST_TOOLS
-
         from .routers.responses import _config_echo
 
-        tools_token, use_token = _REQUEST_TOOLS.set(None), _REQUEST_TOOL_USE.set(None)
         seq, pending_done = 0, None
 
         def event(data):
@@ -782,8 +773,6 @@ def stream_custom_input(response, req, request, declaration):
             close = getattr(response.body_iterator, "aclose", None)
             if close:
                 await close()
-            _REQUEST_TOOLS.reset(tools_token)
-            _REQUEST_TOOL_USE.reset(use_token)
 
     return StreamingResponse(
         generate(),

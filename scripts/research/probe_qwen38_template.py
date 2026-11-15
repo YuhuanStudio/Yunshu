@@ -11,7 +11,6 @@ from pathlib import Path
 
 from transformers import AutoTokenizer
 
-from yunshu_engine.batched_engine import BatchedEngine
 from yunshu_engine.tool_format import formats_for_tokenizer, parse_tool_output
 from yunshu_engine.vlm_engine import VLMEngine
 
@@ -23,14 +22,9 @@ expected = {
     effort: tok.apply_chat_template(messages, reasoning_effort=effort, **kw)
     for effort in ["low", "medium", "xhigh"]
 }
-llm = object.__new__(BatchedEngine)
-llm._tokenizer = tok
-llm.enable_thinking = None
-llm.model_name = "Qwen3.8-27B"
 vlm = object.__new__(VLMEngine)
 vlm._tokenizer = tok
 vlm._model_path = "Qwen3.8-27B"
-actual_llm = llm._apply_chat_template(messages)
 actual_vlm = vlm._format_prompt(messages)
 vlm._config = json.loads((root / "config.json").read_text())
 history = [
@@ -69,7 +63,6 @@ result = {
     "template_tokens": {
         e: len(tok.encode(s, add_special_tokens=False)) for e, s in expected.items()
     },
-    "llm_matches": {e: actual_llm == s for e, s in expected.items()},
     "vlm_text_matches": {e: actual_vlm == s for e, s in expected.items()},
     "xhigh_budget_mapping": None,  # effort is a template variable, never a token cap (11-09)
     "vlm_null_history": {

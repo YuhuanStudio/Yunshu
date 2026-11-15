@@ -7,10 +7,10 @@ import json
 from pathlib import Path
 
 import numpy as np
+from anenative_splash_micro import load_layers  # type: ignore
 
 from yunshu_engine.ane import ffn_program as P
 from yunshu_engine.ane.ffn_split import AneFfn
-from anenative_splash_micro import load_layers  # type: ignore
 
 
 def main():

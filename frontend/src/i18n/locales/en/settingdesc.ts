@@ -126,19 +126,8 @@ const settingdesc = {
     "VLM runner: hold a new request in the queue while the host has no memory headroom for its KV and prefill workspace (live macOS available memory, kernel pressure, swap growth, the memory ceiling), shed APC RAM entries when available memory falls below the reserve, and shrink the APC budget at load to fit the weights. The first request of an idle server is always admitted. Scheduling only; outputs are unchanged. 0 turns it off.",
   YUNSHU_MEMORY_RESERVE_GB:
     "Memory kept free for macOS in GiB. Unset: 5% of physical RAM, at least 4 GiB. Also the line below which APC RAM entries are shed.",
-  YUNSHU_PREFILL_STEP_SIZE:
-    "Text engine: prompt tokens per prefill forward pass; lower it to cap the prefill activation peak on small-memory machines.",
-  YUNSHU_MEM_PRESSURE_THRESHOLD:
-    "Text engine: evict prefix-cache entries above this memory use (percent, or a fraction <= 1).",
-  YUNSHU_PREFIX_MAX_ENTRIES: "Text engine: number of prefix KV cache entries.",
-  YUNSHU_PREFIX_HOT_LIMIT:
-    "Text engine: keep only this many prefix KV entries at full precision and store older ones in 4-bit in RAM (lossy on reuse; memory vs quality). 0 = every entry full precision.",
   YUNSHU_SSD_CACHE: "Text engine: persist prefix KV to SSD.",
   YUNSHU_SSD_CACHE_DIR: "Text engine: SSD prefix-cache directory.",
-  YUNSHU_SSD_CACHE_PRECISION:
-    "Text engine: SSD prefix-cache precision: `native` (bit-exact KV and recurrent state; lossless) or `int8` (per-tensor int8, about half the disk bytes of bf16; lossy on reuse).",
-  YUNSHU_SSD_CACHE_PREFILL_CEIL_TPS:
-    "Text engine: skip an SSD prefix restore when the observed prefill speed exceeds this (tok/s), since re-prefilling is then as fast as reading the KV back.",
   YUNSHU_SSD_CACHE_MAX_GB:
     "Text engine: SSD prefix-cache size cap in GiB, one budget for the whole directory (all models together).",
   YUNSHU_CACHE_RESERVE_PCT:
@@ -217,8 +206,6 @@ const settingdesc = {
     "Text models: emit grammar-forced structural tokens of JSON-schema output without a forward pass.",
   YUNSHU_JSON_SCHEMA_ENGINE:
     "Engine that masks JSON-schema and `json_object` constrained decoding: `llguidance` (about 0.25 ms median per-token mask on a 248K vocabulary; properties in schema order) or `inhouse` (Python state machine, about 3 ms median; any property order). A schema llguidance cannot compile falls back to the in-house engine when it supports it.",
-  YUNSHU_GRAMMAR_BITMASK:
-    "Text engine only: constrained decoding with the xgrammar-style bitmask engine instead of the allowlist sampler (round-driver constraints are llguidance-based and ignore it).",
   YUNSHU_GRAMMAR_PREWARM:
     "Build the llguidance token tables in the background when a model loads, so the first constrained request does not spend about a second walking the vocabulary. Costs about 0.45 GiB of native heap per mask width; 0 builds them on first use.",
   YUNSHU_QUANT_MODE:
@@ -237,10 +224,8 @@ const settingdesc = {
     "Qwen3.8-Flash-Next (qwen4_exp): prompt tokens per prefill forward, which is also the APC checkpoint grid. Larger steps mean fewer forwards for a long prompt but a higher activation peak; a different value changes the prefill arithmetic (cross-version drift, not a quality change).",
   YUNSHU_QWEN4_LANE:
     "Qwen3.8-Flash-Next (qwen4_exp): run the dense quantized projections as the row-invariant lane matmul for decode, speculative verify and drafting instead of upstream’s per-row singleton qmv. Extra verify rows no longer multiply the dense weight traffic; speculative output still equals plain decode. Output differs from the default arithmetic in the last bit. A head format the upstream fused head kernel cannot read (6-bit) turns it on regardless. Prefill chunks wider than 32 rows keep MLX’s quantized matmul.",
-  YUNSHU_SPEC_UNVERIFIED:
-    "Text models: explicitly enable the unverified external mlx-lm draft experiment. `eagle` is the historical route name; an ordinary LM draft works, no trained EAGLE head needed. Only greedy, non-streaming requests with default sampling and penalties; schema, custom processors, stop strings, thinking budgets, LoRA and token-mask options keep the regular fast path.",
   YUNSHU_DRAFT_MODEL:
-    "External mlx-lm draft checkpoint for `YUNSHU_SPEC_UNVERIFIED=eagle` (an ordinary LM draft, not a trained EAGLE head).",
+    "External mlx-lm draft checkpoint (an ordinary LM draft, not a trained EAGLE head).",
   YUNSHU_REALTIME_OMNI:
     "Native Qwen3-Omni speech on the Realtime socket: `auto` when a speakable model is served, `on`, or `off` (ASR, LLM, TTS cascade).",
   YUNSHU_OMNI_MODEL:

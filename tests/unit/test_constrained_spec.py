@@ -267,11 +267,8 @@ def test_both_lanes_keyed_tokens_and_logprobs(
     assert not request.pending
 
 
-@pytest.mark.parametrize(
-    "kind", ["cfg", "regex", "choice", "json_schema", "inhouse", "bitmask"]
-)
+@pytest.mark.parametrize("kind", ["cfg", "regex", "choice", "json_schema", "inhouse"])
 def test_guide_masks_are_exactly_the_existing_serial_processor(toy, kind):
-    from yunshu_engine.grammar_bitmask import GrammarBitmaskEngine
     from yunshu_engine.json_schema import JsonSchemaConstraint
     from yunshu_engine.tool_call_grammar import apply_bitmask
 
@@ -284,10 +281,6 @@ def test_guide_masks_are_exactly_the_existing_serial_processor(toy, kind):
                     "required": ["k"],
                     "additionalProperties": False,
                 }
-            )
-        if kind == "bitmask":
-            return GrammarBitmaskEngine(
-                ConstraintFactory.create("choice", ["abc", "xyz"], toy)
             )
         return make_guide(toy, kind).processor._constraint
 

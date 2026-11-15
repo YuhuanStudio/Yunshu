@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import os
 
-from yunshu_engine.kv_prefix_cache import KVPrefixCache
 from yunshu_kv.fingerprint import checkpoint_fingerprint
 
 
@@ -73,33 +72,3 @@ def test_non_local_path_is_identified_by_string_and_extra():
     a = checkpoint_fingerprint("org/model-a")
     assert a == checkpoint_fingerprint("org/model-a")
     assert a != checkpoint_fingerprint("org/model-b")
-
-
-def test_lm_ssd_dir_follows_the_fingerprint(tmp_path):
-    d = _ckpt(tmp_path)
-    base = str(tmp_path / "kv")
-    a = KVPrefixCache._scoped_ssd_dir(base, str(d), checkpoint_fingerprint(d))
-    (d / "model.safetensors").write_bytes(b"new weights")
-    b = KVPrefixCache._scoped_ssd_dir(base, str(d), checkpoint_fingerprint(d))
-    assert a != b  # same name, different revision: a different (empty) directory
-
-
-def test_lm_block_store_drops_blocks_of_another_fingerprint(tmp_path):
-    """Even in a shared directory, a block written under another fingerprint is never
-    served (header check on recovery and on load)."""
-    import mlx.core as mx
-
-    from yunshu_engine.ssd_kv_cache import SSDKVCache
-
-    block = [(mx.ones((1, 2, 4, 4)), mx.ones((1, 2, 4, 4)))]
-    key = b"k" * 16
-    old = SSDKVCache(str(tmp_path), fingerprint="rev-A", hot_cache_size=0)
-    old.save_block(key, block, token_count=4)
-    old.close()
-    same = SSDKVCache(str(tmp_path), fingerprint="rev-A", hot_cache_size=0)
-    assert same.load_block(key) is not None
-    same.close()
-    other = SSDKVCache(str(tmp_path), fingerprint="rev-B", hot_cache_size=0)
-    assert other.load_block(key) is None
-    assert not other.has_block(key)
-    other.close()

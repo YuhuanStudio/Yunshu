@@ -226,19 +226,19 @@ def test_special_calls_replay_valid_sdk_events():
 
 
 def test_custom_route_does_not_drop_tool(monkeypatch):
-    from yunshu_engine.batched_engine import BatchedEngine, GenerationOutput
+    from tests.unit.engine_stub import result
+    from yunshu_engine.vlm_engine import VLMEngine
     from yunshu_gateway.engine import set_engine
     from yunshu_gateway.main import create_app
 
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
-    engine = BatchedEngine()
-    engine._model, engine._loaded, engine._running = object(), True, True
-    engine.model_name = "compat-unit"
+    engine = VLMEngine("/models/compat-unit")
+    engine._model, engine._running = object(), True
     seen = []
 
-    async def chat(messages, **kwargs):
+    async def chat(prompt=None, **kwargs):
         seen.append(kwargs)
-        return GenerationOutput(
+        return result(
             text="PATCH\n",
             new_text="PATCH\n",
             prompt_tokens=4,
@@ -247,7 +247,7 @@ def test_custom_route_does_not_drop_tool(monkeypatch):
             finish_reason="stop",
         )
 
-    monkeypatch.setattr(engine, "chat", chat)
+    monkeypatch.setattr(engine, "generate", chat)
     set_engine(engine)
     try:
         with TestClient(create_app(), raise_server_exceptions=False) as client:
@@ -625,20 +625,19 @@ def test_apply_template_and_props_routes(monkeypatch):
 
 
 def test_document_messages_route_ingests_document_and_returns_citation(monkeypatch):
-    from yunshu_engine.batched_engine import BatchedEngine, GenerationOutput
+    from tests.unit.engine_stub import loaded_engine, result
     from yunshu_gateway.engine import set_engine
     from yunshu_gateway.main import create_app
 
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
-    engine = BatchedEngine()
+    engine = loaded_engine("compat-unit")
     engine._model, engine._loaded, engine._running = object(), True, True
-    engine.model_name = "compat-unit"
     seen = []
 
-    async def chat(messages, **kwargs):
-        seen.extend(messages)
+    async def chat(prompt=None, **kwargs):
+        seen.extend(prompt)
         text = "BLUE.[[cite:0:0:4]]"
-        return GenerationOutput(
+        return result(
             text=text,
             new_text=text,
             prompt_tokens=20,
@@ -647,7 +646,7 @@ def test_document_messages_route_ingests_document_and_returns_citation(monkeypat
             finish_reason="stop",
         )
 
-    monkeypatch.setattr(engine, "chat", chat)
+    monkeypatch.setattr(engine, "generate", chat)
     set_engine(engine)
     try:
         with TestClient(create_app(), raise_server_exceptions=False) as client:
@@ -1378,14 +1377,14 @@ def test_vlm_download_input_error_returns_400(monkeypatch):
 
 
 def test_text_completions_continuous_usage_on_real_stream_wrapper(monkeypatch):
-    from yunshu_engine.batched_engine import BatchedEngine, GenerationOutput
+    from tests.unit.engine_stub import chunk, loaded_engine
     from yunshu_gateway.routers import completions
 
-    engine = BatchedEngine()
+    engine = loaded_engine("test-model")
 
     async def generate(**kwargs):
         for index, text in enumerate(("one", " two"), 1):
-            yield GenerationOutput(
+            yield chunk(
                 text=text,
                 new_text=text,
                 prompt_tokens=7,
@@ -1394,7 +1393,7 @@ def test_text_completions_continuous_usage_on_real_stream_wrapper(monkeypatch):
                 finish_reason="stop" if index == 2 else None,
             )
 
-    monkeypatch.setattr(engine, "stream_generate", generate)
+    monkeypatch.setattr(engine, "generate_stream", generate)
     q = completions.CompletionRequest(
         model="local",
         prompt="Count.",

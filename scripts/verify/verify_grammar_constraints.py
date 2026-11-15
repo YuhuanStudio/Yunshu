@@ -22,20 +22,20 @@ async def main() -> int:
     if not os.path.exists(MODEL):
         print("SKIP: model not mounted")
         return 0
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
-    eng = BatchedEngine(model_name=MODEL)
+    eng = VLMEngine(MODEL, text_mode=True)
     await eng.start()
 
     async def gen(prompt, schema, mt=16):
-        o = await eng.chat(
+        o = await eng.generate(
             messages=[{"role": "user", "content": prompt}],
             max_tokens=mt,
             temperature=0.0,
             enable_thinking=False,
             json_schema=schema,
         )
-        return (o["text"] if isinstance(o, dict) else o.text).strip()
+        return (o["text"] if isinstance(o, dict) else o["text"]).strip()
 
     fails = 0
     try:

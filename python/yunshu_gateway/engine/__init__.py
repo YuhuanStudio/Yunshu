@@ -1,9 +1,8 @@
 """Yunshu Gateway Engine — bridge to the L4 Engine + ModelManager.
 
-Supports three modes:
-1. Single-engine mode (legacy): set_engine() / init_engine()
+Supports two modes:
+1. Single-engine mode: set_engine()
 2. Multi-model mode: uses ModelManager for LRU eviction and multi-model routing
-3. BatchedEngine mode: uses BatchedEngine (single-request fast path)
 
 The gateway routers use get_engine_for_model() which works in all modes.
 """
@@ -13,11 +12,13 @@ from pathlib import Path
 from typing import Any
 
 from yunshu_engine import settings
-from yunshu_engine.batched_engine import BatchedEngine as Engine
 from yunshu_engine.model_manager import ModelManager
-from yunshu_engine.types import EngineConfig
 
 logger = logging.getLogger(__name__)
+
+# Any engine a model can be served by: VLMEngine for every chat model, or a modality engine
+# (audio, image, OCR, embedding, ...).
+Engine = Any
 
 _engine: Engine | None = None
 # The id /v1/models shows for the single engine when its model_name is not a
@@ -61,13 +62,6 @@ def get_engine() -> Engine | None:
     ):
         marks.setdefault("model_lease_start", time.perf_counter())
         marks["model_lease"] = time.perf_counter()
-    return _engine
-
-
-def init_engine(config: EngineConfig | None = None) -> Engine:
-    """Create a single engine instance."""
-    global _engine
-    _engine = Engine(config)
     return _engine
 
 
@@ -215,7 +209,7 @@ async def _get_engine_for_model(model_id: str) -> Engine:
     1. If ModelManager is active, resolve through it (supports aliases)
     2. Fall back to single engine with resolve_model_id()
 
-    The returned engine is a BatchedEngine or a modality engine (VLM, audio,
+    The returned engine is a VLMEngine or a modality engine (audio,
     image, ...) registered with the ModelManager.
     """
     if _model_manager is not None:
@@ -296,7 +290,6 @@ __all__ = [
     "get_engine",
     "get_engine_for_model",
     "get_model_manager",
-    "init_engine",
     "init_model_manager",
     "set_engine",
 ]

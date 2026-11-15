@@ -1,0 +1,338 @@
+"""Dense attention + SwiGLU families on the round driver: every decoding row in ONE forward (``DenseBatch``).
+
+The generic layer calls the model once per row per step (solo == concurrent by construction, but c rows cost c
+calls). ``DenseBatch`` keeps the same decoding-batch interface (``join`` / ``leave`` / ``cut_out`` / ``arrays`` /
+``forward`` / ``commit``) and runs all rows through one forward:
+
+- KV lives in ragged slot buffers (``batch.Slots``): one scatter writes every row's new key, one
+  ``ragged_decode_attention`` launch reads each row's own length (D = 128, GQA, ``per_head``);
+- every projection of a quantized layer is ``row_exact_qmv.quantized_linear``: row ``r`` of the output equals the
+  stock one-row ``quantized_matmul`` of ``x[r]`` bit for bit, whatever rows share the call, so a row's projections are
+  the same bits as a lone decode (solo == concurrent, and the same arithmetic as the text fast path);
+- norms, RoPE (per-row positions), the SwiGLU activation and the head use the model's own ops.
+
+The structural probe ``supports`` accepts any model whose decoder layers are RMSNorm + q/k/v/o attention (biases
+allowed, no q/k norm, no gate, no window) + SwiGLU MLP: Qwen2.5 and Llama (the bias flag is just a projection
+property). It never looks at a ``model_type`` string.
+"""
+
+from __future__ import annotations
+
+from typing import Any, cast
+
+import mlx.core as mx
+import mlx.nn as nn
+
+from ..blocks.kv import slot_attention
+from ..blocks.linear import head_linear, head_rows, row_exact
+from ..blocks.mlp import DenseMLP
+from .batch import MAX_WINDOW, KVPlan, Slots
+from .decode_set import DecodeSet
+from .lora import RowLoRALinear
+
+_PROJECTIONS = (
+    "self_attn.q_proj",
+    "self_attn.k_proj",
+    "self_attn.v_proj",
+    "self_attn.o_proj",
+    "mlp.gate_proj",
+    "mlp.up_proj",
+    "mlp.down_proj",
+)
+
+
+def _base(lin: Any) -> Any:
+    """The projection under a per-row LoRA wrapper (``lora.RowLoRALinear``), else ``lin``."""
+    return lin.base if isinstance(lin, RowLoRALinear) else lin
+
+
+def adapter_linear(bank: Any, adapters: list, T: int) -> Any:
+    """``row_exact`` plus each row's own adapter delta: row ``b`` owns tokens ``b * T .. (b + 1) * T`` of the
+    flattened window. The base projection is the row-exact one (a row's bits do not depend on the others); a row's
+    delta is computed from its own tokens alone (``(x @ A) @ B``, the generic layer's arithmetic), so solo ==
+    concurrent for rows with the same or different adapters. Rows without an adapter get the base result."""
+
+    def linear(lin: Any, x: mx.array) -> mx.array:
+        path = lin._path if isinstance(lin, RowLoRALinear) else None
+        y = row_exact(_base(lin), x)
+        if path is None:
+            return y
+        parts, hit = [], False
+        for b, adapter in enumerate(adapters):
+            yb = y[b * T : (b + 1) * T]
+            weights = bank.weights.get(adapter, {}).get(path) if adapter else None
+            if weights is not None:
+                a, bb, scale = weights
+                xb = x[b * T : (b + 1) * T]
+                yb = yb + (scale * ((xb @ a) @ bb)).astype(x.dtype)
+                hit = True
+            parts.append(yb)
+        return mx.concatenate(parts) if hit else y
+
+    return linear
+
+
+def _parts(lm: Any) -> tuple[Any, Any]:
+    """(decoder body with ``embed_tokens`` / ``layers`` / ``norm``, the module that owns ``lm_head`` or None).
+
+    ``lm`` is the driver's language model: an mlx-lm ``Model`` (body in ``.model``), possibly wrapped by
+    ``TextLM`` (whose ``.model`` is that ``Model``)."""
+    top = lm
+    if hasattr(top, "model") and hasattr(top.model, "model"):
+        top = top.model
+    body = getattr(top, "model", top)
+    return body, top
+
+
+def supports(lm: Any) -> bool:
+    """True when every decoder layer is the dense attention + SwiGLU block this layer implements."""
+    try:
+        body, _top = _parts(lm)
+        layers = list(body.layers)
+        body.embed_tokens, body.norm  # noqa: B018
+    except (AttributeError, TypeError):
+        return False
+    if not layers:
+        return False
+    for layer in layers:
+        attn = getattr(layer, "self_attn", None)
+        mlp = getattr(layer, "mlp", None)
+        if attn is None or mlp is None:
+            return False
+        if not all(
+            hasattr(attn, n) for n in ("q_proj", "k_proj", "v_proj", "o_proj", "rope")
+        ):
+            return False
+        if any(hasattr(attn, n) for n in ("q_norm", "k_norm", "sinks", "window_size")):
+            return False
+        if not all(hasattr(mlp, n) for n in ("gate_proj", "up_proj", "down_proj")):
+            return False
+        if not all(
+            hasattr(layer, n) for n in ("input_layernorm", "post_attention_layernorm")
+        ):
+            return False
+        if any(
+            hasattr(layer, n)
+            for n in ("pre_feedforward_layernorm", "post_feedforward_layernorm")
+        ):
+            return False
+        d = int(attn.q_proj.weight.shape[0]) // int(attn.n_heads)
+        if d % 32 or getattr(attn, "head_dim", d) != d:
+            return False
+    return True
+
+
+def rows_exact(lm: Any) -> bool:
+    """Every projection is an affine ``QuantizedLinear`` (bf16/fp16 scales): the row-exact kernel then gives a row
+    the bits of a one-row decode whatever shares the call. A dense float model's batched GEMM does not, so it stays
+    on the generic per-row layer."""
+    body, _top = _parts(lm)
+    for layer in body.layers:
+        for lin in (
+            _base(layer.self_attn.q_proj),
+            _base(layer.self_attn.k_proj),
+            _base(layer.self_attn.v_proj),
+            _base(layer.self_attn.o_proj),
+            _base(layer.mlp.gate_proj),
+            _base(layer.mlp.up_proj),
+            _base(layer.mlp.down_proj),
+        ):
+            if (
+                not isinstance(lin, nn.QuantizedLinear)
+                or getattr(lin, "mode", "affine") != "affine"
+            ):
+                return False
+    return True
+
+
+class DenseBatch(DecodeSet):
+    """The decoding rows of a dense target, one forward for all of them (see the module docstring).
+
+    Same interface as ``GenericBatch``; ``forward`` returns logits ``[N, V]`` (the generic layer's identity head)."""
+
+    def __init__(
+        self, language_model: Any, kv_format: str = "bf16", kernel: bool | None = None
+    ):
+        if kv_format not in ("bf16", "int8"):
+            raise ValueError(f"dense round driver: unknown KV format {kv_format!r}")
+        self.lm = language_model
+        self.kv_format = kv_format
+        self.body, self.top = _parts(language_model)
+        self.layers = list(self.body.layers)
+        self.slots = Slots(len(self.layers), kv_format)
+        self.rows: list = []
+        self.want_hidden = False
+        self.hidden: mx.array | None = None
+        self._lens: list[int] = []
+        # keys stored per row, optimistic: the driver's lone-row pipelining builds step k + 1 before step k commits
+        self._len: dict[int, int] = {}
+        self.head = head_linear(self.body, self.top)
+        # the Metal ragged kernel needs a GPU; the CPU reference (tests) reads the same slot buffers
+        self.kernel = (mx.default_device() == mx.gpu) if kernel is None else kernel
+        self.trace: list | None = (
+            None  # (stage, array) after each stage when a list is set (diagnostics)
+        )
+
+    # ── membership ───────────────────────────────────────────────────────
+    def join(self, rows: list) -> None:
+        """Move prefilled rows (``cache`` / ``n`` set) into the slot buffers."""
+        if not rows:
+            return
+        self._check_adapters(rows)
+        need = max(r.n for r in rows) + MAX_WINDOW + 1
+        for row in rows:
+            row.slot = self.slots.alloc()
+        self.slots.reserve(need)
+        for i in range(len(self.layers)):
+            for row in rows:
+                c = row.cache[i]
+                if getattr(c, "k_scales", None) is not None:
+                    # a restored int8 row cache (a stored reply): its codes are the slot's
+                    self.slots.write_codes(i, row.slot, c, row.n)
+                else:
+                    self.slots.write_prefix(i, row.slot, c.keys, c.values, row.n)
+        for row in rows:
+            row.cache = None
+            self._len[id(row)] = int(row.n)
+        self.rows.extend(rows)
+
+    def _bank(self) -> Any:
+        return getattr(self.lm, "row_adapters", None)
+
+    @staticmethod
+    def _adapter_of(row: Any) -> str | None:
+        return getattr(getattr(row, "req", None), "adapter", None)
+
+    def _check_adapters(self, rows: list) -> None:
+        """A row's adapter must target only the projections this layer applies it to (not the head or the
+        embedding): a delta that would be dropped silently is refused."""
+        bank = self._bank()
+        for row in rows:
+            adapter = self._adapter_of(row)
+            if not adapter:
+                continue
+            if bank is None:
+                raise ValueError("dense round driver: no LoRA adapter bank")
+            for path in bank.weights.get(adapter, {}):
+                if not path.endswith(_PROJECTIONS):
+                    raise ValueError(
+                        f"LoRA adapter {adapter!r} targets {path!r}, which the dense layer does not apply"
+                    )
+
+    def cut_out(self, row: Any) -> None:
+        """Give ``row`` its own prompt cache back (copied out of the slots) holding ``row.n`` positions."""
+        if (
+            row.cache is not None
+            or row.slot is None
+            or row.n < 1
+            or row not in self.rows
+        ):
+            return
+        cache = self.lm.make_cache()
+        for i, c in enumerate(cache):
+            got = self.slots.read_prefix(i, row.slot, row.n)
+            if got is None:
+                raise RuntimeError("dense batch: layer without keys")
+            if self.slots.int8:
+                from ..kernels.int8_kv import Int8KVCache
+
+                c = cache[i] = Int8KVCache()
+                c.keys, c.values, c.k_scales, c.v_scales = got
+            else:
+                c.keys, c.values = got
+            c.offset = int(row.n)
+        row.cache = cache
+
+    def leave(self, gone: list) -> None:
+        ids = {id(r) for r in gone}
+        for r in gone:
+            self._len.pop(id(r), None)
+        for r in gone:
+            if id(r) in {id(x) for x in self.rows} and r.slot is not None:
+                self.slots.release(r.slot)
+            r.slot = None
+        self.rows = [r for r in self.rows if id(r) not in ids]
+        if not self.rows:
+            # an idle batch holds no KV: the next rows size the buffers to themselves
+            self.slots = Slots(len(self.layers), self.kv_format)
+
+    @property
+    def cache(self) -> list | None:
+        return None  # rows decode in shared slots: n-gram windows (which trim a row's own cache) stay off
+
+    def arrays(self) -> list:
+        return self.slots.arrays()
+
+    def can_trim(self, extra: int = 0) -> bool:
+        return False
+
+    # ── one decode step ──────────────────────────────────────────────────
+    def _tap(self, stage: str, a: mx.array) -> None:
+        if self.trace is not None:
+            self.trace.append((stage, a))
+
+    def forward(self, lens: list[int], tokens: mx.array) -> mx.array:
+        """Every row's window (``lens[b]`` tokens back to back in ``tokens`` [N]) through the decoder; logits ``[N, V]``
+        in row / window order. KV is appended for every window position (``commit`` keeps what the row accepted)."""
+        if len(lens) != len(self.rows) or any(int(n) < 1 for n in lens):
+            raise ValueError("dense round driver needs a nonempty window per row")
+        lens = [int(n) for n in lens]
+        T = max(lens)
+        if T > MAX_WINDOW:
+            raise ValueError("decode window longer than the tile window")
+        self._lens = lens
+        self.hidden = None
+        n0 = [self._len[id(r)] for r in self.rows]
+        self.slots.reserve(max(n0) + T + 1)
+        plan = KVPlan.make([r.slot for r in self.rows], n0, T)
+        plan.offsets = mx.array([int(n) for n in n0], dtype=mx.int32)
+        for r, n in zip(self.rows, lens, strict=True):
+            self._len[id(r)] += n  # the next step may be built before this one commits
+        if any(n != T for n in lens):
+            # right-pad every window to T (padding repeats the row's last token, its keys are never read)
+            parts, at = [], 0
+            for n in lens:
+                w = tokens[at : at + n]
+                parts.append(
+                    w if n == T else mx.concatenate([w, mx.repeat(w[-1:], T - n)])
+                )
+                at += n
+            padded = mx.concatenate(parts)
+        else:
+            padded = tokens
+        x = self.body.embed_tokens(padded)  # [B*T, D]
+        bank = self._bank()
+        adapters = [self._adapter_of(r) for r in self.rows]
+        linear = (
+            adapter_linear(bank, adapters, T)
+            if bank is not None and any(adapters)
+            else row_exact
+        )
+        for i, layer in enumerate(self.layers):
+            h = layer.input_layernorm(x)
+            a = slot_attention(
+                layer.self_attn, h, i, plan, self.slots, linear, self.kernel
+            )
+            self._tap(f"{i}.attn", a)
+            x = x + a
+            h = layer.post_attention_layernorm(x)
+            f = DenseMLP(layer.mlp).rows(h, linear)
+            self._tap(f"{i}.mlp", f)
+            x = x + f
+            self._tap(f"{i}.out", x)
+        x = self.body.norm(x)
+        logits = head_rows(self.body, self.head, x)
+        if any(n != T for n in lens):
+            keep = [b * T + t for b, n in enumerate(lens) for t in range(n)]
+            logits = mx.take(logits, mx.array(keep, dtype=mx.int32), axis=0)
+        return cast(mx.array, logits)
+
+    def commit(self, used: list[int]) -> None:
+        for r, u, n in zip(self.rows, used, self._lens, strict=True):
+            r.n += int(u)
+            self._len[id(r)] -= n - int(
+                u
+            )  # a rejected window tail: the next step overwrites its keys
+
+
+__all__ = ["DenseBatch", "rows_exact", "supports"]

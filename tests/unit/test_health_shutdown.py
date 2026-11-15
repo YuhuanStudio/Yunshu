@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from yunshu_engine.batched_engine import BatchedEngine
+from tests.unit.engine_stub import loaded_engine
 
 
 class TestHealthChecks:
@@ -18,11 +18,7 @@ class TestHealthChecks:
         _main._active_requests = 0
         _main._server_state = _main.ServerState.RUNNING
 
-        self._engine = BatchedEngine()
-        self._engine._model = object()
-        self._engine._loaded = True
-        self._engine.model_name = "test-model"
-        self._engine._running = True
+        self._engine = loaded_engine("test-model")
         set_engine(self._engine)
         self._main = _main
 
@@ -59,11 +55,7 @@ class TestHealthChecks:
         old_engine = get_engine()
 
         # Fresh engine to avoid shared state from other tests
-        engine = BatchedEngine()
-        engine._model = object()
-        engine._loaded = True
-        engine.model_name = "test-model"
-        engine._running = True
+        engine = loaded_engine("test-model")
         set_engine(engine)
 
         try:
@@ -105,11 +97,7 @@ class TestRequestTracking:
     def _setup(self):
         from yunshu_gateway.engine import set_engine
 
-        self._engine = BatchedEngine()
-        self._engine._model = object()
-        self._engine._loaded = True
-        self._engine.model_name = "test-model"
-        self._engine._running = True
+        self._engine = loaded_engine("test-model")
         set_engine(self._engine)
 
     def test_request_id_header(self):

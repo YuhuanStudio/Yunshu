@@ -2108,10 +2108,6 @@ class RealtimeSession:
             if _snap_out_fmt not in self.session.SUPPORTED_AUDIO_FORMATS:
                 _snap_out_fmt = self.session.output_audio_format
 
-            from yunshu_engine.batched_engine import BatchedEngine
-
-            is_batched = isinstance(engine, BatchedEngine)
-
             # emit the required OpenAI-Realtime lifecycle events that announce the
             # output item + content part. SDK clients register the output item from
             # response.output_item.added (carrying output_index + the item shell); without it
@@ -2163,118 +2159,59 @@ class RealtimeSession:
             _thinking_budget = config.get("thinking_budget")
             _priority = config.get("priority", 0)
 
-            if is_batched:
-                async for output in engine.stream_chat(
-                    messages=messages,
-                    max_tokens=max_tokens,
-                    temperature=temperature,
-                    top_p=_smp["top_p"],
-                    top_k=_smp["top_k"],
-                    min_p=_smp["min_p"],
-                    repetition_penalty=_smp["repetition_penalty"],
-                    frequency_penalty=_smp["frequency_penalty"],
-                    presence_penalty=_smp["presence_penalty"],
-                    logit_bias=getattr(self.session, "logit_bias", None),
-                    enable_thinking=getattr(self.session, "enable_thinking", False),
-                    thinking_budget=_thinking_budget,
-                    stop=_stop,
-                    stop_token_ids=_stop_token_ids,
-                    seed=getattr(self.session, "seed", None),
-                    priority=_priority,
-                    cancel_event=self._engine_cancel(),
-                ):
-                    if getattr(output, "error", None):
-                        raise EngineStreamError(str(output.error))
-                    if output.new_text:
-                        full_text += output.new_text
-                        self._partial_text = full_text
-                        if "text" in modalities:
-                            await self.send_event(
-                                _event(
-                                    RealtimeEvent.RESPONSE_TEXT_DELTA,
-                                    response_id=response_id,
-                                    item_id=item_id,
-                                    output_index=0,
-                                    content_index=0,
-                                    delta=output.new_text,
-                                )
+            async for output in engine.generate_stream(
+                prompt=messages,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                top_p=_smp["top_p"],
+                top_k=_smp["top_k"],
+                min_p=_smp["min_p"],
+                repetition_penalty=_smp["repetition_penalty"],
+                frequency_penalty=_smp["frequency_penalty"],
+                presence_penalty=_smp["presence_penalty"],
+                logit_bias=getattr(self.session, "logit_bias", None),
+                enable_thinking=getattr(self.session, "enable_thinking", False),
+                thinking_budget=_thinking_budget,
+                stop=_stop,
+                stop_token_ids=_stop_token_ids,
+                seed=getattr(self.session, "seed", None),
+                cancel_event=self._engine_cancel(),
+                **(_native_tools or {}),
+            ):
+                if getattr(output, "error", None):
+                    raise EngineStreamError(str(output.error))
+                if output.token_text:
+                    full_text += output.token_text
+                    self._partial_text = full_text
+                    if "text" in modalities:
+                        await self.send_event(
+                            _event(
+                                RealtimeEvent.RESPONSE_TEXT_DELTA,
+                                response_id=response_id,
+                                item_id=item_id,
+                                output_index=0,
+                                content_index=0,
+                                delta=output.token_text,
                             )
-                        # an audio response must stream its transcript too —
-                        # OpenAI server_vad always emits response.audio_transcript.delta
-                        # alongside the audio so the client can render what's being said.
-                        # Without this an audio-only modality response carried NO transcript
-                        # at all (text delta is gated off, transcript was never emitted).
-                        if "audio" in modalities:
-                            await self.send_event(
-                                _event(
-                                    RealtimeEvent.RESPONSE_AUDIO_TRANSCRIPT_DELTA,
-                                    response_id=response_id,
-                                    item_id=item_id,
-                                    output_index=0,
-                                    content_index=0,
-                                    delta=output.new_text,
-                                )
+                        )
+                    # stream the transcript for audio responses (see above).
+                    if "audio" in modalities:
+                        await self.send_event(
+                            _event(
+                                RealtimeEvent.RESPONSE_AUDIO_TRANSCRIPT_DELTA,
+                                response_id=response_id,
+                                item_id=item_id,
+                                output_index=0,
+                                content_index=0,
+                                delta=output.token_text,
                             )
-                    if getattr(output, "prompt_tokens", 0):
-                        _usage_pt = output.prompt_tokens
-                    if getattr(output, "completion_tokens", 0):
-                        _usage_ct = max(_usage_ct, output.completion_tokens)
-                    if output.finish_reason:
-                        break
-            else:
-                async for output in engine.generate_stream(
-                    prompt=messages,
-                    max_tokens=max_tokens,
-                    temperature=temperature,
-                    top_p=_smp["top_p"],
-                    top_k=_smp["top_k"],
-                    min_p=_smp["min_p"],
-                    repetition_penalty=_smp["repetition_penalty"],
-                    frequency_penalty=_smp["frequency_penalty"],
-                    presence_penalty=_smp["presence_penalty"],
-                    logit_bias=getattr(self.session, "logit_bias", None),
-                    enable_thinking=getattr(self.session, "enable_thinking", False),
-                    thinking_budget=_thinking_budget,
-                    stop=_stop,
-                    stop_token_ids=_stop_token_ids,
-                    seed=getattr(self.session, "seed", None),
-                    cancel_event=self._engine_cancel(),
-                    **(_native_tools or {}),
-                ):
-                    if getattr(output, "error", None):
-                        raise EngineStreamError(str(output.error))
-                    if output.token_text:
-                        full_text += output.token_text
-                        self._partial_text = full_text
-                        if "text" in modalities:
-                            await self.send_event(
-                                _event(
-                                    RealtimeEvent.RESPONSE_TEXT_DELTA,
-                                    response_id=response_id,
-                                    item_id=item_id,
-                                    output_index=0,
-                                    content_index=0,
-                                    delta=output.token_text,
-                                )
-                            )
-                        # stream the transcript for audio responses (see above).
-                        if "audio" in modalities:
-                            await self.send_event(
-                                _event(
-                                    RealtimeEvent.RESPONSE_AUDIO_TRANSCRIPT_DELTA,
-                                    response_id=response_id,
-                                    item_id=item_id,
-                                    output_index=0,
-                                    content_index=0,
-                                    delta=output.token_text,
-                                )
-                            )
-                    if getattr(output, "prompt_tokens", 0):
-                        _usage_pt = output.prompt_tokens
-                    if getattr(output, "completion_tokens", 0):
-                        _usage_ct = max(_usage_ct, output.completion_tokens)
-                    if output.finish_reason:
-                        break
+                        )
+                if getattr(output, "prompt_tokens", 0):
+                    _usage_pt = output.prompt_tokens
+                if getattr(output, "completion_tokens", 0):
+                    _usage_ct = max(_usage_ct, output.completion_tokens)
+                if output.finish_reason:
+                    break
 
             # text done
             if "text" in modalities:

@@ -195,6 +195,9 @@ class KVPlan:
     max_length: int
     slots: list[int]
     index: dict = field(default_factory=dict)  # (H, cap) -> scatter index
+    offsets: mx.array | None = (
+        None  # dense layer: per-row RoPE offsets, built once per step
+    )
 
     @classmethod
     def make(

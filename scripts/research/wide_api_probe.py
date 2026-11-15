@@ -1,6 +1,12 @@
 """API same-checkpoint main/candidate with raw-ID and engaged-mode evidence."""
 
-import argparse, hashlib, json, signal, subprocess, sys, time
+import argparse
+import hashlib
+import json
+import signal
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 p = argparse.ArgumentParser()
@@ -26,9 +32,9 @@ if a.dry_run:
     sys.exit()
 ROOT = Path("/Volumes/P5Plus/yunshu-build/codex/worktrees/wide-lead")
 sys.path.insert(0, str(ROOT / "scripts/research"))
-from spec_bench_snapshot import freeze
-from bench_copy_width import start_server
 import tfbench as b
+from bench_copy_width import start_server
+from spec_bench_snapshot import freeze
 
 source, fingerprint = freeze(a.output)
 # Fixed main baseline of this worktree, never a moving shared checkout.

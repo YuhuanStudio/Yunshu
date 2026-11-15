@@ -117,21 +117,21 @@ def _inproc_ttft(model_path: str, n: int) -> list[float]:
     sys.path.insert(0, os.path.join(REPO, "python"))
     import asyncio as _a
 
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
-    eng = BatchedEngine(model_name=model_path)
+    eng = VLMEngine(model_path, text_mode=True)
 
     async def _run():
         await eng.start()
         msgs = [{"role": "user", "content": PROMPT}]
         # warmup
         for _ in range(2):
-            async for _o in eng.stream_chat(msgs, max_tokens=8):
+            async for _o in eng.generate_stream(msgs, max_tokens=8):
                 break
         res: list[float] = []
         for _ in range(n):
             t0 = time.perf_counter()
-            async for _o in eng.stream_chat(msgs, max_tokens=8):
+            async for _o in eng.generate_stream(msgs, max_tokens=8):
                 res.append(time.perf_counter() - t0)
                 break
         await eng.stop()

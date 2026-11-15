@@ -6,7 +6,7 @@ Tests the full HTTP request → SSE response pipeline without a real model.
 import pytest
 from fastapi.testclient import TestClient
 
-from yunshu_engine.batched_engine import BatchedEngine
+from tests.unit.engine_stub import loaded_engine, unloaded_engine
 from yunshu_gateway import engine as engine_mod
 from yunshu_gateway.main import create_app
 
@@ -36,12 +36,7 @@ class _FakeDetokenizer:
 
 
 def _make_engine():
-    eng = BatchedEngine()
-    eng._model = object()
-    eng._loaded = True
-    eng._tokenizer = _FakeTokenizer()
-    eng.model_name = "test-model"
-    eng._running = True
+    eng = loaded_engine("test-model", tokenizer=_FakeTokenizer())
     return eng
 
 
@@ -93,7 +88,7 @@ class TestE2EGateway:
         Single-model mode serves the loaded model under any requested name, so
         a model-name mismatch is not an error; an unloaded engine is.
         """
-        engine_mod._engine = BatchedEngine()  # no model loaded
+        engine_mod._engine = unloaded_engine()  # no model loaded
         app = create_app()
         with TestClient(app) as client:
             resp = client.post(

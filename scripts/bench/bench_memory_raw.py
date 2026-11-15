@@ -51,8 +51,8 @@ def rss(): return psutil.Process().memory_info().rss / 1048576
 
 async def main():
     rss0 = rss()
-    from yunshu_engine.batched_engine import BatchedEngine
-    engine = BatchedEngine(model_name="{MODEL}")
+    from yunshu_engine.vlm_engine import VLMEngine
+    engine = VLMEngine("{MODEL}", text_mode=True)
     await engine.start()
     rss_load = rss()
 
@@ -78,7 +78,6 @@ async def main():
     rss0 = rss()
     from vllm_mlx.engine.simple import SimpleEngine
     engine = SimpleEngine(model_name="{MODEL}")
-    engine._is_mllm = False
     await engine.start()
     rss_load = rss()
 
@@ -104,8 +103,8 @@ def rss(): return psutil.Process().memory_info().rss / 1048576
 
 async def main():
     rss0 = rss()
-    from omlx.engine import BatchedEngine
-    engine = BatchedEngine(model_name="{MODEL}")
+    from omlx.engine import VLMEngine
+    engine = VLMEngine("{MODEL}", text_mode=True)
     await engine.start()
     rss_load = rss()
 

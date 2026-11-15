@@ -476,9 +476,9 @@ async def run_mmlu_pro_yunshu(
     n_samples: int,
     max_tokens: int = 4096,
 ) -> BenchResult:
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
-    engine = BatchedEngine(model_name=model_path("llm"))
+    engine = VLMEngine(model_path("llm"), text_mode=True)
     await engine.start()
     tokenizer = engine._tokenizer
 
@@ -537,7 +537,7 @@ async def run_mmlu_pro_yunshu(
         dt = time.perf_counter() - t0
         times.append(dt)
 
-        text = r.text if hasattr(r, "text") else str(r)
+        text = r["text"] if hasattr(r, "text") else str(r)
         predicted = extract_mmlu_pro_answer(text)
         answer = q["answer"]
         is_correct = predicted == answer and predicted in VALID_ANSWERS
@@ -605,7 +605,6 @@ async def run_mmlu_pro_vllm_mlx(
 
     P("    MMLU-Pro (vllm-mlx): loading model...")
     engine = SimpleEngine(model_name=model_path("llm"))
-    engine._is_mllm = False  # Qwen3.5- matches MLLM_PATTERNS but is text-only
     await engine.start()
     tokenizer = engine.tokenizer
     P("    Model loaded")
@@ -659,7 +658,7 @@ async def run_mmlu_pro_vllm_mlx(
         dt = time.perf_counter() - t0
         times.append(dt)
 
-        text = result.text if hasattr(result, "text") else str(result)
+        text = result["text"] if hasattr(result, "text") else str(result)
         predicted = extract_mmlu_pro_answer(text)
         answer = q["answer"]
         is_correct = predicted == answer and predicted in VALID_ANSWERS
@@ -730,10 +729,10 @@ async def run_mmlu_pro_omlx(
     max_tokens: int = 4096,
 ) -> BenchResult:
     _ensure_ref_path("omlx")
-    from omlx.engine import BatchedEngine
+    from omlx.engine import VLMEngine
 
     P("    MMLU-Pro (omlx): loading model...")
-    engine = BatchedEngine(model_name=model_path("llm"))
+    engine = VLMEngine(model_path("llm"), text_mode=True)
     await engine.start()
     tokenizer = engine.tokenizer
     P("    Model loaded")
@@ -787,7 +786,7 @@ async def run_mmlu_pro_omlx(
         dt = time.perf_counter() - t0
         times.append(dt)
 
-        text = result.text if hasattr(result, "text") else str(result)
+        text = result["text"] if hasattr(result, "text") else str(result)
         predicted = extract_mmlu_pro_answer(text)
         answer = q["answer"]
         is_correct = predicted == answer and predicted in VALID_ANSWERS
@@ -984,9 +983,9 @@ def run_throughput_mlxlm(model, tokenizer, n_runs: int, max_tokens: int) -> Benc
 
 
 async def run_throughput_yunshu(n_runs: int, max_tokens: int) -> BenchResult:
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
-    engine = BatchedEngine(model_name=model_path("llm"))
+    engine = VLMEngine(model_path("llm"), text_mode=True)
     await engine.start()
 
     prompt = "Write a detailed essay about the history of computing. " * 5
@@ -997,7 +996,7 @@ async def run_throughput_yunshu(n_runs: int, max_tokens: int) -> BenchResult:
         t0 = time.perf_counter()
         r = await engine.generate(prompt=prompt, max_tokens=max_tokens, temperature=0.0)
         elapsed = time.perf_counter() - t0
-        text = r.text if hasattr(r, "text") else str(r)
+        text = r["text"] if hasattr(r, "text") else str(r)
         n_tok = len(engine._tokenizer.encode(text)) if engine._tokenizer else max_tokens
         speeds.append(n_tok / elapsed if elapsed > 0 else 0)
 
@@ -1457,9 +1456,9 @@ def run_perf_mlxlm(model, tokenizer) -> list[dict]:
 
 
 async def run_perf_yunshu() -> list[dict]:
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
-    engine = BatchedEngine(model_name=model_path("llm"))
+    engine = VLMEngine(model_path("llm"), text_mode=True)
     await engine.start()
     tokenizer = engine._tokenizer
     rss = get_rss_mb()
@@ -1481,13 +1480,13 @@ async def run_perf_yunshu() -> list[dict]:
 
         ttft_ms = r.ttft_ms if hasattr(r, "ttft_ms") else 0
         gen_time = (dt - ttft_ms / 1000) if ttft_ms > 0 else dt
-        tok_s = r.completion_tokens / gen_time if gen_time > 0 else 0
+        tok_s = r["completion_tokens"] / gen_time if gen_time > 0 else 0
         results.append(
             {
                 "scenario": name,
                 "ttft_ms": ttft_ms,
                 "tok_per_s": round(tok_s, 1),
-                "tokens": r.completion_tokens,
+                "tokens": r["completion_tokens"],
                 "prompt_tokens": prompt_toks,
                 "total_s": round(dt, 2),
                 "rss_mb": round(rss, 0),
@@ -1504,7 +1503,7 @@ async def run_perf_yunshu() -> list[dict]:
         t0 = time.perf_counter()
         ttft = None
         total_tokens = 0
-        async for chunk in engine.stream_generate(
+        async for chunk in engine.generate_stream(
             prompt=prompt, max_tokens=max_tok, temperature=0.0
         ):
             if ttft is None and chunk.new_text:
@@ -1536,7 +1535,7 @@ async def _perf_stream_any(
     t0 = time.perf_counter()
     ttft = None
     total_tokens = 0
-    async for chunk in engine.stream_generate(
+    async for chunk in engine.generate_stream(
         prompt=prompt, max_tokens=max_tokens, temperature=temperature
     ):
         if ttft is None and getattr(chunk, "new_text", getattr(chunk, "text", "")):
@@ -1556,7 +1555,6 @@ async def run_perf_vllm_mlx() -> list[dict]:
     from vllm_mlx.engine.simple import SimpleEngine
 
     engine = SimpleEngine(model_name=model_path("llm"))
-    engine._is_mllm = False
     await engine.start()
     tokenizer = engine.tokenizer
     rss = get_rss_mb()
@@ -1610,9 +1608,9 @@ async def run_perf_vllm_mlx() -> list[dict]:
 
 async def run_perf_omlx() -> list[dict]:
     _ensure_ref_path("omlx")
-    from omlx.engine import BatchedEngine
+    from omlx.engine import VLMEngine
 
-    engine = BatchedEngine(model_name=model_path("llm"))
+    engine = VLMEngine(model_path("llm"), text_mode=True)
     await engine.start()
     tokenizer = engine.tokenizer
     rss = get_rss_mb()
@@ -1834,7 +1832,7 @@ async def main_async(args):
             all_results.append(cached)
         else:
             P(f"\n{'─' * 90}")
-            P("  Framework: Yunshu (BatchedEngine)")
+            P("  Framework: Yunshu (VLMEngine)")
             P(f"{'─' * 90}")
             P("\n  MMLU-PRO (5-shot CoT + chat_template):")
             result = await run_mmlu_pro_yunshu(
@@ -1898,7 +1896,7 @@ async def main_async(args):
             all_results.append(cached)
         else:
             P(f"\n{'─' * 90}")
-            P("  Framework: omlx (BatchedEngine)")
+            P("  Framework: omlx (VLMEngine)")
             P(f"{'─' * 90}")
             P("\n  MMLU-PRO (5-shot CoT + chat_template):")
             result = await run_mmlu_pro_omlx(

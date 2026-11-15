@@ -820,34 +820,43 @@ class HealthDashboard:
         return data
 
     def _collect_memory_guard(self) -> dict[str, Any]:
+        """Host memory pressure as the admission gate of the loaded engines sees it."""
         data: dict[str, Any] = {"active": False}
         try:
+            from yunshu_engine.memory_admission import LEVEL_CRITICAL, LEVEL_WARN
+            from yunshu_engine.vlm_engine import VLMEngine
             from yunshu_gateway.engine import get_engine, get_model_manager
 
             manager = get_model_manager()
             engines = []
             if manager is not None:
-                for entry in manager.list_entries():
-                    if entry.is_loaded and entry.engine:
-                        engines.append((entry.model_id, entry.engine))
+                engines = [
+                    e.engine
+                    for e in manager.list_entries()
+                    if e.is_loaded and isinstance(e.engine, VLMEngine)
+                ]
             else:
                 engine = get_engine()
-                if engine:
-                    engines.append(("default", engine))
+                if isinstance(engine, VLMEngine):
+                    engines.append(engine)
 
-            max_pressure = "normal"
-            for _model_id, engine in engines:
-                guard = getattr(engine, "_memory_guard", None)
-                if guard is not None:
-                    data["active"] = True
-                    pl = getattr(guard, "pressure_level", "normal")
-                    pressure_order = {"normal": 0, "warning": 1, "critical": 2}
-                    if pressure_order.get(pl, 0) > pressure_order.get(max_pressure, 0):
-                        max_pressure = pl
-                    data["eviction_count"] = data.get("eviction_count", 0) + getattr(
-                        guard, "_eviction_count", 0
-                    )
-            data["max_pressure"] = max_pressure
+            level = 0
+            for engine in engines:
+                snap = engine.memory_admission_snapshot()
+                if snap is None:
+                    continue
+                data["active"] = True
+                level = max(level, snap.get("pressure_level") or 0)
+                data["eviction_count"] = data.get("eviction_count", 0) + snap.get(
+                    "sheds", 0
+                )
+            data["max_pressure"] = (
+                "critical"
+                if level >= LEVEL_CRITICAL
+                else "warning"
+                if level >= LEVEL_WARN
+                else "normal"
+            )
         except Exception:
             logger.debug("operation failed", exc_info=True)
         return data
@@ -855,7 +864,7 @@ class HealthDashboard:
     def _collect_kv_cache(self) -> dict[str, Any]:
         data: dict[str, Any] = {"active": False}
         try:
-            from yunshu_engine.batched_engine import BatchedEngine
+            from yunshu_engine.vlm_engine import VLMEngine
             from yunshu_gateway.engine import get_engine, get_model_manager
 
             manager = get_model_manager()
@@ -863,7 +872,7 @@ class HealthDashboard:
             if manager is not None:
                 for entry in manager.list_entries():
                     if entry.is_loaded and isinstance(
-                        getattr(entry, "engine", None), BatchedEngine
+                        getattr(entry, "engine", None), VLMEngine
                     ):
                         try:
                             stats = entry.engine.get_kv_cache_stats()
@@ -872,7 +881,7 @@ class HealthDashboard:
                             logger.debug("operation failed", exc_info=True)
             else:
                 engine = get_engine()
-                if engine and isinstance(engine, BatchedEngine):
+                if engine and isinstance(engine, VLMEngine):
                     try:
                         caches.append(engine.get_kv_cache_stats())
                     except Exception:
@@ -892,21 +901,12 @@ class HealthDashboard:
     def _collect_spec_decode(self) -> dict[str, Any]:
         data: dict[str, Any] = {"active": False}
         try:
-            from yunshu_engine.batched_engine import BatchedEngine
-            from yunshu_gateway.engine import get_model_manager
+            from yunshu_engine.spec_metrics import snapshot
 
-            manager = get_model_manager()
-            if manager is not None:
-                for entry in manager.list_entries():
-                    if entry.is_loaded and isinstance(
-                        getattr(entry, "engine", None), BatchedEngine
-                    ):
-                        ngram = getattr(entry.engine, "_ngram_proposer", None)
-                        if ngram is not None:
-                            data["active"] = True
-                            data["ngram_stats"] = getattr(
-                                entry.engine, "_ngram_stats", {}
-                            )
+            rows = snapshot()["data"]
+            if rows:
+                data["active"] = True
+                data["counters"] = rows
         except Exception:
             logger.debug("operation failed", exc_info=True)
         return data

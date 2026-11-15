@@ -1,7 +1,7 @@
 """/v1/responses on a VLMEngine hands the engine the message list, not a templated string.
 
 VLMEngine templates its own messages; a string prompt becomes ONE user message. The router
-used to render the chat template itself for every non-BatchedEngine, so on the 27B (Codex)
+used to render the chat template itself for every engine, so on the 27B (Codex)
 the whole ChatML transcript ended up inside a user turn, templated twice.
 """
 
@@ -9,8 +9,6 @@ import os
 
 import pytest
 from fastapi.testclient import TestClient
-
-from yunshu_gateway.routers.responses import _engine_templates_itself
 
 
 class _Tok:
@@ -33,14 +31,6 @@ def _vlm():
     yield engine, set_engine
     set_engine(None)
     os.environ.pop("YUNSHU_AUTH_DISABLED", None)
-
-
-def test_only_engines_that_template_themselves_are_skipped(_vlm):
-    from yunshu_engine.batched_engine import BatchedEngine
-
-    assert _engine_templates_itself(_vlm[0])
-    assert not _engine_templates_itself(BatchedEngine())
-    assert not _engine_templates_itself(object())
 
 
 @pytest.mark.parametrize("stream", [False, True])

@@ -3,7 +3,7 @@ PROMPT LENGTH and CACHE-HIT-RATIO (plus TTFT / prefill tok/s / pure-decode tok/s
 Concurrency × framework lives in bench_matrix.py; cache TIERS in bench_4tier.py.
 
 In-process, Yunshu production fast path (default serving), engine-agnostic
-(BatchedEngine for LLM, VLMEngine for VLM — same routing as bench_4tier).
+(VLMEngine for LLM, VLMEngine for VLM — same routing as bench_4tier).
 
 Run (one model):
   PYTHONPATH=. YUNSHU_BENCH_MODEL=./models/Qwen2.5-3B-Instruct-bf16 \
@@ -64,7 +64,7 @@ async def _chat(engine, system, user, max_tokens):
             messages=msgs, max_tokens=max_tokens, temperature=0.0, enable_thinking=False
         )
     else:
-        raw = await engine.chat(
+        raw = await engine.generate(
             messages=msgs, max_tokens=max_tokens, temperature=0.0, enable_thinking=False
         )
     return time.perf_counter() - t0, _Out(raw)
@@ -111,9 +111,9 @@ async def main():
 
         engine = VLMEngine(MODEL, EngineConfig())
     else:
-        from yunshu_engine.batched_engine import BatchedEngine
+        from yunshu_engine.vlm_engine import VLMEngine
 
-        engine = BatchedEngine(model_name=MODEL)
+        engine = VLMEngine(MODEL, text_mode=True)
     t0 = time.perf_counter()
     await engine.start()
     print(f"║ loaded in {time.perf_counter() - t0:.1f}s")

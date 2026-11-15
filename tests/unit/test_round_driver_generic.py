@@ -425,12 +425,16 @@ def test_every_step_evaluates_the_caches_it_advanced():
 
 
 # ── construction guards ──────────────────────────────────────────────────────────────────────
-def test_a_generic_driver_takes_no_drafter_and_no_int8_kv():
+def test_a_generic_driver_takes_no_drafter_and_only_known_kv_formats():
     lm = TinyLM()
     with pytest.raises(ValueError, match="no drafter"):
         drv.RoundDriver(lm, layer=GenericLayer(lm), drafter=object())
-    with pytest.raises(ValueError, match="YUNSHU_KV_PRECISION"):
-        drv.RoundDriver(lm, layer=GenericLayer(lm), kv_format="int8")
+    assert (
+        drv.RoundDriver(lm, layer=GenericLayer(lm), kv_format="int8").kv_format
+        == "int8"
+    )
+    with pytest.raises(ValueError, match="KV format"):
+        drv.RoundDriver(lm, layer=GenericLayer(lm), kv_format="fp4")
 
 
 def test_a_generic_row_needs_its_prompt_features():
@@ -497,7 +501,10 @@ def test_the_engine_builds_a_generic_driver_for_every_family_without_a_packed_la
 
     src = inspect.getsource(vlm_engine.VLMEngine._build_batch_runner)
     # one driver for every model: the packed layers when wanted, else the generic one (paravirtual too)
-    assert src.count("layer=GenericLayer(") == 2
+    assert src.count("layer=GenericLayer(") == 1  # paravirtual
+    assert (
+        "layer=layer_cls(" in src and "DenseLayer if dense_ok else GenericLayer" in src
+    )  # the APC arm
     assert "generic_layer = not use_driver" in src
 
 

@@ -316,17 +316,6 @@ class TestEmptyInputs:
         content = msg.get("content") or ""
         assert content == ""
 
-    def test_generation_output_default_values(self):
-        """GenerationOutput defaults are safe for empty generation."""
-        from yunshu_engine.batched_engine import GenerationOutput
-
-        out = GenerationOutput()
-        assert out.text == ""
-        assert out.prompt_tokens == 0
-        assert out.completion_tokens == 0
-        assert out.finished is False
-        assert out.finish_reason is None
-
 
 # ═══════════════════════════════════════════════════════════════
 # 4. Timeout During Generation
@@ -340,21 +329,6 @@ class TestEmptyInputs:
 
 class TestOOMHandling:
     """Verify OOM during generation calls mx.clear_cache and returns gracefully."""
-
-    def test_memory_error_returns_memory_limit(self):
-        """MemoryError in _generate_fast returns finish_reason='memory_limit'."""
-        from yunshu_engine.batched_engine import GenerationOutput
-
-        # Simulate the OOM handler path from batched_engine.py line ~2195
-        output = GenerationOutput(
-            finished=True,
-            finish_reason="memory_limit",
-            prompt_tokens=100,
-            completion_tokens=0,
-        )
-        assert output.finished is True
-        assert output.finish_reason == "memory_limit"
-        assert output.completion_tokens == 0
 
     def test_runtime_error_memory_returns_memory_limit(self):
         """RuntimeError with 'memory' in message treated as OOM."""
@@ -383,58 +357,6 @@ class TestOOMHandling:
 
         mock_sync.assert_called_once()
         mock_clear.assert_called_once()
-
-    def test_memory_guard_preflight_rejection(self):
-        """MemoryGuard preflight_check rejects oversized requests."""
-        from yunshu_engine.memory_guard import MemoryGuard
-        from yunshu_engine.memory_monitor import MemoryInfo
-
-        monitor = MagicMock()
-        # Simulate very little memory
-        info = MemoryInfo(
-            total_bytes=10_000,
-            active_bytes=9_000,
-            peak_bytes=9_500,
-            cache_bytes=0,
-            available_bytes=1000,
-            utilization_pct=90.0,
-        )
-        monitor.get_memory_info.return_value = info
-        monitor.estimate_prompt_kv_bytes.return_value = 500
-        monitor.estimate_prefill_peak_bytes.return_value = 600
-        monitor.get_stats.return_value = {}
-
-        guard = MemoryGuard(monitor, safety_margin_pct=0.1)
-        ok, reason = guard.preflight_check(num_prompt_tokens=500, max_tokens=100)
-        # Should reject because total > usable (900 bytes after 10% margin)
-        assert ok is False
-        assert isinstance(reason, str)
-
-    def test_memory_guard_stats_tracking(self):
-        """MemoryGuard tracks check and rejection counts."""
-        from yunshu_engine.memory_guard import MemoryGuard
-        from yunshu_engine.memory_monitor import MemoryInfo
-
-        monitor = MagicMock()
-        info = MemoryInfo(
-            total_bytes=10_000_000_000,
-            active_bytes=1_000_000_000,
-            peak_bytes=2_000_000_000,
-            cache_bytes=0,
-            available_bytes=9_000_000_000,
-            utilization_pct=10.0,
-        )
-        monitor.get_memory_info.return_value = info
-        monitor.estimate_prompt_kv_bytes.return_value = 100
-        monitor.estimate_prefill_peak_bytes.return_value = 100
-        monitor.get_stats.return_value = {}
-
-        guard = MemoryGuard(monitor)
-        ok, reason = guard.preflight_check(num_prompt_tokens=10, max_tokens=10)
-        assert ok is True
-        stats = guard.get_stats()
-        assert stats["total_checks"] == 1
-        assert isinstance(stats["total_rejections"], int)
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -1062,17 +984,6 @@ class TestResourceCleanup:
         mgr.register_adapter("a1", "/tmp/a1")
         mgr.shutdown()
         mgr.shutdown()  # Should not raise
-
-    def test_generation_output_finished_states(self):
-        """GenerationOutput covers all expected finish reasons."""
-        from yunshu_engine.batched_engine import GenerationOutput
-
-        valid_reasons = [None, "stop", "length", "memory_limit", "error", "cancel"]
-        for reason in valid_reasons:
-            out = GenerationOutput(finished=reason is not None, finish_reason=reason)
-            assert out.finish_reason == reason
-            if reason is not None:
-                assert out.finished is True
 
     def test_lora_entry_defaults(self):
         """LoRAAdapterEntry defaults are safe."""

@@ -66,7 +66,7 @@ class TestExtractText:
         assert VLMEngine._extract_text(42) == "42"
 
     def test_none(self):
-        assert VLMEngine._extract_text(None) == "None"
+        assert VLMEngine._extract_text(None) == ""  # never the word "None" in a prompt
 
 
 class TestFormatPrompt:

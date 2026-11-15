@@ -6,7 +6,7 @@ import pytest
 
 from .harness import (
     DIALECTS,
-    FakeBatchedEngine,
+    FakeEngine,
     Script,
     asgi_call,
     request_for,
@@ -19,7 +19,7 @@ from .harness import (
 async def test_a_finished_request_is_gone_from_the_tracker(
     make_app, audit, dialect, stream
 ):
-    eng = FakeBatchedEngine(Script.ok("w"))
+    eng = FakeEngine(Script.ok("w"))
     app = make_app(eng)
     path, body = request_for(dialect, stream)
     async with running_app(app, warm=False):

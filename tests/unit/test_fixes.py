@@ -198,9 +198,9 @@ class TestWave47AnthropicCacheCreation:
     def test_response_includes_cache_fields(self):
         import inspect
 
-        from yunshu_gateway.routers.anthropic import _non_stream_batched
+        from yunshu_gateway.routers.anthropic import _non_stream
 
-        src = inspect.getsource(_non_stream_batched)
+        src = inspect.getsource(_non_stream)
         assert "cache_creation_input_tokens" in src and "cached_tokens" in src
 
 

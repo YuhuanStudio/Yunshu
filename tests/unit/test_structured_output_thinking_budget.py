@@ -22,6 +22,7 @@ def _run(monkeypatch, *, schema, enable_thinking, budget):
     eng._get_eos_ids.return_value = [1]
     eng._config = {"vocab_size": 10}
     eng._tokenizer = MagicMock()
+    eng._tokenizer.detokenizer.last_segment = ""
     eng._tool_guide.return_value = None
     eng._reasoning_markers.return_value = (5, 6, "<think>", "</think>", False)
     eng._batch_runner.iter_tokens = iter_tokens

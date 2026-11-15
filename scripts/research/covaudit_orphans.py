@@ -19,7 +19,6 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT = [
     "context_overflow",
     "kv_quant",
-    "quant_kv_prefix",
     "streaming_tool_calls",
     "grammar_constraints",
     "structured_output",

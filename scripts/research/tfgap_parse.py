@@ -1,6 +1,10 @@
 """Split a TensorFold round log into requests (position resets) and summarise rounds/keep/ms; pair with jsonl phases."""
 
-import json, sys, statistics as st, collections, ast, re
+import collections
+import json
+import re
+import statistics as st
+import sys
 
 D = "/Volumes/P5Plus/yunshu-build/decode16/tf-instrumented/run"
 

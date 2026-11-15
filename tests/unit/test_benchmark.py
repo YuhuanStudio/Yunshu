@@ -70,7 +70,7 @@ def _make_mock_engine(
             yield chunk
 
     engine.generate = _generate
-    engine.stream_generate = _stream
+    engine.generate_stream = _stream
     return engine
 
 
@@ -254,7 +254,7 @@ class TestBenchSingleRequest:
             return
             yield  # make this an async generator
 
-        engine.stream_generate = _empty_stream
+        engine.generate_stream = _empty_stream
         runner = BenchmarkRunner(engine)
         result = await runner.bench_single_request(
             prompt_tokens=10,
@@ -555,13 +555,13 @@ class TestBatchUsesSuppliedPrompts:
     async def test_each_supplied_prompt_is_sent(self):
         engine = _make_mock_engine(prompt_tokens=20, completion_tokens=2)
         seen: list[str] = []
-        inner = engine.stream_generate
+        inner = engine.generate_stream
 
         def _spy(prompt, **kw):
             seen.append(prompt)
             return inner(prompt=prompt, **kw)
 
-        engine.stream_generate = _spy
+        engine.generate_stream = _spy
         runner = BenchmarkRunner(engine)
         await runner.bench_batch(
             prompts=["alpha one", "beta two", "gamma three"], max_tokens=2
@@ -573,14 +573,14 @@ class TestBatchReportsFailures:
     @pytest.mark.asyncio
     async def test_failed_requests_are_counted(self):
         engine = _make_mock_engine(prompt_tokens=20, completion_tokens=2)
-        inner = engine.stream_generate
+        inner = engine.generate_stream
 
         def _flaky(prompt, **kw):
             if prompt.startswith("bad"):
                 raise RuntimeError("boom")
             return inner(prompt=prompt, **kw)
 
-        engine.stream_generate = _flaky
+        engine.generate_stream = _flaky
         runner = BenchmarkRunner(engine)
         result = await runner.bench_batch(
             prompts=["good a", "bad b", "bad c", "good d"], max_tokens=2
@@ -597,7 +597,7 @@ class TestPrefillIsCold:
         engine = _make_mock_engine(prompt_tokens=20, completion_tokens=3)
         warmups: list[str] = []
         streamed: list[str] = []
-        inner_gen, inner_stream = engine.generate, engine.stream_generate
+        inner_gen, inner_stream = engine.generate, engine.generate_stream
 
         async def _gen(prompt, **kw):
             warmups.append(prompt)
@@ -607,7 +607,7 @@ class TestPrefillIsCold:
             streamed.append(prompt)
             return inner_stream(prompt=prompt, **kw)
 
-        engine.generate, engine.stream_generate = _gen, _stream
+        engine.generate, engine.generate_stream = _gen, _stream
         runner = BenchmarkRunner(engine)
         await runner.bench_prefill_vs_decode(
             prompt_lengths=[8, 16], max_decode_tokens=3

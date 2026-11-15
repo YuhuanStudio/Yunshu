@@ -11,8 +11,9 @@ Guards two fixes :
 
 import asyncio
 import json
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
+from tests.unit.engine_stub import loaded_engine, result
 from yunshu_gateway.routers.chat import (
     ChatCompletionRequest,
     ChatMessage,
@@ -29,31 +30,17 @@ class _FakeTokenizer:
         raise RuntimeError("no template in test")  # forces the heuristic path
 
 
-class _FakeState:
-    def __init__(self, text, prompt_tokens, completion_tokens, reasoning_tokens):
-        self.generated_text = text
-        self.prompt_token_count = prompt_tokens
-        self.completion_token_count = completion_tokens
-        self.finish_reason = "stop"
-        self.reasoning_tokens = reasoning_tokens
-        self.cached_tokens = 0
-        self.logprobs = None
-
-
-class _FakeEngine:
-    """Non-batched engine (so chat.py takes the generate() path)."""
-
-    is_loaded = True
-
-    def __init__(self, state):
-        self._tokenizer = _FakeTokenizer()
-        self._state = state
-
-    def resolve_model_id(self, model):
-        return True
-
-    async def generate(self, *a, **k):
-        return self._state
+def _engine(text, prompt_tokens, completion_tokens, reasoning_tokens):
+    engine = loaded_engine("test", tokenizer=_FakeTokenizer())
+    engine.generate = AsyncMock(
+        return_value=result(
+            text,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            reasoning_tokens=reasoning_tokens,
+        )
+    )
+    return engine
 
 
 def _make_request(model="test", max_tokens=64):
@@ -81,16 +68,11 @@ def _run(engine, req, mock_request):
 def test_reasoning_tokens_reconciled_when_engine_returns_zero():
     # Engine emitted a <think> block (3 words) but reported reasoning_tokens=0.
     # completion_token_count=20 already includes those tokens.
-    state = _FakeState(
-        "<think>one two three</think>The answer is 42.",
-        prompt_tokens=10,
-        completion_tokens=20,
-        reasoning_tokens=0,
-    )
+    state = _engine("<think>one two three</think>The answer is 42.", 10, 20, 0)
     req = ChatCompletionRequest(
         model="test", messages=[ChatMessage(role="user", content="hi")], max_tokens=64
     )
-    body = _run(_FakeEngine(state), req, _make_request())
+    body = _run(state, req, _make_request())
 
     usage = body["usage"]
     # No double-count: completion stays the engine count, total = prompt + completion.
@@ -104,16 +86,11 @@ def test_reasoning_tokens_reconciled_when_engine_returns_zero():
 
 
 def test_no_reasoning_detail_when_no_thinking():
-    state = _FakeState(
-        "Just a plain answer.",
-        prompt_tokens=10,
-        completion_tokens=5,
-        reasoning_tokens=0,
-    )
+    state = _engine("Just a plain answer.", 10, 5, 0)
     req = ChatCompletionRequest(
         model="test", messages=[ChatMessage(role="user", content="hi")], max_tokens=64
     )
-    body = _run(_FakeEngine(state), req, _make_request())
+    body = _run(state, req, _make_request())
 
     usage = body["usage"]
     assert usage["completion_tokens"] == 5
@@ -123,16 +100,11 @@ def test_no_reasoning_detail_when_no_thinking():
 
 def test_reconciled_reasoning_capped_at_completion():
     # Thinking text has more words than completion_tokens; must cap at completion.
-    state = _FakeState(
-        "<think>a b c d e f g h</think>x",
-        prompt_tokens=4,
-        completion_tokens=3,
-        reasoning_tokens=0,
-    )
+    state = _engine("<think>a b c d e f g h</think>x", 4, 3, 0)
     req = ChatCompletionRequest(
         model="test", messages=[ChatMessage(role="user", content="hi")], max_tokens=64
     )
-    body = _run(_FakeEngine(state), req, _make_request())
+    body = _run(state, req, _make_request())
 
     usage = body["usage"]
     rt = usage["completion_tokens_details"]["reasoning_tokens"]

@@ -11,6 +11,8 @@ import asyncio
 import json
 from unittest.mock import patch
 
+from tests.unit.engine_stub import result
+from yunshu_engine.vlm_engine import VLMEngine
 from yunshu_gateway.routers.chat import (
     ChatCompletionRequest,
     ChatMessage,
@@ -26,31 +28,21 @@ class _FakeTokenizer:
         raise RuntimeError("no template in test")
 
 
-class _FakeState:
-    def __init__(self):
-        self.generated_text = "Hello!"
-        self.prompt_token_count = 3
-        self.completion_token_count = 1
-        self.finish_reason = "stop"
-        self.reasoning_tokens = 0
-        self.cached_tokens = 0
-        self.logprobs = None
-
-
-class _NameMismatchEngine:
+class _NameMismatchEngine(VLMEngine):
     """Loaded single-model engine whose id does NOT match the requested name
-    (resolve_model_id → False), e.g. the on-disk path vs. model='local'."""
-
-    is_loaded = True
+    (resolve_model_id -> False), e.g. the on-disk path vs. model='local'."""
 
     def __init__(self):
+        super().__init__("on-disk-id")
+        self._model = object()
+        self._running = True
         self._tokenizer = _FakeTokenizer()
 
     def resolve_model_id(self, model):
         return False  # the requested name never matches the on-disk id
 
     async def generate(self, *a, **k):
-        return _FakeState()
+        return result("Hello!", prompt_tokens=3, completion_tokens=1)
 
 
 def _mock_request():

@@ -1,0 +1,204 @@
+"""DenseBatch: all decoding rows of a dense attention + SwiGLU model in one forward (CPU float32, tiny llama).
+
+The Metal ragged kernel and the row-exact quantized kernel are GPU-only; here the batch reads the same slot buffers
+through the reference attention and the model's own linears. What is pinned: the structural probe, that rows decode the
+same tokens as the generic per-row layer (solo, together, staggered), and that the cache a finished row gets back equals
+the one a lone run builds."""
+
+from __future__ import annotations
+
+import pytest
+
+mx = pytest.importorskip("mlx.core")
+pytest.importorskip("mlx_lm")
+
+from tests.unit.test_round_driver_textlm import prompt, request  # noqa: E402
+from yunshu_engine.round_driver import (
+    dense,  # noqa: E402
+    textlm,  # noqa: E402
+)
+from yunshu_engine.round_driver import driver as drv  # noqa: E402
+from yunshu_engine.round_driver.layer import (  # noqa: E402
+    DenseLayer,
+    GenericLayer,
+    language_model,
+)
+
+VOCAB = 64
+ARGS = dict(
+    model_type="llama",
+    hidden_size=64,
+    num_hidden_layers=2,
+    intermediate_size=128,
+    num_attention_heads=2,
+    num_key_value_heads=1,  # GQA 2:1, head_dim 32
+    rms_norm_eps=1e-5,
+    vocab_size=VOCAB,
+    max_position_embeddings=512,
+    attention_bias=True,  # Qwen2-style q/k/v biases
+)
+
+
+@pytest.fixture(autouse=True)
+def cpu_device():
+    previous = mx.default_device()
+    mx.set_default_device(mx.cpu)
+    yield
+    mx.set_default_device(previous)
+
+
+def tiny_dense(seed: int = 0):
+    from mlx_lm.models import llama
+
+    mx.random.seed(seed)
+    model = llama.Model(llama.ModelArgs(**ARGS))
+    mx.eval(model.parameters())
+    return model
+
+
+def make(adapter, dense_layer: bool, chunk: int = 8):
+    lm = language_model(adapter)
+    return drv.RoundDriver(
+        adapter,
+        layer=(DenseLayer if dense_layer else GenericLayer)(lm),
+        stop_tokens=set(),
+        chunk=chunk,
+        apc=None,
+    )
+
+
+def test_supports_is_structural():
+    assert dense.supports(textlm.TextLM(tiny_dense()))
+    # a q/k-normed block (Qwen3) is not this layer
+    from mlx_lm.models import qwen3
+
+    cfg = dict(
+        model_type="qwen3",
+        hidden_size=64,
+        num_hidden_layers=1,
+        intermediate_size=128,
+        num_attention_heads=2,
+        num_key_value_heads=1,
+        head_dim=32,
+        rms_norm_eps=1e-6,
+        vocab_size=VOCAB,
+        max_position_embeddings=512,
+        rope_theta=1e6,
+        tie_word_embeddings=True,
+    )
+    other = qwen3.Model(qwen3.ModelArgs.from_dict(cfg))
+    assert not dense.supports(textlm.TextLM(other))
+    assert not dense.supports(object())
+
+
+def test_a_float_model_is_not_row_exact():
+    # unquantized projections run a batched GEMM whose rows are not invariant: the engine keeps such models generic
+    assert not dense.rows_exact(textlm.TextLM(tiny_dense()))
+
+
+def test_the_driver_picks_the_dense_batch_only_on_request():
+    adapter = textlm.TextModelAdapter(tiny_dense())
+    assert type(make(adapter, True).batch) is dense.DenseBatch
+    assert type(make(adapter, False).batch).__name__ == "GenericBatch"
+
+
+def _prefilled(model, prompt_ids):
+    """A decoding row as the driver hands it to the batch: its own prompt cache holding the whole prompt."""
+    from types import SimpleNamespace
+
+    lm = textlm.TextLM(model)
+    cache = lm.make_cache()
+    lm(mx.array(prompt_ids, dtype=mx.int32)[None], cache=cache)
+    mx.eval([c.keys for c in cache])
+    return SimpleNamespace(
+        cache=cache, n=len(prompt_ids), slot=None, generated=0, first=prompt_ids[-1]
+    )
+
+
+FEEDS = {  # the token each row feeds at its decode steps (fixed, so logits are compared independently of sampling)
+    0: [9, 21, 30, 5, 44, 17],
+    1: [14, 3, 52, 8, 27, 33],
+    2: [40, 11, 6, 58, 2, 19],
+}
+PROMPTS = {0: prompt(20), 1: prompt(7, salt=2), 2: prompt(13, salt=5)}
+
+
+def _dense_logits(model, rows_wanted, join_at=None, steps=6):
+    """logits[row][step] of ``DenseBatch`` with the given rows joining at their step in ``join_at``."""
+    join_at = join_at or {}
+    lm = textlm.TextLM(model)
+    batch = dense.DenseBatch(lm)
+    out = {r: [] for r in rows_wanted}
+    joined, tick = {}, 0
+    while any(len(out[r]) < steps for r in rows_wanted):
+        for r in rows_wanted:
+            if r not in joined and join_at.get(r, 0) <= tick:
+                joined[r] = _prefilled(model, PROMPTS[r])
+                batch.join([joined[r]])
+        live = [r for r in rows_wanted if r in joined and len(out[r]) < steps]
+        if live:
+            order = [r for r in live]
+            batch.rows = [joined[r] for r in order]
+            tokens = mx.array([FEEDS[r][len(out[r])] for r in order], dtype=mx.int32)
+            logits = batch.forward([1] * len(order), tokens)
+            mx.eval(logits)
+            for b, r in enumerate(order):
+                out[r].append(logits[b])
+            batch.commit([1] * len(order))
+        tick += 1
+    return out
+
+
+def test_solo_equals_concurrent_equals_staggered_bitwise_on_the_logits():
+    """The hard gate: a row's logits do not depend on which other rows share the batch or when they joined."""
+    model = tiny_dense()
+    solo = {r: _dense_logits(model, [r])[r] for r in PROMPTS}
+    together = _dense_logits(model, list(PROMPTS))
+    staggered = _dense_logits(model, list(PROMPTS), join_at={1: 2, 2: 4})
+    for r in PROMPTS:
+        for step in range(6):
+            assert mx.array_equal(solo[r][step], together[r][step]).item(), (r, step)
+            assert mx.array_equal(solo[r][step], staggered[r][step]).item(), (r, step)
+
+
+def test_dense_logits_stay_within_tolerance_of_the_generic_layer():
+    """Across paths a different attention reduction may drift: bounded by max abs difference and KLD, not by
+    token equality."""
+    model = tiny_dense()
+    lm = textlm.TextLM(model)
+    dense_out = _dense_logits(model, list(PROMPTS))
+    for r, ids in PROMPTS.items():
+        cache = lm.make_cache()
+        lm(mx.array(ids, dtype=mx.int32)[None], cache=cache)
+        for step, tok in enumerate(FEEDS[r]):
+            ref = lm(mx.array([[tok]], dtype=mx.int32), cache=cache)[0, -1]
+            got = dense_out[r][step]
+            assert float(mx.max(mx.abs(ref - got)).item()) < 1e-4, (r, step)
+            p = mx.softmax(ref, axis=-1)
+            kld = float(
+                mx.sum(p * (mx.log(p) - mx.log(mx.softmax(got, axis=-1)))).item()
+            )
+            assert kld < 1e-8, (r, step, kld)
+
+
+def test_a_row_in_the_batch_hands_its_cache_back_with_every_position():
+    adapter = textlm.TextModelAdapter(tiny_dense())
+    d = make(adapter, True)
+    d.add(request(adapter, prompt(18), n=8))
+    for _ in range(60):
+        d.step()
+        if d.batch.rows and d.batch.rows[0].generated >= 3:
+            break
+    live = d.batch.rows[0]
+    d.batch.cut_out(live)
+    assert live.cache is not None and live.cache[0].offset == live.n
+    assert live.cache[0].keys.shape[2] >= live.n
+
+
+def test_the_dense_layer_needs_quantized_projections():
+    """A float model (batched GEMM, not row-invariant) stays on the generic layer."""
+    from yunshu_engine.round_driver.layer import REGISTRY
+
+    lm = textlm.TextLM(tiny_dense())
+    assert REGISTRY.select(textlm.TextModelAdapter(tiny_dense())).name == "generic"
+    assert DenseLayer.supports(lm) is False  # float projections

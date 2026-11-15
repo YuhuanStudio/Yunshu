@@ -13,12 +13,12 @@ Scripts used: `scripts/research/apc_audit/session_replay.py`, `queue_tier4.sh`,
 
 ## Which cache tiers each serving path has
 
-The VLM APC and text fast-path prefix caches have distinct settings and defaults.
+One prefix cache (the APC) serves every model, text-only models included.
 
 | Serving path | Serves | RAM, full precision (HOT) | RAM, compact (WARM) | SSD | Nothing cached (COLD) |
 |---|---|---|---|---|---|
 | **VLM runner** (`VLMEngine` + `vlm_batch_runner.py`, mlx-vlm APC) | every mlx-vlm model whose cache can restore exact checkpoints (sliding-window families get none, except Gemma 4: `vlm_engine.py`, `has_sliding_window` gate), Qwen3.8-27B included; all `/v1/chat/completions`, `/v1/messages`, `/v1/responses` traffic for them | yes: exact checkpoints (KV + recurrent state), byte budget `YUNSHU_VLM_APC_MEMORY_GB` | **opt-in, off by default** (`YUNSHU_VLM_APC_WARM`): `lossless` (zstd, bit-exact) or lossy `int8` / `int4` K/V; takes `YUNSHU_VLM_APC_WARM_SHARE` of the APC RAM budget | **yes, on by default**, lossless (bit-exact states), `~/.yunshu/cache/apc`, up to 64 GiB default cap for the whole directory (all models together): `YUNSHU_VLM_APC_DISK=0` opts out, `YUNSHU_VLM_APC_DISK_DIR` / `YUNSHU_VLM_APC_DISK_GB`; further storage tiers below it (external SSD, HDD, NAS): `YUNSHU_VLM_APC_DISK_TIERS` | full prefill |
-| **Text fast path** (`BatchedEngine._generate_fast`, mlx-lm `generate_step`) | text-only mlx-lm models (e.g. Qwen2.5-3B) | yes: `KVPrefixCache`, `YUNSHU_PREFIX_MAX_ENTRIES` entries | yes but **off by default** (`YUNSHU_PREFIX_HOT_LIMIT=0`; lossy on reuse) | yes but **off by default** (`YUNSHU_SSD_CACHE=1`; `native` precision is bit-exact; skipped for models that prefill faster than `YUNSHU_SSD_CACHE_PREFILL_CEIL_TPS`) | full prefill |
+| **Text-only mlx-lm models on the round driver** (`VLMEngine(text_mode=True)`, the former single-request fast path is removed) | text-only mlx-lm models (e.g. Qwen2.5-3B) | yes: APC (exact checkpoints) | yes: APC SSD tier (`YUNSHU_VLM_APC_DISK`) | see the VLM runner row |
 
 `x_yunshu.cache` on every response says which tier served the request (additive; the SDK fields are
 untouched), and `X-Yunshu-Cache-Tier` / `X-Yunshu-Cache-Reload-Ms` carry it on non-streaming responses:
@@ -28,17 +28,16 @@ untouched), and `X-Yunshu-Cache-Tier` / `X-Yunshu-Cache-Reload-Ms` carry it on n
               "cache": { "tier": "ram", "cached_tokens": 13867, "reload_ms": 41.2 } }
 ```
 
-`tier` is `ram` (full-precision RAM = HOT: the VLM runner's APC, the text path's HOT), `warm` (the compact
-RAM form: the VLM runner with `YUNSHU_VLM_APC_WARM` on, the text path with `YUNSHU_PREFIX_HOT_LIMIT`),
+`tier` is `ram` (full-precision RAM = HOT: the APC), `warm` (the compact
+RAM form: the VLM runner with `YUNSHU_VLM_APC_WARM` on),
 `ssd` (reloaded from a storage tier; `reload_ms` includes the read) or `none`. With more than one storage
 tier configured an `ssd` hit also carries `"device"`, the volume it came from (`internal`, `P5Plus`, ...).
 `/debug/kv-cache` and `/metrics` (`apc_*` gauges and counters, `apc_tier_lookups_total{tier}`,
 `apc_warm_*`, `apc_storage_tier_*{tier}`) report occupancy, entries, hits by tier, evictions, disk bytes and
 each storage tier's usage, measured bandwidth and availability for the VLM runner.
 
-A request can opt out of storing with `X-Yunshu-Cache-Store: off` (see `API_EXTENSIONS.md`): lookups on both
-paths are unchanged and the checkpoint plan is untouched, only the stores are skipped (`_Coordinator.store_checkpoint`
-on the VLM runner, a lookup-only `store_opt_out` view of the prefix cache on the text path).
+A request can opt out of storing with `X-Yunshu-Cache-Store: off` (see `API_EXTENSIONS.md`): lookups are
+unchanged and the checkpoint plan is untouched, only the stores are skipped (`_Coordinator.store_checkpoint`).
 
 Restore versus eviction (re-checked against Rapid-MLX 66b39f56, which lost a restored hybrid boundary to RAM
 pressure right after the restore): a HOT hit makes its entry the newest, clones it (the restored cache shares
@@ -48,21 +47,16 @@ longer checkpoints supersede the restored boundary by design. One case is left a
 clone cannot get room even after every other entry is gone, `_make_room` evicts the source as well (to SSD
 when there is a tier) and the restore is refused (`memory_skips`). A feasibility pre-check would keep the HOT
 entry in that case, but the free-memory reading after `mx.clear_cache()` cannot be predicted off the Mac, so it
-is not changed here. The text prefix cache evicts under pressure before its lookup and hands out snapshots, so
-a lookup cannot lose its source. `tests/unit/test_apc_restore_eviction.py` pins all of this.
+is not changed here. `tests/unit/test_apc_restore_eviction.py` pins all of this.
 
-Snapshot integrity (re-checked against ollama b859a945 / 6137793a / a5b659e6): neither cache merges or splits
-snapshots. The APC keeps whole checkpoints keyed by the full token tuple (a hit needs `tokens[:n] == entry.token_ids`),
-and superseding a checkpoint deletes it, never concatenates it; the text prefix cache keeps flat entries, verifies the
-token-exact prefix on every path and, for hybrids, serves only a snapshot that is exactly its key. One real gap was
-found and closed: the exact-key and slow-scan paths of `KVPrefixCache.get` reported a hit longer than the snapshot
-held when an entry's buffer was shorter than its key (they now cap at what the snapshot holds, or decline).
+Snapshot integrity (re-checked against ollama b859a945 / 6137793a / a5b659e6): the APC neither merges nor splits
+snapshots. It keeps whole checkpoints keyed by the full token tuple (a hit needs `tokens[:n] == entry.token_ids`),
+and superseding a checkpoint deletes it, never concatenates it.
 a5b659e6 (a restored recurrent state is a view into the per-step buffer after a speculative rollback, so a cache kept
 past the request retains the whole buffer) does not reach a retained cache here: the tree/MTP/DFlash lanes commit with a
-fresh kernel output and a gather (`tree_verify.tree_commit`), and no cache is stored after generation on the VLM
-runner (APC stores prompt checkpoints during prefill; the text path skips post-generation stores for hybrids). The
-upstream mlx-vlm transaction (`ArraysCache.commit_speculation`, `intermediate[:, keep - 1]`) does hand back a view, but
-it lives only until the next model step replaces the state.
+fresh kernel output and a gather (`tree_verify.tree_commit`), and no cache is stored after generation (the APC stores
+prompt checkpoints during prefill). The upstream mlx-vlm transaction (`ArraysCache.commit_speculation`,
+`intermediate[:, keep - 1]`) does hand back a view, but it lives only until the next model step replaces the state.
 
 ### VLM runner (APC) policy
 
@@ -232,7 +226,7 @@ checksums) and corrupt ones are deleted. A path under `/Volumes/NAME` whose volu
 An I/O error while scanning keeps the files and marks the tier unavailable. The cost of a hit from each
 tier is in `x_yunshu.cache.reload_ms`.
 
-### SSD cache disk budget (APC and text tier)
+### SSD cache disk budget
 
 Both SSD tiers keep one namespace directory per checkpoint under a root. The budget is per
 **root**, shared by every namespace (`yunshu_kv/disk_budget.py`), so old fingerprints and other
@@ -252,16 +246,6 @@ full 1 TB volume, was the failure this replaces):
 - **Write errors** (ENOSPC, EIO): that checkpoint is dropped, one warning is logged (no traceback),
   spilling pauses until free space is back (re-checked every 30 s), temp files are removed, and the
   request in flight is unaffected. The cache content, its validation and the lossless default are unchanged.
-
-### Text path SSD tier (opt-in)
-
-Qwen2.5-3B bf16 (prefills 7.7K tok/s), 3 sessions to 20K tokens, RAM limited to 2 entries: before, a short
-RAM hit (the shared system prompt) hid the conversation's much longer spilled prefix, so reuse was 44.8%
-and the SSD tier never served. Now the longer SSD prefix wins: reuse 84.6%, mean TTFT 1982 -> 1013 ms,
-revisit of a 20K session 2.35 s -> 0.70 s. The prefill-speed gate (`YUNSHU_SSD_CACHE_PREFILL_CEIL_TPS`) was
-4000 tok/s and blocked this model; measured reload still wins 3x at 7.7K tok/s, so the default is 20000.
-The tier stays opt-in (`YUNSHU_SSD_CACHE=1`): with the default 64 RAM entries the RAM tier already holds
-these sessions (84.7% reuse in RAM alone).
 
 ### APC SSD tier: measured (Qwen3.8-27B oQ4e, M5 Max, greedy)
 

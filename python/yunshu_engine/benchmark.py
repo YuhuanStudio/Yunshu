@@ -5,8 +5,8 @@ from __future__ import annotations
 .. deprecated:: This module is not used in the production pipeline. Kept for reference only.
 
 
-Provides BenchmarkRunner that works with any BatchedEngine-like instance.
-All engine interactions are async (generate / stream_generate) so the runner
+Provides BenchmarkRunner that works with any engine exposing generate / generate_stream.
+All engine interactions are async (generate / generate_stream) so the runner
 itself is fully async. For CLI usage the caller wraps in asyncio.run().
 
 Design goals:
@@ -100,8 +100,8 @@ class BenchmarkSuite:
 class _EngineProto(Protocol):
     """Minimal interface BenchmarkRunner needs from an engine.
 
-    BatchedEngine satisfies this protocol via its
-    generate / stream_generate methods.
+    VLMEngine satisfies this protocol via its
+    generate / generate_stream methods.
     """
 
     async def generate(
@@ -112,7 +112,7 @@ class _EngineProto(Protocol):
         **kwargs: Any,
     ) -> Any: ...
 
-    async def stream_generate(
+    async def generate_stream(
         self,
         prompt: str,
         max_tokens: int = 256,
@@ -153,7 +153,7 @@ def _get_chip_name() -> str:
 
 
 class BenchmarkRunner:
-    """Benchmark a BatchedEngine-like instance.
+    """Benchmark an engine exposing generate / generate_stream.
 
     Usage::
 
@@ -183,7 +183,7 @@ class BenchmarkRunner:
     ) -> BenchmarkResult:
         """Benchmark a single request, measuring TTFT, TPOT, and throughput.
 
-        Uses streaming (stream_generate) to separate prefill from decode timing.
+        Uses streaming (generate_stream) to separate prefill from decode timing.
         ``prompt`` overrides the synthetic prompt built from ``prompt_tokens``.
         ``cold`` skips the warm-up generation and makes the prompt unique, so the
         timed TTFT is a real prefill rather than a prefix-cache restore.
@@ -217,7 +217,7 @@ class BenchmarkRunner:
         start = time.perf_counter()
         token_count = 0
 
-        async for chunk in self.engine.stream_generate(
+        async for chunk in self.engine.generate_stream(
             prompt=prompt,
             max_tokens=max_tokens,
             temperature=temperature,

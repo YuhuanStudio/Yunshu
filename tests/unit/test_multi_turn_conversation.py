@@ -546,46 +546,6 @@ class TestMessageAdapterMultiTurn:
         assert result[1].get("tool_call_id") == "c1"
 
 
-# ── 7. KV Prefix Cache Multi-Turn ──
-
-
-class TestKVPrefixCacheMultiTurn:
-    """Verify KV prefix cache works correctly for multi-turn conversations."""
-
-    def test_prefix_match_across_turns(self):
-        """Turn 2 should get a prefix cache hit from turn 1's KV cache."""
-        import mlx.core as mx
-
-        from yunshu_engine.kv_prefix_cache import KVPrefixCache
-
-        cache = KVPrefixCache(max_entries=10, min_prefix_length=8)
-
-        # Simulate turn 1: system + user + assistant
-        turn1_tokens = mx.array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
-
-        # Create a mock KV cache (just a list of dicts with offset)
-        mock_kv1 = [
-            type(
-                "KVLayer",
-                (),
-                {"keys": mx.zeros((1, 1)), "values": mx.zeros((1, 1)), "offset": 15},
-            )()
-        ]
-
-        cache.add(turn1_tokens, mock_kv1)
-
-        # Simulate turn 2: same system + user + assistant + new user message
-        turn2_tokens = mx.array(
-            [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
-        )
-
-        result_kv, remaining, matched = cache.get(turn2_tokens)
-
-        # Should match at least the first 15 tokens from turn 1
-        assert matched >= 8, f"Expected prefix match >= 8, got {matched}"
-        assert remaining == len(turn2_tokens) - matched
-
-
 # ── 8. Thinking Budget Per-Request ──
 
 

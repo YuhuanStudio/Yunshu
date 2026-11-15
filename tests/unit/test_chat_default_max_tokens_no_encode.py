@@ -10,7 +10,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from yunshu_engine.batched_engine import BatchedEngine
+from tests.unit.engine_stub import loaded_engine
 from yunshu_gateway import streaming
 from yunshu_gateway.routers import chat
 
@@ -33,12 +33,7 @@ def engine():
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
     from yunshu_gateway.engine import set_engine
 
-    eng = BatchedEngine()
-    eng._model = object()
-    eng._loaded = True
-    eng.model_name = "claude-test"
-    eng._running = True
-    eng._tokenizer = _Tok()
+    eng = loaded_engine("claude-test", tokenizer=_Tok())
     set_engine(eng)
     yield eng
     set_engine(None)

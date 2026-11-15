@@ -10,9 +10,19 @@ import pytest
 
 from yunshu_engine.arch import manifest as mf
 from yunshu_engine.arch import registry
-from yunshu_engine.round_driver.layer import FlashNextLayer, GenericLayer, PackedLayer
+from yunshu_engine.round_driver.layer import (
+    DenseLayer,
+    FlashNextLayer,
+    GenericLayer,
+    PackedLayer,
+)
 
-LAYERS = {"qwen35": PackedLayer, "qwen4": FlashNextLayer, "generic": GenericLayer}
+LAYERS = {
+    "qwen35": PackedLayer,
+    "qwen4": FlashNextLayer,
+    "generic": GenericLayer,
+    "dense": DenseLayer,
+}
 
 
 @pytest.mark.parametrize("name", [e.name for e in registry.ENTRIES])
@@ -75,11 +85,11 @@ def test_every_block_declaration_is_valid(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", [e.name for e in registry.ENTRIES])
-def test_int8_block_matches_the_feature(name: str) -> None:
+def test_int8_block_implies_the_feature(name: str) -> None:
+    # the generic layer serves int8 rows through DequantKVCache (no shared int8 block), so only block => feature
     m = registry.load(name)
-    assert (
-        m.BLOCKS[mf.Block.INT8_KV].supported == m.MANIFEST[mf.Feature.KV_INT8].supported
-    )
+    if m.BLOCKS[mf.Block.INT8_KV].supported:
+        assert m.MANIFEST[mf.Feature.KV_INT8].supported
 
 
 def test_model_specific_blocks_only_shrink() -> None:

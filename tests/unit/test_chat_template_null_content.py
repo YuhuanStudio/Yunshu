@@ -1,19 +1,19 @@
 """(HIGH): content=None rendered the literal string "None" into the prompt.
 
-_apply_chat_template's clean step did `m.get("content", "")`, which returns the default ONLY
+_format_prompt's clean step did `m.get("content", "")`, which returns the default ONLY
 when the key is missing — an explicit content=None (the canonical OpenAI agent-loop assistant
 turn {"role":"assistant","content":null,"tool_calls":[...]}) passed None straight through. A
 Jinja `{{ content }}` renders Python None as the literal text "None" (verified), corrupting
 every GLM/Llama/Qwen tool-calling turn with prior history; a `{{ "x"+content }}` template
 instead raises TypeError → plaintext fallback. The Gemma adapter and VLMEngine._format_prompt
-already coerce None→"" (_extract_text); this was the un-swept BatchedEngine text sibling.
+already coerce None→"" (_extract_text);
 """
 
 from __future__ import annotations
 
 from jinja2 import Environment
 
-from yunshu_engine.batched_engine import BatchedEngine
+from yunshu_engine.vlm_engine import VLMEngine
 
 
 class _JinjaTok:
@@ -38,10 +38,9 @@ class _RaiseTok:
 
 
 def _engine(tok):
-    e = BatchedEngine.__new__(BatchedEngine)
+    e = VLMEngine.__new__(VLMEngine)
     e._tokenizer = tok
-    e.model_name = "test-model"
-    e.enable_thinking = None
+    e._model_name = "test-model"
     return e
 
 
@@ -63,7 +62,7 @@ _AGENT_LOOP = [
 
 
 def test_null_content_not_rendered_as_None_literal_via_template():
-    out = _engine(_JinjaTok())._apply_chat_template(_AGENT_LOOP)
+    out = _engine(_JinjaTok())._format_prompt(_AGENT_LOOP)
     assert "None" not in out, (
         out
     )  # the assistant turn must render EMPTY content, not "None"
@@ -71,7 +70,7 @@ def test_null_content_not_rendered_as_None_literal_via_template():
 
 
 def test_null_content_not_rendered_as_None_literal_via_fallback():
-    out = _engine(_RaiseTok())._apply_chat_template(_AGENT_LOOP)
+    out = _engine(_RaiseTok())._format_prompt(_AGENT_LOOP)
     assert "None" not in out, out
     assert (
         "Assistant: " in out
@@ -80,7 +79,7 @@ def test_null_content_not_rendered_as_None_literal_via_fallback():
 
 def test_string_content_still_rendered():
     # regression: a normal string content must pass through unchanged.
-    out = _engine(_JinjaTok())._apply_chat_template(
+    out = _engine(_JinjaTok())._format_prompt(
         [{"role": "user", "content": "hello world"}]
     )
     assert "hello world" in out
@@ -88,5 +87,5 @@ def test_string_content_still_rendered():
 
 def test_missing_content_key_still_empty():
     # a message with NO content key (not None) must also render blank, as before.
-    out = _engine(_JinjaTok())._apply_chat_template([{"role": "user"}])
+    out = _engine(_JinjaTok())._format_prompt([{"role": "user"}])
     assert "None" not in out and "<|user|>" in out

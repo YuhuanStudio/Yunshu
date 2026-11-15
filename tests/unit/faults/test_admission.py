@@ -11,7 +11,7 @@ import pytest
 from yunshu_gateway import admission
 
 from .harness import (
-    FakeBatchedEngine,
+    FakeEngine,
     Script,
     asgi_call,
     assert_one_terminal,
@@ -46,7 +46,7 @@ async def test_full_server_refuses_with_retry_after(
     make_app, audit, monkeypatch, dialect, stream
 ):
     monkeypatch.setenv("YUNSHU_QUEUE_LIMIT", "2")
-    eng = FakeBatchedEngine(Script.hang_after(1))
+    eng = FakeEngine(Script.hang_after(1))
     app = make_app(eng)
     async with running_app(app):
         a = audit(eng)
@@ -80,7 +80,7 @@ async def test_full_server_refuses_with_retry_after(
 
 async def test_queue_limit_zero_means_unlimited(make_app, monkeypatch):
     monkeypatch.setenv("YUNSHU_QUEUE_LIMIT", "0")
-    eng = FakeBatchedEngine(Script.hang_after(0))
+    eng = FakeEngine(Script.hang_after(0))
     app = make_app(eng)
     async with running_app(app):
         tasks = await _fill(app, eng, 5)
@@ -92,7 +92,7 @@ async def test_memory_pressure_refuses_503_only_while_busy(
     make_app, audit, monkeypatch, dialect
 ):
     monkeypatch.setattr(admission, "memory_pressure", lambda: 0.99)
-    eng = FakeBatchedEngine(Script.ok("a"))
+    eng = FakeEngine(Script.ok("a"))
     app = make_app(eng)
     path, body = request_for(dialect, False)
     async with running_app(app):
@@ -118,7 +118,7 @@ async def test_memory_pressure_refuses_503_only_while_busy(
 async def test_memory_pressure_off_when_zero(make_app, monkeypatch):
     monkeypatch.setattr(admission, "memory_pressure", lambda: 0.999)
     monkeypatch.setenv("YUNSHU_MEMORY_PRESSURE_REJECT", "0")
-    eng = FakeBatchedEngine(Script.hang_after(0))
+    eng = FakeEngine(Script.hang_after(0))
     app = make_app(eng)
     async with running_app(app):
         tasks = await _fill(app, eng, 2)
@@ -147,7 +147,7 @@ def test_deadline_parsing():
 
 @pytest.mark.parametrize("dialect", DIALECT_NAMES)
 async def test_malformed_deadline_is_a_400_in_the_dialect(make_app, dialect):
-    app = make_app(FakeBatchedEngine())
+    app = make_app(FakeEngine())
     path, body = request_for(dialect, False)
     async with running_app(app):
         r = await asgi_call(
@@ -163,7 +163,7 @@ async def test_malformed_deadline_is_a_400_in_the_dialect(make_app, dialect):
 async def test_deadline_ends_a_non_streaming_request_with_504(
     make_app, audit, dialect, tokens_before
 ):
-    eng = FakeBatchedEngine(Script.hang_after(tokens_before))
+    eng = FakeEngine(Script.hang_after(tokens_before))
     app = make_app(eng)
     path, body = request_for(dialect, False)
     async with running_app(app):
@@ -192,7 +192,7 @@ async def test_deadline_ends_a_non_streaming_request_with_504(
 async def test_deadline_ends_a_stream_with_exactly_one_terminal_error(
     make_app, audit, dialect, tokens_before
 ):
-    eng = FakeBatchedEngine(Script.hang_after(tokens_before))
+    eng = FakeEngine(Script.hang_after(tokens_before))
     app = make_app(eng)
     path, body = request_for(dialect, True)
     async with running_app(app):
@@ -220,7 +220,7 @@ async def test_deadline_ends_a_stream_with_exactly_one_terminal_error(
 
 
 async def test_a_request_that_finishes_in_time_is_untouched(make_app, audit):
-    eng = FakeBatchedEngine(Script.ok("a", "b"))
+    eng = FakeEngine(Script.ok("a", "b"))
     app = make_app(eng)
     path, body = request_for("openai", False)
     async with running_app(app):
@@ -240,7 +240,7 @@ async def test_a_request_that_finishes_in_time_is_untouched(make_app, audit):
 async def test_explicit_cancel_marks_the_cut_short_answer(make_app, dialect, stream):
     """A cancel from another connection used to end the original request as a normal
     completion (finish_reason stop / end_turn): the client could not tell it was cut short."""
-    eng = FakeBatchedEngine(Script.hang_after(2))
+    eng = FakeEngine(Script.hang_after(2))
     app = make_app(eng)
     path, body = request_for(dialect, stream)
     async with running_app(app):

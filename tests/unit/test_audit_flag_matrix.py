@@ -29,15 +29,15 @@ def test_a_dry_run_can_never_authorize_a_27b_sweep():
         "smoke": True,
         "dry_run": True,
         "source_sha": "s",
-        "areas": ["external"],
-        "arms": [{"rc": 0, "rows": [1]}],
+        "areas": ["tools"],
+        "arms": [{"rc": 0, "rows": [1]}, {"rc": 0, "rows": [1]}],
     }
-    assert not audit.validate_smoke(receipt, "s", ["external"])
+    assert not audit.validate_smoke(receipt, "s", ["tools"])
     receipt["dry_run"] = False
-    assert audit.validate_smoke(receipt, "s", ["external"])
-    assert not audit.validate_smoke(receipt, "new-source", ["external"])
+    assert audit.validate_smoke(receipt, "s", ["tools"])
+    assert not audit.validate_smoke(receipt, "new-source", ["tools"])
     receipt["arms"] = []
-    assert not audit.validate_smoke(receipt, "s", ["external"])
+    assert not audit.validate_smoke(receipt, "s", ["tools"])
 
 
 def test_tool_quality_counts_schema_errors_and_drops():
@@ -118,18 +118,6 @@ def test_flag_census_covers_all_current_experiments():
         row["decide"] and row["evidence"] and row["measurement_argv"]
         for row in census["flags"]
     )
-
-
-def test_external_trace_accepts_sdk_integer_tokens():
-    from scripts.research.audit_external_draft import trace_steps
-
-    def generate_step():
-        yield 7, "lp7"
-        yield 8, "lp8"
-
-    observed = []
-    assert list(trace_steps(generate_step, observed)) == [(7, "lp7"), (8, "lp8")]
-    assert observed == [7, 8]
 
 
 def test_a_failed_tiny_token_parity_cannot_authorize_27b():

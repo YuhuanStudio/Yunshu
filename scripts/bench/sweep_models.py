@@ -47,15 +47,15 @@ async def _child(model: str) -> int:
     if not os.path.exists(model):
         print(json.dumps({"model": model, "skip": True}))
         return 0
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
-    eng = BatchedEngine(model_name=model)
+    eng = VLMEngine(model, text_mode=True)
     await eng.start()
     try:
 
         async def chat(msgs, **kw):
             return _text(
-                await eng.chat(
+                await eng.generate(
                     messages=msgs,
                     max_tokens=40,
                     temperature=0.0,

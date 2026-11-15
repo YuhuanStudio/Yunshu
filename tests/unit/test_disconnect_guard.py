@@ -24,13 +24,9 @@ def test_responses_nonstream_uses_disconnect_guard():
     from yunshu_gateway.routers import responses
 
     src = inspect.getsource(responses)
-    # both batched (engine.chat) and non-batched (engine.generate) awaits are wrapped
+    # the engine.generate await is wrapped
     assert (
-        "run_with_disconnect_guard(\n                        request,\n                        engine.chat("
-        in src
-    )
-    assert (
-        "run_with_disconnect_guard(\n                        request,\n                        engine.generate("
+        "run_with_disconnect_guard(\n                    request,\n                    engine.generate("
         in src
     )
     # the disconnect (HTTPException 499) is re-raised, not swallowed by the broad except
@@ -41,14 +37,10 @@ def test_anthropic_nonstream_uses_disconnect_guard():
     from yunshu_gateway.routers import anthropic
 
     src = inspect.getsource(anthropic)
-    # both helpers thread `request` and guard the engine coroutine
-    assert (
-        src.count("run_with_disconnect_guard(\n                request, _chat_coro")
-        >= 1
-    )
+    # the helper threads `request` and guards the engine coroutine
     assert (
         src.count("run_with_disconnect_guard(\n                request, _gen_coro") >= 1
     )
     # the helpers accept request and the call sites pass it
     assert "request=request," in src
-    assert src.count("except HTTPException:\n        raise") >= 2
+    assert src.count("except HTTPException:\n        raise") >= 1

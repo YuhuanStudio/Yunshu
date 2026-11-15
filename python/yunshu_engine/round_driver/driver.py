@@ -303,6 +303,9 @@ class Request:
     logprobs: bool = False
     top_logprobs: int = 0
     prompt_logprobs: int | None = None
+    adapter: str | None = (
+        None  # LoRA adapter id of this row (layers with ``caps.row_adapters``)
+    )
     draft: bool = True  # greedy without processors / logprobs may draft
     guide: Any = None  # invariant tool-call guide, advanced on emitted tokens
     budget: Any = None  # mlx_vlm ThinkingBudgetCriteria (forces "\n</think>")
@@ -391,6 +394,7 @@ class _Row:
     # (prefix, per-cache recurrent snapshots) of a row that resumed a standing reply cache no
     # checkpoint holds: republished from its own buffers when it joins (_republish_restore)
     restore_point: Any = None
+    kv_quantized: bool = False  # the row joined the decode batch on lossy quantized KV (auto / 2-4 bit): its reply cache is not stored
 
 
 @dataclass
@@ -582,6 +586,10 @@ class RoundDriver:
         """Queue a row; returns the prompt tokens restored from the APC."""
         if len(req.ids) < 1:
             raise ValueError("round driver: empty prompt")
+        if req.adapter and not self.layer.caps.row_adapters:
+            raise ValueError(
+                f"round driver: the {self.layer.name} layer cannot serve a per-request LoRA adapter"
+            )
         self.flush_checkpoints()  # a lookup must see what earlier requests captured
         keyed = None
         if (
@@ -1939,7 +1947,9 @@ class RoundDriver:
             "ngram": r.ngram is not None,
             "force": bool(r.force),
             "guide": req.guide is not None,
-            "processors": bool(req.processors),
+            # a static ban (suppress_tokens / ignore_eos) reads neither history nor a host value: the next step
+            # can be queued before this one is read, like the stock loop with its TokenBan
+            "processors": bool(req.processors) and not static_mask_only(req.processors),
             "budget": req.budget is not None,
             "sampling": req.sampling is not None,
             "logprobs": bool(req.logprobs),

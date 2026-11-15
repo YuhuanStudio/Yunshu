@@ -43,9 +43,9 @@ async def _child(model: str) -> int:
     if not os.path.exists(model):
         print(json.dumps({"model": model, "skip": True}))
         return 0
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
-    eng = BatchedEngine(model_name=model)
+    eng = VLMEngine(model, text_mode=True)
     await eng.start()
     q = [
         {
@@ -55,15 +55,15 @@ async def _child(model: str) -> int:
     ]
     try:
         # warm
-        await eng.chat(messages=q, max_tokens=8, temperature=0.0, enable_thinking=False)
+        await eng.generate(messages=q, max_tokens=8, temperature=0.0, enable_thinking=False)
         # TTFT
         t0 = time.time()
-        await eng.chat(messages=q, max_tokens=1, temperature=0.0, enable_thinking=False)
+        await eng.generate(messages=q, max_tokens=1, temperature=0.0, enable_thinking=False)
         ttft = time.time() - t0
         # steady decode
         N = 160
         t0 = time.time()
-        r = await eng.chat(
+        r = await eng.generate(
             messages=q, max_tokens=N, temperature=0.0, enable_thinking=False
         )
         dt = time.time() - t0

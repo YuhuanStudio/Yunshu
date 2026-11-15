@@ -15,19 +15,19 @@ async def _run(mode):
     else:
         os.environ.pop("YUNSHU_QUANT_MODE", None)
     import mlx.core as mx
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
     mx.clear_cache()
-    eng = BatchedEngine(MODEL)
+    eng = VLMEngine(MODEL, text_mode=True)
     await eng.start()
     mem = mx.get_active_memory() / 1e9
-    r = await eng.chat(
+    r = await eng.generate(
         [{"role": "user", "content": "What is the capital of France? One word."}],
         max_tokens=10,
         temperature=0.0,
     )
     await eng.stop()
-    return r.text.strip(), round(mem, 2)
+    return r["text"].strip(), round(mem, 2)
 
 
 async def main():

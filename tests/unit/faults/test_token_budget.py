@@ -9,7 +9,7 @@ import pytest
 from yunshu_gateway import token_budget
 
 from .harness import (
-    FakeBatchedEngine,
+    FakeEngine,
     Script,
     asgi_call,
     error_obj,
@@ -64,7 +64,7 @@ PROMPT = "x" * 300  # ~306 prompt tokens with the fake tokenizer (one per charac
 
 
 def _engine():
-    eng = FakeBatchedEngine(Script.ok("ok"))
+    eng = FakeEngine(Script.ok("ok"))
     eng._model = SimpleNamespace(max_seq_len=CTX)
     return eng
 
@@ -159,7 +159,7 @@ async def test_a_prompt_that_fills_the_window_is_a_400(make_app, dialect):
 async def test_the_tokenizer_default_never_shrinks_a_request(make_app):
     """A stale ``model_max_length`` on the tokenizer is not a window: it may reject nothing and
     clamp nothing."""
-    eng = FakeBatchedEngine(Script.ok("ok"))
+    eng = FakeEngine(Script.ok("ok"))
     eng._tokenizer.model_max_length = 64  # absurdly small, from the tokenizer only
     app = make_app(eng)
     path, body = request_for("openai", False, max_tokens=500)

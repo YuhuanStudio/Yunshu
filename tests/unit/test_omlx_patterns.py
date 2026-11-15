@@ -258,39 +258,6 @@ class TestRequest:
         assert req.num_output_tokens == 1
 
 
-class TestPrefillProgress:
-    def test_update_and_get(self):
-        from yunshu_engine.prefill_progress import PrefillProgressTracker
-
-        tracker = PrefillProgressTracker()
-
-        tracker.update("req-1", 500, 1000, "test-model")
-        progress = tracker.get_model_progress("test-model")
-        assert len(progress) == 1
-        assert progress[0]["request_id"] == "req-1"
-        assert progress[0]["progress_pct"] == 50.0
-
-    def test_auto_remove_on_complete(self):
-        from yunshu_engine.prefill_progress import PrefillProgressTracker
-
-        tracker = PrefillProgressTracker()
-
-        tracker.update("req-1", 500, 1000, "test-model")
-        assert tracker.active_count == 1
-
-        tracker.update("req-1", 1000, 1000, "test-model")
-        assert tracker.active_count == 0
-
-    def test_remove(self):
-        from yunshu_engine.prefill_progress import PrefillProgressTracker
-
-        tracker = PrefillProgressTracker()
-
-        tracker.update("req-1", 100, 1000, "test-model")
-        tracker.remove("req-1")
-        assert tracker.active_count == 0
-
-
 class TestServerMetrics:
     def test_record_and_snapshot(self):
         from yunshu_engine.server_metrics import ServerMetrics

@@ -191,7 +191,7 @@ def test_asr():
     result = model.generate(tmp.name)
     elapsed = time.time() - t0
 
-    text = result.text if hasattr(result, "text") else str(result)
+    text = result["text"] if hasattr(result, "text") else str(result)
     print(f"Transcription: {repr(text[:200])}")
     print(f"Time: {elapsed:.2f}s")
 
@@ -341,40 +341,40 @@ def test_image():
 
 
 def test_llm_engine():
-    """LLM via BatchedEngine: the default serving path (single-request fast path)."""
+    """LLM via VLMEngine: the default serving path (single-request fast path)."""
     print("=" * 60)
-    print("TEST LLM BatchedEngine: Qwen3.5-9B via Yunshu BatchedEngine")
+    print("TEST LLM VLMEngine: Qwen3.5-9B via Yunshu VLMEngine")
     print("=" * 60)
 
     import asyncio
 
-    from yunshu_engine.batched_engine import BatchedEngine
+    from yunshu_engine.vlm_engine import VLMEngine
 
     async def _test():
-        engine = BatchedEngine(MODELS["llm"])
+        engine = VLMEngine(MODELS["llm"], text_mode=True)
         t0 = time.time()
         await engine.start()
         print(f"Engine loaded in {time.time() - t0:.1f}s")
 
         # Non-streaming
         t0 = time.time()
-        out = await engine.chat(
+        out = await engine.generate(
             messages=[{"role": "user", "content": "Explain gravity in one sentence."}],
             max_tokens=64,
             temperature=0.0,
         )
         elapsed = time.time() - t0
         print(f"Generate: {elapsed:.2f}s")
-        print(f"Text: {repr(out.text[:200])}")
+        print(f"Text: {repr(out["text"][:200])}")
         print(
-            f"Finish: {out.finish_reason}, Prompt: {out.prompt_tokens}, Output: {out.completion_tokens}"
+            f"Finish: {out["finish_reason"]}, Prompt: {out["prompt_tokens"]}, Output: {out["completion_tokens"]}"
         )
-        assert out.text.strip(), "empty completion"
+        assert out["text"].strip(), "empty completion"
 
         # Streaming
         chunks = []
         t0 = time.time()
-        async for chunk in engine.stream_chat(
+        async for chunk in engine.generate_stream(
             messages=[{"role": "user", "content": "Count from 1 to 5."}],
             max_tokens=64,
             temperature=0.0,
@@ -389,7 +389,7 @@ def test_llm_engine():
         await engine.stop()
 
     asyncio.run(_test())
-    print("PASS: LLM BatchedEngine\n")
+    print("PASS: LLM VLMEngine\n")
     return True
 
 
@@ -429,7 +429,7 @@ def main():
         # immediately after the 30B VLM. Put the 30B VLM LAST so nothing follows
         # it; Z-Image now runs after the light ASR on a clean GPU.
         "llm": ("LLM (mlx-lm BatchGenerator)", test_llm),
-        "llm_engine": ("LLM (BatchedEngine)", test_llm_engine),
+        "llm_engine": ("LLM (VLMEngine)", test_llm_engine),
         "tts": ("TTS (mlx-audio)", test_tts),
         "asr": ("ASR (mlx-audio)", test_asr),
         "image": ("Image (Z-Image engine)", test_image),
