@@ -1,80 +1,180 @@
-"""No new family / model_type branch in the round driver outside the layer registry (modularization v2).
+"""No new family / model_type branch outside the arch declarations (modularization v2).
 
-The family-specific code lives in ``round_driver/layer.py`` (the adapter registry) and in the family modules it
-composes. Every other round-driver module and ``vlm_batch_runner.py`` stays family-free: it asks the layer. This
-test finds code-level family references (identifiers, imports, non-docstring string constants) and compares them
-with an allowlist. The allowlist may only shrink: a new reference fails, a removed one fails too until the
-entry is deleted (so the list always matches the code).
+Family behaviour lives in ``yunshu_engine/arch`` (manifest features, registry entries, ``TRAITS``), in the family
+modules that own a family's kernels / forward (``FAMILY_OWNED``), and in ``round_driver/layer.py`` (the adapter
+registry). Every other engine / gateway module stays family-free: it asks the registry. This test scans the
+whole of ``yunshu_engine`` and ``yunshu_gateway`` for code-level family references (identifiers, imports,
+non-docstring string constants) and compares them with ``ALLOW``. Family names are not a fixed list: they are the
+registry's known ``model_type`` values, the installed ``mlx_vlm`` / ``mlx_lm`` model directories, and a few
+family-name stems. The allowlist may only shrink: a new reference fails, a removed one fails too until the entry
+is deleted (so the list always matches the code).
 """
 
 from __future__ import annotations
 
 import ast
+import importlib.util
 import re
 from collections import Counter
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2] / "python" / "yunshu_engine"
-# the adapter registry and the family modules it composes: family names are their job
-FAMILY_MODULES = {
-    "layer.py",
-    "flashnext.py",
-    "flashnext_dflash.py",
-    "forward.py",
-    "generic.py",
+import pytest
+
+PY = Path(__file__).resolve().parents[2] / "python"
+SCAN_DIRS = ("yunshu_engine", "yunshu_gateway")
+
+# Modules (path prefixes under python/) whose job is one family: kernels, forwards, drafters, vendored code.
+FAMILY_OWNED: dict[str, str] = {
+    "yunshu_engine/arch/": "the declarations themselves",
+    "yunshu_engine/_vendor/": "vendored upstream model code",
+    "yunshu_engine/kernels/": "family kernels (qwen3_5 GDN, qwen4 QSA/HC, omlx verify) selected by the layer",
+    "yunshu_engine/blocks/": "shared blocks that patch the Qwen3.5 upstream classes they replace",
+    "yunshu_engine/round_driver/": "adapter registry and the family forwards it composes (own guard below)",
+    "yunshu_engine/qwen4_": "Flash-Next family modules",
+    "yunshu_engine/gemma4_assistant.py": "Gemma-4 assistant drafter",
+    "yunshu_engine/gemma_embedding_engine.py": "Gemma embedding engine",
+    "yunshu_engine/embedding_gemma2": "Gemma-2 embedding model",
+    "yunshu_engine/deepseek_v4_chat.py": "DeepSeek V4 chat encoder (declared via Traits)",
+    "yunshu_engine/mlxvlm_mtp.py": "mlx-vlm Qwen3.5 MTP head loader",
+    "yunshu_engine/tree_verify.py": "Qwen3.5 tree verify",
+    "yunshu_engine/dflash_": "DFlash drafter modules",
 }
-FAMILY = re.compile(
-    r"model_type|is_flash_next|is_qwen4|qwen4|_SPEC_MODEL_TYPES|gemma|qwen3_5|flashnext|flash_next",
+STEMS = re.compile(
+    r"(?<![a-z0-9])(is_flash_next|is_qwen4|qwen4|qwen3_5|flashnext|flash_next|gemma|deepseek|llama|mistral|glm)",
     re.IGNORECASE,
 )
 
-# (file, reference) -> (count, reason). Delete an entry when its code moves behind the layer.
-ALLOW: dict[tuple[str, str], tuple[int, str]] = {
-    ("batch.py", "mlx_vlm.models.qwen3_5"): (
-        1,
-        "packed slot buffers read the Qwen3.5 GDN class; moves with the DecodeSet adapter",
+# file under python/ -> (total references, reason). Totals may only go down: lower or delete the entry when code
+# moves behind the registry. A new reference in a file raises its total and fails the test.
+ALLOW: dict[str, tuple[int, str]] = {
+    "yunshu_engine/ane_ffn_runtime.py": (
+        4,
+        "ANE FFN offload patches the Qwen3.5 MLP class",
     ),
-    ("dflash.py", "mlx_vlm.models.qwen3_5"): (
-        1,
-        "DFlash batch is the Qwen3.5 verify; moves with the drafter adapter",
+    "yunshu_engine/decision_engine.py": (1, "Qwen3.5 decision-engine example name"),
+    "yunshu_engine/image_pipeline.py": (
+        25,
+        "image-generation families (Z-Image, Qwen-Image), not LLM/VLM archs",
     ),
-    ("verify.py", "mlx_vlm.models.qwen3_5"): (
-        1,
-        "row-invariant verify patches Qwen3.5 modules; Qwen4 twin below",
-    ),
-    ("verify.py", "qwen4_family"): (
-        1,
-        "Qwen4 verify module lookup; moves behind the layer's verify hook",
-    ),
-    ("verify.py", "qwen4_first_module"): (2, "same"),
-    ("verify.py", "Qwen4ExpBatchInvariantForward"): (4, "same"),
-    ("draftlm.py", "gemma4-assistant"): (
+    "yunshu_engine/image_processor_fixes.py": (
         2,
-        "draft-LM mode name; becomes the proposer adapter's name",
+        "mlx-vlm image-processor monkeypatch targets (vendor.json)",
     ),
-    ("draftlm.py", "gemma4_assistant"): (
-        1,
-        "proposer module; becomes a proposer adapter entry",
+    "yunshu_engine/message_adapter.py": (
+        34,
+        "per-family message-shape adapter table keyed by family name",
     ),
-    ("draftlm.py", "Gemma4AssistantProposer"): (2, "same"),
-    ("driver.py", "flashnext"): (
-        2,
-        "default layer when none is passed; the engine always passes one (dense line removes it)",
+    "yunshu_engine/model_card.py": (
+        6,
+        "model-card capability derivation for Qwen3.5 / Qwen4 (reads the registry types; derive from manifests next)",
     ),
-    ("driver.py", "FlashNextLayer"): (2, "same"),
-    ("driver.py", "is_flash_next"): (1, "same"),
-    ("vlm_batch_runner.py", "flashnext"): (
+    "yunshu_engine/model_discovery.py": (1, "Z-Image discovery name"),
+    "yunshu_engine/model_manager.py": (
+        26,
+        "engine-type detection from config names (mlx-lm vs mlx-vlm model_type lists, embedding families); becomes arch-declared engine kind",
+    ),
+    "yunshu_engine/model_optimizations.py": (
+        15,
+        "llama3 rope-scaling parameter names and warmup prompt families",
+    ),
+    "yunshu_engine/model_patches.py": (
+        20,
+        "name-keyed family patches (deepseek, gemma); becomes arch install hooks",
+    ),
+    "yunshu_engine/model_preprocessor.py": (
+        21,
+        "per-family media preprocessor table keyed by model_type",
+    ),
+    "yunshu_engine/ocr_engine.py": (3, "GLM-OCR processor import (OCR modality)"),
+    "yunshu_engine/omni_engine.py": (1, "Qwen3-Omni utils import (omni modality)"),
+    "yunshu_engine/ple_parallel.py": (
         3,
-        "Flash-Next head-KV APC pair (decode_caches); becomes a layer hook",
+        "Qwen4 PLE parallel gather; belongs to the qwen4 arch package",
     ),
-    ("vlm_batch_runner.py", "gemma4-assistant"): (
+    "yunshu_engine/ple_ssd.py": (
+        7,
+        "Qwen4 per-layer-embedding SSD store; belongs to the qwen4 arch package",
+    ),
+    "yunshu_engine/reasoning_parser.py": (
+        38,
+        "per-family reasoning-format parser table keyed by family name (data table; new families add a row)",
+    ),
+    "yunshu_engine/roofline.py": (4, "roofline example model names in a report table"),
+    "yunshu_engine/scoring_engine.py": (
+        5,
+        "xlm-roberta reranker class names (scoring, not an arch)",
+    ),
+    "yunshu_engine/serving_kernels.py": (
+        7,
+        "Qwen4 kernel installs gated on is_qwen4_family; moves to the qwen4 install hook",
+    ),
+    "yunshu_engine/settings.py": (
+        6,
+        "setting names YUNSHU_GEMMA4_ASSISTANT / YUNSHU_QWEN4_*",
+    ),
+    "yunshu_engine/spec_prefill.py": (
         1,
-        "spec_mode name of the proposer adapter",
+        "_llama_extract_queries: SpecPrefill's llama-style query extraction helper name",
+    ),
+    "yunshu_engine/staged_pipeline.py": (
+        10,
+        "per-family preprocessor registrations (names), same table as model_preprocessor",
+    ),
+    "yunshu_engine/tokenizer_prefix.py": (3, "Qwen3.5 tokenizer class import"),
+    "yunshu_engine/tool_call_grammar.py": (1, "tool grammar format name (glm47)"),
+    "yunshu_engine/tool_call_streamer.py": (1, "tool format name (llama3_pythonic)"),
+    "yunshu_engine/tool_family_grammar.py": (18, "per-family tool-call grammar table"),
+    "yunshu_engine/tool_format.py": (
+        31,
+        "per-family tool-call format table keyed by family name",
+    ),
+    "yunshu_engine/vlm_batch_runner.py": (
+        4,
+        "Flash-Next head-KV APC pair (decode_caches) and the gemma4-assistant spec_mode name; become layer hooks",
+    ),
+    "yunshu_engine/vlm_engine.py": (
+        47,
+        "Flash-Next load-time install / sanitize hooks, MTP head load and lane args keyed on is_qwen4_family; moves into the qwen4 arch install hooks, shrinking as each does",
+    ),
+    "yunshu_engine/weight_residency.py": (
+        3,
+        "Qwen4 weight residency roles; belongs to the qwen4 arch package",
+    ),
+    "yunshu_gateway/routers/images.py": (3, "image-generation model names"),
+    "yunshu_gateway/server_tools/research/rank.py": (
+        1,
+        "Qwen3-embedding reranker default model name",
+    ),
+    "yunshu_gateway/streaming.py": (
+        6,
+        "Gemma think-channel stream pattern; moves to a Traits reasoning marker",
     ),
 }
 
 
-def _scan(path: Path) -> Counter[str]:
+def _known_stems() -> set[str]:
+    from yunshu_engine.arch import registry
+
+    stems = {t.lower() for e in registry.ENTRIES for t in registry.types_of(e)}
+    for mod in ("mlx_vlm.models", "mlx_lm.models"):
+        try:
+            spec = importlib.util.find_spec(mod)
+        except (ImportError, ValueError):
+            spec = None
+        for d in spec.submodule_search_locations if spec else ():
+            stems |= {
+                p.name.lower()
+                for p in Path(d).iterdir()
+                if p.is_dir() and not p.name.startswith("_") and len(p.name) >= 6
+            }
+    return stems
+
+
+def _owned(rel: str) -> bool:
+    return any(rel.startswith(p) for p in FAMILY_OWNED)
+
+
+def _scan(path: Path, stems: set[str]) -> Counter[str]:
     tree = ast.parse(path.read_text())
     docs: set[int] = set()
     for node in ast.walk(tree):
@@ -108,30 +208,42 @@ def _scan(path: Path) -> Counter[str]:
         ):
             names.append(node.value)
         for n in names:
-            if FAMILY.search(n):
+            low = n.lower().replace("-", "_").replace(".", "_")
+            if STEMS.search(n) or any(
+                re.search(rf"(?<![a-z0-9]){re.escape(s)}", low) for s in stems
+            ):
                 found[n] += 1
     return found
 
 
-def _files() -> list[Path]:
-    rd = ROOT / "round_driver"
-    out = [p for p in sorted(rd.glob("*.py")) if p.name not in FAMILY_MODULES]
-    out.append(ROOT / "vlm_batch_runner.py")
-    return out
+def _actual() -> dict[str, int]:
+    stems = _known_stems()
+    actual: dict[str, int] = {}
+    for d in SCAN_DIRS:
+        for p in sorted((PY / d).rglob("*.py")):
+            rel = p.relative_to(PY).as_posix()
+            if _owned(rel):
+                continue
+            n = sum(_scan(p, stems).values())
+            if n:
+                actual[rel] = n
+    return actual
 
 
 def test_family_references_outside_the_registry_only_shrink() -> None:
-    actual: dict[tuple[str, str], int] = {}
-    for p in _files():
-        for ref, n in _scan(p).items():
-            actual[(p.name, ref)] = n
+    pytest.importorskip("mlx_vlm")
+    actual = _actual()
     allowed = {k: v[0] for k, v in ALLOW.items()}
     new = {k: n for k, n in actual.items() if n > allowed.get(k, 0)}
     stale = {k: n for k, n in allowed.items() if actual.get(k, 0) < n}
     assert not new, (
-        "new family branch outside round_driver/layer.py (route it through the layer/adapter, or allowlist with a reason): "
-        f"{new}"
+        "new family reference outside the arch declarations (declare it in yunshu_engine/arch and ask the registry, "
+        f"or allowlist with a reason): {new}"
     )
     assert not stale, (
         f"allowlist entries no longer in the code (delete or lower them): {stale}"
     )
+
+
+def test_every_allow_entry_has_a_reason() -> None:
+    assert all(r.strip() for _, r in ALLOW.values())

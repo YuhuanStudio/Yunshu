@@ -3,22 +3,26 @@
 Entries name a package; it is imported only when asked for (``load``). ``resolve`` is a pure table lookup with
 the alias rules: the exact ``model_type``, a ``(model_type, architecture)`` pair, a ``_text`` suffix. A model
 type no entry claims resolves to ``None`` (the caller falls back to the structural probe / generic).
-Not wired into the engine yet.
 """
 
 from __future__ import annotations
 
+import functools
 import importlib
+from collections.abc import Callable
 from dataclasses import dataclass
 from types import ModuleType
 
-from ..qwen4_family import QWEN4_MODEL_TYPES
+from .. import qwen4_family
+from .manifest import Feature, Traits
 
 
 @dataclass(frozen=True)
 class ArchEntry:
     name: str  # arch package name under yunshu_engine.arch
-    model_types: tuple[str, ...] = ()  # config model_type strings this arch serves
+    model_types: (
+        tuple[str, ...] | Callable[[], tuple[str, ...]]
+    ) = ()  # model_types this arch serves (live)
     pairs: tuple[tuple[str, str], ...] = ()  # (model_type, architectures[0]) overrides
 
 
@@ -26,11 +30,16 @@ class ArchEntry:
 # checkpoint aliases for (glm5_next), which it runs through its own upstream forward.
 ENTRIES: tuple[ArchEntry, ...] = (
     ArchEntry("qwen35", ("qwen3_5", "qwen3_6", "qwen3_5_moe")),
-    ArchEntry("qwen4", QWEN4_MODEL_TYPES),
+    ArchEntry("qwen4", lambda: qwen4_family.QWEN4_MODEL_TYPES),
     ArchEntry("generic", ("glm5_next",)),
     ArchEntry("dense"),  # chosen structurally (dense.supports), claims no model_type
 )
 FALLBACK = "generic"
+
+
+def types_of(e: ArchEntry) -> tuple[str, ...]:
+    """The entry's model_types (a callable entry is read live, so a renamed release takes effect)."""
+    return e.model_types() if callable(e.model_types) else e.model_types
 
 
 def resolve(model_type: str | None, architecture: str | None = None) -> str | None:
@@ -41,7 +50,7 @@ def resolve(model_type: str | None, architecture: str | None = None) -> str | No
             return e.name
     for cand in (mt, mt.removesuffix("_text")):
         for e in ENTRIES:
-            if cand and cand in e.model_types:
+            if cand and cand in types_of(e):
                 return e.name
     return None
 
@@ -67,3 +76,57 @@ def declaration(attr: str, model_type: str | None) -> object | None:
         return None
     table = getattr(load(name), attr, {})
     return table.get(mt) or table.get(mt.removesuffix("_text"))
+
+
+def serves_exact(model_type: object) -> str | None:
+    """Arch whose ``model_types`` list holds this top-level ``model_type`` exactly (no ``_text`` fold)."""
+    if not isinstance(model_type, str):
+        return None
+    for e in ENTRIES:
+        if model_type in types_of(e):
+            return e.name
+    return None
+
+
+def is_spec_model_type(model_type: object) -> bool:
+    """True when the arch serving this top-level ``model_type`` declares a speculative drafter (MTP / DFlash)
+    in its manifest: the checkpoints whose draft, verify and batch-invariant kernels are validated."""
+    name = serves_exact(model_type)
+    if name is None:
+        return False
+    m = load(name).MANIFEST
+    return m[Feature.SPEC_MTP].supported or m[Feature.SPEC_DFLASH].supported
+
+
+@functools.lru_cache(maxsize=1)
+def _trait_tables() -> tuple[dict[str, Traits], ...]:
+    return tuple(getattr(load(e.name), "TRAITS", {}) for e in ENTRIES)
+
+
+def traits(model_type: object, model_name: str = "") -> Traits:
+    """Declared ``Traits`` of a config ``model_type`` (longest declared prefix wins) or, failing that, of a model
+    name hint; the all-default ``Traits()`` when no arch declares any."""
+    mt = str(model_type or "").lower()
+    name = model_name.lower()
+    best: tuple[int, Traits] | None = None
+    for table in _trait_tables():
+        for key, t in table.items():
+            if mt.startswith(key) and (best is None or len(key) > best[0]):
+                best = (len(key), t)
+    if best is not None:
+        return best[1]
+    for table in _trait_tables():
+        for t in table.values():
+            if name and any(h in name for h in t.name_hints):
+                return t
+    return Traits()
+
+
+def collect(func_name: str) -> list:
+    """Results of every arch package's ``func_name()`` hook (arch packages without the hook add nothing)."""
+    out: list = []
+    for e in ENTRIES:
+        f = getattr(load(e.name), func_name, None)
+        if f is not None:
+            out.extend(f())
+    return out

@@ -33,6 +33,7 @@ import contextvars
 import functools
 import gc
 import hashlib
+import importlib
 import json
 import logging
 import os
@@ -47,6 +48,7 @@ from typing import Any, cast
 import mlx.core as mx
 
 from . import gc_policy, netguard, next_turn, settings
+from .arch import registry
 from .memory_admission import (
     MemoryAdmissionError,
     memory_limit_error,
@@ -54,7 +56,7 @@ from .memory_admission import (
 )
 from .moe_pack import tensor_quantization_override, unsupported_pack_reason
 from .paths import private_media_dir
-from .qwen4_family import is_qwen4_exact_type, is_qwen4_family
+from .qwen4_family import is_qwen4_family
 from .request import RequestOutput
 from .special_tokens import neutralize_special_text
 from .types import EngineConfig
@@ -218,23 +220,6 @@ def _VALIDATE_LOCAL_PATH(path: str) -> str:
             f"Set YUNSHU_ALLOW_LOCAL_FILES=1 to bypass (NOT recommended when the API is reachable by anyone but the owner)."
         ) from e
     return str(resolved)
-
-
-# Models that only support a single image input
-SINGLE_IMAGE_ONLY_MODELS = frozenset(
-    {
-        "glm_ocr",
-        "phi3_v",
-        "phi3.5_v",
-        "florence2",
-        "moondream1",
-        "moondream2",
-        "minicpmv",
-        "minicpmv2",
-        "llava_llama3",
-        "paligemma",
-    }
-)
 
 
 def _completion_count(stats) -> int:
@@ -1119,11 +1104,12 @@ class VLMEngine:
             except Exception as e:
                 logger.warning(f"Could not load VLM processor: {e}")
 
-        if self._config.get("model_type") == "deepseek_v4":
-            from .deepseek_v4_chat import install
+        _enc = registry.traits(self._config.get("model_type")).chat_encoder
+        if _enc:
+            install = importlib.import_module(f".{_enc}", __package__).install
 
             if install(self._tokenizer, self._processor):
-                logger.info("DeepSeek V4: installed official 0731 chat encoder")
+                logger.info(f"{_enc}: installed the family's chat encoder")
 
         # Large VLMs (e.g. 30B-MoE) GPU-hang under sustained load unless the MLX
         # buffer pool is released between requests. Use the on-disk weight size
@@ -2380,15 +2366,10 @@ class VLMEngine:
 
     # ── Round-driver generation path (APC + MTP + sampling + constraints) ──
 
-    # Checkpoints whose speculative decoding (MTP / DFlash draft, verify and
-    # batch-invariant kernels) is validated. Every family uses the runner.
-    # The Qwen4 family comes from the qwen4_family registry (see is_spec_model_type).
-    _SPEC_MODEL_TYPES = ("qwen3_5", "qwen3_6", "qwen3_5_moe")
-
     @classmethod
     def is_spec_model_type(cls, model_type: object) -> bool:
-        """True for a top-level config model_type that runs speculative decoding."""
-        return model_type in cls._SPEC_MODEL_TYPES or is_qwen4_exact_type(model_type)
+        """True for a top-level config model_type whose arch manifest declares a speculative drafter."""
+        return registry.is_spec_model_type(model_type)
 
     def _memory_total_bytes(self) -> int:
         from .apc_manager import total_memory_bytes
@@ -2805,7 +2786,7 @@ class VLMEngine:
         APC (prefix cache, ``YUNSHU_VLM_APC_MEMORY_GB``; 0 disables it) for every
         family whose cache has no sliding window. Speculative decoding
         (checkpoint MTP head, or ``YUNSHU_VLM_DRAFT``) and its verify kernels are
-        Qwen3.5-family only (``_SPEC_MODEL_TYPES``); ``YUNSHU_MTP=0`` disables the
+        Qwen3.5-family only (an arch manifest with SPEC_MTP / SPEC_DFLASH); ``YUNSHU_MTP=0`` disables the
         MTP draft.
         """
         from .kernels import nax_prefill
@@ -3273,8 +3254,9 @@ class VLMEngine:
         assistant = settings.get("YUNSHU_GEMMA4_ASSISTANT")
         if not (draft or assistant):
             return None
-        if assistant and not str(self._config.get("model_type", "")).startswith(
-            "gemma4"
+        if (
+            assistant
+            and not registry.traits(self._config.get("model_type")).draft_assistant
         ):
             logger.warning("YUNSHU_GEMMA4_ASSISTANT ignored: the model is not Gemma-4")
             assistant = None
@@ -3763,10 +3745,8 @@ class VLMEngine:
             return self._model_default_thinking
         if constrained:
             return False
-        model_type = str(self._config.get("model_type", "")).lower()
-        if model_type.startswith("gemma4") or "gemma-4" in self.model_name.lower():
-            return False
-        return None
+        t = registry.traits(self._config.get("model_type"), self.model_name)
+        return t.thinking_default
 
     def _track_pipeline(self, kwargs, messages, image_paths, audio_paths) -> None:
         try:
@@ -4212,7 +4192,7 @@ class VLMEngine:
                 count.  This must match the actual number of image paths passed
                 to the model (after single-image truncation).  Without this,
                 the template would contain more image placeholders than actual
-                images, causing a mismatch for SINGLE_IMAGE_ONLY_MODELS.
+                images, causing a mismatch for the arch single_image_only_types.
         """
         # VIDEO : _extract_video_frames appends each video's frames to
         # image_paths and the caller passes max_images=len(image_paths). But this
@@ -4450,7 +4430,7 @@ class VLMEngine:
         try:
             from yunshu_engine.message_adapter import adapt_messages
 
-            if self._config.get("model_type") != "deepseek_v4":
+            if registry.traits(self._config.get("model_type")).adapt_messages:
                 messages = adapt_messages(messages, self.model_name)
         except Exception:
             logger.debug("VLM message adapter failed", exc_info=True)
@@ -4633,7 +4613,7 @@ class VLMEngine:
         Args:
             max_images: Limits image placeholders in the template to match the
                 actual number of image paths that will be passed to the model.
-                Critical for SINGLE_IMAGE_ONLY_MODELS where _extract_images()
+                Critical for the arch single_image_only_types where _extract_images()
                 truncates to 1 image but messages may contain multiple image_url
                 entries.
         """
@@ -4805,7 +4785,7 @@ class VLMEngine:
         # Validate: some models only support single image input
         if len(paths) > 1 and self._config:
             model_type = self._config.get("model_type", "")
-            if model_type in SINGLE_IMAGE_ONLY_MODELS:
+            if model_type in registry.collect("single_image_only_types"):
                 logger.warning(
                     f"Model type '{model_type}' only supports single image, "
                     f"got {len(paths)} — using first image only"

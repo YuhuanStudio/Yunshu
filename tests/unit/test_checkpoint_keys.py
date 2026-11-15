@@ -164,7 +164,7 @@ def test_checkpoint_keys_has_no_model_type_literals():
         and isinstance(node.body[0], ast.Expr)
         and isinstance(node.body[0].value, ast.Constant)
     }
-    known = {t for e in registry.ENTRIES for t in e.model_types}
+    known = {t for e in registry.ENTRIES for t in registry.types_of(e)}
     known |= {mt for e in registry.ENTRIES for mt, _ in e.pairs}
     for node in ast.walk(tree):
         if (

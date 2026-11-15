@@ -26,6 +26,7 @@ MANIFEST: dict[F, Support] = {
 }
 
 from ..manifest import Block as B
+from ..manifest import Traits
 
 _NONE = "the generic layer runs the model's own upstream forward per row"
 
@@ -53,3 +54,29 @@ CHECKPOINT_ALIASES: dict[str, CheckpointAliases] = {
 PREFILL_ONLY_CACHES: dict[str, PrefillOnlyCaches] = {
     "glm5_next": PrefillOnlyCaches(slots=(-1,)),
 }
+
+# Families that run the generic layer but differ by declared data (prefix match on the config model_type).
+TRAITS: dict[str, Traits] = {
+    # DeepSeek V4: the official 0731 chat encoder replaces the template and owns message shaping
+    "deepseek_v4": Traits(chat_encoder="deepseek_v4_chat", adapt_messages=False),
+    # Gemma 4: thinking off unless asked (its template opens a thought channel otherwise); assistant drafter
+    "gemma4": Traits(
+        thinking_default=False, name_hints=("gemma-4",), draft_assistant=True
+    ),
+}
+
+
+def single_image_only_types() -> tuple[str, ...]:
+    """Config model_types whose processor takes one image per request (exact match)."""
+    return (
+        "glm_ocr",
+        "phi3_v",
+        "phi3.5_v",
+        "florence2",
+        "moondream1",
+        "moondream2",
+        "minicpmv",
+        "minicpmv2",
+        "llava_llama3",
+        "paligemma",
+    )

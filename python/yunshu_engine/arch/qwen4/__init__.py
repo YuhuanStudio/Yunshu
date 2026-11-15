@@ -41,3 +41,15 @@ BLOCKS: dict[B, Support] = {
     B.ROUTED_MOE: yes("fused router + experts"),
     B.GDN_ROWS: no("own chunked GDN (kernels/qwen4_gdn.py)"),
 }
+
+
+def defer_cache_types() -> tuple[type, ...]:
+    """Cache classes whose APC checkpoints are captured lazily: every Qwen4-family language module's
+    ``QSAKVCache`` (K/V plus the QSA indexer keys, positions and block summaries)."""
+    from ...qwen4_family import qwen4_model_modules
+
+    return tuple(
+        m.QSAKVCache
+        for m in qwen4_model_modules("language")
+        if hasattr(m, "QSAKVCache")
+    )
