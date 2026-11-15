@@ -283,6 +283,11 @@ xfail_strict = true
 addopts = [
     "-ra",
     "--tb=short",
+    # default per-test cap: unit tests run in well under a second, so 300 s only fires on a hang. thread
+    # (not signal) because a hang inside native MLX/Metal code never returns to the Python signal handler.
+    "--timeout=300",
+    "--timeout-method=thread",
+    "--durations=25",
     "--ignore=tests/integration",
 ]
 markers = [

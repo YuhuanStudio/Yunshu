@@ -2,7 +2,8 @@
 # Run a command on the helper Mac (the user's M3 Max) against this checkout's exact tree, so small-model
 # correctness checks and unit suites do not wait behind 27B timing jobs in the M5's GPU queue.
 #
-#   scripts/dev/m3run [--model PATH]... [--no-lock] [--committed] -- CMD ARGS...
+#   scripts/dev/m3run [--model PATH]... [--no-lock] [--committed] [--stall-min M] -- CMD ARGS...
+#   scripts/dev/m3run --status
 #
 # The current tree (HEAD plus uncommitted tracked changes) is pushed to the helper's Yunshu checkout and checked
 # out in a detached worktree under .m3-wt/<name>; CMD runs there with that checkout's .venv first on PATH (use
@@ -10,6 +11,9 @@
 # M3_MODELS pointing at the synced small models. --model rsyncs a model directory once (kept for later runs);
 # a model path in CMD must use $M3_MODELS/<basename>. Runs are serialized with a lock unless --no-lock (CPU-only).
 # --committed ships HEAD only (no uncommitted tracked edits); use it for reproducible runs such as m3sweep's.
+# Stall guard: once the job starts, if it prints nothing for M minutes (default 15, --stall-min 0 disables) the
+# guard kills that job's process tree on the helper by pid (never pkill) and exits 124. Pure logic lives in
+# scripts/dev/m3run_guard.py. --status prints the lock holder (pid, elapsed, worktree, command) and the queue.
 # Never for timing claims (no Neural Accelerators) and only for small models (36 GB machine).
 # The helper is the user's personal laptop: nothing is written outside its Yunshu checkout.
 set -euo pipefail
@@ -17,17 +21,43 @@ HOST=${M3_HOST:-yuhuan@192.168.50.55}
 KEY=${M3_KEY:-$HOME/.ssh/yunshu_m3}
 REPO=${M3_REPO:-/Users/yuhuan/Documents/YuhuanStudio/Yunshu}
 SSH=(ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=10 "$HOST")
-models=() lock=1 committed=0
+guard="$(dirname "$0")/m3run_guard.py"
+models=() lock=1 committed=0 stall=15 status=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --model) models+=("$2"); shift 2 ;;
     --no-lock) lock=0; shift ;;
     --committed) committed=1; shift ;;
+    --stall-min) stall=$2; shift 2 ;;
+    --status) status=1; shift ;;
     --) shift; break ;;
     *) echo "m3run: unknown option $1 (put the command after --)" >&2; exit 2 ;;
   esac
 done
-[ $# -gt 0 ] || { echo "usage: m3run [--model PATH]... [--no-lock] [--committed] -- CMD ARGS..." >&2; exit 2; }
+
+q() { printf '%q ' "$@"; }
+q1() { printf '%q' "$1"; }
+
+if [ $status = 1 ]; then
+  statusscript=$(cat <<EOF
+cd $(q1 "$REPO") || exit 1
+echo "now=\$(date +%s)"
+for f in .m3-home/m3run-jobs/*; do
+  [ -f "\$f" ] || continue
+  echo "## \$(basename "\$f")"
+  cat "\$f"
+  p=\$(sed -n 's/^pid=//p' "\$f" | head -n 1)
+  if [ -n "\$p" ] && [ "\$p" -eq "\$p" ] 2>/dev/null; then
+    if kill -0 "\$p" 2>/dev/null; then echo alive=1; else echo alive=0; fi
+  fi
+done
+EOF
+)
+  "${SSH[@]}" "/bin/bash -c $(q "$statusscript")" | python3 "$guard" status
+  exit 0
+fi
+
+[ $# -gt 0 ] || { echo "usage: m3run [--model PATH]... [--no-lock] [--committed] [--stall-min M] -- CMD ARGS..." >&2; exit 2; }
 
 top=$(git rev-parse --show-toplevel)
 name=$(basename "$top")
@@ -42,14 +72,23 @@ for m in "${models[@]+"${models[@]}"}"; do
   rsync -a --delete -e "ssh -i $KEY -o BatchMode=yes" "$m/" "$HOST:$REPO/.m3-home/models/$(basename "$m")/"
 done
 
-q() { printf '%q ' "$@"; }
-q1() { printf '%q' "$1"; }
+# one record per job under .m3-home/m3run-jobs: queued (pid = this remote shell), then running (pid = run shell)
+job="$(date +%s)-$$-$RANDOM"
+recq=$(q1 "$REPO/.m3-home/m3run-jobs/$job")
+wtq=$(q1 "$REPO/.m3-wt/$name")
+cmdq=$(q1 "$(q "$@")")
 remote=$(cat <<EOF
 set -e
 cd $(q1 "$REPO")
 grep -qx '.m3-wt/' .git/info/exclude || printf '.m3-wt/\n' >> .git/info/exclude
-mkdir -p .m3-home/models .m3-home/tmp .uv-cache .m3-wt
+mkdir -p .m3-home/models .m3-home/tmp .uv-cache .m3-wt .m3-home/m3run-jobs
+export M3RUN_REC=$recq
+printf 'id=%s\nstate=queued\nlock=%s\npid=%s\nqueued=%s\nwt=%s\ncmd=%s\n' $job $lock "\$\$" "\$(date +%s)" $wtq $cmdq > "\$M3RUN_REC"
+trap 'rm -f -- "\$M3RUN_REC"' EXIT
 run() {
+  printf 'id=%s\nstate=running\nlock=%s\npid=%s\nstarted=%s\nwt=%s\ncmd=%s\n' $job $lock "\$\$" "\$(date +%s)" $wtq $cmdq > "\$M3RUN_REC"
+  trap 'rm -f -- "\$M3RUN_REC"' EXIT
+  echo "m3run: running (job $job)" >&2
   wt=.m3-wt/$(q1 "$name")
   if [ -d "\$wt" ]; then git -C "\$wt" checkout -q --detach -f $sha; git -C "\$wt" clean -qfdx
   else git worktree add -q --detach "\$wt" $sha; fi
@@ -60,7 +99,7 @@ run() {
   fi
   cd "\$wt"
   export HOME=$(q1 "$REPO")/.m3-home UV_CACHE_DIR=$(q1 "$REPO")/.uv-cache TMPDIR=$(q1 "$REPO")/.m3-home/tmp M3_MODELS=$(q1 "$REPO")/.m3-home/models
-  export GPUQ_DEVICE=m3
+  export GPUQ_DEVICE=m3 PYTHONUNBUFFERED=1
   export PATH=$(q1 "$REPO")/.venv/bin:\$PATH PYTHONPATH=\$PWD/python
   $(q "$@")
 }
@@ -72,4 +111,17 @@ else
 fi
 EOF
 )
-exec "${SSH[@]}" "/bin/bash -c $(q "$remote")"
+killscript=$(cat <<EOF
+rec=$recq
+pid=\$(sed -n 's/^pid=//p' "\$rec" 2>/dev/null | head -n 1)
+if [ -z "\$pid" ] || ! [ "\$pid" -eq "\$pid" ] 2>/dev/null; then echo "m3run: no live pid recorded for job $job" >&2; exit 0; fi
+collect() { echo "\$1"; for c in \$(pgrep -P "\$1" 2>/dev/null); do collect "\$c"; done; }
+pids=\$(collect "\$pid")
+kill -TERM \$pids 2>/dev/null || true
+sleep 5
+kill -KILL \$pids 2>/dev/null || true
+EOF
+)
+"${SSH[@]}" "/bin/bash -c $(q "$remote")" 2>&1 \
+  | python3 "$guard" watch --stall-min "$stall" --arm "m3run: running" -- \
+      "${SSH[@]}" "/bin/bash -c $(q "$killscript")"

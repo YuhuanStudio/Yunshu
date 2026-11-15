@@ -318,6 +318,7 @@ def _yunshu_loggers_inherit_levels():
 # stub -> audit); fullcmp_quick = every other fullcmp / tfbench unit file, the fast regression subset
 # (`pytest -m fullcmp_quick`, under 2 minutes).
 _FULLCMP_QUICK_FILES = ("test_fullcmp_", "test_tfbench_fullcmp")
+_FULLCMP_E2E_TIMEOUT_S = 3600  # the longest documented chain is 30 min
 
 
 # Tests that validate the REAL full-comparison run (census.json, pin files, manifest, installed
@@ -406,6 +407,8 @@ def pytest_collection_modifyitems(config, items):
         is_e2e = name.startswith("test_fullcmp_e2e")
         if is_e2e:
             item.add_marker(pytest.mark.fullcmp_e2e)
+            # one chain runs 11-30 min; the default per-test cap would kill it
+            item.add_marker(pytest.mark.timeout(_FULLCMP_E2E_TIMEOUT_S))
         else:
             item.add_marker(pytest.mark.fullcmp_quick)
         base = f"{name}::{item.originalname}"

@@ -27,6 +27,7 @@ MODEL = Path(os.environ.get("YUNSHU_PARITY_MODEL", "")).expanduser()
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.slow,
+    pytest.mark.timeout(3600),  # real 27B-class checkpoint load plus parity decode
     pytest.mark.skipif(not mx.metal.is_available(), reason="needs an Apple GPU"),
     pytest.mark.skipif(
         not (MODEL / "config.json").exists(),
