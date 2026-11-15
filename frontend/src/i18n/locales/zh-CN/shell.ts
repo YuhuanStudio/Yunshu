@@ -127,6 +127,7 @@ const shell: Shape<typeof zh> = {
   "cmd.verb.createKey": "创建密钥…",
   "cmd.verb.logs": "前往日志",
   "page.logs": "日志",
+  "page.qa": "质量验证",
   "page.downloads": "下载",
   "page.cache": "缓存",
   "page.docs": "文档",

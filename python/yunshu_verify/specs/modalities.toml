@@ -1,0 +1,71 @@
+# The non-chat engines, one small checkpoint each (embeddings, rerank, speech in and out, OCR). Evidence is wire-level and
+# independent of the engine's own scoring (executors/modality.py). Each cell runs only on a model that declares the trait.
+
+[cell.embeddings_geometry]
+covers = ["route:POST /v1/embeddings", "engine:EMBEDDING"]
+level = "L1"
+kind = "modality"
+target = ["server"]
+requires = ["embedding"]
+est_s = 20
+mode = "embeddings"
+
+[cell.embeddings_scoring]
+covers = ["route:POST /v1/score", "route:POST /v1/classify"]
+level = "L1"
+kind = "modality"
+target = ["server"]
+requires = ["embedding"]
+est_s = 20
+mode = "scoring"
+
+[cell.rerank_relevance_order]
+covers = ["route:POST /v1/rerank", "engine:RERANKER"]
+level = "L1"
+kind = "modality"
+target = ["server"]
+requires = ["rerank"]
+est_s = 20
+mode = "rerank"
+
+[cell.tts_wav_length]
+covers = ["route:POST /v1/audio/speech", "engine:TTS"]
+level = "L1"
+kind = "modality"
+target = ["server"]
+requires = ["tts"]
+est_s = 60
+mode = "tts"
+
+[cell.asr_spoken_words]
+covers = ["route:POST /v1/audio/transcriptions", "engine:ASR"]
+level = "L1"
+kind = "modality"
+target = ["server"]
+requires = ["asr"]
+est_s = 60
+mode = "asr"
+min_overlap = 0.8
+language = "en"
+
+[cell.asr_spoken_chinese]
+covers = ["route:POST /v1/audio/transcriptions"]
+level = "L1"
+kind = "modality"
+target = ["server"]
+requires = ["asr", "multilingual"]
+est_s = 60
+mode = "asr"
+locale = "zh_CN"
+phrase = "你好，这是一段用于测试语音辨识系统的中文语音档案。"
+expect = ["你好", "测试", "语音", "中文", "系统"]
+min_hits = 4
+
+[cell.ocr_drawn_text]
+covers = ["route:POST /v1/ocr", "engine:OCR"]
+level = "L1"
+kind = "modality"
+target = ["server"]
+requires = ["ocr"]
+est_s = 60
+mode = "ocr"

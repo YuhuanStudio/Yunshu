@@ -1209,7 +1209,13 @@ class TieredDiskStore(SpillDiskStore):
             except Exception:
                 ok = False
             if not ok:
-                tier._invalid(e.path, "structure does not match the model")
+                from .apc_manager import check_loaded_cache
+
+                tier._invalid(
+                    e.path,
+                    "structure does not match the model: "
+                    + str(check_loaded_cache.last_reason),
+                )
                 tier.drop(h)
                 return None
         return loaded

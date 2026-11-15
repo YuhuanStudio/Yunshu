@@ -1,0 +1,252 @@
+"""``speed``: TTFT and decode speed measured inside a session, as numbers with their noise and the checks that make them mean something.
+
+A session's prompt-cold request equals a fresh process's first request (the ``cold-ab`` measurement on 27B: TTFT within
+2 %, identical tokens), so these cells run in the one loaded session instead of one process per variant. Rules that keep a
+number honest:
+
+* the first request of every cell is a warm-up and is discarded;
+* a cold request carries a fresh nonce prefix and must report ``cached_tokens == 0``; a warm one repeats a prompt and must
+  report ``cached_tokens > 0`` when the card claims a prefix cache (so a cache that never hits cannot hide in a fast number);
+* the spread of the repeats (half the range over the median) is the noise; above ``max_noise`` the cell adds repeats up to
+  ``max_reps`` and, still noisy, is INCONCLUSIVE, never PASS;
+* a generation that stops before ``min_tokens`` cannot measure a decode rate and fails the cell;
+* the cell is ``timing = true``: a job the queue latched as contended turns its PASS into INCONCLUSIVE.
+
+``mode = "ttft"``: for each size in ``facts`` (a size is a number of reference facts; about 14 tokens each), cold TTFT then
+warm TTFT. ``mode = "decode"``: decode tokens/s of one long generation. ``mode = "concurrent"``: ``n`` streams at once,
+total tokens per second of wall time next to the solo rate.
+
+    [cell.speed_ttft]
+    kind = "speed"
+    mode = "ttft"
+    facts = [60, 240]
+    reps = 3
+    timing = true
+"""
+
+from __future__ import annotations
+
+import concurrent.futures as cf
+import statistics
+import time
+import uuid
+
+from ..spec import Cell
+from . import Ctx, Fail, Outcome, register
+from . import _wire as w
+from .identity import facts
+
+MODES = ("ttft", "decode", "concurrent")
+DEFAULT_NOISE = 0.10
+COUNT_PROMPT = "Count upward from 1, writing each number followed by a space, and keep counting without stopping."
+
+
+def validate(cell: Cell) -> None:
+    p = cell.params
+    if p.get("mode") not in MODES:
+        raise ValueError(f"mode must be one of {MODES}")
+    if not cell.timing:
+        raise ValueError(
+            "a speed cell must be timing = true (a contended job must not pass it)"
+        )
+    if p["mode"] == "ttft" and not (
+        isinstance(p.get("facts"), list)
+        and p["facts"]
+        and all(isinstance(x, int) and x >= 10 for x in p["facts"])
+    ):
+        raise ValueError("ttft needs `facts`: a non-empty list of integers >= 10")
+    if "reps" in p and not (isinstance(p["reps"], int) and 2 <= p["reps"] <= 10):
+        raise ValueError("reps must be an integer between 2 and 10")
+    if p["mode"] == "concurrent" and not (
+        isinstance(p.get("n"), int) and 2 <= p["n"] <= 16
+    ):
+        raise ValueError("concurrent needs n between 2 and 16")
+
+
+def noise(values: list[float]) -> float:
+    """Relative spread: half the range over the median (0 for one sample)."""
+    med = statistics.median(values)
+    return (max(values) - min(values)) / 2 / med if med else 0.0
+
+
+def repeat(fn, reps: int, max_reps: int, max_noise: float, key: str):
+    """Run ``fn`` ``reps`` times (more while noisy, up to ``max_reps``); returns (results, relative noise of ``key``)."""
+    res = [fn() for _ in range(reps)]
+    while noise([r[key] for r in res]) > max_noise and len(res) < max_reps:
+        res.append(fn())
+    return res, noise([r[key] for r in res])
+
+
+def metric(
+    name: str,
+    vals: list[float],
+    unit: str,
+    nz: float,
+    ctx: int | None = None,
+    kind: str = "timing",
+) -> dict:
+    row = {
+        "name": name,
+        "value": round(statistics.median(vals), 4),
+        "unit": unit,
+        "n": len(vals),
+        "noise": round(nz, 4),
+        "kind": kind,
+    }
+    return {**row, "ctx": ctx} if ctx else row
+
+
+def _ttft(cell: Cell, ctx: Ctx) -> Outcome:
+    p = cell.params
+    reps, max_reps, mx_noise = (
+        int(p.get("reps", 3)),
+        int(p.get("max_reps", 5)),
+        float(p.get("max_noise", DEFAULT_NOISE)),
+    )
+    claims = bool(
+        ((w.card(ctx).get("yunshu") or {}).get("prefix_cache") or {}).get("supported")
+    )
+    m, client = ctx.vars["model"], ctx.client
+    metrics, noisy, bad = [], [], []
+    w.timed_stream(
+        client, m, "Say hello in one short sentence.", 8
+    )  # warm-up, discarded
+    for n_facts in p["facts"]:
+        text = facts(n_facts) + "\nQuestion: which ledger volume is on shelf 12?"
+
+        def cold(text=text):
+            return w.timed_stream(
+                client,
+                m,
+                f"[session {uuid.uuid4().hex[:12]}] {text}",
+                int(p.get("max_tokens", 8)),
+            )
+
+        c_res, c_noise = repeat(cold, reps, max_reps, mx_noise, "ttft_s")
+        toks = c_res[0]["prompt_tokens"]
+        if any(r["cached"] for r in c_res):
+            bad.append(
+                f"{n_facts} facts: a nonce-prefixed request reported cached_tokens > 0, so it was not cold"
+            )
+        warm_prompt = f"[session {uuid.uuid4().hex[:12]}] {text}"
+        w.timed_stream(client, m, warm_prompt, 8)  # fills the cache; not measured
+        h_res, h_noise = repeat(
+            lambda wp=warm_prompt: w.timed_stream(
+                client, m, wp, int(p.get("max_tokens", 8))
+            ),
+            reps,
+            max_reps,
+            mx_noise,
+            "ttft_s",
+        )
+        if claims and not all(r["cached"] > 0 for r in h_res):
+            bad.append(
+                f"{n_facts} facts: the card claims a prefix cache but a repeated prompt reported cached_tokens 0"
+            )
+        cold_med, warm_med = (
+            statistics.median(r["ttft_s"] for r in c_res),
+            statistics.median(r["ttft_s"] for r in h_res),
+        )
+        if claims and warm_med >= cold_med:
+            bad.append(
+                f"{n_facts} facts: warm TTFT {warm_med:.3f} s is not below cold TTFT {cold_med:.3f} s"
+            )
+        noisy += [
+            f"{n_facts} facts {k}"
+            for k, nz in (("cold", c_noise), ("warm", h_noise))
+            if nz > mx_noise
+        ]
+        metrics += [metric("ttft_cold_s", [r["ttft_s"] for r in c_res], "s", c_noise, toks),
+                    metric("ttft_warm_s", [r["ttft_s"] for r in h_res], "s", h_noise, toks)]  # fmt: skip
+    return _verdict(bad, noisy, metrics, mx_noise)
+
+
+def _decode(cell: Cell, ctx: Ctx) -> Outcome:
+    p = cell.params
+    reps, max_reps, mx_noise = (
+        int(p.get("reps", 3)),
+        int(p.get("max_reps", 5)),
+        float(p.get("max_noise", DEFAULT_NOISE)),
+    )
+    mx, floor = int(p.get("max_tokens", 160)), int(p.get("min_tokens", 120))
+    m, client = ctx.vars["model"], ctx.client
+    w.timed_stream(client, m, COUNT_PROMPT, 16)  # warm-up, discarded
+
+    def one():
+        r = w.timed_stream(
+            client, m, f"[session {uuid.uuid4().hex[:12]}] {COUNT_PROMPT}", mx
+        )
+        if len(r["tokens"]) < floor:
+            raise Fail(
+                f"the generation stopped after {len(r['tokens'])} tokens (< {floor}): no decode rate can be measured"
+            )
+        if r["decode_tps"] <= 0:
+            raise Fail(
+                "the tokens arrived in one piece: no decode rate can be measured"
+            )
+        return r
+
+    res, nz = repeat(one, reps, max_reps, mx_noise, "decode_tps")
+    return _verdict(
+        [],
+        (["decode"] if nz > mx_noise else []),
+        [metric("decode_tps", [r["decode_tps"] for r in res], "tok/s", nz)],
+        mx_noise,
+    )
+
+
+def _concurrent(cell: Cell, ctx: Ctx) -> Outcome:
+    p = cell.params
+    n, mx, floor = (
+        int(p["n"]),
+        int(p.get("max_tokens", 128)),
+        int(p.get("min_tokens", 96)),
+    )
+    m, client = ctx.vars["model"], ctx.client
+    w.timed_stream(client, m, COUNT_PROMPT, 16)  # warm-up, discarded
+    prompts = [f"[session {uuid.uuid4().hex[:12]}] {COUNT_PROMPT}" for _ in range(n)]
+    solo = w.timed_stream(client, m, prompts[0], mx)
+    t0 = time.monotonic()
+    with cf.ThreadPoolExecutor(max_workers=n) as pool:
+        both = list(pool.map(lambda q: w.timed_stream(client, m, q, mx), prompts))
+    wall = time.monotonic() - t0
+    short = [len(r["tokens"]) for r in [solo, *both] if len(r["tokens"]) < floor]
+    if short:
+        raise Fail(
+            f"a stream stopped after {short[0]} tokens (< {floor}): throughput is not comparable"
+        )
+    total = sum(len(r["tokens"]) for r in both)
+    metrics = [
+        metric("solo_decode_tps", [solo["decode_tps"]], "tok/s", 0.0),
+        metric(f"conc{n}_throughput_tps", [total / wall], "tok/s", 0.0),
+        metric(f"conc{n}_per_stream_tps", [r["decode_tps"] for r in both], "tok/s", noise([r["decode_tps"] for r in both])),
+    ]  # fmt: skip
+    return Outcome(
+        metrics=metrics,
+        evidence={"streams": n, "tokens": total, "wall_s": round(wall, 2)},
+    )
+
+
+def _verdict(
+    bad: list[str], noisy: list[str], metrics: list[dict], max_noise: float
+) -> Outcome:
+    if bad:
+        raise Fail("; ".join(bad))
+    if noisy:
+        return Outcome(
+            "INCONCLUSIVE",
+            [
+                f"noise above {max_noise:.0%} after the extra repeats: {', '.join(noisy)}"
+            ],
+            metrics,
+        )
+    return Outcome(metrics=metrics)
+
+
+def run(cell: Cell, ctx: Ctx) -> Outcome | None:
+    return {"ttft": _ttft, "decode": _decode, "concurrent": _concurrent}[
+        cell.params["mode"]
+    ](cell, ctx)
+
+
+register("speed", run, validate)

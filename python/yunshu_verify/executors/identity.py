@@ -1,0 +1,236 @@
+"""``identity``: the same greedy request gives the same tokens however the server reaches the answer.
+
+``mode = "apc"``: a prefix-cache hit equals a cold prefill. With a unique prefix (a per-session nonce), cold ->
+repeat (full hit) -> same prefix with a new suffix (partial hit) -> cache cleared -> the new suffix cold again. The
+repeat and the partial hit must equal the cold runs token for token. Engagement is proven by the server's own
+``cached_tokens`` (0 on a cold request; above 0 on a hit when the card claims a prefix cache, and 0 again when it
+claims none), so a cache that silently never hits cannot pass.
+
+``mode = "concurrent"``: ``n`` different requests run one after another, then all at once; every answer must be
+identical to its solo answer (the cache is cleared before each pass so both start cold).
+
+The shared prefix is longer than a hybrid model's 2048-token checkpoint grid, so a partial hit is expected to engage.
+Tokens are compared as the token strings the server reports with ``logprobs``; the largest logprob difference is
+recorded as a metric.
+
+    [cell.apc_hit_equals_cold]
+    kind = "identity"
+    mode = "apc"
+    max_tokens = 24
+"""
+
+from __future__ import annotations
+
+import concurrent.futures as cf
+import time
+
+from ..spec import Cell
+from . import Ctx, Fail, Outcome, register
+from . import _wire as w
+
+MODES = ("apc", "concurrent")
+
+
+def facts(n: int) -> str:
+    return "Reference notes. " + " ".join(
+        f"Fact {i}: the archive shelf {i} holds ledger volume {i * 7 + 3}."
+        for i in range(1, n + 1)
+    )
+
+
+FILLER = facts(60)  # short prompts (concurrency)
+# A hybrid model snapshots its prefix state every 2048 tokens, so a prefix is only reusable once it is longer than that grid;
+# 240 facts are about 3.4k tokens, which also exceeds a plain-attention cache's block size by far.
+LONG_PREFIX = facts(240)
+
+
+def validate(cell: Cell) -> None:
+    p = cell.params
+    if p.get("mode") not in MODES:
+        raise ValueError(f"mode must be one of {MODES}")
+    if "n" in p and not (isinstance(p["n"], int) and 2 <= p["n"] <= 16):
+        raise ValueError("n must be an integer between 2 and 16")
+
+
+def clear_cache(ctx: Ctx) -> bool:
+    """Clear the resident prefix cache; False when the engine has nothing the route can clear (the text path)."""
+    r = ctx.client.post("/v1/yunshu/cache/clear")
+    if r.status_code != 200:
+        raise Fail(f"POST /v1/yunshu/cache/clear -> {r.status_code}: {r.text[:120]}")
+    return bool(r.json().get("models"))
+
+
+def clear_all_tiers(ctx: Ctx, tries: int = 5) -> bool:
+    """Empty every prefix-cache tier (RAM, warm, SSD) through the console's admin route, so the next request is cold.
+
+    Write-behind persistence can still be writing an entry when the clear arrives (reported as ``busy``), so the clear
+    repeats until nothing was busy. Falls back to the RAM-only clear when the route does not exist."""
+    for _ in range(tries):
+        r = ctx.client.post("/v1/yunshu/cache/tiers/clear", json={})
+        if r.status_code == 404:
+            return clear_cache(ctx)
+        if r.status_code != 200:
+            raise Fail(
+                f"POST /v1/yunshu/cache/tiers/clear -> {r.status_code}: {r.text[:120]}"
+            )
+        cleared = r.json().get("cleared") or []
+        if not any(c.get("busy") for c in cleared):
+            return bool(cleared)
+        time.sleep(0.5)
+    return bool(cleared)
+
+
+def gen(ctx: Ctx, prompt: str, mx: int, extra: dict) -> w.Gen:
+    return w.chat(
+        ctx,
+        {
+            "messages": w.messages(prompt),
+            "max_tokens": mx,
+            "logprobs": True,
+            "top_logprobs": 0,
+            **extra,
+        },
+    )
+
+
+def same(a: w.Gen, b: w.Gen, label: str) -> tuple[list[str], float]:
+    """(problems, max logprob difference) of two greedy generations that must be identical."""
+    bad = []
+    if a.tokens != b.tokens or a.content != b.content or a.reasoning != b.reasoning:
+        first = next(
+            (
+                i
+                for i, (x, y) in enumerate(zip(a.tokens, b.tokens, strict=False))
+                if x != y
+            ),
+            min(len(a.tokens), len(b.tokens)),
+        )
+        bad.append(
+            f"{label}: tokens differ at position {first} ({len(a.tokens)} vs {len(b.tokens)} tokens)"
+        )
+    d = max(
+        (abs(x - y) for x, y in zip(a.logprobs, b.logprobs, strict=False)), default=0.0
+    )
+    return bad, d
+
+
+def _apc(cell: Cell, ctx: Ctx) -> Outcome:
+    c = w.card(ctx)
+    claims = bool(((c.get("yunshu") or {}).get("prefix_cache") or {}).get("supported"))
+    mx = int(cell.params.get("max_tokens", 24))
+    extra = w.thinking_off(c)
+    prefix = f"[session {ctx.vars.get('nonce', 'x')}] {LONG_PREFIX}\n"
+    q1, q2 = (
+        prefix + "Question: which ledger volume is on shelf 12?",
+        prefix + "Question: which ledger volume is on shelf 40?",
+    )
+    bad: list[str] = []
+    clearable = clear_all_tiers(ctx)
+    cold1 = gen(ctx, q1, mx, extra)
+    hit1 = gen(ctx, q1, mx, extra)
+    part2 = gen(ctx, q2, mx, extra)
+    cold2 = None
+    if clearable:
+        clear_all_tiers(ctx)
+        cold2 = gen(ctx, q2, mx, extra)
+    if cold1.cached:
+        bad.append(
+            f"the first request of a unique prefix reported cached_tokens {cold1.cached}, expected 0"
+        )
+    restored = cold2.cached if cold2 else 0
+    if restored:
+        cold2 = None  # the persistent tier gave this request a hit: it is no cold reference (the clear left a tier that still served it)
+    gap = "partial_prefix_hit" in ((ctx.model or {}).get("known_gaps") or ())
+    gaps: list[str] = []  # a declared engine gap is INCONCLUSIVE (never green), not a new FAIL
+    for label, g in (("repeat", hit1), ("partial", part2)):
+        if claims and g.cached < 1 and gap and label == "partial":
+            gaps.append(f"partial: no hit (cached_tokens {g.cached}), a known gap of this model")
+        elif claims and g.cached < 1:
+            bad.append(
+                f"{label}: the card claims a prefix cache but cached_tokens is {g.cached} (the cache never hit; cached_tokens cold1 {cold1.cached}, repeat {hit1.cached}, partial {part2.cached})"
+            )
+        if not claims and g.cached:
+            bad.append(
+                f"{label}: the card claims no prefix cache but cached_tokens is {g.cached}"
+            )
+    delta = 0.0
+    pairs = [("repeat vs cold", hit1, cold1)] + (
+        [("partial vs cold", part2, cold2)] if cold2 else []
+    )
+    for label, a, b in pairs:
+        p, d = same(a, b, label)
+        bad += p
+        delta = max(delta, d)
+    if bad:
+        raise Fail("; ".join(bad))
+    ev = {
+        "claims_prefix_cache": claims,
+        "cached_tokens": {"repeat": hit1.cached, "partial": part2.cached},
+        "tokens": len(cold1.tokens),
+    }
+    m = [
+        {"name": "max_logprob_delta", "value": delta, "unit": "nat", "kind": "identity"}
+    ]
+    if gaps:
+        return Outcome("INCONCLUSIVE", gaps + ["repeat == cold held"], m, ev)
+    if not clearable or restored:
+        why = (
+            f"the persistent tier restored {restored} tokens after the clear, so the partial hit has no cold reference"
+            if restored
+            else "POST /v1/yunshu/cache/clear cleared no model (the engine's cache is not behind the route)"
+        )
+        return Outcome(
+            "INCONCLUSIVE",
+            [
+                f"repeat == cold and the cache engaged, but partial-hit identity is unproven: {why}"
+            ],
+            m,
+            ev,
+        )
+    return Outcome(evidence=ev, metrics=m)
+
+
+def _concurrent(cell: Cell, ctx: Ctx) -> Outcome:
+    c = w.card(ctx)
+    n, mx = int(cell.params.get("n", 4)), int(cell.params.get("max_tokens", 32))
+    extra = w.thinking_off(c)
+    prompts = [f"[session {ctx.vars.get('nonce', 'x')} request {i}] " + FILLER[: 400 + 300 * i] + f"\nQuestion: what is {i + 3} times {i + 7}?"
+               for i in range(n)]  # fmt: skip
+    clear_all_tiers(ctx)
+    solo = [gen(ctx, q, mx, extra) for q in prompts]
+    clear_all_tiers(ctx)
+    t0 = time.monotonic()
+    with cf.ThreadPoolExecutor(max_workers=n) as pool:
+        both = list(pool.map(lambda q: gen(ctx, q, mx, extra), prompts))
+    wall = time.monotonic() - t0
+    bad, delta = [], 0.0
+    for i, (a, b) in enumerate(zip(solo, both, strict=True)):
+        p, d = same(b, a, f"request {i} concurrent vs solo")
+        bad += p
+        delta = max(delta, d)
+    if bad:
+        raise Fail("; ".join(bad))
+    return Outcome(
+        evidence={"requests": n, "tokens": [len(g.tokens) for g in solo]},
+        metrics=[
+            {
+                "name": "max_logprob_delta",
+                "value": delta,
+                "unit": "nat",
+                "kind": "identity",
+            },
+            {
+                "name": "concurrent_wall_s",
+                "value": round(wall, 2),
+                "unit": "s",
+                "kind": "info",
+            },
+        ],  # fmt: skip
+    )
+
+
+def run(cell: Cell, ctx: Ctx) -> Outcome | None:
+    return (_apc if cell.params["mode"] == "apc" else _concurrent)(cell, ctx)
+
+
+register("identity", run, validate)

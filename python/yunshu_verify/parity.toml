@@ -1,0 +1,806 @@
+# The migration table: every check of the old route checks and of the model family check, and where it went.
+#   [[map]]     the new cells assert everything the old check did; the old check counts as migrated
+#   [[partial]] the new cells cover its routes but not all of its assertions (gap says which); not migrated
+#   [[later]]   no new cell yet (reason says what it waits for); not migrated
+# `yunshu-verify migrate-status --table` prints it. A tool's checks may all be deleted only when every row is a map.
+
+[[map]]
+legacy = "famcheck.chat"
+cells = ["chat_completions_wire"]
+note = "a plain completion with usage; a non-empty answer is completion_tokens >= 1"
+
+[[map]]
+legacy = "famcheck.load"
+cells = ["served_model_ready"]
+note = "the session's server load, /health/ready, /v1/models and the card state"
+
+[[map]]
+legacy = "famcheck.stream"
+cells = ["chat_streaming_wire"]
+note = "a streamed completion with usage and a finish reason"
+
+[[map]]
+legacy = "famcheck.tools"
+cells = ["tool_call_parse"]
+note = "a forced and an auto call, parsed and shaped, plain and streamed; documented 400 for an uncompilable grammar is the card_vs_measured forced_tool_choice finding"
+
+[[map]]
+legacy = "famcheck.vision"
+cells = ["vision_colour"]
+note = "a solid red image the model must name, for models with the vision trait"
+
+[[map]]
+legacy = "route_checks.agent-template-props"
+cells = ["tokenizer_wire", "model_and_introspection_routes"]
+note = "apply-template and props on both paths"
+
+[[map]]
+legacy = "route_checks.chat"
+cells = ["sdk_openai_wire"]
+note = "official SDK: plain and streamed chat with the usage chunk"
+
+[[map]]
+legacy = "route_checks.chat_stored_completions"
+cells = ["sdk_openai_stored_completions"]
+note = "stored completion retrieve/list/messages/update/delete, streamed store, unstored 404"
+
+[[map]]
+legacy = "route_checks.completions"
+cells = ["sdk_openai_wire"]
+note = "official SDK completions"
+
+[[map]]
+legacy = "route_checks.conversations"
+cells = ["sdk_openai_conversations", "conversations_lifecycle"]
+note = "conversation and item lifecycle, a response appending the turn, 404 after delete"
+
+[[map]]
+legacy = "route_checks.count_tokens"
+cells = ["sdk_anthropic_wire", "anthropic_messages_wire"]
+note = "count_tokens equals the usage tokens (with and without tools), the raw alias, 400 without messages"
+
+[[map]]
+legacy = "route_checks.docs"
+cells = ["docs_and_metrics"]
+note = "openapi has the chat path; /docs, /docs/oauth2-redirect and /redoc are html"
+
+[[map]]
+legacy = "route_checks.files"
+cells = ["sdk_openai_files", "sdk_anthropic_files", "sdk_anthropic_file_document"]
+note = "OpenAI and Anthropic files lifecycle, the 403 download, a file as a document block"
+
+[[map]]
+legacy = "route_checks.health"
+cells = ["health_live", "model_and_introspection_routes"]
+note = "the four health paths answer, ready is true, the version is not empty"
+
+[[map]]
+legacy = "route_checks.messages"
+cells = ["sdk_anthropic_wire", "anthropic_messages_wire"]
+note = "official SDK messages plus the raw /messages alias"
+
+[[map]]
+legacy = "route_checks.metrics"
+cells = ["docs_and_metrics"]
+note = "prometheus HELP/TYPE lines"
+
+[[map]]
+legacy = "route_checks.models"
+cells = ["sdk_openai_wire", "sdk_anthropic_wire", "model_and_introspection_routes"]
+note = "OpenAI and Anthropic list/retrieve through the SDKs; unknown model 404"
+
+[[map]]
+legacy = "route_checks.responses_basic"
+cells = ["sdk_openai_responses"]
+note = "official SDK responses, plain and streamed"
+
+[[map]]
+legacy = "route_checks.responses_input_tokens"
+cells = ["sdk_openai_responses", "sdk_openai_conversations"]
+note = "input_tokens equals usage for plain, tools, previous_response_id and conversation inputs"
+
+[[map]]
+legacy = "route_checks.tokenize"
+cells = ["tokenizer_wire"]
+note = "tokenize/detokenize round trip on both paths, tokenize(messages) equals the prompt usage, 400/422 without input"
+
+[[partial]]
+legacy = "route_checks.agent-anthropic-client-tools"
+cells = ["anthropic_messages_wire", "sdk_anthropic_file_document", "sdk_anthropic_wire"]
+gap = "1 of 1 routes have a cell; not ported: multi-step assertions of its own that the route cells do not repeat"
+
+[[partial]]
+legacy = "route_checks.agent-continuous-usage"
+cells = ["chat_completions_wire", "chat_streaming_wire", "completions_wire", "sdk_openai_wire"]
+gap = "2 of 2 routes have a cell; not ported: multi-step assertions of its own that the route cells do not repeat"
+
+[[partial]]
+legacy = "route_checks.agent-custom-tools"
+cells = ["responses_wire", "sdk_openai_responses"]
+gap = "2 of 2 routes have a cell; not ported: multi-step assertions of its own that the route cells do not repeat"
+
+[[partial]]
+legacy = "route_checks.agent-documents-citations"
+cells = ["anthropic_messages_wire", "sdk_anthropic_file_document", "sdk_anthropic_wire"]
+gap = "2 of 2 routes have a cell; not ported: multi-step assertions of its own that the route cells do not repeat"
+
+[[partial]]
+legacy = "route_checks.agent-http-video"
+cells = ["chat_completions_wire", "chat_streaming_wire", "sdk_openai_wire"]
+gap = "1 of 1 routes have a cell; not ported: assertions that branch on the served engine kind"
+
+[[partial]]
+legacy = "route_checks.agent-shell-search"
+cells = ["responses_wire", "sdk_openai_responses"]
+gap = "1 of 1 routes have a cell; not ported: multi-step assertions of its own that the route cells do not repeat"
+
+[[partial]]
+legacy = "route_checks.api_keys"
+cells = ["admin_api_keys", "admin_status_views"]
+gap = "6 of 6 routes have a cell; not ported: multi-step assertions of its own that the route cells do not repeat"
+
+[[map]]
+legacy = "route_checks.audio_absent"
+cells = ["audio_refused_by_chat_models"]
+note = "chat models refuse speech, speech stream, transcription and translation in the OpenAI error shape naming what they cannot do; trait !speech"
+
+[[partial]]
+legacy = "route_checks.auth"
+cells = ["model_and_introspection_routes", "protocol_endpoints_without_a_model", "sdk_anthropic_wire", "sdk_openai_wire"]
+gap = "1 of 1 routes have a cell; not ported: a server started with an auth token"
+
+[[partial]]
+legacy = "route_checks.cancel_live"
+cells = ["model_and_introspection_routes"]
+gap = "1 of 3 routes have a cell; not ported: multi-step assertions of its own that the route cells do not repeat"
+
+[[partial]]
+legacy = "route_checks.console_admin_config"
+cells = ["admin_config_and_cors", "admin_status_views"]
+gap = "4 of 5 routes have a cell; not ported: multi-step assertions of its own that the route cells do not repeat"
+
+[[partial]]
+legacy = "route_checks.console_backend_gaps"
+cells = ["admin_cache_clear", "admin_model_management_views", "admin_status_views"]
+gap = "6 of 7 routes have a cell; not ported: multi-step assertions of its own that the route cells do not repeat"
+
+[[partial]]
+legacy = "route_checks.console_data"
+cells = ["admin_config_and_cors", "admin_status_views"]
+gap = "4 of 4 routes have a cell; not ported: multi-step assertions of its own that the route cells do not repeat"
+
+[[partial]]
+legacy = "route_checks.console_downloads"
+cells = ["admin_model_management_views"]
+gap = "1 of 4 routes have a cell; not ported: network access to the Hugging Face Hub"
+
+[[map]]
+legacy = "route_checks.console_host_latency"
+cells = ["admin_status_views"]
+note = "host thermal/power/memory-pressure states with a reason when unknown; the recent-requests list"
+
+[[partial]]
+legacy = "route_checks.console_manage"
+cells = ["admin_cache_clear", "admin_config_and_cors", "admin_model_management_views", "admin_status_views"]
+gap = "5 of 6 routes have a cell; not ported: a server started with an auth token; assertions that branch on the served engine kind"
+
+[[partial]]
+legacy = "route_checks.evals"
+cells = ["evals_lifecycle"]
+gap = "6 of 12 routes have a cell; not ported: multi-step assertions of its own that the route cells do not repeat"
+
+[[map]]
+legacy = "route_checks.forced_tool_uncompilable"
+cells = ["forced_tool_uncompilable"]
+note = "the 400 naming the uncompilable forced tool_choice on all three APIs, streamed or not; text-only models (trait text_engine)"
+
+[[partial]]
+legacy = "route_checks.mcp"
+cells = ["protocol_endpoints_without_a_model"]
+gap = "2 of 3 routes have a cell; not ported: multi-step assertions of its own that the route cells do not repeat"
+
+[[partial]]
+legacy = "route_checks.mcp_client"
+cells = ["protocol_endpoints_without_a_model"]
+gap = "2 of 2 routes have a cell; not ported: multi-step assertions of its own that the route cells do not repeat"
+
+[[partial]]
+legacy = "route_checks.mcp_connector"
+cells = ["anthropic_messages_wire", "responses_wire", "sdk_anthropic_file_document", "sdk_anthropic_wire", "sdk_openai_responses"]
+gap = "2 of 2 routes have a cell; not ported: the fake backend server the old check starts (search, page, MCP or tool endpoints)"
+
+[[partial]]
+legacy = "route_checks.ollama_generate"
+cells = ["ollama_wire"]
+gap = "2 of 2 routes have a cell; not ported: multi-step assertions of its own that the route cells do not repeat"
+
+[[map]]
+legacy = "route_checks.ollama_native"
+cells = ["ollama_native_routes", "health_live"]
+note = "tags rows, ps, version, show and its unknown-model error, embed/embeddings served or refused in Ollama's shape; the unknown-model refusal is asserted for every server, stricter than the old multi-model-only rule"
+
+[[partial]]
+legacy = "route_checks.omni_audio_in"
+cells = ["chat_completions_wire", "chat_streaming_wire", "responses_wire", "sdk_openai_responses", "sdk_openai_wire"]
+gap = "2 of 2 routes have a cell; not ported: a generated audio sample"
+
+[[partial]]
+legacy = "route_checks.omni_image_audio_in"
+cells = ["anthropic_messages_wire", "chat_completions_wire", "chat_streaming_wire", "sdk_anthropic_file_document", "sdk_anthropic_wire", "sdk_openai_wire"]
+gap = "2 of 2 routes have a cell; not ported: a generated audio sample; generated images"
+
+[[partial]]
+legacy = "route_checks.omni_media_cache"
+cells = ["chat_completions_wire", "chat_streaming_wire", "sdk_openai_wire"]
+gap = "1 of 1 routes have a cell; not ported: a generated audio sample"
+
+[[partial]]
+legacy = "route_checks.omni_native_chat_cache"
+cells = ["chat_completions_wire", "chat_streaming_wire", "responses_wire", "sdk_openai_responses", "sdk_openai_wire"]
+gap = "2 of 2 routes have a cell; not ported: a generated audio sample; generated images"
+
+[[partial]]
+legacy = "route_checks.omni_video_in"
+cells = ["chat_completions_wire", "chat_streaming_wire", "sdk_openai_wire"]
+gap = "1 of 1 routes have a cell; not ported: multi-step assertions of its own that the route cells do not repeat"
+
+[[map]]
+legacy = "route_checks.operations"
+cells = ["operations_requests", "admin_status_views"]
+note = "status, active generations and request list (admin_status_views); unknown request 404 in the error shape, cancel, warmup"
+
+[[partial]]
+legacy = "route_checks.realtime_client_secrets"
+cells = ["protocol_endpoints_without_a_model"]
+gap = "3 of 3 routes have a cell; not ported: a server started with an auth token; a websocket client"
+
+[[partial]]
+legacy = "route_checks.respfeat-citations"
+cells = ["anthropic_messages_wire", "sdk_anthropic_file_document", "sdk_anthropic_wire"]
+gap = "1 of 1 routes have a cell; not ported: multi-step assertions of its own that the route cells do not repeat"
+
+[[partial]]
+legacy = "route_checks.respfeat-computer"
+cells = ["responses_wire", "sdk_openai_responses"]
+gap = "1 of 1 routes have a cell; not ported: assertions that branch on the served engine kind; generated images"
+
+[[partial]]
+legacy = "route_checks.respfeat-voices"
+cells = ["protocol_endpoints_without_a_model"]
+gap = "1 of 3 routes have a cell; not ported: a generated audio sample"
+
+[[partial]]
+legacy = "route_checks.responses_custom_tool"
+cells = ["responses_wire", "sdk_openai_responses"]
+gap = "1 of 1 routes have a cell; not ported: multi-step assertions of its own that the route cells do not repeat"
+
+[[partial]]
+legacy = "route_checks.responses_lifecycle"
+cells = ["responses_wire", "sdk_openai_responses"]
+gap = "4 of 5 routes have a cell; not ported: multi-step assertions of its own that the route cells do not repeat"
+
+[[partial]]
+legacy = "route_checks.tavily"
+cells = ["protocol_endpoints_without_a_model"]
+gap = "4 of 11 routes have a cell; not ported: the fake backend server the old check starts (search, page, MCP or tool endpoints)"
+
+[[partial]]
+legacy = "route_checks.tts_served"
+cells = ["protocol_endpoints_without_a_model"]
+gap = "1 of 3 routes have a cell; not ported: a generated audio sample"
+
+[[partial]]
+legacy = "route_checks.vision_input"
+cells = ["anthropic_messages_wire", "chat_completions_wire", "chat_streaming_wire", "ollama_wire", "responses_wire", "sdk_anthropic_file_document", "sdk_anthropic_wire", "sdk_openai_responses", "sdk_openai_wire"]
+gap = "4 of 4 routes have a cell; not ported: assertions that branch on the served engine kind; generated images"
+
+[[partial]]
+legacy = "route_checks.vision_media_cache"
+cells = ["chat_completions_wire", "chat_streaming_wire", "sdk_openai_wire"]
+gap = "1 of 1 routes have a cell; not ported: assertions that branch on the served engine kind; generated images"
+
+[[map]]
+legacy = "route_checks.vllm_chat_validation"
+cells = ["request_validation_chat"]
+note = "all 31 probes, each a 400/422 in the OpenAI error shape (a 404 no longer stands in); two engine-judged probes run on a served model"
+
+[[map]]
+legacy = "route_checks.vllm_completion_validation"
+cells = ["request_validation_completions"]
+note = "all probes, each a 400/422 in the OpenAI error shape"
+
+[[map]]
+legacy = "route_checks.vllm_non_object_body"
+cells = ["request_non_object_bodies"]
+note = "six non-object bodies on chat, completions and responses"
+
+[[map]]
+legacy = "route_checks.vllm_responses_stream_sequence"
+cells = ["sdk_responses_stream_sequence"]
+note = "strict ResponseStreamEvent validation of every event, strictly increasing sequence numbers, created first and completed/incomplete last, output_text.done equals the deltas"
+
+[[map]]
+legacy = "route_checks.vllm_stream_usage"
+cells = ["sdk_stream_usage_rules"]
+note = "official SDK, chat and completions: no usage without include_usage or with an empty stream_options; with it, null usage on every chunk but the last, an empty-choices final chunk, usage that adds up"
+
+[[partial]]
+legacy = "route_checks.web_fetch_ssrf"
+cells = ["anthropic_messages_wire", "sdk_anthropic_file_document", "sdk_anthropic_wire"]
+gap = "1 of 1 routes have a cell; not ported: the fake backend server the old check starts (search, page, MCP or tool endpoints)"
+
+[[partial]]
+legacy = "route_checks.web_search_provider"
+cells = ["anthropic_messages_wire", "responses_wire", "sdk_anthropic_file_document", "sdk_anthropic_wire", "sdk_openai_responses"]
+gap = "2 of 2 routes have a cell; not ported: the fake backend server the old check starts (search, page, MCP or tool endpoints)"
+
+[[map]]
+legacy = "route_checks.web_search_unconfigured"
+cells = ["sdk_web_search_unconfigured_anthropic", "sdk_web_search_unconfigured_responses"]
+note = "web_search with no provider on Anthropic Messages and Responses: stop reason or status in the allowed set, usage present"
+
+[[later]]
+legacy = "route_checks.asr_served"
+reason = "M4: needs a checkpoint of that modality (ASR, TTS, OCR, image, embedding) in a catalog session"
+
+[[later]]
+legacy = "route_checks.asr_translations_error"
+reason = "M4: needs a checkpoint of that modality (ASR, TTS, OCR, image, embedding) in a catalog session"
+
+[[later]]
+legacy = "route_checks.batches"
+reason = "no cell yet for its routes (next: the protocol and admin executors of the next milestone)"
+
+[[later]]
+legacy = "route_checks.classify_head_served"
+reason = "M4: needs a checkpoint of that modality (ASR, TTS, OCR, image, embedding) in a catalog session"
+
+[[later]]
+legacy = "route_checks.console_events"
+reason = "no cell yet for its routes (next: the protocol and admin executors of the next milestone)"
+
+[[later]]
+legacy = "route_checks.console_fit"
+reason = "no cell yet for its routes (next: the protocol and admin executors of the next milestone)"
+
+[[later]]
+legacy = "route_checks.console_prepare"
+reason = "no cell yet for its routes (next: the protocol and admin executors of the next milestone)"
+
+[[later]]
+legacy = "route_checks.console_registration_cancel"
+reason = "no cell yet for its routes (next: the protocol and admin executors of the next milestone)"
+
+[[later]]
+legacy = "route_checks.console_reload"
+reason = "no cell yet for its routes (next: the protocol and admin executors of the next milestone)"
+
+[[later]]
+legacy = "route_checks.containers"
+reason = "needs cells for these protocol surfaces (fake-backend fixtures of the old check)"
+
+[[later]]
+legacy = "route_checks.embed_gemma2_served"
+reason = "M4: needs a checkpoint of that modality (ASR, TTS, OCR, image, embedding) in a catalog session"
+
+[[later]]
+legacy = "route_checks.embed_served"
+reason = "M4: needs a checkpoint of that modality (ASR, TTS, OCR, image, embedding) in a catalog session"
+
+[[later]]
+legacy = "route_checks.embeddings"
+reason = "M4: needs a checkpoint of that modality (ASR, TTS, OCR, image, embedding) in a catalog session"
+
+[[later]]
+legacy = "route_checks.image_served"
+reason = "M4: needs a checkpoint of that modality (ASR, TTS, OCR, image, embedding) in a catalog session"
+
+[[later]]
+legacy = "route_checks.images_absent"
+reason = "M4: needs a checkpoint of that modality (ASR, TTS, OCR, image, embedding) in a catalog session"
+
+[[later]]
+legacy = "route_checks.messages_batches"
+reason = "no cell yet for its routes (next: the protocol and admin executors of the next milestone)"
+
+[[later]]
+legacy = "route_checks.models_admin_denied"
+reason = "no cell yet for its routes (next: the protocol and admin executors of the next milestone)"
+
+[[later]]
+legacy = "route_checks.models_multi"
+reason = "no cell yet for its routes (next: the protocol and admin executors of the next milestone)"
+
+[[later]]
+legacy = "route_checks.ocr_served"
+reason = "M4: needs a checkpoint of that modality (ASR, TTS, OCR, image, embedding) in a catalog session"
+
+[[later]]
+legacy = "route_checks.ollama_management"
+reason = "no cell yet for its routes (next: the protocol and admin executors of the next milestone)"
+
+[[later]]
+legacy = "route_checks.ollama_unsupported"
+reason = "no cell yet for its routes (next: the protocol and admin executors of the next milestone)"
+
+[[later]]
+legacy = "route_checks.omni_absent"
+reason = "M4: needs a Qwen3-Omni / Realtime session"
+
+[[later]]
+legacy = "route_checks.omni_speech_stream"
+reason = "M4: needs a Qwen3-Omni / Realtime session"
+
+[[later]]
+legacy = "route_checks.realtime_lazy_load"
+reason = "M4: needs a Qwen3-Omni / Realtime session"
+
+[[later]]
+legacy = "route_checks.realtime_transcription_only"
+reason = "M4: needs a Qwen3-Omni / Realtime session"
+
+[[later]]
+legacy = "route_checks.realtime_voice_cascade"
+reason = "M4: needs a Qwen3-Omni / Realtime session"
+
+[[later]]
+legacy = "route_checks.realtime_voice_native"
+reason = "M4: needs a Qwen3-Omni / Realtime session"
+
+[[later]]
+legacy = "route_checks.rerank_served"
+reason = "M4: needs a checkpoint of that modality (ASR, TTS, OCR, image, embedding) in a catalog session"
+
+[[later]]
+legacy = "route_checks.respfeat-webrtc"
+reason = "needs cells for these protocol surfaces (fake-backend fixtures of the old check)"
+
+[[later]]
+legacy = "route_checks.responses_compact"
+reason = "no cell yet for its routes (next: the protocol and admin executors of the next milestone)"
+
+[[later]]
+legacy = "route_checks.responses_compact_history"
+reason = "no cell yet for its routes (next: the protocol and admin executors of the next milestone)"
+
+[[later]]
+legacy = "route_checks.whisper_translations"
+reason = "M4: needs a checkpoint of that modality (ASR, TTS, OCR, image, embedding) in a catalog session"
+
+[[later]]
+legacy = "route_checks.ws_auth"
+reason = "no cell yet for its routes (next: the protocol and admin executors of the next milestone)"
+
+[[later]]
+legacy = "route_checks.ws_realtime"
+reason = "M4: needs a Qwen3-Omni / Realtime session"
+
+[[later]]
+legacy = "route_checks.ws_responses"
+reason = "no cell yet for its routes (next: the protocol and admin executors of the next milestone)"
+
+[[later]]
+legacy = "route_checks.ws_responses_sdk"
+reason = "no cell yet for its routes (next: the protocol and admin executors of the next milestone)"
+
+[[later]]
+legacy = "route_checks.ws_stream"
+reason = "no cell yet for its routes (next: the protocol and admin executors of the next milestone)"
+
+[[map]]
+legacy = "capmatrix.chat_basic"
+cells = ["capmatrix_core"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.system_multiturn"
+cells = ["capmatrix_core"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.max_tokens_length"
+cells = ["capmatrix_core"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.stop_sequence"
+cells = ["capmatrix_core"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.n_choices"
+cells = ["capmatrix_core"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.seed_determinism"
+cells = ["capmatrix_core"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.logprobs"
+cells = ["capmatrix_core"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.stream_basic"
+cells = ["capmatrix_stream"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.stream_usage"
+cells = ["capmatrix_stream"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.cancel_midstream"
+cells = ["capmatrix_stream"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.tool_auto"
+cells = ["capmatrix_tools"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.tool_required"
+cells = ["capmatrix_tools"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.tool_named"
+cells = ["capmatrix_tools"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.tool_none"
+cells = ["capmatrix_tools"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.tool_parallel"
+cells = ["capmatrix_tools"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.tool_result_roundtrip"
+cells = ["capmatrix_tools"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.tool_stream"
+cells = ["capmatrix_tools"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.json_object"
+cells = ["capmatrix_structured"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.json_schema"
+cells = ["capmatrix_structured"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.json_schema_stream"
+cells = ["capmatrix_structured"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.regex_constraint"
+cells = ["capmatrix_structured"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.guided_choice"
+cells = ["capmatrix_structured"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.grammar_constraint"
+cells = ["capmatrix_structured"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.reasoning_split"
+cells = ["capmatrix_reasoning"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.reasoning_off"
+cells = ["capmatrix_reasoning"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.reasoning_stream"
+cells = ["capmatrix_reasoning"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.vision_image"
+cells = ["capmatrix_media"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.vision_tools"
+cells = ["capmatrix_media"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.audio_input"
+cells = ["capmatrix_media"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.prompt_cache_cached_tokens"
+cells = ["capmatrix_cache"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.long_context_32k"
+cells = ["capmatrix_cache"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.anthropic_messages"
+cells = ["capmatrix_anthropic"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.anthropic_stream"
+cells = ["capmatrix_anthropic"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.anthropic_tool_use"
+cells = ["capmatrix_anthropic"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.anthropic_tool_result"
+cells = ["capmatrix_anthropic"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.anthropic_stop_sequence"
+cells = ["capmatrix_anthropic"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.anthropic_thinking"
+cells = ["capmatrix_anthropic"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.anthropic_count_tokens"
+cells = ["capmatrix_anthropic"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.anthropic_vision"
+cells = ["capmatrix_anthropic"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.responses_basic"
+cells = ["capmatrix_responses"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.responses_tools"
+cells = ["capmatrix_responses"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.responses_stream"
+cells = ["capmatrix_responses"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.embeddings_shape"
+cells = ["capmatrix_embeddings"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.ollama_chat"
+cells = ["capmatrix_ollama"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.models_list"
+cells = ["capmatrix_meta"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.error_shape"
+cells = ["capmatrix_meta"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "yv.stage.apc"
+cells = ["apc_hit_equals_cold"]
+note = "a prefix-cache hit equals a cold prefill token for token, engagement proven by cached_tokens; the cold reference is cold in every tier (cleared through the admin route), measured on 27B"
+
+[[partial]]
+legacy = "yv.stage.speed"
+cells = ["speed_ttft", "speed_decode"]
+gap = "cold and warm TTFT at three sizes and decode tok/s are recorded with their noise and a contended job is INCONCLUSIVE; the interleaved base-versus-candidate verdict (max(2 %, noise)) is the baseline comparison of the trend milestone"
+
+[[partial]]
+legacy = "yv.stage.identity"
+cells = ["identity_digest", "solo_equals_concurrent", "apc_hit_equals_cold"]
+gap = "greedy digests are compared with a recorded golden of the same checkpoint instead of a live base build; the old context x kind x spec-mode matrix, follow-up turns and the per-depth speculative check are not ported"
+
+[[partial]]
+legacy = "yv.stage.kld"
+cells = ["logprob_drift"]
+gap = "teacher-forced top-20 scores are compared with a recorded golden (mean KL, top-1 agreement); the three-arm capture (fp32 reference, base, candidate) over the 15-window corpus needs hook-based variant reloads"
+
+[[partial]]
+legacy = "yv.stage.kld_decode"
+cells = ["logprob_drift"]
+gap = "only the prefill path is scored; teacher-forced decode steps need an engine hook"
+
+[[partial]]
+legacy = "yv.stage.conc"
+cells = ["solo_equals_concurrent", "speed_concurrent4"]
+gap = "identity and throughput at 4 streams; the 32-way paired base/candidate run of conc_pair.py is not ported"
+
+[[partial]]
+legacy = "yv.stage.toolparse"
+cells = ["tool_call_parse"]
+gap = "forced, auto, parallel, after-thinking and no-tool cases against the card; the parser-only fixtures of toolparse_smoke.py are not ported"
+
+[[later]]
+legacy = "yv.stage.quality"
+reason = "paired MMLU-Pro accuracy needs a quality_eval executor (the next milestone)"
+
+[[later]]
+legacy = "yv.stage.longqa"
+reason = "long-context needle ladder needs the long executor (the next milestone)"
+
+[[map]]
+legacy = "verify.verify_error_contract"
+cells = ["request_validation_chat", "error_contract_chat"]
+note = "missing messages, empty messages, bad role, negative max_tokens and n=0 are probes that must be 400/422 (stricter than any 4xx) with a JSON error object; a missing model and an unloaded model are error_contract_chat"
+
+[[map]]
+legacy = "verify.verify_core_endpoints"
+cells = ["model_and_introspection_routes", "completions_wire"]
+note = "model list shape (object list, every entry has an id and object model, the loaded model listed) and the text completion (object, non-empty text, finish reason, usage)"
+
+[[map]]
+legacy = "verify.verify_count_tokens"
+cells = ["anthropic_messages_wire", "sdk_anthropic_wire"]
+note = "count_tokens answers 200 with a positive count, equals the real usage.input_tokens of the same input, and a longer prompt counts strictly more"
+
+[[map]]
+legacy = "verify.verify_embeddings_dimensions"
+cells = ["embeddings_geometry"]
+note = "full dimension, dimensions=64 as an L2-normalized prefix, an oversize dimension is a 4xx or clamped, never a 500; run on two real embedders"
+
+[[map]]
+legacy = "verify.verify_scoring_endpoints"
+cells = ["embeddings_geometry", "embeddings_scoring", "rerank_relevance_order"]
+note = "embeddings (float and base64), score, classify and rerank on real small models through the served routes"
+
+[[map]]
+legacy = "verify.verify_asr_quality"
+cells = ["asr_spoken_chinese"]
+note = "the reference sentence is spoken by the OS voice instead of a stored clip; 4 of 5 content words, as before"
+
+[[map]]
+legacy = "verify.verify_usage_accounting"
+cells = ["usage_accounting"]
+note = "prompt_tokens equals the server's tokenizer count of the templated prompt, total = prompt + completion, repeats equal, streamed usage equals plain"
+
+[[map]]
+legacy = "verify.verify_n_choices"
+cells = ["n_choices_contract"]
+note = "n=3 indices, shared prompt counted once, completions summed, sampled choices differ, n=1 stays one"
+
+[[map]]
+legacy = "verify.verify_json_mode"
+cells = ["json_mode_object"]
+note = "json_object yields one JSON object with no prose; a plain request is unaffected"

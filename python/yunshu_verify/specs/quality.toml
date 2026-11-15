@@ -1,0 +1,39 @@
+# Quality cells against a recorded golden of the same checkpoint (executors/golden.py). A cell with no golden is INCONCLUSIVE.
+# Thresholds: max_kld 0.002 and min_top1 0.999 are the old KLD stage's noise bounds (scripts/verify/kld/noise.json, measured
+# 2026-10-28 on Flash-Next: a prefill-chunking change moved KLD by 0.00167 and top-1 by 0.0003).
+
+[cell.identity_digest]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "golden"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "nightly", "bringup"]
+est_s = 40
+mode = "digest"
+max_tokens = 48
+prompt = [
+  {name = "arith", text = "What is 17 times 23? Answer with just the number."},
+  {name = "code", text = "Write a Python function that returns the n-th Fibonacci number, with a docstring."},
+  {name = "prose", text = "Explain in three sentences why the sky is blue."},
+  {name = "facts_3k", facts = 240},
+]
+
+[cell.logprob_drift]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "golden"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "nightly", "bringup"]
+est_s = 30
+mode = "logprobs"
+k = 20
+max_kld = 0.002
+min_top1 = 0.999
+window = [
+  {name = "facts_1k", facts = 80},
+  {name = "facts_3k", facts = 240},
+  {name = "prose", text = "The harbor town woke slowly. Fishermen carried nets down the stone steps while gulls argued over the first scraps of the morning, and the baker opened her shutters to a street that smelled of salt and warm bread. By noon the market was loud with bargaining, children weaving between the stalls, and the ferry horn sounded twice to announce the crossing. Nobody in the town remembered a quieter spring, though everyone agreed the weather had been kind."},
+  {name = "code", text = "def merge_sorted(a, b):\n    out, i, j = [], 0, 0\n    while i < len(a) and j < len(b):\n        if a[i] <= b[j]:\n            out.append(a[i]); i += 1\n        else:\n            out.append(b[j]); j += 1\n    out.extend(a[i:]); out.extend(b[j:])\n    return out\n\n\nclass Stack:\n    def __init__(self):\n        self.items = []\n\n    def push(self, x):\n        self.items.append(x)\n\n    def pop(self):\n        return self.items.pop()\n"},
+]

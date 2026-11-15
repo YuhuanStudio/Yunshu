@@ -1,0 +1,238 @@
+# Wire checks against a served model (a thinking model may spend a small token budget on reasoning, so these cells
+# check shapes and accounting, not that the answer is non-empty; reasoning-split cells come with the model catalog work): chat completions (plain, streamed, stored), completions, tokenizer, Responses,
+# Anthropic Messages, Ollama and the model/introspection routes. `${model}` is the served model id.
+
+[cell.chat_completions_wire]
+covers = [
+  "route:POST /v1/chat/completions", "route:GET /v1/chat/completions", "route:GET /v1/chat/completions/{completion_id}",
+  "route:GET /v1/chat/completions/{completion_id}/messages", "route:POST /v1/chat/completions/{completion_id}",
+  "route:DELETE /v1/chat/completions/{completion_id}",
+]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 20
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hello in one short sentence."}], max_tokens = 24, temperature = 0, store = true, metadata = {suite = "verify"}}, expect = [
+    {status = 200}, {json = "object", eq = "chat.completion"}, {json = "choices.0.message.role", eq = "assistant"}, {json = "choices.0.message.content", type = "str"},
+    {json = "choices.0.finish_reason", in = ["stop", "length"]}, {json = "usage.prompt_tokens", type = "int", gte = 1}, {json = "usage.completion_tokens", type = "int", gte = 1},
+    {json = "usage.total_tokens", type = "int"}, {json = "id", matches = "^chatcmpl-"},
+  ], save = {cid = "id"}},
+  {method = "GET", path = "/v1/chat/completions", expect = [{status = 200}, {json = "data.*.id", contains = "${cid}"}]},
+  {method = "GET", path = "/v1/chat/completions/${cid}", expect = [{status = 200}, {json = "id", eq = "${cid}"}, {json = "metadata.suite", eq = "verify"}]},
+  {method = "GET", path = "/v1/chat/completions/${cid}/messages", expect = [{status = 200}, {json = "data.0.role", eq = "user"}]},
+  {method = "POST", path = "/v1/chat/completions/${cid}", json = {metadata = {suite = "updated"}}, expect = [{status = 200}, {json = "metadata.suite", eq = "updated"}]},
+  {method = "DELETE", path = "/v1/chat/completions/${cid}", expect = [{status = 200}, {json = "deleted", eq = true}]},
+  {method = "GET", path = "/v1/chat/completions/${cid}", expect = [{status = 404}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = []}, expect = [{status = 400}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "hi"}], temperature = "hot"}, expect = [{status = 400}]},
+]
+
+[cell.chat_streaming_wire]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 20
+step = [
+  {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", messages = [{role = "user", content = "Count: one, two, three."}], max_tokens = 24, temperature = 0, stream = true, stream_options = {include_usage = true}}, expect = [
+    {status = 200}, {header = "content-type", contains = "text/event-stream"}, {json = "done", eq = true}, {json = "events", len_gte = 3},
+    {json = "events.0.object", eq = "chat.completion.chunk"}, {json = "events.*.choices.0.delta.content", joined_nonempty = true},
+    {json = "events.*.choices.0.finish_reason", joined_matches = "(stop|length|tool_calls)"},
+    {json = "events.*.usage.completion_tokens", len_gte = 1},
+  ]},
+]
+
+[cell.completions_wire]
+covers = ["route:POST /v1/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 10
+step = [
+  {method = "POST", path = "/v1/completions", json = {model = "${model}", prompt = "The capital of France is", max_tokens = 8, temperature = 0}, expect = [{status = 200}, {json = "object", eq = "text_completion"}, {json = "choices.0.text", type = "str", nonempty = true}, {json = "choices.0.finish_reason", in = ["stop", "length"]}, {json = "usage.prompt_tokens", gte = 1}, {json = "usage.completion_tokens", gte = 1}]},
+  {method = "POST", path = "/v1/completions", json = {model = "${model}", prompt = "x", max_tokens = -3}, expect = [{status = 400}]},
+]
+
+[cell.tokenizer_wire]
+covers = [
+  "route:POST /v1/tokenize", "route:POST /v1/detokenize", "route:POST /tokenize", "route:POST /detokenize",
+  "route:POST /v1/apply-template", "route:POST /apply-template",
+]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 10
+step = [
+  {method = "POST", path = "/v1/tokenize", json = {model = "${model}", prompt = "Hello, world! 你好"}, expect = [{status = 200}, {json = "tokens", type = "list", len_gte = 2}, {json = "count", gte = 1}], save = {tok = "tokens", n = "count"}},
+  {method = "POST", path = "/v1/detokenize", json = {model = "${model}", tokens = "${tok}"}, expect = [{status = 200}, {json = "prompt", eq = "Hello, world! 你好"}]},
+  {method = "POST", path = "/tokenize", json = {model = "${model}", prompt = "Hello, world! 你好"}, expect = [{status = 200}, {json = "tokens", eq = "${tok}"}, {json = "count", eq = "${n}"}], save = {tok2 = "tokens"}},
+  {method = "POST", path = "/detokenize", json = {model = "${model}", tokens = "${tok2}"}, expect = [{status = 200}, {json = "prompt", eq = "Hello, world! 你好"}]},
+  {method = "POST", path = "/v1/tokenize", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}]}, expect = [{status = 200}, {json = "count", gte = 1}], save = {mc = "count"}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 1, temperature = 0}, expect = [{status = 200}, {json = "usage.prompt_tokens", eq = "${mc}"}]},
+  {method = "POST", path = "/v1/tokenize", json = {model = "${model}"}, expect = [{status = [400, 422]}, {json = "error.message", type = "str"}]},
+  {method = "POST", path = "/v1/apply-template", json = {model = "${model}", messages = [{role = "user", content = "BLUE"}]}, expect = [{status = 200}, {json = "prompt", contains = "BLUE"}]},
+  {method = "POST", path = "/apply-template", json = {model = "${model}", messages = [{role = "user", content = "BLUE"}]}, expect = [{status = 200}, {json = "prompt", contains = "BLUE"}]},
+]
+
+[cell.model_and_introspection_routes]
+covers = [
+  "route:GET /v1/models", "route:GET /v1/models/{model_id:path}", "route:GET /health/ready", "route:GET /props", "route:GET /v1/props",
+  "route:GET /v1/yunshu/status", "route:POST /v1/yunshu/warmup", "route:POST /v1/cancel",
+]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 15
+step = [
+  {method = "GET", path = "/v1/models", expect = [{status = 200}, {json = "object", eq = "list"}, {json = "data", len_eq = 1, each_has = ["id", "object"]}, {json = "data.0.object", eq = "model"}, {json = "data.0.id", eq = "${model}"}]},
+  {method = "GET", path = "/v1/models/${model}", expect = [{status = 200}, {json = "id", eq = "${model}"}]},
+  {method = "GET", path = "/v1/models/no-such-model", expect = [{status = 404}, {json = "error.code", eq = "model_not_found"}]},
+  {method = "GET", path = "/health/ready", expect = [{status = 200}, {json = "ready", eq = true}, {json = "checks.model_loaded", eq = true}]},
+  {method = "GET", path = "/props", expect = [{status = 200}, {json = "chat_template", nonempty = true}]},
+  {method = "GET", path = "/v1/props", expect = [{status = 200}, {json = "chat_template", nonempty = true}]},
+  {method = "GET", path = "/v1/yunshu/status", expect = [{status = 200}, {json = "models", len_gte = 1}]},
+  {method = "POST", path = "/v1/yunshu/warmup", json = {model = "${model}"}, expect = [{status = 200}]},
+  {method = "POST", path = "/v1/cancel", json = {request_id = "no-such-request"}, expect = [{status = 404}]},
+]
+
+[cell.responses_wire]
+covers = [
+  "route:POST /v1/responses", "route:GET /v1/responses/{response_id}", "route:GET /v1/responses/{response_id}/input_items",
+  "route:DELETE /v1/responses/{response_id}",
+]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 20
+step = [
+  {method = "POST", path = "/v1/responses", json = {model = "${model}", input = "Say hi.", max_output_tokens = 24, temperature = 0}, expect = [{status = 200}, {json = "object", eq = "response"}, {json = "status", in = ["completed", "incomplete"]}, {json = "output", type = "list", nonempty = true}, {json = "usage.input_tokens", gte = 1}], save = {rid = "id"}},
+  {method = "GET", path = "/v1/responses/${rid}", expect = [{status = 200}, {json = "id", eq = "${rid}"}, {json = "status", in = ["completed", "incomplete"]}]},
+  {method = "GET", path = "/v1/responses/${rid}/input_items", expect = [{status = 200}, {json = "object", eq = "list"}, {json = "data", len_gte = 1}]},
+  {method = "DELETE", path = "/v1/responses/${rid}", expect = [{status = 200}, {json = "deleted", eq = true}]},
+  {method = "GET", path = "/v1/responses/${rid}", expect = [{status = 404}]},
+  {method = "POST", path = "/v1/responses", stream = true, json = {model = "${model}", input = "Say hi.", max_output_tokens = 16, stream = true}, expect = [{status = 200}, {json = "events.*.type", contains = "response.created"}, {json = "events.*.type", joined_matches = "response\\.(completed|incomplete)"}]},
+]
+
+[cell.anthropic_messages_wire]
+covers = ["route:POST /v1/messages", "route:POST /messages", "route:POST /v1/messages/count_tokens", "route:POST /messages/count_tokens"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 20
+step = [
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 24, temperature = 0, messages = [{role = "user", content = "Say hi."}]}, expect = [{status = 200}, {json = "type", eq = "message"}, {json = "role", eq = "assistant"}, {json = "content.0.type", eq = "text"}, {json = "stop_reason", in = ["end_turn", "max_tokens"]}, {json = "usage.output_tokens", gte = 1}]},
+  {method = "POST", path = "/messages", json = {model = "${model}", max_tokens = 16, messages = [{role = "user", content = "Say hi."}]}, expect = [{status = 200}, {json = "type", eq = "message"}]},
+  {method = "POST", path = "/v1/messages/count_tokens", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}]}, expect = [{status = 200}, {json = "input_tokens", type = "int", gte = 1}], save = {short_n = "input_tokens"}},
+  {method = "POST", path = "/v1/messages/count_tokens", json = {model = "${model}", messages = [{role = "user", content = "Say hi. Then describe the harbor town at dawn, the fishermen on the stone steps, the bakery shutters and the first ferry of the morning in as much detail as you can."}]}, expect = [{status = 200}, {json = "input_tokens", gt = "${short_n}"}]},
+  {method = "POST", path = "/messages/count_tokens", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}]}, expect = [{status = 200}, {json = "input_tokens", gte = 1}]},
+  {method = "POST", path = "/v1/messages", stream = true, json = {model = "${model}", max_tokens = 16, stream = true, messages = [{role = "user", content = "Say hi."}]}, expect = [{status = 200}, {json = "events.*.type", contains = "message_start"}, {json = "events.*.type", contains = "message_stop"}]},
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", messages = [{role = "user", content = "hi"}]}, expect = [{status = 400}]},
+  {method = "POST", path = "/v1/messages/count_tokens", json = {model = "${model}"}, expect = [{status = 400}]},
+]
+
+[cell.ollama_wire]
+covers = ["route:GET /api/tags", "route:GET /api/ps", "route:GET /api/version", "route:POST /api/show", "route:POST /api/chat", "route:POST /api/generate"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 20
+step = [
+  {method = "GET", path = "/api/version", expect = [{status = 200}, {json = "version", type = "str"}]},
+  {method = "GET", path = "/api/tags", expect = [{status = 200}, {json = "models", len_gte = 1}, {json = "models.0.name", type = "str"}]},
+  {method = "GET", path = "/api/ps", expect = [{status = 200}, {json = "models", type = "list"}]},
+  {method = "POST", path = "/api/show", json = {model = "${model}"}, expect = [{status = 200}, {json = "details", type = "dict"}]},
+  {method = "POST", path = "/api/chat", json = {model = "${model}", stream = false, messages = [{role = "user", content = "Say hi."}], options = {num_predict = 16, temperature = 0}}, expect = [{status = 200}, {json = "message.role", eq = "assistant"}, {json = "done", eq = true}]},
+  {method = "POST", path = "/api/generate", json = {model = "${model}", stream = false, prompt = "Say hi.", options = {num_predict = 16, temperature = 0}}, expect = [{status = 200}, {json = "response", type = "str"}, {json = "done", eq = true}]},
+]
+
+[cell.responses_input_tokens]
+covers = ["route:POST /v1/responses/input_tokens"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 5
+step = [
+  {method = "POST", path = "/v1/responses/input_tokens", json = {model = "${model}", input = "Say hi."}, expect = [{status = 200}, {json = "input_tokens", type = "int", gte = 1}]},
+]
+
+# Ported from route_checks `forced_tool_uncompilable`: a forced tool_choice whose schema the grammar cannot compile (a recursive
+# $ref) is refused with a 400 naming the reason, on all three APIs, streamed or not. Text-only (mlx-lm) models: the round driver's
+# models accept the schema through their own constrained path.
+[cell.forced_tool_uncompilable]
+covers = ["route:POST /v1/chat/completions", "route:POST /v1/messages", "route:POST /v1/responses"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat", "text_engine"]
+est_s = 6
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", stream = false, messages = [{role = "user", content = "Call recursive"}], tools = [{type = "function", function = {name = "recursive", parameters = {type = "object", "$defs" = {node = {type = "object", properties = {next = {"$ref" = "#/$defs/node"}}}}, properties = {root = {"$ref" = "#/$defs/node"}}}}}], tool_choice = "required"}, expect = [{status = 400}, {text = true, contains = "Cannot guarantee forced tool_choice"}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", stream = true, messages = [{role = "user", content = "Call recursive"}], tools = [{type = "function", function = {name = "recursive", parameters = {type = "object", "$defs" = {node = {type = "object", properties = {next = {"$ref" = "#/$defs/node"}}}}, properties = {root = {"$ref" = "#/$defs/node"}}}}}], tool_choice = "required"}, expect = [{status = 400}, {text = true, contains = "Cannot guarantee forced tool_choice"}]},
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", stream = false, max_tokens = 8, messages = [{role = "user", content = "Call recursive"}], tools = [{name = "recursive", input_schema = {type = "object", "$defs" = {node = {type = "object", properties = {next = {"$ref" = "#/$defs/node"}}}}, properties = {root = {"$ref" = "#/$defs/node"}}}}], tool_choice = {type = "any"}}, expect = [{status = 400}, {text = true, contains = "Cannot guarantee forced tool_choice"}]},
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", stream = true, max_tokens = 8, messages = [{role = "user", content = "Call recursive"}], tools = [{name = "recursive", input_schema = {type = "object", "$defs" = {node = {type = "object", properties = {next = {"$ref" = "#/$defs/node"}}}}, properties = {root = {"$ref" = "#/$defs/node"}}}}], tool_choice = {type = "any"}}, expect = [{status = 400}, {text = true, contains = "Cannot guarantee forced tool_choice"}]},
+  {method = "POST", path = "/v1/responses", json = {model = "${model}", stream = false, input = "Call recursive", tools = [{type = "function", name = "recursive", parameters = {type = "object", "$defs" = {node = {type = "object", properties = {next = {"$ref" = "#/$defs/node"}}}}, properties = {root = {"$ref" = "#/$defs/node"}}}}], tool_choice = "required"}, expect = [{status = 400}, {text = true, contains = "Cannot guarantee forced tool_choice"}]},
+  {method = "POST", path = "/v1/responses", json = {model = "${model}", stream = true, input = "Call recursive", tools = [{type = "function", name = "recursive", parameters = {type = "object", "$defs" = {node = {type = "object", properties = {next = {"$ref" = "#/$defs/node"}}}}, properties = {root = {"$ref" = "#/$defs/node"}}}}], tool_choice = "required"}, expect = [{status = 400}, {text = true, contains = "Cannot guarantee forced tool_choice"}]},
+]
+
+# Ported from route_checks `ollama_native`: every listed model has a name, model and details; /api/ps lists; the version is
+# numeric; /api/show has capabilities and details and refuses an unknown model in Ollama's error shape; embeddings either serve
+# or answer in that shape (a chat model has no embeddings).
+[cell.ollama_native_routes]
+covers = ["route:GET /api/tags", "route:GET /api/ps", "route:GET /api/version", "route:POST /api/show", "route:POST /api/embed", "route:POST /api/embeddings"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 10
+step = [
+  {method = "GET", path = "/api/tags", expect = [{status = 200}, {json = "models", each_has = ["name", "model", "details"]}]},
+  {method = "GET", path = "/api/ps", expect = [{status = 200}, {json = "models", type = "list"}]},
+  {method = "GET", path = "/api/version", expect = [{status = 200}, {json = "version", matches = "^\\d+\\.\\d+"}]},
+  {method = "POST", path = "/api/show", json = {model = "${model}"}, expect = [{status = 200}, {json = "capabilities", type = "list"}, {json = "details", type = "dict"}]},
+  {method = "POST", path = "/api/show", json = {model = "no-such-model-xyz"}, expect = [{status = [400, 404]}, {json = "error", type = "str", nonempty = true}]},
+  {method = "POST", path = "/api/embed", json = {model = "${model}", input = "hello"}, timeout = 120, expect = [{status = [200, 400, 404, 422, 501]}, {json = "error", type = "str", nonempty = true, when = {status = [400, 404, 422, 501]}}]},
+  {method = "POST", path = "/api/embeddings", json = {model = "${model}", prompt = "hello"}, timeout = 120, expect = [{status = [200, 400, 404, 422, 501]}, {json = "error", type = "str", nonempty = true, when = {status = [400, 404, 422, 501]}}]},
+]
+
+# Ported from route_checks `operations`: request lookups and cancels of an unknown id answer 404 in the OpenAI error shape, the
+# cancel route accepts an id, and a warmup generation succeeds.
+[cell.operations_requests]
+covers = ["route:GET /v1/requests/{request_id}", "route:DELETE /v1/requests/{request_id}", "route:POST /v1/cancel", "route:POST /v1/yunshu/warmup"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 15
+step = [
+  {method = "GET", path = "/v1/requests/does-not-exist", expect = [{status = 404}, {json = "error.message", nonempty = true}, {json = "error.type", type = "str"}]},
+  {method = "DELETE", path = "/v1/requests/does-not-exist", expect = [{status = 404}]},
+  {method = "POST", path = "/v1/cancel", json = {request_id = "does-not-exist"}, expect = [{status = [200, 404]}]},
+  {method = "POST", path = "/v1/yunshu/warmup", json = {model = "${model}", prompt = "Hello, world."}, timeout = 120, expect = [{status = 200}]},
+]
+
+# Ported from route_checks `audio_absent`: a chat model asked for speech or transcription answers in the OpenAI error shape and
+# says what it cannot do (not "model not found"); an audio listing is served or refused in that shape.
+[cell.audio_refused_by_chat_models]
+covers = ["route:GET /v1/audio/voices", "route:POST /v1/audio/speech", "route:POST /v1/audio/speech/stream", "route:POST /v1/audio/transcriptions", "route:POST /v1/audio/translations"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat", "!speech"]
+est_s = 10
+step = [
+  {method = "GET", path = "/v1/audio/voices", expect = [{status = [200, 400, 404, 501]}, {json = "error.message", nonempty = true, when = {status = [400, 404, 501]}}]},
+  {method = "POST", path = "/v1/audio/speech", json = {model = "${model}", input = "Hello", voice = "alloy"}, timeout = 120, expect = [{status = [400, 404, 422, 501]}, {json = "error.message", contains = "cannot synthesize speech"}, {json = "error.type", type = "str"}]},
+  {method = "POST", path = "/v1/audio/speech/stream", json = {model = "${model}", input = "Hello", voice = "alloy"}, timeout = 120, expect = [{status = [400, 404, 422, 501]}, {json = "error.message", contains = "cannot synthesize speech"}]},
+  {method = "POST", path = "/v1/audio/transcriptions", data = {model = "${model}"}, files = {file = {filename = "a.wav", content = "RIFF0000WAVEfmt ", type = "audio/wav"}}, timeout = 120, expect = [{status = [400, 404, 422, 501]}, {json = "error.message", contains = "cannot transcribe audio"}]},
+  {method = "POST", path = "/v1/audio/translations", data = {model = "${model}"}, files = {file = {filename = "a.wav", content = "RIFF0000WAVEfmt ", type = "audio/wav"}}, timeout = 120, expect = [{status = [400, 404, 422, 501]}, {json = "error.message", contains = "cannot transcribe audio"}]},
+]

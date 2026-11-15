@@ -1,0 +1,6 @@
+#!/bin/sh
+# Yunshu verification CLI; see python/yunshu_verify/ and docs/guides/VERIFICATION.md.
+#   yunshu-verify coverage            map every manifest item to a test or an exclusion
+#   yunshu-verify migrate-status      how many old checks the new system has taken over
+_here="$(cd "$(dirname "$0")" && pwd)"
+PYTHONPATH="$_here/../../python${PYTHONPATH:+:$PYTHONPATH}" exec /usr/bin/env python3 -m yunshu_verify "$@"

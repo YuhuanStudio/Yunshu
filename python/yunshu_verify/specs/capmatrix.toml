@@ -1,0 +1,111 @@
+# The capability matrix (scripts/dev/capmatrix.json) as cells, one per group: the rows are data shared with the competitor
+# comparison and run with the matrix's own runner (executors/capmatrix.py). Rows the model cannot serve are N/A by their declared feature.
+
+[cell.capmatrix_anthropic]
+covers = ["route:POST /v1/messages"]
+level = "L1"
+kind = "capmatrix"
+target = ["server"]
+requires = ["chat"]
+est_s = 50
+group = "anthropic"
+
+[cell.capmatrix_cache]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "capmatrix"
+target = ["server"]
+requires = ["chat"]
+est_s = 60
+group = "cache"
+
+[cell.capmatrix_core]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "capmatrix"
+target = ["server"]
+requires = ["chat"]
+est_s = 40
+group = "core"
+
+[cell.capmatrix_embeddings]
+covers = ["route:POST /v1/embeddings"]
+level = "L1"
+kind = "capmatrix"
+target = ["server"]
+requires = ["chat"]
+est_s = 5
+group = "embeddings"
+
+[cell.capmatrix_media]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "capmatrix"
+target = ["server"]
+requires = ["chat"]
+est_s = 30
+group = "media"
+
+[cell.capmatrix_meta]
+covers = ["route:GET /v1/models", "route:POST /v1/chat/completions"]
+level = "L1"
+kind = "capmatrix"
+target = ["server"]
+requires = ["chat"]
+est_s = 10
+group = "meta"
+
+[cell.capmatrix_ollama]
+covers = ["route:POST /api/chat"]
+level = "L1"
+kind = "capmatrix"
+target = ["server"]
+requires = ["chat"]
+est_s = 10
+group = "ollama"
+
+[cell.capmatrix_reasoning]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "capmatrix"
+target = ["server"]
+requires = ["chat"]
+est_s = 40
+group = "reasoning"
+
+[cell.capmatrix_responses]
+covers = ["route:POST /v1/responses"]
+level = "L1"
+kind = "capmatrix"
+target = ["server"]
+requires = ["chat"]
+est_s = 25
+group = "responses"
+
+[cell.capmatrix_stream]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "capmatrix"
+target = ["server"]
+requires = ["chat"]
+est_s = 25
+group = "stream"
+
+[cell.capmatrix_structured]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "capmatrix"
+target = ["server"]
+requires = ["chat"]
+est_s = 40
+group = "structured"
+
+[cell.capmatrix_tools]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "capmatrix"
+target = ["server"]
+requires = ["chat"]
+est_s = 45
+group = "tools"
+

@@ -1,0 +1,376 @@
+"""``modality``: the non-chat engines (embeddings, rerank, speech in/out, OCR) checked on their own wire evidence.
+
+Each mode needs a model of that kind served (the cell ``requires`` the matching trait). Evidence is independent of
+the engine's own scoring: embeddings are compared against each other (a paraphrase is nearer than an unrelated text,
+a batch equals single requests, ``dimensions`` truncates a prefix), rerank must put the relevant document first, TTS
+must return a real PCM WAV whose length grows with the text, ASR must recover the words of audio synthesised by the
+operating system's own voice (``say``; a missing ``say`` is INFRA, never a pass), and OCR must read text drawn by
+PIL.
+
+    [cell.embeddings_geometry]
+    kind = "modality"
+    mode = "embeddings"
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import math
+import re
+import shutil
+import struct
+import subprocess
+import tempfile
+import wave
+from pathlib import Path
+
+from ..spec import Cell
+from . import Ctx, Fail, Outcome, register
+
+MODES = ("embeddings", "scoring", "rerank", "tts", "asr", "ocr")
+PHRASE = "The quick brown fox jumps over the lazy dog near the old stone bridge."
+
+
+def validate(cell: Cell) -> None:
+    if cell.params.get("mode") not in MODES:
+        raise ValueError(f"modality mode must be one of {MODES}")
+
+
+def _cos(a: list[float], b: list[float]) -> float:
+    na, nb = math.sqrt(sum(x * x for x in a)), math.sqrt(sum(x * x for x in b))
+    return (
+        sum(x * y for x, y in zip(a, b, strict=False)) / (na * nb)
+        if na and nb
+        else 0.0
+    )
+
+
+def _post(ctx: Ctx, path: str, **kw):
+    r = ctx.client.post(path, timeout=600, **kw)
+    if r.status_code != 200:
+        raise Fail(f"POST {path} -> {r.status_code}: {r.text[:200]}")
+    return r
+
+
+def _embed(ctx: Ctx, inputs: list[str], **extra) -> list[list[float]]:
+    j = _post(
+        ctx,
+        "/v1/embeddings",
+        json={"model": ctx.vars["model"], "input": inputs, **extra},
+    ).json()
+    rows = sorted(j.get("data") or [], key=lambda d: d.get("index", 0))
+    if len(rows) != len(inputs):
+        raise Fail(f"{len(inputs)} inputs returned {len(rows)} embeddings")
+    out = [r.get("embedding") for r in rows]
+    if any(not isinstance(v, list) or not v for v in out):
+        raise Fail("an embedding is not a non-empty float list")
+    if any(not math.isfinite(x) for v in out for x in v):
+        raise Fail("an embedding holds NaN or Inf")
+    if not (j.get("usage") or {}).get("prompt_tokens"):
+        raise Fail(f"usage.prompt_tokens is missing or 0: {j.get('usage')}")
+    return out
+
+
+def _embeddings(cell: Cell, ctx: Ctx) -> Outcome:
+    a, b, c = (
+        "How do I reset a forgotten password on my account?",
+        "I forgot my login password; what steps recover the account?",
+        "The harbor lighthouse was painted white in the spring of 1932.",
+    )
+    va, vb, vc = _embed(ctx, [a, b, c])
+    bad: list[str] = []
+    if len({len(va), len(vb), len(vc)}) != 1:
+        bad.append("embeddings of one batch differ in length")
+    if _cos(va, vb) <= _cos(va, vc):
+        bad.append(
+            f"a paraphrase (cos {_cos(va, vb):.3f}) is not nearer than an unrelated text (cos {_cos(va, vc):.3f})"
+        )
+    single = _embed(ctx, [a])[0]
+    drift = 1 - _cos(single, va)
+    if drift > 1e-3:
+        bad.append(
+            f"the embedding of a text differs between a batch and a single request (1 - cos = {drift:.2e})"
+        )
+    dim = len(va)
+    trunc = None
+    if dim >= 128:
+        r = ctx.client.post(
+            "/v1/embeddings",
+            json={"model": ctx.vars["model"], "input": [a], "dimensions": 64},
+            timeout=600,
+        )
+        if r.status_code == 200:
+            t = r.json()["data"][0]["embedding"]
+            trunc = len(t)
+            if len(t) != 64:
+                bad.append(f"dimensions=64 returned {len(t)} floats")
+            elif abs(math.sqrt(sum(x * x for x in t)) - 1.0) > 0.02:
+                bad.append(f"the truncated embedding is not L2-normalized (norm {math.sqrt(sum(x * x for x in t)):.3f})")
+            elif _cos(t, va[:64]) < 0.99:
+                bad.append(
+                    f"the truncated embedding is not the prefix of the full one (cos {_cos(t, va[:64]):.3f})"
+                )
+        elif r.status_code < 400 or r.status_code >= 500:
+            bad.append(f"dimensions=64 -> {r.status_code}")
+    rb = ctx.client.post(
+        "/v1/embeddings",
+        json={"model": ctx.vars["model"], "input": a, "encoding_format": "base64"},
+        timeout=600,
+    )
+    if rb.status_code != 200:
+        bad.append(f"encoding_format=base64 -> {rb.status_code}")
+    else:
+        raw = base64.b64decode((rb.json()["data"][0]["embedding"]))
+        floats = list(struct.unpack(f"<{len(raw) // 4}f", raw))
+        if len(floats) != dim or _cos(floats, va) < 0.999:
+            bad.append(f"the base64 embedding ({len(floats)} floats) is not the float one ({dim})")
+    over = ctx.client.post(
+        "/v1/embeddings",
+        json={"model": ctx.vars["model"], "input": [a], "dimensions": dim * 4 + 7},
+        timeout=600,
+    )
+    if over.status_code >= 500:
+        bad.append(f"dimensions larger than the model's {dim} -> {over.status_code} (must be a 4xx or clamped)")
+    elif over.status_code == 200 and len(over.json()["data"][0]["embedding"]) > dim:
+        bad.append("dimensions larger than the model's returned more floats than the model has")
+    if bad:
+        raise Fail("; ".join(bad))
+    return Outcome(
+        evidence={
+            "dim": dim,
+            "truncated_dim": trunc,
+            "paraphrase_cos": round(_cos(va, vb), 4),
+            "unrelated_cos": round(_cos(va, vc), 4),
+        },
+        metrics=[
+            {
+                "name": "batch_vs_single_drift",
+                "value": drift,
+                "unit": "1-cos",
+                "kind": "identity",
+            }
+        ],
+    )
+
+
+def _scoring(cell: Cell, ctx: Ctx) -> Outcome:
+    m = ctx.vars["model"]
+    sims = []
+    for t2 in ("a feline on a rug", "quarterly tax filing deadlines"):
+        j = _post(ctx, "/v1/score", json={"model": m, "text_1": "a cat on a mat", "text_2": t2}).json()
+        sc = (j.get("data") or [{}])[0].get("score")
+        if not isinstance(sc, (int, float)) or not math.isfinite(sc):
+            raise Fail(f"/v1/score returned no numeric score: {j}")
+        sims.append(sc)
+    bad = []
+    if sims[0] <= sims[1]:
+        bad.append(f"the paraphrase scores {sims[0]:.3f}, not above the unrelated text's {sims[1]:.3f}")
+    labels = ["positive", "negative"]
+    j = _post(ctx, "/v1/classify", json={"model": m, "input": "I loved it, this is wonderful and delightful!", "labels": labels}).json()
+    rows = j.get("data") or j.get("results") or []
+    top = None
+    if rows:
+        row = rows[0]
+        scores = row.get("scores") or row.get("probs") or row.get("probabilities")
+        if isinstance(scores, dict):
+            top = max(scores, key=scores.get)
+        elif isinstance(scores, list) and len(scores) == len(labels):
+            top = labels[max(range(len(labels)), key=lambda i: scores[i])]
+        else:
+            top = row.get("label")
+    if top != "positive":
+        bad.append(f"/v1/classify put {top!r} on top for a clearly positive text: {str(j)[:160]}")
+    if bad:
+        raise Fail("; ".join(bad))
+    return Outcome(evidence={"paraphrase_score": round(sims[0], 4), "unrelated_score": round(sims[1], 4)})
+
+
+def _rerank(cell: Cell, ctx: Ctx) -> Outcome:
+    docs = [
+        "Bananas are rich in potassium and grow in tropical climates.",
+        "To renew a passport, submit the application form and two photographs to the consulate.",
+        "The Pacific Ocean is the largest and deepest of Earth's oceans.",
+    ]
+    j = _post(
+        ctx,
+        "/v1/rerank",
+        json={
+            "model": ctx.vars["model"],
+            "query": "How do I renew my passport?",
+            "documents": docs,
+        },
+    ).json()
+    res = j.get("results") or []
+    if len(res) != len(docs):
+        raise Fail(f"{len(docs)} documents returned {len(res)} results")
+    scores = [r.get("relevance_score") for r in res]
+    if any(not isinstance(s, (int, float)) or not math.isfinite(s) for s in scores):
+        raise Fail(f"relevance scores are not finite numbers: {scores}")
+    if scores != sorted(scores, reverse=True):
+        raise Fail(f"results are not sorted by relevance: {scores}")
+    if res[0].get("index") != 1:
+        raise Fail(
+            f"the passport document is not first: order {[r.get('index') for r in res]}"
+        )
+    return Outcome(
+        evidence={"order": [r.get("index") for r in res], "top_score": scores[0]}
+    )
+
+
+def _wav_seconds(data: bytes) -> float:
+    if data[:4] != b"RIFF":
+        raise Fail("the speech response is not a RIFF WAV")
+    try:
+        with wave.open(io.BytesIO(data)) as w:
+            return w.getnframes() / float(w.getframerate())
+    except (wave.Error, EOFError) as e:
+        raise Fail(f"the speech response is not a readable PCM WAV: {e}") from None
+
+
+def _first_voice(node) -> str | None:
+    """The first voice the model card lists (``voices``: names, or objects with an id / name), searched at any depth."""
+    if isinstance(node, dict):
+        vs = node.get("voices")
+        if isinstance(vs, list) and vs:
+            v = vs[0]
+            return v if isinstance(v, str) else (v.get("id") or v.get("name") if isinstance(v, dict) else None)
+        for x in node.values():
+            found = _first_voice(x)
+            if found:
+                return found
+    elif isinstance(node, list):
+        for x in node:
+            found = _first_voice(x)
+            if found:
+                return found
+    return None
+
+
+def _tts(cell: Cell, ctx: Ctx) -> Outcome:
+    body = {"model": ctx.vars["model"], "response_format": "wav"}
+    if cell.params.get("instruct"):
+        body["instruct"] = cell.params["instruct"]
+    card = ctx.client.get(f"/v1/models/{ctx.vars['model']}")
+    voice = _first_voice(card.json()) if card.status_code == 200 else None
+    if voice:
+        body["voice"] = voice
+    short = _wav_seconds(
+        _post(ctx, "/v1/audio/speech", json={**body, "input": "Hello there."}).content
+    )
+    long = _wav_seconds(
+        _post(
+            ctx, "/v1/audio/speech", json={**body, "input": PHRASE + " " + PHRASE}
+        ).content
+    )
+    bad = []
+    if short < 0.3:
+        bad.append(f"a short sentence produced only {short:.2f} s of audio")
+    if long <= short * 1.5:
+        bad.append(
+            f"a text four times longer produced {long:.2f} s against {short:.2f} s"
+        )
+    if bad:
+        raise Fail("; ".join(bad))
+    return Outcome(
+        evidence={
+            "voice": body.get("voice"),
+            "short_s": round(short, 2),
+            "long_s": round(long, 2),
+        }
+    )
+
+
+def _words(s: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", s.lower()))
+
+
+def _say_voice(locale: str) -> list[str]:
+    """``say`` arguments for the first installed voice of a locale (e.g. zh_CN); none installed is INFRA."""
+    out = subprocess.run(["say", "-v", "?"], capture_output=True, text=True, timeout=30).stdout
+    for line in out.splitlines():
+        m = re.match(r"^(.*?)\s{2,}(\w\w_\w\w)\s", line)
+        if m and m.group(2) == locale:
+            return ["-v", m.group(1).strip()]
+    raise RuntimeError(f"no macOS voice for {locale} is installed")
+
+
+def _asr(cell: Cell, ctx: Ctx) -> Outcome:
+    say = shutil.which("say")
+    if not say:
+        raise RuntimeError(
+            "the macOS `say` command is missing: no speech fixture can be made"
+        )
+    phrase = cell.params.get("phrase", PHRASE)
+    expect = cell.params.get("expect")  # content words the transcript must contain (any script)
+    voice = _say_voice(cell.params["locale"]) if cell.params.get("locale") else []
+    with tempfile.TemporaryDirectory(prefix="verify-asr-") as d:
+        wav = Path(d) / "speech.wav"
+        subprocess.run(
+            [say, *voice, "-o", str(wav), "--data-format=LEI16@16000", phrase],
+            check=True,
+            timeout=60,
+        )
+        data = {"model": ctx.vars["model"], "response_format": "json"}
+        if cell.params.get("language"):
+            data["language"] = cell.params["language"]
+        r = _post(
+            ctx,
+            "/v1/audio/transcriptions",
+            data=data,
+            files={"file": ("speech.wav", wav.read_bytes(), "audio/wav")},
+        )
+    text = r.json().get("text", "")
+    if expect:
+        hits = [w for w in expect if w in text]
+        need = int(cell.params.get("min_hits", len(expect)))
+        if len(hits) < need:
+            raise Fail(f"{len(hits)} of {len(expect)} expected words came back (need {need}): {text[:160]!r}")
+        return Outcome(evidence={"hits": hits, "text": text[:120]})
+    want = _words(phrase)
+    overlap = len(want & _words(text)) / len(want)
+    if overlap < float(cell.params.get("min_overlap", 0.8)):
+        raise Fail(f"only {overlap:.0%} of the spoken words came back: {text[:160]!r}")
+    return Outcome(evidence={"overlap": round(overlap, 3), "text": text[:120]})
+
+
+def _ocr(cell: Cell, ctx: Ctx) -> Outcome:
+    from PIL import Image, ImageDraw, ImageFont
+
+    lines = ["INVOICE 48213", "Total due: 1,275 EUR", "Pay before 2026-12-31"]
+    img = Image.new("RGB", (900, 260), "white")
+    draw = ImageDraw.Draw(img)
+    try:
+        font = ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", 48)
+    except OSError:
+        font = ImageFont.load_default(size=48)
+    for i, ln in enumerate(lines):
+        draw.text((30, 20 + 75 * i), ln, fill="black", font=font)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    r = _post(
+        ctx,
+        "/v1/ocr",
+        data={"model": ctx.vars["model"]},
+        files={"file": ("page.png", buf.getvalue(), "image/png")},
+    )
+    text = r.json().get("text", "")
+    squashed = re.sub(r"[\s,]", "", text).lower()
+    missing = [t for t in ("48213", "1275", "2026-12-31") if t not in squashed]
+    if missing:
+        raise Fail(f"the OCR text lacks {missing}: {text[:160]!r}")
+    return Outcome(evidence={"chars": len(text)})
+
+
+def run(cell: Cell, ctx: Ctx) -> Outcome:
+    return {
+        "embeddings": _embeddings,
+        "scoring": _scoring,
+        "rerank": _rerank,
+        "tts": _tts,
+        "asr": _asr,
+        "ocr": _ocr,
+    }[cell.params["mode"]](cell, ctx)
+
+
+register("modality", run, validate)

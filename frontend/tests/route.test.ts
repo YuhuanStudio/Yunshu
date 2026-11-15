@@ -50,3 +50,12 @@ test("one-shot intent keys are stripped, other keys and the sub-route stay", () 
   assert.equal(withoutIntent("#/cache?action=clear"), "#/cache");
   assert.equal(withoutIntent("#/logs?from=1&to=2"), "#/logs?from=1&to=2");
 });
+
+import { PARENT, TABS, topPage } from "../src/route.ts";
+test("the QA page is a tab of Diagnostics and keeps its own address", () => {
+  assert.equal(parseRoute("#/qa").page, "qa");
+  assert.equal(PARENT.qa, "diagnostics");
+  assert.equal(topPage("qa"), "diagnostics");
+  assert.ok(TABS.diagnostics?.includes("qa"));
+  assert.ok(PAGES.includes("qa"));
+});

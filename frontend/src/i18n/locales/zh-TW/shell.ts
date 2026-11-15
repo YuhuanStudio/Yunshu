@@ -125,6 +125,7 @@ const shell = {
   "cmd.verb.createKey": "建立金鑰…",
   "cmd.verb.logs": "前往日誌",
   "page.logs": "日誌",
+  "page.qa": "品質驗證",
   "page.downloads": "下載",
   "page.cache": "快取",
   "page.docs": "文件",

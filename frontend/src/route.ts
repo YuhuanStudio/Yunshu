@@ -8,6 +8,7 @@ export const PAGES = [
   "overview",
   "requests",
   "logs",
+  "qa",
   "diagnostics",
   "models",
   "downloads",
@@ -27,13 +28,14 @@ export type Page = (typeof PAGES)[number];
  */
 export const TABS: Partial<Record<Page, readonly Page[]>> = {
   models: ["models", "downloads", "cache"],
-  diagnostics: ["diagnostics", "logs"],
+  diagnostics: ["diagnostics", "logs", "qa"],
   settings: ["settings", "keys", "api"],
 };
 export const PARENT: Partial<Record<Page, Page>> = {
   downloads: "models",
   cache: "models",
   logs: "diagnostics",
+  qa: "diagnostics",
   keys: "settings",
   api: "settings",
 };

@@ -1,0 +1,710 @@
+"""yunshu-verify: command line of the verification system. Subcommands exist only once they do what they say."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+from . import REPO_ROOT, coldab, executors, m3, manifest, queue, report, runner, session
+from .sources.models import load_catalog
+from . import coverage as cov
+from .store import ResultStore
+
+STATUS_ORDER = ("mapped", "excluded", "legacy", "baseline", "unmapped")
+
+
+def _evaluate():
+    items = manifest.build()
+    rep = cov.evaluate_repo(items)
+    return items, rep
+
+
+def _table(items, rep) -> list[str]:
+    by = rep.by_kind(items)
+    kinds = [k for k in list(manifest.SOURCES) + ["exclusion"] if k in by]
+    lines = [f"{'source':<10}{'items':>7}" + "".join(f"{s:>10}" for s in STATUS_ORDER)]
+    tot = dict.fromkeys(STATUS_ORDER, 0)
+    for k in kinds:
+        row = by[k]
+        lines.append(
+            f"{k:<10}{sum(row.values()):>7}"
+            + "".join(f"{row.get(s, 0):>10}" for s in STATUS_ORDER)
+        )
+        for s in STATUS_ORDER:
+            tot[s] += row.get(s, 0)
+    lines.append(
+        f"{'total':<10}{sum(tot.values()):>7}"
+        + "".join(f"{tot[s]:>10}" for s in STATUS_ORDER)
+    )
+    return lines
+
+
+def cmd_coverage(a) -> int:
+    items, rep = _evaluate()
+    rep.problems += [f"spec {p}" for p in _lint_problems()]
+    if a.init_baseline:
+        if cov.BASELINE.exists():
+            print(
+                "baseline.json exists; it only shrinks (use --shrink-baseline)",
+                file=sys.stderr,
+            )
+            return 2
+        cov.write_baseline(cov.initial_baseline(items, rep))
+        print(f"baseline written: {len(cov.load_baseline())} items")
+        return 0
+    if a.shrink_baseline:
+        old = cov.load_baseline()
+        new = cov.shrunk_baseline(rep, old)
+        cov.write_baseline(new)
+        print(f"baseline shrunk: {len(old)} -> {len(new)}")
+        return 0
+    if a.json:
+        print(
+            json.dumps(
+                {"status": rep.status, "via": rep.via, "problems": rep.problems},
+                indent=1,
+                sort_keys=True,
+            )
+        )
+    else:
+        print("\n".join(_table(items, rep)))
+        if a.list:
+            for i, s in sorted(rep.status.items()):
+                if s == a.list:
+                    print(f"  {i}  [{items[i].source}]")
+        for p in rep.problems[:50]:
+            print("PROBLEM", p)
+        if len(rep.problems) > 50:
+            print(f"... {len(rep.problems) - 50} more problems")
+    return 1 if rep.problems else 0
+
+
+def cmd_manifest(a) -> int:
+    items = manifest.build()
+    for i, it in sorted(items.items()):
+        print(f"{i}\t{it.source}\t{it.detail}")
+    return 0
+
+
+def cmd_migrate_status(a) -> int:
+    """Old checks and where each one stands: migrated (a new cell asserts all of it), partial, waiting for a milestone, or not
+    yet in the migration table."""
+    items, rep = _evaluate()
+    legacy = [i for i in rep.status if items[i].kind == "legacy"]
+    cols = ("migrated", "partial", "later", "no row")
+
+    def column(i: str) -> str:
+        if rep.status[i] in ("mapped", "excluded"):
+            return "migrated"
+        row = rep.parity.get(i)
+        return {"partial": "partial", "later": "later"}.get(
+            row.grade if row else "", "no row"
+        )
+
+    groups: dict[str, dict[str, int]] = {}
+    for i in legacy:
+        tool = i.split(":", 1)[1].split(".", 1)[0]
+        groups.setdefault(tool, {})[column(i)] = (
+            groups.get(tool, {}).get(column(i), 0) + 1
+        )
+    print(f"{'old tool':<14}{'checks':>8}" + "".join(f"{c:>10}" for c in cols))
+    for tool, row in sorted(groups.items()):
+        print(
+            f"{tool:<14}{sum(row.values()):>8}"
+            + "".join(f"{row.get(c, 0):>10}" for c in cols)
+        )
+    done = sum(1 for i in legacy if column(i) == "migrated")
+    print(
+        f"\n{done}/{len(legacy)} old checks migrated; a tool may be deleted when all of its rows are."
+    )
+    if a.table:
+        print(f"\n{'old check':<44}{'grade':<9}new cells / what is missing")
+        for i in sorted(legacy):
+            row = rep.parity.get(i)
+            if row:
+                what = (
+                    ", ".join(row.cells)
+                    if row.grade == "map"
+                    else (f"{', '.join(row.cells)}; " if row.cells else "") + row.note
+                )
+                print(f"{i.split(':', 1)[1]:<44}{row.grade:<9}{what}")
+    return 0
+
+
+def _lint_problems() -> list[str]:
+    return [p for c in cov.load_specs() for p in executors.lint(c)]
+
+
+def _items_provider(items=None):
+    """Manifest items of a cell, built on first use (only generated-check executors need them)."""
+    cache: dict = {}
+
+    def get(cell):
+        if "items" not in cache:
+            cache["items"] = items if items is not None else manifest.build()
+        return cov.items_of(cell, cache["items"])
+
+    return get
+
+
+def _finish(
+    store: ResultStore,
+    run_id: str,
+    started: float,
+    cells: list[dict],
+    sessions: list[str],
+    rc_failed: bool,
+    items,
+    tier: str,
+    device: str,
+    gpu_s: float | None = None,
+    over_budget: bool = False,
+) -> int:
+    """Close a run: coverage rows, the verdict and the summary; exit 0 only for a green run."""
+    rep = cov.evaluate_repo(items)
+    by_cell: dict[str, list[str]] = {}
+    for c in cells:
+        by_cell.setdefault(c["cell_id"], []).append(c["status"])
+    for e in report.coverage_events(run_id, rep, by_cell):
+        store.append(run_id, e)
+    verdict = runner.verdict(
+        [c["status"] for c in cells], [*sessions, *(["INFRA"] if rc_failed else [])]
+    )
+    if over_budget and verdict == "PASS":
+        verdict = "INCONCLUSIVE"  # a session over its tier's GPU budget is reported, never waved through
+    wall = time.time() - started
+    store.append(
+        run_id,
+        runner.run_event(
+            run_id,
+            tier,
+            device,
+            started,
+            ended=time.time(),
+            verdict=verdict,
+            wall_s=round(wall, 1),
+            **({"gpu_s": round(gpu_s, 1)} if gpu_s is not None else {}),
+        ),
+    )
+    print("\n".join(report.summary(run_id, tier, verdict, cells, wall)))
+    return 0 if verdict == "PASS" else 1
+
+
+def cmd_run(a) -> int:
+    problems = _lint_problems()
+    if problems:
+        print("\n".join(f"SPEC {p}" for p in problems), file=sys.stderr)
+        return 2
+    cells = cov.load_specs()
+    items = manifest.build()
+    store = ResultStore(a.results)
+    started = time.time()
+    sha = runner.git_state()[0]
+    label = a.model or "inproc"
+    run_id = runner.new_run_id(sha, label)
+    device = a.device if a.model else "inproc"
+    done_cells: list[dict] = []
+    sessions: dict[str, str] = {}
+    complete = [False]
+
+    def emit(ev: dict) -> None:
+        if ev["t"] == "complete":  # the session reached its end; not a stored event
+            complete[0] = True
+            return
+        store.append(run_id, ev)
+        if ev["t"] == "cell":
+            done_cells.append(ev)
+        elif ev["t"] == "session":
+            sessions[ev["session_id"]] = ev["status"]
+
+    store.append(run_id, runner.run_event(run_id, a.tier or "all", device, started))
+    failed = False
+    if not a.model:
+        plan = runner.select(cells, target="inproc", tier=a.tier, only=a.only)
+        session.run_inproc(plan, _items_provider(items), emit, run_id=run_id)
+    else:
+        entry = session.catalog_entry(a.model)
+        if a.device != "m3" or "m3" not in entry["devices"]:
+            print(
+                f"{a.model}: only the helper Mac (--device m3) runs from here, and only for catalog models whose devices include m3; "
+                "other sessions run on the GPU queue with `yunshu-verify session`",
+                file=sys.stderr,
+            )
+            return 2
+        failed = (
+            m3.run_on_m3(
+                entry, run_id, a.tier, a.only or [], emit, a.models_dir, a.no_lock
+            )
+            != 0
+            or not complete[
+                0
+            ]  # a helper run that ended without its closing record proves nothing
+        )
+    return _finish(
+        store,
+        run_id,
+        started,
+        done_cells,
+        list(sessions.values()),
+        failed,
+        items,
+        a.tier or "all",
+        device,
+    )
+
+
+def _done_cells(path) -> set[str]:
+    return {
+        e["cell_id"]
+        for e in queue.read_events(path)
+        if e["t"] == "cell" and e.get("status") in ("PASS", "FAIL", "N/A")
+    }
+
+
+def cmd_session(a) -> int:
+    """One model, one server, every server cell of the model. Events go to stdout (`run --device m3` collects them) or,
+    with --events, to a file the GPU queue's job owns; that file ends with a `complete` record when the session ran out."""
+    entry = session.catalog_entry(a.model)
+    if a.record_golden:
+        from .executors import golden as _golden
+
+        _golden.RECORD = True
+    plan = runner.select(
+        cov.load_specs(),
+        target="server",
+        traits=frozenset(entry.get("traits", ())),
+        tier=a.tier,
+        only=a.only,
+    )
+    events = Path(a.events) if a.events else None
+    if a.skip_done and events:
+        done = _done_cells(events)
+        plan = runner.Plan(
+            [c for c in plan.run if c.id not in done],
+            [(c, t) for c, t in plan.na if c.id not in done],
+        )
+
+    def emit(ev: dict) -> None:
+        if events:
+            with events.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(ev, sort_keys=True) + "\n")
+            if ev["t"] == "cell":
+                print(f"cell {ev['cell_id']} {ev['status']}", flush=True)
+        else:
+            print(m3.PREFIX + json.dumps(ev, sort_keys=True), flush=True)
+
+    session.run_model(
+        entry,
+        plan,
+        _items_provider(),
+        emit,
+        run_id=a.run_id,
+        models_dir=a.models_dir,
+        log_root=events.parent / "logs"
+        if events
+        else None,  # a queue job's temp dir is gone with the job; keep the server log
+    )
+    emit(
+        {"t": "complete", "complete": True, "run_id": a.run_id}
+    )  # the verdict is the ingester's, not the exit code's
+    return 0
+
+
+def cmd_gpu(a) -> int:
+    """One model's session as one GPU-queue job; waits for it and stores the results like any other run."""
+    problems = _lint_problems()
+    if problems:
+        print("\n".join(f"SPEC {p}" for p in problems), file=sys.stderr)
+        return 2
+    entry = session.catalog_entry(a.model)
+    if "m5" not in entry["devices"]:
+        print(
+            f"{a.model}: not an M5 catalog model (devices {entry['devices']})",
+            file=sys.stderr,
+        )
+        return 2
+    if queue.TREE is None and not getattr(a, "no_snapshot", False):
+        queue.TREE = queue.snapshot_tree()
+        print(f"session tree: {queue.TREE}")
+    plan = runner.select(
+        cov.load_specs(),
+        target="server",
+        traits=frozenset(entry.get("traits", ())),
+        tier=a.tier,
+        only=a.only,
+    )
+    if not plan.run:
+        print(f"{a.model}: no cell selected", file=sys.stderr)
+        return 2
+    items = manifest.build()
+    store = ResultStore(a.results)
+    started = time.time()
+    run_id = runner.new_run_id(runner.git_state()[0], a.model)
+    done_cells: list[dict] = []
+    sessions: dict[str, str] = {}
+
+    def emit(ev: dict) -> None:
+        store.append(run_id, ev)
+        if ev["t"] == "cell":
+            done_cells.append(ev)
+        elif ev["t"] == "session":
+            sessions[ev["session_id"]] = ev["status"]
+
+    store.append(run_id, runner.run_event(run_id, a.tier or "all", "m5", started))
+    for (
+        cell,
+        trait,
+    ) in (
+        plan.na
+    ):  # cells the model cannot run are recorded here, the session runs the rest
+        for e in runner.cell_events(
+            run_id,
+            f"{run_id}/{entry['id']}",
+            entry["id"],
+            cell,
+            executors.Outcome("N/A", [trait]),
+            0.0,
+        ):
+            emit(e)
+    statuses, gpu_s = queue.submit_session(
+        entry,
+        runner.Plan(plan.run, []),
+        emit,
+        run_id=run_id,
+        spool=store.root / "spool",
+        tier=a.tier,
+        only=a.only or [],
+        models_dir=a.models_dir,
+        priority=a.priority,
+        timing=a.timing,
+        record_golden=a.record_golden,
+    )
+    return _finish(
+        store,
+        run_id,
+        started,
+        done_cells,
+        list(sessions.values()),
+        False,
+        items,
+        a.tier or "all",
+        "m5",
+        gpu_s=gpu_s,
+        over_budget=queue.over_budget(gpu_s, a.tier),
+    )
+
+
+def cmd_nightly(a) -> int:
+    """The nightly tier over the catalog's nightly models, one gpuq job each at an idle-gated priority, inside a GPU budget.
+
+    Models run in catalog order; one whose estimate would pass the budget is skipped and named, never half-run. The jobs
+    queue below normal work (priority -1: preempted by it, started only when serving is idle)."""
+    import argparse
+
+    rows = []
+    for entry in load_catalog():
+        if not entry.get("nightly") or "m5" not in entry["devices"]:
+            continue
+        plan = runner.select(
+            cov.load_specs(), target="server", traits=frozenset(entry.get("traits", ())), tier="nightly", only=[]
+        )
+        if plan.run:
+            est = queue.estimate_s(plan.run, queue._load_estimate(entry, a.models_dir)) / 60
+            rows.append((entry, est))
+    used, failed = 0.0, 0
+    for entry, est in rows:
+        over = used + est > a.budget_min
+        print(f"{entry['id']}: {est:.0f} min estimated, {used:.0f}/{a.budget_min:.0f} used -> {'skipped (budget)' if over else 'run'}")
+        if over:
+            continue
+        used += est
+        if a.dry_run:
+            continue
+        ns = argparse.Namespace(model=entry["id"], tier="nightly", only=None, priority=a.priority, timing=True,
+                                models_dir=a.models_dir, results=a.results, record_golden=False)  # fmt: skip
+        failed += 1 if cmd_gpu(ns) else 0
+    return 1 if failed else 0
+
+
+def cmd_cold_ab_worker(a) -> int:
+    """What the queue job runs: the cold-reference samples of one model, events appended to --events."""
+    entry = session.catalog_entry(a.model)
+    events = Path(a.events)
+
+    def emit(ev: dict) -> None:
+        with events.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(ev, sort_keys=True) + "\n")
+
+    coldab.worker(
+        entry,
+        session.resolve_model_dir(entry, session.model_dirs(a.models_dir)),
+        emit,
+        run_id=a.run_id,
+        log_root=events.parent / "logs",
+        reps=a.reps,
+    )
+    return 0
+
+
+def cmd_cold_ab(a) -> int:
+    """DESIGN 2.2 as one GPU-queue job: does a session's prompt-cold request equal a fresh process's first request?"""
+    entry = session.catalog_entry(a.model)
+    store = ResultStore(a.results)
+    started = time.time()
+    run_id = runner.new_run_id(runner.git_state()[0], f"{a.model}-coldab")
+    spool = store.root / "spool"
+    spool.mkdir(parents=True, exist_ok=True)
+    events = spool / f"{run_id}.events.jsonl"
+    events.touch()
+    gq = queue.gpuq_client()
+    jid = gq.submit(
+        f"verify-coldab-{run_id[-24:]}",
+        [
+            "env",
+            f"PYTHONPATH={REPO_ROOT / 'python'}:{REPO_ROOT}",
+            sys.executable,
+            "-m",
+            "yunshu_verify",
+            "cold-ab-worker",
+            "--model",
+            entry["id"],
+            "--run-id",
+            run_id,
+            "--events",
+            str(events),
+            "--reps",
+            str(a.reps),
+            *(["--models-dir", a.models_dir] if a.models_dir else []),
+        ],
+        timeout_min=a.timeout_min,
+        mem_gb=queue.mem_gb(entry, a.models_dir),
+        stall_min=queue.STALL_MIN,
+        priority=a.priority,
+        quiet=True,
+        out=events,
+        expect_complete=True,
+        cwd=REPO_ROOT,
+    )
+    print(f"queued {jid}", flush=True)
+    job = gq.wait(jid)
+    gpu_s = queue.job_gpu_s(job.d)
+    evs = queue.read_events(events)
+    done = queue.complete(evs)
+    store.append(run_id, runner.run_event(run_id, "nightly", "m5", started))
+    cells = []
+    for e in evs:
+        if e["t"] == "complete":
+            continue
+        if job.contended and e["t"] == "cell" and e["status"] == "PASS":
+            e = {
+                **e,
+                "status": "INCONCLUSIVE",
+                "reasons": [*(e.get("reasons") or []), "job was CPU-contended"],
+            }
+        store.append(run_id, e)
+        if e["t"] == "cell":
+            cells.append(e)
+    if not done:
+        print(
+            f"job {jid} ended {job.state} without a complete record: {gq.log_tail(jid, 6)}",
+            file=sys.stderr,
+        )
+    verdict = runner.verdict([c["status"] for c in cells], [] if done else ["INFRA"])
+    store.append(run_id, runner.run_event(run_id, "nightly", "m5", started, ended=time.time(),
+                                          verdict=verdict, wall_s=round(time.time() - started, 1), gpu_s=round(gpu_s, 1)))  # fmt: skip
+    ev = next((e.get("evidence") for e in evs if e["t"] == "complete"), None)
+    print(json.dumps(ev, indent=1, sort_keys=True))
+    print(f"run {run_id}: {verdict}, gpu {gpu_s / 60:.1f} min")
+    return 0 if verdict == "PASS" else 1
+
+
+def cmd_runs(a) -> int:
+    store = ResultStore(a.results)
+    rows = store.db.execute(
+        "SELECT run_id, tier, device, verdict, wall_s FROM runs ORDER BY started DESC LIMIT ?",
+        (a.limit,),
+    ).fetchall()
+    for r in rows:
+        print(
+            f"{r[0]:<48}{r[1] or '':<8}{r[2] or '':<8}{r[3] or 'running':<12}{r[4] or 0:>8.1f}s"
+        )
+    return 0
+
+
+def cmd_reindex(a) -> int:
+    print(f"{ResultStore(a.results).reindex()} events read")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="yunshu-verify", description=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser(
+        "coverage",
+        help="map every manifest item to a test or an exclusion; exit 1 on a problem",
+    )
+    c.add_argument("--json", action="store_true")
+    c.add_argument(
+        "--list",
+        metavar="STATUS",
+        choices=STATUS_ORDER,
+        help="list the items with this status",
+    )
+    c.add_argument(
+        "--init-baseline",
+        action="store_true",
+        help="create baseline.json (refused when it exists)",
+    )
+    c.add_argument(
+        "--shrink-baseline",
+        action="store_true",
+        help="drop baseline entries that are mapped or gone",
+    )
+    c.set_defaults(fn=cmd_coverage)
+    m = sub.add_parser(
+        "manifest", help="print every manifest item (id, source, detail)"
+    )
+    m.set_defaults(fn=cmd_manifest)
+    s = sub.add_parser(
+        "migrate-status",
+        help="old tools' checks: how many the new system has taken over",
+    )
+    s.add_argument(
+        "--table", action="store_true", help="print the migration table row by row"
+    )
+    s.set_defaults(fn=cmd_migrate_status)
+    r = sub.add_parser(
+        "run",
+        help="run cells: the in-process ones, or a model's session on the helper Mac",
+    )
+    r.add_argument(
+        "--tier", choices=("quick", "merge", "release", "nightly", "bringup")
+    )
+    r.add_argument(
+        "--only", action="append", metavar="GLOB", help="cell id glob (repeatable)"
+    )
+    r.add_argument(
+        "--model",
+        metavar="ID",
+        help="catalog model id: run its server session instead of the in-process cells",
+    )
+    r.add_argument(
+        "--device",
+        choices=("m3",),
+        default="m3",
+        help="where the model session runs (the helper Mac)",
+    )
+    r.add_argument(
+        "--models-dir", help="local directory holding the checkpoint to sync"
+    )
+    r.add_argument(
+        "--no-lock",
+        action="store_true",
+        help="skip the helper's job lock (only while a CPU-only job holds it and nothing else uses the helper's GPU)",
+    )
+    r.add_argument(
+        "--results",
+        metavar="DIR",
+        help="result store root (default: YUNSHU_VERIFY_RESULTS or the P5Plus store)",
+    )
+    r.set_defaults(fn=cmd_run)
+    se = sub.add_parser(
+        "session",
+        help="serve one catalog model and run all of its cells (what m3run and gpuq invoke)",
+    )
+    se.add_argument("--model", required=True)
+    se.add_argument("--run-id", required=True)
+    se.add_argument(
+        "--tier", choices=("quick", "merge", "release", "nightly", "bringup")
+    )
+    se.add_argument("--only", action="append", metavar="GLOB")
+    se.add_argument("--models-dir")
+    se.add_argument(
+        "--events",
+        metavar="FILE",
+        help="append events to FILE (what a GPU-queue job does) instead of printing them",
+    )
+    se.add_argument(
+        "--skip-done",
+        action="store_true",
+        help="with --events: skip cells the file already has a result for (resume after a killed job)",
+    )
+    se.add_argument(
+        "--record-golden",
+        action="store_true",
+        help="golden cells record the golden of this model where none exists (that run is INCONCLUSIVE)",
+    )
+    se.set_defaults(fn=cmd_session)
+    g = sub.add_parser(
+        "gpu",
+        help="queue one model's session as one gpuq job, wait, and store the results",
+    )
+    g.add_argument("--model", required=True)
+    g.add_argument(
+        "--tier", choices=("quick", "merge", "release", "nightly", "bringup")
+    )
+    g.add_argument("--only", action="append", metavar="GLOB")
+    g.add_argument("--priority", type=int, default=3)
+    g.add_argument(
+        "--timing",
+        action="store_true",
+        help="queue with --quiet; a contended job makes its timing cells INCONCLUSIVE",
+    )
+    g.add_argument("--models-dir")
+    g.add_argument("--results", metavar="DIR")
+    g.add_argument(
+        "--record-golden",
+        action="store_true",
+        help="golden cells record the golden of this model where none exists (that run is INCONCLUSIVE)",
+    )
+    g.add_argument(
+        "--no-snapshot",
+        action="store_true",
+        help="run the session from this checkout instead of a frozen copy of HEAD",
+    )
+    g.set_defaults(fn=cmd_gpu)
+    ni = sub.add_parser(
+        "nightly",
+        help="the nightly tier over the catalog's nightly models, idle-gated, inside a GPU budget",
+    )
+    ni.add_argument("--budget-min", type=float, default=120)
+    ni.add_argument("--priority", type=int, default=-1)
+    ni.add_argument("--dry-run", action="store_true")
+    ni.add_argument("--models-dir")
+    ni.add_argument("--results", metavar="DIR")
+    ni.set_defaults(fn=cmd_nightly)
+    ca = sub.add_parser(
+        "cold-ab",
+        help="measure whether a session's prompt-cold TTFT equals a fresh process's first request (one gpuq job)",
+    )
+    ca.add_argument("--model", required=True)
+    ca.add_argument("--reps", type=int, default=3)
+    ca.add_argument("--priority", type=int, default=3)
+    ca.add_argument("--timeout-min", type=float, default=15)
+    ca.add_argument("--models-dir")
+    ca.add_argument("--results", metavar="DIR")
+    ca.set_defaults(fn=cmd_cold_ab)
+    cw = sub.add_parser("cold-ab-worker", help="the queue job of cold-ab")
+    cw.add_argument("--model", required=True)
+    cw.add_argument("--run-id", required=True)
+    cw.add_argument("--events", required=True)
+    cw.add_argument("--reps", type=int, default=3)
+    cw.add_argument("--models-dir")
+    cw.set_defaults(fn=cmd_cold_ab_worker)
+    ru = sub.add_parser("runs", help="recent runs and their verdicts")
+    ru.add_argument("--limit", type=int, default=10)
+    ru.add_argument("--results", metavar="DIR")
+    ru.set_defaults(fn=cmd_runs)
+    ri = sub.add_parser("reindex", help="rebuild the sqlite index from the event files")
+    ri.add_argument("--results", metavar="DIR")
+    ri.set_defaults(fn=cmd_reindex)
+    a = ap.parse_args(argv)
+    return a.fn(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

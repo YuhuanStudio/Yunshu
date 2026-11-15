@@ -1,0 +1,19 @@
+# Stream usage rules (vLLM test_chat.py::test_stream_options): no usage chunk unless include_usage is set; with it every
+# chunk but the last has usage null and the last has no choices and a usage that adds up. Official SDK, chat and completions.
+
+[cell.sdk_stream_usage_rules]
+covers = ["route:POST /v1/chat/completions", "route:POST /v1/completions"]
+level = "L1"
+kind = "sdk_case"
+sdk = "openai"
+target = ["server"]
+requires = ["chat"]
+est_s = 20
+step = [
+  {call = "chat.completions.create", args = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 6, stream = true}, expect = [{json = "done", eq = true}, {json = "events.*.usage", all_null = true}]},
+  {call = "chat.completions.create", args = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 6, stream = true, stream_options = {}}, expect = [{json = "done", eq = true}, {json = "events.*.usage", all_null = true}]},
+  {call = "chat.completions.create", args = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 6, stream = true, stream_options = {include_usage = true}}, expect = [{json = "events", len_gte = 2}, {json = "events.*.usage", null_except_last = true}, {json = "events.-1.choices", len_eq = 0}, {json = "events.-1.usage.prompt_tokens", gte = 1}, {json = "events.-1.usage.completion_tokens", gte = 1}, {json = "events.-1.usage.total_tokens", eq_sum = ["events.-1.usage.prompt_tokens", "events.-1.usage.completion_tokens"]}]},
+  {call = "completions.create", args = {model = "${model}", prompt = "Say hi.", max_tokens = 6, stream = true}, expect = [{json = "done", eq = true}, {json = "events.*.usage", all_null = true}]},
+  {call = "completions.create", args = {model = "${model}", prompt = "Say hi.", max_tokens = 6, stream = true, stream_options = {}}, expect = [{json = "done", eq = true}, {json = "events.*.usage", all_null = true}]},
+  {call = "completions.create", args = {model = "${model}", prompt = "Say hi.", max_tokens = 6, stream = true, stream_options = {include_usage = true}}, expect = [{json = "events", len_gte = 2}, {json = "events.*.usage", null_except_last = true}, {json = "events.-1.choices", len_eq = 0}, {json = "events.-1.usage.prompt_tokens", gte = 1}, {json = "events.-1.usage.completion_tokens", gte = 1}, {json = "events.-1.usage.total_tokens", eq_sum = ["events.-1.usage.prompt_tokens", "events.-1.usage.completion_tokens"]}]},
+]

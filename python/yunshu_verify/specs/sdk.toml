@@ -1,0 +1,209 @@
+# Calls through the official openai and anthropic SDKs: their pydantic models parse every answer, so a reply the real
+# clients cannot read fails here. Ported from the old route checks (chat, completions, messages, responses_basic, models,
+# files, conversations, chat_stored_completions, count_tokens, responses_input_tokens); `${nonce}` keeps prompts and
+# metadata unique per session.
+
+[cell.sdk_openai_wire]
+covers = ["route:GET /v1/models", "route:GET /v1/models/{model_id:path}", "route:POST /v1/chat/completions", "route:POST /v1/completions"]
+level = "L1"
+kind = "sdk_case"
+sdk = "openai"
+target = ["server"]
+requires = ["chat"]
+est_s = 15
+step = [
+  {call = "models.list", expect = [{json = "data", len_gte = 1}, {json = "data.0.id", type = "str", nonempty = true}], save = {mid = "data.0.id"}},
+  {call = "models.retrieve", args = {model = "${mid}"}, expect = [{json = "id", eq = "${mid}"}, {json = "object", eq = "model"}]},
+  {call = "chat.completions.create", args = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 16}, expect = [{json = "choices", len_gte = 1}, {json = "usage.prompt_tokens", gte = 1}]},
+  {call = "chat.completions.create", args = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 16, stream = true, stream_options = {include_usage = true}}, expect = [{json = "done", eq = true}, {json = "events.-1.usage.total_tokens", gte = 1}]},
+  {call = "completions.create", args = {model = "${model}", prompt = "The capital of France is", max_tokens = 8}, expect = [{json = "choices", len_gte = 1}, {json = "usage.prompt_tokens", gte = 1}]},
+]
+
+[cell.sdk_openai_stored_completions]
+covers = ["route:GET /v1/chat/completions", "route:GET /v1/chat/completions/{completion_id}", "route:GET /v1/chat/completions/{completion_id}/messages", "route:POST /v1/chat/completions/{completion_id}", "route:DELETE /v1/chat/completions/{completion_id}"]
+level = "L1"
+kind = "sdk_case"
+sdk = "openai"
+target = ["server"]
+requires = ["chat"]
+est_s = 25
+step = [
+  {call = "chat.completions.create", args = {model = "${model}", messages = [{role = "user", content = "Say hi in three words."}], max_tokens = 24, store = true, metadata = {tag = "${nonce}"}, extra_body = {enable_thinking = false}}, expect = [{json = "id", type = "str"}], save = {rid = "id", rtext = "choices.0.message.content", rtotal = "usage.total_tokens"}},
+  {call = "chat.completions.retrieve", args = {completion_id = "${rid}"}, expect = [{json = "id", eq = "${rid}"}, {json = "metadata.tag", eq = "${nonce}"}, {json = "choices.0.message.content", eq = "${rtext}"}, {json = "usage.total_tokens", eq = "${rtotal}"}]},
+  {call = "chat.completions.create", args = {model = "${model}", messages = [{role = "user", content = "Say hi in three words."}], max_tokens = 24, stream = true, store = true, metadata = {tag = "${nonce}"}, extra_body = {enable_thinking = false}}, expect = [{json = "done", eq = true}], save = {sid = "events.0.id"}, join = {stext = "events.*.choices.0.delta.content"}},
+  {call = "chat.completions.retrieve", args = {completion_id = "${sid}"}, expect = [{json = "choices.0.message.content", eq = "${stext}"}]},
+  {call = "chat.completions.list", args = {metadata = {tag = "${nonce}"}, order = "asc"}, expect = [{json = "data.*.id", eq = ["${rid}", "${sid}"]}]},
+  {call = "chat.completions.messages.list", args = {completion_id = "${rid}"}, expect = [{json = "data", len_eq = 1}, {json = "data.0.role", eq = "user"}, {json = "data.0.content", eq = "Say hi in three words."}]},
+  {call = "chat.completions.update", args = {completion_id = "${rid}", metadata = {tag = "${nonce}", x = "1"}}, expect = [{json = "metadata.x", eq = "1"}]},
+  {call = "chat.completions.create", args = {model = "${model}", messages = [{role = "user", content = "Say hi in three words."}], max_tokens = 8}, expect = [{json = "id", type = "str"}], save = {plain = "id"}},
+  {call = "chat.completions.retrieve", args = {completion_id = "${plain}"}, error = 404},
+  {call = "chat.completions.delete", args = {completion_id = "${rid}"}, expect = [{json = "deleted", eq = true}, {json = "id", eq = "${rid}"}]},
+  {call = "chat.completions.delete", args = {completion_id = "${sid}"}, expect = [{json = "deleted", eq = true}]},
+  {call = "chat.completions.retrieve", args = {completion_id = "${rid}"}, error = 404},
+]
+
+[cell.sdk_openai_responses]
+covers = ["route:POST /v1/responses", "route:POST /v1/responses/input_tokens", "route:DELETE /v1/responses/{response_id}"]
+level = "L1"
+kind = "sdk_case"
+sdk = "openai"
+target = ["server"]
+requires = ["chat"]
+est_s = 40
+step = [
+  {call = "responses.create", args = {model = "${model}", input = "Say hi.", max_output_tokens = 32}, expect = [{json = "status", in = ["completed", "incomplete"]}, {json = "usage.input_tokens", gte = 1}]},
+  {call = "responses.create", args = {model = "${model}", input = "Say hi.", max_output_tokens = 32, stream = true}, expect = [{json = "events.*.type", contains = "response.created"}, {json = "events.-1.type", in = ["response.completed", "response.incomplete"]}]},
+  {call = "responses.input_tokens.count", args = {model = "${model}", instructions = "You are terse. ${nonce}", input = [{role = "user", content = "Tell me about the moon in one line."}]}, expect = [{json = "object", eq = "response.input_tokens"}, {json = "input_tokens", gte = 1}], save = {n = "input_tokens"}},
+  {call = "responses.create", args = {model = "${model}", instructions = "You are terse. ${nonce}", input = [{role = "user", content = "Tell me about the moon in one line."}], max_output_tokens = 8}, expect = [{json = "usage.input_tokens", eq = "${n}"}]},
+  {call = "responses.input_tokens.count", args = {model = "${model}", instructions = "You are terse. ${nonce}", input = [{role = "user", content = "Tell me about the moon in one line."}], tools = [{type = "function", name = "get_weather", description = "w", parameters = {type = "object", properties = {city = {type = "string"}}, required = ["city"]}}]}, expect = [{json = "input_tokens", gte = "${n}", ne = "${n}"}], save = {n2 = "input_tokens"}},
+  {call = "responses.create", args = {model = "${model}", instructions = "You are terse. ${nonce}", input = [{role = "user", content = "Tell me about the moon in one line."}], max_output_tokens = 8, tools = [{type = "function", name = "get_weather", description = "w", parameters = {type = "object", properties = {city = {type = "string"}}, required = ["city"]}}]}, expect = [{json = "usage.input_tokens", eq = "${n2}"}]},
+  {call = "responses.create", args = {model = "${model}", input = "Remember the number 7.", store = true, max_output_tokens = 16}, expect = [{json = "id", type = "str"}], save = {r1 = "id"}},
+  {call = "responses.input_tokens.count", args = {model = "${model}", input = "Which number?", previous_response_id = "${r1}"}, expect = [{json = "input_tokens", gte = 1}], save = {n3 = "input_tokens"}},
+  {call = "responses.create", args = {model = "${model}", input = "Which number?", previous_response_id = "${r1}", max_output_tokens = 8}, expect = [{json = "usage.input_tokens", eq = "${n3}"}], save = {r3 = "id"}},
+  {call = "responses.delete", args = {response_id = "${r1}"}, expect = [{json = "id", absent = true}]},
+  {call = "responses.retrieve", args = {response_id = "${r1}"}, error = 404},
+  {call = "responses.delete", args = {response_id = "${r3}"}, expect = [{json = "id", absent = true}]},
+  {call = "responses.retrieve", args = {response_id = "${r3}"}, error = 404},
+]
+
+[cell.sdk_openai_conversations]
+covers = [
+  "route:POST /v1/conversations", "route:GET /v1/conversations/{conversation_id}", "route:POST /v1/conversations/{conversation_id}",
+  "route:DELETE /v1/conversations/{conversation_id}", "route:POST /v1/conversations/{conversation_id}/items",
+  "route:GET /v1/conversations/{conversation_id}/items", "route:GET /v1/conversations/{conversation_id}/items/{item_id}",
+  "route:DELETE /v1/conversations/{conversation_id}/items/{item_id}",
+]
+level = "L1"
+kind = "sdk_case"
+sdk = "openai"
+target = ["server"]
+requires = ["chat"]
+est_s = 30
+step = [
+  {call = "conversations.create", args = {metadata = {topic = "routes"}, items = [{type = "message", role = "user", content = "My name is Ada."}]}, expect = [{json = "object", eq = "conversation"}, {json = "metadata.topic", eq = "routes"}], save = {cid = "id"}},
+  {call = "conversations.items.list", args = {conversation_id = "${cid}"}, expect = [{json = "data", len_eq = 1}, {json = "data.0.type", eq = "message"}]},
+  {call = "conversations.update", args = {conversation_id = "${cid}", metadata = {topic = "updated"}}, expect = [{json = "metadata.topic", eq = "updated"}]},
+  {call = "conversations.items.create", args = {conversation_id = "${cid}", items = [{type = "message", role = "user", content = "I like tea."}]}, expect = [{json = "data", len_eq = 1}], save = {iid = "data.0.id"}},
+  {call = "conversations.items.retrieve", args = {item_id = "${iid}", conversation_id = "${cid}"}, expect = [{json = "id", eq = "${iid}"}]},
+  {call = "responses.create", args = {model = "${model}", conversation = "${cid}", input = "What is my name?", max_output_tokens = 48}, expect = [{json = "conversation.id", eq = "${cid}"}]},
+  {call = "responses.input_tokens.count", args = {model = "${model}", input = "What is my name?", conversation = "${cid}"}, expect = [{json = "input_tokens", gte = 1}], save = {n4 = "input_tokens"}},
+  {call = "responses.create", args = {model = "${model}", input = "What is my name?", conversation = "${cid}", max_output_tokens = 8}, expect = [{json = "usage.input_tokens", eq = "${n4}"}]},
+  {call = "conversations.items.list", args = {conversation_id = "${cid}"}, expect = [{json = "data", len_gte = 4}]},
+  {call = "conversations.items.delete", args = {item_id = "${iid}", conversation_id = "${cid}"}, expect = [{json = "id", eq = "${cid}"}]},
+  {call = "conversations.items.retrieve", args = {item_id = "${iid}", conversation_id = "${cid}"}, error = 404},
+  {call = "conversations.delete", args = {conversation_id = "${cid}"}, expect = [{json = "deleted", eq = true}]},
+  {call = "conversations.retrieve", args = {conversation_id = "${cid}"}, error = 404},
+  {call = "conversations.items.create", args = {conversation_id = "${cid}", items = [{type = "message", role = "user", content = "x"}]}, error = 404},
+]
+
+[cell.sdk_openai_files]
+covers = ["route:POST /v1/files", "route:GET /v1/files", "route:GET /v1/files/{file_id}", "route:GET /v1/files/{file_id}/content", "route:DELETE /v1/files/{file_id}"]
+level = "L1"
+kind = "sdk_case"
+sdk = "openai"
+target = ["inproc", "server"]
+est_s = 5
+step = [
+  {call = "files.create", args = {file = {filename = "data.jsonl", content = "{\"a\": 1}\n{\"a\": 2}\n"}, purpose = "batch"}, expect = [{json = "object", eq = "file"}, {json = "bytes", eq = 18}, {json = "filename", eq = "data.jsonl"}], save = {fid = "id"}},
+  {call = "files.list", expect = [{json = "data.*.id", contains = "${fid}"}]},
+  {call = "files.retrieve", args = {file_id = "${fid}"}, expect = [{json = "id", eq = "${fid}"}, {json = "purpose", eq = "batch"}]},
+  {call = "files.content", args = {file_id = "${fid}"}, bytes = true, expect = [{json = "text", eq = "{\"a\": 1}\n{\"a\": 2}\n"}]},
+  {call = "files.delete", args = {file_id = "${fid}"}, expect = [{json = "deleted", eq = true}, {json = "id", eq = "${fid}"}]},
+  {call = "files.retrieve", args = {file_id = "${fid}"}, error = 404, expect = [{json = "body.code", eq = "file_not_found"}]},
+  {call = "files.delete", args = {file_id = "${fid}"}, error = 404},
+]
+
+[cell.sdk_anthropic_wire]
+covers = ["route:GET /v1/models", "route:GET /v1/models/{model_id:path}", "route:POST /v1/messages", "route:POST /v1/messages/count_tokens"]
+level = "L1"
+kind = "sdk_case"
+sdk = "anthropic"
+target = ["server"]
+requires = ["chat"]
+est_s = 20
+step = [
+  {call = "models.list", expect = [{json = "data", len_gte = 1}, {json = "data.0.display_name", type = "str", nonempty = true}], save = {mid = "data.0.id"}},
+  {call = "models.retrieve", args = {model_id = "${mid}"}, expect = [{json = "id", eq = "${mid}"}, {json = "type", eq = "model"}]},
+  {call = "messages.create", args = {model = "${model}", max_tokens = 16, messages = [{role = "user", content = "Say hi."}]}, expect = [{json = "content", type = "list"}, {json = "usage.input_tokens", gte = 1}, {json = "stop_reason", type = "str"}]},
+  {call = "messages.create", args = {model = "${model}", max_tokens = 4, system = "You are terse. ${nonce}", messages = [{role = "user", content = "Tell me about the moon in one line."}]}, expect = [{json = "usage.input_tokens", gte = 1}], sum = {used = ["usage.input_tokens", "usage.cache_read_input_tokens", "usage.cache_creation_input_tokens"]}},
+  {call = "messages.count_tokens", args = {model = "${model}", system = "You are terse. ${nonce}", messages = [{role = "user", content = "Tell me about the moon in one line."}]}, expect = [{json = "input_tokens", eq = "${used}"}], save = {n = "input_tokens"}},
+  {call = "messages.create", args = {model = "${model}", max_tokens = 4, system = "You are terse. ${nonce}", messages = [{role = "user", content = "Tell me about the moon in one line."}], tools = [{name = "get_weather", description = "w", input_schema = {type = "object", properties = {city = {type = "string"}}, required = ["city"]}}]}, expect = [{json = "usage.input_tokens", gte = 1}], sum = {used2 = ["usage.input_tokens", "usage.cache_read_input_tokens", "usage.cache_creation_input_tokens"]}},
+  {call = "messages.count_tokens", args = {model = "${model}", system = "You are terse. ${nonce}", messages = [{role = "user", content = "Tell me about the moon in one line."}], tools = [{name = "get_weather", description = "w", input_schema = {type = "object", properties = {city = {type = "string"}}, required = ["city"]}}]}, expect = [{json = "input_tokens", eq = "${used2}", gte = "${n}", ne = "${n}"}]},
+]
+
+[cell.sdk_anthropic_files]
+covers = ["route:POST /v1/files", "route:GET /v1/files", "route:GET /v1/files/{file_id}", "route:GET /v1/files/{file_id}/content", "route:DELETE /v1/files/{file_id}"]
+level = "L1"
+kind = "sdk_case"
+sdk = "anthropic"
+target = ["inproc", "server"]
+est_s = 5
+step = [
+  {call = "beta.files.upload", args = {file = {filename = "note.txt", content = "hello anthropic files", type = "text/plain"}}, expect = [{json = "filename", eq = "note.txt"}, {json = "size_bytes", eq = 21}], save = {fid = "id"}},
+  {call = "beta.files.list", expect = [{json = "data.*.id", contains = "${fid}"}]},
+  {call = "beta.files.retrieve_metadata", args = {file_id = "${fid}"}, expect = [{json = "id", eq = "${fid}"}]},
+  {call = "beta.files.download", args = {file_id = "${fid}"}, error = 403},
+  {call = "beta.files.delete", args = {file_id = "${fid}"}, expect = [{json = "id", eq = "${fid}"}]},
+  {call = "beta.files.retrieve_metadata", args = {file_id = "${fid}"}, error = 404},
+]
+
+[cell.sdk_anthropic_file_document]
+covers = ["route:POST /v1/messages"]
+level = "L1"
+kind = "sdk_case"
+sdk = "anthropic"
+target = ["server"]
+requires = ["chat"]
+est_s = 15
+step = [
+  {call = "beta.files.upload", args = {file = {filename = "fact.txt", content = "The secret word is PINEAPPLE.", type = "text/plain"}}, expect = [{json = "id", type = "str"}], save = {fid = "id"}},
+  {call = "beta.messages.create", args = {model = "${model}", max_tokens = 24, betas = ["files-api-2025-04-14"], messages = [{role = "user", content = [{type = "document", source = {type = "file", file_id = "${fid}"}}, {type = "text", text = "What is the secret word?"}]}]}, expect = [{json = "usage.input_tokens", gte = 9}]},
+  {call = "beta.files.delete", args = {file_id = "${fid}"}, expect = [{json = "id", eq = "${fid}"}]},
+]
+
+# Ported from route_checks `vllm_responses_stream_sequence` (vLLM tests/entrypoints/openai/responses/test_streaming_events.py):
+# every event validates strictly against the SDK's ResponseStreamEvent type, sequence numbers strictly increase, the lifecycle
+# starts with response.created and ends completed or incomplete, and output_text.done carries the text of the deltas.
+[cell.sdk_responses_stream_sequence]
+covers = ["route:POST /v1/responses"]
+level = "L1"
+kind = "sdk_case"
+sdk = "openai"
+target = ["server"]
+requires = ["chat"]
+est_s = 15
+step = [
+  {call = "responses.create", args = {model = "${model}", input = "Say hello.", max_output_tokens = 48, stream = true, extra_body = {enable_thinking = false}}, validate = "openai.types.responses:ResponseStreamEvent", expect = [
+    {json = "events", len_gte = 3}, {json = "events.*.sequence_number", increasing = true}, {json = "events.0.type", eq = "response.created"},
+    {json = "events.-1.type", in = ["response.completed", "response.incomplete"]},
+    {json = "events.*.delta", joined_nonempty = true}, {json = "events.*.text", joined_eq_path = "events.*.delta"},
+  ]},
+]
+
+# Ported from route_checks `web_search_unconfigured`: with no search provider configured the web_search server tool still answers in
+# each API's own shape (the Anthropic stop reason and usage; the Responses status).
+[cell.sdk_web_search_unconfigured_anthropic]
+covers = ["route:POST /v1/messages"]
+level = "L1"
+kind = "sdk_case"
+sdk = "anthropic"
+target = ["server"]
+requires = ["chat"]
+est_s = 30
+step = [
+  {call = "messages.create", args = {model = "${model}", max_tokens = 256, tool_choice = {type = "tool", name = "web_search"}, tools = [{type = "web_search_20250305", name = "web_search", max_uses = 1}], messages = [{role = "user", content = "Search the web for the weather in Paris."}]}, expect = [
+    {json = "stop_reason", in = ["end_turn", "pause_turn", "max_tokens", "tool_use"]}, {json = "usage.input_tokens", gte = 1}]},
+]
+
+[cell.sdk_web_search_unconfigured_responses]
+covers = ["route:POST /v1/responses"]
+level = "L1"
+kind = "sdk_case"
+sdk = "openai"
+target = ["server"]
+requires = ["chat"]
+est_s = 30
+step = [
+  {call = "responses.create", args = {model = "${model}", input = "Search the web for the weather in Paris.", tools = [{type = "web_search"}], tool_choice = "required", max_output_tokens = 256}, expect = [
+    {json = "status", in = ["completed", "incomplete", "failed"]}]},
+]

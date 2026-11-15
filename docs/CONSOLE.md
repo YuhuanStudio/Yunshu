@@ -182,8 +182,8 @@ avatar in chat (`src/BrandMark.tsx`). `browser/brand.spec.ts` measures the block
 ## Pages
 
 The console has six pages, plus the docs link in the top bar: **Overview**, **Requests**, **Models** (tabs
-Models, Downloads, Cache), **Playground**, **Diagnostics** (tabs Diagnostics, Logs) and **Settings** (tabs
-Settings, Keys, API). A tab keeps its own address, so `#/downloads`, `#/cache`, `#/logs`, `#/keys` and `#/api`
+Models, Downloads, Cache), **Playground**, **Diagnostics** (tabs Diagnostics, Logs, Verification) and **Settings** (tabs
+Settings, Keys, API). A tab keeps its own address, so `#/downloads`, `#/cache`, `#/logs`, `#/qa`, `#/keys` and `#/api`
 still open and show the right tab. The sections below describe each tab.
 
 ### Engine overview
@@ -212,6 +212,14 @@ The engine's in-memory log ring (2,000 records, credentials already redacted whe
   <source media="(prefers-color-scheme: dark)" srcset="images/console/en/logs-dark.webp">
   <img src="images/console/en/logs-light.webp" alt="Logs page">
 </picture>
+
+### Verification
+
+Results of the verification system ([Verification](guides/VERIFICATION.md)): the recent runs with their verdict, tier,
+device and cell counts, the cells of the selected run that are not green with the reason each gave, and the latest
+known result per kind of thing the manifest lists (settings, routes, commands, console pages ...). It reads
+`GET /v1/yunshu/qa/runs`, `/runs/{run_id}/cells` and `/coverage`, which are read-only views of the result store in
+`YUNSHU_VERIFY_RESULTS`; with the setting unset the page says how to configure it.
 
 ### Engine diagnostics
 
@@ -299,7 +307,7 @@ becomes a compact pill. Checked in WebKit at 402 px wide.
 
 Everything the console shows comes from the engine's own routes: `GET /v1/yunshu/status` (every few seconds),
 `/v1/yunshu/requests/recent` and `/history`, `/v1/yunshu/host`, `/v1/yunshu/memory`, `/v1/yunshu/cache`,
-`/v1/yunshu/logs`, `/v1/yunshu/keys`, `/v1/yunshu/config`, `/v1/yunshu/cors`, `/v1/yunshu/service`, the model
+`/v1/yunshu/logs`, `/v1/yunshu/qa/*` (verification results), `/v1/yunshu/keys`, `/v1/yunshu/config`, `/v1/yunshu/cors`, `/v1/yunshu/service`, the model
 load, unload, warmup and download routes, and the authenticated `/debug/*` diagnostics. See the
 [API surface](guides/API_SURFACE.md#single-operator-console-backend). Missing data is shown as unavailable,
 never as zero.

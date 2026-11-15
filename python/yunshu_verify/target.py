@@ -1,0 +1,229 @@
+"""Where a cell sends its requests: the gateway app in this process (no model), or a server process with one model."""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import httpx
+
+from . import REPO_ROOT
+
+POLL_S = 1.0  # readiness poll interval, seconds
+PORTS = range(
+    18990, 18997
+)  # the range reserved for verification servers (sweeps look here for orphans)
+
+
+@contextlib.contextmanager
+def inproc() -> Iterator[httpx.Client]:
+    """The production app on a throwaway HOME with auth off and no model; the environment is restored on exit."""
+    from fastapi.testclient import TestClient
+
+    keys = (
+        "HOME",
+        "YUNSHU_AUTH_DISABLED",
+        "YUNSHU_DRAIN_TIMEOUT",
+        "HF_HUB_OFFLINE",
+        "YUNSHU_MODEL",
+        "YUNSHU_CONFIG",
+    )
+    saved = {k: os.environ.get(k) for k in keys}
+    with tempfile.TemporaryDirectory(prefix="verify-inproc-") as home:
+        os.environ.update(
+            HOME=home,
+            YUNSHU_AUTH_DISABLED="true",
+            YUNSHU_DRAIN_TIMEOUT="0",
+            HF_HUB_OFFLINE="1",
+        )
+        for k in (
+            "YUNSHU_MODEL",
+            "YUNSHU_CONFIG",
+        ):  # no model, no inherited config file
+            os.environ.pop(k, None)
+        try:
+            from yunshu_gateway.main import create_app
+
+            with TestClient(create_app(), raise_server_exceptions=False) as client:
+                yield client
+        finally:
+            from yunshu_engine import settings
+
+            settings.clear_overrides()  # live setting writes of a cell must not outlive the app
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+
+def free_port(skip: frozenset[int] = frozenset()) -> int:
+    for p in PORTS:
+        if p in skip:
+            continue
+        with socket.socket() as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                s.bind(("127.0.0.1", p))
+                return p
+            except OSError:
+                continue
+    raise RuntimeError(f"no free port in {PORTS.start}-{PORTS.stop - 1}")
+
+
+def load_timeout(model_dir: Path) -> float:
+    """Readiness budget: 90 s plus 15 s per GiB of weights (a cold read of a 16 GiB checkpoint from the external disk took more
+    than 185 s on 2026-11-15, which the earlier 6 s per GiB cut off)."""
+    gib = (
+        sum(f.stat().st_size for f in model_dir.glob("*.safetensors")) / 2**30
+        if model_dir.is_dir()
+        else 0.0
+    )
+    return 90 + 15 * gib
+
+
+class LoadFailedError(RuntimeError):
+    """The server is up but reports that its model failed to load."""
+
+
+TREE_PACKAGES = ("yunshu_engine", "yunshu_gateway", "yunshu_cli", "yunshu_kv", "yunshu_verify")
+
+
+def assert_one_tree(env: dict[str, str]) -> None:
+    """Raise RuntimeError unless every yunshu package resolves, under ``env``, inside this runner's own tree."""
+    code = "import importlib.util as u;[print(n,(u.find_spec(n).origin or '') if u.find_spec(n) else '') for n in %r]" % (TREE_PACKAGES,)
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60, cwd=tempfile.gettempdir())
+    root = str(REPO_ROOT.resolve())
+    bad = [ln for ln in out.stdout.splitlines() if not ln.split(" ", 1)[-1].startswith(root)]
+    if out.returncode or bad:
+        raise RuntimeError(f"the server would not import one tree ({root}): {bad or out.stderr[-200:]}")
+
+
+class Server:
+    """A Yunshu server for one model on an isolated HOME, killed as a process group on stop (never left running)."""
+
+    def __init__(
+        self,
+        model_dir: Path,
+        env: dict[str, str],
+        log: Path,
+        argv: list[str] | None = None,
+    ):
+        """``argv`` replaces the serve command (a stand-in server in tests); it receives the port as its last argument."""
+        self.model_dir, self.log = model_dir, log
+        self.model_id = ""
+        self._lost: set[int] = (
+            set()
+        )  # ports another server bound between our probe and our bind
+        self._argv, self._env = argv, env
+        self._home = tempfile.mkdtemp(prefix="verify-server-")
+        self._proc_env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith(("ANTHROPIC_", "OPENAI_", "CLAUDE", "CODEX", "YUNSHU_"))
+        }
+        self._proc_env.update(HOME=self._home, NO_PROXY="127.0.0.1", HF_HUB_OFFLINE="1")
+        if argv is None:
+            # one tree only: the server imports exactly the tree this runner was started from, and fails closed otherwise
+            self._proc_env["PYTHONPATH"] = f"{REPO_ROOT / 'python'}:{REPO_ROOT}"
+            assert_one_tree(self._proc_env)
+        self.log.parent.mkdir(parents=True, exist_ok=True)
+        self._launch()
+
+    def _command(self) -> list[str]:
+        if self._argv is not None:
+            return [*self._argv, str(self.port)]
+        cmd = [
+            sys.executable,
+            "-m",
+            "yunshu_cli",
+            "serve",
+            "-m",
+            str(self.model_dir),
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(self.port),
+        ]
+        for k, v in sorted(self._env.items()):
+            cmd += ["--set", f"{k}={v}"]
+        return cmd
+
+    def _launch(self) -> None:
+        self.port = free_port(frozenset(self._lost))
+        self.url = f"http://127.0.0.1:{self.port}"
+        with self.log.open("wb") as lf:
+            self.proc = subprocess.Popen(
+                self._command(),
+                stdout=lf,
+                stderr=subprocess.STDOUT,
+                env=self._proc_env,
+                start_new_session=True,
+            )
+
+    def tail(self, n: int = 30) -> str:
+        try:
+            return "".join(self.log.read_text(errors="replace").splitlines(True)[-n:])
+        except OSError:
+            return "(no server log)"
+
+    def wait_ready(self, timeout: float | None = None) -> float:
+        """Seconds until the model is served; raises RuntimeError with the log tail on exit, load failure or timeout."""
+        timeout = timeout or load_timeout(self.model_dir)
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < timeout:
+            if self.proc.poll() is not None:
+                if len(self._lost) < 3 and "address already in use" in self.tail(20):
+                    self._lost.add(
+                        self.port
+                    )  # lost a bind race: try the next free port
+                    self._launch()
+                    continue
+                raise RuntimeError(
+                    f"server exited rc={self.proc.returncode}; log tail:\n{self.tail()}"
+                )
+            try:
+                ready = httpx.get(
+                    self.url + "/health/ready", timeout=3, trust_env=False
+                ).json()
+                if not ready.get("ready") and re.search(
+                    r"\w+Error\b", str(ready.get("reason") or "")
+                ):
+                    # the model failed to load: waiting out the budget would only hide the cause (e.g. a missing dependency)
+                    raise LoadFailedError(f"model load failed: {ready['reason']}")
+                if ready.get("ready"):
+                    data = httpx.get(
+                        self.url + "/v1/models", timeout=3, trust_env=False
+                    ).json()["data"]
+                    if data:
+                        self.model_id = data[0]["id"]
+                        return time.monotonic() - t0
+            except LoadFailedError:
+                raise
+            except Exception:
+                pass
+            time.sleep(POLL_S)
+        raise RuntimeError(
+            f"server not ready after {timeout:.0f}s; log tail:\n{self.tail()}"
+        )
+
+    def client(self) -> httpx.Client:
+        return httpx.Client(base_url=self.url, timeout=300, trust_env=False)
+
+    def stop(self) -> None:
+        if self.proc.poll() is None:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(self.proc.pid, signal.SIGKILL)
+            with contextlib.suppress(Exception):
+                self.proc.wait(timeout=30)
+        shutil.rmtree(self._home, ignore_errors=True)

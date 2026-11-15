@@ -1,0 +1,45 @@
+# Speed cells (timing = true, run inside the one model session): cold and warm TTFT, decode tokens/s, concurrent
+# throughput. A session's prompt-cold request equals a fresh process's first request (`yunshu-verify cold-ab`, 27B oQ4e-mtp,
+# 2026-11-15: TTFT within 2 %, identical tokens), which is why these do not need a process per variant.
+# Each cell discards a warm-up request, proves cold is cold and warm is a hit, reports the noise and is INCONCLUSIVE above it.
+
+[cell.speed_ttft]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "speed"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "nightly", "bringup"]
+est_s = 100
+timing = true
+mode = "ttft"
+facts = [60, 240, 600]
+reps = 3
+
+[cell.speed_decode]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "speed"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "nightly", "bringup"]
+est_s = 25
+timing = true
+mode = "decode"
+max_tokens = 160
+min_tokens = 120
+reps = 3
+
+[cell.speed_concurrent4]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "speed"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "nightly", "bringup"]
+est_s = 30
+timing = true
+mode = "concurrent"
+n = 4
+max_tokens = 128
+min_tokens = 96

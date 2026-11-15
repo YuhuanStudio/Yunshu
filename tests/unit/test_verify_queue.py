@@ -1,0 +1,243 @@
+"""The GPU-queue session runner with a fake queue client: complete, resume, never-complete, contended and budget paths."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+
+from yunshu_verify import queue, runner  # noqa: E402
+from yunshu_verify.spec import parse_cell  # noqa: E402
+
+ENTRY = {"id": "m", "mem_gb": 20, "devices": ["m5"], "traits": ["chat"]}
+
+
+def cell(cid: str, **kw):
+    return parse_cell(
+        cid,
+        {
+            "covers": ["x"],
+            "level": "L1",
+            "kind": "http_case",
+            "target": ["server"],
+            "est_s": 10,
+            **kw,
+        },
+        "t.toml",
+    )
+
+
+def cell_ev(run, cid, status="PASS"):
+    return {"t": "cell", "run_id": run, "cell_id": cid, "session_id": "s", "model": "m", "variant": "default", "status": status,
+            "wall_s": 1.0, "probes_json": {}, "reasons": []}  # fmt: skip
+
+
+class FakeGq:
+    """submit() plays the job: each scripted attempt appends its events to the file the way the session process would."""
+
+    def __init__(
+        self, attempts, contended=False, started=1000.0, ended=1060.0, pauses=()
+    ):
+        self.attempts, self.contended, self.span, self.pauses = (
+            list(attempts),
+            contended,
+            (started, ended),
+            list(pauses),
+        )
+        self.submits: list[dict] = []
+
+    def submit(self, label, argv, **kw):
+        self.submits.append({"argv": argv, **kw})
+        path = Path(kw["out"])
+        for ev in self.attempts.pop(0):
+            with path.open("a") as f:
+                f.write(json.dumps(ev) + "\n")
+        return f"job{len(self.submits)}"
+
+    def wait(self, jid):
+        d = {
+            "id": jid,
+            "state": "done",
+            "rc": 0,
+            "started": self.span[0],
+            "ended": self.span[1],
+            "pauses": self.pauses,
+            "contended": self.contended,
+        }
+        return SimpleNamespace(
+            id=jid, d=d, state="done", rc=0, contended=self.contended
+        )
+
+    def log_tail(self, jid, n=6):
+        return "(log)"
+
+
+def collect(gq, cells, tmp_path, **kw):
+    events: list[dict] = []
+    statuses, gpu_s = queue.submit_session(
+        ENTRY,
+        runner.Plan(cells, []),
+        events.append,
+        run_id="r1",
+        spool=tmp_path,
+        tier="merge",
+        only=[],
+        gq=gq,
+        log=lambda m: None,
+        **kw,
+    )
+    return statuses, gpu_s, events
+
+
+DONE = {"t": "complete", "complete": True}
+SESSION = {
+    "t": "session",
+    "session_id": "s",
+    "model": "m",
+    "status": "running",
+    "load_s": 42.0,
+}
+OK = {**SESSION, "status": "done"}
+
+
+def test_a_complete_session_is_ingested_with_its_gpu_seconds(tmp_path):
+    cells = [cell("a"), cell("b")]
+    gq = FakeGq([[SESSION, cell_ev("r1", "a"), cell_ev("r1", "b", "FAIL"), OK, DONE]])
+    statuses, gpu_s, ev = collect(gq, cells, tmp_path)
+    assert statuses == ["PASS", "FAIL"] and gpu_s == 60.0
+    sess = [e for e in ev if e["t"] == "session"][-1]
+    assert (
+        sess["status"] == "done"
+        and sess["loads"] == 1
+        and sess["gpu_s"] == 60.0
+        and sess["load_s"] == 42.0
+    )
+    assert {m["name"] for m in ev if m["t"] == "metric"} >= {"gpu_s", "wall_s"}
+    sub = gq.submits[0]
+    assert (
+        sub["expect_complete"]
+        and sub["priority"] == 3
+        and not sub["quiet"]
+        and "--skip-done" not in sub["argv"]
+    )
+
+
+def test_paused_time_is_not_gpu_time(tmp_path):
+    gq = FakeGq(
+        [[SESSION, cell_ev("r1", "a"), OK, DONE]],
+        pauses=[[1010.0, 1030.0], [1050.0, None]],
+    )
+    _, gpu_s, _ = collect(gq, [cell("a")], tmp_path)
+    assert gpu_s == 60.0 - 20.0 - 10.0  # an open pause lasts to the end of the job
+
+
+def test_a_job_that_ends_without_complete_is_resumed_once_from_the_unfinished_cell(
+    tmp_path,
+):
+    cells = [cell("a"), cell("b")]
+    gq = FakeGq(
+        [[SESSION, cell_ev("r1", "a")], [cell_ev("r1", "b"), OK, DONE]]
+    )  # first attempt killed after cell a
+    statuses, _, ev = collect(gq, cells, tmp_path)
+    assert sorted(statuses) == ["PASS", "PASS"]
+    assert (
+        len(gq.submits) == 2
+        and "--skip-done" in gq.submits[1]["argv"]
+        and "--skip-done" not in gq.submits[0]["argv"]
+    )
+    sess = [e for e in ev if e["t"] == "session"][-1]
+    assert sess["loads"] == 2 and any(
+        m["name"] == "resume_cost_s" for m in ev if m["t"] == "metric"
+    )
+
+
+def test_a_session_that_never_completes_leaves_not_run_and_infra(tmp_path):
+    gq = FakeGq([[SESSION, cell_ev("r1", "a")], [SESSION]])
+    statuses, _, ev = collect(gq, [cell("a"), cell("b")], tmp_path)
+    assert sorted(statuses) == ["NOT_RUN", "PASS"]
+    assert [e for e in ev if e["t"] == "session"][-1]["status"] == "INFRA"
+    assert runner.verdict(statuses, ["INFRA"]) == "INFRA"
+
+
+def test_a_torn_last_line_is_not_evidence(tmp_path):
+    p = tmp_path / "e.jsonl"
+    p.write_text(json.dumps(DONE) + "\n" + '{"t": "cell", "cell_id": "a", "sta')
+    assert queue.complete(queue.read_events(p)) and len(queue.read_events(p)) == 1
+    p.write_text('{"t": "complete", "comp')
+    assert not queue.complete(queue.read_events(p))
+
+
+def test_a_contended_timing_session_loses_its_timing_verdicts(tmp_path):
+    cells = [cell("speed", timing=True), cell("wire")]
+    gq = FakeGq(
+        [[SESSION, cell_ev("r1", "speed"), cell_ev("r1", "wire"), OK, DONE]],
+        contended=True,
+    )
+    statuses, _, ev = collect(gq, cells, tmp_path, timing=True)
+    assert sorted(statuses) == ["INCONCLUSIVE", "PASS"]
+    assert gq.submits[0]["quiet"] is True
+    bad = [e for e in ev if e["t"] == "cell" and e["status"] == "INCONCLUSIVE"][0]
+    assert "contended" in bad["reasons"][0]
+    assert queue.judge_timing({"speed": "FAIL"}, {"speed"}, True) == {
+        "speed": "FAIL"
+    }  # a failure is never softened
+    assert queue.judge_timing({"speed": "PASS"}, {"speed"}, False) == {"speed": "PASS"}
+
+
+def test_budget_drift_and_tier_cap_are_reported(tmp_path):
+    gq = FakeGq([[SESSION, cell_ev("r1", "a"), OK, DONE]], started=1.0, ended=601.0)
+    _, gpu_s, ev = collect(gq, [cell("a", est_s=5)], tmp_path)
+    assert any(m["name"] == "budget_drift_s" for m in ev if m["t"] == "metric")
+    assert (
+        not queue.over_budget(gpu_s, "merge")
+        and queue.over_budget(46 * 60, "merge")
+        and queue.over_budget(13 * 60, "quick")
+    )
+
+
+def test_cells_needing_different_restart_settings_cannot_share_one_job(tmp_path):
+    import pytest
+
+    gq = FakeGq([])
+    with pytest.raises(RuntimeError, match="restart-class"):
+        collect(gq, [cell("a"), cell("b", env={"YUNSHU_X": "1"})], tmp_path)
+
+
+def test_session_command_carries_the_resume_flag_and_the_tree(tmp_path):
+    argv = queue.session_argv(
+        ENTRY, "r1", tmp_path / "e.jsonl", "merge", ["a*"], None, True
+    )
+    assert (
+        argv[0] == "env"
+        and "yunshu_verify" in argv
+        and argv[argv.index("--model") + 1] == "m"
+    )
+    assert "--skip-done" in argv and argv[argv.index("--only") + 1] == "a*"
+
+
+def test_a_session_whose_server_never_came_up_is_infra_even_though_the_job_finished(
+    tmp_path,
+):
+    down = {"t": "session", "session_id": "s", "model": "m", "status": "INFRA"}
+    gq = FakeGq(
+        [
+            [
+                SESSION,
+                {
+                    **cell_ev("r1", "a"),
+                    "status": "NOT_RUN",
+                    "reasons": ["session did not run: server not ready"],
+                },
+                down,
+                DONE,
+            ]
+        ]
+    )
+    statuses, _, ev = collect(gq, [cell("a")], tmp_path)
+    assert (
+        statuses == ["NOT_RUN"] and len(gq.submits) == 1
+    )  # no blind retry of a load that failed
+    assert [e for e in ev if e["t"] == "session"][-1]["status"] == "INFRA"

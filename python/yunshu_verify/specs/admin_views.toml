@@ -1,0 +1,93 @@
+# Console admin routes that serve on the in-process app (no model): status and inspection views, settings and CORS
+# writes, cache clears, API keys. Writes land in the target's throwaway HOME.
+
+[cell.admin_status_views]
+covers = [
+  "route:GET /v1/yunshu/status", "route:GET /v1/yunshu/memory", "route:GET /v1/yunshu/spec-decode", "route:GET /v1/yunshu/host",
+  "route:GET /v1/yunshu/history", "route:GET /v1/yunshu/usage", "route:GET /v1/yunshu/requests/recent",
+  "route:GET /v1/yunshu/requests/history", "route:GET /v1/yunshu/cache", "route:GET /v1/yunshu/cache/tiers",
+  "route:GET /v1/yunshu/service", "route:GET /v1/active-generations", "route:GET /v1/requests",
+]
+level = "L1"
+kind = "http_case"
+est_s = 3
+step = [
+  {method = "GET", path = "/v1/yunshu/status", expect = [{status = 200}, {json = "object", eq = "yunshu.status"}, {json = "state", eq = "running"}, {json = "models", type = "list"}, {json = "memory.active_gb", type = "number"}]},
+  {method = "GET", path = "/v1/yunshu/memory", expect = [{status = 200}, {json = "object", eq = "yunshu.memory"}, {json = "total_gb", type = "number"}, {json = "host.pressure_level", type = "str"}]},
+  {method = "GET", path = "/v1/yunshu/spec-decode", expect = [{status = 200}, {json = "object", eq = "yunshu.speculative"}, {json = "data", type = "list"}]},
+  {method = "GET", path = "/v1/yunshu/host", expect = [{status = 200}, {json = "object", eq = "yunshu.host"}, {json = "thermal.state", type = "str"}, {json = "power.state", type = "str"}, {json = "memory_pressure.state", type = "str"},
+    {json = "thermal.reason", nonempty = true, when = {json = "thermal.state", eq = "unknown"}}, {json = "power.reason", nonempty = true, when = {json = "power.state", eq = "unknown"}},
+    {json = "memory_pressure.reason", nonempty = true, when = {json = "memory_pressure.state", eq = "unknown"}}]},
+  {method = "GET", path = "/v1/yunshu/history", expect = [{status = 200}, {json = "object", eq = "yunshu.history"}, {json = "fields", type = "list", nonempty = true}]},
+  {method = "GET", path = "/v1/yunshu/usage", expect = [{status = 200}, {json = "object", eq = "list"}, {json = "data", type = "list"}]},
+  {method = "GET", path = "/v1/yunshu/requests/recent", expect = [{status = 200}, {json = "object", eq = "list"}, {json = "capacity", type = "int"}, {json = "data", type = "list"}]},
+  {method = "GET", path = "/v1/yunshu/requests/history", expect = [{status = 200}, {json = "object", eq = "list"}, {json = "enabled", type = "bool"}]},
+  {method = "GET", path = "/v1/yunshu/cache", expect = [{status = 200}, {json = "object", eq = "yunshu.cache"}, {json = "data", type = "list"}, {json = "scope", type = "str"}]},
+  {method = "GET", path = "/v1/yunshu/cache/tiers", expect = [{status = 200}, {json = "caches", type = "list"}, {json = "enabled", type = "bool"}]},
+  {method = "GET", path = "/v1/yunshu/service", expect = [{status = 200}, {json = "object", eq = "yunshu.service"}, {json = "label", eq = "com.yuhuanstudio.yunshu"}]},
+  {method = "GET", path = "/v1/active-generations", expect = [{status = 200}, {json = "object", eq = "list"}, {json = "count", eq = 0}]},
+  {method = "GET", path = "/v1/requests", expect = [{status = 200}, {json = "object", eq = "list"}, {json = "count", type = "int"}]},
+]
+
+[cell.admin_model_management_views]
+covers = ["route:GET /v1/yunshu/downloads", "route:GET /v1/yunshu/models/local", "route:GET /v1/yunshu/bundle", "route:GET /v1/yunshu/bundle/manifest"]
+level = "L1"
+kind = "http_case"
+est_s = 3
+step = [
+  {method = "GET", path = "/v1/yunshu/downloads", expect = [{status = 200}, {json = "downloads", type = "list"}, {json = "active", eq = 0}, {json = "free_bytes", type = "int"}]},
+  {method = "GET", path = "/v1/yunshu/models/local", expect = [{status = 200}, {json = "models", type = "list"}, {json = "total_bytes", eq = 0}]},
+  {method = "GET", path = "/v1/yunshu/bundle/manifest", expect = [{status = 200}, {json = "object", eq = "yunshu.bundle.manifest"}, {json = "included", contains = "doctor"}]},
+  {method = "GET", path = "/v1/yunshu/bundle", expect = [{status = 200}, {json = "version", type = "str"}, {json = "packages.mlx", type = "str"}]},
+]
+
+[cell.admin_config_and_cors]
+covers = ["route:GET /v1/yunshu/config", "route:PATCH /v1/yunshu/config", "route:GET /v1/yunshu/cors", "route:PATCH /v1/yunshu/cors", "route:GET /v1/yunshu/logs"]
+level = "L1"
+kind = "http_case"
+est_s = 3
+step = [
+  {method = "GET", path = "/v1/yunshu/config", expect = [{status = 200}, {json = "object", eq = "yunshu.config"}, {json = "settings.*.name", contains = "YUNSHU_QUEUE_LIMIT"}]},
+  {method = "PATCH", path = "/v1/yunshu/config", json = {settings = {YUNSHU_QUEUE_LIMIT = 7}, dry_run = true}, expect = [{status = 200}]},
+  {method = "PATCH", path = "/v1/yunshu/config", json = {settings = {YUNSHU_QUEUE_LIMIT = 7}}, expect = [{status = 200}]},
+  {method = "GET", path = "/v1/yunshu/config", params = {include = "all"}, expect = [{status = 200}]},
+  {method = "PATCH", path = "/v1/yunshu/config", json = {settings = {YUNSHU_QUEUE_LIMIT = "not a number"}}, expect = [{status = [400, 422]}]},
+  {method = "PATCH", path = "/v1/yunshu/config", json = {settings = {YUNSHU_NO_SUCH_SETTING = 1}}, expect = [{status = [400, 422]}]},
+  {method = "GET", path = "/v1/yunshu/cors", expect = [{status = 200}, {json = "object", eq = "yunshu.cors"}, {json = "applies", eq = "live"}, {json = "origins", type = "list"}]},
+  {method = "PATCH", path = "/v1/yunshu/cors", json = {origins = ["https://example.test"]}, expect = [{status = 200}, {json = "origins", contains = "https://example.test"}]},
+  {method = "GET", path = "/v1/yunshu/cors", expect = [{status = 200}, {json = "origins", contains = "https://example.test"}]},
+  {method = "PATCH", path = "/v1/yunshu/cors", json = {origins = ["not a url"]}, expect = [{status = 422}, {json = "error.message", contains = "invalid"}]},
+  {method = "PATCH", path = "/v1/yunshu/cors", json = {origins = ["*"]}, expect = [{status = 400}]},
+  {method = "GET", path = "/v1/yunshu/logs", params = {limit = 5}, expect = [{status = 200}, {json = "records", type = "list"}, {json = "capacity", type = "int"}]},
+  {method = "GET", path = "/v1/yunshu/logs", params = {level = "NOPE"}, expect = [{status = 400}]},
+]
+
+[cell.admin_cache_clear]
+covers = ["route:POST /v1/yunshu/cache/clear", "route:POST /v1/yunshu/cache/tiers/clear"]
+level = "L1"
+kind = "http_case"
+est_s = 2
+step = [
+  {method = "POST", path = "/v1/yunshu/cache/clear", json = {}, expect = [{status = 200}, {json = "object", eq = "yunshu.cache.clear"}, {json = "models", type = "list"}]},
+  {method = "POST", path = "/v1/yunshu/cache/tiers/clear", json = {}, expect = [{status = 200}, {json = "cleared", type = "list"}, {json = "freed_bytes", eq = 0}]},
+]
+
+[cell.admin_api_keys]
+covers = [
+  "route:GET /v1/yunshu/keys", "route:POST /v1/yunshu/keys", "route:PATCH /v1/yunshu/keys/{key_id}",
+  "route:POST /v1/yunshu/keys/{key_id}/rotate", "route:DELETE /v1/yunshu/keys/{key_id}",
+]
+level = "L1"
+kind = "http_case"
+est_s = 3
+step = [
+  {method = "GET", path = "/v1/yunshu/keys", expect = [{status = 200}, {json = "data", len_eq = 0}]},
+  {method = "POST", path = "/v1/yunshu/keys", json = {name = "verify", scopes = ["infer"]}, expect = [{status = 201}, {json = "scopes", contains = "infer"}, {json = "secret", type = "str"}], save = {kid = "id"}},
+  {method = "GET", path = "/v1/yunshu/keys", expect = [{status = 200}, {json = "data", len_eq = 1}, {json = "data.0.id", eq = "${kid}"}, {json = "data.0.secret", absent = true}]},
+  {method = "PATCH", path = "/v1/yunshu/keys/${kid}", json = {name = "renamed"}, expect = [{status = 200}, {json = "name", eq = "renamed"}]},
+  {method = "POST", path = "/v1/yunshu/keys/${kid}/rotate", json = {}, expect = [{status = 200}, {json = "id", eq = "${kid}"}, {json = "secret", type = "str"}]},
+  {method = "POST", path = "/v1/yunshu/keys", json = {name = "bad", scopes = ["nonsense"]}, expect = [{status = 400}, {json = "error.message", contains = "unknown scope"}]},
+  {method = "DELETE", path = "/v1/yunshu/keys/${kid}", expect = [{status = [200, 204]}]},
+  {method = "GET", path = "/v1/yunshu/keys", expect = [{status = 200}, {json = "data", len_eq = 0}]},
+  {method = "PATCH", path = "/v1/yunshu/keys/${kid}", json = {name = "x"}, expect = [{status = 404}]},
+]

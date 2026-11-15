@@ -179,6 +179,8 @@ def _detect_model_type(model_path: str) -> ModelType:
     model_type = config.get("model_type", "").lower().replace("-", "_")
     architectures = config.get("architectures", [])
     name_lower = p.name.lower()
+    if not model_type and "istftnet" in config and "plbert" in config:
+        return ModelType.TTS  # Kokoro ships no model_type: its vocoder and PL-BERT blocks identify it
 
     from .scoring_engine import scoring_kind
 

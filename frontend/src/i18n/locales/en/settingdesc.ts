@@ -148,6 +148,8 @@ const settingdesc = {
     "Directory of the APC SSD tier. Unset: `~/.yunshu/cache/apc` (internal disk). Put it on a fast volume to keep the internal disk clean.",
   YUNSHU_KV_PRECISION:
     "KV cache precision of the Qwen3.5-family runner’s decode rows: `bf16` (lossless) or `int8` (about 0.53x the KV memory and read bandwidth for a small attention error; memory vs quality). With int8 every decode row’s KV is int8, a lone request and concurrent rows alike, and speculative drafting and verification read it, so a reply never depends on whether other requests overlapped it. Prefill and the prefix cache stay bf16.",
+  YUNSHU_VLM_APC_RESERVE_GB:
+    "Memory in GiB the prefix cache (APC) keeps free under the Metal working set when it decides whether to store a checkpoint in RAM (a checkpoint that would leave less is skipped, `memory_skips`). Unset: where the model's prefill workspace was measured at load (the generic layer), what the gate estimates the next request at the checkpoint's own context needs (its KV, expansion and measured prefill workspace), so a checkpoint is stored whenever the conversation's next turn still fits; elsewhere the upstream default of a tenth of the working set. Lossless; scheduling only.",
   YUNSHU_VLM_APC_PERSIST:
     "When a prefix checkpoint reaches the APC SSD tier. 'store' (default): it is queued to the disk writer thread as soon as it is stored (off the request path, atomic temp file + rename, the disk cap and free-space reserve apply; a newer checkpoint of the same conversation replaces it), so a killed or crashed server restarts with its cache. 'evict': written only when RAM evicts it and at a clean shutdown (fewest SSD writes; a kill loses what was still in RAM).",
   YUNSHU_VLM_APC_DISK_GB:
@@ -389,6 +391,10 @@ const settingdesc = {
     "Size cap of the console history file in MiB; the oldest rows are dropped when it is exceeded.",
   YUNSHU_CONSOLE_DB:
     "Where the console process keeps its history (SQLite). Unset: ~/.yunshu/console-history.sqlite.",
+  YUNSHU_VERIFY_RESULTS:
+    "Directory of the verification result store (`yunshu-verify` writes it; the console's QA page reads it through its QA routes). Unset: those routes answer 404 and say so. The same variable moves the store the `yunshu-verify` command writes to.",
+  YUNSHU_VERIFY_GOLDEN:
+    "Directory of the recorded golden outputs the verification quality cells compare against, per checkpoint. Unset: `golden` inside the verification result store.",
   YUNSHU_ANE_FFN_SPLIT:
     "Qwen3.5-family prefill (lossy, off by default): `splash` splits each dense FFN layer by intermediate channel between the GPU and the Apple Neural Engine, which runs a W8A8 share through the private AppleNeuralEngine API on IOSurface memory shared with Metal, ordered by a shared event. The ANE's part differs from the GPU's by about 2-3% RMS, so outputs differ slightly from off; prefix-cache states are kept apart. Share and least step are calibrated at first start. Any ANE failure stops it and the GPU reruns the step. About 3 GiB extra memory.",
   YUNSHU_ANE_FFN_SHARE:

@@ -10,6 +10,7 @@ import logs from "./logs.ts";
 import models from "./models.ts";
 import overview from "./overview.ts";
 import playground from "./playground.ts";
+import qa from "./qa.ts";
 import requests from "./requests.ts";
 import service from "./service.ts";
 import settings from "./settings.ts";
@@ -27,6 +28,7 @@ export default {
   playground,
   diagnostics,
   logs,
+  qa,
   api,
   settings,
   keys,

@@ -11,6 +11,12 @@ START = "<｜DSML｜tool_calls>"
 END = "</｜DSML｜tool_calls>"
 # Metadata for Yunshu's template/format detection; rendering uses the callable.
 TEMPLATE_MARKERS = "{{ tools }} {{ reasoning_effort }} " + START + END
+# What the model card reads when the checkpoint ships no template: render() above supports tools, parallel calls, the
+# thinking toggle (on unless disabled) and reasoning effort, so the card must claim them
+CARD_TEMPLATE = (
+    TEMPLATE_MARKERS
+    + " tool_calls <think> enable_thinking is undefined or enable_thinking is true"
+)
 
 
 def render(

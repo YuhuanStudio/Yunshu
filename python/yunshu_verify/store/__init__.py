@@ -1,0 +1,81 @@
+"""ResultStore: append events to a run's JSONL file and keep the sqlite index in step (one write path)."""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+from pathlib import Path
+
+from .schema import EVENTS, JSON_COLUMNS, SCHEMA_VERSION, STATUSES, TABLES
+
+DEFAULT_ROOT = "/Volumes/P5Plus/yunshu-build/verify-results"
+ROOT_ENV = "YUNSHU_VERIFY_RESULTS"
+
+
+def default_root() -> Path:
+    return Path(os.environ.get(ROOT_ENV) or DEFAULT_ROOT)
+
+
+class ResultStore:
+    def __init__(self, root: Path | str | None = None):
+        self.root = Path(root) if root else default_root()
+        (self.root / "runs").mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(self.root / "index.sqlite")
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self._create()
+
+    def _create(self) -> None:
+        for name, cols in TABLES.items():
+            self.db.execute(f"CREATE TABLE IF NOT EXISTS {name} ({cols})")
+        self.db.execute(
+            "INSERT OR IGNORE INTO meta VALUES ('schema_version', ?)",
+            (str(SCHEMA_VERSION),),
+        )
+        self.db.commit()
+
+    def _ingest(self, event: dict) -> None:
+        table, cols = EVENTS[event["t"]]
+        vals = []
+        for c in cols:
+            v = event.get(c)
+            if c in JSON_COLUMNS and v is not None and not isinstance(v, str):
+                v = json.dumps(v, sort_keys=True)
+            vals.append(v)
+        self.db.execute(
+            f"INSERT OR REPLACE INTO {table} ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
+            vals,
+        )
+
+    def append(self, run_id: str, event: dict) -> None:
+        if event.get("t") not in EVENTS:
+            raise ValueError(f"unknown event type {event.get('t')!r}")
+        if event["t"] == "cell" and event.get("status") not in STATUSES:
+            raise ValueError(
+                f"unknown cell status {event.get('status')!r}"
+            )  # checked before anything is written
+        d = self.root / "runs" / run_id
+        d.mkdir(parents=True, exist_ok=True)
+        with open(d / "events.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(event, sort_keys=True) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        self._ingest(event)
+        self.db.commit()
+
+    def reindex(self) -> int:
+        """Rebuild every table from the event files; returns the number of events read."""
+        for name in TABLES:
+            if name != "meta":
+                self.db.execute(f"DELETE FROM {name}")
+        n = 0
+        for f in sorted((self.root / "runs").glob("*/events.jsonl")):
+            for line in f.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    self._ingest(json.loads(line))
+                    n += 1
+        self.db.commit()
+        return n
+
+    def close(self) -> None:
+        self.db.close()

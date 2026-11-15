@@ -440,6 +440,39 @@ class TTSEngine(ActiveRequestMixin):
 
         await loop.run_in_executor(self._executor, sync_and_clear_cache)
 
+    # OpenAI's stock voice names, mapped onto the closest Kokoro voice pack
+    OPENAI_VOICE_ALIASES = {
+        "alloy": "af_alloy",
+        "echo": "am_echo",
+        "fable": "bm_fable",
+        "onyx": "am_onyx",
+        "nova": "af_nova",
+        "shimmer": "af_sky",
+        "ash": "am_adam",
+        "ballad": "bf_emma",
+        "coral": "af_bella",
+        "sage": "af_sarah",
+        "verse": "am_michael",
+    }
+
+    def _resolve_voice(self, voice: str | None) -> str | None:
+        """A model with local voice packs (Kokoro) takes a pack name: an OpenAI name maps to its pack and an unknown
+        name is the caller's error (400), not a missing-file 500 from the pipeline."""
+        root = getattr(self, "_model_path", "") or ""
+        packs = _os.path.join(root, "voices")
+        if not voice or not root or "," in voice or not _os.path.isdir(packs):
+            return voice
+        have = {f[: -len(".safetensors")] for f in _os.listdir(packs) if f.endswith(".safetensors")}
+        if voice in have:
+            return voice
+        alias = self.OPENAI_VOICE_ALIASES.get(voice.lower())
+        if alias in have:
+            return alias
+        raise ValueError(
+            f"unknown voice {voice!r}; available: {', '.join(sorted(have)[:12])}"
+            + (" ..." if len(have) > 12 else "")
+        )
+
     @tracks_active
     async def synthesize(
         self,
@@ -466,6 +499,7 @@ class TTSEngine(ActiveRequestMixin):
         import inspect
 
         model = self._model
+        voice = self._resolve_voice(voice)
         gen_kwargs: dict[str, Any] = {"text": text, "verbose": False}
 
         # Route parameters based on model's generate() signature
@@ -570,6 +604,7 @@ class TTSEngine(ActiveRequestMixin):
         import inspect
 
         model = self._model
+        voice = self._resolve_voice(voice)
         gen_kwargs: dict[str, Any] = {"text": text, "verbose": False}
 
         gen_params = inspect.signature(model.generate).parameters

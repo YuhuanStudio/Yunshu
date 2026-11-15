@@ -320,29 +320,33 @@ def check_loaded_cache(
     with the target's attention geometry (gate agent.restart_idle, 0.1.7: every MTP
     checkpoint read back after a restart was dropped as foreign, 0 of 41375 cached).
     """
-    from mlx_vlm.models.cache import CacheList, RotatingKVCache
+    from mlx_vlm.models.cache import CacheList, KVCache, RotatingKVCache
+
+    def _no(why):
+        check_loaded_cache.last_reason = why  # what the SSD tier logs when it drops a file
+        return False
 
     n_tokens = len(token_ids)
     if not prompt_cache or n_tokens <= 0:
-        return False
+        return _no("empty cache or no tokens")
     heads = max(0, int(head_layers or 0))
     if template is not None and len(prompt_cache) != len(template):
         if not heads or len(prompt_cache) != len(template) + heads:
-            return False
+            return _no(f"{len(prompt_cache)} caches against the template's {len(template)} (head layers {heads})")
 
     def layer_ok(c, tmpl, head_layer):
         if head_layer:
-            if type(c).__name__ != "KVCache":
-                return False  # an MTP head layer is plain KV
+            if not isinstance(c, KVCache):  # Flash-Next's head layers are a KVCache subclass carrying indexer keys
+                return _no(f"an MTP head layer is {type(c).__name__}, not a KVCache")
         elif tmpl is not None and type(tmpl).__name__ != type(c).__name__:
-            return False
+            return _no(f"layer class {type(c).__name__} against the template's {type(tmpl).__name__}")
         keys, values = getattr(c, "keys", None), getattr(c, "values", None)
         if keys is not None or values is not None:
             if keys is None or values is None or isinstance(keys, (tuple, list)):
-                return False
+                return _no(f"{type(c).__name__}: keys/values missing or tuple-valued")
             offset = int(getattr(c, "offset", 0))
             if keys.ndim != 4 or values.ndim != 4:
-                return False
+                return _no(f"{type(c).__name__}: keys {getattr(keys, 'shape', None)} values {getattr(values, 'shape', None)} are not rank 4")
             rotating = isinstance(c, RotatingKVCache)
             if rotating:
                 # Absolute position can exceed the ring's physical token rows.
@@ -358,7 +362,7 @@ def check_loaded_cache(
                         and (c.max_size, c.keep) != (tmpl.max_size, tmpl.keep)
                     )
                 ):
-                    return False
+                    return _no(f"rotating cache metadata off (offset {offset}, tokens {n_tokens})")
             if (
                 keys.ndim != 4
                 or keys.shape[0] != 1
@@ -369,14 +373,14 @@ def check_loaded_cache(
                 or (kv_heads is not None and keys.shape[1] != kv_heads)
                 or (head_dim is not None and keys.shape[3] != head_dim)
             ):
-                return False
+                return _no(f"{type(c).__name__}: keys {tuple(keys.shape)} values {tuple(values.shape)} {keys.dtype}/{values.dtype} offset {offset} tokens {n_tokens}, wanted kv_heads {kv_heads} head_dim {head_dim}")
             return True
         if isinstance(
             c, CacheList
         ):  # a composite layer: each part must pass on its own
             parts = getattr(tmpl, "caches", None)
             if parts is not None and len(parts) != len(c.caches):
-                return False
+                return _no(f"CacheList of {len(c.caches)} parts against the template's {len(parts)}")
             return all(
                 layer_ok(sub, parts[j] if parts is not None else None, False)
                 for j, sub in enumerate(c.caches)
@@ -389,12 +393,12 @@ def check_loaded_cache(
         if tmpl is not None:
             tstate = getattr(tmpl, "cache", None)
             if tstate is not None and len(tstate) != len(state):
-                return False
+                return _no(f"{type(c).__name__}: {len(state)} state arrays against the template's {len(tstate)}")
         for a in state:
             if a is None:
                 continue
             if a.ndim < 2 or a.shape[0] != 1 or a.size == 0:
-                return False
+                return _no(f"{type(c).__name__}: a state array of shape {tuple(a.shape)} is not batch-1 non-empty")
         return True
 
     return all(
@@ -405,6 +409,10 @@ def check_loaded_cache(
         )
         for i, c in enumerate(prompt_cache)
     )
+
+
+
+check_loaded_cache.last_reason = None
 
 
 class SpillDiskStore(DiskBlockStore):
@@ -744,7 +752,11 @@ class SpillDiskStore(DiskBlockStore):
                 ok = False
             if not ok:
                 if path is not None:
-                    self.quarantine(path, "structure does not match the model")
+                    self.quarantine(
+                        path,
+                        "structure does not match the model: "
+                        + str(getattr(check_loaded_cache, "last_reason", None)),
+                    )
                 return None
         return loaded
 

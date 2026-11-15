@@ -1,0 +1,84 @@
+# Stored-object APIs that serve on the in-process app: conversations, evals (files are in sdk.toml), and the protocol endpoints that
+# need no model (MCP, Tavily compatibility, voices list, realtime secrets, docs).
+
+[cell.conversations_lifecycle]
+covers = [
+  "route:POST /v1/conversations", "route:GET /v1/conversations/{conversation_id}", "route:POST /v1/conversations/{conversation_id}",
+  "route:DELETE /v1/conversations/{conversation_id}", "route:POST /v1/conversations/{conversation_id}/items",
+  "route:GET /v1/conversations/{conversation_id}/items", "route:GET /v1/conversations/{conversation_id}/items/{item_id}",
+  "route:DELETE /v1/conversations/{conversation_id}/items/{item_id}",
+]
+level = "L1"
+kind = "http_case"
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/conversations", json = {metadata = {k = "v"}}, expect = [{status = 200}, {json = "object", eq = "conversation"}, {json = "metadata.k", eq = "v"}], save = {cid = "id"}},
+  {method = "GET", path = "/v1/conversations/${cid}", expect = [{status = 200}, {json = "id", eq = "${cid}"}]},
+  {method = "POST", path = "/v1/conversations/${cid}", json = {metadata = {k = "w"}}, expect = [{status = 200}, {json = "metadata.k", eq = "w"}]},
+  {method = "POST", path = "/v1/conversations/${cid}/items", json = {items = [{type = "message", role = "user", content = "hi"}]}, expect = [{status = 200}, {json = "data", len_eq = 1}], save = {iid = "data.0.id"}},
+  {method = "GET", path = "/v1/conversations/${cid}/items", expect = [{status = 200}, {json = "data.*.id", contains = "${iid}"}]},
+  {method = "GET", path = "/v1/conversations/${cid}/items/${iid}", expect = [{status = 200}, {json = "id", eq = "${iid}"}, {json = "role", eq = "user"}]},
+  {method = "DELETE", path = "/v1/conversations/${cid}/items/${iid}", expect = [{status = 200}]},
+  {method = "GET", path = "/v1/conversations/${cid}/items/${iid}", expect = [{status = 404}]},
+  {method = "DELETE", path = "/v1/conversations/${cid}", expect = [{status = 200}, {json = "deleted", eq = true}]},
+  {method = "GET", path = "/v1/conversations/${cid}", expect = [{status = 404}, {json = "error.code", eq = "conversation_not_found"}]},
+]
+
+[cell.evals_lifecycle]
+covers = [
+  "route:POST /v1/evals", "route:GET /v1/evals", "route:GET /v1/evals/{eval_id}", "route:POST /v1/evals/{eval_id}",
+  "route:DELETE /v1/evals/{eval_id}", "route:GET /v1/evals/{eval_id}/runs",
+]
+level = "L1"
+kind = "http_case"
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/evals", json = {name = "e1", data_source_config = {type = "custom", item_schema = {type = "object", properties = {q = {type = "string"}}}, include_sample_schema = true}, testing_criteria = [{type = "string_check", name = "c", input = "{{sample.output_text}}", operation = "eq", reference = "{{item.q}}"}]}, expect = [{status = 200}, {json = "name", eq = "e1"}, {json = "id", matches = "^eval_"}], save = {eid = "id"}},
+  {method = "GET", path = "/v1/evals", expect = [{status = 200}, {json = "data.*.id", contains = "${eid}"}]},
+  {method = "GET", path = "/v1/evals/${eid}", expect = [{status = 200}, {json = "name", eq = "e1"}]},
+  {method = "POST", path = "/v1/evals/${eid}", json = {name = "e2"}, expect = [{status = 200}, {json = "name", eq = "e2"}]},
+  {method = "GET", path = "/v1/evals/${eid}/runs", expect = [{status = 200}, {json = "data", type = "list"}]},
+  {method = "DELETE", path = "/v1/evals/${eid}", expect = [{status = 200}, {json = "deleted", eq = true}]},
+  {method = "GET", path = "/v1/evals/${eid}", expect = [{status = 404}]},
+]
+
+[cell.protocol_endpoints_without_a_model]
+covers = [
+  "route:GET /v1/models", "route:GET /v1/audio/voices", "route:GET /v1/mcp/tools", "route:GET /v1/mcp/client/status",
+  "route:GET /v1/mcp/client/tools", "route:POST /v1/mcp", "route:GET /tavily/providers", "route:GET /tavily/usage",
+  "route:POST /tavily/feedback", "route:POST /tavily/logs", "route:POST /v1/realtime/client_secrets",
+  "route:POST /v1/realtime/sessions", "route:POST /v1/realtime/transcription_sessions",
+]
+level = "L1"
+kind = "http_case"
+est_s = 3
+step = [
+  {method = "GET", path = "/v1/models", expect = [{status = 200}, {json = "object", eq = "list"}, {json = "data", len_eq = 0}]},
+  {method = "GET", path = "/v1/audio/voices", expect = [{status = 200}, {json = "data", len_gte = 1}, {json = "data.0.object", eq = "voice"}]},
+  {method = "GET", path = "/v1/mcp/tools", expect = [{status = 200}, {json = "tools.*.name", contains = "generate"}]},
+  {method = "GET", path = "/v1/mcp/client/status", expect = [{status = 200}, {json = "enabled", type = "bool"}, {json = "connected_servers", type = "int"}]},
+  {method = "GET", path = "/v1/mcp/client/tools", expect = [{status = 200}, {json = "tools", type = "list"}, {json = "openai_format", type = "list"}]},
+  {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", id = 1, method = "initialize", params = {}}, expect = [{status = 200}, {json = "result.serverInfo.name", eq = "yunshu"}, {json = "id", eq = 1}]},
+  {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", id = 2, method = "tools/list"}, expect = [{status = 200}, {json = "result.tools.*.name", contains = "generate"}]},
+  {method = "GET", path = "/tavily/providers", expect = [{status = 200}, {json = "providers", type = "dict"}, {json = "compat_date", type = "str"}]},
+  {method = "GET", path = "/tavily/usage", expect = [{status = 200}, {json = "key.usage", type = "int"}, {json = "account.current_plan", eq = "local"}]},
+  {method = "POST", path = "/tavily/feedback", json = {request_id = "x", rating = "good"}, expect = [{status = 200}, {json = "success", eq = true}]},
+  {method = "POST", path = "/tavily/logs", json = {}, expect = [{status = 200}, {json = "logs", type = "list"}]},
+  {method = "POST", path = "/v1/realtime/client_secrets", json = {}, expect = [{status = 200}, {json = "value", matches = "^ek_"}, {json = "session.object", eq = "realtime.session"}]},
+  {method = "POST", path = "/v1/realtime/sessions", json = {}, expect = [{status = 200}, {json = "object", eq = "realtime.session"}, {json = "id", matches = "^sess_"}]},
+  {method = "POST", path = "/v1/realtime/transcription_sessions", json = {}, expect = [{status = 200}, {json = "object", eq = "realtime.transcription_session"}]},
+]
+
+[cell.docs_and_metrics]
+covers = ["route:GET /openapi.json", "route:GET /docs", "route:GET /docs/oauth2-redirect", "route:GET /redoc", "route:GET /metrics"]
+level = "L1"
+kind = "http_case"
+target = ["inproc", "server"]
+est_s = 3
+step = [
+  {method = "GET", path = "/openapi.json", expect = [{status = 200}, {json = "openapi", matches = "^3\\."}, {json = "paths./v1/chat/completions", type = "dict"}]},
+  {method = "GET", path = "/docs", expect = [{status = 200}, {header = "content-type", contains = "html"}, {text = true, contains = "swagger"}]},
+  {method = "GET", path = "/docs/oauth2-redirect", expect = [{status = 200}, {header = "content-type", contains = "html"}, {text = true, contains = "OAuth2"}]},
+  {method = "GET", path = "/redoc", expect = [{status = 200}, {header = "content-type", contains = "html"}, {text = true, contains = "ReDoc"}]},
+  {method = "GET", path = "/metrics", expect = [{status = 200}, {text = true, matches = "(?m)^# (HELP|TYPE) "}, {text = true, contains = "yunshu_uptime_seconds"}, {text = true, contains = "yunshu_http_requests_total"}]},
+]

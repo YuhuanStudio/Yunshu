@@ -77,6 +77,7 @@ patch release collects them.
 
 ### Added
 
+- Console: a Verification tab under Diagnostics (`#/qa`) shows recent verification runs, the cells that are not green and coverage per kind of item. It reads `GET /v1/yunshu/qa/{runs,runs/{run_id},runs/{run_id}/cells,runs/{run_id}/sessions,coverage}`, read-only views of the result store in the new `YUNSHU_VERIFY_RESULTS` setting (unset: 404 naming the setting).
 - `YUNSHU_KV_QUANT_BITS` (`auto`, 2, 3, 4) works for text models on the round driver: KV is stored affine-quantized
   (memory only; each step dequantizes, so long contexts decode slower than bf16 until the shared KV codec block lands).
   Quantized replies are not stored in the lossless prefix cache. Default stays bf16.
@@ -106,6 +107,13 @@ patch release collects them.
 
 ### Fixed
 
+- Flash-Next MTP checkpoints read back from the SSD tier were dropped as foreign ("an MTP head layer is QSAKVCache"); a head
+  layer may be any KVCache subclass, and a dropped file now says which structural check failed.
+- A Kokoro checkpoint (no `model_type` in its config) is served as TTS instead of a text model, OpenAI voice names such as
+  `alloy` map to Kokoro voice packs, and an unknown voice is a 400 instead of a 500.
+- The model card of a DeepSeek-V4 checkpoint (no chat template; the official encoder renders it) claims tools, parallel calls
+  and reasoning with its toggle, a GLM-style template that opens `<think>` itself reads as always-on thinking, and a
+  text-only checkpoint served by the VLM engine no longer claims image input.
 - Text models on the round driver no longer leak `<|im_end|>` / `<|endoftext|>` / `<|end|>` markers into the reply
   text (streamed segments and the drain tail go through the same cleaner the old text path used).
 - The round driver holds the raised wired limit during generation for models above half the recommended working

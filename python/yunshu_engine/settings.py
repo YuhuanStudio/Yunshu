@@ -352,6 +352,8 @@ _add("YUNSHU_DOCS_ASK_MAX_TOKENS", "int", 1024, "Maximum generated tokens for co
 _add("YUNSHU_CONSOLE_POLL_S", "float", 1.0, "Seconds between the console process's reads of the engine (status and finished requests, the same cheap endpoints the console page uses). 1 s gives the 1 s history resolution.", "console", minimum=0.25)
 _add("YUNSHU_CONSOLE_HISTORY", "bool", True, "Record the metrics history (1 s for 1 h, 10 s for 24 h, 1 min for the retention) and the request log (metadata only, never prompts or outputs) to ~/.yunshu/console-history.sqlite, with engine outages kept as explicit gaps and events. Off keeps the console live-only.", "console")
 _add("YUNSHU_CONSOLE_DB", "path", None, "Where the console process keeps its history (SQLite, WAL). Unset: ~/.yunshu/console-history.sqlite.", "console")
+_add("YUNSHU_VERIFY_RESULTS", "path", None, "Directory of the verification result store (`yunshu-verify` writes it; the console's QA page reads it through its QA routes). Unset: those routes answer 404 and say so. The same variable moves the store the `yunshu-verify` command writes to.", "console")
+_add("YUNSHU_VERIFY_GOLDEN", "path", None, "Directory of the recorded golden outputs the verification quality cells compare against (per checkpoint). Unset: `golden` inside the verification result store.", "console")
 _add("YUNSHU_CONSOLE_RETENTION_DAYS", "float", 30.0, "Days the console keeps 1-minute history rows, the request log and the engine events.", "console", minimum=1.0)
 _add("YUNSHU_CONSOLE_DB_MAX_MB", "float", 64.0, "Size cap of the console history file in MiB: when exceeded, the oldest request rows and then the oldest 1-minute rows are dropped.", "console", minimum=1.0)
 _add("YUNSHU_HISTORY_INTERVAL_S", "float", 5.0, "Console history: seconds between samples of the in-memory ring behind GET /v1/yunshu/history (throughput, request counts, memory, TTFT percentiles); 0 turns the sampler off. The ring is fixed-size and never grows: 12 columns, 4 bytes each (timestamp 8), per slot.", "observability", minimum=0.0)
@@ -384,6 +386,8 @@ _LIVE = frozenset(
         "YUNSHU_ADMIN_WRITE_EXEC_SETTINGS",
         "YUNSHU_ACTOR_IDENTITY",
         "YUNSHU_CORS_ORIGINS",
+        "YUNSHU_VERIFY_RESULTS",
+        "YUNSHU_VERIFY_GOLDEN",
         "YUNSHU_ALLOWED_HOSTS",
         "YUNSHU_HF_CACHE_MODELS",
         "YUNSHU_QUEUE_LIMIT",

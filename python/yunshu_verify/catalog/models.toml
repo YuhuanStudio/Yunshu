@@ -1,0 +1,251 @@
+# Model catalog: one [[model]] per checkpoint the verification system knows. Data, not code.
+# Sources: docs/guides/MODEL_SUPPORT.md (receipts, omni table), scripts/release/local.env.example (gate families),
+# the M3 helper allowlist in docs/guides/VERIFY.md. Traits that drive cell selection are added with the executors that read
+# them: chat, vision, and parallel_tools (the model is expected to emit several tool calls in one turn).
+#   engine  = ModelType name in python/yunshu_engine/model_manager.py
+#   family  = arch family / model_type the checkpoint runs as
+#   devices = where correctness / timing runs; "m3" only for the helper allowlist (lead decides additions)
+#   dir     = checkpoint directory name under the models directory (sessions load it; absent: not loadable yet)
+#   known_gaps = [...]: engine gaps a cell reports as INCONCLUSIVE (never green) instead of FAIL
+#   nightly = true: the model is part of the nightly tier (yunshu-verify nightly)
+#   traits  = what the model is declared to serve; a cell that `requires` a trait the model lacks is N/A, with the trait named
+
+[[model]]
+id = "qwen3.8-27b-oq4e-mtp"
+name = "Jundot/Qwen3.8-27B-oQ4e-mtp"
+engine = "VLM"
+family = "qwen3_5"
+devices = ["m5"]
+dir = "Jundot/Qwen3.8-27B-oQ4e-mtp"
+traits = ["chat", "vision", "parallel_tools"]
+nightly = true
+note = "first fully tuned model; MTP head and DFlash2 drafter"
+
+[[model]]
+id = "qwen3.8-27b-mlx-4bit-tensorfold"
+name = "Qwen3.8-27B MLX-4bit (TensorFold)"
+engine = "VLM"
+family = "qwen3_5"
+devices = ["m5"]
+
+[[model]]
+id = "qwen3.8-27b-4bit-kapitsa"
+name = "qwen3.8-27b-4bit (kapitsa)"
+engine = "VLM"
+family = "qwen3_5"
+devices = ["m5"]
+
+[[model]]
+id = "openjev-mlx-4bit"
+name = "openjev-MLX-4bit"
+engine = "VLM"
+family = "qwen3_5"
+devices = ["m5"]
+
+[[model]]
+id = "qwen3.5-9b-mlx-4bit"
+name = "Qwen3.5-9B-MLX-4bit"
+engine = "VLM"
+family = "qwen3_5"
+devices = ["m3", "m5"]
+dir = "Qwen3.5-9B-MLX-4bit"
+traits = ["chat", "vision", "parallel_tools"]
+
+[[model]]
+id = "qwen3.5-2b-mlx-bf16"
+name = "Qwen3.5-2B-MLX-bf16"
+engine = "VLM"
+family = "qwen3_5"
+devices = ["m3", "m5"]
+dir = "Qwen3.5-2B-MLX-bf16"
+traits = ["chat", "vision"]
+
+[[model]]
+id = "qwen3.5-0.8b-mlx-bf16"
+name = "Qwen3.5-0.8B-MLX-bf16"
+engine = "VLM"
+family = "qwen3_5"
+devices = ["m3", "m5"]
+dir = "Qwen3.5-0.8B-MLX-bf16"
+traits = ["chat", "vision"]
+
+[[model]]
+id = "qwen2.5-3b-instruct-4bit"
+name = "Qwen2.5-3B-Instruct-4bit"
+engine = "LLM"
+family = "qwen2"
+devices = ["m3", "m5"]
+dir = "Qwen2.5-3B-Instruct-4bit"
+traits = ["chat", "text_engine"]
+note = "text-only mlx-lm fast path"
+
+[[model]]
+id = "gemma-4-e4b-it-bf16"
+name = "gemma-4-e4b-it-bf16"
+engine = "VLM"
+family = "gemma4"
+devices = ["m5"]
+
+[[model]]
+id = "gemma-4-e2b-it-4bit"
+name = "mlx-community/gemma-4-e2b-it-4bit"
+engine = "VLM"
+family = "gemma4"
+devices = ["m3", "m5"]
+dir = "gemma-4-e2b-it-4bit"
+traits = ["chat", "vision"]
+note = "audio, image, video in; 3.3 GB; generic layer"
+
+[[model]]
+id = "qwen3-omni-30b-a3b-instruct-4bit"
+name = "Qwen3-Omni-30B-A3B-Instruct-4bit"
+engine = "VLM"
+family = "qwen3_omni_moe"
+devices = ["m5"]
+note = "audio, image, video in; text and speech out (Thinker + Talker)"
+
+[[model]]
+id = "nemotron-3-nano-omni-30b-a3b-4bit"
+name = "Nemotron-3-Nano-Omni-30B-A3B-4bit"
+engine = "VLM"
+family = "nemotron_h_nano_omni"
+devices = ["m5"]
+
+[[model]]
+id = "d1-3b"
+name = "d1-3B"
+engine = "VLM"
+family = "lfm2_vl"
+devices = ["m5"]
+
+[[model]]
+id = "d1-3b-mlx-8bit"
+name = "d1-3B-MLX-8bit"
+engine = "VLM"
+family = "lfm2_vl"
+devices = ["m5"]
+
+[[model]]
+id = "lance-3b-bf16"
+name = "Lance-3B-bf16"
+engine = "VLM"
+family = "qwen2_5_vl"
+devices = ["m5"]
+note = "image-to-image specialist, not a chat checkpoint; load failed in the 2026-10-24 receipt"
+
+[[model]]
+id = "qwen3.8-flash-next-oq2.5e-mtp"
+name = "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp"
+engine = "VLM"
+family = "qwen4_exp"
+devices = ["m5"]
+dir = "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp"
+traits = ["chat", "vision", "parallel_tools"]
+nightly = true
+note = "default Flash-Next checkpoint (77 GB, PLE read from SSD); oQ3e / oQ4e are supported alternatives"
+
+[[model]]
+id = "deepseek-v4-flash"
+name = "DeepSeek-V4-Flash"
+engine = "VLM"
+family = "deepseek_v4"
+devices = ["m5"]
+dir = "DeepSeek-V4-Flash-0731-oQ2e-mtp"
+traits = ["chat", "parallel_tools"]
+known_gaps = ["partial_prefix_hit"]  # a 2048 checkpoint is stored but a prompt sharing only that prefix does not restore it (2026-11-16)
+nightly = true
+note = "generic layer; declared alias, prefill-only caches, measured admission on 128 GB"
+
+[[model]]
+id = "glm-5.3"
+name = "GLM-5.3"
+engine = "VLM"
+family = "glm5_next"
+devices = ["m5"]
+dir = "GLM-5.3-Flash-oQ2e-mtp"
+traits = ["chat", "vision", "parallel_tools"]
+nightly = true
+note = "generic layer via the glm5_next arch alias"
+
+[[model]]
+id = "qwen3-asr-1.7b-bf16"
+name = "Qwen3-ASR-1.7B-bf16"
+engine = "ASR"
+family = "qwen3_asr"
+devices = ["m3", "m5"]
+dir = "Qwen3-ASR-1.7B-bf16"
+traits = ["asr", "multilingual"]
+
+[[model]]
+id = "qwen3-tts-1.7b-voicedesign-bf16"
+name = "Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16"
+engine = "TTS"
+family = "qwen3_tts"
+devices = ["m3", "m5"]
+dir = "Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16"
+traits = ["tts"]
+
+[[model]]
+id = "glm-ocr-bf16"
+name = "GLM-OCR-bf16"
+engine = "OCR"
+family = "glm_ocr"
+devices = ["m3", "m5"]
+dir = "GLM-OCR-bf16"
+traits = ["ocr"]
+
+[[model]]
+id = "qwen3-embedding-0.6b"
+name = "Qwen3-Embedding-0.6B"
+engine = "EMBEDDING"
+family = "qwen3"
+devices = ["m3", "m5"]
+dir = "Qwen3-Embedding-0.6B"
+traits = ["embedding"]
+
+[[model]]
+id = "embeddinggemma"
+name = "EmbeddingGemma"
+engine = "EMBEDDING"
+family = "gemma2_embedding"
+devices = ["m3", "m5"]
+dir = "embeddinggemma-2-4bit"
+traits = ["embedding"]
+
+[[model]]
+id = "z-image-turbo-mlx-4bit"
+name = "Z-Image-Turbo-MLX-4bit"
+engine = "IMAGE_GEN"
+family = "z_image"
+devices = ["m5"]
+note = "the one registered diffusion pipeline with a real checkpoint (image_pipeline.py)"
+
+[[model]]
+id = "whisper-small-mlx"
+name = "whisper-small-mlx"
+engine = "ASR"
+family = "whisper"
+devices = ["m3", "m5"]
+dir = "whisper-small-mlx"
+traits = ["asr"]
+note = "463 MB; the small ASR the helper Mac can serve"
+
+[[model]]
+id = "kokoro-82m-bf16"
+name = "Kokoro-82M-bf16"
+engine = "TTS"
+family = "kokoro"
+devices = ["m3", "m5"]
+dir = "Kokoro-82M-bf16"
+traits = ["tts"]
+note = "372 MB; the small TTS the helper Mac can serve"
+
+[[model]]
+id = "qwen3-reranker-0.6b-4bit"
+name = "Qwen3-Reranker-0.6B-4bit"
+engine = "RERANKER"
+family = "qwen3"
+devices = ["m3", "m5"]
+dir = "Qwen3-Reranker-0.6B-4bit"
+traits = ["rerank"]
+note = "331 MB cross-encoder reranker served through /v1/rerank"

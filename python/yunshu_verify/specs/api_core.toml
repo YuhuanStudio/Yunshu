@@ -1,0 +1,14 @@
+# Core API cells that run on the in-process app (no model) and on any served model.
+
+[cell.health_live]
+covers = ["route:GET /health", "route:GET /health/live", "route:GET /version", "route:GET /api/version"]
+level = "L1"
+kind = "http_case"
+target = ["inproc", "server"]
+est_s = 2
+step = [
+  {method = "GET", path = "/health", expect = [{status = 200}, {json = "status", eq = "ok"}, {json = "engine.loaded", type = "bool"}]},
+  {method = "GET", path = "/health/live", expect = [{status = 200}]},
+  {method = "GET", path = "/version", expect = [{status = 200}, {json = "version", type = "str", nonempty = true}, {json = "service", eq = "yunshu"}]},
+  {method = "GET", path = "/api/version", expect = [{status = 200}, {json = "version", type = "str"}]},
+]

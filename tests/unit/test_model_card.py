@@ -362,3 +362,19 @@ def test_vlm_with_an_audio_tower_accepts_audio(tmp_path):
     cfg.pop("audio_config")
     (tmp_path / "config.json").write_text(json.dumps(cfg))
     assert "audio" not in build_model_card(tmp_path).input_modalities
+
+
+@pytest.mark.parametrize(
+    ("clause", "on"),
+    [
+        ("enable_thinking is undefined or enable_thinking is true", True),  # Qwen3.8: thinks unless disabled
+        ("enable_thinking is defined and enable_thinking is false", True),  # Qwen3.5-9B: closed only when asked
+        ("enable_thinking is defined and enable_thinking is true", False),  # Qwen3.5-0.8B / 2B: opened only when asked
+        ("enable_thinking", False),  # no recognised spelling: as before
+    ],
+)
+def test_default_enabled_follows_how_the_template_reads_an_absent_enable_thinking(clause, on):
+    from yunshu_engine.model_card import _reasoning
+
+    out = _reasoning("{% if " + clause + " %}<think>{% endif %}", {}, {})
+    assert out["toggle"] == "enable_thinking" and out["default_enabled"] is on

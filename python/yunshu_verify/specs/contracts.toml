@@ -1,0 +1,14 @@
+# Contracts generated from the code's own registries: one cell covers every item of a kind.
+
+# Every setting outside the performance categories (those need an engaged-level cell, see coverage.BEHAVIOUR_CATEGORIES).
+[cell.settings_contract]
+covers = ["setting:*"]
+where_not = {category = ["speculative", "vlm-runner", "cache", "kernels", "text-engine", "memory"]}
+level = "L0"
+kind = "settings_contract"
+
+# Every CLI command in the typer tree answers --help and lists its subcommands.
+[cell.cli_help]
+covers = ["cli:*"]
+level = "L0"
+kind = "cli_help"

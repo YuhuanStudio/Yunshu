@@ -141,6 +141,8 @@ const settingdesc = {
     "APC SSD 層的目錄；未設定時為 `~/.yunshu/cache/apc`（內建磁碟）。可放到高速磁碟區以保持內建磁碟乾淨。",
   YUNSHU_KV_PRECISION:
     "Qwen3.5 系列執行器解碼列的 KV 快取精度：`bf16`（無損）或 `int8`（KV 記憶體與讀取頻寬約為 0.53 倍，注意力有小幅誤差，以品質換記憶體）。選 int8 時每個解碼列的 KV 都是 int8，單一請求與併發請求一樣，推測解碼的草稿與驗證也讀取 int8 KV，所以回覆不會因為有沒有其他請求重疊而不同。預填與前綴快取維持 bf16。",
+  YUNSHU_VLM_APC_RESERVE_GB:
+    "前綴快取（APC）在判斷是否把檢查點存入 RAM 時，要在 Metal 工作集之外保留的空閒記憶體（GiB）。會讓剩餘空間低於此值的檢查點會被跳過（`memory_skips`）。未設定時：若模型的預填工作區於載入時已量測（通用層），則依下一個請求在該檢查點的上下文所需（KV、展開與量測的預填工作區）估算，只要對話的下一輪仍放得下就會存入；其餘情況為工作集的十分之一（上游預設）。無損，僅影響排程。",
   YUNSHU_VLM_APC_PERSIST:
     "前綴檢查點何時寫入 APC SSD 層。'store'（預設）：存入後立即交給磁碟寫入執行緒（不在請求路徑上，以暫存檔加 rename 原子寫入，受磁碟上限與剩餘空間保留限制；同一對話較新的檢查點會取代舊的），所以伺服器被強制結束或當掉後重啟仍保有快取。'evict'：只在 RAM 淘汰它時以及正常關閉時寫入（SSD 寫入最少；強制結束會遺失仍在 RAM 中的部分）。",
   YUNSHU_VLM_APC_DISK_GB:
@@ -369,6 +371,10 @@ const settingdesc = {
     "主控台歷史檔案的大小上限（MiB）；超過時刪除最舊的資料。",
   YUNSHU_CONSOLE_DB:
     "主控台程序保存歷史的位置（SQLite）。未設定時為 ~/.yunshu/console-history.sqlite。",
+  YUNSHU_VERIFY_RESULTS:
+    "驗證結果目錄（`yunshu-verify` 寫入；主控台的品質驗證頁透過其 QA 路由讀取）。未設定時這些路由回 404 並說明原因。`yunshu-verify` 指令寫入的位置也由此變數決定。",
+  YUNSHU_VERIFY_GOLDEN:
+    "驗證品質 cell 比對所用的黃金輸出目錄（依模型權重分開存放）。未設定時使用驗證結果目錄內的 `golden`。",
   YUNSHU_ANE_FFN_SPLIT:
     "Qwen3.5 系列 prefill（有損，預設關閉）：splash 依 intermediate 通道把每層稠密 FFN 分給 GPU 與 Apple Neural Engine；ANE 透過私有 AppleNeuralEngine API，在與 Metal 共用的 IOSurface 記憶體上以共享事件排序執行 W8A8 部分。ANE 部分與 GPU 約差 2 至 3% RMS，輸出與 off 略有不同；前綴快取狀態另行區隔。分擔比例與最小步長於首次啟動校準。ANE 任何失敗即停用，該步由 GPU 重跑。額外約 3 GiB 記憶體。",
   YUNSHU_ANE_FFN_SHARE:

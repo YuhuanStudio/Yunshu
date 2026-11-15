@@ -173,8 +173,16 @@ def chat_template_text(model_path: Path) -> str:
         return tpl
     if isinstance(tpl, list):
         return "\n".join(str(t.get("template", "")) for t in tpl if isinstance(t, dict))
+    mt = (_read_json(model_path / "config.json") or {}).get("model_type")
+    encoder = getattr(registry_traits(mt), "chat_encoder", None) if mt else None
+    if encoder:  # no shipped template: the family's own encoder renders prompts, and declares what the card may claim
+        import importlib
+
+        return getattr(importlib.import_module(f"{__package__}.{encoder}"), "CARD_TEMPLATE", "")
     return ""
 
+
+from .arch.registry import traits as registry_traits  # noqa: E402
 
 # ── template introspection ───────────────────────────────────────────────────
 
@@ -217,19 +225,33 @@ def normalize_effort(effort: str, levels: list[str]) -> str:
     return e
 
 
+# How a template reads an absent ``enable_thinking``: each spelling decides what the default is.
+_ON_BY_DEFAULT = (
+    r"enable_thinking\s+is\s+undefined\s+or\s+enable_thinking\s+is\s+true",  # Qwen3.8: unless disabled
+    r"enable_thinking\s+is\s+defined\s+and\s+enable_thinking\s+is\s+false",  # Qwen3.5-9B: closed only when asked
+)
+
+
+def thinking_default_on(template: str) -> bool:
+    """Whether the template thinks when the request does not say (``enable_thinking`` undefined).
+
+    "defined and ... is true" opens the thinking only on request (the 0.8B / 2B templates: off by default); a template
+    that closes it only on "defined and ... is false" thinks by default. A template that matches neither spelling is
+    reported as not thinking by default, as before."""
+    return any(re.search(p, template) for p in _ON_BY_DEFAULT)
+
+
 def _reasoning(template: str, text_cfg: dict, config: dict) -> dict:
     thinks = "<think>" in template or "enable_thinking" in template
     levels, default = reasoning_levels(template)
     toggle = "enable_thinking" in template
     default_on = None
     if toggle:
-        # "enable_thinking is undefined or enable_thinking is true" -> on unless disabled.
-        default_on = bool(
-            re.search(
-                r"enable_thinking\s+is\s+undefined\s+or\s+enable_thinking\s+is\s+true",
-                template,
-            )
-        )
+        default_on = thinking_default_on(template)
+    elif thinks and re.search(
+        r"add_generation_prompt\s*-?%\}.{0,200}?['\"]<think>['\"]", template, re.S
+    ):
+        default_on = True  # no toggle: the generation prompt itself opens the thinking (GLM), so it is always on
     if not thinks and not levels:
         return {"supported": False}
     out: dict[str, Any] = {
@@ -467,7 +489,22 @@ def _kind_for(model_path: Path, config: dict, model_type_name: str | None) -> st
         or "omni" in str(config.get("model_type", "")).lower()
     ):
         kind = "omni"
+    if kind == "vlm" and not _has_vision(config):
+        kind = "chat"  # served by the VLM engine, but the checkpoint has no vision tower: no image input to claim
     return kind
+
+
+_VISION_KEYS = ("vision_config", "image_token_id", "image_token_index", "vision_tower", "visual")
+
+
+def _has_vision(config: dict) -> bool:
+    """Whether the checkpoint config declares an image tower (at the top or inside a text/thinker wrapper)."""
+    if any(config.get(k) for k in _VISION_KEYS) or config.get("audio_config"):
+        return True
+    return any(
+        isinstance(v, dict) and any(v.get(k) for k in _VISION_KEYS)
+        for v in config.values()
+    )
 
 
 def _modalities(

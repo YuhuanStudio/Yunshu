@@ -1,0 +1,25 @@
+# The read-only QA routes of the console, checked against a fixture result store (never the real one).
+
+[cell.qa_routes]
+covers = [
+  "route:GET /v1/yunshu/qa/runs", "route:GET /v1/yunshu/qa/runs/{run_id}", "route:GET /v1/yunshu/qa/runs/{run_id}/cells",
+  "route:GET /v1/yunshu/qa/runs/{run_id}/sessions", "route:GET /v1/yunshu/qa/coverage",
+  "route:GET /v1/yunshu/qa/trends",
+]
+level = "L1"
+kind = "http_case"
+est_s = 2
+step = [
+  {method = "GET", path = "/v1/yunshu/qa/runs", expect = [{status = 404}, {json = "error.message", contains = "YUNSHU_VERIFY_RESULTS"}]},
+  {method = "PATCH", path = "/v1/yunshu/config", json = {settings = {YUNSHU_VERIFY_RESULTS = "${qa_fixture}"}}, expect = [{status = 200}]},
+  {method = "GET", path = "/v1/yunshu/qa/runs", expect = [{status = 200}, {json = "data.0.run_id", eq = "fixture-new"}, {json = "data.0.verdict", eq = "FAIL"}, {json = "data.0.cells.FAIL", eq = 1}, {json = "data", len_eq = 2}]},
+  {method = "GET", path = "/v1/yunshu/qa/runs", params = {limit = 1, commit = "abc"}, expect = [{status = 200}, {json = "data", len_eq = 1}]},
+  {method = "GET", path = "/v1/yunshu/qa/runs", params = {tier = "nightly"}, expect = [{status = 200}, {json = "data", len_eq = 0}]},
+  {method = "GET", path = "/v1/yunshu/qa/runs/fixture-new", expect = [{status = 200}, {json = "cells.PASS", eq = 1}, {json = "sessions.0.load_s", eq = 1.5}]},
+  {method = "GET", path = "/v1/yunshu/qa/runs/fixture-new/cells", params = {status = "FAIL"}, expect = [{status = 200}, {json = "data", len_eq = 1}, {json = "data.0.reasons.0", eq = "fixture reason"}]},
+  {method = "GET", path = "/v1/yunshu/qa/runs/fixture-new/sessions", expect = [{status = 200}, {json = "data.0.status", eq = "done"}]},
+  {method = "GET", path = "/v1/yunshu/qa/runs/no-such-run", expect = [{status = 404}, {json = "error.message", contains = "no-such-run"}]},
+  {method = "GET", path = "/v1/yunshu/qa/coverage", expect = [{status = 200}, {json = "by_kind.route.FAIL", eq = 1}, {json = "totals.FAIL", eq = 1}, {json = "runs_considered", eq = 2}]},
+  {method = "GET", path = "/v1/yunshu/qa/trends", expect = [{status = 200}, {json = "data.0.metric", eq = "decode_tps"}, {json = "data.0.points", len_eq = 2}, {json = "data.0.points.1.value", eq = 12.5}]},
+  {method = "GET", path = "/v1/yunshu/qa/trends", params = {model = "none"}, expect = [{status = 200}, {json = "data", len_eq = 0}]},
+]

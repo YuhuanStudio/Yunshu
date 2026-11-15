@@ -134,6 +134,7 @@ const Cache = lazyPage(() => import("./Cache"));
 const Keys = lazyPage(() => import("./Keys"));
 const Docs = lazyPage(() => import("./Docs"));
 const Logs = lazyPage(() => import("./Logs"));
+const Qa = lazyPage(() => import("./Qa"));
 // i18n-keys: shell.page.
 const pageTitle = (page: string) => tr(`shell.page.${page}`);
 /** Outgoing page fade before a route change (ms). The incoming page does the soft entrance itself. */
@@ -219,6 +220,7 @@ const ENGINE_PAGES = new Set<string>([
   "cache",
   "diagnostics",
   "logs",
+  "qa",
   "keys",
   "playground",
 ]);
@@ -1190,6 +1192,7 @@ export default function App() {
                             <ApiView connection={connection} engine={engine} />
                           )}
                           {page === "logs" && <Logs connection={connection} />}
+                          {page === "qa" && <Qa connection={connection} />}
                           {page === "keys" && <Keys connection={connection} />}
                           {page === "docs" && <Docs sub={sub} />}
                           {page === "cache" && (

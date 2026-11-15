@@ -1,0 +1,93 @@
+# Request validation: every malformed request is refused with a client error in the API family's error object (ported
+# from vLLM's entrypoint tests: test_chat.py, test_chat_logit_bias_validation.py, test_non_object_body_validation.py,
+# test_prompt_validation.py). A 404 for an unknown model does not count: the accepted statuses are 400 and 422.
+# Probes TOML cannot hold (null, integers above int64, non-JSON bytes) are `raw` strings.
+
+[cell.request_validation_chat]
+covers = ["route:POST /v1/chat/completions"]
+level = "L0"
+kind = "error_sweep"
+target = ["inproc", "server"]
+est_s = 8
+path = "/v1/chat/completions"
+family = "openai"
+probe = [
+  {name = "stream_options_without_stream", body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, stream_options = {include_usage = true}}},
+  {name = "stream_options_null_usage", raw = "{\"messages\": [{\"role\": \"user\", \"content\": \"hi\"}], \"max_tokens\": 4, \"stream_options\": {\"include_usage\": null}}"},
+  {name = "top_logprobs_21", body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, logprobs = true, top_logprobs = 21}},
+  {name = "top_logprobs_30_stream", body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, logprobs = true, top_logprobs = 30, stream = true}},
+  {name = "top_logprobs_negative", body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, logprobs = true, top_logprobs = -1}},
+  {name = "seed_above_int64", raw = "{\"messages\": [{\"role\": \"user\", \"content\": \"hi\"}], \"max_tokens\": 4, \"seed\": 9223372036854775808}"},
+  {name = "seed_below_int64", raw = "{\"messages\": [{\"role\": \"user\", \"content\": \"hi\"}], \"max_tokens\": 4, \"seed\": -9223372036854775809}"},
+  {name = "logit_bias_non_int_key", body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, logit_bias = {not_a_token_id = 5}}},
+  {name = "logit_bias_non_numeric_value", body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, logit_bias = {"1" = "not_a_number"}}},
+  {name = "logit_bias_out_of_range_value", body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, logit_bias = {"1" = 500}}},
+  {name = "structured_regex_invalid", served = true, body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, structured_outputs = {regex = "[.*"}}},
+  {name = "structured_grammar_empty", body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, structured_outputs = {grammar = ""}}},
+  {name = "structured_json_invalid_schema", served = true, body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, structured_outputs = {json = {type = "object", properties = {a = "bar"}}}}},
+  {name = "response_format_bad_type", body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, response_format = {type = "nope"}}},
+  {name = "n_zero", body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, n = 0}},
+  {name = "n_negative", body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, n = -1}},
+  {name = "max_tokens_negative", body = {messages = [{role = "user", content = "hi"}], max_tokens = -1}},
+  {name = "temperature_negative", body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, temperature = -1}},
+  {name = "top_p_above_one", body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, top_p = 2.0}},
+  {name = "presence_penalty_range", body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, presence_penalty = 5}},
+  {name = "messages_empty", body = {messages = [], max_tokens = 4}},
+  {name = "messages_missing", body = {max_tokens = 4}},
+  {name = "messages_not_list", body = {messages = "hi", max_tokens = 4}},
+  {name = "role_invalid", body = {messages = [{role = "robot", content = "x"}]}},
+  {name = "content_wrong_type", body = {messages = [{role = "user", content = 7}]}},
+  {name = "stop_wrong_type", body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, stop = 5}},
+  {name = "tool_choice_unknown_function", body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, tools = [{type = "function", function = {name = "f", parameters = {type = "object"}}}], tool_choice = {type = "function", function = {name = "nope"}}}},
+  {name = "tool_choice_required_no_tools", body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, tool_choice = "required"}},
+  {name = "tools_bad_type", body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, tools = [{type = "nope"}]}},
+  {name = "prompt_logprobs_negative", body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, prompt_logprobs = -1}},
+  {name = "json_schema_without_schema", body = {messages = [{role = "user", content = "hi"}], max_tokens = 4, response_format = {type = "json_schema"}}},
+]
+
+[cell.request_validation_completions]
+covers = ["route:POST /v1/completions"]
+level = "L0"
+kind = "error_sweep"
+target = ["inproc"]
+path = "/v1/completions"
+family = "openai"
+probe = [
+  {name = "prompt_missing", body = {max_tokens = 4}},
+  {name = "prompt_null", raw = "{\"prompt\": null, \"max_tokens\": 4}"},
+  {name = "prompt_empty_list", body = {prompt = [], max_tokens = 4}},
+  {name = "prompt_token_negative", body = {prompt = [-5, 3], max_tokens = 4}},
+  {name = "stream_options_without_stream", body = {prompt = "hi", max_tokens = 4, stream_options = {include_usage = true}}},
+  {name = "logprobs_negative", body = {prompt = "hi", max_tokens = 4, logprobs = -1}},
+  {name = "n_zero", body = {prompt = "hi", max_tokens = 4, n = 0}},
+  {name = "best_of_below_n", body = {prompt = "hi", max_tokens = 4, n = 3, best_of = 1}},
+]
+
+[cell.request_non_object_bodies]
+covers = ["route:POST /v1/chat/completions", "route:POST /v1/completions", "route:POST /v1/responses"]
+level = "L0"
+kind = "error_sweep"
+target = ["inproc"]
+path = ["/v1/chat/completions", "/v1/completions", "/v1/responses"]
+family = "openai"
+probe = [
+  {name = "list", raw = "[\"not\",\"an\",\"object\"]"},
+  {name = "number", raw = "42"},
+  {name = "null", raw = "null"},
+  {name = "string", raw = "\"hi\""},
+  {name = "bad_json", raw = "this is not valid json{{{"},
+  {name = "empty", raw = ""},
+]
+
+# Ported from verify_error_contract: a body without a model is a client error with a JSON error object, and a well-formed request
+# for a model that is not loaded answers 404 or 503, never a 200 or a 500 page. (The other malformed bodies of that gate are
+# probes of request_validation_chat.)
+[cell.error_contract_chat]
+covers = ["route:POST /v1/chat/completions"]
+level = "L0"
+kind = "http_case"
+target = ["inproc"]
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {messages = [{role = "user", content = "hi"}]}, expect = [{status = [400, 422]}, {json = "error", type = "dict"}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "definitely-not-loaded", messages = [{role = "user", content = "hi"}], max_tokens = 4}, expect = [{status = [404, 503]}, {json = "error.message", nonempty = true}]},
+]

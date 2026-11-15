@@ -13,6 +13,16 @@ import {
 } from "./admin-models-api.ts";
 import { pushLive, subscribePush, type PushTopic } from "./push.ts";
 import { getCache, type CacheOverview } from "./admin-cache-api.ts";
+import {
+  getQaCells,
+  getQaCoverage,
+  getQaRuns,
+  getQaTrends,
+  type QaCell,
+  type QaCoverage,
+  type QaRun,
+  type QaTrend,
+} from "./admin-qa-api.ts";
 
 export type Polled<T> = {
   data: T | null;
@@ -133,4 +143,38 @@ export const useCache = (c: Connection, enabled: boolean) =>
     enabled,
     (conn, signal) => getCache(conn, signal),
     () => 5000,
+  );
+
+/** Verification results change when someone runs the suite, not by the second: poll lazily. */
+export const useQaRuns = (c: Connection, enabled: boolean) =>
+  usePolled<QaRun[]>(
+    c,
+    enabled,
+    (conn, signal) => getQaRuns(conn, signal),
+    (runs) => (runs?.some((r) => r.verdict == null) ? 3000 : 15_000),
+  );
+
+export const useQaCoverage = (c: Connection, enabled: boolean) =>
+  usePolled<QaCoverage>(
+    c,
+    enabled,
+    (conn, signal) => getQaCoverage(conn, signal),
+    () => 30_000,
+  );
+
+export const useQaCells = (c: Connection, runId: string, enabled: boolean) =>
+  usePolled<QaCell[]>(
+    c,
+    enabled && runId !== "",
+    (conn, signal) => getQaCells(conn, runId, signal),
+    () => 10_000,
+    runId,
+  );
+
+export const useQaTrends = (c: Connection, enabled: boolean) =>
+  usePolled<QaTrend[]>(
+    c,
+    enabled,
+    (conn, signal) => getQaTrends(conn, signal),
+    () => 60_000,
   );

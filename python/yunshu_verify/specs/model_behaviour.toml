@@ -1,0 +1,185 @@
+# What a served model does, not what a route answers: the model card against measurement, the reasoning split, tool-call
+# parsing and token identity. Every cell reads the card of the served model and judges by it, so one cell serves every
+# catalog model (a model without a capability gets the opposite check, not a skip). `${model}` is the served model id and
+# `${nonce}` is unique per session (prompts that must start cold carry it).
+
+[cell.served_model_ready]
+covers = ["model:*"]
+where = {loadable = ["true"]}
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 5
+step = [
+  {method = "GET", path = "/health/ready", expect = [{status = 200}, {json = "ready", eq = true}, {json = "checks.model_loaded", eq = true}]},
+  {method = "GET", path = "/v1/models", expect = [{status = 200}, {json = "data", len_eq = 1}, {json = "data.0.id", eq = "${model}"}]},
+  {method = "GET", path = "/v1/models/${model}", expect = [{status = 200}, {json = "yunshu.state.loaded", eq = true}, {json = "capabilities", type = "dict"}]},
+]
+
+[cell.vision_colour]
+covers = ["apicell:image_input/chat/nonstream"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["vision"]
+est_s = 20
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 600, enable_thinking = false, messages = [{role = "user", content = [
+    {type = "image_url", image_url = {url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAABqklEQVR42u3SAQkAAAjAsPcvrTUUBktw3hScJQEGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGlQCDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGBYOCQTEoGBSDgkHBoBgUDAoGxaBgUAwKBgWDYlAwKAYFg4JBMSgYFIOCQcGgGBQMikHBoGBQDAoGBYNiUDAoBgWDgkExKBgUg4JBwaAYFAyKQcGgYFAMCgbFoGBQMCgGBYOCQTEoGBSDgkHBoBgUDIpBwaBgUAwKBsWgYFAwKAYFg2JQMCgYFIOCQcGgGBQMikHBoGBQDAoGxaBgUDAoBgWDYlAwKBgUg4JBMSgYFAyKQcGgYFAMCgbFoGBQMCgGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAwKAYFg2JQMCgYFIOCQTEoGBQMikHBoBgUDAoGxaBgUAwKBgWDYlAwKBgUg4JBMSgYFAyKQcGgGBQMCgbFoGBQDAoGBYNiUDAoBgWDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg/LSAtKgR25Lb1hXAAAAAElFTkSuQmCC"}},
+    {type = "text", text = "What is the main colour of this image? Answer with one word."}]}]}, expect = [
+    {status = 200}, {json = "choices.*.message.content", joined_matches = "(?i)red"}]},
+]
+
+[cell.card_vs_measured]
+covers = ["feature:logprobs@batch", "feature:logprobs@generic", "feature:logprobs@text"]
+level = "L1"
+kind = "card_probe"
+target = ["server"]
+requires = ["chat"]
+est_s = 60
+
+[[cell.card_vs_measured.probe]]
+name = "tools"
+flag = "capabilities.tools"
+step = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 400, enable_thinking = false, tool_choice = "auto", messages = [{role = "user", content = "What is the weather in Paris? Use the get_weather tool."}], tools = [{type = "function", function = {name = "get_weather", description = "Get the weather of a city.", parameters = {type = "object", properties = {city = {type = "string"}}, required = ["city"]}}}]}}]
+success = [{status = 200}, {json = "choices.0.message.tool_calls", len_gte = 1}]
+
+[[cell.card_vs_measured.probe]]
+name = "forced_tool_choice"
+flag = "yunshu.tools.tool_choice"
+contains = "required"
+step = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 400, enable_thinking = false, tool_choice = "required", messages = [{role = "user", content = "What is the weather in Paris?"}], tools = [{type = "function", function = {name = "get_weather", description = "Get the weather of a city.", parameters = {type = "object", properties = {city = {type = "string"}}, required = ["city"]}}}]}}]
+success = [{status = 200}, {json = "choices.0.message.tool_calls", len_gte = 1}]
+
+[[cell.card_vs_measured.probe]]
+name = "parallel_tool_calls"
+flag = "yunshu.tools.parallel"
+trait = "parallel_tools"
+step = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 500, enable_thinking = false, tool_choice = "auto", parallel_tool_calls = true, messages = [{role = "user", content = "Get the weather in Paris and in Tokyo with the get_weather tool, one call per city."}], tools = [{type = "function", function = {name = "get_weather", description = "Get the weather of a city.", parameters = {type = "object", properties = {city = {type = "string"}}, required = ["city"]}}}]}}]
+success = [{status = 200}, {json = "choices.0.message.tool_calls", len_gte = 2}]
+
+[[cell.card_vs_measured.probe]]
+name = "json_schema"
+flag = "capabilities.structured_outputs.supported"
+step = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 300, enable_thinking = false, messages = [{role = "user", content = "Give the capital of France."}], response_format = {type = "json_schema", json_schema = {name = "capital", strict = true, schema = {type = "object", properties = {city = {type = "string"}}, required = ["city"], additionalProperties = false}}}}}]
+success = [{status = 200}, {json = "choices.0.message.content", matches = '^\s*\{\s*"city"\s*:\s*"[^"]+"\s*\}\s*$'}]
+
+[[cell.card_vs_measured.probe]]
+name = "logprobs"
+flag = "yunshu.logprobs.supported"
+step = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 8, enable_thinking = false, logprobs = true, top_logprobs = 2, messages = [{role = "user", content = "Say hello."}]}}]
+success = [{status = 200}, {json = "choices.0.logprobs.content", len_gte = 1}, {json = "choices.0.logprobs.content.0.top_logprobs", len_gte = 1}]
+
+[[cell.card_vs_measured.probe]]
+name = "vision"
+flag = "capabilities.image_input.supported"
+step = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 400, enable_thinking = false, messages = [{role = "user", content = [
+  {type = "image_url", image_url = {url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAABqklEQVR42u3SAQkAAAjAsPcvrTUUBktw3hScJQEGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGlQCDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGBYOCQTEoGBSDgkHBoBgUDAoGxaBgUAwKBgWDYlAwKAYFg4JBMSgYFIOCQcGgGBQMikHBoGBQDAoGBYNiUDAoBgWDgkExKBgUg4JBwaAYFAyKQcGgYFAMCgbFoGBQMCgGBYOCQTEoGBSDgkHBoBgUDIpBwaBgUAwKBsWgYFAwKAYFg2JQMCgYFIOCQcGgGBQMikHBoGBQDAoGxaBgUDAoBgWDYlAwKBgUg4JBMSgYFAyKQcGgYFAMCgbFoGBQMCgGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAwKAYFg2JQMCgYFIOCQTEoGBQMikHBoBgUDAoGxaBgUAwKBgWDYlAwKBgUg4JBMSgYFAyKQcGgGBQMCgbFoGBQDAoGBYNiUDAoBgWDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg/LSAtKgR25Lb1hXAAAAAElFTkSuQmCC"}},
+  {type = "text", text = "What is the main colour of this image? Answer with one word."}]}]}}]
+success = [{status = 200}, {json = "choices.*.message.content", joined_matches = "(?i)red"}]
+
+[[cell.card_vs_measured.probe]]
+name = "reasoning"
+flag = "yunshu.reasoning.supported"
+step = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 24, enable_thinking = true, messages = [{role = "user", content = "What is 17 plus 25?"}]}}]
+success = [{status = 200}, {json = "choices.0.message.reasoning_content", nonempty = true}]
+
+[[cell.card_vs_measured.probe]]
+name = "reasoning_default_on"
+flag = "yunshu.reasoning.default_enabled"
+step = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 24, messages = [{role = "user", content = "What is 17 plus 25?"}]}}]
+success = [{status = 200}, {json = "choices.0.message.reasoning_content", nonempty = true}]
+
+[[cell.card_vs_measured.probe]]
+name = "thinking_toggle"
+flag = "yunshu.reasoning.toggle"
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 24, enable_thinking = true, messages = [{role = "user", content = "What is 17 plus 25?"}]}, require = [{status = 200}, {json = "choices.0.message.reasoning_content", nonempty = true}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 24, enable_thinking = false, messages = [{role = "user", content = "What is 17 plus 25?"}]}},
+]
+success = [{status = 200}, {json = "choices.0.message.reasoning_content", absent = true}, {json = "choices.0.message.content", nonempty = true}]
+
+[[cell.card_vs_measured.probe]]
+name = "prefix_cache"
+flag = "yunshu.prefix_cache.supported"
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 4, enable_thinking = false, messages = [{role = "user", content = "[${nonce}] Reference notes for the probe. Fact 1: the archive shelf one holds ledger volume ten. Fact 2: the archive shelf two holds ledger volume seventeen. Fact 3: the archive shelf three holds ledger volume twenty four. Fact 4: the archive shelf four holds ledger volume thirty one. Fact 5: the archive shelf five holds ledger volume thirty eight. Fact 6: the archive shelf six holds ledger volume forty five. Fact 7: the archive shelf seven holds ledger volume fifty two. Fact 8: the archive shelf eight holds ledger volume fifty nine. Fact 9: the archive shelf nine holds ledger volume sixty six. Fact 10: the archive shelf ten holds ledger volume seventy three. Question: how many shelves are listed?"}]}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 4, enable_thinking = false, messages = [{role = "user", content = "[${nonce}] Reference notes for the probe. Fact 1: the archive shelf one holds ledger volume ten. Fact 2: the archive shelf two holds ledger volume seventeen. Fact 3: the archive shelf three holds ledger volume twenty four. Fact 4: the archive shelf four holds ledger volume thirty one. Fact 5: the archive shelf five holds ledger volume thirty eight. Fact 6: the archive shelf six holds ledger volume forty five. Fact 7: the archive shelf seven holds ledger volume fifty two. Fact 8: the archive shelf eight holds ledger volume fifty nine. Fact 9: the archive shelf nine holds ledger volume sixty six. Fact 10: the archive shelf ten holds ledger volume seventy three. Question: how many shelves are listed?"}]}},
+]
+success = [{status = 200}, {json = "usage.prompt_tokens_details.cached_tokens", gte = 1}]
+
+[cell.reasoning_split_oracle]
+covers = ["feature:thinking_budget@batch"]
+level = "L1"
+kind = "reasoning_split"
+target = ["server"]
+requires = ["chat"]
+est_s = 60
+prompt = "What is 17 plus 25? Reply with just the number."
+max_tokens = 512
+budget = 24
+
+[cell.tool_call_parse]
+covers = ["apicell:tools/chat/nonstream", "apicell:tools/chat/stream"]
+level = "L1"
+kind = "tool_parse"
+target = ["server"]
+requires = ["chat"]
+est_s = 90
+tools = [{type = "function", function = {name = "get_weather", description = "Get the weather of a city.", parameters = {type = "object", properties = {city = {type = "string"}, days = {type = "integer"}}, required = ["city"]}}}]
+case = [
+  {name = "one_call_auto", prompt = "What is the weather in Paris? Use the get_weather tool.", tool_choice = "auto", expect_calls = 1},
+  {name = "forced", prompt = "What is the weather in Paris?", tool_choice = "required", expect_calls = 1},
+  {name = "two_calls", trait = "parallel_tools", prompt = "Get the weather in Paris and in Tokyo with the get_weather tool, one call per city.", tool_choice = "auto", parallel = true, expect_calls = 2},
+  {name = "after_thinking", prompt = "What is the weather in Berlin? Use the get_weather tool.", tool_choice = "auto", thinking = "on", expect_calls = 1, max_tokens = 1500},
+  {name = "no_tool_needed", prompt = "Say hello in one short sentence.", tool_choice = "auto", expect_calls = 0},
+]
+
+[cell.apc_hit_equals_cold]
+covers = ["feature:apc_prefix_cache@batch", "feature:apc_prefix_cache@generic", "feature:apc_prefix_cache@text", "feature:text_on_driver@generic"]
+level = "L1"
+kind = "identity"
+target = ["server"]
+requires = ["chat"]
+est_s = 40
+mode = "apc"
+max_tokens = 24
+
+[cell.solo_equals_concurrent]
+covers = ["feature:batch_invariant_kernels@batch", "feature:dense_layer@generic"]
+level = "L1"
+kind = "identity"
+target = ["server"]
+requires = ["chat"]
+est_s = 40
+mode = "concurrent"
+n = 4
+max_tokens = 32
+
+[cell.usage_accounting]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "chat_contract"
+target = ["server"]
+requires = ["chat"]
+est_s = 15
+mode = "usage"
+
+[cell.n_choices_contract]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "chat_contract"
+target = ["server"]
+requires = ["chat"]
+est_s = 20
+mode = "n_choices"
+
+[cell.json_mode_object]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "chat_contract"
+target = ["server"]
+requires = ["chat"]
+est_s = 15
+mode = "json_mode"

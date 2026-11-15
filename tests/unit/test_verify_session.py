@@ -1,0 +1,293 @@
+"""Server sessions without a model: a stand-in HTTP server plays the engine, so process start, readiness, the
+cell run, the settings grouping and the cleanup (the server is always killed) are tested on CPU in seconds."""
+
+from __future__ import annotations
+
+import os
+import sys
+import textwrap
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+
+from yunshu_verify import runner, session, target  # noqa: E402
+from yunshu_verify.spec import Cell, parse_cell  # noqa: E402
+
+SERVER = textwrap.dedent(
+    """
+    import json, sys, time
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    port, delay = int(sys.argv[-1]), float(sys.argv[-2])
+    started = time.time()
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def reply(self, code, body):
+            data = json.dumps(body).encode()
+            self.send_response(code); self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(data))); self.end_headers(); self.wfile.write(data)
+        def do_GET(self):
+            ready = time.time() - started >= delay
+            if self.path == "/health/ready": self.reply(200 if ready else 503, {"ready": ready, **({"reason": "m: ModuleNotFoundError: No module named 'x'"} if delay == 99 else {})})
+            elif self.path == "/v1/models": self.reply(200, {"data": [{"id": "stand-in"}]})
+            elif self.path == "/ping": self.reply(200, {"ok": True})
+            else: self.reply(404, {"error": {"message": "nf"}})
+    try:
+        srv = HTTPServer(("127.0.0.1", port), H)
+    except OSError as exc:
+        print("error: address already in use", exc, flush=True); sys.exit(1)
+    srv.serve_forever()
+    """
+)
+
+
+@pytest.fixture(autouse=True)
+def _fast_polling(monkeypatch):
+    monkeypatch.setattr(target, "POLL_S", 0.1)
+
+
+@pytest.fixture
+def script(tmp_path):
+    p = tmp_path / "server.py"
+    p.write_text(SERVER)
+    return p
+
+
+def make_server(script, delay=0.0, log=None, **kw):
+    return target.Server(
+        Path("/nonexistent"),
+        {},
+        log or script.parent / "s.log",
+        argv=[sys.executable, str(script), str(delay)],
+        **kw,
+    )
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_server_becomes_ready_serves_requests_and_is_killed_on_stop(script):
+    srv = make_server(script, delay=0.5)
+    try:
+        assert (
+            srv.wait_ready(timeout=20) >= 0.4
+        )  # not ready before the stand-in's delay
+        assert srv.model_id == "stand-in"
+        assert srv.client().get("/ping").json() == {"ok": True}
+    finally:
+        srv.stop()
+    assert not alive(srv.proc.pid)
+
+
+def test_server_that_exits_reports_its_log_tail(tmp_path):
+    bad = tmp_path / "bad.py"
+    bad.write_text("import sys\nprint('model load failed: boom')\nsys.exit(3)\n")
+    srv = target.Server(
+        Path("/x"), {}, tmp_path / "bad.log", argv=[sys.executable, str(bad)]
+    )
+    try:
+        with pytest.raises(
+            RuntimeError, match=r"(?s)exited rc=3.*model load failed: boom"
+        ):
+            srv.wait_ready(timeout=20)
+    finally:
+        srv.stop()
+
+
+def test_a_model_that_failed_to_load_fails_at_once_with_the_reason(script):
+    srv = make_server(
+        script, delay=99
+    )  # the stand-in reports a load error from its first answer
+    try:
+        t0 = time.monotonic()
+        with pytest.raises(target.LoadFailedError, match="ModuleNotFoundError"):
+            srv.wait_ready(timeout=30)
+        assert time.monotonic() - t0 < 10
+    finally:
+        srv.stop()
+
+
+def test_server_that_never_becomes_ready_times_out_and_is_still_killed(script):
+    srv = make_server(script, delay=60)
+    try:
+        with pytest.raises(RuntimeError, match="not ready after"):
+            srv.wait_ready(timeout=1)
+    finally:
+        srv.stop()
+    assert not alive(srv.proc.pid)
+
+
+def test_a_server_that_loses_a_bind_race_moves_to_the_next_port(script, tmp_path):
+    import socket
+
+    # takes the port after the probe, like a server another worker just started
+    squatter = socket.socket()
+    squatter.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    first = target.free_port()
+    squatter.bind(("127.0.0.1", first))
+    squatter.listen()
+    real = target.free_port
+    ports = iter([first])
+    try:
+        import yunshu_verify.target as t
+
+        t.free_port = lambda skip=frozenset(): next(ports, None) or real(skip | {first})
+        srv = make_server(script)
+        try:
+            assert srv.wait_ready(timeout=20) >= 0
+            assert srv.port != first and srv.port in target.PORTS
+        finally:
+            srv.stop()
+    finally:
+        t.free_port = real
+        squatter.close()
+
+
+def run_cells(script, tmp_path, cells, monkeypatch):
+    """session.run_model with the stand-in server in place of `yunshu serve`."""
+    (tmp_path / "M").mkdir(exist_ok=True)
+    (tmp_path / "M" / "config.json").write_text("{}")
+    monkeypatch.setattr(
+        session,
+        "Server",
+        lambda d, env, log: target.Server(
+            d, env, log, argv=[sys.executable, str(script), "0"]
+        ),
+    )
+    entry = {"id": "m", "dir": "M", "traits": ["chat"]}
+    plan = runner.select(cells, target="server", traits={"chat"})
+    ev: list[dict] = []
+    st = session.run_model(
+        entry,
+        plan,
+        lambda c: [],
+        ev.append,
+        run_id="r",
+        models_dir=str(tmp_path),
+        log_root=tmp_path,
+    )
+    return st, ev
+
+
+def cell(name, path, status=200, **kw):
+    return parse_cell(
+        name,
+        {
+            "covers": ["route:GET /ping"],
+            "level": "L1",
+            "kind": "http_case",
+            "target": ["server"],
+            "est_s": 1,
+            "step": [{"method": "GET", "path": path, "expect": [{"status": status}]}],
+            **kw,
+        },
+        "t.toml",
+    )
+
+
+def test_one_session_runs_every_cell_of_the_model_against_one_server(
+    script, tmp_path, monkeypatch
+):
+    starts = []
+    real = target.Server
+
+    def counting(d, env, log):
+        starts.append(env)
+        return real(d, env, log, argv=[sys.executable, str(script), "0"])
+
+    (tmp_path / "M").mkdir()
+    (tmp_path / "M" / "config.json").write_text("{}")
+    monkeypatch.setattr(session, "Server", counting)
+    cells = [cell("a", "/ping"), cell("b", "/ping"), cell("c", "/missing", status=200)]
+    plan = runner.select(cells, target="server", traits={"chat"})
+    ev: list[dict] = []
+    st = session.run_model(
+        {"id": "m", "dir": "M", "traits": ["chat"]},
+        plan,
+        lambda c: [],
+        ev.append,
+        run_id="r",
+        models_dir=str(tmp_path),
+        log_root=tmp_path,
+    )
+    assert len(starts) == 1  # one load for all three cells
+    assert st == [
+        "PASS",
+        "PASS",
+        "FAIL",
+    ]  # the third expectation is wrong on purpose: a failure is reported, not hidden
+    assert [e["status"] for e in ev if e["t"] == "session"] == [
+        "running",
+        "running",
+        "done",
+    ]
+    assert runner.verdict(st, ["done"]) == "FAIL"
+    assert next(e for e in ev if e["t"] == "session" and "load_s" in e)["load_s"] >= 0
+
+
+def test_cells_that_need_different_settings_get_separate_servers(
+    script, tmp_path, monkeypatch
+):
+    envs = []
+    real = target.Server
+    (tmp_path / "M").mkdir()
+    (tmp_path / "M" / "config.json").write_text("{}")
+    monkeypatch.setattr(
+        session,
+        "Server",
+        lambda d, env, log: (
+            envs.append(env)
+            or real(d, env, log, argv=[sys.executable, str(script), "0"])
+        ),
+    )
+    cells = [cell("a", "/ping"), cell("b", "/ping", env={"YUNSHU_X": "1"})]
+    plan = runner.select(cells, target="server", traits={"chat"})
+    session.run_model(
+        {"id": "m", "dir": "M", "traits": ["chat"]},
+        plan,
+        lambda c: [],
+        lambda e: None,
+        run_id="r",
+        models_dir=str(tmp_path),
+        log_root=tmp_path,
+    )
+    assert envs == [{}, {"YUNSHU_X": "1"}]
+
+
+def test_model_variable_is_the_served_id_and_trait_mismatch_is_na(
+    script, tmp_path, monkeypatch
+):
+    c = parse_cell(
+        "v",
+        {
+            "covers": ["route:GET /ping"],
+            "level": "L1",
+            "kind": "http_case",
+            "target": ["server"],
+            "est_s": 1,
+            "step": [
+                {
+                    "method": "GET",
+                    "path": "/v1/models",
+                    "expect": [{"json": "data.0.id", "eq": "${model}"}],
+                }
+            ],
+        },
+        "t.toml",
+    )
+    needs = cell("n", "/ping", requires=["vision"])
+    st, ev = run_cells(script, tmp_path, [c, needs], monkeypatch)
+    assert sorted(st) == ["N/A", "PASS"]
+    assert next(e for e in ev if e["cell_id"] == "n")["reasons"] == ["trait:vision"]
+
+
+def test_inproc_cells_do_not_run_in_a_server_session():
+    inproc = Cell("i", ("route:GET /x",), "L1", "http_case")
+    assert runner.select([inproc], target="server").run == []

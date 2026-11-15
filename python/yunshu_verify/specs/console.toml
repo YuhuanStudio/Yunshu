@@ -1,0 +1,55 @@
+# The console's own tests as cells.
+
+# Client functions of the QA page: parsers, status logic and the request paths, named in the node tests.
+[cell.console_qa_client]
+covers = ["ui:api/admin-qa-api.*"]
+level = "L0"
+kind = "node_test"
+files = ["tests/admin-qa-api.test.ts"]
+
+# The QA page renders runs, the failing cells with reasons and coverage, and says how to configure an engine without a store.
+[cell.console_qa_page]
+covers = ["ui:page/qa"]
+level = "L1"
+kind = "playwright"
+spec = "browser/qa.spec.ts"
+project = "chromium"
+
+# Client functions that frontend/tests call: each listed function must be named in the cell's test files (the executor
+# checks), so a function that loses its test turns the cell red instead of staying silently "covered".
+
+[cell.console_client_logs]
+covers = ["ui:api/admin-logs-api.parseRecord", "ui:api/admin-logs-api.resumeCursor", "ui:api/admin-logs-api.createSseParser", "ui:api/admin-logs-api.formatLine"]
+level = "L0"
+kind = "node_test"
+files = ["tests/admin-logs-api.test.ts"]
+
+[cell.console_client_cache]
+covers = ["ui:api/admin-cache-api.parseCache", "ui:api/admin-cache-api.hitRate"]
+level = "L0"
+kind = "node_test"
+files = ["tests/admin-models-cache.test.ts"]
+
+[cell.console_client_keys]
+covers = ["ui:api/admin-keys-api.quotaFill", "ui:api/admin-keys-api.dailySeries"]
+level = "L0"
+kind = "node_test"
+files = ["tests/admin-settings.test.ts"]
+
+[cell.console_client_settings]
+covers = ["ui:api/admin-settings-api.parsePatchResult", "ui:api/admin-settings-api.validationErrors", "ui:api/admin-settings-api.summarizePatch", "ui:api/admin-settings-api.normaliseOrigin", "ui:api/admin-settings-api.findReloadRoute"]
+level = "L0"
+kind = "node_test"
+files = ["tests/admin-settings.test.ts"]
+
+[cell.console_client_models]
+covers = ["ui:api/admin-models-api.parseDownloads", "ui:api/admin-models-api.diskShortfall", "ui:api/admin-models-api.parsePatterns", "ui:api/admin-models-api.parseLocal", "ui:api/admin-models-api.parseFit"]
+level = "L0"
+kind = "node_test"
+files = ["tests/admin-models-cache.test.ts"]
+
+[cell.console_client_prepare]
+covers = ["ui:api/admin-models-api.parsePrepare"]
+level = "L0"
+kind = "node_test"
+files = ["tests/admin-prepare.test.ts"]

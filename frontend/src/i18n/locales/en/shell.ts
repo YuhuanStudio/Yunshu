@@ -133,6 +133,7 @@ const shell: Shape<typeof zh> = {
   "cmd.verb.createKey": "Create a key…",
   "cmd.verb.logs": "Go to logs",
   "page.logs": "Logs",
+  "page.qa": "Verification",
   "page.downloads": "Downloads",
   "page.cache": "Cache",
   "page.docs": "Docs",

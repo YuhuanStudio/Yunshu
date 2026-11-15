@@ -1,0 +1,258 @@
+"""A session: one server load for one model, and every cell of that model run against it.
+
+Cells that need the same restart-class settings (``env``) share a server; a model with cells of two different
+``env`` gets two sessions, the minimum the settings force. The session emits events through ``emit`` (stdout on the
+helper Mac, the result store locally), so the caller decides where results go; the server is always killed.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import tempfile
+import time
+import uuid
+from pathlib import Path
+
+from . import runner
+from .executors import Ctx, Outcome
+from .runner import Emit
+from .sources.models import load_catalog
+from .spec import Cell
+from .target import Server
+
+DEFAULT_MODEL_DIRS = ("/Volumes/P5Plus/models", "/Volumes/Micron/models")
+
+
+def catalog_entry(model_id: str) -> dict:
+    for row in load_catalog():
+        if row["id"] == model_id:
+            return row
+    base = Path(model_id).name  # a checkpoint path names its catalog row by directory
+    for row in load_catalog():
+        if model_id.startswith("/") and Path(row.get("dir", "")).name == base:
+            return row
+    raise KeyError(f"no catalog model {model_id!r}")
+
+
+def model_dirs(extra: str | None = None) -> list[Path]:
+    """Where checkpoints are looked up: --models-dir, $M3_MODELS (the helper Mac), then the default directory."""
+    cands = [extra, os.environ.get("M3_MODELS"), *DEFAULT_MODEL_DIRS]
+    return [Path(c) for c in cands if c]
+
+
+def resolve_model_dir(entry: dict, dirs: list[Path]) -> Path:
+    name = entry.get("dir")
+    if not name:
+        raise FileNotFoundError(
+            f"catalog model {entry['id']} declares no local checkpoint directory (`dir`)"
+        )
+    for d in dirs:
+        if (d / name / "config.json").exists():
+            return d / name
+    raise FileNotFoundError(f"{name} not found in {[str(d) for d in dirs]}")
+
+
+def group_by_env(cells: list[Cell]) -> dict[tuple, list[Cell]]:
+    """Cells that can share one server: the same restart-class settings."""
+    groups: dict[tuple, list[Cell]] = {}
+    for c in cells:
+        groups.setdefault(c.env, []).append(c)
+    return groups
+
+
+def cfg_hash(env: tuple) -> str:
+    return hashlib.sha256(repr(env).encode()).hexdigest()[:10]
+
+
+def run_model(
+    entry: dict,
+    plan: runner.Plan,
+    items,
+    emit: Emit,
+    *,
+    run_id: str,
+    models_dir: str | None = None,
+    log_root: Path | None = None,
+) -> list[str]:
+    """Every cell of ``plan`` for one catalog model; returns the statuses. A server that does not come up is INFRA."""
+    statuses = runner.execute(
+        runner.Plan([], plan.na),
+        Ctx(model=entry),
+        emit,
+        run_id=run_id,
+        session_id=f"{run_id}/{entry['id']}",
+        model=entry["id"],
+    )
+    groups = group_by_env(plan.run) if plan.run else {}
+    for env, cells in groups.items():
+        sid = f"{run_id}/{entry['id']}/{cfg_hash(env)}"
+        base = {
+            "t": "session",
+            "session_id": sid,
+            "run_id": run_id,
+            "model": entry["id"],
+            "cfg_hash": cfg_hash(env),
+            "loads": 1,
+            "reloads": 0,
+        }
+        emit({**base, "status": "running"})
+        srv = None
+        try:
+            srv = Server(
+                resolve_model_dir(entry, model_dirs(models_dir)),
+                dict(env),
+                (log_root or Path(tempfile.gettempdir()))
+                / f"{sid.replace('/', '_')}.log",
+            )
+            load_s = srv.wait_ready()
+            emit({**base, "status": "running", "load_s": round(load_s, 2)})
+            ctx = Ctx(
+                client=srv.client(),
+                model=entry,
+                items=items,
+                vars={"model": srv.model_id, "nonce": uuid.uuid4().hex[:12]},
+            )
+            statuses += runner.execute(
+                runner.Plan(cells, []),
+                ctx,
+                emit,
+                run_id=run_id,
+                session_id=sid,
+                model=entry["id"],
+            )
+            emit({**base, "status": "done", "load_s": round(load_s, 2)})
+        except Exception as exc:
+            for c in cells:
+                for e in runner.cell_events(
+                    run_id,
+                    sid,
+                    entry["id"],
+                    c,
+                    Outcome("NOT_RUN", [f"session did not run: {exc}"[:400]]),
+                    0.0,
+                ):
+                    emit(e)
+            statuses += ["NOT_RUN"] * len(cells)
+            emit({**base, "status": "INFRA"})
+        finally:
+            if srv is not None:
+                srv.stop()
+    return statuses
+
+
+def qa_fixture(root: Path) -> str:
+    """A throwaway result store with one failing and one passing run: what the read-only QA routes are checked against.
+    It is a fixture of the routes' contract, written to a temp directory and never to the real store."""
+    from .store import ResultStore
+
+    st = ResultStore(root)
+    for rid, started, bad in (("fixture-old", 1.0, False), ("fixture-new", 2.0, True)):
+        st.append(
+            rid,
+            {
+                "t": "run",
+                "run_id": rid,
+                "tier": "merge",
+                "device": "inproc",
+                "started": started,
+                "ended": started + 1,
+                "verdict": "FAIL" if bad else "PASS",
+                "commit_sha": "abc123def",
+                "branch": "main",
+            },
+        )
+        st.append(
+            rid,
+            {
+                "t": "session",
+                "session_id": f"{rid}/s",
+                "run_id": rid,
+                "model": "m",
+                "loads": 1,
+                "status": "done",
+                "load_s": 1.5,
+            },
+        )
+        st.append(
+            rid,
+            {
+                "t": "cell",
+                "run_id": rid,
+                "cell_id": "ok",
+                "session_id": f"{rid}/s",
+                "model": "m",
+                "variant": "default",
+                "status": "PASS",
+                "wall_s": 0.1,
+            },
+        )
+        st.append(
+            rid,
+            {
+                "t": "cell",
+                "run_id": rid,
+                "cell_id": "bad",
+                "session_id": f"{rid}/s",
+                "model": "m",
+                "variant": "default",
+                "status": "FAIL" if bad else "PASS",
+                "wall_s": 0.1,
+                "reasons": ["fixture reason"],
+            },
+        )
+        st.append(
+            rid,
+            {
+                "t": "metric",
+                "run_id": rid,
+                "cell_id": "ok",
+                "name": "decode_tps",
+                "value": 12.5 if bad else 10.0,
+                "unit": "tok/s",
+                "kind": "speed",
+            },
+        )
+        st.append(
+            rid,
+            {
+                "t": "coverage",
+                "run_id": rid,
+                "item_id": "route:GET /x",
+                "status": "FAIL" if bad else "PASS",
+                "cell_ids": ["bad"],
+            },
+        )
+    st.close()
+    return str(root)
+
+
+def run_inproc(plan: runner.Plan, items, emit: Emit, *, run_id: str) -> list[str]:
+    """The in-process cells (no model): one app start for all of them."""
+    from . import target
+
+    sid = f"{run_id}/inproc"
+    base = {
+        "t": "session",
+        "session_id": sid,
+        "run_id": run_id,
+        "model": "inproc",
+        "cfg_hash": "",
+        "loads": 1,
+        "reloads": 0,
+    }
+    emit({**base, "status": "running"})
+    t0 = time.monotonic()
+    with (
+        tempfile.TemporaryDirectory(prefix="verify-fixture-") as fixture,
+        target.inproc() as client,
+    ):
+        load_s = round(time.monotonic() - t0, 2)
+        ctx = Ctx(
+            client=client, items=items, vars={"qa_fixture": qa_fixture(Path(fixture))}
+        )
+        statuses = runner.execute(
+            plan, ctx, emit, run_id=run_id, session_id=sid, model="inproc"
+        )
+    emit({**base, "status": "done", "load_s": load_s})
+    return statuses

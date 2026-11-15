@@ -55,8 +55,24 @@ def test_enumeration_sees_http_and_websocket_routes(app_routes):
     assert "GET /openapi.json" in app_routes
 
 
+def verify_mapped_routes() -> set[str]:
+    """Routes a yunshu-verify cell covers (python/yunshu_verify/specs): the new system's checks count here too."""
+    sys.path.insert(0, str(ROOT / "python"))
+    from yunshu_verify import coverage as cov
+    from yunshu_verify import manifest
+
+    rep = cov.evaluate(
+        manifest.build(), cov.load_specs(), cov.load_exclusions(), cov.load_baseline()
+    )
+    return {
+        i.split(":", 1)[1]
+        for i, st in rep.status.items()
+        if i.startswith("route:") and st == "mapped"
+    }
+
+
 def test_every_route_has_a_real_check_or_an_exemption(app_routes):
-    known = rc.served_routes() | set(rc.EXEMPT)
+    known = rc.served_routes() | set(rc.EXEMPT) | verify_mapped_routes()
     missing = sorted(app_routes - known)
     assert not missing, (
         "routes without a SERVED real-server check (a model with the capability, a successful, validated answer; "

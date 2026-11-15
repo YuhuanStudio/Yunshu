@@ -1,0 +1,53 @@
+# Written exclusions: an item that is deliberately not tested, with a reason, an owner and an expiry date.
+# `na` matrix cells, documented gaps (`missing`) and engine kinds the engine does not serve are excluded by their
+# source (see Item.auto_exclusion) and need no line here. Add a line only after a decision; the guard rejects
+# expired, ownerless or reasonless entries and patterns that match nothing.
+#
+# [[exclude]]
+# id = "route:GET /example/*"          # glob over manifest ids ("*" any text, "?" one character)
+# kind = "plumbing"                    # na-by-design | plumbing | external | unimplemented-gap | legacy-exempt
+# reason = "one sentence saying why no test can or should exist"
+# owner = "line-name"
+# expires = 2027-01-31
+
+[[exclude]]
+id = "feature:kv_precision@generic"
+kind = "unimplemented-gap"
+reason = "no cell yet restarts a text model with YUNSHU_KV_PRECISION; a restart-class variant cell comes with the kv ladder"
+owner = "line-verify2"
+expires = 2026-12-31
+
+[[exclude]]
+id = "feature:lora_adapters@generic"
+kind = "unimplemented-gap"
+reason = "no cell loads a LoRA adapter on the generic layer; needs a small adapter fixture"
+owner = "line-verify2"
+expires = 2026-12-31
+
+[[exclude]]
+id = "feature:weight_quant_on_load@*"
+kind = "unimplemented-gap"
+reason = "weight quantization on load is a lossy user option with no cell yet"
+owner = "line-verify2"
+expires = 2026-12-31
+
+[[exclude]]
+id = "feature:wired_limit_generation@*"
+kind = "unimplemented-gap"
+reason = "the wired-memory limit is read through the memory ladder (P8), not yet a cell"
+owner = "line-verify2"
+expires = 2026-12-31
+
+[[exclude]]
+id = "arch:dense"
+kind = "unimplemented-gap"
+reason = "the dense arch package has no family cell yet; Qwen2.5-3B bring-up covers it indirectly"
+owner = "line-verify2"
+expires = 2026-12-31
+
+[[exclude]]
+id = "kernel:quant_kv"
+kind = "unimplemented-gap"
+reason = "the quantized-KV kernel has no op-parity cell yet"
+owner = "line-verify2"
+expires = 2026-12-31
