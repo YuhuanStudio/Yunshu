@@ -19,6 +19,9 @@ from yunshu_verify.executors import Ctx  # noqa: E402
 from yunshu_verify.executors import golden as gd  # noqa: E402
 from yunshu_verify.spec import parse_cell  # noqa: E402
 
+# wall-clock speed cells on a fake server: under 8 xdist workers the 20 ms warm sleeps jitter past the 10% noise bar
+pytestmark = pytest.mark.serial
+
 CARD = {
     "yunshu": {"prefix_cache": {"supported": True}, "reasoning": {"supported": False}}
 }
