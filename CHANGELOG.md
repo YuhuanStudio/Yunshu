@@ -77,6 +77,9 @@ patch release collects them.
 
 ### Added
 
+- Architecture packages (`yunshu_engine/arch`): each family declares its blocks, checkpoint aliases, prefill-only
+  caches, traits and speculative heads as data; speculative decode selection reads the manifests and an engine-wide
+  guard rejects new per-family branches.
 - Console: a Verification tab under Diagnostics (`#/qa`) shows recent verification runs, the cells that are not green and coverage per kind of item. It reads `GET /v1/yunshu/qa/{runs,runs/{run_id},runs/{run_id}/cells,runs/{run_id}/sessions,coverage}`, read-only views of the result store in the new `YUNSHU_VERIFY_RESULTS` setting (unset: 404 naming the setting).
 - `YUNSHU_KV_QUANT_BITS` (`auto`, 2, 3, 4) works for text models on the round driver: KV is stored affine-quantized
   (memory only; each step dequantizes, so long contexts decode slower than bf16 until the shared KV codec block lands).
@@ -107,6 +110,12 @@ patch release collects them.
 
 ### Fixed
 
+- Forced tool calls end after the call: the reply stays masked to every stop token the model has (GLM-5.3 ends on
+  `<|observation|>`, which was masked, so it repeated one call 50 times), and a named `tool_choice` function is one call.
+- A Metal out-of-memory step answers as a memory refusal instead of a 500; admission adds the measured 8% under-count
+  of its estimate (GLM-5.3, 41K prompt) as a margin.
+- DeepSeek-V4-Flash partial prefix hits: short conversations keep their 2048-token grid checkpoint for a sibling
+  prompt (0 -> 2048 cached tokens, identical to cold).
 - Flash-Next MTP checkpoints read back from the SSD tier were dropped as foreign ("an MTP head layer is QSAKVCache"); a head
   layer may be any KVCache subclass, and a dropped file now says which structural check failed.
 - A Kokoro checkpoint (no `model_type` in its config) is served as TTS instead of a text model, OpenAI voice names such as
