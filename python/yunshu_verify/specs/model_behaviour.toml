@@ -130,7 +130,7 @@ est_s = 90
 tools = [{type = "function", function = {name = "get_weather", description = "Get the weather of a city.", parameters = {type = "object", properties = {city = {type = "string"}, days = {type = "integer"}}, required = ["city"]}}}]
 case = [
   {name = "one_call_auto", prompt = "What is the weather in Paris? Use the get_weather tool.", tool_choice = "auto", expect_calls = 1},
-  {name = "forced", prompt = "What is the weather in Paris?", tool_choice = "required", expect_calls = 1},
+  {name = "forced", prompt = "What is the weather in Paris?", tool_choice = "required", parallel = false, expect_calls = 1},
   {name = "two_calls", trait = "parallel_tools", prompt = "Get the weather in Paris and in Tokyo with the get_weather tool, one call per city.", tool_choice = "auto", parallel = true, expect_calls = 2},
   {name = "after_thinking", prompt = "What is the weather in Berlin? Use the get_weather tool.", tool_choice = "auto", thinking = "on", expect_calls = 1, max_tokens = 1500},
   {name = "no_tool_needed", prompt = "Say hello in one short sentence.", tool_choice = "auto", expect_calls = 0},

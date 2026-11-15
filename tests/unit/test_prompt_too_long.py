@@ -5,6 +5,7 @@ engine's text channel, and the OpenAI / Anthropic bodies expose it under ``yunsh
 """
 
 from yunshu_engine.memory_admission import (
+    ESTIMATE_MARGIN,
     MemoryAdmissionError,
     MemoryGate,
     PromptTooLongError,
@@ -22,13 +23,20 @@ def _gate() -> MemoryGate:
     return MemoryGate(kv_per_token=1000, act_per_token=0, attn_heads=0)
 
 
+def _fits(limit: int, max_tokens: int) -> int:
+    n = 0
+    while int((n + 1 + max_tokens) * 1000 * (1 + ESTIMATE_MARGIN)) <= limit:
+        n += 1
+    return n
+
+
 def test_longest_fitting_prompt_is_found():
-    # limit 500 000 bytes, max_tokens 100: (prompt + 100) * 1000 fits up to 400 prompt tokens
-    assert _gate().max_prompt_tokens(1000, 100, 500_000) == 400
+    # limit 500 000 bytes, max_tokens 100: (prompt + 100) * 1000 * (1 + margin) fits up to this prompt
+    assert _gate().max_prompt_tokens(1000, 100, 500_000) == _fits(500_000, 100)
 
 
 def test_nothing_fits_when_max_tokens_alone_exceeds_the_limit():
-    assert _gate().max_prompt_tokens(1000, 100, 500_000 - 1) == 399
+    assert _gate().max_prompt_tokens(1000, 100, 500_000 - 1) == _fits(500_000 - 1, 100)
     assert _gate().max_prompt_tokens(1000, 600, 500_000) == 0
 
 

@@ -845,7 +845,9 @@ def _single_native_arrays_row(source):
 
 
 MATERIALIZE_BYTES = 512 << 20
-ANCHOR_MIN_GAP = 8192
+# One checkpoint-grid step: a closer anchor saves nothing the grid does not. A larger floor thinned every
+# earlier checkpoint of a conversation shorter than 16K, so a sibling prompt sharing its prefix re-prefilled it all.
+ANCHOR_MIN_GAP = 2048
 _BORN_KEEP = 4096
 # Retained anchors may hold at most this share of the APC byte budget, and never more than
 # this many bytes, counting only memory they own (rows viewed from a newer checkpoint are free).

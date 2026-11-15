@@ -310,6 +310,13 @@ def _text(r):
         return ""
 
 
+def _choice(r):
+    try:
+        return r["json"]["choices"][0]
+    except (TypeError, KeyError, IndexError):
+        return {}
+
+
 def s_seed(cl, row):
     outs = []
     for _ in range(2):
@@ -371,14 +378,20 @@ def s_long(cl, row):
         cl,
         long_doc(row.get("lines", 2600))
         + "\n\nWhat is the maintenance access code? Reply with the code only.",
-        max_tokens=48,
+        max_tokens=row.get("max_tokens", 768),  # room for a model whose template always reasons
     )
     if r["status"] != 200:
         return False, f"status {r['status']} {str(r['json'])[:120]}"
     pt = (r["json"].get("usage") or {}).get("prompt_tokens", 0)
     return pt >= row.get("min_prompt_tokens", 28000) and NEEDLE.lower() in _text(
         r
-    ).lower(), {"prompt_tokens": pt, "text": _text(r)[:60]}
+    ).lower(), {
+        "prompt_tokens": pt,
+        "text": _text(r)[:60],
+        "finish": _choice(r).get("finish_reason"),
+        "completion_tokens": (r["json"].get("usage") or {}).get("completion_tokens"),
+        "reasoning": str(_choice(r).get("message", {}).get("reasoning_content") or "")[:60],
+    }
 
 
 _NOISE = {

@@ -261,7 +261,7 @@ def test_idle_request_that_exceeds_the_metal_working_set_is_refused():
     assert (
         d.refuse and not d.admit and d.reason == "memory_limit" and "Metal" in d.detail
     )
-    assert gate.decide(9 * GIB, 0, any_active=False).admit
+    assert gate.decide(8 * GIB, 0, any_active=False).admit
     # with other requests running the same request waits instead of being refused
     held = gate.decide(11 * GIB, 0, any_active=True)
     assert not held.admit and not held.refuse and held.reason == "memory"
@@ -364,3 +364,62 @@ def test_hard_free_counts_evictable_apc_entries():
     assert gate.hard_free() == 10 * GIB
     gate.apc_resident = lambda: 3 * GIB
     assert gate.hard_free() == 13 * GIB
+
+
+METAL_OOM = (
+    "[METAL] Command buffer execution failed: Insufficient Memory "
+    "(00000008:kIOGPUCommandBufferCallbackErrorOutOfMemory)."
+)
+
+
+def test_metal_oom_is_a_memory_refusal_not_an_internal_error():
+    refusal = ma.metal_oom_refusal(RuntimeError(METAL_OOM))
+    assert isinstance(refusal, ma.MemoryAdmissionError)
+    assert ma.metal_oom_refusal(RuntimeError("shape mismatch")) is None
+
+
+def test_stream_turns_a_metal_oom_into_the_admission_refusal_text():
+    from types import SimpleNamespace
+
+    from yunshu_engine.vlm_engine import VLMEngine
+
+    sent = []
+    queue = SimpleNamespace(put_nowait=sent.append)
+
+    def boom(*_a, **_k):
+        raise RuntimeError(METAL_OOM)
+        yield  # pragma: no cover
+
+    eng = SimpleNamespace(_runner_events=boom)
+    VLMEngine._stream_vlm_runner_text(eng, [1, 2, 3], "req1", queue)
+    assert sent and sent[-1].error is not None
+    rebuilt = ma.memory_limit_error(sent[-1].error)
+    assert isinstance(rebuilt, ma.MemoryAdmissionError)
+
+
+def test_short_conversation_keeps_its_grid_checkpoint_for_a_sibling_branch():
+    from yunshu_engine.apc_manager import thin_chain
+
+    # a 3.7K prompt checkpointed at the 2048 grid, then extended by its reply: a sibling that
+    # shares the prefix must still find the 2048 checkpoint (it re-prefilled all 3.7K when thinned)
+    assert thin_chain({11: 2048, 22: 3726}, 3742) == [11]
+    # long chains keep their geometric spacing
+    chain = {k: k * 2048 for k in range(1, 40)}
+    kept = thin_chain(chain, 40 * 2048)
+    assert len(kept) < len(chain) // 2 and kept == sorted(kept)
+
+
+def test_admission_asks_for_the_estimate_margin():
+    gate = ma.MemoryGate(
+        kv_per_token=1000,
+        act_per_token=0,
+        ceiling_free=lambda: 1_000_000,
+        read=lambda: None,
+    )
+    # 950_000 bytes estimated fits 1_000_000 bare, but not with the measured under-count on top
+    assert gate.decide(950_000, 0, any_active=False).refuse
+    assert not gate.decide(800_000, 0, any_active=False).refuse
+    # the longest admissible prompt is found with the same margin
+    fits = gate.max_prompt_tokens(5000, 0, 1_000_000)
+    assert int(gate.estimate(fits, 0) * (1 + ma.ESTIMATE_MARGIN)) <= 1_000_000
+    assert int(gate.estimate(fits + 1, 0) * (1 + ma.ESTIMATE_MARGIN)) > 1_000_000

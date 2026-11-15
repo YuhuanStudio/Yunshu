@@ -500,3 +500,161 @@ def test_harmony_uses_real_gpt_oss_control_tokens():
     assert tool_format.native_format(tok) is tool_format.HARMONY
     assert tool_format.HARMONY.end == "<|call|>"
     assert "<|return|>" in tool_format.HARMONY.alternate_ends
+
+
+def test_forced_parallel_call_may_end_on_the_models_own_stop_token():
+    # GLM ends a call turn on <|observation|>, not on the tokenizer's eos id llguidance
+    # knows; with parallel calls allowed that token stayed masked and the call repeated.
+    import numpy as np
+    from llguidance import LLTokenizer, TokenizerWrapper
+
+    from yunshu_engine.tool_call_grammar import ToolGrammar
+
+    markers = [
+        "</arg_value>",
+        "<tool_call>",
+        "</tool_call>",
+        "<arg_key>",
+        "</arg_key>",
+        "<arg_value>",
+        "<|observation|>",
+    ]
+    ids = {m: 256 + i for i, m in enumerate(markers)}
+
+    class SpecialBytes:
+        tokens = (
+            [bytes([i]) for i in range(256)]
+            + [m.encode() for m in markers]
+            + [b"<eos>"]
+        )
+        special_token_ids = list(range(256, 256 + len(markers)))
+        eos_token_id = 256 + len(markers)
+        bos_token_id = None
+
+        def __call__(self, text):
+            text = text.decode() if isinstance(text, bytes) else text
+            out = []
+            while text:
+                marker = next((m for m in markers if text.startswith(m)), None)
+                if marker:
+                    out.append(ids[marker])
+                    text = text[len(marker) :]
+                else:
+                    out.append(ord(text[0]))
+                    text = text[1:]
+            return out
+
+    hf = SimpleNamespace(
+        convert_tokens_to_ids=ids.get,
+        all_special_tokens=markers,
+        get_added_vocab=lambda: ids,
+    )
+    tokenizer = SpecialBytes()
+    lark = build_native_grammar(
+        [ToolSpec("weather", SCHEMA)], tf.GLM, hf, only="weather", parallel=True
+    )
+    llt = LLTokenizer(TokenizerWrapper(tokenizer))
+    obs = ids["<|observation|>"]
+    grammar = ToolGrammar(
+        lark,
+        llt,
+        start_id=-1,
+        end_id=-1,
+        think_end_id=None,
+        forced=True,
+        style="glm47",
+        eos_ids=(tokenizer.eos_token_id, obs),
+    )
+    guide = grammar.guide()
+    allowed = lambda: (guide.mask()[obs >> 5] >> (obs & 31)) & 1  # noqa: E731
+    for i, token in enumerate(tokenizer(CASES[8][1])):
+        assert not allowed(), f"stop token allowed before the call ends (token {i})"
+        assert guide.feed(token)
+    assert allowed()
+    assert np.any(guide.mask())
+
+
+@pytest.mark.parametrize("parallel", [True, False])
+def test_forced_named_function_is_one_call_even_with_parallel_default(monkeypatch, parallel):
+    # The GLM oQ2e quant started another <tool_call> after every call (50 calls in one reply) because
+    # the named-function grammar looped under parallel_tool_calls=true, the OpenAI default.
+    from llguidance import LLTokenizer, TokenizerWrapper
+
+    from yunshu_engine import tool_call_grammar as tcg
+
+    from .test_structural_tag import ByteTokenizer
+
+    tok = LLTokenizer(TokenizerWrapper(ByteTokenizer()))
+    monkeypatch.setattr(tcg, "llg_tokenizer", lambda *_: tok)
+    monkeypatch.setattr(tf, "native_format", lambda _: tf.MISTRAL)
+    hf = SimpleNamespace(chat_template="[TOOL_CALLS]", convert_tokens_to_ids=lambda _: None)
+    named = {"type": "function", "function": {"name": "weather"}}
+    grammar = tcg.compile_tool_grammar(
+        TOOLS, hf, 257, tool_choice=named, parallel=parallel
+    )
+    assert grammar is not None
+    assert "call*" not in grammar.lark and '("," call)*' not in grammar.lark
+    required = tcg.compile_tool_grammar(
+        TOOLS, hf, 257, tool_choice="required", parallel=True
+    )
+    assert required is not None and '("," call)*' in required.lark
+
+
+def test_forced_single_call_ends_on_a_stop_token_not_a_second_call():
+    # A finished forced call went back to free decoding; GLM then started the same call
+    # again until max_tokens. After the call only the model's stop tokens stay open.
+    from llguidance import LLTokenizer, TokenizerWrapper
+
+    from yunshu_engine.tool_call_grammar import ToolGrammar
+
+    markers = ["</arg_value>", "<tool_call>", "</tool_call>", "<arg_key>", "</arg_key>"]
+    markers += ["<arg_value>", "<|observation|>"]
+    ids = {m: 256 + i for i, m in enumerate(markers)}
+
+    class SpecialBytes:
+        tokens = (
+            [bytes([i]) for i in range(256)]
+            + [m.encode() for m in markers]
+            + [b"<eos>"]
+        )
+        special_token_ids = list(range(256, 256 + len(markers)))
+        eos_token_id = 256 + len(markers)
+        bos_token_id = None
+
+        def __call__(self, text):
+            text = text.decode() if isinstance(text, bytes) else text
+            out = []
+            while text:
+                marker = next((m for m in markers if text.startswith(m)), None)
+                out.append(ids[marker] if marker else ord(text[0]))
+                text = text[len(marker) if marker else 1 :]
+            return out
+
+    hf = SimpleNamespace(
+        convert_tokens_to_ids=ids.get,
+        all_special_tokens=markers,
+        get_added_vocab=lambda: ids,
+    )
+    tokenizer = SpecialBytes()
+    lark = build_native_grammar(
+        [ToolSpec("weather", SCHEMA)], tf.GLM, hf, only="weather", parallel=False
+    )
+    obs = ids["<|observation|>"]
+    grammar = ToolGrammar(
+        lark,
+        LLTokenizer(TokenizerWrapper(tokenizer)),
+        start_id=-1,
+        end_id=-1,
+        think_end_id=None,
+        forced=True,
+        style="glm47",
+        eos_ids=(tokenizer.eos_token_id, obs),
+    )
+    guide = grammar.guide()
+    for token in tokenizer(CASES[8][1]):
+        assert guide.feed(token)
+    assert guide.constrained
+    bits = guide.mask()
+    allowed = {t for t in range(len(tokenizer.tokens)) if (bits[t >> 5] >> (t & 31)) & 1}
+    assert allowed <= {obs, tokenizer.eos_token_id} and obs in allowed
+    assert guide.feed(obs) and guide.constrained and not guide.broken

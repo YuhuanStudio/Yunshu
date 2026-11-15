@@ -52,6 +52,7 @@ from .arch import registry
 from .memory_admission import (
     MemoryAdmissionError,
     memory_limit_error,
+    metal_oom_refusal,
     refusal_text,
 )
 from .moe_pack import tensor_quantization_override, unsupported_pack_reason
@@ -4056,6 +4057,7 @@ class VLMEngine:
                 vocab,
                 tool_choice=spec["tool_choice"],
                 parallel=spec["parallel"],
+                stop_ids=self._get_eos_ids(),
             )
         grammar = tcg.require_tool_grammar(cache[key], spec["tool_choice"])
         return grammar.guide(thinking_open=thinking_open) if grammar else None
@@ -4154,6 +4156,7 @@ class VLMEngine:
                 if not ok or reason is not None:
                     return
         except Exception as exc:
+            exc = metal_oom_refusal(exc) or exc
             _log_stream_failure(exc, req_id, prompt_tokens)
             queue.put_nowait(
                 RequestOutput(

@@ -35,6 +35,10 @@ MIN_CONTEXT_TOKENS = 8192
 # (MLP up/gate, attention scores, MoE gathers). Conservative; the live headroom is the truth.
 ACT_EXPANSION = 24
 PREFILL_STEP = 2048
+# The estimate of a long prefill ran 8% under the measured peak (GLM-5.3 oQ2e, 41K-token prompt: estimated
+# 8.03 GiB, peak growth about 8.7 GiB; the workspace line is fitted on 2K-6K contexts and extrapolated), and
+# the prediction misses by a larger share the longer the context. Admission asks for this share on top.
+ESTIMATE_MARGIN = 0.12
 # Swap growth (above the lowest value seen) that counts as "already swapping".
 SWAP_GROWTH_BYTES = 512 << 20
 
@@ -340,6 +344,27 @@ def refusal_text(exc: BaseException) -> str:
     return MEMORY_LIMIT_MARK + str(exc)
 
 
+METAL_OOM_MARKS = (
+    "kIOGPUCommandBufferCallbackErrorOutOfMemory",
+    "Insufficient Memory",
+)
+
+
+def metal_oom_refusal(exc: BaseException) -> "MemoryAdmissionError | None":
+    """A Metal out-of-memory failure of a step, as the refusal its request earns.
+
+    The admission estimate is a prediction; when the real run still exhausts the working set, the
+    request that grew past it is answered with the same memory refusal as an estimated one (a clear
+    client error naming memory), never an opaque internal error. None for any other failure."""
+    text = str(exc)
+    if not any(mark in text for mark in METAL_OOM_MARKS):
+        return None
+    return MemoryAdmissionError(
+        "the request ran out of Metal memory while it was being processed; shorten the prompt "
+        "or max_tokens, or lower the number of concurrent requests"
+    )
+
+
 class MemoryAdmissionError(MemoryError):
     """A request that cannot fit even on an idle server (it would run the process out of
     Metal memory and take every running request with it): refused with the numbers."""
@@ -507,11 +532,15 @@ class MemoryGate:
         """The longest prompt below ``prompt_tokens`` whose estimate fits ``limit_bytes`` at this
         max_tokens (the estimate grows with the prompt, so a binary search finds it)."""
         lo, hi = 0, max(0, prompt_tokens - 1)
-        if self.estimate(0, max_tokens) > limit_bytes:
+
+        def need(tokens: int) -> int:
+            return int(self.estimate(tokens, max_tokens) * (1 + ESTIMATE_MARGIN))
+
+        if need(0) > limit_bytes:
             return 0
         while lo < hi:
             mid = (lo + hi + 1) // 2
-            if self.estimate(mid, max_tokens) <= limit_bytes:
+            if need(mid) <= limit_bytes:
                 lo = mid
             else:
                 hi = mid - 1
@@ -523,6 +552,7 @@ class MemoryGate:
         host = self.host()
         avail = self.available()
         hard = self.hard_free()
+        estimate = int(estimate * (1 + ESTIMATE_MARGIN))
         if not any_active and hard is not None and estimate > hard:
             self.last = {"available": avail, "estimate": estimate, "refused": True}
             return Decision(

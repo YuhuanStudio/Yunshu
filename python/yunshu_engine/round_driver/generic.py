@@ -237,6 +237,21 @@ def measure_cache_cost(
     return max(0, (p2 - p1) // span), max(0, (s2 - s1) // span), layers
 
 
+def _probe_vocab(lm: Any) -> int:
+    """Token ids the probe may use: below the model's vocab (an id past the embedding table is an
+    out-of-range gather that reads garbage or crashes), 1000 at most; 1 when the size is unknown."""
+    for obj in (lm, getattr(lm, "model", None)):
+        for path in (("args", "vocab_size"), ("embed_tokens", "weight")):
+            node: Any = obj
+            for a in path:
+                node = getattr(node, a, None)
+            if isinstance(node, int):
+                return max(1, min(1000, node - 1))
+            if node is not None and getattr(node, "shape", None):
+                return max(1, min(1000, int(node.shape[0]) - 1))
+    return 1
+
+
 def measure_prefill_workspace(lm: Any, step: int = 2048) -> tuple[int, int] | None:
     """Peak bytes one prefill chunk needs beyond the cache it grows, measured on the model's real forward:
     three ``step``-token chunks back to back, the first against a ``step``-token context, the third against
@@ -247,9 +262,10 @@ def measure_prefill_workspace(lm: Any, step: int = 2048) -> tuple[int, int] | No
     cache = new_cache(lm)
     saved = {a: getattr(lm, a) for a in STATE_ATTRS if hasattr(lm, a)}
     work: list[int] = []
+    span = _probe_vocab(lm)
     try:
         for i in range(3):
-            ids = (mx.arange(step, dtype=mx.int32) + i * step) % 1000 + 1
+            ids = (mx.arange(step, dtype=mx.int32) + i * step) % span + 1
             before_cache = sum(int(getattr(c, "nbytes", 0)) for c in cache)
             mx.clear_cache()
             before = mx.get_active_memory()

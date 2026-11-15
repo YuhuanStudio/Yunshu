@@ -1769,6 +1769,16 @@ class VLMBatchRunner:
             running = [j for j in active if not j.terminal]
             if job.mem_est == 0:
                 job.mem_est = gate.estimate(len(job.ids), job.max_tokens)
+                if len(job.ids) >= 8192:
+                    logger.info(
+                        "Memory admission: %d-token prompt (+%d max) estimated %.2f GiB, free under the working set %s",
+                        len(job.ids),
+                        job.max_tokens,
+                        job.mem_est / (1 << 30),
+                        "n/a"
+                        if gate.hard_free() is None
+                        else f"{gate.hard_free() / (1 << 30):.2f} GiB",
+                    )
                 apc = getattr(self, "apc_manager", None)
                 if apc is not None and hasattr(apc, "reserve_context"):
                     # the checkpoint this request leaves must keep room for the conversation's next turn

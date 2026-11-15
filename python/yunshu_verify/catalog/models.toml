@@ -151,8 +151,8 @@ engine = "VLM"
 family = "deepseek_v4"
 devices = ["m5"]
 dir = "DeepSeek-V4-Flash-0731-oQ2e-mtp"
+mem_gb = 115  # ~100 GiB checkpoint: big-model job reservation (--mem-gb 115)
 traits = ["chat", "parallel_tools"]
-known_gaps = ["partial_prefix_hit"]  # a 2048 checkpoint is stored but a prompt sharing only that prefix does not restore it (2026-11-16)
 nightly = true
 note = "generic layer; declared alias, prefill-only caches, measured admission on 128 GB"
 
@@ -163,6 +163,7 @@ engine = "VLM"
 family = "glm5_next"
 devices = ["m5"]
 dir = "GLM-5.3-Flash-oQ2e-mtp"
+mem_gb = 115  # ~100 GiB checkpoint: big-model job reservation (--mem-gb 115)
 traits = ["chat", "vision", "parallel_tools"]
 nightly = true
 note = "generic layer via the glm5_next arch alias"

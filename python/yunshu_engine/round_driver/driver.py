@@ -1017,11 +1017,12 @@ class RoundDriver:
             if pending:
                 logger.info(
                     "round driver: deferred checkpoints flushed in %.1f ms (%d apc), "
-                    "active %.0f MiB cache %.0f MiB, wall %.3f",
+                    "active %.0f MiB cache %.0f MiB peak %.0f MiB, wall %.3f",
                     (time.perf_counter() - t0) * 1e3,
                     len(pending),
                     mx.get_active_memory() / 2**20,
                     mx.get_cache_memory() / 2**20,
+                    mx.get_peak_memory() / 2**20,
                     time.time() % 1000,
                 )
 

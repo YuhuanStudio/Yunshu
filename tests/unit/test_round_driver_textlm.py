@@ -262,3 +262,12 @@ def test_custom_logits_processors_apply_per_row_in_the_vllm_convention():
     assert together["f"] == solo
     assert together["p"] == plain
     assert together["b"][0] != plain[0]
+
+
+def test_prefill_workspace_probe_stays_inside_the_vocab():
+    # ids past the embedding table were an out-of-range gather: a flaky segfault on a 64-token model
+    from yunshu_engine.round_driver import generic
+
+    lm = tiny_model()
+    assert generic._probe_vocab(lm) == VOCAB - 1
+    assert generic.measure_prefill_workspace(lm, step=64) is not None

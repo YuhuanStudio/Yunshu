@@ -597,6 +597,7 @@ def compile_tool_grammar(
     *,
     tool_choice: Any = None,
     parallel: bool = True,
+    stop_ids: Any = (),
 ) -> ToolGrammar | None:
     """Compile ``tools`` for ``tokenizer``. ``tool_choice``: None / "auto" (free until
     the marker), "required" (a call is forced), or ``{"name": X}`` / a tool name
@@ -607,6 +608,10 @@ def compile_tool_grammar(
     specs = normalize_tools(tools)
     if not specs:
         return None
+    if isinstance(tool_choice, dict) and tool_choice.get("name"):
+        # A named function is one call of that function (vLLM guides it as a single object): the
+        # repeat loop of parallel calls belongs to ``required``, where the model picks the tools.
+        parallel = False
     style = detect_style(tokenizer)
     start_id = _token_id(tokenizer, "<tool_call>")
     end_id = _token_id(tokenizer, "</tool_call>")
@@ -634,7 +639,7 @@ def compile_tool_grammar(
                 think_end_id=_token_id(tokenizer, "</think>"),
                 forced=True,
                 style=fmt.name,
-                eos_ids=_eos_ids(tokenizer),
+                eos_ids=tuple(sorted(set(_eos_ids(tokenizer)) | {int(i) for i in stop_ids})),
             )
         except Exception:
             logger.warning("native tool grammar unavailable", exc_info=True)
@@ -688,7 +693,7 @@ def compile_tool_grammar(
             think_end_id=_token_id(tokenizer, "</think>"),
             forced=forced,
             style=style,
-            eos_ids=_eos_ids(tokenizer),
+            eos_ids=tuple(sorted(set(_eos_ids(tokenizer)) | {int(i) for i in stop_ids})),
         )
     except Exception:
         logger.warning(
@@ -849,6 +854,8 @@ class ToolCallGuide:
 
     def _consume(self, token: int) -> bool:
         m = self.matcher
+        if m.is_stopped() and token in self.grammar.eos_ids:
+            return True  # the reply's end after a finished forced call
         if not m.consume_token(token):
             logger.warning(
                 "tool-call grammar rejected token %d (%s); decoding this reply unconstrained",
@@ -860,7 +867,10 @@ class ToolCallGuide:
             return False
         self.consumed += 1
         if m.is_stopped():
-            self.phase = FREE
+            # A forced reply is its calls and nothing after: stay masked to the model's stop
+            # tokens instead of letting it start another call (GLM repeated one 50 times).
+            if not self.grammar.forced:
+                self.phase = FREE
             self.calls += 1
             if not self._planning:
                 logger.info(
@@ -933,7 +943,24 @@ class ToolCallGuide:
             self.broken = True
             self.phase = FREE
             return False
+        self._allow_stop_ids(out)
         return True
+
+    def _allow_stop_ids(self, out: np.ndarray) -> None:
+        """At an accepting state every stop token of the model may end the reply.
+
+        llguidance only admits the one EOS id its tokenizer was built with. A model
+        whose natural end after a call is another stop token (GLM ends on
+        ``<|observation|>``) otherwise has that token masked and starts one more call
+        each time, so a forced call under ``parallel_tool_calls`` never ended.
+        """
+        m = self.matcher
+        if not self.grammar.eos_ids or m is None or not m.is_accepting():
+            return
+        bits = out.view(np.uint32)
+        for t in self.grammar.eos_ids:
+            if t < self.grammar.words * 32:
+                bits[t >> 5] |= np.uint32(1 << (t & 31))
 
     def mask(self) -> np.ndarray | None:
         """The next-token mask row ([words] int32, valid until the next call), or None."""
