@@ -215,6 +215,15 @@ def _is_source_file(path):
     return os.path.isfile(path) and Path(path).suffix in SOURCE_SUFFIXES
 
 
+M3_RUNTIME_DIRS = frozenset({".m3-home", ".uv-cache"})
+
+
+def _m3_runtime_path(path, top):
+    """True for the laptop's runtime state m3run keeps at the top of its Yunshu checkout (HOME,
+    TMPDIR, M3_MODELS, UV cache): never source the job copies."""
+    return os.path.relpath(path, top).split(os.sep)[0] in M3_RUNTIME_DIRS
+
+
 def source_tree_refusals(cmd, env, cwd):
     """Reasons the laptop cannot run a job from its one synced source tree. The laptop gets the
     job's checkout (or verify tree) at HEAD plus tracked edits, so refused: a named path in
@@ -245,6 +254,8 @@ def source_tree_refusals(cmd, env, cwd):
             if found is None or found[1] != own:
                 continue
             top = found[0]
+            if _m3_runtime_path(path, top):
+                continue
             if trees and top == main_top:
                 # yv runs its harness (scripts/) from the main checkout and the engine from the
                 # verify tree; the laptop keeps its own copy of the main checkout at that path

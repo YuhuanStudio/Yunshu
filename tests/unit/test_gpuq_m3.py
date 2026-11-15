@@ -1017,3 +1017,37 @@ def test_verify_tree_job_may_name_the_main_checkout_harness(monkeypatch):
     other = "/Volumes/P5Plus/yunshu-build/wt-x"
     tops[other] = (other, common)
     assert gpuq_remote.source_tree_refusals(cmd + [f"{other}/a.py"], env, main)
+
+
+def test_m3_runtime_dirs_in_helper_checkout_are_not_sources(monkeypatch):
+    """m3run keeps the laptop's runtime state (.m3-home: HOME, TMPDIR, M3_MODELS, the test
+    session's devroot; .uv-cache) inside its Yunshu checkout, while the job's source is a worktree
+    under .m3-wt/. Those paths are not source, so they must not refuse the job (2026-11-15: eight
+    M3 gpuq tests failed on the helper with 'M3 cannot see the job's sources')."""
+    import gpuq_remote
+
+    main = "/Users/test/Yunshu"
+    monkeypatch.setattr(gpuq_remote, "__file__", main + "/scripts/dev/gpuq_remote.py")
+    tree = main + "/.m3-wt/wt-fixmain"
+    common = main + "/.git"
+    tops = {main: (main, common), tree: (tree, common)}
+
+    def checkout(path, cache):
+        for top in sorted(tops, key=len, reverse=True):  # the nearest checkout wins
+            if path == top or path.startswith(top + "/"):
+                return tops[top]
+        return None
+
+    monkeypatch.setattr(gpuq_remote, "_checkout", checkout)
+    monkeypatch.setattr(gpuq_remote, "_tracked", lambda src, path: True)
+    cmd = [f"{tree}/.venv/bin/python", "-m", "pytest", f"{tree}/tests/unit"]
+    env = {
+        "M3_MODELS": f"{main}/.m3-home/models",
+        "YV_ROOT": f"{main}/.m3-home/tmp/yunshu-unit-devroot-x/verify",
+        "AGENTIC_BUILD": f"{main}/.m3-home/tmp/yunshu-unit-devroot-x/agentic",
+        "UV_CACHE": f"{main}/.uv-cache",
+    }
+    assert gpuq_remote.source_tree_refusals(cmd, env, tree) == []
+    # a path in the helper checkout outside the runtime dirs is still refused
+    env["LEFTOVER"] = f"{main}/scripts/dev/gpuq.py"
+    assert gpuq_remote.source_tree_refusals(cmd, env, tree)
