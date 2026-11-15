@@ -1,3 +1,4 @@
+# Upstream (derived): Blaizzy/mlx-vlm (MIT) mlx_vlm/models/rope_utils.py and mlx_vlm/models/qwen3_5/language.py @ v0.7.12 (attention prologue / sigmoid-gate epilogue; see vendor.json)
 """Full-attention prologue and epilogue as two fused kernels (shared block, selected by structure).
 
 An attention layer whose module has ``q_proj`` (optionally 2x wide: queries + output gate), ``k_proj``,

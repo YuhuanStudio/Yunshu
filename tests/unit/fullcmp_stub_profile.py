@@ -25,7 +25,6 @@ import json
 import os
 import sys
 import threading
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -227,7 +226,7 @@ def make_handler(state: base.StubState):
 def start(engine: str, model: str, log_path, port: int = 0, version: str = "stub"):
     """In-process start (behaviour tests). Returns (server, port, state)."""
     state = ProfileState(engine, model, Path(log_path), version)
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(state))
+    server = base.StubServer(("127.0.0.1", port), make_handler(state))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, server.server_address[1], state
 
@@ -242,7 +241,7 @@ def main(argv=None) -> int:
     ap.add_argument("--version", default="stub")
     a = ap.parse_args(argv)
     state = ProfileState(a.engine, a.model, a.log, a.version)
-    server = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(state))
+    server = base.StubServer(("127.0.0.1", a.port), make_handler(state))
     # exit with the parent (the test or tfbench that launched this stub), as the base stub does
     base.watch_parent(os.getppid(), max_lifetime=base.MAX_LIFETIME_S)
     print(f"stub {a.engine} listening on 127.0.0.1:{a.port}", flush=True)

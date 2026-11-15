@@ -343,10 +343,15 @@ def watch_parent(
     return t
 
 
+class StubServer(ThreadingHTTPServer):
+    # tfbench drives up to 8 concurrent connections; the default listen backlog (5) resets the extra ones.
+    request_queue_size = 64
+
+
 def start(engine: str, model: str, log_path, port: int = 0, version: str = "stub"):
     """Start the stub in a background thread. Returns (server, port, state)."""
     state = StubState(engine, model, Path(log_path), version)
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(state))
+    server = StubServer(("127.0.0.1", port), make_handler(state))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, server.server_address[1], state
 
@@ -361,7 +366,7 @@ def main(argv=None) -> int:
     ap.add_argument("--max-lifetime", type=float, default=MAX_LIFETIME_S)
     a = ap.parse_args(argv)
     state = StubState(a.engine, a.model, a.log, a.version)
-    server = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(state))
+    server = StubServer(("127.0.0.1", a.port), make_handler(state))
     bound = server.server_address[1]
     watch_parent(os.getppid(), max_lifetime=a.max_lifetime)
     print(f"stub {a.engine} listening on 127.0.0.1:{bound}", flush=True)

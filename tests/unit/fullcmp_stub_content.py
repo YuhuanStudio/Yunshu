@@ -22,7 +22,6 @@ import json
 import os
 import sys
 import threading
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import fullcmp_stub_server as base
@@ -234,7 +233,7 @@ def start(engine, model, log_path, port=0, version="stub", faults=frozenset()):
     if unknown:
         raise ValueError(f"unknown faults {sorted(unknown)}")
     state = base.StubState(engine, model, Path(log_path), version)
-    server = ThreadingHTTPServer(
+    server = base.StubServer(
         ("127.0.0.1", port), make_family_handler(state, frozenset(faults))
     )
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -251,7 +250,7 @@ def main(argv=None) -> int:
     ap.add_argument("--version", default="stub")
     a = ap.parse_args(argv)
     state = base.StubState(a.engine, a.model, a.log, a.version)
-    server = ThreadingHTTPServer(("127.0.0.1", a.port), make_family_handler(state))
+    server = base.StubServer(("127.0.0.1", a.port), make_family_handler(state))
     # exit with the parent (the test or tfbench that launched this stub), as the base stub does
     base.watch_parent(os.getppid(), max_lifetime=base.MAX_LIFETIME_S)
     print(f"stub {a.engine} (families) listening on 127.0.0.1:{a.port}", flush=True)

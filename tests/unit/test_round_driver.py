@@ -940,6 +940,19 @@ def test_media_row_decode_positions_follow_the_row_delta(tiny, monkeypatch):
         return out
 
     monkeypatch.setattr(cls, "_prepare_projected_qkv", prepare)
+    # The round driver's attention goes through blocks.attn_chain.prepare_qkv, which runs the fused prologue
+    # (no call to the method) when the layer has the fused structure. Observe the same K / positions there.
+    from yunshu_engine.blocks import attn_chain
+
+    fused_prepare = attn_chain.prepare_qkv
+
+    def observe(at, q, k, v, cache, pos):
+        out = fused_prepare(at, q, k, v, cache, pos)
+        if at is target and cache is None and pos is not None:
+            seen.append((pos.tolist(), np.array(out[1].astype(mx.float32))))
+        return out
+
+    monkeypatch.setattr(attn_chain, "prepare_qkv", observe)
     prompt = PROMPTS[1]
     alone = _media_row(lm, drafter, prompt, jump=7, delta=7)
     good_pos, good_k = seen[0]

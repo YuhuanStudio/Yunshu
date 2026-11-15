@@ -101,7 +101,7 @@
           "ev": [
             [
               "python/yunshu_engine/round_driver/dflash.py",
-              "search_tree("
+              "plan_window_tree("
             ]
           ]
         },
@@ -369,6 +369,10 @@
             [
               "python/yunshu_engine/vlm_engine.py",
               "_yunshu_lane_head"
+            ],
+            [
+              "python/yunshu_engine/dflash_fast.py",
+              "out = self._swiglu_down(feed_forward, x)"
             ]
           ]
         },
@@ -1608,8 +1612,8 @@
       "kind": "unimplemented",
       "ev": [
         [
-          "python/yunshu_engine/vlm_engine.py",
-          "has_sliding_window"
+          "python/yunshu_engine/model_backend.py",
+          "return not (self.has_sliding_window or self.is_hybrid)"
         ]
       ],
       "why": "A rotating cache cannot be restored at an arbitrary boundary; checkpoints at window-safe boundaries are possible (apcomni)."
@@ -1916,7 +1920,8 @@
     "python/yunshu_engine/kv_prefix_compression.py": "unwired: to be re-homed on the round driver (T8 APC/prefix-cache migration; plan step T8). Restored from history at T0 correction.",
     "python/yunshu_engine/mamba_cache.py": "unwired: to be re-homed on the round driver (T8b hybrid/SSM snapshots on the APC checkpoint plan; plan step T8). Restored from history at T0 correction.",
     "python/yunshu_engine/encoder_cache.py": "unwired: to be re-homed on the round driver; NOT in the text-engine plan (VLM encoder-output reuse), needs an owner. Restored from history at T0 correction.",
-    "python/yunshu_engine/auto_tuner.py": "unwired: to be re-homed on the round driver; NOT in the text-engine plan (parameter tuning/SLO), needs an owner. Restored from history at T0 correction."
+    "python/yunshu_engine/auto_tuner.py": "unwired: to be re-homed on the round driver; NOT in the text-engine plan (parameter tuning/SLO), needs an owner. Restored from history at T0 correction.",
+    "python/yunshu_engine/kernels/swiglu_xsum.py": "SwiGLU + down-projection group sums in one launch on the batch verify MLP (dflash_fast.Verifier._feed_forward -> _swiglu_down; the lane_linear down projection's sums); see lane_linear"
   },
   "settings": {
     "YUNSHU_QWEN4_PREFILL_STEP": "prefill_stride_rule",
@@ -2485,7 +2490,7 @@
         "ev": [
           [
             "python/yunshu_engine/round_driver/dflash.py",
-            "search_tree("
+            "plan_window_tree("
           ],
           [
             "python/yunshu_engine/vlm_batch_runner.py",
@@ -3085,7 +3090,7 @@
         "ev": [
           [
             "python/yunshu_engine/round_driver/dflash.py",
-            "search_tree("
+            "plan_window_tree("
           ],
           [
             "python/yunshu_engine/vlm_batch_runner.py",

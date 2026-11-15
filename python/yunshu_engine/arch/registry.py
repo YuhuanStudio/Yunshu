@@ -12,6 +12,8 @@ import importlib
 from dataclasses import dataclass
 from types import ModuleType
 
+from ..qwen4_family import QWEN4_MODEL_TYPES
+
 
 @dataclass(frozen=True)
 class ArchEntry:
@@ -24,7 +26,7 @@ class ArchEntry:
 # checkpoint aliases for (glm5_next), which it runs through its own upstream forward.
 ENTRIES: tuple[ArchEntry, ...] = (
     ArchEntry("qwen35", ("qwen3_5", "qwen3_6", "qwen3_5_moe")),
-    ArchEntry("qwen4", ("qwen4_exp",)),
+    ArchEntry("qwen4", QWEN4_MODEL_TYPES),
     ArchEntry("generic", ("glm5_next",)),
 )
 FALLBACK = "generic"
