@@ -2937,6 +2937,21 @@
       "why": "Flash-Next sparse attention reads K / V through the cache slice's strides instead of mx.contiguous copies of the whole history per layer per round",
       "source_sha256": "30cea803dad92f97280a2517100389e2c5585c7ebe7dfed093b5067159199865",
       "installed_version": "0.7.12"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/kernels/qwen4_attn_prologue.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.models.qwen3_5.language",
+      "symbol": "Qwen3_5Attention._prepare_projected_qkv",
+      "signature": "(self, q_proj_output, keys, values, cache, position_ids, position_embeddings, mask)",
+      "license": "MIT",
+      "commit": "633757c84b48b736fb1c259683aeca80e1384834",
+      "why": "Flash-Next attention prologue: q / k RMSNorm tail + MRoPE in one kernel after MLX's own mean-of-squares (bit-identical), installed on the Qwen4 attention class only",
+      "source_sha256": "ef6de2d97d8ab92991ad8b1e67406acc8022b762276eab156a8a34ac6677fa44",
+      "installed_version": "0.7.12"
     }
   ],
   "watch": [

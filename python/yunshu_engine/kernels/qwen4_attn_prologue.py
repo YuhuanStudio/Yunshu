@@ -1,0 +1,291 @@
+# Upstream (derived): Blaizzy/mlx-vlm (MIT) mlx_vlm/models/qwen3_5/language.py Qwen3_5Attention._prepare_projected_qkv and mlx_vlm/models/rope_utils.py (see vendor.json)
+"""Flash-Next attention prologue: q / k RMSNorm and MRoPE in one launch after MLX's own mean-of-squares.
+
+Upstream's ``_prepare_projected_qkv`` runs, for the queries and again for the keys: an fp32 cast, a square, a
+reduce, a compiled normalize tail (``y * rsqrt(mean + eps) * (1 + w)``), then a transposed copy and an MRoPE kernel
+per operand: 13 dispatches per full-attention layer on a 2-row window. Here the cast + square + mean stay MLX ops (so the
+reduction order is MLX's, bit for bit), and ONE kernel does the tail arithmetic, the bf16 rounding and the MRoPE
+rotation (the lines of ``rope_utils._mrope_apply_kernel``), reading the projections where they lie and writing the
+``[B, H, L, D]`` queries and keys. The gate is not copied: it is the second half of each head's q projection.
+
+``prepare_projected_qkv`` is upstream's method with that one step replaced; every other line (positions, mask
+slicing, cache update) is upstream's. ``install`` swaps it onto the Qwen4 attention class and raises if the
+upstream class or signature is not the one patched (vendor.json pins the upstream source hash).
+"""
+
+from __future__ import annotations
+
+import inspect
+import logging
+from functools import cache
+from typing import Any
+
+import mlx.core as mx
+
+logger = logging.getLogger(__name__)
+COUNTS = {"calls": 0}
+EXPECTED_SIGNATURE = (
+    "self",
+    "q_proj_output",
+    "keys",
+    "values",
+    "cache",
+    "position_ids",
+    "position_embeddings",
+    "mask",
+)
+HALF_SPLIT, EVEN_ODD = "half_split", "even_odd"
+
+_SOURCE = """
+    const uint lid = thread_position_in_threadgroup.x;
+    const uint lsize = threads_per_threadgroup.x;
+    const int g = int(threadgroup_position_in_grid.x);
+    const int Bn = qp_shape[0];
+    const int Ln = qp_shape[1];
+    const int qrows = Bn * Ln * H;
+    const bool is_q = g < qrows;
+    const int idx = is_q ? g : g - qrows;
+    const int heads = is_q ? H : HKV;
+    const int h = idx % heads;
+    const int bl = idx / heads;
+    const int l = bl % Ln;
+    const int b = bl / Ln;
+    const device T* xp = is_q ? (qp + long(bl * H + h) * (2 * D)) : (kp + long(bl * HKV + h) * D);
+    const device T* wp = is_q ? qw : kw;
+    const float mean = is_q ? qm[bl * H + h] : km[bl * HKV + h];
+    const float inv = RSQRT(mean + eps[0]);
+
+    threadgroup T normed[D];
+    for (int e = int(lid); e < D; e += int(lsize)) {
+        float y = float(xp[e]);
+        float a = y * inv;
+        float w = 1.0f + float(wp[e]);
+        normed[e] = static_cast<T>(a * w);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    const int half_dim = ROT / 2;
+    const int slots = half_dim + D - ROT;
+    device T* op = is_q ? (q_out + long((b * H + h) * Ln + l) * D)
+                        : (k_out + long((b * HKV + h) * Ln + l) * D);
+    for (int slot = int(lid); slot < slots; slot += int(lsize)) {
+        if (slot >= half_dim) {
+            int pass_d = ROT + slot - half_dim;
+            op[pass_d] = normed[pass_d];
+            continue;
+        }
+        int freq_idx = slot;
+        int axis = int(position_selector[freq_idx]);
+        float pos = static_cast<float>(position_ids[(axis * Bn + b) * Ln + l]);
+        float angle = pos * static_cast<float>(inv_freq[freq_idx]);
+        float c = metal::cos(angle);
+        float s = metal::sin(angle);
+        int d = PAIRING == 1 ? freq_idx * 2 : freq_idx;
+        int pair_d = PAIRING == 1 ? d + 1 : d + half_dim;
+        float a = static_cast<float>(normed[d]);
+        float p = static_cast<float>(normed[pair_d]);
+        op[d] = static_cast<T>(a * c - p * s);
+        op[pair_d] = static_cast<T>(p * c + a * s);
+    }
+"""
+
+# the rsqrt of the compiled normalize tail: "precise" equals upstream's bit for bit (fnfuse-utest4: 0 of 20 arrays differ),
+# "fast" and "recip_sqrt" do not (1 and 2 of 20); the variants stay for the probe in the test log
+RSQRT_VARIANTS = {
+    "precise": "metal::precise::rsqrt",
+    "fast": "metal::rsqrt",
+    "recip_sqrt": "1.0f / metal::sqrt",
+}
+RSQRT = "precise"
+
+
+@cache
+def _kernel(rsqrt: str):
+    return mx.fast.metal_kernel(
+        name=f"yunshu_q4_attn_prologue_{rsqrt}",
+        input_names=[
+            "qp",
+            "kp",
+            "qm",
+            "km",
+            "qw",
+            "kw",
+            "eps",
+            "position_ids",
+            "inv_freq",
+            "position_selector",
+        ],
+        output_names=["q_out", "k_out"],
+        source=_SOURCE.replace("RSQRT", RSQRT_VARIANTS[rsqrt]),
+    )
+
+
+@mx.compile
+def _mean_square(x: mx.array) -> mx.array:
+    return mx.mean(mx.square(x.astype(mx.float32)), axis=-1, keepdims=True)
+
+
+@cache
+def _eps(value: float) -> mx.array:
+    return mx.array([value], dtype=mx.float32)
+
+
+def qk_norm_rope(
+    at: Any,
+    q_proj_output: mx.array,
+    keys: mx.array,
+    position_ids: mx.array,
+    rsqrt: str | None = None,
+) -> tuple[mx.array, mx.array]:
+    """``(queries [B, H, L, D], keys [B, Hkv, L, D])``: both normed (Qwen4 centered weights) and rotated."""
+    rope = at.rotary_emb
+    b, length, _ = q_proj_output.shape
+    heads, kv = int(at.num_attention_heads), int(at.num_key_value_heads)
+    dim = int(keys.shape[-1]) // kv
+    q_view = q_proj_output.reshape(b, length, heads, 2 * dim)[..., :dim]
+    q_mean = _mean_square(q_view)
+    k_mean = _mean_square(keys.reshape(b, length, kv, dim))
+    tg = 32 * min(8, -(-dim // 32))
+    pairing = 1 if getattr(rope, "pairing", HALF_SPLIT) == EVEN_ODD else 0
+    q_out, k_out = _kernel(rsqrt or RSQRT)(
+        inputs=[
+            q_proj_output,
+            keys,
+            q_mean,
+            k_mean,
+            at.q_norm.weight,
+            at.k_norm.weight,
+            _eps(float(at.q_norm.eps)),
+            position_ids,
+            rope.inv_freq,
+            rope.position_selector,
+        ],
+        template=[
+            ("T", mx.bfloat16),
+            ("D", dim),
+            ("H", heads),
+            ("HKV", kv),
+            ("ROT", int(rope.dim)),
+            ("PAIRING", pairing),
+        ],
+        grid=(tg * b * length * (heads + kv), 1, 1),
+        threadgroup=(tg, 1, 1),
+        output_shapes=[(b, heads, length, dim), (b, kv, length, dim)],
+        output_dtypes=[mx.bfloat16, mx.bfloat16],
+    )
+    return q_out, k_out
+
+
+def usable(at: Any, q_proj_output: Any, keys: Any, position_ids: Any, position_embeddings: Any) -> bool:
+    """The attention has the shape this kernel takes: default-type MRoPE (``fused_apply``), 3-D position ids, bf16."""
+    rope = getattr(at, "rotary_emb", None)
+    if rope is None or not getattr(rope, "fused_apply", False) or position_embeddings is not None:
+        return False
+    if not isinstance(position_ids, mx.array) or position_ids.ndim != 3:
+        return False
+    heads, kv = int(at.num_attention_heads), int(at.num_key_value_heads)
+    if q_proj_output.ndim != 3 or keys.ndim != 3 or kv == 0:
+        return False
+    dim = int(keys.shape[-1]) // kv
+    return bool(
+        q_proj_output.dtype == mx.bfloat16
+        and keys.dtype == mx.bfloat16
+        and int(q_proj_output.shape[-1]) == heads * dim * 2
+        and at.q_norm.weight.shape == (dim,)
+        and at.k_norm.weight.shape == (dim,)
+        and dim in (64, 128, 256)
+        and int(rope.dim) % 2 == 0
+        and int(rope.dim) <= dim
+    )
+
+
+_BASE: list[Any] = [None]  # upstream's method, kept for calls this kernel does not take (counted)
+
+
+def prepare_projected_qkv(
+    self, q_proj_output, keys, values, cache, position_ids, position_embeddings, mask
+):
+    """Upstream's ``Qwen3_5Attention._prepare_projected_qkv`` with the norm + rope step fused (see the module doc)."""
+    B, L, _ = q_proj_output.shape
+    explicit_positions = position_ids is not None
+    if explicit_positions and not usable(
+        self, q_proj_output, keys, position_ids, position_embeddings
+    ):
+        from .. import fallbacks
+
+        fallbacks.record(
+            "qwen4_attn_prologue",
+            lambda: (
+                f"q {q_proj_output.dtype} {tuple(q_proj_output.shape)} keys {tuple(keys.shape)} "
+                f"position_embeddings={position_embeddings is not None} "
+                f"position_ids {getattr(position_ids, 'shape', None)}: upstream prologue"
+            ),
+        )
+        return _BASE[0](
+            self, q_proj_output, keys, values, cache, position_ids, position_embeddings, mask
+        )
+    kv_seq_len = L
+    if not explicit_positions:
+        cache_offset = cache.offset
+        if isinstance(cache_offset, mx.array) and cache_offset.ndim > 0:
+            offsets = mx.maximum(cache_offset[:B], 0)
+            kv_seq_len = kv_seq_len + offsets + 1
+            position_ids = offsets[:, None] + mx.arange(L)[None, :]
+            position_ids = mx.expand_dims(position_ids, axis=0)
+            position_ids = mx.tile(position_ids, (3, 1, 1))
+        else:
+            if isinstance(cache_offset, mx.array):
+                cache_offset = int(cache_offset.item())
+            kv_seq_len += cache_offset + 1
+            position_ids = mx.arange(cache_offset, cache_offset + L)
+            position_ids = mx.expand_dims(position_ids, axis=0)
+            position_ids = mx.tile(position_ids, (3, 1, 1))
+        if not usable(self, q_proj_output, keys, position_ids, position_embeddings):
+            raise ValueError("Qwen4 attention prologue: unsupported projection layout")
+    else:
+        kv_seq_len += cache.offset + 1 if cache is not None else 0
+
+    COUNTS["calls"] += 1
+    if COUNTS["calls"] == 1:
+        logger.info("Qwen4 attention prologue fused (q / k norm + MRoPE, one kernel after the mean)")
+    queries, keys = qk_norm_rope(self, q_proj_output, keys, position_ids)
+    _, gate = mx.split(q_proj_output.reshape(B, L, self.num_attention_heads, -1), 2, axis=-1)
+    gate = gate.reshape(B, L, -1)
+    values = values.reshape(B, L, self.num_key_value_heads, -1).transpose(0, 2, 1, 3)
+
+    if mask is not None and isinstance(mask, mx.array):
+        if cache is not None and hasattr(cache, "_idx") and hasattr(cache, "left_padding"):
+            kv_seq_len = int(cache._idx) + L
+        elif isinstance(kv_seq_len, mx.array):
+            kv_seq_len = kv_seq_len.max().item()
+        mask = mask[..., : int(kv_seq_len)]
+
+    if cache is not None:
+        keys, values = cache.update_and_fetch(keys, values)
+    return queries, keys, values, gate, mask
+
+
+def _language() -> Any:
+    from ..qwen4_family import qwen4_first_module
+
+    language = qwen4_first_module("language")
+    if language is None:
+        raise RuntimeError("the installed mlx-vlm has no Qwen4 language module")
+    return language
+
+
+def install() -> None:
+    """Swap the method onto the Qwen4 attention class (idempotent); raises if upstream's is not the one patched."""
+    cls = _language().Qwen4ExpAttention
+    current = cls._prepare_projected_qkv
+    if getattr(current, "_yunshu_prologue", False):
+        return
+    names = tuple(inspect.signature(current).parameters)
+    if names != EXPECTED_SIGNATURE:
+        raise RuntimeError(
+            f"Qwen3_5Attention._prepare_projected_qkv is {names}, patched as {EXPECTED_SIGNATURE}: "
+            "review kernels/qwen4_attn_prologue.py against the new upstream source (just vendor-check)"
+        )
+    _BASE[0] = current
+    prepare_projected_qkv._yunshu_prologue = True  # type: ignore[attr-defined]
+    cls._prepare_projected_qkv = prepare_projected_qkv

@@ -2091,6 +2091,14 @@ expires = 2027-01-31
 tests = ["tests/unit/test_qsa_sparse_prefill.py::test_matches_reference_as_well_as_upstream_and_agrees_on_argmax"]
 
 [[exclude]]
+id = "kernel:qwen4_attn_prologue"
+kind = "unit-tested"
+reason = "the fused q / k norm + MRoPE prologue equals upstream's _prepare_projected_qkv bit for bit (queries, keys, values, gate) for 1-300 rows and positions up to 262000, with fewer dispatches; real-checkpoint identity is the fnfuse-8 runs"
+owner = "line-fnfuse"
+expires = 2027-01-31
+tests = ["tests/unit/test_qwen4_attn_prologue.py::test_equals_upstream"]
+
+[[exclude]]
 id = "kernel:qsa_decode_strided"
 kind = "unit-tested"
 reason = "the strided-read sparse kernel is bit-identical to upstream's on cache-style slice views (1-5 rows, up to 33K keys); engagement and identity on the real checkpoint are the fnfuse-5-ident / fnfuse-6-merge runs"
