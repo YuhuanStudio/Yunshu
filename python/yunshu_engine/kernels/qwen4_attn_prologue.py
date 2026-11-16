@@ -76,7 +76,7 @@ _SOURCE = """
         }
         int freq_idx = slot;
         int axis = int(position_selector[freq_idx]);
-        float pos = static_cast<float>(position_ids[(axis * Bn + b) * Ln + l]);
+        float pos = static_cast<float>(POS3 == 1 ? position_ids[(axis * Bn + b) * Ln + l] : position_ids[b * Ln + l]);
         float angle = pos * static_cast<float>(inv_freq[freq_idx]);
         float c = metal::cos(angle);
         float s = metal::sin(angle);
@@ -167,6 +167,7 @@ def qk_norm_rope(
             ("HKV", kv),
             ("ROT", int(rope.dim)),
             ("PAIRING", pairing),
+            ("POS3", 1 if position_ids.ndim == 3 else 0),
         ],
         grid=(tg * b * length * (heads + kv), 1, 1),
         threadgroup=(tg, 1, 1),
@@ -177,11 +178,11 @@ def qk_norm_rope(
 
 
 def usable(at: Any, q_proj_output: Any, keys: Any, position_ids: Any, position_embeddings: Any) -> bool:
-    """The attention has the shape this kernel takes: default-type MRoPE (``fused_apply``), 3-D position ids, bf16."""
+    """The attention has the shape this kernel takes: default-type MRoPE (``fused_apply``), 2-D or 3-D position ids, bf16."""
     rope = getattr(at, "rotary_emb", None)
     if rope is None or not getattr(rope, "fused_apply", False) or position_embeddings is not None:
         return False
-    if not isinstance(position_ids, mx.array) or position_ids.ndim != 3:
+    if not isinstance(position_ids, mx.array) or position_ids.ndim not in (2, 3):
         return False
     heads, kv = int(at.num_attention_heads), int(at.num_key_value_heads)
     if q_proj_output.ndim != 3 or keys.ndim != 3 or kv == 0:

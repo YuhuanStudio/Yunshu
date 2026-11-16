@@ -50,20 +50,22 @@ def upstream(at):
     return language.Qwen4ExpAttention.__mro__[1]._prepare_projected_qkv
 
 
-def inputs(length, start, seed):
+def inputs(length, start, seed, three_axes=True):
     rng = np.random.default_rng(seed)
     q = mx.array(rng.normal(scale=2.0, size=(1, length, H * 2 * D)).astype(np.float32)).astype(mx.bfloat16)
     k = mx.array(rng.normal(scale=2.0, size=(1, length, KV * D)).astype(np.float32)).astype(mx.bfloat16)
     v = mx.array(rng.normal(size=(1, length, KV * D)).astype(np.float32)).astype(mx.bfloat16)
-    pos = mx.array(np.tile((start + np.arange(length, dtype=np.int32))[None, None], (3, 1, 1)))
+    ids = (start + np.arange(length, dtype=np.int64))[None]
+    pos = mx.array(np.tile(ids[None], (3, 1, 1))) if three_axes else mx.array(ids)
     return q, k, v, pos
 
 
+@pytest.mark.parametrize("three_axes", [True, False], ids=["3d_ids", "2d_ids"])
 @pytest.mark.parametrize("length", [1, 2, 3, 5, 8, 16, 33, 300])
 @pytest.mark.parametrize("start", [0, 4093, 262000])
-def test_equals_upstream(length, start):
+def test_equals_upstream(length, start, three_axes):
     at = attention()
-    q, k, v, pos = inputs(length, start, length + start)
+    q, k, v, pos = inputs(length, start, length + start, three_axes)
     want = upstream(at)(at, q, k, v, None, pos, None, None)
     got = pro.prepare_projected_qkv(at, q, k, v, None, pos, None, None)
     mx.eval(*[a for a in want if a is not None], *[a for a in got if a is not None])
@@ -88,7 +90,7 @@ def test_dispatches_drop():
     if gpu_window._lib() is None:
         pytest.skip("metalrt interposer not loaded")
     at = attention()
-    q, k, v, pos = inputs(2, 5000, 1)
+    q, k, v, pos = inputs(2, 5000, 1, three_axes=False)  # the verifier passes [1, L] ids
     mx.eval(q, k, v, pos)
 
     def count(fn):
