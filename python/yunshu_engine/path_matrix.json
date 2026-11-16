@@ -1646,7 +1646,8 @@
     "YUNSHU_PLE_ROWS_DIR": "ple_ssd_rows",
     "YUNSHU_GENERIC_HEAD": "draft_family_coverage",
     "YUNSHU_ESTREAM_RESIDENT": "expert_stream",
-    "YUNSHU_ESTREAM_CONTEXT_TOKENS": "expert_stream"
+    "YUNSHU_ESTREAM_CONTEXT_TOKENS": "expert_stream",
+    "YUNSHU_ESTREAM_LAYER_MAJOR": "expert_stream"
   },
   "gap_budget": 10,
   "gap_budget_reason": "11 -> 12: draft_family_coverage@generic went na -> partial when the DeepSeek-V4-Flash DSpark head landed on the generic layer behind experimental YUNSHU_GENERIC_HEAD (off until its identity table is measured). Reviewer-approved (lead). 12 -> 10 (MODV2 A6): ragged_kv@generic reasoned na, prefill_stride_rule@generic engaged (apc_prefill_stride takes the grid for the generic layer, test_generic_stride_rule).",

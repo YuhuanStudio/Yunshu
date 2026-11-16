@@ -4772,6 +4772,7 @@ version = "0.1.8.dev4"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
+    { name = "greenlet" },
     { name = "httpx" },
     { name = "huggingface-hub" },
     { name = "jsonschema" },
@@ -4871,6 +4872,7 @@ requires-dist = [
     { name = "aiortc", marker = "extra == 'webrtc'", specifier = ">=1.15,<2" },
     { name = "datasets", marker = "extra == 'bench'", specifier = ">=3.0.0" },
     { name = "fastapi", specifier = ">=0.115.0" },
+    { name = "greenlet", specifier = ">=3.0" },
     { name = "httpx", specifier = ">=0.28.0" },
     { name = "huggingface-hub", specifier = ">=1.33.0" },
     { name = "jsonschema", specifier = ">=4.26.0" },

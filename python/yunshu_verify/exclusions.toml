@@ -4764,6 +4764,14 @@ expires = 2027-01-31
 tests = ["tests/unit/test_expert_stream.py::test_estream_setting_is_automatic_by_default_and_changes_nothing_when_off"]
 
 [[exclude]]
+id = "setting:YUNSHU_ESTREAM_LAYER_MAJOR=*"
+kind = "unit-tested"
+reason = "layer-major prefill is bit-identical to span-by-span and only exists on streamed models; the unit tests run both orders and the GLM / Flash-Next streamed A/Bs (yunshu-verify ab --base-env YUNSHU_ESTREAM_LAYER_MAJOR=0) compare them on real models"
+owner = "line-estream-1114"
+expires = 2027-01-31
+tests = ["tests/unit/test_expert_stream.py::test_layer_major_prefill_equals_span_by_span_and_resident"]
+
+[[exclude]]
 id = "setting:YUNSHU_ESTREAM_CONTEXT_TOKENS=*"
 kind = "unit-tested"
 reason = "the planning context only feeds the automatic resident share; test_auto_share_fits_the_admission_gates_limit_at_a_108_gib_working_set varies it"

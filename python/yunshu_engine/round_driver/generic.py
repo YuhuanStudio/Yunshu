@@ -213,6 +213,13 @@ def fit_prefill_only(
     return 0
 
 
+class CacheCost(tuple):
+    """``(persistent, prefill_only, slot_layers)`` bytes per token / layers, plus ``fixed``: the bytes a cache holds
+    whatever the prompt length (recurrent state, conv state)."""
+
+    fixed: int = 0
+
+
 def measure_cache_cost(
     lm: Any, slots: tuple[int, ...] = (), n1: int = 256, n2: int = 512
 ) -> tuple[int, int, int]:
@@ -240,7 +247,10 @@ def measure_cache_cost(
     p1, s1, _ = run(n1)
     p2, s2, layers = run(n2)
     span = n2 - n1
-    return max(0, (p2 - p1) // span), max(0, (s2 - s1) // span), layers
+    slope = max(0, (p2 - p1) // span)
+    out = CacheCost((slope, max(0, (s2 - s1) // span), layers))
+    out.fixed = max(0, p1 - slope * n1)
+    return out
 
 
 def _probe_vocab(lm: Any) -> int:

@@ -2436,6 +2436,12 @@ class VLMEngine:
             ceiling_gb=settings.get("YUNSHU_MAX_MEMORY_GB"),
             reserve_gb=settings.get("YUNSHU_MEMORY_RESERVE_GB"),
         )
+        arenas = getattr(self, "_estream_arenas", None)
+        if gate is not None and arenas and measure and settings.get("YUNSHU_ESTREAM_LAYER_MAJOR"):
+            # the generic layer's layer-major prefill snapshots the cache at every checkpoint inside a step
+            gate.ckpt_per_token = gate.kv_per_token
+            gate.ckpt_fixed = int(getattr(measured, "fixed", 0) or 0)
+            gate.ckpt_spans = max(0, expert_stream.STEP_TOKENS // expert_stream.APC_GRID - 1)
         if gate is not None and getattr(self, "_apc_backend", None) is not None:
             # what the checkpoint flush copies, as a multiple of the KV bytes (memory_admission.APC_FLUSH_KV_FACTOR)
             gate.flush_per_token = int(gate.kv_per_token * APC_FLUSH_KV_FACTOR)
@@ -2483,6 +2489,8 @@ class VLMEngine:
             ceiling_gb=settings.get("YUNSHU_MAX_MEMORY_GB"),
             reserve_bytes=int(float(reserve) * GIB) if reserve is not None else default_reserve_bytes(total),
             context_tokens=int(settings.get("YUNSHU_ESTREAM_CONTEXT_TOKENS")) or MIN_CONTEXT_TOKENS,
+            snapshot_ckpts=bool(settings.get("YUNSHU_ESTREAM_LAYER_MAJOR"))
+            and not self.is_spec_model_type(getattr(self, "_config", {}).get("model_type")),
         )
         if plan.share > 0:
             logger.warning("Expert streaming (automatic): %s", plan.describe())

@@ -46,6 +46,15 @@ EVIDENCE = {
         ],
         "Speed A/B queued; KLD vs reference and peak memory at 8192 are the open items before a default.",
     ),
+    "YUNSHU_ESTREAM_LAYER_MAJOR": (
+        "prefill",
+        "partial",
+        [
+            "tests/unit/test_expert_stream.py (layer-major == span-by-span == resident bit for bit, reads once per layer, checkpoint snapshots, fallback)",
+            "verify run estream-glm-lm3-aa569599c738 (GLM-5.3 streamed, identity 10/10, apc PASS, layer-major engaged: 504 layer stacks, job_swap 0)",
+        ],
+        "Identity and APC equivalence hold on GLM-5.3; the cold TTFT table at 8K/32K/64K (6953-token prompt 133 s -> 38 s) and a Flash-Next packed-layer path are the open items before the flag is deleted.",
+    ),
     "YUNSHU_GENERIC_HEAD": (
         "generic_head",
         "pending",
