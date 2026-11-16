@@ -34,14 +34,17 @@ STAGES = {
     },
     "apc": {"arms": ("cand",), "cells": ("apc_hit_equals_cold",)},
     "kld": {"arms": ("base", "cand"), "cells": ("ab_kld",), "capture": True},
+    # fp32-reference KLD: capture jobs of scripts/kldcap (see abkld.py), not arm sessions
+    "kld_ref": {"arms": (), "cells": (), "reference": True},
+    "kld_ref_decode": {"arms": (), "cells": (), "reference": True},
     "speed": {
         "arms": ("base", "cand"),
-        "cells": ("ab_speed_ttft", "ab_speed_decode"),
+        "cells": ("ab_speed_ttft", "ab_speed_decode", "ab_speed_followup"),
         "timing": True,
     },
     "speed_long": {
         "arms": ("base", "cand"),
-        "cells": ("ab_speed_ttft_long", "ab_speed_decode_long"),
+        "cells": ("ab_speed_ttft_long", "ab_speed_decode_long", "ab_speed_followup_long"),
         "timing": True,
     },
     "gspec_identity": {
@@ -54,20 +57,42 @@ STAGES = {
         "cells": ("ab_gspec_speed_decode",),
         "timing": True,
     },
+    "smoke": {"arms": ("base", "cand"), "cells": ("ab_smoke",), "capture": True},
+    "probe": {"arms": ("base", "cand"), "cells": ("ab_probe",), "capture": True},
+    "memory": {"arms": ("base", "cand"), "cells": ("ab_memory",), "capture": True},
+    "memory_long": {"arms": ("base", "cand"), "cells": ("ab_memory_long",), "capture": True},
+    "longqa": {"arms": ("base", "cand"), "cells": ("ab_needle",), "capture": True},
+    # sub-agents with long contexts: two concurrent 32K streams (yv conc, tolerance 10 %)
+    "conc": {"arms": ("base", "cand"), "cells": ("ab_speed_conc",), "timing": True, "tol": 10.0},
+    # paired accuracy through scripts/research/accuracy/paired_eval.py, one gpuq job per arm (see abquality.py)
+    "quality": {"arms": (), "cells": (), "reference": True},
     "round_profile": {
         "arms": ("cand",),
         "cells": ("ab_round_profile",),
         "diagnostic": True,
     },
 }
+ORDER = ("smoke probe identity apc quality kld kld_ref kld_ref_decode speed speed_long conc memory memory_long longqa round_profile").split()
+STAGES = {k: STAGES[k] for k in ORDER}
 # yv suite names, restricted to what `ab` runs today. A name that is a yv stage `ab` does not port is refused (exit 2), never skipped.
 SUITES = {
-    "quick": ("identity", "apc", "kld", "speed"),
-    "decode": ("identity", "apc", "speed"),
-    "prefill": ("identity", "apc", "kld", "speed"),
-    "scheduler": ("identity", "apc", "kld", "speed"),
+    "quick": ("smoke", "probe", "identity", "apc", "kld", "speed"),
+    "tiny": ("smoke", "identity", "apc", "speed", "memory"),
+    "full": ("smoke", "identity", "apc", "quality", "kld", "speed", "memory"),
+    "long": ("identity", "apc", "speed_long", "memory_long", "longqa", "conc"),
+    "long-gate": ("identity", "apc", "conc"),
+    "memory": ("smoke", "identity", "memory"),
+    "probe": ("probe",),
+    "quality": ("quality",),
+    "quality-think": ("quality",),
+    "console-identity": ("identity", "apc"),
+    "decode": ("smoke", "probe", "identity", "apc", "speed"),
+    "prefill": ("smoke", "identity", "apc", "kld", "speed"),
+    "scheduler": ("smoke", "identity", "apc", "kld", "speed"),
     "zh": ("identity", "speed"),
     "kld": ("kld",),
+    "kld-ref": ("kld_ref",),
+    "kld-decode": ("kld_ref_decode",),
     "long-speed": ("speed_long",),
     "round_profile": ("round_profile",),
     "spec": ("gspec_identity", "gspec_speed"),
@@ -300,12 +325,20 @@ def series_of(
 
 # -- identity / kld captures ------------------------------------------------------------------------------------------------
 def compare_digests(
-    base: dict, cand: dict, *, strict: bool, a_name: str = "base", b_name: str = "cand"
+    base: dict,
+    cand: dict,
+    *,
+    strict: bool,
+    a_name: str = "base",
+    b_name: str = "cand",
+    followup_drift_ok: bool = False,
+    input_change_ok: bool = False,
+    arith_change_ok: bool = False,
 ) -> dict:
     """Greedy digests of two arms. Every item of ``base`` must be in ``cand`` with the same digest and the same prompt tokens
     (a changed tokenization is a mismatch, never silent). ``strict`` (spec on vs off: one version) also needs bit-equal logprobs;
     otherwise a logprob difference on equal tokens is reported as cross-version drift."""
-    bad, drift, worst, n = [], [], 0.0, 0
+    bad, drift, worst, n, followup, changed, arith = [], [], 0.0, 0, [], [], []
     for name, a in base.items():
         b = cand.get(name)
         n += 1
@@ -323,9 +356,16 @@ def compare_digests(
             )
             continue
         if a.get("prompt_tokens") != b.get("prompt_tokens"):
-            bad.append(
-                f"{name}: prompt tokens differ ({a.get('prompt_tokens')} vs {b.get('prompt_tokens')})"
-            )
+            row = f"{name}: prompt tokens differ ({a.get('prompt_tokens')} vs {b.get('prompt_tokens')})"
+            if input_change_ok and not strict:
+                changed.append(row)  # a deliberate tokenization change: listed, and the item leaves the comparison
+                n -= 1
+            else:
+                bad.append(row)
+            continue
+        if followup_drift_ok and not strict and name.endswith("@turn2") and a["n"] == b["n"] and a["digest"] != b["digest"]:
+            # the follow-up resumes from the reply's decode KV, which may differ numerically from a re-prefill (user decision 2026-11-02)
+            followup.append(name)
             continue
         if a["digest"] != b["digest"] or a["n"] != b["n"]:
             i = next(
@@ -338,9 +378,13 @@ def compare_digests(
                 ),
                 min(len(a["tokens"]), len(b["tokens"])),
             )
-            bad.append(
+            (arith if arith_change_ok and not strict else bad).append(
                 f"{name}: tokens differ at position {i} ({a['n']} vs {b['n']} tokens)"
             )
+            continue
+        if not a.get("logprobs") or not b.get("logprobs"):
+            if strict:  # spec on vs off needs bit-equal logprobs: no logprobs is no evidence
+                bad.append(f"{name}: logprobs missing")
             continue
         d = max(
             (abs(x - y) for x, y in zip(a["logprobs"], b["logprobs"], strict=False)),
@@ -357,6 +401,9 @@ def compare_digests(
         "compared": n,
         "mismatches": bad,
         "drift": drift,
+        "followup_drift": followup,
+        "input_changed": changed,
+        "arith_changed": arith,
         "max_abs_dlp": worst,
         "ok": n > 0 and not bad,
     }
@@ -564,3 +611,65 @@ def render_md(v: dict) -> str:
 
 def now_label() -> str:
     return time.strftime("%Y%m%d-%H%M%S")
+
+
+# -- memory, needle, quality comparisons (ported from scripts/verify/analyze.py) ------------------------------------------------
+MEM_TOL_PCT = 3.0
+MEM_ABS_GIB = 0.25
+
+
+def memory_compare(base: dict[str, float], cand: dict[str, float], tol_pct: float = MEM_TOL_PCT, abs_gib: float = MEM_ABS_GIB) -> dict:
+    """Per memory metric (peak / footprint per rung, idle excess): the candidate may use at most ``tol_pct`` + ``abs_gib`` more.
+    A metric missing in either arm is reported missing, never dropped."""
+    rows, regress, missing = [], [], []
+    for k in sorted(set(base) | set(cand)):
+        if k not in base or k not in cand:
+            missing.append(k)
+            continue
+        limit = base[k] * tol_pct / 100.0 + abs_gib
+        d = cand[k] - base[k]
+        row = {"metric": k, "base_gib": round(base[k], 3), "cand_gib": round(cand[k], 3), "delta_gib": round(d, 3), "limit_gib": round(limit, 3)}
+        rows.append(row)
+        if d > limit:
+            regress.append(row)
+    return {"ok": bool(rows) and not regress and not missing, "cells": rows, "regressions": regress, "missing": missing}
+
+
+def needle_compare(base: dict, cand: dict, allowed: int = 1) -> dict:
+    """Retrieval answers (``{ctx: {item: bool}}`` per arm): the net difference in correct items is at most ``allowed``; an item or a
+    context missing in either arm is a failure."""
+    per_ctx, missing, bt, ct, items = {}, [], 0, 0, 0
+    for c in sorted(set(base) | set(cand)):
+        bi, ci = base.get(c, {}), cand.get(c, {})
+        ids = sorted(set(bi) | set(ci))
+        miss = [i for i in ids if i not in bi or i not in ci]
+        if miss or not ids:
+            missing.append(f"{c}: items {miss or 'none'}")
+        both = [i for i in ids if i in bi and i in ci]
+        per_ctx[c] = [sum(bi[i] for i in both), sum(ci[i] for i in both), len(both)]
+        bt += per_ctx[c][0]
+        ct += per_ctx[c][1]
+        items += len(both)
+    net = ct - bt
+    return {"items": items, "base_correct": bt, "cand_correct": ct, "net": net, "per_ctx": per_ctx, "missing": missing,
+            "ok": items > 0 and not missing and abs(net) <= allowed, "allowed": allowed}  # fmt: skip
+
+
+def quality_compare(base_rows: list[dict], cand_rows: list[dict], target_n: int, allowed: int = 1) -> dict:
+    """Paired accuracy: the net difference in correct answers is at most ``allowed`` and every item is scored in both arms."""
+
+    def last(rows):
+        d = {}
+        for r in rows:
+            if r.get("kind") == "q" and not r.get("error") and r.get("correct") is not None:
+                d[r["id"]] = bool(r["correct"])
+        return d
+
+    b, c = last(base_rows), last(cand_rows)
+    ids = sorted(set(b) & set(c))
+    bc, cc = sum(b[i] for i in ids), sum(c[i] for i in ids)
+    complete = len(ids) >= target_n
+    net = cc - bc
+    return {"n": len(ids), "target_n": target_n, "base_correct": bc, "cand_correct": cc, "net": net,
+            "base_only": sum(1 for i in ids if b[i] and not c[i]), "cand_only": sum(1 for i in ids if c[i] and not b[i]),
+            "complete": complete, "ok": complete and abs(net) <= allowed, "allowed": allowed}  # fmt: skip

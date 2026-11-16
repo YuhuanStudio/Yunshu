@@ -94,4 +94,4 @@ Die temperature prefers HID `tdie` sensors and falls back to `pACC`, `eACC` and 
 
 - Energy is a host-window estimate, not a per-process meter (see the warning above).
 - For sampler overhead, compare an explicit `off` baseline with an explicit `on` candidate on pinned commits, with at least three interleaved repetitions at 1K and 32K. A speed verdict alone does not prove the sensors worked; check the real-run host evidence too.
-- Benchmark tooling (`tfbench`, `yv`) keeps the full receipt plus decode `joules_per_token` and `gpu_watts_mean`; `yv` reports per-arm medians under `efficiency` but they do not decide speed acceptance. The gate is described in [Verification](/docs/developers/verification).
+- Benchmark tooling (`tfbench`, `yunshu-verify ab`) keeps the full receipt plus decode `joules_per_token` and `gpu_watts_mean`; the old `yv` reported per-arm medians under `efficiency`, but they did not decide speed acceptance. The gate is described in [Verification](/docs/developers/verification).

@@ -51,19 +51,25 @@ MODEL_ONLY = {
 }
 # the A/B cells run once per arm inside `yunshu-verify ab` (tests/unit/test_verify_ab.py); a model's timing and scores are not a scripted engine's
 MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.tiers == ("ab",)}
+MODEL_ONLY |= {"apc_media_hit", "cache_optout_text", "cache_optout_media", "budget_strip_text"}  # engagement counters of a real engine, not the scripted one
+MODEL_ONLY.add("console_backend_gaps_routes")  # response_format / grammar enforcement is a real engine's, not the scripted one's
 # the matrix rows speak raw HTTP to a real port (their own client), which a TestClient does not have
 MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.kind == "capmatrix"}
 # non-chat engines, token-accounting contracts and the memory ledger (real Metal counters) need the real model behind them (tests/unit/test_verify_modality.py has stand-ins)
 MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.kind in ("modality", "chat_contract", "memory_ladder")}
+# long context (64K-1M rungs), the mixed-load soak and the tool session need a real engine's memory, cache and recall
+MODEL_ONLY |= {"long_ladder_64k_1m", "soak_mixed", "agent_session_read"}
 # the scripted engine cannot emit a forced or serial tool call, nor the SDK tool / schema / logprob answers: a model session does
 MODEL_ONLY |= {"chat_serial_tool_call", "sdk_openai_tools_schema"}
 # the scripted engine honours neither min_tokens nor prompt_logprobs; the real engine is checked by these cells on a model
 MODEL_ONLY |= {"sampled_top_p_contract", "prompt_logprobs_echo"}
+# bench_realmodel cells judge real answers (the digit 5, a tool answer, ignore_eos to length) and real TTFT / cache timing: a model session does
+MODEL_ONLY |= {"speed_ttft_long", "request_id_echo", "text_arithmetic_answer", "anthropic_tool_round_trip", "responses_ignore_eos"}
 # migrated route cells that need a real model or service: the scripted engine cannot emit tool calls, citations, JSON,
 # audio, images, embeddings, rerank scores, a cancel window, a cache hit, a vision prompt or the sandbox (containers).
 # Judged by a model session (yunshu-verify run --model ... --device m3); until one runs they are NOT evidence.
 MODEL_ONLY |= {
-    "ollama_management_verbs_refused", "embeddings_refused_by_chat_models", "sdk_openai_evals_lifecycle",
+    "ollama_management_verbs_refused", "embeddings_hidden_state_fallback_on_chat_models", "sdk_openai_evals_lifecycle",
     "console_data_after_request", "console_manage_served_views", "console_cache_entries_after_request",
     "agent_custom_tool_formats", "agent_local_shell_tool_search", "agent_anthropic_client_tools",
     "agent_document_citations", "agent_http_video_url", "media_tts_http_wire", "media_tts_sdk_speech",
@@ -75,6 +81,20 @@ MODEL_ONLY |= {
 }
 # the over-window prompt is sized from the served model's card context length; the scripted card declares none
 MODEL_ONLY |= {"context_overflow_refused"}
+# quality_eval cells score real answers (MMLU-Pro letters, needle values, schema-valid JSON, tool arguments): a model session judges them (tests/unit/test_verify_quality_eval.py has the fake server)
+MODEL_ONLY |= {"quality_mmlu_pro", "quality_needle", "quality_json_schema", "quality_tool_args"}
+# routes-b: an eval run needs a real model's completions and graders; the embedding route needs an embedding checkpoint (tests/unit/test_verify_routes_b.py)
+MODEL_ONLY |= {"evals_run_poll", "embeddings_dimensions_and_batch_order"}
+# upload/auth cells of routes_upload_auth.toml: a real ASR / token-checking app judges them, the scripted engine has neither
+MODEL_ONLY |= {"transcription_refuses_corrupt_wav", "transcription_answers_silent_wav", "translation_accepts_multipart_wav", "models_load_admin_token", "console_reload_refused_without_token", "token_session_gates_models_listing"}
+# routes_upstream (scripted search / MCP / page backends): the served cells judge a real model's tool calls and answers
+MODEL_ONLY |= {"web_fetch_loopback_page_not_requested", "web_search_fake_searxng", "mcp_connector_fake_server"}
+
+# settings_engaged cells: the engagement proof is the real server log or a real cache route; the scripted engine has neither
+MODEL_ONLY |= {"setting_quant_mode_nvfp4", "setting_vlm_apc_disk_gb_min", "setting_footprint_sample_ms", "setting_yunshu_gc_policy_freeze", "setting_yunshu_max_memory_gb_8", "setting_yunshu_next_turn_prefill_decode", "setting_yunshu_vlm_apc_warm_int8", "setting_vlm_apc_memory_gb", "setting_vlm_apc_warm_share", "setting_yunshu_cache_reserve_pct", "setting_yunshu_memory_reserve_gb", "setting_yunshu_prefill_buffer_cache_gb", "setting_yunshu_vlm_apc_persist", "setting_yunshu_quant_mode_mxfp8"}
+
+# spoken-WAV cells: a real ASR model judges what the speech fixture says
+MODEL_ONLY |= {"transcription_spoken_formats", "translation_spoken_wav"}
 
 
 @pytest.fixture

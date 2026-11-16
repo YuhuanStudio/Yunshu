@@ -190,6 +190,8 @@ const settingdesc = {
   YUNSHU_NGRAM_DEFAULT:
     "文本模型：默认对贪婪请求启用无损的 n-gram 推测解码（也可由单次请求的 `spec_decode` 启用）。在重复性高的输出上有优势。",
   YUNSHU_SPEC_PROPOSER: "文本模型：n-gram 推测解码所用的提案器类型。",
+  YUNSHU_GENERIC_HEAD:
+    "通用层（round driver）：所服务模型附带的草稿头（DeepSeek-V4-Flash DSpark）。`off`（默认）不加载；`request` 对带 spec_decode 的请求进行草拟；`default` 另对每个贪婪行进行草拟。",
   YUNSHU_GEMMA4_ASSISTANT:
     "文本 Gemma-4 模型：辅助草稿模型目录（共享 KV 的推测解码草稿模型）。",
   YUNSHU_SDPA_CHUNK:

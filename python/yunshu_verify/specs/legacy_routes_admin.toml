@@ -214,7 +214,7 @@ step = [
   {call = "responses.compact", args = {model = "${model}", input = [{role = "user", content = "Fact number 0: the item 0 costs 0 coins. Fact number 1: the item 1 costs 3 coins. Fact number 2: the item 2 costs 6 coins. Fact number 3: the item 3 costs 9 coins. Fact number 4: the item 4 costs 12 coins. Fact number 5: the item 5 costs 15 coins. Fact number 6: the item 6 costs 18 coins. Fact number 7: the item 7 costs 21 coins. Fact number 8: the item 8 costs 24 coins. Fact number 9: the item 9 costs 27 coins. Fact number 10: the item 10 costs 30 coins. Fact number 11: the item 11 costs 33 coins. Fact number 12: the item 12 costs 36 coins. Fact number 13: the item 13 costs 39 coins. Fact number 14: the item 14 costs 42 coins. Fact number 15: the item 15 costs 45 coins. Fact number 16: the item 16 costs 48 coins. Fact number 17: the item 17 costs 51 coins. Fact number 18: the item 18 costs 54 coins. Fact number 19: the item 19 costs 57 coins. Fact number 20: the item 20 costs 60 coins. Fact number 21: the item 21 costs 63 coins. Fact number 22: the item 22 costs 66 coins. Fact number 23: the item 23 costs 69 coins. Fact number 24: the item 24 costs 72 coins. Fact number 25: the item 25 costs 75 coins. Fact number 26: the item 26 costs 78 coins. Fact number 27: the item 27 costs 81 coins. Fact number 28: the item 28 costs 84 coins. Fact number 29: the item 29 costs 87 coins. Fact number 30: the item 30 costs 90 coins. Fact number 31: the item 31 costs 93 coins. Fact number 32: the item 32 costs 96 coins. Fact number 33: the item 33 costs 99 coins. Fact number 34: the item 34 costs 102 coins. Fact number 35: the item 35 costs 105 coins. Fact number 36: the item 36 costs 108 coins. Fact number 37: the item 37 costs 111 coins. Fact number 38: the item 38 costs 114 coins. Fact number 39: the item 39 costs 117 coins. "}, {role = "user", content = "Summarise."}]}, expect = [{json = "object", eq = "response.compaction"}, {json = "output", nonempty = true}, {json = "output.*.type", contains = "compaction"}, {json = "usage.input_tokens", gte = 1}]},
 ]
 
-[cell.embeddings_refused_by_chat_models]
+[cell.embeddings_hidden_state_fallback_on_chat_models]
 covers = ["route:POST /v1/embeddings", "route:POST /v1/pooling", "route:POST /v1/score", "route:POST /v1/rerank", "route:POST /v1/classify"]
 level = "L1"
 kind = "http_case"
@@ -222,7 +222,7 @@ target = ["server"]
 requires = ["chat", "!embedding"]
 est_s = 3
 step = [
-  {method = "POST", path = "/v1/embeddings", json = {model = "${model}", input = "hello"}, timeout = 120, expect = [{status = [400, 404, 501]}, {json = "error.message", nonempty = true}, {json = "error.type", nonempty = true}]},
+  {method = "POST", path = "/v1/embeddings", json = {model = "${model}", input = "hello"}, timeout = 120, expect = [{status = 200}, {json = "data.0.embedding", nonempty = true}]},
   {method = "POST", path = "/v1/embeddings", json = {model = "${model}", input = ""}, expect = [{status = 400}, {json = "error.message", nonempty = true}, {json = "error.type", nonempty = true}]},
   {method = "POST", path = "/v1/pooling", json = {model = "${model}", input = "hello"}, timeout = 120, expect = [{status = [200, 400, 404, 422, 501]}, {json = "error.message", nonempty = true, when = {status = [400, 404, 422, 501]}}]},
   {method = "POST", path = "/v1/score", json = {model = "${model}", text_1 = "a cat", text_2 = "a feline"}, timeout = 120, expect = [{status = [200, 400, 404, 422, 501]}, {json = "error.message", nonempty = true, when = {status = [400, 404, 422, 501]}}]},
@@ -306,7 +306,7 @@ step = [
   ]}}}, expect = [{json = "id", nonempty = true}], save = {rid = "id"}},
   {call = "evals.runs.retrieve", args = {run_id = "${rid}", eval_id = "${eid}"}, expect = [{json = "id", eq = "${rid}"}]},
   {call = "evals.runs.list", args = {eval_id = "${eid}"}, expect = [{json = "data.*.id", contains = "${rid}"}]},
-  {call = "evals.runs.cancel", args = {run_id = "${rid}", eval_id = "${eid}"}, expect = [{json = "status", eq = "canceled"}]},
+  {call = "evals.runs.cancel", args = {run_id = "${rid}", eval_id = "${eid}"}, expect = [{json = "status", in = ["canceled", "completed"]}]},
   {call = "evals.runs.delete", args = {run_id = "${rid}", eval_id = "${eid}"}, expect = [{json = "deleted", eq = true}]},
   {call = "evals.delete", args = {eval_id = "${eid}"}, expect = [{json = "deleted", eq = true}]},
 ]

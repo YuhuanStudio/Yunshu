@@ -1,10 +1,14 @@
 # Verification system
 
+The console's developer docs have the same page: [Verification](../../frontend/docs/developers/verification.mdx).
+
 `scripts/dev/yunshu-verify` is the one place that says what Yunshu verifies, runs those tests and records what
-happened. It replaces the collection of older tools (`yv`, `route_checks`, `scripts/verify/verify_*.py`,
-`scripts/regression.py`, `m3sweep`, the release gate scripts and the comparison harness) one milestone at a time; each
-old check is deleted only after the new system covers it. This guide grows with the system and describes only what
-exists today.
+happened. It replaces the older tools (`route_checks`, `scripts/verify/verify_*.py`, `scripts/regression.py`, `m3sweep`,
+the release gate scripts and the comparison harness) one milestone at a time; each old check is deleted only after the
+new system covers it. The earlier `yv` tool (`scripts/dev/yv`) is deleted: its A/B stages live in `yunshu-verify ab`
+(see [A/B runs](#ab-runs)), the candidate-only probe scripts in `yunshu-verify probe`, and the rest are listed under
+[Probe scripts that run directly](#probe-scripts-that-run-directly) or are dropped. `python/yunshu_verify/yv_retired.toml`
+says where every old stage went. This guide describes only what exists today.
 
 ## The idea
 
@@ -26,10 +30,40 @@ exists today.
 ## Commands
 
 ```sh
-scripts/dev/yunshu-verify coverage                 # per-source table; exit 1 on any problem (also lints every cell)
-scripts/dev/yunshu-verify coverage --list baseline # the items still waiting for a test
-scripts/dev/yunshu-verify coverage --json          # status of every item
+# the manifest and the coverage guard
+scripts/dev/yunshu-verify coverage                  # per-source table; exit 1 on any problem (also lints every cell and parity row)
+scripts/dev/yunshu-verify coverage --list STATUS    # the items with one status: mapped excluded legacy baseline unmapped
+scripts/dev/yunshu-verify coverage --json           # status of every item
 scripts/dev/yunshu-verify coverage --shrink-baseline   # drop baseline entries that are now mapped or gone
+scripts/dev/yunshu-verify coverage --init-baseline  # create baseline.json (refused when it exists)
+scripts/dev/yunshu-verify manifest                  # every item: id, source file, detail
+scripts/dev/yunshu-verify migrate-status [--table]  # old checks taken over by the new system (--table: row by row)
+
+# cells: in-process, or one model's server session
+scripts/dev/yunshu-verify run [--tier quick|merge|release|nightly|bringup] [--only GLOB]...   # in-process cells: the gateway app, no model
+scripts/dev/yunshu-verify run --model ID [--device m3] [--no-lock] [--models-dir DIR]   # one session on the helper Mac
+scripts/dev/yunshu-verify session --model ID --run-id RID [--events FILE] [--skip-done] [--record-golden]   # what m3run and the gpuq job invoke
+scripts/dev/yunshu-verify gpu --model ID [--tier T] [--only GLOB] [--priority 3] [--timing] [--record-golden] [--no-snapshot]   # one gpuq job, waits, stores
+scripts/dev/yunshu-verify nightly [--day auto|all|mon..sun] [--budget-min 120] [--priority -1] [--dry-run]   # nightly tier, rotated by weekday
+scripts/dev/yunshu-verify nightly --report   # regressions against the previous nightly run; exit 1 on one
+scripts/dev/verify-nightly-install [--apply] [--uninstall]   # the 02:30 LaunchAgent (dry run unless --apply)
+scripts/dev/yunshu-verify cold-ab --model ID [--reps 3] [--priority 3]   # is a session's cold TTFT a fresh process's? (one gpuq job)
+
+# candidate against base
+scripts/dev/yunshu-verify ab --base REF --cand REF --model ID --suite NAME --label NAME [...]   # see A/B runs
+scripts/dev/yunshu-verify ab-status RUN             # state of a run (running, or not running and how to resume)
+scripts/dev/yunshu-verify ab-wait RUN               # block until the verdict; exit code = the verdict's
+scripts/dev/yunshu-verify ab-reprioritize RUN PRIORITY   # move the run's queued jobs to another priority
+
+# other gates and probes
+scripts/dev/yunshu-verify preflight --base REF --cand REF   # CPU only: changed python/ modules with no unit test (runs nothing)
+scripts/dev/yunshu-verify gate [--fresh] [--stages LIST] [--priority 0] [--ref REF]   # release gate through gpuq, one job per stage
+scripts/dev/yunshu-verify probe NAME [--cand REF] [--model DIR] [--priority 3]   # one candidate-only probe script as a gpuq job
+
+# results
+scripts/dev/yunshu-verify runs [--limit 10]         # recent runs and their verdicts
+scripts/dev/yunshu-verify reindex                   # rebuild the sqlite index from the event files
+
 scripts/dev/yunshu-verify manifest                 # every item: id, source file, detail
 scripts/dev/yunshu-verify migrate-status [--table] # how many old checks the new system has taken over (the table: row by row)
 scripts/dev/yunshu-verify run                      # every in-process cell: the gateway app, no model, no GPU
@@ -40,11 +74,19 @@ scripts/dev/yunshu-verify gpu --model ID [--tier merge] [--timing]   # one model
 scripts/dev/yunshu-verify session --model ID --run-id RID   # what m3run and the gpuq job invoke (--events FILE, --skip-done to resume)
 scripts/dev/yunshu-verify ab --base REF --cand REF --model ID --suite quick   # candidate against base (see A/B runs)
 scripts/dev/yunshu-verify ab-status RUN / ab-wait RUN / ab-reprioritize RUN P   # follow, wait (exit code = the verdict's) or re-queue an A/B run
+scripts/dev/yunshu-verify m3sweep [--only KEY,...] [--commit REF] [--dry-run]   # the helper Mac's correctness sweep (see "M3 sweep")
 scripts/dev/yunshu-verify runs                     # recent runs and verdicts
 scripts/dev/yunshu-verify reindex                  # rebuild the sqlite index from the event files
 ```
 
-`run` exits 0 only for a green run, and prints every cell that is not green with its reason.
+Subcommands that are internal to a queue job, not for people: `ab-worker` (one A/B round), `cold-ab-worker`.
+Every command takes `--help`; `--results DIR` (where given) overrides the result store root.
+
+Exit codes: `run`, `gpu`, `nightly` and `cold-ab` exit 0 only for a green (PASS) run. `session` exits 0 once its session
+has run to its `complete` record; its verdict is the ingester's, read from the events. `ab` and `gate` exit with the
+verdict's code (see [A/B runs](#ab-runs)). `probe` exits 0 for PASS, 1 for FAIL and 2 for INFRA. `preflight` exits 1 when
+a changed module has no test and is not allowed by the allowlist. `coverage` exits 1 on any problem. Usage and tool errors
+exit 2.
 
 ## Item ids and statuses
 
@@ -97,19 +139,25 @@ step = [ ... ]                         # the executor's own parameters
 | `settings_contract` | every covered setting: parse, bounds, rejection of bad values, override > environment > config file > default, `applies` class, `docs/CONFIGURATION.md` generated | none; the settings come from `covers` |
 | `cli_help` | every covered command answers `--help` and lists its subcommands | none; the commands come from `covers` |
 | `node_test` | `node --test` on console test files; every covered `ui:api/` function must be named in them | `files` |
+| `playwright` | one browser spec on one project (needs the console's dependencies; without them INFRA) | `spec`, `project` |
 | `sdk_case` | calls through the official `openai` / `anthropic` SDKs and checks the parsed result | `sdk`, `step`: `call args expect save join sum error bytes` |
 | `reasoning_split` | content / reasoning_content of a thinking model against evidence the server's own parser did not make: the markerless `/v1/completions` text (conservation), the engine's reasoning-token count against the tokenized reasoning, the text before `</think>` (stop oracle), stream == plain, Anthropic thinking blocks and Responses reasoning items | `prompt`, `max_tokens`, `budget` |
 | `card_probe` | each flag of the model card against a probe of the capability, both directions (claimed but broken, or working but unclaimed, is FAIL); the evidence is the claimed x measured matrix | `probe`: `name flag contains trait step success` |
 | `tool_parse` | tool-call count, finish reason, ids, argument JSON against the schema, no raw markup, stream == plain | `tools`, `case` |
 | `identity` | `mode = apc`: a prefix-cache hit and a partial hit equal a cold run token for token, engagement proven by `cached_tokens` against the card's claim; the cold reference is cold in every tier (RAM, warm and SSD are cleared through `POST /v1/yunshu/cache/tiers/clear`, repeated while the write-behind is busy), and a reference that still hits makes the cell INCONCLUSIVE; `mode = concurrent`: n requests together equal their solo runs | `mode`, `n`, `max_tokens` |
 | `error_sweep` | every probe is refused with a 400/422 in the API family's error object (a 404 for an unknown model does not count); probes TOML cannot hold are `raw` strings; `served = true` probes are judged by the engine and run on a server only | `path` (or a list), `family`, `probe` |
-| `speed` | cold and warm TTFT at several sizes, decode tokens/s, concurrent throughput; the first request is a discarded warm-up, a cold request must report `cached_tokens` 0 and a warm one above 0, the noise (half the range over the median) above `max_noise` adds repeats and then makes the cell INCONCLUSIVE; always `timing = true` | `mode` (`ttft` `decode` `concurrent`), `facts`, `reps`, `n`, `max_tokens`, `min_tokens` |
+| `speed` | cold and warm TTFT at several sizes (`ttft`), decode tokens/s (`decode`), concurrent throughput (`concurrent`), and the next turn of a conversation (`followup`: turn 1 cold, then turn 2 must hit the cache the reply left); the first request is a discarded warm-up, a cold request must report `cached_tokens` 0 and a warm one above 0, the noise (half the range over the median) above `max_noise` adds repeats and then makes the cell INCONCLUSIVE; always `timing = true` | `mode` (`ttft` `decode` `concurrent` `followup`), `facts`, `reps`, `n`, `max_tokens`, `min_tokens`, `think_s` (followup: idle time between the turns) |
 | `golden` | greedy digests (`mode = digest`) or teacher-forced top-k scores (`mode = logprobs`: mean KL, top-1 agreement, realized-logprob difference) against a golden recorded on an accepted build of the same checkpoint in `$YUNSHU_VERIFY_GOLDEN` (default `<store>/golden`); no golden is INCONCLUSIVE, `--record-golden` records one where none exists (that run is INCONCLUSIVE too) | `mode`, `prompt` / `window`, `k`, `max_kld`, `min_top1` |
 | `capmatrix` | the rows of one group of `scripts/dev/capmatrix.json`, run with the matrix's own runner (shared with the competitor comparison); rows the model cannot serve are N/A by their declared feature | `group` |
 | `memory_ladder` | requests at a context ladder in the one session: each rung is a reply or the engine's memory refusal (a 5xx, an empty reply or a crash fails); Metal peak and footprint per rung, the logged admission estimate against the measured peak, then idle release, `memory-census` owners (unowned > 1 GiB fails) and the footprint after a follow-up | `rungs`, `margin`, `unowned_gib`, `idle_slack_gib`, `cache_slack_gib`, `idle_s` |
+| `needle` | retrieval of one shelf's ledger volume from a context of `facts` reference notes (2300 = 32K, 9200 = 128K); `items` shelves per context, each a cold request. Outside an A/B run the cell passes when every item is correct; in an A/B arm the per-item results go to the capture sink | `facts`, `items` |
+| `long_ladder` | the long-context ladder in one session, 64K to 1M and the card's declared window: each rung is sized with the served model's own token count; a nonce-prefixed cold request must report `cached_tokens` 0 and the repeat must hit the cache the card claims; the recall is the shelf's ledger volume; the rung is a reply or the engine's memory refusal (a 5xx, an empty reply, a crash or a client timeout fails it). Per rung: TTFT cold and warm, decode rate with its noise over the two samples, Metal peak and footprint; then idle release and the owner census. A rung above the card's window is N/A with the window named | `rungs`, `decode_tokens`, `idle_s`, `unowned_gib`, `idle_slack_gib`, `timeout_base_s`, `timeout_per_ktok_s` |
+| `soak` | sustained mixed load for `minutes` (default 10): concurrent streamed chats of four prompt sizes (about 1K to 32K tokens), client cancels and follow-up turns. Judged on zero 5xx, complete replies or clean refusals only, the p99 TTFT of each size class against its own first minute (`ttft_factor`), one answer after the load, and memory after idle against the start (active, footprint, allocator cache, and the census of holders with no Python owner). Too few samples, or no cancel or follow-up, is INCONCLUSIVE | `minutes`, `concurrency`, `first_s`, `ttft_factor`, `cancel_p`, `followup_p`, `idle_s` |
+| `agent_session` | a scripted tool-using session through the OpenAI chat API, ported from the Read scenario of `scripts/research/covaudit_session.py`: each tool call must parse and name the expected file, the final reply must recall every needle, and with a claimed prefix cache each request after the first reports `cached_tokens` of at least 85 % of the previous prompt, across an idle gap (`gap_s`). The SIGTERM restart half of that script is not in this cell | `files`, `file_tokens`, `gap_s`, `rules` |
+| `probe` | deterministic engine counters of a few short cold decodes, read from the server's own log: tokens per round with the acceptance histogram, nodes per round, rounds, ms per round, joined with the client's decode rate and TTFT. A log with no counter line is not a cell error: the evidence says `no_counters` and the A/B stage decides | `prompts` (`{name, text \| facts}`), `max_tokens` |
+| `round_profile` | candidate only, diagnostic: the round driver's own profile of a long greedy decode, read from the server log (GPU idle and host time per round and segment, or synchronized per-stage sums). PASS means complete evidence, never a speed or identity win; a log without the records is FAIL | `facts`, `max_tokens` |
 | `modality` | the non-chat engines on small checkpoints: embeddings (paraphrase nearer than unrelated, batch == single, base64, `dimensions` as an L2-normalized prefix, an oversize dimension is a 4xx), score/classify, rerank order, TTS (a real WAV whose length grows with the text), ASR (words of audio spoken by the OS `say` voice, English and Chinese), OCR (text drawn with PIL) | `mode` (`embeddings scoring rerank tts asr ocr`), `phrase`, `expect`, `locale` |
 | `chat_contract` | gateway contracts of a chat model: token accounting against the server's own tokenizer and streamed usage, `n` choices, JSON mode; a model that cannot stop thinking gets a larger token budget | `mode` (`usage n_choices json_mode`) |
-| `playwright` | one browser spec on one project (needs the console's dependencies; without them INFRA) | `spec`, `project` |
 
 An expectation has one subject (`status`, `json` path, `header`, `text`) and any number of operators: `eq ne type
 nonempty contains not_contains matches in gt gte lte len_gte len_eq absent joined_contains joined_matches joined_nonempty each_has increasing all_null null_except_last`, plus `eq_sum` (equals the sum of other paths), `joined_eq_path` (the text pieces joined equal another path's) and `when` (a condition under which the rest applies). `distinct_words_gte` (on a text subject) counts the case-folded distinct words of a string: at least N. A streamed step
@@ -133,6 +181,32 @@ ones that run there, and it judges correctness only. A server that does not come
 finishing its session, is `INFRA` and never green. The in-process target (`run` without `--model`) starts the gateway
 app once on a throwaway HOME with auth off and no model, so it needs no GPU and no checkpoint.
 
+## M3 sweep
+
+`yunshu-verify m3sweep` is the helper Mac's correctness sweep (the `m3sweep` check of the release checklist). It runs the
+fourteen keys of the retired `scripts/dev/m3sweep` (`PLAN` in `python/yunshu_verify/m3sweep.py`), each one job of
+`scripts/research/m3sweep_jobs.py` with the same argv (`tests/unit/test_verify_m3sweep.py` pins it): `env`, `wire-q25-3b`,
+`wire-q35-08b`, `wire-q35-9b`, `routes`, `omni-gemma`, `routes-speech`, `routes-ocr`, `routes-image`, `routes-embed`,
+`routes-embed2`, `agent-q35-2b`, `agent-q25-3b` and `units`. `--only` takes keys (comma list or repeated). `--commit REF`
+(default HEAD) sweeps a clean detached worktree of that commit.
+
+* **The lane.** Each key is one `scripts/dev/m3run --committed` session (the helper's lock, its stall guard, its checkout of
+  the commit). The helper side runs `python -m yunshu_verify.m3sweep worker --key KEY`, which runs the job in its own process
+  group under the key's time limit and prints one `VERIFY-M3SWEEP` record: the exit code, the job's output, and the device m3run
+  set. Checkpoints are synced by m3run and refused up front unless they are on the helper's allowlist (the same list as the
+  retired queue's; a test keeps them equal).
+* **Judgement, fail closed.** PASS needs exactly one record, a job exit of 0, a complete output with `pass` true, and the
+  device m3. A missing record, a nonzero exit, an incomplete or failed output, or a device other than m3 is FAIL. A stall
+  (m3run 124), a dropped ssh (255) or the job's time limit is INFRA. Route coverage (every served route has a passing check in
+  one of the six routes keys) is judged only when the run includes all six; a partial run says nothing about it.
+* **Not carried over.** No queue priority, label or memory admission (the lane has none; the M3 holds one small model at a time),
+  and no `--collect` (a run is synchronous). The M3 is portability and correctness evidence only: no tok/s, no timing verdict.
+* **Where it goes.** `<build>/<sha7>-<time>/verdict.json` (`verdict`, `sha`, `jobs` with each key's `status` and `problems`,
+  `known_gaps`, `env_versions`, `note`) and the per-key outputs beside it. The result store gets a run of tier `m3`, one cell per
+  key as `m3sweep:<key>` (`route-coverage` for the cross-key check), and the coverage rows.
+* **Parity.** Each key's row in `parity.toml` is `command` (`yunshu-verify m3sweep --only KEY`): the same job, the same judgement,
+  run on the helper through m3run instead of the retired queue. `--dry-run` prints every key's local argv and checkpoints.
+
 ## Result store
 
 Results only; no server logs or raw captures are kept. The default root is `/Volumes/P5Plus/yunshu-build/verify-results`;
@@ -142,9 +216,33 @@ store. `runs/<run_id>/events.jsonl` is append-only and is the source of truth; `
 schema is `python/yunshu_verify/store/schema.py`. Every run also stores one coverage row per manifest item (the worst
 status of its cells in that run, `NOT_RUN` when none ran).
 
-The engine serves the store read-only for the console's Verification tab (`#/qa`, under Diagnostics):
-`GET /v1/yunshu/qa/runs`, `/runs/{run_id}`, `/runs/{run_id}/cells`, `/runs/{run_id}/sessions` and `/coverage`
-(the latest known status per item over the last 30 runs).
+The engine serves the store read-only for the console's Verification tab (`#/qa`, under Diagnostics). Every route needs
+`admin`; with `YUNSHU_VERIFY_RESULTS` unset each answers 404 and names the setting, and an empty directory answers 404 too.
+A malformed query is a 400 through the gateway's validation handler (the router alone would say 422).
+
+| Route | Answers |
+|---|---|
+| `GET /v1/yunshu/qa/runs?tier=&commit=&limit=` | recent runs, newest first, with the cell counts per status |
+| `GET /v1/yunshu/qa/runs/{run_id}` | one run: counts per status, its sessions |
+| `GET /v1/yunshu/qa/runs/{run_id}/cells?status=` | its cells with reasons and the `probes_json` summary |
+| `GET /v1/yunshu/qa/runs/{run_id}/sessions` | its server sessions (load seconds, loads) |
+| `GET /v1/yunshu/qa/coverage` | the latest known status per manifest item over the last 30 runs |
+| `GET /v1/yunshu/qa/coverage/trend?runs=` | per recent run, oldest first: item counts by status (default 20 runs) |
+| `GET /v1/yunshu/qa/ab/{run_id}` | an A/B run (tier `ab`): candidate, base, suite, label, GPU seconds, loads, the comparison per stage and the arm cells |
+| `GET /v1/yunshu/qa/trend?cell=&metric=&model=&ctx=&limit=` | one metric over the recent runs: commit, time, value, noise, samples |
+| `GET /v1/yunshu/qa/trends` | every (cell, metric, model) series with its recent values (feeds the trend picker) |
+
+The A/B route answers 404 for an unknown run and for a run that is not tier `ab`. The index does not keep the run event's
+`base_sha`, `label` and `suite`, so that route reads them from the one run's `events.jsonl` (read-only; only run ids the
+index already knows are opened); a run whose event file is gone shows the base as not recorded. Its comparison rows are the
+`ab:<stage>` cells' metrics `<metric>.delta_pct` and `<metric>.noise_pct` with their context length; its arm cells are the
+per-arm cells, variant `<arm>.r<round>`. A trend point is one (run, context length): a run that recorded a metric more than
+once gives the mean of those values and `samples` says how many there were.
+
+The console page shows, for the selected run: its verdict and cells (failing cells with reasons, then the receipts: every
+cell with its reasons and the probe summary collapsed); for an `ab` run the A/B comparison and arm cells; the trend chart
+of a picked series (an inline SVG line, with a context-length picker when the metric has several); and the coverage
+table and the green share over the recent runs. Nothing on the page writes to the store.
 
 ## GPU sessions
 
@@ -159,63 +257,268 @@ cap (quick 12, merge 45, release 150, nightly 120, bringup 25 minutes) makes a p
 different restart-class settings cannot share one job, so the command refuses them. The job runs from a frozen checkout of
 HEAD under `/Volumes/P5Plus/yunshu-build/snapshots` (uncommitted changes are not in it, and the command says so), and the
 server it starts must import exactly that tree or the session fails before loading. The `bringup` tier runs every cell that
-needs a served model (and, with `--record-golden`, records the goldens of a new model); `yunshu-verify nightly` queues the
-nightly tier for the catalog models marked `nightly = true`, at priority -1 (preempted by normal work, started when serving is
-idle), inside `--budget-min` (default 120): a model whose estimate would pass the budget is skipped and named.
+needs a served model (and, with `--record-golden`, records the goldens of a new model). `yunshu-verify nightly` queues the
+nightly tier for the catalog models marked `nightly = true`, at priority -1 (preempted by normal work), inside `--budget-min`
+(default 120): a model whose estimate would pass the budget is skipped and named; `--dry-run` prints the plan only.
+The nightly section below covers the rotation, the scheduler and the report.
 
 Cells read the served model's card and judge by it, so one cell serves every catalog model: a trait the model lacks
 (`requires`, or `trait` on a probe or case) is N/A or skipped with the trait named; `!trait` requires its absence (a chat model must refuse speech). `parity.toml` is the migration table of the
 old route checks and the family check: `map` rows count as migrated (all assertions are in the named cells), `partial` rows
-list the gap, `later` rows say what they wait for.
+list the gap, `later` rows say what they wait for. `unit` rows name a test function that must exist, and `command` rows
+name a `yunshu-verify` subcommand that must exist.
+
+Two more grades cover checks that live outside the cells. `unit` (`tests = ["tests/unit/test_x.py::test_name"]`) says a named
+unit test asserts everything the old check asserted, for checks that need no model; the guard fails when the named function
+does not exist, so a renamed test cannot keep a migrated row green. `command` (`command = "yunshu-verify <subcommand> ..."`) says a
+`yunshu-verify` command is the replacement; the guard fails when the subcommand does not exist. A row is only `unit` when the
+test would fail on the old check's bad input: a test that cannot fail is not a migration, so a partly covered check stays `partial`.
+
+## Nightly
+
+The nightly tier runs the catalog models marked `nightly = true`, each as one gpuq job at priority -1 (preempted by normal
+work; it starts only when serving is idle), one model after another. `--day` picks the rotation:
+
+- `--day auto` runs today's weekday. A model with `nightly_days = ["mon", ...]` in `catalog/models.toml` runs only on those
+  days; a nightly model with no `nightly_days` runs every night. `--day all` (the default for a manual run) ignores the days.
+- The rotation (DESIGN §6.2): Monday the 27B full option sweep (`qwen3.8-27b-oq4e-mtp`, 39 min estimated); Tuesday
+  Flash-Next; Wednesday DeepSeek-V4-Flash; Thursday GLM-5.3; Friday Qwen3-Omni-30B plus ASR, TTS, OCR and image
+  (`glm-ocr-bf16`, `z-image-turbo-mlx-4bit`); Saturday and Sunday the small families (Qwen3.5 9B, 2B and 0.8B on Saturday,
+  Qwen2.5-3B, Gemma-4 E4B and E2B on Sunday, about 38 min each, so one night stays inside the 120-minute budget).
+- The budget applies per night: a model whose estimate would pass `--budget-min` is skipped and named, never half-run.
+- The 27B estimate is kept under 40 minutes by `memory_ladder` leaving the nightly tier (it runs on quick, merge, release
+  and bringup). The 128K ladder of the DESIGN table is not a nightly cell yet: the A/B long-context cells (`ab_memory_long`)
+  run only under `yunshu-verify ab`.
+
+Scheduler: `scripts/dev/verify-nightly-install` renders `scripts/dev/launchd/com.yunshu.verify-nightly.plist.template` with
+this checkout's path and prints the `launchctl` commands. Nothing is copied or loaded without `--apply`; `--uninstall` removes
+the job. The job runs `scripts/dev/yunshu-verify nightly --day auto --priority -1` at 02:30 local time, with its output in
+`/Volumes/P5Plus/yunshu-build/verify-results/nightly.log`. The external disk must be mounted at 02:30 or the job cannot open
+its log. The report is a separate command: the scheduler does not run `nightly --report`.
+
+Report: `yunshu-verify nightly --report` reads the result store's finished runs with tier `nightly`. For each model it compares
+the latest run with the one before it, cell by cell (`cells` by run, cell and variant), and prints the commits between the two
+runs' `commit_sha`. A cell that was PASS and is now FAIL or INFRA is a regression and the command exits 1. A PASS that now reads
+INCONCLUSIVE, NOT_RUN or is missing is printed as `weakened` and does not change the exit code. A store with no finished nightly
+run prints `NOT_RUN` and exits 1: nothing measured is not a pass. A model with one nightly run has nothing to compare yet.
 
 ## A/B runs
 
-`yunshu-verify ab --base REF --cand REF --model ID --suite SUITE --label NAME [--priority P] [--detach]` is the merge-decision
-tool: it measures a candidate commit against a base commit on one model and ends in one verdict (`PASS` exit 0, `FAIL` 1, `INFRA_ERROR`
-2, `INCONCLUSIVE` 3). A ref gets a pinned worktree under `/Volumes/P5Plus/yunshu-build/verify/trees`, a directory is used as it is
-(its uncommitted changes are hashed into the arm's key); the base must be an ancestor of the candidate (`--base-not-ancestor-ok`).
-`--model` is a catalog id or a checkpoint directory; `--env`, `--cand-env` and `--base-env` set restart-class settings and are parsed by
-each arm's own settings registry on the CPU first.
+`yunshu-verify ab` is the merge-decision tool: it measures a candidate against a base on one model and ends in one verdict.
 
-* **Rounds.** One gpuq job is one round: the arms' servers load one after the other inside it (base, candidate, then the candidate
-  with `YUNSHU_VLM_DRAFT=off` while its speculation is engaged), the order alternating every round. The harness is a frozen copy of
-  this checkout's HEAD; only the server's tree differs per arm. Greedy digests and scores are deterministic and are taken in round 0;
-  every round measures the speed cells (`--reps` rounds, default 3).
-* **Suites** (`yunshu-verify ab --help`): `quick` (identity, apc, kld, speed), `decode`, `prefill`, `scheduler`, `zh`, `kld`, `long-speed`
-  (32K and 128K cold/warm TTFT and a 2048-token decode), `round_profile` (candidate only: the round driver's GPU-gap and stage profile);
-  or a comma list of stages (`identity,speed`). A yv stage that is not ported (`probe`, `smoke`, `quality`, `longqa`, `conc`, `memory`, ...)
-  is refused with exit 2, never skipped; the verdict names the yv stages a suite no longer runs.
-* **Identity.** Base and candidate greedy digests and prompt-token counts must be equal over eight prompts (English, code, two Chinese
-  scripts, 1K/2K/8K of reference notes); a logprob difference on equal tokens is cross-version drift and only reported. Spec on == off
-  must be bit-equal and the engine's own log must say `draft=off` for the off arm; a base and a candidate that engage different modes fail.
-* **Speed.** TTFT cold/warm at three sizes and decode tokens/s on three prompts, judged on the paired per-round deltas: a regression is
-  worse than `max(2 %, noise)` (`--speed-tol`) with all but one round agreeing (and 5 ms for a time), regressions are confirmed with two
-  more rounds and robust statistics (median of deltas, 1.4826 x MAD), and a metric whose noise is above 5 % makes the stage `INCONCLUSIVE`.
-  A round whose job was CPU-contended or paused is rerun (timing cells only, twice); still rejected, the stage is `INCONCLUSIVE`.
-* **State and results.** `<store>/ab/<label>-<candidate key>/` holds `state.json`, the event files, `verdict.json` and `verdict.md` (a Chinese
-  summary and an English PERF_TREND block). Rerunning the same command re-attaches to a live job and reuses finished rounds; other
-  parameters under the same label are refused. The result store gets a run of tier `ab` (arm cells as variants `<arm>.r<round>`, the
-  comparisons as cells `ab:<stage>`, GPU seconds and loads as `ab:budget`), so the console's Verification tab lists A/B runs.
-* **Not ported from `yv ab`.** The context x kind grid and follow-up turns, the fp32-reference KLD arm, `--spec-modes` and the
-  `--*-change-ok` allowances, arm-specific virtual environments, `--observe`, base caches (`--reuse-base-speed`) and the m3 lane of
-  `round_profile`. `docs/research/verify2/AB_PARITY.md` lists every yv mechanism and where it went.
+```sh
+scripts/dev/yunshu-verify ab --base REF --cand REF --model ID --suite quick --label NAME [--priority 3] [--detach]
+```
 
-## Cold references and speed cells
+* **Arms.** `--base` and `--cand` take a git ref (a commit gets a pinned worktree under
+  `/Volumes/P5Plus/yunshu-build/verify/trees`) or a checkout directory (used as it is; its uncommitted changes are hashed
+  into the arm's key). The base must be an ancestor of the candidate unless `--base-not-ancestor-ok` is passed.
+  `--model` is a catalog id or a checkpoint directory. The harness always runs from a frozen copy of this checkout's HEAD
+  (`--no-snapshot` runs it from the checkout instead); only the server's tree differs per arm.
+* **Own-venv arms.** An arm whose checkout holds `.verify-own-venv` and a `.venv/bin/python` runs its server (and its
+  quality job) on that interpreter: a dependency-upgrade A/B. Its key carries a fingerprint of the venv's wheel receipts,
+  so a rebuilt wheel never reuses another build's verdict. (`.yv-own-venv` is accepted as the old marker.) Arms without the
+  marker use the harness's interpreter.
+* **Rounds.** One gpuq job is one round: the arms' servers load one after the other inside it (base, candidate, then the
+  candidate with `YUNSHU_VLM_DRAFT=off` while its speculation is engaged), the order alternating every round, so a round
+  is paired in time. Captures (greedy digests, teacher-forced scores) are deterministic and are taken in round 0 only;
+  every round measures the speed cells. `--reps` sets the number of rounds (default 3). A round whose job was CPU-contended
+  or paused is not a measurement: its timing cells are rerun (at most twice), and a round still rejected makes the speed
+  stage INCONCLUSIVE. A job that ends without its `complete` record is rerun whole.
+* **Environment.** `--env K=V` applies to both arms, `--cand-env` to the candidate only, `--base-env` to the base; these
+  are restart-class settings and are parsed by each arm's own settings registry on the CPU first.
+* **Suites** (`yunshu-verify ab --help` lists them):
 
-A speed cell in a session is a stand-in for a fresh process's first request only if the two agree. `yunshu-verify cold-ab
---model ID` measures that as one GPU-queue job: three fresh servers, each timing one prompt as the process's first request, after an
-unrelated request and a clear of every cache tier (session-cold), and behind a new nonce prefix (nonce-cold). Verdict: the median
-session and nonce TTFT within `max(5 %, half the spread of the process samples)` of the process median, no cached tokens, identical
-greedy tokens. On 27B oQ4e-mtp (2026-11-15, 3.4K-token prompt) the process TTFT was 4.51 s, session 4.41 s, nonce 4.48 s
-(band 0.23 s) with identical tokens, so the speed cells run inside the one session. One prompt size and one model were measured;
-re-run it for another family before trusting a speed cell there.
+  | Suite | Stages |
+  |---|---|
+  | `quick` (`--quick`) | smoke, probe, identity, apc, kld, speed |
+  | `decode` | smoke, probe, identity, apc, speed |
+  | `prefill`, `scheduler` | smoke, identity, apc, kld, speed |
+  | `tiny` | smoke, identity, apc, speed, memory (a dry run of the tool on a small model) |
+  | `memory` | smoke, identity, memory |
+  | `full` | smoke, identity, apc, quality, kld, speed, memory |
+  | `long` | identity, apc, speed_long, memory_long, longqa, conc |
+  | `long-gate` | identity, apc, conc |
+  | `long-speed` | speed_long |
+  | `zh` | identity, speed (Chinese prompts are in the identity set) |
+  | `console-identity` | identity, apc |
+  | `probe` | probe |
+  | `quality` / `quality-think` | quality (MMLU-Pro, 200 items; `quality-think` 300 items with 16K-token thinking replies) |
+  | `kld` / `kld-ref` / `kld-decode` | kld / kld_ref / kld_ref_decode |
+  | `round_profile` | round_profile (candidate only) |
+
+  A comma list of stages, such as `--suite identity,speed`, runs those stages in the canonical order. A name that is an old
+  `yv` stage this tool does not port is refused (exit 2), never skipped.
+
+* **Stages** (run in this order: `smoke probe identity apc quality kld kld_ref kld_ref_decode speed speed_long conc memory memory_long longqa round_profile`):
+
+  | Stage | What it does | Passes when |
+  |---|---|---|
+  | `smoke` | both arms serve and answer a short greeting. `--engaged log:REGEX` (a line in the candidate's server log) or `spec:MODE` (the candidate's speculative mode, read from the engine's runner line) proves the candidate path ran | the arms answer and every `--engaged` check matched |
+  | `probe` | a few short cold greedy decodes per arm (`ab_probe`). The engine's per-request round counters (tokens per round with the acceptance histogram, nodes per round, rounds) must match between arms; ms per round and tok/s are compared within `--probe-ms-tol` (default 3 %) | counters match and the timings are within tolerance. An arm that prints no counters is INCONCLUSIVE when the suite runs `speed` (which decides), otherwise FAIL |
+  | `identity` | greedy digests of eight prompts (arithmetic, code, prose, two Chinese prompts, 1K, 2K and 8K of reference notes; the 2K and 8K ones also run a follow-up turn), covering text, reasoning, tool calls, finish reason and token count. The candidate with drafting off (`candoff`) must equal the candidate with it on, unless `--no-spec-off` | base and candidate digests and prompt-token counts are equal; spec on == off bit for bit; the engine's log says `draft=off` for the off arm |
+  | `apc` | the warm request (served from the prefix cache) equals the cold one and reports `cached_tokens > 0` (the `apc_hit_equals_cold` cell) | hit equals miss |
+  | `quality` | paired MMLU-Pro through `scripts/research/accuracy/paired_eval.py`, one gpuq job per arm and round (up to six rounds) until both arms scored every item; each arm uses its own interpreter (or the `PAIRED_PY` environment) and the stage refuses before queueing when that interpreter lacks the tree's dependencies. Release suites only | every item scored in both arms and the net difference in correct answers within one (`--mmlu-n`, `--quality-thinking`) |
+  | `kld` | teacher-forced top-k logprobs of five short windows (`ab_kld`, `golden` mode `logprobs`) on base and candidate | KL and top-1 agreement within the cell's bounds (`max_kld`, `min_top1`); a real difference is reported |
+  | `kld_ref` / `kld_ref_decode` | fp32-reference captures through `scripts/kldcap` (the base tree with dense fp32 attention) over the 15-window corpus of 8K and 32K real documents: `kld_ref` scores the prefill path, `kld_ref_decode` the decode path (T=1 steps through the served decode kernels). Captures are cached under `/Volumes/Micron/yunshu-kld-cache` per engine source, model, environment and corpus | PASS when `KLD(ref\|\|cand) <= KLD(ref\|\|base) x 1.1 + eps` and the candidate's top-1 agreement with the reference is not lower than the base's beyond the noise (`scripts/kldcap/noise.json`: eps 0.002, top-1 noise 0.001). An incomplete window fails. The prefill reference applies to the Qwen3.5 and Qwen4 model types only, and the decode reference to any model: elsewhere the stage is N/A, INCONCLUSIVE (`--arith-change-ok` makes it FAIL) |
+  | `speed` | arm sessions: cold/warm TTFT at 70, 140 and 560 facts (`ab_speed_ttft`), decode on a 256-token reply (`ab_speed_decode`), and follow-up turns at 140 and 560 facts (`ab_speed_followup`, turn 2 must hit the cache). Judged on the paired per-round deltas: a regression is worse than `max(--speed-tol, noise)` (default 2 %) with all but one round agreeing (and 5 ms for a time metric); regressions are confirmed with two more rounds and robust statistics; a metric whose noise is above 5 % makes the stage INCONCLUSIVE | no metric regresses; a regression or a noisy stage is FAIL or INCONCLUSIVE as above |
+  | `speed_long` | the same at 2300 and 9200 facts (32K and 128K): TTFT, a 2048-token decode, and a follow-up after a 12 s pause | the same rules as `speed` |
+  | `conc` | two concurrent 32K-context requests (`ab_speed_conc`, n = 2), total tokens per second | regression beyond 10 % (`tol`) fails |
+  | `memory` | a context ladder of 8K and 32K (`ab_memory`): Metal peak, footprint and idle excess per rung | the candidate may use at most 3 % + 0.25 GiB more than the base on each metric |
+  | `memory_long` | the same at 32K and 128K (`ab_memory_long`) | the same rule as `memory` |
+  | `longqa` | needle retrieval (`ab_needle`): four shelves at 32K and four at 128K, each a cold request | net difference in correct items within one of the base, and no missing item |
+  | `round_profile` | candidate only and diagnostic: two candidate arms with the Metal trace interposer, one in gaps mode and one in stages mode, through `ab_round_profile` | the evidence is complete. It is not a speed or identity verdict |
+
+  An arm's stage that reports nothing usable is `INFRA`; a stage that cannot decide is `INCONCLUSIVE`. Both are
+  reported with their numbers.
+
+* **Exit codes.** `0` PASS, `1` FAIL, `2` INFRA_ERROR (the tool, git, the queue, a missing arm, a parameter the tool
+  refuses; or a stage that did not run), `3` INCONCLUSIVE. Any stage with INFRA makes the run INFRA_ERROR, never a
+  regression. `ab-wait` returns the same codes.
+* **Flags** (`yunshu-verify ab --help` is the authority):
+
+  | Flag | Meaning |
+  |---|---|
+  | `--base REF\|DIR`, `--cand REF\|DIR`, `--model ID\|DIR` | required: the two arms and the model |
+  | `--suite NAME\|LIST`, `--quick` | a suite or a comma list of stages (`--quick` is `--suite quick`) |
+  | `--label NAME` | required: names the run directory; reusing a label with other parameters is refused |
+  | `--env K=V`, `--cand-env K=V`, `--base-env K=V` | server settings: both arms, the candidate, the base |
+  | `--reps N`, `--speed-tol PCT`, `--ctx T1,T2,...` | speed rounds (default 3), regression tolerance (default 2 %), TTFT sizes in tokens (about 14.6 tokens per fact) |
+  | `--probe-ms-tol PCT` | probe timing tolerance (default 3 %) |
+  | `--engaged SPEC` (repeatable) | smoke must see the candidate path: `log:REGEX` or `spec:MODE` (`field:` is refused) |
+  | `--mmlu-n N`, `--quality-thinking` | quality: item count (200; 300 for `quality-thinking`) and thinking-mode replies of 16K tokens |
+  | `--no-spec-off` | skip the candidate's drafting-off arm (identity then compares base and candidate only) |
+  | `--followup-drift-ok` | turn-2 digests may differ when the token counts are equal (the follow-up resumes from the reply's decode KV); spec on/off stays strict |
+  | `--input-change-ok` | prompts whose token count differs between base and candidate (a deliberate tokenization change) are listed instead of failing identity |
+  | `--arith-change-ok` | base and candidate digests may differ (a kernel that changes arithmetic); the run then requires `kld_ref` and `kld_ref_decode` to pass |
+  | `--spec-mode-change-ok` | base and candidate engage different speculative modes on purpose: candidate spec on == off is still checked, base vs candidate digests are skipped |
+  | `--base-not-ancestor-ok` | run although the base has commits the candidate lacks |
+  | `--priority P` (default 3) | gpuq priority of the rounds |
+  | `--budget-min M` | stop queueing rounds after M GPU minutes; the verdict is then INCONCLUSIVE |
+  | `--detach` | return at once (the run goes on in the background, its log in the run directory); follow with `ab-status` and `ab-wait` |
+  | `--models-dir DIR`, `--results DIR`, `--no-snapshot` | checkpoint directory, result store root, run the harness from this checkout |
+
+* **State and results.** `<store>/ab/<label>-<candidate key, first 21 characters>/` holds `state.json`, the event files,
+  `verdict.json` and `verdict.md` (a Chinese summary and an English PERF_TREND block), and `ab.log` for a detached run.
+  Rerunning the same command re-attaches to a live job and reuses finished rounds; other parameters under the same label
+  are refused. The result store gets a run of tier `ab` (arm cells as variants `<arm>.r<round>`, the comparisons as cells
+  `ab:<stage>`, GPU seconds and loads as `ab:budget`), so the console's Verification tab lists A/B runs.
+* **Cold references.** A speed cell in a session is a stand-in for a fresh process's first request only if the two agree.
+  `yunshu-verify cold-ab --model ID` measures that as one GPU-queue job: three fresh servers, each timing one prompt as the
+  process's first request, after an unrelated request and a clear of every cache tier (session-cold), and behind a new
+  nonce prefix (nonce-cold). Verdict: the median session and nonce TTFT within `max(5 %, half the spread of the process
+  samples)` of the process median, no cached tokens, identical greedy tokens. On 27B oQ4e-mtp (2026-11-15, 3.4K-token
+  prompt) the process TTFT was 4.51 s, session 4.41 s, nonce 4.48 s (band 0.23 s) with identical tokens, so the speed cells
+  run inside the one session. One prompt size and one model were measured; re-run it for another family before trusting a
+  speed cell there.
+
+## Release gate
+
+`yunshu-verify gate [--stages S1,S2,...] [--fresh] [--priority P] [--root DIR]` is the release gate (`scripts/release/gate.sh`
+through gpuq). Each stage is one gpuq job; a stage passes when its check rows (prefix per stage) are all PASS (a FAIL, a non-optional
+SKIP, CONTENDED, a missing row, or a job that did not finish fails it, `judge_rows`). The stages are `install`, `serve-27b`,
+`families`, `agent-sessions`, `soak-mmlu`, `soak-realistic` and `long` (`long` is not a gate.sh stage: it runs
+`yunshu-verify ab --suite long-gate` and is judged by `judge_long` on its verdict.json, fail closed on a missing verdict or a
+missing or non-PASS planned stage). A rerun on the same commit skips a stage that passed with the same evidence fingerprint
+(`stage_fingerprint`: the env the gate reads, the checkpoint identity of each model path, the long reference and the uncommitted
+diff). The gate's check functions in `scripts/release/gate_checks.py` (`sdk`, `cancel`, `long`, `family`) run inside the
+`serve-27b` and `families` stages; `tests/unit/test_verify_gate_checks.py` asserts the judges fail closed and that gate.sh runs each
+check in the stage the parity row names. The gate's 11 legacy rows are `command` rows in `parity.toml`. The stage's own checks are
+still written in gate.sh; they are not reimplemented as cells.
+
+## Release gate entry point
+
+Run the gate on a pinned commit (a clean ref, so the verdict names exactly what was tested):
+
+```sh
+scripts/dev/yunshu-verify gate --ref REF --priority P --root /Volumes/Micron/yunshu-gate \
+  --stages install,serve-27b,families,agent-sessions,long,soak-mmlu,soak-realistic
+```
+
+* `--ref REF` pins the commit (a pinned worktree is made for it). Without it the gate runs the current tree and warns when
+  tracked changes exist. `--priority P` is the gpuq priority (default 0; `release_check` uses 2). `--stages` is comma
+  separated and defaults to the seven stages above. `--root` is the install and cache root (`GATE_ROOT`); its default is
+  under `~/.cache`, so pass an external directory. `--fresh` reruns every stage; `--cell-timeout-min` caps the gate.sh jobs.
+* `scripts/dev/release_check [REF]` is the release wrapper. It runs `ci-local` through gpuq first; when that passes it
+  launches the blocking checks at once and waits for all of them: `gate`, `m3sweep`, `agentcompat`, and `agentbench`
+  (priority -3, non-blocking, collected later). It then writes `verdict.json` under `/Volumes/P5Plus/yunshu-build/release-check/<sha>/`.
+  **Not yet switched:** its gate row still calls `scripts/dev/yv gate` and reads `verify/runs/gate-<sha12>/verdict.json`,
+  both from the retired tool. Until it is changed to the command above and the new verdict path, run the gate command directly.
+* Verdict: `<store>/gate/gate-<sha12>/verdict.json` (`overall`, `exit_code`, one entry per stage with its status, reasons and
+  job) and `verdict.md` (Chinese summary). The store is `$YUNSHU_VERIFY_RESULTS`, default
+  `/Volumes/P5Plus/yunshu-build/verify-results`. Each stage also appends `<stage>.jsonl`, and its check rows sit in
+  `gate-<stage>/results-*.jsonl`. The `long` stage's own A/B verdict is under `<store>/ab/`, named in its stage entry.
+* Resume: rerunning the same commit reuses every stage that passed with the same fingerprint (see above); a stage that failed
+  or never ran is rerun. Every stage except `long` is rerun unless the install marker under the gate root names this commit.
+* Exit codes: `0` the gate passed (`overall` PASS); `1` a stage failed, or `long` lacked its checkpoint (`M`, set in
+  `scripts/research/local.env` of the main checkout). An error that stops the run before a verdict (for example git failing or
+  the queue unreachable) raises `InfraError`, writes no verdict and exits `1` with a traceback; a missing verdict is never a pass.
+
+## Comparison (`fullcmp`)
+
+`yunshu-verify compare --batch B1|B2|B4|B5 [--manifest M] [--priority P]` runs one competitor batch of
+`scripts/research/fullcmp_run.py` as **one** gpuq job. The driver runs with `--inline`: each planned slot's own command (the same
+wrapper, env, raw output and audit as before) runs inside that job, one after another, instead of a nested `gpuq submit`. The
+driver's fair-fresh rules (latest competitor releases, interleaved reps, rep 3 by rule) are unchanged.
+
+The verdict is fail closed (`python/yunshu_verify/compare.py`):
+
+- `INFRA`: the job is not `done` with rc 0, or its log has no `<batch>: N jobs done, audit clean` line, or the audit manifest
+  was not written.
+- `FAIL`: a record the audit manifest expects is missing (each cell x its rep, complete per the raw file), or the driver's audit
+  (`fullcmp_audit.py`, run by `fullcmp_run.run_audit`) exits nonzero.
+- `PASS`: neither. Recorded as tier `compare`, cell `compare:<batch>`.
+
+`B1`, `B2` and `B4` are `command` rows in `parity.toml`; `B5` stays `later` (its agent records are not unit-tested through
+`compare`). `tests/unit/test_verify_compare.py` covers the judgement with fakes (no GPU, no competitors) and the `--inline` mode.
+The competitor batches themselves are hours of GPU and are run by hand, not by the tests. The private procedure (census, manifest,
+pins, the 2-hour-plus batch) is in [FULLCOMPARE.md](FULLCOMPARE.md).
+
+## Probe scripts that run directly
+
+`yunshu-verify probe NAME` runs the candidate-only probe scripts (`console`, `toolparse`, `lane_bandwidth`, `qwen4_mtp`,
+`searchrank`, `telemetry`, `telemetry-tiny`, `client_compat`) as one gpuq job each, with the judgement the old harness made.
+The scripts below have no `probe` name yet. Run each one as one gpuq job, from the main checkout's `.venv` with
+`PYTHONPATH=<cand>/python` where a script needs it (`scripts/dev/gpuq run --help` lists the device and priority flags).
+`<cand>` is the candidate checkout and `M` a model directory. Each script writes its own verdict; the check is noted when
+it is not in the script.
+
+| Stage | Script | Command (flags after the script) |
+|---|---|---|
+| phaseb-identity, phaseb-speed | `scripts/research/phaseb_conc.py` | `--mode identity\|speed --ctx-tokens N --rep R --arms base cand --scenarios S --shapes greedy seeded --out f`, one job per cell; `validate_records`, `speed_verdict` |
+| jump_forward | `scripts/research/probe_jump_forward.py` | `--base-src B --cand-src C --model M --reps 3 --out f`; `validate_records` |
+| round-golden | `scripts/research/round_driver_golden.py` | tiny cell `--layer L --device gpu --out f`; checkpoint cell with `--model M` only when the tiny cell passed; `validate` |
+| ngram | `scripts/research/probe_ngram.py` | `--src C --model M --expect engaged --reps 3 --out f` |
+| ssd_ttft | `scripts/research/ssd_ttft_probe.py` | four cells in series (base r0, cand r0, cand r1, base r1), each with its own `YUNSHU_VLM_APC_DISK_DIR` and `YUNSHU_VLM_APC_MEMORY_GB=18` |
+| ssd_ttft_profile | `scripts/research/ttft_warm_probe.py` | `--warm 1 --spill-context 131072 --max-tokens 512 --followup-tokens 512 --rehearse --cleanup-apc --calls --no-stacks --tag T --out f`, per (ctx, kind, arm) |
+| ttft_profile | `scripts/research/ttft_warm_probe.py` | `--warm 3 --calls --no-stacks --tag T --out f`, per cell (diagnostic) |
+| snapshot | `scripts/research/bench_snapshot.py` | no single command; its planner `plan_pilots` / `plan_cells` is the entry point |
+| deployment | `scripts/research/deploy27b_segment.py` | pilot `--pilot`; hour-1 `--minutes 60 --seed 171`; resident load `--pilot --resident-load-gib 16`; all with `--model M --output f`; device m5, priority 0, no retries |
+| deployment-idle | `scripts/research/deploy27b_segment.py` | `--model M --output f --minutes 15 --seed 17 --diagnostics` |
+| service_deploy | `scripts/research/deploy27b_service.py` | `--python PY --wheel WHL --launch-method bootstrap --model M --output f` |
+| respfeat | `scripts/research/respfeat_routes.py` | `--model M --tree-sha $(git rev-parse HEAD^{tree}) --device m5 --out f`, run from `<cand>`; `judge` |
+| priorart | `scripts/research/priorfix_runtime_parity.py`, `priorfix_diffusion_timing.py`, `priorfix_capabilities.py` | `--kind retrieval\|classifier\|omni` per kind; fetch the pinned reference server (commit cfe20b0) by hand first |
+| evals | `scripts/research/evals_verify.py` | `--model M --src C --out f` (`HF_HUB_OFFLINE=1`, device m5, priority -1, mem 6 GB) |
+| rerank | `scripts/research/rerank_reference.py`, `rerank_parity.py` | CPU oracle `nice -n 15 .venv/bin/python scripts/research/rerank_reference.py MODEL --items items.json --out ref.json`, then `rerank_parity.py --model MODEL --reference ref.json --out f` |
+| embedding | `scripts/research/priorfix_embedding_parity.py` | `--model ROOT/NAME --reference REF --out f` |
+| modelprobe | `scripts/research/bigmoe_probe.py` | `--model M --src C --out f` |
+| websearch | `scripts/research/websearch_probe.py` | base `--baseline`; cand `--embedding-model /Volumes/P5Plus/models/Qwen3-Embedding-0.6B --eval-snapshot scripts/research/data/websearch_adversarial.jsonl`; `--src ARM --model M --out f` |
+| tavily | `scripts/research/tavily_probe.py` | `--src ARM --model M --out f`, with `--baseline` for base |
+| multimodal | `scripts/research/multimodal_apc.py` | per-arm cells (reps 3), then the paired-quality cell with `--parity-items` |
 
 ## Status of the build
 
-Built: the manifest and its extractors, the coverage guard with the shrink-only baseline, the cell format and its
-lint, the runner (selection by target, tier and trait; fail-closed statuses; budget-drift report), the executors in the
-table above, in-process, helper-Mac and GPU-queue sessions, the model catalog, the migration table, the result store, the
-read-only QA routes and the console's Verification tab with its coverage and trends views. Not built yet: engagement counters, long-context needle
-and paired MMLU-Pro executors, the baseline comparison of speed numbers, the three-arm hooked KLD capture, image / video generation and Realtime cells, the
-receipts view in the console, and the removal of the old tools. Coverage numbers come from `yunshu-verify coverage`;
-this guide does not repeat them.
+Built: the manifest and its extractors; the coverage guard with the shrink-only baseline; the cell format and its lint;
+the runner (selection by target, tier and trait; fail-closed statuses; budget-drift report); the executors listed above,
+run in-process, on the helper Mac and in GPU-queue sessions; `cold-ab`; the model catalog; the migration table and the
+result store; the read-only QA routes and the console's Verification tab (coverage and trends views); the A/B runner with
+every stage above, its suites, flags and own-venv arms; the candidate-only `probe` names; the release `gate` with
+per-stage persistence; `nightly`; and `preflight`.
+
+Not built yet: an on-device engagement counter (the ANE drafter's use can only be read from its log lines, and the
+parity rows say so); a store of baseline speed numbers that compares across commits (the `baselines` table exists in the
+schema, nothing writes it yet; the A/B speed stage compares base and candidate of one run only); generation-quality cells
+for image and video generation, and Realtime voice-session cells (only wire-contract cells exist: image generation
+requests and Realtime client-secret and session creation); a receipts view in the console; and the removal of the older
+tools still in the repo (`scripts/verify/verify_*.py` and the other scripts listed in the introduction; `yv` itself is
+gone). Coverage numbers come from `yunshu-verify coverage`; this guide does not repeat them.

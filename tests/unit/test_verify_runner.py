@@ -31,14 +31,16 @@ BODY = {
 }
 
 
-def chk(exp, status=200, headers=None, body=BODY, text="hello"):
+def chk(exp, status=200, headers=None, body=BODY, text="hello", raw=None):
     return ex.check(
-        exp, status, headers or {"Content-Type": "application/json"}, body, text
+        exp, status, headers or {"Content-Type": "application/json"}, body, text, raw
     )
 
 
 GOOD_BAD = [  # (expectation, holds, fails)
     ({"json": "object", "eq": "list"}, {}, {"body": {"object": "x"}}),
+    ({"bytes": True, "len_gt": 2}, {"raw": b"abc"}, {"raw": b"a"}),
+    ({"bytes": True, "starts_with": "RI"}, {"raw": b"RIFF"}, {"raw": b"WAVE"}),
     ({"json": "name", "ne": "other"}, {}, {"body": {"name": "other"}}),
     ({"json": "data", "type": "list"}, {}, {"body": {"data": "no"}}),
     (
@@ -298,8 +300,15 @@ class Resp:
             raise ValueError("not json")
         return self._body if self._body is not None else json.loads(self.text)
 
+    @property
+    def content(self):
+        return self.text.encode()
+
     def iter_text(self):
         yield self.text
+
+    def iter_bytes(self):
+        yield self.text.encode()
 
     def __enter__(self):
         return self
@@ -639,3 +648,12 @@ def test_sdk_event_validation_is_strict():
             [{**good, "delta": 5}],
             "step 0",
         )
+
+
+def test_an_absent_field_fails_its_expectation_instead_of_crashing_the_report():
+    """`eq` / `eq_sum` / `matches` on a field the answer lacks used to raise TypeError from the failure message (cell INFRA, not FAIL)."""
+    from yunshu_verify import expect
+
+    for exp in ({"json": "usage.total_tokens", "eq": 7}, {"json": "usage.total_tokens", "eq_sum": ["usage.a", "usage.b"]}, {"json": "usage.x", "matches": "^a"}):
+        msg = expect.check(exp, status=200, body={"usage": {"a": 1}}, headers={}, text="")
+        assert msg is not None, exp  # a FAIL sentence, never an exception

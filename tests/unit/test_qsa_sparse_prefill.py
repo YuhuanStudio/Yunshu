@@ -162,7 +162,7 @@ def test_chunk_end_on_a_block_boundary_reads_nothing_past_the_keys():
     from mlx_vlm.models.qwen4_exp.qsa_kernel import qsa_sparse_attention
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-    from verify.kld import capture
+    from kldcap import capture
 
     scale = D**-0.5
     q, k, v, blocks, ends = make_exact()

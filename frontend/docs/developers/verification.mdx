@@ -1,6 +1,6 @@
 ---
 title: Verification
-description: How Yunshu checks that an optimization is lossless and not slower, using the yv verify tool, and how accuracy is compared against stock MLX.
+description: How Yunshu checks that an optimization is lossless and not slower, using the `yunshu-verify ab` tool, and how accuracy is compared against stock MLX.
 ---
 
 Yunshu accepts an optimization only with evidence: the output must match (or stay within a stated tolerance), the path must demonstrably run, and the measured effect must be real. This page describes the tooling that produces that evidence and the rules it applies. It is aimed at contributors who change the decode, prefill, cache or scheduling paths.
@@ -17,63 +17,58 @@ Yunshu accepts an optimization only with evidence: the output must match (or sta
 
 Lossy options (KV int8, weight quantization, anything that changes output quality) are user settings with a lossless default and are not adopted by a benchmark. See [Contributing](/docs/developers/contributing).
 
-## The `yv` tool
+## The verification tool
 
-`scripts/dev/yv` runs the standard verification of a candidate change and returns one verdict. Use it instead of a one-off measurement script. It builds a pinned tree for each arm, runs the stages in order, stops at the first failure, remembers what finished, and writes `verdict.json` and `verdict.md`.
+`scripts/dev/yunshu-verify ab` runs the standard A/B verification of a candidate against a base on one model and returns one verdict. It builds a pinned tree for each arm, runs the stages in order, remembers what finished, and writes `verdict.json` and `verdict.md`. Use it instead of a one-off measurement script. The repository guide `docs/guides/VERIFICATION.md` is the full reference (every flag, state file and rule).
 
 ```bash
-scripts/dev/yv ab --base <base-sha> --cand <candidate-sha> --suite decode --label my-change
-scripts/dev/yv ab --base <base-sha> --cand <candidate-sha> --suite prefill \
+scripts/dev/yunshu-verify ab --base <base-sha> --cand <candidate-sha> --model <model-id> --suite decode --label my-change
+scripts/dev/yunshu-verify ab --base <base-sha> --cand <candidate-sha> --model <model-id> --suite prefill \
   --cand-env YUNSHU_VLM_DRAFT=mtp --label my-change-mtp --detach
-scripts/dev/yv status <run>      # state of a run
-scripts/dev/yv wait <run>        # block until the verdict
-scripts/dev/yv suites            # list suites
-scripts/dev/yv gate              # the release gate, with per-stage persistence
+scripts/dev/yunshu-verify ab-status <run>      # state of a run
+scripts/dev/yunshu-verify ab-wait <run>        # block until the verdict
+scripts/dev/yunshu-verify ab --help            # suites and flags
+scripts/dev/yunshu-verify gate                 # the release gate, with per-stage persistence
+scripts/dev/yunshu-verify preflight --base <parent> --cand <commit>   # CPU only: changed modules without a unit test
+scripts/dev/yunshu-verify probe <name> --model <dir>   # one candidate-only probe script as a GPU job
+scripts/dev/yunshu-verify coverage             # every manifest item mapped to a test or an exclusion
 ```
 
-The exit code is `0` when every stage passed, `1` when a stage failed and `2` for an infrastructure error (the tool, git or a parameter mismatch). `yv ab` blocks until done; `--detach` returns at once.
+The exit code of `ab` is `0` for PASS, `1` for FAIL, `2` for an infrastructure error (the tool, git, the job queue or a parameter the tool refuses) and `3` for INCONCLUSIVE. `ab-wait` returns the same code. `ab` blocks until done; `--detach` returns at once.
 
 ### Arms
 
-For a reviewable verdict, commit both arms and pass their full commit SHAs, so the base and the candidate are distinct, named states. `--base` and `--cand` also accept a checkout directory; uncommitted changes are hashed into the arm key so a resume never mixes two states of one tree. Both arms run the same interpreter. `--env K=V` applies to both arms, `--cand-env` to the candidate only and `--base-env` to the base. `--model` selects the checkpoint.
+For a reviewable verdict, commit both arms and pass their full commit SHAs, so the base and the candidate are distinct, named states. `--base` and `--cand` also accept a checkout directory; uncommitted changes are hashed into the arm key so a resume never mixes two states of one tree. The base must be an ancestor of the candidate unless `--base-not-ancestor-ok` is passed. `--env K=V` applies to both arms, `--cand-env` to the candidate only and `--base-env` to the base. `--model` takes a catalog model id or a checkpoint directory. A checkout that holds a `.verify-own-venv` marker runs its server on its own virtual environment, which is how a dependency upgrade is measured.
 
 ### Stages
 
-Stages run in this order and stop at the first failure (unless the suite is marked to keep going).
+A suite runs its stages in this order: `smoke`, `probe`, `identity`, `apc`, `quality`, `kld`, `kld_ref`, `kld_ref_decode`, `speed`, `speed_long`, `conc`, `memory`, `memory_long`, `longqa`, `round_profile`. A stage that fails is reported with its numbers.
 
 | Stage | What it does | Passes when |
 |---|---|---|
-| `preflight` | CPU only. Both trees import, and the unit tests related to the diff are run | imports work, tests pass |
-| `smoke` | Both arms serve and answer. `--engaged SPEC` proves the candidate path ran: `log:REGEX` (candidate server log), `field:KEY=REGEX` (an `x_yunshu` response field) or `spec:MODE` (the speculative mode in use) | it answers and every `--engaged` check matched |
-| `identity` | Greedy decode of fixed code and prose prompts at each suite context length (cold, warm, follow-up turn); a digest over text, reasoning, tool calls, finish reason and token count. With `--spec-off`, the candidate with drafting off must also equal the candidate with it on | every cell is equal |
-| `apc` | The warm request (served from the prefix cache) must equal the cold one and report `cached_tokens > 0`. `--no-apc-hit-required` is for paths without a prefix cache | hit equals miss |
-| `quality` | 200-item paired MMLU-Pro run, interleaving base and candidate | all items scored in both arms, and the difference in correct answers within one question |
-| `speed` | Decode tok/s, cold TTFT and follow-up TTFT over several reps, interleaved base, candidate, base, candidate. Medians, paired deltas and a noise estimate are reported | no median worsens by more than the larger of 2% and the measured noise (`--speed-tol`); a contended rep is rerun once |
-| `memory` | Peak footprint, footprint after idle, footprint held after a short follow-up | no metric exceeds the base by more than 3% plus 0.25 GiB |
-| `longqa` | Deterministic key-value needles placed in 32K, 64K and 128K prompts, one greedy question each | the correct count is within one of the base |
-| `conc` | Two concurrent requests, each a warm 32K prefix plus new text | TTFT and per-request decode within 10% of the base |
+| `smoke` | Both arms serve and answer. `--engaged log:REGEX` (a line in the candidate's server log) or `spec:MODE` (the speculative mode in use) proves the candidate path ran | they answer and every `--engaged` check matched |
+| `probe` | A few short cold greedy decodes per arm. The engine's own round counters (tokens per round with the acceptance histogram, nodes per round, rounds) are compared between the arms | counters are identical; ms per round within `--probe-ms-tol` (default 3%). An arm with no counters is INCONCLUSIVE when the suite also runs `speed`, otherwise FAIL |
+| `identity` | Greedy digests of eight prompts (short arithmetic and prose, code, two Chinese prompts, and 1K, 2K and 8K of reference notes, the last two with a follow-up turn), over the text, reasoning, tool calls, finish reason and token count. The candidate with drafting off must also equal the candidate with it on | every digest and prompt-token count equal |
+| `apc` | The warm request, served from the prefix cache, must equal the cold one and report `cached_tokens > 0` | hit equals miss |
+| `quality` | Paired MMLU-Pro, interleaving base and candidate. Release suites only | all items scored in both arms, and the difference in correct answers within one question |
+| `kld` | Teacher-forced top-k logprobs of fixed windows on base and candidate | KL divergence and top-1 agreement within the cell's bounds |
+| `kld_ref` / `kld_ref_decode` | The same capture against a reference arm (the base tree with dense fp32 attention) over a fixed corpus of 8K and 32K real documents. `kld_ref` checks the prefill path, `kld_ref_decode` the decode path (one token at a time through the served decode kernels) | `KLD(ref\|\|cand) <= KLD(ref\|\|base) x 1.1 + eps`, with top-1 agreement not lower than the base's beyond the measured noise; an incomplete window fails. Model families without capture hooks are not applicable |
+| `speed` | Cold and warm TTFT at three prompt sizes, decode tokens/s, and follow-up turn TTFT and decode rate, over interleaved base and candidate rounds. Medians, paired deltas and a noise estimate are reported | no metric worsens by more than the larger of 2% and the measured noise; a regression is confirmed with extra rounds; noise above 5% is INCONCLUSIVE |
+| `speed_long` | The same timing at 32K and 128K | the same rule as `speed` |
+| `conc` | Two concurrent 32K requests | TTFT and decode within 10% of the base |
+| `memory` / `memory_long` | Peak and idle footprint over a context ladder (8K to 32K; 32K to 128K) | the candidate uses at most 3% plus 0.25 GiB more than the base on each metric |
+| `longqa` | Needle retrieval at 32K and 128K, one cold request per item | the correct count is within one of the base |
+| `round_profile` | Candidate only, diagnostic: the round driver's GPU-gap and stage profile | the evidence is complete; it is not a speed verdict |
 
-`--spec-modes default,mtp,dflash` repeats the identity stage once per speculative method.
+The kld tolerance uses measured values for `eps` and the top-1 noise (defaults 0.002 and 0.003 when the file is absent).
 
 ### Suites
 
-| Suite | Stages and contexts |
-|---|---|
-| `decode` | preflight, smoke, identity, apc, speed at 1K and 8K |
-| `prefill` | adds quality, up to 32K |
-| `scheduler` | preflight, smoke, identity, apc, quality, speed at 1K and 8K |
-| `memory` | preflight, smoke, identity, memory |
-| `quick` | a fast iteration ladder; run `full` before merging |
-| `full` | every stage at 1K, 8K and 32K |
-| `long` | 32K, 64K and 128K cells with 2048-token replies: identity including drafting on and off, apc, speed, memory, longqa and conc; every stage runs even after a failure |
-| `longtrend` | one rep of the headline long cells, for comparing releases |
-| `tiny` | every stage on a small model, as a dry run of the tool |
-
-An ad-hoc ladder such as `--suite smoke,identity,speed` keeps the canonical stage order. Overrides: `--ctx`, `--reps`, `--mmlu-n`, `--mem-sizes`, `--mem-reps`, `--speed-tol` and `--spec-off`.
+`quick`, `decode`, `prefill`, `scheduler`, `full`, `long`, `long-gate`, `long-speed`, `tiny`, `memory`, `zh`, `console-identity`, `probe`, `quality`, `quality-think`, `kld`, `kld-ref`, `kld-decode` and `round_profile` are suites; `--suite identity,speed` (a comma list of stages) runs those stages in the canonical order. `yunshu-verify ab --help` lists them with their stages.
 
 ### Resume and the verdict
 
-Every stage writes its evidence as it goes. A cell's evidence counts only when its job exited cleanly and the record ends with `complete: true`; a job that ended early leaves no evidence and the stage fails. Running the same command again resumes: finished cells are reused (the verdict marks them), and a failure costs only the cell in flight. Changing the base, candidate, env, suite or model under an existing label is refused, so use a new label.
+Every stage writes its evidence as it goes. A cell's evidence counts only when its job exited cleanly and the record is complete; a job that ended early leaves no evidence and the stage fails. Running the same command again re-attaches to a live job and reuses finished rounds. Changing the base, candidate, env, suite or model under an existing label is refused, so use a new label.
 
 `verdict.json` has the label, both commits, the environment, the suite, the model, the overall result, the failed stage and per-stage status, reasons and numbers. `verdict.md` is a human summary.
 
@@ -107,6 +102,18 @@ Behavior that clients depend on is checked with the official tools rather than a
 - Unit tests (`tests/unit`) cover the request and response shapes, including a test that compares every request parameter of the installed `openai` and `anthropic` SDK types with the request models, so a new SDK field that is neither supported nor listed as ignored fails CI.
 - A route-coverage test fails when the application registers a route that no check or reviewed exemption names.
 - The release gate drives an installed build over HTTP with the official SDKs; see [Release gate](/docs/developers/release-gate).
+
+## The Verification page in the console
+
+The console's Verification page (`#/qa`, under Diagnostics) reads the result store read-only and never writes it. It needs `YUNSHU_VERIFY_RESULTS` set to the store directory and the `admin` permission; otherwise it says how to configure it.
+
+- **Runs and the selected run**: the recent runs with their verdict and cell counts. Selecting a run shows its failing cells with their reasons.
+- **A/B comparison** (runs of tier `ab`): the base and candidate commits, the suite, the label, GPU time and model loads; for each stage the paired change and noise of every metric (with its context length), and the per-arm cells by round.
+- **Receipts**: every cell of the selected run with its verdict and reasons; the raw probe summary is collapsed under each cell.
+- **Trend**: one metric over the recent runs as a line, with the series (and, for a metric measured at several context lengths, the context length) picked above it. Each point is a run's value, with its commit and time.
+- **Coverage**: the latest known status per source kind, and the items by status in each of the last runs, with the green share as a line.
+
+The same data is available from the engine's `/v1/yunshu/qa/...` routes; the repository guide `docs/guides/VERIFICATION.md` lists them.
 
 ## Related
 

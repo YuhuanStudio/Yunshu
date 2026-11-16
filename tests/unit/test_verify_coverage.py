@@ -250,3 +250,109 @@ def test_every_route_check_and_family_check_has_a_row_in_the_shipped_table():
     }
     assert have and not [i for i in have if i not in rep.parity]
     assert not [p for p in rep.problems if "parity" in p]
+
+
+def test_unit_and_command_grades_map_old_checks_and_fail_on_a_dangling_reference(
+    tmp_path,
+):
+    from yunshu_verify import coverage as cov
+    from yunshu_verify.items import Item
+
+    path = tmp_path / "parity.toml"
+    path.write_text(
+        '[[unit]]\nlegacy = "t.a"\ntests = ["tests/unit/test_verify_coverage.py::test_unit_and_command_grades_map_old_checks_and_fail_on_a_dangling_reference"]\nnote = "x"\n'
+        '[[unit]]\nlegacy = "t.b"\ntests = ["tests/unit/test_verify_coverage.py::no_such_test"]\nnote = "x"\n'
+        '[[command]]\nlegacy = "t.c"\ncommand = "yunshu-verify gate --fresh"\nnote = "x"\n'
+        '[[command]]\nlegacy = "t.d"\ncommand = "yunshu-verify bogus"\nnote = "x"\n'
+    )
+    items = {f"legacy:t.{k}": Item(f"legacy:t.{k}", "legacy", "x", "") for k in "abcd"}
+    rep = cov.evaluate(items, [], [], [], parity=cov.load_parity(path))
+    assert rep.status["legacy:t.a"] == "mapped" and rep.status["legacy:t.c"] == "mapped"
+    joined = " ".join(rep.problems)
+    assert (
+        "no_such_test" in joined and "bogus" in joined
+    )  # a dangling reference is a problem, never a pass
+    with pytest.raises(ValueError, match="needs tests"):
+        (tmp_path / "bad.toml").write_text('[[unit]]\nlegacy = "t.a"\nnote = "x"\n')
+        cov.load_parity(tmp_path / "bad.toml")
+
+
+def _shipped_unit_rows():
+    return [p for p in cov.load_parity() if p.grade == "unit"]
+
+
+def test_a_unit_row_whose_test_was_renamed_away_fails_the_guard(tmp_path):
+    rows = _shipped_unit_rows()
+    assert rows, "the shipped table has unit rows"
+    items = mk(*("legacy:" + r.legacy for r in rows))
+    clean = cov.evaluate(items, [], [], [], parity=rows)
+    assert not [p for p in clean.problems if "tests/" in p or "no function" in p]
+    old = rows[0]
+    renamed = cov.Parity(
+        old.legacy,
+        "unit",
+        (),
+        old.note,
+        ("tests/unit/test_api_parity_wire.py::test_probe_renamed_away",),
+    )
+    rep = cov.evaluate(items, [], [], [], parity=[renamed, *rows[1:]])
+    assert any("no function test_probe_renamed_away" in p for p in rep.problems), (
+        rep.problems
+    )
+
+
+def test_every_shipped_unit_row_names_a_real_test_function():
+    rows = _shipped_unit_rows()
+    assert len(rows) >= 44  # the 43 api-parity probes + route_checks.responses_compact
+    for r in rows:
+        for ref in r.refs:
+            assert ref.startswith("tests/unit/") and ref.split("::")[-1].startswith(
+                "test_"
+            ), ref
+            assert cov.unit_test_problem(ref) is None, cov.unit_test_problem(ref)
+    rep = cov.evaluate(
+        mk(*("legacy:" + r.legacy for r in rows)), [], [], [], parity=rows
+    )
+    assert not [p for p in rep.problems if "parity unit row" in p]
+
+
+def test_a_unit_row_that_names_a_non_test_or_a_wrong_file_is_a_problem():  # negative controls
+    items = mk("legacy:t.a", "legacy:t.b", "legacy:t.c")
+    rows = [
+        cov.Parity(
+            "t.a", "unit", (), "x", ("tests/unit/test_verify_coverage.py::TODAY",)
+        ),
+        cov.Parity("t.b", "unit", (), "x", ("scripts/dev/yv.py::test_probe",)),
+        cov.Parity(
+            "t.c",
+            "unit",
+            (),
+            "x",
+            (
+                "tests/unit/test_verify_coverage.py::test_every_shipped_unit_row_names_a_real_test_function",
+            ),
+        ),
+    ]
+    rep = cov.evaluate(items, [], [], [], parity=rows)
+    joined = " ".join(rep.problems)
+    assert "TODAY" in joined and "scripts/dev/yv.py" in joined
+    assert "test_every_shipped_unit_row_names_a_real_test_function" not in joined
+
+
+def test_unit_tested_exclusion_needs_a_real_test(tmp_path):
+    from yunshu_verify import coverage as cov
+    from yunshu_verify.items import Item
+
+    p = tmp_path / "ex.toml"
+    p.write_text(
+        '[[exclude]]\nid = "setting:A"\nkind = "unit-tested"\nreason = "the unit test asserts this setting end to end"\nowner = "t"\nexpires = 2099-01-01\n'
+        'tests = ["tests/unit/test_verify_coverage.py::test_unit_tested_exclusion_needs_a_real_test"]\n'
+        '[[exclude]]\nid = "setting:B"\nkind = "unit-tested"\nreason = "the unit test asserts this setting end to end"\nowner = "t"\nexpires = 2099-01-01\n'
+        'tests = ["tests/unit/test_verify_coverage.py::missing_test"]\n'
+        '[[exclude]]\nid = "setting:C"\nkind = "unit-tested"\nreason = "the unit test asserts this setting end to end"\nowner = "t"\nexpires = 2099-01-01\n'
+    )
+    items = {f"setting:{k}": Item(f"setting:{k}", "setting", "x", "") for k in "ABC"}
+    rep = cov.evaluate(items, [], cov.load_exclusions(p), [])
+    assert rep.status["setting:A"] == "excluded"
+    joined = " ".join(rep.problems)
+    assert "missing_test" in joined and "needs tests" in joined  # no test, or a test that does not exist, is a problem

@@ -34,7 +34,7 @@ description: Yunshu 加载哪些已发布的 embedding、reranker 与分类器 c
 ## 如何验证
 
 - CPU 单元测试：`tests/unit/test_prior_art_check.py`、`tests/unit/test_priorfix_capabilities.py`、`tests/unit/test_priorfix_probes.py` 与 `tests/unit/test_priorfix_mflux_reference.py`。
-- `scripts/dev/yv ab --base <sha> --cand <sha> --suite embedding --label <name>` 会加载 bf16、4-bit，以及重新打包成两个分片的真实 bf16 checkpoint，在 Mac 上比较 Yunshu 的封装与直接调用上游模型的结果，并对 bf16 向量套用 0.99985 的 fp32 cosine 下限。量化精度另行报告。
+- `scripts/research/priorfix_embedding_parity.py --model <root>/<name> --reference <ref>` (one gpuq job per checkpoint) 会加载 bf16、4-bit，以及重新打包成两个分片的真实 bf16 checkpoint，在 Mac 上比较 Yunshu 的封装与直接调用上游模型的结果，并对 bf16 向量套用 0.99985 的 fp32 cosine 下限。量化精度另行报告。
 - `--suite priorart` 运行范围受限的检索、Omni 预处理输入与固定种子的扩散比较；`--env PRIORART_KINDS=capabilities` 在一次 GPU 准入内，以独立的子进程运行 Gemma 各格式、检索、分类器、扩散审计与 Omni 预处理，每个项目保留一份证据文件与返回码，并拒绝缺漏、过期或设备错误的证据。`PRIORART_KINDS=diffusion-timing` 以 256 px、2 步、种子 7 运行三组交错配对，并附上确切的工作负载与中位数。
 
 这些是针对特定模态的审计，不纳入通用 LLM 套件。扩散比较的计时结果不用来决定性能或默认值。以上全都使用 GPU 队列；见[验证](/docs/developers/verification)。

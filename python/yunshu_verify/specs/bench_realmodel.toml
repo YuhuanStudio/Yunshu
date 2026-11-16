@@ -1,0 +1,78 @@
+# Cells that take over the checks of the legacy bench / realmodel / regression scripts (their rows are in parity.toml).
+# Every cell reads the served model's card; server cells need a loaded chat model and run in a session (gpu / run --model).
+
+# bench_comprehensive: the long-context rungs of the TTFT ladder (about 16K and 32K tokens of reference facts, cold and warm).
+[cell.speed_ttft_long]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "speed"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "bringup"]  # not nightly: the 27B nightly estimate must stay inside its 40-minute budget
+est_s = 240
+timing = true
+mode = "ttft"
+facts = [1200, 2300]
+reps = 2
+
+# smoke_api_extensions: X-Request-Id is echoed, and a non-streamed answer carries the x_yunshu timing objects.
+[cell.request_id_echo]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "nightly", "bringup"]
+est_s = 10
+step = [
+  {method = "POST", path = "/v1/chat/completions", headers = {"X-Request-Id" = "verify-rid-echo-1"}, json = {model = "${model}", max_tokens = 8, temperature = 0, messages = [{role = "user", content = "Say ok."}]}, expect = [
+    {status = 200}, {header = "x-request-id", eq = "verify-rid-echo-1"}, {json = "x_yunshu.latency.durations_ms", type = "dict"}, {json = "x_yunshu.latency.milestones_ms", type = "dict"},
+  ]},
+]
+
+# test_vlm_engine: the text generation check of the old script (2 + 3 = 5, finish reason stop).
+[cell.text_arithmetic_answer]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "nightly", "bringup"]
+est_s = 10
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", max_tokens = 512, temperature = 0, messages = [{role = "user", content = "What is 2+3? Reply with the digit only."}]}, expect = [
+    {status = 200}, {json = "choices.0.message.content", contains = "5"}, {json = "choices.0.finish_reason", eq = "stop"},
+  ]},
+]
+
+# smoke_api_gaps: an Anthropic tool round trip (tool_use, then the tool_result, then the final text).
+[cell.anthropic_tool_round_trip]
+covers = ["route:POST /v1/messages"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "nightly", "bringup"]
+est_s = 15
+step = [
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 200, temperature = 0, thinking = {type = "disabled"}, tools = [{name = "get_weather", description = "Get weather for a city", input_schema = {type = "object", properties = {city = {type = "string"}}, required = ["city"]}}], messages = [
+    {role = "user", content = "Weather in Tokyo? Use the tool."},
+    {role = "assistant", content = [{type = "tool_use", id = "toolu_verify_1", name = "get_weather", input = {city = "Tokyo"}}]},
+    {role = "user", content = [{type = "tool_result", tool_use_id = "toolu_verify_1", content = "Sunny, 24 C"}]},
+  ]}, expect = [{status = 200}, {json = "stop_reason", eq = "end_turn"}, {json = "content.0.text", matches = "(?i)sunny|24"}]},
+]
+
+# smoke_sampler_features: ignore_eos keeps generating to max_output_tokens (the Responses route carries the field).
+[cell.responses_ignore_eos]
+covers = ["route:POST /v1/responses"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "nightly", "bringup"]
+est_s = 15
+step = [
+  {method = "POST", path = "/v1/responses", json = {model = "${model}", input = "Say hi.", max_output_tokens = 48, temperature = 0, ignore_eos = true}, expect = [
+    {status = 200}, {json = "status", eq = "incomplete"},
+  ]},
+]

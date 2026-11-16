@@ -25,7 +25,7 @@ def tiny():
 def hooks(monkeypatch, tmp_path):
     from mlx_vlm.generate.ar import PromptProcessingBatch
     from mlx_vlm.models.qwen3_5 import language as l35
-    from scripts.verify.kld import capture
+    from scripts.kldcap import capture
 
     from yunshu_engine.round_driver import driver as rd
     from yunshu_engine.round_driver import flashnext as fn
@@ -125,7 +125,7 @@ def test_flash_next_prefill_is_hooked(monkeypatch, tmp_path):
     (before the fix every Flash-Next window failed with 'the capture hook wrote no window')."""
     from types import SimpleNamespace
 
-    from scripts.verify.kld import capture
+    from scripts.kldcap import capture
 
     from yunshu_engine.round_driver import driver as rd
     from yunshu_engine.round_driver import flashnext as fn

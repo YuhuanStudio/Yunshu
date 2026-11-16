@@ -1,0 +1,131 @@
+# Routes A (VERIFY2 helper): route-check migrations for console downloads, batches and the console's backend views.
+# Server cells: they need a served model (batches, backend views) or the Hugging Face Hub (downloads); the in-process
+# app has neither. Their negative controls run against the scripted engine in tests/unit/test_verify_routes_a.py.
+
+[cell.console_downloads_lifecycle]
+covers = [
+  "route:POST /v1/yunshu/downloads", "route:GET /v1/yunshu/downloads",
+  "route:GET /v1/yunshu/downloads/{job_id}", "route:DELETE /v1/yunshu/downloads/{job_id}",
+]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+est_s = 30
+env = {HF_HUB_OFFLINE = "0"}  # reaches the real hub (a README of a 0.5B repo); every other session is offline
+step = [
+  {method = "POST", path = "/v1/yunshu/downloads", json = {repo = "mlx-community/Qwen2.5-0.5B-Instruct-4bit", allow_patterns = ["README.md"]}, expect = [{status = 202}, {json = "id", nonempty = true}], save = {jid = "id"}},
+  {method = "GET", path = "/v1/yunshu/downloads/${jid}", poll = {until = ["done", "error"], field = "state", every = 1, within = 120}, expect = [
+    {status = 200}, {json = "state", eq = "done"}, {json = "bytes_total", gt = 0}, {json = "bytes_done", eq_sum = ["bytes_total"]},
+    {json = "files.0.name", eq = "README.md"},
+  ]},
+  {method = "GET", path = "/v1/yunshu/downloads", expect = [{status = 200}, {json = "downloads.*.id", contains = "${jid}"}, {json = "free_bytes", gt = 0}]},
+  {method = "DELETE", path = "/v1/yunshu/downloads/${jid}", expect = [{status = 200}, {json = "state", eq = "done"}]},
+]
+
+[cell.batches_poll_lifecycle]
+covers = [
+  "route:POST /v1/batches", "route:GET /v1/batches", "route:GET /v1/batches/{batch_id}", "route:POST /v1/batches/{batch_id}/cancel",
+  "route:POST /v1/files", "route:GET /v1/files/{file_id}/content", "route:DELETE /v1/files/{file_id}",
+]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]  # not nightly: long polled lifecycles would push the 27B nightly estimate over its budget
+est_s = 240
+step = [
+  {method = "POST", path = "/v1/files", data = {purpose = "batch"}, files = {file = {filename = "batch.jsonl", content = '''{"custom_id": "req-0", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 0."}], "max_tokens": 12}}
+{"custom_id": "req-1", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 1."}], "max_tokens": 12}}
+'''}}, expect = [{status = 200}, {json = "purpose", eq = "batch"}, {json = "id", nonempty = true}], save = {in_id = "id"}},
+  {method = "POST", path = "/v1/batches", json = {input_file_id = "${in_id}", endpoint = "/v1/chat/completions", completion_window = "24h"}, expect = [{status = 200}, {json = "object", eq = "batch"}, {json = "input_file_id", eq = "${in_id}"}], save = {bid = "id"}},
+  {method = "GET", path = "/v1/batches", expect = [{status = 200}, {json = "data.*.id", contains = "${bid}"}]},
+  {method = "GET", path = "/v1/batches/${bid}", poll = {until = ["completed", "failed", "cancelled", "expired"], field = "status", every = 3, within = 600}, expect = [
+    {status = 200}, {json = "status", eq = "completed"}, {json = "request_counts.total", eq = 2}, {json = "request_counts.completed", eq = 2},
+    {json = "request_counts.failed", eq = 0}, {json = "output_file_id", nonempty = true},
+  ], save = {out_id = "output_file_id"}},
+  {method = "GET", path = "/v1/files/${out_id}/content", expect = [
+    {status = 200}, {text = true, matches = '"custom_id":\s*"req-0"'}, {text = true, matches = '"custom_id":\s*"req-1"'},
+    {text = true, matches = '"status_code":\s*200'},
+  ]},
+  {method = "POST", path = "/v1/batches", json = {input_file_id = "file-nope", endpoint = "/v1/chat/completions", completion_window = "24h"}, expect = [{status = [400, 404]}, {json = "error.message", nonempty = true}, {json = "error.type", nonempty = true}]},
+  {method = "POST", path = "/v1/files", data = {purpose = "batch"}, files = {file = {filename = "big.jsonl", content = '''{"custom_id": "req-0", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 0."}], "max_tokens": 12}}
+{"custom_id": "req-1", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 1."}], "max_tokens": 12}}
+{"custom_id": "req-2", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 2."}], "max_tokens": 12}}
+{"custom_id": "req-3", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 3."}], "max_tokens": 12}}
+{"custom_id": "req-4", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 4."}], "max_tokens": 12}}
+{"custom_id": "req-5", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 5."}], "max_tokens": 12}}
+{"custom_id": "req-6", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 6."}], "max_tokens": 12}}
+{"custom_id": "req-7", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 7."}], "max_tokens": 12}}
+{"custom_id": "req-8", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 8."}], "max_tokens": 12}}
+{"custom_id": "req-9", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 9."}], "max_tokens": 12}}
+{"custom_id": "req-10", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 10."}], "max_tokens": 12}}
+{"custom_id": "req-11", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 11."}], "max_tokens": 12}}
+{"custom_id": "req-12", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 12."}], "max_tokens": 12}}
+{"custom_id": "req-13", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 13."}], "max_tokens": 12}}
+{"custom_id": "req-14", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 14."}], "max_tokens": 12}}
+{"custom_id": "req-15", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 15."}], "max_tokens": 12}}
+{"custom_id": "req-16", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 16."}], "max_tokens": 12}}
+{"custom_id": "req-17", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 17."}], "max_tokens": 12}}
+{"custom_id": "req-18", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 18."}], "max_tokens": 12}}
+{"custom_id": "req-19", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 19."}], "max_tokens": 12}}
+{"custom_id": "req-20", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 20."}], "max_tokens": 12}}
+{"custom_id": "req-21", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 21."}], "max_tokens": 12}}
+{"custom_id": "req-22", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 22."}], "max_tokens": 12}}
+{"custom_id": "req-23", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 23."}], "max_tokens": 12}}
+'''}}, expect = [{status = 200}, {json = "id", nonempty = true}], save = {big_id = "id"}},
+  {method = "POST", path = "/v1/batches", json = {input_file_id = "${big_id}", endpoint = "/v1/chat/completions", completion_window = "24h"}, expect = [{status = 200}, {json = "id", nonempty = true}], save = {bid2 = "id"}},
+  {method = "POST", path = "/v1/batches/${bid2}/cancel", expect = [{status = 200}, {json = "status", in = ["cancelling", "cancelled"]}]},
+  {method = "GET", path = "/v1/batches/${bid2}", poll = {until = ["cancelled"], field = "status", every = 3, within = 240}, expect = [{status = 200}, {json = "status", eq = "cancelled"}]},
+  {method = "POST", path = "/v1/batches/${bid}/cancel", expect = [{status = [200, 400, 409]}]},
+  {method = "DELETE", path = "/v1/files/${in_id}", expect = [{status = [200, 204]}]},
+  {method = "DELETE", path = "/v1/files/${big_id}", expect = [{status = [200, 204]}]},
+  {method = "DELETE", path = "/v1/files/${out_id}", expect = [{status = [200, 204]}]},
+]
+
+[cell.console_backend_gaps_routes]
+covers = [
+  "route:GET /v1/yunshu/cache", "route:POST /v1/yunshu/cache/clear", "route:GET /v1/yunshu/requests/history",
+  "route:GET /v1/yunshu/spec-decode", "route:GET /v1/yunshu/bundle", "route:GET /v1/yunshu/bundle/manifest",
+]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 30
+env = {YUNSHU_SERVE_LOG = "1"}  # /v1/yunshu/requests/history reads the opt-in serve log
+step = [
+  {method = "POST", path = "/v1/chat/completions", headers = {"X-Request-Id" = "consolegaps-schema"}, json = {model = "${model}", messages = [{role = "user", content = "context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context \nReturn an object with ok=true."}], temperature = 0, max_tokens = 64, response_format = {type = "json_schema", json_schema = {name = "receipt", strict = true, schema = {type = "object", properties = {ok = {type = "boolean", const = true}}, required = ["ok"], additionalProperties = false}}}}, expect = [
+    {status = 200}, {json = "choices.0.message.content", matches = '"ok"\s*:\s*true'}, {json = "x_yunshu.model", eq = "${model}"},
+    {json = "x_yunshu.structured_output.enforced", eq = true}, {json = "x_yunshu.structured_output.grammar_backend", nonempty = true},
+  ]},
+  {method = "GET", path = "/v1/yunshu/cache", expect = [
+    {status = 200}, {json = "data", nonempty = true},
+    {json = "data", each_has = ["namespace", "tokens", "bytes_logical", "bytes_physical", "tier", "last_hit", "hits"]},
+    {json = "events", absent = false}, {text = true, contains = "consolegaps-schema"},
+  ]},
+  {method = "GET", path = "/v1/yunshu/spec-decode", expect = [{status = 200}]},
+  {method = "GET", path = "/v1/yunshu/bundle/manifest", expect = [{status = 200}, {json = "included", nonempty = true}]},
+  {method = "GET", path = "/v1/yunshu/bundle", timeout = 120, expect = [
+    {status = 200}, {json = "version", absent = false}, {json = "packages", absent = false},
+    {json = "settings_changed", absent = false}, {json = "doctor", absent = false},
+  ]},
+  {method = "GET", path = "/v1/yunshu/requests/history", params = {limit = 1}, expect = [
+    {status = 200}, {json = "enabled", eq = true}, {json = "data.0.request_id", eq = "consolegaps-schema"}, {text = true, not_contains = "context context"},
+  ]},
+  {method = "POST", path = "/v1/yunshu/cache/clear", expect = [{status = 200}]},
+  {method = "GET", path = "/v1/yunshu/cache", expect = [{status = 200}, {json = "data", eq = []}]},
+]
+
+[cell.api_keys_disable_usage]
+covers = ["route:POST /v1/yunshu/keys", "route:PATCH /v1/yunshu/keys/{key_id}", "route:DELETE /v1/yunshu/keys/{key_id}", "route:GET /v1/yunshu/usage"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/yunshu/keys", json = {name = "route-check", quotas = {requests_per_day = 1000}}, expect = [{status = 201}, {json = "secret", matches = "^ysk-"}], save = {kid = "id", secret = "secret"}},
+  {method = "PATCH", path = "/v1/yunshu/keys/${kid}", json = {enabled = false}, expect = [{status = 200}, {json = "enabled", eq = false}]},
+  {method = "PATCH", path = "/v1/yunshu/keys/${kid}", json = {enabled = true}, expect = [{status = 200}, {json = "enabled", eq = true}]},
+  {method = "GET", path = "/v1/yunshu/usage", params = {key = "${kid}"}, expect = [{status = 200}, {json = "data", type = "list"}]},
+  {method = "DELETE", path = "/v1/yunshu/keys/${kid}", expect = [{status = 200}, {json = "deleted", eq = true}]},
+]

@@ -1,0 +1,38 @@
+# Migration cells for the route checks of the last third of the alphabetical list (routes-c helper).
+# responses_lifecycle: the background response polled to a terminal state after cancel, then deleted and gone.
+[cell.responses_background_poll]
+covers = [
+  "route:POST /v1/responses", "route:GET /v1/responses/{response_id}",
+  "route:DELETE /v1/responses/{response_id}", "route:POST /v1/responses/{response_id}/cancel",
+  "route:GET /v1/responses/{response_id}/input_items",
+]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 10
+step = [
+  {method = "POST", path = "/v1/responses", json = {model = "${model}", input = "Count from 1 to 2000, one number per line.", background = true, store = true, max_output_tokens = 2000}, expect = [{status = 200}, {json = "status", in = ["queued", "in_progress", "completed"]}], save = {bg = "id"}},
+  {method = "POST", path = "/v1/responses/${bg}/cancel", expect = [{status = 200}, {json = "status", in = ["cancelled", "completed"]}]},
+  {method = "GET", path = "/v1/responses/${bg}", poll = {until = ["cancelled", "completed", "incomplete", "failed"], field = "status", every = 1, within = 60}, expect = [{status = 200}, {json = "status", in = ["cancelled", "completed"]}]},
+  {method = "DELETE", path = "/v1/responses/${bg}", expect = [{status = 200}]},
+  {method = "GET", path = "/v1/responses/${bg}", expect = [{status = 404}, {json = "error.message", nonempty = true}]},
+  {method = "GET", path = "/v1/responses/${bg}/input_items", expect = [{status = 404}]},
+]
+
+# responses_lifecycle: a stored response deleted and gone (its 404 is an OpenAI error object: type and message), and
+# cancel of an unknown response is the same error object.
+[cell.responses_delete_gone]
+covers = ["route:DELETE /v1/responses/{response_id}", "route:GET /v1/responses/{response_id}", "route:POST /v1/responses/{response_id}/cancel"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 5
+step = [
+  {method = "POST", path = "/v1/responses", json = {model = "${model}", input = "Remember the number 7.", store = true, max_output_tokens = 32}, expect = [{status = 200}, {json = "status", in = ["completed", "incomplete"]}], save = {rid = "id"}},
+  {method = "DELETE", path = "/v1/responses/${rid}", expect = [{status = 200}]},
+  {method = "GET", path = "/v1/responses/${rid}", expect = [{status = 404}, {json = "error.message", nonempty = true}, {json = "error.type", nonempty = true}]},
+  {method = "GET", path = "/v1/responses/${rid}/input_items", expect = [{status = 404}]},
+  {method = "POST", path = "/v1/responses/resp-does-not-exist/cancel", expect = [{status = 404}, {json = "error.message", nonempty = true}, {json = "error.type", nonempty = true}]},
+]

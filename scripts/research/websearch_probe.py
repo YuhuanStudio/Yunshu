@@ -1,6 +1,6 @@
 """Small-model web tool smoke; all upstream network is a loopback fixture.
 
-Run only through gpuq/yv. CPU tests exercise parsing and fail-closed evidence first.
+Run only through gpuq. CPU tests exercise parsing and fail-closed evidence first.
 """
 
 from __future__ import annotations

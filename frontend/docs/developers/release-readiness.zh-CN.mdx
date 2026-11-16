@@ -7,7 +7,7 @@ description: 发布的对外检查清单、哪些是证据而哪些只是能力�
 
 ## 它做什么
 
-就绪清单是能力清单，不是测试结果。它说明有哪些东西存在。证明某个 commit 的是发布关卡（`scripts/dev/yv gate`），证明打包没问题的是 `scripts/dev/ci-local`。引擎的速度与准确度另外记录在[基准测试](/docs/guides/benchmarks)与[准确度对齐](/docs/developers/accuracy)。
+就绪清单是能力清单，不是测试结果。它说明有哪些东西存在。证明某个 commit 的是发布关卡（`scripts/dev/yunshu-verify gate`），证明打包没问题的是 `scripts/dev/ci-local`。引擎的速度与准确度另外记录在[基准测试](/docs/guides/benchmarks)与[准确度对齐](/docs/developers/accuracy)。
 
 | 范围 | 证据来源 |
 |---|---|
@@ -20,7 +20,7 @@ description: 发布的对外检查清单、哪些是证据而哪些只是能力�
 | 真实的 launchd 服务 | 关卡阶段 `service`（默认关闭） |
 | 打包构建、lint、类型、单元测试、干净安装 | `scripts/dev/ci-local`，接着是发布工作流 |
 | Claude Code、Codex、opencode 的行为 | `scripts/dev/agentcompat`，见[Agent 兼容性](/docs/developers/agent-compat) |
-| M3 可移植性 | `scripts/dev/m3sweep` |
+| M3 可移植性 | `scripts/dev/yunshu-verify m3sweep` |
 
 ## 为什么这样设计
 
@@ -61,13 +61,13 @@ description: 发布的对外检查清单、哪些是证据而哪些只是能力�
 
 ```bash
 nice -n 15 scripts/dev/ci-local main
-scripts/dev/yv gate --priority -1 --stages install,serve-27b,families,agent-sessions
+scripts/dev/yunshu-verify gate --priority -1 --stages install,serve-27b,families,agent-sessions
 # final release: CI, gate, M3 sweep, agent compatibility and agentbench together
 scripts/dev/release_check main --label-prefix <prefix>
 scripts/dev/release_check main --dry-run     # preview only: no CI, no GPU jobs
 ```
 
-`release_check` 把以 SHA 为键的证据保存在 `/Volumes/P5Plus/yunshu-build/release-check/`，固定使用干净的工作树，并打印 agentbench 的收集命令。CI、关卡、M3 sweep 与Agent 兼容性会阻止发布；agentbench 以优先级 -3 运行，仅供参考，但其结果仍必须收集并记录。绝不要直接运行 `gate.sh`：`yv gate` 通过 GPU 队列提交并保存成功阶段的证据，所以重跑会跳过已通过的部分。请检查每个已完成作业的退出状态与最终的证据记录。
+`release_check` 把以 SHA 为键的证据保存在 `/Volumes/P5Plus/yunshu-build/release-check/`，固定使用干净的工作树，并打印 agentbench 的收集命令。CI、关卡、M3 sweep 与Agent 兼容性会阻止发布；agentbench 以优先级 -3 运行，仅供参考，但其结果仍必须收集并记录。绝不要直接运行 `gate.sh`：`yunshu-verify gate` 通过 GPU 队列提交并保存成功阶段的证据，所以重跑会跳过已通过的部分。请检查每个已完成作业的退出状态与最终的证据记录。
 
 </Step>
 <Step>
@@ -97,8 +97,8 @@ git push origin main v<version>
 
 | 选项 | 默认值 | 效果 |
 |---|---|---|
-| `yv gate --stages` | 所有阶段 | 运行选定的关卡阶段；`--fresh` 重跑全部 |
-| `yv gate --priority` | 依命令而定 | 关卡作业的 GPU 队列优先级 |
+| `yunshu-verify gate --stages` | 所有阶段 | 运行选定的关卡阶段；`--fresh` 重跑全部 |
+| `yunshu-verify gate --priority` | 依命令而定 | 关卡作业的 GPU 队列优先级 |
 | `release_check --label-prefix` | `releng015-release` | 为提交的作业加上标签 |
 | `release_check --dry-run` | off | 预览，不运行 CI 或 GPU 作业 |
 
@@ -107,7 +107,7 @@ git push origin main v<version>
 - push 时的 CI 在 Linux 上运行 lint 与构建；macOS 单元测试在发布或手动运行时才跑，所以清单不宣称有一次最新的 CI 运行。
 - 按可用 RAM 的精选模型选择器尚未存在；用户需要自己知道仓库 id。
 - Cline、Continue 与 Open WebUI 是配置指引，并非每个版本都测试。
-- 仅用 CPU 的文档候选版本可以使用 `yv ab --suite preflight`；它不会认证引擎的输出或性能。
+- 仅用 CPU 的文档候选版本可以使用 `scripts/dev/yunshu-verify preflight --base <parent> --cand <commit>`；它不会认证引擎的输出或性能。
 
 ## 如何验证
 

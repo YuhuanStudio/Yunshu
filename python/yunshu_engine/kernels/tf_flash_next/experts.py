@@ -267,6 +267,39 @@ _EXPERT_DOWN_Y_Q = r"""
 """
 
 
+_PICKS = r"""
+  // each row's top-k experts: the same rounds expert_gateup runs (largest logit, lowest id), for the host
+  const uint lane = thread_index_in_simdgroup;
+  const int r = int(threadgroup_position_in_grid.z);
+  int ids[TOPK];
+  float picked[TOPK];
+  simd_topk_all<NE, TOPK>(LOGITS + r * NL, lane, ids, picked);
+  if (lane == 0) for (int k = 0; k < TOPK; k++) PICK[r * TOPK + k] = uint32_t(ids[k]);
+"""
+
+
+def _slot_source(source: str) -> str:
+    """expert_gateup reading the weights of expert e from slot SLOTMAP[e] (an expert stream arena); PICK then holds
+    slots, which is what expert_down_y indexes. Same arithmetic: only where a weight row is read changes."""
+    old = "const size_t e = shared ? 0 : size_t(simd_topk<NE>(LOGITS + r * NL, slot, lane, picked));"
+    if old not in source or "e * N" not in source or "uint32_t(e)" not in source:
+        raise ValueError("expert_gateup source changed: update _slot_source")
+    return (source.replace(old, old + "\n  const size_t ew = shared ? 0 : size_t(SLOTMAP[e]);")
+            .replace("uint32_t(e)", "uint32_t(ew)").replace("e * N", "ew * N"))
+
+
+def picks(logits: mx.array, top_k: int, experts: int | None = None) -> mx.array:
+    """The top-k expert ids (uint32 [R, k]) expert_gateup would pick from ``logits`` [R, NL] (the first ``experts``
+    columns are routed experts; the rest, e.g. a shared-expert gate, are never picked)."""
+
+    rows, width = logits.shape
+    experts = width if experts is None else experts
+    run = kernel("estream_picks", _PICKS, ["LOGITS", "rows"], ["PICK"])
+    return run(inputs=[logits, count(rows)], template=[("NE", experts), ("NL", width), ("TOPK", top_k)],
+               grid=(32, 1, rows), threadgroup=(32, 1, 1), output_shapes=[(rows, top_k)],
+               output_dtypes=[mx.uint32])[0]
+
+
 def _format(*linears: Any) -> tuple[int, int]:
     """The one (bits, group size) of linears that a kernel reads together."""
 
@@ -296,8 +329,8 @@ def router(x: mx.array, gate_weight: mx.array, *, threads: int = 256, dtype: Any
                   output_shapes=[(rows, experts)], output_dtypes=[dtype])[0]
 
 def expert_gateup(x: mx.array, logits: mx.array, top_k: int, experts: int, gate: Any, up: Any,
-                  shared: tuple[Any, Any] | None = None, *, rows_per_simdgroup: int = 4, simdgroups: int = 2
-                  ) -> mx.array:
+                  shared: tuple[Any, Any] | None = None, *, rows_per_simdgroup: int = 4, simdgroups: int = 2,
+                  slots: mx.array | None = None) -> mx.array:
     """Return each row's top-k expert activations, picks and weights, with the optional shared expert in the last slot."""
 
     rows, dims = x.shape
@@ -309,14 +342,19 @@ def expert_gateup(x: mx.array, logits: mx.array, top_k: int, experts: int, gate:
     wb, wg = _format(gate, up)
     swb, swg = _format(sg, su)
     names = ["X", "LOGITS", "GW", "GS", "GB", "UW", "US", "UB", "SGW", "SGS", "SGB", "SUW", "SUS", "SUB"]
+    sm = slots is not None
+    if sm:
+        names = names + ["SLOTMAP"]
     if (wb, wg, swb, swg) == (4, 32, 4, 32):
-        run, formats = kernel(*by_rows("q4_expert_gateup", _EXPERT_GATEUP, rows), names, ["ACT", "PICK", "WTS"]), []
+        name, src = ("q4_expert_gateup_slots", _slot_source(_EXPERT_GATEUP)) if sm else ("q4_expert_gateup", _EXPERT_GATEUP)
+        run, formats = kernel(*by_rows(name, src, rows), names, ["ACT", "PICK", "WTS"]), []
     else:
-        run = kernel("qa_expert_gateup", _EXPERT_GATEUP_Q, names, ["ACT", "PICK", "WTS"],
-                     header=QDOT_HEADER + _AFFINE_EXPERTS)
+        name, src = ("qa_expert_gateup_slots", _slot_source(_EXPERT_GATEUP_Q)) if sm else ("qa_expert_gateup", _EXPERT_GATEUP_Q)
+        run = kernel(name, src, names, ["ACT", "PICK", "WTS"], header=QDOT_HEADER + _AFFINE_EXPERTS)
         formats = [("WB", wb), ("WG", wg), ("SWB", swb), ("SWG", swg)]
     return tuple(run(inputs=[x, logits, gate.weight, gate.scales, gate.biases, up.weight, up.scales, up.biases,
-                                sg.weight, sg.scales, sg.biases, su.weight, su.scales, su.biases],
+                                sg.weight, sg.scales, sg.biases, su.weight, su.scales, su.biases,
+                                *([slots] if sm else [])],
                         template=[("K", dims), ("N", width), ("TOPK", top_k), ("SHARED", extra), ("NE", experts),
                                   ("NL", int(logits.shape[-1])), ("RPS", rows_per_simdgroup), ("SG", simdgroups),
                                   *formats],

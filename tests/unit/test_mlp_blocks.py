@@ -113,3 +113,17 @@ def test_fused_attempt_calls_the_moe_entry_for_every_layer(monkeypatch, mlp):
     x = mx.ones((2, 8))
     assert blocks.block_for(mlp).fused(x) is None
     assert seen == [mlp]
+
+
+def test_streamed_experts_take_the_fused_path_too(monkeypatch):
+    """A streamed switch calls the same fused entry as a resident one (the kernel reads the arena by slot)."""
+    from yunshu_engine.expert_stream import StreamedSwitch
+
+    called = []
+    monkeypatch.setattr(blocks, "_fused", lambda mlp, x: called.append(1) or ("grouped", ()))
+    plain = SimpleNamespace(switch_mlp=object())
+    assert blocks.block_for(plain).fused(None) == ("grouped", ())
+    streamed = SimpleNamespace(switch_mlp=StreamedSwitch(object(), None))
+    block = blocks.block_for(streamed)
+    assert block.streamed and block.fused(None) == ("grouped", ())
+    assert called == [1, 1]

@@ -2,7 +2,9 @@
 #   [[map]]     the new cells assert everything the old check did; the old check counts as migrated
 #   [[partial]] the new cells cover its routes but not all of its assertions (gap says which); not migrated
 #   [[later]]   no new cell yet (reason says what it waits for); not migrated
-# `yunshu-verify migrate-status --table` prints it. A tool's checks may all be deleted only when every row is a map.
+#   [[unit]]    a named unit test asserts everything the old check did (tests = ["tests/unit/test_x.py::test_name"]); the test must exist
+#   [[command]] a yunshu-verify command is the replacement (command = "yunshu-verify gate --stages install"); the subcommand must exist
+# `yunshu-verify migrate-status --table` prints it. A tool's checks may all be deleted only when every row is a map, unit or command.
 
 [[map]]
 legacy = "famcheck.chat"
@@ -395,49 +397,6 @@ cells = ["capmatrix_meta"]
 note = "the same row, run by the matrix's own runner inside the model session"
 
 [[map]]
-legacy = "yv.stage.apc"
-cells = ["apc_hit_equals_cold"]
-note = "a prefix-cache hit equals a cold prefill token for token, engagement proven by cached_tokens; the cold reference is cold in every tier (cleared through the admin route), measured on 27B"
-
-[[partial]]
-legacy = "yv.stage.speed"
-cells = ["speed_ttft", "speed_decode", "ab_speed_ttft", "ab_speed_decode"]
-gap = "`ab` runs the base-versus-candidate verdict with yv's statistics (paired rounds, max(tol, noise), MAD confirmation rounds, 5 % noise bound, contended or paused rounds rerun); not ported: the follow-up turn TTFT and decode, joules per token, the per-cell engaged-spec-mode check, the reuse-base-speed cache, and the context x kind grid (three TTFT sizes and three decode prompts instead)"
-
-[[partial]]
-legacy = "yv.stage.identity"
-cells = ["identity_digest", "solo_equals_concurrent", "apc_hit_equals_cold", "ab_identity"]
-gap = "`ab` compares base and cand greedy digests and prompt-token counts live and checks spec on == off with bit-equal logprobs and the engaged mode read from the engine log; not ported: the context x kind grid (eight prompts instead), follow-up turn cells, `--spec-modes`, the per-depth speculative check, and the --input-change-ok / --arith-change-ok / --spec-mode-change-ok / --followup-drift-ok allowances"
-
-[[partial]]
-legacy = "yv.stage.kld"
-cells = ["logprob_drift", "ab_kld"]
-gap = "`ab` scores five windows on base and cand and reports KL(base || cand), top-1 agreement and the logprob difference; not ported: the fp32 reference arm (three-arm capture) over the 15-window corpus, which needs hook-based variant reloads"
-
-[[partial]]
-legacy = "yv.stage.kld_decode"
-cells = ["logprob_drift"]
-gap = "only the prefill path is scored; teacher-forced decode steps need an engine hook"
-
-[[partial]]
-legacy = "yv.stage.conc"
-cells = ["solo_equals_concurrent", "speed_concurrent4"]
-gap = "identity and throughput at 4 streams; the 32-way paired base/candidate run of conc_pair.py is not ported"
-
-[[partial]]
-legacy = "yv.stage.toolparse"
-cells = ["tool_call_parse"]
-gap = "forced, auto, parallel, after-thinking and no-tool cases against the card; the parser-only fixtures of toolparse_smoke.py are not ported"
-
-[[later]]
-legacy = "yv.stage.quality"
-reason = "paired MMLU-Pro accuracy needs a quality_eval executor (the next milestone)"
-
-[[later]]
-legacy = "yv.stage.longqa"
-reason = "long-context needle ladder needs the long executor (the next milestone)"
-
-[[map]]
 legacy = "verify.verify_error_contract"
 cells = ["request_validation_chat", "error_contract_chat"]
 note = "missing messages, empty messages, bad role, negative max_tokens and n=0 are probes that must be 400/422 (stricter than any 4xx) with a JSON error object; a missing model and an unloaded model are error_contract_chat"
@@ -521,17 +480,17 @@ gap = "same as bench.sweep_models: the distinct-word ratio check (under 12 perce
 
 [[partial]]
 legacy = "bench.bench_comprehensive"
-cells = ["speed_ttft"]
-gap = "prompt sizes stop at 600 facts (about 8K tokens): the long-context rungs and the hit-ratio-by-concurrency grid are not cells yet"
+cells = ["speed_ttft", "speed_ttft_long"]
+gap = "the 16K and 32K rungs are cells (speed_ttft_long); the hit-ratio-by-concurrency grid is not a cell (speed concurrent measures throughput, not prefix hits)"
 
 [[partial]]
 legacy = "bench.bench_comprehensive_all"
-cells = ["speed_ttft"]
+cells = ["speed_ttft", "speed_ttft_long"]
 gap = "same as bench.bench_comprehensive (the aggregator over it)"
 
 [[partial]]
 legacy = "regression.bench_comprehensive_all"
-cells = ["speed_ttft"]
+cells = ["speed_ttft", "speed_ttft_long"]
 gap = "same as bench.bench_comprehensive"
 
 [[partial]]
@@ -541,18 +500,18 @@ gap = "the cell checks the null first prompt logprob and 3 top_logprobs on a lat
 
 [[partial]]
 legacy = "realmodel.smoke_sampler_features"
-cells = ["sampled_top_p_contract"]
-gap = "min_tokens is covered; ignore_eos and suppress_tokens need token ids of the served tokenizer, not written yet"
+cells = ["sampled_top_p_contract", "responses_ignore_eos"]
+gap = "min_tokens and ignore_eos (on /v1/responses) are cells; suppress_tokens needs the token ids of the served tokenizer, not written yet"
 
 [[partial]]
 legacy = "realmodel.smoke_api_extensions"
-cells = ["operations_requests", "sdk_openai_wire", "anthropic_messages_wire", "ollama_wire"]
-gap = "not written: x_yunshu timing fields and X-Yunshu-* headers, X-Request-Id echo, prefill progress comments, cancel of a live request by id"
+cells = ["operations_requests", "sdk_openai_wire", "anthropic_messages_wire", "ollama_wire", "request_id_echo"]
+gap = "X-Request-Id echo and the x_yunshu timing objects are cells (request_id_echo); not written: the X-Yunshu-* header values, prefill progress comments, cancel of a live request by id"
 
 [[partial]]
 legacy = "realmodel.smoke_api_gaps"
-cells = ["capmatrix_structured", "capmatrix_tools", "capmatrix_media", "ollama_wire"]
-gap = "not written: Anthropic and Ollama image and tool round trips, the Ollama embed error hints and image generation (parked)"
+cells = ["capmatrix_structured", "capmatrix_tools", "capmatrix_media", "ollama_wire", "anthropic_tool_round_trip"]
+gap = "the Anthropic tool round trip is a cell (anthropic_tool_round_trip); not written: Anthropic and Ollama image round trips, Ollama tool round trips, the Ollama embed error hints and image generation (parked)"
 
 [[partial]]
 legacy = "realmodel.test_all_modalities"
@@ -564,14 +523,14 @@ legacy = "realmodel.test_e2e_http"
 cells = ["chat_completions_wire", "tts_wav_length", "asr_spoken_words"]
 gap = "image generation is parked (no cell)"
 
-[[partial]]
+[[map]]
 legacy = "realmodel.test_vlm_engine"
-cells = ["vision_colour"]
-gap = "the old script runs VLMEngine in-process and checks generation; the cell checks one colour answer over HTTP, not generation in-process"
+cells = ["text_arithmetic_answer", "chat_streaming_wire", "vision_colour"]
+note = "the old text answer (2 + 3 = 5, finish stop), streamed generation and vision, over HTTP instead of in-process; vision_colour asserts a colour the model must name, stronger than the old unasserted vision call"
 
 [[later]]
 legacy = "bench.bench_4tier"
-reason = "asserts nothing per tier yet; needs tier-engagement counters (WARM, SSD, COLD hits) before a cell can prove each tier was really used"
+reason = "tier hits are readable per response (X-Yunshu-Cache-Tier header, x_yunshu apc timing); the cell needs an env variant with the SSD tier on (YUNSHU_VLM_APC_DISK_DIR) and the tier clear route before each rung; not written in this batch"
 
 [[later]]
 legacy = "bench.bench_ane"
@@ -583,19 +542,17 @@ reason = "same as bench.bench_ane: needs the ANE engagement counter"
 
 [[later]]
 legacy = "bench.bench_kv_quant_longctx"
-reason = "needs a length-gated KV-quant speed variant at long context (env cell with a prompt over the gate); waits for the long-context ladder"
+reason = "a KV-quant speed number is only meaningful against the off arm: `yunshu-verify ab --suite long-speed --cand-env YUNSHU_KV_QUANT_BITS=8` measures it (lossy option, not run yet)"
 
-[[later]]
+[[command]]
 legacy = "bench.bench_mmlu_quick"
-reason = "MMLU is a quality measurement; waits for the paired MMLU-Pro executor (not built)"
+command = "yunshu-verify ab --suite quality"
+note = "the paired MMLU-Pro gate (candidate against base, net correct outside the allowance) replaces the absolute 14-question score, which passed whatever its accuracy; that score is no longer produced"
 
-[[later]]
+[[command]]
 legacy = "regression.bench_mmlu_quick"
-reason = "same as bench.bench_mmlu_quick"
-
-[[later]]
-legacy = "bench.bench_serve"
-reason = "production server comparison against other frameworks; owned by the comparison harness (fullcmp) and not a Yunshu check"
+command = "yunshu-verify ab --suite quality"
+note = "same as bench.bench_mmlu_quick (the regression section passed on exit code, whatever the accuracy)"
 
 [[later]]
 legacy = "bench.bench_sustained_decode"
@@ -606,12 +563,8 @@ legacy = "regression.bench_sustained_decode"
 reason = "same as bench.bench_sustained_decode"
 
 [[later]]
-legacy = "bench.bench_throughput"
-reason = "competitor throughput table; the Yunshu side is speed_decode and speed_concurrent4; delete candidate if fullcmp covers it (see DELETE_CANDIDATES.md)"
-
-[[later]]
 legacy = "bench.bench_unified"
-reason = "lm-evaluation-harness compatible MMLU-Pro run; waits for the paired MMLU-Pro executor (not built)"
+reason = "an absolute lm-eval-compatible MMLU-Pro number for the public tables; the gate is `ab --suite quality` (paired); waits for a fullcmp public-number run, which is not a yunshu-verify cell"
 
 [[later]]
 legacy = "realmodel.smoke_jump_forward"
@@ -625,9 +578,10 @@ reason = "needs an MXFP4 env cell on a bf16 checkpoint plus a memory comparison;
 legacy = "realmodel.test_image_engine"
 reason = "image generation is parked (see CLAUDE.md); waits for the image cells"
 
-[[later]]
+[[unit]]
 legacy = "realmodel.test_inversion"
-reason = "DeltaNet state inversion round trip is an in-process kernel check; waits for a kernel executor"
+tests = ["tests/unit/test_deltanet_inversion.py::test_scalar_g_roundtrip", "tests/unit/test_verify_bench_cells.py::test_inversion_vector_g_error_bound", "tests/unit/test_verify_bench_cells.py::test_inversion_high_beta_error_bound", "tests/unit/test_verify_bench_cells.py::test_inversion_bf16_roundtrip_bound"]
+note = "the four round-trip bounds of the old script: scalar g (<1e-4, in test_deltanet_inversion); vector g (<1e-4), high beta (<1e-2) and bf16 (<0.02) ported to test_verify_bench_cells.py with the same inputs"
 
 [[later]]
 legacy = "realmodel.verify_ane_embeddings"
@@ -635,11 +589,12 @@ reason = "needs the ANE engagement counter and the HF mean-pooled reference (not
 
 [[later]]
 legacy = "regression.validate_gemma4_spec_decode"
-reason = "spec-on versus spec-off token identity on gemma-4 needs a spec mode in the identity executor and the spec engagement counter (not built)"
+reason = "spec-on versus spec-off token identity for gemma-4 (the gemma4-assistant drafter in round_driver/draftlm.py) needs an env pair (YUNSHU_VLM_DRAFT on and off), an identity check across the two servers, and an engagement assert on the x_yunshu spec fields; not written in this batch"
+
 [[partial]]
 legacy = "route_checks.api_keys"
-cells = ["admin_api_keys", "admin_status_views"]
-gap = "key creation and the secret shape need an admin-scoped bearer the in-process app does not send (the cell was removed, not passing); auth enforcement of the created key (it serves /v1/models, 403 on an admin route, 401 once disabled and after rotate) needs a server started with an auth token; usage rows for the key need traffic through it"
+cells = ["admin_api_keys", "admin_status_views", "api_keys_disable_usage"]
+gap = "auth enforcement of the created key (it serves /v1/models, 403 on an admin route, 401 once disabled and after rotate) needs a server started with an auth token (every session runs with auth off); the usage rows for the key are checked as a list only, not non-empty, since no traffic goes through the key"
 
 [[partial]]
 legacy = "route_checks.auth"
@@ -648,8 +603,8 @@ gap = "a server started with an auth token: 401 without a token and 200 with x-a
 
 [[partial]]
 legacy = "route_checks.batches"
-cells = ["sdk_openai_batches_lifecycle", "batches_input_errors", "sdk_openai_files"]
-gap = "polling the 2-line batch to completed (request counts, output file rows, per-row status) and the cancelled poll and cancel-of-finished need an until-condition step; create, list, retrieve, cancel and the bad-input errors are covered"
+cells = ["sdk_openai_batches_lifecycle", "batches_input_errors", "sdk_openai_files", "batches_poll_lifecycle"]
+gap = "the output file's rows are matched as text (custom_id req-0 and req-1, a status_code 200), not parsed one line at a time, so each row's message is not asserted; everything else of the old check (polls to completed and cancelled, request counts, cancel of a finished batch) is in batches_poll_lifecycle"
 
 [[partial]]
 legacy = "route_checks.cancel_live"
@@ -663,8 +618,8 @@ gap = "the CORS preflight (OPTIONS is not a step method), the config file on dis
 
 [[partial]]
 legacy = "route_checks.console_backend_gaps"
-cells = ["admin_cache_clear", "admin_model_management_views", "admin_status_views", "console_cache_entries_after_request"]
-gap = "GET /v1/yunshu/models/impact needs a multi-model server; the persisted request history row and its no-prompt check, manifest.included equal to the bundle keys, and non-empty cache entries (only checked for their fields when present)"
+cells = ["admin_cache_clear", "admin_model_management_views", "admin_status_views", "console_cache_entries_after_request", "console_backend_gaps_routes"]
+gap = "GET /v1/yunshu/models/impact is not called (it needs a multi-model server); manifest.included is not compared with the bundle's keys (no set-equality operator); the cache event's request link is checked as text only, not per event"
 
 [[partial]]
 legacy = "route_checks.console_data"
@@ -673,8 +628,8 @@ gap = "offsets_ms ordered (arrive <= admit <= first_token <= last_token <= done:
 
 [[partial]]
 legacy = "route_checks.console_downloads"
-cells = ["admin_model_management_views"]
-gap = "a real download of one README from the Hugging Face Hub polled to done (network access plus an until-condition step), then list, detail and cancel of the finished job"
+cells = ["admin_model_management_views", "console_downloads_lifecycle"]
+gap = "the download list row is matched by job id and free_bytes, not checked for that row's state (no per-row operator); the cell fails, not skips, when the Hub is unreachable"
 
 [[partial]]
 legacy = "route_checks.console_manage"
@@ -698,24 +653,25 @@ gap = "the POST on an already prepared model (idempotent prepared = true, storag
 legacy = "route_checks.console_registration_cancel"
 reason = "needs a multi-model server, a real local checkpoint path to register, a concurrent load cancelled mid-flight and an HF snapshot registration"
 
-[[later]]
+[[partial]]
 legacy = "route_checks.console_reload"
-reason = "needs a multi-model server session (reload of a loaded model, 404 for an unknown id) and the 401 without a token needs an auth-token server"
+cells = ["console_reload_refused_without_token"]
+gap = "the 401 without a token is covered (auth-token server); the reload of a loaded model (200, was_loaded), the 404 for an unknown model id and the chat after reload need a multi-model server session"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.evals"
-cells = ["evals_lifecycle", "sdk_openai_evals_lifecycle"]
-gap = "polling a run to completed (result counts, per-model invocation_count 3, four grader results, output_items list and retrieve) needs an until-condition step; here a 100-item run is created, listed, retrieved, cancelled and deleted"
+cells = ["evals_lifecycle", "sdk_openai_evals_lifecycle", "evals_run_poll"]
+note = "eval create/retrieve/update/list/delete (evals_lifecycle, sdk_openai_evals_lifecycle); the run polled to completed with result counts, invocation_count 3, four grader results, output items and a 100-item run cancelled and deleted (evals_run_poll, passed on qwen2.5-3b-instruct-4bit on m3)"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.messages_batches"
-cells = ["message_batches_validation", "sdk_anthropic_message_batches_lifecycle"]
-gap = "polling to ended (request counts, results JSONL, canceled batch with cancel_initiated_at) and deleting the ended batches then 404 on retrieve need an until-condition step"
+cells = ["message_batches_validation", "sdk_anthropic_message_batches_lifecycle", "message_batches_poll_results"]
+note = "validation errors and 404s (message_batches_validation); SDK create/list/retrieve/cancel (sdk_anthropic_message_batches_lifecycle); the polled run to ended with request counts, the results JSONL, a 24-request cancel to ended with cancel_initiated_at, delete then 404 (message_batches_poll_results, served; the scripted engine answers it in the wire test)"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.models_admin_denied"
-cells = ["load_refused_without_model_manager"]
-gap = "the 401 for POST /v1/models/load without a token needs a server started with an auth token; the single-engine 400 naming the model manager is covered"
+cells = ["load_refused_without_model_manager", "models_load_admin_token"]
+note = "401 without a token in the OpenAI error shape, and the bearer request's single-engine 400 naming the model manager (models_load_admin_token, on a server started with YUNSHU_AUTH_TOKEN); the auth-off 400 (load_refused_without_model_manager)"
 
 [[later]]
 legacy = "route_checks.models_multi"
@@ -735,19 +691,23 @@ legacy = "route_checks.ollama_unsupported"
 cells = ["ollama_management_verbs_refused", "ollama_native_routes"]
 note = "embed and embeddings on a chat model in Ollama's error shape and the pull, push, create, copy, delete verbs refused"
 
-[[partial]]
+[[unit]]
 legacy = "route_checks.responses_compact"
 cells = ["responses_compact_roundtrip", "sdk_openai_responses_compact"]
-gap = "the continuation appends a user message to the compacted items (no list concatenation); the compacted output alone is sent back"
+tests = [
+    "tests/unit/test_responses_compact.py::test_compact_endpoint_shape",
+    "tests/unit/test_responses_compact.py::test_compaction_round_trip_through_endpoint",
+]
+note = "the cells assert the compact envelope, usage, the continuation status (200, completed or incomplete) on the compacted output alone; the unit tests assert the compaction item and that the new user turn is appended after the compacted output (the messages the engine received)"
 
 [[later]]
 legacy = "route_checks.responses_compact_history"
 reason = "needs histories sized from the server's tokenizer (20K tokens and one over the window), a cached_tokens >= 0.8 x history threshold computed per run and a context-window lookup"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.responses_lifecycle"
-cells = ["responses_wire", "sdk_openai_responses", "sdk_openai_responses_lifecycle"]
-gap = "the background response polled to a terminal status after cancel, and deleting it, need an until-condition step"
+cells = ["responses_wire", "sdk_openai_responses", "sdk_openai_responses_lifecycle", "responses_background_poll", "responses_delete_gone"]
+note = "create, retrieve, input_items, previous_response_id chaining, store=false 404, cancel of a finished response; responses_delete_gone checks the 404 error objects (type and message) of a deleted response and of an unknown cancel; responses_background_poll polls the background response to a terminal state after cancel, deletes it and checks its 404 and input_items 404 (server cell, not yet run on a model)"
 
 [[map]]
 legacy = "route_checks.responses_custom_tool"
@@ -766,29 +726,31 @@ gap = "a websocket client: the ephemeral secret opening /v1/realtime (session.cr
 
 [[later]]
 legacy = "route_checks.realtime_lazy_load"
-reason = "needs a websocket client and a multi-model server session (unload, then a realtime socket lazy-loads the model)"
+reason = "the ws_case executor exists; still needs a multi-model server session (unload, then a realtime socket lazy-loads the model; not written)"
 
 [[partial]]
 legacy = "route_checks.embeddings"
-cells = ["embeddings_refused_by_chat_models", "embeddings_empty_input_and_pooling", "embeddings_geometry", "embeddings_scoring"]
+cells = ["embeddings_hidden_state_fallback_on_chat_models", "embeddings_empty_input_and_pooling", "embeddings_geometry", "embeddings_scoring"]
 gap = "FAILS on a real chat model: /v1/embeddings answers 200 instead of refusing (finding for the gateway, not a test bug); embedding checkpoints are covered by the modality cells"
 
 [[partial]]
 legacy = "route_checks.images_absent"
-cells = ["image_generation_refused_by_chat_models", "sdk_openai_image_generation_refused"]
-gap = "variations, edits and ocr need a real PNG upload (a files content is utf-8 text, not binary) and the ocr 200 versus 503 branch on a vision model; the SDK edit and variation calls are not made"
+cells = ["image_generation_refused_by_chat_models", "sdk_openai_image_generation_refused", "image_variations_edits_refused_by_chat_models"]
+gap = "the OCR 200 versus 503 branch on a vision and on a text model (ocr needs a real PNG upload: a files content is utf-8 text), binary PNG uploads for variations and edits (the cell refuses a text-only upload, so the refusal is judged, not the decode path), and the SDK edit and variation calls"
 
 [[later]]
 legacy = "route_checks.ws_auth"
 reason = "needs a websocket client and a server started with an auth token"
 
-[[later]]
+[[partial]]
 legacy = "route_checks.ws_realtime"
-reason = "needs a websocket client executor (connect, send frames, read events until a predicate, close mid-response) and the engine-busy probe after the socket closes"
+cells = ["ws_realtime_text_turn", "ws_realtime_handshake"]
+gap = "the text turn on both paths and the session.created handshake are asserted; the disconnect mid-response and the engine-busy probe after the socket closes (the realtime path is not in /v1/active-generations) are not"
 
-[[later]]
+[[partial]]
 legacy = "route_checks.ws_responses"
-reason = "needs a websocket client executor (response.create frames, two chained turns, a malformed frame, close mid-generation) and an active-generations poll"
+cells = ["ws_responses_two_turns", "ws_responses_protocol", "ws_stream_chat"]
+gap = "two chained turns, the malformed frame that leaves the socket alive and the streamed chat are asserted; close mid-generation and the active-generations poll are not"
 
 [[later]]
 legacy = "route_checks.ws_responses_sdk"
@@ -800,8 +762,9 @@ reason = "needs a websocket client executor (request and cancel frames per api, 
 
 [[partial]]
 legacy = "route_checks.tavily"
-cells = ["protocol_endpoints_without_a_model", "tavily_ssrf_guard_and_mcp"]
-gap = "the fake backend the old check starts (search, extract, crawl, map, research polling to completed, a served-model answer, feedback and usage after real calls, MCP tools/call on a real extract)"
+cells = ["protocol_endpoints_without_a_model", "tavily_ssrf_guard_and_mcp", "tavily_extract_private_page_not_requested"]
+gap = "a served-model answer, research polling to completed (a real model's output), feedback and logs after real calls, and the usage count after real calls; the SSRF refusal (extract and MCP) with a recording fake page is covered by tavily_extract_private_page_not_requested; the fake search/crawl/map backend is not written yet"
+
 [[map]]
 legacy = "route_checks.agent-anthropic-client-tools"
 cells = ["agent_anthropic_client_tools"]
@@ -832,14 +795,15 @@ legacy = "route_checks.agent-shell-search"
 cells = ["agent_local_shell_tool_search"]
 note = "local_shell call shape and COBALT follow-up, client tool_search call and the loaded compat_read call (call item taken at output 0)"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.asr_served"
-cells = ["asr_spoken_words", "asr_spoken_chinese", "media_asr_garbage_audio_refused"]
-gap = "SDK transcription, verbose_json duration and text/srt/vtt formats need a valid spoken WAV as a multipart file (http_case files carry UTF-8 text only; the modality asr mode builds its own audio and checks the json format only)"
+cells = ["asr_spoken_words", "asr_spoken_chinese", "media_asr_garbage_audio_refused", "transcription_spoken_formats"]
+note = "the spoken WAV is a macOS `say` clip (gen.kind speech) sent through json, verbose_json (duration), text, srt and vtt; the old check's openai-SDK call hits the same route and is not repeated"
 
-[[later]]
+[[map]]
 legacy = "route_checks.asr_translations_error"
-reason = "needs a spoken WAV as a multipart file for /v1/audio/translations (200 on Whisper, documented 501 elsewhere); http_case files are text only and the modality asr mode has no translation option"
+cells = ["translation_spoken_wav"]
+note = "a spoken WAV to /v1/audio/translations: 200 with text on a Whisper model, the documented 501 error shape elsewhere"
 
 [[later]]
 legacy = "route_checks.classify_head_served"
@@ -851,8 +815,8 @@ reason = "needs a multimodal-embedding trait on the catalog's embeddinggemma ent
 
 [[partial]]
 legacy = "route_checks.embed_served"
-cells = ["embeddings_geometry", "embeddings_scoring", "media_embedding_route_shapes"]
-gap = "the Transformers reference-embedder cosine (singles and mixed batch), unit length, dimension >= 256 and dimensions=256 (the modality cell checks 64), paraphrase margin 0.05, /api/embed equal to /v1/embeddings, classify probabilities summing to 1"
+cells = ["embeddings_geometry", "embeddings_scoring", "media_embedding_route_shapes", "embeddings_dimensions_and_batch_order"]
+gap = "the Transformers reference-embedder cosine (singles and mixed batch), unit length (no norm operator in http_case), the paraphrase margin 0.05 and /api/embed equal to /v1/embeddings (cross-response comparisons), classify probabilities summing to 1; dimension >= 256, dimensions=256 and the batch order are in embeddings_dimensions_and_batch_order (not yet run on an embedding checkpoint)"
 
 [[partial]]
 legacy = "route_checks.image_served"
@@ -874,9 +838,10 @@ legacy = "route_checks.tts_served"
 cells = ["tts_wav_length", "media_tts_http_wire", "media_tts_sdk_speech"]
 gap = "WAV sample rate >= 16 kHz, duration 1 to 20 s and non-silent peak, the Chinese clip's duration and peak, streamed PCM duration and peak (no byte-level audio analysis in http_case; modality tts checks a readable WAV that grows with text); speech uses the model's default voice, not alloy"
 
-[[later]]
+[[partial]]
 legacy = "route_checks.whisper_translations"
-reason = "needs Chinese speech as a multipart WAV for /v1/audio/translations and an English-text judge (CJK ratio, content words); http_case files are text only"
+cells = ["translation_accepts_multipart_wav"]
+gap = "the multipart WAV upload to /v1/audio/translations (JSON and text formats) is covered; the Chinese speech input (made by TTS), the English-text judge (CJK ratio, content words), and the SDK translations.create call are not"
 
 [[partial]]
 legacy = "route_checks.omni_audio_in"
@@ -910,15 +875,15 @@ gap = "the audio_in and image_in variants (spoken WAV; text events cannot be tol
 
 [[later]]
 legacy = "route_checks.realtime_voice_cascade"
-reason = "needs a websocket executor (WS /v1/realtime and /realtime), a multi-model chat+ASR+TTS session and a spoken PCM fixture"
+reason = "the ws_case executor exists; still needs a multi-model chat+ASR+TTS session and a spoken PCM fixture (not written)"
 
 [[later]]
 legacy = "route_checks.realtime_voice_native"
-reason = "needs a websocket executor (WS /v1/realtime and /realtime), a Qwen3-Omni session and a spoken PCM fixture"
+reason = "the ws_case executor exists; still needs a Qwen3-Omni session and a spoken PCM fixture (not written)"
 
 [[later]]
 legacy = "route_checks.realtime_transcription_only"
-reason = "needs a websocket executor (WS ?intent=transcription, GA and beta session updates), a multi-model ASR session and a spoken PCM fixture"
+reason = "the ws_case executor exists; still needs WS ?intent=transcription with GA and beta session updates, a multi-model ASR session and a spoken PCM fixture (not written)"
 
 [[map]]
 legacy = "route_checks.respfeat-citations"
@@ -932,8 +897,8 @@ gap = "text-model refusal of the computer tool is not specified: the cell assert
 
 [[partial]]
 legacy = "route_checks.respfeat-voices"
-cells = ["protocol_endpoints_without_a_model"]
-gap = "consent and voice enrollment upload a binary WAV recording and sample (http_case files are text only), the SDK voices.create call, the list check and the cleanup through the Files store"
+cells = ["protocol_endpoints_without_a_model", "voice_enrollment_multipart_wav"]
+gap = "the SDK voices.create call and the cleanup of the voice and consent recordings through the Files store (the file id is derived from the voice id, which http_case cannot do)"
 
 [[later]]
 legacy = "route_checks.respfeat-webrtc"
@@ -961,8 +926,8 @@ gap = "a server started with YUNSHU_MCP_SERVERS naming the stdio tiny_mcp.py (co
 
 [[partial]]
 legacy = "route_checks.mcp_connector"
-cells = ["anthropic_messages_wire", "responses_wire", "sdk_anthropic_wire", "sdk_openai_responses"]
-gap = "the fake MCP server (initialize, tools/list, tools/call) the old check starts, YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE, and the proof that the backend saw the calls"
+cells = ["anthropic_messages_wire", "responses_wire", "sdk_anthropic_wire", "sdk_openai_responses", "mcp_connector_fake_server"]
+gap = "the SDK-typed parse of mcp_list_tools, mcp_call and mcp_tool_result (the old check used the openai and anthropic SDK objects); mcp_connector_fake_server asserts the wire with the fake's request counts, served run pending"
 
 [[partial]]
 legacy = "route_checks.containers"
@@ -971,14 +936,15 @@ gap = "needs srt on PATH for the sandbox (503 without it on the helper); run onc
 
 [[partial]]
 legacy = "route_checks.web_search_provider"
-cells = ["anthropic_messages_wire", "responses_wire", "sdk_anthropic_wire", "sdk_openai_responses"]
-gap = "the fake SearXNG (YUNSHU_SEARXNG_URL, provider searxng) the old check starts and the proof that the backend saw each search; results, max_uses and usage.server_tool_use depend on it"
+cells = ["anthropic_messages_wire", "responses_wire", "sdk_anthropic_wire", "sdk_openai_responses", "web_search_fake_searxng"]
+gap = "the SDK-typed parse of the server_tool_use / web_search_tool_result objects (the old check used the anthropic and openai SDK objects); web_search_fake_searxng asserts the wire, max_uses and the fake's search count, served run pending"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.web_fetch_ssrf"
-cells = ["web_fetch_loopback_refused"]
-gap = "the proof that the loopback page was never requested needs a recording fake backend (the cell fetches an unlistened loopback port)"
+cells = ["web_fetch_loopback_refused", "web_fetch_loopback_page_not_requested"]
+note = "the error block of a refused loopback fetch and the recording fake page: the page is never requested (upstream_saw count 0); the second cell is served-model, run pending"
 # verify_* gates migrated in the mechanical pass (2026-11-16): each row names what the cells assert and what is still missing.
+
 [[map]]
 legacy = "verify.verify_anthropic_messages"
 cells = ["anthropic_messages_wire", "capmatrix_anthropic", "sdk_anthropic_wire"]
@@ -1106,483 +1072,407 @@ reason = "direct engine toggle of runner.drafter; needs a spec on/off identity m
 
 [[later]]
 legacy = "verify.verify_controlnet"
-reason = "needs an image-pixel modality mode and the image_gen and controlnet traits (executor feature)"
+reason = "the image mode exists; ControlNet needs a control-image cell (control_image field, canny/depth/pose map) and a controlnet checkpoint with the controlnet trait (not in this batch)"
 
 [[later]]
 legacy = "verify.verify_image_lora"
-reason = "direct LoRA load/unload calls; needs an image-pixel modality mode (executor feature)"
+reason = "direct LoRA load/unload calls; the image mode exists, but a LoRA cell needs a LoRA fixture and an inline <lora:name:weight> prompt pair (not in this batch)"
 
-[[later]]
+[[map]]
 legacy = "verify.verify_image_t2i"
-reason = "needs an image-pixel modality mode (executor feature)"
+cells = ["image_http_png", "image_prompt_steers_color"]
+note = "512x512, 8 steps, seed 7: both images valid and non-blank; the red prompt is redder and the green prompt greener than the other"
 
-[[later]]
+[[map]]
 legacy = "verify.verify_image_http"
-reason = "needs an image modality mode (PNG decode, shape, variance) and an image_gen trait (executor feature)"
+cells = ["image_http_png"]
+note = "200 with data[0].b64_json; a PNG of the requested 512x512 size with variance above 100; a bogus response_format is a 4xx"
 
 [[later]]
 legacy = "verify.verify_prompt_weighting"
-reason = "needs an image-pixel modality mode (executor feature)"
+reason = "the image mode exists; (word:weight) emphasis needs a weighted-prompt pair with a measured colour gap (not in this batch)"
 
 [[later]]
 legacy = "verify.verify_tts_asr_roundtrip"
-reason = "chains TTS output into ASR; needs a roundtrip modality mode or a session serving both (executor feature)"
+reason = "the modality mode roundtrip (asr) exists and is unit-tested, but the cell needs two checkpoints in one session: a single `serve -m` session has no model manager, so POST /v1/models/load cannot load the ASR model there; waits for a multi-model session type"
 
-[[later]]
+[[map]]
 legacy = "verify.verify_voicedesign"
-reason = "needs an instruct-pair mode on the tts modality (executor feature)"
+cells = ["voicedesign_instruct_pair"]
+note = "two valid WAVs for one text under two voice descriptions that differ in length or waveform (same thresholds)"
 
-# ── scripts/release/gate_checks.py (the release gate's served checks) ──
-[[partial]]
+# ── scripts/release/gate.sh + gate_checks.py (the release gate; `yunshu-verify gate` runs each stage as one gpuq job) ──
+# The stage's own check rows are judged by gate.judge_rows (fail closed: a FAIL, a SKIP, CONTENDED or a missing row fails the stage);
+# the check functions sdk / cancel / long / family in scripts/release/gate_checks.py are unchanged and run inside the stage named here.
+# Their judge is the stage's: tests/unit/test_verify_gate_checks.py asserts the fail-closed rules and that gate.sh runs each check in that stage.
+[[command]]
 legacy = "gate.sdk"
-cells = ["sdk_openai_wire", "sdk_openai_tools_schema", "sdk_anthropic_wire", "capmatrix_core", "capmatrix_tools", "capmatrix_structured", "capmatrix_reasoning", "capmatrix_media", "capmatrix_anthropic"]
-gap = "the SDK-parsed image_url input and the SDK-parsed anthropic thinking block are not asserted by an SDK cell (capmatrix_media and capmatrix_anthropic run them over raw HTTP)"
+command = "yunshu-verify gate --stages serve-27b"
+note = "check function gate_checks.sdk (OpenAI + Anthropic SDK wire checks) runs in the serve-27b stage; the stage judge is judge_rows(prefix serve-27b.). The SDK-parsed image_url input and thinking block are checked by that function, not by a cell."
 
-[[partial]]
+[[command]]
 legacy = "gate.cancel"
-cells = ["capmatrix_stream"]
-gap = "capmatrix cancel_midstream aborts after 5 chunks and checks the next answer; the gate's 20-chunk drop and its 60 s bound on the next answer's wall time (gpuq pauses excluded) are not asserted"
+command = "yunshu-verify gate --stages serve-27b"
+note = "check function gate_checks.cancel (drop a stream after 20 chunks, the next answer must be correct within 60 s) runs in the serve-27b stage; the stage judge is judge_rows(prefix serve-27b.)."
 
-[[partial]]
+[[command]]
 legacy = "gate.long"
-cells = ["capmatrix_cache"]
-gap = "the 32K needle row is covered; the 64K-128K prompt ladder with its 90 % prompt-token bound waits for the long executor (the next milestone)"
+command = "yunshu-verify gate --stages serve-27b"
+note = "check function gate_checks.long (one 32K-token needle prompt, the prompt-token bound 90 %) runs in the serve-27b stage; the stage judge is judge_rows(prefix serve-27b.). The 64K-128K ladder is the long suite (gate.stage.long)."
 
-[[partial]]
+[[command]]
 legacy = "gate.family"
-cells = ["chat_completions_wire", "chat_streaming_wire", "tool_call_parse", "json_mode_object", "vision_colour", "ocr_drawn_text", "asr_spoken_words", "tts_wav_length"]
-gap = "the imagegen step (image generation) is not built: needs the image_gen trait and an image-pixel modality mode (executor feature)"
+command = "yunshu-verify gate --stages families"
+note = "check function gate_checks.family (per-model chat, stream, tools, schema, image, ocr, asr, tts, imagegen smoke) runs in the families stage; the stage judge is judge_rows(prefix families.). The imagegen kind is judged by that function."
 
-[[later]]
+[[command]]
 legacy = "gate.stage.install"
-reason = "needs an install executor (a fresh uv install of the commit into GATE_ROOT and the commit marker check); not built"
+command = "yunshu-verify gate --stages install"
+note = "gate.sh stage install (uv build, isolated uv tool installs, version, doctor, model list, pull refuses redownload, config round trip, service dry run); judge_rows(prefix install.); a rerun on the same commit skips it when it passed."
 
-[[partial]]
+[[command]]
 legacy = "gate.stage.serve-27b"
-cells = ["served_model_ready", "chat_completions_wire", "chat_streaming_wire", "tool_call_parse", "speed_ttft", "speed_decode", "identity_digest"]
-gap = "the same cells run on the 27B catalog entries in a release session, which has not been run; the stage's own serve-27b rows are not compared with them"
+command = "yunshu-verify gate --stages serve-27b"
+note = "gate.sh stage serve-27b (boot, 34-row engine matrix, SDK, cancel, long, 8-way concurrency, server-path vs in-process); judge_rows(prefix serve-27b.)."
 
-[[partial]]
+[[command]]
 legacy = "gate.stage.families"
-cells = ["served_model_ready", "chat_completions_wire", "chat_streaming_wire", "tool_call_parse", "vision_colour", "speed_ttft", "speed_decode"]
-gap = "the per-family served cells are the famcheck set; the flashnext and gemma4-e2b stock and in-process speed rows (check_stock_speed.py) are not cells"
+command = "yunshu-verify gate --stages families"
+note = "gate.sh stage families (one server per family model, smoke kinds, flashnext identity and stock speed, gemma4-e2b stock speed); judge_rows(prefix families.)."
 
-[[later]]
+[[command]]
 legacy = "gate.stage.soak-mmlu"
-reason = "paired MMLU-Pro accuracy needs a quality_eval executor (the next milestone)"
+command = "yunshu-verify gate --stages soak-mmlu"
+note = "gate.sh soak-mmlu (MMLU-Pro 300 at baseline minus at most 3, memory returns); judge_rows(prefix soak.mmlu)."
 
-[[later]]
+[[command]]
 legacy = "gate.stage.soak-realistic"
-reason = "a timed realistic mixed load with a memory census needs a soak executor (not built; memory_ladder is a context ladder, not a soak)"
+command = "yunshu-verify gate --stages soak-realistic"
+note = "gate.sh soak-realistic (timed mixed load, >= 95 % ok, memory returns); judge_rows(prefix soak.realistic)."
 
-[[later]]
+[[command]]
 legacy = "gate.stage.agent-sessions"
-reason = "external agent clients (Claude Code / Codex / opencode sessions) need an agent-session executor (agentcompat / agentbench; not built)"
+command = "yunshu-verify gate --stages agent-sessions"
+note = "gate.sh agent-sessions (covaudit tool session, concurrent long, restart idle, stock parity); judge_rows(prefix agent.)."
 
-[[later]]
+[[command]]
 legacy = "gate.stage.long"
-reason = "the long-context identity and APC suite at 32K-128K needs the long executor (the next milestone)"
+command = "yunshu-verify gate --stages long"
+note = "not a gate.sh stage: runs `yunshu-verify ab --suite long-gate` (32K-128K identity, APC, concurrent sub-agents) and judges its verdict.json with judge_long (fail closed on a missing verdict, a non-PASS overall, a missing or non-PASS planned stage)."
 
-# ── scripts/dev/m3sweep (the M3 helper's correctness sweep; its jobs are scripts/research/m3sweep_jobs.py) ──
-[[later]]
+# ── the M3 helper's correctness sweep (retired scripts/dev/m3sweep; now python/yunshu_verify/m3sweep.py) ──
+# Each key runs the same job (scripts/research/m3sweep_jobs.py, the argv pinned by tests/unit/test_verify_m3sweep.py) as one
+# m3run session of the committed ref, judged fail-closed (record, exit code, complete and pass output, device m3).
+[[command]]
 legacy = "m3sweep.env"
-reason = "needs an env executor (the locked uv tree against the installed SDK versions); not built"
+command = "yunshu-verify m3sweep --only env"
+note = "the same job argv as the retired key, run on the helper through m3run; fail-closed judgement (unit test)"
 
-[[later]]
-legacy = "m3sweep.units"
-reason = "needs a pytest executor (the unit suite run against a model root); not built, the unit tests run through the pytest tier"
-
-[[partial]]
+[[command]]
 legacy = "m3sweep.wire-q25-3b"
-cells = ["chat_completions_wire", "chat_streaming_wire", "completions_wire", "anthropic_messages_wire", "responses_wire", "ollama_wire", "chat_serial_tool_call", "capmatrix_core", "capmatrix_tools", "capmatrix_structured"]
-gap = "truncate and stop over the messages, responses and ollama dialects, and the schema case over the non-chat dialects, are not asserted by any cell"
+command = "yunshu-verify m3sweep --only wire-q25-3b"
+note = "the same job argv as the retired key, run on the helper through m3run; fail-closed judgement (unit test)"
 
-[[partial]]
+[[command]]
 legacy = "m3sweep.wire-q35-08b"
-cells = ["chat_completions_wire", "chat_streaming_wire", "completions_wire", "anthropic_messages_wire", "responses_wire", "ollama_wire", "chat_serial_tool_call", "capmatrix_core", "capmatrix_tools", "capmatrix_structured"]
-gap = "truncate and stop over the messages, responses and ollama dialects, and the schema case over the non-chat dialects, are not asserted by any cell"
+command = "yunshu-verify m3sweep --only wire-q35-08b"
+note = "the same job argv as the retired key, run on the helper through m3run; fail-closed judgement (unit test)"
 
-[[partial]]
+[[command]]
 legacy = "m3sweep.wire-q35-9b"
-cells = ["chat_completions_wire", "chat_streaming_wire", "completions_wire", "anthropic_messages_wire", "responses_wire", "ollama_wire", "chat_serial_tool_call", "capmatrix_core", "capmatrix_tools", "capmatrix_structured"]
-gap = "truncate and stop over the messages, responses and ollama dialects, and the schema case over the non-chat dialects, are not asserted by any cell"
+command = "yunshu-verify m3sweep --only wire-q35-9b"
+note = "the same job argv as the retired key, run on the helper through m3run; fail-closed judgement (unit test)"
 
-[[partial]]
+[[command]]
 legacy = "m3sweep.routes"
-cells = ["chat_completions_wire", "responses_wire", "anthropic_messages_wire", "tokenizer_wire", "model_and_introspection_routes", "ollama_wire", "health_live", "operations_requests"]
-gap = "its job is the route_checks registry on two small servers; the cells above cover the routes the registry checks in their own rows, and the route_checks rows still partial or later carry their own gaps"
+command = "yunshu-verify m3sweep --only routes"
+note = "the same job argv as the retired key, run on the helper through m3run; fail-closed judgement (unit test)"
 
-[[partial]]
-legacy = "m3sweep.routes-speech"
-cells = ["tts_wav_length", "asr_spoken_words", "asr_spoken_chinese"]
-gap = "tts_served (the route check of the TTS model) is partial and whisper_translations waits for a catalog session of the speech models"
-
-[[partial]]
-legacy = "m3sweep.routes-ocr"
-cells = ["ocr_drawn_text"]
-gap = "ocr_served (the route check of GLM-OCR) waits for a catalog OCR session"
-
-[[later]]
-legacy = "m3sweep.routes-image"
-reason = "image generation is not built (image_served and images_absent need the image_gen trait and an image modality mode)"
-
-[[partial]]
-legacy = "m3sweep.routes-embed"
-cells = ["embeddings_geometry", "embeddings_scoring", "rerank_relevance_order"]
-gap = "embed_served and the embeddings route check wait for a catalog embedding session (M4)"
-
-[[later]]
-legacy = "m3sweep.routes-embed2"
-reason = "EmbeddingGemma 2 image, audio and video embeddings need the modality modes (executor feature) and embed_gemma2_served"
-
-[[partial]]
+[[command]]
 legacy = "m3sweep.omni-gemma"
-cells = ["chat_completions_wire", "chat_streaming_wire", "sdk_openai_wire"]
-gap = "the omni_* route checks: generated audio and images, the Realtime voice cascade (M4 session) are not cells yet"
+command = "yunshu-verify m3sweep --only omni-gemma"
+note = "the same job argv as the retired key, run on the helper through m3run; fail-closed judgement (unit test)"
 
-[[later]]
+[[command]]
+legacy = "m3sweep.routes-speech"
+command = "yunshu-verify m3sweep --only routes-speech"
+note = "the same job argv as the retired key, run on the helper through m3run; fail-closed judgement (unit test)"
+
+[[command]]
+legacy = "m3sweep.routes-ocr"
+command = "yunshu-verify m3sweep --only routes-ocr"
+note = "the same job argv as the retired key, run on the helper through m3run; fail-closed judgement (unit test)"
+
+[[command]]
+legacy = "m3sweep.routes-image"
+command = "yunshu-verify m3sweep --only routes-image"
+note = "the same job argv as the retired key, run on the helper through m3run; fail-closed judgement (unit test)"
+
+[[command]]
+legacy = "m3sweep.routes-embed"
+command = "yunshu-verify m3sweep --only routes-embed"
+note = "the same job argv as the retired key, run on the helper through m3run; fail-closed judgement (unit test)"
+
+[[command]]
+legacy = "m3sweep.routes-embed2"
+command = "yunshu-verify m3sweep --only routes-embed2"
+note = "the same job argv as the retired key, run on the helper through m3run; fail-closed judgement (unit test)"
+
+[[command]]
 legacy = "m3sweep.agent-q35-2b"
-reason = "the one-Read-per-turn agent protocol needs an agent-session executor (not built)"
+command = "yunshu-verify m3sweep --only agent-q35-2b"
+note = "the same job argv as the retired key, run on the helper through m3run; fail-closed judgement (unit test)"
 
-[[later]]
+[[command]]
 legacy = "m3sweep.agent-q25-3b"
-reason = "the agent-session protocol needs an agent-session executor (not built)"
+command = "yunshu-verify m3sweep --only agent-q25-3b"
+note = "the same job argv as the retired key, run on the helper through m3run; fail-closed judgement (unit test)"
+
+[[command]]
+legacy = "m3sweep.units"
+command = "yunshu-verify m3sweep --only units"
+note = "the same job argv as the retired key, run on the helper through m3run; fail-closed judgement (unit test)"
 
 # ── scripts/research/fullcmp_run.py (the fair competitor comparison batches; not Yunshu correctness checks) ──
-[[later]]
+# `yunshu-verify compare --batch Bx` queues the driver as ONE gpuq job in --inline mode (its per-slot jobs run inside it, no nested
+# queue) and judges fail-closed: PASS only when the job finished, its audit is clean and every planned record is complete.
+# B5 stays later: the compare judgement is the same, but the agent records of B5 (Claude Code through agentbench) are not covered by a
+# unit test of this wrapper, and its old reason (the agent-session executor is not built) still holds.
+[[command]]
 legacy = "fullcmp.B1"
-reason = "competitor throughput comparison (core cross, 27B): owned by fullcmp; the baseline comparison of the trend milestone is not built"
+command = "yunshu-verify compare --batch B1"
+note = "one gpuq job running fullcmp_run.py --inline; judged by the driver's audit and the planned records (tests/unit/test_verify_compare.py); the competitor run itself is hours of GPU and is not part of the tests"
 
-[[later]]
+[[command]]
 legacy = "fullcmp.B2"
-reason = "competitor concurrency and context sweeps: owned by fullcmp; the baseline comparison of the trend milestone is not built"
+command = "yunshu-verify compare --batch B2"
+note = "as B1; the sweep plan's records are checked by the same expected-record list"
 
-[[later]]
+[[command]]
 legacy = "fullcmp.B4"
-reason = "behaviour checks run per competitor engine by fullcmp; the Yunshu side is the capmatrix groups, the cross-engine table is the comparison harness's"
+command = "yunshu-verify compare --batch B4"
+note = "as B1; the behaviour checks are the audit's check_behaviour guard"
 
 [[later]]
 legacy = "fullcmp.B5"
-reason = "agent sessions (Claude Code through agentbench) need an agent-session executor (not built)"
-# yv stages and suites after the `ab` milestone (generated from scripts/verify/stages.py and suites.py; edited by hand afterwards).
-
-[[partial]]
-legacy = "yv.stage.round_profile"
-cells = ["ab_round_profile"]
-gap = "candidate-only diagnostic in two arm sessions (gaps, stages) with the same evidence rules; the m3 lane (`--device m3`) is not ported and the Metal trace interposer path is checked once on the 27B run recorded in AB_PARITY.md"
-
-[[later]]
-legacy = "yv.stage.round-golden"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.preflight"
-reason = "changed-file to related-test selection and the unit-test gate run on CPU / the helper Mac in the T0 tier; `ab` does not run it"
-
-[[later]]
-legacy = "yv.stage.console"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.deployment"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.deployment-idle"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.service_deploy"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.telemetry-tiny"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.telemetry"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.probe"
-reason = "engine round-counter comparison base vs cand needs the engagement counters milestone; `ab` refuses the stage"
-
-[[later]]
-legacy = "yv.stage.smoke"
-reason = "engaged-path proof (`--engaged` log / field / spec checks) needs the engagement counters milestone; `ab` refuses the stage"
-
-[[later]]
-legacy = "yv.stage.memory"
-reason = "base vs cand footprint comparison needs a paired memory_ladder run; memory_ladder itself measures one build"
-
-[[later]]
-legacy = "yv.stage.phaseb-identity"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.phaseb-speed"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.ttft_profile"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.ssd_ttft"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.ssd_ttft_profile"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.multimodal"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.modelprobe"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.lane_bandwidth"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.jump_forward"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.ngram"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.client_compat"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.respfeat"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.websearch"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.rerank"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.snapshot"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.embedding"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.priorart"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.evals"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.tavily"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.searchrank"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[later]]
-legacy = "yv.stage.qwen4_mtp"
-reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
-
-[[partial]]
-legacy = "yv.suite.round_profile"
-cells = ["ab_round_profile"]
-gap = "see yv.stage.round_profile"
-
-[[later]]
-legacy = "yv.suite.round-golden"
-reason = "composition of stages `ab` does not run yet: round-golden; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.phaseb2"
-reason = "composition of stages `ab` does not run yet: phaseb-identity, phaseb-speed; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.phaseb-pilot"
-reason = "composition of stages `ab` does not run yet: phaseb-identity; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.ttft_profile"
-reason = "composition of stages `ab` does not run yet: preflight, ttft_profile; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.snapshot"
-reason = "composition of stages `ab` does not run yet: snapshot; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.ssd"
-reason = "composition of stages `ab` does not run yet: preflight, ssd_ttft, ssd_ttft_profile; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.probe"
-reason = "composition of stages `ab` does not run yet: preflight, probe; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.qwen4_mtp"
-reason = "composition of stages `ab` does not run yet: preflight, qwen4_mtp; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.ngram"
-reason = "composition of stages `ab` does not run yet: preflight, ngram; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.ngram-plain"
-reason = "composition of stages `ab` does not run yet: preflight, ngram; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.ngram-mixed"
-reason = "composition of stages `ab` does not run yet: preflight, ngram; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.respfeat"
-reason = "composition of stages `ab` does not run yet: preflight, respfeat; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.priorart"
-reason = "composition of stages `ab` does not run yet: preflight, priorart; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.embedding"
-reason = "composition of stages `ab` does not run yet: preflight, embedding; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.evals"
-reason = "composition of stages `ab` does not run yet: preflight, evals; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.client_compat"
-reason = "composition of stages `ab` does not run yet: preflight, client_compat; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.client_compat_m5"
-reason = "composition of stages `ab` does not run yet: preflight, client_compat; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.multimodal"
-reason = "composition of stages `ab` does not run yet: preflight, multimodal; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.console"
-reason = "composition of stages `ab` does not run yet: console; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.console-identity"
-reason = "composition of stages `ab` does not run yet: none; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.telemetry"
-reason = "composition of stages `ab` does not run yet: telemetry; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.telemetry-tiny"
-reason = "composition of stages `ab` does not run yet: telemetry-tiny; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.telemetry-overhead"
-reason = "composition of stages `ab` does not run yet: preflight, telemetry-tiny, telemetry, smoke; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.rerank"
-reason = "composition of stages `ab` does not run yet: preflight, rerank; refused by `ab` until each is ported"
-
-[[partial]]
-legacy = "yv.suite.decode"
-cells = ["ab_identity", "apc_hit_equals_cold", "ab_speed_ttft", "ab_speed_decode"]
-gap = "same as quick without kld; yv's probe/smoke stages and the follow-up turn cells are not run"
-
-[[partial]]
-legacy = "yv.suite.zh"
-cells = ["ab_identity", "ab_speed_ttft", "ab_speed_decode"]
-gap = "identity and speed on one Simplified and one Traditional Chinese prompt instead of the zhcn/zhtw Wikipedia essays at three sizes"
-
-[[partial]]
-legacy = "yv.suite.prefill"
-cells = ["ab_identity", "apc_hit_equals_cold", "ab_kld", "ab_speed_ttft", "ab_speed_decode"]
-gap = "same as quick; yv's smoke stage and the 32K contexts of the speed grid are not run (use long-speed)"
-
-[[partial]]
-legacy = "yv.suite.scheduler"
-cells = ["ab_identity", "apc_hit_equals_cold", "ab_kld", "ab_speed_ttft", "ab_speed_decode"]
-gap = "same as quick; yv's smoke stage is not run"
-
-[[later]]
-legacy = "yv.suite.memory"
-reason = "composition of stages `ab` does not run yet: preflight, smoke, memory; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.full"
-reason = "composition of stages `ab` does not run yet: preflight, smoke, quality, memory; refused by `ab` until each is ported"
-
-[[partial]]
-legacy = "yv.suite.quick"
-cells = ["ab_identity", "apc_hit_equals_cold", "ab_kld", "ab_speed_ttft", "ab_speed_decode"]
-gap = "`yunshu-verify ab --suite quick` runs identity (base vs cand digests, spec on == off), apc, kld (base vs cand) and speed (paired rounds, confirmation); yv also ran preflight, probe and smoke, and its identity/speed cells covered a context x kind grid with follow-up turns that the new cells do not"
-
-[[later]]
-legacy = "yv.suite.long"
-reason = "composition of stages `ab` does not run yet: preflight, memory, longqa, conc; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.followup"
-reason = "composition of stages `ab` does not run yet: preflight; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.followup_mid"
-reason = "composition of stages `ab` does not run yet: preflight; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.longtrend"
-reason = "composition of stages `ab` does not run yet: preflight, memory, longqa; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.tiny"
-reason = "composition of stages `ab` does not run yet: preflight, smoke, memory, round-golden; refused by `ab` until each is ported"
-
-[[partial]]
-legacy = "yv.suite.long-speed"
-cells = ["ab_speed_ttft_long", "ab_speed_decode_long"]
-gap = "cold and warm TTFT at 32K and 128K and a 2048-token decode at both, paired rounds; the follow-up turn (turn2) cells and the per-kind grid are not ported"
-
-[[later]]
-legacy = "yv.suite.long-gate"
-reason = "composition of stages `ab` does not run yet: preflight, conc; refused by `ab` until each is ported"
-
-[[partial]]
-legacy = "yv.suite.kld"
-cells = ["ab_kld"]
-gap = "base vs cand scores of five windows; yv's three-arm capture against an fp32 reference over the 15-window corpus is not ported"
-
-[[later]]
-legacy = "yv.suite.kld-decode"
-reason = "composition of stages `ab` does not run yet: kld_decode; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.quality-think"
-reason = "composition of stages `ab` does not run yet: quality; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.phaseb-8k-ident"
-reason = "composition of stages `ab` does not run yet: phaseb-identity; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.phaseb-8k-burst2"
-reason = "composition of stages `ab` does not run yet: phaseb-speed; refused by `ab` until each is ported"
-
-[[later]]
-legacy = "yv.suite.phaseb2-ident"
-reason = "composition of stages `ab` does not run yet: phaseb-identity; refused by `ab` until each is ported"
+reason = "fullcmp_run gives B5 agent rows no harness part (_base_harness_part: 'agent task selection not in tfbench CLI'), so a B5 plan has no job and compare --batch B5 records INFRA; the B5 judge is unit-tested with fakes (test_verify_compare.py). Becomes command when an agent-session executor writes per-record raw files that fullcmp_audit judges"
+
+# yv stages and suites: see yv_retired.toml (the old tool is deleted).
+
+
+[[unit]]
+legacy = "unit.api_parity_wire.background_cancel"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the background_cancel probe (CHECKS['background_cancel']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.background_complete"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the background_complete probe (CHECKS['background_complete']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.cached_tokens"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the cached_tokens probe (CHECKS['cached_tokens']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.context_overflow"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the context_overflow probe (CHECKS['context_overflow']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.conversation"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the conversation probe (CHECKS['conversation']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.disconnect"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the disconnect probe (CHECKS['disconnect']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.error_envelope"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the error_envelope probe (CHECKS['error_envelope']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.grammar_regex"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the grammar_regex probe (CHECKS['grammar_regex']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.json_object"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the json_object probe (CHECKS['json_object']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.logprobs"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the logprobs probe (CHECKS['logprobs']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.logprobs_include"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the logprobs_include probe (CHECKS['logprobs_include']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.max_tokens"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the max_tokens probe (CHECKS['max_tokens']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.metadata_echo"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the metadata_echo probe (CHECKS['metadata_echo']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.min_tokens"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the min_tokens probe (CHECKS['min_tokens']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.model_echo"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the model_echo probe (CHECKS['model_echo']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.n_choices"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the n_choices probe (CHECKS['n_choices']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.presence_penalty"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the presence_penalty probe (CHECKS['presence_penalty']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.previous_response_id"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the previous_response_id probe (CHECKS['previous_response_id']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.reasoning_effort"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the reasoning_effort probe (CHECKS['reasoning_effort']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.reasoning_split"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the reasoning_split probe (CHECKS['reasoning_split']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.request_id"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the request_id probe (CHECKS['request_id']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.seed"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the seed probe (CHECKS['seed']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.service_tier_echo"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the service_tier_echo probe (CHECKS['service_tier_echo']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.spec_decode"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the spec_decode probe (CHECKS['spec_decode']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.stop"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the stop probe (CHECKS['stop']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.store_retrieve_delete"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the store_retrieve_delete probe (CHECKS['store_retrieve_delete']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.stream_usage_option"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the stream_usage_option probe (CHECKS['stream_usage_option']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.structured_output"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the structured_output probe (CHECKS['structured_output']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.system_cache_control"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the system_cache_control probe (CHECKS['system_cache_control']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.system_prompt"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the system_prompt probe (CHECKS['system_prompt']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.temperature"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the temperature probe (CHECKS['temperature']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.thinking_budget"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the thinking_budget probe (CHECKS['thinking_budget']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.tool_call"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the tool_call probe (CHECKS['tool_call']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.tool_call_background"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the tool_call_background probe (CHECKS['tool_call_background']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.tool_choice_forced"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the tool_choice_forced probe (CHECKS['tool_choice_forced']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.tool_parallel_off"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the tool_parallel_off probe (CHECKS['tool_parallel_off']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.tool_result_input"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the tool_result_input probe (CHECKS['tool_result_input']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.top_k"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the top_k probe (CHECKS['top_k']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.top_n_sigma"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the top_n_sigma probe (CHECKS['top_n_sigma']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.usage_counts"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the usage_counts probe (CHECKS['usage_counts']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.usage_counts_background"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the usage_counts_background probe (CHECKS['usage_counts_background']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.user_echo"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the user_echo probe (CHECKS['user_echo']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+[[unit]]
+legacy = "unit.api_parity_wire.x_yunshu"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the x_yunshu probe (CHECKS['x_yunshu']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
+
+# `[[unit]]` (tests = ["tests/unit/test_x.py::test_name"]) and `[[command]]` (command = "yunshu-verify gate --stages x") rows: see coverage.Parity.

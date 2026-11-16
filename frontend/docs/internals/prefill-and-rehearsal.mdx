@@ -72,4 +72,4 @@ A cache hit can only equal a miss if both run the same arithmetic. Making prefil
 uv run pytest tests/unit/test_next_turn.py tests/unit/test_gdn_span_invariance.py tests/unit/test_apc_canonical_prefill.py -q
 ```
 
-Check a real server by sending the same conversation cold and after a rehearsal, with `temperature` 0, and compare tokens; `x_yunshu.cache` and `usage` show the cached tokens. The `yv` tool runs this class of check as its cache-exact stage (see [Verification](/docs/developers/verification)). Cache storage is described in [Prefix cache](/docs/internals/prefix-cache).
+Check a real server by sending the same conversation cold and after a rehearsal, with `temperature` 0, and compare tokens; `x_yunshu.cache` and `usage` show the cached tokens. The `yunshu-verify ab` tool runs this class of check as its cache-exact stage (see [Verification](/docs/developers/verification)). Cache storage is described in [Prefix cache](/docs/internals/prefix-cache).

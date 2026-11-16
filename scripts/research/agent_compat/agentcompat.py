@@ -58,7 +58,7 @@ M3_HOST = os.environ.get("M3_HOST", "yuhuan@192.168.50.55")
 SERVER_PORT, CONTROL_PORT = 18994, 18995
 # ... and on this Mac: the forwards and the MCP fake use 18997-18999, outside the 18990-18996
 # range of M5 gpuq jobs, which run at the same time as M3 jobs (2026-10-07: a forward on 18995
-# made an M5 yv memory job fail to listen).
+# made an M5 memory job fail to listen).
 LOCAL_SERVER_PORT, LOCAL_CONTROL_PORT, MCP_PORT = 18997, 18998, 18999
 # The resident console (launchd, console-resident/run.sh, since 2026-10-24) listens on 18999 too:
 # the MCP fake then takes the highest free M5 port (servers there pick free ports, so a short-lived

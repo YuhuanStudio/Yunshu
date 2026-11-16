@@ -1,4 +1,4 @@
-"""Same-checkpoint CPU/Core ML CPU+NE/MLX cross-encoder pilot; run through gpuq/yv.
+"""Same-checkpoint CPU/Core ML CPU+NE/MLX cross-encoder pilot; run through gpuq.
 
 No model imports at module import time. CPU unit tests exercise scoring metrics and
 completion validation before the first job. Core ML CPU+NE excludes GPU but cannot

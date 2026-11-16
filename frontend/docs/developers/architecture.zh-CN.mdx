@@ -58,7 +58,7 @@ Runner 只产出 token id。解码成文本、stop 字符串、思考状态与�
 ### 每个请求的状态
 
 - **采样器**：温度、top-p、top-k、min-p、惩罚项、logit bias 与种子都是逐请求应用。使用推测解码的采样请求会抽取以位置为键的噪声，让结果不依赖哪些 token 被起草。
-- **Stop 与推理状态**：stop 字符串、结束 token 与推理边界由每个请求自己的状态机追踪（创建在 Aho-Corasick trie 上），所以即使 stop 串行横跨 token 边界也能被找到。
+- **Stop 与推理状态**：每个请求各自处理。stop 保留缓冲会先扣住流式尾端可能是 stop 字符串开头的部分，所以 stop 序列横跨 token 边界时也不会漏出前缀；推理解析器负责把推理内容和回答分开。
 - **Detokenizer**：每个请求有自己的流式 detokenizer。Detokenizer 从不放进池中重复使用，因为 reset 可能泄漏字节缓冲区。
 
 ## 前缀缓存

@@ -14,7 +14,7 @@ from tests.unit.test_round_driver import _tiny  # noqa: E402
 
 @pytest.fixture
 def capture(monkeypatch, tmp_path):
-    from scripts.verify.kld import capture as cap
+    from scripts.kldcap import capture as cap
 
     from yunshu_engine.kernels import ragged_attention as ra
     from yunshu_engine.round_driver import driver as rd

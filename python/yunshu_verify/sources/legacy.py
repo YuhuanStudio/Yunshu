@@ -73,16 +73,6 @@ def extract() -> list[Item]:
                 f"{'served' if served else 'error-path'}: {len(routes)} routes",
             )
         )
-    for k in sorted(set(_dict_keys(parse("scripts/verify/stages.py"), "STAGE_FUNCS"))):
-        items.append(_it(f"yv.stage.{k}", "scripts/verify/stages.py"))
-    for k in sorted(set(_dict_keys(parse("scripts/verify/suites.py"), "SUITES"))):
-        items.append(
-            _it(
-                f"yv.suite.{k}",
-                "scripts/verify/suites.py",
-                "composition of stages; replaced by tier definitions",
-            )
-        )
     for f in sorted((REPO_ROOT / "scripts/verify").glob("verify_*.py")):
         items.append(_it(f"verify.{f.stem}", f"scripts/verify/{f.name}"))
     reg = read("scripts/regression.py")
@@ -102,16 +92,17 @@ def extract() -> list[Item]:
             "res",
         ]:
             items.append(_it(f"gate.{n.name}", "scripts/release/gate_checks.py"))
-    for k in _dict_keys(parse("scripts/verify/gate.py"), "GATE_STAGES"):
+    for k in _dict_keys(parse("python/yunshu_verify/gate.py"), "GATE_STAGES"):
         items.append(
-            _it(f"gate.stage.{k}", "scripts/verify/gate.py", "release gate stage")
+            _it(f"gate.stage.{k}", "python/yunshu_verify/gate.py", "release gate stage")
         )
     for b in assigned_literal(parse("scripts/research/fullcmp_run.py"), "BATCH_ORDER"):
         items.append(
             _it(f"fullcmp.{b}", "scripts/research/fullcmp_run.py", "comparison batch")
         )
-    for k in _dict_keys(ast.parse(read("scripts/dev/m3sweep")), "PLAN"):
-        items.append(_it(f"m3sweep.{k}", "scripts/dev/m3sweep"))
+    # the retired scripts/dev/m3sweep's keys: their plan now lives in python/yunshu_verify/m3sweep.py
+    for k in _dict_keys(parse("python/yunshu_verify/m3sweep.py"), "PLAN"):
+        items.append(_it(f"m3sweep.{k}", "python/yunshu_verify/m3sweep.py"))
     for c in assigned_literal(parse("scripts/research/model_family_check.py"), "CELLS"):
         items.append(_it(f"famcheck.{c}", "scripts/research/model_family_check.py"))
     for row in json.loads(read("scripts/dev/capmatrix.json"))["rows"]:

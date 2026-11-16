@@ -96,15 +96,6 @@ def test_speed_verdict_requires_interleaved_pairs_and_wins():
     assert p.speed_verdict(rows)[0]
 
 
-def test_yv_registers_phaseb_without_expanding_default_ladder():
-    from scripts.verify.stages import STAGE_FUNCS
-    from scripts.verify.suites import LADDER, parse_suite
-
-    assert "phaseb-identity" in STAGE_FUNCS and "phaseb-speed" in STAGE_FUNCS
-    assert parse_suite("phaseb-identity")["stages"] == ["phaseb-identity"]
-    assert not {"phaseb-identity", "phaseb-speed"} & set(LADDER)
-
-
 def test_measurement_evidence_fails_closed():
     assert not p.validate_records([])[0]
     assert not p.validate_records([{"complete": True, "success": True}])[0]
@@ -122,16 +113,6 @@ def test_measurement_evidence_fails_closed():
     assert not p.validate_records(
         [r, *rows], arms=("cand",), scenarios=("solo",), shapes=("greedy",)
     )[0]
-
-
-def test_yv_pilot_uses_one_arm_cell_and_short_output():
-    from scripts.verify.suites import parse_suite
-
-    cfg = parse_suite("phaseb-pilot")
-    assert cfg["phaseb_arms"] == ["cand"]
-    assert cfg["phaseb_ctx_tokens"] == [4096]
-    assert cfg["phaseb_scenarios"] == ["burst2"]
-    assert cfg["phaseb_tokens"] == 128
 
 
 def test_prefill_rate_counts_stalls_at_both_edges():

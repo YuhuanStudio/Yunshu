@@ -5,8 +5,13 @@
 - ``GET /v1/yunshu/qa/runs/{run_id}/cells?status=``  its cells (reasons and evidence summary)
 - ``GET /v1/yunshu/qa/runs/{run_id}/sessions``     its server sessions (load seconds, loads)
 - ``GET /v1/yunshu/qa/coverage``                   per source kind: the latest known status of every manifest item
+- ``GET /v1/yunshu/qa/coverage/trend?runs=``      per recent run (oldest first): item counts by status
+- ``GET /v1/yunshu/qa/ab/{run_id}``               an A/B run (tier ``ab``): base and candidate, the comparison per stage, the arm cells
+- ``GET /v1/yunshu/qa/trend?cell=&metric=&model=&ctx=``  one metric's values over the recent runs (commit, time, value, noise)
 
 The store is the sqlite index under ``YUNSHU_VERIFY_RESULTS``, opened query-only per request; nothing here writes it.
+The A/B base commit and label are not columns of the index (the run event carries them), so the A/B route reads that one
+run's ``runs/<run_id>/events.jsonl`` read-only; only run ids the index already knows are ever opened.
 With the setting unset every route answers 404 saying so. Results can name models and paths, so they need ``admin``.
 """
 
@@ -14,6 +19,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -30,7 +36,7 @@ router = APIRouter(tags=["yunshu-admin"])
 _COVERAGE_RUNS = 30  # the coverage view looks at this many most recent runs
 
 
-def _db() -> sqlite3.Connection:
+def _root() -> Path:
     root = settings.get("YUNSHU_VERIFY_RESULTS")
     if not root:
         raise HTTPException(
@@ -40,7 +46,11 @@ def _db() -> sqlite3.Connection:
                 "message": "verification results are not configured: set YUNSHU_VERIFY_RESULTS to the result store directory",
             },
         )
-    index = Path(root) / "index.sqlite"
+    return Path(root)
+
+
+def _db() -> sqlite3.Connection:
+    index = _root() / "index.sqlite"
     if not index.is_file():
         raise HTTPException(
             404,
@@ -222,4 +232,208 @@ def trends(
         s["points"].reverse()
         data.append(s)
     data.sort(key=lambda s: (s["cell_id"], s["metric"], s["model"] or ""))
+    return {"object": "list", "data": data}
+
+
+_ARM_VARIANT = re.compile(
+    r"^(?P<arm>.+)\.r(?P<round>\d+)$"
+)  # arm cells are variants "<arm>.r<round>"
+_AB_STAGE_VARIANT = "base-vs-cand"  # the variant of the comparison cells "ab:<stage>"
+
+
+def _run_event_extras(run_id: str) -> dict[str, Any]:
+    """The fields of the run's last ``run`` event that the index does not keep (base commit, label, suite)."""
+    path = _root() / "runs" / run_id / "events.jsonl"
+    found: dict[str, Any] = {}
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return found
+    for line in lines:
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(ev, dict) and ev.get("t") == "run":
+            found = {k: ev[k] for k in ("base_sha", "label", "suite") if k in ev}
+    return found
+
+
+@router.get("/yunshu/qa/ab/{run_id}")
+def ab_run(run_id: str, request: Request) -> dict:
+    """An A/B run: base and candidate commits, the comparison of every stage, and the per-arm cells by round."""
+    _check_permission(request, "admin")
+    with closing(_db()) as db:
+        run = _run(db, run_id)
+        if run["tier"] != "ab":
+            raise HTTPException(
+                404,
+                {
+                    "code": "qa_not_ab_run",
+                    "message": f"run {run_id!r} is tier {run['tier']!r}, not an A/B run",
+                },
+            )
+        cells = _rows(
+            db,
+            "SELECT * FROM cells WHERE run_id=? ORDER BY cell_id, model, variant",
+            run_id,
+        )
+        metrics = _rows(
+            db,
+            "SELECT cell_id, name, value, unit, n, noise, ctx, kind FROM metrics WHERE run_id=? AND cell_id LIKE 'ab:%' ORDER BY name, ctx",
+            run_id,
+        )
+    extras = _run_event_extras(run_id)
+    per_stage: dict[str, dict[str, dict[str, Any]]] = {}
+    for m in metrics:
+        if m["kind"] == "budget":
+            continue
+        base, _, suffix = str(m["name"]).rpartition(".")
+        if suffix not in ("delta_pct", "noise_pct"):
+            continue
+        stage = m["cell_id"][len("ab:") :]
+        row = per_stage.setdefault(stage, {}).setdefault(
+            f"{base}@{m['ctx']}" if m["ctx"] is not None else base,
+            {"metric": base, "ctx": m["ctx"], "unit": m["unit"], "n": m["n"]},
+        )
+        row[suffix] = m["value"]
+    budget = {m["name"]: m["value"] for m in metrics if m["cell_id"] == "ab:budget"}
+    comparison, arms = [], []
+    for c in cells:
+        if c["variant"] == _AB_STAGE_VARIANT and c["cell_id"].startswith("ab:"):
+            stage = c["cell_id"][len("ab:") :]
+            comparison.append(
+                {
+                    "stage": stage,
+                    "cell_id": c["cell_id"],
+                    "status": c["status"],
+                    "reasons": _json_cols(dict(c), "reasons")["reasons"] or [],
+                    "rows": list(per_stage.get(stage, {}).values()),
+                }
+            )
+            continue
+        arm = _ARM_VARIANT.match(c["variant"] or "")
+        arms.append(
+            {
+                "cell_id": c["cell_id"],
+                "arm": arm["arm"] if arm else c["variant"],
+                "round": int(arm["round"]) if arm else None,
+                "status": c["status"],
+                "wall_s": c["wall_s"],
+                "reasons": _json_cols(dict(c), "reasons")["reasons"] or [],
+            }
+        )
+    return {
+        "object": "yunshu.qa.ab",
+        "run_id": run_id,
+        "verdict": run["verdict"],
+        "device": run["device"],
+        "started": run["started"],
+        "candidate": {"commit": run["commit_sha"], "branch": run["branch"]},
+        "base": {"commit": extras.get("base_sha")},
+        "label": extras.get("label"),
+        "suite": extras.get("suite"),
+        "gpu_s": run["gpu_s"],
+        "loads": budget.get("loads"),
+        "comparison": comparison,
+        "arms": arms,
+    }
+
+
+@router.get("/yunshu/qa/trend")
+def trend(
+    request: Request,
+    cell: str = Query(..., min_length=1, max_length=200),
+    metric: str = Query(..., min_length=1, max_length=200),
+    model: str | None = Query(None, max_length=128),
+    ctx: int | None = Query(None),
+    limit: int = Query(50, ge=2, le=500),
+) -> dict:
+    """One metric's values over the most recent ``limit`` runs, oldest first. A point is one (run, context length): a run
+    that recorded the metric more than once gives the mean of its values, with ``samples`` saying how many there were.
+    ``contexts`` lists the context lengths in the answer, so a caller can plot one of them."""
+    _check_permission(request, "admin")
+    sql = (
+        "SELECT m.value, m.noise, m.unit, m.ctx, r.run_id, r.commit_sha, r.started FROM metrics m "
+        "JOIN runs r ON r.run_id=m.run_id WHERE m.cell_id=? AND m.name=? AND m.value IS NOT NULL"
+    )
+    args: list[Any] = [cell, metric]
+    if model:
+        sql += " AND EXISTS (SELECT 1 FROM cells c WHERE c.run_id=m.run_id AND c.cell_id=m.cell_id AND c.model=?)"
+        args.append(model)
+    if ctx is not None:
+        sql += " AND m.ctx=?"
+        args.append(ctx)
+    with closing(_db()) as db:
+        rows = _rows(db, sql + " ORDER BY r.started DESC", *args)
+    recent: list[str] = []  # the run ids, newest first, up to `limit`
+    groups: dict[tuple[str, int | None], dict[str, Any]] = {}
+    for r in rows:
+        if r["run_id"] not in recent:
+            if len(recent) >= limit:
+                continue
+            recent.append(r["run_id"])
+        g = groups.setdefault(
+            (r["run_id"], r["ctx"]),
+            {
+                "run_id": r["run_id"],
+                "commit": r["commit_sha"],
+                "time": r["started"],
+                "ctx": r["ctx"],
+                "noise": r["noise"],
+                "values": [],
+            },
+        )
+        g["values"].append(r["value"])
+    points = []
+    for g in groups.values():
+        vals = g.pop("values")
+        points.append({**g, "value": sum(vals) / len(vals), "samples": len(vals)})
+    points.sort(
+        key=lambda p: (
+            p["time"] is None,
+            p["time"] or 0,
+            p["ctx"] if p["ctx"] is not None else -1,
+        )
+    )
+    return {
+        "object": "yunshu.qa.trend",
+        "cell": cell,
+        "metric": metric,
+        "model": model,
+        "unit": rows[0]["unit"] if rows else None,
+        "contexts": sorted({p["ctx"] for p in points if p["ctx"] is not None}),
+        "points": points,
+    }
+
+
+@router.get("/yunshu/qa/coverage/trend")
+def coverage_trend(request: Request, runs: int = Query(20, ge=2, le=200)) -> dict:
+    """Item counts by status for each of the most recent runs, oldest first (a run with no coverage rows has empty counts)."""
+    _check_permission(request, "admin")
+    with closing(_db()) as db:
+        recent = _rows(
+            db,
+            "SELECT run_id, commit_sha, started, tier FROM runs ORDER BY started DESC LIMIT ?",
+            runs,
+        )
+        data = []
+        for r in reversed(recent):
+            counts = {
+                row["status"]: row["n"]
+                for row in db.execute(
+                    "SELECT status, COUNT(*) AS n FROM coverage WHERE run_id=? GROUP BY status",
+                    (r["run_id"],),
+                )
+            }
+            data.append(
+                {
+                    "run_id": r["run_id"],
+                    "commit": r["commit_sha"],
+                    "started": r["started"],
+                    "tier": r["tier"],
+                    "counts": counts,
+                    "items": sum(counts.values()),
+                }
+            )
     return {"object": "list", "data": data}

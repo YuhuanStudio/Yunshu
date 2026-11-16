@@ -58,7 +58,7 @@ Text-only `mlx-lm` models run through `_generate_fast`, which calls mlx-lm's `ge
 ### Per-request state
 
 - **Sampler**: temperature, top-p, top-k, min-p, penalties, logit bias and seed are applied per request. Sampled requests that use speculative decoding draw position-keyed noise so the result does not depend on which tokens were drafted.
-- **Stop and reasoning state**: stop strings, end-of-sequence tokens and reasoning boundaries are tracked with a per-request state machine built on an Aho-Corasick trie, so a stop sequence is found even when it spans token boundaries.
+- **Stop and reasoning state**: stop strings, end-of-sequence tokens and reasoning boundaries are handled per request: a stop holdback buffer withholds any streamed tail that could be the start of a stop string, so a stop sequence spanning token boundaries never leaks its prefix, and a reasoning parser splits reasoning from the answer.
 - **Detokenizer**: each request gets its own streaming detokenizer. Detokenizers are never pooled, because resetting one can leak byte buffers.
 
 ## Prefix cache

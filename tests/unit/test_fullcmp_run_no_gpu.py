@@ -58,6 +58,10 @@ VARIABLE_ARGV_ALLOWED = {
     ("fullcmp_run", "submit_all"): "Job.submit_argv(): gpuq submit (checked below)",
     (
         "fullcmp_run",
+        "run_inline",
+    ): "--inline (yunshu-verify compare): the planned job's own wrapper (job.cmd), run inside the one outer gpuq job; same argv gpuq would run",
+    (
+        "fullcmp_run",
         "_submit_and_wait",
     ): "Job.submit_argv(): gpuq submit, one slot at a time (checked below)",
     ("bench_engines", "tree_version"): "read-only git rev-parse on a pinned tree",

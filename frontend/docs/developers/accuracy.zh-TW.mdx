@@ -94,7 +94,7 @@ python scripts/research/accuracy/greedy_div.py compare
 python scripts/research/accuracy/paired_eval.py report --bench B --ref ref --cand default
 ```
 
-GPU 工作經由 `scripts/dev/gpuq` 執行。每次修改 kernel、快取版面配置或排程器，都要在 Qwen3.8-27B 上跑層級 1 與層級 2，任一條件失敗就阻擋合併；基準檔每個檢查點與語料版本只保存一次，所以一次檢查只需付出候選那一側的成本。層級 3 在每次發版前以及任何有損選項變更後執行。`yv` 工具的 `quality` 階段是層級 3 的低成本版本，每次變更都可以跑；見[驗證](/docs/developers/verification)。
+GPU 工作經由 `scripts/dev/gpuq` 執行。每次修改 kernel、快取版面配置或排程器，都要在 Qwen3.8-27B 上跑層級 1 與層級 2，任一條件失敗就阻擋合併；基準檔每個檢查點與語料版本只保存一次，所以一次檢查只需付出候選那一側的成本。層級 3 在每次發版前以及任何有損選項變更後執行。`yunshu-verify ab` 工具的 `quality` 階段是層級 3 的低成本版本，每次變更都可以跑；見[驗證](/docs/developers/verification)。
 
 ## 相關頁面
 

@@ -410,3 +410,18 @@ class TestSuffixEdgeCases:
         assert config.max_draft == 5
         assert config.max_model_len == 32768
         assert config.max_trie_depth == 64
+
+
+def test_setting_selects_the_suffix_proposer_for_each_row(monkeypatch):
+    from yunshu_engine import settings
+    from yunshu_engine.round_driver.ngram import NgramDrafter
+
+    monkeypatch.setenv("YUNSHU_SPEC_PROPOSER", "suffix")
+    row = NgramDrafter(
+        settings.get("YUNSHU_SPEC_PROPOSER")
+    )  # as driver.py builds a row
+    assert isinstance(row.proposer, SuffixProposer) and row.kind == "suffix"
+    monkeypatch.delenv("YUNSHU_SPEC_PROPOSER")
+    assert not isinstance(
+        NgramDrafter(settings.get("YUNSHU_SPEC_PROPOSER")).proposer, SuffixProposer
+    )

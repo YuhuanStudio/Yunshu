@@ -27,9 +27,12 @@ def test_blocking_checks_run_ahead_of_research_jobs(tmp_path):
     """2026-11-10: the release gate at -1 waited 2 h behind p0/p1 research jobs; releases are cut
     every few days now, so the blocking checks default to 2 (agentbench stays -3)."""
     commands = rc.plan("a" * 40, tmp_path, tmp_path, "r")
-    for name in ("gate", "m3sweep", "agentcompat"):
+    for name in ("gate", "agentcompat"):
         argv = commands[name]
         assert argv[argv.index("--priority") + 1] == "2", name
+    # the m3 lane (m3run) has no queue priority: the sweep is `yunshu-verify m3sweep --commit SHA`
+    assert Path(commands["m3sweep"][0]).name == "yunshu-verify"
+    assert commands["m3sweep"][1:] == ["m3sweep", "--commit", "a" * 40]
     argv = rc.plan("a" * 40, tmp_path, tmp_path, "r", priority=0)["gate"]
     assert argv[argv.index("--priority") + 1] == "0"
 
@@ -146,13 +149,13 @@ def test_success_requires_artifacts_but_not_finished_agentbench(monkeypatch, tmp
 
     def launch(cmd, **kwargs):
         name = Path(cmd[3]).name
-        if name == "yv":
-            path = tmp_path / "verify/runs" / f"gate-{sha[:12]}" / "verdict.json"
-        elif name == "agentcompat":
-            path = tmp_path / "agentcompat/verdict.json"
-        elif name == "m3sweep":
+        if name == "yunshu-verify" and cmd[4] == "m3sweep":
             path = tmp_path / "m3/verdict.json"
             kwargs["stdout"].write(f"m3sweep PASS ({path})\n")
+        elif name == "yunshu-verify":
+            path = tmp_path / "verify/gate" / f"gate-{sha[:12]}" / "verdict.json"
+        elif name == "agentcompat":
+            path = tmp_path / "agentcompat/verdict.json"
         else:
             kwargs["stdout"].write("collect later: agentbench --collect /bench/run\n")
             return Success()

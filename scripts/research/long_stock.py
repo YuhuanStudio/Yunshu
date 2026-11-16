@@ -1,5 +1,5 @@
 """Stock long-context reference: plain mlx-vlm load + stream_generate (no Yunshu code, no patches),
-greedy, on the same prompts the yv `long` suite uses.
+greedy, on the same prompts the `long` A/B suite uses.
 
   long_stock.py --model M --ctx 32768 [--ctx 131072] --parts needle,decode --out F.jsonl [--apc]
 

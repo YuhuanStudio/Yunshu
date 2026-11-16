@@ -94,7 +94,7 @@ python scripts/research/accuracy/greedy_div.py compare
 python scripts/research/accuracy/paired_eval.py report --bench B --ref ref --cand default
 ```
 
-GPU runs go through `scripts/dev/gpuq`. Every change to a kernel, cache layout or scheduler runs Tier 1 and Tier 2 on Qwen3.8-27B, and a failed criterion blocks the merge; reference files are stored once per checkpoint and corpus version, so a check costs only the candidate side. Tier 3 runs before each release and after any lossy option changes. The `yv` tool's `quality` stage is the cheap per-change version of Tier 3; see [Verification](/docs/developers/verification).
+GPU runs go through `scripts/dev/gpuq`. Every change to a kernel, cache layout or scheduler runs Tier 1 and Tier 2 on Qwen3.8-27B, and a failed criterion blocks the merge; reference files are stored once per checkpoint and corpus version, so a check costs only the candidate side. Tier 3 runs before each release and after any lossy option changes. The `yunshu-verify ab` tool's `quality` stage is the cheap per-change version of Tier 3; see [Verification](/docs/developers/verification).
 
 ## Related
 

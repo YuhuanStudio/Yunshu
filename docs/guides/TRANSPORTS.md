@@ -159,7 +159,7 @@ management and a monitoring sideband WebSocket are not provided.
 
 CPU evidence: SDK SDP create through ASGI/TestClient, two real aiortc peers exchanging
 session events and audio frames, PCM framing, queue bounds and cleanup in
-`tests/unit/test_respfeat.py`. M5 tiny real-server probe: `yv --suite respfeat`.
+`tests/unit/test_respfeat.py`. M5 tiny real-server probe: `scripts/research/respfeat_routes.py --device m5` ([probe table](VERIFICATION.md#probe-scripts-that-run-directly)).
 
 ## 4. Unix domain socket
 

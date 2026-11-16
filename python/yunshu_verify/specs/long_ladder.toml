@@ -1,0 +1,14 @@
+# Long-context ladder (the ctx1m line): recall, speed and memory at 64K to 1M in one loaded session. A rung above the model's
+# declared window (the card's context.effective) is N/A by the card; a rung that fits is a reply or the engine's memory refusal.
+# Release and bringup only: one run is roughly 25 minutes of GPU on the 27B, which is outside the nightly budget.
+
+[cell.long_ladder_64k_1m]
+covers = ["feature:idle_memory_return@batch", "feature:apc_prefix_cache@batch"]
+level = "L2"
+kind = "long_ladder"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "bringup"]
+timing = true
+est_s = 1500
+rungs = [65536, 131072, 262144, 524288, 1048576]

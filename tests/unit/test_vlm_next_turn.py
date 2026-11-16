@@ -542,3 +542,38 @@ def test_split_rehearsal_stops_at_last_aligned_assistant_position(monkeypatch):
     ids, _ = calls[0]
     assert ids == full[:257]
     assert eng._apc_backend.keep_prior_for == tuple(full[:257])
+
+
+def test_zero_delay_starts_the_rehearsal_at_once(monkeypatch):
+    eng, calls = _engine(monkeypatch)
+    _delay(monkeypatch, 0.0)
+
+    async def main():
+        _go(eng)
+        await eng._rehearsal_task
+
+    asyncio.run(main())
+    assert len(calls) == 1  # control: without the start delay the rehearsal runs
+
+
+def test_default_delay_prevents_rehearsal_on_immediate_follow_up(monkeypatch):
+    real = settings.get
+    eng, calls = _engine(monkeypatch)
+    monkeypatch.setattr(
+        settings,
+        "get",
+        lambda k, *a, **kw: (
+            "stride" if k == "YUNSHU_NEXT_TURN_PREFILL" else real(k, *a, **kw)
+        ),
+    )
+    before = next_turn.snapshot()
+
+    async def main():
+        _go(eng)  # no delay override: the shipped YUNSHU_NEXT_TURN_DELAY_S applies
+        await asyncio.sleep(0.01)
+        eng._settle_rehearsal([9, 1, 3, 4, 9, 2, 3, 5, 9, 1])
+        await eng._rehearsal_task
+
+    asyncio.run(main())
+    assert calls == []
+    assert next_turn.snapshot()["cancelled"] == before["cancelled"] + 1

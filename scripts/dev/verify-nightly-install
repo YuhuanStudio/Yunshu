@@ -1,0 +1,78 @@
+#!/bin/bash
+# Install or remove the nightly verification LaunchAgent (com.yunshu.verify-nightly, 02:30 local time).
+#
+#   scripts/dev/verify-nightly-install                 dry run: prints the rendered plist and the launchctl commands
+#   scripts/dev/verify-nightly-install --apply         copies the plist to ~/Library/LaunchAgents and loads it
+#   scripts/dev/verify-nightly-install --uninstall [--apply]   the same for removal (unload and delete the plist)
+#
+# The plist is scripts/dev/launchd/com.yunshu.verify-nightly.plist.template with @REPO@ set to this checkout. Nothing
+# is copied or loaded without --apply. The log is /Volumes/P5Plus/yunshu-build/verify-results/nightly.log (the external disk
+# must be mounted at 02:30, or launchd cannot open the log and the job does not start).
+set -euo pipefail
+
+LABEL=com.yunshu.verify-nightly
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/../.." && pwd)"
+TEMPLATE="$HERE/launchd/$LABEL.plist.template"
+AGENTS="$HOME/Library/LaunchAgents"
+DEST="$AGENTS/$LABEL.plist"
+DOMAIN="gui/$(id -u)"
+
+apply=0
+uninstall=0
+for arg in "$@"; do
+    case "$arg" in
+        --apply) apply=1 ;;
+        --uninstall) uninstall=1 ;;
+        -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+        *) echo "unknown argument: $arg" >&2; exit 2 ;;
+    esac
+done
+
+render() {
+    # the repo path goes into XML text: escape the characters XML treats specially
+    local repo_xml
+    repo_xml=$(printf '%s' "$REPO" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g')
+    sed "s|@REPO@|$repo_xml|g" "$TEMPLATE"
+}
+
+tmp="$(mktemp "${TMPDIR:-/tmp}/$LABEL.XXXXXX")"
+trap 'rm -f "$tmp"' EXIT
+render > "$tmp"
+plutil -lint "$tmp" >/dev/null
+
+if [ "$uninstall" -eq 1 ]; then
+    echo "# remove $LABEL"
+    echo "launchctl bootout $DOMAIN/$LABEL   # ignore 'not loaded'"
+    echo "rm -f $DEST"
+    if [ "$apply" -eq 1 ]; then
+        launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || echo "not loaded; nothing to unload"
+        rm -f "$DEST"
+        echo "removed $DEST"
+    else
+        echo "(dry run: add --apply to run these)"
+    fi
+    exit 0
+fi
+
+echo "# install $LABEL, rendered for $REPO"
+echo "# plist -> $DEST"
+echo "----- begin plist -----"
+cat "$tmp"
+echo "----- end plist -----"
+echo "mkdir -p $AGENTS"
+echo "cp <rendered plist> $DEST"
+echo "launchctl bootout $DOMAIN/$LABEL   # only if already loaded; replaces the old job"
+echo "launchctl bootstrap $DOMAIN $DEST"
+echo "launchctl print $DOMAIN/$LABEL | head -20   # check the job is loaded"
+
+if [ "$apply" -eq 0 ]; then
+    echo "(dry run: nothing copied or loaded; add --apply to install)"
+    exit 0
+fi
+
+mkdir -p "$AGENTS"
+cp "$tmp" "$DEST"
+launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+launchctl bootstrap "$DOMAIN" "$DEST"
+echo "loaded $LABEL from $DEST"

@@ -99,10 +99,12 @@ class LoadFailedError(RuntimeError):
 TREE_PACKAGES = ("yunshu_engine", "yunshu_gateway", "yunshu_cli", "yunshu_kv", "yunshu_verify")
 
 
-def assert_one_tree(env: dict[str, str], tree: Path | None = None, packages: tuple[str, ...] = TREE_PACKAGES) -> None:
+def assert_one_tree(
+    env: dict[str, str], tree: Path | None = None, packages: tuple[str, ...] = TREE_PACKAGES, python: str | None = None
+) -> None:
     """Raise RuntimeError unless every yunshu package resolves, under ``env``, inside ``tree`` (default: this runner's own tree)."""
     code = "import importlib.util as u;[print(n,(u.find_spec(n).origin or '') if u.find_spec(n) else '') for n in %r]" % (packages,)
-    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60, cwd=tempfile.gettempdir())
+    out = subprocess.run([python or sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60, cwd=tempfile.gettempdir())
     root = str((tree or REPO_ROOT).resolve())
     bad = [ln for ln in out.stdout.splitlines() if not ln.split(" ", 1)[-1].startswith(root)]
     if out.returncode or bad:
@@ -120,28 +122,35 @@ class Server:
         argv: list[str] | None = None,
         tree: Path | None = None,
         proc_env: dict[str, str] | None = None,
+        python: str | None = None,
     ):
         """``argv`` replaces the serve command (a stand-in server in tests); it receives the port as its last argument.
-        ``tree`` is the checkout the server imports (an A/B arm); the default is the tree this runner runs from."""
+        ``tree`` is the checkout the server imports (an A/B arm); the default is the tree this runner runs from.
+        ``python`` is the interpreter that serves (an arm with its own virtual environment); default: this runner's."""
+        self._python = python
         self.model_dir, self.log = model_dir, log
         self.model_id = ""
         self._lost: set[int] = (
             set()
         )  # ports another server bound between our probe and our bind
-        self._argv, self._env = argv, env
+        self._argv = argv
+        # a cell's ``env`` keys that are not YUNSHU_* settings (HF_HUB_OFFLINE=0 for a cell that reaches the real hub) go to the
+        # server process environment, not to ``--set``
+        self._env = {k: v for k, v in env.items() if k.startswith("YUNSHU_")}
+        proc_env = {**{k: str(v) for k, v in env.items() if not k.startswith("YUNSHU_")}, **(proc_env or {})}
         self._home = tempfile.mkdtemp(prefix="verify-server-")
         self._proc_env = {
             k: v
             for k, v in os.environ.items()
             if not k.startswith(("ANTHROPIC_", "OPENAI_", "CLAUDE", "CODEX", "YUNSHU_"))
         }
-        self._proc_env.update(HOME=self._home, NO_PROXY="127.0.0.1", HF_HUB_OFFLINE="1", **(proc_env or {}))
+        self._proc_env.update({"HOME": self._home, "NO_PROXY": "127.0.0.1", "HF_HUB_OFFLINE": "1", **proc_env})
         if argv is None:
             # one tree only: the server imports exactly the tree this runner was started from, and fails closed otherwise
             root = Path(tree) if tree else REPO_ROOT
             self._proc_env["PYTHONPATH"] = f"{root / 'python'}:{root}"
             # an arm's tree may predate yunshu_verify: only the packages the server imports are checked
-            assert_one_tree(self._proc_env, root, TREE_PACKAGES if tree is None else TREE_PACKAGES[:4])
+            assert_one_tree(self._proc_env, root, TREE_PACKAGES if tree is None else TREE_PACKAGES[:4], python)
         self.log.parent.mkdir(parents=True, exist_ok=True)
         self._launch()
 
@@ -149,7 +158,7 @@ class Server:
         if self._argv is not None:
             return [*self._argv, str(self.port)]
         cmd = [
-            sys.executable,
+            self._python or sys.executable,
             "-m",
             "yunshu_cli",
             "serve",
@@ -185,6 +194,8 @@ class Server:
     def wait_ready(self, timeout: float | None = None) -> float:
         """Seconds until the model is served; raises RuntimeError with the log tail on exit, load failure or timeout."""
         timeout = timeout or load_timeout(self.model_dir)
+        # the readiness probes are the session's own: with a token served, /v1/models needs it too
+        headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
         t0 = time.monotonic()
         while time.monotonic() - t0 < timeout:
             if self.proc.poll() is not None:
@@ -208,7 +219,7 @@ class Server:
                     raise LoadFailedError(f"model load failed: {ready['reason']}")
                 if ready.get("ready"):
                     data = httpx.get(
-                        self.url + "/v1/models", timeout=3, trust_env=False
+                        self.url + "/v1/models", timeout=3, trust_env=False, headers=headers
                     ).json()["data"]
                     if data:
                         self.model_id = data[0]["id"]
@@ -221,6 +232,11 @@ class Server:
         raise RuntimeError(
             f"server not ready after {timeout:.0f}s; log tail:\n{self.tail()}"
         )
+
+    @property
+    def token(self) -> str | None:
+        """The bearer token the server was started with (a cell's env YUNSHU_AUTH_TOKEN), or None."""
+        return self._env.get("YUNSHU_AUTH_TOKEN") or None
 
     def client(self) -> httpx.Client:
         return httpx.Client(base_url=self.url, timeout=300, trust_env=False)

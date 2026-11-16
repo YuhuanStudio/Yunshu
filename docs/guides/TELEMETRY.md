@@ -78,18 +78,17 @@ Unknown gauges are omitted. The request counter is updated once at request
 completion, never on scrapes. It has the overlapping-window caveat above.
 
 tfbench request cells retain the complete receipt plus decode `joules_per_token`
-and `gpu_watts_mean`. yv speed verdict cells report their per-arm medians under
-`efficiency`; they do not decide speed acceptance. Engines without this extension
+and `gpu_watts_mean`. The old `yv` speed cells reported their per-arm medians under
+`efficiency`; they did not decide speed acceptance. Engines without this extension
 return null efficiency. Enable telemetry on both arms for efficiency comparisons.
 For sampler overhead, compare an explicitly off baseline with an explicitly on
 candidate, using pinned distinct commit SHAs and at least three interleaved reps
 at 1K and 32K. A positive speed verdict alone does not prove sensors worked;
 check the real-run host evidence too.
 
-`yv ab --suite telemetry --base <sha> --cand <sha> --label telemetry-host --priority -1`
-runs the real sensor/receipt probe as a candidate-only correctness stage (no quiet
-timing admission). `--suite telemetry,smoke,identity,apc,speed --ctx 1024,32768
---reps 3` combines the sensor and overhead gates. Small-model pilots use spec off;
+`scripts/research/telemetry_probe.py` (a gpuq job at priority -1, see the [probe table](VERIFICATION.md#probe-scripts-that-run-directly))
+runs the real sensor/receipt probe as a candidate-only correctness check (no quiet timing admission).
+The overhead comparison is an `ab` run with telemetry on both arms (`--suite quick --reps 3`). Small-model pilots use spec off;
 27B probes require the logged MTP mode.
 
 ## macOS 27 power-counter compatibility

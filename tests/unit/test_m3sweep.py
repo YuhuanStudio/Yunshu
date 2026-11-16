@@ -1,9 +1,7 @@
-"""CPU tests for the M3 sweep driver and its job checks (scripts/dev/m3sweep, m3sweep_jobs)."""
+"""CPU tests for the M3 sweep's job checks (scripts/research/m3sweep_jobs.py); the lane is test_verify_m3sweep.py."""
 
 from __future__ import annotations
 
-import importlib.machinery
-import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -14,15 +12,6 @@ sys.path.insert(0, str(ROOT / "scripts/research"))
 import m3sweep_jobs as jobs  # noqa: E402
 
 from .wire_clients import Out  # noqa: E402
-
-
-def _driver():
-    path = str(ROOT / "scripts/dev/m3sweep")
-    loader = importlib.machinery.SourceFileLoader("m3sweep_driver", path)
-    spec = importlib.util.spec_from_loader("m3sweep_driver", loader)
-    mod = importlib.util.module_from_spec(spec)
-    loader.exec_module(mod)
-    return mod
 
 
 def _out(**kw):
@@ -100,49 +89,6 @@ def test_pytest_summary_and_skips():
     assert len(jobs.skipped_models(txt, ["/x/Qwen2.5-3B-Instruct-4bit"])) == 1
 
 
-def test_plan_and_verdict(tmp_path):
-    d = _driver()
-    js = d.plan("abcdef1234", tmp_path)
-    assert {j["name"] for j in js} >= {"wire-q25-3b", "agent-q25-3b", "units"}
-    for j in js:
-        assert j["submit"][:2] == ["--device", "m3"]
-        assert j["label"].startswith("m3lane-")
-        assert float(j["submit"][3]) <= 28
-    assert all(
-        j["name"].startswith(("wire", "env")) for j in d.plan("a", tmp_path, {"wire"})
-    )
-    allowed = {
-        "Qwen3.5-0.8B-MLX-bf16",
-        "Qwen3.5-2B-MLX-bf16",
-        "Qwen3.5-9B-MLX-4bit",
-        "Qwen2.5-3B-Instruct-4bit",
-        "gemma-4-e2b-it-4bit",
-        "Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16",
-        "Qwen3-ASR-1.7B-bf16",
-    }
-    for j in d.plan("a", tmp_path):
-        used = {
-            Path(c).name for c in j["cmd"] if c.startswith("/Volumes/P5Plus/models/")
-        }
-        assert used <= allowed, used
-    # fail closed: nothing written -> FAIL; complete+pass -> PASS; failed/incomplete/m5 -> FAIL
-    one = [js[0]]
-    assert d.verdict(one, 0)["verdict"] == "FAIL"
-    out = one[0]["out"]
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps({"complete": True, "pass": True}))
-    assert d.verdict(one, 0)["verdict"] == "PASS"
-    assert d.verdict(one, 1)["verdict"] == "FAIL"
-    out.write_text(json.dumps({"complete": True, "pass": True, "device": "m5"}))
-    assert d.verdict(one, 0)["verdict"] == "FAIL"
-    out.write_text(json.dumps({"complete": False, "pass": True}))
-    assert d.verdict(one, 0)["verdict"] == "FAIL"
-    out.write_text(json.dumps({"complete": True, "pass": False, "failures": ["x"]}))
-    v = d.verdict(one, 0)
-    assert v["verdict"] == "FAIL" and "x" in v["jobs"][one[0]["name"]]["problems"]
-    assert d.verdict([], 0)["verdict"] == "FAIL"
-
-
 def test_structural_session_judge():
     def row(k, cached=0, calls=(), text="", ended=True, inp=1000):
         return {
@@ -176,28 +122,6 @@ def test_lenient_conc_and_lock():
     }
 
 
-def test_every_job_argv_parses(tmp_path):
-    d = _driver()
-    for j in d.plan("abc1234", tmp_path):
-        argv = j["cmd"]
-        assert argv[1] == d.JOBS_PY
-        ns = jobs.build_parser().parse_args(argv[2:])
-        assert ns.cmd in (
-            "env",
-            "wire",
-            "agent",
-            "units",
-            "routes",
-            "omni",
-        ) and ns.out == str(j["out"])
-        assert (tmp_path / "x").parent == tmp_path  # plan is pure: nothing created
-        assert all(
-            Path(m).is_absolute()
-            for m in (ns.model if isinstance(ns.model, list) else [ns.model])
-            if m
-        )
-
-
 def test_stop_sequence_is_stop_and_no_excused_failures():
     assert (
         jobs.check_case(
@@ -217,70 +141,6 @@ def test_stop_sequence_is_stop_and_no_excused_failures():
     assert (
         jobs.classify("tool_named/chat/json: forced tool call missing", False) is None
     )
-
-
-def _m3_models():
-    sys.path.insert(0, str(ROOT / "scripts/dev"))
-    import gpuq_remote
-
-    return gpuq_remote.M3_MODELS
-
-
-def test_routes_job_in_plan_with_two_models_and_a_multi_server(tmp_path):
-    d = _driver()
-    plan = {j["name"]: j for j in d.plan("abc1234", tmp_path)}
-    cmd = plan["routes"]["cmd"]
-    # both small models one after the other (three ports in the lane), then the multi server
-    assert cmd.count("--model") == 2 and cmd.count("--multi") == 2
-    names = [
-        j["name"] for j in d.plan("abc1234", tmp_path, {"routes"}) if j["name"] != "env"
-    ]
-    assert names == [
-        "routes",
-        "routes-speech",
-        "routes-ocr",
-        "routes-image",
-        "routes-embed",
-        "routes-embed2",
-    ]
-    # one server per modality, every checkpoint on the M3 allowlist, declared memory under the cap
-    allowed = d.MODELS and _m3_models()
-    for j in d.plan("abc1234", tmp_path):
-        if j["name"].startswith("routes-"):
-            mem = int(j["submit"][j["submit"].index("--mem-gb") + 1])
-            tmo = int(j["submit"][j["submit"].index("--timeout") + 1])
-            assert mem <= 28 and tmo <= 20, j["name"]
-            for a in j["cmd"]:
-                if "=/Volumes/" in a:
-                    assert a.rsplit("/", 1)[1] in allowed, a
-
-
-def test_route_coverage_verdict_fails_closed(tmp_path):
-    import route_checks as rc
-
-    d = _driver()
-    routes_jobs = [
-        j for j in d.plan("abc1234", tmp_path, {"routes"}) if j["name"] == "routes"
-    ]
-    every = sorted(rc.served_routes())
-
-    def out(verified, ok=True):
-        routes_jobs[0]["out"].write_text(
-            json.dumps(
-                {"complete": True, "pass": ok, "verified_served_routes": verified}
-            )
-        )
-
-    out(every[:-1])
-    assert d.route_coverage(routes_jobs) == [
-        f"route has no passing SERVED check: {every[-1]}"
-    ]
-    v = d.verdict(routes_jobs, 0)
-    assert v["verdict"] == "FAIL" and "route-coverage" in v["jobs"]
-    out(every)
-    assert d.route_coverage(routes_jobs) == []
-    assert d.verdict(routes_jobs, 0)["verdict"] == "PASS"
-    assert d.route_coverage([]) == []  # a sweep without the routes job says nothing
 
 
 def test_run_route_checks_records_pass_fail_skip(monkeypatch, tmp_path):
@@ -464,101 +324,3 @@ def test_route_registry_initializes_multi_only_helpers_in_fresh_process():
         timeout=30,
     )
     assert result.returncode == 0, result.stderr
-
-
-def test_collect_asks_the_queue_about_saved_job_ids(tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
-    d = _driver()
-    out = tmp_path / "w.jsonl"
-    out.write_text('{"complete": true, "pass": true}\n')
-    (tmp_path / "plan.json").write_text(
-        json.dumps(
-            {
-                "sha": "abc1234",
-                "jobs": [{"name": "w", "label": "l", "out": str(out), "id": "job9"}],
-            }
-        )
-    )
-    asked = []
-
-    def fake_run(cmd, **kw):
-        asked.append(cmd)
-        return SimpleNamespace(returncode=1)
-
-    monkeypatch.setattr(d.subprocess, "run", fake_run)
-    monkeypatch.setattr(d, "judge_output", lambda *a, **k: [])
-    assert d.main(["--collect", str(tmp_path)]) == 1
-    assert "job9" in asked[0]
-    assert json.loads((tmp_path / "verdict.json").read_text())["verdict"] == "FAIL"
-
-
-def test_job_output_passes_the_gpuq_complete_check(tmp_path):
-    """m3sweep submits with --expect-complete; gpuq wants one JSON line with complete=true."""
-    import importlib.util
-    import sys
-
-    root = Path(__file__).resolve().parents[2]
-    sys.path.insert(0, str(root / "scripts/dev"))
-    from gpuq_digest import output_problem
-
-    spec = importlib.util.spec_from_file_location(
-        "m3sweep_jobs_w", root / "scripts/research/m3sweep_jobs.py"
-    )
-    jobs = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(jobs)
-    out = tmp_path / "routes.json"
-    jobs.write(out, {"kind": "routes", "checks": {}, "complete": True})
-    assert output_problem(out, expect_complete=True) is None
-    # gpuq stamps the device into M3 outputs afterwards; the record must stay one line
-    sys.path.insert(0, str(root / "scripts/research"))
-    from device_evidence import stamp_output
-
-    stamp_output(out, "m3", "laptop")
-    assert output_problem(out, expect_complete=True) is None
-    jobs.write(out, {"kind": "routes", "checks": {}, "complete": False})
-    assert output_problem(out, expect_complete=True) == "no complete line"
-
-
-def test_clean_worktree_is_the_committed_ref_not_the_checkout(tmp_path):
-    """The sweep submits from a worktree of the commit: another agent's uncommitted tracked edits
-    and untracked files in the checkout must not reach the M3 run (the mixed-tree failure)."""
-    import subprocess
-
-    repo = tmp_path / "repo"
-    repo.mkdir()
-
-    def git(*args):
-        return subprocess.run(
-            [
-                "git",
-                "-C",
-                str(repo),
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                *args,
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
-
-    git("init", "-q")
-    (repo / "settings.py").write_text("committed = 1\n")
-    git("add", "settings.py")
-    git("commit", "-q", "-m", "base")
-    sha = git("rev-parse", "HEAD")
-    (repo / "settings.py").write_text(
-        "uncommitted = 2\n"
-    )  # tracked edit, not committed
-    (repo / "scratch.txt").write_text("untracked\n")
-    d = _driver()
-    wt = d.clean_worktree(repo, sha, tmp_path / "out" / "src")
-    assert (Path(wt) / "settings.py").read_text() == "committed = 1\n"
-    assert not (Path(wt) / "scratch.txt").exists()
-    assert git("rev-parse", "HEAD") == sha
-    # the checkout keeps its own edits untouched
-    assert (repo / "settings.py").read_text() == "uncommitted = 2\n"
-    git("worktree", "remove", "--force", wt)

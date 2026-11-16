@@ -72,4 +72,4 @@ stateDiagram-v2
 uv run pytest tests/unit/test_next_turn.py tests/unit/test_gdn_span_invariance.py tests/unit/test_apc_canonical_prefill.py -q
 ```
 
-在真实服务器上，以 `temperature` 0 分别发送冷的与预演后的同一段对话并比较 token；`x_yunshu.cache` 与 `usage` 会显示缓存的 token 数。`yv` 工具以其 cache-exact 阶段执行这类检查（见[验证](/docs/developers/verification)）。缓存存储方式见[前缀缓存](/docs/internals/prefix-cache)。
+在真实服务器上，以 `temperature` 0 分别发送冷的与预演后的同一段对话并比较 token；`x_yunshu.cache` 与 `usage` 会显示缓存的 token 数。`yunshu-verify ab` 工具以其 cache-exact 阶段执行这类检查（见[验证](/docs/developers/verification)）。缓存存储方式见[前缀缓存](/docs/internals/prefix-cache)。

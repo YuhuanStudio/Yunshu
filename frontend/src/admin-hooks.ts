@@ -14,14 +14,20 @@ import {
 import { pushLive, subscribePush, type PushTopic } from "./push.ts";
 import { getCache, type CacheOverview } from "./admin-cache-api.ts";
 import {
+  getQaAb,
   getQaCells,
   getQaCoverage,
+  getQaCoverageTrend,
   getQaRuns,
+  getQaTrend,
   getQaTrends,
+  type QaAb,
   type QaCell,
   type QaCoverage,
+  type QaCoverageRun,
   type QaRun,
   type QaTrend,
+  type QaTrendSeries,
 } from "./admin-qa-api.ts";
 
 export type Polled<T> = {
@@ -176,5 +182,37 @@ export const useQaTrends = (c: Connection, enabled: boolean) =>
     c,
     enabled,
     (conn, signal) => getQaTrends(conn, signal),
+    () => 60_000,
+  );
+
+/** An A/B run's comparison: lazily, and quickly while the run is still going. */
+export const useQaAb = (c: Connection, runId: string, enabled: boolean) =>
+  usePolled<QaAb>(
+    c,
+    enabled && runId !== "",
+    (conn, signal) => getQaAb(conn, runId, signal),
+    (ab) => (ab?.verdict == null ? 3000 : 30_000),
+    runId,
+  );
+
+/** One metric over the recent runs; `key` changes with the series picked. */
+export const useQaTrend = (
+  c: Connection,
+  series: { cell: string; metric: string; model: string } | null,
+) =>
+  usePolled<QaTrendSeries>(
+    c,
+    series != null,
+    (conn, signal) =>
+      getQaTrend(conn, series ?? { cell: "", metric: "", model: "" }, signal),
+    () => 60_000,
+    series ? `${series.model}\u0000${series.cell}\u0000${series.metric}` : "",
+  );
+
+export const useQaCoverageTrend = (c: Connection, enabled: boolean) =>
+  usePolled<QaCoverageRun[]>(
+    c,
+    enabled,
+    (conn, signal) => getQaCoverageTrend(conn, signal),
     () => 60_000,
   );

@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from scripts.verify.kld import capture, metrics  # noqa: E402
+from scripts.kldcap import capture, metrics  # noqa: E402
 
 V = 248320  # Qwen3.5 / Flash-Next vocabulary: not a multiple of the group (padding path)
 

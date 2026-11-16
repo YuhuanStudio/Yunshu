@@ -1,0 +1,163 @@
+# Binary uploads and the auth-token server (migrated from scripts/research/route_checks*.py).
+# Upload cells send generated fixtures (executors/binary.py: WAV, PNG, arbitrary bytes) as multipart files and judge the
+# raw answer with `bytes` expectations. Auth cells run in a session started with YUNSHU_AUTH_TOKEN (`env` overrides the
+# session's AUTH_DISABLED): a step with auth = "none" sends no token, auth = "token" sends the bearer. `${model}` is the
+# served model id; the cells without a model (files, voice enrollment, the token checks) run in-process where they can.
+
+# /v1/files: a generated WAV goes up as multipart bytes and comes back byte for byte in length and type (32044 = 44-byte
+# header + 1 s of 16-bit mono at 16 kHz).
+[cell.upload_wav_files_roundtrip]
+covers = ["route:POST /v1/files", "route:GET /v1/files/{file_id}/content", "route:DELETE /v1/files/{file_id}"]
+level = "L1"
+kind = "http_case"
+target = ["inproc", "server"]
+est_s = 2
+step = [
+  {method = "POST", path = "/v1/files", data = {purpose = "assistants"}, files = {file = {filename = "tone.wav", gen = {kind = "wav", seconds = 1, rate = 16000, freq = 440, amp = 0.3}, type = "audio/wav"}}, expect = [{status = 200}, {json = "id", nonempty = true}], save = {fid = "id"}},
+  {method = "GET", path = "/v1/files/${fid}/content", expect = [{status = 200}, {bytes = true, len_eq = 32044}, {bytes = true, starts_with = "RIFF"}, {header = "content-type", contains = "audio"}]},
+  {method = "DELETE", path = "/v1/files/${fid}", expect = [{status = 200}]},
+]
+
+# Other binary parts of the same route: a flat PNG and arbitrary (non-text) bytes come back unchanged in length.
+[cell.upload_png_and_arbitrary_bytes]
+covers = ["route:POST /v1/files", "route:GET /v1/files/{file_id}/content", "route:DELETE /v1/files/{file_id}"]
+level = "L1"
+kind = "http_case"
+target = ["inproc", "server"]
+est_s = 2
+step = [
+  {method = "POST", path = "/v1/files", data = {purpose = "assistants"}, files = {file = {filename = "flat.png", gen = {kind = "png", width = 8, height = 8, rgb = [255, 0, 0]}, type = "image/png"}}, expect = [{status = 200}, {json = "id", nonempty = true}], save = {pid = "id"}},
+  {method = "GET", path = "/v1/files/${pid}/content", expect = [{status = 200}, {bytes = true, len_gt = 40}, {header = "content-type", contains = "png"}]},
+  {method = "DELETE", path = "/v1/files/${pid}", expect = [{status = 200}]},
+  {method = "POST", path = "/v1/files", data = {purpose = "assistants"}, files = {file = {filename = "blob.bin", gen = {kind = "bytes", hex = "00ff10807f"}, type = "application/octet-stream"}}, expect = [{status = 200}, {json = "id", nonempty = true}], save = {bid = "id"}},
+  {method = "GET", path = "/v1/files/${bid}/content", expect = [{status = 200}, {bytes = true, len_eq = 5}]},
+  {method = "DELETE", path = "/v1/files/${bid}", expect = [{status = 200}]},
+]
+
+# Negative fixtures on the transcription route: a truncated or non-RIFF WAV is refused with a 4xx in the error shape, never
+# answered (a 200 here is the FAIL this cell exists to catch).
+[cell.transcription_refuses_corrupt_wav]
+covers = ["route:POST /v1/audio/transcriptions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["asr"]
+est_s = 20
+step = [
+  {method = "POST", path = "/v1/audio/transcriptions", timeout = 120, data = {model = "${model}"}, files = {file = {filename = "truncated.wav", gen = {kind = "wav", seconds = 1, rate = 16000, corrupt = "truncated"}, type = "audio/wav"}}, expect = [{status = [400, 415, 422]}, {json = "error.message", type = "str"}]},
+  {method = "POST", path = "/v1/audio/transcriptions", timeout = 120, data = {model = "${model}"}, files = {file = {filename = "magic.wav", gen = {kind = "wav", seconds = 1, rate = 16000, corrupt = "magic"}, type = "audio/wav"}}, expect = [{status = [400, 415, 422]}, {json = "error.message", type = "str"}]},
+]
+
+# A silent WAV is valid audio: the transcription answers with a text field (possibly empty), it does not error.
+[cell.transcription_answers_silent_wav]
+covers = ["route:POST /v1/audio/transcriptions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["asr"]
+est_s = 20
+step = [
+  {method = "POST", path = "/v1/audio/transcriptions", timeout = 120, data = {model = "${model}"}, files = {file = {filename = "silent.wav", gen = {kind = "wav", seconds = 1, rate = 16000, silent = true}, type = "audio/wav"}}, expect = [{status = 200}, {json = "text", type = "str"}]},
+]
+
+# Translation takes a multipart WAV. Upload and answer shape only: the Chinese speech input and the English-text judge of
+# the old check (CJK ratio, content words) need real speech, which a generated tone is not. Needs a translating ASR model (trait
+# "translate": a Whisper checkpoint; Qwen3-ASR answers the documented 501, which translation_spoken_wav checks): no catalog model has it yet.
+[cell.translation_accepts_multipart_wav]
+covers = ["route:POST /v1/audio/translations"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["asr", "translate"]
+tiers = ["merge", "release", "bringup"]
+est_s = 60
+step = [
+  {method = "POST", path = "/v1/audio/translations", timeout = 900, data = {model = "${model}"}, files = {file = {filename = "tone.wav", gen = {kind = "wav", seconds = 2, rate = 16000, freq = 440, amp = 0.3}, type = "audio/wav"}}, expect = [{status = 200}, {json = "text", type = "str"}]},
+  {method = "POST", path = "/v1/audio/translations", timeout = 900, data = {model = "${model}", response_format = "text"}, files = {file = {filename = "tone.wav", gen = {kind = "wav", seconds = 2, rate = 16000, freq = 440, amp = 0.3}, type = "audio/wav"}}, expect = [{status = 200}, {header = "content-type", contains = "text"}]},
+]
+
+# Voice enrollment uploads a consent recording and a voice sample as multipart WAVs (silent 0.1 s at 24 kHz, as the old
+# check did), then lists the voice. The SDK voices.create call and the cleanup through the Files store are not here.
+[cell.voice_enrollment_multipart_wav]
+covers = ["route:POST /v1/audio/voice_consents", "route:POST /v1/audio/voices", "route:GET /v1/audio/voices"]
+level = "L1"
+kind = "http_case"
+target = ["inproc", "server"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/audio/voice_consents", data = {name = "Route check", language = "en"}, files = {recording = {filename = "consent.wav", gen = {kind = "wav", seconds = 0.1, rate = 24000, silent = true}, type = "audio/wav"}}, expect = [{status = 200}, {json = "id", nonempty = true}, {json = "object", eq = "audio.voice_consent"}], save = {cid = "id"}},
+  {method = "POST", path = "/v1/audio/voices", data = {name = "Route voice", consent = "${cid}"}, files = {audio_sample = {filename = "sample.wav", gen = {kind = "wav", seconds = 0.1, rate = 24000, silent = true}, type = "audio/wav"}}, expect = [{status = 200}, {json = "object", eq = "audio.voice"}, {json = "type", eq = "audio_sample"}], save = {vid = "id"}},
+  {method = "GET", path = "/v1/audio/voices", expect = [{status = 200}, {json = "data.*.id", contains = "${vid}"}]},
+]
+
+# Auth 401 on the models admin route without a token; with the bearer the same request reaches the handler and gets the
+# single-engine 400 that names the model manager. Subsumes the auth-off 400 of load_refused_without_model_manager.
+[cell.models_load_admin_token]
+covers = ["route:POST /v1/models/load"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+env = {YUNSHU_AUTH_DISABLED = "0", YUNSHU_AUTH_TOKEN = "verify-token-fixture"}
+est_s = 4
+step = [
+  {method = "POST", path = "/v1/models/load", auth = "none", json = {model = "${model}"}, expect = [{status = 401}, {json = "error.message", type = "str"}, {json = "error.type", nonempty = true}]},
+  {method = "POST", path = "/v1/models/load", auth = "token", json = {model = "${model}"}, expect = [{status = 400}, {json = "error.message", contains = "model manager"}, {json = "error.type", nonempty = true}]},
+]
+
+# The token session itself: the admin reload route refuses a request without the token (the reload of a loaded model, the
+# 404 for an unknown id and the chat after reload need a multi-model server and stay in the old check).
+[cell.console_reload_refused_without_token]
+covers = ["route:POST /v1/yunshu/models/{model_id:path}/reload"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+env = {YUNSHU_AUTH_DISABLED = "0", YUNSHU_AUTH_TOKEN = "verify-token-fixture"}
+est_s = 4
+step = [
+  {method = "POST", path = "/v1/yunshu/models/${model}/reload", auth = "none", json = {}, expect = [{status = 401}]},
+]
+
+# The token gates the listing and admits the bearer: the readiness probe of the session sends the same bearer.
+[cell.token_session_gates_models_listing]
+covers = ["route:GET /v1/models"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+env = {YUNSHU_AUTH_DISABLED = "0", YUNSHU_AUTH_TOKEN = "verify-token-fixture"}
+est_s = 3
+step = [
+  {method = "GET", path = "/v1/models", auth = "none", expect = [{status = 401}, {json = "error.message", type = "str"}]},
+  {method = "GET", path = "/v1/models", auth = "token", expect = [{status = 200}, {json = "data.0.id", nonempty = true}]},
+]
+
+# A spoken WAV (macOS `say`, gen.kind = "speech") through every transcription response format: the word is heard, verbose_json carries
+# the clip's duration, srt and vtt carry cues. The old asr_served check ran the same formats on a hand-built clip.
+[cell.transcription_spoken_formats]
+covers = ["route:POST /v1/audio/transcriptions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["asr"]
+est_s = 60
+step = [
+  {method = "POST", path = "/v1/audio/transcriptions", timeout = 180, data = {model = "${model}"}, files = {file = {filename = "speech.wav", gen = {kind = "speech", text = "The secret word is red.", rate = 16000}, type = "audio/wav"}}, expect = [{status = 200}, {json = "text", matches = '(?i)\bred\b'}]},
+  {method = "POST", path = "/v1/audio/transcriptions", timeout = 180, data = {model = "${model}", response_format = "verbose_json"}, files = {file = {filename = "speech.wav", gen = {kind = "speech", text = "The secret word is red.", rate = 16000}, type = "audio/wav"}}, expect = [{status = 200}, {json = "text", matches = '(?i)\bred\b'}, {json = "duration", gt = 0.5}]},
+  {method = "POST", path = "/v1/audio/transcriptions", timeout = 180, data = {model = "${model}", response_format = "text"}, files = {file = {filename = "speech.wav", gen = {kind = "speech", text = "The secret word is red.", rate = 16000}, type = "audio/wav"}}, expect = [{status = 200}, {text = true, matches = '(?i)\bred\b'}]},
+  {method = "POST", path = "/v1/audio/transcriptions", timeout = 180, data = {model = "${model}", response_format = "srt"}, files = {file = {filename = "speech.wav", gen = {kind = "speech", text = "The secret word is red.", rate = 16000}, type = "audio/wav"}}, expect = [{status = 200}, {text = true, matches = '\d\d:\d\d:\d\d,\d\d\d --> '}]},
+  {method = "POST", path = "/v1/audio/transcriptions", timeout = 180, data = {model = "${model}", response_format = "vtt"}, files = {file = {filename = "speech.wav", gen = {kind = "speech", text = "The secret word is red.", rate = 16000}, type = "audio/wav"}}, expect = [{status = 200}, {text = true, matches = '^WEBVTT'}, {text = true, matches = '\d\d:\d\d:\d\d\.\d\d\d --> '}]},
+]
+
+# Translation of a spoken clip: a Whisper-class model answers 200 with text; any other ASR model refuses with the documented 501 error shape.
+[cell.translation_spoken_wav]
+covers = ["route:POST /v1/audio/translations"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["asr"]
+est_s = 40
+step = [
+  {method = "POST", path = "/v1/audio/translations", timeout = 300, data = {model = "${model}"}, files = {file = {filename = "speech.wav", gen = {kind = "speech", text = "Hello, this is a short test.", rate = 16000}, type = "audio/wav"}}, expect = [{status = [200, 501]}, {json = "text", type = "str", when = {status = 200}}, {json = "error.message", type = "str", when = {status = 501}}]},
+]

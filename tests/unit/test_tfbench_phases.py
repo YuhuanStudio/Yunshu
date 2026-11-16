@@ -73,18 +73,6 @@ def test_identity_cells_accept_a_model_ended_reply_speed_cells_do_not():
             m.check_decode_len(bad, 256, "cell", allow_eos=True)
 
 
-def test_identity_stage_requests_allow_eos_and_speed_does_not():
-    import sys
-    from types import SimpleNamespace
-
-    sys.path.insert(0, str(Path(__file__).parents[2] / "scripts"))
-    from verify import stages
-
-    ctx = SimpleNamespace(suite={"decode_tokens": 256})
-    assert "--allow-eos" in stages._dec_args(ctx, stage_logprobs=True)
-    assert "--allow-eos" not in stages._dec_args(ctx)
-
-
 @pytest.mark.parametrize("allow_eos", [False, True])
 def test_followup_speed_cell_ignores_eos_identity_cell_does_not(
     monkeypatch, allow_eos, tmp_path

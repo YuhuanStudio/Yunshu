@@ -129,7 +129,7 @@ uv run python scripts/dev/api_coverage.py
 ```
 
 On the project's shared test machine, every model run goes through
-`scripts/dev/gpuq`; run candidate comparisons through [yv](docs/guides/VERIFY.md)
+`scripts/dev/gpuq`; run candidate comparisons through [`yunshu-verify ab`](docs/guides/VERIFICATION.md)
 with distinct committed base/candidate SHAs. A queue job being done is insufficient:
 read its exit status and complete output record. Timing jobs use `--quiet`;
 correctness jobs do not. Labels identify their owner; experimental work uses
@@ -140,7 +140,7 @@ for a free port. Never stop a user's server to make a test fit.
 `gpuq submit --gate` moves a gate ahead of same-priority backlog. Declared short
 jobs (`--timeout` <=10 minutes or `--short`) may interleave between long cells,
 without preempting active work. See `scripts/dev/gpuq --help` for current options.
-Documentation-only changes can use `yv ab --suite preflight` without GPU jobs.
+Documentation-only changes can use `scripts/dev/yunshu-verify preflight --base <parent> --cand <commit>` without GPU jobs (CPU only; it maps the changed modules to unit tests).
 
 For release planning, `scripts/dev/release_check <commit-sha> --dry-run` prints the
 SHA-pinned checklist without CI, trees or GPU jobs. Maintainers run the real command

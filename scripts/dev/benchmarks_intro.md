@@ -41,4 +41,4 @@ read as parity or as a win.
   prefill) and ten deterministic needle questions at 32K, 64K and 128K.
 
 Hypotheses about causes are not profiler-established findings. Reproduction scripts are under `scripts/research/`
-(`gen_snapshot_prompts.py`, `bench_snapshot.py`) and the `yv` verification driver (`scripts/dev/yv`, suite `snapshot`).
+(`gen_snapshot_prompts.py`, `bench_snapshot.py`); the old `yv` suite `snapshot` that drove them has been removed.

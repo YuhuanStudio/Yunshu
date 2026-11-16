@@ -141,7 +141,7 @@ def _moe_plan(mlp: Any) -> Any:
     try:
         from .tf_flash_next.experts import _format
 
-        sw, se = mlp.switch_mlp, mlp.shared_expert
+        sw, se = getattr(mlp.switch_mlp, "inner", mlp.switch_mlp), mlp.shared_expert  # a streamed switch: its arena projections
         _format(sw.gate_proj, sw.up_proj)
         _format(sw.down_proj)
         _format(se.gate_proj, se.up_proj)
@@ -186,6 +186,21 @@ def _moe(mlp: Any, x2d: Any) -> Any:
         return None
     logits = experts.router(x2d, plan["router"])
     sw, se = plan["sw"], plan["se"]
+    arena = getattr(mlp.switch_mlp, "arena", None)
+    if arena is None:
+        return "grouped", _grouped(experts, plan, sw, se, x2d, logits, None)
+    # Experts served from a slot arena: the same kernels, reading by slot. Rows go in chunks whose experts fit the
+    # arena (rows are independent in every kernel, so each row's bits do not depend on the chunking).
+    host = experts.picks(logits, plan["top_k"], plan["experts"])
+    parts = []
+    for lo, hi in arena.chunks(host):
+        parts.append(_grouped(experts, plan, sw, se, x2d[lo:hi], logits[lo:hi], arena.map))
+    y = parts[0][0] if len(parts) == 1 else mx.concatenate([p[0] for p in parts], axis=0)
+    weights = parts[0][1] if len(parts) == 1 else mx.concatenate([p[1] for p in parts], axis=0)
+    return "grouped", (y, weights, logits)
+
+
+def _grouped(experts: Any, plan: Any, sw: Any, se: Any, x2d: Any, logits: Any, slots: Any) -> Any:
     act, picks, weights = experts.expert_gateup(
         x2d,
         logits,
@@ -194,9 +209,10 @@ def _moe(mlp: Any, x2d: Any) -> Any:
         sw.gate_proj,
         sw.up_proj,
         shared=(se.gate_proj, se.up_proj),
+        slots=slots,
     )
     y = experts.expert_down_y(act, picks, sw.down_proj, se.down_proj)
-    return "grouped", (y, weights, logits)
+    return y, weights, logits
 
 
 def install_qwen4_gdn() -> bool:

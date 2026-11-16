@@ -29,9 +29,12 @@ export type QaRun = {
 export type QaCell = {
   id: string;
   model: string;
+  variant: string;
   status: string;
   wallS: number | null;
   reasons: string[];
+  /** The raw probe summary the cell recorded; shown collapsed on the receipts view. */
+  probes: unknown;
 };
 export type QaCoverage = {
   runs: number;
@@ -89,7 +92,15 @@ export function parseCells(raw: unknown): QaCell[] {
       ? x.reasons.filter((r): r is string => typeof r === "string")
       : [];
     return [
-      { id, model: str(x.model) ?? "", status, wallS: num(x.wall_s), reasons },
+      {
+        id,
+        model: str(x.model) ?? "",
+        variant: str(x.variant) ?? "",
+        status,
+        wallS: num(x.wall_s),
+        reasons,
+        probes: x.probes_json ?? null,
+      },
     ];
   });
 }
@@ -119,7 +130,13 @@ export function parseTrends(raw: unknown): QaTrend[] {
     });
     if (!cell || !metric || values.length === 0) return [];
     return [
-      { cell, metric, model: str(x.model) ?? "", unit: str(x.unit) ?? "", values },
+      {
+        cell,
+        metric,
+        model: str(x.model) ?? "",
+        unit: str(x.unit) ?? "",
+        values,
+      },
     ];
   });
 }
@@ -128,7 +145,9 @@ export function parseTrends(raw: unknown): QaTrend[] {
 export function trendDelta(values: number[]): number | null {
   if (values.length < 2) return null;
   const prev = values[values.length - 2];
-  return prev === 0 ? null : (values[values.length - 1] - prev) / Math.abs(prev);
+  return prev === 0
+    ? null
+    : (values[values.length - 1] - prev) / Math.abs(prev);
 }
 
 /** The status that says the most about a count table: red before green, never green while anything is not. */
@@ -183,6 +202,274 @@ export const getQaTrends = (c: Connection, signal?: AbortSignal) =>
       await requestJson<unknown>(c, "/yunshu/qa/trends", {
         signal,
         search: { limit: "20" },
+      }),
+    ),
+  );
+
+// ── A/B runs, trends and coverage over runs ─────────────────────────────
+
+export type QaAbRow = {
+  metric: string;
+  ctx: number | null;
+  unit: string;
+  n: number | null;
+  /** Percent change of the candidate against the base (median of the paired rounds). */
+  deltaPct: number | null;
+  noisePct: number | null;
+};
+export type QaAbStage = {
+  stage: string;
+  status: string;
+  reasons: string[];
+  rows: QaAbRow[];
+};
+export type QaAbArm = {
+  cell: string;
+  arm: string;
+  round: number | null;
+  status: string;
+  wallS: number | null;
+  reasons: string[];
+};
+export type QaAb = {
+  runId: string;
+  verdict: string | null;
+  device: string | null;
+  startedAt: number | null;
+  candidate: string | null;
+  candidateBranch: string | null;
+  base: string | null;
+  label: string | null;
+  suite: string | null;
+  gpuS: number | null;
+  loads: number | null;
+  comparison: QaAbStage[];
+  arms: QaAbArm[];
+};
+
+const strs = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((r): r is string => typeof r === "string") : [];
+
+export function parseAb(raw: unknown, runId: string): QaAb {
+  const x = rec(raw);
+  const comparison = (Array.isArray(x.comparison) ? x.comparison : []).flatMap(
+    (s) => {
+      const y = rec(s);
+      const stage = str(y.stage),
+        status = str(y.status);
+      if (!stage || !status) return [];
+      const rows = (Array.isArray(y.rows) ? y.rows : []).flatMap((r) => {
+        const z = rec(r);
+        const metric = str(z.metric);
+        if (!metric) return [];
+        return [
+          {
+            metric,
+            ctx: num(z.ctx),
+            unit: str(z.unit) ?? "",
+            n: num(z.n),
+            deltaPct: num(z.delta_pct),
+            noisePct: num(z.noise_pct),
+          },
+        ];
+      });
+      return [{ stage, status, reasons: strs(y.reasons), rows }];
+    },
+  );
+  const arms = (Array.isArray(x.arms) ? x.arms : []).flatMap((a) => {
+    const y = rec(a);
+    const status = str(y.status);
+    if (!status) return [];
+    return [
+      {
+        cell: str(y.cell_id) ?? "",
+        arm: str(y.arm) ?? "",
+        round: num(y.round),
+        status,
+        wallS: num(y.wall_s),
+        reasons: strs(y.reasons),
+      },
+    ];
+  });
+  const cand = rec(x.candidate),
+    base = rec(x.base);
+  return {
+    runId: str(x.run_id) ?? runId,
+    verdict: str(x.verdict),
+    device: str(x.device),
+    startedAt: num(x.started),
+    candidate: str(cand.commit),
+    candidateBranch: str(cand.branch),
+    base: str(base.commit),
+    label: str(x.label),
+    suite: str(x.suite),
+    gpuS: num(x.gpu_s),
+    loads: num(x.loads),
+    comparison,
+    arms,
+  };
+}
+
+export type QaTrendPoint = {
+  runId: string;
+  commit: string | null;
+  time: number | null;
+  value: number;
+  samples: number;
+  noise: number | null;
+  ctx: number | null;
+};
+export type QaTrendSeries = {
+  cell: string;
+  metric: string;
+  model: string;
+  unit: string;
+  contexts: number[];
+  points: QaTrendPoint[];
+};
+
+export function parseTrend(
+  raw: unknown,
+  asked: { cell: string; metric: string; model: string },
+): QaTrendSeries {
+  const x = rec(raw);
+  const points = (Array.isArray(x.points) ? x.points : []).flatMap((p) => {
+    const y = rec(p);
+    const runId = str(y.run_id),
+      value = num(y.value);
+    if (!runId || value == null) return [];
+    return [
+      {
+        runId,
+        commit: str(y.commit),
+        time: num(y.time),
+        value,
+        samples: num(y.samples) ?? 1,
+        noise: num(y.noise),
+        ctx: num(y.ctx),
+      },
+    ];
+  });
+  return {
+    cell: asked.cell,
+    metric: asked.metric,
+    model: asked.model,
+    unit: str(x.unit) ?? "",
+    contexts: (Array.isArray(x.contexts) ? x.contexts : []).flatMap((c) => {
+      const n = num(c);
+      return n == null ? [] : [n];
+    }),
+    points,
+  };
+}
+
+export type QaCoverageRun = {
+  runId: string;
+  commit: string | null;
+  startedAt: number | null;
+  tier: string | null;
+  counts: Record<string, number>;
+  items: number;
+};
+
+export function parseCoverageTrend(raw: unknown): QaCoverageRun[] {
+  const data = rec(raw).data;
+  return (Array.isArray(data) ? data : []).flatMap((r) => {
+    const x = rec(r);
+    const runId = str(x.run_id);
+    if (!runId) return [];
+    const c = counts(x.counts);
+    return [
+      {
+        runId,
+        commit: str(x.commit),
+        startedAt: num(x.started),
+        tier: str(x.tier),
+        counts: c,
+        items: num(x.items) ?? Object.values(c).reduce((a, b) => a + b, 0),
+      },
+    ];
+  });
+}
+
+/** Points of a line chart as SVG coordinates in a w x h box (padding p); a flat or single series sits mid-height. */
+export function linePath(
+  values: number[],
+  w: number,
+  h: number,
+  p = 8,
+): { d: string; xy: [number, number][]; min: number; max: number } {
+  if (values.length === 0) return { d: "", xy: [], min: 0, max: 0 };
+  const min = Math.min(...values),
+    max = Math.max(...values);
+  const span = max - min;
+  const xy = values.map((v, i): [number, number] => [
+    values.length === 1 ? w / 2 : p + (i * (w - 2 * p)) / (values.length - 1),
+    span === 0 ? h / 2 : p + ((max - v) * (h - 2 * p)) / span,
+  ]);
+  const d = xy
+    .map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`)
+    .join(" ");
+  return { d, xy, min, max };
+}
+
+/** The status columns of a coverage-over-runs table: every status seen, in verdict order, unknown ones last. */
+export function coverageStatuses(runs: QaCoverageRun[]): string[] {
+  const seen = new Set(runs.flatMap((r) => Object.keys(r.counts)));
+  const order = [
+    "PASS",
+    "N/A",
+    "EXCLUDED",
+    "INCONCLUSIVE",
+    "INFRA",
+    "FAIL",
+    "NOT_RUN",
+  ];
+  return [...seen].sort((a, b) => {
+    const ia = order.indexOf(a),
+      ib = order.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+  });
+}
+
+export const getQaAb = (c: Connection, runId: string, signal?: AbortSignal) =>
+  orUnsupported(async () =>
+    parseAb(
+      await requestJson<unknown>(
+        c,
+        `/yunshu/qa/ab/${encodeURIComponent(runId)}`,
+        { signal },
+      ),
+      runId,
+    ),
+  );
+
+export const getQaTrend = (
+  c: Connection,
+  q: { cell: string; metric: string; model: string },
+  signal?: AbortSignal,
+) =>
+  orUnsupported(async () =>
+    parseTrend(
+      await requestJson<unknown>(c, "/yunshu/qa/trend", {
+        signal,
+        search: {
+          cell: q.cell,
+          metric: q.metric,
+          ...(q.model ? { model: q.model } : {}),
+          limit: "30",
+        },
+      }),
+      q,
+    ),
+  );
+
+export const getQaCoverageTrend = (c: Connection, signal?: AbortSignal) =>
+  orUnsupported(async () =>
+    parseCoverageTrend(
+      await requestJson<unknown>(c, "/yunshu/qa/coverage/trend", {
+        signal,
+        search: { runs: "20" },
       }),
     ),
   );

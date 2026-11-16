@@ -163,11 +163,12 @@ def thinking_off(c: dict) -> dict:
     )
 
 
-def timed_stream(client, model: str, prompt: str, max_tokens: int = 48) -> dict:
-    """One greedy streamed completion: TTFT (s), decode tokens/s after the first token, and the token strings."""
+def timed_stream(client, model: str, prompt: str, max_tokens: int = 48, messages: list[dict] | None = None) -> dict:
+    """One greedy streamed completion: TTFT (s), decode tokens/s after the first token, the token strings and the reply text.
+    ``messages`` replaces the single user turn (a follow-up turn carries the conversation so far)."""
     body = {
         "model": model,
-        "messages": [{"role": "user", "content": prompt}],
+        "messages": messages or [{"role": "user", "content": prompt}],
         "temperature": 0,
         "max_tokens": max_tokens,
         "enable_thinking": False,
@@ -179,6 +180,7 @@ def timed_stream(client, model: str, prompt: str, max_tokens: int = 48) -> dict:
     t0 = time.monotonic()
     first = last = None
     tokens: list[str] = []
+    text: list[str] = []
     usage: dict = {}
     xobj = None
     with client.stream("POST", "/v1/chat/completions", json=body) as r:
@@ -199,6 +201,7 @@ def timed_stream(client, model: str, prompt: str, max_tokens: int = 48) -> dict:
                     last = time.monotonic()
                     first = first or last
                 tokens += got
+                text.append((ch.get("delta") or {}).get("content") or "")
     if first is None or last is None:
         raise RuntimeError("the stream produced no token")
     dec = (
@@ -208,6 +211,7 @@ def timed_stream(client, model: str, prompt: str, max_tokens: int = 48) -> dict:
         "ttft_s": first - t0,
         "decode_tps": dec,
         "tokens": tokens,
+        "text": "".join(text),
         "cached": int(
             (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
         ),

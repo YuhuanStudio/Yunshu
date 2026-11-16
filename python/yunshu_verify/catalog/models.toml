@@ -1,6 +1,6 @@
 # Model catalog: one [[model]] per checkpoint the verification system knows. Data, not code.
 # Sources: docs/guides/MODEL_SUPPORT.md (receipts, omni table), scripts/release/local.env.example (gate families),
-# the M3 helper allowlist in docs/guides/VERIFY.md. Traits that drive cell selection are added with the executors that read
+# the M3 helper allowlist in docs/guides/VERIFICATION.md. Traits that drive cell selection are added with the executors that read
 # them: chat, vision, and parallel_tools (the model is expected to emit several tool calls in one turn).
 #   engine  = ModelType name in python/yunshu_engine/model_manager.py
 #   family  = arch family / model_type the checkpoint runs as
@@ -11,10 +11,12 @@
 #   drafter = a speculative drafter the model is declared to run; `ab` identity FAILS if the candidate engages 'off'
 #   cand_env = ["K=V", ...]: the env the candidate arm runs with in the spec stages (`ab --suite spec`; an explicit --cand-env wins)
 #   blocked_env = ["K=reason", ...]: a setting the spec stages refuse for this model (on), with the reason
+#   nightly_days = ["mon", ...]: the weekdays it runs in `nightly --day auto` (a nightly model without it runs every night)
 #   traits  = what the model is declared to serve; a cell that `requires` a trait the model lacks is N/A, with the trait named
 
 [[model]]
 id = "qwen3.8-27b-oq4e-mtp"
+nightly_days = ["mon"]
 name = "Jundot/Qwen3.8-27B-oQ4e-mtp"
 engine = "VLM"
 family = "qwen3_5"
@@ -31,6 +33,8 @@ name = "Qwen3.8-27B MLX-4bit (TensorFold)"
 engine = "VLM"
 family = "qwen3_5"
 devices = ["m5"]
+dir = "TensorFold/Qwen3.8-27B-MLX-4bit"
+traits = ["chat"]
 
 [[model]]
 id = "qwen3.8-27b-4bit-kapitsa"
@@ -38,6 +42,8 @@ name = "qwen3.8-27b-4bit (kapitsa)"
 engine = "VLM"
 family = "qwen3_5"
 devices = ["m5"]
+dir = "kapitsa/models/qwen3.8-27b-4bit"
+traits = ["chat"]
 
 [[model]]
 id = "openjev-mlx-4bit"
@@ -45,9 +51,13 @@ name = "openjev-MLX-4bit"
 engine = "VLM"
 family = "qwen3_5"
 devices = ["m5"]
+dir = "OpenJev/openjev-MLX-4bit"
+traits = ["chat"]
 
 [[model]]
 id = "qwen3.5-9b-mlx-4bit"
+nightly = true
+nightly_days = ["sat"]
 name = "Qwen3.5-9B-MLX-4bit"
 engine = "VLM"
 family = "qwen3_5"
@@ -58,6 +68,8 @@ mem_gb = 30  # measured verify-job peak 26.5 GB (reservation was 26); ceil(peak 
 
 [[model]]
 id = "qwen3.5-2b-mlx-bf16"
+nightly = true
+nightly_days = ["sat"]
 name = "Qwen3.5-2B-MLX-bf16"
 engine = "VLM"
 family = "qwen3_5"
@@ -67,15 +79,20 @@ traits = ["chat", "vision"]
 
 [[model]]
 id = "qwen3.5-0.8b-mlx-bf16"
+nightly = true
+nightly_days = ["sat"]
 name = "Qwen3.5-0.8B-MLX-bf16"
 engine = "VLM"
 family = "qwen3_5"
 devices = ["m3", "m5"]
 dir = "Qwen3.5-0.8B-MLX-bf16"
-traits = ["chat", "vision"]
+traits = ["chat", "vision", "settings_host"]  # settings_host: the model the per-setting engagement cells restart (small, loads in seconds)
+mem_gb_long = 36  # measured peak 30.7 GB at 128K (ab long-speed, 2026-11-16) plus margin
 
 [[model]]
 id = "qwen2.5-3b-instruct-4bit"
+nightly = true
+nightly_days = ["sun"]
 name = "Qwen2.5-3B-Instruct-4bit"
 engine = "LLM"
 family = "qwen2"
@@ -97,13 +114,19 @@ note = "text-only mlx-lm model; the spec stages need it on the generic round dri
 
 [[model]]
 id = "gemma-4-e4b-it-bf16"
+nightly = true
+nightly_days = ["sun"]
 name = "gemma-4-e4b-it-bf16"
 engine = "VLM"
 family = "gemma4"
 devices = ["m5"]
+dir = "gemma-4-e4b-it-bf16"
+traits = ["chat"]
 
 [[model]]
 id = "gemma-4-e2b-it-4bit"
+nightly = true
+nightly_days = ["sun"]
 name = "mlx-community/gemma-4-e2b-it-4bit"
 engine = "VLM"
 family = "gemma4"
@@ -115,6 +138,8 @@ note = "audio, image, video in; 3.3 GB; generic layer"
 
 [[model]]
 id = "qwen3-omni-30b-a3b-instruct-4bit"
+nightly = true
+nightly_days = ["fri"]
 name = "Qwen3-Omni-30B-A3B-Instruct-4bit"
 engine = "VLM"
 family = "qwen3_omni_moe"
@@ -140,6 +165,7 @@ name = "d1-3B"
 engine = "VLM"
 family = "lfm2_vl"
 devices = ["m5"]
+dir = "D1/d1-3B"
 
 [[model]]
 id = "d1-3b-mlx-8bit"
@@ -147,6 +173,7 @@ name = "d1-3B-MLX-8bit"
 engine = "VLM"
 family = "lfm2_vl"
 devices = ["m5"]
+dir = "D1/d1-3B-MLX-8bit"
 
 [[model]]
 id = "lance-3b-bf16"
@@ -154,10 +181,12 @@ name = "Lance-3B-bf16"
 engine = "VLM"
 family = "qwen2_5_vl"
 devices = ["m5"]
+dir = "Lance-3B-bf16"
 note = "image-to-image specialist, not a chat checkpoint; load failed in the 2026-10-24 receipt"
 
 [[model]]
 id = "qwen3.8-flash-next-oq2.5e-mtp"
+nightly_days = ["tue"]
 name = "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp"
 engine = "VLM"
 family = "qwen4_exp"
@@ -169,6 +198,7 @@ note = "default Flash-Next checkpoint (77 GB, PLE read from SSD); oQ3e / oQ4e ar
 
 [[model]]
 id = "deepseek-v4-flash"
+nightly_days = ["wed"]
 name = "DeepSeek-V4-Flash"
 engine = "VLM"
 family = "deepseek_v4"
@@ -183,6 +213,7 @@ note = "generic layer; declared alias, prefill-only caches, measured admission o
 
 [[model]]
 id = "glm-5.3"
+nightly_days = ["thu"]
 name = "GLM-5.3"
 engine = "VLM"
 family = "glm5_next"
@@ -196,6 +227,8 @@ note = "generic layer via the glm5_next arch alias"
 
 [[model]]
 id = "qwen3-asr-1.7b-bf16"
+nightly = true
+nightly_days = ["fri"]
 name = "Qwen3-ASR-1.7B-bf16"
 engine = "ASR"
 family = "qwen3_asr"
@@ -205,15 +238,19 @@ traits = ["asr", "multilingual"]
 
 [[model]]
 id = "qwen3-tts-1.7b-voicedesign-bf16"
+nightly = true
+nightly_days = ["fri"]
 name = "Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16"
 engine = "TTS"
 family = "qwen3_tts"
 devices = ["m3", "m5"]
 dir = "Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16"
-traits = ["tts"]
+traits = ["tts", "voice_design"]
 
 [[model]]
 id = "glm-ocr-bf16"
+nightly = true
+nightly_days = ["fri"]
 name = "GLM-OCR-bf16"
 engine = "OCR"
 family = "glm_ocr"
@@ -241,10 +278,14 @@ traits = ["embedding"]
 
 [[model]]
 id = "z-image-turbo-mlx-4bit"
+nightly = true
+nightly_days = ["fri"]
 name = "Z-Image-Turbo-MLX-4bit"
 engine = "IMAGE_GEN"
 family = "z_image"
 devices = ["m5"]
+dir = "Z-Image-Turbo-MLX-4bit"
+traits = ["image_gen"]
 note = "the one registered diffusion pipeline with a real checkpoint (image_pipeline.py)"
 
 [[model]]

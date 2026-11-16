@@ -1,0 +1,529 @@
+# yv (scripts/verify, scripts/dev/yv) after its deletion: where every stage and suite went.
+#   ported   `yunshu-verify ab` runs it (`where` names the cell or stage; the gaps are stated)
+#   command  another yunshu-verify command replaces it
+#   probe    `yunshu-verify probe NAME` (same arguments, same judgement)
+#   direct   a script under scripts/research that judges its own rows; run it under `scripts/dev/gpuq run` (docs/guides/VERIFICATION.md lists the commands)
+#   dropped  not carried over; `why` says what covers the intent
+# The names are frozen from the deleted modules; tests/unit/test_verify_retired.py checks that every ported row names a cell or stage that exists.
+
+[[retired]]
+name = "stage.apc"
+kind = "ported"
+where = "apc_hit_equals_cold"
+why = "cold, repeat and partial-hit identity with cached_tokens proof, every tier cleared"
+
+[[retired]]
+name = "stage.client_compat"
+kind = "probe"
+where = "yunshu-verify probe client_compat"
+why = "the probe script and its validator are unchanged"
+
+[[retired]]
+name = "stage.conc"
+kind = "ported"
+where = "ab_speed_conc"
+why = "two concurrent 32K sub-agents, 10 % tolerance (the 32-way conc_pair run is not ported)"
+
+[[retired]]
+name = "stage.console"
+kind = "probe"
+where = "yunshu-verify probe console"
+why = "the probe script and its validator are unchanged"
+
+[[retired]]
+name = "stage.deployment"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "the target script judges its own rows; the stage only chose arguments"
+
+[[retired]]
+name = "stage.deployment-idle"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "the target script judges its own rows; the stage only chose arguments"
+
+[[retired]]
+name = "stage.embedding"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "the target script judges its own rows; the stage only chose arguments"
+
+[[retired]]
+name = "stage.evals"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "the target script judges its own rows; the stage only chose arguments"
+
+[[retired]]
+name = "stage.identity"
+kind = "ported"
+where = "ab_identity"
+why = "base vs cand greedy digests and prompt-token counts, spec on == off, engaged mode; gaps: eight prompts instead of the ctx x kind grid, no --spec-modes / per-depth check"
+
+[[retired]]
+name = "stage.jump_forward"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "the target script judges its own rows; the stage only chose arguments"
+
+[[retired]]
+name = "stage.kld"
+kind = "ported"
+where = "ab_kld"
+why = "in-session base vs cand scores of five windows (KL(base||cand), top-1); the fp32-reference verdict is stage kld_ref"
+
+[[retired]]
+name = "stage.kld_decode"
+kind = "ported"
+where = "kld_ref_decode"
+why = "teacher-forced decode-path KLD against the fp32 reference (scripts/kldcap)"
+
+[[retired]]
+name = "stage.lane_bandwidth"
+kind = "probe"
+where = "yunshu-verify probe lane_bandwidth"
+why = "the probe script and its validator are unchanged"
+
+[[retired]]
+name = "stage.longqa"
+kind = "ported"
+where = "ab_needle"
+why = "needle retrieval at 32K/128K, net difference within one item (own generated needles, not the old prompt files)"
+
+[[retired]]
+name = "stage.memory"
+kind = "ported"
+where = "ab_memory"
+why = "peak / footprint / idle excess per context rung, 3 % + 0.25 GiB"
+
+[[retired]]
+name = "stage.modelprobe"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "the target script judges its own rows; the stage only chose arguments"
+
+[[retired]]
+name = "stage.multimodal"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "its raw-token / paired-quality validator lived only in the stage and is not ported"
+
+[[retired]]
+name = "stage.ngram"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "the target script judges its own rows; the stage only chose arguments"
+
+[[retired]]
+name = "stage.phaseb-identity"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "the target script judges its own rows; the stage only chose arguments"
+
+[[retired]]
+name = "stage.phaseb-speed"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "the target script judges its own rows; the stage only chose arguments"
+
+[[retired]]
+name = "stage.preflight"
+kind = "command"
+where = "yunshu-verify preflight --base A --cand B (maps changed modules to tests; the tests run through scripts/dev/m3run)"
+why = ""
+
+[[retired]]
+name = "stage.priorart"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "the target script judges its own rows; the stage only chose arguments"
+
+[[retired]]
+name = "stage.probe"
+kind = "ported"
+where = "ab_probe"
+why = "engine round counters compared base vs cand (probe.py moved unchanged)"
+
+[[retired]]
+name = "stage.quality"
+kind = "ported"
+where = "stage quality (abstages.py)"
+why = "paired MMLU-Pro through paired_eval.py, one job per arm and round; no base-answer cache"
+
+[[retired]]
+name = "stage.qwen4_mtp"
+kind = "probe"
+where = "yunshu-verify probe qwen4_mtp"
+why = "the probe script and its validator are unchanged"
+
+[[retired]]
+name = "stage.rerank"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "the target script judges its own rows; the stage only chose arguments"
+
+[[retired]]
+name = "stage.respfeat"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "the target script judges its own rows; the stage only chose arguments"
+
+[[retired]]
+name = "stage.round-golden"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "the target script judges its own rows; the stage only chose arguments"
+
+[[retired]]
+name = "stage.round_profile"
+kind = "ported"
+where = "ab_round_profile"
+why = "candidate-only gaps and stages profile; the m3 lane is not ported"
+
+[[retired]]
+name = "stage.searchrank"
+kind = "probe"
+where = "yunshu-verify probe searchrank"
+why = "the probe script and its validator are unchanged"
+
+[[retired]]
+name = "stage.service_deploy"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "the target script judges its own rows; the stage only chose arguments"
+
+[[retired]]
+name = "stage.smoke"
+kind = "ported"
+where = "ab_smoke"
+why = "both arms load and answer; --engaged log:REGEX and spec:MODE (field: is refused)"
+
+[[retired]]
+name = "stage.snapshot"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "orchestration of bench_snapshot.py / snapshot_agent.py; run those scripts directly"
+
+[[retired]]
+name = "stage.speed"
+kind = "ported"
+where = "ab_speed_ttft"
+why = "paired rounds, max(tol, noise), MAD confirmation, 5 % noise bound, follow-up turn cells; gaps: joules/token, per-cell engaged-mode check, base cache"
+
+[[retired]]
+name = "stage.ssd_ttft"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "its phase-matrix / cache-tier validator lived only in the stage and is not ported"
+
+[[retired]]
+name = "stage.ssd_ttft_profile"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "diagnostic only; its validator lived only in the stage and is not ported"
+
+[[retired]]
+name = "stage.tavily"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "the target script judges its own rows; the stage only chose arguments"
+
+[[retired]]
+name = "stage.telemetry"
+kind = "probe"
+where = "yunshu-verify probe telemetry"
+why = "the probe script and its validator are unchanged"
+
+[[retired]]
+name = "stage.telemetry-tiny"
+kind = "probe"
+where = "yunshu-verify probe telemetry-tiny"
+why = "the probe script and its validator are unchanged"
+
+[[retired]]
+name = "stage.toolparse"
+kind = "probe"
+where = "yunshu-verify probe toolparse"
+why = "the probe script and its validator are unchanged"
+
+[[retired]]
+name = "stage.ttft_profile"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "diagnostic only; its validator lived only in the stage and is not ported"
+
+[[retired]]
+name = "stage.websearch"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "the target script judges its own rows; the stage only chose arguments"
+
+[[retired]]
+name = "suite.client_compat"
+kind = "probe"
+where = "yunshu-verify probe client_compat"
+why = ""
+
+[[retired]]
+name = "suite.client_compat_m5"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "composition of dropped stages; the scripts run directly"
+
+[[retired]]
+name = "suite.console"
+kind = "probe"
+where = "yunshu-verify probe console"
+why = ""
+
+[[retired]]
+name = "suite.console-identity"
+kind = "ported"
+where = "yunshu-verify ab --suite console-identity"
+why = "same stage composition over the ported stages; stages marked in the stage.* rows keep their gaps"
+
+[[retired]]
+name = "suite.decode"
+kind = "ported"
+where = "yunshu-verify ab --suite decode"
+why = "same stage composition over the ported stages; stages marked in the stage.* rows keep their gaps"
+
+[[retired]]
+name = "suite.embedding"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "composition of dropped stages; the scripts run directly"
+
+[[retired]]
+name = "suite.evals"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "composition of dropped stages; the scripts run directly"
+
+[[retired]]
+name = "suite.followup"
+kind = "ported"
+where = "ab speed stage (ab_speed_followup, think_s 0 / 12 in ab_speed_followup_long)"
+why = "the follow-up cells are part of the speed stage; followup_mid (follow-up during the next-turn rehearsal) is not ported"
+
+[[retired]]
+name = "suite.followup_mid"
+kind = "ported"
+where = "ab speed stage (ab_speed_followup, think_s 0 / 12 in ab_speed_followup_long)"
+why = "the follow-up cells are part of the speed stage; followup_mid (follow-up during the next-turn rehearsal) is not ported"
+
+[[retired]]
+name = "suite.full"
+kind = "ported"
+where = "yunshu-verify ab --suite full"
+why = "same stage composition over the ported stages; stages marked in the stage.* rows keep their gaps"
+
+[[retired]]
+name = "suite.kld"
+kind = "ported"
+where = "yunshu-verify ab --suite kld-ref"
+why = "same stage composition over the ported stages; stages marked in the stage.* rows keep their gaps"
+
+[[retired]]
+name = "suite.kld-decode"
+kind = "ported"
+where = "yunshu-verify ab --suite kld-decode"
+why = "same stage composition over the ported stages; stages marked in the stage.* rows keep their gaps"
+
+[[retired]]
+name = "suite.long"
+kind = "ported"
+where = "yunshu-verify ab --suite long"
+why = "same stage composition over the ported stages; stages marked in the stage.* rows keep their gaps"
+
+[[retired]]
+name = "suite.long-gate"
+kind = "ported"
+where = "yunshu-verify ab --suite long-gate"
+why = "same stage composition over the ported stages; stages marked in the stage.* rows keep their gaps"
+
+[[retired]]
+name = "suite.long-speed"
+kind = "ported"
+where = "yunshu-verify ab --suite long-speed"
+why = "same stage composition over the ported stages; stages marked in the stage.* rows keep their gaps"
+
+[[retired]]
+name = "suite.longtrend"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "composition of dropped stages; the scripts run directly"
+
+[[retired]]
+name = "suite.memory"
+kind = "ported"
+where = "yunshu-verify ab --suite memory"
+why = "same stage composition over the ported stages; stages marked in the stage.* rows keep their gaps"
+
+[[retired]]
+name = "suite.multimodal"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "composition of dropped stages; the scripts run directly"
+
+[[retired]]
+name = "suite.ngram"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "composition of dropped stages; the scripts run directly"
+
+[[retired]]
+name = "suite.ngram-mixed"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "composition of dropped stages; the scripts run directly"
+
+[[retired]]
+name = "suite.ngram-plain"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "composition of dropped stages; the scripts run directly"
+
+[[retired]]
+name = "suite.phaseb-8k-burst2"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "composition of dropped stages; the scripts run directly"
+
+[[retired]]
+name = "suite.phaseb-8k-ident"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "composition of dropped stages; the scripts run directly"
+
+[[retired]]
+name = "suite.phaseb-pilot"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "composition of dropped stages; the scripts run directly"
+
+[[retired]]
+name = "suite.phaseb2"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "composition of dropped stages; the scripts run directly"
+
+[[retired]]
+name = "suite.phaseb2-ident"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "composition of dropped stages; the scripts run directly"
+
+[[retired]]
+name = "suite.prefill"
+kind = "ported"
+where = "yunshu-verify ab --suite prefill"
+why = "same stage composition over the ported stages; stages marked in the stage.* rows keep their gaps"
+
+[[retired]]
+name = "suite.priorart"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "composition of dropped stages; the scripts run directly"
+
+[[retired]]
+name = "suite.probe"
+kind = "ported"
+where = "yunshu-verify ab --suite probe"
+why = "same stage composition over the ported stages; stages marked in the stage.* rows keep their gaps"
+
+[[retired]]
+name = "suite.quality-think"
+kind = "ported"
+where = "yunshu-verify ab --suite quality-think"
+why = "same stage composition over the ported stages; stages marked in the stage.* rows keep their gaps"
+
+[[retired]]
+name = "suite.quick"
+kind = "ported"
+where = "yunshu-verify ab --suite quick"
+why = "same stage composition over the ported stages; stages marked in the stage.* rows keep their gaps"
+
+[[retired]]
+name = "suite.qwen4_mtp"
+kind = "probe"
+where = "yunshu-verify probe qwen4_mtp"
+why = ""
+
+[[retired]]
+name = "suite.rerank"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "composition of dropped stages; the scripts run directly"
+
+[[retired]]
+name = "suite.respfeat"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "composition of dropped stages; the scripts run directly"
+
+[[retired]]
+name = "suite.round-golden"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "composition of dropped stages; the scripts run directly"
+
+[[retired]]
+name = "suite.round_profile"
+kind = "ported"
+where = "yunshu-verify ab --suite round_profile"
+why = "same stage composition over the ported stages; stages marked in the stage.* rows keep their gaps"
+
+[[retired]]
+name = "suite.scheduler"
+kind = "ported"
+where = "yunshu-verify ab --suite scheduler"
+why = "same stage composition over the ported stages; stages marked in the stage.* rows keep their gaps"
+
+[[retired]]
+name = "suite.snapshot"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "composition of dropped stages; the scripts run directly"
+
+[[retired]]
+name = "suite.ssd"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "composition of dropped stages; the scripts run directly"
+
+[[retired]]
+name = "suite.telemetry"
+kind = "probe"
+where = "yunshu-verify probe telemetry"
+why = ""
+
+[[retired]]
+name = "suite.telemetry-overhead"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "composition of dropped stages; the scripts run directly"
+
+[[retired]]
+name = "suite.telemetry-tiny"
+kind = "probe"
+where = "yunshu-verify probe telemetry-tiny"
+why = ""
+
+[[retired]]
+name = "suite.tiny"
+kind = "ported"
+where = "yunshu-verify ab --suite tiny"
+why = "same stage composition over the ported stages; stages marked in the stage.* rows keep their gaps"
+
+[[retired]]
+name = "suite.ttft_profile"
+kind = "direct"
+where = "scripts/research (see VERIFICATION.md)"
+why = "composition of dropped stages; the scripts run directly"
+
+[[retired]]
+name = "suite.zh"
+kind = "ported"
+where = "yunshu-verify ab --suite zh"
+why = "same stage composition over the ported stages; stages marked in the stage.* rows keep their gaps"

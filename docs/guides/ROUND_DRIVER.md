@@ -16,11 +16,7 @@ The motivation numbers below describe earlier prototype runs, not the release 0.
 ## Why
 
 Upstream mlx-vlm's `BatchGenerator` runs one `_prompt_batch` at a time, speculative batches that
-cannot take joins, and MTP drafter state for one batch. Measured on 27B (M5 Max):
-
-- MMLU-Pro 300 b8 (long reasoning, 8 in flight): Yunshu 139 tok/s (drafts only while a request is
-  alone), TensorFold MTP parallel-8 159, Splash 223.
-- 8 concurrent 1K prompts: the last TTFT is ~10 s (prefill one request at a time).
+cannot take joins, and MTP drafter state for one batch. No 27B throughput claim for this section is receipted yet (the earlier MMLU-Pro and 8-concurrent TTFT figures had no receipt and were removed 2026-11-12).
 
 ## Shape
 
@@ -141,7 +137,7 @@ decides which); the host then walks acceptance and queues the next chain with `a
 building the next step's graph, so the chain runs on the GPU while the host builds. Cost samples
 subtract the queued chain (measured every 16th chain synchronously). A lone drafting row reads out
 through the lane's reduced draft vocabulary (`draft_vocab.py`); with several rows the full head reads
-out. Single request, Qwen3.8-27B: 75.5 -> 87.3 tok/s against 93 for the default lane. The remaining
+out. Single request, Qwen3.8-27B: 75.5 -> 87.3 tok/s against 93 for the default lane (docs/reports/PERF_TREND.md:358). The remaining
 ~6% is not the verify forward (the lane matmul is faster than the packed kernels there) and not host
 time between steps; it has not been isolated.
 
@@ -192,6 +188,12 @@ cancel and events; the model side differs:
 - image prompts ride as prompt embeddings + mRoPE positions with a per-row decode offset; explicit cache plans (cache seams) steer the
   row's own APC coordinator (every family); a finished MTP-head row stores its head KV beside the target's for the next turn;
 - sampled requests with logprobs draft on MTP head rows too: every window row's log-softmax is reduced on its own (`row_logprobs`), so a window reports the bits of the plain steps;
+- the QSA sparse attention of every full-attention layer runs two replaced upstream functions (`kernels/qsa_fused_select.py`,
+  `kernels/qsa_decode_strided.py`; both tracked in `vendor.json` with the upstream source hash, install raises if upstream changed):
+  the indexer's block selection after the score matmul is one radix-select kernel (relu / head sum / divide / mask / top-k, ties at
+  the cut to the higher block index as the GPU `argpartition` does, picks written sorted), and the sparse kernel reads K / V through
+  the cache slice's strides instead of copying the whole history per layer per round. Same picks and same bits as before; 128K decode
+  33.0 -> 48.0 tok/s, 32K +10 %, 8K flat (`fnfuse-5-speed`), identity 18 cells 0 mismatches (`fnfuse-5-ident`);
 - not on the driver yet: int8 KV (stays bf16), deeper MTP chains.
 
 ## Qwen3.5-MoE (`qwen3_5_moe`) rows
@@ -201,7 +203,7 @@ lane projections and the drafters are the dense model's; the feed-forward is the
 sparse block runs the router, the routed experts (one `gather_qmm` call per token and expert, so a token's rows do not depend on
 the other tokens of the call) and the shared expert. Prefill spans use the model's own block call. The packed `forward._mlp`
 (research / tests) runs a sparse block once per segment. Arithmetic gates on a real MoE checkpoint (solo == concurrent, spec on ==
-off) are GPU checks, not CPU-test claims. No receipt for them is recorded in this file yet, so the MoE path counts as unvalidated until a yv run cites one.
+off) are GPU checks, not CPU-test claims. No receipt for them is recorded in this file yet, so the MoE path counts as unvalidated until a probe or A/B run cites one.
 
 ## Generic layer (every other mlx-vlm family)
 
@@ -233,7 +235,7 @@ With a bounded-context DFlash2 drafter, the existing driver captures target laye
 
 Invariant tool-call guides draft in free text, cut a round at grammar entry, and use masked one-token steps in a constrained body. Logprob reporting uses float32 readout. Other processors, media and int8 KV keep the driver's existing handling for them. Flash-Next native MTP admission is unfinished: `verify.native_chain_forward` packs HC, target projections, router and routed/shared experts, with native per-row QSA/GDN/PLE transactions. Its small-array parity checks include QSA boundaries, PLE history and partial commit/abort; these are not a real-checkpoint or serving verdict. DFlash target APC checkpoints share the driver's target-only layout; proposal rings are reconstructed from the available suffix after a cache hit. The experiment remains off by default. No 27B speed or merge verdict is claimed here.
 
-Verification: `yv ab --base <sha> --cand <sha> --suite phaseb-pilot --label phaseb-pilot`; then `phaseb-identity` (4K/32K matched solo, burst2/4, stagger, greedy/seeded, spec on/off) and `phaseb-speed` (three interleaved quiet repetitions, also agent defaults). Standard long, APC and serve-27b gates remain required.
+Verification: `scripts/research/phaseb_conc.py` in identity mode (4K/32K matched solo, burst2/4, stagger, greedy/seeded, spec on/off) and speed mode (three interleaved quiet repetitions, also agent defaults), one gpuq job per cell ([probe table](VERIFICATION.md#probe-scripts-that-run-directly)). Standard long, APC and serve-27b gates remain required.
 
 `YUNSHU_JUMP_FORWARD=1` batches a guide's singleton token continuation into one
 target window on packed Qwen3.5, Flash-Next and generic rows. Planning restores
@@ -243,7 +245,7 @@ T>1 forwards may round differently from repeated T=1 forwards; their reply
 checkpoints use a separate namespace from the default. Thinking-budget
 rows and processors without a window contract retain single-token decoding.
 
-`yv ab --base BASE --cand CAND --suite jump_forward` measures the existing
+`scripts/research/probe_jump_forward.py` ([probe table](VERIFICATION.md#probe-scripts-that-run-directly)) measures the existing
 JSON-schema family workload with three interleaved option-off/option-on pairs,
 requiring output digest/token-count equality and schema validation. A second
 long-literal schema requires forced-window engagement; the ordinary schema may
@@ -292,10 +294,10 @@ the DSpark head below) drafts on every row of a round. Packed Qwen3.5 and Flash-
 drafter: their windows are batch-invariant verifies (MTP, DFlash copy drafts), so spec on equals spec off
 there and a `spec_decode` request changes nothing.
 
-`yv ab --base BASE --cand CAND --suite ngram --model <generic model>` runs spec off against on on the
+`scripts/research/probe_ngram.py --src CAND --model <generic model> --expect engaged` ([probe table](VERIFICATION.md#probe-scripts-that-run-directly)) runs spec off against on on the
 candidate tree (repetitive 1.5K and 32K-token prompts, one prose prompt), requiring engagement on the
-repetitive cases and reporting decode tok/s and whether the text was exactly equal; `--suite ngram-plain`
-requires the drafter to stay off and the two arms identical (packed layers).
+repetitive cases and reporting decode tok/s and whether the text was exactly equal; the old `yv` `ngram-plain` suite
+(drafter off, arms identical on packed layers) has no entry in the probe table.
 
 ## Draft LM and Gemma-4 assistant on the generic layer
 

@@ -8,6 +8,7 @@ helper Mac, the result store locally), so the caller decides where results go; t
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import tempfile
 import time
@@ -41,16 +42,48 @@ def model_dirs(extra: str | None = None) -> list[Path]:
     return [Path(c) for c in cands if c]
 
 
+STREAMED_ONLY_MARKERS = ("streamed-only", "experts-stripped", ".streamed_only")
+
+
+def incomplete_reason(d: Path) -> str | None:
+    """Why ``d`` cannot stand for a resident checkpoint: a streamed-only copy (experts stripped; marked, or its index names shards
+    that are absent, or its shards hold fewer bytes than the index's ``total_size``). None when the weights are all there."""
+    for m in STREAMED_ONLY_MARKERS:
+        if (d / m).exists():
+            return f"marked {m}"
+    idx = d / "model.safetensors.index.json"
+    if not idx.exists():
+        return None
+    try:
+        data = json.loads(idx.read_text(encoding="utf-8"))
+    except ValueError:
+        return "unreadable safetensors index"
+    shards = set((data.get("weight_map") or {}).values())
+    missing = sorted(f for f in shards if not (d / f).exists())
+    if missing:
+        return f"{len(missing)} shard(s) named by the index are absent ({missing[0]}...)"
+    total = (data.get("metadata") or {}).get("total_size")
+    have = sum((d / f).stat().st_size for f in shards)
+    if total and have < 0.98 * float(total):
+        return f"shards hold {have / 2**30:.1f} GiB, the index says {float(total) / 2**30:.1f} GiB"
+    return None
+
+
 def resolve_model_dir(entry: dict, dirs: list[Path]) -> Path:
     name = entry.get("dir")
     if not name:
         raise FileNotFoundError(
             f"catalog model {entry['id']} declares no local checkpoint directory (`dir`)"
         )
+    skipped = []
     for d in dirs:
         if (d / name / "config.json").exists():
-            return d / name
-    raise FileNotFoundError(f"{name} not found in {[str(d) for d in dirs]}")
+            why = incomplete_reason(d / name)
+            if why is None:
+                return d / name
+            skipped.append(f"{d / name}: {why}")
+    extra = f"; skipped streamed-only or incomplete copies: {skipped}" if skipped else ""
+    raise FileNotFoundError(f"{name} not found in {[str(d) for d in dirs]}{extra}")
 
 
 def group_by_env(cells: list[Cell]) -> dict[tuple, list[Cell]]:
@@ -67,6 +100,8 @@ def cfg_hash(env: tuple) -> str:
 
 # Every session mounts the read-only /debug diagnostics (memory-census) and opens them with AUTH_DISABLED, not a token: the
 # cells' own raw clients (capmatrix, SDKs) send no Authorization header, and AUTH_DISABLED changes no inference output.
+# A cell that checks the token itself sets env = {YUNSHU_AUTH_DISABLED = "0", YUNSHU_AUTH_TOKEN = "..."} (its own session;
+# the readiness probe then sends the bearer, and steps with auth = "token" send it too).
 # YUNSHU_OBSERVE is deliberately absent: it turns on host telemetry, token ids in logprobs, the audit log and capture files.
 SESSION_ENV = {"YUNSHU_DEBUG_ROUTES": "1", "YUNSHU_AUTH_DISABLED": "1"}
 
@@ -122,6 +157,7 @@ def run_model(
                     "nonce": uuid.uuid4().hex[:12],
                     "server_log": str(srv.log),
                     "model_dir": str(srv.model_dir),
+                    **({"auth_token": srv.token} if srv.token else {}),
                 },
             )
             statuses += runner.execute(

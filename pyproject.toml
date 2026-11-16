@@ -134,7 +134,7 @@ vision = [
 audio = [
     # Kokoro TTS text processing (mlx-audio imports it lazily; Apache-2.0, hexgrad/misaki).
     "misaki[en]>=0.9.4,<1",
-    "mlx-audio>=0.6.4",
+    "mlx-audio>=0.6.5",
     # Voice enrollment decodes recordings directly; mlx-audio no longer pulls this in.
     "soundfile>=0.12",
 ]

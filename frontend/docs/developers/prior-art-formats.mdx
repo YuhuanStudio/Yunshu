@@ -34,7 +34,7 @@ Users bring checkpoints from Hugging Face as published. A loader that silently s
 ## How to verify
 
 - CPU unit tests: `tests/unit/test_prior_art_check.py`, `tests/unit/test_priorfix_capabilities.py`, `tests/unit/test_priorfix_probes.py` and `tests/unit/test_priorfix_mflux_reference.py`.
-- `scripts/dev/yv ab --base <sha> --cand <sha> --suite embedding --label <name>` loads bf16, 4-bit and a real bf16 checkpoint repacked into two shards, compares Yunshu's wrapper with direct upstream model invocation on the Mac, and applies a 0.99985 fp32 cosine floor to the bf16 vectors. Quantization accuracy is reported separately.
+- `scripts/research/priorfix_embedding_parity.py --model <root>/<name> --reference <ref>` (one gpuq job per checkpoint) loads bf16, 4-bit and a real bf16 checkpoint repacked into two shards, compares Yunshu's wrapper with direct upstream model invocation on the Mac, and applies a 0.99985 fp32 cosine floor to the bf16 vectors. Quantization accuracy is reported separately.
 - `--suite priorart` runs bounded retrieval, Omni prepared-input and fixed-seed diffusion comparisons; `--env PRIORART_KINDS=capabilities` runs the Gemma formats, retrieval, classifier, diffusion audit and Omni preparation as separate child processes in one GPU admission, keeping one evidence file and return code per arm and rejecting missing, stale or wrong-device evidence. `PRIORART_KINDS=diffusion-timing` runs three interleaved pairs at 256 px, 2 steps and seed 7 and reports medians with the exact workload.
 
 These are modality-specific audits and are excluded from the generic LLM suite. Timing from the diffusion comparison does not decide performance or defaults. All of these use the GPU queue; see [Verification](/docs/developers/verification).

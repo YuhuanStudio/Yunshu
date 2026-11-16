@@ -38,6 +38,7 @@ logger = logging.getLogger(__name__)
 MAX_CHAIN = (
     2  # default positions per row in one packed step: the pending token and one draft
 )
+HEAD_ROWS = 8  # rows per LM-head call on a 5/8-bit head (head_logits)
 PACK_ROWS = 16  # rows of one fused-kernel pack (kernels/tf_flash_next MAX_ROWS)
 
 
@@ -182,8 +183,34 @@ def _prefill_media(
 
 def logits(language_model: Any, hidden: mx.array) -> mx.array:
     """Logits ``[R, V]`` of HC states ``[R, hc * D]``: the final mixer, then the row-invariant head."""
-    return cast(
-        mx.array, language_model.speculative_logits_from_hidden(hidden[None])[0]
+    return head_logits(language_model, hidden)
+
+
+def _sliced_head(language_model: Any) -> bool:
+    """The head runs the exact verify qmv kernel at every row count: an affine 5/8-bit head.
+
+    That kernel holds ``R`` rows of accumulators per thread and spills past 8 rows (the 8-bit Flash-Next
+    head: 1.9 ms per 8 rows, 36 ms per 16, 1.58 s per 128). Its per-row arithmetic does not depend on
+    ``R``, so slices give the same bits. A 4-bit head is left alone: it switches kernels by row count
+    (streamed at 6-8, token-tiled from 9)."""
+    if getattr(language_model.args, "tie_word_embeddings", False):
+        return False
+    head = getattr(language_model, "lm_head", None)
+    bits = getattr(head, "bits", 0)
+    return getattr(head, "mode", None) == "affine" and bits in (5, 8)
+
+
+def head_logits(language_model: Any, x: mx.array) -> mx.array:
+    """``speculative_logits_from_hidden`` of rows ``[R, W]`` (HC states or mixed states), at most
+    HEAD_ROWS rows per head call when the head is the spilling qmv (``_sliced_head``)."""
+    rows = int(x.shape[0])
+    if rows <= HEAD_ROWS or not _sliced_head(language_model):
+        return cast(mx.array, language_model.speculative_logits_from_hidden(x[None])[0])
+    return mx.concatenate(
+        [
+            language_model.speculative_logits_from_hidden(x[i : i + HEAD_ROWS][None])[0]
+            for i in range(0, rows, HEAD_ROWS)
+        ]
     )
 
 
@@ -691,7 +718,7 @@ class FlashNextHead:
 
     def _mix_logits(self, mixed: mx.array) -> mx.array:
         """Logits of the head's mixed output ``[R, D]``."""
-        return cast(mx.array, self.lm.speculative_logits_from_hidden(mixed[None])[0])
+        return head_logits(self.lm, mixed)
 
     def readout(self, hidden: mx.array, single: bool = False) -> mx.array:
         """Greedy token ids [R] (int32) of head HC states ``hidden`` [R, hc * D]."""

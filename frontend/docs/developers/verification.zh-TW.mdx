@@ -1,6 +1,6 @@
 ---
 title: 驗證
-description: Yunshu 如何用 yv 驗證工具確認一項最佳化是無損且沒有變慢，以及如何與原生 MLX 比較準確度。
+description: Yunshu 如何用 `yunshu-verify ab` 驗證工具確認一項最佳化是無損且沒有變慢，以及如何與原生 MLX 比較準確度。
 ---
 
 Yunshu 只接受有證據的最佳化：輸出必須相同（或在明確說明的容差內）、新路徑必須確實有執行，而且量測到的效果必須是真的。本頁說明產生這些證據的工具與其採用的規則，對象是修改解碼、預填、快取或排程路徑的貢獻者。
@@ -17,65 +17,60 @@ Yunshu 只接受有證據的最佳化：輸出必須相同（或在明確說明�
 
 有損的選項（KV int8、權重量化，以及任何改變輸出品質的做法）是預設為無損的使用者設定，不會因為基準測試而被採用。見[貢獻指南](/docs/developers/contributing)。
 
-## `yv` 工具
+## 驗證工具
 
-`scripts/dev/yv` 會對候選改動執行標準驗證並回傳單一結論。請用它，不要自己寫一次性的量測腳本。它會為兩個比較對象各建一棵固定版本的樹、依序執行各階段、在第一個失敗處停止、記住已完成的部分，並寫出 `verdict.json` 與 `verdict.md`。
+`scripts/dev/yunshu-verify ab` 會以同一個模型比較候選變更與基準，執行標準的 A/B 驗證並給出一個結論。它為每個比較對象建立固定版本的樹、依序執行各階段、記住已完成的部分，並寫出 `verdict.json` 與 `verdict.md`。請用它取代一次性的量測腳本。完整參考（每個旗標、狀態檔與規則）在倉庫的 `docs/guides/VERIFICATION.md`。
 
 ```bash
-scripts/dev/yv ab --base <base-sha> --cand <candidate-sha> --suite decode --label my-change
-scripts/dev/yv ab --base <base-sha> --cand <candidate-sha> --suite prefill \
+scripts/dev/yunshu-verify ab --base <base-sha> --cand <candidate-sha> --model <model-id> --suite decode --label my-change
+scripts/dev/yunshu-verify ab --base <base-sha> --cand <candidate-sha> --model <model-id> --suite prefill \
   --cand-env YUNSHU_VLM_DRAFT=mtp --label my-change-mtp --detach
-scripts/dev/yv status <run>      # 查看某次執行的狀態
-scripts/dev/yv wait <run>        # 阻塞直到有結論
-scripts/dev/yv suites            # 列出 suite
-scripts/dev/yv gate              # 發版關卡，逐階段保存結果
+scripts/dev/yunshu-verify ab-status <run>      # 執行的狀態
+scripts/dev/yunshu-verify ab-wait <run>        # 阻塞直到結論出爐
+scripts/dev/yunshu-verify ab --help            # suite 與旗標
+scripts/dev/yunshu-verify gate                 # 發版關卡，附每階段的持久化
+scripts/dev/yunshu-verify preflight --base <parent> --cand <commit>   # 僅 CPU：變更的模組沒有單元測試者
+scripts/dev/yunshu-verify probe <name> --model <dir>   # 把一個僅供候選使用的探針腳本當成 GPU 工作執行
+scripts/dev/yunshu-verify coverage             # 每個清單項目是否對應到測試或排除項
 ```
 
-結束碼 `0` 表示所有階段通過，`1` 表示有階段失敗，`2` 表示基礎設施錯誤（工具、git 或參數不一致）。`yv ab` 會阻塞到完成；`--detach` 則立即返回。
+`ab` 的結束碼：`0` 為 PASS，`1` 為 FAIL，`2` 為基礎設施錯誤（工具、git、工作佇列，或工具拒絕的參數），`3` 為 INCONCLUSIVE。`ab-wait` 回傳相同的碼。`ab` 會阻塞直到完成；`--detach` 會立即返回。
 
 ### 比較對象（arm）
 
-為了得到可審查的結論，請把兩邊都提交，並傳入完整的 commit SHA，讓基準與候選是兩個明確、有名稱的狀態。`--base` 與 `--cand` 也接受 checkout 目錄；未提交的改動會被雜湊進 arm 的鍵，所以重新續跑時不會把同一棵樹的兩種狀態混在一起。兩邊使用同一個直譯器。`--env K=V` 同時套用於兩邊，`--cand-env` 只套用於候選，`--base-env` 只套用於基準。`--model` 指定檢查點。
+要得到可審查的結論，請提交兩邊並傳入完整的 commit SHA，讓基準與候選成為彼此不同、有名稱的狀態。`--base` 與 `--cand` 也接受 checkout 目錄；未提交的變更會被雜湊進 arm 的鍵值，所以續跑時不會混入同一棵樹的兩種狀態。除非傳入 `--base-not-ancestor-ok`，基準必須是候選的祖先。`--env K=V` 套用到兩邊，`--cand-env` 只套用到候選，`--base-env` 只套用到基準。`--model` 接受目錄中的模型 id 或 checkpoint 目錄。含有 `.verify-own-venv` 標記的 checkout，其伺服器會在自己的虛擬環境執行，這就是量測依賴升級的方式。
 
 ### 階段
 
-階段依下列順序執行，並在第一個失敗處停止（除非該 suite 被標記為繼續執行）。
+一個 suite 依下列順序執行階段：`smoke`、`probe`、`identity`、`apc`、`quality`、`kld`、`kld_ref`、`kld_ref_decode`、`speed`、`speed_long`、`conc`、`memory`、`memory_long`、`longqa`、`round_profile`。失敗的階段會連同數字一併回報。
 
 | 階段 | 做什麼 | 通過條件 |
 |---|---|---|
-| `preflight` | 僅用 CPU。兩棵樹都能 import，並執行與差異相關的單元測試 | import 成功、測試通過 |
-| `smoke` | 兩邊都能啟動服務並回答。`--engaged SPEC` 證明候選路徑有執行：`log:REGEX`（候選伺服器日誌）、`field:KEY=REGEX`（`x_yunshu` 回應欄位）或 `spec:MODE`（使用中的推測模式） | 能回答，且每個 `--engaged` 都符合 |
-| `identity` | 在每個 suite 的 context 長度下，對固定的程式碼與散文提示詞做貪婪解碼（冷啟動、暖快取、後續回合）；對文字、推理內容、工具呼叫、結束原因與 token 數計算摘要。加上 `--spec-off` 時，關閉草擬的候選也必須等於開啟草擬的候選 | 每個格子都相等 |
-| `apc` | 暖請求（由前綴快取服務）必須等於冷請求，並回報 `cached_tokens > 0`。沒有前綴快取的路徑使用 `--no-apc-hit-required` | 命中等於未命中 |
-| `quality` | 200 題成對的 MMLU-Pro，基準與候選交錯執行 | 兩邊所有題目都有評分，且答對題數的差距在一題以內 |
-| `speed` | 解碼 tok/s、冷啟動 TTFT 與後續 TTFT，多次重複，依基準、候選、基準、候選交錯。回報中位數、成對差異與雜訊估計 | 沒有任何中位數的惡化超過 2% 與實測雜訊兩者中較大者（`--speed-tol`）；受干擾的重複會重跑一次 |
-| `memory` | 峰值記憶體、閒置後的記憶體，以及短暫後續請求後仍保留的記憶體 | 沒有任何指標比基準多出超過 3% 加 0.25 GiB |
-| `longqa` | 在 32K、64K 與 128K 提示詞中放入確定性的 key-value needle，各問一個貪婪問題 | 答對數與基準相差在一以內 |
-| `conc` | 兩個並行請求，每個都是暖的 32K 前綴加新文字 | TTFT 與每個請求的解碼速度在基準的 10% 以內 |
+| `smoke` | 兩邊都能服務並回答。`--engaged log:REGEX`（候選伺服器日誌中的一行）或 `spec:MODE`（正在使用的推測模式）證明候選路徑確實執行 | 都能回答，且每個 `--engaged` 檢查都命中 |
+| `probe` | 每邊幾個短的冷啟貪婪解碼。比較兩邊引擎自己的輪次計數（每輪 token 數與接受直方圖、每輪節點數、輪數） | 計數完全相同；每輪毫秒數在 `--probe-ms-tol`（預設 3%）之內。沒有計數的一邊，若 suite 同時執行 `speed` 則為 INCONCLUSIVE，否則為 FAIL |
+| `identity` | 八個提示的貪婪摘要（短的算術與散文、程式碼、兩段中文，以及 1K、2K、8K 的參考筆記，後兩者含一個追問輪次），涵蓋文字、推理、工具呼叫、結束原因與 token 數。候選關閉草擬後的結果必須等於開啟時的結果 | 每個摘要與提示 token 數都相等 |
+| `apc` | 從前綴快取服務的熱請求必須等於冷請求，並回報 `cached_tokens > 0` | 命中等於未命中 |
+| `quality` | 成對的 MMLU-Pro，基準與候選交錯執行。僅限發版 suite | 兩邊都為所有題目打分，且答對題數差距在一題之內 |
+| `kld` | 固定視窗上的教師強制 top-k logprobs | KL 散度與 top-1 一致率在該 cell 的界限內 |
+| `kld_ref` / `kld_ref_decode` | 以同一套擷取對照參考比較（基準樹加上密集 fp32 注意力），語料為固定的 8K 與 32K 真實文件。`kld_ref` 檢查預填路徑，`kld_ref_decode` 檢查解碼路徑（每次一個 token，經過已服務的解碼 kernel） | `KLD(ref\|\|cand) <= KLD(ref\|\|base) x 1.1 + eps`，且與參考的 top-1 一致率不低於基準（超出量測雜訊的部分）；視窗不完整則失敗。沒有擷取 hook 的模型家族不適用 |
+| `speed` | 三種提示長度下的冷與熱 TTFT、解碼 tok/s，以及追問輪次的 TTFT 與解碼速率，基準與候選交錯輪次。回報中位數、成對差值與雜訊估計 | 沒有任一指標變差超過 2% 與量測雜訊兩者較大者；回歸會以額外輪次確認；雜訊高於 5% 為 INCONCLUSIVE |
+| `speed_long` | 32K 與 128K 的同樣量測 | 同 `speed` 的規則 |
+| `conc` | 兩個同時送出的 32K 請求 | TTFT 與解碼都在基準的 10% 之內 |
+| `memory` / `memory_long` | 上下文階梯（8K 至 32K；32K 至 128K）上的峰值與閒置佔用 | 候選在每個指標上最多比基準多 3% 加 0.25 GiB |
+| `longqa` | 32K 與 128K 的針（needle）檢索，每題一個冷請求 | 答對題數與基準相差在一題之內 |
+| `round_profile` | 僅候選，屬診斷：round driver 的 GPU 空檔與階段剖析 | 證據完整；它不是速度結論 |
 
-`--spec-modes default,mtp,dflash` 會對每種推測方法各重複一次 identity 階段。
+KLD 容差使用量測得到的 `eps` 與 top-1 雜訊（檔案不存在時預設為 0.002 與 0.003）。
 
 ### Suite
 
-| Suite | 階段與 context |
-|---|---|
-| `decode` | preflight、smoke、identity、apc、speed，1K 與 8K |
-| `prefill` | 再加上 quality，最長到 32K |
-| `scheduler` | preflight、smoke、identity、apc、quality、speed，1K 與 8K |
-| `memory` | preflight、smoke、identity、memory |
-| `quick` | 快速迭代用的階梯；合併前請執行 `full` |
-| `full` | 所有階段，1K、8K 與 32K |
-| `long` | 32K、64K 與 128K 的格子，回覆 2048 token：identity（含草擬開啟與關閉）、apc、speed、memory、longqa 與 conc；即使有階段失敗，每個階段仍會執行 |
-| `longtrend` | 主要長格子各跑一次，用於比較不同版本 |
-| `tiny` | 在小模型上執行所有階段，用來試跑工具本身 |
-
-像 `--suite smoke,identity,speed` 這樣的臨時階梯會保持標準的階段順序。可覆寫的選項：`--ctx`、`--reps`、`--mmlu-n`、`--mem-sizes`、`--mem-reps`、`--speed-tol` 與 `--spec-off`。
+`quick`、`decode`、`prefill`、`scheduler`、`full`、`long`、`long-gate`、`long-speed`、`tiny`、`memory`、`zh`、`console-identity`、`probe`、`quality`、`quality-think`、`kld`、`kld-ref`、`kld-decode` 與 `round_profile` 是 suite；`--suite identity,speed`（以逗號分隔的階段清單）會依標準順序執行那些階段。`yunshu-verify ab --help` 會列出它們與其階段。
 
 ### 續跑與結論
 
-每個階段在進行時就會寫下證據。只有當某個格子的工作乾淨結束，且紀錄以 `complete: true` 結尾時，證據才算數；提早結束的工作不留下證據，該階段就失敗。重新執行同一個指令即可續跑：已完成的格子會被重用（結論中會標示），失敗只會損失進行中的那個格子。在既有的 label 下更改基準、候選、環境、suite 或模型會被拒絕，請改用新的 label。
+每個階段都會邊執行邊寫下證據。只有當工作乾淨結束且紀錄完整時，單元的證據才算數；提早結束的工作不留下證據，該階段失敗。再執行同一個指令會重新連接到仍在執行的工作，並沿用已完成的輪次。若在既有標籤下改變基準、候選、環境、suite 或模型，會被拒絕，所以請換一個新標籤。
 
-`verdict.json` 包含 label、兩邊的 commit、環境、suite、模型、整體結果、失敗的階段，以及各階段的狀態、原因與數字。`verdict.md` 是給人閱讀的摘要。
+`verdict.json` 包含標籤、兩個 commit、環境、suite、模型、整體結果、失敗的階段與各階段的狀態、原因和數字。`verdict.md` 是給人看的摘要。
 
 ## 與原生 MLX 比較準確度
 
@@ -107,6 +102,18 @@ scripts/dev/yv gate              # 發版關卡，逐階段保存結果
 - 單元測試（`tests/unit`）涵蓋請求與回應的形狀，其中一個測試會把已安裝的 `openai` 與 `anthropic` SDK 型別的每個請求參數與請求模型比對，所以新的 SDK 欄位若既不支援也沒有列為忽略，CI 就會失敗。
 - 路由覆蓋測試：當應用程式註冊了某個路由，卻沒有任何檢查或經審查的豁免提到它時就會失敗。
 - 發版關卡會用官方 SDK 透過 HTTP 驅動已安裝的建置版本；見[發版關卡](/docs/developers/release-gate)。
+
+## 控制台的驗證頁面
+
+控制台的驗證頁面（`#/qa`，位於診斷之下）唯讀地讀取結果儲存，從不寫入。它需要設定 `YUNSHU_VERIFY_RESULTS` 為儲存目錄，並具有 `admin` 權限；否則頁面會說明如何設定。
+
+- **執行紀錄與所選執行**：最近的執行、判定與格子計數。選取一次執行會列出它的失敗格子與原因。
+- **A/B 比較**（層級為 `ab` 的執行）：基準與候選的提交、套件、標籤、GPU 時間與模型載入次數；每個階段中每個指標（附上脈絡長度）的成對變化與雜訊，以及依輪次列出的各臂格子。
+- **收據**：所選執行的每個格子，含判定與原因；每個格子下方是摺疊起來的原始探測摘要。
+- **趨勢**：所選指標在最近幾次執行的折線圖；上方可選序列（若指標在多個脈絡長度下量測，還可選脈絡長度）。每個點是一次執行的值，附提交與時間。
+- **覆蓋率**：每個來源種類最近的結果，以及最近幾次執行中各狀態的項目數，綠色比例以折線呈現。
+
+同樣的資料也可從引擎的 `/v1/yunshu/qa/...` 路由取得；儲存庫指南 `docs/guides/VERIFICATION.md` 列出了這些路由。
 
 ## 相關頁面
 

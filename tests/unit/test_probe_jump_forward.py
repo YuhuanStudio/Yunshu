@@ -76,23 +76,3 @@ def test_jump_probe_fails_closed(fault):
         rows[-1]["complete"] = False
     assert not validate_records(rows, 3)[0]
 
-
-def test_jump_stage_refuses_missing_cell_or_evidence(monkeypatch, tmp_path):
-    from types import SimpleNamespace
-
-    from scripts.verify import stages
-
-    monkeypatch.setattr(stages, "_finish", lambda ctx, result: result)
-    for results in ({}, {"paired": SimpleNamespace(ok=True, evidence=None)}):
-        ctx = SimpleNamespace(
-            cand=SimpleNamespace(path=tmp_path),
-            base=SimpleNamespace(path=tmp_path),
-            py="python",
-            model="model",
-            mem_gb=8,
-            suite={"reps": 3},
-            exe=SimpleNamespace(run_cells=lambda cells: results),
-        )
-        result = stages.stage_jump_forward(ctx)
-        assert not result.passed
-        assert "missing paired JSON-schema evidence" in result.reasons

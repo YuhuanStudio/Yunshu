@@ -3,14 +3,22 @@ import test from "node:test";
 import { UNSUPPORTED } from "../src/admin-models-api.ts";
 import {
   GREEN,
+  coverageStatuses,
+  getQaAb,
   getQaCells,
   getQaCoverage,
+  getQaCoverageTrend,
   getQaRuns,
+  getQaTrend,
   greenShare,
   isGreen,
+  linePath,
+  parseAb,
   parseCells,
   parseCoverage,
+  parseCoverageTrend,
   parseRuns,
+  parseTrend,
   parseTrends,
   trendDelta,
   worstStatus,
@@ -99,11 +107,17 @@ test("a 404 from an engine without the store is unsupported, not an error", asyn
       await getQaRuns(c),
       await getQaCells(c, "run/1"),
       await getQaCoverage(c),
+      await getQaAb(c, "ab/1"),
+      await getQaTrend(c, { cell: "c", metric: "m", model: "" }),
+      await getQaCoverageTrend(c),
     ])
       assert.equal(r, UNSUPPORTED);
     assert.ok(seen[0]?.includes("/v1/yunshu/qa/runs"));
     assert.ok(seen[1]?.includes("/runs/run%2F1/cells"));
     assert.ok(seen[2]?.includes("/v1/yunshu/qa/coverage"));
+    assert.ok(seen[3]?.includes("/v1/yunshu/qa/ab/ab%2F1"));
+    assert.ok(seen[4]?.includes("/v1/yunshu/qa/trend?"));
+    assert.ok(seen[5]?.includes("/v1/yunshu/qa/coverage/trend"));
   } finally {
     globalThis.fetch = real;
   }
@@ -128,4 +142,132 @@ test("trends: a series keeps its numeric points oldest first and drops an empty 
   assert.equal(trendDelta(t[0].values), 0.25);
   assert.equal(trendDelta([5]), null);
   assert.equal(trendDelta([0, 3]), null);
+});
+
+test("ab: the comparison rows keep their numbers, the arms keep their round, a malformed stage is dropped", () => {
+  const ab = parseAb(
+    {
+      run_id: "ab-1",
+      verdict: "FAIL",
+      candidate: { commit: "cand", branch: "ab:x" },
+      base: { commit: "base" },
+      label: "x",
+      suite: "quick",
+      gpu_s: 120,
+      loads: 4,
+      comparison: [
+        {
+          stage: "speed",
+          status: "FAIL",
+          reasons: ["slow", 3],
+          rows: [
+            {
+              metric: "decode_tps",
+              ctx: null,
+              delta_pct: -4,
+              noise_pct: 1,
+              n: 3,
+              unit: "%",
+            },
+            { ctx: 1 },
+          ],
+        },
+        { stage: "no-status" },
+      ],
+      arms: [
+        { cell_id: "c", arm: "base", round: 2, status: "PASS", wall_s: 1.5 },
+        { cell_id: "c", arm: "cand", round: 2 },
+      ],
+    },
+    "fallback",
+  );
+  assert.equal(ab.runId, "ab-1");
+  assert.equal(ab.base, "base");
+  assert.equal(ab.gpuS, 120);
+  assert.equal(ab.comparison.length, 1);
+  assert.deepEqual(ab.comparison[0]?.reasons, ["slow"]);
+  assert.equal(ab.comparison[0]?.rows.length, 1);
+  assert.equal(ab.comparison[0]?.rows[0]?.deltaPct, -4);
+  assert.equal(ab.arms.length, 1);
+  assert.equal(ab.arms[0]?.round, 2);
+  const bare = parseAb({}, "asked");
+  assert.equal(bare.runId, "asked");
+  assert.equal(bare.base, null);
+  assert.deepEqual(bare.comparison, []);
+});
+
+test("trend: points keep run, time and noise; the asked series names the answer", () => {
+  const t = parseTrend(
+    {
+      unit: "tok/s",
+      contexts: [32768, "x"],
+      points: [
+        {
+          run_id: "r1",
+          commit: "abc",
+          time: 5,
+          value: 10,
+          samples: 2,
+          noise: 0.5,
+          ctx: 32768,
+        },
+        { run_id: "r2", value: "no" },
+      ],
+    },
+    { cell: "c", metric: "m", model: "" },
+  );
+  assert.equal(t.cell, "c");
+  assert.equal(t.unit, "tok/s");
+  assert.deepEqual(t.contexts, [32768]);
+  assert.equal(t.points.length, 1);
+  assert.deepEqual(t.points[0], {
+    runId: "r1",
+    commit: "abc",
+    time: 5,
+    value: 10,
+    samples: 2,
+    noise: 0.5,
+    ctx: 32768,
+  });
+});
+
+test("coverage over runs: counts per run, statuses in verdict order", () => {
+  const runs = parseCoverageTrend({
+    data: [
+      { run_id: "a", commit: "c1", started: 1, counts: { FAIL: 1, PASS: 2 } },
+      { run_id: "b", counts: { NOT_RUN: 1, WEIRD: 1, "N/A": 1 } },
+      { counts: {} },
+    ],
+  });
+  assert.deepEqual(
+    runs.map((r) => r.runId),
+    ["a", "b"],
+  );
+  assert.equal(runs[0]?.items, 3);
+  assert.deepEqual(coverageStatuses(runs), [
+    "PASS",
+    "N/A",
+    "FAIL",
+    "NOT_RUN",
+    "WEIRD",
+  ]);
+  assert.deepEqual(parseCoverageTrend(null), []);
+});
+
+test("line geometry: x spans the box, a higher value is higher up, a flat series sits mid-height", () => {
+  const g = linePath([1, 3, 2], 100, 50, 0);
+  assert.deepEqual(
+    g.xy.map(([x]) => x),
+    [0, 50, 100],
+  );
+  assert.ok(g.xy[1]![1] < g.xy[2]![1] && g.xy[2]![1] < g.xy[0]![1]);
+  assert.equal(g.min, 1);
+  assert.equal(g.max, 3);
+  assert.ok(g.d.startsWith("M0.0 50.0 L50.0 0.0"));
+  assert.deepEqual(
+    linePath([4, 4], 100, 50, 0).xy.map(([, y]) => y),
+    [25, 25],
+  );
+  assert.deepEqual(linePath([7], 100, 50).xy, [[50, 25]]);
+  assert.equal(linePath([], 100, 50).d, "");
 });

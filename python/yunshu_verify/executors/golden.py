@@ -22,7 +22,7 @@ with this module's ``_compare_*`` functions.
     kind = "golden"
     mode = "digest"
     max_tokens = 48
-    prompt = [{name = "short", text = "..."}, {name = "facts", facts = 120}]
+    prompt = [{name = "short", text = "..."}, {name = "facts", facts = 120, followup = "Now ask me one more question."}]
 
     [cell.logprob_drift]
     kind = "golden"
@@ -103,7 +103,7 @@ def spec_hash(cell: Cell) -> str:
             cell.params["mode"],
             cell.params.get("k"),
             cell.params.get("max_tokens"),
-            [(i["name"], text_of(i)) for i in cell.params[key]],
+            [(i["name"], text_of(i), *([i["followup"]] if i.get("followup") else [])) for i in cell.params[key]],
         ]
     )
     return hashlib.sha256(blob.encode()).hexdigest()[:16]
@@ -159,37 +159,35 @@ def _score(ctx: Ctx, text: str, k: int) -> list[dict]:
     ]
 
 
+def _record(g) -> dict:
+    return {"digest": digest(g.tokens), "n": len(g.tokens), "prompt_tokens": int(g.usage.get("prompt_tokens") or 0), "tokens": g.tokens, "logprobs": g.logprobs, "spec": g.spec}  # spec: x_yunshu speculation counters (ab gspec stages)
+
+
 def _digest_one(ctx: Ctx, it: dict, p: dict, extra: dict) -> dict:
-    g = w.chat(
-        ctx,
-        {
-            "messages": w.messages(text_of(it)),
-            "max_tokens": int(p.get("max_tokens", 48)),
-            "logprobs": True,
-            "top_logprobs": 0,
-            **extra,
-        },
-    )
-    return {
-        "digest": digest(g.tokens),
-        "n": len(g.tokens),
-        "prompt_tokens": int(g.usage.get("prompt_tokens") or 0),
-        "tokens": g.tokens,
-        "logprobs": g.logprobs,
-        "spec": g.spec,  # x_yunshu speculation counters of this response (ab gspec stages)
-    }
+    """The record of one prompt, plus its ``@turn2`` record when the item has a followup."""
+    msgs = w.messages(text_of(it))
+    body = {"max_tokens": int(p.get("max_tokens", 48)), "logprobs": True, "top_logprobs": 0, **extra}
+    g = w.chat(ctx, {"messages": msgs, **body})
+    out = {it["name"]: _record(g)}
+    if it.get("followup"):  # the next turn: the reply and a new question (it resumes the cache the reply left)
+        msgs2 = [*msgs, {"role": "assistant", "content": g.content}, {"role": "user", "content": it["followup"]}]
+        out[it["name"] + "@turn2"] = _record(w.chat(ctx, {"messages": msgs2, **body}))
+    return out
 
 
 def _capture(cell: Cell, ctx: Ctx) -> dict:
     p = cell.params
     extra = w.thinking_off(w.card(ctx))
     if p["mode"] == "digest":
-        out = {it["name"]: _digest_one(ctx, it, p, extra) for it in p["prompt"]}
+        out: dict = {}
+        for it in p["prompt"]:
+            out.update(_digest_one(ctx, it, p, extra))
         if p.get("concurrent"):  # every prompt at once: each answer must equal its solo answer above
             with cf.ThreadPoolExecutor(max_workers=len(p["prompt"])) as pool:
                 both = list(
                     pool.map(lambda it: _digest_one(ctx, it, p, extra), p["prompt"])
                 )
+            both = [g[it["name"]] for it, g in zip(p["prompt"], both, strict=True)]
             for it, g in zip(p["prompt"], both, strict=True):
                 out[it["name"]]["spec"] = w.spec_sum(out[it["name"]]["spec"], g["spec"])
             bad = [

@@ -165,3 +165,27 @@ def test_rows_store_is_built_once_under_the_rows_dir(pack, monkeypatch, tmp_path
     assert ple_ssd.rows_manifest_for(path) == first
     assert calls == ["ple-q4.rows"]  # the second call reuses the store
     assert not list((rows_dir / key).glob("*.partial.json"))
+
+
+def test_explicit_auto_storage_reads_the_table_from_the_files(
+    pack, no_build, monkeypatch
+):
+    monkeypatch.setenv("YUNSHU_PLE_STORAGE", "auto")
+    path, config = pack
+    assert ple_ssd.external_ple(config, path) is True
+    assert config["text_config"]["ple_storage"]["manifest"].endswith("ple-store.json")
+    assert no_build == [path]
+    monkeypatch.setenv("YUNSHU_PLE_STORAGE", "memory")  # control: the value matters
+    assert ple_ssd.external_ple(config, path) is False
+
+
+def test_default_rows_dir_is_under_the_yunshu_home(pack, monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("YUNSHU_PLE_ROWS_DIR", raising=False)
+    path, _ = pack
+    key = ple_ssd._cache_key(path, path / "model.safetensors.index.json")
+    assert ple_ssd.rows_dir_for(path) == (
+        tmp_path / "home" / ".yunshu" / "cache" / "ple" / key
+    )
+    monkeypatch.setenv("YUNSHU_PLE_ROWS_DIR", str(tmp_path / "elsewhere"))  # control
+    assert ple_ssd.rows_dir_for(path) == tmp_path / "elsewhere" / key

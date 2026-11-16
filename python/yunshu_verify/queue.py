@@ -1,7 +1,7 @@
 """Model sessions through the GPU queue: one gpuq job per session, every cell of that model inside it.
 
 ``submit`` builds the session command (``yunshu-verify session --events FILE``), queues it with the queue's own client
-(``scripts/verify/core.Gpuq``, the one the old harness uses), waits for it and ingests the events it wrote. The
+(``yunshu_verify.gpuq.Gpuq``), waits for it and ingests the events it wrote. The
 fail-closed rules are the old harness's, applied to the whole session:
 
 * a job that ended without the closing ``complete`` record (killed, timed out, preempted, crashed) is resubmitted once
@@ -31,7 +31,7 @@ from .spec import Cell
 from .target import load_timeout
 
 TIER_CAP_GPU_MIN = {
-    "quick": 12,
+    "quick": 20,  # a multi-group model (27B: 5 restart-class groups, one load each) ran 7 min uncontended; 12 min timed out under load
     "merge": 45,
     "release": 150,
     "nightly": 120,
@@ -68,10 +68,8 @@ def snapshot_tree(log: Callable[[str], None] = print) -> Path:
 
 
 def gpuq_client():
-    """The queue client of the old harness (Python 3.9 module, reused rather than copied)."""
-    if str(REPO_ROOT) not in sys.path:
-        sys.path.insert(0, str(REPO_ROOT))
-    from scripts.verify.core import Gpuq
+    """The queue client (``yunshu_verify.gpuq``)."""
+    from .gpuq import Gpuq
 
     return Gpuq()
 
@@ -133,6 +131,20 @@ def read_events(path: Path) -> list[dict]:
     return out
 
 
+def read_events_any(path: Path) -> list[dict]:
+    """The JSON rows of a job's output file (rows without a ``t`` key too: a capture job's own records)."""
+    out = []
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict):
+                out.append(row)
+    return out
+
+
 def complete(events: list[dict]) -> bool:
     return any(e.get("t") == "complete" and e.get("complete") is True for e in events)
 
@@ -158,12 +170,22 @@ def _load_estimate(entry: dict, models_dir: str | None) -> float:
         return 120.0
 
 
-def mem_gb(entry: dict, models_dir: str | None) -> float:
+LONG_HEADROOM_GB = 24.0  # KV cache and prefill workspace of a 128K context on top of the weights, when the catalog has no measurement
+
+
+def mem_gb(entry: dict, models_dir: str | None, long: bool = False) -> float:
+    """The gpuq memory reservation of a session: the catalog's measured ``mem_gb``, else weights x 1.2 + 8 GiB. A long-context session
+    (``long``: 32K-128K rungs) reserves the catalog's measured ``mem_gb_long`` (the peak at 128K), else the plain reservation plus
+    ``LONG_HEADROOM_GB``: a 0.8B model measured 30.7 GB at 128K against a 10 GB reservation."""
+    if long and entry.get("mem_gb_long"):
+        return float(entry["mem_gb_long"])
     if entry.get("mem_gb"):
-        return float(entry["mem_gb"])
-    d = resolve_model_dir(entry, model_dirs(models_dir))
-    gib = sum(f.stat().st_size for f in d.glob("*.safetensors")) / 2**30
-    return float(math.ceil(gib * 1.2 + 8))
+        base = float(entry["mem_gb"])
+    else:
+        d = resolve_model_dir(entry, model_dirs(models_dir))
+        gib = sum(f.stat().st_size for f in d.glob("*.safetensors")) / 2**30
+        base = float(math.ceil(gib * 1.2 + 8))
+    return base + LONG_HEADROOM_GB if long else base
 
 
 def submit_session(
@@ -185,17 +207,15 @@ def submit_session(
     """Queue, wait and ingest one model's session. Returns (cell statuses, gpu seconds of all attempts)."""
     gq = gq or gpuq_client()
     groups = group_by_env(plan.run)
+    env = next(iter(groups), ())  # one job runs every restart-class group one after another (`session.run_model`): one load per group
     if len(groups) > 1:
-        raise RuntimeError(
-            f"{entry['id']}: cells need {len(groups)} restart-class setting groups; one gpuq job runs one"
-        )
-    env = next(iter(groups), ())
+        env = tuple(sorted(groups))
     sid = f"{run_id}/{entry['id']}/{cfg_hash(env)}"
     events_file = spool / f"{run_id}.{entry['id']}.events.jsonl"
     events_file.parent.mkdir(parents=True, exist_ok=True)
     events_file.touch()  # gpuq's preflight wants every path of the command to exist
     load_s = _load_estimate(entry, models_dir)
-    est = estimate_s(plan.run, load_s)
+    est = estimate_s(plan.run, load_s * max(1, len(groups)))
     cap = TIER_CAP_GPU_MIN.get(tier or "merge", 45)
     timeout_min = min(float(cap), max(5.0, math.ceil((est * DRIFT + load_s) / 60)))
     gpu_s = wall0 = 0.0
@@ -261,13 +281,15 @@ def submit_session(
         ),
         None,
     )
-    inner = next(
-        (e.get("status") for e in reversed(evs) if e.get("t") == "session"), None
-    )
+    last_status: dict[str, str] = {}
+    for e in evs:
+        if e.get("t") == "session":
+            last_status[e.get("session_id", "")] = e.get("status")
+    inner = "done" if last_status and all(v == "done" for v in last_status.values()) else None
     done = (
         done and inner == "done"
     )  # the job reached its end, but did the server come up and finish its cells?
-    emit({"t": "session", "session_id": sid, "run_id": run_id, "model": entry["id"], "cfg_hash": cfg_hash(env), "loads": attempts,
+    emit({"t": "session", "session_id": sid, "run_id": run_id, "model": entry["id"], "cfg_hash": cfg_hash(env), "loads": attempts * max(1, len(groups)),
           "reloads": 0, "load_s": load_real, "gpu_s": round(gpu_s, 1), "status": "done" if done else "INFRA"})  # fmt: skip
     emit(
         {

@@ -7,7 +7,7 @@ This page is for maintainers. It covers what a new user meets before the first t
 
 ## What it does
 
-The readiness checklist is a capability inventory, not a test result. It states what exists. What proves a given commit is the release gate (`scripts/dev/yv gate`), and what proves the packaging is `scripts/dev/ci-local`. Engine speed and accuracy are tracked separately in [Benchmarks](/docs/guides/benchmarks) and [Accuracy alignment](/docs/developers/accuracy).
+The readiness checklist is a capability inventory, not a test result. It states what exists. What proves a given commit is the release gate (`scripts/dev/yunshu-verify gate`), and what proves the packaging is `scripts/dev/ci-local`. Engine speed and accuracy are tracked separately in [Benchmarks](/docs/guides/benchmarks) and [Accuracy alignment](/docs/developers/accuracy).
 
 | Area | Where the evidence comes from |
 |---|---|
@@ -20,7 +20,7 @@ The readiness checklist is a capability inventory, not a test result. It states 
 | Real launchd service | Gate stage `service` (off by default) |
 | Package build, lint, types, unit tests, clean install | `scripts/dev/ci-local`, then the release workflow |
 | Claude Code, Codex, opencode behavior | `scripts/dev/agentcompat`, see [Agent compatibility](/docs/developers/agent-compat) |
-| M3 portability | `scripts/dev/m3sweep` |
+| M3 portability | `scripts/dev/yunshu-verify m3sweep` |
 
 ## Why (design decision)
 
@@ -61,13 +61,13 @@ Between releases `main` carries the next version as a PEP 440 development versio
 
 ```bash
 nice -n 15 scripts/dev/ci-local main
-scripts/dev/yv gate --priority -1 --stages install,serve-27b,families,agent-sessions
+scripts/dev/yunshu-verify gate --priority -1 --stages install,serve-27b,families,agent-sessions
 # final release: CI, gate, M3 sweep, agent compatibility and agentbench together
 scripts/dev/release_check main --label-prefix <prefix>
 scripts/dev/release_check main --dry-run     # preview only: no CI, no GPU jobs
 ```
 
-`release_check` keeps SHA-keyed evidence under `/Volumes/P5Plus/yunshu-build/release-check/`, pins a clean tree and prints the agentbench collect command. CI, the gate, the M3 sweep and agent compatibility block the release; agentbench runs at priority -3 and is informational, but its result must still be collected and recorded. Never run `gate.sh` directly: `yv gate` submits through the GPU queue and preserves successful stage evidence, so a rerun skips what already passed. Read every completed job's exit status and final evidence record.
+`release_check` keeps SHA-keyed evidence under `/Volumes/P5Plus/yunshu-build/release-check/`, pins a clean tree and prints the agentbench collect command. CI, the gate, the M3 sweep and agent compatibility block the release; agentbench runs at priority -3 and is informational, but its result must still be collected and recorded. Never run `gate.sh` directly: `yunshu-verify gate` submits through the GPU queue and preserves successful stage evidence, so a rerun skips what already passed. Read every completed job's exit status and final evidence record.
 
 </Step>
 <Step>
@@ -97,8 +97,8 @@ Then start the next cycle from current upstream: `uv lock --upgrade` followed by
 
 | Option | Default | Effect |
 |---|---|---|
-| `yv gate --stages` | all stages | Run selected gate stages; `--fresh` reruns everything |
-| `yv gate --priority` | per command | GPU queue priority of the gate jobs |
+| `yunshu-verify gate --stages` | all stages | Run selected gate stages; `--fresh` reruns everything |
+| `yunshu-verify gate --priority` | per command | GPU queue priority of the gate jobs |
 | `release_check --label-prefix` | `releng015-release` | Labels the submitted jobs |
 | `release_check --dry-run` | off | Preview without CI or GPU jobs |
 
@@ -107,7 +107,7 @@ Then start the next cycle from current upstream: `uv lock --upgrade` followed by
 - CI on push runs lint and build on Linux; the macOS unit tests run on release or on a manual run, so the checklist does not claim a fresh CI run.
 - A curated model picker by available RAM does not exist yet; users need to know a repository id.
 - Cline, Continue and Open WebUI are configuration guidance, not tested every release.
-- A CPU-only documentation candidate can use `yv ab --suite preflight`; it does not certify engine output or performance.
+- A CPU-only documentation candidate can use `scripts/dev/yunshu-verify preflight --base <parent> --cand <commit>`; it does not certify engine output or performance.
 
 ## How to verify
 

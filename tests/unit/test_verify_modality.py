@@ -210,7 +210,7 @@ def test_nightly_plan_skips_models_over_the_budget(capsys):
 
     from yunshu_verify import cli
 
-    ns = argparse.Namespace(budget_min=40.0, priority=-1, dry_run=True, models_dir=None, results=None)
+    ns = argparse.Namespace(budget_min=50.0, priority=-1, dry_run=True, models_dir=None, results=None, day="all", report=False)
     assert cli.cmd_nightly(ns) == 0
     out = capsys.readouterr().out
     assert "-> run" in out and "skipped (budget)" in out

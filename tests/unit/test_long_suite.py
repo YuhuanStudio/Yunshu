@@ -1,4 +1,4 @@
-"""The `long` yv suite: decode length fail-closed, needle retrieval, split cells, long stages."""
+"""The long-context measurements (tfbench decode length, needle retrieval) and the long verdict rules."""
 
 from __future__ import annotations
 
@@ -9,11 +9,9 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "scripts"))
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(REPO / "python"))
 
-from test_yv_verify import go, verdict_of, world  # noqa: E402,F401
-from verify import analyze, stages, suites  # noqa: E402
+from yunshu_verify import ab  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -126,74 +124,6 @@ def test_part_needle_scores_answers(tfb, monkeypatch, tmp_path):
     assert len(recs) == 10 and sum(r["correct"] for r in recs) == 7
 
 
-def _needle_rows(ctx, bad=0):
-    return [
-        {"part": "needle", "ctx": ctx, "item": i, "correct": i >= bad}
-        for i in range(10)
-    ]
-
-
-def test_needle_compare_plus_minus_one_and_missing():
-    ok = analyze.needle_compare(_needle_rows(32768), _needle_rows(32768, bad=1))
-    assert ok["ok"] and ok["net"] == -1
-    bad = analyze.needle_compare(_needle_rows(32768), _needle_rows(32768, bad=2))
-    assert not bad["ok"]
-    cut = analyze.needle_compare(_needle_rows(32768), _needle_rows(32768)[:9])
-    assert not cut["ok"] and cut["missing"]
-    assert not analyze.needle_compare([], [])["ok"]
-
-
-def test_long_suite_shape():
-    cfg = suites.parse_suite("long")
-    assert cfg["ctx"] == [32768, 65536, 131072]
-    assert cfg["mem_sizes"] == [32768, 131072]
-    assert cfg["decode_tokens"] == 2048 and cfg["spec_off"] is True
-    for st in ("identity", "apc", "speed", "memory", "longqa", "conc"):
-        assert st in cfg["stages"]
-
-
-@pytest.fixture
-def long_world(world):  # noqa: F811
-    pr = world.tmp / "prompts"
-    for k in ("prose", "code"):
-        for c in (32768, 65536, 131072):
-            (pr / f"{k}-{c}.txt").write_text("x")
-    return world
-
-
-def long_go(w, **kw):
-    kw.setdefault("suite", "long")
-    kw.setdefault("reps", 2)
-    return go(w, **kw)
-
-
-def test_long_suite_end_to_end_with_split_cells(long_world, monkeypatch):
-    monkeypatch.setattr(stages, "_decode_est_min", lambda *a, **k: 5.0)
-    assert long_go(long_world, spec_off=True) == 0
-    v, rd = verdict_of(long_world)
-    assert [s["status"] for s in v["stages"]][1:] == ["PASS"] * 6
-    jobs = (long_world.tmp / "jobs").glob("*.json")
-    labels = " ".join(p.read_text() for p in jobs)
-    assert "c131072prose" in labels and "c32768code" in labels
-    by = {s["name"]: s for s in v["stages"]}
-    assert by["longqa"]["numbers"]["items"] == 30
-    assert len(by["conc"]["numbers"]["trials"]["cand"]) == 3
-
-
-def test_long_suite_keeps_going_and_flags_retrieval_loss(long_world, monkeypatch):
-    monkeypatch.setattr(stages, "_decode_est_min", lambda *a, **k: 5.0)
-    assert long_go(long_world, cand_env=["FAKE_NEEDLE_BAD=3", "FAKE_SLOW=1"]) == 1
-    v, _ = verdict_of(long_world)
-    by = {s["name"]: s for s in v["stages"]}
-    assert (
-        by["speed"]["status"] == "FAIL"
-    )  # a failed stage does not hide the later ones
-    assert (
-        by["longqa"]["status"] == "FAIL" and "retrieval" in by["longqa"]["reasons"][0]
-    )
-    assert by["conc"]["status"] == "FAIL"
-
-
 def test_send_prints_progress_and_reads_with_a_timeout(tfb, monkeypatch, capsys):
     import json
 
@@ -227,10 +157,16 @@ def test_send_prints_progress_and_reads_with_a_timeout(tfb, monkeypatch, capsys)
     assert seen["timeout"] <= 600  # a silent stream fails within minutes, with evidence
 
 
-def test_needle_slices_fit_the_queue_limit():
-    sl = stages.needle_slices([32768, 65536, 131072])
-    assert all(t <= 20 for *_x, t in sl)
-    for c in (32768, 65536, 131072):
-        items = [i for cc, lo, hi, _t in sl if cc == c for i in range(lo, hi)]
-        assert items == list(range(10))  # every item covered exactly once
-    assert len([s for s in sl if s[0] == 131072]) >= 4  # 216 s cold prefill each
+def _needle(ctx, bad=0):
+    """{ctx: {item: correct}} for the ten needle items; the first ``bad`` are wrong."""
+    return {ctx: {i: i >= bad for i in range(10)}}
+
+
+def test_needle_compare_plus_minus_one_and_missing():
+    ok = ab.needle_compare(_needle(32768), _needle(32768, bad=1))
+    assert ok["ok"] and ok["net"] == -1
+    bad = ab.needle_compare(_needle(32768), _needle(32768, bad=2))
+    assert not bad["ok"]
+    cut = ab.needle_compare(_needle(32768), {32768: {i: True for i in range(9)}})
+    assert not cut["ok"] and cut["missing"]
+    assert not ab.needle_compare({}, {})["ok"]

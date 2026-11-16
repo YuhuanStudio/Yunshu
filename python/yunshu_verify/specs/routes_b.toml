@@ -1,0 +1,83 @@
+# Migrated from scripts/research/route_checks*.py (VERIFY2 routes-b): the batch and eval runs that poll to a terminal state,
+# the embedding dimensions and batch order, and the image routes a chat model refuses. The server cells need a served model
+# (`yunshu-verify run --model ID`); tests/unit/test_verify_wire_cells.py answers the ones a scripted engine can answer.
+
+[cell.message_batches_poll_results]
+covers = [
+  "route:POST /v1/messages/batches", "route:GET /v1/messages/batches", "route:GET /v1/messages/batches/{batch_id}",
+  "route:GET /v1/messages/batches/{batch_id}/results", "route:POST /v1/messages/batches/{batch_id}/cancel",
+  "route:DELETE /v1/messages/batches/{batch_id}",
+]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]  # not nightly: long polled lifecycles would push the 27B nightly estimate over its budget
+est_s = 60
+step = [
+  {method = "POST", path = "/v1/messages/batches", headers = {anthropic-version = "2023-06-01"}, json = {requests = [{custom_id = "m-0", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 0."}]}}, {custom_id = "m-1", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 1."}]}}]}, expect = [{status = 200}, {json = "id", nonempty = true}, {json = "processing_status", in = ["in_progress", "ended"]}], save = {bid = "id"}},
+  {method = "GET", path = "/v1/messages/batches", headers = {anthropic-version = "2023-06-01"}, expect = [{status = 200}, {json = "data.*.id", contains = "${bid}"}]},
+  {method = "GET", path = "/v1/messages/batches/${bid}", headers = {anthropic-version = "2023-06-01"}, poll = {until = ["ended"], field = "processing_status", every = 1, within = 600}, expect = [{status = 200}, {json = "processing_status", eq = "ended"}, {json = "request_counts.succeeded", eq = 2}, {json = "request_counts.errored", eq = 0}]},
+  {method = "GET", path = "/v1/messages/batches/${bid}/results", headers = {anthropic-version = "2023-06-01"}, expect = [{status = 200}, {text = true, contains = "m-0"}, {text = true, contains = "m-1"}, {text = true, contains = "succeeded"}, {text = true, not_contains = "errored"}]},
+  {method = "POST", path = "/v1/messages/batches", headers = {anthropic-version = "2023-06-01"}, json = {requests = [{custom_id = "m-0", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 0."}]}}, {custom_id = "m-1", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 1."}]}}, {custom_id = "m-2", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 2."}]}}, {custom_id = "m-3", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 3."}]}}, {custom_id = "m-4", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 4."}]}}, {custom_id = "m-5", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 5."}]}}, {custom_id = "m-6", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 6."}]}}, {custom_id = "m-7", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 7."}]}}, {custom_id = "m-8", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 8."}]}}, {custom_id = "m-9", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 9."}]}}, {custom_id = "m-10", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 10."}]}}, {custom_id = "m-11", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 11."}]}}, {custom_id = "m-12", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 12."}]}}, {custom_id = "m-13", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 13."}]}}, {custom_id = "m-14", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 14."}]}}, {custom_id = "m-15", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 15."}]}}, {custom_id = "m-16", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 16."}]}}, {custom_id = "m-17", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 17."}]}}, {custom_id = "m-18", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 18."}]}}, {custom_id = "m-19", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 19."}]}}, {custom_id = "m-20", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 20."}]}}, {custom_id = "m-21", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 21."}]}}, {custom_id = "m-22", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 22."}]}}, {custom_id = "m-23", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 23."}]}}]}, expect = [{status = 200}, {json = "id", nonempty = true}], save = {b2 = "id"}},
+  {method = "POST", path = "/v1/messages/batches/${b2}/cancel", headers = {anthropic-version = "2023-06-01"}, json = {}, expect = [{status = 200}, {json = "processing_status", in = ["canceling", "ended"]}]},
+  {method = "GET", path = "/v1/messages/batches/${b2}", headers = {anthropic-version = "2023-06-01"}, poll = {until = ["ended"], field = "processing_status", every = 1, within = 240}, expect = [{status = 200}, {json = "processing_status", eq = "ended"}, {json = "cancel_initiated_at", nonempty = true}]},
+  {method = "DELETE", path = "/v1/messages/batches/${bid}", headers = {anthropic-version = "2023-06-01"}, expect = [{status = 200}, {json = "id", eq = "${bid}"}, {json = "type", eq = "message_batch_deleted"}]},
+  {method = "DELETE", path = "/v1/messages/batches/${b2}", headers = {anthropic-version = "2023-06-01"}, expect = [{status = 200}, {json = "type", eq = "message_batch_deleted"}]},
+  {method = "GET", path = "/v1/messages/batches/${bid}", headers = {anthropic-version = "2023-06-01"}, expect = [{status = 404}, {json = "type", eq = "error"}]},
+]
+
+[cell.evals_run_poll]
+covers = [
+  "route:POST /v1/evals", "route:GET /v1/evals/{eval_id}", "route:DELETE /v1/evals/{eval_id}",
+  "route:POST /v1/evals/{eval_id}/runs", "route:GET /v1/evals/{eval_id}/runs", "route:GET /v1/evals/{eval_id}/runs/{run_id}",
+  "route:POST /v1/evals/{eval_id}/runs/{run_id}/cancel", "route:DELETE /v1/evals/{eval_id}/runs/{run_id}",
+  "route:GET /v1/evals/{eval_id}/runs/{run_id}/output_items", "route:GET /v1/evals/{eval_id}/runs/{run_id}/output_items/{output_item_id}",
+]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]  # not nightly: long polled lifecycles would push the 27B nightly estimate over its budget
+est_s = 60
+step = [
+  {method = "POST", path = "/v1/evals", json = {name = "route smoke", data_source_config = {type = "custom", item_schema = {type = "object"}}, testing_criteria = [{type = "string_check", name = "string", input = "{{sample.output_text}}", reference = "hello", operation = "ne"}, {type = "text_similarity", name = "lexical", input = "{{item.answer}}", reference = "hello", evaluation_metric = "rouge_l", pass_threshold = 1}, {type = "score_model", name = "score", model = "${model}", input = [{role = "user", content = "Assign score 1. Return only JSON with score."}], range = [0, 1], pass_threshold = 0}, {type = "label_model", name = "label", model = "${model}", input = [{role = "user", content = "Assign label good. Return only JSON with label."}], labels = ["good", "bad"], passing_labels = ["good", "bad"]}]}, expect = [{status = 200}, {json = "id", nonempty = true}], save = {eid = "id"}},
+  {method = "POST", path = "/v1/evals/${eid}/runs", json = {data_source = {type = "completions", model = "${model}", input_messages = {type = "template", template = [{role = "user", content = "Reply with one word: hi"}]}, sampling_params = {max_completion_tokens = 32, temperature = 0}, source = {type = "file_content", content = [{item = {answer = "hello"}}]}}}, expect = [{status = 200}, {json = "id", nonempty = true}], save = {rid = "id"}},
+  {method = "GET", path = "/v1/evals/${eid}/runs/${rid}", poll = {until = ["completed", "failed", "canceled"], field = "status", every = 1, within = 180}, expect = [{status = 200}, {json = "status", eq = "completed"}, {json = "result_counts.total", eq = 1}, {json = "result_counts.errored", eq = 0}, {json = "per_model_usage.0.invocation_count", eq = 3}]},
+  {method = "GET", path = "/v1/evals/${eid}/runs", expect = [{status = 200}, {json = "data.*.id", contains = "${rid}"}]},
+  {method = "GET", path = "/v1/evals/${eid}/runs/${rid}/output_items", expect = [{status = 200}, {json = "data", len_eq = 1}, {json = "data.0.results", len_eq = 4}], save = {oid = "data.0.id"}},
+  {method = "GET", path = "/v1/evals/${eid}/runs/${rid}/output_items/${oid}", expect = [{status = 200}, {json = "sample.usage.completion_tokens", gt = 0}]},
+  {method = "POST", path = "/v1/evals/${eid}/runs", json = {data_source = {type = "completions", model = "${model}", input_messages = {type = "template", template = [{role = "user", content = "Reply with one word: hi"}]}, sampling_params = {max_completion_tokens = 32, temperature = 0}, source = {type = "file_content", content = [{item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}, {item = {answer = "hello"}}]}}}, expect = [{status = 200}, {json = "id", nonempty = true}], save = {cid = "id"}},
+  {method = "POST", path = "/v1/evals/${eid}/runs/${cid}/cancel", json = {}, expect = [{status = 200}, {json = "status", eq = "canceled"}]},
+  {method = "DELETE", path = "/v1/evals/${eid}/runs/${cid}", expect = [{status = 200}, {json = "deleted", eq = true}]},
+  {method = "DELETE", path = "/v1/evals/${eid}", expect = [{status = 200}, {json = "deleted", eq = true}]},
+]
+
+# embed_served, the dimensions and batch-order half: the default dimension is at least 256, dimensions=256 is honoured, and a
+# batch answers in input order. The reference-embedder cosine, unit length and cross-request comparisons are not here.
+[cell.embeddings_dimensions_and_batch_order]
+covers = ["route:POST /v1/embeddings"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["embedding"]
+est_s = 10
+step = [
+  {method = "POST", path = "/v1/embeddings", timeout = 600, json = {model = "${model}", input = "A cat sat on the warm windowsill."}, expect = [{status = 200}, {json = "data.0.embedding", len_gte = 256}]},
+  {method = "POST", path = "/v1/embeddings", timeout = 600, json = {model = "${model}", input = "A cat sat on the warm windowsill.", dimensions = 256}, expect = [{status = 200}, {json = "data.0.embedding", len_eq = 256}]},
+  {method = "POST", path = "/v1/embeddings", timeout = 600, json = {model = "${model}", input = ["A cat sat on the warm windowsill.", "A small kitten rests on the sunny window ledge.", "Quarterly earnings beat expectations as the stock market rallied."]}, expect = [{status = 200}, {json = "data", len_eq = 3}, {json = "data.0.index", eq = 0}, {json = "data.1.index", eq = 1}, {json = "data.2.index", eq = 2}]},
+]
+
+# images_absent, the variations and edits half: a chat model refuses both routes in the image-generation error shape.
+# The request is well formed except for the file's bytes (text-only multipart); the OCR branch and binary uploads are not here.
+[cell.image_variations_edits_refused_by_chat_models]
+covers = ["route:POST /v1/images/variations", "route:POST /v1/images/edits"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat", "!image"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/images/variations", timeout = 120, data = {model = "${model}"}, files = {image = {filename = "a.png", content = "not a png", type = "image/png"}}, expect = [{status = 404}, {json = "error.message", contains = "cannot generate or edit images"}, {json = "error.type", nonempty = true}]},
+  {method = "POST", path = "/v1/images/edits", timeout = 120, data = {model = "${model}", prompt = "make it blue"}, files = {image = {filename = "a.png", content = "not a png", type = "image/png"}}, expect = [{status = 404}, {json = "error.message", contains = "cannot generate or edit images"}]},
+]

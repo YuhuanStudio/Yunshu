@@ -357,8 +357,8 @@ without requiring a sibling checkout or an npm release; provenance and checksum 
 recorded in `frontend/vendor/README.md`. No release version was changed.
 
 Browser/API fixture checks validate the UI without model inference. Model-backed
-acceptance checks on a shared machine belong in `gpuq` / `yv`; see
-[verification](guides/VERIFY.md).
+acceptance checks on a shared machine belong in `gpuq` / `yunshu-verify`; see
+[verification](guides/VERIFICATION.md).
 
 ## Screenshot provenance
 

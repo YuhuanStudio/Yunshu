@@ -3,8 +3,8 @@
 > The full comparison is the fair, pinned, cross-engine benchmark behind every public performance table. It runs
 > the same cells on every engine, from one frozen harness commit, with every version pinned and every number
 > checked by an audit. This page is the procedure: what it measures, what to check before a run, what the driver
-> does on its own, and how to audit, re-run and publish. Companion to [VERIFY.md](VERIFY.md) (the per-change
-> `yv` verdicts); a full comparison is the cross-engine view, `yv` is the change-versus-main view.
+> does on its own, and how to audit, re-run and publish. Companion to [VERIFICATION.md](VERIFICATION.md) (the per-change
+> `yunshu-verify ab` verdicts); a full comparison is the cross-engine view, `yunshu-verify ab` is the change-versus-base view.
 
 Entry point: `scripts/research/fullcmp_run.py`. Modules: `scripts/research/fullcmp_*.py`. Report and wandb:
 `scripts/dev/fullcmp_report.py`, `scripts/dev/fullcmp_wandb.py`. Private data (census, manifests, raw results,

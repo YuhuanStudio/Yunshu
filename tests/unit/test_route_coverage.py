@@ -1,7 +1,7 @@
 """Route coverage gate: every route the gateway registers has a real-server check or a reasoned
 exemption (scripts/research/route_checks.py). Adding a route without one fails here.
 
-The checks themselves run against real servers (`scripts/dev/m3sweep --only routes`); this file
+The checks themselves run against real servers (`yunshu-verify m3sweep --only routes`); this file
 only guards the registry, so it needs no model.
 """
 

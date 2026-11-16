@@ -94,7 +94,7 @@ python scripts/research/accuracy/greedy_div.py compare
 python scripts/research/accuracy/paired_eval.py report --bench B --ref ref --cand default
 ```
 
-GPU 任务通过 `scripts/dev/gpuq` 运行。每次修改 kernel、缓存布局或调度器，都要在 Qwen3.8-27B 上跑层级 1 与层级 2，任一条件失败就阻止合并；基准文件每个检查点与语料版本只保存一次，所以一次检查只需付出候选那一侧的成本。层级 3 在每次发布前以及任何有损选项变更后运行。`yv` 工具的 `quality` 阶段是层级 3 的低成本版本，每次变更都可以跑；见[验证](/docs/developers/verification)。
+GPU 任务通过 `scripts/dev/gpuq` 运行。每次修改 kernel、缓存布局或调度器，都要在 Qwen3.8-27B 上跑层级 1 与层级 2，任一条件失败就阻止合并；基准文件每个检查点与语料版本只保存一次，所以一次检查只需付出候选那一侧的成本。层级 3 在每次发布前以及任何有损选项变更后运行。`yunshu-verify ab` 工具的 `quality` 阶段是层级 3 的低成本版本，每次变更都可以跑；见[验证](/docs/developers/verification)。
 
 ## 相关页面
 

@@ -451,37 +451,6 @@ def test_respfeat_probe_dry_run_and_fail_closed(tmp_path):
     assert not probe.judge({"complete": True, "pass": True, "checks": checks})[0]
 
 
-def test_respfeat_yv_stage_is_one_pinned_short_cell(tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
-    from scripts.verify import stages
-
-    cells = []
-
-    class Executor:
-        def run_cells(self, selected):
-            cells.extend(selected)
-            return {
-                selected[0].key: SimpleNamespace(
-                    ok=False, reason="fixture", evidence=None, job="fixture-job"
-                )
-            }
-
-    root = __import__("pathlib").Path(__file__).resolve().parents[2]
-    monkeypatch.setattr(stages, "_finish", lambda ctx, result: result)
-    ctx = SimpleNamespace(
-        cand=SimpleNamespace(path=root, key="candidate-sha"),
-        model="/fake/tiny",
-        py="python",
-        cand_env={},
-        exe=Executor(),
-    )
-    result = stages.stage_respfeat(ctx)
-    assert not result.passed and len(cells) == 1
-    assert cells[0].timeout_min == 10 and cells[0].device == "m5" and not cells[0].quiet
-    assert "--tree-sha" in cells[0].argv and cells[0].retries == 0
-
-
 def test_qwen_clone_requires_base_and_transcript(monkeypatch, tmp_path):
     from types import SimpleNamespace
 

@@ -320,19 +320,6 @@ def test_observed_cache_preserves_pop_and_lru_key_contract():
     assert cache.pop("missing", None) is None
 
 
-def test_console_identity_uses_long_contexts_and_short_bound():
-    import sys
-    from pathlib import Path
-
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-    from verify.suites import parse_suite
-
-    cfg = parse_suite("console-identity")
-    assert cfg["ctx"] == [1024, 32768]
-    assert cfg["identity_timeout_min"] == 10
-    assert cfg["spec_off"] and cfg["decode_tokens"] == 256
-
-
 def test_disk_events_use_explicit_origin_and_unknown_not_previous_request():
     from yunshu_engine.cache_observation import Observation, disk_event
 
@@ -365,26 +352,38 @@ def test_history_keeps_full_length_http_request_ids(tmp_path):
     )
 
 
-def test_identity_verdict_rejects_missing_or_inconsistent_depth_evidence():
-    import sys
-    from pathlib import Path
 
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-    from verify.stages import _spec_depth_valid
+def _clear_client(monkeypatch, busy_checks):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
 
-    spec = {
-        "mode": "mtp",
-        "rounds": 1,
-        "drafted": 2,
-        "accepted": 1,
-        "per_depth": [
-            {"position": 0, "drafted": 1, "accepted": 1},
-            {"position": 1, "drafted": 1, "accepted": 0},
-        ],
-    }
-    rows = [{"xy": {"speculative": spec}}]
-    assert _spec_depth_valid(rows, "mtp") == (True, "")
-    assert not _spec_depth_valid([], "mtp")[0]
-    assert not _spec_depth_valid(rows, "dflash")[0]
-    spec["drafted"] = 3
-    assert not _spec_depth_valid(rows, "mtp")[0]
+    from yunshu_gateway.routers import monitoring, yunshu
+
+    monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
+    left = {"n": busy_checks}
+
+    class Engine:
+        def has_active_requests(self):
+            # The lease of a request that just finished is released a few ticks late.
+            left["n"] = max(0, left["n"] - 1)
+            return left["n"] > 0
+
+    monkeypatch.setattr(yunshu, "get_engine", lambda: None)
+    monkeypatch.setattr(yunshu, "get_model_manager", lambda: None)
+    monkeypatch.setattr(monitoring, "_collect_engines", lambda *_: [("m", Engine())])
+    app = FastAPI()
+    app.include_router(yunshu.router, prefix="/v1")
+    return TestClient(app)
+
+
+def test_cache_clear_right_after_request_waits_for_lease(monkeypatch):
+    with _clear_client(monkeypatch, busy_checks=3) as client:
+        assert client.post("/v1/yunshu/cache/clear").status_code == 200
+
+
+def test_cache_clear_with_a_running_request_is_409(monkeypatch):
+    from yunshu_gateway.routers import yunshu
+
+    monkeypatch.setattr(yunshu, "_CLEAR_SETTLE_S", 0.1)
+    with _clear_client(monkeypatch, busy_checks=10**9) as client:
+        assert client.post("/v1/yunshu/cache/clear").status_code == 409

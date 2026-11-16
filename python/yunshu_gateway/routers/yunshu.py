@@ -57,6 +57,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["yunshu"])
 
 _STARTED = time.monotonic()
+# How long a console cache clear waits for a just-finished request's lease before it answers 409.
+_CLEAR_SETTLE_S = 2.0
 
 
 def _memory() -> dict[str, Any]:
@@ -840,11 +842,22 @@ async def clear_cache(request: Request) -> dict:
 
     request_id = current_request_id.get()
 
+    def busy(engine) -> bool:
+        active = getattr(engine, "has_active_requests", None)
+        return not callable(active) or bool(active())
+
+    async def settle() -> None:
+        # A finished request releases its lease when its worker exits, a few loop ticks after the
+        # response is sent, so a clear sent right after it must wait for that, not answer 409.
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + _CLEAR_SETTLE_S
+        while any(busy(engine) for _, engine in engines) and loop.time() < deadline:
+            await asyncio.sleep(0.05)
+
     def clear():
         # Recheck on the same executor as generation before touching the pool.
         for model, engine in engines:
-            active = getattr(engine, "has_active_requests", None)
-            if not callable(active) or active():
+            if busy(engine):
                 raise HTTPException(409, f"Model {model} cannot be proven idle")
         cleared = []
         for model, engine in engines:
@@ -869,4 +882,5 @@ async def clear_cache(request: Request) -> dict:
             "persistent_cleared": False,
         }
 
+    await settle()
     return await asyncio.get_running_loop().run_in_executor(get_mlx_executor(), clear)

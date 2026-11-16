@@ -20,8 +20,8 @@ prompt = [
   {name = "zh_cn", text = "请用三句话解释为什么天空是蓝色的，然后写一首关于海边小镇的四行短诗。"},
   {name = "zh_tw", text = "請用繁體中文簡短說明量子電腦與一般電腦的差別，並舉一個生活中的例子。"},
   {name = "facts_1k", facts = 70},
-  {name = "facts_2k", facts = 140},
-  {name = "facts_8k", facts = 560},
+  {name = "facts_2k", facts = 140, followup = "Now answer a different question about the notes above: which ledger volume is on shelf 40?"},
+  {name = "facts_8k", facts = 560, followup = "Now answer a different question about the notes above: which ledger volume is on shelf 40?"},
 ]
 
 [cell.ab_kld]
@@ -77,6 +77,35 @@ prompts = [
   {name = "code", text = "Write a complete Python module that implements a thread-safe LRU cache with type hints, docstrings and unit tests. Do not stop early."},
   {name = "zh", text = "请写一篇关于中国古代四大发明及其对世界影响的长文，内容详细，不要提前结束。"},
 ]
+
+[cell.ab_speed_followup]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "speed"
+target = ["server"]
+requires = ["chat"]
+tiers = ["ab"]
+est_s = 60
+timing = true
+mode = "followup"
+facts = [140, 560]
+reps = 2
+max_noise = 1.0
+
+[cell.ab_speed_followup_long]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "speed"
+target = ["server"]
+requires = ["chat"]
+tiers = ["ab"]
+est_s = 600
+timing = true
+mode = "followup"
+facts = [2300, 9200]
+think_s = 12
+reps = 2
+max_noise = 1.0
 
 [cell.ab_speed_ttft_long]
 covers = ["route:POST /v1/chat/completions"]
@@ -175,3 +204,79 @@ prompts = [
   {name = "copy_code", text = "Repeat the following function ten times, unchanged, separated by blank lines. Do not stop early.\n\ndef merge_sorted(a, b):\n    out, i, j = [], 0, 0\n    while i < len(a) and j < len(b):\n        if a[i] <= b[j]:\n            out.append(a[i]); i += 1\n        else:\n            out.append(b[j]); j += 1\n    out.extend(a[i:]); out.extend(b[j:])\n    return out\n"},
   {name = "copy_prose", text = "Repeat the following paragraph eight times, word for word. Do not stop early.\n\nThe harbor town woke slowly. Fishermen carried nets down the stone steps while gulls argued over the first scraps of the morning, and the baker opened her shutters to a street that smelled of salt and warm bread."},
 ]
+
+[cell.ab_smoke]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["ab"]
+est_s = 15
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hello in one short sentence."}], max_tokens = 24, temperature = 0}, expect = [
+    {status = 200}, {json = "choices.0.message.content", type = "str"}, {json = "choices.0.finish_reason", in = ["stop", "length"]}, {json = "usage.completion_tokens", type = "int", gte = 1},
+  ]},
+]
+
+[cell.ab_probe]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "probe"
+target = ["server"]
+requires = ["chat"]
+tiers = ["ab"]
+est_s = 90
+max_tokens = 256
+prompts = [
+  {name = "code", text = "Write a complete Python module that implements a thread-safe LRU cache with type hints, docstrings and unit tests. Do not stop early."},
+  {name = "prose", text = "Write a long, detailed essay about the history of the printing press and its effect on science. Do not stop early."},
+]
+
+[cell.ab_memory]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "memory_ladder"
+target = ["server"]
+requires = ["chat"]
+tiers = ["ab"]
+est_s = 300
+rungs = [8192, 32768]
+floor_gib = 1000.0  # an A/B compares the arms; the absolute accuracy of the admission estimate is the plain memory_ladder cell's question
+
+[cell.ab_memory_long]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "memory_ladder"
+target = ["server"]
+requires = ["chat"]
+tiers = ["ab"]
+est_s = 900
+rungs = [32768, 131072]
+floor_gib = 1000.0
+
+[cell.ab_needle]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "needle"
+target = ["server"]
+requires = ["chat"]
+tiers = ["ab"]
+est_s = 900
+facts = [2300, 9200]
+items = 4
+
+[cell.ab_speed_conc]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "speed"
+target = ["server"]
+requires = ["chat"]
+tiers = ["ab"]
+est_s = 400
+timing = true
+mode = "concurrent"
+n = 2
+facts = 2300
+max_tokens = 256
+min_tokens = 128

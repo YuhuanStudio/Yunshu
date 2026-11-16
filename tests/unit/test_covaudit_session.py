@@ -190,8 +190,8 @@ def test_orphans_summarize():
 def test_gate_runs_agent_sessions():
     import sys
 
-    sys.path.insert(0, str(ROOT / "scripts"))
-    from verify import gate
+    sys.path.insert(0, str(ROOT / "python"))
+    from yunshu_verify import gate
 
     assert "agent-sessions" in gate.GATE_STAGES
     assert "agent-sessions" in gate.DEFAULT_STAGES

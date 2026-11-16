@@ -99,6 +99,10 @@ ALLOW = {
     "docs016_console.py": "--context-file is a path to a prompt file, not a length; served prompt_tokens are checked by validate_long_usage",
     # --text-lengths is a variant count; the prompts are fixed sentence-count sweeps compared token-by-token between arms
     "media_identity.py": "--text-lengths is a variant count per sweep step; the prompts are fixed sentence-count sweeps (65..~2000 tokens) compared between arms, not length-labelled cells",
+    # profiling scripts (dispatch census, host profile): the prompt is a repeated filler cut to --ctx tokens by the tokenizer,
+    # the run reads engine internals per round; no served-length cell or speed claim depends on prompt_tokens
+    "fn_dispatch_census.py": "profiling probe: filler prompt cut to --ctx tokens, no length-labelled result",
+    "fn_host_profile.py": "profiling probe: filler prompt cut to --ctx tokens, no length-labelled result",
     # the matched string is the footprint CLI's --swapped flag (a process option), not a length argument
     "swap_probe.py": "the matched string is the footprint CLI's --swapped flag (a process option), not a prompt length",
 }

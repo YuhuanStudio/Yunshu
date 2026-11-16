@@ -440,8 +440,8 @@ def test_console_stage_accepts_gpuq_device_fields(tmp_path):
     import sys
     from pathlib import Path
 
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-    from verify import stages
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+    from yunshu_verify.probes import console_valid
 
     checks = {
         "console_registration_cancel": "PASS",
@@ -458,10 +458,10 @@ def test_console_stage_accepts_gpuq_device_fields(tmp_path):
     path.write_text(
         json.dumps({"complete": True, "failures": [], "checks": checks}) + "\n"
     )
-    assert stages._console_validate(path) == (True, "")
+    assert console_valid(path) == (True, "")
     checks["stream_latency"] = "FAIL"
     path.write_text(
         json.dumps({"complete": True, "failures": [], "checks": checks}) + "\n"
     )
-    ok, why = stages._console_validate(path)
+    ok, why = console_valid(path)
     assert not ok and "stream_latency" in why

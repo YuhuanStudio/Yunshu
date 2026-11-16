@@ -1,4 +1,4 @@
-"""CPU preflight for the GPU web tool probe and its yv validator."""
+"""CPU preflight for the GPU web tool probe and its validator (yunshu_verify.probes)."""
 
 import importlib.util
 from pathlib import Path
@@ -33,40 +33,6 @@ def test_parser_and_fail_closed_evidence():
         )[0]
         is True
     )
-
-
-def test_yv_stage_fake_executor_handles_dict_results(tmp_path, monkeypatch):
-    import sys
-    from types import SimpleNamespace
-
-    root = ROOT / "scripts"
-    monkeypatch.syspath_prepend(str(root))
-    from verify import stages
-    from verify.execute import CellResult
-
-    class Executor:
-        jobs = []
-
-        def run_cells(self, cells):
-            assert len(cells) == 2
-            assert all(cell.device == "m5" and not cell.quiet for cell in cells)
-            return {
-                cell.key: CellResult(cell.key, True, evidence=None) for cell in cells
-            }
-
-    records = []
-    ctx = SimpleNamespace(
-        cand=SimpleNamespace(path=ROOT),
-        model="tiny",
-        py=sys.executable,
-        exe=Executor(),
-        run=SimpleNamespace(append=lambda stage, record: records.append(record)),
-        tree=lambda arm: SimpleNamespace(path=ROOT),
-        arm_env=lambda arm: {},
-    )
-    verdict = stages.stage_websearch(ctx)
-    assert verdict.passed and verdict.numbers == {"base": [], "cand": []}
-    assert records[-1]["ev"] == "stage_complete"
 
 
 def test_probe_dependency_import_order_in_fresh_cpu_process():

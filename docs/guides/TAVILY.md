@@ -117,7 +117,7 @@ TAVILY_PYTHON=<isolated-python> TAVILY_NODE_MODULES=<isolated-node_modules> PYTH
 
 Fixture mode uses the real router/service and official packages with transport injection, no listening server
 or live network. A blocked upstream stdio MCP client is recorded separately. Real-server probes and any MLX,
-Core ML or neural measurements run through `gpuq`/`yv` at the worker's assigned priority. No model-backed
+Core ML or neural measurements run through `gpuq` or `yunshu-verify` at the worker's assigned priority. No model-backed
 search default is approved by fixture compatibility alone.
 
 Per-stage latency (`Server-Timing`: serp / fetch / ir / generate) is measured by

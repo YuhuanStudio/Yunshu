@@ -51,6 +51,11 @@ class Qwen4Hooks(LoadHooks):
             from ...kernels import qsa_sparse_prefill
 
             installed["qsa_sparse_prefill"] = qsa_sparse_prefill.install()
+        from ...kernels import qsa_decode_strided, qsa_fused_select
+
+        # explicit replacements of two upstream QSA functions: raise if upstream changed (vendor.json pins them)
+        qsa_decode_strided.install()
+        qsa_fused_select.install()
         installed["qwen4_gdn"] = tf_hc_forward.install_qwen4_gdn()
         for kind, ok in installed.items():
             if not ok:  # mlx-vlm has no Qwen4 module this kernel can patch

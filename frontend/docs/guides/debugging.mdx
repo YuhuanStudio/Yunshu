@@ -32,4 +32,4 @@ When the attached engine reports observe mode (`observe: true` in `/v1/yunshu/st
 
 ## Harnesses
 
-`tfbench`, the agentic runner and `conc_probe` start or require an observing engine (`TFB_OBSERVE=0` and `AGENTIC_OBSERVE=0` keep a pure timing run clean; `conc_probe` refuses an engine that does not report observe unless `--allow-no-observe`). `yv` runs `smoke`, `identity` and `apc` with observe on and the timing stages with it explicitly off; `yv ab --observe` turns it on everywhere, and the run's `state.json` records which stages used it.
+`tfbench`, the agentic runner and `conc_probe` start or require an observing engine (`TFB_OBSERVE=0` and `AGENTIC_OBSERVE=0` keep a pure timing run clean; `conc_probe` refuses an engine that does not report observe unless `--allow-no-observe`). The old `yv` ran `smoke`, `identity` and `apc` with observe on and the timing stages with it off; `yunshu-verify ab` has no observe switch.

@@ -1,4 +1,4 @@
-"""CPU-tested real-server console route probe. Run only through gpuq/yv."""
+"""CPU-tested real-server console route probe. Run only through gpuq."""
 
 from __future__ import annotations
 

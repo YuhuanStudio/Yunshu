@@ -1,6 +1,6 @@
 """Real model Tavily gate; all SERP/page content is a loopback fixture.
 
-Run through yv/gpuq. The baseline exercises the existing web-search API, the
+Run through gpuq. The baseline exercises the existing web-search API, the
 candidate exercises new Tavily routes. A CPU dry-run validates parser/output.
 """
 
