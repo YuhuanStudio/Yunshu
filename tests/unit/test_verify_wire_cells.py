@@ -55,6 +55,20 @@ MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.kind == "capmatrix"}
 MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.kind in ("modality", "chat_contract", "memory_ladder")}
 # the scripted engine honours neither min_tokens nor prompt_logprobs; the real engine is checked by these cells on a model
 MODEL_ONLY |= {"sampled_top_p_contract", "prompt_logprobs_echo"}
+# migrated route cells that need a real model or service: the scripted engine cannot emit tool calls, citations, JSON,
+# audio, images, embeddings, rerank scores, a cancel window, a cache hit, a vision prompt or the sandbox (containers).
+# Judged by a model session (yunshu-verify run --model ... --device m3); until one runs they are NOT evidence.
+MODEL_ONLY |= {
+    "ollama_management_verbs_refused", "embeddings_refused_by_chat_models", "sdk_openai_evals_lifecycle",
+    "console_data_after_request", "console_manage_served_views", "console_cache_entries_after_request",
+    "agent_custom_tool_formats", "agent_local_shell_tool_search", "agent_anthropic_client_tools",
+    "agent_document_citations", "agent_http_video_url", "media_tts_http_wire", "media_tts_sdk_speech",
+    "media_asr_garbage_audio_refused", "media_rerank_top_n_documents", "media_embedding_route_shapes",
+    "media_image_generation_wire", "omni_image_messages_colour", "omni_speech_stream_text",
+    "vision_image_input_dialects", "vision_refused_by_text_models", "vision_image_prefix_cache",
+    "respfeat_citations_stream", "respfeat_computer_vision",
+    "containers_lifecycle", "web_fetch_loopback_refused",
+}
 
 
 @pytest.fixture

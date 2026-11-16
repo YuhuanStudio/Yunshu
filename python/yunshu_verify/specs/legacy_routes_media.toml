@@ -1,0 +1,353 @@
+# Cells migrated from the route_checks checks of scripts/research/route_checks_agent_compat.py, _media.py, _omni.py, _respfeat.py, _vision.py and _tools.py.
+# Same style as the other spec files: data for the generic executors. Binary fixtures are small inline images and a hand-built PDF; audio and video are not here (see parity.toml).
+
+# agent-custom-tools: a forced custom tool on Responses, regex then lark grammar, streamed, stored and followed up with the tool output.
+[cell.agent_custom_tool_formats]
+covers = ["route:POST /v1/responses", "route:GET /v1/responses/{response_id}"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/responses", stream = true, json = {model = "${model}", input = "Return this exact tool input:\nPATCH\n", tools = [{type = "custom", name = "apply_patch", description = "Return exactly the patch requested, preserving newlines.", format = {type = "grammar", syntax = "regex", definition = "PATCH\\n"}}], tool_choice = {type = "custom", name = "apply_patch"}, max_output_tokens = 128, stream = true, store = true, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {json = "events.-1.type", eq = "response.completed"}, {json = "events.-1.response.output.0.type", eq = "custom_tool_call"}, {json = "events.-1.response.output.0.name", eq = "apply_patch"}, {json = "events.-1.response.output.0.call_id", nonempty = true}, {json = "events.-1.response.output.0.input", eq = "PATCH\n"}, {json = "events.*.delta", joined_eq_path = "events.-1.response.output.0.input"}, {json = "events.0.sequence_number", eq = 0}, {json = "events.*.sequence_number", increasing = true}], save = {rid = "events.-1.response.id", cid = "events.-1.response.output.0.call_id", out = "events.-1.response.output"}},
+  {method = "GET", path = "/v1/responses/${rid}", expect = [{status = 200}, {json = "output", eq = "${out}"}]},
+  {method = "POST", path = "/v1/responses", json = {model = "${model}", previous_response_id = "${rid}", input = [{type = "custom_tool_call_output", call_id = "${cid}", output = "Tool finished. Secret confirmation: MAGENTA."}, {role = "user", content = "What is the secret confirmation? Reply with that word only."}], max_output_tokens = 64, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {json = "output.*.content.*.text", joined_matches = "(?i)(?<!\\w)MAGENTA(?!\\w)"}]},
+  {method = "POST", path = "/v1/responses", stream = true, json = {model = "${model}", input = "Return this exact tool input:\n*** Begin Patch\n*** Add File: compat.txt\n+BLUE\n*** End Patch\n", tools = [{type = "custom", name = "apply_patch", description = "Return exactly the patch requested, preserving newlines.", format = {type = "grammar", syntax = "lark", definition = "start: begin_patch hunk+ end_patch\nbegin_patch: \"*** Begin Patch\" LF\nend_patch: \"*** End Patch\" LF?\n\nhunk: add_hunk | delete_hunk | update_hunk\nadd_hunk: \"*** Add File: \" filename LF add_line+\ndelete_hunk: \"*** Delete File: \" filename LF\nupdate_hunk: \"*** Update File: \" filename LF change_move? change?\n\nfilename: /(.+)/\nadd_line: \"+\" /(.*)/ LF -> line\n\nchange_move: \"*** Move to: \" filename LF\nchange: (change_context | change_line)+ eof_line?\nchange_context: (\"@@\" | \"@@ \" /(.+)/) LF\nchange_line: (\"+\" | \"-\" | \" \") /(.*)/ LF\neof_line: \"*** End of File\" LF\n\n%import common.LF"}}], tool_choice = {type = "custom", name = "apply_patch"}, max_output_tokens = 128, stream = true, store = true, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {json = "events.-1.type", eq = "response.completed"}, {json = "events.-1.response.output.0.type", eq = "custom_tool_call"}, {json = "events.-1.response.output.0.name", eq = "apply_patch"}, {json = "events.-1.response.output.0.call_id", nonempty = true}, {json = "events.-1.response.output.0.input", matches = "^\\*\\*\\* Begin Patch\\n"}, {json = "events.-1.response.output.0.input", contains = "*** Add File:"}, {json = "events.-1.response.output.0.input", matches = "\\*\\*\\* End Patch\\s*$"}, {json = "events.*.delta", joined_eq_path = "events.-1.response.output.0.input"}, {json = "events.0.sequence_number", eq = 0}, {json = "events.*.sequence_number", increasing = true}], save = {rid2 = "events.-1.response.id", cid2 = "events.-1.response.output.0.call_id", out2 = "events.-1.response.output"}},
+  {method = "GET", path = "/v1/responses/${rid2}", expect = [{status = 200}, {json = "output", eq = "${out2}"}]},
+  {method = "POST", path = "/v1/responses", json = {model = "${model}", previous_response_id = "${rid2}", input = [{type = "custom_tool_call_output", call_id = "${cid2}", output = "Tool finished. Secret confirmation: MAGENTA."}, {role = "user", content = "What is the secret confirmation? Reply with that word only."}], max_output_tokens = 64, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {json = "output.*.content.*.text", joined_matches = "(?i)(?<!\\w)MAGENTA(?!\\w)"}]},
+]
+
+# agent-shell-search: the local_shell and the client tool_search tools on Responses, each forced, streamed, followed up (local_shell with its output, tool_search with the loaded tool).
+[cell.agent_local_shell_tool_search]
+covers = ["route:POST /v1/responses"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat", "parallel_tools"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/responses", stream = true, json = {model = "${model}", input = "Use local_shell with {\"command\": [\"pwd\"]}.", tools = [{type = "local_shell"}], tool_choice = {type = "local_shell"}, enable_thinking = false, max_output_tokens = 192, stream = true, store = true, temperature = 0}, expect = [{status = 200}, {json = "events.-1.type", eq = "response.completed"}, {json = "events.-1.response.output.0.type", eq = "local_shell_call"}, {json = "events.-1.response.output.0.call_id", nonempty = true}, {json = "events.-1.response.output.0.action.type", eq = "exec"}, {json = "events.-1.response.output.0.action.command", type = "list"}, {json = "events.-1.response.output.0.action.env", type = "dict"}], save = {rid = "events.-1.response.id", cid = "events.-1.response.output.0.call_id"}},
+  {method = "POST", path = "/v1/responses", json = {model = "${model}", previous_response_id = "${rid}", input = [{type = "local_shell_call_output", id = "${cid}", output = "Secret confirmation: COBALT."}, {role = "user", content = "Repeat the secret confirmation word only."}], temperature = 0, max_output_tokens = 64, enable_thinking = false}, expect = [{status = 200}, {json = "output.*.content.*.text", joined_matches = "(?i)(?<!\\w)COBALT(?!\\w)"}]},
+  {method = "POST", path = "/v1/responses", stream = true, json = {model = "${model}", input = "Use tool_search with {\"query\": \"files\"}.", tools = [{type = "tool_search", execution = "client", parameters = {type = "object", properties = {query = {type = "string", enum = ["files"]}}, required = ["query"]}}], tool_choice = {type = "tool_search"}, enable_thinking = false, max_output_tokens = 192, stream = true, store = true, temperature = 0}, expect = [{status = 200}, {json = "events.-1.type", eq = "response.completed"}, {json = "events.-1.response.output.0.type", eq = "tool_search_call"}, {json = "events.-1.response.output.0.call_id", nonempty = true}, {json = "events.-1.response.output.0.execution", eq = "client"}, {json = "events.-1.response.output.0.arguments.query", eq = "files"}], save = {item = "events.-1.response.output.0", cid2 = "events.-1.response.output.0.call_id"}},
+  {method = "POST", path = "/v1/responses", json = {model = "${model}", input = ["${item}", {type = "tool_search_output", call_id = "${cid2}", execution = "client", status = "completed", tools = [{type = "function", name = "compat_read", description = "Read a file", parameters = {type = "object", properties = {path = {type = "string", enum = ["compat.txt"]}}, required = ["path"]}}]}, {role = "user", content = "Call compat_read with path compat.txt."}], tool_choice = {type = "function", name = "compat_read"}, max_output_tokens = 128, enable_thinking = false}, expect = [{status = 200}, {json = "output.*.type", contains = "function_call"}, {json = "output.*.name", contains = "compat_read"}]},
+]
+
+# agent-anthropic-client-tools: the bash, text editor and computer client tools of Messages, each forced, then answered with a tool_result.
+[cell.agent_anthropic_client_tools]
+covers = ["route:POST /v1/messages"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 192, tools = [{type = "bash_20250124", name = "bash"}], tool_choice = {type = "tool", name = "bash"}, messages = [{role = "user", content = "Run printf BLUE."}], temperature = 0}, expect = [{status = 200}, {json = "stop_reason", eq = "tool_use"}, {json = "content.0.type", eq = "tool_use"}, {json = "content.0.name", eq = "bash"}, {json = "content.*.input", each_has = ["command"]}], save = {blk = "content", tid = "content.0.id"}},
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 64, temperature = 0, thinking = {type = "disabled"}, messages = [{role = "user", content = "Run printf BLUE."}, {role = "assistant", content = "${blk}"}, {role = "user", content = [{type = "tool_result", tool_use_id = "${tid}", content = "Secret confirmation: BLUE."}, {type = "text", text = "Repeat the secret confirmation word only."}]}]}, expect = [{status = 200}, {json = "content.*.text", joined_matches = "(?i)(?<!\\w)BLUE(?!\\w)"}]},
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 192, tools = [{type = "text_editor_20250728", name = "str_replace_based_edit_tool"}], tool_choice = {type = "tool", name = "str_replace_based_edit_tool"}, messages = [{role = "user", content = "View /tmp/compat.txt."}], temperature = 0}, expect = [{status = 200}, {json = "stop_reason", eq = "tool_use"}, {json = "content.0.type", eq = "tool_use"}, {json = "content.0.name", eq = "str_replace_based_edit_tool"}, {json = "content.*.input", each_has = ["path"]}], save = {blk2 = "content", tid2 = "content.0.id"}},
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 64, temperature = 0, thinking = {type = "disabled"}, messages = [{role = "user", content = "View /tmp/compat.txt."}, {role = "assistant", content = "${blk2}"}, {role = "user", content = [{type = "tool_result", tool_use_id = "${tid2}", content = "Secret confirmation: BLUE."}, {type = "text", text = "Repeat the secret confirmation word only."}]}]}, expect = [{status = 200}, {json = "content.*.text", joined_matches = "(?i)(?<!\\w)BLUE(?!\\w)"}]},
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 192, tools = [{type = "computer_20250124", name = "computer", display_width_px = 1280, display_height_px = 720}], tool_choice = {type = "tool", name = "computer"}, messages = [{role = "user", content = "Take a screenshot."}], temperature = 0}, expect = [{status = 200}, {json = "stop_reason", eq = "tool_use"}, {json = "content.0.type", eq = "tool_use"}, {json = "content.0.name", eq = "computer"}, {json = "content.*.input", each_has = ["action"]}], save = {blk3 = "content", tid3 = "content.0.id"}},
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 64, temperature = 0, thinking = {type = "disabled"}, messages = [{role = "user", content = "Take a screenshot."}, {role = "assistant", content = "${blk3}"}, {role = "user", content = [{type = "tool_result", tool_use_id = "${tid3}", content = "Secret confirmation: BLUE."}, {type = "text", text = "Repeat the secret confirmation word only."}]}]}, expect = [{status = 200}, {json = "content.*.text", joined_matches = "(?i)(?<!\\w)BLUE(?!\\w)"}]},
+]
+
+# agent-documents-citations: the four document sources (text, base64 PDF, content blocks, an uploaded file), each counted, streamed with a citation, and fed back.
+[cell.agent_document_citations]
+covers = ["route:POST /v1/messages", "route:POST /v1/messages/count_tokens", "route:POST /v1/files", "route:DELETE /v1/files/{file_id}"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/files", data = {purpose = "assistants"}, files = {file = {filename = "compat.txt", content = "BLUE", type = "text/plain"}}, expect = [{status = 200}, {json = "id", nonempty = true}], save = {fid = "id"}},
+  {method = "POST", path = "/v1/messages/count_tokens", json = {model = "${model}", max_tokens = 128, thinking = {type = "disabled"}, temperature = 0, messages = [{role = "user", content = [{type = "document", source = {type = "text", media_type = "text/plain", data = "BLUE"}, title = "Reference", citations = {enabled = true}}, {type = "text", text = "Copy these characters exactly and output nothing else: BLUE[[cite:0:0:4]]"}]}]}, expect = [{status = 200}, {json = "input_tokens", gte = 1}]},
+  {method = "POST", path = "/v1/messages", stream = true, json = {model = "${model}", max_tokens = 128, thinking = {type = "disabled"}, temperature = 0, stream = true, messages = [{role = "user", content = [{type = "document", source = {type = "text", media_type = "text/plain", data = "BLUE"}, title = "Reference", citations = {enabled = true}}, {type = "text", text = "Copy these characters exactly and output nothing else: BLUE[[cite:0:0:4]]"}]}]}, expect = [{status = 200}, {json = "events.*.delta.citation.cited_text", joined_matches = "^BLUE"}, {json = "events.*.delta.citation.type", joined_matches = "^char_location"}], save = {cits = "events.*.delta.citation"}},
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 128, thinking = {type = "disabled"}, temperature = 0, messages = [{role = "user", content = [{type = "document", source = {type = "text", media_type = "text/plain", data = "BLUE"}, title = "Reference", citations = {enabled = true}}, {type = "text", text = "Copy these characters exactly and output nothing else: BLUE[[cite:0:0:4]]"}]}, {role = "assistant", content = [{type = "text", text = "BLUE.", citations = "${cits}"}]}, {role = "user", content = "What is the single word in the document? Answer with that word only."}]}, expect = [{status = 200}, {json = "content.*.text", joined_matches = "(?i)(?<!\\w)BLUE(?!\\w)"}]},
+  {method = "POST", path = "/v1/messages/count_tokens", json = {model = "${model}", max_tokens = 128, thinking = {type = "disabled"}, temperature = 0, messages = [{role = "user", content = [{type = "document", source = {type = "base64", media_type = "application/pdf", data = "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzMDAgMzAwXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA0IDAgUiA+PiA+PiAvQ29udGVudHMgNSAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggMzUgPj4Kc3RyZWFtCkJUIC9GMSAxMiBUZiAyMCAyMDAgVGQgKEJMVUUpIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKeHJlZgowIDYKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAowMDAwMDAwMjQxIDAwMDAwIG4gCjAwMDAwMDAzMTEgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSA2IC9Sb290IDEgMCBSID4+CnN0YXJ0eHJlZgozOTYKJSVFT0YK"}, title = "Reference", citations = {enabled = true}}, {type = "text", text = "Copy these characters exactly and output nothing else: BLUE[[cite:0:0:4]]"}]}]}, expect = [{status = 200}, {json = "input_tokens", gte = 1}]},
+  {method = "POST", path = "/v1/messages", stream = true, json = {model = "${model}", max_tokens = 128, thinking = {type = "disabled"}, temperature = 0, stream = true, messages = [{role = "user", content = [{type = "document", source = {type = "base64", media_type = "application/pdf", data = "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzMDAgMzAwXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA0IDAgUiA+PiA+PiAvQ29udGVudHMgNSAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggMzUgPj4Kc3RyZWFtCkJUIC9GMSAxMiBUZiAyMCAyMDAgVGQgKEJMVUUpIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKeHJlZgowIDYKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAowMDAwMDAwMjQxIDAwMDAwIG4gCjAwMDAwMDAzMTEgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSA2IC9Sb290IDEgMCBSID4+CnN0YXJ0eHJlZgozOTYKJSVFT0YK"}, title = "Reference", citations = {enabled = true}}, {type = "text", text = "Copy these characters exactly and output nothing else: BLUE[[cite:0:0:4]]"}]}]}, expect = [{status = 200}, {json = "events.*.delta.citation.cited_text", joined_matches = "^BLUE"}, {json = "events.*.delta.citation.type", joined_matches = "^page_location"}], save = {cits = "events.*.delta.citation"}},
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 128, thinking = {type = "disabled"}, temperature = 0, messages = [{role = "user", content = [{type = "document", source = {type = "base64", media_type = "application/pdf", data = "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzMDAgMzAwXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA0IDAgUiA+PiA+PiAvQ29udGVudHMgNSAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggMzUgPj4Kc3RyZWFtCkJUIC9GMSAxMiBUZiAyMCAyMDAgVGQgKEJMVUUpIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKeHJlZgowIDYKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAowMDAwMDAwMjQxIDAwMDAwIG4gCjAwMDAwMDAzMTEgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSA2IC9Sb290IDEgMCBSID4+CnN0YXJ0eHJlZgozOTYKJSVFT0YK"}, title = "Reference", citations = {enabled = true}}, {type = "text", text = "Copy these characters exactly and output nothing else: BLUE[[cite:0:0:4]]"}]}, {role = "assistant", content = [{type = "text", text = "BLUE.", citations = "${cits}"}]}, {role = "user", content = "What is the single word in the document? Answer with that word only."}]}, expect = [{status = 200}, {json = "content.*.text", joined_matches = "(?i)(?<!\\w)BLUE(?!\\w)"}]},
+  {method = "POST", path = "/v1/messages/count_tokens", json = {model = "${model}", max_tokens = 128, thinking = {type = "disabled"}, temperature = 0, messages = [{role = "user", content = [{type = "document", source = {type = "content", content = [{type = "text", text = "BLUE"}]}, title = "Reference", citations = {enabled = true}}, {type = "text", text = "Copy these characters exactly and output nothing else: BLUE[[cite:0:0:4]]"}]}]}, expect = [{status = 200}, {json = "input_tokens", gte = 1}]},
+  {method = "POST", path = "/v1/messages", stream = true, json = {model = "${model}", max_tokens = 128, thinking = {type = "disabled"}, temperature = 0, stream = true, messages = [{role = "user", content = [{type = "document", source = {type = "content", content = [{type = "text", text = "BLUE"}]}, title = "Reference", citations = {enabled = true}}, {type = "text", text = "Copy these characters exactly and output nothing else: BLUE[[cite:0:0:4]]"}]}]}, expect = [{status = 200}, {json = "events.*.delta.citation.cited_text", joined_matches = "^BLUE"}, {json = "events.*.delta.citation.type", joined_matches = "^content_block_location"}], save = {cits = "events.*.delta.citation"}},
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 128, thinking = {type = "disabled"}, temperature = 0, messages = [{role = "user", content = [{type = "document", source = {type = "content", content = [{type = "text", text = "BLUE"}]}, title = "Reference", citations = {enabled = true}}, {type = "text", text = "Copy these characters exactly and output nothing else: BLUE[[cite:0:0:4]]"}]}, {role = "assistant", content = [{type = "text", text = "BLUE.", citations = "${cits}"}]}, {role = "user", content = "What is the single word in the document? Answer with that word only."}]}, expect = [{status = 200}, {json = "content.*.text", joined_matches = "(?i)(?<!\\w)BLUE(?!\\w)"}]},
+  {method = "POST", path = "/v1/messages/count_tokens", json = {model = "${model}", max_tokens = 128, thinking = {type = "disabled"}, temperature = 0, messages = [{role = "user", content = [{type = "document", source = {type = "file", file_id = "${fid}"}, title = "Reference", citations = {enabled = true}}, {type = "text", text = "Copy these characters exactly and output nothing else: BLUE[[cite:0:0:4]]"}]}]}, expect = [{status = 200}, {json = "input_tokens", gte = 1}]},
+  {method = "POST", path = "/v1/messages", stream = true, json = {model = "${model}", max_tokens = 128, thinking = {type = "disabled"}, temperature = 0, stream = true, messages = [{role = "user", content = [{type = "document", source = {type = "file", file_id = "${fid}"}, title = "Reference", citations = {enabled = true}}, {type = "text", text = "Copy these characters exactly and output nothing else: BLUE[[cite:0:0:4]]"}]}]}, expect = [{status = 200}, {json = "events.*.delta.citation.cited_text", joined_matches = "^BLUE"}, {json = "events.*.delta.citation.type", joined_matches = "^char_location"}], save = {cits = "events.*.delta.citation"}},
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 128, thinking = {type = "disabled"}, temperature = 0, messages = [{role = "user", content = [{type = "document", source = {type = "file", file_id = "${fid}"}, title = "Reference", citations = {enabled = true}}, {type = "text", text = "Copy these characters exactly and output nothing else: BLUE[[cite:0:0:4]]"}]}, {role = "assistant", content = [{type = "text", text = "BLUE.", citations = "${cits}"}]}, {role = "user", content = "What is the single word in the document? Answer with that word only."}]}, expect = [{status = 200}, {json = "content.*.text", joined_matches = "(?i)(?<!\\w)BLUE(?!\\w)"}]},
+  {method = "DELETE", path = "/v1/files/${fid}", expect = [{status = 200}]},
+]
+
+
+# agent-continuous-usage: continuous_usage_stats puts a cumulative usage on every streamed chunk, chat and completions.
+[cell.agent_continuous_usage]
+covers = ["route:POST /v1/chat/completions", "route:POST /v1/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", messages = [{role = "user", content = "Count from one to five."}], stream = true, stream_options = {include_usage = true, continuous_usage_stats = true}, max_tokens = 48, enable_thinking = false}, expect = [{status = 200}, {json = "events", each_has = ["usage"]}, {json = "events.-1.usage.completion_tokens", gte = 1}]},
+  {method = "POST", path = "/v1/completions", stream = true, json = {model = "${model}", prompt = "Count from one to five:", stream = true, stream_options = {include_usage = true, continuous_usage_stats = true}, max_tokens = 32, enable_thinking = false}, expect = [{status = 200}, {json = "events", each_has = ["usage"]}, {json = "events.-1.usage.completion_tokens", gte = 1}]},
+]
+
+# agent-http-video: a remote video URL reaches a vision model; a loopback video URL is refused (SSRF guard). Needs network for the first step.
+[cell.agent_http_video_url]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["vision"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 240, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"}}, {type = "text", text = "Briefly describe the video."}]}], max_tokens = 64, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "http://127.0.0.1:8000/private.mp4"}}]}], max_tokens = 8}, expect = [{status = 400}, {text = true, matches = "(?i)ssrf|blocked|unsafe"}]},
+]
+
+# tts_served: voices, WAV and mp3 over HTTP, the speech stream (header event, audio chunks, [DONE]) and an empty input. Byte-level audio analysis is not here (see parity.toml).
+[cell.media_tts_http_wire]
+covers = ["route:POST /v1/audio/speech", "route:POST /v1/audio/speech/stream", "route:GET /v1/audio/voices"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["tts"]
+est_s = 3
+step = [
+  {method = "GET", path = "/v1/audio/voices", expect = [{status = 200}, {json = "data", len_gte = 1}]},
+  {method = "POST", path = "/v1/audio/speech", timeout = 600, json = {model = "${model}", input = "Hello world. This is a test of the speech system.", instruct = "A calm adult female voice.", response_format = "wav"}, expect = [{status = 200}, {header = "content-type", contains = "audio"}]},
+  {method = "POST", path = "/v1/audio/speech", timeout = 600, json = {model = "${model}", input = "今天天气很好，我们一起去公园散步吧。", instruct = "A calm adult female voice.", response_format = "wav"}, expect = [{status = 200}, {header = "content-type", contains = "audio"}]},
+  {method = "POST", path = "/v1/audio/speech", timeout = 600, json = {model = "${model}", input = "Hi there.", instruct = "A calm adult female voice.", response_format = "mp3"}, expect = [{status = 200}, {header = "content-type", matches = "mpeg|wav"}, {header = "x-yunshu-audio-format-fallback", eq = "wav", when = {header = "content-type", contains = "wav"}}]},
+  {method = "POST", path = "/v1/audio/speech/stream", stream = true, timeout = 600, json = {model = "${model}", input = "Hello world. This is a test of the speech system.", instruct = "A calm adult female voice.", response_format = "wav"}, expect = [{status = 200}, {json = "done", eq = true}, {json = "events.0.type", eq = "header"}, {json = "events.*.type", contains = "audio"}, {json = "events.*.type", not_contains = "error"}, {json = "events.*.error", len_eq = 0}, {json = "events.*.audio", len_gte = 1}]},
+  {method = "POST", path = "/v1/audio/speech", json = {model = "${model}", input = ""}, expect = [{status = 400}, {json = "error.message", type = "str"}]},
+]
+
+# tts_served, SDK half: the official client's typed speech call returns audio bytes.
+[cell.media_tts_sdk_speech]
+covers = ["route:POST /v1/audio/speech"]
+level = "L1"
+kind = "sdk_case"
+sdk = "openai"
+target = ["server"]
+requires = ["tts"]
+est_s = 5
+step = [
+  {call = "audio.speech.create", args = {model = "${model}", voice = "alloy", input = "Good morning.", response_format = "wav", extra_body = {instruct = "A calm adult female voice."}}, bytes = true, expect = [{json = "size", gt = 1000}]},
+]
+
+# asr_served, error half: a body that is not audio is a 400/415/422 in the OpenAI error shape.
+[cell.media_asr_garbage_audio_refused]
+covers = ["route:POST /v1/audio/transcriptions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["asr"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/audio/transcriptions", timeout = 120, data = {model = "${model}"}, files = {file = {filename = "s.wav", content = "not audio", type = "audio/wav"}}, expect = [{status = [400, 415, 422]}, {json = "error.message", type = "str"}]},
+]
+
+# rerank_served: top_n and return_documents=false are honoured on /v1/rerank and /v1/score answers for the same documents (no Transformers reference oracle).
+[cell.media_rerank_top_n_documents]
+covers = ["route:POST /v1/rerank", "route:POST /v1/score"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["rerank"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/rerank", timeout = 600, json = {model = "${model}", query = "How do I renew my passport?", documents = ["Bananas are rich in potassium and grow in tropical climates.", "To renew a passport, submit the application form and two photographs to the consulate.", "The Pacific Ocean is the largest and deepest of Earth's oceans."], top_n = 2, return_documents = false}, expect = [{status = 200}, {json = "results", len_eq = 2}, {json = "results.0.index", eq = 1}, {json = "results.*.document", len_eq = 0}]},
+  {method = "POST", path = "/v1/score", timeout = 600, json = {model = "${model}", text_1 = "How do I renew my passport?", text_2 = ["Bananas are rich in potassium and grow in tropical climates.", "To renew a passport, submit the application form and two photographs to the consulate.", "The Pacific Ocean is the largest and deepest of Earth's oceans."]}, expect = [{status = 200}, {json = "data", len_eq = 3}, {json = "data.*.score", len_eq = 3}]},
+]
+
+# embed_served: the routes around /v1/embeddings (pooling, score aliases, rerank, labelled classify, the Ollama embed routes, an empty input); the vector geometry is in embeddings_geometry.
+[cell.media_embedding_route_shapes]
+covers = ["route:POST /v1/embeddings", "route:POST /v1/pooling", "route:POST /v1/score", "route:POST /v1/rerank", "route:POST /v1/classify", "route:POST /api/embed", "route:POST /api/embeddings"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["embedding"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/embeddings", json = {model = "${model}", input = ""}, expect = [{status = 400}, {json = "error.message", type = "str"}]},
+  {method = "POST", path = "/v1/pooling", timeout = 600, json = {model = "${model}", input = ["A cat sat on the warm windowsill.", "Quarterly earnings beat expectations as the stock market rallied."]}, expect = [{status = 200}, {json = "data", len_eq = 2}]},
+  {method = "POST", path = "/v1/score", timeout = 600, json = {model = "${model}", queries = "A cat sat on the warm windowsill.", documents = ["A small kitten rests on the sunny window ledge.", "Quarterly earnings beat expectations as the stock market rallied."], instruction = "ignored for bi-encoder"}, expect = [{status = 200}, {json = "data", len_eq = 2}]},
+  {method = "POST", path = "/v1/rerank", timeout = 600, json = {model = "${model}", query = "A cat sat on the warm windowsill.", documents = ["Quarterly earnings beat expectations as the stock market rallied.", "A small kitten rests on the sunny window ledge.", "Rain is expected tomorrow."], top_n = 2}, expect = [{status = 200}, {json = "results", len_eq = 2}, {json = "results.0.index", eq = 1}]},
+  {method = "POST", path = "/v1/classify", timeout = 600, json = {model = "${model}", input = "The central bank raised interest rates and bond yields climbed.", labels = ["financial news about interest rates and markets", "a football match report", "a cooking recipe"]}, expect = [{status = 200}, {json = "results.0.label", eq = "financial news about interest rates and markets"}]},
+  {method = "POST", path = "/v1/classify", timeout = 600, json = {model = "${model}", input = "The striker scored twice in the second half to win the derby 3-1.", labels = ["a football match report", "financial news about interest rates and markets", "a cooking recipe"]}, expect = [{status = 200}, {json = "results.0.label", eq = "a football match report"}]},
+  {method = "POST", path = "/v1/classify", timeout = 600, json = {model = "${model}", input = "Simmer the tomatoes with garlic and basil for twenty minutes, then stir in the cream.", labels = ["financial news about interest rates and markets", "a football match report", "a cooking recipe"]}, expect = [{status = 200}, {json = "results.0.label", eq = "a cooking recipe"}]},
+  {method = "POST", path = "/v1/classify", timeout = 600, json = {model = "${model}", input = "The new GPU compiler fuses small kernels and cuts memory traffic by a third.", labels = ["a cooking recipe", "software and hardware engineering", "a travel diary"]}, expect = [{status = 200}, {json = "results.0.label", eq = "software and hardware engineering"}]},
+  {method = "POST", path = "/api/embed", timeout = 600, json = {model = "${model}", input = ["A cat sat on the warm windowsill.", "A small kitten rests on the sunny window ledge.", "Quarterly earnings beat expectations as the stock market rallied."]}, expect = [{status = 200}, {json = "embeddings", len_eq = 3}]},
+  {method = "POST", path = "/api/embeddings", timeout = 600, json = {model = "${model}", prompt = "A cat sat on the warm windowsill."}, expect = [{status = 200}, {json = "embedding", type = "list", len_gte = 1}]},
+]
+
+# image_served: seeded generation (same seed, same bytes), the generation stream, a refused size. Decoding the PNG and edits/variations (a binary upload) are not here.
+[cell.media_image_generation_wire]
+covers = ["route:POST /v1/images/generations", "route:POST /v1/images/generations/stream"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["image"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/images/generations", timeout = 900, json = {model = "${model}", prompt = "a red apple on a table", n = 1, response_format = "b64_json", size = "256x256", num_inference_steps = 2, seed = 7}, expect = [{status = 200}, {json = "data.0.b64_json", nonempty = true}], save = {img = "data.0.b64_json"}},
+  {method = "POST", path = "/v1/images/generations", timeout = 900, json = {model = "${model}", prompt = "a red apple on a table", n = 1, response_format = "b64_json", size = "256x256", num_inference_steps = 2, seed = 7}, expect = [{status = 200}, {json = "data.0.b64_json", eq = "${img}"}]},
+  {method = "POST", path = "/v1/images/generations/stream", stream = true, timeout = 900, json = {model = "${model}", prompt = "a blue cube", size = "256x256", num_inference_steps = 2, seed = 7}, expect = [{status = 200}, {json = "events.*.is_final", contains = true}, {json = "events.*.error", len_eq = 0}]},
+  {method = "POST", path = "/v1/images/generations", json = {model = "${model}", prompt = "x", size = "100x100"}, expect = [{status = 400}, {json = "error.message", type = "str"}]},
+]
+
+# ocr_served, error half: a body that is not an image is a 400/415/422 in the OpenAI error shape.
+[cell.media_ocr_garbage_image_refused]
+covers = ["route:POST /v1/ocr"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["ocr"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/ocr", timeout = 120, data = {model = "${model}"}, files = {file = {filename = "t.png", content = "not an image", type = "image/png"}}, expect = [{status = [400, 415, 422]}, {json = "error.message", type = "str"}]},
+]
+
+# omni_image_audio_in, image half: an Anthropic image block reaches a vision model (no audio here).
+[cell.omni_image_messages_colour]
+covers = ["route:POST /v1/messages"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["vision"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 64, temperature = 0, thinking = {type = "disabled"}, messages = [{role = "user", content = [{type = "image", source = {type = "base64", media_type = "image/png", data = "iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAABqklEQVR42u3SAQkAAAjAsPcvrTUUBktw3hScJQEGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGlQCDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGBYOCQTEoGBSDgkHBoBgUDAoGxaBgUAwKBgWDYlAwKAYFg4JBMSgYFIOCQcGgGBQMikHBoGBQDAoGBYNiUDAoBgWDgkExKBgUg4JBwaAYFAyKQcGgYFAMCgbFoGBQMCgGBYOCQTEoGBSDgkHBoBgUDIpBwaBgUAwKBsWgYFAwKAYFg2JQMCgYFIOCQcGgGBQMikHBoGBQDAoGxaBgUDAoBgWDYlAwKBgUg4JBMSgYFAyKQcGgYFAMCgbFoGBQMCgGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAwKAYFg2JQMCgYFIOCQTEoGBQMikHBoBgUDAoGxaBgUAwKBgWDYlAwKBgUg4JBMSgYFAyKQcGgGBQMCgbFoGBQDAoGBYNiUDAoBgWDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg/LSAtKgR25Lb1hXAAAAAElFTkSuQmCC"}}, {type = "text", text = "What colour is this image? One word."}]}]}, expect = [{status = 200}, {json = "content.*.text", joined_matches = "(?i)red"}]},
+]
+
+# omni_speech_stream, text half: native speech streaming (text event, 24 kHz audio events, done event, [DONE]) and an unknown speaker. Audio and image inputs are not here.
+[cell.omni_speech_stream_text]
+covers = ["route:POST /v1/omni/speech/stream"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["omni_speech"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/omni/speech/stream", stream = true, timeout = 600, json = {text = "Say hello in one short sentence.", thinker_max_new_tokens = 48}, expect = [{status = 200}, {json = "done", eq = true}, {json = "events.*.type", contains = "text"}, {json = "events.*.type", contains = "audio"}, {json = "events.*.type", contains = "done"}, {json = "events.*.type", not_contains = "error"}, {json = "events.*.sr", contains = 24000}]},
+  {method = "POST", path = "/v1/omni/speech/stream", json = {text = "hi", speaker = "nobody"}, expect = [{status = 400}]},
+]
+
+# vision_input: the same image through Chat, Messages, Responses and Ollama /api/chat, each counted as more prompt tokens than the text-only question; a 1x1 image is a reply or a client error, never a 500.
+[cell.vision_image_input_dialects]
+covers = ["route:POST /v1/chat/completions", "route:POST /v1/messages", "route:POST /v1/responses", "route:POST /api/chat"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["vision"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", max_tokens = 4, enable_thinking = false, messages = [{role = "user", content = "What colour is this image? One word."}]}, expect = [{status = 200}, {json = "usage.prompt_tokens", gte = 1}], save = {base = "usage.prompt_tokens"}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", max_tokens = 24, enable_thinking = false, messages = [{role = "user", content = [{type = "text", text = "What colour is this image? One word."}, {type = "image_url", image_url = {url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAABqklEQVR42u3SAQkAAAjAsPcvrTUUBktw3hScJQEGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGlQCDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGBYOCQTEoGBSDgkHBoBgUDAoGxaBgUAwKBgWDYlAwKAYFg4JBMSgYFIOCQcGgGBQMikHBoGBQDAoGBYNiUDAoBgWDgkExKBgUg4JBwaAYFAyKQcGgYFAMCgbFoGBQMCgGBYOCQTEoGBSDgkHBoBgUDIpBwaBgUAwKBsWgYFAwKAYFg2JQMCgYFIOCQcGgGBQMikHBoGBQDAoGxaBgUDAoBgWDYlAwKBgUg4JBMSgYFAyKQcGgYFAMCgbFoGBQMCgGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAwKAYFg2JQMCgYFIOCQTEoGBQMikHBoBgUDAoGxaBgUAwKBgWDYlAwKBgUg4JBMSgYFAyKQcGgGBQMCgbFoGBQDAoGBYNiUDAoBgWDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg/LSAtKgR25Lb1hXAAAAAElFTkSuQmCC"}}]}]}, expect = [{status = 200}, {json = "choices.0.message", type = "dict"}, {json = "usage.prompt_tokens", gt = "${base}"}]},
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 24, thinking = {type = "disabled"}, messages = [{role = "user", content = [{type = "image", source = {type = "base64", media_type = "image/png", data = "iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAABqklEQVR42u3SAQkAAAjAsPcvrTUUBktw3hScJQEGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGlQCDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGBYOCQTEoGBSDgkHBoBgUDAoGxaBgUAwKBgWDYlAwKAYFg4JBMSgYFIOCQcGgGBQMikHBoGBQDAoGBYNiUDAoBgWDgkExKBgUg4JBwaAYFAyKQcGgYFAMCgbFoGBQMCgGBYOCQTEoGBSDgkHBoBgUDIpBwaBgUAwKBsWgYFAwKAYFg2JQMCgYFIOCQcGgGBQMikHBoGBQDAoGxaBgUDAoBgWDYlAwKBgUg4JBMSgYFAyKQcGgYFAMCgbFoGBQMCgGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAwKAYFg2JQMCgYFIOCQTEoGBQMikHBoBgUDAoGxaBgUAwKBgWDYlAwKBgUg4JBMSgYFAyKQcGgGBQMCgbFoGBQDAoGBYNiUDAoBgWDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg/LSAtKgR25Lb1hXAAAAAElFTkSuQmCC"}}, {type = "text", text = "What colour is this image? One word."}]}]}, expect = [{status = 200}, {json = "usage.input_tokens", gt = "${base}"}]},
+  {method = "POST", path = "/v1/responses", json = {model = "${model}", max_output_tokens = 24, enable_thinking = false, input = [{role = "user", content = [{type = "input_text", text = "What colour is this image? One word."}, {type = "input_image", image_url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAABqklEQVR42u3SAQkAAAjAsPcvrTUUBktw3hScJQEGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGlQCDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGBYOCQTEoGBSDgkHBoBgUDAoGxaBgUAwKBgWDYlAwKAYFg4JBMSgYFIOCQcGgGBQMikHBoGBQDAoGBYNiUDAoBgWDgkExKBgUg4JBwaAYFAyKQcGgYFAMCgbFoGBQMCgGBYOCQTEoGBSDgkHBoBgUDIpBwaBgUAwKBsWgYFAwKAYFg2JQMCgYFIOCQcGgGBQMikHBoGBQDAoGxaBgUDAoBgWDYlAwKBgUg4JBMSgYFAyKQcGgYFAMCgbFoGBQMCgGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAwKAYFg2JQMCgYFIOCQTEoGBQMikHBoBgUDAoGxaBgUAwKBgWDYlAwKBgUg4JBMSgYFAyKQcGgGBQMCgbFoGBQDAoGBYNiUDAoBgWDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg/LSAtKgR25Lb1hXAAAAAElFTkSuQmCC"}]}]}, expect = [{status = 200}, {json = "usage.input_tokens", gt = "${base}"}]},
+  {method = "POST", path = "/api/chat", json = {model = "${model}", stream = false, options = {num_predict = 16}, messages = [{role = "user", content = "What colour is this image?", images = ["iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAABqklEQVR42u3SAQkAAAjAsPcvrTUUBktw3hScJQEGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGlQCDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGBYOCQTEoGBSDgkHBoBgUDAoGxaBgUAwKBgWDYlAwKAYFg4JBMSgYFIOCQcGgGBQMikHBoGBQDAoGBYNiUDAoBgWDgkExKBgUg4JBwaAYFAyKQcGgYFAMCgbFoGBQMCgGBYOCQTEoGBSDgkHBoBgUDIpBwaBgUAwKBsWgYFAwKAYFg2JQMCgYFIOCQcGgGBQMikHBoGBQDAoGxaBgUDAoBgWDYlAwKBgUg4JBMSgYFAyKQcGgYFAMCgbFoGBQMCgGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAwKAYFg2JQMCgYFIOCQTEoGBQMikHBoBgUDAoGxaBgUAwKBgWDYlAwKBgUg4JBMSgYFAyKQcGgGBQMCgbFoGBQDAoGBYNiUDAoBgWDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg/LSAtKgR25Lb1hXAAAAAElFTkSuQmCC"]}]}, expect = [{status = 200}, {json = "prompt_eval_count", gt = "${base}"}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", max_tokens = 8, enable_thinking = false, messages = [{role = "user", content = [{type = "text", text = "Describe."}, {type = "image_url", image_url = {url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="}}]}]}, expect = [{status = [200, 400, 413, 415, 422]}, {json = "error.message", type = "str", when = {status = [400, 413, 415, 422]}}]},
+]
+
+# vision_input, text-only branch: a model without vision refuses an image in Chat and in Messages, in each API's error shape, naming the image.
+[cell.vision_refused_by_text_models]
+covers = ["route:POST /v1/chat/completions", "route:POST /v1/messages"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat", "!vision"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", max_tokens = 8, messages = [{role = "user", content = [{type = "text", text = "What colour is this image? One word."}, {type = "image_url", image_url = {url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAABqklEQVR42u3SAQkAAAjAsPcvrTUUBktw3hScJQEGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGlQCDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGBYOCQTEoGBSDgkHBoBgUDAoGxaBgUAwKBgWDYlAwKAYFg4JBMSgYFIOCQcGgGBQMikHBoGBQDAoGBYNiUDAoBgWDgkExKBgUg4JBwaAYFAyKQcGgYFAMCgbFoGBQMCgGBYOCQTEoGBSDgkHBoBgUDIpBwaBgUAwKBsWgYFAwKAYFg2JQMCgYFIOCQcGgGBQMikHBoGBQDAoGxaBgUDAoBgWDYlAwKBgUg4JBMSgYFAyKQcGgYFAMCgbFoGBQMCgGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAwKAYFg2JQMCgYFIOCQTEoGBQMikHBoBgUDAoGxaBgUAwKBgWDYlAwKBgUg4JBMSgYFAyKQcGgGBQMCgbFoGBQDAoGBYNiUDAoBgWDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg/LSAtKgR25Lb1hXAAAAAElFTkSuQmCC"}}]}]}, expect = [{status = 400}, {json = "error.message", matches = "(?i)image"}]},
+  {method = "POST", path = "/v1/messages", headers = {anthropic-version = "2023-06-01"}, json = {model = "${model}", max_tokens = 8, messages = [{role = "user", content = [{type = "image", source = {type = "base64", media_type = "image/png", data = "iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAABqklEQVR42u3SAQkAAAjAsPcvrTUUBktw3hScJQEGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGlQCDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGBYOCQTEoGBSDgkHBoBgUDAoGxaBgUAwKBgWDYlAwKAYFg4JBMSgYFIOCQcGgGBQMikHBoGBQDAoGBYNiUDAoBgWDgkExKBgUg4JBwaAYFAyKQcGgYFAMCgbFoGBQMCgGBYOCQTEoGBSDgkHBoBgUDIpBwaBgUAwKBsWgYFAwKAYFg2JQMCgYFIOCQcGgGBQMikHBoGBQDAoGxaBgUDAoBgWDYlAwKBgUg4JBMSgYFAyKQcGgYFAMCgbFoGBQMCgGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAwKAYFg2JQMCgYFIOCQTEoGBQMikHBoBgUDAoGxaBgUAwKBgWDYlAwKBgUg4JBMSgYFAyKQcGgGBQMCgbFoGBQDAoGBYNiUDAoBgWDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg/LSAtKgR25Lb1hXAAAAAElFTkSuQmCC"}}, {type = "text", text = "What colour?"}]}]}, expect = [{status = 400}, {json = "type", eq = "error"}, {json = "error.message", type = "str"}]},
+]
+
+# vision_media_cache: the same image twice hits the prefix cache with the same answer; a different image reuses less than a repeat. Only for models whose card engages the image prefix cache (trait image_apc).
+[cell.vision_image_prefix_cache]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["vision", "image_apc"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", max_tokens = 12, temperature = 0, enable_thinking = false, messages = [{role = "user", content = [{type = "text", text = "Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. "}, {type = "image_url", image_url = {url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAABqklEQVR42u3SAQkAAAjAsPcvrTUUBktw3hScJQEGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGlQCDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGBYOCQTEoGBSDgkHBoBgUDAoGxaBgUAwKBgWDYlAwKAYFg4JBMSgYFIOCQcGgGBQMikHBoGBQDAoGBYNiUDAoBgWDgkExKBgUg4JBwaAYFAyKQcGgYFAMCgbFoGBQMCgGBYOCQTEoGBSDgkHBoBgUDIpBwaBgUAwKBsWgYFAwKAYFg2JQMCgYFIOCQcGgGBQMikHBoGBQDAoGxaBgUDAoBgWDYlAwKBgUg4JBMSgYFAyKQcGgYFAMCgbFoGBQMCgGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAwKAYFg2JQMCgYFIOCQTEoGBQMikHBoBgUDAoGxaBgUAwKBgWDYlAwKBgUg4JBMSgYFAyKQcGgGBQMCgbFoGBQDAoGBYNiUDAoBgWDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg/LSAtKgR25Lb1hXAAAAAElFTkSuQmCC"}}]}]}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}], save = {first = "choices.0.message.content"}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", max_tokens = 12, temperature = 0, enable_thinking = false, messages = [{role = "user", content = [{type = "text", text = "Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. "}, {type = "image_url", image_url = {url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAABqklEQVR42u3SAQkAAAjAsPcvrTUUBktw3hScJQEGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGlQCDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGBYOCQTEoGBSDgkHBoBgUDAoGxaBgUAwKBgWDYlAwKAYFg4JBMSgYFIOCQcGgGBQMikHBoGBQDAoGBYNiUDAoBgWDgkExKBgUg4JBwaAYFAyKQcGgYFAMCgbFoGBQMCgGBYOCQTEoGBSDgkHBoBgUDIpBwaBgUAwKBsWgYFAwKAYFg2JQMCgYFIOCQcGgGBQMikHBoGBQDAoGxaBgUDAoBgWDYlAwKBgUg4JBMSgYFAyKQcGgYFAMCgbFoGBQMCgGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAwKAYFg2JQMCgYFIOCQTEoGBQMikHBoBgUDAoGxaBgUAwKBgWDYlAwKBgUg4JBMSgYFAyKQcGgGBQMCgbFoGBQDAoGBYNiUDAoBgWDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg/LSAtKgR25Lb1hXAAAAAElFTkSuQmCC"}}]}]}, expect = [{status = 200}, {json = "usage.prompt_tokens_details.cached_tokens", gt = 0}, {json = "choices.0.message.content", eq = "${first}"}], save = {hit = "usage.prompt_tokens_details.cached_tokens"}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", max_tokens = 12, temperature = 0, enable_thinking = false, messages = [{role = "user", content = [{type = "text", text = "Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. Describe the colour of this image in one word. "}, {type = "image_url", image_url = {url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAAAAXNSR0IArs4c6QAAAHhlWElmTU0AKgAAAAgABAEaAAUAAAABAAAAPgEbAAUAAAABAAAARgEoAAMAAAABAAIAAIdpAAQAAAABAAAATgAAAAAAAABIAAAAAQAAAEgAAAABAAOgAQADAAAAAQABAACgAgAEAAAAAQAAAOCgAwAEAAAAAQAAAOAAAAAAkdYQAwAAAAlwSFlzAAALEwAACxMBAJqcGAAABCtJREFUeAHt0kENADAMxLBu/Dl3Gos8XASn1GdmxylQLXCrw+xS4BcAlIN0AUDT7zEOUAbSBQBNv8c4QBlIFwA0/R7jAGUgXQDQ9HuMA5SBdAFA0+8xDlAG0gUATb/HOEAZSBcANP0e4wBlIF0A0PR7jAOUgXQBQNPvMQ5QBtIFAE2/xzhAGUgXADT9HuMAZSBdAND0e4wDlIF0AUDT7zEOUAbSBQBNv8c4QBlIFwA0/R7jAGUgXQDQ9HuMA5SBdAFA0+8xDlAG0gUATb/HOEAZSBcANP0e4wBlIF0A0PR7jAOUgXQBQNPvMQ5QBtIFAE2/xzhAGUgXADT9HuMAZSBdAND0e4wDlIF0AUDT7zEOUAbSBQBNv8c4QBlIFwA0/R7jAGUgXQDQ9HuMA5SBdAFA0+8xDlAG0gUATb/HOEAZSBcANP0e4wBlIF0A0PR7jAOUgXQBQNPvMQ5QBtIFAE2/xzhAGUgXADT9HuMAZSBdAND0e4wDlIF0AUDT7zEOUAbSBQBNv8c4QBlIFwA0/R7jAGUgXQDQ9HuMA5SBdAFA0+8xDlAG0gUATb/HOEAZSBcANP0e4wBlIF0A0PR7jAOUgXQBQNPvMQ5QBtIFAE2/xzhAGUgXADT9HuMAZSBdAND0e4wDlIF0AUDT7zEOUAbSBQBNv8c4QBlIFwA0/R7jAGUgXQDQ9HuMA5SBdAFA0+8xDlAG0gUATb/HOEAZSBcANP0e4wBlIF0A0PR7jAOUgXQBQNPvMQ5QBtIFAE2/xzhAGUgXADT9HuMAZSBdAND0e4wDlIF0AUDT7zEOUAbSBQBNv8c4QBlIFwA0/R7jAGUgXQDQ9HuMA5SBdAFA0+8xDlAG0gUATb/HOEAZSBcANP0e4wBlIF0A0PR7jAOUgXQBQNPvMQ5QBtIFAE2/xzhAGUgXADT9HuMAZSBdAND0e4wDlIF0AUDT7zEOUAbSBQBNv8c4QBlIFwA0/R7jAGUgXQDQ9HuMA5SBdAFA0+8xDlAG0gUATb/HOEAZSBcANP0e4wBlIF0A0PR7jAOUgXQBQNPvMQ5QBtIFAE2/xzhAGUgXADT9HuMAZSBdAND0e4wDlIF0AUDT7zEOUAbSBQBNv8c4QBlIFwA0/R7jAGUgXQDQ9HuMA5SBdAFA0+8xDlAG0gUATb/HOEAZSBcANP0e4wBlIF0A0PR7jAOUgXQBQNPvMQ5QBtIFAE2/xzhAGUgXADT9HuMAZSBdAND0e4wDlIF0AUDT7zEOUAbSBQBNv8c4QBlIFwA0/R7jAGUgXQDQ9HuMA5SBdAFA0+8xDlAG0gUATb/HOEAZSBcANP0e4wBlIF0A0PR7jAOUgXQBQNPvMQ5QBtIFAE2/xzhAGUgXADT9HuMAZSBdAND0e4wDlIF0AUDT7zEOUAbSBQBNv8c4QBlIFwA0/R7jHmGzAr+de5/kAAAAAElFTkSuQmCC"}}]}]}, expect = [{status = 200}, {json = "usage.prompt_tokens_details.cached_tokens", lte = "${hit}"}, {json = "usage.prompt_tokens_details.cached_tokens", ne = "${hit}"}]},
+]
+
+# respfeat-citations: a streamed Messages answer to a cited document carries a citation delta for BLUE and no raw [[cite:..]] marker in the text.
+[cell.respfeat_citations_stream]
+covers = ["route:POST /v1/messages"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/messages", stream = true, json = {model = "${model}", system = "Answer with source text BEFORE the citation. Use double opening and closing square brackets for citations. For this document, the complete answer is BLUE[[cite:0:0:4]].", max_tokens = 96, stream = true, thinking = {type = "disabled"}, temperature = 0, messages = [{role = "user", content = [{type = "document", source = {type = "text", media_type = "text/plain", data = "BLUE"}, citations = {enabled = true}}, {type = "text", text = "What color word appears in the document? Write BLUE followed immediately by [[cite:0:0:4]], preserving both pairs of square brackets."}]}]}, expect = [{status = 200}, {json = "events.-1.type", eq = "message_stop"}, {json = "events.*.delta.citation.cited_text", joined_matches = "^BLUE"}, {text = true, not_contains = "[[cite:"}]},
+]
+
+# respfeat-computer, vision branch: the computer tool is forced, streamed as a computer_call with a screenshot action; its screenshot output is read by the model.
+[cell.respfeat_computer_vision]
+covers = ["route:POST /v1/responses"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["vision"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/responses", stream = true, json = {model = "${model}", input = "Use the computer tool to take a screenshot. The actions must be exactly [{\"type\":\"screenshot\"}].", tools = [{type = "computer"}], tool_choice = {type = "computer"}, stream = true, store = true, max_output_tokens = 128, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {json = "events.-1.type", eq = "response.completed"}, {json = "events.-1.response.output.0.type", eq = "computer_call"}, {json = "events.-1.response.output.0.actions", eq = [{type = "screenshot"}]}, {json = "events.*.item.type", contains = "computer_call"}], save = {rid = "events.-1.response.id", cid = "events.-1.response.output.0.call_id"}},
+  {method = "POST", path = "/v1/responses", json = {model = "${model}", previous_response_id = "${rid}", input = [{type = "computer_call_output", call_id = "${cid}", output = {type = "computer_screenshot", image_url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAABqklEQVR42u3SAQkAAAjAsPcvrTUUBktw3hScJQEGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGlQCDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGBYOCQTEoGBSDgkHBoBgUDAoGxaBgUAwKBgWDYlAwKAYFg4JBMSgYFIOCQcGgGBQMikHBoGBQDAoGBYNiUDAoBgWDgkExKBgUg4JBwaAYFAyKQcGgYFAMCgbFoGBQMCgGBYOCQTEoGBSDgkHBoBgUDIpBwaBgUAwKBsWgYFAwKAYFg2JQMCgYFIOCQcGgGBQMikHBoGBQDAoGxaBgUDAoBgWDYlAwKBgUg4JBMSgYFAyKQcGgYFAMCgbFoGBQMCgGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAwKAYFg2JQMCgYFIOCQTEoGBQMikHBoBgUDAoGxaBgUAwKBgWDYlAwKBgUg4JBMSgYFAyKQcGgGBQMCgbFoGBQDAoGBYNiUDAoBgWDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg/LSAtKgR25Lb1hXAAAAAElFTkSuQmCC"}}], instructions = "Say BLUE in your answer.", max_output_tokens = 64, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {json = "status", eq = "completed"}, {json = "output.*.content.*.text", joined_nonempty = true}]},
+]
+
+# respfeat-computer, text-only branch: the same computer_call, then a screenshot sent to a model without vision is refused naming the media it does not accept.
+# mcp: the JSON-RPC wire of /v1/mcp (initialize, tools/list, an unknown method, a notification, a tool call) and the client status and tools routes. No model; SSE and the tool-name set comparison are not here.
+[cell.mcp_json_rpc_wire]
+covers = ["route:POST /v1/mcp", "route:GET /v1/mcp/tools", "route:GET /v1/mcp/client/status", "route:GET /v1/mcp/client/tools"]
+level = "L1"
+kind = "http_case"
+step = [
+  {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", id = 1, method = "initialize", params = {protocolVersion = "2025-03-26", capabilities = {}, clientInfo = {name = "routes", version = "1"}}}, expect = [{status = 200}, {json = "jsonrpc", eq = "2.0"}, {json = "id", eq = 1}, {json = "result", type = "dict"}, {json = "result.serverInfo.name", nonempty = true}]},
+  {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", id = 2, method = "tools/list"}, expect = [{status = 200}, {json = "result.tools", each_has = ["name", "inputSchema"]}], save = {tname = "result.tools.0.name"}},
+  {method = "GET", path = "/v1/mcp/tools", expect = [{status = 200}, {json = "tools", type = "list"}]},
+  {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", id = 3, method = "nope/never"}, expect = [{json = "error.code", eq = -32601}, {json = "id", eq = 3}]},
+  {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", method = "notifications/initialized"}, expect = [{status = [200, 202, 204]}, {text = true, not_contains = "{\"jsonrpc\""}]},
+  {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", id = 4, method = "tools/call", params = {name = "${tname}", arguments = {}}}, expect = [{status = 200}, {json = "jsonrpc", eq = "2.0"}]},
+  {method = "GET", path = "/v1/mcp/client/status", expect = [{status = 200}, {json = "enabled"}]},
+  {method = "GET", path = "/v1/mcp/client/tools", expect = [{status = 200}, {json = "tools", type = "list"}]},
+]
+
+# containers: the /v1/containers lifecycle (create with expiry, retrieve, list, file upload / list / metadata / content, a hostile file name, deletes, 404 after delete). Needs YUNSHU_CODE_EXECUTION and srt on PATH (without srt the server answers 503).
+[cell.containers_lifecycle]
+covers = ["route:POST /v1/containers", "route:GET /v1/containers", "route:GET /v1/containers/{container_id}", "route:DELETE /v1/containers/{container_id}", "route:POST /v1/containers/{container_id}/files", "route:GET /v1/containers/{container_id}/files", "route:GET /v1/containers/{container_id}/files/{file_id}", "route:GET /v1/containers/{container_id}/files/{file_id}/content", "route:DELETE /v1/containers/{container_id}/files/{file_id}"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 3
+env = {YUNSHU_CODE_EXECUTION = "1"}
+step = [
+  {method = "POST", path = "/v1/containers", timeout = 120, json = {name = "route-check", expires_after = {anchor = "last_active_at", minutes = 5}}, expect = [{status = 200}, {json = "id", matches = "^cntr_"}, {json = "status", eq = "running"}, {json = "expires_after.minutes", eq = 5}, {json = "network_policy.type", eq = "disabled"}], save = {cid = "id"}},
+  {method = "GET", path = "/v1/containers/${cid}", expect = [{status = 200}, {json = "name", eq = "route-check"}]},
+  {method = "GET", path = "/v1/containers", expect = [{status = 200}, {json = "data.*.id", contains = "${cid}"}]},
+  {method = "POST", path = "/v1/containers/${cid}/files", timeout = 120, files = {file = {filename = "data.csv", content = "a,b\n1,2\n", type = "text/csv"}}, expect = [{status = 200}, {json = "path", eq = "/mnt/data/data.csv"}, {json = "source", eq = "user"}], save = {fid = "id"}},
+  {method = "GET", path = "/v1/containers/${cid}/files", expect = [{status = 200}, {json = "data", len_eq = 1}, {json = "data.*.id", contains = "${fid}"}]},
+  {method = "GET", path = "/v1/containers/${cid}/files/${fid}", expect = [{status = 200}, {json = "bytes", eq = 8}]},
+  {method = "GET", path = "/v1/containers/${cid}/files/${fid}/content", expect = [{status = 200}, {text = true, eq = "a,b\n1,2\n"}]},
+  {method = "POST", path = "/v1/containers/${cid}/files", files = {file = {filename = "../escape.txt", content = "x", type = "text/plain"}}, expect = [{status = 400}]},
+  {method = "DELETE", path = "/v1/containers/${cid}/files/${fid}", expect = [{status = 200}]},
+  {method = "GET", path = "/v1/containers/${cid}/files", expect = [{status = 200}, {json = "data", len_eq = 0}]},
+  {method = "DELETE", path = "/v1/containers/${cid}", expect = [{status = 200}]},
+  {method = "GET", path = "/v1/containers/${cid}", expect = [{status = 404}]},
+]
+
+# web_fetch_ssrf, refusal half: web_fetch of a loopback URL returns the API's error block (the SSRF guard is on by default). That the page is never requested needs a recording backend and is not here.
+[cell.web_fetch_loopback_refused]
+covers = ["route:POST /v1/messages"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/messages", timeout = 240, headers = {anthropic-beta = "web-fetch-2025-09-10"}, json = {model = "${model}", max_tokens = 256, tool_choice = {type = "tool", name = "web_fetch"}, tools = [{type = "web_fetch_20250910", name = "web_fetch", max_uses = 1}], messages = [{role = "user", content = "Fetch http://127.0.0.1:9/page and quote it."}]}, expect = [{status = 200}, {json = "content.*.type", contains = "web_fetch_tool_result"}, {json = "content.*.content.type", contains = "web_fetch_tool_result_error"}, {json = "content.*.content.error_code", len_gte = 1}]},
+]
