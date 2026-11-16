@@ -207,17 +207,15 @@ def submit_session(
     """Queue, wait and ingest one model's session. Returns (cell statuses, gpu seconds of all attempts)."""
     gq = gq or gpuq_client()
     groups = group_by_env(plan.run)
+    env = next(iter(groups), ())  # one job runs every restart-class group one after another (`session.run_model`): one load per group
     if len(groups) > 1:
-        raise RuntimeError(
-            f"{entry['id']}: cells need {len(groups)} restart-class setting groups; one gpuq job runs one"
-        )
-    env = next(iter(groups), ())
+        env = tuple(sorted(groups))
     sid = f"{run_id}/{entry['id']}/{cfg_hash(env)}"
     events_file = spool / f"{run_id}.{entry['id']}.events.jsonl"
     events_file.parent.mkdir(parents=True, exist_ok=True)
     events_file.touch()  # gpuq's preflight wants every path of the command to exist
     load_s = _load_estimate(entry, models_dir)
-    est = estimate_s(plan.run, load_s)
+    est = estimate_s(plan.run, load_s * max(1, len(groups)))
     cap = TIER_CAP_GPU_MIN.get(tier or "merge", 45)
     timeout_min = min(float(cap), max(5.0, math.ceil((est * DRIFT + load_s) / 60)))
     gpu_s = wall0 = 0.0
@@ -283,13 +281,15 @@ def submit_session(
         ),
         None,
     )
-    inner = next(
-        (e.get("status") for e in reversed(evs) if e.get("t") == "session"), None
-    )
+    last_status: dict[str, str] = {}
+    for e in evs:
+        if e.get("t") == "session":
+            last_status[e.get("session_id", "")] = e.get("status")
+    inner = "done" if last_status and all(v == "done" for v in last_status.values()) else None
     done = (
         done and inner == "done"
     )  # the job reached its end, but did the server come up and finish its cells?
-    emit({"t": "session", "session_id": sid, "run_id": run_id, "model": entry["id"], "cfg_hash": cfg_hash(env), "loads": attempts,
+    emit({"t": "session", "session_id": sid, "run_id": run_id, "model": entry["id"], "cfg_hash": cfg_hash(env), "loads": attempts * max(1, len(groups)),
           "reloads": 0, "load_s": load_real, "gpu_s": round(gpu_s, 1), "status": "done" if done else "INFRA"})  # fmt: skip
     emit(
         {

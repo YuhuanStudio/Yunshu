@@ -198,14 +198,6 @@ def test_budget_drift_and_tier_cap_are_reported(tmp_path):
     )
 
 
-def test_cells_needing_different_restart_settings_cannot_share_one_job(tmp_path):
-    import pytest
-
-    gq = FakeGq([])
-    with pytest.raises(RuntimeError, match="restart-class"):
-        collect(gq, [cell("a"), cell("b", env={"YUNSHU_X": "1"})], tmp_path)
-
-
 def test_session_command_carries_the_resume_flag_and_the_tree(tmp_path):
     argv = queue.session_argv(
         ENTRY, "r1", tmp_path / "e.jsonl", "merge", ["a*"], None, True
@@ -241,3 +233,15 @@ def test_a_session_whose_server_never_came_up_is_infra_even_though_the_job_finis
         statuses == ["NOT_RUN"] and len(gq.submits) == 1
     )  # no blind retry of a load that failed
     assert [e for e in ev if e["t"] == "session"][-1]["status"] == "INFRA"
+
+
+def test_a_model_with_several_restart_groups_runs_them_in_one_job(tmp_path):
+    cells = [cell("a"), cell("b", env={"YUNSHU_X": "1"}), cell("c", env={"YUNSHU_X": "2"})]
+    s1 = {**SESSION, "session_id": "s1", "status": "done"}
+    s2 = {**SESSION, "session_id": "s2", "status": "done"}
+    s3 = {**SESSION, "session_id": "s3", "status": "done"}
+    gq = FakeGq([[cell_ev("r1", "a"), s1, cell_ev("r1", "b"), s2, cell_ev("r1", "c"), s3, DONE]])
+    statuses, _gpu_s, ev = collect(gq, cells, tmp_path)
+    assert statuses == ["PASS"] * 3 and len(gq.submits) == 1
+    sess = [e for e in ev if e["t"] == "session"][-1]
+    assert sess["status"] == "done" and sess["loads"] == 3
