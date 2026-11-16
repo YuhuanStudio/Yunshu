@@ -195,22 +195,23 @@ def _validate_over(o, where: str) -> None:
         )
 
 
-_GEN = re.compile(r"\$\{(speech_b64|speech_uri|speech_pcm_b64|png_uri):([^}]*)\}")
+_GEN = re.compile(r"\$\{(speech_b64|speech_uri|speech_pcm_b64|png_uri|png_b64):([^}]*)\}")
 _GEN_CACHE: dict = {}
 
 
 def _gen(m) -> str:
     """A generated binary fixture inlined into a JSON body: ``${speech_b64:text}`` (base64 of a spoken WAV), ``${speech_uri:text}``
-    (the same as a data: URI), ``${speech_pcm_b64:text}`` (raw 24 kHz PCM16 of the speech, the Realtime input), ``${png_uri:r,g,b}`` (a flat 16x16 PNG as a data: URI)."""
+    (the same as a data: URI), ``${speech_pcm_b64:text}`` (raw 24 kHz PCM16 of the speech, the Realtime input), ``${png_uri:r,g,b[,size]}`` (a flat PNG, 16x16 unless a size is given, as a data: URI; ``png_b64`` the bare base64)."""
     import base64
 
     kind, arg = m.group(1), m.group(2)
     key = (kind, arg)
     if key not in _GEN_CACHE:
-        if kind == "png_uri":
-            rgb = [int(x) for x in arg.split(",")]
-            raw = binary.build({"kind": "png", "width": 16, "height": 16, "rgb": rgb})
-            _GEN_CACHE[key] = "data:image/png;base64," + base64.b64encode(raw).decode()
+        if kind in ("png_uri", "png_b64"):
+            *rgb, size = [int(x) for x in arg.split(",")] if arg.count(",") >= 3 else [*(int(x) for x in arg.split(",")), 16]
+            raw = binary.build({"kind": "png", "width": size, "height": size, "rgb": rgb})
+            b64 = base64.b64encode(raw).decode()
+            _GEN_CACHE[key] = "data:image/png;base64," + b64 if kind == "png_uri" else b64
         elif kind == "speech_pcm_b64":  # raw mono int16 PCM at 24 kHz: the Realtime input format
             wav = binary.build({"kind": "speech", "text": arg, "rate": 24000})
             at = wav.index(b"data") + 8

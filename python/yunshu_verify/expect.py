@@ -97,6 +97,7 @@ OPS = {
     and (all(x is None for x in got[:-1]) and got[-1] is not None) is bool(want),
     "each_has": lambda got, want: isinstance(got, list) and bool(got) and all(isinstance(x, dict) and all(k in x for k in want) for x in got),
     "increasing": lambda got, want: isinstance(got, list) and len(got) > 1 and (all(a < b for a, b in zip(got, got[1:], strict=False)) is bool(want)),
+    "joined_len_gte": lambda got, want: isinstance(got, list) and len("".join(map(_text, got))) >= want,
     "joined_nonempty": lambda got, want: isinstance(got, list) and bool("".join(map(_text, got)).strip()) is bool(want),
     "distinct_words_gte": lambda got, want: isinstance(got, str) and len(set(re.findall(r"\w+", got.casefold()))) >= want,
 }  # fmt: skip
@@ -107,7 +108,7 @@ ARITH = (*PATH_OPS, "eq_diff", "ratio_between")
 
 
 def lookup(doc: Any, path: str) -> Any:
-    """Dotted path into dicts and lists (`a.0.b`); `*` maps over a list and collects what exists; MISSING if absent."""
+    """Dotted path into dicts and lists (`a.0.b`); `*` maps over a list and collects what exists, `?key=value` keeps the list items whose key equals the value; MISSING if absent."""
     cur = [doc]
     star = False
     for part in path.split(".") if path else []:
@@ -117,6 +118,11 @@ def lookup(doc: Any, path: str) -> Any:
                 star = True
                 if isinstance(node, list):
                     nxt.extend(node)
+            elif part.startswith("?") and "=" in part:  # `?type=text`: the list items whose key equals the value (events of one type)
+                star = True
+                key, _, val = part[1:].partition("=")
+                if isinstance(node, list):
+                    nxt.extend(x for x in node if isinstance(x, dict) and str(x.get(key)) == val)
             elif isinstance(node, dict) and part in node:
                 nxt.append(node[part])
             elif (

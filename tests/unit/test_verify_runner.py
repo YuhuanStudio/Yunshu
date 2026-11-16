@@ -80,6 +80,11 @@ GOOD_BAD = [  # (expectation, holds, fails)
         {"body": {"data": [{"x": 1}]}},
     ),
     (
+        {"json": "e.*.delta", "joined_len_gte": 4},
+        {"body": {"e": [{"delta": "ab"}, {"delta": "cd"}]}},
+        {"body": {"e": [{"delta": "ab"}]}},
+    ),
+    (
         {"json": "e.*.usage", "all_null": True},
         {"body": {"e": [{"usage": None}, {"usage": None}]}},
         {"body": {"e": [{"usage": None}, {"usage": {"n": 1}}]}},

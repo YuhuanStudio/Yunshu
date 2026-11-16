@@ -130,7 +130,7 @@ engine = "VLM"
 family = "qwen3_omni_moe"
 devices = ["m5"]
 dir = "Qwen3-Omni-30B-A3B-Instruct-4bit"
-traits = ["chat", "audio_in"]  # audio_in: spoken audio as input_audio / audio_url in chat and Responses
+traits = ["chat", "audio_in", "omni_speech"]  # audio_in: spoken audio as input_audio / audio_url in chat and Responses; omni_speech: Talker speech out (/v1/omni/speech/stream)
 note = "audio, image, video in; text and speech out (Thinker + Talker)"
 
 [[model]]

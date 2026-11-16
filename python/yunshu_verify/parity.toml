@@ -856,30 +856,30 @@ legacy = "route_checks.omni_audio_in"
 cells = ["omni_audio_in_chat", "omni_audio_in_responses"]
 note = "a spoken WAV (macOS say) as input_audio and as an audio_url data URI, plain and streamed, and through Responses; the answer carries the spoken word (served PASS on Qwen3-Omni, M5, 11-16); the old check's SDK call hits the same routes"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.omni_image_audio_in"
-cells = ["omni_image_messages_colour", "vision_colour"]
-gap = "the image-plus-audio chat turn needs a spoken WAV as input_audio (the secret word); only the image halves are covered"
+cells = ["omni_image_audio_in", "omni_image_messages_colour", "vision_colour"]
+note = "image + spoken clip in one chat turn (colour and the spoken word in the answer) and the Messages image block"
 
 [[partial]]
 legacy = "route_checks.omni_media_cache"
 cells = ["chat_completions_wire", "chat_streaming_wire", "sdk_openai_wire", "omni_audio_in_cache"]
 gap = "omni_audio_in_cache FAILS on Qwen3-Omni: a repeated spoken-audio chat request reports cached_tokens 0 (engine question, see modal SCOPE); the shorter-clip token cost comparison is not made"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.omni_native_chat_cache"
-cells = ["chat_completions_wire", "chat_streaming_wire", "responses_wire", "sdk_openai_responses", "sdk_openai_wire"]
-gap = "audio prefix-cache hit and the recorded image / image+audio hits on Qwen3-Omni need a spoken WAV as input_audio and a Qwen3-Omni catalog entry with a dir"
+cells = ["omni_audio_in_cache", "chat_completions_wire", "chat_streaming_wire", "responses_wire", "sdk_openai_responses", "sdk_openai_wire"]
+note = "the repeated spoken clip hits the prefix cache with an identical answer (omni_audio_in_cache, strict; fails today, PM-ENG-OMNI-AUDIO-CACHE on modal); the image and image+audio hits are recorded, not required, by the old check, so they have no assertion here either"
 
 [[partial]]
 legacy = "route_checks.omni_video_in"
 cells = ["chat_completions_wire", "chat_streaming_wire", "sdk_openai_wire"]
 gap = "a generated solid-red mp4 as a video_url data URI (a binary fixture cannot sit in a TOML cell) and the red answer, plain and streamed"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.omni_speech_stream"
-cells = ["omni_speech_stream_text"]
-gap = "the audio_in and image_in variants (spoken WAV; text events cannot be told from audio deltas to check the word or red), text length and PCM byte count; no catalog model has trait omni_speech (qwen3-omni has no dir)"
+cells = ["omni_speech_stream_text", "omni_speech_stream_audio_in", "omni_speech_stream_image_in"]
+note = "text, spoken-audio and image inputs: text events carry the word or colour, audio events decode to >9600 bytes of 24 kHz PCM, done event, no error"
 
 [[map]]
 legacy = "route_checks.realtime_voice_cascade"
