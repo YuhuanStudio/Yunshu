@@ -84,6 +84,7 @@ class ExpertFiles:
     def __init__(self, model_dir: str | Path, nocache: bool = True, threads: int = 32) -> None:
         self.dir = Path(model_dir)
         self.nocache = nocache
+        self.align = NOCACHE_ALIGN if nocache else 1
         self.layers: dict[int, dict[tuple[str, str], Slice]] = {}
         self.num_experts: dict[int, int] = {}
         self._fds: dict[str, int] = {}
@@ -178,7 +179,9 @@ class ExpertFiles:
             path, rec, offs = self.packed[layer]
             buf = np.empty((len(experts), rec), dtype=np.uint8)
             fd = self._fd(path)
-            futs = [self._pool.submit(_read_chunk, [(fd, e * rec, memoryview(buf[i]))]) for i, e in enumerate(experts)]
+            futs = [
+                self._pool.submit(_read_chunk, [(fd, e * rec, memoryview(buf[i]))], self.align) for i, e in enumerate(experts)
+            ]
             for fut in futs:
                 fut.result()
             for key, sl in self.layers[layer].items():
@@ -192,7 +195,7 @@ class ExpertFiles:
                 jobs.append((fd, sl.offset + e * sl.nbytes, memoryview(buf[i])))
         step = max(1, len(jobs) // (self._pool._max_workers * 2) or 1)
         chunks = [jobs[i : i + step] for i in range(0, len(jobs), step)]
-        for fut in [self._pool.submit(_read_chunk, c) for c in chunks]:
+        for fut in [self._pool.submit(_read_chunk, c, self.align) for c in chunks]:
             fut.result()  # a failed or short read raises here (never silently wrong)
         return out
 
@@ -203,11 +206,34 @@ class ExpertFiles:
         self._fds.clear()
 
 
-def _read_chunk(chunk: list) -> None:
+NOCACHE_ALIGN = 4096  # F_NOCACHE only bypasses the page cache for reads whose offset is a multiple of this (measured)
+_scratch = threading.local()
+
+
+def _read_chunk(chunk: list, align: int = 1) -> None:
     for fd, offset, view in chunk:
-        n = os.preadv(fd, [view], offset)
-        if n != len(view):
-            raise StreamError(f"short expert read: {n} of {len(view)} bytes at {offset}")
+        _pread_exact(fd, offset, view, align)
+
+
+def _pread_exact(fd: int, offset: int, view: memoryview, align: int = 1) -> None:
+    """Fill ``view`` from ``fd`` at ``offset``. With ``align`` > 1 (an F_NOCACHE fd) a read whose start is not a multiple
+    of ``align`` is widened to the enclosing aligned span and copied out: on macOS an unaligned F_NOCACHE read goes through
+    the page cache (about half the bytes of a GLM expert stream stayed cached), an aligned one does not."""
+    n = len(view)
+    lo = offset - offset % align
+    hi = -(-(offset + n) // align) * align
+    if align == 1 or (lo == offset and hi == offset + n):
+        got = os.preadv(fd, [view], offset)
+        if got != n:
+            raise StreamError(f"short expert read: {got} of {n} bytes at {offset}")
+        return
+    buf = getattr(_scratch, "buf", None)
+    if buf is None or len(buf) < hi - lo:
+        buf = _scratch.buf = np.empty(max(hi - lo, 1 << 20), dtype=np.uint8)
+    got = os.preadv(fd, [memoryview(buf)[: hi - lo]], lo)
+    if got < offset + n - lo:  # the widened tail may run past the end of the file: only the wanted bytes must be there
+        raise StreamError(f"short expert read: {max(0, got - (offset - lo))} of {n} bytes at {offset}")
+    np.frombuffer(view, dtype=np.uint8)[:] = buf[offset - lo : offset - lo + n]
 
 
 def _dtype_name(dtype: Any) -> str:

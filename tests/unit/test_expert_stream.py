@@ -316,3 +316,75 @@ def test_recorder_sees_the_host_picks_of_every_call(tmp_path):
     x = mx.random.normal((1, 1, D)).astype(mx.bfloat16)
     sw(x, _routes(1, 3)[None])
     assert seen == [(0, (1, K))]
+
+
+def _cached_bytes(path):
+    """Bytes of ``path`` resident in the page cache (mincore over a read-only mapping)."""
+    import ctypes
+    import mmap
+    import os
+
+    libc = ctypes.CDLL("libc.dylib", use_errno=True)
+    libc.mincore.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
+    size = os.path.getsize(path)
+    with open(path, "rb") as fh, mmap.mmap(fh.fileno(), size, prot=mmap.PROT_READ) as m:
+        arr = np.frombuffer(m, dtype=np.uint8)
+        page = 16384
+        vec = (ctypes.c_char * (-(-size // page)))()
+        assert (
+            libc.mincore(ctypes.c_void_p(arr.ctypes.data), ctypes.c_size_t(size), vec)
+            == 0
+        )
+        n = sum(b & 1 for b in vec.raw)
+        del arr
+    return n * page
+
+
+def _uncached_copy(path):
+    """Rewrite ``path`` through an F_NOCACHE descriptor: the file starts with no pages in the cache."""
+    import fcntl
+    import os
+
+    data = open(path, "rb").read()
+    fd = os.open(path, os.O_WRONLY | os.O_TRUNC)
+    fcntl.fcntl(fd, es.F_NOCACHE, 1)
+    os.write(fd, data)
+    os.close(fd)
+
+
+def test_expert_reads_do_not_fill_the_page_cache(tmp_path):
+    """macOS honours F_NOCACHE only for reads at 4 KiB-aligned offsets; safetensors data starts at 8 + header bytes,
+    so a streamed GLM left about half of every expert read in the page cache. Expert reads are widened to aligned spans."""
+    mx.random.seed(7)
+    sw = SwitchGLU(1024, 1024, E)
+    nn.quantize(sw, group_size=64, bits=4)
+    mx.eval(sw.parameters())
+    flat = {
+        f"model.layers.0.mlp.switch_mlp.{p}.{k}": getattr(getattr(sw, p), k)
+        for p in ("gate_proj", "up_proj", "down_proj")
+        for k in ("weight", "scales", "biases")
+    }
+    path = tmp_path / "model.safetensors"
+    mx.save_safetensors(str(path), flat, metadata={"pad": "x" * 41})
+    _uncached_copy(path)
+    size = path.stat().st_size
+    assert _cached_bytes(path) < size // 20, (
+        "fixture not evicted: the check below would prove nothing"
+    )
+    files = es.ExpertFiles(tmp_path, nocache=True)
+    assert (
+        files.layers[0][("gate_proj", "weight")].offset % es.NOCACHE_ALIGN != 0
+    )  # the unaligned geometry of real shards
+    got = files.read(0, list(range(E)))
+    assert _cached_bytes(path) < size // 20
+    ref = es.ExpertFiles(tmp_path, nocache=False).read(0, list(range(E)))
+    assert all(np.array_equal(got[k], ref[k]) for k in ref)
+    files.close()
+    # the check can fail: the same reads without the widening (the old behaviour) do fill the cache
+    _uncached_copy(path)
+    old = es.ExpertFiles(tmp_path, nocache=True)
+    old.align = 1
+    old.read(0, list(range(E)))
+    assert _cached_bytes(path) > size // 4
+    old.close()
+
