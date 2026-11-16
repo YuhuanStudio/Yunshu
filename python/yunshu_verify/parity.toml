@@ -743,9 +743,10 @@ legacy = "route_checks.images_absent"
 cells = ["image_generation_refused_by_chat_models", "sdk_openai_image_generation_refused", "image_variations_edits_refused_by_chat_models"]
 gap = "the OCR 200 versus 503 branch on a vision and on a text model (ocr needs a real PNG upload: a files content is utf-8 text), binary PNG uploads for variations and edits (the cell refuses a text-only upload, so the refusal is judged, not the decode path), and the SDK edit and variation calls"
 
-[[later]]
+[[map]]
 legacy = "route_checks.ws_auth"
-reason = "needs a websocket client and a server started with an auth token"
+cells = ["ws_auth_token_server"]
+note = "with a token served: unauthenticated upgrades to /v1/responses and /v1/stream are refused, the bearer upgrade gets session.created"
 
 [[partial]]
 legacy = "route_checks.ws_realtime"
@@ -757,13 +758,15 @@ legacy = "route_checks.ws_responses"
 cells = ["ws_responses_two_turns", "ws_responses_protocol", "ws_stream_chat"]
 gap = "two chained turns, the malformed frame that leaves the socket alive and the streamed chat are asserted; close mid-generation and the active-generations poll are not"
 
-[[later]]
+[[map]]
 legacy = "route_checks.ws_responses_sdk"
-reason = "needs the openai SDK's async responses.connect websocket client in sdk_case"
+cells = ["sdk_openai_responses_ws"]
+note = "the openai SDK AsyncOpenAI responses.connect: response.create, events from response.created to completed or incomplete"
 
-[[later]]
+[[map]]
 legacy = "route_checks.ws_stream"
-reason = "needs a websocket client executor (request and cancel frames per api, malformed frame, close mid-generation) and an active-generations poll"
+cells = ["ws_stream_apis_cancel_close", "ws_stream_chat"]
+note = "request per api (chat, completions, responses, messages), cancel by id, malformed frame keeps the socket alive, a generation cut by closing the socket shows in active-generations then drains to 0"
 
 [[partial]]
 legacy = "route_checks.tavily"

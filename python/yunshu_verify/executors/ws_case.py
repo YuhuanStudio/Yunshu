@@ -49,6 +49,7 @@ STEP_KEYS = {
     "http",
     "headers",
     "retry_409",
+    "wait",
     "within",
     "expect",
     "save",
@@ -337,15 +338,25 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
                 label = f"step {n} http {h['method']} {h['path']}"
                 hdrs = {"Authorization": f"Bearer {saved['auth_token']}"} if h.get("auth") == "token" else {}
                 deadline = time.monotonic() + float(st.get("retry_409", 0))
+                wait = st.get("wait")  # {field, op, value, within}: repeat until body.<field> <op> value (a poll of an active-generations count)
+                wdead = time.monotonic() + float(wait["within"]) if wait else 0.0
                 while True:  # a socket's model lease is released a few ms after its close: a 409 unload is retried
                     r = ctx.client.request(h["method"], h["path"], json=h.get("json"), headers=hdrs, timeout=300)
+                    try:
+                        body = r.json()
+                    except ValueError:
+                        body = None
+                    if wait and r.status_code == 200:
+                        got = ex.lookup({"body": body}, "body." + wait["field"])
+                        if got is not ex.MISSING and ex.OPS[wait["op"]](got, wait["value"]):
+                            break
+                        if time.monotonic() >= wdead:
+                            raise Fail(f"{label}: body.{wait['field']} never became {wait['op']} {wait['value']} (last {got!r})")
+                        time.sleep(0.5)
+                        continue
                     if r.status_code != 409 or time.monotonic() >= deadline:
                         break
                     time.sleep(0.1)
-                try:
-                    body = r.json()
-                except ValueError:
-                    body = None
                 rec = {"http_status": r.status_code, "body": body}
                 status = r.status_code
             elif action == "send":
