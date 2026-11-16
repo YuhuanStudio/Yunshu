@@ -50,7 +50,7 @@ def window_if(rows: int) -> contextlib.AbstractContextManager[None]:
 def mark(language_model: Any) -> int:
     """Flag every projection and embedding head of ``language_model``; return how many."""
     n = 0
-    for _, module in language_model.named_modules():
+    for _, module in getattr(language_model, "named_modules", lambda: [])():
         if isinstance(
             module, (nn.Linear, nn.QuantizedLinear, nn.Embedding, nn.QuantizedEmbedding)
         ):

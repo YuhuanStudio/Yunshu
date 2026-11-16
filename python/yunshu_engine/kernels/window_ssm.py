@@ -168,7 +168,7 @@ def _gate_call(stock: Any) -> Any:
 def mark(language_model: Any) -> int:
     """Patch the class of every recurrent mixer / routing gate of ``language_model`` once and flag the instances."""
     n = 0
-    for _, module in language_model.named_modules():
+    for _, module in getattr(language_model, "named_modules", lambda: [])():
         if is_mixer(module):
             _patch(type(module), _mixer_call)
         elif is_gate(module):
