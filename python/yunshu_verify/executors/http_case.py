@@ -195,13 +195,13 @@ def _validate_over(o, where: str) -> None:
         )
 
 
-_GEN = re.compile(r"\$\{(speech_b64|speech_uri|png_uri):([^}]*)\}")
+_GEN = re.compile(r"\$\{(speech_b64|speech_uri|speech_pcm_b64|png_uri):([^}]*)\}")
 _GEN_CACHE: dict = {}
 
 
 def _gen(m) -> str:
     """A generated binary fixture inlined into a JSON body: ``${speech_b64:text}`` (base64 of a spoken WAV), ``${speech_uri:text}``
-    (the same as a data: URI), ``${png_uri:r,g,b}`` (a flat 16x16 PNG as a data: URI)."""
+    (the same as a data: URI), ``${speech_pcm_b64:text}`` (raw 24 kHz PCM16 of the speech, the Realtime input), ``${png_uri:r,g,b}`` (a flat 16x16 PNG as a data: URI)."""
     import base64
 
     kind, arg = m.group(1), m.group(2)
@@ -211,6 +211,10 @@ def _gen(m) -> str:
             rgb = [int(x) for x in arg.split(",")]
             raw = binary.build({"kind": "png", "width": 16, "height": 16, "rgb": rgb})
             _GEN_CACHE[key] = "data:image/png;base64," + base64.b64encode(raw).decode()
+        elif kind == "speech_pcm_b64":  # raw mono int16 PCM at 24 kHz: the Realtime input format
+            wav = binary.build({"kind": "speech", "text": arg, "rate": 24000})
+            at = wav.index(b"data") + 8
+            _GEN_CACHE[key] = base64.b64encode(wav[at:]).decode()
         else:
             raw = binary.build({"kind": "speech", "text": arg, "rate": 16000})
             b64 = base64.b64encode(raw).decode()

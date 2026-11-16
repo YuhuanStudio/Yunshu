@@ -633,8 +633,8 @@ gap = "the download list row is matched by job id and free_bytes, not checked fo
 
 [[partial]]
 legacy = "route_checks.console_manage"
-cells = ["admin_cache_clear", "admin_config_and_cors", "admin_model_management_views", "admin_status_views", "console_manage_served_views"]
-gap = "the engine-kind branch (cache tiers and tier clear only on the VLM runner), loaded models with size_bytes > 0 and complete, the logs/stream SSE open, and the no-token-leak checks"
+cells = ["admin_cache_clear", "admin_config_and_cors", "admin_model_management_views", "admin_status_views", "console_manage_served_views", "console_manage_vlm_cache", "console_manage_no_token_leak"]
+gap = "the logs/stream SSE open (an endless stream: the http_case SSE reader waits for its end) and the loaded-model size_bytes > 0 / complete check (no per-row operator)"
 
 [[later]]
 legacy = "route_checks.console_events"
@@ -878,9 +878,10 @@ legacy = "route_checks.omni_speech_stream"
 cells = ["omni_speech_stream_text"]
 gap = "the audio_in and image_in variants (spoken WAV; text events cannot be told from audio deltas to check the word or red), text length and PCM byte count; no catalog model has trait omni_speech (qwen3-omni has no dir)"
 
-[[later]]
+[[map]]
 legacy = "route_checks.realtime_voice_cascade"
-reason = "the ws_case executor exists; still needs a multi-model chat+ASR+TTS session and a spoken PCM fixture (not written)"
+cells = ["realtime_voice_cascade_multi"]
+note = "chat + ASR + TTS loaded in one --models-dir session; a spoken 24 kHz PCM turn on /v1/realtime: input transcript carries the secret word, response.done, audio deltas (the /realtime beta path is covered by the handshake and text-turn cells)"
 
 [[later]]
 legacy = "route_checks.realtime_voice_native"

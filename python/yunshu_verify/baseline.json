@@ -105,7 +105,6 @@
   "legacy:route_checks.omni_video_in",
   "legacy:route_checks.realtime_client_secrets",
   "legacy:route_checks.realtime_transcription_only",
-  "legacy:route_checks.realtime_voice_cascade",
   "legacy:route_checks.realtime_voice_native",
   "legacy:route_checks.rerank_served",
   "legacy:route_checks.respfeat-computer",

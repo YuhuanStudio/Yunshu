@@ -188,6 +188,7 @@ def run_model(
                 pick = lambda n: next((i for i in ids if i == n or i.endswith("/" + n)), n)  # noqa: E731
                 multi_vars = {"multi_models": ",".join(ids), "multi_a": pick(primary.name),
                               "multi_b": pick(next((n for n in links if n != primary.name), "")),
+                              "multi_c": pick(list(n for n in links if n != primary.name)[1] if len(links) > 2 else ""),
                               "multi_b_path": str(next((p for n, p in links.items() if n != primary.name), ""))}
             emit({**base, "status": "running", "load_s": round(load_s, 2)})
             ctx = Ctx(
