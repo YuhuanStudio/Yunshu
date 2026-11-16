@@ -34,6 +34,7 @@ from pathlib import Path
 from . import REPO_ROOT, ab, queue, report, runner
 from . import coverage as cov
 from .executors import Ctx, Outcome
+from .executors._wire import spec_sum
 from .session import SESSION_ENV, catalog_entry, model_dirs, resolve_model_dir
 from .store import ResultStore, default_root
 from .target import Server
@@ -922,6 +923,13 @@ class Runner:
         nums["base_vs_cand"] = self.compare_cells(
             cells, caps, fail, "base != cand", strict=False
         )
+        if gspec:  # the drafter must have drafted and accepted, not only been labelled
+            nums.setdefault("spec", {})["cand"] = self.spec_check(
+                cells,
+                True,
+                lambda c: {n: it.get("spec") for n, it in caps[c][1].items()},
+                fail,
+            )
         declared = declared_drafter(self.entry, dict(self.env, **self.cand_env))
         if self.spec_off and cm not in (None, "off"):
             ok, om = self.arm_mode("candoff")
@@ -934,6 +942,13 @@ class Runner:
             else:
                 if om != "off":
                     fail.append(f"the spec-off arm engaged {om!r}, expected 'off'")
+                if gspec:
+                    nums.setdefault("spec", {})["candoff"] = self.spec_check(
+                        cells,
+                        False,
+                        lambda c: {n: it.get("spec") for n, it in offs[c].items()},
+                        fail,
+                    )
                 nums["spec_on_vs_off"] = self.compare_cells(
                     cells,
                     {c: (offs[c], caps[c][1]) for c in cells},
@@ -958,6 +973,26 @@ class Runner:
                 f"not applicable: the candidate engaged {cm!r} (no speculation to turn off)"
             )
         return self.stage_result(name, fail, infra, nums, inc)
+
+    def spec_check(self, cells, spec_on: bool, counts_of, fail: list[str]) -> dict:
+        """The speculation counters of one arm, gated per cell (a failure names its cell when there are several)."""
+        out = {}
+        for c in cells:
+            f, out[c] = ab.spec_gate(
+                counts_of(c),
+                spec_on=spec_on,
+                expect=ab.prompt_names(self.cells[c].params),
+            )
+            fail += [f"{c}: {x}" if len(cells) > 1 else x for x in f]
+        return out
+
+    def speed_counts(self, cell: str) -> dict:
+        """The cand arm's counters per prompt, summed over every usable round's cell result."""
+        tot: dict = {}
+        for e in self.events("cell", timing=True, arm="cand", cell=cell):
+            for n, v in ((e.get("probes_json") or {}).get("spec") or {}).items():
+                tot[n] = spec_sum(tot.get(n, spec_sum()), v)
+        return tot
 
     def compare_cells(
         self, cells, pairs, fail, label, *, strict, names=("base", "cand")
@@ -1131,6 +1166,8 @@ class Runner:
         fail += [f"missing {m}" for m in sp["missing"]]
         if not sp["cells"]:
             fail.append("no comparable speed metrics")
+        if name in ab.GSPEC_STAGES:  # the spec-on arm must have drafted and accepted on the copy prompts
+            nums["spec"] = {"cand": self.spec_check(cells, True, self.speed_counts, fail)}
         noisy = ab.noisy_cells(sp["cells"], series) if not fail else []
         inc = [
             f"{r['metric']}: noise +-{r['noise_pct']:.1f}% is above the {ab.NOISE_MAX_PCT:.1f}% bound (rounds {r['round_deltas_pct']}); not a verdict, rerun quiet"

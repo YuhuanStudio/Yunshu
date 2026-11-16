@@ -208,7 +208,9 @@ class FakeGq:
                         "variant": variant,
                         "status": status,
                         "wall_s": 1.0,
-                        "probes_json": {},
+                        "probes_json": self.script.get("probes", lambda *a: {})(
+                            name, cid, rnd
+                        ),
                         "reasons": reasons,
                         **tag,
                     }
@@ -256,7 +258,32 @@ class FakeGq:
         return True
 
 
-def digest_capture(drift=False, off=False):
+GSPEC_PROMPTS = {
+    "ab_gspec_identity": ("copy_code", "copy_zh", "facts_2k"),
+    "ab_gspec_concurrent_identity": ("copy_code", "copy_zh", "copy_list", "facts_1k"),
+}
+
+
+def spec_for(name, prompt):
+    """Summed x_yunshu counters of one prompt: the spec-on arm drafted and accepted, the spec-off arm and base drafted nothing."""
+    on = name == "cand"
+    return {
+        "responses": 1,
+        "missing": 0,
+        "mode": "ngram" if on else None,
+        "drafted": 9 if on else 0,
+        "accepted": 6 if on else 0,
+    }
+
+
+def speed_probes(name, cid, rnd):
+    """The cell result's evidence of the gspec speed cell: per-prompt counters of the arm."""
+    if cid == "ab_gspec_speed_decode":
+        return {"spec": {p: spec_for(name, p) for p in ("copy_code", "copy_prose")}}
+    return {}
+
+
+def digest_capture(drift=False, off=False, spec=spec_for):
     def cap(name, cid):
         if cid == "ab_kld":
             return {
@@ -275,15 +302,16 @@ def digest_capture(drift=False, off=False):
         tok = ["a", "b", "c"]
         if name == "cand" and drift:
             tok = ["a", "X", "c"]
-        return {
-            "p": {
-                "digest": "".join(tok),
-                "n": 3,
-                "prompt_tokens": 10,
-                "tokens": tok,
-                "logprobs": [-1.0, -2.0, -3.0],
-            }
+        item = {
+            "digest": "".join(tok),
+            "n": 3,
+            "prompt_tokens": 10,
+            "tokens": tok,
+            "logprobs": [-1.0, -2.0, -3.0],
         }
+        if cid in GSPEC_PROMPTS:  # every prompt of a gspec cell reports its own counters
+            return {n: {**item, "spec": spec(name, n)} for n in GSPEC_PROMPTS[cid]}
+        return {"p": item}
 
     return cap
 
@@ -818,7 +846,7 @@ def test_spec_catalog_rows_and_exclusions_agree():
 
 
 def spec_run(tmp_path, repo, monkeypatch, script, model="qwen2.5-7b-instruct-4bit", **kw):
-    script = {"metrics": metrics(), **script}
+    script = {"metrics": metrics(), "probes": speed_probes, **script}
     return run_ab(
         tmp_path, repo, monkeypatch, script, model=model, suite="spec", reps=2, **kw
     )
@@ -836,7 +864,7 @@ def test_spec_stage_arms_the_candidate_with_the_catalog_env(tmp_path, repo, monk
     assert "YUNSHU_NGRAM_DEFAULT" not in arms["base"]
     assert arms["candoff"]["YUNSHU_NGRAM_DEFAULT"] == "0"
     assert "base_vs_cand" in stage(v, "gspec_identity")["numbers"]
-    assert stage(v, "gspec_identity")["numbers"]["base_vs_cand"]["compared"] == 2
+    assert stage(v, "gspec_identity")["numbers"]["base_vs_cand"]["compared"] == 3 + 4  # both cells' prompts
 
 
 def test_spec_identity_fails_when_the_drafter_never_engages(tmp_path, repo, monkeypatch):
@@ -851,7 +879,7 @@ def test_spec_identity_names_the_cell_of_a_spec_off_mismatch(tmp_path, repo, mon
     def cap(name, cid):
         out = digest_capture()(name, cid)
         if name == "candoff" and cid == "ab_gspec_concurrent_identity":
-            out["p"]["logprobs"] = [-1.0, -2.0, -3.0000001]
+            out["copy_code"]["logprobs"] = [-1.0, -2.0, -3.0000001]
         return out
 
     code, v, _, _ = spec_run(
@@ -901,6 +929,95 @@ def test_spec_speed_stage_passes_and_catches_a_regression(tmp_path, repo, monkey
     assert stage(v, "gspec_speed")["status"] == "FAIL"
 
 
+def test_spec_counters_pass_and_land_in_the_verdict_numbers(tmp_path, repo, monkeypatch):
+    code, v, _, rn = spec_run(tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}})
+    assert code == 0, v
+    ident = stage(v, "gspec_identity")["numbers"]["spec"]
+    assert ident["cand"]["ab_gspec_identity"]["copy_code"] == {"drafted": 9, "accepted": 6, "accept_rate": 0.667}
+    assert ident["candoff"]["ab_gspec_concurrent_identity"]["copy_list"]["drafted"] == 0
+    assert stage(v, "gspec_speed")["numbers"]["spec"]["cand"]["ab_gspec_speed_decode"]["copy_prose"]["accepted"] > 0
+    md = (rn.dir / "verdict.md").read_text()
+    assert "cand ab_gspec_identity/copy_code drafted 9 accepted 6 (rate 0.667)" in md
+    assert "cand ab_gspec_speed_decode/copy_code drafted" in md
+
+
+def test_cand_that_never_drafts_fails_the_identity_stage_naming_the_prompt(tmp_path, repo, monkeypatch):
+    def never(name, prompt):
+        return {**spec_for(name, prompt), "drafted": 0, "accepted": 0} if name == "cand" else spec_for(name, prompt)
+
+    code, v, _, _ = spec_run(
+        tmp_path, repo, monkeypatch, {"capture": digest_capture(spec=never), "mode": {"cand": "ngram", "base": "off"}}
+    )
+    st = stage(v, "gspec_identity")
+    assert code == 1 and st["status"] == "FAIL"
+    r = " ".join(st["reasons"])
+    assert "copy_code: drafter engaged by label but never drafted/accepted (drafted 0, accepted 0)" in r
+    assert "copy_zh: drafter engaged by label but never drafted/accepted" in r
+    assert "facts_2k" not in r  # only the copy prompts must draft
+
+
+def test_cand_that_drafts_but_never_accepts_fails(tmp_path, repo, monkeypatch):
+    def drafts_only(name, prompt):
+        return {**spec_for(name, prompt), "accepted": 0} if name == "cand" else spec_for(name, prompt)
+
+    code, v, _, _ = spec_run(
+        tmp_path, repo, monkeypatch, {"capture": digest_capture(spec=drafts_only), "mode": {"cand": "ngram", "base": "off"}}
+    )
+    assert code == 1 and "drafter engaged by label but never drafted/accepted" in " ".join(stage(v, "gspec_identity")["reasons"])
+
+
+def test_candoff_that_drafts_fails_the_identity_stage(tmp_path, repo, monkeypatch):
+    def leaks(name, prompt):
+        return {**spec_for(name, prompt), "drafted": 4} if name == "candoff" else spec_for(name, prompt)
+
+    code, v, _, _ = spec_run(
+        tmp_path, repo, monkeypatch, {"capture": digest_capture(spec=leaks), "mode": {"cand": "ngram", "base": "off"}}
+    )
+    r = " ".join(stage(v, "gspec_identity")["reasons"])
+    assert code == 1 and "spec-off arm drafted 4 tokens (must be 0)" in r
+
+
+@pytest.mark.parametrize("missing", ["absent", "partial"])
+def test_missing_counters_fail_closed_in_the_identity_stage(tmp_path, repo, monkeypatch, missing):
+    def gone(name, prompt):
+        if name != "cand":
+            return spec_for(name, prompt)
+        return None if missing == "absent" else {**spec_for(name, prompt), "missing": 1}
+
+    code, v, _, _ = spec_run(
+        tmp_path, repo, monkeypatch, {"capture": digest_capture(spec=gone), "mode": {"cand": "ngram", "base": "off"}}
+    )
+    st = stage(v, "gspec_identity")
+    assert code == 1 and st["status"] == "FAIL"
+    assert "no speculation counters in the response" in " ".join(st["reasons"])
+
+
+def test_speed_stage_fails_when_the_spec_on_arm_never_drafts(tmp_path, repo, monkeypatch):
+    def probes(name, cid, rnd):
+        if cid == "ab_gspec_speed_decode" and name == "cand":
+            return {"spec": {p: {**spec_for(name, p), "drafted": 0, "accepted": 0} for p in ("copy_code", "copy_prose")}}
+        return speed_probes(name, cid, rnd)
+
+    code, v, _, _ = spec_run(
+        tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}, "probes": probes}
+    )
+    st = stage(v, "gspec_speed")
+    assert code == 1 and st["status"] == "FAIL"
+    assert "copy_code: drafter engaged by label but never drafted/accepted" in " ".join(st["reasons"])
+
+
+def test_speed_stage_fails_closed_without_any_counters(tmp_path, repo, monkeypatch):
+    code, v, _, _ = spec_run(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}, "probes": lambda *a: {}},
+    )
+    st = stage(v, "gspec_speed")
+    assert code == 1 and st["status"] == "FAIL"
+    assert "no speculation counters in the response" in " ".join(st["reasons"])
+
+
 def test_golden_concurrent_digest_must_equal_solo(monkeypatch):
     from yunshu_verify.executors import Fail, golden
 
@@ -911,7 +1028,7 @@ def test_golden_concurrent_digest_must_equal_solo(monkeypatch):
     def fake(ctx, it, p, extra):
         calls.append(it["name"])
         bad = ctx == "bad" and len(calls) > 3 and it["name"] == "p1"
-        return {"digest": "X" if bad else it["name"], "n": 1, "prompt_tokens": 1, "tokens": ["t"], "logprobs": [0.0]}
+        return {"digest": "X" if bad else it["name"], "n": 1, "prompt_tokens": 1, "tokens": ["t"], "logprobs": [0.0], "spec": {}}
 
     monkeypatch.setattr(golden, "_digest_one", fake)
     monkeypatch.setattr(golden.w, "thinking_off", lambda c: {})

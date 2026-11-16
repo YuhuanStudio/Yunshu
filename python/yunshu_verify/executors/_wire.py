@@ -14,6 +14,31 @@ from dataclasses import dataclass, field
 from . import Ctx, Fail
 
 CHAT = "/v1/chat/completions"
+SPEC_ZERO = {"responses": 0, "missing": 0, "mode": None, "drafted": 0, "accepted": 0}
+
+
+def spec_counts(x_yunshu: dict | None) -> dict:
+    """One response's speculation counters from its ``x_yunshu`` object (``missing`` 1 when the response carried none)."""
+    if not isinstance(x_yunshu, dict) or "speculative" not in x_yunshu:
+        return {**SPEC_ZERO, "responses": 1, "missing": 1}
+    spec = x_yunshu["speculative"] or {}  # spec off is null; the engine reports drafted None for zero
+    return {
+        **SPEC_ZERO,
+        "responses": 1,
+        "mode": spec.get("mode"),
+        "drafted": int(spec.get("drafted") or 0),
+        "accepted": int(spec.get("accepted") or 0),
+    }
+
+
+def spec_sum(*parts: dict) -> dict:
+    """The counters of several responses added up (``mode`` of the last one that has one)."""
+    out = dict(SPEC_ZERO)
+    for p in parts:
+        for k in ("responses", "missing", "drafted", "accepted"):
+            out[k] += int(p.get(k) or 0)
+        out["mode"] = p.get("mode") or out["mode"]
+    return out
 
 
 @dataclass
@@ -27,6 +52,7 @@ class Gen:
         default_factory=list
     )  # token strings from logprobs, when asked for
     logprobs: list[float] = field(default_factory=list)
+    spec: dict = field(default_factory=lambda: spec_counts(None))  # x_yunshu counters
 
     @property
     def cached(self) -> int:
@@ -83,9 +109,11 @@ def chat(ctx: Ctx, body: dict, *, stream: bool = False) -> Gen:
             j.get("usage") or {},
         )
         _fold_lp(g, ch.get("logprobs"))
+        g.spec = spec_counts(j.get("x_yunshu"))
         return g
     body = {**body, "stream": True, "stream_options": {"include_usage": True}}
     calls: dict[int, dict] = {}
+    xobj = None  # the x_yunshu object rides on the usage chunk
     with ctx.client.stream("POST", CHAT, json=body) as r:
         if r.status_code != 200:
             raise Fail(f"POST {CHAT} (stream) -> {r.status_code}: {r.read()[:200]!r}")
@@ -93,6 +121,7 @@ def chat(ctx: Ctx, body: dict, *, stream: bool = False) -> Gen:
             if not line.startswith("data:") or line[5:].strip() == "[DONE]":
                 continue
             ev = json.loads(line[5:])
+            xobj = ev.get("x_yunshu", xobj)
             g.usage = ev.get("usage") or g.usage
             for ch in ev.get("choices") or []:
                 d = ch.get("delta") or {}
@@ -114,6 +143,7 @@ def chat(ctx: Ctx, body: dict, *, stream: bool = False) -> Gen:
                     cur["function"]["name"] += f.get("name") or ""
                     cur["function"]["arguments"] += f.get("arguments") or ""
     g.tool_calls = [calls[k] for k in sorted(calls)]
+    g.spec = spec_counts(xobj)
     return g
 
 
@@ -150,6 +180,7 @@ def timed_stream(client, model: str, prompt: str, max_tokens: int = 48) -> dict:
     first = last = None
     tokens: list[str] = []
     usage: dict = {}
+    xobj = None
     with client.stream("POST", "/v1/chat/completions", json=body) as r:
         if r.status_code != 200:
             raise RuntimeError(f"chat -> {r.status_code}: {r.read()[:200]!r}")
@@ -157,6 +188,7 @@ def timed_stream(client, model: str, prompt: str, max_tokens: int = 48) -> dict:
             if not line.startswith("data:") or line[5:].strip() == "[DONE]":
                 continue
             ev = json.loads(line[5:])
+            xobj = ev.get("x_yunshu", xobj)
             usage = ev.get("usage") or usage
             for ch in ev.get("choices") or []:
                 got = [
@@ -180,6 +212,7 @@ def timed_stream(client, model: str, prompt: str, max_tokens: int = 48) -> dict:
             (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
         ),
         "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+        "spec": spec_counts(xobj),
     }
 
 

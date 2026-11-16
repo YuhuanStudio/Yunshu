@@ -390,8 +390,60 @@ def engaged_spec_mode(log: str) -> str | None:
     return found[-1] if found else None
 
 
+# -- speculation counters (gspec stages) -------------------------------------------------------------------------------------
+COPY_PREFIX = "copy_"  # prompts that repeat their own text: the n-gram window must draft and accept on them
+
+
+def prompt_names(params: dict) -> list[str]:
+    """The prompt names of a cell (``prompt`` for digest cells, ``prompts`` for decode cells)."""
+    return [p["name"] for p in (params.get("prompt") or params.get("prompts") or [])]
+
+
+def spec_gate(
+    counts: dict[str, dict | None], *, spec_on: bool, expect: list[str]
+) -> tuple[list[str], dict]:
+    """The speculation counters of one arm (``counts``: prompt -> summed ``spec_sum``, None when the response carried none).
+
+    spec on (``cand``): every copy prompt drafted and accepted; spec off (``candoff``): nothing drafted. Every expected prompt must
+    carry counters (fails closed). Returns (failures, numbers per prompt)."""
+    fail, nums = [], {}
+    for name in expect:
+        c = counts.get(name)
+        if c is None or c.get("missing") or not c.get("responses"):
+            fail.append(
+                f"{name}: no speculation counters in the response (x_yunshu.speculative), so speculation cannot be shown"
+            )
+            continue
+        d, a = c["drafted"], c["accepted"]
+        nums[name] = {
+            "drafted": d,
+            "accepted": a,
+            "accept_rate": round(a / d, 3) if d else None,
+        }
+        if not spec_on:
+            if d:
+                fail.append(f"{name}: spec-off arm drafted {d} tokens (must be 0)")
+        elif name.startswith(COPY_PREFIX) and (d == 0 or a == 0):
+            fail.append(
+                f"{name}: drafter engaged by label but never drafted/accepted (drafted {d}, accepted {a})"
+            )
+    if spec_on and not any(n.startswith(COPY_PREFIX) for n in expect):
+        fail.append("no copy_* prompt to show speculation on")
+    return fail, nums
+
+
+def spec_en(spec: dict) -> str:
+    """``{arm: {cell: {prompt: numbers}}}`` as one verdict line."""
+    return "; ".join(
+        f"{arm} {cell}/{p} drafted {c['drafted']} accepted {c['accepted']} (rate {c['accept_rate']})"
+        for arm, cells in spec.items()
+        for cell, prompts in cells.items()
+        for p, c in prompts.items()
+    )
+
+
 # -- verdict -----------------------------------------------------------------------------------------------------------------
-EXIT = {"PASS": 0, "FAIL": 1, "INFRA_ERROR": 2, "INCOMPLETE": 2, "INCONCLUSIVE": 3}
+EXIT ={"PASS": 0, "FAIL": 1, "INFRA_ERROR": 2, "INCOMPLETE": 2, "INCONCLUSIVE": 3}
 
 
 def overall(stages: list[dict], planned: list[str], infra: str = "") -> tuple[str, int]:
@@ -414,6 +466,11 @@ def overall(stages: list[dict], planned: list[str], infra: str = "") -> tuple[st
 
 
 def numbers_en(s: dict) -> str:
+    text, spec = _numbers_text(s), (s.get("numbers") or {}).get("spec")
+    return "; ".join(x for x in (text, spec_en(spec) if spec else "") if x)
+
+
+def _numbers_text(s: dict) -> str:
     n = s.get("numbers") or {}
     if s["name"] in ("speed", "speed_long", "gspec_speed") and n.get("cells"):
         parts = [

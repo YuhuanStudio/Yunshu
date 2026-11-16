@@ -176,6 +176,7 @@ def _digest_one(ctx: Ctx, it: dict, p: dict, extra: dict) -> dict:
         "prompt_tokens": int(g.usage.get("prompt_tokens") or 0),
         "tokens": g.tokens,
         "logprobs": g.logprobs,
+        "spec": g.spec,  # x_yunshu speculation counters of this response (ab gspec stages)
     }
 
 
@@ -189,6 +190,8 @@ def _capture(cell: Cell, ctx: Ctx) -> dict:
                 both = list(
                     pool.map(lambda it: _digest_one(ctx, it, p, extra), p["prompt"])
                 )
+            for it, g in zip(p["prompt"], both, strict=True):
+                out[it["name"]]["spec"] = w.spec_sum(out[it["name"]]["spec"], g["spec"])
             bad = [
                 f"{it['name']}: concurrent answer differs from its solo answer"
                 for it, g in zip(p["prompt"], both, strict=True)
