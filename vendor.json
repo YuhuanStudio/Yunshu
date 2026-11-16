@@ -2952,6 +2952,36 @@
       "why": "Flash-Next attention prologue: q / k RMSNorm tail + MRoPE in one kernel after MLX's own mean-of-squares (bit-identical), installed on the Qwen4 attention class only",
       "source_sha256": "ef6de2d97d8ab92991ad8b1e67406acc8022b762276eab156a8a34ac6677fa44",
       "installed_version": "0.7.12"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/kernels/qwen4_attn_epilogue.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.models.qwen4_exp.language",
+      "symbol": "Qwen4ExpBatchInvariantForward._qsa_attention",
+      "signature": "(self, attention, hidden_states, cache, position_ids, mask)",
+      "license": "MIT",
+      "commit": "633757c84b48b736fb1c259683aeca80e1384834",
+      "why": "Flash-Next sparse attention: the final transpose + sigmoid gate + multiply as one launch (source rebuilt from upstream with that line replaced; raises if the line moves)",
+      "source_sha256": "d6de59274b88c41986762966a164b19cdc97354681bfa0e4c9397b110bb2eef9",
+      "installed_version": "0.7.12"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/kernels/qwen4_attn_epilogue.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.models.qwen3_5.speculative_verifier",
+      "symbol": "Qwen3_5BatchInvariantForward._attention",
+      "signature": "(self, attention, x, mask, cache, position_ids, position_embeddings)",
+      "license": "MIT",
+      "commit": "633757c84b48b736fb1c259683aeca80e1384834",
+      "why": "Flash-Next dense attention: the final transpose + sigmoid gate + multiply as one launch (installed on the Qwen4 forward class only)",
+      "source_sha256": "aa071b9629c8591c14f938c3cd2438a48ed4ec27cf435b96eeef4a0d88ce7e1a",
+      "installed_version": "0.7.12"
     }
   ],
   "watch": [

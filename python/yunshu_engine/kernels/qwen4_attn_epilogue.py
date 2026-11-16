@@ -1,0 +1,96 @@
+# Upstream (derived): Blaizzy/mlx-vlm (MIT) mlx_vlm/models/qwen4_exp/language.py Qwen4ExpBatchInvariantForward._qsa_attention and mlx_vlm/models/qwen3_5/speculative_verifier.py Qwen3_5BatchInvariantForward._attention (see vendor.json)
+"""Flash-Next attention output gate as one launch: ``out.transpose(0, 2, 1, 3).reshape(B, L, -1) * mx.sigmoid(gate)``.
+
+Both Flash-Next attention paths (dense ``_attention``, sparse ``_qsa_attention``) end with that line: a transposed
+copy, a sigmoid and a multiply (3 dispatches per full-attention layer). ``blocks/attn_chain.gated_output`` does the
+three in one kernel (verified bit-equal to the installed ``mx.sigmoid`` at import by a bf16 code sweep), reading the
+gate where it lies inside the q projection. Here the two upstream methods are rebuilt from their own source with
+that one line replaced (``install`` checks the line occurs exactly once, so an upstream change raises instead of
+silently not engaging); the gate array ``_prepare_projected_qkv`` returns stays lazy and is never evaluated.
+``vendor.json`` pins both upstream sources. The 27B / Qwen3.5 forward is untouched: the dense method is installed on
+the Qwen4 forward class only.
+"""
+
+from __future__ import annotations
+
+import inspect
+import logging
+import textwrap
+from typing import Any
+
+import mlx.core as mx
+
+from ..blocks import attn_chain
+
+logger = logging.getLogger(__name__)
+COUNTS = {"dense": 0, "sparse": 0}
+ORIGINAL: dict[str, Any] = {}  # the upstream functions install() replaced (tests compare against them)
+
+_OLD = (
+    "output = output.transpose(0, 2, 1, 3).reshape(batch, length, -1)\n"
+    "    return self._linear(attention.o_proj, output * mx.sigmoid(gate))"
+)
+_NEW = (
+    "return self._linear(attention.o_proj, _yunshu_gated(output, {q}, attention, {branch!r}))"
+)
+
+
+def gated(output: mx.array, q_proj: mx.array, attention: Any, branch: str) -> mx.array:
+    """``output`` ``[B, H, L, D]`` x sigmoid of the gate half of ``q_proj`` ``[B, L, H * 2 * D]`` -> ``[B, L, H * D]``."""
+    ref = attn_chain.GateRef(q_proj, int(attention.num_attention_heads), int(output.shape[-1]))
+    before = attn_chain.STATS["epilogue"]
+    result = attn_chain.gated_output(output, ref)
+    if attn_chain.STATS["epilogue"] > before:
+        COUNTS[branch] += 1
+        if COUNTS[branch] == 1:
+            logger.info("Qwen4 attention epilogue fused (%s attention: transpose + sigmoid gate, one launch)", branch)
+    return result
+
+
+def rebuilt(func: Any, q_name: str, branch: str) -> Any:
+    """``func`` with its final gate line replaced by ``gated``; raises if that line is not in its source exactly once."""
+    source = textwrap.dedent(inspect.getsource(func))
+    if source.count(_OLD) != 1:
+        raise RuntimeError(
+            f"{func.__qualname__} no longer ends with the output gate line patched by "
+            "kernels/qwen4_attn_epilogue.py: review it against the new upstream source (just vendor-check)"
+        )
+    source = source.replace(_OLD, _NEW.format(q=q_name, branch=branch))
+    namespace = dict(func.__globals__)
+    namespace["_yunshu_gated"] = gated
+    exec(compile(source, f"<yunshu epilogue of {func.__qualname__}>", "exec"), namespace)  # noqa: S102
+    new = namespace[func.__name__]
+    new._yunshu_epilogue = True
+    return new
+
+
+def _upstream(func: Any, module: str) -> Any:
+    """``func``, or the upstream function a wrapper (``blocks/kv.install`` wraps the base ``_attention``) closes over."""
+    if func.__module__ == module:
+        return func
+    for cell in func.__closure__ or ():
+        inner = cell.cell_contents
+        if callable(inner) and getattr(inner, "__module__", None) == module and inner.__name__ == func.__name__:
+            return inner
+    return func
+
+
+def install() -> None:
+    """Replace the two methods on the Qwen4 forward class (idempotent); raises if upstream's are not the ones patched."""
+    from ..qwen4_family import qwen4_first_module
+
+    language = qwen4_first_module("language")
+    if language is None:
+        raise RuntimeError("the installed mlx-vlm has no Qwen4 language module")
+    cls = language.Qwen4ExpBatchInvariantForward
+    if getattr(cls.__dict__.get("_qsa_attention"), "_yunshu_epilogue", False):
+        return
+    from mlx_vlm.models.qwen3_5 import speculative_verifier as sv
+
+    dense = _upstream(sv.Qwen3_5BatchInvariantForward.__dict__["_attention"], sv.__name__)
+    sparse = cls.__dict__["_qsa_attention"]
+    new_dense = rebuilt(dense, "q_proj_output", "dense")
+    new_sparse = rebuilt(sparse, "q_proj", "sparse")
+    ORIGINAL.update(dense=dense, sparse=sparse)
+    cls._attention = new_dense
+    cls._qsa_attention = new_sparse

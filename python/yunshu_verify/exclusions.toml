@@ -1994,6 +1994,14 @@ expires = 2027-01-31
 tests = ["tests/unit/test_qwen4_attn_prologue.py::test_equals_upstream"]
 
 [[exclude]]
+id = "kernel:qwen4_attn_epilogue"
+kind = "unit-tested"
+reason = "the fused attention output gate (transpose + sigmoid + multiply, one launch) equals upstream's final line bit for bit on the dense and the sparse Qwen4 attention paths (tiny native model, 1-5 row windows), 3 -> 1 dispatches; real-checkpoint identity is the fnfuse-12 runs"
+owner = "line-fnfuse"
+expires = 2027-01-31
+tests = ["tests/unit/test_qwen4_attn_epilogue.py::test_both_paths_equal_upstream"]
+
+[[exclude]]
 id = "kernel:qsa_decode_strided"
 kind = "unit-tested"
 reason = "the strided-read sparse kernel is bit-identical to upstream's on cache-style slice views (1-5 rows, up to 33K keys); engagement and identity on the real checkpoint are the fnfuse-5-ident / fnfuse-6-merge runs"
