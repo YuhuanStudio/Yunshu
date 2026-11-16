@@ -13,6 +13,7 @@ Design and measurements: docs/research/estream/DESIGN.md (private).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -469,6 +470,7 @@ class LayerArena:
         self.recorder: Any = None  # optional callable(layer, host picks [rows, k]): routing traces for offline replay
         self.map = mx.zeros((self.num_experts,), dtype=mx.int32)  # expert -> slot on the device (valid for resident experts)
         self.warm = False
+        self.dry = False  # probe mode: calls run on the arena's current bytes, no routing sync and no reads (see dry_run)
         self.t = {"sync": 0.0, "read": 0.0, "write": 0.0, "remap": 0.0, "dispatch": 0.0, "build": 0.0, "calls": 0, "miss_calls": 0}
 
     def ensure(self, wanted: list[int]) -> dict[int, int]:
@@ -524,7 +526,7 @@ class LayerArena:
         fit the arena, each with its experts already resident (the expert -> slot ``self.map`` is valid for them).
         One range when everything fits (always, once the arena is full); a range ends where the next row would
         push the distinct experts past the slots. Rows are independent in the kernels, so chunking never changes a row."""
-        if self.warm:
+        if self.warm or self.dry:
             yield 0, int(picks.shape[0])
             return
         mx.eval(picks)
@@ -584,6 +586,8 @@ class StreamedSwitch:
         not (a large prefill chunk) it runs on this layer's experts staged for the step (``_staged``). Either way it
         is one call with the resident shapes, so the kernel's tiling, sort mode and bits are the resident ones."""
         tm = self.arena.t
+        if self.arena.dry:  # memory probe: the staged call's shapes and allocations, no reads (values are meaningless)
+            return self._staged(x, indices, [])
         if self.arena.warm:  # every expert resident: slot ids come from the device map, no host sync
             tm["calls"] += 1
             return self.inner(x, mx.take(self.arena.map, indices).astype(indices.dtype))
@@ -627,6 +631,21 @@ class StreamedSwitch:
                 setattr(getattr(self.inner, proj), kind, arr)
         mx.eval(out)
         return out
+
+
+@contextlib.contextmanager
+def dry_run(arenas: list[LayerArena] | None):
+    """Run the model's forward without reading experts: the load-time memory probes measure the cache bytes per token and
+    the prefill workspace, which depend on shapes only. Through the staged path they would read every routed expert of
+    every layer from disk (156 s on GLM-5.3) for numbers that do not depend on those bytes."""
+    arenas = arenas or []
+    for a in arenas:
+        a.dry = True
+    try:
+        yield
+    finally:
+        for a in arenas:
+            a.dry = False
 
 
 def attach(model: Any, model_dir: str | Path, slots: int | float, nocache: bool = True) -> list[LayerArena]:

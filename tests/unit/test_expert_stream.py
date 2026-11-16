@@ -388,3 +388,23 @@ def test_expert_reads_do_not_fill_the_page_cache(tmp_path):
     assert _cached_bytes(path) > size // 4
     old.close()
 
+
+def test_dry_run_reads_no_expert_and_keeps_shapes(tmp_path):
+    """The load-time memory probes run the forward in dry mode: no read, no host sync, same shapes; the normal call after
+    it reads again."""
+    arena = _arena(tmp_path, slots=4)
+    sw = es.StreamedSwitch(_build_streamed(tmp_path), arena)
+    x = mx.random.normal((1, 40, D)).astype(mx.bfloat16)
+    inds = _routes(40, 1)[None]  # 40 tokens: more experts than the 4 slots
+    calls = []
+    _fail_read(arena, calls)
+    with es.dry_run([arena]):
+        out = sw(x, inds)
+        mx.eval(out)
+        assert [c for c in arena.chunks(inds[0])] == [(0, 40)]
+    assert out.shape == (1, 40, K, D)
+    assert calls == [] and arena.bytes_read == 0 and arena.misses == 0
+    assert not arena.dry
+    del arena.files.read
+    mx.eval(sw(x, inds))
+    assert arena.misses > 0

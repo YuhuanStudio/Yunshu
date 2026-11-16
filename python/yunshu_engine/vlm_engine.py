@@ -2388,45 +2388,49 @@ class VLMEngine:
 
         measured = None
         workspace = None
-        if measure:
-            from .round_driver import generic
-            from .round_driver.layer import GenericLayer, language_model
+        from . import expert_stream
 
-            lm = language_model(self._model)
-            slots = GenericLayer(lm, self._config.get("model_type"))
-            only = slots.prefill_only.slots if slots.prefill_only else ()
-            try:
-                measured = generic.measure_cache_cost(lm, only)
-            except Exception:
-                logger.warning("cache cost probe failed", exc_info=True)
-            try:
-                workspace = generic.measure_prefill_workspace(lm)
-            except Exception:
-                logger.warning("prefill workspace probe failed", exc_info=True)
-        elif packed_chunk is not None:
-            from .round_driver import probe
-            from .round_driver.driver import CHUNK, LONG_CHUNK, LONG_FROM
-            from .round_driver.layer import REGISTRY
+        # streamed experts: the probes run on shapes only, without reading the experts from disk
+        with expert_stream.dry_run(getattr(self, "_estream_arenas", None)):
+            if measure:
+                from .round_driver import generic
+                from .round_driver.layer import GenericLayer, language_model
 
-            chunk = packed_chunk
-            layer = REGISTRY.select(self._model)
-            long_from = LONG_FROM if chunk == CHUNK else 1 << 60
-            try:
-                measured = probe.measure_cache_cost(layer, chunk, long_from, LONG_CHUNK)
-            except Exception:
-                logger.warning("cache cost probe failed", exc_info=True)
-            try:
-                workspace = probe.measure_prefill_workspace(
-                    layer, chunk, long_from, LONG_CHUNK
+                lm = language_model(self._model)
+                slots = GenericLayer(lm, self._config.get("model_type"))
+                only = slots.prefill_only.slots if slots.prefill_only else ()
+                try:
+                    measured = generic.measure_cache_cost(lm, only)
+                except Exception:
+                    logger.warning("cache cost probe failed", exc_info=True)
+                try:
+                    workspace = generic.measure_prefill_workspace(lm)
+                except Exception:
+                    logger.warning("prefill workspace probe failed", exc_info=True)
+            elif packed_chunk is not None:
+                from .round_driver import probe
+                from .round_driver.driver import CHUNK, LONG_CHUNK, LONG_FROM
+                from .round_driver.layer import REGISTRY
+
+                chunk = packed_chunk
+                layer = REGISTRY.select(self._model)
+                long_from = LONG_FROM if chunk == CHUNK else 1 << 60
+                try:
+                    measured = probe.measure_cache_cost(layer, chunk, long_from, LONG_CHUNK)
+                except Exception:
+                    logger.warning("cache cost probe failed", exc_info=True)
+                try:
+                    workspace = probe.measure_prefill_workspace(
+                        layer, chunk, long_from, LONG_CHUNK
+                    )
+                except Exception:
+                    logger.warning("prefill workspace probe failed", exc_info=True)
+                logger.info(
+                    "Memory admission probe (%s layer): cache %s B/token, prefill workspace %s",
+                    layer.name,
+                    measured,
+                    workspace,
                 )
-            except Exception:
-                logger.warning("prefill workspace probe failed", exc_info=True)
-            logger.info(
-                "Memory admission probe (%s layer): cache %s B/token, prefill workspace %s",
-                layer.name,
-                measured,
-                workspace,
-            )
         gate = build_gate(
             self._config,
             measured=measured,
