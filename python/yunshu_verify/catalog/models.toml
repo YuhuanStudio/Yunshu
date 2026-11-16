@@ -87,7 +87,7 @@ engine = "VLM"
 family = "qwen3_5"
 devices = ["m3", "m5"]
 dir = "Qwen3.5-0.8B-MLX-bf16"
-traits = ["chat", "vision", "settings_host"]  # settings_host: the model the per-setting engagement cells restart (small, loads in seconds)
+traits = ["chat", "vision", "settings_host", "multi_host"]  # multi_host: serves the multi-model session cells (with the 3B as the second model); settings_host: the model the per-setting engagement cells restart (small, loads in seconds)
 mem_gb_long = 36  # measured peak 30.7 GB at 128K (ab long-speed, 2026-11-16) plus margin
 
 [[model]]
@@ -147,7 +147,7 @@ engine = "VLM"
 family = "qwen3_omni_moe"
 devices = ["m5"]
 dir = "Qwen3-Omni-30B-A3B-Instruct-4bit"
-traits = ["chat"]
+traits = ["chat", "audio_in"]  # audio_in: spoken audio as input_audio / audio_url in chat and Responses
 cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
 note = "audio, image, video in; text and speech out (Thinker + Talker)"
 

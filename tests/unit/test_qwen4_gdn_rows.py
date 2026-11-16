@@ -12,7 +12,7 @@ from mlx_vlm.models.cache import ArraysCache  # noqa: E402
 from mlx_vlm.models.qwen4_exp.config import TextConfig  # noqa: E402
 from mlx_vlm.speculative.cache_state import start_speculative_cache  # noqa: E402
 
-from yunshu_engine.kernels import qwen4_gdn  # noqa: E402
+from yunshu_engine.arch.qwen4.kernels import qwen4_gdn  # noqa: E402
 
 
 def _layer(in_bits: int, out_bits: int, out_group: int):

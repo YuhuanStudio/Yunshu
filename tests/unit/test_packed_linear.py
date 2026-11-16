@@ -5,7 +5,7 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 nn = pytest.importorskip("mlx.nn")
 
-from yunshu_engine.kernels.omlx import is_nax_available  # noqa: E402
+from yunshu_engine.arch.qwen35.kernels.omlx import is_nax_available  # noqa: E402
 
 pytestmark = pytest.mark.skipif(
     not is_nax_available(), reason="needs an M5-class GPU with NAX kernels"
@@ -23,7 +23,7 @@ def _linear(K, N, bits, seed=0):
 
 
 def _packed(lin):
-    from yunshu_engine.kernels.omlx import qwen35_packed_linear as pl
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_packed_linear as pl
 
     assert pl.eligible(lin)
     (packed,) = pl._pack([lin])
@@ -61,7 +61,7 @@ def test_packed_rows_2_to_8_are_row_invariant():
 
 
 def test_only_4bit_is_packed():
-    from yunshu_engine.kernels.omlx import qwen35_packed_linear as pl
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_packed_linear as pl
 
     assert pl.eligible(_linear(2048, 1024, 4))
     assert not pl.eligible(_linear(2048, 1024, 5))

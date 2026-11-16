@@ -23,7 +23,7 @@ def _int8_cache(hkv, cap, seed):
     [(1, 4, 1, 1300), (2, 4, 4, 1300), (4, 6, 8, 1601), (4, 6, 3, 512), (1, 4, 2, 65)],
 )
 def test_int8_tile_partials_equal_the_reference_bit_for_bit(hkv, g, tokens, length):
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
     from yunshu_engine.kernels import int8_tile
     from yunshu_engine.kernels import ragged_attention as ra
 
@@ -51,7 +51,7 @@ def test_tree_attention_with_the_int8_tile_kernel_equals_the_reference(monkeypat
     """Through tree_attention with a prefix long enough for shared chunks (n0 >= 512)."""
     from mlx_vlm.models.cache import KVCache
 
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
     from yunshu_engine.kernels import int8_tile
     from yunshu_engine.kernels.int8_kv import Int8KVCache
 
@@ -89,7 +89,7 @@ def test_fused_int8_equals_the_fused_reference_bit_for_bit(width, n0):
     reference on the whole dequantized buffer."""
     from mlx_vlm.models.cache import KVCache
 
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
     from yunshu_engine.kernels import int8_tile
     from yunshu_engine.kernels.int8_kv import Int8KVCache
 

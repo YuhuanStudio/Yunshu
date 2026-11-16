@@ -8,7 +8,7 @@ nn = pytest.importorskip("mlx.nn")
 
 from mlx.utils import tree_flatten  # noqa: E402
 
-from yunshu_engine import qwen4_mtp  # noqa: E402
+from yunshu_engine.arch.qwen4 import mtp as qwen4_mtp  # noqa: E402
 from yunshu_engine.kernels import lane_linear, lane_virtual  # noqa: E402
 from yunshu_engine.kernels.tensorfold.lane_qmm import ready  # noqa: E402
 

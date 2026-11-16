@@ -7,7 +7,7 @@ import pytest
 
 pytest.importorskip("mlx.core")
 
-from yunshu_engine import tree_verify as tv  # noqa: E402
+from yunshu_engine.arch.qwen35 import tree_verify as tv  # noqa: E402
 
 
 def test_tree_forward_submits_live_states_before_later_layers(monkeypatch):

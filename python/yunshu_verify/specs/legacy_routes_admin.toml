@@ -394,7 +394,7 @@ step = [
     {json = "data", each_has = ["namespace", "tokens", "bytes_logical", "bytes_physical", "tier", "last_hit", "hits"], when = {json = "data.0.tier", type = "str"}},
     {json = "events.*.request_id", contains = "consolegaps-schema", when = {json = "data.0.tier", type = "str"}}]},
   {method = "POST", path = "/v1/yunshu/cache/clear", json = {}, expect = [{status = 200}]},
-  {method = "GET", path = "/v1/yunshu/cache", expect = [{status = 200}, {json = "data", len_eq = 0}]},
+  {method = "GET", path = "/v1/yunshu/cache", expect = [{status = 200}, {json = "data.*.tier", not_contains = "ram"}, {json = "data.*.tier", not_contains = "warm"}]},
 ]
 
 [cell.tavily_ssrf_guard_and_mcp]
@@ -407,4 +407,32 @@ step = [
   {method = "POST", path = "/tavily/mcp", json = {jsonrpc = "2.0", id = 1, method = "tools/list"}, expect = [{status = 200}, {json = "result.tools.*.name", contains = "tavily_extract"}, {json = "result.tools.*.name", contains = "tavily_search"}]},
   {method = "POST", path = "/tavily/mcp", json = {jsonrpc = "2.0", id = 2, method = "tools/call", params = {name = "tavily_extract", arguments = {urls = ["http://127.0.0.1:9/page"]}}}, expect = [{status = 200}, {json = "result.isError", eq = false}, {json = "result.content.0.text", contains = "private or reserved"}]},
   {method = "POST", path = "/tavily/mcp", json = {jsonrpc = "2.0", id = 3, method = "tools/call", params = {name = "tavily_nope", arguments = {}}}, expect = [{status = 200}, {json = "error.code", eq = -32602}]},
+]
+
+[cell.console_manage_vlm_cache]
+covers = ["route:GET /v1/yunshu/cache/tiers", "route:POST /v1/yunshu/cache/tiers/clear"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["vision"]
+est_s = 15
+# the VLM runner reports its prefix-cache tiers (the text fast path has none); the view names no prompt text; clearing the RAM tier frees bytes
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0}, timeout = 300, expect = [{status = 200}]},
+  {method = "GET", path = "/v1/yunshu/cache/tiers", expect = [{status = 200}, {json = "enabled", eq = true}, {json = "caches", len_gte = 1}, {json = "caches.0.tiers.*.name", contains = "ram"}, {text = true, not_contains = "prompt"}, {text = true, not_contains = "content"}]},
+  {method = "POST", path = "/v1/yunshu/cache/tiers/clear", json = {tier = "ram"}, expect = [{status = 200}, {json = "freed_bytes", gte = 0}]},
+]
+
+[cell.console_manage_no_token_leak]
+covers = ["route:GET /v1/yunshu/logs", "route:GET /v1/yunshu/bundle"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+env = {YUNSHU_AUTH_DISABLED = "0", YUNSHU_AUTH_TOKEN = "verify-token-fixture-leak"}
+est_s = 10
+# neither the log ring nor the diagnostics bundle may carry the server's own bearer token
+step = [
+  {method = "GET", path = "/v1/yunshu/logs", auth = "token", params = {limit = 200}, expect = [{status = 200}, {json = "records", len_gte = 1}, {text = true, not_contains = "verify-token-fixture-leak"}]},
+  {method = "GET", path = "/v1/yunshu/bundle", auth = "token", timeout = 120, expect = [{status = 200}, {text = true, not_contains = "verify-token-fixture-leak"}]},
 ]

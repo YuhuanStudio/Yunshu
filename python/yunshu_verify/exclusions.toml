@@ -1446,6 +1446,14 @@ expires = 2027-01-31
 tests = ["tests/unit/test_round_driver.py::test_prefill_atoms_merge_up_to_checkpoints_and_the_tail"]
 
 [[exclude]]
+id = "feature:prefill_stride_rule@generic"
+kind = "unit-tested"
+reason = "The named unit tests run this feature's shared code with a fake or tiny model and assert its behaviour; this column reaches that code through the same call site."
+owner = "line-modv2d"
+expires = 2027-01-31
+tests = ["tests/unit/test_generic_stride_rule.py::test_generic_layer_takes_the_prefill_grid"]
+
+[[exclude]]
 id = "feature:prefill_stride_rule@image"
 kind = "unit-tested"
 reason = "The named unit tests run this feature's shared code with a fake or tiny model and assert its behaviour; this column reaches that code through the same call site."
@@ -4729,10 +4737,18 @@ expires = 2027-01-31
 [[exclude]]
 id = "setting:YUNSHU_ESTREAM_RESIDENT=*"
 kind = "unit-tested"
-reason = "the default 0 (off, no streaming, admission adds no bytes) and the minimum 0 are the same off value; the named test asserts both the default and that the off path changes nothing"
+reason = "-1 (automatic) resolves to 0 (no streaming, admission adds no bytes) whenever the weights plus the planned context fit; the named tests assert the default and that the off path changes nothing"
 owner = "line-estream-1114"
 expires = 2027-01-31
-tests = ["tests/unit/test_expert_stream.py::test_estream_setting_is_off_by_default_and_changes_nothing_when_off"]
+tests = ["tests/unit/test_expert_stream.py::test_estream_setting_is_automatic_by_default_and_changes_nothing_when_off"]
+
+[[exclude]]
+id = "setting:YUNSHU_ESTREAM_CONTEXT_TOKENS=*"
+kind = "unit-tested"
+reason = "the planning context only feeds the automatic resident share; test_auto_share_fits_the_admission_gates_limit_at_a_108_gib_working_set varies it"
+owner = "line-estream-1114"
+expires = 2027-01-31
+tests = ["tests/unit/test_expert_stream.py::test_auto_share_fits_the_admission_gates_limit_at_a_108_gib_working_set"]
 
 [[exclude]]
 id = "feature:expert_stream@*"

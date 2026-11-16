@@ -230,7 +230,7 @@ def main():
                     ]
                 layer = LaneLinear(w, s, b, bits, 64)
                 if kind == "draft":
-                    from yunshu_engine.dflash_fast import draft_split_k
+                    from yunshu_engine.arch.qwen35.dflash_fast import draft_split_k
 
                     layer.sk = draft_split_k(layer)
                 mx.eval(layer.parameters())

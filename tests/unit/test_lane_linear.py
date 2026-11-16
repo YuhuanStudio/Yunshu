@@ -176,7 +176,7 @@ def test_a_skipped_projection_keeps_verify_windows_narrow():
     # the wide lane windows must not be used even though layer 0 converted.
     from types import SimpleNamespace
 
-    from yunshu_engine import mtp_lane, tree_verify
+    from yunshu_engine.arch.qwen35 import mtp_lane, tree_verify
 
     def quantized(dtype):
         lin = nn.Linear(512, 64, bias=False)

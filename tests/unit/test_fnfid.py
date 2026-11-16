@@ -63,7 +63,7 @@ def test_report_says_cand_no_worse_only_when_it_is_not_further_from_the_referenc
 def test_reference_attention_matches_a_numpy_reference():
     import mlx.core as mx
 
-    from yunshu_engine.kernels import qsa_sparse_prefill as qsp
+    from yunshu_engine.arch.qwen4.kernels import qsa_sparse_prefill as qsp
 
     if not (mx.metal.is_available() and qsp.ready()):
         pytest.skip("needs an M5-class GPU")

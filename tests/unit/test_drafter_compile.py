@@ -10,7 +10,7 @@ from mlx_vlm.speculative.drafters.dflash2.dflash2 import (
     DFlash2DecoderLayer,  # noqa: E402
 )
 
-from yunshu_engine import dflash_tree  # noqa: E402
+from yunshu_engine.arch.qwen35 import dflash_tree  # noqa: E402
 
 
 def _config():

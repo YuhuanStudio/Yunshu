@@ -26,7 +26,7 @@ def _build(monkeypatch, model_type, lanes=True):
     monkeypatch.setattr(
         lane_linear, "convert", lambda lm: {"converted": 0, "skipped": []}
     )
-    from yunshu_engine import tree_verify
+    from yunshu_engine.arch.qwen35 import tree_verify
 
     monkeypatch.setattr(tree_verify, "lane_projections", lambda lm: lanes)
     monkeypatch.setattr(
@@ -34,8 +34,8 @@ def _build(monkeypatch, model_type, lanes=True):
         "choose",
         lambda *a, **k: spec_select.SpecChoice("none", None, "off"),
     )
+    import yunshu_engine.arch.qwen35.kernels.omlx as omlx
     import yunshu_engine.kernels.batch_invariant as bi
-    import yunshu_engine.kernels.omlx as omlx
     import yunshu_engine.kernels.tensorfold.lane_qmm as qmm
     from yunshu_engine.kernels import buffer_cache
 
@@ -100,8 +100,8 @@ def test_unquantized_qwen35_keeps_the_packed_layer_and_needs_no_lane_self_test(
 
     import mlx.nn as nn
 
+    from yunshu_engine.arch.qwen35 import forward as rd_forward
     from yunshu_engine.kernels.tensorfold import lane_qmm
-    from yunshu_engine.round_driver import forward as rd_forward
 
     monkeypatch.setattr(rd_forward, "supports", lambda lm: True)
     monkeypatch.setattr(

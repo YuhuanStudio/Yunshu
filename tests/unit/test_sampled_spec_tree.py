@@ -7,15 +7,15 @@ import mlx.core as mx
 import numpy as np
 import pytest
 
+from yunshu_engine.arch.qwen35.dflash_tree import walk
+from yunshu_engine.arch.qwen35.tree_verify import TreeShape
 from yunshu_engine.constrained_spec import normalize_rows
-from yunshu_engine.dflash_tree import walk
 from yunshu_engine.keyed_sampling import (
     KeyedSampler,
     coupled_scores,
     tree_supported,
     tree_target_rows,
 )
-from yunshu_engine.tree_verify import TreeShape
 
 
 def params(**kw):
@@ -44,7 +44,7 @@ def test_tree_and_copy_verify_match_serial(
     shape = TreeShape(parents)
     depths = shape.depths
     if fast:
-        from yunshu_engine.dflash_plan import FastShape
+        from yunshu_engine.arch.qwen35.dflash_plan import FastShape
 
         shape = FastShape(
             mx.array(parents), max(depths), is_chain=parents == [-1, 0, 1, 2, 3, 4]
@@ -166,10 +166,10 @@ def test_mtp_children_rank_coupled_full_vocabulary(seed, top_p, top_k, min_p):
 
 @pytest.mark.parametrize("fast", [False, True])
 def test_coupled_lattice_ranks_full_vocabulary_before_shortlisting(fast):
-    from yunshu_engine.dflash_tree import lattice_from_hidden, search_tree
+    from yunshu_engine.arch.qwen35.dflash_tree import lattice_from_hidden, search_tree
 
     if fast:
-        from yunshu_engine.dflash_plan import search_tree
+        from yunshu_engine.arch.qwen35.dflash_plan import search_tree
 
     logits = mx.array(
         np.random.default_rng(71).normal(size=(1, 8, 64)).astype(np.float32)

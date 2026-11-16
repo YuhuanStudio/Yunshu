@@ -151,7 +151,7 @@ def add_rms_lane_source():
     projections take their own sequential sums as (K/64, MP). The wide fast tree
     therefore recomputed them in a separate launch after every norm. Rows past
     the window (padding to MP) write zeros like the xsum kernel does."""
-    from .kernels.omlx import qwen35_verify_qmm as vq
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm as vq
 
     source = vq._ADD_RMS_SOURCE
     needle = "    uint row = threadgroup_position_in_grid.x;\n"
@@ -231,7 +231,7 @@ _NG_NEW_TAIL = """    // The lane out projection's group sums: the 128 outputs o
 
 def norm_gate_lane_source(eps):
     """omlx's GDN norm-gate kernel writing the lane out projection's group sums."""
-    from .kernels.omlx import qwen35_gdn_verify_fused as gv
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_gdn_verify_fused as gv
 
     source = gv._NORM_GATE
     head = "    uint row = thread_position_in_grid.y;\n"

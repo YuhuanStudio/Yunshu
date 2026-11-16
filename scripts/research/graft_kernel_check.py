@@ -19,7 +19,7 @@ def random_case(rng, n, vocab=5):
 def main() -> int:
     import mlx.core as mx
 
-    from yunshu_engine.dflash_plan import graft_copy, graft_reference
+    from yunshu_engine.arch.qwen35.dflash_plan import graft_copy, graft_reference
 
     rng = random.Random(7)
     bad = 0

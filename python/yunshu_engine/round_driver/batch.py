@@ -33,7 +33,8 @@ from typing import Any, cast
 import mlx.core as mx
 import numpy as np
 
-from .. import tree_verify as tv
+from yunshu_engine.arch.qwen35 import tree_verify as tv
+
 from ..blocks import attn_chain
 from ..blocks.kv import _scatter_rows
 from ..blocks.mlp import block_for
@@ -407,7 +408,7 @@ class DecodeBatch(DecodeSet):
             or row not in self.rows
         ):
             return
-        b = self.rows.index(row)
+        b = next(i for i, r in enumerate(self.rows) if r is row)
         cache = self.lm.make_cache()
         for i, lin in enumerate(self.linear):
             if lin:
@@ -544,25 +545,43 @@ class DecodeBatch(DecodeSet):
         (the KV slot's extra position lies beyond ``row.n``)."""
         self._last = None
 
+    # -- WindowTransaction (blocks/speculative.py) ---------------------------------------------------
+    # The forward writes the window's K/V into the row's slot and advances the GDN state optimistically,
+    # recording what the commit replays: opening a window needs nothing per row, and a failed forward
+    # leaves the records unread (``_last``), so abort drops them.
+
+    def begin_window(self, row: Any, n: int) -> None:
+        return None
+
+    def abort_window(self, row: Any) -> None:
+        self._last = None
+
+    def commit_window(self, row: Any, path: Any) -> None:
+        """Keep the first ``len(path)`` positions of the row's window: its KV length advances and its GDN state /
+        conv window advance by the accepted chain through the tree commit's replay kernels."""
+        last = self._last
+        assert last is not None
+        b = next(i for i, r in enumerate(self.rows) if r is row)
+        u = len(path)
+        row.n += u
+        rec = last["recs"][b]
+        if not rec:
+            return
+        cells = {i: _Cell(self.conv[i][b], self.state[i][b]) for i in rec}
+        res = tv.TreeResult(
+            shape=_chain_shape(last["lens"][b]),
+            n0=0,
+            hidden=None,
+        )
+        res.records = dict(rec)
+        tv.tree_commit(self.lm, cells, res, list(path))
+        for i, cell in cells.items():
+            self.conv[i][b], self.state[i][b] = cell[0], cell[1]
+
     def commit(self, used: list[int]) -> None:
-        """Rows keep their first ``used[b]`` window positions (``1 <= used <=
-        len(window)``): KV lengths advance, and every row's GDN state / conv window advance by the
-        accepted chain through the tree commit's replay kernels (the state was not touched by the
-        forward, as in the DFlash batch)."""
-        last, self._last = self._last, None
+        """Rows keep their first ``used[b]`` window positions (``1 <= used <= len(window)``)."""
+        last = self._last
         assert last is not None
         for r, u in zip(self.rows, used, strict=True):
-            r.n += u
-        for b, (u, rec) in enumerate(zip(used, last["recs"], strict=True)):
-            if not rec:
-                continue
-            cells = {i: _Cell(self.conv[i][b], self.state[i][b]) for i in rec}
-            res = tv.TreeResult(
-                shape=_chain_shape(last["lens"][b]),
-                n0=0,
-                hidden=None,
-            )
-            res.records = dict(rec)
-            tv.tree_commit(self.lm, cells, res, list(range(u)))
-            for i, cell in cells.items():
-                self.conv[i][b], self.state[i][b] = cell[0], cell[1]
+            self.commit_window(r, range(u))
+        self._last = None

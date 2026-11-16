@@ -67,6 +67,8 @@ class ToolFormat:
     close_required: bool = False
     whole_prefixes: tuple[str, ...] = ("{", "<|python_tag|>")
     alternate_ends: tuple[str, ...] = ()
+    # the format's tool-result turn marker, when the model may emit it inside its reasoning (tool_thinking recovery)
+    observation_token: str = ""
 
 
 _GEMMA_Q = '<|"|>'
@@ -462,7 +464,12 @@ PYTHONIC_TAGGED = ToolFormat(
     "pythonic", "<|tool_call_start|>", "<|tool_call_end|>", _families.pythonic
 )
 GLM = ToolFormat(
-    "glm47", "<tool_call>", "</tool_call>", _families.glm, close_required=True
+    "glm47",
+    "<tool_call>",
+    "</tool_call>",
+    _families.glm,
+    close_required=True,
+    observation_token="<|observation|>",
 )
 MISTRAL = ToolFormat("mistral", "[TOOL_CALLS]", "", _families.mistral)
 KIMI = ToolFormat(

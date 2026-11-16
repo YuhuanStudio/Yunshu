@@ -40,6 +40,8 @@ STEP_KEYS = {
     "error",
     "bytes",
     "validate",
+    "ws",
+    "until",
 }
 _VAR = re.compile(r"\$\{(\w+)\}")
 
@@ -55,7 +57,10 @@ def validate(cell: Cell) -> None:
         where = f"step {n}"
         if set(st) - STEP_KEYS:
             raise ValueError(f"{where}: unknown keys {sorted(set(st) - STEP_KEYS)}")
-        if not re.fullmatch(r"[a-z_]+(\.[a-z_]+)*", str(st.get("call", ""))):
+        if "ws" in st:
+            if st["ws"] != "responses" or not isinstance(st.get("until"), list) or not st["until"]:
+                raise ValueError(f"{where}: ws = \"responses\" needs args (the response.create fields) and until (terminal event types)")
+        elif not re.fullmatch(r"[a-z_]+(\.[a-z_]+)*", str(st.get("call", ""))):
             raise ValueError(f"{where}: call must be a dotted method path")
         if not st.get("expect") and "error" not in st:
             raise ValueError(f"{where}: a step without an expectation proves nothing")
@@ -164,11 +169,42 @@ def _validate_events(spec: str, events: list, label: str) -> None:
             ) from exc
 
 
+def _ws_responses(http, args: dict, until: list, within: float = 180.0) -> dict:
+    """The openai SDK's own Responses websocket client (``responses.connect``): one ``response.create``, events until a terminal type."""
+    import asyncio
+
+    import openai
+
+    async def go():
+        cl = openai.AsyncOpenAI(base_url=str(http.base_url).rstrip("/") + "/v1", api_key="verify", max_retries=0)
+        events = []
+        async with cl.responses.connect() as conn:
+            await conn.response.create(**args)
+            async for ev in conn:
+                events.append(dump(ev))
+                if ev.type in until:
+                    break
+        return events
+
+    events = asyncio.run(asyncio.wait_for(go(), within))
+    return {"events": events, "types": [e.get("type") for e in events], "last_type": events[-1].get("type") if events else None}
+
+
 def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     sdk = client(cell.params["sdk"], ctx.client)
     saved: dict = dict(ctx.vars)
     seen = []
     for n, st in enumerate(cell.params["step"]):
+        if "ws" in st:
+            label = f"step {n} ws responses"
+            try:
+                body = _ws_responses(ctx.client, sub(st.get("args", {}), saved), st["until"])
+            except Exception as exc:  # noqa: BLE001
+                raise Fail(f"{label}: {type(exc).__name__}: {str(exc)[:200]}") from exc
+            if bad := [m for e in st["expect"] if (m := ex.check(sub(e, saved), 200, {}, body, str(body)))]:
+                raise Fail(f"{label}: " + "; ".join(bad))
+            seen.append(["ws.responses", 200])
+            continue
         fn = sdk
         for part in st["call"].split("."):
             fn = getattr(fn, part)

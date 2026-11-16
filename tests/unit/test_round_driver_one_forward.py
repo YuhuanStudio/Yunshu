@@ -25,7 +25,7 @@ def _joined(lm, plain_verify):
 
 @pytest.mark.parametrize("fmt", ["bf16"])
 def test_decode_batch_one_token_step_equals_tree_forward_bit_for_bit(target, fmt):  # noqa: F811
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
     from yunshu_engine.round_driver.batch import DecodeBatch
 
     a = _joined(target, plain_verify=False)
@@ -92,7 +92,7 @@ def wide():
 
 
 def test_decode_batch_rounds_equal_tree_forward_rounds_bit_for_bit(wide):
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
 
     a = _joined(wide, plain_verify=False)
     b = _joined(wide, plain_verify=True)

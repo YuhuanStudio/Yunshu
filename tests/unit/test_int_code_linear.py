@@ -104,8 +104,8 @@ def test_int_code_quantized_rows():
 def test_pack_layer_serves_5bit_with_int_codes():
     from types import SimpleNamespace
 
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_packed_linear as pl
     from yunshu_engine.kernels.int_code_linear import IntCodeLinear
-    from yunshu_engine.kernels.omlx import qwen35_packed_linear as pl
 
     mlp = SimpleNamespace(
         gate_proj=_linear(2048, 1024, 4, seed=7),
@@ -122,7 +122,7 @@ def test_pack_layer_serves_5bit_with_int_codes():
 
 
 def test_int_mode_is_default():
-    from yunshu_engine.kernels.omlx import qwen35_packed_linear as pl
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_packed_linear as pl
 
     assert pl.int_mode() == "int"
     # 5-bit layers are not repacked by the 4-bit packed kernels.

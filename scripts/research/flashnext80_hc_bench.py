@@ -3,7 +3,7 @@
 Per call the chain is: write the previous block's branch back into the 4 residual streams (inject), then
 norm -> down projection -> SiLU -> up projection -> sigmoid mix (the next block's input) and the inject gates.
 Yunshu runs that as ~14 small kernels; TensorFold's hc_norm + hc_project (derived files under
-python/yunshu_engine/kernels/tf_flash_next) run it as 3.
+python/yunshu_engine/arch/qwen4/kernels/tf_flash_next) run it as 3.
 
 Reports (a) how close the TF outputs are to Yunshu's (exact-equal fraction, max abs diff) and (b) the time of a
 chain of ``--calls`` dependent HC calls (decode runs 97 per step) for each implementation.
@@ -41,9 +41,9 @@ async def run(args):
     from mlx_vlm.models.qwen4_exp import language as ql
 
     from yunshu_engine import settings
-    from yunshu_engine.kernels.tf_flash_next import hc as tf_hc
-    from yunshu_engine.kernels.tf_flash_next.base import QWeights
-    from yunshu_engine.kernels.tf_flash_next.inputs import floats
+    from yunshu_engine.arch.qwen4.kernels.tf_flash_next import hc as tf_hc
+    from yunshu_engine.arch.qwen4.kernels.tf_flash_next.base import QWeights
+    from yunshu_engine.arch.qwen4.kernels.tf_flash_next.inputs import floats
     from yunshu_engine.types import EngineConfig
     from yunshu_engine.vlm_engine import VLMEngine
 

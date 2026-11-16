@@ -21,7 +21,7 @@ def test_kernels_install_for_spec_family_even_without_a_drafter():
 def test_spec_off_driver_decodes_through_the_verify_forward_without_a_drafter():
     """Regression: the spec-off driver used DecodeBatch (a different forward from the DFlash
     verify window), so spec off != spec on (first divergence at token 0..49 on 27B)."""
-    from yunshu_engine.round_driver.dflash import DFlashBatch
+    from yunshu_engine.arch.qwen35.dflash import DFlashBatch
 
     batch = object.__new__(DFlashBatch)
     batch.can_draft = False

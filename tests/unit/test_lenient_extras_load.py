@@ -5,8 +5,8 @@ import mlx.core as mx
 import mlx.nn as nn
 import pytest
 
+from yunshu_engine.arch.qwen35.mlxvlm_mtp import _tolerant_target_load
 from yunshu_engine.checkpoint_keys import extras_only, lenient_extras_load
-from yunshu_engine.mlxvlm_mtp import _tolerant_target_load
 
 
 def _weights(lin, drop=None, extra=False):

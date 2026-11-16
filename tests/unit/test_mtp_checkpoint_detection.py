@@ -5,7 +5,7 @@ import json
 import mlx.core as mx
 import pytest
 
-from yunshu_engine.mlxvlm_mtp import (
+from yunshu_engine.arch.qwen35.mlxvlm_mtp import (
     _build_drafter,
     _load_drafter_in_memory,
     is_mtp_capable,
@@ -83,7 +83,7 @@ def test_drafter_split_reads_indexed_head_only(tmp_path):
 
 def test_unindexed_head_warns_in_doctor_and_startup(caplog, monkeypatch, tmp_path):
     from yunshu_cli.doctor import check_speculative
-    from yunshu_engine.mlxvlm_mtp import unindexed_mtp_warning
+    from yunshu_engine.arch.qwen35.mlxvlm_mtp import unindexed_mtp_warning
 
     (tmp_path / "config.json").write_text(
         json.dumps(
@@ -133,7 +133,8 @@ def test_doctor_reports_speculation_for_every_engine_spec_family(
 ):
     # doctor must use the engine's own family list: Flash-Next (qwen4_exp) was reported as "none"
     from yunshu_cli.doctor import check_speculative
-    from yunshu_engine import mlxvlm_mtp, spec_select
+    from yunshu_engine import spec_select
+    from yunshu_engine.arch.qwen35 import mlxvlm_mtp
 
     (tmp_path / "config.json").write_text(
         json.dumps(

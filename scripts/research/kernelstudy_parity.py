@@ -52,7 +52,7 @@ def moe_check(out):
     import numpy as np
     from kernelstudy_micro import external_module
 
-    from yunshu_engine.kernels.omlx import moe_verify_gather as local
+    from yunshu_engine.arch.qwen35.kernels.omlx import moe_verify_gather as local
 
     other, provenance = external_module("moe_verify_gather")
     mx.random.seed(181026)

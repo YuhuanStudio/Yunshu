@@ -123,8 +123,9 @@ def engine():
     import mlx.nn as nn
     from mlx_vlm import load
 
-    from yunshu_engine import dflash_context
-    from yunshu_engine.kernels import batch_invariant, omlx, ragged_kv
+    from yunshu_engine.arch.qwen35 import dflash_context
+    from yunshu_engine.arch.qwen35.kernels import omlx
+    from yunshu_engine.kernels import batch_invariant, ragged_kv
 
     omlx.apply()
     model, processor = load(str(MODEL))

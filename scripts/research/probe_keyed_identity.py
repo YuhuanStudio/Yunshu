@@ -89,7 +89,7 @@ def main() -> None:
         th.join()
         return toks, stats, time.perf_counter() - t0
 
-    from yunshu_engine import mtp_lane
+    from yunshu_engine.arch.qwen35 import mtp_lane
 
     lane = {"calls": 0, "keyed": 0, "rounds": 0, "accepted": 0}
     orig_rounds = mtp_lane.rounds

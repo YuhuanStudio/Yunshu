@@ -43,13 +43,13 @@ STATE_SOURCES = (
     "kernels/batch_invariant.py",
     "kernels/gdn_prefill.py",
     "kernels/lane_linear.py",
-    "mtp_lane.py",
-    "kernels/tf_hc_forward.py",
-    "dflash_apc_window.py",
+    "arch/qwen35/mtp_lane.py",
+    "arch/qwen4/kernels/tf_hc_forward.py",
+    "arch/qwen35/dflash_apc_window.py",
     "round_driver/replay.py",
     "kernels/attn_prefill.py",
-    "ple_parallel.py",
-    "kernels/qwen4_gdn.py",
+    "arch/qwen4/ple_parallel.py",
+    "arch/qwen4/kernels/qwen4_gdn.py",
 )
 STATE_SUFFIXES = ("_STATE", "_STATS")
 
@@ -70,7 +70,10 @@ def digest(payload):
 
 
 def global_state():
-    from yunshu_engine import dflash_apc_window, mtp_lane, ple_parallel
+    from yunshu_engine.arch.qwen4 import ple_parallel
+    from yunshu_engine.arch.qwen35 import dflash_apc_window, mtp_lane
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm as omlx_q35
+    from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_verify_qmm as omlx_q4
     from yunshu_engine.kernels import (
         attn_prefill,
         batch_invariant,
@@ -80,8 +83,6 @@ def global_state():
         ragged_kv,
         tf_hc_forward,
     )
-    from yunshu_engine.kernels.omlx import qwen35_verify_qmm as omlx_q35
-    from yunshu_engine.kernels.omlx_q4 import qwen35_verify_qmm as omlx_q4
     from yunshu_engine.round_driver import replay
 
     # counters and cache contents move by design; only mode flags and key sets are pinned
@@ -159,7 +160,9 @@ def unregistered_state(root, sources=STATE_SOURCES, registry=GLOBAL_STATES):
     for rel in sources:
         path = Path(root) / rel
         stem = path.stem
-        label = STATE_LABEL_OF_STEM.get(stem, stem)  # a moved module keeps its registry label
+        label = STATE_LABEL_OF_STEM.get(
+            stem, stem
+        )  # a moved module keeps its registry label
         for name in state_globals(path):
             key = f"{label}.{name}"
             if key not in registry:
@@ -407,7 +410,7 @@ def _build_checkpoint(layer, model):
     from mlx_lm.utils import load_tokenizer
 
     from yunshu_engine import serving_kernels, settings
-    from yunshu_engine.qwen4_family import is_qwen4_family
+    from yunshu_engine.arch.qwen4.family import is_qwen4_family
     from yunshu_engine.vlm_engine import VLMEngine
 
     holder = SimpleNamespace()
@@ -416,7 +419,7 @@ def _build_checkpoint(layer, model):
     config = json.loads((Path(model) / "config.json").read_text())
     tokenizer = load_tokenizer(Path(model))
     if layer == "flash_next":
-        from yunshu_engine.qwen4_mtp import load_native_head
+        from yunshu_engine.arch.qwen4.mtp import load_native_head
 
         head = load_native_head(
             config,
@@ -427,7 +430,7 @@ def _build_checkpoint(layer, model):
     else:
         from scripts.research.probe_wide_verify import FILLER
 
-        from yunshu_engine.mlxvlm_mtp import _load_drafter_in_memory
+        from yunshu_engine.arch.qwen35.mlxvlm_mtp import _load_drafter_in_memory
 
         head = optional_mtp_head(_load_drafter_in_memory, model)
         ids = tokenizer.encode(FILLER, add_special_tokens=False)
@@ -456,7 +459,7 @@ def int8_reference():
     import mlx.core as mx
     from tests.unit.test_int8_tile_kernel import _int8_cache
 
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
     from yunshu_engine.kernels import int8_tile
     from yunshu_engine.kernels import ragged_attention as ra
 

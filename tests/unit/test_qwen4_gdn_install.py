@@ -5,7 +5,7 @@ loop; the GDN hook used to live only in the fused-HC loop, so that pack never re
 
 import pytest
 
-from yunshu_engine.kernels import qwen4_gdn, tf_hc_forward
+from yunshu_engine.arch.qwen4.kernels import qwen4_gdn, tf_hc_forward
 
 language = pytest.importorskip("mlx_vlm.models.qwen4_exp.language")
 

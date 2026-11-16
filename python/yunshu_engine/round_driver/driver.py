@@ -49,8 +49,13 @@ from typing import Any, cast
 import mlx.core as mx
 import numpy as np
 
+from yunshu_engine.arch.qwen4 import flashnext
+from yunshu_engine.arch.qwen35.forward import Segment
+from yunshu_engine.round_driver import replay
+
 from .. import fn_ttft, gpu_window, hit_stages, keyed_sampling, settings
 from ..blocks.head import top_logprobs_device
+from ..blocks.speculative import accepted_length
 from ..cache_prefill import reserve_prompt_kv
 from ..constrained_spec import forced_tokens
 from ..constraint_eos import GrammarDeadEndError
@@ -62,10 +67,8 @@ from ..serving.work_scheduler import (
     DECODE_FIRST_BURST_S,
     decode_quantum,
 )
-from . import flashnext, replay
 from .allocate import CostCurve, allocate, chain
 from .batch import MAX_WINDOW, DecodeBatch
-from .forward import Segment
 from .layer import FlashNextLayer, PackedLayer, language_model
 from .stage_profile import RoundProfile
 
@@ -104,8 +107,8 @@ def _clear_verify_state() -> None:
     The packed / Flash-Next layers register every GDN block output there; only the tree-verify
     paths used to clear it, so each decode step of a driver row left its 48 layers' outputs (and
     the Metal buffers behind them) alive: ~1600 arrays per second for the life of the server."""
-    from ..kernels.omlx import qwen35_verify_qmm as q35
-    from ..kernels.omlx_q4 import qwen35_verify_qmm as q4
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm as q35
+    from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_verify_qmm as q4
 
     q35.clear_group_sums()
     q4.clear_group_sums()
@@ -882,7 +885,7 @@ class RoundDriver:
     def _republishes(self) -> bool:
         """Joining the decode batch copies a row's prefill caches and drops them (the packed
         slot batch and the MTP head's slots): the row's own buffers are then free to keep."""
-        from .mtp import MTPHead
+        from yunshu_engine.arch.qwen35.mtp import MTPHead
 
         return (
             self.layer.caps.slot_decode
@@ -971,7 +974,7 @@ class RoundDriver:
         if self.dflash is None or not self.dflash.can_draft:
             return
         try:
-            from .. import dflash_apc_window as win
+            from yunshu_engine.arch.qwen35 import dflash_apc_window as win
 
             layers = self.dflash.window(row)
             if layers is None:
@@ -987,7 +990,7 @@ class RoundDriver:
     def _seed_window(self, row: _Row) -> None:
         if self.dflash is None or not self.dflash.can_draft or row.hit <= 0:
             return
-        from .. import dflash_apc_window as win
+        from yunshu_engine.arch.qwen35 import dflash_apc_window as win
 
         layers = win.get(win.key_for(row.salt, _prefix(row.req.ids, row.hit)))
         if layers is None:
@@ -1557,7 +1560,7 @@ class RoundDriver:
             or not replay.eligible(it.start, it.end, len(ids))
         ):
             return None
-        from .. import dflash_apc_window
+        from yunshu_engine.arch.qwen35 import dflash_apc_window
 
         return (
             id(self.lm),
@@ -1974,7 +1977,8 @@ class RoundDriver:
             "force": any(r.force for r in rows),
             "guide": any(r.req.guide is not None for r in rows),
             "processors": any(
-                r.req.processors and not static_mask_only(r.req.processors) for r in rows
+                r.req.processors and not static_mask_only(r.req.processors)
+                for r in rows
             ),
             "budget": any(r.req.budget is not None for r in rows),
             "sampling": any(r.req.sampling is not None for r in rows),
@@ -2209,9 +2213,7 @@ class RoundDriver:
         ):
             row = it.row
             window = [row.pending, *draft]
-            keep = 1
-            while keep < len(window) and window[keep] == toks[keep - 1]:
-                keep += 1
+            keep = accepted_length(window, toks)
             if len(window) > 1:
                 self._observe(row, len(window) - 1, keep - 1)
                 if row.ngram is not None:

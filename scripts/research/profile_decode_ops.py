@@ -166,7 +166,7 @@ def wrap_qwen4(lm):
     """
     from mlx_vlm.models.qwen4_exp.language import Qwen4ExpBatchInvariantForward
 
-    from yunshu_engine.kernels.tf_flash_next import experts, hc
+    from yunshu_engine.arch.qwen4.kernels.tf_flash_next import experts, hc
 
     def wrap(owner, name, label, input_index):
         original = getattr(owner, name)
@@ -200,7 +200,7 @@ def wrap_qwen4(lm):
 
 def wrap_model(lm):
     """Replace the leaf modules of interest by Timed wrappers; return the list."""
-    from yunshu_engine.qwen4_family import is_qwen4_exact_type
+    from yunshu_engine.arch.qwen4.family import is_qwen4_exact_type
 
     if is_qwen4_exact_type(getattr(lm, "model_type", "")):
         return wrap_qwen4(lm)
@@ -246,8 +246,9 @@ def main():
 
     from mlx_vlm import load
 
-    from yunshu_engine.kernels import omlx, ragged_kv
-    from yunshu_engine.kernels.omlx import qwen35_packed_linear
+    from yunshu_engine.arch.qwen35.kernels import omlx
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_packed_linear
+    from yunshu_engine.kernels import ragged_kv
 
     if a.packed_geometry:
         qwen35_packed_linear.GEOMETRY = a.packed_geometry
@@ -255,11 +256,11 @@ def main():
     from yunshu_engine.kernels.batch_invariant import set_active
 
     config = json.loads((Path(a.model_dir) / "config.json").read_text())
-    from yunshu_engine.qwen4_family import is_qwen4_exact_type
+    from yunshu_engine.arch.qwen4.family import is_qwen4_exact_type
 
     qwen4 = is_qwen4_exact_type(config.get("model_type"))
     if qwen4:
-        from yunshu_engine.qwen4_mtp import configure_lane
+        from yunshu_engine.arch.qwen4.mtp import configure_lane
         from yunshu_engine.vlm_engine import VLMEngine
 
         engine = VLMEngine(a.model_dir)

@@ -9,7 +9,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
-from yunshu_engine import dflash_tree  # noqa: E402
+from yunshu_engine.arch.qwen35 import dflash_tree  # noqa: E402
 
 
 def _reference_tree(lat, nodes, children, edge, tau):

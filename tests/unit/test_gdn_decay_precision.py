@@ -9,8 +9,8 @@ from pathlib import Path
 
 import mlx.core as mx
 
-from yunshu_engine.kernels.omlx import qwen35_gdn_prework as prework
-from yunshu_engine.kernels.omlx import qwen35_gdn_verify_fused as fused
+from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_gdn_prework as prework
+from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_gdn_verify_fused as fused
 
 ROOT = Path(__file__).resolve().parents[2] / "python" / "yunshu_engine"
 
@@ -31,7 +31,9 @@ def test_stock_decay_is_fp32_and_a_bf16_decay_would_lose_it():
 def test_prework_decay_outputs_and_scratch_are_float32():
     src = prework._QWEN4_DECODE_SOURCE
     assert "g_out[head] = metal::precise::exp(-(ea * float(sp)))" in src
-    text = (ROOT / "kernels" / "omlx" / "qwen35_gdn_prework.py").read_text()
+    text = (
+        ROOT / "arch" / "qwen35" / "kernels" / "omlx" / "qwen35_gdn_prework.py"
+    ).read_text()
     # the decode prework returns g as float32 between qkv-dtype outputs and the bf16 beta
     assert re.search(r"qkv\.dtype,\s*\n\s*mx\.float32,\s*\n\s*qkv\.dtype,", text)
     assert "threadgroup float tg_g[1];" in text and "threadgroup float tg_g[S];" in text
@@ -43,7 +45,9 @@ def test_fused_verify_decay_is_computed_and_carried_in_float():
     assert "inline float gdn_decay(InT a, InT dt, float neg_a)" in helpers
     assert "inline float gdn_decay(half a, half dt, float neg_a)" in helpers
     assert "return metal::precise::exp(neg_a * static_cast<float>(sp));" in helpers
-    text = (ROOT / "kernels" / "omlx" / "qwen35_gdn_verify_fused.py").read_text()
+    text = (
+        ROOT / "arch" / "qwen35" / "kernels" / "omlx" / "qwen35_gdn_verify_fused.py"
+    ).read_text()
     assert "float lane_g" in text and "float gt = simd_shuffle(lane_g" in text
     assert not re.search(r"\b(?:InT|T|half|bfloat)\s+lane_g\b", text)
     for rel in ("tree_verify.py", "dflash_fast.py"):

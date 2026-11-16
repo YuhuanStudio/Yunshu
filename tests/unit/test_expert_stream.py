@@ -238,9 +238,173 @@ def test_slim_keeps_every_expert_in_the_pack_only(tmp_path):
     assert before > full
 
 
-def test_estream_setting_is_off_by_default_and_changes_nothing_when_off():
-    """YUNSHU_ESTREAM_RESIDENT unset: no streaming and admission adds nothing to the weight bytes."""
+def test_estream_setting_is_automatic_by_default_and_changes_nothing_when_off():
+    """YUNSHU_ESTREAM_RESIDENT unset is automatic (-1): it streams only when the weights do not fit; off adds nothing."""
     from yunshu_engine import settings
 
-    assert float(settings.get("YUNSHU_ESTREAM_RESIDENT")) == 0.0
+    assert float(settings.get("YUNSHU_ESTREAM_RESIDENT")) == -1.0
     assert es.weights_delta("/nonexistent", 0.0) == 0 and es.weights_delta("/nonexistent", 1.0) == 0
+
+
+GLM_LIKE = {  # GLM-5.3-Flash geometry (config.json): 45 layers, 64 heads, 4096 hidden, small MLA KV
+    "text_config": {"num_hidden_layers": 45, "num_attention_heads": 64, "hidden_size": 4096, "num_key_value_heads": 1,
+                    "head_dim": 192, "full_attention_interval": 4}
+}
+
+
+def test_auto_share_fits_the_admission_gates_limit_at_a_108_gib_working_set():
+    """The plan reads the gate's limit and estimate: weights + the planned context + working set + reserve stay
+    under the 108 GiB working set (not the 128 GiB the machine has). The first planner used the machine memory and
+    the KV alone, kept 83 percent resident and swapped 93 GB."""
+    from yunshu_engine import memory_admission as ma
+
+    gib = ma.GIB
+    plan = ma.plan_resident(
+        GLM_LIKE, weights_bytes=int(102.7 * gib), experts_bytes=int(87.7 * gib), total_bytes=128 * gib,
+        working_set=108 * gib, ceiling_gb=None, reserve_bytes=int(6.4 * gib), context_tokens=131072,
+        apc_bytes=5 * gib,
+    )
+    assert plan.limit == 108 * gib == ma.gate_limit(None, 108 * gib)
+    assert 0.1 <= plan.share < 0.83
+    assert plan.used <= plan.limit and plan.limit - plan.used < 2 * gib  # fits, and keeps no more than it must
+    assert "headroom" in plan.describe()
+    # a short context fits fully resident: no streaming
+    short = ma.plan_resident(
+        GLM_LIKE, weights_bytes=int(60 * gib), experts_bytes=int(50 * gib), total_bytes=128 * gib,
+        working_set=108 * gib, ceiling_gb=None, reserve_bytes=int(6.4 * gib), context_tokens=32768,
+    )
+    assert short.share == 0.0
+    # the user's ceiling lowers the limit the same way it lowers the gate's
+    capped = ma.plan_resident(
+        GLM_LIKE, weights_bytes=int(102.7 * gib), experts_bytes=int(87.7 * gib), total_bytes=128 * gib,
+        working_set=108 * gib, ceiling_gb=96, reserve_bytes=int(6.4 * gib), context_tokens=131072,
+    )
+    assert capped.limit == 96 * gib and capped.share < plan.share
+    # nothing to stream: the plan never streams
+    assert ma.plan_resident(GLM_LIKE, weights_bytes=200 * gib, experts_bytes=0, total_bytes=128 * gib,
+                            working_set=108 * gib, ceiling_gb=None, reserve_bytes=0, context_tokens=8192).share == 0.0
+
+
+def test_experts_total_counts_the_stacked_experts(tmp_path):
+    _build(tmp_path)
+    f = es.ExpertFiles(tmp_path)
+    want = E * f.expert_bytes(0)
+    f.close()
+    assert es.experts_total(tmp_path) == want and es.experts_total(tmp_path / "missing") == 0
+
+
+def test_pack_is_a_sibling_directory_found_automatically(tmp_path):
+    model = tmp_path / "model"
+    model.mkdir()
+    _build(model)
+    es.pack(model)
+    assert es.pack_dir(model) == tmp_path / "model.estream-pack"
+    assert not (model / es.PACK_DIR).exists()  # the checkpoint's own folder is untouched
+    files = es.ExpertFiles(model)
+    assert 0 in files.packed
+    files.close()
+
+
+def test_recorder_sees_the_host_picks_of_every_call(tmp_path):
+    """The optional ``recorder`` of an arena gets each layer call's expert ids: what the offline replay is fed."""
+    streamed = _build_streamed(tmp_path)
+    _build(tmp_path)
+    arena = es.attach(Model(streamed), tmp_path, 8)[0]
+    seen = []
+    arena.recorder = lambda layer, host: seen.append((layer, host.shape))
+    sw = es.StreamedSwitch(streamed, arena)
+    x = mx.random.normal((1, 1, D)).astype(mx.bfloat16)
+    sw(x, _routes(1, 3)[None])
+    assert seen == [(0, (1, K))]
+
+
+def _cached_bytes(path):
+    """Bytes of ``path`` resident in the page cache (mincore over a read-only mapping)."""
+    import ctypes
+    import mmap
+    import os
+
+    libc = ctypes.CDLL("libc.dylib", use_errno=True)
+    libc.mincore.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
+    size = os.path.getsize(path)
+    with open(path, "rb") as fh, mmap.mmap(fh.fileno(), size, prot=mmap.PROT_READ) as m:
+        arr = np.frombuffer(m, dtype=np.uint8)
+        page = 16384
+        vec = (ctypes.c_char * (-(-size // page)))()
+        assert (
+            libc.mincore(ctypes.c_void_p(arr.ctypes.data), ctypes.c_size_t(size), vec)
+            == 0
+        )
+        n = sum(b & 1 for b in vec.raw)
+        del arr
+    return n * page
+
+
+def _uncached_copy(path):
+    """Rewrite ``path`` through an F_NOCACHE descriptor: the file starts with no pages in the cache."""
+    import fcntl
+    import os
+
+    data = open(path, "rb").read()
+    fd = os.open(path, os.O_WRONLY | os.O_TRUNC)
+    fcntl.fcntl(fd, es.F_NOCACHE, 1)
+    os.write(fd, data)
+    os.close(fd)
+
+
+def test_expert_reads_do_not_fill_the_page_cache(tmp_path):
+    """macOS honours F_NOCACHE only for reads at 4 KiB-aligned offsets; safetensors data starts at 8 + header bytes,
+    so a streamed GLM left about half of every expert read in the page cache. Expert reads are widened to aligned spans."""
+    mx.random.seed(7)
+    sw = SwitchGLU(2048, 2048, E)  # 2 MiB weight slices: smaller unaligned F_NOCACHE reads (512 KiB) stay uncached
+    nn.quantize(sw, group_size=64, bits=4)
+    mx.eval(sw.parameters())
+    flat = {
+        f"model.layers.0.mlp.switch_mlp.{p}.{k}": getattr(getattr(sw, p), k)
+        for p in ("gate_proj", "up_proj", "down_proj")
+        for k in ("weight", "scales", "biases")
+    }
+    path = tmp_path / "model.safetensors"
+    mx.save_safetensors(str(path), flat, metadata={"pad": "x" * 41})
+    _uncached_copy(path)
+    size = path.stat().st_size
+    assert _cached_bytes(path) < size // 20, (
+        "fixture not evicted: the check below would prove nothing"
+    )
+    files = es.ExpertFiles(tmp_path, nocache=True)
+    assert (
+        files.layers[0][("gate_proj", "weight")].offset % es.NOCACHE_ALIGN != 0
+    )  # the unaligned geometry of real shards
+    got = files.read(0, list(range(E)))
+    assert _cached_bytes(path) < size // 20
+    ref = es.ExpertFiles(tmp_path, nocache=False).read(0, list(range(E)))
+    assert all(np.array_equal(got[k], ref[k]) for k in ref)
+    files.close()
+    # the check can fail: the same reads without the widening (the old behaviour) do fill the cache
+    _uncached_copy(path)
+    old = es.ExpertFiles(tmp_path, nocache=True)
+    old.align = 1
+    old.read(0, list(range(E)))
+    assert _cached_bytes(path) > size // 4
+    old.close()
+
+
+def test_dry_run_reads_no_expert_and_keeps_shapes(tmp_path):
+    """The load-time memory probes run the forward in dry mode: no read, no host sync, same shapes; the normal call after
+    it reads again."""
+    arena = _arena(tmp_path, slots=4)
+    sw = es.StreamedSwitch(_build_streamed(tmp_path), arena)
+    x = mx.random.normal((1, 40, D)).astype(mx.bfloat16)
+    inds = _routes(40, 1)[None]  # 40 tokens: more experts than the 4 slots
+    calls = []
+    _fail_read(arena, calls)
+    with es.dry_run([arena]):
+        out = sw(x, inds)
+        mx.eval(out)
+        assert [c for c in arena.chunks(inds[0])] == [(0, 40)]
+    assert out.shape == (1, 40, K, D)
+    assert calls == [] and arena.bytes_read == 0 and arena.misses == 0
+    assert not arena.dry
+    del arena.files.read
+    mx.eval(sw(x, inds))
+    assert arena.misses > 0

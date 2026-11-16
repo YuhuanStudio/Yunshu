@@ -5,8 +5,8 @@ import random
 import mlx.core as mx
 import pytest
 
-from yunshu_engine import dflash_tree as dt
-from yunshu_engine.dflash_plan import walk_gpu
+from yunshu_engine.arch.qwen35 import dflash_tree as dt
+from yunshu_engine.arch.qwen35.dflash_plan import walk_gpu
 
 
 def _case(rng, width, vocab, chain):

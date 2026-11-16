@@ -35,8 +35,8 @@ def main():
 
     import mlx.core as mx
 
-    from yunshu_engine import tree_verify as tv
-    from yunshu_engine.dflash_plan import FastShape, reorder
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
+    from yunshu_engine.arch.qwen35.dflash_plan import FastShape, reorder
 
     rng = random.Random(11)
     h, hkv, d, w, layers = 24, 4, 256, 16, 16

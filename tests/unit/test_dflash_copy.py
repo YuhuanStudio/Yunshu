@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from yunshu_engine import dflash_copy
+from yunshu_engine.arch.qwen35 import dflash_copy
 
 
 def draft(window=5):
@@ -148,7 +148,7 @@ def test_copy_observation_does_not_repeat_previous_round():
 def test_configuration_honors_copy_setting_and_certified_backend(
     monkeypatch, rows, invariant, lanes, expected, enabled
 ):
-    from yunshu_engine import mtp_lane
+    from yunshu_engine.arch.qwen35 import mtp_lane
 
     monkeypatch.setitem(mtp_lane._STATE, "copy_rows", 16)
     monkeypatch.setattr(mtp_lane, "verify_max_rows", lambda wide, lm: 32 if wide else 8)
@@ -159,7 +159,7 @@ def test_configuration_honors_copy_setting_and_certified_backend(
 
 
 def test_configuration_is_off_on_eight_row_geometry(monkeypatch):
-    from yunshu_engine import mtp_lane
+    from yunshu_engine.arch.qwen35 import mtp_lane
 
     monkeypatch.setitem(mtp_lane._STATE, "copy_rows", 16)
     monkeypatch.setattr(mtp_lane, "verify_max_rows", lambda *args: 8)

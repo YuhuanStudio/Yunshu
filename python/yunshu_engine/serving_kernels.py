@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Any
 
 from . import settings
-from .qwen4_family import is_qwen4_family
 
 # Log records keep the logger name they had inside VLMEngine.
 logger = logging.getLogger("yunshu_engine.vlm_engine")
@@ -32,29 +31,33 @@ def install(
     tokenizer: Any,
     block: int | None = None,
     driver_lanes: int = 0,
+    hooks: Any = None,
 ) -> tuple[dict | None, int | None]:
     """Install the served kernels on a loaded ``model``; return ``(kernels, block)``.
 
     ``kernels`` is None when this family and drafter combination installs nothing. ``driver_lanes``
     is the lane count VLMEngine converted before the drafter loaded (a second convert then finds
-    them in place). ``block`` is the MTP block size; the Qwen4 lane and the drafter may change it.
+    them in place). ``block`` is the MTP block size; the family's own serving setup and the drafter may change it.
+    ``hooks`` are the loaded model's ``LoadHooks`` (an own-forward family configures itself through them).
     """
     from .blocks import linear as lane_linear
     from .kernels import attn_prefill, gdn_prefill, nax_prefill, sdpa_chunk
 
     lm = model.language_model
-    qwen4 = is_qwen4_family(config)
+    if hooks is None:  # callers without a loaded engine (the golden harness)
+        from .arch import registry
+
+        hooks = registry.load_hooks(config)
+    own = hooks.own_forward
     kernels = None
     # M1-M4 only; bounds the unfused head-dim-256 prefill score matrix
     sdpa_chunk.install()
     # Spec off on a spec family still runs the lane's plain-decode arithmetic
     # (invariant kernels), so spec on == spec off token-for-token.
-    if qwen4:
-        from .qwen4_mtp import configure_lane
-
-        kernels, block = configure_lane(lm, drafter, block)
-    if not qwen4 and (drafter is not None or spec_family):
-        from .kernels.omlx import apply as apply_verify_kernels
+    if own:
+        kernels, block = hooks.configure_serving(lm, drafter, block)
+    if not own and (drafter is not None or spec_family):
+        from yunshu_engine.arch.qwen35.kernels.omlx import apply as apply_verify_kernels
 
         kernels = apply_verify_kernels()
         # Lossless MTP decode: decode and verify share row-invariant kernels,
@@ -169,7 +172,8 @@ def install(
         if draft_kind == "mtp" and drafter is not None:
             # Copy-row budget for the driver's MTP verify, fused
             # residual+norm layers and a reduced draft vocabulary.
-            from . import mtp_lane
+            from yunshu_engine.arch.qwen35 import mtp_lane
+
             from .draft_vocab import DRAFT_VOCAB
             from .draft_vocab import install as install_draft_vocab
             from .kernels import lane_layers

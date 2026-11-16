@@ -382,8 +382,17 @@ def check_loaded_cache(
                 # a keys-only cache (compressed attention) keeps an empty placeholder value tensor
                 or (values.shape[-1] != 0 and keys.dtype != values.dtype)
                 or (not rotating and not offset == n_tokens <= keys.shape[2])
-                or (kv_heads is not None and keys.shape[1] != kv_heads)
-                or (head_dim is not None and keys.shape[3] != head_dim)
+                # a keys-only (compressed / latent) cache has one latent head of its own width, not the config's
+                or (
+                    kv_heads is not None
+                    and values.shape[-1] != 0
+                    and keys.shape[1] != kv_heads
+                )
+                or (
+                    head_dim is not None
+                    and values.shape[-1] != 0
+                    and keys.shape[3] != head_dim
+                )
             ):
                 return _no(
                     f"{type(c).__name__}: keys {tuple(keys.shape)} values {tuple(values.shape)} {keys.dtype}/{values.dtype} offset {offset} tokens {n_tokens}, wanted kv_heads {kv_heads} head_dim {head_dim}"
@@ -512,6 +521,20 @@ class SpillDiskStore(DiskBlockStore):
         except Exception:
             logger.warning("APC disk: budget enforcement failed", exc_info=True)
         return int(self.evictions - before)
+
+    # Called on the writer thread when a file finished and the queue is empty (the manager queues what was postponed).
+    on_writer_idle: Any = None
+
+    def _finish_write(self, block_hashes, ev) -> None:
+        super()._finish_write(block_hashes, ev)
+        hook = self.on_writer_idle
+        if hook is not None and int(self.pending_bytes) == 0:
+            try:
+                hook()
+            except Exception:
+                logger.warning(
+                    "APC disk: draining postponed writes failed", exc_info=True
+                )
 
     # Called on the writer thread after a checkpoint file landed: ``(cache_hash, token_ids,
     # extra_hash)``. The manager uses it to drop the files that checkpoint supersedes.
@@ -938,8 +961,6 @@ def materialize(target_lists, limit_bytes: int = MATERIALIZE_BYTES) -> None:
 
 
 SHARE_MAX_TAIL = 4096
-# a same-request checkpoint this close below the request's last one is not materialized
-SKIP_NEAR_FINAL_TOKENS = 2048
 
 
 def prefix_cache_admitted(language_model) -> bool:
@@ -1667,14 +1688,6 @@ class _Coordinator(APCCoordinator):
         # first (the same drops ``store_exact_cache`` makes), then copy a few arrays at a
         # time across all checkpoints so the pinned buffers go as the copies appear.
         # Same operations and bits as evaluating everything at once; only the peak differs.
-        longest = max(pending, key=lambda p: len(p[0]))
-        final = len(longest[0])
-        head = self.manager.head_boundary(longest[0])  # the shared system-prompt head is always kept
-        pending = [
-            p
-            for p in pending
-            if len(p[0]) in (final, head) or final - len(p[0]) > SKIP_NEAR_FINAL_TOKENS
-        ]
         t0 = time.perf_counter()
         release = getattr(self.manager, "release_superseded", None)
         for tokens, _, extra_hash, _, generation, _, _ in pending:
@@ -1978,6 +1991,8 @@ class YunshuAPCManager(APCManager):
         # ``_persist_behind``), so a kill or power loss costs at most the requests in flight
         self.persist_on_store = bool(persist_on_store)
         self._unpersisted: dict[int, None] = {}
+        self._persist_lock = threading.RLock()
+        self._drain_again = False
         self.persist_queued = 0
         if warm_mode != "off" and warm_bytes > 0:
             from .apc_warm import WarmTier
@@ -2000,6 +2015,7 @@ class YunshuAPCManager(APCManager):
         )
         if isinstance(self.disk, SpillDiskStore):
             self.disk.on_exact_written = self._disk_superseded_by
+            self.disk.on_writer_idle = lambda: self._drain_unpersisted(blocking=False)
             self.disk.observation = self.observation
             self.disk.event_origin = lambda key: self.__dict__.get(
                 "_console_generations", {}
@@ -2051,6 +2067,60 @@ class YunshuAPCManager(APCManager):
         except Exception as e:
             logger.warning("APC: SSD spill failed (%s)", e)
 
+    def _drain_unpersisted(self, blocking: bool = True) -> None:
+        """Queue the stored checkpoints the SSD writer has not been given yet, newest first, as far as the queue
+        has room. Called by every store and whenever the writer finishes a file with the queue empty: without the
+        second trigger an entry that found the queue busy (a prompt-end checkpoint behind the 112 MiB head file)
+        stayed unqueued until the next store, and the next store's own larger entry took the empty queue first
+        (Flash-Next 65K: the final checkpoint never reached the disk before a SIGKILL)."""
+        disk = self.disk
+        if not isinstance(disk, SpillDiskStore):
+            return
+        # the writer thread never waits for this lock (a store holding the manager lock could wait for the writer):
+        # it leaves a note and the store that holds the lock drains again before it returns
+        if not self._persist_lock.acquire(blocking=blocking):
+            self._drain_again = True
+            return
+        try:
+            self._drain_unpersisted_locked(disk)
+            while self._drain_again:
+                self._drain_again = False
+                self._drain_unpersisted_locked(disk)
+        finally:
+            self._persist_lock.release()
+
+    def _drain_unpersisted_locked(self, disk) -> None:
+        room = int(disk.queue_max_bytes) - int(disk.pending_bytes)
+        for k in reversed(list(self._unpersisted)):  # newest first
+            with self.lock:
+                entry = self._exact_cache.get(k)
+            if entry is None:  # superseded or evicted (eviction spilled it)
+                self._unpersisted.pop(k, None)
+                continue
+            from mlx_vlm.apc import _cache_nbytes
+
+            size = int(_cache_nbytes(entry.prompt_cache))
+            alone = size > room and int(disk.pending_bytes) == 0
+            if size > room and not alone:
+                continue  # no queue room: retried at the next store, or at close()
+            room -= size
+            self._unpersisted.pop(k, None)
+            # A checkpoint larger than the whole queue (a 32K checkpoint is over the 1 GiB default)
+            # goes alone into an empty queue: the queue holds references to the entry's own arrays,
+            # not copies, so the bound adds no memory, and without this such a checkpoint reached the
+            # SSD only at close(), never after a crash or SIGKILL.
+            configured = int(disk.queue_max_bytes)
+            if alone:
+                disk.queue_max_bytes = max(configured, size)
+            try:
+                queued = disk.write_now(
+                    k, entry.token_ids, entry.extra_hash, entry.prompt_cache
+                )
+            finally:
+                disk.queue_max_bytes = configured
+            if queued:
+                self.persist_queued += 1
+
     def _persist_behind(self, key) -> None:
         """Queue a just-stored checkpoint (and any earlier one the queue had no room for) to the
         SSD writer thread. Never blocks the request: the write is the writer thread's (atomic
@@ -2063,38 +2133,10 @@ class YunshuAPCManager(APCManager):
             return
         t_start = time.perf_counter()
         queued_before = self.persist_queued
-        self._unpersisted[key] = None
         try:
-            room = int(disk.queue_max_bytes) - int(disk.pending_bytes)
-            for k in reversed(list(self._unpersisted)):  # newest first
-                with self.lock:
-                    entry = self._exact_cache.get(k)
-                if entry is None:  # superseded or evicted (eviction spilled it)
-                    self._unpersisted.pop(k, None)
-                    continue
-                from mlx_vlm.apc import _cache_nbytes
-
-                size = int(_cache_nbytes(entry.prompt_cache))
-                alone = size > room and int(disk.pending_bytes) == 0
-                if size > room and not alone:
-                    continue  # no queue room: retried at the next store, or at close()
-                room -= size
-                self._unpersisted.pop(k, None)
-                # A checkpoint larger than the whole queue (a 32K checkpoint is over the 1 GiB default)
-                # goes alone into an empty queue: the queue holds references to the entry's own arrays,
-                # not copies, so the bound adds no memory, and without this such a checkpoint reached the
-                # SSD only at close(), never after a crash or SIGKILL.
-                configured = int(disk.queue_max_bytes)
-                if alone:
-                    disk.queue_max_bytes = max(configured, size)
-                try:
-                    queued = disk.write_now(
-                        k, entry.token_ids, entry.extra_hash, entry.prompt_cache
-                    )
-                finally:
-                    disk.queue_max_bytes = configured
-                if queued:
-                    self.persist_queued += 1
+            with self._persist_lock:
+                self._unpersisted[key] = None
+                self._drain_unpersisted()
             t_plans = time.perf_counter()
             self._save_span_plans()
             logger.info(

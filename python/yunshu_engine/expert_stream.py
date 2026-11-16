@@ -13,6 +13,7 @@ Design and measurements: docs/research/estream/DESIGN.md (private).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -39,6 +40,20 @@ _DTYPES = {
     "I32": mx.int32,
 }
 PACK_DIR = "estream-pack"
+MIN_RESIDENT = 0.10  # smallest resident share the automatic choice picks
+
+
+def pack_dir(model_dir: str | Path, create: bool = False) -> Path | None:
+    """The contiguous-expert copy of a checkpoint: a sibling directory ``<model>.estream-pack`` (never inside the
+    model's own folder), or, for packs written earlier, ``<model>/estream-pack``. None when there is none."""
+    d = Path(model_dir)
+    side = d.with_name(d.name + ".estream-pack")
+    inner = d / PACK_DIR
+    if side.is_dir():
+        return side
+    if inner.is_dir():
+        return inner
+    return side if create else None
 F_NOCACHE = 48  # macOS fcntl: do not keep the pages read in the buffer cache
 
 
@@ -70,6 +85,7 @@ class ExpertFiles:
     def __init__(self, model_dir: str | Path, nocache: bool = True, threads: int = 32) -> None:
         self.dir = Path(model_dir)
         self.nocache = nocache
+        self.align = NOCACHE_ALIGN if nocache else 1
         self.layers: dict[int, dict[tuple[str, str], Slice]] = {}
         self.num_experts: dict[int, int] = {}
         self._fds: dict[str, int] = {}
@@ -90,8 +106,9 @@ class ExpertFiles:
             raise StreamError(f"no routed-expert tensors (switch_mlp.*) in {self.dir}")
 
     def _load_pack(self) -> None:
-        man = self.dir / PACK_DIR / "manifest.json"
-        if not man.exists():
+        pdir = pack_dir(self.dir)
+        man = None if pdir is None else pdir / "manifest.json"
+        if man is None or not man.exists():
             return
         info = json.loads(man.read_text())
         self.slim = bool(info.get("slim"))
@@ -104,12 +121,12 @@ class ExpertFiles:
                 self.num_experts[lid] = int(lay["experts"])
                 self.layers[lid] = {
                     tuple(k.split("/")): Slice(
-                        str(self.dir / PACK_DIR / ent["file"]), 0, int(v["nbytes"]), tuple(v["shape"]), _DTYPES[v["dtype"]]
+                        str(pdir / ent["file"]), 0, int(v["nbytes"]), tuple(v["shape"]), _DTYPES[v["dtype"]]
                     )
                     for k, v in lay["keys"].items()
                 }
             offs = {tuple(k.split("/")): v for k, v in ent["offsets"].items()}
-            path = str(self.dir / PACK_DIR / ent["file"])
+            path = str(pdir / ent["file"])
             if os.path.getsize(path) != ent["record"] * self.num_experts[lid]:
                 raise StreamError(f"{path}: size does not match the manifest (re-run the pack step)")
             if set(offs) != set(self.layers[lid]):
@@ -163,7 +180,9 @@ class ExpertFiles:
             path, rec, offs = self.packed[layer]
             buf = np.empty((len(experts), rec), dtype=np.uint8)
             fd = self._fd(path)
-            futs = [self._pool.submit(_read_chunk, [(fd, e * rec, memoryview(buf[i]))]) for i, e in enumerate(experts)]
+            futs = [
+                self._pool.submit(_read_chunk, [(fd, e * rec, memoryview(buf[i]))], self.align) for i, e in enumerate(experts)
+            ]
             for fut in futs:
                 fut.result()
             for key, sl in self.layers[layer].items():
@@ -177,7 +196,7 @@ class ExpertFiles:
                 jobs.append((fd, sl.offset + e * sl.nbytes, memoryview(buf[i])))
         step = max(1, len(jobs) // (self._pool._max_workers * 2) or 1)
         chunks = [jobs[i : i + step] for i in range(0, len(jobs), step)]
-        for fut in [self._pool.submit(_read_chunk, c) for c in chunks]:
+        for fut in [self._pool.submit(_read_chunk, c, self.align) for c in chunks]:
             fut.result()  # a failed or short read raises here (never silently wrong)
         return out
 
@@ -188,11 +207,34 @@ class ExpertFiles:
         self._fds.clear()
 
 
-def _read_chunk(chunk: list) -> None:
+NOCACHE_ALIGN = 4096  # F_NOCACHE only bypasses the page cache for reads whose offset is a multiple of this (measured)
+_scratch = threading.local()
+
+
+def _read_chunk(chunk: list, align: int = 1) -> None:
     for fd, offset, view in chunk:
-        n = os.preadv(fd, [view], offset)
-        if n != len(view):
-            raise StreamError(f"short expert read: {n} of {len(view)} bytes at {offset}")
+        _pread_exact(fd, offset, view, align)
+
+
+def _pread_exact(fd: int, offset: int, view: memoryview, align: int = 1) -> None:
+    """Fill ``view`` from ``fd`` at ``offset``. With ``align`` > 1 (an F_NOCACHE fd) a read whose start is not a multiple
+    of ``align`` is widened to the enclosing aligned span and copied out: on macOS an unaligned F_NOCACHE read goes through
+    the page cache (about half the bytes of a GLM expert stream stayed cached), an aligned one does not."""
+    n = len(view)
+    lo = offset - offset % align
+    hi = -(-(offset + n) // align) * align
+    if align == 1 or (lo == offset and hi == offset + n):
+        got = os.preadv(fd, [view], offset)
+        if got != n:
+            raise StreamError(f"short expert read: {got} of {n} bytes at {offset}")
+        return
+    buf = getattr(_scratch, "buf", None)
+    if buf is None or len(buf) < hi - lo:
+        buf = _scratch.buf = np.empty(max(hi - lo, 1 << 20), dtype=np.uint8)
+    got = os.preadv(fd, [memoryview(buf)[: hi - lo]], lo)
+    if got < offset + n - lo:  # the widened tail may run past the end of the file: only the wanted bytes must be there
+        raise StreamError(f"short expert read: {max(0, got - (offset - lo))} of {n} bytes at {offset}")
+    np.frombuffer(view, dtype=np.uint8)[:] = buf[offset - lo : offset - lo + n]
 
 
 def _dtype_name(dtype: Any) -> str:
@@ -262,7 +304,7 @@ def slim(model_dir: str | Path, check: int = 4) -> dict:
         if any(not np.array_equal(a[k], b[k]) for k in a):
             files.close()
             raise StreamError(f"layer {lid}: pack differs from the shards; not slimming")
-    man = d / PACK_DIR / "manifest.json"
+    man = pack_dir(d) / "manifest.json"  # type: ignore[operator]
     info = json.loads(man.read_text())
     for lid, ent in info["layers"].items():  # a pack written before layouts were recorded gets its layout now
         if "layout" not in ent and int(lid) in files.in_shards:
@@ -347,11 +389,23 @@ def streamed_bytes(model_dir: str | Path, resident: float) -> int:
         files.close()
 
 
+def experts_total(model_dir: str | Path) -> int:
+    """Bytes of the routed experts of a checkpoint (0 when it has no stackable experts)."""
+    try:
+        files = ExpertFiles(model_dir, threads=1)
+    except StreamError:
+        return 0
+    try:
+        return sum(e * files.expert_bytes(lid) for lid, e in files.num_experts.items())
+    finally:
+        files.close()
+
+
 def pack(model_dir: str | Path, workers: int = 8) -> dict:
     """Offline, lossless: rewrite each layer's stacked expert tensors as one contiguous record per expert
     (``<model>/estream-pack/layer_N.bin`` + ``manifest.json``), so a miss is one read per expert instead of nine."""
     files = ExpertFiles(model_dir, nocache=False)
-    out = Path(model_dir) / PACK_DIR
+    out = pack_dir(model_dir, create=True)
     out.mkdir(exist_ok=True)
     layers: dict[str, Any] = {}
     for lid in sorted(files.layers):
@@ -413,8 +467,10 @@ class LayerArena:
         mx.eval(list(self.arrays.values()))
         self.hits = self.misses = self.evictions = 0
         self.bytes_read = 0
+        self.recorder: Any = None  # optional callable(layer, host picks [rows, k]): routing traces for offline replay
         self.map = mx.zeros((self.num_experts,), dtype=mx.int32)  # expert -> slot on the device (valid for resident experts)
         self.warm = False
+        self.dry = False  # probe mode: calls run on the arena's current bytes, no routing sync and no reads (see dry_run)
         self.t = {"sync": 0.0, "read": 0.0, "write": 0.0, "remap": 0.0, "dispatch": 0.0, "build": 0.0, "calls": 0, "miss_calls": 0}
 
     def ensure(self, wanted: list[int]) -> dict[int, int]:
@@ -470,11 +526,13 @@ class LayerArena:
         fit the arena, each with its experts already resident (the expert -> slot ``self.map`` is valid for them).
         One range when everything fits (always, once the arena is full); a range ends where the next row would
         push the distinct experts past the slots. Rows are independent in the kernels, so chunking never changes a row."""
-        if self.warm:
+        if self.warm or self.dry:
             yield 0, int(picks.shape[0])
             return
         mx.eval(picks)
         host = np.asarray(picks)
+        if self.recorder is not None:
+            self.recorder(self.layer, host)
         lo, cur = 0, set()
         for r in range(host.shape[0]):
             row = {int(e) for e in host[r]}
@@ -528,12 +586,17 @@ class StreamedSwitch:
         not (a large prefill chunk) it runs on this layer's experts staged for the step (``_staged``). Either way it
         is one call with the resident shapes, so the kernel's tiling, sort mode and bits are the resident ones."""
         tm = self.arena.t
+        if self.arena.dry:  # memory probe: the staged call's shapes and allocations, no reads (values are meaningless)
+            return self._staged(x, indices, [])
         if self.arena.warm:  # every expert resident: slot ids come from the device map, no host sync
             tm["calls"] += 1
             return self.inner(x, mx.take(self.arena.map, indices).astype(indices.dtype))
         t0 = time.perf_counter()
         mx.eval(indices)
-        distinct = [int(e) for e in np.unique(np.asarray(indices))]
+        host = np.asarray(indices)
+        if self.arena.recorder is not None:
+            self.arena.recorder(self.arena.layer, host.reshape(-1, host.shape[-1]))
+        distinct = [int(e) for e in np.unique(host)]
         tm["sync"] += time.perf_counter() - t0
         tm["calls"] += 1
         if len(distinct) <= self.arena.slots:
@@ -568,6 +631,21 @@ class StreamedSwitch:
                 setattr(getattr(self.inner, proj), kind, arr)
         mx.eval(out)
         return out
+
+
+@contextlib.contextmanager
+def dry_run(arenas: list[LayerArena] | None):
+    """Run the model's forward without reading experts: the load-time memory probes measure the cache bytes per token and
+    the prefill workspace, which depend on shapes only. Through the staged path they would read every routed expert of
+    every layer from disk (156 s on GLM-5.3) for numbers that do not depend on those bytes."""
+    arenas = arenas or []
+    for a in arenas:
+        a.dry = True
+    try:
+        yield
+    finally:
+        for a in arenas:
+            a.dry = False
 
 
 def attach(model: Any, model_dir: str | Path, slots: int | float, nocache: bool = True) -> list[LayerArena]:

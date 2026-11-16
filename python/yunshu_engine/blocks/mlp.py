@@ -46,7 +46,7 @@ class DenseMLP:
         """The packed segment form: each projection per segment (lane projections as their own kernel)."""
         from mlx_vlm.models.qwen3_5.language import swiglu
 
-        from ..round_driver.forward import _project
+        from yunshu_engine.arch.qwen35.forward import _project
 
         mlp = self.mlp
         h = swiglu(
@@ -92,7 +92,7 @@ class RoutedMoE:
     def packed(self, x: mx.array, spans: list, lane: list) -> mx.array:
         """One call per segment: an expert matmul groups the tokens it is given, so packing segments would
         make a row depend on its neighbours. A single segment is the flat call."""
-        from ..round_driver.forward import _cat
+        from yunshu_engine.arch.qwen35.forward import _cat
 
         return _cat([self.mlp(x[:, s:e]) for s, e in spans])
 
@@ -107,6 +107,6 @@ class RoutedMoE:
 
 
 def _fused(mlp: Any, x2d: mx.array) -> Any:
-    from ..kernels import tf_hc_forward
+    from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
 
     return tf_hc_forward._moe(mlp, x2d)

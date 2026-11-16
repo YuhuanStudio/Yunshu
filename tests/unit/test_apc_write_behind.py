@@ -239,3 +239,37 @@ def test_prefill_only_waits_for_writer_when_memory_admission_needs_it(
         m.disk.flush()
         assert calls[-1] == "flush"
     m.close()
+
+
+def test_a_postponed_checkpoint_is_written_when_the_writer_goes_idle(tmp_path):
+    """Flash-Next 65K restart: the final checkpoint found the queue busy (the head file) and, with nothing stored after
+    it, stayed unqueued until close(); a SIGKILL then left only the head. The writer finishing a file queues it."""
+    m = _disk_mgr(tmp_path, persist_on_store=True)
+    m.disk.queue_max_bytes = (
+        1  # every checkpoint is larger than the queue: one at a time, alone
+    )
+    gate, started = threading.Event(), threading.Event()
+    real = m.disk._write_payload
+
+    def slow(shard_id, hashes, payload):
+        started.set()
+        gate.wait(10)
+        return real(shard_id, hashes, payload)
+
+    m.disk._write_payload = slow
+    m.begin_request()
+    assert m.store_exact_cache(
+        _ids(2000), _cache(96)
+    )  # head-like: takes the empty queue
+    assert started.wait(5)
+    assert m.store_exact_cache(
+        _ids(5000, 160), _cache(160)
+    )  # the queue is busy: postponed
+    assert len(m._unpersisted) == 1
+    gate.set()
+    for _ in range(100):  # the writer thread drains the postponed entry itself
+        m.disk.flush()
+        if len(_files(tmp_path)) == 2:
+            break
+        threading.Event().wait(0.05)
+    assert len(_files(tmp_path)) == 2 and not m._unpersisted  # without close()

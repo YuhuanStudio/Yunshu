@@ -633,30 +633,32 @@ gap = "the download list row is matched by job id and free_bytes, not checked fo
 
 [[partial]]
 legacy = "route_checks.console_manage"
-cells = ["admin_cache_clear", "admin_config_and_cors", "admin_model_management_views", "admin_status_views", "console_manage_served_views"]
-gap = "the engine-kind branch (cache tiers and tier clear only on the VLM runner), loaded models with size_bytes > 0 and complete, the logs/stream SSE open, and the no-token-leak checks"
+cells = ["admin_cache_clear", "admin_config_and_cors", "admin_model_management_views", "admin_status_views", "console_manage_served_views", "console_manage_vlm_cache", "console_manage_no_token_leak"]
+gap = "the logs/stream SSE open (an endless stream: the http_case SSE reader waits for its end) and the loaded-model size_bytes > 0 / complete check (no per-row operator)"
 
 [[later]]
 legacy = "route_checks.console_events"
 reason = "needs a bounded SSE reader that stops after N named events (event: lines) of the endless /v1/yunshu/events stream"
 
-[[later]]
+[[map]]
 legacy = "route_checks.console_fit"
-reason = "needs a multi-model server session (a model manager with registered models); a single-engine server answers 400"
+cells = ["console_fit_multi"]
+note = "fit verdict and positive needed/weights bytes on a registered model (passed on m3, multi-model session)"
 
 [[partial]]
 legacy = "route_checks.console_prepare"
 cells = ["console_prepare_status"]
 gap = "the POST on an already prepared model (idempotent prepared = true, storage ssd-rows) is not sent: on an unprepared model it would start a ~32 GB repack"
 
-[[later]]
-legacy = "route_checks.console_registration_cancel"
-reason = "needs a multi-model server, a real local checkpoint path to register, a concurrent load cancelled mid-flight and an HF snapshot registration"
-
 [[partial]]
+legacy = "route_checks.console_registration_cancel"
+cells = ["console_registration_cancel_multi"]
+gap = "the HF snapshot registration (register a snapshot path, loaded false, unregister) needs a hub snapshot fixture"
+
+[[map]]
 legacy = "route_checks.console_reload"
-cells = ["console_reload_refused_without_token"]
-gap = "the 401 without a token is covered (auth-token server); the reload of a loaded model (200, was_loaded), the 404 for an unknown model id and the chat after reload need a multi-model server session"
+cells = ["console_reload_multi", "console_reload_refused_without_token"]
+note = "401 without a token, reload of an unloaded then a loaded model (was_loaded), chat after reload, unknown id 404 (passed on m3, multi-model session with a token)"
 
 [[map]]
 legacy = "route_checks.evals"
@@ -673,18 +675,20 @@ legacy = "route_checks.models_admin_denied"
 cells = ["load_refused_without_model_manager", "models_load_admin_token"]
 note = "401 without a token in the OpenAI error shape, and the bearer request's single-engine 400 naming the model manager (models_load_admin_token, on a server started with YUNSHU_AUTH_TOKEN); the auth-off 400 (load_refused_without_model_manager)"
 
-[[later]]
+[[map]]
 legacy = "route_checks.models_multi"
-reason = "needs a multi-model server session (two registered models, load, unload, auto reload on chat)"
+cells = ["models_multi_load_unload"]
+note = "two registered models (--models-dir session): list, load, chat, unload, second unload refused, unknown 404, empty 400, chat after unload (auto reload); passed on qwen3.5-0.8b with qwen2.5-3b on m3"
 
 [[map]]
 legacy = "route_checks.ollama_generate"
 cells = ["ollama_wire", "ollama_chat_generate_counts_and_ndjson"]
 note = "chat and generate non-streamed with done, message, response, prompt_eval_count, and the NDJSON stream (every line has response, the last has done)"
 
-[[later]]
+[[map]]
 legacy = "route_checks.ollama_management"
-reason = "needs a multi-model server session (pull of an existing model, copy, create, delete, tagged alias, chat on the copy)"
+cells = ["ollama_management_multi"]
+note = "pull of an existing model, copy, show, create, tagged :latest chat, chat on the copy, delete both, unknown delete 404, tags (passed on m3, multi-model session)"
 
 [[map]]
 legacy = "route_checks.ollama_unsupported"
@@ -724,9 +728,10 @@ legacy = "route_checks.realtime_client_secrets"
 cells = ["protocol_endpoints_without_a_model", "sdk_openai_realtime_secrets"]
 gap = "a websocket client: the ephemeral secret opening /v1/realtime (session.created id and instructions, one text turn) and an unknown ek_ secret refused (also needs an auth-token server)"
 
-[[later]]
+[[map]]
 legacy = "route_checks.realtime_lazy_load"
-reason = "the ws_case executor exists; still needs a multi-model server session (unload, then a realtime socket lazy-loads the model; not written)"
+cells = ["realtime_lazy_load_multi"]
+note = "load, unload, /api/ps lacks the model, a realtime socket (/v1/realtime and /realtime) lazy-loads it and finishes a text turn, /api/ps lists it (passed on m3; ws_case http step)"
 
 [[partial]]
 legacy = "route_checks.embeddings"
@@ -738,9 +743,10 @@ legacy = "route_checks.images_absent"
 cells = ["image_generation_refused_by_chat_models", "sdk_openai_image_generation_refused", "image_variations_edits_refused_by_chat_models"]
 gap = "the OCR 200 versus 503 branch on a vision and on a text model (ocr needs a real PNG upload: a files content is utf-8 text), binary PNG uploads for variations and edits (the cell refuses a text-only upload, so the refusal is judged, not the decode path), and the SDK edit and variation calls"
 
-[[later]]
+[[map]]
 legacy = "route_checks.ws_auth"
-reason = "needs a websocket client and a server started with an auth token"
+cells = ["ws_auth_token_server"]
+note = "with a token served: unauthenticated upgrades to /v1/responses and /v1/stream are refused, the bearer upgrade gets session.created"
 
 [[partial]]
 legacy = "route_checks.ws_realtime"
@@ -752,13 +758,15 @@ legacy = "route_checks.ws_responses"
 cells = ["ws_responses_two_turns", "ws_responses_protocol", "ws_stream_chat"]
 gap = "two chained turns, the malformed frame that leaves the socket alive and the streamed chat are asserted; close mid-generation and the active-generations poll are not"
 
-[[later]]
+[[map]]
 legacy = "route_checks.ws_responses_sdk"
-reason = "needs the openai SDK's async responses.connect websocket client in sdk_case"
+cells = ["sdk_openai_responses_ws"]
+note = "the openai SDK AsyncOpenAI responses.connect: response.create, events from response.created to completed or incomplete"
 
-[[later]]
+[[map]]
 legacy = "route_checks.ws_stream"
-reason = "needs a websocket client executor (request and cancel frames per api, malformed frame, close mid-generation) and an active-generations poll"
+cells = ["ws_stream_apis_cancel_close", "ws_stream_chat"]
+note = "request per api (chat, completions, responses, messages), cancel by id, malformed frame keeps the socket alive, a generation cut by closing the socket shows in active-generations then drains to 0"
 
 [[partial]]
 legacy = "route_checks.tavily"
@@ -836,17 +844,17 @@ gap = "the Transformers reranker reference oracle on /v1/score and the check tha
 [[partial]]
 legacy = "route_checks.tts_served"
 cells = ["tts_wav_length", "media_tts_http_wire", "media_tts_sdk_speech"]
-gap = "WAV sample rate >= 16 kHz, duration 1 to 20 s and non-silent peak, the Chinese clip's duration and peak, streamed PCM duration and peak (no byte-level audio analysis in http_case; modality tts checks a readable WAV that grows with text); speech uses the model's default voice, not alloy"
+gap = "streamed PCM duration and peak (the wav operator judges the non-streamed English and Chinese WAVs: rate >= 16 kHz, 1 to 20 s, non-silent peak; the stream is base64 SSE events); speech uses the model's default voice, not alloy"
 
 [[partial]]
 legacy = "route_checks.whisper_translations"
 cells = ["translation_accepts_multipart_wav"]
 gap = "the multipart WAV upload to /v1/audio/translations (JSON and text formats) is covered; the Chinese speech input (made by TTS), the English-text judge (CJK ratio, content words), and the SDK translations.create call are not"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.omni_audio_in"
-cells = ["chat_completions_wire", "chat_streaming_wire", "responses_wire", "sdk_openai_responses", "sdk_openai_wire"]
-gap = "a spoken WAV sent as input_audio / audio_url data URI (chat, stream, Responses) and the spoken word in the answer; no executor sends audio into chat and no catalog model has an audio-input trait"
+cells = ["omni_audio_in_chat", "omni_audio_in_responses"]
+note = "a spoken WAV (macOS say) as input_audio and as an audio_url data URI, plain and streamed, and through Responses; the answer carries the spoken word (served PASS on Qwen3-Omni, M5, 11-16); the old check's SDK call hits the same routes"
 
 [[partial]]
 legacy = "route_checks.omni_image_audio_in"
@@ -855,8 +863,8 @@ gap = "the image-plus-audio chat turn needs a spoken WAV as input_audio (the sec
 
 [[partial]]
 legacy = "route_checks.omni_media_cache"
-cells = ["chat_completions_wire", "chat_streaming_wire", "sdk_openai_wire"]
-gap = "repeated spoken-audio requests (same answer, shorter clip costs fewer tokens) need a spoken WAV as input_audio"
+cells = ["chat_completions_wire", "chat_streaming_wire", "sdk_openai_wire", "omni_audio_in_cache"]
+gap = "omni_audio_in_cache FAILS on Qwen3-Omni: a repeated spoken-audio chat request reports cached_tokens 0 (engine question, see modal SCOPE); the shorter-clip token cost comparison is not made"
 
 [[partial]]
 legacy = "route_checks.omni_native_chat_cache"
@@ -873,9 +881,10 @@ legacy = "route_checks.omni_speech_stream"
 cells = ["omni_speech_stream_text"]
 gap = "the audio_in and image_in variants (spoken WAV; text events cannot be told from audio deltas to check the word or red), text length and PCM byte count; no catalog model has trait omni_speech (qwen3-omni has no dir)"
 
-[[later]]
+[[map]]
 legacy = "route_checks.realtime_voice_cascade"
-reason = "the ws_case executor exists; still needs a multi-model chat+ASR+TTS session and a spoken PCM fixture (not written)"
+cells = ["realtime_voice_cascade_multi"]
+note = "chat + ASR + TTS loaded in one --models-dir session; a spoken 24 kHz PCM turn on /v1/realtime: input transcript carries the secret word, response.done, audio deltas (the /realtime beta path is covered by the handshake and text-turn cells)"
 
 [[later]]
 legacy = "route_checks.realtime_voice_native"

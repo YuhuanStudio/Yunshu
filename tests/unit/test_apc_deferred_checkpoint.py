@@ -497,7 +497,6 @@ def test_prefix_rows_are_not_shared_beyond_the_tail_across_requests_or_keys():
 
 
 def test_flush_stores_the_shared_checkpoint_without_copying_its_rows(monkeypatch):
-    monkeypatch.setattr("yunshu_engine.apc_manager.SKIP_NEAR_FINAL_TOKENS", 0)
     manager = _mgr()
     coordinator = _coordinator(manager)
     coordinator.defer_checkpoint_stores = True
@@ -673,21 +672,28 @@ def test_qsa_shorter_checkpoint_shares_kv_and_indexer_rows_of_the_longer_one():
     assert len(long_[3]) == 5
 
 
-def test_checkpoint_just_below_the_final_one_is_not_materialized(monkeypatch):
+def test_the_checkpoint_below_the_final_serves_a_follow_up_that_diverges_after_it(
+    monkeypatch,
+):
+    """qwen3.5-9b day A/B: a 2688-token prompt stores [2048, 2688]; a follow-up that keeps the document and asks a new
+    question diverges after 2048, so only the 2048 checkpoint can serve it (the 2688 one includes the old question).
+    Skipping it as 'near the final' left cached_tokens 0 (and, at 128K, would re-prefill the whole document)."""
     from yunshu_engine import apc_manager
 
-    monkeypatch.setattr(apc_manager, "SKIP_NEAR_FINAL_TOKENS", 16)
     manager = _mgr()
     coordinator = _coordinator(manager)
     coordinator.defer_checkpoint_stores = True
-    copied = []
-    monkeypatch.setattr(
-        apc_manager, "materialize", lambda lists, *a, **kw: copied.append(len(lists))
-    )
-    for n in (16, 40, 48):  # 40 is within 16 of 48; 16 is 32 below
+    monkeypatch.setattr(apc_manager, "materialize", lambda lists, *a, **kw: None)
+    doc = list(range(2400))
+    first = doc + [9001, 9002, 9003]
+    for n in (16, 40, 48):
         kv = KVCache()
         kv.update_and_fetch(mx.ones((1, 1, n, 4)), mx.ones((1, 1, n, 4)))
-        coordinator.store_checkpoint(list(range(n)), [kv])
+        coordinator.store_checkpoint(first[:n] if n < 48 else list(range(n)), [kv])
     coordinator.flush_deferred_checkpoints()
-    assert copied == [2]
-    assert sorted(len(e.token_ids) for e in manager._exact_cache.values()) == [16, 48]
+    lengths = sorted(len(e.token_ids) for e in manager._exact_cache.values())
+    assert lengths == [16, 40, 48]
+    # the follow-up shares the first 41 tokens and diverges: the 40-token checkpoint is its restore point
+    follow_up = list(range(41)) + [7777, 7778]
+    _, cached = manager.lookup_exact_cache(follow_up)
+    assert cached == 40

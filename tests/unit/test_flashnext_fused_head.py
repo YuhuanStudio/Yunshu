@@ -51,7 +51,7 @@ def _prompts():
 
 
 def _streams(engine, prompts, *, spec, fused, monkeypatch):
-    from yunshu_engine.round_driver import flashnext
+    from yunshu_engine.arch.qwen4 import flashnext
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     lm = engine._model.language_model
@@ -84,7 +84,7 @@ def _streams(engine, prompts, *, spec, fused, monkeypatch):
 
 
 def test_fused_head_engages(engine, monkeypatch):
-    from yunshu_engine.round_driver import flashnext
+    from yunshu_engine.arch.qwen4 import flashnext
 
     _, driver = _streams(
         engine, _prompts()[:1], spec=True, fused=True, monkeypatch=monkeypatch

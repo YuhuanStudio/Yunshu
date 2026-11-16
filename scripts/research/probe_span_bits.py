@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
 
 def run(lm, ids, span, layers):
-    from yunshu_engine.round_driver.forward import Segment, forward
+    from yunshu_engine.arch.qwen35.forward import Segment, forward
 
     inner = lm.model
     full = inner.layers

@@ -205,15 +205,15 @@ src = ["python", "tests"]
 extend-exclude = [
     "reference",
     "scripts/research/agentic/tasks",
-    "python/yunshu_engine/kernels/omlx/qwen35_*.py",
-    "python/yunshu_engine/kernels/omlx/row_exact_qmv.py",
-    "python/yunshu_engine/kernels/omlx/module_cache.py",
-    "python/yunshu_engine/kernels/omlx/moe_verify_gather.py",
+    "python/yunshu_engine/arch/qwen35/kernels/omlx/qwen35_*.py",
+    "python/yunshu_engine/arch/qwen35/kernels/omlx/row_exact_qmv.py",
+    "python/yunshu_engine/arch/qwen35/kernels/omlx/module_cache.py",
+    "python/yunshu_engine/arch/qwen35/kernels/omlx/moe_verify_gather.py",
     "python/yunshu_engine/kernels/tensorfold/lane_qmm.py",
     "python/yunshu_engine/kernels/tensorfold/lane_widen.py",
     "python/yunshu_engine/kernels/tensorfold/inputs.py",
-    "python/yunshu_engine/kernels/tf_flash_next/*.py",
-    "python/yunshu_engine/kernels/omlx_q4/*.py",
+    "python/yunshu_engine/arch/qwen4/kernels/tf_flash_next/*.py",
+    "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/*.py",
 ]
 
 [tool.ruff.lint]

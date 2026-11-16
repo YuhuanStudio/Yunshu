@@ -542,7 +542,10 @@ class GenericBatch(DecodeSet):
         # per row of the last forward: (1, T, D) normed hidden of the row's window (None: not wanted)
         self.hiddens: list = []
         # per row of the last forward: the cache transaction of a window whose rejected tail trim cannot cut
-        self._txns: list = []
+        self._txns: dict[
+            int, Any
+        ] = {}  # id(row) -> open cache transaction of its window
+        self._open: dict[int, int] = {}  # id(row) -> window length n of the open window
         # per row of the last forward: the tap hiddens of every window position (block drafters), [n, D]
         self.taps: list = []
         # ``time_rows``: evaluate and time the forward of every row with a drafter, so ``row_s[i]`` is that
@@ -598,7 +601,8 @@ class GenericBatch(DecodeSet):
             raise ValueError("generic round driver needs a nonempty window per row")
         self._lens = list(lens)
         self.hiddens = [None] * len(lens)
-        self._txns = [None] * len(lens)
+        self._txns = {}
+        self._open = {}
         self.taps = [None] * len(lens)
         self.row_s = [None] * len(lens)
         hidden = self.want_hidden and hasattr(self.lm, "speculative_draft_hidden")
@@ -608,16 +612,15 @@ class GenericBatch(DecodeSet):
             self.abort()
             raise
 
-    def _forward_rows(self, lens: list[int], tokens: mx.array, hidden: bool) -> mx.array:
-        from mlx_vlm.speculative.cache_state import start_speculative_cache
-
+    def _forward_rows(
+        self, lens: list[int], tokens: mx.array, hidden: bool
+    ) -> mx.array:
         from ..kernels.window_rows import window_if
 
         outs, at = [], 0
         for i, (row, n) in enumerate(zip(self.rows, lens, strict=True)):
             began = time.perf_counter()
-            if n > 1 and not all(_trimmable(c, n) for c in row.cache):
-                self._txns[i] = start_speculative_cache(row.cache, n)
+            self.begin_window(row, n)
             kwargs = {}
             if row.state.rope_deltas is not None:
                 kwargs["rope_deltas"] = row.state.rope_deltas
@@ -659,30 +662,51 @@ class GenericBatch(DecodeSet):
         rows = self.rows if row is None else [row]
         return bool(rows) and all(rolls_back(c, extra) for r in rows for c in r.cache)
 
+    # -- WindowTransaction (blocks/speculative.py): one open window per row ----------------------------
+
+    def begin_window(self, row: Any, n: int) -> None:
+        """Open the window of ``n`` appended positions: a cache that cannot trim (sliding window, pooled KV,
+        recurrent state) takes a speculative cache transaction, a plain KV cache rolls back by ``trim``."""
+        from mlx_vlm.speculative.cache_state import start_speculative_cache
+
+        self._open[id(row)] = n
+        if n > 1 and not all(_trimmable(c, n) for c in row.cache):
+            self._txns[id(row)] = start_speculative_cache(row.cache, n)
+
+    def commit_window(self, row: Any, path: Any) -> None:
+        """Keep the first ``len(path)`` window positions and cut the rest."""
+        used = len(path)
+        n = self._open.pop(id(row), used)
+        txn = self._txns.pop(id(row), None)
+        if txn is not None:
+            from ..kernels import window_rows
+
+            with window_rows.replay():  # the kept rows go back in one token at a time, as decode would write them
+                txn.commit([int(used)])
+        elif used < n:
+            # a processor can reject a forced token; keep only the verified prefix
+            for c in row.cache:
+                if not c.is_trimmable():
+                    raise RuntimeError(
+                        "generic window cache cannot trim a rejected prefix"
+                    )
+                c.trim(n - used)
+
+    def abort_window(self, row: Any) -> None:
+        """Undo the row's open window (a failed forward leaves its cache as before it)."""
+        self._open.pop(id(row), None)
+        txn = self._txns.pop(id(row), None)
+        if txn is not None:
+            txn.abort()
+
     def abort(self) -> None:
         """Undo every open window transaction (a failed forward leaves the caches as before it)."""
-        for i, txn in enumerate(self._txns):
-            if txn is not None:
-                txn.abort()
-                self._txns[i] = None
+        for row in self.rows:
+            self.abort_window(row)
 
     def commit(self, used: list[int]) -> None:
-        from ..kernels import window_rows
-
-        for i, (r, u, n) in enumerate(zip(self.rows, used, self._lens, strict=True)):
-            txn = self._txns[i] if i < len(self._txns) else None
-            if txn is not None:
-                with window_rows.replay():  # the kept rows go back in one token at a time, as decode would write them
-                    txn.commit([int(u)])
-                self._txns[i] = None
-            elif u < n:
-                # a processor can reject a forced token; keep only the verified prefix
-                for c in r.cache:
-                    if not c.is_trimmable():
-                        raise RuntimeError(
-                            "generic window cache cannot trim a rejected prefix"
-                        )
-                    c.trim(n - u)
+        for r, u in zip(self.rows, used, strict=True):
+            self.commit_window(r, range(int(u)))
             r.n += int(u)
 
 

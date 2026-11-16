@@ -59,7 +59,7 @@ def main():
     )
     from probe_wide_verify import setup
 
-    from yunshu_engine import dflash_context, dflash_tree
+    from yunshu_engine.arch.qwen35 import dflash_context, dflash_tree
 
     if a.compile_conv:
         import mlx_vlm.speculative.drafters.dflash2.dflash2 as d2
@@ -79,7 +79,7 @@ def main():
     dflash_tree.stack_projections(drafter)
     dflash_context.install(lm)
     if a.lane:
-        from yunshu_engine import dflash_fast
+        from yunshu_engine.arch.qwen35 import dflash_fast
 
         private = dflash_fast.prepare(drafter)
     cache = drafter.reset(model)
@@ -174,7 +174,7 @@ def main():
     a.output.parent.mkdir(parents=True, exist_ok=True)
     with a.output.open("a") as f:
         f.write(json.dumps(row) + "\n")
-        from yunshu_engine.dflash_draft import install_quantized_context
+        from yunshu_engine.arch.qwen35.dflash_draft import install_quantized_context
 
         base_context = drafter._project_context_kv
         if not install_quantized_context(drafter):

@@ -231,7 +231,8 @@ def run_chain(a, mx, tracer):
 def run_dense(a, mx, tracer):
     from mlx_vlm import load
 
-    from yunshu_engine.kernels import omlx, ragged_kv
+    from yunshu_engine.arch.qwen35.kernels import omlx
+    from yunshu_engine.kernels import ragged_kv
     from yunshu_engine.kernels.batch_invariant import install as install_invariant
     from yunshu_engine.kernels.batch_invariant import set_active
 
@@ -330,7 +331,7 @@ def run_flashverify(a, mx, tracer):
     async def go():
         settings.set_override("YUNSHU_VLM_DRAFT", "off")
         # the oQ3e pack's 6-bit head makes configure_lane refuse the load; this probe times the verify forward only
-        from yunshu_engine import qwen4_mtp
+        from yunshu_engine.arch.qwen4 import mtp as qwen4_mtp
 
         qwen4_mtp.configure_lane = lambda lm, drafter, block: ({}, block)
         import threading
@@ -387,7 +388,7 @@ def run_flashverify(a, mx, tracer):
             time_rows("flashverify stock")
             stock = {T: hidden_of(T) for T in a.rows}
             mx.eval(list(stock.values()))
-            from yunshu_engine import qwen4_mtp
+            from yunshu_engine.arch.qwen4 import mtp as qwen4_mtp
             from yunshu_engine.kernels import lane_virtual
 
             report = qwen4_mtp.lane_projections(lm, head=False, group=False)
@@ -459,7 +460,7 @@ def run_dflash(a, mx, tracer):
     )
     from probe_wide_verify import setup
 
-    from yunshu_engine import dflash_context, dflash_tree
+    from yunshu_engine.arch.qwen35 import dflash_context, dflash_tree
 
     model, lm, _ids = setup(str(a.model))
     drafter, kind = load_drafter(str(a.drafter))

@@ -224,3 +224,17 @@ step = [
   {call = "chat.completions.create", args = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 4, temperature = 0, logprobs = true, top_logprobs = 3, extra_body = {chat_template_kwargs = {enable_thinking = false}}}, expect = [{json = "choices.0.logprobs.content", len_gte = 1}]},
   {call = "chat.completions.create", args = {model = "${model}", messages = [{role = "user", content = "Count from 1 to 9 separated by single spaces."}], max_tokens = 60, temperature = 0, stop = ["5"], extra_body = {chat_template_kwargs = {enable_thinking = false}}}, expect = [{json = "choices.0.message.content", not_contains = "5"}, {json = "choices.0.finish_reason", eq = "stop"}]},
 ]
+
+[cell.sdk_openai_responses_ws]
+covers = ["route:WS /v1/responses"]
+level = "L1"
+kind = "sdk_case"
+sdk = "openai"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]
+est_s = 60
+# the openai SDK's own Responses websocket client: one response.create, events until completed
+step = [
+  {ws = "responses", args = {model = "${model}", input = "Say hi.", max_output_tokens = 24}, until = ["response.completed", "response.incomplete", "response.failed", "error"], expect = [{json = "types.0", eq = "response.created"}, {json = "last_type", in = ["response.completed", "response.incomplete"]}]},
+]

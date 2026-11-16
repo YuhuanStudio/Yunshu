@@ -42,7 +42,7 @@ def main():
     import mlx.core as mx
     import probe_wide_verify as pw
 
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
 
     _, lm, ids = pw.setup(a.model_dir)
     real_attention = tv.tree_attention

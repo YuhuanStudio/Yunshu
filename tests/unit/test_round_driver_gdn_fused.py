@@ -10,8 +10,8 @@ pytest.importorskip("mlx_vlm.models.qwen3_5.language")
 from mlx_vlm.models.cache import ArraysCache  # noqa: E402
 from mlx_vlm.models.qwen3_5.gated_delta import gated_delta_update  # noqa: E402
 
+from yunshu_engine.arch.qwen35 import forward as fw  # noqa: E402
 from yunshu_engine.kernels import gdn_prefill  # noqa: E402
-from yunshu_engine.round_driver import forward as fw  # noqa: E402
 
 from .test_gdn_conv_fused import _layer  # noqa: E402
 

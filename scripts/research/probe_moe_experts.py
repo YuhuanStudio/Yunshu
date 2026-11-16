@@ -73,7 +73,7 @@ def main():
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
     import mlx.core as mx
 
-    from yunshu_engine.kernels.tf_flash_next import experts
+    from yunshu_engine.arch.qwen4.kernels.tf_flash_next import experts
 
     mx.random.seed(1)
 

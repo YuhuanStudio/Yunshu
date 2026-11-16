@@ -46,7 +46,7 @@ def test_tree_graft_keeps_copy_branch_when_mtp_diverges(monkeypatch):
 
     import mlx.core as mx
 
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
     from yunshu_engine.copy_graft import verify_graft
 
     seen = {}
@@ -86,8 +86,8 @@ def test_grafted_mtp_rounds_match_plain_with_wrong_model_drafts(monkeypatch):
     import mlx_vlm.speculative.mtp as mtp
 
     from tests.unit.test_mtp_lane_tool_guide import ToyTarget, run_lane
-    from yunshu_engine import mtp_lane
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import mtp_lane
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
 
     script = list(range(10, 60)) + [100]
     target = ToyTarget(script, 128, 100)
@@ -141,7 +141,7 @@ def test_short_copy_branch_does_not_require_exceeding_model_node_count():
 
 
 def test_graft_reference_shares_matching_ancestors_without_duplicates():
-    from yunshu_engine.dflash_plan import graft_reference
+    from yunshu_engine.arch.qwen35.dflash_plan import graft_reference
 
     # model tree: 1 -> 2 (children of root chain), copied chain 1 2 3 4
     tokens, parents = [1, 2, 9], [-1, 0, 1, 1]
@@ -153,7 +153,7 @@ def test_graft_reference_shares_matching_ancestors_without_duplicates():
 
 
 def test_graft_reference_pads_and_diverges_at_root():
-    from yunshu_engine.dflash_plan import graft_reference
+    from yunshu_engine.arch.qwen35.dflash_plan import graft_reference
 
     out_t, out_p = graft_reference([5], [-1, 0], [7, 8], 3)
     assert out_t == [5, 7, 8, 0]

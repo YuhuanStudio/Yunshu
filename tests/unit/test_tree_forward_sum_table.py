@@ -1,8 +1,8 @@
 import mlx.core as mx
 import pytest
 
-from yunshu_engine import tree_verify as tv
-from yunshu_engine.kernels.omlx import qwen35_verify_qmm as vq
+from yunshu_engine.arch.qwen35 import tree_verify as tv
+from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm as vq
 
 
 def _table():

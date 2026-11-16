@@ -138,7 +138,7 @@ def test_an_unstored_reply_is_not_held(monkeypatch):
 
 
 def test_an_unclaimed_standing_cache_goes_to_the_pool_at_the_next_reply(monkeypatch):
-    from yunshu_engine import dflash_apc_window
+    from yunshu_engine.arch.qwen35 import dflash_apc_window
 
     monkeypatch.setattr(dflash_apc_window, "take_decode_tail", lambda: None)
     offered, coord, group = _setup(monkeypatch)

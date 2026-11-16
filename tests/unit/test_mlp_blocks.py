@@ -10,8 +10,8 @@ mx = pytest.importorskip("mlx.core")
 nn = pytest.importorskip("mlx.nn")
 pytest.importorskip("mlx_vlm")
 
+from yunshu_engine.arch.qwen35 import forward as fwd  # noqa: E402
 from yunshu_engine.blocks import mlp as blocks  # noqa: E402
-from yunshu_engine.round_driver import forward as fwd  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -106,7 +106,7 @@ def test_verified_is_the_verifier_feed_forward(mlp):
 @pytest.mark.parametrize("mlp", [Dense(), Routed()], ids=["dense", "routed"])
 def test_fused_attempt_calls_the_moe_entry_for_every_layer(monkeypatch, mlp):
     # a dense layer has no fused MoE, but its plan check still runs (and records) as it always did
-    from yunshu_engine.kernels import tf_hc_forward
+    from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
 
     seen = []
     monkeypatch.setattr(tf_hc_forward, "_moe", lambda m, x: seen.append(m) or None)

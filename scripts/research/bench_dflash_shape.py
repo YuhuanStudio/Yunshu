@@ -113,12 +113,13 @@ def main():
     from mlx_vlm.speculative import utils as spec_utils
     from mlx_vlm.speculative.drafters import load_drafter
 
-    from yunshu_engine import dflash_tree
+    from yunshu_engine.arch.qwen35 import dflash_tree
+    from yunshu_engine.arch.qwen35.dflash_context import install as install_context
+    from yunshu_engine.arch.qwen35.dflash_copy import CopyDraft
+    from yunshu_engine.arch.qwen35.dflash_tree import quantize_drafter
+    from yunshu_engine.arch.qwen35.kernels import omlx
     from yunshu_engine.copy_drafter import CopyDrafter
-    from yunshu_engine.dflash_context import install as install_context
-    from yunshu_engine.dflash_copy import CopyDraft
-    from yunshu_engine.dflash_tree import quantize_drafter
-    from yunshu_engine.kernels import gdn_prefill, lane_linear, omlx, ragged_kv
+    from yunshu_engine.kernels import gdn_prefill, lane_linear, ragged_kv
     from yunshu_engine.kernels.batch_invariant import install, set_active
     from yunshu_engine.mrope import clear_rope_state
 

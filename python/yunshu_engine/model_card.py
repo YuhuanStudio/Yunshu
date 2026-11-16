@@ -629,9 +629,10 @@ def _speculative(kind: str, model_path: Path, config: dict) -> dict:
     if kind not in ("chat", "vlm", "omni"):
         return {"available": False}
     try:
+        from yunshu_engine.arch.qwen4.family import is_qwen4_family
+        from yunshu_engine.arch.qwen35.mlxvlm_mtp import is_mtp_capable
+
         from . import spec_select
-        from .mlxvlm_mtp import is_mtp_capable
-        from .qwen4_family import is_qwen4_family
 
         family = config.get("model_type") in (
             "qwen3_5",

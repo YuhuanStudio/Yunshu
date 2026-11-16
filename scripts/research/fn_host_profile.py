@@ -19,7 +19,7 @@ TEXT = ("The lighthouse stood at the edge of the cliff, its white tower weathere
 async def run(args) -> int:
     from yunshu_engine import settings
     from yunshu_engine.round_driver import driver as drv
-    from yunshu_engine.round_driver import flashnext as fn
+    from yunshu_engine.arch.qwen4 import flashnext as fn
     from yunshu_engine.types import EngineConfig
     from yunshu_engine.vlm_engine import VLMEngine
 

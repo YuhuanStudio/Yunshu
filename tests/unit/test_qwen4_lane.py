@@ -2,7 +2,8 @@
 
 import pytest
 
-from yunshu_engine import qwen4_mtp, settings
+from yunshu_engine import settings
+from yunshu_engine.arch.qwen4 import mtp as qwen4_mtp
 
 
 class FakeLM:

@@ -36,7 +36,7 @@ def main(argv=None) -> int:
 
     from mlx_vlm.models.qwen4_exp import ple_storage as ps
 
-    from yunshu_engine import ple_parallel as pp
+    from yunshu_engine.arch.qwen4 import ple_parallel as pp
 
     table = ps.QuantizedMMapNGramEmbedding(a.manifest)
     rng = np.random.default_rng(a.seed)

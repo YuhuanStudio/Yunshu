@@ -96,6 +96,12 @@ MODEL_ONLY |= {"setting_quant_mode_nvfp4", "setting_vlm_apc_disk_gb_min", "setti
 # spoken-WAV cells: a real ASR model judges what the speech fixture says
 MODEL_ONLY |= {"transcription_spoken_formats", "translation_spoken_wav"}
 
+# omni audio-in cells: a real omni model hears the spoken fixture
+MODEL_ONLY |= {"omni_audio_in_chat", "omni_audio_in_responses", "omni_audio_in_cache"}
+
+# multi-model cells: a --models-dir server with a model manager and a second checkpoint
+MODEL_ONLY |= {"models_multi_load_unload", "ollama_management_multi", "console_fit_multi", "console_reload_multi", "realtime_lazy_load_multi", "console_registration_cancel_multi", "console_manage_vlm_cache", "console_manage_no_token_leak", "realtime_voice_cascade_multi", "ws_stream_apis_cancel_close", "ws_auth_token_server", "sdk_openai_responses_ws"}
+
 
 @pytest.fixture
 def served(monkeypatch):

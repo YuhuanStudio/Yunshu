@@ -2,7 +2,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
-from yunshu_engine.tree_verify import conv_tail  # noqa: E402
+from yunshu_engine.arch.qwen35.tree_verify import conv_tail  # noqa: E402
 
 
 @pytest.mark.parametrize(

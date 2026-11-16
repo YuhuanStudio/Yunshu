@@ -1,6 +1,6 @@
 """A stopped engine's Flash-Next plans (which hold its expert weights) are dropped."""
 
-from yunshu_engine.kernels import tf_hc_forward
+from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
 
 
 class _Module:

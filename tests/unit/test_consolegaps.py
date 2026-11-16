@@ -352,7 +352,6 @@ def test_history_keeps_full_length_http_request_ids(tmp_path):
     )
 
 
-
 def _clear_client(monkeypatch, busy_checks):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -387,3 +386,43 @@ def test_cache_clear_with_a_running_request_is_409(monkeypatch):
     monkeypatch.setattr(yunshu, "_CLEAR_SETTLE_S", 0.1)
     with _clear_client(monkeypatch, busy_checks=10**9) as client:
         assert client.post("/v1/yunshu/cache/clear").status_code == 409
+
+
+def test_cache_clear_drops_the_held_reply_before_the_pool_is_cleared(monkeypatch):
+    """27B probe: a clear right after a finished request answered 200 and ~1 s later the held reply (stored by the idle
+    timer) refilled the cache; the clear must discard it first."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from yunshu_gateway.routers import monitoring, yunshu
+
+    monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
+    calls = []
+
+    class Runner:
+        def discard_held_decode(self):
+            calls.append("discard")
+            return True
+
+    class Apc:
+        warm = None
+        observation = None
+
+        def clear(self):
+            calls.append("clear")
+
+    class Engine:
+        _batch_runner = Runner()
+        _apc_backend = Apc()
+
+        def has_active_requests(self):
+            return False
+
+    monkeypatch.setattr(yunshu, "get_engine", lambda: None)
+    monkeypatch.setattr(yunshu, "get_model_manager", lambda: None)
+    monkeypatch.setattr(monitoring, "_collect_engines", lambda *_: [("m", Engine())])
+    app = FastAPI()
+    app.include_router(yunshu.router, prefix="/v1")
+    with TestClient(app) as client:
+        assert client.post("/v1/yunshu/cache/clear").status_code == 200
+    assert calls == ["discard", "clear"]

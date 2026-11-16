@@ -14,7 +14,8 @@ from typing import Any
 
 import mlx.core as mx
 
-from .forward import Segment
+from yunshu_engine.arch.qwen35.forward import Segment
+
 from .generic import _probe_vocab, cache_arrays
 
 

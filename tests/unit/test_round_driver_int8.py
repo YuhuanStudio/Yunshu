@@ -108,9 +108,9 @@ def test_int8_followup_suffix_logits_match_a_cold_bf16_forward(tiny):
     (before the fix the suffix attended raw int8 codes: logits were garbage)."""
     import mlx.core as mx
 
+    from yunshu_engine.arch.qwen35 import forward as fwd
     from yunshu_engine.kernels import int8_kv
     from yunshu_engine.round_driver import driver as drv
-    from yunshu_engine.round_driver import forward as fwd
 
     lm, drafter = tiny
     held = []
