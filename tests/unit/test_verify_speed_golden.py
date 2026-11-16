@@ -50,7 +50,8 @@ class Fake:
         cold_claims_hit = self.bugs.get("cold_cached")
         with self.lock:
             self.seen.add(prompt)
-        time.sleep(0.02 if hit else 0.08)
+        # TTFT long enough that scheduler jitter (a few ms) stays well under the 10% noise bar
+        time.sleep(0.1 if hit else 0.3)
         n = body["max_tokens"]
         if self.bugs.get("stops_early"):
             n = min(n, 10)
