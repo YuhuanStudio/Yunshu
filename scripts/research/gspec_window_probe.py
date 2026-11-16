@@ -44,8 +44,9 @@ def main(path, out, fix=False):
     lm, tok, via = load(path)
     scope = contextlib.nullcontext
     if fix:
-        from yunshu_engine.kernels import window_rows
+        from yunshu_engine.kernels import hc_rows, window_rows
 
+        hc_rows.install()
         window_rows.install()
         print("window_rows marked", window_rows.mark(lm), flush=True)
         scope = window_rows.window
