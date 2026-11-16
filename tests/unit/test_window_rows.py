@@ -207,7 +207,7 @@ def _state(c):
     return c.keys, c.values, c.offset, c._idx
 
 
-def _decode_rows(c, q, k, v):
+def _sequential_decode(c, q, k, v):
     outs = []
     for i in range(q.shape[2]):
         keys, values = c.update_and_fetch(k[:, :, i : i + 1], v[:, :, i : i + 1])
@@ -221,7 +221,7 @@ def test_a_window_on_a_wrapped_sliding_cache_equals_t_one_token_decodes(t):
     q = mx.random.normal((1, 4, t, 64)).astype(mx.bfloat16)
     k, v = _kv(t, 7)
     a, b = _wrapped_rotating(), _wrapped_rotating()
-    want = _decode_rows(a, q, k, v)
+    want = _sequential_decode(a, q, k, v)
     with window_rows.window():
         keys, values = b.update_and_fetch(k, v)
         mask = mx.ones((t, keys.shape[2]), dtype=mx.bool_)  # the T-row mask a model builds for the concatenated layout
