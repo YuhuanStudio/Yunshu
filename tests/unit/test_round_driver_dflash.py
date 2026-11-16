@@ -135,7 +135,7 @@ def test_dflash_rows_match_solo_target_tokens_and_logprobs(
             draft=False,
             sampled=sampled,
             logprobs=logprobs,
-            backend=not logprobs,
+            backend=True,  # same driver configuration with and without logprobs (GS-LP1)
         )[0][0]
         for p in prompts
     ]
