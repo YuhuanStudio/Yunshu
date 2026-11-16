@@ -164,14 +164,28 @@ def _record(g) -> dict:
 
 
 def _digest_one(ctx: Ctx, it: dict, p: dict, extra: dict) -> dict:
+    g = w.chat(
+        ctx,
+        {
+            "messages": w.messages(text_of(it)),
+            "max_tokens": int(p.get("max_tokens", 48)),
+            "logprobs": True,
+            "top_logprobs": 0,
+            **extra,
+        },
+    )
+    return {**_record(g), "_reply": g.content}
+
+
+def _digest_prompt(ctx: Ctx, it: dict, p: dict, extra: dict) -> dict:
     """The record of one prompt, plus its ``@turn2`` record when the item has a followup."""
-    msgs = w.messages(text_of(it))
-    body = {"max_tokens": int(p.get("max_tokens", 48)), "logprobs": True, "top_logprobs": 0, **extra}
-    g = w.chat(ctx, {"messages": msgs, **body})
-    out = {it["name"]: _record(g)}
+    first = _digest_one(ctx, it, p, extra)
+    reply = first.pop("_reply", "")
+    out = {it["name"]: first}
     if it.get("followup"):  # the next turn: the reply and a new question (it resumes the cache the reply left)
-        msgs2 = [*msgs, {"role": "assistant", "content": g.content}, {"role": "user", "content": it["followup"]}]
-        out[it["name"] + "@turn2"] = _record(w.chat(ctx, {"messages": msgs2, **body}))
+        msgs = [*w.messages(text_of(it)), {"role": "assistant", "content": reply}, {"role": "user", "content": it["followup"]}]
+        g2 = w.chat(ctx, {"messages": msgs, "max_tokens": int(p.get("max_tokens", 48)), "logprobs": True, "top_logprobs": 0, **extra})
+        out[it["name"] + "@turn2"] = _record(g2)
     return out
 
 
@@ -181,13 +195,12 @@ def _capture(cell: Cell, ctx: Ctx) -> dict:
     if p["mode"] == "digest":
         out: dict = {}
         for it in p["prompt"]:
-            out.update(_digest_one(ctx, it, p, extra))
+            out.update(_digest_prompt(ctx, it, p, extra))
         if p.get("concurrent"):  # every prompt at once: each answer must equal its solo answer above
             with cf.ThreadPoolExecutor(max_workers=len(p["prompt"])) as pool:
                 both = list(
                     pool.map(lambda it: _digest_one(ctx, it, p, extra), p["prompt"])
                 )
-            both = [g[it["name"]] for it, g in zip(p["prompt"], both, strict=True)]
             for it, g in zip(p["prompt"], both, strict=True):
                 out[it["name"]]["spec"] = w.spec_sum(out[it["name"]]["spec"], g["spec"])
             bad = [

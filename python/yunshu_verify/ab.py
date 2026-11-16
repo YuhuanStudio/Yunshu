@@ -72,7 +72,7 @@ STAGES = {
         "diagnostic": True,
     },
 }
-ORDER = ("smoke probe identity apc quality kld kld_ref kld_ref_decode speed speed_long conc memory memory_long longqa round_profile").split()
+ORDER = ("smoke probe identity apc quality kld kld_ref kld_ref_decode speed speed_long conc memory memory_long longqa gspec_identity gspec_speed round_profile").split()
 STAGES = {k: STAGES[k] for k in ORDER}
 # yv suite names, restricted to what `ab` runs today. A name that is a yv stage `ab` does not port is refused (exit 2), never skipped.
 SUITES = {
