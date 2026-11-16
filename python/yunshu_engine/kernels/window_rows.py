@@ -15,6 +15,11 @@ language-model layers take the one-token arithmetic per row:
 - ``Linear`` / ``Embedding.as_linear`` (unquantized): one stock one-row call per row (counted).
 - ``mx.fast.scaled_dot_product_attention`` with T query rows: one call per query position over the keys that
   position sees (the T=1 call, mask sliced to the row), so the SDPA kernel plan is the decode one.
+- ``RotatingKVCache`` (a sliding window) whose window reaches past its size: the T rows are written one token
+  at a time, exactly as T decodes would (the stock T>1 update re-orders the buffer temporally; one-token decode
+  rotates it, and attention sums the keys in buffer order, so the order is part of the bits). Row i then attends
+  over the buffer as it stood after its own write. A partly accepted window is replayed the same way
+  (``replay()``), so the cache a window leaves is the cache plain decode would have.
 Outside ``window()`` or on one row nothing changes (decode and prefill keep the stock calls).
 """
 
@@ -28,7 +33,7 @@ import mlx.core as mx
 import mlx.nn as nn
 
 MAX_ROWS = 8
-_STATE: dict[str, Any] = {"installed": False, "depth": 0}
+_STATE: dict[str, Any] = {"installed": False, "depth": 0, "replay": 0, "rows": {}}
 _MARK = "_yunshu_window_rows"
 
 
@@ -40,6 +45,18 @@ def window() -> Iterator[None]:
         yield
     finally:
         _STATE["depth"] -= 1
+        if not _STATE["depth"]:
+            _STATE["rows"].clear()
+
+
+@contextlib.contextmanager
+def replay() -> Iterator[None]:
+    """Scope of a cache transaction's commit: the kept window rows are replayed one token at a time."""
+    _STATE["replay"] += 1
+    try:
+        yield
+    finally:
+        _STATE["replay"] -= 1
 
 
 def window_if(rows: int) -> contextlib.AbstractContextManager[None]:
@@ -140,6 +157,28 @@ def install() -> bool:
     stock_qhead = QuantizedEmbedding.as_linear
     stock_head = nn.Embedding.as_linear
     stock_sdpa = mx.fast.scaled_dot_product_attention
+    from mlx_vlm.models.cache import RotatingKVCache
+
+    stock_rotating = RotatingKVCache.update_and_fetch
+
+    def rotating_update(self: Any, keys: mx.array, values: mx.array) -> Any:
+        s_new = keys.shape[2]
+        if (
+            (_STATE["depth"] or _STATE["replay"])
+            and 1 < s_new <= MAX_ROWS
+            and self.keys is not None
+            and self.offset + s_new > self.max_size
+        ):
+            ks, vs = [], []
+            for i in range(s_new):
+                k_i, v_i = stock_rotating(self, keys[:, :, i : i + 1], values[:, :, i : i + 1])
+                # the buffer is written in place: keep the value row i read, not the object later rows overwrite
+                ks.append(mx.array(k_i))
+                vs.append(mx.array(v_i))
+            if _STATE["depth"]:
+                _STATE["rows"][id(ks[-1])] = (ks, vs)
+            return ks[-1], vs[-1]
+        return stock_rotating(self, keys, values)
 
     def qlinear_call(self: Any, x: mx.array) -> mx.array:
         if _STATE["depth"] and _live(self, x):
@@ -170,6 +209,12 @@ def install() -> bool:
         if not _STATE["depth"] or not 1 < t <= MAX_ROWS:
             return stock_sdpa(q, k, v, *args, **kwargs)  # type: ignore[no-any-return]
         mask = kwargs.pop("mask", None)
+        rows = _STATE["rows"].get(id(k))
+        if rows is not None and len(rows[0]) == t:
+            # a wrapped sliding window: row i reads the buffer as one-token decode i left it (the decode mask is none)
+            ks, vs = rows
+            outs = [stock_sdpa(q[:, :, i : i + 1], ks[i], vs[i], *args, mask=None, **kwargs) for i in range(t)]
+            return mx.concatenate(outs, axis=2)
         s = k.shape[2]
         # a causal window: position i sees the keys up to itself; a maskless call is not causal, keep all keys
         trim = mask is not None
@@ -188,13 +233,14 @@ def install() -> bool:
             )
         return mx.concatenate(outs, axis=2)
 
+    RotatingKVCache.update_and_fetch = rotating_update  # type: ignore[method-assign]
     QuantizedLinear.__call__ = qlinear_call  # type: ignore[method-assign]
     nn.Linear.__call__ = linear_call  # type: ignore[method-assign]
     QuantizedEmbedding.as_linear = qhead_as_linear  # type: ignore[method-assign]
     nn.Embedding.as_linear = head_as_linear  # type: ignore[method-assign]
     mx.fast.scaled_dot_product_attention = sdpa
     _STATE["installed"] = True
-    _STATE["stock"] = (stock_qlinear, stock_linear, stock_qhead, stock_head, stock_sdpa)
+    _STATE["stock"] = (stock_qlinear, stock_linear, stock_qhead, stock_head, stock_sdpa, stock_rotating)
     return True
 
 
@@ -204,7 +250,10 @@ def uninstall() -> None:
         return
     from mlx.nn.layers.quantized import QuantizedEmbedding, QuantizedLinear
 
-    qlinear, linear, qhead, head, sdpa = _STATE.pop("stock")
+    qlinear, linear, qhead, head, sdpa, rotating = _STATE.pop("stock")
+    from mlx_vlm.models.cache import RotatingKVCache
+
+    RotatingKVCache.update_and_fetch = rotating  # type: ignore[method-assign]
     QuantizedLinear.__call__ = qlinear  # type: ignore[method-assign]
     nn.Linear.__call__ = linear  # type: ignore[method-assign]
     QuantizedEmbedding.as_linear = qhead  # type: ignore[method-assign]

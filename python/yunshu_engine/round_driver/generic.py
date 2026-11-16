@@ -667,10 +667,13 @@ class GenericBatch(DecodeSet):
                 self._txns[i] = None
 
     def commit(self, used: list[int]) -> None:
+        from ..kernels import window_rows
+
         for i, (r, u, n) in enumerate(zip(self.rows, used, self._lens, strict=True)):
             txn = self._txns[i] if i < len(self._txns) else None
             if txn is not None:
-                txn.commit([int(u)])
+                with window_rows.replay():  # the kept rows go back in one token at a time, as decode would write them
+                    txn.commit([int(u)])
                 self._txns[i] = None
             elif u < n:
                 # a processor can reject a forced token; keep only the verified prefix
