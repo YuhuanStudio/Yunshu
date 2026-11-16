@@ -123,11 +123,14 @@ class Server:
         tree: Path | None = None,
         proc_env: dict[str, str] | None = None,
         python: str | None = None,
+        models_dir: Path | None = None,
     ):
-        """``argv`` replaces the serve command (a stand-in server in tests); it receives the port as its last argument.
+        """``models_dir`` serves in multi-model mode (``--models-dir``; ``model_dir`` then only sizes the readiness budget).
+        ``argv`` replaces the serve command (a stand-in server in tests); it receives the port as its last argument.
         ``tree`` is the checkout the server imports (an A/B arm); the default is the tree this runner runs from.
         ``python`` is the interpreter that serves (an arm with its own virtual environment); default: this runner's."""
         self._python = python
+        self._models_dir = models_dir
         self.model_dir, self.log = model_dir, log
         self.model_id = ""
         self._lost: set[int] = (
@@ -162,8 +165,7 @@ class Server:
             "-m",
             "yunshu_cli",
             "serve",
-            "-m",
-            str(self.model_dir),
+            *(["--models-dir", str(self._models_dir)] if self._models_dir else ["-m", str(self.model_dir)]),
             "--host",
             "127.0.0.1",
             "--port",

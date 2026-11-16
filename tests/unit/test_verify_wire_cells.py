@@ -99,6 +99,9 @@ MODEL_ONLY |= {"transcription_spoken_formats", "translation_spoken_wav"}
 # omni audio-in cells: a real omni model hears the spoken fixture
 MODEL_ONLY |= {"omni_audio_in_chat", "omni_audio_in_responses", "omni_audio_in_cache"}
 
+# multi-model cells: a --models-dir server with a model manager and a second checkpoint
+MODEL_ONLY |= {"models_multi_load_unload", "ollama_management_multi", "console_fit_multi", "console_reload_multi", "realtime_lazy_load_multi"}
+
 
 @pytest.fixture
 def served(monkeypatch):

@@ -1,0 +1,111 @@
+# Cells that need a server with several registered models (the model manager). `env.VERIFY_MODELS` names the extra catalog
+# models: the session links them with the primary into one directory and serves it with --models-dir (session.py MULTI_KEY).
+# `${multi_a}` / `${multi_b}` are the served ids of the primary and of the first extra; `${multi_b_path}` is the extra's checkpoint.
+
+[cell.models_multi_load_unload]
+covers = ["route:POST /v1/models/load", "route:POST /v1/models/unload/{model_id:path}"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["multi_host"]
+tiers = ["merge", "release", "bringup"]  # two model loads each: not in the nightly budget
+env = {VERIFY_MODELS = "qwen2.5-3b-instruct-4bit"}
+est_s = 120
+step = [
+  {method = "GET", path = "/v1/models", expect = [{status = 200}, {json = "data.*.id", contains = "${multi_a}"}, {json = "data.*.id", contains = "${multi_b}"}]},
+  {method = "POST", path = "/v1/models/load", json = {model = "${multi_a}"}, timeout = 300, expect = [{status = 200}, {json = "status", eq = "loaded"}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${multi_a}", messages = [{role = "user", content = "Hi"}], max_tokens = 8}, timeout = 300, expect = [{status = 200}, {json = "choices.0.message.content", type = "str"}]},
+  {method = "POST", path = "/v1/models/unload/${multi_a}", expect = [{status = 200}]},
+  {method = "POST", path = "/v1/models/unload/${multi_a}", expect = [{status = [400, 404, 409]}, {json = "error.message", type = "str"}]},
+  {method = "POST", path = "/v1/models/load", json = {model = "no-such-model"}, expect = [{status = 404}, {json = "error.message", type = "str"}]},
+  {method = "POST", path = "/v1/models/load", json = {model = ""}, expect = [{status = 400}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${multi_a}", messages = [{role = "user", content = "Hi"}], max_tokens = 8}, timeout = 300, expect = [{status = 200}, {json = "choices.0.message.content", type = "str"}]},
+]
+
+[cell.ollama_management_multi]
+covers = ["route:POST /api/pull", "route:POST /api/copy", "route:POST /api/create", "route:DELETE /api/delete"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["multi_host"]
+tiers = ["merge", "release", "bringup"]  # two model loads each: not in the nightly budget
+env = {VERIFY_MODELS = "qwen2.5-3b-instruct-4bit"}
+est_s = 120
+step = [
+  {method = "POST", path = "/api/pull", json = {model = "${multi_a}", stream = false}, expect = [{status = 200}, {json = "status", eq = "success"}]},
+  {method = "POST", path = "/api/copy", json = {source = "${multi_a}", destination = "routes-copy-native"}, expect = [{status = 200}, {text = true, nonempty = false}]},
+  {method = "POST", path = "/api/show", json = {model = "routes-copy-native"}, expect = [{status = 200}, {json = "details", nonempty = true}]},
+  {method = "POST", path = "/api/create", json = {model = "routes-created-native", from = "${multi_a}"}, expect = [{status = 200}, {json = "status", eq = "success"}]},
+  {method = "POST", path = "/api/chat", timeout = 300, json = {model = "routes-copy-native:latest", stream = false, messages = [{role = "user", content = "Hi"}], options = {num_predict = 4}}, expect = [{status = 200}]},
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "routes-copy-native", messages = [{role = "user", content = "Hi"}], max_tokens = 4}, expect = [{status = 200}, {json = "choices", len_gte = 1}]},
+  {method = "DELETE", path = "/api/delete", timeout = 300, json = {model = "routes-copy-native"}, expect = [{status = 200}, {text = true, nonempty = false}]},
+  {method = "DELETE", path = "/api/delete", timeout = 300, json = {model = "routes-created-native"}, expect = [{status = 200}, {text = true, nonempty = false}]},
+  {method = "DELETE", path = "/api/delete", json = {model = "not-a-registered-model-xyz"}, expect = [{status = 404}]},
+  {method = "GET", path = "/api/tags", expect = [{status = 200}, {json = "models.*.name", contains = "${multi_a}"}, {json = "models.*.name", not_contains = "routes-copy-native"}, {json = "models.*.name", not_contains = "routes-created-native"}]},
+]
+
+[cell.console_fit_multi]
+covers = ["route:GET /v1/yunshu/models/{model_id:path}/fit"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["multi_host"]
+tiers = ["merge", "release", "bringup"]  # two model loads each: not in the nightly budget
+env = {VERIFY_MODELS = "qwen2.5-3b-instruct-4bit"}
+est_s = 20
+step = [
+  {method = "GET", path = "/v1/yunshu/models/${multi_a}/fit", expect = [{status = 200}, {json = "verdict", in = ["fits", "tight", "wont_fit"]}, {json = "needed_bytes", gt = 0}, {json = "weights_bytes", gt = 0}]},
+]
+
+[cell.console_reload_multi]
+covers = ["route:POST /v1/yunshu/models/{model_id:path}/reload"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["multi_host"]
+tiers = ["merge", "release", "bringup"]  # two model loads each: not in the nightly budget
+env = {VERIFY_MODELS = "qwen2.5-3b-instruct-4bit", YUNSHU_AUTH_DISABLED = "0", YUNSHU_AUTH_TOKEN = "verify-token-fixture"}
+est_s = 120
+step = [
+  {method = "POST", path = "/v1/yunshu/models/${multi_a}/reload", json = {}, expect = [{status = 401}]},
+  {method = "POST", path = "/v1/yunshu/models/${multi_a}/reload", auth = "token", json = {}, timeout = 300, expect = [{status = 200}, {json = "status", eq = "reloaded"}, {json = "model", eq = "${multi_a}"}]},
+  {method = "POST", path = "/v1/yunshu/models/${multi_a}/reload", auth = "token", json = {}, timeout = 300, expect = [{status = 200}, {json = "was_loaded", eq = true}]},
+  {method = "POST", path = "/v1/chat/completions", auth = "token", timeout = 300, json = {model = "${multi_a}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8}, expect = [{status = 200}]},
+  {method = "POST", path = "/v1/yunshu/models/no-such-org/no-such-model/reload", auth = "token", json = {}, expect = [{status = 404}]},
+]
+
+[cell.realtime_lazy_load_multi]
+covers = ["route:WS /v1/realtime", "route:WS /realtime"]
+level = "L1"
+kind = "ws_case"
+target = ["server"]
+requires = ["multi_host"]
+tiers = ["merge", "release", "bringup"]  # two model loads each: not in the nightly budget
+env = {VERIFY_MODELS = "qwen2.5-3b-instruct-4bit"}
+est_s = 150
+step = [
+  {http = {method = "POST", path = "/v1/models/load", json = {model = "${multi_a}"}}, expect = [{status = 200}]},
+  {http = {method = "POST", path = "/v1/models/unload/${multi_a}"}, retry_409 = 10, expect = [{status = 200}]},
+  {http = {method = "GET", path = "/api/ps"}, expect = [{status = 200}, {json = "body.models.*.name", not_contains = "${multi_a}"}]},
+  {connect = "/v1/realtime?model=${multi_a}", expect = [{json = "accepted", eq = true}]},
+  {recv = {until = ["session.created"]}, within = 60, expect = [{json = "last_type", eq = "session.created"}]},
+  {send = {type = "session.update", session = {type = "realtime", output_modalities = ["text"], instructions = "Reply briefly."}}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["session.updated", "error"]}, within = 60, expect = [{json = "last_type", eq = "session.updated"}]},
+  {send = {type = "conversation.item.create", item = {type = "message", role = "user", content = [{type = "input_text", text = "Say hi."}]}}, expect = [{json = "sent", eq = true}]},
+  {send = {type = "response.create"}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["response.done", "error"]}, within = 180, expect = [{json = "last_type", eq = "response.done"}]},
+  {close = true, expect = [{json = "closed", eq = true}]},
+  {http = {method = "GET", path = "/api/ps"}, expect = [{status = 200}, {json = "body.models.*.name", contains = "${multi_a}"}]},
+  {http = {method = "POST", path = "/v1/models/load", json = {model = "${multi_a}"}}, expect = [{status = 200}]},
+  {http = {method = "POST", path = "/v1/models/unload/${multi_a}"}, retry_409 = 10, expect = [{status = 200}]},
+  {http = {method = "GET", path = "/api/ps"}, expect = [{status = 200}, {json = "body.models.*.name", not_contains = "${multi_a}"}]},
+  {connect = "/realtime?model=${multi_a}", expect = [{json = "accepted", eq = true}]},
+  {recv = {until = ["session.created"]}, within = 60, expect = [{json = "last_type", eq = "session.created"}]},
+  {send = {type = "session.update", session = {type = "realtime", output_modalities = ["text"], instructions = "Reply briefly."}}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["session.updated", "error"]}, within = 60, expect = [{json = "last_type", eq = "session.updated"}]},
+  {send = {type = "conversation.item.create", item = {type = "message", role = "user", content = [{type = "input_text", text = "Say hi."}]}}, expect = [{json = "sent", eq = true}]},
+  {send = {type = "response.create"}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["response.done", "error"]}, within = 180, expect = [{json = "last_type", eq = "response.done"}]},
+  {close = true, expect = [{json = "closed", eq = true}]},
+  {http = {method = "GET", path = "/api/ps"}, expect = [{status = 200}, {json = "body.models.*.name", contains = "${multi_a}"}]},
+]

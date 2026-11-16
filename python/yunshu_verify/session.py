@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import tempfile
 import time
 import uuid
@@ -94,6 +95,32 @@ def group_by_env(cells: list[Cell]) -> dict[tuple, list[Cell]]:
     return groups
 
 
+# A cell that needs a server with several registered models (the model manager: load, unload, copy, lazy load) names the extra
+# catalog models in this reserved ``env`` key (comma separated ids). It is not a setting: the session strips it, links the
+# primary and the extra checkpoints into one throwaway directory and serves it with ``--models-dir``.
+MULTI_KEY = "VERIFY_MODELS"
+
+
+def split_multi(env: tuple) -> tuple[dict, list[str]]:
+    """(env without the reserved key, the extra catalog model ids it named)."""
+    d = dict(env)
+    extra = [m for m in d.pop(MULTI_KEY, "").split(",") if m]
+    return d, extra
+
+
+def build_models_dir(entry: dict, extra: list[str], dirs: list[Path], root: Path) -> tuple[Path, dict[str, Path]]:
+    """A directory of symlinks to the primary and the extra checkpoints (by checkpoint directory name); returns it and name -> path."""
+    root.mkdir(parents=True, exist_ok=True)
+    links: dict[str, Path] = {}
+    for e in [entry, *(catalog_entry(m) for m in extra if m != entry["id"])]:
+        target = resolve_model_dir(e, dirs)
+        link = root / target.name
+        if not link.exists():
+            link.symlink_to(target, target_is_directory=True)
+        links[target.name] = target
+    return root, links
+
+
 def cfg_hash(env: tuple) -> str:
     return hashlib.sha256(repr(env).encode()).hexdigest()[:10]
 
@@ -138,15 +165,30 @@ def run_model(
             "reloads": 0,
         }
         emit({**base, "status": "running"})
-        srv = None
+        srv = multi_root = None
         try:
+            plain_env, extra = split_multi(env)
+            dirs = model_dirs(models_dir)
+            primary = resolve_model_dir(entry, dirs)
+            links = None
+            if extra:
+                multi_root = Path(tempfile.mkdtemp(prefix="verify-models-", dir=log_root or None))
+                multi_root, links = build_models_dir(entry, extra, dirs, multi_root)
             srv = Server(
-                resolve_model_dir(entry, model_dirs(models_dir)),
-                SESSION_ENV | dict(env),
+                primary,
+                SESSION_ENV | plain_env,
                 (log_root or Path(tempfile.gettempdir()))
                 / f"{sid.replace('/', '_')}.log",
+                **({"models_dir": multi_root} if multi_root else {}),
             )
             load_s = srv.wait_ready()
+            multi_vars: dict = {}
+            if links is not None:
+                ids = [m["id"] for m in srv.client().get("/v1/models", headers={"Authorization": f"Bearer {srv.token}"} if srv.token else {}).json()["data"]]
+                pick = lambda n: next((i for i in ids if i == n or i.endswith("/" + n)), n)  # noqa: E731
+                multi_vars = {"multi_models": ",".join(ids), "multi_a": pick(primary.name),
+                              "multi_b": pick(next((n for n in links if n != primary.name), "")),
+                              "multi_b_path": str(next((p for n, p in links.items() if n != primary.name), ""))}
             emit({**base, "status": "running", "load_s": round(load_s, 2)})
             ctx = Ctx(
                 client=srv.client(),
@@ -158,6 +200,7 @@ def run_model(
                     "server_log": str(srv.log),
                     "model_dir": str(srv.model_dir),
                     **({"auth_token": srv.token} if srv.token else {}),
+                    **multi_vars,
                 },
             )
             statuses += runner.execute(
@@ -185,6 +228,8 @@ def run_model(
         finally:
             if srv is not None:
                 srv.stop()
+            if multi_root is not None:
+                shutil.rmtree(multi_root, ignore_errors=True)
     return statuses
 
 

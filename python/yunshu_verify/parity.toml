@@ -640,9 +640,10 @@ gap = "the engine-kind branch (cache tiers and tier clear only on the VLM runner
 legacy = "route_checks.console_events"
 reason = "needs a bounded SSE reader that stops after N named events (event: lines) of the endless /v1/yunshu/events stream"
 
-[[later]]
+[[map]]
 legacy = "route_checks.console_fit"
-reason = "needs a multi-model server session (a model manager with registered models); a single-engine server answers 400"
+cells = ["console_fit_multi"]
+note = "fit verdict and positive needed/weights bytes on a registered model (passed on m3, multi-model session)"
 
 [[partial]]
 legacy = "route_checks.console_prepare"
@@ -653,10 +654,10 @@ gap = "the POST on an already prepared model (idempotent prepared = true, storag
 legacy = "route_checks.console_registration_cancel"
 reason = "needs a multi-model server, a real local checkpoint path to register, a concurrent load cancelled mid-flight and an HF snapshot registration"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.console_reload"
-cells = ["console_reload_refused_without_token"]
-gap = "the 401 without a token is covered (auth-token server); the reload of a loaded model (200, was_loaded), the 404 for an unknown model id and the chat after reload need a multi-model server session"
+cells = ["console_reload_multi", "console_reload_refused_without_token"]
+note = "401 without a token, reload of an unloaded then a loaded model (was_loaded), chat after reload, unknown id 404 (passed on m3, multi-model session with a token)"
 
 [[map]]
 legacy = "route_checks.evals"
@@ -673,18 +674,20 @@ legacy = "route_checks.models_admin_denied"
 cells = ["load_refused_without_model_manager", "models_load_admin_token"]
 note = "401 without a token in the OpenAI error shape, and the bearer request's single-engine 400 naming the model manager (models_load_admin_token, on a server started with YUNSHU_AUTH_TOKEN); the auth-off 400 (load_refused_without_model_manager)"
 
-[[later]]
+[[map]]
 legacy = "route_checks.models_multi"
-reason = "needs a multi-model server session (two registered models, load, unload, auto reload on chat)"
+cells = ["models_multi_load_unload"]
+note = "two registered models (--models-dir session): list, load, chat, unload, second unload refused, unknown 404, empty 400, chat after unload (auto reload); passed on qwen3.5-0.8b with qwen2.5-3b on m3"
 
 [[map]]
 legacy = "route_checks.ollama_generate"
 cells = ["ollama_wire", "ollama_chat_generate_counts_and_ndjson"]
 note = "chat and generate non-streamed with done, message, response, prompt_eval_count, and the NDJSON stream (every line has response, the last has done)"
 
-[[later]]
+[[map]]
 legacy = "route_checks.ollama_management"
-reason = "needs a multi-model server session (pull of an existing model, copy, create, delete, tagged alias, chat on the copy)"
+cells = ["ollama_management_multi"]
+note = "pull of an existing model, copy, show, create, tagged :latest chat, chat on the copy, delete both, unknown delete 404, tags (passed on m3, multi-model session)"
 
 [[map]]
 legacy = "route_checks.ollama_unsupported"
@@ -724,9 +727,10 @@ legacy = "route_checks.realtime_client_secrets"
 cells = ["protocol_endpoints_without_a_model", "sdk_openai_realtime_secrets"]
 gap = "a websocket client: the ephemeral secret opening /v1/realtime (session.created id and instructions, one text turn) and an unknown ek_ secret refused (also needs an auth-token server)"
 
-[[later]]
+[[map]]
 legacy = "route_checks.realtime_lazy_load"
-reason = "the ws_case executor exists; still needs a multi-model server session (unload, then a realtime socket lazy-loads the model; not written)"
+cells = ["realtime_lazy_load_multi"]
+note = "load, unload, /api/ps lacks the model, a realtime socket (/v1/realtime and /realtime) lazy-loads it and finishes a text turn, /api/ps lists it (passed on m3; ws_case http step)"
 
 [[partial]]
 legacy = "route_checks.embeddings"
