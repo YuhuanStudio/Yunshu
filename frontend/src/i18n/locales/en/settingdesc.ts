@@ -200,6 +200,8 @@ const settingdesc = {
     "Text models: lossless n-gram speculation on greedy requests by default (per-request `spec_decode` also enables it). Wins on repetitive output.",
   YUNSHU_SPEC_PROPOSER:
     "Text models: speculative proposer family for n-gram speculation.",
+  YUNSHU_GENERIC_HEAD:
+    "Round-driver generic layer: the draft head the served checkpoint ships (DeepSeek-V4-Flash DSpark). `off` (default) does not load it; `request` drafts for requests with spec_decode; `default` also drafts for every greedy row.",
   YUNSHU_GEMMA4_ASSISTANT:
     "Text Gemma-4 models: assistant drafter directory (KV-shared speculative drafter).",
   YUNSHU_SDPA_CHUNK:
