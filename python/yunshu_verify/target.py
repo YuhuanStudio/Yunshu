@@ -133,14 +133,18 @@ class Server:
         self._lost: set[int] = (
             set()
         )  # ports another server bound between our probe and our bind
-        self._argv, self._env = argv, env
+        self._argv = argv
+        # a cell's ``env`` keys that are not YUNSHU_* settings (HF_HUB_OFFLINE=0 for a cell that reaches the real hub) go to the
+        # server process environment, not to ``--set``
+        self._env = {k: v for k, v in env.items() if k.startswith("YUNSHU_")}
+        proc_env = {**{k: str(v) for k, v in env.items() if not k.startswith("YUNSHU_")}, **(proc_env or {})}
         self._home = tempfile.mkdtemp(prefix="verify-server-")
         self._proc_env = {
             k: v
             for k, v in os.environ.items()
             if not k.startswith(("ANTHROPIC_", "OPENAI_", "CLAUDE", "CODEX", "YUNSHU_"))
         }
-        self._proc_env.update(HOME=self._home, NO_PROXY="127.0.0.1", HF_HUB_OFFLINE="1", **(proc_env or {}))
+        self._proc_env.update({"HOME": self._home, "NO_PROXY": "127.0.0.1", "HF_HUB_OFFLINE": "1", **proc_env})
         if argv is None:
             # one tree only: the server imports exactly the tree this runner was started from, and fails closed otherwise
             root = Path(tree) if tree else REPO_ROOT

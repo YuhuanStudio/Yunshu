@@ -46,3 +46,11 @@ def test_a_later_complete_dir_wins_over_an_earlier_streamed_copy(tmp_path):
     _ckpt(tmp_path / "s" / "M", size=10, total=100)
     _ckpt(tmp_path / "full" / "M")
     assert resolve_model_dir(ENTRY, [tmp_path / "s", tmp_path / "full"]) == tmp_path / "full" / "M"
+
+
+def test_a_cells_non_setting_env_goes_to_the_process_not_to_set(tmp_path):
+    from yunshu_verify.target import Server
+
+    srv = Server(tmp_path, {"YUNSHU_X": "1", "HF_HUB_OFFLINE": "0"}, tmp_path / "s.log")
+    assert "YUNSHU_X=1" in srv._command() and not any("HF_HUB" in a for a in srv._command())
+    assert srv._proc_env["HF_HUB_OFFLINE"] == "0"

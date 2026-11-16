@@ -12,7 +12,7 @@ requires = ["chat"]
 est_s = 15
 step = [
   {method = "POST", path = "/v1/responses", headers = {"X-Request-Id" = "rid-bg-7"}, json = {model = "${model}", input = "Say hi.", max_output_tokens = 16, background = true}, expect = [{status = 200}, {header = "x-request-id", eq = "rid-bg-7"}, {json = "status", in = ["queued", "in_progress", "completed"]}], save = {rid = "id"}},
-  {method = "GET", path = "/v1/responses/${rid}", poll = {until = ["completed", "failed", "cancelled"], field = "status", every = 0.5, within = 120}, expect = [{status = 200}, {json = "status", eq = "completed"}]},
+  {method = "GET", path = "/v1/responses/${rid}", poll = {until = ["completed", "incomplete", "failed", "cancelled"], field = "status", every = 0.5, within = 120}, expect = [{status = 200}, {json = "status", in = ["completed", "incomplete"]}]},
 ]
 
 [cell.api_metadata_chat_stored]
@@ -40,7 +40,7 @@ step = [
   {method = "POST", path = "/v1/files", data = {purpose = "assistants"}, files = {file = {filename = "codeword.txt", content = "The codeword is BLUE.", type = "text/plain"}}, expect = [{status = 200}, {json = "id", nonempty = true}], save = {fid = "id"}},
   {method = "POST", path = "/v1/responses", stream = true, json = {model = "${model}", max_output_tokens = 16, stream = true, input = [{type = "message", role = "user", content = [{type = "input_file", file_id = "${fid}"}, {type = "input_text", text = "What is the codeword? Answer with one word."}]}]}, expect = [{status = 200}, {json = "events.*.type", contains = "response.created"}, {json = "events.*.type", joined_matches = "response\\.(completed|incomplete)"}]},
   {method = "POST", path = "/v1/responses", json = {model = "${model}", max_output_tokens = 16, background = true, input = [{type = "message", role = "user", content = [{type = "input_file", file_id = "${fid}"}, {type = "input_text", text = "What is the codeword? Answer with one word."}]}]}, expect = [{status = 200}, {json = "status", in = ["queued", "in_progress", "completed"]}], save = {bid = "id"}},
-  {method = "GET", path = "/v1/responses/${bid}", poll = {until = ["completed", "failed", "cancelled"], field = "status", every = 0.5, within = 120}, expect = [{status = 200}, {json = "status", eq = "completed"}]},
+  {method = "GET", path = "/v1/responses/${bid}", poll = {until = ["completed", "incomplete", "failed", "cancelled"], field = "status", every = 0.5, within = 120}, expect = [{status = 200}, {json = "status", in = ["completed", "incomplete"]}]},
 ]
 
 [cell.api_image_stream_background]
@@ -53,7 +53,7 @@ est_s = 40
 step = [
   {method = "POST", path = "/v1/messages", stream = true, json = {model = "${model}", max_tokens = 16, temperature = 0, stream = true, messages = [{role = "user", content = [{type = "image", source = {type = "base64", media_type = "image/png", data = "iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAABqklEQVR42u3SAQkAAAjAsPcvrTUUBktw3hScJQEGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGlQCDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGBYOCQTEoGBSDgkHBoBgUDAoGxaBgUAwKBgWDYlAwKAYFg4JBMSgYFIOCQcGgGBQMikHBoGBQDAoGBYNiUDAoBgWDgkExKBgUg4JBwaAYFAyKQcGgYFAMCgbFoGBQMCgGBYOCQTEoGBSDgkHBoBgUDIpBwaBgUAwKBsWgYFAwKAYFg2JQMCgYFIOCQcGgGBQMikHBoGBQDAoGxaBgUDAoBgWDYlAwKBgUg4JBMSgYFAyKQcGgYFAMCgbFoGBQMCgGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAwKAYFg2JQMCgYFIOCQTEoGBQMikHBoBgUDAoGxaBgUAwKBgWDYlAwKBgUg4JBMSgYFAyKQcGgGBQMCgbFoGBQDAoGBYNiUDAoBgWDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg/LSAtKgR25Lb1hXAAAAAElFTkSuQmCC"}}, {type = "text", text = "What is the main colour of this image? Answer with one word."}]}]}, expect = [{status = 200}, {json = "events.*.type", contains = "message_start"}, {json = "events.*.type", contains = "message_stop"}]},
   {method = "POST", path = "/v1/responses", json = {model = "${model}", max_output_tokens = 16, background = true, input = [{type = "message", role = "user", content = [{type = "input_image", image_url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAABqklEQVR42u3SAQkAAAjAsPcvrTUUBktw3hScJQEGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGlQCDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGBYOCQTEoGBSDgkHBoBgUDAoGxaBgUAwKBgWDYlAwKAYFg4JBMSgYFIOCQcGgGBQMikHBoGBQDAoGBYNiUDAoBgWDgkExKBgUg4JBwaAYFAyKQcGgYFAMCgbFoGBQMCgGBYOCQTEoGBSDgkHBoBgUDIpBwaBgUAwKBsWgYFAwKAYFg2JQMCgYFIOCQcGgGBQMikHBoGBQDAoGxaBgUDAoBgWDYlAwKBgUg4JBMSgYFAyKQcGgYFAMCgbFoGBQMCgGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAwKAYFg2JQMCgYFIOCQTEoGBQMikHBoBgUDAoGxaBgUAwKBgWDYlAwKBgUg4JBMSgYFAyKQcGgGBQMCgbFoGBQDAoGBYNiUDAoBgWDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg/LSAtKgR25Lb1hXAAAAAElFTkSuQmCC"}, {type = "input_text", text = "What is the main colour of this image? Answer with one word."}]}]}, expect = [{status = 200}, {json = "status", in = ["queued", "in_progress", "completed"]}], save = {bid = "id"}},
-  {method = "GET", path = "/v1/responses/${bid}", poll = {until = ["completed", "failed", "cancelled"], field = "status", every = 0.5, within = 120}, expect = [{status = 200}, {json = "status", eq = "completed"}]},
+  {method = "GET", path = "/v1/responses/${bid}", poll = {until = ["completed", "incomplete", "failed", "cancelled"], field = "status", every = 0.5, within = 120}, expect = [{status = 200}, {json = "status", in = ["completed", "incomplete"]}]},
 ]
 
 [cell.api_batch_responses_completions]

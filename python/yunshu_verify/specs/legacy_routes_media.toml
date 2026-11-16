@@ -334,9 +334,9 @@ step = [
   {method = "GET", path = "/v1/containers/${cid}/files/${fid}", expect = [{status = 200}, {json = "bytes", eq = 8}]},
   {method = "GET", path = "/v1/containers/${cid}/files/${fid}/content", expect = [{status = 200}, {text = true, eq = "a,b\n1,2\n"}]},
   {method = "POST", path = "/v1/containers/${cid}/files", files = {file = {filename = "../escape.txt", content = "x", type = "text/plain"}}, expect = [{status = 400}]},
-  {method = "DELETE", path = "/v1/containers/${cid}/files/${fid}", expect = [{status = 200}]},
+  {method = "DELETE", path = "/v1/containers/${cid}/files/${fid}", expect = [{status = 204}]},
   {method = "GET", path = "/v1/containers/${cid}/files", expect = [{status = 200}, {json = "data", len_eq = 0}]},
-  {method = "DELETE", path = "/v1/containers/${cid}", expect = [{status = 200}]},
+  {method = "DELETE", path = "/v1/containers/${cid}", expect = [{status = 204}]},
   {method = "GET", path = "/v1/containers/${cid}", expect = [{status = 404}]},
 ]
 

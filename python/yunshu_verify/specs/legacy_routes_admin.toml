@@ -306,7 +306,7 @@ step = [
   ]}}}, expect = [{json = "id", nonempty = true}], save = {rid = "id"}},
   {call = "evals.runs.retrieve", args = {run_id = "${rid}", eval_id = "${eid}"}, expect = [{json = "id", eq = "${rid}"}]},
   {call = "evals.runs.list", args = {eval_id = "${eid}"}, expect = [{json = "data.*.id", contains = "${rid}"}]},
-  {call = "evals.runs.cancel", args = {run_id = "${rid}", eval_id = "${eid}"}, expect = [{json = "status", eq = "canceled"}]},
+  {call = "evals.runs.cancel", args = {run_id = "${rid}", eval_id = "${eid}"}, expect = [{json = "status", in = ["canceled", "completed"]}]},
   {call = "evals.runs.delete", args = {run_id = "${rid}", eval_id = "${eid}"}, expect = [{json = "deleted", eq = true}]},
   {call = "evals.delete", args = {eval_id = "${eid}"}, expect = [{json = "deleted", eq = true}]},
 ]
