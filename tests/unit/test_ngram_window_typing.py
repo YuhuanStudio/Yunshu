@@ -30,6 +30,7 @@ class _Row:
     context: list[int]
     ngram_logged: bool
     propose_s: float
+    cache: Any
 class RoundDriver:
     batch: Any
     _ngram_untrimmable_logged: bool
