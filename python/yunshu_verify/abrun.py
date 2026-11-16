@@ -1,0 +1,1229 @@
+"""``yunshu-verify ab``: base and candidate commits, one server load per arm per round, paired interleaved rounds, one verdict.
+
+Shape of a run
+--------------
+* Each arm is a checkout (a commit gets a pinned worktree under ``TREES``); the harness always runs from this tool's own tree and
+  only the server's tree differs per arm.
+* One gpuq job is one **round**: the arms' sessions run back to back inside it (base, cand, then cand with speculation off while it
+  is engaged), the order alternating every round, so a round is paired in time. The captures (greedy digests, teacher-forced
+  scores) are deterministic and are taken in round 0 only; every round measures the speed cells. This replaces yv's one job per
+  (arm, rep, cell): one model load per arm per round instead of one per cell.
+* A round whose job was CPU-contended or paused is not a measurement: the timing cells are rerun (at most ``TIMING_RETRIES``
+  times) and, still rejected, the speed stage is INCONCLUSIVE. A job that ended without its ``complete`` record is rerun whole.
+* Initial regressions are confirmed with extra rounds and judged with robust statistics on all rounds (``ab.speed_compare``).
+* Results go to the result store: arm cells as variants ``<arm>.r<round>``, comparison cells as ``ab:<stage>``, a run of tier ``ab``.
+* State (jobs submitted, rounds finished) lives in ``<store>/ab/<label>-<cand key>/state.json`` and the event files beside it, keyed on
+  content (base key, candidate key, model, suite, environments): rerunning the same command re-attaches to a live job and reuses
+  finished rounds.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+import traceback
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import REPO_ROOT, ab, queue, report, runner
+from . import coverage as cov
+from .executors import Ctx, Outcome
+from .session import SESSION_ENV, catalog_entry, model_dirs, resolve_model_dir
+from .store import ResultStore, default_root
+from .target import Server
+
+TREES = Path(os.environ.get("YV_ROOT", "/Volumes/P5Plus/yunshu-build/verify")) / "trees"
+CONFIRM_ENV = "no-confirm"
+DYLD_TRACE = "/Volumes/P5Plus/yunshu-build/metalrt/libmetalrt_trace2.dylib"
+
+
+class InfraError(RuntimeError):
+    """The tool or the queue broke (exit 2), not a verdict about the candidate."""
+
+
+def sha(*parts: object, n: int = 12) -> str:
+    h = hashlib.sha256()
+    for p in parts:
+        h.update(json.dumps(p, sort_keys=True, default=str).encode())
+    return h.hexdigest()[:n]
+
+
+def git(*args: str, cwd: Path | str | None = None) -> str:
+    r = subprocess.run(
+        ["git", *args], cwd=str(cwd or REPO_ROOT), capture_output=True, text=True
+    )
+    if r.returncode != 0:
+        raise InfraError(f"git {' '.join(args)}: {r.stderr.strip()[:300]}")
+    return r.stdout.strip()
+
+
+def store_dir_for(label: str, cand: Arm, results: str | Path | None = None) -> Path:
+    return (
+        (Path(results) if results else default_root())
+        / "ab"
+        / f"{label}-{cand.key[:21]}"
+    )
+
+
+# -- arms (checkouts) --------------------------------------------------------------------------------------------------------
+@dataclass
+class Arm:
+    name: str
+    spec: str
+    commit: str
+    path: Path
+    dirty: str
+
+    @property
+    def key(self) -> str:
+        return self.commit[:12] + (f"-d{self.dirty}" if self.dirty else "")
+
+    def to_json(self) -> dict:
+        return {
+            "name": self.name,
+            "spec": self.spec,
+            "commit": self.commit,
+            "key": self.key,
+            "path": str(self.path),
+            "dirty": bool(self.dirty),
+        }
+
+
+def _dirty_hash(path: Path) -> str:
+    parts: list[object] = [git("diff", "HEAD", cwd=path)]
+    for name in sorted(
+        git("ls-files", "--others", "--exclude-standard", cwd=path).splitlines()
+    ):
+        try:
+            parts.append([name, hashlib.sha256((path / name).read_bytes()).hexdigest()])
+        except OSError:
+            parts.append([name, "unreadable"])
+    return "" if parts == [""] else sha(parts, n=8)
+
+
+def resolve_arm(name: str, spec: str, trees: Path | None = None) -> Arm:
+    """A git ref gets a pinned detached worktree (reused by commit); an existing checkout is used as is, its uncommitted changes
+    hashed into the key so a resume never mixes two states of one tree."""
+    trees = trees or TREES
+    p = Path(spec)
+    if p.is_dir() and (p / ".git").exists():
+        return Arm(
+            name, spec, git("rev-parse", "HEAD", cwd=p), p.resolve(), _dirty_hash(p)
+        )
+    commit = git("rev-parse", "--verify", spec + "^{commit}")
+    path = trees / commit[:12]
+    if not (path / ".git").exists():
+        trees.mkdir(parents=True, exist_ok=True)
+        git("worktree", "add", "--detach", str(path), commit)
+    if git("rev-parse", "HEAD", cwd=path) != commit:
+        raise InfraError(f"{path} is not at {commit[:12]}")
+    return Arm(name, spec, commit, path, _dirty_hash(path))
+
+
+def check_base_ancestor(base: Arm, cand: Arm) -> None:
+    """The base must be an ancestor of the candidate, or the A/B also measures the base's commits the candidate lacks, reversed."""
+    r = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", base.commit, cand.commit],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+    )
+    if r.returncode == 0:
+        return
+    if r.returncode != 1:
+        raise InfraError(f"git merge-base failed: {r.stderr.strip()[:300]}")
+    raise InfraError(
+        f"base {base.commit[:12]} is not an ancestor of cand {cand.commit[:12]}: the base has commit(s) the candidate lacks, and their "
+        "effect would be read as the candidate's. Rebase the candidate, pick the branch point as base, or pass --base-not-ancestor-ok"
+    )
+
+
+_CHECK_SETTINGS = (
+    "import sys\nfrom yunshu_engine import settings\n"
+    "try:\n    warnings = settings.validate(warn=False)\nexcept settings.SettingError as e:\n    print(e); sys.exit(3)\n"
+    "for w in warnings:\n    print(w)\nsys.exit(4 if warnings else 0)\n"
+)
+
+
+def check_settings_env(tree: Path, env: dict) -> None:
+    """Every YUNSHU_* value of a run is parsed by that arm's own settings registry on the CPU before any GPU job."""
+    yenv = {k: v for k, v in env.items() if k.startswith("YUNSHU_")}
+    if not yenv or not (Path(tree) / "python/yunshu_engine/settings.py").is_file():
+        return
+    clean = {k: v for k, v in os.environ.items() if not k.startswith("YUNSHU_")}
+    r = subprocess.run(
+        [sys.executable, "-c", _CHECK_SETTINGS],
+        env={**clean, **yenv, "PYTHONPATH": f"{tree}/python:{tree}"},
+        capture_output=True,
+        text=True,
+        cwd=str(tree),
+    )
+    if r.returncode:
+        raise InfraError(
+            f"settings of {tree.name} reject {sorted(yenv)}: {(r.stdout + r.stderr).strip()[-300:]}"
+        )
+
+
+def parse_kv(items: list | None) -> dict:
+    out = {}
+    for it in items or []:
+        if "=" not in it:
+            raise ValueError(f"expected K=V, got {it!r}")
+        k, v = it.split("=", 1)
+        out[k] = v
+    return out
+
+
+# -- the arm worker (what a gpuq job runs) --------------------------------------------------------------------------------------
+def pick_cells(
+    ids: list[str], traits: frozenset[str], overrides: dict | None = None
+) -> runner.Plan:
+    import dataclasses
+
+    by_id = {c.id: c for c in cov.load_specs()}
+    for cid, params in (overrides or {}).items():  # `--ctx` rewrites a cell's sizes
+        by_id[cid] = dataclasses.replace(
+            by_id[cid], params={**by_id[cid].params, **params}
+        )
+    run, na = [], []
+    for i in ids:
+        if i not in by_id:
+            raise KeyError(f"no cell {i!r}")
+        c = by_id[i]
+        p = runner.select(
+            [c], target="server", traits=traits, tier="ab" if "ab" in c.tiers else None
+        )
+        run += p.run
+        na += p.na
+    return runner.Plan(run, na)
+
+
+def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=Server) -> None:
+    """Every arm session of one round, in the order given; the closing ``complete`` record is the caller's."""
+    entry = catalog_entry(spec["model"])
+    model_dir = Path(spec["model_dir"])
+    traits = frozenset(entry.get("traits", ()))
+    cap_dir = Path(spec["capture_dir"])
+    cap_dir.mkdir(parents=True, exist_ok=True)
+    rnd, run_id = int(spec["round"]), spec["run_id"]
+    modes: dict[str, str | None] = {}
+    for arm in spec["arms"]:
+        name = arm["name"]
+        if arm.get("only_if_cand_spec_on") and modes.get("cand") in (None, "off"):
+            emit(
+                {
+                    "t": "arm",
+                    "arm": name,
+                    "round": rnd,
+                    "skipped": "the candidate's speculation is off or unknown",
+                    "engaged_spec_mode": None,
+                }
+            )
+            continue
+        sid = f"{run_id}/{entry['id']}/{name}.r{rnd}"
+        base = {
+            "t": "session",
+            "session_id": sid,
+            "run_id": run_id,
+            "model": entry["id"],
+            "cfg_hash": ab_hash(arm),
+            "loads": 1,
+            "reloads": 0,
+        }
+        tag = {"arm": name, "round": rnd}
+
+        def out(ev: dict, tag=tag) -> None:
+            emit({**ev, **tag})
+
+        out({**base, "status": "running"})
+        srv = None
+        try:
+            log = Path(spec["log_dir"]) / f"{sid.replace('/', '_')}.log"
+            srv = server_factory(
+                model_dir,
+                SESSION_ENV | dict(arm.get("env") or {}),
+                log,
+                tree=Path(arm["tree"]),
+                proc_env=arm.get("proc_env") or {},
+            )
+            load_s = srv.wait_ready()
+            mode = ab.engaged_spec_mode(srv.log.read_text(errors="replace"))
+            modes[name] = mode
+            out({**base, "status": "running", "load_s": round(load_s, 2)})
+
+            def sink(cell_id: str, data: dict, name=name) -> None:
+                (cap_dir / f"{name}.{cell_id}.json").write_text(
+                    json.dumps(data), encoding="utf-8"
+                )
+
+            ctx = Ctx(
+                client=srv.client(),
+                model=entry,
+                vars={
+                    "model": srv.model_id,
+                    "nonce": uuid.uuid4().hex[:12],
+                    "server_log": str(srv.log),
+                    "model_dir": str(srv.model_dir),
+                },
+                notes={
+                    "ab_sink": sink,
+                    "round_profile_mode": arm.get("round_profile_mode", "gaps"),
+                },
+            )
+            runner.execute(
+                pick_cells(arm["cells"], traits, spec.get("cells")),
+                ctx,
+                out,
+                run_id=run_id,
+                session_id=sid,
+                model=entry["id"],
+                variant=f"{name}.r{rnd}",
+            )
+            out({"t": "arm", "engaged_spec_mode": mode, "load_s": round(load_s, 2)})
+            out({**base, "status": "done", "load_s": round(load_s, 2)})
+        except (
+            Exception
+        ) as exc:  # the arm did not run: its cells are NOT_RUN, the session INFRA
+            cells = pick_cells(arm["cells"], traits, spec.get("cells"))
+            for c in [*cells.run, *(c for c, _ in cells.na)]:
+                for e in runner.cell_events(
+                    run_id,
+                    sid,
+                    entry["id"],
+                    c,
+                    Outcome("NOT_RUN", [f"arm session did not run: {exc}"[:400]]),
+                    0.0,
+                    f"{name}.r{rnd}",
+                ):
+                    out(e)
+            out(
+                {
+                    "t": "arm",
+                    "engaged_spec_mode": None,
+                    "error": f"{type(exc).__name__}: {exc}"[:400],
+                }
+            )
+            out({**base, "status": "INFRA"})
+        finally:
+            if srv is not None:
+                srv.stop()
+
+
+def ab_hash(arm: dict) -> str:
+    return sha(arm.get("env"), arm.get("proc_env"), arm["tree"])[:10]
+
+
+# -- planning ----------------------------------------------------------------------------------------------------------------
+def arm_plan(
+    stages: list[str],
+    rnd: int,
+    *,
+    spec_off: bool,
+    only_cells: list[str] | None = None,
+    capture: bool | None = None,
+) -> list[dict]:
+    """The arms of one round and the cells each runs. Captures (identity, kld, apc) belong to round 0 (``capture``); the speed
+    cells to every round. ``only_cells`` narrows a retry or a confirmation round to those cells."""
+    capture = rnd == 0 if capture is None else capture
+    arms: dict[str, list[str]] = {}
+    for s in stages:
+        st = ab.STAGES[s]
+        if st.get("capture") or s == "apc":
+            if not capture:
+                continue
+        elif not (st.get("timing") or st.get("diagnostic")):
+            continue
+        for a in st["arms"]:
+            if a == "candoff" and not spec_off:
+                continue
+            arms.setdefault(a, []).extend(
+                c for c in st["cells"] if only_cells is None or c in only_cells
+            )
+    arms = {a: cs for a, cs in arms.items() if cs}
+    names = [a for a in ("base", "cand") if a in arms]
+    if rnd % 2 and len(names) == 2:
+        names.reverse()  # alternate the order so a drift of the machine does not always favour one arm
+    names += [a for a in arms if a not in names]
+    out = []
+    for a in names:
+        row = {"name": a, "cells": arms[a]}
+        if a == "candoff":
+            row["only_if_cand_spec_on"] = True
+        out.append(row)
+    return out
+
+
+# -- orchestration -----------------------------------------------------------------------------------------------------------
+def store_dir(label: str, cand: Arm) -> Path:
+    return default_root() / "ab" / f"{label}-{cand.key[:21]}"
+
+
+def read_state(d: Path) -> dict:
+    p = d / "state.json"
+    return json.loads(p.read_text()) if p.exists() else {}
+
+
+def save_state(d: Path, st: dict) -> None:
+    st["updated"] = time.time()
+    tmp = d / "state.json.tmp"
+    tmp.write_text(json.dumps(st, indent=1, sort_keys=True, default=str))
+    os.replace(tmp, d / "state.json")
+
+
+class Runner:
+    """One A/B run: submits the rounds, keeps the state, judges the stages, writes the verdict and the store rows."""
+
+    def __init__(
+        self,
+        a,
+        *,
+        gq=None,
+        log=None,
+        trees: Path | None = None,
+        results: Path | None = None,
+    ):
+        self.a = a
+        self.log = log or (
+            lambda m: print(f"[ab {time.strftime('%H:%M:%S')}] {m}", flush=True)
+        )
+        self.gq = gq or queue.gpuq_client()
+        self.trees, self.results = trees, results
+        self.gpu_s = 0.0
+        self.loads = 0
+        self.jobs: list[str] = []
+        self.next_round = (
+            0  # the next round number for a confirmation (after the planned rounds)
+        )
+        self.rounds_state: dict[
+            int, dict
+        ] = {}  # round -> {"timing": events | None, "capture": events | None, "capture_dir", "reasons": [...]}
+
+    # -- setup
+    def setup(self) -> int | None:
+        a = self.a
+        try:
+            self.suite_name, self.stages = ab.parse_suite(a.suite)
+            self.unported = (
+                ["preflight", "probe", "smoke"]
+                if a.suite in ("quick", "decode", "prefill", "scheduler")
+                else []
+            )
+            self.env, self.cand_env, self.base_env = (
+                parse_kv(a.env),
+                parse_kv(a.cand_env),
+                parse_kv(a.base_env),
+            )
+            self.base = resolve_arm("base", a.base, self.trees)
+            self.cand = resolve_arm("cand", a.cand, self.trees)
+            if not a.base_not_ancestor_ok:
+                check_base_ancestor(self.base, self.cand)
+            for arm, extra in ((self.base, self.base_env), (self.cand, self.cand_env)):
+                check_settings_env(arm.path, {**self.env, **extra})
+            self.entry = catalog_entry(a.model)
+            dirs = model_dirs(a.models_dir)
+            if (
+                a.model.startswith("/")
+                and self.entry.get("dir")
+                and a.model.rstrip("/").endswith(self.entry["dir"])
+            ):
+                dirs = [
+                    Path(a.model.rstrip("/")[: -len(self.entry["dir"])].rstrip("/")),
+                    *dirs,
+                ]
+            self.model_dir = resolve_model_dir(self.entry, dirs)
+        except (ValueError, KeyError, FileNotFoundError, InfraError) as e:
+            print(f"yunshu-verify ab: {e}")
+            return 2
+        self.rounds = int(a.reps or 3)
+        if self.rounds < 2 and any(ab.STAGES[s].get("timing") for s in self.stages):
+            print("yunshu-verify ab: speed needs at least 2 paired rounds (--reps)")
+            return 2
+        self.spec_off = not a.no_spec_off
+        self.tol = float(a.speed_tol if a.speed_tol is not None else ab.TOL_PCT)
+        self.cells = self.cell_table(a.ctx)
+        self.dir = (
+            (self.results or default_root()) / "ab" / f"{a.label}-{self.cand.key[:21]}"
+        )
+        self.dir.mkdir(parents=True, exist_ok=True)
+        fp = sha(
+            self.base.key,
+            self.cand.key,
+            self.env,
+            self.cand_env,
+            self.base_env,
+            self.stages,
+            self.entry["id"],
+            self.rounds,
+            self.spec_off,
+            self.tol,
+            a.ctx,
+        )
+        self.state = read_state(self.dir)
+        if self.state and self.state.get("fingerprint") != fp:
+            print(
+                f"yunshu-verify ab: {self.dir} holds a run with other parameters (base/cand/env/suite/model/reps); use another --label"
+            )
+            return 2
+        self.run_id = self.state.get("run_id") or runner.new_run_id(
+            self.cand.commit, a.label
+        )
+        self.state.update(
+            fingerprint=fp,
+            run_id=self.run_id,
+            label=a.label,
+            base=self.base.to_json(),
+            cand=self.cand.to_json(),
+            suite=self.suite_name,
+            stages=self.stages,
+            model=self.entry["id"],
+            pid=os.getpid(),
+            status="running",
+            started=self.state.get("started", time.time()),
+            rounds_plan=self.rounds,
+        )
+        self.state.setdefault("jobs", {})
+        (self.dir / "verdict.json").unlink(missing_ok=True)
+        save_state(self.dir, self.state)
+        return None
+
+    def cell_table(self, ctx_arg: str | None) -> dict:
+        """The cells by id; ``--ctx`` rewrites the sizes (tokens) of the TTFT cell (about 14.6 tokens per fact)."""
+        import dataclasses
+
+        by_id = {c.id: c for c in cov.load_specs()}
+        if ctx_arg:
+            facts = [max(10, round(int(x) / 14.6)) for x in ctx_arg.split(",")]
+            by_id["ab_speed_ttft"] = dataclasses.replace(
+                by_id["ab_speed_ttft"],
+                params={**by_id["ab_speed_ttft"].params, "facts": facts},
+            )
+        return by_id
+
+    def is_timing(self, cell_id: str) -> bool:
+        return bool(self.cells[cell_id].timing) if cell_id in self.cells else False
+
+    # -- jobs
+    def arm_spec(self, row: dict) -> dict:
+        name = row["name"]
+        tree = self.base if name == "base" else self.cand
+        env = dict(self.env, **(self.base_env if name == "base" else self.cand_env))
+        if name == "candoff":
+            env["YUNSHU_VLM_DRAFT"] = "off"
+        spec = {**row, "tree": str(tree.path), "env": env, "proc_env": {}}
+        if name.startswith(
+            "cand-"
+        ):  # round_profile arms: the Metal trace interposer, gaps or stages
+            spec["proc_env"] = {"DYLD_INSERT_LIBRARIES": DYLD_TRACE}
+            spec["env"] = {
+                **env,
+                "YUNSHU_DEBUG_TREE_PROFILE": "1" if name == "cand-stages" else "0",
+            }
+            spec["round_profile_mode"] = name.split("-", 1)[1]
+            spec["tree"] = str(self.cand.path)
+        return spec
+
+    def submit(self, key: str, arms: list[dict], rnd: int, timing: bool) -> dict:
+        """Submit (or re-attach to) one job; return its final record (events path, complete, contended, paused, gpu seconds)."""
+        d = self.dir
+        rec = self.state["jobs"].get(key, {})
+        if rec.get("final"):
+            return rec
+        events = d / f"{key}.events.jsonl"
+        if not rec.get("job"):
+            events.write_text("")
+            spec = {
+                "run_id": self.run_id,
+                "round": rnd,
+                "model": self.entry["id"],
+                "model_dir": str(self.model_dir),
+                "arms": [self.arm_spec(r) for r in arms],
+                "capture_dir": str(d / "captures" / key),
+                "log_dir": str(d / "logs"),
+            }
+            spec["cells"] = (
+                {
+                    "ab_speed_ttft": {
+                        "facts": self.cells["ab_speed_ttft"].params["facts"]
+                    }
+                }
+                if self.a.ctx
+                else {}
+            )
+            spec_file = d / f"{key}.spec.json"
+            spec_file.write_text(json.dumps(spec, indent=1))
+            (d / "captures" / key).mkdir(parents=True, exist_ok=True)
+            tree = queue.TREE or REPO_ROOT
+            argv = [
+                "env",
+                f"PYTHONPATH={tree / 'python'}:{tree}",
+                sys.executable,
+                "-m",
+                "yunshu_verify",
+                "ab-worker",
+                "--spec",
+                str(spec_file),
+                "--events",
+                str(events),
+            ]
+            est = sum(
+                self.cells[c].est_s for r in arms for c in r["cells"]
+            ) + 300 * len(arms)
+            jid = self.gq.submit(
+                f"ab-{self.a.label[:30]}-{key}",
+                argv,
+                timeout_min=min(240.0, max(10.0, est * 1.5 / 60)),
+                mem_gb=queue.mem_gb(self.entry, self.a.models_dir),
+                stall_min=queue.STALL_MIN,
+                priority=self.a.priority,
+                quiet=timing,
+                out=events,
+                expect_complete=True,
+                cwd=tree,
+            )
+            rec = {
+                "job": jid,
+                "events": str(events),
+                "timing": timing,
+                "arms": [r["name"] for r in arms],
+                "capture_dir": str(d / "captures" / key),
+            }
+            self.state["jobs"][key] = rec
+            save_state(d, self.state)
+            self.log(f"submitted {key} -> {jid} ({', '.join(rec['arms'])})")
+        else:
+            self.log(f"{key}: re-attached to {rec['job']}")
+        j = self.gq.wait(rec["job"])
+        evs = queue.read_events(Path(rec["events"]))
+        rec = {
+            **rec,
+            "final": True,
+            "complete": queue.complete(evs),
+            "contended": bool(j.contended),
+            "paused": bool(j.d.get("pauses") or j.d.get("paused")),
+            "state": j.state,
+            "rc": j.rc,
+            "gpu_s": queue.job_gpu_s(j.d),
+            "job": j.id,
+        }
+        if not rec["complete"]:
+            rec["tail"] = self.gq.log_tail(j.id, 6)
+        self.state["jobs"][key] = rec
+        save_state(d, self.state)
+        return rec
+
+    def over_budget(self) -> bool:
+        return bool(self.a.budget_min) and self.gpu_s / 60 > float(self.a.budget_min)
+
+    def run_round(self, rnd: int, arms: list[dict], tag: str = "a") -> None:
+        """One round with its retries. A round whose job was contended or paused is not a timing measurement: the timing cells are
+        rerun (arms narrowed to them); a deterministic capture of any complete attempt stays. An incomplete job is rerun whole."""
+        st = self.rounds_state.setdefault(
+            rnd, {"timing": None, "capture": None, "capture_dir": None, "reasons": []}
+        )
+        timing = any(self.is_timing(c) for r in arms for c in r["cells"])
+        for attempt in range(1, 2 + ab.TIMING_RETRIES):
+            if self.over_budget():
+                st["reasons"].append(
+                    "the GPU budget (--budget-min) was used up before this round finished"
+                )
+                return
+            key = f"{tag}{rnd}.a{attempt}"
+            fresh = not self.state["jobs"].get(key, {}).get("final")
+            rec = self.submit(key, arms, rnd, timing)
+            if fresh:
+                self.gpu_s += rec["gpu_s"]
+            self.jobs.append(rec["job"])
+            evs = queue.read_events(Path(rec["events"]))
+            self.loads += sum(
+                1
+                for e in evs
+                if e["t"] == "session"
+                and e.get("status") == "running"
+                and e.get("load_s")
+            )
+            if not rec["complete"]:
+                st["reasons"].append(
+                    f"job {rec['job']} ended {rec['state']} rc={rec['rc']} without a complete record: {rec.get('tail', '')[-200:]}"
+                )
+                continue
+            if st["capture"] is None and any(
+                not self.is_timing(e["cell_id"]) for e in evs if e["t"] == "cell"
+            ):
+                st["capture"], st["capture_dir"] = evs, rec["capture_dir"]
+            if timing and (rec["contended"] or rec["paused"]):
+                st["reasons"].append(
+                    f"job {rec['job']} was {'paused' if rec['paused'] else 'CPU-contended'}: timing not trusted"
+                )
+                arms = [
+                    {**r, "cells": [c for c in r["cells"] if self.is_timing(c)]}
+                    for r in arms
+                ]
+                arms = [r for r in arms if r["cells"] and r["name"] != "candoff"]
+                if not arms:
+                    return
+                continue
+            st["timing"] = evs
+            if st["capture"] is None:
+                st["capture"], st["capture_dir"] = evs, rec["capture_dir"]
+            return
+
+    # -- the run
+    def run(self) -> int:
+        rc = self.setup()
+        if rc is not None:
+            return rc
+        started = time.time()
+        infra, stages = "", []
+        self.log(
+            f"run {self.run_id}; base {self.base.key} cand {self.cand.key}; suite {self.suite_name} {self.stages}; {self.rounds} rounds; dir {self.dir}"
+        )
+        try:
+            stages = self.execute()
+        except InfraError as e:
+            infra = str(e)
+        except Exception as e:  # noqa: BLE001 - the tool's own bug is an infra error, never a pass
+            infra = f"{type(e).__name__}: {e}\n{traceback.format_exc()[-800:]}"
+        verdict, code = ab.overall(stages, self.stages, infra)
+        v = {
+            "label": self.a.label,
+            "overall": verdict,
+            "exit_code": code,
+            "base": self.base.to_json(),
+            "cand": self.cand.to_json(),
+            "model": self.entry["id"],
+            "suite": self.suite_name,
+            "env": self.env,
+            "cand_env": self.cand_env,
+            "base_env": self.base_env,
+            "infra_error": infra,
+            "stages": stages,
+            "unported": self.unported,
+            "gpu_minutes": round(self.gpu_s / 60, 2),
+            "loads": self.loads,
+            "jobs": self.jobs,
+            "rounds": sum(
+                1 for r in self.rounds_state.values() if r["timing"] is not None
+            ),
+            "run_id": self.run_id,
+            "started": started,
+            "ended": time.time(),
+        }
+        (self.dir / "verdict.json").write_text(
+            json.dumps(v, indent=1, sort_keys=True, default=str)
+        )
+        (self.dir / "verdict.md").write_text(ab.render_md(v))
+        self.ingest(v, started)
+        self.state.update(status="finished", overall=verdict, exit_code=code)
+        save_state(self.dir, self.state)
+        self.log(f"verdict {verdict} (exit {code}): {self.dir / 'verdict.md'}")
+        return code
+
+    def execute(self) -> list[dict]:
+        diag = [s for s in self.stages if ab.STAGES[s].get("diagnostic")]
+        main = [s for s in self.stages if s not in diag]
+        timing_cells = {
+            c for s in main if ab.STAGES[s].get("timing") for c in ab.STAGES[s]["cells"]
+        }
+        n_rounds = self.rounds if timing_cells else 1
+        for rnd in range(n_rounds):
+            arms = arm_plan(main, rnd, spec_off=self.spec_off)
+            if arms:
+                self.run_round(rnd, arms)
+            if (
+                rnd == 0
+                and self.rounds_state.get(0, {}).get("capture") is None
+                and capture_stages(main)
+            ):
+                break  # no capture evidence at all: the later rounds cannot rescue the comparison
+        for s in diag:
+            self.diagnostic(s)
+        self.next_round = max(self.next_round, n_rounds)
+        return [getattr(self, "stage_" + s)() for s in self.stages]
+
+    # -- stages
+    def events(
+        self,
+        kind: str,
+        *,
+        timing: bool,
+        arm: str | None = None,
+        cell: str | None = None,
+        rounds=None,
+    ) -> list[dict]:
+        out = []
+        for rnd, st in sorted(self.rounds_state.items()):
+            if rounds is not None and rnd not in rounds:
+                continue
+            for e in (st["timing"] if timing else st["capture"]) or []:
+                if (
+                    e["t"] != kind
+                    or (arm and e.get("arm") != arm)
+                    or (cell and e.get("cell_id") != cell)
+                ):
+                    continue
+                if (
+                    kind in ("cell", "metric")
+                    and self.is_timing(e["cell_id"]) != timing
+                ):
+                    continue
+                out.append(e)
+        return out
+
+    def hard(
+        self, cells: list[str], arms: tuple[str, ...], *, timing: bool
+    ) -> tuple[list[str], list[str]]:
+        """(failures, infra problems) of the stage's cells: a FAIL fails, an INFRA / NOT_RUN / missing cell is the tool's problem."""
+        fail, infra = [], []
+        for c in cells:
+            for arm in arms:
+                evs = [
+                    e
+                    for e in self.events("cell", timing=timing, arm=arm, cell=c)
+                    if e["variant"].startswith(arm + ".")
+                ]
+                if not evs:
+                    infra.append(f"{c} has no result in the {arm} arm")
+                for e in evs:
+                    if e["status"] == "FAIL":
+                        fail.append(
+                            f"{arm} {c}: {'; '.join(e.get('reasons') or [])[:300]}"
+                        )
+                    elif e["status"] in ("INFRA", "NOT_RUN"):
+                        infra.append(
+                            f"{arm} {c}: {e['status']} {'; '.join(e.get('reasons') or [])[:200]}"
+                        )
+        return fail, infra
+
+    def capture(self, arm: str, cell: str) -> dict | None:
+        cd = self.rounds_state.get(0, {}).get("capture_dir")
+        p = Path(cd) / f"{arm}.{cell}.json" if cd else None
+        return json.loads(p.read_text()) if p and p.exists() else None
+
+    def arm_mode(self, arm: str) -> tuple[bool, str | None]:
+        evs = [
+            e
+            for e in (self.rounds_state.get(0, {}).get("capture") or [])
+            if e["t"] == "arm" and e.get("arm") == arm
+        ]
+        return (
+            bool(evs) and not evs[-1].get("skipped") and not evs[-1].get("error")
+        ), (evs[-1].get("engaged_spec_mode") if evs else None)
+
+    def stage_result(
+        self,
+        name: str,
+        fail: list[str],
+        infra: list[str],
+        numbers: dict,
+        inconclusive: list[str] | None = None,
+    ) -> dict:
+        if fail:
+            status, reasons = "FAIL", fail
+        elif infra:
+            status, reasons = "INFRA", infra
+        elif inconclusive:
+            status, reasons = "INCONCLUSIVE", inconclusive
+        else:
+            status, reasons = "PASS", []
+        return {"name": name, "status": status, "reasons": reasons, "numbers": numbers}
+
+    def stage_identity(self) -> dict:
+        cell = "ab_identity"
+        fail, infra = self.hard([cell], ("base", "cand"), timing=False)
+        nums: dict = {}
+        if fail or infra:
+            return self.stage_result("identity", fail, infra, nums)
+        b, c = self.capture("base", cell), self.capture("cand", cell)
+        if b is None or c is None:
+            return self.stage_result(
+                "identity", [], ["the base or candidate capture file is missing"], nums
+            )
+        _, bm = self.arm_mode("base")
+        _, cm = self.arm_mode("cand")
+        nums["engaged_spec_mode"] = {"base": bm, "cand": cm}
+        if bm != cm:
+            fail.append(
+                f"base engaged {bm!r} but cand engaged {cm!r}: a deliberate change of speculative mode is not supported by `ab` yet (yv --spec-mode-change-ok)"
+            )
+        cmp_ = ab.compare_digests(b, c, strict=False)
+        nums["base_vs_cand"] = {
+            "compared": cmp_["compared"],
+            "mismatches": cmp_["mismatches"],
+            "max_abs_dlp": cmp_["max_abs_dlp"],
+            "drift": len(cmp_["drift"]),
+        }
+        if not cmp_["ok"]:
+            fail.append(f"base != cand: {cmp_['mismatches'][:3]}")
+        if self.spec_off and cm not in (None, "off"):
+            ok, om = self.arm_mode("candoff")
+            f2, i2 = self.hard([cell], ("candoff",), timing=False)
+            off = self.capture("candoff", cell)
+            if f2 or i2 or off is None or not ok:
+                infra.append(
+                    f"the spec-off arm did not run ({'; '.join(f2 + i2) or 'no capture'})"
+                )
+            else:
+                if om != "off":
+                    fail.append(f"the spec-off arm engaged {om!r}, expected 'off'")
+                c2 = ab.compare_digests(
+                    off, c, strict=True, a_name="spec_off", b_name="cand"
+                )
+                nums["spec_on_vs_off"] = {
+                    "compared": c2["compared"],
+                    "mismatches": c2["mismatches"],
+                    "max_abs_dlp": c2["max_abs_dlp"],
+                }
+                if not c2["ok"]:
+                    fail.append(f"spec on != spec off: {c2['mismatches'][:3]}")
+        elif self.spec_off:
+            nums["spec_on_vs_off"] = (
+                f"not applicable: the candidate engaged {cm!r} (no speculation to turn off)"
+            )
+        return self.stage_result("identity", fail, infra, nums)
+
+    def stage_apc(self) -> dict:
+        cell = "apc_hit_equals_cold"
+        fail, infra = self.hard([cell], ("cand",), timing=False)
+        evs = self.events("cell", timing=False, arm="cand", cell=cell)
+        nums = {
+            "hits": (
+                (evs[-1].get("probes_json") or {}).get("cached_tokens") if evs else None
+            )
+        }
+        inc = [
+            f"cand {cell}: {'; '.join(e.get('reasons') or [])[:300]}"
+            for e in evs
+            if e["status"] == "INCONCLUSIVE"
+        ]
+        return self.stage_result("apc", fail, infra, nums, inc)
+
+    def stage_kld(self) -> dict:
+        cell = "ab_kld"
+        fail, infra = self.hard([cell], ("base", "cand"), timing=False)
+        if fail or infra:
+            return self.stage_result("kld", fail, infra, {})
+        b, c = self.capture("base", cell), self.capture("cand", cell)
+        if b is None or c is None:
+            return self.stage_result(
+                "kld", [], ["the base or candidate score capture is missing"], {}
+            )
+        bad, metrics = ab.compare_logprobs(b, c, self.cells[cell].params)
+        wins = {}
+        for m in metrics:
+            w, _, what = (
+                m["name"].rpartition("_mean_")
+                if "_mean_" in m["name"]
+                else (m["name"].rsplit("_top1", 1)[0], "", "top1")
+            )
+            wins.setdefault(w, {"name": w})[
+                {"kld": "kld", "abs_dlogprob": "dlp"}.get(what, "top1")
+            ] = m["value"]
+        return self.stage_result(
+            "kld",
+            bad,
+            [],
+            {
+                "windows": list(wins.values()),
+                "note": "KL(base || cand); yv's fp32 reference arm is not ported",
+            },
+        )
+
+    def speed_stage(self, name: str) -> dict:
+        cells = list(ab.STAGES[name]["cells"])
+        fail, infra = (
+            self.hard(cells, ("base", "cand"), timing=True)
+            if any(self.rounds_state[r]["timing"] for r in self.rounds_state)
+            else ([], [])
+        )
+        rejected = [r for st in self.rounds_state.values() for r in st["reasons"]]
+        usable = [r for r, st in self.rounds_state.items() if st["timing"] is not None]
+        if fail:
+            return self.stage_result(name, fail, [], {})
+        if len(usable) < 2:
+            return self.stage_result(
+                name,
+                [],
+                infra if not rejected else [],
+                {},
+                rejected or ["fewer than 2 usable rounds"],
+            )
+        metrics = [
+            e for e in self.events("metric", timing=True) if e["cell_id"] in cells
+        ]
+        series = ab.series_of(metrics, cells)
+        init_series = {
+            k: {
+                **v,
+                "base": [
+                    x
+                    for x, r in zip(v["base"], v["rounds"], strict=True)
+                    if r < self.rounds
+                ],
+                "cand": [
+                    x
+                    for x, r in zip(v["cand"], v["rounds"], strict=True)
+                    if r < self.rounds
+                ],
+            }
+            for k, v in series.items()
+        }
+        sp = ab.speed_compare(init_series, self.tol)
+        nums = {"cells": sp["cells"], "rounds": len(usable), "tol_pct": self.tol}
+        conf = None
+        if sp["regressions"] and not sp["missing"] and not self.over_budget():
+            sus = sorted({r["metric"] for r in sp["regressions"]})
+            cell_ids = sorted({series[k]["cell"] for k in sus})
+            first = self.next_round
+            for _ in range(ab.CONFIRM_ROUNDS):
+                rnd, self.next_round = self.next_round, self.next_round + 1
+                arms = arm_plan(
+                    [s for s in self.stages if s == name],
+                    rnd,
+                    spec_off=False,
+                    only_cells=cell_ids,
+                    capture=False,
+                )
+                self.run_round(rnd, arms, tag="c")
+            metrics = [
+                e for e in self.events("metric", timing=True) if e["cell_id"] in cells
+            ]
+            series2 = ab.series_of(metrics, cells)
+            if all(
+                sum(r >= first for r in series2[k]["rounds"]) == ab.CONFIRM_ROUNDS
+                for k in sus
+            ):
+                cf = ab.speed_compare(
+                    {k: series2[k] for k in sus}, self.tol, robust_keys=sus
+                )
+                keep = [r for r in sp["cells"] if r["metric"] not in set(sus)]
+                nums["cells"] = keep + cf["cells"]
+                conf = {
+                    "extra_rounds": ab.CONFIRM_ROUNDS,
+                    "cells": sus,
+                    "initial_regressions": sp["regressions"],
+                    "confirmed_verdict": "regression"
+                    if cf["regressions"]
+                    else "neutral",
+                }
+                nums["confirmation"] = conf
+                sp = {
+                    "regressions": cf["regressions"],
+                    "missing": cf["missing"],
+                    "cells": nums["cells"],
+                }
+                series = {**series, **series2}
+            else:
+                return self.stage_result(
+                    name,
+                    [],
+                    [],
+                    nums,
+                    [
+                        "the confirmation rounds were rejected or incomplete: "
+                        + "; ".join(
+                            r
+                            for st in self.rounds_state.values()
+                            for r in st["reasons"]
+                        )[:400]
+                    ],
+                )
+        fail = [
+            f"{r['metric']}: {r['base_median']} -> {r['cand_median']} ({r['delta_pct']:+.1f}%, limit {r['limit_pct']:.1f}%)"
+            for r in sp["regressions"]
+        ]
+        fail += [f"missing {m}" for m in sp["missing"]]
+        if not sp["cells"]:
+            fail.append("no comparable speed metrics")
+        noisy = ab.noisy_cells(sp["cells"], series) if not fail else []
+        inc = [
+            f"{r['metric']}: noise +-{r['noise_pct']:.1f}% is above the {ab.NOISE_MAX_PCT:.1f}% bound (rounds {r['round_deltas_pct']}); not a verdict, rerun quiet"
+            for r in noisy
+        ]
+        if rejected and not inc:
+            inc = (
+                [r for r in rejected if "timing not trusted" in r][:1]
+                and [
+                    "some rounds were rejected as untrusted timing: "
+                    + "; ".join(rejected)[:300]
+                ]
+                if len(usable) < self.rounds
+                else []
+            )
+        return self.stage_result(name, fail, infra if not fail else [], nums, inc)
+
+    def stage_speed(self) -> dict:
+        return self.speed_stage("speed")
+
+    def stage_speed_long(self) -> dict:
+        return self.speed_stage("speed_long")
+
+    def diagnostic(self, stage: str) -> None:
+        cell = ab.STAGES[stage]["cells"][0]
+        for i, mode in enumerate(("gaps", "stages")):
+            arms = [{"name": f"cand-{mode}", "cells": [cell]}]
+            self.run_round(100 + i, arms, tag="d")
+
+    def stage_round_profile(self) -> dict:
+        cell = "ab_round_profile"
+        fail, infra, nums = [], [], {"diagnostic_only": True, "candidate_only": True}
+        for i in (100, 101):
+            st = self.rounds_state.get(i)
+            evs = [
+                e
+                for e in ((st or {}).get("capture") or [])
+                if e["t"] == "cell" and e["cell_id"] == cell
+            ]
+            if not evs:
+                infra.append(f"{cell} has no result in round {i}")
+            for e in evs:
+                if e["status"] == "FAIL":
+                    fail.append(
+                        f"{e['arm']}: {'; '.join(e.get('reasons') or [])[:300]}"
+                    )
+                elif e["status"] != "PASS":
+                    infra.append(
+                        f"{e['arm']}: {e['status']} {'; '.join(e.get('reasons') or [])[:200]}"
+                    )
+                else:
+                    nums[e["arm"]] = e.get("probes_json")
+        return self.stage_result("round_profile", fail, infra, nums)
+
+    # -- the store
+    def ingest(self, v: dict, started: float) -> None:
+        store = ResultStore(self.results or None)
+        rid = self.run_id
+        extra = {
+            "label": self.a.label,
+            "base_sha": self.base.commit,
+            "suite": self.suite_name,
+        }
+        base_run = runner.run_event(
+            rid,
+            "ab",
+            "m5",
+            started,
+            commit_sha=self.cand.commit,
+            branch=f"ab:{self.a.label}",
+            dirty=int(bool(self.cand.dirty)),
+            **extra,
+        )
+        store.append(rid, base_run)
+        cells, seen = [], set()
+        for _rnd, st in sorted(self.rounds_state.items()):
+            for kind, evs in (("capture", st["capture"]), ("timing", st["timing"])):
+                for e in evs or []:
+                    if e["t"] not in ("cell", "metric", "session"):
+                        continue  # `arm` and `complete` are the worker's own records
+                    if e["t"] in ("cell", "metric") and self.is_timing(
+                        e["cell_id"]
+                    ) != (kind == "timing"):
+                        continue
+                    if id(e) in seen:
+                        continue
+                    seen.add(id(e))
+                    if e["t"] == "metric":
+                        e = {**e, "name": f"{e['name']}.{e['arm']}"}
+                    store.append(rid, e)
+                    if e["t"] == "cell":
+                        cells.append(e)
+        for s in v["stages"]:
+            c = {
+                "t": "cell",
+                "run_id": rid,
+                "cell_id": f"ab:{s['name']}",
+                "session_id": f"{rid}/ab",
+                "model": self.entry["id"],
+                "variant": "base-vs-cand",
+                "status": s["status"]
+                if s["status"] in ("PASS", "FAIL", "INFRA", "INCONCLUSIVE", "NOT_RUN")
+                else "NOT_RUN",
+                "wall_s": 0.0,
+                "probes_json": {
+                    k: x for k, x in (s.get("numbers") or {}).items() if k != "cells"
+                },
+                "reasons": s["reasons"],
+            }
+            store.append(rid, c)
+            cells.append(c)
+            for r in (
+                (s.get("numbers") or {}).get("cells", [])
+                if isinstance(s.get("numbers"), dict)
+                else []
+            ):
+                for suffix, val, unit in (
+                    ("delta_pct", r["delta_pct"], "%"),
+                    ("noise_pct", r["noise_pct"], "%"),
+                ):
+                    store.append(
+                        rid,
+                        {
+                            "t": "metric",
+                            "run_id": rid,
+                            "cell_id": f"ab:{s['name']}",
+                            "name": f"{r['metric'].split('@')[0]}.{suffix}",
+                            "value": val,
+                            "unit": unit,
+                            "n": r["n"],
+                            "noise": r["noise_pct"],
+                            "ctx": int(r["metric"].split("@")[1])
+                            if "@" in r["metric"]
+                            else None,
+                            "kind": "ab",
+                        },
+                    )
+        by_cell: dict[str, list[str]] = {}
+        for c in cells:
+            by_cell.setdefault(c["cell_id"], []).append(c["status"])
+        from . import manifest
+
+        for e in report.coverage_events(
+            rid, cov.evaluate_repo(manifest.build()), by_cell
+        ):
+            store.append(rid, e)
+        for name, val in (("gpu_s", self.gpu_s), ("loads", self.loads)):
+            store.append(
+                rid,
+                {
+                    "t": "metric",
+                    "run_id": rid,
+                    "cell_id": "ab:budget",
+                    "name": name,
+                    "value": round(val, 1),
+                    "unit": "s" if name == "gpu_s" else "n",
+                    "kind": "budget",
+                },
+            )
+        mapped = {
+            "PASS": "PASS",
+            "FAIL": "FAIL",
+            "INFRA_ERROR": "INFRA",
+            "INCONCLUSIVE": "INCONCLUSIVE",
+        }.get(v["overall"], "NOT_RUN")
+        store.append(
+            rid,
+            runner.run_event(
+                rid,
+                "ab",
+                "m5",
+                started,
+                commit_sha=self.cand.commit,
+                branch=f"ab:{self.a.label}",
+                dirty=int(bool(self.cand.dirty)),
+                ended=time.time(),
+                verdict=mapped,
+                gpu_s=round(self.gpu_s, 1),
+                wall_s=round(time.time() - started, 1),
+                **extra,
+            ),
+        )
+        store.close()
+
+
+def capture_stages(stages: list[str]) -> bool:
+    return any(ab.STAGES[s].get("capture") or s == "apc" for s in stages)

@@ -9,9 +9,21 @@ import sys
 import time
 from pathlib import Path
 
-from . import REPO_ROOT, coldab, executors, m3, manifest, queue, report, runner, session
-from .sources.models import load_catalog
+from . import (
+    REPO_ROOT,
+    ab,
+    abrun,
+    coldab,
+    executors,
+    m3,
+    manifest,
+    queue,
+    report,
+    runner,
+    session,
+)
 from . import coverage as cov
+from .sources.models import load_catalog
 from .store import ResultStore
 
 STATUS_ORDER = ("mapped", "excluded", "legacy", "baseline", "unmapped")
@@ -522,6 +534,119 @@ def cmd_cold_ab(a) -> int:
     return 0 if verdict == "PASS" else 1
 
 
+def _ab_dir(spec: str) -> Path:
+    p = Path(spec)
+    if not p.is_dir():
+        p = Path(a_root()) / "ab" / spec
+    if not p.is_dir():
+        raise SystemExit(f"yunshu-verify: no such A/B run: {spec}")
+    return p
+
+
+def a_root() -> Path:
+    from .store import default_root
+
+    return default_root()
+
+
+def cmd_ab(a) -> int:
+    """Base against candidate: paired interleaved rounds, one server load per arm per round, one verdict (docs/guides/VERIFICATION.md)."""
+    import subprocess
+
+    a.suite = a.suite or ("quick" if a.quick else None)
+    if not a.suite:
+        print("yunshu-verify ab: --suite or --quick is required")
+        return 2
+    if a.detach:
+        try:
+            base, cand = abrun.resolve_arm("base", a.base), abrun.resolve_arm("cand", a.cand)
+        except abrun.InfraError as e:
+            print(f"yunshu-verify ab: {e}")
+            return 2
+        rd = abrun.store_dir_for(a.label, cand, a.results)
+        rd.mkdir(parents=True, exist_ok=True)
+        pins = {"--base": base.commit if not Path(a.base).is_dir() else str(base.path), "--cand": cand.commit if not Path(a.cand).is_dir() else str(cand.path)}
+        args, i, argv = [], 0, [x for x in sys.argv[2:] if x != "--detach"] if sys.argv[1:2] == ["ab"] else a.raw_argv
+        while i < len(argv):
+            flag = argv[i].split("=", 1)[0]
+            if flag in pins:
+                args.append(f"{flag}={pins[flag]}")
+                i += 1 if "=" in argv[i] else 2
+                continue
+            args.append(argv[i])
+            i += 1
+        log = open(rd / "ab.log", "a")  # noqa: SIM115
+        p = subprocess.Popen([sys.executable, "-m", "yunshu_verify", "ab", *args], stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+                             env=dict(os.environ, PYTHONPATH=f"{REPO_ROOT / 'python'}:{REPO_ROOT}"), cwd=str(REPO_ROOT))
+        print(f"detached pid {p.pid}; run dir {rd}\nfollow: yunshu-verify ab-status {rd}   yunshu-verify ab-wait {rd}")
+        return 0
+    if queue.TREE is None and not a.no_snapshot:
+        queue.TREE = queue.snapshot_tree()
+        print(f"harness tree: {queue.TREE}")
+    return abrun.Runner(a, results=Path(a.results) if a.results else None).run()
+
+
+def cmd_ab_worker(a) -> int:
+    """What the queue job of one A/B round runs: the arm sessions in order, events appended to --events, a closing complete record."""
+    events = Path(a.events)
+
+    def emit(ev: dict) -> None:
+        with events.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(ev, sort_keys=True, default=str) + "\n")
+        if ev["t"] == "cell":
+            print(f"cell {ev['cell_id']} {ev['variant']} {ev['status']}", flush=True)
+
+    spec = json.loads(Path(a.spec).read_text())
+    abrun.worker(spec, emit)
+    emit({"t": "complete", "complete": True, "run_id": spec["run_id"]})
+    return 0
+
+
+def cmd_ab_status(a) -> int:
+    d = _ab_dir(a.run)
+    st = json.loads((d / "state.json").read_text()) if (d / "state.json").exists() else {}
+    v = d / "verdict.json"
+    if v.exists():
+        vv = json.loads(v.read_text())
+        print(f"{st.get('label')} base {vv['base']['key']} cand {vv['cand']['key']} suite {vv['suite']}\nverdict {vv['overall']} (exit {vv['exit_code']})\n{d / 'verdict.md'}")
+        return 0
+    alive = False
+    try:
+        os.kill(int(st.get("pid") or 0), 0)
+        alive = True
+    except (OSError, ValueError):
+        pass
+    jobs = st.get("jobs", {})
+    print(f"{st.get('label')} {'running' if alive else 'NOT RUNNING (rerun the same command to resume)'}; jobs {len(jobs)} ({sum(1 for j in jobs.values() if j.get('final'))} finished)")
+    return 0
+
+
+def cmd_ab_wait(a) -> int:
+    d = _ab_dir(a.run)
+    t0 = time.monotonic()
+    while True:
+        v = d / "verdict.json"
+        if v.exists():
+            return int(json.loads(v.read_text())["exit_code"])
+        st = json.loads((d / "state.json").read_text()) if (d / "state.json").exists() else {}
+        try:
+            os.kill(int(st.get("pid") or 0), 0)
+        except (OSError, ValueError):
+            if st or time.monotonic() - t0 > 120:
+                print("yunshu-verify ab-wait: the run process is gone without a verdict; rerun the same command to resume")
+                return 2
+        time.sleep(10)
+
+
+def cmd_ab_reprioritize(a) -> int:
+    d = _ab_dir(a.run)
+    st = json.loads((d / "state.json").read_text())
+    gq = queue.gpuq_client()
+    moved = [j["job"] for j in st.get("jobs", {}).values() if not j.get("final") and gq.reprioritize(j["job"], a.priority)]
+    print(f"priority {a.priority}; moved {len(moved)} queued job(s): {' '.join(moved)}")
+    return 0
+
+
 def cmd_runs(a) -> int:
     store = ResultStore(a.results)
     rows = store.db.execute(
@@ -695,6 +820,40 @@ def main(argv: list[str] | None = None) -> int:
     cw.add_argument("--reps", type=int, default=3)
     cw.add_argument("--models-dir")
     cw.set_defaults(fn=cmd_cold_ab_worker)
+    ab_ = sub.add_parser("ab", help="candidate against base: paired rounds, one load per arm per round, one verdict (replaces `yv ab`)")
+    ab_.add_argument("--base", required=True, help="git ref or checkout directory")
+    ab_.add_argument("--cand", required=True, help="git ref or checkout directory")
+    ab_.add_argument("--model", required=True, help="catalog model id or checkpoint directory")
+    ab_.add_argument("--suite", help=f"{sorted(ab.SUITES)} or a comma list of {sorted(ab.STAGES)}")
+    ab_.add_argument("--quick", action="store_true", help="suite quick")
+    ab_.add_argument("--label", required=True, help="names the run directory")
+    ab_.add_argument("--env", action="append", default=[], metavar="K=V", help="server setting, both arms")
+    ab_.add_argument("--cand-env", action="append", default=[], metavar="K=V", help="server setting, candidate only")
+    ab_.add_argument("--base-env", action="append", default=[], metavar="K=V", help="server setting, base only")
+    ab_.add_argument("--reps", type=int, help="paired speed rounds (default 3)")
+    ab_.add_argument("--speed-tol", type=float, help="percent regression tolerance (default 2)")
+    ab_.add_argument("--ctx", help="TTFT sizes in tokens, e.g. 1024,8192")
+    ab_.add_argument("--no-spec-off", action="store_true", help="skip the candidate spec-off arm (spec on == off)")
+    ab_.add_argument("--base-not-ancestor-ok", action="store_true", help="run although the base has commits the candidate lacks")
+    ab_.add_argument("--priority", type=int, default=3)
+    ab_.add_argument("--budget-min", type=float, help="stop queueing rounds after this many GPU minutes (the verdict is then INCONCLUSIVE)")
+    ab_.add_argument("--detach", action="store_true", help="return at once; follow with ab-status / ab-wait")
+    ab_.add_argument("--models-dir")
+    ab_.add_argument("--results", metavar="DIR")
+    ab_.add_argument("--no-snapshot", action="store_true", help="run the harness from this checkout instead of a frozen copy of HEAD")
+    ab_.set_defaults(fn=cmd_ab)
+    aw = sub.add_parser("ab-worker", help="the queue job of one A/B round")
+    aw.add_argument("--spec", required=True)
+    aw.add_argument("--events", required=True)
+    aw.set_defaults(fn=cmd_ab_worker)
+    for name, fn_, doc in (("ab-status", cmd_ab_status, "state of an A/B run"), ("ab-wait", cmd_ab_wait, "block until an A/B run has a verdict (exit code = the verdict's)")):
+        q = sub.add_parser(name, help=doc)
+        q.add_argument("run", help="run directory or name")
+        q.set_defaults(fn=fn_)
+    rp = sub.add_parser("ab-reprioritize", help="move a live A/B run's queued jobs to another priority")
+    rp.add_argument("run")
+    rp.add_argument("priority", type=int)
+    rp.set_defaults(fn=cmd_ab_reprioritize)
     ru = sub.add_parser("runs", help="recent runs and their verdicts")
     ru.add_argument("--limit", type=int, default=10)
     ru.add_argument("--results", metavar="DIR")
@@ -703,6 +862,7 @@ def main(argv: list[str] | None = None) -> int:
     ri.add_argument("--results", metavar="DIR")
     ri.set_defaults(fn=cmd_reindex)
     a = ap.parse_args(argv)
+    a.raw_argv = list(sys.argv[2:] if argv is None else argv[1:])
     return a.fn(a)
 
 

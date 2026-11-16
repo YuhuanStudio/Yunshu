@@ -34,7 +34,6 @@ FAMILY_OWNED: dict[str, str] = {
     "yunshu_engine/gemma4_assistant.py": "Gemma-4 assistant drafter",
     "yunshu_engine/gemma_embedding_engine.py": "Gemma embedding engine",
     "yunshu_engine/embedding_gemma2": "Gemma-2 embedding model",
-    "yunshu_engine/deepseek_v4_chat.py": "DeepSeek V4 chat encoder (declared via Traits)",
     "yunshu_engine/mlxvlm_mtp.py": "mlx-vlm Qwen3.5 MTP head loader",
     "yunshu_engine/tree_verify.py": "Qwen3.5 tree verify",
     "yunshu_engine/dflash_": "DFlash drafter modules",
@@ -133,8 +132,8 @@ ALLOW: dict[str, tuple[int, str]] = {
         "Flash-Next head-KV APC pair (decode_caches) and the gemma4-assistant spec_mode name; become layer hooks",
     ),
     "yunshu_engine/vlm_engine.py": (
-        47,
-        "Flash-Next load-time install / sanitize hooks, MTP head load and lane args keyed on is_qwen4_family; moves into the qwen4 arch install hooks, shrinking as each does",
+        4,
+        "Gemma-4 assistant setting name, a Qwen3.5 text model_type literal, and two upstream family names in generic checks; the Flash-Next install points live in arch/qwen4/hooks.py",
     ),
     "yunshu_engine/weight_residency.py": (
         3,

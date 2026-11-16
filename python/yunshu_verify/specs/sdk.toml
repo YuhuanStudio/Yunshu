@@ -207,3 +207,20 @@ step = [
   {call = "responses.create", args = {model = "${model}", input = "Search the web for the weather in Paris.", tools = [{type = "web_search"}], tool_choice = "required", max_output_tokens = 256}, expect = [
     {json = "status", in = ["completed", "incomplete", "failed"]}]},
 ]
+
+# Ported from gate `sdk` (openai.tools_forced, openai.json_schema, openai.logprobs, openai.stop): the OpenAI SDK's parsed
+# objects, where capmatrix runs the same rows over raw HTTP. Thinking is off so the answers are the content itself.
+[cell.sdk_openai_tools_schema]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "sdk_case"
+sdk = "openai"
+target = ["server"]
+requires = ["chat"]
+est_s = 25
+step = [
+  {call = "chat.completions.create", args = {model = "${model}", messages = [{role = "user", content = "What is the weather in Oslo for the next 3 days? Use the tool."}], tools = [{type = "function", function = {name = "get_weather", description = "Weather forecast for a city", parameters = {type = "object", properties = {city = {type = "string"}, days = {type = "integer"}}, required = ["city", "days"]}}}], tool_choice = {type = "function", function = {name = "get_weather"}}, max_tokens = 1500, temperature = 0, extra_body = {chat_template_kwargs = {enable_thinking = false}}}, expect = [{json = "choices.0.message.tool_calls.0.function.name", eq = "get_weather"}, {json = "choices.0.message.tool_calls.0.function.arguments", contains = "city"}]},
+  {call = "chat.completions.create", args = {model = "${model}", messages = [{role = "user", content = "Reply with a set to 7 as JSON."}], response_format = {type = "json_schema", json_schema = {name = "ans", strict = true, schema = {type = "object", properties = {a = {type = "integer"}}, required = ["a"], additionalProperties = false}}}, max_tokens = 64, temperature = 0, extra_body = {chat_template_kwargs = {enable_thinking = false}}}, expect = [{json = "choices.0.message.content", matches = "\"a\"\\s*:\\s*\\d+"}]},
+  {call = "chat.completions.create", args = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 4, temperature = 0, logprobs = true, top_logprobs = 3, extra_body = {chat_template_kwargs = {enable_thinking = false}}}, expect = [{json = "choices.0.logprobs.content", len_gte = 1}]},
+  {call = "chat.completions.create", args = {model = "${model}", messages = [{role = "user", content = "Count from 1 to 9 separated by single spaces."}], max_tokens = 60, temperature = 0, stop = ["5"], extra_body = {chat_template_kwargs = {enable_thinking = false}}}, expect = [{json = "choices.0.message.content", not_contains = "5"}, {json = "choices.0.finish_reason", eq = "stop"}]},
+]

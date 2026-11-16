@@ -11,7 +11,7 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
 from yunshu_verify import executors  # noqa: E402
-from yunshu_verify.executors import Ctx, Fail  # noqa: E402
+from yunshu_verify.executors import Ctx  # noqa: E402
 from yunshu_verify.executors import memory_ladder as ml  # noqa: E402
 from yunshu_verify.spec import load_cells, parse_cell  # noqa: E402
 
@@ -91,12 +91,18 @@ def test_a_memory_refusal_is_a_valid_rung(tmp_path):
 
 
 def expect_fail(tmp_path, bugs, text, **kw):
-    try:
-        go(tmp_path, bugs, **kw)
-    except Fail as exc:
-        assert text in str(exc), str(exc)
-    else:
-        raise AssertionError(f"{bugs} passed")
+    out = go(tmp_path, bugs, **kw)
+    assert out.status == "FAIL", f"{bugs} did not fail"
+    assert any(text in r for r in out.reasons), out.reasons
+    return out
+
+
+def test_an_undercounting_fail_keeps_its_rungs_and_idle_evidence(tmp_path):  # the 11-16 27B lost-evidence case
+    out = expect_fail(tmp_path, {"est": 0.2, "peak_rise": 4}, "admission estimate")
+    row = out.evidence["rungs"][8192]
+    assert {"peak_gib", "estimate_gib", "error_pct", "measured_gib"} <= set(row)
+    assert row["estimate_gib"] < row["measured_gib"]
+    assert {"baseline_active_gib", "idle_active_gib", "idle_excess_gib", "unowned_census_gib", "followup_footprint_growth_gib"} <= set(out.evidence)
 
 
 def test_500_at_a_rung_fails(tmp_path):  # the GLM 32K OOM -> 500

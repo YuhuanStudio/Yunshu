@@ -277,3 +277,17 @@ step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Write one short sentence about a mountain."}], enable_thinking = false, temperature = 1.0, seed = 7, max_tokens = 24}, expect = [{status = 200}], save = {t7 = "choices.0.message.content"}},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Write one short sentence about a mountain."}], enable_thinking = false, temperature = 1.0, seed = 99, max_tokens = 24}, expect = [{status = 200}, {json = "choices.0.message.content", ne = "${t7}"}]},
 ]
+
+# Ported from gate/m3sweep wire checks: with parallel_tool_calls false a forced call yields exactly one call, and a plain
+# answer with thinking off is not empty (the thinking models' wire cells above allow a reasoning-only reply).
+[cell.chat_serial_tool_call]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 15
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 32, temperature = 0, chat_template_kwargs = {enable_thinking = false}}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "What is the weather in Oslo for the next 3 days? Use the tool."}], tools = [{type = "function", function = {name = "get_weather", description = "Weather forecast for a city", parameters = {type = "object", properties = {city = {type = "string"}, days = {type = "integer"}}, required = ["city", "days"]}}}], tool_choice = "required", parallel_tool_calls = false, max_tokens = 1500, temperature = 0}, expect = [{status = 200}, {json = "choices.0.message.tool_calls", len_eq = 1}, {json = "choices.0.message.tool_calls.0.function.name", eq = "get_weather"}, {json = "choices.0.finish_reason", eq = "tool_calls"}]},
+]

@@ -55,6 +55,10 @@ def validate(cell: Cell) -> None:
         and all(isinstance(x, int) and x >= 10 for x in p["facts"])
     ):
         raise ValueError("ttft needs `facts`: a non-empty list of integers >= 10")
+    if p["mode"] == "decode" and "prompts" in p and not (
+        isinstance(p["prompts"], list) and p["prompts"] and all(k.get("name") and (("text" in k) != ("facts" in k)) for k in p["prompts"])
+    ):
+        raise ValueError("decode `prompts` is a non-empty list of {name, text | facts (+ ask)}")
     if "reps" in p and not (isinstance(p["reps"], int) and 2 <= p["reps"] <= 10):
         raise ValueError("reps must be an integer between 2 and 10")
     if p["mode"] == "concurrent" and not (
@@ -84,6 +88,7 @@ def metric(
     nz: float,
     ctx: int | None = None,
     kind: str = "timing",
+    size: int | None = None,
 ) -> dict:
     row = {
         "name": name,
@@ -93,7 +98,8 @@ def metric(
         "noise": round(nz, 4),
         "kind": kind,
     }
-    return {**row, "ctx": ctx} if ctx else row
+    row = {**row, "ctx": ctx} if ctx else row
+    return {**row, "size": size} if size else row
 
 
 def _ttft(cell: Cell, ctx: Ctx) -> Outcome:
@@ -156,8 +162,8 @@ def _ttft(cell: Cell, ctx: Ctx) -> Outcome:
             for k, nz in (("cold", c_noise), ("warm", h_noise))
             if nz > mx_noise
         ]
-        metrics += [metric("ttft_cold_s", [r["ttft_s"] for r in c_res], "s", c_noise, toks),
-                    metric("ttft_warm_s", [r["ttft_s"] for r in h_res], "s", h_noise, toks)]  # fmt: skip
+        metrics += [metric("ttft_cold_s", [r["ttft_s"] for r in c_res], "s", c_noise, toks, size=n_facts),
+                    metric("ttft_warm_s", [r["ttft_s"] for r in h_res], "s", h_noise, toks, size=n_facts)]  # fmt: skip
     return _verdict(bad, noisy, metrics, mx_noise)
 
 
@@ -170,11 +176,16 @@ def _decode(cell: Cell, ctx: Ctx) -> Outcome:
     )
     mx, floor = int(p.get("max_tokens", 160)), int(p.get("min_tokens", 120))
     m, client = ctx.vars["model"], ctx.client
+    # `prompts` = [{name, text | facts + ask}]: one decode rate per prompt (metric decode_tps_<name>); without it the counting prompt
+    kinds = [
+        {"name": k["name"], "text": k["text"] if "text" in k else facts(k["facts"]) + "\n" + k.get("ask", COUNT_PROMPT)}
+        for k in (p.get("prompts") or [{"name": "", "text": COUNT_PROMPT}])
+    ]
     w.timed_stream(client, m, COUNT_PROMPT, 16)  # warm-up, discarded
 
-    def one():
+    def one(text: str):
         r = w.timed_stream(
-            client, m, f"[session {uuid.uuid4().hex[:12]}] {COUNT_PROMPT}", mx
+            client, m, f"[session {uuid.uuid4().hex[:12]}] {text}", mx
         )
         if len(r["tokens"]) < floor:
             raise Fail(
@@ -186,13 +197,14 @@ def _decode(cell: Cell, ctx: Ctx) -> Outcome:
             )
         return r
 
-    res, nz = repeat(one, reps, max_reps, mx_noise, "decode_tps")
-    return _verdict(
-        [],
-        (["decode"] if nz > mx_noise else []),
-        [metric("decode_tps", [r["decode_tps"] for r in res], "tok/s", nz)],
-        mx_noise,
-    )
+    metrics, noisy = [], []
+    for kd in kinds:
+        res, nz = repeat(lambda t=kd["text"]: one(t), reps, max_reps, mx_noise, "decode_tps")
+        name = f"decode_tps_{kd['name']}" if kd["name"] else "decode_tps"
+        metrics.append(metric(name, [r["decode_tps"] for r in res], "tok/s", nz))
+        if nz > mx_noise:
+            noisy.append(name)
+    return _verdict([], noisy, metrics, mx_noise)
 
 
 def _concurrent(cell: Cell, ctx: Ctx) -> Outcome:

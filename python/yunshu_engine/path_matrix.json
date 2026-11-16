@@ -735,7 +735,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/arch/qwen4/hooks.py",
               "tf_hc_forward.install("
             ]
           ]
@@ -1620,7 +1620,7 @@
         "why": "default on both qwen4_exp layer loops; 2-bit packs keep the composed layer (no 2-bit plan tiles, identity-checked)",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/arch/qwen4/hooks.py",
             "tf_hc_forward.install_qwen4_gdn()"
           ]
         ]
@@ -1776,7 +1776,7 @@
         "ev": [
           [
             "python/yunshu_engine/vlm_engine.py",
-            "invariant or qwen4"
+            "invariant or own_prefill_grid"
           ]
         ]
       },
@@ -1853,7 +1853,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/arch/qwen4/hooks.py",
             "tf_hc_forward.install("
           ],
           [

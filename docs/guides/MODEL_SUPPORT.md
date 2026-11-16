@@ -26,6 +26,8 @@ failed or untested and link its receipt. A capability advertised by code and a
 feature proven on hardware are distinct. The release gate supplies acceptance
 checks; this page does not invent results for untested checkpoints.
 
+To bring up a new family, follow [model family bring-up](MODEL_BRINGUP.md).
+
 ## Per-checkpoint receipts (real server, 2026-10-24)
 
 One `yunshu serve` per checkpoint on the M5 (default settings), then through the `openai` SDK: load, a chat completion, a stream with usage, a forced function call, and (when the model card advertises image input) a solid-red image the model must name. `untested` means the card does not advertise the capability; `not run` means no receipt exists. Script: `scripts/research/model_family_check.py`, gpuq jobs labelled `realcheck-fam-<model>`.

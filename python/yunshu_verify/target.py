@@ -99,11 +99,11 @@ class LoadFailedError(RuntimeError):
 TREE_PACKAGES = ("yunshu_engine", "yunshu_gateway", "yunshu_cli", "yunshu_kv", "yunshu_verify")
 
 
-def assert_one_tree(env: dict[str, str]) -> None:
-    """Raise RuntimeError unless every yunshu package resolves, under ``env``, inside this runner's own tree."""
-    code = "import importlib.util as u;[print(n,(u.find_spec(n).origin or '') if u.find_spec(n) else '') for n in %r]" % (TREE_PACKAGES,)
+def assert_one_tree(env: dict[str, str], tree: Path | None = None, packages: tuple[str, ...] = TREE_PACKAGES) -> None:
+    """Raise RuntimeError unless every yunshu package resolves, under ``env``, inside ``tree`` (default: this runner's own tree)."""
+    code = "import importlib.util as u;[print(n,(u.find_spec(n).origin or '') if u.find_spec(n) else '') for n in %r]" % (packages,)
     out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60, cwd=tempfile.gettempdir())
-    root = str(REPO_ROOT.resolve())
+    root = str((tree or REPO_ROOT).resolve())
     bad = [ln for ln in out.stdout.splitlines() if not ln.split(" ", 1)[-1].startswith(root)]
     if out.returncode or bad:
         raise RuntimeError(f"the server would not import one tree ({root}): {bad or out.stderr[-200:]}")
@@ -118,8 +118,11 @@ class Server:
         env: dict[str, str],
         log: Path,
         argv: list[str] | None = None,
+        tree: Path | None = None,
+        proc_env: dict[str, str] | None = None,
     ):
-        """``argv`` replaces the serve command (a stand-in server in tests); it receives the port as its last argument."""
+        """``argv`` replaces the serve command (a stand-in server in tests); it receives the port as its last argument.
+        ``tree`` is the checkout the server imports (an A/B arm); the default is the tree this runner runs from."""
         self.model_dir, self.log = model_dir, log
         self.model_id = ""
         self._lost: set[int] = (
@@ -132,11 +135,13 @@ class Server:
             for k, v in os.environ.items()
             if not k.startswith(("ANTHROPIC_", "OPENAI_", "CLAUDE", "CODEX", "YUNSHU_"))
         }
-        self._proc_env.update(HOME=self._home, NO_PROXY="127.0.0.1", HF_HUB_OFFLINE="1")
+        self._proc_env.update(HOME=self._home, NO_PROXY="127.0.0.1", HF_HUB_OFFLINE="1", **(proc_env or {}))
         if argv is None:
             # one tree only: the server imports exactly the tree this runner was started from, and fails closed otherwise
-            self._proc_env["PYTHONPATH"] = f"{REPO_ROOT / 'python'}:{REPO_ROOT}"
-            assert_one_tree(self._proc_env)
+            root = Path(tree) if tree else REPO_ROOT
+            self._proc_env["PYTHONPATH"] = f"{root / 'python'}:{root}"
+            # an arm's tree may predate yunshu_verify: only the packages the server imports are checked
+            assert_one_tree(self._proc_env, root, TREE_PACKAGES if tree is None else TREE_PACKAGES[:4])
         self.log.parent.mkdir(parents=True, exist_ok=True)
         self._launch()
 

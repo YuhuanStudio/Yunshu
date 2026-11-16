@@ -89,8 +89,8 @@ class PrefillOnlyCaches:
 class Traits:
     """Per-model_type behaviour the engine asks the registry for (data, not code).
 
-    ``chat_encoder`` is a module under ``yunshu_engine`` whose ``install(tokenizer, processor)`` replaces the
-    checkpoint chat template; ``adapt_messages`` False skips the generic message adapter (the encoder owns it);
+    ``chat_encoder`` is a module inside the arch package that declares the Traits (``registry.chat_encoder``
+    resolves it) whose ``install(tokenizer, processor)`` replaces the checkpoint chat template; ``adapt_messages`` False skips the generic message adapter (the encoder owns it);
     ``thinking_default`` is the reasoning default when the request does not set one (None: the template's own);
     ``name_hints`` are model-name substrings that also select these traits; ``draft_assistant`` allows the
     family's assistant drafter (``YUNSHU_GEMMA4_ASSISTANT``).
@@ -101,6 +101,65 @@ class Traits:
     thinking_default: bool | None = None
     name_hints: tuple[str, ...] = ()
     draft_assistant: bool = False
+
+
+class LoadHooks:
+    """Family install points the VLM engine calls at load / build time (defaults: nothing to do).
+
+    An arch package declares ``LOAD_HOOKS`` (a ``LoadHooks`` subclass; the engine makes one instance per loaded
+    model, so a hook may keep load-time state) and the engine asks ``registry.load_hooks(config)`` instead of
+    branching on a family. ``own_forward`` marks a family whose layer is its own packed forward, so the shared
+    Qwen3.5 lane / ragged-KV / preempt installs do not apply.
+    """
+
+    own_forward: bool = False
+    row_exact_verify: bool = (
+        False  # dense positions verify row-exact through the shared seam
+    )
+    kv_format: str | None = (
+        None  # a KV format the family forces (None: the user's precision)
+    )
+
+    def before_load(self, config: dict) -> None:
+        """Before any weight is read and before the first Metal command."""
+
+    def collect_weights(self, weights: dict, external_ple: bool) -> dict:
+        """After the files are read: record or drop checkpoint tensors; returns the weights to continue with."""
+        return weights
+
+    def install_kernels(self) -> None:
+        """Before the model object exists: patch the upstream classes the family's kernels replace."""
+
+    def prepare_weights(self, model, weights: dict, prepare) -> dict:
+        """The sanitize / remap step (``prepare(weights)`` is the generic one)."""
+        return prepare(weights)
+
+    def after_load(self, model) -> None:
+        """After ``load_weights``."""
+
+    def forget(self, model) -> None:
+        """When the engine stops."""
+
+    def fingerprint_extra(self) -> dict:
+        """Entries the APC checkpoint fingerprint must include."""
+        return {}
+
+    def wants_round_driver(self, lm) -> bool:
+        """True when the family's layer serves this language model on the round driver unconditionally."""
+        return False
+
+    def load_draft_head(self, config: dict):
+        """The family's retained native draft head (None: not this family's mechanism)."""
+        return None
+
+    def release(self) -> None:
+        """Drop load-time state the build no longer needs."""
+
+    def prefill_step(self, default: int) -> int:
+        return default
+
+    def max_draft(self, block: int | None) -> int | None:
+        return None
 
 
 def yes(detail: str = "") -> Support:

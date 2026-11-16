@@ -31,3 +31,30 @@ def test_untested_needs_a_reason_and_load_must_pass():
     assert mf.judge(cells) == []
     cells["load"] = {"status": "untested", "detail": "x"}
     assert mf.judge(cells) == ["load: did not pass"]
+
+
+def test_content_and_reasoning_are_kept_apart():
+    from types import SimpleNamespace
+
+    msg = SimpleNamespace(content="Hello!", reasoning_content="1. The user asks")
+    assert mf.message_fields(msg) == {
+        "content": "Hello!",
+        "reasoning_content": "1. The user asks",
+    }
+
+
+def test_reasoning_split_problems():
+    good = {"content": "51", "reasoning_content": "17 times 3 is 51"}
+    assert mf.reasoning_problem(good) is None
+    assert "leaked" in mf.reasoning_problem(
+        {"content": "</think>51", "reasoning_content": "x"}
+    )
+    assert "reasoning_content" in mf.reasoning_problem(
+        {"content": "51", "reasoning_content": ""}
+    )
+    assert "final answer" in mf.reasoning_problem(
+        {"content": " ", "reasoning_content": "x"}
+    )
+    assert mf.judge({**_ok(), "reasoning": {"status": "fail", "detail": "x"}}) == [
+        "reasoning: x"
+    ]
