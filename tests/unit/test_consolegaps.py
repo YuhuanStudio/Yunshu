@@ -351,3 +351,39 @@ def test_history_keeps_full_length_http_request_ids(tmp_path):
         == 100
     )
 
+
+
+def _clear_client(monkeypatch, busy_checks):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from yunshu_gateway.routers import monitoring, yunshu
+
+    monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
+    left = {"n": busy_checks}
+
+    class Engine:
+        def has_active_requests(self):
+            # The lease of a request that just finished is released a few ticks late.
+            left["n"] = max(0, left["n"] - 1)
+            return left["n"] > 0
+
+    monkeypatch.setattr(yunshu, "get_engine", lambda: None)
+    monkeypatch.setattr(yunshu, "get_model_manager", lambda: None)
+    monkeypatch.setattr(monitoring, "_collect_engines", lambda *_: [("m", Engine())])
+    app = FastAPI()
+    app.include_router(yunshu.router, prefix="/v1")
+    return TestClient(app)
+
+
+def test_cache_clear_right_after_request_waits_for_lease(monkeypatch):
+    with _clear_client(monkeypatch, busy_checks=3) as client:
+        assert client.post("/v1/yunshu/cache/clear").status_code == 200
+
+
+def test_cache_clear_with_a_running_request_is_409(monkeypatch):
+    from yunshu_gateway.routers import yunshu
+
+    monkeypatch.setattr(yunshu, "_CLEAR_SETTLE_S", 0.1)
+    with _clear_client(monkeypatch, busy_checks=10**9) as client:
+        assert client.post("/v1/yunshu/cache/clear").status_code == 409

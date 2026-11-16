@@ -1,5 +1,6 @@
 """Forced-tool compilation failures are HTTP errors before streaming headers."""
 
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -76,3 +77,67 @@ def test_dialects_reject_before_generation(monkeypatch, stream, path, body):
     assert response.status_code == 400, response.text
     assert "Cannot guarantee forced tool_choice" in response.text
     assert not eng.calls
+
+
+@pytest.mark.parametrize(
+    "tool,choice,args,call_type",
+    [
+        (
+            {"type": "local_shell"},
+            {"type": "local_shell"},
+            {"command": ["pwd"]},
+            "local_shell_call",
+        ),
+        (
+            {"type": "computer"},
+            {"type": "computer"},
+            {"actions": [{"type": "screenshot"}]},
+            "computer_call",
+        ),
+        (
+            {"type": "function", "name": "run", "parameters": {"type": "object"}},
+            {"type": "function", "name": "run"},
+            {},
+            "function_call",
+        ),
+        (
+            {"type": "tool_search", "execution": "client"},
+            {"type": "tool_search"},
+            {"query": "files"},
+            "tool_search_call",
+        ),
+    ],
+)
+@pytest.mark.parametrize("stream", [False, True])
+def test_forced_builtin_responses_call_is_one_client_call(
+    monkeypatch, tool, choice, args, call_type, stream
+):
+    body = json.dumps({"name": tool.get("name") or tool["type"], "arguments": args})
+    text = "<tool_call>\n" + body + "\n</tool_call>"
+    client, eng = install(monkeypatch, Script(pieces=[text]))
+    response = client.post(
+        "/v1/responses",
+        json={
+            "model": "scripted",
+            "input": "Use the tool.",
+            "tools": [tool],
+            "tool_choice": choice,
+            "max_output_tokens": 64,
+            "stream": stream,
+        },
+    )
+    assert response.status_code == 200, response.text
+    if stream:
+        events = [
+            json.loads(line[len("data: ") :])
+            for line in response.text.splitlines()
+            if line.startswith("data: ") and line != "data: [DONE]"
+        ]
+        output = [e for e in events if e["type"] == "response.completed"][-1][
+            "response"
+        ]["output"]
+    else:
+        output = response.json()["output"]
+    calls = [item["type"] for item in output if item["type"] != "message"]
+    assert calls == [call_type], output
+    assert "tool_call" not in json.dumps(output), output
