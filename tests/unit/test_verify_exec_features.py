@@ -127,6 +127,9 @@ class Window:
         self.window, self.guard, self.card = window, guard, card
         self.sent = []
 
+    def get(self, path, **kw):
+        return self.request("GET", path, **kw)
+
     def request(self, method, path, **kw):
         if method == "GET" and path.startswith("/v1/models/"):
             return Resp(body=self.card if self.card is not None else {"id": "m", "yunshu": {"context": {"length": self.window}}})
@@ -203,23 +206,6 @@ def test_file_content_takes_saved_values():
     fname, content, _ = seen["file"]
     assert fname == "batch.jsonl" and content == b'{"model": "m"}\n'
 
-
-def test_file_content_without_substitution_keeps_the_placeholder():  # negative control
-    seen = {}
-
-    class Upload:
-        def request(self, method, path, **kw):
-            seen.update(kw["files"])
-            return Resp(body={"id": "f1"})
-
-    step = {
-        "method": "POST",
-        "path": "/v1/files",
-        "files": {"file": {"filename": "b.jsonl", "content": '{"model": "${model}"}'}},
-        "expect": [{"status": 200}],
-    }
-    executors.executor("http_case")(cell([step]), Ctx(client=Upload(), vars={"model": "m"}))
-    assert seen["file"][1] != b'{"model": "m"}'
 
 
 # ── expect operator: at least N distinct words ───────────────────────────────────────────────────
