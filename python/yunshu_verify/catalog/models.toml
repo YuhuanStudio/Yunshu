@@ -19,6 +19,7 @@ devices = ["m5"]
 dir = "Jundot/Qwen3.8-27B-oQ4e-mtp"
 traits = ["chat", "vision", "parallel_tools"]
 nightly = true
+mem_gb = 46  # measured verify-job peak 42.8 GB against the size-formula reservation 27; ceil(peak + 3)
 note = "first fully tuned model; MTP head and DFlash2 drafter"
 
 [[model]]
@@ -50,7 +51,7 @@ family = "qwen3_5"
 devices = ["m3", "m5"]
 dir = "Qwen3.5-9B-MLX-4bit"
 traits = ["chat", "vision", "parallel_tools"]
-mem_gb = 26  # measured session peak 22.8 GB (memory_ladder to 64K) + margin; the size formula gave 16
+mem_gb = 30  # measured verify-job peak 26.5 GB (reservation was 26); ceil(peak + 3)
 
 [[model]]
 id = "qwen3.5-2b-mlx-bf16"
