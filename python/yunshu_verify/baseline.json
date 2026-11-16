@@ -195,7 +195,6 @@
   "feature:guided_spec@image",
   "feature:guided_spec@video",
   "feature:idle_memory_return@arch:flashnext",
-  "feature:idle_memory_return@batch",
   "feature:idle_memory_return@generic",
   "feature:idle_memory_return@image",
   "feature:idle_memory_return@video",

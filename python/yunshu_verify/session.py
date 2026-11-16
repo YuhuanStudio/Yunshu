@@ -65,6 +65,12 @@ def cfg_hash(env: tuple) -> str:
     return hashlib.sha256(repr(env).encode()).hexdigest()[:10]
 
 
+# Every session mounts the read-only /debug diagnostics (memory-census) and opens them with AUTH_DISABLED, not a token: the
+# cells' own raw clients (capmatrix, SDKs) send no Authorization header, and AUTH_DISABLED changes no inference output.
+# YUNSHU_OBSERVE is deliberately absent: it turns on host telemetry, token ids in logprobs, the audit log and capture files.
+SESSION_ENV = {"YUNSHU_DEBUG_ROUTES": "1", "YUNSHU_AUTH_DISABLED": "1"}
+
+
 def run_model(
     entry: dict,
     plan: runner.Plan,
@@ -101,7 +107,7 @@ def run_model(
         try:
             srv = Server(
                 resolve_model_dir(entry, model_dirs(models_dir)),
-                dict(env),
+                SESSION_ENV | dict(env),
                 (log_root or Path(tempfile.gettempdir()))
                 / f"{sid.replace('/', '_')}.log",
             )
@@ -111,7 +117,12 @@ def run_model(
                 client=srv.client(),
                 model=entry,
                 items=items,
-                vars={"model": srv.model_id, "nonce": uuid.uuid4().hex[:12]},
+                vars={
+                    "model": srv.model_id,
+                    "nonce": uuid.uuid4().hex[:12],
+                    "server_log": str(srv.log),
+                    "model_dir": str(srv.model_dir),
+                },
             )
             statuses += runner.execute(
                 runner.Plan(cells, []),

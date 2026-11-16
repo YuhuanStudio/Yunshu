@@ -258,7 +258,9 @@ def test_cells_that_need_different_settings_get_separate_servers(
         models_dir=str(tmp_path),
         log_root=tmp_path,
     )
-    assert envs == [{}, {"YUNSHU_X": "1"}]
+    diag = {"YUNSHU_DEBUG_ROUTES": "1", "YUNSHU_AUTH_DISABLED": "1"}  # the diagnostics every session mounts
+    assert all("YUNSHU_OBSERVE" not in e for e in envs)  # it would change timing, logprobs and capture files
+    assert envs == [diag, {**diag, "YUNSHU_X": "1"}]
 
 
 def test_model_variable_is_the_served_id_and_trait_mismatch_is_na(

@@ -1,0 +1,12 @@
+# Memory ladder (P8): peak Metal / footprint, the engine's admission estimate, idle release and the owner ledger across a
+# context ladder, in the one loaded session. A rung succeeds or is the engine's memory refusal; a 500, an empty reply or a
+# crash fails it (the GLM-5.3 32K out-of-memory 500 was only caught indirectly by capmatrix_cache).
+
+[cell.memory_ladder]
+covers = ["feature:idle_memory_return@batch"]
+level = "L1"
+kind = "memory_ladder"
+target = ["server"]
+requires = ["chat"]
+est_s = 300
+rungs = [1024, 8192, 32768, 65536]

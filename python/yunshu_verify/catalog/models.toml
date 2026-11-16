@@ -50,6 +50,7 @@ family = "qwen3_5"
 devices = ["m3", "m5"]
 dir = "Qwen3.5-9B-MLX-4bit"
 traits = ["chat", "vision", "parallel_tools"]
+mem_gb = 26  # measured session peak 22.8 GB (memory_ladder to 64K) + margin; the size formula gave 16
 
 [[model]]
 id = "qwen3.5-2b-mlx-bf16"

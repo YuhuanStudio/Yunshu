@@ -47,8 +47,8 @@ MODEL_ONLY = {
 }
 # the matrix rows speak raw HTTP to a real port (their own client), which a TestClient does not have
 MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.kind == "capmatrix"}
-# non-chat engines and token-accounting contracts need the real model behind them (tests/unit/test_verify_modality.py has stand-ins)
-MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.kind in ("modality", "chat_contract")}
+# non-chat engines, token-accounting contracts and the memory ledger (real Metal counters) need the real model behind them (tests/unit/test_verify_modality.py has stand-ins)
+MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.kind in ("modality", "chat_contract", "memory_ladder")}
 
 
 @pytest.fixture
