@@ -17,13 +17,13 @@ def test_window_matches_single_token_rows():
     conn.fn = mx.random.normal(conn.fn.shape) * 0.05
     conn.base = mx.random.normal(conn.base.shape) * 0.1
     x = mx.random.normal((1, 4, 4, 64)).astype(mx.bfloat16)
-    w = mx.random.normal((64, 64)).astype(mx.bfloat16)
+    w = mx.random.normal((64,)).astype(mx.bfloat16)
 
     def norm(v):
         return mx.fast.rms_norm(v, None, 1e-6)
 
     def branch(v):
-        return v @ w
+        return v * w + 1
 
     rows = mx.concatenate([stock(conn, x[:, i : i + 1], norm, branch) for i in range(4)], axis=1)
     try:
