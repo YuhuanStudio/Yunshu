@@ -719,7 +719,7 @@
     },
     "qwen4_fused_hc": {
       "module": "python/yunshu_engine/kernels/tf_hc_forward.py",
-      "what": "TensorFold flash_next fused hyper-connection + router/experts kernels for the qwen4_exp layer loop (always on for qwen4_exp; single-request plain decode 26 -> 14.4 ms)",
+      "what": "TensorFold flash_next fused hyper-connection + router/experts kernels for the qwen4_exp layer loop (always on for qwen4_exp; single-request plain decode 26 -> 14.4 ms); the MTP head step runs on the same kernels over all rows (FlashNextHead._fused_steps, chosen by module structure: one full-attention head layer, affine hyper-connection weights, fused-ready device)",
       "cells": {
         "batch": {
           "s": "engaged",
@@ -1854,8 +1854,13 @@
           [
             "python/yunshu_engine/vlm_engine.py",
             "tf_hc_forward.install("
+          ],
+          [
+            "python/yunshu_engine/round_driver/flashnext.py",
+            "def _fused_steps"
           ]
-        ]
+        ],
+        "why": "hyper-connection kernels exist only for the qwen4_exp hyper-connection module layout (input_mix_weight_down/up + hc_norm); deepseek_v4 / glm5_next hyper-connections are a different layout (mHC) so no other family can take them. Eligibility is read from the modules (tf_hc_forward._plan), never from model_type."
       },
       "next_turn_rehearsal": {
         "s": "na",

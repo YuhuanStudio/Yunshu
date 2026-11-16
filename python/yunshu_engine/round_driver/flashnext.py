@@ -725,6 +725,112 @@ class FlashNextHead:
         finally:
             del d._position_ids
 
+    def _fused_ok(self) -> bool:
+        """The head's HC modules and the device take the fused HC / MoE kernels (decided once)."""
+        ok = getattr(self, "_fused", None)
+        if ok is None:
+            from ..kernels import tf_hc_forward as tfh
+
+            d = self.drafter
+            layer = d.layers[0] if len(d.layers) == 1 else None
+            ok = bool(
+                layer is not None
+                and not layer.is_linear
+                and "ple" not in layer
+                and _fused_ready(self.lm, _compute_dtype(self.lm))
+                and all(
+                    tfh._plan(m) is not None
+                    for m in (
+                        layer.attn_hyper_connection,
+                        layer.mlp_hyper_connection,
+                        d.hyper_connection_mixer,
+                    )
+                )
+            )
+            self._fused = ok
+        return ok
+
+    def _fused_steps(
+        self, caches: list, tokens: mx.array, hidden: mx.array, deltas: list
+    ) -> tuple[mx.array, mx.array]:
+        """``_step`` of every row at once (``tokens`` [B, T], ``hidden`` [B, T, hc * D], row ``b`` on
+        ``caches[b]`` at positions ``offset + deltas[b] + 0..T-1``) on the fused HC / router + expert
+        kernels: input fusion, HC, MoE and the output mixer run once over all rows, attention per row
+        on its own cache. Returns (mixed [B, T, D], next HC state [B, T, hc * D]). The draft numerics
+        differ from the upstream layer in the last bf16 bits; drafts only decide how much a step
+        commits, so emitted tokens do not change."""
+        from ..kernels import tf_hc_forward as tfh
+        from ..kernels.tf_flash_next import hc as tf_hc
+
+        ql = qwen4_first_module("language")
+        assert ql is not None
+        fwd = ql._QWEN4_BATCH_INVARIANT_FORWARD
+        d = self.drafter
+        layer = d.layers[0]
+        streams = int(d.args.hc_count)
+        rows, width = int(tokens.shape[0]), int(tokens.shape[1])
+        total = rows * width
+        embedded = self.embed(tokens.astype(mx.int32))
+        fused_in = d.fuse_inputs(embedded, hidden.astype(embedded.dtype))
+        wide = int(fused_in.shape[-1])
+        dims = wide // streams
+        h = fused_in.reshape(total, wide)
+
+        def project(hn, ssp, module):
+            plan = tfh._plan(module)
+            return tf_hc.hc_project(
+                hn,
+                ssp,
+                plan["down"],
+                plan["up"],
+                plan["scale"],
+                eps=plan["eps"],
+                streams=plan["streams"],
+                low=plan["low"],
+            )
+
+        spans = [(b * width, (b + 1) * width) for b in range(rows)]
+        positions, masks = [], []
+        for b, cache in enumerate(caches):
+            start = int(cache[0].offset) + int(deltas[b])
+            positions.append((start + mx.arange(width, dtype=mx.int32))[None])
+            masks.append(
+                ql._create_qwen3_5_attention_mask(fused_in[b : b + 1], cache[0])
+            )
+        hn, ssp = tf_hc.hc_norm(h, streams=streams, write_back="none")
+        mixed, inject = project(hn, ssp, layer.attn_hyper_connection)
+        parts = qsa_rows(
+            fwd,
+            layer.self_attn,
+            mixed.reshape(1, total, dims),
+            spans,
+            [c[0] for c in caches],
+            positions,
+            masks,
+        )
+        branch = parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=1)
+        hn2, ssp2 = tf_hc.hc_norm(
+            hn,
+            streams=streams,
+            write_back="plain",
+            branch=(branch.reshape(total, dims),),
+            inject=inject,
+        )
+        mixed2, inject2 = project(hn2, ssp2, layer.mlp_hyper_connection)
+        moe = tfh._moe(layer.mlp, mixed2)
+        if moe is None:
+            out = fwd._feed_forward(layer.mlp, mixed2.reshape(1, total, dims))
+            moe = ("plain", (out.reshape(total, dims),))
+        state, _ = tf_hc.hc_norm(
+            hn2, streams=streams, write_back=moe[0], branch=moe[1], inject=inject2
+        )
+        hn3, ssp3 = tf_hc.hc_norm(state, streams=streams, write_back="none")
+        out_mixed, _ = project(hn3, ssp3, d.hyper_connection_mixer)
+        return (
+            out_mixed.reshape(rows, width, dims),
+            state.reshape(rows, width, wide),
+        )
+
     @staticmethod
     def _sync(cache: list, keep: int) -> None:
         """Cut the head cache back to ``keep`` positions (window / chain entries past what landed)."""
@@ -769,6 +875,18 @@ class FlashNextHead:
         the target's next tokens, ``hidden`` [B, T, hc * D] its HC states). Keys go to ``hn ..
         hn + T - 1``; once ``used`` is known the caller advances ``hn`` and the rest is overwritten by
         the next window. Returns the head HC states [B, T, hc * D] and the greedy token of each [B, T]."""
+        if self._fused_ok():
+            caches = [self.caches[id(row)] for row in rows]
+            for cache, row in zip(caches, rows, strict=True):
+                self._sync(cache, row.hn)
+            mixed, state = self._fused_steps(
+                caches, tokens, hidden, [row.req.rope_delta for row in rows]
+            )
+            width = int(tokens.shape[1])
+            greedy = mx.argmax(
+                self._mix_logits(mixed.reshape(len(rows) * width, -1)), axis=-1
+            ).astype(mx.int32)
+            return state, greedy.reshape(len(rows), width)
         states, mixes = [], []
         for b, row in enumerate(rows):
             cache = self.caches[id(row)]
@@ -803,6 +921,20 @@ class FlashNextHead:
         tok = self.readout(hid) if first is None else first[sel]
         steps = [tok]
         for j in range(1, max(depths[b] for b in live)):
+            if self._fused_ok():
+                caches = [self.caches[id(rows[b])] for b in live]
+                for cache, b in zip(caches, live, strict=True):
+                    self._sync(cache, rows[b].hn + j - 1)
+                mixed, state = self._fused_steps(
+                    caches,
+                    tok[:, None],
+                    hid[:, None],
+                    [rows[b].req.rope_delta for b in live],
+                )
+                hid = state[:, 0]
+                tok = mx.argmax(self._mix_logits(mixed[:, 0]), axis=-1).astype(mx.int32)
+                steps.append(tok)
+                continue
             states, toks = [], []
             for i, b in enumerate(live):
                 cache = self.caches[id(rows[b])]
