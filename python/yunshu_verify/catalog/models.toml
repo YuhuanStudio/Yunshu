@@ -273,7 +273,7 @@ engine = "ASR"
 family = "whisper"
 devices = ["m3", "m5"]
 dir = "whisper-small-mlx"
-traits = ["asr"]
+traits = ["asr", "translate"]  # translate: Whisper translates speech to English (/v1/audio/translations)
 note = "463 MB; the small ASR the helper Mac can serve"
 
 [[model]]

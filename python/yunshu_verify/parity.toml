@@ -848,8 +848,8 @@ gap = "streamed PCM duration and peak (the wav operator judges the non-streamed 
 
 [[partial]]
 legacy = "route_checks.whisper_translations"
-cells = ["translation_accepts_multipart_wav"]
-gap = "the multipart WAV upload to /v1/audio/translations (JSON and text formats) is covered; the Chinese speech input (made by TTS), the English-text judge (CJK ratio, content words), and the SDK translations.create call are not"
+cells = ["translation_accepts_multipart_wav", "translation_chinese_speech"]
+gap = "the SDK translations.create call (typed client) is not in an sdk_case step"
 
 [[map]]
 legacy = "route_checks.omni_audio_in"

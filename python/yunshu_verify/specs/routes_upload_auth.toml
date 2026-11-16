@@ -161,3 +161,17 @@ est_s = 40
 step = [
   {method = "POST", path = "/v1/audio/translations", timeout = 300, data = {model = "${model}"}, files = {file = {filename = "speech.wav", gen = {kind = "speech", text = "Hello, this is a short test.", rate = 16000}, type = "audio/wav"}}, expect = [{status = [200, 501]}, {json = "text", type = "str", when = {status = 200}}, {json = "error.message", type = "str", when = {status = 501}}]},
 ]
+
+[cell.translation_chinese_speech]
+covers = ["route:POST /v1/audio/translations"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["asr", "translate"]
+tiers = ["merge", "release", "bringup"]
+est_s = 90
+# Chinese speech (macOS `say`, voice Meijia) in, English text out, judged loosely as the old check did: no CJK character, and a word of what was said
+step = [
+  {method = "POST", path = "/v1/audio/translations", timeout = 900, data = {model = "${model}"}, files = {file = {filename = "zh.wav", gen = {kind = "speech", text = "今天天气很好，我们一起去公园散步吧。", voice = "Meijia", rate = 16000}, type = "audio/wav"}}, expect = [{status = 200}, {json = "text", nonempty = true}, {json = "text", matches = '^[^\u2E80-\uFFFF]+$'}, {json = "text", matches = '(?i)weather|park|walk|today|nice|lovely|beautiful'}]},
+  {method = "POST", path = "/v1/audio/translations", timeout = 900, data = {model = "${model}", response_format = "text"}, files = {file = {filename = "zh.wav", gen = {kind = "speech", text = "今天天气很好，我们一起去公园散步吧。", voice = "Meijia", rate = 16000}, type = "audio/wav"}}, expect = [{status = 200}, {text = true, nonempty = true}, {text = true, matches = '^[^\u2E80-\uFFFF]+$'}]},
+]
