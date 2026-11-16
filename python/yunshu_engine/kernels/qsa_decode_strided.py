@@ -96,8 +96,14 @@ _SOURCE = r"""
             const device T* kptr =
                 keys + (int64_t(batch_idx) * keys_strides[0] + int64_t(kv_head_idx) * keys_strides[1] + int64_t(key_pos) * keys_strides[2]) + int64_t(simd_lid) * qk_per_thread * keys_strides[3];
             score = 0;
-            for (int j = 0; j < qk_per_thread; ++j) {
-                score += q[j] * static_cast<U>(kptr[j * keys_strides[3]]);
+            if (keys_strides[3] == 1) {
+                for (int j = 0; j < qk_per_thread; ++j) {
+                    score += q[j] * static_cast<U>(kptr[j]);
+                }
+            } else {
+                for (int j = 0; j < qk_per_thread; ++j) {
+                    score += q[j] * static_cast<U>(kptr[j * keys_strides[3]]);
+                }
             }
             score = simd_sum(score);
         }
@@ -111,8 +117,14 @@ _SOURCE = r"""
         if (valid) {
             const device T* vptr =
                 values + (int64_t(batch_idx) * values_strides[0] + int64_t(kv_head_idx) * values_strides[1] + int64_t(key_pos) * values_strides[2]) + int64_t(simd_lid) * v_per_thread * values_strides[3];
-            for (int j = 0; j < v_per_thread; ++j) {
-                o[j] = o[j] * factor + exp_score * static_cast<U>(vptr[j * values_strides[3]]);
+            if (values_strides[3] == 1) {
+                for (int j = 0; j < v_per_thread; ++j) {
+                    o[j] = o[j] * factor + exp_score * static_cast<U>(vptr[j]);
+                }
+            } else {
+                for (int j = 0; j < v_per_thread; ++j) {
+                    o[j] = o[j] * factor + exp_score * static_cast<U>(vptr[j * values_strides[3]]);
+                }
             }
         } else {
             for (int j = 0; j < v_per_thread; ++j) {
@@ -130,8 +142,14 @@ _SOURCE = r"""
         const device T* kptr =
             keys + (int64_t(batch_idx) * keys_strides[0] + int64_t(kv_head_idx) * keys_strides[1] + int64_t(tail_pos) * keys_strides[2]) + int64_t(simd_lid) * qk_per_thread * keys_strides[3];
         U score = 0;
-        for (int j = 0; j < qk_per_thread; ++j) {
-            score += q[j] * static_cast<U>(kptr[j * keys_strides[3]]);
+        if (keys_strides[3] == 1) {
+            for (int j = 0; j < qk_per_thread; ++j) {
+                score += q[j] * static_cast<U>(kptr[j]);
+            }
+        } else {
+            for (int j = 0; j < qk_per_thread; ++j) {
+                score += q[j] * static_cast<U>(kptr[j * keys_strides[3]]);
+            }
         }
         score = simd_sum(score);
 
@@ -143,8 +161,14 @@ _SOURCE = r"""
 
         const device T* vptr =
             values + (int64_t(batch_idx) * values_strides[0] + int64_t(kv_head_idx) * values_strides[1] + int64_t(tail_pos) * values_strides[2]) + int64_t(simd_lid) * v_per_thread * values_strides[3];
-        for (int j = 0; j < v_per_thread; ++j) {
-            o[j] = o[j] * factor + exp_score * static_cast<U>(vptr[j * values_strides[3]]);
+        if (values_strides[3] == 1) {
+            for (int j = 0; j < v_per_thread; ++j) {
+                o[j] = o[j] * factor + exp_score * static_cast<U>(vptr[j]);
+            }
+        } else {
+            for (int j = 0; j < v_per_thread; ++j) {
+                o[j] = o[j] * factor + exp_score * static_cast<U>(vptr[j * values_strides[3]]);
+            }
         }
     }
 
