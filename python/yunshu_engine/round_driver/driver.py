@@ -708,15 +708,15 @@ class RoundDriver:
 
     def ngram_ok(self, req: Request) -> bool:
         """Whether ``req`` takes the model-free n-gram / suffix drafter: the generic layer only (packed
-        layers keep their batch-invariant tree verify), a greedy row without guide, thinking budget or
-        logprobs, with windowable processors."""
+        layers keep their batch-invariant tree verify), a greedy row without guide or thinking budget,
+        with windowable processors. Logprobs do not exclude a row: the draw never depends on them and a
+        window reports each row through its own one-row reduction (``row_logprobs``), the plain step's bits."""
         return bool(
             req.ngram
             and self.layer.caps.ngram
             and req.sampling is None
             and req.guide is None
             and req.budget is None
-            and not req.logprobs
             and req.prompt_logprobs is None
             and windowable(req.processors)
         )
