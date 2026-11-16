@@ -58,14 +58,14 @@
           ]
         },
         "generic": {
-          "s": "missing",
-          "why": "copy proposals need only a rollback-safe batch-invariant verify, no drafter weights; no non-Qwen3.5 family has the verify",
-          "owner": "flashnext80",
+          "s": "partial",
+          "why": "generic rows draft n-gram / suffix proposals verified as one upstream window; the rollback is trim or a cache transaction (sliding window, pooled KV, recurrent state), but the window is not batch-invariant (option A, 2026-11-07) and the model-free drafter stays lone-row",
+          "owner": "gspec",
           "impact": "medium",
-          "absent": [
+          "ev": [
             [
-              "python/yunshu_engine/spec_select.py",
-              "copy"
+              "python/yunshu_engine/round_driver/generic.py",
+              "def rolls_back"
             ]
           ]
         }
@@ -246,8 +246,16 @@
           ]
         },
         "generic": {
-          "s": "na",
-          "why": "no drafter on this path"
+          "s": "partial",
+          "why": "DSpark rows (lone_only False) draft on every row of a round, each on its own cache and ring; real-model solo == concurrent check pending",
+          "owner": "gspec",
+          "impact": "medium",
+          "ev": [
+            [
+              "python/yunshu_engine/round_driver/dspark.py",
+              "lone_only = False"
+            ]
+          ]
         }
       }
     },
@@ -525,14 +533,14 @@
           "why": "Dense Qwen3.5 family MTP or bounded-context DFlash2 only; other families retain established runner paths"
         },
         "generic": {
-          "s": "missing",
-          "why": "spec_select returns 'model family has no speculative path' for everything outside qwen3_5/qwen3_6/qwen3_5_moe; Qwen4 MTP is on flashnext80",
-          "owner": "flashnext80",
+          "s": "partial",
+          "why": "DeepSeek-V4-Flash checkpoint DSpark head loads on the generic layer through upstream mlx_vlm's deepseek_v4_dspark drafter module (YUNSHU_GENERIC_HEAD, experimental, off until the identity table is measured); GLM-5.3 MTP / DFlash2 wait for the checkpoints; upstream eagle3 is not wired",
+          "owner": "gspec",
           "impact": "high",
-          "absent": [
+          "ev": [
             [
-              "python/yunshu_engine/spec_select.py",
-              "gemma4"
+              "python/yunshu_engine/round_driver/dspark.py",
+              "DeepseekV4DsparkDraftModel"
             ]
           ]
         }
@@ -1590,9 +1598,11 @@
     "YUNSHU_GRAMMAR_PREWARM": "grammar_prewarm",
     "YUNSHU_SDPA_CHUNK": "sdpa_chunk_pre_nax",
     "YUNSHU_PLE_STORAGE": "ple_ssd_rows",
-    "YUNSHU_PLE_ROWS_DIR": "ple_ssd_rows"
+    "YUNSHU_PLE_ROWS_DIR": "ple_ssd_rows",
+    "YUNSHU_GENERIC_HEAD": "draft_family_coverage"
   },
-  "gap_budget": 11,
+  "gap_budget": 12,
+  "gap_budget_reason": "11 -> 12: draft_family_coverage@generic went na -> partial when the DeepSeek-V4-Flash DSpark head landed on the generic layer behind experimental YUNSHU_GENERIC_HEAD (off until its identity table is measured). Reviewer-approved (lead).",
   "settings_categories": [
     "speculative",
     "vlm-runner",

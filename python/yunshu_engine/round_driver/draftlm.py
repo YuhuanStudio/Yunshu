@@ -141,23 +141,37 @@ class AssistantDrafter(NgramDrafter):
 class RowDrafters:
     """What the driver draws a row's drafter from (built once per engine; ``None`` rows use n-gram)."""
 
-    def __init__(self, draft_lm: DraftLM | None = None, assistant: Any = None) -> None:
+    def __init__(
+        self, draft_lm: DraftLM | None = None, assistant: Any = None, head: Any = None
+    ) -> None:
         self.draft_lm = draft_lm
         self.assistant = assistant
+        self.head = head  # the checkpoint's own block drafter (dspark.DSparkHead)
 
     def make(self) -> NgramDrafter | None:
         if self.assistant is not None:
             return AssistantDrafter(self.assistant)
         if self.draft_lm is not None:
             return DraftLMDrafter(self.draft_lm)
+        if self.head is not None:
+            from .dspark import DSparkDrafter
+
+            return DSparkDrafter(self.head)
         return None
 
 
 def build_row_drafters(
-    lm: Any, model_path: str, draft_model: str | None, assistant_dir: str | None
+    lm: Any,
+    model_path: str,
+    draft_model: str | None,
+    assistant_dir: str | None,
+    checkpoint_head: bool = False,
+    head_room_bytes: int | None = None,
 ) -> RowDrafters | None:
-    """The configured drafters for ``lm`` (a mlx-vlm language model); a failing load logs and is skipped."""
-    draft_lm = assistant = None
+    """The configured drafters for ``lm`` (a mlx-vlm language model); a drafter that was asked for and fails to load raises (no silent run without it).
+    ``checkpoint_head``: also load the draft head the served checkpoint ships (DSpark), used when no
+    explicit draft model / assistant is configured."""
+    draft_lm = assistant = head = None
     cfg = getattr(lm, "config", None)
     if assistant_dir:
         try:
@@ -186,16 +200,33 @@ def build_row_drafters(
             logger.info(
                 "Round driver: Gemma-4 assistant drafter loaded from %s", assistant_dir
             )
-        except Exception:
-            logger.warning(
-                "Round driver: Gemma-4 assistant drafter not loaded", exc_info=True
-            )
+        except Exception as exc:
+            raise RuntimeError(
+                f"Gemma-4 assistant drafter requested ({assistant_dir}) but failed to load: {exc}"
+            ) from exc
     if draft_model and assistant is None:
         try:
             draft_lm = DraftLM.load(draft_model, getattr(cfg, "vocab_size", None))
             logger.info("Round driver: draft LM loaded from %s", draft_model)
-        except Exception:
-            logger.warning("Round driver: draft LM not loaded", exc_info=True)
-    if draft_lm is None and assistant is None:
+        except Exception as exc:
+            raise RuntimeError(
+                f"draft model requested ({draft_model}) but failed to load: {exc}"
+            ) from exc
+    if checkpoint_head and draft_lm is None and assistant is None:
+        from . import dspark
+
+        if dspark.detect(model_path) is not None:
+            try:
+                head = dspark.DSparkHead.load(model_path, lm, head_room_bytes)
+                logger.info(
+                    "Round driver: checkpoint DSpark head loaded (%d stages, taps %s)",
+                    len(head.model.stages),
+                    list(head.taps),
+                )
+            except Exception as exc:
+                raise RuntimeError(
+                    f"checkpoint DSpark head requested (YUNSHU_GENERIC_HEAD) but failed to load: {exc}"
+                ) from exc
+    if draft_lm is None and assistant is None and head is None:
         return None
-    return RowDrafters(draft_lm, assistant)
+    return RowDrafters(draft_lm, assistant, head)

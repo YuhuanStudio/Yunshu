@@ -3253,7 +3253,9 @@ class VLMEngine:
         of the generic layer, for requests that ask for speculation (``spec_decode``)."""
         draft = settings.get("YUNSHU_DRAFT_MODEL")
         assistant = settings.get("YUNSHU_GEMMA4_ASSISTANT")
-        if not (draft or assistant):
+        head_mode = settings.get("YUNSHU_GENERIC_HEAD")
+        self._generic_head_default = head_mode == "default"
+        if not (draft or assistant or head_mode != "off"):
             return None
         if (
             assistant
@@ -3263,9 +3265,38 @@ class VLMEngine:
             assistant = None
         from .round_driver.draftlm import build_row_drafters
 
-        return build_row_drafters(
-            self._model.language_model, model_path, draft, assistant
+        room = None
+        if head_mode != "off" and settings.get("YUNSHU_MEMORY_ADMISSION"):
+            import mlx.core as mx
+
+            from .memory_admission import GIB, default_reserve_bytes
+
+            total = self._memory_total_bytes()
+            reserve = settings.get("YUNSHU_MEMORY_RESERVE_GB")
+            keep = (
+                int(float(reserve) * GIB)
+                if reserve is not None
+                else default_reserve_bytes(total)
+            )
+            room = total - keep - int(mx.get_active_memory())
+            from .memory_admission import available_bytes
+
+            free = available_bytes()
+            if (
+                free is not None
+            ):  # what the host can still hand out, not just the ceiling arithmetic
+                room = min(room, free - keep)
+        drafters = build_row_drafters(
+            self._model.language_model,
+            model_path,
+            draft,
+            assistant,
+            checkpoint_head=head_mode != "off",
+            head_room_bytes=room,
         )
+        if drafters is None or drafters.head is None:
+            self._generic_head_default = False
+        return drafters
 
     def _build_text_constraint(self, json_schema):
         if json_schema is None:
@@ -4022,7 +4053,8 @@ class VLMEngine:
             xtc_probability=float(kwargs.get("xtc_probability") or 0.0),
             xtc_threshold=float(kwargs.get("xtc_threshold") or 0.0),
             spec_decode=bool(kwargs.get("spec_decode"))
-            or bool(settings.get("YUNSHU_NGRAM_DEFAULT")),
+            or bool(settings.get("YUNSHU_NGRAM_DEFAULT"))
+            or bool(getattr(self, "_generic_head_default", False)),
             tool_spec=kwargs.get("_tool_spec"),
             tool_recovery_tools=kwargs.get("_tool_recovery_tools"),
         )

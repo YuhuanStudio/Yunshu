@@ -718,7 +718,7 @@ class RoundDriver:
         would each need their own cut). Caches that cannot trim (rotating, recurrent) decode plain."""
         if row.ngram is None or row.force:
             return []
-        if len(self.batch.rows) != 1:
+        if row.ngram.lone_only and len(self.batch.rows) != 1:
             return []
         if row.ngram.needs_target_cache:
             row.ngram.cache = self.batch.cache
@@ -2194,8 +2194,8 @@ class RoundDriver:
 
         events: list[Event] = []
         used_all: list[int] = []
-        for (it, _tok, extra), toks, draft in zip(
-            draws, window_tokens, draft_tokens, strict=True
+        for b, ((it, _tok, extra), toks, draft) in enumerate(
+            zip(draws, window_tokens, draft_tokens, strict=True)
         ):
             row = it.row
             window = [row.pending, *draft]
@@ -2206,11 +2206,19 @@ class RoundDriver:
                 self._observe(row, len(window) - 1, keep - 1)
                 if row.ngram is not None:
                     row.ngram.observe(len(window) - 1, keep - 1)
+                    self.drafted += (
+                        len(window) - 1
+                    )  # the chain's _draft counts only the head's rows
             # a stop, the length limit or the thinking budget can cut the
             # window short: the cache keeps what was emitted
             used = self._emit(row, toks[:keep], extra, events)
-            if row.ngram is not None and len(rows) == 1:
-                row.ngram.observe_step(len(window) > 1, used, step_s)
+            if row.ngram is not None:
+                row.ngram.observe_step(
+                    len(window) > 1, used, step_s, timed=len(rows) == 1
+                )
+            if used and row.ngram is not None and row.ngram.taps:
+                # a block drafter's context: the tap hiddens of the positions the target kept
+                row.ngram.absorb(self.batch.taps[b][:used])
             if row.ngram is not None and row.ngram.needs_hidden:
                 # the target's hidden state at the last kept position: the assistant's next proposal reads it
                 kept = self.batch.hidden

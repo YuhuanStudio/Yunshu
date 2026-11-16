@@ -267,9 +267,12 @@ that keeps missing backs off for up to 8 steps.
 Guarantee (the old text path's): every kept token is the model's own top-1 over that T>1 window. It is
 not bitwise equal to one-token decode on stock kernels, which is why it is a documented opt-in and its
 reply checkpoints use their own APC namespace. Scope: greedy rows without guide, thinking budget,
-logprobs or prompt logprobs; windowable processors only; one decoding row at a time (rows of a batch cache
-would each need their own cut: concurrent rows decode plain); models whose cache cannot trim (rotating
-window, recurrent state) decode plain and log it once. Packed Qwen3.5 and Flash-Next rows never take this
+logprobs or prompt logprobs; windowable processors only. A rejected tail is cut by `cache.trim` for plain
+KV, and by an mlx-vlm `start_speculative_cache` transaction for caches `trim` cannot cut: a sliding window
+that has wrapped (the kept positions are replayed on the unwrapped snapshot), pooled / compressed KV and
+recurrent state (`generic.rolls_back`), so DeepSeek-V4 and GLM-5.3 caches roll back too. The model-free
+n-gram drafter still drafts one decoding row at a time; a drafter with per-row state (`lone_only` False,
+the DSpark head below) drafts on every row of a round. Packed Qwen3.5 and Flash-Next rows never take this
 drafter: their windows are batch-invariant verifies (MTP, DFlash copy drafts), so spec on equals spec off
 there and a `spec_decode` request changes nothing.
 
@@ -293,3 +296,16 @@ Both are used for requests with `spec_decode: true`; the assistant wins over a d
 and either wins over n-gram. Gemma-4's sliding-window cache rotates: once the context nears the window
 (512) a window can no longer be trimmed and the row decodes plain (the old text route stopped there too).
 Sampled (temperature > 0) rows decode plain on this layer.
+
+## Checkpoint draft head on the generic layer (DeepSeek-V4-Flash DSpark)
+
+DeepSeek-V4-Flash-0731 checkpoints ship a DSpark head in their `mtp.*` tensors: three MoE stages that draft a
+block in one forward from the target's layers 40-42 (`dspark_target_layer_ids`), through a low-rank Markov
+head. The stock loader drops it. With `YUNSHU_GENERIC_HEAD=request` (or `default` for every greedy row) the
+generic layer loads it (`round_driver/dspark.py`, in the checkpoint's own quantization) and a row drafts from
+it: the layer captures those layers' hidden states for every committed position (`GenericBatch.taps`; the
+prompt's last 128 positions at the end of prefill), the row's drafter keeps them in its own sliding ring
+(rejected draft positions never enter it, so it has nothing to roll back), and each round proposes up to 4
+tokens after the pending token. Same window, verify, greedy scope and APC namespace as the n-gram drafter;
+rows draft side by side. The flag is experimental: it stays off until the identity table (window vs
+one-token logits) and ms per round are measured on the model.

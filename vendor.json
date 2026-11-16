@@ -624,6 +624,22 @@
       "review_reason": "sync016 source diff review: KEEP + TAKE via mlx-vlm: MoE drafter class selection now uses MoeTextConfig type and bundled-drafter loading. Local round driver still owns exact per-request cache/verify transactions."
     },
     {
+      "kind": "derived",
+      "path": "python/yunshu_engine/round_driver/dspark.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "upstream_paths": [
+        "mlx_vlm/speculative/drafters/deepseek_v4_dspark/deepseek_v4_dspark.py"
+      ],
+      "commit": "7230940302cbe602054650f18a2f77db945bc57a",
+      "license": "MIT",
+      "local_changes": [
+        "load() reads the mtp.<stage>.* tensors of the served checkpoint (the stock sanitize drops them) into the upstream drafter module, already in MLX layout and quantized per module",
+        "per-row RotatingKVCache(128) ring per stage: absorb() of each committed tap hidden, no rollback of rejected draft positions"
+      ],
+      "why": "DeepSeek-V4-Flash DSpark block drafter on the generic round-driver layer (YUNSHU_GENERIC_HEAD, experimental)"
+    },
+    {
       "path": "python/yunshu_engine/constrained_spec.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",

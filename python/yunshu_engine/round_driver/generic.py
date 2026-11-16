@@ -11,10 +11,14 @@ the upstream batched forward (``BatchKVCache`` / left padding), the same call an
 What the layer returns to the driver are logits, not hidden states: the driver's ``_draw`` reads them
 through ``RoundDriver._logits``, which is the identity here. A prompt span yields ``[1, V]`` only when
 it ends the prompt (the first token's distribution), nothing otherwise; a decode step yields ``[N, V]``,
-one row per decoding window position. No model drafter: ``RoundDriver.can_draft`` is False (the
-model-free n-gram / suffix drafter, ``ngram.py``, is a per-request opt-in on a lone row). The user
-option ``YUNSHU_JUMP_FORWARD`` (default off) batches singleton grammar continuations; T>1 on
-upstream kernels may round differently from T=1. Ordinary rows still decode one token a round.
+one row per decoding window position. No packed drafter: ``RoundDriver.can_draft`` is False. Row drafters
+(``ngram.py``, ``draftlm.py``, ``dspark.py``) are per-request opt-ins on greedy rows; a window is one upstream
+T>1 call per row on the row's own cache, and a rejected tail is cut by ``trim`` or, for caches ``trim`` cannot
+cut (a wrapped sliding window, pooled KV, recurrent state), by a ``start_speculative_cache`` transaction
+(``rolls_back``). A drafter that declares ``taps`` also gets the hidden states of those target layers at
+every committed position (``absorb``). The user option ``YUNSHU_JUMP_FORWARD`` (default off) batches
+singleton grammar continuations; T>1 on upstream kernels may round differently from T=1. Ordinary rows
+still decode one token a round.
 
 Per-row model state: mRoPE models keep ``_rope_deltas`` / ``_position_ids`` on the language model
 between calls (upstream resets it per batch). Rows interleave here, so each call swaps the row's saved
@@ -99,6 +103,8 @@ class RowState:
     def __init__(self) -> None:
         self.saved: dict[str, Any] = {}
         self.rope_deltas: mx.array | None = None  # the decode kwarg (after the prompt)
+        # a block drafter's context rows of the prompt's last positions (target tap hiddens), [n, D]
+        self.tail: mx.array | None = None
 
 
 def row_adapter(lm: Any, row: Any):
@@ -291,6 +297,24 @@ def _logits_of(out: Any) -> mx.array:
     return cast(mx.array, out.logits if hasattr(out, "logits") else out)
 
 
+def tap_ids(row: Any) -> list[int] | None:
+    """Target layers whose hidden states the row's drafter reads (a block drafter: DSpark / DFlash2)."""
+    taps = getattr(getattr(row, "ngram", None), "taps", None)
+    return list(taps) if taps else None
+
+
+def tap_rows(out: Any) -> mx.array:
+    """The captured tap hiddens of an upstream call, concatenated over layers: ``[T, len(taps) * D]``."""
+    return mx.concatenate(out.hidden_states, axis=-1)[0]
+
+
+def _keep_tail(row: Any, rows: mx.array) -> None:
+    """Remember the last ``window`` prompt positions' tap rows (older ones never reach a drafter's ring)."""
+    keep = int(getattr(row.ngram, "window", 128))
+    tail = rows if row.state.tail is None else mx.concatenate([row.state.tail, rows])
+    row.state.tail = tail[-keep:]
+
+
 def prefill(
     lm: Any, row: Any, start: int, end: int, only: PrefillOnly | None = None
 ) -> mx.array | None:
@@ -313,6 +337,8 @@ def prefill(
     n = len(row.req.ids)
     final = end == n
     stop = end - 1 if final else end
+    taps = tap_ids(row)
+    extra = {"capture_layer_ids": taps} if taps else {}
     if only is not None and stop > start:
         fit_prefill_only(row.cache, only, n, stop - start)
     if stop > start:
@@ -323,8 +349,11 @@ def prefill(
             cache=row.cache,
             inputs_embeds=feats.embeds[:, start:stop],
             n_to_process=stop - start,
+            **extra,
             **feats.span(start, stop),
         )
+        if taps:
+            _keep_tail(row, tap_rows(out))
         if getattr(row.req, "prompt_logprobs", None) is not None:
             from .prompt_logprobs import score_span
 
@@ -341,8 +370,13 @@ def prefill(
         cache=row.cache,
         inputs_embeds=feats.embeds[:, n - 1 : n],
         logits_to_keep=1,
+        **extra,
         **feats.span(n - 1, n),
     )
+    if taps:
+        _keep_tail(row, tap_rows(out))
+        row.ngram.absorb(row.state.tail)
+        row.state.tail = None
     if only is not None:
         release_prefill_only(row.cache, only.slots)  # decode never reads them
     # the decode offsets: the prompt's own, else what the call just recorded on the model
@@ -389,6 +423,23 @@ def _trimmable(cache: Any, extra: int) -> bool:
     return off + extra <= int(size)
 
 
+def rolls_back(cache: Any, extra: int) -> bool:
+    """``cache`` can drop the last ``extra`` window positions after they are appended, by ``trim`` or by a
+    speculative cache transaction (mlx-vlm ``start_speculative_cache``): a sliding window that has wrapped
+    (the transaction replays the kept positions on the unwrapped snapshot), pooled / compressed KV and
+    recurrent state (they record their own state per window position)."""
+    subs = getattr(cache, "caches", None)
+    if subs is not None:
+        return all(rolls_back(c, extra) for c in subs)
+    from mlx_vlm.models.cache import BatchRotatingKVCache, RotatingKVCache
+
+    if isinstance(cache, (RotatingKVCache, BatchRotatingKVCache)):
+        return True
+    if callable(getattr(cache, "start_speculation", None)):
+        return True
+    return _trimmable(cache, extra)
+
+
 # "auto" and "q2" / "q3" / "q4" are the lossy YUNSHU_KV_QUANT_BITS options (kernels/quant_kv.py); only this layer carries them
 KV_FORMATS = ("bf16", "int8", "auto", "q2", "q3", "q4")
 
@@ -421,6 +472,10 @@ class GenericBatch(DecodeSet):
         self.hidden: mx.array | None = (
             None  # (1, T, D) normed hidden of the last forward
         )
+        # per row of the last forward: the cache transaction of a window whose rejected tail trim cannot cut
+        self._txns: list = []
+        # per row of the last forward: the tap hiddens of every window position (block drafters), [n, D]
+        self.taps: list = []
 
     @property
     def cache(self) -> list | None:
@@ -470,13 +525,26 @@ class GenericBatch(DecodeSet):
             raise ValueError("generic round driver needs a nonempty window per row")
         self._lens = list(lens)
         self.hidden = None
+        self._txns = [None] * len(lens)
+        self.taps = [None] * len(lens)
         hidden = (
             self.want_hidden
             and len(lens) == 1
             and hasattr(self.lm, "speculative_draft_hidden")
         )
+        try:
+            return self._forward_rows(lens, tokens, hidden)
+        except BaseException:
+            self.abort()
+            raise
+
+    def _forward_rows(self, lens: list[int], tokens: mx.array, hidden: bool) -> mx.array:
+        from mlx_vlm.speculative.cache_state import start_speculative_cache
+
         outs, at = [], 0
-        for row, n in zip(self.rows, lens, strict=True):
+        for i, (row, n) in enumerate(zip(self.rows, lens, strict=True)):
+            if n > 1 and not all(_trimmable(c, n) for c in row.cache):
+                self._txns[i] = start_speculative_cache(row.cache, n)
             kwargs = {}
             if row.state.rope_deltas is not None:
                 kwargs["rope_deltas"] = row.state.rope_deltas
@@ -491,6 +559,15 @@ class GenericBatch(DecodeSet):
                 sink = getattr(out, "hidden_states", None)
                 if sink:
                     self.hidden = self.lm.speculative_draft_hidden(sink[-1])
+            elif taps := tap_ids(row):
+                with row_adapter(self.lm, row):
+                    out = self.lm(
+                        tokens[None, at : at + n],
+                        cache=row.cache,
+                        capture_layer_ids=taps,
+                        **kwargs,
+                    )
+                self.taps[i] = tap_rows(out)
             else:
                 with row_adapter(self.lm, row):
                     out = self.lm(tokens[None, at : at + n], cache=row.cache, **kwargs)
@@ -500,15 +577,27 @@ class GenericBatch(DecodeSet):
         return outs[0] if len(outs) == 1 else mx.concatenate(outs)
 
     def can_trim(self, extra: int = 0) -> bool:
-        """Every cache of the decode batch can cut ``extra`` more window positions after appending them
-        (KV caches; a rotating cache only while its window has not wrapped; not recurrent state)."""
+        """Every cache of the decode batch can cut ``extra`` more window positions after appending them:
+        by ``trim`` (plain KV) or by a cache transaction (sliding window, pooled KV, recurrent state;
+        ``rolls_back``)."""
         return bool(self.rows) and all(
-            _trimmable(c, extra) for r in self.rows for c in r.cache
+            rolls_back(c, extra) for r in self.rows for c in r.cache
         )
 
+    def abort(self) -> None:
+        """Undo every open window transaction (a failed forward leaves the caches as before it)."""
+        for i, txn in enumerate(self._txns):
+            if txn is not None:
+                txn.abort()
+                self._txns[i] = None
+
     def commit(self, used: list[int]) -> None:
-        for r, u, n in zip(self.rows, used, self._lens, strict=True):
-            if u < n:
+        for i, (r, u, n) in enumerate(zip(self.rows, used, self._lens, strict=True)):
+            txn = self._txns[i] if i < len(self._txns) else None
+            if txn is not None:
+                txn.commit([int(u)])
+                self._txns[i] = None
+            elif u < n:
                 # a processor can reject a forced token; keep only the verified prefix
                 for c in r.cache:
                     if not c.is_trimmable():
@@ -532,5 +621,8 @@ __all__ = [
     "RowState",
     "cache_arrays",
     "new_cache",
+    "rolls_back",
+    "tap_ids",
+    "tap_rows",
     "prefill",
 ]

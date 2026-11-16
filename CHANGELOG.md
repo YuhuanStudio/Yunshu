@@ -86,6 +86,10 @@ patch release collects them.
   Quantized replies are not stored in the lossless prefix cache. Default stays bf16.
 - Driver metrics: inter-token latency, prefix-cache hit/miss counters, admit/APC latency marks; `YUNSHU_MAX_LORAS`
   caps the per-row LoRA bank.
+- Speculation windows on the generic layer roll back through cache transactions, so models whose cache
+  `trim` cannot cut (DeepSeek-V4 sliding window plus compressed KV, GLM-5.3 recurrent and pooled state)
+  can draft; the DeepSeek-V4-Flash checkpoint's own DSpark head loads with `YUNSHU_GENERIC_HEAD`
+  (experimental, off by default) and concurrent rows draft side by side.
 - A lone pipelined row on the generic layer queues its next step by the token alone, so the next step's KV
   write stays in place instead of copying the whole cache (Qwen2.5-3B, 8K: 159 → 182 tok/s, growing with context).
 - Qwen3.5 MoE checkpoints with an MTP head (`qwen3_5_moe`) load it and draft with it on the round driver; draft off is unchanged (identity and KLD equal to the previous release).

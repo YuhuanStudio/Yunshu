@@ -17,6 +17,8 @@ batch-invariant tree verifies (DFlash copy drafts, MTP) and stay on that path.
 
 from __future__ import annotations
 
+from typing import Any
+
 MAX_DRAFT = 5  # drafts per window (the text engine's k)
 MAX_COOL = 8
 WARM_STEPS = 3  # plain steps first: they measure what one token costs on this row
@@ -60,6 +62,13 @@ class NgramDrafter:
     mode = "ngram"  # spec_mode of the row
     needs_hidden = False  # True: the driver hands this drafter the target's hidden state (``carry``)
     needs_target_cache = False
+    lone_only = True  # drafts only while its row decodes alone (False: per-row state, any batch)
+    taps: tuple[int, ...] = ()  # target layers whose hiddens the drafter reads (``absorb`` of kept positions)
+    window = 128  # prompt positions of context a block drafter keeps (its ring size)
+
+    def absorb(self, hidden: Any) -> None:
+        """Committed positions' tap hiddens ``[n, D]`` (prompt tail at the first call, then each step's kept
+        positions); only a drafter with ``taps`` receives them."""
 
     def __init__(self, kind: str = "ngram", *, proposer=None) -> None:
         self.kind = kind
@@ -97,9 +106,14 @@ class NgramDrafter:
             return False
         return self.win_tok / self.win_s < 1.0 / self.plain_s
 
-    def observe_step(self, windowed: bool, tokens: int, seconds: float) -> None:
-        """One lone-row decode step took ``seconds`` and kept ``tokens``."""
+    def observe_step(
+        self, windowed: bool, tokens: int, seconds: float, timed: bool = True
+    ) -> None:
+        """One decode step took ``seconds`` and kept ``tokens``; ``timed`` False (several rows shared the
+        step): only the warm-up count advances, the timings stay those of the lone steps."""
         self.steps += 1
+        if not timed:
+            return
         if windowed:
             self.win_s = _ema(self.win_s, seconds)
             self.win_tok = _ema(self.win_tok, float(tokens))

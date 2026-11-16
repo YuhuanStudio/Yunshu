@@ -26,6 +26,7 @@ MATRIX = json.loads((PKG / "yunshu_engine" / "path_matrix.json").read_text())
 STATUSES = {"engaged", "na", "missing", "partial"}
 IMPACTS = {"high", "medium", "low"}
 OWNERS = {
+    "gspec",
     "decode16",
     "flashnext80",
     "apcomni",
