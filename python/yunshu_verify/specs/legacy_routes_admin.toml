@@ -430,9 +430,36 @@ kind = "http_case"
 target = ["server"]
 requires = ["chat"]
 env = {YUNSHU_AUTH_DISABLED = "0", YUNSHU_AUTH_TOKEN = "verify-token-fixture-leak"}
+tiers = ["quick", "merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget (a token env is a second server load)
 est_s = 10
 # neither the log ring nor the diagnostics bundle may carry the server's own bearer token
 step = [
   {method = "GET", path = "/v1/yunshu/logs", auth = "token", params = {limit = 200}, expect = [{status = 200}, {json = "records", len_gte = 1}, {text = true, not_contains = "verify-token-fixture-leak"}]},
   {method = "GET", path = "/v1/yunshu/bundle", auth = "token", timeout = 120, expect = [{status = 200}, {text = true, not_contains = "verify-token-fixture-leak"}]},
+]
+
+[cell.console_logs_stream_opens]
+covers = ["route:GET /v1/yunshu/logs/stream"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["quick", "merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget (a token env is a second server load)
+est_s = 10
+# the endless log tail: an SSE response (status 200, text/event-stream) that stays open; the cell closes it after a short read
+step = [
+  {method = "GET", path = "/v1/yunshu/logs/stream", params = {level = "warning"}, stream = "open", expect = [{status = 200}, {header = "content-type", contains = "text/event-stream"}, {json = "opened", eq = true}]},
+]
+
+[cell.console_models_local_loaded_complete]
+covers = ["route:GET /v1/yunshu/models/local"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["quick", "merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget (a token env is a second server load)
+est_s = 5
+# every model the inventory marks loaded has a size and is complete on disk (the old check's per-row judgement)
+step = [
+  {method = "GET", path = "/v1/yunshu/models/local", params = {refresh = "true"}, expect = [{status = 200}, {json = "models.?loaded=True.size_bytes", all_gt = 0}, {json = "models.?loaded=True.complete", all_eq = true}]},
 ]

@@ -238,3 +238,17 @@ est_s = 60
 step = [
   {ws = "responses", args = {model = "${model}", input = "Say hi.", max_output_tokens = 24}, until = ["response.completed", "response.incomplete", "response.failed", "error"], expect = [{json = "types.0", eq = "response.created"}, {json = "last_type", in = ["response.completed", "response.incomplete"]}]},
 ]
+
+[cell.sdk_openai_translations_chinese]
+covers = ["route:POST /v1/audio/translations"]
+level = "L1"
+kind = "sdk_case"
+sdk = "openai"
+target = ["server"]
+requires = ["asr", "translate"]
+tiers = ["merge", "release", "bringup"]
+est_s = 90
+# the openai SDK's typed audio.translations.create on Chinese speech (macOS `say`, voice Meijia): English text out, no CJK character
+step = [
+  {call = "audio.translations.create", args = {model = "${model}", file = {filename = "zh.wav", gen = {kind = "speech", text = "今天天气很好，我们一起去公园散步吧。", voice = "Meijia", rate = 16000}, type = "audio/wav"}}, expect = [{json = "text", nonempty = true}, {json = "text", matches = '^[^\u2E80-\uFFFF]+$'}]},
+]

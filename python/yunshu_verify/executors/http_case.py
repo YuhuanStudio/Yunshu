@@ -16,7 +16,7 @@ the executor (``executors/binary.py``: a WAV sine, silent or corrupt, a PNG, arb
 ``{bytes = true, len_eq = n, starts_with = "RIFF"}`` on the raw body of a binary answer.
 
 ``auth = "token"`` sends ``Authorization: Bearer`` with the session's token (``YUNSHU_AUTH_TOKEN``, set by a cell's
-``env``); ``auth = "none"`` (the default) sends no token. A ``token`` step in a session without a token fails. ``stream = true`` reads server-sent events; the expectation body is then
+``env``); ``auth = "none"`` (the default) sends no token. A ``token`` step in a session without a token fails. ``stream = "open"`` opens an endless event stream and judges its status and headers (a read of up to 3 s, then closed); ``stream = true`` reads server-sent events; the expectation body is then
 ``{"events": [...], "done": bool}``. A cell stops at its first failing step (the later ones depend on it).
 
 ``poll = {until = [...], field = "status", every = 0.5, within = 900}`` repeats the request (GET, for a job) until the
@@ -348,6 +348,19 @@ def _send_raw(client, st: dict, saved: dict):
     if "timeout" in st:
         kw["timeout"] = st["timeout"]
     path = _sub(st["path"], saved)
+    if st.get("stream") == "open":  # an endless event stream (logs/stream): the status and headers prove it opened; read what arrives within 3 s, then close
+        import httpx
+
+        kw["timeout"] = httpx.Timeout(10.0, read=3.0)
+        first = b""
+        with client.stream(st["method"], path, **kw) as r:
+            try:
+                for chunk in r.iter_raw():
+                    first += chunk
+                    break
+            except httpx.ReadTimeout:
+                pass
+            return r.status_code, dict(r.headers), {"opened": True, "first_bytes": len(first)}, first.decode("utf-8", errors="replace"), first
     if st.get("stream"):
         with client.stream(st["method"], path, **kw) as r:
             raw = b"".join(r.iter_bytes())

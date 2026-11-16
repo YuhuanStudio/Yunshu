@@ -17,7 +17,7 @@ Step keys: ``call`` (dotted method path on the client), ``args``, ``expect`` (``
 only constructs models, so a malformed event passes it), ``bytes`` (the call returns binary content; ``expect`` reads ``{size, text}``), ``sum`` (``{name = ["path", ...]}``: the numbers at those paths added, an absent or null one counting 0: Anthropic's usage splits
 the prompt into fresh, cache-read and cache-written tokens), ``join`` (``{name = "path"}``: the text
 pieces at a path, ``null`` ones skipped, joined and saved: the text of a streamed answer). An argument ``file = {filename,
-content, type}`` becomes the SDK's upload tuple. ``${name}`` takes a saved value (a lone
+content | gen, type}`` (``gen``: a generated binary fixture, executors/binary.py) becomes the SDK's upload tuple. ``${name}`` takes a saved value (a lone
 ``${name}`` keeps its type) and ``${model}`` / ``${nonce}`` the session's.
 """
 
@@ -27,7 +27,7 @@ import re
 
 from .. import expect as ex
 from ..spec import Cell
-from . import Ctx, Fail, Outcome, register
+from . import Ctx, Fail, Outcome, binary, register
 
 SDKS = ("openai", "anthropic")
 STEP_KEYS = {
@@ -142,7 +142,7 @@ def _files(args: dict) -> dict:
             **args,
             "file": (
                 f["filename"],
-                f["content"].encode(),
+                binary.build(f["gen"]) if "gen" in f else f["content"].encode(),
                 *([f["type"]] if f.get("type") else []),
             ),
         }

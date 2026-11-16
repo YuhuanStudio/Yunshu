@@ -509,7 +509,7 @@ expires = 2027-01-31
 [[exclude]]
 id = "setting:YUNSHU_VLM_APC_DISK_ENCODING=*"
 kind = "unimplemented-gap"
-reason = "no test sets the APC disk encoding; needs an SSD round-trip identity cell for raw and zstd"
+reason = "no test sets the APC disk encoding. A cell attempt 11-17 (clear the RAM tier, ask again) failed its premise: clearing RAM drops entries, it does not demote them (apc_manager.clear_tier), and the lower tiers only receive what RAM evicts or what is resident at shutdown; the encoding also applies to the YUNSHU_VLM_APC_DISK_TIERS volumes. It needs a two-session cell (serve, shut down so resident checkpoints persist, restart on the same disk dir with a lower tier, ask again: cached tokens and identical output) that the session runner does not have"
 owner = "line-verify2"
 expires = 2027-01-31
 
