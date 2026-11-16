@@ -5,7 +5,7 @@ family without a packed layer. Greedy decoding of a random LM falls into short c
 exactly where prompt lookup wins. The guarantee pinned here is the old verifier's: kept tokens are the
 model's top-1 over the window, so on this tie-free model they equal the plain loop; cache offsets
 match after every rejected tail (trim); counters report the rounds; rows the drafter cannot serve
-(sampled, guided, logprobs, concurrent rows, caches that cannot trim) decode plain.
+(sampled, guided, prompt logprobs, concurrent rows, caches that cannot trim) decode plain.
 """
 
 from __future__ import annotations
@@ -115,7 +115,6 @@ def test_suffix_proposer_kind():
     "extra",
     [
         {"sampling": _params(seed=3)},
-        {"logprobs": True},
         {"prompt_logprobs": 1},
     ],
 )
@@ -125,6 +124,21 @@ def test_rows_the_drafter_cannot_serve_decode_plain(extra):
     d = make(lm)
     d.add(req(lm, ids, 6, **extra))
     assert d.rows[0].ngram is None
+
+
+@pytest.mark.parametrize("top", [0, 3])
+def test_a_logprobs_row_drafts_and_reports_the_bits_of_the_plain_row(top):
+    """Asking for logprobs neither stops drafting nor changes a reported value: spec on == spec off, logprobs included
+    (the gspec identity cells request logprobs; a row that decoded plain for them left the drafter untested)."""
+    lm = TinyLM()
+    ids = prompt(12)
+    h, off_h = handle(), handle()
+    on = run(make(lm), [req(lm, ids, 48, h, logprobs=True, top_logprobs=top)])
+    assert windows(), "a logprobs row never drafted"
+    assert h.stats.spec_drafted > 0 and h.stats.spec_accepted > 0
+    off = run(make(lm), [req(lm, ids, 48, off_h, ngram=False, logprobs=True, top_logprobs=top)])
+    assert tokens(on, h) == tokens(off, off_h) == reference(lm, ids, 48)
+    assert [e.logprob for e in on[h]] == [e.logprob for e in off[off_h]]
 
 
 def test_concurrent_rows_draft_side_by_side_and_equal_solo_and_spec_off():
