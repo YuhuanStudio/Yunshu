@@ -247,12 +247,16 @@
         },
         "generic": {
           "s": "partial",
-          "why": "DSpark rows (lone_only False) draft on every row of a round, each on its own cache and ring; real-model solo == concurrent check pending",
+          "why": "DSpark and MTP-head rows (lone_only False) draft on every row of a round, each on its own cache; real-model solo == concurrent check pending",
           "owner": "gspec",
           "impact": "medium",
           "ev": [
             [
               "python/yunshu_engine/round_driver/dspark.py",
+              "lone_only = False"
+            ],
+            [
+              "python/yunshu_engine/round_driver/mtp_head.py",
               "lone_only = False"
             ]
           ]

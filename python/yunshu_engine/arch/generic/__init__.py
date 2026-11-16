@@ -1,12 +1,14 @@
 """Every other mlx-vlm family: the model's own upstream forward per row, no drafter (``generic.py``)."""
 
-from ..manifest import CheckpointAliases, PrefillOnlyCaches, Support, no, yes
+from ..manifest import CheckpointAliases, MtpHead, PrefillOnlyCaches, Support, no, yes
 from ..manifest import Feature as F
 
 MANIFEST: dict[F, Support] = {
     F.SPEC_MTP: no("the generic layer takes no drafter"),
     F.SPEC_DFLASH: no("the generic layer takes no drafter"),
-    F.SPEC_NGRAM: yes("n-gram / suffix, draft LM, Gemma-4 assistant row drafters"),
+    F.SPEC_NGRAM: yes(
+        "n-gram / suffix, draft LM, Gemma-4 assistant, checkpoint head (DSpark, MTP) row drafters"
+    ),
     F.KV_INT8: yes(
         "int8 rows dequantize through DequantKVCache for the upstream forward"
     ),
@@ -61,6 +63,13 @@ TRAITS: dict[str, Traits] = {
     # Gemma 4: thinking off unless asked (its template opens a thought channel otherwise); assistant drafter
     "gemma4": Traits(
         thinking_default=False, name_hints=("gemma-4",), draft_assistant=True
+    ),
+    # GLM-5.3: a one-layer MTP head (num_nextn_predict_layers=1): eh_proj / enorm / hnorm / norm + one decoder block
+    "glm5_next": Traits(
+        mtp_head=MtpHead(
+            "glm5_next_mtp",
+            rules=((r"^block\.", "mtp_block."), (r"^norm\.", "shared_head_norm.")),
+        )
     ),
 }
 

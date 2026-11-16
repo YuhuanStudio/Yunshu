@@ -3250,6 +3250,7 @@ class VLMEngine:
             assistant,
             checkpoint_head=head_mode != "off",
             head_room_bytes=room,
+            mtp_head=registry.traits(self._config.get("model_type")).mtp_head,
         )
         if drafters is None or drafters.head is None:
             self._generic_head_default = False

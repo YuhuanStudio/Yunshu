@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from typing import Any
 
+LAST_HIDDEN = -1  # a ``taps`` entry: the target's last-layer output after its final norm (not a layer index)
 MAX_DRAFT = 5  # drafts per window (the text engine's k)
 MAX_COOL = 8
 WARM_STEPS = 3  # plain steps first: they measure what one token costs on this row
@@ -63,7 +64,7 @@ class NgramDrafter:
     needs_hidden = False  # True: the driver hands this drafter the target's hidden state (``carry``)
     needs_target_cache = False
     lone_only = True  # drafts only while its row decodes alone (False: per-row state, any batch)
-    taps: tuple[int, ...] = ()  # target layers whose hiddens the drafter reads (``absorb`` of kept positions)
+    taps: tuple[int, ...] = ()  # target layers whose hiddens the drafter reads (``absorb`` of kept positions); ``(LAST_HIDDEN,)``: the final normed hidden
     window = 128  # prompt positions of context a block drafter keeps (its ring size)
 
     def absorb(self, hidden: Any) -> None:

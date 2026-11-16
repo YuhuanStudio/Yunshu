@@ -640,6 +640,23 @@
       "why": "DeepSeek-V4-Flash DSpark block drafter on the generic round-driver layer (YUNSHU_GENERIC_HEAD, experimental)"
     },
     {
+      "kind": "derived",
+      "path": "python/yunshu_engine/round_driver/mtp_head.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "upstream_paths": [
+        "mlx_vlm/speculative/drafters/mtp_base.py",
+        "mlx_vlm/speculative/drafters/glm5_next_mtp/glm5_next_mtp.py"
+      ],
+      "commit": "7230940302cbe602054650f18a2f77db945bc57a",
+      "license": "MIT",
+      "local_changes": [
+        "load() reads the mtp.0.* tensors of the served checkpoint (the stock sanitize drops them), renamed by the family's declared rules, into the upstream drafter module; bits / group size read off the stored tensors",
+        "per-row session (cache + position) swapped into the shared drafter; proposal = catch-up over committed positions, then chained one-token steps rolled back by trim or cache transaction (upstream's seed / draft_block / accept_verified_tokens state machine is not used)"
+      ],
+      "why": "checkpoint MTP head (GLM-5.3) on the generic round-driver layer (YUNSHU_GENERIC_HEAD, experimental)"
+    },
+    {
       "path": "python/yunshu_engine/constrained_spec.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",

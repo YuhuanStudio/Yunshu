@@ -35,6 +35,7 @@ from typing import Any, cast
 import mlx.core as mx
 
 from .decode_set import DecodeSet
+from .ngram import LAST_HIDDEN
 
 # attributes an mRoPE language model carries from one call to the next (mrope.clear_rope_state)
 STATE_ATTRS = ("_position_ids", "_rope_deltas", "_batch_rope_deltas")
@@ -303,6 +304,17 @@ def tap_ids(row: Any) -> list[int] | None:
     return list(taps) if taps else None
 
 
+def tap_kwargs(row: Any) -> dict:
+    """The upstream call arguments that return the row's drafter taps: ``capture_layer_ids`` for layer taps,
+    ``return_hidden`` (the final normed hidden) for ``(LAST_HIDDEN,)``."""
+    taps = tap_ids(row)
+    if not taps:
+        return {}
+    if taps == [LAST_HIDDEN]:
+        return {"return_hidden": True}
+    return {"capture_layer_ids": taps}
+
+
 def tap_rows(out: Any) -> mx.array:
     """The captured tap hiddens of an upstream call, concatenated over layers: ``[T, len(taps) * D]``."""
     return mx.concatenate(out.hidden_states, axis=-1)[0]
@@ -338,7 +350,7 @@ def prefill(
     final = end == n
     stop = end - 1 if final else end
     taps = tap_ids(row)
-    extra = {"capture_layer_ids": taps} if taps else {}
+    extra = tap_kwargs(row)
     if only is not None and stop > start:
         fit_prefill_only(row.cache, only, n, stop - start)
     if stop > start:
@@ -565,12 +577,12 @@ class GenericBatch(DecodeSet):
                 sink = getattr(out, "hidden_states", None)
                 if sink:
                     self.hidden = self.lm.speculative_draft_hidden(sink[-1])
-            elif taps := tap_ids(row):
+            elif taps := tap_kwargs(row):
                 with row_adapter(self.lm, row):
                     out = self.lm(
                         tokens[None, at : at + n],
                         cache=row.cache,
-                        capture_layer_ids=taps,
+                        **taps,
                         **kwargs,
                     )
                 self.taps[i] = tap_rows(out)
@@ -629,6 +641,7 @@ __all__ = [
     "new_cache",
     "rolls_back",
     "tap_ids",
+    "tap_kwargs",
     "tap_rows",
     "prefill",
 ]
