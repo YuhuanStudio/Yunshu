@@ -606,8 +606,8 @@ def test_candoff_arm_is_built_with_the_spec_off_env():
         env={"YUNSHU_DRAFT_MODEL": "/d"},
         cand_env={"YUNSHU_NGRAM_DEFAULT": "1"},
         base_env={},
-        base=SimpleNamespace(path=Path("/b")),
-        cand=SimpleNamespace(path=Path("/c")),
+        base=SimpleNamespace(path=Path("/b"), python="python3"),
+        cand=SimpleNamespace(path=Path("/c"), python="python3"),
     )
     spec = abrun.Runner.arm_spec(fake, {"name": "candoff", "cells": []})
     assert "YUNSHU_DRAFT_MODEL" not in spec["env"]
