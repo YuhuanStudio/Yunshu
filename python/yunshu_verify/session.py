@@ -99,6 +99,9 @@ def group_by_env(cells: list[Cell]) -> dict[tuple, list[Cell]]:
 # catalog models in this reserved ``env`` key (comma separated ids). It is not a setting: the session strips it, links the
 # primary and the extra checkpoints into one throwaway directory and serves it with ``--models-dir``.
 MULTI_KEY = "VERIFY_MODELS"
+# A cell that stops and starts its own servers (executors/restart_case.py) names this reserved ``env`` key: the session starts no server
+# for its group, it only hands the cell the model directory and the environment a session server would get.
+OWN_KEY = "VERIFY_OWN_SERVER"
 
 
 def split_multi(env: tuple) -> tuple[dict, list[str]]:
@@ -166,6 +169,9 @@ def run_model(
         }
         emit({**base, "status": "running"})
         srv = multi_root = None
+        if dict(env).get(OWN_KEY):
+            statuses += _run_own_server_cells(entry, cells, env, sid, base, items, emit, run_id=run_id, models_dir=models_dir, log_root=log_root)
+            continue
         try:
             plain_env, extra = split_multi(env)
             dirs = model_dirs(models_dir)
@@ -232,6 +238,28 @@ def run_model(
             if multi_root is not None:
                 shutil.rmtree(multi_root, ignore_errors=True)
     return statuses
+
+
+def _run_own_server_cells(entry, cells, env, sid, base, items, emit, *, run_id, models_dir, log_root) -> list[str]:
+    """The cells of an OWN_KEY group: no session server; each cell starts its own (restart_case) from the model directory and the session
+    environment given here. A checkpoint that is not on disk is INFRA for the group, like a server that does not come up."""
+    try:
+        primary = resolve_model_dir(entry, model_dirs(models_dir))
+    except Exception as exc:
+        for c in cells:
+            for e in runner.cell_events(run_id, sid, entry["id"], c, Outcome("NOT_RUN", [f"session did not run: {exc}"[:400]]), 0.0):
+                emit(e)
+        emit({**base, "status": "INFRA"})
+        return ["NOT_RUN"] * len(cells)
+    plain = {k: v for k, v in dict(env).items() if k not in (OWN_KEY, MULTI_KEY)}
+    ctx = Ctx(
+        model=entry,
+        items=items,
+        vars={"model_dir": str(primary), "server_env": SESSION_ENV | plain, "log_root": str(log_root or tempfile.gettempdir()), "nonce": uuid.uuid4().hex[:12]},
+    )
+    out = runner.execute(runner.Plan(cells, []), ctx, emit, run_id=run_id, session_id=sid, model=entry["id"])
+    emit({**base, "status": "done", "load_s": 0.0})
+    return out
 
 
 def qa_fixture(root: Path) -> str:

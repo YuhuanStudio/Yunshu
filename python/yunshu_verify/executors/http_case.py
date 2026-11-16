@@ -374,8 +374,9 @@ def _send_raw(client, st: dict, saved: dict):
     return r.status_code, dict(r.headers), body, r.text, getattr(r, "content", b"")  # fakes without a body buffer still work (bytes expectations need the real one)
 
 
-def run(cell: Cell, ctx: Ctx) -> Outcome | None:
-    saved: dict = dict(ctx.vars)
+def run(cell: Cell, ctx: Ctx, saved: dict | None = None) -> Outcome | None:
+    """``saved`` (optional): the variable dict to run against and update, so a caller (restart_case) keeps saved values across phases."""
+    saved = dict(ctx.vars) if saved is None else saved
     seen = []
     polls = {}
     with fake.serving(cell.params.get("upstream", [])) as ups:
