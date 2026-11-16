@@ -53,6 +53,8 @@ MODEL_ONLY = {
 MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.kind == "capmatrix"}
 # non-chat engines, token-accounting contracts and the memory ledger (real Metal counters) need the real model behind them (tests/unit/test_verify_modality.py has stand-ins)
 MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.kind in ("modality", "chat_contract", "memory_ladder")}
+# the scripted engine cannot emit a forced or serial tool call, nor the SDK tool / schema / logprob answers: a model session does
+MODEL_ONLY |= {"chat_serial_tool_call", "sdk_openai_tools_schema"}
 # the scripted engine honours neither min_tokens nor prompt_logprobs; the real engine is checked by these cells on a model
 MODEL_ONLY |= {"sampled_top_p_contract", "prompt_logprobs_echo"}
 # migrated route cells that need a real model or service: the scripted engine cannot emit tool calls, citations, JSON,

@@ -1124,3 +1124,136 @@ reason = "chains TTS output into ASR; needs a roundtrip modality mode or a sessi
 [[later]]
 legacy = "verify.verify_voicedesign"
 reason = "needs an instruct-pair mode on the tts modality (executor feature)"
+
+# ── scripts/release/gate_checks.py (the release gate's served checks) ──
+[[partial]]
+legacy = "gate.sdk"
+cells = ["sdk_openai_wire", "sdk_openai_tools_schema", "sdk_anthropic_wire", "capmatrix_core", "capmatrix_tools", "capmatrix_structured", "capmatrix_reasoning", "capmatrix_media", "capmatrix_anthropic"]
+gap = "the SDK-parsed image_url input and the SDK-parsed anthropic thinking block are not asserted by an SDK cell (capmatrix_media and capmatrix_anthropic run them over raw HTTP)"
+
+[[partial]]
+legacy = "gate.cancel"
+cells = ["capmatrix_stream"]
+gap = "capmatrix cancel_midstream aborts after 5 chunks and checks the next answer; the gate's 20-chunk drop and its 60 s bound on the next answer's wall time (gpuq pauses excluded) are not asserted"
+
+[[partial]]
+legacy = "gate.long"
+cells = ["capmatrix_cache"]
+gap = "the 32K needle row is covered; the 64K-128K prompt ladder with its 90 % prompt-token bound waits for the long executor (the next milestone)"
+
+[[partial]]
+legacy = "gate.family"
+cells = ["chat_completions_wire", "chat_streaming_wire", "tool_call_parse", "json_mode_object", "vision_colour", "ocr_drawn_text", "asr_spoken_words", "tts_wav_length"]
+gap = "the imagegen step (image generation) is not built: needs the image_gen trait and an image-pixel modality mode (executor feature)"
+
+[[later]]
+legacy = "gate.stage.install"
+reason = "needs an install executor (a fresh uv install of the commit into GATE_ROOT and the commit marker check); not built"
+
+[[partial]]
+legacy = "gate.stage.serve-27b"
+cells = ["served_model_ready", "chat_completions_wire", "chat_streaming_wire", "tool_call_parse", "speed_ttft", "speed_decode", "identity_digest"]
+gap = "the same cells run on the 27B catalog entries in a release session, which has not been run; the stage's own serve-27b rows are not compared with them"
+
+[[partial]]
+legacy = "gate.stage.families"
+cells = ["served_model_ready", "chat_completions_wire", "chat_streaming_wire", "tool_call_parse", "vision_colour", "speed_ttft", "speed_decode"]
+gap = "the per-family served cells are the famcheck set; the flashnext and gemma4-e2b stock and in-process speed rows (check_stock_speed.py) are not cells"
+
+[[later]]
+legacy = "gate.stage.soak-mmlu"
+reason = "paired MMLU-Pro accuracy needs a quality_eval executor (the next milestone)"
+
+[[later]]
+legacy = "gate.stage.soak-realistic"
+reason = "a timed realistic mixed load with a memory census needs a soak executor (not built; memory_ladder is a context ladder, not a soak)"
+
+[[later]]
+legacy = "gate.stage.agent-sessions"
+reason = "external agent clients (Claude Code / Codex / opencode sessions) need an agent-session executor (agentcompat / agentbench; not built)"
+
+[[later]]
+legacy = "gate.stage.long"
+reason = "the long-context identity and APC suite at 32K-128K needs the long executor (the next milestone)"
+
+# ── scripts/dev/m3sweep (the M3 helper's correctness sweep; its jobs are scripts/research/m3sweep_jobs.py) ──
+[[later]]
+legacy = "m3sweep.env"
+reason = "needs an env executor (the locked uv tree against the installed SDK versions); not built"
+
+[[later]]
+legacy = "m3sweep.units"
+reason = "needs a pytest executor (the unit suite run against a model root); not built, the unit tests run through the pytest tier"
+
+[[partial]]
+legacy = "m3sweep.wire-q25-3b"
+cells = ["chat_completions_wire", "chat_streaming_wire", "completions_wire", "anthropic_messages_wire", "responses_wire", "ollama_wire", "chat_serial_tool_call", "capmatrix_core", "capmatrix_tools", "capmatrix_structured"]
+gap = "truncate and stop over the messages, responses and ollama dialects, and the schema case over the non-chat dialects, are not asserted by any cell"
+
+[[partial]]
+legacy = "m3sweep.wire-q35-08b"
+cells = ["chat_completions_wire", "chat_streaming_wire", "completions_wire", "anthropic_messages_wire", "responses_wire", "ollama_wire", "chat_serial_tool_call", "capmatrix_core", "capmatrix_tools", "capmatrix_structured"]
+gap = "truncate and stop over the messages, responses and ollama dialects, and the schema case over the non-chat dialects, are not asserted by any cell"
+
+[[partial]]
+legacy = "m3sweep.wire-q35-9b"
+cells = ["chat_completions_wire", "chat_streaming_wire", "completions_wire", "anthropic_messages_wire", "responses_wire", "ollama_wire", "chat_serial_tool_call", "capmatrix_core", "capmatrix_tools", "capmatrix_structured"]
+gap = "truncate and stop over the messages, responses and ollama dialects, and the schema case over the non-chat dialects, are not asserted by any cell"
+
+[[partial]]
+legacy = "m3sweep.routes"
+cells = ["chat_completions_wire", "responses_wire", "anthropic_messages_wire", "tokenizer_wire", "model_and_introspection_routes", "ollama_wire", "health_live", "operations_requests"]
+gap = "its job is the route_checks registry on two small servers; the cells above cover the routes the registry checks in their own rows, and the route_checks rows still partial or later carry their own gaps"
+
+[[partial]]
+legacy = "m3sweep.routes-speech"
+cells = ["tts_wav_length", "asr_spoken_words", "asr_spoken_chinese"]
+gap = "tts_served (the route check of the TTS model) is partial and whisper_translations waits for a catalog session of the speech models"
+
+[[partial]]
+legacy = "m3sweep.routes-ocr"
+cells = ["ocr_drawn_text"]
+gap = "ocr_served (the route check of GLM-OCR) waits for a catalog OCR session"
+
+[[later]]
+legacy = "m3sweep.routes-image"
+reason = "image generation is not built (image_served and images_absent need the image_gen trait and an image modality mode)"
+
+[[partial]]
+legacy = "m3sweep.routes-embed"
+cells = ["embeddings_geometry", "embeddings_scoring", "rerank_relevance_order"]
+gap = "embed_served and the embeddings route check wait for a catalog embedding session (M4)"
+
+[[later]]
+legacy = "m3sweep.routes-embed2"
+reason = "EmbeddingGemma 2 image, audio and video embeddings need the modality modes (executor feature) and embed_gemma2_served"
+
+[[partial]]
+legacy = "m3sweep.omni-gemma"
+cells = ["chat_completions_wire", "chat_streaming_wire", "sdk_openai_wire"]
+gap = "the omni_* route checks: generated audio and images, the Realtime voice cascade (M4 session) are not cells yet"
+
+[[later]]
+legacy = "m3sweep.agent-q35-2b"
+reason = "the one-Read-per-turn agent protocol needs an agent-session executor (not built)"
+
+[[later]]
+legacy = "m3sweep.agent-q25-3b"
+reason = "the agent-session protocol needs an agent-session executor (not built)"
+
+# ── scripts/research/fullcmp_run.py (the fair competitor comparison batches; not Yunshu correctness checks) ──
+[[later]]
+legacy = "fullcmp.B1"
+reason = "competitor throughput comparison (core cross, 27B): owned by fullcmp; the baseline comparison of the trend milestone is not built"
+
+[[later]]
+legacy = "fullcmp.B2"
+reason = "competitor concurrency and context sweeps: owned by fullcmp; the baseline comparison of the trend milestone is not built"
+
+[[later]]
+legacy = "fullcmp.B4"
+reason = "behaviour checks run per competitor engine by fullcmp; the Yunshu side is the capmatrix groups, the cross-engine table is the comparison harness's"
+
+[[later]]
+legacy = "fullcmp.B5"
+reason = "agent sessions (Claude Code through agentbench) need an agent-session executor (not built)"
