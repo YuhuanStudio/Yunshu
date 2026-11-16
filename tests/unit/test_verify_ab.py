@@ -336,7 +336,7 @@ def digest_capture(drift=False, off=False, spec=spec_for):
         }
         if cid in GSPEC_PROMPTS:  # every prompt of a gspec cell reports its own counters
             return {n: {**item, "spec": spec(name, n)} for n in GSPEC_PROMPTS[cid]}
-        return {"p": item}
+        return {"p": {**item, "spec": spec(name, "p")}}
 
     return cap
 
@@ -999,6 +999,45 @@ def test_gpuq_stamps_inside_the_counters_are_not_prompts(tmp_path, repo, monkeyp
     assert code == 0, v
     nums = stage(v, "gspec_speed")["numbers"]["spec"]["cand"]["ab_gspec_speed_decode"]
     assert set(nums) == {"copy_code", "copy_prose"}
+
+
+def test_identity_cell_fails_when_the_engaged_drafter_never_drafted(tmp_path, repo, monkeypatch):
+    """Not only the gspec cells: an engaged drafter (mtp, dflash, ...) that drafted nothing in ab_identity means base == cand
+    compared plain rows with plain rows."""
+
+    def never(name, prompt):
+        return {**spec_for(name, prompt), "drafted": 0, "accepted": 0}
+
+    code, v, _, _ = run_ab(
+        tmp_path, repo, monkeypatch,
+        {**BASE_SCRIPT, "capture": digest_capture(spec=never), "mode": {"cand": "mtp", "base": "mtp"}},
+        suite="identity",
+    )
+    st = stage(v, "identity")
+    assert code == 1 and st["status"] == "FAIL"
+    assert "ab_identity" in " ".join(st["reasons"]) and "never drafted" in " ".join(st["reasons"])
+
+
+def test_identity_cell_fails_closed_without_counters_and_when_candoff_drafts(tmp_path, repo, monkeypatch):
+    def absent(name, prompt):
+        return {"responses": 1, "missing": 1, "mode": None, "drafted": 0, "accepted": 0}
+
+    code, v, _, _ = run_ab(
+        tmp_path, repo, monkeypatch,
+        {**BASE_SCRIPT, "capture": digest_capture(spec=absent), "mode": {"cand": "mtp", "base": "mtp"}},
+        suite="identity",
+    )
+    assert code == 1 and "no speculation counters" in " ".join(stage(v, "identity")["reasons"])
+
+    def off_drafts(name, prompt):
+        return {**spec_for("cand", prompt), "mode": "mtp"} if name != "base" else spec_for(name, prompt)
+
+    code, v, _, _ = run_ab(
+        tmp_path, repo, monkeypatch,
+        {**BASE_SCRIPT, "capture": digest_capture(spec=off_drafts), "mode": {"cand": "mtp", "base": "mtp"}},
+        suite="identity",
+    )
+    assert code == 1 and "spec-off arm drafted" in " ".join(stage(v, "identity")["reasons"])
 
 
 def test_cand_that_never_drafts_fails_the_identity_stage_naming_the_prompt(tmp_path, repo, monkeypatch):
