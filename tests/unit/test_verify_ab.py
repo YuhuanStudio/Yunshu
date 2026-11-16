@@ -981,6 +981,26 @@ def test_spec_counters_pass_and_land_in_the_verdict_numbers(tmp_path, repo, monk
     assert "cand ab_gspec_speed_decode/copy_code drafted" in md
 
 
+def test_gpuq_stamps_inside_the_counters_are_not_prompts(tmp_path, repo, monkeypatch):
+    """gpuq stamps device / execution_device / remote_host into every dict of a job's rows, the counters included: the
+    gspec speed stage read the stamp strings as prompts and died in spec_sum (gspec-cnt-g3, 2026-11-16)."""
+
+    def stamp(o):
+        if isinstance(o, dict):
+            return {**{k: stamp(v) for k, v in o.items()}, "device": "m5", "execution_device": "m5", "remote_host": None}
+        return o
+
+    def probes(name, cid, rnd):
+        return stamp(speed_probes(name, cid, rnd))
+
+    code, v, _, _ = spec_run(
+        tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}, "probes": probes}
+    )
+    assert code == 0, v
+    nums = stage(v, "gspec_speed")["numbers"]["spec"]["cand"]["ab_gspec_speed_decode"]
+    assert set(nums) == {"copy_code", "copy_prose"}
+
+
 def test_cand_that_never_drafts_fails_the_identity_stage_naming_the_prompt(tmp_path, repo, monkeypatch):
     def never(name, prompt):
         return {**spec_for(name, prompt), "drafted": 0, "accepted": 0} if name == "cand" else spec_for(name, prompt)
