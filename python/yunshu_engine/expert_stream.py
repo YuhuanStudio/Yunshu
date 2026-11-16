@@ -655,12 +655,25 @@ STEP_TOKENS = 16384  # prompt tokens one idle prefill step covers when experts s
 APC_GRID = 2048  # the prefix cache's checkpoint grid (a checkpoint every 2048 prompt tokens): how many a step can hold
 LAYER_MAJOR = {"steps": 0, "spans": 0, "stacks": 0, "snapshots": 0, "declined": 0, "fallback_rows": 0, "skipped": 0}  # engagement counters of layer-major prefill (steps run, spans in them, stacks built)
 _RUN: Any = None
-_ATTACHED = [0]
+def streams(model: Any) -> bool:
+    """This model streams experts (some layer's ``switch_mlp`` is a ``StreamedSwitch``). Per model, not per process: a
+    server that unloaded a streamed model and loaded another must not run the second one's prefill as a streamed one."""
+    named = getattr(model, "named_modules", None)
+    if named is None:
+        return False
+    return any(isinstance(getattr(mod, "switch_mlp", None), StreamedSwitch) for _, mod in named())
 
 
-def active() -> bool:
-    """Some model in this process streams experts (layer-major prefill has something to do)."""
-    return _ATTACHED[0] > 0
+def release(arenas: list[LayerArena] | None) -> None:
+    """Give back what ``attach`` took for a model that is being unloaded: the expert files (descriptors and read threads)
+    and the arenas' device memory (the caller drops its reference to the list). Safe to call twice."""
+    seen = set()
+    for a in arenas or []:
+        if a.files is not None and id(a.files) not in seen:
+            seen.add(id(a.files))
+            a.files.close()
+        a.arrays.clear()
+        a.files = None  # type: ignore[assignment]
 
 
 class _LayerMajor:
@@ -783,7 +796,6 @@ def attach(model: Any, model_dir: str | Path, slots: int | float, nocache: bool 
     """Swap every layer's ``switch_mlp`` for a ``StreamedSwitch``. ``slots``: an int (per layer) or a fraction of E."""
     files = ExpertFiles(model_dir, nocache=nocache)
     arenas: list[LayerArena] = []
-    _ATTACHED[0] += 1
     for name, mod in model.named_modules():
         sw = getattr(mod, "switch_mlp", None)
         m = re.search(r"layers\.(\d+)(?:\.|$)", name)

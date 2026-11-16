@@ -496,7 +496,8 @@ class RoundDriver:
         # decoding row waits behind a prompt.
         self.chunk = int(chunk or CHUNK)
         self.idle_budget = max(IDLE_BUDGET, self.chunk)
-        if expert_stream.active() and settings.get("YUNSHU_ESTREAM_LAYER_MAJOR"):
+        self._streamed = expert_stream.streams(language_model(model))  # this driver's model streams its experts
+        if self._streamed and settings.get("YUNSHU_ESTREAM_LAYER_MAJOR"):
             # streamed experts are read once per step and layer: more spans per step, fewer reads of the same experts
             self.idle_budget = max(self.idle_budget, expert_stream.STEP_TOKENS)
         self._short_streak = 0
@@ -1695,7 +1696,7 @@ class RoundDriver:
         """A checkpoint inside a streamed prefill step does not end the step: the layer-major pass snapshots each
         layer's cache as the checkpoint's span passes it (``_snapshot_tap``). Only for what that supports: the generic
         layer, one cache per decoder layer, text rows, no drafter."""
-        if not (expert_stream.active() and settings.get("YUNSHU_ESTREAM_LAYER_MAJOR")):
+        if not (self._streamed and settings.get("YUNSHU_ESTREAM_LAYER_MAJOR")):
             return False
         if self.layer.name != "generic" or self.dflash is not None or row.mtp_cache is not None:
             return False
@@ -1918,7 +1919,7 @@ class RoundDriver:
                                 pf.cache_bytes() / 1e6,
                             )
                     why = "" if pf is None else "ple prefetch"
-                    if expert_stream.active():
+                    if self._streamed:
                         why = why or self._layer_major_block(items)
                         logger.info(
                             "streamed prefill step: %d spans, %d tokens (budget %d, checkpoints %s), layer-major %s, %s",
@@ -1935,7 +1936,7 @@ class RoundDriver:
                         if it.end in it.row.ckpts and it.seg is not None and it.row.req.cache_store:
                             snaps[id(it)] = {"clones": [None] * len(it.row.cache)}
                             taps[j] = self._snapshot_tap(it, snaps[id(it)])
-                    if expert_stream.active() and not why:
+                    if self._streamed and not why:
                         # streamed experts: the step's spans run layer by layer, each layer's experts read once
                         expert_stream.layer_major([lambda it=it: run_item(it) for it in items], taps)
                     else:

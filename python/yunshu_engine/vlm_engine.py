@@ -1214,6 +1214,12 @@ class VLMEngine:
             with contextlib.suppress(Exception):
                 await asyncio.get_running_loop().run_in_executor(None, apc.close)
         self._family_hooks().forget(self._model)
+        arenas = getattr(self, "_estream_arenas", None)
+        if arenas:  # streamed experts: close the files, drop the arenas (their device memory) with this model
+            from . import expert_stream
+
+            expert_stream.release(arenas)
+        self._estream_arenas = None
         self._hooks = None
         self._model = None
         self._tokenizer = None

@@ -608,7 +608,7 @@ def test_layer_major_taps_snapshot_every_layer_at_each_span_end(tmp_path):
             assert mx.array_equal(got, want_out[j]), f"restore at span {k}, continue span {j}"
 
 
-def _fake_driver(layers):
+def _fake_driver(layers, streamed=True):
     from types import SimpleNamespace
 
     from yunshu_engine.round_driver.driver import RoundDriver
@@ -616,6 +616,7 @@ def _fake_driver(layers):
     drv = SimpleNamespace(
         layer=SimpleNamespace(name="generic", apc_view=lambda c: c),
         dflash=None,
+        _streamed=streamed,
         lm=SimpleNamespace(model=SimpleNamespace(layers=[None] * layers)),
     )
     drv._can_snapshot = lambda row: RoundDriver._can_snapshot(drv, row)
@@ -634,7 +635,6 @@ def test_a_cache_without_a_snapshot_form_keeps_the_step_ending_rule(monkeypatch)
     (it keeps the step-ending rule, counted), while ordinary KV / recurrent caches are."""
     from mlx_vlm.models.cache import ArraysCache, KVCache
 
-    monkeypatch.setattr(es, "_ATTACHED", [1])
     drv, inline = _fake_driver(3)
     ok = _fake_row([KVCache(), ArraysCache(size=1), KVCache()])
     assert inline(drv, ok) is True and ok.snap_ok is True
@@ -689,10 +689,39 @@ def test_the_layer_major_setting_is_on_by_default_and_turns_the_inline_checkpoin
 
     from yunshu_engine import settings
 
-    monkeypatch.setattr(es, "_ATTACHED", [1])
     drv, inline = _fake_driver(2)
     assert settings.get("YUNSHU_ESTREAM_LAYER_MAJOR") is True
     assert inline(drv, _fake_row([KVCache(), KVCache()])) is True
     monkeypatch.setenv("YUNSHU_ESTREAM_LAYER_MAJOR", "0")
     assert settings.get("YUNSHU_ESTREAM_LAYER_MAJOR") is False
     assert inline(drv, _fake_row([KVCache(), KVCache()])) is False
+
+
+def test_streaming_is_per_model_and_unloading_gives_the_experts_back(tmp_path):
+    """Two models in one process, one streamed and one not: only the streamed one streams. The old process-global counter
+    stayed true after the streamed model was unloaded, so the next (resident) model ran the streamed prefill path."""
+    _build(tmp_path)
+    plain = Model(_build_streamed(tmp_path))
+    streamed = Model(_build_streamed(tmp_path))
+    assert not es.streams(plain) and not es.streams(streamed)
+    arenas = es.attach(streamed, tmp_path, 4)
+    assert es.streams(streamed) and not es.streams(plain)  # the other model is untouched by the attach
+    files = arenas[0].files
+    es.release(arenas)  # the engine's unload
+    assert all(a.files is None and not a.arrays for a in arenas)
+    assert files._fds == {} and files._pool._shutdown  # descriptors closed, read threads stopped
+    es.release(arenas)  # idempotent
+    # a model loaded after the unload is not a streamed one, whatever was attached before
+    assert not es.streams(Model(_build_streamed(tmp_path)))
+    assert not es.streams(object())
+
+
+def test_a_resident_models_driver_never_takes_the_streamed_path(monkeypatch):
+    """The round driver reads whether ITS model streams (not a process-wide flag): a resident model keeps the step-ending
+    rule and the default step budget even while another model in the process streams."""
+    from mlx_vlm.models.cache import KVCache
+
+    drv, inline = _fake_driver(2, streamed=False)
+    assert inline(drv, _fake_row([KVCache(), KVCache()])) is False
+    drv, inline = _fake_driver(2, streamed=True)
+    assert inline(drv, _fake_row([KVCache(), KVCache()])) is True
