@@ -2347,9 +2347,13 @@ class VLMEngine:
             model_path=model_path,
         )
 
-    def _build_memory_gate(self, measure: bool = False):
+    def _build_memory_gate(
+        self, measure: bool = False, packed_chunk: int | None = None
+    ):
         """The admission gate. ``measure``: the generic layer serves this model, so its real cache cost per
-        token is measured (two short prefills) instead of read from the config geometry alone."""
+        token and prefill workspace are measured on the model's own forward (short prefills) instead of read
+        from the config geometry alone. ``packed``: ``(flash_next, prefill chunk)`` of a packed layer
+        (Qwen3.5 / Flash-Next): the same two measurements go through that layer's own prefill path."""
         if not settings.get("YUNSHU_MEMORY_ADMISSION"):
             return None
         from .memory_admission import build_gate
@@ -2371,6 +2375,30 @@ class VLMEngine:
                 workspace = generic.measure_prefill_workspace(lm)
             except Exception:
                 logger.warning("prefill workspace probe failed", exc_info=True)
+        elif packed_chunk is not None:
+            from .round_driver import probe
+            from .round_driver.driver import CHUNK, LONG_CHUNK, LONG_FROM
+            from .round_driver.layer import REGISTRY
+
+            chunk = packed_chunk
+            layer = REGISTRY.select(self._model)
+            long_from = LONG_FROM if chunk == CHUNK else 1 << 60
+            try:
+                measured = probe.measure_cache_cost(layer, chunk, long_from, LONG_CHUNK)
+            except Exception:
+                logger.warning("cache cost probe failed", exc_info=True)
+            try:
+                workspace = probe.measure_prefill_workspace(
+                    layer, chunk, long_from, LONG_CHUNK
+                )
+            except Exception:
+                logger.warning("prefill workspace probe failed", exc_info=True)
+            logger.info(
+                "Memory admission probe (%s layer): cache %s B/token, prefill workspace %s",
+                layer.name,
+                measured,
+                workspace,
+            )
         gate = build_gate(
             self._config,
             measured=measured,
@@ -2379,6 +2407,9 @@ class VLMEngine:
             ceiling_gb=settings.get("YUNSHU_MAX_MEMORY_GB"),
             reserve_gb=settings.get("YUNSHU_MEMORY_RESERVE_GB"),
         )
+        if gate is not None and getattr(self, "_apc_backend", None) is not None:
+            # 1.15 x the KV bytes: what the checkpoint flush copies (measured on the 27B, 54K and 113K)
+            gate.flush_per_token = int(gate.kv_per_token * 1.15)
         if gate is not None:
             logger.info(
                 "Memory admission: KV %.0f KiB/token, keeping %.1f GiB free",
@@ -3076,7 +3107,14 @@ class VLMEngine:
         runner.clear_on_idle = bool(getattr(self, "_mx_large_model", False))
         runner.stop_tokens = set(self._get_eos_ids())
         runner.inflight = lambda: self._active_count
-        runner.memory_gate = self._build_memory_gate(measure=generic_layer)
+        runner.memory_gate = self._build_memory_gate(
+            measure=generic_layer,
+            packed_chunk=(
+                (hooks.prefill_step(0) if own_forward else _round_prefill_chunk())
+                if use_driver
+                else None
+            ),
+        )
         apc = self._apc_backend
         if (
             runner.memory_gate is not None

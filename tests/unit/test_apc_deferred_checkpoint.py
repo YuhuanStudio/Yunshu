@@ -497,6 +497,7 @@ def test_prefix_rows_are_not_shared_beyond_the_tail_across_requests_or_keys():
 
 
 def test_flush_stores_the_shared_checkpoint_without_copying_its_rows(monkeypatch):
+    monkeypatch.setattr("yunshu_engine.apc_manager.SKIP_NEAR_FINAL_TOKENS", 0)
     manager = _mgr()
     coordinator = _coordinator(manager)
     coordinator.defer_checkpoint_stores = True
@@ -670,3 +671,23 @@ def test_qsa_shorter_checkpoint_shares_kv_and_indexer_rows_of_the_longer_one():
     ]  # block summaries stay its own copy
     assert len(short[3]) == 1  # only the block summaries are still copied on their own
     assert len(long_[3]) == 5
+
+
+def test_checkpoint_just_below_the_final_one_is_not_materialized(monkeypatch):
+    from yunshu_engine import apc_manager
+
+    monkeypatch.setattr(apc_manager, "SKIP_NEAR_FINAL_TOKENS", 16)
+    manager = _mgr()
+    coordinator = _coordinator(manager)
+    coordinator.defer_checkpoint_stores = True
+    copied = []
+    monkeypatch.setattr(
+        apc_manager, "materialize", lambda lists, *a, **kw: copied.append(len(lists))
+    )
+    for n in (16, 40, 48):  # 40 is within 16 of 48; 16 is 32 below
+        kv = KVCache()
+        kv.update_and_fetch(mx.ones((1, 1, n, 4)), mx.ones((1, 1, n, 4)))
+        coordinator.store_checkpoint(list(range(n)), [kv])
+    coordinator.flush_deferred_checkpoints()
+    assert copied == [2]
+    assert sorted(len(e.token_ids) for e in manager._exact_cache.values()) == [16, 48]

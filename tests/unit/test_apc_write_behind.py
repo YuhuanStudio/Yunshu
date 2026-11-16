@@ -150,12 +150,25 @@ def test_disk_budget_still_gates_the_write(tmp_path):
 def test_full_queue_postpones_instead_of_writing_inline(tmp_path):
     m = _disk_mgr(tmp_path, persist_on_store=True)
     m.disk.queue_max_bytes = 1  # no room
+    m.disk._pending_bytes = 1  # and a write already queued: a full queue
     m.begin_request()
     assert m.store_exact_cache(_ids(2000), _cache(96))
     m.disk.flush()
     assert _files(tmp_path) == []
+    m.disk._pending_bytes = 0
     m.close()  # close() still persists it
     assert len(_files(tmp_path)) == 1
+
+
+def test_a_checkpoint_larger_than_the_queue_goes_alone_into_an_empty_one(tmp_path):
+    """A 32K checkpoint is over the 1 GiB default queue bound: it must still reach the SSD without close()."""
+    m = _disk_mgr(tmp_path, persist_on_store=True)
+    m.disk.queue_max_bytes = 1  # smaller than any checkpoint
+    m.begin_request()
+    assert m.store_exact_cache(_ids(2000), _cache(96))
+    m.disk.flush()
+    assert len(_files(tmp_path)) == 1  # written behind, no close()
+    assert m.disk.queue_max_bytes == 1  # the configured bound is restored
 
 
 def test_store_does_not_wait_for_a_file_being_written(tmp_path):

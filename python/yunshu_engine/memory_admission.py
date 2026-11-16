@@ -409,6 +409,10 @@ class MemoryGate:
         self.act_per_token = act_per_token
         self.attn_heads = attn_heads
         self.expand_per_token = expand_per_token
+        # bytes per prompt token the prefix cache's end-of-prefill flush copies (the checkpoints' arrays are
+        # materialized while the request's own cache is still alive: measured 1.10-1.15x the KV bytes on the
+        # 27B at 54K / 113K); 0 with no prefix cache
+        self.flush_per_token = 0
         # measured prefill workspace of one full PREFILL_STEP chunk: (fixed, per context token) bytes
         self.workspace = workspace
         self.reserve = reserve_bytes
@@ -458,7 +462,12 @@ class MemoryGate:
             + max(0, prompt_tokens) * self.expand_per_token
             + self.chunk_workspace(chunk, prompt_tokens)
             + self.prompt_inputs(prompt_tokens)
+            + self.flush_bytes(prompt_tokens)
         )
+
+    def flush_bytes(self, prompt_tokens: int) -> int:
+        """Peak the prefix cache's checkpoint flush adds at the end of this prompt's prefill."""
+        return max(0, prompt_tokens) * self.flush_per_token
 
     def hard_free(self) -> int | None:
         """Bytes left under the hard limit, counting the APC RAM entries the prefill evicts first."""
@@ -479,7 +488,10 @@ class MemoryGate:
         if storing:
             # the checkpoint being stored is that request's prefix KV: the cache counts it itself
             return max(
-                0, self.estimate(context_tokens, 0) - context_tokens * self.kv_per_token
+                0,
+                self.estimate(context_tokens, 0)
+                - context_tokens * self.kv_per_token
+                - self.flush_bytes(context_tokens),
             )
         return self.chunk_workspace(PREFILL_STEP, context_tokens) + self.prompt_inputs(
             context_tokens

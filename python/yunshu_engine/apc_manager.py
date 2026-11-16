@@ -323,7 +323,9 @@ def check_loaded_cache(
     from mlx_vlm.models.cache import CacheList, KVCache, RotatingKVCache
 
     def _no(why):
-        check_loaded_cache.last_reason = why  # what the SSD tier logs when it drops a file
+        check_loaded_cache.last_reason = (
+            why  # what the SSD tier logs when it drops a file
+        )
         return False
 
     n_tokens = len(token_ids)
@@ -332,21 +334,29 @@ def check_loaded_cache(
     heads = max(0, int(head_layers or 0))
     if template is not None and len(prompt_cache) != len(template):
         if not heads or len(prompt_cache) != len(template) + heads:
-            return _no(f"{len(prompt_cache)} caches against the template's {len(template)} (head layers {heads})")
+            return _no(
+                f"{len(prompt_cache)} caches against the template's {len(template)} (head layers {heads})"
+            )
 
     def layer_ok(c, tmpl, head_layer):
         if head_layer:
-            if not isinstance(c, KVCache):  # Flash-Next's head layers are a KVCache subclass carrying indexer keys
+            if not isinstance(
+                c, KVCache
+            ):  # Flash-Next's head layers are a KVCache subclass carrying indexer keys
                 return _no(f"an MTP head layer is {type(c).__name__}, not a KVCache")
         elif tmpl is not None and type(tmpl).__name__ != type(c).__name__:
-            return _no(f"layer class {type(c).__name__} against the template's {type(tmpl).__name__}")
+            return _no(
+                f"layer class {type(c).__name__} against the template's {type(tmpl).__name__}"
+            )
         keys, values = getattr(c, "keys", None), getattr(c, "values", None)
         if keys is not None or values is not None:
             if keys is None or values is None or isinstance(keys, (tuple, list)):
                 return _no(f"{type(c).__name__}: keys/values missing or tuple-valued")
             offset = int(getattr(c, "offset", 0))
             if keys.ndim != 4 or values.ndim != 4:
-                return _no(f"{type(c).__name__}: keys {getattr(keys, 'shape', None)} values {getattr(values, 'shape', None)} are not rank 4")
+                return _no(
+                    f"{type(c).__name__}: keys {getattr(keys, 'shape', None)} values {getattr(values, 'shape', None)} are not rank 4"
+                )
             rotating = isinstance(c, RotatingKVCache)
             if rotating:
                 # Absolute position can exceed the ring's physical token rows.
@@ -362,7 +372,9 @@ def check_loaded_cache(
                         and (c.max_size, c.keep) != (tmpl.max_size, tmpl.keep)
                     )
                 ):
-                    return _no(f"rotating cache metadata off (offset {offset}, tokens {n_tokens})")
+                    return _no(
+                        f"rotating cache metadata off (offset {offset}, tokens {n_tokens})"
+                    )
             if (
                 keys.ndim != 4
                 or keys.shape[0] != 1
@@ -373,14 +385,18 @@ def check_loaded_cache(
                 or (kv_heads is not None and keys.shape[1] != kv_heads)
                 or (head_dim is not None and keys.shape[3] != head_dim)
             ):
-                return _no(f"{type(c).__name__}: keys {tuple(keys.shape)} values {tuple(values.shape)} {keys.dtype}/{values.dtype} offset {offset} tokens {n_tokens}, wanted kv_heads {kv_heads} head_dim {head_dim}")
+                return _no(
+                    f"{type(c).__name__}: keys {tuple(keys.shape)} values {tuple(values.shape)} {keys.dtype}/{values.dtype} offset {offset} tokens {n_tokens}, wanted kv_heads {kv_heads} head_dim {head_dim}"
+                )
             return True
         if isinstance(
             c, CacheList
         ):  # a composite layer: each part must pass on its own
             parts = getattr(tmpl, "caches", None)
             if parts is not None and len(parts) != len(c.caches):
-                return _no(f"CacheList of {len(c.caches)} parts against the template's {len(parts)}")
+                return _no(
+                    f"CacheList of {len(c.caches)} parts against the template's {len(parts)}"
+                )
             return all(
                 layer_ok(sub, parts[j] if parts is not None else None, False)
                 for j, sub in enumerate(c.caches)
@@ -393,12 +409,16 @@ def check_loaded_cache(
         if tmpl is not None:
             tstate = getattr(tmpl, "cache", None)
             if tstate is not None and len(tstate) != len(state):
-                return _no(f"{type(c).__name__}: {len(state)} state arrays against the template's {len(tstate)}")
+                return _no(
+                    f"{type(c).__name__}: {len(state)} state arrays against the template's {len(tstate)}"
+                )
         for a in state:
             if a is None:
                 continue
             if a.ndim < 2 or a.shape[0] != 1 or a.size == 0:
-                return _no(f"{type(c).__name__}: a state array of shape {tuple(a.shape)} is not batch-1 non-empty")
+                return _no(
+                    f"{type(c).__name__}: a state array of shape {tuple(a.shape)} is not batch-1 non-empty"
+                )
         return True
 
     return all(
@@ -409,7 +429,6 @@ def check_loaded_cache(
         )
         for i, c in enumerate(prompt_cache)
     )
-
 
 
 check_loaded_cache.last_reason = None
@@ -919,6 +938,8 @@ def materialize(target_lists, limit_bytes: int = MATERIALIZE_BYTES) -> None:
 
 
 SHARE_MAX_TAIL = 4096
+# a same-request checkpoint this close below the request's last one is not materialized
+SKIP_NEAR_FINAL_TOKENS = 2048
 
 
 def prefix_cache_admitted(language_model) -> bool:
@@ -1646,6 +1667,14 @@ class _Coordinator(APCCoordinator):
         # first (the same drops ``store_exact_cache`` makes), then copy a few arrays at a
         # time across all checkpoints so the pinned buffers go as the copies appear.
         # Same operations and bits as evaluating everything at once; only the peak differs.
+        longest = max(pending, key=lambda p: len(p[0]))
+        final = len(longest[0])
+        head = self.manager.head_boundary(longest[0])  # the shared system-prompt head is always kept
+        pending = [
+            p
+            for p in pending
+            if len(p[0]) in (final, head) or final - len(p[0]) > SKIP_NEAR_FINAL_TOKENS
+        ]
         t0 = time.perf_counter()
         release = getattr(self.manager, "release_superseded", None)
         for tokens, _, extra_hash, _, generation, _, _ in pending:
@@ -2046,13 +2075,25 @@ class YunshuAPCManager(APCManager):
                 from mlx_vlm.apc import _cache_nbytes
 
                 size = int(_cache_nbytes(entry.prompt_cache))
-                if size > room:
+                alone = size > room and int(disk.pending_bytes) == 0
+                if size > room and not alone:
                     continue  # no queue room: retried at the next store, or at close()
                 room -= size
                 self._unpersisted.pop(k, None)
-                if disk.write_now(
-                    k, entry.token_ids, entry.extra_hash, entry.prompt_cache
-                ):
+                # A checkpoint larger than the whole queue (a 32K checkpoint is over the 1 GiB default)
+                # goes alone into an empty queue: the queue holds references to the entry's own arrays,
+                # not copies, so the bound adds no memory, and without this such a checkpoint reached the
+                # SSD only at close(), never after a crash or SIGKILL.
+                configured = int(disk.queue_max_bytes)
+                if alone:
+                    disk.queue_max_bytes = max(configured, size)
+                try:
+                    queued = disk.write_now(
+                        k, entry.token_ids, entry.extra_hash, entry.prompt_cache
+                    )
+                finally:
+                    disk.queue_max_bytes = configured
+                if queued:
                     self.persist_queued += 1
             t_plans = time.perf_counter()
             self._save_span_plans()

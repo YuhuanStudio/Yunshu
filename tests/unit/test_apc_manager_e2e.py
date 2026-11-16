@@ -142,8 +142,8 @@ def test_growth_head_reuse_supersede_and_lossless_output(model):
     assert stats[2].cached_tokens == 301 and stats[2].cache_tier == "ram"  # the head
     # s1b's store supersedes s1's checkpoints except 502, the one s1b restored (s1 minus its last
     # token): kept so a retry of s1b's previous turn hits it (contract of 2026-11-12). The head and
-    # both sessions' latest remain.
-    assert sorted(mgr.snapshot()["entry_tokens"]) == [301, 384, 452, 502, 512, 592]
+    # both sessions' latest remain (interval checkpoints within 2048 tokens of a request's final are not stored).
+    assert sorted(mgr.snapshot()["entry_tokens"]) == [301, 452, 502, 592]
     assert mgr.snapshot()["head_checkpoints"] == 1
 
     cold = driver_runner(model, processor=_processor())
