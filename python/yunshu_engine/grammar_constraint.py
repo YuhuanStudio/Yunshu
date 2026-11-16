@@ -964,8 +964,8 @@ class _LlgConstraint:
         self._consumed = 0
         self._llt: Any = None
         self._matcher: Any = None
-        self._cache_text = ""
-        self._allowed_cache: dict[int, list[int]] = {}
+        self._prefix = 0  # hash chain of the consumed token ids: the identity of the matcher's state
+        self._allowed_cache: dict[tuple[int, int], list[int]] = {}
         self._ckpt_stack: list[dict[str, Any]] = []
         try:
             from llguidance import LLMatcher
@@ -1049,6 +1049,7 @@ class _LlgConstraint:
                 self._dead = True
                 return
             self._consumed += 1
+            self._prefix = hash((self._prefix, tid))
         if self._matcher.is_stopped():
             self._done = True
 
@@ -1061,8 +1062,9 @@ class _LlgConstraint:
             return []
         if self._done or self._matcher.is_stopped():
             return normalize_eos_ids(tokenizer)
-        cached = self._allowed_cache.get(self._consumed)
-        if cached is not None and self._cache_text == self._text_buffer:
+        key = (self._consumed, self._prefix)  # count alone is not a state: a rollback re-extends with other tokens
+        cached = self._allowed_cache.get(key)
+        if cached is not None:
             return cached
         import llguidance.numpy as lnp
         import numpy as np
@@ -1075,8 +1077,7 @@ class _LlgConstraint:
             allowed += [e for e in normalize_eos_ids(tokenizer) if e not in allowed]
         if len(self._allowed_cache) >= 64:
             self._allowed_cache.clear()
-        self._allowed_cache[self._consumed] = allowed
-        self._cache_text = self._text_buffer
+        self._allowed_cache[key] = allowed
         return allowed
 
     def allowed_mask(self, tokenizer: Any, vocab_size: int):
@@ -1118,6 +1119,7 @@ class _LlgConstraint:
             "done": self._done,
             "dead": self._dead,
             "consumed": self._consumed,
+            "prefix": self._prefix,
         }
         self._ckpt_stack.append(saved)
         if len(self._ckpt_stack) > 64:
@@ -1136,6 +1138,8 @@ class _LlgConstraint:
         self._done = saved["done"]
         self._dead = saved["dead"]
         self._consumed = saved["consumed"]
+        self._prefix = saved.get("prefix", 0)
+        self._allowed_cache.clear()
 
     def discard_checkpoint(self) -> None:
         if self._ckpt_stack:
@@ -1148,7 +1152,7 @@ class _LlgConstraint:
         self._done = False
         self._dead = False
         self._consumed = 0
-        self._cache_text = ""
+        self._prefix = 0
         self._allowed_cache.clear()
 
     def get_stats(self) -> dict[str, Any]:
@@ -1180,6 +1184,7 @@ class CfgGrammarConstraint(_LlgConstraint):
             self._dead = True
             return
         self._consumed += 1
+        self._prefix = hash((self._prefix, int(token)))
         self._allowed_cache.clear()
         if self._matcher.is_stopped():
             self._done = True
