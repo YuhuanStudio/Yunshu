@@ -2973,9 +2973,9 @@
       ],
       "why": "new or changed Qwen3.5-family kernels we may want",
       "commit": "25aebb3ee0bb052a264241953bef6820f102dd0b",
-      "reviewed_date": "2026-10-26",
-      "reviewed_commit": "78fa08bc1aef7290c93c83bb70811547763ebf33",
-      "review_reason": "2026-10-26 catch-up (210 commits to 78fa08bc), per-row outcome in docs/reports/UPSTREAM_ADOPTION_2026-10-26.md. Adopted: the <total_tokens> budget marker strip (38f420d9), accepted-only hit counts for the text prefix cache (5628bb7e). Verified and pinned: the promoted qmv bias sums (94363f89). Not applicable: M1 verify routes (a68b6d1a), generation-prompt tail step (2b1822bf), DFlash fp16 drafter cast (ee0c8c20). Open as Mac steps: sdpa256 on M1-M4."
+      "reviewed_date": "2026-11-16",
+      "reviewed_commit": "4df1ca122f375719a0a228dde29684c11cd201c8",
+      "review_reason": "2026-11-16 triage read the diffs of 32 commits on the watched paths since the previous review: 5 PORT candidate(s), 10 WATCH, 17 not applicable, per commit with a reason in vendor-triage/omlx.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/Blaizzy/mlx-vlm",
@@ -2989,9 +2989,9 @@
       "why": "runner, APC, speculative decode we build on",
       "pin_package": "mlx-vlm",
       "commit": "8f8efa57e6d6b2be87d9460acaedb3f485a193aa",
-      "reviewed_date": "2026-10-15",
-      "reviewed_commit": "4623cf9d2633c5ee2b1ac125eeae51423447c41f",
-      "review_reason": "sync016 release/merged-PR triage: commit inventory in sync016/UPSTREAM_COMMITS.txt and per-engine dispositions in sync016/BACKLOG.md; copied/patched intersections independently reviewed in LEARNINGS.md. Keep qualified local paths; released compatible changes enter via upgraded lock, unpublished optimizations/features remain explicit owning-line backlog. No speed or numerical qualification is inferred from this source review."
+      "reviewed_date": "2026-11-16",
+      "reviewed_commit": "c0980db2182d57e7e76d05cbcba8d04a194e6b17",
+      "review_reason": "2026-11-16 triage read the diffs of 36 commits on the watched paths since the previous review: 0 PORT candidate(s), 7 WATCH, 29 not applicable, per commit with a reason in vendor-triage/mlx-vlm.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/ml-explore/mlx-lm",
@@ -3004,9 +3004,9 @@
       "why": "text path, caches, samplers",
       "pin_package": "mlx-lm",
       "commit": "259b8dd0418b687e31ce53258775dff35f879440",
-      "reviewed_date": "2026-10-26",
-      "reviewed_commit": "93e6d4a6447b3080861985947f0820e76fcb957d",
-      "review_reason": "Adopted v0.32.2 through the lock (mlx-lm>=0.32.2; its mlx>=0.32.2 floor is met by the 0.32.3 pin). No patched mlx-lm symbol remains after n_confirmed_patch.py was removed, and the used API (generate_step, BatchGenerator, make_prompt_cache, trim_prompt_cache, load_tokenizer) is unchanged. Commits after the v0.32.2 tag (HEAD 4cfc6478) are not adopted or reviewed for adoption."
+      "reviewed_date": "2026-11-16",
+      "reviewed_commit": "f39c4aa2af5d61a5e85bd50cc3f4294fedaff116",
+      "review_reason": "2026-11-16 triage read the diffs of 4 commits on the watched paths since the previous review: 0 PORT candidate(s), 2 WATCH, 2 not applicable, per commit with a reason in vendor-triage/mlx-lm.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/ml-explore/mlx",
@@ -3019,9 +3019,9 @@
       "why": "quantized matmul / NAX kernels",
       "pin_package": "mlx",
       "commit": "6553c47ba6500e877d7348dd576c021c43a22cf7",
-      "reviewed_date": "2026-10-15",
-      "reviewed_commit": "36969c094354086e15d2a327a9c50feb20b9cf11",
-      "review_reason": "sync016 release/merged-PR triage: commit inventory in sync016/UPSTREAM_COMMITS.txt and per-engine dispositions in sync016/BACKLOG.md; copied/patched intersections independently reviewed in LEARNINGS.md. Keep qualified local paths; released compatible changes enter via upgraded lock, unpublished optimizations/features remain explicit owning-line backlog. No speed or numerical qualification is inferred from this source review."
+      "reviewed_date": "2026-11-16",
+      "reviewed_commit": "ba8c005c1b687227ff79a55da5b8aa062d92541f",
+      "review_reason": "2026-11-16 triage read the diffs of 18 commits on the watched paths since the previous review: 1 PORT candidate(s), 11 WATCH, 6 not applicable, per commit with a reason in vendor-triage/mlx.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/ashhart/TensorFold",
@@ -3043,9 +3043,9 @@
       ],
       "why": "native Metal runtime using M5 Neural Accelerators (MPP) for prefill/GEMM",
       "commit": "128bdd73",
-      "reviewed_commit": "1bbd81e2af183e02e9c1ad7cbd9fe131e02520c1",
-      "reviewed_date": "2026-10-26",
-      "review_reason": "2026-10-26 peer catch-up review: 7 commits (CLI, installer, hub sync; the core stays closed) touch nothing Yunshu uses. Nothing to adopt."
+      "reviewed_commit": "78c88f05c065de9b0cb7acbfa319b67c05c2bf80",
+      "reviewed_date": "2026-11-16",
+      "review_reason": "2026-11-16 triage read the diffs of 22 commits on the watched paths since the previous review: 0 PORT candidate(s), 5 WATCH, 17 not applicable, per commit with a reason in vendor-triage/baseRT.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/sgl-project/sglang",
@@ -3057,9 +3057,9 @@
       ],
       "why": "radix prefix cache, speculative decoding, structured output",
       "commit": "7760d5264ac16b85392aefb1bf5c13ce38d9632e",
-      "reviewed_date": "2026-10-26",
-      "reviewed_commit": "0cd2a63b3634477ff50b5f614362259978a8e7df",
-      "review_reason": "2026-10-26 peer catch-up review: CUDA, NPU and data-parallel changes; spec-rollback and radix-cache commits are reading material, nothing to port. Nothing to adopt."
+      "reviewed_date": "2026-11-16",
+      "reviewed_commit": "61a0d0c580cb48afdd63ffdf4dd7928bbdc1cbfc",
+      "review_reason": "2026-11-16 triage read the diffs of 169 commits on the watched paths since the previous review: 0 PORT candidate(s), 22 WATCH, 147 not applicable, per commit with a reason in vendor-triage/sglang.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/vllm-project/vllm",
@@ -3073,9 +3073,9 @@
       ],
       "why": "n-gram / suffix / MTP proposers, block pool, mRoPE",
       "commit": "3ca00a8261c7790ba7487e2001ab9004ad8065f2",
-      "reviewed_date": "2026-10-26",
-      "reviewed_commit": "059e2de6d81750551dc8fdc82365eb031bab1086",
-      "review_reason": "2026-10-26 catch-up to 059e2de6d, per-row outcome in docs/reports/UPSTREAM_ADOPTION_2026-10-26.md. Stop-trimmed spec tokens (d486219fc) do not apply to prefill-only checkpoints, the last prefix block under DFlash (0bfeb8d0e) is owned elsewhere; Anthropic error vocabulary and disabled thinking (f0abb2f82, 5be4266f5, d9fcde70f) already match; safety_identifier is already accepted and echoed."
+      "reviewed_date": "2026-11-16",
+      "reviewed_commit": "22a58640b4563f5945aa2052e9e61d425351588d",
+      "review_reason": "2026-11-16 triage read the diffs of 17 commits on the watched paths since the previous review: 0 PORT candidate(s), 6 WATCH, 11 not applicable, per commit with a reason in vendor-triage/vllm.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/ggml-org/llama.cpp",
@@ -3089,9 +3089,9 @@
       ],
       "why": "n-gram speculation, samplers, grammar and chat templates",
       "commit": "bd4eeaa047006cb1fe71999fbd11134b5836e167",
-      "reviewed_date": "2026-10-26",
-      "reviewed_commit": "d854d98bae598388ecea1ed84396587e5edc326d",
-      "review_reason": "2026-10-26 catch-up (33 commits to d854d98ba), per-row outcome in docs/reports/UPSTREAM_ADOPTION_2026-10-26.md. Server API-compat leads are covered or handled elsewhere; SWA slot-checkpoint fixes (f174553e1, 61ad80bf9) and the in-place aliasing race (098ce526b) do not apply to hash-keyed checkpoints and fresh kernel outputs."
+      "reviewed_date": "2026-11-16",
+      "reviewed_commit": "0fb8f157702702f33f4e018de8701b2569a1bc28",
+      "review_reason": "2026-11-16 triage read the diffs of 27 commits on the watched paths since the previous review: 1 PORT candidate(s), 9 WATCH, 17 not applicable, per commit with a reason in vendor-triage/llama.cpp.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/incoai/splash",
@@ -3102,9 +3102,9 @@
       ],
       "why": "batch-invariant Metal kernels (decode, prefill, paged attention)",
       "commit": "0d5a035ea26d1cc566e3c7ee4e08e5e06fa68cf7",
-      "reviewed_date": "2026-10-26",
-      "reviewed_commit": "3135ab45b3da525a8a2dbb8a1aa72ce095dda8a9",
-      "review_reason": "2026-10-26 catch-up (289 commits to 3135ab4), per-row outcome in docs/reports/UPSTREAM_ADOPTION_2026-10-26.md. Adopted: top_k 1 / min_p 1 decode greedily (8d5e05b). Not adopted: MoE verify-row budget (breaks spec on == off), YaRN from max context (not lossless). Verified: constrained and free lanes share one batch except response_format / logprobs rows, which take the stock-serial namespace by design."
+      "reviewed_date": "2026-11-16",
+      "reviewed_commit": "d8af1054aab0f97de21d043e01aa98af3754f10e",
+      "review_reason": "2026-11-16 triage read the diffs of 90 commits on the watched paths since the previous review: 3 PORT candidate(s), 29 WATCH, 58 not applicable, per commit with a reason in vendor-triage/splash.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/bstnxbt/dflash-mlx",
@@ -3126,9 +3126,9 @@
       ],
       "why": "MTP speculative decoding on MLX",
       "commit": "9882703f3105363ddc37eca9f97aa09a1d387112",
-      "reviewed_date": "2026-10-26",
-      "reviewed_commit": "9882703f3105363ddc37eca9f97aa09a1d387112",
-      "review_reason": "2026-10-26 peer catch-up review: no upstream commits since the pinned commit (HEAD 2026-10-03). Nothing to adopt."
+      "reviewed_date": "2026-11-16",
+      "reviewed_commit": "eb580fce3fe4465bafb261420e6fed794515dd61",
+      "review_reason": "2026-11-16 triage read the diffs of 50 commits on the watched paths since the previous review: 6 PORT candidate(s), 22 WATCH, 22 not applicable, per commit with a reason in vendor-triage/MTPLX.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/raullenchai/Rapid-MLX",
@@ -3138,9 +3138,9 @@
       ],
       "why": "MLX serving engine: tools, caching, agent runtime",
       "commit": "082d72230417bcc5a24ff16e44d70c62a8c09049",
-      "reviewed_date": "2026-10-26",
-      "reviewed_commit": "e899b689c27e9471cd5d71c42fc00e6353a2eabe",
-      "review_reason": "2026-10-26 catch-up (328 commits to e899b689), per-row outcome in docs/reports/UPSTREAM_ADOPTION_2026-10-26.md. Warm system+tools prefix and /prefill (90b2540f, 65eec0da) are covered by the tool-list-end checkpoint and a max_tokens 1 request; quantized argmax float bias (75add145) is covered by verify_select's version-matched header; scheduler seal (338d9e00) and vision-lane persistence (897ffab0) do not apply. Interior checkpoint (421bf658) and hybrid boundary retention (66b39f56) are owned elsewhere."
+      "reviewed_date": "2026-11-16",
+      "reviewed_commit": "4889c20e2b4141496a19da25ccc28b5492126214",
+      "review_reason": "2026-11-16 triage read the diffs of 417 commits on the watched paths since the previous review: 52 PORT candidate(s), 76 WATCH, 289 not applicable, per commit with a reason in vendor-triage/Rapid-MLX.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/waybarrios/vllm-mlx",
@@ -3153,9 +3153,9 @@
       ],
       "why": "prefix cache, warm prompts, constrained decoding on MLX",
       "commit": "f5d7e00a",
-      "reviewed_commit": "d4f90f439ee5aab52b48f41565e145f9be511491",
-      "reviewed_date": "2026-10-26",
-      "review_reason": "2026-10-26 peer catch-up review: 17 commits (Omni video audio-extraction order, MLLM usage propagation, memory release on unload) need nothing here. Nothing to adopt."
+      "reviewed_commit": "3c228769fbf5d3b98eb4019b3e320519353574ff",
+      "reviewed_date": "2026-11-16",
+      "review_reason": "2026-11-16 triage read the diffs of 25 commits on the watched paths since the previous review: 1 PORT candidate(s), 10 WATCH, 14 not applicable, per commit with a reason in vendor-triage/vllm-mlx.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/nRanzo/MLX-MTP",
@@ -3178,9 +3178,9 @@
       ],
       "why": "experimental Apple Silicon inference runtime for the next Qwen generation",
       "commit": "3d0b9d58",
-      "reviewed_commit": "c041b15f28f3b8c8c5fb9f4c6e6bd3fbf5e2a943",
-      "reviewed_date": "2026-10-26",
-      "review_reason": "2026-10-26 catch-up (132 commits to c041b15), per-row outcome in docs/reports/UPSTREAM_ADOPTION_2026-10-26.md. Control-token injection (c4ab16e) and non-finite recurrent state (c250447) are fixed and verified on both text and VLM paths; padded multi-row prefill (fe3e538) does not apply (one prefill row). Mac steps: tree-size invariance check (9973c9b), q4 drafter A/B (7e1354d), cancelled-prefill progress (b69c198)."
+      "reviewed_commit": "71204c352a79bdcc6f7f84431b3c25e04a63b32a",
+      "reviewed_date": "2026-11-16",
+      "review_reason": "2026-11-16 triage read the diffs of 96 commits on the watched paths since the previous review: 9 PORT candidate(s), 25 WATCH, 62 not applicable, per commit with a reason in vendor-triage/mlx2.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/VincentGourbin/qwen38-mlx-swift",
@@ -3204,9 +3204,9 @@
       ],
       "why": "fused add+norm and other Metal kernels in a Zig MLX server",
       "commit": "6281442d",
-      "reviewed_commit": "191da71de32a65f69ebceeb6cb2e91036ab50b30",
-      "reviewed_date": "2026-10-26",
-      "review_reason": "2026-10-26 catch-up (70 commits to 191da71), per-row outcome in docs/reports/UPSTREAM_ADOPTION_2026-10-26.md. Shutdown persistence (c24807e) is verified (apc.close drains the write queue, uvicorn cancels open prefills); shape-aware dequant+GEMM (c9ca219) and int8 Q/K prefill (64b6e53, lossy) are not adopted."
+      "reviewed_commit": "f87552989b62bef91c981abeb5425e46e83568df",
+      "reviewed_date": "2026-11-16",
+      "review_reason": "2026-11-16 triage read the diffs of 344 commits on the watched paths since the previous review: 22 PORT candidate(s), 125 WATCH, 197 not applicable, per commit with a reason in vendor-triage/mlx-serve-a.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/Blaizzy/mlx-audio",
@@ -3218,9 +3218,9 @@
       ],
       "why": "ASR / TTS backend we depend on",
       "commit": "200aac3c64e5140dbe0daa4570dcb129f0f7afc9",
-      "reviewed_date": "2026-10-15",
-      "reviewed_commit": "dad2087f790dfe96b07d5aac1405db4b578b411f",
-      "review_reason": "sync016 release/merged-PR triage: commit inventory in sync016/UPSTREAM_COMMITS.txt and per-engine dispositions in sync016/BACKLOG.md; copied/patched intersections independently reviewed in LEARNINGS.md. Keep qualified local paths; released compatible changes enter via upgraded lock, unpublished optimizations/features remain explicit owning-line backlog. No speed or numerical qualification is inferred from this source review."
+      "reviewed_date": "2026-11-16",
+      "reviewed_commit": "341e43013573e11153557fcd271a8b02c979d273",
+      "review_reason": "2026-11-16 triage read the diffs of 298 commits on the watched paths since the previous review: 19 PORT candidate(s), 11 WATCH, 268 not applicable, per commit with a reason in vendor-triage/mlx-audio.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/Blaizzy/mlx-embeddings",
@@ -3243,9 +3243,9 @@
       ],
       "why": "TeaCache diffusion step cache",
       "commit": "c32a26a8450b553d60436d211fa4f67fca31bf52",
-      "reviewed_date": "2026-10-26",
-      "reviewed_commit": "81d8516f0373d6216a2871bdba2599001ae6005f",
-      "review_reason": "2026-10-26 peer catch-up review: TeaCache and Cache-DiT fixes only (diffusion is parked). Nothing to adopt."
+      "reviewed_date": "2026-11-16",
+      "reviewed_commit": "a91c3bde18d0dfcd69631f030bfa9ede0e886c14",
+      "review_reason": "2026-11-16 triage read the diffs of 8 commits on the watched paths since the previous review: 0 PORT candidate(s), 0 WATCH, 8 not applicable, per commit with a reason in vendor-triage/vllm-omni.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/guidance-ai/llguidance",
@@ -3256,9 +3256,9 @@
       ],
       "why": "grammar / JSON-schema engine we depend on",
       "commit": "e7c69004",
-      "reviewed_commit": "6cef6ed9c973c2a155a85f2bb1996320af28b289",
-      "reviewed_date": "2026-10-26",
-      "review_reason": "2026-10-26 peer catch-up review: no upstream commits since the last review (HEAD 2026-10-14). Nothing to adopt."
+      "reviewed_commit": "2c281ce7598ed0b2e2865650c7c5486a62fdaba6",
+      "reviewed_date": "2026-11-16",
+      "review_reason": "2026-11-16 triage read the diffs of 11 commits on the watched paths since the previous review: 7 PORT candidate(s), 1 WATCH, 3 not applicable, per commit with a reason in vendor-triage/llguidance.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash-0731",
@@ -3316,9 +3316,9 @@
       ],
       "why": "Independent Z-Image parity bridge depends on unchanged HF raw cache, mapper and applier APIs; watch native quantized-format support and arithmetic drift.",
       "commit": "465df30a3965b38c9c64fa853e26df140ddd5c55",
-      "reviewed_date": "2026-10-26",
-      "reviewed_commit": "a3b21fcaa88726b2267bd42bfc2e2d722f7d5a47",
-      "review_reason": "2026-10-26 peer catch-up review: Z-Image weights-path fixes only; the mapper and applier APIs behind the probe are unchanged (image generation is parked). Nothing to adopt."
+      "reviewed_date": "2026-11-16",
+      "reviewed_commit": "17b47e9aa0fd4b65a3ec03b46db31c911e8ac18d",
+      "review_reason": "2026-11-16 triage read the diffs of 10 commits on the watched paths since the previous review: 0 PORT candidate(s), 1 WATCH, 9 not applicable, per commit with a reason in vendor-triage/mflux.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/ml-explore/mlx",
@@ -3328,7 +3328,10 @@
         "mlx/backend/metal/kernels/sdpa_vector.h",
         "mlx/backend/metal/kernels/steel/attn/**/*.h"
       ],
-      "why": "Pinned external release source for research-only kernelstudy screen; external disk clone, no inference port."
+      "why": "Pinned external release source for research-only kernelstudy screen; external disk clone, no inference port.",
+      "reviewed_date": "2026-11-16",
+      "reviewed_commit": "065ec4683cce3c4d3d1d846b4759ad59c13a4ffd",
+      "review_reason": "2026-11-16 triage read the diffs of 2 commits on the watched paths since the previous review: 0 PORT candidate(s), 2 WATCH, 0 not applicable, per commit with a reason in vendor-triage/ml-explore-mlx-kernelstudy.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/ollama/ollama",
@@ -3338,9 +3341,9 @@
       ],
       "why": "single-node Apple MLX runner: prefix-cache trie, DFlash / MTP speculative decode, grammar-constrained output",
       "commit": "d44c2581904a98430e348d89cc2af1529b1808a0",
-      "reviewed_commit": "d44c2581904a98430e348d89cc2af1529b1808a0",
-      "reviewed_date": "2026-10-26",
-      "review_reason": "2026-10-26 review, per-row outcome in docs/reports/UPSTREAM_ADOPTION_2026-10-26.md. Adopted (f9dbd60): buffer release on every 256 boundary crossed by a spec round (ec3cc230). Verified or not applicable: residency refresh (cf6c9de6, idle_memory heartbeat), snapshot boundaries inside media (45a02807, pinned test), candidate logits in fp32 (c1c53629, breaks spec on == off). Open Mac step: per-chunk clear_cache A/B (13.C2). Trie eviction and merge (b859a945, 6137793a, a5b659e6) are owned elsewhere."
+      "reviewed_commit": "8a89b76cc7359805e48357ba7e5b99e845a4c211",
+      "reviewed_date": "2026-11-16",
+      "review_reason": "2026-11-16 triage read the diffs of 10 commits on the watched paths since the previous review: 3 PORT candidate(s), 4 WATCH, 3 not applicable, per commit with a reason in vendor-triage/ollama.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/ml-explore/mlx-swift-lm",
@@ -3366,9 +3369,9 @@
       ],
       "why": "Apple-silicon vLLM backend: hybrid GDN n-gram spec decode, prefix caching with DFlash, memory-pressure probe",
       "commit": "7f95a63fee91153cf4f0def3927119aa3e28704b",
-      "reviewed_commit": "7f95a63fee91153cf4f0def3927119aa3e28704b",
-      "reviewed_date": "2026-10-26",
-      "review_reason": "2026-10-26 review, per-row outcome in docs/reports/UPSTREAM_ADOPTION_2026-10-26.md. Not applicable: split decode rows (dafa052, no unified launch), n-gram draft cap at checkpoint boundaries (ddca466, decode state is never checkpointed), failed KV release wake-up (3b1bc46, no sleep mode). Open Mac step: swap-out pressure signal (ca27320). GDN decay FP32 (b9a5167) is owned elsewhere. Moved here from the kernelstudy prior_art entry, whose bit-parity status is unchanged. Moved to watch 2026-10-26 from the kernelstudy prior_art entry (kept there for its bit-parity study; its status is unchanged, no qualified winner). Nothing adopted. Candidates to audit: n-gram drafts capped at checkpoint boundaries (ddca466), GDN decay kept in FP32 (b9a5167), swap-out pressure signal at startup (ca27320). Audited 2026-10-26: b9a5167 (GDN decay kept FP32) needs no change; the stock compute_g keeps the decay FP32 after a bf16 softplus and every Yunshu GDN kernel (prework g_out float32, verify/tree/dflash gdn_decay float, tg_g float) does the same; tests/unit/test_gdn_decay_precision.py pins it."
+      "reviewed_commit": "3451a0149531e4d2889488ed1a80b5a74f6bb2c5",
+      "reviewed_date": "2026-11-16",
+      "review_reason": "2026-11-16 triage read the diffs of 16 commits on the watched paths since the previous review: 0 PORT candidate(s), 6 WATCH, 10 not applicable, per commit with a reason in vendor-triage/vllm-metal.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/lablup/mlxcel",
@@ -3404,7 +3407,10 @@
         "packages/orama/src/components/tokenizer/**"
       ],
       "why": "docs search BM25 formula, tokenizer and field boosts mirrored by console Ask AI (python/yunshu_console/docs_ask.py)",
-      "commit": "2fe41e163c2bdd7830eed7496c69134aea8ee3ba"
+      "commit": "2fe41e163c2bdd7830eed7496c69134aea8ee3ba",
+      "reviewed_date": "2026-11-16",
+      "reviewed_commit": "b030e1bd1d330327bad1483f2d9c88a9ea0d493c",
+      "review_reason": "2026-11-16 triage read the diffs of 2 commits on the watched paths since the previous review: 0 PORT candidate(s), 1 WATCH, 1 not applicable, per commit with a reason in vendor-triage/orama.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/YuhuanStudio/Yunxin",
@@ -3424,9 +3430,9 @@
       ],
       "why": "speed competitor (fullcmp): DFlash drafting blocks, tree verify kernels, keyed sampling, CJK pre-tokenizer",
       "commit": "e21f08b45fde070cb554bb73897e67b547b5c279",
-      "reviewed_date": "2026-11-09",
-      "reviewed_commit": "e21f08b45fde070cb554bb73897e67b547b5c279",
-      "review_reason": "added by the 11-09 refsync catch-up; delta studies in lead/study/delta_*_1109.md and zh_optimizations_1109.md"
+      "reviewed_date": "2026-11-16",
+      "reviewed_commit": "854ece3ef80b821487e537479fc0a0def60953d4",
+      "review_reason": "2026-11-16 triage read the diffs of 101 commits on the watched paths since the previous review: 4 PORT candidate(s), 24 WATCH, 73 not applicable, per commit with a reason in vendor-triage/kapitsa.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/ddalcu/mlx-serve",
@@ -3438,9 +3444,9 @@
       ],
       "why": "MLX server competitor (fullcmp): checkpoint ladder, SSD spill with spec sidecar, restatement loop-stop",
       "commit": "66aad94946b22afc040fa948b5c7599b227549ec",
-      "reviewed_date": "2026-11-09",
-      "reviewed_commit": "66aad94946b22afc040fa948b5c7599b227549ec",
-      "review_reason": "added by the 11-09 refsync catch-up; delta studies in lead/study/delta_*_1109.md and zh_optimizations_1109.md"
+      "reviewed_date": "2026-11-16",
+      "reviewed_commit": "f87552989b62bef91c981abeb5425e46e83568df",
+      "review_reason": "2026-11-16 triage read the diffs of 45 commits on the watched paths since the previous review: 4 PORT candidate(s), 15 WATCH, 26 not applicable, per commit with a reason in vendor-triage/mlx-serve-b.tsv; the PORT candidates are rows in docs/research/verify2/SCOPE.md (PM-UP-*). Reads were diff-level for PORT and most WATCH rows; some NA rows were classified from the subject and the changed paths (said in their reason)."
     },
     {
       "repo": "https://github.com/lmstudio-ai/mlx-engine",

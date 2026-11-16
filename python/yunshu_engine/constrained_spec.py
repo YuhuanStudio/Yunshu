@@ -558,14 +558,14 @@ class ProcessorWindow:
 def target_rows(logits, masks, emitted, keyed, request=None):
     if masks is not None:
         logits = apply_bitmask(logits, masks)
-    if request is not None and request.logprobs:
-        logits = logits.astype(mx.float32)
-    probs = normalize_rows(logits)
+    probs = normalize_rows(logits)  # the token is drawn from the logits as they are, with or without logprobs
     target = (
         keyed.sample_positions(probs, list(range(emitted, emitted + logits.shape[1])))
         if keyed is not None
         else mx.argmax(probs, axis=-1)
     )
+    if request is not None and request.logprobs and logits.dtype != mx.float32:
+        probs = normalize_rows(logits.astype(mx.float32))  # float32 only for the reported logprobs
     return target.reshape(1, -1), probs
 
 
@@ -587,9 +587,7 @@ class SpecRequest:
         self.taken = 0
 
     def __call__(self, tokens, logits):
-        if self.logprobs:
-            logits = logits.astype(mx.float32)
-        return logits
+        return logits  # the token is drawn from the logits as they are; float32 is for the reported logprobs only
 
     def record(self, probs, tokens):
         self.pending.extend(self.reports(probs, tokens))

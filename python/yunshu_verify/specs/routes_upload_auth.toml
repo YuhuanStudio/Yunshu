@@ -61,13 +61,14 @@ step = [
 ]
 
 # Translation takes a multipart WAV. Upload and answer shape only: the Chinese speech input and the English-text judge of
-# the old check (CJK ratio, content words) need real speech, which a generated tone is not.
+# the old check (CJK ratio, content words) need real speech, which a generated tone is not. Needs a translating ASR model (trait
+# "translate": a Whisper checkpoint; Qwen3-ASR answers the documented 501, which translation_spoken_wav checks): no catalog model has it yet.
 [cell.translation_accepts_multipart_wav]
 covers = ["route:POST /v1/audio/translations"]
 level = "L1"
 kind = "http_case"
 target = ["server"]
-requires = ["asr", "multilingual"]
+requires = ["asr", "translate"]
 tiers = ["merge", "release", "bringup"]
 est_s = 60
 step = [
@@ -130,4 +131,33 @@ est_s = 3
 step = [
   {method = "GET", path = "/v1/models", auth = "none", expect = [{status = 401}, {json = "error.message", type = "str"}]},
   {method = "GET", path = "/v1/models", auth = "token", expect = [{status = 200}, {json = "data.0.id", nonempty = true}]},
+]
+
+# A spoken WAV (macOS `say`, gen.kind = "speech") through every transcription response format: the word is heard, verbose_json carries
+# the clip's duration, srt and vtt carry cues. The old asr_served check ran the same formats on a hand-built clip.
+[cell.transcription_spoken_formats]
+covers = ["route:POST /v1/audio/transcriptions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["asr"]
+est_s = 60
+step = [
+  {method = "POST", path = "/v1/audio/transcriptions", timeout = 180, data = {model = "${model}"}, files = {file = {filename = "speech.wav", gen = {kind = "speech", text = "The secret word is red.", rate = 16000}, type = "audio/wav"}}, expect = [{status = 200}, {json = "text", matches = '(?i)\bred\b'}]},
+  {method = "POST", path = "/v1/audio/transcriptions", timeout = 180, data = {model = "${model}", response_format = "verbose_json"}, files = {file = {filename = "speech.wav", gen = {kind = "speech", text = "The secret word is red.", rate = 16000}, type = "audio/wav"}}, expect = [{status = 200}, {json = "text", matches = '(?i)\bred\b'}, {json = "duration", gt = 0.5}]},
+  {method = "POST", path = "/v1/audio/transcriptions", timeout = 180, data = {model = "${model}", response_format = "text"}, files = {file = {filename = "speech.wav", gen = {kind = "speech", text = "The secret word is red.", rate = 16000}, type = "audio/wav"}}, expect = [{status = 200}, {text = true, matches = '(?i)\bred\b'}]},
+  {method = "POST", path = "/v1/audio/transcriptions", timeout = 180, data = {model = "${model}", response_format = "srt"}, files = {file = {filename = "speech.wav", gen = {kind = "speech", text = "The secret word is red.", rate = 16000}, type = "audio/wav"}}, expect = [{status = 200}, {text = true, matches = '\d\d:\d\d:\d\d,\d\d\d --> '}]},
+  {method = "POST", path = "/v1/audio/transcriptions", timeout = 180, data = {model = "${model}", response_format = "vtt"}, files = {file = {filename = "speech.wav", gen = {kind = "speech", text = "The secret word is red.", rate = 16000}, type = "audio/wav"}}, expect = [{status = 200}, {text = true, matches = '^WEBVTT'}, {text = true, matches = '\d\d:\d\d:\d\d\.\d\d\d --> '}]},
+]
+
+# Translation of a spoken clip: a Whisper-class model answers 200 with text; any other ASR model refuses with the documented 501 error shape.
+[cell.translation_spoken_wav]
+covers = ["route:POST /v1/audio/translations"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["asr"]
+est_s = 40
+step = [
+  {method = "POST", path = "/v1/audio/translations", timeout = 300, data = {model = "${model}"}, files = {file = {filename = "speech.wav", gen = {kind = "speech", text = "Hello, this is a short test.", rate = 16000}, type = "audio/wav"}}, expect = [{status = [200, 501]}, {json = "text", type = "str", when = {status = 200}}, {json = "error.message", type = "str", when = {status = 501}}]},
 ]

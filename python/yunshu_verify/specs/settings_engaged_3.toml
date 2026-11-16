@@ -1,0 +1,87 @@
+# Engagement cells for setting items (gap list 3): each starts a server on the settings_host model (Qwen3.5-0.8B VLM) with the
+# setting, and proves it engaged by a log line (file:line in the comment above the cell) or an HTTP-visible effect.
+# The APC cells add one long-prompt chat step between the mandated "Say hi." step and the /v1/models log step: a "Say hi."
+# prompt is too short to store a prefix checkpoint, and the APC log lines only appear after a store.
+# Items with no cell need another checkpoint (DFlash drafter, Gemma-4, Flash-Next), hardware (ANE), a TLS fixture, or have no log.
+
+# python/yunshu_kv/disk_budget.py:326 logs "APC disk: write skipped, ... GiB reserve" when a write would eat into the reserve.
+# At 99 percent the reserve is larger than the volume's free space, so the first APC checkpoint write is refused.
+[cell.setting_yunshu_cache_reserve_pct]
+covers = ["setting:YUNSHU_CACHE_RESERVE_PCT=*"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["settings_host"]
+tiers = ["release"]
+est_s = 12
+env = {YUNSHU_CACHE_RESERVE_PCT = "99"}
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 16, enable_thinking = false, temperature = 0}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 4, enable_thinking = false, messages = [{role = "user", content = "[${nonce}] Reference notes for the probe. Fact 1: the archive shelf one holds ledger volume ten. Fact 2: the archive shelf two holds ledger volume seventeen. Fact 3: the archive shelf three holds ledger volume twenty four. Fact 4: the archive shelf four holds ledger volume thirty one. Fact 5: the archive shelf five holds ledger volume thirty eight. Fact 6: the archive shelf six holds ledger volume forty five. Fact 7: the archive shelf seven holds ledger volume fifty two. Fact 8: the archive shelf eight holds ledger volume fifty nine. Fact 9: the archive shelf nine holds ledger volume sixty six. Fact 10: the archive shelf ten holds ledger volume seventy three. Question: how many shelves are listed?"}]}, expect = [{status = 200}]},
+  {method = "GET", path = "/v1/models", expect = [{status = 200}, {log = true, matches = 'APC disk: write skipped, [0-9.]+ GiB free would fall under the [0-9.]+ GiB reserve'}]},
+]
+
+# python/yunshu_engine/vlm_engine.py:2440 logs "Memory admission: KV ... KiB/token, keeping 8.0 GiB free" when the admission gate
+# is built with the configured reserve (the gate is built at load for every VLM with KV geometry).
+[cell.setting_yunshu_memory_reserve_gb]
+covers = ["setting:YUNSHU_MEMORY_RESERVE_GB=*"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["settings_host"]
+tiers = ["release"]
+est_s = 12
+env = {YUNSHU_MEMORY_RESERVE_GB = "8"}
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 16, enable_thinking = false, temperature = 0}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
+  {method = "GET", path = "/v1/models", expect = [{status = 200}, {log = true, matches = 'Memory admission: KV [0-9.]+ KiB/token, keeping 8\.0 GiB free'}]},
+]
+
+# python/yunshu_engine/kernels/buffer_cache.py:182 logs "prefill buffer cache kept up to 2.0 GiB" when install() sets the MLX cache
+# limit (called from vlm_engine.py:3008 with the configured value).
+[cell.setting_yunshu_prefill_buffer_cache_gb]
+covers = ["setting:YUNSHU_PREFILL_BUFFER_CACHE_GB=*"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["settings_host"]
+tiers = ["release"]
+est_s = 12
+env = {YUNSHU_PREFILL_BUFFER_CACHE_GB = "2"}
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 16, enable_thinking = false, temperature = 0}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
+  {method = "GET", path = "/v1/models", expect = [{status = 200}, {log = true, matches = 'prefill buffer cache kept up to 2\.0 GiB'}]},
+]
+
+# python/yunshu_engine/apc_manager.py:2563 logs "APC store: N tokens ok=True" for each stored checkpoint; with the default "store"
+# the same call queues a write-behind and logs "APC write-behind: store queued" (apc_manager.py:2101). With "evict" that line is
+# absent: checkpoints are written only when RAM evicts them or at shutdown. The cell needs the store line and the absence.
+[cell.setting_yunshu_vlm_apc_persist]
+covers = ["setting:YUNSHU_VLM_APC_PERSIST=*"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["settings_host"]
+tiers = ["release"]
+est_s = 12
+env = {YUNSHU_VLM_APC_PERSIST = "evict"}
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 16, enable_thinking = false, temperature = 0}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 4, enable_thinking = false, messages = [{role = "user", content = "[${nonce}] Reference notes for the probe. Fact 1: the archive shelf one holds ledger volume ten. Fact 2: the archive shelf two holds ledger volume seventeen. Fact 3: the archive shelf three holds ledger volume twenty four. Fact 4: the archive shelf four holds ledger volume thirty one. Fact 5: the archive shelf five holds ledger volume thirty eight. Fact 6: the archive shelf six holds ledger volume forty five. Fact 7: the archive shelf seven holds ledger volume fifty two. Fact 8: the archive shelf eight holds ledger volume fifty nine. Fact 9: the archive shelf nine holds ledger volume sixty six. Fact 10: the archive shelf ten holds ledger volume seventy three. Question: how many shelves are listed?"}]}, expect = [{status = 200}]},
+  {method = "GET", path = "/v1/models", expect = [{status = 200}, {log = true, matches = 'APC store: [0-9]+ tokens ok=True'}, {log = true, not_contains = 'APC write-behind: store queued'}]},
+]
+
+# python/yunshu_engine/vlm_engine.py:1059 logs "On-the-fly quantization applied: mode=mxfp8" (_quantize_language_model, VLM load path).
+[cell.setting_yunshu_quant_mode_mxfp8]
+covers = ["setting:YUNSHU_QUANT_MODE=mxfp8"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["settings_host"]
+tiers = ["release"]
+est_s = 12
+env = {YUNSHU_QUANT_MODE = "mxfp8"}
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 16, enable_thinking = false, temperature = 0}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
+  {method = "GET", path = "/v1/models", expect = [{status = 200}, {log = true, matches = 'On-the-fly quantization applied: mode=mxfp8'}]},
+]

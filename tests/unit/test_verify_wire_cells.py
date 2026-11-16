@@ -90,6 +90,12 @@ MODEL_ONLY |= {"transcription_refuses_corrupt_wav", "transcription_answers_silen
 # routes_upstream (scripted search / MCP / page backends): the served cells judge a real model's tool calls and answers
 MODEL_ONLY |= {"web_fetch_loopback_page_not_requested", "web_search_fake_searxng", "mcp_connector_fake_server"}
 
+# settings_engaged cells: the engagement proof is the real server log or a real cache route; the scripted engine has neither
+MODEL_ONLY |= {"setting_quant_mode_nvfp4", "setting_vlm_apc_disk_gb_min", "setting_footprint_sample_ms", "setting_yunshu_gc_policy_freeze", "setting_yunshu_max_memory_gb_8", "setting_yunshu_next_turn_prefill_decode", "setting_yunshu_vlm_apc_warm_int8", "setting_vlm_apc_memory_gb", "setting_vlm_apc_warm_share", "setting_yunshu_cache_reserve_pct", "setting_yunshu_memory_reserve_gb", "setting_yunshu_prefill_buffer_cache_gb", "setting_yunshu_vlm_apc_persist", "setting_yunshu_quant_mode_mxfp8"}
+
+# spoken-WAV cells: a real ASR model judges what the speech fixture says
+MODEL_ONLY |= {"transcription_spoken_formats", "translation_spoken_wav"}
+
 
 @pytest.fixture
 def served(monkeypatch):

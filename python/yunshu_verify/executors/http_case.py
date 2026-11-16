@@ -33,6 +33,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from pathlib import Path
 
 from .. import expect as ex
 from ..spec import Cell
@@ -241,6 +242,15 @@ def _over_context(ctx: Ctx, spec: dict, saved: dict) -> None:
     saved.setdefault("_over_meta", {})[spec["var"]] = {"window": length, "words": words}
 
 
+def _server_log(ctx) -> str:
+    """The session server's log (engagement lines such as 'expert streaming: 48 layers'); empty when the server has no log."""
+    path = ctx.vars.get("server_log")
+    try:
+        return Path(path).read_text(encoding="utf-8", errors="replace") if path else ""
+    except OSError:
+        return ""
+
+
 def _poll(client, st: dict, saved: dict, label: str):
     """Repeat the request until the polled field reaches a terminal state; returns the last response and the count."""
     spec = st["poll"]
@@ -333,7 +343,7 @@ def _steps(
         bad = [
             m
             for e in st["expect"]
-            if (m := ex.check(_sub(e, saved), status, headers, body, text, raw))
+            if (m := ex.check(_sub(e, saved), status, headers, body, _server_log(ctx) if "log" in e else text, raw))
         ]
         bad += [m for s in st.get("upstream_saw", []) if (m := fake.check_saw(s, ups))]
         if bad:

@@ -76,8 +76,6 @@
   "legacy:route_checks.agent-continuous-usage",
   "legacy:route_checks.agent-custom-tools",
   "legacy:route_checks.api_keys",
-  "legacy:route_checks.asr_served",
-  "legacy:route_checks.asr_translations_error",
   "legacy:route_checks.auth",
   "legacy:route_checks.batches",
   "legacy:route_checks.cancel_live",

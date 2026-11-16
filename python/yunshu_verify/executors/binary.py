@@ -8,6 +8,7 @@ A multipart ``files`` entry of an ``http_case`` step takes ``gen`` instead of ``
     gen = {kind = "wav", seconds = 1, rate = 16000, corrupt = "truncated"}   # data chunk claims more bytes than follow
     gen = {kind = "png", width = 8, height = 8, rgb = [255, 0, 0]}          # one flat colour
     gen = {kind = "bytes", hex = "00ff10"}                                    # arbitrary bytes
+    gen = {kind = "speech", text = "the secret word is red", rate = 16000}    # macOS `say`: a spoken WAV with known words
 
 ``build`` returns the bytes; ``validate`` rejects a malformed generator when the spec is loaded.
 """
@@ -23,6 +24,7 @@ KINDS = {
     "wav": {"seconds", "rate", "freq", "amp", "silent", "corrupt"},
     "png": {"width", "height", "rgb"},
     "bytes": {"hex"},
+    "speech": {"text", "rate", "voice"},
 }
 CORRUPT = ("magic", "truncated")
 MAX_SECONDS = 60
@@ -64,6 +66,12 @@ def validate(gen, where: str) -> None:
             and all(isinstance(c, int) and 0 <= c <= 255 for c in rgb)
         ):
             raise ValueError(f"{where}: gen.rgb is three integers in [0, 255]")
+    elif gen["kind"] == "speech":
+        t = gen.get("text")
+        if not isinstance(t, str) or not t.strip() or len(t) > 400:
+            raise ValueError(f"{where}: gen.text is a non-empty string of at most 400 characters")
+        if gen.get("rate", 16000) not in RATES:
+            raise ValueError(f"{where}: gen.rate must be one of {RATES}")
     elif gen["kind"] == "bytes":
         h = gen.get("hex")
         if not isinstance(h, str) or len(h) % 2 or len(h) // 2 > MAX_BYTES:
@@ -90,7 +98,26 @@ def build(gen: dict) -> bytes:
             int(gen.get("height", 8)),
             bytes(gen.get("rgb", [255, 255, 255])),
         )
+    if gen["kind"] == "speech":
+        return _speech(gen["text"], int(gen.get("rate", 16000)), gen.get("voice"))
     return bytes.fromhex(gen["hex"])
+
+
+def _speech(text: str, rate: int, voice: str | None) -> bytes:
+    """A spoken 16-bit mono WAV of ``text`` from the macOS speech synthesizer (offline, deterministic per voice)."""
+    import shutil
+    import subprocess
+    import tempfile
+    from pathlib import Path
+
+    say = shutil.which("say")
+    if say is None:
+        raise RuntimeError("the speech fixture needs the macOS `say` command")
+    with tempfile.TemporaryDirectory(prefix="verify-say-") as d:
+        out = Path(d) / "s.wav"
+        cmd = [say, *(["-v", voice] if voice else []), "-o", str(out), "--file-format=WAVE", f"--data-format=LEI16@{rate}", text]
+        subprocess.run(cmd, check=True, capture_output=True, timeout=60)
+        return out.read_bytes()
 
 
 def _wav(
