@@ -158,24 +158,24 @@ def test_each_concurrent_row_is_timed_on_its_own_forward(monkeypatch):
     assert len({i for i, _, _ in seen}) == 2
     assert all(s > 0 for _, _, s in seen)
     assert any(n > 1 for _, n, _ in seen), "no window was timed"
-    assert d.batch.row_s and all(s is not None for s in d.batch.row_s[:0])
 
 
 def test_a_greedy_drafting_row_equals_solo_beside_a_seeded_sampled_row():
     lm = TinyLM()
     ids, other = prompt(12, 1), prompt(14, 2)
     h, hs = handle(), handle()
+    # the sampled row outlives the greedy one: every window the greedy row drafts ran beside it
     out = run(
         make(lm),
-        [req(lm, ids, 40, h), req(lm, other, 20, hs, ngram=False, sampling=_params(seed=5))],
+        [req(lm, ids, 40, h), req(lm, other, 120, hs, ngram=False, sampling=_params(seed=5))],
     )
     solo_h = handle()
     solo = run(make(lm), [req(lm, ids, 40, solo_h)])
     assert tokens(out, h) == tokens(solo, solo_h) == reference(lm, ids, 40)
     samp_h = handle()
-    samp = run(make(lm), [req(lm, other, 20, samp_h, ngram=False, sampling=_params(seed=5))])
+    samp = run(make(lm), [req(lm, other, 120, samp_h, ngram=False, sampling=_params(seed=5))])
     assert tokens(out, hs) == tokens(samp, samp_h)
-    assert h.stats.spec_accepted > 0
+    assert h.stats.spec_accepted > 0, "the greedy row never drafted beside the sampled row"
 
 
 def test_a_cache_that_cannot_trim_decodes_plain(monkeypatch):

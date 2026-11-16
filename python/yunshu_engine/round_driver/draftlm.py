@@ -114,7 +114,8 @@ class AssistantDrafter(NgramDrafter):
     name = mode = "gemma4-assistant"
     needs_hidden = True
     needs_target_cache = True
-    lone_only = True  # reads the batch's whole cache list and one hidden state: one row at a time
+    # the proposal reads only its own row's target KV (cache view) and hidden state: rows draft side by side
+    lone_only = False
 
     def __init__(self, proposer: Any) -> None:
         super().__init__("gemma4-assistant", proposer=_NO_PROPOSER)

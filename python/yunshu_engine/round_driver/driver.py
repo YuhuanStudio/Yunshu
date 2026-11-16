@@ -723,7 +723,7 @@ class RoundDriver:
         if row.ngram.lone_only and len(self.batch.rows) != 1:
             return []
         if row.ngram.needs_target_cache:
-            row.ngram.cache = self.batch.cache
+            row.ngram.cache = row.cache
         if not self.batch.can_trim(row.ngram.k + 1, row):
             if not self._ngram_untrimmable_logged:
                 self._ngram_untrimmable_logged = True
@@ -2120,11 +2120,8 @@ class RoundDriver:
                 used_drafts.append(use)
             if prof.on:
                 prof.mark("plan", *parts)
-            want_hidden = (
-                self.layer.caps.ngram
-                and len(rows) == 1
-                and rows[0].ngram is not None
-                and rows[0].ngram.needs_hidden
+            want_hidden = self.layer.caps.ngram and any(
+                r.ngram is not None and r.ngram.needs_hidden for r in rows
             )
             if self.layer.caps.ngram:
                 self.batch.want_hidden = want_hidden
@@ -2230,7 +2227,7 @@ class RoundDriver:
                 row.ngram.absorb(self.batch.taps[b][:used])
             if row.ngram is not None and row.ngram.needs_hidden:
                 # the target's hidden state at the last kept position: the assistant's next proposal reads it
-                kept = self.batch.hidden
+                kept = self.batch.hiddens[b]
                 row.ngram.carry(
                     kept[0, max(used, 1) - 1]
                     if want_hidden and kept is not None
