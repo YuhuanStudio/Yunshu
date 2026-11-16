@@ -894,10 +894,25 @@ def test_spec_stage_arms_the_candidate_with_the_catalog_env(tmp_path, repo, monk
 
 def test_spec_identity_fails_when_the_drafter_never_engages(tmp_path, repo, monkeypatch):
     code, v, _, _ = spec_run(
-        tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "mode": {"cand": "off", "base": "off"}}
+        tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "mode": {"cand": "off", "base": "off"}}, model="gemma-4-e2b-it-4bit"
     )
     st = stage(v, "gspec_identity")
     assert code == 1 and st["status"] == "FAIL" and "spec on was not tested" in st["reasons"][0]
+
+
+def test_a_named_spec_gap_makes_the_spec_stages_inconclusive_not_failed(tmp_path, repo, monkeypatch):
+    """Qwen2.5-7B runs the dense layer, which has no row drafters yet (GS-DENSE): the spec stages say so by name and are neither
+    green nor red; once the drafter engages the stages run normally."""
+    from yunshu_verify.session import catalog_entry
+
+    assert "GS-DENSE" in catalog_entry("qwen2.5-7b-instruct-4bit")["spec_gap"]
+    code, v, _, _ = spec_run(tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "mode": {"cand": "off", "base": "off"}})
+    for name in ("gspec_identity", "gspec_speed"):
+        st = stage(v, name)
+        assert st["status"] == "INCONCLUSIVE" and "GS-DENSE" in " ".join(st["reasons"]), st
+    assert code == 3
+    code, v, _, _ = spec_run(tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}})
+    assert code == 0 and stage(v, "gspec_identity")["status"] == "PASS"
 
 
 def test_spec_identity_names_the_cell_of_a_spec_off_mismatch(tmp_path, repo, monkeypatch):
