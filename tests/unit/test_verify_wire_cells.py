@@ -96,6 +96,9 @@ MODEL_ONLY |= {"setting_quant_mode_nvfp4", "setting_vlm_apc_disk_gb_min", "setti
 # spoken-WAV cells: a real ASR model judges what the speech fixture says
 MODEL_ONLY |= {"transcription_spoken_formats", "translation_spoken_wav"}
 
+# omni audio-in cells: a real omni model hears the spoken fixture
+MODEL_ONLY |= {"omni_audio_in_chat", "omni_audio_in_responses", "omni_audio_in_cache"}
+
 
 @pytest.fixture
 def served(monkeypatch):

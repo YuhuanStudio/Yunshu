@@ -1,0 +1,42 @@
+# Spoken audio into a chat turn (Qwen3-Omni): a macOS `say` clip of "The secret word is red." sent as input_audio (base64 WAV) and as an audio_url data URI,
+# plain and streamed, and through Responses; the answer must carry the spoken word, and repeating the same clip is a prefix-cache hit.
+# The fixture is inlined by ${speech_b64:text} / ${speech_uri:text} (executors/http_case.py). Judged on a real omni session (M5).
+
+[cell.omni_audio_in_chat]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["audio_in"]
+tiers = ["release", "bringup"]
+est_s = 90
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = [{type = "input_audio", input_audio = {data = "${speech_b64:The secret word is red.}", format = "wav"}}, {type = "text", text = "Which colour word was spoken? Answer with that one word."}]}], max_tokens = 24, temperature = 0}, expect = [{status = 200}, {json = "choices.0.message.content", matches = '(?i)\bred\b'}]},
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, stream = true, json = {model = "${model}", stream = true, messages = [{role = "user", content = [{type = "input_audio", input_audio = {data = "${speech_b64:The secret word is red.}", format = "wav"}}, {type = "text", text = "Which colour word was spoken? Answer with that one word."}]}], max_tokens = 24, temperature = 0}, expect = [{status = 200}, {json = "done", eq = true}, {json = "events.*.choices.0.delta.content", joined_matches = '(?i)\bred\b'}]},
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = [{type = "audio_url", audio_url = {url = "${speech_uri:The secret word is red.}"}}, {type = "text", text = "Which colour word was spoken? Answer with that one word."}]}], max_tokens = 24, temperature = 0}, expect = [{status = 200}, {json = "choices.0.message.content", matches = '(?i)\bred\b'}]},
+]
+
+[cell.omni_audio_in_responses]
+covers = ["route:POST /v1/responses"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["audio_in"]
+tiers = ["release", "bringup"]
+est_s = 60
+step = [
+  {method = "POST", path = "/v1/responses", timeout = 300, json = {model = "${model}", max_output_tokens = 24, input = [{role = "user", content = [{type = "input_audio", input_audio = {data = "${speech_b64:The secret word is red.}", format = "wav"}}, {type = "input_text", text = "Which colour word was spoken? Answer with that one word."}]}]}, expect = [{status = 200}, {json = "output.*.content.*.text", joined_matches = '(?i)\bred\b'}]},
+]
+
+[cell.omni_audio_in_cache]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["audio_in"]
+tiers = ["release", "bringup"]
+est_s = 90
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = [{type = "input_audio", input_audio = {data = "${speech_b64:The secret word today is blue, and this sentence is long enough to span many audio tokens for the cache.}", format = "wav"}}, {type = "text", text = "Which colour word was spoken? Answer with that one word."}]}], max_tokens = 16, temperature = 0}, expect = [{status = 200}, {json = "choices.0.message.content", matches = '(?i)\bblue\b'}], save = {first = "choices.0.message.content"}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = [{type = "input_audio", input_audio = {data = "${speech_b64:The secret word today is blue, and this sentence is long enough to span many audio tokens for the cache.}", format = "wav"}}, {type = "text", text = "Which colour word was spoken? Answer with that one word."}]}], max_tokens = 16, temperature = 0}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${first}"}, {json = "usage.prompt_tokens_details.cached_tokens", gt = 0}]},
+]

@@ -45,7 +45,34 @@ def _text(got) -> str:
     return got if isinstance(got, str) else json.dumps(got, sort_keys=True)
 
 
+def _wav_ok(got, want) -> bool:
+    """A 16-bit PCM WAV body judged by its header and samples: ``rate_gte``, ``seconds_between = [lo, hi]``, ``peak_gte`` (0..1 of full scale)."""
+    import struct
+
+    if not isinstance(got, (bytes, bytearray)) or got[:4] != b"RIFF" or got[8:12] != b"WAVE":
+        return False
+    pos, rate, ch, bits, data = 12, 0, 1, 16, b""
+    while pos + 8 <= len(got):
+        kind, size = got[pos : pos + 4], struct.unpack("<I", got[pos + 4 : pos + 8])[0]
+        body = got[pos + 8 : pos + 8 + size]
+        if kind == b"fmt ":
+            _, ch, rate, _, _, bits = struct.unpack("<HHIIHH", body[:16])
+        elif kind == b"data":
+            data = bytes(body)
+            break
+        pos += 8 + size + (size & 1)
+    if bits != 16 or rate <= 0 or not data:
+        return False
+    n = len(data) // 2
+    samples = struct.unpack(f"<{n}h", data[: n * 2])
+    seconds = n / ch / rate
+    lo, hi = want.get("seconds_between", [0, float("inf")])
+    peak = max(abs(x) for x in samples) / 32768.0
+    return rate >= want.get("rate_gte", 0) and lo <= seconds <= hi and peak >= want.get("peak_gte", 0.0)
+
+
 OPS = {
+    "wav": lambda got, want: _wav_ok(got, want),
     "eq": lambda got, want: got == want,
     "ne": lambda got, want: got != want,
     "type": lambda got, want: _type(got, want),

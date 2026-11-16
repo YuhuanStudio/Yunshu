@@ -836,17 +836,17 @@ gap = "the Transformers reranker reference oracle on /v1/score and the check tha
 [[partial]]
 legacy = "route_checks.tts_served"
 cells = ["tts_wav_length", "media_tts_http_wire", "media_tts_sdk_speech"]
-gap = "WAV sample rate >= 16 kHz, duration 1 to 20 s and non-silent peak, the Chinese clip's duration and peak, streamed PCM duration and peak (no byte-level audio analysis in http_case; modality tts checks a readable WAV that grows with text); speech uses the model's default voice, not alloy"
+gap = "streamed PCM duration and peak (the wav operator judges the non-streamed English and Chinese WAVs: rate >= 16 kHz, 1 to 20 s, non-silent peak; the stream is base64 SSE events); speech uses the model's default voice, not alloy"
 
 [[partial]]
 legacy = "route_checks.whisper_translations"
 cells = ["translation_accepts_multipart_wav"]
 gap = "the multipart WAV upload to /v1/audio/translations (JSON and text formats) is covered; the Chinese speech input (made by TTS), the English-text judge (CJK ratio, content words), and the SDK translations.create call are not"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.omni_audio_in"
-cells = ["chat_completions_wire", "chat_streaming_wire", "responses_wire", "sdk_openai_responses", "sdk_openai_wire"]
-gap = "a spoken WAV sent as input_audio / audio_url data URI (chat, stream, Responses) and the spoken word in the answer; no executor sends audio into chat and no catalog model has an audio-input trait"
+cells = ["omni_audio_in_chat", "omni_audio_in_responses"]
+note = "a spoken WAV (macOS say) as input_audio and as an audio_url data URI, plain and streamed, and through Responses; the answer carries the spoken word (served PASS on Qwen3-Omni, M5, 11-16); the old check's SDK call hits the same routes"
 
 [[partial]]
 legacy = "route_checks.omni_image_audio_in"
@@ -855,8 +855,8 @@ gap = "the image-plus-audio chat turn needs a spoken WAV as input_audio (the sec
 
 [[partial]]
 legacy = "route_checks.omni_media_cache"
-cells = ["chat_completions_wire", "chat_streaming_wire", "sdk_openai_wire"]
-gap = "repeated spoken-audio requests (same answer, shorter clip costs fewer tokens) need a spoken WAV as input_audio"
+cells = ["chat_completions_wire", "chat_streaming_wire", "sdk_openai_wire", "omni_audio_in_cache"]
+gap = "omni_audio_in_cache FAILS on Qwen3-Omni: a repeated spoken-audio chat request reports cached_tokens 0 (engine question, see modal SCOPE); the shorter-clip token cost comparison is not made"
 
 [[partial]]
 legacy = "route_checks.omni_native_chat_cache"
