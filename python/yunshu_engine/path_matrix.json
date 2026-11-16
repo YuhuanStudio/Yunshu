@@ -1255,6 +1255,38 @@
           ]
         }
       }
+    },
+    "expert_stream": {
+      "module": "python/yunshu_engine/expert_stream.py",
+      "what": "MoE expert SSD streaming: a resident share of each layer's routed experts in a slot arena, the rest read from the checkpoint (or its pack) on demand; lossless, off by default",
+      "cells": {
+        "batch": {
+          "s": "engaged",
+          "ev": [
+            [
+              "python/yunshu_engine/vlm_engine.py",
+              "expert_stream.attach("
+            ],
+            [
+              "python/yunshu_engine/kernels/tf_hc_forward.py",
+              "arena.chunks("
+            ]
+          ]
+        },
+        "generic": {
+          "s": "engaged",
+          "ev": [
+            [
+              "python/yunshu_engine/vlm_engine.py",
+              "expert_stream.attach("
+            ],
+            [
+              "python/yunshu_engine/expert_stream.py",
+              "def _staged("
+            ]
+          ]
+        }
+      }
     }
   },
   "exclusions": [
@@ -1599,7 +1631,8 @@
     "YUNSHU_SDPA_CHUNK": "sdpa_chunk_pre_nax",
     "YUNSHU_PLE_STORAGE": "ple_ssd_rows",
     "YUNSHU_PLE_ROWS_DIR": "ple_ssd_rows",
-    "YUNSHU_GENERIC_HEAD": "draft_family_coverage"
+    "YUNSHU_GENERIC_HEAD": "draft_family_coverage",
+    "YUNSHU_ESTREAM_RESIDENT": "expert_stream"
   },
   "gap_budget": 12,
   "gap_budget_reason": "11 -> 12: draft_family_coverage@generic went na -> partial when the DeepSeek-V4-Flash DSpark head landed on the generic layer behind experimental YUNSHU_GENERIC_HEAD (off until its identity table is measured). Reviewer-approved (lead).",
@@ -2068,6 +2101,20 @@
           ]
         ],
         "why": "the runner's slice holds the limit for every driver layer, Flash-Next included"
+      },
+      "expert_stream": {
+        "s": "engaged",
+        "why": "the packed Flash-Next layer reads each layer's routed experts through the slot arena (arena.chunks); the fused router/expert kernels are not used for streamed layers",
+        "ev": [
+          [
+            "python/yunshu_engine/kernels/tf_hc_forward.py",
+            "arena.chunks("
+          ],
+          [
+            "python/yunshu_engine/vlm_engine.py",
+            "expert_stream.attach("
+          ]
+        ]
       },
       "text_on_driver": {
         "s": "na",
@@ -2682,6 +2729,12 @@
         "s": "na",
         "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
       },
+      "expert_stream": {
+        "s": "partial",
+        "owner": "line-estream-1114",
+        "impact": "low",
+        "why": "the language model's routed experts stream whatever the input modality (same attach in VLMEngine), but no real image request has been served with streaming on yet"
+      },
       "text_on_driver": {
         "s": "na",
         "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
@@ -3272,6 +3325,12 @@
         "s": "na",
         "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
       },
+      "expert_stream": {
+        "s": "partial",
+        "owner": "line-estream-1114",
+        "impact": "low",
+        "why": "the language model's routed experts stream whatever the input modality (same attach in VLMEngine), but no real video request has been served with streaming on yet"
+      },
       "text_on_driver": {
         "s": "na",
         "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
@@ -3497,6 +3556,10 @@
       "dense_layer": {
         "s": "na",
         "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
+      },
+      "expert_stream": {
+        "s": "na",
+        "why": "no audio encoder upstream in this family (media_input only); the expert stream itself is set up by the shared VLMEngine load (see image)"
       },
       "text_on_driver": {
         "s": "na",
@@ -3796,6 +3859,12 @@
         "s": "na",
         "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
       },
+      "expert_stream": {
+        "s": "missing",
+        "owner": "estream",
+        "impact": "low",
+        "why": "omni_engine loads the Qwen3-Omni MoE with mlx_vlm.load directly instead of VLMEngine.load_weights, so attach() never runs and its routed experts stay resident"
+      },
       "text_on_driver": {
         "s": "na",
         "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
@@ -4093,6 +4162,12 @@
       "dense_layer": {
         "s": "na",
         "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
+      },
+      "expert_stream": {
+        "s": "partial",
+        "owner": "line-estream-1114",
+        "impact": "low",
+        "why": "the language model's routed experts stream whatever the input modality (same attach in VLMEngine), but no real ocr request has been served with streaming on yet"
       },
       "text_on_driver": {
         "s": "na",

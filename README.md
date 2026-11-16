@@ -52,6 +52,7 @@ paid for. The first fully tuned model is **Qwen3.8-27B**.
 - **Host telemetry** — power, GPU clock, temperatures, thermal and memory pressure, and a per-request
   energy estimate, unprivileged and local. [Guide](docs/guides/TELEMETRY.md).
 - **Multiple API keys** — scopes, expiry and daily quotas per key. [Guide](docs/guides/AUTH_AND_KEYS.md).
+- **MoE expert streaming (experimental)** — keep part of a MoE model's routed experts on disk and read them on demand, trading speed for resident memory. [Guide](docs/guides/EXPERT_STREAMING.md).
 
 ## Capabilities
 

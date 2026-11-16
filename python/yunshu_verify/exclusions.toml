@@ -4835,3 +4835,18 @@ kind = "unimplemented-gap"
 reason = "a background response with conversation set is not appended to the conversation items (only the user input is stored), found by the wire check of VERIFY2 C1c"
 owner = "line-verify2"
 expires = 2027-01-31
+
+[[exclude]]
+id = "setting:YUNSHU_ESTREAM_RESIDENT=*"
+kind = "unit-tested"
+reason = "the default 0 (off, no streaming, admission adds no bytes) and the minimum 0 are the same off value; the named test asserts both the default and that the off path changes nothing"
+owner = "line-estream-1114"
+expires = 2027-01-31
+tests = ["tests/unit/test_expert_stream.py::test_estream_setting_is_off_by_default_and_changes_nothing_when_off"]
+
+[[exclude]]
+id = "feature:expert_stream@*"
+kind = "unimplemented-gap"
+reason = "the streamed layers are unit-tested on tiny fixtures (test_expert_stream.py, test_estream_fused.py) but no verify cell serves a switch_mlp checkpoint with YUNSHU_ESTREAM_RESIDENT set; the real-checkpoint identity run (Flash-Next oQ2.5e, 50% resident, greedy tokens equal to fully resident) is the open gate"
+owner = "line-estream-1114"
+expires = 2027-01-31

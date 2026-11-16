@@ -56,6 +56,8 @@ One `yunshu serve` per checkpoint on the M5 (default settings), then through the
 
 Concurrent Flash-Next decode rows keep the sparse QSA attention a solo request uses: each row selects its own key blocks and the batch runs one padded attention launch, so a request returns the same tokens and logprobs alone or next to others. Rows the padded kernel does not cover fall back to the per-row path.
 
+Routed experts can be streamed from disk to lower resident memory (`YUNSHU_ESTREAM_RESIDENT`, experimental): [expert streaming](EXPERT_STREAMING.md).
+
 Default Flash-Next checkpoint (2026-11-09): `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` (77 GB on disk, PLE read from the SSD), chosen for the smaller footprint and more concurrent headroom. `Jundot/Qwen3.8-Flash-Next-oQ3e-mtp` (86 GB) stays a supported higher-precision alternative.
 
 `Jundot/Qwen3.8-Flash-Next-oQ4e-mtp` is 106 GB on disk, of which 32 GB is the per-layer n-gram embedding (PLE). Yunshu reads PLE rows from the SSD instead of loading the table, which leaves 74.3 GB of resident weights (the 1.5 GB MTP head included).

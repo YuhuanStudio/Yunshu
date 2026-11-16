@@ -921,6 +921,18 @@ class VLMEngine:
             lambda w: _prepare_vlm_weights(model, model_class, model_config, w),
         )
 
+        resident = float(settings.get("YUNSHU_ESTREAM_RESIDENT"))
+        if resident > 0:
+            # a checkpoint copy without its routed experts (expert_stream.slim): lazy zero tensors of their stored
+            # shapes stand in, so the quantization predicate below and load_weights see them; attach replaces them
+            from . import expert_stream
+
+            weights = {
+                **weights,
+                **expert_stream.placeholders(
+                    model_path, [k for k, _ in flatten_tree(model.parameters())]
+                ),
+            }
         # Apply quantization BEFORE filtering — the predicate needs to see
         # `.scales` keys to decide which modules to quantize. If we filter
         # first, scales/biases get dropped (they're not in the bf16 model's
@@ -1007,6 +1019,19 @@ class VLMEngine:
 
         model.load_weights(list(weights.items()))
         hooks.after_load(model)
+        if resident > 0:
+            # Before the eval below: the stacked expert tensors (still lazy) are replaced by slot arenas
+            # and never read from the files here.
+            from . import expert_stream
+
+            self._estream_arenas = expert_stream.attach(
+                model, model_path, min(resident, 1.0)
+            )
+            logger.info(
+                "expert streaming: %d layers, %.0f%% of each layer's experts resident",
+                len(self._estream_arenas),
+                100 * min(resident, 1.0),
+            )
         from .apc_manager import total_memory_bytes
         from .weight_residency import eval_set
 

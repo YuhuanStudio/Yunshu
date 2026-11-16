@@ -78,6 +78,15 @@ patch release collects them.
 
 ### Added
 
+- MoE expert streaming (`YUNSHU_ESTREAM_RESIDENT`, experimental, off by default): a fraction of each MoE layer's routed
+  experts stays resident in a slot arena (LRU) and the rest are read with `pread` from the checkpoint's safetensors when
+  the router picks them. Memory admission counts only the resident share. Optional `expert_stream.pack(model_dir)` writes
+  one contiguous record per expert and `expert_stream.slim(model_dir)` then drops the routed experts from a checkpoint
+  copy's safetensors so the copy stores them once. Qwen3.8-Flash-Next oQ2.5e (M5, 1K prompt, page cache off, P5Plus):
+  resident 48 tok/s at 77.6 GiB; 75% resident 21.5 tok/s at 67.7 GiB; 50% resident 13.2 tok/s at 57.3 GiB; prefill TTFT
+  3-4 s resident versus 16-28 s streamed. Streamed layers run the same fused router + expert kernels (or the resident
+  `SwitchGLU` call) on the arena's slots, so output equals the resident run: round-driver A/B at 75% resident on
+  Flash-Next, 10 items, 0 mismatches, spec on == off. [Guide](docs/guides/EXPERT_STREAMING.md).
 - Architecture packages (`yunshu_engine/arch`): each family declares its blocks, checkpoint aliases, prefill-only
   caches, traits and speculative heads as data; speculative decode selection reads the manifests and an engine-wide
   guard rejects new per-family branches.

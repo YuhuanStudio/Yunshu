@@ -244,14 +244,22 @@ def activation_bytes_per_token(config: dict) -> int:
 
 def weights_bytes_on_disk(model_path: str | Path) -> int:
     """Bytes the weights will occupy: the safetensors files, less a Flash-Next PLE table that is read
-    from the files instead of loaded (ple_ssd)."""
+    from the files instead of loaded (ple_ssd), and the routed experts streamed from disk (expert_stream)."""
     from .ple_ssd import bytes_read_from_files
 
     try:
         on_disk = sum(p.stat().st_size for p in Path(model_path).glob("*.safetensors"))
     except OSError:
         return 0
-    return max(0, on_disk - bytes_read_from_files(model_path))
+    from . import settings
+
+    resident = float(settings.get("YUNSHU_ESTREAM_RESIDENT"))
+    delta = 0
+    if 0.0 < resident < 1.0:
+        from .expert_stream import weights_delta
+
+        delta = weights_delta(model_path, resident)
+    return max(0, on_disk - bytes_read_from_files(model_path) + delta)
 
 
 def sibling_view(model_path: str | Path) -> Path | None:

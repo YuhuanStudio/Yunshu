@@ -81,6 +81,14 @@ class RoutedMoE:
     def __init__(self, mlp: Any) -> None:
         self.mlp = mlp
 
+    @property
+    def streamed(self) -> bool:
+        """The experts are served from a slot arena (``expert_stream``): the router's picks are only known on
+        the host, so the fused router + experts kernels (which route inside the kernel) cannot run."""
+        from ..expert_stream import StreamedSwitch
+
+        return isinstance(self.mlp.switch_mlp, StreamedSwitch)
+
     def packed(self, x: mx.array, spans: list, lane: list) -> mx.array:
         """One call per segment: an expert matmul groups the tokens it is given, so packing segments would
         make a row depend on its neighbours. A single segment is the flat call."""
@@ -94,7 +102,7 @@ class RoutedMoE:
 
     def fused(self, x2d: mx.array) -> Any:
         """The fused router + experts (<= MAX_ROWS rows): ``("grouped", ...)`` or None (the caller falls back
-        to ``verified``)."""
+        to ``verified``). Streamed experts: the same kernels, reading the arena slots of the call's picks."""
         return _fused(self.mlp, x2d)
 
 
