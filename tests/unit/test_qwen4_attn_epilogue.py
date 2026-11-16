@@ -108,3 +108,13 @@ def test_dispatches_drop():
     print(f"epilogue dispatches: upstream {base}, fused {fused}")
     assert mx.array_equal(upstream(), epi.gated(out, qp, At, "dense")).item()
     assert fused <= base - 2, (base, fused)
+
+
+@pytest.mark.parametrize("context,width", [(5, 12), (90, 12)])
+def test_long_windows_keep_the_upstream_ops(lm, context, width, monkeypatch):
+    """Replayed prefill tails (more than MAX_ROWS rows) are not fused: same bits, no epilogue launch."""
+    want = _attend(lm, context, width, True, monkeypatch)
+    before = dict(epi.COUNTS)
+    got = _attend(lm, context, width, False, monkeypatch)
+    assert mx.array_equal(want, got).item()
+    assert epi.COUNTS == before

@@ -35,9 +35,14 @@ _NEW = (
 )
 
 
+MAX_ROWS = 8  # decode / verify windows; longer windows (replayed prefill tails) keep upstream's three ops
+
+
 def gated(output: mx.array, q_proj: mx.array, attention: Any, branch: str) -> mx.array:
     """``output`` ``[B, H, L, D]`` x sigmoid of the gate half of ``q_proj`` ``[B, L, H * 2 * D]`` -> ``[B, L, H * D]``."""
     ref = attn_chain.GateRef(q_proj, int(attention.num_attention_heads), int(output.shape[-1]))
+    if int(output.shape[2]) > MAX_ROWS:
+        return output.transpose(0, 2, 1, 3).reshape(output.shape[0], output.shape[2], -1) * mx.sigmoid(ref.array())
     before = attn_chain.STATS["epilogue"]
     result = attn_chain.gated_output(output, ref)
     if attn_chain.STATS["epilogue"] > before:
