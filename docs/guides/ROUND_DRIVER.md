@@ -16,11 +16,7 @@ The motivation numbers below describe earlier prototype runs, not the release 0.
 ## Why
 
 Upstream mlx-vlm's `BatchGenerator` runs one `_prompt_batch` at a time, speculative batches that
-cannot take joins, and MTP drafter state for one batch. Measured on 27B (M5 Max):
-
-- MMLU-Pro 300 b8 (long reasoning, 8 in flight): Yunshu 139 tok/s (drafts only while a request is
-  alone), TensorFold MTP parallel-8 159, Splash 223.
-- 8 concurrent 1K prompts: the last TTFT is ~10 s (prefill one request at a time).
+cannot take joins, and MTP drafter state for one batch. No 27B throughput claim for this section is receipted yet (the earlier MMLU-Pro and 8-concurrent TTFT figures had no receipt and were removed 2026-11-12).
 
 ## Shape
 
@@ -141,7 +137,7 @@ decides which); the host then walks acceptance and queues the next chain with `a
 building the next step's graph, so the chain runs on the GPU while the host builds. Cost samples
 subtract the queued chain (measured every 16th chain synchronously). A lone drafting row reads out
 through the lane's reduced draft vocabulary (`draft_vocab.py`); with several rows the full head reads
-out. Single request, Qwen3.8-27B: 75.5 -> 87.3 tok/s against 93 for the default lane. The remaining
+out. Single request, Qwen3.8-27B: 75.5 -> 87.3 tok/s against 93 for the default lane (docs/reports/PERF_TREND.md:358). The remaining
 ~6% is not the verify forward (the lane matmul is faster than the packed kernels there) and not host
 time between steps; it has not been isolated.
 

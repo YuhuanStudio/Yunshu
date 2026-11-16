@@ -4880,7 +4880,7 @@ requires-dist = [
     { name = "matplotlib", marker = "extra == 'bench'", specifier = ">=3.9.0" },
     { name = "misaki", extras = ["en"], marker = "extra == 'audio'", specifier = ">=0.9.4,<1" },
     { name = "mlx", specifier = ">=0.32.4" },
-    { name = "mlx-audio", marker = "extra == 'audio'", specifier = ">=0.6.4" },
+    { name = "mlx-audio", marker = "extra == 'audio'", specifier = ">=0.6.5" },
     { name = "mlx-embeddings", marker = "extra == 'embeddings'", specifier = ">=0.1.0" },
     { name = "mlx-lm", specifier = ">=0.32.2" },
     { name = "mlx-vlm", marker = "extra == 'omni'", specifier = ">=0.7.12" },
