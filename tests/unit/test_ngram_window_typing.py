@@ -19,7 +19,8 @@ def test_ngram_window_retains_its_list_result_type(tmp_path):
         for node in driver.body
         if isinstance(node, ast.FunctionDef) and node.name == "_ngram_window"
     )
-    source = """from typing import Any
+    source = """import time
+from typing import Any
 logger: Any
 class _Row:
     ngram: Any
@@ -28,6 +29,7 @@ class _Row:
     generated: int
     context: list[int]
     ngram_logged: bool
+    propose_s: float
 class RoundDriver:
     batch: Any
     _ngram_untrimmable_logged: bool
