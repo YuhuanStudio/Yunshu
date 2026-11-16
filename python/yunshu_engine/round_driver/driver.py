@@ -256,6 +256,14 @@ def row_logprobs(x: mx.array) -> mx.array:
     )
 
 
+def _report_lp(req, lp: mx.array, x: mx.array) -> mx.array:
+    """The logprobs a request reports: the ones the token was drawn from, in float32 when asked (the cast
+    is for the reported values only; the draw never depends on whether logprobs are requested)."""
+    if req.logprobs and x.dtype != mx.float32:
+        return row_logprobs(x.astype(mx.float32))
+    return lp
+
+
 def _report(req, lp: mx.array, tok: mx.array):
     """The logprob report of a draw over the rows of ``lp`` [n, V]: ``[lp, (ids, values)]`` of the
     one row of a plain step, a ``_PerRow`` of them for a window (an MTP chain)."""
@@ -1304,26 +1312,25 @@ class RoundDriver:
             if row.keyed is not None:
                 # window position j is generation index generated + j
                 x = lg[off : off + n]
-                if self.dflash is None or req.logprobs:
+                if self.dflash is None:
                     x = x.astype(mx.float32)
                 lp = row_logprobs(x)
                 tok = row.keyed.sample_positions(
                     lp, list(range(row.generated, row.generated + n))
                 )
-                draws.append((it, tok, _report(req, lp, tok)))
+                draws.append((it, tok, _report(req, _report_lp(req, lp, x), tok)))
                 continue
             if row.generic or not req.processors:
                 # already processed above (or nothing to apply): every row of the window
                 x = lg[off : off + n]
             else:
                 x = self._processed(row, lg[off : off + 1], first=it.kind == "p")
-            if req.logprobs or (row.base is not None and self.dflash is None):
-                # DFlash matches the shared batch: retain bf16 normalization
-                # unless reporting logprobs explicitly requests float32.
+            if row.base is not None and self.dflash is None:
+                # DFlash matches the shared batch: retain bf16 normalization (the token never depends on logprobs)
                 x = x.astype(mx.float32)
             lp = row_logprobs(x)
             tok = self._sample(row, lp)
-            draws.append((it, tok, _report(req, lp, tok)))
+            draws.append((it, tok, _report(req, _report_lp(req, lp, x), tok)))
         return draws
 
     # ── one step ─────────────────────────────────────────────────────────

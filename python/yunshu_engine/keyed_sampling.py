@@ -352,17 +352,18 @@ def tree_target_rows(
     """
     from .constrained_spec import normalize_rows
 
-    if request is not None and request.logprobs:
-        logits = logits.astype(mx.float32)
     if penalty is not None:
         counts = tree_penalty_counts(penalty, shape, window, int(logits.shape[-1]))
         logits = penalty._apply(counts[None], logits)
+    # the token is drawn from the logits as they are, whether or not logprobs are reported
     probs = normalize_rows(logits)
     target = (
         sampler.sample_positions(probs, shape.depth_array() + committed)
         if sampler is not None
         else mx.argmax(probs, axis=-1)
     )
+    if request is not None and request.logprobs and logits.dtype != mx.float32:
+        probs = normalize_rows(logits.astype(mx.float32))  # float32 only for the reported logprobs
     return target, probs
 
 
