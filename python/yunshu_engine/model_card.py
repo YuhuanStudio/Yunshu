@@ -225,6 +225,21 @@ def normalize_effort(effort: str, levels: list[str]) -> str:
     return e
 
 
+def prompt_template_text(model_path: Path, config: dict) -> str:
+    """The text reasoning is read from: the chat template the tokenizer loads or, for a V4
+    checkpoint that ships none, the generation prompt the engine's own encoder renders
+    (it ends with <think> when thinking is on, which is the engine's default)."""
+    template = chat_template_text(model_path)
+    encoder = registry_traits(config.get("model_type")).chat_encoder
+    if template or not encoder:
+        return template
+    from importlib import import_module
+
+    return import_module(f".{encoder}", __package__).render(
+        [{"role": "user", "content": "hi"}], add_generation_prompt=True
+    )
+
+
 # How a template reads an absent ``enable_thinking``: each spelling decides what the default is.
 _ON_BY_DEFAULT = (
     r"enable_thinking\s+is\s+undefined\s+or\s+enable_thinking\s+is\s+true",  # Qwen3.8: unless disabled
@@ -894,7 +909,7 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
         output_modalities=outs,
         context=ctx,
         max_output_tokens=max_out,
-        reasoning=_reasoning(template, text_cfg, config)
+        reasoning=_reasoning(prompt_template_text(p, config), text_cfg, config)
         if text_like
         else {"supported": False},
         tools={

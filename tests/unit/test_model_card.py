@@ -378,3 +378,14 @@ def test_default_enabled_follows_how_the_template_reads_an_absent_enable_thinkin
 
     out = _reasoning("{% if " + clause + " %}<think>{% endif %}", {}, {})
     assert out["toggle"] == "enable_thinking" and out["default_enabled"] is on
+
+
+def test_checkpoint_without_a_template_reads_reasoning_from_its_encoder(tmp_path):
+    """DeepSeek-V4 ships no chat_template file; its vendored encoder ends the generation prompt
+    with <think>, so the card must say reasoning is supported."""
+    from yunshu_engine.model_card import _reasoning, prompt_template_text
+
+    cfg = {"model_type": "deepseek_v4", "architectures": ["DeepseekV4ForCausalLM"]}
+    (tmp_path / "config.json").write_text(json.dumps(cfg))
+    assert _reasoning(prompt_template_text(tmp_path, cfg), {}, cfg)["supported"] is True
+    assert build_model_card(tmp_path).reasoning["supported"] is True

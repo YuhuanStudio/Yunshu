@@ -25,6 +25,11 @@ cells = ["tool_call_parse"]
 note = "a forced and an auto call, parsed and shaped, plain and streamed; documented 400 for an uncompilable grammar is the card_vs_measured forced_tool_choice finding"
 
 [[map]]
+legacy = "famcheck.reasoning"
+cells = ["reasoning_split_oracle"]
+note = "a thinking request: reasoning only in reasoning_content, the answer only in content, no think tags leaked"
+
+[[map]]
 legacy = "famcheck.vision"
 cells = ["vision_colour"]
 note = "a solid red image the model must name, for models with the vision trait"

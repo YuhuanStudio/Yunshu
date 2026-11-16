@@ -7,6 +7,7 @@ import json
 import pytest
 
 from yunshu_engine import tool_family_parsers as tfp
+from yunshu_engine import tool_format as tf
 
 TOOLS = [
     {
@@ -175,3 +176,27 @@ def test_mistral_json_list_args_marker_and_bad_input():
         tfp.mistral("[]", TOOLS)
     with pytest.raises(ValueError):
         tfp.mistral('[{"arguments": {}}]', TOOLS)  # no name
+
+
+_REQUIRED_TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "get_weather",
+            "parameters": {
+                "type": "object",
+                "properties": {"city": {"type": "string"}},
+                "required": ["city"],
+            },
+        },
+    }
+]
+_WHOLE_CALL = "<tool_call>get_weather\n<arg_key>city</arg_key>\n<arg_value>Paris</arg_value>\n</tool_call>"
+
+
+def test_glm_length_cut_call_is_never_split_into_a_stub_call():
+    # A reply cut by max_tokens inside a second call: the cut call must not become get_weather({}).
+    text = _WHOLE_CALL + "<tool_call>get_weather"
+    calls, rest = tf.parse_tool_output(text, (tf.GLM,), _REQUIRED_TOOLS, record=False)
+    assert [_args(c) for c in calls] == [{"city": "Paris"}]
+    assert "<tool_call>" not in rest and "get_weather" not in rest
