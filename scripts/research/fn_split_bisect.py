@@ -77,7 +77,7 @@ def state_arrays(cache):
     out = []
     for i, c in enumerate(cache):
         for j, a in enumerate(getattr(c, "state", None) or []):
-            if a is not None:
+            if isinstance(a, mx.array):
                 out.append((f"cache{i}.{type(c).__name__}.state{j}", a))
     return out
 
