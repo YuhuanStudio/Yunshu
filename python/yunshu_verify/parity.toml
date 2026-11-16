@@ -650,9 +650,10 @@ legacy = "route_checks.console_prepare"
 cells = ["console_prepare_status"]
 gap = "the POST on an already prepared model (idempotent prepared = true, storage ssd-rows) is not sent: on an unprepared model it would start a ~32 GB repack"
 
-[[later]]
+[[partial]]
 legacy = "route_checks.console_registration_cancel"
-reason = "needs a multi-model server, a real local checkpoint path to register, a concurrent load cancelled mid-flight and an HF snapshot registration"
+cells = ["console_registration_cancel_multi"]
+gap = "the HF snapshot registration (register a snapshot path, loaded false, unregister) needs a hub snapshot fixture"
 
 [[map]]
 legacy = "route_checks.console_reload"

@@ -109,3 +109,23 @@ step = [
   {close = true, expect = [{json = "closed", eq = true}]},
   {http = {method = "GET", path = "/api/ps"}, expect = [{status = 200}, {json = "body.models.*.name", contains = "${multi_a}"}]},
 ]
+
+[cell.console_registration_cancel_multi]
+covers = ["route:POST /v1/yunshu/models/register", "route:DELETE /v1/yunshu/models/register/{model_id:path}", "route:POST /v1/yunshu/models/cancel"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["multi_host"]
+tiers = ["merge", "release", "bringup"]
+env = {VERIFY_MODELS = "qwen2.5-3b-instruct-4bit"}
+est_s = 90
+# the second checkpoint is registered under a new name; its load runs in the background and is cancelled once /status shows it loading
+step = [
+  {method = "POST", path = "/v1/yunshu/models/register", json = {model = "verify-local", path = "${multi_b_path}"}, expect = [{status = 200}, {json = "loaded", eq = false}]},
+  {method = "POST", path = "/v1/models/load", json = {model = "verify-local"}, background = "load", timeout = 300, expect = [{status = 400}, {text = true, matches = "(?i)cancel"}]},
+  {method = "GET", path = "/v1/yunshu/status", poll = {field = "models.*.loading", until = [true], any = true, every = 0.02, within = 60}, expect = [{status = 200}]},
+  {method = "POST", path = "/v1/yunshu/models/cancel", json = {model = "verify-local"}, expect = [{status = 200}, {json = "load", nonempty = true}]},
+  {join = "load"},
+  {method = "GET", path = "/v1/yunshu/status", expect = [{status = 200}, {json = "models.*.loading", not_contains = true}]},
+  {method = "DELETE", path = "/v1/yunshu/models/register/verify-local", expect = [{status = 200}]},
+]

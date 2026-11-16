@@ -30,6 +30,7 @@ longer than the window); the step's expectations then check the refusal.
 
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import re
 import time
@@ -57,10 +58,12 @@ STEP_KEYS = {
     "over_context",
     "auth",
     "upstream_saw",
+    "background",
+    "join",
 }
 AUTH = ("none", "token")
 SAW_KEYS = {"name", "path", "method", "rpc", "count", "min", "max"}
-POLL_KEYS = {"until", "field", "every", "within"}
+POLL_KEYS = {"until", "field", "every", "within", "any"}
 OVER_KEYS = {"var", "ratio"}
 _VAR = re.compile(r"\$\{([\w.]+)\}")
 
@@ -80,12 +83,23 @@ def validate(cell: Cell) -> None:
         fake.validate(cell.params["upstream"], "http_case", names)
     elif names:
         raise ValueError("upstream_saw needs an upstream list in the cell")
+    joined = {st["join"] for st in steps if isinstance(st.get("join"), str)}
+    if unjoined := {st["background"] for st in steps if "background" in st} - joined:
+        raise ValueError(f"background steps never joined: {sorted(unjoined)}")
     for n, st in enumerate(steps):
         where = f"step {n}"
         if set(st) - STEP_KEYS:
             raise ValueError(f"{where}: unknown keys {sorted(set(st) - STEP_KEYS)}")
         for saw in st.get("upstream_saw", []):
             _validate_saw(saw, where)
+        if "join" in st:
+            if set(st) != {"join"} or not isinstance(st["join"], str):
+                raise ValueError(f"{where}: a join step is only {{join = \"name\"}}; the expectations are the background step's")
+            if st["join"] not in {b.get("background") for b in steps[:n]}:
+                raise ValueError(f"{where}: join {st['join']!r} names no earlier background step")
+            continue
+        if "background" in st and (st.get("poll") or st.get("stream")):
+            raise ValueError(f"{where}: a background step is a plain request (no poll or stream)")
         if st.get("method") not in METHODS or not str(st.get("path", "")).startswith(
             "/"
         ):
@@ -156,7 +170,7 @@ def _validate_poll(p, where: str) -> None:
         raise ValueError(f"{where}: poll takes {sorted(POLL_KEYS)}")
     until = p.get("until")
     if not (
-        isinstance(until, list) and until and all(isinstance(x, str) for x in until)
+        isinstance(until, list) and until and all(isinstance(x, (str, bool)) for x in until)
     ):
         raise ValueError(f"{where}: poll.until is a non-empty list of states")
     if "within" not in p:
@@ -290,7 +304,7 @@ def _poll(client, st: dict, saved: dict, label: str):
         got = ex.lookup(body, field)
         if got is ex.MISSING:
             raise Fail(f"{label}: poll {polls}: json {field} is absent")
-        if got in spec["until"]:
+        if (any(x in spec["until"] for x in got) if spec.get("any") and isinstance(got, list) else got in spec["until"]):
             return status, headers, body, text, raw, polls
         if time.monotonic() >= deadline:
             raise Fail(
@@ -355,8 +369,32 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
 def _steps(
     cell: Cell, ctx: Ctx, saved: dict, seen: list, polls: dict, ups: dict
 ) -> Outcome | None:
-    for n, st in enumerate(cell.params["step"]):
+    background: dict = {}
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=4)
+    try:
+        return _run_steps(cell, ctx, saved, seen, polls, ups, background, pool)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+def _run_steps(cell, ctx, saved, seen, polls, ups, background, pool) -> Outcome | None:
+    for n, st0 in enumerate(cell.params["step"]):
+        st = st0
+        if "join" in st0:
+            st, fut = background.pop(st0["join"])
+            label = f"step {n} join {st['method']} {_sub(st['path'], saved)}"
+            try:
+                status, headers, body, text, raw = fut.result(timeout=float(st.get("timeout", 300)))
+            except concurrent.futures.TimeoutError:
+                raise Fail(f"{label}: the background request did not finish") from None
+            if not (bad := [m for e in st["expect"] if (m := ex.check(_sub(e, saved), status, headers, body, text, raw))]):
+                seen.append([st["method"], _sub(st["path"], saved), status])
+                continue
+            raise Fail(f"{label}: " + "; ".join(bad))
         label = f"step {n} {st['method']} {_sub(st['path'], saved)}"
+        if "background" in st:
+            background[st["background"]] = (st, pool.submit(_send_raw, ctx.client, st, saved))
+            continue
         if "over_context" in st:
             _over_context(ctx, st["over_context"], saved)
         if "poll" in st:
