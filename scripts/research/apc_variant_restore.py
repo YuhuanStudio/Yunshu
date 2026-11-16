@@ -4,10 +4,8 @@ and a checkpoint stored by a drafting server is refused (cached 0) by a server w
 Phases (each a fresh server process): 1 serve A then B on a home, wait for the write-behind, SIGKILL; 2 restart on that home, B
 (must hit B's SSD checkpoint beyond the head); 3 restart with YUNSHU_VLM_DRAFT=off, B (another variant key: must miss);
 4 fresh home, A then B (same prefill spans as phase 1, nothing restored from disk); 5 fresh home, B alone (prefill from token 0).
-Gates: p2 and p4 equal p1's B bit for bit (same spans); p3 equals p5 bit for bit; p5 equals p1's B in text, and in logprobs
-only with --split-invariant (Flash-Next prefill is not split-invariant: a prefill from token 0 and one resumed after a
-head or checkpoint differ by a few 0.01-0.1 logprob with equal tokens, run 3 times, so that is not a restore defect and
-is compared only by tokens). Run under gpuq; exits nonzero on a failure."""
+Gates: p2 and p4 equal p1's B bit for bit (same spans); p3 equals p5 bit for bit; p5 equals p1's B bit for bit on every family (a restore must
+give the plain path's output; Flash-Next fails this until MA-FN-SPLIT is fixed: 0.15 max |dlogprob|, equal tokens, three runs). Run under gpuq; exits nonzero on a failure."""
 
 import argparse
 import json
@@ -81,7 +79,9 @@ def phase(model, work, home, name, env, prompts, port, drain=False):
     p = probe.serve(model, port, home, os.path.join(work, f"{name}.log"))
     try:
         out = [ask(port, t) for t in prompts]
-        if drain:  # write-behind: the SIGKILL must come after the writer finished its files
+        if (
+            drain
+        ):  # write-behind: the SIGKILL must come after the writer finished its files
             time.sleep(8)
             wait_writes(home, 120)
         return out
@@ -111,11 +111,6 @@ def main():
     ap.add_argument("--work", required=True)
     ap.add_argument("--port", type=int, default=18994)
     ap.add_argument("--ctx", type=int, default=12000)
-    ap.add_argument(
-        "--split-invariant",
-        action="store_true",
-        help="the family's prefill is split-invariant (27B, 9B): the plain cold run must also match bit for bit",
-    )
     a = ap.parse_args()
     tok = prompt_len.load_tokenizer(a.model)
     pa = "conversation A " + probe.make_prompt(tok, a.ctx)
@@ -181,12 +176,11 @@ def main():
         bad.append(
             f"p3: differs from the plain cold run (max |dlogprob| {dlp(p3, p5):.4g})"
         )
-    # different spans (a restore against a prefill from token 0): tokens must agree; logprobs only where prefill is split-invariant
-    if p5["text"] != ref["text"]:
-        bad.append("p5: the plain cold run's text differs from p1.B")
-    if a.split_invariant and p5["lp"] != ref["lp"]:
+    # a plain prefill from token 0 against one resumed after a head or a checkpoint: a restore must give the plain path's output
+    # (user rule). Strict on every family; Flash-Next fails it until MA-FN-SPLIT is fixed (max |dlogprob| 0.15, equal tokens).
+    if not lp_equal(p5, ref):
         bad.append(
-            f"p5: split-invariant family but the plain cold run differs from p1.B (max |dlogprob| {dlp(p5, ref):.4g})"
+            f"p5: the plain cold run differs from p1.B (max |dlogprob| {dlp(p5, ref):.4g}, text equal {p5['text'] == ref['text']})"
         )
     print("VERDICT", "FAIL" if bad else "PASS", bad, flush=True)
     if bad:
