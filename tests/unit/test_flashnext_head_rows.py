@@ -9,7 +9,7 @@ import mlx.nn as nn
 import numpy as np
 import pytest
 
-from yunshu_engine.round_driver import flashnext as fn
+from yunshu_engine.arch.qwen4 import flashnext as fn
 
 
 class _FakeLM:

@@ -9,7 +9,7 @@ pytest.importorskip("mlx_vlm")
 from mlx_vlm.speculative.drafters.dflash2.config import DFlash2Config  # noqa: E402
 from mlx_vlm.speculative.drafters.dflash2.dflash2 import DFlash2DraftModel  # noqa: E402
 
-from yunshu_engine import dflash_ring  # noqa: E402
+from yunshu_engine.arch.qwen35 import dflash_ring  # noqa: E402
 
 H, D_TARGET = 128, 2 * 128
 
@@ -44,7 +44,7 @@ def _drafter(window):
 
 
 def _vendor_rounds(d, rounds, positions):
-    from yunshu_engine.dflash_context import _install_context_window
+    from yunshu_engine.arch.qwen35.dflash_context import _install_context_window
 
     _install_context_window()
     cache = d.make_cache()
@@ -111,7 +111,7 @@ def test_ring_keeps_only_the_last_window_rows():
 def test_lattice_runs_outside_profiling_and_from_the_ring():
     # 33cb10b4 split the lattice tail off and left t0 unset outside profile mode: every
     # fast-tree round raised UnboundLocalError (no unit test ran the real lattice)
-    from yunshu_engine import dflash_tree as dt
+    from yunshu_engine.arch.qwen35 import dflash_tree as dt
 
     d = _drafter(window=4096)
     d.lm_head = d.embed_tokens.as_linear
@@ -181,7 +181,7 @@ def test_fused_context_projection_matches_each_layers_own(bits, stacked):
             ),
         )
     if stacked:
-        from yunshu_engine.dflash_tree import stack_projections
+        from yunshu_engine.arch.qwen35.dflash_tree import stack_projections
 
         stack_projections(d)
         assert d.layers[0].self_attn.k_proj is None
@@ -199,7 +199,7 @@ def test_fused_context_projection_matches_each_layers_own(bits, stacked):
 
 
 def test_vendor_draft_reads_the_installed_context_projection():
-    from yunshu_engine.dflash_tree import stack_projections
+    from yunshu_engine.arch.qwen35.dflash_tree import stack_projections
 
     d = _drafter(window=4096)
     nn.quantize(

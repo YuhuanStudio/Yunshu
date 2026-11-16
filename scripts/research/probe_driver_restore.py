@@ -48,8 +48,8 @@ def main():
     a = ap.parse_args()
     from mlx_vlm.apc import APCManager
 
+    from yunshu_engine.arch.qwen35 import forward as fwd
     from yunshu_engine.round_driver import driver as drv
-    from yunshu_engine.round_driver import forward as fwd
 
     model, _, drafter, _ = load(a.ckpt, False)
     apc = APCManager(num_blocks=512, block_size=16, overrides={"memory_max_gb": 16})

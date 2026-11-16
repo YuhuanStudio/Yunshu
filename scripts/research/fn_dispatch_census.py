@@ -79,10 +79,10 @@ class Census:
 
 def install(C: Census) -> None:
     from yunshu_engine.blocks.mlp import DenseMLP, RoutedMoE
-    from yunshu_engine.kernels.tf_flash_next import hc as tf_hc
-    from yunshu_engine.qwen4_family import qwen4_first_module
+    from yunshu_engine.arch.qwen4.kernels.tf_flash_next import hc as tf_hc
+    from yunshu_engine.arch.qwen4.family import qwen4_first_module
     from yunshu_engine.round_driver import driver as drv
-    from yunshu_engine.round_driver import flashnext as fn
+    from yunshu_engine.arch.qwen4 import flashnext as fn
 
     orig_forward = fn.FlashNextBatch.forward
 

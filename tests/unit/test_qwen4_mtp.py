@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import mlx.core as mx
 import pytest
 
+from yunshu_engine.arch.qwen4.mtp import configure_lane, load_native_head
 from yunshu_engine.model_patches import sanitize_qwen4_checkpoint
-from yunshu_engine.qwen4_mtp import configure_lane, load_native_head
 
 
 def tiny_config():
@@ -55,7 +55,7 @@ def test_sanitize_preserves_head_and_calls_target_without_it():
 
 
 def test_qwen4_checkpoint_detection(tmp_path):
-    from yunshu_engine.mlxvlm_mtp import is_mtp_capable
+    from yunshu_engine.arch.qwen35.mlxvlm_mtp import is_mtp_capable
 
     (tmp_path / "config.json").write_text(
         json.dumps(
@@ -223,7 +223,7 @@ def _quantized_head(bits):
 
 
 def test_adapt_head_swaps_only_a_head_the_exact_kernel_cannot_read(monkeypatch):
-    from yunshu_engine import qwen4_mtp
+    from yunshu_engine.arch.qwen4 import mtp as qwen4_mtp
     from yunshu_engine.kernels import lane_linear
 
     swapped = object()

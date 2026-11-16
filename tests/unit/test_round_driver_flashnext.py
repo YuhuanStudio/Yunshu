@@ -12,7 +12,7 @@ pytest.importorskip("mlx_vlm.models.qwen4_exp.language")
 
 from types import SimpleNamespace  # noqa: E402
 
-from yunshu_engine.round_driver import flashnext  # noqa: E402
+from yunshu_engine.arch.qwen4 import flashnext  # noqa: E402
 from yunshu_engine.round_driver.driver import Request, RoundDriver  # noqa: E402
 
 PROMPTS = [
@@ -50,7 +50,7 @@ def make_tiny():
     from scripts.research.phaseb_verify import native_tiny
     from scripts.research.qwen4_mtp_probe import tiny_config
 
-    from yunshu_engine.qwen4_mtp import load_native_head
+    from yunshu_engine.arch.qwen4.mtp import load_native_head
 
     lm = native_tiny()
     mx.random.seed(5)
@@ -534,7 +534,7 @@ def test_finished_head_row_stores_target_and_head_caches_together(tiny):
 
 
 def test_device_walk_equals_the_host_walk():
-    from yunshu_engine.round_driver.flashnext_dflash import walk_on_device
+    from yunshu_engine.arch.qwen4.flashnext_dflash import walk_on_device
 
     cases = [
         ([5, 1, 2, 3], [1, 2, 9, 4]),  # two drafts land, third misses

@@ -6,7 +6,7 @@ import mlx.core as mx
 import mlx.nn as nn
 import pytest
 
-from yunshu_engine.qwen4_norms import direct_gamma, infer_direct_gamma, normalize
+from yunshu_engine.arch.qwen4.norms import direct_gamma, infer_direct_gamma, normalize
 
 
 def test_checkpoint_convention_uses_base_anchors_and_rejects_mixtures():

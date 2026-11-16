@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import inspect
 
-from yunshu_engine import mtp_lane
+from yunshu_engine.arch.qwen35 import mtp_lane
 
 
 def test_clear_cache_fires_on_crossing_a_256_boundary():

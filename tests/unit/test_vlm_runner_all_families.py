@@ -32,7 +32,7 @@ def test_non_qwen_family_gets_runner_without_speculative_decode(monkeypatch):
     def _no_spec(*a, **k):
         raise AssertionError("speculative decoding set up for a non-Qwen family")
 
-    monkeypatch.setattr("yunshu_engine.mlxvlm_mtp.is_mtp_capable", _no_spec)
+    monkeypatch.setattr("yunshu_engine.arch.qwen35.mlxvlm_mtp.is_mtp_capable", _no_spec)
     runner = eng._build_batch_runner("/models/gemma-4-e4b-it")
     assert isinstance(runner, VLMBatchRunner)
     assert runner.drafter is None and runner.apc_manager is None

@@ -251,7 +251,7 @@ def install_qwen4() -> bool:
     ``(q_proj, k_proj, v_proj)`` of one normed input; with lane projections each was a launch plus a group-sum
     launch. Output is bit-identical to the separate calls (``grouped_linears``)."""
     try:
-        from ..qwen4_family import qwen4_first_module
+        from yunshu_engine.arch.qwen4.family import qwen4_first_module
 
         ql = qwen4_first_module("language")
     except ImportError:  # pragma: no cover

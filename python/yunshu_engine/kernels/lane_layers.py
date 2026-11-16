@@ -32,7 +32,7 @@ _STATE: dict = {"installed": False, "next_norm": None, "normed": None, "layers":
 
 
 def _qmm() -> Any:
-    from .omlx import qwen35_verify_qmm
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm
 
     return qwen35_verify_qmm
 

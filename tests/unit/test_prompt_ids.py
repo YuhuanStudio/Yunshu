@@ -10,8 +10,9 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from yunshu_engine import apc_manager, dflash_apc_window, hit_stages
+from yunshu_engine import apc_manager, hit_stages
 from yunshu_engine.apc_manager import APCManager  # noqa: F401  (import check)
+from yunshu_engine.arch.qwen35 import dflash_apc_window
 from yunshu_engine.prompt_ids import (
     head_boundary_index,
     ids_array,

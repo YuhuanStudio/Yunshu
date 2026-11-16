@@ -1,6 +1,6 @@
 import mlx.core as mx
 
-from yunshu_engine import dflash_copy
+from yunshu_engine.arch.qwen35 import dflash_copy
 
 
 def test_first_round_without_target_hidden_states_does_not_crash():
@@ -8,7 +8,7 @@ def test_first_round_without_target_hidden_states_does_not_crash():
     on 77466c75: AttributeError 'NoneType' has no attribute 'shape' in _hidden)."""
     from types import SimpleNamespace
 
-    from yunshu_engine.dflash_context import neutral_context
+    from yunshu_engine.arch.qwen35.dflash_context import neutral_context
 
     drafter = SimpleNamespace(
         config=SimpleNamespace(target_layer_ids=[1, 2, 3, 4, 5], hidden_size=16)

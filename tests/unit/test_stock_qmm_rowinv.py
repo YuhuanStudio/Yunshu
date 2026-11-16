@@ -38,7 +38,7 @@ STOCK_CALLSITES: dict[str, tuple[int, str]] = {
         1,
         "ANE split FFN: lossy opt-in option, not the identity path",
     ),
-    "dflash_draft.py": (
+    "arch/qwen35/dflash_draft.py": (
         1,
         "drafter projection: changes acceptance only, target verify decides tokens",
     ),
@@ -51,15 +51,18 @@ STOCK_CALLSITES: dict[str, tuple[int, str]] = {
         2,
         "fallback outside the lane envelope; see lane_linear eligibility",
     ),
-    "kernels/omlx/qwen35_gdn_prework.py": (
+    "arch/qwen35/kernels/omlx/qwen35_gdn_prework.py": (
         1,
         "B1/T1 decode fused-projection fallback: M=1 only",
     ),
-    "kernels/omlx_q4/qwen35_gdn_prework.py": (
+    "arch/qwen35/kernels/omlx_q4/qwen35_gdn_prework.py": (
         2,
         "B1/T1 decode fallback (M=1) and prefill-side fallback",
     ),
-    "kernels/omlx_q4/row_exact_qmv.py": (1, "self-check reference: one-row stock call"),
+    "arch/qwen35/kernels/omlx_q4/row_exact_qmv.py": (
+        1,
+        "self-check reference: one-row stock call",
+    ),
     "kernels/tensorfold/lane_qmm.py": (
         2,
         "self-check reference and rows > MAX_ROWS (128) fallback",

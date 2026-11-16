@@ -5,10 +5,10 @@ import numpy as np
 import pytest
 
 from yunshu_engine import keyed_sampling as ks
+from yunshu_engine.arch.qwen35.tree_verify import TreeShape
 from yunshu_engine.constrained_spec import SpecRequest, normalize_rows, tree_penalty
 from yunshu_engine.keyed_sampling import KeyedSampler, tree_target_rows
 from yunshu_engine.text_logit_processors import GeneratedTokenPenalty
-from yunshu_engine.tree_verify import TreeShape
 from yunshu_engine.vlm_batch_runner import RowParams, TokenMaskProcessor
 
 V = 300
@@ -133,7 +133,7 @@ def test_fast_tree_ban_picks_the_serial_masked_argmax():
     logits = logits.at[:, :, 2].add(10.0)  # the banned id would win every row
     proc = TokenMaskProcessor(eos_ids=[2], ignore_eos=True)
     serial = mx.argmax(proc._mask(logits, generated=7), axis=-1)
-    from yunshu_engine.dflash_fast import ban_vocab_mask
+    from yunshu_engine.arch.qwen35.dflash_fast import ban_vocab_mask
 
     mask = ban_vocab_mask([2, 99], 40)  # 99 is past this vocabulary
     fast = mx.argmax(

@@ -34,7 +34,7 @@ def main():
     ap.add_argument("--tag", default="nax")
     a = ap.parse_args()
     out = Out(f"gpu_compute_{a.tag}")
-    from yunshu_engine.kernels.omlx import is_nax_available
+    from yunshu_engine.arch.qwen35.kernels.omlx import is_nax_available
 
     out(
         kind="env",

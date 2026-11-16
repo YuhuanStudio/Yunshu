@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from mlx_vlm.models.qwen4_exp import qsa_kernel
 
-from yunshu_engine.kernels import qsa_decode_strided as qds
+from yunshu_engine.arch.qwen4.kernels import qsa_decode_strided as qds
 
 pytestmark = pytest.mark.skipif(
     not mx.metal.is_available(), reason="needs a Metal GPU"

@@ -28,7 +28,7 @@ def make_dflash(lm):
     from mlx_vlm.speculative.drafters.dflash2.config import DFlash2Config
     from mlx_vlm.speculative.drafters.dflash2.dflash2 import DFlash2DraftModel
 
-    from yunshu_engine import qwen4_dflash
+    from yunshu_engine.arch.qwen4 import dflash as qwen4_dflash
 
     saved = {
         (cls, name): cls.__dict__.get(name, None)
@@ -105,7 +105,7 @@ def run_dflash(model, draft, ids_list, *, join_after=None, max_tokens=10):
 
 
 def test_dflash_flash_next_driver_wiring(tiny, dflash):
-    from yunshu_engine.round_driver.flashnext_dflash import FlashNextDFlash
+    from yunshu_engine.arch.qwen4.flashnext_dflash import FlashNextDFlash
 
     lm, _ = tiny
     driver = RoundDriver(
@@ -137,7 +137,7 @@ def test_dflash_oracle_chains_commit_whole_windows(
     and GDN state advance by the whole window); a chain wrong at one depth commits the prefix and rolls the
     rest back. The stream is the plain one either way, with the next round drafted before the verify is read
     back (a lone row) or after (two rows)."""
-    from yunshu_engine.round_driver.flashnext_dflash import FlashNextDFlash
+    from yunshu_engine.arch.qwen4.flashnext_dflash import FlashNextDFlash
 
     lm, _ = tiny
     for ids in PROMPTS:
@@ -171,7 +171,7 @@ def test_media_rows_on_dflash_keep_their_stream_beside_text_rows(tiny, dflash):
 
 
 def test_dflash_chain_depth_follows_the_cost_aware_budget(tiny, dflash):
-    from yunshu_engine.round_driver.flashnext_dflash import CHAIN_DEPTH
+    from yunshu_engine.arch.qwen4.flashnext_dflash import CHAIN_DEPTH
 
     lm, _ = tiny
     driver = RoundDriver(

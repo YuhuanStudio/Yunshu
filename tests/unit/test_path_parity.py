@@ -48,11 +48,27 @@ def _read(rel: str) -> str:
     return path.read_text()
 
 
+def _is_kernel(parts: list[str]) -> bool:
+    return len(parts) > 1 and (
+        parts[1] == "kernels" or (parts[1] == "arch" and "kernels" in parts[2:])
+    )
+
+
+def _is_driver(parts: list[str]) -> bool:
+    """round_driver modules, and the family layers an arch package holds for the driver."""
+    return len(parts) > 1 and (
+        parts[1] == "round_driver"
+        or (parts[1] == "arch" and parts[-1].startswith("flashnext"))
+    )
+
+
 def _modules() -> dict[str, Path]:
     mods = {}
     for p in PKG.rglob("*.py"):
         if "_vendor" in p.parts or "__pycache__" in p.parts:
             continue
+        if "(MODV2 A" in p.read_text()[:300]:
+            continue  # alias shim at an old import path (the module lives under arch/<family>)
         mods[
             ".".join(p.relative_to(PKG).with_suffix("").parts).removesuffix(".__init__")
         ] = p
@@ -160,8 +176,8 @@ def test_new_optimization_modules_need_a_decision():
         parts = name.split(".")
         if parts[0] != "yunshu_engine" or p.name == "__init__.py":
             continue
-        in_kernels = len(parts) > 1 and parts[1] == "kernels"
-        in_driver = len(parts) > 1 and parts[1] == "round_driver"
+        in_kernels = _is_kernel(parts)
+        in_driver = _is_driver(parts)
         if not (in_kernels or in_driver or OPT_PATTERNS.match(parts[-1])):
             continue
         if rel in known or any(rel.startswith(k.rstrip("/") + "/") for k in known):
@@ -181,7 +197,7 @@ def test_orphan_modules_are_exactly_the_declared_ones():
         if name.startswith("yunshu_engine.")
         and p.name != "__init__.py"
         and (
-            name.split(".")[1] in ("kernels", "round_driver")
+            _is_kernel(name.split(".")) or _is_driver(name.split("."))
             or OPT_PATTERNS.match(name.split(".")[-1])
         )
     }

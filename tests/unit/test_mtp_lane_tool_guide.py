@@ -18,8 +18,8 @@ mx = pytest.importorskip("mlx.core")
 pytest.importorskip("llguidance")
 tokenizers = pytest.importorskip("tokenizers")
 
-from yunshu_engine import mtp_lane  # noqa: E402
 from yunshu_engine import tool_call_grammar as tcg  # noqa: E402
+from yunshu_engine.arch.qwen35 import mtp_lane  # noqa: E402
 
 SPECIALS = [
     "<tool_call>",

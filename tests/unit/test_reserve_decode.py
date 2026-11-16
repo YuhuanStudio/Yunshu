@@ -3,7 +3,7 @@
 import mlx.core as mx
 from mlx_lm.models.cache import ArraysCache, KVCache, RotatingKVCache
 
-from yunshu_engine import tree_verify as tv
+from yunshu_engine.arch.qwen35 import tree_verify as tv
 
 
 def test_decode_growth_copies_once_per_reserved_step():

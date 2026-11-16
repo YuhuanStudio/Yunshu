@@ -9,9 +9,9 @@ from types import SimpleNamespace
 import mlx.core as mx
 import pytest
 
-from yunshu_engine import dflash_fast as fast
-from yunshu_engine import tree_verify as tv
-from yunshu_engine.dflash_plan import FastShape
+from yunshu_engine.arch.qwen35 import dflash_fast as fast
+from yunshu_engine.arch.qwen35 import tree_verify as tv
+from yunshu_engine.arch.qwen35.dflash_plan import FastShape
 
 HK, HV, DK, DV = 2, 4, 128, 64
 

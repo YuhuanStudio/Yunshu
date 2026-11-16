@@ -18,6 +18,6 @@ def test_diff_summary():
 
 
 def test_vendored_modules_import():
-    from yunshu_engine.kernels.tf_flash_next import hc
+    from yunshu_engine.arch.qwen4.kernels.tf_flash_next import hc
 
     assert callable(hc.hc_norm) and callable(hc.hc_project)

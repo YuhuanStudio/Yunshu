@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from mlx_lm.models.switch_layers import SwitchGLU
 
-from yunshu_engine.kernels.tf_flash_next import experts as ex
+from yunshu_engine.arch.qwen4.kernels.tf_flash_next import experts as ex
 
 pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="Metal kernels")
 
@@ -94,7 +94,7 @@ def _block(seed=5):
 
 def test_streamed_moe_chunks_rows_and_equals_resident(tmp_path):
     from yunshu_engine import expert_stream as es
-    from yunshu_engine.kernels import tf_hc_forward as hc
+    from yunshu_engine.arch.qwen4.kernels import tf_hc_forward as hc
 
     rows = 8
     sw, resident = _block()

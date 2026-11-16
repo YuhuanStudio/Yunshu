@@ -202,3 +202,31 @@ def test_the_dense_layer_needs_quantized_projections():
     lm = textlm.TextLM(tiny_dense())
     assert REGISTRY.select(textlm.TextModelAdapter(tiny_dense())).name == "generic"
     assert DenseLayer.supports(lm) is False  # float projections
+
+
+def test_unsupported_names_the_first_mismatch():
+    """The packed blocks are adopted by structure; a model that cannot take them says why (engagement log and the
+    ``dense_layer_unsupported`` fallback counter read this string)."""
+    from mlx_lm.models import qwen3
+
+    lm = textlm.TextLM(tiny_dense())
+    assert dense.unsupported(lm) is None
+    assert "not quantized" in dense.why_not(lm)  # structure fits, projections are float
+    cfg = dict(
+        model_type="qwen3",
+        hidden_size=64,
+        num_hidden_layers=1,
+        intermediate_size=128,
+        num_attention_heads=2,
+        num_key_value_heads=1,
+        head_dim=32,
+        rms_norm_eps=1e-6,
+        vocab_size=VOCAB,
+        max_position_embeddings=512,
+        rope_theta=1e6,
+        tie_word_embeddings=True,
+    )
+    other = textlm.TextLM(qwen3.Model(qwen3.ModelArgs.from_dict(cfg)))
+    assert "q_norm" in dense.unsupported(other)
+    assert dense.why_not(other) == dense.unsupported(other)
+    assert "no decoder body" in dense.unsupported(object())

@@ -4,8 +4,8 @@ import pytest
 
 pytest.importorskip("mlx.core")
 from yunshu_engine import tree_glue  # noqa: E402
-from yunshu_engine.kernels.omlx import qwen35_gdn_verify_fused as gv  # noqa: E402
-from yunshu_engine.kernels.omlx import qwen35_verify_qmm as vq  # noqa: E402
+from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_gdn_verify_fused as gv  # noqa: E402
+from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm as vq  # noqa: E402
 
 
 def test_add_rms_keeps_the_original_arithmetic_and_adds_sequential_sums():

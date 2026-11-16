@@ -62,7 +62,7 @@ def probe():
     )
     from mlx_vlm.speculative.utils import run_speculative_rounds
 
-    from yunshu_engine.qwen4_mtp import load_native_head
+    from yunshu_engine.arch.qwen4.mtp import load_native_head
 
     mx.random.seed(17)
     config = tiny_config()

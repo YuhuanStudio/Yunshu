@@ -11,7 +11,7 @@ import pytest
 pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs Metal")
 
 language = pytest.importorskip("mlx_vlm.models.qwen3_5.language")
-fused = pytest.importorskip("yunshu_engine.kernels.omlx.qwen35_gdn_verify_fused")
+fused = pytest.importorskip("yunshu_engine.arch.qwen35.kernels.omlx.qwen35_gdn_verify_fused")
 
 
 def _fused(norm, x, gate):

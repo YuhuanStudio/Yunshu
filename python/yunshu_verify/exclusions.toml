@@ -1467,6 +1467,14 @@ expires = 2027-01-31
 tests = ["tests/unit/test_round_driver.py::test_prefill_atoms_merge_up_to_checkpoints_and_the_tail"]
 
 [[exclude]]
+id = "feature:prefill_stride_rule@generic"
+kind = "unit-tested"
+reason = "The named unit tests run this feature's shared code with a fake or tiny model and assert its behaviour; this column reaches that code through the same call site."
+owner = "line-modv2d"
+expires = 2027-01-31
+tests = ["tests/unit/test_generic_stride_rule.py::test_generic_layer_takes_the_prefill_grid"]
+
+[[exclude]]
 id = "feature:prefill_stride_rule@image"
 kind = "unit-tested"
 reason = "The named unit tests run this feature's shared code with a fake or tiny model and assert its behaviour; this column reaches that code through the same call site."

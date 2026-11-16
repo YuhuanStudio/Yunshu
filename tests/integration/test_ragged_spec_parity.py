@@ -43,7 +43,7 @@ FILLER = "".join(
 def _drafter(path: Path):
     """The checkpoint's MTP head: from the shards when indexed, else from a
     separate ``mtp-weights.safetensors``."""
-    import yunshu_engine.mlxvlm_mtp as m
+    import yunshu_engine.arch.qwen35.mlxvlm_mtp as m
 
     extra = path / "mtp-weights.safetensors"
     if not extra.exists():
@@ -64,7 +64,8 @@ def engine():
     import mlx.nn as nn
     from mlx_vlm import load
 
-    from yunshu_engine.kernels import batch_invariant, omlx, ragged_kv
+    from yunshu_engine.arch.qwen35.kernels import omlx
+    from yunshu_engine.kernels import batch_invariant, ragged_kv
 
     omlx.apply()
     model, processor = load(str(MODEL))

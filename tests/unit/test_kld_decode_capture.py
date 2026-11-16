@@ -122,8 +122,8 @@ def tiny():
 def test_driver_decode_is_teacher_forced(tiny, capture, arm):
     """Through the real RoundDriver: the emitted tokens are the forced ones, one position is recorded per
     decode step, and a plain forward over the same tokens gives the same next-token logprobs."""
+    from yunshu_engine.arch.qwen35 import forward as fwd
     from yunshu_engine.round_driver import driver as rd
-    from yunshu_engine.round_driver import forward as fwd
 
     cap, out = capture
     prefix = [(7 * i + 11) % 500 for i in range(200)]

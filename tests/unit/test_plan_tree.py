@@ -5,7 +5,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
-from yunshu_engine import dflash_plan, dflash_tree  # noqa: E402
+from yunshu_engine.arch.qwen35 import dflash_plan, dflash_tree  # noqa: E402
 
 
 def _lattice(seed, d=15, k=16, r=12):

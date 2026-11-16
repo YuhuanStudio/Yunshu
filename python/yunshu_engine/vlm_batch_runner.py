@@ -1256,12 +1256,7 @@ class VLMBatchRunner:
         job.stats.prefill_known = True
         job.stats.used_apc = use_apc
         # set by the driver's ``add``: n-gram / suffix, draft LM or Gemma-4 assistant row
-        ngram_row = job.stats.spec_mode in (
-            "ngram",
-            "draft-lm",
-            "gemma4-assistant",
-            "dspark",
-        )
+        ngram_row = job.stats.spec_mode not in (None, "mtp", "dflash")
         job.stats.used_draft = bool((job.allow_draft and driver.can_draft) or ngram_row)
         if job.stats.used_draft and not ngram_row:
             job.stats.spec_mode = (
@@ -1418,7 +1413,7 @@ class VLMBatchRunner:
                 return False
             from mlx_vlm.apc import snapshot_prompt_cache_row
 
-            from . import dflash_apc_window
+            from yunshu_engine.arch.qwen35 import dflash_apc_window
 
             rows = snapshot_prompt_cache_row(caches, 0, clone=False)
             if rows is None:
@@ -1446,7 +1441,7 @@ class VLMBatchRunner:
         t1 = time.perf_counter()
         window = False
         if stored:
-            from . import dflash_apc_window
+            from yunshu_engine.arch.qwen35 import dflash_apc_window
 
             # the drafter's context window that ends at this cache (DFlash lane)
             window = dflash_apc_window.store_decode_window(
@@ -1501,8 +1496,6 @@ class VLMBatchRunner:
         return True
 
     def _driver_store_decode(self, row: Any) -> bool:
-        from .round_driver import flashnext
-
         """Round driver hook: the last row of a driver leaves finished, its K/V still in its own
         caches (the driver's rows never reach ``_finish``). The same deferred store as the
         speculative lane's. True: the store holds the buffers, the driver must not pool them (the
@@ -1539,7 +1532,7 @@ class VLMBatchRunner:
                     bool(
                         row.drafting
                         and getattr(job.driver, "dflash", None) is None
-                        and flashnext.decode_caches(job.driver, row) is None
+                        and job.driver.layer.decode_caches(job.driver, row) is None
                         and getattr(row, "head_cache", None) is None
                     ),
                 ),
@@ -1554,7 +1547,9 @@ class VLMBatchRunner:
             gen=SimpleNamespace(apc=row.apc), driver_salt=int(row.salt or 0)
         )
         # a Flash-Next head row stores its head's KV beside the target's (the drafting salt's layout)
-        caches = flashnext.decode_caches(job.driver, row) if row.drafting else None
+        caches = (
+            job.driver.layer.decode_caches(job.driver, row) if row.drafting else None
+        )
         if caches is None and getattr(row, "head_cache", None) is not None:
             caches = list(row.cache) + list(
                 row.head_cache
@@ -1571,7 +1566,7 @@ class VLMBatchRunner:
         (~45 ms at 8K) ran ahead of whatever request came next, so the same prompt sent again
         waited for it (8K warm TTFT 20 -> 58 ms). It is stored when the next request is this
         conversation's follow-up (before its lookup) or when the runner goes idle."""
-        from . import dflash_apc_window
+        from yunshu_engine.arch.qwen35 import dflash_apc_window
 
         if self.__dict__.get("_decode_pending") is not None:
             # A newer reply finished before the runner went idle: the older one is stored

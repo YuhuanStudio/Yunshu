@@ -133,7 +133,7 @@ def reference_attend(
 
 
 def install_arm(arm: str) -> None:
-    from yunshu_engine.kernels import qsa_sparse_prefill as qsp
+    from yunshu_engine.arch.qwen4.kernels import qsa_sparse_prefill as qsp
 
     if arm == "cand":
         qsp.install()

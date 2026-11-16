@@ -207,7 +207,7 @@ def test_lane_tokens_per_round_uses_spec_rounds_like_the_driver():
     """1K code cell, 2026-11-08: the lane profiled 35 of 36 rounds, so ct / profiled rounds read 7.31
     against the driver's (ct - 1) / 36 = 7.08 for identical rounds. Same rounds, same tokens/round."""
     text = (
-        "x INFO yunshu_engine.dflash_fast: DFlash round profile: 35 rounds, 15.7 nodes/round, "
+        "x INFO yunshu_engine.arch.qwen35.dflash_fast: DFlash round profile: 35 rounds, 15.7 nodes/round, "
         "draft 2.4 ms, verify 47.4 ms, commit+host 0.1 ms\n"
     )
     rows = [

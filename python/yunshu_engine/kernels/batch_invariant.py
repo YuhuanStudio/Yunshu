@@ -93,7 +93,7 @@ def mark_target(language_model: Any) -> int:
 
 
 def _sg8():
-    from .omlx import qwen35_verify_qmm
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm
 
     return qwen35_verify_qmm
 
@@ -165,7 +165,10 @@ def _install_packed(model: Any, mtp_engaged: bool = False) -> int:
     single-row calls to 2 rows: the packed tensor-unit kernel is row-invariant
     for 2..8 rows (docs/.../nax-packed-invariance.jsonl) but 1 row takes a
     different matvec kernel."""
-    from .omlx import pack_projections, qwen35_packed_linear
+    from yunshu_engine.arch.qwen35.kernels.omlx import (
+        pack_projections,
+        qwen35_packed_linear,
+    )
 
     packed = pack_projections(model, mtp_engaged=mtp_engaged)
     cls = qwen35_packed_linear.PackedLinear

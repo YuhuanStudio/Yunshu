@@ -34,7 +34,7 @@ def _qlinear(k, n, bits, seed):
     ],
 )
 def test_qmv_fast_layout_rule(k, n, bits, expected):
-    from yunshu_engine.kernels.omlx.moe_verify_gather import qmv_fast_layout
+    from yunshu_engine.arch.qwen35.kernels.omlx.moe_verify_gather import qmv_fast_layout
     from yunshu_engine.kernels.qmv_compat import FLOAT_SUMS
 
     if n % 8 and FLOAT_SUMS:
@@ -44,7 +44,7 @@ def test_qmv_fast_layout_rule(k, n, bits, expected):
 
 @pytest.mark.parametrize("k, bits", [(768, 8), (1280, 6), (768, 4), (1280, 5)])
 def test_row_exact_projection_off_512_blocks(k, bits):
-    from yunshu_engine.kernels.omlx import row_exact_qmv
+    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
 
     lin = _qlinear(k, 1024, bits, seed=k + bits)
     x = (mx.random.normal((1, 4, k)) * 0.5).astype(mx.bfloat16)
@@ -56,7 +56,7 @@ def test_row_exact_projection_off_512_blocks(k, bits):
 @pytest.mark.parametrize("bits", [4, 5])
 @pytest.mark.parametrize("rows", [2, 5, 8])
 def test_row_exact_projection_matches_one_row_decode(bits, rows):
-    from yunshu_engine.kernels.omlx import row_exact_qmv
+    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
 
     lin = _qlinear(1024, 512, bits, seed=bits * 10 + rows)
     x = (mx.random.normal((1, rows, 1024)) * 0.5).astype(mx.bfloat16)
@@ -84,7 +84,7 @@ def _attention_inputs(kv_len, q_len=7, hq=6, hk=1, d=256, seed=0):
 
 @pytest.mark.parametrize("kv_len", [600, 1027, 1030])
 def test_row_exact_attention_matches_one_row_decode(kv_len):
-    from yunshu_engine.kernels.omlx import qwen35_verify_sdpa_split as s
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_sdpa_split as s
 
     q, k, v, scale = _attention_inputs(kv_len)
     limit = s._eligible(q, k, None)  # the vector-kernel row budget, as in use
@@ -99,7 +99,7 @@ def test_non_row_exact_verify_attention_vs_serial_decode():
     """Evidence for the report: the verify attention the batch-invariant mode
     uses (gqa / chunked kernels) is not guaranteed bit-equal to serial decode.
     This test does not fail on a mismatch; it records the count."""
-    from yunshu_engine.kernels.omlx import qwen35_verify_sdpa_split as s
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_sdpa_split as s
 
     mismatches = {}
     for kv_len in (600, 1030, 4200):
@@ -123,7 +123,7 @@ def test_non_row_exact_verify_attention_vs_serial_decode():
 @pytest.mark.parametrize("bits", [4, 5, 6, 8])
 @pytest.mark.parametrize("n", [1, 3, 7, 9, 12])
 def test_partial_fast_row_exact_matches_stock(bits, n):
-    from yunshu_engine.kernels.omlx import row_exact_qmv
+    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
 
     lin = _qlinear(1024, n, bits, seed=bits * 100 + n)
     x = mx.random.normal((1, 3, 1024)).astype(mx.bfloat16)
@@ -137,7 +137,7 @@ def test_partial_fast_row_exact_matches_stock(bits, n):
 def test_flash_next_verify_attention_matches_serial_decode(monkeypatch, kv_len, q_len):
     """2026-11-11 (oMLX d403e4605): Flash-Next dense positions verify through this seam; with the
     model row-exact switch every verify row equals its one-row decode (gqa 12, hd 256)."""
-    from yunshu_engine.kernels.omlx import qwen35_verify_sdpa_split as s
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_sdpa_split as s
 
     q, k, v, scale = _attention_inputs(kv_len, q_len=q_len, hq=24, hk=2, seed=3)
     limit = s._eligible(q, k, None)
@@ -151,7 +151,7 @@ def test_flash_next_verify_attention_matches_serial_decode(monkeypatch, kv_len, 
 
 def test_flash_next_default_verify_attention_differs_somewhere():
     """The fails-before evidence: without the switch some Flash-Next-shaped verify row differs."""
-    from yunshu_engine.kernels.omlx import qwen35_verify_sdpa_split as s
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_sdpa_split as s
 
     bad = 0
     for kv_len in (1000, 1025, 2000):

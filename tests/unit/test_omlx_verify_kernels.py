@@ -8,8 +8,8 @@ pytest.importorskip("mlx_vlm.speculative.mtp")
 def test_apply_installs_and_is_idempotent(monkeypatch):
     import mlx_vlm.speculative.mtp as mtp
 
-    from yunshu_engine.kernels import omlx
-    from yunshu_engine.kernels.omlx import qwen35_verify_qmm
+    from yunshu_engine.arch.qwen35.kernels import omlx
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm
 
     applied = omlx.apply()
     assert applied["gdn_prework"] and applied["sdpa_split"] and applied["verify_qmm"]

@@ -36,7 +36,7 @@ def prepare(
     ),
 ) -> None:
     """Repack a Flash-Next model's n-gram table once so cold first tokens are 5-25% faster."""
-    from yunshu_engine import ple_prepare
+    from yunshu_engine.arch.qwen4 import ple_prepare
 
     path = resolve_info_model(model)
     info = ple_prepare.status(path)

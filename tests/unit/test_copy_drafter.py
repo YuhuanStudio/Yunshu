@@ -90,7 +90,7 @@ from tests.unit.test_mtp_lane_tool_guide import (  # noqa: E402,F401
     run_lane,
     toy,
 )
-from yunshu_engine import mtp_lane  # noqa: E402
+from yunshu_engine.arch.qwen35 import mtp_lane  # noqa: E402
 
 
 @pytest.mark.parametrize("accuracy", [0.0, 0.7])
@@ -145,7 +145,7 @@ def test_lane_output_is_identical_with_copy_rounds(
 
 
 def test_copy_rows_follow_verify_width():
-    from yunshu_engine import mtp_lane
+    from yunshu_engine.arch.qwen35 import mtp_lane
 
     keep = mtp_lane._STATE["copy_rows"]
     try:
@@ -240,7 +240,8 @@ def test_unknown_target_geometry_keeps_a_conservative_copy_cap(monkeypatch):
 
 
 def test_default_copy_cap_is_wide_but_unknown_backend_stays_narrow(monkeypatch):
-    from yunshu_engine import mtp_lane, settings
+    from yunshu_engine import settings
+    from yunshu_engine.arch.qwen35 import mtp_lane
 
     monkeypatch.delenv("YUNSHU_SPEC_COPY_ROWS", raising=False)
     assert settings.REGISTRY["YUNSHU_SPEC_COPY_ROWS"].default == 32
