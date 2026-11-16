@@ -463,6 +463,9 @@ class GenericBatch(DecodeSet):
     def __init__(self, language_model: Any, kv_format: str = "bf16"):
         if kv_format not in KV_FORMATS:
             raise ValueError(f"generic round driver: unknown KV format {kv_format!r}")
+        from ..kernels import hc_rows
+
+        hc_rows.install()
         self.lm = language_model
         self.kv_format = kv_format
         self.rows: list = []
