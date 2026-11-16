@@ -290,8 +290,8 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         {"name": "mem_idle_excess_gib", "value": round(excess, 3), "unit": "GiB", "kind": "memory"},
         {"name": "mem_unowned_gib", "value": round(unowned, 3), "unit": "GiB", "kind": "memory"},
     ]
-    if bad:
-        raise Fail(" | ".join(bad))
+    if bad:  # a FAIL keeps its numbers: the rungs and the idle fields are the evidence of why
+        return Outcome("FAIL", bad, metrics, evidence)
     return Outcome(metrics=metrics, evidence=evidence)
 
 

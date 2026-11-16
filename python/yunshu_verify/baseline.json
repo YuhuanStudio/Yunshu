@@ -470,7 +470,6 @@
   "legacy:unit.api_parity_wire.user_echo",
   "legacy:unit.api_parity_wire.x_yunshu",
   "legacy:verify.verify_batch_api",
-  "legacy:verify.verify_context_overflow",
   "legacy:verify.verify_controlnet",
   "legacy:verify.verify_embeddings_scoring",
   "legacy:verify.verify_image_http",

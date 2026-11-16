@@ -62,6 +62,7 @@ OPS = {
     "each_has": lambda got, want: isinstance(got, list) and bool(got) and all(isinstance(x, dict) and all(k in x for k in want) for x in got),
     "increasing": lambda got, want: isinstance(got, list) and len(got) > 1 and (all(a < b for a, b in zip(got, got[1:], strict=False)) is bool(want)),
     "joined_nonempty": lambda got, want: isinstance(got, list) and bool("".join(map(_text, got)).strip()) is bool(want),
+    "distinct_words_gte": lambda got, want: isinstance(got, str) and len(set(re.findall(r"\w+", got.casefold()))) >= want,
 }  # fmt: skip
 SUBJECTS = ("status", "json", "header", "text")
 
@@ -112,6 +113,10 @@ def validate(exp: dict, where: str) -> None:
         raise ValueError(f"{where}: status takes a number or a list, not an operator")
     if "type" in exp and exp["type"] not in _TYPES:
         raise ValueError(f"{where}: unknown type {exp['type']!r}")
+    if "distinct_words_gte" in exp:
+        n = exp["distinct_words_gte"]
+        if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+            raise ValueError(f"{where}: distinct_words_gte is a count of at least 1")
     if "matches" in exp:
         try:
             re.compile(exp["matches"])

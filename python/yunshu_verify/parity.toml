@@ -507,12 +507,12 @@ note = "a plain and a streamed chat completion on the served model (the engine-l
 [[partial]]
 legacy = "bench.sweep_models"
 cells = ["greedy_repeat_identical", "sampled_top_p_contract", "capmatrix_core"]
-gap = "the non-degenerate check (fewer than 12 percent distinct words in 8+ words) needs an expectation operator that expect.py does not have; greedy determinism and multi-turn history are covered"
+gap = "the non-degenerate check (fewer than 12 percent distinct words in 8+ words) is a ratio; expect.py has distinct_words_gte (an absolute count) but not the ratio; greedy determinism and multi-turn history are covered"
 
 [[partial]]
 legacy = "regression.sweep_models"
 cells = ["greedy_repeat_identical", "sampled_top_p_contract", "capmatrix_core"]
-gap = "same as bench.sweep_models: the distinct-word ratio check needs a new expectation operator"
+gap = "same as bench.sweep_models: the distinct-word ratio check (under 12 percent of 8+ words) is not expressed; distinct_words_gte is an absolute count"
 
 [[partial]]
 legacy = "bench.bench_comprehensive"
@@ -1069,13 +1069,15 @@ legacy = "verify.verify_vlm_ocr"
 cells = ["ocr_drawn_text", "vision_colour"]
 gap = "two-word discrimination over the chat image route (each word read, not confused with the other)"
 
-[[later]]
+[[partial]]
 legacy = "verify.verify_batch_api"
-reason = "needs a poll-until-terminal step in http_case (executor feature) for the batch lifecycle"
+cells = ["batch_lifecycle"]
+gap = "the lifecycle, the terminal state, the error-file isolation and the rejected invalid line are cells; not expressed: each custom_id exactly once in the output JSONL and a usable completion on each output line (the expectations read one JSON body or the raw text, not per-line JSON)"
 
-[[later]]
+[[map]]
 legacy = "verify.verify_context_overflow"
-reason = "needs a generated over-context prompt sized from the model window (executor feature)"
+cells = ["context_overflow_refused"]
+note = "an over-window prompt sized from the card's context length is a 400 with a context message; a short prompt right after is 200"
 
 [[later]]
 legacy = "verify.verify_prefill_guard"

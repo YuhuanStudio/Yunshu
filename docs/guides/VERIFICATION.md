@@ -91,7 +91,7 @@ step = [ ... ]                         # the executor's own parameters
 
 | Executor | What it checks | Parameters |
 |---|---|---|
-| `http_case` | a sequence of HTTP requests with expectations, against the in-process app or a server | `step`: `method path json data files params headers stream expect save`; `${name}` uses a saved value; `${model}` is the served model id |
+| `http_case` | a sequence of HTTP requests with expectations, against the in-process app or a server | `step`: `method path json data files params headers stream expect save poll over_context`; `${name}` uses a saved value; `${model}` is the served model id; `poll = {until, field, every, within}` repeats a GET until a terminal state (a non-2xx answer or the deadline fails); `over_context = {var, ratio}` saves a prompt of the card's context length times `ratio` words |
 | `settings_contract` | every covered setting: parse, bounds, rejection of bad values, override > environment > config file > default, `applies` class, `docs/CONFIGURATION.md` generated | none; the settings come from `covers` |
 | `cli_help` | every covered command answers `--help` and lists its subcommands | none; the commands come from `covers` |
 | `node_test` | `node --test` on console test files; every covered `ui:api/` function must be named in them | `files` |
@@ -110,7 +110,7 @@ step = [ ... ]                         # the executor's own parameters
 | `playwright` | one browser spec on one project (needs the console's dependencies; without them INFRA) | `spec`, `project` |
 
 An expectation has one subject (`status`, `json` path, `header`, `text`) and any number of operators: `eq ne type
-nonempty contains not_contains matches in gt gte lte len_gte len_eq absent joined_contains joined_matches joined_nonempty each_has increasing all_null null_except_last`, plus `eq_sum` (equals the sum of other paths), `joined_eq_path` (the text pieces joined equal another path's) and `when` (a condition under which the rest applies). A streamed step
+nonempty contains not_contains matches in gt gte lte len_gte len_eq absent joined_contains joined_matches joined_nonempty each_has increasing all_null null_except_last`, plus `eq_sum` (equals the sum of other paths), `joined_eq_path` (the text pieces joined equal another path's) and `when` (a condition under which the rest applies). `distinct_words_gte` (on a text subject) counts the case-folded distinct words of a string: at least N. A streamed step
 (`stream = true`) is read as server-sent events and the body is `{events: [...], done: bool}`. Every operator has a
 failing example in `tests/unit/test_verify_runner.py`, so a check that cannot fail is caught. Malformed cells fail the
 guard (`coverage` lints them) before they can run.

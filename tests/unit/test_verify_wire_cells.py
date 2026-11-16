@@ -71,6 +71,8 @@ MODEL_ONLY |= {
     "respfeat_citations_stream", "respfeat_computer_vision",
     "containers_lifecycle", "web_fetch_loopback_refused",
 }
+# the over-window prompt is sized from the served model's card context length; the scripted card declares none
+MODEL_ONLY |= {"context_overflow_refused"}
 
 
 @pytest.fixture

@@ -257,3 +257,38 @@ est_s = 15
 step = [
   {method = "POST", path = "/v1/completions", json = {model = "${model}", prompt = "The capital of France is Paris.", max_tokens = 1, temperature = 0, prompt_logprobs = 3}, expect = [{status = 200}, {json = "prompt_logprobs.0", type = "null"}, {json = "prompt_logprobs.1.top_logprobs", len_eq = 3}]},
 ]
+
+# Batch API lifecycle over the real OpenAI routes: upload JSONL, create, poll to a terminal state, read the output and the
+# error file; a line that is not valid JSON fails the whole batch. Ported from scripts/verify/verify_batch_api.py.
+[cell.batch_lifecycle]
+covers = ["route:POST /v1/files", "route:POST /v1/batches", "route:GET /v1/batches/{batch_id}", "route:GET /v1/files/{file_id}/content"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "nightly", "bringup"]
+est_s = 120
+step = [
+  {method = "POST", path = "/v1/files", data = {purpose = "batch"}, files = {file = {filename = "batch.jsonl", type = "application/jsonl", content = "{\"custom_id\": \"req-france\", \"method\": \"POST\", \"url\": \"/v1/chat/completions\", \"body\": {\"model\": \"${model}\", \"messages\": [{\"role\": \"user\", \"content\": \"Capital of France? One word.\"}], \"max_tokens\": 16, \"temperature\": 0}}\n{\"custom_id\": \"req-math\", \"method\": \"POST\", \"url\": \"/v1/chat/completions\", \"body\": {\"model\": \"${model}\", \"messages\": [{\"role\": \"user\", \"content\": \"What is 8 plus 5? Just the number.\"}], \"max_tokens\": 16, \"temperature\": 0}}\n"}}, expect = [{status = 200}, {json = "id", type = "str", nonempty = true}], save = {fid = "id"}},
+  {method = "POST", path = "/v1/batches", json = {input_file_id = "${fid}", endpoint = "/v1/chat/completions", completion_window = "24h"}, expect = [{status = 200}, {json = "object", eq = "batch"}], save = {bid = "id"}},
+  {method = "GET", path = "/v1/batches/${bid}", poll = {until = ["completed", "failed", "expired", "cancelled"], every = 1, within = 600}, expect = [{status = 200}, {json = "status", eq = "completed"}, {json = "output_file_id", type = "str"}], save = {out = "output_file_id"}},
+  {method = "GET", path = "/v1/files/${out}/content", expect = [{status = 200}, {text = true, contains = "req-france"}, {text = true, contains = "req-math"}]},
+  {method = "POST", path = "/v1/files", data = {purpose = "batch"}, files = {file = {filename = "bad.jsonl", type = "application/jsonl", content = "{\"custom_id\": \"ok-1\", \"method\": \"POST\", \"url\": \"/v1/chat/completions\", \"body\": {\"model\": \"${model}\", \"messages\": [{\"role\": \"user\", \"content\": \"Say hi.\"}], \"max_tokens\": 8, \"temperature\": 0}}\nnot json\n"}}, expect = [{status = 200}], save = {fid2 = "id"}},
+  {method = "POST", path = "/v1/batches", json = {input_file_id = "${fid2}", endpoint = "/v1/chat/completions", completion_window = "24h"}, expect = [{status = 200}], save = {bid2 = "id"}},
+  {method = "GET", path = "/v1/batches/${bid2}", poll = {until = ["completed", "failed", "expired", "cancelled"], every = 1, within = 600}, expect = [{status = 200}, {json = "status", eq = "failed"}, {json = "errors.data", nonempty = true}]},
+]
+
+# The over-window refusal: a prompt of about the served window times 1.2 words (one token per word) is a 400 with a
+# context message, never a 5xx; a short prompt right after is still served. Ported from verify_context_overflow.py.
+[cell.context_overflow_refused]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "nightly", "bringup"]
+est_s = 60
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "${over}"}], max_tokens = 4}, over_context = {var = "over", ratio = 1.2}, expect = [{status = 400}, {json = "error.message", type = "str", matches = "(?i)too long|context|exceed|max"}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0}, expect = [{status = 200}, {json = "choices.0.message.content", type = "str"}]},
+]
