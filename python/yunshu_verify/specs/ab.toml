@@ -124,7 +124,7 @@ max_tokens = 768
 
 # Generic-layer speculation (stages gspec_identity / gspec_speed, suite `spec`): the prompts repeat their own text so the n-gram window engages.
 [cell.ab_gspec_identity]
-covers = ["feature:copy_rounds@generic", "feature:draft_family_coverage@generic", "kernel:window_rows", "kernel:window_ssm", "kernel:hc_rows"]
+covers = ["feature:copy_rounds@generic", "feature:draft_family_coverage@generic", "kernel:window_rows", "kernel:window_ssm", "kernel:hc_rows", "kernel:hc_tap"]
 level = "L2"
 kind = "golden"
 target = ["server"]

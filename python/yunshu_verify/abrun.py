@@ -546,6 +546,9 @@ class Runner:
             if str(self.cand_env.get(k, self.env.get(k, ""))).strip().lower()
             not in _OFF_VALUES
         }
+        # a separate draft model (YUNSHU_DRAFT_MODEL: draft LM or DFlash speculator) replaces the checkpoint head that swaps
+        if str(self.cand_env.get("YUNSHU_DRAFT_MODEL", self.env.get("YUNSHU_DRAFT_MODEL", ""))).strip():
+            blocked = {}
         if blocked:
             raise ValueError(
                 f"{self.entry['id']}: {sorted(blocked)} is blocked ({'; '.join(blocked.values())})"
