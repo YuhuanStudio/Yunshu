@@ -240,13 +240,6 @@ owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
-id = "setting:YUNSHU_MTP=false"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: the named e2e test (tests/unit/test_cpu_gateway_hybrid_e2e.py) skips on the helper because the gguf package is not installed (not a project dependency), so it has not been confirmed to run; re-promote once it runs"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
 id = "setting:YUNSHU_DRAFT_BITS=default"
 kind = "unimplemented-gap"
 reason = "audit 2026-11-16: the named test only asserts the registry default (8) and its parsing; no test shows the drafter is quantized at 8 bits (vlm_engine.py quantize_drafter call is unexercised)"
@@ -267,13 +260,6 @@ reason = "forced jump-forward on or off gives identical tokens, and enabling it 
 owner = "line-verify2"
 expires = 2027-01-31
 tests = ["tests/unit/test_round_driver_dflash.py::test_forced_runs_on_packed_rows_match_serial", "tests/unit/test_round_driver_flashnext.py::test_forced_runs_use_windows_on_every_flash_layer"]
-
-[[exclude]]
-id = "setting:YUNSHU_GC_POLICY=*"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: no test sets YUNSHU_GC_POLICY; the three tests call gc_policy.install(name) directly, and the setting is only read in VLMEngine._finish_vlm_load (vlm_engine.py gc_policy.install(policy))"
-owner = "line-verify2"
-expires = 2027-01-31
 
 [[exclude]]
 id = "setting:YUNSHU_SDPA_CHUNK=*"
@@ -339,13 +325,6 @@ owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
-id = "setting:YUNSHU_CACHE_RESERVE_PCT=*"
-kind = "unimplemented-gap"
-reason = "no test sets the cache reserve percentage or asserts the eviction it changes; an engaged cell needs a cache-pressure executor"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
 id = "setting:YUNSHU_CACHE_STALE_DAYS=*"
 kind = "unimplemented-gap"
 reason = "no test ages a cache entry past the stale-days setting; an engaged cell needs an aged SSD entry"
@@ -402,30 +381,9 @@ owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
-id = "setting:YUNSHU_FOOTPRINT_SAMPLE_MS=*"
-kind = "unimplemented-gap"
-reason = "the test asserts the default only; no test starts the sampler at a cadence from the setting"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "setting:YUNSHU_MAX_MEMORY_GB=*"
-kind = "unimplemented-gap"
-reason = "the tests cover parsing and finite bounds only; no test asserts the admission ceiling the setting sets"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
 id = "setting:YUNSHU_MEMORY_ADMISSION=*"
 kind = "unimplemented-gap"
 reason = "no test sets the memory admission flag; the admission check needs a memory-pressure cell"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "setting:YUNSHU_MEMORY_RESERVE_GB=*"
-kind = "unimplemented-gap"
-reason = "no test sets the memory reserve; the reserve changes admission under load, so it needs a memory-pressure cell"
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -465,13 +423,6 @@ owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
-id = "setting:YUNSHU_NEXT_TURN_PREFILL=decode"
-kind = "unimplemented-gap"
-reason = "the default decode mode is asserted as a default value only; no test rehearses through the decode cache"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
 id = "setting:YUNSHU_NEXT_TURN_DELAY_S=min"
 kind = "unimplemented-gap"
 reason = "the start-delay test uses one delay value; the minimum delay is not asserted"
@@ -503,13 +454,6 @@ expires = 2027-01-31
 id = "setting:YUNSHU_PREFILL_ATTENTION=*"
 kind = "unimplemented-gap"
 reason = "no test sets the prefill attention kernel; needs a prefill-kernel identity cell with the tile and stock kernels"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "setting:YUNSHU_PREFILL_BUFFER_CACHE_GB=*"
-kind = "unimplemented-gap"
-reason = "no test sets the prefill buffer cache; needs a memory cell that reads the buffer footprint"
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -570,13 +514,6 @@ owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
-id = "setting:YUNSHU_VLM_APC_DISK_GB=min"
-kind = "unimplemented-gap"
-reason = "the server test covers the value 16 only; the minimum cap is not asserted"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
 id = "setting:YUNSHU_VLM_APC_DRAFT_WINDOW_GB=*"
 kind = "unimplemented-gap"
 reason = "no test sets the APC draft window; needs a drafter identity cell with the window bounded"
@@ -584,37 +521,9 @@ owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
-id = "setting:YUNSHU_VLM_APC_MEMORY_GB=*"
-kind = "unimplemented-gap"
-reason = "tests set the value to 1 only; no test asserts the default or the minimum bound as the RAM cap"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "setting:YUNSHU_VLM_APC_PERSIST=*"
-kind = "unimplemented-gap"
-reason = "no test sets the APC persist mode; needs a restart cell that checks store and evict"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
 id = "setting:YUNSHU_VLM_APC_RESERVE_GB=*"
 kind = "unimplemented-gap"
 reason = "no test sets the APC reserve; it changes eviction under pressure and needs a memory cell"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "setting:YUNSHU_VLM_APC_WARM=*"
-kind = "unimplemented-gap"
-reason = "no test sets the APC warm mode; needs an identity cell with warm and cold prompts for lossless, int8 and int4"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "setting:YUNSHU_VLM_APC_WARM_SHARE=*"
-kind = "unimplemented-gap"
-reason = "no test sets the APC warm share; needs a memory cell that reads the warm pool"
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -643,20 +552,6 @@ expires = 2027-01-31
 id = "setting:YUNSHU_QUANT_CONFIG=*"
 kind = "unimplemented-gap"
 reason = "the quant-config tests parse values and check the load call; no test loads a model with the setting set"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "setting:YUNSHU_QUANT_MODE=mxfp8"
-kind = "unimplemented-gap"
-reason = "no test quantizes on load with mxfp8; only mxfp4 and affine are asserted"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "setting:YUNSHU_QUANT_MODE=nvfp4"
-kind = "unimplemented-gap"
-reason = "no test quantizes on load with nvfp4; only mxfp4 and affine are asserted"
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -4865,4 +4760,11 @@ id = "feature:expert_stream@*"
 kind = "unimplemented-gap"
 reason = "the streamed layers are unit-tested on tiny fixtures (test_expert_stream.py, test_estream_fused.py) but no verify cell serves a switch_mlp checkpoint with YUNSHU_ESTREAM_RESIDENT set; the real-checkpoint identity run (Flash-Next oQ2.5e, 50% resident, greedy tokens equal to fully resident) is the open gate"
 owner = "line-estream-1114"
+expires = 2027-01-31
+
+[[exclude]]
+id = "setting:YUNSHU_MTP=false"
+kind = "unimplemented-gap"
+reason = "11-16 cell attempt: the 0.8B checkpoint has no MTP head, so the off line appears with or without the setting; needs a checkpoint with an MTP head. Earlier: audit 2026-11-16: the named e2e test (tests/unit/test_cpu_gateway_hybrid_e2e.py) skips on the helper because the gguf package is not installed (not a project dependency), so it has not been confirmed to run; re-promote once it runs"
+owner = "line-verify2"
 expires = 2027-01-31

@@ -54,3 +54,12 @@ def test_a_cells_non_setting_env_goes_to_the_process_not_to_set(tmp_path):
     srv = Server(tmp_path, {"YUNSHU_X": "1", "HF_HUB_OFFLINE": "0"}, tmp_path / "s.log")
     assert "YUNSHU_X=1" in srv._command() and not any("HF_HUB" in a for a in srv._command())
     assert srv._proc_env["HF_HUB_OFFLINE"] == "0"
+
+
+def test_a_log_expectation_reads_the_server_log_not_the_body():
+    from yunshu_verify import expect as ex
+
+    exp = {"log": True, "contains": "expert streaming"}
+    ex.validate(exp, "t")
+    assert ex.check(exp, 200, {}, {}, "x expert streaming: 4 layers y") is None
+    assert ex.check(exp, 200, {}, {}, "nothing") is not None

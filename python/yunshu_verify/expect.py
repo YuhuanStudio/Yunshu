@@ -73,7 +73,7 @@ OPS = {
     "joined_nonempty": lambda got, want: isinstance(got, list) and bool("".join(map(_text, got)).strip()) is bool(want),
     "distinct_words_gte": lambda got, want: isinstance(got, str) and len(set(re.findall(r"\w+", got.casefold()))) >= want,
 }  # fmt: skip
-SUBJECTS = ("status", "json", "header", "text", "bytes")
+SUBJECTS = ("status", "json", "header", "text", "bytes", "log")  # log: the server log file of the session (engagement lines)
 # field arithmetic: a value against another path of the same body (two json paths, a difference, a ratio)
 PATH_OPS = ("gte_path", "lte_path", "eq_path")
 ARITH = (*PATH_OPS, "eq_diff", "ratio_between")
@@ -238,6 +238,8 @@ def check(
         got, label = text, "body text"
     elif "bytes" in exp:
         got, label = (MISSING if raw is None else raw), "body bytes"
+    elif "log" in exp:
+        got, label = text, "server log"  # the caller passes the log file's text for a log expectation
     else:
         got = lookup(body, exp["json"])
         label = f"json {exp['json']}"
