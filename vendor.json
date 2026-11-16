@@ -2907,6 +2907,36 @@
       "why": "Lossless default retains pre-upgrade fixed RMS epsilon 1e-6; b8bf04c per-head epsilon changes model outputs. Stock and fused paths use the same retained function.",
       "source_sha256": "6088d3fc12e19f95b4a9c96dbbed3b395885ced659a65fc123ba5d86073d5094",
       "installed_version": "0.7.12"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/kernels/qsa_fused_select.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.models.qwen4_exp.language",
+      "symbol": "Qwen4ExpQSAIndexer.select_from_projected",
+      "signature": "(self, qk: mx.array, cache: Optional[QSAKVCache], position_ids: Optional[mx.array])",
+      "license": "MIT",
+      "commit": "633757c84b48b736fb1c259683aeca80e1384834",
+      "why": "Flash-Next indexer block selection after the score matmul as one kernel (relu / head sum / divide / mask / top-k with the GPU argpartition's higher-index tie rule / sorted output) instead of ~20 eager ops plus argpartition and the sparse kernel's second sort",
+      "source_sha256": "c548dcf5da6c370892ffa31c855ef47d2cde9c3b33a48bc90b4977466f82dc92",
+      "installed_version": "0.7.12"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/kernels/qsa_decode_strided.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.models.qwen4_exp.qsa_kernel",
+      "symbol": "qsa_sparse_attention",
+      "signature": "(queries: mx.array, keys: mx.array, values: mx.array, block_indices: mx.array, query_ends: mx.array, *, scale: float, block_size: int, allow_sparse_decode: bool=False, _plan: Optional[QSAExecutionPlan]=None)",
+      "license": "MIT",
+      "commit": "633757c84b48b736fb1c259683aeca80e1384834",
+      "why": "Flash-Next sparse attention reads K / V through the cache slice's strides instead of mx.contiguous copies of the whole history per layer per round",
+      "source_sha256": "30cea803dad92f97280a2517100389e2c5585c7ebe7dfed093b5067159199865",
+      "installed_version": "0.7.12"
     }
   ],
   "watch": [

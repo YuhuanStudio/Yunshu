@@ -192,6 +192,12 @@ cancel and events; the model side differs:
 - image prompts ride as prompt embeddings + mRoPE positions with a per-row decode offset; explicit cache plans (cache seams) steer the
   row's own APC coordinator (every family); a finished MTP-head row stores its head KV beside the target's for the next turn;
 - sampled requests with logprobs draft on MTP head rows too: every window row's log-softmax is reduced on its own (`row_logprobs`), so a window reports the bits of the plain steps;
+- the QSA sparse attention of every full-attention layer runs two replaced upstream functions (`kernels/qsa_fused_select.py`,
+  `kernels/qsa_decode_strided.py`; both tracked in `vendor.json` with the upstream source hash, install raises if upstream changed):
+  the indexer's block selection after the score matmul is one radix-select kernel (relu / head sum / divide / mask / top-k, ties at
+  the cut to the higher block index as the GPU `argpartition` does, picks written sorted), and the sparse kernel reads K / V through
+  the cache slice's strides instead of copying the whole history per layer per round. Same picks and same bits as before; 128K decode
+  33.0 -> 48.0 tok/s, 32K +10 %, 8K flat (`fnfuse-5-speed`), identity 18 cells 0 mismatches (`fnfuse-5-ident`);
 - not on the driver yet: int8 KV (stays bf16), deeper MTP chains.
 
 ## Qwen3.5-MoE (`qwen3_5_moe`) rows

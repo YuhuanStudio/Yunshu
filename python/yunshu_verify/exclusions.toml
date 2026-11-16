@@ -2091,6 +2091,22 @@ expires = 2027-01-31
 tests = ["tests/unit/test_qsa_sparse_prefill.py::test_matches_reference_as_well_as_upstream_and_agrees_on_argmax"]
 
 [[exclude]]
+id = "kernel:qsa_decode_strided"
+kind = "unit-tested"
+reason = "the strided-read sparse kernel is bit-identical to upstream's on cache-style slice views (1-5 rows, up to 33K keys); engagement and identity on the real checkpoint are the fnfuse-5-ident / fnfuse-6-merge runs"
+owner = "line-fnfuse"
+expires = 2027-01-31
+tests = ["tests/unit/test_qsa_decode_strided.py::test_bit_identical_to_upstream"]
+
+[[exclude]]
+id = "kernel:qsa_fused_select"
+kind = "unit-tested"
+reason = "the fused block selection equals upstream's relu / sum / divide / mask / argpartition / sort chain exactly, including ties at the cut (higher index wins on the M5); real-checkpoint identity is fnfuse-5-ident"
+owner = "line-fnfuse"
+expires = 2027-01-31
+tests = ["tests/unit/test_qsa_fused_select.py::test_equals_upstream_chain"]
+
+[[exclude]]
 id = "kernel:qwen4_gdn"
 kind = "unit-tested"
 reason = "packed verify rows equal each row run alone on the qwen4 GDN kernel, states included; skips without a fused verify plan"
