@@ -2448,50 +2448,44 @@ class VLMEngine:
 
     def _resolve_estream_resident(self, model_path: Path) -> float:
         """The resident share of routed experts for this load: the setting when it is 0 (never) or a share;
-        automatic (-1): 0 unless the weights plus the KV of YUNSHU_ESTREAM_CONTEXT_TOKENS exceed the budget."""
+        automatic (-1): the share ``memory_admission.plan_resident`` computes from the gate's own limit and estimate
+        (0 unless the weights plus a prompt of YUNSHU_ESTREAM_CONTEXT_TOKENS exceed it)."""
         value = float(settings.get("YUNSHU_ESTREAM_RESIDENT"))
         if value >= 0:
             return min(value, 1.0)
         if not settings.get("YUNSHU_MEMORY_ADMISSION"):
             return 0.0
-        from .expert_stream import auto_resident
+        import mlx.core as mx
+
+        from .apc_manager import auto_memory_gb
+        from .expert_stream import experts_total
         from .memory_admission import (
             GIB,
             MIN_CONTEXT_TOKENS,
-            MemoryGate,
-            activation_bytes_per_token,
             default_reserve_bytes,
-            kv_bytes_per_token,
+            plan_resident,
             weights_bytes_on_disk,
         )
 
-        import mlx.core as mx
-
         total = self._memory_total_bytes()
         reserve = settings.get("YUNSHU_MEMORY_RESERVE_GB")
-        reserve_bytes = int(float(reserve) * GIB) if reserve is not None else default_reserve_bytes(total)
-        # weights, KV and workspace all live in the GPU working set (past it the OS swaps or Metal fails), which is
-        # smaller than the machine's memory
-        working_set = int(mx.device_info().get("max_recommended_working_set_size") or 0)
-        if working_set:
-            total = min(total, working_set)
-        context = int(settings.get("YUNSHU_ESTREAM_CONTEXT_TOKENS")) or MIN_CONTEXT_TOKENS
         weights = weights_bytes_on_disk(model_path)
-        config = getattr(self, "_config", {}) or {}
-        # the gate's own estimate for one prompt of the planned context: KV + activations + prefill workspace
-        context_bytes = MemoryGate(
-            kv_per_token=kv_bytes_per_token(config),
-            act_per_token=activation_bytes_per_token(config),
-            attn_heads=int((config.get("text_config") or config).get("num_attention_heads") or 0),
-        ).estimate(context, 0)
-        share = auto_resident(model_path, weights, total, reserve_bytes, context_bytes)
-        if share > 0:
-            logger.warning(
-                "Expert streaming (automatic): weights %.1f GiB plus the KV of %d tokens do not fit %.1f GiB; "
-                "keeping %.0f%% of each layer's experts resident",
-                weights / GIB, context, total / GIB, 100 * share,
-            )
-        return share
+        apc = settings.get("YUNSHU_VLM_APC_MEMORY_GB")
+        apc_gb = float(apc) if apc is not None else auto_memory_gb(total, weights)
+        plan = plan_resident(
+            getattr(self, "_config", {}) or {},
+            weights_bytes=weights,
+            apc_bytes=int(apc_gb * GIB),
+            experts_bytes=experts_total(model_path),
+            total_bytes=total,
+            working_set=int(mx.device_info().get("max_recommended_working_set_size") or 0) or None,
+            ceiling_gb=settings.get("YUNSHU_MAX_MEMORY_GB"),
+            reserve_bytes=int(float(reserve) * GIB) if reserve is not None else default_reserve_bytes(total),
+            context_tokens=int(settings.get("YUNSHU_ESTREAM_CONTEXT_TOKENS")) or MIN_CONTEXT_TOKENS,
+        )
+        if plan.share > 0:
+            logger.warning("Expert streaming (automatic): %s", plan.describe())
+        return plan.share
 
     def _preflight_memory(self, model_path: Path) -> None:
         """Refuse a load that cannot fit before touching the weights: a model whose weights

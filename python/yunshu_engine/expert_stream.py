@@ -362,27 +362,16 @@ def streamed_bytes(model_dir: str | Path, resident: float) -> int:
         files.close()
 
 
-def auto_resident(
-    model_dir: str | Path, weights_bytes: int, total: int, reserve: int, context_bytes: int, working: int = 1 << 30,
-) -> float:
-    """0.0 when the weights plus ``context_bytes`` (what the admission gate estimates for a prompt of the planned
-    context: its KV, activations and prefill workspace) fit the memory budget (no streaming); otherwise the largest
-    share of each layer's routed experts that does (never below MIN_RESIDENT: below it the caller's admission check
-    refuses with the real numbers). 0.0 as well when the checkpoint has no stackable experts."""
-    budget = total - reserve - context_bytes - working
-    if weights_bytes <= budget:
-        return 0.0
+def experts_total(model_dir: str | Path) -> int:
+    """Bytes of the routed experts of a checkpoint (0 when it has no stackable experts)."""
     try:
         files = ExpertFiles(model_dir, threads=1)
     except StreamError:
-        return 0.0
+        return 0
     try:
-        experts = sum(e * files.expert_bytes(lid) for lid, e in files.num_experts.items())
-        fixed = weights_bytes - (experts if files.in_shards else 0)
-        share = (budget - fixed) / experts if experts else 0.0
+        return sum(e * files.expert_bytes(lid) for lid, e in files.num_experts.items())
     finally:
         files.close()
-    return min(0.95, max(MIN_RESIDENT, int(share * 100) / 100))
 
 
 def pack(model_dir: str | Path, workers: int = 8) -> dict:

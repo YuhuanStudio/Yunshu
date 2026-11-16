@@ -246,24 +246,51 @@ def test_estream_setting_is_automatic_by_default_and_changes_nothing_when_off():
     assert es.weights_delta("/nonexistent", 0.0) == 0 and es.weights_delta("/nonexistent", 1.0) == 0
 
 
-def test_auto_resident_streams_only_when_weights_plus_context_do_not_fit(tmp_path):
+GLM_LIKE = {  # GLM-5.3-Flash geometry (config.json): 45 layers, 64 heads, 4096 hidden, small MLA KV
+    "text_config": {"num_hidden_layers": 45, "num_attention_heads": 64, "hidden_size": 4096, "num_key_value_heads": 1,
+                    "head_dim": 192, "full_attention_interval": 4}
+}
+
+
+def test_auto_share_fits_the_admission_gates_limit_at_a_108_gib_working_set():
+    """The plan reads the gate's limit and estimate: weights + the planned context + working set + reserve stay
+    under the 108 GiB working set (not the 128 GiB the machine has). The first planner used the machine memory and
+    the KV alone, kept 83 percent resident and swapped 93 GB."""
+    from yunshu_engine import memory_admission as ma
+
+    gib = ma.GIB
+    plan = ma.plan_resident(
+        GLM_LIKE, weights_bytes=int(102.7 * gib), experts_bytes=int(87.7 * gib), total_bytes=128 * gib,
+        working_set=108 * gib, ceiling_gb=None, reserve_bytes=int(6.4 * gib), context_tokens=131072,
+        apc_bytes=5 * gib,
+    )
+    assert plan.limit == 108 * gib == ma.gate_limit(None, 108 * gib)
+    assert 0.1 <= plan.share < 0.83
+    assert plan.used <= plan.limit and plan.limit - plan.used < 2 * gib  # fits, and keeps no more than it must
+    assert "headroom" in plan.describe()
+    # a short context fits fully resident: no streaming
+    short = ma.plan_resident(
+        GLM_LIKE, weights_bytes=int(60 * gib), experts_bytes=int(50 * gib), total_bytes=128 * gib,
+        working_set=108 * gib, ceiling_gb=None, reserve_bytes=int(6.4 * gib), context_tokens=32768,
+    )
+    assert short.share == 0.0
+    # the user's ceiling lowers the limit the same way it lowers the gate's
+    capped = ma.plan_resident(
+        GLM_LIKE, weights_bytes=int(102.7 * gib), experts_bytes=int(87.7 * gib), total_bytes=128 * gib,
+        working_set=108 * gib, ceiling_gb=96, reserve_bytes=int(6.4 * gib), context_tokens=131072,
+    )
+    assert capped.limit == 96 * gib and capped.share < plan.share
+    # nothing to stream: the plan never streams
+    assert ma.plan_resident(GLM_LIKE, weights_bytes=200 * gib, experts_bytes=0, total_bytes=128 * gib,
+                            working_set=108 * gib, ceiling_gb=None, reserve_bytes=0, context_tokens=8192).share == 0.0
+
+
+def test_experts_total_counts_the_stacked_experts(tmp_path):
     _build(tmp_path)
     f = es.ExpertFiles(tmp_path)
-    experts = E * f.expert_bytes(0)
+    want = E * f.expert_bytes(0)
     f.close()
-    gib = 1 << 30
-    fixed = 3 * gib  # non-expert weights the shards hold besides the experts
-    weights = experts + fixed
-    # fits: nothing streams
-    assert es.auto_resident(tmp_path, weights, weights + 10 * gib, 0, 0, working=gib) == 0.0
-    # the context's bytes (KV, activations, prefill workspace) take the room: stream the share that fits
-    total = fixed + experts // 2 + 2 * gib  # room for about half of the experts after the context's bytes
-    r = es.auto_resident(tmp_path, weights, total, 0, 2 * gib, working=0)
-    assert 0.4 <= r <= 0.5
-    # nothing fits even with the floor: the floor comes back and the admission check refuses with the numbers
-    assert es.auto_resident(tmp_path, weights, fixed, 0, 0, working=0) == es.MIN_RESIDENT
-    # a checkpoint without stackable experts is left alone
-    assert es.auto_resident(tmp_path / "missing", 10 * gib, gib, 0, 0) == 0.0
+    assert es.experts_total(tmp_path) == want and es.experts_total(tmp_path / "missing") == 0
 
 
 def test_pack_is_a_sibling_directory_found_automatically(tmp_path):
