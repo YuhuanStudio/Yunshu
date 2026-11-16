@@ -180,3 +180,72 @@ def test_install_is_idempotent_and_mark_counts_layers():
         nn.QuantizedEmbedding(128, 64, group_size=64, bits=4),
     )
     assert window_rows.mark(model) == 3
+
+
+# -- a wrapped sliding-window cache: a window leaves the layout and the attention bits of T one-token decodes -------------------
+def _kv(n, seed):
+    mx.random.seed(seed)
+    k = (mx.random.normal((1, 2, n, 64)) * 0.5).astype(mx.bfloat16)
+    v = (mx.random.normal((1, 2, n, 64)) * 0.5).astype(mx.bfloat16)
+    return k, v
+
+
+def _wrapped_rotating(prompt=200, max_size=64):
+    from mlx_vlm.models.cache import RotatingKVCache
+
+    c = RotatingKVCache(max_size=max_size)
+    k, v = _kv(prompt, 3)
+    c.update_and_fetch(k, v)  # a long prompt: one concat call, like prefill
+    for i in range(3):  # a few decode steps, so the buffer is rotated, not just trimmed
+        ki, vi = _kv(1, 10 + i)
+        c.update_and_fetch(ki, vi)
+    return c
+
+
+def _state(c):
+    mx.eval(c.keys, c.values)
+    return c.keys, c.values, c.offset, c._idx
+
+
+def _decode_rows(c, q, k, v):
+    outs = []
+    for i in range(q.shape[2]):
+        keys, values = c.update_and_fetch(k[:, :, i : i + 1], v[:, :, i : i + 1])
+        outs.append(mx.fast.scaled_dot_product_attention(q[:, :, i : i + 1], keys, values, scale=0.125, mask=None))
+    return mx.concatenate(outs, axis=2)
+
+
+@pytest.mark.parametrize("t", [2, 4, 5])
+def test_a_window_on_a_wrapped_sliding_cache_equals_t_one_token_decodes(t):
+    mx.random.seed(5)
+    q = mx.random.normal((1, 4, t, 64)).astype(mx.bfloat16)
+    k, v = _kv(t, 7)
+    a, b = _wrapped_rotating(), _wrapped_rotating()
+    want = _decode_rows(a, q, k, v)
+    with window_rows.window():
+        keys, values = b.update_and_fetch(k, v)
+        mask = mx.ones((t, keys.shape[2]), dtype=mx.bool_)  # the T-row mask a model builds for the concatenated layout
+        got = mx.fast.scaled_dot_product_attention(q, keys, values, scale=0.125, mask=mask)
+    assert mx.array_equal(got, want)
+    ka, va, oa, ia = _state(a)
+    kb, vb, ob, ib = _state(b)
+    assert (oa, ia) == (ob, ib) and mx.array_equal(ka, kb) and mx.array_equal(va, vb)
+
+
+@pytest.mark.parametrize("kept", [1, 2, 3])
+def test_a_partly_accepted_window_replays_the_kept_rows_one_token_at_a_time(kept):
+    from mlx_vlm.speculative.cache_state import start_speculative_cache
+
+    t = 4
+    k, v = _kv(t, 9)
+    a, b = _wrapped_rotating(), _wrapped_rotating()
+    for i in range(kept):
+        a.update_and_fetch(k[:, :, i : i + 1], v[:, :, i : i + 1])
+    txn = start_speculative_cache([b], t)
+    with window_rows.window():
+        b.update_and_fetch(k, v)
+    with window_rows.replay():
+        txn.commit([kept])
+    ka, va, oa, ia = _state(a)
+    kb, vb, ob, ib = _state(b)
+    assert (oa, ia) == (ob, ib) and mx.array_equal(ka, kb) and mx.array_equal(va, vb)
