@@ -194,7 +194,7 @@ def test_budget_drift_and_tier_cap_are_reported(tmp_path):
     assert (
         not queue.over_budget(gpu_s, "merge")
         and queue.over_budget(46 * 60, "merge")
-        and queue.over_budget(13 * 60, "quick")
+        and queue.over_budget(21 * 60, "quick")
     )
 
 

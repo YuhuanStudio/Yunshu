@@ -31,7 +31,7 @@ from .spec import Cell
 from .target import load_timeout
 
 TIER_CAP_GPU_MIN = {
-    "quick": 12,
+    "quick": 20,  # a multi-group model (27B: 5 restart-class groups, one load each) ran 7 min uncontended; 12 min timed out under load
     "merge": 45,
     "release": 150,
     "nightly": 120,
