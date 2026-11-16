@@ -12,7 +12,8 @@ compared with the measured peak above the active memory before the request; it F
 under-count is an admission bug; a few hundred MiB at a small rung is not). The Metal peak only ever rises, so a rung that does not raise it proves nothing about its own peak and is not
 compared.
 
-After the ladder the engine idles (``idle_s``), then:
+After the ladder the engine idles (``idle_s``, longer than the engine's 30 s idle trim, which gives the allocator pool and
+replay blocks back), then:
 
 * ``memory-census`` holders with no Python owner may total at most ``unowned_gib``;
 * the ledger's ``other`` owner (Metal active minus every named owner) may not have grown by more than ``unowned_gib``;
@@ -55,7 +56,7 @@ KNOBS = {
     "unowned_gib": 1.0,
     "idle_slack_gib": 1.5,
     "cache_slack_gib": 4.0,
-    "idle_s": 20.0,
+    "idle_s": 40.0,  # past the engine's 30 s idle trim (idle_memory.IDLE_TRIM_S): the cell measures the returned state
     "timeout": 900.0,
     "max_tokens": 32,
 }
