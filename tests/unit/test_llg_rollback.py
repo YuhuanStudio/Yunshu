@@ -114,18 +114,45 @@ def test_rollback_then_another_branch_matches_a_fresh_replay(tok, kind):
     assert checked > 40
 
 
-def test_cache_is_not_reused_across_a_rollback(tok):
-    """A cached allowlist belongs to the exact text it was computed for, not to the token count alone."""
+def _merged_piece(tok):
+    """A two-letter vocabulary entry: advance(piece) is one token, advance(c0) + advance(c1) are two."""
+    for t in tok.get_vocab():
+        if len(t) == 2 and t.isalpha() and t.isascii() and "a" not in t and len(tok.encode(t)) == 1:
+            return t
+    pytest.skip("the test vocabulary has no two-letter merge")
+
+
+def test_allowed_cache_is_keyed_by_the_whole_prefix_not_the_token_count(tok):
+    """Two branches reach the same token count with different text (and the same text with different token counts):
+    the served allowlist is always the fresh computation. The text path (``advance``) keeps one cache across a
+    rollback; keyed by count with a single text stamp it served the abandoned branch's set."""
+    from yunshu_engine.grammar_constraint import CfgGrammarConstraint
+
+    piece = _merged_piece(tok)
+    grammar = f'start: "a" "z" | "{piece}" "y"'
+    c = CfgGrammarConstraint(grammar, tokenizer=tok)
+    cp = c.checkpoint()
+    c.advance("a")  # 1 token
+    first = set(c.get_allowed_tokens(tok, []))  # cache[1], stamped "a"
+    c.rollback(cp)
+    for ch in piece:  # the same text as the piece but 2 tokens: cache[2], stamped with the piece
+        c.advance(ch)
+    assert set(c.get_allowed_tokens(tok, [])) != first
+    c.rollback(cp)
+    c.advance(piece)  # the piece as ONE token: count 1 again, text equal to the last stamp
+    fresh = CfgGrammarConstraint(grammar, tokenizer=tok)
+    fresh.advance(piece)
+    assert set(c.get_allowed_tokens(tok, [])) == set(fresh.get_allowed_tokens(tok, []))
+    assert set(c.get_allowed_tokens(tok, [])) != first
+
+
+def test_rollback_clears_the_allowed_cache(tok):
     from yunshu_engine.grammar_constraint import CfgGrammarConstraint
 
     c = CfgGrammarConstraint('start: ("ab" | "ac") "d"', tokenizer=tok)
     cp = c.checkpoint()
-    for ch in "ab":
-        c.advance_token(tok.encode(ch)[0])
-    after_ab = _allowed(c, tok)
-    c.rollback(cp)
-    for ch in "ac":
-        c.advance_token(tok.encode(ch)[0])
-    assert _allowed(c, tok) == after_ab  # both continue with "d": same set, from the right branch
+    c.advance("a")
+    c.get_allowed_tokens(tok, [])
+    assert c._allowed_cache
     c.rollback(cp)
     assert not c._allowed_cache
