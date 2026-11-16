@@ -212,3 +212,48 @@ step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 1.0, seed = 7, max_tokens = 32, enable_thinking = false, messages = [{role = "user", content = "Write one short sentence about a river."}]}, expect = [{status = 200}], save = {s7 = "choices.0.message.content"}},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 1.0, seed = 7, max_tokens = 32, enable_thinking = false, messages = [{role = "user", content = "Write one short sentence about a river."}]}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${s7}"}]},
 ]
+
+# Ported from scripts/bench/sweep_models.py (greedy determinism) and fair_bench's sampler smoke: temperature 0 twice gives the
+# same text; temperature > 0 with top_p and min_tokens answers in both the plain and the streamed form.
+[cell.greedy_repeat_identical]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "nightly", "bringup"]
+est_s = 20
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 40, enable_thinking = false, messages = [{role = "user", content = "Name one planet in our solar system."}]}, expect = [{status = 200}, {json = "choices.0.message.content", type = "str", nonempty = true}], save = {first = "choices.0.message.content"}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 40, enable_thinking = false, messages = [{role = "user", content = "Name one planet in our solar system."}]}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${first}"}]},
+]
+
+# Ported from scripts/realmodel/smoke_sampler_features.py (min_tokens) and the sampler smoke (deleted): sampled output at temperature 0.8
+# with top_p answers, streamed and plain; min_tokens forces at least that many completion tokens.
+[cell.sampled_top_p_contract]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "nightly", "bringup"]
+est_s = 25
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0.8, top_p = 0.9, max_tokens = 48, enable_thinking = false, messages = [{role = "user", content = "Write one sentence about the sea."}]}, expect = [{status = 200}, {json = "choices.0.message.content", type = "str", nonempty = true}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0.8, top_p = 0.9, max_tokens = 48, stream = true, enable_thinking = false, messages = [{role = "user", content = "Write one sentence about the sea."}]}, stream = true, expect = [{status = 200}, {json = "done", eq = true}, {json = "events", len_gte = 3}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, min_tokens = 20, max_tokens = 40, enable_thinking = false, messages = [{role = "user", content = "Name one planet in our solar system."}]}, expect = [{status = 200}, {json = "usage.completion_tokens", gte = 20}]},
+]
+
+# Ported from scripts/realmodel/smoke_prompt_logprobs.py: Yunshu's prompt_logprobs on /v1/completions. The first prompt token has
+# no logprob (null); a later one carries its top_logprobs (3 requested).
+[cell.prompt_logprobs_echo]
+covers = ["route:POST /v1/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "nightly", "bringup"]
+est_s = 15
+step = [
+  {method = "POST", path = "/v1/completions", json = {model = "${model}", prompt = "The capital of France is Paris.", max_tokens = 1, temperature = 0, prompt_logprobs = 3}, expect = [{status = 200}, {json = "prompt_logprobs.0", type = "null"}, {json = "prompt_logprobs.1.top_logprobs", len_eq = 3}]},
+]

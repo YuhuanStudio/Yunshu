@@ -76,7 +76,7 @@ TECHNIQUES = [
         "GATED",
         "cache-tier matrix (all models)",
         ["Qwen2.5-3B", "Qwen3.5", "gemma-4", "GLM-OCR"],
-        "bench_all sweeps the tier×model matrix.",
+        "bench_4tier sweeps the tier×model matrix.",
     ),
     (
         "KV-prefix cache WARM (4-bit)",

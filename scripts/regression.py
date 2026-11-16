@@ -578,14 +578,6 @@ def _sections():
             _p_passfail_skip,
         ),
         (
-            "cache-tier matrix (all models)",
-            "standard",
-            False,
-            [PY, "scripts/bench/bench_all.py"],
-            {},
-            _p_table,
-        ),
-        (
             "realistic cache rate",
             "standard",
             False,
@@ -609,14 +601,6 @@ def _sections():
         # measure. This in-process bench is the OTHER half: EVERY framework measured
         # internally too, so the report computes each one's internal-vs-external parity
         # (gateway efficiency → surfaces middle-layer bugs per framework).
-        (
-            "framework internal (in-process; internal-vs-external parity input)",
-            "full",
-            False,
-            [PY, "scripts/bench/bench_frameworks.py"],
-            {},
-            _p_table,
-        ),
         # PRIMARY framework comparison: each framework's REAL OpenAI HTTP server, one
         # at a time, GPU cooled to a matched thermal state between them. This is the
         # fair production comparison; feeds the serve/ + gpu_tflops trend. Multiple

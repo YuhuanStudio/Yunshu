@@ -1,7 +1,7 @@
 """Throughput Benchmark: 4-framework speed comparison (GPU utilization test).
 
 Measures tok/s with 128-token generation, GPU should be fully utilized.
-This tests ENGINE throughput, not correctness (use bench_mmlu.py for that).
+This tests ENGINE throughput, not correctness (use bench_unified.py for that).
 
 Usage:
     PYTHONPATH=. uv run python scripts/bench_throughput.py

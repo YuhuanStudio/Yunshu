@@ -19,7 +19,7 @@ MODELS = [
     "./models/gemma-4-e4b-it-bf16",
     "./models/GLM-OCR-bf16",
     # Qwen3-Omni-30B intentionally omitted from the concurrency sweep: the 30B MoE
-    # GPU-hangs under N=32 concurrent load on M3 Max. Its tier data is in bench_all.
+    # GPU-hangs under N=32 concurrent load on M3 Max. Its tier data is in bench_4tier.
 ]
 
 

@@ -1,6 +1,6 @@
 """Comprehensive per-model sweep — the dimensions the simple matrix lacked:
 PROMPT LENGTH and CACHE-HIT-RATIO (plus TTFT / prefill tok/s / pure-decode tok/s).
-Concurrency × framework lives in bench_matrix.py; cache TIERS in bench_4tier.py.
+Cache TIERS live in bench_4tier.py.
 
 In-process, Yunshu production fast path (default serving), engine-agnostic
 (VLMEngine for LLM, VLMEngine for VLM — same routing as bench_4tier).
