@@ -440,6 +440,7 @@ class LayerArena:
         mx.eval(list(self.arrays.values()))
         self.hits = self.misses = self.evictions = 0
         self.bytes_read = 0
+        self.recorder: Any = None  # optional callable(layer, host picks [rows, k]): routing traces for offline replay
         self.map = mx.zeros((self.num_experts,), dtype=mx.int32)  # expert -> slot on the device (valid for resident experts)
         self.warm = False
         self.t = {"sync": 0.0, "read": 0.0, "write": 0.0, "remap": 0.0, "dispatch": 0.0, "build": 0.0, "calls": 0, "miss_calls": 0}
@@ -502,6 +503,8 @@ class LayerArena:
             return
         mx.eval(picks)
         host = np.asarray(picks)
+        if self.recorder is not None:
+            self.recorder(self.layer, host)
         lo, cur = 0, set()
         for r in range(host.shape[0]):
             row = {int(e) for e in host[r]}
@@ -560,7 +563,10 @@ class StreamedSwitch:
             return self.inner(x, mx.take(self.arena.map, indices).astype(indices.dtype))
         t0 = time.perf_counter()
         mx.eval(indices)
-        distinct = [int(e) for e in np.unique(np.asarray(indices))]
+        host = np.asarray(indices)
+        if self.arena.recorder is not None:
+            self.arena.recorder(self.arena.layer, host.reshape(-1, host.shape[-1]))
+        distinct = [int(e) for e in np.unique(host)]
         tm["sync"] += time.perf_counter() - t0
         tm["calls"] += 1
         if len(distinct) <= self.arena.slots:

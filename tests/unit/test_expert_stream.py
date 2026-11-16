@@ -303,3 +303,16 @@ def test_pack_is_a_sibling_directory_found_automatically(tmp_path):
     files = es.ExpertFiles(model)
     assert 0 in files.packed
     files.close()
+
+
+def test_recorder_sees_the_host_picks_of_every_call(tmp_path):
+    """The optional ``recorder`` of an arena gets each layer call's expert ids: what the offline replay is fed."""
+    streamed = _build_streamed(tmp_path)
+    _build(tmp_path)
+    arena = es.attach(Model(streamed), tmp_path, 8)[0]
+    seen = []
+    arena.recorder = lambda layer, host: seen.append((layer, host.shape))
+    sw = es.StreamedSwitch(streamed, arena)
+    x = mx.random.normal((1, 1, D)).astype(mx.bfloat16)
+    sw(x, _routes(1, 3)[None])
+    assert seen == [(0, (1, K))]
