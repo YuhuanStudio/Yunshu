@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from types import ModuleType
 
 from .. import qwen4_family
-from .manifest import Feature, Traits
+from .manifest import Feature, LoadHooks, Traits
 
 
 @dataclass(frozen=True)
@@ -130,3 +130,20 @@ def collect(func_name: str) -> list:
         if f is not None:
             out.extend(f())
     return out
+
+
+def load_hooks(config: dict | None) -> LoadHooks:
+    """A fresh ``LoadHooks`` for a checkpoint config: the ``LOAD_HOOKS`` of the arch serving its (or its text
+    sub-config's) ``model_type``; the no-op defaults when none declares any."""
+    cfg = config or {}
+    text = cfg.get("text_config")
+    types = [
+        cfg.get("model_type"),
+        text.get("model_type") if isinstance(text, dict) else None,
+    ]
+    for mt in types:
+        name = resolve(mt if isinstance(mt, str) else None)
+        factory = getattr(load(name), "LOAD_HOOKS", None) if name else None
+        if factory is not None:
+            return factory()
+    return LoadHooks()
