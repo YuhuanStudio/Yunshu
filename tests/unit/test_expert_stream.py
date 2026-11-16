@@ -238,9 +238,42 @@ def test_slim_keeps_every_expert_in_the_pack_only(tmp_path):
     assert before > full
 
 
-def test_estream_setting_is_off_by_default_and_changes_nothing_when_off():
-    """YUNSHU_ESTREAM_RESIDENT unset: no streaming and admission adds nothing to the weight bytes."""
+def test_estream_setting_is_automatic_by_default_and_changes_nothing_when_off():
+    """YUNSHU_ESTREAM_RESIDENT unset is automatic (-1): it streams only when the weights do not fit; off adds nothing."""
     from yunshu_engine import settings
 
-    assert float(settings.get("YUNSHU_ESTREAM_RESIDENT")) == 0.0
+    assert float(settings.get("YUNSHU_ESTREAM_RESIDENT")) == -1.0
     assert es.weights_delta("/nonexistent", 0.0) == 0 and es.weights_delta("/nonexistent", 1.0) == 0
+
+
+def test_auto_resident_streams_only_when_weights_plus_context_do_not_fit(tmp_path):
+    _build(tmp_path)
+    f = es.ExpertFiles(tmp_path)
+    experts = E * f.expert_bytes(0)
+    f.close()
+    gib = 1 << 30
+    fixed = 3 * gib  # non-expert weights the shards hold besides the experts
+    weights = experts + fixed
+    # fits: nothing streams
+    assert es.auto_resident(tmp_path, weights, weights + 10 * gib, 0, 0, 0, working=gib) == 0.0
+    # the KV of the context takes the room: stream the share that fits
+    kv = 1000  # bytes per token
+    total = fixed + experts // 2 + 2 * gib  # room for about half of the experts after working set and context KV
+    r = es.auto_resident(tmp_path, weights, total, 0, kv, 2 * gib // kv, working=0)
+    assert 0.4 <= r <= 0.5
+    # nothing fits even with the floor: the floor comes back and the admission check refuses with the numbers
+    assert es.auto_resident(tmp_path, weights, fixed, 0, 0, 0, working=0) == es.MIN_RESIDENT
+    # a checkpoint without stackable experts is left alone
+    assert es.auto_resident(tmp_path / "missing", 10 * gib, gib, 0, 0, 0) == 0.0
+
+
+def test_pack_is_a_sibling_directory_found_automatically(tmp_path):
+    model = tmp_path / "model"
+    model.mkdir()
+    _build(model)
+    es.pack(model)
+    assert es.pack_dir(model) == tmp_path / "model.estream-pack"
+    assert not (model / es.PACK_DIR).exists()  # the checkpoint's own folder is untouched
+    files = es.ExpertFiles(model)
+    assert 0 in files.packed
+    files.close()

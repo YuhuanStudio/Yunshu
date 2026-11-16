@@ -55,15 +55,6 @@ EVIDENCE = {
         ],
         "gspec identity table (spec on vs off, teacher-forced T=1 vs window) and ms/round on DeepSeek-V4-Flash are the open items: windows are not bitwise T=1 on stock kernels, so request/default stay opt-in.",
     ),
-    "YUNSHU_ESTREAM_RESIDENT": (
-        "expert_stream",
-        "pending",
-        [
-            "tests/unit/test_expert_stream.py (streamed == resident per token, arena LRU, pack, placeholders)",
-            "python/yunshu_engine/expert_stream.py (attach, LayerArena, StreamedSwitch)",
-        ],
-        "Identity at 50% resident on Flash-Next oQ2.5e (1K and 8K greedy tokens) and tok/s, hit rate and bytes read per token at 100/75/50/25% resident are the open items; DeepSeek-V4 and GLM runs decide the default budget rule. Kept off by default.",
-    ),
 }
 
 

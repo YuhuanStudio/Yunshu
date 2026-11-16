@@ -4750,10 +4750,18 @@ expires = 2027-01-31
 [[exclude]]
 id = "setting:YUNSHU_ESTREAM_RESIDENT=*"
 kind = "unit-tested"
-reason = "the default 0 (off, no streaming, admission adds no bytes) and the minimum 0 are the same off value; the named test asserts both the default and that the off path changes nothing"
+reason = "-1 (automatic) resolves to 0 (no streaming, admission adds no bytes) whenever the weights plus the planned context fit; the named tests assert the default and that the off path changes nothing"
 owner = "line-estream-1114"
 expires = 2027-01-31
-tests = ["tests/unit/test_expert_stream.py::test_estream_setting_is_off_by_default_and_changes_nothing_when_off"]
+tests = ["tests/unit/test_expert_stream.py::test_estream_setting_is_automatic_by_default_and_changes_nothing_when_off"]
+
+[[exclude]]
+id = "setting:YUNSHU_ESTREAM_CONTEXT_TOKENS=*"
+kind = "unit-tested"
+reason = "the planning context only feeds the automatic resident share; test_auto_resident_streams_only_when_weights_plus_context_do_not_fit varies it"
+owner = "line-estream-1114"
+expires = 2027-01-31
+tests = ["tests/unit/test_expert_stream.py::test_auto_resident_streams_only_when_weights_plus_context_do_not_fit"]
 
 [[exclude]]
 id = "feature:expert_stream@*"

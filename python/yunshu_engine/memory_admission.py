@@ -242,7 +242,7 @@ def activation_bytes_per_token(config: dict) -> int:
     return int(tc.get("hidden_size") or 0) * 2 * ACT_EXPANSION
 
 
-def weights_bytes_on_disk(model_path: str | Path) -> int:
+def weights_bytes_on_disk(model_path: str | Path, resident: float = 0.0) -> int:
     """Bytes the weights will occupy: the safetensors files, less a Flash-Next PLE table that is read
     from the files instead of loaded (ple_ssd), and the routed experts streamed from disk (expert_stream)."""
     from .ple_ssd import bytes_read_from_files
@@ -251,9 +251,6 @@ def weights_bytes_on_disk(model_path: str | Path) -> int:
         on_disk = sum(p.stat().st_size for p in Path(model_path).glob("*.safetensors"))
     except OSError:
         return 0
-    from . import settings
-
-    resident = float(settings.get("YUNSHU_ESTREAM_RESIDENT"))
     delta = 0
     if 0.0 < resident < 1.0:
         from .expert_stream import weights_delta

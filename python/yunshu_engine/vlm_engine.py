@@ -687,6 +687,8 @@ class VLMEngine:
             _audio_preprocess,
         )
 
+    _estream_resident = 0.0  # resident share of routed experts for this load (0: all resident), set by load()
+
     def load(self) -> None:
         """Load the model, tokenizer and processor with mlx_vlm.
 
@@ -705,6 +707,7 @@ class VLMEngine:
             model_path = Path(_download(self._model_path))
 
         self._config = load_config(model_path)
+        self._estream_resident = self._resolve_estream_resident(model_path)
         self._preflight_memory(model_path)
 
         thinker_cfg = self._config.get("thinker_config", {})
@@ -921,7 +924,7 @@ class VLMEngine:
             lambda w: _prepare_vlm_weights(model, model_class, model_config, w),
         )
 
-        resident = float(settings.get("YUNSHU_ESTREAM_RESIDENT"))
+        resident = self._estream_resident
         if resident > 0:
             # a checkpoint copy without its routed experts (expert_stream.slim): lazy zero tensors of their stored
             # shapes stand in, so the quantization predicate below and load_weights see them; attach replaces them
@@ -2443,6 +2446,39 @@ class VLMEngine:
             )
         return gate
 
+    def _resolve_estream_resident(self, model_path: Path) -> float:
+        """The resident share of routed experts for this load: the setting when it is 0 (never) or a share;
+        automatic (-1): 0 unless the weights plus the KV of YUNSHU_ESTREAM_CONTEXT_TOKENS exceed the budget."""
+        value = float(settings.get("YUNSHU_ESTREAM_RESIDENT"))
+        if value >= 0:
+            return min(value, 1.0)
+        if not settings.get("YUNSHU_MEMORY_ADMISSION"):
+            return 0.0
+        from .expert_stream import auto_resident
+        from .memory_admission import (
+            GIB,
+            MIN_CONTEXT_TOKENS,
+            default_reserve_bytes,
+            kv_bytes_per_token,
+            weights_bytes_on_disk,
+        )
+
+        total = self._memory_total_bytes()
+        reserve = settings.get("YUNSHU_MEMORY_RESERVE_GB")
+        reserve_bytes = int(float(reserve) * GIB) if reserve is not None else default_reserve_bytes(total)
+        context = int(settings.get("YUNSHU_ESTREAM_CONTEXT_TOKENS")) or MIN_CONTEXT_TOKENS
+        weights = weights_bytes_on_disk(model_path)
+        share = auto_resident(
+            model_path, weights, total, reserve_bytes, kv_bytes_per_token(getattr(self, "_config", {}) or {}), context
+        )
+        if share > 0:
+            logger.warning(
+                "Expert streaming (automatic): weights %.1f GiB plus the KV of %d tokens do not fit %.1f GiB; "
+                "keeping %.0f%% of each layer's experts resident",
+                weights / GIB, context, total / GIB, 100 * share,
+            )
+        return share
+
     def _preflight_memory(self, model_path: Path) -> None:
         """Refuse a load that cannot fit before touching the weights: a model whose weights
         leave no room for the OS reserve and a minimum KV only ends in swap."""
@@ -2450,7 +2486,9 @@ class VLMEngine:
             return
         from .memory_admission import weights_bytes_on_disk
 
-        plan = self._memory_plan(weights_bytes_on_disk(model_path), 0.0, model_path)
+        plan = self._memory_plan(
+            weights_bytes_on_disk(model_path, self._estream_resident), 0.0, model_path
+        )
         if plan.error:
             raise MemoryError(f"Cannot load {model_path.name}: {plan.error}")
         for note in plan.notes:

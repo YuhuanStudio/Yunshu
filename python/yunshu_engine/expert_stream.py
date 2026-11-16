@@ -39,6 +39,20 @@ _DTYPES = {
     "I32": mx.int32,
 }
 PACK_DIR = "estream-pack"
+MIN_RESIDENT = 0.10  # smallest resident share the automatic choice picks
+
+
+def pack_dir(model_dir: str | Path, create: bool = False) -> Path | None:
+    """The contiguous-expert copy of a checkpoint: a sibling directory ``<model>.estream-pack`` (never inside the
+    model's own folder), or, for packs written earlier, ``<model>/estream-pack``. None when there is none."""
+    d = Path(model_dir)
+    side = d.with_name(d.name + ".estream-pack")
+    inner = d / PACK_DIR
+    if side.is_dir():
+        return side
+    if inner.is_dir():
+        return inner
+    return side if create else None
 F_NOCACHE = 48  # macOS fcntl: do not keep the pages read in the buffer cache
 
 
@@ -90,8 +104,9 @@ class ExpertFiles:
             raise StreamError(f"no routed-expert tensors (switch_mlp.*) in {self.dir}")
 
     def _load_pack(self) -> None:
-        man = self.dir / PACK_DIR / "manifest.json"
-        if not man.exists():
+        pdir = pack_dir(self.dir)
+        man = None if pdir is None else pdir / "manifest.json"
+        if man is None or not man.exists():
             return
         info = json.loads(man.read_text())
         self.slim = bool(info.get("slim"))
@@ -104,12 +119,12 @@ class ExpertFiles:
                 self.num_experts[lid] = int(lay["experts"])
                 self.layers[lid] = {
                     tuple(k.split("/")): Slice(
-                        str(self.dir / PACK_DIR / ent["file"]), 0, int(v["nbytes"]), tuple(v["shape"]), _DTYPES[v["dtype"]]
+                        str(pdir / ent["file"]), 0, int(v["nbytes"]), tuple(v["shape"]), _DTYPES[v["dtype"]]
                     )
                     for k, v in lay["keys"].items()
                 }
             offs = {tuple(k.split("/")): v for k, v in ent["offsets"].items()}
-            path = str(self.dir / PACK_DIR / ent["file"])
+            path = str(pdir / ent["file"])
             if os.path.getsize(path) != ent["record"] * self.num_experts[lid]:
                 raise StreamError(f"{path}: size does not match the manifest (re-run the pack step)")
             if set(offs) != set(self.layers[lid]):
@@ -262,7 +277,7 @@ def slim(model_dir: str | Path, check: int = 4) -> dict:
         if any(not np.array_equal(a[k], b[k]) for k in a):
             files.close()
             raise StreamError(f"layer {lid}: pack differs from the shards; not slimming")
-    man = d / PACK_DIR / "manifest.json"
+    man = pack_dir(d) / "manifest.json"  # type: ignore[operator]
     info = json.loads(man.read_text())
     for lid, ent in info["layers"].items():  # a pack written before layouts were recorded gets its layout now
         if "layout" not in ent and int(lid) in files.in_shards:
@@ -347,11 +362,34 @@ def streamed_bytes(model_dir: str | Path, resident: float) -> int:
         files.close()
 
 
+def auto_resident(
+    model_dir: str | Path, weights_bytes: int, total: int, reserve: int, kv_per_token: int, context_tokens: int,
+    working: int = 1 << 30,
+) -> float:
+    """0.0 when the weights plus the KV of ``context_tokens`` fit the memory budget (no streaming); otherwise the
+    largest share of each layer's routed experts that does (never below MIN_RESIDENT: below it the caller's
+    admission check refuses with the real numbers). 0.0 as well when the checkpoint has no stackable experts."""
+    budget = total - reserve - kv_per_token * context_tokens - working
+    if weights_bytes <= budget:
+        return 0.0
+    try:
+        files = ExpertFiles(model_dir, threads=1)
+    except StreamError:
+        return 0.0
+    try:
+        experts = sum(e * files.expert_bytes(lid) for lid, e in files.num_experts.items())
+        fixed = weights_bytes - (experts if files.in_shards else 0)
+        share = (budget - fixed) / experts if experts else 0.0
+    finally:
+        files.close()
+    return min(0.95, max(MIN_RESIDENT, int(share * 100) / 100))
+
+
 def pack(model_dir: str | Path, workers: int = 8) -> dict:
     """Offline, lossless: rewrite each layer's stacked expert tensors as one contiguous record per expert
     (``<model>/estream-pack/layer_N.bin`` + ``manifest.json``), so a miss is one read per expert instead of nine."""
     files = ExpertFiles(model_dir, nocache=False)
-    out = Path(model_dir) / PACK_DIR
+    out = pack_dir(model_dir, create=True)
     out.mkdir(exist_ok=True)
     layers: dict[str, Any] = {}
     for lid in sorted(files.layers):
