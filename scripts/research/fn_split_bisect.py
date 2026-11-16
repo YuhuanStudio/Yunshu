@@ -4,7 +4,7 @@ rows k..N, then the final caches. Reports max |difference| and bit equality per 
 the layer kind (the sub-module list is the decoder layer's: ple, attn hyper connection, linear_attn / self_attn, mlp hyper
 connection, mlp).
 
-    python scripts/research/fn_split_bisect.py [--device cpu|gpu] [--n 48] [--splits 8,13,21,42]
+    python scripts/research/fn_split_bisect.py [--device cpu|gpu] [--n 80] [--chunk 8] [--cuts 5,8,13,42,64]
 
 Needs no checkpoint (the tiny fixture of tests/unit/test_round_driver_flashnext.py). The CPU run goes to the helper Mac
 through scripts/dev/m3run; --device gpu runs the Metal kernels and goes through gpuq on the M5.
@@ -82,46 +82,82 @@ def state_arrays(cache):
     return out
 
 
+def schedule(driver, n, ckpts):
+    """The span ends the round driver's own scheduler cuts a prompt of n tokens into with these checkpoints."""
+    from types import SimpleNamespace
+
+    row = SimpleNamespace(req=SimpleNamespace(ids=list(range(n))), ckpts=list(ckpts))
+    ends, at = [], 0
+    while at < n:
+        at = driver.layer.span_end(row, at, 10**6, atom=driver.atom)
+        ends.append(at)
+    return ends
+
+
+def whole(out, name):
+    """Every span's rows of one module, joined over the sequence axis."""
+    return mx.concatenate(
+        [rows(o, 0, e - s) for s, e, log in out for n, o in log if n == name], axis=0
+    )
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--device", choices=("cpu", "gpu"), default="cpu")
-    ap.add_argument("--n", type=int, default=48)
-    ap.add_argument("--splits", default="4,8,13,21,32")
+    ap.add_argument("--n", type=int, default=80)
+    ap.add_argument(
+        "--chunk",
+        type=int,
+        default=8,
+        help="the driver's atom grid (the tiny fixture uses 8, the engine 2048)",
+    )
+    ap.add_argument(
+        "--cuts",
+        default="5,8,13,16,21,42,64",
+        help="restore / checkpoint points: the continuation after each is scheduled by the driver (a cut off the grid shifts every later span)",
+    )
     a = ap.parse_args()
     mx.set_default_device(mx.cpu if a.device == "cpu" else mx.gpu)
+    from types import SimpleNamespace
+
     from tests.unit.test_round_driver_flashnext import make_tiny
+    from yunshu_engine.round_driver.driver import RoundDriver
 
     lm, _ = make_tiny()
+    driver = RoundDriver(
+        SimpleNamespace(language_model=lm), chunk=a.chunk, plain_verify=True
+    )
     ids = [1 + (5 * i) % 60 for i in range(a.n)]
-    log_one: list = []
-    instrument(lm, log_one)
-    # the reference: one piece
-    cache1, one = prefill(lm, ids, [a.n], log_one)
-    names = [n for n, _ in one[0][2]]
+    log: list = []
+    instrument(lm, log)
+    cold_spans = schedule(driver, a.n, [])
+    cache1, one = prefill(lm, ids, cold_spans, log)
+    print(f"cold spans {cold_spans}", flush=True)
     worst = {}
-    for k in map(int, a.splits.split(",")):
+    for k in map(int, a.cuts.split(",")):
         if not 0 < k < a.n:
             continue
-        cache2, two = prefill(lm, ids, [k, a.n], log_one)
-        print(f"split [0,{k}) + [{k},{a.n}):", flush=True)
+        spans = schedule(driver, a.n, [k])
+        cache2, two = prefill(lm, ids, spans, log)
+        on_grid = k % a.chunk == 0
+        print(
+            f"cut {k} ({'on' if on_grid else 'off'} the grid {a.chunk}): spans {spans}",
+            flush=True,
+        )
         first = None
-        for (n1, o1), (n2, o2) in zip(one[0][2], two[1][2], strict=True):
-            assert n1 == n2
-            d = mx.abs(rows(o1, k, a.n) - rows(o2, 0, a.n - k))
+        for name in [n for n, _ in one[0][2]]:
+            d = mx.abs(whole(one, name) - whole(two, name))
             mx.eval(d)
             m, eq = float(d.max()), bool(mx.all(d == 0))
-            worst[n1] = max(worst.get(n1, 0.0), m)
-            first = first or (None if eq else n1)
+            worst[name] = max(worst.get(name, 0.0), m)
+            first = first or (None if eq else name)
             print(
-                f"  {n1:<28} max|d| {m:.3e}  {'bit-equal' if eq else 'DIFFERS'}",
+                f"  {name:<28} max|d| {m:.3e}  {'bit-equal' if eq else 'DIFFERS'}",
                 flush=True,
             )
-        for (n1, s1), (n2, s2) in zip(
+        for (n1, s1), (_, s2) in zip(
             state_arrays(cache1), state_arrays(cache2), strict=True
         ):
-            if s1.shape != s2.shape:
-                print(f"  {n1:<28} shape {s1.shape} vs {s2.shape}", flush=True)
-                continue
             d = mx.abs(s1.astype(mx.float32) - s2.astype(mx.float32))
             mx.eval(d)
             worst[n1] = max(worst.get(n1, 0.0), float(d.max()))
