@@ -3182,6 +3182,10 @@ class VLMEngine:
         runner.clear_on_idle = bool(getattr(self, "_mx_large_model", False))
         runner.stop_tokens = set(self._get_eos_ids())
         runner.inflight = lambda: self._active_count
+        if drafter is not None:
+            built = hooks.warm(self._model)
+            if built:
+                logger.info("Family kernel plans built at load: %d", built)
         runner.memory_gate = self._build_memory_gate(
             measure=generic_layer,
             packed_chunk=(
