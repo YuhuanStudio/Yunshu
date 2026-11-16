@@ -1207,6 +1207,16 @@ class VLMEngine:
             await asyncio.sleep(0.1)
         if self.has_active_requests():
             logger.warning("VLM stop(): active requests still pending after 10s wait")
+        arenas = getattr(self, "_estream_arenas", None)
+        if arenas:
+            from . import expert_stream
+
+            try:
+                saved = expert_stream.save_profile(arenas, self._model_path)
+                if saved is not None:
+                    logger.info("expert streaming: routing profile updated: %s", saved)
+            except OSError:
+                logger.warning("expert streaming: routing profile not saved", exc_info=True)
         self._cleanup_temp_files()
         apc = self._apc_backend
         if apc is not None:
