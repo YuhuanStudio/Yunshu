@@ -17,8 +17,9 @@ language-model layers take the one-token arithmetic per row:
   position sees (the T=1 call, mask sliced to the row), so the SDPA kernel plan is the decode one.
 - ``RotatingKVCache`` (a sliding window) whose window reaches past its size: the T rows are written one token
   at a time, exactly as T decodes would (the stock T>1 update re-orders the buffer temporally; one-token decode
-  rotates it, and attention sums the keys in buffer order, so the order is part of the bits). Row i then attends
-  over the buffer as it stood after its own write. A partly accepted window is replayed the same way
+  rotates it, and attention sums the keys in buffer order, so the order is part of the bits). The cache is left as
+  T decodes leave it; the call returns the stock result (so any attention that is not row-aware stays correct) and
+  the SDPA patch gives row i the buffer as it stood after its own write. A partly accepted window is replayed the same way
   (``replay()``), so the cache a window leaves is the cache plain decode would have.
 Outside ``window()`` or on one row nothing changes (decode and prefill keep the stock calls).
 """
@@ -169,6 +170,13 @@ def install() -> bool:
             and self.keys is not None
             and self.offset + s_new > self.max_size
         ):
+            names = ("keys", "values", "offset", "_idx")
+            before = {n: getattr(self, n) for n in names}
+            # what attention that is not row-aware reads: the stock multi-token result (temporal order, T-row mask)
+            k_all, v_all = stock_rotating(self, keys, values)
+            k_all, v_all = mx.array(k_all), mx.array(v_all)
+            for n in names:
+                setattr(self, n, before[n])
             ks, vs = [], []
             for i in range(s_new):
                 k_i, v_i = stock_rotating(self, keys[:, :, i : i + 1], values[:, :, i : i + 1])
@@ -176,8 +184,8 @@ def install() -> bool:
                 ks.append(mx.array(k_i))
                 vs.append(mx.array(v_i))
             if _STATE["depth"]:
-                _STATE["rows"][id(ks[-1])] = (ks, vs)
-            return ks[-1], vs[-1]
+                _STATE["rows"][id(k_all)] = (ks, vs, k_all)  # the cache is left as T decodes leave it
+            return k_all, v_all
         return stock_rotating(self, keys, values)
 
     def qlinear_call(self: Any, x: mx.array) -> mx.array:
@@ -210,9 +218,9 @@ def install() -> bool:
             return stock_sdpa(q, k, v, *args, **kwargs)  # type: ignore[no-any-return]
         mask = kwargs.pop("mask", None)
         rows = _STATE["rows"].get(id(k))
-        if rows is not None and len(rows[0]) == t:
+        if rows is not None and rows[2] is k and len(rows[0]) == t:
             # a wrapped sliding window: row i reads the buffer as one-token decode i left it (the decode mask is none)
-            ks, vs = rows
+            ks, vs, _ = rows
             outs = [stock_sdpa(q[:, :, i : i + 1], ks[i], vs[i], *args, mask=None, **kwargs) for i in range(t)]
             return mx.concatenate(outs, axis=2)
         s = k.shape[2]
