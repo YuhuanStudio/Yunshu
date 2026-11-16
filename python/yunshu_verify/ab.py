@@ -479,6 +479,23 @@ def spec_gate(
     return fail, nums
 
 
+def spec_cell_gate(items: dict[str, dict | None], *, spec_on: bool) -> tuple[list[str], dict]:
+    """The speculation counters of one identity cell over all its items (``items``: item -> its response's counters, None when
+    absent). A candidate that engaged a drafter must have drafted and accepted somewhere in the cell, else base == cand compared plain
+    rows with plain rows; the spec-off arm must have drafted nothing. A response without counters fails closed."""
+    missing = [n for n, c in items.items() if c is None or c.get("missing") or not c.get("responses")]
+    if missing or not items:
+        return [f"no speculation counters in the response (x_yunshu.speculative) of {missing[:4] or 'any item'}, so speculation cannot be shown"], {}
+    drafted = sum(int(c.get("drafted") or 0) for c in items.values())
+    accepted = sum(int(c.get("accepted") or 0) for c in items.values())
+    nums = {"drafted": drafted, "accepted": accepted, "accept_rate": round(accepted / drafted, 3) if drafted else None}
+    if not spec_on:
+        return ([f"spec-off arm drafted {drafted} tokens (must be 0)"] if drafted else []), nums
+    if not drafted or not accepted:
+        return [f"the drafter was engaged but never drafted/accepted in this cell (drafted {drafted}, accepted {accepted}): spec on == spec off compared plain rows"], nums
+    return [], nums
+
+
 def spec_en(spec: dict) -> str:
     """``{arm: {cell: {prompt: numbers}}}`` as one verdict line."""
     return "; ".join(

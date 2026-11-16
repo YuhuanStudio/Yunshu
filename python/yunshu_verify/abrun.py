@@ -1008,6 +1008,12 @@ class Runner(ExtraStages):
                 lambda c: {n: it.get("spec") for n, it in caps[c][1].items()},
                 fail,
             )
+        if not gspec and cm not in (None, "off") and not mode_change:
+            # an engaged drafter must have drafted in the cell: otherwise spec on == spec off compared plain rows
+            for c in cells:
+                f, n = ab.spec_cell_gate({k: it.get("spec") for k, it in caps[c][1].items()}, spec_on=True)
+                nums.setdefault("spec", {}).setdefault("cand", {})[c] = {"all items": n} if n else {}
+                fail += [f"{c}: {x}" for x in f]
         declared = declared_drafter(self.entry, dict(self.env, **self.cand_env))
         if (self.spec_off or mode_change) and cm not in (None, "off"):
             ok, om = self.arm_mode("candoff")
@@ -1020,6 +1026,10 @@ class Runner(ExtraStages):
             else:
                 if om != "off":
                     fail.append(f"the spec-off arm engaged {om!r}, expected 'off'")
+                if not gspec:
+                    for c in cells:
+                        f, _n = ab.spec_cell_gate({n: it.get("spec") for n, it in offs[c].items()}, spec_on=False)
+                        fail += [f"candoff {c}: {x}" for x in f]
                 if gspec:
                     nums.setdefault("spec", {})["candoff"] = self.spec_check(
                         cells,
