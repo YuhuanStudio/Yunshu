@@ -21,11 +21,15 @@ import apc_restart_probe as probe  # noqa: E402
 import prompt_len  # noqa: E402
 
 
+SYSTEM = None  # a system message shared by every request (a head checkpoint of a chosen length)
+
+
 def ask(port, text):
     body = json.dumps(
         {
             "model": "m",
-            "messages": [{"role": "user", "content": text}],
+            "messages": ([{"role": "system", "content": SYSTEM}] if SYSTEM else [])
+            + [{"role": "user", "content": text}],
             "max_tokens": 48,
             "temperature": 0,
             "logprobs": True,
@@ -105,14 +109,44 @@ def dlp(x, y):
     )
 
 
+def system_of(tok, target):
+    """A system message whose rendered turn is exactly ``target`` tokens (the first user turn then starts there)."""
+
+    def rendered(text):
+        n = tok.apply_chat_template(
+            [{"role": "system", "content": text}], tokenize=True
+        )
+        return len(n["input_ids"]) if hasattr(n, "keys") else len(n)
+
+    for words in range(1, target):
+        for extra in range(4):
+            text = " ".join(f"note{i}" for i in range(words)) + " a" * extra
+            n = rendered(text)
+            if n == target:
+                return text
+            if n > target:
+                break
+    raise SystemExit(f"cannot build a system message of exactly {target} tokens")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
     ap.add_argument("--work", required=True)
     ap.add_argument("--port", type=int, default=18994)
     ap.add_argument("--ctx", type=int, default=12000)
+    ap.add_argument(
+        "--head-tokens",
+        type=int,
+        default=0,
+        help="a shared system message whose turn is this many tokens (rounded up to a multiple of 64 by filler words): the head "
+        "checkpoint then sits on the 64 grid (0: no system message, the template's own head)",
+    )
     a = ap.parse_args()
     tok = prompt_len.load_tokenizer(a.model)
+    if a.head_tokens:
+        global SYSTEM
+        SYSTEM = system_of(tok, a.head_tokens)
     pa = "conversation A " + probe.make_prompt(tok, a.ctx)
     pb = "conversation B " + probe.make_prompt(tok, a.ctx)[::-1]
     home, same, plain = (
