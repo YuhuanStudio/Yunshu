@@ -12,12 +12,13 @@ def test_window_matches_single_token_rows():
     from yunshu_engine.kernels import hc_rows
 
     stock = hc.HyperConnection.apply_branch
-    cfg = SimpleNamespace(hc_mult=4, hc_sinkhorn_iters=3, hc_eps=1e-6, rms_norm_eps=1e-6, hidden_size=64)
+    cfg = SimpleNamespace(hc_mult=4, hc_sinkhorn_iters=3, hc_eps=1e-6, rms_norm_eps=1e-6, hidden_size=4096)
     conn = hc.HyperConnection(cfg)
+    conn.eval()
     conn.fn = mx.random.normal(conn.fn.shape) * 0.05
     conn.base = mx.random.normal(conn.base.shape) * 0.1
-    x = mx.random.normal((1, 4, 4, 64)).astype(mx.bfloat16)
-    w = mx.random.normal((64,)).astype(mx.bfloat16)
+    x = mx.random.normal((1, 4, 4, 4096)).astype(mx.bfloat16)
+    w = mx.random.normal((4096,)).astype(mx.bfloat16)
 
     def norm(v):
         return mx.fast.rms_norm(v, None, 1e-6)
