@@ -1501,7 +1501,7 @@ class VLMBatchRunner:
         return True
 
     def _driver_store_decode(self, row: Any) -> bool:
-        from .round_driver import flashnext
+        from .round_driver import flashnext, generic
 
         """Round driver hook: the last row of a driver leaves finished, its K/V still in its own
         caches (the driver's rows never reach ``_finish``). The same deferred store as the
@@ -1559,7 +1559,9 @@ class VLMBatchRunner:
             caches = list(row.cache) + list(
                 row.head_cache
             )  # the packed MTP batch's row
-        self._defer_decode_cache(group, job, caches=caches or list(row.cache))
+        # sliding-window layers store in one ring layout, whether the reply decoded plain or in windows
+        caches = generic.canonical_reply_cache(caches or list(row.cache))
+        self._defer_decode_cache(group, job, caches=caches)
         return self._decode_pending_job() is job
 
     def _decode_pending_job(self):
