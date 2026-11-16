@@ -181,7 +181,7 @@ re-run it for another family before trusting a speed cell there.
 Built: the manifest and its extractors, the coverage guard with the shrink-only baseline, the cell format and its
 lint, the runner (selection by target, tier and trait; fail-closed statuses; budget-drift report), the executors in the
 table above, in-process, helper-Mac and GPU-queue sessions, the model catalog, the migration table, the result store, the
-read-only QA routes and the console's Verification tab with its coverage and trends views. Not built yet: engagement counters, memory ladders, long-context needle
+read-only QA routes and the console's Verification tab with its coverage and trends views. Not built yet: engagement counters, long-context needle
 and paired MMLU-Pro executors, the baseline comparison of speed numbers, the three-arm hooked KLD capture, image / video generation and Realtime cells, the
 receipts view in the console, and the removal of the old tools. Coverage numbers come from `yunshu-verify coverage`;
 this guide does not repeat them.

@@ -152,7 +152,23 @@ the first tokens while the GPU runs it (`_queue_ahead`; the stock loop's `async_
 reading N). The queued forward stays open in the decode set until the next step commits it, a second row
 arrives (`_settle_ahead`) or rows leave (`_drop_ahead`; when none stays, `DecodeSet.drop_open` undoes it where
 the set can). Drafting rows (MTP head, DFlash) still run serially: their next window depends on how many
-drafts the host accepts. `_pipeline_blockers` names what blocked a step.
+drafts the host accepts.
+
+`_pipeline_blockers` names what blocked a step; the names are the keys of `PIPELINE_BLOCKERS` in `driver.py`:
+
+- `dflash`: the driver runs a DFlash batch, whose step depends on the accepted count
+- `head`: the driver runs a draft head (MTP), whose next window depends on the accepted drafts
+- `batch`: a row is not yet in the decode batch, so the queued forward would miss it
+- `ngram`: the n-gram proposer reads the emitted text
+- `force`: a forced token (thinking budget) is chosen on the host
+- `guide`: the grammar mask comes from the host-side guide state after each token
+- `processors`: a logits processor that is not a static token mask reads the emitted context on the host
+- `budget`: the thinking budget counts tokens on the host
+- `sampling`: the sampler's per-token key and state advance on the host
+- `logprobs`: logprob reports are read back per token
+- `penalty`: the penalty's counts are updated on the host after each token
+
+A lone row that is blocked logs its blockers once (`round driver: row not pipelined: ...`).
 
 ## Not yet
 
@@ -169,7 +185,7 @@ cancel and events; the model side differs:
 - a decode step packs the rows' windows (the pending token and at most one draft) into one forward: the fused HC and router /
   expert kernels run once over the pack (at most 16 positions, then the next pack), PLE / GDN / QSA run per row on the row's cache,
   and each row commits through upstream's speculative cache transactions. Each row gets the bits of the same window verified alone,
-  so solo == concurrent and spec on == spec off;
+  so solo == concurrent and spec on == spec off; the MTP head's HC and MoE steps run the same fused kernels over all rows at once;
 - prefill is the model's own forward per span; spans are the absolute 2048 grid plus the row's checkpoints (Flash-Next prefill is not
   split-invariant), so an APC hit runs the spans a cold prompt did. The prompt-tail replay carries the QSA indexer rows and block summaries and the PLE / GDN state with the KV rows;
 - DFlash2 rows (the default when a matching drafter is on disk) keep the Qwen3.5 batch's per-row context rings and batched drafter forward, draft a chain of the drafter's best candidates per round (fair share of a 16-position pack) and verify it through the same packed step with the five-layer feature capture;
@@ -261,8 +277,8 @@ A request with `spec_decode: true` (or `YUNSHU_NGRAM_DEFAULT=1`) on a generic-la
 its own context: after each emit the row's prompt plus emitted tokens propose the continuation of the
 longest earlier match (`YUNSHU_SPEC_PROPOSER` = `ngram` or `suffix`; the proposers are the text engine's,
 unchanged), the driver feeds `[pending, *drafts]` as one upstream window and keeps the prefix whose
-top-1 equals the draft (`round_driver/ngram.py`). Rejected positions are cut with `cache.trim`; a row
-that keeps missing backs off for up to 8 steps.
+top-1 equals the draft (`round_driver/ngram.py`). Rejected positions are cut by `cache.trim` or a cache
+transaction (below); a row that keeps missing backs off for up to 8 steps.
 
 Guarantee (the old text path's): every kept token is the model's own top-1 over that T>1 window. It is
 not bitwise equal to one-token decode on stock kernels, which is why it is a documented opt-in and its
@@ -279,12 +295,12 @@ there and a `spec_decode` request changes nothing.
 `yv ab --base BASE --cand CAND --suite ngram --model <generic model>` runs spec off against on on the
 candidate tree (repetitive 1.5K and 32K-token prompts, one prose prompt), requiring engagement on the
 repetitive cases and reporting decode tok/s and whether the text was exactly equal; `--suite ngram-plain`
-requires the drafter to stay off and the two arms identical (packed layers, rotating caches).
+requires the drafter to stay off and the two arms identical (packed layers).
 
 ## Draft LM and Gemma-4 assistant on the generic layer
 
 Two model drafters plug in where the n-gram drafter does (`round_driver/draftlm.py`; same window, same
-verify, same lone-row / trimmable-cache / greedy scope, same APC namespace and back-off):
+verify, same lone-row / rollback-capable cache / greedy scope, same APC namespace and back-off):
 
 - `YUNSHU_DRAFT_MODEL=<mlx-lm checkpoint>`: a separate draft LM (same vocabulary as the target) drafts up to
   5 tokens greedily from its own per-row KV cache.
@@ -293,8 +309,8 @@ verify, same lone-row / trimmable-cache / greedy scope, same APC namespace and b
   hidden state for a lone row that asks for it).
 
 Both are used for requests with `spec_decode: true`; the assistant wins over a draft LM when both are set,
-and either wins over n-gram. Gemma-4's sliding-window cache rotates: once the context nears the window
-(512) a window can no longer be trimmed and the row decodes plain (the old text route stopped there too).
+and either wins over n-gram. Gemma-4's sliding-window cache rotates; a rotating cache rolls back by a cache transaction (`generic.rolls_back`,
+see the n-gram section), so a row keeps drafting once its context passes the window (512).
 Sampled (temperature > 0) rows decode plain on this layer.
 
 ## Checkpoint draft head on the generic layer (DeepSeek-V4-Flash DSpark)

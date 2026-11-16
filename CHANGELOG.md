@@ -91,8 +91,6 @@ patch release collects them.
   `trim` cannot cut (DeepSeek-V4 sliding window plus compressed KV, GLM-5.3 recurrent and pooled state)
   can draft; the DeepSeek-V4-Flash checkpoint's own DSpark head loads with `YUNSHU_GENERIC_HEAD`
   (experimental, off by default) and concurrent rows draft side by side.
-- A lone pipelined row on the generic layer queues its next step by the token alone, so the next step's KV
-  write stays in place instead of copying the whole cache (Qwen2.5-3B, 8K: 159 → 182 tok/s, growing with context).
 - Qwen3.5 MoE checkpoints with an MTP head (`qwen3_5_moe`) load it and draft with it on the round driver; draft off is unchanged (identity and KLD equal to the previous release).
 - `yunshu prepare <model>`: one-time repack of Flash-Next's PLE table for faster cold starts (cold TTFT -22..-26% at 1K, -5..-9% at 8K, lossless). It checks free disk first, shows progress and an ETA, skips a finished pack, rebuilds a partial one and `--remove` undoes it. `YUNSHU_PLE_STORAGE` now defaults to `auto`: the prepared copy is used when it matches the checkpoint, `ssd` otherwise (`ssd` forces the repack off); the load log names the storage and why and hints at `yunshu prepare` once. The console's model page has a "Prepare (faster cold start)" action with a prepared badge, progress, cancel and remove (`GET|POST|DELETE /v1/yunshu/models/{id}/prepare`).
 - `/v1/yunshu/status` and `/v1/yunshu/requests/recent` report `dropped`: finished-request rows pushed out of the full 512-row console ring (the oldest row goes first).
@@ -105,7 +103,8 @@ patch release collects them.
 
 - Plain decode rows (no drafter, grammar, processors, penalties, logprobs or sampling) queue the next step
   before reading the current one on every model layer and for any number of rows; this replaces the
-  generic-only single-row pipelined path with one step function. Output is unchanged.
+  generic-only single-row pipelined path with one step function. Output is unchanged. Qwen2.5-3B, 8K plain decode:
+  159 → 182 tok/s.
 - Text-only models use the round driver's dense or generic layer for every request, including single-row decode and the
   prefix cache (APC); the `path_matrix` text column is removed.
 - A prompt too long for the memory budget answers the spec's context overflow: OpenAI routes 400 `context_length_exceeded`, Anthropic 400 `prompt is too long: N tokens > M maximum`, with `error.yunshu` carrying `reason: memory_limit` and `fits_tokens`. Agent clients auto-compact on it. Other memory refusals keep 507.
@@ -114,6 +113,8 @@ patch release collects them.
 - Prompt-length checks on `/v1/chat/completions`, `/v1/messages` and `/v1/responses` count tokens on a worker thread with a per-text memo, so a long prompt (or a multi-turn history) no longer stalls other streams on the event loop. Status codes and counts are unchanged.
 - Generic-layer models decode each concurrent row with its own call, so concurrent output equals solo output; the lockstep batched path is removed.
 - Release process: the release gate runs its stages fail-fast, its long stage checks 32K–128K identity and prefix-cache reuse, and GPU checks that passed are reused when only docs or tests change.
+- Release verification: a `memory_ladder` cell runs a 1K–64K context ladder in one model session (each rung must answer or return the engine's memory refusal; the admission estimate may fall short of the measured peak by at most 5% and 0.5 GiB; after idle, retained memory must have a census owner). The old `verify_*`, bench and regression checks now run as cells.
+- Developer scripts: 221 one-off research probes, concluded experiments, superseded bench and regression scripts and `scripts/dev_setup.sh` are removed; none had a live reference (`just setup` replaces `dev_setup.sh`).
 - Removed `YUNSHU_GENERIC_LANE` (experimental, default off): its A/B lost on Gemma 4 E2B (decode -27..-33%, follow-up decode -35..-42%, cold TTFT +2..+16% at 1K/8K), so the generic-layer lane conversion and its NAX enable are deleted. Generic-layer models keep their stock projections.
 - Memory: a reply is not kept as a decode-tail cache when the client sent the history back without its reasoning (that next prompt can never reach it). W10 128K thinking trace, content-only client: APC steady footprint 23.5 → 12.4 GiB, peak 23.5 → 14.3 GiB; turn-2 hit unchanged (131072), turn-2 time 4.6 → 4.2 s. Clients that send reasoning back keep the store and hit it.
 

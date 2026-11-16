@@ -12,7 +12,7 @@ are in [Benchmarks](../BENCHMARKS.md) and [PERF_TREND](../reports/PERF_TREND.md)
 | Model | Path | Speculation | Prefix cache |
 |---|---|---|---|
 | Qwen3.5 / 3.6 / 3.8 family (mlx-vlm) | Round driver, packed Qwen3.5 layer | DFlash2, MTP, prompt-copy (not on Flash-Next) | exact hybrid checkpoints (APC) |
-| Other mlx-vlm models | round driver, generic layer | none | APC where the cache layout allows it (including checkpoint-specific exact-window support; see model support) |
+| Other mlx-vlm models | round driver, generic layer | opt-in only (`spec_decode`: n-gram / suffix, draft LM, Gemma 4 assistant, DeepSeek-V4 DSpark head) | APC where the cache layout allows it (including checkpoint-specific exact-window support; see model support) |
 | Text-only mlx-lm models | round driver, dense or generic layer | n-gram / suffix, Gemma 4 assistant, external draft (`YUNSHU_DRAFT_MODEL`) | APC (exact hybrid checkpoints) |
 
 `/v1/models` reports what the loaded model supports.
@@ -29,9 +29,14 @@ are in [Benchmarks](../BENCHMARKS.md) and [PERF_TREND](../reports/PERF_TREND.md)
 - **Batch-invariant kernels** make verification arithmetic identical to ordinary decode, so greedy
   output with speculation on is token-identical to speculation off.
 - Override with `YUNSHU_VLM_DRAFT=mtp|off|<drafter path>`.
-- Text models: `YUNSHU_NGRAM_DEFAULT=1` enables lossless n-gram speculation on greedy requests
+- Text models: `YUNSHU_NGRAM_DEFAULT=1` enables n-gram speculation on greedy requests
   (`YUNSHU_SPEC_PROPOSER` = `ngram` or `suffix`); a request can also ask for it with `spec_decode`.
   Gemma 4 text models can use an assistant drafter directory via `YUNSHU_GEMMA4_ASSISTANT`.
+- Generic-layer models (every other mlx-vlm family, and text models on the generic layer) draft only for requests
+  with `spec_decode`, with the same drafters. Their verify window is one upstream T>1 forward, so a kept token is the
+  model's top-1 over that window and is not bitwise equal to one-token decode on stock kernels (see
+  [Round driver](ROUND_DRIVER.md)). DeepSeek-V4 and GLM-5.3 caches roll back by transaction, so they draft too.
+  DeepSeek-V4-Flash's own DSpark head is experimental and off by default (`YUNSHU_GENERIC_HEAD`).
 - Experimental: `YUNSHU_QWEN4_LANE`
   (Flash-Next dense projections as the row-invariant lane matmul: extra verify rows stop multiplying dense traffic).
   Experimental flags may be removed after measurement.
