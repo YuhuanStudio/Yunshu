@@ -795,14 +795,15 @@ legacy = "route_checks.agent-shell-search"
 cells = ["agent_local_shell_tool_search"]
 note = "local_shell call shape and COBALT follow-up, client tool_search call and the loaded compat_read call (call item taken at output 0)"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.asr_served"
-cells = ["asr_spoken_words", "asr_spoken_chinese", "media_asr_garbage_audio_refused"]
-gap = "SDK transcription, verbose_json duration and text/srt/vtt formats need a valid spoken WAV as a multipart file (http_case files carry UTF-8 text only; the modality asr mode builds its own audio and checks the json format only)"
+cells = ["asr_spoken_words", "asr_spoken_chinese", "media_asr_garbage_audio_refused", "transcription_spoken_formats"]
+note = "the spoken WAV is a macOS `say` clip (gen.kind speech) sent through json, verbose_json (duration), text, srt and vtt; the old check's openai-SDK call hits the same route and is not repeated"
 
-[[later]]
+[[map]]
 legacy = "route_checks.asr_translations_error"
-reason = "needs a spoken WAV as a multipart file for /v1/audio/translations (200 on Whisper, documented 501 elsewhere); http_case files are text only and the modality asr mode has no translation option"
+cells = ["translation_spoken_wav"]
+note = "a spoken WAV to /v1/audio/translations: 200 with text on a Whisper model, the documented 501 error shape elsewhere"
 
 [[later]]
 legacy = "route_checks.classify_head_served"
