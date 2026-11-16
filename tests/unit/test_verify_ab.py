@@ -911,7 +911,8 @@ def test_a_named_spec_gap_makes_the_spec_stages_inconclusive_not_failed(tmp_path
         st = stage(v, name)
         assert st["status"] == "INCONCLUSIVE" and "GS-DENSE" in " ".join(st["reasons"]), st
     assert code == 3
-    code, v, _, _ = spec_run(tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}})
+    (tmp_path / "engaged").mkdir()  # a fresh results dir: the same label would resume the first run
+    code, v, _, _ = spec_run(tmp_path / "engaged", repo, monkeypatch, {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}})
     assert code == 0 and stage(v, "gspec_identity")["status"] == "PASS"
 
 
