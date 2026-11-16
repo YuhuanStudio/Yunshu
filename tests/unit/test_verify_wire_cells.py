@@ -29,6 +29,10 @@ MODEL_ONLY = {
     "tool_call_parse",
     "apc_hit_equals_cold",
     "solo_equals_concurrent",
+    # the scripted engine cannot emit a tool call, a seed-dependent text or a guided choice: judged by a model session
+    "anthropic_tool_use_wire",
+    "seed_differs",
+    "grammar_choice_regex",
     # timing and golden comparisons need a real stream and a model's scores (executors: test_verify_speed_golden.py)
     "forced_tool_uncompilable",  # needs the grammar compiler of a real text engine
     "ollama_native_routes",  # the scripted engine has no embeddings route behind /api/embed

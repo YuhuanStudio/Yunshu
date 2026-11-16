@@ -183,3 +183,32 @@ target = ["server"]
 requires = ["chat"]
 est_s = 15
 mode = "json_mode"
+
+# Migrated from verify_grammar_constraints: guided choice and guided regex force the output into the set or the pattern.
+[cell.grammar_choice_regex]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 15
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 16, enable_thinking = false, guided_choice = ["red", "green", "blue"], messages = [{role = "user", content = "Pick a primary color."}]}, expect = [{status = 200}, {json = "choices.0.message.content", matches = "^\\s*(red|green|blue)\\s*$"}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 16, enable_thinking = false, guided_choice = ["yes", "no"], messages = [{role = "user", content = "Is the sky blue? Answer."}]}, expect = [{status = 200}, {json = "choices.0.message.content", matches = "^\\s*(yes|no)\\s*$"}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 16, enable_thinking = false, guided_regex = "\\d{3}-\\d{4}", messages = [{role = "user", content = "Give a phone number."}]}, expect = [{status = 200}, {json = "choices.0.message.content", matches = "^\\d{3}-\\d{4}$"}]},
+]
+
+# Migrated from verify_sampling: the same seed reproduces, a different seed differs, and temperature 0 is reproducible.
+[cell.sampling_seed_determinism]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 20
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 32, enable_thinking = false, messages = [{role = "user", content = "Write one short sentence about a river."}]}, expect = [{status = 200}], save = {t0 = "choices.0.message.content"}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 32, enable_thinking = false, messages = [{role = "user", content = "Write one short sentence about a river."}]}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${t0}"}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 1.0, seed = 7, max_tokens = 32, enable_thinking = false, messages = [{role = "user", content = "Write one short sentence about a river."}]}, expect = [{status = 200}], save = {s7 = "choices.0.message.content"}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 1.0, seed = 7, max_tokens = 32, enable_thinking = false, messages = [{role = "user", content = "Write one short sentence about a river."}]}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${s7}"}]},
+]

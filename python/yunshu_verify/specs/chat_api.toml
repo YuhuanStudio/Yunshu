@@ -236,3 +236,44 @@ step = [
   {method = "POST", path = "/v1/audio/transcriptions", data = {model = "${model}"}, files = {file = {filename = "a.wav", content = "RIFF0000WAVEfmt ", type = "audio/wav"}}, timeout = 120, expect = [{status = [400, 404, 422, 501]}, {json = "error.message", contains = "cannot transcribe audio"}]},
   {method = "POST", path = "/v1/audio/translations", data = {model = "${model}"}, files = {file = {filename = "a.wav", content = "RIFF0000WAVEfmt ", type = "audio/wav"}}, timeout = 120, expect = [{status = [400, 404, 422, 501]}, {json = "error.message", contains = "cannot transcribe audio"}]},
 ]
+
+# Migrated from verify_anthropic_tools: the tool_use block carries a non-empty id, the input is an object, and the city is named.
+[cell.anthropic_tool_use_wire]
+covers = ["route:POST /v1/messages"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 10
+step = [
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 200, temperature = 0, thinking = {type = "disabled"}, tools = [{name = "get_weather", description = "Get weather for a city", input_schema = {type = "object", properties = {city = {type = "string"}}, required = ["city"]}}], tool_choice = {type = "any"}, messages = [{role = "user", content = "Weather in Tokyo? Use the tool."}]}, expect = [
+    {status = 200}, {json = "stop_reason", eq = "tool_use"}, {json = "content.0.id", nonempty = true}, {json = "content.0.input", type = "dict"}, {json = "content.0.input.city", matches = "(?i)tokyo"},
+  ]},
+]
+
+# Migrated from verify_responses_api: a message output item with the assistant role and output_text, and output tokens counted.
+[cell.responses_message_item]
+covers = ["route:POST /v1/responses"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 10
+step = [
+  {method = "POST", path = "/v1/responses", json = {model = "${model}", instructions = "You are concise.", input = "What is the largest planet?", max_output_tokens = 80, enable_thinking = false, temperature = 0}, expect = [
+    {status = 200}, {json = "output.0.type", eq = "message"}, {json = "output.0.role", eq = "assistant"}, {json = "output.0.content.0.type", eq = "output_text"}, {json = "output.0.content.0.text", nonempty = true}, {json = "usage.output_tokens", gte = 1},
+  ]},
+]
+
+# Migrated from verify_gateway_sampling: a different seed gives different text (the capmatrix row checks only equality).
+[cell.seed_differs]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 15
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Write one short sentence about a mountain."}], enable_thinking = false, temperature = 1.0, seed = 7, max_tokens = 24}, expect = [{status = 200}], save = {t7 = "choices.0.message.content"}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Write one short sentence about a mountain."}], enable_thinking = false, temperature = 1.0, seed = 99, max_tokens = 24}, expect = [{status = 200}, {json = "choices.0.message.content", ne = "${t7}"}]},
+]

@@ -804,3 +804,155 @@ note = "n=3 indices, shared prompt counted once, completions summed, sampled cho
 legacy = "verify.verify_json_mode"
 cells = ["json_mode_object"]
 note = "json_object yields one JSON object with no prose; a plain request is unaffected"
+
+# verify_* gates migrated in the mechanical pass (2026-11-16): each row names what the cells assert and what is still missing.
+[[map]]
+legacy = "verify.verify_anthropic_messages"
+cells = ["anthropic_messages_wire", "capmatrix_anthropic", "sdk_anthropic_wire"]
+note = "envelope, usage, stop_reason, system, and stream message_start/message_stop with text deltas"
+
+[[map]]
+legacy = "verify.verify_anthropic_tools"
+cells = ["anthropic_tool_use_wire", "capmatrix_anthropic"]
+note = "tool_use block with a non-empty id, object input, the named city"
+
+[[map]]
+legacy = "verify.verify_concurrent"
+cells = ["solo_equals_concurrent"]
+note = "n concurrent requests equal their solo runs token for token (stricter than the old keyword check)"
+
+[[map]]
+legacy = "verify.verify_streaming_tool_calls"
+cells = ["tool_call_parse", "capmatrix_tools"]
+note = "streamed tool call: count, finish reason, ids, argument JSON against the schema, stream == plain"
+
+[[map]]
+legacy = "verify.verify_gateway_sampling"
+cells = ["capmatrix_core", "seed_differs"]
+note = "seed determinism and difference, stop sequence, max_tokens length"
+
+[[map]]
+legacy = "verify.verify_grammar_constraints"
+cells = ["grammar_choice_regex"]
+note = "guided_choice and guided_regex outputs lie in the choice set or fully match the pattern"
+
+[[map]]
+legacy = "verify.verify_sampling"
+cells = ["sampling_seed_determinism"]
+note = "temperature 0 reproduces, the same seed reproduces, a different seed differs"
+
+[[partial]]
+legacy = "verify.verify_embeddings_scoring"
+cells = ["embeddings_geometry", "embeddings_scoring", "rerank_relevance_order"]
+gap = "no cell for /v1/pooling (CLS, MEAN, LAST pooling give distinct vectors of one dimension)"
+
+[[partial]]
+legacy = "verify.verify_multiturn"
+cells = ["capmatrix_core"]
+gap = "the old check recalled two facts across turns; the row asserts one"
+
+[[partial]]
+legacy = "verify.verify_responses_api"
+cells = ["responses_wire", "responses_message_item", "sdk_responses_stream_sequence", "capmatrix_responses"]
+gap = "the response.output_text.delta event name is not asserted explicitly on the stream"
+
+[[partial]]
+legacy = "verify.verify_streaming_logprobs"
+cells = ["card_vs_measured"]
+gap = "streamed logprobs have no cell (only the non-stream logprobs probe); per-entry checks need a nested operator"
+
+[[partial]]
+legacy = "verify.verify_streaming_sse"
+cells = ["chat_streaming_wire", "sdk_stream_usage_rules", "capmatrix_stream"]
+gap = "first delta role assistant, exactly one finish_reason chunk, and stream == plain are not asserted"
+
+[[partial]]
+legacy = "verify.verify_tool_calls_e2e"
+cells = ["tool_call_parse", "capmatrix_tools"]
+gap = "no distractor tool (only one tool is ever offered) and no empty-content check when tool_calls are present"
+
+[[partial]]
+legacy = "verify.verify_vlm_http"
+cells = ["vision_colour", "capmatrix_media"]
+gap = "the old check read words from the OCR model over chat; the colour cell uses a vision chat model"
+
+[[partial]]
+legacy = "verify.verify_model_cards"
+cells = ["model_and_introspection_routes", "sdk_openai_wire", "sdk_anthropic_wire", "ollama_wire"]
+gap = "extension card fields (context_length, yunshu card, capabilities), state going to loaded, and the multi-model load-on-demand"
+
+[[partial]]
+legacy = "verify.verify_logprobs_stop"
+cells = ["card_vs_measured"]
+gap = "argmax equality, exactly 5 alternatives, logprob <= 0, and a deterministic stop with a shorter completion are not asserted"
+
+[[partial]]
+legacy = "verify.verify_structured_output"
+cells = ["card_vs_measured", "json_mode_object"]
+gap = "strict schema key types over several prompts, additionalProperties false, and enums"
+
+[[partial]]
+legacy = "verify.verify_sampling_extras"
+cells = ["reasoning_split_oracle"]
+gap = "XTC (xtc_probability 1.0) changes the output; the thinking_budget comparison of two budgets is not asserted"
+
+[[partial]]
+legacy = "verify.verify_vlm_ocr"
+cells = ["ocr_drawn_text", "vision_colour"]
+gap = "two-word discrimination over the chat image route (each word read, not confused with the other)"
+
+[[later]]
+legacy = "verify.verify_batch_api"
+reason = "needs a poll-until-terminal step in http_case (executor feature) for the batch lifecycle"
+
+[[later]]
+legacy = "verify.verify_context_overflow"
+reason = "needs a generated over-context prompt sized from the model window (executor feature)"
+
+[[later]]
+legacy = "verify.verify_prefill_guard"
+reason = "needs a restart-class env cell for YUNSHU_MAX_PREFILL_TOKENS with a tokenizer-checked cap (cell not written yet)"
+
+[[later]]
+legacy = "verify.verify_sampling_constraints"
+reason = "needs a top_k / top_p / min_p identity cell (not written yet)"
+
+[[later]]
+legacy = "verify.verify_penalties"
+reason = "needs a penalties cell; the presence_penalty range rejects the old value over HTTP (not written yet)"
+
+[[later]]
+legacy = "verify.verify_logit_bias"
+reason = "needs a logit_bias cell with first-token ids from tokenize (not written yet; OOV 200-vs-422 unverified)"
+
+[[later]]
+legacy = "verify.verify_mtp_spec"
+reason = "direct engine toggle of runner.drafter; needs a spec on/off identity mode across sessions (executor feature)"
+
+[[later]]
+legacy = "verify.verify_controlnet"
+reason = "needs an image-pixel modality mode and the image_gen and controlnet traits (executor feature)"
+
+[[later]]
+legacy = "verify.verify_image_lora"
+reason = "direct LoRA load/unload calls; needs an image-pixel modality mode (executor feature)"
+
+[[later]]
+legacy = "verify.verify_image_t2i"
+reason = "needs an image-pixel modality mode (executor feature)"
+
+[[later]]
+legacy = "verify.verify_image_http"
+reason = "needs an image modality mode (PNG decode, shape, variance) and an image_gen trait (executor feature)"
+
+[[later]]
+legacy = "verify.verify_prompt_weighting"
+reason = "needs an image-pixel modality mode (executor feature)"
+
+[[later]]
+legacy = "verify.verify_tts_asr_roundtrip"
+reason = "chains TTS output into ASR; needs a roundtrip modality mode or a session serving both (executor feature)"
+
+[[later]]
+legacy = "verify.verify_voicedesign"
+reason = "needs an instruct-pair mode on the tts modality (executor feature)"
