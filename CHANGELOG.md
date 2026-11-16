@@ -72,6 +72,7 @@ patch release collects them.
 | M5 Max | Flash-Next oQ2.5e, decode row cache (`YUNSHU_PLE_ROW_CACHE=200000`, about 100 MB, default) | 8K decode, follow-up TTFT | code +6.4 %, prose +2.9 %, follow-up TTFT -5 % (32K/64K neutral; identity 18 cells, 0 mismatches) | verify run `pledec-cache` |
 | M5 Max | Flash-Next oQ2.5e, 4 concurrent rows | 4K burst4 aggregate decode | greedy 88.3 → 94.4 tok/s (+6.8 %), seeded 69.7 → 77.4 (+11.1 %); solo == concurrent | verify runs `fnops-2c`, `fnops-2i` |
 | M5 Max | Flash-Next oQ2.5e, PLE reads (64 threads, first span read at admission) | cold TTFT | code 1K 1.373 → 1.11 s (−20.6 %), 32K within noise; identity 18 cells | verify run `pleadm-thr` |
+| M5 Max | Qwen3.8-Flash-Next oQ2.5e, MTP | decode, fused MTP head over all rows | code 8K 73.5 → 75.1 tok/s, follow-up decode +1..+6 %; identity and KLD unchanged | verify run `fncomp-postmerge2` |
 | M5 Max | Qwen3.5-35B MoE, native MTP head (`YUNSHU_VLM_DRAFT=mtp`) | decode, spec off → on | 8K code 84.3 → 133.3 tok/s, 32K code 68.2 → 124.5; cold TTFT unchanged (32K 6.769 → 6.777 s) | verify runs `moe35-graft-sm-ok`, `mtpdefer-35b2` |
 | M5 Max | Qwen3.8-27B oQ4e MTP; Qwen3.5-9B | decode, fused dispatch chains (tree plan, MLP act + row-sum, attention prologue / epilogue as shared blocks) | 27B: code 1K 136.9 → 138.1, 8K 100.0 → 100.7, prose 8K 68.7 → 69.5 tok/s; TTFT unchanged; 9B 1K +1.5 %; identity and APC 0 mismatches (27B, Flash-Next, 9B) | verify runs `chain-final-27b`, `chain-final-flashnext`, `chain-q35-9b` |
 
