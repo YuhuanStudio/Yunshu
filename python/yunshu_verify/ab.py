@@ -358,9 +358,23 @@ def compare_logprobs(
 
 
 # -- engagement --------------------------------------------------------------------------------------------------------------
+ENGAGED_MODES = (
+    "dflash",
+    "mtp",
+    "off",
+    "ngram",
+    "head",
+    "draftlm",
+    "assistant",
+)  # generic-layer row drafters too
+_ENGAGED_RE = re.compile(
+    r"VLM batch runner: [^\n]*?draft=(" + "|".join(ENGAGED_MODES) + r")\b"
+)
+
+
 def engaged_spec_mode(log: str) -> str | None:
-    """The speculative mode the engine's own log says is running (``dflash`` ``mtp`` ``off``), read from the last runner line."""
-    found = re.findall(r"VLM batch runner: [^\n]*?draft=(dflash|mtp|off)\b", log)
+    """The speculative mode the engine's own log says is running (``ENGAGED_MODES``), read from the last runner line."""
+    found = _ENGAGED_RE.findall(log)
     return found[-1] if found else None
 
 

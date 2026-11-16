@@ -8,6 +8,7 @@
 #   dir     = checkpoint directory name under the models directory (sessions load it; absent: not loadable yet)
 #   known_gaps = [...]: engine gaps a cell reports as INCONCLUSIVE (never green) instead of FAIL
 #   nightly = true: the model is part of the nightly tier (yunshu-verify nightly)
+#   drafter = a speculative drafter the model is declared to run; `ab` identity FAILS if the candidate engages 'off'
 #   traits  = what the model is declared to serve; a cell that `requires` a trait the model lacks is N/A, with the trait named
 
 [[model]]

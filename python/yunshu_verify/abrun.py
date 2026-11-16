@@ -170,6 +170,40 @@ def check_settings_env(tree: Path, env: dict) -> None:
         )
 
 
+# every setting the generic layer or the packed runner reads to draft; the spec-off arm must clear all of them
+DRAFTER_ENV = (
+    "YUNSHU_VLM_DRAFT",
+    "YUNSHU_DRAFT_MODEL",
+    "YUNSHU_GEMMA4_ASSISTANT",
+    "YUNSHU_GENERIC_HEAD",
+    "YUNSHU_NGRAM_DEFAULT",
+)
+_OFF_VALUES = ("", "0", "off", "false", "no", "none")
+
+
+def spec_off_env(env: dict) -> dict:
+    """The env of the spec-off arm: no drafter of any kind, whatever the base env asked for."""
+    out = {
+        k: v
+        for k, v in env.items()
+        if k not in ("YUNSHU_DRAFT_MODEL", "YUNSHU_GEMMA4_ASSISTANT")
+    }
+    out.update(
+        YUNSHU_VLM_DRAFT="off", YUNSHU_GENERIC_HEAD="off", YUNSHU_NGRAM_DEFAULT="0"
+    )
+    return out
+
+
+def declared_drafter(entry: dict, env: dict) -> str | None:
+    """The drafter the catalog row (``drafter``) or the arm's env declares, or None."""
+    if entry.get("drafter"):
+        return f"catalog drafter {entry['drafter']!r}"
+    for k in DRAFTER_ENV:
+        if str(env.get(k, "")).strip().lower() not in _OFF_VALUES:
+            return f"{k}={env[k]}"
+    return None
+
+
 def parse_kv(items: list | None) -> dict:
     out = {}
     for it in items or []:
@@ -514,7 +548,7 @@ class Runner:
         tree = self.base if name == "base" else self.cand
         env = dict(self.env, **(self.base_env if name == "base" else self.cand_env))
         if name == "candoff":
-            env["YUNSHU_VLM_DRAFT"] = "off"
+            env = spec_off_env(env)
         spec = {**row, "tree": str(tree.path), "env": env, "proc_env": {}}
         if name.startswith(
             "cand-"
@@ -837,6 +871,7 @@ class Runner:
         cell = "ab_identity"
         fail, infra = self.hard([cell], ("base", "cand"), timing=False)
         nums: dict = {}
+        inc: list[str] = []
         if fail or infra:
             return self.stage_result("identity", fail, infra, nums)
         b, c = self.capture("base", cell), self.capture("cand", cell)
@@ -860,6 +895,7 @@ class Runner:
         }
         if not cmp_["ok"]:
             fail.append(f"base != cand: {cmp_['mismatches'][:3]}")
+        declared = declared_drafter(self.entry, dict(self.env, **self.cand_env))
         if self.spec_off and cm not in (None, "off"):
             ok, om = self.arm_mode("candoff")
             f2, i2 = self.hard([cell], ("candoff",), timing=False)
@@ -881,11 +917,18 @@ class Runner:
                 }
                 if not c2["ok"]:
                     fail.append(f"spec on != spec off: {c2['mismatches'][:3]}")
+        elif self.spec_off and declared:
+            # a configured drafter that never engaged is a broken spec-on arm, not a case with nothing to compare
+            fail.append(
+                f"the candidate declares a drafter ({declared}) but engaged {cm!r}: spec on was not tested"
+            )
+        elif self.spec_off and cm is None:
+            inc.append("the candidate logged no engaged speculative mode")
         elif self.spec_off:
             nums["spec_on_vs_off"] = (
                 f"not applicable: the candidate engaged {cm!r} (no speculation to turn off)"
             )
-        return self.stage_result("identity", fail, infra, nums)
+        return self.stage_result("identity", fail, infra, nums, inc)
 
     def stage_apc(self) -> dict:
         cell = "apc_hit_equals_cold"

@@ -112,6 +112,13 @@ def test_engaged_spec_mode_reads_the_last_runner_line():
     assert ab.engaged_spec_mode("nothing") is None
 
 
+def test_engaged_spec_mode_reads_generic_layer_row_drafters():
+    for mode in ("ngram", "head", "draftlm", "assistant"):
+        log = f"VLM batch runner: apc=off draft={mode} block=default verify_kernels=off kv=bf16\n"
+        assert ab.engaged_spec_mode(log) == mode
+    assert ab.engaged_spec_mode("VLM batch runner: draft=assistantx") is None
+
+
 def test_suites_refuse_unported_stages():
     assert ab.parse_suite("quick")[1] == ["identity", "apc", "kld", "speed"]
     assert ab.parse_suite("identity,speed")[1] == ["identity", "speed"]
@@ -521,6 +528,65 @@ def test_spec_off_arm_is_skipped_when_the_candidate_never_drafts(
     assert code == 0 and "not applicable" in str(
         stage(v, "identity")["numbers"]["spec_on_vs_off"]
     )
+
+
+def test_spec_off_env_clears_every_drafter_the_generic_layer_reads():
+    env = {
+        "YUNSHU_DRAFT_MODEL": "/d",
+        "YUNSHU_GEMMA4_ASSISTANT": "/a",
+        "YUNSHU_NGRAM_DEFAULT": "1",
+        "YUNSHU_GENERIC_HEAD": "default",
+        "YUNSHU_VLM_DRAFT": "mtp",
+        "YUNSHU_KV_PRECISION": "int8",
+    }
+    out = abrun.spec_off_env(env)
+    assert "YUNSHU_DRAFT_MODEL" not in out and "YUNSHU_GEMMA4_ASSISTANT" not in out
+    assert out["YUNSHU_VLM_DRAFT"] == "off" and out["YUNSHU_GENERIC_HEAD"] == "off"
+    assert out["YUNSHU_NGRAM_DEFAULT"] == "0" and out["YUNSHU_KV_PRECISION"] == "int8"
+
+
+def test_candoff_arm_is_built_with_the_spec_off_env():
+    fake = SimpleNamespace(
+        env={"YUNSHU_DRAFT_MODEL": "/d"},
+        cand_env={"YUNSHU_NGRAM_DEFAULT": "1"},
+        base_env={},
+        base=SimpleNamespace(path=Path("/b")),
+        cand=SimpleNamespace(path=Path("/c")),
+    )
+    spec = abrun.Runner.arm_spec(fake, {"name": "candoff", "cells": []})
+    assert "YUNSHU_DRAFT_MODEL" not in spec["env"]
+    assert spec["env"]["YUNSHU_NGRAM_DEFAULT"] == "0"
+    assert spec["env"]["YUNSHU_VLM_DRAFT"] == "off"
+
+
+def test_declared_drafter_that_never_engages_fails_identity(tmp_path, repo, monkeypatch):
+    # cand env asks for n-gram drafting; the engine logs draft=off: spec on was never tested, so FAIL (not "not applicable")
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "mode": {"base": "off", "cand": "off"}},
+        suite="identity",
+        cand_env=["YUNSHU_NGRAM_DEFAULT=1"],
+    )
+    st = stage(v, "identity")
+    assert code == 1 and st["status"] == "FAIL"
+    assert "declares a drafter" in st["reasons"][0] and "YUNSHU_NGRAM_DEFAULT=1" in st["reasons"][0]
+
+
+def test_no_engaged_line_with_spec_off_is_inconclusive_not_not_applicable(
+    tmp_path, repo, monkeypatch
+):
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "mode": {"base": None, "cand": None}},
+        suite="identity",
+    )
+    st = stage(v, "identity")
+    assert code == 3 and st["status"] == "INCONCLUSIVE"
+    assert "no engaged speculative mode" in st["reasons"][0]
 
 
 def test_a_mode_change_between_arms_is_refused(tmp_path, repo, monkeypatch):
