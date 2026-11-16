@@ -75,6 +75,7 @@ patch release collects them.
 | M5 Max | Qwen3.8-Flash-Next oQ2.5e, MTP | decode, fused MTP head over all rows | code 8K 73.5 → 75.1 tok/s, follow-up decode +1..+6 %; identity and KLD unchanged | verify run `fncomp-postmerge2` |
 | M5 Max | Qwen3.5-35B MoE, native MTP head (`YUNSHU_VLM_DRAFT=mtp`) | decode, spec off → on | 8K code 84.3 → 133.3 tok/s, 32K code 68.2 → 124.5; cold TTFT unchanged (32K 6.769 → 6.777 s) | verify runs `moe35-graft-sm-ok`, `mtpdefer-35b2` |
 | M5 Max | Qwen3.8-27B oQ4e MTP; Qwen3.5-9B | decode, fused dispatch chains (tree plan, MLP act + row-sum, attention prologue / epilogue as shared blocks) | 27B: code 1K 136.9 → 138.1, 8K 100.0 → 100.7, prose 8K 68.7 → 69.5 tok/s; TTFT unchanged; 9B 1K +1.5 %; identity and APC 0 mismatches (27B, Flash-Next, 9B) | verify runs `chain-final-27b`, `chain-final-flashnext`, `chain-q35-9b` |
+| M3 (identity runs) | Generic-layer decode windows (see Changed) | decode speed | no speed claim; identity only | commits `ff78c6b11`, `9042355eb`, `bafd83dbc` |
 
 ### Added
 
@@ -98,9 +99,13 @@ patch release collects them.
 - Dev releases: every push between patch releases is published as `X.Y.Z.devN` (PyPI pre-release, `pip install --pre`) and a GitHub pre-release. Each dev release's notes list only what changed since the previous dev release; the patch release collects them all.
 - Benchmark harnesses label a context length by the served turn-1 prompt tokens (template included) and fail a cell whose served length is off.
 - `docs/guides/MODEL_BRINGUP.md`: how a new model family is brought up on the round driver and arch packages, with the acceptance checklist and the GLM-5.3 and DeepSeek-V4 worked example.
+- `YUNSHU_GENERIC_HEAD` loads GLM-5.3's one-layer checkpoint MTP head on the generic layer as a row drafter (`round_driver/mtp_head.py`), experimental and off by default.
+- Generic-layer decode windows take row-invariant kernels (`kernels/hc_rows.py`, `kernels/window_rows.py`, `kernels/window_ssm.py`), installed whenever the generic layer runs, with no setting.
 
 ### Changed
 
+- Generic-layer verify windows match one-token decode bit for bit where measured (teacher-forced, k=2 and k=4): DeepSeek-V4-Flash code 0/96 to 96/96; Gemma-4 E2B 0/48 to 48/48 and Qwen2.5-7B 0/48 to 48/48 (M3); a tiny random-weight Nemotron-H-style model 0/48 to 48/48 (M3, real checkpoint pending).
+- `yv ab` identity counts generic-layer row drafters: the engaged line names `ngram`, `head`, `draftlm` or `assistant`, and the spec-off arm turns off `YUNSHU_VLM_DRAFT`, `YUNSHU_GENERIC_HEAD` and `YUNSHU_NGRAM_DEFAULT` and drops the draft-model and assistant paths.
 - Plain decode rows (no drafter, grammar, processors, penalties, logprobs or sampling) queue the next step
   before reading the current one on every model layer and for any number of rows; this replaces the
   generic-only single-row pipelined path with one step function. Output is unchanged. Qwen2.5-3B, 8K plain decode:
@@ -120,6 +125,8 @@ patch release collects them.
 
 ### Fixed
 
+- A rejected draft tail on a pooled-KV cache (DeepSeek-V4, GLM-5.3) could not be cut once its window had completed; such windows now always run in a cache transaction (`round_driver/generic.py`, found by `tests/unit/test_window_rollback_fuzz.py`).
+- Mamba2-style mixers in a decode window (Nemotron-H) took the chunked SSM path and wrote state straight into the cache, so a window transaction refused to commit; they now run per position and record their states (`kernels/window_ssm.py`).
 - Forced tool calls end after the call: the reply stays masked to every stop token the model has (GLM-5.3 ends on
   `<|observation|>`, which was masked, so it repeated one call 50 times), and a named `tool_choice` function is one call.
 - A Metal out-of-memory step answers as a memory refusal instead of a 500; admission adds the measured 8% under-count

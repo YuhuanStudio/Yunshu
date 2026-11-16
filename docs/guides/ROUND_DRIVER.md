@@ -222,7 +222,7 @@ them changed a row's output beside other rows; per-row calls keep solo == concur
   with the span, so images, audio and video ride as they do upstream (mRoPE models keep their per-row state: `_rope_deltas`, `_position_ids`);
 - spans are the absolute 2048 grid plus the row's checkpoints and `apc_prefill_stride` is the grid (a hit runs the spans a cold prompt did);
 - rows keep their own caches (no batch cache, no `extract`);
-- no drafter by default and no verify kernels (the opt-in n-gram, draft-LM and Gemma-4 assistant drafters are described below): every row decodes one token a round through its own processors, guide and sampler; APC, cancel,
+- no drafter by default (the opt-in drafters are described below); a drafted row verifies its window with the row-invariant kernels in [Row-invariant decode windows](#row-invariant-decode-windows-on-the-generic-layer), and a row without a drafter decodes one token a round through its own processors, guide and sampler; APC, cancel,
   memory admission, telemetry and the next-turn store are the driver's and the runner's;
 - KV stays bf16 (`YUNSHU_KV_PRECISION` is the Qwen3.5 layer's option) and the prompt-tail replay is not kept;
 - hosts whose lane arithmetic self-test fails (older chips) and the paravirtual-Metal VM also run this layer (plain decode).
@@ -323,5 +323,29 @@ it: the layer captures those layers' hidden states for every committed position 
 prompt's last 128 positions at the end of prefill), the row's drafter keeps them in its own sliding ring
 (rejected draft positions never enter it, so it has nothing to roll back), and each round proposes up to 4
 tokens after the pending token. Same window, verify, greedy scope and APC namespace as the n-gram drafter;
-rows draft side by side. The flag is experimental: it stays off until the identity table (window vs
-one-token logits) and ms per round are measured on the model.
+rows draft side by side. The flag is experimental and off by default: its `decide=` condition in `settings.py` (the identity table with the head, window vs one-token logits, and ms per round on DeepSeek-V4-Flash) is not met yet. The head is memory-blocked on 128 GB machines: the load refuses when the head does not fit under the memory reserve (`dspark.py:124`), and a head that fails to load raises `RuntimeError` naming `YUNSHU_GENERIC_HEAD` (`draftlm.py`) instead of running without it.
+
+## Row-invariant decode windows on the generic layer
+
+A drafted row verifies its window (the pending token plus the drafts) in one upstream call on its own cache. Stock MLX picks different kernels for one row and for several rows (`quantized_matmul` qmv against qmm, dense GEMV against GEMM, and SDPA with one query against T), and upstream mlx-vlm's fused hyper-connection kernels round differently for a window of 2..8 positions. `GenericBatch._forward_rows` runs every window of more than one position inside `window_rows.window()`, where the marked layers take the one-token arithmetic per position:
+
+- `kernels/hc_rows.py`: the DeepSeek-V4 and GLM-5.3 hyper-connections. Collapse, norm and expand run per position through the decode path's own calls; the branch (attention, experts, router) stays one batched call.
+- `kernels/window_rows.py`: projections, the tied head and attention on every generic family. A quantized projection takes `row_exact_qmv` (each row equals the one-row `quantized_matmul`; a layout it cannot take runs one counted one-row call per row); an unquantized one runs one one-row call per row; SDPA runs one call per query position.
+- `kernels/window_ssm.py`: Mamba2-style mixers (found by structure, as in Nemotron-H) run the conv and the SSM update per position through the one-token kernel, carry the state from position to position, and record the conv window and per-position states with the cache, so a window transaction can commit any accepted length. Routing gates run per row.
+
+The kernels are installed when the generic layer starts (`GenericBatch.__init__`) and have no setting. Decode of one position and prefill keep the stock calls.
+
+Measured, teacher-forced, window logits against one-token decode logits, bitwise equal positions at k=2 and k=4:
+
+- on M3: Gemma-4 E2B 0/48 to 48/48, Qwen2.5-7B 0/48 to 48/48, and a tiny random-weight Nemotron-H-style model 0/48 to 48/48 (the real Nemotron checkpoint is pending);
+- DeepSeek-V4-Flash, code prompts: 0/96 to 96/96 with `hc_rows`.
+
+These are identity measurements. No speed change is claimed for these kernels, and other generic families are not measured here.
+
+## Checkpoint MTP head on the generic layer (GLM-5.3)
+
+GLM-5.3 checkpoints with `num_nextn_predict_layers=1` ship one MTP layer (`mtp.0.*`), which the stock loader drops. With `YUNSHU_GENERIC_HEAD=request` (or `default` for every greedy row) the generic layer loads that head (`round_driver/mtp_head.py`) into the upstream mlx-vlm drafter the family declares (`Traits.mtp_head` in `arch/generic/__init__.py`: the `glm5_next_mtp` package and its tensor renames; the engine itself names no family). A checkpoint that has `mtp.*` tensors and no declared drafter raises; it never runs without the head.
+
+Per row the drafter keeps its own cache over the target's last normed hidden (the `LAST_HIDDEN` tap, captured with `return_hidden`). It catches up on committed positions and drafts by chaining one-token steps. `YUNSHU_MTP_BLOCK_SIZE` sets the window length including the pending token; the default is 2 drafts, at most 4. The chained positions are rolled back after the proposal (by `trim`, or by a cache transaction for a sub-cache that cannot trim). The target verifies every draft, so a draft changes how many tokens a window can commit, not which tokens are output.
+
+The head's resident bytes must fit under the memory reserve; if they do not, the load raises and names `YUNSHU_GENERIC_HEAD=off`, which is why the head is memory-blocked on 128 GB machines. The flag is experimental and off by default, and this guide records no identity or speed measurement for the GLM head.

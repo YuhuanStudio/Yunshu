@@ -32,11 +32,14 @@ are in [Benchmarks](../BENCHMARKS.md) and [PERF_TREND](../reports/PERF_TREND.md)
 - Text models: `YUNSHU_NGRAM_DEFAULT=1` enables n-gram speculation on greedy requests
   (`YUNSHU_SPEC_PROPOSER` = `ngram` or `suffix`); a request can also ask for it with `spec_decode`.
   Gemma 4 text models can use an assistant drafter directory via `YUNSHU_GEMMA4_ASSISTANT`.
-- Generic-layer models (every other mlx-vlm family, and text models on the generic layer) draft only for requests
-  with `spec_decode`, with the same drafters. Their verify window is one upstream T>1 forward, so a kept token is the
-  model's top-1 over that window and is not bitwise equal to one-token decode on stock kernels (see
-  [Round driver](ROUND_DRIVER.md)). DeepSeek-V4 and GLM-5.3 caches roll back by transaction, so they draft too.
-  DeepSeek-V4-Flash's own DSpark head is experimental and off by default (`YUNSHU_GENERIC_HEAD`).
+- Generic-layer models (every other mlx-vlm family, and text models on the generic layer) draft for requests
+  with `spec_decode` (or under `YUNSHU_NGRAM_DEFAULT=1` for n-gram), with the same drafters. A verify window is one
+  upstream T>1 forward whose projections, attention, hyper-connections and SSM mixers take one-token arithmetic per
+  position; teacher-forced, its logits equal one-token decode bit for bit on the models measured (DeepSeek-V4-Flash
+  code, Gemma-4 E2B, Qwen2.5-7B, and a tiny Nemotron-H-style model), and other families are not measured (see
+  [Round driver](ROUND_DRIVER.md#row-invariant-decode-windows-on-the-generic-layer)). DeepSeek-V4 and GLM-5.3 caches
+  roll back by transaction (a pooled cache always runs in one), so they draft too. The checkpoint's own heads are
+  experimental and off by default (`YUNSHU_GENERIC_HEAD`): DeepSeek-V4-Flash's DSpark head and GLM-5.3's MTP head.
 - Experimental: `YUNSHU_QWEN4_LANE`
   (Flash-Next dense projections as the row-invariant lane matmul: extra verify rows stop multiplying dense traffic).
   Experimental flags may be removed after measurement.

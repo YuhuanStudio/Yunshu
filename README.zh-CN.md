@@ -56,6 +56,7 @@ Yunshu 提供的所有能力，分组列出。每一行链接到有示例与限�
 |---|---|
 | [无损推测解码](docs/guides/INFERENCE.md) | DFlash2、MTP 与 prompt-copy 草稿，搭配批次不变 kernel；贪婪输出与关闭推测时相同 |
 | [文字模型推测](docs/guides/INFERENCE.md) | n-gram / suffix 草稿，用于 mlx-lm 模型与 round driver 的通用层，逐请求（`spec_decode`）或默认（`YUNSHU_NGRAM_DEFAULT`）启用；Gemma 4 assistant 与 draft LM 草稿需明确开启（`YUNSHU_GEMMA4_ASSISTANT`、`YUNSHU_DRAFT_MODEL`） |
+| [通用层推测](docs/guides/ROUND_DRIVER.md) | 通用层解码窗口的行不变 kernel（`hc_rows`、`window_rows`、`window_ssm`）：窗口的 logits 在已测模型上与单 token 解码逐位相同（DeepSeek-V4-Flash 代码、Gemma 4 E2B、Qwen2.5-7B，以及小型随机权重 Nemotron-H 类模型）；GLM-5.3 MTP 头与 DeepSeek-V4 DSpark 头需 `YUNSHU_GENERIC_HEAD` 明确开启（实验性） |
 | [前缀缓存（APC）](docs/guides/KV_CACHE_MATRIX.md) | 混合模型的精确 checkpoint，位于 RAM、SSD 与可选存储层；图片与音频键 |
 | [结构化输出](docs/guides/INFERENCE.md) | JSON schema、regex、选项与文法在解码时强制，含工具参数 |
 | [有损内存选项](docs/guides/INFERENCE.md) | int8 KV（`YUNSHU_KV_PRECISION`：仅 packed Qwen3.5 层；`YUNSHU_KV_QUANT_BITS`：仅文字引擎）、压缩 WARM 层与载入时量化；默认关闭 |
@@ -362,7 +363,7 @@ TensorFold 在所有深度的 27B 解码领先（云枢 −12 至 −20 %；一�
 | 模型 | 服务路径 |
 |---|---|
 | Qwen3.5 / 3.6 / 3.8 家族（优先调校 Qwen3.8-27B） | Round driver（packed Qwen3.5 layer；Qwen3.8-Flash-Next 用 packed Flash-Next layer），含前缀缓存与 MTP / DFlash2 推测解码 |
-| 其他 mlx-vlm 模型（Gemma、GLM、Qwen-VL、Qwen-Omni…） | 同一个 round driver（通用层：每个解码中的 row 各自调用一次上游模型，因此输出不受其他请求影响）；除非明确开启（Gemma 4 assistant 或 draft LM，仅限带 `spec_decode` 的请求），否则不草稿；模型支持时可输入图片、音频、视频；缓存版面允许时使用前缀缓存 |
+| 其他 mlx-vlm 模型（Gemma、GLM、Qwen-VL、Qwen-Omni…） | 同一个 round driver（通用层：每个解码中的 row 各自调用一次上游模型，因此输出不受其他请求影响）；默认不草稿：n-gram / suffix 草稿对带 `spec_decode` 的请求或 `YUNSHU_NGRAM_DEFAULT=1` 启用；Gemma 4 assistant 或 draft LM 仅限带 `spec_decode` 的请求；checkpoint 的 MTP 或 DSpark 头需 `YUNSHU_GENERIC_HEAD` 明确开启（实验性）；模型支持时可输入图片、音频、视频；缓存版面允许时使用前缀缓存 |
 | 纯文本 mlx-lm 模型 | 同一个 round driver（`text_mode`），含约束、工具与 logprobs |
 
 `/v1/models` 会回传每个模型的信息卡：上下文长度、输出上限，以及实际支持哪些输入与功能。
