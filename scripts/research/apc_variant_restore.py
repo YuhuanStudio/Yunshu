@@ -113,10 +113,15 @@ def system_of(tok, target):
     """A system message whose rendered turn is exactly ``target`` tokens (the first user turn then starts there)."""
 
     def rendered(text):
-        n = tok.apply_chat_template(
-            [{"role": "system", "content": text}], tokenize=True
+        # the system turn alone has no user query on this template: render it with a dummy user turn, cut at the user marker
+        full = tok.apply_chat_template(
+            [{"role": "system", "content": text}, {"role": "user", "content": "x"}],
+            tokenize=False,
+            add_generation_prompt=False,
         )
-        return len(n["input_ids"]) if hasattr(n, "keys") else len(n)
+        return len(
+            tok.encode(full[: full.index("<|im_start|>user")], add_special_tokens=False)
+        )
 
     for words in range(1, target):
         for extra in range(4):
@@ -178,6 +183,8 @@ def main():
         p4["cached"],
         "p5 (B alone)",
         p5["cached"],
+        "p6 (APC off)",
+        p6["cached"],
         flush=True,
     )
     print(
@@ -206,6 +213,10 @@ def main():
             bad.append(
                 f"{n}: differs from {want} (max |dlogprob| {dlp(r, ref):.4g}, text equal {r['text'] == ref['text']})"
             )
+    if not lp_equal(p6, ref):
+        bad.append(
+            f"p6: the prefix-cache-off run differs from p1.B (max |dlogprob| {dlp(p6, ref):.4g}, text equal {p6['text'] == ref['text']})"
+        )
     if not lp_equal(p3, p5):
         bad.append(
             f"p3: differs from the plain cold run (max |dlogprob| {dlp(p3, p5):.4g})"
