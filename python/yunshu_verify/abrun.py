@@ -460,6 +460,7 @@ class Runner:
             for arm, extra in ((self.base, self.base_env), (self.cand, self.cand_env)):
                 check_settings_env(arm.path, {**self.env, **extra})
             self.entry = catalog_entry(a.model)
+            self.apply_spec_hints()
             dirs = model_dirs(a.models_dir)
             if (
                 a.model.startswith("/")
@@ -525,6 +526,29 @@ class Runner:
         (self.dir / "verdict.json").unlink(missing_ok=True)
         save_state(self.dir, self.state)
         return None
+
+    def apply_spec_hints(self) -> None:
+        """The spec stages run the candidate with the catalog row's ``cand_env`` (an explicit --cand-env wins) and never beside other stages."""
+        gs = [s for s in self.stages if s in ab.GSPEC_STAGES]
+        if not gs:
+            return
+        if len(gs) != len(self.stages):
+            raise ValueError(
+                "the spec stages (gspec_identity, gspec_speed) arm the candidate's drafter and run alone; use --suite spec"
+            )
+        if getattr(self.a, "no_spec_off", False) and "gspec_identity" in gs:
+            raise ValueError("gspec_identity needs the spec-off arm (drop --no-spec-off)")
+        self.cand_env = {**parse_kv(self.entry.get("cand_env")), **self.cand_env}
+        blocked = {
+            k: v
+            for k, v in parse_kv(self.entry.get("blocked_env")).items()
+            if str(self.cand_env.get(k, self.env.get(k, ""))).strip().lower()
+            not in _OFF_VALUES
+        }
+        if blocked:
+            raise ValueError(
+                f"{self.entry['id']}: {sorted(blocked)} is blocked ({'; '.join(blocked.values())})"
+            )
 
     def cell_table(self, ctx_arg: str | None) -> dict:
         """The cells by id; ``--ctx`` rewrites the sizes (tokens) of the TTFT cell (about 14.6 tokens per fact)."""
@@ -868,59 +892,64 @@ class Runner:
         return {"name": name, "status": status, "reasons": reasons, "numbers": numbers}
 
     def stage_identity(self) -> dict:
-        cell = "ab_identity"
-        fail, infra = self.hard([cell], ("base", "cand"), timing=False)
+        return self.identity_stage("identity")
+
+    def stage_gspec_identity(self) -> dict:
+        return self.identity_stage("gspec_identity")
+
+    def identity_stage(self, name: str) -> dict:
+        cells = list(ab.STAGES[name]["cells"])
+        gspec = name in ab.GSPEC_STAGES
+        fail, infra = self.hard(cells, ("base", "cand"), timing=False)
         nums: dict = {}
         inc: list[str] = []
         if fail or infra:
-            return self.stage_result("identity", fail, infra, nums)
-        b, c = self.capture("base", cell), self.capture("cand", cell)
-        if b is None or c is None:
+            return self.stage_result(name, fail, infra, nums)
+        caps = {
+            c: (self.capture("base", c), self.capture("cand", c)) for c in cells
+        }
+        if any(b is None or c is None for b, c in caps.values()):
             return self.stage_result(
-                "identity", [], ["the base or candidate capture file is missing"], nums
+                name, [], ["the base or candidate capture file is missing"], nums
             )
         _, bm = self.arm_mode("base")
         _, cm = self.arm_mode("cand")
         nums["engaged_spec_mode"] = {"base": bm, "cand": cm}
-        if bm != cm:
+        if bm != cm and not gspec:
             fail.append(
                 f"base engaged {bm!r} but cand engaged {cm!r}: a deliberate change of speculative mode is not supported by `ab` yet (yv --spec-mode-change-ok)"
             )
-        cmp_ = ab.compare_digests(b, c, strict=False)
-        nums["base_vs_cand"] = {
-            "compared": cmp_["compared"],
-            "mismatches": cmp_["mismatches"],
-            "max_abs_dlp": cmp_["max_abs_dlp"],
-            "drift": len(cmp_["drift"]),
-        }
-        if not cmp_["ok"]:
-            fail.append(f"base != cand: {cmp_['mismatches'][:3]}")
+        nums["base_vs_cand"] = self.compare_cells(
+            cells, caps, fail, "base != cand", strict=False
+        )
         declared = declared_drafter(self.entry, dict(self.env, **self.cand_env))
         if self.spec_off and cm not in (None, "off"):
             ok, om = self.arm_mode("candoff")
-            f2, i2 = self.hard([cell], ("candoff",), timing=False)
-            off = self.capture("candoff", cell)
-            if f2 or i2 or off is None or not ok:
+            f2, i2 = self.hard(cells, ("candoff",), timing=False)
+            offs = {c: self.capture("candoff", c) for c in cells}
+            if f2 or i2 or any(o is None for o in offs.values()) or not ok:
                 infra.append(
                     f"the spec-off arm did not run ({'; '.join(f2 + i2) or 'no capture'})"
                 )
             else:
                 if om != "off":
                     fail.append(f"the spec-off arm engaged {om!r}, expected 'off'")
-                c2 = ab.compare_digests(
-                    off, c, strict=True, a_name="spec_off", b_name="cand"
+                nums["spec_on_vs_off"] = self.compare_cells(
+                    cells,
+                    {c: (offs[c], caps[c][1]) for c in cells},
+                    fail,
+                    "spec on != spec off",
+                    strict=True,
+                    names=("spec_off", "cand"),
                 )
-                nums["spec_on_vs_off"] = {
-                    "compared": c2["compared"],
-                    "mismatches": c2["mismatches"],
-                    "max_abs_dlp": c2["max_abs_dlp"],
-                }
-                if not c2["ok"]:
-                    fail.append(f"spec on != spec off: {c2['mismatches'][:3]}")
         elif self.spec_off and declared:
             # a configured drafter that never engaged is a broken spec-on arm, not a case with nothing to compare
             fail.append(
                 f"the candidate declares a drafter ({declared}) but engaged {cm!r}: spec on was not tested"
+            )
+        elif gspec:
+            fail.append(
+                f"the spec stage needs an engaged drafter but the candidate engaged {cm!r}: give the model a catalog cand_env or pass --cand-env"
             )
         elif self.spec_off and cm is None:
             inc.append("the candidate logged no engaged speculative mode")
@@ -928,7 +957,26 @@ class Runner:
             nums["spec_on_vs_off"] = (
                 f"not applicable: the candidate engaged {cm!r} (no speculation to turn off)"
             )
-        return self.stage_result("identity", fail, infra, nums, inc)
+        return self.stage_result(name, fail, infra, nums, inc)
+
+    def compare_cells(
+        self, cells, pairs, fail, label, *, strict, names=("base", "cand")
+    ) -> dict:
+        """Digest comparison of every cell's two captures, merged: items, mismatches (cell-prefixed when several), worst drift."""
+        tot = {"compared": 0, "mismatches": [], "max_abs_dlp": 0.0, "drift": 0}
+        for c in cells:
+            r = ab.compare_digests(
+                *pairs[c], strict=strict, a_name=names[0], b_name=names[1]
+            )
+            tot["compared"] += r["compared"]
+            tot["mismatches"] += [f"{c}: {m}" if len(cells) > 1 else m for m in r["mismatches"]]
+            tot["max_abs_dlp"] = max(tot["max_abs_dlp"], r["max_abs_dlp"])
+            tot["drift"] += len(r["drift"])
+            if not r["ok"] and not r["mismatches"]:
+                tot["mismatches"].append(f"{c}: nothing compared")
+        if tot["mismatches"] or not tot["compared"]:
+            fail.append(f"{label}: {tot['mismatches'][:3]}")
+        return tot
 
     def stage_apc(self) -> dict:
         cell = "apc_hit_equals_cold"
@@ -1102,6 +1150,9 @@ class Runner:
 
     def stage_speed(self) -> dict:
         return self.speed_stage("speed")
+
+    def stage_gspec_speed(self) -> dict:
+        return self.speed_stage("gspec_speed")
 
     def stage_speed_long(self) -> dict:
         return self.speed_stage("speed_long")

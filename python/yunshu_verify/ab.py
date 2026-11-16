@@ -44,6 +44,16 @@ STAGES = {
         "cells": ("ab_speed_ttft_long", "ab_speed_decode_long"),
         "timing": True,
     },
+    "gspec_identity": {
+        "arms": ("base", "cand", "candoff"),
+        "cells": ("ab_gspec_identity", "ab_gspec_concurrent_identity"),
+        "capture": True,
+    },
+    "gspec_speed": {
+        "arms": ("base", "cand"),
+        "cells": ("ab_gspec_speed_decode",),
+        "timing": True,
+    },
     "round_profile": {
         "arms": ("cand",),
         "cells": ("ab_round_profile",),
@@ -60,7 +70,9 @@ SUITES = {
     "kld": ("kld",),
     "long-speed": ("speed_long",),
     "round_profile": ("round_profile",),
+    "spec": ("gspec_identity", "gspec_speed"),
 }
+GSPEC_STAGES = ("gspec_identity", "gspec_speed")  # generic-layer speculation: the candidate's drafter hints apply
 STAGE_ALIASES = {"speed-long": "speed_long"}
 OLD_STAGES = (
     "preflight",
@@ -403,7 +415,7 @@ def overall(stages: list[dict], planned: list[str], infra: str = "") -> tuple[st
 
 def numbers_en(s: dict) -> str:
     n = s.get("numbers") or {}
-    if s["name"] in ("speed", "speed_long") and n.get("cells"):
+    if s["name"] in ("speed", "speed_long", "gspec_speed") and n.get("cells"):
         parts = [
             f"{c['metric']} {c['base_median']}->{c['cand_median']} ({c['delta_pct']:+.1f}%, noise +-{c['noise_pct']:.1f}%, rounds {c['round_deltas_pct']})"
             for c in n["cells"]
@@ -415,7 +427,7 @@ def numbers_en(s: dict) -> str:
                 f"{cf['extra_rounds']} confirmation rounds (median of paired deltas, MAD noise); confirmed: {cf['confirmed_verdict']}"
             )
         return "; ".join(parts)
-    if s["name"] == "identity":
+    if s["name"] in ("identity", "gspec_identity"):
         return "; ".join(
             f"{k} {n[k]['compared']} items, {len(n[k]['mismatches'])} mismatches"
             for k in ("base_vs_cand", "spec_on_vs_off")

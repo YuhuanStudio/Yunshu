@@ -160,6 +160,9 @@ def test_arm_plan_alternates_order_and_keeps_captures_in_round_zero():
 
 
 # -- the run with a scripted queue ------------------------------------------------------------------------------------------
+GSPEC_CAPTURES = ("ab_gspec_identity", "ab_gspec_concurrent_identity")
+
+
 class FakeGq:
     """submit() plays the job: the events (and capture files) the arm sessions of that round would have written."""
 
@@ -210,7 +213,7 @@ class FakeGq:
                         **tag,
                     }
                 )
-                if cid in ("ab_identity", "ab_kld"):
+                if cid in ("ab_identity", "ab_kld", *GSPEC_CAPTURES):
                     (cap / f"{name}.{cid}.json").write_text(
                         json.dumps(self.script["capture"](name, cid))
                     )
@@ -287,7 +290,7 @@ def digest_capture(drift=False, off=False):
 
 def metrics(base_decode=80.0, cand_decode=80.0, jitter=(0.0, 0.0, 0.0), ttft=1.0):
     def m(name, cid, rnd, n):
-        if cid == "ab_speed_decode":
+        if cid in ("ab_speed_decode", "ab_gspec_speed_decode"):
             v = (base_decode if name == "base" else cand_decode) * (
                 1 + jitter[rnd % 3] * (1 if name == "cand" else 0)
             )
@@ -761,3 +764,164 @@ def test_ab_cells_are_not_picked_up_by_a_plain_run():
             load_specs(), target="server", traits=frozenset({"chat"}), tier="ab"
         ).run
     } >= {"ab_identity", "ab_speed_decode"}
+
+
+# -- generic-layer speculation cells (suite `spec`) -------------------------------------------------------------------------
+def test_spec_suite_and_stage_wiring():
+    assert ab.parse_suite("spec")[1] == ["gspec_identity", "gspec_speed"]
+    assert ab.STAGES["gspec_identity"]["arms"] == ("base", "cand", "candoff")
+    assert ab.STAGES["gspec_identity"]["capture"] and ab.STAGES["gspec_speed"]["timing"]
+    from yunshu_verify.coverage import load_specs
+
+    cells = {c.id: c for c in load_specs()}
+    for st in ("gspec_identity", "gspec_speed"):
+        for cid in ab.STAGES[st]["cells"]:
+            assert cid in cells and tuple(cells[cid].tiers) == ("ab",), cid
+    ident = cells["ab_gspec_identity"].params
+    assert ident["max_tokens"] == 256 and {"copy_code", "copy_zh", "facts_2k"} == {
+        p["name"] for p in ident["prompt"]
+    }
+    conc = cells["ab_gspec_concurrent_identity"].params
+    assert conc["concurrent"] is True and len(conc["prompt"]) == 4
+    sp = cells["ab_gspec_speed_decode"].params
+    assert sp["mode"] == "decode" and sp["reps"] == 2
+
+
+def test_spec_catalog_rows_and_exclusions_agree():
+    from yunshu_verify import coverage
+    from yunshu_verify.session import catalog_entry
+
+    for mid, d in (
+        ("qwen2.5-7b-instruct-4bit", "Qwen2.5-7B-Instruct-4bit"),
+        ("qwen3-omni-30b-a3b-instruct-4bit", "Qwen3-Omni-30B-A3B-Instruct-4bit"),
+        ("nemotron-3-nano-omni-30b-a3b-4bit", "Nemotron-3-Nano-Omni-30B-A3B-Reasoning-4bit"),
+        ("gemma-4-e2b-it-4bit", "gemma-4-e2b-it-4bit"),
+    ):
+        e = catalog_entry(mid)
+        assert e["dir"] == d and "chat" in e["traits"], mid
+        assert e["cand_env"] == ["YUNSHU_NGRAM_DEFAULT=1"], mid
+    assert catalog_entry("qwen2.5-7b-instruct-4bit")["engine"] == "LLM"
+    assert "ESTREAM F3" in catalog_entry("deepseek-v4-flash")["blocked_env"][0]
+    ids = {e.pattern for e in coverage.load_exclusions()}
+    assert "setting:YUNSHU_GENERIC_HEAD=*" in ids
+    assert not {
+        "feature:copy_rounds@generic",
+        "feature:spec_under_concurrency@generic",
+        "feature:draft_family_coverage@generic",
+    } & ids
+    cov = {c for sp in coverage.load_specs() for c in sp.covers}
+    assert {
+        "feature:copy_rounds@generic",
+        "feature:spec_under_concurrency@generic",
+        "feature:draft_family_coverage@generic",
+    } <= cov
+
+
+def spec_run(tmp_path, repo, monkeypatch, script, model="qwen2.5-7b-instruct-4bit", **kw):
+    script = {"metrics": metrics(), **script}
+    return run_ab(
+        tmp_path, repo, monkeypatch, script, model=model, suite="spec", reps=2, **kw
+    )
+
+
+def test_spec_stage_arms_the_candidate_with_the_catalog_env(tmp_path, repo, monkeypatch):
+    code, v, gq, _ = spec_run(
+        tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}}
+    )
+    assert code == 0, v
+    assert stage(v, "gspec_identity")["status"] == "PASS"
+    assert {a["name"] for a in gq.submits[0]["spec"]["arms"]} == {"base", "cand", "candoff"}
+    arms = {a["name"]: a["env"] for s in gq.submits for a in s["spec"]["arms"]}
+    assert arms["cand"]["YUNSHU_NGRAM_DEFAULT"] == "1"
+    assert "YUNSHU_NGRAM_DEFAULT" not in arms["base"]
+    assert arms["candoff"]["YUNSHU_NGRAM_DEFAULT"] == "0"
+    assert "base_vs_cand" in stage(v, "gspec_identity")["numbers"]
+    assert stage(v, "gspec_identity")["numbers"]["base_vs_cand"]["compared"] == 2
+
+
+def test_spec_identity_fails_when_the_drafter_never_engages(tmp_path, repo, monkeypatch):
+    code, v, _, _ = spec_run(
+        tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "mode": {"cand": "off", "base": "off"}}
+    )
+    st = stage(v, "gspec_identity")
+    assert code == 1 and st["status"] == "FAIL" and "spec on was not tested" in st["reasons"][0]
+
+
+def test_spec_identity_names_the_cell_of_a_spec_off_mismatch(tmp_path, repo, monkeypatch):
+    def cap(name, cid):
+        out = digest_capture()(name, cid)
+        if name == "candoff" and cid == "ab_gspec_concurrent_identity":
+            out["p"]["logprobs"] = [-1.0, -2.0, -3.0000001]
+        return out
+
+    code, v, _, _ = spec_run(
+        tmp_path, repo, monkeypatch, {"capture": cap, "mode": {"cand": "ngram", "base": "off"}}
+    )
+    r = " ".join(stage(v, "gspec_identity")["reasons"])
+    assert code == 1 and "spec on != spec off" in r and "ab_gspec_concurrent_identity" in r
+
+
+def test_spec_identity_base_mismatch_fails_even_with_another_mode(tmp_path, repo, monkeypatch):
+    def cap(name, cid):
+        return digest_capture(drift=True)(name, cid)
+
+    code, v, _, _ = spec_run(
+        tmp_path, repo, monkeypatch, {"capture": cap, "mode": {"cand": "ngram", "base": "off"}}
+    )
+    assert "base != cand" in " ".join(stage(v, "gspec_identity")["reasons"])
+
+
+def test_spec_stages_refuse_mixing_blocked_head_and_no_spec_off(tmp_path, repo, monkeypatch, capsys):
+    for extra, msg in (
+        (dict(model="deepseek-v4-flash", cand_env=["YUNSHU_GENERIC_HEAD=on"]), "ESTREAM F3"),
+        (dict(no_spec_off=True), "needs the spec-off arm"),
+        (dict(suite="identity,gspec_speed"), "run alone"),
+    ):
+        a = args(tmp_path, repo, base=str(repo), **{"suite": "spec", "model": "qwen2.5-7b-instruct-4bit", **extra})
+        monkeypatch.setattr(abrun, "resolve_model_dir", lambda entry, dirs: tmp_path)
+        rn = abrun.Runner(a, gq=FakeGq(BASE_SCRIPT), log=lambda m: None, results=Path(a.results))
+        assert rn.setup() == 2 and msg in capsys.readouterr().out
+
+
+def test_spec_speed_stage_passes_and_catches_a_regression(tmp_path, repo, monkeypatch):
+    code, v, _, _ = spec_run(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}, "metrics": metrics(cand_decode=120.0)},
+    )
+    assert stage(v, "gspec_speed")["status"] == "PASS"
+    code, v, _, _ = spec_run(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}, "metrics": metrics(cand_decode=60.0)},
+        label="slow",
+    )
+    assert stage(v, "gspec_speed")["status"] == "FAIL"
+
+
+def test_golden_concurrent_digest_must_equal_solo(monkeypatch):
+    from yunshu_verify.executors import Fail, golden
+
+    prompts = [{"name": f"p{i}", "text": f"q{i}"} for i in range(3)]
+    cell = SimpleNamespace(params={"mode": "digest", "concurrent": True, "prompt": prompts, "max_tokens": 4})
+    calls: list[str] = []
+
+    def fake(ctx, it, p, extra):
+        calls.append(it["name"])
+        bad = ctx == "bad" and len(calls) > 3 and it["name"] == "p1"
+        return {"digest": "X" if bad else it["name"], "n": 1, "prompt_tokens": 1, "tokens": ["t"], "logprobs": [0.0]}
+
+    monkeypatch.setattr(golden, "_digest_one", fake)
+    monkeypatch.setattr(golden.w, "thinking_off", lambda c: {})
+    monkeypatch.setattr(golden.w, "card", lambda ctx: None)
+    out = golden._capture(cell, "ok")
+    assert sorted(out) == ["p0", "p1", "p2"] and len(calls) == 6
+    calls.clear()
+    with pytest.raises(Fail, match="p1: concurrent answer differs"):
+        golden._capture(cell, "bad")
+    with pytest.raises(ValueError, match="concurrent"):
+        golden.validate(
+            SimpleNamespace(params={"mode": "logprobs", "concurrent": True, "window": prompts, "k": 1, "max_kld": 1, "min_top1": 1})
+        )

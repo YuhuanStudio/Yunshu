@@ -35,6 +35,7 @@ with this module's ``_compare_*`` functions.
 
 from __future__ import annotations
 
+import concurrent.futures as cf
 import hashlib
 import json
 import math
@@ -64,6 +65,8 @@ def validate(cell: Cell) -> None:
         names.add(it["name"])
         if ("text" in it) == ("facts" in it):
             raise ValueError(f"{key} {it['name']}: exactly one of text and facts")
+    if p.get("concurrent") and (p["mode"] != "digest" or len(items) < 2):
+        raise ValueError("concurrent needs mode digest and at least two prompts")
     if p["mode"] == "logprobs":
         if not (isinstance(p.get("k"), int) and 1 <= p["k"] <= 20):
             raise ValueError("logprobs needs k between 1 and 20")
@@ -156,29 +159,43 @@ def _score(ctx: Ctx, text: str, k: int) -> list[dict]:
     ]
 
 
+def _digest_one(ctx: Ctx, it: dict, p: dict, extra: dict) -> dict:
+    g = w.chat(
+        ctx,
+        {
+            "messages": w.messages(text_of(it)),
+            "max_tokens": int(p.get("max_tokens", 48)),
+            "logprobs": True,
+            "top_logprobs": 0,
+            **extra,
+        },
+    )
+    return {
+        "digest": digest(g.tokens),
+        "n": len(g.tokens),
+        "prompt_tokens": int(g.usage.get("prompt_tokens") or 0),
+        "tokens": g.tokens,
+        "logprobs": g.logprobs,
+    }
+
+
 def _capture(cell: Cell, ctx: Ctx) -> dict:
     p = cell.params
     extra = w.thinking_off(w.card(ctx))
     if p["mode"] == "digest":
-        out = {}
-        for it in p["prompt"]:
-            g = w.chat(
-                ctx,
-                {
-                    "messages": w.messages(text_of(it)),
-                    "max_tokens": int(p.get("max_tokens", 48)),
-                    "logprobs": True,
-                    "top_logprobs": 0,
-                    **extra,
-                },
-            )
-            out[it["name"]] = {
-                "digest": digest(g.tokens),
-                "n": len(g.tokens),
-                "prompt_tokens": int(g.usage.get("prompt_tokens") or 0),
-                "tokens": g.tokens,
-                "logprobs": g.logprobs,
-            }
+        out = {it["name"]: _digest_one(ctx, it, p, extra) for it in p["prompt"]}
+        if p.get("concurrent"):  # every prompt at once: each answer must equal its solo answer above
+            with cf.ThreadPoolExecutor(max_workers=len(p["prompt"])) as pool:
+                both = list(
+                    pool.map(lambda it: _digest_one(ctx, it, p, extra), p["prompt"])
+                )
+            bad = [
+                f"{it['name']}: concurrent answer differs from its solo answer"
+                for it, g in zip(p["prompt"], both, strict=True)
+                if g["digest"] != out[it["name"]]["digest"]
+            ]
+            if bad:
+                raise Fail("; ".join(bad))
         return out
     return {it["name"]: _score(ctx, text_of(it), int(p["k"])) for it in p["window"]}
 

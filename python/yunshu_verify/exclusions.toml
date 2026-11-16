@@ -55,27 +55,6 @@ expires = 2026-12-31
 [[exclude]]
 id = "setting:YUNSHU_GENERIC_HEAD=*"
 kind = "unimplemented-gap"
-reason = "the DSpark head needs the DeepSeek-V4-Flash checkpoint, which no verify cell serves yet; the identity table (spec on vs off, window vs T=1) is the gspec measurement that gates request/default"
-owner = "gspec"
-expires = 2026-12-31
-
-[[exclude]]
-id = "feature:copy_rounds@generic"
-kind = "unimplemented-gap"
-reason = "no cell drives copy or n-gram windows on the generic layer with a drafter; needs a small generic-family fixture with spec_decode requests"
-owner = "gspec"
-expires = 2026-12-31
-
-[[exclude]]
-id = "feature:draft_family_coverage@generic"
-kind = "unimplemented-gap"
-reason = "only the DSpark head is wired on the generic layer and it needs the DeepSeek-V4-Flash checkpoint (YUNSHU_GENERIC_HEAD); GLM-5.3 MTP and DFlash2 wait for their checkpoints"
-owner = "gspec"
-expires = 2026-12-31
-
-[[exclude]]
-id = "feature:spec_under_concurrency@generic"
-kind = "unimplemented-gap"
-reason = "concurrent DSpark rows need a DeepSeek-V4-Flash served model; no verify cell drives several spec_decode requests through the generic layer yet"
+reason = "memory: ESTREAM F3 (the DSpark head arm swaps on 128 GB, so the spec stages refuse it via the catalog blocked_env); the identity table (spec on vs off, window vs T=1) gates request/default"
 owner = "gspec"
 expires = 2026-12-31

@@ -121,3 +121,57 @@ tiers = ["ab"]
 est_s = 150
 facts = [70, 2300]
 max_tokens = 768
+
+# Generic-layer speculation (stages gspec_identity / gspec_speed, suite `spec`): the prompts repeat their own text so the n-gram window engages.
+[cell.ab_gspec_identity]
+covers = ["feature:copy_rounds@generic", "feature:draft_family_coverage@generic", "kernel:window_rows", "kernel:window_ssm", "kernel:hc_rows"]
+level = "L2"
+kind = "golden"
+target = ["server"]
+requires = ["chat"]
+tiers = ["ab"]
+est_s = 150
+mode = "digest"
+max_tokens = 256
+prompt = [
+  {name = "copy_code", text = "Copy the following code exactly as it is, then add a short docstring to each function.\n\ndef merge_sorted(a, b):\n    out, i, j = [], 0, 0\n    while i < len(a) and j < len(b):\n        if a[i] <= b[j]:\n            out.append(a[i]); i += 1\n        else:\n            out.append(b[j]); j += 1\n    out.extend(a[i:]); out.extend(b[j:])\n    return out\n\n\ndef flatten(xs):\n    return [y for x in xs for y in (flatten(x) if isinstance(x, list) else [x])]\n"},
+  {name = "copy_zh", text = "请把下面这段话逐字重复三遍，不要改动任何字。\n\n清晨的港口小镇慢慢醒来。渔民提着渔网走下石阶，海鸥在第一缕阳光里争抢碎屑，面包店的老板娘推开木窗，街上弥漫着海盐与热面包的香气。"},
+  {name = "facts_2k", facts = 140},
+]
+
+[cell.ab_gspec_concurrent_identity]
+covers = ["feature:spec_under_concurrency@generic"]
+level = "L2"
+kind = "golden"
+target = ["server"]
+requires = ["chat"]
+tiers = ["ab"]
+est_s = 120
+mode = "digest"
+max_tokens = 128
+concurrent = true
+prompt = [
+  {name = "copy_code", text = "Copy the following code exactly as it is.\n\ndef clamp(x, lo, hi):\n    if x < lo:\n        return lo\n    if x > hi:\n        return hi\n    return x\n\n\ndef lerp(a, b, t):\n    return a + (b - a) * t\n"},
+  {name = "copy_zh", text = "请把下面这段话逐字重复两遍。\n\n到了中午，市场里人声鼎沸，孩子们在摊位之间穿梭，渡轮的汽笛响了两次，宣告下一班船即将出发。"},
+  {name = "copy_list", text = "Repeat this list three times, unchanged: apples, pears, plums, cherries, grapes, figs, limes, melons, olives, peaches."},
+  {name = "facts_1k", facts = 70},
+]
+
+[cell.ab_gspec_speed_decode]
+covers = ["feature:copy_rounds@generic"]
+level = "L2"
+kind = "speed"
+target = ["server"]
+requires = ["chat"]
+tiers = ["ab"]
+est_s = 70
+timing = true
+mode = "decode"
+max_tokens = 256
+min_tokens = 200
+reps = 2
+max_noise = 1.0
+prompts = [
+  {name = "copy_code", text = "Repeat the following function ten times, unchanged, separated by blank lines. Do not stop early.\n\ndef merge_sorted(a, b):\n    out, i, j = [], 0, 0\n    while i < len(a) and j < len(b):\n        if a[i] <= b[j]:\n            out.append(a[i]); i += 1\n        else:\n            out.append(b[j]); j += 1\n    out.extend(a[i:]); out.extend(b[j:])\n    return out\n"},
+  {name = "copy_prose", text = "Repeat the following paragraph eight times, word for word. Do not stop early.\n\nThe harbor town woke slowly. Fishermen carried nets down the stone steps while gulls argued over the first scraps of the morning, and the baker opened her shutters to a street that smelled of salt and warm bread."},
+]
