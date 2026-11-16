@@ -394,6 +394,13 @@ class Decision:
     limit_bytes: int | None = None  # the free ceiling a refusal was measured against
 
 
+# Flush bytes per prompt token as a multiple of the KV bytes per token. The end-of-prefill flush copies the checkpoint below
+# the final one as well as the final one (the near-final skip is gone): Qwen3.8-27B memory_ladder, peak above the active
+# level, run 20261116-162523 (skip kept) -> 20261116-235803 (skip removed): 32K 13.17 -> 14.70 GiB, 64K 22.91 -> 26.40 GiB;
+# 1.15x fits the first, 1.7x covers the second within the ladder's 5 percent / 0.5 GiB margin at both depths.
+APC_FLUSH_KV_FACTOR = 1.7
+
+
 class MemoryGate:
     def __init__(
         self,
@@ -415,8 +422,8 @@ class MemoryGate:
         self.attn_heads = attn_heads
         self.expand_per_token = expand_per_token
         # bytes per prompt token the prefix cache's end-of-prefill flush copies (the checkpoints' arrays are
-        # materialized while the request's own cache is still alive: measured 1.10-1.15x the KV bytes on the
-        # 27B at 54K / 113K); 0 with no prefix cache
+        # materialized while the request's own cache is still alive: APC_FLUSH_KV_FACTOR x the KV bytes);
+        # 0 with no prefix cache
         self.flush_per_token = 0
         # measured prefill workspace of one full PREFILL_STEP chunk: (fixed, per context token) bytes
         self.workspace = workspace

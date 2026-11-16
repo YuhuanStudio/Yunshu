@@ -49,6 +49,7 @@ import mlx.core as mx
 from . import gc_policy, netguard, next_turn, settings
 from .arch import registry
 from .memory_admission import (
+    APC_FLUSH_KV_FACTOR,
     MemoryAdmissionError,
     memory_limit_error,
     metal_oom_refusal,
@@ -2436,8 +2437,8 @@ class VLMEngine:
             reserve_gb=settings.get("YUNSHU_MEMORY_RESERVE_GB"),
         )
         if gate is not None and getattr(self, "_apc_backend", None) is not None:
-            # 1.15 x the KV bytes: what the checkpoint flush copies (measured on the 27B, 54K and 113K)
-            gate.flush_per_token = int(gate.kv_per_token * 1.15)
+            # what the checkpoint flush copies, as a multiple of the KV bytes (memory_admission.APC_FLUSH_KV_FACTOR)
+            gate.flush_per_token = int(gate.kv_per_token * APC_FLUSH_KV_FACTOR)
         if gate is not None:
             logger.info(
                 "Memory admission: KV %.0f KiB/token, keeping %.1f GiB free",
@@ -3193,6 +3194,10 @@ class VLMEngine:
         runner.clear_on_idle = bool(getattr(self, "_mx_large_model", False))
         runner.stop_tokens = set(self._get_eos_ids())
         runner.inflight = lambda: self._active_count
+        if drafter is not None:
+            built = hooks.warm(self._model)
+            if built:
+                logger.info("Family kernel plans built at load: %d", built)
         runner.memory_gate = self._build_memory_gate(
             measure=generic_layer,
             packed_chunk=(
