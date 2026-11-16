@@ -415,6 +415,9 @@ def _trimmable(cache: Any, extra: int) -> bool:
         return all(_trimmable(c, extra) for c in subs)
     if not cache.is_trimmable():
         return False
+    # a pooled cache's trim cannot un-complete a pooled window (fuzz repro 11-16): its window runs in a transaction
+    if callable(getattr(cache, "start_speculation", None)):
+        return False
     size = getattr(cache, "max_size", None)
     if size is None:
         return True
