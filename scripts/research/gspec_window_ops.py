@@ -28,7 +28,8 @@ RES = collections.defaultdict(
 )  # (k, group, label) -> [calls, equal, max_abs]
 ERR = collections.defaultdict(str)
 NAMES = {}
-COMPOSITE = re.compile(r"Attention|MLP|Mlp|DecoderLayer|TransformerBlock|Block$")
+COMPOSITE = re.compile(r"Attention|MLP|Mlp|DecoderLayer|TransformerBlock|Block$|Mixer|MoE|Gate")
+SHRINK = {"conv": 3}  # conv1d windows carry kernel-1 extra input rows
 
 
 def is_tok(a, n, axis=1):
@@ -73,7 +74,7 @@ def compare(out, ref):
     return eq, mad
 
 
-def hook(group, label_of, fn, axis=1):
+def hook(group, label_of, fn, axis=1, shrink=0):
     """Wrap fn(obj, x, *rest, **kw); the token array is args[0] (axis 1), or q for sdpa (axis 2)."""
 
     @functools.wraps(fn)
@@ -81,7 +82,7 @@ def hook(group, label_of, fn, axis=1):
         m = MODE["m"]
         if m == "off" or not args or not isinstance(args[0], mx.array):
             return fn(obj, *args, **kw)
-        L = args[0].shape[axis] if args[0].ndim > axis else None
+        L = args[0].shape[axis] - shrink if args[0].ndim > axis else None
         label = label_of(obj)
         idx = SEEN[(group, label)]
         SEEN[(group, label)] += 1
@@ -100,7 +101,14 @@ def hook(group, label_of, fn, axis=1):
             return fn(obj, *args, **kw)
         PTR[key] = p + k
         new_args = list(args)
-        if (
+        if group == "conv":  # the window's padded input: the first recorded row, then each next row's newest
+            new_args[0] = mx.concatenate(
+                [recs[0][0][0]] + [r[0][0][:, -1:] for r in recs[1:]], axis=1
+            )
+        elif group == "ssm":  # token arrays (hidden, B, C, dt) of every recorded position; state of the first
+            for i in (0, 2, 3, 5):
+                new_args[i] = mx.concatenate([r[0][i] for r in recs], axis=1)
+        elif (
             group == "sdpa"
         ):  # q of every recorded position, keys/values of the last one (longest), the window mask
             new_args[0] = mx.concatenate([r[0][0] for r in recs], axis=2)
@@ -110,6 +118,8 @@ def hook(group, label_of, fn, axis=1):
                 if is_tok(a, k, axis):
                     new_args[i] = mx.concatenate([r[0][i] for r in recs], axis=axis)
         ref = cat_outs([r[2] for r in recs], 2 if group == "sdpa" else axis)
+        if group == "ssm":  # (y per position, state after the last one)
+            ref = (mx.concatenate([r[2][0] for r in recs], axis=1), recs[-1][2][1])
         try:
             out = fn(obj, *new_args, **kw)
         except Exception as e:  # noqa: BLE001
@@ -126,6 +136,10 @@ def hook(group, label_of, fn, axis=1):
 
 
 def load(path):
+    if path.startswith("tiny:"):
+        import gspec_tiny
+
+        return gspec_tiny.build(path[5:])
     try:
         from mlx_vlm.utils import load as vload
 
@@ -160,6 +174,12 @@ def install(lm):
     )
     nn.Embedding.as_linear = hook("as_linear", lab, nn.Embedding.as_linear)
     nn.RMSNorm.__call__ = hook("rmsnorm", lab, nn.RMSNorm.__call__)
+    nn.Conv1d.__call__ = hook("conv", lab, nn.Conv1d.__call__, shrink=SHRINK["conv"])
+    for mod in list(sys.modules.values()):  # every import site of the shared mamba-style ssm update
+        fn = getattr(mod, "ssm_update", None)
+        if callable(fn) and getattr(mod, "__name__", "").endswith(("ssm", "language")):
+            h = hook("ssm", lambda o: "ssm_update", lambda _o, *a, _fn=fn, **k: _fn(*a, **k))
+            mod.ssm_update = lambda *a, _h=h, **k: _h(None, *a, **k)
     stock = mx.fast.scaled_dot_product_attention
     sdpa = hook("sdpa", lambda o: "sdpa", lambda _o, *a, **k: stock(*a, **k), axis=2)
     mx.fast.scaled_dot_product_attention = lambda *a, **k: sdpa(None, *a, **k)
@@ -172,8 +192,19 @@ def install(lm):
             and "__call__" in t.__dict__
         ):
             layer = re.search(r"DecoderLayer|TransformerBlock|Block$", t.__name__)
+            n = t.__name__
             types[t] = (
-                "layer" if layer else ("attn" if "Attention" in t.__name__ else "mlp")
+                "layer"
+                if layer
+                else "attn"
+                if "Attention" in n
+                else "mixer"
+                if "Mixer" in n
+                else "gate"
+                if "Gate" in n
+                else "moe"
+                if "MoE" in n
+                else "mlp"
             )
     for t, g in types.items():
         t.__call__ = hook(g, lab, t.__dict__["__call__"])
@@ -183,10 +214,10 @@ def install(lm):
 def main(path, out_path, fix):
     lm, tok, _via = load(path)
     if fix:
-        from yunshu_engine.kernels import window_rows
+        from yunshu_engine.kernels import window_rows, window_ssm
 
         window_rows.install()
-        print("window_rows marked", window_rows.mark(lm), flush=True)
+        print("window_rows marked", window_rows.mark(lm), "window_ssm", window_ssm.mark(lm), flush=True)
     lg = lambda o: o.logits if hasattr(o, "logits") else o  # noqa: E731
     for n, m in lm.named_modules():
         NAMES[id(m)] = n
@@ -213,8 +244,8 @@ def main(path, out_path, fix):
     MODE["m"] = "off"
     print("recorded keys", len(REC), flush=True)
     passes = {
-        "leaves": {"linear", "as_linear", "rmsnorm", "sdpa"},
-        "composite": {"attn", "mlp"},
+        "leaves": {"linear", "as_linear", "rmsnorm", "sdpa", "conv", "ssm"},
+        "composite": {"attn", "mlp", "mixer", "gate", "moe"},
         "layer": {"layer"},
     }
     for pname, active in passes.items():

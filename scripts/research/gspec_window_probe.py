@@ -18,6 +18,10 @@ TEXT = (
 
 
 def load(path):
+    if path.startswith("tiny:"):
+        import gspec_tiny
+
+        return gspec_tiny.build(path[5:])
     try:
         from mlx_vlm.utils import load as vload
 
@@ -44,11 +48,11 @@ def main(path, out, fix=False):
     lm, tok, via = load(path)
     scope = contextlib.nullcontext
     if fix:
-        from yunshu_engine.kernels import hc_rows, window_rows
+        from yunshu_engine.kernels import hc_rows, window_rows, window_ssm
 
         hc_rows.install()
         window_rows.install()
-        print("window_rows marked", window_rows.mark(lm), flush=True)
+        print("window_rows marked", window_rows.mark(lm), "window_ssm", window_ssm.mark(lm), flush=True)
         scope = window_rows.window
     lg = lambda o: o.logits if hasattr(o, "logits") else o  # noqa: E731
     ids = tok.encode(TEXT)[:300]

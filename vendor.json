@@ -2999,6 +2999,36 @@
       "why": "marked unquantized tied head runs one row at a time inside a decode window",
       "source_sha256": "0327b7fdcf840274b64c39586d7b170313b24000773995cbd246d7384240ff34",
       "installed_version": "0.32.4"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/kernels/window_ssm.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.models.nemotron_h.language",
+      "symbol": "NemotronHMamba2Mixer.__call__",
+      "signature": "(self, hidden_states: mx.array, mask: Optional[mx.array], cache: Optional[ArraysCache]=None)",
+      "license": "MIT",
+      "commit": "v0.7.12",
+      "why": "window mixer: per-position conv and one-token SSM kernel with recorded state history (row-invariant spec verify on Mamba2-style models)",
+      "source_sha256": "0a3ad6634386bcec0b754cd236fc21bb89a0bf6e83eac29377bc3aaf91a83047",
+      "installed_version": "0.7.12"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/kernels/window_ssm.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.models.nemotron_h.language",
+      "symbol": "MoEGate.__call__",
+      "signature": "(self, x)",
+      "license": "MIT",
+      "commit": "v0.7.12",
+      "why": "window routing gate per row (row-invariant spec verify)",
+      "source_sha256": "6ff00c1501987c145f9af9c8238273a2a7f1db69bd84d305facace55d13498f3",
+      "installed_version": "0.7.12"
     }
   ],
   "watch": [
