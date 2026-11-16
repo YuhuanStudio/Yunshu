@@ -420,8 +420,8 @@ def _build_checkpoint(layer, model):
 
         head = load_native_head(
             config,
-            holder._qwen4_mtp_weights,
-            direct_norms=holder._qwen4_direct_norms,
+            holder._hooks._mtp_weights,
+            direct_norms=holder._hooks._direct_norms,
         )
         ids = tokenizer.encode("Explain why the sky is blue. " * 30)
     else:

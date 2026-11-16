@@ -3,11 +3,22 @@
     step = [
       {method = "POST", path = "/v1/conversations", json = {}, expect = [{status = 200}], save = {cid = "id"}},
       {method = "GET",  path = "/v1/conversations/${cid}", expect = [{status = 200}, {json = "id", eq = "${cid}"}]},
+      {method = "GET",  path = "/v1/batches/${bid}", poll = {until = ["completed", "failed"], every = 1, within = 600}, expect = [{json = "status", eq = "completed"}]},
+      {method = "POST", path = "/v1/chat/completions", json = {messages = [{role = "user", content = "${over}"}]}, expect = [{status = 400}], over_context = {var = "over", ratio = 1.2}},
     ]
 
-Step keys: ``method path json data files params headers stream expect save``. ``${name}`` in any string takes a value
-saved by an earlier step (a string that is only ``${name}`` keeps the value's type). ``stream = true`` reads server-sent events; the expectation body is then
+Step keys: ``method path json data files params headers stream expect save poll over_context``. ``${name}`` in any string
+takes a value saved by an earlier step (a string that is only ``${name}`` keeps the value's type); multipart ``files``
+content is substituted too. ``stream = true`` reads server-sent events; the expectation body is then
 ``{"events": [...], "done": bool}``. A cell stops at its first failing step (the later ones depend on it).
+
+``poll = {until = [...], field = "status", every = 0.5, within = 900}`` repeats the request (GET, for a job) until the
+JSON ``field`` is one of ``until``; the expectations judge the last response. A non-2xx poll response, an absent field
+or no terminal state within ``within`` seconds fails the step at once.
+
+``over_context = {var = "name", ratio = 1.2}`` reads the served model card's context length (``context.length``) before
+the request (``yunshu.context.length``, else ``context_length``) and saves ``${name}`` as a prompt of about ``length * ratio`` words (one token per word, so the prompt is
+longer than the window); the step's expectations then check the refusal.
 """
 
 from __future__ import annotations
@@ -15,9 +26,12 @@ from __future__ import annotations
 import json
 import re
 
+import time
+
 from .. import expect as ex
 from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
+from . import _wire
 
 METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
 STEP_KEYS = {
@@ -32,7 +46,11 @@ STEP_KEYS = {
     "expect",
     "save",
     "timeout",
+    "poll",
+    "over_context",
 }
+POLL_KEYS = {"until", "field", "every", "within"}
+OVER_KEYS = {"var", "ratio"}
 _VAR = re.compile(r"\$\{(\w+)\}")
 
 
@@ -56,6 +74,40 @@ def validate(cell: Cell) -> None:
             ex.validate(e, where)
         if "json" in st and "files" in st:
             raise ValueError(f"{where}: json and files cannot be combined")
+        if "poll" in st:
+            _validate_poll(st["poll"], where)
+            if st.get("stream"):
+                raise ValueError(f"{where}: poll and stream cannot be combined")
+        if "over_context" in st:
+            _validate_over(st["over_context"], where)
+
+
+def _number(v, lo_open: bool, where: str, what: str) -> None:
+    ok = isinstance(v, (int, float)) and not isinstance(v, bool)
+    if not ok or (v <= 0 if lo_open else v < 0):
+        raise ValueError(f"{where}: {what} must be a number {'> 0' if lo_open else '>= 0'}")
+
+
+def _validate_poll(p, where: str) -> None:
+    if not isinstance(p, dict) or set(p) - POLL_KEYS:
+        raise ValueError(f"{where}: poll takes {sorted(POLL_KEYS)}")
+    until = p.get("until")
+    if not (isinstance(until, list) and until and all(isinstance(x, str) for x in until)):
+        raise ValueError(f"{where}: poll.until is a non-empty list of states")
+    if "within" not in p:
+        raise ValueError(f"{where}: poll.within (seconds) is required")
+    _number(p["within"], True, where, "poll.within")
+    _number(p.get("every", 0.5), False, where, "poll.every")
+    if "field" in p and not isinstance(p["field"], str):
+        raise ValueError(f"{where}: poll.field is a json path")
+
+
+def _validate_over(o, where: str) -> None:
+    if not isinstance(o, dict) or set(o) - OVER_KEYS or not isinstance(o.get("var"), str):
+        raise ValueError(f"{where}: over_context takes var (a name) and ratio")
+    ratio = o.get("ratio", 1.2)
+    if not isinstance(ratio, (int, float)) or isinstance(ratio, bool) or ratio <= 1:
+        raise ValueError(f"{where}: over_context.ratio must exceed 1 (the prompt must be longer than the window)")
 
 
 def _sub(value, saved: dict):
@@ -97,6 +149,43 @@ def _sse(lines) -> dict:
     return {"events": events, "done": done}
 
 
+def _over_context(ctx: Ctx, spec: dict, saved: dict) -> None:
+    """Save ``${var}``: a prompt of about the served model's context length times ``ratio`` words."""
+    card = _wire.card(ctx)
+    length = next(
+        (v for v in (ex.lookup(card, p) for p in ("yunshu.context.length", "context_length")) if v is not ex.MISSING),
+        ex.MISSING,
+    )
+    if not isinstance(length, int) or isinstance(length, bool) or length <= 0:
+        raise Fail("the model card declares no context length (yunshu.context.length), so no over-context prompt can be sized")
+    words = int(length * float(spec.get("ratio", 1.2)))
+    saved[spec["var"]] = " ".join(["word"] * words)
+    saved.setdefault("_over_meta", {})[spec["var"]] = {"window": length, "words": words}
+
+
+def _poll(client, st: dict, saved: dict, label: str):
+    """Repeat the request until the polled field reaches a terminal state; returns the last response and the count."""
+    spec = st["poll"]
+    field = spec.get("field", "status")
+    deadline = time.monotonic() + float(spec["within"])
+    polls = 0
+    while True:
+        status, headers, body, text = _send(client, st, saved)
+        polls += 1
+        if not 200 <= status < 300:
+            raise Fail(f"{label}: poll {polls} answered {status}")
+        got = ex.lookup(body, field)
+        if got is ex.MISSING:
+            raise Fail(f"{label}: poll {polls}: json {field} is absent")
+        if got in spec["until"]:
+            return status, headers, body, text, polls
+        if time.monotonic() >= deadline:
+            raise Fail(
+                f"{label}: {field} is still {got!r} after {spec['within']}s and {polls} polls (waiting for {spec['until']})"
+            )
+        time.sleep(float(spec.get("every", 0.5)))
+
+
 def _send(client, st: dict, saved: dict):
     kw: dict = {"headers": _sub(st.get("headers", {}), saved)}
     if "params" in st:
@@ -106,8 +195,8 @@ def _send(client, st: dict, saved: dict):
     if "files" in st:
         kw["files"] = {
             k: (
-                v["filename"],
-                v["content"].encode(),
+                _sub(v["filename"], saved),
+                _sub(v["content"], saved).encode(),
                 v.get("type", "application/octet-stream"),
             )
             for k, v in st["files"].items()
@@ -132,9 +221,16 @@ def _send(client, st: dict, saved: dict):
 def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     saved: dict = dict(ctx.vars)
     seen = []
+    polls = {}
     for n, st in enumerate(cell.params["step"]):
         label = f"step {n} {st['method']} {_sub(st['path'], saved)}"
-        status, headers, body, text = _send(ctx.client, st, saved)
+        if "over_context" in st:
+            _over_context(ctx, st["over_context"], saved)
+        if "poll" in st:
+            status, headers, body, text, count = _poll(ctx.client, st, saved, label)
+            polls[n] = count
+        else:
+            status, headers, body, text = _send(ctx.client, st, saved)
         seen.append([st["method"], _sub(st["path"], saved), status])
         bad = [
             m
@@ -148,7 +244,13 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
             if got is ex.MISSING:
                 raise Fail(f"{label}: cannot save {name}: json {path} is absent")
             saved[name] = got
-    return Outcome(evidence={"requests": seen})
+    evidence = {"requests": seen}
+    if polls:
+        evidence["polls"] = polls
+    meta = saved.get("_over_meta")
+    if meta:
+        evidence["over_context"] = meta
+    return Outcome(evidence=evidence)
 
 
 register("http_case", run, validate)

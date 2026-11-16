@@ -101,6 +101,7 @@ GOOD_BAD = [  # (expectation, holds, fails)
         {"headers": {"Content-Type": "text/html"}},
     ),
     ({"text": True, "contains": "ell"}, {}, {"text": "xyz"}),
+    ({"text": True, "distinct_words_gte": 3}, {"text": "one two three"}, {"text": "one one one two"}),
     ({"status": 200}, {}, {"status": 500}),
     ({"status": [200, 201]}, {}, {"status": 404}),
 ]

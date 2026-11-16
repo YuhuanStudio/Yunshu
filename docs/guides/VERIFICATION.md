@@ -38,6 +38,8 @@ scripts/dev/yunshu-verify run --model qwen2.5-3b-instruct-4bit --device m3   # o
 scripts/dev/yunshu-verify run --model gemma-4-e2b-it-4bit --no-lock   # skip the helper's job lock (see Sessions)
 scripts/dev/yunshu-verify gpu --model ID [--tier merge] [--timing]   # one model = one gpuq job; waits and stores the results
 scripts/dev/yunshu-verify session --model ID --run-id RID   # what m3run and the gpuq job invoke (--events FILE, --skip-done to resume)
+scripts/dev/yunshu-verify ab --base REF --cand REF --model ID --suite quick   # candidate against base (see A/B runs)
+scripts/dev/yunshu-verify ab-status RUN / ab-wait RUN / ab-reprioritize RUN P   # follow, wait (exit code = the verdict's) or re-queue an A/B run
 scripts/dev/yunshu-verify runs                     # recent runs and verdicts
 scripts/dev/yunshu-verify reindex                  # rebuild the sqlite index from the event files
 ```
@@ -91,7 +93,7 @@ step = [ ... ]                         # the executor's own parameters
 
 | Executor | What it checks | Parameters |
 |---|---|---|
-| `http_case` | a sequence of HTTP requests with expectations, against the in-process app or a server | `step`: `method path json data files params headers stream expect save`; `${name}` uses a saved value; `${model}` is the served model id |
+| `http_case` | a sequence of HTTP requests with expectations, against the in-process app or a server | `step`: `method path json data files params headers stream expect save poll over_context`; `${name}` uses a saved value; `${model}` is the served model id; `poll = {until, field, every, within}` repeats a GET until a terminal state (a non-2xx answer or the deadline fails); `over_context = {var, ratio}` saves a prompt of the card's context length times `ratio` words |
 | `settings_contract` | every covered setting: parse, bounds, rejection of bad values, override > environment > config file > default, `applies` class, `docs/CONFIGURATION.md` generated | none; the settings come from `covers` |
 | `cli_help` | every covered command answers `--help` and lists its subcommands | none; the commands come from `covers` |
 | `node_test` | `node --test` on console test files; every covered `ui:api/` function must be named in them | `files` |
@@ -110,7 +112,7 @@ step = [ ... ]                         # the executor's own parameters
 | `playwright` | one browser spec on one project (needs the console's dependencies; without them INFRA) | `spec`, `project` |
 
 An expectation has one subject (`status`, `json` path, `header`, `text`) and any number of operators: `eq ne type
-nonempty contains not_contains matches in gt gte lte len_gte len_eq absent joined_contains joined_matches joined_nonempty each_has increasing all_null null_except_last`, plus `eq_sum` (equals the sum of other paths), `joined_eq_path` (the text pieces joined equal another path's) and `when` (a condition under which the rest applies). A streamed step
+nonempty contains not_contains matches in gt gte lte len_gte len_eq absent joined_contains joined_matches joined_nonempty each_has increasing all_null null_except_last`, plus `eq_sum` (equals the sum of other paths), `joined_eq_path` (the text pieces joined equal another path's) and `when` (a condition under which the rest applies). `distinct_words_gte` (on a text subject) counts the case-folded distinct words of a string: at least N. A streamed step
 (`stream = true`) is read as server-sent events and the body is `{events: [...], done: bool}`. Every operator has a
 failing example in `tests/unit/test_verify_runner.py`, so a check that cannot fail is caught. Malformed cells fail the
 guard (`coverage` lints them) before they can run.
@@ -166,6 +168,38 @@ Cells read the served model's card and judge by it, so one cell serves every cat
 old route checks and the family check: `map` rows count as migrated (all assertions are in the named cells), `partial` rows
 list the gap, `later` rows say what they wait for.
 
+## A/B runs
+
+`yunshu-verify ab --base REF --cand REF --model ID --suite SUITE --label NAME [--priority P] [--detach]` is the merge-decision
+tool: it measures a candidate commit against a base commit on one model and ends in one verdict (`PASS` exit 0, `FAIL` 1, `INFRA_ERROR`
+2, `INCONCLUSIVE` 3). A ref gets a pinned worktree under `/Volumes/P5Plus/yunshu-build/verify/trees`, a directory is used as it is
+(its uncommitted changes are hashed into the arm's key); the base must be an ancestor of the candidate (`--base-not-ancestor-ok`).
+`--model` is a catalog id or a checkpoint directory; `--env`, `--cand-env` and `--base-env` set restart-class settings and are parsed by
+each arm's own settings registry on the CPU first.
+
+* **Rounds.** One gpuq job is one round: the arms' servers load one after the other inside it (base, candidate, then the candidate
+  with `YUNSHU_VLM_DRAFT=off` while its speculation is engaged), the order alternating every round. The harness is a frozen copy of
+  this checkout's HEAD; only the server's tree differs per arm. Greedy digests and scores are deterministic and are taken in round 0;
+  every round measures the speed cells (`--reps` rounds, default 3).
+* **Suites** (`yunshu-verify ab --help`): `quick` (identity, apc, kld, speed), `decode`, `prefill`, `scheduler`, `zh`, `kld`, `long-speed`
+  (32K and 128K cold/warm TTFT and a 2048-token decode), `round_profile` (candidate only: the round driver's GPU-gap and stage profile);
+  or a comma list of stages (`identity,speed`). A yv stage that is not ported (`probe`, `smoke`, `quality`, `longqa`, `conc`, `memory`, ...)
+  is refused with exit 2, never skipped; the verdict names the yv stages a suite no longer runs.
+* **Identity.** Base and candidate greedy digests and prompt-token counts must be equal over eight prompts (English, code, two Chinese
+  scripts, 1K/2K/8K of reference notes); a logprob difference on equal tokens is cross-version drift and only reported. Spec on == off
+  must be bit-equal and the engine's own log must say `draft=off` for the off arm; a base and a candidate that engage different modes fail.
+* **Speed.** TTFT cold/warm at three sizes and decode tokens/s on three prompts, judged on the paired per-round deltas: a regression is
+  worse than `max(2 %, noise)` (`--speed-tol`) with all but one round agreeing (and 5 ms for a time), regressions are confirmed with two
+  more rounds and robust statistics (median of deltas, 1.4826 x MAD), and a metric whose noise is above 5 % makes the stage `INCONCLUSIVE`.
+  A round whose job was CPU-contended or paused is rerun (timing cells only, twice); still rejected, the stage is `INCONCLUSIVE`.
+* **State and results.** `<store>/ab/<label>-<candidate key>/` holds `state.json`, the event files, `verdict.json` and `verdict.md` (a Chinese
+  summary and an English PERF_TREND block). Rerunning the same command re-attaches to a live job and reuses finished rounds; other
+  parameters under the same label are refused. The result store gets a run of tier `ab` (arm cells as variants `<arm>.r<round>`, the
+  comparisons as cells `ab:<stage>`, GPU seconds and loads as `ab:budget`), so the console's Verification tab lists A/B runs.
+* **Not ported from `yv ab`.** The context x kind grid and follow-up turns, the fp32-reference KLD arm, `--spec-modes` and the
+  `--*-change-ok` allowances, arm-specific virtual environments, `--observe`, base caches (`--reuse-base-speed`) and the m3 lane of
+  `round_profile`. `docs/research/verify2/AB_PARITY.md` lists every yv mechanism and where it went.
+
 ## Cold references and speed cells
 
 A speed cell in a session is a stand-in for a fresh process's first request only if the two agree. `yunshu-verify cold-ab
@@ -181,7 +215,7 @@ re-run it for another family before trusting a speed cell there.
 Built: the manifest and its extractors, the coverage guard with the shrink-only baseline, the cell format and its
 lint, the runner (selection by target, tier and trait; fail-closed statuses; budget-drift report), the executors in the
 table above, in-process, helper-Mac and GPU-queue sessions, the model catalog, the migration table, the result store, the
-read-only QA routes and the console's Verification tab with its coverage and trends views. Not built yet: engagement counters, memory ladders, long-context needle
+read-only QA routes and the console's Verification tab with its coverage and trends views. Not built yet: engagement counters, long-context needle
 and paired MMLU-Pro executors, the baseline comparison of speed numbers, the three-arm hooked KLD capture, image / video generation and Realtime cells, the
 receipts view in the console, and the removal of the old tools. Coverage numbers come from `yunshu-verify coverage`;
 this guide does not repeat them.

@@ -4,7 +4,7 @@ import copy
 import json
 from types import SimpleNamespace
 
-from yunshu_engine.deepseek_v4_chat import TEMPLATE_MARKERS, install, render
+from yunshu_engine.arch.generic.deepseek_v4_chat import TEMPLATE_MARKERS, install, render
 from yunshu_engine.tool_format import formats_for_tokenizer, parse_tool_output
 
 
@@ -134,3 +134,11 @@ def test_vlm_formatting_keeps_interleaved_reasoning():
     assert "Need local weather.</think>" in text
     assert "<tool_result>Sunny</tool_result>" in text
     assert "Use tools carefully." in text
+
+
+def test_encoder_resolves_from_the_arch_package_that_declares_it():
+    import yunshu_engine.arch.generic.deepseek_v4_chat as encoder
+    from yunshu_engine.arch import registry
+
+    assert registry.chat_encoder("deepseek_v4") is encoder
+    assert registry.chat_encoder("qwen3_5") is None

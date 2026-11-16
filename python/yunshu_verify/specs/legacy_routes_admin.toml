@@ -1,0 +1,410 @@
+# Cells migrated from the route_checks checks of scripts/research/route_checks.py (API keys, batches, Ollama, Responses,
+# Realtime secrets, evals, embeddings, console admin routes, Tavily), in the style of the other spec files.
+
+[cell.batches_input_errors]
+covers = ["route:POST /v1/batches"]
+level = "L1"
+kind = "http_case"
+target = ["inproc", "server"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/batches", json = {input_file_id = "file-nope", endpoint = "/v1/chat/completions", completion_window = "24h"}, expect = [{status = [400, 404]}, {json = "error.message", nonempty = true}, {json = "error.type", nonempty = true}]},
+]
+
+[cell.message_batches_validation]
+covers = [
+  "route:POST /v1/messages/batches", "route:GET /v1/messages/batches/{batch_id}", "route:POST /v1/messages/batches/{batch_id}/cancel",
+  "route:DELETE /v1/messages/batches/{batch_id}", "route:GET /v1/messages/batches/{batch_id}/results",
+]
+level = "L1"
+kind = "http_case"
+target = ["inproc", "server"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/messages/batches", headers = {anthropic-version = "2023-06-01"}, json = {requests = []}, expect = [{status = 400}, {json = "type", eq = "error"}, {json = "error.type", nonempty = true}, {json = "error.message", nonempty = true}]},
+  {method = "POST", path = "/v1/messages/batches", headers = {anthropic-version = "2023-06-01"}, json = {requests = [{custom_id = "bad id", params = {model = "m", max_tokens = 1, messages = []}}]}, expect = [{status = 400}, {json = "error.message", contains = "custom_id"}]},
+  {method = "POST", path = "/v1/messages/batches", headers = {anthropic-version = "2023-06-01"}, json = {requests = [{custom_id = "a", params = {model = "m", max_tokens = 1, messages = []}}, {custom_id = "a", params = {model = "m", max_tokens = 1, messages = []}}]}, expect = [{status = 400}, {json = "error.message", contains = "duplicate"}]},
+  {method = "GET", path = "/v1/messages/batches/msgbatch_nope", headers = {anthropic-version = "2023-06-01"}, expect = [{status = 404}, {json = "type", eq = "error"}, {json = "error.message", contains = "not found"}]},
+  {method = "POST", path = "/v1/messages/batches/msgbatch_nope/cancel", headers = {anthropic-version = "2023-06-01"}, json = {}, expect = [{status = 404}, {json = "type", eq = "error"}]},
+  {method = "DELETE", path = "/v1/messages/batches/msgbatch_nope", headers = {anthropic-version = "2023-06-01"}, expect = [{status = 404}, {json = "type", eq = "error"}]},
+  {method = "GET", path = "/v1/messages/batches/msgbatch_nope/results", headers = {anthropic-version = "2023-06-01"}, expect = [{status = 404}, {json = "type", eq = "error"}]},
+]
+
+[cell.sdk_openai_batches_lifecycle]
+covers = ["route:POST /v1/batches", "route:GET /v1/batches", "route:GET /v1/batches/{batch_id}", "route:POST /v1/batches/{batch_id}/cancel"]
+level = "L1"
+kind = "sdk_case"
+sdk = "openai"
+target = ["server"]
+requires = ["chat"]
+est_s = 5
+step = [
+  {call = "files.create", args = {file = {filename = "batch.jsonl", content = "{\"custom_id\":\"req-0\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 0.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-1\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 1.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-2\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 2.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-3\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 3.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-4\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 4.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-5\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 5.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-6\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 6.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-7\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 7.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-8\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 8.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-9\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 9.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-10\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 10.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-11\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 11.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-12\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 12.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-13\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 13.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-14\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 14.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-15\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 15.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-16\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 16.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-17\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 17.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-18\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 18.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-19\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 19.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-20\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 20.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-21\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 21.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-22\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 22.\"}],\"max_tokens\":12}}\n{\"custom_id\":\"req-23\",\"method\":\"POST\",\"url\":\"/v1/chat/completions\",\"body\":{\"model\":\"${model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the number 23.\"}],\"max_tokens\":12}}\n"}, purpose = "batch"}, expect = [{json = "id", nonempty = true}], save = {fid = "id"}},
+  {call = "batches.create", args = {input_file_id = "${fid}", endpoint = "/v1/chat/completions", completion_window = "24h"}, expect = [{json = "id", nonempty = true}, {json = "object", eq = "batch"}, {json = "input_file_id", eq = "${fid}"}], save = {bid = "id"}},
+  {call = "batches.list", expect = [{json = "data.*.id", contains = "${bid}"}]},
+  {call = "batches.retrieve", args = {batch_id = "${bid}"}, expect = [{json = "id", eq = "${bid}"}, {json = "input_file_id", eq = "${fid}"}]},
+  {call = "batches.cancel", args = {batch_id = "${bid}"}, expect = [{json = "status", in = ["cancelling", "cancelled"]}]},
+]
+
+[cell.sdk_anthropic_message_batches_lifecycle]
+covers = [
+  "route:POST /v1/messages/batches", "route:GET /v1/messages/batches", "route:GET /v1/messages/batches/{batch_id}",
+  "route:POST /v1/messages/batches/{batch_id}/cancel",
+]
+level = "L1"
+kind = "sdk_case"
+sdk = "anthropic"
+target = ["server"]
+requires = ["chat"]
+est_s = 5
+step = [
+  {call = "messages.batches.create", args = {requests = [
+    {custom_id = "m-0", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 0."}]}},
+    {custom_id = "m-1", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 1."}]}},
+    {custom_id = "m-2", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 2."}]}},
+    {custom_id = "m-3", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 3."}]}},
+    {custom_id = "m-4", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 4."}]}},
+    {custom_id = "m-5", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 5."}]}},
+    {custom_id = "m-6", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 6."}]}},
+    {custom_id = "m-7", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 7."}]}},
+    {custom_id = "m-8", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 8."}]}},
+    {custom_id = "m-9", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 9."}]}},
+    {custom_id = "m-10", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 10."}]}},
+    {custom_id = "m-11", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 11."}]}},
+    {custom_id = "m-12", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 12."}]}},
+    {custom_id = "m-13", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 13."}]}},
+    {custom_id = "m-14", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 14."}]}},
+    {custom_id = "m-15", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 15."}]}},
+    {custom_id = "m-16", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 16."}]}},
+    {custom_id = "m-17", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 17."}]}},
+    {custom_id = "m-18", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 18."}]}},
+    {custom_id = "m-19", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 19."}]}},
+    {custom_id = "m-20", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 20."}]}},
+    {custom_id = "m-21", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 21."}]}},
+    {custom_id = "m-22", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 22."}]}},
+    {custom_id = "m-23", params = {model = "${model}", max_tokens = 12, messages = [{role = "user", content = "Reply with the number 23."}]}},
+
+  ]}, expect = [{json = "id", nonempty = true}, {json = "processing_status", in = ["in_progress", "ended"]}], save = {bid = "id"}},
+  {call = "messages.batches.list", expect = [{json = "data.*.id", contains = "${bid}"}]},
+  {call = "messages.batches.retrieve", args = {message_batch_id = "${bid}"}, expect = [{json = "id", eq = "${bid}"}]},
+  {call = "messages.batches.cancel", args = {message_batch_id = "${bid}"}, expect = [{json = "processing_status", in = ["canceling", "ended"]}]},
+]
+
+[cell.load_refused_without_model_manager]
+covers = ["route:POST /v1/models/load"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/models/load", json = {model = "${model}"}, expect = [{status = 400}, {json = "error.message", contains = "model manager"}, {json = "error.type", nonempty = true}]},
+]
+
+[cell.ollama_chat_generate_counts_and_ndjson]
+covers = ["route:POST /api/chat", "route:POST /api/generate"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 3
+step = [
+  {method = "POST", path = "/api/chat", json = {model = "${model}", messages = [{role = "user", content = "Hi"}], stream = false, options = {num_predict = 8}}, expect = [{status = 200}, {json = "done", eq = true}, {json = "message", type = "dict"}, {json = "prompt_eval_count", gt = 0}]},
+  {method = "POST", path = "/api/generate", json = {model = "${model}", prompt = "Hi", stream = false, options = {num_predict = 8}}, expect = [{status = 200}, {json = "done", eq = true}, {json = "response", type = "str"}]},
+  {method = "POST", path = "/api/generate", stream = true, json = {model = "${model}", prompt = "Hi", options = {num_predict = 8}}, expect = [{status = 200}, {text = true, matches = "\\A(?:\\{[^\\n]*\"response\"[^\\n]*\\}\\s*\\n)*\\{[^\\n]*\"response\"[^\\n]*\"done\":\\s*true[^\\n]*\\}\\s*\\Z"}]},
+]
+
+[cell.ollama_management_verbs_refused]
+covers = ["route:POST /api/pull", "route:POST /api/push", "route:POST /api/create", "route:POST /api/copy", "route:DELETE /api/delete", "route:POST /api/embed", "route:POST /api/embeddings"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat", "!embedding"]
+est_s = 3
+step = [
+  {method = "POST", path = "/api/embed", json = {model = "${model}", input = "hello"}, timeout = 120, expect = [{status = [200, 400, 404, 422, 501]}, {json = "error", type = "str", nonempty = true, when = {status = [400, 404, 422, 501]}}]},
+  {method = "POST", path = "/api/embeddings", json = {model = "${model}", prompt = "hello"}, timeout = 120, expect = [{status = [200, 400, 404, 422, 501]}, {json = "error", type = "str", nonempty = true, when = {status = [400, 404, 422, 501]}}]},
+  {method = "POST", path = "/api/pull", json = {model = "unsupported-gguf:latest", stream = false}, timeout = 120, expect = [{status = [400, 401, 403, 404, 501]}, {json = "error", type = "str", nonempty = true}]},
+  {method = "POST", path = "/api/push", json = {model = "no/such-model-xyz", stream = false}, timeout = 120, expect = [{status = [400, 401, 403, 404, 501]}, {json = "error", type = "str", nonempty = true}]},
+  {method = "POST", path = "/api/create", json = {model = "routes-x", from = "no-such-base", stream = false}, timeout = 120, expect = [{status = [400, 401, 403, 404, 501]}, {json = "error", type = "str", nonempty = true}]},
+  {method = "POST", path = "/api/copy", json = {source = "no-such-model-xyz", destination = "routes-copy"}, timeout = 120, expect = [{status = [400, 401, 403, 404, 501]}, {json = "error", type = "str", nonempty = true}]},
+  {method = "DELETE", path = "/api/delete", json = {model = "no-such-model-xyz"}, timeout = 120, expect = [{status = [400, 401, 403, 404, 501]}, {json = "error", type = "str", nonempty = true}]},
+]
+
+[cell.sdk_openai_realtime_secrets]
+covers = ["route:POST /v1/realtime/client_secrets", "route:POST /v1/realtime/sessions", "route:POST /v1/realtime/transcription_sessions"]
+level = "L1"
+kind = "sdk_case"
+sdk = "openai"
+target = ["server"]
+requires = ["chat"]
+est_s = 5
+step = [
+  {call = "realtime.client_secrets.create", args = {expires_after = {anchor = "created_at", seconds = 300}, session = {type = "realtime", model = "${model}", instructions = "Reply briefly.", output_modalities = ["text"]}}, expect = [{json = "value", matches = "^ek_"}, {json = "session.type", eq = "realtime"}, {json = "session.instructions", eq = "Reply briefly."}]},
+  {call = "beta.realtime.sessions.create", args = {model = "${model}", instructions = "hi", modalities = ["text"]}, expect = [{json = "client_secret.value", matches = "^ek_"}, {json = "modalities", eq = ["text"]}]},
+  {call = "beta.realtime.transcription_sessions.create", args = {input_audio_transcription = {model = "whisper-1"}}, expect = [{json = "client_secret.value", matches = "^ek_"}]},
+  {call = "realtime.client_secrets.create", args = {expires_after = {anchor = "created_at", seconds = 1}}, error = 400, expect = [{json = "body.message", nonempty = true}, {json = "body.type", nonempty = true}]},
+]
+
+[cell.sdk_openai_responses_lifecycle]
+covers = [
+  "route:POST /v1/responses", "route:GET /v1/responses/{response_id}", "route:DELETE /v1/responses/{response_id}",
+  "route:POST /v1/responses/{response_id}/cancel", "route:GET /v1/responses/{response_id}/input_items",
+]
+level = "L1"
+kind = "sdk_case"
+sdk = "openai"
+target = ["server"]
+requires = ["chat"]
+est_s = 5
+step = [
+  {call = "responses.create", args = {model = "${model}", input = "Remember the number 7.", store = true, max_output_tokens = 32}, expect = [{json = "id", nonempty = true}, {json = "status", in = ["completed", "incomplete"]}], save = {rid = "id", rout = "output"}},
+  {call = "responses.retrieve", args = {response_id = "${rid}"}, expect = [{json = "id", eq = "${rid}"}, {json = "output", eq = "${rout}"}]},
+  {call = "responses.input_items.list", args = {response_id = "${rid}"}, expect = [{json = "data", len_eq = 1}, {json = "data.0.type", eq = "message"}]},
+  {call = "responses.create", args = {model = "${model}", input = "What number?", previous_response_id = "${rid}", store = true, max_output_tokens = 32}, expect = [{json = "previous_response_id", eq = "${rid}"}], save = {r2 = "id"}},
+  {call = "responses.input_items.list", args = {response_id = "${r2}"}, expect = [{json = "data", len_gte = 1}]},
+  {call = "responses.create", args = {model = "${model}", input = "Hi", store = false, max_output_tokens = 8}, expect = [{json = "id", nonempty = true}], save = {r3 = "id"}},
+  {call = "responses.retrieve", args = {response_id = "${r3}"}, error = 404, expect = [{json = "body.message", nonempty = true}, {json = "body.type", nonempty = true}]},
+  {call = "responses.cancel", args = {response_id = "${rid}"}, expect = [{json = "status", in = ["completed", "incomplete"]}]},
+  {call = "responses.cancel", args = {response_id = "resp-does-not-exist"}, error = 404, expect = [{json = "body.message", nonempty = true}]},
+  {call = "responses.create", args = {model = "${model}", input = "Count from 1 to 2000, one number per line.", background = true, store = true, max_output_tokens = 2000}, expect = [{json = "status", in = ["queued", "in_progress", "completed"]}], save = {bg = "id"}},
+  {call = "responses.cancel", args = {response_id = "${bg}"}, expect = [{json = "status", in = ["cancelled", "completed"]}]},
+  {call = "responses.delete", args = {response_id = "${rid}"}, expect = [{json = "id", absent = true}]},
+  {call = "responses.delete", args = {response_id = "${r2}"}, expect = [{json = "id", absent = true}]},
+  {call = "responses.retrieve", args = {response_id = "${rid}"}, error = 404, expect = [{json = "body.message", nonempty = true}]},
+  {call = "responses.input_items.list", args = {response_id = "${rid}"}, error = 404},
+]
+
+[cell.sdk_openai_responses_custom_tool]
+covers = ["route:POST /v1/responses"]
+level = "L1"
+kind = "sdk_case"
+sdk = "openai"
+target = ["server"]
+requires = ["chat"]
+est_s = 5
+step = [
+  {call = "responses.create", args = {model = "${model}", input = "Call echo_freeform with input HELLO.", tools = [{type = "custom", name = "echo_freeform", description = "Return the requested text as freeform input", format = {type = "text"}}], tool_choice = {type = "custom", name = "echo_freeform"}, extra_body = {enable_thinking = false}, max_output_tokens = 256}, expect = [{json = "output.0.type", eq = "custom_tool_call"}, {json = "output.0.name", eq = "echo_freeform"}, {json = "output.0.input", type = "str", nonempty = true}], save = {rid = "id", cid = "output.0.call_id"}},
+  {call = "responses.create", args = {model = "${model}", previous_response_id = "${rid}", input = [{type = "custom_tool_call_output", call_id = "${cid}", output = "HELLO"}], max_output_tokens = 8}, expect = [{json = "output", nonempty = true}]},
+  {call = "responses.create", args = {model = "${model}", input = "Call echo_freeform with input HELLO.", tools = [{type = "custom", name = "echo_freeform", description = "Return the requested text as freeform input", format = {type = "text"}}], tool_choice = {type = "custom", name = "echo_freeform"}, extra_body = {enable_thinking = false}, max_output_tokens = 256, stream = true}, expect = [{json = "events.*.type", contains = "response.custom_tool_call_input.done"}, {json = "events.-1.response.output.0.type", eq = "custom_tool_call"}, {json = "events.-1.response.output.0.name", eq = "echo_freeform"}, {json = "events.-1.response.output.0.input", type = "str", nonempty = true}], save = {rid2 = "events.-1.response.id", cid2 = "events.-1.response.output.0.call_id"}},
+  {call = "responses.create", args = {model = "${model}", previous_response_id = "${rid2}", input = [{type = "custom_tool_call_output", call_id = "${cid2}", output = "HELLO"}], max_output_tokens = 8}, expect = [{json = "output", nonempty = true}]},
+]
+
+[cell.responses_compact_roundtrip]
+covers = ["route:POST /v1/responses/compact"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/responses/compact", timeout = 300, json = {model = "${model}", input = [{role = "user", content = "Fact number 0: the item 0 costs 0 coins. Fact number 1: the item 1 costs 3 coins. Fact number 2: the item 2 costs 6 coins. Fact number 3: the item 3 costs 9 coins. Fact number 4: the item 4 costs 12 coins. Fact number 5: the item 5 costs 15 coins. Fact number 6: the item 6 costs 18 coins. Fact number 7: the item 7 costs 21 coins. Fact number 8: the item 8 costs 24 coins. Fact number 9: the item 9 costs 27 coins. Fact number 10: the item 10 costs 30 coins. Fact number 11: the item 11 costs 33 coins. Fact number 12: the item 12 costs 36 coins. Fact number 13: the item 13 costs 39 coins. Fact number 14: the item 14 costs 42 coins. Fact number 15: the item 15 costs 45 coins. Fact number 16: the item 16 costs 48 coins. Fact number 17: the item 17 costs 51 coins. Fact number 18: the item 18 costs 54 coins. Fact number 19: the item 19 costs 57 coins. Fact number 20: the item 20 costs 60 coins. Fact number 21: the item 21 costs 63 coins. Fact number 22: the item 22 costs 66 coins. Fact number 23: the item 23 costs 69 coins. Fact number 24: the item 24 costs 72 coins. Fact number 25: the item 25 costs 75 coins. Fact number 26: the item 26 costs 78 coins. Fact number 27: the item 27 costs 81 coins. Fact number 28: the item 28 costs 84 coins. Fact number 29: the item 29 costs 87 coins. Fact number 30: the item 30 costs 90 coins. Fact number 31: the item 31 costs 93 coins. Fact number 32: the item 32 costs 96 coins. Fact number 33: the item 33 costs 99 coins. Fact number 34: the item 34 costs 102 coins. Fact number 35: the item 35 costs 105 coins. Fact number 36: the item 36 costs 108 coins. Fact number 37: the item 37 costs 111 coins. Fact number 38: the item 38 costs 114 coins. Fact number 39: the item 39 costs 117 coins. "}, {role = "user", content = "Summarise."}]}, expect = [{status = 200}, {json = "object", eq = "response.compaction"}, {json = "output", nonempty = true}, {json = "output.*.type", contains = "compaction"}, {json = "usage.input_tokens", gte = 1}], save = {packed = "output"}},
+  {method = "POST", path = "/v1/responses", timeout = 300, json = {model = "${model}", input = "${packed}", max_output_tokens = 16}, expect = [{status = 200}, {json = "status", in = ["completed", "incomplete"]}]},
+]
+
+[cell.sdk_openai_responses_compact]
+covers = ["route:POST /v1/responses/compact"]
+level = "L1"
+kind = "sdk_case"
+sdk = "openai"
+target = ["server"]
+requires = ["chat"]
+est_s = 5
+step = [
+  {call = "responses.compact", args = {model = "${model}", input = [{role = "user", content = "Fact number 0: the item 0 costs 0 coins. Fact number 1: the item 1 costs 3 coins. Fact number 2: the item 2 costs 6 coins. Fact number 3: the item 3 costs 9 coins. Fact number 4: the item 4 costs 12 coins. Fact number 5: the item 5 costs 15 coins. Fact number 6: the item 6 costs 18 coins. Fact number 7: the item 7 costs 21 coins. Fact number 8: the item 8 costs 24 coins. Fact number 9: the item 9 costs 27 coins. Fact number 10: the item 10 costs 30 coins. Fact number 11: the item 11 costs 33 coins. Fact number 12: the item 12 costs 36 coins. Fact number 13: the item 13 costs 39 coins. Fact number 14: the item 14 costs 42 coins. Fact number 15: the item 15 costs 45 coins. Fact number 16: the item 16 costs 48 coins. Fact number 17: the item 17 costs 51 coins. Fact number 18: the item 18 costs 54 coins. Fact number 19: the item 19 costs 57 coins. Fact number 20: the item 20 costs 60 coins. Fact number 21: the item 21 costs 63 coins. Fact number 22: the item 22 costs 66 coins. Fact number 23: the item 23 costs 69 coins. Fact number 24: the item 24 costs 72 coins. Fact number 25: the item 25 costs 75 coins. Fact number 26: the item 26 costs 78 coins. Fact number 27: the item 27 costs 81 coins. Fact number 28: the item 28 costs 84 coins. Fact number 29: the item 29 costs 87 coins. Fact number 30: the item 30 costs 90 coins. Fact number 31: the item 31 costs 93 coins. Fact number 32: the item 32 costs 96 coins. Fact number 33: the item 33 costs 99 coins. Fact number 34: the item 34 costs 102 coins. Fact number 35: the item 35 costs 105 coins. Fact number 36: the item 36 costs 108 coins. Fact number 37: the item 37 costs 111 coins. Fact number 38: the item 38 costs 114 coins. Fact number 39: the item 39 costs 117 coins. "}, {role = "user", content = "Summarise."}]}, expect = [{json = "object", eq = "response.compaction"}, {json = "output", nonempty = true}, {json = "output.*.type", contains = "compaction"}, {json = "usage.input_tokens", gte = 1}]},
+]
+
+[cell.embeddings_refused_by_chat_models]
+covers = ["route:POST /v1/embeddings", "route:POST /v1/pooling", "route:POST /v1/score", "route:POST /v1/rerank", "route:POST /v1/classify"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat", "!embedding"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/embeddings", json = {model = "${model}", input = "hello"}, timeout = 120, expect = [{status = [400, 404, 501]}, {json = "error.message", nonempty = true}, {json = "error.type", nonempty = true}]},
+  {method = "POST", path = "/v1/embeddings", json = {model = "${model}", input = ""}, expect = [{status = 400}, {json = "error.message", nonempty = true}, {json = "error.type", nonempty = true}]},
+  {method = "POST", path = "/v1/pooling", json = {model = "${model}", input = "hello"}, timeout = 120, expect = [{status = [200, 400, 404, 422, 501]}, {json = "error.message", nonempty = true, when = {status = [400, 404, 422, 501]}}]},
+  {method = "POST", path = "/v1/score", json = {model = "${model}", text_1 = "a cat", text_2 = "a feline"}, timeout = 120, expect = [{status = [200, 400, 404, 422, 501]}, {json = "error.message", nonempty = true, when = {status = [400, 404, 422, 501]}}]},
+  {method = "POST", path = "/v1/rerank", json = {model = "${model}", query = "cat", documents = ["a feline", "a car"]}, timeout = 120, expect = [{status = [200, 400, 404, 422, 501]}, {json = "error.message", nonempty = true, when = {status = [400, 404, 422, 501]}}]},
+  {method = "POST", path = "/v1/classify", json = {model = "${model}", input = "hello", labels = ["greeting", "farewell"]}, timeout = 120, expect = [{status = [200, 400, 404, 422, 501]}, {json = "error.message", nonempty = true, when = {status = [400, 404, 422, 501]}}]},
+]
+
+[cell.embeddings_empty_input_and_pooling]
+covers = ["route:POST /v1/embeddings", "route:POST /v1/pooling", "route:POST /v1/rerank", "route:POST /v1/classify", "route:POST /v1/score"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["embedding"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/embeddings", json = {model = "${model}", input = ""}, expect = [{status = 400}, {json = "error.message", nonempty = true}, {json = "error.type", nonempty = true}]},
+  {method = "POST", path = "/v1/pooling", json = {model = "${model}", input = "hello"}, timeout = 120, expect = [{status = [200, 400, 404, 422, 501]}, {json = "error.message", nonempty = true, when = {status = [400, 404, 422, 501]}}]},
+  {method = "POST", path = "/v1/rerank", json = {model = "${model}", query = "cat", documents = ["a feline", "a car"]}, timeout = 120, expect = [{status = [200, 400, 404, 422, 501]}, {json = "error.message", nonempty = true, when = {status = [400, 404, 422, 501]}}]},
+  {method = "POST", path = "/v1/classify", json = {model = "${model}", input = "hello", labels = ["greeting", "farewell"]}, timeout = 120, expect = [{status = [200, 400, 404, 422, 501]}, {json = "error.message", nonempty = true, when = {status = [400, 404, 422, 501]}}]},
+]
+
+[cell.image_generation_refused_by_chat_models]
+covers = ["route:POST /v1/images/generations", "route:POST /v1/images/generations/stream"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat", "!image"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/images/generations", json = {model = "${model}", prompt = "a red square", n = 1, size = "256x256"}, timeout = 120, expect = [{status = 404}, {json = "error.message", contains = "cannot generate or edit images"}, {json = "error.type", nonempty = true}]},
+  {method = "POST", path = "/v1/images/generations/stream", json = {model = "${model}", prompt = "a red square", size = "256x256"}, timeout = 120, expect = [{status = 404}, {json = "error.message", contains = "cannot generate or edit images"}]},
+]
+
+[cell.sdk_openai_image_generation_refused]
+covers = ["route:POST /v1/images/generations"]
+level = "L1"
+kind = "sdk_case"
+sdk = "openai"
+target = ["server"]
+requires = ["chat", "!image"]
+est_s = 5
+step = [
+  {call = "images.generate", args = {model = "${model}", prompt = "a red square"}, error = 404, expect = [{json = "body.message", nonempty = true}]},
+]
+
+[cell.omni_speech_refused_by_non_omni_models]
+covers = ["route:POST /v1/omni/speech/stream"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat", "!omni"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/omni/speech/stream", json = {text = "Hello"}, timeout = 120, expect = [{status = [200, 404, 422, 501, 503]}, {json = "error.message", nonempty = true, when = {status = [404, 422, 501, 503]}}]},
+]
+
+[cell.sdk_openai_evals_lifecycle]
+covers = [
+  "route:POST /v1/evals", "route:GET /v1/evals", "route:GET /v1/evals/{eval_id}", "route:POST /v1/evals/{eval_id}", "route:DELETE /v1/evals/{eval_id}",
+  "route:POST /v1/evals/{eval_id}/runs", "route:GET /v1/evals/{eval_id}/runs", "route:GET /v1/evals/{eval_id}/runs/{run_id}",
+  "route:POST /v1/evals/{eval_id}/runs/{run_id}/cancel", "route:DELETE /v1/evals/{eval_id}/runs/{run_id}",
+]
+level = "L1"
+kind = "sdk_case"
+sdk = "openai"
+target = ["server"]
+requires = ["chat"]
+est_s = 5
+step = [
+  {call = "evals.create", args = {name = "route smoke", data_source_config = {type = "custom", item_schema = {type = "object"}}, testing_criteria = [
+    {type = "string_check", name = "string", input = "{{sample.output_text}}", reference = "hello", operation = "ne"},
+    {type = "text_similarity", name = "lexical", input = "{{item.answer}}", reference = "hello", evaluation_metric = "rouge_l", pass_threshold = 1},
+    {type = "score_model", name = "score", model = "${model}", input = [{role = "user", content = "Assign score 1. Return only JSON with score."}], range = [0, 1], pass_threshold = 0},
+    {type = "label_model", name = "label", model = "${model}", input = [{role = "user", content = "Assign label good. Return only JSON with label."}], labels = ["good", "bad"], passing_labels = ["good", "bad"]},
+  ]}, expect = [{json = "id", nonempty = true}], save = {eid = "id"}},
+  {call = "evals.retrieve", args = {eval_id = "${eid}"}, expect = [{json = "id", eq = "${eid}"}]},
+  {call = "evals.update", args = {eval_id = "${eid}", name = "updated", metadata = {check = "evals"}}, expect = [{json = "name", eq = "updated"}]},
+  {call = "evals.list", expect = [{json = "data.*.id", contains = "${eid}"}]},
+  {call = "evals.runs.create", args = {eval_id = "${eid}", data_source = {type = "completions", model = "${model}", input_messages = {type = "template", template = [{role = "user", content = "Reply with one word: hi"}]}, sampling_params = {max_completion_tokens = 32, temperature = 0}, source = {type = "file_content", content = [
+
+  ]}}}, expect = [{json = "id", nonempty = true}], save = {rid = "id"}},
+  {call = "evals.runs.retrieve", args = {run_id = "${rid}", eval_id = "${eid}"}, expect = [{json = "id", eq = "${rid}"}]},
+  {call = "evals.runs.list", args = {eval_id = "${eid}"}, expect = [{json = "data.*.id", contains = "${rid}"}]},
+  {call = "evals.runs.cancel", args = {run_id = "${rid}", eval_id = "${eid}"}, expect = [{json = "status", eq = "canceled"}]},
+  {call = "evals.runs.delete", args = {run_id = "${rid}", eval_id = "${eid}"}, expect = [{json = "deleted", eq = true}]},
+  {call = "evals.delete", args = {eval_id = "${eid}"}, expect = [{json = "deleted", eq = true}]},
+]
+
+[cell.console_admin_config_writes]
+covers = [
+  "route:POST /v1/yunshu/service/restart", "route:PATCH /v1/yunshu/config",
+  "route:GET /v1/yunshu/cors", "route:PATCH /v1/yunshu/cors",
+]
+level = "L1"
+kind = "http_case"
+target = ["server"]  # in-process the app's key store turns auth on after the api_keys cells, so admin PATCHes need a bearer
+est_s = 3
+step = [
+  {method = "PATCH", path = "/v1/yunshu/config", json = {settings = {YUNSHU_BATCH_MAX_ITEMS = 321}, dry_run = true}, expect = [{status = 200}]},
+  {method = "PATCH", path = "/v1/yunshu/config", json = {settings = {YUNSHU_BATCH_MAX_ITEMS = 321, YUNSHU_MAX_LORAS = 65, YUNSHU_KEEP_ALIVE_TIMEOUT = 6}}, expect = [
+    {status = 200}, {json = "results.YUNSHU_BATCH_MAX_ITEMS.status", eq = "applied"}, {json = "results.YUNSHU_BATCH_MAX_ITEMS.value", eq = 321},
+    {json = "results.YUNSHU_MAX_LORAS.status", eq = "needs_reload"}, {json = "results.YUNSHU_KEEP_ALIVE_TIMEOUT.status", eq = "needs_restart"},
+    {json = "reload_required", eq = true}, {json = "restart_required", eq = true}, {json = "restart.available", eq = false}, {json = "restart.manual", nonempty = true},
+    {json = "saved_to", type = "str", nonempty = true}]},
+  {method = "PATCH", path = "/v1/yunshu/config", json = {settings = {YUNSHU_BATCH_MAX_ITEMS = "abc"}}, expect = [{status = 422}, {text = true, contains = "YUNSHU_BATCH_MAX_ITEMS"}]},
+  {method = "PATCH", path = "/v1/yunshu/config", json = {settings = {YUNSHU_NOPE = 1}}, expect = [{status = 422}]},
+  {method = "GET", path = "/v1/yunshu/cors", expect = [{status = 200}, {json = "applies", eq = "live"}]},
+  {method = "PATCH", path = "/v1/yunshu/cors", json = {origins = ["http://console.example.test:5173"]}, expect = [{status = 200}, {json = "origins", eq = ["http://console.example.test:5173"]}]},
+  {method = "PATCH", path = "/v1/yunshu/cors", json = {origins = ["*"]}, expect = [{status = 400}]},
+  {method = "PATCH", path = "/v1/yunshu/cors", json = {origins = ["not a url"]}, expect = [{status = 422}]},
+  {method = "POST", path = "/v1/yunshu/service/restart", json = {confirm = true}, expect = [{status = 409}, {text = true, contains = "not_under_launchd"}, {text = true, contains = "manual"}]},
+  {method = "GET", path = "/health/live", expect = [{status = 200}]},
+]
+
+[cell.console_data_after_request]
+covers = [
+  "route:GET /v1/yunshu/requests/recent", "route:GET /v1/yunshu/history", "route:GET /v1/yunshu/memory", "route:GET /v1/yunshu/config",
+]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8}, expect = [{status = 200}]},
+  {method = "GET", path = "/v1/yunshu/requests/recent", params = {limit = 5}, expect = [{status = 200}, {json = "data", len_gte = 1}, {json = "data.0.offsets_ms.first_token", type = "number"}, {json = "data.0.offsets_ms.done", type = "number"}]},
+  {method = "GET", path = "/v1/yunshu/history", expect = [{status = 200}, {json = "series.t", type = "list"}]},
+  {method = "GET", path = "/v1/yunshu/memory", expect = [{status = 200}, {json = "owners.*.kind", contains = "weights"}]},
+  {method = "GET", path = "/v1/yunshu/config", expect = [{status = 200}, {json = "settings", each_has = ["name", "source"]}]},
+]
+
+[cell.console_manage_served_views]
+covers = ["route:GET /v1/yunshu/models/local", "route:GET /v1/yunshu/logs", "route:GET /v1/yunshu/bundle"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 3
+step = [
+  {method = "GET", path = "/v1/yunshu/models/local", params = {refresh = "true"}, expect = [{status = 200}, {json = "models", len_gte = 1}, {json = "models.*.loaded", contains = true}]},
+  {method = "GET", path = "/v1/yunshu/logs", params = {limit = 50}, expect = [{status = 200}, {json = "records", len_gte = 1}, {json = "next_id", absent = false}, {json = "dropped", absent = false}]},
+  {method = "GET", path = "/v1/yunshu/bundle", timeout = 120, expect = [{status = 200}, {header = "content-disposition", contains = "attachment"}, {json = "version", absent = false}, {json = "packages", absent = false}, {json = "settings_changed", absent = false}, {json = "doctor", absent = false}]},
+]
+
+[cell.console_prepare_status]
+covers = ["route:GET /v1/yunshu/models/{model_id:path}/prepare"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 3
+step = [
+  {method = "GET", path = "/v1/yunshu/models/${model}/prepare", expect = [{status = 200}, {json = "applicable", type = "bool"},
+    {json = "prepared", type = "bool", when = {json = "applicable", eq = true}}, {json = "storage", in = ["ssd", "ssd-rows", "memory"], when = {json = "applicable", eq = true}},
+    {json = "table_bytes", gt = 0, when = {json = "applicable", eq = true}}, {json = "free_bytes", gt = 0, when = {json = "applicable", eq = true}}]},
+]
+
+[cell.console_cache_entries_after_request]
+covers = ["route:GET /v1/yunshu/cache", "route:POST /v1/yunshu/cache/clear"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 3
+step = [
+  {method = "POST", path = "/v1/chat/completions", headers = {X-Request-Id = "consolegaps-schema"}, json = {model = "${model}", temperature = 0, max_tokens = 64, messages = [{role = "user", content = "context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context context \nReturn an object with ok=true."}], response_format = {type = "json_schema", json_schema = {name = "receipt", strict = true, schema = {type = "object", properties = {ok = {type = "boolean", const = true}}, required = ["ok"], additionalProperties = false}}}}, timeout = 300, expect = [
+    {status = 200}, {json = "x_yunshu.model", eq = "${model}"}, {json = "x_yunshu.structured_output.enforced", eq = true}, {json = "x_yunshu.structured_output.grammar_backend", nonempty = true}]},
+  {method = "GET", path = "/v1/yunshu/cache", expect = [{status = 200}, {json = "data", type = "list"}, {json = "events", type = "list"},
+    {json = "data", each_has = ["namespace", "tokens", "bytes_logical", "bytes_physical", "tier", "last_hit", "hits"], when = {json = "data.0.tier", type = "str"}},
+    {json = "events.*.request_id", contains = "consolegaps-schema", when = {json = "data.0.tier", type = "str"}}]},
+  {method = "POST", path = "/v1/yunshu/cache/clear", json = {}, expect = [{status = 200}]},
+  {method = "GET", path = "/v1/yunshu/cache", expect = [{status = 200}, {json = "data", len_eq = 0}]},
+]
+
+[cell.tavily_ssrf_guard_and_mcp]
+covers = ["route:POST /tavily/extract", "route:POST /tavily/mcp"]
+level = "L1"
+kind = "http_case"
+est_s = 3
+step = [
+  {method = "POST", path = "/tavily/extract", json = {urls = ["http://127.0.0.1:9/page"]}, expect = [{json = "results", len_eq = 0}, {json = "failed_results", len_eq = 1}, {json = "failed_results.0.error", contains = "private or reserved"}]},
+  {method = "POST", path = "/tavily/mcp", json = {jsonrpc = "2.0", id = 1, method = "tools/list"}, expect = [{status = 200}, {json = "result.tools.*.name", contains = "tavily_extract"}, {json = "result.tools.*.name", contains = "tavily_search"}]},
+  {method = "POST", path = "/tavily/mcp", json = {jsonrpc = "2.0", id = 2, method = "tools/call", params = {name = "tavily_extract", arguments = {urls = ["http://127.0.0.1:9/page"]}}}, expect = [{status = 200}, {json = "result.isError", eq = false}, {json = "result.content.0.text", contains = "private or reserved"}]},
+  {method = "POST", path = "/tavily/mcp", json = {jsonrpc = "2.0", id = 3, method = "tools/call", params = {name = "tavily_nope", arguments = {}}}, expect = [{status = 200}, {json = "error.code", eq = -32602}]},
+]

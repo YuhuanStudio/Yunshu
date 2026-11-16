@@ -243,6 +243,7 @@ def test_flash_next_takes_the_driver_without_the_lane_self_test(tiny, monkeypatc
     lm, _ = tiny
     monkeypatch.setattr(lane_qmm, "ready", lambda: False)
     engine = object.__new__(vlm_engine.VLMEngine)
+    engine._config = {"model_type": "qwen4_exp"}
     assert engine._round_driver_wanted(lm) is True
     # a Qwen3.5 target still needs the lane arithmetic (the Flash-Next branch is by family)
     assert engine._round_driver_wanted(SimpleNamespace(model=object())) is False

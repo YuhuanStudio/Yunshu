@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 
-CELLS = ("load", "chat", "stream", "tools", "vision")
+CELLS = ("load", "chat", "stream", "tools", "vision", "reasoning")
 TOOL = {
     "type": "function",
     "function": {
@@ -54,8 +54,27 @@ def judge(cells: dict) -> list[str]:
     return bad
 
 
-def _text(msg) -> str:
-    return (msg.content or "") + (getattr(msg, "reasoning_content", None) or "")
+def message_fields(msg) -> dict:
+    """A message's answer and its reasoning, kept apart (never concatenated)."""
+    return {
+        "content": msg.content or "",
+        "reasoning_content": getattr(msg, "reasoning_content", None) or "",
+    }
+
+
+def reasoning_problem(fields: dict) -> str | None:
+    """Why a thinking answer is not split (reasoning only in reasoning_content, the answer only in
+    content), or None. Pure; unit-tested."""
+    content = fields.get("content") or ""
+    reasoning = fields.get("reasoning_content") or ""
+    for tag in ("<think>", "</think>"):
+        if tag in content:
+            return f"reasoning tag {tag} leaked into content"
+    if not reasoning.strip():
+        return "no reasoning_content on a thinking request"
+    if not content.strip():
+        return "no final answer in content"
+    return None
 
 
 def check_chat(c):
@@ -65,19 +84,20 @@ def check_chat(c):
         max_tokens=300,
     )
     ch = r.choices[0]
-    if not _text(ch.message).strip():
+    fields = message_fields(ch.message)
+    if not (fields["content"] + fields["reasoning_content"]).strip():
         raise AssertionError(f"empty answer, finish={ch.finish_reason}")
     if not r.usage or r.usage.completion_tokens < 1:
         raise AssertionError(f"usage {r.usage}")
     return {
         "finish": ch.finish_reason,
-        "text": _text(ch.message)[:120],
         "completion_tokens": r.usage.completion_tokens,
+        **{k: v[:120] for k, v in fields.items()},
     }
 
 
 def check_stream(c):
-    text, usage, finish, n = "", None, None, 0
+    content, reasoning, usage, finish, n = "", "", None, None, 0
     for ev in c.oa.chat.completions.create(
         model=c.model,
         messages=[{"role": "user", "content": "Count from one to five in words."}],
@@ -90,15 +110,21 @@ def check_stream(c):
             usage = ev.usage
         for ch in ev.choices:
             d = ch.delta
-            text += (d.content or "") + (getattr(d, "reasoning_content", None) or "")
+            content += d.content or ""
+            reasoning += getattr(d, "reasoning_content", None) or ""
             finish = ch.finish_reason or finish
-    if not text.strip():
+    if not (content + reasoning).strip():
         raise AssertionError(f"empty stream ({n} events)")
     if usage is None:
         raise AssertionError("no usage chunk")
     if finish is None:
         raise AssertionError("no finish_reason")
-    return {"events": n, "finish": finish, "text": text[:120]}
+    return {
+        "events": n,
+        "finish": finish,
+        "content": content[:120],
+        "reasoning_content": reasoning[:120],
+    }
 
 
 def check_tools(c):
@@ -134,9 +160,11 @@ def check_tools(c):
             max_tokens=1500,
         )
     calls = r.choices[0].message.tool_calls or []
+    note.update(finish=r.choices[0].finish_reason, n_calls=len(calls))
     if not calls:
         raise AssertionError(
-            f"no tool call: finish={r.choices[0].finish_reason} {_text(r.choices[0].message)[:200]!r}"
+            f"no tool call: finish={r.choices[0].finish_reason} "
+            f"{message_fields(r.choices[0].message)['content'][:200]!r}"
         )
     args = json.loads(calls[0].function.arguments)
     if calls[0].function.name != "get_weather" or "city" not in args:
@@ -164,10 +192,32 @@ def check_vision(c):
         ],
         max_tokens=600,
     )
-    ans = _text(r.choices[0].message).lower()
+    ans = message_fields(r.choices[0].message)["content"].lower()
     if "red" not in ans:
         raise AssertionError(f"colour answer {ans[:200]!r}")
-    return {"answer": ans[:120]}
+    return {"content": ans[:120]}
+
+
+def check_reasoning(c):
+    """A thinking request (the card's default): reasoning in reasoning_content, answer in content."""
+    r = c.oa.chat.completions.create(
+        model=c.model,
+        messages=[
+            {
+                "role": "user",
+                "content": "What is 17 times 3? Answer with the number only.",
+            }
+        ],
+        max_tokens=1200,
+    )
+    ch = r.choices[0]
+    fields = message_fields(ch.message)
+    problem = reasoning_problem(fields)
+    if problem:
+        raise AssertionError(
+            f"{problem}: fields={fields!r:.600}, finish={ch.finish_reason}"
+        )
+    return {"finish": ch.finish_reason, **{k: v[:200] for k, v in fields.items()}}
 
 
 def run_cell(name, fn, c, cells):
@@ -222,6 +272,13 @@ def main(argv=None):
         run_cell("chat", check_chat, ctx, cells)
         run_cell("stream", check_stream, ctx, cells)
         run_cell("tools", check_tools, ctx, cells)
+        if (caps.get("thinking") or {}).get("supported"):
+            run_cell("reasoning", check_reasoning, ctx, cells)
+        else:
+            cells["reasoning"] = {
+                "status": "untested",
+                "detail": "the model card does not advertise reasoning",
+            }
         img = (caps.get("image_input") or {}).get("supported") if caps else None
         if a.no_vision or not img:
             cells["vision"] = {

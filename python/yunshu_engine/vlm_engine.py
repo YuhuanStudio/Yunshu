@@ -33,7 +33,6 @@ import contextvars
 import functools
 import gc
 import hashlib
-import importlib
 import json
 import logging
 import os
@@ -57,7 +56,6 @@ from .memory_admission import (
 )
 from .moe_pack import tensor_quantization_override, unsupported_pack_reason
 from .paths import private_media_dir
-from .qwen4_family import is_qwen4_family
 from .request import RequestOutput
 from .special_tokens import neutralize_special_text
 from .types import EngineConfig
@@ -459,22 +457,22 @@ def _derive_vlm_quantization(config: dict) -> dict | None:
 def apc_prefill_stride(
     spec_family: bool,
     invariant: bool,
-    qwen4: bool,
+    own_prefill_grid: bool,
     step: int,
     generic: bool = False,
 ) -> int:
     """APC checkpoint grid: checkpoints sit only where a cold run of the same request also ends a forward.
 
-    Invariant kernels (Qwen3.5) make that hold at any split. Flash-Next (qwen4_exp) prefill is not
-    split-invariant, so its checkpoints need the grid: with stride 0 a turn-2 hit restored at the
+    Invariant kernels (Qwen3.5) make that hold at any split. A family with its own packed forward whose
+    prefill is not split-invariant (a ``LoadHooks.own_forward`` arch) needs the grid: with stride 0 a turn-2 hit restored at the
     turn-1 prompt end, the tail was prefilled as one span the cold run never had, and logprobs
     drifted (|dlp| 0.05 at 32K; tokens equal). The generic layer (the model's own stock forward) is no more
-    split-invariant than Flash-Next, so it takes the same grid."""
-    return step if generic or (spec_family and (invariant or qwen4)) else 0
+    split-invariant than such a family, so it takes the same grid."""
+    return step if generic or (spec_family and (invariant or own_prefill_grid)) else 0
 
 
 def resolve_external_ple_manifest(config: dict, model_path) -> None:
-    """Make a relative ``text_config.ple_storage.manifest`` (qwen4_exp external PLE checkpoints)
+    """Make a relative ``text_config.ple_storage.manifest`` (external PLE checkpoints)
     absolute against the model directory, as ``mlx_vlm.utils.load_model`` does; without it the
     model opens ``ple-store.json`` relative to the server's working directory and fails to load."""
     ple = (config.get("text_config") or {}).get("ple_storage")
@@ -864,13 +862,9 @@ class VLMEngine:
         )
 
         config = vlm_load_config(model_path)
-        if is_qwen4_family(config):
-            # MLX bills a command-buffer commit for every large bound buffer (expert banks exceed its
-            # 50 MB default cap twice per MoE layer); raising the caps before the first Metal command
-            # removes those commits (-0.6 to -1.0 ms per plain Flash-Next step, same tokens).
-            # A user-set value wins.
-            os.environ.setdefault("MLX_MAX_MB_PER_BUFFER", "100000")
-            os.environ.setdefault("MLX_MAX_OPS_PER_BUFFER", "200")
+        hooks = registry.load_hooks(config)
+        self._hooks = hooks
+        hooks.before_load(config)
 
         weight_files = [
             wf
@@ -880,7 +874,7 @@ class VLMEngine:
         if not weight_files:
             raise FileNotFoundError(f"No safetensors in {model_path}")
 
-        from .ple_ssd import external_ple, is_ple_scale, is_ple_tensor
+        from .ple_ssd import external_ple, is_ple_tensor
 
         ple_from_files = external_ple(config, model_path)
         weights = {}
@@ -890,16 +884,7 @@ class VLMEngine:
             # the n-gram table is read row by row from these files (ple_ssd); mx.load is lazy, so
             # dropping the entries here means the table is never read into memory
             weights = {k: v for k, v in weights.items() if not is_ple_tensor(k)}
-        ple_table_scales = {}
-        if is_qwen4_family(config):
-            from .ple_scale import collect_table_scales
-
-            ple_table_scales = collect_table_scales(weights)
-            if ple_from_files:
-                # the per-table scales are applied by apply_table_scales below; left in place without
-                # their shards, upstream's FP8 conversion would take them for an FP8 PLE pack (upstream
-                # drops them anyway when the shards are loaded)
-                weights = {k: v for k, v in weights.items() if not is_ple_scale(k)}
+        weights = hooks.collect_weights(weights, bool(ple_from_files))
         from .checkpoint_keys import checkpoint_key_remaps
 
         weights = checkpoint_key_remaps(config, weights)
@@ -919,23 +904,9 @@ class VLMEngine:
         ple_parallel.install(int(settings.get("YUNSHU_PLE_READ_THREADS")))
         from .kernels.omlx import qwen35_verify_sdpa_split
 
-        # Flash-Next dense positions verify through the shared seam: row-exact keeps spec on == off
-        qwen35_verify_sdpa_split.set_model_row_exact(is_qwen4_family(config))
-        if is_qwen4_family(config):
-            from . import fallbacks
-            from .kernels import tf_hc_forward
-
-            installed = {"fused_hc": tf_hc_forward.install()}
-            if settings.get_bool("YUNSHU_QSA_SPARSE_PREFILL"):
-                from .kernels import qsa_sparse_prefill
-
-                installed["qsa_sparse_prefill"] = qsa_sparse_prefill.install()
-            installed["qwen4_gdn"] = tf_hc_forward.install_qwen4_gdn()
-            for kind, ok in installed.items():
-                if not ok:  # mlx-vlm has no Qwen4 module this kernel can patch
-                    fallbacks.record(
-                        f"qwen4_install_{kind}", "install() returned False"
-                    )
+        # a family's dense positions may verify through the shared seam: row-exact keeps spec on == off
+        qwen35_verify_sdpa_split.set_model_row_exact(hooks.row_exact_verify)
+        hooks.install_kernels()
 
         model_config = model_class.ModelConfig.from_dict(config)
         modules = ["text", "vision", "perceiver", "projector", "audio"]
@@ -944,26 +915,11 @@ class VLMEngine:
             model_config.model_path = str(model_path)
 
         model = model_class.Model(model_config)
-        if is_qwen4_family(config):
-            from .model_patches import sanitize_qwen4_checkpoint
-
-            weights, self._qwen4_mtp_weights = sanitize_qwen4_checkpoint(
-                model,
-                weights,
-                prepare=lambda w: _prepare_vlm_weights(
-                    model, model_class, model_config, w
-                ),
-            )
-            from .qwen4_norms import infer_direct_gamma, normalize
-
-            self._qwen4_direct_norms = infer_direct_gamma(weights)
-            logger.info(
-                "Qwen4 norms: %s convention",
-                "direct-gamma" if self._qwen4_direct_norms else "offset (1 + w)",
-            )
-            normalize(model, weights, direct=self._qwen4_direct_norms)
-        else:
-            weights = _prepare_vlm_weights(model, model_class, model_config, weights)
+        weights = hooks.prepare_weights(
+            model,
+            weights,
+            lambda w: _prepare_vlm_weights(model, model_class, model_config, w),
+        )
 
         # Apply quantization BEFORE filtering — the predicate needs to see
         # `.scales` keys to decide which modules to quantize. If we filter
@@ -1050,16 +1006,7 @@ class VLMEngine:
             weights = {k: v for k, v in weights.items() if k in model_params}
 
         model.load_weights(list(weights.items()))
-        if ple_table_scales:
-            from .ple_scale import apply_table_scales
-
-            n_scaled = apply_table_scales(model.language_model, ple_table_scales)
-            if n_scaled:
-                logger.info(
-                    "Qwen4 PLE: %d n-gram table(s) scaled by %s",
-                    n_scaled,
-                    sorted(set(ple_table_scales.values())),
-                )
+        hooks.after_load(model)
         from .apc_manager import total_memory_bytes
         from .weight_residency import eval_set
 
@@ -1105,12 +1052,10 @@ class VLMEngine:
             except Exception as e:
                 logger.warning(f"Could not load VLM processor: {e}")
 
-        _enc = registry.traits(self._config.get("model_type")).chat_encoder
-        if _enc:
-            install = importlib.import_module(f".{_enc}", __package__).install
-
-            if install(self._tokenizer, self._processor):
-                logger.info(f"{_enc}: installed the family's chat encoder")
+        _enc = registry.chat_encoder(self._config.get("model_type"))
+        if _enc is not None:
+            if _enc.install(self._tokenizer, self._processor):
+                logger.info(f"{_enc.__name__}: installed the family's chat encoder")
 
         # Large VLMs (e.g. 30B-MoE) GPU-hang under sustained load unless the MLX
         # buffer pool is released between requests. Use the on-disk weight size
@@ -1243,9 +1188,8 @@ class VLMEngine:
             # Persist resident checkpoints to the SSD tier (if any) before dropping them.
             with contextlib.suppress(Exception):
                 await asyncio.get_running_loop().run_in_executor(None, apc.close)
-        from .kernels import tf_hc_forward
-
-        tf_hc_forward.forget(self._model)
+        self._family_hooks().forget(self._model)
+        self._hooks = None
         self._model = None
         self._tokenizer = None
         self._apc_backend = None
@@ -2521,11 +2465,7 @@ class VLMEngine:
                 "kv_precision": settings.get("YUNSHU_KV_PRECISION"),
                 "apc_adapter_schema": ADAPTER_SCHEMA_VERSION,
                 "apc_layout": "exact_cache_v1",
-                **(
-                    {"qwen4_norms": "direct-gamma-v1"}
-                    if getattr(self, "_qwen4_direct_norms", False)
-                    else {}
-                ),
+                **self._family_hooks().fingerprint_extra(),
                 "prefill_kernel": self._prefill_kernel_id(),
                 "shared_prefix_invariant": bool(
                     getattr(self, "_prefix_invariant_dispatch", False)
@@ -2751,16 +2691,22 @@ class VLMEngine:
                 )
         disk.start_mover()
 
+    def _family_hooks(self):
+        """The loaded model's install hooks (made on first use when the engine was not loaded here)."""
+        hooks = self.__dict__.get("_hooks")
+        if hooks is None:
+            hooks = self._hooks = registry.load_hooks(getattr(self, "_config", None))
+        return hooks
+
     def _round_driver_wanted(self, lm) -> bool:
         """The multi-row round driver serves a dense Qwen3.5-family text decoder with
         bf16 or int8 KV (``YUNSHU_KV_PRECISION``) when the lane arithmetic is ready, and every
-        Flash-Next (Qwen4) model with bf16 KV (its own packed forward needs no lane self-test). With
+        model of a family with its own packed forward (its install hook decides; no lane self-test). With
         speculation off (``YUNSHU_VLM_DRAFT=off``) the same driver decodes without drafting, so speculation
         on equals speculation off bit for bit (one arithmetic, rows never draft)."""
-        from .round_driver import flashnext
         from .round_driver import forward as rd_forward
 
-        if flashnext.is_flash_next(lm):
+        if self._family_hooks().wants_round_driver(lm):
             return True
 
         if not rd_forward.supports(lm):
@@ -2834,7 +2780,8 @@ class VLMEngine:
 
         spec_family = self.is_spec_model_type(self._config.get("model_type"))
         lm = self._model.language_model
-        qwen4 = is_qwen4_family(self._config)
+        hooks = self._family_hooks()
+        own_forward = hooks.own_forward
         use_driver = spec_family and self._round_driver_wanted(lm)
         # Every other model runs the generic layer: its own upstream forward per row, no drafter, no verify
         # kernels, no lane projections (the stock arithmetic is the contract there).
@@ -2848,7 +2795,7 @@ class VLMEngine:
                 )
             spec_family = False
         driver_lanes = 0
-        if use_driver and not qwen4:
+        if use_driver and not own_forward:
             # Row-invariant lane projections everywhere (before any verify
             # kernel install repacks them): the round driver's rows, and the
             # upstream paths that still serve image prompts, both use them.
@@ -2879,7 +2826,7 @@ class VLMEngine:
         external = choice.drafter
         if choice.kind != "none":
             logger.info("Speculative decoding: %s (%s)", choice.kind, choice.reason)
-        elif qwen4 or spec_family:
+        elif own_forward or spec_family:
             from .mlxvlm_mtp import mtp_head_problem
 
             problem = mtp_head_problem(model_path)
@@ -2953,15 +2900,8 @@ class VLMEngine:
             from .mlxvlm_mtp import _load_drafter_in_memory
 
             if is_mtp_capable(model_path):
-                if qwen4:
-                    from .qwen4_mtp import load_native_head
-
-                    drafter = load_native_head(
-                        self._config,
-                        getattr(self, "_qwen4_mtp_weights", None),
-                        direct_norms=getattr(self, "_qwen4_direct_norms", False),
-                    )
-                    self._qwen4_mtp_weights = None
+                if own_forward:
+                    drafter = hooks.load_draft_head(self._config)
                 else:
                     drafter = _load_drafter_in_memory(model_path)
                 validate_drafter_compatibility(self._model, drafter, "mtp")
@@ -2979,22 +2919,21 @@ class VLMEngine:
             block=block,
             driver_lanes=driver_lanes,
         )
-        if qwen4:
-            self._qwen4_mtp_weights = None
+        hooks.release()
         self._prefix_invariant_dispatch = bool(kernels and kernels.get("invariant"))
         # After the kernels: the identity names the prefill matmul they installed.
         self._apc_prefill_stride = apc_prefill_stride(
             spec_family,
             bool((kernels or {}).get("invariant")),
-            qwen4,
-            int(settings.get("YUNSHU_QWEN4_PREFILL_STEP")) if qwen4 else PREFILL_STEP,
+            own_forward,
+            hooks.prefill_step(PREFILL_STEP) if own_forward else PREFILL_STEP,
             generic=generic_layer,
         )
         # family-agnostic: restores any exact native KV/Arrays cache without the detached copy
         from .kernels import buffer_cache, cache_restore
 
         cache_restore.install()
-        if spec_family and not qwen4:
+        if spec_family and not own_forward:
             from .kernels import preempt
 
             preempt.install()
@@ -3159,7 +3098,11 @@ class VLMEngine:
         precision = settings.get("YUNSHU_KV_PRECISION")
         from .blocks import kv as ragged_kv
 
-        if use_driver and not qwen4 and ragged_kv.supports(self._model.language_model):
+        if (
+            use_driver
+            and not own_forward
+            and ragged_kv.supports(self._model.language_model)
+        ):
             ragged_kv.install()
             ragged_kv.enable(None)  # the runner sets the format while it steps
             runner.ragged_kv = precision
@@ -3225,15 +3168,12 @@ class VLMEngine:
                 dflash_drafter=drafter if draft_kind == "dflash" else None,
                 plain_verify=drafter is None,
                 stop_tokens=runner.stop_tokens,
-                # Flash-Next prefill is not split-invariant: its spans are the 2048 grid the APC
-                # checkpoints sit on (apc_prefill_stride), so a hit runs the spans a cold prompt did
-                chunk=int(settings.get("YUNSHU_QWEN4_PREFILL_STEP"))
-                if qwen4
-                else _round_prefill_chunk(),
+                # a non-split-invariant family prefills on the grid the APC checkpoints sit on
+                # (apc_prefill_stride), so a hit runs the spans a cold prompt did
+                chunk=hooks.prefill_step(0) if own_forward else _round_prefill_chunk(),
                 apc=self._apc_backend,
-                kv_format="bf16" if qwen4 else precision,
-                # Flash-Next drafts block - 1 tokens per round (default block 2: qwen4_mtp.configure_lane)
-                max_draft=max(0, int(block or 2) - 1) if qwen4 else None,
+                kv_format=hooks.kv_format or precision,
+                max_draft=hooks.max_draft(block) if own_forward else None,
             )
         logger.info(
             "VLM batch runner: apc=%s draft=%s block=%s verify_kernels=%s kv=%s",

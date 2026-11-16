@@ -63,6 +63,8 @@ class ToolFormat:
     end: str
     parse: Callable[[str, Any], list[Call]]
     whole: bool = False
+    # the call is only real once its end marker arrives (a length-cut tail is not parsed)
+    close_required: bool = False
     whole_prefixes: tuple[str, ...] = ("{", "<|python_tag|>")
     alternate_ends: tuple[str, ...] = ()
 
@@ -430,7 +432,7 @@ JSON_MESSAGE = ToolFormat(
 
 
 def _parse_deepseek_v4(body: str) -> list[Call]:
-    from .deepseek_v4_chat import parse_calls
+    from .arch.generic.deepseek_v4_chat import parse_calls
 
     return parse_calls(body)
 
@@ -459,7 +461,9 @@ PYTHONIC = ToolFormat(
 PYTHONIC_TAGGED = ToolFormat(
     "pythonic", "<|tool_call_start|>", "<|tool_call_end|>", _families.pythonic
 )
-GLM = ToolFormat("glm47", "<tool_call>", "</tool_call>", _families.glm)
+GLM = ToolFormat(
+    "glm47", "<tool_call>", "</tool_call>", _families.glm, close_required=True
+)
 MISTRAL = ToolFormat("mistral", "[TOOL_CALLS]", "", _families.mistral)
 KIMI = ToolFormat(
     "kimi_k2",
@@ -768,6 +772,7 @@ def parse_block(
     At end of output an unterminated span is parsed to the end.
     """
     open_span = False
+    cut = False
     unreadable: tuple[str, int] | None = None
     for fmt in group:
         body_start = marker_at + len(fmt.start)
@@ -775,6 +780,10 @@ def parse_block(
         if span is None:
             if not final:
                 open_span = True
+                continue
+            if fmt.close_required:
+                # Cut off before its end marker (max_tokens): truncated markup, never a call.
+                cut = True
                 continue
             span = (len(text), len(text))
         body = text[body_start : span[0]]
@@ -791,6 +800,9 @@ def parse_block(
         return declared_calls, span[1], False
     if open_span:
         return None
+    if cut:
+        logger.warning("dropped a tool call cut off before its end marker")
+        return [], len(text), True
     if unreadable is not None and _CALL_LOOK.match(unreadable[0]):
         logger.warning(
             "dropped an unreadable tool call (%d chars): %.200r",

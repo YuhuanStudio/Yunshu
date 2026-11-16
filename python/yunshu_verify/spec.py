@@ -22,7 +22,7 @@ from . import PACKAGE_DIR
 SPEC_DIR = PACKAGE_DIR / "specs"
 LEVELS = {"L0": 0, "L1": 1, "L2": 2}
 TARGETS = ("inproc", "server")
-TIERS = ("quick", "merge", "release", "nightly", "bringup")
+TIERS = ("quick", "merge", "release", "nightly", "bringup", "ab")  # "ab": cells only `yunshu-verify ab` runs, once per arm
 _COMMON = {
     "covers",
     "level",
