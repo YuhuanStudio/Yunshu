@@ -156,9 +156,12 @@ class RowDrafters:
         if self.draft_lm is not None:
             return DraftLMDrafter(self.draft_lm)
         if self.head is not None:
+            from .dflash_row import DFlashDrafter, DFlashHead
             from .dspark import DSparkDrafter, DSparkHead
             from .mtp_head import MtpDrafter
 
+            if isinstance(self.head, DFlashHead):
+                return DFlashDrafter(self.head)
             if isinstance(self.head, DSparkHead):
                 return DSparkDrafter(self.head)
             return MtpDrafter(self.head)
@@ -212,6 +215,22 @@ def build_row_drafters(
             raise RuntimeError(
                 f"Gemma-4 assistant drafter requested ({assistant_dir}) but failed to load: {exc}"
             ) from exc
+    if draft_model and assistant is None:
+        from . import dflash_row
+
+        if dflash_row.detect(draft_model) is not None:
+            try:
+                head = dflash_row.DFlashHead.load(draft_model, lm)
+                logger.info(
+                    "Round driver: DFlash speculator loaded from %s (taps %s)",
+                    draft_model,
+                    list(head.taps),
+                )
+            except Exception as exc:
+                raise RuntimeError(
+                    f"DFlash speculator requested ({draft_model}) but failed to load: {exc}"
+                ) from exc
+            return RowDrafters(None, None, head)
     if draft_model and assistant is None:
         try:
             draft_lm = DraftLM.load(draft_model, getattr(cfg, "vocab_size", None))

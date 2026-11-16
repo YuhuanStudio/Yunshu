@@ -355,8 +355,17 @@ def tap_kwargs(row: Any) -> dict:
     return {"capture_layer_ids": taps}
 
 
-def tap_rows(out: Any) -> mx.array:
-    """The captured tap hiddens of an upstream call, concatenated over layers: ``[T, len(taps) * D]``."""
+def tap_rows(out: Any, row: Any = None) -> mx.array:
+    """The captured tap hiddens of an upstream call, concatenated over layers: ``[T, len(taps) * D]``;
+    for a drafter that reads the whole hyper-connection stream (``tap_full``) the streams ``kernels.hc_tap`` recorded."""
+    drafter = getattr(row, "ngram", None)
+    if getattr(drafter, "tap_full", False):
+        from ..kernels import hc_tap
+
+        rows = hc_tap.take(list(drafter.taps))
+        if rows is None:
+            raise RuntimeError("the full hyper-connection taps were not recorded by the upstream call")
+        return rows[0]
     return mx.concatenate(out.hidden_states, axis=-1)[0]
 
 
@@ -405,7 +414,7 @@ def prefill(
             **feats.span(start, stop),
         )
         if taps:
-            _keep_tail(row, tap_rows(out))
+            _keep_tail(row, tap_rows(out, row))
         if getattr(row.req, "prompt_logprobs", None) is not None:
             from .prompt_logprobs import score_span
 
@@ -426,7 +435,7 @@ def prefill(
         **feats.span(n - 1, n),
     )
     if taps:
-        _keep_tail(row, tap_rows(out))
+        _keep_tail(row, tap_rows(out, row))
         row.ngram.absorb(row.state.tail)
         row.state.tail = None
     if only is not None:
@@ -631,7 +640,7 @@ class GenericBatch(DecodeSet):
                         **taps,
                         **kwargs,
                     )
-                self.taps[i] = tap_rows(out)
+                self.taps[i] = tap_rows(out, row)
             else:
                 with row_adapter(self.lm, row), window_if(n):
                     out = self.lm(tokens[None, at : at + n], cache=row.cache, **kwargs)

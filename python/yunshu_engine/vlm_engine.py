@@ -509,10 +509,11 @@ def _log_stream_failure(exc: BaseException, req_id: str, prompt_tokens: int) -> 
 
 def generic_draft_mode(drafters, ngram_default: bool) -> str | None:
     """The row drafter a generic-layer runner draws from, named as its engaged log line reports it (None: no drafting)."""
+    head = getattr(drafters, "head", None)
     for name, obj in (
         ("assistant", getattr(drafters, "assistant", None)),
         ("draftlm", getattr(drafters, "draft_lm", None)),
-        ("head", getattr(drafters, "head", None)),
+        (getattr(head, "label", "head"), head),
     ):
         if obj is not None:
             return name

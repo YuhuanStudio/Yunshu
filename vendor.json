@@ -641,6 +641,22 @@
     },
     {
       "kind": "derived",
+      "path": "python/yunshu_engine/round_driver/dflash_row.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "upstream_paths": [
+        "mlx_vlm/speculative/drafters/qwen3_dflash/dflash.py"
+      ],
+      "commit": "7230940302cbe602054650f18a2f77db945bc57a",
+      "license": "MIT",
+      "local_changes": [
+        "loads a speculators DFlash checkpoint (nested transformer_layer_config -> DFlashConfig, fc over the whole hyper-connection stream, reduced draft vocabulary mapped back with d2t)",
+        "per-row sliding ring: absorb() of each committed tap row, no rollback of rejected draft positions"
+      ],
+      "why": "DeepSeek-V4-Flash DFlash speculator on the generic round-driver layer (YUNSHU_DRAFT_MODEL pointing at a speculators checkpoint)"
+    },
+    {
+      "kind": "derived",
       "path": "python/yunshu_engine/round_driver/mtp_head.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
