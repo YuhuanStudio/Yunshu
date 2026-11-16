@@ -949,8 +949,19 @@ class Runner(ExtraStages):
     def stage_identity(self) -> dict:
         return self.identity_stage("identity")
 
+    def known_spec_gap(self, name: str) -> dict | None:
+        """A catalog ``spec_gap`` while the candidate engaged no drafter: the stage names the gap (INCONCLUSIVE), it proves nothing."""
+        gap = self.entry.get("spec_gap")
+        _, cm = self.arm_mode("cand")
+        if not gap or cm not in (None, "off"):
+            return None
+        return self.stage_result(
+            name, [], [], {"spec_gap": gap},
+            [f"known gap {gap}: the candidate engaged {cm!r}, so this stage tested no speculation (not a pass)"],
+        )
+
     def stage_gspec_identity(self) -> dict:
-        return self.identity_stage("gspec_identity")
+        return self.known_spec_gap("gspec_identity") or self.identity_stage("gspec_identity")
 
     def identity_stage(self, name: str) -> dict:
         cells = list(ab.STAGES[name]["cells"])
@@ -1389,7 +1400,7 @@ class Runner(ExtraStages):
         return self.speed_stage("speed")
 
     def stage_gspec_speed(self) -> dict:
-        return self.speed_stage("gspec_speed")
+        return self.known_spec_gap("gspec_speed") or self.speed_stage("gspec_speed")
 
     def stage_speed_long(self) -> dict:
         return self.speed_stage("speed_long")

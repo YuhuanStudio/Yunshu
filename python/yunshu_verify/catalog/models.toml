@@ -11,6 +11,7 @@
 #   drafter = a speculative drafter the model is declared to run; `ab` identity FAILS if the candidate engages 'off'
 #   cand_env = ["K=V", ...]: the env the candidate arm runs with in the spec stages (`ab --suite spec`; an explicit --cand-env wins)
 #   blocked_env = ["K=reason", ...]: a setting the spec stages refuse for this model (on), with the reason
+#   spec_gap = "ROW: reason": a known engine gap the spec stages name instead of failing while the candidate engaged no drafter (INCONCLUSIVE, never green)
 #   nightly_days = ["mon", ...]: the weekdays it runs in `nightly --day auto` (a nightly model without it runs every night)
 #   traits  = what the model is declared to serve; a cell that `requires` a trait the model lacks is N/A, with the trait named
 
@@ -110,6 +111,7 @@ devices = ["m5"]
 dir = "Qwen2.5-7B-Instruct-4bit"
 traits = ["chat", "text_engine"]
 cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
+spec_gap = "GS-DENSE: the dense layer has no row drafters yet (caps.ngram False), so no drafter engages"
 note = "text-only mlx-lm model; the spec stages need it on the generic round driver"
 
 [[model]]
