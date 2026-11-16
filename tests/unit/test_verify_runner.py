@@ -37,10 +37,15 @@ def chk(exp, status=200, headers=None, body=BODY, text="hello", raw=None):
     )
 
 
+from yunshu_verify.executors import binary as _binary  # noqa: E402
+
+_TONE = _binary.build({"kind": "wav", "seconds": 2, "rate": 16000, "freq": 440, "amp": 0.3})
+
 GOOD_BAD = [  # (expectation, holds, fails)
     ({"json": "object", "eq": "list"}, {}, {"body": {"object": "x"}}),
     ({"bytes": True, "len_gt": 2}, {"raw": b"abc"}, {"raw": b"a"}),
     ({"bytes": True, "starts_with": "RI"}, {"raw": b"RIFF"}, {"raw": b"WAVE"}),
+    ({"bytes": True, "wav": {"rate_gte": 16000, "seconds_between": [1, 3], "peak_gte": 0.01}}, {"raw": _TONE}, {"raw": b"not a wav"}),
     ({"json": "name", "ne": "other"}, {}, {"body": {"name": "other"}}),
     ({"json": "data", "type": "list"}, {}, {"body": {"data": "no"}}),
     (

@@ -181,8 +181,33 @@ def _validate_over(o, where: str) -> None:
         )
 
 
+_GEN = re.compile(r"\$\{(speech_b64|speech_uri|png_uri):([^}]*)\}")
+_GEN_CACHE: dict = {}
+
+
+def _gen(m) -> str:
+    """A generated binary fixture inlined into a JSON body: ``${speech_b64:text}`` (base64 of a spoken WAV), ``${speech_uri:text}``
+    (the same as a data: URI), ``${png_uri:r,g,b}`` (a flat 16x16 PNG as a data: URI)."""
+    import base64
+
+    kind, arg = m.group(1), m.group(2)
+    key = (kind, arg)
+    if key not in _GEN_CACHE:
+        if kind == "png_uri":
+            rgb = [int(x) for x in arg.split(",")]
+            raw = binary.build({"kind": "png", "width": 16, "height": 16, "rgb": rgb})
+            _GEN_CACHE[key] = "data:image/png;base64," + base64.b64encode(raw).decode()
+        else:
+            raw = binary.build({"kind": "speech", "text": arg, "rate": 16000})
+            b64 = base64.b64encode(raw).decode()
+            _GEN_CACHE[key] = b64 if kind == "speech_b64" else "data:audio/wav;base64," + b64
+    return _GEN_CACHE[key]
+
+
 def _sub(value, saved: dict):
     if isinstance(value, str):
+        if "${" in value and _GEN.search(value):
+            value = _GEN.sub(_gen, value)
         whole = _VAR.fullmatch(value)
         if (
             whole and whole.group(1) in saved

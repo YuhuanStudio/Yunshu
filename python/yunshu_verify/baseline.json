@@ -102,7 +102,6 @@
   "legacy:route_checks.models_multi",
   "legacy:route_checks.ocr_served",
   "legacy:route_checks.ollama_management",
-  "legacy:route_checks.omni_audio_in",
   "legacy:route_checks.omni_image_audio_in",
   "legacy:route_checks.omni_media_cache",
   "legacy:route_checks.omni_native_chat_cache",

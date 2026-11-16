@@ -63,3 +63,28 @@ def test_a_log_expectation_reads_the_server_log_not_the_body():
     ex.validate(exp, "t")
     assert ex.check(exp, 200, {}, {}, "x expert streaming: 4 layers y") is None
     assert ex.check(exp, 200, {}, {}, "nothing") is not None
+
+
+def test_the_wav_operator_judges_rate_length_and_peak():
+    from yunshu_verify import expect as ex
+    from yunshu_verify.executors import binary
+
+    want = {"rate_gte": 16000, "seconds_between": [1, 3], "peak_gte": 0.01}
+    tone = binary.build({"kind": "wav", "seconds": 2, "rate": 16000, "freq": 440, "amp": 0.3})
+    silent = binary.build({"kind": "wav", "seconds": 2, "rate": 16000, "silent": True})
+    short = binary.build({"kind": "wav", "seconds": 0.5, "rate": 16000, "freq": 440, "amp": 0.3})
+    slow = binary.build({"kind": "wav", "seconds": 2, "rate": 8000, "freq": 440, "amp": 0.3})
+    exp = {"bytes": True, "wav": want}
+    ex.validate(exp, "t")
+    assert ex.check(exp, 200, {}, {}, "", tone) is None
+    for bad in (silent, short, slow, b"not a wav"):
+        assert ex.check(exp, 200, {}, {}, "", bad) is not None
+
+
+def test_a_json_body_inlines_a_generated_fixture():
+    from yunshu_verify.executors import http_case as h
+
+    b64 = h._sub("${speech_b64:red}", {})
+    uri = h._sub({"u": "${speech_uri:red}", "i": "${png_uri:255,0,0}"}, {})
+    assert b64.startswith("UklGR") and uri["u"].startswith("data:audio/wav;base64,UklGR")
+    assert uri["i"].startswith("data:image/png;base64,iVBOR")
