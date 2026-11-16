@@ -34,7 +34,6 @@ FAMILY_OWNED: dict[str, str] = {
     "yunshu_engine/gemma4_assistant.py": "Gemma-4 assistant drafter",
     "yunshu_engine/gemma_embedding_engine.py": "Gemma embedding engine",
     "yunshu_engine/embedding_gemma2": "Gemma-2 embedding model",
-    "yunshu_engine/deepseek_v4_chat.py": "DeepSeek V4 chat encoder (declared via Traits)",
     "yunshu_engine/mlxvlm_mtp.py": "mlx-vlm Qwen3.5 MTP head loader",
     "yunshu_engine/tree_verify.py": "Qwen3.5 tree verify",
     "yunshu_engine/dflash_": "DFlash drafter modules",

@@ -381,11 +381,23 @@ def test_default_enabled_follows_how_the_template_reads_an_absent_enable_thinkin
 
 
 def test_checkpoint_without_a_template_reads_reasoning_from_its_encoder(tmp_path):
-    """DeepSeek-V4 ships no chat_template file; its vendored encoder ends the generation prompt
-    with <think>, so the card must say reasoning is supported."""
-    from yunshu_engine.model_card import _reasoning, prompt_template_text
+    """DeepSeek-V4 ships no chat template; the card reads the encoder's CARD_TEMPLATE, which declares the
+    thinking toggle (on unless disabled) and the <think> marker the encoder's prompt ends with."""
+    from yunshu_engine.model_card import _reasoning, chat_template_text
 
     cfg = {"model_type": "deepseek_v4", "architectures": ["DeepseekV4ForCausalLM"]}
     (tmp_path / "config.json").write_text(json.dumps(cfg))
-    assert _reasoning(prompt_template_text(tmp_path, cfg), {}, cfg)["supported"] is True
-    assert build_model_card(tmp_path).reasoning["supported"] is True
+    assert "<think>" in chat_template_text(tmp_path)
+    out = _reasoning(chat_template_text(tmp_path), {}, cfg)
+    assert out["supported"] is True and out["toggle"] == "enable_thinking" and out["default_enabled"] is True
+    card = build_model_card(tmp_path).reasoning
+    assert card["supported"] is True and card["default_enabled"] is True
+
+
+def test_empty_template_in_tokenizer_config_falls_back_to_the_encoder(tmp_path):
+    """An empty chat_template string is no template (the tokenizer and the engine install both treat it so)."""
+    from yunshu_engine.model_card import chat_template_text
+
+    (tmp_path / "config.json").write_text(json.dumps({"model_type": "deepseek_v4"}))
+    (tmp_path / "tokenizer_config.json").write_text(json.dumps({"chat_template": ""}))
+    assert "<think>" in chat_template_text(tmp_path)

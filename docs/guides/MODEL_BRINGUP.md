@@ -31,7 +31,7 @@ whose module-level declarations are read through `python/yunshu_engine/arch/regi
 names come from the registry's `model_type` values, the installed `mlx_vlm` / `mlx_lm` model directories (the test
 needs `mlx_vlm`, so it is skipped where that is absent), and a few stems (`STEMS`, line 42). Modules whose job is one
 family are exempt by path (`FAMILY_OWNED`, line 27: `arch/`, `_vendor/`, `kernels/`, `blocks/`, `round_driver/`,
-`qwen4_*`, `deepseek_v4_chat.py`, ...). Everything else is listed in `ALLOW` (line 49, 33 files, each with a reason).
+`qwen4_*`, ...). Everything else is listed in `ALLOW` (line 49, 33 files, each with a reason).
 The allowlist is shrink-only: a new reference fails, and so does a stale entry (`test_family_references_outside_the_registry_only_shrink`,
 line 233). Adding a family therefore means declaring it in its arch package and asking the registry, not adding a
 branch in engine code. A new entry in `ALLOW` needs a reason and a reviewer's reason to exist.
@@ -107,8 +107,11 @@ CHECKPOINT_ALIASES = {
    `FUSED_HEADS` and `ROUTED_MOE`; dense engages lane matmul, slot KV and int8 KV. Print the matrix with `PYTHONPATH=python python3 scripts/dev/arch_blocks.py`.
 4. **Traits.** `TRAITS` (a dict keyed by a `model_type` prefix; longest prefix wins) declares per-family behaviour
    (`arch/manifest.py`, `Traits`):
-   - `chat_encoder`: a module whose `install(tokenizer, processor)` replaces the chat template. `vlm_engine` installs it
-     at load (`registry.traits(...).chat_encoder`, `vlm_engine.py:~1108`). DeepSeek-V4 names `deepseek_v4_chat`.
+   - `chat_encoder`: a module inside the arch package that declares the Traits, resolved by
+     `registry.chat_encoder(model_type)`. It exposes `install(tokenizer, processor)` (the engine installs it at load,
+     `vlm_engine.py:~1056`), `render` and `CARD_TEMPLATE` (what the model card reads when a checkpoint ships no
+     template, so it must declare only what `render` supports). DeepSeek-V4 names `deepseek_v4_chat`, which lives at
+     `arch/generic/deepseek_v4_chat.py`.
    - `adapt_messages`: `False` skips the generic message adapter when the encoder owns message shaping
      (`vlm_engine.py:~4468`). DeepSeek-V4 sets it.
    - `thinking_default`: reasoning default when the request does not set one (`vlm_engine.py:~3780`). Gemma 4 sets `False`.
@@ -162,12 +165,14 @@ Tests: `tests/unit/test_prefill_only_caches.py`, `tests/unit/test_round_driver_g
 ### (e) Chat template, tool format, reasoning markers
 
 - **Template.** The tokenizer's own template, unless `Traits.chat_encoder` names an encoder (section (c)4).
-  `deepseek_v4_chat.py` is the pinned official encoder for a V4 checkpoint that ships no template.
+  A family that ships no template keeps its adaptation in its arch package: `arch/generic/deepseek_v4_chat.py` is the
+  pinned official encoder for a V4 checkpoint that ships no template (vendored code stays in `_vendor/deepseek_v4`).
+  An empty `chat_template` counts as no template.
 - **Format detection.** `tool_format.native_format(tokenizer)` reads the template text through mlx-vlm's registry first,
   then Yunshu's own markers (`_OWN_TEMPLATE_MARKERS` in `tool_format.py`). `<arg_key>` selects GLM; the DSML marker
   selects `DSML_V4`. Without a native format the fallbacks are `INJECTED_JSON` and `JSON_MESSAGE`.
 - **Readers.** Pure parsers, never executing model code: `tool_family_parsers.py` (`glm`, `dsml`, ...); the V4 reader
-  tries the official encoder first (`deepseek_v4_chat.parse_calls`).
+  tries the official encoder first (`arch/generic/deepseek_v4_chat.parse_calls`).
 - **Forced `tool_choice`.** `tool_family_grammar.build_native_grammar` compiles the envelope per family. A new
   envelope needs a branch there.
 - **Reasoning.** `reasoning_parser.py` selects a parser by family (`<think>` tags, Gemma-4 channel tokens, Harmony).
@@ -306,7 +311,7 @@ before quoting it.
 ### DeepSeek-V4-Flash (`model_type` `deepseek_v4`)
 
 - **Declared.** No arch entry, no aliases, no prefill-only slots; it runs on the generic layer with empty declarations.
-  Traits in the generic package (`TRAITS["deepseek_v4"]`): `chat_encoder="deepseek_v4_chat"`, `adapt_messages=False`.
+  Traits in the generic package (`TRAITS["deepseek_v4"]`): `chat_encoder="deepseek_v4_chat"` (module `arch/generic/deepseek_v4_chat.py`), `adapt_messages=False`.
   Catalog traits `chat` and `parallel_tools` (no `vision`: the card does not advertise image input). Tool format: DSML V4.
   Prefix cache: admitted by the snapshot contract (`prefix_cache_admitted`), with no model-name check.
 - **Optional drafter.** The DSpark head behind `YUNSHU_GENERIC_HEAD` (`round_driver/dspark.py`), experimental, default `off`.

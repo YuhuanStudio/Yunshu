@@ -33,7 +33,6 @@ import contextvars
 import functools
 import gc
 import hashlib
-import importlib
 import json
 import logging
 import os
@@ -1053,12 +1052,10 @@ class VLMEngine:
             except Exception as e:
                 logger.warning(f"Could not load VLM processor: {e}")
 
-        _enc = registry.traits(self._config.get("model_type")).chat_encoder
-        if _enc:
-            install = importlib.import_module(f".{_enc}", __package__).install
-
-            if install(self._tokenizer, self._processor):
-                logger.info(f"{_enc}: installed the family's chat encoder")
+        _enc = registry.chat_encoder(self._config.get("model_type"))
+        if _enc is not None:
+            if _enc.install(self._tokenizer, self._processor):
+                logger.info(f"{_enc.__name__}: installed the family's chat encoder")
 
         # Large VLMs (e.g. 30B-MoE) GPU-hang under sustained load unless the MLX
         # buffer pool is released between requests. Use the on-disk weight size

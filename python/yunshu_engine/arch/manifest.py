@@ -89,8 +89,8 @@ class PrefillOnlyCaches:
 class Traits:
     """Per-model_type behaviour the engine asks the registry for (data, not code).
 
-    ``chat_encoder`` is a module under ``yunshu_engine`` whose ``install(tokenizer, processor)`` replaces the
-    checkpoint chat template; ``adapt_messages`` False skips the generic message adapter (the encoder owns it);
+    ``chat_encoder`` is a module inside the arch package that declares the Traits (``registry.chat_encoder``
+    resolves it) whose ``install(tokenizer, processor)`` replaces the checkpoint chat template; ``adapt_messages`` False skips the generic message adapter (the encoder owns it);
     ``thinking_default`` is the reasoning default when the request does not set one (None: the template's own);
     ``name_hints`` are model-name substrings that also select these traits; ``draft_assistant`` allows the
     family's assistant drafter (``YUNSHU_GEMMA4_ASSISTANT``).

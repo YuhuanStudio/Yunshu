@@ -148,41 +148,38 @@ def _text_config(config: dict) -> dict:
 
 
 def chat_template_text(model_path: Path) -> str:
-    """The chat template as the tokenizer would load it (file, then tokenizer_config)."""
+    """The chat template as the tokenizer would load it (file, then tokenizer_config). An empty template counts as
+    none, as it does in the tokenizer and in the engine's encoder install."""
     for name in ("chat_template.jinja", "chat_template.json"):
         text = _read_text(model_path / name)
-        if text:
-            if name.endswith(".json"):
-                try:
-                    data = json.loads(text)
-                    tpl = data.get("chat_template") if isinstance(data, dict) else None
-                    if isinstance(tpl, str):
-                        return tpl
-                    if isinstance(tpl, list):
-                        return "\n".join(
-                            str(t.get("template", ""))
-                            for t in tpl
-                            if isinstance(t, dict)
-                        )
-                except ValueError:
-                    continue
+        if text and name.endswith(".jinja"):
             return text
+        if text:
+            try:
+                data = json.loads(text)
+            except ValueError:
+                continue
+            tpl = _template_value(data.get("chat_template") if isinstance(data, dict) else None)
+            if tpl:
+                return tpl
     tk = _read_json(model_path / "tokenizer_config.json") or {}
-    tpl = tk.get("chat_template")
+    tpl = _template_value(tk.get("chat_template"))
+    if tpl:
+        return tpl
+    # no shipped template: the family's own encoder declares the template the card may claim (CARD_TEMPLATE)
+    enc = registry_chat_encoder((_read_json(model_path / "config.json") or {}).get("model_type"))
+    return getattr(enc, "CARD_TEMPLATE", "") if enc is not None else ""
+
+
+def _template_value(tpl: object) -> str:
     if isinstance(tpl, str):
         return tpl
     if isinstance(tpl, list):
         return "\n".join(str(t.get("template", "")) for t in tpl if isinstance(t, dict))
-    mt = (_read_json(model_path / "config.json") or {}).get("model_type")
-    encoder = getattr(registry_traits(mt), "chat_encoder", None) if mt else None
-    if encoder:  # no shipped template: the family's own encoder renders prompts, and declares what the card may claim
-        import importlib
-
-        return getattr(importlib.import_module(f"{__package__}.{encoder}"), "CARD_TEMPLATE", "")
     return ""
 
 
-from .arch.registry import traits as registry_traits  # noqa: E402
+from .arch.registry import chat_encoder as registry_chat_encoder  # noqa: E402
 
 # ── template introspection ───────────────────────────────────────────────────
 
@@ -223,21 +220,6 @@ def normalize_effort(effort: str, levels: list[str]) -> str:
         if cand in levels:
             return cand
     return e
-
-
-def prompt_template_text(model_path: Path, config: dict) -> str:
-    """The text reasoning is read from: the chat template the tokenizer loads or, for a V4
-    checkpoint that ships none, the generation prompt the engine's own encoder renders
-    (it ends with <think> when thinking is on, which is the engine's default)."""
-    template = chat_template_text(model_path)
-    encoder = registry_traits(config.get("model_type")).chat_encoder
-    if template or not encoder:
-        return template
-    from importlib import import_module
-
-    return import_module(f".{encoder}", __package__).render(
-        [{"role": "user", "content": "hi"}], add_generation_prompt=True
-    )
 
 
 # How a template reads an absent ``enable_thinking``: each spelling decides what the default is.
@@ -909,7 +891,7 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
         output_modalities=outs,
         context=ctx,
         max_output_tokens=max_out,
-        reasoning=_reasoning(prompt_template_text(p, config), text_cfg, config)
+        reasoning=_reasoning(template, text_cfg, config)
         if text_like
         else {"supported": False},
         tools={

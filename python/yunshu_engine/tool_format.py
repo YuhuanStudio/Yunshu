@@ -432,7 +432,7 @@ JSON_MESSAGE = ToolFormat(
 
 
 def _parse_deepseek_v4(body: str) -> list[Call]:
-    from .deepseek_v4_chat import parse_calls
+    from .arch.generic.deepseek_v4_chat import parse_calls
 
     return parse_calls(body)
 

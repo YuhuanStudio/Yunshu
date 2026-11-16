@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import json
 
-from ._vendor.deepseek_v4 import encoding as ref
+from ..._vendor.deepseek_v4 import encoding as ref
 
 START = "<｜DSML｜tool_calls>"
 END = "</｜DSML｜tool_calls>"

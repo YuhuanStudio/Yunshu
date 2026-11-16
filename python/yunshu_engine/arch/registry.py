@@ -99,27 +99,44 @@ def is_spec_model_type(model_type: object) -> bool:
 
 
 @functools.lru_cache(maxsize=1)
-def _trait_tables() -> tuple[dict[str, Traits], ...]:
-    return tuple(getattr(load(e.name), "TRAITS", {}) for e in ENTRIES)
+def _trait_tables() -> tuple[tuple[str, dict[str, Traits]], ...]:
+    return tuple((e.name, getattr(load(e.name), "TRAITS", {})) for e in ENTRIES)
+
+
+def _declared(model_type: object, model_name: str = "") -> tuple[str, Traits] | None:
+    """(arch package that declares it, Traits) for a config ``model_type`` (longest declared prefix wins) or,
+    failing that, a model name hint; None when no arch declares any."""
+    mt = str(model_type or "").lower()
+    name = model_name.lower()
+    best: tuple[int, str, Traits] | None = None
+    for arch, table in _trait_tables():
+        for key, t in table.items():
+            if mt.startswith(key) and (best is None or len(key) > best[0]):
+                best = (len(key), arch, t)
+    if best is not None:
+        return best[1], best[2]
+    for arch, table in _trait_tables():
+        for t in table.values():
+            if name and any(h in name for h in t.name_hints):
+                return arch, t
+    return None
 
 
 def traits(model_type: object, model_name: str = "") -> Traits:
-    """Declared ``Traits`` of a config ``model_type`` (longest declared prefix wins) or, failing that, of a model
-    name hint; the all-default ``Traits()`` when no arch declares any."""
-    mt = str(model_type or "").lower()
-    name = model_name.lower()
-    best: tuple[int, Traits] | None = None
-    for table in _trait_tables():
-        for key, t in table.items():
-            if mt.startswith(key) and (best is None or len(key) > best[0]):
-                best = (len(key), t)
-    if best is not None:
-        return best[1]
-    for table in _trait_tables():
-        for t in table.values():
-            if name and any(h in name for h in t.name_hints):
-                return t
-    return Traits()
+    """Declared ``Traits`` of a config ``model_type`` or model name; the all-default ``Traits()`` when none."""
+    found = _declared(model_type, model_name)
+    return found[1] if found else Traits()
+
+
+def chat_encoder(model_type: object) -> ModuleType | None:
+    """The family's chat-encoder module, or None. ``Traits.chat_encoder`` names a module inside the arch package
+    that declares the Traits (``deepseek_v4_chat`` under ``arch.generic``); the module exposes ``install``,
+    ``CARD_TEMPLATE`` and ``render`` as the engine and the model card use them."""
+    found = _declared(model_type)
+    if found is None or not found[1].chat_encoder:
+        return None
+    arch, t = found
+    return importlib.import_module(f"{__package__}.{arch}.{t.chat_encoder}")
 
 
 def collect(func_name: str) -> list:
