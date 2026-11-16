@@ -6,7 +6,7 @@
 #   STAGE=service GATE_SERVICE=1 zsh scripts/release/gate.sh   # loads a real launchd agent
 #
 # Stages: install serve-27b families soak agent-sessions service (soak = soak-mmlu + soak-realistic, selectable
-# separately: yv gate runs and records each stage on its own so a rerun skips what passed). Model paths come from the environment
+# separately: `yunshu-verify gate` runs and records each stage on its own so a rerun skips what passed). Model paths come from the environment
 # or scripts/research/local.env (gitignored; names in scripts/release/local.env.example).
 # Everything the gate installs or writes lives under $GATE_ROOT (HOME, uv tool dirs,
 # caches), never in your real ~/.yunshu or ~/.local. Every check prints PASS/FAIL/SKIP

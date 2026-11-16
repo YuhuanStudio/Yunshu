@@ -19,11 +19,11 @@ description: Yunshu 版本發布前必須通過的檢查、關卡如何測試已
 | `long` | 在 32K、64K 與 128K 執行[驗證](/docs/developers/verification)的 `long` suite，並以前一個版本為參考：token 相同（包含長回覆的草擬開啟與關閉）、前綴快取相等、速度、記憶體、相對於原生的 needle 檢索，以及並行長請求。結論必須存在且每個規劃的階段都要通過；缺少格子、階段沒有執行、基礎設施錯誤，或超過門檻的退步都會讓關卡失敗 |
 | `service` | 預設關閉，因為它會載入真實的 launchd agent。啟用後，`service install` 必須能提供模型服務，`service uninstall` 必須釋放連接埠 |
 
-需要模型的階段透過 `scripts/dev/yv gate` 執行，它把各階段當作獨立的工作執行，並記住哪些階段已在該 commit 上通過，所以較晚的失敗之後重跑時會略過已通過的階段（`--fresh` 重跑全部；`--stages` 選擇部分階段）。請不要直接呼叫底層腳本：保存成功階段證據的是 `yv`。
+需要模型的階段透過 `scripts/dev/yunshu-verify gate` 執行，它把各階段當作獨立的工作執行，並記住哪些階段已在該 commit 上通過，所以較晚的失敗之後重跑時會略過已通過的階段（`--fresh` 重跑全部；`--stages` 選擇部分階段）。請不要直接呼叫底層腳本：保存成功階段證據的是 `yunshu-verify gate`。
 
 ```bash
-scripts/dev/yv gate                                   # 所有階段
-scripts/dev/yv gate --stages install,serve-27b        # 指定階段
+scripts/dev/yunshu-verify gate                                   # 所有階段
+scripts/dev/yunshu-verify gate --stages install,serve-27b        # 指定階段
 ```
 
 檢查本身位於 `scripts/release/gate_checks.py`。模型路徑來自環境變數（`scripts/release/local.env.example` 列出變數名稱）。當基線合理地改變時，例如新的預設 kernel 讓某個準確度分數改變，腳本中的基線常數會連同支持這項改變的量測一起更新。

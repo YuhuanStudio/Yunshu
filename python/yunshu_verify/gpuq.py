@@ -1,0 +1,166 @@
+"""The GPU queue client: submit, wait, resolve requeues, cancel, reprioritize (the ``scripts/dev/gpuq`` command line, not its daemon).
+
+Every GPU job of the verification system goes through it. ``wait`` never concludes from a cut-off wait; ``resolve`` follows a requeue.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+
+from . import REPO_ROOT
+
+MAIN_CHECKOUT = Path(os.environ.get("VERIFY_MAIN_CHECKOUT", "/Users/yuhuan/Documents/YuhuanStudio/Yunshu"))
+GPUQ_BIN = os.environ.get("VERIFY_GPUQ") or os.environ.get("YV_GPUQ") or str(REPO_ROOT / "scripts/dev/gpuq")
+TERMINAL = {"done", "failed", "timeout", "stalled", "cancelled", "lost"}
+
+
+class InfraError(RuntimeError):
+    """Something in the tool or the queue broke (exit 2), not a verdict about the candidate."""
+
+
+# ── gpuq client ──────────────────────────────────────────────────────────
+class Job:
+    def __init__(self, d: dict):
+        self.d = d
+        self.id = d.get("id", "")
+        self.state = d.get("state", "")
+        self.rc = d.get("rc")
+        self.contended = bool(d.get("contended"))
+
+    @property
+    def terminal(self) -> bool:
+        return self.state in TERMINAL
+
+
+def gpuq_dir() -> Path:
+    d = os.environ.get("GPUQ_DIR")
+    if d:
+        return Path(d)
+    env = MAIN_CHECKOUT / "scripts/research/local.env"
+    if env.exists():
+        for line in env.read_text().splitlines():
+            if line.startswith("GPUQ_DIR="):
+                return Path(line.split("=", 1)[1].strip())
+    raise InfraError("GPUQ_DIR is not set")
+
+
+class Gpuq:
+    def __init__(self, binary: str | None = None, jobs_dir: Path | None = None):
+        self.bin = binary or GPUQ_BIN
+        self._jobs_dir = jobs_dir
+
+    @property
+    def jobs_dir(self) -> Path:
+        return self._jobs_dir or (gpuq_dir() / "jobs")
+
+    def submit(
+        self,
+        label: str,
+        argv: list[str],
+        *,
+        timeout_min: float,
+        mem_gb: float,
+        stall_min: float = 10,
+        priority: int = 0,
+        quiet: bool = False,
+        out: Path | None = None,
+        expect_complete: bool = False,
+        cwd: Path | None = None,
+        device: str = "",
+    ) -> str:
+        cmd = [
+            self.bin,
+            "submit",
+            "--label",
+            label,
+            "--timeout",
+            str(timeout_min),
+            "--stall",
+            str(stall_min),
+            "--mem-gb",
+            str(mem_gb),
+            "--priority",
+            str(priority),
+        ]
+        if timeout_min <= 10:
+            # Preserve the declared short lane even when learned_timeout would
+            # otherwise inflate this wrapper beyond ten minutes. gpuq --short
+            # enforces the lane cap and kills an overrun.
+            cmd.append("--short")
+        if quiet:
+            cmd.append("--quiet")
+        if getattr(self, "gate", False):
+            # a release-gate verdict job: no short job is interleaved ahead of it and it leads
+            # its priority (2026-11-10: release 0.1.7's p2 gate stages waited 1-36 min each behind
+            # interleaved p0/p1 shorts)
+            cmd.append("--gate")
+        if device:
+            cmd += ["--device", device]
+        if out is not None:
+            cmd += ["--out", str(out)]
+            if expect_complete:
+                cmd.append("--expect-complete")
+        cmd += ["--", *argv]
+        r = subprocess.run(
+            cmd, capture_output=True, text=True, cwd=str(cwd) if cwd else None
+        )
+        text = (r.stdout + r.stderr).strip()
+        if r.returncode != 0:
+            raise InfraError(f"gpuq submit refused: {text[-600:]}")
+        ids = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
+        if not ids:
+            raise InfraError(f"gpuq submit printed no job id: {text[-300:]}")
+        return ids[-1].split()[-1]
+
+    def job(self, jid: str) -> Job:
+        p = self.jobs_dir / f"{jid}.json"
+        for _ in range(5):
+            try:
+                return Job(json.loads(p.read_text()))
+            except (OSError, ValueError):
+                time.sleep(0.5)
+        raise InfraError(f"job file unreadable: {p}")
+
+    def resolve(self, jid: str) -> Job:
+        """Follow a requeue (gpuq stops a backlog job for p>=0 work and queues a copy)."""
+        j = self.job(jid)
+        for _ in range(20):
+            nxt = j.d.get("requeued_as")
+            if not nxt:
+                return j
+            j = self.job(nxt)
+        return j
+
+    def wait(self, jid: str, max_seconds: int = 3000) -> Job:
+        """Block until the job (or its requeued copy) is terminal. Never concludes from a cut-off wait."""
+        while True:
+            j = self.resolve(jid)
+            if j.terminal:
+                return j
+            subprocess.run(
+                [self.bin, "wait", "--max-seconds", str(max_seconds), j.id],
+                capture_output=True,
+            )
+
+    def cancel(self, jid: str) -> None:
+        subprocess.run([self.bin, "cancel", jid], capture_output=True)
+
+    def reprioritize(self, jid: str, priority: int) -> bool:
+        """True when a pending job took the new priority (a started job keeps its own)."""
+        r = subprocess.run(
+            [self.bin, "reprioritize", jid, str(priority)], capture_output=True
+        )
+        return r.returncode == 0
+
+    def log_text(self, jid: str) -> str:
+        """The whole job log (``gpuq log``), '' when the queue has none."""
+        r = subprocess.run([self.bin, "log", jid], capture_output=True, text=True)
+        return r.stdout
+
+    def log_tail(self, jid: str, n: int = 12) -> str:
+        r = subprocess.run([self.bin, "log", jid], capture_output=True, text=True)
+        return "\n".join((r.stdout + r.stderr).strip().splitlines()[-n:])

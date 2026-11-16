@@ -8,14 +8,14 @@ API). **The Verified column of each row is the evidence, and a row claims no mor
 
 | Tag | Meaning |
 |---|---|
-| `real <date>` | A real `yunshu serve` process answered, on the M3 lane (`scripts/dev/m3sweep`). `routes` is `scripts/research/route_checks.py` (official `openai` / `anthropic` SDKs and their typed models wherever they cover the route; raw HTTP, `websockets` and a fake SearXNG / MCP backend elsewhere), `wire` is `scripts/research/m3sweep_jobs.py wire` (the SDK wire matrix). Models: Qwen3.5-0.8B-MLX-bf16 (VLM runner), Qwen2.5-3B-Instruct-4bit (mlx-lm path), `wire` also Qwen3.5-9B-MLX-4bit, and the two behind a token-protected `--models-dir` server. The M3 gives correctness evidence only, no timing. |
+| `real <date>` | A real `yunshu serve` process answered, on the M3 lane (`scripts/dev/yunshu-verify m3sweep`). `routes` is `scripts/research/route_checks.py` (official `openai` / `anthropic` SDKs and their typed models wherever they cover the route; raw HTTP, `websockets` and a fake SearXNG / MCP backend elsewhere), `wire` is `scripts/research/m3sweep_jobs.py wire` (the SDK wire matrix). Models: Qwen3.5-0.8B-MLX-bf16 (VLM runner), Qwen2.5-3B-Instruct-4bit (mlx-lm path), `wire` also Qwen3.5-9B-MLX-4bit, and the two behind a token-protected `--models-dir` server. The M3 gives correctness evidence only, no timing. |
 | `unit` | A test in `tests/unit` with a scripted engine, a fake or `TestClient`: **mock only**, no model ran. |
 | `audit` | A real-model smoke run during the earlier audit (Qwen3-Embedding-0.6B, Qwen3-ASR-1.7B, whisper-large-v3-mlx, Qwen3-TTS, Z-Image-Turbo, GLM-OCR, Qwen3-Omni). No automated job repeats it: it carries no date and is not evidence for today's code. |
 
 The served path of every modality is verified on its own checkpoint (Qwen3-TTS, Qwen3-ASR, GLM-OCR, Z-Image-Turbo, Qwen3-Embedding; allowlisted on the M3). A check that only sees an absent-capability or error answer (a chat model asked for speech) is an error-path check and never counts as coverage: `route_checks.py` declares `served=True/False` per check and the gate needs one served check per route. Exempt (reviewed list): `POST /v1/omni/speech/stream` (Qwen3-Omni, omnismall line), `POST /v1/audio/translations` (Whisper-only), and Ollama registry uploads (`/api/push`, documented 501). Realtime is served here by a text turn on a chat model; voice in / out belongs to the omnismall line.
 
 **Route coverage gate.** `tests/unit/test_route_coverage.py` lists every route the gateway registers (websockets included) and fails when one
-has no SERVED check in `scripts/research/route_checks.py` (or a reasoned entry in its `EXEMPT` table: reviewed by the lead; the gate counts only checks that declare `served=True`). `scripts/dev/m3sweep` (jobs
+has no SERVED check in `scripts/research/route_checks.py` (or a reasoned entry in its `EXEMPT` table: reviewed by the lead; the gate counts only checks that declare `served=True`). `scripts/dev/yunshu-verify m3sweep` (jobs
 `routes`, `wire`, `agent`, `units`) fails when a registered route was not verified by a passing check in the same run. Add a route, add a check.
 
 `model` is advisory in single-model mode (`yunshu serve -m`): the loaded model answers under any name
@@ -472,7 +472,7 @@ the existing sorted `results[{label,score,index}]` convenience field. Providing
 candidate labels selects the existing embedding-based zero-shot mode and is rejected
 on trained heads. `temperature` applies only to the embedding-based mode.
 
-`yv ab --base BASE_SHA --cand CAND_SHA --suite rerank --label rerank-TOPIC --priority -1`
+The rerank probe (`scripts/research/rerank_parity.py`, one gpuq job at priority -1; [probe table](VERIFICATION.md#probe-scripts-that-run-directly))
 checks candidate HTTP scores against independent float32 CPU Transformers recipes
 on four small original checkpoints (five pairs, including a long document, and
 three classification inputs). This capability stage uses the original
@@ -535,8 +535,8 @@ with first-token sampling. Gateway admission precedes model acquisition; runner
 admission follows templating, so these milestones describe actual execution order.
 
 Real-server coverage is registered in `scripts/research/route_checks.py`;
-`yv ab --base BASE_SHA --cand CAND_SHA --suite console --model PATH --label
-consolefeat-TOPIC --priority -1` runs the small-model cancellation, registration,
+`scripts/research/consolefeat_routes.py --model PATH --src CAND/python --out FILE` (a gpuq job at priority -1;
+[probe table](VERIFICATION.md#probe-scripts-that-run-directly)) runs the small-model cancellation, registration,
 host and SSE-latency probe on the pinned candidate.
 
 ### Host power and request energy
@@ -610,8 +610,8 @@ Both have `/v1` aliases.
 CPU regression evidence: `test_agent_client_compat.py`. Served probes are registered
 as `agent-custom-tools`, `agent-shell-search`, `agent-documents-citations`,
 `agent-anthropic-client-tools`, `agent-continuous-usage`, `agent-template-props`,
-and `agent-http-video` in `route_checks_agent_compat.py`. `yv --suite client_compat`
-uses the M3 lane; `client_compat_m5` uses the M5. Both run the 0.8B pilot before the
+and `agent-http-video` in `route_checks_agent_compat.py`. `scripts/research/client_compat_routes.py`
+runs on the M3 lane (`--device m3`) or the M5 (`--device m5`). Both run the 0.8B pilot before the
 3B text model, validate the commit-pinned source tree, and fail closed on missing
 or unsuccessful checks. Real-server evidence: the `client_compat` (M3 lane, `codexcompat-m3-1008u`) and `client_compat_m5` (`codexcompat-m5-tiny-short-1008x`) yv suites passed on 2026-10-08 at commit `0d427de7` with the 0.8B and 3B text models only; the probes have not been re-run on the 27B or on current main.
 
@@ -641,7 +641,7 @@ unsupported. Enrollment requires the audio extra.
 
 CPU SDK and streaming evidence: `tests/unit/test_respfeat.py`. Real-server checks
 are `respfeat-computer`, `respfeat-citations`, `respfeat-voices`, `respfeat-webrtc`;
-`yv --suite respfeat` runs one M5 Qwen3.5-0.8B job with a ten-minute budget.
+`scripts/research/respfeat_routes.py --device m5` runs one M5 Qwen3.5-0.8B job with a ten-minute budget ([probe table](VERIFICATION.md#probe-scripts-that-run-directly)).
 Enrollment evidence does not claim a real TTS voice-cloning round trip.
 ## Memory units
 

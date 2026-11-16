@@ -1,4 +1,4 @@
-"""Tiny Qwen4 HC/QSA/GDN identity and rejection rollback; run via yv/gpuq."""
+"""Tiny Qwen4 HC/QSA/GDN identity and rejection rollback; run via gpuq."""
 
 from __future__ import annotations
 

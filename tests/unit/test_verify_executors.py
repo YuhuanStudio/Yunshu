@@ -287,7 +287,14 @@ def test_playwright_failure_is_fail_but_a_toolchain_error_is_infra(
     monkeypatch.setattr(
         frontend,
         "_run",
-        lambda cmd, env=None: subprocess.CompletedProcess(cmd, 1, "1 failed", ""),
+        lambda cmd, env=None: subprocess.CompletedProcess(
+            cmd,
+            1,
+            '{"suites": [{"specs": [{"tests": [{"results": [{"status": "failed", '
+            '"error": {"message": "Error: expect(locator).toBeVisible()"}}]}]}]}], '
+            '"errors": [], "stats": {"expected": 0, "unexpected": 1}}',
+            "",
+        ),
     )
     assert runner.run_cell(cell, Ctx())[0].status == "FAIL"
     monkeypatch.setattr(
@@ -301,7 +308,13 @@ def test_playwright_failure_is_fail_but_a_toolchain_error_is_infra(
     monkeypatch.setattr(
         frontend,
         "_run",
-        lambda cmd, env=None: subprocess.CompletedProcess(cmd, 0, "", ""),
+        lambda cmd, env=None: subprocess.CompletedProcess(
+            cmd,
+            0,
+            '{"suites": [{"specs": [{"tests": [{"results": [{"status": "passed"}]}]}], "suites": []}], '
+            '"errors": [], "stats": {"expected": 1, "unexpected": 0}}',
+            "",
+        ),
     )
     assert runner.run_cell(cell, Ctx())[0].status == "PASS"
     (tmp_path / "node_modules").rmdir()  # no dependencies installed: never a pass

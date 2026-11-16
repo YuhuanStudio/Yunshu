@@ -96,24 +96,6 @@ def test_module_scope_leak_is_reported(monkeypatch):
         golden.assert_globals(expected)
 
 
-def test_yv_missing_cell_cannot_pass(tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
-    from scripts.verify import stages
-
-    monkeypatch.setattr(stages, "_finish", lambda ctx, result: result)
-    ctx = SimpleNamespace(
-        env={"M0_LAYER": "generic"},
-        run=SimpleNamespace(path=tmp_path),
-        cand=SimpleNamespace(path=tmp_path),
-        py="python",
-        model="tiny",
-        exe=SimpleNamespace(run_cells=lambda cells: {}),
-    )
-    result = stages.stage_round_golden(ctx)
-    assert not result.passed
-
-
 def test_cli_writes_a_complete_json_line(tmp_path, monkeypatch):
     import json
     import sys
@@ -158,37 +140,6 @@ def test_capability_without_evidence_fails(capability):
         validate(r)
 
 
-def test_receipt_survives_gpuq_recursive_device_annotations(tmp_path, monkeypatch):
-    import json
-    import sys
-
-    from scripts.research import round_driver_golden as golden
-    from scripts.verify.stages import _round_golden_valid
-
-    out = tmp_path / "receipt.jsonl"
-    monkeypatch.setattr(golden, "capture", lambda *args: receipt())
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["golden", "--layer", "generic", "--device", "cpu", "--out", str(out)],
-    )
-    golden.main()
-    record = json.loads(out.read_text())
-
-    def annotate(value):
-        if isinstance(value, dict):
-            for child in list(value.values()):
-                annotate(child)
-            value.update(device="m5", execution_device="m5", remote_host=None)
-        elif isinstance(value, list):
-            for child in value:
-                annotate(child)
-
-    annotate(record)
-    out.write_text(json.dumps(record) + "\n")
-    assert _round_golden_valid(out) == (True, "")
-
-
 def test_adaptive_step_counts_are_evidence_not_output_identity():
     a, b = receipt(), receipt()
     a["payload"]["execution"] = [{"steps": 8, "drafted": 7}]
@@ -209,53 +160,6 @@ def test_spec_token_rows_without_engaged_drafter_evidence_fail():
     r["sha256"] = digest(r["payload"])
     with pytest.raises(ValueError, match="speculative execution evidence"):
         validate(r)
-
-
-def test_yv_golden_scratch_stays_on_run_disk(tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
-    from scripts.verify import stages
-
-    cells = []
-    monkeypatch.setattr(stages, "_finish", lambda ctx, result: result)
-    ctx = SimpleNamespace(
-        env={"M0_LAYER": "generic"},
-        run=SimpleNamespace(path=tmp_path),
-        cand=SimpleNamespace(path=tmp_path),
-        py="python",
-        model="tiny",
-        exe=SimpleNamespace(run_cells=lambda batch: cells.extend(batch) or {}),
-    )
-    stages.stage_round_golden(ctx)
-    scratch = tmp_path / "round-golden-home"
-    assert f"TMPDIR={scratch / 'tmp'}" in cells[0].argv
-    assert (scratch / "tmp").is_dir()
-
-
-def test_yv_golden_checkpoint_memory_is_overridable(tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
-    from scripts.verify import stages
-
-    monkeypatch.setattr(stages, "_finish", lambda ctx, result: result)
-    seen = {}
-
-    def run_cells(batch):
-        seen[batch[0].key] = batch[0].mem_gb
-        return {batch[0].key: SimpleNamespace(ok=True, evidence=None)}
-
-    for env, want in (({}, 80.0), ({"M0_CHECKPOINT_MEM_GB": "30"}, 30.0)):
-        seen.clear()
-        ctx = SimpleNamespace(
-            env={"M0_LAYER": "qwen3_5_moe", "M0_TINY_ONLY": "0", **env},
-            run=SimpleNamespace(path=tmp_path),
-            cand=SimpleNamespace(path=tmp_path),
-            py="python",
-            model="/models/moe",
-            exe=SimpleNamespace(run_cells=run_cells),
-        )
-        stages.stage_round_golden(ctx)
-        assert seen.get("checkpoint") == want
 
 
 def test_real_checkpoint_apc_probe_crosses_a_checkpoint():

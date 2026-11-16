@@ -139,8 +139,8 @@ def cmd_migrate_status(a) -> int:
             row = rep.parity.get(i)
             if row:
                 what = (
-                    ", ".join(row.cells)
-                    if row.grade == "map"
+                    ", ".join(row.cells or row.refs)
+                    if row.grade in ("map", "unit", "command")
                     else (f"{', '.join(row.cells)}; " if row.cells else "") + row.note
                 )
                 print(f"{i.split(':', 1)[1]:<44}{row.grade:<9}{what}")
@@ -647,6 +647,95 @@ def cmd_ab_reprioritize(a) -> int:
     return 0
 
 
+
+def cmd_preflight(a) -> int:
+    """Changed files between two commits, the unit tests that touch them and the modules with none (CPU only; runs no tests)."""
+    from . import preflight
+
+    code, lines = preflight.run(a.base, a.cand)
+    print("\n".join(lines))
+    return code
+
+
+
+def cmd_gate(a) -> int:
+    """The release gate through gpuq: gate.sh stages one job each, the long suite through `ab`; results persist per commit."""
+    from . import gate
+    from .gpuq import InfraError
+
+    try:
+        return gate.run_gate(
+            [x for x in a.stages.split(",") if x],
+            resume=not a.fresh,
+            priority=a.priority,
+            repo=(abrun.resolve_arm("cand", a.ref).path if a.ref else None),
+            label_prefix=a.label_prefix,
+            extra_env={"GATE_ROOT": a.root} if a.root else None,
+            cell_timeout_min=a.cell_timeout_min,
+            log=lambda m: print(f"[gate] {m}", flush=True),
+        )
+    except InfraError as exc:  # the tool or the queue broke: exit 2 like `ab`, never a traceback with exit 1
+        print(f"yunshu-verify gate: infra error: {exc}")
+        return 2
+
+
+
+def cmd_probe(a) -> int:
+    """One candidate-only probe script as a gpuq job with the old harness's judgement; recorded as a run of tier `probe`."""
+    from . import probes
+    from .gpuq import InfraError
+
+    try:
+        cand = abrun.resolve_arm("cand", a.cand)
+        model = a.model
+        if not model or not Path(model).is_dir():
+            if a.name != "qwen4_mtp":
+                print(f"yunshu-verify probe: --model {model!r} is not a checkpoint directory")
+                return 2
+            model = ""
+        store = ResultStore(a.results)
+        started = time.time()
+        run_id = runner.new_run_id(cand.commit, f"probe-{a.name}")
+        work = store.root / "probe" / run_id
+        status, reasons, ids = probes.run(a.name, cand.path, model, work, queue.gpuq_client(), priority=a.priority)
+    except (InfraError, ValueError, KeyError) as exc:
+        print(f"yunshu-verify probe: {exc}")
+        return 2
+    store.append(run_id, runner.run_event(run_id, "probe", "m5", started, commit_sha=cand.commit, branch=f"probe:{a.name}"))
+    store.append(run_id, {"t": "cell", "run_id": run_id, "cell_id": f"probe:{a.name}", "session_id": f"{run_id}/probe", "model": Path(model).name or "tiny", "variant": "cand",
+                          "status": status, "wall_s": round(time.time() - started, 1), "probes_json": {"jobs": ids}, "reasons": reasons})
+    store.append(run_id, runner.run_event(run_id, "probe", "m5", started, commit_sha=cand.commit, branch=f"probe:{a.name}", ended=time.time(), verdict=status,
+                                          wall_s=round(time.time() - started, 1)))
+    print(f"probe {a.name}: {status} {'; '.join(reasons)[:300]}  jobs {' '.join(ids)}  run {run_id}")
+    return {"PASS": 0, "FAIL": 1}.get(status, 2)
+
+
+def cmd_compare(a) -> int:
+    """One fullcmp batch as one gpuq job (fullcmp_run.py --inline), judged fail-closed by its audit and records."""
+    from . import compare
+    from .gpuq import InfraError
+
+    try:
+        status, _reasons, _ids = compare.run(
+            a.batch, manifest=Path(a.manifest) if a.manifest else None, priority=a.priority, results=a.results
+        )
+    except (InfraError, ValueError, OSError, SystemExit) as exc:
+        print(f"yunshu-verify compare: {exc}")
+        return 2
+    return {"PASS": 0, "FAIL": 1}.get(status, 2)
+
+
+def cmd_m3sweep(a) -> int:
+    from . import m3sweep
+
+    only = a.only or None
+    try:
+        return m3sweep.run(a.commit, only, a.results, a.dry_run)
+    except ValueError as e:
+        print(f"m3sweep: {e}", file=sys.stderr)
+        return 2
+
+
 def cmd_runs(a) -> int:
     store = ResultStore(a.results)
     rows = store.db.execute(
@@ -833,6 +922,21 @@ def main(argv: list[str] | None = None) -> int:
     ab_.add_argument("--reps", type=int, help="paired speed rounds (default 3)")
     ab_.add_argument("--speed-tol", type=float, help="percent regression tolerance (default 2)")
     ab_.add_argument("--ctx", help="TTFT sizes in tokens, e.g. 1024,8192")
+    ab_.add_argument(
+        "--followup-drift-ok",
+        action="store_true",
+        help="turn-2 digests may differ between base and cand when the token counts are equal (the follow-up resumes from the reply's decode KV); spec on/off stays strict",
+    )
+    for flag, doc in (
+        ("--input-change-ok", "items whose prompt token count differs between base and cand (a deliberate tokenization change) are listed instead of failing identity"),
+        ("--arith-change-ok", "base != cand digests (a kernel change that alters arithmetic) are listed, and the run then REQUIRES kld_ref and kld_ref_decode to pass"),
+        ("--spec-mode-change-ok", "base and cand engage different speculative modes on purpose: cand spec on == off is checked strictly, base vs cand digests are skipped"),
+    ):
+        ab_.add_argument(flag, action="store_true", help=doc)
+    ab_.add_argument("--engaged", action="append", default=[], metavar="SPEC", help="smoke must see the candidate path: log:REGEX | spec:MODE")
+    ab_.add_argument("--mmlu-n", type=int, dest="mmlu_n", help="quality: paired MMLU-Pro items (default 200; 300 for quality-think)")
+    ab_.add_argument("--quality-thinking", action="store_true", help="quality: thinking-mode MMLU-Pro with 16K-token replies")
+    ab_.add_argument("--probe-ms-tol", type=float, dest="probe_ms_tol", help="probe: ms/round tolerance in percent (default 3)")
     ab_.add_argument("--no-spec-off", action="store_true", help="skip the candidate spec-off arm (spec on == off)")
     ab_.add_argument("--base-not-ancestor-ok", action="store_true", help="run although the base has commits the candidate lacks")
     ab_.add_argument("--priority", type=int, default=3)
@@ -854,6 +958,38 @@ def main(argv: list[str] | None = None) -> int:
     rp.add_argument("run")
     rp.add_argument("priority", type=int)
     rp.set_defaults(fn=cmd_ab_reprioritize)
+    pf = sub.add_parser("preflight", help="changed python modules without a unit test between two commits (CPU only; runs no tests)")
+    pf.add_argument("--base", required=True)
+    pf.add_argument("--cand", required=True)
+    pf.set_defaults(fn=cmd_preflight)
+    gt = sub.add_parser("gate", help="release gate through gpuq with per-stage persistence (rerun skips stages that passed on this commit)")
+    gt.add_argument("--fresh", action="store_true", help="rerun every stage")
+    gt.add_argument("--stages", default="install,serve-27b,families,agent-sessions,long,soak-mmlu,soak-realistic")
+    gt.add_argument("--priority", type=int, default=0)
+    gt.add_argument("--ref", help="verify this pinned commit instead of the current tree")
+    gt.add_argument("--label-prefix", default=None, help="gpuq job owner prefix (default: VERIFY_LABEL_PREFIX, GPUQ_OWNER, then infra)")
+    gt.add_argument("--root", help="isolated gate install/cache root")
+    gt.add_argument("--cell-timeout-min", type=float, help="hard timeout for gate.sh jobs (not the long suite); use measured runtimes")
+    gt.set_defaults(fn=cmd_gate)
+    pr = sub.add_parser("probe", help="a candidate-only probe script as one gpuq job (console, toolparse, lane_bandwidth, qwen4_mtp, searchrank, telemetry, telemetry-tiny, client_compat)")
+    pr.add_argument("name", choices=("console", "toolparse", "lane_bandwidth", "qwen4_mtp", "searchrank", "telemetry", "telemetry-tiny", "client_compat"))
+    pr.add_argument("--cand", default="HEAD", help="git ref or checkout directory")
+    pr.add_argument("--model", help="checkpoint directory (not needed for qwen4_mtp, telemetry-tiny, client_compat)")
+    pr.add_argument("--priority", type=int, default=3)
+    pr.add_argument("--results", metavar="DIR")
+    pr.set_defaults(fn=cmd_probe)
+    cp = sub.add_parser("compare", help="one fullcmp competitor batch (B1, B2, B4, B5) as ONE gpuq job running fullcmp_run.py --inline; PASS only when the audit and every planned record hold")
+    cp.add_argument("--batch", required=True, choices=("B1", "B2", "B4", "B5"))
+    cp.add_argument("--manifest", help="expected-cell manifest (default: the fullcmp-1103 manifest)")
+    cp.add_argument("--priority", type=int, default=1)
+    cp.add_argument("--results", metavar="DIR")
+    cp.set_defaults(fn=cmd_compare)
+    ms = sub.add_parser("m3sweep", help="correctness sweep on the helper Mac: one m3run session per key of the committed ref (replaces scripts/dev/m3sweep)")
+    ms.add_argument("--commit", default="HEAD", help="the commit to sweep (a clean worktree of it runs on the helper)")
+    ms.add_argument("--only", action="append", help="plan key(s), comma list or repeated (default: all 14)")
+    ms.add_argument("--dry-run", action="store_true", help="print each key's local argv and checkpoints; run nothing")
+    ms.add_argument("--results", metavar="DIR")
+    ms.set_defaults(fn=cmd_m3sweep)
     ru = sub.add_parser("runs", help="recent runs and their verdicts")
     ru.add_argument("--limit", type=int, default=10)
     ru.add_argument("--results", metavar="DIR")

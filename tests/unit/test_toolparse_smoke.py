@@ -94,12 +94,11 @@ def test_probe_fails_without_trigger_or_stream_arguments():
     assert args.port == 18996
 
 
-def test_yv_probe_validator_and_optional_stage(tmp_path):
+def test_toolparse_probe_validator_fails_closed(tmp_path):
     import sys
 
-    sys.path.insert(0, str(Path(__file__).parents[2] / "scripts"))
-    from verify.stages import _toolparse_valid
-    from verify.suites import LADDER, parse_suite
+    sys.path.insert(0, str(Path(__file__).parents[2] / "python"))
+    from yunshu_verify.probes import toolparse_valid
 
     path = tmp_path / "evidence.jsonl"
     path.write_text(
@@ -114,11 +113,9 @@ def test_yv_probe_validator_and_optional_stage(tmp_path):
         )
         + "\n"
     )
-    assert _toolparse_valid(path) == (True, "")
+    assert toolparse_valid(path) == (True, "")
     path.write_text('{"complete": true, "rows": []}\n')
-    assert not _toolparse_valid(path)[0]
-    assert "toolparse" not in LADDER
-    assert parse_suite("preflight,toolparse")["stages"] == ["preflight", "toolparse"]
+    assert not toolparse_valid(path)[0]
 
 
 def test_lazy_free_response_and_hidden_tool_schema():

@@ -1,4 +1,4 @@
-"""CPU-only reporting of promoted yv cross-engine evidence, including failures."""
+"""CPU-only reporting of promoted cross-engine evidence (formerly the yv snapshot), including failures."""
 
 from __future__ import annotations
 

@@ -156,32 +156,6 @@ def test_native_and_cascade_checks_are_served_and_registered():
     } <= served
 
 
-def test_omni_job_argv_parses_and_plan_has_the_job(tmp_path):
-    import importlib.machinery
-    import importlib.util
-
-    import m3sweep_jobs as mj
-
-    loader = importlib.machinery.SourceFileLoader(
-        "m3sweep_mod", str(ROOT / "scripts/dev/m3sweep")
-    )
-    spec = importlib.util.spec_from_loader("m3sweep_mod", loader)
-    m3 = importlib.util.module_from_spec(spec)
-    loader.exec_module(m3)
-    jobs = {j["name"]: j for j in m3.plan("abcdef0", tmp_path)}
-    j = jobs["omni-gemma"]
-    a = mj.build_parser().parse_args(j["cmd"][2:])
-    assert (
-        a.mode == "small"
-        and a.model.endswith("gemma-4-e2b-it-4bit")
-        and len(a.asr) == 1
-    )
-    assert (
-        "--mem-gb" in j["submit"]
-        and j["submit"][j["submit"].index("--mem-gb") + 1] == "14"
-    )
-
-
 def test_translation_check_judges_language_loosely():
     import route_checks_media as rm
 
@@ -193,25 +167,6 @@ def test_translation_check_judges_language_loosely():
     assert "POST /v1/audio/translations" in rc.served_routes()
     assert "POST /v1/omni/speech/stream" not in rc.served_routes(("native",))
     assert "POST /v1/omni/speech/stream" in rc.served_routes()
-
-
-def test_m3sweep_plan_priority_and_label_prefix(tmp_path):
-    import importlib.machinery
-    import importlib.util
-
-    loader = importlib.machinery.SourceFileLoader(
-        "m3sweep_mod2", str(ROOT / "scripts/dev/m3sweep")
-    )
-    spec = importlib.util.spec_from_loader("m3sweep_mod2", loader)
-    m3 = importlib.util.module_from_spec(spec)
-    loader.exec_module(m3)
-    jobs = m3.plan("abcdef0", tmp_path, None, prefix="toolparse-m3", priority=-1)
-    assert all(j["label"].startswith("toolparse-m3-abcdef0-") for j in jobs)
-    assert all(j["submit"][j["submit"].index("--priority") + 1] == "-1" for j in jobs)
-    default = m3.plan("abcdef0", tmp_path)
-    assert all(
-        j["submit"][j["submit"].index("--priority") + 1] == "-1" for j in default
-    )
 
 
 def test_unload_when_idle_retries_a_conflict_until_the_lease_is_released():

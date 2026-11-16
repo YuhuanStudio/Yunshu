@@ -1,4 +1,4 @@
-"""Run scripts/verify/verify_*.py that no gate or yv stage references, one subprocess each (coverage audit).
+"""Run scripts/verify/verify_*.py that no gate or yunshu-verify stage references, one subprocess each (coverage audit).
 
 Prints one line per script (rc, seconds, last output line) and exits nonzero when any fails or
 times out (fail closed). GPU work: submit through gpuq.

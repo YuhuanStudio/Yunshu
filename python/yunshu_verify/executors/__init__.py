@@ -67,6 +67,9 @@ MODULES = (
     "chat_contract",
     "memory_ladder",
     "round_profile",
+    "probe",
+    "needle",
+    "ws_case",
 )
 _RUN: dict[str, Callable] = {}
 _VALIDATE: dict[str, Callable] = {}

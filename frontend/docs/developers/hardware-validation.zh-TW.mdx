@@ -32,7 +32,7 @@ description: Yunshu 跨 Apple Silicon 世代的驗證計畫，以及 M5 Max 硬�
 
 ### 如何驗證
 
-正確性層級是 `scripts/dev/ci-local <sha>` 加上發版關卡的 `install` 階段；見[發版關卡](/docs/developers/release-gate)。M3 通道是 `scripts/dev/m3sweep` 與 `gpuq submit --device m3`。基準測試方法見[基準測試](/docs/guides/benchmarks)，準確度證據見[準確度對齊](/docs/developers/accuracy)。
+正確性層級是 `scripts/dev/ci-local <sha>` 加上發版關卡的 `install` 階段；見[發版關卡](/docs/developers/release-gate)。M3 通道是 `scripts/dev/yunshu-verify m3sweep` 與 `scripts/dev/m3run`。基準測試方法見[基準測試](/docs/guides/benchmarks)，準確度證據見[準確度對齊](/docs/developers/accuracy)。
 
 ## M5 Max 硬體地圖
 

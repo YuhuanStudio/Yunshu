@@ -1,4 +1,4 @@
-"""Lossless media-prefix checkpoint probe, run as a pinned yv cell through gpuq.
+"""Lossless media-prefix checkpoint probe, run as a pinned cell through gpuq.
 
 One model load per arm. Capture the runner's raw token IDs (including hidden
 reasoning/control tokens), not re-tokenized output. TTFT includes preprocessing.

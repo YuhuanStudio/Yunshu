@@ -32,4 +32,4 @@ description: 一個開關同時開啟除錯路由、主機遙測、服務日誌�
 
 ## 測試工具
 
-`tfbench`、agentic 執行器與 `conc_probe` 會啟動或要求處於 observe 的引擎（`TFB_OBSERVE=0`、`AGENTIC_OBSERVE=0` 可讓純計時測試保持乾淨；`conc_probe` 遇到未回報 observe 的引擎會拒絕執行，除非加 `--allow-no-observe`）。`yv` 的 `smoke`、`identity`、`apc` 以 observe 執行，計時階段則明確關閉；`yv ab --observe` 讓所有階段都開啟，執行目錄的 `state.json` 會記錄各階段是否使用。
+`tfbench`、agentic 執行器與 `conc_probe` 會啟動或要求處於 observe 的引擎（`TFB_OBSERVE=0`、`AGENTIC_OBSERVE=0` 可讓純計時測試保持乾淨；`conc_probe` 遇到未回報 observe 的引擎會拒絕執行，除非加 `--allow-no-observe`）。舊的 `yv` 讓 `smoke`、`identity`、`apc` 以 observe 執行，計時階段則關閉；`yunshu-verify ab` 沒有 observe 開關。

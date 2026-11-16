@@ -320,19 +320,6 @@ def test_observed_cache_preserves_pop_and_lru_key_contract():
     assert cache.pop("missing", None) is None
 
 
-def test_console_identity_uses_long_contexts_and_short_bound():
-    import sys
-    from pathlib import Path
-
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-    from verify.suites import parse_suite
-
-    cfg = parse_suite("console-identity")
-    assert cfg["ctx"] == [1024, 32768]
-    assert cfg["identity_timeout_min"] == 10
-    assert cfg["spec_off"] and cfg["decode_tokens"] == 256
-
-
 def test_disk_events_use_explicit_origin_and_unknown_not_previous_request():
     from yunshu_engine.cache_observation import Observation, disk_event
 
@@ -364,27 +351,3 @@ def test_history_keeps_full_length_http_request_ids(tmp_path):
         == 100
     )
 
-
-def test_identity_verdict_rejects_missing_or_inconsistent_depth_evidence():
-    import sys
-    from pathlib import Path
-
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-    from verify.stages import _spec_depth_valid
-
-    spec = {
-        "mode": "mtp",
-        "rounds": 1,
-        "drafted": 2,
-        "accepted": 1,
-        "per_depth": [
-            {"position": 0, "drafted": 1, "accepted": 1},
-            {"position": 1, "drafted": 1, "accepted": 0},
-        ],
-    }
-    rows = [{"xy": {"speculative": spec}}]
-    assert _spec_depth_valid(rows, "mtp") == (True, "")
-    assert not _spec_depth_valid([], "mtp")[0]
-    assert not _spec_depth_valid(rows, "dflash")[0]
-    spec["drafted"] = 3
-    assert not _spec_depth_valid(rows, "mtp")[0]

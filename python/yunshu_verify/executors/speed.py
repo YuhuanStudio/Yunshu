@@ -36,7 +36,7 @@ from . import Ctx, Fail, Outcome, register
 from . import _wire as w
 from .identity import facts
 
-MODES = ("ttft", "decode", "concurrent")
+MODES = ("ttft", "decode", "concurrent", "followup")
 DEFAULT_NOISE = 0.10
 COUNT_PROMPT = "Count upward from 1, writing each number followed by a space, and keep counting without stopping."
 
@@ -55,12 +55,18 @@ def validate(cell: Cell) -> None:
         and all(isinstance(x, int) and x >= 10 for x in p["facts"])
     ):
         raise ValueError("ttft needs `facts`: a non-empty list of integers >= 10")
+    if p["mode"] == "followup" and not (
+        isinstance(p.get("facts"), list) and p["facts"] and all(isinstance(x, int) and x >= 10 for x in p["facts"])
+    ):
+        raise ValueError("followup needs `facts`: a non-empty list of integers >= 10")
     if p["mode"] == "decode" and "prompts" in p and not (
         isinstance(p["prompts"], list) and p["prompts"] and all(k.get("name") and (("text" in k) != ("facts" in k)) for k in p["prompts"])
     ):
         raise ValueError("decode `prompts` is a non-empty list of {name, text | facts (+ ask)}")
     if "reps" in p and not (isinstance(p["reps"], int) and 2 <= p["reps"] <= 10):
         raise ValueError("reps must be an integer between 2 and 10")
+    if p["mode"] == "concurrent" and "facts" in p and not (isinstance(p["facts"], int) and p["facts"] >= 10):
+        raise ValueError("concurrent `facts` is an integer >= 10 (the context of every stream)")
     if p["mode"] == "concurrent" and not (
         isinstance(p.get("n"), int) and 2 <= p["n"] <= 16
     ):
@@ -207,6 +213,47 @@ def _decode(cell: Cell, ctx: Ctx) -> Outcome:
     return _verdict([], noisy, metrics, mx_noise)
 
 
+FOLLOWUP_ASK = "Now write a long, detailed story that uses as many of the ledger volumes above as you can. Do not stop early."  # a decode rate needs a long reply (a short answer stopped at 48 tokens)
+
+
+def _followup(cell: Cell, ctx: Ctx) -> Outcome:
+    """The next turn of a conversation: turn 1 cold, then the reply and a new question. The follow-up must hit the cache the reply left
+    (``cached_tokens > 0`` when the card claims a prefix cache); its TTFT and decode rate are the metrics. ``think_s`` waits between the turns
+    (the next-turn rehearsal needs idle time)."""
+    p = cell.params
+    reps, max_reps, mx_noise = int(p.get("reps", 3)), int(p.get("max_reps", 5)), float(p.get("max_noise", DEFAULT_NOISE))
+    mx1, mx2, floor = int(p.get("turn1_tokens", 64)), int(p.get("max_tokens", 160)), int(p.get("min_tokens", 100))
+    think = float(p.get("think_s", 0))
+    claims = bool(((w.card(ctx).get("yunshu") or {}).get("prefix_cache") or {}).get("supported"))
+    m, client = ctx.vars["model"], ctx.client
+    w.timed_stream(client, m, "Say hello in one short sentence.", 8)  # warm-up, discarded
+    metrics, noisy, bad = [], [], []
+    for n_facts in p["facts"]:
+        text = facts(n_facts) + "\nQuestion: which ledger volume is on shelf 12?"
+
+        def one(text=text):
+            first = f"[session {uuid.uuid4().hex[:12]}] {text}"
+            t1 = w.timed_stream(client, m, first, mx1)
+            if think:
+                time.sleep(think)
+            msgs = [{"role": "user", "content": first}, {"role": "assistant", "content": t1["text"]}, {"role": "user", "content": FOLLOWUP_ASK}]
+            t2 = w.timed_stream(client, m, "", mx2, messages=msgs)
+            if len(t2["tokens"]) < floor:
+                raise Fail(f"the follow-up stopped after {len(t2['tokens'])} tokens (< {floor}): no decode rate can be measured")
+            return {"ttft_s": t2["ttft_s"], "decode_tps": t2["decode_tps"], "cached": t2["cached"], "prompt_tokens": t2["prompt_tokens"]}
+
+        res, nz = repeat(one, reps, max_reps, mx_noise, "ttft_s")
+        if claims and not all(r["cached"] > 0 for r in res):
+            bad.append(f"{n_facts} facts: the card claims a prefix cache but a follow-up reported cached_tokens 0")
+        dn = noise([r["decode_tps"] for r in res])
+        noisy += [f"{n_facts} facts {k}" for k, v in (("followup ttft", nz), ("followup decode", dn)) if v > mx_noise]
+        metrics += [
+            metric("ttft_followup_s", [r["ttft_s"] for r in res], "s", nz, res[0]["prompt_tokens"], size=n_facts),
+            metric("decode_followup_tps", [r["decode_tps"] for r in res], "tok/s", dn, res[0]["prompt_tokens"], size=n_facts),
+        ]
+    return _verdict(bad, noisy, metrics, mx_noise)
+
+
 def _concurrent(cell: Cell, ctx: Ctx) -> Outcome:
     p = cell.params
     n, mx, floor = (
@@ -216,8 +263,17 @@ def _concurrent(cell: Cell, ctx: Ctx) -> Outcome:
     )
     m, client = ctx.vars["model"], ctx.client
     w.timed_stream(client, m, COUNT_PROMPT, 16)  # warm-up, discarded
-    prompts = [f"[session {uuid.uuid4().hex[:12]}] {COUNT_PROMPT}" for _ in range(n)]
-    solo = w.timed_stream(client, m, prompts[0], mx)
+    if p.get("facts"):  # sub-agents with long contexts: every stream has its own cold prefix
+        ask = "Write a very long, detailed story that uses as many of the ledger volumes above as you can. Do not stop early."
+
+        def body() -> str:
+            return f"[session {uuid.uuid4().hex[:12]}] " + facts(int(p["facts"])) + "\n" + ask
+
+        prompts = [body() for _ in range(n)]
+        solo = w.timed_stream(client, m, body(), mx)
+    else:
+        prompts = [f"[session {uuid.uuid4().hex[:12]}] {COUNT_PROMPT}" for _ in range(n)]
+        solo = w.timed_stream(client, m, prompts[0], mx)
     t0 = time.monotonic()
     with cf.ThreadPoolExecutor(max_workers=n) as pool:
         both = list(pool.map(lambda q: w.timed_stream(client, m, q, mx), prompts))
@@ -232,6 +288,7 @@ def _concurrent(cell: Cell, ctx: Ctx) -> Outcome:
         metric("solo_decode_tps", [solo["decode_tps"]], "tok/s", 0.0),
         metric(f"conc{n}_throughput_tps", [total / wall], "tok/s", 0.0),
         metric(f"conc{n}_per_stream_tps", [r["decode_tps"] for r in both], "tok/s", noise([r["decode_tps"] for r in both])),
+        metric(f"conc{n}_ttft_s", [r["ttft_s"] for r in both], "s", noise([r["ttft_s"] for r in both])),
     ]  # fmt: skip
     return Outcome(
         metrics=metrics,
@@ -256,7 +313,7 @@ def _verdict(
 
 
 def run(cell: Cell, ctx: Ctx) -> Outcome | None:
-    return {"ttft": _ttft, "decode": _decode, "concurrent": _concurrent}[
+    return {"ttft": _ttft, "decode": _decode, "concurrent": _concurrent, "followup": _followup}[
         cell.params["mode"]
     ](cell, ctx)
 

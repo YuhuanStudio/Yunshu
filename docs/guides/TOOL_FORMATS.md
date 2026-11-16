@@ -53,9 +53,8 @@ Harmony follows OpenAI's published Harmony message format. Structural tags use t
 installed MIT-licensed llguidance `StructTag` API. No upstream implementation was copied.
 
 The optional capability stage runs four real HTTP checks (forced, streaming, lazy
-output and lazy auto-tools). Run `scripts/dev/yv ab --base BASE_SHA --cand CAND_SHA
---suite preflight,toolparse --model /path/to/small-model --label toolparse-smoke-topic
---priority -1 --detach`; it is not added to existing release/performance ladders.
+output and lazy auto-tools). Run `scripts/research/toolparse_smoke.py --model /path/to/small-model --out FILE` as one gpuq job at priority -1
+([probe table](VERIFICATION.md#probe-scripts-that-run-directly)); it is not added to existing release/performance ladders.
 The lazy-output prompt asks for Tokyo while the hidden schema forces Taipei,
 so triggered output must show the constraint engaged rather than natural adherence.
 An omitted trigger is valid free output; the auto-tool check separately requires

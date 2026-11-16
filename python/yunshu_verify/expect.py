@@ -35,6 +35,8 @@ def _type(got, want) -> bool:
 
 
 def _text(got) -> str:
+    if got is MISSING:  # an absent field fails its expectation (FAIL), it must not crash the report (INFRA)
+        return "<absent>"
     return got if isinstance(got, str) else json.dumps(got, sort_keys=True)
 
 

@@ -106,7 +106,7 @@ def test_kld_detect_arch_follows_registry(renamed, tmp_path):
 
     spec = importlib.util.spec_from_file_location(
         "kld_capture_under_test",
-        Path(__file__).resolve().parents[2] / "scripts/verify/kld/capture.py",
+        Path(__file__).resolve().parents[2] / "scripts/kldcap/capture.py",
     )
     capture = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(capture)

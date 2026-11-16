@@ -38,63 +38,6 @@ def test_probe_verdict_fixture():
         module.validate([sample], {})
 
 
-def test_tfbench_retains_efficiency_and_yv_reports_it():
-    import sys
-
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-    from verify.analyze import speed_compare
-
-    row = {
-        "part": "decode",
-        "phase": "cold",
-        "ctx": 1024,
-        "kind": "prose",
-        "dec_tps": 80,
-        "ttft_s": 1,
-        "joules_per_token": 0.4,
-        "gpu_watts_mean": 32,
-    }
-    result = speed_compare([[row]] * 3, [[row]] * 3)
-    cell = next(c for c in result["cells"] if c["metric"] == "decode_tps")
-    assert cell["efficiency"]["cand"] == {"joules_per_token": 0.4, "gpu_watts_mean": 32}
-
-
-def test_yv_telemetry_stage_is_registered_and_fail_closed(tmp_path):
-    import sys
-    from types import SimpleNamespace
-
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-    from verify import stages, suites
-
-    assert suites.parse_suite("telemetry")["stages"] == ["telemetry"]
-    seen = []
-    evidence = tmp_path / "evidence.jsonl"
-    evidence.write_text(
-        '{"complete": true, "summary": {"gpu_peak_watts": 30, "gpu_mhz_max": 900, "die_max_c": 60}}\n'
-    )
-
-    def run(cells):
-        seen.extend(cells)
-        assert cells[0].validate(evidence) == (True, "")
-        evidence.write_text('{"complete": false}\n')
-        assert cells[0].validate(evidence)[0] is False
-        return {"cand": SimpleNamespace(ok=False, reason="fake failure", evidence=None)}
-
-    ctx = SimpleNamespace(
-        cand=SimpleNamespace(path=tmp_path),
-        run=SimpleNamespace(path=tmp_path, append=lambda *a: None),
-        exe=SimpleNamespace(run_cells=run, jobs=[]),
-        py="python",
-        model="fake",
-        big=False,
-        mem_gb=14,
-    )
-    result = stages.STAGE_FUNCS["telemetry"](ctx)
-    assert result.passed is False and result.reasons == ["fake failure"]
-    assert seen[0].quiet is False
-    assert seen[0].argv[seen[0].argv.index("--draft") + 1] == "off"
-
-
 def test_probe_retains_closing_interval_after_fast_request(tmp_path, monkeypatch):
     import io
     import json
@@ -193,53 +136,6 @@ def test_probe_retains_closing_interval_after_fast_request(tmp_path, monkeypatch
     result = json.loads(out.read_text())
     assert result["complete"] is True and result["summary"]["gpu_peak_watts"] == 30
     assert killed == [True]
-
-
-def test_yv_tiny_pilot_precedes_27b_and_uses_small_budget(tmp_path, monkeypatch):
-    import sys
-    from types import SimpleNamespace
-
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-    from verify import stages, suites
-
-    seen = []
-
-    def run(cells):
-        seen.extend(cells)
-        return {"cand": SimpleNamespace(ok=False, reason="fake failure", evidence=None)}
-
-    monkeypatch.setattr(stages, "_finish", lambda ctx, result: result)
-    ctx = SimpleNamespace(
-        cand=SimpleNamespace(path=tmp_path),
-        run=SimpleNamespace(path=tmp_path),
-        exe=SimpleNamespace(run_cells=run),
-        py="python",
-        model="27B",
-        big=True,
-        mem_gb=60,
-    )
-    result = stages.STAGE_FUNCS["telemetry-tiny"](ctx)
-    assert result.name == "telemetry-tiny"
-    assert seen[0].mem_gb == 14 and not seen[0].quiet
-    assert seen[0].timeout_min == 10
-    assert "Qwen3.5-0.8B" in seen[0].argv[seen[0].argv.index("--model") + 1]
-    assert seen[0].argv[seen[0].argv.index("--draft") + 1] == "off"
-    assert ctx.model == "27B"
-    ladder = suites.parse_suite("telemetry,telemetry-tiny,speed")["stages"]
-    assert ladder == ["telemetry-tiny", "telemetry", "speed"]
-
-
-def test_overhead_suite_tracks_long_cells_without_raising_priority():
-    import sys
-
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-    from verify import suites
-
-    policy = suites.parse_suite("telemetry-overhead")
-    assert policy["ctx"] == [1024, 32768]
-    assert policy["reps"] == 3 and policy["speed_tol_pct"] == 0
-    assert policy["split_cells"] is True and policy["kinds"] == ["prose"]
-    assert policy["stages"][:3] == ["preflight", "telemetry-tiny", "telemetry"]
 
 
 def test_no_model_diagnostic_extracts_nested_tables_and_dry_run(tmp_path):

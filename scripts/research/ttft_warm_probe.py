@@ -302,7 +302,7 @@ def main():
         "--followup-tokens",
         type=int,
         default=2048,
-        help="cold reply length used in follow-up, matching yv long",
+        help="cold reply length used in follow-up, matching the long A/B suite",
     )
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument(

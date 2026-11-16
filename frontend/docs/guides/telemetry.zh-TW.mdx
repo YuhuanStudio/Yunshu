@@ -94,4 +94,4 @@ IOReport 與 HID 存取的實作衍生自 [pierre427/mlx2](https://github.com/pi
 
 - 能耗是主機視窗的估計，不是逐行程計量（見上方警告）。
 - 要評估取樣器的額外負擔，請在固定的 commit 上以明確的 `off` 基準對比明確的 `on` 候選，在 1K 與 32K 各至少做三次交錯重複。只有速度結論不能證明感測器運作正常，還要檢查實際執行的主機證據。
-- 基準測試工具（`tfbench`、`yv`）會保留完整收據，加上解碼的 `joules_per_token` 與 `gpu_watts_mean`；`yv` 在 `efficiency` 下回報各組的中位數，但不用來決定速度是否通過。關卡說明見[驗證](/docs/developers/verification)。
+- 基準測試工具（`tfbench`、`yunshu-verify ab`）會保留完整收據，加上解碼的 `joules_per_token` 與 `gpu_watts_mean`；舊的 `yv` 在 `efficiency` 下回報各組的中位數，但不用來決定速度是否通過。關卡說明見[驗證](/docs/developers/verification)。

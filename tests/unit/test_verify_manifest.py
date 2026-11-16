@@ -82,7 +82,6 @@ def test_legacy_items_cover_every_old_tool(items):
         if it.kind == "legacy"
     }
     assert {
-        "yv",
         "verify",
         "route_checks",
         "regression",

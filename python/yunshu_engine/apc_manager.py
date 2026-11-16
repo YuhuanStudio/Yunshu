@@ -2620,7 +2620,7 @@ class YunshuAPCManager(APCManager):
             # A next-turn rehearsal prefills a conversation nobody has asked for yet: it must
             # not thin the checkpoints of the request that was just served, or a retry or
             # regenerate of that same request (an identical prompt) finds its final checkpoint
-            # gone and restores from an older anchor (yv gate agent.restart_idle: 28159 of
+            # gone and restores from an older anchor (release gate agent.restart_idle: 28159 of
             # 41375 cached).
             return
         with self._plock:
@@ -3065,7 +3065,7 @@ class YunshuAPCManager(APCManager):
 
     def _log_lookup(self, token_ids, chosen: int, stage: str) -> None:
         """One INFO line per long lookup: what the cache held for this prompt and what it chose
-        (the idle-resend root cause of yv gate agent.restart_idle was invisible without it)."""
+        (the idle-resend root cause of the release gate agent.restart_idle check was invisible without it)."""
         if len(token_ids) < 4096 or not logger.isEnabledFor(logging.DEBUG):
             return  # the scan below hashes prefixes: only pay for it when it is read
         tokens = tuple(map(int, token_ids))

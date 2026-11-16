@@ -1,4 +1,4 @@
-"""Watched engines always run with YUNSHU_OBSERVE=1 (tfbench, agentic, yv non-timing stages, conc probe)."""
+"""Watched engines always run with YUNSHU_OBSERVE=1 (tfbench, agentic, yunshu-verify non-timing stages, conc probe)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import importlib.util
 import io
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -91,42 +90,6 @@ def test_agentic_server_env(monkeypatch, tmp_path, opt_out, expected):
     with pytest.raises(OSError):
         server.start(ready_timeout=0)
     assert seen.get("YUNSHU_OBSERVE") == expected
-
-
-def _ctx(observe=False):
-    from verify import stages
-
-    return stages, SimpleNamespace(observe=observe)
-
-
-@pytest.mark.parametrize(
-    "stage,on",
-    [
-        ("smoke", True),
-        ("identity", True),
-        ("apc", True),
-        ("speed", False),
-        ("conc", False),
-    ],
-)
-def test_yv_observe_per_stage(stage, on):
-    stages, ctx = _ctx()
-    env = stages.with_observe(ctx, stage, {"A": "1"})
-    assert env["YUNSHU_OBSERVE"] == (
-        "1" if on else "0"
-    )  # speed stages say 0 explicitly
-
-
-def test_yv_flag_and_explicit_env():
-    stages, ctx = _ctx(observe=True)
-    assert stages.with_observe(ctx, "speed", {})["YUNSHU_OBSERVE"] == "1"
-    stages, ctx = _ctx()
-    assert (
-        stages.with_observe(ctx, "smoke", {"YUNSHU_OBSERVE": "0"})["YUNSHU_OBSERVE"]
-        == "0"
-    )
-
-
 def test_conc_probe_refuses_an_engine_that_is_not_observing(monkeypatch, tmp_path):
     class R:
         def __init__(self, observe):

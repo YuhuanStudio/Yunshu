@@ -201,7 +201,7 @@ lane projections and the drafters are the dense model's; the feed-forward is the
 sparse block runs the router, the routed experts (one `gather_qmm` call per token and expert, so a token's rows do not depend on
 the other tokens of the call) and the shared expert. Prefill spans use the model's own block call. The packed `forward._mlp`
 (research / tests) runs a sparse block once per segment. Arithmetic gates on a real MoE checkpoint (solo == concurrent, spec on ==
-off) are GPU checks, not CPU-test claims. No receipt for them is recorded in this file yet, so the MoE path counts as unvalidated until a yv run cites one.
+off) are GPU checks, not CPU-test claims. No receipt for them is recorded in this file yet, so the MoE path counts as unvalidated until a probe or A/B run cites one.
 
 ## Generic layer (every other mlx-vlm family)
 
@@ -233,7 +233,7 @@ With a bounded-context DFlash2 drafter, the existing driver captures target laye
 
 Invariant tool-call guides draft in free text, cut a round at grammar entry, and use masked one-token steps in a constrained body. Logprob reporting uses float32 readout. Other processors, media and int8 KV keep the driver's existing handling for them. Flash-Next native MTP admission is unfinished: `verify.native_chain_forward` packs HC, target projections, router and routed/shared experts, with native per-row QSA/GDN/PLE transactions. Its small-array parity checks include QSA boundaries, PLE history and partial commit/abort; these are not a real-checkpoint or serving verdict. DFlash target APC checkpoints share the driver's target-only layout; proposal rings are reconstructed from the available suffix after a cache hit. The experiment remains off by default. No 27B speed or merge verdict is claimed here.
 
-Verification: `yv ab --base <sha> --cand <sha> --suite phaseb-pilot --label phaseb-pilot`; then `phaseb-identity` (4K/32K matched solo, burst2/4, stagger, greedy/seeded, spec on/off) and `phaseb-speed` (three interleaved quiet repetitions, also agent defaults). Standard long, APC and serve-27b gates remain required.
+Verification: `scripts/research/phaseb_conc.py` in identity mode (4K/32K matched solo, burst2/4, stagger, greedy/seeded, spec on/off) and speed mode (three interleaved quiet repetitions, also agent defaults), one gpuq job per cell ([probe table](VERIFICATION.md#probe-scripts-that-run-directly)). Standard long, APC and serve-27b gates remain required.
 
 `YUNSHU_JUMP_FORWARD=1` batches a guide's singleton token continuation into one
 target window on packed Qwen3.5, Flash-Next and generic rows. Planning restores
@@ -243,7 +243,7 @@ T>1 forwards may round differently from repeated T=1 forwards; their reply
 checkpoints use a separate namespace from the default. Thinking-budget
 rows and processors without a window contract retain single-token decoding.
 
-`yv ab --base BASE --cand CAND --suite jump_forward` measures the existing
+`scripts/research/probe_jump_forward.py` ([probe table](VERIFICATION.md#probe-scripts-that-run-directly)) measures the existing
 JSON-schema family workload with three interleaved option-off/option-on pairs,
 requiring output digest/token-count equality and schema validation. A second
 long-literal schema requires forced-window engagement; the ordinary schema may
@@ -292,10 +292,10 @@ the DSpark head below) drafts on every row of a round. Packed Qwen3.5 and Flash-
 drafter: their windows are batch-invariant verifies (MTP, DFlash copy drafts), so spec on equals spec off
 there and a `spec_decode` request changes nothing.
 
-`yv ab --base BASE --cand CAND --suite ngram --model <generic model>` runs spec off against on on the
+`scripts/research/probe_ngram.py --src CAND --model <generic model> --expect engaged` ([probe table](VERIFICATION.md#probe-scripts-that-run-directly)) runs spec off against on on the
 candidate tree (repetitive 1.5K and 32K-token prompts, one prose prompt), requiring engagement on the
-repetitive cases and reporting decode tok/s and whether the text was exactly equal; `--suite ngram-plain`
-requires the drafter to stay off and the two arms identical (packed layers).
+repetitive cases and reporting decode tok/s and whether the text was exactly equal; the old `yv` `ngram-plain` suite
+(drafter off, arms identical on packed layers) has no entry in the probe table.
 
 ## Draft LM and Gemma-4 assistant on the generic layer
 

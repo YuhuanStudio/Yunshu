@@ -69,3 +69,150 @@ target = ["server"]
 requires = ["ocr"]
 est_s = 60
 mode = "ocr"
+
+# ── WebSocket routes (executors/ws_case.py): the in-process app first, then a served model ──
+
+[cell.ws_stream_protocol]
+covers = ["route:WS /v1/stream"]
+level = "L1"
+kind = "ws_case"
+target = ["inproc"]
+step = [
+  {connect = "/v1/stream", expect = [{json = "accepted", eq = true}]},
+  {recv = {until = ["session.created"]}, within = 10, expect = [{json = "last_type", eq = "session.created"}]},
+  {send_raw = "{not json", expect = [{json = "sent", eq = true}]},
+  {recv = {count = 1}, within = 10, expect = [{json = "last_type", eq = "error"}, {json = "last.status", eq = 400}]},
+  {send = {type = "ping", t = 1}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["pong"]}, within = 10, expect = [{json = "last.t", eq = 1}]},
+  {close = true, expect = [{json = "closed", eq = true}]},
+]
+
+[cell.ws_responses_protocol]
+covers = ["route:WS /v1/responses"]
+level = "L1"
+kind = "ws_case"
+target = ["inproc"]
+step = [
+  {connect = "/v1/responses", expect = [{json = "accepted", eq = true}]},
+  {send_raw = "{not json", expect = [{json = "sent", eq = true}]},
+  {recv = {count = 1}, within = 10, expect = [{json = "last_type", eq = "error"}]},
+  {send = {type = "ping"}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["pong"]}, within = 10, expect = [{json = "last_type", eq = "pong"}]},
+  {close = true, expect = [{json = "closed", eq = true}]},
+]
+
+[cell.ws_realtime_handshake]
+covers = ["route:WS /v1/realtime", "route:WS /realtime"]
+level = "L1"
+kind = "ws_case"
+target = ["inproc"]
+step = [
+  {connect = "/v1/realtime", expect = [{json = "accepted", eq = true}]},
+  {recv = {until = ["session.created"]}, within = 10, expect = [{json = "last_type", eq = "session.created"}, {json = "last.session.type", eq = "realtime"}]},
+  {close = true, expect = [{json = "closed", eq = true}]},
+  {connect = "/realtime", expect = [{json = "accepted", eq = true}]},
+  {recv = {until = ["session.created"]}, within = 10, expect = [{json = "last_type", eq = "session.created"}]},
+  {close = true, expect = [{json = "closed", eq = true}]},
+]
+
+[cell.ws_realtime_text_turn]
+covers = ["route:WS /v1/realtime", "route:WS /realtime"]
+level = "L1"
+kind = "ws_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["quick", "merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget
+est_s = 90
+step = [
+  {connect = "/v1/realtime?model=${model}", expect = [{json = "accepted", eq = true}]},
+  {recv = {until = ["session.created"]}, within = 30, expect = [{json = "last_type", eq = "session.created"}]},
+  {send = {type = "session.update", session = {type = "realtime", output_modalities = ["text"], instructions = "Reply briefly."}}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["session.updated", "error"]}, within = 30, expect = [{json = "last_type", eq = "session.updated"}]},
+  {send = {type = "conversation.item.create", item = {type = "message", role = "user", content = [{type = "input_text", text = "Say hi."}]}}, expect = [{json = "sent", eq = true}]},
+  {send = {type = "response.create"}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["response.done", "error"]}, within = 120, expect = [{json = "types", contains = "response.created"}, {json = "last_type", eq = "response.done"}, {json = "last.response.status", in = ["completed", "incomplete"]}, {json = "last.response.usage.input_tokens", gt = 0}]},
+  {close = true, expect = [{json = "closed", eq = true}]},
+  {connect = "/realtime?model=${model}", expect = [{json = "accepted", eq = true}]},
+  {recv = {until = ["session.created"]}, within = 30, expect = [{json = "last_type", eq = "session.created"}]},
+  {send = {type = "session.update", session = {type = "realtime", output_modalities = ["text"], instructions = "Reply briefly."}}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["session.updated", "error"]}, within = 30, expect = [{json = "last_type", eq = "session.updated"}]},
+  {send = {type = "conversation.item.create", item = {type = "message", role = "user", content = [{type = "input_text", text = "Say ok."}]}}, expect = [{json = "sent", eq = true}]},
+  {send = {type = "response.create"}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["response.done", "error"]}, within = 120, expect = [{json = "last_type", eq = "response.done"}, {json = "last.response.status", in = ["completed", "incomplete"]}]},
+  {close = true, expect = [{json = "closed", eq = true}]},
+]
+
+[cell.ws_responses_two_turns]
+covers = ["route:WS /v1/responses"]
+level = "L1"
+kind = "ws_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["quick", "merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget
+est_s = 60
+step = [
+  {connect = "/v1/responses", expect = [{json = "accepted", eq = true}]},
+  {send = {type = "response.create", model = "${model}", input = "Say hi.", max_output_tokens = 24, store = false}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["response.completed", "response.incomplete", "response.failed", "error"]}, within = 120, save = {rid = "last.response.id"}, expect = [{json = "events.0.type", eq = "response.created"}, {json = "last_type", in = ["response.completed", "response.incomplete"]}, {json = "last.response.usage.input_tokens", gt = 0}]},
+  {send = {type = "response.create", model = "${model}", input = "And again.", previous_response_id = "${rid}", max_output_tokens = 16, store = true}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["response.completed", "response.incomplete", "response.failed", "error"]}, within = 120, expect = [{json = "last_type", in = ["response.completed", "response.incomplete"]}]},
+  {send_raw = "{not json", expect = [{json = "sent", eq = true}]},
+  {recv = {count = 1}, within = 30, expect = [{json = "last_type", eq = "error"}]},
+  {close = true, expect = [{json = "closed", eq = true}]},
+]
+
+[cell.ws_stream_chat]
+covers = ["route:WS /v1/stream"]
+level = "L1"
+kind = "ws_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["quick", "merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget
+est_s = 60
+step = [
+  {connect = "/v1/stream", expect = [{json = "accepted", eq = true}]},
+  {recv = {until = ["session.created"]}, within = 30, expect = [{json = "last_type", eq = "session.created"}]},
+  {send = {type = "request", id = "ws-chat-1", api = "chat.completions", body = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 16, temperature = 0}}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["done"]}, within = 120, expect = [{json = "types", contains = "done"}, {json = "last.id", eq = "ws-chat-1"}, {json = "last.reason", in = ["completed", "max_tokens"]}]},
+  {close = true, expect = [{json = "closed", eq = true}]},
+]
+
+# ── image generation (modality mode image): PNG decode, size, non-blank, seed determinism, prompt steering ──
+
+[cell.image_http_png]
+covers = ["route:POST /v1/images/generations", "engine:IMAGE_GEN", "pipeline:z-image-turbo-mlx-4bit"]
+level = "L1"
+kind = "modality"
+target = ["server"]
+requires = ["image_gen"]
+est_s = 150
+mode = "image"
+size = "512x512"
+steps = 8
+seed = 7
+
+[cell.image_prompt_steers_color]
+covers = ["route:POST /v1/images/generations"]
+level = "L1"
+kind = "modality"
+target = ["server"]
+requires = ["image_gen"]
+est_s = 200
+mode = "image"
+size = "512x512"
+steps = 8
+seed = 7
+contrast = true
+
+# ── speech round trip and VoiceDesign (modality mode roundtrip) ──
+
+[cell.voicedesign_instruct_pair]
+covers = ["route:POST /v1/audio/speech"]
+level = "L1"
+kind = "modality"
+target = ["server"]
+requires = ["tts", "voice_design"]
+est_s = 90
+mode = "roundtrip"
+check = "voice_pair"
+instructs = ["a deep, slow, calm male voice", "a bright, energetic, high-pitched young female voice"]

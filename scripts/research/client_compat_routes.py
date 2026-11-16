@@ -1,4 +1,4 @@
-"""Pinned-tree client compatibility pilot used by yv; CPU-checkable before queueing.
+"""Pinned-tree client compatibility pilot; CPU-checkable before queueing.
 
 Runs the m3sweep route registry on one small model and proves the source tree SHA.
 No timing claims: this is served-route correctness evidence on either device.

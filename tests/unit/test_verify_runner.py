@@ -639,3 +639,12 @@ def test_sdk_event_validation_is_strict():
             [{**good, "delta": 5}],
             "step 0",
         )
+
+
+def test_an_absent_field_fails_its_expectation_instead_of_crashing_the_report():
+    """`eq` / `eq_sum` / `matches` on a field the answer lacks used to raise TypeError from the failure message (cell INFRA, not FAIL)."""
+    from yunshu_verify import expect
+
+    for exp in ({"json": "usage.total_tokens", "eq": 7}, {"json": "usage.total_tokens", "eq_sum": ["usage.a", "usage.b"]}, {"json": "usage.x", "matches": "^a"}):
+        msg = expect.check(exp, status=200, body={"usage": {"a": 1}}, headers={}, text="")
+        assert msg is not None, exp  # a FAIL sentence, never an exception

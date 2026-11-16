@@ -22,7 +22,7 @@ with this module's ``_compare_*`` functions.
     kind = "golden"
     mode = "digest"
     max_tokens = 48
-    prompt = [{name = "short", text = "..."}, {name = "facts", facts = 120}]
+    prompt = [{name = "short", text = "..."}, {name = "facts", facts = 120, followup = "Now ask me one more question."}]
 
     [cell.logprob_drift]
     kind = "golden"
@@ -100,7 +100,7 @@ def spec_hash(cell: Cell) -> str:
             cell.params["mode"],
             cell.params.get("k"),
             cell.params.get("max_tokens"),
-            [(i["name"], text_of(i)) for i in cell.params[key]],
+            [(i["name"], text_of(i), *([i["followup"]] if i.get("followup") else [])) for i in cell.params[key]],
         ]
     )
     return hashlib.sha256(blob.encode()).hexdigest()[:16]
@@ -156,6 +156,10 @@ def _score(ctx: Ctx, text: str, k: int) -> list[dict]:
     ]
 
 
+def _record(g) -> dict:
+    return {"digest": digest(g.tokens), "n": len(g.tokens), "prompt_tokens": int(g.usage.get("prompt_tokens") or 0), "tokens": g.tokens, "logprobs": g.logprobs}
+
+
 def _capture(cell: Cell, ctx: Ctx) -> dict:
     p = cell.params
     extra = w.thinking_off(w.card(ctx))
@@ -172,13 +176,11 @@ def _capture(cell: Cell, ctx: Ctx) -> dict:
                     **extra,
                 },
             )
-            out[it["name"]] = {
-                "digest": digest(g.tokens),
-                "n": len(g.tokens),
-                "prompt_tokens": int(g.usage.get("prompt_tokens") or 0),
-                "tokens": g.tokens,
-                "logprobs": g.logprobs,
-            }
+            out[it["name"]] = _record(g)
+            if it.get("followup"):  # the next turn: the reply and a new question (it resumes the cache the reply left)
+                msgs = [*w.messages(text_of(it)), {"role": "assistant", "content": g.content}, {"role": "user", "content": it["followup"]}]
+                g2 = w.chat(ctx, {"messages": msgs, "max_tokens": int(p.get("max_tokens", 48)), "logprobs": True, "top_logprobs": 0, **extra})
+                out[it["name"] + "@turn2"] = _record(g2)
         return out
     return {it["name"]: _score(ctx, text_of(it), int(p["k"])) for it in p["window"]}
 

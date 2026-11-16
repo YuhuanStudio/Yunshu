@@ -109,7 +109,7 @@ Documents drift, so the claims above are re-earned by one command with one verdi
 
 `python/` spec drift is covered by a unit test (`test_spec_field_inventory.py`): every parameter of the installed
 `openai` / `anthropic` SDK request types is either a field of our request model or listed with a reason, so a new
-SDK release that adds a field fails CI instead of being silently dropped. Run as an extra stage of `m3sweep` with
+SDK release that adds a field fails CI instead of being silently dropped. Run as an extra stage of `yunshu-verify m3sweep` with
 `scripts/dev/agentcompat --stages m3`.
 
 ## Feature matrix

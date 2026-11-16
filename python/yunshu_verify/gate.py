@@ -1,0 +1,513 @@
+"""``yunshu-verify gate``: scripts/release/gate.sh through gpuq, one job per stage, persisted per commit.
+
+A rerun on the same commit skips stages that already passed (the 68-minute gate that failed
+at its last stage used to start over). A stage passes when its check rows (results-*.jsonl)
+have no FAIL / CONTENDED, at least one PASS, and the job exited 0.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import math
+import os
+import socket
+import subprocess
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from . import REPO_ROOT
+from .gpuq import MAIN_CHECKOUT, Gpuq, InfraError
+from .store import default_root
+
+REPO = REPO_ROOT
+RUNS = default_root() / "gate"
+VENV_PY = os.environ.get("VERIFY_PY") or str(MAIN_CHECKOUT / ".venv/bin/python")
+
+
+def now() -> float:
+    return time.time()
+
+
+def sha(*parts: object, n: int = 12) -> str:
+    h = hashlib.sha256()
+    for p in parts:
+        h.update(json.dumps(p, sort_keys=True, default=str).encode())
+    return h.hexdigest()[:n]
+
+
+def git(*args: str, cwd: Path | str | None = None) -> str:
+    r = subprocess.run(["git", *args], cwd=str(cwd or REPO), capture_output=True, text=True)
+    if r.returncode != 0:
+        raise InfraError(f"git {' '.join(args)}: {r.stderr.strip()[:300]}")
+    return r.stdout.strip()
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    rows: list[dict] = []
+    if not path.exists():
+        return rows
+    for line in path.read_text(errors="replace").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError:  # torn last line from a killed writer
+            continue
+    return rows
+
+
+def write_json_atomic(path: Path, obj: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(obj, indent=2, sort_keys=True, default=str))
+    os.replace(tmp, path)
+
+
+class RunDir:
+    """Evidence of one gate run: ``<stage>.jsonl`` rows per stage and the verdict."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.path.mkdir(parents=True, exist_ok=True)
+
+    def append(self, stage: str, row: dict) -> None:
+        row = dict(row, t=round(now(), 1))
+        with (self.path / f"{stage}.jsonl").open("a") as f:
+            f.write(json.dumps(row, default=str) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+
+    def rows(self, stage: str) -> list[dict]:
+        return read_jsonl(self.path / f"{stage}.jsonl")
+
+
+def checkpoint_identity(model: object) -> str:
+    from .abkld import checkpoint_identity as ident
+
+    return ident(str(model))
+
+
+# stage -> (check-row prefix, timeout min, mem GB, stall min)
+GATE_STAGES = {
+    "install": ("install.", 25, 8, 15),
+    "serve-27b": ("serve-27b.", 45, 65, 20),
+    "families": (
+        "families.",
+        90,
+        65,
+        20,
+    ),  # flashnext + gemma4-e2b add in-process and stock speed rows
+    "soak-mmlu": ("soak.mmlu", 90, 65, 20),
+    "soak-realistic": ("soak.realistic", 60, 65, 20),
+    "agent-sessions": ("agent.", 90, 65, 20),
+    # not a gate.sh stage: `yunshu-verify ab --suite long-gate` (its own gpuq jobs), judged from its verdict
+    "long": ("long.", 0, 0, 0),
+}
+# Fail fast: the cheap stages that break most often run first, the two 20-30 min soaks last
+# (2026-11-10: agent-sessions, 7 min, failed release 0.1.7 after 1 h 47 min of soaks before it).
+DEFAULT_STAGES = [
+    "install",
+    "serve-27b",
+    "families",
+    "agent-sessions",
+    "long",
+    "soak-mmlu",
+    "soak-realistic",
+]
+LONG_SUITE = "long-gate"  # identity + APC + concurrent sub-agents at 32K-128K; speed is per line, not a release blocker
+
+
+def _free_port(first: int = 18990, last: int = 18999) -> int:
+    """A free port of the shared test range at submit time, else any free one."""
+    for p in range(first, last + 1):
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", p))
+            except OSError:
+                continue
+        return p
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def local_env() -> dict:
+    """KEY=VALUE lines of the main checkout's scripts/research/local.env (model paths etc.)."""
+    out = {}
+    p = MAIN_CHECKOUT / "scripts/research/local.env"
+    try:
+        text = p.read_text()
+    except OSError:  # absent, or unreadable from a sandboxed CI clone
+        return out
+    for line in text.splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            out[k] = v.strip().strip('"')
+    return out
+
+
+_ENV_PREFIXES = ("M_", "GATE_", "AGENT_", "MMLU_", "SOAK_")
+_ENV_NAMES = (
+    "M", "FAMILIES", "CLIENT", "PULL_REPO", "MODELS_DIR", "WHEEL", "YENV", "YP",
+    "BA", "BV", "RESULTS", "URL", "GH",
+)  # fmt: skip
+
+
+def stage_fingerprint(
+    name: str, env: dict, commit: str, repo: Path, base: str = ""
+) -> str:
+    """Everything a stage's result depends on besides HEAD: the env the gate reads (job env and
+    process env), the checkpoint identity of every model path it names, the long reference, and
+    the tracked tree's uncommitted changes (the install builds the working tree): the same
+    edits reuse, any other edit reruns."""
+    merged = {
+        k: v
+        for k, v in os.environ.items()
+        if k in _ENV_NAMES or k.startswith(_ENV_PREFIXES)
+    }
+    merged.update(env)
+    merged.pop("OUT", None)
+    models = {}
+    for k, v in merged.items():
+        if k == "M" or k.startswith("M_"):
+            models[k] = checkpoint_identity(v)
+        elif k.endswith("MODELS_DIR") and Path(str(v)).is_dir():
+            models[k] = {
+                d.name: checkpoint_identity(d)
+                for d in sorted(Path(str(v)).iterdir())
+                if d.is_dir()
+            }
+    dirty = git("diff", "HEAD", cwd=repo)
+    return sha(name, commit, merged, models, base, dirty, n=16)
+
+
+def judge_rows(rows: list, prefix: str) -> tuple[bool, list]:
+    """(passed, reasons) for the check rows of one gate stage (pure; unit-tested).
+
+    A SKIP row fails the stage unless the row is marked optional."""
+    mine = [r for r in rows if str(r.get("check", "")).startswith(prefix)]
+    bad = [
+        f"{r['check']}: {r.get('status')} {str(r.get('detail', ''))[:200]}"
+        for r in mine
+        if r.get("status") != "PASS"
+        and not (r.get("status") == "SKIP" and r.get("optional") is True)
+    ]
+    if not mine:
+        return False, ["no check rows recorded (stage did not run to completion)"]
+    if not any(r.get("status") == "PASS" for r in mine):
+        bad.append("no PASS rows")
+    return not bad, bad
+
+
+def long_base(repo: Path) -> str:
+    """The release reference for the long suite: the newest v* tag before HEAD (HEAD itself
+    being tagged means the release under test, so the tag before it), else origin/main."""
+    for rev in ("HEAD", "HEAD^"):
+        try:
+            tag = git(
+                "describe", "--tags", "--abbrev=0", "--match", "v*", rev, cwd=repo
+            )
+        except Exception:  # noqa: BLE001 - no tag reachable
+            continue
+        if tag and git("rev-parse", tag + "^{commit}", cwd=repo) != git(
+            "rev-parse", "HEAD", cwd=repo
+        ):
+            return tag
+    return "origin/main"
+
+
+def judge_long(verdict: dict | None, planned: list) -> tuple[bool, list]:
+    """Fail closed: the long verdict must exist, be PASS / exit 0, and every planned stage PASS
+    (a missing, NOT_RUN or skipped cell is a failure, never a pass). Pure; unit-tested."""
+    if not verdict:
+        return False, ["no verdict.json from yunshu-verify ab --suite long-gate"]
+    bad = []
+    if verdict.get("overall") != "PASS" or verdict.get("exit_code") != 0:
+        bad.append(
+            f"ab verdict {verdict.get('overall')} exit {verdict.get('exit_code')}"
+            + (
+                f": {verdict['infra_error'][:120]}"
+                if verdict.get("infra_error")
+                else ""
+            )
+        )
+    got = {s.get("name"): s for s in verdict.get("stages", [])}
+    for name in planned:
+        s = got.get(name)
+        if s is None:
+            bad.append(f"{name}: missing from verdict")
+        elif s.get("status") != "PASS":
+            bad.append(
+                f"{name}: {s.get('status')} {'; '.join(map(str, s.get('reasons', [])[:2]))[:160]}"
+            )
+    return not bad, bad
+
+
+def run_long_stage(a, gq, log, runs, repo, priority, label_prefix="infra") -> tuple[bool, list, str]:
+    """Run the long suite (candidate = the commit under test, base = long_base) and judge it."""
+    from . import ab, abrun
+
+    commit = git("rev-parse", "HEAD", cwd=repo)
+    ns = abrun.ab_args(
+        base=git("rev-parse", a["base"] + "^{commit}", cwd=repo),
+        cand=commit,
+        suite=LONG_SUITE,
+        label=f"{label_prefix}-gate-long-{commit[:8]}",
+        model=a["model"],
+        priority=priority,
+        followup_drift_ok=True,  # the release documents the turn-2 drift against the previous release
+        results=str(runs) if runs else None,
+    )
+    rn = abrun.Runner(ns, gq=gq, log=log, results=Path(ns.results) if ns.results else None)
+    rc = rn.run()
+    vp = getattr(rn, "dir", Path("/nonexistent")) / "verdict.json"
+    try:
+        v = json.loads(vp.read_text())
+    except (OSError, ValueError):
+        v = None
+    ok, why = judge_long(v, ab.parse_suite(LONG_SUITE)[1])
+    if rc != 0 and ok:
+        ok, why = False, [f"ab exit {rc}"]
+    return ok, why, str(vp.parent)
+
+
+def read_stage_rows(out_dir: Path) -> list:
+    rows: list = []
+    for f in sorted(out_dir.glob("results-*.jsonl")):
+        rows += read_jsonl(f)
+    return rows
+
+
+def run_gate(
+    stages: list | None = None,
+    resume: bool = True,
+    gq: Gpuq | None = None,
+    log: Callable[[str], None] = print,
+    runs: Path | None = None,
+    repo: Path | None = None,
+    extra_env: dict | None = None,
+    priority: int = 0,
+    label_prefix: str | None = None,
+    cell_timeout_min: float | None = None,
+) -> int:
+    if cell_timeout_min is not None and (
+        not math.isfinite(cell_timeout_min) or cell_timeout_min <= 0
+    ):
+        raise InfraError("cell timeout must be finite and positive")
+    label_prefix = (
+        label_prefix
+        or os.environ.get("VERIFY_LABEL_PREFIX") or os.environ.get("YV_LABEL_PREFIX")
+        or os.environ.get("GPUQ_OWNER")
+        or "infra"
+    )
+    gq = gq or Gpuq()
+    gq.gate = (
+        True  # every job of the gate (incl. the long suite's cells) is a verdict job
+    )
+    repo = repo or REPO
+    stages = stages or list(DEFAULT_STAGES)
+    unknown = [s for s in stages if s not in GATE_STAGES]
+    if unknown:
+        raise InfraError(f"unknown gate stage {unknown}; {sorted(GATE_STAGES)}")
+    commit = git("rev-parse", "HEAD", cwd=repo)
+    if git("status", "--porcelain", "--untracked-files=no", cwd=repo):
+        log(
+            "warning: tracked changes in the tree; stages reuse only results of this same diff"
+        )
+    rd = RunDir((runs or RUNS) / f"gate-{commit[:12]}")
+    env = dict(local_env())
+    env.update(extra_env or {})
+    if cell_timeout_min is not None:
+        env["GATE_CELL_TIMEOUT_MIN"] = str(cell_timeout_min)
+    # the install root is on an external disk (never the internal one); the stages see the same root through their job env
+    gate_root = env.setdefault("GATE_ROOT", str(default_root().parent / "gate-root"))
+    marker = Path(gate_root) / ".verify-install-commit"
+    results = []
+    failed = None
+    for name in stages:
+        prefix, timeout, mem, stall = GATE_STAGES[name]
+        if cell_timeout_min is not None and name != "long":
+            timeout = cell_timeout_min
+        prior = [r for r in rd.rows(name) if r.get("ev") == "stage_complete"]
+        marker_ok = marker.exists() and marker.read_text().strip() == commit
+        # the tools under $GATE_ROOT must still be this commit's install, else a pass is stale
+        # (also for partial-stage runs; the long suite builds its own arms and needs no install)
+        fresh = marker_ok or name == "long"
+        base_ref = ""
+        if name == "long":
+            base_ref = env.get("GATE_LONG_BASE") or long_base(repo)
+            with contextlib.suppress(InfraError):
+                base_ref += "@" + git("rev-parse", base_ref + "^{commit}", cwd=repo)
+        fp = stage_fingerprint(name, env, commit, repo, base_ref)
+        if (
+            resume
+            and prior
+            and prior[-1].get("passed")
+            and fresh
+            and prior[-1].get("fp") == fp
+        ):
+            log(
+                f"gate {name}: passed earlier on {commit[:12]} (job {prior[-1].get('job')}), skipped"
+            )
+            results.append(
+                {
+                    "name": name,
+                    "status": "PASS",
+                    "reused": True,
+                    "job": prior[-1].get("job"),
+                }
+            )
+            continue
+        if name == "long":
+            model = env.get("M", "")
+            base = env.get("GATE_LONG_BASE") or long_base(repo)
+            log(
+                f"gate long: ab --suite {LONG_SUITE} base {base} cand HEAD {commit[:12]}"
+            )
+            if not model or not Path(model).is_dir():
+                ok, reasons, where = (
+                    False,
+                    [f"M (Qwen3.8-27B) not set or missing: {model!r}"],
+                    "-",
+                )
+            else:
+                ok, reasons, where = run_long_stage(
+                    {"base": base, "model": model},
+                    gq,
+                    log,
+                    runs,
+                    repo,
+                    priority,
+                    label_prefix,
+                )
+            rd.append(
+                name,
+                {
+                    "ev": "stage_complete",
+                    "passed": ok,
+                    "reasons": reasons,
+                    "job": where,
+                    "fp": fp,
+                },
+            )
+            results.append(
+                {
+                    "name": name,
+                    "status": "PASS" if ok else "FAIL",
+                    "reasons": reasons,
+                    "job": where,
+                }
+            )
+            log(f"gate long: {'PASS' if ok else 'FAIL'} {'; '.join(reasons)[:300]}")
+            if not ok:
+                failed = name
+                break
+            continue
+        out_dir = rd.path / f"gate-{name}"
+        out_dir.mkdir(exist_ok=True)
+        for f in out_dir.glob("results-*.jsonl"):
+            f.unlink()  # a stage's rows are all from this attempt
+        stage_sel = {"soak-mmlu": "soak-mmlu", "soak-realistic": "soak-realistic"}.get(
+            name, name
+        )
+        job_env = {
+            "STAGE": stage_sel,
+            "OUT": str(out_dir),
+            "PORT": str(_free_port()),
+            "PY": VENV_PY,
+            "MMLU_DATA": str(
+                MAIN_CHECKOUT / "reference/omlx/omlx/eval/data/mmlu_pro_test.jsonl"
+            ),
+            **env,
+        }
+        argv = [
+            "env",
+            *[f"{k}={v}" for k, v in sorted(job_env.items())],
+            "zsh",
+            str(repo / "scripts/release/gate.sh"),
+        ]
+        label = f"{label_prefix}-gate-{commit[:8]}-{name}-{int(now()) % 100000}"
+        jid = gq.submit(
+            label,
+            argv,
+            timeout_min=timeout,
+            stall_min=stall,
+            mem_gb=mem,
+            priority=priority,
+            cwd=repo,
+            quiet=name == "serve-27b",
+        )
+        rd.append(name, {"ev": "cell_submitted", "cell": name, "job": jid})
+        log(f"gate {name}: job {jid}")
+        job = gq.wait(jid)
+        ok, reasons = judge_rows(read_stage_rows(out_dir), prefix)
+        if job.state != "done" or job.rc not in (0, None):
+            if ok and job.state == "done" and job.rc == 1:
+                pass  # rc 1 only reflects FAIL rows of other prefixes (none selected): rows decide
+            else:
+                ok = False
+                reasons.append(f"job {jid} {job.state} rc={job.rc}")
+        rd.append(
+            name,
+            {
+                "ev": "stage_complete",
+                "passed": ok,
+                "reasons": reasons,
+                "job": jid,
+                "fp": fp,
+            },
+        )
+        if ok and name == "install":
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text(commit)
+        results.append(
+            {
+                "name": name,
+                "status": "PASS" if ok else "FAIL",
+                "reasons": reasons,
+                "job": jid,
+            }
+        )
+        log(f"gate {name}: {'PASS' if ok else 'FAIL'} {'; '.join(reasons)[:300]}")
+        if not ok:
+            failed = name
+            break
+    done = {r["name"] for r in results}
+    for s in stages:
+        if s not in done:
+            results.append({"name": s, "status": "NOT_RUN"})
+    overall = "FAIL" if failed else "PASS"
+    v = {
+        "schema": 1,
+        "kind": "gate",
+        "commit": commit,
+        "overall": overall,
+        "exit_code": 1 if failed else 0,
+        "stages": results,
+        "ended": time.time(),
+    }
+    write_json_atomic(rd.path / "verdict.json", v)
+    md = [f"# 發布關卡：{'通過' if not failed else '失敗'}（{commit[:12]}）", ""]
+    for r in results:
+        md.append(
+            f"- {r['name']}：{r['status']}"
+            + (
+                f"（{'；'.join(r.get('reasons', []))[:200]}）"
+                if r.get("reasons")
+                else ""
+            )
+            + (" [沿用先前結果]" if r.get("reused") else "")
+        )
+    md += (
+        ["", "```", f"release gate {commit[:12]}: {overall}"]
+        + [f"  {r['name']}: {r['status']} job {r.get('job', '-')}" for r in results]
+        + ["```"]
+    )
+    (rd.path / "verdict.md").write_text("\n".join(md) + "\n")
+    log(f"gate {overall}: {rd.path / 'verdict.md'}")
+    return v["exit_code"]

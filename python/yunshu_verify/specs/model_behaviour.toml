@@ -255,7 +255,7 @@ requires = ["chat"]
 tiers = ["merge", "release", "nightly", "bringup"]
 est_s = 15
 step = [
-  {method = "POST", path = "/v1/completions", json = {model = "${model}", prompt = "The capital of France is Paris.", max_tokens = 1, temperature = 0, prompt_logprobs = 3}, expect = [{status = 200}, {json = "prompt_logprobs.0", type = "null"}, {json = "prompt_logprobs.1.top_logprobs", len_eq = 3}]},
+  {method = "POST", path = "/v1/completions", json = {model = "${model}", prompt = "The capital of France is Paris.", max_tokens = 1, temperature = 0, prompt_logprobs = 3}, expect = [{status = 200}, {json = "choices.0.prompt_logprobs.0", type = "null"}, {json = "choices.0.prompt_logprobs.1.top_logprobs", len_eq = 3}]},
 ]
 
 # Batch API lifecycle over the real OpenAI routes: upload JSONL, create, poll to a terminal state, read the output and the

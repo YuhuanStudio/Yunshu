@@ -93,4 +93,4 @@ uv run pytest tests/unit/test_tool_format.py tests/unit/test_tool_family_parsers
   tests/unit/test_tool_streamer_tool_choice.py tests/unit/test_tool_call_grammar.py -q
 ```
 
-可选的能力阶段会执行四项真实 HTTP 检查（强制、流式、惰性输出与惰性 auto 工具）：`scripts/dev/yv ab --suite preflight,toolparse --model /path/to/small-model`。请见[验证](/docs/developers/verification)。
+可选的能力阶段会执行四项真实 HTTP 检查（强制、流式、惰性输出与惰性 auto 工具）：`scripts/research/toolparse_smoke.py --model /path/to/small-model`。请见[验证](/docs/developers/verification)。

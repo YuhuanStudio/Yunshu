@@ -19,11 +19,11 @@ The gate keeps everything it installs and writes under its own root directory: i
 | `long` | The `long` suite of [Verification](/docs/developers/verification) at 32K, 64K and 128K against the previous release as the reference: token identity (including drafting on and off over long replies), prefix-cache equality, speed, memory, needle retrieval against stock and concurrent long requests. The verdict must exist and every planned stage must pass; a missing cell, a stage that did not run, an infrastructure error or a regression beyond the thresholds fails the gate |
 | `service` | Off by default, because it loads a real launchd agent. With it enabled, `service install` must serve the model and `service uninstall` must free the port |
 
-Model-backed stages run through `scripts/dev/yv gate`, which runs the stages as separate jobs and remembers which passed on the commit, so a rerun after a late failure skips what already passed (`--fresh` reruns everything; `--stages` selects some). Do not invoke the underlying script directly: `yv` is what preserves successful stage evidence.
+Model-backed stages run through `scripts/dev/yunshu-verify gate`, which runs the stages as separate jobs and remembers which passed on the commit, so a rerun after a late failure skips what already passed (`--fresh` reruns everything; `--stages` selects some). Do not invoke the underlying script directly: `yunshu-verify gate` is what preserves successful stage evidence.
 
 ```bash
-scripts/dev/yv gate                                   # all stages
-scripts/dev/yv gate --stages install,serve-27b        # selected stages
+scripts/dev/yunshu-verify gate                                   # all stages
+scripts/dev/yunshu-verify gate --stages install,serve-27b        # selected stages
 ```
 
 The checks themselves live in `scripts/release/gate_checks.py`. Model paths come from the environment (`scripts/release/local.env.example` lists the variable names). When a baseline legitimately moves, for example because a new default kernel changes an accuracy score, the baseline constant in the script is updated together with the measurement that justifies it.

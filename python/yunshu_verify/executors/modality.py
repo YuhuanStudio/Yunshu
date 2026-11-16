@@ -5,7 +5,9 @@ the engine's own scoring: embeddings are compared against each other (a paraphra
 a batch equals single requests, ``dimensions`` truncates a prefix), rerank must put the relevant document first, TTS
 must return a real PCM WAV whose length grows with the text, ASR must recover the words of audio synthesised by the
 operating system's own voice (``say``; a missing ``say`` is INFRA, never a pass), and OCR must read text drawn by
-PIL.
+PIL. Image generation (``image``) must return a PNG of the requested size that is not blank, reproducible per seed,
+steered by its prompt (``contrast``), and refuse a bogus response_format; ``roundtrip`` runs TTS into ASR (or a VoiceDesign
+pair, ``check = "voice_pair"``) and judges the words that come back or the audio that differs.
 
     [cell.embeddings_geometry]
     kind = "modality"
@@ -15,6 +17,7 @@ PIL.
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import math
 import re
@@ -28,13 +31,41 @@ from pathlib import Path
 from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
 
-MODES = ("embeddings", "scoring", "rerank", "tts", "asr", "ocr")
+MODES = ("embeddings", "scoring", "rerank", "tts", "asr", "ocr", "image", "roundtrip")
 PHRASE = "The quick brown fox jumps over the lazy dog near the old stone bridge."
+ROUNDTRIP_PHRASES = [
+    "The quick brown fox jumps over the lazy dog.",
+    "Paris is the capital of France and Tokyo is the capital of Japan.",
+]
+RED_PROMPT = "a solid bright red apple filling the frame, vivid scarlet red"
+GREEN_PROMPT = "a lush deep green forest of leaves, vivid emerald green"
 
 
 def validate(cell: Cell) -> None:
-    if cell.params.get("mode") not in MODES:
+    mode = cell.params.get("mode")
+    if mode not in MODES:
         raise ValueError(f"modality mode must be one of {MODES}")
+    if mode == "image":
+        size = str(cell.params.get("size", "512x512")).lower().split("x")
+        if len(size) != 2 or not all(s.isdigit() and int(s) >= 64 for s in size):
+            raise ValueError("image size is WIDTHxHEIGHT with both sides >= 64")
+        if int(cell.params.get("steps", 8)) < 1:
+            raise ValueError("image steps must be >= 1")
+    if mode == "roundtrip" and cell.params.get("check", "asr") not in (
+        "asr",
+        "voice_pair",
+    ):
+        raise ValueError("roundtrip check is 'asr' or 'voice_pair'")
+    if mode == "roundtrip" and cell.params.get("check") == "voice_pair":
+        pair = cell.params.get("instructs")
+        if not (
+            isinstance(pair, list)
+            and len(pair) == 2
+            and all(isinstance(p, str) and p for p in pair)
+        ):
+            raise ValueError(
+                "voice_pair needs instructs: two distinct voice descriptions"
+            )
 
 
 def _cos(a: list[float], b: list[float]) -> float:
@@ -362,6 +393,220 @@ def _ocr(cell: Cell, ctx: Ctx) -> Outcome:
     return Outcome(evidence={"chars": len(text)})
 
 
+def _png_image(ctx: Ctx, prompt: str, size: str, steps: int, seed: int):
+    """One generation through the route: the decoded RGB image of ``data[0].b64_json`` (a PNG, the requested size)."""
+    import binascii
+
+    from PIL import Image
+
+    j = _post(
+        ctx,
+        "/v1/images/generations",
+        json={
+            "model": ctx.vars["model"],
+            "prompt": prompt,
+            "size": size,
+            "num_inference_steps": steps,
+            "seed": seed,
+            "response_format": "b64_json",
+        },
+    ).json()
+    rows = j.get("data") or []
+    b64 = rows[0].get("b64_json") if rows and isinstance(rows[0], dict) else None
+    if not b64:
+        raise Fail(f"the answer has no data[0].b64_json: {str(j)[:160]}")
+    try:
+        raw = base64.b64decode(b64, validate=True)
+    except (binascii.Error, ValueError) as e:
+        raise Fail(f"b64_json is not base64: {e}") from None
+    try:
+        im = Image.open(io.BytesIO(raw))
+        fmt = im.format
+        im.load()
+    except Exception as e:  # noqa: BLE001 - any decode failure is the same verdict: not an image
+        raise Fail(f"b64_json is not an image: {e}") from None
+    if fmt != "PNG":
+        raise Fail(f"the image is {fmt}, not PNG")
+    return im.convert("RGB")
+
+
+def _pixel_sha(im) -> str:
+    """Digest of the decoded pixels (the PNG bytes are not the image: the same pixels always compare equal)."""
+    return hashlib.sha256(im.tobytes()).hexdigest()
+
+
+def _image(cell: Cell, ctx: Ctx) -> Outcome:
+    """Image generation: a PNG of the requested size that is not blank, the same seed gives the same pixels, another
+    seed gives other pixels, a bogus response_format is a 4xx, and (``contrast``) the prompt steers the colour."""
+    from PIL import ImageStat
+
+    size = str(cell.params.get("size", "512x512")).lower()
+    w, h = (int(x) for x in size.split("x"))
+    steps = int(cell.params.get("steps", 8))
+    prompt = str(cell.params.get("prompt", "a vivid red apple on a white table"))
+    min_var = float(cell.params.get("min_var", 100))
+    seed = int(cell.params.get("seed", 7))
+    bad: list[str] = []
+
+    im = _png_image(ctx, prompt, size, steps, seed)
+    if im.size != (w, h):
+        raise Fail(f"asked for {w}x{h}, got {im.size[0]}x{im.size[1]}")
+    variance = sum(ImageStat.Stat(im).var) / 3
+    if variance <= min_var:
+        raise Fail(
+            f"the image is blank or flat (mean channel variance {variance:.1f} <= {min_var:g})"
+        )
+    digest = _pixel_sha(im)
+    again = _pixel_sha(_png_image(ctx, prompt, size, steps, seed))
+    if again != digest:
+        bad.append(
+            "the same seed gave different pixels (the seed does not make the output reproducible)"
+        )
+    other = _pixel_sha(_png_image(ctx, prompt, size, steps, seed + 1))
+    if other == digest:
+        bad.append(
+            "another seed gave the same pixels (the seed does not reach the sampler)"
+        )
+    rb = ctx.client.post(
+        "/v1/images/generations",
+        json={"model": ctx.vars["model"], "prompt": "x", "response_format": "bogus"},
+        timeout=600,
+    )
+    if not 400 <= rb.status_code < 500:
+        bad.append(f"response_format=bogus -> {rb.status_code} (must be a 4xx)")
+    evidence = {
+        "size": size,
+        "steps": steps,
+        "variance": round(variance, 1),
+        "sha": digest[:12],
+    }
+    if cell.params.get("contrast"):
+        pair = {}
+        for name, prompt in (("red", RED_PROMPT), ("green", GREEN_PROMPT)):
+            img = _png_image(ctx, prompt, size, steps, seed)
+            if img.size != (w, h):
+                bad.append(f"the {name} prompt's image is {img.size[0]}x{img.size[1]}, not {w}x{h}")
+            var = sum(ImageStat.Stat(img).var) / 3
+            if var <= min_var:
+                bad.append(f"the {name} prompt's image is blank or flat (variance {var:.1f})")
+            pair[name] = ImageStat.Stat(img).mean
+        red, green = pair["red"], pair["green"]
+        if not (red[0] - red[1]) > (green[0] - green[1]):
+            bad.append(
+                f"the red prompt is not redder than the green prompt (R-G {red[0] - red[1]:+.0f} vs {green[0] - green[1]:+.0f})"
+            )
+        if not (green[1] - green[0]) > (red[1] - red[0]):
+            bad.append(
+                f"the green prompt is not greener than the red prompt (G-R {green[1] - green[0]:+.0f} vs {red[1] - red[0]:+.0f})"
+            )
+        evidence["rgb_red_prompt"] = [round(x) for x in red]
+        evidence["rgb_green_prompt"] = [round(x) for x in green]
+    if bad:
+        raise Fail("; ".join(bad))
+    return Outcome(evidence=evidence)
+
+
+def _speak(ctx: Ctx, text: str, instruct: str | None = None) -> bytes:
+    """One TTS answer as WAV bytes (the served model; a voice from its card when it lists one)."""
+    body = {"model": ctx.vars["model"], "response_format": "wav", "input": text}
+    if instruct:
+        body["instruct"] = instruct
+    card = ctx.client.get(f"/v1/models/{ctx.vars['model']}")
+    voice = _first_voice(card.json()) if card.status_code == 200 else None
+    if voice:
+        body["voice"] = voice
+    wav = _post(ctx, "/v1/audio/speech", json=body).content
+    _wav_seconds(wav)  # a RIFF PCM header, or Fail
+    return wav
+
+
+def _roundtrip(cell: Cell, ctx: Ctx) -> Outcome:
+    if cell.params.get("check", "asr") == "voice_pair":
+        return _voice_pair(cell, ctx)
+    asr_model = cell.params.get("asr_model")
+    if (
+        asr_model
+    ):  # the transcriber is another checkpoint: load it into this session first
+        r = ctx.client.post("/v1/models/load", json={"model": asr_model}, timeout=900)
+        if r.status_code != 200:
+            raise Fail(
+                f"POST /v1/models/load {asr_model} -> {r.status_code}: {r.text[:200]}"
+            )
+    phrases = cell.params.get("phrases", ROUNDTRIP_PHRASES)
+    instruct = cell.params.get("instruct", "a clear, neutral voice")
+    min_overlap = float(cell.params.get("min_overlap", 0.8))
+    bad, overlaps = [], []
+    for ph in phrases:
+        wav = _speak(ctx, ph, instruct)
+        secs = _wav_seconds(wav)
+        if secs < 0.3:
+            bad.append(f"{ph[:30]!r}: only {secs:.2f} s of speech")
+            continue
+        data = {"model": asr_model or ctx.vars["model"], "response_format": "json"}
+        text = (
+            _post(
+                ctx,
+                "/v1/audio/transcriptions",
+                data=data,
+                files={"file": ("speech.wav", wav, "audio/wav")},
+            )
+            .json()
+            .get("text", "")
+        )
+        want = _words(ph)
+        ov = len(want & _words(text)) / len(want) if want else 0.0
+        overlaps.append(round(ov, 3))
+        if ov < min_overlap:
+            bad.append(f"{ph[:30]!r}: {ov:.0%} of the words came back: {text[:120]!r}")
+    if bad:
+        raise Fail("; ".join(bad))
+    return Outcome(evidence={"overlaps": overlaps, "asr_model": asr_model or "session"})
+
+
+def _pcm16(wav: bytes) -> tuple[list[int], int]:
+    from array import array
+
+    try:
+        with wave.open(io.BytesIO(wav)) as w:
+            if w.getsampwidth() != 2:
+                raise Fail(f"the speech is {w.getsampwidth() * 8}-bit, not 16-bit PCM")
+            samples = array("h")
+            samples.frombytes(w.readframes(w.getnframes()))
+            return list(samples), w.getframerate()
+    except (wave.Error, EOFError) as e:
+        raise Fail(f"the speech response is not a readable PCM WAV: {e}") from None
+
+
+def _voice_pair(cell: Cell, ctx: Ctx) -> Outcome:
+    """VoiceDesign: the same text under two voice descriptions gives valid audio that differs (length or waveform)."""
+    text = cell.params.get("text", "The quick brown fox jumps over the lazy dog.")
+    a_desc, b_desc = cell.params["instructs"]
+    pa, sra = _pcm16(_speak(ctx, text, a_desc))
+    pb, _ = _pcm16(_speak(ctx, text, b_desc))
+    if len(pa) <= sra * 0.3 or len(pb) <= sra * 0.3:
+        raise Fail("a voice description gave under 0.3 s of audio")
+    rms = [(sum(x * x for x in pcm) / len(pcm)) ** 0.5 for pcm in (pa, pb)]
+    if min(rms) < float(cell.params.get("min_rms", 50)):  # silence has a length too: it is not a voice
+        raise Fail(f"a voice description gave silence (RMS {rms[0]:.1f} and {rms[1]:.1f} on int16)")
+    n = min(len(pa), len(pb))
+    diff = (
+        sum(abs(x - y) for x, y in zip(pa[:n], pb[:n], strict=False)) / n if n else 0.0
+    )
+    differs = abs(len(pa) - len(pb)) > sra * 0.05 or diff > float(
+        cell.params.get("min_diff", 50)
+    )
+    if not differs:
+        raise Fail(
+            f"the two voice descriptions give the same audio (mean |diff| {diff:.1f}, lengths {len(pa)} and {len(pb)})"
+        )
+    return Outcome(
+        evidence={
+            "mean_abs_diff": round(diff, 1),
+            "short_s": round(min(len(pa), len(pb)) / sra, 2),
+        }
+    )
+
+
 def run(cell: Cell, ctx: Ctx) -> Outcome:
     return {
         "embeddings": _embeddings,
@@ -370,6 +615,8 @@ def run(cell: Cell, ctx: Ctx) -> Outcome:
         "tts": _tts,
         "asr": _asr,
         "ocr": _ocr,
+        "image": _image,
+        "roundtrip": _roundtrip,
     }[cell.params["mode"]](cell, ctx)
 
 

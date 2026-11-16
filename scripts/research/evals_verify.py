@@ -1,4 +1,4 @@
-"""CPU-testable SDK Evals route smoke; real server execution is only through gpuq/yv."""
+"""CPU-testable SDK Evals route smoke; real server execution is only through gpuq."""
 
 from __future__ import annotations
 

@@ -13,7 +13,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import PACKAGE_DIR
+from . import PACKAGE_DIR, REPO_ROOT
 from .items import Item, glob_to_regex
 from .spec import LEVELS, SPEC_DIR, Cell, load_cells
 
@@ -34,6 +34,7 @@ EXCLUSION_KINDS = {
     "external",
     "unimplemented-gap",
     "legacy-exempt",
+    "unit-tested",  # a named unit test asserts the item's behavior (`tests = ["tests/unit/test_x.py::test_name"]`); the test must exist
 }
 # Settings in these categories change serving behaviour: they need an engaged-level cell, not just the contract.
 BEHAVIOUR_CATEGORIES = (
@@ -64,6 +65,7 @@ class Exclusion:
     reason: str
     owner: str
     expires: datetime.date
+    tests: tuple[str, ...] = ()
 
 
 def load_exclusions(path: Path = EXCLUSIONS) -> list[Exclusion]:
@@ -74,14 +76,17 @@ def load_exclusions(path: Path = EXCLUSIONS) -> list[Exclusion]:
         for k in ("id", "kind", "reason", "owner", "expires"):
             if k not in e:
                 raise ValueError(f"exclusion {e.get('id', e)} lacks {k}")
-        out.append(Exclusion(e["id"], e["kind"], e["reason"], e["owner"], e["expires"]))
+        out.append(Exclusion(e["id"], e["kind"], e["reason"], e["owner"], e["expires"], tuple(e.get("tests", ()))))
     return out
 
 
 @dataclass(frozen=True)
 class Parity:
     """One row of the migration table: an old check (a glob over ``legacy:`` ids without the prefix) and where it went.
-    ``map`` = the new cells assert everything the old check did (the old check counts as migrated); ``partial`` = the new
+    ``map`` = the new cells assert everything the old check did (the old check counts as migrated); ``unit`` = a named unit test
+    asserts everything the old check did (``tests = ["tests/unit/test_x.py::test_name"]``; the test must exist, and a test that cannot fail is
+    not a migration); ``command`` = a `yunshu-verify` command is the replacement (``command = "yunshu-verify gate --stages install"``; its
+    subcommand must exist); ``partial`` = the new
     cells cover its routes but not all of its assertions (``gap`` says which; not migrated); ``later`` = no new cell yet
     (``reason`` says what it waits for; not migrated)."""
 
@@ -89,6 +94,7 @@ class Parity:
     grade: str
     cells: tuple[str, ...] = ()
     note: str = ""
+    refs: tuple[str, ...] = ()  # `unit`: test node ids (path::name); `command`: the yunshu-verify command line that replaces the check
 
 
 def load_parity(path: Path = PARITY) -> list[Parity]:
@@ -96,18 +102,64 @@ def load_parity(path: Path = PARITY) -> list[Parity]:
         return []
     doc = tomllib.loads(path.read_text(encoding="utf-8"))
     out = []
-    for grade, key in (("map", "note"), ("partial", "gap"), ("later", "reason")):
+    for grade, key in (
+        ("map", "note"),
+        ("partial", "gap"),
+        ("later", "reason"),
+        ("unit", "note"),
+        ("command", "note"),
+    ):
         for row in doc.get(grade, []):
             if "legacy" not in row or not row.get(key):
                 raise ValueError(
                     f"parity {grade} row {row.get('legacy', row)} needs legacy and {key}"
                 )
-            if grade != "later" and not row.get("cells"):
+            refs: tuple[str, ...] = ()
+            if grade == "unit":
+                if not row.get("tests"):
+                    raise ValueError(f"parity unit row {row['legacy']} needs tests")
+                refs = tuple(row["tests"])
+            elif grade == "command":
+                if not row.get("command"):
+                    raise ValueError(f"parity command row {row['legacy']} needs command")
+                refs = (row["command"],)
+            elif grade not in ("later",) and not row.get("cells"):
                 raise ValueError(f"parity {grade} row {row['legacy']} needs cells")
             out.append(
-                Parity(row["legacy"], grade, tuple(row.get("cells", ())), row[key])
+                Parity(row["legacy"], grade, tuple(row.get("cells", ())), row[key], refs)
             )
     return out
+
+
+def unit_test_problem(ref: str) -> str | None:
+    """None when ``tests/unit/test_x.py::test_name`` (or ``::Class::test_name``) names a test function that exists in the repo."""
+    import ast
+
+    path, _, name = ref.partition("::")
+    f = REPO_ROOT / path
+    if not path.startswith("tests/") or not f.is_file() or not name:
+        return f"{ref}: not an existing tests/ file with a ::test name"
+    wanted = name.split("::")[-1]
+    try:
+        tree = ast.parse(f.read_text(encoding="utf-8"))
+    except SyntaxError as exc:
+        return f"{ref}: {exc}"
+    if not any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == wanted for n in ast.walk(tree)):
+        return f"{ref}: no function {wanted} in {path}"
+    return None
+
+
+def command_problem(cmd: str) -> str | None:
+    """None when ``yunshu-verify <subcommand> ...`` names a subcommand the CLI defines."""
+    import re
+
+    parts = cmd.split()
+    if len(parts) < 2 or parts[0] not in ("yunshu-verify", "scripts/dev/yunshu-verify"):
+        return f"{cmd!r}: a command row starts with `yunshu-verify <subcommand>`"
+    known = set(re.findall(r'sub\.add_parser\(\s*"([\w-]+)"', (PACKAGE_DIR / "cli.py").read_text(encoding="utf-8")))
+    if parts[1] not in known:
+        return f"{cmd!r}: no subcommand {parts[1]!r} (have {sorted(known)})"
+    return None
 
 
 def load_baseline(path: Path = BASELINE) -> list[str]:
@@ -192,6 +244,12 @@ def evaluate(
             rep.problems.append(f"exclusion {e.pattern}: reason needs a real sentence")
         if not e.owner:
             rep.problems.append(f"exclusion {e.pattern}: owner is required")
+        if e.kind == "unit-tested" and not e.tests:
+            rep.problems.append(f"exclusion {e.pattern}: kind unit-tested needs tests = [...]")
+        for ref in e.tests:
+            bad = unit_test_problem(ref)
+            if bad:
+                rep.problems.append(f"exclusion {e.pattern}: {bad}")
         if e.expires < today:
             rep.problems.append(
                 f"exclusion {e.pattern}: expired {e.expires}; test it or renew with a new decision"
@@ -215,6 +273,10 @@ def evaluate(
         for c in row.cells:
             if c not in spec_ids:
                 rep.problems.append(f"parity row {row.legacy}: cell {c} does not exist")
+        for ref in row.refs:
+            bad = unit_test_problem(ref) if row.grade == "unit" else command_problem(ref)
+            if bad:
+                rep.problems.append(f"parity row {row.legacy}: {bad}")
         for i in hit:
             if i in par_of:
                 rep.problems.append(
@@ -236,9 +298,10 @@ def evaluate(
                 )
             rep.status[i], rep.via[i] = "mapped", best.id
             rep.cells[i] = sorted({s.id for s in spec_of[i]})
-        elif i in par_of and par_of[i].grade == "map":
-            rep.status[i], rep.via[i] = "mapped", par_of[i].cells[0]
-            rep.cells[i] = list(par_of[i].cells)
+        elif i in par_of and par_of[i].grade in ("map", "unit", "command"):
+            row = par_of[i]
+            rep.status[i], rep.via[i] = "mapped", (row.cells or row.refs)[0]
+            rep.cells[i] = list(row.cells)
         elif i in excl_of:
             rep.status[i], rep.via[i] = "excluded", excl_of[i].kind
         elif item.auto_exclusion:

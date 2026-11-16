@@ -53,3 +53,101 @@ covers = ["ui:api/admin-models-api.parsePrepare"]
 level = "L0"
 kind = "node_test"
 files = ["tests/admin-prepare.test.ts"]
+
+# Client functions of the wave-2 client tests: each covered function must be named in the cell's files (the executor checks
+# it), and those tests call each one with real inputs (parsers, request paths with a stubbed fetch, and negative cases).
+[cell.console_client_keys_api]
+covers = [
+  "ui:api/admin-keys-api.createKey", "ui:api/admin-keys-api.deleteKey", "ui:api/admin-keys-api.epochToLocal",
+  "ui:api/admin-keys-api.getUsage", "ui:api/admin-keys-api.listKeys", "ui:api/admin-keys-api.localToEpoch",
+  "ui:api/admin-keys-api.parseKey", "ui:api/admin-keys-api.parseKeyList", "ui:api/admin-keys-api.parseUsage",
+  "ui:api/admin-keys-api.patchKey", "ui:api/admin-keys-api.rotateKey", "ui:api/admin-keys-api.todayUsage",
+]
+level = "L0"
+kind = "node_test"
+files = ["tests/admin-client-keys.test.ts"]
+
+[cell.console_client_settings_api]
+covers = [
+  "ui:api/admin-settings-api.adminRequest", "ui:api/admin-settings-api.adminUrl", "ui:api/admin-settings-api.getCors",
+  "ui:api/admin-settings-api.getService", "ui:api/admin-settings-api.manualCommand", "ui:api/admin-settings-api.openapiUrl",
+  "ui:api/admin-settings-api.parseCors", "ui:api/admin-settings-api.parseService", "ui:api/admin-settings-api.patchConfig",
+  "ui:api/admin-settings-api.patchCors", "ui:api/admin-settings-api.reloadModel", "ui:api/admin-settings-api.restartService",
+]
+level = "L0"
+kind = "node_test"
+files = ["tests/admin-client-settings.test.ts"]
+
+[cell.console_client_logs_models_cache_api]
+covers = [
+  "ui:api/admin-cache-api.clearCache",
+  "ui:api/admin-logs-api.downloadBundle", "ui:api/admin-logs-api.fetchLogs", "ui:api/admin-logs-api.saveBlob", "ui:api/admin-logs-api.streamLogs",
+  "ui:api/admin-models-api.orUnsupported", "ui:api/admin-models-api.parseJob",
+]
+level = "L0"
+kind = "node_test"
+files = ["tests/admin-client-logs-models-cache.test.ts"]
+
+# Console pages: one browser spec per page family, asserting the page's own content (the spec names are the evidence).
+[cell.console_page_overview]
+covers = ["ui:page/overview"]
+level = "L1"
+kind = "playwright"
+spec = "browser/overview-live.spec.ts"
+project = "chromium"
+
+[cell.console_page_requests]
+covers = ["ui:page/requests"]
+level = "L1"
+kind = "playwright"
+spec = "browser/requests.spec.ts"
+project = "chromium"
+
+[cell.console_page_logs]
+covers = ["ui:page/logs"]
+level = "L1"
+kind = "playwright"
+spec = "browser/logs-diagnostics.spec.ts"
+project = "chromium"
+
+[cell.console_pages_diagnostics_api]
+covers = ["ui:page/diagnostics", "ui:page/api"]
+level = "L1"
+kind = "playwright"
+spec = "browser/system-pages.spec.ts"
+project = "chromium"
+
+[cell.console_page_settings]
+covers = ["ui:page/settings"]
+level = "L1"
+kind = "playwright"
+spec = "browser/settings-admin.spec.ts"
+project = "chromium"
+
+[cell.console_pages_keys_cache_downloads]
+covers = ["ui:page/keys", "ui:page/cache", "ui:page/downloads"]
+level = "L1"
+kind = "playwright"
+spec = "browser/route-actions.spec.ts"
+project = "chromium"
+
+[cell.console_page_models]
+covers = ["ui:page/models"]
+level = "L1"
+kind = "playwright"
+spec = "browser/models-memory.spec.ts"
+project = "chromium"
+
+[cell.console_page_playground]
+covers = ["ui:page/playground"]
+level = "L1"
+kind = "playwright"
+spec = "browser/playground.spec.ts"
+project = "chromium"
+
+[cell.console_page_docs]
+covers = ["ui:page/docs"]
+level = "L1"
+kind = "playwright"
+spec = "browser/docs-platform.spec.ts"
+project = "chromium"

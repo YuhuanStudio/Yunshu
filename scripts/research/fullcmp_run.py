@@ -56,6 +56,7 @@ import math
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -83,7 +84,7 @@ PROFILE_SCRIPT = SCRIPTS / "fullcmp_profile.py"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAIN_CHECKOUT = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/"  # the shared checkout other agents commit in
 HARNESS_PY =str(REPO_ROOT / ".venv" / "bin" / "python")
-if not Path(HARNESS_PY).exists():  # a worktree without its own venv (yv trees, extra worktrees): this interpreter
+if not Path(HARNESS_PY).exists():  # a worktree without its own venv (verify trees, extra worktrees): this interpreter
     HARNESS_PY = sys.executable
 GPUQ = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/scripts/dev/gpuq"
 WRAP_ROOT = Path("/Volumes/Micron/yunshu-fullcmp/wrap")
@@ -130,6 +131,9 @@ CONC_TRIALS = (
     2  # conc records per cell per rep (tfbench --conc-trials); each holds conc requests
 )
 PRIORITY = "1"
+# --inline (yunshu-verify compare): this process is ONE gpuq job and runs every planned job's own command here,
+# one after another, instead of nesting `gpuq submit` (same argv, env and output files; see run_inline).
+INLINE = False
 RUN_ID = "fullcmp-1103"
 ACTIVE_STATES = ("pending", "running", "paused")
 JOB_ID_RE = re.compile(r"\d{4}-\d{6}-\d{2}-\S+")  # gpuq job id: <run>-<seq>-<label>
@@ -1246,6 +1250,20 @@ def gpuq_status_text() -> str:
 def swap_gate(batch: str) -> int:
     PREFLIGHT_DIR.mkdir(parents=True, exist_ok=True)
     out = PREFLIGHT_DIR / f"swap_{batch}.json"
+    inner = [
+        "env",
+        f"PYTHONPATH={SCRIPTS.parent.parent / 'python'}",
+        HARNESS_PY,
+        str(PREFLIGHT),
+        "--out",
+        str(out),
+    ]
+    if INLINE:  # already inside a gpuq job: run the preflight here (no nested queue)
+        print(f"preflight swap_stable (inline): {shlex.join(inner)}", flush=True)
+        try:
+            return subprocess.run(inner, env=gpuq_env(), timeout=float(PREFLIGHT_TIMEOUT_MIN) * 60).returncode
+        except subprocess.TimeoutExpired:
+            return 1
     argv = [
         GPUQ,
         "run",
@@ -1258,12 +1276,7 @@ def swap_gate(batch: str) -> int:
         # same batch while a first preflight is queued would be refused at submit
         f"fullcmp-preflight-{batch}-{uuid.uuid4().hex[:8]}",
         "--",
-        "env",
-        f"PYTHONPATH={SCRIPTS.parent.parent / 'python'}",
-        HARNESS_PY,
-        str(PREFLIGHT),
-        "--out",
-        str(out),
+        *inner,
     ]
     print(f"preflight swap_stable: {shlex.join(argv)}", flush=True)
     return subprocess.run(argv, env=gpuq_env()).returncode
@@ -1287,6 +1300,8 @@ def self_check(jobs: list[Job]) -> dict[str, list[str]]:
 
 
 def submit_all(jobs: list[Job]) -> tuple[list[str], int]:
+    if INLINE:  # submits one gpuq job per slot: a nested queue, which inline mode never creates
+        raise RuntimeError("submit_all nests gpuq; inline mode runs jobs with submit_sequential")
     ids, bad = [], 0
     for job in jobs:
         refuse_real_queue(gpuq_env())
@@ -1553,8 +1568,36 @@ def submit_sequential(
     return ids, failed
 
 
+def run_inline(job: Job) -> tuple[str, object, str]:
+    """--inline: run the job's own command in this process's gpuq job (no `gpuq submit`). The body is the
+    same wrapper gpuq would run; GPUQ_JOB_ID is a per-job id (the outer job's id + the label), so each
+    cell's provenance and the audit's one-HOME-per-job guard still see one job per planned slot. The
+    timeout is the job's own gpuq timeout: on expiry the job gets SIGINT (its trap stops the servers,
+    as gpuq does) and is reported as "timeout". There is no gpuq stall watch in this mode."""
+    write_wrapper(job)
+    jid = f"{os.environ.get('GPUQ_JOB_ID') or 'inline'}/{job.label}"
+    JOB_OF_ID[jid] = job
+    print(f"inline {jid} ({job.est_min:.1f} min, {len(job.cells)} cells)", flush=True)
+    env = gpuq_env()
+    env["GPUQ_JOB_ID"] = jid
+    proc = subprocess.Popen(job.cmd, env=env, cwd=str(REPO_ROOT))
+    try:
+        rc = proc.wait(timeout=job.timeout_min * 60)
+    except subprocess.TimeoutExpired:
+        proc.send_signal(signal.SIGINT)
+        try:
+            proc.wait(timeout=120)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        return jid, None, "timeout"
+    return jid, rc, "done" if rc == 0 else "failed"
+
+
 def _submit_and_wait(job: Job) -> tuple[str, object, str]:
     """Submit one job, block until gpuq is done with it, return (job id, rc, state)."""
+    if INLINE:
+        return run_inline(job)
     refuse_real_queue(gpuq_env())
     write_wrapper(job)
     res = subprocess.run(
@@ -1987,6 +2030,12 @@ def main(argv=None) -> int:
         help="work dir for homes, audit manifests, quiet and preflight logs (default: production)",
     )
     ap.add_argument(
+        "--inline",
+        action="store_true",
+        help="run every planned job's command in this process instead of gpuq submit (this process must itself be "
+        "one gpuq job: yunshu-verify compare)",
+    )
+    ap.add_argument(
         "--log-usage-sample",
         action="store_true",
         help="every cell also passes tfbench --log-usage-sample (the first raw usage chunk lands in the session header)",
@@ -1997,8 +2046,9 @@ def main(argv=None) -> int:
     except RealQueueRefused as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    global LOG_USAGE_SAMPLE
+    global LOG_USAGE_SAMPLE, INLINE
     LOG_USAGE_SAMPLE = a.log_usage_sample
+    INLINE = a.inline
     configure(a.raw_root, a.work_dir)
     # Every job of this invocation runs from one frozen snapshot of the harness at HEAD, never the
     # live worktree (2026-11-04: a harness edit landed mid-batch and a NameError killed a job).

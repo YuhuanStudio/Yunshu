@@ -78,4 +78,4 @@ flowchart TD
 
 ## 如何验证
 
-计数器可由 `GET /v1/yunshu/spec-decode`、Prometheus 的 `yunshu_spec_decode_*` 指标获取，每个请求的数据在 `x_yunshu.speculative`。启动日志会打印所选路径（“Speculative decoding: ...”）。一致性由 `yv` 工具检查（见[验证](/docs/developers/verification)）；相关单元测试有 `tests/unit/test_spec_off_invariant.py`、`tests/unit/test_spec_select.py`、`tests/unit/test_invariant_wide_decode.py`、`tests/unit/test_dflash_draft.py` 与 `tests/unit/test_dflash_copy.py`。实测的解码数字见[基准测试](/docs/guides/benchmarks)。
+计数器可由 `GET /v1/yunshu/spec-decode`、Prometheus 的 `yunshu_spec_decode_*` 指标获取，每个请求的数据在 `x_yunshu.speculative`。启动日志会打印所选路径（“Speculative decoding: ...”）。一致性由 `yunshu-verify ab` 工具检查（见[验证](/docs/developers/verification)）；相关单元测试有 `tests/unit/test_spec_off_invariant.py`、`tests/unit/test_spec_select.py`、`tests/unit/test_invariant_wide_decode.py`、`tests/unit/test_dflash_draft.py` 与 `tests/unit/test_dflash_copy.py`。实测的解码数字见[基准测试](/docs/guides/benchmarks)。

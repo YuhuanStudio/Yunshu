@@ -1,4 +1,4 @@
-"""yv preflight: a changed python/ module with no related unit test fails, unless allowlisted with a reason."""
+"""yunshu-verify preflight: a changed python/ module with no related unit test fails, unless allowlisted with a reason."""
 
 from __future__ import annotations
 
@@ -8,9 +8,11 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "scripts"))
+sys.path.insert(0, str(REPO / "python"))
 
-from verify import core  # noqa: E402
+from yunshu_verify import preflight  # noqa: E402
+
+ALLOW = "python/yunshu_verify/preflight_allowlist.txt"  # tree-relative: the allowlist the run reads
 
 
 def _tree(tmp_path: Path) -> Path:
@@ -26,52 +28,52 @@ def _tree(tmp_path: Path) -> Path:
 
 def test_changed_module_without_test_is_reported(tmp_path):
     tree = _tree(tmp_path)
-    assert core.unmapped_python_files(["python/pkg/orphan.py"], tree) == [
+    assert preflight.unmapped_python_files(["python/pkg/orphan.py"], tree) == [
         "python/pkg/orphan.py"
     ]
 
 
 def test_module_with_a_related_test_passes(tmp_path):
     tree = _tree(tmp_path)
-    assert core.unmapped_python_files(["python/pkg/mapped.py"], tree) == []
+    assert preflight.unmapped_python_files(["python/pkg/mapped.py"], tree) == []
 
 
 def test_non_python_and_deleted_files_are_ignored(tmp_path):
     tree = _tree(tmp_path)
     files = ["docs/x.md", "python/pkg/gone.py", "scripts/tool.py"]
-    assert core.unmapped_python_files(files, tree) == []
+    assert preflight.unmapped_python_files(files, tree) == []
 
 
 def test_allowlisted_module_passes_with_its_reason(tmp_path):
     tree = _tree(tmp_path)
     allow = {"python/pkg/orphan.py": "covered by the end-to-end smoke only"}
-    assert core.unmapped_python_files(["python/pkg/orphan.py"], tree, allow) == []
+    assert preflight.unmapped_python_files(["python/pkg/orphan.py"], tree, allow) == []
 
 
 def test_allowlist_file_parses_path_and_reason(tmp_path):
     tree = _tree(tmp_path)
-    (tree / core.PREFLIGHT_ALLOWLIST).parent.mkdir(parents=True, exist_ok=True)
-    (tree / core.PREFLIGHT_ALLOWLIST).write_text(
+    (tree / ALLOW).parent.mkdir(parents=True, exist_ok=True)
+    (tree / ALLOW).write_text(
         "# header comment\n\npython/pkg/orphan.py  # covered by smoke\n"
     )
-    assert core.load_preflight_allowlist(tree) == {
+    assert preflight.load_allowlist(tree) == {
         "python/pkg/orphan.py": "covered by smoke"
     }
 
 
 def test_allowlist_entry_without_reason_is_an_error(tmp_path):
     tree = _tree(tmp_path)
-    (tree / core.PREFLIGHT_ALLOWLIST).parent.mkdir(parents=True, exist_ok=True)
-    (tree / core.PREFLIGHT_ALLOWLIST).write_text("python/pkg/orphan.py\n")
+    (tree / ALLOW).parent.mkdir(parents=True, exist_ok=True)
+    (tree / ALLOW).write_text("python/pkg/orphan.py\n")
     with pytest.raises(ValueError, match="needs a path and a"):
-        core.load_preflight_allowlist(tree)
+        preflight.load_allowlist(tree)
 
 
 def test_missing_allowlist_is_empty(tmp_path):
-    assert core.load_preflight_allowlist(_tree(tmp_path)) == {}
+    assert preflight.load_allowlist(_tree(tmp_path)) == {}
 
 
 def test_package_marker_without_logic_is_not_reported(tmp_path):
     tree = _tree(tmp_path)
     (tree / "python" / "pkg" / "__init__.py").write_text("")
-    assert core.unmapped_python_files(["python/pkg/__init__.py"], tree) == []
+    assert preflight.unmapped_python_files(["python/pkg/__init__.py"], tree) == []

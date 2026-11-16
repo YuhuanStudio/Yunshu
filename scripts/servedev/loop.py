@@ -1,4 +1,4 @@
-"""Gated improvement loop: candidate commit -> yv gate -> replay A/B -> canary -> promote | roll back.
+"""Gated improvement loop: candidate commit -> yunshu-verify gate -> replay A/B -> canary -> promote | roll back.
 
 Every step is logged (JSONL) before and after it runs. Any stage that is not an explicit pass, raises, or
 returns incomplete evidence rolls the candidate back. Stages are injected so the loop is testable with fakes.

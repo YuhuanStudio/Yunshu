@@ -1,4 +1,4 @@
-"""Job bodies for scripts/dev/m3sweep (run through the gpuq M3 lane; correctness only, no timing).
+"""Job bodies for `yunshu-verify m3sweep` (run through the m3run M3 lane; correctness only, no timing).
 
     wire   --model M --out F     real server + the SDK wire-contract matrix (tests/unit/wire_clients.py)
     agent  --model M --out F     covaudit session (tool loop, cache growth) + concurrent identity vs solo

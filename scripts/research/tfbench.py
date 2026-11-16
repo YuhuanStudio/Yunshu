@@ -246,7 +246,7 @@ def has_mtp_head(model) -> bool:
 def default_drafter(model):
     """The 27B DFlash2 drafter only for a target it fits (same hidden size); a model with its own MTP head
     (Flash-Next: 2560) drafts with it; a model with neither drafts nothing ("off"): requesting mtp there
-    failed every yv speed/smoke run with "requested spec=mtp, engaged=off"."""
+    failed every speed/smoke run with "requested spec=mtp, engaged=off"."""
     if model is None:
         return D
     want = _hidden_size(model)
@@ -841,7 +841,7 @@ class Srv:
                 self.proc.wait(30)
         # The server's SSD prefix cache (up to ~8 GB per 128K cell) is dead once the server is:
         # the next server of this tag starts from an emptied home anyway. Left behind, finished
-        # yv runs held 362 GB of it on P5Plus (2026-10-07). A restart cell stops its first server
+        # old yv runs held 362 GB of it on P5Plus (2026-10-07). A restart cell stops its first server
         # with keep_disk=True: the relaunched server reads that cache from the same HOME.
         if self.proc.poll() is not None and not keep_disk:
             for sub in ENGINE_CACHE_SUBDIRS:

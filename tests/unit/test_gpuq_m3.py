@@ -1008,7 +1008,7 @@ def test_verify_tree_job_may_name_the_main_checkout_harness(monkeypatch):
     monkeypatch.setattr(gpuq_remote, "_tracked", lambda src, path: True)
     cmd = [
         f"{main}/.venv/bin/python",
-        f"{main}/scripts/dev/yv_stage.py",
+        f"{main}/scripts/dev/yunshu-verify",
         f"{tree}/python",
     ]
     env = {"PYTHONPATH": f"{main}/scripts/dev/..:{tree}/python"}

@@ -51,6 +51,8 @@ MODEL_ONLY = {
 }
 # the A/B cells run once per arm inside `yunshu-verify ab` (tests/unit/test_verify_ab.py); a model's timing and scores are not a scripted engine's
 MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.tiers == ("ab",)}
+MODEL_ONLY |= {"apc_media_hit", "cache_optout_text", "cache_optout_media", "budget_strip_text"}  # engagement counters of a real engine, not the scripted one
+MODEL_ONLY.add("console_backend_gaps_routes")  # response_format / grammar enforcement is a real engine's, not the scripted one's
 # the matrix rows speak raw HTTP to a real port (their own client), which a TestClient does not have
 MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.kind == "capmatrix"}
 # non-chat engines, token-accounting contracts and the memory ledger (real Metal counters) need the real model behind them (tests/unit/test_verify_modality.py has stand-ins)
@@ -59,6 +61,8 @@ MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.kind in ("modality", "chat_contra
 MODEL_ONLY |= {"chat_serial_tool_call", "sdk_openai_tools_schema"}
 # the scripted engine honours neither min_tokens nor prompt_logprobs; the real engine is checked by these cells on a model
 MODEL_ONLY |= {"sampled_top_p_contract", "prompt_logprobs_echo"}
+# bench_realmodel cells judge real answers (the digit 5, a tool answer, ignore_eos to length) and real TTFT / cache timing: a model session does
+MODEL_ONLY |= {"speed_ttft_long", "request_id_echo", "text_arithmetic_answer", "anthropic_tool_round_trip", "responses_ignore_eos"}
 # migrated route cells that need a real model or service: the scripted engine cannot emit tool calls, citations, JSON,
 # audio, images, embeddings, rerank scores, a cancel window, a cache hit, a vision prompt or the sandbox (containers).
 # Judged by a model session (yunshu-verify run --model ... --device m3); until one runs they are NOT evidence.
@@ -75,6 +79,8 @@ MODEL_ONLY |= {
 }
 # the over-window prompt is sized from the served model's card context length; the scripted card declares none
 MODEL_ONLY |= {"context_overflow_refused"}
+# routes-b: an eval run needs a real model's completions and graders; the embedding route needs an embedding checkpoint (tests/unit/test_verify_routes_b.py)
+MODEL_ONLY |= {"evals_run_poll", "embeddings_dimensions_and_batch_order"}
 
 
 @pytest.fixture

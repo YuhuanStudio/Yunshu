@@ -32,7 +32,7 @@ A maintainer must inventory available hosts and the supported macOS minimums bef
 
 ### How to verify
 
-The correctness tier is `scripts/dev/ci-local <sha>` plus the `install` stage of the release gate; see [Release gate](/docs/developers/release-gate). The M3 lane is `scripts/dev/m3sweep` and `gpuq submit --device m3`. Benchmark methodology is in [Benchmarks](/docs/guides/benchmarks) and accuracy evidence in [Accuracy alignment](/docs/developers/accuracy).
+The correctness tier is `scripts/dev/ci-local <sha>` plus the `install` stage of the release gate; see [Release gate](/docs/developers/release-gate). The M3 lane is `scripts/dev/yunshu-verify m3sweep` and `scripts/dev/m3run`. Benchmark methodology is in [Benchmarks](/docs/guides/benchmarks) and accuracy evidence in [Accuracy alignment](/docs/developers/accuracy).
 
 ## M5 Max hardware map
 

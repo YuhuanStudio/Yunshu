@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -32,6 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import REPO_ROOT, ab, queue, report, runner
+from .abstages import ExtraStages, engaged_specs
 from . import coverage as cov
 from .executors import Ctx, Outcome
 from .session import SESSION_ENV, catalog_entry, model_dirs, resolve_model_dir
@@ -43,8 +45,7 @@ CONFIRM_ENV = "no-confirm"
 DYLD_TRACE = "/Volumes/P5Plus/yunshu-build/metalrt/libmetalrt_trace2.dylib"
 
 
-class InfraError(RuntimeError):
-    """The tool or the queue broke (exit 2), not a verdict about the candidate."""
+from .gpuq import InfraError  # noqa: E402  (the tool or the queue broke: exit 2, not a verdict about the candidate)
 
 
 def sha(*parts: object, n: int = 12) -> str:
@@ -81,8 +82,37 @@ class Arm:
     dirty: str
 
     @property
+    def own_venv(self) -> Path | None:
+        """The arm's own virtual environment (a dependency-upgrade A/B): marked by ``.verify-own-venv`` (or yv's ``.yv-own-venv``)."""
+        py = self.path / ".venv/bin/python"
+        marked = (self.path / ".verify-own-venv").exists() or (self.path / ".yv-own-venv").exists()
+        return py if marked and py.is_file() else None
+
+    @property
+    def python(self) -> str | None:
+        return str(self.own_venv) if self.own_venv else None
+
+    @property
+    def runtime_fingerprint(self) -> str:
+        """Hash of the own venv's wheel receipts (RECORD carries native binary checksums, direct_url marks source installs), without
+        importing MLX: a rebuilt wheel must not reuse another build's verdict. Empty for an arm on the harness's interpreter."""
+        py = self.own_venv
+        if py is None:
+            return ""
+        venv = py.parent.parent
+        digest = hashlib.sha256(str(py.resolve()).encode())
+        cfg = venv / "pyvenv.cfg"
+        if cfg.exists():
+            digest.update(cfg.read_bytes())
+        for pattern in ("RECORD", "direct_url.json"):
+            for receipt in sorted(venv.glob(f"lib/python*/site-packages/*.dist-info/{pattern}")):
+                digest.update(str(receipt.relative_to(venv)).encode())
+                digest.update(receipt.read_bytes())
+        return digest.hexdigest()[:12]
+
+    @property
     def key(self) -> str:
-        return self.commit[:12] + (f"-d{self.dirty}" if self.dirty else "")
+        return self.commit[:12] + (f"-d{self.dirty}" if self.dirty else "") + (f"-v{self.runtime_fingerprint}" if self.own_venv else "")
 
     def to_json(self) -> dict:
         return {
@@ -92,6 +122,8 @@ class Arm:
             "key": self.key,
             "path": str(self.path),
             "dirty": bool(self.dirty),
+            "python": self.python,
+            "runtime_fingerprint": self.runtime_fingerprint,
         }
 
 
@@ -151,14 +183,14 @@ _CHECK_SETTINGS = (
 )
 
 
-def check_settings_env(tree: Path, env: dict) -> None:
+def check_settings_env(tree: Path, env: dict, python: str | None = None) -> None:
     """Every YUNSHU_* value of a run is parsed by that arm's own settings registry on the CPU before any GPU job."""
     yenv = {k: v for k, v in env.items() if k.startswith("YUNSHU_")}
     if not yenv or not (Path(tree) / "python/yunshu_engine/settings.py").is_file():
         return
     clean = {k: v for k, v in os.environ.items() if not k.startswith("YUNSHU_")}
     r = subprocess.run(
-        [sys.executable, "-c", _CHECK_SETTINGS],
+        [python or sys.executable, "-c", _CHECK_SETTINGS],
         env={**clean, **yenv, "PYTHONPATH": f"{tree}/python:{tree}"},
         capture_output=True,
         text=True,
@@ -251,6 +283,7 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=Server) -
                 log,
                 tree=Path(arm["tree"]),
                 proc_env=arm.get("proc_env") or {},
+                python=arm.get("python"),
             )
             load_s = srv.wait_ready()
             mode = ab.engaged_spec_mode(srv.log.read_text(errors="replace"))
@@ -285,7 +318,9 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=Server) -
                 model=entry["id"],
                 variant=f"{name}.r{rnd}",
             )
-            out({"t": "arm", "engaged_spec_mode": mode, "load_s": round(load_s, 2)})
+            text = srv.log.read_text(errors="replace")
+            matches = {rx: bool(re.search(rx, text)) for rx in arm.get("engaged_logs") or []}
+            out({"t": "arm", "engaged_spec_mode": mode, "load_s": round(load_s, 2), "log_matches": matches})
             out({**base, "status": "done", "load_s": round(load_s, 2)})
         except (
             Exception
@@ -376,7 +411,21 @@ def save_state(d: Path, st: dict) -> None:
     os.replace(tmp, d / "state.json")
 
 
-class Runner:
+def ab_args(**kw):
+    """The arguments of ``yunshu-verify ab`` with their defaults (what the release gate and the tests hand to the runner)."""
+    from types import SimpleNamespace
+
+    d = dict(
+        base=None, cand=None, model=None, suite=None, quick=False, label="ab", env=[], cand_env=[], base_env=[], reps=3, speed_tol=None, ctx=None,
+        no_spec_off=False, base_not_ancestor_ok=False, priority=3, budget_min=None, detach=False, models_dir=None, results=None, no_snapshot=True,
+        followup_drift_ok=False, input_change_ok=False, arith_change_ok=False, spec_mode_change_ok=False, engaged=[], mmlu_n=None,
+        quality_thinking=False, probe_ms_tol=None,
+    )  # fmt: skip
+    d.update(kw)
+    return SimpleNamespace(**d)
+
+
+class Runner(ExtraStages):
     """One A/B run: submits the rounds, keeps the state, judges the stages, writes the verdict and the store rows."""
 
     def __init__(
@@ -409,11 +458,11 @@ class Runner:
         a = self.a
         try:
             self.suite_name, self.stages = ab.parse_suite(a.suite)
-            self.unported = (
-                ["preflight", "probe", "smoke"]
-                if a.suite in ("quick", "decode", "prefill", "scheduler")
-                else []
-            )
+            if getattr(a, "arith_change_ok", False):  # the identity difference is excused only by the reference check
+                self.stages = [s for s in self.stages if s not in ("kld_ref", "kld_ref_decode")]
+                at = self.stages.index("speed") if "speed" in self.stages else len(self.stages)
+                self.stages[at:at] = ["kld_ref", "kld_ref_decode"]
+            self.unported = ["preflight"] if a.suite in ("quick", "decode", "prefill", "scheduler", "full", "tiny", "memory") else []
             self.env, self.cand_env, self.base_env = (
                 parse_kv(a.env),
                 parse_kv(a.cand_env),
@@ -424,7 +473,7 @@ class Runner:
             if not a.base_not_ancestor_ok:
                 check_base_ancestor(self.base, self.cand)
             for arm, extra in ((self.base, self.base_env), (self.cand, self.cand_env)):
-                check_settings_env(arm.path, {**self.env, **extra})
+                check_settings_env(arm.path, {**self.env, **extra}, arm.python)
             self.entry = catalog_entry(a.model)
             dirs = model_dirs(a.models_dir)
             if (
@@ -440,11 +489,12 @@ class Runner:
         except (ValueError, KeyError, FileNotFoundError, InfraError) as e:
             print(f"yunshu-verify ab: {e}")
             return 2
+        self.long_ctx = any(s in ("speed_long", "memory_long", "longqa", "conc") for s in self.stages)  # 32K-128K sessions reserve more memory
         self.rounds = int(a.reps or 3)
         if self.rounds < 2 and any(ab.STAGES[s].get("timing") for s in self.stages):
             print("yunshu-verify ab: speed needs at least 2 paired rounds (--reps)")
             return 2
-        self.spec_off = not a.no_spec_off
+        self.spec_off = not a.no_spec_off or bool(getattr(a, "spec_mode_change_ok", False))
         self.tol = float(a.speed_tol if a.speed_tol is not None else ab.TOL_PCT)
         self.cells = self.cell_table(a.ctx)
         self.dir = (
@@ -463,6 +513,7 @@ class Runner:
             self.spec_off,
             self.tol,
             a.ctx,
+            bool(getattr(a, "followup_drift_ok", False)),
         )
         self.state = read_state(self.dir)
         if self.state and self.state.get("fingerprint") != fp:
@@ -515,7 +566,7 @@ class Runner:
         env = dict(self.env, **(self.base_env if name == "base" else self.cand_env))
         if name == "candoff":
             env["YUNSHU_VLM_DRAFT"] = "off"
-        spec = {**row, "tree": str(tree.path), "env": env, "proc_env": {}}
+        spec = {**row, "tree": str(tree.path), "env": env, "proc_env": {}, "python": tree.python, "engaged_logs": engaged_specs(list(getattr(self.a, "engaged", []) or []))[0] if name == "cand" else []}
         if name.startswith(
             "cand-"
         ):  # round_profile arms: the Metal trace interposer, gaps or stages
@@ -578,7 +629,7 @@ class Runner:
                 f"ab-{self.a.label[:30]}-{key}",
                 argv,
                 timeout_min=min(240.0, max(10.0, est * 1.5 / 60)),
-                mem_gb=queue.mem_gb(self.entry, self.a.models_dir),
+                mem_gb=queue.mem_gb(self.entry, self.a.models_dir, self.long_ctx),
                 stall_min=queue.STALL_MIN,
                 priority=self.a.priority,
                 quiet=timing,
@@ -847,20 +898,43 @@ class Runner:
         _, bm = self.arm_mode("base")
         _, cm = self.arm_mode("cand")
         nums["engaged_spec_mode"] = {"base": bm, "cand": cm}
-        if bm != cm:
-            fail.append(
-                f"base engaged {bm!r} but cand engaged {cm!r}: a deliberate change of speculative mode is not supported by `ab` yet (yv --spec-mode-change-ok)"
-            )
-        cmp_ = ab.compare_digests(b, c, strict=False)
+        mode_change = bool(getattr(self.a, "spec_mode_change_ok", False))
+        if mode_change:
+            if None in (bm, cm) or bm == cm:
+                fail.append(f"--spec-mode-change-ok: the modes must differ and both be known (base {bm!r}, cand {cm!r})")
+            nums["spec_mode_change"] = f"spec_mode_change_ok: base {bm!r} -> cand {cm!r}; base vs cand digests are not compared"
+        elif bm != cm:
+            fail.append(f"base engaged {bm!r} but cand engaged {cm!r}: pass --spec-mode-change-ok when the change is deliberate")
+        drift_ok = bool(getattr(self.a, "followup_drift_ok", False))
+        arith_ok = bool(getattr(self.a, "arith_change_ok", False))
+        cmp_ = ab.compare_digests(
+            b,
+            c,
+            strict=False,
+            followup_drift_ok=drift_ok,
+            input_change_ok=bool(getattr(self.a, "input_change_ok", False)),
+            arith_change_ok=arith_ok,
+        )
+        if cmp_["input_changed"]:
+            nums["input_changed"] = cmp_["input_changed"]
+        if cmp_["arith_changed"]:
+            nums["arith_changed"] = {
+                "cells": cmp_["arith_changed"],
+                "note": "arith_change_ok: digests differ, excused only if kld_ref and kld_ref_decode pass",
+            }
+        if drift_ok:  # printed in the verdict so the allowance is never silent
+            nums["followup_allowance"] = f"followup_drift_ok: turn2 digest differences with equal token counts are excused (cells excused: {len(cmp_['followup_drift'])})"
+            if cmp_["followup_drift"]:
+                nums["followup_drift"] = cmp_["followup_drift"]
         nums["base_vs_cand"] = {
             "compared": cmp_["compared"],
             "mismatches": cmp_["mismatches"],
             "max_abs_dlp": cmp_["max_abs_dlp"],
             "drift": len(cmp_["drift"]),
         }
-        if not cmp_["ok"]:
+        if not cmp_["ok"] and not mode_change:
             fail.append(f"base != cand: {cmp_['mismatches'][:3]}")
-        if self.spec_off and cm not in (None, "off"):
+        if (self.spec_off or mode_change) and cm not in (None, "off"):
             ok, om = self.arm_mode("candoff")
             f2, i2 = self.hard([cell], ("candoff",), timing=False)
             off = self.capture("candoff", cell)
@@ -881,7 +955,9 @@ class Runner:
                 }
                 if not c2["ok"]:
                     fail.append(f"spec on != spec off: {c2['mismatches'][:3]}")
-        elif self.spec_off:
+        elif self.spec_off or mode_change:
+            if mode_change:
+                fail.append("--spec-mode-change-ok needs a candidate with speculation on to compare with its spec-off arm")
             nums["spec_on_vs_off"] = (
                 f"not applicable: the candidate engaged {cm!r} (no speculation to turn off)"
             )
@@ -902,6 +978,110 @@ class Runner:
             if e["status"] == "INCONCLUSIVE"
         ]
         return self.stage_result("apc", fail, infra, nums, inc)
+
+    # -- fp32-reference KLD (capture jobs of scripts/kldcap, not arm sessions)
+    def queue_tree(self) -> Path:
+        return queue.TREE or REPO_ROOT
+
+    def submit_raw(
+        self, key: str, argv: list[str], *, timeout_min: float, mem_gb: float, out_name: str, expect_complete: bool = True
+    ) -> dict:
+        """One gpuq job that is not an arm session: resumable by key; the record says whether it finished and wrote its complete row."""
+        d = self.dir
+        rec = self.state["jobs"].get(key, {})
+        if rec.get("final"):
+            return rec
+        out = d / out_name
+        if not rec.get("job"):
+            out.write_text("")
+            run_argv = [str(a).replace("{out}", str(out)) for a in argv]
+            jid = self.gq.submit(
+                f"ab-{self.a.label[:30]}-{key}",
+                run_argv,
+                timeout_min=timeout_min,
+                mem_gb=mem_gb,
+                stall_min=queue.STALL_MIN,
+                priority=self.a.priority,
+                out=out,
+                expect_complete=expect_complete,
+                cwd=self.queue_tree(),
+            )
+            rec = {"job": jid, "events": str(out)}
+            self.state["jobs"][key] = rec
+            save_state(d, self.state)
+            self.log(f"submitted {key} -> {jid}")
+        j = self.gq.wait(rec["job"])
+        rows = queue.read_events_any(Path(rec["events"]))
+        rec = {
+            **rec,
+            "final": True,
+            "complete": any(r.get("complete") is True for r in rows) or not expect_complete,
+            "state": j.state,
+            "rc": j.rc,
+            "gpu_s": queue.job_gpu_s(j.d),
+            "job": j.id,
+        }
+        if not rec["complete"] or j.rc != 0:
+            rec["tail"] = self.gq.log_tail(j.id, 6)
+        self.state["jobs"][key] = rec
+        save_state(d, self.state)
+        return rec
+
+    def kld_ref_stage(self, decode: bool) -> dict:
+        from . import abkld
+
+        name = "kld_ref_decode" if decode else "kld_ref"
+        why = abkld.applicable(str(self.model_dir), decode)
+        arith = bool(getattr(self.a, "arith_change_ok", False))
+        if why:
+            note = f"n/a: {why}"
+            if arith:
+                return self.stage_result(name, [note + " (--arith-change-ok needs the reference check)"], [], {"applicable": False})
+            return self.stage_result(name, [], [], {"applicable": False}, [note + "; nothing was measured"])
+        arms, manifest, _ident, steps = abkld.arms_of(self, decode)
+        from . import abkld as _k  # noqa: F401
+
+        _, _, kstage = abkld._kld_modules()
+        todo = []
+        for arm_name, (arm, env, directory) in arms.items():
+            if not kstage.missing_windows(directory, manifest):
+                self.log(f"{name}/{arm_name}: cache complete ({directory.name})")
+                continue
+            shards = abkld.REF_SHARDS if arm_name == "ref" else 1
+            for k in range(shards):
+                key = f"{'dec-' if steps else ''}{arm_name}-{k}of{shards}"
+                argv = abkld.capture_argv(self, arm_name, arm, {kk: v for kk, v in env.items() if kk != "KLD_MODE"}, directory, f"{k}/{shards}", steps)
+                todo.append((key, argv))
+        infra = []
+        for key, argv in todo:  # one after another: each owns the GPU for its capture
+            if self.over_budget():
+                return self.stage_result(name, [], [], {}, ["the GPU budget (--budget-min) was used up before the reference captures finished"])
+            rec = self.submit_raw(f"k.{key}", argv, timeout_min=abkld.TIMEOUT_MIN, mem_gb=queue.mem_gb(self.entry, self.a.models_dir, self.long_ctx), out_name=f"k.{key}.jsonl")
+            self.gpu_s += rec["gpu_s"] if not rec.get("counted") else 0.0
+            rec["counted"] = True
+            self.jobs.append(rec["job"])
+            if not rec["complete"] or rec["rc"] != 0:
+                infra.append(f"capture {key}: job {rec['job']} {rec['state']} rc={rec['rc']}: {rec.get('tail', '')[-300:]}")
+                break
+        nums = {
+            "cache": {n: d.name for n, (_a, _e, d) in arms.items()},
+            "corpus_sha": manifest["corpus_sha"],
+            "mode": f"decode (T=1, {steps} teacher-forced steps)" if steps else "prefill",
+        }
+        if infra:
+            return self.stage_result(name, [], infra, nums)
+        try:
+            result = abkld.analyze({n: d for n, (_a, _e, d) in arms.items()}, steps)
+        except RuntimeError as exc:
+            return self.stage_result(name, [], [str(exc)], nums)
+        nums.update(abkld.numbers_of(result))
+        return self.stage_result(name, result["reasons"], [], nums)
+
+    def stage_kld_ref(self) -> dict:
+        return self.kld_ref_stage(False)
+
+    def stage_kld_ref_decode(self) -> dict:
+        return self.kld_ref_stage(True)
 
     def stage_kld(self) -> dict:
         cell = "ab_kld"
@@ -936,6 +1116,7 @@ class Runner:
 
     def speed_stage(self, name: str) -> dict:
         cells = list(ab.STAGES[name]["cells"])
+        tol = float(ab.STAGES[name].get("tol", self.tol)) if self.a.speed_tol is None else self.tol
         fail, infra = (
             self.hard(cells, ("base", "cand"), timing=True)
             if any(self.rounds_state[r]["timing"] for r in self.rounds_state)
@@ -973,8 +1154,8 @@ class Runner:
             }
             for k, v in series.items()
         }
-        sp = ab.speed_compare(init_series, self.tol)
-        nums = {"cells": sp["cells"], "rounds": len(usable), "tol_pct": self.tol}
+        sp = ab.speed_compare(init_series, tol)
+        nums = {"cells": sp["cells"], "rounds": len(usable), "tol_pct": tol}
         conf = None
         if sp["regressions"] and not sp["missing"] and not self.over_budget():
             sus = sorted({r["metric"] for r in sp["regressions"]})
@@ -999,7 +1180,7 @@ class Runner:
                 for k in sus
             ):
                 cf = ab.speed_compare(
-                    {k: series2[k] for k in sus}, self.tol, robust_keys=sus
+                    {k: series2[k] for k in sus}, tol, robust_keys=sus
                 )
                 keep = [r for r in sp["cells"] if r["metric"] not in set(sus)]
                 nums["cells"] = keep + cf["cells"]
@@ -1062,6 +1243,9 @@ class Runner:
 
     def stage_speed_long(self) -> dict:
         return self.speed_stage("speed_long")
+
+    def stage_conc(self) -> dict:
+        return self.speed_stage("conc")
 
     def diagnostic(self, stage: str) -> None:
         cell = ab.STAGES[stage]["cells"][0]
@@ -1156,6 +1340,8 @@ class Runner:
                 if isinstance(s.get("numbers"), dict)
                 else []
             ):
+                if "delta_pct" not in r:
+                    continue  # a memory row carries GiB, not percent: it is in the cell's evidence
                 for suffix, val, unit in (
                     ("delta_pct", r["delta_pct"], "%"),
                     ("noise_pct", r["noise_pct"], "%"),

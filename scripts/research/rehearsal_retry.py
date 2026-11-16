@@ -1,7 +1,7 @@
 """Does a retry of the same prompt still hit the cache after a next-turn rehearsal ran?
 
 Sends prompt P, waits for the rehearsal window, resends P (a retry / regenerate) and records
-how many prompt tokens were served from the cache. yv gate agent.restart_idle failed with
+how many prompt tokens were served from the cache. `yunshu-verify gate` agent.restart_idle failed with
 28159 of 41375 cached after an idle gap when the rehearsal was on.
 
     rehearsal_retry.py --model PATH --ctx 8192 --idle-s 8 --env YUNSHU_NEXT_TURN_PREFILL=exact --out r.json

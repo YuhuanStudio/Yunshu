@@ -84,3 +84,19 @@ def test_doctor_lists_the_storage_tiers_and_flags_an_unmounted_one(
     assert str(mounted) in c.detail and "not profiled" in c.detail
     monkeypatch.setenv("YUNSHU_VLM_APC_DISK_TIERS", str(mounted))
     assert doctor.check_prefix_tiers().status == "ok"
+
+
+def test_explicit_true_keeps_the_disk_tier_under_the_home(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("YUNSHU_VLM_APC_DISK_DIR", raising=False)
+    monkeypatch.setenv("YUNSHU_VLM_APC_DISK", "true")
+    assert paths.apc_dir() == tmp_path / ".yunshu" / "cache" / "apc"
+    monkeypatch.setenv("YUNSHU_VLM_APC_DISK", "false")  # control: the value matters
+    assert paths.apc_dir() is None
+
+
+def test_explicit_false_switches_the_disk_tier_off(monkeypatch, tmp_path):
+    monkeypatch.setenv("YUNSHU_VLM_APC_DISK", "false")
+    assert paths.apc_dir() is None
+    monkeypatch.setenv("YUNSHU_VLM_APC_DISK", "true")  # control: "true" keeps the tier
+    assert paths.apc_dir() is not None

@@ -360,3 +360,46 @@ def test_a_vision_checkpoint_quantizes_only_its_language_model_on_load():
     kinds = {type(m) for _, m in eng._model.language_model.named_modules()}
     assert nn.QuantizedLinear in kinds
     assert type(tower) is nn.Linear
+
+
+def test_explicit_bf16_precision_is_the_lossless_format(tmp_path):
+    from yunshu_engine import settings
+    from yunshu_engine.vlm_engine import VLMEngine
+
+    try:
+        settings.set_override("YUNSHU_KV_PRECISION", "bf16")
+        assert VLMEngine._text_kv_format(tmp_path) == "bf16"
+        settings.set_override(
+            "YUNSHU_KV_PRECISION", "int8"
+        )  # control: the value matters
+        assert VLMEngine._text_kv_format(tmp_path) == "int8"
+    finally:
+        settings.clear_overrides()
+
+
+def test_affine_quantizes_the_language_model_on_load():
+    from types import SimpleNamespace
+
+    import mlx.nn as nn
+
+    from tests.unit.test_round_driver_textlm import tiny_model
+    from yunshu_engine import settings
+    from yunshu_engine.vlm_engine import VLMEngine
+
+    eng = VLMEngine.__new__(VLMEngine)
+    eng._text_mode = False
+    tower = nn.Linear(32, 32)
+    eng._model = SimpleNamespace(language_model=tiny_model(), vision_tower=tower)
+    assert eng._quantize_language_model() is False  # control: unset quantizes nothing
+    try:
+        settings.set_override("YUNSHU_QUANT_MODE", "affine")
+        assert eng._quantize_language_model() is True
+    finally:
+        settings.clear_overrides()
+    quantized = [
+        m
+        for _, m in eng._model.language_model.named_modules()
+        if isinstance(m, nn.QuantizedLinear)
+    ]
+    assert quantized and all(m.bits == 4 and m.group_size == 64 for m in quantized)
+    assert type(tower) is nn.Linear

@@ -1,6 +1,6 @@
 # Model catalog: one [[model]] per checkpoint the verification system knows. Data, not code.
 # Sources: docs/guides/MODEL_SUPPORT.md (receipts, omni table), scripts/release/local.env.example (gate families),
-# the M3 helper allowlist in docs/guides/VERIFY.md. Traits that drive cell selection are added with the executors that read
+# the M3 helper allowlist in docs/guides/VERIFICATION.md. Traits that drive cell selection are added with the executors that read
 # them: chat, vision, and parallel_tools (the model is expected to emit several tool calls in one turn).
 #   engine  = ModelType name in python/yunshu_engine/model_manager.py
 #   family  = arch family / model_type the checkpoint runs as
@@ -28,6 +28,8 @@ name = "Qwen3.8-27B MLX-4bit (TensorFold)"
 engine = "VLM"
 family = "qwen3_5"
 devices = ["m5"]
+dir = "TensorFold/Qwen3.8-27B-MLX-4bit"
+traits = ["chat"]
 
 [[model]]
 id = "qwen3.8-27b-4bit-kapitsa"
@@ -35,6 +37,8 @@ name = "qwen3.8-27b-4bit (kapitsa)"
 engine = "VLM"
 family = "qwen3_5"
 devices = ["m5"]
+dir = "kapitsa/models/qwen3.8-27b-4bit"
+traits = ["chat"]
 
 [[model]]
 id = "openjev-mlx-4bit"
@@ -42,6 +46,8 @@ name = "openjev-MLX-4bit"
 engine = "VLM"
 family = "qwen3_5"
 devices = ["m5"]
+dir = "OpenJev/openjev-MLX-4bit"
+traits = ["chat"]
 
 [[model]]
 id = "qwen3.5-9b-mlx-4bit"
@@ -70,6 +76,7 @@ family = "qwen3_5"
 devices = ["m3", "m5"]
 dir = "Qwen3.5-0.8B-MLX-bf16"
 traits = ["chat", "vision"]
+mem_gb_long = 36  # measured peak 30.7 GB at 128K (ab long-speed, 2026-11-16) plus margin
 
 [[model]]
 id = "qwen2.5-3b-instruct-4bit"
@@ -87,6 +94,8 @@ name = "gemma-4-e4b-it-bf16"
 engine = "VLM"
 family = "gemma4"
 devices = ["m5"]
+dir = "gemma-4-e4b-it-bf16"
+traits = ["chat"]
 
 [[model]]
 id = "gemma-4-e2b-it-4bit"
@@ -104,6 +113,8 @@ name = "Qwen3-Omni-30B-A3B-Instruct-4bit"
 engine = "VLM"
 family = "qwen3_omni_moe"
 devices = ["m5"]
+dir = "Qwen3-Omni-30B-A3B-Instruct-4bit"
+traits = ["chat"]
 note = "audio, image, video in; text and speech out (Thinker + Talker)"
 
 [[model]]
@@ -119,6 +130,7 @@ name = "d1-3B"
 engine = "VLM"
 family = "lfm2_vl"
 devices = ["m5"]
+dir = "D1/d1-3B"
 
 [[model]]
 id = "d1-3b-mlx-8bit"
@@ -126,6 +138,7 @@ name = "d1-3B-MLX-8bit"
 engine = "VLM"
 family = "lfm2_vl"
 devices = ["m5"]
+dir = "D1/d1-3B-MLX-8bit"
 
 [[model]]
 id = "lance-3b-bf16"
@@ -133,6 +146,7 @@ name = "Lance-3B-bf16"
 engine = "VLM"
 family = "qwen2_5_vl"
 devices = ["m5"]
+dir = "Lance-3B-bf16"
 note = "image-to-image specialist, not a chat checkpoint; load failed in the 2026-10-24 receipt"
 
 [[model]]
@@ -186,7 +200,7 @@ engine = "TTS"
 family = "qwen3_tts"
 devices = ["m3", "m5"]
 dir = "Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16"
-traits = ["tts"]
+traits = ["tts", "voice_design"]
 
 [[model]]
 id = "glm-ocr-bf16"
@@ -221,6 +235,8 @@ name = "Z-Image-Turbo-MLX-4bit"
 engine = "IMAGE_GEN"
 family = "z_image"
 devices = ["m5"]
+dir = "Z-Image-Turbo-MLX-4bit"
+traits = ["image_gen"]
 note = "the one registered diffusion pipeline with a real checkpoint (image_pipeline.py)"
 
 [[model]]

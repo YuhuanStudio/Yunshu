@@ -1,7 +1,7 @@
 """Official Python and LangChain clients against offline ASGI fixtures or a real server.
 
 Use an isolated SDK environment, never the engine venv. Fixture mode makes no
-network requests. Real-server mode runs through gpuq/yv only.
+network requests. Real-server mode runs through gpuq only.
 """
 
 from __future__ import annotations

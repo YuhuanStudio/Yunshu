@@ -467,3 +467,18 @@ def test_row_cache_default_and_spans_bypass_it(tmp_path):
     table._read_rows(request)
     assert pf.cache_lookups == 0 and not pf._cache  # 0 = off
     pf.close()
+
+
+def test_default_row_cache_serves_repeat_rows(tmp_path):
+    from yunshu_engine import settings
+
+    _, table = _pair(tmp_path)
+    settings.clear_overrides()  # the shipped YUNSHU_PLE_ROW_CACHE
+    pf = pp.PLEPrefetch(table, _params())
+    request = np.asarray([1, 2, 3], dtype=np.int64)
+    try:
+        table._read_rows(request)
+        table._read_rows(request)
+        assert pf.cache_lookups > 0 and pf.cache_hits > 0 and pf._cache
+    finally:
+        pf.close()

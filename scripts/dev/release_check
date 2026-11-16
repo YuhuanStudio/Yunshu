@@ -80,15 +80,9 @@ def plan(sha, tree, out, prefix, priority=2):
     dev = tree / "scripts/dev"
     pr = str(priority)
     return {
-        "gate": [str(dev / "yv"), "gate", "--priority", pr],
-        "m3sweep": [
-            str(dev / "m3sweep"),
-            sha,
-            "--priority",
-            pr,
-            "--label-prefix",
-            prefix + "-m3",
-        ],
+        "gate": [str(dev / "yunshu-verify"), "gate", "--priority", pr],
+        # the M3 lane has no queue priority or label (m3run); its sweep runs from a worktree of sha
+        "m3sweep": [str(dev / "yunshu-verify"), "m3sweep", "--commit", sha],
         "agentcompat": [
             str(dev / "agentcompat"),
             "--out",
@@ -248,10 +242,11 @@ def main(argv=None):
         env = dict(
             os.environ,
             GPUQ_OWNER=os.environ.get("GPUQ_OWNER", a.label_prefix),
-            YV_LABEL_PREFIX=a.label_prefix,
+            VERIFY_LABEL_PREFIX=a.label_prefix,
             GPUQ_DIR=os.environ.get("GPUQ_DIR", "/Volumes/P5Plus/yunshu-gpuq"),
             YV_GPUQ="/Users/yuhuan/Documents/YuhuanStudio/Yunshu/scripts/dev/gpuq",
             YV_ROOT=str(out / "verify"),
+            YUNSHU_VERIFY_RESULTS=str(out / "verify"),
         )
         processes = {}
         # Launch every verifier before waiting for any one of them.
@@ -276,7 +271,7 @@ def main(argv=None):
             log.close()
             content = (out / f"{name}.log").read_text()
             if name == "gate":
-                vp = out / "verify/runs" / f"gate-{sha[:12]}" / "verdict.json"
+                vp = out / "verify/gate" / f"gate-{sha[:12]}" / "verdict.json"
             elif name == "agentcompat":
                 vp = out / "agentcompat/verdict.json"
             else:

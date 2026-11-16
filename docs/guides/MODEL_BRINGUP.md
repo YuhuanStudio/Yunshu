@@ -278,17 +278,17 @@ Replace `<model>`, `<sha>`, `<label>`.
 | 0 | Catalog entry and coverage | edit `python/yunshu_verify/catalog/models.toml`; `scripts/dev/yunshu-verify coverage` | exit 0; the model has `dir`, `traits`, `mem_gb` |
 | 1 | Receipt: load, chat, stream, tools, vision | `GPUQ_DIR=/Volumes/P5Plus/yunshu-gpuq python3 scripts/dev/gpuq.py submit --label realcheck-fam-<model> --priority 3 -- python3 scripts/research/model_family_check.py --model <DIR> --out <receipt.json>` | every cell `pass`, or `untested` with a reason (`judge()`); vision is untested unless the card advertises image input |
 | 2 | Verification session | `scripts/dev/yunshu-verify gpu --model <id> --tier bringup` (queues one gpuq job, stores results); `yunshu-verify runs` shows the verdicts | every cell in section 2(h) passes or is N/A with a named trait; INCONCLUSIVE is not a pass |
-| 3 | Memory ladder 1K / 8K / 32K | `scripts/dev/yv ab --base <sha> --cand <sha> --suite memory --ctx 1024,8192,32768 --mem-sizes 1024,8192,32768 --label <label>` | the `memory` stage reports peak per size with no regression beyond its limit; a request beyond what fits is refused (`memory_limit`), and swap did not grow |
-| 4 | APC hit equals cold, token ids | `scripts/dev/yv ab --base <sha> --cand <sha> --suite apc --label <label>` | the `apc` stage reports 0 token mismatches and `cached_tokens > 0` on the warm request |
-| 5 | Identity: solo equals concurrent; spec on equals spec off where a drafter exists | `scripts/dev/yv ab --base <sha> --cand <sha> --suite identity,apc --label <label>` (add `--cand-env YUNSHU_DRAFT_MODEL=<path>` or the assistant to test a drafter) | the `identity` stage passes per spec mode; `conc` passes |
-| 6 | Quality against a reference (KL divergence) | `scripts/dev/yv ab --base <sha> --cand <sha> --suite kld --label <label>` | the `kld` suite passes its threshold against the base arm |
-| 7 | Speed | `scripts/dev/yv ab --base <sha> --cand <sha> --suite speed --label <label>` | numbers appended to `docs/reports/PERF_TREND.md` (append-only) |
+| 3 | Memory ladder 1K / 8K / 32K | `scripts/dev/yunshu-verify ab --base <sha> --cand <sha> --model <id> --suite memory --label <label>` | the `memory` stage reports peak per size with no regression beyond its limit; a request beyond what fits is refused (`memory_limit`), and swap did not grow |
+| 4 | APC hit equals cold, token ids | `scripts/dev/yunshu-verify ab --base <sha> --cand <sha> --model <id> --suite apc --label <label>` | the `apc` stage reports 0 token mismatches and `cached_tokens > 0` on the warm request |
+| 5 | Identity: solo equals concurrent; spec on equals spec off where a drafter exists | `scripts/dev/yunshu-verify ab --base <sha> --cand <sha> --model <id> --suite identity,apc --label <label>` (add `--cand-env YUNSHU_DRAFT_MODEL=<path>` or the assistant to test a drafter) | the `identity` stage passes per spec mode; `conc` passes |
+| 6 | Quality against a reference (KL divergence) | `scripts/dev/yunshu-verify ab --base <sha> --cand <sha> --model <id> --suite kld --label <label>` | the `kld` suite passes its threshold against the base arm |
+| 7 | Speed | `scripts/dev/yunshu-verify ab --base <sha> --cand <sha> --model <id> --suite quick --label <label>` | numbers appended to `docs/reports/PERF_TREND.md` (append-only) |
 | 8 | Model support row | edit `docs/guides/MODEL_SUPPORT.md` | one row per checkpoint with the cells from gate 1; `not run` where nothing ran |
 | 9 | Path matrix decided | edit `python/yunshu_engine/path_matrix.json`; `scripts/dev/m3run -- uv run pytest tests/unit/test_path_parity.py -q` | every feature's `generic` cell is `engaged`, `na`, `partial` or `missing`, with a reason |
 | 10 | Unit guards | `tests/unit/test_arch_manifest.py`, `test_family_branch_guard.py`, `test_checkpoint_keys.py`, `test_prefill_only_caches.py`, `test_memory_admission.py`, `test_spec_select.py`, `test_verify_manifest.py` | all pass (the guard needs `mlx_vlm`) |
 
-Every engine commit also runs `scripts/dev/yv ab --base <parent> --cand <commit> --suite probe` before merge
-(`docs/guides/VERIFY.md`, merge checklist).
+Every engine commit also runs `scripts/dev/yunshu-verify ab --base <parent> --cand <commit> --model <id> --suite probe` before merge
+(`docs/guides/VERIFICATION.md`, A/B runs, probe).
 
 ## 4. Worked example: GLM-5.3-Flash and DeepSeek-V4-Flash
 

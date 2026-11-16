@@ -17,9 +17,9 @@ external `GPUQ_DIR`:
 ```sh
 GPUQ_OWNER=m0-golden GPUQ_DIR=/Volumes/P5Plus/yunshu-gpuq \
 YV_GPUQ=/Users/yuhuan/Documents/YuhuanStudio/Yunshu/scripts/dev/gpuq \
-scripts/dev/yv ab --base BASE_SHA --cand CAND_SHA --suite round-golden \
+scripts/dev/yunshu-verify ab --base BASE_SHA --cand CAND_SHA --suite round-golden \
   --env M0_LAYER=qwen3_5 --label m0-golden-UNIQUE --priority -1 --detach
-scripts/dev/yv wait RUN_DIR
+scripts/dev/yunshu-verify ab-wait RUN_DIR
 ```
 
 `M0_LAYER` selects `generic`, `qwen3_5`, `qwen3_5_moe`, or `flash_next`.
@@ -60,5 +60,5 @@ Globals checked after every step: `ragged_kv._STATE`,
 `batch_invariant._STATE`, `gdn_prefill._STATE`, both `gdn_prefill` context scopes,
 `lane_linear.STOCK_ROWS`, `_SUM_POLICY`, and `_SUM_REUSE`. Nested exception scope
 restoration has a separate CPU conformance test. Installed class patches are not
-pretended to be uninstalled between model builds; yv captures each family in a
+pretended to be uninstalled between model builds; yunshu-verify captures each family in a
 fresh process.

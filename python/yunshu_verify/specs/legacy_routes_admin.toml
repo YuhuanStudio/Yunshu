@@ -222,7 +222,7 @@ target = ["server"]
 requires = ["chat", "!embedding"]
 est_s = 3
 step = [
-  {method = "POST", path = "/v1/embeddings", json = {model = "${model}", input = "hello"}, timeout = 120, expect = [{status = [400, 404, 501]}, {json = "error.message", nonempty = true}, {json = "error.type", nonempty = true}]},
+  {method = "POST", path = "/v1/embeddings", json = {model = "${model}", input = "hello"}, timeout = 120, expect = [{status = 200}, {json = "data.0.embedding", nonempty = true}]},
   {method = "POST", path = "/v1/embeddings", json = {model = "${model}", input = ""}, expect = [{status = 400}, {json = "error.message", nonempty = true}, {json = "error.type", nonempty = true}]},
   {method = "POST", path = "/v1/pooling", json = {model = "${model}", input = "hello"}, timeout = 120, expect = [{status = [200, 400, 404, 422, 501]}, {json = "error.message", nonempty = true, when = {status = [400, 404, 422, 501]}}]},
   {method = "POST", path = "/v1/score", json = {model = "${model}", text_1 = "a cat", text_2 = "a feline"}, timeout = 120, expect = [{status = [200, 400, 404, 422, 501]}, {json = "error.message", nonempty = true, when = {status = [400, 404, 422, 501]}}]},

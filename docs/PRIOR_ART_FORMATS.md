@@ -27,7 +27,7 @@ adding a default instruction does not mutate caller input dictionaries.
 
 ## Verification
 
-`scripts/dev/yv ab --base <sha> --cand <sha> --suite embedding --label priorfix-...`
+`scripts/research/priorfix_embedding_parity.py` as one gpuq job per model ([probe table](guides/VERIFICATION.md#probe-scripts-that-run-directly))
 loads bf16, 4bit and a real bf16 checkpoint repacked into two shards, compares
 Yunshu's wrapper with direct upstream model invocation on M5, and applies the
 0.99985 fp32 cosine floor to the 33 bf16 vectors. Quantization accuracy is reported
