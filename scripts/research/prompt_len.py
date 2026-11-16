@@ -66,6 +66,13 @@ def chat_tokens(tok, text, system=None, **template_kwargs):
     ]
     kw = {"enable_thinking": False}
     kw.update(template_kwargs)
+    if not getattr(tok, "chat_template", None):
+        # DeepSeek-V4 checkpoints ship no template; the server renders them with the engine's own encoder
+        from yunshu_engine import deepseek_v4_chat as v4
+
+        if v4.ref.ASSISTANT_SP_TOKEN in tok.get_vocab():
+            text = v4.render(msgs, add_generation_prompt=True, **kw)
+            return len(tok.encode(text, add_special_tokens=False))
     out = tok.apply_chat_template(msgs, tokenize=True, add_generation_prompt=True, **kw)
     ids = out["input_ids"] if hasattr(out, "keys") else out
     if ids and isinstance(ids[0], list):
