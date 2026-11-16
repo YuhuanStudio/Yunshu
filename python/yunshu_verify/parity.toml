@@ -401,18 +401,18 @@ note = "a prefix-cache hit equals a cold prefill token for token, engagement pro
 
 [[partial]]
 legacy = "yv.stage.speed"
-cells = ["speed_ttft", "speed_decode"]
-gap = "cold and warm TTFT at three sizes and decode tok/s are recorded with their noise and a contended job is INCONCLUSIVE; the interleaved base-versus-candidate verdict (max(2 %, noise)) is the baseline comparison of the trend milestone"
+cells = ["speed_ttft", "speed_decode", "ab_speed_ttft", "ab_speed_decode"]
+gap = "`ab` runs the base-versus-candidate verdict with yv's statistics (paired rounds, max(tol, noise), MAD confirmation rounds, 5 % noise bound, contended or paused rounds rerun); not ported: the follow-up turn TTFT and decode, joules per token, the per-cell engaged-spec-mode check, the reuse-base-speed cache, and the context x kind grid (three TTFT sizes and three decode prompts instead)"
 
 [[partial]]
 legacy = "yv.stage.identity"
-cells = ["identity_digest", "solo_equals_concurrent", "apc_hit_equals_cold"]
-gap = "greedy digests are compared with a recorded golden of the same checkpoint instead of a live base build; the old context x kind x spec-mode matrix, follow-up turns and the per-depth speculative check are not ported"
+cells = ["identity_digest", "solo_equals_concurrent", "apc_hit_equals_cold", "ab_identity"]
+gap = "`ab` compares base and cand greedy digests and prompt-token counts live and checks spec on == off with bit-equal logprobs and the engaged mode read from the engine log; not ported: the context x kind grid (eight prompts instead), follow-up turn cells, `--spec-modes`, the per-depth speculative check, and the --input-change-ok / --arith-change-ok / --spec-mode-change-ok / --followup-drift-ok allowances"
 
 [[partial]]
 legacy = "yv.stage.kld"
-cells = ["logprob_drift"]
-gap = "teacher-forced top-20 scores are compared with a recorded golden (mean KL, top-1 agreement); the three-arm capture (fp32 reference, base, candidate) over the 15-window corpus needs hook-based variant reloads"
+cells = ["logprob_drift", "ab_kld"]
+gap = "`ab` scores five windows on base and cand and reports KL(base || cand), top-1 agreement and the logprob difference; not ported: the fp32 reference arm (three-arm capture) over the 15-window corpus, which needs hook-based variant reloads"
 
 [[partial]]
 legacy = "yv.stage.kld_decode"
@@ -1264,3 +1264,325 @@ reason = "behaviour checks run per competitor engine by fullcmp; the Yunshu side
 [[later]]
 legacy = "fullcmp.B5"
 reason = "agent sessions (Claude Code through agentbench) need an agent-session executor (not built)"
+# yv stages and suites after the `ab` milestone (generated from scripts/verify/stages.py and suites.py; edited by hand afterwards).
+
+[[partial]]
+legacy = "yv.stage.round_profile"
+cells = ["ab_round_profile"]
+gap = "candidate-only diagnostic in two arm sessions (gaps, stages) with the same evidence rules; the m3 lane (`--device m3`) is not ported and the Metal trace interposer path is checked once on the 27B run recorded in AB_PARITY.md"
+
+[[later]]
+legacy = "yv.stage.round-golden"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.preflight"
+reason = "changed-file to related-test selection and the unit-test gate run on CPU / the helper Mac in the T0 tier; `ab` does not run it"
+
+[[later]]
+legacy = "yv.stage.console"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.deployment"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.deployment-idle"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.service_deploy"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.telemetry-tiny"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.telemetry"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.probe"
+reason = "engine round-counter comparison base vs cand needs the engagement counters milestone; `ab` refuses the stage"
+
+[[later]]
+legacy = "yv.stage.smoke"
+reason = "engaged-path proof (`--engaged` log / field / spec checks) needs the engagement counters milestone; `ab` refuses the stage"
+
+[[later]]
+legacy = "yv.stage.memory"
+reason = "base vs cand footprint comparison needs a paired memory_ladder run; memory_ladder itself measures one build"
+
+[[later]]
+legacy = "yv.stage.phaseb-identity"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.phaseb-speed"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.ttft_profile"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.ssd_ttft"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.ssd_ttft_profile"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.multimodal"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.modelprobe"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.lane_bandwidth"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.jump_forward"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.ngram"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.client_compat"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.respfeat"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.websearch"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.rerank"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.snapshot"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.embedding"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.priorart"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.evals"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.tavily"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.searchrank"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[later]]
+legacy = "yv.stage.qwen4_mtp"
+reason = "no `ab` stage yet: it becomes a cell run once per arm (the arm harness exists, see docs/research/verify2/AB_PARITY.md)"
+
+[[partial]]
+legacy = "yv.suite.round_profile"
+cells = ["ab_round_profile"]
+gap = "see yv.stage.round_profile"
+
+[[later]]
+legacy = "yv.suite.round-golden"
+reason = "composition of stages `ab` does not run yet: round-golden; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.phaseb2"
+reason = "composition of stages `ab` does not run yet: phaseb-identity, phaseb-speed; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.phaseb-pilot"
+reason = "composition of stages `ab` does not run yet: phaseb-identity; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.ttft_profile"
+reason = "composition of stages `ab` does not run yet: preflight, ttft_profile; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.snapshot"
+reason = "composition of stages `ab` does not run yet: snapshot; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.ssd"
+reason = "composition of stages `ab` does not run yet: preflight, ssd_ttft, ssd_ttft_profile; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.probe"
+reason = "composition of stages `ab` does not run yet: preflight, probe; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.qwen4_mtp"
+reason = "composition of stages `ab` does not run yet: preflight, qwen4_mtp; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.ngram"
+reason = "composition of stages `ab` does not run yet: preflight, ngram; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.ngram-plain"
+reason = "composition of stages `ab` does not run yet: preflight, ngram; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.ngram-mixed"
+reason = "composition of stages `ab` does not run yet: preflight, ngram; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.respfeat"
+reason = "composition of stages `ab` does not run yet: preflight, respfeat; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.priorart"
+reason = "composition of stages `ab` does not run yet: preflight, priorart; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.embedding"
+reason = "composition of stages `ab` does not run yet: preflight, embedding; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.evals"
+reason = "composition of stages `ab` does not run yet: preflight, evals; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.client_compat"
+reason = "composition of stages `ab` does not run yet: preflight, client_compat; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.client_compat_m5"
+reason = "composition of stages `ab` does not run yet: preflight, client_compat; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.multimodal"
+reason = "composition of stages `ab` does not run yet: preflight, multimodal; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.console"
+reason = "composition of stages `ab` does not run yet: console; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.console-identity"
+reason = "composition of stages `ab` does not run yet: none; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.telemetry"
+reason = "composition of stages `ab` does not run yet: telemetry; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.telemetry-tiny"
+reason = "composition of stages `ab` does not run yet: telemetry-tiny; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.telemetry-overhead"
+reason = "composition of stages `ab` does not run yet: preflight, telemetry-tiny, telemetry, smoke; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.rerank"
+reason = "composition of stages `ab` does not run yet: preflight, rerank; refused by `ab` until each is ported"
+
+[[partial]]
+legacy = "yv.suite.decode"
+cells = ["ab_identity", "apc_hit_equals_cold", "ab_speed_ttft", "ab_speed_decode"]
+gap = "same as quick without kld; yv's probe/smoke stages and the follow-up turn cells are not run"
+
+[[partial]]
+legacy = "yv.suite.zh"
+cells = ["ab_identity", "ab_speed_ttft", "ab_speed_decode"]
+gap = "identity and speed on one Simplified and one Traditional Chinese prompt instead of the zhcn/zhtw Wikipedia essays at three sizes"
+
+[[partial]]
+legacy = "yv.suite.prefill"
+cells = ["ab_identity", "apc_hit_equals_cold", "ab_kld", "ab_speed_ttft", "ab_speed_decode"]
+gap = "same as quick; yv's smoke stage and the 32K contexts of the speed grid are not run (use long-speed)"
+
+[[partial]]
+legacy = "yv.suite.scheduler"
+cells = ["ab_identity", "apc_hit_equals_cold", "ab_kld", "ab_speed_ttft", "ab_speed_decode"]
+gap = "same as quick; yv's smoke stage is not run"
+
+[[later]]
+legacy = "yv.suite.memory"
+reason = "composition of stages `ab` does not run yet: preflight, smoke, memory; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.full"
+reason = "composition of stages `ab` does not run yet: preflight, smoke, quality, memory; refused by `ab` until each is ported"
+
+[[partial]]
+legacy = "yv.suite.quick"
+cells = ["ab_identity", "apc_hit_equals_cold", "ab_kld", "ab_speed_ttft", "ab_speed_decode"]
+gap = "`yunshu-verify ab --suite quick` runs identity (base vs cand digests, spec on == off), apc, kld (base vs cand) and speed (paired rounds, confirmation); yv also ran preflight, probe and smoke, and its identity/speed cells covered a context x kind grid with follow-up turns that the new cells do not"
+
+[[later]]
+legacy = "yv.suite.long"
+reason = "composition of stages `ab` does not run yet: preflight, memory, longqa, conc; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.followup"
+reason = "composition of stages `ab` does not run yet: preflight; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.followup_mid"
+reason = "composition of stages `ab` does not run yet: preflight; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.longtrend"
+reason = "composition of stages `ab` does not run yet: preflight, memory, longqa; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.tiny"
+reason = "composition of stages `ab` does not run yet: preflight, smoke, memory, round-golden; refused by `ab` until each is ported"
+
+[[partial]]
+legacy = "yv.suite.long-speed"
+cells = ["ab_speed_ttft_long", "ab_speed_decode_long"]
+gap = "cold and warm TTFT at 32K and 128K and a 2048-token decode at both, paired rounds; the follow-up turn (turn2) cells and the per-kind grid are not ported"
+
+[[later]]
+legacy = "yv.suite.long-gate"
+reason = "composition of stages `ab` does not run yet: preflight, conc; refused by `ab` until each is ported"
+
+[[partial]]
+legacy = "yv.suite.kld"
+cells = ["ab_kld"]
+gap = "base vs cand scores of five windows; yv's three-arm capture against an fp32 reference over the 15-window corpus is not ported"
+
+[[later]]
+legacy = "yv.suite.kld-decode"
+reason = "composition of stages `ab` does not run yet: kld_decode; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.quality-think"
+reason = "composition of stages `ab` does not run yet: quality; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.phaseb-8k-ident"
+reason = "composition of stages `ab` does not run yet: phaseb-identity; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.phaseb-8k-burst2"
+reason = "composition of stages `ab` does not run yet: phaseb-speed; refused by `ab` until each is ported"
+
+[[later]]
+legacy = "yv.suite.phaseb2-ident"
+reason = "composition of stages `ab` does not run yet: phaseb-identity; refused by `ab` until each is ported"

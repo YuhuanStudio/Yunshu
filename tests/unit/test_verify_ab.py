@@ -1,0 +1,697 @@
+"""`yunshu-verify ab` with a fake queue: the statistics, the capture comparison, the retry and the fail-closed paths.
+
+Each test plays the worker through a scripted ``FakeGq`` (it writes the events the arm sessions would), so no model or GPU is
+involved. Negative controls: a noisy pair is INCONCLUSIVE, a real regression FAILs, a digest mismatch FAILs, a contended round is
+rerun (and rejected for good when it stays contended), a missing capture is INFRA, and an unported stage is refused.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+
+from yunshu_verify import ab, abrun  # noqa: E402
+
+MODEL = "qwen3.5-9b-mlx-4bit"
+
+
+# -- statistics -------------------------------------------------------------------------------------------------------------
+def test_compare_metric_regression_improvement_neutral():
+    reg = ab.compare_metric(
+        "decode_tps", [80, 80.4, 79.8], [72, 72.5, 71.9], higher=True, time_metric=False
+    )
+    assert reg["verdict"] == "regression" and reg["delta_pct"] < -8
+    imp = ab.compare_metric(
+        "decode_tps", [80, 80.4, 79.8], [86, 86.2, 85.9], higher=True, time_metric=False
+    )
+    assert imp["verdict"] == "improvement"
+    neu = ab.compare_metric(
+        "decode_tps",
+        [80, 80.4, 79.8],
+        [80.6, 80.1, 80.2],
+        higher=True,
+        time_metric=False,
+    )
+    assert neu["verdict"] == "neutral"
+
+
+def test_time_metric_under_5ms_is_jitter_not_regression():
+    r = ab.compare_metric(
+        "ttft_warm_s",
+        [0.008, 0.008, 0.008],
+        [0.011, 0.011, 0.011],
+        higher=False,
+        time_metric=True,
+    )
+    assert r["verdict"] == "neutral"  # +37 % of 8 ms is timer jitter
+
+
+def test_one_stalled_round_does_not_make_a_regression():
+    # two rounds equal, one stalled: the "all but one round agree" rule needs n-1 = 2 rounds worse
+    r = ab.compare_metric(
+        "decode_tps", [80, 80, 80], [80, 80, 60], higher=True, time_metric=False
+    )
+    assert r["verdict"] != "regression"
+
+
+def test_noisy_cells_flags_noise_above_the_bound():
+    series = {
+        "decode_tps": {"unit": "tok/s", "base": [80, 80, 80], "cand": [88, 72, 80]}
+    }
+    sp = ab.speed_compare(series)
+    assert ab.noisy_cells(sp["cells"], series)  # +-10 % noise > 5 %
+
+
+def test_missing_round_is_reported_missing():
+    sp = ab.speed_compare({"x": {"unit": "s", "base": [1.0, 1.0], "cand": []}})
+    assert sp["missing"] and not sp["ok"]
+
+
+def test_digest_comparison_names_the_first_difference_and_prompt_token_change():
+    a = {
+        "p": {
+            "digest": "d1",
+            "n": 3,
+            "prompt_tokens": 10,
+            "tokens": ["a", "b", "c"],
+            "logprobs": [-1.0, -2.0, -3.0],
+        }
+    }
+    same = {"p": dict(a["p"])}
+    assert ab.compare_digests(a, same, strict=True)["ok"]
+    diff = {"p": {**a["p"], "digest": "d2", "tokens": ["a", "X", "c"]}}
+    bad = ab.compare_digests(a, diff, strict=False)
+    assert not bad["ok"] and "position 1" in bad["mismatches"][0]
+    retok = {"p": {**a["p"], "prompt_tokens": 11}}
+    assert (
+        "prompt tokens differ"
+        in ab.compare_digests(a, retok, strict=False)["mismatches"][0]
+    )
+    drift = {"p": {**a["p"], "logprobs": [-1.0, -2.0, -3.1]}}
+    assert ab.compare_digests(a, drift, strict=False)[
+        "ok"
+    ]  # cross-version drift on equal tokens is information
+    assert not ab.compare_digests(a, drift, strict=True)[
+        "ok"
+    ]  # spec on vs off must be bit-equal
+    assert not ab.compare_digests({}, {}, strict=False)[
+        "ok"
+    ]  # nothing compared is not a pass
+
+
+def test_engaged_spec_mode_reads_the_last_runner_line():
+    log = "VLM batch runner: x draft=off\nVLM batch runner: y draft=mtp depth=2\n"
+    assert ab.engaged_spec_mode(log) == "mtp"
+    assert ab.engaged_spec_mode("nothing") is None
+
+
+def test_suites_refuse_unported_stages():
+    assert ab.parse_suite("quick")[1] == ["identity", "apc", "kld", "speed"]
+    assert ab.parse_suite("identity,speed")[1] == ["identity", "speed"]
+    assert ab.parse_suite("long-speed")[1] == ["speed_long"]
+    with pytest.raises(ValueError, match="not ported"):
+        ab.parse_suite("probe")
+    with pytest.raises(ValueError):
+        ab.parse_suite("nonsense")
+
+
+def test_overall_exit_codes():
+    p = {"name": "speed", "status": "PASS", "reasons": []}
+    assert ab.overall([p], ["speed"]) == ("PASS", 0)
+    assert ab.overall([{**p, "status": "FAIL"}], ["speed"]) == ("FAIL", 1)
+    assert ab.overall([{**p, "status": "INCONCLUSIVE"}], ["speed"]) == (
+        "INCONCLUSIVE",
+        3,
+    )
+    assert ab.overall([{**p, "status": "INFRA"}], ["speed"]) == ("INFRA_ERROR", 2)
+    assert ab.overall([], ["speed"]) == ("INCOMPLETE", 2)  # nothing ran is never a pass
+    assert ab.overall([p], ["speed"], "boom") == ("INFRA_ERROR", 2)
+
+
+def test_arm_plan_alternates_order_and_keeps_captures_in_round_zero():
+    r0 = abrun.arm_plan(["identity", "apc", "kld", "speed"], 0, spec_off=True)
+    assert [a["name"] for a in r0] == ["base", "cand", "candoff"]
+    cand = next(a for a in r0 if a["name"] == "cand")
+    assert cand["cells"] == [
+        "ab_identity",
+        "apc_hit_equals_cold",
+        "ab_kld",
+        "ab_speed_ttft",
+        "ab_speed_decode",
+    ]
+    assert next(a for a in r0 if a["name"] == "candoff")["only_if_cand_spec_on"]
+    r1 = abrun.arm_plan(["identity", "apc", "kld", "speed"], 1, spec_off=True)
+    assert [a["name"] for a in r1] == ["cand", "base"]
+    assert all(c.startswith("ab_speed") for a in r1 for c in a["cells"])
+
+
+# -- the run with a scripted queue ------------------------------------------------------------------------------------------
+class FakeGq:
+    """submit() plays the job: the events (and capture files) the arm sessions of that round would have written."""
+
+    def __init__(self, script, *, contended=(), paused=(), incomplete=()):
+        self.script, self.contended, self.paused, self.incomplete = (
+            script,
+            set(contended),
+            set(paused),
+            set(incomplete),
+        )
+        self.submits: list[dict] = []
+        self.flags: dict[str, tuple[bool, bool]] = {}
+
+    def submit(self, label, argv, **kw):
+        spec = json.loads(Path(argv[argv.index("--spec") + 1]).read_text())
+        n = len(self.submits)
+        self.submits.append({"label": label, "spec": spec, "kw": kw})
+        jid = f"job{n}"
+        self.flags[jid] = (n in self.contended, n in self.paused)
+        ev = Path(kw["out"])
+        rows = []
+        cap = Path(spec["capture_dir"])
+        cap.mkdir(parents=True, exist_ok=True)
+        rnd = spec["round"]
+        for arm in spec["arms"]:
+            name = arm["name"]
+            mode = self.script.get("mode", {}).get(
+                name, "mtp" if name != "candoff" else "off"
+            )
+            tag = {"arm": name, "round": rnd}
+            variant = f"{name}.r{rnd}"
+            for cid in arm["cells"]:
+                status, reasons = self.script.get("status", {}).get(
+                    (name, cid), ("PASS", [])
+                )
+                rows.append(
+                    {
+                        "t": "cell",
+                        "run_id": spec["run_id"],
+                        "cell_id": cid,
+                        "session_id": "s",
+                        "model": spec["model"],
+                        "variant": variant,
+                        "status": status,
+                        "wall_s": 1.0,
+                        "probes_json": {},
+                        "reasons": reasons,
+                        **tag,
+                    }
+                )
+                if cid in ("ab_identity", "ab_kld"):
+                    (cap / f"{name}.{cid}.json").write_text(
+                        json.dumps(self.script["capture"](name, cid))
+                    )
+                for m in self.script.get("metrics", lambda *a: [])(name, cid, rnd, n):
+                    rows.append(
+                        {
+                            "t": "metric",
+                            "run_id": spec["run_id"],
+                            "cell_id": cid,
+                            "kind": "timing",
+                            **m,
+                            **tag,
+                        }
+                    )
+            rows.append({"t": "arm", "engaged_spec_mode": mode, **tag})
+        if n not in self.incomplete:
+            rows.append({"t": "complete", "complete": True, "run_id": spec["run_id"]})
+        with ev.open("a") as f:
+            for r in rows:
+                f.write(json.dumps(r) + "\n")
+        return jid
+
+    def wait(self, jid):
+        cont, paused = self.flags[jid]
+        d = {
+            "id": jid,
+            "state": "done",
+            "rc": 0,
+            "started": 1000.0,
+            "ended": 1060.0,
+            "pauses": [[1010.0, 1020.0]] if paused else [],
+            "contended": cont,
+        }
+        return SimpleNamespace(id=jid, d=d, state="done", rc=0, contended=cont)
+
+    def log_tail(self, jid, n=6):
+        return "(log)"
+
+    def reprioritize(self, jid, p):
+        return True
+
+
+def digest_capture(drift=False, off=False):
+    def cap(name, cid):
+        if cid == "ab_kld":
+            return {
+                "w": [
+                    {
+                        "token_id": 1,
+                        "logprob": -0.5,
+                        "top_logprobs": [
+                            {"token_id": 1, "logprob": -0.5},
+                            {"token_id": 2, "logprob": -1.5},
+                        ],
+                    }
+                ]
+                * 5
+            }
+        tok = ["a", "b", "c"]
+        if name == "cand" and drift:
+            tok = ["a", "X", "c"]
+        return {
+            "p": {
+                "digest": "".join(tok),
+                "n": 3,
+                "prompt_tokens": 10,
+                "tokens": tok,
+                "logprobs": [-1.0, -2.0, -3.0],
+            }
+        }
+
+    return cap
+
+
+def metrics(base_decode=80.0, cand_decode=80.0, jitter=(0.0, 0.0, 0.0), ttft=1.0):
+    def m(name, cid, rnd, n):
+        if cid == "ab_speed_decode":
+            v = (base_decode if name == "base" else cand_decode) * (
+                1 + jitter[rnd % 3] * (1 if name == "cand" else 0)
+            )
+            return [
+                {
+                    "name": "decode_tps_prose",
+                    "value": v,
+                    "unit": "tok/s",
+                    "n": 2,
+                    "noise": 0.0,
+                }
+            ]
+        if cid == "ab_speed_ttft":
+            return [
+                {
+                    "name": "ttft_cold_s",
+                    "value": ttft,
+                    "unit": "s",
+                    "n": 2,
+                    "noise": 0.0,
+                    "ctx": 1000 + (n % 3), "size": 70,
+                }
+            ]
+        return []
+
+    return m
+
+
+@pytest.fixture
+def repo(tmp_path):
+    r = tmp_path / "repo"
+    r.mkdir()
+
+    def run(*a):
+        return subprocess.run(["git", *a], cwd=r, check=True, capture_output=True, text=True)
+
+    run("init", "-q")
+    run("config", "user.email", "t@t")
+    run("config", "user.name", "t")
+    (r / "f").write_text("1")
+    run("add", "f")
+    run("commit", "-qm", "one")
+    (r / "f").write_text("2")
+    run("commit", "-qam", "two")
+    return r
+
+
+def args(tmp_path, repo, **kw):
+    d = dict(
+        base="HEAD",
+        cand=str(repo),
+        model=MODEL,
+        suite="quick",
+        quick=False,
+        label="t",
+        env=[],
+        cand_env=[],
+        base_env=[],
+        reps=3,
+        speed_tol=None,
+        ctx=None,
+        no_spec_off=False,
+        base_not_ancestor_ok=True,
+        priority=3,
+        budget_min=None,
+        detach=False,
+        models_dir=None,
+        results=str(tmp_path / "res"),
+        no_snapshot=True,
+    )
+    d.update(kw)
+    return SimpleNamespace(**d)
+
+
+def run_ab(tmp_path, repo, monkeypatch, script, gq_kw=None, **kw):
+    r = repo
+    a = args(
+        tmp_path, repo, base=str(r), **kw
+    )  # both arms the same checkout: the fake decides what each arm "measured"
+    monkeypatch.setattr(abrun, "resolve_model_dir", lambda entry, dirs: tmp_path)
+    gq = FakeGq(script, **(gq_kw or {}))
+    rn = abrun.Runner(a, gq=gq, log=lambda m: None, results=Path(a.results))
+    code = rn.run()
+    v = json.loads((rn.dir / "verdict.json").read_text())
+    return code, v, gq, rn
+
+
+def stage(v, name):
+    return next(s for s in v["stages"] if s["name"] == name)
+
+
+BASE_SCRIPT = {"capture": digest_capture()}
+
+
+def test_clean_pair_passes_and_lands_in_the_store(tmp_path, repo, monkeypatch):
+    code, v, gq, rn = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "metrics": metrics(80, 80.5, (0.01, -0.01, 0.0))},
+    )
+    assert code == 0 and v["overall"] == "PASS", v
+    assert [s["status"] for s in v["stages"]] == ["PASS"] * 4
+    assert len(gq.submits) == 3  # three rounds, one job each (not one per cell)
+    assert [a["name"] for a in gq.submits[1]["spec"]["arms"]] == [
+        "cand",
+        "base",
+    ]  # the order alternates
+    import sqlite3
+
+    db = sqlite3.connect(tmp_path / "res" / "index.sqlite")
+    run = db.execute(
+        "select tier, verdict, commit_sha from runs where run_id=?", (rn.run_id,)
+    ).fetchall()
+    assert {r[0] for r in run} == {"ab"} and "PASS" in {r[1] for r in run}
+    variants = {
+        r[0]
+        for r in db.execute("select variant from cells where run_id=?", (rn.run_id,))
+    }
+    assert {"base.r0", "cand.r0", "cand.r2", "base-vs-cand"} <= variants
+    assert (
+        db.execute(
+            "select count(*) from metrics where run_id=? and name like 'decode_tps_prose.%'",
+            (rn.run_id,),
+        ).fetchone()[0]
+        >= 6
+    )
+    assert (rn.dir / "verdict.md").read_text().count("PERF_TREND block") == 1
+
+
+def test_real_regression_fails_after_confirmation_rounds(tmp_path, repo, monkeypatch):
+    code, v, gq, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "metrics": metrics(80, 70, (0.003, -0.002, 0.001))},
+    )
+    sp = stage(v, "speed")
+    assert code == 1 and sp["status"] == "FAIL", sp
+    assert sp["numbers"]["confirmation"]["confirmed_verdict"] == "regression"
+    assert len(gq.submits) == 3 + ab.CONFIRM_ROUNDS
+    assert all(
+        c.startswith("ab_speed_decode")
+        for a in gq.submits[-1]["spec"]["arms"]
+        for c in a["cells"]
+    )  # only the regressing cell reruns
+
+
+def test_stalled_round_regression_is_cleared_by_confirmation(
+    tmp_path, repo, monkeypatch
+):
+    # rounds 0-2: cand looks 9 % slower in two of three rounds; the two extra rounds are clean -> neutral by the robust statistic
+    def m(name, cid, rnd, n):
+        if cid != "ab_speed_decode":
+            return metrics()(name, cid, rnd, n)
+        v = 80.0 if name == "base" else (72.0 if rnd in (0, 1) else 80.2)
+        return [
+            {
+                "name": "decode_tps_prose",
+                "value": v,
+                "unit": "tok/s",
+                "n": 2,
+                "noise": 0.0,
+            }
+        ]
+
+    code, v, gq, _ = run_ab(tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "metrics": m})
+    sp = stage(v, "speed")
+    assert (
+        sp["numbers"].get("confirmation", {}).get("confirmed_verdict") == "neutral"
+    ), sp
+    assert sp["status"] in ("PASS", "INCONCLUSIVE")  # never FAIL on a stalled round
+
+
+def test_noisy_pair_is_inconclusive_not_pass(tmp_path, repo, monkeypatch):
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "metrics": metrics(80, 80, (0.12, -0.12, 0.0))},
+    )
+    assert code == 3 and v["overall"] == "INCONCLUSIVE", v
+    assert "noise" in stage(v, "speed")["reasons"][0]
+
+
+def test_identity_mismatch_fails(tmp_path, repo, monkeypatch):
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {"capture": digest_capture(drift=True), "metrics": metrics()},
+    )
+    assert code == 1 and stage(v, "identity")["status"] == "FAIL"
+    assert "tokens differ at position 1" in stage(v, "identity")["reasons"][0]
+
+
+def test_spec_on_off_mismatch_fails_and_off_arm_must_engage_off(
+    tmp_path, repo, monkeypatch
+):
+    def cap(name, cid):
+        out = digest_capture()(name, cid)
+        if name == "candoff" and cid == "ab_identity":
+            out["p"]["logprobs"] = [-1.0, -2.0, -3.0000001]
+        return out
+
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {"capture": cap, "metrics": metrics()},
+        suite="identity",
+    )
+    assert (
+        stage(v, "identity")["status"] == "FAIL"
+        and "spec on != spec off" in stage(v, "identity")["reasons"][0]
+    )
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "mode": {"candoff": "mtp"}},
+        suite="identity",
+        label="t2",
+    )
+    assert "expected 'off'" in " ".join(stage(v, "identity")["reasons"])
+
+
+def test_spec_off_arm_is_skipped_when_the_candidate_never_drafts(
+    tmp_path, repo, monkeypatch
+):
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "mode": {"base": "off", "cand": "off"}},
+        suite="identity",
+    )
+    assert code == 0 and "not applicable" in str(
+        stage(v, "identity")["numbers"]["spec_on_vs_off"]
+    )
+
+
+def test_a_mode_change_between_arms_is_refused(tmp_path, repo, monkeypatch):
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "mode": {"base": "off", "cand": "mtp"}},
+        suite="identity",
+    )
+    assert code == 1 and "speculative mode" in stage(v, "identity")["reasons"][0]
+
+
+def test_missing_capture_is_infra_never_pass(tmp_path, repo, monkeypatch):
+    script = {
+        **BASE_SCRIPT,
+        "status": {
+            ("cand", "ab_identity"): ("NOT_RUN", ["arm session did not run: boom"])
+        },
+    }
+    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, script, suite="identity")
+    assert code == 2 and v["overall"] == "INFRA_ERROR", v
+
+
+def test_cell_failure_in_an_arm_fails_the_stage(tmp_path, repo, monkeypatch):
+    script = {
+        **BASE_SCRIPT,
+        "status": {
+            ("cand", "apc_hit_equals_cold"): ("FAIL", ["repeat: tokens differ"])
+        },
+        "metrics": metrics(),
+    }
+    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, script)
+    assert (
+        code == 1
+        and stage(v, "apc")["status"] == "FAIL"
+        and "tokens differ" in stage(v, "apc")["reasons"][0]
+    )
+
+
+def test_contended_round_is_rerun_and_only_its_timing_cells(
+    tmp_path, repo, monkeypatch
+):
+    code, v, gq, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "metrics": metrics(80, 80.4, (0.01, -0.01, 0.0))},
+        {"contended": {0}},
+    )
+    assert code == 0, v
+    assert (
+        len(gq.submits) == 4
+    )  # round 0 attempt 1 (contended), its rerun, rounds 1 and 2
+    rerun = gq.submits[1]["spec"]
+    assert all(
+        c.startswith("ab_speed") for a in rerun["arms"] for c in a["cells"]
+    ) and "candoff" not in [a["name"] for a in rerun["arms"]]
+    assert gq.submits[1]["kw"]["quiet"] is True
+
+
+def test_paused_round_counts_as_untrusted_too(tmp_path, repo, monkeypatch):
+    code, v, gq, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "metrics": metrics(80, 80.4, (0.01, -0.01, 0.0))},
+        {"paused": {1}},
+    )
+    assert code == 0 and len(gq.submits) == 4
+
+
+def test_round_contended_on_every_attempt_is_inconclusive(tmp_path, repo, monkeypatch):
+    code, v, gq, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "metrics": metrics()},
+        {"contended": set(range(0, 12))},
+    )
+    assert (
+        code == 3
+        and v["overall"] == "INCONCLUSIVE"
+        and "timing not trusted" in " ".join(stage(v, "speed")["reasons"])
+    )
+    assert (
+        stage(v, "identity")["status"] == "PASS"
+    )  # a deterministic capture survives a contended job
+
+
+def test_incomplete_job_is_rerun_whole_then_infra(tmp_path, repo, monkeypatch):
+    code, v, gq, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "metrics": metrics()},
+        {"incomplete": set(range(0, 20))},
+    )
+    assert (
+        code in (2, 3)
+        and v["overall"] in ("INFRA_ERROR", "INCOMPLETE", "INCONCLUSIVE")
+        and v["overall"] != "PASS"
+    ), v
+
+
+def test_resume_reuses_finished_rounds_and_a_changed_parameter_is_refused(
+    tmp_path, repo, monkeypatch, capsys
+):
+    script = {**BASE_SCRIPT, "metrics": metrics(80, 80.4, (0.01, -0.01, 0.0))}
+    code, v, gq, rn = run_ab(tmp_path, repo, monkeypatch, script)
+    assert code == 0 and len(gq.submits) == 3
+    code2, v2, gq2, _ = run_ab(tmp_path, repo, monkeypatch, script)
+    assert (
+        code2 == 0 and len(gq2.submits) == 0
+    )  # same command: every round is reused from the state
+    a = args(tmp_path, repo, base=str(repo), reps=4)
+    assert (
+        abrun.Runner(
+            a, gq=FakeGq(script), log=lambda m: None, results=Path(a.results)
+        ).run()
+        == 2
+    )
+    assert "other parameters" in capsys.readouterr().out
+
+
+def test_budget_exhausted_is_inconclusive(tmp_path, repo, monkeypatch):
+    code, v, gq, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "metrics": metrics()},
+        budget_min=0.5,
+    )
+    assert (
+        code == 3 and len(gq.submits) < 3 + ab.CONFIRM_ROUNDS
+    )  # 60 s per fake job: the budget stops the queue
+
+
+def test_unported_stage_exits_2(tmp_path, repo, monkeypatch, capsys):
+    a = args(tmp_path, repo, base=str(repo), suite="smoke")
+    assert (
+        abrun.Runner(
+            a, gq=FakeGq({}), log=lambda m: None, results=Path(a.results)
+        ).run()
+        == 2
+    )
+    assert "not ported" in capsys.readouterr().out
+
+
+def test_kld_bounds_fail_a_shifted_distribution(tmp_path, repo, monkeypatch):
+    def cap(name, cid):
+        if cid == "ab_kld" and name == "cand":
+            tl = [{"token_id": 1, "logprob": -2.5}, {"token_id": 2, "logprob": -0.1}]
+            return {"w": [{"token_id": 2, "logprob": -0.1, "top_logprobs": tl}] * 5}
+        return digest_capture()(name, cid)
+
+    code, v, _, _ = run_ab(
+        tmp_path, repo, monkeypatch, {"capture": cap, "metrics": metrics()}, suite="kld"
+    )
+    assert code == 1 and stage(v, "kld")["status"] == "FAIL"
+
+
+def test_ab_cells_are_not_picked_up_by_a_plain_run():
+    from yunshu_verify import runner
+    from yunshu_verify.coverage import load_specs
+
+    plain = runner.select(load_specs(), target="server", traits=frozenset({"chat"}))
+    assert not [c for c in plain.run if c.id.startswith("ab_")]
+    assert {
+        c.id
+        for c in runner.select(
+            load_specs(), target="server", traits=frozenset({"chat"}), tier="ab"
+        ).run
+    } >= {"ab_identity", "ab_speed_decode"}

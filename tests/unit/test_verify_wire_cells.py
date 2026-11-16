@@ -49,6 +49,8 @@ MODEL_ONLY = {
     "sdk_anthropic_wire",
     "sdk_anthropic_file_document",
 }
+# the A/B cells run once per arm inside `yunshu-verify ab` (tests/unit/test_verify_ab.py); a model's timing and scores are not a scripted engine's
+MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.tiers == ("ab",)}
 # the matrix rows speak raw HTTP to a real port (their own client), which a TestClient does not have
 MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.kind == "capmatrix"}
 # non-chat engines, token-accounting contracts and the memory ledger (real Metal counters) need the real model behind them (tests/unit/test_verify_modality.py has stand-ins)

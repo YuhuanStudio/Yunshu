@@ -14,7 +14,9 @@ rate) bound them; a build that is bit-identical scores exactly 0 and 1.
 
 The golden lives in ``$YUNSHU_VERIFY_GOLDEN`` (default ``<result store>/golden``) as ``<model id>/<cell id>.json`` with the
 hash of the prompt set it was recorded for. ``--record-golden`` records one where none exists (an existing
-golden is never overwritten; delete it to re-record), and the recording run is INCONCLUSIVE.
+golden is never overwritten; delete it to re-record), and the recording run is INCONCLUSIVE. In an A/B arm session
+(``ctx.notes["ab_sink"]``) the capture goes to the sink instead and the arms are compared by ``yunshu-verify ab``,
+with this module's ``_compare_*`` functions.
 
     [cell.identity_digest]
     kind = "golden"
@@ -173,6 +175,7 @@ def _capture(cell: Cell, ctx: Ctx) -> dict:
             out[it["name"]] = {
                 "digest": digest(g.tokens),
                 "n": len(g.tokens),
+                "prompt_tokens": int(g.usage.get("prompt_tokens") or 0),
                 "tokens": g.tokens,
                 "logprobs": g.logprobs,
             }
@@ -239,6 +242,10 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     model = (ctx.model or {}).get("id", ctx.vars["model"])
     path = golden_dir() / model / f"{cell.id}.json"
     now = _capture(cell, ctx)
+    sink = ctx.notes.get("ab_sink")
+    if sink:  # an A/B arm session: the capture is the arm's evidence, `yunshu-verify ab` compares the arms
+        sink(cell.id, now)
+        return Outcome(evidence={"captured": len(now), "spec_hash": spec_hash(cell)})
     h = spec_hash(cell)
     if not path.exists():
         if RECORD:

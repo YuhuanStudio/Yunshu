@@ -38,6 +38,8 @@ scripts/dev/yunshu-verify run --model qwen2.5-3b-instruct-4bit --device m3   # o
 scripts/dev/yunshu-verify run --model gemma-4-e2b-it-4bit --no-lock   # skip the helper's job lock (see Sessions)
 scripts/dev/yunshu-verify gpu --model ID [--tier merge] [--timing]   # one model = one gpuq job; waits and stores the results
 scripts/dev/yunshu-verify session --model ID --run-id RID   # what m3run and the gpuq job invoke (--events FILE, --skip-done to resume)
+scripts/dev/yunshu-verify ab --base REF --cand REF --model ID --suite quick   # candidate against base (see A/B runs)
+scripts/dev/yunshu-verify ab-status RUN / ab-wait RUN / ab-reprioritize RUN P   # follow, wait (exit code = the verdict's) or re-queue an A/B run
 scripts/dev/yunshu-verify runs                     # recent runs and verdicts
 scripts/dev/yunshu-verify reindex                  # rebuild the sqlite index from the event files
 ```
@@ -165,6 +167,38 @@ Cells read the served model's card and judge by it, so one cell serves every cat
 (`requires`, or `trait` on a probe or case) is N/A or skipped with the trait named; `!trait` requires its absence (a chat model must refuse speech). `parity.toml` is the migration table of the
 old route checks and the family check: `map` rows count as migrated (all assertions are in the named cells), `partial` rows
 list the gap, `later` rows say what they wait for.
+
+## A/B runs
+
+`yunshu-verify ab --base REF --cand REF --model ID --suite SUITE --label NAME [--priority P] [--detach]` is the merge-decision
+tool: it measures a candidate commit against a base commit on one model and ends in one verdict (`PASS` exit 0, `FAIL` 1, `INFRA_ERROR`
+2, `INCONCLUSIVE` 3). A ref gets a pinned worktree under `/Volumes/P5Plus/yunshu-build/verify/trees`, a directory is used as it is
+(its uncommitted changes are hashed into the arm's key); the base must be an ancestor of the candidate (`--base-not-ancestor-ok`).
+`--model` is a catalog id or a checkpoint directory; `--env`, `--cand-env` and `--base-env` set restart-class settings and are parsed by
+each arm's own settings registry on the CPU first.
+
+* **Rounds.** One gpuq job is one round: the arms' servers load one after the other inside it (base, candidate, then the candidate
+  with `YUNSHU_VLM_DRAFT=off` while its speculation is engaged), the order alternating every round. The harness is a frozen copy of
+  this checkout's HEAD; only the server's tree differs per arm. Greedy digests and scores are deterministic and are taken in round 0;
+  every round measures the speed cells (`--reps` rounds, default 3).
+* **Suites** (`yunshu-verify ab --help`): `quick` (identity, apc, kld, speed), `decode`, `prefill`, `scheduler`, `zh`, `kld`, `long-speed`
+  (32K and 128K cold/warm TTFT and a 2048-token decode), `round_profile` (candidate only: the round driver's GPU-gap and stage profile);
+  or a comma list of stages (`identity,speed`). A yv stage that is not ported (`probe`, `smoke`, `quality`, `longqa`, `conc`, `memory`, ...)
+  is refused with exit 2, never skipped; the verdict names the yv stages a suite no longer runs.
+* **Identity.** Base and candidate greedy digests and prompt-token counts must be equal over eight prompts (English, code, two Chinese
+  scripts, 1K/2K/8K of reference notes); a logprob difference on equal tokens is cross-version drift and only reported. Spec on == off
+  must be bit-equal and the engine's own log must say `draft=off` for the off arm; a base and a candidate that engage different modes fail.
+* **Speed.** TTFT cold/warm at three sizes and decode tokens/s on three prompts, judged on the paired per-round deltas: a regression is
+  worse than `max(2 %, noise)` (`--speed-tol`) with all but one round agreeing (and 5 ms for a time), regressions are confirmed with two
+  more rounds and robust statistics (median of deltas, 1.4826 x MAD), and a metric whose noise is above 5 % makes the stage `INCONCLUSIVE`.
+  A round whose job was CPU-contended or paused is rerun (timing cells only, twice); still rejected, the stage is `INCONCLUSIVE`.
+* **State and results.** `<store>/ab/<label>-<candidate key>/` holds `state.json`, the event files, `verdict.json` and `verdict.md` (a Chinese
+  summary and an English PERF_TREND block). Rerunning the same command re-attaches to a live job and reuses finished rounds; other
+  parameters under the same label are refused. The result store gets a run of tier `ab` (arm cells as variants `<arm>.r<round>`, the
+  comparisons as cells `ab:<stage>`, GPU seconds and loads as `ab:budget`), so the console's Verification tab lists A/B runs.
+* **Not ported from `yv ab`.** The context x kind grid and follow-up turns, the fp32-reference KLD arm, `--spec-modes` and the
+  `--*-change-ok` allowances, arm-specific virtual environments, `--observe`, base caches (`--reuse-base-speed`) and the m3 lane of
+  `round_profile`. `docs/research/verify2/AB_PARITY.md` lists every yv mechanism and where it went.
 
 ## Cold references and speed cells
 

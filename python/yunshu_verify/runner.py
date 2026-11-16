@@ -44,6 +44,8 @@ def select(
     for c in cells:
         if target not in c.target or (tier and tier not in c.tiers):
             continue
+        if tier is None and c.tiers == ("ab",):
+            continue  # an A/B-only cell needs the arm harness (`yunshu-verify ab`); a plain run must not pick it up
         if only and not any(fnmatch.fnmatchcase(c.id, g) for g in only):
             continue
         # `!speech` = the model must not have that trait (a chat model refuses audio, a speech model serves it)
@@ -100,11 +102,11 @@ def run_cell(cell: Cell, ctx: Ctx) -> tuple[Outcome, float]:
 
 
 def cell_events(
-    run_id: str, session_id: str, model: str, cell: Cell, out: Outcome, wall: float
+    run_id: str, session_id: str, model: str, cell: Cell, out: Outcome, wall: float, variant: str = "default"
 ) -> list[dict]:
     ev = [
         {
-            "t": "cell", "run_id": run_id, "cell_id": cell.id, "session_id": session_id, "model": model, "variant": "default",
+            "t": "cell", "run_id": run_id, "cell_id": cell.id, "session_id": session_id, "model": model, "variant": variant,
             "status": out.status, "wall_s": round(wall, 3), "probes_json": out.evidence, "reasons": out.reasons,
         }
     ]  # fmt: skip
@@ -115,19 +117,19 @@ def cell_events(
 
 
 def execute(
-    plan: Plan, ctx: Ctx, emit: Emit, *, run_id: str, session_id: str, model: str
+    plan: Plan, ctx: Ctx, emit: Emit, *, run_id: str, session_id: str, model: str, variant: str = "default"
 ) -> list[str]:
     """Run every planned cell in order and emit its events; returns the statuses (N/A cells included)."""
     statuses = []
     for cell, trait in plan.na:
         for e in cell_events(
-            run_id, session_id, model, cell, Outcome("N/A", [trait]), 0.0
+            run_id, session_id, model, cell, Outcome("N/A", [trait]), 0.0, variant
         ):
             emit(e)
         statuses.append("N/A")
     for cell in plan.run:
         out, wall = run_cell(cell, ctx)
-        for e in cell_events(run_id, session_id, model, cell, out, wall):
+        for e in cell_events(run_id, session_id, model, cell, out, wall, variant):
             emit(e)
         statuses.append(out.status)
     return statuses
