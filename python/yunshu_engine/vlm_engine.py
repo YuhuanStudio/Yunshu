@@ -2465,9 +2465,16 @@ class VLMEngine:
             weights_bytes_on_disk,
         )
 
+        import mlx.core as mx
+
         total = self._memory_total_bytes()
         reserve = settings.get("YUNSHU_MEMORY_RESERVE_GB")
         reserve_bytes = int(float(reserve) * GIB) if reserve is not None else default_reserve_bytes(total)
+        # weights, KV and workspace all live in the GPU working set (past it the OS swaps or Metal fails), which is
+        # smaller than the machine's memory
+        working_set = int(mx.device_info().get("max_recommended_working_set_size") or 0)
+        if working_set:
+            total = min(total, working_set)
         context = int(settings.get("YUNSHU_ESTREAM_CONTEXT_TOKENS")) or MIN_CONTEXT_TOKENS
         weights = weights_bytes_on_disk(model_path)
         config = getattr(self, "_config", {}) or {}
