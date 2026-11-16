@@ -4758,10 +4758,10 @@ tests = ["tests/unit/test_expert_stream.py::test_estream_setting_is_automatic_by
 [[exclude]]
 id = "setting:YUNSHU_ESTREAM_CONTEXT_TOKENS=*"
 kind = "unit-tested"
-reason = "the planning context only feeds the automatic resident share; test_auto_resident_streams_only_when_weights_plus_context_do_not_fit varies it"
+reason = "the planning context only feeds the automatic resident share; test_auto_share_fits_the_admission_gates_limit_at_a_108_gib_working_set varies it"
 owner = "line-estream-1114"
 expires = 2027-01-31
-tests = ["tests/unit/test_expert_stream.py::test_auto_resident_streams_only_when_weights_plus_context_do_not_fit"]
+tests = ["tests/unit/test_expert_stream.py::test_auto_share_fits_the_admission_gates_limit_at_a_108_gib_working_set"]
 
 [[exclude]]
 id = "feature:expert_stream@*"
