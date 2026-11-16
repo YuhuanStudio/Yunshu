@@ -16,7 +16,6 @@ MANIFEST: dict[F, Support] = {
     F.REPLAY_SLOTS: yes("indexer-aware"),
     F.SLOT_DECODE: no("rows keep their own caches"),
     F.LAZY_HEAD: yes(),
-    F.LONE_PIPELINING: no("a lone row does not pipeline on this layer"),
     F.IDENTITY_LOGITS: no("the layer returns hidden rows; HC mix + head make logits"),
     F.PER_TOKEN_ROWS: yes(),
     F.ROW_ADAPTERS: no(

@@ -36,7 +36,6 @@ class LayerCaps:
     replay: bool
     ngram: bool
     lazy_head: bool
-    lone_pipelining: bool
     slot_decode: bool
     identity_logits: bool
     per_token_rows: bool

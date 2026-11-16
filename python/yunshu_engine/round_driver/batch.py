@@ -539,6 +539,11 @@ class DecodeBatch(DecodeSet):
             mx.array, verifier._linear(g.out_proj, mx.concatenate(mixed, axis=1))
         )
 
+    def drop_open(self) -> None:
+        """The forward's GDN state advance is the commit's replay: nothing was touched, drop the record
+        (the KV slot's extra position lies beyond ``row.n``)."""
+        self._last = None
+
     def commit(self, used: list[int]) -> None:
         """Rows keep their first ``used[b]`` window positions (``1 <= used <=
         len(window)``): KV lengths advance, and every row's GDN state / conv window advance by the

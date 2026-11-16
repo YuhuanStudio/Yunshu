@@ -175,11 +175,10 @@ def test_prefill_dispatches_to_each_family_forward(
 def test_c6_caps_and_hooks_match_the_census(
     generic_lm, packed_lm, flash_lm, monkeypatch
 ):
-    """C6: replay / lone pipelining / lazy head / fn_trace caps, and the APC suffix and step hooks per layer."""
+    """C6: replay / lazy head / fn_trace caps, and the APC suffix and step hooks per layer."""
     monkeypatch.delenv("YUNSHU_JUMP_FORWARD", raising=False)
     assert PackedLayer.caps.replay and FlashNextLayer.caps.replay
     assert not GenericLayer.caps.replay
-    assert GenericLayer.caps.lone_pipelining and not PackedLayer.caps.lone_pipelining
     assert PackedLayer.caps.lazy_head and FlashNextLayer.caps.lazy_head
     assert not GenericLayer.caps.lazy_head
     assert FlashNextLayer.caps.fn_trace and not PackedLayer.caps.fn_trace

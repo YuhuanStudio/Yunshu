@@ -46,6 +46,11 @@ class DecodeSet:
         """Give ``row`` its own cache back before it leaves. Rows that keep their own caches have nothing
         to give back; a set that holds rows in shared buffers overrides this."""
 
+    def drop_open(self) -> None:
+        """Drop the queued forward the driver never committed (a plain row's pipelined next step whose
+        input was the last emitted token and whose rows all leave). Sets that keep their rows' caches
+        in place leave the one extra position (a window cache cannot trim); the default keeps it."""
+
     def arrays(self) -> list:
         """Everything the set keeps between steps (evaluated each step so no lazy graph carries over)."""
         return [a for r in self.rows for a in self._row_arrays(r)]

@@ -56,6 +56,8 @@ def test_decode_transaction_uses_one_packed_read_for_two_rows(monkeypatch):
         return result
 
     monkeypatch.setattr(driver, "round_readback", packed)
+    # the decode transaction path; plain rows that pipeline settle their queued step instead (test below)
+    monkeypatch.setattr(driver.RoundDriver, "_pipeline_blockers", lambda self: ["test"])
     lm = TinyLM()
     out = run(
         make(lm),
@@ -66,3 +68,18 @@ def test_decode_transaction_uses_one_packed_read_for_two_rows(monkeypatch):
     )
     assert len(out["a"]) == len(out["b"]) == 5
     assert 2 in calls
+
+
+def test_pipelined_plain_rows_match_the_transaction_path(monkeypatch):
+    from .test_round_driver_generic import TinyLM, make, request, run
+
+    lm = TinyLM()
+    reqs = lambda: [request(lm, [1, 2, 3], n=5, handle="a"), request(lm, [4, 5, 6], n=5, handle="b")]  # noqa: E731
+    seen = []
+    real = driver.RoundDriver._pipeline_ok
+    monkeypatch.setattr(driver.RoundDriver, "_pipeline_ok", lambda self: seen.append(ok := real(self)) or ok)
+    piped = run(make(lm), reqs())
+    assert any(seen)  # the plain rows really queued their next step
+    monkeypatch.setattr(driver.RoundDriver, "_pipeline_ok", lambda self: False)
+    plain = run(make(lm), reqs())
+    assert {h: [e.token for e in piped[h]] for h in "ab"} == {h: [e.token for e in plain[h]] for h in "ab"}

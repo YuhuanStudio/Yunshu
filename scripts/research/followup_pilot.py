@@ -180,7 +180,7 @@ def _wrap(name):
             _acc[name] = _acc.get(name, 0.0) + (time.perf_counter() - t)
             _acc[name + "#n"] = _acc.get(name + "#n", 0) + 1
     setattr(_d.RoundDriver, name, timed)
-for _n in ("add", "_restore", "_prefill_step", "_decode_step", "_decode_step_lone",
+for _n in ("add", "_restore", "_prefill_step", "_decode_step",
            "_draft", "_draw", "_finish_join", "_step_impl", "_logits"):
     _wrap(_n)
 _fin = _hs.finish

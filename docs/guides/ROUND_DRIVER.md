@@ -145,6 +145,15 @@ out. Single request, Qwen3.8-27B: 75.5 -> 87.3 tok/s against 93 for the default 
 ~6% is not the verify forward (the lane matmul is faster than the packed kernels there) and not host
 time between steps; it has not been isolated.
 
+Plain rows (greedy, one token per row and step, no drafter, guide, processor, budget, penalty, logprobs or
+sampling on any row) pipeline across steps in the same `_decode_step`, on every layer and for any row count:
+the step commits the forward it just read from, queues the next forward on the still-lazy tokens and reads
+the first tokens while the GPU runs it (`_queue_ahead`; the stock loop's `async_eval` of step N+1 before
+reading N). The queued forward stays open in the decode set until the next step commits it, a second row
+arrives (`_settle_ahead`) or rows leave (`_drop_ahead`; when none stays, `DecodeSet.drop_open` undoes it where
+the set can). Drafting rows (MTP head, DFlash) still run serially: their next window depends on how many
+drafts the host accepts. `_pipeline_blockers` names what blocked a step.
+
 ## Not yet
 
 - Phase B performance/identity qualification on 27B, including 32K concurrency.

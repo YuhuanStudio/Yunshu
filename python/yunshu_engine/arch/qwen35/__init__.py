@@ -12,7 +12,6 @@ MANIFEST: dict[F, Support] = {
     F.REPLAY_SLOTS: yes(),
     F.SLOT_DECODE: yes(),
     F.LAZY_HEAD: yes(),
-    F.LONE_PIPELINING: no("a lone row does not pipeline on the packed layer"),
     F.IDENTITY_LOGITS: no("the layer returns hidden rows; the lane head makes logits"),
     F.PER_TOKEN_ROWS: yes(),
     F.FN_TRACE: no("Flash-Next telemetry only"),

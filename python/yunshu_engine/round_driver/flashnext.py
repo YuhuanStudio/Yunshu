@@ -637,6 +637,12 @@ class FlashNextBatch(DecodeSet):
         parts = [got[0][0] for got in results]
         return parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=0)
 
+    def drop_open(self) -> None:
+        """Roll the forward back: every row's caches are as before it (a normal finish's layout)."""
+        last, self._last = self._last, None
+        for transaction in last or ():
+            transaction.abort()
+
     def commit(self, used: list[int]) -> None:
         """Rows keep their first ``used[b]`` window positions (``1 <= used <= len(window)``)."""
         last, self._last = self._last, None

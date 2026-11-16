@@ -388,9 +388,7 @@ class _Row:
     features: Any = None  # generic layer: ``generic.PromptFeatures`` of the prompt
     state: Any = None  # generic layer: ``generic.RowState`` (the model's per-row state)
     ahead_logged: bool = False
-    ahead: Any = (
-        None  # lone generic row: the next step's token, already queued on the device
-    )
+    ahead: Any = None  # plain row: the next step's token, already queued on the device
     # (prefix, per-cache recurrent snapshots) of a row that resumed a standing reply cache no
     # checkpoint holds: republished from its own buffers when it joins (_republish_restore)
     restore_point: Any = None
@@ -442,6 +440,22 @@ def round_readback(
         drafts.append(values[at : at + n])
         at += n
     return windows, drafts
+
+
+# Declared conditions that keep a decode step serial: host-side state the next step's inputs depend on.
+PIPELINE_BLOCKERS = {
+    "dflash": "the DFlash batch has its own step (next window depends on the accepted count)",
+    "head": "a drafting row's next window depends on how many drafts the host accepts",
+    "batch": "a row is not yet in the decode batch (the queued forward would miss it)",
+    "ngram": "the n-gram proposer reads the emitted text",
+    "force": "a forced token (thinking budget) is chosen on the host",
+    "guide": "the grammar mask comes from the host-side guide state after each token",
+    "processors": "logits processors read the emitted context on the host",
+    "budget": "the thinking budget counts tokens on the host",
+    "sampling": "the sampler's per-token key/state is advanced on the host",
+    "logprobs": "logprob reports are read back per token",
+    "penalty": "the penalty's counts are updated on the host after each token",
+}
 
 
 class RoundDriver:
@@ -1034,8 +1048,8 @@ class RoundDriver:
                 logger.warning("APC deferred checkpoint flush failed", exc_info=True)
 
     def remove(self, handle: Any) -> None:
-        self._drop_ahead()
         gone = [r for r in self.rows if r.req.handle is handle]
+        self._drop_ahead(gone)
         for r in gone:  # a cancelled prefill drops its captures, as the runner does
             apc = getattr(r, "apc", None)
             if apc is not None and apc in self._deferred_apcs:
@@ -1368,8 +1382,8 @@ class RoundDriver:
         # step start put a 32K checkpoint copy (~45 ms) in the middle of a rehearsal's prefill.
         if all(r.pending is not None for r in self.rows):
             self.flush_checkpoints()
-        if any(r.ahead is not None for r in self.rows) and not (
-            len(self.rows) == 1 and self.rows[0].pending is not None
+        if any(r.ahead is not None for r in self.rows) and not all(
+            r.ahead is not None for r in self.rows
         ):
             return (
                 self._settle_ahead()
@@ -1932,121 +1946,120 @@ class RoundDriver:
     lazy_heads = (
         0  # steps whose MTP head prompt prefill stayed queued past the first token
     )
-    ahead_steps = 0  # decode steps taken from a queued next step (pipelined lone rows)
+    ahead_steps = 0  # decode steps taken from a queued next step (pipelined plain rows)
+    _open = (
+        False  # the decode set holds the queued next step's forward, not yet committed
+    )
 
-    def _lone_blockers(self) -> list[str]:
-        """Why the lone row cannot decode pipelined (empty: it can)."""
-        if len(self.rows) != 1:
-            return ["rows"]
-        r = self.rows[0]
-        req = r.req
+    def _pipeline_blockers(self) -> list[str]:
+        """Why this step cannot queue the next one before reading its own tokens (empty: it can). Each
+        name is a key of ``PIPELINE_BLOCKERS`` (the reason it blocks)."""
+        rows = self.rows
         checks = {
             "dflash": self.dflash is not None,
             "head": self.head is not None,
-            "layer": not self.layer.caps.lone_pipelining,
-            "batch": len(self.batch.rows) != 1,
-            "ngram": r.ngram is not None,
-            "force": bool(r.force),
-            "guide": req.guide is not None,
-            # a static ban (suppress_tokens / ignore_eos) reads neither history nor a host value: the next step
-            # can be queued before this one is read, like the stock loop with its TokenBan
-            "processors": bool(req.processors) and not static_mask_only(req.processors),
-            "budget": req.budget is not None,
-            "sampling": req.sampling is not None,
-            "logprobs": bool(req.logprobs),
-            "penalty": r.penalty is not None,
+            "batch": len(self.batch.rows) != len(rows),
+            "ngram": any(r.ngram is not None for r in rows),
+            "force": any(r.force for r in rows),
+            "guide": any(r.req.guide is not None for r in rows),
+            "processors": any(
+                r.req.processors and not static_mask_only(r.req.processors) for r in rows
+            ),
+            "budget": any(r.req.budget is not None for r in rows),
+            "sampling": any(r.req.sampling is not None for r in rows),
+            "logprobs": any(r.req.logprobs for r in rows),
+            "penalty": any(r.penalty is not None for r in rows),
         }
+        assert checks.keys() == PIPELINE_BLOCKERS.keys()
         return [k for k, v in checks.items() if v]
 
-    def _lone_ahead_ok(self) -> bool:
-        """A lone plain greedy generic row decodes pipelined (the stock loop's ``async_eval`` of the
-        next step before reading this one): nothing host-side can change the next token."""
-        blockers = self._lone_blockers()
+    def _pipeline_ok(self) -> bool:
+        """Plain decode rows (greedy, one token per row and step) queue step N+1 before reading step N,
+        as the stock loop's ``async_eval`` of the next step: nothing host-side can change the next token."""
+        blockers = self._pipeline_blockers()
         if blockers and len(self.rows) == 1 and not self.rows[0].ahead_logged:
             self.rows[0].ahead_logged = True
-            logger.info("round driver: lone row not pipelined: %s", ",".join(blockers))
+            logger.info("round driver: row not pipelined: %s", ",".join(blockers))
         return not blockers
 
-    def _drop_ahead(self) -> None:
-        """Forget a queued next step of a row that leaves (stop, cancel): only its output token is dropped.
-        The step's input was the row's last emitted token, so the cache then holds valid K/V for the whole
-        context including that token: one position more than a normal finish, never trimmed (a window
-        cache cannot trim) and stored as it is (the store accepts a cache holding every emitted token)."""
+    def _close_open(self, survivors: bool) -> None:
+        """Settle the queued next step's forward in the decode set. Rows that stay keep it: its input was
+        their last emitted token, so committing it whole is the position they need. When no row stays, it is
+        dropped (its input was the last emitted token: the reply's cache holds one position more than a
+        normal finish unless the set can undo it, see ``DecodeSet.drop_open``)."""
+        if not self._open:
+            return
+        self._open = False
+        if survivors:
+            self.batch.commit([1] * len(self.batch.rows))
+        else:
+            self.batch.drop_open()
+
+    def _drop_ahead(self, gone: list[_Row] | None = None) -> None:
+        """Forget the queued next step of rows that leave (stop, cancel; default: all): only their output
+        token is dropped. Rows that stay keep theirs, so the decode set's open forward is committed first."""
+        leaving = {id(r) for r in (self.batch.rows if gone is None else gone)}
+        self._close_open(any(id(r) not in leaving for r in self.batch.rows))
         for r in self.batch.rows:
-            r.ahead = None
+            if id(r) in leaving:
+                r.ahead = None
 
     def _settle_ahead(self) -> list[Event]:
         """Finish the queued next step of every row that has one (its token is the row's correct next token:
         the same M=1 arithmetic), so the batch can change shape with no position to trim."""
         events: list[Event] = []
         rows = [r for r in self.rows if r.ahead is not None]
-        for row in rows:
-            tok, row.ahead = row.ahead, None
+        toks = cast(
+            list[int], mx.concatenate([r.ahead.reshape(-1) for r in rows]).tolist()
+        )
+        for row, tok in zip(rows, toks, strict=True):
+            row.ahead = None
             self.ahead_steps += 1
-            used = self._emit(row, tok.tolist(), None, events)
-            self.batch.commit(
-                [used] if len(self.batch.rows) == 1 else [1] * len(self.batch.rows)
-            )
+            self._emit(row, [tok], None, events)
+        self._close_open(any(not r.finished for r in rows))
         gone = [r for r in rows if r.finished]
         self.rows = [r for r in self.rows if not r.finished]
         self._release(gone)
         self.steps += 1
         return events
 
-    def _lone_draw(self, row: _Row, tokens: mx.array) -> mx.array:
-        hidden = self.batch.forward([1], tokens)
-        return cast(
-            mx.array,
-            self._draw([_Item("d", row, None, 0, 0, 0, 1)], hidden)[0][1],
-        )
-
-    def _decode_step_lone(self) -> list[Event]:
-        from .. import gpu_window
-
-        gpu_window.tick(capture_kernels=False)
-        gpu_window.mark("plain.graph")
-        row = self.rows[0]
-        tok = row.ahead
-        row.ahead = None
-        if tok is not None:
-            self.ahead_steps += 1
-        if tok is None:
-            tok = self._lone_draw(row, mx.array([row.pending], dtype=mx.int32))
-            mx.async_eval(tok)
-        if row.generated + 2 <= row.req.max_tokens:
-            row.ahead = self._lone_draw(row, tok.astype(mx.int32))
-            # the token only: every layer's cache write is an ancestor of it, and listing the cache arrays as
-            # outputs keeps their old buffers alive, so the next step's in-place write copies the whole cache
-            # (-12% decode at 8K on Qwen2.5-3B, growing with context)
-            mx.async_eval(row.ahead)
-        gpu_window.mark("plain.readback")
-        toks = tok.tolist()  # waits for the step
-        events: list[Event] = []
-        used = self._emit(row, toks, None, events)
-        gpu_window.mark("plain.host_emit")
-        self.batch.commit([used])
-        if row.finished:
-            self._drop_ahead()
-        gone = [r for r in self.rows if r.finished]
-        self.rows = [r for r in self.rows if not r.finished]
-        self._release(gone)
-        self.steps += 1
-        return events
+    def _queue_ahead(self, rows: list[_Row], draws: list) -> None:
+        """Queue step N+1 of plain rows on the device before step N's tokens are read: commit step N's
+        forward whole (a plain window is one token), run the next forward on the lazy tokens and
+        leave its forward open for the next step (or the rows that leave) to settle. The tokens only are
+        evaluated: every layer's cache write is an ancestor of them, and listing the cache arrays as
+        outputs keeps their old buffers alive, so the next step's in-place write copies the whole cache
+        (-12% decode at 8K on Qwen2.5-3B, growing with context)."""
+        self._close_open(True)
+        if not any(r.generated + 2 <= r.req.max_tokens for r in rows):
+            mx.async_eval(*[d[1] for d in draws])
+            return
+        mx.async_eval(
+            *[d[1] for d in draws]
+        )  # step N runs while step N+1's graph is built
+        tokens = mx.concatenate([d[1].reshape(-1) for d in draws]).astype(mx.int32)
+        hidden = self.batch.forward([1] * len(rows), tokens)
+        self._open = True
+        items = [_Item("d", r, None, 0, 0, i, 1) for i, r in enumerate(rows)]
+        for row, (_, tok, _) in zip(rows, self._draw(items, hidden), strict=True):
+            row.ahead = tok
+        mx.async_eval(*[r.ahead for r in rows])
 
     def _decode_step(self) -> list[Event]:
         if self.dflash is not None:
             return cast(list[Event], self.dflash.step(self))
-        if self._lone_ahead_ok():
-            return self._decode_step_lone()
-        if any(r.ahead is not None for r in self.rows):
+        plain = self._pipeline_ok()
+        queued = [r.ahead is not None for r in self.rows]
+        if any(queued) and not (plain and all(queued)):
             return self._settle_ahead()
         prof = getattr(self, "_mtp_profile", None)
         if prof is None:
             self._mtp_profile = prof = RoundProfile()
         if not prof.on:
             gpu_window.tick(capture_kernels=False)
-        prof.begin()
-        gpu_window.mark("mtp.graph")
+        if not plain:
+            prof.begin()
+        gpu_window.mark("plain.graph" if plain else "mtp.graph")
         started = time.perf_counter()
         late = [r for r in self.batch.rows if r.head_state is not None]
         if late:
@@ -2054,84 +2067,120 @@ class RoundDriver:
             for r in late:
                 r.head_state = None
         rows = list(self.batch.rows)
-        # The drafts are still a lazy graph (the previous step queued the
-        # chain and returned before it ran): the window's tokens are built on
-        # the device, so this step's graph is built while the chain runs.
-        lens, parts, used_drafts, wins = [], [], [], []
-        for r in rows:
-            forced = self._forced_window(r, MAX_DECODE_TOKENS) or self._ngram_window(r)
-            if forced:
-                r.draft_dev = mx.array(forced, dtype=mx.int32)
-                r.nd = len(forced)
-            use = r.nd if r.draft_dev is not None and not r.force else 0
-            parts.append(mx.array([r.pending], dtype=mx.int32))
-            if use:
-                parts.append(r.draft_dev)
-            wins.append(
-                mx.concatenate(parts[-2:])
-                if use
-                and (r.penalty is not None or r.generic or r.req.guide is not None)
-                else None
+        if plain:
+            lens = [1] * len(rows)
+            used_drafts = [0] * len(rows)
+            at = len(rows)
+            want_hidden = False
+            if self.layer.caps.ngram:
+                self.batch.want_hidden = False
+            head_rows: list[tuple[int, _Row]] = []
+            early_out: mx.array | None = None
+            early_seeds: mx.array | None = None
+            head = self.head
+            items = [_Item("d", r, None, 0, 0, i, 1) for i, r in enumerate(rows)]
+            if all(r.ahead is not None for r in rows):
+                # the previous step queued this step's forward: its tokens are the rows' next tokens
+                draws = [(it, r.ahead, None) for it, r in zip(items, rows, strict=True)]
+                for r in rows:
+                    r.ahead = None
+                self.ahead_steps += 1
+            else:
+                tokens = mx.array([r.pending for r in rows], dtype=mx.int32)
+                hidden = self.batch.forward(lens, tokens)
+                self._open = True  # settled by _queue_ahead
+                draws = self._draw(items, hidden)
+        else:
+            # The drafts are still a lazy graph (the previous step queued the
+            # chain and returned before it ran): the window's tokens are built on
+            # the device, so this step's graph is built while the chain runs.
+            lens, parts, used_drafts, wins = [], [], [], []
+            for r in rows:
+                forced = self._forced_window(
+                    r, MAX_DECODE_TOKENS
+                ) or self._ngram_window(r)
+                if forced:
+                    r.draft_dev = mx.array(forced, dtype=mx.int32)
+                    r.nd = len(forced)
+                use = r.nd if r.draft_dev is not None and not r.force else 0
+                parts.append(mx.array([r.pending], dtype=mx.int32))
+                if use:
+                    parts.append(r.draft_dev)
+                wins.append(
+                    mx.concatenate(parts[-2:])
+                    if use
+                    and (r.penalty is not None or r.generic or r.req.guide is not None)
+                    else None
+                )
+                lens.append(1 + use)
+                used_drafts.append(use)
+            if prof.on:
+                prof.mark("plan", *parts)
+            want_hidden = (
+                self.layer.caps.ngram
+                and len(rows) == 1
+                and rows[0].ngram is not None
+                and rows[0].ngram.needs_hidden
             )
-            lens.append(1 + use)
-            used_drafts.append(use)
-        if prof.on:
-            prof.mark("plan", *parts)
-        want_hidden = (
-            self.layer.caps.ngram
-            and len(rows) == 1
-            and rows[0].ngram is not None
-            and rows[0].ngram.needs_hidden
-        )
-        if self.layer.caps.ngram:
-            self.batch.want_hidden = want_hidden
-        hidden = self.batch.forward(lens, mx.concatenate(parts))
-        items, at = [], 0
-        for r, n, win in zip(rows, lens, wins, strict=True):
-            items.append(_Item("d", r, None, 0, 0, at, n, tokens=win))
-            at += n
-        draws = self._draw(items, hidden)
+            if self.layer.caps.ngram:
+                self.batch.want_hidden = want_hidden
+            hidden = self.batch.forward(lens, mx.concatenate(parts))
+            items, at = [], 0
+            for r, n, win in zip(rows, lens, wins, strict=True):
+                items.append(_Item("d", r, None, 0, 0, at, n, tokens=win))
+                at += n
+            draws = self._draw(items, hidden)
 
-        # Early absorb: the head reads (target token, hidden) at every window
-        # position inside this step's graph, and its greedy readout is the
-        # row's next first draft whichever position the row keeps. The host
-        # only picks which position, so drafting the next window starts at
-        # once instead of after a second dependent pass.
-        head_rows = [(b, r) for b, r in enumerate(rows) if r.hslot is not None]
-        early_out: mx.array | None = None
-        early_seeds: mx.array | None = None
-        head = self.head
-        if head_rows and head is not None:
-            T = max(lens)
-            idx = mx.array(
-                [
-                    [items[b].at + min(j, lens[b] - 1) for j in range(T)]
-                    for b, _ in head_rows
-                ],
-                dtype=mx.int32,
+            # Early absorb: the head reads (target token, hidden) at every window
+            # position inside this step's graph, and its greedy readout is the
+            # row's next first draft whichever position the row keeps. The host
+            # only picks which position, so drafting the next window starts at
+            # once instead of after a second dependent pass.
+            head_rows = [(b, r) for b, r in enumerate(rows) if r.hslot is not None]
+            early_out = None
+            early_seeds = None
+            head = self.head
+            if head_rows and head is not None:
+                T = max(lens)
+                idx = mx.array(
+                    [
+                        [items[b].at + min(j, lens[b] - 1) for j in range(T)]
+                        for b, _ in head_rows
+                    ],
+                    dtype=mx.int32,
+                )
+                flat = mx.concatenate([d[1] for d in draws]).astype(mx.int32)
+                early_out, early_seeds = head.absorb_window(
+                    [r for _, r in head_rows], flat[idx], hidden[idx]
+                )
+            mx.async_eval(
+                *[d[1] for d in draws],
+                *[a for d in draws if d[2] for a in d[2]],
+                *self.batch.arrays(),
+                *(
+                    [early_out, early_seeds, *head.slots.arrays()]
+                    if early_out is not None and early_seeds is not None and head
+                    else []
+                ),
             )
-            flat = mx.concatenate([d[1] for d in draws]).astype(mx.int32)
-            early_out, early_seeds = head.absorb_window(
-                [r for _, r in head_rows], flat[idx], hidden[idx]
-            )
-        mx.async_eval(
-            *[d[1] for d in draws],
-            *[a for d in draws if d[2] for a in d[2]],
-            *self.batch.arrays(),
-            *(
-                [early_out, early_seeds, *head.slots.arrays()]
-                if early_out is not None and early_seeds is not None and head
-                else []
-            ),
-        )
-        if prof.on:
-            prof.mark("verify", *[d[1] for d in draws], early_out, early_seeds)
-        gpu_window.mark("mtp.readback")
-        window_tokens, draft_tokens = round_readback(
-            [d[1] for d in draws], rows, used_drafts
-        )  # the round's one token-ID readback
+            if prof.on:
+                prof.mark("verify", *[d[1] for d in draws], early_out, early_seeds)
+        window_tokens: list[list[int]]
+        draft_tokens: list[list[int]]
+        if plain:
+            self._queue_ahead(rows, draws)
+            gpu_window.mark("plain.readback")
+            # the tokens themselves, no new graph node: a concatenate or astype here would be queued behind
+            # the next step's forward and the read would wait for it
+            window_tokens = [d[1].tolist() for d in draws]
+            draft_tokens = [[] for _ in draws]
+        else:
+            gpu_window.mark("mtp.readback")
+            window_tokens, draft_tokens = round_readback(
+                [d[1] for d in draws], rows, used_drafts
+            )  # the round's one token-ID readback
         step_s = time.perf_counter() - started
-        gpu_window.mark("mtp.host_accept_emit")
+        gpu_window.mark("plain.host_emit" if plain else "mtp.host_accept_emit")
         # forward cost: from when the GPU could start it (the chain before it
         # is not part of the forward) to now
         gpu_free = self._chain_t + self.chain_ms * self._chain_deep / 1e3
@@ -2139,7 +2188,7 @@ class RoundDriver:
         # a row's first decode steps carry one-time work (the head's queued prompt absorb, first
         # kernel shapes): recorded, they priced a one-token window above a seven-token one and the
         # allocator then drafted deep for the whole reply (fndepth-b7 prose 8K -40%)
-        if ms > 0 and all(r.generated >= COST_WARM_STEPS for r in rows):
+        if not plain and ms > 0 and all(r.generated >= COST_WARM_STEPS for r in rows):
             self.cost.observe(at, ms)
         self._chain_deep = 0
 
@@ -2172,9 +2221,14 @@ class RoundDriver:
                 )
             used_all.append(used)
         gpu_window.mark("mtp.commit")
-        self.batch.commit(used_all)
+        if (
+            not plain
+        ):  # plain rows' forwards were committed whole as the next step was queued
+            self.batch.commit(used_all)
         gpu_window.mark("mtp.post_commit")
         gone = [r for r in rows if r.finished]
+        if plain and gone:
+            self._drop_ahead(gone)
         self.rows = [r for r in self.rows if not r.finished]
         for b, r in head_rows:
             if r.finished:
@@ -2199,7 +2253,7 @@ class RoundDriver:
                 ]
                 gpu_window.mark("mtp.next_draft")
                 self._draft([r for _, _, r in alive], heads, first)
-        if prof.on:
+        if prof.on and not plain:
             prof.mark("commit", *self.batch.arrays())
             prof.end([id(r) for r in rows], None)
             for r in gone:

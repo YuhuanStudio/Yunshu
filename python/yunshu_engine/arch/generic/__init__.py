@@ -16,7 +16,6 @@ MANIFEST: dict[F, Support] = {
         "rows keep their caches until a second row merges into a batch cache"
     ),
     F.LAZY_HEAD: no("the model's forward returns logits"),
-    F.LONE_PIPELINING: yes(),
     F.IDENTITY_LOGITS: yes(),
     F.PER_TOKEN_ROWS: no("prefill returns the logits of the prompt-ending span only"),
     F.FN_TRACE: no("Flash-Next telemetry only"),

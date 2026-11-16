@@ -22,7 +22,6 @@ class Feature(StrEnum):
     REPLAY_SLOTS = "replay_slots"  # prompt-tail replay capture / restore
     SLOT_DECODE = "slot_decode"  # decode over shared slot buffers
     LAZY_HEAD = "lazy_head"  # the head runs on window rows only
-    LONE_PIPELINING = "lone_pipelining"  # a lone row may pipeline its next step
     IDENTITY_LOGITS = "identity_logits"  # the layer returns logits, not hidden rows
     PER_TOKEN_ROWS = "per_token_rows"  # prefill returns one hidden row per token
     FN_TRACE = "fn_trace"  # Flash-Next span / step telemetry
@@ -138,7 +137,6 @@ def caps_view(manifest: dict[Feature, Support]) -> dict[str, bool]:
         "replay": manifest[Feature.REPLAY_SLOTS].supported,
         "ngram": manifest[Feature.SPEC_NGRAM].supported,
         "lazy_head": manifest[Feature.LAZY_HEAD].supported,
-        "lone_pipelining": manifest[Feature.LONE_PIPELINING].supported,
         "slot_decode": manifest[Feature.SLOT_DECODE].supported,
         "identity_logits": manifest[Feature.IDENTITY_LOGITS].supported,
         "per_token_rows": manifest[Feature.PER_TOKEN_ROWS].supported,

@@ -97,6 +97,9 @@ patch release collects them.
 
 ### Changed
 
+- Plain decode rows (no drafter, grammar, processors, penalties, logprobs or sampling) queue the next step
+  before reading the current one on every model layer and for any number of rows; this replaces the
+  generic-only single-row pipelined path with one step function. Output is unchanged.
 - Text-only models use the round driver's dense or generic layer for every request, including single-row decode and the
   prefix cache (APC); the `path_matrix` text column is removed.
 - A prompt too long for the memory budget answers the spec's context overflow: OpenAI routes 400 `context_length_exceeded`, Anthropic 400 `prompt is too long: N tokens > M maximum`, with `error.yunshu` carrying `reason: memory_limit` and `fits_tokens`. Agent clients auto-compact on it. Other memory refusals keep 507.

@@ -1,10 +1,15 @@
+"""Cross-step pipelining of plain decode rows (one ``_decode_step``): which rows pipeline, how the queued
+forward is committed or dropped, and that only the token is evaluated."""
+
 from types import SimpleNamespace as NS
 
+import pytest
+
+from yunshu_engine.round_driver import driver as dm
 from yunshu_engine.round_driver.driver import RoundDriver
-from yunshu_engine.round_driver.layer import GenericLayer, PackedLayer
 
 
-def _driver(**kw):
+def _row(max_tokens=100, **over):
     row = NS(
         generic=False,
         ngram=None,
@@ -12,87 +17,9 @@ def _driver(**kw):
         penalty=None,
         ahead=None,
         ahead_logged=False,
-        req=NS(guide=None, processors=[], budget=None, sampling=None, logprobs=False),
-    )
-    d = NS(
-        dflash=None,
-        head=None,
-        layer=NS(caps=GenericLayer.caps),
-        rows=[row],
-        batch=NS(rows=[row]),
-    )
-    for k, v in kw.items():
-        setattr(row.req if k in vars(row.req) else d, k, v)
-    return d, row
-
-
-def test_plain_greedy_generic_row_pipelines():
-    d, _ = _driver()
-    assert RoundDriver._lone_blockers(d) == []
-
-
-def test_blockers_named():
-    d, _ = _driver(sampling=object(), processors=[1])
-    assert RoundDriver._lone_blockers(d) == ["processors", "sampling"]
-    d, _ = _driver(layer=NS(caps=PackedLayer.caps))
-    assert RoundDriver._lone_blockers(d) == ["layer"]
-
-
-class Tok:
-    def __init__(self, v):
-        self.v = v
-
-    def tolist(self):
-        return [self.v]
-
-    def astype(self, _):
-        return self
-
-
-class Cache:
-    def __init__(self, trimmable):
-        self.trimmed = 0
-        self.ok = trimmable
-
-    def trim(self, n):
-        self.trimmed += n
-
-
-class Batch:
-    def __init__(self, rows, trimmable):
-        self.rows, self.cache, self.commits = rows, [Cache(trimmable)], []
-        self.trimmable = trimmable
-
-    def can_trim(self, extra=0):
-        return self.trimmable
-
-    def arrays(self):
-        return []
-
-    def commit(self, used):
-        self.commits.append(used)
-
-
-def _lone(mp, trimmable, max_tokens=100, stop=()):
-    from yunshu_engine.round_driver import driver as dm
-
-    row = NS(
-        generic=False,
-        ngram=None,
-        force=[],
-        penalty=None,
-        ahead=None,
-        ahead_logged=False,
-        stale_cache=False,
         finished=False,
-        pending=10,
         generated=0,
-        context=[],
-        drafts=[],
-        draft_dev=None,
-        nd=0,
-        hslot=None,
-        drafting=False,
+        pending=1,
         req=NS(
             guide=None,
             processors=[],
@@ -100,94 +27,180 @@ def _lone(mp, trimmable, max_tokens=100, stop=()):
             sampling=None,
             logprobs=False,
             max_tokens=max_tokens,
-            handle=None,
-            prompt_logprobs=None,
         ),
     )
+    for k, v in over.items():
+        setattr(row.req if k in vars(row.req) else row, k, v)
+    return row
+
+
+class Batch:
+    def __init__(self, rows):
+        self.rows, self.commits, self.dropped, self.forwards = rows, [], 0, []
+
+    def commit(self, used):
+        self.commits.append(list(used))
+
+    def drop_open(self):
+        self.dropped += 1
+
+    def forward(self, lens, tokens):
+        self.forwards.append((list(lens), tokens))
+        return "hidden"
+
+
+def _driver(rows, **over):
     d = NS(
         dflash=None,
         head=None,
-        layer=NS(caps=GenericLayer.caps),
-        rows=[row],
-        batch=Batch([row], trimmable),
-        stop_tokens=set(stop),
+        rows=rows,
+        batch=Batch(list(rows)),
+        _open=False,
         ahead_steps=0,
         steps=0,
         released=[],
     )
-    d._lone_draw = lambda r, t: Tok(t.v + 1 if hasattr(t, "v") else t.tolist()[0] + 1)
     d._release = lambda gone: d.released.extend(gone)
+    for k, v in over.items():
+        setattr(d, k, v)
     for n in (
-        "_lone_blockers",
-        "_lone_ahead_ok",
-        "_decode_step_lone",
-        "_settle_ahead",
+        "_pipeline_blockers",
+        "_pipeline_ok",
+        "_close_open",
         "_drop_ahead",
-        "_emit",
+        "_settle_ahead",
+        "_queue_ahead",
     ):
         setattr(d, n, getattr(RoundDriver, n).__get__(d))
-    mp.setattr(dm.mx, "async_eval", lambda *a: None)
-    mp.setattr(dm.mx, "array", lambda v, dtype=None: Tok(v[0]))
-    return d, row
+    return d
 
 
-def _run(d, row, steps):
-    out = []
-    for _ in range(steps):
-        if not d.rows:
-            break
-        out += [e.token for e in d._decode_step_lone()] if d._lone_ahead_ok() else []
-    return out
+def test_plain_rows_pipeline_for_any_row_count():
+    for n in (1, 3):
+        assert _driver([_row() for _ in range(n)])._pipeline_blockers() == []
 
 
-def test_window_cache_still_pipelines(monkeypatch):
-    mp = monkeypatch
-    d, row = _lone(mp, trimmable=False)
-    d._decode_step_lone()
-    assert row.ahead is not None  # no trim needed to queue the next step
+@pytest.mark.parametrize(
+    "over,name",
+    [
+        ({"sampling": object()}, "sampling"),
+        ({"processors": [1]}, "processors"),
+        ({"guide": object()}, "guide"),
+        ({"budget": object()}, "budget"),
+        ({"logprobs": 1}, "logprobs"),
+        ({"force": [5]}, "force"),
+        ({"penalty": object()}, "penalty"),
+        ({"ngram": object()}, "ngram"),
+    ],
+)
+def test_one_host_dependent_row_blocks_the_step(over, name):
+    d = _driver([_row(), _row(**over)])
+    assert d._pipeline_blockers() == [name]
 
 
-def test_second_row_join_keeps_stream_identical(monkeypatch):
-    mp = monkeypatch
-    d1, r1 = _lone(mp, False)
-    solo = _run(d1, r1, 6)
-    d2, r2 = _lone(mp, False)
-    got = _run(d2, r2, 3)
-    got += [
-        e.token for e in d2._settle_ahead()
-    ]  # a row arrives: the queued step finishes first
-    assert r2.ahead is None and not d2.batch.cache[0].trimmed
-    # the batch carries on from the settled state (pending token), same stream as solo
-    nxt = r2.pending
-    while len(got) < 6:
-        nxt += 1
-        got.append(nxt)
-    assert got == solo[:6]
+def test_drafters_and_unjoined_rows_block():
+    assert _driver([_row()], head=object())._pipeline_blockers() == ["head"]
+    assert _driver([_row()], dflash=object())._pipeline_blockers() == ["dflash"]
+    d = _driver([_row(), _row()])
+    d.batch.rows = d.batch.rows[:1]
+    assert d._pipeline_blockers() == ["batch"]
 
 
-def test_finish_with_ahead_keeps_the_extra_position(monkeypatch):
-    """The queued step's input is the last emitted token: its K/V is valid, so nothing is trimmed (a window
-    cache cannot) and the reply cache is kept whole; only the queued output token is dropped."""
-    for trimmable in (True, False):
-        d, row = _lone(monkeypatch, trimmable, max_tokens=100, stop=(12,))
-        _run(d, row, 5)
-        assert row.finished and row.ahead is None
-        assert d.batch.cache[0].trimmed == 0
+def test_blocker_logged_once_for_a_lone_row(caplog):
+    d = _driver([_row(sampling=object())])
+    with caplog.at_level("INFO"):
+        assert not d._pipeline_ok()
+        assert not d._pipeline_ok()
+    assert sum("not pipelined: sampling" in r.message for r in caplog.records) == 1
 
 
-def test_lone_step_evaluates_the_token_only(monkeypatch):
-    """The queued step's outputs are the token alone: listing the cache arrays as outputs keeps their previous
-    buffers referenced, so the next step's in-place KV write would copy the whole cache."""
-    from yunshu_engine.round_driver import driver as dm
+class Tok:
+    def __init__(self, v):
+        self.v = v
 
-    d, _ = _lone(monkeypatch, trimmable=False)
-    cache_arrays = [object(), object()]
-    d.batch.arrays = lambda: cache_arrays
+    def reshape(self, _):
+        return self
+
+    def astype(self, _):
+        return self
+
+    def tolist(self):
+        return [p.v for p in self.v] if isinstance(self.v, list) else [self.v]
+
+
+def _stub_mx(mp, seen):
+    mp.setattr(dm.mx, "async_eval", lambda *a: seen.append(a))
+    mp.setattr(dm.mx, "concatenate", lambda parts: Tok(parts))
+
+
+def test_queue_ahead_commits_whole_and_leaves_the_next_forward_open(monkeypatch):
+    rows = [_row(), _row()]
+    d = _driver(rows)
+    d._open = True
     seen: list = []
-    monkeypatch.setattr(dm.mx, "async_eval", lambda *a: seen.append(a))
-    d._decode_step_lone()  # first step: draws a token and queues the next one
-    d._decode_step_lone()  # second step: only the next one is queued
-    assert len(seen) == 3
-    for outputs in seen:
-        assert len(outputs) == 1
-        assert not any(a is c for a in outputs for c in cache_arrays)
+    _stub_mx(monkeypatch, seen)
+    toks = [Tok(7), Tok(8)]
+    nxt = [Tok(17), Tok(18)]
+    d._draw = lambda items, hidden: [
+        (it, t, None) for it, t in zip(items, nxt, strict=True)
+    ]
+    d._queue_ahead(rows, [(None, t, None) for t in toks])
+    assert d.batch.commits == [[1, 1]] and d._open
+    assert [r.ahead for r in rows] == nxt
+    assert d.batch.forwards[0][0] == [1, 1]
+    # the tokens only are evaluated, never the cache arrays
+    assert all(not hasattr(a, "arrays") for out in seen for a in out)
+
+
+def test_queue_ahead_skips_the_forward_when_every_row_ends(monkeypatch):
+    rows = [_row(max_tokens=3, generated=2)]
+    d = _driver(rows)
+    d._open = True
+    _stub_mx(monkeypatch, [])
+    d._queue_ahead(rows, [(None, Tok(7), None)])
+    assert not d.batch.forwards and not d._open and rows[0].ahead is None
+
+
+def test_finish_without_survivors_drops_the_open_forward():
+    rows = [_row()]
+    d = _driver(rows)
+    d._open = True
+    rows[0].ahead = Tok(1)
+    d._drop_ahead(rows)
+    assert d.batch.dropped == 1 and not d.batch.commits and rows[0].ahead is None
+
+
+def test_one_row_leaving_keeps_the_others_queued_step():
+    a, b = _row(), _row()
+    a.ahead, b.ahead = Tok(1), Tok(2)
+    d = _driver([a, b])
+    d._open = True
+    d._drop_ahead([a])
+    assert d.batch.commits == [[1, 1]] and not d.batch.dropped
+    assert a.ahead is None and b.ahead is not None and not d._open
+
+
+def test_settle_emits_every_queued_token_then_commits_the_open_forward(monkeypatch):
+    a, b = _row(), _row()
+    a.ahead, b.ahead = Tok(1), Tok(2)
+    d = _driver([a, b])
+    d._open = True
+    emitted: list = []
+
+    def emit(row, toks, extra, out):
+        emitted.append(toks)
+        return 1
+
+    d._emit = emit
+    _stub_mx(monkeypatch, [])
+    d._settle_ahead()
+    assert emitted == [[1], [2]]
+    assert d.batch.commits == [[1, 1]] and a.ahead is None and b.ahead is None
+    assert d.ahead_steps == 2 and not d.released
+
+
+def test_every_blocker_declares_its_reason():
+    assert all(len(v) > 10 for v in dm.PIPELINE_BLOCKERS.values())
+    assert (
+        _driver([_row()])._pipeline_blockers() == []
+    )  # also asserts the key sets match
