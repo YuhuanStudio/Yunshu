@@ -2458,6 +2458,8 @@ class VLMEngine:
         from .memory_admission import (
             GIB,
             MIN_CONTEXT_TOKENS,
+            MemoryGate,
+            activation_bytes_per_token,
             default_reserve_bytes,
             kv_bytes_per_token,
             weights_bytes_on_disk,
@@ -2468,9 +2470,14 @@ class VLMEngine:
         reserve_bytes = int(float(reserve) * GIB) if reserve is not None else default_reserve_bytes(total)
         context = int(settings.get("YUNSHU_ESTREAM_CONTEXT_TOKENS")) or MIN_CONTEXT_TOKENS
         weights = weights_bytes_on_disk(model_path)
-        share = auto_resident(
-            model_path, weights, total, reserve_bytes, kv_bytes_per_token(getattr(self, "_config", {}) or {}), context
-        )
+        config = getattr(self, "_config", {}) or {}
+        # the gate's own estimate for one prompt of the planned context: KV + activations + prefill workspace
+        context_bytes = MemoryGate(
+            kv_per_token=kv_bytes_per_token(config),
+            act_per_token=activation_bytes_per_token(config),
+            attn_heads=int((config.get("text_config") or config).get("num_attention_heads") or 0),
+        ).estimate(context, 0)
+        share = auto_resident(model_path, weights, total, reserve_bytes, context_bytes)
         if share > 0:
             logger.warning(
                 "Expert streaming (automatic): weights %.1f GiB plus the KV of %d tokens do not fit %.1f GiB; "

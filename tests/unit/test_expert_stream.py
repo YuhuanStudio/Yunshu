@@ -255,16 +255,15 @@ def test_auto_resident_streams_only_when_weights_plus_context_do_not_fit(tmp_pat
     fixed = 3 * gib  # non-expert weights the shards hold besides the experts
     weights = experts + fixed
     # fits: nothing streams
-    assert es.auto_resident(tmp_path, weights, weights + 10 * gib, 0, 0, 0, working=gib) == 0.0
-    # the KV of the context takes the room: stream the share that fits
-    kv = 1000  # bytes per token
-    total = fixed + experts // 2 + 2 * gib  # room for about half of the experts after working set and context KV
-    r = es.auto_resident(tmp_path, weights, total, 0, kv, 2 * gib // kv, working=0)
+    assert es.auto_resident(tmp_path, weights, weights + 10 * gib, 0, 0, working=gib) == 0.0
+    # the context's bytes (KV, activations, prefill workspace) take the room: stream the share that fits
+    total = fixed + experts // 2 + 2 * gib  # room for about half of the experts after the context's bytes
+    r = es.auto_resident(tmp_path, weights, total, 0, 2 * gib, working=0)
     assert 0.4 <= r <= 0.5
     # nothing fits even with the floor: the floor comes back and the admission check refuses with the numbers
-    assert es.auto_resident(tmp_path, weights, fixed, 0, 0, 0, working=0) == es.MIN_RESIDENT
+    assert es.auto_resident(tmp_path, weights, fixed, 0, 0, working=0) == es.MIN_RESIDENT
     # a checkpoint without stackable experts is left alone
-    assert es.auto_resident(tmp_path / "missing", 10 * gib, gib, 0, 0, 0) == 0.0
+    assert es.auto_resident(tmp_path / "missing", 10 * gib, gib, 0, 0) == 0.0
 
 
 def test_pack_is_a_sibling_directory_found_automatically(tmp_path):

@@ -363,13 +363,13 @@ def streamed_bytes(model_dir: str | Path, resident: float) -> int:
 
 
 def auto_resident(
-    model_dir: str | Path, weights_bytes: int, total: int, reserve: int, kv_per_token: int, context_tokens: int,
-    working: int = 1 << 30,
+    model_dir: str | Path, weights_bytes: int, total: int, reserve: int, context_bytes: int, working: int = 1 << 30,
 ) -> float:
-    """0.0 when the weights plus the KV of ``context_tokens`` fit the memory budget (no streaming); otherwise the
-    largest share of each layer's routed experts that does (never below MIN_RESIDENT: below it the caller's
-    admission check refuses with the real numbers). 0.0 as well when the checkpoint has no stackable experts."""
-    budget = total - reserve - kv_per_token * context_tokens - working
+    """0.0 when the weights plus ``context_bytes`` (what the admission gate estimates for a prompt of the planned
+    context: its KV, activations and prefill workspace) fit the memory budget (no streaming); otherwise the largest
+    share of each layer's routed experts that does (never below MIN_RESIDENT: below it the caller's admission check
+    refuses with the real numbers). 0.0 as well when the checkpoint has no stackable experts."""
+    budget = total - reserve - context_bytes - working
     if weights_bytes <= budget:
         return 0.0
     try:
