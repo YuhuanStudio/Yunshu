@@ -862,6 +862,13 @@ async def clear_cache(request: Request) -> dict:
         cleared = []
         for model, engine in engines:
             apc = getattr(engine, "_apc_backend", None)
+            # the finished reply held for its follow-up is stored by an idle timer after the request: drop it
+            # first, or it refills the cache right after this clear
+            discard = getattr(
+                getattr(engine, "_batch_runner", None), "discard_held_decode", None
+            )
+            if callable(discard):
+                discard()
             if apc is not None:
                 # Warm inflight work must settle before removal, otherwise it can
                 # repopulate the resident cache after a successful clear.

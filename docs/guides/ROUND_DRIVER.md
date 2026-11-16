@@ -80,6 +80,25 @@ attention runs in `chunk`-token query blocks on the absolute grid, and the narro
 same prompt as 512 / 1024 / 2048 / 4096-token spans gives identical hidden states and caches over all
 64 layers (`scripts/research/probe_span_bits.py`).
 
+### Memory admission, checkpoint flush and restart restore
+
+- Admission measures the cache cost per token and the prefill workspace for each layer kind at load. The packed
+  Qwen3.5 and Flash-Next layers are probed through their own prefill path (`round_driver/probe.py`: two spans, at
+  context 2048 and at a 32768-token zero-grown context, so the per-context attention cost shows). The generic layer
+  keeps its upstream-forward probe.
+- With APC on, the estimate also counts the end-of-prefill checkpoint flush: 1.15 x the prompt's KV bytes (measured
+  1.10-1.15x on Qwen3.8-27B at 54K and 113K). Before this, the 27B estimate was 23-40% short of the measured peak at
+  8K, 32K and 64K. Qwen3.8-27B `memory_ladder` now passes with zero swap.
+- A checkpoint larger than the SSD write queue bound (1 GiB default; a 32K Qwen3.8-27B checkpoint is about 1.2 GiB)
+  was written only at shutdown, so a SIGKILL or crash left nothing on the SSD. Such a checkpoint now goes alone into an
+  empty queue. Qwen3.8-27B, 32K prompt, SIGKILL: after restart `cached_tokens` 32768, TTFT 0.71 s (before: 0 and 35 s).
+- The checkpoint below a request's final one (the last interval multiple) is kept: it is the restore point of a follow-up
+  that keeps the document and asks a new question (that request diverges after it, and the final checkpoint includes the
+  old question). A trial that skipped it saved 3.4 GiB of peak at 128K (Qwen3.8-27B) but left such a follow-up with no
+  hit (cached_tokens 0 on a 2688-token prompt), so it was dropped.
+- The idle trim (`idle_memory.IDLE_TRIM_S`, 30 s) returns the allocator pool and replay blocks. Read memory in the
+  idle state only after it.
+
 ## Lossless: what holds per row
 
 A row's arithmetic does not depend on which rows share the step, how many drafts the others

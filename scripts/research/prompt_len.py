@@ -66,7 +66,13 @@ def chat_tokens(tok, text, system=None, **template_kwargs):
     ]
     kw = {"enable_thinking": False}
     kw.update(template_kwargs)
-    out = tok.apply_chat_template(msgs, tokenize=True, add_generation_prompt=True, **kw)
+    try:
+        out = tok.apply_chat_template(
+            msgs, tokenize=True, add_generation_prompt=True, **kw
+        )
+    except ValueError:
+        # a family whose chat prompt is rendered by an engine-side encoder (DeepSeek V4: no template in the tokenizer)
+        return sum(len(_ids(tok, m["content"])) for m in msgs) + 4 * len(msgs) + 2
     ids = out["input_ids"] if hasattr(out, "keys") else out
     if ids and isinstance(ids[0], list):
         ids = ids[0]

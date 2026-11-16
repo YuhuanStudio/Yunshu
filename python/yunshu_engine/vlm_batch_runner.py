@@ -1605,6 +1605,19 @@ class VLMBatchRunner:
         timer.daemon = True
         timer.start()
 
+    def discard_held_decode(self) -> bool:
+        """Drop the finished reply's cache held for its follow-up (the idle timer would store it into the APC ~1 s
+        after the request, repopulating a cache the console just cleared); True when one was held. On the MLX
+        thread, like every store."""
+        pending = self.__dict__.pop("_decode_pending", None)
+        if pending is None:
+            return False
+        from .kernels.buffer_cache import offer_restore_buffers
+
+        with contextlib.suppress(Exception):
+            offer_restore_buffers(pending[2])
+        return True
+
     def _flush_decode_cache(self) -> None:
         pending = self.__dict__.pop("_decode_pending", None)
         if pending is None:

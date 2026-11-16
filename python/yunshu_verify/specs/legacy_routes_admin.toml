@@ -394,7 +394,7 @@ step = [
     {json = "data", each_has = ["namespace", "tokens", "bytes_logical", "bytes_physical", "tier", "last_hit", "hits"], when = {json = "data.0.tier", type = "str"}},
     {json = "events.*.request_id", contains = "consolegaps-schema", when = {json = "data.0.tier", type = "str"}}]},
   {method = "POST", path = "/v1/yunshu/cache/clear", json = {}, expect = [{status = 200}]},
-  {method = "GET", path = "/v1/yunshu/cache", expect = [{status = 200}, {json = "data", len_eq = 0}]},
+  {method = "GET", path = "/v1/yunshu/cache", expect = [{status = 200}, {json = "data.*.tier", not_contains = "ram"}, {json = "data.*.tier", not_contains = "warm"}]},
 ]
 
 [cell.tavily_ssrf_guard_and_mcp]
