@@ -1047,8 +1047,9 @@ def test_identity_cell_fails_closed_without_counters_and_when_candoff_drafts(tmp
     def off_drafts(name, prompt):
         return {**spec_for("cand", prompt), "mode": "mtp"} if name != "base" else spec_for(name, prompt)
 
+    (tmp_path / "again").mkdir()  # a fresh results dir: the same label would resume the first run
     code, v, _, _ = run_ab(
-        tmp_path, repo, monkeypatch,
+        tmp_path / "again", repo, monkeypatch,
         {**BASE_SCRIPT, "capture": digest_capture(spec=off_drafts), "mode": {"cand": "mtp", "base": "mtp"}},
         suite="identity",
     )
