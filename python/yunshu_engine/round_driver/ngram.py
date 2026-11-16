@@ -108,7 +108,10 @@ class NgramDrafter:
         """One decode step of this row (a window of ``length`` positions) cost ``seconds``."""
         self.steps += 1
         if self.steps > 1:  # the first step after a prompt carries one-off costs
-            self.cost.observe(length, seconds * 1e3)
+            ms = seconds * 1e3
+            if length not in self.cost.points and self.cost.points:
+                ms = min(ms, 2.0 * self.cost(length))  # a new length's first sample carries kernel compiles
+            self.cost.observe(length, ms)
 
     def observe(self, drafted: int, landed: int) -> None:
         if not drafted:
