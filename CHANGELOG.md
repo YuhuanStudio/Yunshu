@@ -99,6 +99,7 @@ patch release collects them.
 - Opt-in draft-LM (`YUNSHU_DRAFT_MODEL`) and Gemma-4 assistant (`YUNSHU_GEMMA4_ASSISTANT`) drafters on the round driver's generic layer.
 - Dev releases: every push between patch releases is published as `X.Y.Z.devN` (PyPI pre-release, `pip install --pre`) and a GitHub pre-release. Each dev release's notes list only what changed since the previous dev release; the patch release collects them all.
 - Benchmark harnesses label a context length by the served turn-1 prompt tokens (template included) and fail a cell whose served length is off.
+- `docs/guides/MODEL_BRINGUP.md`: how a new model family is brought up on the round driver and arch packages, with the acceptance checklist and the GLM-5.3 and DeepSeek-V4 worked example.
 
 ### Changed
 
