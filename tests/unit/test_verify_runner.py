@@ -31,14 +31,16 @@ BODY = {
 }
 
 
-def chk(exp, status=200, headers=None, body=BODY, text="hello"):
+def chk(exp, status=200, headers=None, body=BODY, text="hello", raw=None):
     return ex.check(
-        exp, status, headers or {"Content-Type": "application/json"}, body, text
+        exp, status, headers or {"Content-Type": "application/json"}, body, text, raw
     )
 
 
 GOOD_BAD = [  # (expectation, holds, fails)
     ({"json": "object", "eq": "list"}, {}, {"body": {"object": "x"}}),
+    ({"bytes": True, "len_gt": 2}, {"raw": b"abc"}, {"raw": b"a"}),
+    ({"bytes": True, "starts_with": "RI"}, {"raw": b"RIFF"}, {"raw": b"WAVE"}),
     ({"json": "name", "ne": "other"}, {}, {"body": {"name": "other"}}),
     ({"json": "data", "type": "list"}, {}, {"body": {"data": "no"}}),
     (
@@ -298,8 +300,15 @@ class Resp:
             raise ValueError("not json")
         return self._body if self._body is not None else json.loads(self.text)
 
+    @property
+    def content(self):
+        return self.text.encode()
+
     def iter_text(self):
         yield self.text
+
+    def iter_bytes(self):
+        yield self.text.encode()
 
     def __enter__(self):
         return self

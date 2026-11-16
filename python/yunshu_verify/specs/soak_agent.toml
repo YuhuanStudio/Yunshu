@@ -1,0 +1,26 @@
+# Sustained mixed load (soak) and a scripted tool-using session (agent_session) against the served model.
+# The soak is 10 minutes of load: NOT in the nightly tier, because the nightly 27B budget test (test_verify_modality.py)
+# and Flash-Next's nightly slot cannot both hold with 11 more minutes per model. Its nightly default is the decision the
+# lead has to make (a budget change). The session is a few short requests with an idle gap and fits the nightly budget.
+
+[cell.soak_mixed]
+covers = ["feature:cancel@batch", "feature:idle_memory_return@batch"]
+level = "L2"
+kind = "soak"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "bringup"]
+timing = true
+est_s = 720
+minutes = 10
+
+[cell.agent_session_read]
+covers = ["feature:apc_prefix_cache@batch"]
+level = "L1"
+kind = "agent_session"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "bringup"]  # not nightly: the 27B nightly estimate must stay inside its 40-minute budget
+est_s = 240
+files = 3
+gap_s = 30

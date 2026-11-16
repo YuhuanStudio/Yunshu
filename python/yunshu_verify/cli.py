@@ -17,6 +17,7 @@ from . import (
     executors,
     m3,
     manifest,
+    nightly,
     queue,
     report,
     runner,
@@ -413,22 +414,26 @@ def cmd_gpu(a) -> int:
 def cmd_nightly(a) -> int:
     """The nightly tier over the catalog's nightly models, one gpuq job each at an idle-gated priority, inside a GPU budget.
 
-    Models run in catalog order; one whose estimate would pass the budget is skipped and named, never half-run. The jobs
-    queue below normal work (priority -1: preempted by it, started only when serving is idle)."""
-    import argparse
-
-    rows = []
-    for entry in load_catalog():
-        if not entry.get("nightly") or "m5" not in entry["devices"]:
-            continue
+    `--day` picks the rotation (see nightly.py): only the models tagged for that weekday, plus the untagged ones. Models run in
+    catalog order; one whose estimate would pass the budget is skipped and named, never half-run. The jobs queue below normal
+    work (priority -1: preempted by it, started only when serving is idle). `--report` compares the stored nightly runs instead."""
+    if a.report:
+        return nightly.report(ResultStore(a.results))
+    rows = [
+        e for e in load_catalog() if e.get("nightly") and "m5" in e["devices"]
+    ]
+    rows = nightly.select_models(rows, a.day)
+    print(f"nightly for {a.day if a.day != 'auto' else nightly.day_tag('auto')}: {len(rows)} model(s)")
+    plans = []
+    for entry in rows:
         plan = runner.select(
             cov.load_specs(), target="server", traits=frozenset(entry.get("traits", ())), tier="nightly", only=[]
         )
         if plan.run:
             est = queue.estimate_s(plan.run, queue._load_estimate(entry, a.models_dir)) / 60
-            rows.append((entry, est))
+            plans.append((entry, est))
     used, failed = 0.0, 0
-    for entry, est in rows:
+    for entry, est in plans:
         over = used + est > a.budget_min
         print(f"{entry['id']}: {est:.0f} min estimated, {used:.0f}/{a.budget_min:.0f} used -> {'skipped (budget)' if over else 'run'}")
         if over:
@@ -888,6 +893,17 @@ def main(argv: list[str] | None = None) -> int:
     ni.add_argument("--budget-min", type=float, default=120)
     ni.add_argument("--priority", type=int, default=-1)
     ni.add_argument("--dry-run", action="store_true")
+    ni.add_argument(
+        "--day",
+        choices=nightly.DAY_CHOICES,
+        default="all",
+        help="rotation: auto = today's weekday; a weekday = its models (untagged models run every night); all = every nightly model",
+    )
+    ni.add_argument(
+        "--report",
+        action="store_true",
+        help="compare each nightly model's latest run with the previous one; exit 1 on a PASS cell that now fails",
+    )
     ni.add_argument("--models-dir")
     ni.add_argument("--results", metavar="DIR")
     ni.set_defaults(fn=cmd_nightly)

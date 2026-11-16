@@ -8,7 +8,8 @@ An expectation is a table with one subject and one operator:
     {text = true, contains = "ok"}      {json = "error.message", matches = "^no such"}
     {json = "error", absent = true}
 
-A subject takes one or more operators, all of which must hold. Subjects: ``status``, ``json`` (a dotted path into the parsed body), ``header``, ``text`` (the raw body). For a
+A subject takes one or more operators, all of which must hold. Subjects: ``status``, ``json`` (a dotted path into the parsed body), ``header``, ``text`` (the body decoded as text) and
+``bytes`` (the raw body: ``{bytes = true, len_eq = 32044, starts_with = "RIFF"}``, for a binary answer such as a file). For a
 streamed step the body is ``{"events": [<data: payloads>], "done": <saw [DONE]>}``. Operators are in ``OPS``; a
 path with no operator must exist.
 """
@@ -35,8 +36,12 @@ def _type(got, want) -> bool:
 
 
 def _text(got) -> str:
-    if got is MISSING:  # an absent field fails its expectation (FAIL), it must not crash the report (INFRA)
+    if (
+        got is MISSING
+    ):  # an absent field fails its expectation (FAIL), it must not crash the report (INFRA)
         return "<absent>"
+    if isinstance(got, (bytes, bytearray)):
+        return f"<{len(got)} bytes>"
     return got if isinstance(got, str) else json.dumps(got, sort_keys=True)
 
 
@@ -54,6 +59,8 @@ OPS = {
     "lte": lambda got, want: isinstance(got, (int, float)) and got <= want,
     "len_gte": lambda got, want: hasattr(got, "__len__") and len(got) >= want,
     "len_eq": lambda got, want: hasattr(got, "__len__") and len(got) == want,
+    "len_gt": lambda got, want: hasattr(got, "__len__") and len(got) > want,
+    "starts_with": lambda got, want: isinstance(got, (bytes, str)) and got.startswith(want.encode() if isinstance(got, bytes) else want),
     "joined_contains": lambda got, want: isinstance(got, list) and want in "".join(map(_text, got)),
     "absent": lambda got, want: (got is MISSING) is bool(want),
     "joined_matches": lambda got, want: isinstance(got, list)
@@ -66,7 +73,10 @@ OPS = {
     "joined_nonempty": lambda got, want: isinstance(got, list) and bool("".join(map(_text, got)).strip()) is bool(want),
     "distinct_words_gte": lambda got, want: isinstance(got, str) and len(set(re.findall(r"\w+", got.casefold()))) >= want,
 }  # fmt: skip
-SUBJECTS = ("status", "json", "header", "text")
+SUBJECTS = ("status", "json", "header", "text", "bytes")
+# field arithmetic: a value against another path of the same body (two json paths, a difference, a ratio)
+PATH_OPS = ("gte_path", "lte_path", "eq_path")
+ARITH = (*PATH_OPS, "eq_diff", "ratio_between")
 
 
 def lookup(doc: Any, path: str) -> Any:
@@ -102,7 +112,13 @@ def validate(exp: dict, where: str) -> None:
             f"{where}: an expectation has exactly one subject of {SUBJECTS}: {exp}"
         )
     ops = [k for k in exp if k in OPS]
-    extra = set(exp) - set(ops) - set(SUBJECTS) - {"eq_sum", "joined_eq_path", "when"}
+    arith = [k for k in ARITH if k in exp]
+    extra = (
+        set(exp)
+        - set(ops)
+        - set(SUBJECTS)
+        - {"eq_sum", "joined_eq_path", "when", "over", *ARITH}
+    )
     if "when" in exp:
         validate(exp["when"], f"{where} when")
         if "when" in exp["when"]:
@@ -111,8 +127,37 @@ def validate(exp: dict, where: str) -> None:
         raise ValueError(f"{where}: eq_sum is a non-empty list of json paths")
     if extra:
         raise ValueError(f"{where}: unknown keys {sorted(extra)} in {exp}")
-    if subjects[0] == "status" and ops:
+    if subjects[0] == "status" and (ops or arith):
         raise ValueError(f"{where}: status takes a number or a list, not an operator")
+    for k in PATH_OPS:
+        if k in exp and not (isinstance(exp[k], str) and exp[k]):
+            raise ValueError(f"{where}: {k} is the json path to compare with")
+    if "eq_diff" in exp and not (
+        isinstance(exp["eq_diff"], list)
+        and len(exp["eq_diff"]) == 2
+        and all(isinstance(q, str) and q for q in exp["eq_diff"])
+    ):
+        raise ValueError(
+            f"{where}: eq_diff is two json paths [a, b]: the subject equals a - b"
+        )
+    if "ratio_between" in exp:
+        rng = exp["ratio_between"]
+        if not (
+            isinstance(rng, list)
+            and len(rng) == 2
+            and all(
+                isinstance(x, (int, float)) and not isinstance(x, bool) for x in rng
+            )
+        ):
+            raise ValueError(f"{where}: ratio_between is [lo, hi]")
+        if not 0 <= rng[0] <= rng[1]:
+            raise ValueError(f"{where}: ratio_between needs 0 <= lo <= hi")
+        if not (isinstance(exp.get("over"), str) and exp["over"]):
+            raise ValueError(
+                f"{where}: ratio_between divides the subject by the json path named in over"
+            )
+    if "over" in exp and "ratio_between" not in exp:
+        raise ValueError(f"{where}: over is only the divisor of ratio_between")
     if "type" in exp and exp["type"] not in _TYPES:
         raise ValueError(f"{where}: unknown type {exp['type']!r}")
     if "distinct_words_gte" in exp:
@@ -130,14 +175,55 @@ def _pieces(v) -> str:
     return "".join(x for x in (v if isinstance(v, list) else [v]) if isinstance(x, str))
 
 
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _arith(exp: dict, got: Any, body: Any, label: str) -> str | None:
+    """The field arithmetic operators: each returns a sentence when it does not hold."""
+    if got is MISSING:
+        return f"{label} is absent"
+    for k in PATH_OPS:
+        if k not in exp:
+            continue
+        other = lookup(body, exp[k])
+        if other is MISSING:
+            return f"{label} is compared with {exp[k]}, which is absent"
+        if k == "eq_path":
+            if got != other:
+                return f"{label} = {_text(got)[:60]!r} is not {exp[k]} = {_text(other)[:60]!r}"
+        elif not (_num(got) and _num(other)):
+            return f"{label} and {exp[k]} must both be numbers"
+        elif (k == "gte_path" and got < other) or (k == "lte_path" and got > other):
+            op = ">=" if k == "gte_path" else "<="
+            return f"{label} = {got} is not {op} {exp[k]} = {other}"
+    if "eq_diff" in exp:
+        a, b = (lookup(body, q) for q in exp["eq_diff"])
+        if not (_num(got) and _num(a) and _num(b)):
+            return (
+                f"{label} and {exp['eq_diff']} must all be numbers present in the body"
+            )
+        if got != a - b:
+            return f"{label} = {got} is not {exp['eq_diff'][0]} - {exp['eq_diff'][1]} = {a - b}"
+    if "ratio_between" in exp:
+        lo, hi = exp["ratio_between"]
+        d = lookup(body, exp["over"])
+        if not (_num(got) and _num(d)) or d == 0:
+            return f"{label} / {exp['over']} is undefined: the divisor is not a non-zero number"
+        ratio = got / d
+        if not lo <= ratio <= hi:
+            return f"{label} / {exp['over']} = {ratio:.4g} is outside [{lo}, {hi}]"
+    return None
+
+
 def check(
-    exp: dict, status: int, headers: dict[str, str], body: Any, text: str
+    exp: dict, status: int, headers: dict[str, str], body: Any, text: str, raw: bytes | None = None
 ) -> str | None:
     """None when the expectation holds, else one sentence saying what was found."""
     if (
         "when" in exp
     ):  # a conditional expectation: it applies only when its `when` expectation holds
-        if check(exp["when"], status, headers, body, text) is not None:
+        if check(exp["when"], status, headers, body, text, raw) is not None:
             return None
         exp = {k: v for k, v in exp.items() if k != "when"}
     if "status" in exp:
@@ -150,6 +236,8 @@ def check(
         label = f"header {exp['header']}"
     elif "text" in exp:
         got, label = text, "body text"
+    elif "bytes" in exp:
+        got, label = (MISSING if raw is None else raw), "body bytes"
     else:
         got = lookup(body, exp["json"])
         label = f"json {exp['json']}"
@@ -168,7 +256,15 @@ def check(
         other = lookup(body, exp["joined_eq_path"])
         if other is MISSING or got is MISSING or _pieces(got) != _pieces(other):
             return f"{label} joined is not the text joined from {exp['joined_eq_path']}"
-    if not ops and "eq_sum" not in exp and "joined_eq_path" not in exp:
+    arith_msg = _arith(exp, got, body, label) if any(k in exp for k in ARITH) else None
+    if arith_msg:
+        return arith_msg
+    if (
+        not ops
+        and "eq_sum" not in exp
+        and "joined_eq_path" not in exp
+        and not any(k in exp for k in ARITH)
+    ):
         return None if got is not MISSING else f"{label} is absent"
     if not ops:
         return None

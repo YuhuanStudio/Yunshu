@@ -8,7 +8,8 @@ driver's fair-fresh rules (latest competitor releases, interleaved reps, rep 3 b
 Judgement, fail closed. INFRA: the job did not finish cleanly (not done, nonzero rc) or its log has no completion
 line. FAIL: a planned record is missing (the audit manifest's cells x reps, each complete in its raw file) or the
 driver's audit (``fullcmp_audit.py``, run through ``fullcmp_run.run_audit``) reports a violation. PASS: neither.
-The verdict is one run of tier ``compare`` with cell ``compare:<batch>``.
+The verdict is one run of tier ``compare`` with cell ``compare:<batch>``. A plan with no job (nothing for the driver to run,
+e.g. B5 agent rows, which the driver gives no harness part) is INFRA with the reason; nothing is queued.
 """
 
 from __future__ import annotations
@@ -28,6 +29,10 @@ BATCHES = ("B1", "B2", "B4", "B5")
 DRIVER = REPO_ROOT / "scripts" / "research" / "fullcmp_run.py"
 MARGIN = 1.5  # the batch's rep 3 and end-of-batch rerun add jobs beyond the planned slots
 SLACK_MIN = 60.0
+
+
+class NoPlanError(ValueError):
+    """The manifest plans no job for the batch: nothing to queue."""
 
 
 def _module(name: str, path: Path):
@@ -57,7 +62,7 @@ def job_budget(drv, batch: str, manifest: Path) -> tuple[float, float]:
     rerun, and the largest slot stall watch. Planning only: reads the manifest and the pin, runs nothing."""
     plan = drv.plan_batch(drv.load_rows(manifest), batch, json.loads(drv.PIN_PATH.read_text()))
     if not plan.jobs:
-        raise ValueError(f"{batch}: the manifest plans no job (every row skipped or no {batch} rows)")
+        raise NoPlanError(f"{batch}: the manifest plans no job (every row skipped or no {batch} rows)")
     total = sum(j.timeout_min for j in plan.jobs)
     stall = max(j.stall_min for j in plan.jobs)
     return total * MARGIN + SLACK_MIN, stall
@@ -127,7 +132,10 @@ def run(
     store = ResultStore(results)
     started = time.time()
     run_id = runner.new_run_id(commit, f"compare-{batch.lower()}")
-    timeout, stall = job_budget(drv, batch, manifest)
+    try:
+        timeout, stall = job_budget(drv, batch, manifest)
+    except NoPlanError as exc:  # nothing planned (B5 agent rows get no harness part): nothing queued, INFRA
+        return _record(store, run_id, batch, commit, started, "INFRA", [str(exc)], [], log)
     label = f"verify-compare-{batch.lower()}-{uuid.uuid4().hex[:6]}"  # not fullcmp-: the driver's foreign-job check ignores it
     jid = gq.submit(label, driver_argv(batch, manifest), timeout_min=timeout, stall_min=stall, mem_gb=24.0,
                     priority=priority, quiet=True, cwd=REPO_ROOT)  # fmt: skip
@@ -148,12 +156,19 @@ def run(
             complete=drv.cell_complete,
             audit_rc=lambda: drv.run_audit(drv.RAW_ROOT, audit_manifest),
         )
+    return _record(store, run_id, batch, commit, started, status, reasons, [jid], log)
+
+
+def _record(store, run_id, batch, commit, started, status, reasons, jobs, log):
+    """Store the one cell and the run's verdict; returns (status, reasons, job ids)."""
+    from . import runner
+
     wall = round(time.time() - started, 1)
     store.append(run_id, runner.run_event(run_id, "compare", "m5", started, commit_sha=commit, branch=f"compare:{batch}"))
     store.append(run_id, {"t": "cell", "run_id": run_id, "cell_id": f"compare:{batch}", "session_id": f"{run_id}/compare",
                           "model": f"fullcmp-{batch}", "variant": "compare", "status": status, "wall_s": wall,
-                          "probes_json": {"jobs": [jid]}, "reasons": reasons})  # fmt: skip
+                          "probes_json": {"jobs": jobs}, "reasons": reasons})  # fmt: skip
     store.append(run_id, runner.run_event(run_id, "compare", "m5", started, commit_sha=commit, branch=f"compare:{batch}",
                                           ended=time.time(), verdict=status, wall_s=wall))  # fmt: skip
-    log(f"compare {batch}: {status} {'; '.join(reasons)[:300]}  job {jid}  run {run_id}")
-    return status, reasons, [jid]
+    log(f"compare {batch}: {status} {'; '.join(reasons)[:300]}  job {', '.join(jobs) or '-'}  run {run_id}")
+    return status, reasons, jobs

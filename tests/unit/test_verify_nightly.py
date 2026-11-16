@@ -1,0 +1,107 @@
+"""The nightly rotation (weekday selection, budget skip) and the nightly regression report, on a throwaway result store."""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "python"))
+
+from yunshu_verify import cli, nightly  # noqa: E402
+from yunshu_verify.sources.models import load_catalog  # noqa: E402
+from yunshu_verify.store import ResultStore  # noqa: E402
+
+MON, SAT = datetime.date(2026, 11, 16), datetime.date(2026, 11, 21)  # 2026-11-16 is a Monday
+
+
+def _ns(**kw):
+    base = dict(budget_min=120.0, priority=-1, dry_run=True, models_dir=None, results=None, day="all", report=False)
+    return argparse.Namespace(**{**base, **kw})
+
+
+def _add_nightly(store, run_id, sha, started, cells, *, model="m", tier="nightly", verdict="PASS"):
+    """One finished run of `model`: `cells` maps cell id -> status."""
+    store.append(run_id, {"t": "run", "run_id": run_id, "commit_sha": sha, "branch": "main", "tier": tier,
+                          "device": "m5", "started": started, "ended": started + 60, "verdict": verdict})  # fmt: skip
+    for cell_id, status in cells.items():
+        store.append(run_id, {"t": "cell", "run_id": run_id, "cell_id": cell_id, "session_id": f"{run_id}/{model}",
+                              "model": model, "variant": "default", "status": status, "wall_s": 1.0})  # fmt: skip
+
+
+def test_day_tag_and_selection_by_weekday():
+    assert nightly.day_tag("auto", MON) == "mon" and nightly.day_tag("auto", SAT) == "sat"
+    assert nightly.day_tag("all") is None and nightly.day_tag("fri") == "fri"
+    with pytest.raises(ValueError):
+        nightly.day_tag("someday")
+    rows = [{"id": "a", "nightly_days": ["mon"]}, {"id": "b", "nightly_days": ["tue"]}, {"id": "c"}]
+    assert [r["id"] for r in nightly.select_models(rows, "auto", MON)] == ["a", "c"]  # untagged rows run every night
+    assert [r["id"] for r in nightly.select_models(rows, "tue")] == ["b", "c"]
+    assert [r["id"] for r in nightly.select_models(rows, "all")] == ["a", "b", "c"]
+
+
+def test_catalog_rotation_puts_the_27b_on_monday_only():
+    rows = [e for e in load_catalog() if e.get("nightly") and "m5" in e["devices"]]
+    assert [r["id"] for r in nightly.select_models(rows, "auto", MON)] == ["qwen3.8-27b-oq4e-mtp"]
+    assert "qwen3.8-27b-oq4e-mtp" not in [r["id"] for r in nightly.select_models(rows, "auto", SAT)]
+
+
+def test_nightly_budget_skip_queues_nothing_over_budget(monkeypatch, capsys):
+    queued = []
+    monkeypatch.setattr(cli, "cmd_gpu", lambda ns: queued.append(ns) or 0)
+    assert cli.cmd_nightly(_ns(dry_run=False, budget_min=0.0, day="auto")) == 0
+    assert queued == [] and "skipped (budget)" in capsys.readouterr().out
+    assert cli.cmd_nightly(_ns(dry_run=False, budget_min=1000.0, day="mon")) == 0
+    assert [(q.model, q.priority, q.tier) for q in queued] == [("qwen3.8-27b-oq4e-mtp", -1, "nightly")]
+
+
+def test_every_night_fits_the_budget_and_the_27b_is_under_40_minutes(capsys):
+    assert cli.cmd_nightly(_ns(budget_min=120.0, day="mon")) == 0
+    line = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("qwen3.8-27b-oq4e-mtp:"))
+    assert int(line.split(":")[1].split()[0]) < 40, line
+    for day in ("mon", "tue", "wed", "thu", "fri", "sat", "sun"):
+        cli.cmd_nightly(_ns(budget_min=120.0, day=day))
+        out = capsys.readouterr().out
+        assert "skipped (budget)" not in out, f"{day}: {out}"
+
+
+def test_report_detects_a_pass_that_now_fails(tmp_path, capsys):
+    store = ResultStore(tmp_path)
+    _add_nightly(store, "r1", "a" * 40, 1.0, {"c1": "PASS", "c2": "PASS"})
+    _add_nightly(store, "r2", "b" * 40, 2.0, {"c1": "FAIL", "c2": "PASS"})
+    assert nightly.report(store) == 1
+    assert "REGRESSION c1[default]: PASS -> FAIL" in capsys.readouterr().out
+
+
+def test_report_counts_infra_as_a_regression(tmp_path, capsys):
+    store = ResultStore(tmp_path)
+    _add_nightly(store, "r1", "a" * 40, 1.0, {"c1": "PASS"})
+    _add_nightly(store, "r2", "b" * 40, 2.0, {"c1": "INFRA"})
+    assert nightly.report(store) == 1
+    assert "PASS -> INFRA" in capsys.readouterr().out
+
+
+def test_report_without_regression_exits_zero_and_names_weakened_cells(tmp_path, capsys):
+    store = ResultStore(tmp_path)
+    _add_nightly(store, "r1", "a" * 40, 1.0, {"c1": "PASS", "c2": "PASS", "c3": "FAIL"})
+    _add_nightly(store, "r2", "b" * 40, 2.0, {"c1": "PASS", "c2": "INCONCLUSIVE", "c3": "PASS"})
+    assert nightly.report(store) == 0
+    out = capsys.readouterr().out
+    assert "0 regression(s)" in out and "weakened c2[default]: PASS -> INCONCLUSIVE" in out
+
+
+def test_report_ignores_other_tiers_and_unfinished_runs(tmp_path):
+    store = ResultStore(tmp_path)
+    _add_nightly(store, "r1", "a" * 40, 1.0, {"c1": "PASS"})
+    _add_nightly(store, "merge", "b" * 40, 2.0, {"c1": "FAIL"}, tier="merge")  # a merge-tier FAIL is not a nightly regression
+    _add_nightly(store, "open", "c" * 40, 3.0, {"c1": "FAIL"}, verdict=None)  # never finished: no verdict, not compared
+    assert nightly.report(store) == 0
+
+
+def test_report_on_an_empty_store_is_not_run_and_fails(tmp_path, capsys):
+    assert nightly.report(ResultStore(tmp_path)) == 1
+    assert "NOT_RUN" in capsys.readouterr().out

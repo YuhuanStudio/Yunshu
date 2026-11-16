@@ -1,0 +1,79 @@
+# Absolute answer quality of one build (executors/quality_eval.py): release and nightly only. Each threshold names its source
+# (the lint requires one). Item counts are small so the 27B nightly estimate stays inside its budget; the paired gate
+# (`yunshu-verify ab --suite quality`) is the comparison, this is the floor of one build.
+
+[cell.quality_mmlu_pro]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "quality_eval"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "bringup"]  # not nightly: the 27B nightly estimate must stay inside its 40-minute budget (run on release or a dedicated night)
+est_s = 120
+scoring = "letter"
+thinking = "off"
+dataset = {name = "mmlu_pro", paths = ["/Volumes/P5Plus/datasets/mmlu_pro/mmlu_pro_test.jsonl", "reference/omlx/omlx/eval/data/mmlu_pro_test.jsonl"], items = 100}
+threshold = {min_accuracy = 0.75, source = "measurement 2026-10-03 (docs/guides/ACCURACY.md, MMLU-Pro row, thinking on): reference 84.02%, Yunshu 83.80% on 2000 items; 0.75 is a floor for thinking off, which is not yet measured (calibrate from the first nightly record)"}
+
+[cell.quality_needle]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "quality_eval"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "bringup"]  # not nightly: the 27B nightly estimate must stay inside its 40-minute budget (run on release or a dedicated night)
+est_s = 40
+scoring = "contains"
+thinking = "off"
+dataset = {name = "needle", generator = "needle", facts = [2300], items = 4}
+threshold = {min_accuracy = 1.0, source = "spec: executors/needle.py, every item correct outside an A/B run (32K context, 2300 reference notes)"}
+
+[cell.quality_json_schema]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "quality_eval"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "bringup"]  # not nightly: the 27B nightly estimate must stay inside its 40-minute budget (run on release or a dedicated night)
+est_s = 15
+scoring = "json_schema"
+thinking = "off"
+max_tokens = 256
+dataset = {name = "json_schema_probe", items = [
+  {id = "book", prompt = "Describe the book 'Dune' by Frank Herbert.", schema = {type = "object", properties = {title = {type = "string"}, year = {type = "integer"}, genres = {type = "array", items = {type = "string"}}}, required = ["title", "year", "genres"], additionalProperties = false}},
+  {id = "colour", prompt = "What colour do you get by mixing blue and yellow?", schema = {type = "object", properties = {answer = {type = "string"}, confidence = {type = "number"}}, required = ["answer", "confidence"], additionalProperties = false}},
+  {id = "planet", prompt = "Give the third planet from the Sun and whether it has moons.", schema = {type = "object", properties = {name = {type = "string"}, has_moons = {type = "boolean"}}, required = ["name", "has_moons"], additionalProperties = false}},
+  {id = "sizes", prompt = "List three common shoe sizes as numbers.", schema = {type = "object", properties = {sizes = {type = "array", items = {type = "integer"}}}, required = ["sizes"], additionalProperties = false}},
+  {id = "status", prompt = "Report a status of 'ok' or 'error' for a healthy service.", schema = {type = "object", properties = {status = {type = "string", enum = ["ok", "error"]}}, required = ["status"], additionalProperties = false}},
+  {id = "city", prompt = "Name a capital city in Europe and its country.", schema = {type = "object", properties = {city = {type = "string"}, country = {type = "string"}}, required = ["city", "country"], additionalProperties = false}},
+  {id = "water", prompt = "At what temperature in Celsius does water boil at sea level?", schema = {type = "object", properties = {celsius = {type = "number"}}, required = ["celsius"], additionalProperties = false}},
+  {id = "primes", prompt = "Give the first four prime numbers.", schema = {type = "object", properties = {primes = {type = "array", items = {type = "integer"}}}, required = ["primes"], additionalProperties = false}},
+]}
+threshold = {min_accuracy = 1.0, source = "spec: OpenAI structured outputs, strict json_schema: every reply is one JSON document that conforms to the schema (a constrained decode of the engine; any miss is a defect)"}
+
+[cell.quality_tool_args]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "quality_eval"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "bringup"]  # not nightly: the 27B nightly estimate must stay inside its 40-minute budget (run on release or a dedicated night)
+est_s = 20
+scoring = "tool_args"
+thinking = "off"
+max_tokens = 256
+tools = [
+  {type = "function", function = {name = "get_weather", description = "Current weather for a city.", parameters = {type = "object", properties = {city = {type = "string"}, unit = {type = "string", enum = ["celsius", "fahrenheit"]}}, required = ["city"]}}},
+  {type = "function", function = {name = "set_timer", description = "Start a countdown timer.", parameters = {type = "object", properties = {seconds = {type = "integer"}}, required = ["seconds"]}}},
+]
+dataset = {name = "tool_probe", items = [
+  {id = "paris", prompt = "What is the weather in Paris, in celsius?", expect = {name = "get_weather", args = {city = "Paris", unit = "celsius"}}},
+  {id = "tokyo", prompt = "Weather in Tokyo please.", expect = {name = "get_weather", args = {city = "Tokyo"}}},
+  {id = "timer", prompt = "Set a timer for 90 seconds.", expect = {name = "set_timer", args = {seconds = 90}}},
+  {id = "cairo", prompt = "How hot is it in Cairo right now, in fahrenheit?", expect = {name = "get_weather", args = {city = "Cairo", unit = "fahrenheit"}}},
+  {id = "timer2", prompt = "Countdown of 300 seconds, start it now.", expect = {name = "set_timer", args = {seconds = 300}}},
+  {id = "oslo", prompt = "What's the weather like in Oslo?", expect = {name = "get_weather", args = {city = "Oslo"}}},
+  {id = "lima", prompt = "Check the weather for Lima in celsius.", expect = {name = "get_weather", args = {city = "Lima", unit = "celsius"}}},
+  {id = "timer3", prompt = "Start a 45 second timer.", expect = {name = "set_timer", args = {seconds = 45}}},
+]}
+threshold = {min_accuracy = 1.0, source = "spec: the prompts state every expected argument value outright, so a call with the wrong name or value is a defect (the same rule tool_parse applies to required arguments)"}

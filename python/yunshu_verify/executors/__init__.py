@@ -69,7 +69,11 @@ MODULES = (
     "round_profile",
     "probe",
     "needle",
+    "quality_eval",
     "ws_case",
+    "long_ladder",
+    "soak",
+    "agent_session",
 )
 _RUN: dict[str, Callable] = {}
 _VALIDATE: dict[str, Callable] = {}

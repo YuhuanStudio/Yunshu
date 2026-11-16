@@ -1,0 +1,23 @@
+# The console's A/B, trend and coverage-trend QA routes, checked against the fixture result store (never the real one).
+# The A/B positive path (base/candidate, comparison rows, arm cells) is unit-tested in tests/unit/test_admin_qa_ab.py on a
+# fixture that holds an A/B run; this cell holds the negative controls and the trend answers the shared fixture can give.
+# A malformed query is 400 through the gateway's validation handler (the router alone answers 422: see the unit test).
+
+[cell.qa_routes_ab]
+covers = [
+  "route:GET /v1/yunshu/qa/ab/{run_id}", "route:GET /v1/yunshu/qa/trend", "route:GET /v1/yunshu/qa/coverage/trend",
+]
+level = "L1"
+kind = "http_case"
+est_s = 2
+step = [
+  {method = "PATCH", path = "/v1/yunshu/config", json = {settings = {YUNSHU_VERIFY_RESULTS = "${qa_fixture}"}}, expect = [{status = 200}]},
+  {method = "GET", path = "/v1/yunshu/qa/ab/no-such-run", expect = [{status = 404}, {json = "error.message", contains = "no-such-run"}]},
+  {method = "GET", path = "/v1/yunshu/qa/ab/fixture-new", expect = [{status = 404}, {json = "error.message", contains = "not an A/B run"}]},
+  {method = "GET", path = "/v1/yunshu/qa/trend", expect = [{status = 400}]},
+  {method = "GET", path = "/v1/yunshu/qa/trend", params = {cell = "ok", metric = "decode_tps", model = "m"}, expect = [{status = 200}, {json = "object", eq = "yunshu.qa.trend"}, {json = "points", len_eq = 2}, {json = "points.1.value", eq = 12.5}, {json = "points.1.commit", eq = "abc123def"}, {json = "unit", eq = "tok/s"}]},
+  {method = "GET", path = "/v1/yunshu/qa/trend", params = {cell = "ok", metric = "decode_tps", limit = 2}, expect = [{status = 200}, {json = "points", len_eq = 2}]},
+  {method = "GET", path = "/v1/yunshu/qa/trend", params = {cell = "ok", metric = "decode_tps", limit = 1000}, expect = [{status = 400}]},
+  {method = "GET", path = "/v1/yunshu/qa/coverage/trend", expect = [{status = 200}, {json = "data", len_eq = 2}, {json = "data.1.counts.FAIL", eq = 1}]},
+  {method = "GET", path = "/v1/yunshu/qa/coverage/trend", params = {runs = 0}, expect = [{status = 400}]},
+]

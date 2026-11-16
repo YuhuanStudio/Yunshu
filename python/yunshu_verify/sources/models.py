@@ -9,6 +9,7 @@ from ..items import Item
 
 CATALOG = PACKAGE_DIR / "catalog" / "models.toml"
 REQUIRED = ("id", "name", "engine", "family", "devices")
+NIGHTLY_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")  # `nightly_days` tags (Monday first, as date.weekday())
 
 
 def load_catalog() -> list[dict]:
@@ -21,6 +22,9 @@ def load_catalog() -> list[dict]:
         if r["id"] in ids:
             raise ValueError(f"duplicate catalog id {r['id']}")
         ids.add(r["id"])
+        days = r.get("nightly_days")
+        if days is not None and (not r.get("nightly") or any(d not in NIGHTLY_DAYS for d in days)):
+            raise ValueError(f"catalog entry {r['id']}: nightly_days needs nightly = true and tags from {NIGHTLY_DAYS}")
     return rows
 
 

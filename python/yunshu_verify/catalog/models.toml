@@ -8,10 +8,12 @@
 #   dir     = checkpoint directory name under the models directory (sessions load it; absent: not loadable yet)
 #   known_gaps = [...]: engine gaps a cell reports as INCONCLUSIVE (never green) instead of FAIL
 #   nightly = true: the model is part of the nightly tier (yunshu-verify nightly)
+#   nightly_days = ["mon", ...]: the weekdays it runs in `nightly --day auto` (a nightly model without it runs every night)
 #   traits  = what the model is declared to serve; a cell that `requires` a trait the model lacks is N/A, with the trait named
 
 [[model]]
 id = "qwen3.8-27b-oq4e-mtp"
+nightly_days = ["mon"]
 name = "Jundot/Qwen3.8-27B-oQ4e-mtp"
 engine = "VLM"
 family = "qwen3_5"
@@ -51,6 +53,8 @@ traits = ["chat"]
 
 [[model]]
 id = "qwen3.5-9b-mlx-4bit"
+nightly = true
+nightly_days = ["sat"]
 name = "Qwen3.5-9B-MLX-4bit"
 engine = "VLM"
 family = "qwen3_5"
@@ -61,6 +65,8 @@ mem_gb = 30  # measured verify-job peak 26.5 GB (reservation was 26); ceil(peak 
 
 [[model]]
 id = "qwen3.5-2b-mlx-bf16"
+nightly = true
+nightly_days = ["sat"]
 name = "Qwen3.5-2B-MLX-bf16"
 engine = "VLM"
 family = "qwen3_5"
@@ -70,6 +76,8 @@ traits = ["chat", "vision"]
 
 [[model]]
 id = "qwen3.5-0.8b-mlx-bf16"
+nightly = true
+nightly_days = ["sat"]
 name = "Qwen3.5-0.8B-MLX-bf16"
 engine = "VLM"
 family = "qwen3_5"
@@ -80,6 +88,8 @@ mem_gb_long = 36  # measured peak 30.7 GB at 128K (ab long-speed, 2026-11-16) pl
 
 [[model]]
 id = "qwen2.5-3b-instruct-4bit"
+nightly = true
+nightly_days = ["sun"]
 name = "Qwen2.5-3B-Instruct-4bit"
 engine = "LLM"
 family = "qwen2"
@@ -90,6 +100,8 @@ note = "text-only mlx-lm fast path"
 
 [[model]]
 id = "gemma-4-e4b-it-bf16"
+nightly = true
+nightly_days = ["sun"]
 name = "gemma-4-e4b-it-bf16"
 engine = "VLM"
 family = "gemma4"
@@ -99,6 +111,8 @@ traits = ["chat"]
 
 [[model]]
 id = "gemma-4-e2b-it-4bit"
+nightly = true
+nightly_days = ["sun"]
 name = "mlx-community/gemma-4-e2b-it-4bit"
 engine = "VLM"
 family = "gemma4"
@@ -109,6 +123,8 @@ note = "audio, image, video in; 3.3 GB; generic layer"
 
 [[model]]
 id = "qwen3-omni-30b-a3b-instruct-4bit"
+nightly = true
+nightly_days = ["fri"]
 name = "Qwen3-Omni-30B-A3B-Instruct-4bit"
 engine = "VLM"
 family = "qwen3_omni_moe"
@@ -151,6 +167,7 @@ note = "image-to-image specialist, not a chat checkpoint; load failed in the 202
 
 [[model]]
 id = "qwen3.8-flash-next-oq2.5e-mtp"
+nightly_days = ["tue"]
 name = "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp"
 engine = "VLM"
 family = "qwen4_exp"
@@ -162,6 +179,7 @@ note = "default Flash-Next checkpoint (77 GB, PLE read from SSD); oQ3e / oQ4e ar
 
 [[model]]
 id = "deepseek-v4-flash"
+nightly_days = ["wed"]
 name = "DeepSeek-V4-Flash"
 engine = "VLM"
 family = "deepseek_v4"
@@ -174,6 +192,7 @@ note = "generic layer; declared alias, prefill-only caches, measured admission o
 
 [[model]]
 id = "glm-5.3"
+nightly_days = ["thu"]
 name = "GLM-5.3"
 engine = "VLM"
 family = "glm5_next"
@@ -186,6 +205,8 @@ note = "generic layer via the glm5_next arch alias"
 
 [[model]]
 id = "qwen3-asr-1.7b-bf16"
+nightly = true
+nightly_days = ["fri"]
 name = "Qwen3-ASR-1.7B-bf16"
 engine = "ASR"
 family = "qwen3_asr"
@@ -195,6 +216,8 @@ traits = ["asr", "multilingual"]
 
 [[model]]
 id = "qwen3-tts-1.7b-voicedesign-bf16"
+nightly = true
+nightly_days = ["fri"]
 name = "Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16"
 engine = "TTS"
 family = "qwen3_tts"
@@ -204,6 +227,8 @@ traits = ["tts", "voice_design"]
 
 [[model]]
 id = "glm-ocr-bf16"
+nightly = true
+nightly_days = ["fri"]
 name = "GLM-OCR-bf16"
 engine = "OCR"
 family = "glm_ocr"
@@ -231,6 +256,8 @@ traits = ["embedding"]
 
 [[model]]
 id = "z-image-turbo-mlx-4bit"
+nightly = true
+nightly_days = ["fri"]
 name = "Z-Image-Turbo-MLX-4bit"
 engine = "IMAGE_GEN"
 family = "z_image"

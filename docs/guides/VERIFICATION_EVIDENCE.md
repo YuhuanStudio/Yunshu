@@ -26,7 +26,7 @@ Plus 15 A/B-only cells: NOT_RUN (listed below).
 | Model | Traits used | Cells in the session | Run id |
 |---|---|---|---|
 | qwen3.5-9b-mlx-4bit | chat, vision, parallel_tools | every chat/vision cell (N/A for the rest) | 20261116-141444-6887ef04-qwen3.5-9b-mlx-4bit (FAIL, 71 cells) |
-| qwen3.5-9b-mlx-4bit, re-run of four corrected cells | same | request_id_echo, prompt_logprobs_echo, embeddings_refused_by_chat_models, vision_image_input_dialects | 20261116-144939-c6fc68e9-qwen3.5-9b-mlx-4bit (PASS, 4) |
+| qwen3.5-9b-mlx-4bit, re-run of four corrected cells | same | request_id_echo, prompt_logprobs_echo, embeddings_hidden_state_fallback_on_chat_models, vision_image_input_dialects | 20261116-144939-c6fc68e9-qwen3.5-9b-mlx-4bit (PASS, 4) |
 | qwen2.5-3b-instruct-4bit | chat, text_engine | forced_tool_uncompilable, vision_refused_by_text_models | 20261116-135914-6887ef04-qwen2.5-3b-instruct-4bit (PASS, 2) |
 | qwen3-asr-1.7b-bf16 | asr, multilingual | asr_spoken_words, asr_spoken_chinese, media_asr_garbage_audio_refused | 20261116-144730-74468c0f-qwen3-asr-1.7b-bf16 (PASS, 3) |
 | qwen3-tts-1.7b-voicedesign-bf16 | tts | tts_wav_length, media_tts_http_wire, media_tts_sdk_speech | 20261116-144755-74468c0f-qwen3-tts-1.7b-voicedesign-bf16 (PASS, 3) |
@@ -72,7 +72,7 @@ INFRA; it is superseded by the full session above and is not evidence.
 | context_overflow_refused | qwen3.5-9b-mlx-4bit | PASS | 2026-11-16 | 20261116-141444-6887ef04-qwen3.5-9b-mlx-4bit |  |
 | embeddings_dimensions_and_batch_order | qwen3-embedding-0.6b | PASS | 2026-11-16 | 20261116-144651-6887ef04-qwen3-embedding-0.6b |  |
 | embeddings_geometry | qwen3-embedding-0.6b | PASS | 2026-11-16 | 20261116-144651-6887ef04-qwen3-embedding-0.6b |  |
-| embeddings_refused_by_chat_models | qwen3.5-9b-mlx-4bit | PASS | 2026-11-16 | 20261116-144939-c6fc68e9-qwen3.5-9b-mlx-4bit | cell fixed: chat models answer /v1/embeddings (documented); re-run PASS; decision for lead |
+| embeddings_hidden_state_fallback_on_chat_models | qwen3.5-9b-mlx-4bit | PASS | 2026-11-16 | 20261116-144939-c6fc68e9-qwen3.5-9b-mlx-4bit | cell fixed: chat models answer /v1/embeddings (documented); re-run PASS; decision for lead |
 | embeddings_scoring | qwen3-embedding-0.6b | PASS | 2026-11-16 | 20261116-144651-6887ef04-qwen3-embedding-0.6b |  |
 | evals_run_poll | qwen3.5-9b-mlx-4bit | PASS | 2026-11-16 | 20261116-141444-6887ef04-qwen3.5-9b-mlx-4bit |  |
 | forced_tool_uncompilable | qwen2.5-3b-instruct-4bit | PASS | 2026-11-16 | 20261116-135914-6887ef04-qwen2.5-3b-instruct-4bit |  |
@@ -165,7 +165,7 @@ Each command below runs on the GPU queue and will answer N/A until the catalog d
 |---|---|---|
 | request_id_echo | x_yunshu.durations_ms absent | CELL wrong: the timings are under `x_yunshu.latency` (x_yunshu.py latency_breakdown). Fixed; re-run PASS. |
 | prompt_logprobs_echo | top-level prompt_logprobs absent | CELL wrong: completions puts `prompt_logprobs` per choice (routers/completions.py). Fixed; re-run PASS. |
-| embeddings_refused_by_chat_models | /v1/embeddings answers 200 on a chat model | CELL contradicted the documented contract: a chat model answers with hidden-state embeddings (routers/embeddings.py fallback; docs/guides/API_SURFACE.md). The refusal step is now the documented 200 answer; the empty-input 400 stays. Lead decision: confirm this contract, or make the engine refuse. Re-run PASS. |
+| embeddings_hidden_state_fallback_on_chat_models | /v1/embeddings answers 200 on a chat model | CELL contradicted the documented contract: a chat model answers with hidden-state embeddings (routers/embeddings.py fallback; docs/guides/API_SURFACE.md). The refusal step is now the documented 200 answer; the empty-input 400 stays. Lead decision: confirm this contract, or make the engine refuse. Re-run PASS. |
 | vision_image_input_dialects | Messages input_tokens = 1 | CELL wrong: Anthropic input_tokens excludes cache reads and the image was already cached by the Chat step. The Messages step now uses a fresh image. Re-run PASS. |
 | sdk_openai_evals_lifecycle | cancel of the run answers status completed, not canceled | OPEN. The tiny run finishes before the cancel, so the cell races; but a 200 "completed" answer to a cancel of a terminal run may also be an engine semantics issue. Needs a decision and a reproduction. |
 | console_cache_entries_after_request | POST /v1/yunshu/cache/clear 409 "cannot be proven idle" | OPEN, engine candidate: the clear follows a completed non-stream request. Not reproduced; the store has no server log. |

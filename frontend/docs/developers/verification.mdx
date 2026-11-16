@@ -103,6 +103,18 @@ Behavior that clients depend on is checked with the official tools rather than a
 - A route-coverage test fails when the application registers a route that no check or reviewed exemption names.
 - The release gate drives an installed build over HTTP with the official SDKs; see [Release gate](/docs/developers/release-gate).
 
+## The Verification page in the console
+
+The console's Verification page (`#/qa`, under Diagnostics) reads the result store read-only and never writes it. It needs `YUNSHU_VERIFY_RESULTS` set to the store directory and the `admin` permission; otherwise it says how to configure it.
+
+- **Runs and the selected run**: the recent runs with their verdict and cell counts. Selecting a run shows its failing cells with their reasons.
+- **A/B comparison** (runs of tier `ab`): the base and candidate commits, the suite, the label, GPU time and model loads; for each stage the paired change and noise of every metric (with its context length), and the per-arm cells by round.
+- **Receipts**: every cell of the selected run with its verdict and reasons; the raw probe summary is collapsed under each cell.
+- **Trend**: one metric over the recent runs as a line, with the series (and, for a metric measured at several context lengths, the context length) picked above it. Each point is a run's value, with its commit and time.
+- **Coverage**: the latest known status per source kind, and the items by status in each of the last runs, with the green share as a line.
+
+The same data is available from the engine's `/v1/yunshu/qa/...` routes; the repository guide `docs/guides/VERIFICATION.md` lists them.
+
 ## Related
 
 - [Release gate](/docs/developers/release-gate)

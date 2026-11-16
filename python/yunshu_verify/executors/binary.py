@@ -1,0 +1,152 @@
+"""Binary request fixtures, generated in the executor so no file lives on disk.
+
+A multipart ``files`` entry of an ``http_case`` step takes ``gen`` instead of ``content``:
+
+    gen = {kind = "wav", seconds = 1, rate = 16000, freq = 440, amp = 0.3}   # 16-bit mono sine
+    gen = {kind = "wav", seconds = 1, rate = 16000, silent = true}           # every sample zero
+    gen = {kind = "wav", seconds = 1, rate = 16000, corrupt = "magic"}       # RIFF magic replaced
+    gen = {kind = "wav", seconds = 1, rate = 16000, corrupt = "truncated"}   # data chunk claims more bytes than follow
+    gen = {kind = "png", width = 8, height = 8, rgb = [255, 0, 0]}          # one flat colour
+    gen = {kind = "bytes", hex = "00ff10"}                                    # arbitrary bytes
+
+``build`` returns the bytes; ``validate`` rejects a malformed generator when the spec is loaded.
+"""
+
+from __future__ import annotations
+
+import binascii
+import math
+import struct
+import zlib
+
+KINDS = {
+    "wav": {"seconds", "rate", "freq", "amp", "silent", "corrupt"},
+    "png": {"width", "height", "rgb"},
+    "bytes": {"hex"},
+}
+CORRUPT = ("magic", "truncated")
+MAX_SECONDS = 60
+RATES = (8000, 11025, 16000, 22050, 24000, 44100, 48000)
+MAX_SIDE = 1024
+MAX_BYTES = 1 << 20
+
+
+def validate(gen, where: str) -> None:
+    if not isinstance(gen, dict) or gen.get("kind") not in KINDS:
+        raise ValueError(f"{where}: gen.kind must be one of {sorted(KINDS)}")
+    extra = set(gen) - KINDS[gen["kind"]] - {"kind"}
+    if extra:
+        raise ValueError(f"{where}: gen.{gen['kind']} takes no {sorted(extra)}")
+    if gen["kind"] == "wav":
+        if not 0 < gen.get("seconds", 1) <= MAX_SECONDS:
+            raise ValueError(f"{where}: gen.seconds must be in (0, {MAX_SECONDS}]")
+        if gen.get("rate", 16000) not in RATES:
+            raise ValueError(f"{where}: gen.rate must be one of {RATES}")
+        if gen.get("corrupt", None) not in (None, *CORRUPT):
+            raise ValueError(f"{where}: gen.corrupt must be one of {CORRUPT}")
+        if gen.get("silent") and gen.get("corrupt"):
+            raise ValueError(
+                f"{where}: gen.silent and gen.corrupt are separate fixtures"
+            )
+    elif gen["kind"] == "png":
+        for side in ("width", "height"):
+            v = gen.get(side, 8)
+            if not (
+                isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= MAX_SIDE
+            ):
+                raise ValueError(
+                    f"{where}: gen.{side} must be an integer in [1, {MAX_SIDE}]"
+                )
+        rgb = gen.get("rgb", [255, 255, 255])
+        if not (
+            isinstance(rgb, list)
+            and len(rgb) == 3
+            and all(isinstance(c, int) and 0 <= c <= 255 for c in rgb)
+        ):
+            raise ValueError(f"{where}: gen.rgb is three integers in [0, 255]")
+    elif gen["kind"] == "bytes":
+        h = gen.get("hex")
+        if not isinstance(h, str) or len(h) % 2 or len(h) // 2 > MAX_BYTES:
+            raise ValueError(f"{where}: gen.hex is an even-length hex string")
+        try:
+            bytes.fromhex(h)
+        except ValueError as exc:
+            raise ValueError(f"{where}: gen.hex is not hex: {exc}") from exc
+
+
+def build(gen: dict) -> bytes:
+    if gen["kind"] == "wav":
+        return _wav(
+            float(gen.get("seconds", 1)),
+            int(gen.get("rate", 16000)),
+            float(gen.get("freq", 440)),
+            float(gen.get("amp", 0.3)),
+            bool(gen.get("silent")),
+            gen.get("corrupt"),
+        )
+    if gen["kind"] == "png":
+        return _png(
+            int(gen.get("width", 8)),
+            int(gen.get("height", 8)),
+            bytes(gen.get("rgb", [255, 255, 255])),
+        )
+    return bytes.fromhex(gen["hex"])
+
+
+def _wav(
+    seconds: float,
+    rate: int,
+    freq: float,
+    amp: float,
+    silent: bool,
+    corrupt: str | None,
+) -> bytes:
+    n = int(round(seconds * rate))
+    if silent:
+        samples = [0] * n
+    else:
+        scale = max(0.0, min(amp, 1.0)) * 32767
+        samples = [
+            int(scale * math.sin(2 * math.pi * freq * i / rate)) for i in range(n)
+        ]
+    data = struct.pack(f"<{n}h", *samples)
+    fmt = struct.pack("<HHIIHH", 1, 1, rate, rate * 2, 2, 16)  # PCM, mono, 16 bit
+    body = (
+        b"WAVE"
+        + b"fmt "
+        + struct.pack("<I", len(fmt))
+        + fmt
+        + b"data"
+        + struct.pack("<I", len(data))
+        + data
+    )
+    riff = b"RIFF" + struct.pack("<I", len(body)) + body
+    if corrupt == "magic":
+        return b"JUNK" + riff[4:]
+    if (
+        corrupt == "truncated"
+    ):  # the header still declares every sample; half the data is cut off
+        return riff[: len(riff) - len(data) // 2]
+    return riff
+
+
+def _png(width: int, height: int, rgb: bytes) -> bytes:
+    raw = b"".join(b"\x00" + rgb * width for _ in range(height))
+
+    def chunk(kind: bytes, payload: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(payload))
+            + kind
+            + payload
+            + struct.pack(">I", binascii.crc32(kind + payload) & 0xFFFFFFFF)
+        )
+
+    ihdr = struct.pack(
+        ">IIBBBBB", width, height, 8, 2, 0, 0, 0
+    )  # 8 bit, RGB, no interlace
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(raw))
+        + chunk(b"IEND", b"")
+    )

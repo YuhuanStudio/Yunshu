@@ -555,20 +555,12 @@ command = "yunshu-verify ab --suite quality"
 note = "same as bench.bench_mmlu_quick (the regression section passed on exit code, whatever the accuracy)"
 
 [[later]]
-legacy = "bench.bench_serve"
-reason = "DROP-CANDIDATE: imports a `sustained` module that is not in the repo and names scripts/bench_serve.py, a path that no longer exists; the serve comparison belongs to the fullcmp harness (scripts/dev/fullcmp_report.py). Delete the script and this row."
-
-[[later]]
 legacy = "bench.bench_sustained_decode"
 reason = "one long generation measuring thermal decay; needs a sustained-decode mode in the speed executor"
 
 [[later]]
 legacy = "regression.bench_sustained_decode"
 reason = "same as bench.bench_sustained_decode"
-
-[[later]]
-legacy = "bench.bench_throughput"
-reason = "DROP-CANDIDATE: superseded by speed_concurrent4 and ab_speed_conc (the Yunshu side) and scripts/dev/fullcmp_report.py (the competitor side); imports oMLX and vLLM-MLX packages that are not dependencies, names scripts/bench_throughput.py (gone), and cites a DELETE_CANDIDATES.md that does not exist. Delete the script and this row."
 
 [[later]]
 legacy = "bench.bench_unified"
@@ -661,9 +653,10 @@ gap = "the POST on an already prepared model (idempotent prepared = true, storag
 legacy = "route_checks.console_registration_cancel"
 reason = "needs a multi-model server, a real local checkpoint path to register, a concurrent load cancelled mid-flight and an HF snapshot registration"
 
-[[later]]
+[[partial]]
 legacy = "route_checks.console_reload"
-reason = "needs a multi-model server session (reload of a loaded model, 404 for an unknown id) and the 401 without a token needs an auth-token server"
+cells = ["console_reload_refused_without_token"]
+gap = "the 401 without a token is covered (auth-token server); the reload of a loaded model (200, was_loaded), the 404 for an unknown model id and the chat after reload need a multi-model server session"
 
 [[map]]
 legacy = "route_checks.evals"
@@ -675,10 +668,10 @@ legacy = "route_checks.messages_batches"
 cells = ["message_batches_validation", "sdk_anthropic_message_batches_lifecycle", "message_batches_poll_results"]
 note = "validation errors and 404s (message_batches_validation); SDK create/list/retrieve/cancel (sdk_anthropic_message_batches_lifecycle); the polled run to ended with request counts, the results JSONL, a 24-request cancel to ended with cancel_initiated_at, delete then 404 (message_batches_poll_results, served; the scripted engine answers it in the wire test)"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.models_admin_denied"
-cells = ["load_refused_without_model_manager"]
-gap = "the 401 for POST /v1/models/load without a token needs a server started with an auth token; the single-engine 400 naming the model manager is covered"
+cells = ["load_refused_without_model_manager", "models_load_admin_token"]
+note = "401 without a token in the OpenAI error shape, and the bearer request's single-engine 400 naming the model manager (models_load_admin_token, on a server started with YUNSHU_AUTH_TOKEN); the auth-off 400 (load_refused_without_model_manager)"
 
 [[later]]
 legacy = "route_checks.models_multi"
@@ -737,7 +730,7 @@ reason = "the ws_case executor exists; still needs a multi-model server session 
 
 [[partial]]
 legacy = "route_checks.embeddings"
-cells = ["embeddings_refused_by_chat_models", "embeddings_empty_input_and_pooling", "embeddings_geometry", "embeddings_scoring"]
+cells = ["embeddings_hidden_state_fallback_on_chat_models", "embeddings_empty_input_and_pooling", "embeddings_geometry", "embeddings_scoring"]
 gap = "FAILS on a real chat model: /v1/embeddings answers 200 instead of refusing (finding for the gateway, not a test bug); embedding checkpoints are covered by the modality cells"
 
 [[partial]]
@@ -769,8 +762,8 @@ reason = "needs a websocket client executor (request and cancel frames per api, 
 
 [[partial]]
 legacy = "route_checks.tavily"
-cells = ["protocol_endpoints_without_a_model", "tavily_ssrf_guard_and_mcp"]
-gap = "the fake backend the old check starts (search, extract, crawl, map, research polling to completed, a served-model answer, feedback and usage after real calls, MCP tools/call on a real extract)"
+cells = ["protocol_endpoints_without_a_model", "tavily_ssrf_guard_and_mcp", "tavily_extract_private_page_not_requested"]
+gap = "a served-model answer, research polling to completed (a real model's output), feedback and logs after real calls, and the usage count after real calls; the SSRF refusal (extract and MCP) with a recording fake page is covered by tavily_extract_private_page_not_requested; the fake search/crawl/map backend is not written yet"
 
 [[map]]
 legacy = "route_checks.agent-anthropic-client-tools"
@@ -844,9 +837,10 @@ legacy = "route_checks.tts_served"
 cells = ["tts_wav_length", "media_tts_http_wire", "media_tts_sdk_speech"]
 gap = "WAV sample rate >= 16 kHz, duration 1 to 20 s and non-silent peak, the Chinese clip's duration and peak, streamed PCM duration and peak (no byte-level audio analysis in http_case; modality tts checks a readable WAV that grows with text); speech uses the model's default voice, not alloy"
 
-[[later]]
+[[partial]]
 legacy = "route_checks.whisper_translations"
-reason = "needs Chinese speech as a multipart WAV for /v1/audio/translations and an English-text judge (CJK ratio, content words); http_case files are text only"
+cells = ["translation_accepts_multipart_wav"]
+gap = "the multipart WAV upload to /v1/audio/translations (JSON and text formats) is covered; the Chinese speech input (made by TTS), the English-text judge (CJK ratio, content words), and the SDK translations.create call are not"
 
 [[partial]]
 legacy = "route_checks.omni_audio_in"
@@ -902,8 +896,8 @@ gap = "text-model refusal of the computer tool is not specified: the cell assert
 
 [[partial]]
 legacy = "route_checks.respfeat-voices"
-cells = ["protocol_endpoints_without_a_model"]
-gap = "consent and voice enrollment upload a binary WAV recording and sample (http_case files are text only), the SDK voices.create call, the list check and the cleanup through the Files store"
+cells = ["protocol_endpoints_without_a_model", "voice_enrollment_multipart_wav"]
+gap = "the SDK voices.create call and the cleanup of the voice and consent recordings through the Files store (the file id is derived from the voice id, which http_case cannot do)"
 
 [[later]]
 legacy = "route_checks.respfeat-webrtc"
@@ -931,8 +925,8 @@ gap = "a server started with YUNSHU_MCP_SERVERS naming the stdio tiny_mcp.py (co
 
 [[partial]]
 legacy = "route_checks.mcp_connector"
-cells = ["anthropic_messages_wire", "responses_wire", "sdk_anthropic_wire", "sdk_openai_responses"]
-gap = "the fake MCP server (initialize, tools/list, tools/call) the old check starts, YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE, and the proof that the backend saw the calls"
+cells = ["anthropic_messages_wire", "responses_wire", "sdk_anthropic_wire", "sdk_openai_responses", "mcp_connector_fake_server"]
+gap = "the SDK-typed parse of mcp_list_tools, mcp_call and mcp_tool_result (the old check used the openai and anthropic SDK objects); mcp_connector_fake_server asserts the wire with the fake's request counts, served run pending"
 
 [[partial]]
 legacy = "route_checks.containers"
@@ -941,13 +935,13 @@ gap = "needs srt on PATH for the sandbox (503 without it on the helper); run onc
 
 [[partial]]
 legacy = "route_checks.web_search_provider"
-cells = ["anthropic_messages_wire", "responses_wire", "sdk_anthropic_wire", "sdk_openai_responses"]
-gap = "the fake SearXNG (YUNSHU_SEARXNG_URL, provider searxng) the old check starts and the proof that the backend saw each search; results, max_uses and usage.server_tool_use depend on it"
+cells = ["anthropic_messages_wire", "responses_wire", "sdk_anthropic_wire", "sdk_openai_responses", "web_search_fake_searxng"]
+gap = "the SDK-typed parse of the server_tool_use / web_search_tool_result objects (the old check used the anthropic and openai SDK objects); web_search_fake_searxng asserts the wire, max_uses and the fake's search count, served run pending"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.web_fetch_ssrf"
-cells = ["web_fetch_loopback_refused"]
-gap = "the proof that the loopback page was never requested needs a recording fake backend (the cell fetches an unlistened loopback port)"
+cells = ["web_fetch_loopback_refused", "web_fetch_loopback_page_not_requested"]
+note = "the error block of a refused loopback fetch and the recording fake page: the page is never requested (upstream_saw count 0); the second cell is served-model, run pending"
 # verify_* gates migrated in the mechanical pass (2026-11-16): each row names what the cells assert and what is still missing.
 
 [[map]]
@@ -1260,7 +1254,7 @@ note = "as B1; the behaviour checks are the audit's check_behaviour guard"
 
 [[later]]
 legacy = "fullcmp.B5"
-reason = "agent sessions (Claude Code through agentbench) need an agent-session executor (not built); the compare wrapper runs the driver for B5, but its agent records are not unit-tested through compare"
+reason = "fullcmp_run gives B5 agent rows no harness part (_base_harness_part: 'agent task selection not in tfbench CLI'), so a B5 plan has no job and compare --batch B5 records INFRA; the B5 judge is unit-tested with fakes (test_verify_compare.py). Becomes command when an agent-session executor writes per-record raw files that fullcmp_audit judges"
 
 # yv stages and suites: see yv_retired.toml (the old tool is deleted).
 

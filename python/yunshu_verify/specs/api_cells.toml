@@ -62,6 +62,7 @@ level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
+tiers = ["merge", "release", "bringup"]  # not nightly: keeps the 27B nightly estimate under 40 minutes
 est_s = 60
 step = [
   {method = "POST", path = "/v1/files", data = {purpose = "batch"}, files = {file = {filename = "resp.jsonl", content = "{\"custom_id\": \"r1\", \"method\": \"POST\", \"url\": \"/v1/responses\", \"body\": {\"model\": \"${model}\", \"input\": \"Say hi.\", \"max_output_tokens\": 8}}\n", type = "application/x-jsonl"}}, expect = [{status = 200}, {json = "id", nonempty = true}], save = {fresp = "id"}},

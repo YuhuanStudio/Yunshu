@@ -44,7 +44,9 @@ scripts/dev/yunshu-verify run [--tier quick|merge|release|nightly|bringup] [--on
 scripts/dev/yunshu-verify run --model ID [--device m3] [--no-lock] [--models-dir DIR]   # one session on the helper Mac
 scripts/dev/yunshu-verify session --model ID --run-id RID [--events FILE] [--skip-done] [--record-golden]   # what m3run and the gpuq job invoke
 scripts/dev/yunshu-verify gpu --model ID [--tier T] [--only GLOB] [--priority 3] [--timing] [--record-golden] [--no-snapshot]   # one gpuq job, waits, stores
-scripts/dev/yunshu-verify nightly [--budget-min 120] [--priority -1] [--dry-run]   # nightly tier over the catalog's nightly models
+scripts/dev/yunshu-verify nightly [--day auto|all|mon..sun] [--budget-min 120] [--priority -1] [--dry-run]   # nightly tier, rotated by weekday
+scripts/dev/yunshu-verify nightly --report   # regressions against the previous nightly run; exit 1 on one
+scripts/dev/verify-nightly-install [--apply] [--uninstall]   # the 02:30 LaunchAgent (dry run unless --apply)
 scripts/dev/yunshu-verify cold-ab --model ID [--reps 3] [--priority 3]   # is a session's cold TTFT a fresh process's? (one gpuq job)
 
 # candidate against base
@@ -149,6 +151,9 @@ step = [ ... ]                         # the executor's own parameters
 | `capmatrix` | the rows of one group of `scripts/dev/capmatrix.json`, run with the matrix's own runner (shared with the competitor comparison); rows the model cannot serve are N/A by their declared feature | `group` |
 | `memory_ladder` | requests at a context ladder in the one session: each rung is a reply or the engine's memory refusal (a 5xx, an empty reply or a crash fails); Metal peak and footprint per rung, the logged admission estimate against the measured peak, then idle release, `memory-census` owners (unowned > 1 GiB fails) and the footprint after a follow-up | `rungs`, `margin`, `unowned_gib`, `idle_slack_gib`, `cache_slack_gib`, `idle_s` |
 | `needle` | retrieval of one shelf's ledger volume from a context of `facts` reference notes (2300 = 32K, 9200 = 128K); `items` shelves per context, each a cold request. Outside an A/B run the cell passes when every item is correct; in an A/B arm the per-item results go to the capture sink | `facts`, `items` |
+| `long_ladder` | the long-context ladder in one session, 64K to 1M and the card's declared window: each rung is sized with the served model's own token count; a nonce-prefixed cold request must report `cached_tokens` 0 and the repeat must hit the cache the card claims; the recall is the shelf's ledger volume; the rung is a reply or the engine's memory refusal (a 5xx, an empty reply, a crash or a client timeout fails it). Per rung: TTFT cold and warm, decode rate with its noise over the two samples, Metal peak and footprint; then idle release and the owner census. A rung above the card's window is N/A with the window named | `rungs`, `decode_tokens`, `idle_s`, `unowned_gib`, `idle_slack_gib`, `timeout_base_s`, `timeout_per_ktok_s` |
+| `soak` | sustained mixed load for `minutes` (default 10): concurrent streamed chats of four prompt sizes (about 1K to 32K tokens), client cancels and follow-up turns. Judged on zero 5xx, complete replies or clean refusals only, the p99 TTFT of each size class against its own first minute (`ttft_factor`), one answer after the load, and memory after idle against the start (active, footprint, allocator cache, and the census of holders with no Python owner). Too few samples, or no cancel or follow-up, is INCONCLUSIVE | `minutes`, `concurrency`, `first_s`, `ttft_factor`, `cancel_p`, `followup_p`, `idle_s` |
+| `agent_session` | a scripted tool-using session through the OpenAI chat API, ported from the Read scenario of `scripts/research/covaudit_session.py`: each tool call must parse and name the expected file, the final reply must recall every needle, and with a claimed prefix cache each request after the first reports `cached_tokens` of at least 85 % of the previous prompt, across an idle gap (`gap_s`). The SIGTERM restart half of that script is not in this cell | `files`, `file_tokens`, `gap_s`, `rules` |
 | `probe` | deterministic engine counters of a few short cold decodes, read from the server's own log: tokens per round with the acceptance histogram, nodes per round, rounds, ms per round, joined with the client's decode rate and TTFT. A log with no counter line is not a cell error: the evidence says `no_counters` and the A/B stage decides | `prompts` (`{name, text \| facts}`), `max_tokens` |
 | `round_profile` | candidate only, diagnostic: the round driver's own profile of a long greedy decode, read from the server log (GPU idle and host time per round and segment, or synchronized per-stage sums). PASS means complete evidence, never a speed or identity win; a log without the records is FAIL | `facts`, `max_tokens` |
 | `modality` | the non-chat engines on small checkpoints: embeddings (paraphrase nearer than unrelated, batch == single, base64, `dimensions` as an L2-normalized prefix, an oversize dimension is a 4xx), score/classify, rerank order, TTS (a real WAV whose length grows with the text), ASR (words of audio spoken by the OS `say` voice, English and Chinese), OCR (text drawn with PIL) | `mode` (`embeddings scoring rerank tts asr ocr`), `phrase`, `expect`, `locale` |
@@ -211,9 +216,33 @@ store. `runs/<run_id>/events.jsonl` is append-only and is the source of truth; `
 schema is `python/yunshu_verify/store/schema.py`. Every run also stores one coverage row per manifest item (the worst
 status of its cells in that run, `NOT_RUN` when none ran).
 
-The engine serves the store read-only for the console's Verification tab (`#/qa`, under Diagnostics):
-`GET /v1/yunshu/qa/runs`, `/runs/{run_id}`, `/runs/{run_id}/cells`, `/runs/{run_id}/sessions` and `/coverage`
-(the latest known status per item over the last 30 runs).
+The engine serves the store read-only for the console's Verification tab (`#/qa`, under Diagnostics). Every route needs
+`admin`; with `YUNSHU_VERIFY_RESULTS` unset each answers 404 and names the setting, and an empty directory answers 404 too.
+A malformed query is a 400 through the gateway's validation handler (the router alone would say 422).
+
+| Route | Answers |
+|---|---|
+| `GET /v1/yunshu/qa/runs?tier=&commit=&limit=` | recent runs, newest first, with the cell counts per status |
+| `GET /v1/yunshu/qa/runs/{run_id}` | one run: counts per status, its sessions |
+| `GET /v1/yunshu/qa/runs/{run_id}/cells?status=` | its cells with reasons and the `probes_json` summary |
+| `GET /v1/yunshu/qa/runs/{run_id}/sessions` | its server sessions (load seconds, loads) |
+| `GET /v1/yunshu/qa/coverage` | the latest known status per manifest item over the last 30 runs |
+| `GET /v1/yunshu/qa/coverage/trend?runs=` | per recent run, oldest first: item counts by status (default 20 runs) |
+| `GET /v1/yunshu/qa/ab/{run_id}` | an A/B run (tier `ab`): candidate, base, suite, label, GPU seconds, loads, the comparison per stage and the arm cells |
+| `GET /v1/yunshu/qa/trend?cell=&metric=&model=&ctx=&limit=` | one metric over the recent runs: commit, time, value, noise, samples |
+| `GET /v1/yunshu/qa/trends` | every (cell, metric, model) series with its recent values (feeds the trend picker) |
+
+The A/B route answers 404 for an unknown run and for a run that is not tier `ab`. The index does not keep the run event's
+`base_sha`, `label` and `suite`, so that route reads them from the one run's `events.jsonl` (read-only; only run ids the
+index already knows are opened); a run whose event file is gone shows the base as not recorded. Its comparison rows are the
+`ab:<stage>` cells' metrics `<metric>.delta_pct` and `<metric>.noise_pct` with their context length; its arm cells are the
+per-arm cells, variant `<arm>.r<round>`. A trend point is one (run, context length): a run that recorded a metric more than
+once gives the mean of those values and `samples` says how many there were.
+
+The console page shows, for the selected run: its verdict and cells (failing cells with reasons, then the receipts: every
+cell with its reasons and the probe summary collapsed); for an `ab` run the A/B comparison and arm cells; the trend chart
+of a picked series (an inline SVG line, with a context-length picker when the metric has several); and the coverage
+table and the green share over the recent runs. Nothing on the page writes to the store.
 
 ## GPU sessions
 
@@ -231,6 +260,7 @@ server it starts must import exactly that tree or the session fails before loadi
 needs a served model (and, with `--record-golden`, records the goldens of a new model). `yunshu-verify nightly` queues the
 nightly tier for the catalog models marked `nightly = true`, at priority -1 (preempted by normal work), inside `--budget-min`
 (default 120): a model whose estimate would pass the budget is skipped and named; `--dry-run` prints the plan only.
+The nightly section below covers the rotation, the scheduler and the report.
 
 Cells read the served model's card and judge by it, so one cell serves every catalog model: a trait the model lacks
 (`requires`, or `trait` on a probe or case) is N/A or skipped with the trait named; `!trait` requires its absence (a chat model must refuse speech). `parity.toml` is the migration table of the
@@ -243,6 +273,34 @@ unit test asserts everything the old check asserted, for checks that need no mod
 does not exist, so a renamed test cannot keep a migrated row green. `command` (`command = "yunshu-verify <subcommand> ..."`) says a
 `yunshu-verify` command is the replacement; the guard fails when the subcommand does not exist. A row is only `unit` when the
 test would fail on the old check's bad input: a test that cannot fail is not a migration, so a partly covered check stays `partial`.
+
+## Nightly
+
+The nightly tier runs the catalog models marked `nightly = true`, each as one gpuq job at priority -1 (preempted by normal
+work; it starts only when serving is idle), one model after another. `--day` picks the rotation:
+
+- `--day auto` runs today's weekday. A model with `nightly_days = ["mon", ...]` in `catalog/models.toml` runs only on those
+  days; a nightly model with no `nightly_days` runs every night. `--day all` (the default for a manual run) ignores the days.
+- The rotation (DESIGN §6.2): Monday the 27B full option sweep (`qwen3.8-27b-oq4e-mtp`, 39 min estimated); Tuesday
+  Flash-Next; Wednesday DeepSeek-V4-Flash; Thursday GLM-5.3; Friday Qwen3-Omni-30B plus ASR, TTS, OCR and image
+  (`glm-ocr-bf16`, `z-image-turbo-mlx-4bit`); Saturday and Sunday the small families (Qwen3.5 9B, 2B and 0.8B on Saturday,
+  Qwen2.5-3B, Gemma-4 E4B and E2B on Sunday, about 38 min each, so one night stays inside the 120-minute budget).
+- The budget applies per night: a model whose estimate would pass `--budget-min` is skipped and named, never half-run.
+- The 27B estimate is kept under 40 minutes by `memory_ladder` leaving the nightly tier (it runs on quick, merge, release
+  and bringup). The 128K ladder of the DESIGN table is not a nightly cell yet: the A/B long-context cells (`ab_memory_long`)
+  run only under `yunshu-verify ab`.
+
+Scheduler: `scripts/dev/verify-nightly-install` renders `scripts/dev/launchd/com.yunshu.verify-nightly.plist.template` with
+this checkout's path and prints the `launchctl` commands. Nothing is copied or loaded without `--apply`; `--uninstall` removes
+the job. The job runs `scripts/dev/yunshu-verify nightly --day auto --priority -1` at 02:30 local time, with its output in
+`/Volumes/P5Plus/yunshu-build/verify-results/nightly.log`. The external disk must be mounted at 02:30 or the job cannot open
+its log. The report is a separate command: the scheduler does not run `nightly --report`.
+
+Report: `yunshu-verify nightly --report` reads the result store's finished runs with tier `nightly`. For each model it compares
+the latest run with the one before it, cell by cell (`cells` by run, cell and variant), and prints the commits between the two
+runs' `commit_sha`. A cell that was PASS and is now FAIL or INFRA is a regression and the command exits 1. A PASS that now reads
+INCONCLUSIVE, NOT_RUN or is missing is printed as `weakened` and does not change the exit code. A store with no finished nightly
+run prints `NOT_RUN` and exits 1: nothing measured is not a pass. A model with one nightly run has nothing to compare yet.
 
 ## A/B runs
 

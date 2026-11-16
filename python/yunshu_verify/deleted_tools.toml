@@ -1,0 +1,22 @@
+# Old check scripts deleted from the repo, and where their checks went.
+#   name   the legacy item (`legacy:<name>` in the manifest) as it was listed before the deletion
+#   script the deleted file (it must not exist any more)
+#   kind   command  a yunshu-verify command replaces it
+#          dropped  not carried over; `why` says what covers the intent (or why nothing does)
+#   where  the replacement (a cell, a command or a file that now does the job)
+#   why    the reason the script went
+# tests/unit/test_verify_deleted_tools.py checks that each script is gone and that no row or baseline entry still names it.
+
+[[deleted]]
+name = "bench.bench_serve"
+script = "scripts/bench/bench_serve.py"
+kind = "dropped"
+where = "scripts/dev/fullcmp_report.py (the competitor serve comparison); speed concurrent cells for the Yunshu side"
+why = "imported a `sustained` module that is not in the repo and named scripts/bench_serve.py, which no longer exists"
+
+[[deleted]]
+name = "bench.bench_throughput"
+script = "scripts/bench/bench_throughput.py"
+kind = "dropped"
+where = "speed_concurrent4 and ab_speed_conc (the Yunshu side); scripts/dev/fullcmp_report.py (the competitor side)"
+why = "superseded; imported oMLX and vLLM-MLX packages that are not dependencies, named scripts/bench_throughput.py (gone) and cited a DELETE_CANDIDATES.md that does not exist"

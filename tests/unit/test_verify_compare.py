@@ -5,6 +5,7 @@ tiny shell bodies in place of the cell jobs.
 """
 
 import importlib.util
+import json
 import sqlite3
 import subprocess
 import sys
@@ -208,3 +209,95 @@ def test_inline_refuses_the_nested_submit_all(tmp_path, monkeypatch):
     monkeypatch.setattr(drv, "INLINE", True)
     with pytest.raises(RuntimeError):
         drv.submit_all([_job(tmp_path, "exit 0\n")])
+
+
+# ── B5: agent records (fakes; the real B5 manifest plans no job, see test_run_b5_empty_plan_is_infra) ──────
+
+B5_DONE = "B5: 2 jobs done, audit clean\n"
+AGENT_CELLS = [{"engine": "yunshu", "cell": "B5.agent.claude.yunshu.t1", "reps": 2}]
+AGENT_EXPECTED = [("yunshu", "B5.agent.claude.yunshu.t1", 0), ("yunshu", "B5.agent.claude.yunshu.t1", 1)]
+AGENT_SET = frozenset(AGENT_EXPECTED)
+
+
+def test_judge_b5_pass_when_agent_records_present_and_audited():
+    status, reasons = compare.judge(
+        "B5", state="done", rc=0, log=B5_DONE, expected=list(AGENT_EXPECTED),
+        complete=lambda e, c, r: True, audit_rc=lambda: 0,
+    )  # fmt: skip
+    assert status == "PASS", reasons
+
+
+def test_judge_b5_fail_on_missing_agent_record_and_audit_not_consulted():
+    calls = []
+    status, reasons = compare.judge(
+        "B5", state="done", rc=0, log=B5_DONE, expected=list(AGENT_EXPECTED),
+        complete=lambda e, c, r: (e, c, r) != ("yunshu", "B5.agent.claude.yunshu.t1", 1),
+        audit_rc=lambda: calls.append(1) or 0,
+    )  # fmt: skip
+    assert status == "FAIL"
+    assert reasons[0] == "missing record: yunshu/B5.agent.claude.yunshu.t1 r1"
+    assert calls == []
+
+
+@pytest.mark.parametrize("log", ["B5: 2 jobs done\n", "B1: 2 jobs done, audit clean\n"])
+def test_judge_b5_unaudited_is_infra(log):
+    status, _ = compare.judge(
+        "B5", state="done", rc=0, log=log, expected=list(AGENT_EXPECTED),
+        complete=lambda e, c, r: True, audit_rc=lambda: 0,
+    )  # fmt: skip
+    assert status == "INFRA"
+
+
+def _b5_driver(tmp_path, complete_set, *, audit_manifest=True, plan_jobs=1, audit_obj=None):
+    fake = _fake_driver(tmp_path, complete_set)
+    (fake.AUDIT_DIR / "B1_audit_manifest.json").unlink()
+    if audit_manifest:
+        obj = audit_obj or {"reps": 2, "cells": AGENT_CELLS}
+        (fake.AUDIT_DIR / "B5_audit_manifest.json").write_text(json.dumps(obj))
+    fake.load_rows = lambda path: []
+    fake.plan_batch = lambda rows, batch, pin: SimpleNamespace(
+        jobs=[SimpleNamespace(timeout_min=1.0, stall_min=1.0)] * plan_jobs
+    )
+    fake.PIN_PATH = tmp_path / "pin.json"
+    fake.PIN_PATH.write_text("{}")
+    return fake
+
+
+def _run_b5(tmp_path, gq, drv_fake):
+    return compare.run("B5", results=str(tmp_path / "results"), commit="abc1234", gq=gq, drv=drv_fake, log=lambda m: None)
+
+
+def test_run_b5_pass_records_compare_b5(tmp_path):
+    gq = FakeQueue(log=B5_DONE)
+    status, _reasons, _ = _run_b5(tmp_path, gq, _b5_driver(tmp_path, AGENT_SET))
+    assert status == "PASS" and len(gq.submitted) == 1
+    assert _cells(tmp_path)[0] == [("compare:B5", "PASS")]
+
+
+def test_run_b5_missing_agent_record_records_fail(tmp_path):
+    status, _reasons, _ = _run_b5(tmp_path, FakeQueue(log=B5_DONE), _b5_driver(tmp_path, {AGENT_EXPECTED[0]}))
+    assert status == "FAIL"
+    assert _cells(tmp_path)[0] == [("compare:B5", "FAIL")]
+
+
+def test_run_b5_without_audit_manifest_records_infra(tmp_path):
+    status, reasons, _ = _run_b5(tmp_path, FakeQueue(log=B5_DONE), _b5_driver(tmp_path, AGENT_SET, audit_manifest=False))
+    assert status == "INFRA" and "wrote no audit manifest" in reasons[0]
+    assert _cells(tmp_path)[0] == [("compare:B5", "INFRA")]
+
+
+def test_run_b5_agent_rows_not_in_harness_are_infra(tmp_path):
+    # the audit manifest as fullcmp_audit_manifest writes it for agent rows: listed under not_in_harness, no cells
+    obj = {"reps": 2, "cells": [], "not_in_harness": [{"id": "B5.agent.claude.yunshu.t1", "reason": "agent rows"}]}
+    gq = FakeQueue(log=B5_DONE)
+    status, reasons, _ = _run_b5(tmp_path, gq, _b5_driver(tmp_path, AGENT_SET, audit_obj=obj))
+    assert status == "INFRA" and "expects no record" in reasons[0]
+    assert _cells(tmp_path)[0] == [("compare:B5", "INFRA")]
+
+
+def test_run_b5_empty_plan_is_infra_and_queues_nothing(tmp_path):
+    gq = FakeQueue(log=B5_DONE)
+    status, reasons, jobs = _run_b5(tmp_path, gq, _b5_driver(tmp_path, AGENT_SET, plan_jobs=0))
+    assert status == "INFRA" and jobs == [] and gq.submitted == []
+    assert "plans no job" in reasons[0]
+    assert _cells(tmp_path)[0] == [("compare:B5", "INFRA")]

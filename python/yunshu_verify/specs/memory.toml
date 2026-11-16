@@ -9,4 +9,6 @@ kind = "memory_ladder"
 target = ["server"]
 requires = ["chat"]
 est_s = 300
+# not nightly: 5 GPU-min of the 27B Monday night (its estimate must stay under 40 min); the ladder runs on every merge and release
+tiers = ["quick", "merge", "release", "bringup"]
 rungs = [1024, 8192, 32768, 65536]

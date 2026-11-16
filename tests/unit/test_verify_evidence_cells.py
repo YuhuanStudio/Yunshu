@@ -46,5 +46,5 @@ def test_prompt_logprobs_echo_reads_them_per_choice_not_at_the_top_level():
 def test_embeddings_on_a_chat_model_answer_with_a_vector_and_a_refusal_fails():
     good = {"data": [{"embedding": [0.1, 0.2]}]}
     refused = {"error": {"message": "not an embedding model", "type": "invalid_request_error"}}
-    assert _failures("embeddings_refused_by_chat_models", good) == []
-    assert _failures("embeddings_refused_by_chat_models", refused) != []
+    assert _failures("embeddings_hidden_state_fallback_on_chat_models", good) == []
+    assert _failures("embeddings_hidden_state_fallback_on_chat_models", refused) != []

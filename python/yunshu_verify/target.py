@@ -190,6 +190,8 @@ class Server:
     def wait_ready(self, timeout: float | None = None) -> float:
         """Seconds until the model is served; raises RuntimeError with the log tail on exit, load failure or timeout."""
         timeout = timeout or load_timeout(self.model_dir)
+        # the readiness probes are the session's own: with a token served, /v1/models needs it too
+        headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
         t0 = time.monotonic()
         while time.monotonic() - t0 < timeout:
             if self.proc.poll() is not None:
@@ -213,7 +215,7 @@ class Server:
                     raise LoadFailedError(f"model load failed: {ready['reason']}")
                 if ready.get("ready"):
                     data = httpx.get(
-                        self.url + "/v1/models", timeout=3, trust_env=False
+                        self.url + "/v1/models", timeout=3, trust_env=False, headers=headers
                     ).json()["data"]
                     if data:
                         self.model_id = data[0]["id"]
@@ -226,6 +228,11 @@ class Server:
         raise RuntimeError(
             f"server not ready after {timeout:.0f}s; log tail:\n{self.tail()}"
         )
+
+    @property
+    def token(self) -> str | None:
+        """The bearer token the server was started with (a cell's env YUNSHU_AUTH_TOKEN), or None."""
+        return self._env.get("YUNSHU_AUTH_TOKEN") or None
 
     def client(self) -> httpx.Client:
         return httpx.Client(base_url=self.url, timeout=300, trust_env=False)

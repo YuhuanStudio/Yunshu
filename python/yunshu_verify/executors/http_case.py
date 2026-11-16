@@ -7,9 +7,16 @@
       {method = "POST", path = "/v1/chat/completions", json = {messages = [{role = "user", content = "${over}"}]}, expect = [{status = 400}], over_context = {var = "over", ratio = 1.2}},
     ]
 
-Step keys: ``method path json data files params headers stream expect save poll over_context``. ``${name}`` in any string
-takes a value saved by an earlier step (a string that is only ``${name}`` keeps the value's type); multipart ``files``
-content is substituted too. ``stream = true`` reads server-sent events; the expectation body is then
+Step keys: ``method path json data files params headers stream expect save poll over_context auth``. ``${name}`` in any
+string takes a value saved by an earlier step (a string that is only ``${name}`` keeps the value's type); multipart
+``files`` content is substituted too.
+
+A ``files`` part is ``{filename, content, type}`` (text) or ``{filename, gen, type}`` with a binary fixture generated in
+the executor (``executors/binary.py``: a WAV sine, silent or corrupt, a PNG, arbitrary bytes). ``expect`` takes
+``{bytes = true, len_eq = n, starts_with = "RIFF"}`` on the raw body of a binary answer.
+
+``auth = "token"`` sends ``Authorization: Bearer`` with the session's token (``YUNSHU_AUTH_TOKEN``, set by a cell's
+``env``); ``auth = "none"`` (the default) sends no token. A ``token`` step in a session without a token fails. ``stream = true`` reads server-sent events; the expectation body is then
 ``{"events": [...], "done": bool}``. A cell stops at its first failing step (the later ones depend on it).
 
 ``poll = {until = [...], field = "status", every = 0.5, within = 900}`` repeats the request (GET, for a job) until the
@@ -25,13 +32,12 @@ from __future__ import annotations
 
 import json
 import re
-
 import time
 
 from .. import expect as ex
 from ..spec import Cell
-from . import Ctx, Fail, Outcome, register
-from . import _wire
+from . import Ctx, Fail, Outcome, _wire, binary, register
+from . import _fake_upstream as fake
 
 METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
 STEP_KEYS = {
@@ -48,20 +54,37 @@ STEP_KEYS = {
     "timeout",
     "poll",
     "over_context",
+    "auth",
+    "upstream_saw",
 }
+AUTH = ("none", "token")
+SAW_KEYS = {"name", "path", "method", "rpc", "count", "min", "max"}
 POLL_KEYS = {"until", "field", "every", "within"}
 OVER_KEYS = {"var", "ratio"}
-_VAR = re.compile(r"\$\{(\w+)\}")
+_VAR = re.compile(r"\$\{([\w.]+)\}")
 
 
 def validate(cell: Cell) -> None:
     steps = cell.params.get("step")
     if not steps or not isinstance(steps, list):
         raise ValueError("http_case needs a non-empty `step` list")
+    names = set()
+    for st in steps:
+        names |= {
+            s["name"]
+            for s in st.get("upstream_saw", [])
+            if isinstance(s, dict) and isinstance(s.get("name"), str)
+        }
+    if "upstream" in cell.params:
+        fake.validate(cell.params["upstream"], "http_case", names)
+    elif names:
+        raise ValueError("upstream_saw needs an upstream list in the cell")
     for n, st in enumerate(steps):
         where = f"step {n}"
         if set(st) - STEP_KEYS:
             raise ValueError(f"{where}: unknown keys {sorted(set(st) - STEP_KEYS)}")
+        for saw in st.get("upstream_saw", []):
+            _validate_saw(saw, where)
         if st.get("method") not in METHODS or not str(st.get("path", "")).startswith(
             "/"
         ):
@@ -74,6 +97,10 @@ def validate(cell: Cell) -> None:
             ex.validate(e, where)
         if "json" in st and "files" in st:
             raise ValueError(f"{where}: json and files cannot be combined")
+        if st.get("auth", "none") not in AUTH:
+            raise ValueError(f"{where}: auth must be one of {AUTH}")
+        for name, part in st.get("files", {}).items():
+            _validate_part(part, f"{where} file {name}")
         if "poll" in st:
             _validate_poll(st["poll"], where)
             if st.get("stream"):
@@ -82,17 +109,54 @@ def validate(cell: Cell) -> None:
             _validate_over(st["over_context"], where)
 
 
+def _validate_part(part, where: str) -> None:
+    if not isinstance(part, dict) or not isinstance(part.get("filename"), str):
+        raise ValueError(f"{where}: a file part is {{filename, content | gen, type}}")
+    if ("content" in part) == ("gen" in part):
+        raise ValueError(f"{where}: a file part has exactly one of content (text) and gen (binary fixture)")
+    if "gen" in part:
+        binary.validate(part["gen"], where)
+    extra = set(part) - {"filename", "content", "gen", "type"}
+    if extra:
+        raise ValueError(f"{where}: unknown keys {sorted(extra)}")
+
+
+def _validate_saw(saw, where: str) -> None:
+    if (
+        not isinstance(saw, dict)
+        or set(saw) - SAW_KEYS
+        or not isinstance(saw.get("name"), str)
+    ):
+        raise ValueError(
+            f"{where}: upstream_saw takes name, path, method, rpc and one of count, min, max"
+        )
+    if not str(saw.get("path", "")).startswith("/"):
+        raise ValueError(f"{where}: upstream_saw.path must start with /")
+    bounds = [k for k in ("count", "min", "max") if k in saw]
+    if not bounds or any(
+        not isinstance(saw[k], int) or isinstance(saw[k], bool) or saw[k] < 0
+        for k in bounds
+    ):
+        raise ValueError(
+            f"{where}: upstream_saw needs count, min or max as a count >= 0"
+        )
+
+
 def _number(v, lo_open: bool, where: str, what: str) -> None:
     ok = isinstance(v, (int, float)) and not isinstance(v, bool)
     if not ok or (v <= 0 if lo_open else v < 0):
-        raise ValueError(f"{where}: {what} must be a number {'> 0' if lo_open else '>= 0'}")
+        raise ValueError(
+            f"{where}: {what} must be a number {'> 0' if lo_open else '>= 0'}"
+        )
 
 
 def _validate_poll(p, where: str) -> None:
     if not isinstance(p, dict) or set(p) - POLL_KEYS:
         raise ValueError(f"{where}: poll takes {sorted(POLL_KEYS)}")
     until = p.get("until")
-    if not (isinstance(until, list) and until and all(isinstance(x, str) for x in until)):
+    if not (
+        isinstance(until, list) and until and all(isinstance(x, str) for x in until)
+    ):
         raise ValueError(f"{where}: poll.until is a non-empty list of states")
     if "within" not in p:
         raise ValueError(f"{where}: poll.within (seconds) is required")
@@ -103,11 +167,17 @@ def _validate_poll(p, where: str) -> None:
 
 
 def _validate_over(o, where: str) -> None:
-    if not isinstance(o, dict) or set(o) - OVER_KEYS or not isinstance(o.get("var"), str):
+    if (
+        not isinstance(o, dict)
+        or set(o) - OVER_KEYS
+        or not isinstance(o.get("var"), str)
+    ):
         raise ValueError(f"{where}: over_context takes var (a name) and ratio")
     ratio = o.get("ratio", 1.2)
     if not isinstance(ratio, (int, float)) or isinstance(ratio, bool) or ratio <= 1:
-        raise ValueError(f"{where}: over_context.ratio must exceed 1 (the prompt must be longer than the window)")
+        raise ValueError(
+            f"{where}: over_context.ratio must exceed 1 (the prompt must be longer than the window)"
+        )
 
 
 def _sub(value, saved: dict):
@@ -153,11 +223,19 @@ def _over_context(ctx: Ctx, spec: dict, saved: dict) -> None:
     """Save ``${var}``: a prompt of about the served model's context length times ``ratio`` words."""
     card = _wire.card(ctx)
     length = next(
-        (v for v in (ex.lookup(card, p) for p in ("yunshu.context.length", "context_length")) if v is not ex.MISSING),
+        (
+            v
+            for v in (
+                ex.lookup(card, p) for p in ("yunshu.context.length", "context_length")
+            )
+            if v is not ex.MISSING
+        ),
         ex.MISSING,
     )
     if not isinstance(length, int) or isinstance(length, bool) or length <= 0:
-        raise Fail("the model card declares no context length (yunshu.context.length), so no over-context prompt can be sized")
+        raise Fail(
+            "the model card declares no context length (yunshu.context.length), so no over-context prompt can be sized"
+        )
     words = int(length * float(spec.get("ratio", 1.2)))
     saved[spec["var"]] = " ".join(["word"] * words)
     saved.setdefault("_over_meta", {})[spec["var"]] = {"window": length, "words": words}
@@ -170,7 +248,7 @@ def _poll(client, st: dict, saved: dict, label: str):
     deadline = time.monotonic() + float(spec["within"])
     polls = 0
     while True:
-        status, headers, body, text = _send(client, st, saved)
+        status, headers, body, text, raw = _send_raw(client, st, saved)
         polls += 1
         if not 200 <= status < 300:
             raise Fail(f"{label}: poll {polls} answered {status}")
@@ -178,7 +256,7 @@ def _poll(client, st: dict, saved: dict, label: str):
         if got is ex.MISSING:
             raise Fail(f"{label}: poll {polls}: json {field} is absent")
         if got in spec["until"]:
-            return status, headers, body, text, polls
+            return status, headers, body, text, raw, polls
         if time.monotonic() >= deadline:
             raise Fail(
                 f"{label}: {field} is still {got!r} after {spec['within']}s and {polls} polls (waiting for {spec['until']})"
@@ -186,21 +264,31 @@ def _poll(client, st: dict, saved: dict, label: str):
         time.sleep(float(spec.get("every", 0.5)))
 
 
+def _file_part(v: dict, saved: dict) -> tuple:
+    content = binary.build(v["gen"]) if "gen" in v else _sub(v["content"], saved).encode()
+    return (_sub(v["filename"], saved), content, v.get("type", "application/octet-stream"))
+
+
 def _send(client, st: dict, saved: dict):
-    kw: dict = {"headers": _sub(st.get("headers", {}), saved)}
+    status, headers, body, text, _ = _send_raw(client, st, saved)
+    return status, headers, body, text
+
+
+def _send_raw(client, st: dict, saved: dict):
+    """One request; returns the status, headers, parsed JSON (or MISSING), decoded text and the raw body bytes."""
+    headers = _sub(st.get("headers", {}), saved)
+    if st.get("auth") == "token":
+        token = saved.get("auth_token")
+        if not token:
+            raise Fail("auth = token, but the session serves no YUNSHU_AUTH_TOKEN (the cell needs env = {YUNSHU_AUTH_TOKEN = ...})")
+        headers = {**headers, "Authorization": f"Bearer {token}"}
+    kw: dict = {"headers": headers}
     if "params" in st:
         kw["params"] = _sub(st["params"], saved)
     if "json" in st:
         kw["json"] = _sub(st["json"], saved)
     if "files" in st:
-        kw["files"] = {
-            k: (
-                _sub(v["filename"], saved),
-                _sub(v["content"], saved).encode(),
-                v.get("type", "application/octet-stream"),
-            )
-            for k, v in st["files"].items()
-        }
+        kw["files"] = {k: _file_part(v, saved) for k, v in st["files"].items()}
     if "data" in st:
         kw["data"] = _sub(st["data"], saved)
     if "timeout" in st:
@@ -208,35 +296,46 @@ def _send(client, st: dict, saved: dict):
     path = _sub(st["path"], saved)
     if st.get("stream"):
         with client.stream(st["method"], path, **kw) as r:
-            text = "".join(r.iter_text())
-            return r.status_code, dict(r.headers), _sse(text.splitlines()), text
+            raw = b"".join(r.iter_bytes())
+            text = raw.decode("utf-8", errors="replace")
+            return r.status_code, dict(r.headers), _sse(text.splitlines()), text, raw
     r = client.request(st["method"], path, **kw)
     try:
         body = r.json()
     except ValueError:
         body = ex.MISSING
-    return r.status_code, dict(r.headers), body, r.text
+    return r.status_code, dict(r.headers), body, r.text, getattr(r, "content", b"")  # fakes without a body buffer still work (bytes expectations need the real one)
 
 
 def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     saved: dict = dict(ctx.vars)
     seen = []
     polls = {}
+    with fake.serving(cell.params.get("upstream", [])) as ups:
+        for name, up in ups.items():
+            saved[f"upstream.{name}"] = up.url
+        return _steps(cell, ctx, saved, seen, polls, ups)
+
+
+def _steps(
+    cell: Cell, ctx: Ctx, saved: dict, seen: list, polls: dict, ups: dict
+) -> Outcome | None:
     for n, st in enumerate(cell.params["step"]):
         label = f"step {n} {st['method']} {_sub(st['path'], saved)}"
         if "over_context" in st:
             _over_context(ctx, st["over_context"], saved)
         if "poll" in st:
-            status, headers, body, text, count = _poll(ctx.client, st, saved, label)
+            status, headers, body, text, raw, count = _poll(ctx.client, st, saved, label)
             polls[n] = count
         else:
-            status, headers, body, text = _send(ctx.client, st, saved)
+            status, headers, body, text, raw = _send_raw(ctx.client, st, saved)
         seen.append([st["method"], _sub(st["path"], saved), status])
         bad = [
             m
             for e in st["expect"]
-            if (m := ex.check(_sub(e, saved), status, headers, body, text))
+            if (m := ex.check(_sub(e, saved), status, headers, body, text, raw))
         ]
+        bad += [m for s in st.get("upstream_saw", []) if (m := fake.check_saw(s, ups))]
         if bad:
             raise Fail(f"{label}: " + "; ".join(bad))
         for name, path in st.get("save", {}).items():
@@ -245,6 +344,8 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
                 raise Fail(f"{label}: cannot save {name}: json {path} is absent")
             saved[name] = got
     evidence = {"requests": seen}
+    if ups:
+        evidence["upstream_requests"] = {k: len(u.requests) for k, u in ups.items()}
     if polls:
         evidence["polls"] = polls
     meta = saved.get("_over_meta")

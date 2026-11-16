@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Template: scripts/dev/verify-nightly-install renders @REPO@ (the checkout that runs the nightly tier) and loads it.
+     Runs the nightly tier at 02:30 local time: the weekday's models, queued at gpuq priority -1 (preempted by normal work). -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.yunshu.verify-nightly</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>@REPO@/scripts/dev/yunshu-verify</string>
+        <string>nightly</string>
+        <string>--day</string>
+        <string>auto</string>
+        <string>--priority</string>
+        <string>-1</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>@REPO@</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>@REPO@/.venv/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+        <key>GPUQ_DIR</key>
+        <string>/Volumes/P5Plus/yunshu-gpuq</string>
+        <key>YUNSHU_VERIFY_RESULTS</key>
+        <string>/Volumes/P5Plus/yunshu-build/verify-results</string>
+    </dict>
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>2</integer>
+        <key>Minute</key>
+        <integer>30</integer>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>/Volumes/P5Plus/yunshu-build/verify-results/nightly.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Volumes/P5Plus/yunshu-build/verify-results/nightly.log</string>
+    <key>ProcessType</key>
+    <string>Background</string>
+</dict>
+</plist>
