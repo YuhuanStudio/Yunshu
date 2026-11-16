@@ -356,7 +356,7 @@ def test_expert_reads_do_not_fill_the_page_cache(tmp_path):
     """macOS honours F_NOCACHE only for reads at 4 KiB-aligned offsets; safetensors data starts at 8 + header bytes,
     so a streamed GLM left about half of every expert read in the page cache. Expert reads are widened to aligned spans."""
     mx.random.seed(7)
-    sw = SwitchGLU(1024, 1024, E)
+    sw = SwitchGLU(2048, 2048, E)  # 2 MiB weight slices: smaller unaligned F_NOCACHE reads (512 KiB) stay uncached
     nn.quantize(sw, group_size=64, bits=4)
     mx.eval(sw.parameters())
     flat = {
