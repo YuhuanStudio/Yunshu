@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import REPO_ROOT, ab, queue, report, runner
-from .abstages import ExtraStages, engaged_specs
+from .abstages import ExtraStages, engaged_specs, strip_annotations
 from . import coverage as cov
 from .executors import Ctx, Outcome
 from .executors._wire import spec_sum
@@ -1071,7 +1071,7 @@ class Runner(ExtraStages):
         """The cand arm's counters per prompt, summed over every usable round's cell result."""
         tot: dict = {}
         for e in self.events("cell", timing=True, arm="cand", cell=cell):
-            for n, v in ((e.get("probes_json") or {}).get("spec") or {}).items():
+            for n, v in (strip_annotations(e.get("probes_json") or {}).get("spec") or {}).items():
                 tot[n] = spec_sum(tot.get(n, spec_sum()), v)
         return tot
 
