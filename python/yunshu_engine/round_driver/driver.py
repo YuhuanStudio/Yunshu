@@ -359,6 +359,7 @@ class _Row:
     draft_dev: Any = None  # the next window's drafts: a (maybe lazy) int32 array
     forced_windows: int = 0
     ngram_logged: bool = False
+    propose_s: float = 0.0  # seconds the drafter took to propose this step's window
     ngram: Any = None  # NgramDrafter of a greedy generic-layer row that asked for n-gram speculation
     nd: int = 0  # how many drafts ``draft_dev`` holds
     rates: list = field(default_factory=list)
@@ -713,16 +714,17 @@ class RoundDriver:
         )
 
     def _ngram_window(self, row: _Row) -> list[int]:
-        """The drafts of this step's window for an n-gram row. Only a lone decoding row speculates:
-        rejected positions are cut off the cache by ``trim`` (free on one row; rows of a batch cache
-        would each need their own cut). Caches that cannot trim (rotating, recurrent) decode plain."""
+        """The drafts of this step's window for an n-gram row. Every greedy row drafts its own window (a
+        generic row has its own cache and its own upstream call, so rows do not couple in rollback), cut
+        back by ``trim`` or a cache transaction; a drafter that reads the whole batch (``lone_only``) only
+        drafts alone. Caches that cannot roll back decode plain."""
         if row.ngram is None or row.force:
             return []
         if row.ngram.lone_only and len(self.batch.rows) != 1:
             return []
         if row.ngram.needs_target_cache:
             row.ngram.cache = self.batch.cache
-        if not self.batch.can_trim(row.ngram.k + 1):
+        if not self.batch.can_trim(row.ngram.k + 1, row):
             if not self._ngram_untrimmable_logged:
                 self._ngram_untrimmable_logged = True
                 logger.info(
@@ -730,7 +732,9 @@ class RoundDriver:
                 )
             return []
         room = min(row.ngram.k, row.req.max_tokens - row.generated - 1)
+        began = time.perf_counter()
         drafts: list[int] = row.ngram.propose(row.context, room)
+        row.propose_s = time.perf_counter() - began
         if drafts and not row.ngram_logged:
             row.ngram_logged = True
             logger.info(
@@ -2124,6 +2128,8 @@ class RoundDriver:
             )
             if self.layer.caps.ngram:
                 self.batch.want_hidden = want_hidden
+                # several rows share the round: each ngram row's forward is timed on its own
+                self.batch.time_rows = len(rows) > 1
             hidden = self.batch.forward(lens, mx.concatenate(parts))
             items, at = [], 0
             for r, n, win in zip(rows, lens, wins, strict=True):
@@ -2214,7 +2220,10 @@ class RoundDriver:
             used = self._emit(row, toks[:keep], extra, events)
             if row.ngram is not None:
                 row.ngram.observe_step(
-                    len(window) > 1, used, step_s, timed=len(rows) == 1
+                    len(window),
+                    row.propose_s + self.batch.row_s[b]
+                    if len(rows) > 1 and self.batch.row_s[b] is not None
+                    else step_s,
                 )
             if used and row.ngram is not None and row.ngram.taps:
                 # a block drafter's context: the tap hiddens of the positions the target kept

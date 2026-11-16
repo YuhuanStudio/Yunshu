@@ -28,6 +28,7 @@ values in and out around the upstream call.
 from __future__ import annotations
 
 import contextlib
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, cast
@@ -497,6 +498,10 @@ class GenericBatch(DecodeSet):
         self._txns: list = []
         # per row of the last forward: the tap hiddens of every window position (block drafters), [n, D]
         self.taps: list = []
+        # ``time_rows``: evaluate and time the forward of every row with a drafter, so ``row_s[i]`` is that
+        # row's own cost in a round that several rows share (None: not timed)
+        self.time_rows = False
+        self.row_s: list = []
 
     @property
     def cache(self) -> list | None:
@@ -548,6 +553,7 @@ class GenericBatch(DecodeSet):
         self.hidden = None
         self._txns = [None] * len(lens)
         self.taps = [None] * len(lens)
+        self.row_s = [None] * len(lens)
         hidden = (
             self.want_hidden
             and len(lens) == 1
@@ -566,6 +572,7 @@ class GenericBatch(DecodeSet):
 
         outs, at = [], 0
         for i, (row, n) in enumerate(zip(self.rows, lens, strict=True)):
+            began = time.perf_counter()
             if n > 1 and not all(_trimmable(c, n) for c in row.cache):
                 self._txns[i] = start_speculative_cache(row.cache, n)
             kwargs = {}
@@ -596,16 +603,18 @@ class GenericBatch(DecodeSet):
                     out = self.lm(tokens[None, at : at + n], cache=row.cache, **kwargs)
             logits = _logits_of(out)
             outs.append(logits[:, -1, :] if n == 1 else logits[0, :n])
+            if self.time_rows and getattr(row, "ngram", None) is not None:
+                mx.eval(outs[-1], *cache_arrays(row.cache))
+                self.row_s[i] = time.perf_counter() - began
             at += n
         return outs[0] if len(outs) == 1 else mx.concatenate(outs)
 
-    def can_trim(self, extra: int = 0) -> bool:
-        """Every cache of the decode batch can cut ``extra`` more window positions after appending them:
-        by ``trim`` (plain KV) or by a cache transaction (sliding window, pooled KV, recurrent state;
-        ``rolls_back``)."""
-        return bool(self.rows) and all(
-            rolls_back(c, extra) for r in self.rows for c in r.cache
-        )
+    def can_trim(self, extra: int = 0, row: Any = None) -> bool:
+        """Every cache of ``row`` (default: of the whole decode batch) can cut ``extra`` more window positions
+        after appending them: by ``trim`` (plain KV) or by a cache transaction (sliding window, pooled KV,
+        recurrent state; ``rolls_back``)."""
+        rows = self.rows if row is None else [row]
+        return bool(rows) and all(rolls_back(c, extra) for r in rows for c in r.cache)
 
     def abort(self) -> None:
         """Undo every open window transaction (a failed forward leaves the caches as before it)."""

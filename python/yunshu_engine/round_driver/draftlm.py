@@ -114,6 +114,7 @@ class AssistantDrafter(NgramDrafter):
     name = mode = "gemma4-assistant"
     needs_hidden = True
     needs_target_cache = True
+    lone_only = True  # reads the batch's whole cache list and one hidden state: one row at a time
 
     def __init__(self, proposer: Any) -> None:
         super().__init__("gemma4-assistant", proposer=_NO_PROPOSER)
