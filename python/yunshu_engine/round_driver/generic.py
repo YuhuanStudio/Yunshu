@@ -478,9 +478,11 @@ class GenericBatch(DecodeSet):
     def __init__(self, language_model: Any, kv_format: str = "bf16"):
         if kv_format not in KV_FORMATS:
             raise ValueError(f"generic round driver: unknown KV format {kv_format!r}")
-        from ..kernels import hc_rows
+        from ..kernels import hc_rows, window_rows
 
         hc_rows.install()
+        window_rows.install()
+        window_rows.mark(language_model)
         self.lm = language_model
         self.kv_format = kv_format
         self.rows: list = []
@@ -559,6 +561,8 @@ class GenericBatch(DecodeSet):
     def _forward_rows(self, lens: list[int], tokens: mx.array, hidden: bool) -> mx.array:
         from mlx_vlm.speculative.cache_state import start_speculative_cache
 
+        from ..kernels.window_rows import window_if
+
         outs, at = [], 0
         for i, (row, n) in enumerate(zip(self.rows, lens, strict=True)):
             if n > 1 and not all(_trimmable(c, n) for c in row.cache):
@@ -567,7 +571,7 @@ class GenericBatch(DecodeSet):
             if row.state.rope_deltas is not None:
                 kwargs["rope_deltas"] = row.state.rope_deltas
             if hidden:
-                with row_adapter(self.lm, row):
+                with row_adapter(self.lm, row), window_if(n):
                     out = self.lm(
                         tokens[None, at : at + n],
                         cache=row.cache,
@@ -578,7 +582,7 @@ class GenericBatch(DecodeSet):
                 if sink:
                     self.hidden = self.lm.speculative_draft_hidden(sink[-1])
             elif taps := tap_kwargs(row):
-                with row_adapter(self.lm, row):
+                with row_adapter(self.lm, row), window_if(n):
                     out = self.lm(
                         tokens[None, at : at + n],
                         cache=row.cache,
@@ -587,7 +591,7 @@ class GenericBatch(DecodeSet):
                     )
                 self.taps[i] = tap_rows(out)
             else:
-                with row_adapter(self.lm, row):
+                with row_adapter(self.lm, row), window_if(n):
                     out = self.lm(tokens[None, at : at + n], cache=row.cache, **kwargs)
             logits = _logits_of(out)
             outs.append(logits[:, -1, :] if n == 1 else logits[0, :n])

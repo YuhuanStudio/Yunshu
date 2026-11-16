@@ -1163,3 +1163,25 @@ def test_decode_rows_never_share_an_upstream_call():
     together = run(make(lm), reqs)
     assert [tokens(together, i) for i in range(3)] == alone
     assert {e["B"] for e in LOG} == {1}
+
+
+def test_a_decode_window_runs_in_the_window_scope_and_the_model_is_marked():
+    from yunshu_engine.kernels import window_rows
+
+    seen = []
+
+    class SpyLM(TinyLM):
+        def __call__(self, *a, **kw):
+            seen.append(window_rows._STATE["depth"])
+            return super().__call__(*a, **kw)
+
+    lm = SpyLM()
+    row = _prefilled(lm, prompt(7, 1))
+    batch = generic.GenericBatch(lm)
+    batch.join([row])
+    assert getattr(lm.embed, "_yunshu_window_rows", False)
+    seen.clear()
+    batch.forward([3], mx.array([1, 2, 3]))
+    batch.commit([3])
+    batch.forward([1], mx.array([4]))
+    assert seen == [1, 0]
