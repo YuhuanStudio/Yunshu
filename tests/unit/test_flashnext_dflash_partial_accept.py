@@ -94,7 +94,7 @@ def _plain_states(lm, ids):
 
 def _script_chain(monkeypatch, truths, accepts):
     """Chains that are what plain decode produces next, wrong at depth ``accepts[handle]`` (None: right everywhere)."""
-    from yunshu_engine.round_driver.flashnext_dflash import FlashNextDFlash
+    from yunshu_engine.arch.qwen4.flashnext_dflash import FlashNextDFlash
 
     def oracle(self, dh, anchor, row, generated=None):
         handle = row.req.handle

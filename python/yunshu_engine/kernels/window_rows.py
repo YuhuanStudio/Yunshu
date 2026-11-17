@@ -151,7 +151,7 @@ def install() -> bool:
         return True
     from mlx.nn.layers.quantized import QuantizedEmbedding, QuantizedLinear
 
-    from .omlx import row_exact_qmv as rqv
+    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv as rqv
 
     stock_qlinear = QuantizedLinear.__call__
     stock_linear = nn.Linear.__call__
