@@ -10,7 +10,7 @@ ql = pytest.importorskip("mlx_vlm.models.qwen4_exp.language")
 
 from mlx_vlm.speculative.cache_state import start_speculative_cache  # noqa: E402
 
-from yunshu_engine.round_driver import flashnext  # noqa: E402
+from yunshu_engine.arch.qwen4 import flashnext  # noqa: E402
 
 PROMPTS = [
     [1 + (5 * i) % 60 for i in range(18)],

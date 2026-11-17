@@ -60,7 +60,9 @@ TRAITS: dict[str, Traits] = {
     "deepseek_v4": Traits(chat_encoder="deepseek_v4_chat", adapt_messages=False),
     # Gemma 4: thinking off unless asked (its template opens a thought channel otherwise); assistant drafter
     "gemma4": Traits(
-        thinking_default=False, name_hints=("gemma-4",), draft_assistant=True
+        thinking_default=False,
+        name_hints=("gemma-4",),
+        assistant_setting="YUNSHU_GEMMA4_ASSISTANT",
     ),
 }
 

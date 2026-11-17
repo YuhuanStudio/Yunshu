@@ -3,6 +3,7 @@
 # Anthropic Messages, Ollama and the model/introspection routes. `${model}` is the served model id.
 
 [cell.chat_completions_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:POST /v1/chat/completions", "route:GET /v1/chat/completions", "route:GET /v1/chat/completions/{completion_id}",
   "route:GET /v1/chat/completions/{completion_id}/messages", "route:POST /v1/chat/completions/{completion_id}",
@@ -12,7 +13,7 @@ level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 20
+est_s = 3
 step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hello in one short sentence."}], max_tokens = 24, temperature = 0, store = true, metadata = {suite = "verify"}}, expect = [
     {status = 200}, {json = "object", eq = "chat.completion"}, {json = "choices.0.message.role", eq = "assistant"}, {json = "choices.0.message.content", type = "str"},
@@ -30,12 +31,13 @@ step = [
 ]
 
 [cell.chat_streaming_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 20
+est_s = 3
 step = [
   {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", messages = [{role = "user", content = "Count: one, two, three."}], max_tokens = 24, temperature = 0, stream = true, stream_options = {include_usage = true}}, expect = [
     {status = 200}, {header = "content-type", contains = "text/event-stream"}, {json = "done", eq = true}, {json = "events", len_gte = 3},
@@ -46,6 +48,7 @@ step = [
 ]
 
 [cell.completions_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/completions"]
 level = "L1"
 kind = "http_case"
@@ -58,6 +61,7 @@ step = [
 ]
 
 [cell.tokenizer_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:POST /v1/tokenize", "route:POST /v1/detokenize", "route:POST /tokenize", "route:POST /detokenize",
   "route:POST /v1/apply-template", "route:POST /apply-template",
@@ -80,6 +84,7 @@ step = [
 ]
 
 [cell.model_and_introspection_routes]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:GET /v1/models", "route:GET /v1/models/{model_id:path}", "route:GET /health/ready", "route:GET /props", "route:GET /v1/props",
   "route:GET /v1/yunshu/status", "route:POST /v1/yunshu/warmup", "route:POST /v1/cancel",
@@ -102,6 +107,7 @@ step = [
 ]
 
 [cell.responses_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:POST /v1/responses", "route:GET /v1/responses/{response_id}", "route:GET /v1/responses/{response_id}/input_items",
   "route:DELETE /v1/responses/{response_id}",
@@ -110,7 +116,7 @@ level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 20
+est_s = 4
 step = [
   {method = "POST", path = "/v1/responses", json = {model = "${model}", input = "Say hi.", max_output_tokens = 24, temperature = 0}, expect = [{status = 200}, {json = "object", eq = "response"}, {json = "status", in = ["completed", "incomplete"]}, {json = "output", type = "list", nonempty = true}, {json = "usage.input_tokens", gte = 1}], save = {rid = "id"}},
   {method = "GET", path = "/v1/responses/${rid}", expect = [{status = 200}, {json = "id", eq = "${rid}"}, {json = "status", in = ["completed", "incomplete"]}]},
@@ -121,12 +127,13 @@ step = [
 ]
 
 [cell.anthropic_messages_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/messages", "route:POST /messages", "route:POST /v1/messages/count_tokens", "route:POST /messages/count_tokens"]
 level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 20
+est_s = 3
 step = [
   {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 24, temperature = 0, messages = [{role = "user", content = "Say hi."}]}, expect = [{status = 200}, {json = "type", eq = "message"}, {json = "role", eq = "assistant"}, {json = "content.0.type", eq = "text"}, {json = "stop_reason", in = ["end_turn", "max_tokens"]}, {json = "usage.output_tokens", gte = 1}]},
   {method = "POST", path = "/messages", json = {model = "${model}", max_tokens = 16, messages = [{role = "user", content = "Say hi."}]}, expect = [{status = 200}, {json = "type", eq = "message"}]},
@@ -139,12 +146,13 @@ step = [
 ]
 
 [cell.ollama_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:GET /api/tags", "route:GET /api/ps", "route:GET /api/version", "route:POST /api/show", "route:POST /api/chat", "route:POST /api/generate"]
 level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 20
+est_s = 3
 step = [
   {method = "GET", path = "/api/version", expect = [{status = 200}, {json = "version", type = "str"}]},
   {method = "GET", path = "/api/tags", expect = [{status = 200}, {json = "models", len_gte = 1}, {json = "models.0.name", type = "str"}]},
@@ -155,6 +163,7 @@ step = [
 ]
 
 [cell.responses_input_tokens]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/responses/input_tokens"]
 level = "L1"
 kind = "http_case"
@@ -169,6 +178,7 @@ step = [
 # $ref) is refused with a 400 naming the reason, on all three APIs, streamed or not. Text-only (mlx-lm) models: the round driver's
 # models accept the schema through their own constrained path.
 [cell.forced_tool_uncompilable]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions", "route:POST /v1/messages", "route:POST /v1/responses"]
 level = "L1"
 kind = "http_case"
@@ -188,6 +198,7 @@ step = [
 # numeric; /api/show has capabilities and details and refuses an unknown model in Ollama's error shape; embeddings either serve
 # or answer in that shape (a chat model has no embeddings).
 [cell.ollama_native_routes]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:GET /api/tags", "route:GET /api/ps", "route:GET /api/version", "route:POST /api/show", "route:POST /api/embed", "route:POST /api/embeddings"]
 level = "L1"
 kind = "http_case"
@@ -207,6 +218,7 @@ step = [
 # Ported from route_checks `operations`: request lookups and cancels of an unknown id answer 404 in the OpenAI error shape, the
 # cancel route accepts an id, and a warmup generation succeeds.
 [cell.operations_requests]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:GET /v1/requests/{request_id}", "route:DELETE /v1/requests/{request_id}", "route:POST /v1/cancel", "route:POST /v1/yunshu/warmup"]
 level = "L1"
 kind = "http_case"
@@ -223,6 +235,7 @@ step = [
 # Ported from route_checks `audio_absent`: a chat model asked for speech or transcription answers in the OpenAI error shape and
 # says what it cannot do (not "model not found"); an audio listing is served or refused in that shape.
 [cell.audio_refused_by_chat_models]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:GET /v1/audio/voices", "route:POST /v1/audio/speech", "route:POST /v1/audio/speech/stream", "route:POST /v1/audio/transcriptions", "route:POST /v1/audio/translations"]
 level = "L1"
 kind = "http_case"
@@ -239,12 +252,13 @@ step = [
 
 # Migrated from verify_anthropic_tools: the tool_use block carries a non-empty id, the input is an object, and the city is named.
 [cell.anthropic_tool_use_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/messages"]
 level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 10
+est_s = 4
 step = [
   {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 200, temperature = 0, thinking = {type = "disabled"}, tools = [{name = "get_weather", description = "Get weather for a city", input_schema = {type = "object", properties = {city = {type = "string"}}, required = ["city"]}}], tool_choice = {type = "any"}, messages = [{role = "user", content = "Weather in Tokyo? Use the tool."}]}, expect = [
     {status = 200}, {json = "stop_reason", eq = "tool_use"}, {json = "content.0.id", nonempty = true}, {json = "content.0.input", type = "dict"}, {json = "content.0.input.city", matches = "(?i)tokyo"},
@@ -253,6 +267,7 @@ step = [
 
 # Migrated from verify_responses_api: a message output item with the assistant role and output_text, and output tokens counted.
 [cell.responses_message_item]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/responses"]
 level = "L1"
 kind = "http_case"
@@ -267,12 +282,13 @@ step = [
 
 # Migrated from verify_gateway_sampling: a different seed gives different text (the capmatrix row checks only equality).
 [cell.seed_differs]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 15
+est_s = 6
 step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Write one short sentence about a mountain."}], enable_thinking = false, temperature = 1.0, seed = 7, max_tokens = 24}, expect = [{status = 200}], save = {t7 = "choices.0.message.content"}},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Write one short sentence about a mountain."}], enable_thinking = false, temperature = 1.0, seed = 99, max_tokens = 24}, expect = [{status = 200}, {json = "choices.0.message.content", ne = "${t7}"}]},
@@ -281,12 +297,13 @@ step = [
 # Ported from gate/m3sweep wire checks: with parallel_tool_calls false a forced call yields exactly one call, and a plain
 # answer with thinking off is not empty (the thinking models' wire cells above allow a reasoning-only reply).
 [cell.chat_serial_tool_call]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 15
+est_s = 5
 step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 32, temperature = 0, chat_template_kwargs = {enable_thinking = false}}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "What is the weather in Oslo for the next 3 days? Use the tool."}], tools = [{type = "function", function = {name = "get_weather", description = "Weather forecast for a city", parameters = {type = "object", properties = {city = {type = "string"}, days = {type = "integer"}}, required = ["city", "days"]}}}], tool_choice = "required", parallel_tool_calls = false, max_tokens = 1500, temperature = 0}, expect = [{status = 200}, {json = "choices.0.message.tool_calls", len_eq = 1}, {json = "choices.0.message.tool_calls.0.function.name", eq = "get_weather"}, {json = "choices.0.finish_reason", eq = "tool_calls"}]},

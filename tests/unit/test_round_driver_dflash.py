@@ -11,7 +11,7 @@ def _draft(lm):
     from mlx_vlm.speculative.drafters.dflash2.config import DFlash2Config
     from mlx_vlm.speculative.drafters.dflash2.dflash2 import DFlash2DraftModel
 
-    from yunshu_engine.dflash_tree import quantize_drafter
+    from yunshu_engine.arch.qwen35.dflash_tree import quantize_drafter
 
     cfg = DFlash2Config(
         hidden_size=256,
@@ -203,8 +203,8 @@ def test_cancel_between_the_first_token_and_the_deferred_join_leaks_nothing(
 
 
 def test_more_than_node_budget_still_advances_every_row(monkeypatch):
+    from yunshu_engine.arch.qwen35.dflash import DFlashBatch
     from yunshu_engine.kernels import lane_linear
-    from yunshu_engine.round_driver.dflash import DFlashBatch
 
     batch = object.__new__(DFlashBatch)
     batch.rows = list(range(35))
@@ -245,7 +245,7 @@ def test_dflash_apc_hit_matches_cold_and_uses_target_layout_salt(target):
 def test_apc_hit_restores_the_drafters_context_window(target):
     """A prefix hit seeds the drafter with the window stored beside the checkpoint (the lane
     does this; without it a follow-up turn drafts from the uncached suffix only)."""
-    from yunshu_engine import dflash_apc_window as win
+    from yunshu_engine.arch.qwen35 import dflash_apc_window as win
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     from .test_round_driver_apc import _manager
@@ -589,7 +589,7 @@ def test_absorb_keeps_only_the_window_not_every_chunks_captures():
     captures until the first token (27B 128K prompt: +100 MiB per 2048-row chunk, +5 GiB at the end)."""
     from types import SimpleNamespace
 
-    from yunshu_engine.round_driver.dflash import DFlashBatch
+    from yunshu_engine.arch.qwen35.dflash import DFlashBatch
 
     d = DFlashBatch.__new__(DFlashBatch)
     d.can_draft, d.keep, d.hidden = True, 64, {}
@@ -612,7 +612,7 @@ def test_absorb_keeps_only_the_window_not_every_chunks_captures():
 
 
 def _oracle_caps(monkeypatch, tokens, prompt, caps, limit=None):
-    from yunshu_engine import mtp_lane
+    from yunshu_engine.arch.qwen35 import mtp_lane
     from yunshu_engine.copy_drafter import CopyDrafter
 
     monkeypatch.setattr(mtp_lane, "copy_rows_for_model", lambda lm, rows=None: 64)
@@ -643,7 +643,7 @@ def test_lone_row_64_row_round_near_max_tokens_stays_in_cache_buffers(
 ):
     """reserve_decode only sets the growth step: a 64-row round starting with less than
     64 tokens of room neither over-commits nor writes past the cache buffers."""
-    from yunshu_engine import tree_verify
+    from yunshu_engine.arch.qwen35 import tree_verify
 
     prompt = list(range(4, 25))
     for max_tokens in (40, 63, 64, 65):
@@ -667,7 +667,7 @@ def test_lone_row_64_row_round_near_max_tokens_stays_in_cache_buffers(
 
 
 def test_packed_rows_copy_round_keeps_32_row_budget(target, monkeypatch):
-    from yunshu_engine.round_driver import dflash as rd
+    from yunshu_engine.arch.qwen35 import dflash as rd
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     prompts = [list(range(4, 25)), list(range(10, 47))]
@@ -727,9 +727,9 @@ def test_forced_runs_on_packed_rows_match_serial(target, monkeypatch, draft):
 def test_forced_packed_window_hidden_and_next_state_equal_t1_bits(target, width):
     import copy
 
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
+    from yunshu_engine.arch.qwen35.forward import logits
     from yunshu_engine.round_driver.driver import Request, RoundDriver
-    from yunshu_engine.round_driver.forward import logits
     from yunshu_engine.round_driver.verify import Window, forward
 
     driver = RoundDriver(target, plain_verify=True, stop_tokens=set(), chunk=16)
@@ -778,7 +778,7 @@ def test_forced_flash_window_hidden_and_next_state_equal_t1_bits(width):
 
     from scripts.research.phaseb_verify import native_tiny
 
-    from yunshu_engine.round_driver import flashnext
+    from yunshu_engine.arch.qwen4 import flashnext
 
     if not mx.metal.is_available():
         pytest.skip("GPU window identity gate")
@@ -810,8 +810,8 @@ def test_forced_flash_window_hidden_and_next_state_equal_t1_bits(width):
 
 
 def test_long_context_model_cap_preserves_plain_tokens(target, monkeypatch):
+    from yunshu_engine.arch.qwen35 import dflash as rd
     from yunshu_engine.copy_drafter import CopyDrafter
-    from yunshu_engine.round_driver import dflash as rd
     from yunshu_engine.round_driver.allocate import dflash_room
 
     # Exercise the real tree-search/verify path at the long-context allowance

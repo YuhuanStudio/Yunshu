@@ -555,7 +555,7 @@ def test_silent_wav_fails_the_roundtrip():
         )
 
 
-def test_roundtrip_loads_the_transcriber_first_and_stops_on_refusal():
+def test_roundtrip_loads_both_models_and_stops_on_refusal():
     s = Speech()
     ctx = ictx(
         {
@@ -564,7 +564,7 @@ def test_roundtrip_loads_the_transcriber_first_and_stops_on_refusal():
             "/v1/audio/transcriptions": s.transcribe,
         }
     )
-    with pytest.raises(Fail, match="/v1/models/load qwen3-asr"):
+    with pytest.raises(Fail, match="/v1/models/load"):  # the speaker is loaded before the transcriber; either refusal stops the cell
         modality.run(roundtrip_cell(asr_model="qwen3-asr"), ctx)
     ok = ictx(
         {

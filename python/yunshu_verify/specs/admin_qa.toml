@@ -1,6 +1,7 @@
 # The read-only QA routes of the console, checked against a fixture result store (never the real one).
 
 [cell.qa_routes]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:GET /v1/yunshu/qa/runs", "route:GET /v1/yunshu/qa/runs/{run_id}", "route:GET /v1/yunshu/qa/runs/{run_id}/cells",
   "route:GET /v1/yunshu/qa/runs/{run_id}/sessions", "route:GET /v1/yunshu/qa/coverage",

@@ -87,8 +87,8 @@ class Parity:
     asserts everything the old check did (``tests = ["tests/unit/test_x.py::test_name"]``; the test must exist, and a test that cannot fail is
     not a migration); ``command`` = a `yunshu-verify` command is the replacement (``command = "yunshu-verify gate --stages install"``; its
     subcommand must exist); ``partial`` = the new
-    cells cover its routes but not all of its assertions (``gap`` says which; not migrated); ``later`` = no new cell yet
-    (``reason`` says what it waits for; not migrated)."""
+    cells cover its routes but not all of its assertions (``gap`` says which; not migrated); ``keep`` = a real feature whose cell is still to be written (``reason`` names it and what it needs; not migrated);
+    ``phase`` = it belongs to a later product phase (image generation second wave, video last): not a gap, not migrated."""
 
     legacy: str
     grade: str
@@ -105,7 +105,8 @@ def load_parity(path: Path = PARITY) -> list[Parity]:
     for grade, key in (
         ("map", "note"),
         ("partial", "gap"),
-        ("later", "reason"),
+        ("keep", "reason"),
+        ("phase", "reason"),
         ("unit", "note"),
         ("command", "note"),
     ):
@@ -123,7 +124,7 @@ def load_parity(path: Path = PARITY) -> list[Parity]:
                 if not row.get("command"):
                     raise ValueError(f"parity command row {row['legacy']} needs command")
                 refs = (row["command"],)
-            elif grade not in ("later",) and not row.get("cells"):
+            elif grade not in ("keep", "phase") and not row.get("cells"):
                 raise ValueError(f"parity {grade} row {row['legacy']} needs cells")
             out.append(
                 Parity(row["legacy"], grade, tuple(row.get("cells", ())), row[key], refs)

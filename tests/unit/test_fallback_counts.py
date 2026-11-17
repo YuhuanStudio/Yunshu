@@ -1,6 +1,7 @@
 """Silent-fallback gates count their misses (row 317): each gate that answers no records one."""
 
-from yunshu_engine import dflash_fast, fallbacks, mtp_lane, tree_verify
+from yunshu_engine import fallbacks
+from yunshu_engine.arch.qwen35 import dflash_fast, mtp_lane, tree_verify
 
 
 def _kinds():

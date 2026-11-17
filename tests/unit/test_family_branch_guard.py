@@ -30,12 +30,13 @@ FAMILY_OWNED: dict[str, str] = {
     "yunshu_engine/kernels/": "family kernels (qwen3_5 GDN, qwen4 QSA/HC, omlx verify) selected by the layer",
     "yunshu_engine/blocks/": "shared blocks that patch the Qwen3.5 upstream classes they replace",
     "yunshu_engine/round_driver/": "adapter registry and the family forwards it composes (own guard below)",
-    "yunshu_engine/qwen4_": "Flash-Next family modules",
+    "yunshu_engine/qwen4_": "alias shims of the Flash-Next modules moved to arch/qwen4 (MODV2 A3)",
+    "yunshu_engine/ple_": "alias shims of the PLE modules moved to arch/qwen4 (MODV2 A3); callers move to load hooks in A5",
     "yunshu_engine/gemma4_assistant.py": "Gemma-4 assistant drafter",
     "yunshu_engine/gemma_embedding_engine.py": "Gemma embedding engine",
     "yunshu_engine/embedding_gemma2": "Gemma-2 embedding model",
-    "yunshu_engine/mlxvlm_mtp.py": "mlx-vlm Qwen3.5 MTP head loader",
-    "yunshu_engine/tree_verify.py": "Qwen3.5 tree verify",
+    "yunshu_engine/arch/qwen35/mlxvlm_mtp.py": "mlx-vlm Qwen3.5 MTP head loader",
+    "yunshu_engine/arch/qwen35/tree_verify.py": "Qwen3.5 tree verify",
     "yunshu_engine/dflash_": "DFlash drafter modules",
 }
 STEMS = re.compile(
@@ -86,14 +87,6 @@ ALLOW: dict[str, tuple[int, str]] = {
     ),
     "yunshu_engine/ocr_engine.py": (3, "GLM-OCR processor import (OCR modality)"),
     "yunshu_engine/omni_engine.py": (1, "Qwen3-Omni utils import (omni modality)"),
-    "yunshu_engine/ple_parallel.py": (
-        3,
-        "Qwen4 PLE parallel gather; belongs to the qwen4 arch package",
-    ),
-    "yunshu_engine/ple_ssd.py": (
-        7,
-        "Qwen4 per-layer-embedding SSD store; belongs to the qwen4 arch package",
-    ),
     "yunshu_engine/reasoning_parser.py": (
         38,
         "per-family reasoning-format parser table keyed by family name (data table; new families add a row)",
@@ -102,10 +95,6 @@ ALLOW: dict[str, tuple[int, str]] = {
     "yunshu_engine/scoring_engine.py": (
         5,
         "xlm-roberta reranker class names (scoring, not an arch)",
-    ),
-    "yunshu_engine/serving_kernels.py": (
-        7,
-        "Qwen4 kernel installs gated on is_qwen4_family; moves to the qwen4 install hook",
     ),
     "yunshu_engine/settings.py": (
         6,
@@ -127,17 +116,9 @@ ALLOW: dict[str, tuple[int, str]] = {
         31,
         "per-family tool-call format table keyed by family name",
     ),
-    "yunshu_engine/vlm_batch_runner.py": (
-        4,
-        "Flash-Next head-KV APC pair (decode_caches) and the gemma4-assistant spec_mode name; become layer hooks",
-    ),
     "yunshu_engine/vlm_engine.py": (
-        4,
-        "Gemma-4 assistant setting name, a Qwen3.5 text model_type literal, and two upstream family names in generic checks; the Flash-Next install points live in arch/qwen4/hooks.py",
-    ),
-    "yunshu_engine/weight_residency.py": (
-        3,
-        "Qwen4 weight residency roles; belongs to the qwen4 arch package",
+        1,
+        'the quantization_config method name "bitnet" in the unsupported-quantization check (a quant method, not a model branch)',
     ),
     "yunshu_gateway/routers/images.py": (3, "image-generation model names"),
     "yunshu_gateway/server_tools/research/rank.py": (

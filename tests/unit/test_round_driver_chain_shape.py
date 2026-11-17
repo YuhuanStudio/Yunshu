@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import mlx.core as mx
 import pytest
 
-from yunshu_engine import tree_verify as tv
+from yunshu_engine.arch.qwen35 import tree_verify as tv
 from yunshu_engine.round_driver import batch
 
 

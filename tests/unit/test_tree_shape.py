@@ -7,7 +7,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
-from yunshu_engine import tree_verify as tv  # noqa: E402
+from yunshu_engine.arch.qwen35 import tree_verify as tv  # noqa: E402
 
 SHAPES = [
     [-1],
@@ -39,7 +39,7 @@ def test_tree_shape_rejects_bad_parents():
 
 
 def test_shared_plan_serves_both_groups_in_one_launch():
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
 
     ck = tv.CK
     lengths, nc, items, starts, total = tv.shared_plan_lists(2 * ck, 2)
@@ -59,7 +59,7 @@ def test_shared_plan_serves_both_groups_in_one_launch():
 def test_shared_plan_serves_four_groups_in_one_launch():
     # windows of 17-32 rows (a DFlash tree with a grafted copy chain) read the prefix once,
     # not once per 8-token group (bit identity: scripts/research/bench_tree_attention.py)
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
 
     ck = tv.CK
     lengths, nc, items, starts, total = tv.shared_plan_lists(3 * ck, 4)
@@ -71,13 +71,13 @@ def test_shared_plan_serves_four_groups_in_one_launch():
 
 
 def test_only_the_fast_shape_takes_the_fused_glue():
-    from yunshu_engine.dflash_plan import FastShape
+    from yunshu_engine.arch.qwen35.dflash_plan import FastShape
 
     assert FastShape.fast_glue is True
     assert not getattr(tv_shape_classes(), "fast_glue", False)
 
 
 def tv_shape_classes():
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
 
     return tv.DynamicShape

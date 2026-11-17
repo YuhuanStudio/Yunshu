@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 ps = pytest.importorskip("mlx_vlm.models.qwen4_exp.ple_storage")
-from yunshu_engine import ple_parallel  # noqa: E402
+from yunshu_engine.arch.qwen4 import ple_parallel  # noqa: E402
 
 ROW_WIDTH = 160
 GROUP = 32

@@ -17,6 +17,21 @@ step = [
   {method = "GET", path = "/v1/models", expect = [{status = 200}, {log = true, matches = 'On-the-fly quantization applied: mode=nvfp4'}]},
 ]
 
+# python/yunshu_engine/vlm_engine.py:1059 (VLM load path, _quantize_language_model) logs "On-the-fly quantization applied: mode=mxfp4".
+[cell.setting_quant_mode_mxfp4]
+covers = ["setting:YUNSHU_QUANT_MODE=mxfp4"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["settings_host"]
+tiers = ["release"]
+est_s = 12
+env = {YUNSHU_QUANT_MODE = "mxfp4"}
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 16, enable_thinking = false, temperature = 0}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
+  {method = "GET", path = "/v1/models", expect = [{status = 200}, {log = true, matches = 'On-the-fly quantization applied: mode=mxfp4'}]},
+]
+
 # python/yunshu_engine/vlm_engine.py:2671 logs "APC disk tier at %s (cap %.0f GiB, root-wide)"; a 0 cap is the minimum (no configured cap).
 [cell.setting_vlm_apc_disk_gb_min]
 covers = ["setting:YUNSHU_VLM_APC_DISK_GB=min"]

@@ -88,3 +88,37 @@ def test_a_json_body_inlines_a_generated_fixture():
     uri = h._sub({"u": "${speech_uri:red}", "i": "${png_uri:255,0,0}"}, {})
     assert b64.startswith("UklGR") and uri["u"].startswith("data:audio/wav;base64,UklGR")
     assert uri["i"].startswith("data:image/png;base64,iVBOR")
+
+
+def test_multi_key_is_stripped_from_the_server_env():
+    from yunshu_verify.session import MULTI_KEY, split_multi
+
+    env, extra = split_multi((("YUNSHU_X", "1"), (MULTI_KEY, "a,b")))
+    assert env == {"YUNSHU_X": "1"} and extra == ["a", "b"]
+    assert split_multi(()) == ({}, [])
+
+
+def test_build_models_dir_links_primary_and_extras(tmp_path, monkeypatch):
+    from yunshu_verify import session
+
+    _ckpt(tmp_path / "ck" / "P")
+    _ckpt(tmp_path / "ck" / "Q")
+    rows = {"p": {"id": "p", "dir": "P"}, "q": {"id": "q", "dir": "Q"}}
+    monkeypatch.setattr(session, "catalog_entry", lambda i: rows[i])
+    root, links = session.build_models_dir(rows["p"], ["q", "p"], [tmp_path / "ck"], tmp_path / "m")
+    assert sorted(links) == ["P", "Q"]
+    assert (root / "Q").resolve() == (tmp_path / "ck" / "Q").resolve()
+    assert (root / "P" / "config.json").exists()
+
+
+def test_server_serves_models_dir_in_multi_mode(tmp_path):
+    from yunshu_verify import target
+
+    s = target.Server.__new__(target.Server)
+    s._argv, s._python, s._env, s.port = None, None, {}, 1
+    s.model_dir, s._models_dir = tmp_path / "P", tmp_path / "m"
+    cmd = s._command()
+    assert "--models-dir" in cmd and str(tmp_path / "P") not in cmd
+    s._models_dir = None
+    cmd = s._command()
+    assert "--models-dir" not in cmd and str(tmp_path / "P") in cmd

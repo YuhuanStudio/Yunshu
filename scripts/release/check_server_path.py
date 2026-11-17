@@ -86,7 +86,7 @@ def inprocess_run(engine, msgs, max_tokens: int) -> tuple[float | None, str]:
 def _inprocess_spec_kind(engine) -> str:
     """The spec method the in-process engine selected (same code as the server)."""
     from yunshu_engine import spec_select
-    from yunshu_engine.mlxvlm_mtp import is_mtp_capable
+    from yunshu_engine.arch.qwen35.mlxvlm_mtp import is_mtp_capable
 
     choice = spec_select.choose(
         engine._config, spec_family=True, mtp_capable=is_mtp_capable(engine._model_path)

@@ -10,6 +10,9 @@
       {close = true, expect = [{json = "closed", eq = true}]},
     ]
 
+An ``http`` step (``{http = {method, path, json, auth}, retry_409 = seconds}``) calls the server between socket steps (unload a model, then
+lazy-load it through the socket); its record is ``{http_status, body, elapsed_s}`` and ``{status = n}`` judges the HTTP status.
+
 Each step is one of ``connect`` (a path, with ``headers``), ``send`` (a JSON object), ``send_raw`` (a string), ``recv``
 (``until`` one event type or a list of them, or ``count`` events) and ``close``; every step has an expectation, and
 the first step is a ``connect``. The expectations are judged on the step's record: ``{accepted, close_code, http_status}``
@@ -36,14 +39,17 @@ from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
 from .http_case import _sub
 
-ACTIONS = ("connect", "send", "send_raw", "recv", "close")
+ACTIONS = ("connect", "send", "send_raw", "recv", "close", "http")
 STEP_KEYS = {
     "connect",
     "send",
     "send_raw",
     "recv",
     "close",
+    "http",
     "headers",
+    "retry_409",
+    "wait",
     "within",
     "expect",
     "save",
@@ -71,8 +77,12 @@ def validate(cell: Cell) -> None:
         acts = [a for a in ACTIONS if a in st]
         if len(acts) != 1:
             raise ValueError(f"{where}: a step has exactly one action of {ACTIONS}")
-        if n == 0 and acts[0] != "connect":
-            raise ValueError("the first step of a ws_case is a connect")
+        if n == 0 and acts[0] not in ("connect", "http"):
+            raise ValueError("the first step of a ws_case is a connect (or an http step that prepares the server)")
+        if acts[0] == "http":
+            h = st["http"]
+            if not isinstance(h, dict) or not str(h.get("path", "")).startswith("/") or h.get("method") not in ("GET", "POST", "DELETE"):
+                raise ValueError(f"{where}: http takes {{method = GET|POST|DELETE, path = \"/...\", json = {{...}}}}")
         if acts[0] == "connect" and not str(st["connect"]).startswith("/"):
             raise ValueError(f"{where}: connect takes a path that starts with /")
         if acts[0] == "send" and not isinstance(st["send"], dict):
@@ -314,7 +324,7 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         for n, st in enumerate(cell.params["step"]):
             action = next(a for a in ACTIONS if a in st)
             label = f"step {n} {action}"
-            if action != "connect" and sock is None:
+            if action not in ("connect", "http") and sock is None:
                 raise Fail(f"{label}: no open socket (the connect was refused)")
             status = 101 if sock is not None else 0
             if action == "connect":
@@ -323,6 +333,33 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
                 rec, sock = _connect(ctx, path, _sub(st.get("headers", {}), saved))
                 accepted = rec["accepted"]
                 status = rec["http_status"] or 0
+            elif action == "http":
+                h = _sub(st["http"], saved)
+                label = f"step {n} http {h['method']} {h['path']}"
+                hdrs = {"Authorization": f"Bearer {saved['auth_token']}"} if h.get("auth") == "token" else {}
+                t_http = time.monotonic()
+                deadline = t_http + float(st.get("retry_409", 0))
+                wait = st.get("wait")  # {field, op, value, within}: repeat until body.<field> <op> value (a poll of an active-generations count)
+                wdead = time.monotonic() + float(wait["within"]) if wait else 0.0
+                while True:  # a socket's model lease is released a few ms after its close: a 409 unload is retried
+                    r = ctx.client.request(h["method"], h["path"], json=h.get("json"), headers=hdrs, timeout=300)
+                    try:
+                        body = r.json()
+                    except ValueError:
+                        body = None
+                    if wait and r.status_code == 200:
+                        got = ex.lookup({"body": body}, "body." + wait["field"])
+                        if got is not ex.MISSING and ex.OPS[wait["op"]](got, wait["value"]):
+                            break
+                        if time.monotonic() >= wdead:
+                            raise Fail(f"{label}: body.{wait['field']} never became {wait['op']} {wait['value']} (last {got!r})")
+                        time.sleep(0.5)
+                        continue
+                    if r.status_code != 409 or time.monotonic() >= deadline:
+                        break
+                    time.sleep(0.1)
+                rec = {"http_status": r.status_code, "body": body, "elapsed_s": round(time.monotonic() - t_http, 3)}
+                status = r.status_code
             elif action == "send":
                 sock.send(json.dumps(_sub(st["send"], saved)))
                 rec = {"sent": True}

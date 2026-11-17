@@ -17,7 +17,7 @@ os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
 
 import mlx.core as mx
 
-from yunshu_engine.mlxvlm_mtp import MLXVLMMtp
+from yunshu_engine.arch.qwen35.mlxvlm_mtp import MLXVLMMtp
 
 TASKS = [
     ("short_zh", "只回答數字：17 + 25 = ?"),

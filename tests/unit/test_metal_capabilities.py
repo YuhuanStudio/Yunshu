@@ -38,7 +38,7 @@ def test_lane_probe_rejects_wrong_row_invariant_arithmetic(monkeypatch):
 def test_pre_nax_architectures_decline_packed_kernels(monkeypatch, arch):
     import platform
 
-    from yunshu_engine.kernels import omlx
+    from yunshu_engine.arch.qwen35.kernels import omlx
 
     monkeypatch.setattr(omlx, "_NAX_CACHE", {})
     monkeypatch.setattr(platform, "mac_ver", lambda: ("26.3", (), ""))
@@ -50,7 +50,7 @@ def test_nax_requires_the_installed_metallib(monkeypatch):
     import platform
     from pathlib import Path
 
-    from yunshu_engine.kernels import omlx
+    from yunshu_engine.arch.qwen35.kernels import omlx
 
     monkeypatch.setattr(omlx, "_NAX_CACHE", {})
     monkeypatch.setattr(platform, "mac_ver", lambda: ("26.3", (), ""))

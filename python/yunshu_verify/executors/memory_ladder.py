@@ -40,6 +40,7 @@ import httpx
 from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
 from . import _wire as w
+from ._heartbeat import read_log
 from .identity import facts
 
 GIB = 1 << 30
@@ -105,19 +106,6 @@ def plan_rungs(rungs: list[int], window: int | None, total_gib: float | None, ma
     return run, skipped
 
 
-def read_log(ctx: Ctx, offset: int = 0) -> tuple[str, int]:
-    path = ctx.vars.get("server_log")
-    if not path:
-        return "", 0
-    try:
-        with open(path, "rb") as f:
-            f.seek(offset)
-            data = f.read()
-    except OSError:
-        return "", offset
-    return data.decode("utf-8", "replace"), offset + len(data)
-
-
 def estimate_gib(log: str) -> float | None:
     """The estimate the engine logged for the request just made (the last admission line in its slice of the log), or None."""
     found = ADMISSION.findall(log)
@@ -166,6 +154,7 @@ def classify(status: int | None, text: str, err: dict | None) -> str:
                 return "refusal"
             return f"HTTP {status} that does not name memory: {shown[:160]}"
     return "ok"
+
 
 
 def ask(ctx: Ctx, body: dict, stream: bool, timeout: float):

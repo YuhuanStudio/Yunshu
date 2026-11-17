@@ -54,8 +54,8 @@ def main():
         GBps=round(weights_gb / pct(t, 0.5), 1),
     )
 
+    from yunshu_engine.arch.qwen35.kernels.omlx import apply, is_nax_available
     from yunshu_engine.kernels.batch_invariant import install, set_active
-    from yunshu_engine.kernels.omlx import apply, is_nax_available
 
     apply()
     info = install(lm, model=model, packed=is_nax_available())

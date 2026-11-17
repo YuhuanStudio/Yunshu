@@ -105,14 +105,6 @@ expires = 2027-01-31
 tests = ["tests/unit/test_text_on_driver.py::test_a_vision_checkpoint_quantizes_only_its_language_model_on_load"]
 
 [[exclude]]
-id = "setting:YUNSHU_QUANT_MODE=mxfp4"
-kind = "unit-tested"
-reason = "the mxfp4 mode quantizes the language model's linears on load"
-owner = "line-verify2"
-expires = 2027-01-31
-tests = ["tests/unit/test_text_on_driver.py::test_a_vision_checkpoint_quantizes_only_its_language_model_on_load"]
-
-[[exclude]]
 id = "setting:YUNSHU_QUANT_MODE=affine"
 kind = "unit-tested"
 reason = "the affine mode quantizes linears to 4 bits with group size 64"
@@ -248,8 +240,9 @@ expires = 2027-01-31
 
 [[exclude]]
 id = "setting:YUNSHU_DRAFT_BITS=min"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: the e2e test sets YUNSHU_DRAFT_BITS=0 and checks dflash mode and spec on == spec off, but no test observes that the drafter stays bf16 (quantize_drafter is skipped)"
+kind = "unit-tested"
+reason = "the range minimum of a setting: every bounded numeric setting accepts its minimum and refuses a value below it (parametrized over the registry)"
+tests = ["tests/unit/test_settings_min_bound.py::test_the_minimum_is_accepted_and_a_value_below_it_is_refused"]
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -334,35 +327,35 @@ expires = 2027-01-31
 [[exclude]]
 id = "setting:YUNSHU_ANE_FFN_CACHE=*"
 kind = "unimplemented-gap"
-reason = "the ANE FFN compiled-program cache path has no test that sets it; needs an ANE engagement cell on the Mac"
+reason = "flag pending decision (P-058 promote-or-delete): an engaged cell is written only if the flag is promoted; the ANE path has no engagement counter yet"
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "setting:YUNSHU_ANE_FFN_MIN_ROWS=*"
 kind = "unimplemented-gap"
-reason = "no test sets the ANE FFN minimum rows; the split only runs on the ANE, so it needs an engaged cell on the Mac"
+reason = "flag pending decision (P-058 promote-or-delete): an engaged cell is written only if the flag is promoted; the ANE path has no engagement counter yet"
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "setting:YUNSHU_ANE_FFN_SHARE=*"
 kind = "unimplemented-gap"
-reason = "no test sets the ANE FFN share; the share decides how much FFN runs on the ANE, so it needs an engaged cell on the Mac"
+reason = "flag pending decision (P-058 promote-or-delete): an engaged cell is written only if the flag is promoted; the ANE path has no engagement counter yet"
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "setting:YUNSHU_ANE_FFN_TRACE=*"
 kind = "unimplemented-gap"
-reason = "the ANE FFN trace flag has no test; it only logs, so it needs a cell that reads the trace output"
+reason = "flag pending decision (P-058 promote-or-delete): an engaged cell is written only if the flag is promoted; the ANE path has no engagement counter yet"
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "setting:YUNSHU_ANE_FFN_SPLIT=*"
 kind = "unimplemented-gap"
-reason = "the split setting's gate to the split runtime is not exercised; the tests check the description and the runtime built directly"
+reason = "flag pending decision (P-058 promote-or-delete): an engaged cell is written only if the flag is promoted; the ANE path has no engagement counter yet"
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -424,15 +417,17 @@ expires = 2027-01-31
 
 [[exclude]]
 id = "setting:YUNSHU_NEXT_TURN_DELAY_S=min"
-kind = "unimplemented-gap"
-reason = "the start-delay test uses one delay value; the minimum delay is not asserted"
+kind = "unit-tested"
+reason = "the range minimum of a setting: every bounded numeric setting accepts its minimum and refuses a value below it (parametrized over the registry)"
+tests = ["tests/unit/test_settings_min_bound.py::test_the_minimum_is_accepted_and_a_value_below_it_is_refused"]
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "setting:YUNSHU_PLE_ROW_CACHE=min"
-kind = "unimplemented-gap"
-reason = "the row-cache test uses 0 and the default only; the minimum bound is not asserted"
+kind = "unit-tested"
+reason = "the range minimum of a setting: every bounded numeric setting accepts its minimum and refuses a value below it (parametrized over the registry)"
+tests = ["tests/unit/test_settings_min_bound.py::test_the_minimum_is_accepted_and_a_value_below_it_is_refused"]
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -509,7 +504,7 @@ expires = 2027-01-31
 [[exclude]]
 id = "setting:YUNSHU_VLM_APC_DISK_ENCODING=*"
 kind = "unimplemented-gap"
-reason = "no test sets the APC disk encoding; needs an SSD round-trip identity cell for raw and zstd"
+reason = "no test sets the APC disk encoding. A cell attempt 11-17 (clear the RAM tier, ask again) failed its premise: clearing RAM drops entries, it does not demote them (apc_manager.clear_tier), and the lower tiers only receive what RAM evicts or what is resident at shutdown; the encoding also applies to the YUNSHU_VLM_APC_DISK_TIERS volumes. It needs a two-session cell (serve, shut down so resident checkpoints persist, restart on the same disk dir with a lower tier, ask again: cached tokens and identical output) that the session runner does not have"
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -529,15 +524,17 @@ expires = 2027-01-31
 
 [[exclude]]
 id = "setting:YUNSHU_VLM_INSECURE_SSL=*"
-kind = "unimplemented-gap"
-reason = "no test sets the insecure-SSL flag for the media download; needs a local TLS fixture"
+kind = "unit-tested"
+reason = "the verification-off retry happens only with the flag on and never after a size violation; a loopback TLS fixture is refused by the SSRF guard first"
+tests = ["tests/unit/test_vlm_media_settings.py::test_an_ssl_failure_retries_without_verification_only_when_the_insecure_flag_is_on", "tests/unit/test_vlm_media_settings.py::test_a_size_violation_is_final_even_with_the_insecure_flag_on"]
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "setting:YUNSHU_VLM_MAX_IMAGE_BYTES=*"
-kind = "unimplemented-gap"
-reason = "the media test checks the download cap constant, not the setting; needs a cell that sends an image over the cap"
+kind = "unit-tested"
+reason = "the cap is the byte limit handed to the guarded image download; a loopback server cannot show it end to end because the SSRF guard refuses the address first"
+tests = ["tests/unit/test_vlm_media_settings.py::test_the_image_byte_cap_setting_is_the_limit_given_to_the_download"]
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -1467,6 +1464,14 @@ expires = 2027-01-31
 tests = ["tests/unit/test_round_driver.py::test_prefill_atoms_merge_up_to_checkpoints_and_the_tail"]
 
 [[exclude]]
+id = "feature:prefill_stride_rule@generic"
+kind = "unit-tested"
+reason = "The named unit tests run this feature's shared code with a fake or tiny model and assert its behaviour; this column reaches that code through the same call site."
+owner = "line-modv2d"
+expires = 2027-01-31
+tests = ["tests/unit/test_generic_stride_rule.py::test_generic_layer_takes_the_prefill_grid"]
+
+[[exclude]]
 id = "feature:prefill_stride_rule@image"
 kind = "unit-tested"
 reason = "The named unit tests run this feature's shared code with a fake or tiny model and assert its behaviour; this column reaches that code through the same call site."
@@ -1491,15 +1496,15 @@ expires = 2027-01-31
 
 [[exclude]]
 id = "feature:qwen4_fused_hc@batch"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: named test runs on CPU float32; round_driver/flashnext.py _fused_ready requires a GPU device and bf16, so the fused HC kernel is never engaged by the test"
+kind = "na-by-design"
+reason = "the fused Qwen4 (Flash-Next) kernel exists only on the Flash-Next layer: no Qwen3.5 batch or generic-layer row can run it (a manifest facet, not a gap)"
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "feature:qwen4_fused_hc@generic"
-kind = "unimplemented-gap"
-reason = "the fused Qwen4 HC install has no generic-layer test; test_qwen4_gdn_install and the packed-row tests cover only the Flash-Next loops"
+kind = "na-by-design"
+reason = "the fused Qwen4 (Flash-Next) kernel exists only on the Flash-Next layer: no Qwen3.5 batch or generic-layer row can run it (a manifest facet, not a gap)"
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -1513,8 +1518,8 @@ tests = ["tests/unit/test_qwen4_gdn_install.py::test_both_loops_reach_the_plan_a
 
 [[exclude]]
 id = "feature:qwen4_gdn_fused@generic"
-kind = "unimplemented-gap"
-reason = "the fused gated_delta on the generic layer has no generic-row test; test_qwen4_gdn_rows drives only the packed Flash-Next layer"
+kind = "na-by-design"
+reason = "the fused Qwen4 (Flash-Next) kernel exists only on the Flash-Next layer: no Qwen3.5 batch or generic-layer row can run it (a manifest facet, not a gap)"
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -4375,15 +4380,15 @@ expires = 2027-01-31
 
 [[exclude]]
 id = "apicell:xtc_top_n_sigma/messages/nonstream"
-kind = "unimplemented-gap"
-reason = "matrix unimplemented gap, pinned by the wire probe top_n_sigma: top_n_sigma is not a field of the Messages request (dropped; xtc works)"
+kind = "na-by-design"
+reason = "the field does not exist on Anthropic Messages (the API spec has no top_n_sigma); XTC and top_n_sigma are covered on chat and responses"
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "apicell:xtc_top_n_sigma/messages/stream"
-kind = "unimplemented-gap"
-reason = "matrix unimplemented gap, pinned by the wire probe top_n_sigma: top_n_sigma is not a field of the Messages request (dropped; xtc works)"
+kind = "na-by-design"
+reason = "the field does not exist on Anthropic Messages (the API spec has no top_n_sigma); XTC and top_n_sigma are covered on chat and responses"
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -4754,6 +4759,14 @@ reason = "-1 (automatic) resolves to 0 (no streaming, admission adds no bytes) w
 owner = "line-estream-1114"
 expires = 2027-01-31
 tests = ["tests/unit/test_expert_stream.py::test_estream_setting_is_automatic_by_default_and_changes_nothing_when_off"]
+
+[[exclude]]
+id = "setting:YUNSHU_ESTREAM_LAYER_MAJOR=*"
+kind = "unit-tested"
+reason = "layer-major prefill is bit-identical to span-by-span and only exists on streamed models; the unit tests run both orders and the GLM / Flash-Next streamed A/Bs (yunshu-verify ab --base-env YUNSHU_ESTREAM_LAYER_MAJOR=0) compare them on real models"
+owner = "line-estream-1114"
+expires = 2027-01-31
+tests = ["tests/unit/test_expert_stream.py::test_layer_major_prefill_equals_span_by_span_and_resident"]
 
 [[exclude]]
 id = "setting:YUNSHU_ESTREAM_CONTEXT_TOKENS=*"

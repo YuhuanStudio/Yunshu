@@ -3,7 +3,7 @@
 import mlx.core as mx
 import pytest
 
-from yunshu_engine.dflash_tree import top_k_ids
+from yunshu_engine.arch.qwen35.dflash_tree import top_k_ids
 
 
 @pytest.mark.parametrize("n", [100, 65536, 65536 + 37, 70000])
@@ -19,7 +19,7 @@ def test_same_set_as_argpartition(n):
 
 @pytest.mark.parametrize("nodes", [1, 7, 15])
 def test_compiled_search_tree_equals_the_eager_one(nodes):
-    from yunshu_engine import dflash_tree as dt
+    from yunshu_engine.arch.qwen35 import dflash_tree as dt
 
     d, k, r = 15, 16, 32
     mx.random.seed(nodes)

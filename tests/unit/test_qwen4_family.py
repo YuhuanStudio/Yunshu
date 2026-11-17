@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from yunshu_engine import qwen4_family as fam
+from yunshu_engine.arch.qwen4 import family as fam
 
 
 @pytest.fixture
@@ -35,7 +35,7 @@ def test_text_config_type_accepted(renamed):
 def _pack(tmp_path, model_type):
     import json
 
-    from yunshu_engine.ple_ssd import PLE_MARKER
+    from yunshu_engine.arch.qwen4.ple_ssd import PLE_MARKER
 
     (tmp_path / "shard.safetensors").write_bytes(b"x")
     (tmp_path / "model.safetensors.index.json").write_text(
@@ -57,7 +57,8 @@ def _pack(tmp_path, model_type):
 
 
 def test_renamed_engages_mtp_and_ple_gates(renamed, tmp_path, monkeypatch):
-    from yunshu_engine import mlxvlm_mtp, ple_ssd
+    from yunshu_engine.arch.qwen4 import ple_ssd
+    from yunshu_engine.arch.qwen35 import mlxvlm_mtp
 
     monkeypatch.setattr(ple_ssd, "manifest_for", lambda p: tmp_path / "m.json")
     config = _pack(tmp_path, "qwen4_moe")
@@ -68,7 +69,8 @@ def test_renamed_engages_mtp_and_ple_gates(renamed, tmp_path, monkeypatch):
 
 
 def test_unknown_type_engages_no_gate(tmp_path, monkeypatch):
-    from yunshu_engine import mlxvlm_mtp, ple_ssd
+    from yunshu_engine.arch.qwen4 import ple_ssd
+    from yunshu_engine.arch.qwen35 import mlxvlm_mtp
 
     monkeypatch.setattr(ple_ssd, "manifest_for", lambda p: tmp_path / "m.json")
     config = _pack(tmp_path, "qwen4_moe")
@@ -77,7 +79,7 @@ def test_unknown_type_engages_no_gate(tmp_path, monkeypatch):
 
 
 def test_preview_type_still_engages(tmp_path, monkeypatch):
-    from yunshu_engine import mlxvlm_mtp
+    from yunshu_engine.arch.qwen35 import mlxvlm_mtp
 
     _pack(tmp_path, "qwen4_exp")
     assert mlxvlm_mtp.is_mtp_capable(str(tmp_path))
@@ -94,7 +96,7 @@ def test_spec_model_types_follow_registry(renamed):
 
 
 def test_renamed_type_engages_mtp_head_check(renamed, tmp_path):
-    from yunshu_engine import mlxvlm_mtp
+    from yunshu_engine.arch.qwen35 import mlxvlm_mtp
 
     _pack(tmp_path, "qwen4_moe")
     assert mlxvlm_mtp.mtp_head_problem(str(tmp_path)) is None
@@ -141,7 +143,7 @@ def test_no_new_literal_qwen4_exp_in_code():
     bad = []
     root = repo / "python"
     for path in [*root.rglob("*.py"), *(repo / "scripts" / "verify").rglob("*.py")]:
-        if path.name == "qwen4_family.py":
+        if path.relative_to(repo).as_posix().endswith("arch/qwen4/family.py"):
             continue
         for n, line in enumerate(path.read_text().splitlines(), 1):
             if line.lstrip().startswith("#"):
@@ -149,7 +151,7 @@ def test_no_new_literal_qwen4_exp_in_code():
             if pat.search(line):
                 bad.append(f"{path.relative_to(repo)}:{n}: {line.strip()}")
     assert not bad, (
-        "use yunshu_engine.qwen4_family instead of a literal:\n" + "\n".join(bad)
+        "use yunshu_engine.arch.qwen4.family instead of a literal:\n" + "\n".join(bad)
     )
 
 
@@ -157,7 +159,7 @@ def test_text_sub_config_type_is_qwen4():
     """2026-11-08 M5 yv: the real Flash-Next checkpoint's language model reports args.model_type
     'qwen4_exp_text' (config.json text_config.model_type); the driver routed it to the generic layer and
     decoded without speculation. The text sub-config type must count as Qwen4."""
-    from yunshu_engine.qwen4_family import is_qwen4_family, is_qwen4_type
+    from yunshu_engine.arch.qwen4.family import is_qwen4_family, is_qwen4_type
 
     assert is_qwen4_type("qwen4_exp_text")
     assert is_qwen4_type("qwen4_exp")

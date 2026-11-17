@@ -71,7 +71,7 @@ def install_receipts(runner, *, plain=False):
 
 def main():
     from yunshu_cli import app
-    from yunshu_engine.dflash_copy import CopyDraft
+    from yunshu_engine.arch.qwen35.dflash_copy import CopyDraft
     from yunshu_engine.vlm_batch_runner import VLMBatchRunner
 
     install(CopyDraft)

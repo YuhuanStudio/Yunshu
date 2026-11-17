@@ -84,65 +84,87 @@ def _parts(lm: Any) -> tuple[Any, Any]:
     return body, top
 
 
-def supports(lm: Any) -> bool:
-    """True when every decoder layer is the dense attention + SwiGLU block this layer implements."""
+def unsupported(lm: Any) -> str | None:
+    """Why the dense layer cannot serve ``lm`` (None when it can): the first structural mismatch, by name, so the
+    engagement log and the fallback counter say what blocks the packed blocks instead of a bare False."""
     try:
         body, _top = _parts(lm)
         layers = list(body.layers)
         body.embed_tokens, body.norm  # noqa: B018
     except (AttributeError, TypeError):
-        return False
+        return "no decoder body (embed_tokens / layers / norm) found"
     if not layers:
-        return False
-    for layer in layers:
+        return "no decoder layers"
+    for i, layer in enumerate(layers):
         attn = getattr(layer, "self_attn", None)
         mlp = getattr(layer, "mlp", None)
         if attn is None or mlp is None:
-            return False
-        if not all(
-            hasattr(attn, n) for n in ("q_proj", "k_proj", "v_proj", "o_proj", "rope")
-        ):
-            return False
-        if any(hasattr(attn, n) for n in ("q_norm", "k_norm", "sinks", "window_size")):
-            return False
+            return f"layer {i} is not attention + MLP (self_attn / mlp missing)"
+        missing = [
+            n
+            for n in ("q_proj", "k_proj", "v_proj", "o_proj", "rope")
+            if not hasattr(attn, n)
+        ]
+        if missing:
+            return f"layer {i} attention lacks {', '.join(missing)}"
+        extra = [
+            n for n in ("q_norm", "k_norm", "sinks", "window_size") if hasattr(attn, n)
+        ]
+        if extra:
+            return f"layer {i} attention has {', '.join(extra)} (QK-norm / sinks / sliding window)"
         if not all(hasattr(mlp, n) for n in ("gate_proj", "up_proj", "down_proj")):
-            return False
+            return f"layer {i} MLP is not gate / up / down SwiGLU"
         if not all(
             hasattr(layer, n) for n in ("input_layernorm", "post_attention_layernorm")
         ):
-            return False
+            return (
+                f"layer {i} lacks the pre-norm pair (input / post_attention layernorm)"
+            )
         if any(
             hasattr(layer, n)
             for n in ("pre_feedforward_layernorm", "post_feedforward_layernorm")
         ):
-            return False
+            return f"layer {i} has feed-forward sandwich norms"
         d = int(attn.q_proj.weight.shape[0]) // int(attn.n_heads)
         if d % 32 or getattr(attn, "head_dim", d) != d:
-            return False
-    return True
+            return f"layer {i} head_dim {d} is not a multiple of 32 (or differs from the declared one)"
+    return None
+
+
+def supports(lm: Any) -> bool:
+    """True when every decoder layer is the dense attention + SwiGLU block this layer implements."""
+    return unsupported(lm) is None
+
+
+def rows_unexact(lm: Any) -> str | None:
+    """Why the projections are not all affine ``QuantizedLinear`` (bf16/fp16 scales), or None: only then the
+    row-exact kernel gives a row the bits of a one-row decode whatever shares the call. A dense float model's
+    batched GEMM does not, so it stays on the generic per-row layer."""
+    body, _top = _parts(lm)
+    for i, layer in enumerate(body.layers):
+        for name, lin in (
+            ("q_proj", _base(layer.self_attn.q_proj)),
+            ("k_proj", _base(layer.self_attn.k_proj)),
+            ("v_proj", _base(layer.self_attn.v_proj)),
+            ("o_proj", _base(layer.self_attn.o_proj)),
+            ("gate_proj", _base(layer.mlp.gate_proj)),
+            ("up_proj", _base(layer.mlp.up_proj)),
+            ("down_proj", _base(layer.mlp.down_proj)),
+        ):
+            if not isinstance(lin, nn.QuantizedLinear):
+                return f"layer {i} {name} is not quantized (batched float GEMM is not row-exact)"
+            if getattr(lin, "mode", "affine") != "affine":
+                return f"layer {i} {name} quantization mode {lin.mode!r} is not affine"
+    return None
 
 
 def rows_exact(lm: Any) -> bool:
-    """Every projection is an affine ``QuantizedLinear`` (bf16/fp16 scales): the row-exact kernel then gives a row
-    the bits of a one-row decode whatever shares the call. A dense float model's batched GEMM does not, so it stays
-    on the generic per-row layer."""
-    body, _top = _parts(lm)
-    for layer in body.layers:
-        for lin in (
-            _base(layer.self_attn.q_proj),
-            _base(layer.self_attn.k_proj),
-            _base(layer.self_attn.v_proj),
-            _base(layer.self_attn.o_proj),
-            _base(layer.mlp.gate_proj),
-            _base(layer.mlp.up_proj),
-            _base(layer.mlp.down_proj),
-        ):
-            if (
-                not isinstance(lin, nn.QuantizedLinear)
-                or getattr(lin, "mode", "affine") != "affine"
-            ):
-                return False
-    return True
+    return rows_unexact(lm) is None
+
+
+def why_not(lm: Any) -> str | None:
+    """The first reason the dense layer is unsupported for ``lm`` (structure, then row-exactness), or None."""
+    return unsupported(lm) or rows_unexact(lm)
 
 
 class DenseBatch(DecodeSet):
@@ -335,4 +357,4 @@ class DenseBatch(DecodeSet):
             )  # a rejected window tail: the next step overwrites its keys
 
 
-__all__ = ["DenseBatch", "rows_exact", "supports"]
+__all__ = ["DenseBatch", "rows_exact", "supports", "unsupported", "why_not"]

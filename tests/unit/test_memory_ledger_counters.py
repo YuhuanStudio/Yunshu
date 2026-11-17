@@ -56,7 +56,7 @@ def test_drafter_weights_exclude_target_and_internal_aliases():
 
 
 def test_draft_window_store_is_attributed_once(monkeypatch):
-    from yunshu_engine import dflash_apc_window
+    from yunshu_engine.arch.qwen35 import dflash_apc_window
 
     monkeypatch.setattr(dflash_apc_window, "resident_bytes", lambda: 123456)
     monkeypatch.setattr(ledger, "_loaded_models", lambda *args: [])
@@ -101,7 +101,7 @@ def test_grammar_token_tables_are_a_named_native_owner(monkeypatch):
     monkeypatch.setattr(tcg, "resident_tokenizer_bytes", lambda: 4242)
     monkeypatch.setattr(ledger, "_loaded_models", lambda *args: [])
     # process-wide stores an earlier test may have filled (restore pool, DFlash window)
-    from yunshu_engine import dflash_apc_window
+    from yunshu_engine.arch.qwen35 import dflash_apc_window
     from yunshu_engine.kernels import buffer_cache
 
     monkeypatch.setattr(dflash_apc_window, "resident_bytes", lambda: 0)
@@ -121,7 +121,7 @@ def test_restore_spare_storage_is_attributed_once(monkeypatch):
 
     monkeypatch.setattr(buffer_cache, "restore_buffer_bytes", lambda: 1024)
     monkeypatch.setattr(ledger, "_loaded_models", lambda *args: [])
-    from yunshu_engine import dflash_apc_window
+    from yunshu_engine.arch.qwen35 import dflash_apc_window
 
     monkeypatch.setattr(dflash_apc_window, "resident_bytes", lambda: 0)
     monkeypatch.setattr(

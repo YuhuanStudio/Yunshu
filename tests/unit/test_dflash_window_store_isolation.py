@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_window_store_is_empty_for_a_new_test():
-    mod = sys.modules.get("yunshu_engine.dflash_apc_window")
+    mod = sys.modules.get("yunshu_engine.arch.qwen35.dflash_apc_window")
     assert mod is None or mod.resident_bytes() == 0
 
 

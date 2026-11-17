@@ -7,8 +7,10 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 nn = pytest.importorskip("mlx.nn")
 
-from yunshu_engine import tree_verify  # noqa: E402
-from yunshu_engine.round_driver import forward  # noqa: E402
+from yunshu_engine.arch.qwen35 import (
+    forward,  # noqa: E402
+    tree_verify,  # noqa: E402
+)
 
 
 def _lm(proj, skipped=0):
@@ -57,7 +59,7 @@ def test_quantized_head_keeps_one_call_over_the_rows():
     import mlx.core as mx
     import mlx.nn as nn
 
-    from yunshu_engine.round_driver import forward as fwd
+    from yunshu_engine.arch.qwen35 import forward as fwd
 
     calls = []
 
@@ -84,7 +86,7 @@ def test_lane_head_keeps_one_call_and_float_head_loops():
     import mlx.core as mx
     import mlx.nn as nn
 
-    from yunshu_engine.round_driver import forward as fwd
+    from yunshu_engine.arch.qwen35 import forward as fwd
 
     class Args:
         tie_word_embeddings = False

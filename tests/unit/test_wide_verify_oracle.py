@@ -37,7 +37,7 @@ def test_longer_paths_keep_the_transactional_chain_oracle(monkeypatch):
 
 @pytest.mark.parametrize("kind", ["chain", "heap", "spine"])
 def test_fast_invariance_uses_the_runtime_shape(kind):
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
 
     shape = probe.make_shape(tv, kind, 8, fast=True)
     assert shape.fast_glue
@@ -48,7 +48,7 @@ def test_fast_invariance_uses_the_runtime_shape(kind):
 def test_invariance_dispatches_fast_shapes(monkeypatch):
     import mlx.core as mx
 
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
 
     shapes = []
     monkeypatch.setattr(probe, "prefill", lambda *_: [])
@@ -83,8 +83,8 @@ def test_invariance_dispatches_fast_shapes(monkeypatch):
 
 
 def test_fast_probe_reorders_branched_rows_with_their_tokens():
-    from yunshu_engine import tree_verify as tv
-    from yunshu_engine.dflash_plan import live_bound
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
+    from yunshu_engine.arch.qwen35.dflash_plan import live_bound
 
     shape = probe.make_shape(tv, "heap", 16, fast=True)
     permutation = shape.original_ranks.tolist()

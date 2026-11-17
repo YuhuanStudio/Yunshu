@@ -42,7 +42,7 @@ base = a.output.with_name(a.output.stem + "-main")
 import shutil
 
 shutil.copytree(source, base)
-for name in ["yunshu_engine/dflash_fast.py", "yunshu_engine/dflash_copy.py"]:
+for name in ["yunshu_engine/arch/qwen35/dflash_fast.py", "yunshu_engine/arch/qwen35/dflash_copy.py"]:
     (base / name).write_bytes(
         subprocess.check_output(
             ["git", "-C", str(ROOT), "show", "b6a36e3e:python/" + name]
@@ -52,7 +52,7 @@ boot = a.output.with_name(a.output.stem + "-boot")
 boot.mkdir()
 (boot / "sitecustomize.py").write_text("""import json
 from yunshu_engine.vlm_batch_runner import VLMBatchRunner
-from yunshu_engine import dflash_fast,dflash_copy,mtp_lane
+from yunshu_engine.arch.qwen35 import dflash_fast, dflash_copy, mtp_lane
 CURRENT={}
 from pathlib import Path
 CLEAR=Path(__file__).with_name('clear-next')

@@ -16,7 +16,7 @@ def test_qwen4_wraps_actual_router_and_expert_kernels(monkeypatch):
         Qwen4ExpBatchInvariantForward as Forward,
     )
 
-    from yunshu_engine.kernels.tf_flash_next import experts, hc
+    from yunshu_engine.arch.qwen4.kernels.tf_flash_next import experts, hc
 
     for owner, names in (
         (

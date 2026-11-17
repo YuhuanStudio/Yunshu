@@ -13,8 +13,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from types import ModuleType
 
-from .. import qwen4_family
 from .manifest import Feature, LoadHooks, Traits
+
+
+def _qwen4_types() -> tuple[str, ...]:
+    from yunshu_engine.arch.qwen4 import (
+        family,
+    )  # lazy: the registry imports no arch package
+
+    return family.QWEN4_MODEL_TYPES
 
 
 @dataclass(frozen=True)
@@ -30,7 +37,7 @@ class ArchEntry:
 # checkpoint aliases for (glm5_next), which it runs through its own upstream forward.
 ENTRIES: tuple[ArchEntry, ...] = (
     ArchEntry("qwen35", ("qwen3_5", "qwen3_6", "qwen3_5_moe")),
-    ArchEntry("qwen4", lambda: qwen4_family.QWEN4_MODEL_TYPES),
+    ArchEntry("qwen4", _qwen4_types),
     ArchEntry("generic", ("glm5_next",)),
     ArchEntry("dense"),  # chosen structurally (dense.supports), claims no model_type
 )
@@ -126,6 +133,20 @@ def traits(model_type: object, model_name: str = "") -> Traits:
     """Declared ``Traits`` of a config ``model_type`` or model name; the all-default ``Traits()`` when none."""
     found = _declared(model_type, model_name)
     return found[1] if found else Traits()
+
+
+def assistant_settings() -> tuple[str, ...]:
+    """Every setting name some family's Traits declares for its assistant drafter."""
+    return tuple(
+        sorted(
+            {
+                t.assistant_setting
+                for _, ts in _trait_tables()
+                for t in ts.values()
+                if t.assistant_setting
+            }
+        )
+    )
 
 
 def chat_encoder(model_type: object) -> ModuleType | None:

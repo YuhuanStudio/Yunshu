@@ -3,6 +3,7 @@
 from ..manifest import Feature as F
 from ..manifest import Support, no, yes
 from .hooks import Qwen4Hooks as LOAD_HOOKS  # noqa: F401  (the engine's install hook, see arch/manifest.py)
+from .ple_residency import ple_lookup_stats as RESIDENCY_STATS  # noqa: F401  (weight_residency.ple_lookup_stats reads it)
 
 MANIFEST: dict[F, Support] = {
     F.SPEC_MTP: yes("hyper-state head"),
@@ -46,7 +47,7 @@ BLOCKS: dict[B, Support] = {
 def defer_cache_types() -> tuple[type, ...]:
     """Cache classes whose APC checkpoints are captured lazily: every Qwen4-family language module's
     ``QSAKVCache`` (K/V plus the QSA indexer keys, positions and block summaries)."""
-    from ...qwen4_family import qwen4_model_modules
+    from yunshu_engine.arch.qwen4.family import qwen4_model_modules
 
     return tuple(
         m.QSAKVCache

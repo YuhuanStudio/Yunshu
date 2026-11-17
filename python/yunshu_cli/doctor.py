@@ -322,7 +322,10 @@ def check_speculative(model: str) -> list[Check]:
     import json
 
     from yunshu_engine import model_discovery, spec_select
-    from yunshu_engine.mlxvlm_mtp import is_mtp_capable, unindexed_mtp_warning
+    from yunshu_engine.arch.qwen35.mlxvlm_mtp import (
+        is_mtp_capable,
+        unindexed_mtp_warning,
+    )
 
     resolved = model_discovery.resolve_model_ref(model)
     cfg_path = Path(resolved or model).expanduser() / "config.json"

@@ -114,7 +114,7 @@ def test_the_store_waits_for_the_follow_up_not_for_a_resend(monkeypatch):
     """The copy into the APC (~45 ms at 8K) ran right after the reply, so the same prompt
     sent again waited for it (8K warm TTFT 20 -> 58 ms). Held until the follow-up's
     admission or an idle runner; a resend of the same prompt does not trigger it."""
-    from yunshu_engine import dflash_apc_window
+    from yunshu_engine.arch.qwen35 import dflash_apc_window
     from yunshu_engine.kernels import buffer_cache
 
     offered = []
@@ -198,7 +198,7 @@ def test_round_driver_last_finished_row_defers_its_reply_cache():
 def test_driver_standing_handoff_preserves_row_salt_and_cache_ownership(monkeypatch):
     from mlx_vlm import apc
 
-    from yunshu_engine import dflash_apc_window
+    from yunshu_engine.arch.qwen35 import dflash_apc_window
     from yunshu_engine.kernels import buffer_cache
 
     group, coord, _caches = _group(6)

@@ -7,8 +7,8 @@ import mlx.core as mx
 import pytest
 
 from yunshu_engine import fallbacks
-from yunshu_engine.mlxvlm_mtp import is_mtp_capable, mtp_head_problem
-from yunshu_engine.qwen4_norms import infer_direct_gamma
+from yunshu_engine.arch.qwen4.norms import infer_direct_gamma
+from yunshu_engine.arch.qwen35.mlxvlm_mtp import is_mtp_capable, mtp_head_problem
 
 
 @pytest.fixture(autouse=True)
@@ -57,8 +57,8 @@ def test_fallback_is_counted_and_logged_once_with_the_shape(caplog):
 def test_qsa_dispatch_fallback_counts_the_unsupported_shape(monkeypatch):
     from types import ModuleType
 
-    from yunshu_engine import qwen4_family
-    from yunshu_engine.kernels import qsa_sparse_prefill as qsp
+    from yunshu_engine.arch.qwen4 import family as qwen4_family
+    from yunshu_engine.arch.qwen4.kernels import qsa_sparse_prefill as qsp
 
     lang = ModuleType("fake_lang")
     lang.dispatch_qsa_attention = lambda *a, **k: "upstream"  # type: ignore[attr-defined]

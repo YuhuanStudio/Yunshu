@@ -33,7 +33,7 @@ async def run(args):
     from mlx_vlm.models.qwen4_exp import language as ql
 
     from yunshu_engine import settings
-    from yunshu_engine.kernels import qwen4_gdn
+    from yunshu_engine.arch.qwen4.kernels import qwen4_gdn
     from yunshu_engine.types import EngineConfig
     from yunshu_engine.vlm_engine import VLMEngine
 

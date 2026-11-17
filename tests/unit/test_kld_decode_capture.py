@@ -12,6 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tests.unit.test_round_driver import _tiny  # noqa: E402
 
 
+_GENERATE_STEP_AT_IMPORT = __import__("mlx_lm.generate", fromlist=["generate_step"]).generate_step
+
+
 @pytest.fixture
 def capture(monkeypatch, tmp_path):
     from scripts.kldcap import capture as cap
@@ -19,10 +22,15 @@ def capture(monkeypatch, tmp_path):
     from yunshu_engine.kernels import ragged_attention as ra
     from yunshu_engine.round_driver import driver as rd
 
+    import importlib
+
     for obj, name in (
         (rd.RoundDriver, "_logits"),
         (rd.RoundDriver, "_draw"),
         (ra, "ragged_decode_attention"),
+        # install_decode also wraps mlx_lm's generate_step (the text fast path's sampler tap); left wrapped, the next test that
+        # installs its own tap (test_kld_ref's text decode capture) chained onto the stale one and recorded nothing
+        (importlib.import_module("mlx_lm.generate"), "generate_step"),
     ):
         monkeypatch.setattr(obj, name, getattr(obj, name))
     return cap, tmp_path
@@ -122,8 +130,8 @@ def tiny():
 def test_driver_decode_is_teacher_forced(tiny, capture, arm):
     """Through the real RoundDriver: the emitted tokens are the forced ones, one position is recorded per
     decode step, and a plain forward over the same tokens gives the same next-token logprobs."""
+    from yunshu_engine.arch.qwen35 import forward as fwd
     from yunshu_engine.round_driver import driver as rd
-    from yunshu_engine.round_driver import forward as fwd
 
     cap, out = capture
     prefix = [(7 * i + 11) % 500 for i in range(200)]
@@ -168,3 +176,11 @@ def test_driver_decode_is_teacher_forced(tiny, capture, arm):
         [float(lp[at + i - 1, forced[i]]) for i in range(1, len(forced))], np.float32
     )
     assert np.allclose(z["next_lp"], want, atol=0.15)
+
+
+def test_the_decode_capture_tests_leave_mlx_lm_generate_step_as_they_found_it():
+    """Runs after test_driver_decode_is_teacher_forced (file order): its install_decode wrapped generate_step, and the capture fixture
+    must have put it back (this failed before the fixture restored it)."""
+    import importlib
+
+    assert importlib.import_module("mlx_lm.generate").generate_step is _GENERATE_STEP_AT_IMPORT

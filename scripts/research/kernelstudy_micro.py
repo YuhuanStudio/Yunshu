@@ -85,7 +85,7 @@ def validate(rows, candidate, contexts, reps):
 
 def external_module(name):
     path = EXTERNAL / (name + ".py")
-    alias = "yunshu_engine.kernels.omlx.kernelstudy_external_" + name
+    alias = "yunshu_engine.arch.qwen35.kernels.omlx.kernelstudy_external_" + name
     spec = importlib.util.spec_from_file_location(alias, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[alias] = module
@@ -328,7 +328,7 @@ def prefill(mx, context):
 
 
 def gdn(mx, context):
-    from yunshu_engine.kernels.omlx import qwen35_gdn_verify_fused as local
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_gdn_verify_fused as local
 
     other, info = external_module("qwen35_gdn_verify_fused")
     # Flash-Next config: 16 key heads,48 value heads,D128,2 verify rows.
@@ -368,7 +368,7 @@ def gdn(mx, context):
 
 
 def moe(mx, context):
-    from yunshu_engine.kernels.omlx import moe_verify_gather as local
+    from yunshu_engine.arch.qwen35.kernels.omlx import moe_verify_gather as local
 
     other, info = external_module("moe_verify_gather")
     # Flash-Next real gate/up geometry: E512,N640,K2560,top10,verify2.

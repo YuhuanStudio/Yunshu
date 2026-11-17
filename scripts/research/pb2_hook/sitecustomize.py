@@ -344,7 +344,7 @@ def patch_attn():
     runs names the first differing call."""
     import mlx.core as mx
 
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
     from yunshu_engine.kernels import ragged_attention as ra
 
     count = [0]
@@ -578,7 +578,7 @@ def holders(runner) -> dict:
     from yunshu_engine.kernels import buffer_cache
 
     put("restore_pool", buffer_cache.restore_buffer_bytes)
-    from yunshu_engine import dflash_apc_window
+    from yunshu_engine.arch.qwen35 import dflash_apc_window
 
     put("dflash_windows", dflash_apc_window.resident_bytes)
     try:

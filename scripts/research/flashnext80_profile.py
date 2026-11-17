@@ -141,7 +141,7 @@ async def run(args):
         ("noPLE", "hc+moe"),
         ("noPLE", "hc+moe+gdn"),
     ]
-    from yunshu_engine.kernels import tf_hc_forward
+    from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
 
     for tag, mode in plan:
         if mode == "off":
@@ -343,8 +343,8 @@ async def run(args):
     # Where does a k-row verify spend its time?  Component timers (eval after each call, sync overhead included).
     from collections import defaultdict as _dd
 
-    from yunshu_engine.kernels import tf_hc_forward as _tfh
-    from yunshu_engine.kernels.tf_flash_next import hc as _hc
+    from yunshu_engine.arch.qwen4.kernels import tf_hc_forward as _tfh
+    from yunshu_engine.arch.qwen4.kernels.tf_flash_next import hc as _hc
 
     _tfh.install()
     _tfh.set_moe(True)
@@ -399,8 +399,8 @@ async def run(args):
     # layer, then count distinct experts per layer for windows of k consecutive tokens (a k-row verify reads that many).
     import numpy as np
 
-    from yunshu_engine.kernels import tf_hc_forward as _tfh2
-    from yunshu_engine.kernels.tf_flash_next import experts as _experts
+    from yunshu_engine.arch.qwen4.kernels import tf_hc_forward as _tfh2
+    from yunshu_engine.arch.qwen4.kernels.tf_flash_next import experts as _experts
 
     _tfh2.install()
     _tfh2.set_moe(True)
@@ -450,8 +450,8 @@ async def run(args):
     )
 
     # Ablation: time a k-row verify with one component replaced by zeros (garbage output, right shapes).
-    from yunshu_engine.kernels import tf_hc_forward as _tfa
-    from yunshu_engine.kernels.tf_flash_next import hc as _hca
+    from yunshu_engine.arch.qwen4.kernels import tf_hc_forward as _tfa
+    from yunshu_engine.arch.qwen4.kernels.tf_flash_next import hc as _hca
 
     _tfa.install()
     _tfa.set_moe(True)

@@ -30,28 +30,33 @@ class Qwen4Hooks(LoadHooks):
         os.environ.setdefault("MLX_MAX_OPS_PER_BUFFER", "200")
 
     def collect_weights(self, weights: dict, external_ple: bool) -> dict:
-        from ...ple_scale import collect_table_scales
+        from yunshu_engine.arch.qwen4.ple_scale import collect_table_scales
 
         self._ple_scales = collect_table_scales(weights)
         if external_ple:
             # the per-table scales are applied by after_load; left in place without their shards,
             # upstream's FP8 conversion would take them for an FP8 PLE pack (upstream drops them
             # anyway when the shards are loaded)
-            from ...ple_ssd import is_ple_scale
+            from yunshu_engine.arch.qwen4.ple_ssd import is_ple_scale
 
             weights = {k: v for k, v in weights.items() if not is_ple_scale(k)}
         return weights
 
     def install_kernels(self) -> None:
+        super().install_kernels()
+        from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
+
         from ... import fallbacks
-        from ...kernels import tf_hc_forward
 
         installed = {"fused_hc": tf_hc_forward.install()}
         if settings.get_bool("YUNSHU_QSA_SPARSE_PREFILL"):
-            from ...kernels import qsa_sparse_prefill
+            from yunshu_engine.arch.qwen4.kernels import qsa_sparse_prefill
 
             installed["qsa_sparse_prefill"] = qsa_sparse_prefill.install()
-        from ...kernels import qsa_decode_strided, qsa_fused_select
+        from yunshu_engine.arch.qwen4.kernels import (
+            qsa_decode_strided,
+            qsa_fused_select,
+        )
 
         # explicit replacements of two upstream QSA functions: raise if upstream changed (vendor.json pins them)
         qsa_decode_strided.install()
@@ -61,9 +66,15 @@ class Qwen4Hooks(LoadHooks):
             if not ok:  # mlx-vlm has no Qwen4 module this kernel can patch
                 fallbacks.record(f"qwen4_install_{kind}", "install() returned False")
 
+    def configure_serving(self, lm, drafter, block):
+        from yunshu_engine.arch.qwen4.mtp import configure_lane
+
+        return configure_lane(lm, drafter, block)
+
     def prepare_weights(self, model, weights: dict, prepare) -> dict:
+        from yunshu_engine.arch.qwen4.norms import infer_direct_gamma, normalize
+
         from ...model_patches import sanitize_qwen4_checkpoint
-        from ...qwen4_norms import infer_direct_gamma, normalize
 
         weights, self._mtp_weights = sanitize_qwen4_checkpoint(
             model, weights, prepare=prepare
@@ -79,7 +90,7 @@ class Qwen4Hooks(LoadHooks):
     def after_load(self, model) -> None:
         if not self._ple_scales:
             return
-        from ...ple_scale import apply_table_scales
+        from yunshu_engine.arch.qwen4.ple_scale import apply_table_scales
 
         n_scaled = apply_table_scales(model.language_model, self._ple_scales)
         if n_scaled:
@@ -90,7 +101,7 @@ class Qwen4Hooks(LoadHooks):
             )
 
     def forget(self, model) -> None:
-        from ...kernels import tf_hc_forward
+        from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
 
         tf_hc_forward.forget(model)
 
@@ -98,12 +109,12 @@ class Qwen4Hooks(LoadHooks):
         return {"qwen4_norms": "direct-gamma-v1"} if self._direct_norms else {}
 
     def wants_round_driver(self, lm) -> bool:
-        from ...round_driver import flashnext
+        from yunshu_engine.arch.qwen4 import flashnext
 
         return flashnext.is_flash_next(lm)
 
     def load_draft_head(self, config: dict):
-        from ...qwen4_mtp import load_native_head
+        from yunshu_engine.arch.qwen4.mtp import load_native_head
 
         head = load_native_head(
             config, self._mtp_weights, direct_norms=self._direct_norms

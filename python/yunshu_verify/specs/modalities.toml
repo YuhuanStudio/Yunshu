@@ -2,6 +2,7 @@
 # independent of the engine's own scoring (executors/modality.py). Each cell runs only on a model that declares the trait.
 
 [cell.embeddings_geometry]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/embeddings", "engine:EMBEDDING"]
 level = "L1"
 kind = "modality"
@@ -11,6 +12,7 @@ est_s = 20
 mode = "embeddings"
 
 [cell.embeddings_scoring]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/score", "route:POST /v1/classify"]
 level = "L1"
 kind = "modality"
@@ -20,6 +22,7 @@ est_s = 20
 mode = "scoring"
 
 [cell.rerank_relevance_order]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/rerank", "engine:RERANKER"]
 level = "L1"
 kind = "modality"
@@ -29,6 +32,7 @@ est_s = 20
 mode = "rerank"
 
 [cell.tts_wav_length]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/audio/speech", "engine:TTS"]
 level = "L1"
 kind = "modality"
@@ -38,6 +42,7 @@ est_s = 60
 mode = "tts"
 
 [cell.asr_spoken_words]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/audio/transcriptions", "engine:ASR"]
 level = "L1"
 kind = "modality"
@@ -49,6 +54,7 @@ min_overlap = 0.8
 language = "en"
 
 [cell.asr_spoken_chinese]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/audio/transcriptions"]
 level = "L1"
 kind = "modality"
@@ -62,6 +68,7 @@ expect = ["你好", "测试", "语音", "中文", "系统"]
 min_hits = 4
 
 [cell.ocr_drawn_text]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/ocr", "engine:OCR"]
 level = "L1"
 kind = "modality"
@@ -73,6 +80,7 @@ mode = "ocr"
 # ── WebSocket routes (executors/ws_case.py): the in-process app first, then a served model ──
 
 [cell.ws_stream_protocol]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:WS /v1/stream"]
 level = "L1"
 kind = "ws_case"
@@ -88,6 +96,7 @@ step = [
 ]
 
 [cell.ws_responses_protocol]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:WS /v1/responses"]
 level = "L1"
 kind = "ws_case"
@@ -102,6 +111,7 @@ step = [
 ]
 
 [cell.ws_realtime_handshake]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:WS /v1/realtime", "route:WS /realtime"]
 level = "L1"
 kind = "ws_case"
@@ -180,6 +190,7 @@ step = [
 # ── image generation (modality mode image): PNG decode, size, non-blank, seed determinism, prompt steering ──
 
 [cell.image_http_png]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/images/generations", "engine:IMAGE_GEN", "pipeline:z-image-turbo-mlx-4bit"]
 level = "L1"
 kind = "modality"
@@ -192,6 +203,7 @@ steps = 8
 seed = 7
 
 [cell.image_prompt_steers_color]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/images/generations"]
 level = "L1"
 kind = "modality"
@@ -207,6 +219,7 @@ contrast = true
 # ── speech round trip and VoiceDesign (modality mode roundtrip) ──
 
 [cell.voicedesign_instruct_pair]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/audio/speech"]
 level = "L1"
 kind = "modality"
@@ -216,3 +229,144 @@ est_s = 90
 mode = "roundtrip"
 check = "voice_pair"
 instructs = ["a deep, slow, calm male voice", "a bright, energetic, high-pitched young female voice"]
+
+[cell.ws_stream_apis_cancel_close]
+covers = ["route:WS /v1/stream"]
+level = "L1"
+kind = "ws_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]
+est_s = 150
+# one socket carries a request per API (chat, completions, responses, messages), a cancel by id, a malformed frame that leaves it alive, and a generation
+# cut by closing the socket: the server must show it in flight, then idle (active-generations back to 0)
+step = [
+  {connect = "/v1/stream", expect = [{json = "accepted", eq = true}]},
+  {recv = {until = ["session.created"]}, within = 30, expect = [{json = "last.protocol", eq = "yunshu.stream"}]},
+  {send = {type = "request", id = "r-chat", api = "chat.completions", body = {model = "${model}", messages = [{role = "user", content = "Hi"}], max_tokens = 8}}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["done", "error"]}, within = 120, expect = [{json = "types", contains = "event"}, {json = "last_type", eq = "done"}, {json = "last.reason", in = ["completed", "stop", "length", "ok", "max_tokens"]}]},
+  {send = {type = "request", id = "r-comp", api = "completions", body = {model = "${model}", prompt = "Hi", max_tokens = 8}}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["done", "error"]}, within = 120, expect = [{json = "types", contains = "event"}, {json = "last_type", eq = "done"}]},
+  {send = {type = "request", id = "r-resp", api = "responses", body = {model = "${model}", input = "Hi", max_output_tokens = 16}}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["done", "error"]}, within = 120, expect = [{json = "types", contains = "event"}, {json = "last_type", eq = "done"}]},
+  {send = {type = "request", id = "r-msg", api = "messages", body = {model = "${model}", max_tokens = 8, messages = [{role = "user", content = "Hi"}]}}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["done", "error"]}, within = 120, expect = [{json = "types", contains = "event"}, {json = "last_type", eq = "done"}]},
+  {send = {type = "request", id = "long", api = "chat.completions", body = {model = "${model}", messages = [{role = "user", content = "Count from 1 to 3000."}], max_tokens = 3000}}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["event"]}, within = 120, expect = [{json = "last_type", eq = "event"}]},
+  {send = {type = "cancel", id = "long"}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["done"]}, within = 120, expect = [{json = "last.reason", eq = "cancelled"}]},
+  {send_raw = "{broken", expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["error"]}, within = 30, expect = [{json = "last_type", eq = "error"}]},
+  {send = {type = "request", id = "last", api = "chat.completions", body = {model = "${model}", messages = [{role = "user", content = "Count from 1 to 3000."}], max_tokens = 3000}}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["event"]}, within = 120, expect = [{json = "last_type", eq = "event"}]},
+  {http = {method = "GET", path = "/v1/active-generations"}, wait = {field = "count", op = "gte", value = 1, within = 20}, expect = [{status = 200}]},
+  {close = true, expect = [{json = "closed", eq = true}]},
+  {http = {method = "GET", path = "/v1/active-generations"}, wait = {field = "count", op = "eq", value = 0, within = 60}, expect = [{status = 200}]},
+]
+
+[cell.ws_auth_token_server]
+covers = ["route:WS /v1/responses", "route:WS /v1/stream"]
+level = "L1"
+kind = "ws_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]
+env = {YUNSHU_AUTH_DISABLED = "0", YUNSHU_AUTH_TOKEN = "verify-token-fixture-ws"}
+est_s = 20
+# with a token served an upgrade without it is refused (a refused handshake); the bearer one gets the hello
+step = [
+  {connect = "/v1/responses", expect = [{json = "accepted", eq = false}]},
+  {connect = "/v1/stream", expect = [{json = "accepted", eq = false}]},
+  {connect = "/v1/stream", headers = {Authorization = "Bearer ${auth_token}"}, expect = [{json = "accepted", eq = true}]},
+  {recv = {until = ["session.created"]}, within = 30, expect = [{json = "last_type", eq = "session.created"}]},
+  {close = true, expect = [{json = "closed", eq = true}]},
+]
+
+[cell.pooling_route_types_differ]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:POST /v1/pooling"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["embedding"]
+est_s = 20
+# CLS, MEAN and LAST pooling of the same two texts are three different vectors of one dimension
+step = [
+  {method = "POST", path = "/v1/pooling", timeout = 600, json = {model = "${model}", input = ["A cat sat on the warm windowsill.", "Quarterly earnings beat expectations as the stock market rallied."], pooling_type = "CLS"}, expect = [{status = 200}, {json = "data", len_eq = 2}, {json = "data.*.data", same_len = true}], save = {cls = "data.0.data"}},
+  {method = "POST", path = "/v1/pooling", timeout = 600, json = {model = "${model}", input = ["A cat sat on the warm windowsill.", "Quarterly earnings beat expectations as the stock market rallied."], pooling_type = "MEAN"}, expect = [{status = 200}, {json = "data.*.data", same_len = true}, {json = "data.0.data", ne = "${cls}"}], save = {mean = "data.0.data"}},
+  {method = "POST", path = "/v1/pooling", timeout = 600, json = {model = "${model}", input = ["A cat sat on the warm windowsill.", "Quarterly earnings beat expectations as the stock market rallied."], pooling_type = "LAST"}, expect = [{status = 200}, {json = "data.*.data", same_len = true}, {json = "data.0.data", ne = "${cls}"}, {json = "data.0.data", ne = "${mean}"}]},
+]
+
+[cell.ws_responses_close_mid_generation]
+covers = ["route:WS /v1/responses"]
+level = "L1"
+kind = "ws_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]
+est_s = 60
+# a Responses socket closed in the middle of a long generation stops it: the request shows in flight first, then the active count falls back to 0
+step = [
+  {connect = "/v1/responses", expect = [{json = "accepted", eq = true}]},
+  {send = {type = "response.create", model = "${model}", input = "Count from 1 to 3000, one number per line.", max_output_tokens = 3000, store = false}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["response.output_text.delta", "error"]}, within = 120, expect = [{json = "last_type", eq = "response.output_text.delta"}]},
+  {http = {method = "GET", path = "/v1/active-generations"}, wait = {field = "count", op = "gte", value = 1, within = 20}, expect = [{status = 200}]},
+  {close = true, expect = [{json = "closed", eq = true}]},
+  {http = {method = "GET", path = "/v1/active-generations"}, wait = {field = "count", op = "eq", value = 0, within = 60}, expect = [{status = 200}]},
+]
+
+[cell.ws_realtime_close_mid_response]
+covers = ["route:WS /v1/realtime"]
+level = "L1"
+kind = "ws_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]
+est_s = 60
+# the realtime path is not in /v1/active-generations: a Realtime socket closed in the middle of a long response must free the engine, shown by a short chat request answering at once
+step = [
+  {connect = "/v1/realtime?model=${model}", expect = [{json = "accepted", eq = true}]},
+  {recv = {until = ["session.created"]}, within = 30, expect = [{json = "last_type", eq = "session.created"}]},
+  {send = {type = "session.update", session = {type = "realtime", output_modalities = ["text"]}}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["session.updated", "error"]}, within = 30, expect = [{json = "last_type", eq = "session.updated"}]},
+  {send = {type = "conversation.item.create", item = {type = "message", role = "user", content = [{type = "input_text", text = "Count from 1 to 3000, one number per line."}]}}, expect = [{json = "sent", eq = true}]},
+  {send = {type = "response.create"}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["response.output_text.delta", "response.text.delta", "response.content_part.added", "error"]}, within = 120, expect = [{json = "last_type", in = ["response.output_text.delta", "response.text.delta", "response.content_part.added"]}]},
+  {close = true, expect = [{json = "closed", eq = true}]},
+  {http = {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say ok."}], max_tokens = 4, enable_thinking = false}}, expect = [{status = 200}, {json = "elapsed_s", lte = 20}, {json = "body.choices.0.message.content", nonempty = true}]},
+]
+
+[cell.realtime_secret_opens_socket]
+covers = ["route:WS /v1/realtime", "route:POST /v1/realtime/client_secrets"]
+level = "L1"
+kind = "ws_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]
+env = {YUNSHU_AUTH_DISABLED = "0", YUNSHU_AUTH_TOKEN = "verify-token-fixture-rt"}
+est_s = 60
+# an ephemeral ek_ secret made with the token opens the Realtime socket and carries one text turn; an unknown ek_ secret and a missing credential are refused
+step = [
+  {http = {method = "POST", path = "/v1/realtime/client_secrets", auth = "token", json = {session = {type = "realtime", model = "${model}", instructions = "Reply briefly.", output_modalities = ["text"]}}}, expect = [{status = 200}, {json = "body.value", matches = "^ek_"}], save = {secret = "body.value"}},
+  {connect = "/v1/realtime?model=${model}", headers = {Authorization = "Bearer ${secret}"}, expect = [{json = "accepted", eq = true}]},
+  {recv = {until = ["session.created"]}, within = 30, expect = [{json = "last_type", eq = "session.created"}]},
+  {send = {type = "conversation.item.create", item = {type = "message", role = "user", content = [{type = "input_text", text = "Say hi."}]}}, expect = [{json = "sent", eq = true}]},
+  {send = {type = "response.create"}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["response.done", "error"]}, within = 120, expect = [{json = "last_type", eq = "response.done"}, {json = "last.response.status", in = ["completed", "incomplete"]}]},
+  {close = true, expect = [{json = "closed", eq = true}]},
+  {connect = "/v1/realtime?model=${model}", headers = {Authorization = "Bearer ek_not_a_real_secret"}, expect = [{json = "accepted", eq = false}]},
+  {connect = "/v1/realtime?model=${model}", expect = [{json = "accepted", eq = false}]},
+]
+
+# TTS into ASR on one server: the TTS model (primary) speaks the phrases, the ASR model (the extra checkpoint, loaded into the session) transcribes them back.
+[cell.tts_asr_roundtrip]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:POST /v1/audio/speech", "route:POST /v1/audio/transcriptions"]
+level = "L1"
+kind = "modality"
+target = ["server"]
+requires = ["tts", "voice_design"]
+env = {VERIFY_MODELS = "qwen3-asr-1.7b-bf16"}
+est_s = 300
+mode = "roundtrip"
+asr_model = "${multi_b}"

@@ -45,7 +45,7 @@ def load(ckpt: str, quantize: bool):
     import mlx.nn as nn
     from mlx_vlm import load as vlm_load
 
-    import yunshu_engine.mlxvlm_mtp as m
+    import yunshu_engine.arch.qwen35.mlxvlm_mtp as m
     from yunshu_engine.kernels import lane_linear
 
     model, processor = vlm_load(ckpt)

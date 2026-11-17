@@ -92,15 +92,17 @@ class Traits:
     ``chat_encoder`` is a module inside the arch package that declares the Traits (``registry.chat_encoder``
     resolves it) whose ``install(tokenizer, processor)`` replaces the checkpoint chat template; ``adapt_messages`` False skips the generic message adapter (the encoder owns it);
     ``thinking_default`` is the reasoning default when the request does not set one (None: the template's own);
-    ``name_hints`` are model-name substrings that also select these traits; ``draft_assistant`` allows the
-    family's assistant drafter (``YUNSHU_GEMMA4_ASSISTANT``).
+    ``name_hints`` are model-name substrings that also select these traits; ``assistant_setting`` names the setting
+    that selects the family's assistant drafter.
     """
 
     chat_encoder: str = ""
     adapt_messages: bool = True
     thinking_default: bool | None = None
     name_hints: tuple[str, ...] = ()
-    draft_assistant: bool = False
+    assistant_setting: str = (
+        ""  # the setting that names this family's assistant drafter ("" = none)
+    )
 
 
 class LoadHooks:
@@ -128,7 +130,19 @@ class LoadHooks:
         return weights
 
     def install_kernels(self) -> None:
-        """Before the model object exists: patch the upstream classes the family's kernels replace."""
+        """Before the model object exists: patch the upstream classes the family's kernels replace.
+
+        Subclasses call ``super().install_kernels()`` first: the shared Qwen3.5 verify seam learns whether this
+        family's dense positions verify row-exact (spec on == spec off)."""
+        from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_sdpa_split
+
+        qwen35_verify_sdpa_split.set_model_row_exact(self.row_exact_verify)
+
+    def configure_serving(
+        self, lm, drafter, block: int | None
+    ) -> tuple[dict | None, int | None]:
+        """An own-forward family's served-kernel setup: ``(kernels, block)`` (the shared Qwen3.5 installs skip it)."""
+        return None, block
 
     def prepare_weights(self, model, weights: dict, prepare) -> dict:
         """The sanitize / remap step (``prepare(weights)`` is the generic one)."""

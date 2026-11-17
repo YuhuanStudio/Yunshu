@@ -521,7 +521,7 @@ def row_exact(lin: Any, x: mx.array) -> mx.array:
     engine keeps such models on the generic layer)."""
     if not isinstance(lin, nn.QuantizedLinear):
         return mx.concatenate([lin(x[r : r + 1]) for r in range(int(x.shape[0]))])
-    from ..kernels.omlx.row_exact_qmv import quantized_linear
+    from yunshu_engine.arch.qwen35.kernels.omlx.row_exact_qmv import quantized_linear
 
     rows = int(x.shape[0])
     if rows <= ROWS_PER_CALL:

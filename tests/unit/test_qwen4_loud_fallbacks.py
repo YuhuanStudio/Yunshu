@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 
 from yunshu_engine import fallbacks
-from yunshu_engine.kernels import tf_hc_forward
+from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
 
 
 def test_verify_batch_past_the_moe_row_cap_is_counted(monkeypatch):

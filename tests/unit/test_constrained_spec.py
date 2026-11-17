@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import mlx.core as mx
 import pytest
 
-from yunshu_engine import mtp_lane
+from yunshu_engine.arch.qwen35 import mtp_lane
 from yunshu_engine.vlm_batch_runner import _DONE, VLMBatchRunner
 
 
@@ -385,9 +385,10 @@ def test_first_report_uses_the_distribution_already_sampled():
 
 
 def test_serial_verify_routing_restored_on_error(monkeypatch):
+    from yunshu_engine.arch.qwen35.kernels import omlx
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm as qmm
     from yunshu_engine.constrained_spec import exact_verify
-    from yunshu_engine.kernels import batch_invariant, omlx
-    from yunshu_engine.kernels.omlx import qwen35_verify_qmm as qmm
+    from yunshu_engine.kernels import batch_invariant
 
     monkeypatch.setitem(batch_invariant._STATE, "installed", True)
     monkeypatch.setitem(batch_invariant._STATE, "active", True)

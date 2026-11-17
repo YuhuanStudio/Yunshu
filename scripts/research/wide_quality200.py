@@ -48,10 +48,12 @@ from mlx_vlm import load
 from mlx_vlm.generate.ar import BatchGenerator
 from mlx_vlm.speculative.drafters import load_drafter
 
-from yunshu_engine import dflash_copy, dflash_fast, mtp_lane, settings
-from yunshu_engine.dflash_context import install as context_install
-from yunshu_engine.dflash_tree import quantize_drafter
-from yunshu_engine.kernels import gdn_prefill, lane_linear, nax_prefill, omlx, ragged_kv
+from yunshu_engine import settings
+from yunshu_engine.arch.qwen35 import dflash_copy, dflash_fast, mtp_lane
+from yunshu_engine.arch.qwen35.dflash_context import install as context_install
+from yunshu_engine.arch.qwen35.dflash_tree import quantize_drafter
+from yunshu_engine.arch.qwen35.kernels import omlx
+from yunshu_engine.kernels import gdn_prefill, lane_linear, nax_prefill, ragged_kv
 from yunshu_engine.kernels.batch_invariant import install, set_active
 from yunshu_engine.mrope import clear_rope_state
 

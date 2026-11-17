@@ -906,10 +906,6 @@ class VLMEngine:
         from . import ple_parallel
 
         ple_parallel.install(int(settings.get("YUNSHU_PLE_READ_THREADS")))
-        from .kernels.omlx import qwen35_verify_sdpa_split
-
-        # a family's dense positions may verify through the shared seam: row-exact keeps spec on == off
-        qwen35_verify_sdpa_split.set_model_row_exact(hooks.row_exact_verify)
         hooks.install_kernels()
 
         model_config = model_class.ModelConfig.from_dict(config)
@@ -1218,6 +1214,12 @@ class VLMEngine:
             with contextlib.suppress(Exception):
                 await asyncio.get_running_loop().run_in_executor(None, apc.close)
         self._family_hooks().forget(self._model)
+        arenas = getattr(self, "_estream_arenas", None)
+        if arenas:  # streamed experts: close the files, drop the arenas (their device memory) with this model
+            from . import expert_stream
+
+            expert_stream.release(arenas)
+        self._estream_arenas = None
         self._hooks = None
         self._model = None
         self._tokenizer = None
@@ -1276,7 +1278,7 @@ class VLMEngine:
         config = self._config.get("text_config", {})
         if not all(
             (
-                config.get("model_type") == "qwen3_5_text",
+                registry.resolve(config.get("model_type")) == "qwen35",
                 config.get("num_hidden_layers") == 64,
                 config.get("full_attention_interval") == 4,
                 config.get("num_key_value_heads") == 4,
@@ -2440,6 +2442,12 @@ class VLMEngine:
             ceiling_gb=settings.get("YUNSHU_MAX_MEMORY_GB"),
             reserve_gb=settings.get("YUNSHU_MEMORY_RESERVE_GB"),
         )
+        arenas = getattr(self, "_estream_arenas", None)
+        if gate is not None and arenas and measure and settings.get("YUNSHU_ESTREAM_LAYER_MAJOR"):
+            # the generic layer's layer-major prefill snapshots the cache at every checkpoint inside a step
+            gate.ckpt_per_token = gate.kv_per_token
+            gate.ckpt_fixed = int(getattr(measured, "fixed", 0) or 0)
+            gate.ckpt_spans = max(0, expert_stream.STEP_TOKENS // expert_stream.APC_GRID - 1)
         if gate is not None and getattr(self, "_apc_backend", None) is not None:
             # what the checkpoint flush copies, as a multiple of the KV bytes (memory_admission.APC_FLUSH_KV_FACTOR)
             gate.flush_per_token = int(gate.kv_per_token * APC_FLUSH_KV_FACTOR)
@@ -2487,6 +2495,8 @@ class VLMEngine:
             ceiling_gb=settings.get("YUNSHU_MAX_MEMORY_GB"),
             reserve_bytes=int(float(reserve) * GIB) if reserve is not None else default_reserve_bytes(total),
             context_tokens=int(settings.get("YUNSHU_ESTREAM_CONTEXT_TOKENS")) or MIN_CONTEXT_TOKENS,
+            snapshot_ckpts=bool(settings.get("YUNSHU_ESTREAM_LAYER_MAJOR"))
+            and not self.is_spec_model_type(getattr(self, "_config", {}).get("model_type")),
         )
         if plan.share > 0:
             logger.warning("Expert streaming (automatic): %s", plan.describe())
@@ -2630,8 +2640,9 @@ class VLMEngine:
         disk = getattr(self._apc_backend, "disk", None)
         if disk is None or not hasattr(disk, "validator"):
             return
+        from yunshu_engine.arch.qwen35.mlxvlm_mtp import mtp_head_layers
+
         from .apc_manager import check_loaded_cache
-        from .mlxvlm_mtp import mtp_head_layers
 
         try:
             template = lm.make_cache()
@@ -2721,7 +2732,7 @@ class VLMEngine:
             self._attach_lower_tiers(disk, path, lower_specs)
         logger.info("APC disk tier at %s (cap %.0f GiB, root-wide)", disk.dir, max_gb)
         try:
-            from . import dflash_apc_window
+            from yunshu_engine.arch.qwen35 import dflash_apc_window
 
             # beside the APC root, not inside it: the root-wide budget owns that tree
             root = disk.dir.parent
@@ -2811,7 +2822,7 @@ class VLMEngine:
         model of a family with its own packed forward (its install hook decides; no lane self-test). With
         speculation off (``YUNSHU_VLM_DRAFT=off``) the same driver decodes without drafting, so speculation
         on equals speculation off bit for bit (one arithmetic, rows never draft)."""
-        from .round_driver import forward as rd_forward
+        from yunshu_engine.arch.qwen35 import forward as rd_forward
 
         if self._family_hooks().wants_round_driver(lm):
             return True
@@ -2919,8 +2930,12 @@ class VLMEngine:
             )
         drafter = None
         draft_kind = "mtp"
+        from yunshu_engine.arch.qwen35.mlxvlm_mtp import (
+            is_mtp_capable,
+            unindexed_mtp_warning,
+        )
+
         from . import spec_select
-        from .mlxvlm_mtp import is_mtp_capable, unindexed_mtp_warning
 
         warning = unindexed_mtp_warning(model_path)
         if warning:
@@ -2934,7 +2949,7 @@ class VLMEngine:
         if choice.kind != "none":
             logger.info("Speculative decoding: %s (%s)", choice.kind, choice.reason)
         elif own_forward or spec_family:
-            from .mlxvlm_mtp import mtp_head_problem
+            from yunshu_engine.arch.qwen35.mlxvlm_mtp import mtp_head_problem
 
             problem = mtp_head_problem(model_path)
             if problem is not None:
@@ -2970,23 +2985,28 @@ class VLMEngine:
                 # verified, so this only trades acceptance for drafter bytes per
                 # cycle (27B server, 8-bit: faster than the shipped weights at
                 # 1K-32K; 4-bit: +3-8% at 1K-8K, -7% on 32K code).
-                from .dflash_tree import quantize_drafter
+                from yunshu_engine.arch.qwen35.dflash_tree import quantize_drafter
 
                 draft_bits = int(settings.get("YUNSHU_DRAFT_BITS"))
                 if draft_bits:
                     quantize_drafter(drafter, draft_bits)
-                from .dflash_tree import share_masks, stack_projections
+                from yunshu_engine.arch.qwen35.dflash_tree import (
+                    share_masks,
+                    stack_projections,
+                )
 
                 share_masks()
 
                 # K|V and gate|up as one matmul each (TensorFold lane_fuse): fewer dispatches.
                 stack_projections(drafter)
                 # every layer's context K|V from one (lane) matmul, as the ring reads them
-                from .dflash_ring import install_context_projection
+                from yunshu_engine.arch.qwen35.dflash_ring import (
+                    install_context_projection,
+                )
 
                 install_context_projection(drafter)
                 # stored drafter windows are this drafter's captured target layers
-                from . import dflash_apc_window
+                from yunshu_engine.arch.qwen35 import dflash_apc_window
 
                 dflash_apc_window.set_tag(
                     tuple(
@@ -2997,14 +3017,16 @@ class VLMEngine:
                     )
                 )
                 # Project only the context window the drafter attends to.
-                from .dflash_context import install as install_dflash_context
+                from yunshu_engine.arch.qwen35.dflash_context import (
+                    install as install_dflash_context,
+                )
 
                 install_dflash_context(self._model.language_model)
         if drafter is None and choice.kind in ("mtp", "dflash"):
             # "dflash" here means the automatic drafter failed to load.
             from mlx_vlm.speculative.drafters import validate_drafter_compatibility
 
-            from .mlxvlm_mtp import _load_drafter_in_memory
+            from yunshu_engine.arch.qwen35.mlxvlm_mtp import _load_drafter_in_memory
 
             if is_mtp_capable(model_path):
                 if own_forward:
@@ -3025,6 +3047,7 @@ class VLMEngine:
             tokenizer=getattr(self, "_tokenizer", None),
             block=block,
             driver_lanes=driver_lanes,
+            hooks=hooks,
         )
         hooks.release()
         self._prefix_invariant_dispatch = bool(kernels and kernels.get("invariant"))
@@ -3139,7 +3162,9 @@ class VLMEngine:
                 )
         if drafter is not None and draft_kind == "dflash":
             if kernels is not None:
-                from .dflash_copy import configure as configure_dflash_copy
+                from yunshu_engine.arch.qwen35.dflash_copy import (
+                    configure as configure_dflash_copy,
+                )
 
                 kernels["copy_rows"], kernels["dflash_copy"] = configure_dflash_copy(
                     lm,
@@ -3148,7 +3173,7 @@ class VLMEngine:
                     lane_projections=bool(kernels.get("lane_linear")),
                 )
                 if kernels["dflash_copy"] and kernels["copy_rows"] in (16, 32):
-                    from . import dflash_fast
+                    from yunshu_engine.arch.qwen35 import dflash_fast
 
                     if dflash_fast.supported(lm, drafter):
                         lane_sum_policy.configure_sum_policy(True)
@@ -3157,7 +3182,7 @@ class VLMEngine:
                     settings.get("YUNSHU_SPEC_TREE") == "auto"
                     and kernels["dflash_copy"]
                 ):
-                    from . import dflash_fast
+                    from yunshu_engine.arch.qwen35 import dflash_fast
 
                     if dflash_fast.supported(lm, drafter):
                         dflash_fast.prepare(drafter)
@@ -3258,12 +3283,21 @@ class VLMEngine:
                     "int8 KV cache (YUNSHU_KV_PRECISION / YUNSHU_KV_QUANT_BITS / kv_cache_quant_bits) is "
                     f"not available for this model on the round driver ({layer_cls.name} layer); unset it"
                 )
-            logger.info(
-                "Dense layer: %s",
-                "engaged"
-                if layer_cls is DenseLayer
-                else "not applicable (generic layer)",
-            )
+            if layer_cls is DenseLayer:
+                logger.info("Dense layer: engaged")
+            else:
+                from . import fallbacks
+                from .round_driver import dense as dense_layer
+
+                reason = (
+                    "KV quantization (auto / 2-4 bit) runs on the generic layer"
+                    if quant_kv
+                    else "not a text-only checkpoint"
+                    if not self._text_mode
+                    else dense_layer.why_not(lm_generic) or "unsupported"
+                )
+                logger.info("Dense layer: not applicable (generic layer): %s", reason)
+                fallbacks.record("dense_layer_unsupported", reason)
             runner.driver = RoundDriver(
                 self._model,
                 layer=layer_cls(
@@ -3310,17 +3344,19 @@ class VLMEngine:
         """Draft LM (``YUNSHU_DRAFT_MODEL``) / Gemma-4 assistant (``YUNSHU_GEMMA4_ASSISTANT``) drafters
         of the generic layer, for requests that ask for speculation (``spec_decode``)."""
         draft = settings.get("YUNSHU_DRAFT_MODEL")
-        assistant = settings.get("YUNSHU_GEMMA4_ASSISTANT")
+        declared = registry.traits(self._config.get("model_type")).assistant_setting
+        assistant = settings.get(declared) if declared else None
+        requested = assistant or any(
+            settings.get(n) for n in registry.assistant_settings()
+        )
         head_mode = settings.get("YUNSHU_GENERIC_HEAD")
         self._generic_head_default = head_mode == "default"
-        if not (draft or assistant or head_mode != "off"):
+        if not (draft or requested or head_mode != "off"):
             return None
-        if (
-            assistant
-            and not registry.traits(self._config.get("model_type")).draft_assistant
-        ):
-            logger.warning("YUNSHU_GEMMA4_ASSISTANT ignored: the model is not Gemma-4")
-            assistant = None
+        if requested and not assistant:
+            logger.warning(
+                "the assistant-drafter setting is ignored: this model declares no assistant drafter"
+            )
         from .round_driver.draftlm import build_row_drafters
 
         room = None
@@ -3429,10 +3465,11 @@ class VLMEngine:
             from .tool_thinking import recover_tool_events
 
             formats = formats_for_tokenizer(self._tokenizer)
-            if any(fmt.name == "glm47" for fmt in formats):
-                ids = self._tokenizer.encode(
-                    "<|observation|>", add_special_tokens=False
-                )
+            observation = next(
+                (f.observation_token for f in formats if f.observation_token), ""
+            )
+            if observation:
+                ids = self._tokenizer.encode(observation, add_special_tokens=False)
                 if len(ids) == 1 and ids[0] not in (kw.get("stop_token_ids") or []):
                     events = recover_tool_events(
                         events, observation_id=ids[0], formats=formats, tools=tools

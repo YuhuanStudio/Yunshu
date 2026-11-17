@@ -24,7 +24,7 @@ comment. Summary of upstreams and licenses:
 
 `nax_prefill.py` reuses installed MLX 0.32.3 Metal headers (Apple copyright, MIT) at tag `v0.32.3`, including `quantized_nax.h` and `steel/gemm/nax.h`. It preserves their dequantizer, NAX MAC and K accumulation, replacing only the global input loader for the lane layout and choosing measured M tiles. Runtime expansion preserves the original header copyright notices; source provenance is recorded in `vendor.json`.
 
-## oMLX — `python/yunshu_engine/kernels/omlx/`
+## oMLX — `python/yunshu_engine/arch/qwen35/kernels/omlx/`
 
 Qwen3.5-family MTP verify kernels (`qwen35_verify_qmm.py`, `qwen35_gdn_prework.py`,
 `qwen35_gdn_verify_fused.py`, `qwen35_verify_sdpa_split.py`, `qwen35_packed_linear.py`,
@@ -149,14 +149,14 @@ SOFTWARE.
 
 ### Qwen4 native MTP integration
 
-`python/yunshu_engine/qwen4_mtp.py` uses the MIT-licensed mlx-vlm
+`python/yunshu_engine/arch/qwen4/mtp.py` uses the MIT-licensed mlx-vlm
 Qwen4Exp MTP head and family-specific verifier directly (Blaizzy/mlx-vlm).
 Prior art and reviewed revisions are recorded in `vendor.json`; no TensorFold
 or Strata implementation was copied into this integration.
-`python/yunshu_engine/ple_parallel.py` replaces mlx-vlm's (MIT)
+`python/yunshu_engine/arch/qwen4/ple_parallel.py` replaces mlx-vlm's (MIT)
 `QuantizedMMapNGramEmbedding._read_rows` with a parallel `pread` version that returns
 the same bytes (monkeypatch recorded in `vendor.json`).
-`python/yunshu_engine/ple_scale.py` applies the per-table `ngram_embedding.weight_scale` that mlx-vlm
+`python/yunshu_engine/arch/qwen4/ple_scale.py` applies the per-table `ngram_embedding.weight_scale` that mlx-vlm
 drops (rows scaled in float32, rounded once to bf16; recorded in `vendor.json`).
 
 ## aiortc — optional WebRTC dependency
@@ -179,7 +179,7 @@ affine4 tensors before mapping; its reference uses floating arithmetic. No mflux
 source is copied and the serving engine does not import this bridge.
 https://github.com/mflux-community/mflux
 
-## TensorFold flash_next v1 kernels — `python/yunshu_engine/kernels/tf_flash_next/`
+## TensorFold flash_next v1 kernels — `python/yunshu_engine/arch/qwen4/kernels/tf_flash_next/`
 
 `base.py`, `hc.py`, `experts.py` (from `src/tensorfold/kernels/qwen/flash_next/v1/`), `threads.py` and `inputs.py`
 (from `src/tensorfold/kernels/`) are copied from https://github.com/ashhart/TensorFold at commit `17c73e1`
@@ -223,10 +223,10 @@ Modified for Yunshu: MLX custom kernels over MLX affine and Yunshu tiled quantiz
 MLX-stream shared-event bridge, calibration kept in a file. Enabled only by
 `YUNSHU_ANE_FFN_SPLIT=splash` (off by default; lossy). The Apache-2.0 license is reproduced in
 this repository's LICENSE.
-## oMLX Qwen4 kernels — `python/yunshu_engine/kernels/omlx_q4/`
+## oMLX Qwen4 kernels — `python/yunshu_engine/arch/qwen35/kernels/omlx_q4/`
 
 `module_cache.py`, `moe_verify_gather.py`, `qwen35_gdn_prework.py`, `qwen35_gdn_verify_fused.py`, `qwen35_verify_qmm.py`
 and `row_exact_qmv.py` are copied verbatim from https://github.com/jundot/omlx at commit `125ca6819ed78212cacdf70fbbbfb25c25dd5f3f`
 (`omlx/patches/`), licensed under the Apache License, Version 2.0 (SPDX-License-Identifier: Apache-2.0 in each file; some
 kernels credit mlx-serve and the mlxfast-challenge in their headers). Yunshu calls the Qwen4 fused GDN verify plan and
-deferred rollback from `python/yunshu_engine/kernels/qwen4_gdn.py`.
+deferred rollback from `python/yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py`.

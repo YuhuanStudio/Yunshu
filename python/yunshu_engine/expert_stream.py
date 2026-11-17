@@ -15,18 +15,23 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 import re
 import struct
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+import greenlet
 import mlx.core as mx
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 _PROJS = ("gate_proj", "up_proj", "down_proj")
 _KINDS = ("weight", "scales", "biases")
@@ -546,6 +551,25 @@ class LayerArena:
         self.ensure(sorted(cur))
         yield lo, host.shape[0]
 
+    def stack(self, distinct: list[int]) -> dict[tuple[str, str], mx.array]:
+        """The layer's stacked ``[E, ...]`` expert tensors for a call that routes to ``distinct``: the resident experts'
+        rows gathered from the arena, the others read from the checkpoint (the rows no one routes to hold stale bytes
+        and are never read). The arena itself is not changed."""
+        missing = [e for e in distinct if e not in self.slot_of]
+        data = self.files.read(self.layer, missing) if missing else {}
+        self.hits += len(distinct) - len(missing)
+        self.misses += len(missing)
+        self.bytes_read += sum(b.nbytes for b in data.values())
+        miss_idx = mx.array(np.asarray(missing, dtype=np.int32)) if missing else None
+        out = {}
+        for (proj, kind), arr in self.arrays.items():
+            full = mx.take(arr, self.map, axis=0)  # resident experts' rows are valid, the others are overwritten
+            if missing:
+                sl = self.files.layers[self.layer][(proj, kind)]
+                full[miss_idx] = mx.array(data[(proj, kind)]).view(sl.dtype).reshape(len(missing), *sl.shape)
+            out[(proj, kind)] = full
+        return out
+
     def fill_all(self, batch: int = 32) -> None:
         """Load every expert (a full arena): afterwards ``warm`` holds and calls never sync with the host."""
         for i in range(0, self.num_experts, batch):
@@ -599,6 +623,8 @@ class StreamedSwitch:
         distinct = [int(e) for e in np.unique(host)]
         tm["sync"] += time.perf_counter() - t0
         tm["calls"] += 1
+        if _RUN is not None and _RUN.owns():  # prefill spans of one prompt run layer by layer (see layer_major)
+            return self._on_stack(x, indices, _RUN.wait(self.arena, distinct))
         if len(distinct) <= self.arena.slots:
             self.arena.ensure(distinct)
             return self.inner(x, mx.take(self.arena.map, indices).astype(indices.dtype))
@@ -608,20 +634,12 @@ class StreamedSwitch:
         """More experts than slots: build the layer's stacked ``[E, ...]`` expert tensors for this call (resident rows
         gathered from the arena, the others read from the checkpoint), run the resident call on expert ids, and
         evaluate it so the temporary stack is freed before the next layer builds its own."""
-        arena = self.arena
-        missing = [e for e in distinct if e not in arena.slot_of]
-        data = arena.files.read(arena.layer, missing) if missing else {}
-        arena.hits += len(distinct) - len(missing)
-        arena.misses += len(missing)
-        arena.bytes_read += sum(b.nbytes for b in data.values())
-        miss_idx = mx.array(np.asarray(missing, dtype=np.int32)) if missing else None
+        return self._on_stack(x, indices, self.arena.stack(distinct))
+
+    def _on_stack(self, x: mx.array, indices: mx.array, stack: dict) -> mx.array:
         held = {}
         try:
-            for (proj, kind), arr in arena.arrays.items():
-                full = mx.take(arr, arena.map, axis=0)  # resident experts' rows are valid, the others are overwritten
-                if missing:
-                    sl = arena.files.layers[arena.layer][(proj, kind)]
-                    full[miss_idx] = mx.array(data[(proj, kind)]).view(sl.dtype).reshape(len(missing), *sl.shape)
+            for (proj, kind), full in stack.items():
                 mod = getattr(self.inner, proj)
                 held[(proj, kind)] = getattr(mod, kind)
                 setattr(mod, kind, full)
@@ -631,6 +649,132 @@ class StreamedSwitch:
                 setattr(getattr(self.inner, proj), kind, arr)
         mx.eval(out)
         return out
+
+
+STEP_TOKENS = 16384  # prompt tokens one idle prefill step covers when experts stream (the spans of a step share each layer's reads)
+APC_GRID = 2048  # the prefix cache's checkpoint grid (a checkpoint every 2048 prompt tokens): how many a step can hold
+LAYER_MAJOR = {"steps": 0, "spans": 0, "stacks": 0, "snapshots": 0, "declined": 0, "fallback_rows": 0, "skipped": 0}  # engagement counters of layer-major prefill (steps run, spans in them, stacks built)
+_RUN: Any = None
+def streams(model: Any) -> bool:
+    """This model streams experts (some layer's ``switch_mlp`` is a ``StreamedSwitch``). Per model, not per process: a
+    server that unloaded a streamed model and loaded another must not run the second one's prefill as a streamed one."""
+    named = getattr(model, "named_modules", None)
+    if named is None:
+        return False
+    return any(isinstance(getattr(mod, "switch_mlp", None), StreamedSwitch) for _, mod in named())
+
+
+def release(arenas: list[LayerArena] | None) -> None:
+    """Give back what ``attach`` took for a model that is being unloaded: the expert files (descriptors and read threads)
+    and the arenas' device memory (the caller drops its reference to the list). Safe to call twice."""
+    seen = set()
+    for a in arenas or []:
+        if a.files is not None and id(a.files) not in seen:
+            seen.add(id(a.files))
+            a.files.close()
+        a.arrays.clear()
+        a.files = None  # type: ignore[assignment]
+
+
+class _LayerMajor:
+    """The spans of one prompt's prefill step, run so that each streamed layer's experts are read once for all of them.
+
+    Every span is a ``greenlet`` running its own unchanged forward. A span that reaches a streamed layer's expert call
+    parks there (after its router ran); once every span has parked at the same layer, the union of their routed experts
+    is read once into one stacked tensor and the spans are resumed in prompt order, each running that layer's call on
+    the shared stack and then its next layer's attention (which reads the KV of the earlier spans at that layer: they
+    already passed it). Each span's operations, shapes and cache updates are the ones of the span-after-span order; only
+    the order of layers and spans differs, and a (token, expert) output depends on that expert's bytes alone.
+
+    Why a coroutine and not a layer-major rewrite of the forward: the spans run each family's own upstream forward
+    (GLM, Flash-Next, Qwen3.5 packed layers, any mlx-vlm family), which loops over layers inside the model; a greenlet
+    parks it at the one place all of them share (the expert call) without touching any of those forwards, on the one
+    thread that owns the MLX stream and the per-call model state (threads would break both)."""
+
+    def __init__(self, fns: list[Callable[[], Any]], taps: list[Callable[[int, int | None], None] | None] | None = None) -> None:
+        import contextvars
+
+        self.taps = taps or [None] * len(fns)
+        self.upto = [-1] * len(fns)  # per span: the last layer whose cache the span has finished updating
+
+        self.main = greenlet.getcurrent()
+        self.results: list[Any] = [None] * len(fns)
+        self.parked: dict[int, tuple[LayerArena, list[int]]] = {}
+        self.glets = []
+        for i, fn in enumerate(fns):
+            g = greenlet.greenlet(self._body(i, fn))
+            g.gr_context = contextvars.copy_context()
+            self.glets.append(g)
+        self.owners = {id(g) for g in self.glets}
+        self.stacks_built = 0
+
+    def _body(self, i: int, fn: Callable[[], Any]) -> Callable[[], None]:
+        def run(*_first: Any) -> None:  # greenlet passes the first switch's payload
+            self.results[i] = fn()
+
+        return run
+
+    def owns(self) -> bool:
+        return id(greenlet.getcurrent()) in self.owners
+
+    def wait(self, arena: LayerArena, distinct: list[int]) -> dict:
+        """Called inside a span: park until the layer's shared stack is built, then return it."""
+        stack = self.main.switch((arena, distinct))
+        return stack  # type: ignore[no-any-return]
+
+    def _advance(self, k: int, payload: Any = None) -> None:
+        got = self.glets[k].switch(payload)
+        dead = self.glets[k].dead
+        # The span has just updated the caches of the layers up to the one it parked at (or all, when finished), and
+        # the next span has not started them: the state a span-by-span prefill holds after this span, layer by layer.
+        hi = None if dead else got[0].layer
+        tap = self.taps[k]
+        if tap is not None:
+            tap(self.upto[k] + 1, hi)
+        if hi is not None:
+            self.upto[k] = hi
+        if not dead:
+            self.parked[k] = got
+
+    def run(self) -> list[Any]:
+        try:
+            for k in range(len(self.glets)):  # in prompt order: span k starts after span k-1 passed its first layer
+                self._advance(k)
+            while self.parked:
+                first = min(self.parked)
+                arena = self.parked[first][0]
+                group = sorted(k for k, (a, _) in self.parked.items() if a is arena)
+                union = sorted({e for k in group for e in self.parked[k][1]})
+                stack = arena.stack(union)
+                self.stacks_built += 1
+                for k in group:
+                    del self.parked[k]
+                    self._advance(k, stack)
+                del stack
+        finally:
+            for g in self.glets:
+                if not g.dead:
+                    g.throw()  # GreenletExit: unwinds the span's own finally blocks
+        return self.results
+
+
+def layer_major(fns: list[Callable[[], Any]], taps: list | None = None) -> list[Any]:
+    """Run the callables (the prefill spans of one prompt, in order) layer-major; returns their results in order.
+    ``taps[k](lo, hi)`` is called when span ``k`` has finished updating the caches of layers ``lo..hi`` (``hi`` None: to
+    the last), before the next span runs them: the moment to snapshot them for a checkpoint at the span's end."""
+    global _RUN
+    if len(fns) < 2 or _RUN is not None:
+        return [fn() for fn in fns]
+    run = _RUN = _LayerMajor(fns, taps)
+    try:
+        out = run.run()
+        LAYER_MAJOR["steps"] += 1
+        LAYER_MAJOR["spans"] += len(fns)
+        LAYER_MAJOR["stacks"] += run.stacks_built
+        logger.info("layer-major prefill: %d spans, %d layer stacks read once", len(fns), run.stacks_built)
+        return out
+    finally:
+        _RUN = None
 
 
 @contextlib.contextmanager

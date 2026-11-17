@@ -4,7 +4,7 @@ import mlx.core as mx
 import numpy as np
 import pytest
 
-from yunshu_engine.kernels import qsa_sparse_prefill as qsp
+from yunshu_engine.arch.qwen4.kernels import qsa_sparse_prefill as qsp
 
 pytestmark = pytest.mark.skipif(
     not (mx.metal.is_available() and qsp.ready()), reason="needs an M5-class GPU"

@@ -111,6 +111,9 @@ patch release collects them.
 
 ### Changed
 
+- The dense round-driver layer is chosen by structure and says why it declines: the engagement log and the `dense_layer_unsupported` fallback counter carry the first mismatch (QK-norm, sliding window, float projections, ...). The accept rule and drafter contract of speculative decode live in one block (`blocks/speculative.py`).
+- The Qwen3.5 family (DFlash, MTP lane, tree verify, packed forward, omlx verify kernels) lives under `yunshu_engine/arch/qwen35`; old import paths stay as aliases.
+- The Flash-Next (Qwen4) family lives under `yunshu_engine/arch/qwen4` (layers, MTP and DFlash heads, PLE store, family kernels); the old import paths stay as aliases of the same modules.
 - Plain decode rows (no drafter, grammar, processors, penalties, logprobs or sampling) queue the next step
   before reading the current one on every model layer and for any number of rows; this replaces the
   generic-only single-row pipelined path with one step function. Output is unchanged. Qwen2.5-3B, 8K plain decode:

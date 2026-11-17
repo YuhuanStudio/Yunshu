@@ -17,12 +17,12 @@ MODULES = (
 
 @pytest.mark.parametrize("name", MODULES)
 def test_vendored_oq4_module_imports(name):
-    importlib.import_module(f"yunshu_engine.kernels.omlx_q4.{name}")
+    importlib.import_module(f"yunshu_engine.arch.qwen35.kernels.omlx_q4.{name}")
 
 
 def test_qwen4_entry_points_exist():
     prework = importlib.import_module(
-        "yunshu_engine.kernels.omlx_q4.qwen35_gdn_prework"
+        "yunshu_engine.arch.qwen35.kernels.omlx_q4.qwen35_gdn_prework"
     )
     for attr in (
         "_qwen4_verify_plan",

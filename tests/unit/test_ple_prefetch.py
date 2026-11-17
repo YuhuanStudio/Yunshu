@@ -10,7 +10,7 @@ mx = pytest.importorskip("mlx.core")
 nn = pytest.importorskip("mlx.nn")
 lang = pytest.importorskip("mlx_vlm.models.qwen4_exp.language")
 ps = pytest.importorskip("mlx_vlm.models.qwen4_exp.ple_storage")
-from yunshu_engine import ple_prefetch as pp  # noqa: E402
+from yunshu_engine.arch.qwen4 import ple_prefetch as pp  # noqa: E402
 
 ROW_WIDTH = 160
 GROUP = 32

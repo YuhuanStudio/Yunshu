@@ -16,7 +16,7 @@
           "impact": "low",
           "ev": [
             [
-              "python/yunshu_engine/round_driver/mtp.py",
+              "python/yunshu_engine/arch/qwen35/mtp.py",
               "_draft_vocab"
             ]
           ]
@@ -52,7 +52,7 @@
           "impact": "low",
           "ev": [
             [
-              "python/yunshu_engine/round_driver/dflash.py",
+              "python/yunshu_engine/arch/qwen35/dflash.py",
               "CopyDrafter("
             ]
           ]
@@ -72,14 +72,14 @@
       }
     },
     "tree_drafts": {
-      "module": "python/yunshu_engine/dflash_tree.py",
+      "module": "python/yunshu_engine/arch/qwen35/dflash_tree.py",
       "what": "Tree-shaped drafts through tree_verify",
       "cells": {
         "batch": {
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/round_driver/dflash.py",
+              "python/yunshu_engine/arch/qwen35/dflash.py",
               "plan_window_tree("
             ]
           ]
@@ -240,7 +240,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/round_driver/dflash.py",
+              "python/yunshu_engine/arch/qwen35/dflash.py",
               "fair_nodes"
             ]
           ]
@@ -290,7 +290,7 @@
               "_yunshu_lane_head"
             ],
             [
-              "python/yunshu_engine/dflash_fast.py",
+              "python/yunshu_engine/arch/qwen35/dflash_fast.py",
               "out = self._swiglu_down(feed_forward, x)"
             ]
           ]
@@ -329,14 +329,16 @@
           ]
         },
         "generic": {
-          "s": "missing",
-          "why": "ragged_kv.supports() is true only for qwen3_5 attention; Gemma/Qwen4 keep the stock batched KV (only a warning when YUNSHU_KV_PRECISION != bf16)",
-          "owner": "flashnext80",
-          "impact": "medium",
-          "absent": [
+          "s": "na",
+          "why": "generic rows each own their cache and take one upstream call, so there is no shared batched KV to lay out ragged; the dense subset (DenseLayer, chosen by structure: dense.unsupported names what blocks it) decodes on ragged slot KV, declared in arch/dense BLOCKS[SLOT_KV]",
+          "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
-              "ragged_kv.supports(self._model.language_model)) or"
+              "python/yunshu_engine/arch/dense/__init__.py",
+              "BLOCKS[B.SLOT_KV] = yes("
+            ],
+            [
+              "python/yunshu_engine/round_driver/dense.py",
+              "def unsupported("
             ]
           ]
         }
@@ -489,10 +491,17 @@
           ]
         },
         "generic": {
-          "s": "missing",
-          "why": "stride is 0 unless spec_family and invariant kernels: hit-vs-cold numerics are not pinned for other families",
-          "owner": "unassigned",
-          "impact": "low"
+          "s": "engaged",
+          "ev": [
+            [
+              "python/yunshu_engine/vlm_engine.py",
+              "return step if generic or"
+            ],
+            [
+              "tests/unit/test_generic_stride_rule.py",
+              "generic=True"
+            ]
+          ]
         }
       }
     },
@@ -679,7 +688,7 @@
       }
     },
     "ple_ssd_rows": {
-      "module": "python/yunshu_engine/ple_parallel.py",
+      "module": "python/yunshu_engine/arch/qwen4/ple_parallel.py",
       "what": "Per-layer n-gram embedding rows read from SSD in parallel (byte-identical to upstream), with the pack table scale applied",
       "cells": {
         "batch": {
@@ -718,14 +727,14 @@
       }
     },
     "qwen4_fused_hc": {
-      "module": "python/yunshu_engine/kernels/tf_hc_forward.py",
+      "module": "python/yunshu_engine/arch/qwen4/kernels/tf_hc_forward.py",
       "what": "TensorFold flash_next fused hyper-connection + router/experts kernels for the qwen4_exp layer loop (always on for qwen4_exp; single-request plain decode 26 -> 14.4 ms); the MTP head step runs on the same kernels over all rows (FlashNextHead._fused_steps, chosen by module structure: one full-attention head layer, affine hyper-connection weights, fused-ready device)",
       "cells": {
         "batch": {
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/round_driver/flashnext.py",
+              "python/yunshu_engine/arch/qwen4/flashnext.py",
               "def fused_chain_forward"
             ]
           ],
@@ -1120,7 +1129,7 @@
       }
     },
     "qwen4_gdn_fused": {
-      "module": "python/yunshu_engine/kernels/qwen4_gdn.py",
+      "module": "python/yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py",
       "what": "oMLX Qwen4 fused GDN verify plan + deferred rollback for the qwen4_exp layer loop (default)",
       "cells": {
         "batch": {
@@ -1131,7 +1140,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/kernels/tf_hc_forward.py",
+              "python/yunshu_engine/arch/qwen4/kernels/tf_hc_forward.py",
               "qwen4_gdn.gated_delta("
             ]
           ]
@@ -1268,7 +1277,7 @@
               "expert_stream.attach("
             ],
             [
-              "python/yunshu_engine/kernels/tf_hc_forward.py",
+              "python/yunshu_engine/arch/qwen4/kernels/tf_hc_forward.py",
               "arena.chunks("
             ]
           ]
@@ -1408,7 +1417,7 @@
       "id": "draft-readout",
       "impls": [
         "python/yunshu_engine/draft_vocab.py",
-        "python/yunshu_engine/dflash_tree.py",
+        "python/yunshu_engine/arch/qwen35/dflash_tree.py",
         "python/yunshu_engine/mtp_tree.py"
       ],
       "note": "Three draft top-k/argmax readouts over the 248k head: DraftVocab (MTP greedy), compute_lattice_gpu argpartition (DFlash), mtp_tree argpartition (MTP tree).",
@@ -1418,7 +1427,7 @@
       "id": "proposers",
       "impls": [
         "python/yunshu_engine/copy_drafter.py",
-        "python/yunshu_engine/dflash_copy.py",
+        "python/yunshu_engine/arch/qwen35/dflash_copy.py",
         "python/yunshu_engine/ngram_proposer.py",
         "python/yunshu_engine/suffix_proposer.py"
       ],
@@ -1428,8 +1437,8 @@
     {
       "id": "mtp-rounds",
       "impls": [
-        "python/yunshu_engine/mtp_lane.py",
-        "python/yunshu_engine/mlxvlm_mtp.py"
+        "python/yunshu_engine/arch/qwen35/mtp_lane.py",
+        "python/yunshu_engine/arch/qwen35/mlxvlm_mtp.py"
       ],
       "note": "Two MTP head round implementations (lane, standalone EXPERIMENTAL backend); upstream mlx_vlm _mtp_rounds_batch is a fourth reference.",
       "unify": "Delete the standalone backend when the lane covers its cases."
@@ -1437,8 +1446,8 @@
     {
       "id": "verify-forwards",
       "impls": [
-        "python/yunshu_engine/tree_verify.py",
-        "python/yunshu_engine/kernels/omlx/qwen35_verify_qmm.py"
+        "python/yunshu_engine/arch/qwen35/tree_verify.py",
+        "python/yunshu_engine/arch/qwen35/kernels/omlx/qwen35_verify_qmm.py"
       ],
       "note": "Four verify/decode forwards for the same Qwen3.5 layers with their own GDN and attention handling.",
       "unify": "One packed row forward parameterized by window shape (chain, tree, ragged rows)."
@@ -1463,12 +1472,12 @@
     }
   ],
   "orphans": {
-    "python/yunshu_engine/dflash_draft.py": "Quantized DFlash context-KV fusion and the trained-selector greedy readout; unit tested, never installed (quantize_drafter does not call it). Wire or delete after an A/B; only scripts/research/{bench_dflash_precision,profile_dflash_draft}.py and its unit test use it, so it stays until that A/B is recorded.",
-    "python/yunshu_engine/dflash_conv.py": "One-dispatch private DFlash convolution candidate; unit tested, never installed. Wire or delete after an A/B; only its unit test uses it, so it stays until that A/B is recorded.",
+    "python/yunshu_engine/arch/qwen35/dflash_draft.py": "Quantized DFlash context-KV fusion and the trained-selector greedy readout; unit tested, never installed (quantize_drafter does not call it). Wire or delete after an A/B; only scripts/research/{bench_dflash_precision,profile_dflash_draft}.py and its unit test use it, so it stays until that A/B is recorded.",
+    "python/yunshu_engine/arch/qwen35/dflash_conv.py": "One-dispatch private DFlash convolution candidate; unit tested, never installed. Wire or delete after an A/B; only its unit test uses it, so it stays until that A/B is recorded.",
     "python/yunshu_engine/kernels/lane_linear.py": "sys.modules alias of blocks/linear.py (M3 move; old import path, no importer left)",
     "python/yunshu_engine/kernels/ragged_kv.py": "sys.modules alias of blocks/kv.py (M3 move; old import path, no importer left)",
     "python/yunshu_engine/kernels/verify_select.py": "exact-kernel streamed5 verify select; only research scripts and test_qmv_compat use it since the MTP row-exact path was deleted",
-    "python/yunshu_engine/kernels/qwen4_qsa/attention.py": "Padded batched sparse QSA attention launch (the former stock-path batched decode, deleted with the stock Flash-Next path; driver rows run QSA per row). No caller: kept with its oracle test for the batched-QSA follow-up (bqsa-1028).",
+    "python/yunshu_engine/arch/qwen4/kernels/qwen4_qsa/attention.py": "Padded batched sparse QSA attention launch (the former stock-path batched decode, deleted with the stock Flash-Next path; driver rows run QSA per row). No caller: kept with its oracle test for the batched-QSA follow-up (bqsa-1028).",
     "python/yunshu_engine/turbo_quant.py": "unwired: to be re-homed on the round driver (T5 KV quantization rows; plan step T5). Restored from history at T0 correction; no driver caller yet.",
     "python/yunshu_engine/kv_optimizations.py": "unwired: to be re-homed on the round driver (T5 KV quantization rows; plan step T5). Restored from history at T0 correction; no driver caller yet.",
     "python/yunshu_engine/spec_prefill.py": "unwired: to be re-homed on the round driver; NOT in the text-engine plan, needs an owner and a decision (plan T4 is the closest step). Restored from history at T0 correction.",
@@ -1477,18 +1486,20 @@
     "python/yunshu_engine/kernels/gdn_rows.py": "alias of blocks/recurrent.py (M3c): nothing in the package imports the old name; kept for test_gdn_rows"
   },
   "modules_other": {
+    "python/yunshu_engine/arch/qwen4/flashnext.py": "Flash-Next layer of the round driver (moved from round_driver/, MODV2 A3); the driver reaches it through the adapter registry",
+    "python/yunshu_engine/arch/qwen4/flashnext_dflash.py": "Flash-Next DFlash batch of the round driver (moved from round_driver/, MODV2 A3)",
     "python/yunshu_engine/kernels/sgate_rowwise.py": "Flash-Next shared_expert_gate as a per-row f32 dot so prefill is split-invariant (correctness, installed by serving_kernels for every qwen4 path; no fast/slow alternative to route)",
     "python/yunshu_engine/kernels/gdn_qk_eps.py": "GDN q/k RMS epsilon measured from the installed mlx-vlm and rendered into gdn_prefill._NORM_SCALE_SOURCE and the RMS arm of qwen35_gdn_prework, so a mlx-vlm bump (b8bf04c) flips stock and fused together (value unchanged on 0.7.8)",
     "python/yunshu_engine/apc_restore_cost.py": "media checkpoint restore admission (APC media path; cost model only, decides reuse not numerics)",
-    "python/yunshu_engine/dflash_context.py": "DFlash prefill capture and context window (part of dflash path)",
-    "python/yunshu_engine/dflash_fast.py": "DFlash fast tree (tree_drafts)",
-    "python/yunshu_engine/dflash_plan.py": "DFlash fast tree plan (tree_drafts)",
-    "python/yunshu_engine/dflash_ring.py": "DFlash fast tree drafter context ring (tree_drafts)",
-    "python/yunshu_engine/dflash_tree.py": "DFlash tree/lattice (tree_drafts)",
-    "python/yunshu_engine/dflash_copy.py": "DFlash copy wrapper (copy_rounds)",
-    "python/yunshu_engine/mtp_lane.py": "MTP lane rounds (all mtp cells)",
+    "python/yunshu_engine/arch/qwen35/dflash_context.py": "DFlash prefill capture and context window (part of dflash path)",
+    "python/yunshu_engine/arch/qwen35/dflash_fast.py": "DFlash fast tree (tree_drafts)",
+    "python/yunshu_engine/arch/qwen35/dflash_plan.py": "DFlash fast tree plan (tree_drafts)",
+    "python/yunshu_engine/arch/qwen35/dflash_ring.py": "DFlash fast tree drafter context ring (tree_drafts)",
+    "python/yunshu_engine/arch/qwen35/dflash_tree.py": "DFlash tree/lattice (tree_drafts)",
+    "python/yunshu_engine/arch/qwen35/dflash_copy.py": "DFlash copy wrapper (copy_rounds)",
+    "python/yunshu_engine/arch/qwen35/mtp_lane.py": "MTP lane rounds (all mtp cells)",
     "python/yunshu_engine/mtp_tree.py": "MTP tree (draft_topk_tree / tree_drafts)",
-    "python/yunshu_engine/tree_verify.py": "tree verify forward (verify-forwards duplicate group)",
+    "python/yunshu_engine/arch/qwen35/tree_verify.py": "tree verify forward (verify-forwards duplicate group)",
     "python/yunshu_engine/tree_glue.py": "tree verify data movement",
     "python/yunshu_engine/copy_cost.py": "copy_rounds cost model",
     "python/yunshu_engine/spec_select.py": "drafter selection (draft_family_coverage)",
@@ -1497,7 +1508,7 @@
     "python/yunshu_engine/apc_manager.py": "apc_prefix_cache",
     "python/yunshu_engine/apc_storage.py": "apc_prefix_cache storage",
     "python/yunshu_engine/apc_warm.py": "apc_prefix_cache WARM tier",
-    "python/yunshu_engine/mlxvlm_mtp.py": "standalone EXPERIMENTAL MTP backend (mtp-rounds duplicate group)",
+    "python/yunshu_engine/arch/qwen35/mlxvlm_mtp.py": "standalone EXPERIMENTAL MTP backend (mtp-rounds duplicate group)",
     "python/yunshu_engine/ngram_proposer.py": "text n-gram (proposers duplicate group)",
     "python/yunshu_engine/suffix_proposer.py": "text suffix proposer (proposers duplicate group)",
     "python/yunshu_engine/kernels/batch_invariant.py": "batch_invariant_kernels",
@@ -1515,7 +1526,7 @@
     "python/yunshu_engine/kernels/qmv_compat.py": "qmv compatibility shim",
     "python/yunshu_engine/kernels/buffer_cache.py": "prefill buffer cache (VLM runner)",
     "python/yunshu_engine/kernels/cache_restore.py": "APC restore kernels",
-    "python/yunshu_engine/kernels/omlx": "oMLX verify kernel package (omlx.apply; spec family)",
+    "python/yunshu_engine/arch/qwen35/kernels/omlx": "oMLX verify kernel package (omlx.apply; spec family)",
     "python/yunshu_engine/kernels/tensorfold": "TensorFold lane kernels (lane_linear)",
     "python/yunshu_engine/cache_prefill.py": "prefill cache install",
     "python/yunshu_engine/cache_observation.py": "cache observation",
@@ -1528,38 +1539,38 @@
     "python/yunshu_engine/tool_family_grammar.py": "guided_spec (tool-call guide)",
     "python/yunshu_engine/draft_vocab.py": "draft_vocab",
     "python/yunshu_engine/copy_drafter.py": "copy_rounds",
-    "python/yunshu_engine/dflash_conv.py": "orphan (see orphans)",
-    "python/yunshu_engine/dflash_draft.py": "orphan (see orphans)",
-    "python/yunshu_engine/dflash_apc_window.py": "DFlash drafter context window kept beside APC checkpoints (dflash path; apc_prefix_cache)",
+    "python/yunshu_engine/arch/qwen35/dflash_conv.py": "orphan (see orphans)",
+    "python/yunshu_engine/arch/qwen35/dflash_draft.py": "orphan (see orphans)",
+    "python/yunshu_engine/arch/qwen35/dflash_apc_window.py": "DFlash drafter context window kept beside APC checkpoints (dflash path; apc_prefix_cache)",
     "python/yunshu_engine/penalty_context.py": "Penalty context = full prompt on an APC hit (hit == miss; part of penalties_in_spec / apc)",
     "python/yunshu_engine/gpu_window.py": "debug GPU busy/idle window (Metal interposer), inert unless DYLD_INSERT_LIBRARIES loads it",
-    "python/yunshu_engine/kernels/tf_flash_next/base.py": "TensorFold flash_next v1 kernels used by qwen4_fused_hc (kernels/tf_hc_forward.py)",
-    "python/yunshu_engine/kernels/tf_flash_next/hc.py": "TensorFold flash_next v1 kernels used by qwen4_fused_hc (kernels/tf_hc_forward.py)",
-    "python/yunshu_engine/kernels/tf_flash_next/threads.py": "TensorFold flash_next v1 kernels used by qwen4_fused_hc (kernels/tf_hc_forward.py)",
-    "python/yunshu_engine/kernels/tf_flash_next/inputs.py": "TensorFold flash_next v1 kernels used by qwen4_fused_hc (kernels/tf_hc_forward.py)",
-    "python/yunshu_engine/kernels/tf_flash_next/experts.py": "TensorFold flash_next v1 router/expert kernels used by qwen4_fused_hc (kernels/tf_hc_forward.py)",
+    "python/yunshu_engine/arch/qwen4/kernels/tf_flash_next/base.py": "TensorFold flash_next v1 kernels used by qwen4_fused_hc (kernels/tf_hc_forward.py)",
+    "python/yunshu_engine/arch/qwen4/kernels/tf_flash_next/hc.py": "TensorFold flash_next v1 kernels used by qwen4_fused_hc (kernels/tf_hc_forward.py)",
+    "python/yunshu_engine/arch/qwen4/kernels/tf_flash_next/threads.py": "TensorFold flash_next v1 kernels used by qwen4_fused_hc (kernels/tf_hc_forward.py)",
+    "python/yunshu_engine/arch/qwen4/kernels/tf_flash_next/inputs.py": "TensorFold flash_next v1 kernels used by qwen4_fused_hc (kernels/tf_hc_forward.py)",
+    "python/yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py": "TensorFold flash_next v1 router/expert kernels used by qwen4_fused_hc (kernels/tf_hc_forward.py)",
     "python/yunshu_engine/kernels/attn_prefill.py": "prefill_kernels",
-    "python/yunshu_engine/kernels/qsa_sparse_prefill.py": "prefill_kernels",
-    "python/yunshu_engine/kernels/qsa_decode_strided.py": "Flash-Next QSA sparse attention for decode, verify and prefill rows reading the KV cache through its strides (no K / V copies); installed for every Flash-Next model by arch/qwen4/hooks.py as an explicit replacement of the upstream function (vendor.json patches); not a family-optional feature.",
-    "python/yunshu_engine/kernels/qsa_fused_select.py": "Flash-Next QSA indexer block selection as one kernel after the score matmul (same picks as the upstream argpartition chain, ties to the higher index); installed for every Flash-Next model by arch/qwen4/hooks.py as an explicit replacement of the upstream method (vendor.json patches); not a family-optional feature.",
+    "python/yunshu_engine/arch/qwen4/kernels/qsa_sparse_prefill.py": "prefill_kernels",
+    "python/yunshu_engine/arch/qwen4/kernels/qsa_decode_strided.py": "Flash-Next QSA sparse attention for decode, verify and prefill rows reading the KV cache through its strides (no K / V copies); installed for every Flash-Next model by arch/qwen4/hooks.py as an explicit replacement of the upstream function (vendor.json patches); not a family-optional feature.",
+    "python/yunshu_engine/arch/qwen4/kernels/qsa_fused_select.py": "Flash-Next QSA indexer block selection as one kernel after the score matmul (same picks as the upstream argpartition chain, ties to the higher index); installed for every Flash-Next model by arch/qwen4/hooks.py as an explicit replacement of the upstream method (vendor.json patches); not a family-optional feature.",
     "python/yunshu_engine/copy_graft.py": "Implementation helper of the registered copy_rounds feature: MTP greedy shared-prefix tree selection and request-local cost budget. Existing copy_rounds remains available on sampled/constrained MTP via its original verifier. This prototype does not claim DFlash/generic/text graft coverage; those adapters and GPU qualification remain explicitly pending in tf110/HANDOFF.md.",
     "python/yunshu_engine/ane/native/__init__.py": "Phase 1 research-only optional native ANE runtime; no serving importer or setting. GPU default unchanged; private API failures return unavailable.",
     "python/yunshu_engine/ane/native/mil.py": "CPU-only native ANE benchmark MIL builder; fp16/int8 numerics unqualified for serving.",
     "python/yunshu_engine/kernels/int8_kv.py": "int8 KV row cache (codes + per-32-dim fp16 scales) for the round driver's DFlash / plain-verify rows (kv_precision row); prefill and APC stay bf16, quantized once at join.",
     "python/yunshu_engine/kernels/quant_kv.py": "affine group-64 2/3/4/8-bit KV row cache (YUNSHU_KV_QUANT_BITS auto / 2 / 3 / 4 on the generic layer; kv_precision row); a row is quantized once at join and its reply cache is never stored.",
     "python/yunshu_engine/kernels/int8_tile.py": "int8 KV tree-attention tile and fused kernels for the round driver (kv_precision row); installed by RoundDriver when YUNSHU_KV_PRECISION=int8 and the tile kernel runs.",
-    "python/yunshu_engine/qwen4_dflash.py": "Flash-Next mixed layer capture adapter on its existing invariant forward; qwen4 native MTP retains full hyper-state.",
-    "python/yunshu_engine/qwen4_norms.py": "Read legacy direct-gamma and residual Qwen4 norm formats; ordinary GDN/vision RMSNorm tensors are unchanged; MTP inherits base convention.",
+    "python/yunshu_engine/arch/qwen4/dflash.py": "Flash-Next mixed layer capture adapter on its existing invariant forward; qwen4 native MTP retains full hyper-state.",
+    "python/yunshu_engine/arch/qwen4/norms.py": "Read legacy direct-gamma and residual Qwen4 norm formats; ordinary GDN/vision RMSNorm tensors are unchanged; MTP inherits base convention.",
     "python/yunshu_engine/blocks/recurrent.py": "batched GDN recurrence with per-row window lengths, formerly DecodeBatch's state kernel; DecodeBatch now runs tree_verify._gdn_layer per row for one arithmetic with tree_forward (spec on == off), so nothing imports it. Kept as the base of the batched per-row-invariant GDN kernel (PARITY row 23); unit tested (test_gdn_rows). Delete if row 23 does not build on it.",
     "python/yunshu_engine/round_driver": "RoundDriver package (driver cells); verify.native_chain_forward is an unadmitted Flash-Next HC/QSA/PLE/MoE primitive pending native MTP lifecycle gates",
-    "python/yunshu_engine/kernels/omlx_q4/module_cache.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
-    "python/yunshu_engine/kernels/omlx_q4/moe_verify_gather.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
-    "python/yunshu_engine/kernels/omlx_q4/qwen35_gdn_prework.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
-    "python/yunshu_engine/kernels/omlx_q4/qwen35_gdn_verify_fused.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
-    "python/yunshu_engine/kernels/omlx_q4/qwen35_verify_qmm.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
-    "python/yunshu_engine/kernels/omlx_q4/row_exact_qmv.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
-    "python/yunshu_engine/kernels/omlx_q4/__init__.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
-    "python/yunshu_engine/kernels/qwen4_qsa": "Metal source and launch wrapper of the padded batched sparse QSA attention (the former stock-path batched decode, deleted with the stock Flash-Next path); no caller: kept for the batched-QSA follow-up (bqsa-1028) with its oracle test.",
+    "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/module_cache.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
+    "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/moe_verify_gather.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
+    "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_gdn_prework.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
+    "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_gdn_verify_fused.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
+    "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_verify_qmm.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
+    "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/row_exact_qmv.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
+    "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/__init__.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
+    "python/yunshu_engine/arch/qwen4/kernels/qwen4_qsa": "Metal source and launch wrapper of the padded batched sparse QSA attention (the former stock-path batched decode, deleted with the stock Flash-Next path); no caller: kept for the batched-QSA follow-up (bqsa-1028) with its oracle test.",
     "python/yunshu_engine/kernels/gpu_probe.py": "GPU capability probes (device, tensor-op support) asked of the GPU, not the caller's default device",
     "python/yunshu_engine/kv_prefix_compression.py": "unwired: to be re-homed on the round driver (T8 APC/prefix-cache migration; plan step T8). Restored from history at T0 correction.",
     "python/yunshu_engine/mamba_cache.py": "unwired: to be re-homed on the round driver (T8b hybrid/SSM snapshots on the APC checkpoint plan; plan step T8). Restored from history at T0 correction.",
@@ -1635,10 +1646,11 @@
     "YUNSHU_PLE_ROWS_DIR": "ple_ssd_rows",
     "YUNSHU_GENERIC_HEAD": "draft_family_coverage",
     "YUNSHU_ESTREAM_RESIDENT": "expert_stream",
-    "YUNSHU_ESTREAM_CONTEXT_TOKENS": "expert_stream"
+    "YUNSHU_ESTREAM_CONTEXT_TOKENS": "expert_stream",
+    "YUNSHU_ESTREAM_LAYER_MAJOR": "expert_stream"
   },
-  "gap_budget": 12,
-  "gap_budget_reason": "11 -> 12: draft_family_coverage@generic went na -> partial when the DeepSeek-V4-Flash DSpark head landed on the generic layer behind experimental YUNSHU_GENERIC_HEAD (off until its identity table is measured). Reviewer-approved (lead).",
+  "gap_budget": 10,
+  "gap_budget_reason": "11 -> 12: draft_family_coverage@generic went na -> partial when the DeepSeek-V4-Flash DSpark head landed on the generic layer behind experimental YUNSHU_GENERIC_HEAD (off until its identity table is measured). Reviewer-approved (lead). 12 -> 10 (MODV2 A6): ragged_kv@generic reasoned na, prefill_stride_rule@generic engaged (apc_prefill_stride takes the grid for the generic layer, test_generic_stride_rule).",
   "settings_categories": [
     "speculative",
     "vlm-runner",
@@ -1685,7 +1697,7 @@
         "why": "Flash-Next's QSA verifier is an exact chain (a draft tree would need per-node sparse selection); DFlash rows draft chains of the drafter's best candidates",
         "ev": [
           [
-            "python/yunshu_engine/round_driver/flashnext_dflash.py",
+            "python/yunshu_engine/arch/qwen4/flashnext_dflash.py",
             "chain"
           ]
         ]
@@ -1697,7 +1709,7 @@
         "why": "the driver's cost-aware allocation runs per round (0 or 1 draft per row) but chains are capped at one draft by the two-position packed verify; block 2 decoded fastest on Flash-Next (verifykern 2026-10), deeper chains need a longer QSA-exact window",
         "ev": [
           [
-            "python/yunshu_engine/round_driver/flashnext.py",
+            "python/yunshu_engine/arch/qwen4/flashnext.py",
             "MAX_CHAIN = (\n    2  # default positions per row"
           ]
         ]
@@ -1752,7 +1764,7 @@
         "why": "every Flash-Next row drafts with its own native MTP head on the round driver (packed verify of the pending token + one draft)",
         "ev": [
           [
-            "python/yunshu_engine/round_driver/flashnext.py",
+            "python/yunshu_engine/arch/qwen4/flashnext.py",
             "class FlashNextHead"
           ]
         ]
@@ -1829,7 +1841,7 @@
         "why": "native MTP head rows and DFlash2 rows (the default when a matching drafter is on disk) are driver rows: per-row ring, one batched drafter forward, chains verified through the packed Flash-Next step",
         "ev": [
           [
-            "python/yunshu_engine/round_driver/flashnext_dflash.py",
+            "python/yunshu_engine/arch/qwen4/flashnext_dflash.py",
             "class FlashNextDFlash"
           ]
         ]
@@ -1838,11 +1850,11 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/round_driver/flashnext_dflash.py",
+            "python/yunshu_engine/arch/qwen4/flashnext_dflash.py",
             "driver._forced_window"
           ],
           [
-            "python/yunshu_engine/round_driver/flashnext.py",
+            "python/yunshu_engine/arch/qwen4/flashnext.py",
             "PACK_ROWS positions"
           ]
         ]
@@ -1892,7 +1904,7 @@
             "tf_hc_forward.install("
           ],
           [
-            "python/yunshu_engine/round_driver/flashnext.py",
+            "python/yunshu_engine/arch/qwen4/flashnext.py",
             "def _fused_steps"
           ]
         ],
@@ -2110,7 +2122,7 @@
         "why": "the packed Flash-Next layer reads each layer's routed experts through the slot arena (arena.chunks); the fused router/expert kernels are not used for streamed layers",
         "ev": [
           [
-            "python/yunshu_engine/kernels/tf_hc_forward.py",
+            "python/yunshu_engine/arch/qwen4/kernels/tf_hc_forward.py",
             "arena.chunks("
           ],
           [
@@ -2154,7 +2166,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/round_driver/dflash.py",
+            "python/yunshu_engine/arch/qwen35/dflash.py",
             "plan_window_tree("
           ],
           [
@@ -2162,7 +2174,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2180,7 +2192,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2198,7 +2210,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2234,7 +2246,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2244,7 +2256,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/round_driver/dflash.py",
+            "python/yunshu_engine/arch/qwen35/dflash.py",
             "fair_nodes"
           ],
           [
@@ -2252,7 +2264,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2270,7 +2282,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2288,7 +2300,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2312,7 +2324,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2334,7 +2346,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2362,7 +2374,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2404,7 +2416,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2438,7 +2450,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2456,7 +2468,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2512,7 +2524,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2550,7 +2562,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2568,7 +2580,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2596,7 +2608,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2614,7 +2626,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2646,7 +2658,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2766,7 +2778,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/round_driver/dflash.py",
+            "python/yunshu_engine/arch/qwen35/dflash.py",
             "plan_window_tree("
           ],
           [
@@ -2774,7 +2786,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2792,7 +2804,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2810,7 +2822,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2846,7 +2858,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2856,7 +2868,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/round_driver/dflash.py",
+            "python/yunshu_engine/arch/qwen35/dflash.py",
             "fair_nodes"
           ],
           [
@@ -2864,7 +2876,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2882,7 +2894,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2900,7 +2912,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2924,7 +2936,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2946,7 +2958,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -2974,7 +2986,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -3034,7 +3046,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -3052,7 +3064,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -3108,7 +3120,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -3146,7 +3158,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -3164,7 +3176,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -3192,7 +3204,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -3210,7 +3222,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],
@@ -3242,7 +3254,7 @@
             "_media_request"
           ],
           [
-            "python/yunshu_engine/round_driver/forward.py",
+            "python/yunshu_engine/arch/qwen35/forward.py",
             "media[\"inputs_embeds\"]"
           ]
         ],

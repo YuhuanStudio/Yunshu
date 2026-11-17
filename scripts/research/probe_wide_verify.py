@@ -52,7 +52,7 @@ def make_shape(tv, kind: str, w: int, fast: bool):
         return tv.TreeShape(shape_parents(kind, w))
     import mlx.core as mx
 
-    from yunshu_engine.dflash_plan import FastShape, reorder
+    from yunshu_engine.arch.qwen35.dflash_plan import FastShape, reorder
 
     parents = mx.array(shape_parents(kind, w), dtype=mx.int32)
     ranks = None
@@ -72,7 +72,8 @@ def make_shape(tv, kind: str, w: int, fast: bool):
 def setup(model_dir: str, lane_linear: bool = True):
     from mlx_vlm import load
 
-    from yunshu_engine.kernels import gdn_prefill, omlx, ragged_kv
+    from yunshu_engine.arch.qwen35.kernels import omlx
+    from yunshu_engine.kernels import gdn_prefill, ragged_kv
     from yunshu_engine.kernels.batch_invariant import install as install_invariant
     from yunshu_engine.kernels.batch_invariant import set_active
 
@@ -121,7 +122,7 @@ def path_reference(lm, toks, cache):
 
 
 def invariance(a, lm, ids):
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
 
     ok_all = True
     for T in a.rows:
@@ -227,7 +228,7 @@ def invariance(a, lm, ids):
 def timing(a, lm, ids):
     from mlx_vlm.models.qwen3_5 import speculative_verifier as sv
 
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
 
     cls = sv.Qwen3_5BatchInvariantForward
     acc = defaultdict(float)
@@ -347,11 +348,11 @@ def main():
     )
     a = ap.parse_args()
     if a.fast_max_rows is not None:
-        from yunshu_engine import tree_verify
+        from yunshu_engine.arch.qwen35 import tree_verify
 
         tree_verify.FAST_MAX_ROWS = tree_verify.FUSED_ROWS = a.fast_max_rows
     if a.fused_rows is not None:
-        from yunshu_engine import tree_verify
+        from yunshu_engine.arch.qwen35 import tree_verify
 
         tree_verify.FUSED_ROWS = a.fused_rows
     if a.mode == "time" and a.output is not None and refuse_contended(a.output):

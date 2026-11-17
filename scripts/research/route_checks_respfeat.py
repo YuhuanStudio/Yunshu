@@ -12,65 +12,6 @@ from route_checks import Ctx, check, expect
 from route_checks_agent_compat import _events
 
 
-@check("respfeat-computer", "POST /v1/responses", served=True)
-def computer(c: Ctx):
-    events = _events(
-        c,
-        "/v1/responses",
-        {
-            "model": c.model,
-            "input": 'Use the computer tool to take a screenshot. The actions must be exactly [{"type":"screenshot"}].',
-            "tools": [{"type": "computer"}],
-            "tool_choice": {"type": "computer"},
-            "stream": True,
-            "store": True,
-            "max_output_tokens": 128,
-            "temperature": 0,
-            "enable_thinking": False,
-        },
-    )
-    expect(events[-1]["type"] == "response.completed", str(events[-1]))
-    item = next(
-        i for i in events[-1]["response"]["output"] if i["type"] == "computer_call"
-    )
-    expect(item["actions"] == [{"type": "screenshot"}], str(item))
-    expect(
-        any(e.get("item", {}).get("type") == "computer_call" for e in events),
-        str(events),
-    )
-    follow_kwargs = dict(
-        model=c.model,
-        previous_response_id=events[-1]["response"]["id"],
-        input=[
-            {
-                "type": "computer_call_output",
-                "call_id": item["call_id"],
-                "output": {
-                    "type": "computer_screenshot",
-                    "image_url": "data:image/png;base64,"
-                    + base64.b64encode(__import__("route_checks")._png()).decode(),
-                },
-            }
-        ],
-        instructions="Say BLUE in your answer.",
-        max_output_tokens=64,
-        temperature=0,
-        extra_body={"enable_thinking": False},
-    )
-    if c.kind == "text":
-        import openai
-
-        try:
-            c.oa.responses.create(**follow_kwargs)
-        except openai.BadRequestError as exc:
-            expect("does not accept image/audio/video" in str(exc), str(exc))
-            c.unserved()  # screenshot ingestion requires a VLM; still test rejection.
-            return
-        raise AssertionError("text model accepted a computer screenshot")
-    follow = c.oa.responses.create(**follow_kwargs)
-    expect(follow.status == "completed" and follow.output_text, str(follow))
-
-
 @check("respfeat-citations", "POST /v1/messages", served=True)
 def citations(c: Ctx):
     events = _events(

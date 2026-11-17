@@ -1,4 +1,5 @@
-from yunshu_engine import settings, tree_verify
+from yunshu_engine import settings
+from yunshu_engine.arch.qwen35 import tree_verify
 
 
 def test_profile_flag_is_off_by_default_and_tick_accumulates(monkeypatch):

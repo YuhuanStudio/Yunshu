@@ -17,10 +17,13 @@ from typing import Any, ClassVar, Protocol, cast
 
 import mlx.core as mx
 
+from yunshu_engine.arch.qwen4 import flashnext
+from yunshu_engine.arch.qwen35 import forward
+from yunshu_engine.round_driver import generic
+
 from ..arch import registry as arch_registry
 from ..arch.manifest import caps_view
 from ..blocks import span
-from . import flashnext, forward, generic
 from .batch import MAX_WINDOW, DecodeBatch
 
 SCORING_SPAN = (
@@ -119,6 +122,10 @@ class ModelLayer(Protocol):
         """Extra APC arithmetic key of this layer (generic: the resume-rope and jump-forward namespaces)."""
         ...
 
+    def decode_caches(self, driver: Any, row: Any) -> list | None:
+        """A finished row's target caches plus its head cache (the drafting salt's layout), or None."""
+        ...
+
     def prefill(
         self,
         row: Any,
@@ -155,6 +162,9 @@ class _LayerBase:
     def apc_suffix(self) -> str:
         return ""
 
+    def decode_caches(self, driver: Any, row: Any) -> list | None:
+        return None  # no head cache beside the target's
+
     def apc_view(self, cache: list) -> list:
         return cache  # what an APC snapshot sees of a row's cache
 
@@ -182,13 +192,13 @@ class PackedLayer(_LayerBase):
         plain_verify: bool,
         kv_format: str,
     ) -> Drafters:
-        from .mtp import MTPHead
+        from yunshu_engine.arch.qwen35.mtp import MTPHead
 
         head = MTPHead(drafter, self.lm, self.logits) if drafter is not None else None
         dflash = None
         if dflash_drafter is not None or (plain_verify and drafter is None):
-            from .. import tree_verify
-            from .dflash import DFlashBatch
+            from yunshu_engine.arch.qwen35 import tree_verify
+            from yunshu_engine.arch.qwen35.dflash import DFlashBatch
 
             if kv_format == "int8":
                 from ..kernels import int8_tile
@@ -271,7 +281,7 @@ class FlashNextLayer(_LayerBase):
         plain_verify: bool,
         kv_format: str,
     ) -> Drafters:
-        from .flashnext_dflash import FlashNextDFlash
+        from yunshu_engine.arch.qwen4.flashnext_dflash import FlashNextDFlash
 
         head = (
             flashnext.FlashNextHead(drafter, self.lm, self.logits)
@@ -303,9 +313,12 @@ class FlashNextLayer(_LayerBase):
     ) -> int:
         return span.grid_cut(row, start, atom)  # one span per grid cell, no run merge
 
+    def decode_caches(self, driver: Any, row: Any) -> list | None:
+        return flashnext.decode_caches(driver, row)
+
     def ple_prefetch(self, lm: Any) -> Any:
         # Flash-Next spans read their PLE rows from SSD on a background thread (None when in memory)
-        from .. import ple_prefetch
+        from yunshu_engine.arch.qwen4 import ple_prefetch
 
         return ple_prefetch.attach(lm)
 
