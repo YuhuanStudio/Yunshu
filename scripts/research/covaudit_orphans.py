@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT = [
+CANDIDATES = [
     "context_overflow",
     "kv_quant",
     "streaming_tool_calls",
@@ -30,6 +30,8 @@ DEFAULT = [
     "reasoning_parser",
     "json_mode",
 ]
+# only the scripts that still exist: a script deleted because its checks became served cells (deleted_tools.toml) drops out of the audit by itself
+DEFAULT = [n for n in CANDIDATES if (ROOT / "scripts/verify" / f"verify_{n}.py").exists()]
 
 
 def summarize(rc: int | None, out: str) -> str:
