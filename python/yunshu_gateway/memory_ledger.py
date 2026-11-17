@@ -202,7 +202,12 @@ def process_footprint() -> dict[str, int | None]:
     cur = footprint_sampler.self_footprint_bytes() or None
     sampler = footprint_sampler.current()
     peak = sampler.peak if sampler is not None and sampler.peak else None
-    return {"footprint": cur, "footprint_peak": peak}
+    vm = footprint_sampler.self_task_vm_info()
+    return {
+        "footprint": cur,
+        "footprint_peak": peak,
+        "compressed": vm.get("compressed"),
+    }
 
 
 # ── owners ──────────────────────────────────────────────────────────────
@@ -528,7 +533,11 @@ def collect(manager: Any, engine: Any, display_id: str | None = None) -> dict[st
         },
         "mlx": _mlx_block(mlx),
         "process": _bytes_block(
-            {"footprint": proc["footprint"], "footprint_peak": proc["footprint_peak"]}
+            {
+                "footprint": proc["footprint"],
+                "footprint_peak": proc["footprint_peak"],
+                "compressed": proc.get("compressed"),
+            }
         ),
         "owners": owners,
         "native_owners": native_owners,

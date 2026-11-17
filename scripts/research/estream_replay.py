@@ -11,6 +11,7 @@ lookups are the distinct experts of that step's top-k row (as LayerArena.ensure 
                 this step, lowest id on ties) only if heat[miss] > heat[coldest] * 1.25 + 1; else it is read, not cached.
   heat+profile  heat, with the slots initially holding the experts with the most decode picks in the OTHER prompts
                 (leave one prompt out; the held-out prompt is the one replayed).
+  alloc+lru     alloc's profile seed and per-layer slots, LRU replacement (no heat).
   alloc         heat+profile with slots per layer proportional to the experts needed to cover 90 percent of that layer's
                 profile traffic. Same total budget as uniform; floor top_k, cap num_experts (water-filling, integers by
                 largest remainder, so the result is deterministic).
@@ -27,8 +28,10 @@ import sys
 
 import numpy as np
 
+from yunshu_engine.expert_policy import allocate, cover_k
+
 DECAY, DECAY_EVERY, BAR, PLUS, COVER = 0.9, 256, 1.25, 1.0, 0.9
-POLICIES = ("lru", "heat", "heat+profile", "alloc")
+POLICIES = ("lru", "heat", "heat+profile", "alloc", "alloc+lru")
 
 
 def load_trace(path: str):
@@ -64,13 +67,18 @@ def synthetic_trace(layers: int = 6, experts: int = 128, top_k: int = 8, steps: 
     return {"model": "synthetic"}, traces, prompts, ls, {l: experts for l in ls}, {l: top_k for l in ls}
 
 
-def simulate(rows: np.ndarray, E: int, slots: int, policy: str, init=()) -> tuple[int, int]:
+def simulate(rows: np.ndarray, E: int, slots: int, policy: str, init=(), state: dict | None = None) -> tuple[int, int]:
     """One layer, one prompt. ``rows`` [steps, K]. Returns (hits, misses) over distinct-expert lookups."""
     res: dict[int, int] = {}  # resident expert -> last use step (lru ordering)
     heat = np.zeros(E)
+    if state is not None and "res" in state:  # warm: the arena (and its heat) carries over from the previous prompt
+        res, heat = state["res"], state["heat"]
+    else:
+        for e in list(init)[:slots]:
+            res[int(e)] = -1
+        if state is not None:
+            state["res"], state["heat"] = res, heat
     hits = misses = 0
-    for e in list(init)[:slots]:
-        res[int(e)] = -1
     for t, row in enumerate(rows):
         routed = sorted(set(int(x) for x in row))
         pinned = set(routed)
@@ -110,66 +118,20 @@ def profile_counts(traces, prompts, p: str, layer: int, E: int) -> np.ndarray:
     return counts
 
 
-def cover_k(counts: np.ndarray, lo: int, hi: int) -> int:
-    """Experts needed to cover COVER of the traffic, clipped to [lo, hi]."""
-    total = int(counts.sum())
-    if total == 0:
-        return lo
-    cum = np.cumsum(np.sort(counts)[::-1])
-    k = int(np.searchsorted(cum, COVER * total)) + 1
-    return min(max(k, lo), hi)
-
-
-def allocate(total: int, weights: list[int], lo: list[int], hi: list[int]) -> list[int]:
-    """Integer slots per layer summing to ``total``, proportional to ``weights``, within [lo, hi]."""
-    n = len(weights)
-    lo = [min(a, b) for a, b in zip(lo, hi)]
-    total = min(max(total, sum(lo)), sum(hi))
-    fixed: dict[int, float] = {}
-    while True:
-        free = [i for i in range(n) if i not in fixed]
-        if not free:
-            break
-        rem = total - sum(fixed.values())
-        wsum = sum(weights[i] for i in free)
-        raw = {i: rem * weights[i] / wsum for i in free}
-        over = [i for i in free if raw[i] > hi[i]]
-        under = [i for i in free if raw[i] < lo[i]]
-        if not over and not under:
-            break
-        for i in over:
-            fixed[i] = hi[i]
-        for i in under:
-            fixed[i] = lo[i]
-    out = [0] * n
-    for i, v in fixed.items():
-        out[i] = int(v)
-    free = [i for i in range(n) if i not in fixed]
-    if free:
-        rem = total - sum(fixed.values())
-        wsum = sum(weights[i] for i in free)
-        raw = {i: rem * weights[i] / wsum for i in free}
-        for i in free:
-            out[i] = int(np.floor(raw[i]))
-        left = int(round(rem - sum(out[i] for i in free)))
-        for i in sorted(free, key=lambda i: (-(raw[i] - np.floor(raw[i])), i))[:left]:
-            out[i] += 1
-    return out
-
-
-def replay(traces, prompts, layers, E, K, f: float, policy: str) -> dict:
+def replay(traces, prompts, layers, E, K, f: float, policy: str, warm: bool = False) -> dict:
     uniform = {l: max(1, round(f * E[l])) for l in layers}
     budget = sum(uniform.values())
     hits = misses = tokens = 0
     per_prompt = {}
+    states: dict[int, dict] = {l: {} for l in layers}  # warm mode: one arena per layer across the prompts in order
     for p in prompts:
         if not any((p, l) in traces for l in layers):
             continue
         slots = dict(uniform)
         init = {l: [] for l in layers}
-        if policy in ("heat+profile", "alloc"):
+        if policy in ("heat+profile", "alloc", "alloc+lru"):
             counts = {l: profile_counts(traces, prompts, p, l, E[l]) for l in layers}
-            if policy == "alloc":
+            if policy in ("alloc", "alloc+lru"):
                 lo = [min(K[l], E[l]) for l in layers]
                 hi = [E[l] for l in layers]
                 ks = [cover_k(counts[l], lo[i], hi[i]) for i, l in enumerate(layers)]
@@ -182,7 +144,7 @@ def replay(traces, prompts, layers, E, K, f: float, policy: str) -> dict:
                 continue
             rows = traces[(p, l)]
             steps = max(steps, len(rows))
-            h, m = simulate(rows, E[l], slots[l], "lru" if policy == "lru" else "heat", init[l])
+            h, m = simulate(rows, E[l], slots[l], "lru" if policy in ("lru", "alloc+lru") else "heat", init[l], states[l] if warm else None)
             ph += h
             pm += m
         hits += ph
@@ -201,6 +163,7 @@ def main() -> int:
     ap.add_argument("trace", nargs="?")
     ap.add_argument("--synthetic", action="store_true", help="replay a built-in Zipf trace (harness test)")
     ap.add_argument("--fractions", type=float, nargs="+", default=[0.25, 0.5, 0.75])
+    ap.add_argument("--warm", action="store_true", help="one arena per layer carried across the prompts in order (a server), not cold per prompt")
     ap.add_argument("--policies", nargs="+", default=list(POLICIES), choices=list(POLICIES))
     a = ap.parse_args()
     meta, traces, prompts, layers, E, K = synthetic_trace() if a.synthetic else load_trace(a.trace)
@@ -216,9 +179,9 @@ def main() -> int:
         print(f"\nresident fraction {f:.2f}")
         print(f"  {'policy':<14}{'hit_rate':>10}{'miss_rec/tok':>14}   per-prompt hit rate")
         for policy in a.policies:
-            if policy in ("heat+profile", "alloc") and not profile_ok:
+            if policy in ("heat+profile", "alloc", "alloc+lru") and not profile_ok:
                 continue
-            r = replay(traces, prompts, layers, E, K, f, policy)
+            r = replay(traces, prompts, layers, E, K, f, policy, a.warm)
             per = " ".join(f"{p}={fmt_rate(h, m)}" for p, (h, m, _) in r["per_prompt"].items())
             mpt = r["misses"] / max(1, r["tokens"])
             print(f"  {policy:<14}{fmt_rate(r['hits'], r['misses']):>10}{mpt:>14.2f}   {per}")
