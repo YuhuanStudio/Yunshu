@@ -4,8 +4,11 @@ The generic layer calls the model once per row per step (solo == concurrent by c
 calls). ``DenseBatch`` keeps the same decoding-batch interface (``join`` / ``leave`` / ``cut_out`` / ``arrays`` /
 ``forward`` / ``commit``) and runs all rows through one forward:
 
-- KV lives in ragged slot buffers (``batch.Slots``): one scatter writes every row's new key, one
-  ``ragged_decode_attention`` launch reads each row's own length (D = 128, GQA, ``per_head``);
+- KV lives in ragged slot buffers (``batch.Slots``): one scatter writes every row's new keys. bf16 KV: attention is
+  one stock ``sdpa_vector`` call per row and window position over exactly the keys that position sees (the call a
+  lone one-token decode makes, so a position's bits do not depend on its window or on the other rows; a window of
+  T positions costs T calls per layer). int8 KV: one ``ragged_decode_attention`` launch (``per_head``) reads each
+  row's own length, for every window width alike;
 - every projection of a quantized layer is ``row_exact_qmv.quantized_linear``: row ``r`` of the output equals the
   stock one-row ``quantized_matmul`` of ``x[r]`` bit for bit, whatever rows share the call, so a row's projections are
   the same bits as a lone decode (solo == concurrent, and the same arithmetic as the text fast path);
