@@ -425,6 +425,10 @@ class MemoryGate:
         # materialized while the request's own cache is still alive: APC_FLUSH_KV_FACTOR x the KV bytes);
         # 0 with no prefix cache
         self.flush_per_token = 0
+        # bytes per prompt token of the prefill-only cache slots a family keeps across prefill spans while there is room
+        # (all layers; GLM-5.3: 11 DSA layers x 64 KiB): kept slots are real memory, not the one-layer transient of expand_per_token
+        self.retained_per_token = 0
+        self.prefill_span = PREFILL_STEP
         # layer-major streamed prefill snapshots the caches at every checkpoint inside a step (expert_stream):
         # per checkpoint a copy of the prefix's cache (``ckpt_per_token`` per token plus the recurrent state
         # ``ckpt_fixed``), up to ``ckpt_spans`` of them held at once (one step's worth, flushed at the step's end)
@@ -476,9 +480,11 @@ class MemoryGate:
         6.2 GiB over the resident state against 5.1 GiB from this formula)."""
         kv = (max(0, prompt_tokens) + max(0, max_tokens)) * self.kv_per_token
         chunk = min(max(0, prompt_tokens - cached_tokens), PREFILL_STEP)
+        kept = self.retained_bytes(prompt_tokens)
         return (
             kv
-            + max(0, prompt_tokens) * self.expand_per_token
+            # kept slots hold the expansion of every layer; dropped ones re-expand one layer at a time
+            + (kept if kept else max(0, prompt_tokens) * self.expand_per_token)
             + self.chunk_workspace(chunk, prompt_tokens)
             + self.prompt_inputs(prompt_tokens)
             + self.flush_bytes(prompt_tokens)
@@ -492,6 +498,18 @@ class MemoryGate:
             return 0
         held = min(self.ckpt_spans, prompt_tokens // max(1, self.ckpt_grid))
         return held * (prompt_tokens * self.ckpt_per_token + self.ckpt_fixed)
+
+    def retained_bytes(self, prompt_tokens: int) -> int:
+        """Bytes the prefill-only slots hold at the end of this prompt when the family keeps them: the same test
+        ``generic.fit_prefill_only`` makes (the grown slots plus one span of the copy a growth step makes fit
+        ``prefill_room``). 0 when they would be dropped (the model then re-expands from the compact cache) or when the family
+        has none."""
+        if self.retained_per_token <= 0 or prompt_tokens <= 0:
+            return 0
+        full = prompt_tokens * self.retained_per_token
+        room = self.prefill_room(prompt_tokens)
+        need = full + self.prefill_span * self.retained_per_token
+        return full if room is None or need <= room else 0
 
     def flush_bytes(self, prompt_tokens: int) -> int:
         """Peak the prefix cache's checkpoint flush adds at the end of this prompt's prefill."""
@@ -661,6 +679,13 @@ def effective_total_bytes(physical: int, ceiling_gb: float | None) -> int:
     return physical
 
 
+def process_footprint() -> int:
+    """phys_footprint of this process in bytes (0 when unavailable)."""
+    from .footprint_sampler import self_footprint_bytes
+
+    return self_footprint_bytes()
+
+
 def gate_limit(ceiling_gb: float | None, working_set: int | None) -> int | None:
     """The hard limit the admission gate keeps requests under: the user's ceiling and the Metal recommended working
     set, whichever is lower (past the working set the OS swaps or Metal fails). None when neither is known. The
@@ -774,10 +799,12 @@ def build_gate(
     from it), and a model that re-expands its prefill-only slots needs that expansion as workspace."""
     kv = kv_bytes_per_token(config, kv_bytes)
     expand = 0
+    retained = 0
     if measured is not None:
         persistent, slot, layers = measured
         kv = max(kv, persistent)
         expand = slot // layers if layers else 0
+        retained = max(0, slot)
     if kv <= 0:
         return None
     reserve = (
@@ -797,9 +824,15 @@ def build_gate(
         import mlx.core as mx
 
         limit = gate_limit(ceiling_gb, mx.device_info().get("max_recommended_working_set_size"))
-        return None if limit is None else limit - int(mx.get_active_memory())
+        if limit is None:
+            return None
+        # the process footprint outside MLX (host buffers of expert reads, checkpoint copies, Python) counts against the
+        # limit too: ESTREAM measured it growing 10 to 25 GiB beside MLX active on a streamed GLM-5.3 prefill. The freed-
+        # buffer cache is reclaimable (counted by ``available``), so it is not charged here.
+        used = max(int(mx.get_active_memory()), process_footprint() - int(mx.get_cache_memory()))
+        return limit - used
 
-    return MemoryGate(
+    gate = MemoryGate(
         kv_per_token=kv,
         act_per_token=activation_bytes_per_token(config),
         attn_heads=int(
@@ -811,3 +844,5 @@ def build_gate(
         reclaimable=reclaimable,
         ceiling_free=ceiling_free,
     )
+    gate.retained_per_token = retained
+    return gate

@@ -132,3 +132,11 @@ def test_swap_onset_probe_parses_the_macos_counters():
         == 20480
     )
     assert sp.parse_swapouts("Pages free: 5.") == 0
+
+
+def test_the_task_vm_info_reads_this_process():
+    from yunshu_engine.footprint_sampler import self_footprint_bytes, self_task_vm_info
+
+    vm = self_task_vm_info()
+    assert vm["resident"] > 0 and vm["compressed"] >= 0
+    assert 0.5 < vm["phys_footprint"] / max(1, self_footprint_bytes()) < 2.0

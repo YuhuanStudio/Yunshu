@@ -55,6 +55,32 @@ def self_footprint_bytes() -> int:
         return 0
 
 
+_TASK_VM_INFO = 22  # task_info flavor; byte offsets of task_vm_info_data_t (mach/task_info.h)
+_VM_FIELDS = {"resident": 16, "internal": 48, "compressed": 120, "phys_footprint": 144}
+
+
+def self_task_vm_info() -> dict[str, int]:
+    """This process's TASK_VM_INFO: ``compressed`` (bytes of its pages held by the compressor, which the OS swaps out
+    under pressure: the per-process swap a zero-swap gate reads), ``resident``, ``internal`` and ``phys_footprint``.
+    Empty when unavailable (not macOS)."""
+    try:
+        lib = ctypes.CDLL("/usr/lib/libSystem.dylib", use_errno=True)
+        task = ctypes.c_uint.in_dll(lib, "mach_task_self_").value
+        buf = (ctypes.c_uint8 * 512)()
+        count = ctypes.c_uint(len(buf) // 4)
+        fn = lib.task_info
+        fn.argtypes = [ctypes.c_uint, ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint)]
+        fn.restype = ctypes.c_int
+        if fn(task, _TASK_VM_INFO, ctypes.byref(buf), ctypes.byref(count)) != 0:
+            return {}
+        return {
+            name: int.from_bytes(bytes(buf[off : off + 8]), "little")
+            for name, off in _VM_FIELDS.items()
+        }
+    except (OSError, AttributeError, ValueError):
+        return {}
+
+
 class FootprintSampler:
     def __init__(
         self, interval_s: float = 0.02, read: Callable[[], int] = self_footprint_bytes

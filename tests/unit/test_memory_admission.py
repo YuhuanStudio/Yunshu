@@ -481,3 +481,60 @@ def test_a_prompt_that_alone_exceeds_the_working_set_is_refused_not_an_internal_
     )
     with pytest.raises(PromptTooLongError):
         _runner(gate)._memory_wait(_job(400_000, 200), [])
+
+
+# --------------------------------------------------------------- kept prefill-only slots and the process footprint
+def _slot_gate(room_gib=None, retained=704 * 1024):
+    """GLM-5.3 shaped: 12 KiB/token cache, 11 DSA layers x 64 KiB of prefill-only expanded K/V (704 KiB/token)."""
+    gate = ma.MemoryGate(
+        kv_per_token=12 * 1024,
+        act_per_token=0,
+        expand_per_token=retained // 11,
+        workspace=(int(2.5e9), 20000),
+        reserve_bytes=int(6.4 * GIB),
+        read=lambda: host(100.0),
+        ceiling_free=None if room_gib is None else (lambda: int(room_gib * GIB)),
+        ttl_s=0.0,
+    )
+    gate.retained_per_token = retained
+    return gate
+
+
+def test_estimate_counts_the_kept_prefill_only_slots():
+    """The streamed GLM-5.3 42.6K prompt measured +36.4 GiB (29.6 of it the kept expanded K/V of 11 layers) against an
+    estimate of 14.8 that charged one layer's re-expansion."""
+    n = 42_879
+    with_room = _slot_gate(room_gib=80.0)
+    without = _slot_gate(room_gib=80.0, retained=0)
+    without.expand_per_token = 704 * 1024 // 11
+    extra = with_room.estimate(n, 16) - without.estimate(n, 16)
+    kept = n * 704 * 1024
+    assert abs(extra - (kept - n * without.expand_per_token)) < GIB // 8
+    assert extra > 24 * GIB
+
+
+def test_estimate_drops_the_slots_when_the_room_cannot_hold_them():
+    """fit_prefill_only releases them then, and the model re-expands one layer at a time: the old transient only."""
+    n = 42_879
+    tight = _slot_gate(room_gib=20.0)
+    assert tight.retained_bytes(n) == 0
+    assert tight.estimate(n, 16) == _slot_gate(room_gib=20.0, retained=0).estimate(n, 16) or (
+        tight.estimate(n, 16) - n * tight.expand_per_token < 20 * GIB
+    )
+    assert _slot_gate(room_gib=80.0).retained_bytes(n) == n * 704 * 1024
+
+
+def test_prefill_room_and_free_room_count_the_process_footprint(monkeypatch):
+    """Host buffers outside MLX (expert reads, checkpoint copies) grew 10 to 25 GiB beside MLX active; the free room under
+    the limit is what is left of the larger of the two."""
+    import mlx.core as mx
+
+    monkeypatch.setattr(mx, "get_active_memory", lambda: 60 * GIB)
+    monkeypatch.setattr(mx, "get_cache_memory", lambda: 2 * GIB)
+    monkeypatch.setattr(mx, "device_info", lambda: {"max_recommended_working_set_size": 100 * GIB})
+    gate = ma.build_gate(CONFIG, total_bytes=128 * GIB, ceiling_gb=None, reserve_gb=None, measured=(1024, 0, 0))
+    monkeypatch.setattr(ma, "process_footprint", lambda: 0)  # unreadable: MLX active alone
+    assert gate.hard_free() == 40 * GIB
+    monkeypatch.setattr(ma, "process_footprint", lambda: 85 * GIB)  # 25 GiB outside MLX (cache 2 GiB reclaimable)
+    assert gate.hard_free() == 100 * GIB - 83 * GIB
+    assert gate.prefill_room(10_000) < 17 * GIB
