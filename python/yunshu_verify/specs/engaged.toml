@@ -210,3 +210,18 @@ est_s = 10
 step = [
   {method = "GET", path = "/v1/models", expect = [{status = 200}, {log = true, matches = "Speculative decoding: (mtp|dflash)"}]},
 ]
+
+[cell.engaged_sdpa_chunk_pre_nax]
+covers = ["feature:sdpa_chunk_pre_nax@batch"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["settings_host"]
+tiers = ["release", "bringup"]
+env = {YUNSHU_SDPA_CHUNK = "1"}
+est_s = 300
+counters = ["sdpa_chunk_pre_nax"]
+chips = ["M1", "M2", "M3", "M4"]
+prompt_words = 14000
+# M1-M4 only (N/A on an M5): a cold prefill whose attention score tensor passes 1 GiB runs on query-row chunks
+request = [{method = "POST", path = "/v1/chat/completions", timeout = 1500, json = {model = "${model}", messages = [{role = "user", content = "${long_prompt} Reply with one word: ok."}], max_tokens = 4, temperature = 0, enable_thinking = false}}]

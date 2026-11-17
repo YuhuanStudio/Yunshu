@@ -1595,13 +1595,6 @@ owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
-id = "feature:sdpa_chunk_pre_nax@batch"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: test_sdpa_chunk.py::test_causal_chunks_equal_stock skips on the M3 helper (needs an M5-class GPU; 6 of 6 skipped in m3run 2026-11-16)"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
 id = "feature:sdpa_chunk_pre_nax@generic"
 kind = "unimplemented-gap"
 reason = "audit 2026-11-16: test_sdpa_chunk.py::test_causal_chunks_equal_stock skips on the M3 helper (needs an M5-class GPU; 6 of 6 skipped in m3run 2026-11-16)"

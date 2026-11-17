@@ -81,3 +81,14 @@ def test_an_engine_without_counters_is_a_failure():
 def test_validate_rejects_a_bad_cell():
     with pytest.raises(ValueError, match="counters"):
         engagement_case.validate(cell(counters=[]))
+
+
+def test_chips_gate_the_cell_to_the_hardware_class(monkeypatch):
+    srv = Server(["x"])
+    monkeypatch.setattr(engagement_case, "chip_generation", lambda: "M5")
+    out = engagement_case.run(cell(counters=["x"], chips=["M3"]), Ctx(client=srv))
+    assert out.status == "N/A" and "M3" in out.reasons[0] and "M5" in out.reasons[0] and not srv.calls
+    monkeypatch.setattr(engagement_case, "chip_generation", lambda: "M3")
+    assert engagement_case.run(cell(counters=["x"], chips=["M3"]), Ctx(client=srv)).status == "PASS"
+    with pytest.raises(ValueError, match="chips"):
+        engagement_case.validate(cell(counters=["x"], chips=["m3x"]))
