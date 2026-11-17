@@ -692,24 +692,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-0",
         "packed native chain verify, parallel to chain_forward",
     ),
-    "yunshu_engine/arch/qwen35/dflash_fast.py::rounds": (
-        "7 speculative",
-        "c",
-        "PU-1",
-        "legacy single-request DFlash lane, no runtime caller",
-    ),
-    "yunshu_engine/arch/qwen35/dflash_fast.py::first_round": (
-        "7 speculative",
-        "c",
-        "PU-1",
-        "legacy single-request DFlash first round, no runtime caller",
-    ),
-    "yunshu_engine/arch/qwen35/dflash_fast.py::eligible": (
-        "7 speculative",
-        "c",
-        "PU-1",
-        "legacy single-request DFlash eligibility, no runtime caller",
-    ),
     "yunshu_engine/arch/qwen35/mtp_lane.py::rounds": (
         "7 speculative",
         "c",
@@ -805,7 +787,7 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 123
+BUDGET = 120
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 26,
     "2 gdn": 22,
@@ -813,7 +795,7 @@ BUDGET_BY_MECHANISM: dict[str, int] = {
     "4 linear": 17,
     "5 kv": 6,
     "6 prefill": 14,
-    "7 speculative": 20,
+    "7 speculative": 17,
     "8 sampling": 4,
     "9 hooks": 2,
     "10 thresholds": 4,
