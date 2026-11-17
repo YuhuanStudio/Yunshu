@@ -184,3 +184,16 @@ request = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Count from one to twenty in words."}], max_tokens = 64, temperature = 0, repetition_penalty = 1.2, enable_thinking = false}},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Give the capital of France as JSON."}], max_tokens = 64, temperature = 0, enable_thinking = false, response_format = {type = "json_schema", json_schema = {name = "capital", strict = true, schema = {type = "object", properties = {city = {type = "string"}}, required = ["city"], additionalProperties = false}}}}},
 ]
+
+[cell.mtp_rows_report_spec_mode]
+covers = ["setting:YUNSHU_MTP=true"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["mtp_head"]
+tiers = ["release", "bringup"]
+est_s = 40
+# a model with an MTP head drafts by default: the answer's X-Yunshu-Spec header names the mode and its x_yunshu object carries the speculative stats
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = "Count from one to thirty in words."}], max_tokens = 96, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {header = "x-yunshu-spec", matches = "(?i)mtp|dflash"}, {json = "x_yunshu.speculative.mode", matches = "(?i)mtp|dflash"}]},
+]

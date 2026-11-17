@@ -110,7 +110,7 @@ MODEL_ONLY |= {
     "cancel_live_request", "x_yunshu_headers_values", "auth_token_and_x_api_key", "api_key_enforcement",
     "vision_ollama_and_messages_image_round_trip", "ollama_image_refused_on_text_model", "ollama_tool_round_trip",
     "ollama_chat_refused_on_embedding_model", "pooling_route_types_differ", "ws_responses_close_mid_generation", "ws_realtime_close_mid_response",
-    "sdk_openai_voices_create", "realtime_secret_opens_socket", "ocr_served_by_a_vision_chat_model", "ocr_refused_by_a_text_model", "classify_trained_head", "mcp_sse_endpoint_event", "stream_prefill_progress_comments", "console_prepare_idempotent", "console_registration_hf_snapshot", "console_bundle_matches_manifest", "console_models_impact_multi", "sdk_vision_image_blocks", "realtime_transcription_only", "embed_gemma2_multimodal", "console_events_snapshot", "sdk_mcp_connector_fake_server", "sdk_anthropic_mcp_connector_fake_server", "sdk_web_search_fake_searxng", "mcp_client_stdio", "responses_compact_long_history", "model_cards_extension_fields_multi",
+    "sdk_openai_voices_create", "realtime_secret_opens_socket", "ocr_served_by_a_vision_chat_model", "ocr_refused_by_a_text_model", "classify_trained_head", "mcp_sse_endpoint_event", "mtp_rows_report_spec_mode", "stream_prefill_progress_comments", "console_prepare_idempotent", "console_registration_hf_snapshot", "console_bundle_matches_manifest", "console_models_impact_multi", "sdk_vision_image_blocks", "realtime_transcription_only", "embed_gemma2_multimodal", "console_events_snapshot", "sdk_mcp_connector_fake_server", "sdk_anthropic_mcp_connector_fake_server", "sdk_web_search_fake_searxng", "mcp_client_stdio", "responses_compact_long_history", "model_cards_extension_fields_multi",
 }
 
 
