@@ -53,7 +53,7 @@ from yunshu_engine.arch.qwen4 import flashnext
 from yunshu_engine.arch.qwen35.forward import Segment
 from yunshu_engine.round_driver import replay
 
-from .. import expert_stream, fn_ttft, gpu_window, hit_stages, keyed_sampling, settings
+from .. import engagement, expert_stream, fn_ttft, gpu_window, hit_stages, keyed_sampling, settings
 from ..blocks.head import top_logprobs_device
 from ..blocks.speculative import accepted_length
 from ..cache_prefill import reserve_prompt_kv
@@ -659,6 +659,20 @@ class RoundDriver:
             if draft or keyed is not None or ngram
             else None,
         )
+        # engagement counters (once per request): which optimizations this row uses
+        if not req.cache_store:
+            engagement.count("cache_store_opt_out")
+        if req.budget is not None:
+            engagement.count("thinking_budget")
+        if req.adapter:
+            engagement.count("lora_adapters")
+        if draft or keyed is not None or ngram:
+            if req.guide is not None:
+                engagement.count("guided_spec")
+            if row.penalty is not None:
+                engagement.count("penalties_in_spec")
+            if draft and self.layer.name == "generic":
+                engagement.count("draft_family_coverage")
         if ngram:
             from .. import settings
             from .ngram import NgramDrafter
@@ -1424,6 +1438,8 @@ class RoundDriver:
         self.layer.begin_step(self.model, self.dflash is not None)
         if self._will_decode():
             self._prefilled_last = False
+            if len(self.rows) > 1 and sum(1 for r in self.rows if r.drafting) > 1:
+                engagement.count("spec_under_concurrency")  # a decode step with two or more drafting rows
             t0 = time.perf_counter()
             if self._t_end:
                 self.gap_s += t0 - self._t_end  # the host's time between steps
@@ -2445,6 +2461,7 @@ class RoundDriver:
             return []
         if not forced:
             return []
+        engagement.count("jump_forward")
         # A formerly plain row now applies processors to every window position. Its
         # penalty already holds the serial committed counts; _emit commits only fed tokens.
         if generic_processors(req.processors, True, bool(req.logprobs)):

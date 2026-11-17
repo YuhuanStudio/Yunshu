@@ -32,6 +32,7 @@ import mlx.core as mx
 
 from . import hit_stages, settings
 from .constraint_eos import GrammarDeadEndError
+from . import engagement
 from .idle_memory import IdleMemory
 from .sampling_defaults import effective_temperature
 from .serving.busy_time import BusyMeter
@@ -795,8 +796,11 @@ class VLMBatchRunner:
             getattr(cancel_event, "client_request_id", None) or current_request_id.get()
         )
         stats.prompt_tokens = len(ids)
+        sampled = temperature is not None and temperature >= 1e-6
         temperature = effective_temperature(temperature, top_k, min_p, xtc_probability)
         greedy = temperature is None or temperature < 1e-6
+        if sampled and greedy:
+            engagement.count("one_token_greedy")  # the filters keep one token: decoded greedily (fused argmax, spec lane)
         processors = list(logits_processors or [])
         # A row may draft when the engine built a drafter; the driver decides per row (``driver_allow_draft``
         # below, then ``RoundDriver.add``) which request kinds draft: sampled rows draw from a position-keyed
@@ -1947,6 +1951,7 @@ class VLMBatchRunner:
 
             try:
                 hold_wired_for_generation()
+                engagement.count("wired_limit_generation")
             except Exception:  # noqa: BLE001
                 logger.debug("wired limit hold failed", exc_info=True)
 

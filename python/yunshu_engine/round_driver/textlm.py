@@ -9,6 +9,7 @@ surface around an unmodified mlx-lm model and nothing else: the arithmetic is th
 Not routed yet: no engine selects this adapter (T11 does). Nothing here changes a served request.
 """
 
+from yunshu_engine import engagement
 from __future__ import annotations
 
 import inspect
@@ -206,6 +207,7 @@ def quantize_on_load(model: Any, mode: str) -> bool:
         )
 
     nn.quantize(model, group_size, bits, mode=mode, class_predicate=_pred)
+    engagement.count("weight_quant_on_load")
     return True
 
 

@@ -46,6 +46,7 @@ from typing import Any, cast
 
 import mlx.core as mx
 
+from . import engagement
 from . import gc_policy, netguard, next_turn, settings
 from .arch import registry
 from .memory_admission import (
@@ -1027,6 +1028,7 @@ class VLMEngine:
             self._estream_arenas = expert_stream.attach(
                 model, model_path, min(resident, 1.0)
             )
+            engagement.count("expert_stream")
             logger.info(
                 "expert streaming: %d layers, %.0f%% of each layer's experts resident",
                 len(self._estream_arenas),
@@ -1056,6 +1058,7 @@ class VLMEngine:
         from .round_driver.textlm import quantize_on_load
 
         quantize_on_load(self._model.language_model, quant_mode)
+        engagement.count("weight_quant_on_load")
         logger.info("On-the-fly quantization applied: mode=%s", quant_mode)
         return True
 

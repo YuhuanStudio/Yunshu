@@ -25,6 +25,7 @@ from typing import Any
 
 import mlx.core as mx
 
+from yunshu_engine import engagement
 from yunshu_engine.arch.qwen4.kernels.tf_flash_next.base import MAX_ROWS
 
 _INHERITED = (
@@ -242,6 +243,7 @@ def install_qwen4_gdn() -> bool:
             return super(cls, v)._gated_delta(lyr, x, m, c)
 
         def _gated_delta(self, layer, mixed, mask, cache):
+            engagement.count("qwen4_gdn_fused")
             return qwen4_gdn.gated_delta(
                 self,
                 layer,
@@ -252,6 +254,7 @@ def install_qwen4_gdn() -> bool:
             )
 
         def _gated_delta_rows(self, layer, mixed, spans, masks, caches):
+            engagement.count("qwen4_gdn_fused")
             return qwen4_gdn.gated_delta_rows(
                 self, layer, mixed, spans, masks, caches, original
             )
@@ -288,6 +291,7 @@ def _tf_model(
 ):
     from yunshu_engine.arch.qwen4.family import qwen4_first_module
 
+    engagement.count("qwen4_fused_hc")  # once per forward step
     ql = qwen4_first_module("language")
 
     from yunshu_engine.arch.qwen4.kernels.tf_flash_next import hc as tf_hc
