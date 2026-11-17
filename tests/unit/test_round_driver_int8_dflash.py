@@ -14,7 +14,7 @@ mx = pytest.importorskip("mlx.core")
 
 @pytest.fixture(autouse=True)
 def reference_kernels(monkeypatch):
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
 
     monkeypatch.setattr(tv, "TILE_PARTIALS_Q8", tv.tile_partials_q8_reference)
     monkeypatch.setattr(
@@ -74,12 +74,12 @@ def test_update_and_fetch_quantizes_on_write_like_from_kv():
 def test_tree_attention_int8_equals_the_dequantized_reference_bit_for_bit(width):
     """The int8 path (shared prefix via the installed hook, window / tail rows dequantized into the bf16 tail
     copy) equals the bf16 kernel over the dequantized buffers, and stays close to bf16 attention."""
-    from yunshu_engine.kernels.int8_kv import Int8KVCache
-    from yunshu_engine.tree_verify import (
+    from yunshu_engine.arch.qwen35.tree_verify import (
         TreeShape,
         tree_attention,
         tree_attention_int8_reference,
     )
+    from yunshu_engine.kernels.int8_kv import Int8KVCache
 
     n0 = 200
     c = _random_cache(n0 + width, seed=1)
@@ -103,8 +103,8 @@ def test_tree_attention_int8_equals_the_dequantized_reference_bit_for_bit(width)
 def test_a_token_attends_the_same_whatever_the_window_width():
     """Window-width independence: row 0 of a 4-wide window and the 1-wide window at the same position
     give identical bits on the int8 cache (verify == plain decode)."""
+    from yunshu_engine.arch.qwen35.tree_verify import TreeShape, tree_attention
     from yunshu_engine.kernels.int8_kv import Int8KVCache
-    from yunshu_engine.tree_verify import TreeShape, tree_attention
 
     n0 = 300
     c = _random_cache(n0 + 4, seed=2)
@@ -235,7 +235,7 @@ def test_int8_apc_hit_equals_miss(target):  # noqa: F811
 
 
 def test_int8_driver_refuses_to_start_without_the_int8_kernels(monkeypatch, target):  # noqa: F811
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
     from yunshu_engine.kernels import ragged_attention as ra
     from yunshu_engine.round_driver.driver import RoundDriver
 
@@ -250,7 +250,7 @@ def test_int8_driver_refuses_to_start_without_the_int8_kernels(monkeypatch, targ
 
 
 def test_int8_driver_installs_the_real_kernels_not_the_reference(monkeypatch, target):  # noqa: F811
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
     from yunshu_engine.kernels import int8_tile
     from yunshu_engine.round_driver.driver import RoundDriver
 

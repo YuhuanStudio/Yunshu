@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
-from yunshu_engine import ple_prepare, ple_ssd
+from yunshu_engine.arch.qwen4 import ple_prepare, ple_ssd
 
 PLE = "language_model.model.layers.1.ple.ple_embedding.ngram_embedding.shards.0.weight"
 TABLE = 5000

@@ -159,7 +159,8 @@ def launcher(port):
     # Instrument only this research server, never production engine files.
     import uvicorn
 
-    from yunshu_engine import dflash_tree, mtp_tree
+    from yunshu_engine import mtp_tree
+    from yunshu_engine.arch.qwen35 import dflash_tree
     from yunshu_engine.vlm_engine import VLMEngine
 
     if os.environ.get("AUDIT_TINY_SMOKE") == "1":

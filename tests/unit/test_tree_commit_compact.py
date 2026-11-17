@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import mlx.core as mx
 
-from yunshu_engine import tree_verify as tv
+from yunshu_engine.arch.qwen35 import tree_verify as tv
 
 
 def _cache(seed, cap=40):

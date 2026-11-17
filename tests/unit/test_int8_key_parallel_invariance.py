@@ -110,7 +110,7 @@ def test_tree_attention_int8_bits_do_not_depend_on_the_cache_capacity(
 ):
     from mlx_vlm.models.cache import KVCache
 
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
     from yunshu_engine.kernels.int8_kv import Int8KVCache
     from yunshu_engine.kernels.ragged_attention import tile_ready
 

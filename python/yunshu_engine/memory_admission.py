@@ -242,7 +242,7 @@ def activation_bytes_per_token(config: dict) -> int:
     return int(tc.get("hidden_size") or 0) * 2 * ACT_EXPANSION
 
 
-def weights_bytes_on_disk(model_path: str | Path) -> int:
+def weights_bytes_on_disk(model_path: str | Path, resident: float = 0.0) -> int:
     """Bytes the weights will occupy: the safetensors files, less a Flash-Next PLE table that is read
     from the files instead of loaded (ple_ssd), and the routed experts streamed from disk (expert_stream)."""
     from .ple_ssd import bytes_read_from_files
@@ -251,9 +251,6 @@ def weights_bytes_on_disk(model_path: str | Path) -> int:
         on_disk = sum(p.stat().st_size for p in Path(model_path).glob("*.safetensors"))
     except OSError:
         return 0
-    from . import settings
-
-    resident = float(settings.get("YUNSHU_ESTREAM_RESIDENT"))
     delta = 0
     if 0.0 < resident < 1.0:
         from .expert_stream import weights_delta
@@ -397,6 +394,13 @@ class Decision:
     limit_bytes: int | None = None  # the free ceiling a refusal was measured against
 
 
+# Flush bytes per prompt token as a multiple of the KV bytes per token. The end-of-prefill flush copies the checkpoint below
+# the final one as well as the final one (the near-final skip is gone): Qwen3.8-27B memory_ladder, peak above the active
+# level, run 20261116-162523 (skip kept) -> 20261116-235803 (skip removed): 32K 13.17 -> 14.70 GiB, 64K 22.91 -> 26.40 GiB;
+# 1.15x fits the first, 1.7x covers the second within the ladder's 5 percent / 0.5 GiB margin at both depths.
+APC_FLUSH_KV_FACTOR = 1.7
+
+
 class MemoryGate:
     def __init__(
         self,
@@ -418,9 +422,16 @@ class MemoryGate:
         self.attn_heads = attn_heads
         self.expand_per_token = expand_per_token
         # bytes per prompt token the prefix cache's end-of-prefill flush copies (the checkpoints' arrays are
-        # materialized while the request's own cache is still alive: measured 1.10-1.15x the KV bytes on the
-        # 27B at 54K / 113K); 0 with no prefix cache
+        # materialized while the request's own cache is still alive: APC_FLUSH_KV_FACTOR x the KV bytes);
+        # 0 with no prefix cache
         self.flush_per_token = 0
+        # layer-major streamed prefill snapshots the caches at every checkpoint inside a step (expert_stream):
+        # per checkpoint a copy of the prefix's cache (``ckpt_per_token`` per token plus the recurrent state
+        # ``ckpt_fixed``), up to ``ckpt_spans`` of them held at once (one step's worth, flushed at the step's end)
+        self.ckpt_per_token = 0
+        self.ckpt_fixed = 0
+        self.ckpt_spans = 0
+        self.ckpt_grid = 2048
         # measured prefill workspace of one full PREFILL_STEP chunk: (fixed, per context token) bytes
         self.workspace = workspace
         self.reserve = reserve_bytes
@@ -471,7 +482,16 @@ class MemoryGate:
             + self.chunk_workspace(chunk, prompt_tokens)
             + self.prompt_inputs(prompt_tokens)
             + self.flush_bytes(prompt_tokens)
+            + self.snapshot_bytes(prompt_tokens)
         )
+
+    def snapshot_bytes(self, prompt_tokens: int) -> int:
+        """Peak the interior checkpoints of a layer-major streamed prefill step hold: every checkpoint a step passes keeps
+        its own copy of the cache (prefix KV and recurrent state) until the step ends. 0 unless streaming."""
+        if not self.ckpt_spans or prompt_tokens <= 0:
+            return 0
+        held = min(self.ckpt_spans, prompt_tokens // max(1, self.ckpt_grid))
+        return held * (prompt_tokens * self.ckpt_per_token + self.ckpt_fixed)
 
     def flush_bytes(self, prompt_tokens: int) -> int:
         """Peak the prefix cache's checkpoint flush adds at the end of this prompt's prefill."""
@@ -641,6 +661,101 @@ def effective_total_bytes(physical: int, ceiling_gb: float | None) -> int:
     return physical
 
 
+def gate_limit(ceiling_gb: float | None, working_set: int | None) -> int | None:
+    """The hard limit the admission gate keeps requests under: the user's ceiling and the Metal recommended working
+    set, whichever is lower (past the working set the OS swaps or Metal fails). None when neither is known. The
+    gate's free-room check and the load-time plan below both read this one function."""
+    limits = []
+    if ceiling_gb:
+        limits.append(int(float(ceiling_gb) * GIB))
+    if working_set:
+        limits.append(int(working_set))
+    return min(limits) if limits else None
+
+
+@dataclass
+class ResidentPlan:
+    """The load-time plan for streaming routed experts: how the budget the gate enforces splits."""
+
+    share: float  # resident share of each layer's routed experts (0.0: everything resident, no streaming)
+    limit: int  # gate_limit (or the machine memory when no limit is known)
+    reserve: int
+    context_bytes: int  # the gate's estimate (with its margin) for one prompt of the planned context
+    working: int
+    weights_resident: int  # weight bytes held at this share
+
+    @property
+    def used(self) -> int:
+        return self.weights_resident + self.context_bytes + self.working + self.reserve
+
+    def describe(self) -> str:
+        g = GIB
+        return (
+            f"limit {self.limit / g:.1f} GiB - reserve {self.reserve / g:.1f} - working set and prefix cache {self.working / g:.1f} "
+            f"- context estimate {self.context_bytes / g:.1f} = {(self.limit - self.reserve - self.working - self.context_bytes) / g:.1f} "
+            f"GiB for weights; resident share {100 * self.share:.0f}% -> weights {self.weights_resident / g:.1f} GiB, "
+            f"total planned {self.used / g:.1f} GiB ({(self.limit - self.used) / g:.1f} GiB headroom)"
+        )
+
+
+def recurrent_state_bytes(config: dict) -> int:
+    """Bytes of recurrent state one cache holds whatever the prompt length, read from the config: the linear-attention
+    (KDA / GDN) layers' head_dim x head_dim state per head in fp32. 0 when the model has no such layers."""
+    tc = config.get("text_config") or config
+    lin = tc.get("linear_attn_config") or {}
+    if not lin:
+        return 0
+    layers = len(lin.get("kda_layers") or []) or sum(1 for t in (tc.get("layer_types") or []) if "linear" in str(t))
+    heads = int(lin.get("num_heads") or 0)
+    hd = int(lin.get("head_dim") or 0)
+    return layers * heads * hd * hd * 4
+
+
+def plan_resident(
+    config: dict,
+    *,
+    weights_bytes: int,
+    experts_bytes: int,
+    total_bytes: int,
+    working_set: int | None,
+    ceiling_gb: float | None,
+    reserve_bytes: int,
+    context_tokens: int,
+    apc_bytes: int = 0,
+    min_resident: float = 0.10,
+    snapshot_ckpts: bool = False,
+) -> ResidentPlan:
+    """Resident share of routed experts so that the weights, one prompt of ``context_tokens`` (the gate's own
+    estimate, margin included), the working set and the OS reserve fit the gate's limit. No streaming (share 0.0)
+    when everything fits resident; never below ``min_resident`` (the admission check then refuses with the numbers).
+    ``apc_bytes`` is the prefix cache's RAM budget (the engine's own automatic choice), counted with the working set.
+    ``experts_bytes`` of 0 (no stackable experts) never streams."""
+    limit = gate_limit(ceiling_gb, working_set)
+    limit = total_bytes if limit is None else min(limit, total_bytes)
+    gate = MemoryGate(
+        kv_per_token=kv_bytes_per_token(config),
+        act_per_token=activation_bytes_per_token(config),
+        attn_heads=int((config.get("text_config") or config).get("num_attention_heads") or 0),
+    )
+    if snapshot_ckpts:  # the generic layer's layer-major prefill: checkpoint snapshots held during a step
+        from .expert_stream import APC_GRID, STEP_TOKENS
+
+        gate.ckpt_per_token = gate.kv_per_token
+        gate.ckpt_fixed = recurrent_state_bytes(config)
+        gate.ckpt_spans = max(0, STEP_TOKENS // APC_GRID - 1)
+    context_bytes = int(gate.estimate(context_tokens, 0) * (1 + ESTIMATE_MARGIN))
+    working = int(MIN_WORKING_GIB * GIB) + max(0, apc_bytes)
+    room = limit - reserve_bytes - working - context_bytes
+    plan = ResidentPlan(0.0, limit, reserve_bytes, context_bytes, working, weights_bytes)
+    if weights_bytes <= room or experts_bytes <= 0:
+        return plan
+    fixed = weights_bytes - experts_bytes
+    share = (room - fixed) / experts_bytes
+    plan.share = min(0.95, max(min_resident, int(share * 100) / 100))
+    plan.weights_resident = fixed + int(plan.share * experts_bytes)
+    return plan
+
+
 def build_gate(
     config: dict,
     *,
@@ -681,15 +796,8 @@ def build_gate(
         it ends in "Insufficient Memory" for every request) and the user's ceiling."""
         import mlx.core as mx
 
-        limits = []
-        if ceiling_gb:
-            limits.append(int(float(ceiling_gb) * GIB))
-        working_set = mx.device_info().get("max_recommended_working_set_size")
-        if working_set:
-            limits.append(int(working_set))
-        if not limits:
-            return None
-        return min(limits) - int(mx.get_active_memory())
+        limit = gate_limit(ceiling_gb, mx.device_info().get("max_recommended_working_set_size"))
+        return None if limit is None else limit - int(mx.get_active_memory())
 
     return MemoryGate(
         kv_per_token=kv,

@@ -31,7 +31,7 @@ def test_cancel_persists_and_runner_bails():
 
 
 def test_gemma4_system_is_turn_boundary():
-    from yunshu_engine.message_adapter import Gemma4MessageAdapter
+    from yunshu_engine.arch.generic.message_adapters import Gemma4MessageAdapter
 
     out = Gemma4MessageAdapter().adapt(
         [

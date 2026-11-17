@@ -4,7 +4,7 @@ gathered kernel keeps requiring N % 8 == 0 whatever the ordinary qmv rule says."
 
 import re
 
-from yunshu_engine.kernels.omlx import moe_verify_gather as gather
+from yunshu_engine.arch.qwen35.kernels.omlx import moe_verify_gather as gather
 from yunshu_engine.kernels.qmv_compat import stock_load_vector
 
 FOUR = "sum += float(x[i]) + float(x[i + 1]) + float(x[i + 2]) + float(x[i + 3]);"

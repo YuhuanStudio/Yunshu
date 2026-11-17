@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 mx = pytest.importorskip("mlx.core")
-from yunshu_engine import ple_scale  # noqa: E402
+from yunshu_engine.arch.qwen4 import ple_scale  # noqa: E402
 
 
 class Table:

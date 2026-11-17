@@ -30,7 +30,7 @@ def test_footprint_probe_is_the_only_slow_probe_removed_from_c():
 
 def test_profile_line_parses_verify_and_draft_ms():
     line = (
-        "2026-11-03 05:42:02,438 INFO yunshu_engine.dflash_fast: "
+        "2026-11-03 05:42:02,438 INFO yunshu_engine.arch.qwen35.dflash_fast: "
         "DFlash round profile: 37 rounds, 15.2 nodes/round, draft 6.10 ms, verify 44.50 ms, "
         "commit+host 1.20 ms"
     )

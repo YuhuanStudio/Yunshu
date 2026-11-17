@@ -16,6 +16,7 @@ from dataclasses import dataclass
 
 from . import REPO_ROOT, executors
 from .executors import Ctx, Fail, Outcome
+from .executors._heartbeat import heartbeat
 from .spec import Cell
 
 GREEN = ("PASS", "N/A", "EXCLUDED")
@@ -75,7 +76,8 @@ def verdict(statuses: list[str], sessions: list[str] = ()) -> str:
 def run_cell(cell: Cell, ctx: Ctx) -> tuple[Outcome, float]:
     t0 = time.monotonic()
     try:
-        out = executors.executor(cell.kind)(cell, ctx) or Outcome()
+        with heartbeat(ctx, cell.id):
+            out = executors.executor(cell.kind)(cell, ctx) or Outcome()
     except Fail as exc:
         out = Outcome("FAIL", [str(exc)])
     except (

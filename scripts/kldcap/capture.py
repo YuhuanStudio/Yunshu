@@ -131,7 +131,7 @@ def detect_arch(model_dir: str, decode: bool = False) -> str:
     sampler, so it serves every other mlx-lm / mlx-vlm model as ``generic``."""
     config = json.loads((Path(model_dir) / "config.json").read_text())
     kind = config.get("model_type") or config.get("text_config", {}).get("model_type")
-    from yunshu_engine.qwen4_family import is_qwen4_type
+    from yunshu_engine.arch.qwen4.family import is_qwen4_type
 
     if is_qwen4_type(kind):
         return "qwen4"
@@ -179,7 +179,7 @@ def install(arm: str, arch: str = "qwen4") -> None:
         install_decode(arm, outdir / "_current.json", outdir, ref_calls)
         return
     if arch == "qwen4":
-        from yunshu_engine.qwen4_family import qwen4_first_module
+        from yunshu_engine.arch.qwen4.family import qwen4_first_module
 
         l4 = qwen4_first_module("language")
         if l4 is None:
@@ -538,8 +538,8 @@ def install_driver(state, record, write_window, reset, expect_file) -> None:
     A segment that does not continue the recorded prompt (an APC-restored prefix, a second request)
     marks the window bad: nothing is written, so the run fails closed."""
     try:
+        from yunshu_engine.arch.qwen35 import forward as fwd
         from yunshu_engine.round_driver import driver as rd
-        from yunshu_engine.round_driver import forward as fwd
     except ImportError:
         return  # a tree without the round driver: the upstream hooks above are the whole path
 
@@ -574,7 +574,7 @@ def install_driver(state, record, write_window, reset, expect_file) -> None:
     )
     # Flash-Next (Qwen4 family) prefills through flashnext.prefill, not lane_forward: without this hook
     # no window is ever recorded ("the capture hook wrote no window").
-    from yunshu_engine.round_driver import flashnext as fn
+    from yunshu_engine.arch.qwen4 import flashnext as fn
 
     fn.prefill = hooked(fn.prefill, lambda lm: lambda h: flashnext_head(fn, lm, h))
     prefill_step = rd.RoundDriver._prefill_step

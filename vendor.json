@@ -2,7 +2,7 @@
   "_doc": "Everything Yunshu took from another project. kind: vendored = copied file; derived = rewritten from specific upstream files; inspired = same algorithm, independent code; patches = we monkeypatch an upstream symbol (source_sha256 pins the code we depend on). scripts/vendor/check_upstream.py reports upstream changes since 'commit'. 'local_changes' lists deliberate edits to keep on a sync. watch = every reference clone we follow for ideas or fixes (commit = reviewed up to). watch_excluded = every other clone with the reason it is not followed; scripts/vendor/check_upstream.py fails when a clone is in neither list. packages = extra pins on top of everything declared in pyproject.toml, which is read automatically. reviewed_commit/reviewed_date/review_reason record a deliberate retention after upstream review without rewriting the copied commit provenance. prior_art = discovery-only candidates with separate licenses/revisions/owners and pending actions; these are NOT adopted code, qualified loaders or parity passes.",
   "vendored": [
     {
-      "path": "python/yunshu_engine/kernels/omlx/qwen35_verify_qmm.py",
+      "path": "python/yunshu_engine/arch/qwen35/kernels/omlx/qwen35_verify_qmm.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
       "upstream_path": "omlx/patches/qwen35_verify_qmm.py",
@@ -18,7 +18,7 @@
       "review_reason": "Retain the independently qualified local serving routes. 0eb8df1f adds verify-route introspection and changes sigmoid rounding; local GDN admission already probes its arithmetic. c82ab6dd/3f585300 widen Qwen4/MoE batching, not the 27B default. Cache/memory changes use upstream scheduler/SSD contracts. No unmeasured shape or numerical admission is broadened."
     },
     {
-      "path": "python/yunshu_engine/kernels/omlx/qwen35_gdn_prework.py",
+      "path": "python/yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_prework.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
       "upstream_path": "omlx/patches/qwen35_gdn_prework.py",
@@ -34,7 +34,7 @@
       "review_reason": "sync016 source diff review: KEEP: upstream removes oMLX debug environment switches and fixes fused plans on; Yunshu uses its own registered settings and qualified dispatch, no kernel arithmetic change."
     },
     {
-      "path": "python/yunshu_engine/kernels/omlx/qwen35_gdn_verify_fused.py",
+      "path": "python/yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_verify_fused.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
       "upstream_path": "omlx/patches/qwen35_gdn_verify_fused.py",
@@ -50,7 +50,7 @@
       "review_reason": "Retain the independently qualified local serving routes. 0eb8df1f adds verify-route introspection and changes sigmoid rounding; local GDN admission already probes its arithmetic. c82ab6dd/3f585300 widen Qwen4/MoE batching, not the 27B default. Cache/memory changes use upstream scheduler/SSD contracts. No unmeasured shape or numerical admission is broadened."
     },
     {
-      "path": "python/yunshu_engine/kernels/omlx/qwen35_verify_sdpa_split.py",
+      "path": "python/yunshu_engine/arch/qwen35/kernels/omlx/qwen35_verify_sdpa_split.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
       "upstream_path": "omlx/patches/qwen35_verify_sdpa_split.py",
@@ -65,7 +65,7 @@
       "review_reason": "KEEP. Upstream changed after the copied commit: 277aad04 makes row_exact_causal_sdpa public with an array keep-mask (MiniMax), and a68b6d1a / 6f243abb size the M1 key splits by real GPU core count. Neither is adopted: Yunshu serves the Qwen3.5 family on M5/NAX, has no M1 route and no MiniMax path, and the local copy is unchanged."
     },
     {
-      "path": "python/yunshu_engine/kernels/omlx/qwen35_packed_linear.py",
+      "path": "python/yunshu_engine/arch/qwen35/kernels/omlx/qwen35_packed_linear.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
       "upstream_path": "omlx/patches/qwen35_packed_linear.py",
@@ -78,7 +78,7 @@
       "kind": "vendored"
     },
     {
-      "path": "python/yunshu_engine/kernels/omlx/qwen35_verify_linear.py",
+      "path": "python/yunshu_engine/arch/qwen35/kernels/omlx/qwen35_verify_linear.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
       "upstream_path": "omlx/patches/mlx_vlm_mtp/qwen35_verify_linear.py",
@@ -90,7 +90,7 @@
       "kind": "vendored"
     },
     {
-      "path": "python/yunshu_engine/kernels/omlx/row_exact_qmv.py",
+      "path": "python/yunshu_engine/arch/qwen35/kernels/omlx/row_exact_qmv.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
       "upstream_path": "omlx/patches/row_exact_qmv.py",
@@ -107,7 +107,7 @@
       "review_reason": "sync016 source diff review: KEEP; BACKLOG wide: padding partial row tiles shares >=128MiB 8-bit projections. Main checkpoint is mixed oQ4e, and no same-checkpoint long A/B establishes a win here; do not port an unmeasured geometry."
     },
     {
-      "path": "python/yunshu_engine/kernels/omlx/module_cache.py",
+      "path": "python/yunshu_engine/arch/qwen35/kernels/omlx/module_cache.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
       "upstream_path": "omlx/patches/module_cache.py",
@@ -118,7 +118,7 @@
       "kind": "vendored"
     },
     {
-      "path": "python/yunshu_engine/kernels/omlx/moe_verify_gather.py",
+      "path": "python/yunshu_engine/arch/qwen35/kernels/omlx/moe_verify_gather.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
       "upstream_path": "omlx/patches/moe_verify_gather.py",
@@ -279,7 +279,7 @@
       "local_changes": []
     },
     {
-      "path": "python/yunshu_engine/kernels/tf_flash_next/base.py",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/tf_flash_next/base.py",
       "repo": "https://github.com/ashhart/TensorFold",
       "clone": "reference/TensorFold",
       "upstream_path": "src/tensorfold/kernels/qwen/flash_next/v1/base.py",
@@ -294,7 +294,7 @@
       "review_reason": "sync016 source diff review: KEEP: TensorFold 1.0 removes the Python engine/files in favor of Zig. Yunshu needs the retained Apache-2.0 MLX kernels; deletion is not a compatible replacement. BACKLOG flashnext: port explicit Metal-device detection for VM/CPU-default safety; current helper still concatenates architecture digits, so this is not fixed by a dependency bump. No physical-M5 fast path is changed in this sync."
     },
     {
-      "path": "python/yunshu_engine/kernels/tf_flash_next/hc.py",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/tf_flash_next/hc.py",
       "repo": "https://github.com/ashhart/TensorFold",
       "clone": "reference/TensorFold",
       "upstream_path": "src/tensorfold/kernels/qwen/flash_next/v1/hc.py",
@@ -309,7 +309,7 @@
       "review_reason": "sync016 source diff review: KEEP: TensorFold 1.0 removes the Python engine/files in favor of Zig. Yunshu needs the retained Apache-2.0 MLX kernels; deletion is not a compatible replacement. BACKLOG flashnext: port explicit Metal-device detection for VM/CPU-default safety; current helper still concatenates architecture digits, so this is not fixed by a dependency bump. No physical-M5 fast path is changed in this sync."
     },
     {
-      "path": "python/yunshu_engine/kernels/tf_flash_next/threads.py",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/tf_flash_next/threads.py",
       "repo": "https://github.com/ashhart/TensorFold",
       "clone": "reference/TensorFold",
       "upstream_path": "src/tensorfold/kernels/threads.py",
@@ -324,7 +324,7 @@
       "review_reason": "sync016 source diff review: KEEP: TensorFold 1.0 removes the Python engine/files in favor of Zig. Yunshu needs the retained Apache-2.0 MLX kernels; deletion is not a compatible replacement. BACKLOG flashnext: port explicit Metal-device detection for VM/CPU-default safety; current helper still concatenates architecture digits, so this is not fixed by a dependency bump. No physical-M5 fast path is changed in this sync."
     },
     {
-      "path": "python/yunshu_engine/kernels/tf_flash_next/inputs.py",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/tf_flash_next/inputs.py",
       "repo": "https://github.com/ashhart/TensorFold",
       "clone": "reference/TensorFold",
       "upstream_path": "src/tensorfold/kernels/inputs.py",
@@ -339,7 +339,7 @@
       "review_reason": "sync016 source diff review: KEEP: TensorFold 1.0 removes the Python engine/files in favor of Zig. Yunshu needs the retained Apache-2.0 MLX kernels; deletion is not a compatible replacement. BACKLOG flashnext: port explicit Metal-device detection for VM/CPU-default safety; current helper still concatenates architecture digits, so this is not fixed by a dependency bump. No physical-M5 fast path is changed in this sync."
     },
     {
-      "path": "python/yunshu_engine/kernels/tf_flash_next/experts.py",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py",
       "repo": "https://github.com/ashhart/TensorFold",
       "clone": "reference/TensorFold",
       "upstream_path": "src/tensorfold/kernels/qwen/flash_next/v1/experts.py",
@@ -354,7 +354,7 @@
       "review_reason": "sync016 source diff review: KEEP: TensorFold 1.0 removes the Python engine/files in favor of Zig. Yunshu needs the retained Apache-2.0 MLX kernels; deletion is not a compatible replacement. BACKLOG flashnext: port explicit Metal-device detection for VM/CPU-default safety; current helper still concatenates architecture digits, so this is not fixed by a dependency bump. No physical-M5 fast path is changed in this sync."
     },
     {
-      "path": "python/yunshu_engine/kernels/omlx_q4/module_cache.py",
+      "path": "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/module_cache.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
       "upstream_path": "omlx/patches/module_cache.py",
@@ -366,7 +366,7 @@
       "kind": "vendored"
     },
     {
-      "path": "python/yunshu_engine/kernels/omlx_q4/moe_verify_gather.py",
+      "path": "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/moe_verify_gather.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
       "upstream_path": "omlx/patches/moe_verify_gather.py",
@@ -378,7 +378,7 @@
       "kind": "vendored"
     },
     {
-      "path": "python/yunshu_engine/kernels/omlx_q4/qwen35_gdn_prework.py",
+      "path": "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_gdn_prework.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
       "upstream_path": "omlx/patches/qwen35_gdn_prework.py",
@@ -390,7 +390,7 @@
       "kind": "vendored"
     },
     {
-      "path": "python/yunshu_engine/kernels/omlx_q4/qwen35_gdn_verify_fused.py",
+      "path": "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_gdn_verify_fused.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
       "upstream_path": "omlx/patches/qwen35_gdn_verify_fused.py",
@@ -402,7 +402,7 @@
       "kind": "vendored"
     },
     {
-      "path": "python/yunshu_engine/kernels/omlx_q4/qwen35_verify_qmm.py",
+      "path": "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_verify_qmm.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
       "upstream_path": "omlx/patches/qwen35_verify_qmm.py",
@@ -415,7 +415,7 @@
       "kind": "vendored"
     },
     {
-      "path": "python/yunshu_engine/kernels/omlx_q4/row_exact_qmv.py",
+      "path": "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/row_exact_qmv.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
       "upstream_path": "omlx/patches/row_exact_qmv.py",
@@ -430,7 +430,7 @@
   "derived": [
     {
       "kind": "derived",
-      "path": "python/yunshu_engine/dflash_fast.py",
+      "path": "python/yunshu_engine/arch/qwen35/dflash_fast.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
       "upstream_paths": [
@@ -554,7 +554,7 @@
     },
     {
       "kind": "derived",
-      "path": "python/yunshu_engine/dflash_context.py",
+      "path": "python/yunshu_engine/arch/qwen35/dflash_context.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "upstream_paths": [
@@ -571,7 +571,7 @@
     },
     {
       "kind": "derived",
-      "path": "python/yunshu_engine/mtp_lane.py",
+      "path": "python/yunshu_engine/arch/qwen35/mtp_lane.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "upstream_paths": [
@@ -610,7 +610,7 @@
     },
     {
       "kind": "derived",
-      "path": "python/yunshu_engine/round_driver/mtp.py",
+      "path": "python/yunshu_engine/arch/qwen35/mtp.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "upstream_paths": [
@@ -945,7 +945,7 @@
     },
     {
       "kind": "derived",
-      "path": "python/yunshu_engine/qwen4_norms.py",
+      "path": "python/yunshu_engine/arch/qwen4/norms.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
       "upstream_paths": [
@@ -959,7 +959,7 @@
     },
     {
       "kind": "derived",
-      "path": "python/yunshu_engine/kernels/qsa_sparse_prefill.py",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/qsa_sparse_prefill.py",
       "repo": "https://github.com/ashhart/TensorFold",
       "clone": "reference/TensorFold",
       "upstream_paths": [
@@ -975,7 +975,7 @@
     },
     {
       "kind": "derived",
-      "path": "python/yunshu_engine/kernels/qwen4_qsa/source.py",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/qwen4_qsa/source.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "commit": "v0.7.8",
@@ -989,7 +989,7 @@
     },
     {
       "kind": "derived",
-      "path": "python/yunshu_engine/dflash_ring.py",
+      "path": "python/yunshu_engine/arch/qwen35/dflash_ring.py",
       "repo": "https://github.com/ashhart/TensorFold",
       "clone": "/Volumes/P5Plus/yunshu-build/competitors/compsync/TensorFold-src-1.2.0/TensorFold-1.2.0",
       "upstream_paths": [
@@ -1051,7 +1051,7 @@
     },
     {
       "kind": "inspired",
-      "path": "python/yunshu_engine/dflash_plan.py",
+      "path": "python/yunshu_engine/arch/qwen35/dflash_plan.py",
       "repo": "https://github.com/ashhart/TensorFold",
       "clone": "reference/TensorFold",
       "upstream_paths": [
@@ -1103,7 +1103,7 @@
     },
     {
       "kind": "inspired",
-      "path": "python/yunshu_engine/dflash_tree.py",
+      "path": "python/yunshu_engine/arch/qwen35/dflash_tree.py",
       "repo": "https://github.com/ashhart/TensorFold",
       "clone": "reference/TensorFold",
       "upstream_paths": [
@@ -1124,7 +1124,7 @@
     },
     {
       "kind": "inspired",
-      "path": "python/yunshu_engine/tree_verify.py",
+      "path": "python/yunshu_engine/arch/qwen35/tree_verify.py",
       "repo": "https://github.com/ashhart/TensorFold",
       "clone": "reference/TensorFold",
       "upstream_paths": [
@@ -1155,7 +1155,7 @@
     },
     {
       "kind": "inspired",
-      "path": "python/yunshu_engine/round_driver/forward.py",
+      "path": "python/yunshu_engine/arch/qwen35/forward.py",
       "repo": "https://github.com/ashhart/TensorFold",
       "clone": "reference/TensorFold",
       "upstream_paths": [
@@ -1622,7 +1622,7 @@
       ]
     },
     {
-      "path": "python/yunshu_engine/qwen4_mtp.py",
+      "path": "python/yunshu_engine/arch/qwen4/mtp.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "commit": "92b31ad308b651a7c1e22d0c58bcdc35c3807750",
@@ -1761,7 +1761,7 @@
     },
     {
       "kind": "inspired",
-      "path": "python/yunshu_engine/round_driver/flashnext.py",
+      "path": "python/yunshu_engine/arch/qwen4/flashnext.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "upstream_paths": [
@@ -1778,7 +1778,7 @@
     },
     {
       "kind": "inspired",
-      "path": "python/yunshu_engine/round_driver/flashnext_dflash.py",
+      "path": "python/yunshu_engine/arch/qwen4/flashnext_dflash.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "upstream_paths": [
@@ -1837,7 +1837,7 @@
     },
     {
       "kind": "inspired",
-      "path": "python/yunshu_engine/dflash_copy.py",
+      "path": "python/yunshu_engine/arch/qwen35/dflash_copy.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "upstream_paths": [
@@ -2077,7 +2077,7 @@
     },
     {
       "kind": "patches",
-      "path": "python/yunshu_engine/dflash_context.py",
+      "path": "python/yunshu_engine/arch/qwen35/dflash_context.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "package": "mlx-vlm",
@@ -2092,7 +2092,7 @@
     },
     {
       "kind": "patches",
-      "path": "python/yunshu_engine/dflash_context.py",
+      "path": "python/yunshu_engine/arch/qwen35/dflash_context.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "package": "mlx-vlm",
@@ -2107,7 +2107,7 @@
     },
     {
       "kind": "patches",
-      "path": "python/yunshu_engine/dflash_context.py",
+      "path": "python/yunshu_engine/arch/qwen35/dflash_context.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "package": "mlx-vlm",
@@ -2426,7 +2426,7 @@
     },
     {
       "kind": "patches",
-      "path": "python/yunshu_engine/dflash_draft.py",
+      "path": "python/yunshu_engine/arch/qwen35/dflash_draft.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "package": "mlx-vlm",
@@ -2442,7 +2442,7 @@
     },
     {
       "kind": "patches",
-      "path": "python/yunshu_engine/dflash_draft.py",
+      "path": "python/yunshu_engine/arch/qwen35/dflash_draft.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "package": "mlx-vlm",
@@ -2533,7 +2533,7 @@
     },
     {
       "kind": "patches",
-      "path": "python/yunshu_engine/dflash_conv.py",
+      "path": "python/yunshu_engine/arch/qwen35/dflash_conv.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "package": "mlx-vlm",
@@ -2549,7 +2549,7 @@
     },
     {
       "kind": "patches",
-      "path": "python/yunshu_engine/dflash_conv.py",
+      "path": "python/yunshu_engine/arch/qwen35/dflash_conv.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "package": "mlx-vlm",
@@ -2625,7 +2625,7 @@
     },
     {
       "kind": "patches",
-      "path": "python/yunshu_engine/ple_parallel.py",
+      "path": "python/yunshu_engine/arch/qwen4/ple_parallel.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "package": "mlx-vlm",
@@ -2640,7 +2640,7 @@
     },
     {
       "kind": "patches",
-      "path": "python/yunshu_engine/ple_scale.py",
+      "path": "python/yunshu_engine/arch/qwen4/ple_scale.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "package": "mlx-vlm",
@@ -2865,7 +2865,7 @@
     },
     {
       "kind": "patches",
-      "path": "python/yunshu_engine/qwen4_dflash.py",
+      "path": "python/yunshu_engine/arch/qwen4/dflash.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "package": "mlx-vlm",
@@ -2880,7 +2880,7 @@
     },
     {
       "kind": "patches",
-      "path": "python/yunshu_engine/kernels/tf_hc_forward.py",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/tf_hc_forward.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "package": "mlx-vlm",
@@ -2910,7 +2910,7 @@
     },
     {
       "kind": "patches",
-      "path": "python/yunshu_engine/kernels/qsa_fused_select.py",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/qsa_fused_select.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "package": "mlx-vlm",
@@ -2925,7 +2925,7 @@
     },
     {
       "kind": "patches",
-      "path": "python/yunshu_engine/kernels/qsa_decode_strided.py",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/qsa_decode_strided.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "package": "mlx-vlm",
@@ -2940,7 +2940,7 @@
     },
     {
       "kind": "patches",
-      "path": "python/yunshu_engine/kernels/qwen4_attn_prologue.py",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "package": "mlx-vlm",
@@ -2955,7 +2955,7 @@
     },
     {
       "kind": "patches",
-      "path": "python/yunshu_engine/kernels/qwen4_attn_epilogue.py",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/qwen4_attn_epilogue.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "package": "mlx-vlm",
@@ -2970,7 +2970,7 @@
     },
     {
       "kind": "patches",
-      "path": "python/yunshu_engine/kernels/qwen4_attn_epilogue.py",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/qwen4_attn_epilogue.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "package": "mlx-vlm",

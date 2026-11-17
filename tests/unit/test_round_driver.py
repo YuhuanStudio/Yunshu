@@ -329,7 +329,7 @@ def test_prefill_chunk_sets_the_span_a_decoding_row_waits_behind(tiny, monkeypat
 
     lm, _ = tiny
     steps: list[list[int]] = []
-    from yunshu_engine.round_driver import forward as fwd
+    from yunshu_engine.arch.qwen35 import forward as fwd
 
     real_forward = fwd.lane_forward
 
@@ -366,7 +366,7 @@ def test_each_prefill_segment_runs_the_lane_forward(tiny, monkeypatch):
 
     lm, _ = tiny
     lengths: list[int] = []
-    from yunshu_engine.round_driver import forward as fwd
+    from yunshu_engine.arch.qwen35 import forward as fwd
 
     real = fwd.lane_forward
 
@@ -579,7 +579,7 @@ def test_short_prompts_do_not_wait_out_a_long_prefill(tiny, monkeypatch):
 
 
 def test_single_segment_projection_is_not_copied():
-    from yunshu_engine.round_driver import forward as fw
+    from yunshu_engine.arch.qwen35 import forward as fw
 
     mx = pytest.importorskip("mlx.core")
     out = mx.ones((1, 4, 3))
@@ -864,8 +864,8 @@ def test_media_prompt_embeds_and_positions_match_the_token_path(tiny):
     features are scattered in) prefills and generates exactly what the same prompt does as tokens
     when the embeddings are the token embeddings and the positions the plain sequence; positions
     with a gap (an image grid's jump) are consumed: the hidden states differ."""
+    from yunshu_engine.arch.qwen35.forward import Segment, lane_forward
     from yunshu_engine.round_driver import driver as drv
-    from yunshu_engine.round_driver.forward import Segment, lane_forward
 
     lm, drafter = tiny
     prompt = PROMPTS[1]
@@ -1016,7 +1016,7 @@ def test_prompt_tail_runs_apart_even_without_a_checkpoint(tiny, monkeypatch):
 
     lm, _ = tiny
     lengths: list[int] = []
-    from yunshu_engine.round_driver import forward as fwd
+    from yunshu_engine.arch.qwen35 import forward as fwd
 
     real = fwd.lane_forward
 
@@ -1037,8 +1037,8 @@ def test_short_tail_attends_through_the_dense_lane_kernel(tiny, monkeypatch):
     """A 1..8-row tail forward turns main's dense lane on for its duration (single-row KVCache
     attention of <= 8 query rows on the ragged token-tile kernel) and restores the previous state;
     9 rows and more keep the prefill attention untouched."""
+    from yunshu_engine.arch.qwen35.forward import Segment, lane_forward
     from yunshu_engine.kernels import ragged_kv
-    from yunshu_engine.round_driver.forward import Segment, lane_forward
 
     lm, _ = tiny
     cache = lm.make_cache()
@@ -1116,8 +1116,8 @@ def test_presence_penalty_keeps_the_mtp_row_drafting_and_equal_plain_decode(samp
 
 
 def test_packed_prompt_logprobs(tiny):
+    from yunshu_engine.arch.qwen35.forward import Segment, lane_forward, logits
     from yunshu_engine.round_driver.driver import Request, RoundDriver
-    from yunshu_engine.round_driver.forward import Segment, lane_forward, logits
 
     lm, _ = tiny
     ids = PROMPTS[0]

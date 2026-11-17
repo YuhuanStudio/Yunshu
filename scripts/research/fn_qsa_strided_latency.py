@@ -12,8 +12,8 @@ import time
 import mlx.core as mx
 import numpy as np
 
-from yunshu_engine.kernels import qsa_decode_strided as qds
-from yunshu_engine.qwen4_family import qwen4_first_module
+from yunshu_engine.arch.qwen4.kernels import qsa_decode_strided as qds
+from yunshu_engine.arch.qwen4.family import qwen4_first_module
 
 H, KV, D, TOPK, BLOCK = 24, 2, 256, 512, 4
 

@@ -11,7 +11,8 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
-from yunshu_engine.round_driver import flashnext, forward  # noqa: E402
+from yunshu_engine.arch.qwen4 import flashnext  # noqa: E402
+from yunshu_engine.arch.qwen35 import forward  # noqa: E402
 from yunshu_engine.round_driver.layer import (
     REGISTRY,
     FlashNextLayer,

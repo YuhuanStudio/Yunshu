@@ -61,13 +61,13 @@ def test_plan_tree_masks_follow_each_nodes_path():
 
 def test_response_format_rows_draft_and_tool_rows_stay_plain():
     from yunshu_engine import tool_call_grammar as tcg
+    from yunshu_engine.arch.qwen35.dflash import _plain_guided
     from yunshu_engine.constrained_spec import (
         CombinedGuide,
         ConstraintGuide,
         masks_every_row,
     )
     from yunshu_engine.reasoning_gate import ThinkGatedGuide
-    from yunshu_engine.round_driver.dflash import _plain_guided
 
     text = _make(ConstraintGuide)
     in_call = type("InCall", (tcg.ToolCallGuide,), {"constrained": True})

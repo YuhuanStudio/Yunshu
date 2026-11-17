@@ -123,11 +123,17 @@ class Server:
         tree: Path | None = None,
         proc_env: dict[str, str] | None = None,
         python: str | None = None,
+        models_dir: Path | None = None,
+        home: str | None = None,
     ):
-        """``argv`` replaces the serve command (a stand-in server in tests); it receives the port as its last argument.
+        """``home`` is a HOME the caller owns and keeps across servers (a restart cell: the second server starts on the first one's HOME,
+        APC disk directory included); without it the server makes a throwaway HOME and removes it on stop.
+        ``models_dir`` serves in multi-model mode (``--models-dir``; ``model_dir`` then only sizes the readiness budget).
+        ``argv`` replaces the serve command (a stand-in server in tests); it receives the port as its last argument.
         ``tree`` is the checkout the server imports (an A/B arm); the default is the tree this runner runs from.
         ``python`` is the interpreter that serves (an arm with its own virtual environment); default: this runner's."""
         self._python = python
+        self._models_dir = models_dir
         self.model_dir, self.log = model_dir, log
         self.model_id = ""
         self._lost: set[int] = (
@@ -138,7 +144,8 @@ class Server:
         # server process environment, not to ``--set``
         self._env = {k: v for k, v in env.items() if k.startswith("YUNSHU_")}
         proc_env = {**{k: str(v) for k, v in env.items() if not k.startswith("YUNSHU_")}, **(proc_env or {})}
-        self._home = tempfile.mkdtemp(prefix="verify-server-")
+        self._own_home = home is None
+        self._home = home if home is not None else tempfile.mkdtemp(prefix="verify-server-")
         self._proc_env = {
             k: v
             for k, v in os.environ.items()
@@ -162,8 +169,7 @@ class Server:
             "-m",
             "yunshu_cli",
             "serve",
-            "-m",
-            str(self.model_dir),
+            *(["--models-dir", str(self._models_dir)] if self._models_dir else ["-m", str(self.model_dir)]),
             "--host",
             "127.0.0.1",
             "--port",
@@ -241,10 +247,20 @@ class Server:
     def client(self) -> httpx.Client:
         return httpx.Client(base_url=self.url, timeout=300, trust_env=False)
 
-    def stop(self) -> None:
+    def stop(self, graceful: bool = False, timeout: float = 120.0) -> int | None:
+        """Kill the server's process group; returns its exit code. ``graceful``: SIGTERM first and wait up to ``timeout`` s for the
+        server's own shutdown (resident prefix-cache checkpoints persist at shutdown), SIGKILL only if it does not exit."""
         if self.proc.poll() is None:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(self.proc.pid, signal.SIGKILL)
-            with contextlib.suppress(Exception):
-                self.proc.wait(timeout=30)
-        shutil.rmtree(self._home, ignore_errors=True)
+            if graceful:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(self.proc.pid, signal.SIGTERM)
+                with contextlib.suppress(Exception):
+                    self.proc.wait(timeout=timeout)
+            if self.proc.poll() is None:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(self.proc.pid, signal.SIGKILL)
+                with contextlib.suppress(Exception):
+                    self.proc.wait(timeout=30)
+        if self._own_home:
+            shutil.rmtree(self._home, ignore_errors=True)
+        return self.proc.returncode

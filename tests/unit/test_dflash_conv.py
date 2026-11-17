@@ -4,7 +4,7 @@ import mlx.core as mx
 import mlx.nn as nn
 from mlx_vlm.speculative.drafters.dflash2 import dflash2 as upstream
 
-from yunshu_engine.dflash_conv import grouped_conv, install
+from yunshu_engine.arch.qwen35.dflash_conv import grouped_conv, install
 
 
 def test_strided_convolution_preserves_upstream_rounding():

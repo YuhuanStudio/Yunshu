@@ -183,7 +183,7 @@ def test_mtp_drafting_checkpoint_passes_with_the_head_layers(tmp_path):
 
     from mlx_vlm.models.cache import ArraysCache, KVCache
 
-    from yunshu_engine.mlxvlm_mtp import mtp_head_layers
+    from yunshu_engine.arch.qwen35.mlxvlm_mtp import mtp_head_layers
 
     toks = tuple(range(32))
     template = [ArraysCache(2), KVCache()]

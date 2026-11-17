@@ -238,9 +238,490 @@ def test_slim_keeps_every_expert_in_the_pack_only(tmp_path):
     assert before > full
 
 
-def test_estream_setting_is_off_by_default_and_changes_nothing_when_off():
-    """YUNSHU_ESTREAM_RESIDENT unset: no streaming and admission adds nothing to the weight bytes."""
+def test_estream_setting_is_automatic_by_default_and_changes_nothing_when_off():
+    """YUNSHU_ESTREAM_RESIDENT unset is automatic (-1): it streams only when the weights do not fit; off adds nothing."""
     from yunshu_engine import settings
 
-    assert float(settings.get("YUNSHU_ESTREAM_RESIDENT")) == 0.0
+    assert float(settings.get("YUNSHU_ESTREAM_RESIDENT")) == -1.0
     assert es.weights_delta("/nonexistent", 0.0) == 0 and es.weights_delta("/nonexistent", 1.0) == 0
+
+
+GLM_LIKE = {  # GLM-5.3-Flash geometry (config.json): 45 layers, 64 heads, 4096 hidden, small MLA KV
+    "text_config": {"num_hidden_layers": 45, "num_attention_heads": 64, "hidden_size": 4096, "num_key_value_heads": 1,
+                    "head_dim": 192, "full_attention_interval": 4}
+}
+
+
+def test_auto_share_fits_the_admission_gates_limit_at_a_108_gib_working_set():
+    """The plan reads the gate's limit and estimate: weights + the planned context + working set + reserve stay
+    under the 108 GiB working set (not the 128 GiB the machine has). The first planner used the machine memory and
+    the KV alone, kept 83 percent resident and swapped 93 GB."""
+    from yunshu_engine import memory_admission as ma
+
+    gib = ma.GIB
+    plan = ma.plan_resident(
+        GLM_LIKE, weights_bytes=int(102.7 * gib), experts_bytes=int(87.7 * gib), total_bytes=128 * gib,
+        working_set=108 * gib, ceiling_gb=None, reserve_bytes=int(6.4 * gib), context_tokens=131072,
+        apc_bytes=5 * gib,
+    )
+    assert plan.limit == 108 * gib == ma.gate_limit(None, 108 * gib)
+    assert 0.1 <= plan.share < 0.83
+    assert plan.used <= plan.limit and plan.limit - plan.used < 2 * gib  # fits, and keeps no more than it must
+    assert "headroom" in plan.describe()
+    # a short context fits fully resident: no streaming
+    short = ma.plan_resident(
+        GLM_LIKE, weights_bytes=int(60 * gib), experts_bytes=int(50 * gib), total_bytes=128 * gib,
+        working_set=108 * gib, ceiling_gb=None, reserve_bytes=int(6.4 * gib), context_tokens=32768,
+    )
+    assert short.share == 0.0
+    # the user's ceiling lowers the limit the same way it lowers the gate's
+    capped = ma.plan_resident(
+        GLM_LIKE, weights_bytes=int(102.7 * gib), experts_bytes=int(87.7 * gib), total_bytes=128 * gib,
+        working_set=108 * gib, ceiling_gb=96, reserve_bytes=int(6.4 * gib), context_tokens=131072,
+    )
+    assert capped.limit == 96 * gib and capped.share < plan.share
+    # nothing to stream: the plan never streams
+    assert ma.plan_resident(GLM_LIKE, weights_bytes=200 * gib, experts_bytes=0, total_bytes=128 * gib,
+                            working_set=108 * gib, ceiling_gb=None, reserve_bytes=0, context_tokens=8192).share == 0.0
+
+
+def test_experts_total_counts_the_stacked_experts(tmp_path):
+    _build(tmp_path)
+    f = es.ExpertFiles(tmp_path)
+    want = E * f.expert_bytes(0)
+    f.close()
+    assert es.experts_total(tmp_path) == want and es.experts_total(tmp_path / "missing") == 0
+
+
+def test_pack_is_a_sibling_directory_found_automatically(tmp_path):
+    model = tmp_path / "model"
+    model.mkdir()
+    _build(model)
+    es.pack(model)
+    assert es.pack_dir(model) == tmp_path / "model.estream-pack"
+    assert not (model / es.PACK_DIR).exists()  # the checkpoint's own folder is untouched
+    files = es.ExpertFiles(model)
+    assert 0 in files.packed
+    files.close()
+
+
+def test_recorder_sees_the_host_picks_of_every_call(tmp_path):
+    """The optional ``recorder`` of an arena gets each layer call's expert ids: what the offline replay is fed."""
+    streamed = _build_streamed(tmp_path)
+    _build(tmp_path)
+    arena = es.attach(Model(streamed), tmp_path, 8)[0]
+    seen = []
+    arena.recorder = lambda layer, host: seen.append((layer, host.shape))
+    sw = es.StreamedSwitch(streamed, arena)
+    x = mx.random.normal((1, 1, D)).astype(mx.bfloat16)
+    sw(x, _routes(1, 3)[None])
+    assert seen == [(0, (1, K))]
+
+
+def _cached_bytes(path):
+    """Bytes of ``path`` resident in the page cache (mincore over a read-only mapping)."""
+    import ctypes
+    import mmap
+    import os
+
+    libc = ctypes.CDLL("libc.dylib", use_errno=True)
+    libc.mincore.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
+    size = os.path.getsize(path)
+    with open(path, "rb") as fh, mmap.mmap(fh.fileno(), size, prot=mmap.PROT_READ) as m:
+        arr = np.frombuffer(m, dtype=np.uint8)
+        page = 16384
+        vec = (ctypes.c_char * (-(-size // page)))()
+        assert (
+            libc.mincore(ctypes.c_void_p(arr.ctypes.data), ctypes.c_size_t(size), vec)
+            == 0
+        )
+        n = sum(b & 1 for b in vec.raw)
+        del arr
+    return n * page
+
+
+def _uncached_copy(path):
+    """Rewrite ``path`` through an F_NOCACHE descriptor: the file starts with no pages in the cache."""
+    import fcntl
+    import os
+
+    data = open(path, "rb").read()
+    fd = os.open(path, os.O_WRONLY | os.O_TRUNC)
+    fcntl.fcntl(fd, es.F_NOCACHE, 1)
+    os.write(fd, data)
+    os.close(fd)
+
+
+def test_expert_reads_do_not_fill_the_page_cache(tmp_path):
+    """macOS honours F_NOCACHE only for reads at 4 KiB-aligned offsets; safetensors data starts at 8 + header bytes,
+    so a streamed GLM left about half of every expert read in the page cache. Expert reads are widened to aligned spans."""
+    mx.random.seed(7)
+    sw = SwitchGLU(2048, 2048, E)  # 2 MiB weight slices: smaller unaligned F_NOCACHE reads (512 KiB) stay uncached
+    nn.quantize(sw, group_size=64, bits=4)
+    mx.eval(sw.parameters())
+    flat = {
+        f"model.layers.0.mlp.switch_mlp.{p}.{k}": getattr(getattr(sw, p), k)
+        for p in ("gate_proj", "up_proj", "down_proj")
+        for k in ("weight", "scales", "biases")
+    }
+    path = tmp_path / "model.safetensors"
+    mx.save_safetensors(str(path), flat, metadata={"pad": "x" * 41})
+    _uncached_copy(path)
+    size = path.stat().st_size
+    assert _cached_bytes(path) < size // 20, (
+        "fixture not evicted: the check below would prove nothing"
+    )
+    files = es.ExpertFiles(tmp_path, nocache=True)
+    assert (
+        files.layers[0][("gate_proj", "weight")].offset % es.NOCACHE_ALIGN != 0
+    )  # the unaligned geometry of real shards
+    got = files.read(0, list(range(E)))
+    assert _cached_bytes(path) < size // 20
+    ref = es.ExpertFiles(tmp_path, nocache=False).read(0, list(range(E)))
+    assert all(np.array_equal(got[k], ref[k]) for k in ref)
+    files.close()
+    # the check can fail: the same reads without the widening (the old behaviour) do fill the cache
+    _uncached_copy(path)
+    old = es.ExpertFiles(tmp_path, nocache=True)
+    old.align = 1
+    old.read(0, list(range(E)))
+    assert _cached_bytes(path) > size // 4
+    old.close()
+
+
+def test_dry_run_reads_no_expert_and_keeps_shapes(tmp_path):
+    """The load-time memory probes run the forward in dry mode: no read, no host sync, same shapes; the normal call after
+    it reads again."""
+    arena = _arena(tmp_path, slots=4)
+    sw = es.StreamedSwitch(_build_streamed(tmp_path), arena)
+    x = mx.random.normal((1, 40, D)).astype(mx.bfloat16)
+    inds = _routes(40, 1)[None]  # 40 tokens: more experts than the 4 slots
+    calls = []
+    _fail_read(arena, calls)
+    with es.dry_run([arena]):
+        out = sw(x, inds)
+        mx.eval(out)
+        assert [c for c in arena.chunks(inds[0])] == [(0, 40)]
+    assert out.shape == (1, 40, K, D)
+    assert calls == [] and arena.bytes_read == 0 and arena.misses == 0
+    assert not arena.dry
+    del arena.files.read
+    mx.eval(sw(x, inds))
+    assert arena.misses > 0
+
+
+# ---- layer-major prefill: the spans of one prompt run layer by layer, each layer's experts read once ----
+
+LAYERS, SPAN = 3, 8
+
+
+class _Block(nn.Module):
+    def __init__(self, switch):
+        super().__init__()
+        self.wq, self.wk, self.wv, self.wo = (nn.Linear(D, D, bias=False) for _ in range(4))
+        self.mlp = nn.Module()
+        self.mlp.gate = nn.Linear(D, E, bias=False)
+        self.mlp.switch_mlp = switch
+        self.mlp.top_k = K
+
+    def __call__(self, h, cache):
+        from mlx_lm.models.base import create_attention_mask
+
+        q, k, v = (w(h)[:, None] for w in (self.wq, self.wk, self.wv))
+        k, v = cache.update_and_fetch(k, v)
+        out = mx.fast.scaled_dot_product_attention(q, k, v, scale=D**-0.5, mask=create_attention_mask(h, cache))
+        h = h + self.wo(out[:, 0])
+        scores = self.mlp.gate(h)
+        inds = mx.argpartition(-scores, K - 1, axis=-1)[..., :K]
+        w = mx.softmax(mx.take_along_axis(scores, inds, axis=-1), axis=-1)
+        return h + (self.mlp.switch_mlp(h, inds) * w[..., None]).sum(-2)
+
+
+class _Stack(nn.Module):
+    def __init__(self, switches):
+        super().__init__()
+        self.layers = [_Block(s) for s in switches]
+
+    def __call__(self, x, caches):
+        for blk, c in zip(self.layers, caches, strict=True):
+            x = blk(x, c)
+        return x
+
+
+def _stack_model(tmp_path, save=False):
+    switches, flat = [], {}
+    for i in range(LAYERS):
+        mx.random.seed(100 + i)
+        sw = SwitchGLU(D, H, E)
+        nn.quantize(sw, group_size=64, bits=4)
+        mx.eval(sw.parameters())
+        switches.append(sw)
+        for proj in ("gate_proj", "up_proj", "down_proj"):
+            for kind in ("weight", "scales", "biases"):
+                flat[f"model.layers.{i}.mlp.switch_mlp.{proj}.{kind}"] = getattr(getattr(sw, proj), kind)
+    if save:
+        mx.save_safetensors(str(tmp_path / "model.safetensors"), flat)
+    mx.random.seed(5)
+    model = _Stack(switches)
+    mx.eval(model.parameters())
+    return model
+
+
+def _prefill(model, chunks, layer_major):
+    from mlx_lm.models.cache import KVCache
+
+    caches = [KVCache() for _ in model.layers]
+    if layer_major:
+        outs = es.layer_major([lambda x=x: model(x, caches) for x in chunks])
+    else:
+        outs = [model(x, caches) for x in chunks]
+    mx.eval(outs, [c.keys for c in caches])
+    return outs, caches
+
+
+def _count_reads(arenas):
+    calls = []
+    files = arenas[0].files
+    orig = files.read
+    files.read = lambda layer, experts, packed=True: (calls.append(layer), orig(layer, experts, packed))[1]
+    return calls
+
+
+@pytest.mark.parametrize("slots", [4, 11])
+def test_layer_major_prefill_equals_span_by_span_and_resident(tmp_path, slots):
+    mx.random.seed(11)
+    chunks = [mx.random.normal((1, SPAN, D)) for _ in range(5)]
+    want, want_caches = _prefill(_stack_model(tmp_path, save=True), chunks, layer_major=False)
+    streamed = _stack_model(tmp_path)
+    arenas = es.attach(streamed, tmp_path, slots)
+    es_calls = _count_reads(arenas)
+    span_major, _ = _prefill(streamed, chunks, layer_major=False)
+    span_reads = len(es_calls)
+    es_calls.clear()
+    before = dict(es.LAYER_MAJOR)
+    got, caches = _prefill(streamed, chunks, layer_major=True)
+    assert es.LAYER_MAJOR["steps"] == before["steps"] + 1 and es.LAYER_MAJOR["spans"] == before["spans"] + len(chunks)
+    assert es.LAYER_MAJOR["stacks"] > before["stacks"]  # engaged: layer stacks were built for the shared reads
+    for w, a, b in zip(want, span_major, got, strict=True):
+        assert mx.array_equal(w, a) and mx.array_equal(w, b)
+    for wc, c in zip(want_caches, caches, strict=True):
+        assert mx.array_equal(wc.keys[..., : wc.offset, :], c.keys[..., : c.offset, :]) and c.offset == len(chunks) * SPAN
+    # every layer's experts were read once for the whole prompt, not once per span
+    assert sorted(es_calls) == sorted(set(es_calls)) and len(es_calls) <= LAYERS
+    assert span_reads > len(es_calls)
+
+
+def test_layer_major_failure_unwinds_every_span(tmp_path):
+    mx.random.seed(11)
+    chunks = [mx.random.normal((1, SPAN, D)) for _ in range(3)]
+    _stack_model(tmp_path, save=True)
+    streamed = _stack_model(tmp_path)
+    arenas = es.attach(streamed, tmp_path, 4)
+    arenas[0].files.read = lambda *a, **k: (_ for _ in ()).throw(OSError("injected"))
+    with pytest.raises(OSError):
+        _prefill(streamed, chunks, layer_major=True)
+    assert es._RUN is None
+    # the staged tensors were put back: the model still runs span by span once reads work again
+    del arenas[0].files.read
+    _prefill(streamed, chunks, layer_major=False)
+
+
+class _MixedStack(_Stack):
+    """Even layers keep a recurrent state (an ArraysCache sum of the tokens seen), odd layers a KV cache."""
+
+    def __init__(self, switches):
+        super().__init__(switches)
+
+    def __call__(self, x, caches):
+        from mlx_vlm.models.cache import ArraysCache
+
+        for i, (blk, c) in enumerate(zip(self.layers, caches, strict=True)):
+            if isinstance(c, ArraysCache):
+                prev = c[0]
+                s = x.sum(axis=1, keepdims=True) if prev is None else prev + x.sum(axis=1, keepdims=True)
+                c[0] = s
+                x = x + 0.01 * s
+                scores = blk.mlp.gate(x)
+                inds = mx.argpartition(-scores, K - 1, axis=-1)[..., :K]
+                w = mx.softmax(mx.take_along_axis(scores, inds, axis=-1), axis=-1)
+                x = x + (blk.mlp.switch_mlp(x, inds) * w[..., None]).sum(-2)
+            else:
+                x = blk(x, c)
+        return x
+
+
+def _mixed_caches(n):
+    from mlx_vlm.models.cache import ArraysCache, KVCache
+
+    return [ArraysCache(size=1) if i % 2 == 0 else KVCache() for i in range(n)]
+
+
+def _state_of(c):
+    from mlx_vlm.models.cache import ArraysCache
+
+    if isinstance(c, ArraysCache):
+        return [mx.array(c[0])]
+    return [mx.array(c.keys[..., : c.offset, :]), mx.array(c.values[..., : c.offset, :])]
+
+
+def test_layer_major_taps_snapshot_every_layer_at_each_span_end(tmp_path):
+    """A checkpoint inside a layer-major pass is assembled from per-layer snapshots taken as the span passes each layer
+    (KV and recurrent state): bit-equal to the caches a span-by-span prefill holds right after that span."""
+    from mlx_vlm.apc_adapters import clone_cache_entry
+
+    mx.random.seed(11)
+    chunks = [mx.random.normal((1, SPAN, D)) for _ in range(4)]
+    model = _MixedStack(_stack_model(tmp_path, save=True).layers and [b.mlp.switch_mlp for b in _stack_model(tmp_path).layers])
+    ref_caches = _mixed_caches(LAYERS)
+    want, want_out = [], []  # per span: per layer state right after that span, and the span's output
+    for x in chunks:
+        want_out.append(model(x, ref_caches))
+        want.append([_state_of(c) for c in ref_caches])
+        mx.eval(want_out[-1], [a for layer in want[-1] for a in layer])
+    streamed = _MixedStack([b.mlp.switch_mlp for b in _stack_model(tmp_path).layers])
+    es.attach(streamed, tmp_path, 4)
+    caches = _mixed_caches(LAYERS)
+    snaps = [[None] * LAYERS for _ in chunks]
+
+    def tap_for(k):
+        def tap(lo, hi):
+            last = LAYERS - 1 if hi is None else hi
+            for i in range(lo, last + 1):
+                snaps[k][i] = clone_cache_entry(caches[i], min_capacity_tokens=None, eval_targets=[])
+                mx.eval(_state_of(snaps[k][i]))
+
+        return tap
+
+    es.layer_major([lambda x=x: streamed(x, caches) for x in chunks], [tap_for(k) for k in range(len(chunks))])
+    for k in range(len(chunks)):
+        for i in range(LAYERS):
+            assert snaps[k][i] is not None, (k, i)
+            for a, b in zip(want[k][i], _state_of(snaps[k][i]), strict=True):
+                assert mx.array_equal(a, b), f"span {k} layer {i}"
+    # a checkpoint assembled from the snapshots restores like the span-by-span one: continuing from an interior
+    # span's snapshot gives the outputs of the spans after it exactly
+    for k in range(len(chunks) - 1):
+        restored = [snaps[k][i] for i in range(LAYERS)]
+        for j in range(k + 1, len(chunks)):
+            got = streamed(chunks[j], restored)
+            mx.eval(got)
+            assert mx.array_equal(got, want_out[j]), f"restore at span {k}, continue span {j}"
+
+
+def _fake_driver(layers, streamed=True):
+    from types import SimpleNamespace
+
+    from yunshu_engine.round_driver.driver import RoundDriver
+
+    drv = SimpleNamespace(
+        layer=SimpleNamespace(name="generic", apc_view=lambda c: c),
+        dflash=None,
+        _streamed=streamed,
+        lm=SimpleNamespace(model=SimpleNamespace(layers=[None] * layers)),
+    )
+    drv._can_snapshot = lambda row: RoundDriver._can_snapshot(drv, row)
+    return drv, RoundDriver._ckpt_inline
+
+
+def _fake_row(cache):
+    from types import SimpleNamespace
+
+    req = SimpleNamespace(embeds=None, position_ids=None, prompt_logprobs=None, cache_store=True)
+    return SimpleNamespace(cache=cache, mtp_cache=None, req=req, snap_ok=None)
+
+
+def test_a_cache_without_a_snapshot_form_keeps_the_step_ending_rule(monkeypatch):
+    """No checkpoint is ever lost: a row with a cache type APC cannot clone is not run with checkpoints inside a step
+    (it keeps the step-ending rule, counted), while ordinary KV / recurrent caches are."""
+    from mlx_vlm.models.cache import ArraysCache, KVCache
+
+    drv, inline = _fake_driver(3)
+    ok = _fake_row([KVCache(), ArraysCache(size=1), KVCache()])
+    assert inline(drv, ok) is True and ok.snap_ok is True
+
+    class Opaque:
+        pass
+
+    before = es.LAYER_MAJOR["fallback_rows"]
+    bad = _fake_row([KVCache(), Opaque(), KVCache()])
+    assert inline(drv, bad) is False and bad.snap_ok is False
+    assert es.LAYER_MAJOR["fallback_rows"] == before + 1
+    assert inline(drv, bad) is False and es.LAYER_MAJOR["fallback_rows"] == before + 1  # decided once per row
+    short = _fake_row([KVCache(), KVCache()])  # not one cache per decoder layer
+    assert inline(drv, short) is False
+
+
+def test_admission_estimate_counts_the_checkpoint_snapshots():
+    from yunshu_engine import memory_admission as ma
+
+    kv, fixed = 12 * 1024, 150 << 20
+    gate = ma.MemoryGate(kv_per_token=kv, act_per_token=0)
+    base = gate.estimate(65536, 0)
+    assert gate.snapshot_bytes(65536) == 0  # not streaming: no term
+    gate.ckpt_per_token, gate.ckpt_fixed, gate.ckpt_spans = kv, fixed, 7
+    assert gate.snapshot_bytes(65536) == 7 * (65536 * kv + fixed)  # one copy per interior checkpoint a step holds
+    assert gate.estimate(65536, 0) - base == gate.snapshot_bytes(65536)
+    assert gate.snapshot_bytes(3000) == 1 * (3000 * kv + fixed) and gate.snapshot_bytes(1000) == 0
+
+
+def test_the_plan_reserves_the_snapshots_and_counts_the_recurrent_state():
+    from yunshu_engine import memory_admission as ma
+
+    cfg = {"text_config": {**GLM_LIKE["text_config"]}}
+    cfg["text_config"]["linear_attn_config"] = {"num_heads": 64, "head_dim": 128, "kda_layers": list(range(34))}
+    assert ma.recurrent_state_bytes(cfg) == 34 * 64 * 128 * 128 * 4
+    assert ma.recurrent_state_bytes(GLM_LIKE) == 0
+    gib = ma.GIB
+    args = dict(
+        weights_bytes=int(102.7 * gib), experts_bytes=int(87.7 * gib), total_bytes=128 * gib, working_set=108 * gib,
+        ceiling_gb=None, reserve_bytes=int(6.4 * gib), context_tokens=65536, apc_bytes=5 * gib,
+    )
+    plain = ma.plan_resident(cfg, **args)
+    snap = ma.plan_resident(cfg, snapshot_ckpts=True, **args)
+    assert snap.context_bytes > plain.context_bytes and snap.share <= plain.share
+    assert snap.used <= snap.limit
+
+
+
+def test_the_layer_major_setting_is_on_by_default_and_turns_the_inline_checkpoints_off(monkeypatch):
+    """YUNSHU_ESTREAM_LAYER_MAJOR: on by default; off, a checkpoint ends a streamed prefill step again (the step-ending rule)."""
+    from mlx_vlm.models.cache import KVCache
+
+    from yunshu_engine import settings
+
+    drv, inline = _fake_driver(2)
+    assert settings.get("YUNSHU_ESTREAM_LAYER_MAJOR") is True
+    assert inline(drv, _fake_row([KVCache(), KVCache()])) is True
+    monkeypatch.setenv("YUNSHU_ESTREAM_LAYER_MAJOR", "0")
+    assert settings.get("YUNSHU_ESTREAM_LAYER_MAJOR") is False
+    assert inline(drv, _fake_row([KVCache(), KVCache()])) is False
+
+
+def test_streaming_is_per_model_and_unloading_gives_the_experts_back(tmp_path):
+    """Two models in one process, one streamed and one not: only the streamed one streams. The old process-global counter
+    stayed true after the streamed model was unloaded, so the next (resident) model ran the streamed prefill path."""
+    _build(tmp_path)
+    plain = Model(_build_streamed(tmp_path))
+    streamed = Model(_build_streamed(tmp_path))
+    assert not es.streams(plain) and not es.streams(streamed)
+    arenas = es.attach(streamed, tmp_path, 4)
+    assert es.streams(streamed) and not es.streams(plain)  # the other model is untouched by the attach
+    files = arenas[0].files
+    es.release(arenas)  # the engine's unload
+    assert all(a.files is None and not a.arrays for a in arenas)
+    assert files._fds == {} and files._pool._shutdown  # descriptors closed, read threads stopped
+    es.release(arenas)  # idempotent
+    # a model loaded after the unload is not a streamed one, whatever was attached before
+    assert not es.streams(Model(_build_streamed(tmp_path)))
+    assert not es.streams(object())
+
+
+def test_a_resident_models_driver_never_takes_the_streamed_path(monkeypatch):
+    """The round driver reads whether ITS model streams (not a process-wide flag): a resident model keeps the step-ending
+    rule and the default step budget even while another model in the process streams."""
+    from mlx_vlm.models.cache import KVCache
+
+    drv, inline = _fake_driver(2, streamed=False)
+    assert inline(drv, _fake_row([KVCache(), KVCache()])) is False
+    drv, inline = _fake_driver(2, streamed=True)
+    assert inline(drv, _fake_row([KVCache(), KVCache()])) is True

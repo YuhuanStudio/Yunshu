@@ -27,7 +27,7 @@ Fail closed: a broken control, a duplicate cell, or a control that does not show
 stops the build with exit status 2.
 
 CLI:
-    fullcmp_audit_manifest.py [--batches B1,B2,B4,B5] [--results-root DIR] [--out PATH]
+    fullcmp_audit_manifest.py [--batches B1,B2,B4] [--results-root DIR] [--out PATH]
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ import fullcmp_run as frun  # noqa: E402
 
 RUN_DIR = frun.RUN_DIR
 VERIFY_RUNS = Path("/Volumes/P5Plus/yunshu-build/verify/runs")
-DEFAULT_BATCHES = ("B1", "B2", "B4", "B5")
+DEFAULT_BATCHES = ("B1", "B2", "B4")
 RUN_ID = frun.RUN_ID
 
 # control runs (verify/runs) that the audit cites as evidence

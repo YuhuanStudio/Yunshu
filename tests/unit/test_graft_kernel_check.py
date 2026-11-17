@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "resear
 def test_random_cases_have_valid_parents_and_reference_grows_by_rows():
     from graft_kernel_check import random_case
 
-    from yunshu_engine.dflash_plan import graft_reference
+    from yunshu_engine.arch.qwen35.dflash_plan import graft_reference
 
     rng = random.Random(3)
     for _ in range(200):

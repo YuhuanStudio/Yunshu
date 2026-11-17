@@ -43,3 +43,16 @@ def test_extend_grows_kv_and_qsa_caches_without_prefill():
     q.update_indexer(mx.ones((1, 8, 2, 4)), mx.arange(8)[None] + 0)
     assert _extend([q], 24) and q.offset == 32
     assert q.index_keys.shape[1] == 32 and q.index_position_ids.shape[-1] == 32
+
+
+def test_flush_factor_covers_the_ladder_peak_with_the_checkpoint_below_the_final_kept():
+    """Qwen3.8-27B memory_ladder (64 KiB KV per token) measured 14.70 GiB at 32K and 26.40 GiB at 64K with the interval
+    checkpoint kept; the estimate without the flush term was 13.46 - 1.15 x 2 GiB and 25.34 - 1.15 x 4 GiB. The ladder
+    fails an estimate short by more than max(5 percent, 0.5 GiB)."""
+    from yunshu_engine.memory_admission import APC_FLUSH_KV_FACTOR
+
+    gib = 1 << 30
+    kv = 64 << 10
+    for tokens, base_gib, measured in ((32768, 13.46 - 1.15 * 2, 14.70), (65536, 25.34 - 1.15 * 4, 26.40)):
+        est = base_gib + APC_FLUSH_KV_FACTOR * kv * tokens / gib
+        assert measured - est <= max(est * 0.05, 0.5), (tokens, est)

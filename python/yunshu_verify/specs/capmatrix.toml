@@ -2,15 +2,17 @@
 # comparison and run with the matrix's own runner (executors/capmatrix.py). Rows the model cannot serve are N/A by their declared feature.
 
 [cell.capmatrix_anthropic]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/messages"]
 level = "L1"
 kind = "capmatrix"
 target = ["server"]
 requires = ["chat"]
-est_s = 50
+est_s = 7
 group = "anthropic"
 
 [cell.capmatrix_cache]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "capmatrix"
@@ -20,15 +22,17 @@ est_s = 60
 group = "cache"
 
 [cell.capmatrix_core]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "capmatrix"
 target = ["server"]
 requires = ["chat"]
-est_s = 40
+est_s = 6
 group = "core"
 
 [cell.capmatrix_embeddings]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/embeddings"]
 level = "L1"
 kind = "capmatrix"
@@ -38,15 +42,17 @@ est_s = 5
 group = "embeddings"
 
 [cell.capmatrix_media]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "capmatrix"
 target = ["server"]
 requires = ["chat"]
-est_s = 30
+est_s = 4
 group = "media"
 
 [cell.capmatrix_meta]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:GET /v1/models", "route:POST /v1/chat/completions"]
 level = "L1"
 kind = "capmatrix"
@@ -56,6 +62,7 @@ est_s = 10
 group = "meta"
 
 [cell.capmatrix_ollama]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /api/chat"]
 level = "L1"
 kind = "capmatrix"
@@ -65,47 +72,52 @@ est_s = 10
 group = "ollama"
 
 [cell.capmatrix_reasoning]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "capmatrix"
 target = ["server"]
 requires = ["chat"]
-est_s = 40
+est_s = 5
 group = "reasoning"
 
 [cell.capmatrix_responses]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/responses"]
 level = "L1"
 kind = "capmatrix"
 target = ["server"]
 requires = ["chat"]
-est_s = 25
+est_s = 4
 group = "responses"
 
 [cell.capmatrix_stream]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "capmatrix"
 target = ["server"]
 requires = ["chat"]
-est_s = 25
+est_s = 3
 group = "stream"
 
 [cell.capmatrix_structured]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "capmatrix"
 target = ["server"]
 requires = ["chat"]
-est_s = 40
+est_s = 7
 group = "structured"
 
 [cell.capmatrix_tools]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "capmatrix"
 target = ["server"]
 requires = ["chat"]
-est_s = 45
+est_s = 10
 group = "tools"
 

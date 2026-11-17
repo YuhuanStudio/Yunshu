@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import mlx.core as mx
 import pytest
 
-from yunshu_engine import tree_verify as tv
+from yunshu_engine.arch.qwen35 import tree_verify as tv
 
 HK, HV, DK, DV, W = 2, 4, 128, 64, 16
 
@@ -77,7 +77,7 @@ def test_a_conv_state_wider_than_the_grid_falls_back():
 
 @pytest.mark.parametrize("path", [[0, 2], [0, 1, 2, 3], [0, 4, 7, 11, 15]])
 def test_gate_rows_fused_commit_is_bit_identical(path):
-    from yunshu_engine import dflash_fast
+    from yunshu_engine.arch.qwen35 import dflash_fast
 
     layer = _layer()
     pk, pv, pa, pb = _rows()

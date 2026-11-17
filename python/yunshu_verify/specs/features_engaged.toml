@@ -17,12 +17,13 @@ step = [
 ]
 
 [cell.cache_optout_text]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["feature:cache_store_opt_out@batch"]
 level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 40
+est_s = 3
 step = [
   {method = "POST", path = "/v1/chat/completions", headers = {"X-Yunshu-Cache-Store" = "off"}, json = {model = "${model}", temperature = 0, max_tokens = 4, enable_thinking = false, messages = [{role = "user", content = "[${nonce}] Reference notes for the probe. Fact 1: the archive shelf one holds ledger volume ten. Fact 2: the archive shelf two holds ledger volume seventeen. Fact 3: the archive shelf three holds ledger volume twenty four. Fact 4: the archive shelf four holds ledger volume thirty one. Fact 5: the archive shelf five holds ledger volume thirty eight. Fact 6: the archive shelf six holds ledger volume forty five. Fact 7: the archive shelf seven holds ledger volume fifty two. Fact 8: the archive shelf eight holds ledger volume fifty nine. Fact 9: the archive shelf nine holds ledger volume sixty six. Fact 10: the archive shelf ten holds ledger volume seventy three. Question: how many shelves are listed?"}]}, expect = [{status = 200}]},
   {method = "POST", path = "/v1/chat/completions", headers = {"X-Yunshu-Cache-Store" = "off"}, json = {model = "${model}", temperature = 0, max_tokens = 4, enable_thinking = false, messages = [{role = "user", content = "[${nonce}] Reference notes for the probe. Fact 1: the archive shelf one holds ledger volume ten. Fact 2: the archive shelf two holds ledger volume seventeen. Fact 3: the archive shelf three holds ledger volume twenty four. Fact 4: the archive shelf four holds ledger volume thirty one. Fact 5: the archive shelf five holds ledger volume thirty eight. Fact 6: the archive shelf six holds ledger volume forty five. Fact 7: the archive shelf seven holds ledger volume fifty two. Fact 8: the archive shelf eight holds ledger volume fifty nine. Fact 9: the archive shelf nine holds ledger volume sixty six. Fact 10: the archive shelf ten holds ledger volume seventy three. Question: how many shelves are listed?"}]}, expect = [{status = 200}, {json = "usage.prompt_tokens_details.cached_tokens", eq = 0}]},
@@ -42,6 +43,7 @@ step = [
 ]
 
 [cell.budget_strip_text]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["feature:budget_marker_strip@batch"]
 level = "L1"
 kind = "http_case"

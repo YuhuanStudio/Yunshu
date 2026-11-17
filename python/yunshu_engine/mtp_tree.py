@@ -27,9 +27,10 @@ from typing import Any
 
 import mlx.core as mx
 
-from . import tree_verify as tv
+from yunshu_engine.arch.qwen35 import tree_verify as tv
+from yunshu_engine.arch.qwen35.dflash_tree import walk
+
 from .blocks import attn_chain
-from .dflash_tree import walk
 from .spec_schedule import NodeBudget
 
 logger = logging.getLogger(__name__)

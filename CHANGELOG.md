@@ -111,6 +111,9 @@ patch release collects them.
 
 ### Changed
 
+- The dense round-driver layer is chosen by structure and says why it declines: the engagement log and the `dense_layer_unsupported` fallback counter carry the first mismatch (QK-norm, sliding window, float projections, ...). The accept rule and drafter contract of speculative decode live in one block (`blocks/speculative.py`).
+- The Qwen3.5 family (DFlash, MTP lane, tree verify, packed forward, omlx verify kernels) lives under `yunshu_engine/arch/qwen35`; old import paths stay as aliases.
+- The Flash-Next (Qwen4) family lives under `yunshu_engine/arch/qwen4` (layers, MTP and DFlash heads, PLE store, family kernels); the old import paths stay as aliases of the same modules.
 - Plain decode rows (no drafter, grammar, processors, penalties, logprobs or sampling) queue the next step
   before reading the current one on every model layer and for any number of rows; this replaces the
   generic-only single-row pipelined path with one step function. Output is unchanged. Qwen2.5-3B, 8K plain decode:
@@ -127,9 +130,14 @@ patch release collects them.
 - Developer scripts: 221 one-off research probes, concluded experiments, superseded bench and regression scripts and `scripts/dev_setup.sh` are removed; none had a live reference (`just setup` replaces `dev_setup.sh`).
 - Removed `YUNSHU_GENERIC_LANE` (experimental, default off): its A/B lost on Gemma 4 E2B (decode -27..-33%, follow-up decode -35..-42%, cold TTFT +2..+16% at 1K/8K), so the generic-layer lane conversion and its NAX enable are deleted. Generic-layer models keep their stock projections.
 - Memory: a reply is not kept as a decode-tail cache when the client sent the history back without its reasoning (that next prompt can never reach it). W10 128K thinking trace, content-only client: APC steady footprint 23.5 → 12.4 GiB, peak 23.5 → 14.3 GiB; turn-2 hit unchanged (131072), turn-2 time 4.6 → 4.2 s. Clients that send reasoning back keep the store and hit it.
+- Memory admission measures the cache cost per token and the prefill workspace for every layer kind at load: the packed Qwen3.5 and Flash-Next layers through their own prefill path (contexts 2048 and 32768), the generic layer through its upstream forward. With APC on, the estimate counts the end-of-prefill checkpoint flush (1.15 x the prompt's KV bytes). Qwen3.8-27B: the estimate was 23-40 % short of the measured peak at 8K, 32K and 64K; `memory_ladder` now passes with zero swap, and the Flash-Next ladder no longer swaps the host. 8 concurrent 32K prompts with `YUNSHU_MAX_MEMORY_GB=48`: all 200, Metal peak 47.69 GiB, zero swap.
 
 ### Fixed
 
+- A checkpoint that ships its MTP head as `mtp-weights.safetensors` beside an index that does not list it (Qwen3.5-9B-MLX-4bit, the 0.8B checkpoint) now drafts with that head; the engine used to ignore it and serve plain rows (`draft=off`).
+- Prefix cache: a follow-up that keeps the document and asks a new question hits the checkpoint below the final one again (a near-final skip dropped it, so cached_tokens was 0; qwen3.5-9b A/B follow-up now 4928 cached tokens).
+- Prefix cache SSD tier: a postponed checkpoint is written when the writer goes idle (a SIGKILL after a long prompt restored only the 42-token head), and an MLA latent (keys-only) cache is no longer dropped as foreign on read (GLM-5.3 restart: cached_tokens 0 -> 32767).
+- Console cache clear: the finished reply held for its follow-up no longer refills the RAM cache about 1 s after the clear.
 - Forced tool calls end after the call: the reply stays masked to every stop token the model has (GLM-5.3 ends on
   `<|observation|>`, which was masked, so it repeated one call 50 times), and a named `tool_choice` function is one call.
 - A Metal out-of-memory step answers as a memory refusal instead of a 500; admission adds the measured 8% under-count

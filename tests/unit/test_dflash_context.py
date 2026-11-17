@@ -1,4 +1,4 @@
-"""DFlash drafter context window (python/yunshu_engine/dflash_context.py)."""
+"""DFlash drafter context window (python/yunshu_engine/arch/qwen35/dflash_context.py)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm.speculative.drafters.dflash2")
 
-from yunshu_engine import dflash_context  # noqa: E402
+from yunshu_engine.arch.qwen35 import dflash_context  # noqa: E402
 
 VOCAB = 512
 HIDDEN = 64
@@ -136,7 +136,7 @@ def test_prefill_retains_only_the_window():
 
 
 def test_non_ring_hidden_applies_configured_tensorfold_mask(monkeypatch):
-    from yunshu_engine.dflash_ring import block_mask
+    from yunshu_engine.arch.qwen35.dflash_ring import block_mask
 
     dflash_context.install()
     d = _drafter(window=9)

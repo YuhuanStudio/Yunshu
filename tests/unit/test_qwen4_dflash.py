@@ -13,7 +13,7 @@ def target(monkeypatch):
 
     monkeypatch.setattr(Qwen4ExpDecoderLayer, "__call__", Qwen4ExpDecoderLayer.__call__)
 
-    from yunshu_engine.qwen4_dflash import install
+    from yunshu_engine.arch.qwen4.dflash import install
 
     monkeypatch.setattr(LanguageModel, "__call__", LanguageModel.__call__)
     monkeypatch.setattr(LanguageModel, "_yunshu_dflash_capture", False, raising=False)
@@ -56,7 +56,7 @@ def test_prefill_and_decode_keep_every_dflash_layer(target):
 
 
 def test_dflash_verify_preserves_native_target_and_hc_state(target):
-    from yunshu_engine.qwen4_dflash import capture_forward
+    from yunshu_engine.arch.qwen4.dflash import capture_forward
 
     with mx.stream(mx.cpu):
         ids = mx.array([[1, 2]])
@@ -66,7 +66,7 @@ def test_dflash_verify_preserves_native_target_and_hc_state(target):
         assert [x.shape for x in out.hidden_states] == [(1, 2, 32)] * 2
         assert mx.array_equal(native.logits, out.logits).item()
         assert mx.array_equal(native.hidden_states[-1], hyper).item()
-        from yunshu_engine.qwen4_dflash import stream_mean
+        from yunshu_engine.arch.qwen4.dflash import stream_mean
 
         assert mx.array_equal(out.hidden_states[-1], stream_mean(hyper, 2, 32)).item()
         captured, final, transaction = target.speculative_verify_dflash_hidden(
@@ -84,7 +84,7 @@ def test_mtp_retains_full_hyper_state(target):
 
 
 def test_official_features_are_stream_mean_not_final_learned_mixer():
-    from yunshu_engine.qwen4_dflash import stream_mean
+    from yunshu_engine.arch.qwen4.dflash import stream_mean
 
     with mx.stream(mx.cpu):
         streams = mx.array([[[1.0, 3.0, 9.0, 5.0]]])

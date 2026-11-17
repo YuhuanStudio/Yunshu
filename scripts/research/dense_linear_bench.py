@@ -87,8 +87,8 @@ def main(argv=None):
     import mlx.core as mx
     from mlx_lm.utils import load_model
 
+    from yunshu_engine.arch.qwen35.kernels.omlx.row_exact_qmv import quantized_linear
     from yunshu_engine.kernels import lane_linear
-    from yunshu_engine.kernels.omlx.row_exact_qmv import quantized_linear
 
     model, _config = load_model(Path(a.model), lazy=False)
     with open(a.out, "x") as fh:

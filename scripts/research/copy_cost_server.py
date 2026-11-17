@@ -61,7 +61,7 @@ def main():
                     row["eval_ms"] + args.head_ms
                 )
 
-    from yunshu_engine import mtp_lane
+    from yunshu_engine.arch.qwen35 import mtp_lane
 
     mtp_lane.CopyDrafter = make_drafter_class(curves)
     print(

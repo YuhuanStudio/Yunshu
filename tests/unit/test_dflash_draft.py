@@ -6,7 +6,7 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 nn = pytest.importorskip("mlx.nn")
 
-from yunshu_engine.dflash_draft import (  # noqa: E402
+from yunshu_engine.arch.qwen35.dflash_draft import (  # noqa: E402
     install_quantized_context,
     install_selector_readout,
 )

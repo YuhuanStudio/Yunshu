@@ -7,7 +7,8 @@ import struct
 
 import pytest
 
-from yunshu_engine import memory_admission, ple_ssd
+from yunshu_engine import memory_admission
+from yunshu_engine.arch.qwen4 import ple_ssd
 
 PLE = "language_model.model.layers.1.ple.ple_embedding.ngram_embedding.shards.0.weight"
 DENSE = "language_model.model.layers.1.mlp.gate_proj.weight"

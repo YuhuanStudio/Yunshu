@@ -80,6 +80,11 @@ dependencies = [
     "transformers>=5.22.2",
     "tokenizers>=0.23.2",
     "safetensors>=0.5.0",
+    # greenlet: expert_stream.layer_major runs the prefill spans of one prompt as coroutines on ONE thread (the MLX
+    # stream and the model's per-call state stay thread-bound) so each streamed layer's experts are read once per
+    # prompt. A coroutine lets every family's own unchanged forward be the span body; the alternative, rewriting each
+    # family's layer loop (GLM, Flash-Next, Qwen3.5, ...) as layer-major, would fork all of those forwards.
+    "greenlet>=3.0",
     "huggingface-hub>=1.33.0",
     # ── API Framework ──
     "fastapi>=0.115.0",
@@ -205,15 +210,15 @@ src = ["python", "tests"]
 extend-exclude = [
     "reference",
     "scripts/research/agentic/tasks",
-    "python/yunshu_engine/kernels/omlx/qwen35_*.py",
-    "python/yunshu_engine/kernels/omlx/row_exact_qmv.py",
-    "python/yunshu_engine/kernels/omlx/module_cache.py",
-    "python/yunshu_engine/kernels/omlx/moe_verify_gather.py",
+    "python/yunshu_engine/arch/qwen35/kernels/omlx/qwen35_*.py",
+    "python/yunshu_engine/arch/qwen35/kernels/omlx/row_exact_qmv.py",
+    "python/yunshu_engine/arch/qwen35/kernels/omlx/module_cache.py",
+    "python/yunshu_engine/arch/qwen35/kernels/omlx/moe_verify_gather.py",
     "python/yunshu_engine/kernels/tensorfold/lane_qmm.py",
     "python/yunshu_engine/kernels/tensorfold/lane_widen.py",
     "python/yunshu_engine/kernels/tensorfold/inputs.py",
-    "python/yunshu_engine/kernels/tf_flash_next/*.py",
-    "python/yunshu_engine/kernels/omlx_q4/*.py",
+    "python/yunshu_engine/arch/qwen4/kernels/tf_flash_next/*.py",
+    "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/*.py",
 ]
 
 [tool.ruff.lint]

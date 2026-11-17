@@ -13,7 +13,8 @@ from typing import Any
 
 import mlx.core as mx
 
-from .. import tree_verify as tv
+from yunshu_engine.arch.qwen35 import tree_verify as tv
+
 from ..blocks import attn_chain
 from ..blocks.mlp import block_for
 
@@ -162,7 +163,7 @@ def native_chain_forward(lm, tokens, caches):
     """
     from mlx_vlm.speculative.cache_state import start_speculative_cache
 
-    from ..qwen4_family import qwen4_first_module
+    from yunshu_engine.arch.qwen4.family import qwen4_first_module
 
     Qwen4ExpBatchInvariantForward = qwen4_first_module(
         "language"

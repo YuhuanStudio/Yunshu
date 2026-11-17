@@ -40,3 +40,42 @@ step = [
   {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = [{type = "input_audio", input_audio = {data = "${speech_b64:The secret word today is blue, and this sentence is long enough to span many audio tokens for the cache.}", format = "wav"}}, {type = "text", text = "Which colour word was spoken? Answer with that one word."}]}], max_tokens = 16, temperature = 0}, expect = [{status = 200}, {json = "choices.0.message.content", matches = '(?i)\bblue\b'}], save = {first = "choices.0.message.content"}},
   {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = [{type = "input_audio", input_audio = {data = "${speech_b64:The secret word today is blue, and this sentence is long enough to span many audio tokens for the cache.}", format = "wav"}}, {type = "text", text = "Which colour word was spoken? Answer with that one word."}]}], max_tokens = 16, temperature = 0}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${first}"}, {json = "usage.prompt_tokens_details.cached_tokens", gt = 0}]},
 ]
+
+[cell.omni_image_audio_in]
+covers = ["route:POST /v1/chat/completions", "route:POST /v1/messages"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["audio_in"]
+tiers = ["release", "bringup"]
+est_s = 120
+# an image and a spoken clip in one chat turn: the answer carries the colour and the spoken word; Messages has no audio block, its image block still reaches the model
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = [{type = "text", text = "What colour is the image, and what word did the speaker say is the secret?"}, {type = "input_audio", input_audio = {data = "${speech_b64:The secret word is pineapple.}", format = "wav"}}, {type = "image_url", image_url = {url = "${png_uri:200,30,30,224}"}}]}], max_tokens = 64, temperature = 0}, expect = [{status = 200}, {json = "choices.0.message.content", matches = "(?i)red"}, {json = "choices.0.message.content", matches = "(?i)pineapple"}]},
+  {method = "POST", path = "/v1/messages", timeout = 300, json = {model = "${model}", max_tokens = 24, messages = [{role = "user", content = [{type = "image", source = {type = "base64", media_type = "image/png", data = "${png_b64:30,30,200,224}"}}, {type = "text", text = "What colour is this image? One word."}]}]}, expect = [{status = 200}, {json = "content.*.text", joined_matches = "(?i)blue"}]},
+]
+
+[cell.omni_speech_stream_audio_in]
+covers = ["route:POST /v1/omni/speech/stream"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["omni_speech"]
+tiers = ["release", "bringup"]
+est_s = 240
+# spoken audio in, speech out: the text events carry the spoken word and the audio events decode to more than 9600 bytes of 24 kHz PCM (12800 base64 characters)
+step = [
+  {method = "POST", path = "/v1/omni/speech/stream", stream = true, timeout = 600, json = {text = "What word did the speaker say is the secret? Answer with that one word.", audio_path = "${speech_uri:The secret word is pineapple.}", thinker_max_new_tokens = 48}, expect = [{status = 200}, {json = "done", eq = true}, {json = "events.*.type", not_contains = "error"}, {json = "events.*.type", contains = "done"}, {json = "events.?type=text.delta", joined_matches = "(?i)pineapple"}, {json = "events.?type=audio.delta", joined_len_gte = 12800}, {json = "events.?type=audio.sr", contains = 24000}]},
+]
+
+[cell.omni_speech_stream_image_in]
+covers = ["route:POST /v1/omni/speech/stream"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["omni_speech"]
+tiers = ["release", "bringup"]
+est_s = 240
+step = [
+  {method = "POST", path = "/v1/omni/speech/stream", stream = true, timeout = 600, json = {text = "What colour is this image? One word.", image_path = "${png_uri:200,30,30,224}", thinker_max_new_tokens = 24}, expect = [{status = 200}, {json = "done", eq = true}, {json = "events.*.type", not_contains = "error"}, {json = "events.?type=text.delta", joined_matches = "(?i)red"}, {json = "events.?type=audio.delta", joined_len_gte = 12800}, {json = "events.?type=audio.sr", contains = 24000}]},
+]

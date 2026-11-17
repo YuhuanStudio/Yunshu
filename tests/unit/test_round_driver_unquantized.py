@@ -40,10 +40,10 @@ def tiny():
     )
     from scripts.research.phaseb_verify import tiny_config
 
+    from yunshu_engine.arch.qwen35.kernels import omlx
     from yunshu_engine.kernels import (
         gdn_prefill,
         lane_linear,
-        omlx,
         ragged_attention,
         ragged_kv,
     )
@@ -115,7 +115,7 @@ def _run(lm, drafter, prompts, stagger=False):
 
 def test_unquantized_rows_are_the_same_alone_together_and_staggered(tiny):
     lm, _ = tiny
-    from yunshu_engine import tree_verify
+    from yunshu_engine.arch.qwen35 import tree_verify
 
     assert tree_verify.lane_projections(lm)
     ref = [_run(lm, None, [p])[0] for p in PROMPTS]

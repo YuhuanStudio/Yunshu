@@ -279,7 +279,7 @@ def test_checkpoint_build_runs_the_served_kernel_install(tmp_path, monkeypatch):
         "mlx_lm.utils.load_tokenizer",
         lambda path: SimpleNamespace(encode=lambda text, **kw: list(range(len(text)))),
     )
-    import yunshu_engine.mlxvlm_mtp as mtp
+    import yunshu_engine.arch.qwen35.mlxvlm_mtp as mtp
 
     monkeypatch.setattr(mtp, "_load_drafter_in_memory", lambda path: None)
     seen = {}

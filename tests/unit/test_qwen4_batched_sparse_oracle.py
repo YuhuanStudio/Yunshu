@@ -4,7 +4,7 @@ import mlx.core as mx
 import pytest
 from mlx_vlm.models.qwen4_exp import qsa_kernel as upstream
 
-from yunshu_engine.kernels.qwen4_qsa.attention import padded_sparse_attention
+from yunshu_engine.arch.qwen4.kernels.qwen4_qsa.attention import padded_sparse_attention
 
 
 @pytest.mark.parametrize("dtype,dim", [(mx.float16, 64), (mx.bfloat16, 256)])

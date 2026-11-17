@@ -1,10 +1,9 @@
 """Tests for Message Adapters — model-specific message formatting."""
 
-from yunshu_engine.message_adapter import (
+from yunshu_engine.arch.generic.message_adapters import (
     CohereMessageAdapter,
     DeepSeekMessageAdapter,
     Gemma4MessageAdapter,
-    GenericMessageAdapter,
     GLMMessageAdapter,
     HarmonyMessageAdapter,
     InternVLMessageAdapter,
@@ -12,6 +11,9 @@ from yunshu_engine.message_adapter import (
     MistralMessageAdapter,
     PhiMessageAdapter,
     QwenMessageAdapter,
+)
+from yunshu_engine.message_adapter import (
+    GenericMessageAdapter,
     adapt_messages,
     get_message_adapter,
     register_message_adapter,
@@ -503,7 +505,7 @@ class TestRegisterMessageAdapter:
 
     def teardown_method(self):
         # Clean up registration
-        from yunshu_engine.message_adapter import _REGISTRY
+        from yunshu_engine.arch.generic.message_adapters import _REGISTRY
 
         _REGISTRY.pop("custom", None)
 
@@ -548,4 +550,4 @@ class TestGemma4MultiPartContent:
         assert result[0]["content"] == "Be helpful.\n\nHello"
 
 
-from yunshu_engine.message_adapter import _REGISTRY
+from yunshu_engine.arch.generic.message_adapters import _REGISTRY

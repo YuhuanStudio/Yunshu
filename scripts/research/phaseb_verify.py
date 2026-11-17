@@ -81,7 +81,8 @@ def tiny():
     import mlx.nn as nn
     from mlx_vlm.models.qwen3_5.language import LanguageModel
 
-    from yunshu_engine.kernels import gdn_prefill, lane_linear, omlx, ragged_kv
+    from yunshu_engine.arch.qwen35.kernels import omlx
+    from yunshu_engine.kernels import gdn_prefill, lane_linear, ragged_kv
     from yunshu_engine.kernels.batch_invariant import install, set_active
 
     omlx.apply()
@@ -109,8 +110,8 @@ def run(a, write):
     from mlx_vlm.models.qwen3_5 import language as q35
     from scripts.research.probe_wide_verify import make_shape, prefill, setup
 
-    from yunshu_engine import tree_verify as tv
-    from yunshu_engine.dflash_fast import Verifier
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
+    from yunshu_engine.arch.qwen35.dflash_fast import Verifier
     from yunshu_engine.round_driver.verify import Window, forward
 
     lm, ids = tiny() if a.tiny else setup(a.model)[1:]
@@ -119,10 +120,10 @@ def run(a, write):
     # Reuse immutable prefix arrays; each copy owns the cache wrappers and any
     # mutable KV storage, matching the normal cache transaction's ownership.
     if a.tiny:
-        from yunshu_engine.round_driver.forward import (
+        from yunshu_engine.arch.qwen35.forward import (
             Segment,
         )
-        from yunshu_engine.round_driver.forward import (
+        from yunshu_engine.arch.qwen35.forward import (
             forward as prefill_forward,
         )
 
@@ -162,7 +163,7 @@ def run(a, write):
                 return bool(mx.array_equal(x, y).item())
 
             def head(x):
-                from yunshu_engine.round_driver.forward import logits
+                from yunshu_engine.arch.qwen35.forward import logits
 
                 return logits(lm, x)
 

@@ -3,6 +3,7 @@
 
 # agent-custom-tools: a forced custom tool on Responses, regex then lark grammar, streamed, stored and followed up with the tool output.
 [cell.agent_custom_tool_formats]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/responses", "route:GET /v1/responses/{response_id}"]
 level = "L1"
 kind = "http_case"
@@ -20,6 +21,7 @@ step = [
 
 # agent-shell-search: the local_shell and the client tool_search tools on Responses, each forced, streamed, followed up (local_shell with its output, tool_search with the loaded tool).
 [cell.agent_local_shell_tool_search]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/responses"]
 level = "L1"
 kind = "http_case"
@@ -35,12 +37,13 @@ step = [
 
 # agent-anthropic-client-tools: the bash, text editor and computer client tools of Messages, each forced, then answered with a tool_result.
 [cell.agent_anthropic_client_tools]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/messages"]
 level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 3
+est_s = 9
 step = [
   {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 192, tools = [{type = "bash_20250124", name = "bash"}], tool_choice = {type = "tool", name = "bash"}, messages = [{role = "user", content = "Run printf BLUE."}], temperature = 0}, expect = [{status = 200}, {json = "stop_reason", eq = "tool_use"}, {json = "content.0.type", eq = "tool_use"}, {json = "content.0.name", eq = "bash"}, {json = "content.*.input", each_has = ["command"]}], save = {blk = "content", tid = "content.0.id"}},
   {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 64, temperature = 0, thinking = {type = "disabled"}, messages = [{role = "user", content = "Run printf BLUE."}, {role = "assistant", content = "${blk}"}, {role = "user", content = [{type = "tool_result", tool_use_id = "${tid}", content = "Secret confirmation: BLUE."}, {type = "text", text = "Repeat the secret confirmation word only."}]}]}, expect = [{status = 200}, {json = "content.*.text", joined_matches = "(?i)(?<!\\w)BLUE(?!\\w)"}]},
@@ -52,12 +55,13 @@ step = [
 
 # agent-documents-citations: the four document sources (text, base64 PDF, content blocks, an uploaded file), each counted, streamed with a citation, and fed back.
 [cell.agent_document_citations]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/messages", "route:POST /v1/messages/count_tokens", "route:POST /v1/files", "route:DELETE /v1/files/{file_id}"]
 level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 3
+est_s = 10
 step = [
   {method = "POST", path = "/v1/files", data = {purpose = "assistants"}, files = {file = {filename = "compat.txt", content = "BLUE", type = "text/plain"}}, expect = [{status = 200}, {json = "id", nonempty = true}], save = {fid = "id"}},
   {method = "POST", path = "/v1/messages/count_tokens", json = {model = "${model}", max_tokens = 128, thinking = {type = "disabled"}, temperature = 0, messages = [{role = "user", content = [{type = "document", source = {type = "text", media_type = "text/plain", data = "BLUE"}, title = "Reference", citations = {enabled = true}}, {type = "text", text = "Copy these characters exactly and output nothing else: BLUE[[cite:0:0:4]]"}]}]}, expect = [{status = 200}, {json = "input_tokens", gte = 1}]},
@@ -78,6 +82,7 @@ step = [
 
 # agent-continuous-usage: continuous_usage_stats puts a cumulative usage on every streamed chunk, chat and completions.
 [cell.agent_continuous_usage]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions", "route:POST /v1/completions"]
 level = "L1"
 kind = "http_case"
@@ -85,18 +90,19 @@ target = ["server"]
 requires = ["chat"]
 est_s = 3
 step = [
-  {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", messages = [{role = "user", content = "Count from one to five."}], stream = true, stream_options = {include_usage = true, continuous_usage_stats = true}, max_tokens = 48, enable_thinking = false}, expect = [{status = 200}, {json = "events", each_has = ["usage"]}, {json = "events.-1.usage.completion_tokens", gte = 1}]},
-  {method = "POST", path = "/v1/completions", stream = true, json = {model = "${model}", prompt = "Count from one to five:", stream = true, stream_options = {include_usage = true, continuous_usage_stats = true}, max_tokens = 32, enable_thinking = false}, expect = [{status = 200}, {json = "events", each_has = ["usage"]}, {json = "events.-1.usage.completion_tokens", gte = 1}]},
+  {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", messages = [{role = "user", content = "Count from one to five."}], stream = true, stream_options = {include_usage = true, continuous_usage_stats = true}, max_tokens = 48, enable_thinking = false}, expect = [{status = 200}, {json = "events", each_has = ["usage"]}, {json = "events.-1.usage.completion_tokens", gte = 1}, {json = "events.*.usage.completion_tokens", nondecreasing = true}, {json = "events.-1.usage.total_tokens", eq_sum = ["events.-1.usage.prompt_tokens", "events.-1.usage.completion_tokens"]}]},
+  {method = "POST", path = "/v1/completions", stream = true, json = {model = "${model}", prompt = "Count from one to five:", stream = true, stream_options = {include_usage = true, continuous_usage_stats = true}, max_tokens = 32, enable_thinking = false}, expect = [{status = 200}, {json = "events", each_has = ["usage"]}, {json = "events.-1.usage.completion_tokens", gte = 1}, {json = "events.*.usage.completion_tokens", nondecreasing = true}, {json = "events.-1.usage.total_tokens", eq_sum = ["events.-1.usage.prompt_tokens", "events.-1.usage.completion_tokens"]}]},
 ]
 
 # agent-http-video: a remote video URL reaches a vision model; a loopback video URL is refused (SSRF guard). Needs network for the first step.
 [cell.agent_http_video_url]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["vision"]
-est_s = 3
+est_s = 16
 step = [
   {method = "POST", path = "/v1/chat/completions", timeout = 240, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"}}, {type = "text", text = "Briefly describe the video."}]}], max_tokens = 64, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "http://127.0.0.1:8000/private.mp4"}}]}], max_tokens = 8}, expect = [{status = 400}, {text = true, matches = "(?i)ssrf|blocked|unsafe"}]},
@@ -104,6 +110,7 @@ step = [
 
 # tts_served: voices, WAV and mp3 over HTTP, the speech stream (header event, audio chunks, [DONE]) and an empty input. Byte-level audio analysis is not here (see parity.toml).
 [cell.media_tts_http_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/audio/speech", "route:POST /v1/audio/speech/stream", "route:GET /v1/audio/voices"]
 level = "L1"
 kind = "http_case"
@@ -115,12 +122,13 @@ step = [
   {method = "POST", path = "/v1/audio/speech", timeout = 600, json = {model = "${model}", input = "Hello world. This is a test of the speech system.", instruct = "A calm adult female voice.", response_format = "wav"}, expect = [{status = 200}, {header = "content-type", contains = "audio"}, {bytes = true, wav = {rate_gte = 16000, seconds_between = [1, 20], peak_gte = 0.01}}]},
   {method = "POST", path = "/v1/audio/speech", timeout = 600, json = {model = "${model}", input = "今天天气很好，我们一起去公园散步吧。", instruct = "A calm adult female voice.", response_format = "wav"}, expect = [{status = 200}, {header = "content-type", contains = "audio"}, {bytes = true, wav = {rate_gte = 16000, seconds_between = [1, 20], peak_gte = 0.01}}]},
   {method = "POST", path = "/v1/audio/speech", timeout = 600, json = {model = "${model}", input = "Hi there.", instruct = "A calm adult female voice.", response_format = "mp3"}, expect = [{status = 200}, {header = "content-type", matches = "mpeg|wav"}, {header = "x-yunshu-audio-format-fallback", eq = "wav", when = {header = "content-type", contains = "wav"}}]},
-  {method = "POST", path = "/v1/audio/speech/stream", stream = true, timeout = 600, json = {model = "${model}", input = "Hello world. This is a test of the speech system.", instruct = "A calm adult female voice.", response_format = "wav"}, expect = [{status = 200}, {json = "done", eq = true}, {json = "events.0.type", eq = "header"}, {json = "events.*.type", contains = "audio"}, {json = "events.*.type", not_contains = "error"}, {json = "events.*.error", len_eq = 0}, {json = "events.*.audio", len_gte = 1}]},
+  {method = "POST", path = "/v1/audio/speech/stream", stream = true, timeout = 600, json = {model = "${model}", input = "Hello world. This is a test of the speech system.", instruct = "A calm adult female voice.", response_format = "wav"}, expect = [{status = 200}, {json = "done", eq = true}, {json = "events.0.type", eq = "header"}, {json = "events.*.type", contains = "audio"}, {json = "events.*.type", not_contains = "error"}, {json = "events.*.error", len_eq = 0}, {json = "events.*.audio", len_gte = 1}, {json = "events.0.sample_rate", gte = 16000}, {json = "events.*.audio", joined_len_gte = 20000}]},
   {method = "POST", path = "/v1/audio/speech", json = {model = "${model}", input = ""}, expect = [{status = 400}, {json = "error.message", type = "str"}]},
 ]
 
 # tts_served, SDK half: the official client's typed speech call returns audio bytes.
 [cell.media_tts_sdk_speech]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/audio/speech"]
 level = "L1"
 kind = "sdk_case"
@@ -134,6 +142,7 @@ step = [
 
 # asr_served, error half: a body that is not audio is a 400/415/422 in the OpenAI error shape.
 [cell.media_asr_garbage_audio_refused]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/audio/transcriptions"]
 level = "L1"
 kind = "http_case"
@@ -146,6 +155,7 @@ step = [
 
 # rerank_served: top_n and return_documents=false are honoured on /v1/rerank and /v1/score answers for the same documents (no Transformers reference oracle).
 [cell.media_rerank_top_n_documents]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/rerank", "route:POST /v1/score"]
 level = "L1"
 kind = "http_case"
@@ -159,6 +169,7 @@ step = [
 
 # embed_served: the routes around /v1/embeddings (pooling, score aliases, rerank, labelled classify, the Ollama embed routes, an empty input); the vector geometry is in embeddings_geometry.
 [cell.media_embedding_route_shapes]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/embeddings", "route:POST /v1/pooling", "route:POST /v1/score", "route:POST /v1/rerank", "route:POST /v1/classify", "route:POST /api/embed", "route:POST /api/embeddings"]
 level = "L1"
 kind = "http_case"
@@ -180,6 +191,7 @@ step = [
 
 # image_served: seeded generation (same seed, same bytes), the generation stream, a refused size. Decoding the PNG and edits/variations (a binary upload) are not here.
 [cell.media_image_generation_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/images/generations", "route:POST /v1/images/generations/stream"]
 level = "L1"
 kind = "http_case"
@@ -195,6 +207,7 @@ step = [
 
 # ocr_served, error half: a body that is not an image is a 400/415/422 in the OpenAI error shape.
 [cell.media_ocr_garbage_image_refused]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/ocr"]
 level = "L1"
 kind = "http_case"
@@ -207,6 +220,7 @@ step = [
 
 # omni_image_audio_in, image half: an Anthropic image block reaches a vision model (no audio here).
 [cell.omni_image_messages_colour]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/messages"]
 level = "L1"
 kind = "http_case"
@@ -219,6 +233,7 @@ step = [
 
 # omni_speech_stream, text half: native speech streaming (text event, 24 kHz audio events, done event, [DONE]) and an unknown speaker. Audio and image inputs are not here.
 [cell.omni_speech_stream_text]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/omni/speech/stream"]
 level = "L1"
 kind = "http_case"
@@ -232,12 +247,13 @@ step = [
 
 # vision_input: the same image through Chat, Messages, Responses and Ollama /api/chat, each counted as more prompt tokens than the text-only question; a 1x1 image is a reply or a client error, never a 500.
 [cell.vision_image_input_dialects]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions", "route:POST /v1/messages", "route:POST /v1/responses", "route:POST /api/chat"]
 level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["vision"]
-est_s = 3
+est_s = 8
 step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", max_tokens = 4, enable_thinking = false, messages = [{role = "user", content = "What colour is this image? One word."}]}, expect = [{status = 200}, {json = "usage.prompt_tokens", gte = 1}], save = {base = "usage.prompt_tokens"}},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", max_tokens = 24, enable_thinking = false, messages = [{role = "user", content = [{type = "text", text = "What colour is this image? One word."}, {type = "image_url", image_url = {url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAABqklEQVR42u3SAQkAAAjAsPcvrTUUBktw3hScJQEGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGlQCDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGBYOCQTEoGBSDgkHBoBgUDAoGxaBgUAwKBgWDYlAwKAYFg4JBMSgYFIOCQcGgGBQMikHBoGBQDAoGBYNiUDAoBgWDgkExKBgUg4JBwaAYFAyKQcGgYFAMCgbFoGBQMCgGBYOCQTEoGBSDgkHBoBgUDIpBwaBgUAwKBsWgYFAwKAYFg2JQMCgYFIOCQcGgGBQMikHBoGBQDAoGxaBgUDAoBgWDYlAwKBgUg4JBMSgYFAyKQcGgYFAMCgbFoGBQMCgGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAwKAYFg2JQMCgYFIOCQTEoGBQMikHBoBgUDAoGxaBgUAwKBgWDYlAwKBgUg4JBMSgYFAyKQcGgGBQMCgbFoGBQDAoGBYNiUDAoBgWDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg/LSAtKgR25Lb1hXAAAAAElFTkSuQmCC"}}]}]}, expect = [{status = 200}, {json = "choices.0.message", type = "dict"}, {json = "usage.prompt_tokens", gt = "${base}"}]},
@@ -249,6 +265,7 @@ step = [
 
 # vision_input, text-only branch: a model without vision refuses an image in Chat and in Messages, in each API's error shape, naming the image.
 [cell.vision_refused_by_text_models]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions", "route:POST /v1/messages"]
 level = "L1"
 kind = "http_case"
@@ -262,6 +279,7 @@ step = [
 
 # vision_media_cache: the same image twice hits the prefix cache with the same answer; a different image reuses less than a repeat. Only for models whose card engages the image prefix cache (trait image_apc).
 [cell.vision_image_prefix_cache]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "http_case"
@@ -276,6 +294,7 @@ step = [
 
 # respfeat-citations: a streamed Messages answer to a cited document carries a citation delta for BLUE and no raw [[cite:..]] marker in the text.
 [cell.respfeat_citations_stream]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/messages"]
 level = "L1"
 kind = "http_case"
@@ -288,6 +307,7 @@ step = [
 
 # respfeat-computer, vision branch: the computer tool is forced, streamed as a computer_call with a screenshot action; its screenshot output is read by the model.
 [cell.respfeat_computer_vision]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/responses"]
 level = "L1"
 kind = "http_case"
@@ -302,22 +322,24 @@ step = [
 # respfeat-computer, text-only branch: the same computer_call, then a screenshot sent to a model without vision is refused naming the media it does not accept.
 # mcp: the JSON-RPC wire of /v1/mcp (initialize, tools/list, an unknown method, a notification, a tool call) and the client status and tools routes. No model; SSE and the tool-name set comparison are not here.
 [cell.mcp_json_rpc_wire]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/mcp", "route:GET /v1/mcp/tools", "route:GET /v1/mcp/client/status", "route:GET /v1/mcp/client/tools"]
 level = "L1"
 kind = "http_case"
 step = [
   {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", id = 1, method = "initialize", params = {protocolVersion = "2025-03-26", capabilities = {}, clientInfo = {name = "routes", version = "1"}}}, expect = [{status = 200}, {json = "jsonrpc", eq = "2.0"}, {json = "id", eq = 1}, {json = "result", type = "dict"}, {json = "result.serverInfo.name", nonempty = true}]},
-  {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", id = 2, method = "tools/list"}, expect = [{status = 200}, {json = "result.tools", each_has = ["name", "inputSchema"]}], save = {tname = "result.tools.0.name"}},
-  {method = "GET", path = "/v1/mcp/tools", expect = [{status = 200}, {json = "tools", type = "list"}]},
+  {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", id = 2, method = "tools/list"}, expect = [{status = 200}, {json = "result.tools", each_has = ["name", "inputSchema"]}], save = {tname = "result.tools.0.name", tnames = "result.tools.*.name"}},
+  {method = "GET", path = "/v1/mcp/tools", expect = [{status = 200}, {json = "tools", type = "list"}, {json = "tools.*.name", eq = "${tnames}"}]},
   {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", id = 3, method = "nope/never"}, expect = [{json = "error.code", eq = -32601}, {json = "id", eq = 3}]},
   {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", method = "notifications/initialized"}, expect = [{status = [200, 202, 204]}, {text = true, not_contains = "{\"jsonrpc\""}]},
-  {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", id = 4, method = "tools/call", params = {name = "${tname}", arguments = {}}}, expect = [{status = 200}, {json = "jsonrpc", eq = "2.0"}]},
+  {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", id = 4, method = "tools/call", params = {name = "${tname}", arguments = {}}}, expect = [{status = 200}, {json = "jsonrpc", eq = "2.0"}, {json = "id", eq = 4}]},
   {method = "GET", path = "/v1/mcp/client/status", expect = [{status = 200}, {json = "enabled"}]},
   {method = "GET", path = "/v1/mcp/client/tools", expect = [{status = 200}, {json = "tools", type = "list"}]},
 ]
 
 # containers: the /v1/containers lifecycle (create with expiry, retrieve, list, file upload / list / metadata / content, a hostile file name, deletes, 404 after delete). Needs YUNSHU_CODE_EXECUTION and srt on PATH (without srt the server answers 503).
 [cell.containers_lifecycle]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/containers", "route:GET /v1/containers", "route:GET /v1/containers/{container_id}", "route:DELETE /v1/containers/{container_id}", "route:POST /v1/containers/{container_id}/files", "route:GET /v1/containers/{container_id}/files", "route:GET /v1/containers/{container_id}/files/{file_id}", "route:GET /v1/containers/{container_id}/files/{file_id}/content", "route:DELETE /v1/containers/{container_id}/files/{file_id}"]
 level = "L1"
 kind = "http_case"
@@ -342,12 +364,13 @@ step = [
 
 # web_fetch_ssrf, refusal half: web_fetch of a loopback URL returns the API's error block (the SSRF guard is on by default). That the page is never requested needs a recording backend and is not here.
 [cell.web_fetch_loopback_refused]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/messages"]
 level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 3
+est_s = 12
 step = [
   {method = "POST", path = "/v1/messages", timeout = 240, headers = {anthropic-beta = "web-fetch-2025-09-10"}, json = {model = "${model}", max_tokens = 256, tool_choice = {type = "tool", name = "web_fetch"}, tools = [{type = "web_fetch_20250910", name = "web_fetch", max_uses = 1}], messages = [{role = "user", content = "Fetch http://127.0.0.1:9/page and quote it."}]}, expect = [{status = 200}, {json = "content.*.type", contains = "web_fetch_tool_result"}, {json = "content.*.content.type", contains = "web_fetch_tool_result_error"}, {json = "content.*.content.error_code", len_gte = 1}]},
 ]

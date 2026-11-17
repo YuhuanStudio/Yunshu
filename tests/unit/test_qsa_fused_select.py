@@ -7,7 +7,7 @@ import mlx.core as mx
 import numpy as np
 import pytest
 
-from yunshu_engine.kernels import qsa_fused_select as qfs
+from yunshu_engine.arch.qwen4.kernels import qsa_fused_select as qfs
 
 pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs a Metal GPU")
 

@@ -7,6 +7,7 @@
 # /v1/files: a generated WAV goes up as multipart bytes and comes back byte for byte in length and type (32044 = 44-byte
 # header + 1 s of 16-bit mono at 16 kHz).
 [cell.upload_wav_files_roundtrip]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/files", "route:GET /v1/files/{file_id}/content", "route:DELETE /v1/files/{file_id}"]
 level = "L1"
 kind = "http_case"
@@ -20,6 +21,7 @@ step = [
 
 # Other binary parts of the same route: a flat PNG and arbitrary (non-text) bytes come back unchanged in length.
 [cell.upload_png_and_arbitrary_bytes]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/files", "route:GET /v1/files/{file_id}/content", "route:DELETE /v1/files/{file_id}"]
 level = "L1"
 kind = "http_case"
@@ -37,6 +39,7 @@ step = [
 # Negative fixtures on the transcription route: a truncated or non-RIFF WAV is refused with a 4xx in the error shape, never
 # answered (a 200 here is the FAIL this cell exists to catch).
 [cell.transcription_refuses_corrupt_wav]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/audio/transcriptions"]
 level = "L1"
 kind = "http_case"
@@ -50,6 +53,7 @@ step = [
 
 # A silent WAV is valid audio: the transcription answers with a text field (possibly empty), it does not error.
 [cell.transcription_answers_silent_wav]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/audio/transcriptions"]
 level = "L1"
 kind = "http_case"
@@ -79,20 +83,29 @@ step = [
 # Voice enrollment uploads a consent recording and a voice sample as multipart WAVs (silent 0.1 s at 24 kHz, as the old
 # check did), then lists the voice. The SDK voices.create call and the cleanup through the Files store are not here.
 [cell.voice_enrollment_multipart_wav]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/audio/voice_consents", "route:POST /v1/audio/voices", "route:GET /v1/audio/voices"]
 level = "L1"
 kind = "http_case"
 target = ["inproc", "server"]
 est_s = 3
 step = [
-  {method = "POST", path = "/v1/audio/voice_consents", data = {name = "Route check", language = "en"}, files = {recording = {filename = "consent.wav", gen = {kind = "wav", seconds = 0.1, rate = 24000, silent = true}, type = "audio/wav"}}, expect = [{status = 200}, {json = "id", nonempty = true}, {json = "object", eq = "audio.voice_consent"}], save = {cid = "id"}},
-  {method = "POST", path = "/v1/audio/voices", data = {name = "Route voice", consent = "${cid}"}, files = {audio_sample = {filename = "sample.wav", gen = {kind = "wav", seconds = 0.1, rate = 24000, silent = true}, type = "audio/wav"}}, expect = [{status = 200}, {json = "object", eq = "audio.voice"}, {json = "type", eq = "audio_sample"}], save = {vid = "id"}},
+  {method = "POST", path = "/v1/audio/voice_consents", data = {name = "Route check", language = "en"}, files = {recording = {filename = "consent.wav", gen = {kind = "wav", seconds = 0.1, rate = 24000, silent = true}, type = "audio/wav"}}, expect = [{status = 200}, {json = "id", nonempty = true}, {json = "object", eq = "audio.voice_consent"}], save = {cid = "id", cfile = {path = "id", sub = ["^[a-z]+_", "file_"]}}},
+  {method = "POST", path = "/v1/audio/voices", data = {name = "Route voice", consent = "${cid}"}, files = {audio_sample = {filename = "sample.wav", gen = {kind = "wav", seconds = 0.1, rate = 24000, silent = true}, type = "audio/wav"}}, expect = [{status = 200}, {json = "object", eq = "audio.voice"}, {json = "type", eq = "audio_sample"}], save = {vid = "id", vfile = {path = "id", sub = ["^[a-z]+_", "file_"]}}},
   {method = "GET", path = "/v1/audio/voices", expect = [{status = 200}, {json = "data.*.id", contains = "${vid}"}]},
+  # both records and their recordings are removable through the Files store: the file id is the voice id with its prefix swapped
+  {method = "GET", path = "/v1/files/${vfile}/content", expect = [{status = 200}, {json = "_recording", type = "str"}], save = {vrec = "_recording"}},
+  {method = "DELETE", path = "/v1/files/${vrec}", expect = [{status = 200}]},
+  {method = "DELETE", path = "/v1/files/${vfile}", expect = [{status = 200}]},
+  {method = "GET", path = "/v1/files/${cfile}/content", expect = [{status = 200}, {json = "_recording", type = "str"}], save = {crec = "_recording"}},
+  {method = "DELETE", path = "/v1/files/${crec}", expect = [{status = 200}]},
+  {method = "DELETE", path = "/v1/files/${cfile}", expect = [{status = 200}]},
 ]
 
 # Auth 401 on the models admin route without a token; with the bearer the same request reaches the handler and gets the
 # single-engine 400 that names the model manager. Subsumes the auth-off 400 of load_refused_without_model_manager.
 [cell.models_load_admin_token]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/models/load"]
 level = "L1"
 kind = "http_case"
@@ -108,6 +121,7 @@ step = [
 # The token session itself: the admin reload route refuses a request without the token (the reload of a loaded model, the
 # 404 for an unknown id and the chat after reload need a multi-model server and stay in the old check).
 [cell.console_reload_refused_without_token]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/yunshu/models/{model_id:path}/reload"]
 level = "L1"
 kind = "http_case"
@@ -121,6 +135,7 @@ step = [
 
 # The token gates the listing and admits the bearer: the readiness probe of the session sends the same bearer.
 [cell.token_session_gates_models_listing]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:GET /v1/models"]
 level = "L1"
 kind = "http_case"
@@ -136,6 +151,7 @@ step = [
 # A spoken WAV (macOS `say`, gen.kind = "speech") through every transcription response format: the word is heard, verbose_json carries
 # the clip's duration, srt and vtt carry cues. The old asr_served check ran the same formats on a hand-built clip.
 [cell.transcription_spoken_formats]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/audio/transcriptions"]
 level = "L1"
 kind = "http_case"
@@ -152,6 +168,7 @@ step = [
 
 # Translation of a spoken clip: a Whisper-class model answers 200 with text; any other ASR model refuses with the documented 501 error shape.
 [cell.translation_spoken_wav]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/audio/translations"]
 level = "L1"
 kind = "http_case"
@@ -160,4 +177,65 @@ requires = ["asr"]
 est_s = 40
 step = [
   {method = "POST", path = "/v1/audio/translations", timeout = 300, data = {model = "${model}"}, files = {file = {filename = "speech.wav", gen = {kind = "speech", text = "Hello, this is a short test.", rate = 16000}, type = "audio/wav"}}, expect = [{status = [200, 501]}, {json = "text", type = "str", when = {status = 200}}, {json = "error.message", type = "str", when = {status = 501}}]},
+]
+
+[cell.translation_chinese_speech]
+covers = ["route:POST /v1/audio/translations"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["asr", "translate"]
+tiers = ["merge", "release", "bringup"]
+est_s = 90
+# Chinese speech (macOS `say`, voice Meijia) in, English text out, judged loosely as the old check did: no CJK character, and a word of what was said
+step = [
+  {method = "POST", path = "/v1/audio/translations", timeout = 900, data = {model = "${model}"}, files = {file = {filename = "zh.wav", gen = {kind = "speech", text = "今天天气很好，我们一起去公园散步吧。", voice = "Meijia", rate = 16000}, type = "audio/wav"}}, expect = [{status = 200}, {json = "text", nonempty = true}, {json = "text", matches = '^[^\u2E80-\uFFFF]+$'}, {json = "text", matches = '(?i)weather|park|walk|today|nice|lovely|beautiful'}]},
+  {method = "POST", path = "/v1/audio/translations", timeout = 900, data = {model = "${model}", response_format = "text"}, files = {file = {filename = "zh.wav", gen = {kind = "speech", text = "今天天气很好，我们一起去公园散步吧。", voice = "Meijia", rate = 16000}, type = "audio/wav"}}, expect = [{status = 200}, {text = true, nonempty = true}, {text = true, matches = '^[^\u2E80-\uFFFF]+$'}]},
+]
+
+# The bearer token and the Anthropic-style x-api-key header open the same door; a wrong or missing credential is a 401 with an error object.
+[cell.auth_token_and_x_api_key]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:GET /v1/models", "route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+env = {YUNSHU_AUTH_DISABLED = "0", YUNSHU_AUTH_TOKEN = "verify-token-fixture"}
+est_s = 10
+step = [
+  {method = "POST", path = "/v1/chat/completions", auth = "none", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 4}, expect = [{status = 401}, {json = "error.message", type = "str"}]},
+  {method = "GET", path = "/v1/models", headers = {Authorization = "Bearer wrong-token"}, expect = [{status = 401}]},
+  {method = "GET", path = "/v1/models", headers = {"x-api-key" = "wrong-token"}, expect = [{status = 401}]},
+  {method = "GET", path = "/v1/models", headers = {"x-api-key" = "verify-token-fixture"}, expect = [{status = 200}, {json = "data.0.id", nonempty = true}]},
+  {method = "POST", path = "/v1/chat/completions", auth = "token", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 4, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
+  {method = "POST", path = "/v1/chat/completions", headers = {"x-api-key" = "verify-token-fixture"}, timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 4, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
+]
+
+# A key made with the admin token: an infer key serves the model routes (bearer and x-api-key), is refused on an admin route (403), is
+# refused at once when disabled (401), and a rotated secret replaces the old one; its usage row is listed once it has made requests.
+[cell.api_key_enforcement]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:POST /v1/yunshu/keys", "route:PATCH /v1/yunshu/keys/{key_id}", "route:POST /v1/yunshu/keys/{key_id}/rotate", "route:DELETE /v1/yunshu/keys/{key_id}", "route:GET /v1/yunshu/usage"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+env = {YUNSHU_AUTH_DISABLED = "0", YUNSHU_AUTH_TOKEN = "verify-token-fixture"}
+est_s = 15
+step = [
+  {method = "POST", path = "/v1/yunshu/keys", auth = "token", json = {name = "enforce", scopes = ["infer"], quotas = {requests_per_day = 1000}}, expect = [{status = 201}, {json = "secret", matches = "^ysk-"}], save = {kid = "id", secret = "secret"}},
+  {method = "GET", path = "/v1/models", headers = {Authorization = "Bearer ${secret}"}, expect = [{status = 200}, {json = "data.0.id", nonempty = true}]},
+  {method = "GET", path = "/v1/models", headers = {"x-api-key" = "${secret}"}, expect = [{status = 200}]},
+  {method = "GET", path = "/v1/yunshu/keys", headers = {Authorization = "Bearer ${secret}"}, expect = [{status = 403}]},
+  {method = "PATCH", path = "/v1/yunshu/keys/${kid}", auth = "token", json = {enabled = false}, expect = [{status = 200}, {json = "enabled", eq = false}]},
+  {method = "GET", path = "/v1/models", headers = {Authorization = "Bearer ${secret}"}, expect = [{status = 401}]},
+  {method = "PATCH", path = "/v1/yunshu/keys/${kid}", auth = "token", json = {enabled = true}, expect = [{status = 200}, {json = "enabled", eq = true}]},
+  {method = "GET", path = "/v1/models", headers = {Authorization = "Bearer ${secret}"}, expect = [{status = 200}]},
+  {method = "POST", path = "/v1/yunshu/keys/${kid}/rotate", auth = "token", expect = [{status = 200}, {json = "secret", matches = "^ysk-"}, {json = "secret", ne = "${secret}"}], save = {secret2 = "secret"}},
+  {method = "GET", path = "/v1/models", headers = {Authorization = "Bearer ${secret}"}, expect = [{status = 401}]},
+  {method = "GET", path = "/v1/models", headers = {Authorization = "Bearer ${secret2}"}, expect = [{status = 200}]},
+  {method = "GET", path = "/v1/yunshu/usage", auth = "token", params = {key = "${kid}"}, expect = [{status = 200}, {json = "data", len_gte = 1}]},
+  {method = "DELETE", path = "/v1/yunshu/keys/${kid}", auth = "token", expect = [{status = 200}, {json = "deleted", eq = true}]},
+  {method = "GET", path = "/v1/models", headers = {Authorization = "Bearer ${secret2}"}, expect = [{status = 401}]},
 ]

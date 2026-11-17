@@ -5,7 +5,7 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 nn = pytest.importorskip("mlx.nn")
 
-from yunshu_engine.dflash_tree import _stack_linears, _stacked_mlp  # noqa: E402
+from yunshu_engine.arch.qwen35.dflash_tree import _stack_linears, _stacked_mlp  # noqa: E402
 
 
 def _linear(n, k, bits, seed):
@@ -48,7 +48,7 @@ def test_stacked_mlp_matches_the_gated_mlp():
 def test_shared_masks_equal_fresh_masks_and_are_reused():
     from mlx_vlm.speculative.drafters.qwen3_dflash import dflash as vendor
 
-    from yunshu_engine.dflash_tree import share_masks
+    from yunshu_engine.arch.qwen35.dflash_tree import share_masks
 
     fresh = vendor.create_causal_mask
     share_masks()

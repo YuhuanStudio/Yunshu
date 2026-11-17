@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 
 pytest.importorskip("mlx.core")
-from yunshu_engine import dflash_fast as fast  # noqa: E402
-from yunshu_engine import mtp_lane
-from yunshu_engine import tree_verify as tv
+from yunshu_engine.arch.qwen35 import dflash_fast as fast  # noqa: E402
+from yunshu_engine.arch.qwen35 import mtp_lane
+from yunshu_engine.arch.qwen35 import tree_verify as tv
 
 
 @pytest.fixture
@@ -131,8 +131,8 @@ def test_live_context_bound(monkeypatch, admission):
 
 
 def test_chain_handoff_preserves_cache_copy_history_and_bonus():
+    from yunshu_engine.arch.qwen35.dflash_copy import resume_chain
     from yunshu_engine.copy_drafter import CopyDrafter
-    from yunshu_engine.dflash_copy import resume_chain
 
     draft = SimpleNamespace(accept_lens=[3, 4], config=SimpleNamespace())
     copy = CopyDrafter(max_draft=15)
@@ -286,7 +286,7 @@ def test_single_remaining_token_and_failure_restore_the_sum_scope(
     # Unknown target KV length must be loggable, including with INFO enabled by
     # an earlier engine/server setup in the full suite.
     caplog.set_level(log_level, logger=fast.logger.name)
-    from yunshu_engine import dflash_plan
+    from yunshu_engine.arch.qwen35 import dflash_plan
     from yunshu_engine.kernels import lane_linear
 
     bindings = []
@@ -478,7 +478,7 @@ def test_gathered_prework_reads_the_window_in_kernel():
     assert "conv_idx[" in source and "conv_prev[" in source
     assert "conv_state" not in source and "conv_out" not in source
     # the conv taps, sums and activation lines are the omlx kernel's own
-    from yunshu_engine.kernels.omlx import qwen35_gdn_prework as gp
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_gdn_prework as gp
 
     for line in (
         "acc += float(xv) * float(conv_w[channel * 4 + tap]);",
@@ -508,7 +508,7 @@ def test_drafter_bits_setting_defaults_to_the_measured_eight_bits(monkeypatch):
 
 
 def test_copy_rounds_do_not_feed_the_node_budget():
-    from yunshu_engine import dflash_fast
+    from yunshu_engine.arch.qwen35 import dflash_fast
     from yunshu_engine.spec_schedule import NodeBudget
 
     budget = NodeBudget(15)
@@ -586,7 +586,8 @@ def test_graft_width_keeps_default_fast_dflash_route(monkeypatch, admission):
 def _fake_rounds(monkeypatch, nodes):
     """rounds() on fakes: ``nodes`` lists the node count chosen for each round (0 = plain row,
     >0 = model tree). Returns the event log and a factory for the round iterator."""
-    from yunshu_engine import dflash_plan, dflash_tree, spec_metrics, spec_schedule
+    from yunshu_engine import spec_metrics, spec_schedule
+    from yunshu_engine.arch.qwen35 import dflash_plan, dflash_tree
     from yunshu_engine.kernels import lane_linear
 
     events = []
@@ -718,7 +719,7 @@ def test_debug_log_traces_every_round(monkeypatch, caplog):
     import logging
 
     events, start = _fake_rounds(monkeypatch, [0, 2, 2])
-    with caplog.at_level(logging.DEBUG, logger="yunshu_engine.dflash_fast"):
+    with caplog.at_level(logging.DEBUG, logger="yunshu_engine.arch.qwen35.dflash_fast"):
         list(start(4))
     lines = [
         r.getMessage() for r in caplog.records if "DFlash round:" in r.getMessage()

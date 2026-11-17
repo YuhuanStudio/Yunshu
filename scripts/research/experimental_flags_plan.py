@@ -46,6 +46,15 @@ EVIDENCE = {
         ],
         "Speed A/B queued; KLD vs reference and peak memory at 8192 are the open items before a default.",
     ),
+    "YUNSHU_ESTREAM_LAYER_MAJOR": (
+        "prefill",
+        "partial",
+        [
+            "tests/unit/test_expert_stream.py (layer-major == span-by-span == resident bit for bit, reads once per layer, checkpoint snapshots, fallback)",
+            "verify run estream-glm-lm3-aa569599c738 (GLM-5.3 streamed, identity 10/10, apc PASS, layer-major engaged: 504 layer stacks, job_swap 0)",
+        ],
+        "Identity and APC equivalence hold on GLM-5.3; the cold TTFT table at 8K/32K/64K (6953-token prompt 133 s -> 38 s) and a Flash-Next packed-layer path are the open items before the flag is deleted.",
+    ),
     "YUNSHU_GENERIC_HEAD": (
         "generic_head",
         "pending",
@@ -54,15 +63,6 @@ EVIDENCE = {
             "python/yunshu_engine/round_driver/dspark.py (upstream mlx-vlm deepseek_v4_dspark drafter)",
         ],
         "gspec identity table (spec on vs off, teacher-forced T=1 vs window) and ms/round on DeepSeek-V4-Flash are the open items: windows are not bitwise T=1 on stock kernels, so request/default stay opt-in.",
-    ),
-    "YUNSHU_ESTREAM_RESIDENT": (
-        "expert_stream",
-        "pending",
-        [
-            "tests/unit/test_expert_stream.py (streamed == resident per token, arena LRU, pack, placeholders)",
-            "python/yunshu_engine/expert_stream.py (attach, LayerArena, StreamedSwitch)",
-        ],
-        "Identity at 50% resident on Flash-Next oQ2.5e (1K and 8K greedy tokens) and tok/s, hit rate and bytes read per token at 100/75/50/25% resident are the open items; DeepSeek-V4 and GLM runs decide the default budget rule. Kept off by default.",
     ),
 }
 

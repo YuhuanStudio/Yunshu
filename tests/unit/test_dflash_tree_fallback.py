@@ -6,14 +6,14 @@ import pytest
 
 pytest.importorskip("mlx.core")
 
-from yunshu_engine import tree_verify as tv  # noqa: E402
+from yunshu_engine.arch.qwen35 import tree_verify as tv  # noqa: E402
 
 
 @pytest.mark.parametrize(
     "request_kind", ["grammar", "target_hidden_adapter", "sampled"]
 )
 def test_dflash_tree_preserves_special_request_verifier(monkeypatch, request_kind):
-    from yunshu_engine import dflash_tree, mtp_lane
+    from yunshu_engine.arch.qwen35 import dflash_tree, mtp_lane
 
     monkeypatch.setattr(dflash_tree, "supported", lambda *_: True)
     monkeypatch.setattr(tv, "lane_ready", lambda *_: True)

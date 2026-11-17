@@ -234,8 +234,8 @@ def exact_verify(request=None, guide=None):
     ):
         yield
         return
-    from .kernels import omlx
-    from .kernels.omlx import qwen35_verify_qmm as qmm
+    from yunshu_engine.arch.qwen35.kernels import omlx
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm as qmm
 
     active = batch_invariant._STATE["active"]
     serial = _SERIAL_VERIFY
@@ -643,7 +643,8 @@ def dflash_rounds(model, draft_model, prompt_cache, hidden, *, request, **kw):
         _reserve_dflash_target_cache,
     )
 
-    from . import mtp_lane
+    from yunshu_engine.arch.qwen35 import mtp_lane
+
     from .copy_drafter import CopyDrafter
     from .keyed_sampling import KeyedSampler
 

@@ -12,7 +12,7 @@ pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs a Met
 
 from mlx_vlm.speculative.cache_state import start_speculative_cache  # noqa: E402
 
-from yunshu_engine.kernels import qwen4_attn_epilogue as epi  # noqa: E402
+from yunshu_engine.arch.qwen4.kernels import qwen4_attn_epilogue as epi  # noqa: E402
 
 
 @pytest.fixture(scope="module")

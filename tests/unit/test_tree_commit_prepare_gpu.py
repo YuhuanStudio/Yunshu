@@ -3,7 +3,7 @@
 import mlx.core as mx
 import pytest
 
-from yunshu_engine import tree_verify as tv
+from yunshu_engine.arch.qwen35 import tree_verify as tv
 
 from .test_round_driver_dflash import restore_probe_lane_mode, target  # noqa: F401
 from .test_round_driver_one_forward import _joined

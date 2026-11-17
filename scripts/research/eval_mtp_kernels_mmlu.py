@@ -39,7 +39,7 @@ from omlx.patches import (  # noqa: E402
 )
 from omlx.patches.mlx_vlm_mtp import qwen35_verify_linear  # noqa: E402
 
-from yunshu_engine.mlxvlm_mtp import _load_drafter_in_memory  # noqa: E402
+from yunshu_engine.arch.qwen35.mlxvlm_mtp import _load_drafter_in_memory  # noqa: E402
 from yunshu_engine.mrope import clear_rope_state  # noqa: E402
 
 model_dir, qfile, n, out_path = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]

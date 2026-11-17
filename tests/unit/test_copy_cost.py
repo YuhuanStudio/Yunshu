@@ -92,7 +92,8 @@ def test_long_context_prices_extra_width_out_of_a_mediocre_copy():
 
 
 def test_rejected_cost_policy_has_no_public_setting_or_serving_switch():
-    from yunshu_engine import mtp_lane, settings
+    from yunshu_engine import settings
+    from yunshu_engine.arch.qwen35 import mtp_lane
 
     assert "YUNSHU_SPEC_COPY_COST" not in settings.REGISTRY
     assert "copy_cost" not in mtp_lane._STATE

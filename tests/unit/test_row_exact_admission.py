@@ -8,7 +8,7 @@ import mlx.core as mx
 import mlx.nn as nn
 import pytest
 
-from yunshu_engine.kernels.omlx import row_exact_qmv as rq
+from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv as rq
 
 
 def _linear(k, bits=4, group_size=32):

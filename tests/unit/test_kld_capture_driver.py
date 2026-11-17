@@ -27,11 +27,11 @@ def hooks(monkeypatch, tmp_path):
     from mlx_vlm.models.qwen3_5 import language as l35
     from scripts.kldcap import capture
 
+    from yunshu_engine.arch.qwen4 import flashnext as fn
     from yunshu_engine.round_driver import driver as rd
-    from yunshu_engine.round_driver import flashnext as fn
 
     monkeypatch.setenv("KLD_CACHE_DIR", str(tmp_path))
-    from yunshu_engine.round_driver import forward as fwd
+    from yunshu_engine.arch.qwen35 import forward as fwd
 
     for obj, name in (
         (fwd, "lane_forward"),
@@ -57,7 +57,7 @@ def _prefill(lm, ids, chunk=256):
 
 
 def test_capture_follows_driver_prefill(tiny, hooks):
-    from yunshu_engine.round_driver import forward as fwd
+    from yunshu_engine.arch.qwen35 import forward as fwd
 
     capture, out = hooks
     ids = [(7 * i + 11) % 500 for i in range(700)]  # several prefill segments
@@ -94,7 +94,7 @@ def test_restored_prefix_writes_nothing(tiny, hooks, monkeypatch):
 
     capture, out = hooks
     capture.install("cand", "qwen3_5")
-    from yunshu_engine.round_driver import forward as fwd
+    from yunshu_engine.arch.qwen35 import forward as fwd
 
     inner = fwd.lane_forward
     seen = []
@@ -127,9 +127,9 @@ def test_flash_next_prefill_is_hooked(monkeypatch, tmp_path):
 
     from scripts.kldcap import capture
 
+    from yunshu_engine.arch.qwen4 import flashnext as fn
+    from yunshu_engine.arch.qwen35 import forward as fwd
     from yunshu_engine.round_driver import driver as rd
-    from yunshu_engine.round_driver import flashnext as fn
-    from yunshu_engine.round_driver import forward as fwd
 
     for obj, name in (
         (fwd, "lane_forward"),

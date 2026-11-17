@@ -234,3 +234,23 @@ def test_distinct_words_in_an_http_step_fails_a_repeating_answer():  # negative 
     with pytest.raises(executors.Fail, match="distinct_words_gte 4"):
         executors.executor("http_case")(cell([step]), Ctx(client=client))
 
+
+
+def test_lookup_filters_a_list_by_key_and_joined_len_gte_measures_the_join():
+    from yunshu_verify import expect as ex
+
+    body = {"events": [{"type": "text", "delta": "pine"}, {"type": "audio", "delta": "AAAA"}, {"type": "text", "delta": "apple"}, {"type": "done"}]}
+    assert ex.lookup(body, "events.?type=text.delta") == ["pine", "apple"]
+    assert ex.lookup(body, "events.?type=audio.delta") == ["AAAA"]
+    assert ex.OPS["joined_len_gte"](["AAAA", "BB"], 6) and not ex.OPS["joined_len_gte"](["AAAA"], 6)
+
+
+def test_png_fixture_takes_an_optional_size():
+    import base64
+
+    from yunshu_verify.executors import http_case as hc
+
+    small = hc._sub("${png_b64:1,2,3}", {})
+    big = hc._sub("${png_b64:1,2,3,64}", {})
+    assert len(base64.b64decode(big)) > len(base64.b64decode(small))
+    assert hc._sub("${png_uri:1,2,3,32}", {}).startswith("data:image/png;base64,")

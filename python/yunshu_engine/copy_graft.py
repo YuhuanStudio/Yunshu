@@ -108,7 +108,7 @@ def verify_graft(lm, cache, bonus, model_drafts, copied, token_dtype):
     """
     import mlx.core as mx
 
-    from . import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
 
     m, n = int(model_drafts.size), len(copied)
     shared = min(m, n)
