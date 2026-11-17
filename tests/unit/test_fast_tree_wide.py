@@ -9,7 +9,6 @@ from types import SimpleNamespace
 import mlx.core as mx
 import pytest
 
-from yunshu_engine.arch.qwen35 import dflash_fast as fast
 from yunshu_engine.arch.qwen35 import tree_verify as tv
 from yunshu_engine.arch.qwen35.dflash_plan import FastShape
 
@@ -44,7 +43,7 @@ def _chain(w):
 
 def _forward(layer, state, rows):
     w = int(rows[0].shape[1])
-    return fast.gdn_forward(_chain(w), layer, state, *rows)
+    return _chain(w).gdn_forward(layer, state, *rows)
 
 
 def _replay(gate_rows, layer, state, keep):
