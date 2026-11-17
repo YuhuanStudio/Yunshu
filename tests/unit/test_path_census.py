@@ -50,6 +50,10 @@ PU_IDS = {
     "PU-5": "MTP head",
     "PU-6": "row-exact linear",
     "PU-7": "prefill split",
+    "PU-8": "MoE expert block",
+    "PU-9": "row KV batch classes",
+    "PU-10": "speculative verify forward",
+    "PU-11": "logprob reduction",
 }
 
 # python-relative "file::qualname" -> (mechanism, class, PU id, one-line reason)
@@ -210,19 +214,19 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     "yunshu_engine/kernels/gdn_prefill.py::fused_conv_silu": (
         "2 gdn",
         "b",
-        "PU-0",
+        "PU-7",
         "fused conv + SiLU prefill kernel, stock conv1d is the same math",
     ),
     "yunshu_engine/kernels/gdn_prefill.py::install_fused_conv": (
         "2 gdn",
         "b",
-        "PU-0",
+        "PU-7",
         "installs the fused conv over the upstream GDN conv",
     ),
     "yunshu_engine/kernels/gdn_prefill.py::install_norm_scale": (
         "2 gdn",
         "b",
-        "PU-0",
+        "PU-7",
         "norm-scale replacement, same math as the stock q/k norm",
     ),
     "yunshu_engine/kernels/gdn_prefill.py::install": (
@@ -349,25 +353,25 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::router": (
         "3 moe",
         "b",
-        "PU-0",
+        "PU-8",
         "Flash-Next grouped-expert router, separate from the Qwen3.5 gather",
     ),
     "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::picks": (
         "3 moe",
         "b",
-        "PU-0",
+        "PU-8",
         "Flash-Next expert picks, same routing as router",
     ),
     "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::expert_gateup": (
         "3 moe",
         "b",
-        "PU-0",
+        "PU-8",
         "Flash-Next gate-up expert matmul, parallel to the Qwen3.5 gather",
     ),
     "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::expert_down_y": (
         "3 moe",
         "b",
-        "PU-0",
+        "PU-8",
         "Flash-Next down expert matmul, parallel to the Qwen3.5 gather",
     ),
     # 4 linear
@@ -471,19 +475,19 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     "yunshu_engine/round_driver/dense.py::DenseBatch": (
         "5 kv",
         "b",
-        "PU-0",
+        "PU-9",
         "dense window contract over the same Slots and slot_attention",
     ),
     "yunshu_engine/round_driver/generic.py::GenericBatch": (
         "5 kv",
         "b",
-        "PU-0",
+        "PU-9",
         "generic window contract (begin/commit/abort) parallel to DecodeBatch",
     ),
     "yunshu_engine/arch/qwen4/flashnext.py::FlashNextBatch": (
         "5 kv",
         "b",
-        "PU-0",
+        "PU-9",
         "Flash-Next window contract parallel to DecodeBatch",
     ),
     "yunshu_engine/kernels/int8_kv.py::Int8KVCache": (
@@ -508,7 +512,7 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     "yunshu_engine/arch/qwen35/forward.py::lane_forward": (
         "6 prefill",
         "b",
-        "PU-0",
+        "PU-7",
         "single-row lane prefill duplicates the packed prefill math",
     ),
     "yunshu_engine/blocks/span.py::grid_cut": (
@@ -611,55 +615,55 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     "yunshu_engine/round_driver/dflash_row.py::DFlashDrafter": (
         "7 speculative",
         "b",
-        "PU-0",
+        "PU-5",
         "DFlash row drafter of the generic layer, parallel to the Qwen3.5 DFlash rows",
     ),
     "yunshu_engine/arch/qwen35/dflash.py::DFlashBatch": (
         "7 speculative",
         "b",
-        "PU-0",
+        "PU-5",
         "DFlash rows for Qwen3.5, parallel window contract and step loop",
     ),
     "yunshu_engine/arch/qwen4/flashnext_dflash.py::FlashNextDFlash": (
         "7 speculative",
         "b",
-        "PU-0",
+        "PU-5",
         "DFlash rows for Flash-Next, parallel window contract and step loop",
     ),
     "yunshu_engine/arch/qwen4/flashnext_dflash.py::walk_on_device": (
         "7 speculative",
         "b",
-        "PU-0",
+        "PU-5",
         "inline accept-length walk, parallel to speculative.accept",
     ),
     "yunshu_engine/arch/qwen4/flashnext.py::chain_forward": (
         "7 speculative",
         "b",
-        "PU-0",
+        "PU-10",
         "Flash-Next chain verify, parallel to the native chain forward",
     ),
     "yunshu_engine/arch/qwen4/flashnext.py::chain_forward_capture": (
         "7 speculative",
         "b",
-        "PU-0",
+        "PU-10",
         "Flash-Next chain verify with capture, parallel to native_chain_forward",
     ),
     "yunshu_engine/arch/qwen4/flashnext.py::_row_verify": (
         "7 speculative",
         "b",
-        "PU-0",
+        "PU-10",
         "Flash-Next per-row verify, parallel to the packed verify",
     ),
     "yunshu_engine/round_driver/verify.py::forward": (
         "7 speculative",
         "b",
-        "PU-0",
+        "PU-10",
         "chain verify forward, parallel to native_chain_forward",
     ),
     "yunshu_engine/round_driver/verify.py::native_chain_forward": (
         "7 speculative",
         "b",
-        "PU-0",
+        "PU-10",
         "packed native chain verify, parallel to chain_forward",
     ),
     "yunshu_engine/arch/qwen35/mtp_lane.py::rounds": (
@@ -678,25 +682,25 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     "yunshu_engine/blocks/head.py::top_logprobs": (
         "8 sampling",
         "b",
-        "PU-0",
+        "PU-11",
         "host top-k logprobs; device variant selects the same tokens",
     ),
     "yunshu_engine/blocks/head.py::top_logprobs_rows": (
         "8 sampling",
         "b",
-        "PU-0",
+        "PU-11",
         "per-row host top-k logprobs",
     ),
     "yunshu_engine/blocks/head.py::top_logprobs_device": (
         "8 sampling",
         "b",
-        "PU-0",
+        "PU-11",
         "device top-k logprobs, same selection as the host path",
     ),
     "yunshu_engine/round_driver/driver.py::row_logprobs": (
         "8 sampling",
         "b",
-        "PU-0",
+        "PU-11",
         "per-row log-softmax for verify windows, same rule as constrained_spec",
     ),
     # 9 hooks
@@ -734,7 +738,7 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     "yunshu_engine/arch/qwen35/dflash_plan.py::reorder": (
         "10 thresholds",
         "b",
-        "PU-0",
+        "PU-3",
         "width==1 DFlash shape, parallel to walk_on_device",
     ),
 }
