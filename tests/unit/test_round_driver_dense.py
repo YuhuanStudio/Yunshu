@@ -343,3 +343,43 @@ def test_quantized_dense_windows_equal_one_token_decode_bit_for_bit():
         assert h.stats.spec_drafted > 0 and h.stats.spec_accepted > 0
         assert [e.token for e in on] == [e.token for e in off]
         assert [e.logprob for e in on] == [e.logprob for e in off], "a window changed a reported logprob"
+
+
+def _stage_rows(model, ids, feed, windowed):
+    """Per stage (attn / mlp / out of each layer, then the logits), the rows of the fed tokens: one window of
+    ``len(feed)`` positions or ``len(feed)`` one-token steps over the same prefilled row."""
+    lm = textlm.TextLM(model)
+    batch = dense.DenseBatch(lm)
+    row = _prefilled(model, ids)
+    batch.join([row])
+    batch.rows = [row]
+    seqs = [feed] if windowed else [[t] for t in feed]
+    stages: dict[str, list] = {}
+    for toks in seqs:
+        batch.trace = []
+        logits = batch.forward([len(toks)], mx.array(toks, dtype=mx.int32))
+        batch.trace.append(("logits", logits))
+        mx.eval([a for _, a in batch.trace])
+        for name, a in batch.trace:
+            stages.setdefault(name, []).append(a)
+        batch.commit([len(toks)])
+    return {k: mx.concatenate(v, axis=0) for k, v in stages.items()}
+
+
+@pytest.mark.skipif(not mx.metal.is_available(), reason="the row-exact quantized kernel and the ragged attention are Metal")
+@pytest.mark.parametrize("t", [2, 4])
+def test_a_quantized_dense_window_row_equals_the_one_token_row_stage_by_stage(t):
+    """Names the first stage where a window row differs from the same position decoded alone."""
+    import mlx.nn as nn
+
+    mx.set_default_device(mx.gpu)
+    model = tiny_dense(1)
+    model.set_dtype(mx.bfloat16)
+    nn.quantize(model, group_size=64, bits=4)
+    mx.eval(model.parameters())
+    ids, feed = prompt(20), [9, 21, 30, 5, 44, 17][:t]
+    win = _stage_rows(model, ids, feed, True)
+    one = _stage_rows(model, ids, feed, False)
+    assert list(win) == list(one)
+    for name in win:
+        assert mx.array_equal(win[name], one[name]).item(), f"first divergent stage: {name}"
