@@ -111,3 +111,24 @@ def test_a_long_request_prints_while_it_waits(capsys):
     with probe.heartbeat("t", every=0.05):
         time.sleep(0.3)
     assert capsys.readouterr().out.count("[t] still running") >= 3
+
+
+def test_swap_onset_probe_parses_the_macos_counters():
+    sys.path.insert(0, str(SCRIPT.parent))
+    import swap_onset_probe as sp
+
+    assert (
+        sp.parse_swapusage(
+            "vm.swapusage: total = 5120.00M  used = 3771.94M  free = 1348.06M  (encrypted)"
+        )
+        == 3771.94
+    )
+    assert (
+        sp.parse_swapusage("vm.swapusage: total = 8.00G  used = 2.00G  free = 6.00G")
+        == 2048.0
+    )
+    assert (
+        sp.parse_swapouts("Pages free: 5.\nSwapins:  10.\nSwapouts:   20480.\n")
+        == 20480
+    )
+    assert sp.parse_swapouts("Pages free: 5.") == 0
