@@ -95,6 +95,14 @@ class ExpertFiles:
         self.nocache = nocache
         self.split = split
         self.align = NOCACHE_ALIGN if nocache else 1
+        # A/B of the reader (temporary, see YUNSHU_ESTREAM_READER): host buffer chain, pread into the arena, Metal fast loading
+        self.reader = settings.get("YUNSHU_ESTREAM_READER")
+        self._eio: dict[str, int] = {}
+        if self.reader == "mtlio":
+            from . import estream_io
+
+            if not estream_io.available():
+                raise StreamError("YUNSHU_ESTREAM_READER=mtlio: Metal fast resource loading is not available on this machine")
         self.layers: dict[int, dict[tuple[str, str], Slice]] = {}
         self.num_experts: dict[int, int] = {}
         self._fds: dict[str, int] = {}
@@ -207,6 +215,22 @@ class ExpertFiles:
 
         total = 0
         futs = []
+        if self.reader == "mtlio":  # every tensor of every missed expert in one batch of loads, straight into the slots
+            from . import estream_io
+
+            hs, offs_, sizes, ptrs = [], [], [], []
+            for key, sl in self.layers[layer].items():
+                h = self._eio.get(sl.path)
+                if h is None:
+                    h = self._eio[sl.path] = estream_io.open_file(sl.path)
+                for i, e in enumerate(experts):
+                    hs.append(h)
+                    offs_.append(sl.offset + e * sl.nbytes)
+                    sizes.append(sl.nbytes)
+                    ptrs.append(dests[key][i])
+                total += len(experts) * sl.nbytes
+            estream_io.read(hs, offs_, sizes, ptrs)
+            return total
         if layer in self.packed:  # one record read per expert, then each tensor copied to its destination
             path, rec, offs = self.packed[layer]
             fd = self._fd(path)
@@ -412,7 +436,7 @@ class LayerArena:
         mx.eval(list(self.arrays.values()))
         self._addr: dict[tuple[str, str], int] = {}  # storage address of each arena tensor (direct loads), {} when off
         self._slot_bytes = {key: int(np.prod(arr.shape[1:])) * arr.dtype.size for key, arr in self.arrays.items()}
-        if settings.get("YUNSHU_ESTREAM_DIRECT_LOAD"):
+        if files.reader in ("pread", "mtlio"):
             self._addr = _arena_addresses(self.arrays)
         self.hits = self.misses = self.evictions = 0
         self.bytes_read = 0
