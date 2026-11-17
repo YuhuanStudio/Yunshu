@@ -200,6 +200,7 @@ def usable(at: Any, q_proj_output: Any, keys: Any, position_ids: Any, position_e
     )
 
 
+_CACHE_POSITIONS = mx.zeros((3, 1, 1), dtype=mx.int32)  # stands for the 3-D ids built from the cache offset
 _BASE: list[Any] = [None]  # upstream's method, kept for calls this kernel does not take (counted)
 
 
@@ -209,8 +210,13 @@ def prepare_projected_qkv(
     """Upstream's ``Qwen3_5Attention._prepare_projected_qkv`` with the norm + rope step fused (see the module doc)."""
     B, L, _ = q_proj_output.shape
     explicit_positions = position_ids is not None
-    if explicit_positions and not usable(
-        self, q_proj_output, keys, position_ids, position_embeddings
+    # positions built from the cache offset are 3-D ids, which the kernel takes
+    if not usable(
+        self,
+        q_proj_output,
+        keys,
+        position_ids if explicit_positions else _CACHE_POSITIONS,
+        position_embeddings,
     ):
         from yunshu_engine import fallbacks
 
@@ -241,8 +247,6 @@ def prepare_projected_qkv(
             position_ids = mx.arange(cache_offset, cache_offset + L)
             position_ids = mx.expand_dims(position_ids, axis=0)
             position_ids = mx.tile(position_ids, (3, 1, 1))
-        if not usable(self, q_proj_output, keys, position_ids, position_embeddings):
-            raise ValueError("Qwen4 attention prologue: unsupported projection layout")
     else:
         kv_seq_len += cache.offset + 1 if cache is not None else 0
 

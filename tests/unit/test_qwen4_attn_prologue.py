@@ -107,3 +107,16 @@ def test_dispatches_drop():
     fused = count(lambda: pro.prepare_projected_qkv(at, q, k, v, None, pos, None, None))
     print(f"prologue dispatches: upstream {base}, fused {fused}")
     assert fused <= base - 5, (base, fused)
+
+
+def test_unsupported_layout_without_positions_falls_back_to_upstream():
+    """No explicit position ids and a layout the kernel does not take (fp32): upstream's method runs, no error."""
+    at = attention()
+    q, k, v, _ = inputs(3, 0, 5)
+    q, k, v = q.astype(mx.float32), k.astype(mx.float32), v.astype(mx.float32)
+    from mlx_lm.models.cache import KVCache
+
+    want = upstream(at)(at, q, k, v, KVCache(), None, None, None)
+    got = pro.prepare_projected_qkv(at, q, k, v, KVCache(), None, None, None)
+    for a, b in zip(want[:4], got[:4], strict=True):
+        assert mx.array_equal(a, b).item()
