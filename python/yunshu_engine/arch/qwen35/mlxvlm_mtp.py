@@ -22,7 +22,6 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
-import shutil
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -221,42 +220,6 @@ def _load_mtp_head_tensors(model_path: str, keep_prefix: bool = False) -> dict:
     if not sel:
         raise ValueError(f"No MTP tensors found in {model_path}")
     return sel
-
-
-def _build_drafter(model_path: str, out_dir: str) -> str:
-    """Optional explicit export; serving loads the head in memory instead."""
-    import mlx.core as mx
-
-    out = Path(out_dir)
-    if (out / "model.safetensors").exists() and (out / "config.json").exists():
-        return str(out)
-    out.mkdir(parents=True, exist_ok=True)
-    sel = _load_mtp_head_tensors(model_path)
-    src_cfg = json.loads((Path(model_path) / "config.json").read_text())
-    tc = dict(src_cfg.get("text_config") or {})
-    mx.save_safetensors(str(out / "model.safetensors"), sel, metadata={"format": "mlx"})
-    dcfg = {
-        "model_type": "qwen3_5_mtp",
-        "text_config": tc,
-        "block_size": int(tc.get("mtp_num_hidden_layers", 1) + 2),
-        "tie_word_embeddings": bool(tc.get("tie_word_embeddings", True)),
-    }
-    if any(k.endswith(".scales") for k in sel):
-        q = src_cfg.get("quantization")
-        if q is not None:
-            dcfg["quantization"] = q
-            dcfg["quantization_config"] = q
-    (out / "config.json").write_text(json.dumps(dict(sorted(dcfg.items())), indent=2))
-    for n in (
-        "tokenizer.json",
-        "tokenizer_config.json",
-        "vocab.json",
-        "chat_template.jinja",
-    ):
-        src = Path(model_path) / n
-        if src.exists():
-            shutil.copy(src, out / n)
-    return str(out)
 
 
 def _load_drafter_in_memory(model_path: str):

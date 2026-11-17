@@ -6,8 +6,8 @@ import mlx.core as mx
 import pytest
 
 from yunshu_engine.arch.qwen35.mlxvlm_mtp import (
-    _build_drafter,
     _load_drafter_in_memory,
+    _load_mtp_head_tensors,
     is_mtp_capable,
 )
 
@@ -47,38 +47,6 @@ def test_mtp_detection_rejects_unreadable_index(tmp_path):
     )
     (tmp_path / "model.safetensors.index.json").write_text("{")
     assert not is_mtp_capable(str(tmp_path))
-
-
-def test_drafter_split_reads_indexed_head_only(tmp_path):
-    source = tmp_path / "source"
-    source.mkdir()
-    (source / "config.json").write_text(
-        json.dumps(
-            {"model_type": "qwen3_5", "text_config": {"mtp_num_hidden_layers": 1}}
-        )
-    )
-    mx.save_safetensors(
-        str(source / "shard.safetensors"),
-        {
-            "language_model.mtp.fc.weight": mx.ones((2, 2)),
-            "language_model.layers.0.weight": mx.ones((2, 2)) * 9,
-        },
-    )
-    (source / "model.safetensors.index.json").write_text(
-        json.dumps(
-            {
-                "weight_map": {
-                    "language_model.mtp.fc.weight": "shard.safetensors",
-                    "language_model.layers.0.weight": "shard.safetensors",
-                }
-            }
-        )
-    )
-    output = tmp_path / "drafter"
-    assert _build_drafter(str(source), str(output)) == str(output)
-    tensors = mx.load(str(output / "model.safetensors"))
-    assert set(tensors) == {"fc.weight"}
-    assert tensors["fc.weight"].shape == (2, 2)
 
 
 def test_unindexed_head_warns_in_doctor_and_startup(caplog, monkeypatch, tmp_path):
@@ -266,3 +234,28 @@ def test_a_standalone_mtp_weights_file_is_a_head(tmp_path):
 def test_a_standalone_file_without_mtp_tensors_is_still_no_head(tmp_path):
     _standalone_checkpoint(tmp_path, head_keys=("language_model.layers.0.weight",))
     assert not is_mtp_capable(str(tmp_path))
+
+
+def test_indexed_head_loads_through_in_memory_loader_only(tmp_path):
+    """An index-listed head reads only its own tensors via _load_mtp_head_tensors (the export helper was deleted)."""
+    (tmp_path / "config.json").write_text(
+        json.dumps({"model_type": "qwen3_5", "text_config": {"mtp_num_hidden_layers": 1}})
+    )
+    mx.save_safetensors(
+        str(tmp_path / "shard.safetensors"),
+        {
+            "language_model.mtp.fc.weight": mx.ones((2, 2)),
+            "language_model.layers.0.weight": mx.ones((2, 2)) * 9,
+        },
+    )
+    (tmp_path / "model.safetensors.index.json").write_text(
+        json.dumps(
+            {
+                "weight_map": {
+                    "language_model.mtp.fc.weight": "shard.safetensors",
+                    "language_model.layers.0.weight": "shard.safetensors",
+                }
+            }
+        )
+    )
+    assert set(_load_mtp_head_tensors(str(tmp_path))) == {"fc.weight"}
