@@ -805,6 +805,7 @@ class VLMEngine:
                     "YUNSHU_QUANT_CONFIG=%r not parseable as JSON or bits[,group_size]; ignored",
                     qconfig,
                 )
+        registry.load_hooks(None).register_shared_providers()
         self._model = load_text_model(model_path, quantization)
         from .round_driver.lora import RowLoRABank
 

@@ -153,6 +153,11 @@ class LoadHooks:
         from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_sdpa_split
 
         qwen35_verify_sdpa_split.set_model_row_exact(self.row_exact_verify)
+        self.register_shared_providers()
+
+    def register_shared_providers(self) -> None:
+        """The row-exact quantized projection the shared blocks call. Also reached by the text-only load, which
+        never runs install_kernels: a quantized dense model would otherwise hit the fail-loud getter."""
         from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
         from yunshu_engine.blocks import linear as shared_linear
         from yunshu_engine.kernels import window_rows
