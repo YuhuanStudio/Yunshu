@@ -81,7 +81,7 @@ def test_refuses_when_the_lane_cannot_take_an_unsupported_head(monkeypatch):
 def test_dense_skip_keeps_fused_kernel_owned_modules_quantized():
     import mlx.nn as nn
 
-    from yunshu_engine.kernels import lane_linear
+    from yunshu_engine.blocks import linear as lane_linear
     from yunshu_engine.kernels.tensorfold.lane_qmm import ready
 
     if not ready():

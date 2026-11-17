@@ -1,0 +1,146 @@
+"""Shared code (``yunshu_engine/blocks`` and ``yunshu_engine/kernels``) does not import an arch package.
+
+``yunshu_engine/arch`` holds the family declarations; the shared blocks and kernels must not depend on a family.
+A shared module that reaches into ``yunshu_engine.arch`` (module level or inside a function) couples the shared
+path to one family. The known sites are listed in ``ALLOW`` with a reason (REF-GUARD-ARCH). The allowlist may only
+shrink: a new import fails, and a removed import fails too until its entry is lowered or deleted.
+"""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+PY = Path(__file__).resolve().parents[2] / "python"
+PACKAGE_ROOT = "yunshu_engine"
+SHARED_DIRS = ("yunshu_engine/blocks", "yunshu_engine/kernels")
+ARCH = "yunshu_engine.arch"
+
+# file under python/ -> (number of import nodes that reach yunshu_engine.arch, reason). Counts may only go down.
+ALLOW: dict[str, tuple[int, str]] = {
+    "yunshu_engine/blocks/linear.py": (
+        1,
+        "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
+    ),
+    "yunshu_engine/blocks/mlp.py": (
+        3,
+        "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
+    ),
+    "yunshu_engine/kernels/window_rows.py": (
+        1,
+        "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
+    ),
+    "yunshu_engine/kernels/lane_layers.py": (
+        1,
+        "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
+    ),
+    "yunshu_engine/kernels/int8_tile.py": (
+        3,
+        "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
+    ),
+    "yunshu_engine/kernels/batch_invariant.py": (
+        2,
+        "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
+    ),
+    "yunshu_engine/kernels/lane_virtual.py": (
+        1,
+        "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
+    ),
+}
+
+
+def _is_arch(module: str) -> bool:
+    return module == ARCH or module.startswith(ARCH + ".")
+
+
+def _package_of(rel: str) -> list[str]:
+    """Dotted package parts of a file path relative to python/ (``yunshu_engine/blocks/x.py`` -> blocks)."""
+    parts = Path(rel).with_suffix("").parts
+    return list(parts[:-1])
+
+
+def _resolve(rel: str, level: int, module: str | None) -> str:
+    """Absolute dotted module for a relative import at ``level`` in file ``rel`` (level 0 is absolute)."""
+    tail = module.split(".") if module else []
+    if level == 0:
+        return ".".join(tail)
+    package = _package_of(rel)
+    base = package[: len(package) - (level - 1)] if level - 1 <= len(package) else []
+    return ".".join(base + tail)
+
+
+def _arch_imports(rel: str, base: Path = PY) -> list[tuple[int, str]]:
+    """Every import node (module level or nested) whose target is yunshu_engine.arch or below.
+
+    Returns ``(line, resolved module)`` per node; ``from ..arch import x`` resolves to the arch package and
+    ``from yunshu_engine import arch`` resolves to ``yunshu_engine.arch``. One node counts once.
+    """
+    tree = ast.parse((base / rel).read_text(), filename=rel)
+    hits: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if _is_arch(alias.name):
+                    hits.append((node.lineno, alias.name))
+        elif isinstance(node, ast.ImportFrom):
+            target = _resolve(rel, node.level, node.module)
+            if _is_arch(target):
+                hits.append((node.lineno, target))
+            elif any(alias.name == "arch" and _is_arch(f"{target}.arch") for alias in node.names):
+                hits.append((node.lineno, f"{target}.arch"))
+    return hits
+
+
+def _shared_files() -> list[str]:
+    out: list[str] = []
+    for d in SHARED_DIRS:
+        for p in sorted((PY / d).rglob("*.py")):
+            rel = p.relative_to(PY).as_posix()
+            if rel.startswith(f"{PACKAGE_ROOT}/arch/"):
+                continue
+            out.append(rel)
+    return out
+
+
+def _actual() -> dict[str, list[tuple[int, str]]]:
+    actual: dict[str, list[tuple[int, str]]] = {}
+    for rel in _shared_files():
+        hits = _arch_imports(rel)
+        if hits:
+            actual[rel] = hits
+    return actual
+
+
+def test_shared_code_arch_imports_only_shrink() -> None:
+    actual = _actual()
+    counts = {k: len(v) for k, v in actual.items()}
+    allowed = {k: v[0] for k, v in ALLOW.items()}
+    new = {k: n for k, n in counts.items() if n > allowed.get(k, 0)}
+    stale = {k: n for k, n in allowed.items() if counts.get(k, 0) < n}
+    sites = {k: actual[k] for k in new}
+    assert not new, (
+        "shared block/kernel imports an arch package (move the call behind a registry hook, or allowlist "
+        f"with a reason): {new}; sites (line, module): {sites}"
+    )
+    assert not stale, f"allowlist entries no longer in the code (delete or lower them): {stale}"
+
+
+def test_every_allow_entry_has_a_reason() -> None:
+    assert all(r.strip() for _, r in ALLOW.values())
+
+
+def test_arch_import_resolution_handles_relative_and_absolute_forms(tmp_path: Path) -> None:
+    assert _resolve("yunshu_engine/blocks/x.py", 2, "arch.qwen35") == "yunshu_engine.arch.qwen35"
+    assert _resolve("yunshu_engine/blocks/x.py", 1, "arch") == "yunshu_engine.blocks.arch"
+    assert _resolve("yunshu_engine/blocks/x.py", 0, "yunshu_engine.arch.qwen4") == "yunshu_engine.arch.qwen4"
+    assert _is_arch("yunshu_engine.arch") and _is_arch("yunshu_engine.arch.qwen35")
+    assert not _is_arch("yunshu_engine.archive") and not _is_arch("yunshu_engine.blocks")
+    probe = tmp_path / "yunshu_engine" / "blocks"
+    probe.mkdir(parents=True)
+    (probe / "probe.py").write_text(
+        "from yunshu_engine import arch\n"
+        "def f():\n"
+        "    from ..arch.qwen35 import x\n"
+    )
+    hits = _arch_imports("yunshu_engine/blocks/probe.py", base=tmp_path)
+    assert [m for _, m in hits] == ["yunshu_engine.arch", "yunshu_engine.arch.qwen35"]

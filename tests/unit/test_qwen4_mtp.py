@@ -224,7 +224,7 @@ def _quantized_head(bits):
 
 def test_adapt_head_swaps_only_a_head_the_exact_kernel_cannot_read(monkeypatch):
     from yunshu_engine.arch.qwen4 import mtp as qwen4_mtp
-    from yunshu_engine.kernels import lane_linear
+    from yunshu_engine.blocks import linear as lane_linear
 
     swapped = object()
     monkeypatch.setattr(lane_linear, "eligible", lambda module: True)

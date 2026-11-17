@@ -6,7 +6,7 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 nn = pytest.importorskip("mlx.nn")
 
-from yunshu_engine.kernels import lane_linear  # noqa: E402
+from yunshu_engine.blocks import linear as lane_linear  # noqa: E402
 from yunshu_engine.kernels.tensorfold.lane_qmm import ready  # noqa: E402
 
 pytestmark = pytest.mark.skipif(

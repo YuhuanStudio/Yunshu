@@ -53,7 +53,7 @@ def wide():
     arithmetics show up within a few rounds."""
     from scripts.research import phaseb_verify as pv
 
-    from yunshu_engine.kernels import ragged_kv
+    from yunshu_engine.blocks import kv as ragged_kv
     from yunshu_engine.kernels.ragged_attention import tile_ready
 
     if not mx.metal.is_available() or not tile_ready():

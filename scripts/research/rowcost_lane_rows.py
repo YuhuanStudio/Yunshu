@@ -15,7 +15,7 @@ def main():
     import mlx.core as mx
     import mlx.nn as nn
 
-    from yunshu_engine.kernels import lane_linear
+    from yunshu_engine.blocks import linear as lane_linear
 
     mx.random.seed(0)
     reps = 8

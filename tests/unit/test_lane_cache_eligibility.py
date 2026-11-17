@@ -8,7 +8,7 @@ import pytest
 pytest.importorskip("mlx.core")
 
 from yunshu_engine.arch.qwen35 import tree_verify  # noqa: E402
-from yunshu_engine.kernels import ragged_kv  # noqa: E402
+from yunshu_engine.blocks import kv as ragged_kv  # noqa: E402
 
 
 @pytest.mark.parametrize("rows", [1, 2, 4])

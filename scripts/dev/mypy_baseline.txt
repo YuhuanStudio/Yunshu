@@ -163,8 +163,6 @@
 2	python/yunshu_engine/kernels/tensorfold/lane_qmm.py	method-assign	Cannot assign to a method
 4	python/yunshu_engine/kernels/tensorfold/lane_qmm.py	no-any-return	Returning Any from function declared to return "array"
 1	python/yunshu_engine/kernels/tensorfold/lane_qmm.py	operator	"object" not callable
-1	python/yunshu_engine/kernels/verify_select.py	attr-defined	"Callable[[Any, Any], Any]" has no attribute "_yunshu_streamed5"
-2	python/yunshu_engine/kernels/verify_select.py	no-any-return	Returning Any from function declared to return "array"
 2	python/yunshu_engine/kv_optimizations.py	assignment	Incompatible types in assignment (expression has type "float", variable has type "int")
 2	python/yunshu_engine/kv_prefix_cache.py	operator	Unsupported operand types for / ("int" and "str")
 1	python/yunshu_engine/kv_prefix_cache.py	operator	Unsupported operand types for <= ("str" and "int")
@@ -217,11 +215,6 @@
 1	python/yunshu_engine/mrope.py	arg-type	Argument "sections" to "MRoPEInfo" has incompatible type "tuple[int, ...]"; expected "tuple[int, int, int] | None"
 3	python/yunshu_engine/mtp_lane.py	index	Value of type "int | float | complex | list[list_or_scalar]" is not indexable
 1	python/yunshu_engine/mtp_lane.py	no-any-return	Returning Any from function declared to return "dict[Any, Any] | None"
-1	python/yunshu_engine/mtp_tree.py	arg-type	Argument 1 to "take" has incompatible type "array | None"; expected "array"
-1	python/yunshu_engine/mtp_tree.py	assignment	Incompatible types in assignment (expression has type "None", variable has type "array")
-1	python/yunshu_engine/mtp_tree.py	assignment	Incompatible types in assignment (expression has type "array | None", variable has type "array")
-1	python/yunshu_engine/mtp_tree.py	list-item	List item 0 has incompatible type "array | None"; expected "array"
-1	python/yunshu_engine/mtp_tree.py	operator	Unsupported operand types for + ("int" and "None")
 1	python/yunshu_engine/ocr_engine.py	assignment	Incompatible types in assignment (expression has type "ThreadPoolExecutor", variable has type "None")
 1	python/yunshu_engine/ocr_engine.py	attr-defined	"None" has no attribute "config"
 1	python/yunshu_engine/ocr_engine.py	attr-defined	"None" has no attribute "tokenizer"

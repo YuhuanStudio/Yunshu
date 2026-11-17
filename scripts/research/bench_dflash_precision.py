@@ -68,7 +68,9 @@ def main():
     )
     from yunshu_engine.arch.qwen35.dflash_tree import quantize_drafter
     from yunshu_engine.arch.qwen35.kernels import omlx
-    from yunshu_engine.kernels import gdn_prefill, lane_linear, ragged_kv
+    from yunshu_engine.blocks import linear as lane_linear
+    from yunshu_engine.blocks import kv as ragged_kv
+    from yunshu_engine.kernels import gdn_prefill
     from yunshu_engine.kernels.batch_invariant import install, set_active
     from yunshu_engine.mrope import clear_rope_state
 

@@ -146,7 +146,7 @@ def restore_experiment_launcher(mode):
         )
     if mode in ("wide", "combo"):
         patch += (
-            "from yunshu_engine.kernels import lane_linear\n"
+            "from yunshu_engine.blocks import linear as lane_linear\n"
             "from yunshu_engine.kernels.tensorfold import lane_qmm\n"
             "lane_linear.PIECE = 512\n"
             "lane_qmm.MAX_ROWS = 512\n"
@@ -220,7 +220,7 @@ def main():
             else ""
         )
         + (
-            "from yunshu_engine.kernels import lane_linear\n"
+            "from yunshu_engine.blocks import linear as lane_linear\n"
             "lane_linear.STOCK_MIN_ROWS = 128\n"
             if a.mode == "legacy"
             else ""

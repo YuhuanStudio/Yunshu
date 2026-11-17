@@ -13,7 +13,7 @@ from mlx_vlm.models.qwen3_5.language import Qwen3_5Attention  # noqa: E402
 
 from yunshu_engine.blocks import attn_chain  # noqa: E402
 from yunshu_engine.blocks.linear import LaneLinear  # noqa: E402
-from yunshu_engine.kernels import lane_linear  # noqa: E402
+from yunshu_engine.blocks import linear as lane_linear  # noqa: E402
 from yunshu_engine.kernels.tensorfold import lane_qmm  # noqa: E402
 
 

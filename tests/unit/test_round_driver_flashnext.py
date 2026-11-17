@@ -761,7 +761,7 @@ def test_head_prefill_stays_queued_past_the_first_token_and_changes_nothing(
 
 
 def test_flash_prompt_logprobs(tiny):
-    from yunshu_engine.text_logprobs import top_logprobs_device
+    from yunshu_engine.blocks.head import top_logprobs_device
 
     lm, _ = tiny
     ids = PROMPTS[0]

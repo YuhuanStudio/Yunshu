@@ -8,7 +8,8 @@ import mlx.core as mx
 import mlx.nn as nn
 import pytest
 
-from yunshu_engine.kernels import int_code_linear, lane_linear
+from yunshu_engine.blocks import linear as lane_linear
+from yunshu_engine.kernels import int_code_linear
 from yunshu_engine.kernels.tensorfold import lane_qmm
 
 

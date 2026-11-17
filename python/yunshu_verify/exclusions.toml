@@ -1890,14 +1890,6 @@ expires = 2027-01-31
 tests = ["tests/unit/test_gdn_qk_eps.py::test_eps_matches_installed_upstream_function_exactly", "tests/unit/test_gdn_qk_eps.py::test_default_norm_preserves_pre_upgrade_arithmetic"]
 
 [[exclude]]
-id = "kernel:gdn_rows"
-kind = "unit-tested"
-reason = "the row-packed GDN update matches the upstream per-row gated delta update in outputs and states; skips without Metal"
-owner = "line-verify2"
-expires = 2027-01-31
-tests = ["tests/unit/test_gdn_rows.py::test_rows_match_upstream_per_row"]
-
-[[exclude]]
 id = "kernel:int8_kv"
 kind = "unit-tested"
 reason = "the int8-KV tile decode equals the bf16 tile kernel on the dequantized cache bit for bit; the test skips when the tile kernel is unavailable"
@@ -1920,14 +1912,6 @@ reason = "the integer-code linear matches mx.quantized_matmul within a relative 
 owner = "line-verify2"
 expires = 2027-01-31
 tests = ["tests/unit/test_int_code_linear.py::test_int_code_matches_quantized_matmul"]
-
-[[exclude]]
-id = "kernel:lane_linear"
-kind = "unit-tested"
-reason = "lane-linear rows are invariant to the row count and the measured projection matches the wide path; skips unless the lane tensor-op self-test passes (M5-class GPU)"
-owner = "line-verify2"
-expires = 2027-01-31
-tests = ["tests/unit/test_lane_linear.py::test_rows_invariant_to_row_count", "tests/unit/test_lane_linear.py::test_measured_projection_rows_match_the_unmodified_wide_path"]
 
 [[exclude]]
 id = "kernel:lane_virtual"
@@ -1960,14 +1944,6 @@ reason = "the ragged decode attention matches per-row scaled_dot_product_attenti
 owner = "line-verify2"
 expires = 2027-01-31
 tests = ["tests/unit/test_ragged_kv.py::test_kernel_matches_sdpa_per_row"]
-
-[[exclude]]
-id = "kernel:ragged_kv"
-kind = "unit-tested"
-reason = "the ragged-KV Qwen3.5 attention matches the stock left-padded path within 2e-2 at every step; the module skips without an Apple GPU"
-owner = "line-verify2"
-expires = 2027-01-31
-tests = ["tests/unit/test_ragged_kv.py::test_qwen3_5_attention_matches_stock_left_padded_path"]
 
 [[exclude]]
 id = "kernel:sdpa_chunk"
@@ -2024,13 +2000,6 @@ expires = 2027-01-31
 id = "kernel:sgate_rowwise"
 kind = "unimplemented-gap"
 reason = "its row-invariance test uses the stock gate unless an installer runs, so the installed kernel is not exercised by any test"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "kernel:verify_select"
-kind = "unimplemented-gap"
-reason = "the verify-select kernel is covered only by a monkeypatch of its flags in the qmv compat tests; no test runs it against a reference"
 owner = "line-verify2"
 expires = 2027-01-31
 

@@ -159,16 +159,11 @@ def launcher(port):
     # Instrument only this research server, never production engine files.
     import uvicorn
 
-    from yunshu_engine import mtp_tree
     from yunshu_engine.arch.qwen35 import dflash_tree
     from yunshu_engine.vlm_engine import VLMEngine
 
-    if os.environ.get("AUDIT_TINY_SMOKE") == "1":
-        # The bf16 tiny checkpoint has no packed LaneLinear projections.
-        # Exercise its narrow supported tree; the 27B job retains 15 nodes.
-        mtp_tree.NODES = 7
     count = [0]
-    for module in (dflash_tree, mtp_tree):
+    for module in (dflash_tree,):
         original = module.search_tree
 
         def search(*a, _original=original, **kw):
