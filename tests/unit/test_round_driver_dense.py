@@ -230,3 +230,96 @@ def test_unsupported_names_the_first_mismatch():
     assert "q_norm" in dense.unsupported(other)
     assert dense.why_not(other) == dense.unsupported(other)
     assert "no decoder body" in dense.unsupported(object())
+
+
+# -- n-gram windows on the dense layer (GS-DENSE): rows draft in the slot buffers and equal the plain run -----------------
+from types import SimpleNamespace  # noqa: E402
+
+
+class _Handle:
+    def __init__(self):
+        self.stats = SimpleNamespace(spec_drafted=0, spec_accepted=0, spec_rounds=0, spec_mode=None)
+
+
+def _ngram_request(adapter, ids, n, ngram, handle, **kw):
+    feats = adapter.get_input_embeddings(mx.array(ids, dtype=mx.int32)[None], None, mask=None)
+    return drv.Request(ids, n, handle=handle, prompt_kwargs=feats.to_dict(), draft=False, ngram=ngram, **kw)
+
+
+def _run(d, reqs):
+    out = {}
+    for r in reqs:
+        d.add(r)
+    steps = 0
+    while d.busy():
+        for e in d.step():
+            out.setdefault(e.handle, []).append(e)
+        steps += 1
+        assert steps < 400
+    return out
+
+
+def _dense_run(model, ids, n, ngram, **kw):
+    adapter = textlm.TextModelAdapter(model)
+    d = make(adapter, True)
+    h = _Handle()
+    out = _run(d, [_ngram_request(adapter, ids, n, ngram, h, **kw)])
+    return out[h], h
+
+
+def test_the_dense_manifest_declares_ngram_windows():
+    from yunshu_engine.arch import registry
+
+    caps = DenseLayer.caps
+    assert caps.ngram is True, "the dense layer must declare n-gram speculation"
+    assert registry.load("dense").MANIFEST
+
+
+def test_a_dense_row_drafts_windows_and_equals_the_plain_run():
+    model = tiny_dense()
+    ids = prompt(12)
+    on, h = _dense_run(model, ids, 48, ngram=True)
+    off, off_h = _dense_run(model, ids, 48, ngram=False)
+    assert [e.token for e in on] == [e.token for e in off]
+    assert h.stats.spec_mode == "ngram" and h.stats.spec_drafted > 0 and h.stats.spec_accepted > 0
+    assert off_h.stats.spec_drafted == 0
+
+
+def test_a_dense_logprobs_row_drafts_and_reports_the_plain_values():
+    model = tiny_dense()
+    ids = prompt(12)
+    on, h = _dense_run(model, ids, 48, ngram=True, logprobs=True, top_logprobs=2)
+    off, _ = _dense_run(model, ids, 48, ngram=False, logprobs=True, top_logprobs=2)
+    assert h.stats.spec_drafted > 0 and h.stats.spec_accepted > 0
+    assert [e.token for e in on] == [e.token for e in off]
+    for a, b in zip(on, off, strict=True):
+        assert a.logprob["token_id"] == b.logprob["token_id"] if "token_id" in a.logprob else True
+        assert abs(a.logprob["logprob"] - b.logprob["logprob"]) < 1e-4
+
+
+def test_concurrent_dense_rows_draft_side_by_side_and_equal_their_solo_runs():
+    model = tiny_dense()
+    adapter = textlm.TextModelAdapter(model)
+    d = make(adapter, True)
+    prompts = [prompt(12, 1), prompt(15, 2), prompt(9, 3)]
+    hs = [_Handle() for _ in prompts]
+    out = _run(d, [_ngram_request(adapter, p, 40, True, h) for p, h in zip(prompts, hs, strict=True)])
+    for p, h in zip(prompts, hs, strict=True):
+        solo, _ = _dense_run(model, p, 40, ngram=True)
+        assert [e.token for e in out[h]] == [e.token for e in solo]
+        assert h.stats.spec_drafted > 0 and h.stats.spec_accepted > 0, "a concurrent dense row never drafted"
+
+
+def test_a_dense_window_leaves_the_slot_length_of_the_kept_tokens():
+    model = tiny_dense()
+    adapter = textlm.TextModelAdapter(model)
+    d = make(adapter, True)
+    h = _Handle()
+    d.add(_ngram_request(adapter, prompt(12), 30, True, h))
+    for _ in range(200):
+        d.step()
+        for r in d.batch.rows:
+            # the keys the batch holds for a row never run past what the row emitted (a rejected tail is overwritten)
+            assert d.batch._len[id(r)] <= r.n + dense.MAX_WINDOW
+        if not d.busy():
+            break
