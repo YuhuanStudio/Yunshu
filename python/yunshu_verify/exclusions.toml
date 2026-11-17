@@ -1914,14 +1914,6 @@ expires = 2027-01-31
 tests = ["tests/unit/test_int_code_linear.py::test_int_code_matches_quantized_matmul"]
 
 [[exclude]]
-id = "kernel:lane_linear"
-kind = "unit-tested"
-reason = "lane-linear rows are invariant to the row count and the measured projection matches the wide path; skips unless the lane tensor-op self-test passes (M5-class GPU)"
-owner = "line-verify2"
-expires = 2027-01-31
-tests = ["tests/unit/test_lane_linear.py::test_rows_invariant_to_row_count", "tests/unit/test_lane_linear.py::test_measured_projection_rows_match_the_unmodified_wide_path"]
-
-[[exclude]]
 id = "kernel:lane_virtual"
 kind = "unit-tested"
 reason = "speculative decode with the lane projections yields the same token ids as plain decode and verify rows match stock within 0.1; skips unless the lane self-test passes (M5-class GPU)"
@@ -1952,14 +1944,6 @@ reason = "the ragged decode attention matches per-row scaled_dot_product_attenti
 owner = "line-verify2"
 expires = 2027-01-31
 tests = ["tests/unit/test_ragged_kv.py::test_kernel_matches_sdpa_per_row"]
-
-[[exclude]]
-id = "kernel:ragged_kv"
-kind = "unit-tested"
-reason = "the ragged-KV Qwen3.5 attention matches the stock left-padded path within 2e-2 at every step; the module skips without an Apple GPU"
-owner = "line-verify2"
-expires = 2027-01-31
-tests = ["tests/unit/test_ragged_kv.py::test_qwen3_5_attention_matches_stock_left_padded_path"]
 
 [[exclude]]
 id = "kernel:sdpa_chunk"

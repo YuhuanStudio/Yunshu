@@ -42,7 +42,7 @@ STATE_SOURCES = (
     "blocks/kv.py",
     "kernels/batch_invariant.py",
     "kernels/gdn_prefill.py",
-    "kernels/lane_linear.py",
+    "blocks/linear.py",
     "arch/qwen35/mtp_lane.py",
     "arch/qwen4/kernels/tf_hc_forward.py",
     "arch/qwen35/dflash_apc_window.py",
