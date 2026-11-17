@@ -18,10 +18,6 @@ ARCH = "yunshu_engine.arch"
 
 # file under python/ -> (number of import nodes that reach yunshu_engine.arch, reason). Counts may only go down.
 ALLOW: dict[str, tuple[int, str]] = {
-    "yunshu_engine/blocks/linear.py": (
-        1,
-        "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
-    ),
     "yunshu_engine/blocks/mlp.py": (
         3,
         "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
@@ -123,6 +119,63 @@ def test_shared_code_arch_imports_only_shrink() -> None:
         f"with a reason): {new}; sites (line, module): {sites}"
     )
     assert not stale, f"allowlist entries no longer in the code (delete or lower them): {stale}"
+
+
+def test_row_exact_calls_the_registered_provider_in_row_chunks() -> None:
+    import mlx.core as mx
+    import mlx.nn as nn
+
+    from yunshu_engine.blocks import linear as shared_linear
+
+    lin = nn.QuantizedLinear(64, 8, bias=False, group_size=64, bits=4)
+    seen: list[int] = []
+
+    def stub(layer: object, rows: mx.array) -> mx.array:
+        assert layer is lin
+        seen.append(int(rows.shape[0]))
+        return mx.zeros((int(rows.shape[0]), 8))
+
+    previous = shared_linear._QUANTIZED_LINEAR
+    shared_linear.register_quantized_linear(stub)
+    try:
+        out = shared_linear.row_exact(lin, mx.zeros((10, 64)))
+    finally:
+        shared_linear._QUANTIZED_LINEAR = previous
+    assert seen == [shared_linear.ROWS_PER_CALL, 10 - shared_linear.ROWS_PER_CALL]
+    assert out.shape == (10, 8)
+
+
+def test_row_exact_without_a_registered_provider_fails_loudly() -> None:
+    import mlx.core as mx
+    import mlx.nn as nn
+
+    from yunshu_engine.blocks import linear as shared_linear
+
+    lin = nn.QuantizedLinear(64, 8, bias=False, group_size=64, bits=4)
+    previous = shared_linear._QUANTIZED_LINEAR
+    shared_linear._QUANTIZED_LINEAR = None
+    try:
+        raised = False
+        try:
+            shared_linear.row_exact(lin, mx.zeros((2, 64)))
+        except RuntimeError:
+            raised = True
+    finally:
+        shared_linear._QUANTIZED_LINEAR = previous
+    assert raised
+
+
+def test_base_load_hooks_register_the_row_exact_projection() -> None:
+    from yunshu_engine.arch.manifest import LoadHooks
+    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
+    from yunshu_engine.blocks import linear as shared_linear
+
+    previous = shared_linear._QUANTIZED_LINEAR
+    try:
+        LoadHooks().install_kernels()
+        assert shared_linear._QUANTIZED_LINEAR is row_exact_qmv.quantized_linear
+    finally:
+        shared_linear._QUANTIZED_LINEAR = previous
 
 
 def test_every_allow_entry_has_a_reason() -> None:
