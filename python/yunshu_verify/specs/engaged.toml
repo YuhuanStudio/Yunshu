@@ -1,0 +1,227 @@
+# Engagement cells: an optimization ran on the real serving path, proved by the engine's engagement counters (GET /v1/yunshu/status `optimizations`,
+# yunshu_engine/engagement.py). Each cell names the counter(s) it needs to rise; a silent fallback or a removed optimization leaves it flat and fails.
+# Counter names are the keys of path_matrix.json features. `yunshu-verify optmatrix` shows which rows have such a cell.
+
+[cell.engaged_one_token_greedy]
+covers = ["feature:one_token_greedy@batch", "feature:one_token_greedy@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]
+est_s = 20
+counters = ["one_token_greedy"]
+# a hot request whose filters keep one token (top_k 1) decodes greedily
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Name one colour."}], max_tokens = 8, temperature = 1.5, top_k = 1, enable_thinking = false}}]
+
+[cell.engaged_cache_store_opt_out]
+covers = ["feature:cache_store_opt_out@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]
+est_s = 20
+counters = ["cache_store_opt_out"]
+request = [{method = "POST", path = "/v1/chat/completions", headers = {"X-Yunshu-Cache-Store" = "off"}, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0, enable_thinking = false}}]
+
+[cell.engaged_thinking_budget]
+covers = ["feature:thinking_budget@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]
+est_s = 40
+counters = ["thinking_budget"]
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "What is 17 plus 25? Think first."}], max_tokens = 96, temperature = 0, enable_thinking = true, thinking_budget = 16}}]
+
+[cell.engaged_kv_precision_int8]
+covers = ["feature:kv_precision@batch", "feature:kv_precision@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["settings_host"]
+tiers = ["release", "bringup"]
+env = {YUNSHU_KV_PRECISION = "int8"}
+est_s = 30
+counters = ["kv_precision"]
+# the lossy int8 KV option (a user setting): the driver's slots hold int8 codes, counted per admitted row
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0, enable_thinking = false}}]
+
+[cell.engaged_weight_quant_on_load]
+covers = ["feature:weight_quant_on_load@batch", "feature:weight_quant_on_load@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["settings_host"]
+tiers = ["release", "bringup"]
+env = {YUNSHU_QUANT_MODE = "mxfp4"}
+est_s = 30
+counters = ["weight_quant_on_load"]
+absolute = true
+# in-memory quantization at load (lossy user option): counted at the load, before the cell starts
+request = [{method = "GET", path = "/v1/models"}]
+
+[cell.engaged_spec_penalties_and_guide]
+covers = ["feature:penalties_in_spec@generic", "feature:guided_spec@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["mtp_head"]
+tiers = ["release", "bringup"]
+est_s = 90
+counters = ["penalties_in_spec", "guided_spec"]
+# a drafting row carries a presence penalty (the one GeneratedTokenPenalty a drafting row windows), and one carries a JSON schema: both ride the speculative window
+request = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Count from one to twenty in words."}], max_tokens = 64, temperature = 0, presence_penalty = 1.0, enable_thinking = false}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Give the capital of France as JSON."}], max_tokens = 64, temperature = 0, enable_thinking = false, response_format = {type = "json_schema", json_schema = {name = "capital", strict = true, schema = {type = "object", properties = {city = {type = "string"}}, required = ["city"], additionalProperties = false}}}}},
+]
+
+[cell.engaged_spec_under_concurrency]
+covers = ["feature:spec_under_concurrency@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["mtp_head"]
+tiers = ["release", "bringup"]
+est_s = 90
+counters = ["spec_under_concurrency"]
+concurrent = true
+# two long requests at once: some decode step carries two drafting rows
+request = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Write the numbers from one to two hundred in words, one per line."}], max_tokens = 400, temperature = 0, enable_thinking = false}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Write the alphabet ten times, separated by commas."}], max_tokens = 400, temperature = 0, enable_thinking = false}},
+]
+
+[cell.engaged_jump_forward]
+covers = ["feature:jump_forward@batch", "feature:jump_forward@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["mtp_head"]
+tiers = ["release", "bringup"]
+env = {YUNSHU_JUMP_FORWARD = "1"}
+est_s = 60
+counters = ["jump_forward"]
+# a JSON schema with long forced spans (fixed keys) is jumped over in windows
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Describe the book Dune."}], max_tokens = 120, temperature = 0, enable_thinking = false, response_format = {type = "json_schema", json_schema = {name = "book", strict = true, schema = {type = "object", properties = {title_of_the_book = {type = "string"}, year_of_first_publication = {type = "integer"}}, required = ["title_of_the_book", "year_of_first_publication"], additionalProperties = false}}}}}]
+
+[cell.engaged_copy_rounds]
+covers = ["feature:copy_rounds@batch"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["dflash"]
+tiers = ["release", "bringup"]
+est_s = 60
+counters = ["copy_rounds"]
+# a DFlash row gets its prompt-copy drafter
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Repeat this sentence exactly three times: The harbour lighthouse was painted white in the spring of 1932."}], max_tokens = 120, temperature = 0, enable_thinking = false}}]
+
+[cell.engaged_prefill_kernels]
+covers = ["feature:prefill_kernels@batch"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["nax_prefill"]
+tiers = ["release", "bringup"]
+est_s = 90
+counters = ["prefill_kernels"]
+prompt_words = 4000
+# a cold multi-thousand-token prompt on the qualified 27B runs the split-invariant NAX prefill kernels
+request = [{method = "POST", path = "/v1/chat/completions", timeout = 900, json = {model = "${model}", messages = [{role = "user", content = "${long_prompt} Reply with one word: ok."}], max_tokens = 4, temperature = 0, enable_thinking = false}}]
+
+[cell.engaged_flash_next_kernels]
+covers = ["feature:qwen4_fused_hc@batch", "feature:qwen4_fused_hc@generic", "feature:qwen4_gdn_fused@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["flash_next"]
+tiers = ["release", "bringup"]
+est_s = 90
+counters = ["qwen4_fused_hc", "qwen4_gdn_fused"]
+request = [{method = "POST", path = "/v1/chat/completions", timeout = 900, json = {model = "${model}", messages = [{role = "user", content = "Say hi in three words."}], max_tokens = 16, temperature = 0, enable_thinking = false}}]
+
+[cell.engaged_flash_next_wired_and_stream]
+covers = ["feature:wired_limit_generation@batch", "feature:wired_limit_generation@generic", "feature:expert_stream@batch", "feature:expert_stream@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["expert_stream"]
+tiers = ["release", "bringup"]
+env = {YUNSHU_ESTREAM_RESIDENT = "0.5"}
+est_s = 300
+counters = ["wired_limit_generation", "expert_stream"]
+absolute = true
+# a model above half the working set generates under a raised wired limit, and half of each layer's experts are streamed from the checkpoint
+request = [{method = "POST", path = "/v1/chat/completions", timeout = 900, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0, enable_thinking = false}}]
+
+[cell.engaged_generic_draft_rows]
+covers = ["feature:draft_family_coverage@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["gemma4_assistant"]
+tiers = ["release", "bringup"]
+est_s = 90
+counters = ["draft_family_coverage"]
+# a generic-layer family drafts through its assistant (Gemma-4): a row a drafter was built for counts; a plain row does not
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Count from one to twenty in words."}], max_tokens = 64, temperature = 0}}]
+
+[cell.engaged_mtp_forced_penalties_and_guide]
+covers = ["feature:penalties_in_spec@batch", "feature:guided_spec@batch"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["mtp_head"]
+tiers = ["release", "bringup"]
+env = {YUNSHU_VLM_DRAFT = "mtp"}
+est_s = 90
+counters = ["penalties_in_spec", "guided_spec"]
+# the same two requests with the checkpoint's MTP head forced: separates "the default does not draft" from "drafting does not engage"
+request = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Count from one to twenty in words."}], max_tokens = 64, temperature = 0, presence_penalty = 1.0, enable_thinking = false}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Give the capital of France as JSON."}], max_tokens = 64, temperature = 0, enable_thinking = false, response_format = {type = "json_schema", json_schema = {name = "capital", strict = true, schema = {type = "object", properties = {city = {type = "string"}}, required = ["city"], additionalProperties = false}}}}},
+]
+
+[cell.mtp_rows_report_spec_mode]
+covers = ["setting:YUNSHU_MTP=true"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["mtp_head"]
+tiers = ["release", "bringup"]
+est_s = 40
+# a model with an MTP head drafts by default: the answer's X-Yunshu-Spec header names the mode and its x_yunshu object carries the speculative stats
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = "Count from one to thirty in words."}], max_tokens = 96, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {header = "x-yunshu-spec", matches = "(?i)mtp|dflash"}, {json = "x_yunshu.speculative.mode", matches = "(?i)mtp|dflash"}]},
+]
+
+[cell.mtp_head_selected_at_load]
+covers = ["setting:YUNSHU_MTP=true"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["mtp_head"]
+tiers = ["release", "bringup"]
+est_s = 10
+# the engine states at load which speculative drafter it chose; a checkpoint with an MTP head must say mtp (or dflash), and a failure shows the engine's own reason lines
+step = [
+  {method = "GET", path = "/v1/models", expect = [{status = 200}, {log = true, matches = "Speculative decoding: (mtp|dflash)"}]},
+]
+
+[cell.engaged_sdpa_chunk_pre_nax]
+covers = ["feature:sdpa_chunk_pre_nax@batch"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["settings_host"]
+tiers = ["release", "bringup"]
+env = {YUNSHU_SDPA_CHUNK = "1"}
+est_s = 300
+counters = ["sdpa_chunk_pre_nax"]
+chips = ["M1", "M2", "M3", "M4"]
+prompt_words = 14000
+# M1-M4 only (N/A on an M5): a cold prefill whose attention score tensor passes 1 GiB runs on query-row chunks
+request = [{method = "POST", path = "/v1/chat/completions", timeout = 1500, json = {model = "${model}", messages = [{role = "user", content = "${long_prompt} Reply with one word: ok."}], max_tokens = 4, temperature = 0, enable_thinking = false}}]

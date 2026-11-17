@@ -23,7 +23,7 @@ engine = "VLM"
 family = "qwen3_5"
 devices = ["m5"]
 dir = "Jundot/Qwen3.8-27B-oQ4e-mtp"
-traits = ["chat", "vision", "parallel_tools", "image_apc"]
+traits = ["chat", "vision", "parallel_tools", "image_apc", "dflash", "nax_prefill"]
 nightly = true
 mem_gb = 46  # measured verify-job peak 42.8 GB against the size-formula reservation 27; ceil(peak + 3)
 note = "first fully tuned model; MTP head and DFlash2 drafter"
@@ -123,7 +123,7 @@ engine = "VLM"
 family = "gemma4"
 devices = ["m5"]
 dir = "gemma-4-e4b-it-bf16"
-traits = ["chat"]
+traits = ["chat", "gemma4_assistant"]
 
 [[model]]
 id = "gemma-4-e2b-it-4bit"
@@ -194,7 +194,7 @@ engine = "VLM"
 family = "qwen4_exp"
 devices = ["m5"]
 dir = "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp"
-traits = ["chat", "vision", "parallel_tools", "ple_prepare"]
+traits = ["chat", "vision", "parallel_tools", "ple_prepare", "flash_next", "expert_stream", "wired_big"]
 nightly = true
 note = "default Flash-Next checkpoint (77 GB, PLE read from SSD); oQ3e / oQ4e are supported alternatives"
 
