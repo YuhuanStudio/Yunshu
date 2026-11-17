@@ -725,3 +725,77 @@ def test_a_resident_models_driver_never_takes_the_streamed_path(monkeypatch):
     assert inline(drv, _fake_row([KVCache(), KVCache()])) is False
     drv, inline = _fake_driver(2, streamed=True)
     assert inline(drv, _fake_row([KVCache(), KVCache()])) is True
+
+
+def _big_stack_model(tmp_path, layers, experts, d):
+    """A layered MoE fixture whose expert stacks are large enough for the allocator's peak to show them."""
+    import mlx_lm.models.switch_layers as sl
+
+    switches, flat = [], {}
+    for i in range(layers):
+        mx.random.seed(300 + i)
+        sw = sl.SwitchGLU(d, d, experts)
+        nn.quantize(sw, group_size=64, bits=4)
+        mx.eval(sw.parameters())
+        switches.append(sw)
+        for proj in ("gate_proj", "up_proj", "down_proj"):
+            for kind in ("weight", "scales", "biases"):
+                flat[f"model.layers.{i}.mlp.switch_mlp.{proj}.{kind}"] = getattr(getattr(sw, proj), kind)
+    mx.save_safetensors(str(tmp_path / "model.safetensors"), flat)
+    return switches
+
+
+def test_layer_major_holds_at_most_two_expert_stacks(tmp_path):
+    """The peak of a layer-major prefill step above what the model holds is bounded by a couple of one-layer expert stacks
+    (the layer's union stack and the copy its scatter makes) and does not grow with the number of layers: a stack is
+    evaluated, used by every span and dropped before the next layer reads its own."""
+    d, experts, spans, span = 1024, 64, 6, 256
+    grown, stack_bytes = {}, 0
+    for layers in (4, 12):
+        sub = tmp_path / f"l{layers}"
+        sub.mkdir()
+        switches = _big_stack_model(sub, layers, experts, d)
+
+        class Blk(nn.Module):
+            def __init__(self, sw):
+                super().__init__()
+                self.gate = nn.Linear(d, experts, bias=False)
+                self.switch_mlp = sw
+
+            def __call__(self, x):
+                scores = self.gate(x)
+                inds = mx.argpartition(-scores, 3, axis=-1)[..., :4]
+                return x + self.switch_mlp(x, inds).mean(-2)
+
+        class Net(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.layers = []
+                for sw in switches:
+                    b = nn.Module()
+                    b.mlp = Blk(sw)
+                    b.mlp.top_k = 4
+                    self.layers.append(b)
+
+            def __call__(self, x):
+                for b in self.layers:
+                    x = b.mlp(x)
+                return x
+
+        mx.random.seed(2)
+        net = Net()
+        mx.eval(net.parameters())
+        arenas = es.attach(net, sub, 0.5)
+        stack_bytes = sum(
+            int(np.prod((experts, *sl.shape))) * sl.dtype.size for sl in arenas[0].files.layers[0].values()
+        )
+        chunks = [mx.random.normal((1, span, d)) for _ in range(spans)]
+        mx.clear_cache()
+        base = mx.get_active_memory()
+        mx.reset_peak_memory()
+        mx.eval(es.layer_major([lambda x=x: net(x) for x in chunks]))
+        grown[layers] = mx.get_peak_memory() - base
+        mx.clear_cache()
+        es.release(arenas)
+    assert grown[12] <= 3 * stack_bytes, f"{grown[12] / stack_bytes:.1f} stacks live at the peak"
+    assert grown[12] <= grown[4] + stack_bytes, f"peak grows with the layer count: {grown[4]} -> {grown[12]} bytes"
