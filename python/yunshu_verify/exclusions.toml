@@ -1469,7 +1469,7 @@ tests = ["tests/unit/test_round_driver_apc.py::test_media_prompt_checkpoints_avo
 [[exclude]]
 id = "feature:qwen4_fused_hc@arch:flashnext"
 kind = "unimplemented-gap"
-reason = "audit 2026-11-16: named test runs on CPU float32; round_driver/flashnext.py _fused_ready requires a GPU device and bf16, so the fused HC kernel is never engaged by the test"
+reason = "audit 2026-11-16: named test runs on CPU float32; arch/qwen4/flashnext.py _fused_ready requires a GPU device and bf16, so the fused HC kernel is never engaged by the test"
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -1568,13 +1568,6 @@ tests = ["tests/unit/test_round_driver.py::test_sampled_rows_keyed_positions_inv
 
 [[exclude]]
 id = "feature:sdpa_chunk_pre_nax@arch:flashnext"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: test_sdpa_chunk.py::test_causal_chunks_equal_stock skips on the M3 helper (needs an M5-class GPU; 6 of 6 skipped in m3run 2026-11-16)"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "feature:sdpa_chunk_pre_nax@batch"
 kind = "unimplemented-gap"
 reason = "audit 2026-11-16: test_sdpa_chunk.py::test_causal_chunks_equal_stock skips on the M3 helper (needs an M5-class GPU; 6 of 6 skipped in m3run 2026-11-16)"
 owner = "line-verify2"

@@ -29,6 +29,7 @@ import pytest
 # helper modules next to the tests (fullcmp_pin_io) import by bare name, whichever file runs first
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from m5_gpu_gate import m5_gpu_run_here  # noqa: E402
+from bench_guard import bench_missing  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -339,9 +340,6 @@ _FULLCMP_E2E_TIMEOUT_S = 3600  # the longest documented chain is 30 min
 # (a CI runner or a laptop has none of it), so they skip when the run dir is absent. The e2e chains
 # need it too (every file named test_fullcmp_e2e*). Listed in docs/guides/FULLCOMPARE.md section 7:
 # on the benchmark machine none of these may be skipped (the harness preflight counts the skips).
-_BENCH_CENSUS = (
-    "/Volumes/P5Plus/yunshu-build/competitors/compsync/fullcmp-1103/census.json"
-)
 _NEEDS_BENCH_MACHINE = frozenset(
     {
         "test_fullcmp_audit_manifest.py::test_build_manifest_cells_pins_and_phases",
@@ -395,15 +393,11 @@ _NEEDS_BENCH_MACHINE = frozenset(
 )
 
 
-def _bench_machine_present() -> bool:
-    try:
-        return os.path.isfile(_BENCH_CENSUS)
-    except OSError:  # PermissionError under the CI sandbox counts as absent
-        return False
-
-
 def pytest_collection_modifyitems(config, items):
-    machine = _bench_machine_present()
+    # the census alone is not the bench run: a census whose pinned tree or venv was removed (the 11-17 sweep)
+    # must skip these tests with the missing path named, not run them and fail
+    missing = bench_missing()
+    machine = missing is None
     m5_items = [item for item in items if item.get_closest_marker("m5_gpu")]
     if m5_items and not m5_gpu_run_here():
         for item in m5_items:
@@ -429,7 +423,8 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(
                 pytest.mark.skip(
                     reason="needs the benchmark machine's fullcmp-1103 run dir "
-                    "(census, pins, manifest); see docs/guides/FULLCOMPARE.md section 7"
+                    f"(census, pins, pinned trees and venvs); missing: {missing}; "
+                    "see docs/guides/FULLCOMPARE.md section 7"
                 )
             )
 

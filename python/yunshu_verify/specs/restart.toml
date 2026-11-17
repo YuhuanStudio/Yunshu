@@ -49,7 +49,7 @@ requires = ["settings_host"]
 tiers = ["merge", "release", "bringup"]
 est_s = 300
 env = {VERIFY_OWN_SERVER = "1"}
-# apc_variant_restore.py (MEMAPC) as a cell, without its variant phase (the 0.8B has no drafting variant; the drafting-variant refusal needs a model with an MTP head).
+# apc_variant_restore.py (MEMAPC) as a cell, without its variant phase (the drafting-variant refusal is apc_restore_variant_refusal, on a model with an MTP head).
 # p1: conversation A then B on one home, written to disk (settled), SIGKILL. p2: restart on that home, B: an SSD hit beyond the head, bit-identical to p1's B.
 # p4: a fresh home, A then B (same prefill spans, nothing restored): identical to p1's B. p5: another fresh home, B alone (a plain prefill from token 0): identical
 # to p1's B too (a restore must give the plain path's output, user rule).

@@ -17,6 +17,7 @@ from typing import Any, cast
 
 import mlx.core as mx
 
+from .. import engagement
 from . import gpu_probe
 
 
@@ -253,6 +254,7 @@ def record_dispatch(m: int, k: int, n: int, bits: int) -> None:
     if not _dispatches:
         logger.info("NAX prefill engaged: rows=%d K=%d N=%d bits=%d", m, k, n, bits)
     _dispatches += 1
+    engagement.count("prefill_kernels")
 
 
 @cache

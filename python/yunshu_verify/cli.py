@@ -310,7 +310,13 @@ def cmd_session(a) -> int:
             [(c, t) for c, t in plan.na if c.id not in done],
         )
 
+    not_run: list[str] = []  # a requested cell that never ran, or a session that did not finish, is never a successful job
+
     def emit(ev: dict) -> None:
+        if ev["t"] == "cell" and ev.get("status") in ("NOT_RUN", "INFRA"):
+            not_run.append(f"{ev['cell_id']} {ev['status']}: {'; '.join(ev.get('reasons') or ['no reason'])[:200]}")
+        elif ev["t"] == "session" and ev.get("status") == "INFRA":
+            not_run.append(f"session {ev.get('session_id', '?')} INFRA")
         if events:
             with events.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(ev, sort_keys=True) + "\n")
@@ -332,7 +338,10 @@ def cmd_session(a) -> int:
     )
     emit(
         {"t": "complete", "complete": True, "run_id": a.run_id}
-    )  # the verdict is the ingester's, not the exit code's
+    )  # the verdict is the ingester's, not the exit code's: only a cell that never ran fails the job (the closing record is written first)
+    if not_run:
+        print(f"FAILED: {not_run[0]}" + (f" (+{len(not_run) - 1} more)" if len(not_run) > 1 else ""), flush=True)
+        return 3
     return 0
 
 
@@ -569,13 +578,17 @@ def cmd_ab(a) -> int:
 
     a.suite = a.suite or ("quick" if a.quick else None)
     if not a.suite:
-        print("yunshu-verify ab: --suite or --quick is required")
+        print("yunshu-verify ab: --suite or --quick is required", file=sys.stderr)
         return 2
     if a.detach:
-        try:
+        try:  # a submission that cannot run is refused here, on stderr, before any run directory or process exists (not in a log nobody reads)
+            ab.parse_suite(a.suite)
+            session.catalog_entry(a.model)
+            for kv in (a.env, a.cand_env, a.base_env):
+                abrun.parse_kv(kv)
             base, cand = abrun.resolve_arm("base", a.base), abrun.resolve_arm("cand", a.cand)
-        except abrun.InfraError as e:
-            print(f"yunshu-verify ab: {e}")
+        except (ValueError, KeyError, abrun.InfraError) as e:
+            print(f"yunshu-verify ab: {e}", file=sys.stderr)
             return 2
         rd = abrun.store_dir_for(a.label, cand, a.results)
         rd.mkdir(parents=True, exist_ok=True)
@@ -603,8 +616,13 @@ def cmd_ab(a) -> int:
 def cmd_ab_worker(a) -> int:
     """What the queue job of one A/B round runs: the arm sessions in order, events appended to --events, a closing complete record."""
     events = Path(a.events)
+    not_run: list[str] = []  # a cell that never ran (a broken venv, a model that did not load) must not leave a job that looks done
 
     def emit(ev: dict) -> None:
+        if ev["t"] == "cell" and ev.get("status") in ("NOT_RUN", "INFRA"):
+            not_run.append(f"{ev['cell_id']} {ev.get('variant', '')} {ev['status']}: {'; '.join(ev.get('reasons') or ['no reason'])[:200]}")
+        elif ev["t"] == "session" and ev.get("status") == "INFRA":
+            not_run.append(f"session {ev.get('session_id', '?')} INFRA")
         with events.open("a", encoding="utf-8") as f:
             f.write(json.dumps(ev, sort_keys=True, default=str) + "\n")
         if ev["t"] == "cell":
@@ -612,7 +630,10 @@ def cmd_ab_worker(a) -> int:
 
     spec = json.loads(Path(a.spec).read_text())
     abrun.worker(spec, emit)
-    emit({"t": "complete", "complete": True, "run_id": spec["run_id"]})
+    emit({"t": "complete", "complete": True, "run_id": spec["run_id"]})  # written first: the queue keys its retries on this record, not on the exit code
+    if not_run:
+        print(f"FAILED: {not_run[0]}" + (f" (+{len(not_run) - 1} more)" if len(not_run) > 1 else ""), flush=True)
+        return 3
     return 0
 
 

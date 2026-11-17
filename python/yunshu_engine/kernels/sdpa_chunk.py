@@ -31,6 +31,7 @@ from typing import Any, cast
 
 import mlx.core as mx
 
+from .. import engagement
 from . import gpu_probe
 
 logger = logging.getLogger(__name__)
@@ -179,6 +180,7 @@ def chunked_sdpa(
         mx.eval(out)
         outs.append(out)
     _STATE["chunked_calls"] += 1
+    engagement.count("sdpa_chunk_pre_nax")
     if _STATE["chunked_calls"] == 1:
         logger.info(
             "sdpa chunking engaged (pre-NAX, head_dim 256): q_len=%d kv_len=%d rows/chunk=%d",
