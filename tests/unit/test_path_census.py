@@ -170,12 +170,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-4",
         "chunked prefill SDPA wrapper for pre-NAX GPUs, wraps stock sdpa",
     ),
-    "yunshu_engine/arch/qwen4/kernels/qwen4_qsa/attention.py::padded_sparse_attention": (
-        "1 attention",
-        "c",
-        "PU-1",
-        "padded batched QSA attention, no caller; kept for the batched-QSA follow-up",
-    ),
     "yunshu_engine/blocks/attn_chain.py::qk_norm_rope": (
         "1 attention",
         "b",
@@ -811,9 +805,9 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 124
+BUDGET = 123
 BUDGET_BY_MECHANISM: dict[str, int] = {
-    "1 attention": 26,
+    "1 attention": 25,
     "2 gdn": 22,
     "3 moe": 8,
     "4 linear": 17,
@@ -850,8 +844,6 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/arch/qwen4/kernels/qwen4_attn_epilogue.py": "1 attention",
     "yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py": "1 attention",
     "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py": "2 gdn",
-    "yunshu_engine/arch/qwen4/kernels/qwen4_qsa/attention.py": "1 attention",
-    "yunshu_engine/arch/qwen4/kernels/qwen4_qsa/source.py": "1 attention",
     "yunshu_engine/arch/qwen4/kernels/tf_flash_next/base.py": "other",
     "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py": "3 moe",
     "yunshu_engine/arch/qwen4/kernels/tf_flash_next/hc.py": "other",
