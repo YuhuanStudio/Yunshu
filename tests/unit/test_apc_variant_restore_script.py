@@ -80,3 +80,22 @@ def test_each_gate_names_its_failure(tmp_path):
     assert any(b.startswith("p4: differs") for b in mod.verdict(r))
     r = mod.run_phases(_runner({"p3": [off]}), "m", str(tmp_path), 18994, "A", "B")
     assert any("p3: differs from the plain cold run p5" in b for b in mod.verdict(r))
+
+
+def test_main_runs_end_to_end_on_stubs(tmp_path, monkeypatch, capsys):
+    mod = _load()
+    monkeypatch.setattr(mod.prompt_len, "load_tokenizer", lambda model: object())
+    monkeypatch.setattr(mod.probe, "make_prompt", lambda tok, n: "word " * 4)
+    monkeypatch.setattr(mod, "phase", _runner())
+    monkeypatch.setattr(sys, "argv", ["x", "--model", "m", "--work", str(tmp_path)])
+    mod.main()
+    out = capsys.readouterr().out
+    assert "VERDICT PASS" in out and "p6 (APC off)" in out
+    monkeypatch.setattr(mod, "phase", _runner({"p6": [_result(lp=(("t", -0.9, ()),))]}))
+    try:
+        mod.main()
+    except SystemExit as exc:
+        assert exc.code == 1
+    else:
+        raise AssertionError("a differing p6 must exit 1")
+    assert "VERDICT FAIL" in capsys.readouterr().out
