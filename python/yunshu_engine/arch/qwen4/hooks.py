@@ -162,3 +162,23 @@ class Qwen4Hooks(LoadHooks):
     def max_draft(self, block: int | None) -> int | None:
         # drafts block - 1 tokens per round (default block 2: qwen4_mtp.configure_lane)
         return max(0, int(block or 2) - 1)
+
+    def ple_from_files(self, config: dict, model_path) -> bool:
+        from yunshu_engine.arch.qwen4.ple_ssd import external_ple
+
+        return external_ple(config, model_path)
+
+    def is_external_tensor(self, key: str) -> bool:
+        from yunshu_engine.arch.qwen4.ple_ssd import is_ple_tensor
+
+        return is_ple_tensor(key)
+
+    def install_parallel_reads(self, threads: int) -> None:
+        from yunshu_engine.arch.qwen4 import ple_parallel
+
+        ple_parallel.install(threads)
+
+    def external_bytes_read(self, model_path) -> int:
+        from yunshu_engine.arch.qwen4.ple_ssd import bytes_read_from_files
+
+        return bytes_read_from_files(model_path)

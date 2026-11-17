@@ -17,7 +17,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from yunshu_control.audit_log import log_operation, resolve_actor
-from yunshu_engine import ple_prepare
+from yunshu_engine.arch import registry
 
 from ..engine import get_model_manager
 from .admin_models import _loaded_paths, _scan_disk
@@ -42,8 +42,10 @@ def _resolve(model_id: str) -> Path:
 
 
 def _view(path: Path) -> dict[str, Any]:
-    info = ple_prepare.status(path)
-    job = ple_prepare.job_for(path)
+    # no arch declares a prepare job here: not applicable, as for a non-PLE pack
+    mod = registry.prepare_module(path)
+    info = mod.status(path) if mod is not None else {"applicable": False}
+    job = mod.job_for(path) if mod is not None else None
     info["job"] = job.poll() if job is not None else None
     return info
 
@@ -59,14 +61,19 @@ async def prepare_status(model_id: str, request: Request) -> dict[str, Any]:
 async def prepare_start(model_id: str, request: Request) -> dict[str, Any]:
     _check_permission(request, "admin")
     path = _resolve(model_id)
-    info = await asyncio.to_thread(ple_prepare.status, path)
+    mod = registry.prepare_module(path)
+    info = (
+        await asyncio.to_thread(mod.status, path)
+        if mod is not None
+        else {"applicable": False}
+    )
     if not info["applicable"]:
         raise HTTPException(400, "this model has no PLE table to prepare")
     if info["prepared"]:
         return await asyncio.to_thread(_view, path)
     try:
-        await asyncio.to_thread(ple_prepare.start_job, path)
-    except ple_prepare.InsufficientDiskError as exc:
+        await asyncio.to_thread(mod.start_job, path)
+    except mod.InsufficientDiskError as exc:
         raise HTTPException(
             507,
             {
@@ -84,7 +91,8 @@ async def prepare_start(model_id: str, request: Request) -> dict[str, Any]:
 async def prepare_cancel_or_remove(model_id: str, request: Request) -> dict[str, Any]:
     _check_permission(request, "admin")
     path = _resolve(model_id)
-    job = ple_prepare.job_for(path)
+    mod = registry.prepare_module(path)
+    job = mod.job_for(path) if mod is not None else None
     if job is not None and job.state() == "running":
         await asyncio.to_thread(job.cancel)
         return await asyncio.to_thread(_view, path)
@@ -92,7 +100,8 @@ async def prepare_cancel_or_remove(model_id: str, request: Request) -> dict[str,
         raise HTTPException(
             409, "unload the model first: it may be reading the prepared copy"
         )
-    await asyncio.to_thread(ple_prepare.remove, path)
+    if mod is not None:
+        await asyncio.to_thread(mod.remove, path)
     log_operation(
         "model_prepare_remove", model_id, "success", actor=resolve_actor(request)
     )

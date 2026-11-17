@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import functools
 import importlib
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from types import ModuleType
 
 from .manifest import Feature, LoadHooks, Traits
@@ -200,3 +202,37 @@ def tokenizer_fence_classes() -> tuple[type, ...]:
         except ImportError:
             continue
     return tuple(out)
+
+
+def _config_of(model_path) -> dict | None:
+    """The checkpoint's ``config.json`` as a dict; None when it is missing or unreadable."""
+    try:
+        config = json.loads((Path(model_path) / "config.json").read_text())
+    except (OSError, ValueError):
+        return None
+    return config if isinstance(config, dict) else None
+
+
+def external_bytes_read(model_path) -> int:
+    """Bytes of the checkpoint the loader leaves on disk (0 when the config is missing or no arch claims it)."""
+    config = _config_of(model_path)
+    if config is None:
+        return 0
+    return load_hooks(config).external_bytes_read(model_path)
+
+
+def prepare_module(model_path) -> ModuleType | None:
+    """The ``PREPARE`` module of the arch serving a checkpoint (its one-time repack job), or None when the config
+    is missing or no arch declares one."""
+    config = _config_of(model_path)
+    if config is None:
+        return None
+    text = config.get("text_config")
+    for mt in (
+        config.get("model_type"),
+        text.get("model_type") if isinstance(text, dict) else None,
+    ):
+        name = resolve(mt if isinstance(mt, str) else None)
+        if name is not None:
+            return getattr(load(name), "PREPARE", None)
+    return None
