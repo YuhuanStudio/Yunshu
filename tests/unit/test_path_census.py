@@ -675,18 +675,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-3",
         "fused conv for S>=3 and fused norm for D==128 vs the stock path",
     ),
-    "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_verify_qmm.py::_sg8_geometry": (
-        "10 thresholds",
-        "b",
-        "PU-2",
-        "K>=16384 split limit, copied in both omlx trees",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_verify_qmm.py::_sg8_geometry": (
-        "10 thresholds",
-        "b",
-        "PU-2",
-        "K>=16384 split limit, copied in both omlx trees",
-    ),
     "yunshu_engine/arch/qwen35/dflash_plan.py::reorder": (
         "10 thresholds",
         "b",
@@ -695,7 +683,7 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 104
+BUDGET = 102
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 23,
     "2 gdn": 13,
@@ -706,7 +694,7 @@ BUDGET_BY_MECHANISM: dict[str, int] = {
     "7 speculative": 14,
     "8 sampling": 4,
     "9 hooks": 2,
-    "10 thresholds": 4,
+    "10 thresholds": 2,
 }
 
 # Every kernel module under yunshu_engine/kernels/, yunshu_engine/blocks/ and yunshu_engine/arch/*/kernels/,
