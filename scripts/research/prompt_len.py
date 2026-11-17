@@ -59,6 +59,19 @@ def _ids(tok, text):
     return tok.encode(text, add_special_tokens=False)
 
 
+def _family_encoder(tok):
+    """The arch registry's chat encoder for the checkpoint ``tok`` was loaded from, or None."""
+    import json
+    from pathlib import Path
+
+    cfg = Path(str(getattr(tok, "name_or_path", ""))) / "config.json"
+    if not cfg.is_file():
+        return None
+    from yunshu_engine.arch.registry import chat_encoder
+
+    return chat_encoder(json.loads(cfg.read_text()).get("model_type"))
+
+
 def chat_tokens(tok, text, system=None, **template_kwargs):
     """Token count of the rendered chat prompt (template + generation prompt) for one user message."""
     msgs = ([{"role": "system", "content": system}] if system else []) + [
@@ -66,13 +79,13 @@ def chat_tokens(tok, text, system=None, **template_kwargs):
     ]
     kw = {"enable_thinking": False}
     kw.update(template_kwargs)
-    try:
-        out = tok.apply_chat_template(
-            msgs, tokenize=True, add_generation_prompt=True, **kw
-        )
-    except ValueError:
-        # a family whose chat prompt is rendered by an engine-side encoder (DeepSeek V4: no template in the tokenizer)
-        return sum(len(_ids(tok, m["content"])) for m in msgs) + 4 * len(msgs) + 2
+    if not getattr(tok, "chat_template", None):
+        # no shipped template: the server renders with its family's encoder (arch registry, by config.json model_type)
+        encoder = _family_encoder(tok)
+        if encoder is not None:
+            text = encoder.render(msgs, add_generation_prompt=True, **kw)
+            return len(tok.encode(text, add_special_tokens=False))
+    out = tok.apply_chat_template(msgs, tokenize=True, add_generation_prompt=True, **kw)
     ids = out["input_ids"] if hasattr(out, "keys") else out
     if ids and isinstance(ids[0], list):
         ids = ids[0]

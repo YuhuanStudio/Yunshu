@@ -721,19 +721,32 @@ class ResidentPlan:
     context_bytes: int  # the gate's estimate (with its margin) for one prompt of the planned context
     working: int
     weights_resident: int  # weight bytes held at this share
+    outside: int = 0  # process footprint outside the Metal working set (see outside_metal_bytes)
 
     @property
     def used(self) -> int:
-        return self.weights_resident + self.context_bytes + self.working + self.reserve
+        return self.weights_resident + self.context_bytes + self.working + self.reserve + self.outside
 
     def describe(self) -> str:
         g = GIB
         return (
             f"limit {self.limit / g:.1f} GiB - reserve {self.reserve / g:.1f} - working set and prefix cache {self.working / g:.1f} "
-            f"- context estimate {self.context_bytes / g:.1f} = {(self.limit - self.reserve - self.working - self.context_bytes) / g:.1f} "
+            f"- context estimate {self.context_bytes / g:.1f} - outside Metal {self.outside / g:.1f} = "
+            f"{(self.limit - self.reserve - self.working - self.context_bytes - self.outside) / g:.1f} "
             f"GiB for weights; resident share {100 * self.share:.0f}% -> weights {self.weights_resident / g:.1f} GiB, "
             f"total planned {self.used / g:.1f} GiB ({(self.limit - self.used) / g:.1f} GiB headroom)"
         )
+
+
+HOST_READ_COPIES = 2  # a streamed layer's missing experts exist twice on the host: the read buffer and its packed-slice copy
+
+
+def outside_metal_bytes(weights_bytes: int, experts_bytes: int, layer_expert_bytes: int) -> int:
+    """Process footprint a streamed model holds beyond what Metal reports (MLX active): the checkpoint's non-expert
+    weights (the checkpoint's memory-mapped files and their bookkeeping) and the host buffers of one layer's expert reads
+    (``HOST_READ_COPIES`` x the layer's expert bytes). GLM-5.3 oQ2e: 15.0 + 2 x 2.09 = 19.2 GiB, against the footprint
+    minus MLX-active recorded in estream-diag-fu2..6 (8.8 to 19.3 GiB, 11 to 15.5 steady)."""
+    return max(0, weights_bytes - experts_bytes) + HOST_READ_COPIES * max(0, layer_expert_bytes)
 
 
 def recurrent_state_bytes(config: dict) -> int:
@@ -762,6 +775,7 @@ def plan_resident(
     apc_bytes: int = 0,
     min_resident: float = 0.10,
     snapshot_ckpts: bool = False,
+    outside_bytes: int = 0,
 ) -> ResidentPlan:
     """Resident share of routed experts so that the weights, one prompt of ``context_tokens`` (the gate's own
     estimate, margin included), the working set and the OS reserve fit the gate's limit. No streaming (share 0.0)
@@ -786,11 +800,12 @@ def plan_resident(
     room = limit - reserve_bytes - working - context_bytes
     plan = ResidentPlan(0.0, limit, reserve_bytes, context_bytes, working, weights_bytes)
     if weights_bytes <= room or experts_bytes <= 0:
-        return plan
+        return plan  # fits resident: unchanged by the outside-Metal term (not measured for resident loads)
     fixed = weights_bytes - experts_bytes
-    share = (room - fixed) / experts_bytes
+    share = (room - max(0, outside_bytes) - fixed) / experts_bytes
     plan.share = min(0.95, max(min_resident, int(share * 100) / 100))
     plan.weights_resident = fixed + int(plan.share * experts_bytes)
+    plan.outside = max(0, outside_bytes)
     return plan
 
 

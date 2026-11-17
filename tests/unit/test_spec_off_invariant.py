@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from yunshu_engine import spec_select
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.vlm_engine import VLMEngine, generic_draft_mode
 
 
 class _StopError(Exception):
@@ -116,3 +116,28 @@ def test_unquantized_qwen35_keeps_the_packed_layer_and_needs_no_lane_self_test(
     assert (
         eng._round_driver_wanted(quantized) is False
     )  # quantized needs the lane matmul
+
+
+def test_generic_layer_engaged_mode_names_the_row_drafter():
+    none = SimpleNamespace(assistant=None, draft_lm=None, head=None)
+    assert generic_draft_mode(None, False) is None
+    assert generic_draft_mode(None, True) == "ngram"
+    assert generic_draft_mode(none, False) is None
+    assert (
+        generic_draft_mode(
+            SimpleNamespace(assistant=None, draft_lm=object(), head=None), True
+        )
+        == "draftlm"
+    )
+    assert (
+        generic_draft_mode(
+            SimpleNamespace(assistant=object(), draft_lm=None, head=None), False
+        )
+        == "assistant"
+    )
+    assert (
+        generic_draft_mode(
+            SimpleNamespace(assistant=None, draft_lm=None, head=object()), False
+        )
+        == "head"
+    )

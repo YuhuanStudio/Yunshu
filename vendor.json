@@ -1032,6 +1032,39 @@
         "q-norm + k-norm + MRoPE in one launch reading the projection outputs and writing [B,H,L,D] (rope lines are _mrope_apply_kernel's own; RMSNorm square sums follow MLX's single-row rms kernel order), gate left in the q projection output; epilogue = transpose + sigmoid(gate) multiply + lane group sums in one launch, sigmoid expression probed against mx.sigmoid over all bf16 encodings"
       ],
       "why": "attention prologue (about twelve dependent dispatches) and epilogue (three) on the verify/decode chain as one launch each, selected by structure"
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/round_driver/dflash_row.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "upstream_paths": [
+        "mlx_vlm/speculative/drafters/qwen3_dflash/dflash.py"
+      ],
+      "commit": "7230940302cbe602054650f18a2f77db945bc57a",
+      "license": "MIT",
+      "local_changes": [
+        "loads a speculators DFlash checkpoint (nested transformer_layer_config -> DFlashConfig, fc over the whole hyper-connection stream, reduced draft vocabulary mapped back with d2t)",
+        "per-row sliding ring: absorb() of each committed tap row, no rollback of rejected draft positions"
+      ],
+      "why": "DeepSeek-V4-Flash DFlash speculator on the generic round-driver layer (YUNSHU_DRAFT_MODEL pointing at a speculators checkpoint)"
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/round_driver/mtp_head.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "upstream_paths": [
+        "mlx_vlm/speculative/drafters/mtp_base.py",
+        "mlx_vlm/speculative/drafters/glm5_next_mtp/glm5_next_mtp.py"
+      ],
+      "commit": "7230940302cbe602054650f18a2f77db945bc57a",
+      "license": "MIT",
+      "local_changes": [
+        "load() reads the mtp.0.* tensors of the served checkpoint (the stock sanitize drops them), renamed by the family's declared rules, into the upstream drafter module; bits / group size read off the stored tensors",
+        "per-row session (cache + position) swapped into the shared drafter; proposal = catch-up over committed positions, then chained one-token steps rolled back by trim or cache transaction (upstream's seed / draft_block / accept_verified_tokens state machine is not used)"
+      ],
+      "why": "checkpoint MTP head (GLM-5.3) on the generic round-driver layer (YUNSHU_GENERIC_HEAD, experimental)"
     }
   ],
   "inspired": [
@@ -2936,6 +2969,171 @@
       "commit": "633757c84b48b736fb1c259683aeca80e1384834",
       "why": "Flash-Next sparse attention reads K / V through the cache slice's strides instead of mx.contiguous copies of the whole history per layer per round",
       "source_sha256": "30cea803dad92f97280a2517100389e2c5585c7ebe7dfed093b5067159199865",
+      "installed_version": "0.7.12"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.models.qwen3_5.language",
+      "symbol": "Qwen3_5Attention._prepare_projected_qkv",
+      "signature": "(self, q_proj_output, keys, values, cache, position_ids, position_embeddings, mask)",
+      "license": "MIT",
+      "commit": "633757c84b48b736fb1c259683aeca80e1384834",
+      "why": "Flash-Next attention prologue: q / k RMSNorm tail + MRoPE in one kernel after MLX's own mean-of-squares (bit-identical), installed on the Qwen4 attention class only",
+      "source_sha256": "ef6de2d97d8ab92991ad8b1e67406acc8022b762276eab156a8a34ac6677fa44",
+      "installed_version": "0.7.12"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/qwen4_attn_epilogue.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.models.qwen4_exp.language",
+      "symbol": "Qwen4ExpBatchInvariantForward._qsa_attention",
+      "signature": "(self, attention, hidden_states, cache, position_ids, mask)",
+      "license": "MIT",
+      "commit": "633757c84b48b736fb1c259683aeca80e1384834",
+      "why": "Flash-Next sparse attention: the final transpose + sigmoid gate + multiply as one launch (source rebuilt from upstream with that line replaced; raises if the line moves)",
+      "source_sha256": "d6de59274b88c41986762966a164b19cdc97354681bfa0e4c9397b110bb2eef9",
+      "installed_version": "0.7.12"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/arch/qwen4/kernels/qwen4_attn_epilogue.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.models.qwen3_5.speculative_verifier",
+      "symbol": "Qwen3_5BatchInvariantForward._attention",
+      "signature": "(self, attention, x, mask, cache, position_ids, position_embeddings)",
+      "license": "MIT",
+      "commit": "633757c84b48b736fb1c259683aeca80e1384834",
+      "why": "Flash-Next dense attention: the final transpose + sigmoid gate + multiply as one launch (installed on the Qwen4 forward class only)",
+      "source_sha256": "aa071b9629c8591c14f938c3cd2438a48ed4ec27cf435b96eeef4a0d88ce7e1a",
+      "installed_version": "0.7.12"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/kernels/hc_rows.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.models.deepseek_v4.hyper_connection",
+      "symbol": "HyperConnection.apply_branch",
+      "signature": "(self, x, norm, branch, *args, **kwargs)",
+      "license": "MIT",
+      "commit": "v0.7.12",
+      "why": "window hyper-connection collapse/norm/expand per position (row-invariant spec verify on DeepSeek-V4 / GLM-5.3)",
+      "source_sha256": "6f3d701347d914ddc8239967de3608bfb62098b45e58b83f33e67f0092ec0450",
+      "installed_version": "0.7.12"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/kernels/window_rows.py",
+      "repo": "https://github.com/ml-explore/mlx",
+      "clone": "reference/mlx",
+      "package": "mlx",
+      "module": "mlx.nn.layers.quantized",
+      "symbol": "QuantizedLinear.__call__",
+      "signature": "(self, x)",
+      "license": "MIT",
+      "commit": "v0.32.3",
+      "why": "marked generic-layer projections take one-row arithmetic per row inside a decode window (row-invariant spec verify)",
+      "source_sha256": "b14e7627e4a3c55038ee2f53d0268b92282fd4e45b1fd234e109af974843c239",
+      "installed_version": "0.32.4"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/kernels/window_rows.py",
+      "repo": "https://github.com/ml-explore/mlx",
+      "clone": "reference/mlx",
+      "package": "mlx",
+      "module": "mlx.nn.layers.quantized",
+      "symbol": "QuantizedEmbedding.as_linear",
+      "signature": "(self, x)",
+      "license": "MIT",
+      "commit": "v0.32.3",
+      "why": "tied quantized head takes one-row arithmetic per row inside a decode window",
+      "source_sha256": "0015b18a84932514e7cfd999b2bda989576327f597a85de8430b05678689320a",
+      "installed_version": "0.32.4"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/kernels/window_rows.py",
+      "repo": "https://github.com/ml-explore/mlx",
+      "clone": "reference/mlx",
+      "package": "mlx",
+      "module": "mlx.nn.layers.linear",
+      "symbol": "Linear.__call__",
+      "signature": "(self, x: mx.array)",
+      "license": "MIT",
+      "commit": "v0.32.3",
+      "why": "marked unquantized projections run one row at a time inside a decode window",
+      "source_sha256": "b2685bc485781267a90ad061fa0d794b556454fd384cb15b3b20473611373fb9",
+      "installed_version": "0.32.4"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/kernels/window_rows.py",
+      "repo": "https://github.com/ml-explore/mlx",
+      "clone": "reference/mlx",
+      "package": "mlx",
+      "module": "mlx.nn.layers.embedding",
+      "symbol": "Embedding.as_linear",
+      "signature": "(self, x)",
+      "license": "MIT",
+      "commit": "v0.32.3",
+      "why": "marked unquantized tied head runs one row at a time inside a decode window",
+      "source_sha256": "0327b7fdcf840274b64c39586d7b170313b24000773995cbd246d7384240ff34",
+      "installed_version": "0.32.4"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/kernels/window_ssm.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.models.nemotron_h.language",
+      "symbol": "NemotronHMamba2Mixer.__call__",
+      "signature": "(self, hidden_states: mx.array, mask: Optional[mx.array], cache: Optional[ArraysCache]=None)",
+      "license": "MIT",
+      "commit": "v0.7.12",
+      "why": "window mixer: per-position conv and one-token SSM kernel with recorded state history (row-invariant spec verify on Mamba2-style models)",
+      "source_sha256": "0a3ad6634386bcec0b754cd236fc21bb89a0bf6e83eac29377bc3aaf91a83047",
+      "installed_version": "0.7.12"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/kernels/window_ssm.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.models.nemotron_h.language",
+      "symbol": "MoEGate.__call__",
+      "signature": "(self, x)",
+      "license": "MIT",
+      "commit": "v0.7.12",
+      "why": "window routing gate per row (row-invariant spec verify)",
+      "source_sha256": "6ff00c1501987c145f9af9c8238273a2a7f1db69bd84d305facace55d13498f3",
+      "installed_version": "0.7.12"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/kernels/window_rows.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.models.cache",
+      "symbol": "RotatingKVCache.update_and_fetch",
+      "signature": "(self, keys, values)",
+      "license": "MIT",
+      "commit": "v0.7.12",
+      "why": "a decode window on a wrapped sliding-window cache writes its rows one token at a time (the layout and the SDPA row buffers of T one-token decodes) and returns the stock multi-token result, so spec on == spec off at long context",
+      "source_sha256": "de508cb58210a448bf296903022f5c4f2cacc05e78aa46482dffffbd61c9af1c",
       "installed_version": "0.7.12"
     }
   ],

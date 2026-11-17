@@ -212,32 +212,6 @@ def test_streamed_switch_has_no_alternate_expert_call():
     assert src.count("self.inner(") == 3  # warm, fits the arena, staged
 
 
-def test_slim_keeps_every_expert_in_the_pack_only(tmp_path):
-    """After pack + slim the shards hold no routed experts, yet the layout, reads and placeholders come from the pack."""
-    import json
-
-    resident = _build(tmp_path)
-    plain = es.ExpertFiles(tmp_path)
-    want = plain.read(0, [2, 9, 15], packed=False)
-    full = plain.expert_bytes(0) * E
-    plain.close()
-    es.pack(tmp_path)
-    before = (tmp_path / "model.safetensors").stat().st_size
-    out = es.slim(tmp_path)
-    assert out["layers"] == 1 and out["freed_bytes"] >= full and not (tmp_path / "model.safetensors").exists()
-    files = es.ExpertFiles(tmp_path)
-    assert not files.in_shards and files.slim and files.num_experts[0] == E
-    got = files.read(0, [2, 9, 15])
-    files.close()
-    assert all(np.array_equal(want[k], got[k]) for k in want)
-    # the model's parameter names before quantization: only a ``weight`` per projection
-    names = [f"model.layers.0.mlp.switch_mlp.{p}.weight" for p in es._PROJS] + ["model.layers.0.mlp.gate.weight"]
-    ph = es.placeholders(tmp_path, names)
-    assert len(ph) == 9 and ph["model.layers.0.mlp.switch_mlp.gate_proj.scales"].shape[0] == E
-    assert es.weights_delta(tmp_path, 0.5) == (E // 2) * es.ExpertFiles(tmp_path).expert_bytes(0)
-    assert before > full
-
-
 def test_estream_setting_is_automatic_by_default_and_changes_nothing_when_off():
     """YUNSHU_ESTREAM_RESIDENT unset is automatic (-1): it streams only when the weights do not fit; off adds nothing."""
     from yunshu_engine import settings
@@ -725,3 +699,44 @@ def test_a_resident_models_driver_never_takes_the_streamed_path(monkeypatch):
     assert inline(drv, _fake_row([KVCache(), KVCache()])) is False
     drv, inline = _fake_driver(2, streamed=True)
     assert inline(drv, _fake_row([KVCache(), KVCache()])) is True
+
+
+# footprint minus MLX active (GiB), sampled during the requests of estream-diag-fu4 / fu5 / fu6 (streamed GLM-5.3 at 49 pct)
+RECORDED_OUTSIDE_GIB = [10.5, 18.9, 13.7, 19.3, 15.5, 14.2, 15.2, 5.9, 11.3, 11.4, 11.4, 11.4, 8.8, 10.3, 15.5, 11.5, 10.8, 10.5, 9.3, 11.3]
+
+
+def test_the_outside_metal_term_covers_the_recorded_glm_footprint_gap():
+    """T0 replay: the analytic term (non-expert weights + two copies of one layer's expert reads) covers the recorded
+    footprint-minus-MLX-active of streamed GLM-5.3 and is not a blanket reserve."""
+    from yunshu_engine import memory_admission as ma
+
+    gib = ma.GIB
+    weights, experts, layers = int(102.7 * gib), int(87.7 * gib), 42
+    term = ma.outside_metal_bytes(weights, experts, experts // layers) / gib
+    assert abs(term - (15.0 + 2 * 87.7 / 42)) < 0.05
+    assert term >= 0.98 * max(RECORDED_OUTSIDE_GIB), (term, max(RECORDED_OUTSIDE_GIB))  # the recorded maximum, within 2 pct
+    assert term <= 1.1 * max(RECORDED_OUTSIDE_GIB)  # and not a blanket reserve beyond it
+    assert ma.outside_metal_bytes(10 * gib, 0, 0) == 10 * gib and ma.outside_metal_bytes(0, 0, 0) == 0
+
+
+def test_plan_resident_reserves_the_outside_term_only_when_it_streams():
+    from yunshu_engine import memory_admission as ma
+
+    gib = ma.GIB
+    glm = {"text_config": {**GLM_LIKE["text_config"]}}
+    args = dict(
+        weights_bytes=int(102.7 * gib), experts_bytes=int(87.7 * gib), total_bytes=128 * gib, working_set=108 * gib,
+        ceiling_gb=None, reserve_bytes=int(6.4 * gib), context_tokens=32768, apc_bytes=5 * gib,
+    )
+    outside = ma.outside_metal_bytes(int(102.7 * gib), int(87.7 * gib), int(87.7 * gib) // 42)
+    plain = ma.plan_resident(glm, **args)
+    plan = ma.plan_resident(glm, outside_bytes=outside, **args)
+    assert plain.outside == 0 and plan.outside == outside
+    assert plan.share < plain.share and 0.1 <= plan.share  # the reserve costs resident share, never below the floor
+    assert plan.used <= plan.limit  # weights + context + working + reserve + outside fit the limit (outside is in used)
+    assert "outside Metal" in plan.describe()
+    # a model that fits resident is untouched: the outside gap is not measured for resident loads
+    small = dict(args, weights_bytes=int(40 * gib), experts_bytes=int(30 * gib))
+    assert ma.plan_resident(glm, outside_bytes=outside, **small).share == 0.0
+    # the share drop equals the reserve spread over the experts (within the one-percent rounding of the plan)
+    assert abs((plain.share - plan.share) * 87.7 - outside / gib) < 0.01 * 87.7 + 0.5

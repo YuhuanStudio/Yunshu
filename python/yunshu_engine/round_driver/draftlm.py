@@ -114,6 +114,8 @@ class AssistantDrafter(NgramDrafter):
     name = mode = "gemma4-assistant"
     needs_hidden = True
     needs_target_cache = True
+    # the proposal reads only its own row's target KV (cache view) and hidden state: rows draft side by side
+    lone_only = False
 
     def __init__(self, proposer: Any) -> None:
         super().__init__("gemma4-assistant", proposer=_NO_PROPOSER)
@@ -146,7 +148,7 @@ class RowDrafters:
     ) -> None:
         self.draft_lm = draft_lm
         self.assistant = assistant
-        self.head = head  # the checkpoint's own block drafter (dspark.DSparkHead)
+        self.head = head  # the checkpoint's own head (dspark.DSparkHead or mtp_head.MtpHead)
 
     def make(self) -> NgramDrafter | None:
         if self.assistant is not None:
@@ -154,9 +156,15 @@ class RowDrafters:
         if self.draft_lm is not None:
             return DraftLMDrafter(self.draft_lm)
         if self.head is not None:
-            from .dspark import DSparkDrafter
+            from .dflash_row import DFlashDrafter, DFlashHead
+            from .dspark import DSparkDrafter, DSparkHead
+            from .mtp_head import MtpDrafter
 
-            return DSparkDrafter(self.head)
+            if isinstance(self.head, DFlashHead):
+                return DFlashDrafter(self.head)
+            if isinstance(self.head, DSparkHead):
+                return DSparkDrafter(self.head)
+            return MtpDrafter(self.head)
         return None
 
 
@@ -167,10 +175,13 @@ def build_row_drafters(
     assistant_dir: str | None,
     checkpoint_head: bool = False,
     head_room_bytes: int | None = None,
+    mtp_head: Any = None,
 ) -> RowDrafters | None:
     """The configured drafters for ``lm`` (a mlx-vlm language model); a drafter that was asked for and fails to load raises (no silent run without it).
     ``checkpoint_head``: also load the draft head the served checkpoint ships (DSpark), used when no
-    explicit draft model / assistant is configured."""
+    explicit draft model / assistant is configured. ``mtp_head``: the family's declared MTP-head drafter
+    (``arch.manifest.MtpHead``): a checkpoint that ships ``mtp.*`` tensors without one (and is no DSpark
+    checkpoint) is an error, never a silent run without the head."""
     draft_lm = assistant = head = None
     cfg = getattr(lm, "config", None)
     if assistant_dir:
@@ -205,6 +216,22 @@ def build_row_drafters(
                 f"Gemma-4 assistant drafter requested ({assistant_dir}) but failed to load: {exc}"
             ) from exc
     if draft_model and assistant is None:
+        from . import dflash_row
+
+        if dflash_row.detect(draft_model) is not None:
+            try:
+                head = dflash_row.DFlashHead.load(draft_model, lm)
+                logger.info(
+                    "Round driver: DFlash speculator loaded from %s (taps %s)",
+                    draft_model,
+                    list(head.taps),
+                )
+            except Exception as exc:
+                raise RuntimeError(
+                    f"DFlash speculator requested ({draft_model}) but failed to load: {exc}"
+                ) from exc
+            return RowDrafters(None, None, head)
+    if draft_model and assistant is None:
         try:
             draft_lm = DraftLM.load(draft_model, getattr(cfg, "vocab_size", None))
             logger.info("Round driver: draft LM loaded from %s", draft_model)
@@ -214,6 +241,7 @@ def build_row_drafters(
             ) from exc
     if checkpoint_head and draft_lm is None and assistant is None:
         from . import dspark
+        from . import mtp_head as mtp_mod
 
         if dspark.detect(model_path) is not None:
             try:
@@ -226,6 +254,22 @@ def build_row_drafters(
             except Exception as exc:
                 raise RuntimeError(
                     f"checkpoint DSpark head requested (YUNSHU_GENERIC_HEAD) but failed to load: {exc}"
+                ) from exc
+        elif mtp_mod.detect(model_path) is not None:
+            if mtp_head is None:
+                raise RuntimeError(
+                    "checkpoint MTP head requested (YUNSHU_GENERIC_HEAD) but this model family declares no "
+                    "MTP-head drafter (arch Traits.mtp_head): set YUNSHU_GENERIC_HEAD=off"
+                )
+            try:
+                head = mtp_mod.MtpHead.load(model_path, lm, mtp_head, head_room_bytes)
+                logger.info(
+                    "Round driver: checkpoint MTP head loaded (drafter %s)",
+                    mtp_head.drafter,
+                )
+            except Exception as exc:
+                raise RuntimeError(
+                    f"checkpoint MTP head requested (YUNSHU_GENERIC_HEAD) but failed to load: {exc}"
                 ) from exc
     if draft_lm is None and assistant is None and head is None:
         return None

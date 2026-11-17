@@ -103,6 +103,7 @@ ALLOW = {
     # the run reads engine internals per round; no served-length cell or speed claim depends on prompt_tokens
     "fn_dispatch_census.py": "profiling probe: filler prompt cut to --ctx tokens, no length-labelled result",
     "fn_host_profile.py": "profiling probe: filler prompt cut to --ctx tokens, no length-labelled result",
+    "fn_prelude_profile.py": "profiling probe: filler prompt cut to --ctx tokens, no length-labelled result",
     # the matched string is the footprint CLI's --swapped flag (a process option), not a length argument
     "swap_probe.py": "the matched string is the footprint CLI's --swapped flag (a process option), not a prompt length",
 }

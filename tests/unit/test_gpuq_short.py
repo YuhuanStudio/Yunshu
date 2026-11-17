@@ -117,7 +117,11 @@ def test_budget_numbers(gpuq):
 def test_gate_job_still_first(gpuq):
     jobs = history() + [job("gate0", gate=True, priority=0), short("s1")]
     assert gpuq._pick(jobs, interleave=True)["id"] == "gate0"
-    jobs = history() + [job("long0"), short("s1"), short("gs", gate=True)]
+    jobs = history() + [
+        job("long0"),
+        short("s1"),
+        short("gs", gate=True, submitted=NOW - 600),
+    ]
     assert gpuq._pick(jobs, interleave=True)["id"] in {"long0", "s1"}
 
 
@@ -125,12 +129,12 @@ def test_short_never_jumps_two_priority_levels(gpuq):
     """2026-11-10: p0 shorts were interleaved ahead of the p2 release gate's stages."""
     jobs = history() + [
         job("rel", priority=2, submitted=NOW - 60),
-        short("s0", priority=0),
+        short("s0", priority=0, submitted=NOW - 600),
     ]
     assert gpuq._pick(jobs, interleave=True)["id"] == "rel"
     jobs = history() + [
         job("suite", priority=1, submitted=NOW - 60),
-        short("s0", priority=0),
+        short("s0", priority=0, submitted=NOW - 600),
     ]
     assert (
         gpuq._pick(jobs, interleave=True)["id"] == "s0"

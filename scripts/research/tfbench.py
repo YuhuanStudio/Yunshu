@@ -255,6 +255,15 @@ def default_drafter(model):
     return "mtp" if has_mtp_head(model) else "off"
 
 
+GENERIC_ROW_DRAFTERS = (
+    ("YUNSHU_GEMMA4_ASSISTANT", "assistant"),
+    ("YUNSHU_DRAFT_MODEL", "draftlm"),
+    ("YUNSHU_GENERIC_HEAD", "head"),
+    ("YUNSHU_NGRAM_DEFAULT", "ngram"),
+)
+OFF_VALUES = ("", "0", "off", "false", "no", "none")
+
+
 def spec_request(engine, extra_env, model=None):
     """Make the comparison independent of drafter discovery under isolated HOME."""
     if engine != "yunshu":
@@ -266,6 +275,13 @@ def spec_request(engine, extra_env, model=None):
     mode = {"mtp": "mtp", "force-mtp": "mtp", "off": "off", "none": "off"}.get(
         override.lower(), "dflash"
     )
+    if mode == "off":
+        # the generic layer's row drafters (what its runner line reports as draft=)
+        for key, row_mode in GENERIC_ROW_DRAFTERS:
+            on = str(env.get(key, "")).strip().lower() not in OFF_VALUES
+            if on:
+                mode = row_mode
+                break
     return mode, env
 
 
@@ -274,7 +290,7 @@ def engaged_spec_mode_line(engine, log):
     the earlier selection/fallback message. (None, None) when the log shows no mode."""
     if engine == "yunshu":
         found = list(
-            re.finditer(r"VLM batch runner: [^\n]*?draft=(dflash|mtp|off)\b", log)
+            re.finditer(r"VLM batch runner: [^\n]*?draft=(dflash|mtp|off|ngram|head|draftlm|assistant)\b", log)
         )
         if not found:
             return None, None
