@@ -45,10 +45,6 @@ STEMS = re.compile(
 # file under python/ -> (total references, reason). Totals may only go down: lower or delete the entry when code
 # moves behind the registry. A new reference in a file raises its total and fails the test.
 ALLOW: dict[str, tuple[int, str]] = {
-    "yunshu_engine/ane_ffn_runtime.py": (
-        4,
-        "ANE FFN offload patches the Qwen3.5 MLP class",
-    ),
     "yunshu_engine/decision_engine.py": (1, "Qwen3.5 decision-engine example name"),
     "yunshu_engine/image_pipeline.py": (
         25,

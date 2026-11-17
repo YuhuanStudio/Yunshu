@@ -1,4 +1,4 @@
-# Patches upstream mlx-vlm 0.7.8 mlx_vlm.models.qwen3_5.language.Qwen3_5MLP.__call__ (vendor.json kind=patches)
+# Patches the upstream mlx-vlm dense MLP __call__ of each class the family declares (vendor.json kind=patches)
 """Serving hook of the Splash-style ANE FFN split (YUNSHU_ANE_FFN_SPLIT=splash).
 
 The split itself lives in ``yunshu_engine.ane`` (derived from Splash 1.4.0, Apache-2.0). This
@@ -22,8 +22,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 _RUNTIME: Runtime | None = None
-_PATCHED = False
-_ORIGINAL: Callable[..., Any] | None = None
+_PATCHED: set[type] = set()
 _LOCK = threading.Lock()
 
 
@@ -186,50 +185,54 @@ def current() -> Runtime | None:
     return _RUNTIME
 
 
-def _patched_call(self, x):
-    rt = _RUNTIME
-    if rt is not None and rt.engaged:
-        out = rt.run(self, x)
-        if out is not None:
-            return out
-    assert _ORIGINAL is not None
-    return _ORIGINAL(self, x)
-
-
 def _patch_mlp_class(cls) -> None:
-    global _PATCHED, _ORIGINAL
     with _LOCK:
-        if _PATCHED:
+        if cls in _PATCHED:
             return
-        _ORIGINAL = cls.__call__
+        original = cls.__call__
+
+        def _patched_call(self, x):
+            rt = _RUNTIME
+            if rt is not None and rt.engaged:
+                out = rt.run(self, x)
+                if out is not None:
+                    return out
+            return original(self, x)
+
         cls.__call__ = _patched_call
-        _PATCHED = True
+        _PATCHED.add(cls)
 
 
 def install(
-    language_model, cache_dir: Path, model_id: str, *, share=None, minimum_rows=None
+    language_model,
+    cache_dir: Path,
+    model_id: str,
+    *,
+    share=None,
+    minimum_rows=None,
+    targets: tuple[type, ...] = (),
 ):
     """Calibrate (or recall) and start the split on `language_model`'s dense MLPs.
 
-    Returns the Runtime, or None with the reason logged when the GPU runs the FFN alone.
+    `targets` are the MLP classes the family declares (``LoadHooks.ane_ffn_targets``). Returns the Runtime,
+    or None with the reason logged when the GPU runs the FFN alone.
     """
     global _RUNTIME
     from yunshu_engine.ane import ffn_startup
     from yunshu_engine.ane.ffn_split import layer_from_module
 
-    try:
-        from mlx_vlm.models.qwen3_5.language import Qwen3_5MLP
-    except ImportError:
+    targets = tuple(targets)
+    if not targets:
         logger.info(
-            "ANE FFN split: this mlx-vlm has no Qwen3.5 MLP; the GPU runs the FFN alone"
+            "ANE FFN split: the family declares no dense MLP class; the GPU runs the FFN alone"
         )
         return None
     layers = getattr(getattr(language_model, "model", None), "layers", None)
     if not layers or not all(
-        isinstance(getattr(layer, "mlp", None), Qwen3_5MLP) for layer in layers
+        isinstance(getattr(layer, "mlp", None), targets) for layer in layers
     ):
         logger.info(
-            "ANE FFN split: not a dense Qwen3.5-family model; the GPU runs the FFN alone"
+            "ANE FFN split: not a dense model of the declared MLP class; the GPU runs the FFN alone"
         )
         return None
     mlps = [layer.mlp for layer in layers]
@@ -256,7 +259,8 @@ def install(
         return None
     for index, mlp in enumerate(mlps):
         mlp._ane_index = index
-    _patch_mlp_class(Qwen3_5MLP)
+    for cls in targets:
+        _patch_mlp_class(cls)
     _RUNTIME = Runtime(outcome.split, outcome.reason)
     _RUNTIME.extra_bytes = max(mx.get_active_memory() - before, 0)
     logger.info(

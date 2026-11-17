@@ -222,6 +222,10 @@ class LoadHooks:
         """Bytes of the checkpoint the loader leaves on disk (the load-time memory plan does not count them)."""
         return 0
 
+    def ane_ffn_targets(self) -> tuple[type, ...]:
+        """The dense MLP classes the Neural Engine FFN split patches (none: the GPU runs the FFN alone)."""
+        return ()
+
 
 def yes(detail: str = "") -> Support:
     return Support(True, detail)
