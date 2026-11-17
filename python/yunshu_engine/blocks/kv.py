@@ -744,7 +744,7 @@ def slot_attention(
     kernel: bool,
 ) -> mx.array:
     """One attention layer over the decode rows' windows on ragged slot KV; ``h`` [B*T, D]; the keys are written
-    to the rows' slots. A one-token window is one stock ``sdpa_vector`` call per row, a wider one the ragged kernel."""
+    to the rows' slots. Every window position is one stock ``sdpa_vector`` call over its own keys (int8 KV: the ragged kernel)."""
     from ..kernels import ragged_attention as ra
 
     B, T = len(plan.slots), plan.T
@@ -799,39 +799,27 @@ def slot_attention(
         idx = plan.scatter_index(HKV, slots.cap)
         slots.k[i] = k_buf = _scatter_rows(k_buf, idx, k)
         slots.v[i] = v_buf = _scatter_rows(v_buf, idx, v)
-    if kernel and T > 1:
-        out = ra.ragged_decode_attention(
-            q,
-            k_buf,
-            v_buf,
-            plan.lengths,
-            attn.scale,
-            max_length=plan.max_length,
-            row_lengths=plan.length_list,
-            slots=plan.slot_ids,
-            impl="auto",
-        )
-    else:
-        # a one-token window (every plain decode step): each row is its own stock ``sdpa_vector`` call over
-        # exactly its own keys, the call the text fast path makes, so a row's bits are that of a lone decode
-        # whatever shares the step. The ragged kernel's per-key serial loop costs ~170 us per layer per
-        # token at D = 128 (half the step of a 3B model), so it serves only wider (speculative) windows.
-        # Off GPU the same loop is the reference (masked for T > 1).
-        rows_out = []
-        for b in range(B):
-            n_b = int(plan.n0[b]) + T
-            kb = k_buf[int(plan.slots[b]) : int(plan.slots[b]) + 1, :, :n_b, :]
-            vb = v_buf[int(plan.slots[b]) : int(plan.slots[b]) + 1, :, :n_b, :]
-            mask = None
-            if T > 1:
-                pos = int(plan.n0[b]) + mx.arange(T)
-                mask = (mx.arange(n_b)[None, :] <= pos[:, None])[None, None]
-            rows_out.append(
+    # Every window position is its own stock ``sdpa_vector`` call over exactly the keys it sees: the call a one-token
+    # decode makes, so a position's bits are those of a lone decode whatever shares the step and whether it came
+    # alone or inside a speculative window. (The ragged kernel reduces keys in another order; it stays the int8 path.
+    # A call per position costs about what a plain step costs per layer, and the weights are read once per window.)
+    rows_out = []
+    for b in range(B):
+        s0, n0 = int(plan.slots[b]), int(plan.n0[b])
+        parts = []
+        for j in range(T):
+            n_j = n0 + j + 1
+            parts.append(
                 mx.fast.scaled_dot_product_attention(
-                    q[b : b + 1], kb, vb, scale=attn.scale, mask=mask
+                    q[b : b + 1, :, j : j + 1],
+                    k_buf[s0 : s0 + 1, :, :n_j, :],
+                    v_buf[s0 : s0 + 1, :, :n_j, :],
+                    scale=attn.scale,
+                    mask=None,
                 )
             )
-        out = rows_out[0] if B == 1 else mx.concatenate(rows_out)
+        rows_out.append(parts[0] if T == 1 else mx.concatenate(parts, axis=2))
+    out = rows_out[0] if B == 1 else mx.concatenate(rows_out)
     out = out.transpose(0, 2, 1, 3).reshape(B * T, H * D)
     result: mx.array = linear(attn.o_proj, out)
     return result
