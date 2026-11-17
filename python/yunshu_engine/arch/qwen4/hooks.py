@@ -48,6 +48,10 @@ class Qwen4Hooks(LoadHooks):
 
         from ... import fallbacks
 
+        # blocks/mlp.py reaches the fused router + experts through this provider (REF-GUARD-ARCH)
+        from yunshu_engine.blocks.mlp import register_fused_moe
+
+        register_fused_moe(tf_hc_forward._moe)
         installed = {"fused_hc": tf_hc_forward.install()}
         if settings.get_bool("YUNSHU_QSA_SPARSE_PREFILL"):
             from yunshu_engine.arch.qwen4.kernels import qsa_sparse_prefill

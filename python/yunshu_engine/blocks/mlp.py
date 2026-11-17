@@ -10,9 +10,52 @@ fused router + experts (``tf_hc_forward._moe``).
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 import mlx.core as mx
+
+
+def _cat(parts: list) -> mx.array:
+    """Token-axis concatenation; one part is returned as is (a copy of every
+    projection output of a 4096-row step costs ~0.2 s per 8K prompt)."""
+    return parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=1)
+
+
+def _project(lin, x: mx.array, spans: list[tuple[int, int]], lane: list[bool]) -> mx.array:
+    """``lin`` over the packed tokens, one matmul per segment: a segment's
+    result is what it would be as the only segment of a step. Lane projections
+    run MLX's quantized matmul on a transient stock-layout weight
+    (``LaneLinear.prefill``); anything else is called per segment."""
+    parts = [x[:, s:e] for s, e in spans]
+    if not hasattr(lin, "prefill"):
+        return _cat([lin(p) for p in parts])
+    outs: list = [None] * len(parts)
+    stock = [i for i, short in enumerate(lane) if not short]
+    if stock:
+        for i, o in zip(stock, lin.prefill([parts[i] for i in stock]), strict=True):
+            outs[i] = o
+    for i, short in enumerate(lane):
+        if short:
+            outs[i] = lin(parts[i])
+    return _cat(outs)
+
+
+_PROVIDERS: dict[str, Callable[..., Any]] = {}
+
+
+def register_fused_moe(fn: Callable[[Any, mx.array], Any]) -> None:
+    """The family's fused router + experts ``fn(mlp, x2d)``; the arch's install hook registers it."""
+    _PROVIDERS["fused_moe"] = fn
+
+
+def get_fused_moe() -> Callable[[Any, mx.array], Any]:
+    """The registered fused router + experts. Raises when none is registered (no silent fallback)."""
+    try:
+        return _PROVIDERS["fused_moe"]
+    except KeyError:
+        raise RuntimeError(
+            "no fused_moe provider registered: the family's install_kernels must run first"
+        ) from None
 
 
 def routed(mlp: Any) -> bool:
@@ -45,8 +88,6 @@ class DenseMLP:
     def packed(self, x: mx.array, spans: list, lane: list) -> mx.array:
         """The packed segment form: each projection per segment (lane projections as their own kernel)."""
         from mlx_vlm.models.qwen3_5.language import swiglu
-
-        from yunshu_engine.arch.qwen35.forward import _project
 
         mlp = self.mlp
         h = swiglu(
@@ -92,8 +133,6 @@ class RoutedMoE:
     def packed(self, x: mx.array, spans: list, lane: list) -> mx.array:
         """One call per segment: an expert matmul groups the tokens it is given, so packing segments would
         make a row depend on its neighbours. A single segment is the flat call."""
-        from yunshu_engine.arch.qwen35.forward import _cat
-
         return _cat([self.mlp(x[:, s:e]) for s, e in spans])
 
     def verified(self, verifier: Any, x: mx.array) -> mx.array:
@@ -107,6 +146,4 @@ class RoutedMoE:
 
 
 def _fused(mlp: Any, x2d: mx.array) -> Any:
-    from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
-
-    return tf_hc_forward._moe(mlp, x2d)
+    return get_fused_moe()(mlp, x2d)
