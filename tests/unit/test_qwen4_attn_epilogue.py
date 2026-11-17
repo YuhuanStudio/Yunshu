@@ -128,3 +128,21 @@ def test_long_windows_keep_the_upstream_ops():
     fused = epi.gated(out[:, :, :8], qp[:, :8], At, "dense")  # 8 rows: fused, still equal
     assert mx.array_equal(want[:, :8], fused).item()
     assert epi.COUNTS["dense"] == before["dense"] + 1
+
+
+def test_install_sees_through_the_ragged_kv_wrapper():
+    """``blocks/kv.install`` wraps the base ``_attention`` (a full test run installs it first): the epilogue still finds upstream's."""
+    from mlx_vlm.models.qwen3_5 import speculative_verifier as sv
+
+    original = epi._upstream(sv.Qwen3_5BatchInvariantForward.__dict__["_attention"], sv.__name__, "_attention")
+    assert original.__module__ == sv.__name__
+
+    # a closure over the upstream function, as kv.install's wrapper has
+    def make(vorig):
+        def _v_attention(self, *a, **k):
+            return vorig(self, *a, **k)
+
+        return _v_attention
+
+    wrapped = make(original)
+    assert epi._upstream(wrapped, sv.__name__, "_attention") is original

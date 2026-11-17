@@ -69,13 +69,13 @@ def rebuilt(func: Any, q_name: str, branch: str) -> Any:
     return new
 
 
-def _upstream(func: Any, module: str) -> Any:
+def _upstream(func: Any, module: str, name: str) -> Any:
     """``func``, or the upstream function a wrapper (``blocks/kv.install`` wraps the base ``_attention``) closes over."""
     if func.__module__ == module:
         return func
     for cell in func.__closure__ or ():
         inner = cell.cell_contents
-        if callable(inner) and getattr(inner, "__module__", None) == module and inner.__name__ == func.__name__:
+        if callable(inner) and getattr(inner, "__module__", None) == module and inner.__name__ == name:
             return inner
     return func
 
@@ -92,7 +92,7 @@ def install() -> None:
         return
     from mlx_vlm.models.qwen3_5 import speculative_verifier as sv
 
-    dense = _upstream(sv.Qwen3_5BatchInvariantForward.__dict__["_attention"], sv.__name__)
+    dense = _upstream(sv.Qwen3_5BatchInvariantForward.__dict__["_attention"], sv.__name__, "_attention")
     sparse = cls.__dict__["_qsa_attention"]
     new_dense = rebuilt(dense, "q_proj_output", "dense")
     new_sparse = rebuilt(sparse, "q_proj", "sparse")
