@@ -804,12 +804,15 @@ def dry_run(arenas: list[LayerArena] | None):
             a.dry = False
 
 
-def attach(model: Any, model_dir: str | Path, slots: int | float, nocache: bool = True) -> list[LayerArena]:
+def attach(
+    model: Any, model_dir: str | Path, slots: int | float, nocache: bool = True, profile: Any = "auto"
+) -> list[LayerArena]:
     """Swap every layer's ``switch_mlp`` for a ``StreamedSwitch``. ``slots``: an int (per layer) or a fraction of E.
 
     With a routing profile beside the checkpoint (``expert_policy``), the same total number of slots is divided
     between the layers by their traffic concentration and every arena starts with its most used experts loaded;
-    without one the layers get equal shares and start empty."""
+    without one the layers get equal shares and start empty. ``profile``: "auto" reads the shipped / learned profile of
+    the checkpoint, None forces the plain policy (equal shares, empty start, LRU), a dict {layer: counts} is used as is."""
     files = ExpertFiles(model_dir, nocache=nocache)
     found: list[tuple[Any, int, int, Any]] = []  # (module, layer, floor, original switch)
     for name, mod in model.named_modules():
@@ -831,9 +834,10 @@ def attach(model: Any, model_dir: str | Path, slots: int | float, nocache: bool 
         lid: max(floors[lid], int(round(slots * e)) if isinstance(slots, float) and slots <= 1.0 else int(slots))
         for lid, e in experts.items()
     }
-    from . import paths
+    if isinstance(profile, str) and profile == "auto":
+        from . import paths
 
-    profile = expert_policy.load_profile(model_dir, paths.home())
+        profile = expert_policy.load_profile(model_dir, paths.home())
     n_of = uniform
     if profile is not None and set(layers) <= set(profile):
         n_of = expert_policy.layer_slots(profile, layers, experts, floors, sum(uniform.values()))

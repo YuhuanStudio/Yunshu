@@ -895,3 +895,14 @@ def test_a_learned_profile_is_private_to_the_engine_home_and_never_written_besid
     sw(mx.random.normal((1, 1, D)).astype(mx.bfloat16), _routes(1, 6)[None])
     es.save_profile([arena_c], model)
     assert (model.parent / "m.estream-profile.npz").read_bytes() == shipped
+
+
+def test_attach_takes_an_explicit_profile_or_none_for_the_plain_policy(tmp_path):
+    """attach(profile=None) is the plain policy (equal slots, empty start) even when a profile exists; a dict is used as is."""
+    _build(tmp_path)
+    counts = np.zeros(E)
+    counts[[3, 5, 9]] = [9.0, 5.0, 1.0]
+    plain = es.attach(Model(_build_streamed(tmp_path)), tmp_path, 6, profile=None)
+    assert len(plain[0].slot_of) == 0 and plain[0].slots == 6
+    seeded = es.attach(Model(_build_streamed(tmp_path)), tmp_path, 6, profile={0: counts})
+    assert set(seeded[0].slot_of) >= {3, 5, 9}
