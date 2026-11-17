@@ -202,6 +202,22 @@ class LoadHooks:
     def max_draft(self, block: int | None) -> int | None:
         return None
 
+    def ple_from_files(self, config: dict, model_path) -> bool:
+        """Switch ``config`` to reading the family's big embedding table from the checkpoint files (True when
+        the loader must skip those tensors, see ``is_external_tensor``)."""
+        return False
+
+    def is_external_tensor(self, key: str) -> bool:
+        """True for a checkpoint tensor the loader leaves on disk (see ``ple_from_files``)."""
+        return False
+
+    def install_parallel_reads(self, threads: int) -> None:
+        """Read the external tensors with ``threads`` workers (0 restores the upstream reader)."""
+
+    def external_bytes_read(self, model_path) -> int:
+        """Bytes of the checkpoint the loader leaves on disk (the load-time memory plan does not count them)."""
+        return 0
+
 
 def yes(detail: str = "") -> Support:
     return Support(True, detail)
