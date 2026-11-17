@@ -453,14 +453,17 @@ def test_burst_of_long_prompts_admits_what_fits_and_holds_the_rest(shape, rows):
     for j in jobs:
         if not r._memory_wait(j, running):
             running.append(j)
-    assert running and len(running) < rows or sum(j.mem_est for j in jobs) * (1 + ma.ESTIMATE_MARGIN) <= (
-        avail * GIB - gate.reserve
-    )
-    admitted = sum(j.mem_est * (1 + ma.ESTIMATE_MARGIN) for j in running[1:]) + running[0].mem_est
-    assert admitted - running[0].mem_est <= avail * GIB - gate.reserve  # the later ones fit beside the first
-    for j in jobs:
-        if j not in running:
-            assert j.stats.queue_reason == "memory" and j.mem_held_at
+    assert running, "the first request of an idle runner is always admitted"
+    room = avail * GIB - gate.reserve
+    for k, j in enumerate(running[1:], start=1):
+        # each later admission fit beside the earlier ones (their estimates still count in full: nothing has materialized)
+        assert sum(x.mem_est for x in running[:k]) + j.mem_est * (1 + ma.ESTIMATE_MARGIN) <= room
+    held = [j for j in jobs if j not in running]
+    for j in held:
+        assert j.stats.queue_reason == "memory" and j.mem_held_at
+        # and it really did not fit beside everything admitted
+        assert sum(x.mem_est for x in running) + j.mem_est * (1 + ma.ESTIMATE_MARGIN) > room
+    assert len(running) + len(held) == rows
 
 
 def test_a_prompt_that_alone_exceeds_the_working_set_is_refused_not_an_internal_error():
