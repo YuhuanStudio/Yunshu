@@ -742,6 +742,7 @@ BUDGET_BY_MECHANISM: dict[str, int] = {
 # Every kernel module under yunshu_engine/kernels/, yunshu_engine/blocks/ and yunshu_engine/arch/*/kernels/,
 # with the mechanism it implements ("other" = not a census mechanism: infrastructure, probes, vendored caches).
 KNOWN_KERNEL_MODULES: dict[str, str] = {
+    "yunshu_engine/arch/qwen35/kernels/_variant.py": "other",
     "yunshu_engine/arch/qwen35/kernels/gdn_replay.py": "2 gdn",
     "yunshu_engine/arch/qwen35/kernels/omlx/module_cache.py": "other",
     "yunshu_engine/arch/qwen35/kernels/omlx/moe_verify_gather.py": "3 moe",
