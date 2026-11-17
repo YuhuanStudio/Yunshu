@@ -265,18 +265,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-3",
         "DFlash shape-plan GDN window, delegates to the same recurrence",
     ),
-    "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_verify_fused.py::_kernel": (
-        "2 gdn",
-        "b",
-        "PU-2",
-        "fused verify GDN kernel, oMLX copy",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_gdn_verify_fused.py::_kernel": (
-        "2 gdn",
-        "b",
-        "PU-2",
-        "fused verify GDN kernel, omlx_q4 copy (vendored 125ca681)",
-    ),
     "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::gdn_prework_fused": (
         "2 gdn",
         "b",
@@ -288,24 +276,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "b",
         "PU-2",
         "GDN prework fused, omlx_q4 copy (2346 lines)",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_verify_fused.py::replay_state": (
-        "2 gdn",
-        "b",
-        "PU-2",
-        "verify replay state, oMLX copy",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_verify_fused.py::apply_arrays_cache_replay_patch": (
-        "2 gdn",
-        "b",
-        "PU-2",
-        "verify-cache replay patch, oMLX copy",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_gdn_verify_fused.py::apply_arrays_cache_replay_patch": (
-        "2 gdn",
-        "b",
-        "PU-2",
-        "verify-cache replay patch, omlx_q4 copy",
     ),
     # 3 moe
     "yunshu_engine/arch/qwen35/kernels/omlx/moe_verify_gather.py::fused_switch": (
@@ -725,10 +695,10 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 109
+BUDGET = 104
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 23,
-    "2 gdn": 18,
+    "2 gdn": 13,
     "3 moe": 8,
     "4 linear": 16,
     "5 kv": 6,
