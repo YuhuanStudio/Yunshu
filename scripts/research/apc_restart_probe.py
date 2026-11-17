@@ -2,11 +2,13 @@
 repeat the prompt, require cached > 0. Run under gpuq. Exits nonzero on any failure."""
 
 import argparse
+import contextlib
 import json
 import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -20,6 +22,26 @@ FILLER_SOURCE = " ".join(f"item{i % 97} alpha{i % 13}" for i in range(20000))
 def make_prompt(tok, ctx_tokens: int) -> str:
     """The prompt whose served turn-1 length (template included) is exactly ctx_tokens (prompt_len.py)."""
     return prompt_len.build_text(tok, FILLER_SOURCE, ctx_tokens)
+
+
+@contextlib.contextmanager
+def heartbeat(label: str, every: float = 60.0):
+    """Print a line every ``every`` seconds while the block runs: gpuq kills a job that prints nothing for 10 minutes, and
+    a streamed 100 GiB model prefills a long prompt in minutes (the GLM runs of 2026-11-17 died silent)."""
+    stop = threading.Event()
+    t0 = time.monotonic()
+
+    def beat():
+        while not stop.wait(every):
+            print(f"[{label}] still running, {time.monotonic() - t0:.0f} s", flush=True)
+
+    thread = threading.Thread(target=beat, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join(1)
 
 
 def cached_of(resp: dict) -> int:

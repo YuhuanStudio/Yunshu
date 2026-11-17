@@ -99,3 +99,15 @@ def test_main_runs_end_to_end_on_stubs(tmp_path, monkeypatch, capsys):
     else:
         raise AssertionError("a differing p6 must exit 1")
     assert "VERDICT FAIL" in capsys.readouterr().out
+
+
+def test_a_long_request_prints_while_it_waits(capsys):
+    """gpuq kills a job silent for 10 minutes; the GLM runs of 2026-11-17 died that way waiting on a streamed prefill."""
+    import time
+
+    sys.path.insert(0, str(SCRIPT.parent))
+    import apc_restart_probe as probe
+
+    with probe.heartbeat("t", every=0.05):
+        time.sleep(0.3)
+    assert capsys.readouterr().out.count("[t] still running") >= 3

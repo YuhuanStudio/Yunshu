@@ -67,7 +67,7 @@ def main():
     os.makedirs(home, exist_ok=True)
     p = probe.serve(a.model, a.port, home, os.path.join(a.work, "s.log"))
     try:
-        with cf.ThreadPoolExecutor(a.n) as ex:
+        with probe.heartbeat("concurrent requests"), cf.ThreadPoolExecutor(a.n) as ex:
             res = list(ex.map(lambda t: one(a.port, t, 3000), prompts))
         mem = json.load(
             urllib.request.urlopen(
