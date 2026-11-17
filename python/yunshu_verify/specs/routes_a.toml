@@ -3,6 +3,7 @@
 # app has neither. Their negative controls run against the scripted engine in tests/unit/test_verify_routes_a.py.
 
 [cell.console_downloads_lifecycle]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:POST /v1/yunshu/downloads", "route:GET /v1/yunshu/downloads",
   "route:GET /v1/yunshu/downloads/{job_id}", "route:DELETE /v1/yunshu/downloads/{job_id}",
@@ -83,6 +84,7 @@ step = [
 ]
 
 [cell.console_backend_gaps_routes]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:GET /v1/yunshu/cache", "route:POST /v1/yunshu/cache/clear", "route:GET /v1/yunshu/requests/history",
   "route:GET /v1/yunshu/spec-decode", "route:GET /v1/yunshu/bundle", "route:GET /v1/yunshu/bundle/manifest",
@@ -117,6 +119,7 @@ step = [
 ]
 
 [cell.api_keys_disable_usage]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/yunshu/keys", "route:PATCH /v1/yunshu/keys/{key_id}", "route:DELETE /v1/yunshu/keys/{key_id}", "route:GET /v1/yunshu/usage"]
 level = "L1"
 kind = "http_case"

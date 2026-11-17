@@ -43,3 +43,18 @@ mode = "concurrent"
 n = 4
 max_tokens = 128
 min_tokens = 96
+
+# eight streams at once: aggregate throughput, each stream's decode rate and its first-token wait (what the 4-stream cell measures, one step up)
+[cell.speed_concurrent8]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "speed"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "bringup"]
+est_s = 60
+timing = true
+mode = "concurrent"
+n = 8
+max_tokens = 128
+min_tokens = 96

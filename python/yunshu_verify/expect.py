@@ -99,6 +99,8 @@ OPS = {
     "increasing": lambda got, want: isinstance(got, list) and len(got) > 1 and (all(a < b for a, b in zip(got, got[1:], strict=False)) is bool(want)),
     "all_gt": lambda got, want: isinstance(got, list) and bool(got) and all(isinstance(x, (int, float)) and not isinstance(x, bool) and x > want for x in got),
     "all_eq": lambda got, want: isinstance(got, list) and bool(got) and all(x == want for x in got),
+    "joined_eq": lambda got, want: isinstance(got, list) and "".join(map(_text, got)) == want,
+    "all_lte": lambda got, want: isinstance(got, list) and bool(got) and all(isinstance(x, (int, float)) and not isinstance(x, bool) and x <= want for x in got),
     "joined_len_gte": lambda got, want: isinstance(got, list) and len("".join(map(_text, got))) >= want,
     "joined_nonempty": lambda got, want: isinstance(got, list) and bool("".join(map(_text, got)).strip()) is bool(want),
     "distinct_words_gte": lambda got, want: isinstance(got, str) and len(set(re.findall(r"\w+", got.casefold()))) >= want,

@@ -4,6 +4,7 @@
 # `${nonce}` is unique per session (prompts that must start cold carry it).
 
 [cell.served_model_ready]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["model:*"]
 where = {loadable = ["true"]}
 level = "L1"
@@ -18,6 +19,7 @@ step = [
 ]
 
 [cell.vision_colour]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["apicell:image_input/chat/nonstream"]
 level = "L1"
 kind = "http_case"
@@ -32,6 +34,7 @@ step = [
 ]
 
 [cell.card_vs_measured]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["feature:logprobs@batch", "feature:logprobs@generic", "feature:logprobs@text"]
 level = "L1"
 kind = "card_probe"
@@ -110,6 +113,7 @@ step = [
 success = [{status = 200}, {json = "usage.prompt_tokens_details.cached_tokens", gte = 1}]
 
 [cell.reasoning_split_oracle]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["feature:thinking_budget@batch"]
 level = "L1"
 kind = "reasoning_split"
@@ -121,6 +125,7 @@ max_tokens = 512
 budget = 24
 
 [cell.tool_call_parse]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["apicell:tools/chat/nonstream", "apicell:tools/chat/stream"]
 level = "L1"
 kind = "tool_parse"
@@ -137,6 +142,7 @@ case = [
 ]
 
 [cell.apc_hit_equals_cold]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["feature:apc_prefix_cache@batch", "feature:apc_prefix_cache@generic", "feature:apc_prefix_cache@text", "feature:text_on_driver@generic"]
 level = "L1"
 kind = "identity"
@@ -147,6 +153,7 @@ mode = "apc"
 max_tokens = 24
 
 [cell.solo_equals_concurrent]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["feature:batch_invariant_kernels@batch", "feature:dense_layer@generic"]
 level = "L1"
 kind = "identity"
@@ -158,6 +165,7 @@ n = 4
 max_tokens = 32
 
 [cell.usage_accounting]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "chat_contract"
@@ -167,6 +175,7 @@ est_s = 15
 mode = "usage"
 
 [cell.n_choices_contract]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "chat_contract"
@@ -176,6 +185,7 @@ est_s = 20
 mode = "n_choices"
 
 [cell.json_mode_object]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "chat_contract"
@@ -186,6 +196,7 @@ mode = "json_mode"
 
 # Migrated from verify_grammar_constraints: guided choice and guided regex force the output into the set or the pattern.
 [cell.grammar_choice_regex]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "http_case"
@@ -200,6 +211,7 @@ step = [
 
 # Migrated from verify_sampling: the same seed reproduces, a different seed differs, and temperature 0 is reproducible.
 [cell.sampling_seed_determinism]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "http_case"

@@ -23,6 +23,9 @@ SPEC_DIR = PACKAGE_DIR / "specs"
 LEVELS = {"L0": 0, "L1": 1, "L2": 2}
 TARGETS = ("inproc", "server")
 TIERS = ("quick", "merge", "release", "nightly", "bringup", "ab")  # "ab": cells only `yunshu-verify ab` runs, once per arm
+# A cell that does not state `tiers` runs in these (plus bringup when it serves a model). Nightly is opt-in: it has a time budget the whole plan must fit
+# (the 27B under 40 minutes), so a cell joins it only by naming it in `tiers`.
+DEFAULT_TIERS = ("quick", "merge", "release")
 _COMMON = {
     "covers",
     "level",
@@ -48,7 +51,7 @@ class Cell:
     file: str = ""
     target: tuple[str, ...] = ("inproc",)
     requires: tuple[str, ...] = ()
-    tiers: tuple[str, ...] = TIERS[:4]
+    tiers: tuple[str, ...] = DEFAULT_TIERS
     est_s: float = 5.0
     env: tuple[
         tuple[str, str], ...
@@ -87,7 +90,7 @@ def parse_cell(name: str, cell: dict, file: str) -> Cell:
     if not target or any(t not in TARGETS for t in target):
         raise ValueError(f"{where}: target must be a non-empty list of {TARGETS}")
     # a new model's bring-up runs every cell that needs a served model, unless the cell lists its tiers itself
-    tiers = tuple(cell.get("tiers", TIERS[:4] + (("bringup",) if "server" in target else ())))
+    tiers = tuple(cell.get("tiers", DEFAULT_TIERS + (("bringup",) if "server" in target else ())))
     if any(t not in TIERS for t in tiers):
         raise ValueError(f"{where}: tiers must be among {TIERS}")
     if "server" in target and "est_s" not in cell:

@@ -108,7 +108,6 @@ def test_check_has_no_harness_bug(name, monkeypatch):
                 (
                     "route_checks.py",
                     "route_checks_tools.py",
-                    "route_checks_vision.py",
                     "route_checks_omni.py",
                     "route_checks_vllm.py",
                 )

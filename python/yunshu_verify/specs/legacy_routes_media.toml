@@ -3,6 +3,7 @@
 
 # agent-custom-tools: a forced custom tool on Responses, regex then lark grammar, streamed, stored and followed up with the tool output.
 [cell.agent_custom_tool_formats]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/responses", "route:GET /v1/responses/{response_id}"]
 level = "L1"
 kind = "http_case"
@@ -20,6 +21,7 @@ step = [
 
 # agent-shell-search: the local_shell and the client tool_search tools on Responses, each forced, streamed, followed up (local_shell with its output, tool_search with the loaded tool).
 [cell.agent_local_shell_tool_search]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/responses"]
 level = "L1"
 kind = "http_case"
@@ -35,6 +37,7 @@ step = [
 
 # agent-anthropic-client-tools: the bash, text editor and computer client tools of Messages, each forced, then answered with a tool_result.
 [cell.agent_anthropic_client_tools]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/messages"]
 level = "L1"
 kind = "http_case"
@@ -52,6 +55,7 @@ step = [
 
 # agent-documents-citations: the four document sources (text, base64 PDF, content blocks, an uploaded file), each counted, streamed with a citation, and fed back.
 [cell.agent_document_citations]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/messages", "route:POST /v1/messages/count_tokens", "route:POST /v1/files", "route:DELETE /v1/files/{file_id}"]
 level = "L1"
 kind = "http_case"
@@ -78,6 +82,7 @@ step = [
 
 # agent-continuous-usage: continuous_usage_stats puts a cumulative usage on every streamed chunk, chat and completions.
 [cell.agent_continuous_usage]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions", "route:POST /v1/completions"]
 level = "L1"
 kind = "http_case"
@@ -91,6 +96,7 @@ step = [
 
 # agent-http-video: a remote video URL reaches a vision model; a loopback video URL is refused (SSRF guard). Needs network for the first step.
 [cell.agent_http_video_url]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "http_case"
@@ -104,6 +110,7 @@ step = [
 
 # tts_served: voices, WAV and mp3 over HTTP, the speech stream (header event, audio chunks, [DONE]) and an empty input. Byte-level audio analysis is not here (see parity.toml).
 [cell.media_tts_http_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/audio/speech", "route:POST /v1/audio/speech/stream", "route:GET /v1/audio/voices"]
 level = "L1"
 kind = "http_case"
@@ -121,6 +128,7 @@ step = [
 
 # tts_served, SDK half: the official client's typed speech call returns audio bytes.
 [cell.media_tts_sdk_speech]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/audio/speech"]
 level = "L1"
 kind = "sdk_case"
@@ -134,6 +142,7 @@ step = [
 
 # asr_served, error half: a body that is not audio is a 400/415/422 in the OpenAI error shape.
 [cell.media_asr_garbage_audio_refused]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/audio/transcriptions"]
 level = "L1"
 kind = "http_case"
@@ -146,6 +155,7 @@ step = [
 
 # rerank_served: top_n and return_documents=false are honoured on /v1/rerank and /v1/score answers for the same documents (no Transformers reference oracle).
 [cell.media_rerank_top_n_documents]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/rerank", "route:POST /v1/score"]
 level = "L1"
 kind = "http_case"
@@ -159,6 +169,7 @@ step = [
 
 # embed_served: the routes around /v1/embeddings (pooling, score aliases, rerank, labelled classify, the Ollama embed routes, an empty input); the vector geometry is in embeddings_geometry.
 [cell.media_embedding_route_shapes]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/embeddings", "route:POST /v1/pooling", "route:POST /v1/score", "route:POST /v1/rerank", "route:POST /v1/classify", "route:POST /api/embed", "route:POST /api/embeddings"]
 level = "L1"
 kind = "http_case"
@@ -180,6 +191,7 @@ step = [
 
 # image_served: seeded generation (same seed, same bytes), the generation stream, a refused size. Decoding the PNG and edits/variations (a binary upload) are not here.
 [cell.media_image_generation_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/images/generations", "route:POST /v1/images/generations/stream"]
 level = "L1"
 kind = "http_case"
@@ -195,6 +207,7 @@ step = [
 
 # ocr_served, error half: a body that is not an image is a 400/415/422 in the OpenAI error shape.
 [cell.media_ocr_garbage_image_refused]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/ocr"]
 level = "L1"
 kind = "http_case"
@@ -207,6 +220,7 @@ step = [
 
 # omni_image_audio_in, image half: an Anthropic image block reaches a vision model (no audio here).
 [cell.omni_image_messages_colour]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/messages"]
 level = "L1"
 kind = "http_case"
@@ -219,6 +233,7 @@ step = [
 
 # omni_speech_stream, text half: native speech streaming (text event, 24 kHz audio events, done event, [DONE]) and an unknown speaker. Audio and image inputs are not here.
 [cell.omni_speech_stream_text]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/omni/speech/stream"]
 level = "L1"
 kind = "http_case"
@@ -232,6 +247,7 @@ step = [
 
 # vision_input: the same image through Chat, Messages, Responses and Ollama /api/chat, each counted as more prompt tokens than the text-only question; a 1x1 image is a reply or a client error, never a 500.
 [cell.vision_image_input_dialects]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions", "route:POST /v1/messages", "route:POST /v1/responses", "route:POST /api/chat"]
 level = "L1"
 kind = "http_case"
@@ -249,6 +265,7 @@ step = [
 
 # vision_input, text-only branch: a model without vision refuses an image in Chat and in Messages, in each API's error shape, naming the image.
 [cell.vision_refused_by_text_models]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions", "route:POST /v1/messages"]
 level = "L1"
 kind = "http_case"
@@ -262,6 +279,7 @@ step = [
 
 # vision_media_cache: the same image twice hits the prefix cache with the same answer; a different image reuses less than a repeat. Only for models whose card engages the image prefix cache (trait image_apc).
 [cell.vision_image_prefix_cache]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "http_case"
@@ -276,6 +294,7 @@ step = [
 
 # respfeat-citations: a streamed Messages answer to a cited document carries a citation delta for BLUE and no raw [[cite:..]] marker in the text.
 [cell.respfeat_citations_stream]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/messages"]
 level = "L1"
 kind = "http_case"
@@ -288,6 +307,7 @@ step = [
 
 # respfeat-computer, vision branch: the computer tool is forced, streamed as a computer_call with a screenshot action; its screenshot output is read by the model.
 [cell.respfeat_computer_vision]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/responses"]
 level = "L1"
 kind = "http_case"
@@ -302,6 +322,7 @@ step = [
 # respfeat-computer, text-only branch: the same computer_call, then a screenshot sent to a model without vision is refused naming the media it does not accept.
 # mcp: the JSON-RPC wire of /v1/mcp (initialize, tools/list, an unknown method, a notification, a tool call) and the client status and tools routes. No model; SSE and the tool-name set comparison are not here.
 [cell.mcp_json_rpc_wire]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/mcp", "route:GET /v1/mcp/tools", "route:GET /v1/mcp/client/status", "route:GET /v1/mcp/client/tools"]
 level = "L1"
 kind = "http_case"
@@ -318,6 +339,7 @@ step = [
 
 # containers: the /v1/containers lifecycle (create with expiry, retrieve, list, file upload / list / metadata / content, a hostile file name, deletes, 404 after delete). Needs YUNSHU_CODE_EXECUTION and srt on PATH (without srt the server answers 503).
 [cell.containers_lifecycle]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/containers", "route:GET /v1/containers", "route:GET /v1/containers/{container_id}", "route:DELETE /v1/containers/{container_id}", "route:POST /v1/containers/{container_id}/files", "route:GET /v1/containers/{container_id}/files", "route:GET /v1/containers/{container_id}/files/{file_id}", "route:GET /v1/containers/{container_id}/files/{file_id}/content", "route:DELETE /v1/containers/{container_id}/files/{file_id}"]
 level = "L1"
 kind = "http_case"
@@ -342,6 +364,7 @@ step = [
 
 # web_fetch_ssrf, refusal half: web_fetch of a loopback URL returns the API's error block (the SSRF guard is on by default). That the page is never requested needs a recording backend and is not here.
 [cell.web_fetch_loopback_refused]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/messages"]
 level = "L1"
 kind = "http_case"

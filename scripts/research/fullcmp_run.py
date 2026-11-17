@@ -105,7 +105,7 @@ RAW_ROOT = Path("/Volumes/Micron/yunshu-fullcmp/raw")
 HOME_ROOT = Path("/Volumes/Micron/yunshu-fullcmp/home")
 MODEL_PATH = "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
 
-BATCH_ORDER = ("B1", "B2", "B4", "B5")
+BATCH_ORDER = ("B1", "B2", "B4")
 SMOKE_BATCH = "SMOKE"  # pre-flight matrix (fullcmp_manifest --smoke); audits only its own rows
 BATCH_CHOICES = BATCH_ORDER + (SMOKE_BATCH,)
 JOB_CAP_MIN = 20.0  # gpuq job cap (default --timeout); a job above it is killed

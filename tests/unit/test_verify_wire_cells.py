@@ -39,6 +39,7 @@ MODEL_ONLY = {
     "speed_ttft",
     "speed_decode",
     "speed_concurrent4",
+    "speed_concurrent8",
     "identity_digest",
     "logprob_drift",
     # real tokenizer / chat template (props.chat_template, input_tokens == usage, stored text)
@@ -97,7 +98,7 @@ MODEL_ONLY |= {"setting_quant_mode_nvfp4", "setting_vlm_apc_disk_gb_min", "setti
 MODEL_ONLY |= {"transcription_spoken_formats", "translation_spoken_wav"}
 
 # omni audio-in cells: a real omni model hears the spoken fixture
-MODEL_ONLY |= {"omni_audio_in_chat", "omni_audio_in_responses", "omni_audio_in_cache", "omni_image_audio_in", "omni_speech_stream_audio_in", "omni_speech_stream_image_in", "translation_chinese_speech", "sdk_openai_translations_chinese", "console_logs_stream_opens", "console_models_local_loaded_complete", "apc_restart_restore", "apc_restart_after_crash"}
+MODEL_ONLY |= {"omni_audio_in_chat", "omni_audio_in_responses", "omni_audio_in_cache", "omni_image_audio_in", "omni_speech_stream_audio_in", "omni_speech_stream_image_in", "translation_chinese_speech", "sdk_openai_translations_chinese", "console_logs_stream_opens", "console_models_local_loaded_complete", "apc_restart_restore", "apc_restart_after_crash", "apc_restore_identity_restart", "apc_restore_variant_refusal", "sampling_top_k_p_min_p_are_greedy_at_their_limits", "sampling_penalties_range", "sampling_logit_bias_and_suppress_tokens", "chat_stream_equals_plain", "chat_logprobs_shape", "tool_choice_forced_required_none", "tavily_routes_fake_backend", "mtp_rows_draft_by_default", "mtp_rows_with_logprobs_draft"}
 
 # multi-model cells: a --models-dir server with a model manager and a second checkpoint
 MODEL_ONLY |= {"models_multi_load_unload", "ollama_management_multi", "console_fit_multi", "console_reload_multi", "realtime_lazy_load_multi", "console_registration_cancel_multi", "console_manage_vlm_cache", "console_manage_no_token_leak", "realtime_voice_cascade_multi", "ws_stream_apis_cancel_close", "ws_auth_token_server", "sdk_openai_responses_ws"}

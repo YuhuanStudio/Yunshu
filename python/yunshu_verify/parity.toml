@@ -1,7 +1,8 @@
 # The migration table: every check of the old route checks and of the model family check, and where it went.
 #   [[map]]     the new cells assert everything the old check did; the old check counts as migrated
 #   [[partial]] the new cells cover its routes but not all of its assertions (gap says which); not migrated
-#   [[later]]   no new cell yet (reason says what it waits for); not migrated
+#   [[keep]]    a real feature, cell still to be written (reason names it and what it needs); not migrated
+#   [[phase]]   belongs to a later product phase (image generation second wave, video last): not a gap; not migrated
 #   [[unit]]    a named unit test asserts everything the old check did (tests = ["tests/unit/test_x.py::test_name"]); the test must exist
 #   [[command]] a yunshu-verify command is the replacement (command = "yunshu-verify gate --stages install"); the subcommand must exist
 # `yunshu-verify migrate-status --table` prints it. A tool's checks may all be deleted only when every row is a map, unit or command.
@@ -474,26 +475,6 @@ cells = ["greedy_repeat_identical", "sampled_top_p_contract", "capmatrix_core"]
 gap = "the non-degenerate check (fewer than 12 percent distinct words in 8+ words) is a ratio; expect.py has distinct_words_gte (an absolute count) but not the ratio; greedy determinism and multi-turn history are covered"
 
 [[partial]]
-legacy = "regression.sweep_models"
-cells = ["greedy_repeat_identical", "sampled_top_p_contract", "capmatrix_core"]
-gap = "same as bench.sweep_models: the distinct-word ratio check (under 12 percent of 8+ words) is not expressed; distinct_words_gte is an absolute count"
-
-[[partial]]
-legacy = "bench.bench_comprehensive"
-cells = ["speed_ttft", "speed_ttft_long"]
-gap = "the 16K and 32K rungs are cells (speed_ttft_long); the hit-ratio-by-concurrency grid is not a cell (speed concurrent measures throughput, not prefix hits)"
-
-[[partial]]
-legacy = "bench.bench_comprehensive_all"
-cells = ["speed_ttft", "speed_ttft_long"]
-gap = "same as bench.bench_comprehensive (the aggregator over it)"
-
-[[partial]]
-legacy = "regression.bench_comprehensive_all"
-cells = ["speed_ttft", "speed_ttft_long"]
-gap = "same as bench.bench_comprehensive"
-
-[[partial]]
 legacy = "realmodel.smoke_prompt_logprobs"
 cells = ["prompt_logprobs_echo"]
 gap = "the cell checks the null first prompt logprob and 3 top_logprobs on a later one; not the ranking (coherent text above gibberish, which needs two requests compared)"
@@ -513,36 +494,18 @@ legacy = "realmodel.smoke_api_gaps"
 cells = ["capmatrix_structured", "capmatrix_tools", "capmatrix_media", "ollama_wire", "anthropic_tool_round_trip"]
 gap = "the Anthropic tool round trip is a cell (anthropic_tool_round_trip); not written: Anthropic and Ollama image round trips, Ollama tool round trips, the Ollama embed error hints and image generation (parked)"
 
-[[partial]]
+[[phase]]
 legacy = "realmodel.test_all_modalities"
-cells = ["embeddings_geometry", "tts_wav_length", "asr_spoken_words", "chat_completions_wire"]
-gap = "image generation is parked (no cell); the other four modalities are covered"
+reason = "only image generation is left, and it is a second-wave modality; what is covered today: image generation is parked (no cell); the other four modalities are covered"
 
-[[partial]]
+[[phase]]
 legacy = "realmodel.test_e2e_http"
-cells = ["chat_completions_wire", "tts_wav_length", "asr_spoken_words"]
-gap = "image generation is parked (no cell)"
+reason = "only image generation is left, and it is a second-wave modality; what is covered today: image generation is parked (no cell)"
 
 [[map]]
 legacy = "realmodel.test_vlm_engine"
 cells = ["text_arithmetic_answer", "chat_streaming_wire", "vision_colour"]
 note = "the old text answer (2 + 3 = 5, finish stop), streamed generation and vision, over HTTP instead of in-process; vision_colour asserts a colour the model must name, stronger than the old unasserted vision call"
-
-[[later]]
-legacy = "bench.bench_4tier"
-reason = "tier hits are readable per response (X-Yunshu-Cache-Tier header, x_yunshu apc timing); the cell needs an env variant with the SSD tier on (YUNSHU_VLM_APC_DISK_DIR) and the tier clear route before each rung; not written in this batch"
-
-[[later]]
-legacy = "bench.bench_ane"
-reason = "ANE vs GPU microbench; the ANE path needs an on-device engagement counter (not built) before a cell can assert it ran; the unit test test_phase0_ane covers the bench class"
-
-[[later]]
-legacy = "bench.bench_ane_real"
-reason = "same as bench.bench_ane: needs the ANE engagement counter"
-
-[[later]]
-legacy = "bench.bench_kv_quant_longctx"
-reason = "a KV-quant speed number is only meaningful against the off arm: `yunshu-verify ab --suite long-speed --cand-env YUNSHU_KV_QUANT_BITS=8` measures it (lossy option, not run yet)"
 
 [[command]]
 legacy = "bench.bench_mmlu_quick"
@@ -554,42 +517,30 @@ legacy = "regression.bench_mmlu_quick"
 command = "yunshu-verify ab --suite quality"
 note = "same as bench.bench_mmlu_quick (the regression section passed on exit code, whatever the accuracy)"
 
-[[later]]
-legacy = "bench.bench_sustained_decode"
-reason = "one long generation measuring thermal decay; needs a sustained-decode mode in the speed executor"
-
-[[later]]
-legacy = "regression.bench_sustained_decode"
-reason = "same as bench.bench_sustained_decode"
-
-[[later]]
-legacy = "bench.bench_unified"
-reason = "an absolute lm-eval-compatible MMLU-Pro number for the public tables; the gate is `ab --suite quality` (paired); waits for a fullcmp public-number run, which is not a yunshu-verify cell"
-
-[[later]]
+[[keep]]
 legacy = "realmodel.smoke_jump_forward"
-reason = "the fewer-forwards-than-tokens claim needs a forward counter; schema validity is covered by capmatrix_structured"
+reason = "cell `jump_forward_forced_spans`: JSON-schema request whose forced spans skip forwards; assert the jump-forward counter (needs: engine: a forwards-saved counter in x_yunshu stats or a log line)"
 
-[[later]]
+[[keep]]
 legacy = "realmodel.smoke_mxfp4"
-reason = "needs an MXFP4 env cell on a bf16 checkpoint plus a memory comparison; the quantisation option is lossy, so it is a user option, not a default"
+reason = "cell `setting_quant_mode_mxfp4` (engagement log line, like nvfp4 / mxfp8); the memory comparison is dropped (needs: none (0.8B, M3))"
 
-[[later]]
+[[phase]]
 legacy = "realmodel.test_image_engine"
-reason = "image generation is parked (see CLAUDE.md); waits for the image cells"
+reason = "image generation, second wave"
 
 [[unit]]
 legacy = "realmodel.test_inversion"
 tests = ["tests/unit/test_deltanet_inversion.py::test_scalar_g_roundtrip", "tests/unit/test_verify_bench_cells.py::test_inversion_vector_g_error_bound", "tests/unit/test_verify_bench_cells.py::test_inversion_high_beta_error_bound", "tests/unit/test_verify_bench_cells.py::test_inversion_bf16_roundtrip_bound"]
 note = "the four round-trip bounds of the old script: scalar g (<1e-4, in test_deltanet_inversion); vector g (<1e-4), high beta (<1e-2) and bf16 (<0.02) ported to test_verify_bench_cells.py with the same inputs"
 
-[[later]]
+[[keep]]
 legacy = "realmodel.verify_ane_embeddings"
-reason = "needs the ANE engagement counter and the HF mean-pooled reference (not built)"
+reason = "KEEP pending the P-058 ANE flag decision (not in the approved DROP list): needs the ANE engagement counter and the HF mean-pooled reference"
 
-[[later]]
+[[keep]]
 legacy = "regression.validate_gemma4_spec_decode"
-reason = "spec-on versus spec-off token identity for gemma-4 (the gemma4-assistant drafter in round_driver/draftlm.py) needs an env pair (YUNSHU_VLM_DRAFT on and off), an identity check across the two servers, and an engagement assert on the x_yunshu spec fields; not written in this batch"
+reason = "cell `gemma4_spec_identity`: restart_case, drafter on then off, same output; engagement log line (needs: Gemma-4 + assistant drafter on M5; trait gemma4_assistant)"
 
 [[partial]]
 legacy = "route_checks.api_keys"
@@ -636,9 +587,9 @@ legacy = "route_checks.console_manage"
 cells = ["admin_cache_clear", "admin_config_and_cors", "admin_model_management_views", "admin_status_views", "console_manage_served_views", "console_manage_vlm_cache", "console_manage_no_token_leak", "console_logs_stream_opens", "console_models_local_loaded_complete"]
 note = "inventory (loaded rows have a size and are complete), cache tiers and clear on the VLM runner, the log ring, the logs/stream SSE opening (status and event-stream type), the bundle, and no token in the logs or bundle"
 
-[[later]]
+[[keep]]
 legacy = "route_checks.console_events"
-reason = "needs a bounded SSE reader that stops after N named events (event: lines) of the endless /v1/yunshu/events stream"
+reason = "cell `console_events_snapshot`: SSE read that stops after N named events (needs: executor: http_case `stream = {events = N}`)"
 
 [[map]]
 legacy = "route_checks.console_fit"
@@ -704,9 +655,9 @@ tests = [
 ]
 note = "the cells assert the compact envelope, usage, the continuation status (200, completed or incomplete) on the compacted output alone; the unit tests assert the compaction item and that the new user turn is appended after the compacted output (the messages the engine received)"
 
-[[later]]
+[[keep]]
 legacy = "route_checks.responses_compact_history"
-reason = "needs histories sized from the server's tokenizer (20K tokens and one over the window), a cached_tokens >= 0.8 x history threshold computed per run and a context-window lookup"
+reason = "cell `responses_compact_long_history`: history of ~20K tokens, then over the window (needs: fixture: prompt of N tokens (extend over_context with an absolute size))"
 
 [[map]]
 legacy = "route_checks.responses_lifecycle"
@@ -768,11 +719,6 @@ legacy = "route_checks.ws_stream"
 cells = ["ws_stream_apis_cancel_close", "ws_stream_chat"]
 note = "request per api (chat, completions, responses, messages), cancel by id, malformed frame keeps the socket alive, a generation cut by closing the socket shows in active-generations then drains to 0"
 
-[[partial]]
-legacy = "route_checks.tavily"
-cells = ["protocol_endpoints_without_a_model", "tavily_ssrf_guard_and_mcp", "tavily_extract_private_page_not_requested"]
-gap = "a served-model answer, research polling to completed (a real model's output), feedback and logs after real calls, and the usage count after real calls; the SSRF refusal (extract and MCP) with a recording fake page is covered by tavily_extract_private_page_not_requested; the fake search/crawl/map backend is not written yet"
-
 [[map]]
 legacy = "route_checks.agent-anthropic-client-tools"
 cells = ["agent_anthropic_client_tools"]
@@ -782,11 +728,6 @@ note = "bash, text editor and computer tools forced on Messages, tool_use with t
 legacy = "route_checks.agent-continuous-usage"
 cells = ["agent_continuous_usage"]
 gap = "every chunk carries usage and the last completion_tokens is >= 1, but not that the counts are non-decreasing or that the final usage equals the last chunk's (no comparison between events)"
-
-[[partial]]
-legacy = "route_checks.agent-custom-tools"
-cells = ["agent_custom_tool_formats"]
-gap = "regex and lark chains are all covered except that sequence numbers are only checked strictly increasing from 0, not contiguous 0..n-1"
 
 [[map]]
 legacy = "route_checks.agent-documents-citations"
@@ -813,23 +754,22 @@ legacy = "route_checks.asr_translations_error"
 cells = ["translation_spoken_wav"]
 note = "a spoken WAV to /v1/audio/translations: 200 with text on a Whisper model, the documented 501 error shape elsewhere"
 
-[[later]]
+[[keep]]
 legacy = "route_checks.classify_head_served"
-reason = "needs a catalog checkpoint with a classifier trait (none declares it) and a Transformers reference oracle for the probs, which no executor has"
+reason = "KEEP: /v1/classify is servable by the local bert-tiny-finetuned-sst2 checkpoint (add it to the catalog with a `classify` trait); cell `classify_head_served`; the reference oracle is a Transformers run, not a cell"
 
-[[later]]
+[[keep]]
 legacy = "route_checks.embed_gemma2_served"
-reason = "needs a multimodal-embedding trait on the catalog's embeddinggemma entry (traits are only embedding), generated image/audio/video inputs and the official reference embedder as oracle"
+reason = "KEEP (embeddings are first wave): cell `embed_gemma2_multimodal`: EmbeddingGemma 2 text, image, audio, video and interleaved inputs; needs a catalog trait `multimodal_embedding` on embeddinggemma and the generated media fixtures"
 
 [[partial]]
 legacy = "route_checks.embed_served"
 cells = ["embeddings_geometry", "embeddings_scoring", "media_embedding_route_shapes", "embeddings_dimensions_and_batch_order"]
 gap = "the Transformers reference-embedder cosine (singles and mixed batch), unit length (no norm operator in http_case), the paraphrase margin 0.05 and /api/embed equal to /v1/embeddings (cross-response comparisons), classify probabilities summing to 1; dimension >= 256, dimensions=256 and the batch order are in embeddings_dimensions_and_batch_order (not yet run on an embedding checkpoint)"
 
-[[partial]]
+[[phase]]
 legacy = "route_checks.image_served"
-cells = ["media_image_generation_wire"]
-gap = "PNG decoding (size 256x256, not blank), edits and variations (need a binary PNG multipart upload; http_case files are text only); no catalog model has trait image (z-image-turbo has no dir)"
+reason = "image generation, second wave; what is covered today: PNG decoding (size 256x256, not blank), edits and variations (need a binary PNG multipart upload; http_case files are text only); no catalog model has trait ima"
 
 [[partial]]
 legacy = "route_checks.ocr_served"
@@ -871,10 +811,9 @@ legacy = "route_checks.omni_native_chat_cache"
 cells = ["omni_audio_in_cache", "chat_completions_wire", "chat_streaming_wire", "responses_wire", "sdk_openai_responses", "sdk_openai_wire"]
 note = "the repeated spoken clip hits the prefix cache with an identical answer (omni_audio_in_cache, strict; fails today, PM-ENG-OMNI-AUDIO-CACHE on modal); the image and image+audio hits are recorded, not required, by the old check, so they have no assertion here either"
 
-[[partial]]
+[[phase]]
 legacy = "route_checks.omni_video_in"
-cells = ["chat_completions_wire", "chat_streaming_wire", "sdk_openai_wire"]
-gap = "a generated solid-red mp4 as a video_url data URI (a binary fixture cannot sit in a TOML cell) and the red answer, plain and streamed"
+reason = "video, last phase; what is covered today: a generated solid-red mp4 as a video_url data URI (a binary fixture cannot sit in a TOML cell) and the red answer, plain and streamed"
 
 [[map]]
 legacy = "route_checks.omni_speech_stream"
@@ -886,13 +825,13 @@ legacy = "route_checks.realtime_voice_cascade"
 cells = ["realtime_voice_cascade_multi"]
 note = "chat + ASR + TTS loaded in one --models-dir session; a spoken 24 kHz PCM turn on /v1/realtime: input transcript carries the secret word, response.done, audio deltas (the /realtime beta path is covered by the handshake and text-turn cells)"
 
-[[later]]
+[[keep]]
 legacy = "route_checks.realtime_voice_native"
-reason = "the ws_case executor exists; still needs a Qwen3-Omni session and a spoken PCM fixture (not written)"
+reason = "cell `realtime_voice_native`: ws_case, spoken PCM turn on Qwen3-Omni (YUNSHU_REALTIME_OMNI=on) (needs: M5 gpuq job; spoken PCM fixture exists (speech_pcm_b64))"
 
-[[later]]
+[[keep]]
 legacy = "route_checks.realtime_transcription_only"
-reason = "the ws_case executor exists; still needs WS ?intent=transcription with GA and beta session updates, a multi-model ASR session and a spoken PCM fixture (not written)"
+reason = "cell `realtime_transcription_only`: ws_case with ?intent=transcription (GA and beta updates), ASR in a multi-model session (needs: multi-model session (exists) + speech_pcm_b64 (exists))"
 
 [[map]]
 legacy = "route_checks.respfeat-citations"
@@ -900,23 +839,13 @@ cells = ["respfeat_citations_stream"]
 note = "streamed document answer: message_stop last, citation delta with BLUE (first, by prefix), no raw [[cite:]] marker in the stream"
 
 [[partial]]
-legacy = "route_checks.respfeat-computer"
-cells = ["respfeat_computer_vision"]
-gap = "text-model refusal of the computer tool is not specified: the cell asserted a computer_call on a text model and was removed; vision path only"
-
-[[partial]]
 legacy = "route_checks.respfeat-voices"
 cells = ["protocol_endpoints_without_a_model", "voice_enrollment_multipart_wav"]
 gap = "the SDK voices.create call and the cleanup of the voice and consent recordings through the Files store (the file id is derived from the voice id, which http_case cannot do)"
 
-[[later]]
+[[keep]]
 legacy = "route_checks.respfeat-webrtc"
-reason = "needs a WebRTC client (aiortc offer/answer, data channel) and the SDK realtime.calls.create; no executor speaks WebRTC"
-
-[[partial]]
-legacy = "route_checks.vision_input"
-cells = ["vision_image_input_dialects", "vision_refused_by_text_models"]
-gap = "image tokens are asserted strictly above the text-only baseline (saved usage), not above baseline + 10; every other assertion incl. the 1x1 image and the text-only refusals is covered"
+reason = "KEEP, K3 (family devices will use browser voice): a WebRTC client (aiortc offer/answer + data channel) and the SDK realtime.calls.create; needs an executor that speaks WebRTC"
 
 [[partial]]
 legacy = "route_checks.vision_media_cache"
@@ -995,11 +924,6 @@ cells = ["embeddings_geometry", "embeddings_scoring", "rerank_relevance_order"]
 gap = "no cell for /v1/pooling (CLS, MEAN, LAST pooling give distinct vectors of one dimension)"
 
 [[partial]]
-legacy = "verify.verify_multiturn"
-cells = ["capmatrix_core"]
-gap = "the old check recalled two facts across turns; the row asserts one"
-
-[[partial]]
 legacy = "verify.verify_responses_api"
 cells = ["responses_wire", "responses_message_item", "sdk_responses_stream_sequence", "capmatrix_responses"]
 gap = "the response.output_text.delta event name is not asserted explicitly on the stream"
@@ -1018,11 +942,6 @@ gap = "first delta role assistant, exactly one finish_reason chunk, and stream =
 legacy = "verify.verify_tool_calls_e2e"
 cells = ["tool_call_parse", "capmatrix_tools"]
 gap = "no distractor tool (only one tool is ever offered) and no empty-content check when tool_calls are present"
-
-[[partial]]
-legacy = "verify.verify_vlm_http"
-cells = ["vision_colour", "capmatrix_media"]
-gap = "the old check read words from the OCR model over chat; the colour cell uses a vision chat model"
 
 [[partial]]
 legacy = "verify.verify_model_cards"
@@ -1045,11 +964,6 @@ cells = ["reasoning_split_oracle"]
 gap = "XTC (xtc_probability 1.0) changes the output; the thinking_budget comparison of two budgets is not asserted"
 
 [[partial]]
-legacy = "verify.verify_vlm_ocr"
-cells = ["ocr_drawn_text", "vision_colour"]
-gap = "two-word discrimination over the chat image route (each word read, not confused with the other)"
-
-[[partial]]
 legacy = "verify.verify_batch_api"
 cells = ["batch_lifecycle"]
 gap = "the lifecycle, the terminal state, the error-file isolation and the rejected invalid line are cells; not expressed: each custom_id exactly once in the output JSONL and a usable completion on each output line (the expectations read one JSON body or the raw text, not per-line JSON)"
@@ -1059,33 +973,33 @@ legacy = "verify.verify_context_overflow"
 cells = ["context_overflow_refused"]
 note = "an over-window prompt sized from the card's context length is a 400 with a context message; a short prompt right after is 200"
 
-[[later]]
+[[keep]]
 legacy = "verify.verify_prefill_guard"
-reason = "needs a restart-class env cell for YUNSHU_MAX_PREFILL_TOKENS with a tokenizer-checked cap (cell not written yet)"
+reason = "cell `prefill_guard_refuses_over_cap`: env YUNSHU_MAX_PREFILL_TOKENS small, an over-cap prompt is refused"
 
-[[later]]
+[[keep]]
 legacy = "verify.verify_sampling_constraints"
-reason = "needs a top_k / top_p / min_p identity cell (not written yet)"
+reason = "cell `sampling_top_k_p_min_p`: top_k=1 equals greedy; top_p / min_p accepted and change the sample"
 
-[[later]]
+[[keep]]
 legacy = "verify.verify_penalties"
-reason = "needs a penalties cell; the presence_penalty range rejects the old value over HTTP (not written yet)"
+reason = "cell `sampling_penalties`: presence/frequency/repetition accepted, range rejected, repeats shrink"
 
-[[later]]
+[[keep]]
 legacy = "verify.verify_logit_bias"
-reason = "needs a logit_bias cell with first-token ids from tokenize (not written yet; OOV 200-vs-422 unverified)"
+reason = "cell `sampling_logit_bias`: bias a first-token id from /tokenize; OOV id behaviour recorded"
 
-[[later]]
+[[keep]]
 legacy = "verify.verify_mtp_spec"
-reason = "direct engine toggle of runner.drafter; needs a spec on/off identity mode across sessions (executor feature)"
+reason = "cell `mtp_spec_identity`: restart_case, default drafting then YUNSHU_VLM_DRAFT=off, same output (needs: 9B (mtp_head) on M5)"
 
-[[later]]
+[[phase]]
 legacy = "verify.verify_controlnet"
-reason = "the image mode exists; ControlNet needs a control-image cell (control_image field, canny/depth/pose map) and a controlnet checkpoint with the controlnet trait (not in this batch)"
+reason = "image generation, second wave"
 
-[[later]]
+[[phase]]
 legacy = "verify.verify_image_lora"
-reason = "direct LoRA load/unload calls; the image mode exists, but a LoRA cell needs a LoRA fixture and an inline <lora:name:weight> prompt pair (not in this batch)"
+reason = "image generation, second wave"
 
 [[map]]
 legacy = "verify.verify_image_t2i"
@@ -1097,13 +1011,13 @@ legacy = "verify.verify_image_http"
 cells = ["image_http_png"]
 note = "200 with data[0].b64_json; a PNG of the requested 512x512 size with variance above 100; a bogus response_format is a 4xx"
 
-[[later]]
+[[phase]]
 legacy = "verify.verify_prompt_weighting"
-reason = "the image mode exists; (word:weight) emphasis needs a weighted-prompt pair with a measured colour gap (not in this batch)"
+reason = "image generation, second wave"
 
-[[later]]
+[[keep]]
 legacy = "verify.verify_tts_asr_roundtrip"
-reason = "the modality mode roundtrip (asr) exists and is unit-tested, but the cell needs two checkpoints in one session: a single `serve -m` session has no model manager, so POST /v1/models/load cannot load the ASR model there; waits for a multi-model session type"
+reason = "cell `tts_asr_roundtrip`: TTS speech into ASR in one multi-model session, the words come back (needs: multi-model session (exists))"
 
 [[map]]
 legacy = "verify.verify_voicedesign"
@@ -1261,13 +1175,6 @@ note = "as B1; the sweep plan's records are checked by the same expected-record 
 legacy = "fullcmp.B4"
 command = "yunshu-verify compare --batch B4"
 note = "as B1; the behaviour checks are the audit's check_behaviour guard"
-
-[[later]]
-legacy = "fullcmp.B5"
-reason = "fullcmp_run gives B5 agent rows no harness part (_base_harness_part: 'agent task selection not in tfbench CLI'), so a B5 plan has no job and compare --batch B5 records INFRA; the B5 judge is unit-tested with fakes (test_verify_compare.py). Becomes command when an agent-session executor writes per-record raw files that fullcmp_audit judges"
-
-# yv stages and suites: see yv_retired.toml (the old tool is deleted).
-
 
 [[unit]]
 legacy = "unit.api_parity_wire.background_cancel"

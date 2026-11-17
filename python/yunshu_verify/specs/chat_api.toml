@@ -3,6 +3,7 @@
 # Anthropic Messages, Ollama and the model/introspection routes. `${model}` is the served model id.
 
 [cell.chat_completions_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:POST /v1/chat/completions", "route:GET /v1/chat/completions", "route:GET /v1/chat/completions/{completion_id}",
   "route:GET /v1/chat/completions/{completion_id}/messages", "route:POST /v1/chat/completions/{completion_id}",
@@ -30,6 +31,7 @@ step = [
 ]
 
 [cell.chat_streaming_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "http_case"
@@ -46,6 +48,7 @@ step = [
 ]
 
 [cell.completions_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/completions"]
 level = "L1"
 kind = "http_case"
@@ -58,6 +61,7 @@ step = [
 ]
 
 [cell.tokenizer_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:POST /v1/tokenize", "route:POST /v1/detokenize", "route:POST /tokenize", "route:POST /detokenize",
   "route:POST /v1/apply-template", "route:POST /apply-template",
@@ -80,6 +84,7 @@ step = [
 ]
 
 [cell.model_and_introspection_routes]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:GET /v1/models", "route:GET /v1/models/{model_id:path}", "route:GET /health/ready", "route:GET /props", "route:GET /v1/props",
   "route:GET /v1/yunshu/status", "route:POST /v1/yunshu/warmup", "route:POST /v1/cancel",
@@ -102,6 +107,7 @@ step = [
 ]
 
 [cell.responses_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:POST /v1/responses", "route:GET /v1/responses/{response_id}", "route:GET /v1/responses/{response_id}/input_items",
   "route:DELETE /v1/responses/{response_id}",
@@ -121,6 +127,7 @@ step = [
 ]
 
 [cell.anthropic_messages_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/messages", "route:POST /messages", "route:POST /v1/messages/count_tokens", "route:POST /messages/count_tokens"]
 level = "L1"
 kind = "http_case"
@@ -139,6 +146,7 @@ step = [
 ]
 
 [cell.ollama_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:GET /api/tags", "route:GET /api/ps", "route:GET /api/version", "route:POST /api/show", "route:POST /api/chat", "route:POST /api/generate"]
 level = "L1"
 kind = "http_case"
@@ -155,6 +163,7 @@ step = [
 ]
 
 [cell.responses_input_tokens]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/responses/input_tokens"]
 level = "L1"
 kind = "http_case"
@@ -169,6 +178,7 @@ step = [
 # $ref) is refused with a 400 naming the reason, on all three APIs, streamed or not. Text-only (mlx-lm) models: the round driver's
 # models accept the schema through their own constrained path.
 [cell.forced_tool_uncompilable]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions", "route:POST /v1/messages", "route:POST /v1/responses"]
 level = "L1"
 kind = "http_case"
@@ -188,6 +198,7 @@ step = [
 # numeric; /api/show has capabilities and details and refuses an unknown model in Ollama's error shape; embeddings either serve
 # or answer in that shape (a chat model has no embeddings).
 [cell.ollama_native_routes]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:GET /api/tags", "route:GET /api/ps", "route:GET /api/version", "route:POST /api/show", "route:POST /api/embed", "route:POST /api/embeddings"]
 level = "L1"
 kind = "http_case"
@@ -207,6 +218,7 @@ step = [
 # Ported from route_checks `operations`: request lookups and cancels of an unknown id answer 404 in the OpenAI error shape, the
 # cancel route accepts an id, and a warmup generation succeeds.
 [cell.operations_requests]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:GET /v1/requests/{request_id}", "route:DELETE /v1/requests/{request_id}", "route:POST /v1/cancel", "route:POST /v1/yunshu/warmup"]
 level = "L1"
 kind = "http_case"
@@ -223,6 +235,7 @@ step = [
 # Ported from route_checks `audio_absent`: a chat model asked for speech or transcription answers in the OpenAI error shape and
 # says what it cannot do (not "model not found"); an audio listing is served or refused in that shape.
 [cell.audio_refused_by_chat_models]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:GET /v1/audio/voices", "route:POST /v1/audio/speech", "route:POST /v1/audio/speech/stream", "route:POST /v1/audio/transcriptions", "route:POST /v1/audio/translations"]
 level = "L1"
 kind = "http_case"
@@ -239,6 +252,7 @@ step = [
 
 # Migrated from verify_anthropic_tools: the tool_use block carries a non-empty id, the input is an object, and the city is named.
 [cell.anthropic_tool_use_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/messages"]
 level = "L1"
 kind = "http_case"
@@ -253,6 +267,7 @@ step = [
 
 # Migrated from verify_responses_api: a message output item with the assistant role and output_text, and output tokens counted.
 [cell.responses_message_item]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/responses"]
 level = "L1"
 kind = "http_case"
@@ -267,6 +282,7 @@ step = [
 
 # Migrated from verify_gateway_sampling: a different seed gives different text (the capmatrix row checks only equality).
 [cell.seed_differs]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "http_case"
@@ -281,6 +297,7 @@ step = [
 # Ported from gate/m3sweep wire checks: with parallel_tool_calls false a forced call yields exactly one call, and a plain
 # answer with thinking off is not empty (the thinking models' wire cells above allow a reasoning-only reply).
 [cell.chat_serial_tool_call]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "http_case"

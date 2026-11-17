@@ -2791,12 +2791,8 @@ from route_checks_media import (
 from route_checks_omni import (
     _omni_audio_in,  # noqa: E402,F401  registers the omni input / speech-out checks
 )
-from route_checks_tavily import tavily_routes  # noqa: E402,F401
 from route_checks_tools import (
     FakeBackend,  # noqa: E402,F401  registers the server-tool checks
-)
-from route_checks_vision import (
-    _vision_input,  # noqa: E402,F401  registers the image-input check
 )
 
 
@@ -2843,10 +2839,8 @@ def _ollama_unsupported(c: Ctx):
         err_ok(r, "ollama")
 
 
-from route_checks_agent_compat import (  # noqa: E402,F401
-    custom_tools as _agent_custom_tools,
-)
-from route_checks_respfeat import computer as _respfeat_computer  # noqa: E402,F401
+import route_checks_agent_compat  # noqa: E402,F401  registers the agent-compat checks
+import route_checks_respfeat  # noqa: E402,F401  registers the Responses-feature checks
 from route_checks_vllm import (
     _chat_validation,  # noqa: E402,F401  registers the vLLM-derived validation checks
 )

@@ -90,6 +90,16 @@ GOOD_BAD = [  # (expectation, holds, fails)
         {"body": {"e": [{"ok": True}, {"ok": False}]}},
     ),
     (
+        {"json": "e.*.t", "joined_eq": "abc"},
+        {"body": {"e": [{"t": "a"}, {"t": "bc"}]}},
+        {"body": {"e": [{"t": "a"}, {"t": "bd"}]}},
+    ),
+    (
+        {"json": "e.*.n", "all_lte": 0},
+        {"body": {"e": [{"n": -1.5}, {"n": 0}]}},
+        {"body": {"e": [{"n": -1.5}, {"n": 0.1}]}},
+    ),
+    (
         {"json": "e.*.delta", "joined_len_gte": 4},
         {"body": {"e": [{"delta": "ab"}, {"delta": "cd"}]}},
         {"body": {"e": [{"delta": "ab"}]}},

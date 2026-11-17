@@ -2,6 +2,7 @@
 # chunk but the last has usage null and the last has no choices and a usage that adds up. Official SDK, chat and completions.
 
 [cell.sdk_stream_usage_rules]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions", "route:POST /v1/completions"]
 level = "L1"
 kind = "sdk_case"

@@ -20,3 +20,108 @@ script = "scripts/bench/bench_throughput.py"
 kind = "dropped"
 where = "speed_concurrent4 and ab_speed_conc (the Yunshu side); scripts/dev/fullcmp_report.py (the competitor side)"
 why = "superseded; imported oMLX and vLLM-MLX packages that are not dependencies, named scripts/bench_throughput.py (gone) and cited a DELETE_CANDIDATES.md that does not exist"
+
+[[deleted]]
+name = "bench.bench_4tier"
+script = "scripts/bench/bench_4tier.py"
+kind = "dropped"
+where = "apc_restart_restore and apc_restore_identity_restart (restart, tiers) and the cache-tier cells"
+why = "the 4-tier rung table is a public-table number; per-tier hits are asserted by the cells"
+
+[[deleted]]
+name = "bench.bench_ane"
+script = "scripts/bench/bench_ane.py"
+kind = "dropped"
+where = "none"
+why = "ANE micro-benchmark: no product claim (tests of the bench class deleted; the ane_embedding tests stay)"
+
+[[deleted]]
+name = "bench.bench_ane_real"
+script = "scripts/bench/bench_ane_real.py"
+kind = "dropped"
+where = "none"
+why = "same as bench.bench_ane"
+
+[[deleted]]
+name = "bench.bench_kv_quant_longctx"
+script = "scripts/bench/bench_kv_quant_longctx.py"
+kind = "dropped"
+where = "yunshu-verify ab --suite long-speed --cand-env YUNSHU_KV_QUANT_BITS=8"
+why = "a KV-quant speed number is a paired A/B, not a standalone script"
+
+[[deleted]]
+name = "bench.bench_sustained_decode"
+script = "scripts/bench/bench_sustained_decode.py"
+kind = "dropped"
+where = "none"
+why = "thermal sustained decode: no product claim"
+
+[[deleted]]
+name = "regression.bench_sustained_decode"
+script = "scripts/bench/bench_sustained_decode.py"
+kind = "dropped"
+where = "none"
+why = "the regression entry of bench.bench_sustained_decode"
+
+[[deleted]]
+name = "bench.bench_unified"
+script = "scripts/bench/bench_unified.py"
+kind = "dropped"
+where = "quality_mmlu_pro (release tier) and `ab --suite quality`"
+why = "an absolute MMLU-Pro number for public tables; the gates are the release-tier cell and the paired A/B"
+
+[[deleted]]
+name = "bench.bench_comprehensive"
+script = "scripts/bench/bench_comprehensive.py"
+kind = "dropped"
+where = "speed_concurrent4 and speed_concurrent8 (throughput, per-stream rate, per-row first-token wait), speed_ttft*, apc_* cells"
+why = "a public-table grid"
+
+[[deleted]]
+name = "bench.bench_comprehensive_all"
+script = "scripts/bench/bench_comprehensive_all.py"
+kind = "dropped"
+where = "same as bench.bench_comprehensive"
+why = "the aggregator over bench_comprehensive"
+
+[[deleted]]
+name = "regression.bench_comprehensive_all"
+script = "scripts/bench/bench_comprehensive_all.py"
+kind = "dropped"
+where = "same as bench.bench_comprehensive"
+why = "the regression entry of bench_comprehensive_all"
+
+[[deleted]]
+name = "verify.verify_multiturn"
+script = "scripts/verify/verify_multiturn.py"
+kind = "dropped"
+where = "capmatrix_core (recall across turns)"
+why = "the second recalled fact adds no claim"
+
+[[deleted]]
+name = "verify.verify_vlm_http"
+script = "scripts/verify/verify_vlm_http.py"
+kind = "dropped"
+where = "vision_colour, ocr_drawn_text"
+why = "read words from the OCR model over chat; both models are covered by cells"
+
+[[deleted]]
+name = "verify.verify_vlm_ocr"
+script = "scripts/verify/verify_vlm_ocr.py"
+kind = "dropped"
+where = "ocr_drawn_text (exact tokens)"
+why = "two-word discrimination duplicates ocr_drawn_text"
+
+[[deleted]]
+name = "route_checks.tavily"
+script = "scripts/research/route_checks_tavily.py"
+kind = "dropped"
+where = "tavily_ssrf_guard_and_mcp (the five /tavily routes are new KEEP cells against the fake backend)"
+why = "needed the external Tavily service for research polling; tavily_probe.py and its tests went with it"
+
+[[deleted]]
+name = "route_checks.vision_input"
+script = "scripts/research/route_checks_vision.py"
+kind = "dropped"
+where = "vision_image_input_dialects, vision_refused_by_text_models"
+why = "the cell already asserts image tokens strictly above the text-only baseline; the +10 margin added nothing"

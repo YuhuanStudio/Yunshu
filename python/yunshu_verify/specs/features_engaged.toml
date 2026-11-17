@@ -17,6 +17,7 @@ step = [
 ]
 
 [cell.cache_optout_text]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["feature:cache_store_opt_out@batch"]
 level = "L1"
 kind = "http_case"
@@ -42,6 +43,7 @@ step = [
 ]
 
 [cell.budget_strip_text]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["feature:budget_marker_strip@batch"]
 level = "L1"
 kind = "http_case"

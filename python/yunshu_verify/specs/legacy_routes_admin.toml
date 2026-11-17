@@ -2,6 +2,7 @@
 # Realtime secrets, evals, embeddings, console admin routes, Tavily), in the style of the other spec files.
 
 [cell.batches_input_errors]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/batches"]
 level = "L1"
 kind = "http_case"
@@ -12,6 +13,7 @@ step = [
 ]
 
 [cell.message_batches_validation]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:POST /v1/messages/batches", "route:GET /v1/messages/batches/{batch_id}", "route:POST /v1/messages/batches/{batch_id}/cancel",
   "route:DELETE /v1/messages/batches/{batch_id}", "route:GET /v1/messages/batches/{batch_id}/results",
@@ -31,6 +33,7 @@ step = [
 ]
 
 [cell.sdk_openai_batches_lifecycle]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/batches", "route:GET /v1/batches", "route:GET /v1/batches/{batch_id}", "route:POST /v1/batches/{batch_id}/cancel"]
 level = "L1"
 kind = "sdk_case"
@@ -47,6 +50,7 @@ step = [
 ]
 
 [cell.sdk_anthropic_message_batches_lifecycle]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:POST /v1/messages/batches", "route:GET /v1/messages/batches", "route:GET /v1/messages/batches/{batch_id}",
   "route:POST /v1/messages/batches/{batch_id}/cancel",
@@ -91,6 +95,7 @@ step = [
 ]
 
 [cell.load_refused_without_model_manager]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/models/load"]
 level = "L1"
 kind = "http_case"
@@ -102,6 +107,7 @@ step = [
 ]
 
 [cell.ollama_chat_generate_counts_and_ndjson]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /api/chat", "route:POST /api/generate"]
 level = "L1"
 kind = "http_case"
@@ -115,6 +121,7 @@ step = [
 ]
 
 [cell.ollama_management_verbs_refused]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /api/pull", "route:POST /api/push", "route:POST /api/create", "route:POST /api/copy", "route:DELETE /api/delete", "route:POST /api/embed", "route:POST /api/embeddings"]
 level = "L1"
 kind = "http_case"
@@ -132,6 +139,7 @@ step = [
 ]
 
 [cell.sdk_openai_realtime_secrets]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/realtime/client_secrets", "route:POST /v1/realtime/sessions", "route:POST /v1/realtime/transcription_sessions"]
 level = "L1"
 kind = "sdk_case"
@@ -147,6 +155,7 @@ step = [
 ]
 
 [cell.sdk_openai_responses_lifecycle]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:POST /v1/responses", "route:GET /v1/responses/{response_id}", "route:DELETE /v1/responses/{response_id}",
   "route:POST /v1/responses/{response_id}/cancel", "route:GET /v1/responses/{response_id}/input_items",
@@ -176,6 +185,7 @@ step = [
 ]
 
 [cell.sdk_openai_responses_custom_tool]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/responses"]
 level = "L1"
 kind = "sdk_case"
@@ -191,6 +201,7 @@ step = [
 ]
 
 [cell.responses_compact_roundtrip]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/responses/compact"]
 level = "L1"
 kind = "http_case"
@@ -203,6 +214,7 @@ step = [
 ]
 
 [cell.sdk_openai_responses_compact]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/responses/compact"]
 level = "L1"
 kind = "sdk_case"
@@ -215,6 +227,7 @@ step = [
 ]
 
 [cell.embeddings_hidden_state_fallback_on_chat_models]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/embeddings", "route:POST /v1/pooling", "route:POST /v1/score", "route:POST /v1/rerank", "route:POST /v1/classify"]
 level = "L1"
 kind = "http_case"
@@ -231,6 +244,7 @@ step = [
 ]
 
 [cell.embeddings_empty_input_and_pooling]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/embeddings", "route:POST /v1/pooling", "route:POST /v1/rerank", "route:POST /v1/classify", "route:POST /v1/score"]
 level = "L1"
 kind = "http_case"
@@ -245,6 +259,7 @@ step = [
 ]
 
 [cell.image_generation_refused_by_chat_models]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/images/generations", "route:POST /v1/images/generations/stream"]
 level = "L1"
 kind = "http_case"
@@ -257,6 +272,7 @@ step = [
 ]
 
 [cell.sdk_openai_image_generation_refused]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/images/generations"]
 level = "L1"
 kind = "sdk_case"
@@ -269,6 +285,7 @@ step = [
 ]
 
 [cell.omni_speech_refused_by_non_omni_models]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/omni/speech/stream"]
 level = "L1"
 kind = "http_case"
@@ -280,6 +297,7 @@ step = [
 ]
 
 [cell.sdk_openai_evals_lifecycle]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:POST /v1/evals", "route:GET /v1/evals", "route:GET /v1/evals/{eval_id}", "route:POST /v1/evals/{eval_id}", "route:DELETE /v1/evals/{eval_id}",
   "route:POST /v1/evals/{eval_id}/runs", "route:GET /v1/evals/{eval_id}/runs", "route:GET /v1/evals/{eval_id}/runs/{run_id}",
@@ -312,6 +330,7 @@ step = [
 ]
 
 [cell.console_admin_config_writes]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:POST /v1/yunshu/service/restart", "route:PATCH /v1/yunshu/config",
   "route:GET /v1/yunshu/cors", "route:PATCH /v1/yunshu/cors",
@@ -338,6 +357,7 @@ step = [
 ]
 
 [cell.console_data_after_request]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:GET /v1/yunshu/requests/recent", "route:GET /v1/yunshu/history", "route:GET /v1/yunshu/memory", "route:GET /v1/yunshu/config",
 ]
@@ -355,6 +375,7 @@ step = [
 ]
 
 [cell.console_manage_served_views]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:GET /v1/yunshu/models/local", "route:GET /v1/yunshu/logs", "route:GET /v1/yunshu/bundle"]
 level = "L1"
 kind = "http_case"
@@ -368,6 +389,7 @@ step = [
 ]
 
 [cell.console_prepare_status]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:GET /v1/yunshu/models/{model_id:path}/prepare"]
 level = "L1"
 kind = "http_case"
@@ -381,6 +403,7 @@ step = [
 ]
 
 [cell.console_cache_entries_after_request]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:GET /v1/yunshu/cache", "route:POST /v1/yunshu/cache/clear"]
 level = "L1"
 kind = "http_case"
@@ -398,6 +421,7 @@ step = [
 ]
 
 [cell.tavily_ssrf_guard_and_mcp]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /tavily/extract", "route:POST /tavily/mcp"]
 level = "L1"
 kind = "http_case"
@@ -410,6 +434,7 @@ step = [
 ]
 
 [cell.console_manage_vlm_cache]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:GET /v1/yunshu/cache/tiers", "route:POST /v1/yunshu/cache/tiers/clear"]
 level = "L1"
 kind = "http_case"

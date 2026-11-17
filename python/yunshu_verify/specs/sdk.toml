@@ -4,6 +4,7 @@
 # metadata unique per session.
 
 [cell.sdk_openai_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:GET /v1/models", "route:GET /v1/models/{model_id:path}", "route:POST /v1/chat/completions", "route:POST /v1/completions"]
 level = "L1"
 kind = "sdk_case"
@@ -20,6 +21,7 @@ step = [
 ]
 
 [cell.sdk_openai_stored_completions]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:GET /v1/chat/completions", "route:GET /v1/chat/completions/{completion_id}", "route:GET /v1/chat/completions/{completion_id}/messages", "route:POST /v1/chat/completions/{completion_id}", "route:DELETE /v1/chat/completions/{completion_id}"]
 level = "L1"
 kind = "sdk_case"
@@ -43,6 +45,7 @@ step = [
 ]
 
 [cell.sdk_openai_responses]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/responses", "route:POST /v1/responses/input_tokens", "route:DELETE /v1/responses/{response_id}"]
 level = "L1"
 kind = "sdk_case"
@@ -67,6 +70,7 @@ step = [
 ]
 
 [cell.sdk_openai_conversations]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:POST /v1/conversations", "route:GET /v1/conversations/{conversation_id}", "route:POST /v1/conversations/{conversation_id}",
   "route:DELETE /v1/conversations/{conversation_id}", "route:POST /v1/conversations/{conversation_id}/items",
@@ -97,6 +101,7 @@ step = [
 ]
 
 [cell.sdk_openai_files]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/files", "route:GET /v1/files", "route:GET /v1/files/{file_id}", "route:GET /v1/files/{file_id}/content", "route:DELETE /v1/files/{file_id}"]
 level = "L1"
 kind = "sdk_case"
@@ -114,6 +119,7 @@ step = [
 ]
 
 [cell.sdk_anthropic_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:GET /v1/models", "route:GET /v1/models/{model_id:path}", "route:POST /v1/messages", "route:POST /v1/messages/count_tokens"]
 level = "L1"
 kind = "sdk_case"
@@ -132,6 +138,7 @@ step = [
 ]
 
 [cell.sdk_anthropic_files]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/files", "route:GET /v1/files", "route:GET /v1/files/{file_id}", "route:GET /v1/files/{file_id}/content", "route:DELETE /v1/files/{file_id}"]
 level = "L1"
 kind = "sdk_case"
@@ -148,6 +155,7 @@ step = [
 ]
 
 [cell.sdk_anthropic_file_document]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/messages"]
 level = "L1"
 kind = "sdk_case"
@@ -165,6 +173,7 @@ step = [
 # every event validates strictly against the SDK's ResponseStreamEvent type, sequence numbers strictly increase, the lifecycle
 # starts with response.created and ends completed or incomplete, and output_text.done carries the text of the deltas.
 [cell.sdk_responses_stream_sequence]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/responses"]
 level = "L1"
 kind = "sdk_case"
@@ -183,6 +192,7 @@ step = [
 # Ported from route_checks `web_search_unconfigured`: with no search provider configured the web_search server tool still answers in
 # each API's own shape (the Anthropic stop reason and usage; the Responses status).
 [cell.sdk_web_search_unconfigured_anthropic]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/messages"]
 level = "L1"
 kind = "sdk_case"
@@ -196,6 +206,7 @@ step = [
 ]
 
 [cell.sdk_web_search_unconfigured_responses]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/responses"]
 level = "L1"
 kind = "sdk_case"
@@ -211,6 +222,7 @@ step = [
 # Ported from gate `sdk` (openai.tools_forced, openai.json_schema, openai.logprobs, openai.stop): the OpenAI SDK's parsed
 # objects, where capmatrix runs the same rows over raw HTTP. Thinking is off so the answers are the content itself.
 [cell.sdk_openai_tools_schema]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "sdk_case"

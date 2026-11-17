@@ -1,4 +1,4 @@
-"""``yunshu-verify compare --batch B1|B2|B4|B5``: one fair competitor comparison batch as ONE gpuq job.
+"""``yunshu-verify compare --batch B1|B2|B4``: one fair competitor comparison batch as ONE gpuq job.
 
 ``scripts/research/fullcmp_run.py`` plans a batch and submits its own gpuq job per slot, so run through the queue
 it would nest queues. This module queues one job whose command is that driver with ``--inline``: the driver runs
@@ -9,7 +9,7 @@ Judgement, fail closed. INFRA: the job did not finish cleanly (not done, nonzero
 line. FAIL: a planned record is missing (the audit manifest's cells x reps, each complete in its raw file) or the
 driver's audit (``fullcmp_audit.py``, run through ``fullcmp_run.run_audit``) reports a violation. PASS: neither.
 The verdict is one run of tier ``compare`` with cell ``compare:<batch>``. A plan with no job (nothing for the driver to run,
-e.g. B5 agent rows, which the driver gives no harness part) is INFRA with the reason; nothing is queued.
+e.g. a batch the driver gives no harness part) is INFRA with the reason; nothing is queued.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from pathlib import Path
 
 from . import REPO_ROOT
 
-BATCHES = ("B1", "B2", "B4", "B5")
+BATCHES = ("B1", "B2", "B4")
 DRIVER = REPO_ROOT / "scripts" / "research" / "fullcmp_run.py"
 MARGIN = 1.5  # the batch's rep 3 and end-of-batch rerun add jobs beyond the planned slots
 SLACK_MIN = 60.0
@@ -134,7 +134,7 @@ def run(
     run_id = runner.new_run_id(commit, f"compare-{batch.lower()}")
     try:
         timeout, stall = job_budget(drv, batch, manifest)
-    except NoPlanError as exc:  # nothing planned (B5 agent rows get no harness part): nothing queued, INFRA
+    except NoPlanError as exc:  # nothing planned (the driver gave no harness part): nothing queued, INFRA
         return _record(store, run_id, batch, commit, started, "INFRA", [str(exc)], [], log)
     label = f"verify-compare-{batch.lower()}-{uuid.uuid4().hex[:6]}"  # not fullcmp-: the driver's foreign-job check ignores it
     jid = gq.submit(label, driver_argv(batch, manifest), timeout_min=timeout, stall_min=stall, mem_gb=24.0,

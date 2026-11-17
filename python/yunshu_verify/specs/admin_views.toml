@@ -2,6 +2,7 @@
 # writes, cache clears, API keys. Writes land in the target's throwaway HOME.
 
 [cell.admin_status_views]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:GET /v1/yunshu/status", "route:GET /v1/yunshu/memory", "route:GET /v1/yunshu/spec-decode", "route:GET /v1/yunshu/host",
   "route:GET /v1/yunshu/history", "route:GET /v1/yunshu/usage", "route:GET /v1/yunshu/requests/recent",
@@ -30,6 +31,7 @@ step = [
 ]
 
 [cell.admin_model_management_views]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:GET /v1/yunshu/downloads", "route:GET /v1/yunshu/models/local", "route:GET /v1/yunshu/bundle", "route:GET /v1/yunshu/bundle/manifest"]
 level = "L1"
 kind = "http_case"
@@ -42,6 +44,7 @@ step = [
 ]
 
 [cell.admin_config_and_cors]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:GET /v1/yunshu/config", "route:PATCH /v1/yunshu/config", "route:GET /v1/yunshu/cors", "route:PATCH /v1/yunshu/cors", "route:GET /v1/yunshu/logs"]
 level = "L1"
 kind = "http_case"
@@ -63,6 +66,7 @@ step = [
 ]
 
 [cell.admin_cache_clear]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/yunshu/cache/clear", "route:POST /v1/yunshu/cache/tiers/clear"]
 level = "L1"
 kind = "http_case"
@@ -73,6 +77,7 @@ step = [
 ]
 
 [cell.admin_api_keys]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:GET /v1/yunshu/keys", "route:POST /v1/yunshu/keys", "route:PATCH /v1/yunshu/keys/{key_id}",
   "route:POST /v1/yunshu/keys/{key_id}/rotate", "route:DELETE /v1/yunshu/keys/{key_id}",

@@ -4,6 +4,7 @@
 
 # web_fetch_ssrf: web_fetch of a loopback page is refused with the API's error block, and the page is never requested.
 [cell.web_fetch_loopback_page_not_requested]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/messages"]
 level = "L1"
 kind = "http_case"
@@ -18,6 +19,7 @@ step = [
 # tavily_ssrf_guard_and_mcp, the private-page half with a recording backend: extract (plain and over MCP) of a loopback page
 # is refused in the API's shape, and the page is never requested. In-process: no model.
 [cell.tavily_extract_private_page_not_requested]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /tavily/extract", "route:POST /tavily/mcp"]
 level = "L1"
 kind = "http_case"
@@ -32,6 +34,7 @@ step = [
 # web_search_provider, wire half: a configured SearXNG (the fake) answers every search. Each server_tool_use runs one search
 # on the backend; max_uses bounds them. Cumulative counts: the backend keeps its requests for the whole cell.
 [cell.web_search_fake_searxng]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/messages", "route:POST /v1/responses"]
 level = "L1"
 kind = "http_case"
@@ -50,6 +53,7 @@ step = [
 # with YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE. The Responses mcp tool and the Anthropic mcp-client beta both list its tools.
 # A call of echo_upper is judged only when the model made one (when), as the old check did.
 [cell.mcp_connector_fake_server]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/responses", "route:POST /v1/messages"]
 level = "L1"
 kind = "http_case"
@@ -66,4 +70,30 @@ upstream = [{name = "mcp", port = 18993, routes = [
 step = [
   {method = "POST", path = "/v1/responses", timeout = 240, json = {model = "${model}", max_output_tokens = 512, tool_choice = "required", input = "Use the echo_upper tool on the text hello.", tools = [{type = "mcp", server_label = "fake", server_url = "${upstream.mcp}/mcp", require_approval = "never"}]}, expect = [{status = 200}, {json = "output.*.type", contains = "mcp_list_tools"}, {json = "output.*.tools.*.name", contains = "echo_upper"}, {json = "output.*.error", all_null = true, when = {json = "output.*.type", contains = "mcp_call"}}, {json = "output.*.output", joined_matches = "(?i)hello", when = {json = "output.*.type", contains = "mcp_call"}}], upstream_saw = [{name = "mcp", path = "/mcp", rpc = "initialize", min = 1}, {name = "mcp", path = "/mcp", rpc = "tools/list", min = 1}]},
   {method = "POST", path = "/v1/messages", timeout = 240, headers = {anthropic-beta = "mcp-client-2025-11-20"}, json = {model = "${model}", max_tokens = 512, tool_choice = {type = "any"}, mcp_servers = [{type = "url", url = "${upstream.mcp}/mcp", name = "fake"}], tools = [{type = "mcp_toolset", mcp_server_name = "fake"}], messages = [{role = "user", content = "Use the echo_upper tool on the text hello."}]}, expect = [{status = 200}, {json = "content.*.is_error", not_contains = true, when = {json = "content.*.type", contains = "mcp_tool_result"}}], upstream_saw = [{name = "mcp", path = "/mcp", rpc = "tools/list", min = 2}]},
+]
+
+# The Tavily-compatible API (search, map, crawl, research and its polling) against a fake SearXNG and a fake page site on loopback, with the fetch guard told
+# to allow loopback; the research answer and the search answer are written by the served model. The old check hit the real internet for crawl and map.
+[cell.tavily_routes_fake_backend]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:POST /tavily/search", "route:POST /tavily/map", "route:POST /tavily/crawl", "route:POST /tavily/research", "route:GET /tavily/research/{request_id}"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 120
+env = {YUNSHU_WEB_SEARCH_PROVIDER = "searxng", YUNSHU_SEARXNG_URL = "http://127.0.0.1:18991", YUNSHU_WEB_FETCH_ALLOW_PRIVATE = "1"}
+upstream = [
+  {name = "searxng", port = 18991, routes = [{method = "GET", path = "/search", json = {results = [{url = "http://127.0.0.1:18992/weather", title = "Paris weather today", content = "Paris is sunny, 21 degrees Celsius."}]}}]},
+  {name = "site", port = 18992, routes = [
+    {method = "GET", path = "/weather", text = "<html><head><title>Paris weather</title></head><body><h1>Paris weather</h1><p>Paris is sunny, 21 degrees Celsius. Dry all week.</p><a href='/forecast'>forecast</a></body></html>", content_type = "text/html"},
+    {method = "GET", path = "/forecast", text = "<html><head><title>Paris forecast</title></head><body><p>Dry and mild all week in Paris.</p></body></html>", content_type = "text/html"},
+  ]},
+]
+step = [
+  {method = "POST", path = "/tavily/search", timeout = 300, json = {query = "Paris weather", include_answer = true, include_usage = true}, expect = [{status = 200}, {json = "results", len_gte = 1}, {json = "answer", type = "str"}, {json = "request_id", nonempty = true}, {header = "server-timing", nonempty = true}]},
+  {method = "POST", path = "/tavily/map", timeout = 120, json = {url = "http://127.0.0.1:18992/weather", limit = 2}, expect = [{status = 200}, {json = "results", len_gte = 1}]},
+  {method = "POST", path = "/tavily/crawl", timeout = 120, json = {url = "http://127.0.0.1:18992/weather", limit = 1}, expect = [{status = 200}, {json = "results", len_gte = 1}]},
+  {method = "POST", path = "/tavily/research", timeout = 120, json = {input = "What is the weather in Paris?", model = "mini", output_schema = {properties = {answer = {type = "string", description = "Answer grounded in the supplied weather sources"}}, required = ["answer"]}}, expect = [{status = 200}, {json = "request_id", nonempty = true}], save = {rid = "request_id"}},
+  {method = "GET", path = "/tavily/research/${rid}", params = {include_usage = "true"}, poll = {field = "status", until = ["completed", "failed"], every = 1, within = 240}, expect = [{status = 200}, {json = "status", eq = "completed"}, {json = "content", type = "dict"}]},
 ]

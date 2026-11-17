@@ -2,6 +2,7 @@
 # independent of the engine's own scoring (executors/modality.py). Each cell runs only on a model that declares the trait.
 
 [cell.embeddings_geometry]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/embeddings", "engine:EMBEDDING"]
 level = "L1"
 kind = "modality"
@@ -11,6 +12,7 @@ est_s = 20
 mode = "embeddings"
 
 [cell.embeddings_scoring]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/score", "route:POST /v1/classify"]
 level = "L1"
 kind = "modality"
@@ -20,6 +22,7 @@ est_s = 20
 mode = "scoring"
 
 [cell.rerank_relevance_order]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/rerank", "engine:RERANKER"]
 level = "L1"
 kind = "modality"
@@ -29,6 +32,7 @@ est_s = 20
 mode = "rerank"
 
 [cell.tts_wav_length]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/audio/speech", "engine:TTS"]
 level = "L1"
 kind = "modality"
@@ -38,6 +42,7 @@ est_s = 60
 mode = "tts"
 
 [cell.asr_spoken_words]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/audio/transcriptions", "engine:ASR"]
 level = "L1"
 kind = "modality"
@@ -49,6 +54,7 @@ min_overlap = 0.8
 language = "en"
 
 [cell.asr_spoken_chinese]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/audio/transcriptions"]
 level = "L1"
 kind = "modality"
@@ -62,6 +68,7 @@ expect = ["你好", "测试", "语音", "中文", "系统"]
 min_hits = 4
 
 [cell.ocr_drawn_text]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/ocr", "engine:OCR"]
 level = "L1"
 kind = "modality"
@@ -73,6 +80,7 @@ mode = "ocr"
 # ── WebSocket routes (executors/ws_case.py): the in-process app first, then a served model ──
 
 [cell.ws_stream_protocol]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:WS /v1/stream"]
 level = "L1"
 kind = "ws_case"
@@ -88,6 +96,7 @@ step = [
 ]
 
 [cell.ws_responses_protocol]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:WS /v1/responses"]
 level = "L1"
 kind = "ws_case"
@@ -102,6 +111,7 @@ step = [
 ]
 
 [cell.ws_realtime_handshake]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:WS /v1/realtime", "route:WS /realtime"]
 level = "L1"
 kind = "ws_case"
@@ -180,6 +190,7 @@ step = [
 # ── image generation (modality mode image): PNG decode, size, non-blank, seed determinism, prompt steering ──
 
 [cell.image_http_png]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/images/generations", "engine:IMAGE_GEN", "pipeline:z-image-turbo-mlx-4bit"]
 level = "L1"
 kind = "modality"
@@ -192,6 +203,7 @@ steps = 8
 seed = 7
 
 [cell.image_prompt_steers_color]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/images/generations"]
 level = "L1"
 kind = "modality"
@@ -207,6 +219,7 @@ contrast = true
 # ── speech round trip and VoiceDesign (modality mode roundtrip) ──
 
 [cell.voicedesign_instruct_pair]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/audio/speech"]
 level = "L1"
 kind = "modality"

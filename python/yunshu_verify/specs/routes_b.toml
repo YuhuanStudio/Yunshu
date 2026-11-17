@@ -56,6 +56,7 @@ step = [
 # embed_served, the dimensions and batch-order half: the default dimension is at least 256, dimensions=256 is honoured, and a
 # batch answers in input order. The reference-embedder cosine, unit length and cross-request comparisons are not here.
 [cell.embeddings_dimensions_and_batch_order]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/embeddings"]
 level = "L1"
 kind = "http_case"
@@ -71,6 +72,7 @@ step = [
 # images_absent, the variations and edits half: a chat model refuses both routes in the image-generation error shape.
 # The request is well formed except for the file's bytes (text-only multipart); the OCR branch and binary uploads are not here.
 [cell.image_variations_edits_refused_by_chat_models]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/images/variations", "route:POST /v1/images/edits"]
 level = "L1"
 kind = "http_case"

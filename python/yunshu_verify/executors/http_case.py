@@ -244,7 +244,7 @@ def _sub(value, saved: dict):
     if isinstance(value, list):
         return [_sub(v, saved) for v in value]
     if isinstance(value, dict):
-        return {k: _sub(v, saved) for k, v in value.items()}
+        return {(str(_sub(k, saved)) if isinstance(k, str) and "${" in k else k): _sub(v, saved) for k, v in value.items()}
     return value
 
 

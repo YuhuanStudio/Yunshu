@@ -1,0 +1,93 @@
+# K1 cells (TRIAGE_FINAL.md): the chat API surface a client hits every day. Each is an ordinary http_case cell on any served chat model.
+
+[cell.sampling_top_k_p_min_p_are_greedy_at_their_limits]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget
+est_s = 20
+# top_k 1, min_p 1 and a vanishing top_p keep one token: a hot request gives the greedy answer
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "Name one colour."}], max_tokens = 12, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}], save = {greedy = "choices.0.message.content"}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "Name one colour."}], max_tokens = 12, temperature = 1.5, top_k = 1, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${greedy}"}]},
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "Name one colour."}], max_tokens = 12, temperature = 1.5, min_p = 1.0, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${greedy}"}]},
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "Name one colour."}], max_tokens = 12, temperature = 1.5, top_p = 0.0001, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${greedy}"}]},
+]
+
+[cell.sampling_penalties_range]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget
+est_s = 15
+# presence, frequency and repetition penalties are accepted in range and refused out of range, with an error object that names the field
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, presence_penalty = 0.5, frequency_penalty = 0.5, repetition_penalty = 1.1, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, presence_penalty = 5}, expect = [{status = [400, 422]}, {json = "error.message", type = "str"}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, frequency_penalty = -3}, expect = [{status = [400, 422]}, {json = "error.message", type = "str"}]},
+]
+
+[cell.sampling_logit_bias_and_suppress_tokens]
+covers = ["route:POST /v1/chat/completions", "route:POST /v1/tokenize", "route:POST /v1/detokenize"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget
+est_s = 25
+# a +100 bias on the id of "banana" makes it the first token; suppressing the greedy first token changes the first token
+step = [
+  {method = "POST", path = "/v1/tokenize", json = {model = "${model}", prompt = " banana"}, expect = [{status = 200}, {json = "tokens", len_gte = 1}], save = {bid = "tokens.-1"}},
+  {method = "POST", path = "/v1/detokenize", json = {model = "${model}", tokens = ["${bid}"]}, expect = [{status = 200}, {json = "prompt", nonempty = true}], save = {forced = "prompt"}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 1, temperature = 0, logit_bias = {"${bid}" = 100}, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", matches = "(?i)ana"}]},
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 1, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}], save = {first = "choices.0.message.content"}},
+  {method = "POST", path = "/v1/tokenize", json = {model = "${model}", prompt = "${first}"}, expect = [{status = 200}], save = {fid = "tokens.-1"}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 1, temperature = 0, suppress_tokens = ["${fid}"], enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", ne = "${first}"}]},
+]
+
+[cell.chat_stream_equals_plain]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget
+est_s = 20
+# the streamed answer is the plain answer: first delta has the assistant role, one chunk carries the finish reason, the text joins to the plain text, [DONE] closes it
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "Count from one to five."}], max_tokens = 24, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}], save = {plain = "choices.0.message.content"}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, stream = true, json = {model = "${model}", stream = true, messages = [{role = "user", content = "Count from one to five."}], max_tokens = 24, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {json = "done", eq = true}, {json = "events.0.choices.0.delta.role", eq = "assistant"}, {json = "events.*.choices.0.finish_reason", joined_matches = "(stop|length)$"}, {json = "events.*.choices.0.delta.content", joined_eq = "${plain}"}]},
+]
+
+[cell.chat_logprobs_shape]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget
+est_s = 25
+# logprobs: five alternatives per token, every logprob <= 0, the greedy token is the first alternative; the streamed chunks carry them too
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 6, temperature = 0, logprobs = true, top_logprobs = 5, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.logprobs.content.0.top_logprobs", len_eq = 5}, {json = "choices.0.logprobs.content.*.logprob", all_lte = 0}, {json = "choices.0.logprobs.content.0.token", eq_path = "choices.0.logprobs.content.0.top_logprobs.0.token"}]},
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, stream = true, json = {model = "${model}", stream = true, messages = [{role = "user", content = "Say hi."}], max_tokens = 6, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {json = "done", eq = true}, {json = "events.*.choices.0.logprobs.content.0.logprob", len_gte = 1}]},
+]
+
+[cell.tool_choice_forced_required_none]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget
+est_s = 40
+# a prompt that never asks for the tool: a forced choice calls it, "required" calls some tool, "none" calls none
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "Tell me a short joke."}], max_tokens = 64, temperature = 0, enable_thinking = false, tools = [{type = "function", function = {name = "get_weather", description = "Current weather of a city", parameters = {type = "object", properties = {city = {type = "string"}}, required = ["city"]}}}], tool_choice = {type = "function", function = {name = "get_weather"}}}, expect = [{status = 200}, {json = "choices.0.message.tool_calls.0.function.name", eq = "get_weather"}]},
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "Tell me a short joke."}], max_tokens = 64, temperature = 0, enable_thinking = false, tools = [{type = "function", function = {name = "get_weather", description = "Current weather of a city", parameters = {type = "object", properties = {city = {type = "string"}}, required = ["city"]}}}], tool_choice = "required"}, expect = [{status = 200}, {json = "choices.0.message.tool_calls", len_gte = 1}]},
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "What is the weather in Paris?"}], max_tokens = 64, temperature = 0, enable_thinking = false, tools = [{type = "function", function = {name = "get_weather", description = "Current weather of a city", parameters = {type = "object", properties = {city = {type = "string"}}, required = ["city"]}}}], tool_choice = "none"}, expect = [{status = 200}, {json = "choices.0.finish_reason", ne = "tool_calls"}, {json = "choices.0.message.tool_calls", absent = true}]},
+]

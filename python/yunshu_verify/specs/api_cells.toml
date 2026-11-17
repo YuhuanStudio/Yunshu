@@ -4,6 +4,7 @@
 # judged by a model session. `${model}` is the served model id.
 
 [cell.api_request_id_background]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["apicell:request_id/responses/background"]
 level = "L1"
 kind = "http_case"
@@ -16,6 +17,7 @@ step = [
 ]
 
 [cell.api_metadata_chat_stored]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["apicell:metadata/chat/nonstream", "apicell:metadata/chat/stream"]
 level = "L1"
 kind = "http_case"
@@ -30,6 +32,7 @@ step = [
 ]
 
 [cell.api_file_input_responses]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["apicell:file_input/responses/stream", "apicell:file_input/responses/background"]
 level = "L1"
 kind = "http_case"
@@ -44,6 +47,7 @@ step = [
 ]
 
 [cell.api_image_stream_background]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["apicell:image_input/messages/stream", "apicell:image_input/responses/background"]
 level = "L1"
 kind = "http_case"

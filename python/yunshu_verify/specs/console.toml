@@ -2,6 +2,7 @@
 
 # Client functions of the QA page: parsers, status logic and the request paths, named in the node tests.
 [cell.console_qa_client]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["ui:api/admin-qa-api.*"]
 level = "L0"
 kind = "node_test"
@@ -9,6 +10,7 @@ files = ["tests/admin-qa-api.test.ts"]
 
 # The QA page renders runs, the failing cells with reasons and coverage, and says how to configure an engine without a store.
 [cell.console_qa_page]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["ui:page/qa"]
 level = "L1"
 kind = "playwright"
@@ -19,36 +21,42 @@ project = "chromium"
 # checks), so a function that loses its test turns the cell red instead of staying silently "covered".
 
 [cell.console_client_logs]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["ui:api/admin-logs-api.parseRecord", "ui:api/admin-logs-api.resumeCursor", "ui:api/admin-logs-api.createSseParser", "ui:api/admin-logs-api.formatLine"]
 level = "L0"
 kind = "node_test"
 files = ["tests/admin-logs-api.test.ts"]
 
 [cell.console_client_cache]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["ui:api/admin-cache-api.parseCache", "ui:api/admin-cache-api.hitRate"]
 level = "L0"
 kind = "node_test"
 files = ["tests/admin-models-cache.test.ts"]
 
 [cell.console_client_keys]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["ui:api/admin-keys-api.quotaFill", "ui:api/admin-keys-api.dailySeries"]
 level = "L0"
 kind = "node_test"
 files = ["tests/admin-settings.test.ts"]
 
 [cell.console_client_settings]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["ui:api/admin-settings-api.parsePatchResult", "ui:api/admin-settings-api.validationErrors", "ui:api/admin-settings-api.summarizePatch", "ui:api/admin-settings-api.normaliseOrigin", "ui:api/admin-settings-api.findReloadRoute"]
 level = "L0"
 kind = "node_test"
 files = ["tests/admin-settings.test.ts"]
 
 [cell.console_client_models]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["ui:api/admin-models-api.parseDownloads", "ui:api/admin-models-api.diskShortfall", "ui:api/admin-models-api.parsePatterns", "ui:api/admin-models-api.parseLocal", "ui:api/admin-models-api.parseFit"]
 level = "L0"
 kind = "node_test"
 files = ["tests/admin-models-cache.test.ts"]
 
 [cell.console_client_prepare]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["ui:api/admin-models-api.parsePrepare"]
 level = "L0"
 kind = "node_test"
@@ -57,6 +65,7 @@ files = ["tests/admin-prepare.test.ts"]
 # Client functions of the wave-2 client tests: each covered function must be named in the cell's files (the executor checks
 # it), and those tests call each one with real inputs (parsers, request paths with a stubbed fetch, and negative cases).
 [cell.console_client_keys_api]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "ui:api/admin-keys-api.createKey", "ui:api/admin-keys-api.deleteKey", "ui:api/admin-keys-api.epochToLocal",
   "ui:api/admin-keys-api.getUsage", "ui:api/admin-keys-api.listKeys", "ui:api/admin-keys-api.localToEpoch",
@@ -68,6 +77,7 @@ kind = "node_test"
 files = ["tests/admin-client-keys.test.ts"]
 
 [cell.console_client_settings_api]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "ui:api/admin-settings-api.adminRequest", "ui:api/admin-settings-api.adminUrl", "ui:api/admin-settings-api.getCors",
   "ui:api/admin-settings-api.getService", "ui:api/admin-settings-api.manualCommand", "ui:api/admin-settings-api.openapiUrl",
@@ -79,6 +89,7 @@ kind = "node_test"
 files = ["tests/admin-client-settings.test.ts"]
 
 [cell.console_client_logs_models_cache_api]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "ui:api/admin-cache-api.clearCache",
   "ui:api/admin-logs-api.downloadBundle", "ui:api/admin-logs-api.fetchLogs", "ui:api/admin-logs-api.saveBlob", "ui:api/admin-logs-api.streamLogs",
@@ -90,6 +101,7 @@ files = ["tests/admin-client-logs-models-cache.test.ts"]
 
 # Console pages: one browser spec per page family, asserting the page's own content (the spec names are the evidence).
 [cell.console_page_overview]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["ui:page/overview"]
 level = "L1"
 kind = "playwright"
@@ -97,6 +109,7 @@ spec = "browser/overview-live.spec.ts"
 project = "chromium"
 
 [cell.console_page_requests]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["ui:page/requests"]
 level = "L1"
 kind = "playwright"
@@ -104,6 +117,7 @@ spec = "browser/requests.spec.ts"
 project = "chromium"
 
 [cell.console_page_logs]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["ui:page/logs"]
 level = "L1"
 kind = "playwright"
@@ -111,6 +125,7 @@ spec = "browser/logs-diagnostics.spec.ts"
 project = "chromium"
 
 [cell.console_pages_diagnostics_api]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["ui:page/diagnostics", "ui:page/api"]
 level = "L1"
 kind = "playwright"
@@ -118,6 +133,7 @@ spec = "browser/system-pages.spec.ts"
 project = "chromium"
 
 [cell.console_page_settings]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["ui:page/settings"]
 level = "L1"
 kind = "playwright"
@@ -125,6 +141,7 @@ spec = "browser/settings-admin.spec.ts"
 project = "chromium"
 
 [cell.console_pages_keys_cache_downloads]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["ui:page/keys", "ui:page/cache", "ui:page/downloads"]
 level = "L1"
 kind = "playwright"
@@ -132,6 +149,7 @@ spec = "browser/route-actions.spec.ts"
 project = "chromium"
 
 [cell.console_page_models]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["ui:page/models"]
 level = "L1"
 kind = "playwright"
@@ -139,6 +157,7 @@ spec = "browser/models-memory.spec.ts"
 project = "chromium"
 
 [cell.console_page_playground]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["ui:page/playground"]
 level = "L1"
 kind = "playwright"
@@ -146,6 +165,7 @@ spec = "browser/playground.spec.ts"
 project = "chromium"
 
 [cell.console_page_docs]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["ui:page/docs"]
 level = "L1"
 kind = "playwright"

@@ -158,3 +158,36 @@ def test_the_session_starts_no_server_for_an_own_server_group(tmp_path, monkeypa
     st = session.run_model({"id": "m", "dir": "M", "traits": ["chat"]}, plan, lambda cc: [], ev.append, run_id="r", models_dir=str(tmp_path), log_root=tmp_path)
     assert st == ["PASS"] and not started
     assert [e["status"] for e in ev if e["t"] == "session"][-1] == "done"
+
+
+def test_a_named_home_is_a_fresh_home_and_is_kept_for_later_phases_of_that_name(script, tmp_path):
+    c = cell([
+        {"stop": "term", "step": [ping({"json": "seen", "eq": ""})]},  # main: marker written at the term stop
+        {"home": "other", "stop": "term", "step": [ping({"json": "seen", "eq": ""})]},  # a fresh home: nothing to see
+        {"step": [ping({"json": "seen", "eq": "term"})]},  # main again: its marker
+        {"home": "other", "step": [ping({"json": "seen", "eq": "term"})]},  # other again: its own marker
+    ])
+    out, _ = runner.run_cell(c, ctx(tmp_path))
+    assert out.status == "PASS", out.reasons
+
+
+def test_home_placeholder_in_a_phase_env_is_that_homes_path(script, tmp_path):
+    c = cell([
+        {"env": {"PHASE_MARK": "${home}/lower"}, "step": [ping({"json": "mark", "matches": r"verify-restart-home-.*/lower$"})]},
+        {"home": "b", "env": {"PHASE_MARK": "${home}/x"}, "step": [ping({"json": "mark", "matches": r"verify-restart-home-.*/x$"})]},
+    ])
+    out, _ = runner.run_cell(c, ctx(tmp_path))
+    assert out.status == "PASS", out.reasons
+
+
+def test_settle_waits_for_files_without_temp_files_and_a_steady_size(tmp_path):
+    from yunshu_verify.executors import Fail
+
+    (tmp_path / "d").mkdir()
+    (tmp_path / "d" / "exact_1.safetensors").write_bytes(b"x" * 10)
+    restart_case.settle(str(tmp_path), "exact_*", 5, quiet_s=0.2, poll_s=0.05)  # steady: returns
+    (tmp_path / "d" / "exact_2.tmp.npz").write_bytes(b"y")
+    with pytest.raises(Fail, match="settle"):
+        restart_case.settle(str(tmp_path), "exact_*", 0.5, quiet_s=0.2, poll_s=0.05)  # a temp file is still being written
+    with pytest.raises(Fail, match="settle"):
+        restart_case.settle(str(tmp_path / "d"), "nothing_*", 0.3, quiet_s=0.1, poll_s=0.05)  # no file at all
