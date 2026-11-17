@@ -700,7 +700,7 @@
           "ev": [
             [
               "python/yunshu_engine/vlm_engine.py",
-              "ple_parallel.install("
+              "install_parallel_reads("
             ]
           ],
           "why": "PLE rows are read per row inside the packed Flash-Next step (history in the row's own ArraysCache)"
@@ -710,7 +710,7 @@
           "ev": [
             [
               "python/yunshu_engine/vlm_engine.py",
-              "ple_parallel.install("
+              "install_parallel_reads("
             ]
           ]
         }
@@ -1919,7 +1919,7 @@
         "ev": [
           [
             "python/yunshu_engine/vlm_engine.py",
-            "ple_parallel.install("
+            "install_parallel_reads("
           ]
         ]
       },
