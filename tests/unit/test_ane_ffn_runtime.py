@@ -188,3 +188,39 @@ def test_failed_reload_retires_to_the_gpu(monkeypatch):
     split.retired = lambda: split.pool.retired_why is not None
     assert rt_mod.guarded([], lambda: "gpu") == "gpu"
     assert split.pool.retired_why == "its program did not load again"
+
+
+def test_patch_reaches_declared_classes_only(monkeypatch):
+    class Target:
+        def __call__(self, x):
+            return ("gpu", x)
+
+    class NonTarget:
+        def __call__(self, x):
+            return ("gpu", x)
+
+    class Engaged:
+        engaged = True
+
+        def run(self, module, x):
+            return ("ane", x)
+
+    monkeypatch.setattr(rt_mod, "_PATCHED", set())
+    monkeypatch.setattr(rt_mod, "_RUNTIME", Engaged())
+    rt_mod._patch_mlp_class(Target)
+    rt_mod._patch_mlp_class(Target)  # idempotent: no double wrap
+    assert Target().__call__(1) == ("ane", 1)
+    assert NonTarget().__call__(1) == ("gpu", 1)
+
+
+def test_install_without_declared_targets_leaves_the_gpu_alone(tmp_path):
+    from types import SimpleNamespace
+
+    class Target:
+        pass
+
+    lm = SimpleNamespace(model=SimpleNamespace(layers=[SimpleNamespace(mlp=Target())]))
+    assert rt_mod.install(lm, tmp_path, "m") is None
+    assert rt_mod.install(lm, tmp_path, "m", targets=()) is None
+    assert rt_mod.install(lm, tmp_path, "m", targets=(int,)) is None
+    assert rt_mod.current() is None

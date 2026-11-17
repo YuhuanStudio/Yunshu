@@ -40,3 +40,12 @@ class Qwen35Hooks(LoadHooks):
             conv._yunshu_split_prefill = True  # type: ignore[attr-defined]
             Qwen3_5GatedDeltaNet._causal_conv1d_decode = conv
         return "split64-v1"
+
+    def ane_ffn_targets(self) -> tuple[type, ...]:
+        """The dense Qwen3.5 MLP class the Neural Engine FFN split patches (mlx-vlm without it: none)."""
+        # Patches upstream mlx-vlm 0.7.8 mlx_vlm.models.qwen3_5.language.Qwen3_5MLP.__call__ (vendor.json kind=patches)
+        try:
+            from mlx_vlm.models.qwen3_5.language import Qwen3_5MLP
+        except ImportError:
+            return ()
+        return (Qwen3_5MLP,)

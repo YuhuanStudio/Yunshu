@@ -202,6 +202,10 @@ class LoadHooks:
     def max_draft(self, block: int | None) -> int | None:
         return None
 
+    def ane_ffn_targets(self) -> tuple[type, ...]:
+        """The dense MLP classes the Neural Engine FFN split patches (none: the GPU runs the FFN alone)."""
+        return ()
+
 
 def yes(detail: str = "") -> Support:
     return Support(True, detail)
