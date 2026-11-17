@@ -1,4 +1,4 @@
-# Patches the upstream mlx-vlm dense MLP __call__ of each class the family declares (vendor.json kind=patches)
+# Patches upstream mlx-vlm 0.7.8 mlx_vlm.models.qwen3_5.language.Qwen3_5MLP.__call__ (vendor.json kind=patches), on each class the family declares
 """Serving hook of the Splash-style ANE FFN split (YUNSHU_ANE_FFN_SPLIT=splash).
 
 The split itself lives in ``yunshu_engine.ane`` (derived from Splash 1.4.0, Apache-2.0). This
