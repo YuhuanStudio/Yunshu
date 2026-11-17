@@ -624,11 +624,17 @@ def _fullcmp_e2e_harness_stand_in(request):
     mp.undo()
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def family_providers():
     """Register the family kernels the shared modules read through providers, the way the family's LoadHooks do at
-    load (the shared code fails loudly when none is registered). Registration only; nothing is patched."""
-    from yunshu_engine.arch.qwen4.family import qwen4_first_module
+    load (the shared code fails loudly when none is registered). Registration only; nothing is patched. Autouse:
+    a test that monkeypatches a provider away restores the registered one, so test order cannot leave it empty
+    (test_window_ssm failed after test_window_rows did exactly that)."""
+    try:
+        from yunshu_engine.arch.qwen4.family import qwen4_first_module
+    except ImportError:  # no MLX stack in this environment: nothing to register
+        yield
+        return
     from yunshu_engine.arch.qwen35 import tree_verify
     from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
     from yunshu_engine.blocks import linear as shared_linear
