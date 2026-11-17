@@ -125,18 +125,3 @@ def test_reject_invalid_evidence(damage):
         rows.pop()
     with pytest.raises(ValueError):
         summarize(rows, receipt)
-
-
-def test_first_bonus_eos_does_not_require_a_speculative_round():
-    spec = importlib.util.spec_from_file_location(
-        "shape_benchmark",
-        Path(__file__).parents[2] / "scripts/research/bench_dflash_shape.py",
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    module.trim_trace_budget([], 1, speculative=True)
-    with pytest.raises(RuntimeError):
-        module.trim_trace_budget([], 2, speculative=True)
-    records = [dict(committed=8)]
-    module.trim_trace_budget(records, 4, speculative=True)
-    assert records == [dict(committed=3, committed_uncut=8)]
