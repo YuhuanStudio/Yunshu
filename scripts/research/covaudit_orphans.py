@@ -24,7 +24,6 @@ DEFAULT = [
     "structured_output",
     "anthropic_tools",
     "anthropic_messages",
-    "multiturn",
     "usage_accounting",
     "concurrent",
     "error_contract",
