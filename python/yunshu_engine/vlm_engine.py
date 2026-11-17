@@ -922,17 +922,6 @@ class VLMEngine:
         )
 
         resident = self._estream_resident
-        if resident > 0:
-            # a checkpoint copy without its routed experts (expert_stream.slim): lazy zero tensors of their stored
-            # shapes stand in, so the quantization predicate below and load_weights see them; attach replaces them
-            from . import expert_stream
-
-            weights = {
-                **weights,
-                **expert_stream.placeholders(
-                    model_path, [k for k, _ in flatten_tree(model.parameters())]
-                ),
-            }
         # Apply quantization BEFORE filtering — the predicate needs to see
         # `.scales` keys to decide which modules to quantize. If we filter
         # first, scales/biases get dropped (they're not in the bf16 model's
