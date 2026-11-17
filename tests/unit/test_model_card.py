@@ -71,7 +71,7 @@ def test_qwen35_08b_card():
         "reasoning_effort" not in c.supported_parameters
     )  # template has no effort levels
     assert "enable_thinking" in c.supported_parameters
-    assert c.speculative["available"] is False  # no MTP head in this checkpoint
+    assert c.speculative["available"] is True  # the head ships as a standalone mtp-weights.safetensors, which the engine reads
 
 
 def test_qwen25_3b_text_card():

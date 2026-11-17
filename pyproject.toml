@@ -275,7 +275,7 @@ follow_imports_for_stubs = true
 
 # Vendored TensorFold kernels (Apache-2.0): kept as upstream wrote them.
 [[tool.mypy.overrides]]
-module = ["yunshu_engine.kernels.tf_flash_next.*", "yunshu_engine.kernels.omlx_q4.*"]
+module = ["yunshu_engine.arch.qwen4.kernels.tf_flash_next.*", "yunshu_engine.arch.qwen35.kernels.omlx_q4.*"]
 ignore_errors = true
 
 [tool.pytest.ini_options]
