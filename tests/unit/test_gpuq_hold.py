@@ -89,3 +89,22 @@ def test_interleaved_short_does_not_take_holding(gpuq):
     ]
     pending = [job("b1", "b"), job("a1", "a")]
     assert gpuq._pick(hist + pending)["id"] == "a1"
+
+
+def test_a_job_that_waited_an_hour_ends_the_hold(gpuq):
+    # 2026-11-17: one line's sweep held the lane while another line's GLM job waited 2.6 h.
+    hist = [ran("a0", "a", 30 * MIN, 29 * MIN)]
+    pending = [
+        job("b1", "b", submitted=NOW - 61 * MIN),
+        job("a1", "a", submitted=NOW - 60),
+    ]
+    assert gpuq._pick(hist + pending)["id"] == "b1"
+
+
+def test_a_job_under_an_hour_still_waits_for_the_holder(gpuq):
+    hist = [ran("a0", "a", 30 * MIN, 29 * MIN)]
+    pending = [
+        job("b1", "b", submitted=NOW - 50 * MIN),
+        job("a1", "a", submitted=NOW - 60),
+    ]
+    assert gpuq._pick(hist + pending)["id"] == "a1"
