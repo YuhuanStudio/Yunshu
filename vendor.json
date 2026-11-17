@@ -3120,6 +3120,21 @@
       "why": "window routing gate per row (row-invariant spec verify)",
       "source_sha256": "6ff00c1501987c145f9af9c8238273a2a7f1db69bd84d305facace55d13498f3",
       "installed_version": "0.7.12"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/kernels/window_rows.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.models.cache",
+      "symbol": "RotatingKVCache.update_and_fetch",
+      "signature": "(self, keys, values)",
+      "license": "MIT",
+      "commit": "v0.7.12",
+      "why": "a decode window on a wrapped sliding-window cache writes its rows one token at a time (the layout and the SDPA row buffers of T one-token decodes) and returns the stock multi-token result, so spec on == spec off at long context",
+      "source_sha256": "de508cb58210a448bf296903022f5c4f2cacc05e78aa46482dffffbd61c9af1c",
+      "installed_version": "0.7.12"
     }
   ],
   "watch": [
