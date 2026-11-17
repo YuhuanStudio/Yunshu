@@ -24,9 +24,7 @@ MOVE_REASON = "family reference moves behind LoadHooks / Traits (REF-GUARD-RD)"
 
 # "yunshu_engine/round_driver/<file>.py" -> (total references, reason). Files with zero references are not listed.
 ALLOW: dict[str, tuple[int, str]] = {
-    "yunshu_engine/round_driver/batch.py": (1, MOVE_REASON),
     "yunshu_engine/round_driver/draftlm.py": (5, MOVE_REASON),
-    "yunshu_engine/round_driver/driver.py": (6, MOVE_REASON),
     "yunshu_engine/round_driver/dspark.py": (4, MOVE_REASON),
     "yunshu_engine/round_driver/layer.py": (22, LAYER_REASON),
     "yunshu_engine/round_driver/verify.py": (8, MOVE_REASON),
@@ -59,3 +57,46 @@ def test_round_driver_family_references_only_shrink() -> None:
 
 def test_every_allow_entry_has_a_reason() -> None:
     assert all(r.strip() for _, r in ALLOW.values())
+
+
+def test_driver_and_batch_carry_no_family_reference() -> None:
+    pytest.importorskip("mlx_vlm")
+    actual = _actual()
+    assert "yunshu_engine/round_driver/driver.py" not in actual
+    assert "yunshu_engine/round_driver/batch.py" not in actual
+
+
+def test_default_layer_keeps_the_old_choice(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("mlx_vlm")
+    from types import SimpleNamespace
+
+    from yunshu_engine.arch.qwen4 import flashnext
+    from yunshu_engine.round_driver import layer as L
+
+    flash = SimpleNamespace(args=SimpleNamespace(model_type="qwen4"))
+    lm = SimpleNamespace(args=SimpleNamespace(model_type="qwen3_5"))
+    monkeypatch.setattr(flashnext, "is_flash_next", lambda m: m is flash)
+    assert type(L.default_layer(flash)) is L.FlashNextLayer
+    assert type(L.default_layer(lm)) is L.PackedLayer
+    # a model the registry would route elsewhere (dense / generic) still gets the packed default, as before
+    dense = SimpleNamespace(args=SimpleNamespace(model_type="llama"))
+    assert type(L.default_layer(dense)) is L.PackedLayer
+
+
+def test_packed_layer_batch_uses_the_qwen35_verifier() -> None:
+    pytest.importorskip("mlx_vlm")
+    from types import SimpleNamespace
+
+    from mlx_vlm.models.qwen3_5 import language as q35
+
+    from yunshu_engine.arch.manifest import LoadHooks
+    from yunshu_engine.arch.qwen35.hooks import Qwen35Hooks
+    from yunshu_engine.round_driver.batch import DecodeBatch
+
+    assert Qwen35Hooks().exact_speculative_verifier() is q35._EXACT_SPECULATIVE_VERIFIER
+    assert LoadHooks().exact_speculative_verifier() is None  # the generic family keeps no verifier
+    lm = SimpleNamespace(model=SimpleNamespace(layers=[SimpleNamespace(is_linear=False)]))
+    sentinel = object()
+    assert DecodeBatch(lm, "bf16", sentinel).verifier is sentinel
+    with pytest.raises(ValueError, match="exact speculative verifier"):
+        DecodeBatch(lm, "bf16")

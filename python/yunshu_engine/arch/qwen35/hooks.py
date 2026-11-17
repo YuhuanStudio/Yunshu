@@ -6,6 +6,11 @@ from ..manifest import LoadHooks
 
 
 class Qwen35Hooks(LoadHooks):
+    def exact_speculative_verifier(self) -> object:
+        from mlx_vlm.models.qwen3_5 import language as q35
+
+        return q35._EXACT_SPECULATIVE_VERIFIER
+
     def install_kernels(self) -> None:
         super().install_kernels()
         # kernels/int8_tile.py (REF-GUARD-ARCH): the tree_verify provider the int8 tile kernels read
