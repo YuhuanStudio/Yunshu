@@ -583,18 +583,6 @@
     },
     {
       "kind": "derived",
-      "path": "python/yunshu_engine/mtp_tree.py",
-      "repo": "https://github.com/Blaizzy/mlx-vlm",
-      "clone": "reference/mlx-vlm",
-      "upstream_paths": [
-        "mlx_vlm/speculative/mtp.py"
-      ],
-      "commit": "v0.7.3",
-      "license": "MIT",
-      "why": "tree variant of upstream MTP rounds"
-    },
-    {
-      "kind": "derived",
       "path": "python/yunshu_engine/process_memory_enforcer.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",
@@ -2563,38 +2551,6 @@
       "why": "preserve a private single-row restored KV reservation without recopying",
       "source_sha256": "340668cf9c9b6028a2ba924f163246605ac90341cf034cb8152201a155c02f15",
       "installed_version": "0.7.12"
-    },
-    {
-      "kind": "patches",
-      "path": "python/yunshu_engine/arch/qwen35/dflash_conv.py",
-      "repo": "https://github.com/Blaizzy/mlx-vlm",
-      "clone": "reference/mlx-vlm",
-      "package": "mlx-vlm",
-      "module": "mlx_vlm.speculative.drafters.dflash2.dflash2",
-      "symbol": "GroupedDynamicCausalConv.prepare",
-      "signature": "(self, hidden: mx.array)",
-      "license": "MIT",
-      "commit": "v0.7.4",
-      "installed_version": "0.7.12",
-      "source_sha256": "1f81c1267f24dab9b8a36b5df6cabdaa6239cba82acceec2700e27423107b562",
-      "why": "private-instance one-dispatch causal convolution; target/shared readout unchanged",
-      "review_reason": "2026-10-04: installed old/new mlx-vlm 0.7.4 source files are identical. Previous entry used stale runtime-style annotations rather than the current source AST; record the unmodified source AST like the other entries for this symbol. Request-local serial prefill and constrained transactions are still required."
-    },
-    {
-      "kind": "patches",
-      "path": "python/yunshu_engine/arch/qwen35/dflash_conv.py",
-      "repo": "https://github.com/Blaizzy/mlx-vlm",
-      "clone": "reference/mlx-vlm",
-      "package": "mlx-vlm",
-      "module": "mlx_vlm.speculative.drafters.dflash2.dflash2",
-      "symbol": "GroupedDynamicCausalConv.finish",
-      "signature": "(self, hidden: mx.array, dynamic: mx.array)",
-      "license": "MIT",
-      "commit": "v0.7.4",
-      "installed_version": "0.7.12",
-      "source_sha256": "07e0a674865e92c4e3d40a2486b314011271c8350e8ae6aa738a5739c7026f68",
-      "why": "private-instance one-dispatch causal convolution; target/shared readout unchanged",
-      "review_reason": "2026-10-04: installed old/new mlx-vlm 0.7.4 source files are identical. Previous entry used stale runtime-style annotations rather than the current source AST; record the unmodified source AST like the other entries for this symbol. Request-local serial prefill and constrained transactions are still required."
     },
     {
       "kind": "patches",
