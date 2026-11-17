@@ -539,10 +539,10 @@ def test_estimate_drops_the_slots_after_the_first_step_when_the_room_cannot_hold
     assert _slot_gate(room_gib=80.0).retained_bytes(n) == n * 704 * 1024
 
 
-def test_prefill_room_counts_the_process_footprint_and_admission_refusal_does_not(monkeypatch):
-    """Host buffers outside MLX (expert reads, checkpoint copies) grew 10 to 25 GiB beside MLX active: the room the prefill-only
-    slots may grow into is what the larger of the two leaves. The refusal check (hard_free) still reads MLX active alone until
-    the load-time plan reserves that allowance (a GLM-5.3 plan sized to 0.1 GiB of headroom refused 12K prompts when it did not)."""
+def test_free_room_and_prefill_room_count_the_process_footprint(monkeypatch):
+    """Host buffers outside MLX (expert reads, checkpoint copies) grew 10 to 25 GiB beside MLX active: the free room under the
+    limit, and so the room the prefill-only slots may grow into, is what the larger of the two leaves (the freed-buffer cache
+    is reclaimable and not charged). plan_resident reserves the allowance at load."""
     import mlx.core as mx
 
     monkeypatch.setattr(mx, "get_active_memory", lambda: 60 * GIB)
@@ -553,5 +553,5 @@ def test_prefill_room_counts_the_process_footprint_and_admission_refusal_does_no
     assert gate.hard_free() == 40 * GIB
     room_active_only = gate.prefill_room(10_000)
     monkeypatch.setattr(ma, "process_footprint", lambda: 85 * GIB)  # 25 GiB outside MLX (cache 2 GiB reclaimable)
-    assert gate.hard_free() == 40 * GIB  # admission's refusal is unchanged
+    assert gate.hard_free() == 100 * GIB - 83 * GIB
     assert gate.prefill_room(10_000) == room_active_only - 23 * GIB
