@@ -508,6 +508,19 @@ def _log_stream_failure(exc: BaseException, req_id: str, prompt_tokens: int) -> 
     logger.error("VLM runner streaming error: %s", exc, exc_info=True)
 
 
+def generic_draft_mode(drafters, ngram_default: bool) -> str | None:
+    """The row drafter a generic-layer runner draws from, named as its engaged log line reports it (None: no drafting)."""
+    head = getattr(drafters, "head", None)
+    for name, obj in (
+        ("assistant", getattr(drafters, "assistant", None)),
+        ("draftlm", getattr(drafters, "draft_lm", None)),
+        (getattr(head, "label", "head"), head),
+    ):
+        if obj is not None:
+            return name
+    return "ngram" if ngram_default else None
+
+
 def _round_prefill_chunk() -> int:
     """Prompt tokens per round-driver prefill atom (one definition: round_driver/driver.py CHUNK).
     A decoding row only steps between prefill forwards, so small atoms keep it running beside a
@@ -922,17 +935,6 @@ class VLMEngine:
         )
 
         resident = self._estream_resident
-        if resident > 0:
-            # a checkpoint copy without its routed experts (expert_stream.slim): lazy zero tensors of their stored
-            # shapes stand in, so the quantization predicate below and load_weights see them; attach replaces them
-            from . import expert_stream
-
-            weights = {
-                **weights,
-                **expert_stream.placeholders(
-                    model_path, [k for k, _ in flatten_tree(model.parameters())]
-                ),
-            }
         # Apply quantization BEFORE filtering — the predicate needs to see
         # `.scales` keys to decide which modules to quantize. If we filter
         # first, scales/biases get dropped (they're not in the bf16 model's
@@ -2471,11 +2473,12 @@ class VLMEngine:
         import mlx.core as mx
 
         from .apc_manager import auto_memory_gb
-        from .expert_stream import experts_total
+        from .expert_stream import experts_total, layer_expert_bytes
         from .memory_admission import (
             GIB,
             MIN_CONTEXT_TOKENS,
             default_reserve_bytes,
+            outside_metal_bytes,
             plan_resident,
             weights_bytes_on_disk,
         )
@@ -2485,16 +2488,18 @@ class VLMEngine:
         weights = weights_bytes_on_disk(model_path)
         apc = settings.get("YUNSHU_VLM_APC_MEMORY_GB")
         apc_gb = float(apc) if apc is not None else auto_memory_gb(total, weights)
+        experts = experts_total(model_path)
         plan = plan_resident(
             getattr(self, "_config", {}) or {},
             weights_bytes=weights,
             apc_bytes=int(apc_gb * GIB),
-            experts_bytes=experts_total(model_path),
+            experts_bytes=experts,
             total_bytes=total,
             working_set=int(mx.device_info().get("max_recommended_working_set_size") or 0) or None,
             ceiling_gb=settings.get("YUNSHU_MAX_MEMORY_GB"),
             reserve_bytes=int(float(reserve) * GIB) if reserve is not None else default_reserve_bytes(total),
             context_tokens=int(settings.get("YUNSHU_ESTREAM_CONTEXT_TOKENS")) or MIN_CONTEXT_TOKENS,
+            outside_bytes=outside_metal_bytes(weights, experts, layer_expert_bytes(model_path)),
             snapshot_ckpts=bool(settings.get("YUNSHU_ESTREAM_LAYER_MAJOR"))
             and not self.is_spec_model_type(getattr(self, "_config", {}).get("model_type")),
         )
@@ -3255,11 +3260,16 @@ class VLMEngine:
                 "only; this model's KV stays bf16",
                 precision,
             )
+        row_mode = None  # the generic layer's row drafter, for the engaged log line
         if generic_layer:
             from .round_driver.driver import RoundDriver
             from .round_driver.layer import DenseLayer, GenericLayer, language_model
 
             lm_generic = language_model(self._model)
+            row_drafters = self._generic_row_drafters(model_path)
+            row_mode = generic_draft_mode(
+                row_drafters, bool(settings.get("YUNSHU_NGRAM_DEFAULT"))
+            )
             # text checkpoints only: the dense layer was measured on mlx-lm text models, not on VLM towers
             # the dense layer's slot buffers carry bf16 / int8 KV; auto and 2-4 bit KV quantization run on the
             # generic layer (kernels/quant_kv.py)
@@ -3309,7 +3319,7 @@ class VLMEngine:
                 stop_tokens=runner.stop_tokens,
                 chunk=PREFILL_STEP,
                 apc=self._apc_backend,
-                row_drafters=self._generic_row_drafters(model_path),
+                row_drafters=row_drafters,
             )
         if use_driver:
             from .round_driver.driver import RoundDriver
@@ -3332,7 +3342,7 @@ class VLMEngine:
             f"{self._apc_backend.memory_max_bytes / 2**30:.1f}GiB"
             if self._apc_backend is not None
             else "off",
-            draft_kind if drafter is not None else "off",
+            draft_kind if drafter is not None else (row_mode or "off"),
             block or "default",
             kernels,
             precision if use_driver else "bf16",
@@ -3387,6 +3397,7 @@ class VLMEngine:
             assistant,
             checkpoint_head=head_mode != "off",
             head_room_bytes=room,
+            mtp_head=registry.traits(self._config.get("model_type")).mtp_head,
         )
         if drafters is None or drafters.head is None:
             self._generic_head_default = False

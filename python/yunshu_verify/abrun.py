@@ -33,9 +33,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import REPO_ROOT, ab, queue, report, runner
-from .abstages import ExtraStages, engaged_specs
+from .abstages import ExtraStages, engaged_specs, strip_annotations
 from . import coverage as cov
 from .executors import Ctx, Outcome
+from .executors._wire import spec_sum
 from .session import SESSION_ENV, catalog_entry, model_dirs, resolve_model_dir
 from .store import ResultStore, default_root
 from .target import Server
@@ -200,6 +201,40 @@ def check_settings_env(tree: Path, env: dict, python: str | None = None) -> None
         raise InfraError(
             f"settings of {tree.name} reject {sorted(yenv)}: {(r.stdout + r.stderr).strip()[-300:]}"
         )
+
+
+# every setting the generic layer or the packed runner reads to draft; the spec-off arm must clear all of them
+DRAFTER_ENV = (
+    "YUNSHU_VLM_DRAFT",
+    "YUNSHU_DRAFT_MODEL",
+    "YUNSHU_GEMMA4_ASSISTANT",
+    "YUNSHU_GENERIC_HEAD",
+    "YUNSHU_NGRAM_DEFAULT",
+)
+_OFF_VALUES = ("", "0", "off", "false", "no", "none")
+
+
+def spec_off_env(env: dict) -> dict:
+    """The env of the spec-off arm: no drafter of any kind, whatever the base env asked for."""
+    out = {
+        k: v
+        for k, v in env.items()
+        if k not in ("YUNSHU_DRAFT_MODEL", "YUNSHU_GEMMA4_ASSISTANT")
+    }
+    out.update(
+        YUNSHU_VLM_DRAFT="off", YUNSHU_GENERIC_HEAD="off", YUNSHU_NGRAM_DEFAULT="0"
+    )
+    return out
+
+
+def declared_drafter(entry: dict, env: dict) -> str | None:
+    """The drafter the catalog row (``drafter``) or the arm's env declares, or None."""
+    if entry.get("drafter"):
+        return f"catalog drafter {entry['drafter']!r}"
+    for k in DRAFTER_ENV:
+        if str(env.get(k, "")).strip().lower() not in _OFF_VALUES:
+            return f"{k}={env[k]}"
+    return None
 
 
 def parse_kv(items: list | None) -> dict:
@@ -475,6 +510,7 @@ class Runner(ExtraStages):
             for arm, extra in ((self.base, self.base_env), (self.cand, self.cand_env)):
                 check_settings_env(arm.path, {**self.env, **extra}, arm.python)
             self.entry = catalog_entry(a.model)
+            self.apply_spec_hints()
             dirs = model_dirs(a.models_dir)
             if (
                 a.model.startswith("/")
@@ -543,6 +579,32 @@ class Runner(ExtraStages):
         save_state(self.dir, self.state)
         return None
 
+    def apply_spec_hints(self) -> None:
+        """The spec stages run the candidate with the catalog row's ``cand_env`` (an explicit --cand-env wins) and never beside other stages."""
+        gs = [s for s in self.stages if s in ab.GSPEC_STAGES]
+        if not gs:
+            return
+        if len(gs) != len(self.stages):
+            raise ValueError(
+                "the spec stages (gspec_identity, gspec_speed) arm the candidate's drafter and run alone; use --suite spec"
+            )
+        if getattr(self.a, "no_spec_off", False) and "gspec_identity" in gs:
+            raise ValueError("gspec_identity needs the spec-off arm (drop --no-spec-off)")
+        self.cand_env = {**parse_kv(self.entry.get("cand_env")), **self.cand_env}
+        blocked = {
+            k: v
+            for k, v in parse_kv(self.entry.get("blocked_env")).items()
+            if str(self.cand_env.get(k, self.env.get(k, ""))).strip().lower()
+            not in _OFF_VALUES
+        }
+        # a separate draft model (YUNSHU_DRAFT_MODEL: draft LM or DFlash speculator) replaces the checkpoint head that swaps
+        if str(self.cand_env.get("YUNSHU_DRAFT_MODEL", self.env.get("YUNSHU_DRAFT_MODEL", ""))).strip():
+            blocked = {}
+        if blocked:
+            raise ValueError(
+                f"{self.entry['id']}: {sorted(blocked)} is blocked ({'; '.join(blocked.values())})"
+            )
+
     def cell_table(self, ctx_arg: str | None) -> dict:
         """The cells by id; ``--ctx`` rewrites the sizes (tokens) of the TTFT cell (about 14.6 tokens per fact)."""
         import dataclasses
@@ -565,7 +627,7 @@ class Runner(ExtraStages):
         tree = self.base if name == "base" else self.cand
         env = dict(self.env, **(self.base_env if name == "base" else self.cand_env))
         if name == "candoff":
-            env["YUNSHU_VLM_DRAFT"] = "off"
+            env = spec_off_env(env)
         spec = {**row, "tree": str(tree.path), "env": env, "proc_env": {}, "python": tree.python, "engaged_logs": engaged_specs(list(getattr(self.a, "engaged", []) or []))[0] if name == "cand" else []}
         if name.startswith(
             "cand-"
@@ -885,15 +947,36 @@ class Runner(ExtraStages):
         return {"name": name, "status": status, "reasons": reasons, "numbers": numbers}
 
     def stage_identity(self) -> dict:
-        cell = "ab_identity"
-        fail, infra = self.hard([cell], ("base", "cand"), timing=False)
+        return self.identity_stage("identity")
+
+    def known_spec_gap(self, name: str) -> dict | None:
+        """A catalog ``spec_gap`` while the candidate engaged no drafter: the stage names the gap (INCONCLUSIVE), it proves nothing."""
+        gap = self.entry.get("spec_gap")
+        _, cm = self.arm_mode("cand")
+        if not gap or cm not in (None, "off"):
+            return None
+        return self.stage_result(
+            name, [], [], {"spec_gap": gap},
+            [f"known gap {gap}: the candidate engaged {cm!r}, so this stage tested no speculation (not a pass)"],
+        )
+
+    def stage_gspec_identity(self) -> dict:
+        return self.known_spec_gap("gspec_identity") or self.identity_stage("gspec_identity")
+
+    def identity_stage(self, name: str) -> dict:
+        cells = list(ab.STAGES[name]["cells"])
+        gspec = name in ab.GSPEC_STAGES
+        fail, infra = self.hard(cells, ("base", "cand"), timing=False)
         nums: dict = {}
+        inc: list[str] = []
         if fail or infra:
-            return self.stage_result("identity", fail, infra, nums)
-        b, c = self.capture("base", cell), self.capture("cand", cell)
-        if b is None or c is None:
+            return self.stage_result(name, fail, infra, nums)
+        caps = {
+            c: (self.capture("base", c), self.capture("cand", c)) for c in cells
+        }
+        if any(b is None or c is None for b, c in caps.values()):
             return self.stage_result(
-                "identity", [], ["the base or candidate capture file is missing"], nums
+                name, [], ["the base or candidate capture file is missing"], nums
             )
         _, bm = self.arm_mode("base")
         _, cm = self.arm_mode("cand")
@@ -903,13 +986,15 @@ class Runner(ExtraStages):
             if None in (bm, cm) or bm == cm:
                 fail.append(f"--spec-mode-change-ok: the modes must differ and both be known (base {bm!r}, cand {cm!r})")
             nums["spec_mode_change"] = f"spec_mode_change_ok: base {bm!r} -> cand {cm!r}; base vs cand digests are not compared"
-        elif bm != cm:
+        elif bm != cm and not gspec:
             fail.append(f"base engaged {bm!r} but cand engaged {cm!r}: pass --spec-mode-change-ok when the change is deliberate")
         drift_ok = bool(getattr(self.a, "followup_drift_ok", False))
         arith_ok = bool(getattr(self.a, "arith_change_ok", False))
-        cmp_ = ab.compare_digests(
-            b,
-            c,
+        cmp_ = self.compare_cells(
+            cells,
+            caps,
+            None if mode_change else fail,
+            "base != cand",
             strict=False,
             followup_drift_ok=drift_ok,
             input_change_ok=bool(getattr(self.a, "input_change_ok", False)),
@@ -926,42 +1011,113 @@ class Runner(ExtraStages):
             nums["followup_allowance"] = f"followup_drift_ok: turn2 digest differences with equal token counts are excused (cells excused: {len(cmp_['followup_drift'])})"
             if cmp_["followup_drift"]:
                 nums["followup_drift"] = cmp_["followup_drift"]
-        nums["base_vs_cand"] = {
-            "compared": cmp_["compared"],
-            "mismatches": cmp_["mismatches"],
-            "max_abs_dlp": cmp_["max_abs_dlp"],
-            "drift": len(cmp_["drift"]),
-        }
-        if not cmp_["ok"] and not mode_change:
-            fail.append(f"base != cand: {cmp_['mismatches'][:3]}")
+        nums["base_vs_cand"] = {k: cmp_[k] for k in ("compared", "mismatches", "max_abs_dlp", "drift")}
+        if gspec:  # the drafter must have drafted and accepted, not only been labelled
+            nums.setdefault("spec", {})["cand"] = self.spec_check(
+                cells,
+                True,
+                lambda c: {n: it.get("spec") for n, it in caps[c][1].items()},
+                fail,
+            )
+        if not gspec and cm not in (None, "off") and not mode_change:
+            # an engaged drafter must have drafted in the cell: otherwise spec on == spec off compared plain rows
+            for c in cells:
+                f, n = ab.spec_cell_gate({k: it.get("spec") for k, it in caps[c][1].items()}, spec_on=True)
+                nums.setdefault("spec", {}).setdefault("cand", {})[c] = {"all items": n} if n else {}
+                fail += [f"{c}: {x}" for x in f]
+        declared = declared_drafter(self.entry, dict(self.env, **self.cand_env))
         if (self.spec_off or mode_change) and cm not in (None, "off"):
             ok, om = self.arm_mode("candoff")
-            f2, i2 = self.hard([cell], ("candoff",), timing=False)
-            off = self.capture("candoff", cell)
-            if f2 or i2 or off is None or not ok:
+            f2, i2 = self.hard(cells, ("candoff",), timing=False)
+            offs = {c: self.capture("candoff", c) for c in cells}
+            if f2 or i2 or any(o is None for o in offs.values()) or not ok:
                 infra.append(
                     f"the spec-off arm did not run ({'; '.join(f2 + i2) or 'no capture'})"
                 )
             else:
                 if om != "off":
                     fail.append(f"the spec-off arm engaged {om!r}, expected 'off'")
-                c2 = ab.compare_digests(
-                    off, c, strict=True, a_name="spec_off", b_name="cand"
+                if not gspec:
+                    for c in cells:
+                        f, _n = ab.spec_cell_gate({n: it.get("spec") for n, it in offs[c].items()}, spec_on=False)
+                        fail += [f"candoff {c}: {x}" for x in f]
+                if gspec:
+                    nums.setdefault("spec", {})["candoff"] = self.spec_check(
+                        cells,
+                        False,
+                        lambda c: {n: it.get("spec") for n, it in offs[c].items()},
+                        fail,
+                    )
+                nums["spec_on_vs_off"] = self.compare_cells(
+                    cells,
+                    {c: (offs[c], caps[c][1]) for c in cells},
+                    fail,
+                    "spec on != spec off",
+                    strict=True,
+                    names=("spec_off", "cand"),
                 )
-                nums["spec_on_vs_off"] = {
-                    "compared": c2["compared"],
-                    "mismatches": c2["mismatches"],
-                    "max_abs_dlp": c2["max_abs_dlp"],
-                }
-                if not c2["ok"]:
-                    fail.append(f"spec on != spec off: {c2['mismatches'][:3]}")
-        elif self.spec_off or mode_change:
-            if mode_change:
-                fail.append("--spec-mode-change-ok needs a candidate with speculation on to compare with its spec-off arm")
+        elif mode_change:
+            fail.append("--spec-mode-change-ok needs a candidate with speculation on to compare with its spec-off arm")
+            nums["spec_on_vs_off"] = f"not applicable: the candidate engaged {cm!r} (no speculation to turn off)"
+        elif self.spec_off and declared:
+            # a configured drafter that never engaged is a broken spec-on arm, not a case with nothing to compare
+            fail.append(
+                f"the candidate declares a drafter ({declared}) but engaged {cm!r}: spec on was not tested"
+            )
+        elif gspec:
+            fail.append(
+                f"the spec stage needs an engaged drafter but the candidate engaged {cm!r}: give the model a catalog cand_env or pass --cand-env"
+            )
+        elif self.spec_off and cm is None:
+            inc.append("the candidate logged no engaged speculative mode")
+        elif self.spec_off:
             nums["spec_on_vs_off"] = (
                 f"not applicable: the candidate engaged {cm!r} (no speculation to turn off)"
             )
-        return self.stage_result("identity", fail, infra, nums)
+        return self.stage_result(name, fail, infra, nums, inc)
+
+    def spec_check(self, cells, spec_on: bool, counts_of, fail: list[str]) -> dict:
+        """The speculation counters of one arm, gated per cell (a failure names its cell when there are several)."""
+        out = {}
+        for c in cells:
+            f, out[c] = ab.spec_gate(
+                counts_of(c),
+                spec_on=spec_on,
+                expect=ab.prompt_names(self.cells[c].params),
+            )
+            fail += [f"{c}: {x}" if len(cells) > 1 else x for x in f]
+        return out
+
+    def speed_counts(self, cell: str) -> dict:
+        """The cand arm's counters per prompt, summed over every usable round's cell result."""
+        tot: dict = {}
+        for e in self.events("cell", timing=True, arm="cand", cell=cell):
+            for n, v in (strip_annotations(e.get("probes_json") or {}).get("spec") or {}).items():
+                tot[n] = spec_sum(tot.get(n, spec_sum()), v)
+        return tot
+
+    def compare_cells(
+        self, cells, pairs, fail, label, *, strict, names=("base", "cand"), **kw
+    ) -> dict:
+        """Digest comparison of every cell's two captures, merged: items, mismatches (cell-prefixed when several), worst drift.
+        ``fail`` None records the numbers without failing (a deliberate spec-mode change)."""
+        tot = {"compared": 0, "mismatches": [], "max_abs_dlp": 0.0, "drift": 0,
+               "input_changed": [], "arith_changed": [], "followup_drift": []}
+        for c in cells:
+            r = ab.compare_digests(
+                *pairs[c], strict=strict, a_name=names[0], b_name=names[1], **kw
+            )
+            tot["compared"] += r["compared"]
+            tot["mismatches"] += [f"{c}: {m}" if len(cells) > 1 else m for m in r["mismatches"]]
+            tot["max_abs_dlp"] = max(tot["max_abs_dlp"], r["max_abs_dlp"])
+            tot["drift"] += len(r["drift"])
+            for k in ("input_changed", "arith_changed", "followup_drift"):
+                tot[k] += list(r.get(k) or [])
+            if not r["ok"] and not r["mismatches"]:
+                tot["mismatches"].append(f"{c}: nothing compared")
+        if fail is not None and (tot["mismatches"] or not tot["compared"]):
+            fail.append(f"{label}: {tot['mismatches'][:3]}")
+        return tot
 
     def stage_apc(self) -> dict:
         cell = "apc_hit_equals_cold"
@@ -1221,6 +1377,8 @@ class Runner(ExtraStages):
         fail += [f"missing {m}" for m in sp["missing"]]
         if not sp["cells"]:
             fail.append("no comparable speed metrics")
+        if name in ab.GSPEC_STAGES:  # the spec-on arm must have drafted and accepted on the copy prompts
+            nums["spec"] = {"cand": self.spec_check(cells, True, self.speed_counts, fail)}
         noisy = ab.noisy_cells(sp["cells"], series) if not fail else []
         inc = [
             f"{r['metric']}: noise +-{r['noise_pct']:.1f}% is above the {ab.NOISE_MAX_PCT:.1f}% bound (rounds {r['round_deltas_pct']}); not a verdict, rerun quiet"
@@ -1240,6 +1398,9 @@ class Runner(ExtraStages):
 
     def stage_speed(self) -> dict:
         return self.speed_stage("speed")
+
+    def stage_gspec_speed(self) -> dict:
+        return self.known_spec_gap("gspec_speed") or self.speed_stage("gspec_speed")
 
     def stage_speed_long(self) -> dict:
         return self.speed_stage("speed_long")

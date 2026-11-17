@@ -24,6 +24,14 @@
       "status": "stable"
     },
     {
+      "id": "generic-speculation",
+      "group": "inference",
+      "title": "Generic-layer speculation",
+      "summary": "row-invariant decode windows on the generic layer (measured bit-equal to one-token decode on DeepSeek-V4-Flash code, Gemma 4 E2B, Qwen2.5-7B and a tiny Nemotron-H-style model); GLM-5.3 MTP and DeepSeek-V4 DSpark heads are opt-in",
+      "doc": "docs/guides/ROUND_DRIVER.md",
+      "status": "partial"
+    },
+    {
       "id": "prefix-cache",
       "group": "inference",
       "title": "Prefix cache (APC)",

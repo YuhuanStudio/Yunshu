@@ -135,12 +135,14 @@ def install(
         from .kernels import sgate_rowwise
 
         kernels["sgate_rowwise"] = sgate_rowwise.install(lm) or None
-        gdn_prefill.configure_split(split_ready)
-        if split_ready:
-            gdn_prefill.install_split_forward(lm)
-            kernels["split_prefill"] = "split64-v1"
+        # the family declares how it satisfies the rule (LoadHooks.install_split_prefill): the shared kernels
+        # split only when it does
+        split_label = hooks.install_split_prefill(lm) if split_ready else None
+        gdn_prefill.configure_split(bool(split_label))
+        if split_label:
+            kernels["split_prefill"] = split_label
             logger.info("Split-invariant prefill engaged: NAX/BQ32/GDN, alignment=64")
-        if settings.get("YUNSHU_ANE_FFN_SPLIT") == "splash" and split_ready:
+        if settings.get("YUNSHU_ANE_FFN_SPLIT") == "splash" and split_label:
             from . import ane_ffn_runtime
 
             runtime = ane_ffn_runtime.install(

@@ -86,6 +86,20 @@ class PrefillOnlyCaches:
 
 
 @dataclass(frozen=True)
+class MtpHead:
+    """The one-layer MTP head a family's checkpoint ships, drafted by the round driver's generic layer (data).
+
+    ``drafter`` names the upstream mlx-vlm drafter package (``mlx_vlm.speculative.drafters.<drafter>``, its
+    ``Model`` / ``ModelConfig``); ``rules`` rename the checkpoint's ``mtp.<n>.<rest>`` tensor names (``rest``)
+    to that drafter's parameter names, applied in order with ``re.sub``. The stock loader drops ``mtp.*``, so
+    the engine reads them from the served checkpoint itself (``round_driver/mtp_head.py``).
+    """
+
+    drafter: str
+    rules: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
 class Traits:
     """Per-model_type behaviour the engine asks the registry for (data, not code).
 
@@ -93,7 +107,8 @@ class Traits:
     resolves it) whose ``install(tokenizer, processor)`` replaces the checkpoint chat template; ``adapt_messages`` False skips the generic message adapter (the encoder owns it);
     ``thinking_default`` is the reasoning default when the request does not set one (None: the template's own);
     ``name_hints`` are model-name substrings that also select these traits; ``assistant_setting`` names the setting
-    that selects the family's assistant drafter.
+    that selects the family's assistant drafter; ``mtp_head`` declares the checkpoint's own MTP head drafter
+    (``YUNSHU_GENERIC_HEAD``).
     """
 
     chat_encoder: str = ""
@@ -103,6 +118,7 @@ class Traits:
     assistant_setting: str = (
         ""  # the setting that names this family's assistant drafter ("" = none)
     )
+    mtp_head: MtpHead | None = None
 
 
 class LoadHooks:
@@ -143,6 +159,12 @@ class LoadHooks:
     ) -> tuple[dict | None, int | None]:
         """An own-forward family's served-kernel setup: ``(kernels, block)`` (the shared Qwen3.5 installs skip it)."""
         return None, block
+
+    def install_split_prefill(self, lm) -> str | None:
+        """The family's side of split-invariant prefill (a prompt row never runs on the decode forward, so a
+        cache-on prompt tail equals a cold prefill): install it on ``lm`` and return its label for the kernel
+        report, or None when the family has no such path (the shared prefill kernels then stay unsplit)."""
+        return None
 
     def prepare_weights(self, model, weights: dict, prepare) -> dict:
         """The sanitize / remap step (``prepare(weights)`` is the generic one)."""

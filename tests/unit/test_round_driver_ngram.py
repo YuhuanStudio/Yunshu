@@ -5,7 +5,7 @@ family without a packed layer. Greedy decoding of a random LM falls into short c
 exactly where prompt lookup wins. The guarantee pinned here is the old verifier's: kept tokens are the
 model's top-1 over the window, so on this tie-free model they equal the plain loop; cache offsets
 match after every rejected tail (trim); counters report the rounds; rows the drafter cannot serve
-(sampled, guided, logprobs, concurrent rows, caches that cannot trim) decode plain.
+(sampled, guided, prompt logprobs, concurrent rows, caches that cannot trim) decode plain.
 """
 
 from __future__ import annotations
@@ -115,7 +115,6 @@ def test_suffix_proposer_kind():
     "extra",
     [
         {"sampling": _params(seed=3)},
-        {"logprobs": True},
         {"prompt_logprobs": 1},
     ],
 )
@@ -127,22 +126,77 @@ def test_rows_the_drafter_cannot_serve_decode_plain(extra):
     assert d.rows[0].ngram is None
 
 
-def test_concurrent_rows_decode_plain_and_equal_solo():
+@pytest.mark.parametrize("top", [0, 3])
+def test_a_logprobs_row_drafts_and_reports_the_bits_of_the_plain_row(top):
+    """Asking for logprobs neither stops drafting nor changes a reported value: spec on == spec off, logprobs included
+    (the gspec identity cells request logprobs; a row that decoded plain for them left the drafter untested)."""
     lm = TinyLM()
-    prompts = [prompt(12, 1), prompt(15, 2)]
-    hs = [handle(), handle()]
-    out = run(make(lm), [req(lm, p, 30, h) for p, h in zip(prompts, hs, strict=True)])
+    ids = prompt(12)
+    h, off_h = handle(), handle()
+    on = run(make(lm), [req(lm, ids, 48, h, logprobs=True, top_logprobs=top)])
+    assert windows(), "a logprobs row never drafted"
+    assert h.stats.spec_drafted > 0 and h.stats.spec_accepted > 0
+    off = run(make(lm), [req(lm, ids, 48, off_h, ngram=False, logprobs=True, top_logprobs=top)])
+    assert tokens(on, h) == tokens(off, off_h) == reference(lm, ids, 48)
+    assert [e.logprob for e in on[h]] == [e.logprob for e in off[off_h]]
+
+
+def test_concurrent_rows_draft_side_by_side_and_equal_solo_and_spec_off():
+    lm = TinyLM()
+    prompts = [prompt(12, 1), prompt(15, 2), prompt(9, 3)]
+    hs = [handle() for _ in prompts]
+    out = run(make(lm), [req(lm, p, 48, h) for p, h in zip(prompts, hs, strict=True)])
     for p, h in zip(prompts, hs, strict=True):
-        assert tokens(out, h) == reference(lm, p, 30)
-    # a window only ever ran with one row in the batch
-    assert all(c["B"] == 1 for c in windows())
+        solo_h = handle()
+        solo = run(make(lm), [req(lm, p, 48, solo_h)])
+        assert tokens(out, h) == tokens(solo, solo_h) == reference(lm, p, 48)
+        off_h = handle()
+        off = run(make(lm), [req(lm, p, 48, off_h, ngram=False)])
+        assert tokens(out, h) == tokens(off, off_h)
+        assert h.stats.spec_drafted > 0 and h.stats.spec_accepted > 0, "a concurrent row never drafted"
+
+
+def test_each_concurrent_row_is_timed_on_its_own_forward(monkeypatch):
+    lm = TinyLM()
+    d = make(lm)
+    seen = []
+    orig = NgramDrafter.observe_step
+
+    def spy(self, length, seconds):
+        seen.append((id(self), length, seconds))
+        return orig(self, length, seconds)
+
+    monkeypatch.setattr(NgramDrafter, "observe_step", spy)
+    ps = [prompt(12, 1), prompt(15, 2)]
+    run(d, [req(lm, p, 30) for p in ps])
+    assert len({i for i, _, _ in seen}) == 2
+    assert all(s > 0 for _, _, s in seen)
+    assert any(n > 1 for _, n, _ in seen), "no window was timed"
+
+
+def test_a_greedy_drafting_row_equals_solo_beside_a_seeded_sampled_row():
+    lm = TinyLM()
+    ids, other = prompt(12, 1), prompt(14, 2)
+    h, hs = handle(), handle()
+    # the sampled row outlives the greedy one: every window the greedy row drafts ran beside it
+    out = run(
+        make(lm),
+        [req(lm, ids, 40, h), req(lm, other, 120, hs, ngram=False, sampling=_params(seed=5))],
+    )
+    solo_h = handle()
+    solo = run(make(lm), [req(lm, ids, 40, solo_h)])
+    assert tokens(out, h) == tokens(solo, solo_h) == reference(lm, ids, 40)
+    samp_h = handle()
+    samp = run(make(lm), [req(lm, other, 120, samp_h, ngram=False, sampling=_params(seed=5))])
+    assert tokens(out, hs) == tokens(samp, samp_h)
+    assert h.stats.spec_accepted > 0, "the greedy row never drafted beside the sampled row"
 
 
 def test_a_cache_that_cannot_trim_decodes_plain(monkeypatch):
     lm = TinyLM()
     ids = prompt(12)
     d = make(lm)
-    monkeypatch.setattr(d.batch, "can_trim", lambda extra=0: False)
+    monkeypatch.setattr(d.batch, "can_trim", lambda extra=0, row=None: False)
     h = handle()
     out = run(d, [req(lm, ids, 30, h)])
     assert tokens(out, h) == reference(lm, ids, 30)
@@ -201,32 +255,43 @@ def test_long_prompts_still_draft():
         assert make_proposer(kind).propose(ctx)[:1] == [10]
 
 
-def test_a_row_whose_windows_are_slower_than_plain_decodes_plain():
+CTX = [1, 2, 3, 1, 2, 3, 1, 2]
+
+
+def warmed(plain_ms=20.0, window_ms=None, rates=None):
     n = NgramDrafter("ngram")
-    ctx = [1, 2, 3, 1, 2, 3, 1, 2]
     for _ in range(3):  # warm-up: plain steps measure the plain cost, no proposals
-        assert n.propose(ctx, 5) == []
-        n.observe_step(False, 1, 0.020)
-    assert n.propose(ctx, 5) == [3, 1, 2]
-    n.observe_step(True, 3, 0.080)  # 3 tokens in 80 ms: 37/s against 50/s plain
-    assert n.slow()
-    assert n.propose(ctx, 5) == [] and n.cool > 0
-    n.cool = 0
-    n.observe_step(True, 3, 0.030)  # windows got cheaper: 100/s
-    n.observe_step(True, 3, 0.030)
-    n.observe_step(True, 3, 0.030)
-    assert not n.slow() and n.propose(ctx, 5) == [3, 1, 2]
+        assert n.propose(CTX, 5) == []
+        n.observe_step(1, plain_ms / 1e3)
+    n.observe_step(1, plain_ms / 1e3)
+    for length, ms in (window_ms or {}).items():
+        n.cost.observe(length, ms)
+    if rates is not None:
+        n.rates[: len(rates)] = rates
+    return n
 
 
-def test_a_slow_verdict_is_remeasured_after_the_cooldown():
-    n = NgramDrafter("ngram")
-    ctx = [1, 2, 3, 1, 2, 3, 1, 2]
-    for _ in range(3):
-        n.propose(ctx, 5)
-        n.observe_step(False, 1, 0.020)
-    n.propose(ctx, 5)
-    n.observe_step(True, 1, 0.080)  # one early miss: slower than plain
-    assert n.propose(ctx, 5) == []
+def test_the_first_window_runs_at_full_depth_and_measures_its_cost():
+    n = warmed()
+    assert n.propose(CTX, 5) == [3, 1, 2]  # nothing measured above T=1 yet: explore
+    n.observe_step(4, 0.030)
+    assert n.cost.explored and 4 in n.cost.points
+
+
+def test_a_row_whose_windows_cost_more_than_they_land_decodes_plain_then_reprobes():
+    n = warmed(20.0, {4: 80.0}, [0.3] * 5)  # 4 positions cost 4x a plain step, drafts land 30%
+    assert n.propose(CTX, 5) == [] and n.cool > 0 and n.probe
     n.cool = 0
-    # the old verdict is forgotten: a window is proposed again and measured afresh
-    assert n.propose(ctx, 5) == [3, 1, 2]
+    assert n.propose(CTX, 5) == [3]  # one depth-1 window re-measures
+    assert not n.probe
+
+
+def test_a_cheaper_window_measurement_turns_drafting_back_on():
+    n = warmed(20.0, {4: 80.0}, [0.8] * 5)
+    assert n.propose(CTX, 5) == []
+    n.cool = 0
+    n.propose(CTX, 5)
+    for _ in range(6):
+        n.observe_step(2, 0.022)
+        n.observe_step(4, 0.026)
+    assert n.propose(CTX, 5) == [3, 1, 2]
