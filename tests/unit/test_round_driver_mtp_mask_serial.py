@@ -114,6 +114,7 @@ def _run(lm, drafter, hf, make_guide, *, oracle=None, accuracy=1.0, logprobs=Fal
             for row, depth in zip(rows, depths, strict=True):
                 start = row.generated
                 got = list(oracle[start : start + depth])
+                got += [0] * (depth - len(got))  # a head always drafts the full depth (the tree shape is that wide)
                 for j in range(len(got)):
                     if (start + j) % 10 >= round(accuracy * 10):
                         got[j] = (got[j] + 1) % VOCAB
@@ -129,6 +130,7 @@ def _run(lm, drafter, hf, make_guide, *, oracle=None, accuracy=1.0, logprobs=Fal
             guide=make_guide(),
             logprobs=logprobs,
             top_logprobs=top,
+            draft=drafter is not None,  # Request.draft defaults to off: without it no row ever drafts
         )
     )
     events = []
