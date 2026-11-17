@@ -3,7 +3,7 @@ messages (both become ``system``): they must be merged before the template rende
 
 from __future__ import annotations
 
-from yunshu_engine.message_adapter import QwenMessageAdapter
+from yunshu_engine.arch.generic.message_adapters import QwenMessageAdapter
 
 
 def roles(msgs):

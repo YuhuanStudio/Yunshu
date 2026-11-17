@@ -28,7 +28,7 @@ from typing import Any
 import mlx.core as mx
 
 from yunshu_engine.arch.qwen35 import tree_verify as tv
-from yunshu_engine.blocks.speculative import accepted_path
+from yunshu_engine.blocks.speculative import Proposal, accept, accepted_path
 from yunshu_engine.spec_schedule import NodeBudget
 
 logger = logging.getLogger(__name__)
@@ -622,8 +622,13 @@ def dflash_tree_rounds(
         except BaseException:
             tv.tree_abort(prompt_cache, res)
             raise
-        path = walk(tokens, wparents, row_tokens)
-        new_tokens = [tokens[r] for r in path[1:]] + [row_tokens[path[-1]]]
+        accepted = accept(
+            tokens[0],
+            Proposal(tuple(tokens[1:]), tuple(p - 1 for p in wparents[1:])),
+            row_tokens,
+        )
+        path = list(accepted.path)
+        new_tokens = list(accepted.tokens)
         if request is not None and request.logprobs:
             request.record(
                 probs[mx.array(path, dtype=mx.int32)],

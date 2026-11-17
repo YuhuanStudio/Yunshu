@@ -10,8 +10,9 @@ the gap is listed in section 5. Record results in [MODEL_SUPPORT](MODEL_SUPPORT.
 **One path.** Every mlx-vlm model is a row of the round driver. The engine builds one `RoundDriver` per model with a
 layer chosen by `LayerRegistry.select` (`python/yunshu_engine/round_driver/layer.py`, class `LayerRegistry`, order
 `FlashNextLayer`, `PackedLayer`, `DenseLayer`, `GenericLayer`; the first whose `supports` holds wins). The generic
-layer always supports the model, so every family has a layer. Text-only mlx-lm models take the separate
-single-request path (`_generate_fast`) and are not covered here. See [ROUND_DRIVER](ROUND_DRIVER.md).
+layer always supports the model, so every family has a layer. Text-only mlx-lm models are rows of the same driver
+(`VLMEngine(text_mode=True)`, loaded through `round_driver/textlm.py`); there is no separate single-request path. See
+[ROUND_DRIVER](ROUND_DRIVER.md).
 
 **Families are declared data, not branches.** A family is an arch package, `python/yunshu_engine/arch/<name>/`,
 whose module-level declarations are read through `python/yunshu_engine/arch/registry.py`:

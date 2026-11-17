@@ -3,7 +3,7 @@
 
 class TestQwenReasoningParser:
     def test_basic_think_tags(self):
-        from yunshu_engine.reasoning_parser import QwenReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import QwenReasoningParser
 
         parser = QwenReasoningParser()
         out = parser.parse(
@@ -13,7 +13,7 @@ class TestQwenReasoningParser:
         assert out.content == "The answer is 42"
 
     def test_no_thinking(self):
-        from yunshu_engine.reasoning_parser import QwenReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import QwenReasoningParser
 
         parser = QwenReasoningParser()
         out = parser.parse("Just a direct answer")
@@ -21,7 +21,7 @@ class TestQwenReasoningParser:
         assert out.content == "Just a direct answer"
 
     def test_empty_thinking(self):
-        from yunshu_engine.reasoning_parser import QwenReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import QwenReasoningParser
 
         parser = QwenReasoningParser()
         out = parser.parse("<think/></think/>Direct answer")
@@ -29,14 +29,14 @@ class TestQwenReasoningParser:
         assert out.content == "Direct answer"
 
     def test_family_name(self):
-        from yunshu_engine.reasoning_parser import QwenReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import QwenReasoningParser
 
         assert QwenReasoningParser().family_name() == "qwen"
 
     def test_stray_unmatched_close_tag_stripped_from_content(self):
         # closing-only mode (templated <think>); a SECOND unmatched </think>
         # emitted inside the answer leaked into visible content verbatim.
-        from yunshu_engine.reasoning_parser import QwenReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import QwenReasoningParser
 
         out = QwenReasoningParser().parse("r1</think>mid</think>tail")
         assert out.reasoning == "r1"
@@ -44,7 +44,7 @@ class TestQwenReasoningParser:
         assert "</think>" not in out.content
 
     def test_closing_only_unchanged(self):
-        from yunshu_engine.reasoning_parser import QwenReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import QwenReasoningParser
 
         out = QwenReasoningParser().parse("thinking</think>the answer")
         assert out.reasoning == "thinking"
@@ -53,7 +53,7 @@ class TestQwenReasoningParser:
 
 class TestDeepSeekReasoningParser:
     def test_whitespace_handling(self):
-        from yunshu_engine.reasoning_parser import DeepSeekReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import DeepSeekReasoningParser
 
         parser = DeepSeekReasoningParser()
         out = parser.parse("<think/>  some reasoning  </think/>  the answer  ")
@@ -61,14 +61,14 @@ class TestDeepSeekReasoningParser:
         assert out.content == "the answer"
 
     def test_family_name(self):
-        from yunshu_engine.reasoning_parser import DeepSeekReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import DeepSeekReasoningParser
 
         assert DeepSeekReasoningParser().family_name() == "deepseek"
 
 
 class TestGemmaReasoningParser:
     def test_gemma_tags(self):
-        from yunshu_engine.reasoning_parser import GemmaReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import GemmaReasoningParser
 
         parser = GemmaReasoningParser()
         out = parser.parse("<start_think/>reasoning here</end_think/>final answer")
@@ -76,14 +76,14 @@ class TestGemmaReasoningParser:
         assert out.content == "final answer"
 
     def test_family_name(self):
-        from yunshu_engine.reasoning_parser import GemmaReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import GemmaReasoningParser
 
         assert GemmaReasoningParser().family_name() == "gemma"
 
 
 class TestHarmonyReasoningParser:
     def test_harmony_markers(self):
-        from yunshu_engine.reasoning_parser import HarmonyReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import HarmonyReasoningParser
 
         parser = HarmonyReasoningParser()
         out = parser.parse("[REASONING]chain of thought[/REASONING]The result is 5")
@@ -91,14 +91,14 @@ class TestHarmonyReasoningParser:
         assert out.content == "The result is 5"
 
     def test_case_insensitive(self):
-        from yunshu_engine.reasoning_parser import HarmonyReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import HarmonyReasoningParser
 
         parser = HarmonyReasoningParser()
         out = parser.parse("[reasoning]thought[/REASONING]answer")
         assert out.reasoning == "thought"
 
     def test_family_name(self):
-        from yunshu_engine.reasoning_parser import HarmonyReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import HarmonyReasoningParser
 
         assert HarmonyReasoningParser().family_name() == "harmony"
 
@@ -185,7 +185,7 @@ class TestGetReasoningParser:
 
 class TestMistralReasoningParser:
     def test_basic_think_tags(self):
-        from yunshu_engine.reasoning_parser import MistralReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import MistralReasoningParser
 
         parser = MistralReasoningParser()
         out = parser.parse(
@@ -195,7 +195,7 @@ class TestMistralReasoningParser:
         assert out.content == "The answer is 42"
 
     def test_no_thinking(self):
-        from yunshu_engine.reasoning_parser import MistralReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import MistralReasoningParser
 
         parser = MistralReasoningParser()
         out = parser.parse("Just a direct answer")
@@ -203,14 +203,14 @@ class TestMistralReasoningParser:
         assert out.content == "Just a direct answer"
 
     def test_family_name(self):
-        from yunshu_engine.reasoning_parser import MistralReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import MistralReasoningParser
 
         assert MistralReasoningParser().family_name() == "mistral"
 
 
 class TestPhiReasoningParser:
     def test_basic_think_tags(self):
-        from yunshu_engine.reasoning_parser import PhiReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import PhiReasoningParser
 
         parser = PhiReasoningParser()
         out = parser.parse("<think/>reasoning here</think/>answer")
@@ -218,21 +218,21 @@ class TestPhiReasoningParser:
         assert out.content == "answer"
 
     def test_no_thinking(self):
-        from yunshu_engine.reasoning_parser import PhiReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import PhiReasoningParser
 
         parser = PhiReasoningParser()
         out = parser.parse("Just a direct answer")
         assert out.reasoning is None
 
     def test_family_name(self):
-        from yunshu_engine.reasoning_parser import PhiReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import PhiReasoningParser
 
         assert PhiReasoningParser().family_name() == "phi"
 
 
 class TestCohereReasoningParser:
     def test_basic_thinking_tags(self):
-        from yunshu_engine.reasoning_parser import CohereReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import CohereReasoningParser
 
         parser = CohereReasoningParser()
         out = parser.parse(
@@ -242,21 +242,21 @@ class TestCohereReasoningParser:
         assert out.content == "The answer is 42"
 
     def test_no_thinking(self):
-        from yunshu_engine.reasoning_parser import CohereReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import CohereReasoningParser
 
         parser = CohereReasoningParser()
         out = parser.parse("Just a direct answer")
         assert out.reasoning is None
 
     def test_family_name(self):
-        from yunshu_engine.reasoning_parser import CohereReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import CohereReasoningParser
 
         assert CohereReasoningParser().family_name() == "cohere"
 
 
 class TestLLamaReasoningParser:
     def test_basic_think_tags(self):
-        from yunshu_engine.reasoning_parser import LLamaReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import LLamaReasoningParser
 
         parser = LLamaReasoningParser()
         out = parser.parse("<think/>reasoning here</think/>answer")
@@ -264,21 +264,21 @@ class TestLLamaReasoningParser:
         assert out.content == "answer"
 
     def test_no_thinking(self):
-        from yunshu_engine.reasoning_parser import LLamaReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import LLamaReasoningParser
 
         parser = LLamaReasoningParser()
         out = parser.parse("Just a direct answer")
         assert out.reasoning is None
 
     def test_family_name(self):
-        from yunshu_engine.reasoning_parser import LLamaReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import LLamaReasoningParser
 
         assert LLamaReasoningParser().family_name() == "llama"
 
 
 class TestInternVLReasoningParser:
     def test_basic_think_tags(self):
-        from yunshu_engine.reasoning_parser import InternVLReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import InternVLReasoningParser
 
         parser = InternVLReasoningParser()
         out = parser.parse("<think/>reasoning here</think/>answer")
@@ -286,14 +286,14 @@ class TestInternVLReasoningParser:
         assert out.content == "answer"
 
     def test_no_thinking(self):
-        from yunshu_engine.reasoning_parser import InternVLReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import InternVLReasoningParser
 
         parser = InternVLReasoningParser()
         out = parser.parse("Just a direct answer")
         assert out.reasoning is None
 
     def test_family_name(self):
-        from yunshu_engine.reasoning_parser import InternVLReasoningParser
+        from yunshu_engine.arch.generic.reasoning_parsers import InternVLReasoningParser
 
         assert InternVLReasoningParser().family_name() == "internvl"
 
