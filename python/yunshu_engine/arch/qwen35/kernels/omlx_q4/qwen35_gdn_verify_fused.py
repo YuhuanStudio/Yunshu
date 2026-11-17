@@ -32,6 +32,7 @@ from functools import cache
 
 import mlx.core as mx
 
+from yunshu_engine.arch.qwen35.kernels.omlx.qwen35_gdn_verify_fused import replay_state  # noqa: F401
 from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_verify_qmm
 
 logger = logging.getLogger(__name__)
@@ -342,28 +343,6 @@ def fused_eligible(layer, q, cache, length) -> bool:
         and length <= 32
         and _sigmoid_exp() is not None
     )
-
-
-def replay_state(layer, base, rows, keep):
-    """State after the first ``keep[b]`` recorded rows of each batch row."""
-    pk, pv, pa, pb = rows
-    geo = _geometry(layer, base.shape[0])
-    (state,) = _kernel(False, True)(
-        inputs=[base, layer.A_log, layer.dt_bias, pk, pv, pa, pb, keep],
-        template=[
-            ("InT", pk.dtype),
-            ("Hk", geo["Hk"]),
-            ("Hv", geo["Hv"]),
-            ("Dk", geo["Dk"]),
-            ("Dv", geo["Dv"]),
-            ("P", pk.shape[1]),
-        ],
-        grid=geo["grid"],
-        threadgroup=(32, 4, 1),
-        output_shapes=[base.shape],
-        output_dtypes=[mx.float32],
-    )
-    return state
 
 
 def verify_block(layer, cache, q, k, v, a, b, z):
