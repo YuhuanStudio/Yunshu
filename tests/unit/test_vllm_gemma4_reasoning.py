@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from yunshu_engine.reasoning_parser import GemmaReasoningParser
+from yunshu_engine.arch.generic.reasoning_parsers import GemmaReasoningParser
 
 CASES = {
     "channel": (

@@ -60,10 +60,6 @@ ALLOW: dict[str, tuple[int, str]] = {
         2,
         "mlx-vlm image-processor monkeypatch targets (vendor.json)",
     ),
-    "yunshu_engine/message_adapter.py": (
-        34,
-        "per-family message-shape adapter table keyed by family name",
-    ),
     "yunshu_engine/model_card.py": (
         6,
         "model-card capability derivation for Qwen3.5 / Qwen4 (reads the registry types; derive from manifests next)",
@@ -87,10 +83,6 @@ ALLOW: dict[str, tuple[int, str]] = {
     ),
     "yunshu_engine/ocr_engine.py": (3, "GLM-OCR processor import (OCR modality)"),
     "yunshu_engine/omni_engine.py": (1, "Qwen3-Omni utils import (omni modality)"),
-    "yunshu_engine/reasoning_parser.py": (
-        38,
-        "per-family reasoning-format parser table keyed by family name (data table; new families add a row)",
-    ),
     "yunshu_engine/roofline.py": (4, "roofline example model names in a report table"),
     "yunshu_engine/scoring_engine.py": (
         5,

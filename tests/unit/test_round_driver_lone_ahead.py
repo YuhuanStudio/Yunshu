@@ -38,8 +38,12 @@ class Batch:
     def __init__(self, rows):
         self.rows, self.commits, self.dropped, self.forwards = rows, [], 0, []
 
-    def commit(self, used):
-        self.commits.append(list(used))
+    def commit_window(self, row, path):
+        self._kept = [*getattr(self, "_kept", []), len(path)]
+
+    def end_window(self):
+        self.commits.append(self._kept)
+        self._kept = []
 
     def drop_open(self):
         self.dropped += 1
