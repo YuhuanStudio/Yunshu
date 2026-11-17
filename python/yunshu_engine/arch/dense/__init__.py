@@ -7,12 +7,12 @@ from ..manifest import Block as B
 from ..manifest import Feature as F
 from ..manifest import Support, no, yes
 
-# as the generic layer, except: rows leave their own caches in the slot buffers, so no n-gram windows
-# (they trim a row's own cache)
+# as the generic layer: a window runs in the slot buffers through the same row-exact projections and ragged attention
+# as a one-token decode, and a rejected tail is cut by lowering the row's key count (the next step overwrites it)
 MANIFEST: dict[F, Support] = {
     **_GENERIC,
-    F.SPEC_NGRAM: no(
-        "rows live in slot buffers; n-gram windows trim a row's own cache"
+    F.SPEC_NGRAM: yes(
+        "windows run in the slot buffers; a rejected tail is dropped by the row's key count"
     ),
 }
 

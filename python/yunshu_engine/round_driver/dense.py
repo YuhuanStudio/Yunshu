@@ -186,6 +186,10 @@ class DenseBatch(DecodeSet):
         self.rows: list = []
         self.want_hidden = False
         self.hidden: mx.array | None = None
+        # the driver times each drafting row's forward on its own when several rows share a round; one forward
+        # serves every row here, so there is no per-row time (None: the shared step time is used)
+        self.time_rows = False
+        self.row_s: list = []
         self._lens: list[int] = []
         # keys stored per row, optimistic: the driver's lone-row pipelining builds step k + 1 before step k commits
         self._len: dict[int, int] = {}
@@ -281,13 +285,15 @@ class DenseBatch(DecodeSet):
 
     @property
     def cache(self) -> list | None:
-        return None  # rows decode in shared slots: n-gram windows (which trim a row's own cache) stay off
+        return None  # rows decode in shared slots, not in caches of their own
 
     def arrays(self) -> list:
         return self.slots.arrays()
 
-    def can_trim(self, extra: int = 0) -> bool:
-        return False
+    def can_trim(self, extra: int = 0, row: Any = None) -> bool:
+        """A window of ``extra`` more positions fits the tile; its rejected tail is cut by ``commit_window``
+        (the row's key count drops and the next step overwrites those slots)."""
+        return int(extra) <= MAX_WINDOW
 
     # ── one decode step ──────────────────────────────────────────────────
     def _tap(self, stage: str, a: mx.array) -> None:
@@ -305,6 +311,7 @@ class DenseBatch(DecodeSet):
             raise ValueError("decode window longer than the tile window")
         self._lens = lens
         self.hidden = None
+        self.row_s = [None] * len(lens)
         n0 = [self._len[id(r)] for r in self.rows]
         self.slots.reserve(max(n0) + T + 1)
         plan = KVPlan.make([r.slot for r in self.rows], n0, T)
