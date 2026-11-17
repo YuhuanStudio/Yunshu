@@ -154,82 +154,83 @@ def main():
         SYSTEM = system_of(tok, a.head_tokens)
     pa = "conversation A " + probe.make_prompt(tok, a.ctx)
     pb = "conversation B " + probe.make_prompt(tok, a.ctx)[::-1]
-    home, same, plain = (
-        os.path.join(a.work, d) for d in ("home", "home_same_grid", "home_plain")
-    )
-    for d in (home, same, plain):
-        os.makedirs(d, exist_ok=True)
-    # p1: A then B on one home, B is the reference of everything that continues from B's own checkpoints
-    p1 = phase(a.model, a.work, home, "p1", {}, [pa, pb], a.port, drain=True)
-    p2 = phase(a.model, a.work, home, "p2", {}, [pb], a.port)[0]
-    p3 = phase(a.model, a.work, home, "p3", {"YUNSHU_VLM_DRAFT": "off"}, [pb], a.port)[
-        0
-    ]
-    # p4: the same A-then-B history on a fresh home: same prefill spans as p1 (head after A), nothing restored from disk
-    p4 = phase(a.model, a.work, same, "p4", {}, [pa, pb], a.port)[1]
-    # p5: B alone on a fresh home, a prefill from token 0 (the spans p3 has: another variant, nothing to restore)
-    p5 = phase(a.model, a.work, plain, "p5", {"YUNSHU_VLM_DRAFT": "off"}, [pb], a.port)[
-        0
-    ]
-    ref = p1[1]
-    print(
-        "cached p1.B",
-        ref["cached"],
-        "p2 (restart, same variant)",
-        p2["cached"],
-        "p3 (other variant)",
-        p3["cached"],
-        "p4 (A then B, fresh home)",
-        p4["cached"],
-        "p5 (B alone)",
-        p5["cached"],
-        "p6 (APC off)",
-        p6["cached"],
-        flush=True,
-    )
-    print(
-        "max |dlogprob| p2-p1.B",
-        dlp(p2, ref),
-        "p4-p1.B",
-        dlp(p4, ref),
-        "p3-p5",
-        dlp(p3, p5),
-        "p5-p1.B (different spans)",
-        dlp(p5, ref),
-        flush=True,
-    )
-    bad = []
-    if p2["cached"] <= ref["cached"]:
-        bad.append(
-            f"p2: no SSD hit beyond the head after restart (cached {p2['cached']}, p1.B {ref['cached']})"
-        )
-    if p3["cached"] != 0:
-        bad.append(
-            f"p3: a checkpoint of another variant was restored (cached {p3['cached']})"
-        )
-    # same prefill spans: bit identical on every family
-    for n, r, want in (("p2", p2, "p1.B"), ("p4", p4, "p1.B")):
-        if not lp_equal(r, ref):
-            bad.append(
-                f"{n}: differs from {want} (max |dlogprob| {dlp(r, ref):.4g}, text equal {r['text'] == ref['text']})"
-            )
-    if not lp_equal(p6, ref):
-        bad.append(
-            f"p6: the prefix-cache-off run differs from p1.B (max |dlogprob| {dlp(p6, ref):.4g}, text equal {p6['text'] == ref['text']})"
-        )
-    if not lp_equal(p3, p5):
-        bad.append(
-            f"p3: differs from the plain cold run (max |dlogprob| {dlp(p3, p5):.4g})"
-        )
-    # a plain prefill from token 0 against one resumed after a head or a checkpoint: a restore must give the plain path's output
-    # (user rule). Strict on every family; Flash-Next fails it until MA-FN-SPLIT is fixed (max |dlogprob| 0.15, equal tokens).
-    if not lp_equal(p5, ref):
-        bad.append(
-            f"p5: the plain cold run differs from p1.B (max |dlogprob| {dlp(p5, ref):.4g}, text equal {p5['text'] == ref['text']})"
-        )
+    r = run_phases(phase, a.model, a.work, a.port, pa, pb)
+    print(report(r), flush=True)
+    bad = verdict(r)
     print("VERDICT", "FAIL" if bad else "PASS", bad, flush=True)
     if bad:
         raise SystemExit(1)
+
+
+def run_phases(phase_fn, model, work, port, pa, pb):
+    """Every phase of the script, in order; ``phase_fn(model, work, home, name, env, prompts, port, drain=False)`` serves
+    the prompts on a fresh server process and returns one result per prompt."""
+    homes = {
+        d: os.path.join(work, d)
+        for d in ("home", "home_same_grid", "home_plain", "home_off")
+    }
+    for d in homes.values():
+        os.makedirs(d, exist_ok=True)
+    home = homes["home"]
+    # p1: A then B on one home, B is the reference of everything that continues from B's own checkpoints
+    p1 = phase_fn(model, work, home, "p1", {}, [pa, pb], port, drain=True)
+    p2 = phase_fn(model, work, home, "p2", {}, [pb], port)[0]
+    p3 = phase_fn(model, work, home, "p3", {"YUNSHU_VLM_DRAFT": "off"}, [pb], port)[0]
+    # p4: the same A-then-B history on a fresh home: same prefill spans as p1 (head after A), nothing restored from disk
+    p4 = phase_fn(model, work, homes["home_same_grid"], "p4", {}, [pa, pb], port)[1]
+    # p5: B alone on a fresh home, a prefill from token 0 (the spans p3 has: another variant, nothing to restore)
+    p5 = phase_fn(
+        model, work, homes["home_plain"], "p5", {"YUNSHU_VLM_DRAFT": "off"}, [pb], port
+    )[0]
+    # p6: B alone with the prefix cache off: the plain path with no checkpoint cut at all (the reference of the user's rule)
+    p6 = phase_fn(
+        model,
+        work,
+        homes["home_off"],
+        "p6",
+        {"YUNSHU_VLM_APC_MEMORY_GB": "0"},
+        [pb],
+        port,
+    )[0]
+    return {"p1": p1, "ref": p1[1], "p2": p2, "p3": p3, "p4": p4, "p5": p5, "p6": p6}
+
+
+def report(r):
+    ref = r["ref"]
+    return (
+        f"cached p1.B {ref['cached']} p2 (restart, same variant) {r['p2']['cached']} p3 (other variant) {r['p3']['cached']} "
+        f"p4 (A then B, fresh home) {r['p4']['cached']} p5 (B alone) {r['p5']['cached']} p6 (APC off) {r['p6']['cached']}\n"
+        f"max |dlogprob| p2-p1.B {dlp(r['p2'], ref)} p4-p1.B {dlp(r['p4'], ref)} p3-p5 {dlp(r['p3'], r['p5'])} "
+        f"p5-p1.B {dlp(r['p5'], ref)} p6-p1.B {dlp(r['p6'], ref)}"
+    )
+
+
+def verdict(r):
+    """The failures of one run (empty: PASS). A restore must give the plain path's output on every family."""
+    ref, bad = r["ref"], []
+    if r["p2"]["cached"] <= ref["cached"]:
+        bad.append(
+            f"p2: no SSD hit beyond the head after restart (cached {r['p2']['cached']}, p1.B {ref['cached']})"
+        )
+    if r["p3"]["cached"] != 0:
+        bad.append(
+            f"p3: a checkpoint of another variant was restored (cached {r['p3']['cached']})"
+        )
+    for n in (
+        "p2",
+        "p4",
+        "p5",
+        "p6",
+    ):  # same output as p1.B, bit for bit (text and logprobs)
+        if not lp_equal(r[n], ref):
+            bad.append(
+                f"{n}: differs from p1.B (max |dlogprob| {dlp(r[n], ref):.4g}, text equal {r[n]['text'] == ref['text']})"
+            )
+    if not lp_equal(r["p3"], r["p5"]):
+        bad.append(
+            f"p3: differs from the plain cold run p5 (max |dlogprob| {dlp(r['p3'], r['p5']):.4g})"
+        )
+    return bad
 
 
 if __name__ == "__main__":
