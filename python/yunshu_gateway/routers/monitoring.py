@@ -741,6 +741,15 @@ async def memory_census(request: Request, min_mib: float = 64.0) -> dict[str, An
     return census(min_mib=min_mib)
 
 
+@router.get("/optimizations")
+async def optimizations(request: Request) -> dict[str, Any]:
+    """Engagement counters: how many times each optimization ran on the serving path (the same map as ``/v1/yunshu/status`` ``optimizations``)."""
+    _check_permission(request)
+    from yunshu_engine import engagement
+
+    return {"object": "yunshu.optimizations", "optimizations": engagement.snapshot()}
+
+
 @router.get("/weight-residency")
 async def weight_residency(request: Request) -> dict[str, Any]:
     """Counters of weights that live on SSD (qwen4_exp PLE row lookups)."""

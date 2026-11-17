@@ -3,6 +3,7 @@ cell run, the settings grouping and the cleanup (the server is always killed) ar
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import textwrap
@@ -293,3 +294,24 @@ def test_model_variable_is_the_served_id_and_trait_mismatch_is_na(
 def test_inproc_cells_do_not_run_in_a_server_session():
     inproc = Cell("i", ("route:GET /x",), "L1", "http_case")
     assert runner.select([inproc], target="server").run == []
+
+
+def test_a_session_whose_cell_never_ran_exits_nonzero_and_names_it(tmp_path, monkeypatch, capsys):
+    """A job that finished with a NOT_RUN / INFRA cell must not look done (rc 0): the log ends with one FAILED line and the exit is 3."""
+    import types
+
+    from yunshu_verify import cli, session
+
+    def fake_run_model(entry, plan, items, emit, **kw):
+        emit({"t": "cell", "cell_id": "memory_ladder", "status": "NOT_RUN", "reasons": ["session did not run: model load failed: NameError"]})
+        emit({"t": "cell", "cell_id": "other", "status": "PASS", "reasons": []})
+
+    monkeypatch.setattr(session, "run_model", fake_run_model)
+    monkeypatch.setattr(session, "catalog_entry", lambda m: {"id": "m", "traits": ["chat"]})
+    monkeypatch.setattr(cli, "_items_provider", lambda: (lambda cell: []))
+    a = types.SimpleNamespace(model="m", record_golden=False, tier=None, only=["nothing_matches_*"], skip_done=False, events=str(tmp_path / "ev.jsonl"), run_id="r", models_dir=None)
+    assert cli.cmd_session(a) == 3
+    out = capsys.readouterr().out
+    assert "FAILED: memory_ladder NOT_RUN: session did not run: model load failed: NameError" in out
+    rows = [json.loads(line) for line in (tmp_path / "ev.jsonl").read_text().splitlines()]
+    assert rows[-1].get("complete") is True, "the closing record is still written, so the queue does not rerun the job"

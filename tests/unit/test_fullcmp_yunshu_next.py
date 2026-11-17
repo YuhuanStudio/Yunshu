@@ -19,7 +19,11 @@ import fullcmp_manifest as fm  # noqa: E402
 import fullcmp_provenance as fp  # noqa: E402
 import fullcmp_run as frun  # noqa: E402
 
+import bench_guard  # noqa: E402
+
 NEXT = "yunshu-next"
+# the pin file, its tree and its venv python must all exist (a pin whose tree or venv was swept is not runnable)
+NEXT_MISSING = bench_guard.missing_for_pin(bench_guard.NEXT_PIN)
 
 
 def test_engine_is_pb2_with_its_own_tree():
@@ -42,7 +46,8 @@ def test_pin_path_and_fail_closed_ids():
 
 
 @pytest.mark.skipif(
-    not fp.NEXT_PIN_PATH.is_file(), reason="pin file not on this machine"
+    NEXT_MISSING is not None,
+    reason=f"yunshu-next pin not runnable on this machine; missing: {NEXT_MISSING}",
 )
 def test_pin_is_the_detached_tree_and_the_pb2_tree_is_refused():
     pin = json.loads(fp.NEXT_PIN_PATH.read_text())
@@ -73,7 +78,7 @@ def test_pin_is_the_detached_tree_and_the_pb2_tree_is_refused():
 def test_run_pins_and_evidence_alias():
     assert (
         set(frun.yunshu_pins()) == {"yunshu-pb2", "yunshu-next"}
-        if fp.NEXT_PIN_PATH.is_file()
+        if NEXT_MISSING is None
         else True
     )
     assert fe.EVIDENCE_ALIAS[NEXT] == "yunshu"

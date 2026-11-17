@@ -27,6 +27,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
+from yunshu_engine import engagement
 from yunshu_engine.request_tracker import get_request_tracker
 from yunshu_engine.units import put_gb
 from yunshu_engine.version import yunshu_version
@@ -258,6 +259,7 @@ async def status(request: Request) -> dict:
         "last": registry.last(),
         "orphans": _orphans(),
         "gpu": _gpu_busy(),
+        "optimizations": engagement.snapshot(),  # {name: {count, last_ms}}: proof an optimization ran (yunshu_engine/engagement.py)
         "throughput": {
             "window_s": 60,
             "requests": len(window),
