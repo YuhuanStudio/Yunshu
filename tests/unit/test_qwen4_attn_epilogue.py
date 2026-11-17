@@ -110,11 +110,21 @@ def test_dispatches_drop():
     assert fused <= base - 2, (base, fused)
 
 
-@pytest.mark.parametrize("context,width", [(5, 12), (90, 12)])
-def test_long_windows_keep_the_upstream_ops(lm, context, width, monkeypatch):
+def test_long_windows_keep_the_upstream_ops():
     """Replayed prefill tails (more than MAX_ROWS rows) are not fused: same bits, no epilogue launch."""
-    want = _attend(lm, context, width, True, monkeypatch)
+    heads, dim, length = 4, 64, 12
+
+    class At:
+        num_attention_heads = heads
+
+    out = mx.random.normal((1, heads, length, dim)).astype(mx.bfloat16)
+    qp = mx.random.normal((1, length, heads * 2 * dim)).astype(mx.bfloat16)
+    _, gate = mx.split(qp.reshape(1, length, heads, -1), 2, axis=-1)
+    want = out.transpose(0, 2, 1, 3).reshape(1, length, -1) * mx.sigmoid(gate.reshape(1, length, -1))
     before = dict(epi.COUNTS)
-    got = _attend(lm, context, width, False, monkeypatch)
+    got = epi.gated(out, qp, At, "dense")
     assert mx.array_equal(want, got).item()
     assert epi.COUNTS == before
+    fused = epi.gated(out[:, :, :8], qp[:, :8], At, "dense")  # 8 rows: fused, still equal
+    assert mx.array_equal(want[:, :8], fused).item()
+    assert epi.COUNTS["dense"] == before["dense"] + 1
