@@ -228,7 +228,8 @@ def run_prefill(lm, corpus, lay, sink, step: int, log) -> None:
 
 
 def _serve_switches(spec: bool):
-    from yunshu_engine.kernels import batch_invariant, ragged_kv
+    from yunshu_engine.blocks import kv as ragged_kv
+    from yunshu_engine.kernels import batch_invariant
 
     batch_invariant.set_active(spec)
     ragged_kv.set_dense_lane(spec)
@@ -257,7 +258,7 @@ def run_decode(lm, corpus, lay, sink, mode: str, serve: bool, log) -> None:
         for _c, _lg in _prefill_rows(lm, ids[:, :start], C.PREFILL_STEP, cache):
             mx.eval(_lg[:, -1:])
         if mode in ("ragged", "ragged8"):
-            from yunshu_engine.kernels.ragged_kv import RaggedKVCache, _dense_kv_classes
+            from yunshu_engine.blocks.kv import RaggedKVCache, _dense_kv_classes
 
             fmt = "int8" if mode == "ragged8" else "bf16"
             kv = _dense_kv_classes()

@@ -215,7 +215,9 @@ def model(a, mx):
 
     import nax_prefill_dispatch as dispatch
 
-    from yunshu_engine.kernels import batch_invariant, lane_linear, ragged_kv
+    from yunshu_engine.blocks import linear as lane_linear
+    from yunshu_engine.blocks import kv as ragged_kv
+    from yunshu_engine.kernels import batch_invariant
     from yunshu_engine.mrope import clear_rope_state
     from yunshu_engine.vlm_engine import VLMEngine
 
@@ -423,7 +425,7 @@ def model(a, mx):
 
 
 def narrow(a, mx):
-    from yunshu_engine.kernels import lane_linear
+    from yunshu_engine.blocks import linear as lane_linear
     from yunshu_engine.kernels.tensorfold import lane_qmm
 
     piece = lane_linear.PIECE

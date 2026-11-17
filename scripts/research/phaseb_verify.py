@@ -82,7 +82,9 @@ def tiny():
     from mlx_vlm.models.qwen3_5.language import LanguageModel
 
     from yunshu_engine.arch.qwen35.kernels import omlx
-    from yunshu_engine.kernels import gdn_prefill, lane_linear, ragged_kv
+    from yunshu_engine.blocks import linear as lane_linear
+    from yunshu_engine.blocks import kv as ragged_kv
+    from yunshu_engine.kernels import gdn_prefill
     from yunshu_engine.kernels.batch_invariant import install, set_active
 
     omlx.apply()

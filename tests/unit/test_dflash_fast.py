@@ -116,7 +116,7 @@ def test_private_projection_bundle_does_not_keep_the_model_alive(monkeypatch):
 
     import mlx.nn as nn
 
-    from yunshu_engine.kernels import lane_linear
+    from yunshu_engine.blocks import linear as lane_linear
 
     class Quantized:
         pass

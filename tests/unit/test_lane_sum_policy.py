@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 mx = pytest.importorskip("mlx.core")
-from yunshu_engine.kernels import lane_linear as ll  # noqa: E402
+from yunshu_engine.blocks import linear as ll  # noqa: E402
 
 
 class Array:

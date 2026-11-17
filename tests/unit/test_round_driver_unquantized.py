@@ -41,12 +41,9 @@ def tiny():
     from scripts.research.phaseb_verify import tiny_config
 
     from yunshu_engine.arch.qwen35.kernels import omlx
-    from yunshu_engine.kernels import (
-        gdn_prefill,
-        lane_linear,
-        ragged_attention,
-        ragged_kv,
-    )
+    from yunshu_engine.blocks import linear as lane_linear
+    from yunshu_engine.blocks import kv as ragged_kv
+    from yunshu_engine.kernels import gdn_prefill, ragged_attention
     from yunshu_engine.kernels.batch_invariant import install, set_active
 
     if not mx.metal.is_available() or not ragged_attention.tile_ready():

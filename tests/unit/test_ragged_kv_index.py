@@ -7,7 +7,7 @@ mx = pytest.importorskip("mlx.core")
 if not mx.metal.is_available():  # pragma: no cover - CI without Apple GPU
     pytest.skip("needs an Apple GPU", allow_module_level=True)
 
-from yunshu_engine.kernels.ragged_kv import token_row_index  # noqa: E402
+from yunshu_engine.blocks.kv import token_row_index  # noqa: E402
 
 
 def test_small_buffer_keeps_int32_index():

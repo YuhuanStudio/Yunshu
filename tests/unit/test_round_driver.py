@@ -52,7 +52,7 @@ def _tiny():
 
     lm, _ = verify_tiny()
     # production serves with the dense-lane route off (a prompt tail turns it on for its own forward)
-    from yunshu_engine.kernels import ragged_kv
+    from yunshu_engine.blocks import kv as ragged_kv
 
     ragged_kv.set_dense_lane(False)
     cfg = dict(
@@ -103,7 +103,7 @@ def one_atom_prefill_segments(monkeypatch, request):
 @pytest.fixture(scope="module", autouse=True)
 def restore_probe_lane_mode():
     # the production tiny model enables a process-global dense-lane route
-    from yunshu_engine.kernels import ragged_kv
+    from yunshu_engine.blocks import kv as ragged_kv
 
     previous = ragged_kv._STATE["dense_lane"]
     yield
@@ -1038,7 +1038,7 @@ def test_short_tail_attends_through_the_dense_lane_kernel(tiny, monkeypatch):
     attention of <= 8 query rows on the ragged token-tile kernel) and restores the previous state;
     9 rows and more keep the prefill attention untouched."""
     from yunshu_engine.arch.qwen35.forward import Segment, lane_forward
-    from yunshu_engine.kernels import ragged_kv
+    from yunshu_engine.blocks import kv as ragged_kv
 
     lm, _ = tiny
     cache = lm.make_cache()

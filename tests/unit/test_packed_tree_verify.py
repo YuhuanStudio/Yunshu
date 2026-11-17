@@ -13,7 +13,7 @@ from yunshu_engine.round_driver import verify as pv  # noqa: E402
 def restore_probe_lane_mode():
     # The probe enables a process-global kernel route for the tiny model.
     # A later module must see the mode it had before this module ran.
-    from yunshu_engine.kernels import ragged_kv
+    from yunshu_engine.blocks import kv as ragged_kv
 
     previous = ragged_kv._STATE["dense_lane"]
     yield
