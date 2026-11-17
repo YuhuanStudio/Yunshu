@@ -237,3 +237,32 @@ def test_moe_head_loads_hf_per_expert_layout(tmp_path):
     assert set(got) == set(want)
     for name in want:
         assert mx.allclose(got[name], want[name]).item(), name
+
+
+def _standalone_checkpoint(tmp_path, head_keys=("mtp.fc.weight",)):
+    """The layout of Qwen3.5-9B-MLX-4bit: the model index lists no mtp.* key, the head is mtp-weights.safetensors."""
+    (tmp_path / "config.json").write_text(
+        json.dumps({"model_type": "qwen3_5", "text_config": {"mtp_num_hidden_layers": 1}})
+    )
+    (tmp_path / "model.safetensors.index.json").write_text(
+        json.dumps({"weight_map": {"language_model.layers.0.weight": "model.safetensors"}})
+    )
+    mx.save_safetensors(
+        str(tmp_path / "mtp-weights.safetensors"), {k: mx.ones((2, 2)) for k in head_keys}, metadata={"format": "mlx"}
+    )
+
+
+def test_a_standalone_mtp_weights_file_is_a_head(tmp_path):
+    """9B and 0.8B checkpoints ship the head as mtp-weights.safetensors outside the index: the engine reads it, not draft=off."""
+    from yunshu_engine.arch.qwen35.mlxvlm_mtp import _load_mtp_head_tensors, mtp_head_problem, unindexed_mtp_warning
+
+    _standalone_checkpoint(tmp_path)
+    assert is_mtp_capable(str(tmp_path)), mtp_head_problem(str(tmp_path))
+    assert unindexed_mtp_warning(str(tmp_path)) is None
+    assert set(_load_mtp_head_tensors(str(tmp_path))) == {"fc.weight"}
+    assert set(_load_mtp_head_tensors(str(tmp_path), keep_prefix=True)) == {"mtp.fc.weight"}
+
+
+def test_a_standalone_file_without_mtp_tensors_is_still_no_head(tmp_path):
+    _standalone_checkpoint(tmp_path, head_keys=("language_model.layers.0.weight",))
+    assert not is_mtp_capable(str(tmp_path))
