@@ -180,7 +180,7 @@ const settingdesc = {
   YUNSHU_VLM_DRAFT:
     "Qwen3.5 系列 VLM：推测解码草稿覆盖。可填 DFlash 草稿模型目录；`mtp` 强制使用检查点的 MTP 头；`off` 禁用草稿。未设置时，若模型目录或 Hugging Face 缓存中有匹配的 DFlash2 草稿模型则自动使用，否则使用 MTP 头。",
   YUNSHU_MTP_BLOCK_SIZE:
-    "草稿块大小（对 DFlash 而言是其按接受率调整的深度上限）。未设置时，MTP 为 6，DFlash 为草稿模型训练时的块大小。",
+    "草稿块大小（对 DFlash 而言是其按接受率调整的深度上限）。未设置时，Flash-Next（qwen4）的 MTP 为 2，其他 MTP 为 6，DFlash 为草稿模型训练时的块大小。",
   YUNSHU_SPEC_COPY_ROWS:
     "Qwen3.5 系列 round driver 上的 DFlash 草稿：提示词复制回合可使用的验证行数（复制草稿数 = 行数 - 1；低于 3 时关闭复制回合）。复制回合会在提示词和已生成文本中找出当前尾部最长的先前出现处，提出其后续内容；复制的草稿由同一次验证检查，因此输出不变（贪婪：与普通解码相同；采样：keyed-sampler 精确）。引用上下文的代理、代码编辑与多轮流量，每回合可提交数倍的 token。受普通 guide 约束或强制 token 的行不做复制。宽度受后端认证验证宽度限制（密集通道投影且兼容 tile attention 为 32，否则为 8），也受 driver 的 32 行批次上限限制。默认 32 行（2026-10-20 32K 筛选，DFlash code +14.5%，输出相同）。MTP 草稿的行在 round driver 上没有提示词复制草稿器，因此不受此值影响。",
   YUNSHU_DRAFT_BITS:

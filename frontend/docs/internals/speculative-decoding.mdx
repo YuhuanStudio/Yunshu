@@ -14,7 +14,7 @@ For the **Qwen3.5 family on the VLM runner** (model types in `VLMEngine._SPEC_MO
 3. Otherwise, the checkpoint's own **MTP head** when it has one (`YUNSHU_MTP`).
 4. Otherwise, plain decode.
 
-The block size is the drafter's trained block for DFlash and 6 for MTP unless `YUNSHU_MTP_BLOCK_SIZE` is set. Drafting runs on the **round driver**: every request is a row, and draft-and-verify rounds run for all rows together, each row drafting at the depth its acceptance allows. A row's output does not depend on which rows share its step, so verification is lossless.
+The block size is the drafter's trained block for DFlash and for MTP 2 on Flash-Next (qwen4) and 6 on other models, unless `YUNSHU_MTP_BLOCK_SIZE` is set. Drafting runs on the **round driver**: every request is a row, and draft-and-verify rounds run for all rows together, each row drafting at the depth its acceptance allows. A row's output does not depend on which rows share its step, so verification is lossless.
 
 Other drafting sources:
 
@@ -59,7 +59,7 @@ Speculation is only worth shipping if it is invisible to the user. Yunshu theref
 |---|---|---|
 | `YUNSHU_VLM_DRAFT` | unset | Drafter directory, `mtp`, or `off` |
 | `YUNSHU_MTP` | on | Use the checkpoint's MTP head |
-| `YUNSHU_MTP_BLOCK_SIZE` | unset | Draft block; unset means 6 for MTP and the trained block for DFlash |
+| `YUNSHU_MTP_BLOCK_SIZE` | unset | Draft block; unset means 2 for Flash-Next MTP, 6 for other MTP, and the trained block for DFlash |
 | `YUNSHU_SPEC_TREE` | `auto` | `off`, `tree` or `auto` draft-tree verifier |
 | `YUNSHU_SPEC_COPY_ROWS` | `32` | Verify rows for prompt-copy rounds; `0` disables |
 | `YUNSHU_DRAFT_BITS` | `8` | DFlash drafter weight bits (`8`, `4`, or `0` for shipped bf16) |
