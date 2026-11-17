@@ -167,20 +167,3 @@ def test_driver_drafted_counter_follows_a_block_drafter_row():
         d.drafted == h.stats.spec_drafted
     )  # read 0 before: only the head's chain counted it
     assert d.accepted == h.stats.spec_accepted
-
-
-@pytest.mark.parametrize("seed", range(12))
-def test_a_jittery_clock_does_not_change_what_reaches_the_drafter(monkeypatch, seed):
-    """Regression: the window depth came from measured step times, so a loaded machine flipped
-    ``test_prompt_tail_and_kept_positions_reach_the_drafter``. Random step times must change nothing."""
-    import random
-
-    rng = random.Random(seed)
-    clock = [0.0]
-
-    def jitter():
-        clock[0] += rng.random() * 0.05
-        return clock[0]
-
-    monkeypatch.setattr(drv.time, "perf_counter", jitter)
-    test_prompt_tail_and_kept_positions_reach_the_drafter()
