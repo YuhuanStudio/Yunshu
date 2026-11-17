@@ -89,16 +89,21 @@ run() {
   printf 'id=%s\nstate=running\nlock=%s\npid=%s\nstarted=%s\nwt=%s\ncmd=%s\n' $job $lock "\$\$" "\$(date +%s)" $wtq $cmdq > "\$M3RUN_REC"
   trap 'rm -f -- "\$M3RUN_REC"' EXIT
   echo "m3run: running (job $job)" >&2
-  wt=.m3-wt/$(q1 "$name")
-  if [ -d "\$wt" ]; then git -C "\$wt" checkout -q --detach -f $sha; git -C "\$wt" clean -qfdx
-  else git worktree add -q --detach "\$wt" $sha; fi
+  # One worktree and one TMPDIR per job, removed when the job ends (the helper is the user's laptop: 11-17 its
+  # disk filled with 123 kept worktrees, the pushed refs and per-run temp files).
+  wt=.m3-wt/$(q1 "$name")-$job
+  jtmp=\$PWD/.m3-home/tmp/$job
+  top=\$PWD
+  trap 'cd "\$top"; git worktree remove --force "\$wt" >/dev/null 2>&1 || rm -rf -- "\$wt"; git worktree prune; rm -rf -- "\$jtmp"; git update-ref -d refs/m5/$(q1 "$name") 2>/dev/null; rm -f -- "\$M3RUN_REC"' EXIT
+  mkdir -p "\$jtmp"
+  git worktree add -q --detach "\$wt" $sha
   if [ ! -e .venv/.m5-lock-sha ] || [ "\$(cat .venv/.m5-lock-sha)" != "\$(git rev-parse $sha:uv.lock)" ]; then
     HOME=\$PWD/.m3-home UV_CACHE_DIR=\$PWD/.uv-cache UV_PROJECT_ENVIRONMENT=\$PWD/.venv \\
       ~/.local/bin/uv sync -q --frozen --all-extras --dev --project "\$wt"
     git rev-parse $sha:uv.lock > .venv/.m5-lock-sha
   fi
   cd "\$wt"
-  export HOME=$(q1 "$REPO")/.m3-home UV_CACHE_DIR=$(q1 "$REPO")/.uv-cache TMPDIR=$(q1 "$REPO")/.m3-home/tmp M3_MODELS=$(q1 "$REPO")/.m3-home/models
+  export HOME=$(q1 "$REPO")/.m3-home UV_CACHE_DIR=$(q1 "$REPO")/.uv-cache TMPDIR=\$jtmp M3_MODELS=$(q1 "$REPO")/.m3-home/models
   export GPUQ_DEVICE=m3 PYTHONUNBUFFERED=1
   export PATH=$(q1 "$REPO")/.venv/bin:\$PATH PYTHONPATH=\$PWD/python
   $(q "$@")
