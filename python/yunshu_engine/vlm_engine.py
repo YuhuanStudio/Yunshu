@@ -1211,6 +1211,15 @@ class VLMEngine:
         if arenas:
             from . import expert_stream
 
+            st = expert_stream.stats(arenas)
+            logger.info(
+                "expert streaming: session hit rate %s (%d hits, %d misses), %.1f GiB read, %d slots",
+                None if st["hit_rate"] is None else round(st["hit_rate"], 4),
+                st["hits"],
+                st["misses"],
+                st["bytes_read"] / (1 << 30),
+                sum(a.slots for a in arenas),
+            )
             try:
                 saved = expert_stream.save_profile(arenas, self._model_path)
                 if saved is not None:
