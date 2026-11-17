@@ -641,23 +641,42 @@ class Pauser:
 # ---------------------------------------------------------------- queue
 
 
-AGE_S = float(os.environ.get("GPUQ_AGE_S", 2 * 3600))
-# A pending job at priority >= 0 that has waited STARVE_S rises one step, so a p1 stream
-# (round-robin, short-first, line holding) cannot park a p1 or p0 job for hours (2026-10-21: a p1
-# profile job waited 93 min, a p0 gate 50 min). Env: GPUQ_STARVE_S.
-STARVE_S = float(os.environ.get("GPUQ_STARVE_S", 30 * 60))
+# Aging step. A waiting job at priority >= 0 gains +1 per AGE_S waited, up to the highest priority
+# currently waiting (_waiting_top), so a p1 behind a p3 stream reaches p3 after 2 * AGE_S = 60 min and
+# then wins on submit time. A stream of p3 jobs (round-robin, short-first, line holding) cannot park
+# p1/p2 work for hours (2026-11-17: p1/p2 merge gates and A/A runs waited 2.5-3.7 h). Env: GPUQ_AGE_S.
+AGE_S = float(os.environ.get("GPUQ_AGE_S", 30 * 60))
 
 
-def _eff_priority(job: dict, now: float | None = None) -> int:
-    """Priority with one step of aging: a job below 0 that has waited AGE_S rises by
-    one (never above 0), so p-1 work is not starved forever by a stream of p0 jobs
-    while deep backlog (p-3) stays behind interactive work."""
+def _waiting_top(pending: list[dict]) -> int:
+    """Highest priority among the waiting jobs: the level aging climbs to (ties, then FIFO)."""
+    return max((j.get("priority", 0) for j in pending), default=0)
+
+
+def _is_aged(job: dict, now: float) -> bool:
+    """A pending interactive job that has waited at least one AGE_S step."""
+    return (
+        job.get("state") == "pending"
+        and job.get("priority", 0) >= 0
+        and now - job.get("submitted", now) >= AGE_S
+    )
+
+
+def _eff_priority(
+    job: dict, now: float | None = None, ceiling: int | None = None
+) -> int:
+    """Effective priority. A pending job at priority >= 0 ages one step per AGE_S waited, up to
+    `ceiling` (the queue passes _waiting_top) and never above its lead cap (priority_caps.json).
+    Backlog (priority < 0) keeps its one-step lift to 0 after AGE_S, so p-1 work is not starved
+    forever by a stream of p0 jobs while deep backlog (p-3) stays behind interactive work."""
     p = job.get("priority", 0)
     if p >= 0 and job.get("state") == "pending":
         t = now or time.time()
-        if t - job.get("submitted", t) >= STARVE_S:
-            p += 1
-        return min(p, job.get("priority_cap", p))
+        steps = int(max(0.0, t - job.get("submitted", t)) // AGE_S)
+        limit = job.get("priority_cap", math.inf)
+        if ceiling is not None:
+            limit = min(limit, max(p, ceiling))
+        return int(min(p + steps, limit))
     if p >= 0 or job.get("state") not in ("pending", "running"):
         return p
     waited = (now or time.time()) - job.get("submitted", now or time.time())
@@ -858,8 +877,9 @@ def _pick(jobs: list[dict], eligible=None, interleave=False) -> dict | None:
     pending = _hold_filter(jobs, pending, now)
     if not pending:
         return None
-    top = max(_eff_priority(j, now) for j in pending)
-    pending = [j for j in pending if _eff_priority(j, now) == top]
+    wt = _waiting_top(pending)
+    top = max(_eff_priority(j, now, wt) for j in pending)
+    pending = [j for j in pending if _eff_priority(j, now, wt) == top]
     # Turns are per device: an owner's M3 correctness jobs must not push its M5 jobs
     # back (2026-10-06: main's M3 sweeps starved main's yv long run for an hour).
     last: dict[tuple[str, str], float] = {}
@@ -870,12 +890,16 @@ def _pick(jobs: list[dict], eligible=None, interleave=False) -> dict | None:
     # Short correctness checks (tiny / smoke / dry-run labels) go first within a
     # priority: they take a minute and unblock a worker's next step, while a
     # 27B timing job behind them barely moves.
+    # A job that has waited AGE_S wins a tie by submit time (FIFO), ahead of owner rotation: aging
+    # exists so an old p1 beats a fresh p1 stream of another owner.
     winner = min(
         pending,
         key=lambda j: (
             not j.get(
                 "gate"
             ),  # --gate: a verdict job never waits behind a same-priority backlog
+            not _is_aged(j, now),
+            j["submitted"] if _is_aged(j, now) else 0.0,
             not _is_short(j),
             last.get((_owner(j), _lane(j)), 0.0),
             j["submitted"],
@@ -930,7 +954,8 @@ def _hold_filter(jobs: list[dict], pending: list[dict], now: float) -> list[dict
         for j in pending
         if j.get("device", "m5") == "m5" and _long(j) and not j.get("gate")
     ]
-    mine = [_eff_priority(j, now) for j in longs if _owner(j) == owner]
+    wt = _waiting_top(pending)
+    mine = [_eff_priority(j, now, wt) for j in longs if _owner(j) == owner]
     if mine:
         ceiling = max(mine)
     elif idle < HOLD_GAP_S:
@@ -940,7 +965,9 @@ def _hold_filter(jobs: list[dict], pending: list[dict], now: float) -> list[dict
     return [
         j
         for j in pending
-        if not (j in longs and _owner(j) != owner and _eff_priority(j, now) <= ceiling)
+        if not (
+            j in longs and _owner(j) != owner and _eff_priority(j, now, wt) <= ceiling
+        )
     ]
 
 

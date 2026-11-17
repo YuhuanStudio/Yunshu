@@ -689,6 +689,7 @@ def test_gpuq_picker_reorders_a_mixed_lane_batch_so_the_guard_must_fail(monkeypa
             "env": {"GPUQ_OWNER": "fullcmp"},
         },
     ]
+    monkeypatch.setattr(gq.time, "time", lambda: 2.0)  # submit times are seconds, not hours of aging
     assert gq._pick(jobs)["id"] == "b"  # the short-lane job jumps the queue
 
 
