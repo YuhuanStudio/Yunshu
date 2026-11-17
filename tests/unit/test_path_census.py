@@ -74,12 +74,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-4",
         "DecodeBatch slot attention with its own int8 and bf16 branches",
     ),
-    "yunshu_engine/blocks/kv.py::RaggedKVCache.attend": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "ragged-cache attention, same contract as slot attention",
-    ),
     "yunshu_engine/blocks/kv.py::_attention": (
         "1 attention",
         "b",
@@ -157,12 +151,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "b",
         "PU-4",
         "int8 fused tree attention, same math as tree_verify",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_verify_sdpa_split.py::install_chain_attention": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "verify chain SDPA split patch, parallel to the packed verify attention",
     ),
     "yunshu_engine/kernels/sdpa_chunk.py::install": (
         "1 attention",
@@ -332,12 +320,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "b",
         "PU-2",
         "verify-cache replay patch, oMLX copy",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_gdn_verify_fused.py::replay_state": (
-        "2 gdn",
-        "b",
-        "PU-2",
-        "verify replay state, omlx_q4 copy",
     ),
     "yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_gdn_verify_fused.py::apply_arrays_cache_replay_patch": (
         "2 gdn",
@@ -811,10 +793,10 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 124
+BUDGET = 121
 BUDGET_BY_MECHANISM: dict[str, int] = {
-    "1 attention": 26,
-    "2 gdn": 22,
+    "1 attention": 24,
+    "2 gdn": 21,
     "3 moe": 8,
     "4 linear": 17,
     "5 kv": 6,

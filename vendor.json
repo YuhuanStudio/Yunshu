@@ -397,7 +397,7 @@
       "commit": "125ca6819ed78212cacdf70fbbbfb25c25dd5f3f",
       "license": "Apache-2.0",
       "local_changes": [
-        "none (verbatim); used only by kernels/qwen4_gdn.py for the Qwen4 fused GDN verify plan and deferred rollback"
+        "replay_state is imported from the oMLX copy (arch/qwen35/kernels/omlx/qwen35_gdn_verify_fused.py): the function was line-identical and a digest of 62 random cases (27B and small shapes, widths 2-16, every kept prefix) is bit-equal; the rest of the file is verbatim; used only by kernels/qwen4_gdn.py for the Qwen4 fused GDN verify plan and deferred rollback"
       ],
       "kind": "vendored"
     },
