@@ -1,6 +1,7 @@
 """Agentic benchmark: task fixtures are valid and the summary statistics are right."""
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -47,10 +48,14 @@ def test_summarize(tmp_path, capsys):
     assert "| e | opencode | 1 | 1 |" in out and "60.0%" in out
 
 
-@pytest.mark.skipif(not Path(tasklib.PYTHON).exists(), reason="agentic pyenv missing")
+# os.path, not Path.exists(): an unreadable volume (SMB EINVAL) counts as absent instead of a collection error
+_AGENTIC_PYTHON_OK = os.path.exists(tasklib.PYTHON)
+
+
+@pytest.mark.skipif(not _AGENTIC_PYTHON_OK, reason=f"agentic pyenv missing: {tasklib.PYTHON}")
 @pytest.mark.parametrize(
     "t",
-    tasklib.custom_tasks() if Path(tasklib.PYTHON).exists() else [],
+    tasklib.custom_tasks() if _AGENTIC_PYTHON_OK else [],
     ids=lambda t: t.id,
 )
 def test_custom_tasks_reference_passes(tmp_path, t):
