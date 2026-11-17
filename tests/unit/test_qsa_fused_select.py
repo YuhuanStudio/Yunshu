@@ -113,9 +113,9 @@ def test_vendor_json_pins_the_upstream_sources():
     entries = {
         e["path"]: e
         for e in json.loads((repo / "vendor.json").read_text())["patches"]
-        if e["path"].endswith(("qsa_fused_select.py", "qsa_decode_strided.py"))
+        if e["path"].endswith(("qsa_fused_select.py", "qsa_decode_strided.py", "qwen4_attn_prologue.py"))
     }
-    assert len(entries) == 2
+    assert len(entries) == 3
     for e in entries.values():
         digest, _ = mod.symbol_fingerprint(e["module"], e["symbol"])
         assert digest == e["source_sha256"], f"upstream {e['symbol']} changed: review the patch"
