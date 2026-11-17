@@ -356,7 +356,7 @@ def test_expert_reads_do_not_fill_the_page_cache(tmp_path):
     files.close()
     # the check can fail: the same reads without the widening (the old behaviour) do fill the cache
     _uncached_copy(path)
-    old = es.ExpertFiles(tmp_path, nocache=True)
+    old = es.ExpertFiles(tmp_path, nocache=True, split=0)  # one 2 MiB read per slice: the unaligned read the old code made
     old.align = 1
     old.read(0, list(range(E)))
     assert _cached_bytes(path) > size // 4
@@ -740,3 +740,62 @@ def test_plan_resident_reserves_the_outside_term_only_when_it_streams():
     assert ma.plan_resident(glm, outside_bytes=outside, **small).share == 0.0
     # the share drop equals the reserve spread over the experts (within the one-percent rounding of the plan)
     assert abs((plain.share - plan.share) * 87.7 - outside / gib) < 0.01 * 87.7 + 0.5
+
+
+def _split_fixture(tmp_path):
+    mx.random.seed(9)
+    sw = SwitchGLU(2048, 2048, E)
+    nn.quantize(sw, group_size=64, bits=4)
+    mx.eval(sw.parameters())
+    flat = {
+        f"model.layers.0.mlp.switch_mlp.{p}.{k}": getattr(getattr(sw, p), k)
+        for p in ("gate_proj", "up_proj", "down_proj")
+        for k in ("weight", "scales", "biases")
+    }
+    mx.save_safetensors(str(tmp_path / "model.safetensors"), flat, metadata={"pad": "x" * 41})
+
+
+def test_split_reads_return_the_same_bytes_as_one_read(tmp_path):
+    _split_fixture(tmp_path)
+    whole = es.ExpertFiles(tmp_path, split=0)
+    cut = es.ExpertFiles(tmp_path, split=256 * 1024)
+    for packed in (False,):
+        a = whole.read(0, [1, 7, 14], packed=packed)
+        b = cut.read(0, [1, 7, 14], packed=packed)
+        assert all(np.array_equal(a[k], b[k]) for k in a)
+    pieces = es._pieces(3000, memoryview(bytearray(1_000_000)), 262144)
+    assert sum(len(v) for _, v in pieces) == 1_000_000 and pieces[0][0] == 3000
+    assert all(off % 262144 == 0 for off, _ in pieces[1:])  # every piece but the first starts on the grid
+    whole.close()
+    cut.close()
+
+
+def test_one_missing_expert_is_read_with_many_reads_in_flight(tmp_path, monkeypatch):
+    """The queue depth of a miss: a decode layer misses 1-2 experts, so one read per expert left the drive at queue depth 1-2
+    (about 1 GB/s on a drive that does 3-6). Cutting the read lets one expert's pieces be in flight together."""
+    import threading
+    import time
+
+    _split_fixture(tmp_path)
+    files = es.ExpertFiles(tmp_path, split=256 * 1024, threads=16)
+    live, peak, lock = [0], [0], threading.Lock()
+    real = es.os.preadv
+
+    def slow(fd, bufs, off):
+        with lock:
+            live[0] += 1
+            peak[0] = max(peak[0], live[0])
+        time.sleep(0.03)
+        with lock:
+            live[0] -= 1
+        return real(fd, bufs, off)
+
+    monkeypatch.setattr(es.os, "preadv", slow)
+    files.read(0, [5], packed=False)  # one missing expert
+    assert peak[0] >= 8, peak[0]
+    files.close()
+    single = es.ExpertFiles(tmp_path, split=0, threads=16)
+    live[0] = peak[0] = 0
+    single.read(0, [5], packed=False)
+    assert peak[0] <= 9  # one read per tensor slice: at most the nine tensors, never the pieces
+    single.close()

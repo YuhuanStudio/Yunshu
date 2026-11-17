@@ -46,6 +46,7 @@ _DTYPES = {
 }
 PACK_DIR = "estream-pack"
 MIN_RESIDENT = 0.10  # smallest resident share the automatic choice picks
+READ_SPLIT = 1 << 20  # one expert read is cut at multiples of this and the pieces are read at once (a miss then has queue depth N)
 
 
 def pack_dir(model_dir: str | Path, create: bool = False) -> Path | None:
@@ -87,9 +88,10 @@ class Slice:
 class ExpertFiles:
     """Layout of the routed-expert tensors of a checkpoint, from its safetensors headers (no tensor data read)."""
 
-    def __init__(self, model_dir: str | Path, nocache: bool = True, threads: int = 32) -> None:
+    def __init__(self, model_dir: str | Path, nocache: bool = True, threads: int = 32, split: int = READ_SPLIT) -> None:
         self.dir = Path(model_dir)
         self.nocache = nocache
+        self.split = split
         self.align = NOCACHE_ALIGN if nocache else 1
         self.layers: dict[int, dict[tuple[str, str], Slice]] = {}
         self.num_experts: dict[int, int] = {}
@@ -174,7 +176,9 @@ class ExpertFiles:
             buf = np.empty((len(experts), rec), dtype=np.uint8)
             fd = self._fd(path)
             futs = [
-                self._pool.submit(_read_chunk, [(fd, e * rec, memoryview(buf[i]))], self.align) for i, e in enumerate(experts)
+                self._pool.submit(_read_chunk, [(fd, off, view)], self.align)
+                for i, e in enumerate(experts)
+                for off, view in _pieces(e * rec, memoryview(buf[i]), self.split)
             ]
             for fut in futs:
                 fut.result()
@@ -186,7 +190,7 @@ class ExpertFiles:
             out[key] = buf
             fd = self._fd(sl.path)
             for i, e in enumerate(experts):
-                jobs.append((fd, sl.offset + e * sl.nbytes, memoryview(buf[i])))
+                jobs.extend((fd, off, view) for off, view in _pieces(sl.offset + e * sl.nbytes, memoryview(buf[i]), self.split))
         step = max(1, len(jobs) // (self._pool._max_workers * 2) or 1)
         chunks = [jobs[i : i + step] for i in range(0, len(jobs), step)]
         for fut in [self._pool.submit(_read_chunk, c, self.align) for c in chunks]:
@@ -202,6 +206,21 @@ class ExpertFiles:
 
 NOCACHE_ALIGN = 4096  # F_NOCACHE only bypasses the page cache for reads whose offset is a multiple of this (measured)
 _scratch = threading.local()
+
+
+def _pieces(offset: int, view: memoryview, split: int) -> list[tuple[int, memoryview]]:
+    """``view`` (the bytes at ``offset``) cut at the absolute multiples of ``split``: reads of a middle piece start and end on
+    the split grid (page-aligned, so uncached and copy-free) and the pieces of one expert are in flight together."""
+    n = len(view)
+    if split <= 0 or n <= split:
+        return [(offset, view)]
+    out, pos = [], 0
+    while pos < n:
+        cur = offset + pos
+        take = min(n - pos, (cur // split + 1) * split - cur)
+        out.append((cur, view[pos : pos + take]))
+        pos += take
+    return out
 
 
 def _read_chunk(chunk: list, align: int = 1) -> None:
