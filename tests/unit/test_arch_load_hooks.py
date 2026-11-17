@@ -20,7 +20,9 @@ def test_qwen4_config_gets_its_hooks_top_level_or_text_config():
 def test_other_families_get_the_noop_defaults():
     for cfg in ({}, None, {"model_type": "qwen3_5"}, {"model_type": "gemma4"}):
         h = registry.load_hooks(cfg)
-        assert type(h) is LoadHooks
+        # Qwen3.5 adds only the split-prefill declaration; every other hook is the no-op default
+        assert type(h) is LoadHooks or cfg == {"model_type": "qwen3_5"}
+        assert isinstance(h, LoadHooks)
         assert not h.own_forward and h.kv_format is None
         w = {"a": 1}
         assert h.collect_weights(w, True) is w
