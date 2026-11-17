@@ -799,3 +799,48 @@ def test_layer_major_holds_at_most_two_expert_stacks(tmp_path):
         es.release(arenas)
     assert grown[12] <= 3 * stack_bytes, f"{grown[12] / stack_bytes:.1f} stacks live at the peak"
     assert grown[12] <= grown[4] + stack_bytes, f"peak grows with the layer count: {grown[4]} -> {grown[12]} bytes"
+
+
+def _footprint_mib():
+    """The process's physical footprint (what macOS charges it, incl. freed-but-not-returned heap), in MiB."""
+    import os
+    import re
+    import subprocess
+
+    out = subprocess.run(["footprint", "-p", str(os.getpid())], capture_output=True, text=True, timeout=60).stdout
+    m = re.search(r"Footprint:\s+([\d.]+)\s*(KB|MB|GB)", out)
+    assert m, out[:200]
+    return float(m.group(1)) * {"KB": 1 / 1024, "MB": 1.0, "GB": 1024.0}[m.group(2)]
+
+
+def test_expert_reads_do_not_grow_the_process_footprint(tmp_path, capsys):
+    """Reading missing experts layer after layer (the streamed prefill) must reuse its host buffers: after many reads the
+    process footprint stays within a bounded multiple of one read, not growing with the number of reads."""
+    mx.random.seed(3)
+    experts = 64
+    sw = SwitchGLU(2048, 2048, experts)
+    nn.quantize(sw, group_size=64, bits=4)
+    mx.eval(sw.parameters())
+    flat = {
+        f"model.layers.0.mlp.switch_mlp.{p}.{k}": getattr(getattr(sw, p), k)
+        for p in ("gate_proj", "up_proj", "down_proj")
+        for k in ("weight", "scales", "biases")
+    }
+    mx.save_safetensors(str(tmp_path / "model.safetensors"), flat)
+    files = es.ExpertFiles(tmp_path)
+    one_read = sum(files.layers[0][k].nbytes for k in files.layers[0]) * 48 / 2**20  # MiB for 48 experts
+    picks = list(range(48))
+    files.read(0, picks)
+    base = _footprint_mib()
+    grown = []
+    for i in range(30):
+        data = files.read(0, picks)
+        arrays = {k: mx.array(v) for k, v in data.items()}
+        mx.eval(list(arrays.values()))
+        del data, arrays
+        if i % 10 == 9:
+            grown.append(_footprint_mib() - base)
+    with capsys.disabled():
+        print(f"\nREADFP one_read={one_read:.0f} MiB footprint growth after 10/20/30 reads: {[round(g) for g in grown]} MiB")
+    assert grown[-1] <= 2.5 * one_read, f"footprint grew {grown[-1]:.0f} MiB after 30 reads of {one_read:.0f} MiB"
+    files.close()
