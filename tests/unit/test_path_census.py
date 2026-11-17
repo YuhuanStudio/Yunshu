@@ -473,12 +473,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-2",
         "omlx_q4 one-row QMV",
     ),
-    "yunshu_engine/kernels/verify_select.py::install": (
-        "4 linear",
-        "c",
-        "PU-1",
-        "exact-kernel verify select (test-only); MTP row-exact path deleted",
-    ),
     # 5 kv
     "yunshu_engine/round_driver/dense.py::DenseBatch": (
         "5 kv",
@@ -769,12 +763,12 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 117
+BUDGET = 116
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 26,
     "2 gdn": 19,
     "3 moe": 8,
-    "4 linear": 17,
+    "4 linear": 16,
     "5 kv": 6,
     "6 prefill": 14,
     "7 speculative": 17,
@@ -852,7 +846,6 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/tensorfold/lane_qmm.py": "4 linear",
     "yunshu_engine/kernels/tensorfold/lane_widen.py": "4 linear",
     "yunshu_engine/kernels/tensorfold/lane_widen_m5.py": "4 linear",
-    "yunshu_engine/kernels/verify_select.py": "4 linear",
     "yunshu_engine/kernels/window_rows.py": "4 linear",
     "yunshu_engine/kernels/window_ssm.py": "2 gdn",
 }
