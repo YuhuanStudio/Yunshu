@@ -921,3 +921,24 @@ def test_plan_resident_reserves_the_outside_term_only_when_it_streams():
     assert ma.plan_resident(glm, outside_bytes=outside, **small).share == 0.0
     # the share drop equals the reserve spread over the experts (within the one-percent rounding of the plan)
     assert abs((plain.share - plan.share) * 87.7 - outside / gib) < 0.01 * 87.7 + 0.5
+
+
+def test_the_load_time_plan_runs_for_a_streaming_sized_model(tmp_path, monkeypatch):
+    """The automatic resident share is computed at load by VLMEngine._resolve_estream_resident (plan_resident with the
+    outside-Metal term): a NameError there (experts_bytes, main 610567bc9) made every streamed model fail to load."""
+    from types import SimpleNamespace
+
+    from yunshu_engine import vlm_engine
+
+    _build(tmp_path)
+    monkeypatch.setenv("YUNSHU_ESTREAM_RESIDENT", "-1")
+    monkeypatch.setenv("YUNSHU_MEMORY_ADMISSION", "1")
+    monkeypatch.setenv("YUNSHU_MEMORY_RESERVE_GB", "0")
+    monkeypatch.setattr(mx, "device_info", lambda: {"max_recommended_working_set_size": 1 << 20})
+    fake = SimpleNamespace(
+        _config={"text_config": GLM_LIKE["text_config"]},
+        _memory_total_bytes=lambda: 64 << 20,
+        is_spec_model_type=lambda model_type: False,
+    )
+    share = vlm_engine.VLMEngine._resolve_estream_resident(fake, tmp_path)
+    assert 0.1 <= share <= 0.95  # the weights do not fit the tiny working set: it streams, with the outside term in the plan
