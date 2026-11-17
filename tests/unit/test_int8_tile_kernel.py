@@ -9,6 +9,18 @@ pytestmark = pytest.mark.m5_gpu
 mx = pytest.importorskip("mlx.core")
 
 
+@pytest.fixture(autouse=True)
+def _int8_tree_verify_provider():
+    """The shared int8 kernel reads its tree_verify provider; the engine registers it in Qwen35Hooks.install_kernels."""
+    from yunshu_engine.arch.qwen35 import tree_verify
+    from yunshu_engine.kernels import int8_tile
+
+    previous = int8_tile._TREE_VERIFY
+    int8_tile.register_tree_verify(tree_verify)
+    yield
+    int8_tile.register_tree_verify(previous)
+
+
 def _int8_cache(hkv, cap, seed):
     from yunshu_engine.kernels.ragged_attention import quantize_kv_pair
 

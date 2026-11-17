@@ -118,6 +118,8 @@ def test_tree_attention_int8_bits_do_not_depend_on_the_cache_capacity(
         pytest.skip("needs the int8 tile kernel")
     from yunshu_engine.kernels import int8_tile
 
+    monkeypatch.setattr(int8_tile, "_TREE_VERIFY", tv)  # the engine registers this in Qwen35Hooks.install_kernels
+
     monkeypatch.setattr(tv, "TILE_PARTIALS_Q8", int8_tile.tile_partials_q8)
     monkeypatch.setattr(
         tv, "TREE_ATTENTION_FUSED_Q8", int8_tile.tree_attention_fused_q8
