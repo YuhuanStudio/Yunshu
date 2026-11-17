@@ -9,7 +9,7 @@ nn = pytest.importorskip("mlx.nn")
 
 
 def test_lane_probe_rejects_wrong_row_invariant_arithmetic(monkeypatch):
-    from yunshu_engine.kernels import lane_linear
+    from yunshu_engine.blocks import linear as lane_linear
     from yunshu_engine.kernels.tensorfold import lane_qmm
 
     monkeypatch.setattr(mx, "device_info", lambda: {"architecture": "applegpu_g19s"})

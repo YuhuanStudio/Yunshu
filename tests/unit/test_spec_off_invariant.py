@@ -21,7 +21,7 @@ def _build(monkeypatch, model_type, lanes=True):
     monkeypatch.setattr(
         VLMEngine, "_round_driver_wanted", lambda *_: model_type == "qwen3_5"
     )
-    from yunshu_engine.kernels import lane_linear
+    from yunshu_engine.blocks import linear as lane_linear
 
     monkeypatch.setattr(
         lane_linear, "convert", lambda lm: {"converted": 0, "skipped": []}

@@ -52,7 +52,8 @@ def main() -> None:
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
     from yunshu_engine.arch.qwen35.kernels import omlx
-    from yunshu_engine.kernels import lane_linear, ragged_kv
+    from yunshu_engine.blocks import linear as lane_linear
+    from yunshu_engine.blocks import kv as ragged_kv
     from yunshu_engine.kernels.batch_invariant import install as install_invariant
     from yunshu_engine.kernels.batch_invariant import set_active
     from yunshu_engine.kernels.tensorfold import lane_qmm

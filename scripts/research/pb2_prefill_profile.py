@@ -36,7 +36,8 @@ def main():
     import mlx.core as mx
     from mlx_vlm import load as vlm_load
 
-    from yunshu_engine.kernels import gdn_prefill, lane_linear
+    from yunshu_engine.blocks import linear as lane_linear
+    from yunshu_engine.kernels import gdn_prefill
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     ap = argparse.ArgumentParser()

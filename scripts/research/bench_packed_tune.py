@@ -23,7 +23,7 @@ import mlx.nn as nn
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
 from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_packed_linear as pl  # noqa: E402
-from yunshu_engine.kernels import lane_linear  # noqa: E402
+from yunshu_engine.blocks import linear as lane_linear  # noqa: E402
 
 SHAPES = {  # name: (K, N)
     "gate_up(34816)": (5120, 34816),

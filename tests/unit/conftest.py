@@ -281,10 +281,10 @@ def _restore_dense_lane_route():
     production model turns it on (test_round_driver_int8_dflash imports the DFlash fixtures but not their module-level
     restore) left it on, and every later bf16 prefill of a one-row KVCache went through the ragged kernel by span, so
     test_apc_manager_e2e's cold != warm tokens depended on which files shared its xdist worker."""
-    mod = _sys.modules.get("yunshu_engine.kernels.ragged_kv")
+    mod = _sys.modules.get("yunshu_engine.blocks.kv")
     previous = mod._STATE["dense_lane"] if mod is not None else False
     yield
-    mod = _sys.modules.get("yunshu_engine.kernels.ragged_kv")
+    mod = _sys.modules.get("yunshu_engine.blocks.kv")
     if mod is not None and mod._STATE["dense_lane"] != previous:
         mod.set_dense_lane(previous)
 

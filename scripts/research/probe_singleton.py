@@ -43,7 +43,7 @@ def main():
     import mlx.nn as nn
     from mlx_vlm.models.quantized_verifier import singleton_quantized_linear
 
-    from yunshu_engine.kernels import lane_linear
+    from yunshu_engine.blocks import linear as lane_linear
     from yunshu_engine.kernels.tensorfold import lane_qmm
 
     lane_qmm.ready()

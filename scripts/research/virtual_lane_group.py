@@ -8,7 +8,7 @@ per-projection split-K, row block, fma and slice-add order remain fixed.
 
 import mlx.core as mx
 
-from yunshu_engine.kernels.lane_linear import LaneLinear
+from yunshu_engine.blocks.linear import LaneLinear
 from yunshu_engine.kernels.tensorfold import lane_qmm as q
 
 _KERNEL = None

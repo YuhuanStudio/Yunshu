@@ -215,7 +215,7 @@ def install(*, plain: bool = False) -> None:
         from mlx_vlm.models.qwen4_exp import language as l4
         from mlx_vlm.models.qwen4_exp import ple_storage
 
-        from yunshu_engine.kernels.lane_linear import LaneLinear
+        from yunshu_engine.blocks.linear import LaneLinear
 
         for cls in (nn.QuantizedLinear, nn.Linear, LaneLinear):
             cls.__call__ = wrap(cls.__call__, gemm_key, gemm_meta)

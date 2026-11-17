@@ -29,7 +29,8 @@ def _count(kind: str) -> int:
 
 
 def test_lane_linear_nax_prefill_shape_is_counted(monkeypatch):
-    from yunshu_engine.kernels import gdn_prefill, lane_linear, nax_prefill
+    from yunshu_engine.blocks import linear as lane_linear
+    from yunshu_engine.kernels import gdn_prefill, nax_prefill
 
     monkeypatch.setattr(gdn_prefill, "split_enabled", lambda: False)
     monkeypatch.setattr(nax_prefill, "_enabled", True)
@@ -235,7 +236,7 @@ def test_batch_invariant_sg8_miss_is_counted(monkeypatch):
 
 
 def test_ragged_kv_lane_window_miss_is_counted(monkeypatch):
-    from yunshu_engine.kernels import ragged_kv
+    from yunshu_engine.blocks import kv as ragged_kv
 
     monkeypatch.setitem(ragged_kv._STATE, "dense_lane", True)
     monkeypatch.setattr(ragged_kv, "_lane_length", lambda cache: 8)

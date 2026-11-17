@@ -131,7 +131,7 @@ def test_long_narrow_dispatch_does_not_widen_general_row_limit(monkeypatch):
 def test_lane_prefill_native_route_skips_stock_layout(monkeypatch):
     import mlx.core as mx
 
-    from yunshu_engine.kernels import lane_linear
+    from yunshu_engine.blocks import linear as lane_linear
 
     layer = lane_linear.LaneLinear(
         mx.zeros((256, 8), dtype=mx.uint32),
@@ -158,7 +158,7 @@ def test_lane_prefill_native_route_skips_stock_layout(monkeypatch):
 
 
 def test_lane_arithmetic_id_includes_native_source_only_when_stock_enabled(monkeypatch):
-    from yunshu_engine.kernels import lane_linear
+    from yunshu_engine.blocks import linear as lane_linear
 
     monkeypatch.setattr(nax_prefill, "_enabled", True)
     monkeypatch.setattr(nax_prefill, "arithmetic_id", lambda: "native-source-A")
@@ -196,7 +196,7 @@ def test_unmeasured_generation_cannot_enable(monkeypatch, architecture):
 def test_short_tail_native_route_skips_untile(monkeypatch, rows, entry):
     import mlx.core as mx
 
-    from yunshu_engine.kernels import lane_linear
+    from yunshu_engine.blocks import linear as lane_linear
 
     layer = lane_linear.LaneLinear(
         mx.zeros((256, 8), dtype=mx.uint32),
@@ -268,7 +268,8 @@ def test_split_prefill_pads_only_rows_and_crops(monkeypatch, rows):
 def test_split_nax_dispatch_does_not_change_decode(monkeypatch):
     import mlx.core as mx
 
-    from yunshu_engine.kernels import gdn_prefill, lane_linear
+    from yunshu_engine.blocks import linear as lane_linear
+    from yunshu_engine.kernels import gdn_prefill
 
     layer = lane_linear.LaneLinear(
         mx.zeros((256, 8), dtype=mx.uint32),
@@ -307,7 +308,8 @@ def test_split_nax_dispatch_does_not_change_decode(monkeypatch):
 def test_split_prefill_preserves_narrow_gate_launch_and_sum_reuse(monkeypatch, rows):
     import mlx.core as mx
 
-    from yunshu_engine.kernels import gdn_prefill, lane_linear
+    from yunshu_engine.blocks import linear as lane_linear
+    from yunshu_engine.kernels import gdn_prefill
 
     layer = lane_linear.LaneLinear(
         mx.zeros((48, 8), dtype=mx.uint32),

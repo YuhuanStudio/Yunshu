@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_dense_lane_route_is_off_for_a_new_module():
-    ragged_kv = sys.modules.get("yunshu_engine.kernels.ragged_kv")
+    ragged_kv = sys.modules.get("yunshu_engine.blocks.kv")
     assert ragged_kv is None or ragged_kv._STATE["dense_lane"] is False
 
 

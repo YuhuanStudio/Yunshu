@@ -232,7 +232,7 @@ def run_dense(a, mx, tracer):
     from mlx_vlm import load
 
     from yunshu_engine.arch.qwen35.kernels import omlx
-    from yunshu_engine.kernels import ragged_kv
+    from yunshu_engine.blocks import kv as ragged_kv
     from yunshu_engine.kernels.batch_invariant import install as install_invariant
     from yunshu_engine.kernels.batch_invariant import set_active
 

@@ -7,10 +7,7 @@ import sys
 import pytest
 
 MOVED = (
-    # (old name, new name)
-    ("yunshu_engine.kernels.ragged_kv", "yunshu_engine.blocks.kv"),  # M3a
-    ("yunshu_engine.kernels.lane_linear", "yunshu_engine.blocks.linear"),  # M3b
-    ("yunshu_engine.text_logprobs", "yunshu_engine.blocks.head"),  # M3d
+    # (old name, new name): no rows; the M3 aliases were repointed and deleted
 )
 IDS = [new.rsplit(".", 1)[1] for _, new in MOVED]
 

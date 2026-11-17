@@ -9,7 +9,7 @@ if not mx.metal.is_available():  # pragma: no cover - CI without Apple GPU
 
 from mlx_lm.models.cache import BatchKVCache  # noqa: E402
 
-from yunshu_engine.kernels import ragged_kv  # noqa: E402
+from yunshu_engine.blocks import kv as ragged_kv  # noqa: E402
 from yunshu_engine.kernels.ragged_attention import (  # noqa: E402
     ragged_decode_attention,
     tile_ready,
@@ -237,7 +237,7 @@ def test_enable_makes_generation_batch_merge_ragged():
     from mlx_vlm.models.cache import ArraysCache, KVCache
     from mlx_vlm.models.cache import BatchKVCache as VlmBatchKVCache
 
-    from yunshu_engine.kernels.ragged_kv import RaggedKVCache, enable
+    from yunshu_engine.blocks.kv import RaggedKVCache, enable
 
     def lone(n, seed):
         mx.random.seed(seed)
@@ -582,7 +582,7 @@ def test_dense_lane_matches_ragged_cache_bits(batch_cache):
     from mlx_vlm.models.cache import BatchKVCache as VlmBatchKVCache
     from mlx_vlm.models.cache import KVCache
 
-    from yunshu_engine.kernels.ragged_kv import dense_lane_attention, set_dense_lane
+    from yunshu_engine.blocks.kv import dense_lane_attention, set_dense_lane
 
     mx.random.seed(90)
     n = 1300
@@ -624,7 +624,7 @@ def test_dense_lane_verify_equals_decode_after_rollback_growth(prev, T):
     buffer — the tile kernel's key windows may not depend on the capacity."""
     from mlx_vlm.models.cache import KVCache
 
-    from yunshu_engine.kernels.ragged_kv import dense_lane_attention, set_dense_lane
+    from yunshu_engine.blocks.kv import dense_lane_attention, set_dense_lane
 
     if not tile_ready():
         pytest.skip("tensor-op tile kernel unavailable on this GPU")
@@ -737,7 +737,7 @@ def test_dense_lane_head_dim_128_takes_the_per_head_kernel():
     """The tile kernel is D=256 only; another head size must not select it (it would raise)."""
     from mlx_vlm.models.cache import KVCache
 
-    from yunshu_engine.kernels.ragged_kv import dense_lane_attention, set_dense_lane
+    from yunshu_engine.blocks.kv import dense_lane_attention, set_dense_lane
 
     d = 128
     mx.random.seed(91)
