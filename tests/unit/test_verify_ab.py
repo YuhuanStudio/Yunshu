@@ -304,7 +304,7 @@ def spec_for(name, prompt):
 def speed_probes(name, cid, rnd):
     """The cell result's evidence of the gspec speed cell: per-prompt counters of the arm."""
     if cid == "ab_gspec_speed_decode":
-        return {"spec": {p: spec_for(name, p) for p in ("copy_code", "copy_prose")}}
+        return {"spec": {p: spec_for(name, p) for p in ("copy_code", "copy_prose", "prose_free")}}
     return {}
 
 
@@ -901,19 +901,28 @@ def test_spec_identity_fails_when_the_drafter_never_engages(tmp_path, repo, monk
 
 
 def test_a_named_spec_gap_makes_the_spec_stages_inconclusive_not_failed(tmp_path, repo, monkeypatch):
-    """Qwen2.5-7B runs the dense layer, which has no row drafters yet (GS-DENSE): the spec stages say so by name and are neither
-    green nor red; once the drafter engages the stages run normally."""
+    """A catalog row with a ``spec_gap`` (a known engine gap, named by its SCOPE row) makes the spec stages say so and be neither
+    green nor red while no drafter engages; once one engages the stages run normally."""
     from yunshu_verify.session import catalog_entry
 
-    assert "GS-DENSE" in catalog_entry("qwen2.5-7b-instruct-4bit")["spec_gap"]
+    def gapped(model_id):
+        return {**catalog_entry(model_id), "spec_gap": "GS-EXAMPLE: no row drafter on this layer yet"}
+
+    monkeypatch.setattr(abrun, "catalog_entry", gapped)
     code, v, _, _ = spec_run(tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "mode": {"cand": "off", "base": "off"}})
     for name in ("gspec_identity", "gspec_speed"):
         st = stage(v, name)
-        assert st["status"] == "INCONCLUSIVE" and "GS-DENSE" in " ".join(st["reasons"]), st
+        assert st["status"] == "INCONCLUSIVE" and "GS-EXAMPLE" in " ".join(st["reasons"]), st
     assert code == 3
     (tmp_path / "engaged").mkdir()  # a fresh results dir: the same label would resume the first run
     code, v, _, _ = spec_run(tmp_path / "engaged", repo, monkeypatch, {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}})
     assert code == 0 and stage(v, "gspec_identity")["status"] == "PASS"
+
+
+def test_the_dense_catalog_row_has_no_known_spec_gap():
+    from yunshu_verify.session import catalog_entry
+
+    assert not catalog_entry("qwen2.5-7b-instruct-4bit").get("spec_gap")
 
 
 def test_spec_identity_names_the_cell_of_a_spec_off_mismatch(tmp_path, repo, monkeypatch):
@@ -1014,7 +1023,7 @@ def test_gpuq_stamps_inside_the_counters_are_not_prompts(tmp_path, repo, monkeyp
     )
     assert code == 0, v
     nums = stage(v, "gspec_speed")["numbers"]["spec"]["cand"]["ab_gspec_speed_decode"]
-    assert set(nums) == {"copy_code", "copy_prose"}
+    assert set(nums) == {"copy_code", "copy_prose", "prose_free"}
 
 
 def test_identity_cell_fails_when_the_engaged_drafter_never_drafted(tmp_path, repo, monkeypatch):
@@ -1111,7 +1120,7 @@ def test_missing_counters_fail_closed_in_the_identity_stage(tmp_path, repo, monk
 def test_speed_stage_fails_when_the_spec_on_arm_never_drafts(tmp_path, repo, monkeypatch):
     def probes(name, cid, rnd):
         if cid == "ab_gspec_speed_decode" and name == "cand":
-            return {"spec": {p: {**spec_for(name, p), "drafted": 0, "accepted": 0} for p in ("copy_code", "copy_prose")}}
+            return {"spec": {p: {**spec_for(name, p), "drafted": 0, "accepted": 0} for p in ("copy_code", "copy_prose", "prose_free")}}
         return speed_probes(name, cid, rnd)
 
     code, v, _, _ = spec_run(

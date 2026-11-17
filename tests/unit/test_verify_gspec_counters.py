@@ -195,7 +195,8 @@ def test_prompt_names_and_the_shipped_gspec_cells_name_copy_prompts():
     cells = tomllib.loads((Path(__file__).resolve().parents[2] / "python/yunshu_verify/specs/ab.toml").read_text())["cell"]
     for cid in ("ab_gspec_identity", "ab_gspec_concurrent_identity"):
         assert any(n.startswith(ab.COPY_PREFIX) for n in ab.prompt_names(cells[cid]))
-    assert ab.prompt_names(cells["ab_gspec_speed_decode"]) == ["copy_code", "copy_prose"]
+    # prose_free repeats nothing: the cost of a window that never lands shows there (not gated for drafting)
+    assert ab.prompt_names(cells["ab_gspec_speed_decode"]) == ["copy_code", "copy_prose", "prose_free"]
 
 
 def test_spec_line_for_the_verdict():

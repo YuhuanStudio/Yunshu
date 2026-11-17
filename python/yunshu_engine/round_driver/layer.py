@@ -450,7 +450,7 @@ class DenseLayer(GenericLayer):
     projections (``dense.DenseBatch``) instead of one model call per row."""
 
     name = "dense"
-    # rows leave their own caches in the slot buffers, so no n-gram windows (they trim a row's own cache)
+    # rows leave their own caches in the slot buffers: n-gram windows run there (a rejected tail is cut by the key count)
     caps = LayerCaps(**caps_view(arch_registry.load("dense").MANIFEST))
 
     @classmethod

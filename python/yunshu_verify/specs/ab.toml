@@ -203,6 +203,7 @@ max_noise = 1.0
 prompts = [
   {name = "copy_code", text = "Repeat the following function ten times, unchanged, separated by blank lines. Do not stop early.\n\ndef merge_sorted(a, b):\n    out, i, j = [], 0, 0\n    while i < len(a) and j < len(b):\n        if a[i] <= b[j]:\n            out.append(a[i]); i += 1\n        else:\n            out.append(b[j]); j += 1\n    out.extend(a[i:]); out.extend(b[j:])\n    return out\n"},
   {name = "copy_prose", text = "Repeat the following paragraph eight times, word for word. Do not stop early.\n\nThe harbor town woke slowly. Fishermen carried nets down the stone steps while gulls argued over the first scraps of the morning, and the baker opened her shutters to a street that smelled of salt and warm bread."},
+  {name = "prose_free", text = "Write a long, original story about a lighthouse keeper who finds a message in a bottle. Do not stop early and do not repeat yourself."},
 ]
 
 [cell.ab_smoke]

@@ -111,7 +111,6 @@ devices = ["m5"]
 dir = "Qwen2.5-7B-Instruct-4bit"
 traits = ["chat", "text_engine"]
 cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
-spec_gap = "GS-DENSE: the dense layer has no row drafters yet (caps.ngram False), so no drafter engages"
 note = "text-only mlx-lm model; the spec stages need it on the generic round driver"
 
 [[model]]
