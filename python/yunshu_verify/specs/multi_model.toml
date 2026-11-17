@@ -155,3 +155,85 @@ step = [
   {recv = {until = ["response.done", "error"]}, within = 600, expect = [{json = "last_type", eq = "response.done"}, {json = "types", contains = "input_audio_buffer.committed"}, {json = "events.*.transcript", joined_matches = "(?i)pineapple"}, {json = "events.*.delta", joined_nonempty = true}, {json = "last.response.status", in = ["completed", "incomplete"]}]},
   {close = true, expect = [{json = "closed", eq = true}]},
 ]
+
+[cell.model_cards_extension_fields_multi]
+covers = ["route:GET /v1/models/{model_id:path}", "route:POST /api/show"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["multi_host"]
+tiers = ["merge", "release", "bringup"]  # a second model load: not in the nightly budget
+env = {VERIFY_MODELS = "qwen2.5-3b-instruct-4bit"}
+est_s = 90
+# the second (not yet loaded) model's card: spec fields, the extension fields (context length, architecture, supported parameters, the yunshu card), then a chat request loads it and the card reports loaded with a weights footprint; /api/show reads the same card
+step = [
+  {method = "GET", path = "/v1/models/${multi_b}", expect = [{status = 200}, {json = "object", eq = "model"}, {json = "owned_by", eq = "yunshu"}, {json = "context_length", gte = 1024}, {json = "max_model_len", eq_path = "context_length"}, {json = "architecture.input_modalities", contains = "text"}, {json = "supported_parameters", contains = "tools"}, {json = "yunshu.kind", eq = "chat"}, {json = "yunshu.state.loaded", eq = false}]},
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${multi_b}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
+  {method = "GET", path = "/v1/models/${multi_b}", expect = [{status = 200}, {json = "state", eq = "loaded"}, {json = "yunshu.state.loaded", eq = true}, {json = "yunshu.memory.weights_bytes", gt = 100000000}]},
+  {method = "POST", path = "/api/show", json = {model = "${multi_b}"}, expect = [{status = 200}, {json = "capabilities", contains = "completion"}, {json = "model_info", type = "dict"}, {json = "details", type = "dict"}]},
+]
+
+[cell.realtime_transcription_only]
+covers = ["route:WS /v1/realtime", "route:WS /realtime"]
+level = "L1"
+kind = "ws_case"
+target = ["server"]
+requires = ["multi_host"]
+tiers = ["merge", "release", "bringup"]
+env = {VERIFY_MODELS = "qwen3-asr-1.7b-bf16"}
+est_s = 200
+# a transcription-only session (GA: ?intent=transcription then session.update type transcription; beta: transcription_session.update) transcribes the committed spoken turn and never answers: the transcript carries the secret word, no response is created
+step = [
+  {http = {method = "POST", path = "/v1/models/load", json = {model = "${multi_a}"}}, expect = [{status = 200}]},
+  {http = {method = "POST", path = "/v1/models/load", json = {model = "${multi_b}"}}, expect = [{status = 200}]},
+  {connect = "/v1/realtime?model=${multi_a}&intent=transcription", expect = [{json = "accepted", eq = true}]},
+  {recv = {until = ["session.created", "transcription_session.created"]}, within = 60, expect = [{json = "count", gte = 1}]},
+  {send_raw = '{"type": "session.update", "session": {"type": "transcription", "audio": {"input": {"turn_detection": null}}}}', expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["session.updated", "transcription_session.updated", "error"]}, within = 60, expect = [{json = "last_type", in = ["session.updated", "transcription_session.updated"]}]},
+  {send = {type = "input_audio_buffer.append", audio = "${speech_pcm_b64:The secret word is pineapple.}"}, expect = [{json = "sent", eq = true}]},
+  {send = {type = "input_audio_buffer.commit"}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["conversation.item.input_audio_transcription.completed", "error"]}, within = 300, expect = [{json = "last_type", eq = "conversation.item.input_audio_transcription.completed"}, {json = "last.transcript", matches = "(?i)pineapple"}, {json = "types", not_contains = "response.created"}]},
+  {close = true, expect = [{json = "closed", eq = true}]},
+  {connect = "/realtime?model=${multi_a}", expect = [{json = "accepted", eq = true}]},
+  {recv = {until = ["session.created", "transcription_session.created"]}, within = 60, expect = [{json = "count", gte = 1}]},
+  {send_raw = '{"type": "transcription_session.update", "session": {"turn_detection": null}}', expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["transcription_session.updated", "error"]}, within = 60, expect = [{json = "last_type", eq = "transcription_session.updated"}]},
+  {send = {type = "input_audio_buffer.append", audio = "${speech_pcm_b64:The secret word is pineapple.}"}, expect = [{json = "sent", eq = true}]},
+  {send = {type = "input_audio_buffer.commit"}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["conversation.item.input_audio_transcription.completed", "error"]}, within = 300, expect = [{json = "last_type", eq = "conversation.item.input_audio_transcription.completed"}, {json = "last.transcript", matches = "(?i)pineapple"}, {json = "types", not_contains = "response.created"}]},
+  {close = true, expect = [{json = "closed", eq = true}]},
+]
+
+[cell.console_models_impact_multi]
+covers = ["route:GET /v1/yunshu/models/impact"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["multi_host"]
+tiers = ["merge", "release", "bringup"]
+env = {VERIFY_MODELS = "qwen2.5-3b-instruct-4bit"}
+est_s = 60
+# the advisory load/unload preview of a registered model: the same-shaped object for a loaded and an unloaded model (nothing is evicted by asking), an unknown model is a 404
+step = [
+  {method = "GET", path = "/v1/yunshu/models/impact", params = {model = "${multi_a}"}, expect = [{status = 200}, {json = "object", eq = "yunshu.model.impact"}, {json = "model", eq = "${multi_a}"}, {json = "unload.in_flight_policy", eq = "reject"}, {json = "unload.waits", eq = false}, {json = "load.advisory", eq = true}, {json = "load.would_evict", type = "list"}, {json = "load.blocked", type = "bool"}]},
+  {method = "GET", path = "/v1/yunshu/models/impact", params = {model = "${multi_b}"}, expect = [{status = 200}, {json = "model", eq = "${multi_b}"}, {json = "load.post_load_pressure", eq = "rechecked_after_load"}]},
+  {method = "GET", path = "/v1/yunshu/models/impact", params = {model = "no-such-model"}, expect = [{status = 404}]},
+  {method = "GET", path = "/v1/models/${multi_b}", expect = [{status = 200}, {json = "yunshu.state.loaded", eq = false}]},
+]
+
+[cell.console_registration_hf_snapshot]
+covers = ["route:POST /v1/yunshu/models/register", "route:DELETE /v1/yunshu/models/register/{model_id:path}", "route:GET /v1/yunshu/models/local"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["multi_host"]
+tiers = ["merge", "release", "bringup"]
+env = {VERIFY_MODELS = "qwen2.5-3b-instruct-4bit"}
+est_s = 30
+# a checkpoint in the Hugging Face hub-cache layout (snapshots/<rev>/) registers under a new name without loading, is listed with that registration, and unregisters; the folder is left alone
+step = [
+  {method = "POST", path = "/v1/yunshu/models/register", json = {model = "verify-hf-snapshot", path = "${multi_b_hf_snapshot}"}, expect = [{status = 200}, {json = "loaded", eq = false}]},
+  {method = "GET", path = "/v1/models/verify-hf-snapshot", expect = [{status = 200}, {json = "yunshu.state.loaded", eq = false}]},
+  {method = "DELETE", path = "/v1/yunshu/models/register/verify-hf-snapshot", expect = [{status = 200}]},
+  {method = "GET", path = "/v1/models/verify-hf-snapshot", expect = [{status = 404}]},
+]

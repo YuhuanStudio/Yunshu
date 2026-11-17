@@ -394,6 +394,13 @@ class Decision:
     limit_bytes: int | None = None  # the free ceiling a refusal was measured against
 
 
+# Flush bytes per prompt token as a multiple of the KV bytes per token. The end-of-prefill flush copies the checkpoint below
+# the final one as well as the final one (the near-final skip is gone): Qwen3.8-27B memory_ladder, peak above the active
+# level, run 20261116-162523 (skip kept) -> 20261116-235803 (skip removed): 32K 13.17 -> 14.70 GiB, 64K 22.91 -> 26.40 GiB;
+# 1.15x fits the first, 1.7x covers the second within the ladder's 5 percent / 0.5 GiB margin at both depths.
+APC_FLUSH_KV_FACTOR = 1.7
+
+
 class MemoryGate:
     def __init__(
         self,
@@ -415,9 +422,16 @@ class MemoryGate:
         self.attn_heads = attn_heads
         self.expand_per_token = expand_per_token
         # bytes per prompt token the prefix cache's end-of-prefill flush copies (the checkpoints' arrays are
-        # materialized while the request's own cache is still alive: measured 1.10-1.15x the KV bytes on the
-        # 27B at 54K / 113K); 0 with no prefix cache
+        # materialized while the request's own cache is still alive: APC_FLUSH_KV_FACTOR x the KV bytes);
+        # 0 with no prefix cache
         self.flush_per_token = 0
+        # layer-major streamed prefill snapshots the caches at every checkpoint inside a step (expert_stream):
+        # per checkpoint a copy of the prefix's cache (``ckpt_per_token`` per token plus the recurrent state
+        # ``ckpt_fixed``), up to ``ckpt_spans`` of them held at once (one step's worth, flushed at the step's end)
+        self.ckpt_per_token = 0
+        self.ckpt_fixed = 0
+        self.ckpt_spans = 0
+        self.ckpt_grid = 2048
         # measured prefill workspace of one full PREFILL_STEP chunk: (fixed, per context token) bytes
         self.workspace = workspace
         self.reserve = reserve_bytes
@@ -468,7 +482,16 @@ class MemoryGate:
             + self.chunk_workspace(chunk, prompt_tokens)
             + self.prompt_inputs(prompt_tokens)
             + self.flush_bytes(prompt_tokens)
+            + self.snapshot_bytes(prompt_tokens)
         )
+
+    def snapshot_bytes(self, prompt_tokens: int) -> int:
+        """Peak the interior checkpoints of a layer-major streamed prefill step hold: every checkpoint a step passes keeps
+        its own copy of the cache (prefix KV and recurrent state) until the step ends. 0 unless streaming."""
+        if not self.ckpt_spans or prompt_tokens <= 0:
+            return 0
+        held = min(self.ckpt_spans, prompt_tokens // max(1, self.ckpt_grid))
+        return held * (prompt_tokens * self.ckpt_per_token + self.ckpt_fixed)
 
     def flush_bytes(self, prompt_tokens: int) -> int:
         """Peak the prefix cache's checkpoint flush adds at the end of this prompt's prefill."""
@@ -675,6 +698,19 @@ class ResidentPlan:
         )
 
 
+def recurrent_state_bytes(config: dict) -> int:
+    """Bytes of recurrent state one cache holds whatever the prompt length, read from the config: the linear-attention
+    (KDA / GDN) layers' head_dim x head_dim state per head in fp32. 0 when the model has no such layers."""
+    tc = config.get("text_config") or config
+    lin = tc.get("linear_attn_config") or {}
+    if not lin:
+        return 0
+    layers = len(lin.get("kda_layers") or []) or sum(1 for t in (tc.get("layer_types") or []) if "linear" in str(t))
+    heads = int(lin.get("num_heads") or 0)
+    hd = int(lin.get("head_dim") or 0)
+    return layers * heads * hd * hd * 4
+
+
 def plan_resident(
     config: dict,
     *,
@@ -687,6 +723,7 @@ def plan_resident(
     context_tokens: int,
     apc_bytes: int = 0,
     min_resident: float = 0.10,
+    snapshot_ckpts: bool = False,
 ) -> ResidentPlan:
     """Resident share of routed experts so that the weights, one prompt of ``context_tokens`` (the gate's own
     estimate, margin included), the working set and the OS reserve fit the gate's limit. No streaming (share 0.0)
@@ -695,14 +732,18 @@ def plan_resident(
     ``experts_bytes`` of 0 (no stackable experts) never streams."""
     limit = gate_limit(ceiling_gb, working_set)
     limit = total_bytes if limit is None else min(limit, total_bytes)
-    context_bytes = int(
-        MemoryGate(
-            kv_per_token=kv_bytes_per_token(config),
-            act_per_token=activation_bytes_per_token(config),
-            attn_heads=int((config.get("text_config") or config).get("num_attention_heads") or 0),
-        ).estimate(context_tokens, 0)
-        * (1 + ESTIMATE_MARGIN)
+    gate = MemoryGate(
+        kv_per_token=kv_bytes_per_token(config),
+        act_per_token=activation_bytes_per_token(config),
+        attn_heads=int((config.get("text_config") or config).get("num_attention_heads") or 0),
     )
+    if snapshot_ckpts:  # the generic layer's layer-major prefill: checkpoint snapshots held during a step
+        from .expert_stream import APC_GRID, STEP_TOKENS
+
+        gate.ckpt_per_token = gate.kv_per_token
+        gate.ckpt_fixed = recurrent_state_bytes(config)
+        gate.ckpt_spans = max(0, STEP_TOKENS // APC_GRID - 1)
+    context_bytes = int(gate.estimate(context_tokens, 0) * (1 + ESTIMATE_MARGIN))
     working = int(MIN_WORKING_GIB * GIB) + max(0, apc_bytes)
     room = limit - reserve_bytes - working - context_bytes
     plan = ResidentPlan(0.0, limit, reserve_bytes, context_bytes, working, weights_bytes)

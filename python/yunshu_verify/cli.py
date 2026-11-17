@@ -56,6 +56,15 @@ def _table(items, rep) -> list[str]:
     return lines
 
 
+def cmd_optmatrix(a) -> int:
+    from . import optmatrix
+
+    items, rep = _evaluate()
+    table = optmatrix.rows(items, rep)
+    print("\n".join(optmatrix.render(table, only_gaps=a.gaps)))
+    return 1 if a.strict and optmatrix.gaps(table) else 0
+
+
 def cmd_coverage(a) -> int:
     items, rep = _evaluate()
     rep.problems += [f"spec {p}" for p in _lint_problems()]
@@ -104,17 +113,17 @@ def cmd_manifest(a) -> int:
 
 
 def cmd_migrate_status(a) -> int:
-    """Old checks and where each one stands: migrated (a new cell asserts all of it), partial, waiting for a milestone, or not
+    """Old checks and where each one stands: migrated (a new cell asserts all of it), partial, keep (a cell to write), phase (a later product phase), or not
     yet in the migration table."""
     items, rep = _evaluate()
     legacy = [i for i in rep.status if items[i].kind == "legacy"]
-    cols = ("migrated", "partial", "later", "no row")
+    cols = ("migrated", "partial", "keep", "phase", "no row")
 
     def column(i: str) -> str:
         if rep.status[i] in ("mapped", "excluded"):
             return "migrated"
         row = rep.parity.get(i)
-        return {"partial": "partial", "later": "later"}.get(
+        return {"partial": "partial", "keep": "keep", "phase": "phase"}.get(
             row.grade if row else "", "no row"
         )
 
@@ -784,6 +793,10 @@ def main(argv: list[str] | None = None) -> int:
         help="drop baseline entries that are mapped or gone",
     )
     c.set_defaults(fn=cmd_coverage)
+    om = sub.add_parser("optmatrix", help="the optimization engagement matrix: each path_matrix optimization on each path with its proof (served cell, unit test, or nothing)")
+    om.add_argument("--gaps", action="store_true", help="only the engaged optimizations no served cell proves")
+    om.add_argument("--strict", action="store_true", help="exit 1 when there is a gap")
+    om.set_defaults(fn=cmd_optmatrix)
     m = sub.add_parser(
         "manifest", help="print every manifest item (id, source, detail)"
     )
@@ -994,8 +1007,8 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--priority", type=int, default=3)
     pr.add_argument("--results", metavar="DIR")
     pr.set_defaults(fn=cmd_probe)
-    cp = sub.add_parser("compare", help="one fullcmp competitor batch (B1, B2, B4, B5) as ONE gpuq job running fullcmp_run.py --inline; PASS only when the audit and every planned record hold")
-    cp.add_argument("--batch", required=True, choices=("B1", "B2", "B4", "B5"))
+    cp = sub.add_parser("compare", help="one fullcmp competitor batch (B1, B2, B4) as ONE gpuq job running fullcmp_run.py --inline; PASS only when the audit and every planned record hold")
+    cp.add_argument("--batch", required=True, choices=("B1", "B2", "B4"))
     cp.add_argument("--manifest", help="expected-cell manifest (default: the fullcmp-1103 manifest)")
     cp.add_argument("--priority", type=int, default=1)
     cp.add_argument("--results", metavar="DIR")

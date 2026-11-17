@@ -2,6 +2,7 @@
 # need no model (MCP, Tavily compatibility, voices list, realtime secrets, docs).
 
 [cell.conversations_lifecycle]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:POST /v1/conversations", "route:GET /v1/conversations/{conversation_id}", "route:POST /v1/conversations/{conversation_id}",
   "route:DELETE /v1/conversations/{conversation_id}", "route:POST /v1/conversations/{conversation_id}/items",
@@ -25,6 +26,7 @@ step = [
 ]
 
 [cell.evals_lifecycle]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:POST /v1/evals", "route:GET /v1/evals", "route:GET /v1/evals/{eval_id}", "route:POST /v1/evals/{eval_id}",
   "route:DELETE /v1/evals/{eval_id}", "route:GET /v1/evals/{eval_id}/runs",
@@ -43,6 +45,7 @@ step = [
 ]
 
 [cell.protocol_endpoints_without_a_model]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:GET /v1/models", "route:GET /v1/audio/voices", "route:GET /v1/mcp/tools", "route:GET /v1/mcp/client/status",
   "route:GET /v1/mcp/client/tools", "route:POST /v1/mcp", "route:GET /tavily/providers", "route:GET /tavily/usage",
@@ -70,6 +73,7 @@ step = [
 ]
 
 [cell.docs_and_metrics]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:GET /openapi.json", "route:GET /docs", "route:GET /docs/oauth2-redirect", "route:GET /redoc", "route:GET /metrics"]
 level = "L1"
 kind = "http_case"

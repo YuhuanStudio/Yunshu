@@ -228,14 +228,14 @@ def test_a_row_that_names_a_missing_cell_or_matches_nothing_is_a_problem():  # n
     assert any("two parity rows" in p for p in rep.problems)
 
 
-def test_the_table_file_demands_cells_for_map_and_partial_and_a_sentence_for_later(
+def test_the_table_file_demands_cells_for_map_and_partial_and_a_sentence_for_keep(
     tmp_path,
 ):
     f = tmp_path / "p.toml"
     f.write_text('[[map]]\nlegacy = "a"\nnote = "x"\n')
     with pytest.raises(ValueError, match="needs cells"):
         cov.load_parity(f)
-    f.write_text('[[later]]\nlegacy = "a"\n')
+    f.write_text('[[keep]]\nlegacy = "a"\n')
     with pytest.raises(ValueError, match="needs legacy and reason"):
         cov.load_parity(f)
 

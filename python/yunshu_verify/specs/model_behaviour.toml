@@ -4,6 +4,7 @@
 # `${nonce}` is unique per session (prompts that must start cold carry it).
 
 [cell.served_model_ready]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["model:*"]
 where = {loadable = ["true"]}
 level = "L1"
@@ -18,12 +19,13 @@ step = [
 ]
 
 [cell.vision_colour]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["apicell:image_input/chat/nonstream"]
 level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["vision"]
-est_s = 20
+est_s = 4
 step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 600, enable_thinking = false, messages = [{role = "user", content = [
     {type = "image_url", image_url = {url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAABqklEQVR42u3SAQkAAAjAsPcvrTUUBktw3hScJQEGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGlQCDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGBYOCQTEoGBSDgkHBoBgUDAoGxaBgUAwKBgWDYlAwKAYFg4JBMSgYFIOCQcGgGBQMikHBoGBQDAoGBYNiUDAoBgWDgkExKBgUg4JBwaAYFAyKQcGgYFAMCgbFoGBQMCgGBYOCQTEoGBSDgkHBoBgUDIpBwaBgUAwKBsWgYFAwKAYFg2JQMCgYFIOCQcGgGBQMikHBoGBQDAoGxaBgUDAoBgWDYlAwKBgUg4JBMSgYFAyKQcGgYFAMCgbFoGBQMCgGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAwKAYFg2JQMCgYFIOCQTEoGBQMikHBoBgUDAoGxaBgUAwKBgWDYlAwKBgUg4JBMSgYFAyKQcGgGBQMCgbFoGBQDAoGBYNiUDAoBgWDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg/LSAtKgR25Lb1hXAAAAAElFTkSuQmCC"}},
@@ -32,12 +34,13 @@ step = [
 ]
 
 [cell.card_vs_measured]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["feature:logprobs@batch", "feature:logprobs@generic", "feature:logprobs@text"]
 level = "L1"
 kind = "card_probe"
 target = ["server"]
 requires = ["chat"]
-est_s = 60
+est_s = 9
 
 [[cell.card_vs_measured.probe]]
 name = "tools"
@@ -110,23 +113,25 @@ step = [
 success = [{status = 200}, {json = "usage.prompt_tokens_details.cached_tokens", gte = 1}]
 
 [cell.reasoning_split_oracle]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["feature:thinking_budget@batch"]
 level = "L1"
 kind = "reasoning_split"
 target = ["server"]
 requires = ["chat"]
-est_s = 60
+est_s = 9
 prompt = "What is 17 plus 25? Reply with just the number."
 max_tokens = 512
 budget = 24
 
 [cell.tool_call_parse]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["apicell:tools/chat/nonstream", "apicell:tools/chat/stream"]
 level = "L1"
 kind = "tool_parse"
 target = ["server"]
 requires = ["chat"]
-est_s = 90
+est_s = 9
 tools = [{type = "function", function = {name = "get_weather", description = "Get the weather of a city.", parameters = {type = "object", properties = {city = {type = "string"}, days = {type = "integer"}}, required = ["city"]}}}]
 case = [
   {name = "one_call_auto", prompt = "What is the weather in Paris? Use the get_weather tool.", tool_choice = "auto", expect_calls = 1},
@@ -137,61 +142,67 @@ case = [
 ]
 
 [cell.apc_hit_equals_cold]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["feature:apc_prefix_cache@batch", "feature:apc_prefix_cache@generic", "feature:apc_prefix_cache@text", "feature:text_on_driver@generic"]
 level = "L1"
 kind = "identity"
 target = ["server"]
 requires = ["chat"]
-est_s = 40
+est_s = 16
 mode = "apc"
 max_tokens = 24
 
 [cell.solo_equals_concurrent]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["feature:batch_invariant_kernels@batch", "feature:dense_layer@generic"]
 level = "L1"
 kind = "identity"
 target = ["server"]
 requires = ["chat"]
-est_s = 40
+est_s = 8
 mode = "concurrent"
 n = 4
 max_tokens = 32
 
 [cell.usage_accounting]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "chat_contract"
 target = ["server"]
 requires = ["chat"]
-est_s = 15
+est_s = 4
 mode = "usage"
 
 [cell.n_choices_contract]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "chat_contract"
 target = ["server"]
 requires = ["chat"]
-est_s = 20
+est_s = 4
 mode = "n_choices"
 
 [cell.json_mode_object]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "chat_contract"
 target = ["server"]
 requires = ["chat"]
-est_s = 15
+est_s = 4
 mode = "json_mode"
 
 # Migrated from verify_grammar_constraints: guided choice and guided regex force the output into the set or the pattern.
 [cell.grammar_choice_regex]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 15
+est_s = 4
 step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 16, enable_thinking = false, guided_choice = ["red", "green", "blue"], messages = [{role = "user", content = "Pick a primary color."}]}, expect = [{status = 200}, {json = "choices.0.message.content", matches = "^\\s*(red|green|blue)\\s*$"}]},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 16, enable_thinking = false, guided_choice = ["yes", "no"], messages = [{role = "user", content = "Is the sky blue? Answer."}]}, expect = [{status = 200}, {json = "choices.0.message.content", matches = "^\\s*(yes|no)\\s*$"}]},
@@ -200,6 +211,7 @@ step = [
 
 # Migrated from verify_sampling: the same seed reproduces, a different seed differs, and temperature 0 is reproducible.
 [cell.sampling_seed_determinism]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"
 kind = "http_case"
@@ -239,7 +251,7 @@ requires = ["chat"]
 tiers = ["merge", "release", "nightly", "bringup"]
 est_s = 25
 step = [
-  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0.8, top_p = 0.9, max_tokens = 48, enable_thinking = false, messages = [{role = "user", content = "Write one sentence about the sea."}]}, expect = [{status = 200}, {json = "choices.0.message.content", type = "str", nonempty = true}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0.8, top_p = 0.9, max_tokens = 48, enable_thinking = false, messages = [{role = "user", content = "Write one sentence about the sea."}]}, expect = [{status = 200}, {json = "choices.0.message.content", type = "str", nonempty = true}, {json = "choices.0.message.content", distinct_ratio_gte = 0.12}]},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0.8, top_p = 0.9, max_tokens = 48, stream = true, enable_thinking = false, messages = [{role = "user", content = "Write one sentence about the sea."}]}, stream = true, expect = [{status = 200}, {json = "done", eq = true}, {json = "events", len_gte = 3}]},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, min_tokens = 20, max_tokens = 40, enable_thinking = false, messages = [{role = "user", content = "Name one planet in our solar system."}]}, expect = [{status = 200}, {json = "usage.completion_tokens", gte = 20}]},
 ]
@@ -269,10 +281,10 @@ requires = ["chat"]
 tiers = ["release", "nightly", "bringup"]
 est_s = 120
 step = [
-  {method = "POST", path = "/v1/files", data = {purpose = "batch"}, files = {file = {filename = "batch.jsonl", type = "application/jsonl", content = "{\"custom_id\": \"req-france\", \"method\": \"POST\", \"url\": \"/v1/chat/completions\", \"body\": {\"model\": \"${model}\", \"messages\": [{\"role\": \"user\", \"content\": \"Capital of France? One word.\"}], \"max_tokens\": 16, \"temperature\": 0}}\n{\"custom_id\": \"req-math\", \"method\": \"POST\", \"url\": \"/v1/chat/completions\", \"body\": {\"model\": \"${model}\", \"messages\": [{\"role\": \"user\", \"content\": \"What is 8 plus 5? Just the number.\"}], \"max_tokens\": 16, \"temperature\": 0}}\n"}}, expect = [{status = 200}, {json = "id", type = "str", nonempty = true}], save = {fid = "id"}},
+  {method = "POST", path = "/v1/files", data = {purpose = "batch"}, files = {file = {filename = "batch.jsonl", type = "application/jsonl", content = "{\"custom_id\": \"req-france\", \"method\": \"POST\", \"url\": \"/v1/chat/completions\", \"body\": {\"model\": \"${model}\", \"messages\": [{\"role\": \"user\", \"content\": \"Capital of France? One word.\"}], \"max_tokens\": 16, \"temperature\": 0, \"enable_thinking\": false}}\n{\"custom_id\": \"req-math\", \"method\": \"POST\", \"url\": \"/v1/chat/completions\", \"body\": {\"model\": \"${model}\", \"messages\": [{\"role\": \"user\", \"content\": \"What is 8 plus 5? Just the number.\"}], \"max_tokens\": 16, \"temperature\": 0, \"enable_thinking\": false}}\n"}}, expect = [{status = 200}, {json = "id", type = "str", nonempty = true}], save = {fid = "id"}},
   {method = "POST", path = "/v1/batches", json = {input_file_id = "${fid}", endpoint = "/v1/chat/completions", completion_window = "24h"}, expect = [{status = 200}, {json = "object", eq = "batch"}], save = {bid = "id"}},
   {method = "GET", path = "/v1/batches/${bid}", poll = {until = ["completed", "failed", "expired", "cancelled"], every = 1, within = 600}, expect = [{status = 200}, {json = "status", eq = "completed"}, {json = "output_file_id", type = "str"}], save = {out = "output_file_id"}},
-  {method = "GET", path = "/v1/files/${out}/content", expect = [{status = 200}, {text = true, contains = "req-france"}, {text = true, contains = "req-math"}]},
+  {method = "GET", path = "/v1/files/${out}/content", expect = [{status = 200}, {text = true, contains = "req-france"}, {text = true, contains = "req-math"}, {jsonl = "", len_eq = 2}, {jsonl = "*.custom_id", unique = true}, {jsonl = "*.response.body.choices.0.message.content", all_nonempty = true}]},
   {method = "POST", path = "/v1/files", data = {purpose = "batch"}, files = {file = {filename = "bad.jsonl", type = "application/jsonl", content = "{\"custom_id\": \"ok-1\", \"method\": \"POST\", \"url\": \"/v1/chat/completions\", \"body\": {\"model\": \"${model}\", \"messages\": [{\"role\": \"user\", \"content\": \"Say hi.\"}], \"max_tokens\": 8, \"temperature\": 0}}\nnot json\n"}}, expect = [{status = 200}], save = {fid2 = "id"}},
   {method = "POST", path = "/v1/batches", json = {input_file_id = "${fid2}", endpoint = "/v1/chat/completions", completion_window = "24h"}, expect = [{status = 200}], save = {bid2 = "id"}},
   {method = "GET", path = "/v1/batches/${bid2}", poll = {until = ["completed", "failed", "expired", "cancelled"], every = 1, within = 600}, expect = [{status = 200}, {json = "status", eq = "failed"}, {json = "errors.data", nonempty = true}]},

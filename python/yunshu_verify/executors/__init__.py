@@ -74,6 +74,8 @@ MODULES = (
     "long_ladder",
     "soak",
     "agent_session",
+    "restart_case",
+    "compact_history",
 )
 _RUN: dict[str, Callable] = {}
 _VALIDATE: dict[str, Callable] = {}

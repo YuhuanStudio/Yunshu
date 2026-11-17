@@ -12,7 +12,8 @@ compared with the measured peak above the active memory before the request; it F
 under-count is an admission bug; a few hundred MiB at a small rung is not). The Metal peak only ever rises, so a rung that does not raise it proves nothing about its own peak and is not
 compared.
 
-After the ladder the engine idles (``idle_s``), then:
+After the ladder the engine idles (``idle_s``, longer than the engine's 30 s idle trim, which gives the allocator pool and
+replay blocks back), then:
 
 * ``memory-census`` holders with no Python owner may total at most ``unowned_gib``;
 * the ledger's ``other`` owner (Metal active minus every named owner) may not have grown by more than ``unowned_gib``;
@@ -39,6 +40,7 @@ import httpx
 from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
 from . import _wire as w
+from ._heartbeat import read_log
 from .identity import facts
 
 GIB = 1 << 30
@@ -55,7 +57,7 @@ KNOBS = {
     "unowned_gib": 1.0,
     "idle_slack_gib": 1.5,
     "cache_slack_gib": 4.0,
-    "idle_s": 20.0,
+    "idle_s": 40.0,  # past the engine's 30 s idle trim (idle_memory.IDLE_TRIM_S): the cell measures the returned state
     "timeout": 900.0,
     "max_tokens": 32,
 }
@@ -102,19 +104,6 @@ def plan_rungs(rungs: list[int], window: int | None, total_gib: float | None, ma
         else:
             run.append(r)
     return run, skipped
-
-
-def read_log(ctx: Ctx, offset: int = 0) -> tuple[str, int]:
-    path = ctx.vars.get("server_log")
-    if not path:
-        return "", 0
-    try:
-        with open(path, "rb") as f:
-            f.seek(offset)
-            data = f.read()
-    except OSError:
-        return "", offset
-    return data.decode("utf-8", "replace"), offset + len(data)
 
 
 def estimate_gib(log: str) -> float | None:
@@ -165,6 +154,7 @@ def classify(status: int | None, text: str, err: dict | None) -> str:
                 return "refusal"
             return f"HTTP {status} that does not name memory: {shown[:160]}"
     return "ok"
+
 
 
 def ask(ctx: Ctx, body: dict, stream: bool, timeout: float):

@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import shutil
+import sys
 import tempfile
 import time
 import uuid
@@ -99,6 +100,9 @@ def group_by_env(cells: list[Cell]) -> dict[tuple, list[Cell]]:
 # catalog models in this reserved ``env`` key (comma separated ids). It is not a setting: the session strips it, links the
 # primary and the extra checkpoints into one throwaway directory and serves it with ``--models-dir``.
 MULTI_KEY = "VERIFY_MODELS"
+# A cell that stops and starts its own servers (executors/restart_case.py) names this reserved ``env`` key: the session starts no server
+# for its group, it only hands the cell the model directory and the environment a session server would get.
+OWN_KEY = "VERIFY_OWN_SERVER"
 
 
 def split_multi(env: tuple) -> tuple[dict, list[str]]:
@@ -106,6 +110,24 @@ def split_multi(env: tuple) -> tuple[dict, list[str]]:
     d = dict(env)
     extra = [m for m in d.pop(MULTI_KEY, "").split(",") if m]
     return d, extra
+
+
+def expand_env(env: dict) -> dict:
+    """``${repo}`` (the checkout root) and ``${python}`` (this interpreter) inside an env value, so a cell can name a fixture script in the checkout."""
+    from . import REPO_ROOT
+
+    return {k: v.replace("${repo}", str(REPO_ROOT)).replace("${python}", sys.executable) if isinstance(v, str) else v for k, v in env.items()}
+
+
+def hub_snapshot(src: Path, root: Path) -> str:
+    """A Hugging Face hub-cache layout (``models--verify--snapshot/snapshots/<rev>/``) whose files are symlinks to ``src``'s: the path of the snapshot directory."""
+    snap = root / "models--verify--snapshot" / "snapshots" / "0123456789abcdef0123456789abcdef01234567"
+    snap.mkdir(parents=True)
+    for f in src.iterdir():
+        (snap / f.name).symlink_to(f.resolve())
+    (root / "models--verify--snapshot" / "refs").mkdir()
+    (root / "models--verify--snapshot" / "refs" / "main").write_text(snap.name)
+    return str(snap)
 
 
 def build_models_dir(entry: dict, extra: list[str], dirs: list[Path], root: Path) -> tuple[Path, dict[str, Path]]:
@@ -166,6 +188,9 @@ def run_model(
         }
         emit({**base, "status": "running"})
         srv = multi_root = None
+        if dict(env).get(OWN_KEY):
+            statuses += _run_own_server_cells(entry, cells, env, sid, base, items, emit, run_id=run_id, models_dir=models_dir, log_root=log_root)
+            continue
         try:
             plain_env, extra = split_multi(env)
             dirs = model_dirs(models_dir)
@@ -176,7 +201,7 @@ def run_model(
                 multi_root, links = build_models_dir(entry, extra, dirs, multi_root)
             srv = Server(
                 primary,
-                SESSION_ENV | plain_env,
+                SESSION_ENV | expand_env(plain_env),
                 (log_root or Path(tempfile.gettempdir()))
                 / f"{sid.replace('/', '_')}.log",
                 **({"models_dir": multi_root} if multi_root else {}),
@@ -190,6 +215,7 @@ def run_model(
                               "multi_b": pick(next((n for n in links if n != primary.name), "")),
                               "multi_c": pick(list(n for n in links if n != primary.name)[1] if len(links) > 2 else ""),
                               "multi_b_path": str(next((p for n, p in links.items() if n != primary.name), ""))}
+                multi_vars["multi_b_hf_snapshot"] = hub_snapshot(Path(multi_vars["multi_b_path"]), Path(tempfile.mkdtemp(prefix="verify-hub-", dir=log_root or None))) if multi_vars["multi_b_path"] else ""
             emit({**base, "status": "running", "load_s": round(load_s, 2)})
             ctx = Ctx(
                 client=srv.client(),
@@ -232,6 +258,28 @@ def run_model(
             if multi_root is not None:
                 shutil.rmtree(multi_root, ignore_errors=True)
     return statuses
+
+
+def _run_own_server_cells(entry, cells, env, sid, base, items, emit, *, run_id, models_dir, log_root) -> list[str]:
+    """The cells of an OWN_KEY group: no session server; each cell starts its own (restart_case) from the model directory and the session
+    environment given here. A checkpoint that is not on disk is INFRA for the group, like a server that does not come up."""
+    try:
+        primary = resolve_model_dir(entry, model_dirs(models_dir))
+    except Exception as exc:
+        for c in cells:
+            for e in runner.cell_events(run_id, sid, entry["id"], c, Outcome("NOT_RUN", [f"session did not run: {exc}"[:400]]), 0.0):
+                emit(e)
+        emit({**base, "status": "INFRA"})
+        return ["NOT_RUN"] * len(cells)
+    plain = {k: v for k, v in dict(env).items() if k not in (OWN_KEY, MULTI_KEY)}
+    ctx = Ctx(
+        model=entry,
+        items=items,
+        vars={"model_dir": str(primary), "server_env": SESSION_ENV | expand_env(plain), "log_root": str(log_root or tempfile.gettempdir()), "nonce": uuid.uuid4().hex[:12]},
+    )
+    out = runner.execute(runner.Plan(cells, []), ctx, emit, run_id=run_id, session_id=sid, model=entry["id"])
+    emit({**base, "status": "done", "load_s": 0.0})
+    return out
 
 
 def qa_fixture(root: Path) -> str:

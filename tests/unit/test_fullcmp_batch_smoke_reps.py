@@ -49,7 +49,7 @@ def test_smoke_run_audits_only_the_smoke_batch():
     assert fr.audited_batches("SMOKE") == ["SMOKE"]
     assert fr.audited_batches("B1") == ["B1"]
     assert fr.audited_batches("B2") == ["B1", "B2"]
-    assert fr.audited_batches("B5") == ["B1", "B2", "B4", "B5"]
+    assert fr.audited_batches("B4") == ["B1", "B2", "B4"]
 
 
 def test_unknown_engine_id_is_refused_not_silently_empty(smoke_manifest, capsys):

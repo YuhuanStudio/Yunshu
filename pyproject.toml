@@ -80,6 +80,11 @@ dependencies = [
     "transformers>=5.22.2",
     "tokenizers>=0.23.2",
     "safetensors>=0.5.0",
+    # greenlet: expert_stream.layer_major runs the prefill spans of one prompt as coroutines on ONE thread (the MLX
+    # stream and the model's per-call state stay thread-bound) so each streamed layer's experts are read once per
+    # prompt. A coroutine lets every family's own unchanged forward be the span body; the alternative, rewriting each
+    # family's layer loop (GLM, Flash-Next, Qwen3.5, ...) as layer-major, would fork all of those forwards.
+    "greenlet>=3.0",
     "huggingface-hub>=1.33.0",
     # ── API Framework ──
     "fastapi>=0.115.0",

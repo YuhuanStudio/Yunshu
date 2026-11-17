@@ -76,7 +76,7 @@ TECHNIQUES = [
         "GATED",
         "cache-tier matrix (all models)",
         ["Qwen2.5-3B", "Qwen3.5", "gemma-4", "GLM-OCR"],
-        "bench_4tier sweeps the tier×model matrix.",
+        "the cache-tier and restart cells of yunshu-verify prove the tiers (apc_restart_restore, apc_restore_identity_restart).",
     ),
     (
         "KV-prefix cache WARM (4-bit)",

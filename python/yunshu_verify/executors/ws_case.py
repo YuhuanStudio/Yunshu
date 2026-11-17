@@ -11,7 +11,7 @@
     ]
 
 An ``http`` step (``{http = {method, path, json, auth}, retry_409 = seconds}``) calls the server between socket steps (unload a model, then
-lazy-load it through the socket); its record is ``{http_status, body}`` and ``{status = n}`` judges the HTTP status.
+lazy-load it through the socket); its record is ``{http_status, body, elapsed_s}`` and ``{status = n}`` judges the HTTP status.
 
 Each step is one of ``connect`` (a path, with ``headers``), ``send`` (a JSON object), ``send_raw`` (a string), ``recv``
 (``until`` one event type or a list of them, or ``count`` events) and ``close``; every step has an expectation, and
@@ -337,7 +337,8 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
                 h = _sub(st["http"], saved)
                 label = f"step {n} http {h['method']} {h['path']}"
                 hdrs = {"Authorization": f"Bearer {saved['auth_token']}"} if h.get("auth") == "token" else {}
-                deadline = time.monotonic() + float(st.get("retry_409", 0))
+                t_http = time.monotonic()
+                deadline = t_http + float(st.get("retry_409", 0))
                 wait = st.get("wait")  # {field, op, value, within}: repeat until body.<field> <op> value (a poll of an active-generations count)
                 wdead = time.monotonic() + float(wait["within"]) if wait else 0.0
                 while True:  # a socket's model lease is released a few ms after its close: a 409 unload is retried
@@ -357,7 +358,7 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
                     if r.status_code != 409 or time.monotonic() >= deadline:
                         break
                     time.sleep(0.1)
-                rec = {"http_status": r.status_code, "body": body}
+                rec = {"http_status": r.status_code, "body": body, "elapsed_s": round(time.monotonic() - t_http, 3)}
                 status = r.status_code
             elif action == "send":
                 sock.send(json.dumps(_sub(st["send"], saved)))

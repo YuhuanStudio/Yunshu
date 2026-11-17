@@ -80,6 +80,31 @@ GOOD_BAD = [  # (expectation, holds, fails)
         {"body": {"data": [{"x": 1}]}},
     ),
     (
+        {"json": "e.*.n", "all_gt": 0},
+        {"body": {"e": [{"n": 1}, {"n": 5}]}},
+        {"body": {"e": [{"n": 1}, {"n": 0}]}},
+    ),
+    (
+        {"json": "e.*.ok", "all_eq": True},
+        {"body": {"e": [{"ok": True}, {"ok": True}]}},
+        {"body": {"e": [{"ok": True}, {"ok": False}]}},
+    ),
+    (
+        {"json": "e.*.t", "joined_eq": "abc"},
+        {"body": {"e": [{"t": "a"}, {"t": "bc"}]}},
+        {"body": {"e": [{"t": "a"}, {"t": "bd"}]}},
+    ),
+    (
+        {"json": "e.*.n", "all_lte": 0},
+        {"body": {"e": [{"n": -1.5}, {"n": 0}]}},
+        {"body": {"e": [{"n": -1.5}, {"n": 0.1}]}},
+    ),
+    (
+        {"json": "e.*.delta", "joined_len_gte": 4},
+        {"body": {"e": [{"delta": "ab"}, {"delta": "cd"}]}},
+        {"body": {"e": [{"delta": "ab"}]}},
+    ),
+    (
         {"json": "e.*.usage", "all_null": True},
         {"body": {"e": [{"usage": None}, {"usage": None}]}},
         {"body": {"e": [{"usage": None}, {"usage": {"n": 1}}]}},
@@ -99,6 +124,7 @@ GOOD_BAD = [  # (expectation, holds, fails)
         {"body": {"n": [1, 2, 3]}},
         {"body": {"n": [1, 2, 2]}},
     ),
+    ({"json": "n", "nondecreasing": True}, {"body": {"n": [1, 2, 2]}}, {"body": {"n": [1, 3, 2]}}),
     ({"json": "data.0.n", "gt": 2}, {}, {"body": {"data": [{"n": 2}]}}),
     ({"json": "missing", "absent": True}, {}, {"body": {"missing": 1}}),
     ({"json": "name"}, {}, {"body": {}}),  # a path with no operator must exist
@@ -109,6 +135,13 @@ GOOD_BAD = [  # (expectation, holds, fails)
     ),
     ({"text": True, "contains": "ell"}, {}, {"text": "xyz"}),
     ({"text": True, "distinct_words_gte": 3}, {"text": "one two three"}, {"text": "one one one two"}),
+    ({"jsonl": "*.id", "unique": True}, {"text": '{"id": "a"}\n{"id": "b"}\n'}, {"text": '{"id": "a"}\n{"id": "a"}\n'}),
+    ({"jsonl": "*.out", "all_nonempty": True}, {"text": '{"out": "x"}\n{"out": "y"}\n'}, {"text": '{"out": "x"}\n{"out": ""}\n'}),
+    ({"json": "v", "same_len": True}, {"body": {"v": [[1, 2], [3, 4]]}}, {"body": {"v": [[1, 2], [3]]}}),
+    ({"json": "d", "keys_eq": ["a", "b"]}, {"body": {"d": {"b": 1, "a": 2}}}, {"body": {"d": {"a": 1}}}),
+    ({"jsonl": "", "len_eq": 2}, {"text": '{"a": 1}\n{"a": 2}\n'}, {"text": "not json\n"}),
+    ({"text": True, "distinct_ratio_gte": 0.12}, {"text": "the sea is wide and the sky is blue"}, {"text": "go " * 30}),
+    ({"text": True, "distinct_ratio_gte": 0.12}, {"text": "too short"}, {"body": {}, "text": "x " * 3 + "y " * 40}),
     ({"status": 200}, {}, {"status": 500}),
     ({"status": [200, 201]}, {}, {"status": 404}),
 ]
@@ -387,6 +420,94 @@ def test_http_case_threads_saved_values_into_later_steps():
         },
     )
     assert [c[1] for c in client.calls] == ["/c", "/c/k1"] and out.status == "PASS"
+
+
+def test_a_saved_value_can_be_derived_by_a_regex_substitution():
+    steps = [
+        {"method": "POST", "path": "/v", "json": {}, "expect": [{"status": 200}], "save": {"fid": {"path": "id", "sub": ["^voice_", "file_"]}}},
+        {"method": "GET", "path": "/files/${fid}", "expect": [{"status": 200}]},
+    ]
+    out, client = run_http(steps, {("POST", "/v"): Resp(body={"id": "voice_ab12"}), ("GET", "/files/file_ab12"): Resp(body={})})
+    assert [c[1] for c in client.calls] == ["/v", "/files/file_ab12"] and out.status == "PASS"
+    with pytest.raises(ValueError, match="save fid"):
+        from yunshu_verify.executors import http_case
+
+        http_case.validate(cell(step=[{"method": "GET", "path": "/x", "expect": [{"status": 200}], "save": {"fid": {"path": "id"}}}]))
+
+
+def test_a_step_log_expectation_judges_only_what_this_step_logged(tmp_path):
+    log = tmp_path / "server.log"
+    log.write_text("old: without drafting (plain row #1)\n")
+
+    class Logging(Scripted):
+        def request(self, method, path, **kw):
+            with log.open("a") as f:
+                f.write(self.line)
+            return super().request(method, path, **kw)
+
+    def run(line, exp):
+        c = Logging({("GET", "/x"): Resp(body={})})
+        c.line = line
+        return executors.executor("http_case")(cell(step=[{"method": "GET", "path": "/x", "expect": [{"status": 200}, exp]}]), Ctx(client=c, vars={"server_log": str(log)}))
+
+    run("drafted\n", {"log": "step", "not_contains": "without drafting"})  # the older line is not this step's
+    with pytest.raises(Fail, match="server log"):
+        run("Round driver engaged without drafting (plain row #2)\n", {"log": "step", "not_contains": "without drafting"})
+    with pytest.raises(Fail, match="server log"):
+        run("fine\n", {"log": True, "not_contains": "without drafting"})  # the whole log still holds the old line
+
+
+class Chunked:
+    """A streaming client whose body arrives in the given chunks."""
+
+    def __init__(self, chunks):
+        self.chunks = chunks
+
+    def stream(self, method, path, **kw):
+        chunks = self.chunks
+
+        class R:
+            status_code = 200
+            headers = {"content-type": "text/event-stream"}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def iter_raw(self):
+                yield from chunks
+
+        return R()
+
+
+def test_a_named_event_stream_is_read_until_n_complete_frames():
+    chunks = [b'event: hello\nid: 1\ndata: {"boot_id":"b"}\n\n', b'event: status\nid: 2\ndata: {"v":1,', b'"d":{}}\n\nevent: host\nid: 3\ndata: {"v":1}\n\n']
+    step = {"method": "GET", "path": "/e", "stream": {"events": 2, "within": 5}, "expect": [{"status": 200}, {"json": "names.0", "eq": "hello"}, {"json": "names", "contains": "status"}, {"json": "events.1.data.v", "eq": 1}, {"json": "events.0.data.boot_id", "eq": "b"}]}
+    assert executors.executor("http_case")(cell(step=[step]), Ctx(client=Chunked(chunks))).status == "PASS"
+    short = {**step, "stream": {"events": 4, "within": 5}, "expect": [{"json": "count", "gte": 4}]}
+    with pytest.raises(Fail, match="count"):
+        executors.executor("http_case")(cell(step=[short]), Ctx(client=Chunked(chunks)))  # the stream ended with three frames
+    with pytest.raises(ValueError, match="events"):
+        from yunshu_verify.executors import http_case
+
+        http_case.validate(cell(step=[{**step, "stream": {"events": 0}}]))
+
+
+def test_sse_progress_comments_are_collected_apart_from_the_events():
+    from yunshu_verify.executors.http_case import _sse
+
+    body = _sse([': yunshu-progress {"phase":"prefill","elapsed_s":1.0}', 'data: {"a": 1}', ": keepalive", "data: [DONE]"])
+    assert body == {"events": [{"a": 1}], "done": True, "progress": [{"phase": "prefill", "elapsed_s": 1.0}]}
+
+
+def test_over_context_words_sizes_an_absolute_prompt():
+    from yunshu_verify.executors import http_case
+
+    http_case.validate(cell(step=[{"method": "GET", "path": "/x", "over_context": {"var": "p", "words": 500}, "expect": [{"status": 200}]}]))
+    with pytest.raises(ValueError, match="words"):
+        http_case.validate(cell(step=[{"method": "GET", "path": "/x", "over_context": {"var": "p", "words": 5, "ratio": 2}, "expect": [{"status": 200}]}]))
 
 
 def test_http_case_stops_at_the_first_failing_step():

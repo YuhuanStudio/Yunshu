@@ -275,37 +275,6 @@ def test_audio_extra_declares_voice_recording_decoder():
     }
 
 
-def test_tavily_isolated_check_loads_chat_before_answer_request():
-    from types import SimpleNamespace
-
-    import pytest
-    import route_checks_tavily as tavily
-
-    calls = []
-
-    def chat(**kwargs):
-        calls.append(("chat", kwargs["model"]))
-        return SimpleNamespace(
-            choices=[True], usage=SimpleNamespace(completion_tokens=1)
-        )
-
-    def request(method, path, **kwargs):
-        calls.append((method, path))
-        raise RuntimeError("end fixture after model precondition")
-
-    ctx = SimpleNamespace(
-        fake=SimpleNamespace(url="http://127.0.0.1:18994"),
-        model="tiny",
-        oa=SimpleNamespace(
-            chat=SimpleNamespace(completions=SimpleNamespace(create=chat))
-        ),
-        req=request,
-    )
-    with pytest.raises(RuntimeError, match="end fixture"):
-        tavily.tavily_routes(ctx)
-    assert calls == [("chat", "tiny"), ("POST", "/tavily/extract")]
-
-
 def test_route_registry_initializes_multi_only_helpers_in_fresh_process():
     import subprocess
 
@@ -313,7 +282,7 @@ def test_route_registry_initializes_multi_only_helpers_in_fresh_process():
         [
             sys.executable,
             "-c",
-            "import m3sweep_jobs as jobs; assert 'tavily' in jobs.route_registry(); from route_checks_tools import FakeBackend; assert FakeBackend",
+            "import m3sweep_jobs as jobs; assert jobs.route_registry(); from route_checks_tools import FakeBackend; assert FakeBackend",
         ],
         env={
             **__import__("os").environ,

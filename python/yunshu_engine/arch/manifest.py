@@ -182,6 +182,11 @@ class LoadHooks:
         """The family's retained native draft head (None: not this family's mechanism)."""
         return None
 
+    def warm(self, model) -> int:
+        """Build, at load, state the family's kernels would otherwise build on the first request (so the
+        post-load memory baseline already holds it); returns how many objects were built."""
+        return 0
+
     def release(self) -> None:
         """Drop load-time state the build no longer needs."""
 

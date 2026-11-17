@@ -4,6 +4,7 @@
 # A malformed query is 400 through the gateway's validation handler (the router alone answers 422: see the unit test).
 
 [cell.qa_routes_ab]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
   "route:GET /v1/yunshu/qa/ab/{run_id}", "route:GET /v1/yunshu/qa/trend", "route:GET /v1/yunshu/qa/coverage/trend",
 ]

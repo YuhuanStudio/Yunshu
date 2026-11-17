@@ -408,3 +408,320 @@ def test_dry_run_reads_no_expert_and_keeps_shapes(tmp_path):
     del arena.files.read
     mx.eval(sw(x, inds))
     assert arena.misses > 0
+
+
+# ---- layer-major prefill: the spans of one prompt run layer by layer, each layer's experts read once ----
+
+LAYERS, SPAN = 3, 8
+
+
+class _Block(nn.Module):
+    def __init__(self, switch):
+        super().__init__()
+        self.wq, self.wk, self.wv, self.wo = (nn.Linear(D, D, bias=False) for _ in range(4))
+        self.mlp = nn.Module()
+        self.mlp.gate = nn.Linear(D, E, bias=False)
+        self.mlp.switch_mlp = switch
+        self.mlp.top_k = K
+
+    def __call__(self, h, cache):
+        from mlx_lm.models.base import create_attention_mask
+
+        q, k, v = (w(h)[:, None] for w in (self.wq, self.wk, self.wv))
+        k, v = cache.update_and_fetch(k, v)
+        out = mx.fast.scaled_dot_product_attention(q, k, v, scale=D**-0.5, mask=create_attention_mask(h, cache))
+        h = h + self.wo(out[:, 0])
+        scores = self.mlp.gate(h)
+        inds = mx.argpartition(-scores, K - 1, axis=-1)[..., :K]
+        w = mx.softmax(mx.take_along_axis(scores, inds, axis=-1), axis=-1)
+        return h + (self.mlp.switch_mlp(h, inds) * w[..., None]).sum(-2)
+
+
+class _Stack(nn.Module):
+    def __init__(self, switches):
+        super().__init__()
+        self.layers = [_Block(s) for s in switches]
+
+    def __call__(self, x, caches):
+        for blk, c in zip(self.layers, caches, strict=True):
+            x = blk(x, c)
+        return x
+
+
+def _stack_model(tmp_path, save=False):
+    switches, flat = [], {}
+    for i in range(LAYERS):
+        mx.random.seed(100 + i)
+        sw = SwitchGLU(D, H, E)
+        nn.quantize(sw, group_size=64, bits=4)
+        mx.eval(sw.parameters())
+        switches.append(sw)
+        for proj in ("gate_proj", "up_proj", "down_proj"):
+            for kind in ("weight", "scales", "biases"):
+                flat[f"model.layers.{i}.mlp.switch_mlp.{proj}.{kind}"] = getattr(getattr(sw, proj), kind)
+    if save:
+        mx.save_safetensors(str(tmp_path / "model.safetensors"), flat)
+    mx.random.seed(5)
+    model = _Stack(switches)
+    mx.eval(model.parameters())
+    return model
+
+
+def _prefill(model, chunks, layer_major):
+    from mlx_lm.models.cache import KVCache
+
+    caches = [KVCache() for _ in model.layers]
+    if layer_major:
+        outs = es.layer_major([lambda x=x: model(x, caches) for x in chunks])
+    else:
+        outs = [model(x, caches) for x in chunks]
+    mx.eval(outs, [c.keys for c in caches])
+    return outs, caches
+
+
+def _count_reads(arenas):
+    calls = []
+    files = arenas[0].files
+    orig = files.read
+    files.read = lambda layer, experts, packed=True: (calls.append(layer), orig(layer, experts, packed))[1]
+    return calls
+
+
+@pytest.mark.parametrize("slots", [4, 11])
+def test_layer_major_prefill_equals_span_by_span_and_resident(tmp_path, slots):
+    mx.random.seed(11)
+    chunks = [mx.random.normal((1, SPAN, D)) for _ in range(5)]
+    want, want_caches = _prefill(_stack_model(tmp_path, save=True), chunks, layer_major=False)
+    streamed = _stack_model(tmp_path)
+    arenas = es.attach(streamed, tmp_path, slots)
+    es_calls = _count_reads(arenas)
+    span_major, _ = _prefill(streamed, chunks, layer_major=False)
+    span_reads = len(es_calls)
+    es_calls.clear()
+    before = dict(es.LAYER_MAJOR)
+    got, caches = _prefill(streamed, chunks, layer_major=True)
+    assert es.LAYER_MAJOR["steps"] == before["steps"] + 1 and es.LAYER_MAJOR["spans"] == before["spans"] + len(chunks)
+    assert es.LAYER_MAJOR["stacks"] > before["stacks"]  # engaged: layer stacks were built for the shared reads
+    for w, a, b in zip(want, span_major, got, strict=True):
+        assert mx.array_equal(w, a) and mx.array_equal(w, b)
+    for wc, c in zip(want_caches, caches, strict=True):
+        assert mx.array_equal(wc.keys[..., : wc.offset, :], c.keys[..., : c.offset, :]) and c.offset == len(chunks) * SPAN
+    # every layer's experts were read once for the whole prompt, not once per span
+    assert sorted(es_calls) == sorted(set(es_calls)) and len(es_calls) <= LAYERS
+    assert span_reads > len(es_calls)
+
+
+def test_layer_major_failure_unwinds_every_span(tmp_path):
+    mx.random.seed(11)
+    chunks = [mx.random.normal((1, SPAN, D)) for _ in range(3)]
+    _stack_model(tmp_path, save=True)
+    streamed = _stack_model(tmp_path)
+    arenas = es.attach(streamed, tmp_path, 4)
+    arenas[0].files.read = lambda *a, **k: (_ for _ in ()).throw(OSError("injected"))
+    with pytest.raises(OSError):
+        _prefill(streamed, chunks, layer_major=True)
+    assert es._RUN is None
+    # the staged tensors were put back: the model still runs span by span once reads work again
+    del arenas[0].files.read
+    _prefill(streamed, chunks, layer_major=False)
+
+
+class _MixedStack(_Stack):
+    """Even layers keep a recurrent state (an ArraysCache sum of the tokens seen), odd layers a KV cache."""
+
+    def __init__(self, switches):
+        super().__init__(switches)
+
+    def __call__(self, x, caches):
+        from mlx_vlm.models.cache import ArraysCache
+
+        for i, (blk, c) in enumerate(zip(self.layers, caches, strict=True)):
+            if isinstance(c, ArraysCache):
+                prev = c[0]
+                s = x.sum(axis=1, keepdims=True) if prev is None else prev + x.sum(axis=1, keepdims=True)
+                c[0] = s
+                x = x + 0.01 * s
+                scores = blk.mlp.gate(x)
+                inds = mx.argpartition(-scores, K - 1, axis=-1)[..., :K]
+                w = mx.softmax(mx.take_along_axis(scores, inds, axis=-1), axis=-1)
+                x = x + (blk.mlp.switch_mlp(x, inds) * w[..., None]).sum(-2)
+            else:
+                x = blk(x, c)
+        return x
+
+
+def _mixed_caches(n):
+    from mlx_vlm.models.cache import ArraysCache, KVCache
+
+    return [ArraysCache(size=1) if i % 2 == 0 else KVCache() for i in range(n)]
+
+
+def _state_of(c):
+    from mlx_vlm.models.cache import ArraysCache
+
+    if isinstance(c, ArraysCache):
+        return [mx.array(c[0])]
+    return [mx.array(c.keys[..., : c.offset, :]), mx.array(c.values[..., : c.offset, :])]
+
+
+def test_layer_major_taps_snapshot_every_layer_at_each_span_end(tmp_path):
+    """A checkpoint inside a layer-major pass is assembled from per-layer snapshots taken as the span passes each layer
+    (KV and recurrent state): bit-equal to the caches a span-by-span prefill holds right after that span."""
+    from mlx_vlm.apc_adapters import clone_cache_entry
+
+    mx.random.seed(11)
+    chunks = [mx.random.normal((1, SPAN, D)) for _ in range(4)]
+    model = _MixedStack(_stack_model(tmp_path, save=True).layers and [b.mlp.switch_mlp for b in _stack_model(tmp_path).layers])
+    ref_caches = _mixed_caches(LAYERS)
+    want, want_out = [], []  # per span: per layer state right after that span, and the span's output
+    for x in chunks:
+        want_out.append(model(x, ref_caches))
+        want.append([_state_of(c) for c in ref_caches])
+        mx.eval(want_out[-1], [a for layer in want[-1] for a in layer])
+    streamed = _MixedStack([b.mlp.switch_mlp for b in _stack_model(tmp_path).layers])
+    es.attach(streamed, tmp_path, 4)
+    caches = _mixed_caches(LAYERS)
+    snaps = [[None] * LAYERS for _ in chunks]
+
+    def tap_for(k):
+        def tap(lo, hi):
+            last = LAYERS - 1 if hi is None else hi
+            for i in range(lo, last + 1):
+                snaps[k][i] = clone_cache_entry(caches[i], min_capacity_tokens=None, eval_targets=[])
+                mx.eval(_state_of(snaps[k][i]))
+
+        return tap
+
+    es.layer_major([lambda x=x: streamed(x, caches) for x in chunks], [tap_for(k) for k in range(len(chunks))])
+    for k in range(len(chunks)):
+        for i in range(LAYERS):
+            assert snaps[k][i] is not None, (k, i)
+            for a, b in zip(want[k][i], _state_of(snaps[k][i]), strict=True):
+                assert mx.array_equal(a, b), f"span {k} layer {i}"
+    # a checkpoint assembled from the snapshots restores like the span-by-span one: continuing from an interior
+    # span's snapshot gives the outputs of the spans after it exactly
+    for k in range(len(chunks) - 1):
+        restored = [snaps[k][i] for i in range(LAYERS)]
+        for j in range(k + 1, len(chunks)):
+            got = streamed(chunks[j], restored)
+            mx.eval(got)
+            assert mx.array_equal(got, want_out[j]), f"restore at span {k}, continue span {j}"
+
+
+def _fake_driver(layers, streamed=True):
+    from types import SimpleNamespace
+
+    from yunshu_engine.round_driver.driver import RoundDriver
+
+    drv = SimpleNamespace(
+        layer=SimpleNamespace(name="generic", apc_view=lambda c: c),
+        dflash=None,
+        _streamed=streamed,
+        lm=SimpleNamespace(model=SimpleNamespace(layers=[None] * layers)),
+    )
+    drv._can_snapshot = lambda row: RoundDriver._can_snapshot(drv, row)
+    return drv, RoundDriver._ckpt_inline
+
+
+def _fake_row(cache):
+    from types import SimpleNamespace
+
+    req = SimpleNamespace(embeds=None, position_ids=None, prompt_logprobs=None, cache_store=True)
+    return SimpleNamespace(cache=cache, mtp_cache=None, req=req, snap_ok=None)
+
+
+def test_a_cache_without_a_snapshot_form_keeps_the_step_ending_rule(monkeypatch):
+    """No checkpoint is ever lost: a row with a cache type APC cannot clone is not run with checkpoints inside a step
+    (it keeps the step-ending rule, counted), while ordinary KV / recurrent caches are."""
+    from mlx_vlm.models.cache import ArraysCache, KVCache
+
+    drv, inline = _fake_driver(3)
+    ok = _fake_row([KVCache(), ArraysCache(size=1), KVCache()])
+    assert inline(drv, ok) is True and ok.snap_ok is True
+
+    class Opaque:
+        pass
+
+    before = es.LAYER_MAJOR["fallback_rows"]
+    bad = _fake_row([KVCache(), Opaque(), KVCache()])
+    assert inline(drv, bad) is False and bad.snap_ok is False
+    assert es.LAYER_MAJOR["fallback_rows"] == before + 1
+    assert inline(drv, bad) is False and es.LAYER_MAJOR["fallback_rows"] == before + 1  # decided once per row
+    short = _fake_row([KVCache(), KVCache()])  # not one cache per decoder layer
+    assert inline(drv, short) is False
+
+
+def test_admission_estimate_counts_the_checkpoint_snapshots():
+    from yunshu_engine import memory_admission as ma
+
+    kv, fixed = 12 * 1024, 150 << 20
+    gate = ma.MemoryGate(kv_per_token=kv, act_per_token=0)
+    base = gate.estimate(65536, 0)
+    assert gate.snapshot_bytes(65536) == 0  # not streaming: no term
+    gate.ckpt_per_token, gate.ckpt_fixed, gate.ckpt_spans = kv, fixed, 7
+    assert gate.snapshot_bytes(65536) == 7 * (65536 * kv + fixed)  # one copy per interior checkpoint a step holds
+    assert gate.estimate(65536, 0) - base == gate.snapshot_bytes(65536)
+    assert gate.snapshot_bytes(3000) == 1 * (3000 * kv + fixed) and gate.snapshot_bytes(1000) == 0
+
+
+def test_the_plan_reserves_the_snapshots_and_counts_the_recurrent_state():
+    from yunshu_engine import memory_admission as ma
+
+    cfg = {"text_config": {**GLM_LIKE["text_config"]}}
+    cfg["text_config"]["linear_attn_config"] = {"num_heads": 64, "head_dim": 128, "kda_layers": list(range(34))}
+    assert ma.recurrent_state_bytes(cfg) == 34 * 64 * 128 * 128 * 4
+    assert ma.recurrent_state_bytes(GLM_LIKE) == 0
+    gib = ma.GIB
+    args = dict(
+        weights_bytes=int(102.7 * gib), experts_bytes=int(87.7 * gib), total_bytes=128 * gib, working_set=108 * gib,
+        ceiling_gb=None, reserve_bytes=int(6.4 * gib), context_tokens=65536, apc_bytes=5 * gib,
+    )
+    plain = ma.plan_resident(cfg, **args)
+    snap = ma.plan_resident(cfg, snapshot_ckpts=True, **args)
+    assert snap.context_bytes > plain.context_bytes and snap.share <= plain.share
+    assert snap.used <= snap.limit
+
+
+
+def test_the_layer_major_setting_is_on_by_default_and_turns_the_inline_checkpoints_off(monkeypatch):
+    """YUNSHU_ESTREAM_LAYER_MAJOR: on by default; off, a checkpoint ends a streamed prefill step again (the step-ending rule)."""
+    from mlx_vlm.models.cache import KVCache
+
+    from yunshu_engine import settings
+
+    drv, inline = _fake_driver(2)
+    assert settings.get("YUNSHU_ESTREAM_LAYER_MAJOR") is True
+    assert inline(drv, _fake_row([KVCache(), KVCache()])) is True
+    monkeypatch.setenv("YUNSHU_ESTREAM_LAYER_MAJOR", "0")
+    assert settings.get("YUNSHU_ESTREAM_LAYER_MAJOR") is False
+    assert inline(drv, _fake_row([KVCache(), KVCache()])) is False
+
+
+def test_streaming_is_per_model_and_unloading_gives_the_experts_back(tmp_path):
+    """Two models in one process, one streamed and one not: only the streamed one streams. The old process-global counter
+    stayed true after the streamed model was unloaded, so the next (resident) model ran the streamed prefill path."""
+    _build(tmp_path)
+    plain = Model(_build_streamed(tmp_path))
+    streamed = Model(_build_streamed(tmp_path))
+    assert not es.streams(plain) and not es.streams(streamed)
+    arenas = es.attach(streamed, tmp_path, 4)
+    assert es.streams(streamed) and not es.streams(plain)  # the other model is untouched by the attach
+    files = arenas[0].files
+    es.release(arenas)  # the engine's unload
+    assert all(a.files is None and not a.arrays for a in arenas)
+    assert files._fds == {} and files._pool._shutdown  # descriptors closed, read threads stopped
+    es.release(arenas)  # idempotent
+    # a model loaded after the unload is not a streamed one, whatever was attached before
+    assert not es.streams(Model(_build_streamed(tmp_path)))
+    assert not es.streams(object())
+
+
+def test_a_resident_models_driver_never_takes_the_streamed_path(monkeypatch):
+    """The round driver reads whether ITS model streams (not a process-wide flag): a resident model keeps the step-ending
+    rule and the default step budget even while another model in the process streams."""
+    from mlx_vlm.models.cache import KVCache
+
+    drv, inline = _fake_driver(2, streamed=False)
+    assert inline(drv, _fake_row([KVCache(), KVCache()])) is False
+    drv, inline = _fake_driver(2, streamed=True)
+    assert inline(drv, _fake_row([KVCache(), KVCache()])) is True

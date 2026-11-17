@@ -49,6 +49,7 @@ import mlx.core as mx
 from . import gc_policy, netguard, next_turn, settings
 from .arch import registry
 from .memory_admission import (
+    APC_FLUSH_KV_FACTOR,
     MemoryAdmissionError,
     memory_limit_error,
     metal_oom_refusal,
@@ -1226,6 +1227,12 @@ class VLMEngine:
             with contextlib.suppress(Exception):
                 await asyncio.get_running_loop().run_in_executor(None, apc.close)
         self._family_hooks().forget(self._model)
+        arenas = getattr(self, "_estream_arenas", None)
+        if arenas:  # streamed experts: close the files, drop the arenas (their device memory) with this model
+            from . import expert_stream
+
+            expert_stream.release(arenas)
+        self._estream_arenas = None
         self._hooks = None
         self._model = None
         self._tokenizer = None
@@ -2448,9 +2455,15 @@ class VLMEngine:
             ceiling_gb=settings.get("YUNSHU_MAX_MEMORY_GB"),
             reserve_gb=settings.get("YUNSHU_MEMORY_RESERVE_GB"),
         )
+        arenas = getattr(self, "_estream_arenas", None)
+        if gate is not None and arenas and measure and settings.get("YUNSHU_ESTREAM_LAYER_MAJOR"):
+            # the generic layer's layer-major prefill snapshots the cache at every checkpoint inside a step
+            gate.ckpt_per_token = gate.kv_per_token
+            gate.ckpt_fixed = int(getattr(measured, "fixed", 0) or 0)
+            gate.ckpt_spans = max(0, expert_stream.STEP_TOKENS // expert_stream.APC_GRID - 1)
         if gate is not None and getattr(self, "_apc_backend", None) is not None:
-            # 1.15 x the KV bytes: what the checkpoint flush copies (measured on the 27B, 54K and 113K)
-            gate.flush_per_token = int(gate.kv_per_token * 1.15)
+            # what the checkpoint flush copies, as a multiple of the KV bytes (memory_admission.APC_FLUSH_KV_FACTOR)
+            gate.flush_per_token = int(gate.kv_per_token * APC_FLUSH_KV_FACTOR)
         if gate is not None:
             logger.info(
                 "Memory admission: KV %.0f KiB/token, keeping %.1f GiB free",
@@ -2495,6 +2508,8 @@ class VLMEngine:
             ceiling_gb=settings.get("YUNSHU_MAX_MEMORY_GB"),
             reserve_bytes=int(float(reserve) * GIB) if reserve is not None else default_reserve_bytes(total),
             context_tokens=int(settings.get("YUNSHU_ESTREAM_CONTEXT_TOKENS")) or MIN_CONTEXT_TOKENS,
+            snapshot_ckpts=bool(settings.get("YUNSHU_ESTREAM_LAYER_MAJOR"))
+            and not self.is_spec_model_type(getattr(self, "_config", {}).get("model_type")),
         )
         if plan.share > 0:
             logger.warning("Expert streaming (automatic): %s", plan.describe())
@@ -3206,6 +3221,10 @@ class VLMEngine:
         runner.clear_on_idle = bool(getattr(self, "_mx_large_model", False))
         runner.stop_tokens = set(self._get_eos_ids())
         runner.inflight = lambda: self._active_count
+        if drafter is not None:
+            built = hooks.warm(self._model)
+            if built:
+                logger.info("Family kernel plans built at load: %d", built)
         runner.memory_gate = self._build_memory_gate(
             measure=generic_layer,
             packed_chunk=(

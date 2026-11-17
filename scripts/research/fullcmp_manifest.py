@@ -10,7 +10,6 @@ Scope (replaces the designed grid; target <= 48 GPU hours including 3 reps, NO s
             1K/32K; idle 5 s at 8K/32K/128K; restart-with-disk-cache at 32K; mixed (128K + 7 x 1K) once;
             images 1 and 4 at 1K
   B4        behaviour checks, once per engine (7 checks, 1 rep, 3 min per engine)
-  B5        agents: Claude Code only, on Yunshu + ONE placeholder competitor, every agentbench task x 3 reps
   DROPPED   256K, conc 16, out 8192, secondary models (Flash-Next, Qwen3.5, 8-bit, bf16), soak, Codex, opencode
 
 Row status (never silently dropped):
@@ -29,7 +28,6 @@ Cost model (est_gpu_min per row, REPS included, minutes), fitted to measured cel
   Each cell is one tfbench invocation, so each row pays its own server start (ready_s) and the
   memory idle + shutdown (OVERHEAD_S). The measured record is scripts/research/fullcmp_cell_timing.json
   (per-number provenance); the 7 complete yunshu B1 cells reproduce it within about 1 s.
-  B5 agent rows still share one server per (engine, agent) group.
 
 Every measured constant is in ENGINE_PERF with its source. Engines without a measurement use the Yunshu
 curve and are flagged in 'assumed'. Concurrency slowdown: see SLOW_POINTS and slowdown().
@@ -61,9 +59,6 @@ TARGET_GPU_H = 48.0
 REPS = 2  # 2 reps per cell; fullcmp_reps.py adds rep 3 only where the rule says need_rep3
 BEHAVIOUR_REPS = 1
 BEHAVIOUR_MIN = 3.0  # per engine: the 7 checks plus one boot (ASSUMED budget)
-# ASSUMED per-run cap for one Claude Code agentbench run. PERF_TREND 2026-10-23 ran 62 runs in
-# 12-minute budget shards; the per-run average was not recorded, so this is an upper bound.
-AGENT_RUN_MIN = 12.0
 _TIMING_PATH = Path(__file__).with_name("fullcmp_cell_timing.json")
 TIMING = json.loads(_TIMING_PATH.read_text())
 _PLAN = TIMING["yunshu"]["planning"]
@@ -580,8 +575,6 @@ ENGINES = {
     ),
 }
 ENGINE_IDS = [e for e in ENGINES if e != PLACEHOLDER]
-AGENT_ENGINES = ["yunshu", PLACEHOLDER]
-AGENTS = ["claude"]  # Claude Code only (scope 2026-11-03)
 BEHAVIOUR_CHECKS = [
     "cancel_latency",
     "stop_sequences",
@@ -595,7 +588,6 @@ BATCH_NAMES = {
     "B1": "B1 core cross, 27B 4-bit, conc 1",
     "B2": "B2 main sweeps, 27B 4-bit",
     "B4": "B4 behaviour checks (once per engine)",
-    "B5": "B5 agents (Claude Code x agentbench, Yunshu + 1 placeholder)",
 }
 # Engines whose restart cell cannot hit a disk tier as the harness launches them, with the evidence. One table for
 # the manifest (their restart cells are 'unsupported') and the audit (a restart cell that ran anyway shows
@@ -800,48 +792,11 @@ def _behaviour_row(eng, check):
     }
 
 
-def agent_tasks():
-    """Task ids from scripts/research/agentic: custom task dirs + polyglot slugs (the agentbench set)."""
-    custom = sorted(
-        d.name for d in (AGENTIC / "tasks").iterdir() if (d / "task.json").exists()
-    )
-    tree = ast.parse((AGENTIC / "tasks.py").read_text())
-    slugs = []
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and any(
-            isinstance(t, ast.Name) and t.id == "POLYGLOT" for t in node.targets
-        ):
-            slugs = [ast.literal_eval(v) for v in node.value.elts]
-    return custom + [f"polyglot-{s}" for s in slugs]
 
 
-def _agent_row(eng, agent, task):
-    e = ENGINES[eng]
-    if not e["supported"]:
-        st, why = UNS, e["reason"]
-    elif agent == "claude" and e["caps"].get("anthropic") is False:
-        st, why = UNS, "Claude Code needs the Anthropic Messages route (census: none)"
-    else:
-        st, why = UNV, f"{agent} agent run; census pending"
-    return {
-        "id": f"B5.agent.{agent}.{eng}.{task}",
-        "batch": "B5",
-        "sweep": "agent",
-        "table": "agent",
-        "engine": eng,
-        "engine_version": e["version"],
-        "model": PRIMARY,
-        "agent": agent,
-        "task": task,
-        "status": st,
-        "reason": why,
-        "reps": REPS,
-        "_work_min": AGENT_RUN_MIN * REPS if st != UNS else 0.0,
-        "_group": ("B5", eng, "agent"),
-    }
 
 
-def build_rows(engines=None, tasks=None):
+def build_rows(engines=None):
     """Return (rows, meta). Deterministic: same inputs -> same rows in the same order."""
     engines = list(engines or ENGINE_IDS)
     rows = []
@@ -851,11 +806,6 @@ def build_rows(engines=None, tasks=None):
     for eng in engines:
         for check in BEHAVIOUR_CHECKS:
             rows.append(_behaviour_row(eng, check))
-    task_ids = agent_tasks() if tasks is None else tasks
-    for eng in AGENT_ENGINES:
-        for agent in AGENTS:
-            for task in task_ids:
-                rows.append(_agent_row(eng, agent, task))
     # server boots: one server per (batch, engine, server kind) group and rep, shared by its rows
     groups = defaultdict(list)
     for r in rows:
@@ -865,16 +815,11 @@ def build_rows(engines=None, tasks=None):
         eng = g[1]
         if eng not in ENGINE_PERF or ENGINE_PERF[eng]["ready_s"] <= 0:
             continue
-        if g[0] != "B5":
-            # a cell is one tfbench invocation: it starts its own server (fresh process), then the
-            # memory idle and shutdown (OVERHEAD_S). Nothing is shared between cells.
-            boot = (ENGINE_PERF[eng]["ready_s"] + OVERHEAD_S) * REPS / 60.0
-            for r in members:
-                r["_work_min"] += boot
-            continue
-        boot = ENGINE_PERF[eng]["ready_s"] * REPS / 60.0
+        # a cell is one tfbench invocation: it starts its own server (fresh process), then the
+        # memory idle and shutdown (OVERHEAD_S). Nothing is shared between cells.
+        boot = (ENGINE_PERF[eng]["ready_s"] + OVERHEAD_S) * REPS / 60.0
         for r in members:
-            r["_work_min"] += boot / len(members)
+            r["_work_min"] += boot
     for r in rows:
         work = r.pop("_work_min")
         r.pop("_group", None)
@@ -959,7 +904,6 @@ def _meta():
         "constants": {
             "REPS": REPS,
             "BEHAVIOUR_MIN": BEHAVIOUR_MIN,
-            "AGENT_RUN_MIN": AGENT_RUN_MIN,
             "WARM_TTFT_S": WARM_TTFT_S,
             "FOLLOWUP_NEW_TOKENS": FOLLOWUP_NEW_TOKENS,
             "THINK_TOKENS": THINK_TOKENS,
@@ -1079,8 +1023,8 @@ def summarize(rows, out=sys.stdout):
     w(
         "GPU hours by engine and batch (planned rows only; reps and server boots included)\n"
     )
-    w("| engine | B1 | B2 | B4 | B5 | total h | rows unv/unsup/cut |\n")
-    w("|---|---:|---:|---:|---:|---:|---:|\n")
+    w("| engine | B1 | B2 | B4 | total h | rows unv/unsup/cut |\n")
+    w("|---|---:|---:|---:|---:|---:|\n")
     for eng in ENGINE_IDS + [PLACEHOLDER]:
         rs = [r for r in rows if r["engine"] == eng]
         if not rs:
@@ -1088,7 +1032,7 @@ def summarize(rows, out=sys.stdout):
         cc = Counter(r["status"] for r in rs)
         w(
             f"| {eng} | {_h(rs, 'B1'):.2f} | {_h(rs, 'B2'):.2f} | {_h(rs, 'B4'):.2f} | "
-            f"{_h(rs, 'B5'):.2f} | {_h(rs):.2f} | {cc[UNV]}/{cc[UNS]}/{cc[CUT]} |\n"
+            f"{_h(rs):.2f} | {cc[UNV]}/{cc[UNS]}/{cc[CUT]} |\n"
         )
     w("\nPer batch\n| batch | rows | h planned |\n|---|---:|---:|\n")
     for b in BATCH_NAMES:
@@ -1105,7 +1049,7 @@ def summarize(rows, out=sys.stdout):
 def constants_block():
     lines = ["\nConstants and assumptions that matter\n"]
     lines.append(
-        f"REPS {REPS}; AGENT_RUN_MIN {AGENT_RUN_MIN} (ASSUMED per-run cap; B5 is the largest batch); "
+        f"REPS {REPS}; "
         f"FALLBACK_SLOPE {FALLBACK_SLOPE} (ASSUMED: 1 + slope*(N-1) for unmeasured concurrency)\n"
     )
     lines.append(

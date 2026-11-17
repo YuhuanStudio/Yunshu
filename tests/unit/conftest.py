@@ -183,6 +183,42 @@ def _restore_mlx_default_device():
 
 
 @pytest.fixture(autouse=True)
+def _restore_expert_stream_state():
+    """``expert_stream.attach`` counted the models that stream experts in a process-global that nothing decremented: a test that attached left
+    ``active()`` true for every later test in the worker, and the round driver then ran layer-major (test_round_driver's step-shape tests
+    failed only in -n 8 suite order). The module's process-global state is put back after each test; only the attributes that exist are
+    touched (the per-model streaming rewrite removes ``_ATTACHED``), and a module not imported yet is left alone."""
+    names = ("_ATTACHED", "_RUN", "LAYER_MAJOR")
+
+    def snapshot(es):
+        out = {}
+        for n in names:
+            if hasattr(es, n):
+                v = getattr(es, n)
+                out[n] = list(v) if isinstance(v, list) else dict(v) if isinstance(v, dict) else v
+        return out
+
+    es = _sys.modules.get("yunshu_engine.expert_stream")
+    saved = snapshot(es) if es is not None else None
+    yield
+    es = _sys.modules.get("yunshu_engine.expert_stream")
+    if es is None:
+        return
+    for n in names:
+        if not hasattr(es, n):
+            continue
+        cur = getattr(es, n)
+        want = saved[n] if saved is not None and n in saved else ([0] if n == "_ATTACHED" else None)
+        if isinstance(cur, list) and isinstance(want, list):
+            cur[:] = want
+        elif isinstance(cur, dict) and isinstance(want, dict):
+            cur.clear()
+            cur.update(want)
+        elif want is not None or n == "_RUN":
+            setattr(es, n, want)
+
+
+@pytest.fixture(autouse=True)
 def _isolated_files_store(tmp_path_factory, monkeypatch):
     """Files, batches and their records default to ~/.yunshu/files, which is one directory for every test in a worker
     (HOME is the session's throwaway root). test_route_checks_harness[batches] left an unfinished batch there; the next

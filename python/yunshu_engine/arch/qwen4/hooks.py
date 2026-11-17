@@ -122,6 +122,21 @@ class Qwen4Hooks(LoadHooks):
         self._mtp_weights = None
         return head
 
+    def warm(self, model) -> int:
+        # the GDN verify plans (stacked projection rows, about 2 GiB on the 27B-class Flash-Next checkpoint) are
+        # built on the first speculative window; at load they are part of the baseline, not growth after it
+        import mlx.core as mx
+
+        from ...kernels import qwen4_gdn
+
+        built = 0
+        for _, module in model.language_model.named_modules():
+            plan = qwen4_gdn.plan_for(module)
+            if plan is not None:
+                mx.eval(plan)
+                built += 1
+        return built
+
     def release(self) -> None:
         self._mtp_weights = None
 

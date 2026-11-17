@@ -141,6 +141,7 @@ patch release collects them.
 
 - A rejected draft tail on a pooled-KV cache (DeepSeek-V4, GLM-5.3) could not be cut once its window had completed; such windows now always run in a cache transaction (`round_driver/generic.py`, found by `tests/unit/test_window_rollback_fuzz.py`).
 - Mamba2-style mixers in a decode window (Nemotron-H) took the chunked SSM path and wrote state straight into the cache, so a window transaction refused to commit; they now run per position and record their states (`kernels/window_ssm.py`).
+- A checkpoint that ships its MTP head as `mtp-weights.safetensors` beside an index that does not list it (Qwen3.5-9B-MLX-4bit, the 0.8B checkpoint) now drafts with that head; the engine used to ignore it and serve plain rows (`draft=off`).
 - Prefix cache: a follow-up that keeps the document and asks a new question hits the checkpoint below the final one again (a near-final skip dropped it, so cached_tokens was 0; qwen3.5-9b A/B follow-up now 4928 cached tokens).
 - Prefix cache SSD tier: a postponed checkpoint is written when the writer goes idle (a SIGKILL after a long prompt restored only the 42-token head), and an MLA latent (keys-only) cache is no longer dropped as foreign on read (GLM-5.3 restart: cached_tokens 0 -> 32767).
 - Console cache clear: the finished reply held for its follow-up no longer refills the RAM cache about 1 s after the clear.

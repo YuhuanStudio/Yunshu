@@ -39,8 +39,9 @@ class FakeGq:
     """submit() plays the job: each scripted attempt appends its events to the file the way the session process would."""
 
     def __init__(
-        self, attempts, contended=False, started=1000.0, ended=1060.0, pauses=()
+        self, attempts, contended=False, started=1000.0, ended=1060.0, pauses=(), job_fields=None
     ):
+        self.job_fields = job_fields or {}
         self.attempts, self.contended, self.span, self.pauses = (
             list(attempts),
             contended,
@@ -66,6 +67,7 @@ class FakeGq:
             "ended": self.span[1],
             "pauses": self.pauses,
             "contended": self.contended,
+            **self.job_fields,
         }
         return SimpleNamespace(
             id=jid, d=d, state="done", rc=0, contended=self.contended
@@ -245,3 +247,31 @@ def test_a_model_with_several_restart_groups_runs_them_in_one_job(tmp_path):
     assert statuses == ["PASS"] * 3 and len(gq.submits) == 1
     sess = [e for e in ev if e["t"] == "session"][-1]
     assert sess["status"] == "done" and sess["loads"] == 3
+
+
+def test_a_memory_or_speed_verdict_fails_when_the_job_swapped_over_1_gb(tmp_path):
+    """estream-glm-ladder3 had job_swap 21.4 GB and the memory verdict did not name it: the swap fails every memory / ladder / speed cell with the value."""
+    cells = [cell("memory_long", kind="memory_ladder"), cell("speed_decode", kind="speed"), cell("plain")]
+    gq = FakeGq([[SESSION, cell_ev("r1", "memory_long"), cell_ev("r1", "speed_decode"), cell_ev("r1", "plain"), OK, DONE]],
+                job_fields={"job_swap_mb": 21400.0, "swap_mb": 0.5, "state": "done"})
+    statuses, _, ev = collect(gq, cells, tmp_path)
+    assert statuses == ["FAIL", "FAIL", "PASS"]  # the plain http cell does not measure memory
+    why = {e["cell_id"]: e["reasons"] for e in ev if e["t"] == "cell"}
+    assert any("21400 MB" in r and "job's own swap" in r for r in why["memory_long"])
+    assert any("21400 MB" in r for r in why["speed_decode"]) and why["plain"] == []
+
+
+def test_host_swap_growth_and_an_unreadable_swap_value_fail_too(tmp_path):
+    cells = [cell("memory_long", kind="memory_ladder")]
+    gq = FakeGq([[SESSION, cell_ev("r1", "memory_long"), OK, DONE]], job_fields={"job_swap_mb": 0.0, "swap_mb": 3500.0, "state": "done"})
+    st, _, ev = collect(gq, cells, tmp_path)
+    assert st == ["FAIL"] and any("host swap growth" in r and "3500 MB" in r for e in ev if e["t"] == "cell" for r in e["reasons"])
+    gq = FakeGq([[SESSION, cell_ev("r1", "memory_long"), OK, DONE]], job_fields={"job_swap_mb": None, "swap_mb": 0.0, "state": "done"})
+    st, _, ev = collect(gq, cells, tmp_path / "b" if (tmp_path / "b").mkdir() is None else tmp_path)
+    assert st == ["FAIL"] and any("unreadable" in r for e in ev if e["t"] == "cell" for r in e["reasons"])
+
+
+def test_a_quiet_job_with_little_swap_keeps_its_verdicts(tmp_path):
+    gq = FakeGq([[SESSION, cell_ev("r1", "memory_long"), OK, DONE]], job_fields={"job_swap_mb": 0.0, "swap_mb": 0.07, "state": "done"})
+    st, _, _ = collect(gq, [cell("memory_long", kind="memory_ladder")], tmp_path)
+    assert st == ["PASS"]

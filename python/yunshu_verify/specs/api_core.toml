@@ -1,6 +1,7 @@
 # Core API cells that run on the in-process app (no model) and on any served model.
 
 [cell.health_live]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:GET /health", "route:GET /health/live", "route:GET /version", "route:GET /api/version"]
 level = "L1"
 kind = "http_case"

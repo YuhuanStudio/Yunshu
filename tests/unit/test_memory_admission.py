@@ -423,3 +423,61 @@ def test_admission_asks_for_the_estimate_margin():
     fits = gate.max_prompt_tokens(5000, 0, 1_000_000)
     assert int(gate.estimate(fits, 0) * (1 + ma.ESTIMATE_MARGIN)) <= 1_000_000
     assert int(gate.estimate(fits + 1, 0) * (1 + ma.ESTIMATE_MARGIN)) > 1_000_000
+
+
+# --------------------------------------------------------------- a burst of long prompts (Flash-Next / GLM shaped gates)
+BURST_SHAPES = {
+    # kv bytes per token, measured prefill workspace (fixed bytes, bytes per context token), host available GiB
+    "flash_next": (24 * 1024, (int(2.68e9), 35858), 60.0),
+    "glm_mla": (90 * 1024, (int(3.5e9), 60000), 60.0),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(BURST_SHAPES))
+@pytest.mark.parametrize("rows", [4, 8])
+def test_burst_of_long_prompts_admits_what_fits_and_holds_the_rest(shape, rows):
+    """4 or 8 simultaneous 64K prompts: the admitted set's estimates (with the margin) fit the headroom under the reserve,
+    the rest wait in the queue (a hold, never an error), and each admitted request's growth is counted for the next."""
+    kv, workspace, avail = BURST_SHAPES[shape]
+    gate = ma.MemoryGate(
+        kv_per_token=kv,
+        act_per_token=0,
+        workspace=workspace,
+        reserve_bytes=int(6.4 * GIB),
+        read=lambda: host(avail),
+        ttl_s=0.0,
+    )
+    r = _runner(gate)
+    jobs = [_job(65_536, 200) for _ in range(rows)]
+    running: list = []
+    for j in jobs:
+        if not r._memory_wait(j, running):
+            running.append(j)
+    assert running, "the first request of an idle runner is always admitted"
+    room = avail * GIB - gate.reserve
+    for k, j in enumerate(running[1:], start=1):
+        # each later admission fit beside the earlier ones (their estimates still count in full: nothing has materialized)
+        assert sum(x.mem_est for x in running[:k]) + j.mem_est * (1 + ma.ESTIMATE_MARGIN) <= room
+    held = [j for j in jobs if j not in running]
+    for j in held:
+        assert j.stats.queue_reason == "memory" and j.mem_held_at
+        # and it really did not fit beside everything admitted
+        assert sum(x.mem_est for x in running) + j.mem_est * (1 + ma.ESTIMATE_MARGIN) > room
+    assert len(running) + len(held) == rows
+
+
+def test_a_prompt_that_alone_exceeds_the_working_set_is_refused_not_an_internal_error():
+    from yunshu_engine.memory_admission import PromptTooLongError
+
+    kv, workspace, avail = BURST_SHAPES["flash_next"]
+    gate = ma.MemoryGate(
+        kv_per_token=kv,
+        act_per_token=0,
+        workspace=workspace,
+        reserve_bytes=int(6.4 * GIB),
+        read=lambda: host(avail),
+        ceiling_free=lambda: 10 * GIB,
+        ttl_s=0.0,
+    )
+    with pytest.raises(PromptTooLongError):
+        _runner(gate)._memory_wait(_job(400_000, 200), [])

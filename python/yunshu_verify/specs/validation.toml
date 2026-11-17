@@ -4,6 +4,7 @@
 # Probes TOML cannot hold (null, integers above int64, non-JSON bytes) are `raw` strings.
 
 [cell.request_validation_chat]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L0"
 kind = "error_sweep"
@@ -46,6 +47,7 @@ probe = [
 ]
 
 [cell.request_validation_completions]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/completions"]
 level = "L0"
 kind = "error_sweep"
@@ -64,6 +66,7 @@ probe = [
 ]
 
 [cell.request_non_object_bodies]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions", "route:POST /v1/completions", "route:POST /v1/responses"]
 level = "L0"
 kind = "error_sweep"
@@ -83,6 +86,7 @@ probe = [
 # for a model that is not loaded answers 404 or 503, never a 200 or a 500 page. (The other malformed bodies of that gate are
 # probes of request_validation_chat.)
 [cell.error_contract_chat]
+tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]
 level = "L0"
 kind = "http_case"
