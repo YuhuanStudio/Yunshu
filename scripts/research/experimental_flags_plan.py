@@ -55,15 +55,6 @@ EVIDENCE = {
         ],
         "Identity and APC equivalence hold on GLM-5.3; the cold TTFT table at 8K/32K/64K (6953-token prompt 133 s -> 38 s) and a Flash-Next packed-layer path are the open items before the flag is deleted.",
     ),
-    "YUNSHU_ESTREAM_DIRECT_LOAD": (
-        "prefill",
-        "pending",
-        [
-            "tests/unit/test_expert_stream.py (direct load == resident bit for bit; the arena is addressable in place)",
-            "scripts/dev/estream_zerocopy_probe.py (M3: pread into the arena 0.18 ms vs host buffer + mx.array + scatter 0.48 ms per 2 MiB record)",
-        ],
-        "End-to-end GLM / Flash-Next decode tok/s on P5Plus, internal and Micron, direct against the host-buffer path, is the open item before the default flips.",
-    ),
     "YUNSHU_GENERIC_HEAD": (
         "generic_head",
         "pending",

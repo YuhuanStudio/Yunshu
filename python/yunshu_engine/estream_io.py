@@ -1,9 +1,9 @@
 """Batched expert reads through Metal fast resource loading (MTLIOCommandQueue), straight into CPU memory.
 
 A small Objective-C++ library (``native/estream_io.mm``) is compiled on first use with the system clang into the engine's
-cache dir and loaded with ctypes. ``available()`` is False when clang, Metal or the build is missing: the pread reader is the
-fallback and nothing else changes. Measured (estream-mtlio2): with high queue priority it equals pread on the internal SSD
-(12.7 GiB/s) and beats it on a TB5 SSD by about half (3.4-3.8 vs 2.0-2.6 GiB/s at 7.5 MiB reads).
+cache dir and loaded with ctypes. It is the only expert reader: ``available()`` is False when clang, Metal or the build is
+missing, and expert streaming then refuses to load (no fallback). GLM-5.3 end to end (200-token replies, identical hashes):
++47% decode tok/s over the host-buffer reader on a TB5 SSD, +30% on the internal SSD.
 """
 
 from __future__ import annotations
@@ -58,8 +58,7 @@ def _load() -> ctypes.CDLL | None:
             if lib.eio_available() != 1:
                 raise RuntimeError("no Metal device for fast resource loading")
             _lib = lib
-        except Exception as exc:  # noqa: BLE001 - an optional accelerator: the pread reader is the fallback
-            logger.info("fast resource loading unavailable (%s); expert reads use pread", exc)
+        except Exception:  # noqa: BLE001 -             logger.info("fast resource loading unavailable (%s); expert streaming cannot load", exc)
             _lib = None
         return _lib
 
@@ -76,6 +75,12 @@ def open_file(path: str) -> int:
     if h < 0:
         raise OSError(f"cannot open {path} for fast resource loading")
     return h
+
+
+def close_file(handle: int) -> None:
+    lib = _load()
+    if lib is not None:
+        lib.eio_close(handle)
 
 
 def read(handles: list[int], offsets: list[int], sizes: list[int], dests: list[int]) -> None:

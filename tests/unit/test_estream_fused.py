@@ -140,4 +140,5 @@ def test_chunks_never_exceed_the_slots_and_cover_every_row(tmp_path):
         union = {int(e) for e in np.asarray(picks)[lo:hi].reshape(-1)}
         assert len(union) <= arena.slots and all(e in arena.slot_of for e in union)
         seen.append((lo, hi))
+        arena.reads(mx.zeros((1,)))  # the consumer's contract: register each chunk's result
     assert seen[0][0] == 0 and seen[-1][1] == 9 and all(a[1] == b[0] for a, b in zip(seen, seen[1:]))

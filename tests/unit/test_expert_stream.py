@@ -1,5 +1,7 @@
 """Streamed experts equal resident experts bit for bit (SwitchGLU over an arena vs the stacked tensors)."""
 
+import os
+
 import mlx.core as mx
 import mlx.nn as nn
 import numpy as np
@@ -71,10 +73,10 @@ def _build_streamed(tmp_path):
 def test_short_read_raises(tmp_path):
     _build(tmp_path)
     files = es.ExpertFiles(tmp_path)
-    sl = files.layers[0][("gate_proj", "weight")]
-    files.layers[0][("gate_proj", "weight")] = es.Slice(sl.path, sl.offset, sl.nbytes * 10**6, sl.shape, sl.dtype)
-    with pytest.raises(es.StreamError):
-        files.read(0, [E - 1])
+    for key, sl in list(files.layers[0].items()):  # every tensor now starts past the end of the file
+        files.layers[0][key] = es.Slice(sl.path, os.path.getsize(sl.path) + 4096, sl.nbytes, sl.shape, sl.dtype)
+    with pytest.raises(es.StreamError, match="past the end"):
+        files.read_rows(0, [E - 1])
 
 
 def _arena(tmp_path, slots):
@@ -83,11 +85,11 @@ def _arena(tmp_path, slots):
 
 
 def _fail_read(arena, calls):
-    def read(layer, experts):
+    def read_into(layer, experts, dests):
         calls.append(list(experts))
         raise OSError("injected read failure")
 
-    arena.files.read = read
+    arena.files.read_into = read_into
 
 
 def test_failed_read_publishes_no_mapping(tmp_path):
@@ -98,42 +100,24 @@ def test_failed_read_publishes_no_mapping(tmp_path):
         arena.ensure([3])
     assert 3 not in arena.slot_of
     # the next call must read again instead of hitting a slot that holds nothing for expert 3
-    del arena.files.read
+    del arena.files.read_into
     arena.ensure([3])
     assert calls == [[3]]
     assert 3 in arena.slot_of
 
 
-def test_failed_read_keeps_old_mapping_intact(tmp_path):
+def test_failed_read_unmaps_the_evicted_experts(tmp_path):
     arena = _arena(tmp_path, slots=2)
     arena.ensure([0, 1])
     before = dict(arena.slot_of)
     calls = []
     _fail_read(arena, calls)
     with pytest.raises(OSError):
-        arena.ensure([2])  # would evict expert 0 if the eviction were published early
-    assert dict(arena.slot_of) == before
-    assert arena.evictions == 0
-    del arena.files.read
-    assert arena.ensure([0, 1]) == before
-
-
-def test_failed_write_unmaps_evicted_experts(tmp_path):
-    arena = _arena(tmp_path, slots=2)
-    arena.ensure([0, 1])
-    real_write = arena._write
-
-    def broken(targets, data):
-        real_write(targets, data)  # the write lands partially ...
-        raise OSError("injected write failure")  # ... and then fails
-
-    arena._write = broken
-    with pytest.raises(OSError):
-        arena.ensure([2])
-    assert 2 not in arena.slot_of
-    assert 0 not in arena.slot_of  # its slot may now hold expert 2's bytes: it must not be served
+        arena.ensure([2])  # loads in place over expert 0's slot: a failed load may have half-filled it
+    assert 2 not in arena.slot_of and 0 not in arena.slot_of  # so expert 0 must not be served from it
+    assert 1 in arena.slot_of and arena.evictions == 0
     assert sorted(arena.free) == sorted(set(range(2)) - set(arena.slot_of.values()))
-    del arena._write
+    del arena.files.read_into
     arena.ensure([0, 2])
     assert set(arena.slot_of) == {0, 2}
 
@@ -154,19 +138,6 @@ def test_full_arena_is_preloaded_and_warm(tmp_path):
     inds = _routes(3, 1)[None]
     got = es.StreamedSwitch(streamed, arena)(x, inds)
     assert mx.array_equal(resident(x, inds), got) and arena.misses == E
-
-
-def test_packed_records_read_identically(tmp_path):
-    _build(tmp_path)
-    plain = es.ExpertFiles(tmp_path)
-    want = plain.read(0, [3, 11, 0])
-    plain.close()
-    es.pack(tmp_path)
-    packed = es.ExpertFiles(tmp_path)
-    assert 0 in packed.packed
-    got = packed.read(0, [3, 11, 0])
-    packed.close()
-    assert want.keys() == got.keys() and all(np.array_equal(want[k], got[k]) for k in want)
 
 
 def test_streamed_bytes_counts_only_the_experts_left_on_disk(tmp_path):
@@ -267,18 +238,6 @@ def test_experts_total_counts_the_stacked_experts(tmp_path):
     assert es.experts_total(tmp_path) == want and es.experts_total(tmp_path / "missing") == 0
 
 
-def test_pack_is_a_sibling_directory_found_automatically(tmp_path):
-    model = tmp_path / "model"
-    model.mkdir()
-    _build(model)
-    es.pack(model)
-    assert es.pack_dir(model) == tmp_path / "model.estream-pack"
-    assert not (model / es.PACK_DIR).exists()  # the checkpoint's own folder is untouched
-    files = es.ExpertFiles(model)
-    assert 0 in files.packed
-    files.close()
-
-
 def test_recorder_sees_the_host_picks_of_every_call(tmp_path):
     """The optional ``recorder`` of an arena gets each layer call's expert ids: what the offline replay is fed."""
     streamed = _build_streamed(tmp_path)
@@ -290,77 +249,6 @@ def test_recorder_sees_the_host_picks_of_every_call(tmp_path):
     x = mx.random.normal((1, 1, D)).astype(mx.bfloat16)
     sw(x, _routes(1, 3)[None])
     assert seen == [(0, (1, K))]
-
-
-def _cached_bytes(path):
-    """Bytes of ``path`` resident in the page cache (mincore over a read-only mapping)."""
-    import ctypes
-    import mmap
-    import os
-
-    libc = ctypes.CDLL("libc.dylib", use_errno=True)
-    libc.mincore.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
-    size = os.path.getsize(path)
-    with open(path, "rb") as fh, mmap.mmap(fh.fileno(), size, prot=mmap.PROT_READ) as m:
-        arr = np.frombuffer(m, dtype=np.uint8)
-        page = 16384
-        vec = (ctypes.c_char * (-(-size // page)))()
-        assert (
-            libc.mincore(ctypes.c_void_p(arr.ctypes.data), ctypes.c_size_t(size), vec)
-            == 0
-        )
-        n = sum(b & 1 for b in vec.raw)
-        del arr
-    return n * page
-
-
-def _uncached_copy(path):
-    """Rewrite ``path`` through an F_NOCACHE descriptor: the file starts with no pages in the cache."""
-    import fcntl
-    import os
-
-    data = open(path, "rb").read()
-    fd = os.open(path, os.O_WRONLY | os.O_TRUNC)
-    fcntl.fcntl(fd, es.F_NOCACHE, 1)
-    os.write(fd, data)
-    os.close(fd)
-
-
-def test_expert_reads_do_not_fill_the_page_cache(tmp_path):
-    """macOS honours F_NOCACHE only for reads at 4 KiB-aligned offsets; safetensors data starts at 8 + header bytes,
-    so a streamed GLM left about half of every expert read in the page cache. Expert reads are widened to aligned spans."""
-    mx.random.seed(7)
-    sw = SwitchGLU(2048, 2048, E)  # 2 MiB weight slices: smaller unaligned F_NOCACHE reads (512 KiB) stay uncached
-    nn.quantize(sw, group_size=64, bits=4)
-    mx.eval(sw.parameters())
-    flat = {
-        f"model.layers.0.mlp.switch_mlp.{p}.{k}": getattr(getattr(sw, p), k)
-        for p in ("gate_proj", "up_proj", "down_proj")
-        for k in ("weight", "scales", "biases")
-    }
-    path = tmp_path / "model.safetensors"
-    mx.save_safetensors(str(path), flat, metadata={"pad": "x" * 41})
-    _uncached_copy(path)
-    size = path.stat().st_size
-    assert _cached_bytes(path) < size // 20, (
-        "fixture not evicted: the check below would prove nothing"
-    )
-    files = es.ExpertFiles(tmp_path, nocache=True)
-    assert (
-        files.layers[0][("gate_proj", "weight")].offset % es.NOCACHE_ALIGN != 0
-    )  # the unaligned geometry of real shards
-    got = files.read(0, list(range(E)))
-    assert _cached_bytes(path) < size // 20
-    ref = es.ExpertFiles(tmp_path, nocache=False).read(0, list(range(E)))
-    assert all(np.array_equal(got[k], ref[k]) for k in ref)
-    files.close()
-    # the check can fail: the same reads without the widening (the old behaviour) do fill the cache
-    _uncached_copy(path)
-    old = es.ExpertFiles(tmp_path, nocache=True, split=0)  # one 2 MiB read per slice: the unaligned read the old code made
-    old.align = 1
-    old.read(0, list(range(E)))
-    assert _cached_bytes(path) > size // 4
-    old.close()
 
 
 def test_dry_run_reads_no_expert_and_keeps_shapes(tmp_path):
@@ -379,7 +267,7 @@ def test_dry_run_reads_no_expert_and_keeps_shapes(tmp_path):
     assert out.shape == (1, 40, K, D)
     assert calls == [] and arena.bytes_read == 0 and arena.misses == 0
     assert not arena.dry
-    del arena.files.read
+    del arena.files.read_into
     mx.eval(sw(x, inds))
     assert arena.misses > 0
 
@@ -456,8 +344,8 @@ def _prefill(model, chunks, layer_major):
 def _count_reads(arenas):
     calls = []
     files = arenas[0].files
-    orig = files.read
-    files.read = lambda layer, experts, packed=True: (calls.append(layer), orig(layer, experts, packed))[1]
+    orig = files.read_into
+    files.read_into = lambda layer, experts, dests: (calls.append(layer), orig(layer, experts, dests))[1]
     return calls
 
 
@@ -491,12 +379,12 @@ def test_layer_major_failure_unwinds_every_span(tmp_path):
     _stack_model(tmp_path, save=True)
     streamed = _stack_model(tmp_path)
     arenas = es.attach(streamed, tmp_path, 4)
-    arenas[0].files.read = lambda *a, **k: (_ for _ in ()).throw(OSError("injected"))
+    arenas[0].files.read_into = lambda *a, **k: (_ for _ in ()).throw(OSError("injected"))
     with pytest.raises(OSError):
         _prefill(streamed, chunks, layer_major=True)
     assert es._RUN is None
     # the staged tensors were put back: the model still runs span by span once reads work again
-    del arenas[0].files.read
+    del arenas[0].files.read_into
     _prefill(streamed, chunks, layer_major=False)
 
 
@@ -683,7 +571,7 @@ def test_streaming_is_per_model_and_unloading_gives_the_experts_back(tmp_path):
     files = arenas[0].files
     es.release(arenas)  # the engine's unload
     assert all(a.files is None and not a.arrays for a in arenas)
-    assert files._fds == {} and files._pool._shutdown  # descriptors closed, read threads stopped
+    assert files._eio == {}  # Metal IO file handles closed
     es.release(arenas)  # idempotent
     # a model loaded after the unload is not a streamed one, whatever was attached before
     assert not es.streams(Model(_build_streamed(tmp_path)))
@@ -732,7 +620,7 @@ def test_plan_resident_reserves_the_outside_term_only_when_it_streams():
     plain = ma.plan_resident(glm, **args)
     plan = ma.plan_resident(glm, outside_bytes=outside, **args)
     assert plain.outside == 0 and plan.outside == outside
-    assert plan.share < plain.share and 0.1 <= plan.share  # the reserve costs resident share, never below the floor
+    assert plan.share < plain.share and plan.share >= 0.1  # the reserve costs resident share, never below the floor
     assert plan.used <= plan.limit  # weights + context + working + reserve + outside fit the limit (outside is in used)
     assert "outside Metal" in plan.describe()
     # a model that fits resident is untouched: the outside gap is not measured for resident loads
@@ -740,65 +628,6 @@ def test_plan_resident_reserves_the_outside_term_only_when_it_streams():
     assert ma.plan_resident(glm, outside_bytes=outside, **small).share == 0.0
     # the share drop equals the reserve spread over the experts (within the one-percent rounding of the plan)
     assert abs((plain.share - plan.share) * 87.7 - outside / gib) < 0.01 * 87.7 + 0.5
-
-
-def _split_fixture(tmp_path):
-    mx.random.seed(9)
-    sw = SwitchGLU(2048, 2048, E)
-    nn.quantize(sw, group_size=64, bits=4)
-    mx.eval(sw.parameters())
-    flat = {
-        f"model.layers.0.mlp.switch_mlp.{p}.{k}": getattr(getattr(sw, p), k)
-        for p in ("gate_proj", "up_proj", "down_proj")
-        for k in ("weight", "scales", "biases")
-    }
-    mx.save_safetensors(str(tmp_path / "model.safetensors"), flat, metadata={"pad": "x" * 41})
-
-
-def test_split_reads_return_the_same_bytes_as_one_read(tmp_path):
-    _split_fixture(tmp_path)
-    whole = es.ExpertFiles(tmp_path, split=0)
-    cut = es.ExpertFiles(tmp_path, split=256 * 1024)
-    for packed in (False,):
-        a = whole.read(0, [1, 7, 14], packed=packed)
-        b = cut.read(0, [1, 7, 14], packed=packed)
-        assert all(np.array_equal(a[k], b[k]) for k in a)
-    pieces = es._pieces(3000, memoryview(bytearray(1_000_000)), 262144)
-    assert sum(len(v) for _, v in pieces) == 1_000_000 and pieces[0][0] == 3000
-    assert all(off % 262144 == 0 for off, _ in pieces[1:])  # every piece but the first starts on the grid
-    whole.close()
-    cut.close()
-
-
-def test_one_missing_expert_is_read_with_many_reads_in_flight(tmp_path, monkeypatch):
-    """The queue depth of a miss: a decode layer misses 1-2 experts, so one read per expert left the drive at queue depth 1-2
-    (about 1 GB/s on a drive that does 3-6). Cutting the read lets one expert's pieces be in flight together."""
-    import threading
-    import time
-
-    _split_fixture(tmp_path)
-    files = es.ExpertFiles(tmp_path, split=256 * 1024, threads=16)
-    live, peak, lock = [0], [0], threading.Lock()
-    real = es.os.preadv
-
-    def slow(fd, bufs, off):
-        with lock:
-            live[0] += 1
-            peak[0] = max(peak[0], live[0])
-        time.sleep(0.03)
-        with lock:
-            live[0] -= 1
-        return real(fd, bufs, off)
-
-    monkeypatch.setattr(es.os, "preadv", slow)
-    files.read(0, [5], packed=False)  # one missing expert
-    assert peak[0] >= 8, peak[0]
-    files.close()
-    single = es.ExpertFiles(tmp_path, split=0, threads=16)
-    live[0] = peak[0] = 0
-    single.read(0, [5], packed=False)
-    assert peak[0] <= 9  # one read per tensor slice: at most the nine tensors, never the pieces
-    single.close()
 
 
 def test_the_load_time_plan_runs_for_a_streaming_sized_model(tmp_path, monkeypatch):
@@ -822,21 +651,14 @@ def test_the_load_time_plan_runs_for_a_streaming_sized_model(tmp_path, monkeypat
     assert 0.1 <= share <= 0.95  # the weights do not fit the tiny working set: it streams, with the outside term in the plan
 
 
-@pytest.mark.parametrize("reader", ["host", "pread", "mtlio"])
 @pytest.mark.parametrize("slots", [4, 6])
-def test_every_reader_equals_resident(tmp_path, monkeypatch, slots, reader):
-    """YUNSHU_ESTREAM_READER: each reader (host buffer, direct pread, Metal IO) gives the resident output bit for bit
-    across evictions; the direct ones write straight into the arena slots."""
-    if reader == "mtlio":
-        from yunshu_engine import estream_io
-
-        if not estream_io.available():
-            pytest.skip("Metal fast resource loading is not available")
-    monkeypatch.setenv("YUNSHU_ESTREAM_READER", reader)
+def test_metal_io_reader_equals_resident(tmp_path, slots):
+    """The one reader (Metal fast resource loading) loads a missed expert straight into its arena slot and the output is the
+    resident one bit for bit, across evictions."""
     resident = _build(tmp_path)
     streamed = _build_streamed(tmp_path)
     arenas = es.attach(Model(streamed), tmp_path, slots)
-    assert bool(arenas[0]._addr) == (reader != "host"), "direct readers need an addressable arena"
+    assert arenas[0]._addr, "the arena is not addressable in place"
     for step in range(6):
         x = mx.random.normal((1, 1, D)).astype(mx.bfloat16)  # one token: its experts fit the arena, so the slots are written in place
         inds = _routes(1, step)[None]
@@ -845,6 +667,52 @@ def test_every_reader_equals_resident(tmp_path, monkeypatch, slots, reader):
         mx.eval(want, got)
         assert mx.array_equal(want, got), f"step {step}"
     assert arenas[0].misses > 0 and arenas[0].bytes_read > 0 and arenas[0].evictions > 0
+
+
+def test_the_same_layer_twice_before_evaluating_stays_bit_identical(tmp_path):
+    """A miss loads in place outside MLX's graph, so a lazy result of the previous call that still reads those slots must be
+    evaluated first (the arena's pending readers). Two calls on one layer, no evaluation between, the second one evicting the
+    slots the first reads: both equal resident."""
+    resident = _build(tmp_path)
+    streamed = _build_streamed(tmp_path)
+    arena = es.attach(Model(streamed), tmp_path, K)[0]
+    switch = es.StreamedSwitch(streamed, arena)
+    first = np.arange(K, dtype=np.uint32)
+    second = (np.arange(K, dtype=np.uint32) + K) % E  # disjoint experts: every slot of the first call is overwritten
+    x = mx.random.normal((1, 1, D)).astype(mx.bfloat16)
+    inds = [mx.array(first)[None, None], mx.array(second)[None, None]]
+    got = [switch(x, i) for i in inds]  # nothing evaluated in between
+    assert arena.pending or arena.evictions > 0
+    want = [resident(x, i) for i in inds]
+    mx.eval(got, want)
+    assert arena.evictions >= K
+    for w, g in zip(want, got, strict=True):
+        assert mx.array_equal(w, g)
+
+
+def test_a_chunk_result_that_is_not_registered_raises(tmp_path):
+    """The qwen4 consumer must hand each chunk's lazy result to arena.reads(): advancing without it is an error, not a race."""
+    _build(tmp_path)
+    arena = es.attach(Model(_build_streamed(tmp_path)), tmp_path, K + 2)[0]
+    picks = _routes(8, 3)  # 8 rows x K experts cannot fit in K + 2 slots at once: several chunks
+    with pytest.raises(es.StreamError, match="not registered"):
+        for _lo, _hi in arena.chunks(picks):
+            pass
+    ok = []
+    for lo, hi in arena.chunks(picks):
+        ok.append((lo, hi))
+        arena.reads(mx.zeros((1,)))
+    assert len(ok) > 1 and not arena.unregistered
+
+
+def test_expert_streaming_refuses_to_load_without_metal_io(tmp_path, monkeypatch):
+    """No silent fallback: when Metal fast resource loading is unavailable the load fails with a clear error."""
+    from yunshu_engine import estream_io
+
+    _build(tmp_path)
+    monkeypatch.setattr(estream_io, "available", lambda: False)
+    with pytest.raises(es.StreamError, match="Metal fast resource loading"):
+        es.attach(Model(_build_streamed(tmp_path)), tmp_path, 4)
 
 
 @pytest.mark.parametrize("dtype", ["bfloat16", "float16", "uint32"])
