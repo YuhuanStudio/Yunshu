@@ -197,3 +197,16 @@ est_s = 40
 step = [
   {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = "Count from one to thirty in words."}], max_tokens = 96, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {header = "x-yunshu-spec", matches = "(?i)mtp|dflash"}, {json = "x_yunshu.speculative.mode", matches = "(?i)mtp|dflash"}]},
 ]
+
+[cell.mtp_head_selected_at_load]
+covers = ["setting:YUNSHU_MTP=true"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["mtp_head"]
+tiers = ["release", "bringup"]
+est_s = 10
+# the engine states at load which speculative drafter it chose; a checkpoint with an MTP head must say mtp (or dflash), and a failure shows the engine's own reason lines
+step = [
+  {method = "GET", path = "/v1/models", expect = [{status = 200}, {log = true, matches = "Speculative decoding: (mtp|dflash)"}]},
+]
