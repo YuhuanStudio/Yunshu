@@ -311,6 +311,7 @@ def _window_kernel(pre: bool) -> Any:
             header=gv._HELPERS,
         )
     _WINDOW_KERNELS[pre] = kernel
+    logger.info("GDN window kernel built (%s gates)", "precomputed" if pre else "in-kernel")
     return kernel
 
 
