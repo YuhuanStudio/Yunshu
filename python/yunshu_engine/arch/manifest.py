@@ -153,6 +153,12 @@ class LoadHooks:
         from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_sdpa_split
 
         qwen35_verify_sdpa_split.set_model_row_exact(self.row_exact_verify)
+        # window_rows (generic-layer decode windows): the row-exact projection is a family kernel; registered here so
+        # every family's hooks reach it through super() before any shared call (REF-GUARD-ARCH).
+        from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
+        from yunshu_engine.kernels import window_rows
+
+        window_rows.register_quantized_linear(row_exact_qmv.quantized_linear)
 
     def configure_serving(
         self, lm, drafter, block: int | None

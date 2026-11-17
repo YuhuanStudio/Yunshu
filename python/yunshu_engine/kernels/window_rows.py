@@ -27,7 +27,7 @@ Outside ``window()`` or on one row nothing changes (decode and prefill keep the 
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import mlx.core as mx
@@ -36,6 +36,22 @@ import mlx.nn as nn
 MAX_ROWS = 8
 _STATE: dict[str, Any] = {"installed": False, "depth": 0, "replay": 0, "rows": {}}
 _MARK = "_yunshu_window_rows"
+# The one-row-arithmetic quantized projection is a family kernel: the family hooks register it (LoadHooks.install_kernels,
+# before any window); this module never imports an arch package.
+_QUANTIZED_LINEAR: Callable[[Any, mx.array], mx.array] | None = None
+
+
+def register_quantized_linear(fn: Callable[[Any, mx.array], mx.array]) -> None:
+    """Install ``fn(linear, x)``: the row-exact quantized projection of a [rows, K] input."""
+    global _QUANTIZED_LINEAR
+    _QUANTIZED_LINEAR = fn
+
+
+def get_quantized_linear() -> Callable[[Any, mx.array], mx.array]:
+    """The registered row-exact quantized projection; raises when no family hook registered one."""
+    if _QUANTIZED_LINEAR is None:
+        raise RuntimeError("no row-exact quantized projection registered (LoadHooks.install_kernels did not run)")
+    return _QUANTIZED_LINEAR
 
 
 @contextlib.contextmanager
@@ -151,8 +167,6 @@ def install() -> bool:
         return True
     from mlx.nn.layers.quantized import QuantizedEmbedding, QuantizedLinear
 
-    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv as rqv
-
     stock_qlinear = QuantizedLinear.__call__
     stock_linear = nn.Linear.__call__
     stock_qhead = QuantizedEmbedding.as_linear
@@ -190,7 +204,7 @@ def install() -> bool:
 
     def qlinear_call(self: Any, x: mx.array) -> mx.array:
         if _STATE["depth"] and _live(self, x):
-            return rqv.quantized_linear(self, x)
+            return get_quantized_linear()(self, x)
         return stock_qlinear(self, x)  # type: ignore[no-any-return]
 
     def linear_call(self: Any, x: mx.array) -> mx.array:
@@ -201,7 +215,7 @@ def install() -> bool:
 
     def qhead_as_linear(self: Any, x: mx.array) -> mx.array:
         if _STATE["depth"] and _live(self, x):
-            return rqv.quantized_linear(_head_view(self, stock_qhead), x)  # type: ignore[arg-type]
+            return get_quantized_linear()(_head_view(self, stock_qhead), x)  # type: ignore[arg-type]
         return stock_qhead(self, x)  # type: ignore[no-any-return]
 
     def head_as_linear(self: Any, x: mx.array) -> mx.array:

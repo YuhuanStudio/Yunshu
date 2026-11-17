@@ -26,10 +26,6 @@ ALLOW: dict[str, tuple[int, str]] = {
         3,
         "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
     ),
-    "yunshu_engine/kernels/window_rows.py": (
-        1,
-        "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
-    ),
     "yunshu_engine/kernels/lane_layers.py": (
         1,
         "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
