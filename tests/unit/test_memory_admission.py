@@ -481,3 +481,77 @@ def test_a_prompt_that_alone_exceeds_the_working_set_is_refused_not_an_internal_
     )
     with pytest.raises(PromptTooLongError):
         _runner(gate)._memory_wait(_job(400_000, 200), [])
+
+
+# --------------------------------------------------------------- kept prefill-only slots and the process footprint
+def _slot_gate(room_gib=None, retained=704 * 1024):
+    """GLM-5.3 shaped: 12 KiB/token cache, 11 DSA layers x 64 KiB of prefill-only expanded K/V (704 KiB/token)."""
+    gate = ma.MemoryGate(
+        kv_per_token=12 * 1024,
+        act_per_token=0,
+        expand_per_token=retained // 11,
+        workspace=(int(2.5e9), 20000),
+        reserve_bytes=int(6.4 * GIB),
+        read=lambda: host(100.0),
+        ceiling_free=None if room_gib is None else (lambda: int(room_gib * GIB)),
+        ttl_s=0.0,
+    )
+    gate.retained_per_token = retained
+    return gate
+
+
+def test_estimate_counts_the_kept_prefill_only_slots():
+    """The streamed GLM-5.3 42.6K prompt measured +36.4 GiB (29.6 of it the kept expanded K/V of 11 layers) against an
+    estimate of 14.8 that charged one layer's re-expansion."""
+    n = 42_879
+    with_room = _slot_gate(room_gib=80.0)
+    without = _slot_gate(room_gib=80.0, retained=0)
+    without.expand_per_token = 704 * 1024 // 11
+    extra = with_room.estimate(n, 16) - without.estimate(n, 16)
+    kept = n * 704 * 1024
+    assert abs(extra - (kept - n * without.expand_per_token)) < GIB // 8
+    assert extra > 24 * GIB
+
+
+def test_estimate_against_the_recorded_glm_measurements():
+    """Recorded GLM-5.3 measurements (T0, no GPU): memory_ladder run 20261117-144824 at 80 percent resident, slots dropped:
+    10240-token prompt estimated 8.48 GiB, measured 13.39; 42879 estimated 14.76, measured 22.22. ESTREAM's run at 49 percent
+    resident, slots kept: 42879 estimated 14.76, measured 36.42. The new terms must land within 12 percent, never under."""
+    gib = float(GIB)
+    old_expand = 704 * 1024 // 11
+    for n, old, measured, room, want_pct in (
+        (10_240, 8.48, 13.39, 15.0, 10.5),
+        (42_879, 14.76, 22.22, 15.0, 5.0),
+        (42_879, 14.76, 36.42, 80.0, 12.5),
+    ):
+        gate = _slot_gate(room_gib=room)
+        gate.prefill_span = 16_384
+        new = old - n * old_expand / gib + gate.retained_bytes(n) / gib
+        assert new >= measured, (n, new, measured)  # an under-estimate is a correctness bug
+        assert (new - measured) / measured * 100 <= want_pct, (n, room, new, measured)
+
+
+def test_estimate_drops_the_slots_after_the_first_step_when_the_room_cannot_hold_them():
+    n = 42_879
+    tight = _slot_gate(room_gib=20.0)
+    tight.prefill_span = 16_384
+    assert tight.retained_bytes(n) == 16_384 * 704 * 1024  # the first step's expansion, released after
+    assert _slot_gate(room_gib=80.0).retained_bytes(n) == n * 704 * 1024
+
+
+def test_free_room_and_prefill_room_count_the_process_footprint(monkeypatch):
+    """Host buffers outside MLX (expert reads, checkpoint copies) grew 10 to 25 GiB beside MLX active: the free room under the
+    limit, and so the room the prefill-only slots may grow into, is what the larger of the two leaves (the freed-buffer cache
+    is reclaimable and not charged). plan_resident reserves the allowance at load."""
+    import mlx.core as mx
+
+    monkeypatch.setattr(mx, "get_active_memory", lambda: 60 * GIB)
+    monkeypatch.setattr(mx, "get_cache_memory", lambda: 2 * GIB)
+    monkeypatch.setattr(mx, "device_info", lambda: {"max_recommended_working_set_size": 100 * GIB})
+    gate = ma.build_gate(CONFIG, total_bytes=128 * GIB, ceiling_gb=None, reserve_gb=None, measured=(1024, 0, 0))
+    monkeypatch.setattr(ma, "process_footprint", lambda: 0)  # unreadable: MLX active alone
+    assert gate.hard_free() == 40 * GIB
+    room_active_only = gate.prefill_room(10_000)
+    monkeypatch.setattr(ma, "process_footprint", lambda: 85 * GIB)  # 25 GiB outside MLX (cache 2 GiB reclaimable)
+    assert gate.hard_free() == 100 * GIB - 83 * GIB
+    assert gate.prefill_room(10_000) == room_active_only - 23 * GIB

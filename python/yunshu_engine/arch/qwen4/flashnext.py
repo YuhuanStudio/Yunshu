@@ -361,9 +361,11 @@ def fused_chain_forward(
     independent, bit-equal at any row count); the sequence mixers and PLE run per row on that row's
     cache with the row's own mask and positions. A one-row call is ``_tf_model`` itself, so a row's
     window gives the bits of ``speculative_verify_hidden`` alone."""
+    from yunshu_engine import engagement
     from yunshu_engine.arch.qwen4.kernels import tf_hc_forward as tfh
     from yunshu_engine.arch.qwen4.kernels.tf_flash_next import hc as tf_hc
 
+    engagement.count("qwen4_fused_hc")  # once per packed step
     ql = qwen4_first_module("language")
     assert ql is not None
     fwd = ql._QWEN4_BATCH_INVARIANT_FORWARD

@@ -321,54 +321,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-2",
         "GDN prework fused, omlx_q4 copy (2346 lines)",
     ),
-    "yunshu_engine/arch/qwen35/dflash_fast.py::_replay_kernel": (
-        "2 gdn",
-        "b",
-        "PU-3",
-        "partial-accept replay recurrence, DFlash copy",
-    ),
-    "yunshu_engine/arch/qwen35/dflash_fast.py::_replay_tail_kernel": (
-        "2 gdn",
-        "b",
-        "PU-3",
-        "partial-accept tail replay, DFlash copy",
-    ),
-    "yunshu_engine/arch/qwen35/dflash_fast.py::GateRows.replay": (
-        "2 gdn",
-        "b",
-        "PU-3",
-        "partial-accept replay over gate rows, DFlash copy",
-    ),
-    "yunshu_engine/arch/qwen35/dflash_fast.py::GateRows.replay_tail": (
-        "2 gdn",
-        "b",
-        "PU-3",
-        "partial-accept tail replay over gate rows, DFlash copy",
-    ),
-    "yunshu_engine/arch/qwen35/tree_verify.py::_replay_kernel": (
-        "2 gdn",
-        "b",
-        "PU-3",
-        "partial-accept replay recurrence, tree-verify copy",
-    ),
-    "yunshu_engine/arch/qwen35/tree_verify.py::_replay_tail_kernel": (
-        "2 gdn",
-        "b",
-        "PU-3",
-        "partial-accept tail replay, tree-verify copy",
-    ),
-    "yunshu_engine/arch/qwen35/tree_verify.py::replay_path": (
-        "2 gdn",
-        "b",
-        "PU-3",
-        "partial-accept replay along a tree path, same recurrence",
-    ),
-    "yunshu_engine/arch/qwen35/tree_verify.py::replay_path_tail": (
-        "2 gdn",
-        "b",
-        "PU-3",
-        "partial-accept tail replay along a tree path, same recurrence",
-    ),
     "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_verify_fused.py::replay_state": (
         "2 gdn",
         "b",
@@ -859,10 +811,10 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 132
+BUDGET = 124
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 26,
-    "2 gdn": 30,
+    "2 gdn": 22,
     "3 moe": 8,
     "4 linear": 17,
     "5 kv": 6,
@@ -876,6 +828,7 @@ BUDGET_BY_MECHANISM: dict[str, int] = {
 # Every kernel module under yunshu_engine/kernels/, yunshu_engine/blocks/ and yunshu_engine/arch/*/kernels/,
 # with the mechanism it implements ("other" = not a census mechanism: infrastructure, probes, vendored caches).
 KNOWN_KERNEL_MODULES: dict[str, str] = {
+    "yunshu_engine/arch/qwen35/kernels/gdn_replay.py": "2 gdn",
     "yunshu_engine/arch/qwen35/kernels/omlx/module_cache.py": "other",
     "yunshu_engine/arch/qwen35/kernels/omlx/moe_verify_gather.py": "3 moe",
     "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_prework.py": "2 gdn",

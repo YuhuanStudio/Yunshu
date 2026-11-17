@@ -46,6 +46,7 @@ from typing import Any, cast
 
 import mlx.core as mx
 
+from . import engagement
 from . import gc_policy, netguard, next_turn, settings
 from .arch import registry
 from .memory_admission import (
@@ -1029,6 +1030,7 @@ class VLMEngine:
             self._estream_arenas = expert_stream.attach(
                 model, model_path, min(resident, 1.0)
             )
+            engagement.count("expert_stream")
             logger.info(
                 "expert streaming: %d layers, %.0f%% of each layer's experts resident",
                 len(self._estream_arenas),
@@ -1058,6 +1060,7 @@ class VLMEngine:
         from .round_driver.textlm import quantize_on_load
 
         quantize_on_load(self._model.language_model, quant_mode)
+        engagement.count("weight_quant_on_load")
         logger.info("On-the-fly quantization applied: mode=%s", quant_mode)
         return True
 
@@ -1209,6 +1212,25 @@ class VLMEngine:
             await asyncio.sleep(0.1)
         if self.has_active_requests():
             logger.warning("VLM stop(): active requests still pending after 10s wait")
+        arenas = getattr(self, "_estream_arenas", None)
+        if arenas:
+            from . import expert_stream
+
+            st = expert_stream.stats(arenas)
+            logger.info(
+                "expert streaming: session hit rate %s (%d hits, %d misses), %.1f GiB read, %d slots",
+                None if st["hit_rate"] is None else round(st["hit_rate"], 4),
+                st["hits"],
+                st["misses"],
+                st["bytes_read"] / (1 << 30),
+                sum(a.slots for a in arenas),
+            )
+            try:
+                saved = expert_stream.save_profile(arenas, self._model_path)
+                if saved is not None:
+                    logger.info("expert streaming: routing profile updated: %s", saved)
+            except OSError:
+                logger.warning("expert streaming: routing profile not saved", exc_info=True)
         self._cleanup_temp_files()
         apc = self._apc_backend
         if apc is not None:
@@ -2450,6 +2472,7 @@ class VLMEngine:
             gate.ckpt_per_token = gate.kv_per_token
             gate.ckpt_fixed = int(getattr(measured, "fixed", 0) or 0)
             gate.ckpt_spans = max(0, expert_stream.STEP_TOKENS // expert_stream.APC_GRID - 1)
+            gate.prefill_span = expert_stream.STEP_TOKENS  # a layer-major step expands the slots of 16384 tokens at once
         if gate is not None and getattr(self, "_apc_backend", None) is not None:
             # what the checkpoint flush copies, as a multiple of the KV bytes (memory_admission.APC_FLUSH_KV_FACTOR)
             gate.flush_per_token = int(gate.kv_per_token * APC_FLUSH_KV_FACTOR)

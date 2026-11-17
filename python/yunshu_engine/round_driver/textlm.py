@@ -16,6 +16,7 @@ import logging
 from pathlib import Path
 from typing import Any, cast
 
+from yunshu_engine import engagement
 import mlx.core as mx
 
 logger = logging.getLogger(__name__)
@@ -206,6 +207,7 @@ def quantize_on_load(model: Any, mode: str) -> bool:
         )
 
     nn.quantize(model, group_size, bits, mode=mode, class_predicate=_pred)
+    engagement.count("weight_quant_on_load")
     return True
 
 

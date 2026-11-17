@@ -523,7 +523,7 @@ class Runner(ExtraStages):
                 ]
             self.model_dir = resolve_model_dir(self.entry, dirs)
         except (ValueError, KeyError, FileNotFoundError, InfraError) as e:
-            print(f"yunshu-verify ab: {e}")
+            print(f"yunshu-verify ab: {e}", file=sys.stderr)
             return 2
         self.long_ctx = any(s in ("speed_long", "memory_long", "longqa", "conc") for s in self.stages)  # 32K-128K sessions reserve more memory
         self.rounds = int(a.reps or 3)

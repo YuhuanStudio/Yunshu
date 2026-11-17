@@ -29,6 +29,8 @@ import greenlet
 import mlx.core as mx
 import numpy as np
 
+from . import expert_policy
+
 logger = logging.getLogger(__name__)
 
 _PROJS = ("gate_proj", "up_proj", "down_proj")
@@ -264,6 +266,7 @@ class LayerArena:
         self._addr = _arena_addresses(self.arrays)  # storage address of each arena tensor: misses load straight into the slots
         self.hits = self.misses = self.evictions = 0
         self.bytes_read = 0
+        self.count = np.zeros(self.num_experts)  # how often each expert was routed to (the routing profile of this session)
         self.recorder: Any = None  # optional callable(layer, host picks [rows, k]): routing traces for offline replay
         self.map = mx.zeros((self.num_experts,), dtype=mx.int32)  # expert -> slot on the device (valid for resident experts)
         self.warm = False
@@ -294,6 +297,7 @@ class LayerArena:
         if len(wanted) > self.slots:
             raise StreamError("more experts than slots in one group")
         pin = set(wanted)
+        self.count[wanted] += 1
         missing = [e for e in wanted if e not in self.slot_of]
         for e in wanted:
             if e in self.slot_of:
@@ -388,6 +392,14 @@ class LayerArena:
                 full[miss_idx] = data[(proj, kind)]
             out[(proj, kind)] = full
         return out
+
+    def seed(self, counts: np.ndarray) -> None:
+        """Load the experts the routing profile says are used most, most used first, until the slots are full."""
+        order = expert_policy.seed_order(counts)[: self.slots]
+        for i in range(0, len(order), 32):
+            self.ensure(order[i : i + 32])
+            mx.eval(list(self.arrays.values()))
+        self.count[:] = 0  # the seed is not traffic
 
     def fill_all(self, batch: int = 32) -> None:
         """Load every expert (a full arena): afterwards ``warm`` holds and calls never sync with the host."""
@@ -600,11 +612,18 @@ def dry_run(arenas: list[LayerArena] | None):
             a.dry = False
 
 
-def attach(model: Any, model_dir: str | Path, slots: int | float) -> list[LayerArena]:
-    """Swap every layer's ``switch_mlp`` for a ``StreamedSwitch``. ``slots``: an int (per layer) or a fraction of E."""
+def attach(
+    model: Any, model_dir: str | Path, slots: int | float, profile: Any = "auto"
+) -> list[LayerArena]:
+    """Swap every layer's ``switch_mlp`` for a ``StreamedSwitch``. ``slots``: an int (per layer) or a fraction of E.
+
+    With a routing profile beside the checkpoint (``expert_policy``), the same total number of slots is divided
+    between the layers by their traffic concentration and every arena starts with its most used experts loaded;
+    without one the layers get equal shares and start empty. ``profile``: "auto" reads the shipped / learned profile of
+    the checkpoint, None forces the plain policy (equal shares, empty start, LRU), a dict {layer: counts} is used as is."""
     ExpertFiles.require()
     files = ExpertFiles(model_dir)
-    arenas: list[LayerArena] = []
+    found: list[tuple[Any, int, int, Any]] = []  # (module, layer, floor, original switch)
     for name, mod in model.named_modules():
         sw = getattr(mod, "switch_mlp", None)
         m = re.search(r"layers\.(\d+)(?:\.|$)", name)
@@ -613,17 +632,48 @@ def attach(model: Any, model_dir: str | Path, slots: int | float) -> list[LayerA
         lid = int(m.group(1))
         if lid not in files.layers:
             continue
-        e = files.num_experts[lid]
-        n = int(round(slots * e)) if isinstance(slots, float) and slots <= 1.0 else int(slots)
         floor = int(getattr(mod, "top_k", getattr(mod, "num_experts_per_tok", 1)) or 1)  # one row's experts must fit
-        arena = LayerArena(files, lid, max(n, floor), sw)
+        found.append((mod, lid, floor, sw))
+    if not found:
+        raise StreamError("attach: no switch_mlp layer matched the checkpoint")
+    layers = [lid for _, lid, _, _ in found]
+    experts = {lid: files.num_experts[lid] for lid in layers}
+    floors = {lid: min(fl, experts[lid]) for _, lid, fl, _ in found}
+    uniform = {
+        lid: max(floors[lid], int(round(slots * e)) if isinstance(slots, float) and slots <= 1.0 else int(slots))
+        for lid, e in experts.items()
+    }
+    if isinstance(profile, str) and profile == "auto":
+        from . import paths
+
+        profile = expert_policy.load_profile(model_dir, paths.home())
+    n_of = uniform
+    if profile is not None and set(layers) <= set(profile):
+        n_of = expert_policy.layer_slots(profile, layers, experts, floors, sum(uniform.values()))
+    arenas: list[LayerArena] = []
+    for mod, lid, _, sw in found:
+        arena = LayerArena(files, lid, n_of[lid], sw)
         if arena.slots >= arena.num_experts:
             arena.fill_all()
+        elif profile is not None and lid in profile:
+            arena.seed(profile[lid])
         mod.switch_mlp = StreamedSwitch(sw, arena)
         arenas.append(arena)
-    if not arenas:
-        raise StreamError("attach: no switch_mlp layer matched the checkpoint")
     return arenas
+
+
+def save_profile(arenas: list[LayerArena], model_dir: str | Path) -> Path | None:
+    """Fold this session's routing counts into the engine's learned profile for this checkpoint (older use fades),
+    stored under the engine's state dir, never beside the model: the next load of it starts from what the traffic
+    actually used. None when nothing was routed through the arenas."""
+    from . import paths
+
+    new = {a.layer: a.count.copy() for a in arenas if a.count.sum() > 0}
+    if not new:
+        return None
+    home = paths.home()
+    merged = expert_policy.merge_counts(expert_policy.load_profile(model_dir, home), new)
+    return expert_policy.save_learned_profile(model_dir, merged, home)
 
 
 def stats(arenas: list[LayerArena]) -> dict:

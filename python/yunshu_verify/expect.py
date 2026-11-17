@@ -329,5 +329,10 @@ def check(
                 None if op == "nonempty" and exp[op] is False else f"{label} is absent"
             )
         elif not OPS[op](got, exp[op]):
-            return f"{label} = {_text(got)[:120]!r} fails {op} {exp[op]!r}"
+            shown = _text(got)[:120]
+            if "log" in exp and isinstance(got, str):  # the head of a server log is a banner: show the lines the expectation is about
+                words = re.findall(r"[A-Za-z]{4,}", str(exp[op]))
+                lines = [ln.strip()[:200] for ln in got.splitlines() if any(w.lower() in ln.lower() for w in words)][:4]
+                shown = " | ".join(lines) if lines else shown
+            return f"{label} = {shown!r} fails {op} {exp[op]!r}"
     return None

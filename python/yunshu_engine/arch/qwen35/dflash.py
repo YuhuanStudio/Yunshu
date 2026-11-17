@@ -34,6 +34,7 @@ from yunshu_engine.arch.qwen35.forward import logits
 from yunshu_engine.blocks.head import top_logprobs_device
 from yunshu_engine.blocks.speculative import Proposal, accept
 from yunshu_engine.constrained_spec import masks_every_row
+from yunshu_engine import engagement
 from yunshu_engine.copy_drafter import CopyDrafter
 from yunshu_engine.round_driver.allocate import dflash_room, fair_nodes
 from yunshu_engine.round_driver.decode_set import DecodeSet
@@ -189,6 +190,7 @@ class DFlashBatch(DecodeSet):
                 copier = CopyDrafter(max_draft=copy_rows - 1)
                 copier.extend(row.context)
                 self.copiers[id(row)] = copier
+                engagement.count("copy_rounds")
             self._admit(row)
             tree_verify.reserve_decode(row.cache, row.req.max_tokens + 32)
 
