@@ -235,12 +235,12 @@ def _serve_switches(spec: bool):
 
 
 def run_decode(lm, corpus, lay, sink, mode: str, serve: bool, log) -> None:
-    """mode: step1 | block6 | ragged | ragged8 ; pairs when the mode needs two rows."""
+    """mode: step1 | block6 | step1b2 ; pairs when the mode needs two rows."""
     import mlx.core as mx
 
     seqs = {s["name"]: np.asarray(s["ids"]) for s in corpus["seqs"]}
     wins = lay["wins"]
-    pair = mode in ("ragged", "ragged8", "step1b2")
+    pair = mode in ("step1b2",)
     groups = (
         [[i, i + 1] for i in range(0, len(wins), 2)]
         if pair
@@ -256,15 +256,6 @@ def run_decode(lm, corpus, lay, sink, mode: str, serve: bool, log) -> None:
             _serve_switches(False)
         for _c, _lg in _prefill_rows(lm, ids[:, :start], C.PREFILL_STEP, cache):
             mx.eval(_lg[:, -1:])
-        if mode in ("ragged", "ragged8"):
-            from yunshu_engine.kernels.ragged_kv import RaggedKVCache, _dense_kv_classes
-
-            fmt = "int8" if mode == "ragged8" else "bf16"
-            kv = _dense_kv_classes()
-            cache = [
-                RaggedKVCache.from_cache(c, fmt) if type(c) in kv else c for c in cache
-            ]
-            assert any(isinstance(c, RaggedKVCache) for c in cache)
         if serve and mode in ("step1", "block6"):
             _serve_switches(True)
         block = 6 if mode == "block6" else 1
@@ -366,8 +357,6 @@ PARTS = {
     "prefill": ("prefill", None),
     "dec1": ("dec", "step1"),
     "dec6": ("dec", "block6"),
-    "decb": ("dec", "ragged"),
-    "decb8": ("dec", "ragged8"),
     "stockb2": ("dec", "step1b2"),
 }
 
