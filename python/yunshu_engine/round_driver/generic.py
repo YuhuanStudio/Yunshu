@@ -34,7 +34,6 @@ from typing import Any, cast
 
 import mlx.core as mx
 
-from .. import engagement
 from .decode_set import DecodeSet
 
 # attributes an mRoPE language model carries from one call to the next (mrope.clear_rope_state)
@@ -531,7 +530,6 @@ class GenericBatch(DecodeSet):
                     DequantKVCache.from_kv(c) if type(c) is KVCache else c
                     for c in row.cache
                 ]
-                engagement.count("kv_precision")
         super().join(rows)
 
     def forward(self, lens: list[int], tokens: mx.array) -> mx.array:

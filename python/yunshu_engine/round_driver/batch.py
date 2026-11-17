@@ -35,7 +35,6 @@ import numpy as np
 
 from yunshu_engine.arch.qwen35 import tree_verify as tv
 
-from .. import engagement
 from ..blocks import attn_chain
 from ..blocks.kv import _scatter_rows
 from ..blocks.mlp import block_for
@@ -141,7 +140,6 @@ class Slots:
         k_buf, v_buf = self.k[i], self.v[i]
         assert k_buf is not None and v_buf is not None
         if self.int8:
-            engagement.count("kv_precision")
             kq, ks, vq, vs = ra.quantize_kv_pair(k[:, :, :n, :], v[:, :, :n, :])
             ks_buf, vs_buf = self.ks[i], self.vs[i]
             assert ks_buf is not None and vs_buf is not None

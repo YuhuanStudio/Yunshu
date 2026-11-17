@@ -660,6 +660,8 @@ class RoundDriver:
             else None,
         )
         # engagement counters (once per request): which optimizations this row uses
+        if self.kv_format == "int8":
+            engagement.count("kv_precision")  # the row's KV lives in int8 slots (the lossy user option)
         if not req.cache_store:
             engagement.count("cache_store_opt_out")
         if req.budget is not None:

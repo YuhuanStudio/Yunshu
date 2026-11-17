@@ -9,7 +9,6 @@ surface around an unmodified mlx-lm model and nothing else: the arithmetic is th
 Not routed yet: no engine selects this adapter (T11 does). Nothing here changes a served request.
 """
 
-from yunshu_engine import engagement
 from __future__ import annotations
 
 import inspect
@@ -17,6 +16,7 @@ import logging
 from pathlib import Path
 from typing import Any, cast
 
+from yunshu_engine import engagement
 import mlx.core as mx
 
 logger = logging.getLogger(__name__)
