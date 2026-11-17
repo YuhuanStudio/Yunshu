@@ -35,13 +35,15 @@ VOCAB = 512
 N = 40
 PROMPT = [(7 * i + 11) % 500 for i in range(24)]
 SPECIALS = ["<tool_call>", "</tool_call>", "<think>", "</think>", "<eos>"]
+# 18 tokens each (one byte per token): a 3-token grammar ends before a draft window can open
+WORDS = ("abc" * 6, "xyz" * 6)
 SPECS = {
-    "cfg": 'start: "abc" | "xyz"',
-    "regex": "(abc|xyz)",
-    "choice": ["abc", "xyz"],
+    "cfg": f'start: "{WORDS[0]}" | "{WORDS[1]}"',
+    "regex": f"({WORDS[0]}|{WORDS[1]})",
+    "choice": list(WORDS),
     "json_schema": {
         "type": "object",
-        "properties": {"k": {"enum": ["abc", "xyz"]}},
+        "properties": {"k": {"enum": list(WORDS)}},
         "required": ["k"],
         "additionalProperties": False,
     },
@@ -98,8 +100,8 @@ def _guide(hf, kind):
 def _legal(hf, tokens, kind):
     text = hf.decode([t for t in tokens if t != hf.eos_token_id], skip_special_tokens=True)
     if kind == "json_schema":
-        return json.loads(text)["k"] in ("abc", "xyz")
-    return text in ("abc", "xyz")
+        return json.loads(text)["k"] in WORDS
+    return text in WORDS
 
 
 def _run(lm, drafter, hf, make_guide, *, oracle=None, accuracy=1.0, logprobs=False, top=0):
