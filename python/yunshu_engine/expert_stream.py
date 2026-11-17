@@ -106,8 +106,6 @@ class ExpertFiles:
             files = [p.name for p in sorted(self.dir.glob("*.safetensors"))]
         for fn in files:
             self._scan(str(self.dir / fn))
-        self.in_shards = set(self.layers)  # layers whose expert tensors are still in the safetensors (not slimmed)
-        self.slim = False
         self._load_pack()
         if not self.layers:
             raise StreamError(f"no routed-expert tensors (switch_mlp.*) in {self.dir}")
@@ -118,20 +116,10 @@ class ExpertFiles:
         if man is None or not man.exists():
             return
         info = json.loads(man.read_text())
-        self.slim = bool(info.get("slim"))
         for lid, ent in info["layers"].items():
             lid = int(lid)
-            if lid not in self.layers:  # the shards were slimmed: the layout comes from the manifest
-                lay = ent.get("layout")
-                if lay is None:
-                    continue
-                self.num_experts[lid] = int(lay["experts"])
-                self.layers[lid] = {
-                    tuple(k.split("/")): Slice(
-                        str(pdir / ent["file"]), 0, int(v["nbytes"]), tuple(v["shape"]), _DTYPES[v["dtype"]]
-                    )
-                    for k, v in lay["keys"].items()
-                }
+            if lid not in self.layers:  # a pack of a checkpoint whose experts are not in these shards: not used
+                continue
             offs = {tuple(k.split("/")): v for k, v in ent["offsets"].items()}
             path = str(pdir / ent["file"])
             if os.path.getsize(path) != ent["record"] * self.num_experts[lid]:
@@ -244,17 +232,9 @@ def _pread_exact(fd: int, offset: int, view: memoryview, align: int = 1) -> None
     np.frombuffer(view, dtype=np.uint8)[:] = buf[offset - lo : offset - lo + n]
 
 
-def _dtype_name(dtype: Any) -> str:
-    for name, d in _DTYPES.items():
-        if d == dtype:
-            return name
-    raise StreamError(f"unsupported expert dtype {dtype}")
-
-
 def weights_delta(model_dir: str | Path, resident: float) -> int:
     """Bytes to add to the on-disk size of the shards to get the weight memory at ``resident`` (a fraction of each
-    layer's experts): minus the experts left on disk when the shards still hold them, plus the resident share when
-    they were slimmed away (only the pack holds them)."""
+    layer's experts): minus the experts left on disk."""
     if not 0.0 < resident < 1.0:
         return 0
     files = ExpertFiles(model_dir, threads=1)
@@ -263,121 +243,10 @@ def weights_delta(model_dir: str | Path, resident: float) -> int:
         for lid, e in files.num_experts.items():
             keep = max(1, int(round(resident * e)))
             eb = files.expert_bytes(lid)
-            delta += keep * eb if lid not in files.in_shards else -(e - keep) * eb
+            delta -= (e - keep) * eb
         return delta
     finally:
         files.close()
-
-
-def placeholders(model_dir: str | Path, names: Any) -> dict[str, mx.array]:
-    """Lazy zero tensors (weight, scales, biases) for the routed-expert projections of a slimmed checkpoint, which no
-    longer stores them: ``names`` are the model's parameter names; the quantization predicate and the loader get the
-    stored shapes, and ``attach`` replaces the tensors with arenas before anything evaluates them."""
-    wanted = {n.rsplit(".", 1)[0]: _expert_key(n) for n in names if _expert_key(n) is not None}
-    if not wanted:
-        return {}
-    files = ExpertFiles(model_dir, threads=1)
-    try:
-        out = {}
-        for base, key in wanted.items():
-            lid, proj, _ = key  # type: ignore[misc]
-            if lid in files.in_shards or lid not in files.layers:
-                continue
-            for (p, kind), sl in files.layers[lid].items():
-                if p == proj:
-                    out[f"{base}.{kind}"] = mx.zeros((files.num_experts[lid], *sl.shape), dtype=sl.dtype)
-        return out
-    finally:
-        files.close()
-
-
-def slim(model_dir: str | Path, check: int = 4) -> dict:
-    """Drop the routed-expert tensors from a checkpoint copy's safetensors once ``estream-pack`` holds them (the copy
-    then stores every expert once). Verifies ``check`` experts a layer byte for byte against the pack first. Only for
-    checkpoint copies kept for streaming: a resident load of a slimmed copy has no experts."""
-    d = Path(model_dir)
-    files = ExpertFiles(d, nocache=False, threads=8)
-    if files.slim and not files.in_shards:
-        files.close()
-        return {"layers": 0, "freed_bytes": 0}
-    if not files.packed:
-        files.close()
-        raise StreamError("slim needs the pack (run pack first)")
-    r = np.random.RandomState(0)
-    for lid in sorted(files.in_shards):
-        e = files.num_experts[lid]
-        pick = sorted({0, e - 1, *[int(x) for x in r.randint(0, e, check)]})
-        a, b = files.read(lid, pick, packed=False), files.read(lid, pick, packed=True)
-        if any(not np.array_equal(a[k], b[k]) for k in a):
-            files.close()
-            raise StreamError(f"layer {lid}: pack differs from the shards; not slimming")
-    man = pack_dir(d) / "manifest.json"  # type: ignore[operator]
-    info = json.loads(man.read_text())
-    for lid, ent in info["layers"].items():  # a pack written before layouts were recorded gets its layout now
-        if "layout" not in ent and int(lid) in files.in_shards:
-            lay = files.layers[int(lid)]
-            ent["layout"] = {
-                "experts": files.num_experts[int(lid)],
-                "keys": {"/".join(k): {"shape": list(v.shape), "nbytes": v.nbytes, "dtype": _dtype_name(v.dtype)}
-                         for k, v in lay.items()},
-            }
-    man.write_text(json.dumps(info))
-    freed = 0
-    index = d / "model.safetensors.index.json"
-    wmap = json.loads(index.read_text()) if index.exists() else None
-    for path in sorted({sl.path for lay in files.layers.values() for sl in lay.values() if sl.path.endswith(".safetensors")}):
-        freed += _rewrite_without_experts(Path(path), wmap)
-    if wmap is not None:
-        wmap["weight_map"] = {k: v for k, v in wmap["weight_map"].items() if _expert_key(k) is None}
-        index.write_text(json.dumps(wmap, indent=2))
-    info["slim"] = True
-    man.write_text(json.dumps(info))
-    n = len(files.in_shards)
-    files.close()
-    return {"layers": n, "freed_bytes": freed}
-
-
-def _rewrite_without_experts(path: Path, wmap: Any) -> int:
-    """``path`` without its streamed expert tensors (written beside it, then renamed over it); bytes freed."""
-    with open(path, "rb") as fh:
-        (n,) = struct.unpack("<Q", fh.read(8))
-        header = json.loads(fh.read(n))
-    base = 8 + n
-    keep = {k: v for k, v in header.items() if k != "__metadata__" and _expert_key(k) is None}
-    if len(keep) == len(header) - ("__metadata__" in header):
-        return 0
-    before = path.stat().st_size
-    if not keep:
-        path.unlink()
-        return before
-    new_header: dict[str, Any] = {}
-    if "__metadata__" in header:
-        new_header["__metadata__"] = header["__metadata__"]
-    pos = 0
-    order = []
-    for k, v in keep.items():
-        lo, hi = v["data_offsets"]
-        new_header[k] = {**v, "data_offsets": [pos, pos + hi - lo]}
-        order.append((lo, hi))
-        pos += hi - lo
-    blob = json.dumps(new_header, separators=(",", ":")).encode()
-    blob += b" " * (-len(blob) % 8)
-    tmp = path.with_name(path.name + ".slim")
-    with open(path, "rb") as src, open(tmp, "wb") as dst:
-        dst.write(struct.pack("<Q", len(blob)) + blob)
-        for lo, hi in order:
-            src.seek(base + lo)
-            left = hi - lo
-            while left:
-                chunk = src.read(min(left, 64 << 20))
-                if not chunk:
-                    raise StreamError(f"{path}: short read while slimming")
-                dst.write(chunk)
-                left -= len(chunk)
-        dst.flush()
-        os.fsync(dst.fileno())
-    os.replace(tmp, path)
-    return before - path.stat().st_size
 
 
 def streamed_bytes(model_dir: str | Path, resident: float) -> int:
@@ -436,16 +305,8 @@ def pack(model_dir: str | Path, workers: int = 8) -> dict:
             "file": name,
             "record": rec,
             "offsets": {"/".join(k): v for k, v in offs.items()},
-            "layout": {
-                "experts": e,
-                "keys": {
-                    "/".join(k): {"shape": list(files.layers[lid][k].shape), "nbytes": files.layers[lid][k].nbytes,
-                                  "dtype": _dtype_name(files.layers[lid][k].dtype)}
-                    for k in keys
-                },
-            },
         }
-    (out / "manifest.json").write_text(json.dumps({"version": 2, "slim": False, "layers": layers}))
+    (out / "manifest.json").write_text(json.dumps({"version": 2, "layers": layers}))
     files.close()
     return {"layers": len(layers)}
 

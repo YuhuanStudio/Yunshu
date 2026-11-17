@@ -212,32 +212,6 @@ def test_streamed_switch_has_no_alternate_expert_call():
     assert src.count("self.inner(") == 3  # warm, fits the arena, staged
 
 
-def test_slim_keeps_every_expert_in_the_pack_only(tmp_path):
-    """After pack + slim the shards hold no routed experts, yet the layout, reads and placeholders come from the pack."""
-    import json
-
-    resident = _build(tmp_path)
-    plain = es.ExpertFiles(tmp_path)
-    want = plain.read(0, [2, 9, 15], packed=False)
-    full = plain.expert_bytes(0) * E
-    plain.close()
-    es.pack(tmp_path)
-    before = (tmp_path / "model.safetensors").stat().st_size
-    out = es.slim(tmp_path)
-    assert out["layers"] == 1 and out["freed_bytes"] >= full and not (tmp_path / "model.safetensors").exists()
-    files = es.ExpertFiles(tmp_path)
-    assert not files.in_shards and files.slim and files.num_experts[0] == E
-    got = files.read(0, [2, 9, 15])
-    files.close()
-    assert all(np.array_equal(want[k], got[k]) for k in want)
-    # the model's parameter names before quantization: only a ``weight`` per projection
-    names = [f"model.layers.0.mlp.switch_mlp.{p}.weight" for p in es._PROJS] + ["model.layers.0.mlp.gate.weight"]
-    ph = es.placeholders(tmp_path, names)
-    assert len(ph) == 9 and ph["model.layers.0.mlp.switch_mlp.gate_proj.scales"].shape[0] == E
-    assert es.weights_delta(tmp_path, 0.5) == (E // 2) * es.ExpertFiles(tmp_path).expert_bytes(0)
-    assert before > full
-
-
 def test_estream_setting_is_automatic_by_default_and_changes_nothing_when_off():
     """YUNSHU_ESTREAM_RESIDENT unset is automatic (-1): it streams only when the weights do not fit; off adds nothing."""
     from yunshu_engine import settings
