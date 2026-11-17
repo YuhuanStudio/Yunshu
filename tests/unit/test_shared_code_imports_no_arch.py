@@ -20,10 +20,6 @@ ARCH = "yunshu_engine.arch"
 
 # file under python/ -> (number of import nodes that reach yunshu_engine.arch, reason). Counts may only go down.
 ALLOW: dict[str, tuple[int, str]] = {
-    "yunshu_engine/kernels/window_rows.py": (
-        1,
-        "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
-    ),
     "yunshu_engine/kernels/lane_layers.py": (
         1,
         "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
