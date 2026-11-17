@@ -1490,7 +1490,7 @@ tests = ["tests/unit/test_round_driver_apc.py::test_media_prompt_checkpoints_avo
 [[exclude]]
 id = "feature:qwen4_fused_hc@arch:flashnext"
 kind = "unimplemented-gap"
-reason = "audit 2026-11-16: named test runs on CPU float32; round_driver/flashnext.py _fused_ready requires a GPU device and bf16, so the fused HC kernel is never engaged by the test"
+reason = "audit 2026-11-16: named test runs on CPU float32; arch/qwen4/flashnext.py _fused_ready requires a GPU device and bf16, so the fused HC kernel is never engaged by the test"
 owner = "line-verify2"
 expires = 2027-01-31
 
