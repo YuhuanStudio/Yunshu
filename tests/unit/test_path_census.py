@@ -570,18 +570,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-10",
         "packed native chain verify, parallel to chain_forward",
     ),
-    "yunshu_engine/arch/qwen35/mtp_lane.py::rounds": (
-        "7 speculative",
-        "c",
-        "PU-1",
-        "legacy single-request MTP lane (chain, plan_copy nested), no runtime caller",
-    ),
-    "yunshu_engine/copy_graft.py::verify_graft": (
-        "7 speculative",
-        "c",
-        "PU-1",
-        "graft verify, reached only from the legacy mtp_lane.rounds",
-    ),
     # 8 sampling
     "yunshu_engine/blocks/head.py::top_logprobs": (
         "8 sampling",
@@ -635,7 +623,7 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 94
+BUDGET = 92
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 23,
     "2 gdn": 13,
@@ -643,7 +631,7 @@ BUDGET_BY_MECHANISM: dict[str, int] = {
     "4 linear": 8,
     "5 kv": 6,
     "6 prefill": 14,
-    "7 speculative": 14,
+    "7 speculative": 12,
     "8 sampling": 4,
     "9 hooks": 2,
     "10 thresholds": 2,
