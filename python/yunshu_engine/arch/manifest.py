@@ -153,6 +153,10 @@ class LoadHooks:
         from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_sdpa_split
 
         qwen35_verify_sdpa_split.set_model_row_exact(self.row_exact_verify)
+        from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
+        from yunshu_engine.blocks import linear as shared_linear
+
+        shared_linear.register_quantized_linear(row_exact_qmv.quantized_linear)
 
     def configure_serving(
         self, lm, drafter, block: int | None
