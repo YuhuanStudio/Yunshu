@@ -46,7 +46,7 @@ TOKENS_PER_FACT_BUDGET = 16  # sizing starts here; the server's own count correc
 SIZING_PASSES = 6
 KNOBS = {
     "decode_tokens": 160,  # the reply length of every request (decode rate is measured over it)
-    "idle_s": 20.0,
+    "idle_s": None,  # None: the engine's idle trim + 5 s (ml.idle_wait)
     "unowned_gib": 1.0,
     "idle_slack_gib": 1.5,
     "cache_slack_gib": 4.0,
@@ -240,7 +240,9 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         ((card.get("yunshu") or {}).get("prefix_cache") or {}).get("supported")
     )
     window, window_src = declared_window(ctx, card)
-    base = ml.snapshot(ctx)
+    base = ml.settled_snapshot(
+        ctx, ml.idle_wait(k), {"messages": w.messages("Reply with one word: ok."), "max_tokens": 8, **w.thinking_off(card)}
+    )  # measured like the idle snapshot: see ml.settled_snapshot
     rungs, skipped = plan(
         list(cell.params.get("rungs", DEFAULT_RUNGS)), window, base["total_gib"]
     )
@@ -380,7 +382,7 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     if stop:
         evidence["stopped"] = True
     else:
-        time.sleep(float(k["idle_s"]))
+        time.sleep(ml.idle_wait(k))
     idle = ml.snapshot(ctx)
     unowned, top = ml.census_unowned_gib(ctx)
     other_growth = (idle["other"] - base["other"]) / GIB
@@ -430,6 +432,7 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
             "unit": "GiB",
             "kind": "memory",
         },
+        *ml.idle_state_metrics(idle),
         {
             "name": "mem_unowned_gib",
             "value": round(unowned, 3),

@@ -635,15 +635,30 @@ MEM_TOL_PCT = 3.0
 MEM_ABS_GIB = 0.25
 
 
+MEM_GATED = ("mem_peak_gib", "mem_footprint_gib", "mem_idle_active_gib", "mem_idle_other_gib")  # mem_idle_excess_gib is evidence only
+MEM_OWNER_PREFIX = "mem_idle_owner_gib:"
+MEM_IDLE_ABS_GIB = 0.21  # the idle end states of two arms differ by no more than this (flat: they are not percentages of the model)
+
+
+def _memory_limit(name: str, base: float, tol_pct: float, abs_gib: float) -> float:
+    key = name.split("@")[0]
+    if key in ("mem_idle_active_gib", "mem_idle_other_gib"):
+        return MEM_IDLE_ABS_GIB
+    if key.startswith(MEM_OWNER_PREFIX):  # an owner may grow with its own size (a cache holds what it stored), 1% of it
+        return max(MEM_IDLE_ABS_GIB, base * 0.01)
+    return base * tol_pct / 100.0 + abs_gib
+
+
 def memory_compare(base: dict[str, float], cand: dict[str, float], tol_pct: float = MEM_TOL_PCT, abs_gib: float = MEM_ABS_GIB) -> dict:
-    """Per memory metric (peak / footprint per rung, idle excess): the candidate may use at most ``tol_pct`` + ``abs_gib`` more.
-    A metric missing in either arm is reported missing, never dropped."""
+    """Per memory metric: peak / footprint per rung may grow ``tol_pct`` + ``abs_gib``; the idle end states (Metal active,
+    unattributed bytes, each owner) are compared directly with a flat limit. A metric missing in either arm is reported missing,
+    never dropped."""
     rows, regress, missing = [], [], []
     for k in sorted(set(base) | set(cand)):
         if k not in base or k not in cand:
             missing.append(k)
             continue
-        limit = base[k] * tol_pct / 100.0 + abs_gib
+        limit = _memory_limit(k, base[k], tol_pct, abs_gib)
         d = cand[k] - base[k]
         row = {"metric": k, "base_gib": round(base[k], 3), "cand_gib": round(cand[k], 3), "delta_gib": round(d, 3), "limit_gib": round(limit, 3)}
         rows.append(row)

@@ -156,7 +156,7 @@ class ExtraStages:
         vals: dict[str, dict[str, float]] = {"base": {}, "cand": {}}
         for arm in vals:
             for e in self.events("metric", timing=False, arm=arm, cell=cell):
-                if e.get("kind") == "memory" and e["name"] in ("mem_peak_gib", "mem_footprint_gib", "mem_idle_excess_gib"):
+                if e.get("kind") == "memory" and (e["name"] in ab.MEM_GATED or e["name"].startswith(ab.MEM_OWNER_PREFIX)):
                     key = f"{e['name']}@{e['ctx']}" if e.get("ctx") else e["name"]
                     vals[arm][key] = float(e["value"])
         cmp_ = ab.memory_compare(vals["base"], vals["cand"])
