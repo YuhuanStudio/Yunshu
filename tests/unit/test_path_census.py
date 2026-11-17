@@ -375,54 +375,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-6",
         "dense SwiGLU on prefill via the lane linear, same math as rows",
     ),
-    "yunshu_engine/arch/qwen35/kernels/omlx/row_exact_qmv.py::quantized_linear": (
-        "4 linear",
-        "b",
-        "PU-2",
-        "oMLX row-exact QMV, copy of omlx_q4",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx/row_exact_qmv.py::quantized_linears": (
-        "4 linear",
-        "b",
-        "PU-2",
-        "oMLX row-exact QMV batch, copy of omlx_q4",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx/row_exact_qmv.py::rows_qmv": (
-        "4 linear",
-        "b",
-        "PU-2",
-        "oMLX row-exact QMV over rows, copy of omlx_q4",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx/row_exact_qmv.py::one_row_qmv": (
-        "4 linear",
-        "b",
-        "PU-2",
-        "oMLX one-row QMV, copy of omlx_q4",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx_q4/row_exact_qmv.py::quantized_linear": (
-        "4 linear",
-        "b",
-        "PU-2",
-        "omlx_q4 row-exact QMV (329 diff lines from oMLX)",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx_q4/row_exact_qmv.py::quantized_linears": (
-        "4 linear",
-        "b",
-        "PU-2",
-        "omlx_q4 row-exact QMV batch",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx_q4/row_exact_qmv.py::rows_qmv": (
-        "4 linear",
-        "b",
-        "PU-2",
-        "omlx_q4 row-exact QMV over rows",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx_q4/row_exact_qmv.py::one_row_qmv": (
-        "4 linear",
-        "b",
-        "PU-2",
-        "omlx_q4 one-row QMV",
-    ),
     # 5 kv
     "yunshu_engine/round_driver/dense.py::DenseBatch": (
         "5 kv",
@@ -683,12 +635,12 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 102
+BUDGET = 94
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 23,
     "2 gdn": 13,
     "3 moe": 8,
-    "4 linear": 16,
+    "4 linear": 8,
     "5 kv": 6,
     "6 prefill": 14,
     "7 speculative": 14,
