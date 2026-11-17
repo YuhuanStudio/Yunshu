@@ -485,7 +485,7 @@ class TestMessageAdapterMultiTurn:
     """Verify message adapters preserve tool call fields in multi-turn."""
 
     def test_qwen_tool_calls(self):
-        from yunshu_engine.message_adapter import QwenMessageAdapter
+        from yunshu_engine.arch.generic.message_adapters import QwenMessageAdapter
 
         msgs = [
             {"role": "assistant", "content": "", "tool_calls": [{"id": "c1"}]},
@@ -496,7 +496,7 @@ class TestMessageAdapterMultiTurn:
         assert result[1].get("tool_call_id") == "c1"
 
     def test_deepseek_tool_calls(self):
-        from yunshu_engine.message_adapter import DeepSeekMessageAdapter
+        from yunshu_engine.arch.generic.message_adapters import DeepSeekMessageAdapter
 
         msgs = [
             {
@@ -523,7 +523,7 @@ class TestMessageAdapterMultiTurn:
         assert tool_msgs[0].get("name") == "search"
 
     def test_gemma4_tool_call_id_preserved(self):
-        from yunshu_engine.message_adapter import Gemma4MessageAdapter
+        from yunshu_engine.arch.generic.message_adapters import Gemma4MessageAdapter
 
         msgs = [
             {"role": "tool", "content": "result", "tool_call_id": "c1"},
@@ -535,7 +535,7 @@ class TestMessageAdapterMultiTurn:
             assert tool_msgs[0].get("tool_call_id") == "c1"
 
     def test_harmony_tool_calls_preserved(self):
-        from yunshu_engine.message_adapter import HarmonyMessageAdapter
+        from yunshu_engine.arch.generic.message_adapters import HarmonyMessageAdapter
 
         msgs = [
             {"role": "assistant", "content": "", "tool_calls": [{"id": "c1"}]},

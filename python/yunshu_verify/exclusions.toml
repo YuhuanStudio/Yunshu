@@ -1946,60 +1946,12 @@ expires = 2027-01-31
 tests = ["tests/unit/test_nax_prefill.py::test_nax_lane_matmul_equals_stock_quantized_matmul"]
 
 [[exclude]]
-id = "kernel:omlx"
-kind = "unit-tested"
-reason = "row-exact projection and attention equal the one-row decode bit for bit on Metal; the packed linear matches quantized matmul within 2e-2 on M5-class GPUs"
-owner = "line-verify2"
-expires = 2027-01-31
-tests = ["tests/unit/test_omlx_row_exact.py::test_row_exact_projection_matches_one_row_decode", "tests/unit/test_omlx_row_exact.py::test_row_exact_attention_matches_one_row_decode", "tests/unit/test_packed_linear.py::test_packed_matches_quantized_matmul"]
-
-[[exclude]]
 id = "kernel:preempt"
 kind = "unit-tested"
 reason = "the preemption wrapper leaves the layer outputs unchanged on toy layers while evaluating at the configured cadence"
 owner = "line-verify2"
 expires = 2027-01-31
 tests = ["tests/unit/test_preempt.py::test_scope_evaluates_every_k_layers_and_keeps_the_numbers"]
-
-[[exclude]]
-id = "kernel:qsa_sparse_prefill"
-kind = "unit-tested"
-reason = "the sparse prefill is as close to the reference attention as the upstream kernel and agrees on argmax; skips unless an M5-class GPU with the kernel is present"
-owner = "line-verify2"
-expires = 2027-01-31
-tests = ["tests/unit/test_qsa_sparse_prefill.py::test_matches_reference_as_well_as_upstream_and_agrees_on_argmax"]
-
-[[exclude]]
-id = "kernel:qsa_decode_strided"
-kind = "unit-tested"
-reason = "the strided-read sparse kernel is bit-identical to upstream's on cache-style slice views (1-5 rows, up to 33K keys); engagement and identity on the real checkpoint are the fnfuse-5-ident / fnfuse-6-merge runs"
-owner = "line-fnfuse"
-expires = 2027-01-31
-tests = ["tests/unit/test_qsa_decode_strided.py::test_bit_identical_to_upstream"]
-
-[[exclude]]
-id = "kernel:qsa_fused_select"
-kind = "unit-tested"
-reason = "the fused block selection equals upstream's relu / sum / divide / mask / argpartition / sort chain exactly, including ties at the cut (higher index wins on the M5); real-checkpoint identity is fnfuse-5-ident"
-owner = "line-fnfuse"
-expires = 2027-01-31
-tests = ["tests/unit/test_qsa_fused_select.py::test_equals_upstream_chain"]
-
-[[exclude]]
-id = "kernel:qwen4_gdn"
-kind = "unit-tested"
-reason = "packed verify rows equal each row run alone on the qwen4 GDN kernel, states included; skips without a fused verify plan"
-owner = "line-verify2"
-expires = 2027-01-31
-tests = ["tests/unit/test_qwen4_gdn_rows.py::test_packed_rows_equal_each_row_alone"]
-
-[[exclude]]
-id = "kernel:qwen4_qsa"
-kind = "unit-tested"
-reason = "the padded batched sparse attention equals the upstream qsa kernel run on each row alone, bit for bit"
-owner = "line-verify2"
-expires = 2027-01-31
-tests = ["tests/unit/test_qwen4_batched_sparse_oracle.py::test_padded_sparse_matches_singletons"]
 
 [[exclude]]
 id = "kernel:ragged_attention"
@@ -2062,13 +2014,6 @@ owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
-id = "kernel:omlx_q4"
-kind = "unimplemented-gap"
-reason = "the omlx q4 path has import and entry-point tests only; no test compares its output with stock quantized matmul"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
 id = "kernel:qmv_compat"
 kind = "unimplemented-gap"
 reason = "the qmv compat kernel has header-string tests only; no test runs it against the stock quantized matmul"
@@ -2079,20 +2024,6 @@ expires = 2027-01-31
 id = "kernel:sgate_rowwise"
 kind = "unimplemented-gap"
 reason = "its row-invariance test uses the stock gate unless an installer runs, so the installed kernel is not exercised by any test"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "kernel:tf_flash_next"
-kind = "unimplemented-gap"
-reason = "the TensorFold Flash-Next kernel has import, bench and routing tests only; no test compares its output with a reference"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "kernel:tf_hc_forward"
-kind = "unimplemented-gap"
-reason = "the hc-forward kernel is covered only by fallback and monkeypatched routing tests; no test compares its output with a reference"
 owner = "line-verify2"
 expires = 2027-01-31
 

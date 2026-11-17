@@ -55,7 +55,7 @@ from yunshu_engine.round_driver import replay
 
 from .. import expert_stream, fn_ttft, gpu_window, hit_stages, keyed_sampling, settings
 from ..blocks.head import top_logprobs_device
-from ..blocks.speculative import accepted_length
+from ..blocks.speculative import Proposal, accept, commit_rows
 from ..cache_prefill import reserve_prompt_kv
 from ..constrained_spec import forced_tokens
 from ..constraint_eos import GrammarDeadEndError
@@ -2143,7 +2143,7 @@ class RoundDriver:
             return
         self._open = False
         if survivors:
-            self.batch.commit([1] * len(self.batch.rows))
+            commit_rows(self.batch, [1] * len(self.batch.rows))
         else:
             self.batch.drop_open()
 
@@ -2350,7 +2350,7 @@ class RoundDriver:
         ):
             row = it.row
             window = [row.pending, *draft]
-            keep = accepted_length(window, toks)
+            keep = len(accept(row.pending, Proposal(tuple(draft)), toks).path)
             if len(window) > 1:
                 self._observe(row, len(window) - 1, keep - 1)
                 if row.ngram is not None:
@@ -2384,7 +2384,7 @@ class RoundDriver:
         if (
             not plain
         ):  # plain rows' forwards were committed whole as the next step was queued
-            self.batch.commit(used_all)
+            commit_rows(self.batch, used_all)
         gpu_window.mark("mtp.post_commit")
         gone = [r for r in rows if r.finished]
         if plain and gone:

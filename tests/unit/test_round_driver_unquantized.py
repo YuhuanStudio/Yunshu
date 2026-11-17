@@ -40,10 +40,10 @@ def tiny():
     )
     from scripts.research.phaseb_verify import tiny_config
 
+    from yunshu_engine.arch.qwen35.kernels import omlx
     from yunshu_engine.kernels import (
         gdn_prefill,
         lane_linear,
-        omlx,
         ragged_attention,
         ragged_kv,
     )

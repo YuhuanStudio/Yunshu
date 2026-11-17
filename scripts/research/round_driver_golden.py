@@ -79,10 +79,9 @@ def global_state():
         batch_invariant,
         gdn_prefill,
         lane_linear,
-        qwen4_gdn,
         ragged_kv,
-        tf_hc_forward,
     )
+    from yunshu_engine.arch.qwen4.kernels import qwen4_gdn, tf_hc_forward
     from yunshu_engine.round_driver import replay
 
     # counters and cache contents move by design; only mode flags and key sets are pinned
@@ -344,11 +343,11 @@ def build(layer, model):
         from mlx_vlm.models.qwen3_5_moe.language import LanguageModel
         from scripts.research.phaseb_verify import tiny_config
 
+        from yunshu_engine.arch.qwen35.kernels import omlx
         from yunshu_engine.kernels import (
             batch_invariant,
             gdn_prefill,
             lane_linear,
-            omlx,
             ragged_kv,
         )
 

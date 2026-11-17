@@ -127,7 +127,7 @@ class Qwen4Hooks(LoadHooks):
         # built on the first speculative window; at load they are part of the baseline, not growth after it
         import mlx.core as mx
 
-        from ...kernels import qwen4_gdn
+        from .kernels import qwen4_gdn
 
         built = 0
         for _, module in model.language_model.named_modules():

@@ -32,6 +32,7 @@ from yunshu_engine.arch.qwen35.dflash_plan import FastShape, remap_landed
 from yunshu_engine.arch.qwen35.dflash_plan import plan_tree as plan_window_tree
 from yunshu_engine.arch.qwen35.forward import logits
 from yunshu_engine.blocks.head import top_logprobs_device
+from yunshu_engine.blocks.speculative import Proposal, accept
 from yunshu_engine.constrained_spec import masks_every_row
 from yunshu_engine.copy_drafter import CopyDrafter
 from yunshu_engine.round_driver.allocate import dflash_room, fair_nodes
@@ -85,6 +86,8 @@ class DFlashBatch(DecodeSet):
         # row's cache), and the GPU-walked rounds' padded captured rows
         self.tails: dict[int, Any] = {}
         self.walk_rows: dict[int, Any] = {}
+        # WindowTransaction: id(row) -> (verify result, prepared GPU walk) of the open tree window
+        self._held: dict[int, tuple[Any, Any]] = {}
         self.rings: dict[int, Any] = {}
         self.copiers: dict[int, Any] = {}
         # A lone drafting row's next lattice, queued behind its verify before the host readback
@@ -188,6 +191,23 @@ class DFlashBatch(DecodeSet):
                 self.copiers[id(row)] = copier
             self._admit(row)
             tree_verify.reserve_decode(row.cache, row.req.max_tokens + 32)
+
+    # -- WindowTransaction (blocks/speculative.py): the verify forward's result is the open window --------
+    def begin_window(self, row, n: int) -> None:
+        return None
+
+    def hold(self, row, res, prepared=None) -> None:
+        """Attach the tree verify's result (the records ``commit_window`` replays) to the row's open window."""
+        self._held[id(row)] = (res, prepared)
+
+    def commit_window(self, row, path) -> None:
+        """Keep the accepted ``path`` rows of the open tree window: the cache keeps them, the row advances."""
+        res, prepared = self._held.pop(id(row))
+        tree_verify.tree_commit(self.lm, row.cache, res, list(path), prepared=prepared)
+        row.n += len(path)
+
+    def abort_window(self, row) -> None:
+        self._held.pop(id(row), None)
 
     def finish_tail(self, row) -> None:
         """A finished row's drafter window, held for ``store_decode_window`` (None: no window)."""
@@ -482,8 +502,13 @@ class DFlashBatch(DecodeSet):
                     ranks_dev is not None,
                 )
                 gpu_window.mark("dflash.host_accept_emit")
-                path = dflash_tree.walk(toks, parents, targets)
-                committed = [toks[p] for p in path[1:]] + [targets[path[-1]]]
+                accepted = accept(
+                    toks[0],
+                    Proposal(tuple(toks[1:]), tuple(p - 1 for p in parents[1:])),
+                    targets,
+                )
+                path = list(accepted.path)
+                committed = list(accepted.tokens)
                 used = 0
                 for p, token in zip(path, committed, strict=True):
                     emit_extra = extra[p] if isinstance(extra, _PerRow) else extra
@@ -519,16 +544,10 @@ class DFlashBatch(DecodeSet):
                     st["copy"] += 1
                     st["copy_used"] += used
                 gpu_window.mark("dflash.tree_commit")
-                tree_verify.tree_commit(
-                    self.lm,
-                    r.cache,
-                    res,
-                    kept,
-                    prepared=gpu_walked.get(b) if used == len(path) else None,
-                )
+                self.hold(r, res, gpu_walked.get(b) if used == len(kept) == len(path) else None)
+                self.commit_window(r, kept)
                 gpu_window.mark("dflash.post_commit")
                 committed_rows.add(id(r))
-                r.n += used
                 copier = self.copiers.get(id(r))
                 if copier is not None:
                     copier.extend(committed[:used])

@@ -26,6 +26,7 @@ from yunshu_engine.arch.qwen4 import flashnext
 from yunshu_engine.arch.qwen35 import dflash_ring, dflash_tree
 from yunshu_engine.arch.qwen35.dflash import DFlashBatch, _plain_guided
 from yunshu_engine.blocks.head import top_logprobs_device
+from yunshu_engine.blocks.speculative import Proposal, accept
 from yunshu_engine.constrained_spec import masks_every_row
 from yunshu_engine.round_driver.allocate import fair_nodes
 from yunshu_engine.spec_schedule import CHAIN_PRIOR, NodeBudget
@@ -55,6 +56,12 @@ def walk_on_device(window: mx.array, target: mx.array):
 
 class FlashNextDFlash(DFlashBatch):
     """The decoding rows of a Flash-Next target with a DFlash2 drafter."""
+
+    def commit_window(self, row, path) -> None:
+        """Keep the first ``len(path)`` positions: the window's speculative cache transaction commits them."""
+        res, _ = self._held.pop(id(row))
+        res[2].commit(len(path))
+        row.n += len(path)
 
     def __init__(self, model, draft, kv_format: str = "bf16"):
         if draft is None:
@@ -286,12 +293,9 @@ class FlashNextDFlash(DFlashBatch):
             ):
                 toks = [int(t) for t in cast(list[int], w.reshape(-1).tolist())]
                 targets = [int(t) for t in target.reshape(-1).tolist()]
-                path = [0]
-                while (
-                    path[-1] + 1 < len(toks) and toks[path[-1] + 1] == targets[path[-1]]
-                ):
-                    path.append(path[-1] + 1)
-                committed = [toks[p] for p in path[1:]] + [targets[path[-1]]]
+                accepted = accept(toks[0], Proposal(tuple(toks[1:])), targets)
+                path = list(accepted.path)
+                committed = list(accepted.tokens)
                 used = 0
                 for p, token in zip(path, committed, strict=True):
                     emit_extra = extra[p] if isinstance(extra, _PerRow) else extra
@@ -304,9 +308,9 @@ class FlashNextDFlash(DFlashBatch):
                     used += driver._emit(r, [int(token)], emit_extra, events)
                     if r.finished or r.force or (b not in forced and _plain_guided(r)):
                         break
-                res[2].commit(used)
+                self.hold(r, res, None)
+                self.commit_window(r, range(used))
                 committed_rows.add(id(r))
-                r.n += used
                 drafted = len(toks) - 1
                 st = self.stats.setdefault(
                     id(r),

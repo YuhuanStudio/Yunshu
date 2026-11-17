@@ -8,7 +8,7 @@ import pytest
 
 @pytest.mark.parametrize("mod", ["omlx", "omlx_q4"])
 def test_register_group_sums_is_bounded(mod):
-    q = importlib.import_module(f"yunshu_engine.kernels.{mod}.qwen35_verify_qmm")
+    q = importlib.import_module(f"yunshu_engine.arch.qwen35.kernels.{mod}.qwen35_verify_qmm")
     out = {}
 
     def run():
