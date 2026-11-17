@@ -671,8 +671,6 @@ class RoundDriver:
                 engagement.count("guided_spec")
             if row.penalty is not None:
                 engagement.count("penalties_in_spec")
-            if draft and self.layer.name == "generic":
-                engagement.count("draft_family_coverage")
         if ngram:
             from .. import settings
             from .ngram import NgramDrafter
@@ -683,6 +681,8 @@ class RoundDriver:
             st = getattr(req.handle, "stats", None)
             if st is not None:
                 st.spec_mode = row.ngram.mode
+        if self.layer.name == "generic" and (draft or row.ngram is not None):
+            engagement.count("draft_family_coverage")  # only a row a drafter was built for: a plain row never counts
         if (draft or keyed is not None or ngram) and generic_processors(
             req.processors, req.guide is not None, bool(req.logprobs)
         ):

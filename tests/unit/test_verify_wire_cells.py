@@ -114,6 +114,10 @@ MODEL_ONLY |= {
 }
 
 
+# engagement cells read the real engine's counters, which the scripted engine does not have
+MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.kind == "engagement_case"}
+
+
 @pytest.fixture
 def served(monkeypatch):
     client, _ = install(monkeypatch, Script(pieces=["Hello", " there", "!"]))
