@@ -156,3 +156,27 @@ def test_error_classification():
 def test_the_shipped_cell_lints_clean():
     cells = [c for c in load_cells() if c.kind == "memory_ladder"]
     assert cells and not [p for c in cells for p in executors.lint(c)]
+
+
+def test_a_long_request_prints_progress_while_it_waits(tmp_path):
+    """A streamed 128K prefill answers nothing for ~18 minutes; gpuq stops a job whose log is silent for STALL_MIN. The
+    waiting side prints a line every interval, with the server log's growth, so a slow rung is not read as a hang."""
+    import threading
+    import time
+
+    log = tmp_path / "server.log"
+    log.write_text("")
+    ctx = type("C", (), {"vars": {"server_log": str(log)}})()
+    lines: list[str] = []
+    with ml.heartbeat(ctx, "rung 131072", every_s=0.05, out=lines.append):
+        with log.open("a") as f:
+            f.write("INFO streamed prefill step: 8 spans, 16384 tokens\nINFO layer-major prefill: 8 spans, 42 layer stacks read once\n")
+        time.sleep(0.3)
+    assert len(lines) >= 3, lines
+    assert all(x.startswith("[memory_ladder] rung 131072: waiting") for x in lines)
+    assert "2 prefill lines" in lines[-1] and "server log +" in lines[-1]
+    n = len(lines)
+    time.sleep(0.2)
+    assert len(lines) == n  # stopped with the request
+    assert threading.active_count() >= 1
+    assert ml.HEARTBEAT_S * 10 < 15 * 60  # many beats inside the queue's stall window

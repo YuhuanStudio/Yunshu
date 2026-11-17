@@ -30,8 +30,10 @@ replay blocks back), then:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -168,6 +170,34 @@ def classify(status: int | None, text: str, err: dict | None) -> str:
     return "ok"
 
 
+HEARTBEAT_S = 60.0  # a long prefill (a streamed 128K prompt takes ~18 min) must not look like a hang to the queue
+
+
+@contextlib.contextmanager
+def heartbeat(ctx: Ctx, label: str, every_s: float = HEARTBEAT_S, out=None):
+    """Print a progress line every ``every_s`` seconds while a request is in flight: elapsed time, how far the server's
+    log grew since the request started and how many prefill steps it logged. gpuq stops a job whose log is silent
+    for STALL_MIN minutes; the server answers nothing until its prefill is done, so the waiting side speaks."""
+    out = out or (lambda line: print(line, flush=True))
+    done = threading.Event()
+    start = time.monotonic()
+    _, offset0 = read_log(ctx)
+
+    def beat() -> None:
+        while not done.wait(every_s):
+            log, _ = read_log(ctx, offset0)
+            steps = len(re.findall(r"prefill step|layer-major prefill|prefill: ", log))
+            out(f"[memory_ladder] {label}: waiting {time.monotonic() - start:.0f} s, server log +{len(log)} bytes, {steps} prefill lines")
+
+    t = threading.Thread(target=beat, daemon=True, name="memory-ladder-heartbeat")
+    t.start()
+    try:
+        yield
+    finally:
+        done.set()
+        t.join(timeout=2)
+
+
 def ask(ctx: Ctx, body: dict, stream: bool, timeout: float):
     """(status, reply text, error body); status None when the connection failed."""
     body = {"model": ctx.vars["model"], "temperature": 0, **body}
@@ -224,7 +254,8 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         prompt = f"Session {ctx.vars.get('nonce', '')}-{rung}. " + facts(rung // TOKENS_PER_FACT) + "\nReply with one word: ok."
         before = snapshot(ctx)
         body = {"messages": w.messages(prompt), "max_tokens": int(k["max_tokens"]), **thinking}
-        status, text, err = ask(ctx, body, stream=i % 2 == 1, timeout=float(k["timeout"]))
+        with heartbeat(ctx, f"rung {rung}"):
+            status, text, err = ask(ctx, body, stream=i % 2 == 1, timeout=float(k["timeout"]))
         verdict = classify(status, text, err)
         if verdict == "ok" and not text.strip():
             verdict = "HTTP 200 with an empty reply"
