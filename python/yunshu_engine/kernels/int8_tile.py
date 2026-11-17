@@ -15,10 +15,27 @@ come from DRAM.
 
 from __future__ import annotations
 
+from typing import Any
+
 import mlx.core as mx
 
 N_STEP = 64  # keys per step of the tile kernel
 GS = 32  # dims per scale group
+
+# The qwen3.5 tree_verify module, registered by that module at import (it owns the fused tree-attention
+# path and the hooks ``install()`` fills). Shared code reads it here and never imports the arch package.
+_TREE_VERIFY: Any = None
+
+
+def register_tree_verify(module: Any) -> None:
+    global _TREE_VERIFY
+    _TREE_VERIFY = module
+
+
+def _tree_verify() -> Any:
+    if _TREE_VERIFY is None:
+        raise RuntimeError("int8 tile: no tree_verify provider registered (import arch.qwen35.tree_verify)")
+    return _TREE_VERIFY
 
 # Replace the two device-memory views of the step's K / V rows with views of the scratch the
 # threadgroup just filled from the int8 codes.
@@ -129,7 +146,7 @@ def tile_partials_q8(
 ):
     """``tree_verify._tile_partials`` on an int8 cache (codes [1, HKV, CAP, D], fp16 scales
     [1, HKV, CAP, D / 32]); returns PO, PM, PL and the per-(row, token) first slot."""
-    from yunshu_engine.arch.qwen35 import tree_verify as tv
+    from . import ragged_attention as ra
 
     hkv, cap, d = int(keys.shape[1]), int(keys.shape[2]), int(keys.shape[3])
     h = int(q_fused.shape[2]) // 8 * hkv
@@ -156,7 +173,7 @@ def tile_partials_q8(
             ("H", h),
             ("HKV", hkv),
             ("CAP", cap),
-            ("CK", tv.CK),
+            ("CK", ra.CHUNK),
             ("NC", nc),
             ("WL", True),
         ],
@@ -179,8 +196,6 @@ def tree_attention_fused_q8(
     """``tree_verify._tree_attention_fused`` on an int8 cache: the shared prefix through
     ``tile_partials_q8``, and the tail copy from a dequantized slice of the rows it reads (the last
     partial chunk ``[tail_start, n0)`` and the window rows ``n0 + win_idx``, at most CK + width rows)."""
-    from yunshu_engine.arch.qwen35 import tree_verify as tv
-
     from .int8_kv import dequantize_kv
 
     start, end = rc.tail_start, rc.n0 + shape.width
@@ -203,7 +218,7 @@ def tree_attention_fused_q8(
             nc,
         )
 
-    return tv._tree_attention_fused(
+    return _tree_verify()._tree_attention_fused(
         queries,
         keys,
         values,
@@ -219,10 +234,9 @@ def tree_attention_fused_q8(
 def install() -> bool:
     """Install the int8 tree-attention kernels; False (nothing installed) where the bf16 tile kernel
     itself cannot run (no M5-class tensor ops), so ``require_int8_kernels`` refuses int8 there."""
-    from yunshu_engine.arch.qwen35 import tree_verify as tv
-
     from . import ragged_attention as ra
 
+    tv = _tree_verify()
     if not ra.tile_ready():
         return False
     tv.TILE_PARTIALS_Q8 = tile_partials_q8

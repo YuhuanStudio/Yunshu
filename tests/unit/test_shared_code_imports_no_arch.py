@@ -11,6 +11,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+import pytest
+
 PY = Path(__file__).resolve().parents[2] / "python"
 PACKAGE_ROOT = "yunshu_engine"
 SHARED_DIRS = ("yunshu_engine/blocks", "yunshu_engine/kernels")
@@ -18,14 +20,6 @@ ARCH = "yunshu_engine.arch"
 
 # file under python/ -> (number of import nodes that reach yunshu_engine.arch, reason). Counts may only go down.
 ALLOW: dict[str, tuple[int, str]] = {
-    "yunshu_engine/blocks/linear.py": (
-        1,
-        "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
-    ),
-    "yunshu_engine/blocks/mlp.py": (
-        3,
-        "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
-    ),
     "yunshu_engine/kernels/window_rows.py": (
         1,
         "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
@@ -34,16 +28,8 @@ ALLOW: dict[str, tuple[int, str]] = {
         1,
         "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
     ),
-    "yunshu_engine/kernels/int8_tile.py": (
-        3,
-        "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
-    ),
     "yunshu_engine/kernels/batch_invariant.py": (
         2,
-        "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
-    ),
-    "yunshu_engine/kernels/lane_virtual.py": (
-        1,
         "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
     ),
 }
@@ -125,8 +111,123 @@ def test_shared_code_arch_imports_only_shrink() -> None:
     assert not stale, f"allowlist entries no longer in the code (delete or lower them): {stale}"
 
 
+def test_row_exact_calls_the_registered_provider_in_row_chunks() -> None:
+    import mlx.core as mx
+    import mlx.nn as nn
+
+    from yunshu_engine.blocks import linear as shared_linear
+
+    lin = nn.QuantizedLinear(64, 8, bias=False, group_size=64, bits=4)
+    seen: list[int] = []
+
+    def stub(layer: object, rows: mx.array) -> mx.array:
+        assert layer is lin
+        seen.append(int(rows.shape[0]))
+        return mx.zeros((int(rows.shape[0]), 8))
+
+    previous = shared_linear._QUANTIZED_LINEAR
+    shared_linear.register_quantized_linear(stub)
+    try:
+        out = shared_linear.row_exact(lin, mx.zeros((10, 64)))
+    finally:
+        shared_linear._QUANTIZED_LINEAR = previous
+    assert seen == [shared_linear.ROWS_PER_CALL, 10 - shared_linear.ROWS_PER_CALL]
+    assert out.shape == (10, 8)
+
+
+def test_row_exact_without_a_registered_provider_fails_loudly() -> None:
+    import mlx.core as mx
+    import mlx.nn as nn
+
+    from yunshu_engine.blocks import linear as shared_linear
+
+    lin = nn.QuantizedLinear(64, 8, bias=False, group_size=64, bits=4)
+    previous = shared_linear._QUANTIZED_LINEAR
+    shared_linear._QUANTIZED_LINEAR = None
+    try:
+        raised = False
+        try:
+            shared_linear.row_exact(lin, mx.zeros((2, 64)))
+        except RuntimeError:
+            raised = True
+    finally:
+        shared_linear._QUANTIZED_LINEAR = previous
+    assert raised
+
+
+def test_base_load_hooks_register_the_row_exact_projection() -> None:
+    from yunshu_engine.arch.manifest import LoadHooks
+    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
+    from yunshu_engine.blocks import linear as shared_linear
+
+    previous = shared_linear._QUANTIZED_LINEAR
+    try:
+        LoadHooks().install_kernels()
+        assert shared_linear._QUANTIZED_LINEAR is row_exact_qmv.quantized_linear
+    finally:
+        shared_linear._QUANTIZED_LINEAR = previous
+
+
 def test_every_allow_entry_has_a_reason() -> None:
     assert all(r.strip() for _, r in ALLOW.values())
+
+
+def test_mlp_block_fused_moe_comes_from_the_registered_provider(monkeypatch) -> None:
+    import pytest
+
+    from yunshu_engine.arch.qwen35 import forward
+    from yunshu_engine.blocks import mlp as blocks_mlp
+
+    assert forward._project is blocks_mlp._project and forward._cat is blocks_mlp._cat
+    monkeypatch.setitem(blocks_mlp._PROVIDERS, "fused_moe", None)  # restored at teardown
+    del blocks_mlp._PROVIDERS["fused_moe"]
+    x = object()
+    dense, routed = blocks_mlp.DenseMLP(object()), blocks_mlp.RoutedMoE(object())
+    with pytest.raises(RuntimeError, match="fused_moe provider"):
+        dense.fused(x)
+    with pytest.raises(RuntimeError, match="fused_moe provider"):
+        routed.fused(x)
+    calls: list = []
+
+    def stub(mlp, x2d):
+        calls.append((mlp, x2d))
+        return ("stub", None)
+
+    blocks_mlp.register_fused_moe(stub)
+    assert dense.fused(x) == ("stub", None) and routed.fused(x) == ("stub", None)
+    assert calls == [(dense.mlp, x), (routed.mlp, x)]
+
+
+def test_int8_tile_and_lane_virtual_have_no_arch_import() -> None:
+    for rel in ("yunshu_engine/kernels/int8_tile.py", "yunshu_engine/kernels/lane_virtual.py"):
+        assert _arch_imports(rel) == [], rel
+
+
+def test_int8_tile_provider_is_registered_and_fails_loud_when_missing(monkeypatch) -> None:
+    pytest.importorskip("mlx.core")
+    from yunshu_engine.kernels import int8_tile
+
+    monkeypatch.setattr(int8_tile, "_TREE_VERIFY", None)
+    with pytest.raises(RuntimeError, match="no tree_verify provider"):
+        int8_tile._tree_verify()
+    with pytest.raises(RuntimeError, match="no tree_verify provider"):
+        int8_tile.install()
+    stub = object()
+    int8_tile.register_tree_verify(stub)
+    assert int8_tile._tree_verify() is stub
+
+
+def test_lane_virtual_provider_is_registered_and_fails_loud_when_missing(monkeypatch) -> None:
+    pytest.importorskip("mlx.core")
+    from yunshu_engine.kernels import lane_virtual
+
+    monkeypatch.setattr(lane_virtual, "_QWEN4_FIRST_MODULE", None)
+    with pytest.raises(RuntimeError, match="no Qwen4 module provider"):
+        lane_virtual._qwen4_first_module("language")
+    seen: list[str] = []
+    lane_virtual.register_qwen4_first_module(lambda sub: seen.append(sub) or None)
+    assert lane_virtual._qwen4_first_module("language") is None
+    assert seen == ["language"]
 
 
 def test_arch_import_resolution_handles_relative_and_absolute_forms(tmp_path: Path) -> None:

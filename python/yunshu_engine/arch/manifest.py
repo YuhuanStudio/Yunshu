@@ -153,6 +153,10 @@ class LoadHooks:
         from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_sdpa_split
 
         qwen35_verify_sdpa_split.set_model_row_exact(self.row_exact_verify)
+        from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
+        from yunshu_engine.blocks import linear as shared_linear
+
+        shared_linear.register_quantized_linear(row_exact_qmv.quantized_linear)
 
     def configure_serving(
         self, lm, drafter, block: int | None
@@ -201,6 +205,22 @@ class LoadHooks:
 
     def max_draft(self, block: int | None) -> int | None:
         return None
+
+    def ple_from_files(self, config: dict, model_path) -> bool:
+        """Switch ``config`` to reading the family's big embedding table from the checkpoint files (True when
+        the loader must skip those tensors, see ``is_external_tensor``)."""
+        return False
+
+    def is_external_tensor(self, key: str) -> bool:
+        """True for a checkpoint tensor the loader leaves on disk (see ``ple_from_files``)."""
+        return False
+
+    def install_parallel_reads(self, threads: int) -> None:
+        """Read the external tensors with ``threads`` workers (0 restores the upstream reader)."""
+
+    def external_bytes_read(self, model_path) -> int:
+        """Bytes of the checkpoint the loader leaves on disk (the load-time memory plan does not count them)."""
+        return 0
 
 
 def yes(detail: str = "") -> Support:
