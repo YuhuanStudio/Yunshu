@@ -2469,6 +2469,7 @@ class VLMEngine:
             gate.ckpt_per_token = gate.kv_per_token
             gate.ckpt_fixed = int(getattr(measured, "fixed", 0) or 0)
             gate.ckpt_spans = max(0, expert_stream.STEP_TOKENS // expert_stream.APC_GRID - 1)
+            gate.prefill_span = expert_stream.STEP_TOKENS  # a layer-major step expands the slots of 16384 tokens at once
         if gate is not None and getattr(self, "_apc_backend", None) is not None:
             # what the checkpoint flush copies, as a multiple of the KV bytes (memory_admission.APC_FLUSH_KV_FACTOR)
             gate.flush_per_token = int(gate.kv_per_token * APC_FLUSH_KV_FACTOR)

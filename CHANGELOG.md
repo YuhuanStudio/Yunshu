@@ -138,6 +138,7 @@ patch release collects them.
 
 ### Fixed
 
+- Memory admission counts the prefill-only expanded K/V a family keeps across prefill spans (GLM-5.3: 11 DSA layers, 704 KiB per token) and charges the process footprint outside MLX against the limit. A streamed GLM-5.3 42.6K prompt was estimated at 14.8 GiB and measured +36.4 GiB. `/v1/yunshu/memory` reports `process.compressed_bytes` (the server's own compressed pages, the per-process swap).
 - A rejected draft tail on a pooled-KV cache (DeepSeek-V4, GLM-5.3) could not be cut once its window had completed; such windows now always run in a cache transaction (`round_driver/generic.py`, found by `tests/unit/test_window_rollback_fuzz.py`).
 - Mamba2-style mixers in a decode window (Nemotron-H) took the chunked SSM path and wrote state straight into the cache, so a window transaction refused to commit; they now run per position and record their states (`kernels/window_ssm.py`).
 - A checkpoint that ships its MTP head as `mtp-weights.safetensors` beside an index that does not list it (Qwen3.5-9B-MLX-4bit, the 0.8B checkpoint) now drafts with that head; the engine used to ignore it and serve plain rows (`draft=off`).

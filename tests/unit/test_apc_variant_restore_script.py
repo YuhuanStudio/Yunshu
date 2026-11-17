@@ -99,3 +99,44 @@ def test_main_runs_end_to_end_on_stubs(tmp_path, monkeypatch, capsys):
     else:
         raise AssertionError("a differing p6 must exit 1")
     assert "VERDICT FAIL" in capsys.readouterr().out
+
+
+def test_a_long_request_prints_while_it_waits(capsys):
+    """gpuq kills a job silent for 10 minutes; the GLM runs of 2026-11-17 died that way waiting on a streamed prefill."""
+    import time
+
+    sys.path.insert(0, str(SCRIPT.parent))
+    import apc_restart_probe as probe
+
+    with probe.heartbeat("t", every=0.05):
+        time.sleep(0.3)
+    assert capsys.readouterr().out.count("[t] still running") >= 3
+
+
+def test_swap_onset_probe_parses_the_macos_counters():
+    sys.path.insert(0, str(SCRIPT.parent))
+    import swap_onset_probe as sp
+
+    assert (
+        sp.parse_swapusage(
+            "vm.swapusage: total = 5120.00M  used = 3771.94M  free = 1348.06M  (encrypted)"
+        )
+        == 3771.94
+    )
+    assert (
+        sp.parse_swapusage("vm.swapusage: total = 8.00G  used = 2.00G  free = 6.00G")
+        == 2048.0
+    )
+    assert (
+        sp.parse_swapouts("Pages free: 5.\nSwapins:  10.\nSwapouts:   20480.\n")
+        == 20480
+    )
+    assert sp.parse_swapouts("Pages free: 5.") == 0
+
+
+def test_the_task_vm_info_reads_this_process():
+    from yunshu_engine.footprint_sampler import self_footprint_bytes, self_task_vm_info
+
+    vm = self_task_vm_info()
+    assert vm["resident"] > 0 and vm["compressed"] >= 0
+    assert 0.5 < vm["phys_footprint"] / max(1, self_footprint_bytes()) < 2.0
