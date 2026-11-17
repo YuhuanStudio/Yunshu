@@ -54,6 +54,13 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--max-gib", type=float, default=116.0)
     ap.add_argument("--step-gib", type=float, default=4.0)
+    ap.add_argument(
+        "--base-metal-gib",
+        type=float,
+        default=0.0,
+        help="hold this much GPU memory first, then grow pageable anonymous memory (random bytes, incompressible) in steps: "
+        "the shape of a streamed model (resident weights on the GPU, host buffers and copies outside MLX)",
+    )
     ap.add_argument("--settle-s", type=float, default=6.0)
     ap.add_argument(
         "--limit-mib",
@@ -68,8 +75,24 @@ def main() -> None:
     print("start", start, flush=True)
     held, held_gib, onset = [], 0.0, None
     chunk = 1 << 28  # 256 Mi float32 elements = 1 GiB
+    anon: list = []
+    if a.base_metal_gib:
+        for _ in range(int(a.base_metal_gib)):
+            x = mx.ones((chunk,), dtype=mx.float32) * (len(held) + 1.0)
+            mx.eval(x)
+            held.append(x)
+        print(f"base: {len(held)} GiB on the GPU", flush=True)
     while held_gib < a.max_gib:
         for _ in range(int(a.step_gib)):
+            if a.base_metal_gib:
+                import numpy as np
+
+                anon.append(
+                    np.random.default_rng(len(anon)).integers(
+                        0, 255, 1 << 30, dtype=np.uint8
+                    )
+                )
+                continue
             x = mx.ones((chunk,), dtype=mx.float32) * (
                 len(held) + 1.0
             )  # touched by a kernel, not a lazy zero
@@ -80,7 +103,7 @@ def main() -> None:
         now = sample()
         d_out = now["swapouts_mib"] - start["swapouts_mib"]
         print(
-            f"held {held_gib:6.1f} GiB  active {mx.get_active_memory() / GIB:6.1f}  swapouts +{d_out:8.1f} MiB  "
+            f"{'anon' if a.base_metal_gib else 'metal'} held {held_gib:6.1f} GiB  active {mx.get_active_memory() / GIB:6.1f}  swapouts +{d_out:8.1f} MiB  "
             f"swap used {now['swap_used_mib']:8.1f} MiB  pressure {now['pressure']}",
             flush=True,
         )
