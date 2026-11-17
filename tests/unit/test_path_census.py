@@ -266,30 +266,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "GDN prework fused, omlx_q4 copy (2346 lines)",
     ),
     # 3 moe
-    "yunshu_engine/arch/qwen35/kernels/omlx/moe_verify_gather.py::fused_switch": (
-        "3 moe",
-        "b",
-        "PU-2",
-        "verify expert gather QMV, oMLX copy",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx/moe_verify_gather.py::gather_qmv": (
-        "3 moe",
-        "b",
-        "PU-2",
-        "verify expert gather QMV, oMLX copy",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx_q4/moe_verify_gather.py::fused_switch": (
-        "3 moe",
-        "b",
-        "PU-2",
-        "verify expert gather QMV, omlx_q4 copy (40 diff lines)",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx_q4/moe_verify_gather.py::gather_qmv": (
-        "3 moe",
-        "b",
-        "PU-2",
-        "verify expert gather QMV, omlx_q4 copy",
-    ),
     "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::router": (
         "3 moe",
         "b",
@@ -611,11 +587,11 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 90
+BUDGET = 86
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 23,
     "2 gdn": 11,
-    "3 moe": 8,
+    "3 moe": 4,
     "4 linear": 8,
     "5 kv": 6,
     "6 prefill": 14,
