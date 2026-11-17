@@ -72,9 +72,9 @@ requires = ["mtp_head"]
 tiers = ["release", "bringup"]
 est_s = 90
 counters = ["penalties_in_spec", "guided_spec"]
-# a drafting row carries a repetition penalty, and one carries a JSON schema: both ride the speculative window
+# a drafting row carries a presence penalty (the one GeneratedTokenPenalty a drafting row windows), and one carries a JSON schema: both ride the speculative window
 request = [
-  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Count from one to twenty in words."}], max_tokens = 64, temperature = 0, repetition_penalty = 1.2, enable_thinking = false}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Count from one to twenty in words."}], max_tokens = 64, temperature = 0, presence_penalty = 1.0, enable_thinking = false}},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Give the capital of France as JSON."}], max_tokens = 64, temperature = 0, enable_thinking = false, response_format = {type = "json_schema", json_schema = {name = "capital", strict = true, schema = {type = "object", properties = {city = {type = "string"}}, required = ["city"], additionalProperties = false}}}}},
 ]
 
@@ -181,7 +181,7 @@ est_s = 90
 counters = ["penalties_in_spec", "guided_spec"]
 # the same two requests with the checkpoint's MTP head forced: separates "the default does not draft" from "drafting does not engage"
 request = [
-  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Count from one to twenty in words."}], max_tokens = 64, temperature = 0, repetition_penalty = 1.2, enable_thinking = false}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Count from one to twenty in words."}], max_tokens = 64, temperature = 0, presence_penalty = 1.0, enable_thinking = false}},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Give the capital of France as JSON."}], max_tokens = 64, temperature = 0, enable_thinking = false, response_format = {type = "json_schema", json_schema = {name = "capital", strict = true, schema = {type = "object", properties = {city = {type = "string"}}, required = ["city"], additionalProperties = false}}}}},
 ]
 
