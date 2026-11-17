@@ -428,6 +428,9 @@ class MemoryGate:
         # bytes per prompt token of the prefill-only cache slots a family keeps across prefill spans while there is room
         # (all layers; GLM-5.3: 11 DSA layers x 64 KiB): kept slots are real memory, not the one-layer transient of expand_per_token
         self.retained_per_token = 0
+        # bytes left under the limit once the process footprint outside MLX is counted (None: unknown); prefill_room reads it,
+        # admission's refusal (hard_free) does not
+        self.footprint_free: Callable[[], int | None] = lambda: None
         self.prefill_span = PREFILL_STEP
         # layer-major streamed prefill snapshots the caches at every checkpoint inside a step (expert_stream):
         # per checkpoint a copy of the prefix's cache (``ckpt_per_token`` per token plus the recurrent state
@@ -574,6 +577,11 @@ class MemoryGate:
         hard = self.hard_free()
         if hard is None:
             return None
+        # host buffers outside MLX (expert reads, checkpoint copies) grew 10 to 25 GiB beside MLX active on a streamed GLM-5.3
+        # prefill: the slots may only grow into what the larger of the two leaves
+        outside = self.footprint_free()
+        if outside is not None:
+            hard = min(hard, outside + max(0, int(self.apc_resident())))
         chunk = min(max(0, prompt_tokens), PREFILL_STEP)
         return hard - self.chunk_workspace(chunk, prompt_tokens) - self.reserve
 
@@ -829,13 +837,17 @@ def build_gate(
         import mlx.core as mx
 
         limit = gate_limit(ceiling_gb, mx.device_info().get("max_recommended_working_set_size"))
+        return None if limit is None else limit - int(mx.get_active_memory())
+
+    def footprint_free() -> int | None:
+        """Bytes left under the same limit once the process footprint is counted: the larger of MLX active and the
+        footprint less the freed-buffer cache (reclaimable, counted by ``available``)."""
+        import mlx.core as mx
+
+        limit = gate_limit(ceiling_gb, mx.device_info().get("max_recommended_working_set_size"))
         if limit is None:
             return None
-        # the process footprint outside MLX (host buffers of expert reads, checkpoint copies, Python) counts against the
-        # limit too: ESTREAM measured it growing 10 to 25 GiB beside MLX active on a streamed GLM-5.3 prefill. The freed-
-        # buffer cache is reclaimable (counted by ``available``), so it is not charged here.
-        used = max(int(mx.get_active_memory()), process_footprint() - int(mx.get_cache_memory()))
-        return limit - used
+        return limit - max(int(mx.get_active_memory()), process_footprint() - int(mx.get_cache_memory()))
 
     gate = MemoryGate(
         kv_per_token=kv,
@@ -850,4 +862,5 @@ def build_gate(
         ceiling_free=ceiling_free,
     )
     gate.retained_per_token = retained
+    gate.footprint_free = footprint_free
     return gate
