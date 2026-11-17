@@ -333,7 +333,8 @@ def test_quantized_dense_windows_equal_one_token_decode_bit_for_bit():
 
     mx.set_default_device(mx.gpu)  # the autouse fixture restores the device
     model = tiny_dense(1)
-    nn.quantize(model, group_size=32, bits=4)
+    model.set_dtype(mx.bfloat16)  # the ragged attention kernel reads bf16 queries
+    nn.quantize(model, group_size=64, bits=4)
     mx.eval(model.parameters())
     assert DenseLayer.supports(textlm.TextLM(model)), dense.why_not(textlm.TextLM(model))
     for seed_ids in (prompt(12), prompt(20, 3)):
