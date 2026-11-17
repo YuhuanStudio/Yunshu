@@ -107,7 +107,7 @@ engine = "VLM"
 family = "gemma4"
 devices = ["m5"]
 dir = "gemma-4-e4b-it-bf16"
-traits = ["chat"]
+traits = ["chat", "gemma4_assistant"]
 
 [[model]]
 id = "gemma-4-e2b-it-4bit"

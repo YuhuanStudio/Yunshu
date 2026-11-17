@@ -156,3 +156,15 @@ counters = ["wired_limit_generation", "expert_stream"]
 absolute = true
 # a model above half the working set generates under a raised wired limit, and half of each layer's experts are streamed from the checkpoint
 request = [{method = "POST", path = "/v1/chat/completions", timeout = 900, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0, enable_thinking = false}}]
+
+[cell.engaged_generic_draft_rows]
+covers = ["feature:draft_family_coverage@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["gemma4_assistant"]
+tiers = ["release", "bringup"]
+est_s = 90
+counters = ["draft_family_coverage"]
+# a generic-layer family drafts through its assistant (Gemma-4): a row a drafter was built for counts; a plain row does not
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Count from one to twenty in words."}], max_tokens = 64, temperature = 0}}]
