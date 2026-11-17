@@ -33,7 +33,6 @@ def _round_up(n: int) -> int:
     return -(-max(int(n), 1) // STEP) * STEP
 
 
-
 # Per-step host-built index arrays, shared by every attention layer of a step
 # (same slots, lengths and buffer shape).
 _SHARED: dict = {}
@@ -358,8 +357,6 @@ def install() -> bool:
         vcls._attention = _v_attention
     _STATE["installed"] = True
     return True
-
-
 
 
 def enable(kv_format: str | None) -> None:

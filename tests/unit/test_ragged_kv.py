@@ -471,5 +471,3 @@ def test_dense_lane_head_dim_128_takes_the_per_head_kernel():
     finally:
         set_dense_lane(False)
     assert out is not None and out.shape == q.shape
-
-
