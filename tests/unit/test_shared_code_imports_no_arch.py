@@ -22,10 +22,6 @@ ALLOW: dict[str, tuple[int, str]] = {
         1,
         "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
     ),
-    "yunshu_engine/blocks/mlp.py": (
-        3,
-        "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
-    ),
     "yunshu_engine/kernels/window_rows.py": (
         1,
         "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
@@ -127,6 +123,32 @@ def test_shared_code_arch_imports_only_shrink() -> None:
 
 def test_every_allow_entry_has_a_reason() -> None:
     assert all(r.strip() for _, r in ALLOW.values())
+
+
+def test_mlp_block_fused_moe_comes_from_the_registered_provider(monkeypatch) -> None:
+    import pytest
+
+    from yunshu_engine.arch.qwen35 import forward
+    from yunshu_engine.blocks import mlp as blocks_mlp
+
+    assert forward._project is blocks_mlp._project and forward._cat is blocks_mlp._cat
+    monkeypatch.setitem(blocks_mlp._PROVIDERS, "fused_moe", None)  # restored at teardown
+    del blocks_mlp._PROVIDERS["fused_moe"]
+    x = object()
+    dense, routed = blocks_mlp.DenseMLP(object()), blocks_mlp.RoutedMoE(object())
+    with pytest.raises(RuntimeError, match="fused_moe provider"):
+        dense.fused(x)
+    with pytest.raises(RuntimeError, match="fused_moe provider"):
+        routed.fused(x)
+    calls: list = []
+
+    def stub(mlp, x2d):
+        calls.append((mlp, x2d))
+        return ("stub", None)
+
+    blocks_mlp.register_fused_moe(stub)
+    assert dense.fused(x) == ("stub", None) and routed.fused(x) == ("stub", None)
+    assert calls == [(dense.mlp, x), (routed.mlp, x)]
 
 
 def test_arch_import_resolution_handles_relative_and_absolute_forms(tmp_path: Path) -> None:
