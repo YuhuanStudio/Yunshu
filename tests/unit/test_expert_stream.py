@@ -701,6 +701,187 @@ def test_a_resident_models_driver_never_takes_the_streamed_path(monkeypatch):
     assert inline(drv, _fake_row([KVCache(), KVCache()])) is True
 
 
+def test_profile_sizes_the_layers_and_seeds_the_arenas(tmp_path):
+    """A routing profile beside the checkpoint gives layers with concentrated traffic fewer slots (same total) and
+    starts every arena with its most used experts resident."""
+    from yunshu_engine import expert_policy as ep
+
+    layers, experts = [0, 1, 2], {0: 32, 1: 32, 2: 32}
+    floors = {0: 2, 1: 2, 2: 2}
+    focused = np.zeros(32)
+    focused[[3, 7]] = [90, 10]  # two experts take all of it
+    spread = np.ones(32)
+    counts = {0: focused, 1: spread, 2: spread}
+    slots = ep.layer_slots(counts, layers, experts, floors, total=30)
+    assert sum(slots.values()) == 30 and slots[0] < slots[1] and slots[1] == slots[2] and slots[0] >= 2
+    assert ep.seed_order(focused) == [3, 7]
+    # round trip and merge: the older counts fade, a layer only the old profile knew is kept
+    ep.write_shipped_profile(tmp_path / "m", counts, source="test")
+    assert ep.profile_path(tmp_path / "m").name == "m.estream-profile.npz"
+    back = ep.load_profile(tmp_path / "m")
+    assert set(back) == {0, 1, 2} and np.array_equal(back[0], focused)
+    merged = ep.merge_counts(back, {0: np.eye(32)[5] * 10.0})
+    assert merged[0][5] > 0 and merged[0][3] > 0 and set(merged) == {0, 1, 2}
+
+
+def test_attach_with_a_profile_seeds_the_arena_and_the_session_updates_it(tmp_path):
+    from yunshu_engine import expert_policy as ep
+
+    model = tmp_path / "model"
+    model.mkdir()
+    resident = _build(model)
+    streamed = _build_streamed(model)
+    counts = np.zeros(E)
+    counts[[9, 4, 1]] = [30, 20, 10]
+    ep.write_shipped_profile(model, {0: counts}, source="test")
+    arena = es.attach(Model(streamed), model, 4)[0]
+    assert arena.slots == 4 and set(arena.slot_of) == {9, 4, 1}  # seeded with the most used, no misses to come
+    assert arena.misses == 3 and arena.count.sum() == 0  # the seed itself is not traffic
+    x = mx.random.normal((1, 1, D)).astype(mx.bfloat16)
+    inds = mx.array(np.array([[[9, 4, 1, 9]]], dtype=np.uint32))
+    got = es.StreamedSwitch(streamed, arena)(x, inds)
+    assert mx.array_equal(resident(x, inds), got) and arena.misses == 3  # all hits
+    path = es.save_profile([arena], model)
+    assert path is not None and ep.load_profile(model, tmp_path / "home")[0][9] > 0
+
+
+class _TwoLayers(nn.Module):
+    def __init__(self, a, b):
+        super().__init__()
+        self.layers = [Layer(a), Layer(b)]
+
+
+def _two_layer_checkpoint(path):
+    """Two quantized SwitchGLU layers written as one checkpoint, and a copy of the parameters for each arm."""
+    sws = []
+    flat = {}
+    for layer, seed in enumerate((7, 11)):
+        mx.random.seed(seed)
+        sw = SwitchGLU(D, H, E)
+        nn.quantize(sw, group_size=64, bits=4)
+        mx.eval(sw.parameters())
+        sws.append(sw)
+        for proj in ("gate_proj", "up_proj", "down_proj"):
+            mod = getattr(sw, proj)
+            for kind in ("weight", "scales", "biases"):
+                flat[f"model.layers.{layer}.mlp.switch_mlp.{proj}.{kind}"] = getattr(mod, kind)
+    mx.save_safetensors(str(path / "model.safetensors"), flat)
+    return sws
+
+
+def _fresh_pair():
+    out = []
+    for seed in (7, 11):
+        mx.random.seed(seed)
+        sw = SwitchGLU(D, H, E)
+        nn.quantize(sw, group_size=64, bits=4)
+        mx.eval(sw.parameters())
+        out.append(sw)
+    return out
+
+
+def test_a_seeded_reallocated_arena_gives_the_same_bits_as_the_uniform_empty_one(tmp_path):
+    """The policy changes only which experts are resident: outputs equal the resident ones and the empty uniform
+    arena's, bit for bit, on routes with hits, misses and steps that need more experts than the slots."""
+    from yunshu_engine import expert_policy as ep
+
+    resident = _two_layer_checkpoint(tmp_path)
+    # arm A: uniform, empty (no profile beside the model)
+    a_dir = tmp_path / "a"
+    a_dir.mkdir()
+    _two_layer_checkpoint(a_dir)
+    arms_a = es.attach(_TwoLayers(*_fresh_pair()), a_dir, 6)
+    # arm B: a profile that concentrates layer 0 on two experts and spreads layer 1: slots move between the layers
+    b_dir = tmp_path / "b"
+    b_dir.mkdir()
+    _two_layer_checkpoint(b_dir)
+    focused = np.zeros(E)
+    focused[[2, 5]] = [80, 20]
+    ep.write_shipped_profile(b_dir, {0: focused, 1: np.ones(E)}, source="test")
+    model_b = _TwoLayers(*_fresh_pair())
+    arms_b = es.attach(model_b, b_dir, 6)
+    by_layer = {a.layer: a for a in arms_b}
+    assert [a.slots for a in arms_a] == [6, 6]
+    assert sum(a.slots for a in arms_b) == 12 and by_layer[0].slots < by_layer[1].slots  # reallocated, same total
+    assert set(by_layer[0].slot_of) <= {2, 5} and len(by_layer[0].slot_of) == by_layer[0].slots  # seeded
+    model_a = _TwoLayers(*_fresh_pair())
+    arms_a = es.attach(model_a, a_dir, 6)
+    for step in range(6):
+        t = (1, 3, 40)[step % 3]
+        x = mx.random.normal((1, t, D)).astype(mx.bfloat16)
+        inds = _routes(t, 100 + step)[None]
+        for layer in (0, 1):
+            want = resident[layer](x, inds)
+            got_a = model_a.layers[layer].mlp.switch_mlp(x, inds)
+            got_b = model_b.layers[layer].mlp.switch_mlp(x, inds)
+            mx.eval(want, got_a, got_b)
+            assert mx.array_equal(want, got_a), f"uniform arm layer {layer} step {step}"
+            assert mx.array_equal(want, got_b), f"profile arm layer {layer} step {step}"
+
+
+def test_the_profile_lives_beside_the_model_never_inside_it(tmp_path):
+    from yunshu_engine import expert_policy as ep
+
+    model = tmp_path / "models" / "m"
+    model.mkdir(parents=True)
+    ep.write_shipped_profile(model, {0: np.ones(4)})
+    assert ep.profile_path(model).parent == model.parent and ep.profile_path(model).name == "m.estream-profile.npz"
+    assert list(model.iterdir()) == []
+
+
+def test_a_learned_profile_is_private_to_the_engine_home_and_never_written_beside_the_model(tmp_path, monkeypatch):
+    """Two engines with different HOMEs never see each other's learned profile (A/B arms stay independent), and stop()
+    writes nothing beside the checkpoint: the shipped profile there is read-only."""
+    from yunshu_engine import expert_policy as ep
+
+    model = tmp_path / "models" / "m"
+    model.mkdir(parents=True)
+    _build(model)
+    for name, home in (("a", tmp_path / "home_a"), ("b", tmp_path / "home_b")):
+        home.mkdir()
+    before = sorted(p.name for p in model.parent.iterdir())
+
+    monkeypatch.setenv("HOME", str(tmp_path / "home_a"))
+    arena_a = es.attach(Model(_build_streamed(model)), model, 6)[0]
+    sw = es.StreamedSwitch(_build_streamed(model), arena_a)
+    sw(mx.random.normal((1, 1, D)).astype(mx.bfloat16), _routes(1, 5)[None])
+    assert arena_a.count.sum() > 0
+    written = es.save_profile([arena_a], model)
+    assert written is not None and str(written).startswith(str(tmp_path / "home_a"))
+    assert sorted(p.name for p in model.parent.iterdir()) == before  # nothing beside the model
+
+    monkeypatch.setenv("HOME", str(tmp_path / "home_b"))
+    from yunshu_engine import paths
+
+    assert paths.home() == tmp_path / "home_b" / ".yunshu"
+    assert ep.load_profile(model, paths.home()) is None  # engine B sees nothing of A's
+    arena_b = es.attach(Model(_build_streamed(model)), model, 6)[0]
+    assert len(arena_b.slot_of) == 0  # unseeded
+    monkeypatch.setenv("HOME", str(tmp_path / "home_a"))
+    assert ep.load_profile(model, paths.home()) is not None  # A still has its own
+    # a shipped profile beside the model is read, not changed
+    ep.write_shipped_profile(model, {0: np.arange(E, dtype=float)}, source="prepared")
+    shipped = (model.parent / "m.estream-profile.npz").read_bytes()
+    monkeypatch.setenv("HOME", str(tmp_path / "home_b"))
+    arena_c = es.attach(Model(_build_streamed(model)), model, 6)[0]
+    assert len(arena_c.slot_of) == 6  # seeded from the shipped profile
+    sw = es.StreamedSwitch(_build_streamed(model), arena_c)
+    sw(mx.random.normal((1, 1, D)).astype(mx.bfloat16), _routes(1, 6)[None])
+    es.save_profile([arena_c], model)
+    assert (model.parent / "m.estream-profile.npz").read_bytes() == shipped
+
+
+def test_attach_takes_an_explicit_profile_or_none_for_the_plain_policy(tmp_path):
+    """attach(profile=None) is the plain policy (equal slots, empty start) even when a profile exists; a dict is used as is."""
+    _build(tmp_path)
+    counts = np.zeros(E)
+    counts[[3, 5, 9]] = [9.0, 5.0, 1.0]
+    plain = es.attach(Model(_build_streamed(tmp_path)), tmp_path, 6, profile=None)
+    assert len(plain[0].slot_of) == 0 and plain[0].slots == 6
+    seeded = es.attach(Model(_build_streamed(tmp_path)), tmp_path, 6, profile={0: counts})
+    assert set(seeded[0].slot_of) >= {3, 5, 9}
+
+
 # footprint minus MLX active (GiB), sampled during the requests of estream-diag-fu4 / fu5 / fu6 (streamed GLM-5.3 at 49 pct)
 RECORDED_OUTSIDE_GIB = [10.5, 18.9, 13.7, 19.3, 15.5, 14.2, 15.2, 5.9, 11.3, 11.4, 11.4, 11.4, 8.8, 10.3, 15.5, 11.5, 10.8, 10.5, 9.3, 11.3]
 
