@@ -78,6 +78,8 @@ def test_gate_job_runs_before_same_priority_backlog(tmp_path, monkeypatch):
     import gpuq
 
     gpuq = importlib.reload(gpuq)
+    # fixed clock: the fake submit times below (0-200 s) must not look aged (AGE_S)
+    monkeypatch.setattr(gpuq.time, "time", lambda: 1000.0)
 
     def job(i, t, **kw):
         return {
