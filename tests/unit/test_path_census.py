@@ -229,12 +229,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-3",
         "per-row window GDN for verify windows and DecodeBatch rows",
     ),
-    "yunshu_engine/arch/qwen35/tree_verify.py::_gdn_kernel": (
-        "2 gdn",
-        "b",
-        "PU-3",
-        "Metal recurrence used by _gdn_layer, third recurrence copy",
-    ),
     "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py::gated_delta": (
         "2 gdn",
         "b",
@@ -258,12 +252,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "b",
         "PU-3",
         "patches Flash-Next GDN with qwen4_gdn kernels",
-    ),
-    "yunshu_engine/arch/qwen35/dflash_fast.py::gdn_forward": (
-        "2 gdn",
-        "b",
-        "PU-3",
-        "DFlash shape-plan GDN window, delegates to the same recurrence",
     ),
     "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::gdn_prework_fused": (
         "2 gdn",
@@ -623,10 +611,10 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 92
+BUDGET = 90
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 23,
-    "2 gdn": 13,
+    "2 gdn": 11,
     "3 moe": 8,
     "4 linear": 8,
     "5 kv": 6,
