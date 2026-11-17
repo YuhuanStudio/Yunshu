@@ -283,3 +283,17 @@ tiers = ["release", "bringup"]  # a 20K-token history served and compacted, then
 est_s = 240
 tokens = 20000
 max_window = 40000
+
+[cell.stream_prefill_progress_comments]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget
+env = {YUNSHU_PROGRESS_INTERVAL_S = "0.2"}
+est_s = 60
+# a streamed request with a long prompt sends `: yunshu-progress {...}` comment lines before its first token (a strict SSE client ignores them): the request id, the phase, elapsed time never going back, the prompt size; the answer itself is a normal stream
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 900, stream = true, over_context = {var = "long_prompt", words = 14000}, json = {model = "${model}", stream = true, max_tokens = 8, temperature = 0, enable_thinking = false, messages = [{role = "user", content = "${long_prompt} Reply with one word: ok."}]}, expect = [{status = 200}, {json = "done", eq = true}, {json = "events.*.choices.0.delta.content", joined_nonempty = true}, {json = "progress", len_gte = 1}, {json = "progress.*.request_id", all_nonempty = true}, {json = "progress.*.phase", all_nonempty = true}, {json = "progress.*.elapsed_s", nondecreasing = true, when = {json = "progress", len_gte = 2}}]},
+]

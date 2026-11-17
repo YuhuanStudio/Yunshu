@@ -25,7 +25,7 @@ level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["vision"]
-est_s = 20
+est_s = 4
 step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 600, enable_thinking = false, messages = [{role = "user", content = [
     {type = "image_url", image_url = {url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAABqklEQVR42u3SAQkAAAjAsPcvrTUUBktw3hScJQEGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGlQCDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGBYOCQTEoGBSDgkHBoBgUDAoGxaBgUAwKBgWDYlAwKAYFg4JBMSgYFIOCQcGgGBQMikHBoGBQDAoGBYNiUDAoBgWDgkExKBgUg4JBwaAYFAyKQcGgYFAMCgbFoGBQMCgGBYOCQTEoGBSDgkHBoBgUDIpBwaBgUAwKBsWgYFAwKAYFg2JQMCgYFIOCQcGgGBQMikHBoGBQDAoGxaBgUDAoBgWDYlAwKBgUg4JBMSgYFAyKQcGgYFAMCgbFoGBQMCgGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAwKAYFg2JQMCgYFIOCQTEoGBQMikHBoBgUDAoGxaBgUAwKBgWDYlAwKBgUg4JBMSgYFAyKQcGgGBQMCgbFoGBQDAoGBYNiUDAoBgWDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg/LSAtKgR25Lb1hXAAAAAElFTkSuQmCC"}},
@@ -40,7 +40,7 @@ level = "L1"
 kind = "card_probe"
 target = ["server"]
 requires = ["chat"]
-est_s = 60
+est_s = 9
 
 [[cell.card_vs_measured.probe]]
 name = "tools"
@@ -119,7 +119,7 @@ level = "L1"
 kind = "reasoning_split"
 target = ["server"]
 requires = ["chat"]
-est_s = 60
+est_s = 9
 prompt = "What is 17 plus 25? Reply with just the number."
 max_tokens = 512
 budget = 24
@@ -131,7 +131,7 @@ level = "L1"
 kind = "tool_parse"
 target = ["server"]
 requires = ["chat"]
-est_s = 90
+est_s = 9
 tools = [{type = "function", function = {name = "get_weather", description = "Get the weather of a city.", parameters = {type = "object", properties = {city = {type = "string"}, days = {type = "integer"}}, required = ["city"]}}}]
 case = [
   {name = "one_call_auto", prompt = "What is the weather in Paris? Use the get_weather tool.", tool_choice = "auto", expect_calls = 1},
@@ -148,7 +148,7 @@ level = "L1"
 kind = "identity"
 target = ["server"]
 requires = ["chat"]
-est_s = 40
+est_s = 16
 mode = "apc"
 max_tokens = 24
 
@@ -159,7 +159,7 @@ level = "L1"
 kind = "identity"
 target = ["server"]
 requires = ["chat"]
-est_s = 40
+est_s = 8
 mode = "concurrent"
 n = 4
 max_tokens = 32
@@ -171,7 +171,7 @@ level = "L1"
 kind = "chat_contract"
 target = ["server"]
 requires = ["chat"]
-est_s = 15
+est_s = 4
 mode = "usage"
 
 [cell.n_choices_contract]
@@ -181,7 +181,7 @@ level = "L1"
 kind = "chat_contract"
 target = ["server"]
 requires = ["chat"]
-est_s = 20
+est_s = 4
 mode = "n_choices"
 
 [cell.json_mode_object]
@@ -191,7 +191,7 @@ level = "L1"
 kind = "chat_contract"
 target = ["server"]
 requires = ["chat"]
-est_s = 15
+est_s = 4
 mode = "json_mode"
 
 # Migrated from verify_grammar_constraints: guided choice and guided regex force the output into the set or the pattern.
@@ -202,7 +202,7 @@ level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 15
+est_s = 4
 step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 16, enable_thinking = false, guided_choice = ["red", "green", "blue"], messages = [{role = "user", content = "Pick a primary color."}]}, expect = [{status = 200}, {json = "choices.0.message.content", matches = "^\\s*(red|green|blue)\\s*$"}]},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 16, enable_thinking = false, guided_choice = ["yes", "no"], messages = [{role = "user", content = "Is the sky blue? Answer."}]}, expect = [{status = 200}, {json = "choices.0.message.content", matches = "^\\s*(yes|no)\\s*$"}]},

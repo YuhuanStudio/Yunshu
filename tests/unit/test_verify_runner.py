@@ -138,6 +138,7 @@ GOOD_BAD = [  # (expectation, holds, fails)
     ({"jsonl": "*.id", "unique": True}, {"text": '{"id": "a"}\n{"id": "b"}\n'}, {"text": '{"id": "a"}\n{"id": "a"}\n'}),
     ({"jsonl": "*.out", "all_nonempty": True}, {"text": '{"out": "x"}\n{"out": "y"}\n'}, {"text": '{"out": "x"}\n{"out": ""}\n'}),
     ({"json": "v", "same_len": True}, {"body": {"v": [[1, 2], [3, 4]]}}, {"body": {"v": [[1, 2], [3]]}}),
+    ({"json": "d", "keys_eq": ["a", "b"]}, {"body": {"d": {"b": 1, "a": 2}}}, {"body": {"d": {"a": 1}}}),
     ({"jsonl": "", "len_eq": 2}, {"text": '{"a": 1}\n{"a": 2}\n'}, {"text": "not json\n"}),
     ({"text": True, "distinct_ratio_gte": 0.12}, {"text": "the sea is wide and the sky is blue"}, {"text": "go " * 30}),
     ({"text": True, "distinct_ratio_gte": 0.12}, {"text": "too short"}, {"body": {}, "text": "x " * 3 + "y " * 40}),
@@ -492,6 +493,21 @@ def test_a_named_event_stream_is_read_until_n_complete_frames():
         from yunshu_verify.executors import http_case
 
         http_case.validate(cell(step=[{**step, "stream": {"events": 0}}]))
+
+
+def test_sse_progress_comments_are_collected_apart_from_the_events():
+    from yunshu_verify.executors.http_case import _sse
+
+    body = _sse([': yunshu-progress {"phase":"prefill","elapsed_s":1.0}', 'data: {"a": 1}', ": keepalive", "data: [DONE]"])
+    assert body == {"events": [{"a": 1}], "done": True, "progress": [{"phase": "prefill", "elapsed_s": 1.0}]}
+
+
+def test_over_context_words_sizes_an_absolute_prompt():
+    from yunshu_verify.executors import http_case
+
+    http_case.validate(cell(step=[{"method": "GET", "path": "/x", "over_context": {"var": "p", "words": 500}, "expect": [{"status": 200}]}]))
+    with pytest.raises(ValueError, match="words"):
+        http_case.validate(cell(step=[{"method": "GET", "path": "/x", "over_context": {"var": "p", "words": 5, "ratio": 2}, "expect": [{"status": 200}]}]))
 
 
 def test_http_case_stops_at_the_first_failing_step():

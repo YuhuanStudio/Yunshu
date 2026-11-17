@@ -56,6 +56,15 @@ def _table(items, rep) -> list[str]:
     return lines
 
 
+def cmd_optmatrix(a) -> int:
+    from . import optmatrix
+
+    items, rep = _evaluate()
+    table = optmatrix.rows(items, rep)
+    print("\n".join(optmatrix.render(table, only_gaps=a.gaps)))
+    return 1 if a.strict and optmatrix.gaps(table) else 0
+
+
 def cmd_coverage(a) -> int:
     items, rep = _evaluate()
     rep.problems += [f"spec {p}" for p in _lint_problems()]
@@ -784,6 +793,10 @@ def main(argv: list[str] | None = None) -> int:
         help="drop baseline entries that are mapped or gone",
     )
     c.set_defaults(fn=cmd_coverage)
+    om = sub.add_parser("optmatrix", help="the optimization engagement matrix: each path_matrix optimization on each path with its proof (served cell, unit test, or nothing)")
+    om.add_argument("--gaps", action="store_true", help="only the engaged optimizations no served cell proves")
+    om.add_argument("--strict", action="store_true", help="exit 1 when there is a gap")
+    om.set_defaults(fn=cmd_optmatrix)
     m = sub.add_parser(
         "manifest", help="print every manifest item (id, source, detail)"
     )

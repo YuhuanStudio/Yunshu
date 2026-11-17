@@ -23,7 +23,7 @@ level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 20
+est_s = 4
 step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 16, temperature = 0, store = true, metadata = {suite = "verify-meta"}}, expect = [{status = 200}, {json = "id", matches = "^chatcmpl-"}], save = {cid = "id"}},
   {method = "GET", path = "/v1/chat/completions/${cid}", expect = [{status = 200}, {json = "metadata.suite", eq = "verify-meta"}]},

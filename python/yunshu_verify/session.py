@@ -119,6 +119,17 @@ def expand_env(env: dict) -> dict:
     return {k: v.replace("${repo}", str(REPO_ROOT)).replace("${python}", sys.executable) if isinstance(v, str) else v for k, v in env.items()}
 
 
+def hub_snapshot(src: Path, root: Path) -> str:
+    """A Hugging Face hub-cache layout (``models--verify--snapshot/snapshots/<rev>/``) whose files are symlinks to ``src``'s: the path of the snapshot directory."""
+    snap = root / "models--verify--snapshot" / "snapshots" / "0123456789abcdef0123456789abcdef01234567"
+    snap.mkdir(parents=True)
+    for f in src.iterdir():
+        (snap / f.name).symlink_to(f.resolve())
+    (root / "models--verify--snapshot" / "refs").mkdir()
+    (root / "models--verify--snapshot" / "refs" / "main").write_text(snap.name)
+    return str(snap)
+
+
 def build_models_dir(entry: dict, extra: list[str], dirs: list[Path], root: Path) -> tuple[Path, dict[str, Path]]:
     """A directory of symlinks to the primary and the extra checkpoints (by checkpoint directory name); returns it and name -> path."""
     root.mkdir(parents=True, exist_ok=True)
@@ -204,6 +215,7 @@ def run_model(
                               "multi_b": pick(next((n for n in links if n != primary.name), "")),
                               "multi_c": pick(list(n for n in links if n != primary.name)[1] if len(links) > 2 else ""),
                               "multi_b_path": str(next((p for n, p in links.items() if n != primary.name), ""))}
+                multi_vars["multi_b_hf_snapshot"] = hub_snapshot(Path(multi_vars["multi_b_path"]), Path(tempfile.mkdtemp(prefix="verify-hub-", dir=log_root or None))) if multi_vars["multi_b_path"] else ""
             emit({**base, "status": "running", "load_s": round(load_s, 2)})
             ctx = Ctx(
                 client=srv.client(),

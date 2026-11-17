@@ -526,10 +526,11 @@ def _image(cell: Cell, ctx: Ctx) -> Outcome:
 
 def _speak(ctx: Ctx, text: str, instruct: str | None = None) -> bytes:
     """One TTS answer as WAV bytes (the served model; a voice from its card when it lists one)."""
-    body = {"model": ctx.vars["model"], "response_format": "wav", "input": text}
+    tts = ctx.vars.get("multi_a") or ctx.vars["model"]  # a multi-model session serves several ids; the primary is the speaker
+    body = {"model": tts, "response_format": "wav", "input": text}
     if instruct:
         body["instruct"] = instruct
-    card = ctx.client.get(f"/v1/models/{ctx.vars['model']}")
+    card = ctx.client.get(f"/v1/models/{tts}")
     voice = _first_voice(card.json()) if card.status_code == 200 else None
     if voice:
         body["voice"] = voice
@@ -542,14 +543,15 @@ def _roundtrip(cell: Cell, ctx: Ctx) -> Outcome:
     if cell.params.get("check", "asr") == "voice_pair":
         return _voice_pair(cell, ctx)
     asr_model = cell.params.get("asr_model")
+    if isinstance(asr_model, str) and asr_model.startswith("${"):  # ${multi_b}: the served id of the first extra model of a VERIFY_MODELS session
+        asr_model = ctx.vars.get(asr_model[2:-1]) or asr_model
     if (
         asr_model
     ):  # the transcriber is another checkpoint: load it into this session first
-        r = ctx.client.post("/v1/models/load", json={"model": asr_model}, timeout=900)
-        if r.status_code != 200:
-            raise Fail(
-                f"POST /v1/models/load {asr_model} -> {r.status_code}: {r.text[:200]}"
-            )
+        for mid in dict.fromkeys([ctx.vars.get("multi_a") or ctx.vars["model"], asr_model]):  # a multi-model server loads on request: the speaker too
+            r = ctx.client.post("/v1/models/load", json={"model": mid}, timeout=900)
+            if r.status_code != 200:
+                raise Fail(f"POST /v1/models/load {mid} -> {r.status_code}: {r.text[:200]}")
     phrases = cell.params.get("phrases", ROUNDTRIP_PHRASES)
     instruct = cell.params.get("instruct", "a clear, neutral voice")
     min_overlap = float(cell.params.get("min_overlap", 0.8))

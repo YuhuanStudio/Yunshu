@@ -357,3 +357,16 @@ step = [
   {connect = "/v1/realtime?model=${model}", headers = {Authorization = "Bearer ek_not_a_real_secret"}, expect = [{json = "accepted", eq = false}]},
   {connect = "/v1/realtime?model=${model}", expect = [{json = "accepted", eq = false}]},
 ]
+
+# TTS into ASR on one server: the TTS model (primary) speaks the phrases, the ASR model (the extra checkpoint, loaded into the session) transcribes them back.
+[cell.tts_asr_roundtrip]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:POST /v1/audio/speech", "route:POST /v1/audio/transcriptions"]
+level = "L1"
+kind = "modality"
+target = ["server"]
+requires = ["tts", "voice_design"]
+env = {VERIFY_MODELS = "qwen3-asr-1.7b-bf16"}
+est_s = 300
+mode = "roundtrip"
+asr_model = "${multi_b}"

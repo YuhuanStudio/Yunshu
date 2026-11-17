@@ -29,6 +29,7 @@ from .. import expect as ex
 from ..spec import Cell
 from . import Ctx, Fail, Outcome, binary, register
 from . import _fake_upstream as fake
+from .http_case import _GEN, _gen
 
 SDKS = ("openai", "anthropic")
 STEP_KEYS = {
@@ -79,6 +80,8 @@ def validate(cell: Cell) -> None:
 
 def sub(value, saved: dict):
     if isinstance(value, str):
+        if "${" in value and _GEN.search(value):  # a generated fixture: ${png_b64:r,g,b[,size]}, ${speech_b64:text}, ...
+            value = _GEN.sub(_gen, value)
         whole = _VAR.fullmatch(value)
         if whole:
             if whole.group(1) not in saved:

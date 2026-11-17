@@ -13,7 +13,7 @@ level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 20
+est_s = 3
 step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hello in one short sentence."}], max_tokens = 24, temperature = 0, store = true, metadata = {suite = "verify"}}, expect = [
     {status = 200}, {json = "object", eq = "chat.completion"}, {json = "choices.0.message.role", eq = "assistant"}, {json = "choices.0.message.content", type = "str"},
@@ -37,7 +37,7 @@ level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 20
+est_s = 3
 step = [
   {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", messages = [{role = "user", content = "Count: one, two, three."}], max_tokens = 24, temperature = 0, stream = true, stream_options = {include_usage = true}}, expect = [
     {status = 200}, {header = "content-type", contains = "text/event-stream"}, {json = "done", eq = true}, {json = "events", len_gte = 3},
@@ -116,7 +116,7 @@ level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 20
+est_s = 4
 step = [
   {method = "POST", path = "/v1/responses", json = {model = "${model}", input = "Say hi.", max_output_tokens = 24, temperature = 0}, expect = [{status = 200}, {json = "object", eq = "response"}, {json = "status", in = ["completed", "incomplete"]}, {json = "output", type = "list", nonempty = true}, {json = "usage.input_tokens", gte = 1}], save = {rid = "id"}},
   {method = "GET", path = "/v1/responses/${rid}", expect = [{status = 200}, {json = "id", eq = "${rid}"}, {json = "status", in = ["completed", "incomplete"]}]},
@@ -133,7 +133,7 @@ level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 20
+est_s = 3
 step = [
   {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 24, temperature = 0, messages = [{role = "user", content = "Say hi."}]}, expect = [{status = 200}, {json = "type", eq = "message"}, {json = "role", eq = "assistant"}, {json = "content.0.type", eq = "text"}, {json = "stop_reason", in = ["end_turn", "max_tokens"]}, {json = "usage.output_tokens", gte = 1}]},
   {method = "POST", path = "/messages", json = {model = "${model}", max_tokens = 16, messages = [{role = "user", content = "Say hi."}]}, expect = [{status = 200}, {json = "type", eq = "message"}]},
@@ -152,7 +152,7 @@ level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 20
+est_s = 3
 step = [
   {method = "GET", path = "/api/version", expect = [{status = 200}, {json = "version", type = "str"}]},
   {method = "GET", path = "/api/tags", expect = [{status = 200}, {json = "models", len_gte = 1}, {json = "models.0.name", type = "str"}]},
@@ -258,7 +258,7 @@ level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 10
+est_s = 4
 step = [
   {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 200, temperature = 0, thinking = {type = "disabled"}, tools = [{name = "get_weather", description = "Get weather for a city", input_schema = {type = "object", properties = {city = {type = "string"}}, required = ["city"]}}], tool_choice = {type = "any"}, messages = [{role = "user", content = "Weather in Tokyo? Use the tool."}]}, expect = [
     {status = 200}, {json = "stop_reason", eq = "tool_use"}, {json = "content.0.id", nonempty = true}, {json = "content.0.input", type = "dict"}, {json = "content.0.input.city", matches = "(?i)tokyo"},
@@ -288,7 +288,7 @@ level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 15
+est_s = 6
 step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Write one short sentence about a mountain."}], enable_thinking = false, temperature = 1.0, seed = 7, max_tokens = 24}, expect = [{status = 200}], save = {t7 = "choices.0.message.content"}},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Write one short sentence about a mountain."}], enable_thinking = false, temperature = 1.0, seed = 99, max_tokens = 24}, expect = [{status = 200}, {json = "choices.0.message.content", ne = "${t7}"}]},
@@ -303,7 +303,7 @@ level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 15
+est_s = 5
 step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 32, temperature = 0, chat_template_kwargs = {enable_thinking = false}}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "What is the weather in Oslo for the next 3 days? Use the tool."}], tools = [{type = "function", function = {name = "get_weather", description = "Weather forecast for a city", parameters = {type = "object", properties = {city = {type = "string"}, days = {type = "integer"}}, required = ["city", "days"]}}}], tool_choice = "required", parallel_tool_calls = false, max_tokens = 1500, temperature = 0}, expect = [{status = 200}, {json = "choices.0.message.tool_calls", len_eq = 1}, {json = "choices.0.message.tool_calls.0.function.name", eq = "get_weather"}, {json = "choices.0.finish_reason", eq = "tool_calls"}]},

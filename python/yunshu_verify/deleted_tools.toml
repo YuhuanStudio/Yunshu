@@ -125,3 +125,89 @@ script = "scripts/research/route_checks_vision.py"
 kind = "dropped"
 where = "vision_image_input_dialects, vision_refused_by_text_models"
 why = "the cell already asserts image tokens strictly above the text-only baseline; the +10 margin added nothing"
+
+# w19: scripts whose every check is a served cell now (the cells PASS on the M3 helper; grep for references done before deleting).
+
+[[deleted]]
+name = "verify.verify_structured_output"
+script = "scripts/verify/verify_structured_output.py"
+kind = "command"
+where = "quality_json_schema (eight strict-schema prompts: key types, additionalProperties false, an enum)"
+why = "every check of the script is a served cell; the script ran outside the verification system"
+
+[[deleted]]
+name = "verify.verify_sampling_extras"
+script = "scripts/verify/verify_sampling_extras.py"
+kind = "command"
+where = "sampling_xtc_changes_output and reasoning_split_oracle (thinking budget)"
+why = "every check of the script is a served cell; the script ran outside the verification system"
+
+[[deleted]]
+name = "verify.verify_streaming_sse"
+script = "scripts/verify/verify_streaming_sse.py"
+kind = "command"
+where = "chat_stream_equals_plain"
+why = "every check of the script is a served cell; the script ran outside the verification system"
+
+[[deleted]]
+name = "verify.verify_streaming_logprobs"
+script = "scripts/verify/verify_streaming_logprobs.py"
+kind = "command"
+where = "chat_logprobs_shape (streamed chunks carry logprobs)"
+why = "every check of the script is a served cell; the script ran outside the verification system"
+
+[[deleted]]
+name = "verify.verify_tool_calls_e2e"
+script = "scripts/verify/verify_tool_calls_e2e.py"
+kind = "command"
+where = "tool_call_distractor_and_empty_content"
+why = "every check of the script is a served cell; the script ran outside the verification system"
+
+[[deleted]]
+name = "verify.verify_logprobs_stop"
+script = "scripts/verify/verify_logprobs_stop.py"
+kind = "command"
+where = "chat_logprobs_shape and chat_stop_sequence_ends_early"
+why = "every check of the script is a served cell; the script ran outside the verification system"
+
+[[deleted]]
+name = "verify.verify_batch_api"
+script = "scripts/verify/verify_batch_api.py"
+kind = "command"
+where = "batch_lifecycle (output JSONL parsed per line)"
+why = "every check of the script is a served cell; the script ran outside the verification system"
+
+[[deleted]]
+name = "verify.verify_model_cards"
+script = "scripts/verify/verify_model_cards.py"
+kind = "command"
+where = "model_cards_extension_fields_multi"
+why = "every check of the script is a served cell; the script ran outside the verification system"
+
+[[deleted]]
+name = "verify.verify_embeddings_scoring"
+script = "scripts/verify/verify_embeddings_scoring.py"
+kind = "command"
+where = "embeddings_geometry, embeddings_scoring, rerank_relevance_order, pooling_route_types_differ"
+why = "every check of the script is a served cell; the script ran outside the verification system"
+
+[[deleted]]
+name = "realmodel.smoke_mxfp4"
+script = "scripts/realmodel/smoke_mxfp4.py"
+kind = "command"
+where = "setting_quant_mode_mxfp4"
+why = "every check of the script is a served cell; the script ran outside the verification system"
+
+[[deleted]]
+name = "realmodel.smoke_prompt_logprobs"
+script = "scripts/realmodel/smoke_prompt_logprobs.py"
+kind = "command"
+where = "prompt_logprobs_echo and prompt_logprobs_ranking"
+why = "every check of the script is a served cell; the script ran outside the verification system"
+
+[[deleted]]
+name = "realmodel.smoke_sampler_features"
+script = "scripts/realmodel/smoke_sampler_features.py"
+kind = "command"
+where = "sampling_logit_bias_and_suppress_tokens, sampled_top_p_contract, responses_ignore_eos"
+why = "every check of the script is a served cell; the script ran outside the verification system"

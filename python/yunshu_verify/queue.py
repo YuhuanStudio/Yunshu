@@ -78,6 +78,23 @@ def estimate_s(cells: list[Cell], load_s: float) -> float:
     return load_s + sum(c.est_s for c in cells)
 
 
+SWAP_LIMIT_MB = 1000.0  # a job that pushed more than 1 GB of its own memory to swap, or a host whose swap grew by more than that during it, did not measure memory or speed
+SWAP_KINDS = ("memory_ladder", "long_ladder", "speed", "soak", "round_profile")
+
+
+def swap_reasons(job: dict) -> list[str]:
+    """Why a job's memory / ladder / speed verdicts cannot stand: its own swap (``job_swap_mb``) or the host's swap growth (``swap_mb``) above 1 GB, with the value named; an unreadable value is a reason too (fail closed)."""
+    out = []
+    for key, label in (("job_swap_mb", "the job's own swap"), ("swap_mb", "host swap growth during the job")):
+        v = job.get(key)
+        if v is None:
+            if key == "job_swap_mb" and job.get("state") in ("done", "failed"):
+                out.append(f"{label} was unreadable (job_swap_mb is null)")
+        elif v > SWAP_LIMIT_MB:
+            out.append(f"{label} was {v:.0f} MB, above the {SWAP_LIMIT_MB:.0f} MB limit")
+    return out
+
+
 def job_gpu_s(job: dict) -> float:
     """Seconds the job held the GPU: started to ended, minus the intervals gpuq paused it."""
     if not job.get("started") or not job.get("ended"):
@@ -219,6 +236,7 @@ def submit_session(
     cap = TIER_CAP_GPU_MIN.get(tier or "merge", 45)
     timeout_min = min(float(cap), max(5.0, math.ceil((est * DRIFT + load_s) / 60)))
     gpu_s = wall0 = 0.0
+    swap_bad: list[str] = []
     attempts, resume_cost = 0, 0.0
     contended = False
     job_id = ""
@@ -237,6 +255,7 @@ def submit_session(
         job_id = job.id
         gpu_s += job_gpu_s(job.d)
         contended = contended or bool(job.contended)
+        swap_bad += [f"job {job.id}: {r}" for r in swap_reasons(job.d)]
         if complete(read_events(events_file)):
             break
         resume_cost += _first_load_s(read_events(events_file))
@@ -256,6 +275,12 @@ def submit_session(
             seen[e["cell_id"]] = e["status"]
         out_events.append(e)
     final = judge_timing(seen, timing_cells, contended)
+    swap_kinds = {c.id for c in plan.run if c.kind in SWAP_KINDS}
+    for e in out_events:
+        if swap_bad and e["t"] == "cell" and e["cell_id"] in swap_kinds and final.get(e["cell_id"]) == "PASS":
+            final[e["cell_id"]] = "FAIL"
+            e["status"] = "FAIL"
+            e["reasons"] = [*(e.get("reasons") or []), *swap_bad]
     for e in out_events:
         if e["t"] == "cell" and final.get(e["cell_id"]) != e["status"]:
             e = {**e, "status": final[e["cell_id"]], "reasons": [*(e.get("reasons") or []), f"job {job_id} was CPU-contended: timing not trusted"]}  # fmt: skip

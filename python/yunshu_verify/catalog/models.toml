@@ -19,7 +19,7 @@ engine = "VLM"
 family = "qwen3_5"
 devices = ["m5"]
 dir = "Jundot/Qwen3.8-27B-oQ4e-mtp"
-traits = ["chat", "vision", "parallel_tools"]
+traits = ["chat", "vision", "parallel_tools", "image_apc"]
 nightly = true
 mem_gb = 46  # measured verify-job peak 42.8 GB against the size-formula reservation 27; ceil(peak + 3)
 note = "first fully tuned model; MTP head and DFlash2 drafter"
@@ -60,7 +60,7 @@ engine = "VLM"
 family = "qwen3_5"
 devices = ["m3", "m5"]
 dir = "Qwen3.5-9B-MLX-4bit"
-traits = ["chat", "vision", "parallel_tools", "mtp_head"]  # mtp_head: the checkpoint ships mtp-weights.safetensors, so rows draft by default (a drafting variant of the prefix cache)
+traits = ["chat", "vision", "parallel_tools", "mtp_head", "image_apc"]  # mtp_head: the checkpoint ships mtp-weights.safetensors, so rows draft by default (a drafting variant of the prefix cache)
 mem_gb = 30  # measured verify-job peak 26.5 GB (reservation was 26); ceil(peak + 3)
 
 [[model]]
@@ -72,7 +72,7 @@ engine = "VLM"
 family = "qwen3_5"
 devices = ["m3", "m5"]
 dir = "Qwen3.5-2B-MLX-bf16"
-traits = ["chat", "vision"]
+traits = ["chat", "vision", "image_apc"]
 
 [[model]]
 id = "qwen3.5-0.8b-mlx-bf16"
@@ -83,7 +83,7 @@ engine = "VLM"
 family = "qwen3_5"
 devices = ["m3", "m5"]
 dir = "Qwen3.5-0.8B-MLX-bf16"
-traits = ["chat", "vision", "settings_host", "multi_host"]  # multi_host: serves the multi-model session cells (with the 3B as the second model); settings_host: the model the per-setting engagement cells restart (small, loads in seconds)
+traits = ["chat", "vision", "settings_host", "multi_host", "image_apc"]  # multi_host: serves the multi-model session cells (with the 3B as the second model); settings_host: the model the per-setting engagement cells restart (small, loads in seconds)
 mem_gb_long = 36  # measured peak 30.7 GB at 128K (ab long-speed, 2026-11-16) plus margin
 
 [[model]]
@@ -173,7 +173,7 @@ engine = "VLM"
 family = "qwen4_exp"
 devices = ["m5"]
 dir = "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp"
-traits = ["chat", "vision", "parallel_tools"]
+traits = ["chat", "vision", "parallel_tools", "ple_prepare"]
 nightly = true
 note = "default Flash-Next checkpoint (77 GB, PLE read from SSD); oQ3e / oQ4e are supported alternatives"
 
@@ -252,7 +252,7 @@ engine = "EMBEDDING"
 family = "gemma2_embedding"
 devices = ["m3", "m5"]
 dir = "embeddinggemma-2-4bit"
-traits = ["embedding"]
+traits = ["embedding", "multimodal_embedding"]
 
 [[model]]
 id = "z-image-turbo-mlx-4bit"

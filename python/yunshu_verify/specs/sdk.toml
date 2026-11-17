@@ -11,7 +11,7 @@ kind = "sdk_case"
 sdk = "openai"
 target = ["server"]
 requires = ["chat"]
-est_s = 15
+est_s = 4
 step = [
   {call = "models.list", expect = [{json = "data", len_gte = 1}, {json = "data.0.id", type = "str", nonempty = true}], save = {mid = "data.0.id"}},
   {call = "models.retrieve", args = {model = "${mid}"}, expect = [{json = "id", eq = "${mid}"}, {json = "object", eq = "model"}]},
@@ -28,7 +28,7 @@ kind = "sdk_case"
 sdk = "openai"
 target = ["server"]
 requires = ["chat"]
-est_s = 25
+est_s = 3
 step = [
   {call = "chat.completions.create", args = {model = "${model}", messages = [{role = "user", content = "Say hi in three words."}], max_tokens = 24, store = true, metadata = {tag = "${nonce}"}, extra_body = {enable_thinking = false}}, expect = [{json = "id", type = "str"}], save = {rid = "id", rtext = "choices.0.message.content", rtotal = "usage.total_tokens"}},
   {call = "chat.completions.retrieve", args = {completion_id = "${rid}"}, expect = [{json = "id", eq = "${rid}"}, {json = "metadata.tag", eq = "${nonce}"}, {json = "choices.0.message.content", eq = "${rtext}"}, {json = "usage.total_tokens", eq = "${rtotal}"}]},
@@ -52,7 +52,7 @@ kind = "sdk_case"
 sdk = "openai"
 target = ["server"]
 requires = ["chat"]
-est_s = 40
+est_s = 7
 step = [
   {call = "responses.create", args = {model = "${model}", input = "Say hi.", max_output_tokens = 32}, expect = [{json = "status", in = ["completed", "incomplete"]}, {json = "usage.input_tokens", gte = 1}]},
   {call = "responses.create", args = {model = "${model}", input = "Say hi.", max_output_tokens = 32, stream = true}, expect = [{json = "events.*.type", contains = "response.created"}, {json = "events.-1.type", in = ["response.completed", "response.incomplete"]}]},
@@ -82,7 +82,7 @@ kind = "sdk_case"
 sdk = "openai"
 target = ["server"]
 requires = ["chat"]
-est_s = 30
+est_s = 4
 step = [
   {call = "conversations.create", args = {metadata = {topic = "routes"}, items = [{type = "message", role = "user", content = "My name is Ada."}]}, expect = [{json = "object", eq = "conversation"}, {json = "metadata.topic", eq = "routes"}], save = {cid = "id"}},
   {call = "conversations.items.list", args = {conversation_id = "${cid}"}, expect = [{json = "data", len_eq = 1}, {json = "data.0.type", eq = "message"}]},
@@ -126,7 +126,7 @@ kind = "sdk_case"
 sdk = "anthropic"
 target = ["server"]
 requires = ["chat"]
-est_s = 20
+est_s = 4
 step = [
   {call = "models.list", expect = [{json = "data", len_gte = 1}, {json = "data.0.display_name", type = "str", nonempty = true}], save = {mid = "data.0.id"}},
   {call = "models.retrieve", args = {model_id = "${mid}"}, expect = [{json = "id", eq = "${mid}"}, {json = "type", eq = "model"}]},
@@ -162,7 +162,7 @@ kind = "sdk_case"
 sdk = "anthropic"
 target = ["server"]
 requires = ["chat"]
-est_s = 15
+est_s = 3
 step = [
   {call = "beta.files.upload", args = {file = {filename = "fact.txt", content = "The secret word is PINEAPPLE.", type = "text/plain"}}, expect = [{json = "id", type = "str"}], save = {fid = "id"}},
   {call = "beta.messages.create", args = {model = "${model}", max_tokens = 24, betas = ["files-api-2025-04-14"], messages = [{role = "user", content = [{type = "document", source = {type = "file", file_id = "${fid}"}}, {type = "text", text = "What is the secret word?"}]}]}, expect = [{json = "usage.input_tokens", gte = 9}]},
@@ -199,7 +199,7 @@ kind = "sdk_case"
 sdk = "anthropic"
 target = ["server"]
 requires = ["chat"]
-est_s = 30
+est_s = 12
 step = [
   {call = "messages.create", args = {model = "${model}", max_tokens = 256, tool_choice = {type = "tool", name = "web_search"}, tools = [{type = "web_search_20250305", name = "web_search", max_uses = 1}], messages = [{role = "user", content = "Search the web for the weather in Paris."}]}, expect = [
     {json = "stop_reason", in = ["end_turn", "pause_turn", "max_tokens", "tool_use"]}, {json = "usage.input_tokens", gte = 1}]},
@@ -229,7 +229,7 @@ kind = "sdk_case"
 sdk = "openai"
 target = ["server"]
 requires = ["chat"]
-est_s = 25
+est_s = 7
 step = [
   {call = "chat.completions.create", args = {model = "${model}", messages = [{role = "user", content = "What is the weather in Oslo for the next 3 days? Use the tool."}], tools = [{type = "function", function = {name = "get_weather", description = "Weather forecast for a city", parameters = {type = "object", properties = {city = {type = "string"}, days = {type = "integer"}}, required = ["city", "days"]}}}], tool_choice = {type = "function", function = {name = "get_weather"}}, max_tokens = 1500, temperature = 0, extra_body = {chat_template_kwargs = {enable_thinking = false}}}, expect = [{json = "choices.0.message.tool_calls.0.function.name", eq = "get_weather"}, {json = "choices.0.message.tool_calls.0.function.arguments", contains = "city"}]},
   {call = "chat.completions.create", args = {model = "${model}", messages = [{role = "user", content = "Reply with a set to 7 as JSON."}], response_format = {type = "json_schema", json_schema = {name = "ans", strict = true, schema = {type = "object", properties = {a = {type = "integer"}}, required = ["a"], additionalProperties = false}}}, max_tokens = 64, temperature = 0, extra_body = {chat_template_kwargs = {enable_thinking = false}}}, expect = [{json = "choices.0.message.content", matches = "\"a\"\\s*:\\s*\\d+"}]},
@@ -277,4 +277,19 @@ est_s = 10
 step = [
   {call = "audio.voice_consents.create", args = {name = "SDK consent", language = "en", recording = {filename = "consent.wav", gen = {kind = "wav", seconds = 0.1, rate = 24000, silent = true}, type = "audio/wav"}}, expect = [{json = "object", eq = "audio.voice_consent"}, {json = "id", nonempty = true}], save = {cid = "id"}},
   {call = "audio.voices.create", args = {name = "SDK voice", consent = "${cid}", audio_sample = {filename = "sample.wav", gen = {kind = "wav", seconds = 0.1, rate = 24000, silent = true}, type = "audio/wav"}}, expect = [{json = "object", eq = "audio.voice"}, {json = "type", eq = "audio_sample"}, {json = "name", eq = "SDK voice"}]},
+]
+
+# An image block through the anthropic SDK's typed call (base64 source), and the same picture as an OpenAI SDK image_url part: the named colour follows the picture.
+[cell.sdk_vision_image_blocks]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:POST /v1/messages", "route:POST /v1/chat/completions"]
+level = "L1"
+kind = "sdk_case"
+sdk = "anthropic"
+target = ["server"]
+requires = ["vision"]
+est_s = 40
+step = [
+  {call = "messages.create", args = {model = "${model}", max_tokens = 24, thinking = {type = "disabled"}, messages = [{role = "user", content = [{type = "image", source = {type = "base64", media_type = "image/png", data = "${png_b64:200,30,30,224}"}}, {type = "text", text = "What colour is this image? One word."}]}]}, expect = [{json = "content.*.text", joined_matches = "(?i)red"}]},
+  {call = "messages.create", args = {model = "${model}", max_tokens = 24, thinking = {type = "disabled"}, messages = [{role = "user", content = [{type = "image", source = {type = "base64", media_type = "image/png", data = "${png_b64:30,30,200,224}"}}, {type = "text", text = "What colour is this image? One word."}]}]}, expect = [{json = "content.*.text", joined_matches = "(?i)blue"}]},
 ]

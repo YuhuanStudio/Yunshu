@@ -43,7 +43,7 @@ level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 3
+est_s = 9
 step = [
   {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 192, tools = [{type = "bash_20250124", name = "bash"}], tool_choice = {type = "tool", name = "bash"}, messages = [{role = "user", content = "Run printf BLUE."}], temperature = 0}, expect = [{status = 200}, {json = "stop_reason", eq = "tool_use"}, {json = "content.0.type", eq = "tool_use"}, {json = "content.0.name", eq = "bash"}, {json = "content.*.input", each_has = ["command"]}], save = {blk = "content", tid = "content.0.id"}},
   {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 64, temperature = 0, thinking = {type = "disabled"}, messages = [{role = "user", content = "Run printf BLUE."}, {role = "assistant", content = "${blk}"}, {role = "user", content = [{type = "tool_result", tool_use_id = "${tid}", content = "Secret confirmation: BLUE."}, {type = "text", text = "Repeat the secret confirmation word only."}]}]}, expect = [{status = 200}, {json = "content.*.text", joined_matches = "(?i)(?<!\\w)BLUE(?!\\w)"}]},
@@ -61,7 +61,7 @@ level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 3
+est_s = 10
 step = [
   {method = "POST", path = "/v1/files", data = {purpose = "assistants"}, files = {file = {filename = "compat.txt", content = "BLUE", type = "text/plain"}}, expect = [{status = 200}, {json = "id", nonempty = true}], save = {fid = "id"}},
   {method = "POST", path = "/v1/messages/count_tokens", json = {model = "${model}", max_tokens = 128, thinking = {type = "disabled"}, temperature = 0, messages = [{role = "user", content = [{type = "document", source = {type = "text", media_type = "text/plain", data = "BLUE"}, title = "Reference", citations = {enabled = true}}, {type = "text", text = "Copy these characters exactly and output nothing else: BLUE[[cite:0:0:4]]"}]}]}, expect = [{status = 200}, {json = "input_tokens", gte = 1}]},
@@ -102,7 +102,7 @@ level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["vision"]
-est_s = 3
+est_s = 16
 step = [
   {method = "POST", path = "/v1/chat/completions", timeout = 240, json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"}}, {type = "text", text = "Briefly describe the video."}]}], max_tokens = 64, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = [{type = "video_url", video_url = {url = "http://127.0.0.1:8000/private.mp4"}}]}], max_tokens = 8}, expect = [{status = 400}, {text = true, matches = "(?i)ssrf|blocked|unsafe"}]},
@@ -253,7 +253,7 @@ level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["vision"]
-est_s = 3
+est_s = 8
 step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", max_tokens = 4, enable_thinking = false, messages = [{role = "user", content = "What colour is this image? One word."}]}, expect = [{status = 200}, {json = "usage.prompt_tokens", gte = 1}], save = {base = "usage.prompt_tokens"}},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", max_tokens = 24, enable_thinking = false, messages = [{role = "user", content = [{type = "text", text = "What colour is this image? One word."}, {type = "image_url", image_url = {url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAABqklEQVR42u3SAQkAAAjAsPcvrTUUBktw3hScJQEGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGlQCDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGBYOCQTEoGBSDgkHBoBgUDAoGxaBgUAwKBgWDYlAwKAYFg4JBMSgYFIOCQcGgGBQMikHBoGBQDAoGBYNiUDAoBgWDgkExKBgUg4JBwaAYFAyKQcGgYFAMCgbFoGBQMCgGBYOCQTEoGBSDgkHBoBgUDIpBwaBgUAwKBsWgYFAwKAYFg2JQMCgYFIOCQcGgGBQMikHBoGBQDAoGxaBgUDAoBgWDYlAwKBgUg4JBMSgYFAyKQcGgYFAMCgbFoGBQMCgGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAwKAYFg2JQMCgYFIOCQTEoGBQMikHBoBgUDAoGxaBgUAwKBgWDYlAwKBgUg4JBMSgYFAyKQcGgGBQMCgbFoGBQDAoGBYNiUDAoBgWDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg/LSAtKgR25Lb1hXAAAAAElFTkSuQmCC"}}]}]}, expect = [{status = 200}, {json = "choices.0.message", type = "dict"}, {json = "usage.prompt_tokens", gt = "${base}"}]},
@@ -370,7 +370,7 @@ level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["chat"]
-est_s = 3
+est_s = 12
 step = [
   {method = "POST", path = "/v1/messages", timeout = 240, headers = {anthropic-beta = "web-fetch-2025-09-10"}, json = {model = "${model}", max_tokens = 256, tool_choice = {type = "tool", name = "web_fetch"}, tools = [{type = "web_fetch_20250910", name = "web_fetch", max_uses = 1}], messages = [{role = "user", content = "Fetch http://127.0.0.1:9/page and quote it."}]}, expect = [{status = 200}, {json = "content.*.type", contains = "web_fetch_tool_result"}, {json = "content.*.content.type", contains = "web_fetch_tool_result_error"}, {json = "content.*.content.error_code", len_gte = 1}]},
 ]

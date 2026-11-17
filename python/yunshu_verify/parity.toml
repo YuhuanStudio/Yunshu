@@ -474,16 +474,6 @@ legacy = "bench.sweep_models"
 cells = ["greedy_repeat_identical", "sampled_top_p_contract", "capmatrix_core"]
 note = "greedy determinism, the sampled answer not degenerate (at least 12 percent distinct words once it has 8 or more), and multi-turn history"
 
-[[map]]
-legacy = "realmodel.smoke_prompt_logprobs"
-cells = ["prompt_logprobs_echo", "prompt_logprobs_ranking"]
-note = "the null first prompt logprob and 3 top_logprobs, and the true continuation ranks above a wrong one"
-
-[[map]]
-legacy = "realmodel.smoke_sampler_features"
-cells = ["sampled_top_p_contract", "responses_ignore_eos", "sampling_logit_bias_and_suppress_tokens"]
-note = "min_tokens, ignore_eos, and suppress_tokens with ids from /v1/tokenize"
-
 [[partial]]
 legacy = "realmodel.smoke_api_extensions"
 cells = ["operations_requests", "sdk_openai_wire", "anthropic_messages_wire", "ollama_wire", "request_id_echo", "x_yunshu_headers_values", "cancel_live_request"]
@@ -520,11 +510,6 @@ note = "same as bench.bench_mmlu_quick (the regression section passed on exit co
 [[keep]]
 legacy = "realmodel.smoke_jump_forward"
 reason = "cell `jump_forward_forced_spans`: JSON-schema request whose forced spans skip forwards; assert the jump-forward counter (needs: engine: a forwards-saved counter in x_yunshu stats or a log line)"
-
-[[map]]
-legacy = "realmodel.smoke_mxfp4"
-cells = ["setting_quant_mode_mxfp4"]
-note = "the in-memory mxfp4 quantization engages (log line) and the model still answers; the memory comparison is dropped"
 
 [[phase]]
 legacy = "realmodel.test_image_engine"
@@ -922,55 +907,10 @@ legacy = "verify.verify_sampling"
 cells = ["sampling_seed_determinism"]
 note = "temperature 0 reproduces, the same seed reproduces, a different seed differs"
 
-[[map]]
-legacy = "verify.verify_embeddings_scoring"
-cells = ["embeddings_geometry", "embeddings_scoring", "rerank_relevance_order", "pooling_route_types_differ"]
-note = "embeddings geometry, scoring, rerank order, and /v1/pooling CLS, MEAN and LAST giving three different vectors of one dimension"
-
 [[partial]]
 legacy = "verify.verify_responses_api"
 cells = ["responses_wire", "responses_message_item", "sdk_responses_stream_sequence", "capmatrix_responses"]
 gap = "the response.output_text.delta event name is not asserted explicitly on the stream"
-
-[[map]]
-legacy = "verify.verify_streaming_logprobs"
-cells = ["card_vs_measured", "chat_logprobs_shape"]
-note = "the logprobs probe and per-chunk logprobs entries on the stream"
-
-[[map]]
-legacy = "verify.verify_streaming_sse"
-cells = ["chat_streaming_wire", "sdk_stream_usage_rules", "capmatrix_stream", "chat_stream_equals_plain"]
-note = "first delta role assistant, one finish_reason chunk, stream text equals the plain text"
-
-[[map]]
-legacy = "verify.verify_tool_calls_e2e"
-cells = ["tool_call_parse", "capmatrix_tools", "tool_call_distractor_and_empty_content"]
-note = "a distractor tool is not picked and the content is empty when tool_calls are present"
-
-[[map]]
-legacy = "verify.verify_model_cards"
-cells = ["model_and_introspection_routes", "sdk_openai_wire", "sdk_anthropic_wire", "ollama_wire", "model_cards_extension_fields_multi"]
-note = "the spec fields, the extension fields (context length, architecture, supported parameters, the yunshu card), the state going to loaded after a lazy load with a weights footprint, and /api/show reading the card"
-
-[[map]]
-legacy = "verify.verify_logprobs_stop"
-cells = ["card_vs_measured", "chat_logprobs_shape", "chat_stop_sequence_ends_early"]
-note = "argmax equality, 5 alternatives, logprob <= 0, and a stop sequence that ends the reply early"
-
-[[map]]
-legacy = "verify.verify_structured_output"
-cells = ["card_vs_measured", "json_mode_object", "quality_json_schema"]
-note = "strict schema key types over eight prompts, additionalProperties false and an enum, every reply validated"
-
-[[map]]
-legacy = "verify.verify_sampling_extras"
-cells = ["reasoning_split_oracle", "sampling_xtc_changes_output"]
-note = "XTC changes the seeded output; the thinking budget caps the reasoning (reasoning_split_oracle budget case)"
-
-[[map]]
-legacy = "verify.verify_batch_api"
-cells = ["batch_lifecycle"]
-note = "the lifecycle, the terminal state, the error-file isolation, the rejected invalid line, and the output JSONL parsed per line (each custom_id once, a usable completion on each)"
 
 [[map]]
 legacy = "verify.verify_context_overflow"

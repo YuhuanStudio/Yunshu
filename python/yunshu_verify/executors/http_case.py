@@ -64,7 +64,7 @@ STEP_KEYS = {
 AUTH = ("none", "token")
 SAW_KEYS = {"name", "path", "method", "rpc", "count", "min", "max"}
 POLL_KEYS = {"until", "field", "every", "within", "any"}
-OVER_KEYS = {"var", "ratio"}
+OVER_KEYS = {"var", "ratio", "words"}
 _VAR = re.compile(r"\$\{([\w.]+)\}")
 
 
@@ -195,6 +195,10 @@ def _validate_over(o, where: str) -> None:
         or not isinstance(o.get("var"), str)
     ):
         raise ValueError(f"{where}: over_context takes var (a name) and ratio")
+    if "words" in o:  # an absolute prompt of that many words (about one token each), not tied to the window
+        if "ratio" in o or not (isinstance(o["words"], int) and not isinstance(o["words"], bool) and 100 <= o["words"] <= 200000):
+            raise ValueError(f"{where}: over_context.words is an integer in [100, 200000] and excludes ratio")
+        return
     ratio = o.get("ratio", 1.2)
     if not isinstance(ratio, (int, float)) or isinstance(ratio, bool) or ratio <= 1:
         raise ValueError(
@@ -256,8 +260,14 @@ def _sub(value, saved: dict):
 
 
 def _sse(lines) -> dict:
-    events, done = [], False
+    events, done, progress = [], False, []
     for line in lines:
+        if line.startswith(": yunshu-progress "):  # a comment line a strict client ignores: queue / prefill progress
+            try:
+                progress.append(json.loads(line[len(": yunshu-progress "):]))
+            except json.JSONDecodeError:
+                progress.append({"unparsed": line})
+            continue
         if not line.startswith("data:"):
             continue
         payload = line[5:].strip()
@@ -268,11 +278,14 @@ def _sse(lines) -> dict:
             events.append(json.loads(payload))
         except json.JSONDecodeError:
             events.append(payload)
-    return {"events": events, "done": done}
+    return {"events": events, "done": done, "progress": progress}
 
 
 def _over_context(ctx: Ctx, spec: dict, saved: dict) -> None:
-    """Save ``${var}``: a prompt of about the served model's context length times ``ratio`` words."""
+    """Save ``${var}``: a prompt of about the served model's context length times ``ratio`` words (or of ``words`` words)."""
+    if "words" in spec:
+        saved[spec["var"]] = " ".join(["word"] * int(spec["words"]))
+        return
     card = _wire.card(ctx)
     length = next(
         (

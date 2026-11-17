@@ -106,6 +106,7 @@ OPS = {
     "joined_nonempty": lambda got, want: isinstance(got, list) and bool("".join(map(_text, got)).strip()) is bool(want),
     "unique": lambda got, want: isinstance(got, list) and bool(got) and (len(set(map(_text, got))) == len(got)) is bool(want),
     "same_len": lambda got, want: isinstance(got, list) and bool(got) and all(hasattr(x, "__len__") for x in got) and (len({len(x) for x in got}) == 1) is bool(want),
+    "keys_eq": lambda got, want: isinstance(got, dict) and isinstance(want, list) and sorted(got) == sorted(want),
     "all_nonempty": lambda got, want: isinstance(got, list) and bool(got) and all(isinstance(x, str) and bool(x.strip()) for x in got) is bool(want),
     "distinct_ratio_gte": lambda got, want: isinstance(got, str) and (lambda w: len(w) < 8 or len(set(w)) / len(w) >= want)(re.findall(r"\w+", got.casefold())),
     "distinct_words_gte": lambda got, want: isinstance(got, str) and len(set(re.findall(r"\w+", got.casefold()))) >= want,

@@ -8,7 +8,7 @@ level = "L1"
 kind = "capmatrix"
 target = ["server"]
 requires = ["chat"]
-est_s = 50
+est_s = 7
 group = "anthropic"
 
 [cell.capmatrix_cache]
@@ -28,7 +28,7 @@ level = "L1"
 kind = "capmatrix"
 target = ["server"]
 requires = ["chat"]
-est_s = 40
+est_s = 6
 group = "core"
 
 [cell.capmatrix_embeddings]
@@ -48,7 +48,7 @@ level = "L1"
 kind = "capmatrix"
 target = ["server"]
 requires = ["chat"]
-est_s = 30
+est_s = 4
 group = "media"
 
 [cell.capmatrix_meta]
@@ -78,7 +78,7 @@ level = "L1"
 kind = "capmatrix"
 target = ["server"]
 requires = ["chat"]
-est_s = 40
+est_s = 5
 group = "reasoning"
 
 [cell.capmatrix_responses]
@@ -88,7 +88,7 @@ level = "L1"
 kind = "capmatrix"
 target = ["server"]
 requires = ["chat"]
-est_s = 25
+est_s = 4
 group = "responses"
 
 [cell.capmatrix_stream]
@@ -98,7 +98,7 @@ level = "L1"
 kind = "capmatrix"
 target = ["server"]
 requires = ["chat"]
-est_s = 25
+est_s = 3
 group = "stream"
 
 [cell.capmatrix_structured]
@@ -108,7 +108,7 @@ level = "L1"
 kind = "capmatrix"
 target = ["server"]
 requires = ["chat"]
-est_s = 40
+est_s = 7
 group = "structured"
 
 [cell.capmatrix_tools]
@@ -118,6 +118,6 @@ level = "L1"
 kind = "capmatrix"
 target = ["server"]
 requires = ["chat"]
-est_s = 45
+est_s = 10
 group = "tools"
 

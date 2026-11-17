@@ -75,3 +75,48 @@ step = [
   {method = "GET", path = "/v1/mcp/client/status", expect = [{status = 200}, {json = "enabled", eq = true}]},
   {method = "GET", path = "/v1/mcp/client/tools", expect = [{status = 200}, {json = "tools", len_gte = 2}, {text = true, contains = "echo"}, {text = true, contains = "add"}]},
 ]
+
+[cell.embed_gemma2_multimodal]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:POST /v1/embeddings"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["embedding", "multimodal_embedding"]
+est_s = 60
+# one embedder for text, image, audio, video and an interleaved item: every vector has the model's one dimension, a different picture gives a different vector, and usage counts the media
+step = [
+  {method = "POST", path = "/v1/embeddings", timeout = 900, json = {model = "${model}", input = [{text = "a red square"}, {image = ["${png_uri:200,30,30,224}"]}, {image = ["${png_uri:30,30,200,224}"]}, {audio = ["${speech_uri:The secret word is pineapple.}"]}, {video = [["${png_uri:200,30,30,224}", "${png_uri:30,30,200,224}"]]}, {text = "this picture <|image|> is red", image = ["${png_uri:200,30,30,224}"]}]}, expect = [{status = 200}, {json = "data", len_eq = 6}, {json = "data.*.embedding", same_len = true}, {json = "data.0.embedding", len_gte = 8}, {json = "usage.prompt_tokens", gt = 0}], save = {red = "data.1.embedding"}},
+  {method = "POST", path = "/v1/embeddings", timeout = 900, json = {model = "${model}", input = [{image = ["${png_uri:30,30,200,224}"]}]}, expect = [{status = 200}, {json = "data.0.embedding", ne = "${red}"}]},
+]
+
+[cell.console_bundle_matches_manifest]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:GET /v1/yunshu/bundle", "route:GET /v1/yunshu/bundle/manifest"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 20
+# the diagnostics bundle holds exactly the sections its manifest says it includes, and none of the excluded ones
+step = [
+  {method = "GET", path = "/v1/yunshu/bundle/manifest", expect = [{status = 200}, {json = "object", eq = "yunshu.bundle.manifest"}, {json = "included", len_gte = 5}], save = {inc = "included"}},
+  {method = "GET", path = "/v1/yunshu/bundle", timeout = 120, expect = [{status = 200}, {json = "", keys_eq = "${inc}"}, {json = "prompts", absent = true}, {json = "completions", absent = true}]},
+]
+
+[cell.console_prepare_idempotent]
+tiers = ["release", "bringup"]  # a PLE repack of a 77 GB checkpoint on the M5; not nightly
+covers = ["route:POST /v1/yunshu/models/{model_id:path}/prepare", "route:DELETE /v1/yunshu/models/{model_id:path}/prepare"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["ple_prepare"]
+est_s = 900
+# prepare starts (or answers at once for an already prepared model), the job runs to prepared, a second prepare is idempotent (202, prepared, no new job) and removing the copy of a loaded model is refused with 409
+step = [
+  {method = "POST", path = "/v1/yunshu/models/${model}/prepare", timeout = 120, json = {}, expect = [{status = 202}, {json = "applicable", eq = true}]},
+  {method = "GET", path = "/v1/yunshu/models/${model}/prepare", poll = {field = "prepared", until = [true], every = 5, within = 1800}, expect = [{status = 200}, {json = "prepared", eq = true}]},
+  {method = "POST", path = "/v1/yunshu/models/${model}/prepare", timeout = 120, json = {}, expect = [{status = 202}, {json = "prepared", eq = true}]},
+  {method = "DELETE", path = "/v1/yunshu/models/${model}/prepare", expect = [{status = 409}]},
+  {method = "GET", path = "/v1/yunshu/models/${model}/prepare", expect = [{status = 200}, {json = "prepared", eq = true}]},
+]

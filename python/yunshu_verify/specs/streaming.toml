@@ -9,7 +9,7 @@ kind = "sdk_case"
 sdk = "openai"
 target = ["server"]
 requires = ["chat"]
-est_s = 20
+est_s = 5
 step = [
   {call = "chat.completions.create", args = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 6, stream = true}, expect = [{json = "done", eq = true}, {json = "events.*.usage", all_null = true}]},
   {call = "chat.completions.create", args = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 6, stream = true, stream_options = {}}, expect = [{json = "done", eq = true}, {json = "events.*.usage", all_null = true}]},

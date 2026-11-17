@@ -21,7 +21,6 @@ DEFAULT = [
     "kv_quant",
     "streaming_tool_calls",
     "grammar_constraints",
-    "structured_output",
     "anthropic_tools",
     "anthropic_messages",
     "usage_accounting",
