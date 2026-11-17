@@ -90,6 +90,7 @@ SHORT_WINDOW_S = 2 * 3600
 # left the GPU idle ~54 min/week while another line's job waited).
 HOLD_GAP_S = float(os.environ.get("GPUQ_HOLD_GAP_S", 30))
 HOLD_MAX_S = float(os.environ.get("GPUQ_HOLD_MAX_S", 4 * 3600))
+HOLD_WAIT_MAX_S = float(os.environ.get("GPUQ_HOLD_WAIT_MAX_S", 60 * 60))
 # Filler: while the head job waits only for a quiet CPU, an idle GPU runs one job that needs no quiet CPU.
 FILLER_WAIT_S = float(os.environ.get("GPUQ_FILLER_WAIT_S", 30))
 FILLER_MAX_MIN = float(os.environ.get("GPUQ_FILLER_MAX_MIN", 30))
@@ -954,6 +955,14 @@ def _hold_filter(jobs: list[dict], pending: list[dict], now: float) -> list[dict
         for j in pending
         if j.get("device", "m5") == "m5" and _long(j) and not j.get("gate")
     ]
+    # Tenure counts run time only, so a holder with a deep queue kept other lines out for hours of wall time
+    # (2026-11-17: a GLM job waited 2.6 h behind one line's sweep). Another line's job that has waited
+    # HOLD_WAIT_MAX_S ends the hold; aging then orders the lane.
+    if any(
+        _owner(j) != owner and now - j.get("submitted", now) >= HOLD_WAIT_MAX_S
+        for j in longs
+    ):
+        return pending
     wt = _waiting_top(pending)
     mine = [_eff_priority(j, now, wt) for j in longs if _owner(j) == owner]
     if mine:
