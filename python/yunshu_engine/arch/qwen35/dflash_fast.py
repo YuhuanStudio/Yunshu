@@ -13,6 +13,7 @@ import mlx.core as mx
 
 from yunshu_engine import gpu_window, settings
 from yunshu_engine.arch.qwen35 import tree_verify as tv
+from yunshu_engine.arch.qwen35.kernels import gdn_replay
 from yunshu_engine.arch.qwen35.dflash_plan import live_bound
 
 logger = logging.getLogger(__name__)
@@ -203,11 +204,7 @@ def _gate_values(a, b, alog, dt):
     )
 
 
-# Gates of row t: lanes 0..31 hold rows 0..31 (one shuffle); a wider window's later rows
-# load theirs. Every lane runs the shuffle (uniform control flow).
-WIDE_G = "float gt = simd_shuffle(lane_g, ushort(t & 31)); if (t >= 32) gt = G[{0}];"
-WIDE_B = "float bt = simd_shuffle(lane_b, ushort(t & 31)); if (t >= 32) bt = BETA[{0}];"
-_ROW_GATE = "(b_idx * P + row) * Hv + hv"
+WIDE_G, WIDE_B = gdn_replay.WIDE_G, gdn_replay.WIDE_B
 
 
 def _forward_kernel():
@@ -252,134 +249,6 @@ def _forward_kernel():
     return _KERNELS["forward"]
 
 
-def _wide_replay(source):
-    for old, new in (
-        ("float gt = simd_shuffle(lane_g, ushort(t));", WIDE_G.format(_ROW_GATE)),
-        ("float bt = simd_shuffle(lane_b, ushort(t));", WIDE_B.format(_ROW_GATE)),
-    ):
-        if source.count(old) != 1:
-            raise RuntimeError("replay source changed: " + old)
-        source = source.replace(old, new)
-    return source
-
-
-def _replay_kernel():
-    if "replay" not in _KERNELS:
-        source = _wide_replay(
-            tv._REPLAY_PATH.replace("gdn_decay(pa[gi], dtb, neg_a)", "G[gi]").replace(
-                "gdn_beta(pb[gi])", "BETA[gi]"
-            )
-        )
-        _KERNELS["replay"] = mx.fast.metal_kernel(
-            name=_name("yunshu_tree_gate_replay", source),
-            input_names=[
-                "state_in",
-                "A_log",
-                "dt_bias",
-                "pk",
-                "pv",
-                "G",
-                "BETA",
-                "path",
-                "count",
-            ],
-            output_names=["state_out"],
-            source=source,
-            header=tv.gv._HELPERS,
-        )
-    return _KERNELS["replay"]
-
-
-def _replay_tail_kernel():
-    if "replay_tail" not in _KERNELS:
-        source = _wide_replay(
-            (tv._REPLAY_PATH + tv._TAIL_COPY)
-            .replace("gdn_decay(pa[gi], dtb, neg_a)", "G[gi]")
-            .replace("gdn_beta(pb[gi])", "BETA[gi]")
-        )
-        _KERNELS["replay_tail"] = mx.fast.metal_kernel(
-            name=_name("yunshu_tree_gate_replay_tail", source),
-            input_names=[
-                "state_in",
-                "A_log",
-                "dt_bias",
-                "pk",
-                "pv",
-                "G",
-                "BETA",
-                "path",
-                "count",
-                *tv.TAIL_INPUTS,
-            ],
-            output_names=["state_out", "tail_out"],
-            source=source,
-            header=tv.gv._HELPERS,
-        )
-    return _KERNELS["replay_tail"]
-
-
-class GateRows(tuple):
-    def __new__(cls, k, v, a, b, g, beta):
-        result = super().__new__(cls, (k, v, a, b))
-        result.gates = (g, beta)
-        return result
-
-    def replay_tail(self, layer, state, path, count, conv_prev, mixed, conv_idx):
-        k, v, _, _ = self
-        g, beta = self.gates
-        geo = tv.gv._geometry(layer, 1)
-        out, tail = _replay_tail_kernel()(
-            inputs=[
-                state,
-                layer.A_log,
-                layer.dt_bias,
-                k,
-                v,
-                g,
-                beta,
-                path,
-                count,
-                conv_prev,
-                mixed,
-                conv_idx,
-            ],
-            template=[
-                ("InT", k.dtype),
-                ("Hk", geo["Hk"]),
-                ("Hv", geo["Hv"]),
-                ("Dk", geo["Dk"]),
-                ("Dv", geo["Dv"]),
-                ("P", k.shape[1]),
-                *tv.tail_template(conv_prev),
-            ],
-            grid=geo["grid"],
-            threadgroup=(32, 4, 1),
-            output_shapes=[state.shape, tuple(conv_prev.shape)],
-            output_dtypes=[mx.float32, conv_prev.dtype],
-        )
-        return out, tail
-
-    def replay(self, layer, state, path, count):
-        k, v, _, _ = self
-        g, beta = self.gates
-        geo = tv.gv._geometry(layer, 1)
-        return _replay_kernel()(
-            inputs=[state, layer.A_log, layer.dt_bias, k, v, g, beta, path, count],
-            template=[
-                ("InT", k.dtype),
-                ("Hk", geo["Hk"]),
-                ("Hv", geo["Hv"]),
-                ("Dk", geo["Dk"]),
-                ("Dv", geo["Dv"]),
-                ("P", k.shape[1]),
-            ],
-            grid=geo["grid"],
-            threadgroup=(32, 4, 1),
-            output_shapes=[state.shape],
-            output_dtypes=[mx.float32],
-        )[0]
-
-
 def gdn_forward(shape, layer, state, q, k, v, a, b):
     g, beta = _gate_values(a, b, layer.A_log, layer.dt_bias)
     hk, hv = layer.num_k_heads, layer.num_v_heads
@@ -413,7 +282,7 @@ def gdn_forward(shape, layer, state, q, k, v, a, b):
         output_shapes=[(1, shape.width, hv, dv)],
         output_dtypes=[q.dtype],
     )[0]
-    return y, GateRows(k, v, a, b, g, beta)
+    return y, gdn_replay.GdnRows(k, v, a, b, g, beta)
 
 
 class Verifier:
