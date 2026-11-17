@@ -401,13 +401,21 @@ def pack(model_dir: str | Path, workers: int = 8) -> dict:
 
 
 def _arena_addresses(arrays: dict) -> dict[tuple[str, str], int]:
-    """Storage address of each evaluated arena array through the buffer protocol (MLX arrays live in unified memory), or {}
-    when one of them is not addressable in place (a copy would be written, not the arena): direct loads then stay off."""
+    """Storage address of each evaluated arena array (MLX arrays live in unified memory). The bytes are exposed as uint8 because
+    the buffer protocol has no bfloat16; a write through the address is checked to land in the array itself, else it fails
+    loudly (a copy would be written, not the arena)."""
     out = {}
     for key, arr in arrays.items():
-        view = np.asarray(memoryview(arr))
-        if view.base is None or not view.flags.writeable or view.shape != tuple(arr.shape):
-            return {}
+        raw = arr.view(mx.uint8)
+        mx.eval(raw)
+        view = np.asarray(memoryview(raw))
+        if view.base is None or not view.flags.writeable or view.size != int(np.prod(arr.shape)) * arr.dtype.size:
+            raise StreamError(f"arena tensor {key} is not addressable in place; this reader cannot load into it")
+        view.reshape(-1)[0] = 0x5A
+        seen = np.array(arr.reshape(-1)[:1].view(mx.uint8))[0]
+        view.reshape(-1)[0] = 0
+        if int(seen) != 0x5A:
+            raise StreamError(f"arena tensor {key}: the address does not alias the array storage")
         out[key] = int(view.__array_interface__["data"][0])
     return out
 
