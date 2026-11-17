@@ -4720,3 +4720,11 @@ kind = "unimplemented-gap"
 reason = "11-16 cell attempt: the 0.8B checkpoint has no MTP head, so the off line appears with or without the setting; needs a checkpoint with an MTP head. Earlier: audit 2026-11-16: the named e2e test (tests/unit/test_cpu_gateway_hybrid_e2e.py) skips on the helper because the gguf package is not installed (not a project dependency), so it has not been confirmed to run; re-promote once it runs"
 owner = "line-verify2"
 expires = 2027-01-31
+
+[[exclude]]
+id = "feature:split_invariant_prefill@batch"
+kind = "unit-tested"
+reason = "the family hook, the Qwen3.5 patch and the declaration of every packed spec family are unit-tested; the real-model proof is the apc_variant_restore p5/p6 comparison, not yet a verify cell"
+owner = "line-modv2"
+expires = 2026-12-31
+tests = ["tests/unit/test_split_prefill_hook.py::test_every_packed_spec_family_declares_its_split_prefill", "tests/unit/test_split_prefill_hook.py::test_the_default_hook_declares_no_split_prefill"]
