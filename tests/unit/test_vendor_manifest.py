@@ -51,7 +51,6 @@ def test_retired_stock_loop_installers_are_not_listed_as_live_patches():
         "python/yunshu_engine/" + name + ".py"
         for name in (
             "mtp_lane",
-            "mtp_tree",
             "dflash_tree",
             "dflash_copy",
             "constrained_spec",

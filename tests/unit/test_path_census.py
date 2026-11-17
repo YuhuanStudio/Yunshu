@@ -680,18 +680,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-1",
         "graft verify, reached only from the legacy mtp_lane.rounds",
     ),
-    "yunshu_engine/arch/qwen35/dflash_conv.py::grouped_conv": (
-        "7 speculative",
-        "c",
-        "PU-1",
-        "one-dispatch DFlash convolution candidate, unit test only",
-    ),
-    "yunshu_engine/arch/qwen35/dflash_conv.py::install": (
-        "7 speculative",
-        "c",
-        "PU-1",
-        "installs the grouped conv, no runtime importer",
-    ),
     # 8 sampling
     "yunshu_engine/blocks/head.py::top_logprobs": (
         "8 sampling",
@@ -757,7 +745,7 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 115
+BUDGET = 113
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 25,
     "2 gdn": 19,
@@ -765,7 +753,7 @@ BUDGET_BY_MECHANISM: dict[str, int] = {
     "4 linear": 16,
     "5 kv": 6,
     "6 prefill": 14,
-    "7 speculative": 17,
+    "7 speculative": 15,
     "8 sampling": 4,
     "9 hooks": 2,
     "10 thresholds": 4,
