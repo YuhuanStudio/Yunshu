@@ -716,12 +716,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-1",
         "legacy single-request MTP lane (chain, plan_copy nested), no runtime caller",
     ),
-    "yunshu_engine/arch/qwen35/dflash_tree.py::dflash_tree_rounds": (
-        "7 speculative",
-        "c",
-        "PU-1",
-        "legacy single-request tree lane, test and research only",
-    ),
     "yunshu_engine/constrained_spec.py::dflash_rounds": (
         "7 speculative",
         "c",
@@ -811,7 +805,7 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 124
+BUDGET = 123
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 26,
     "2 gdn": 22,
@@ -819,7 +813,7 @@ BUDGET_BY_MECHANISM: dict[str, int] = {
     "4 linear": 17,
     "5 kv": 6,
     "6 prefill": 14,
-    "7 speculative": 21,
+    "7 speculative": 20,
     "8 sampling": 4,
     "9 hooks": 2,
     "10 thresholds": 4,
