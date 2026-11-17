@@ -2488,11 +2488,12 @@ class VLMEngine:
         weights = weights_bytes_on_disk(model_path)
         apc = settings.get("YUNSHU_VLM_APC_MEMORY_GB")
         apc_gb = float(apc) if apc is not None else auto_memory_gb(total, weights)
+        experts_bytes = experts_total(model_path)
         plan = plan_resident(
             getattr(self, "_config", {}) or {},
             weights_bytes=weights,
             apc_bytes=int(apc_gb * GIB),
-            experts_bytes=experts_total(model_path),
+            experts_bytes=experts_bytes,
             total_bytes=total,
             working_set=int(mx.device_info().get("max_recommended_working_set_size") or 0) or None,
             ceiling_gb=settings.get("YUNSHU_MAX_MEMORY_GB"),
