@@ -539,8 +539,6 @@ class GenericBatch(DecodeSet):
             raise ValueError("generic round driver needs a nonempty window per row")
         self._lens = list(lens)
         self.hidden = None
-        self._txns = {}
-        self._open = {}
         self.taps = [None] * len(lens)
         hidden = (
             self.want_hidden
@@ -558,7 +556,7 @@ class GenericBatch(DecodeSet):
     ) -> mx.array:
         outs, at = [], 0
         for i, (row, n) in enumerate(zip(self.rows, lens, strict=True)):
-            self.begin_window(row, n)
+            self.begin_window(row, n)  # the driver opened it already: a no-op here
             kwargs = {}
             if row.state.rope_deltas is not None:
                 kwargs["rope_deltas"] = row.state.rope_deltas
@@ -605,6 +603,8 @@ class GenericBatch(DecodeSet):
         recurrent state) takes a speculative cache transaction, a plain KV cache rolls back by ``trim``."""
         from mlx_vlm.speculative.cache_state import start_speculative_cache
 
+        if id(row) in self._open:
+            return
         self._open[id(row)] = n
         if n > 1 and not all(_trimmable(c, n) for c in row.cache):
             self._txns[id(row)] = start_speculative_cache(row.cache, n)
@@ -637,6 +637,10 @@ class GenericBatch(DecodeSet):
         """Undo every open window transaction (a failed forward leaves the caches as before it)."""
         for row in self.rows:
             self.abort_window(row)
+
+    def end_window(self) -> None:
+        self._open.clear()
+        self._txns.clear()
 
     def commit(self, used: list[int]) -> None:
         commit_rows(self, used)

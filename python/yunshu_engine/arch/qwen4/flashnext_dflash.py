@@ -57,6 +57,12 @@ def walk_on_device(window: mx.array, target: mx.array):
 class FlashNextDFlash(DFlashBatch):
     """The decoding rows of a Flash-Next target with a DFlash2 drafter."""
 
+    def abort_window(self, row) -> None:
+        """Undo the open window of the row: its speculative cache transaction is aborted."""
+        held = self._held.pop(id(row), None)
+        if held is not None:
+            held[0][2].abort()
+
     def commit_window(self, row, path) -> None:
         """Keep the first ``len(path)`` positions: the window's speculative cache transaction commits them."""
         res, _ = self._held.pop(id(row))
@@ -356,7 +362,8 @@ class FlashNextDFlash(DFlashBatch):
         except BaseException:
             for r, res in zip(rows, results, strict=True):
                 if id(r) not in committed_rows:
-                    res[2].abort()
+                    self.hold(r, res)
+                    self.abort_window(r)
             raise
         gone = [r for r in rows if r.finished]
         for r in gone:
