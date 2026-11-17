@@ -36,7 +36,8 @@ def _build(root: Path) -> None:
         root / "vlpkg_a" / "body.py",
         "from . import helper\n"
         "STATE = []\n"
-        'VARIANT = globals().get("VARIANT", "q8")\n',
+        'SEEN = globals().get("VARIANT", "q8")\n'
+        "VARIANT = SEEN\n",
     )
     _write(
         root / "vlpkg_b" / "body.py",
@@ -55,6 +56,7 @@ def test_variant_is_a_separate_module_with_the_callers_helper(tree: Path) -> Non
     assert sys.modules["vlpkg_b.body"] is b
     assert b.helper.NAME == "b"
     assert a.helper.NAME == "a"
+    assert b.SEEN == "q4"  # read by the source while it runs, not only after
     assert b.VARIANT == "q4"
     assert a.VARIANT == "q8"
     assert a.STATE is not b.STATE
