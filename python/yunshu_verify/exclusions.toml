@@ -1890,14 +1890,6 @@ expires = 2027-01-31
 tests = ["tests/unit/test_gdn_qk_eps.py::test_eps_matches_installed_upstream_function_exactly", "tests/unit/test_gdn_qk_eps.py::test_default_norm_preserves_pre_upgrade_arithmetic"]
 
 [[exclude]]
-id = "kernel:gdn_rows"
-kind = "unit-tested"
-reason = "the row-packed GDN update matches the upstream per-row gated delta update in outputs and states; skips without Metal"
-owner = "line-verify2"
-expires = 2027-01-31
-tests = ["tests/unit/test_gdn_rows.py::test_rows_match_upstream_per_row"]
-
-[[exclude]]
 id = "kernel:int8_kv"
 kind = "unit-tested"
 reason = "the int8-KV tile decode equals the bf16 tile kernel on the dequantized cache bit for bit; the test skips when the tile kernel is unavailable"
@@ -2024,13 +2016,6 @@ expires = 2027-01-31
 id = "kernel:sgate_rowwise"
 kind = "unimplemented-gap"
 reason = "its row-invariance test uses the stock gate unless an installer runs, so the installed kernel is not exercised by any test"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "kernel:verify_select"
-kind = "unimplemented-gap"
-reason = "the verify-select kernel is covered only by a monkeypatch of its flags in the qmv compat tests; no test runs it against a reference"
 owner = "line-verify2"
 expires = 2027-01-31
 
