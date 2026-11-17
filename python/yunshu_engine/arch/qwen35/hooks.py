@@ -6,6 +6,14 @@ from ..manifest import LoadHooks
 
 
 class Qwen35Hooks(LoadHooks):
+    def install_kernels(self) -> None:
+        super().install_kernels()
+        # kernels/int8_tile.py (REF-GUARD-ARCH): the tree_verify provider the int8 tile kernels read
+        from yunshu_engine.arch.qwen35 import tree_verify
+        from yunshu_engine.kernels import int8_tile
+
+        int8_tile.register_tree_verify(tree_verify)
+
     def install_split_prefill(self, lm) -> str | None:
         """Keep the last prompt row on the ordinary prefill forward and convolution."""
         from mlx_vlm.models.qwen3_5.language import Qwen3_5GatedDeltaNet

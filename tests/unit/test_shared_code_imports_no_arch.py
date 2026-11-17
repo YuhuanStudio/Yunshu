@@ -11,6 +11,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+import pytest
+
 PY = Path(__file__).resolve().parents[2] / "python"
 PACKAGE_ROOT = "yunshu_engine"
 SHARED_DIRS = ("yunshu_engine/blocks", "yunshu_engine/kernels")
@@ -26,16 +28,8 @@ ALLOW: dict[str, tuple[int, str]] = {
         1,
         "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
     ),
-    "yunshu_engine/kernels/int8_tile.py": (
-        3,
-        "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
-    ),
     "yunshu_engine/kernels/batch_invariant.py": (
         2,
-        "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
-    ),
-    "yunshu_engine/kernels/lane_virtual.py": (
-        1,
         "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
     ),
 }
@@ -202,6 +196,38 @@ def test_mlp_block_fused_moe_comes_from_the_registered_provider(monkeypatch) -> 
     blocks_mlp.register_fused_moe(stub)
     assert dense.fused(x) == ("stub", None) and routed.fused(x) == ("stub", None)
     assert calls == [(dense.mlp, x), (routed.mlp, x)]
+
+
+def test_int8_tile_and_lane_virtual_have_no_arch_import() -> None:
+    for rel in ("yunshu_engine/kernels/int8_tile.py", "yunshu_engine/kernels/lane_virtual.py"):
+        assert _arch_imports(rel) == [], rel
+
+
+def test_int8_tile_provider_is_registered_and_fails_loud_when_missing(monkeypatch) -> None:
+    pytest.importorskip("mlx.core")
+    from yunshu_engine.kernels import int8_tile
+
+    monkeypatch.setattr(int8_tile, "_TREE_VERIFY", None)
+    with pytest.raises(RuntimeError, match="no tree_verify provider"):
+        int8_tile._tree_verify()
+    with pytest.raises(RuntimeError, match="no tree_verify provider"):
+        int8_tile.install()
+    stub = object()
+    int8_tile.register_tree_verify(stub)
+    assert int8_tile._tree_verify() is stub
+
+
+def test_lane_virtual_provider_is_registered_and_fails_loud_when_missing(monkeypatch) -> None:
+    pytest.importorskip("mlx.core")
+    from yunshu_engine.kernels import lane_virtual
+
+    monkeypatch.setattr(lane_virtual, "_QWEN4_FIRST_MODULE", None)
+    with pytest.raises(RuntimeError, match="no Qwen4 module provider"):
+        lane_virtual._qwen4_first_module("language")
+    seen: list[str] = []
+    lane_virtual.register_qwen4_first_module(lambda sub: seen.append(sub) or None)
+    assert lane_virtual._qwen4_first_module("language") is None
+    assert seen == ["language"]
 
 
 def test_arch_import_resolution_handles_relative_and_absolute_forms(tmp_path: Path) -> None:

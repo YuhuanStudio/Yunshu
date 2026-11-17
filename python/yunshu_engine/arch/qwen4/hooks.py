@@ -72,6 +72,11 @@ class Qwen4Hooks(LoadHooks):
 
         qwen4_attn_epilogue.install()
         installed["qwen4_gdn"] = tf_hc_forward.install_qwen4_gdn()
+        # kernels/lane_virtual.py (REF-GUARD-ARCH): the Qwen4 language-module provider for install_qwen4
+        from yunshu_engine.arch.qwen4.family import qwen4_first_module
+        from yunshu_engine.kernels import lane_virtual
+
+        lane_virtual.register_qwen4_first_module(qwen4_first_module)
         for kind, ok in installed.items():
             if not ok:  # mlx-vlm has no Qwen4 module this kernel can patch
                 fallbacks.record(f"qwen4_install_{kind}", "install() returned False")
