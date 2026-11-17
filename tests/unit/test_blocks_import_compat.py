@@ -10,7 +10,6 @@ MOVED = (
     # (old name, new name)
     ("yunshu_engine.kernels.ragged_kv", "yunshu_engine.blocks.kv"),  # M3a
     ("yunshu_engine.kernels.lane_linear", "yunshu_engine.blocks.linear"),  # M3b
-    ("yunshu_engine.kernels.gdn_rows", "yunshu_engine.blocks.recurrent"),  # M3c
     ("yunshu_engine.text_logprobs", "yunshu_engine.blocks.head"),  # M3d
 )
 IDS = [new.rsplit(".", 1)[1] for _, new in MOVED]

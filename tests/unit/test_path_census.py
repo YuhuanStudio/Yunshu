@@ -249,24 +249,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-3",
         "Metal recurrence used by _gdn_layer, third recurrence copy",
     ),
-    "yunshu_engine/blocks/recurrent.py::_kernel": (
-        "2 gdn",
-        "c",
-        "PU-1",
-        "per-row GDN recurrence kernel, no runtime caller",
-    ),
-    "yunshu_engine/blocks/recurrent.py::_source": (
-        "2 gdn",
-        "c",
-        "PU-1",
-        "source of the dead gated_delta_rows kernel",
-    ),
-    "yunshu_engine/blocks/recurrent.py::gated_delta_rows": (
-        "2 gdn",
-        "c",
-        "PU-1",
-        "per-row GDN recurrence with history, no runtime caller",
-    ),
     "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py::gated_delta": (
         "2 gdn",
         "b",
@@ -811,10 +793,10 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 124
+BUDGET = 121
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 26,
-    "2 gdn": 22,
+    "2 gdn": 19,
     "3 moe": 8,
     "4 linear": 17,
     "5 kv": 6,
@@ -863,7 +845,6 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/blocks/kv.py": "1 attention",
     "yunshu_engine/blocks/linear.py": "4 linear",
     "yunshu_engine/blocks/mlp.py": "3 moe",
-    "yunshu_engine/blocks/recurrent.py": "2 gdn",
     "yunshu_engine/blocks/span.py": "6 prefill",
     "yunshu_engine/blocks/speculative.py": "7 speculative",
     "yunshu_engine/kernels/attn_prefill.py": "1 attention",
@@ -872,7 +853,6 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/cache_restore.py": "5 kv",
     "yunshu_engine/kernels/gdn_prefill.py": "2 gdn",
     "yunshu_engine/kernels/gdn_qk_eps.py": "2 gdn",
-    "yunshu_engine/kernels/gdn_rows.py": "2 gdn",
     "yunshu_engine/kernels/gpu_probe.py": "other",
     "yunshu_engine/kernels/hc_rows.py": "other",
     "yunshu_engine/kernels/hc_tap.py": "other",
