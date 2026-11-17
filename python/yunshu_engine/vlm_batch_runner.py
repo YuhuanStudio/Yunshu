@@ -1558,7 +1558,11 @@ class VLMBatchRunner:
             caches = list(row.cache) + list(
                 row.head_cache
             )  # the packed MTP batch's row
-        self._defer_decode_cache(group, job, caches=caches or list(row.cache))
+        # sliding-window layers store in one ring layout, whether the reply decoded plain or in windows
+        from .round_driver import generic
+
+        caches = generic.canonical_reply_cache(caches or list(row.cache))
+        self._defer_decode_cache(group, job, caches=caches)
         return self._decode_pending_job() is job
 
     def _decode_pending_job(self):

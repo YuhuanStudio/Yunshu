@@ -31,6 +31,8 @@ import greenlet
 import mlx.core as mx
 import numpy as np
 
+from . import expert_policy
+
 logger = logging.getLogger(__name__)
 
 _PROJS = ("gate_proj", "up_proj", "down_proj")
@@ -104,8 +106,6 @@ class ExpertFiles:
             files = [p.name for p in sorted(self.dir.glob("*.safetensors"))]
         for fn in files:
             self._scan(str(self.dir / fn))
-        self.in_shards = set(self.layers)  # layers whose expert tensors are still in the safetensors (not slimmed)
-        self.slim = False
         self._load_pack()
         if not self.layers:
             raise StreamError(f"no routed-expert tensors (switch_mlp.*) in {self.dir}")
@@ -116,20 +116,10 @@ class ExpertFiles:
         if man is None or not man.exists():
             return
         info = json.loads(man.read_text())
-        self.slim = bool(info.get("slim"))
         for lid, ent in info["layers"].items():
             lid = int(lid)
-            if lid not in self.layers:  # the shards were slimmed: the layout comes from the manifest
-                lay = ent.get("layout")
-                if lay is None:
-                    continue
-                self.num_experts[lid] = int(lay["experts"])
-                self.layers[lid] = {
-                    tuple(k.split("/")): Slice(
-                        str(pdir / ent["file"]), 0, int(v["nbytes"]), tuple(v["shape"]), _DTYPES[v["dtype"]]
-                    )
-                    for k, v in lay["keys"].items()
-                }
+            if lid not in self.layers:  # a pack of a checkpoint whose experts are not in these shards: not used
+                continue
             offs = {tuple(k.split("/")): v for k, v in ent["offsets"].items()}
             path = str(pdir / ent["file"])
             if os.path.getsize(path) != ent["record"] * self.num_experts[lid]:
@@ -242,17 +232,9 @@ def _pread_exact(fd: int, offset: int, view: memoryview, align: int = 1) -> None
     np.frombuffer(view, dtype=np.uint8)[:] = buf[offset - lo : offset - lo + n]
 
 
-def _dtype_name(dtype: Any) -> str:
-    for name, d in _DTYPES.items():
-        if d == dtype:
-            return name
-    raise StreamError(f"unsupported expert dtype {dtype}")
-
-
 def weights_delta(model_dir: str | Path, resident: float) -> int:
     """Bytes to add to the on-disk size of the shards to get the weight memory at ``resident`` (a fraction of each
-    layer's experts): minus the experts left on disk when the shards still hold them, plus the resident share when
-    they were slimmed away (only the pack holds them)."""
+    layer's experts): minus the experts left on disk."""
     if not 0.0 < resident < 1.0:
         return 0
     files = ExpertFiles(model_dir, threads=1)
@@ -261,121 +243,10 @@ def weights_delta(model_dir: str | Path, resident: float) -> int:
         for lid, e in files.num_experts.items():
             keep = max(1, int(round(resident * e)))
             eb = files.expert_bytes(lid)
-            delta += keep * eb if lid not in files.in_shards else -(e - keep) * eb
+            delta -= (e - keep) * eb
         return delta
     finally:
         files.close()
-
-
-def placeholders(model_dir: str | Path, names: Any) -> dict[str, mx.array]:
-    """Lazy zero tensors (weight, scales, biases) for the routed-expert projections of a slimmed checkpoint, which no
-    longer stores them: ``names`` are the model's parameter names; the quantization predicate and the loader get the
-    stored shapes, and ``attach`` replaces the tensors with arenas before anything evaluates them."""
-    wanted = {n.rsplit(".", 1)[0]: _expert_key(n) for n in names if _expert_key(n) is not None}
-    if not wanted:
-        return {}
-    files = ExpertFiles(model_dir, threads=1)
-    try:
-        out = {}
-        for base, key in wanted.items():
-            lid, proj, _ = key  # type: ignore[misc]
-            if lid in files.in_shards or lid not in files.layers:
-                continue
-            for (p, kind), sl in files.layers[lid].items():
-                if p == proj:
-                    out[f"{base}.{kind}"] = mx.zeros((files.num_experts[lid], *sl.shape), dtype=sl.dtype)
-        return out
-    finally:
-        files.close()
-
-
-def slim(model_dir: str | Path, check: int = 4) -> dict:
-    """Drop the routed-expert tensors from a checkpoint copy's safetensors once ``estream-pack`` holds them (the copy
-    then stores every expert once). Verifies ``check`` experts a layer byte for byte against the pack first. Only for
-    checkpoint copies kept for streaming: a resident load of a slimmed copy has no experts."""
-    d = Path(model_dir)
-    files = ExpertFiles(d, nocache=False, threads=8)
-    if files.slim and not files.in_shards:
-        files.close()
-        return {"layers": 0, "freed_bytes": 0}
-    if not files.packed:
-        files.close()
-        raise StreamError("slim needs the pack (run pack first)")
-    r = np.random.RandomState(0)
-    for lid in sorted(files.in_shards):
-        e = files.num_experts[lid]
-        pick = sorted({0, e - 1, *[int(x) for x in r.randint(0, e, check)]})
-        a, b = files.read(lid, pick, packed=False), files.read(lid, pick, packed=True)
-        if any(not np.array_equal(a[k], b[k]) for k in a):
-            files.close()
-            raise StreamError(f"layer {lid}: pack differs from the shards; not slimming")
-    man = pack_dir(d) / "manifest.json"  # type: ignore[operator]
-    info = json.loads(man.read_text())
-    for lid, ent in info["layers"].items():  # a pack written before layouts were recorded gets its layout now
-        if "layout" not in ent and int(lid) in files.in_shards:
-            lay = files.layers[int(lid)]
-            ent["layout"] = {
-                "experts": files.num_experts[int(lid)],
-                "keys": {"/".join(k): {"shape": list(v.shape), "nbytes": v.nbytes, "dtype": _dtype_name(v.dtype)}
-                         for k, v in lay.items()},
-            }
-    man.write_text(json.dumps(info))
-    freed = 0
-    index = d / "model.safetensors.index.json"
-    wmap = json.loads(index.read_text()) if index.exists() else None
-    for path in sorted({sl.path for lay in files.layers.values() for sl in lay.values() if sl.path.endswith(".safetensors")}):
-        freed += _rewrite_without_experts(Path(path), wmap)
-    if wmap is not None:
-        wmap["weight_map"] = {k: v for k, v in wmap["weight_map"].items() if _expert_key(k) is None}
-        index.write_text(json.dumps(wmap, indent=2))
-    info["slim"] = True
-    man.write_text(json.dumps(info))
-    n = len(files.in_shards)
-    files.close()
-    return {"layers": n, "freed_bytes": freed}
-
-
-def _rewrite_without_experts(path: Path, wmap: Any) -> int:
-    """``path`` without its streamed expert tensors (written beside it, then renamed over it); bytes freed."""
-    with open(path, "rb") as fh:
-        (n,) = struct.unpack("<Q", fh.read(8))
-        header = json.loads(fh.read(n))
-    base = 8 + n
-    keep = {k: v for k, v in header.items() if k != "__metadata__" and _expert_key(k) is None}
-    if len(keep) == len(header) - ("__metadata__" in header):
-        return 0
-    before = path.stat().st_size
-    if not keep:
-        path.unlink()
-        return before
-    new_header: dict[str, Any] = {}
-    if "__metadata__" in header:
-        new_header["__metadata__"] = header["__metadata__"]
-    pos = 0
-    order = []
-    for k, v in keep.items():
-        lo, hi = v["data_offsets"]
-        new_header[k] = {**v, "data_offsets": [pos, pos + hi - lo]}
-        order.append((lo, hi))
-        pos += hi - lo
-    blob = json.dumps(new_header, separators=(",", ":")).encode()
-    blob += b" " * (-len(blob) % 8)
-    tmp = path.with_name(path.name + ".slim")
-    with open(path, "rb") as src, open(tmp, "wb") as dst:
-        dst.write(struct.pack("<Q", len(blob)) + blob)
-        for lo, hi in order:
-            src.seek(base + lo)
-            left = hi - lo
-            while left:
-                chunk = src.read(min(left, 64 << 20))
-                if not chunk:
-                    raise StreamError(f"{path}: short read while slimming")
-                dst.write(chunk)
-                left -= len(chunk)
-        dst.flush()
-        os.fsync(dst.fileno())
-    os.replace(tmp, path)
-    return before - path.stat().st_size
 
 
 def streamed_bytes(model_dir: str | Path, resident: float) -> int:
@@ -402,6 +273,19 @@ def experts_total(model_dir: str | Path) -> int:
         return 0
     try:
         return sum(e * files.expert_bytes(lid) for lid, e in files.num_experts.items())
+    finally:
+        files.close()
+
+
+def layer_expert_bytes(model_dir: str | Path) -> int:
+    """Bytes of the routed experts of the largest layer (0 when the checkpoint has no stackable experts): the host read
+    buffer of one layer's misses is at most this."""
+    try:
+        files = ExpertFiles(model_dir, threads=1)
+    except StreamError:
+        return 0
+    try:
+        return max((e * files.expert_bytes(lid) for lid, e in files.num_experts.items()), default=0)
     finally:
         files.close()
 
@@ -434,16 +318,8 @@ def pack(model_dir: str | Path, workers: int = 8) -> dict:
             "file": name,
             "record": rec,
             "offsets": {"/".join(k): v for k, v in offs.items()},
-            "layout": {
-                "experts": e,
-                "keys": {
-                    "/".join(k): {"shape": list(files.layers[lid][k].shape), "nbytes": files.layers[lid][k].nbytes,
-                                  "dtype": _dtype_name(files.layers[lid][k].dtype)}
-                    for k in keys
-                },
-            },
         }
-    (out / "manifest.json").write_text(json.dumps({"version": 2, "slim": False, "layers": layers}))
+    (out / "manifest.json").write_text(json.dumps({"version": 2, "layers": layers}))
     files.close()
     return {"layers": len(layers)}
 
@@ -472,6 +348,7 @@ class LayerArena:
         mx.eval(list(self.arrays.values()))
         self.hits = self.misses = self.evictions = 0
         self.bytes_read = 0
+        self.count = np.zeros(self.num_experts)  # how often each expert was routed to (the routing profile of this session)
         self.recorder: Any = None  # optional callable(layer, host picks [rows, k]): routing traces for offline replay
         self.map = mx.zeros((self.num_experts,), dtype=mx.int32)  # expert -> slot on the device (valid for resident experts)
         self.warm = False
@@ -483,6 +360,7 @@ class LayerArena:
         if len(wanted) > self.slots:
             raise StreamError("more experts than slots in one group")
         pin = set(wanted)
+        self.count[wanted] += 1
         missing = [e for e in wanted if e not in self.slot_of]
         for e in wanted:
             if e in self.slot_of:
@@ -569,6 +447,14 @@ class LayerArena:
                 full[miss_idx] = mx.array(data[(proj, kind)]).view(sl.dtype).reshape(len(missing), *sl.shape)
             out[(proj, kind)] = full
         return out
+
+    def seed(self, counts: np.ndarray) -> None:
+        """Load the experts the routing profile says are used most, most used first, until the slots are full."""
+        order = expert_policy.seed_order(counts)[: self.slots]
+        for i in range(0, len(order), 32):
+            self.ensure(order[i : i + 32])
+            mx.eval(list(self.arrays.values()))
+        self.count[:] = 0  # the seed is not traffic
 
     def fill_all(self, batch: int = 32) -> None:
         """Load every expert (a full arena): afterwards ``warm`` holds and calls never sync with the host."""
@@ -792,10 +678,17 @@ def dry_run(arenas: list[LayerArena] | None):
             a.dry = False
 
 
-def attach(model: Any, model_dir: str | Path, slots: int | float, nocache: bool = True) -> list[LayerArena]:
-    """Swap every layer's ``switch_mlp`` for a ``StreamedSwitch``. ``slots``: an int (per layer) or a fraction of E."""
+def attach(
+    model: Any, model_dir: str | Path, slots: int | float, nocache: bool = True, profile: Any = "auto"
+) -> list[LayerArena]:
+    """Swap every layer's ``switch_mlp`` for a ``StreamedSwitch``. ``slots``: an int (per layer) or a fraction of E.
+
+    With a routing profile beside the checkpoint (``expert_policy``), the same total number of slots is divided
+    between the layers by their traffic concentration and every arena starts with its most used experts loaded;
+    without one the layers get equal shares and start empty. ``profile``: "auto" reads the shipped / learned profile of
+    the checkpoint, None forces the plain policy (equal shares, empty start, LRU), a dict {layer: counts} is used as is."""
     files = ExpertFiles(model_dir, nocache=nocache)
-    arenas: list[LayerArena] = []
+    found: list[tuple[Any, int, int, Any]] = []  # (module, layer, floor, original switch)
     for name, mod in model.named_modules():
         sw = getattr(mod, "switch_mlp", None)
         m = re.search(r"layers\.(\d+)(?:\.|$)", name)
@@ -804,17 +697,48 @@ def attach(model: Any, model_dir: str | Path, slots: int | float, nocache: bool 
         lid = int(m.group(1))
         if lid not in files.layers:
             continue
-        e = files.num_experts[lid]
-        n = int(round(slots * e)) if isinstance(slots, float) and slots <= 1.0 else int(slots)
         floor = int(getattr(mod, "top_k", getattr(mod, "num_experts_per_tok", 1)) or 1)  # one row's experts must fit
-        arena = LayerArena(files, lid, max(n, floor), sw)
+        found.append((mod, lid, floor, sw))
+    if not found:
+        raise StreamError("attach: no switch_mlp layer matched the checkpoint")
+    layers = [lid for _, lid, _, _ in found]
+    experts = {lid: files.num_experts[lid] for lid in layers}
+    floors = {lid: min(fl, experts[lid]) for _, lid, fl, _ in found}
+    uniform = {
+        lid: max(floors[lid], int(round(slots * e)) if isinstance(slots, float) and slots <= 1.0 else int(slots))
+        for lid, e in experts.items()
+    }
+    if isinstance(profile, str) and profile == "auto":
+        from . import paths
+
+        profile = expert_policy.load_profile(model_dir, paths.home())
+    n_of = uniform
+    if profile is not None and set(layers) <= set(profile):
+        n_of = expert_policy.layer_slots(profile, layers, experts, floors, sum(uniform.values()))
+    arenas: list[LayerArena] = []
+    for mod, lid, _, sw in found:
+        arena = LayerArena(files, lid, n_of[lid], sw)
         if arena.slots >= arena.num_experts:
             arena.fill_all()
+        elif profile is not None and lid in profile:
+            arena.seed(profile[lid])
         mod.switch_mlp = StreamedSwitch(sw, arena)
         arenas.append(arena)
-    if not arenas:
-        raise StreamError("attach: no switch_mlp layer matched the checkpoint")
     return arenas
+
+
+def save_profile(arenas: list[LayerArena], model_dir: str | Path) -> Path | None:
+    """Fold this session's routing counts into the engine's learned profile for this checkpoint (older use fades),
+    stored under the engine's state dir, never beside the model: the next load of it starts from what the traffic
+    actually used. None when nothing was routed through the arenas."""
+    from . import paths
+
+    new = {a.layer: a.count.copy() for a in arenas if a.count.sum() > 0}
+    if not new:
+        return None
+    home = paths.home()
+    merged = expert_policy.merge_counts(expert_policy.load_profile(model_dir, home), new)
+    return expert_policy.save_learned_profile(model_dir, merged, home)
 
 
 def stats(arenas: list[LayerArena]) -> dict:

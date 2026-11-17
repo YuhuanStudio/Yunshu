@@ -184,22 +184,24 @@ Tests: `tests/unit/test_prefill_only_caches.py`, `tests/unit/test_round_driver_g
 
 ### (f) Drafters through the generic layer
 
-Generic drafters are per row and optional, built by `vlm_engine._generic_row_drafters` (`vlm_engine.py:~3251`) through
-`round_driver/draftlm.build_row_drafters` (`draftlm.py:163`):
+Generic drafters are per row and optional, built by `vlm_engine._generic_row_drafters` (`vlm_engine.py:3208`) through
+`round_driver/draftlm.build_row_drafters` (`draftlm.py:166`):
 
 - the model-free n-gram / suffix drafter (`round_driver/ngram.py`), enabled by `YUNSHU_NGRAM_DEFAULT` or a per-request
   `spec_decode` (`settings.py:240`);
 - `DraftLMDrafter` from `YUNSHU_DRAFT_MODEL` (`settings.py:257`), an ordinary mlx-lm checkpoint with the target's
   vocabulary (it raises on a mismatch);
 - `AssistantDrafter` from `YUNSHU_GEMMA4_ASSISTANT` (`settings.py:243`), used only where `Traits.draft_assistant` is set;
-- the checkpoint's own block head through `YUNSHU_GENERIC_HEAD` (`settings.py:242`, experimental, default `off`).
-  `round_driver/dspark.py` loads a DSpark head shipped with the checkpoint (DeepSeek-V4-Flash: three MoE stages over
-  target layers 40-42), and `draftlm.py` (`:216-228`) loads it when `checkpoint_head` is requested.
+- the checkpoint's own head through `YUNSHU_GENERIC_HEAD` (`settings.py:242`, experimental, default `off`):
+  `round_driver/dspark.py` loads the DSpark head of DeepSeek-V4-Flash (three MoE stages over target layers 40-42), and
+  `round_driver/mtp_head.py` loads the one-layer MTP head that a family declares in `Traits.mtp_head` (GLM-5.3).
+  `draftlm.py` (`:221`) picks the head up when `checkpoint_head` is requested.
   `off` is the default until the setting's `decide=` condition is met (identity and ms/round on DeepSeek-V4-Flash).
 
 **Scope and failure.** Greedy lone rows only (`draftlm.py` header). Every kept token is the verifier's top-1 over the
-window, so a drafter changes speed, not which tokens are output. `build_row_drafters` catches a load error, logs and
-continues without the drafter (fail-open to plain decoding).
+window, so a drafter changes speed, not which tokens are output. `build_row_drafters` raises `RuntimeError` when a requested drafter
+fails to load (`draftlm.py`), and `vlm_engine._generic_row_drafters` has no handler: a requested drafter that cannot
+load stops the load, it does not run silently without the drafter.
 
 **Matrix.** `python/yunshu_engine/path_matrix.json` records each feature's generic cell (`engaged`, `na`, `partial`,
 `missing`, with an owner and reason). `tests/unit/test_path_parity.py` enforces it. Update the row when a drafter is wired.
@@ -315,7 +317,7 @@ before quoting it.
   Traits in the generic package (`TRAITS["deepseek_v4"]`): `chat_encoder="deepseek_v4_chat"` (module `arch/generic/deepseek_v4_chat.py`), `adapt_messages=False`.
   Catalog traits `chat` and `parallel_tools` (no `vision`: the card does not advertise image input). Tool format: DSML V4.
   Prefix cache: admitted by the snapshot contract (`prefix_cache_admitted`), with no model-name check.
-- **Optional drafter.** The DSpark head behind `YUNSHU_GENERIC_HEAD` (`round_driver/dspark.py`), experimental, default `off`.
+- **Optional drafter.** The DSpark head behind `YUNSHU_GENERIC_HEAD` (`round_driver/dspark.py`), experimental, default `off`. On a 128 GB machine the head is memory-blocked: the load refuses when it does not fit under the memory reserve (`dspark.py:124`).
 - **Recorded result.** The commit and CHANGELOG record the 8K follow-up going from 25.5 s to 2.1 s, and the 32K
   follow-up from 104.7 to 2.1 (units as noted above), with token ids equal to a cold run.
 - **Open.** No optimized blocks. Speculation is off by default (DSpark head not yet adopted). Vision and the full receipt

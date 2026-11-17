@@ -120,7 +120,7 @@ class CostCurve:
         return self.points[xs[-1]] + slope * (rows - xs[-1])
 
 
-__all__ = ["CostCurve", "allocate", "chain"]
+__all__ = ["CostCurve", "WindowCost", "allocate", "chain", "window_depth"]
 
 
 def fair_nodes(rooms: Sequence[int], budget: int = 32, turn: int = 0) -> list[int]:
@@ -161,3 +161,74 @@ def dflash_room(position: int, remaining: int, copied: int) -> int:
     if copied:
         return copied
     return min(7 if position >= 131072 else 15, max(0, remaining))
+
+
+class WindowCost:
+    """One row's measured milliseconds of a decode step by window length ``T`` (pending token + drafts).
+
+    Nothing is assumed about the slope: a MoE target pays about 0.4 of a one-token step for every extra
+    position, a small dense one a few percent. Lengths between measured points interpolate, longer ones
+    extrapolate the last two points' slope; a shorter window never costs more than a longer one."""
+
+    WEIGHT = 0.3
+
+    def __init__(self) -> None:
+        self.points: dict[int, float] = {}
+
+    def observe(self, length: int, ms: float) -> None:
+        old = self.points.get(length)
+        here = ms if old is None else old + self.WEIGHT * (ms - old)
+        self.points[length] = here
+        for x in [x for x in self.points if x < length and self.points[x] > here]:
+            self.points[x] = here
+        for x in [x for x in self.points if x > length and self.points[x] < here]:
+            self.points[x] = here
+
+    @property
+    def explored(self) -> bool:
+        """A one-token step and at least one longer window are measured: the slope is known."""
+        return 1 in self.points and any(x > 1 for x in self.points)
+
+    def __call__(self, length: int) -> float:
+        xs = sorted(self.points)
+        if length in self.points:
+            return self.points[length]
+        below = [x for x in xs if x < length]
+        above = [x for x in xs if x > length]
+        if below and above:
+            a, b = below[-1], above[0]
+            return self.points[a] + (self.points[b] - self.points[a]) * (length - a) / (b - a)
+        if above:
+            return self.points[above[0]]
+        if len(xs) >= 2:
+            a, b = xs[-2], xs[-1]
+            slope = max((self.points[b] - self.points[a]) / (b - a), 0.0)
+            return self.points[b] + slope * (length - b)
+        return self.points[xs[-1]]
+
+
+def window_depth(
+    rates: Sequence[float],
+    cost: WindowCost,
+    room: int,
+    current: int | None = None,
+    hysteresis: float = 0.05,
+) -> int:
+    """Drafts for the next window: ``argmax_k E(k) / ms(k + 1)`` with ``E(k) = 1 + sum_{j<=k} p_j``, ``p_j``
+    the chance the first ``j`` drafts all land (running product of the per-depth conditional ``rates``).
+    Depth ``k`` beats plain decode exactly when ``sum_{j<=k} p_j > ms(k + 1) / ms(1) - 1``; 0 means no
+    window pays. Unmeasured costs (no window yet measured): full ``room``, which measures them.
+    ``current`` keeps its depth unless another one is better by more than ``hysteresis``."""
+    if room <= 0:
+        return 0
+    if not cost.explored:
+        return room
+    scores, expected, reach = [1.0 / max(cost(1), 1e-9)], 1.0, 1.0
+    for k in range(1, room + 1):
+        reach *= rates[k - 1] if k - 1 < len(rates) else rates[-1]
+        expected += reach
+        scores.append(expected / max(cost(k + 1), 1e-9))
+    best = max(range(room + 1), key=lambda k: (scores[k], -k))
+    if current is not None and 0 <= current <= room and scores[current] * (1 + hysteresis) >= scores[best]:
+        return current
+    return best

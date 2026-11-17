@@ -32,6 +32,7 @@ OWNERS = {
     "apcomni",
     "memidle",
     "unassigned",
+    "modv2",
 }
 # Module-name shapes that carry an optimization (a new one needs a decision).
 OPT_PATTERNS = re.compile(

@@ -188,8 +188,9 @@ def _decode(cell: Cell, ctx: Ctx) -> Outcome:
         for k in (p.get("prompts") or [{"name": "", "text": COUNT_PROMPT}])
     ]
     w.timed_stream(client, m, COUNT_PROMPT, 16)  # warm-up, discarded
+    spec: dict[str, dict] = {}  # speculation counters per prompt, summed over every measured response
 
-    def one(text: str):
+    def one(pname: str, text: str):
         r = w.timed_stream(
             client, m, f"[session {uuid.uuid4().hex[:12]}] {text}", mx
         )
@@ -201,16 +202,17 @@ def _decode(cell: Cell, ctx: Ctx) -> Outcome:
             raise Fail(
                 "the tokens arrived in one piece: no decode rate can be measured"
             )
+        spec[pname] = w.spec_sum(spec.get(pname, w.spec_sum()), r["spec"])
         return r
 
     metrics, noisy = [], []
     for kd in kinds:
-        res, nz = repeat(lambda t=kd["text"]: one(t), reps, max_reps, mx_noise, "decode_tps")
+        res, nz = repeat(lambda k=kd: one(k["name"], k["text"]), reps, max_reps, mx_noise, "decode_tps")
         name = f"decode_tps_{kd['name']}" if kd["name"] else "decode_tps"
         metrics.append(metric(name, [r["decode_tps"] for r in res], "tok/s", nz))
         if nz > mx_noise:
             noisy.append(name)
-    return _verdict([], noisy, metrics, mx_noise)
+    return _verdict([], noisy, metrics, mx_noise, {"spec": spec})
 
 
 FOLLOWUP_ASK = "Now write a long, detailed story that uses as many of the ledger volumes above as you can. Do not stop early."  # a decode rate needs a long reply (a short answer stopped at 48 tokens)
@@ -297,7 +299,11 @@ def _concurrent(cell: Cell, ctx: Ctx) -> Outcome:
 
 
 def _verdict(
-    bad: list[str], noisy: list[str], metrics: list[dict], max_noise: float
+    bad: list[str],
+    noisy: list[str],
+    metrics: list[dict],
+    max_noise: float,
+    evidence: dict | None = None,
 ) -> Outcome:
     if bad:
         raise Fail("; ".join(bad))
@@ -308,8 +314,9 @@ def _verdict(
                 f"noise above {max_noise:.0%} after the extra repeats: {', '.join(noisy)}"
             ],
             metrics,
+            evidence=evidence or {},
         )
-    return Outcome(metrics=metrics)
+    return Outcome(metrics=metrics, evidence=evidence or {})
 
 
 def run(cell: Cell, ctx: Ctx) -> Outcome | None:

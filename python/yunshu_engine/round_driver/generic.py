@@ -28,6 +28,7 @@ values in and out around the upstream call.
 from __future__ import annotations
 
 import contextlib
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, cast
@@ -36,6 +37,7 @@ import mlx.core as mx
 
 from ..blocks.speculative import commit_rows
 from .decode_set import DecodeSet
+from .ngram import LAST_HIDDEN
 
 # attributes an mRoPE language model carries from one call to the next (mrope.clear_rope_state)
 STATE_ATTRS = ("_position_ids", "_rope_deltas", "_batch_rope_deltas")
@@ -191,6 +193,45 @@ def apc_view(cache: list, slots: tuple[int, ...]) -> list:
     return out
 
 
+def _canonical_ring(c: Any) -> Any:
+    """A sliding-window cache in temporal order and at most its window long, as a new object: a ring written
+    token by token and one a verify window re-linearized hold the same entries in different physical order."""
+    from mlx_vlm.models.cache import RotatingKVCache
+
+    if type(c) is not RotatingKVCache or c.keys is None:
+        return c
+    keep, size = int(c.keep), int(c.max_size)
+    parts = []
+    for a in (c.keys, c.values):
+        a = c._temporal_order(a)
+        extra = a.shape[2] - size
+        if extra > 0:
+            a = mx.concatenate([a[..., :keep, :], a[..., keep + extra :, :]], axis=2)
+        parts.append(a)
+    out = RotatingKVCache(max_size=size, keep=keep)
+    out.keys, out.values = parts
+    out.offset, out._idx = c.offset, parts[0].shape[2]
+    return out
+
+
+def canonical_reply_cache(cache: list) -> list:
+    """``cache`` as a reply-tail APC entry stores it: sliding-window layers in one canonical ring layout, so
+    the entry does not depend on how the reply was decoded (one token at a time or in speculative windows).
+    Every other layer is the same object."""
+    from mlx_vlm.models.cache import CacheList
+
+    out = []
+    for c in cache:
+        if type(c) is CacheList:
+            canon = [_canonical_ring(s) for s in c.caches]
+            if any(a is not b for a, b in zip(canon, c.caches, strict=True)):
+                c = CacheList(*canon)
+        else:
+            c = _canonical_ring(c)
+        out.append(c)
+    return out
+
+
 def fit_prefill_only(
     cache: list, spec: PrefillOnly, prompt_tokens: int, span: int
 ) -> int:
@@ -314,8 +355,28 @@ def tap_ids(row: Any) -> list[int] | None:
     return list(taps) if taps else None
 
 
-def tap_rows(out: Any) -> mx.array:
-    """The captured tap hiddens of an upstream call, concatenated over layers: ``[T, len(taps) * D]``."""
+def tap_kwargs(row: Any) -> dict:
+    """The upstream call arguments that return the row's drafter taps: ``capture_layer_ids`` for layer taps,
+    ``return_hidden`` (the final normed hidden) for ``(LAST_HIDDEN,)``."""
+    taps = tap_ids(row)
+    if not taps:
+        return {}
+    if taps == [LAST_HIDDEN]:
+        return {"return_hidden": True}
+    return {"capture_layer_ids": taps}
+
+
+def tap_rows(out: Any, row: Any = None) -> mx.array:
+    """The captured tap hiddens of an upstream call, concatenated over layers: ``[T, len(taps) * D]``;
+    for a drafter that reads the whole hyper-connection stream (``tap_full``) the streams ``kernels.hc_tap`` recorded."""
+    drafter = getattr(row, "ngram", None)
+    if getattr(drafter, "tap_full", False):
+        from ..kernels import hc_tap
+
+        rows = hc_tap.take(list(drafter.taps))
+        if rows is None:
+            raise RuntimeError("the full hyper-connection taps were not recorded by the upstream call")
+        return rows[0]
     return mx.concatenate(out.hidden_states, axis=-1)[0]
 
 
@@ -349,7 +410,7 @@ def prefill(
     final = end == n
     stop = end - 1 if final else end
     taps = tap_ids(row)
-    extra = {"capture_layer_ids": taps} if taps else {}
+    extra = tap_kwargs(row)
     if only is not None and stop > start:
         fit_prefill_only(row.cache, only, n, stop - start)
     if stop > start:
@@ -364,7 +425,7 @@ def prefill(
             **feats.span(start, stop),
         )
         if taps:
-            _keep_tail(row, tap_rows(out))
+            _keep_tail(row, tap_rows(out, row))
         if getattr(row.req, "prompt_logprobs", None) is not None:
             from .prompt_logprobs import score_span
 
@@ -385,7 +446,7 @@ def prefill(
         **feats.span(n - 1, n),
     )
     if taps:
-        _keep_tail(row, tap_rows(out))
+        _keep_tail(row, tap_rows(out, row))
         row.ngram.absorb(row.state.tail)
         row.state.tail = None
     if only is not None:
@@ -425,6 +486,9 @@ def _trimmable(cache: Any, extra: int) -> bool:
     if subs is not None:
         return all(_trimmable(c, extra) for c in subs)
     if not cache.is_trimmable():
+        return False
+    # a pooled cache's trim cannot un-complete a pooled window (fuzz repro 11-16): its window runs in a transaction
+    if callable(getattr(cache, "start_speculation", None)):
         return False
     size = getattr(cache, "max_size", None)
     if size is None:
@@ -474,15 +538,20 @@ class GenericBatch(DecodeSet):
     def __init__(self, language_model: Any, kv_format: str = "bf16"):
         if kv_format not in KV_FORMATS:
             raise ValueError(f"generic round driver: unknown KV format {kv_format!r}")
+        from ..kernels import hc_rows, window_rows, window_ssm
+
+        hc_rows.install()
+        window_rows.install()
+        window_rows.mark(language_model)
+        window_ssm.mark(language_model)
         self.lm = language_model
         self.kv_format = kv_format
         self.rows: list = []
         self._lens: list[int] = []
-        # a hidden-state drafter (Gemma-4 assistant) reads the last layer's output of a lone row's window
+        # a hidden-state drafter (Gemma-4 assistant) reads the last layer's output of its own row's window
         self.want_hidden = False
-        self.hidden: mx.array | None = (
-            None  # (1, T, D) normed hidden of the last forward
-        )
+        # per row of the last forward: (1, T, D) normed hidden of the row's window (None: not wanted)
+        self.hiddens: list = []
         # per row of the last forward: the cache transaction of a window whose rejected tail trim cannot cut
         self._txns: dict[
             int, Any
@@ -490,6 +559,10 @@ class GenericBatch(DecodeSet):
         self._open: dict[int, int] = {}  # id(row) -> window length n of the open window
         # per row of the last forward: the tap hiddens of every window position (block drafters), [n, D]
         self.taps: list = []
+        # ``time_rows``: evaluate and time the forward of every row with a drafter, so ``row_s[i]`` is that
+        # row's own cost in a round that several rows share (None: not timed)
+        self.time_rows = False
+        self.row_s: list = []
 
     @property
     def cache(self) -> list | None:
@@ -538,15 +611,10 @@ class GenericBatch(DecodeSet):
         if len(lens) != len(self.rows) or any(int(n) < 1 for n in lens):
             raise ValueError("generic round driver needs a nonempty window per row")
         self._lens = list(lens)
-        self.hidden = None
-        self._txns = {}
-        self._open = {}
+        self.hiddens = [None] * len(lens)
         self.taps = [None] * len(lens)
-        hidden = (
-            self.want_hidden
-            and len(lens) == 1
-            and hasattr(self.lm, "speculative_draft_hidden")
-        )
+        self.row_s = [None] * len(lens)
+        hidden = self.want_hidden and hasattr(self.lm, "speculative_draft_hidden")
         try:
             return self._forward_rows(lens, tokens, hidden)
         except BaseException:
@@ -556,14 +624,17 @@ class GenericBatch(DecodeSet):
     def _forward_rows(
         self, lens: list[int], tokens: mx.array, hidden: bool
     ) -> mx.array:
+        from ..kernels.window_rows import window_if
+
         outs, at = [], 0
         for i, (row, n) in enumerate(zip(self.rows, lens, strict=True)):
-            self.begin_window(row, n)
+            began = time.perf_counter()
+            self.begin_window(row, n)  # the driver opened it already: a no-op here
             kwargs = {}
             if row.state.rope_deltas is not None:
                 kwargs["rope_deltas"] = row.state.rope_deltas
-            if hidden:
-                with row_adapter(self.lm, row):
+            if hidden and getattr(getattr(row, "ngram", None), "needs_hidden", False):
+                with row_adapter(self.lm, row), window_if(n):
                     out = self.lm(
                         tokens[None, at : at + n],
                         cache=row.cache,
@@ -572,31 +643,33 @@ class GenericBatch(DecodeSet):
                     )
                 sink = getattr(out, "hidden_states", None)
                 if sink:
-                    self.hidden = self.lm.speculative_draft_hidden(sink[-1])
-            elif taps := tap_ids(row):
-                with row_adapter(self.lm, row):
+                    self.hiddens[i] = self.lm.speculative_draft_hidden(sink[-1])
+            elif taps := tap_kwargs(row):
+                with row_adapter(self.lm, row), window_if(n):
                     out = self.lm(
                         tokens[None, at : at + n],
                         cache=row.cache,
-                        capture_layer_ids=taps,
+                        **taps,
                         **kwargs,
                     )
-                self.taps[i] = tap_rows(out)
+                self.taps[i] = tap_rows(out, row)
             else:
-                with row_adapter(self.lm, row):
+                with row_adapter(self.lm, row), window_if(n):
                     out = self.lm(tokens[None, at : at + n], cache=row.cache, **kwargs)
             logits = _logits_of(out)
             outs.append(logits[:, -1, :] if n == 1 else logits[0, :n])
+            if self.time_rows and getattr(row, "ngram", None) is not None:
+                mx.eval(outs[-1], *cache_arrays(row.cache))
+                self.row_s[i] = time.perf_counter() - began
             at += n
         return outs[0] if len(outs) == 1 else mx.concatenate(outs)
 
-    def can_trim(self, extra: int = 0) -> bool:
-        """Every cache of the decode batch can cut ``extra`` more window positions after appending them:
-        by ``trim`` (plain KV) or by a cache transaction (sliding window, pooled KV, recurrent state;
-        ``rolls_back``)."""
-        return bool(self.rows) and all(
-            rolls_back(c, extra) for r in self.rows for c in r.cache
-        )
+    def can_trim(self, extra: int = 0, row: Any = None) -> bool:
+        """Every cache of ``row`` (default: of the whole decode batch) can cut ``extra`` more window positions
+        after appending them: by ``trim`` (plain KV) or by a cache transaction (sliding window, pooled KV,
+        recurrent state; ``rolls_back``)."""
+        rows = self.rows if row is None else [row]
+        return bool(rows) and all(rolls_back(c, extra) for r in rows for c in r.cache)
 
     # -- WindowTransaction (blocks/speculative.py): one open window per row ----------------------------
 
@@ -605,6 +678,8 @@ class GenericBatch(DecodeSet):
         recurrent state) takes a speculative cache transaction, a plain KV cache rolls back by ``trim``."""
         from mlx_vlm.speculative.cache_state import start_speculative_cache
 
+        if id(row) in self._open:
+            return
         self._open[id(row)] = n
         if n > 1 and not all(_trimmable(c, n) for c in row.cache):
             self._txns[id(row)] = start_speculative_cache(row.cache, n)
@@ -616,7 +691,10 @@ class GenericBatch(DecodeSet):
         n = self._open.pop(id(row), used)
         txn = self._txns.pop(id(row), None)
         if txn is not None:
-            txn.commit([int(used)])
+            from ..kernels import window_rows
+
+            with window_rows.replay():  # the kept rows go back in one token at a time, as decode would write them
+                txn.commit([int(used)])
         elif used < n:
             # a processor can reject a forced token; keep only the verified prefix
             for c in row.cache:
@@ -638,6 +716,10 @@ class GenericBatch(DecodeSet):
         for row in self.rows:
             self.abort_window(row)
 
+    def end_window(self) -> None:
+        self._open.clear()
+        self._txns.clear()
+
     def commit(self, used: list[int]) -> None:
         commit_rows(self, used)
 
@@ -646,6 +728,7 @@ __all__ = [
     "GenericBatch",
     "PrefillOnly",
     "apc_view",
+    "canonical_reply_cache",
     "fit_prefill_only",
     "measure_cache_cost",
     "measure_prefill_workspace",
@@ -657,6 +740,7 @@ __all__ = [
     "new_cache",
     "rolls_back",
     "tap_ids",
+    "tap_kwargs",
     "tap_rows",
     "prefill",
 ]

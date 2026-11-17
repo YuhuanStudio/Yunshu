@@ -131,7 +131,7 @@ def test_row_without_the_flag_decodes_plain():
     assert not windows() and h.stats.spec_mode is None
 
 
-def test_concurrent_rows_decode_plain_and_equal_solo():
+def test_concurrent_rows_draft_side_by_side_and_equal_solo():
     lm = TinyLM()
     a, b = prompt(12), prompt(9, salt=3)
     ha, hb = handle(), handle()
@@ -139,6 +139,7 @@ def test_concurrent_rows_decode_plain_and_equal_solo():
     out = run(d, [req(lm, a, 30, ha), req(lm, b, 30, hb)])
     assert tokens(out, ha) == reference(lm, a, 30)
     assert tokens(out, hb) == reference(lm, b, 30)
+    assert ha.stats.spec_accepted > 0 and hb.stats.spec_accepted > 0
 
 
 class Oracle:
@@ -177,6 +178,55 @@ def test_assistant_gets_hidden_state_cache_and_offset():
     for offset, hidden, shapes in oracle.calls:
         assert mx.allclose(hidden.reshape(-1), want[offset], atol=1e-4)
         assert shapes[0][2] == shapes[1][2] == offset + 1  # K/V of positions 0..offset
+
+
+class RowOracle:
+    """The oracle for several rows: finds the row a call belongs to by its hidden state (and checks its K/V)."""
+
+    sliding_kv_layer = 0
+    full_kv_layer = 1
+
+    def __init__(self, lm, prompts, n):
+        self.rows = []
+        for ids in prompts:
+            future = reference(lm, ids, n + 8)
+            cache = generic.new_cache(lm)
+            full = mx.array([*ids, *future])[None]
+            hs = lm(full, cache=cache, return_hidden=True).hidden_states[-1]
+            self.rows.append((ids, future, lm.speculative_draft_hidden(hs)[0]))
+        self.hits = [0] * len(prompts)
+
+    def propose_chain(self, last, hidden, kv, offset, k=1):
+        match = [
+            i
+            for i, (ids, future, want) in enumerate(self.rows)
+            if 0 <= offset + 1 - len(ids) < len(future)
+            and future[offset + 1 - len(ids)] == last
+            and mx.allclose(hidden.reshape(-1), want[offset], atol=1e-4).item()
+        ]
+        assert len(match) == 1, "a call must carry exactly one row's hidden state"
+        assert kv[0][0].shape[2] == kv[1][0].shape[2] == offset + 1, "the K/V is that row's own"
+        i = match[0]
+        self.hits[i] += 1
+        j = offset + 1 - len(self.rows[i][0])
+        return self.rows[i][1][j + 1 : j + 1 + k]
+
+
+def test_assistant_rows_draft_side_by_side_and_equal_solo_and_spec_off():
+    lm = TinyLM()
+    prompts = [prompt(12), prompt(9, salt=3), prompt(15, salt=5)]
+    oracle = RowOracle(lm, prompts, 40)
+    hs = [handle() for _ in prompts]
+    d = make(lm, row_drafters=RowDrafters(assistant=oracle))
+    out = run(d, [req(lm, p, 40, h) for p, h in zip(prompts, hs, strict=True)])
+    for p, h in zip(prompts, hs, strict=True):
+        solo_h, off_h = handle(), handle()
+        solo = run(make(lm, row_drafters=RowDrafters(assistant=RowOracle(lm, [p], 40))), [req(lm, p, 40, solo_h)])
+        off = run(make(lm), [req(lm, p, 40, off_h, ngram=False)])
+        assert tokens(out, h) == tokens(solo, solo_h) == tokens(off, off_h) == reference(lm, p, 40)
+        assert h.stats.spec_mode == "gemma4-assistant"
+        assert h.stats.spec_accepted == h.stats.spec_drafted > 0
+    assert all(oracle.hits)
 
 
 def test_assistant_with_a_bad_draft_still_equals_plain():

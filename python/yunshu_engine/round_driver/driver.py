@@ -370,6 +370,7 @@ class _Row:
     draft_dev: Any = None  # the next window's drafts: a (maybe lazy) int32 array
     forced_windows: int = 0
     ngram_logged: bool = False
+    propose_s: float = 0.0  # seconds the drafter took to propose this step's window
     ngram: Any = None  # NgramDrafter of a greedy generic-layer row that asked for n-gram speculation
     nd: int = 0  # how many drafts ``draft_dev`` holds
     rates: list = field(default_factory=list)
@@ -731,30 +732,31 @@ class RoundDriver:
 
     def ngram_ok(self, req: Request) -> bool:
         """Whether ``req`` takes the model-free n-gram / suffix drafter: the generic layer only (packed
-        layers keep their batch-invariant tree verify), a greedy row without guide, thinking budget or
-        logprobs, with windowable processors."""
+        layers keep their batch-invariant tree verify), a greedy row without guide or thinking budget,
+        with windowable processors. Logprobs do not exclude a row: the draw never depends on them and a
+        window reports each row through its own one-row reduction (``row_logprobs``), the plain step's bits."""
         return bool(
             req.ngram
             and self.layer.caps.ngram
             and req.sampling is None
             and req.guide is None
             and req.budget is None
-            and not req.logprobs
             and req.prompt_logprobs is None
             and windowable(req.processors)
         )
 
     def _ngram_window(self, row: _Row) -> list[int]:
-        """The drafts of this step's window for an n-gram row. Only a lone decoding row speculates:
-        rejected positions are cut off the cache by ``trim`` (free on one row; rows of a batch cache
-        would each need their own cut). Caches that cannot trim (rotating, recurrent) decode plain."""
+        """The drafts of this step's window for an n-gram row. Every greedy row drafts its own window (a
+        generic row has its own cache and its own upstream call, so rows do not couple in rollback), cut
+        back by ``trim`` or a cache transaction; a drafter that reads the whole batch (``lone_only``) only
+        drafts alone. Caches that cannot roll back decode plain."""
         if row.ngram is None or row.force:
             return []
         if row.ngram.lone_only and len(self.batch.rows) != 1:
             return []
         if row.ngram.needs_target_cache:
-            row.ngram.cache = self.batch.cache
-        if not self.batch.can_trim(row.ngram.k + 1):
+            row.ngram.cache = row.cache
+        if not self.batch.can_trim(row.ngram.k + 1, row):
             if not self._ngram_untrimmable_logged:
                 self._ngram_untrimmable_logged = True
                 logger.info(
@@ -762,7 +764,9 @@ class RoundDriver:
                 )
             return []
         room = min(row.ngram.k, row.req.max_tokens - row.generated - 1)
+        began = time.perf_counter()
         drafts: list[int] = row.ngram.propose(row.context, room)
+        row.propose_s = time.perf_counter() - began
         if drafts and not row.ngram_logged:
             row.ngram_logged = True
             logger.info(
@@ -2189,6 +2193,17 @@ class RoundDriver:
         self.steps += 1
         return events
 
+    def _forward(self, rows: list[_Row], lens: list[int], tokens: mx.array) -> mx.array:
+        """The window forward of every layer: each row's window is opened (``begin_window``) first, and a failed
+        forward aborts them all (``abort``), so a cache never keeps a half-written window."""
+        for row, n in zip(rows, lens, strict=True):
+            self.batch.begin_window(row, int(n))
+        try:
+            return self.batch.forward(lens, tokens)
+        except BaseException:
+            self.batch.abort()
+            raise
+
     def _queue_ahead(self, rows: list[_Row], draws: list) -> None:
         """Queue step N+1 of plain rows on the device before step N's tokens are read: commit step N's
         forward whole (a plain window is one token), run the next forward on the lazy tokens and
@@ -2204,7 +2219,7 @@ class RoundDriver:
             *[d[1] for d in draws]
         )  # step N runs while step N+1's graph is built
         tokens = mx.concatenate([d[1].reshape(-1) for d in draws]).astype(mx.int32)
-        hidden = self.batch.forward([1] * len(rows), tokens)
+        hidden = self._forward(rows, [1] * len(rows), tokens)
         self._open = True
         items = [_Item("d", r, None, 0, 0, i, 1) for i, r in enumerate(rows)]
         for row, (_, tok, _) in zip(rows, self._draw(items, hidden), strict=True):
@@ -2253,7 +2268,7 @@ class RoundDriver:
                 self.ahead_steps += 1
             else:
                 tokens = mx.array([r.pending for r in rows], dtype=mx.int32)
-                hidden = self.batch.forward(lens, tokens)
+                hidden = self._forward(rows, lens, tokens)
                 self._open = True  # settled by _queue_ahead
                 draws = self._draw(items, hidden)
         else:
@@ -2282,15 +2297,14 @@ class RoundDriver:
                 used_drafts.append(use)
             if prof.on:
                 prof.mark("plan", *parts)
-            want_hidden = (
-                self.layer.caps.ngram
-                and len(rows) == 1
-                and rows[0].ngram is not None
-                and rows[0].ngram.needs_hidden
+            want_hidden = self.layer.caps.ngram and any(
+                r.ngram is not None and r.ngram.needs_hidden for r in rows
             )
             if self.layer.caps.ngram:
                 self.batch.want_hidden = want_hidden
-            hidden = self.batch.forward(lens, mx.concatenate(parts))
+                # several rows share the round: each ngram row's forward is timed on its own
+                self.batch.time_rows = len(rows) > 1
+            hidden = self._forward(rows, lens, mx.concatenate(parts))
             items, at = [], 0
             for r, n, win in zip(rows, lens, wins, strict=True):
                 items.append(_Item("d", r, None, 0, 0, at, n, tokens=win))
@@ -2378,14 +2392,17 @@ class RoundDriver:
             used = self._emit(row, toks[:keep], extra, events)
             if row.ngram is not None:
                 row.ngram.observe_step(
-                    len(window) > 1, used, step_s, timed=len(rows) == 1
+                    len(window),
+                    row.propose_s + self.batch.row_s[b]
+                    if len(rows) > 1 and self.batch.row_s[b] is not None
+                    else step_s,
                 )
             if used and row.ngram is not None and row.ngram.taps:
                 # a block drafter's context: the tap hiddens of the positions the target kept
                 row.ngram.absorb(self.batch.taps[b][:used])
             if row.ngram is not None and row.ngram.needs_hidden:
                 # the target's hidden state at the last kept position: the assistant's next proposal reads it
-                kept = self.batch.hidden
+                kept = self.batch.hiddens[b]
                 row.ngram.carry(
                     kept[0, max(used, 1) - 1]
                     if want_hidden and kept is not None

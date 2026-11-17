@@ -247,12 +247,16 @@
         },
         "generic": {
           "s": "partial",
-          "why": "DSpark rows (lone_only False) draft on every row of a round, each on its own cache and ring; real-model solo == concurrent check pending",
+          "why": "DSpark and MTP-head rows (lone_only False) draft on every row of a round, each on its own cache; real-model solo == concurrent check pending",
           "owner": "gspec",
           "impact": "medium",
           "ev": [
             [
               "python/yunshu_engine/round_driver/dspark.py",
+              "lone_only = False"
+            ],
+            [
+              "python/yunshu_engine/round_driver/mtp_head.py",
               "lone_only = False"
             ]
           ]
@@ -1296,6 +1300,38 @@
           ]
         }
       }
+    },
+    "split_invariant_prefill": {
+      "module": "python/yunshu_engine/arch/qwen35/hooks.py",
+      "what": "Split-invariant prefill declared by the family (LoadHooks.install_split_prefill): the last prompt row keeps the prefill forward, so a cache-hit prompt equals a cold prefill; the Qwen3.5 patch lives behind the hook, the shared prefill kernels split only when it returns a label",
+      "cells": {
+        "batch": {
+          "s": "engaged",
+          "ev": [
+            [
+              "python/yunshu_engine/serving_kernels.py",
+              "install_split_prefill"
+            ],
+            [
+              "python/yunshu_engine/arch/qwen35/hooks.py",
+              "def install_split_prefill"
+            ]
+          ],
+          "why": "Qwen3.5 packed layer; the Flash-Next side of this cell is the flashnext architecture column (missing)"
+        },
+        "generic": {
+          "s": "missing",
+          "why": "a cache hit (or a mid-prompt checkpoint cut) does not equal the plain prefill: the layer's prefill arithmetic depends on where the prompt was cut; closes when MODV2-SPLIT lands the shared prefill-schedule rule (64-aligned checkpoints, no unit tail span, declared through LoadHooks.install_split_prefill) on FN / generic",
+          "owner": "modv2",
+          "impact": "high",
+          "absent": [
+            [
+              "python/yunshu_engine/arch/generic/__init__.py",
+              "install_split_prefill"
+            ]
+          ]
+        }
+      }
     }
   },
   "exclusions": [
@@ -1486,6 +1522,11 @@
     "python/yunshu_engine/kernels/gdn_rows.py": "alias of blocks/recurrent.py (M3c): nothing in the package imports the old name; kept for test_gdn_rows"
   },
   "modules_other": {
+    "python/yunshu_engine/kernels/hc_rows.py": "DeepSeek-V4 / GLM-5.3 hyper-connection per position in decode windows so a window row equals one-token decode (correctness for generic-layer speculation, installed by GenericBatch; no fast/slow alternative to route)",
+    "python/yunshu_engine/kernels/hc_tap.py": "full hyper-connection stream taps of tapped decoder layers (class swap of the layer instances) for DFlash speculators that read the whole stream; correctness plumbing of the dflash_row drafter, no fast/slow alternative to route",
+    "python/yunshu_engine/round_driver/dflash_row.py": "DFlash speculator row drafter of the generic layer (speculators checkpoint, draft-vocab map, full-stream taps); selected by YUNSHU_DRAFT_MODEL pointing at such a checkpoint, a drafter kind of the existing generic speculation path",
+    "python/yunshu_engine/kernels/window_ssm.py": "generic-layer decode windows: Mamba2-style mixers (conv + SSM update per position through the one-token kernel, state history recorded for cache transactions) and routing gates per row so a window row equals one-token decode (correctness for generic-layer speculation, installed by GenericBatch, active only inside window(); no fast/slow alternative to route)",
+    "python/yunshu_engine/kernels/window_rows.py": "generic-layer decode windows: marked projections (row_exact_qmv, tied head) and SDPA per position so a window row equals one-token decode (correctness for generic-layer speculation, installed by GenericBatch, active only inside window(); no fast/slow alternative to route)",
     "python/yunshu_engine/arch/qwen4/flashnext.py": "Flash-Next layer of the round driver (moved from round_driver/, MODV2 A3); the driver reaches it through the adapter registry",
     "python/yunshu_engine/arch/qwen4/flashnext_dflash.py": "Flash-Next DFlash batch of the round driver (moved from round_driver/, MODV2 A3)",
     "python/yunshu_engine/kernels/sgate_rowwise.py": "Flash-Next shared_expert_gate as a per-row f32 dot so prefill is split-invariant (correctness, installed by serving_kernels for every qwen4 path; no fast/slow alternative to route)",
@@ -1552,6 +1593,9 @@
     "python/yunshu_engine/kernels/attn_prefill.py": "prefill_kernels",
     "python/yunshu_engine/arch/qwen4/kernels/qsa_sparse_prefill.py": "prefill_kernels",
     "python/yunshu_engine/arch/qwen4/kernels/qsa_decode_strided.py": "Flash-Next QSA sparse attention for decode, verify and prefill rows reading the KV cache through its strides (no K / V copies); installed for every Flash-Next model by arch/qwen4/hooks.py as an explicit replacement of the upstream function (vendor.json patches); not a family-optional feature.",
+    "python/yunshu_engine/arch/qwen35/kernels/gdn_replay.py": "The one partial-accept GDN replay kernel (state and conv tail) shared by the tree verify and the DFlash fast tree; bit-identical to the two copies it replaced (pu3_replay_digest.py); not a family-optional feature.",
+    "python/yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py": "Flash-Next attention prologue (q / k RMSNorm + MRoPE in one kernel after the mean-of-squares, bit-identical to upstream); installed for every Flash-Next model by arch/qwen4/hooks.py as an explicit replacement of the upstream method (vendor.json patches); not a family-optional feature.",
+    "python/yunshu_engine/arch/qwen4/kernels/qwen4_attn_epilogue.py": "Flash-Next attention output gate (transpose + sigmoid + multiply in one launch for decode / verify windows, bit-identical to upstream): upstream's dense and sparse attention methods rebuilt from their own source with that line replaced, installed on the Qwen4 forward class by arch/qwen4/hooks.py (vendor.json patches); not a family-optional feature.",
     "python/yunshu_engine/arch/qwen4/kernels/qsa_fused_select.py": "Flash-Next QSA indexer block selection as one kernel after the score matmul (same picks as the upstream argpartition chain, ties to the higher index); installed for every Flash-Next model by arch/qwen4/hooks.py as an explicit replacement of the upstream method (vendor.json patches); not a family-optional feature.",
     "python/yunshu_engine/copy_graft.py": "Implementation helper of the registered copy_rounds feature: MTP greedy shared-prefix tree selection and request-local cost budget. Existing copy_rounds remains available on sampled/constrained MTP via its original verifier. This prototype does not claim DFlash/generic/text graft coverage; those adapters and GPU qualification remain explicitly pending in tf110/HANDOFF.md.",
     "python/yunshu_engine/ane/native/__init__.py": "Phase 1 research-only optional native ANE runtime; no serving importer or setting. GPU default unchanged; private API failures return unavailable.",
@@ -1649,8 +1693,8 @@
     "YUNSHU_ESTREAM_CONTEXT_TOKENS": "expert_stream",
     "YUNSHU_ESTREAM_LAYER_MAJOR": "expert_stream"
   },
-  "gap_budget": 10,
-  "gap_budget_reason": "11 -> 12: draft_family_coverage@generic went na -> partial when the DeepSeek-V4-Flash DSpark head landed on the generic layer behind experimental YUNSHU_GENERIC_HEAD (off until its identity table is measured). Reviewer-approved (lead). 12 -> 10 (MODV2 A6): ragged_kv@generic reasoned na, prefill_stride_rule@generic engaged (apc_prefill_stride takes the grid for the generic layer, test_generic_stride_rule).",
+  "gap_budget": 11,
+  "gap_budget_reason": "11 -> 12: draft_family_coverage@generic went na -> partial when the DeepSeek-V4-Flash DSpark head landed on the generic layer behind experimental YUNSHU_GENERIC_HEAD (off until its identity table is measured). Reviewer-approved (lead). 12 -> 10 (MODV2 A6): ragged_kv@generic reasoned na, prefill_stride_rule@generic engaged (apc_prefill_stride takes the grid for the generic layer, test_generic_stride_rule). 10 -> 11 (MODV2-SPLIT, lead decision 2026-11-17): split_invariant_prefill@generic is an honest gap, expiry: closes when the shared prefill-schedule rule lands on FN / generic (the Flash-Next gap is the flashnext architecture column, not counted here).",
   "settings_categories": [
     "speculative",
     "vlm-runner",
@@ -2138,6 +2182,12 @@
       "dense_layer": {
         "s": "na",
         "why": "text-checkpoint layers (mlx-lm models); Flash-Next is served by its own layer"
+      },
+      "split_invariant_prefill": {
+        "s": "missing",
+        "owner": "modv2",
+        "impact": "high",
+        "why": "Flash-Next's 1-token tail span takes the decode forward and a mid-prompt checkpoint cut changes the span arithmetic (restored vs cold logprobs differ 0.12-0.15, MEMAPC MA-FN-SPLIT, apc_variant_restore p5/p6); a cache hit (or a mid-prompt checkpoint cut) does not equal the plain prefill: the layer's prefill arithmetic depends on where the prompt was cut; closes when MODV2-SPLIT lands the shared prefill-schedule rule (64-aligned checkpoints, no unit tail span, declared through LoadHooks.install_split_prefill) on FN / generic"
       }
     }
   },
@@ -2753,6 +2803,10 @@
       "text_on_driver": {
         "s": "na",
         "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
+      },
+      "split_invariant_prefill": {
+        "s": "na",
+        "why": "media prompts prefill through the same layer; the split-prefill declaration is per family, not per modality (media-span hit equality is tracked in prefill_stride_rule)"
       }
     },
     "video": {
@@ -3349,6 +3403,10 @@
       "text_on_driver": {
         "s": "na",
         "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
+      },
+      "split_invariant_prefill": {
+        "s": "na",
+        "why": "media prompts prefill through the same layer; the split-prefill declaration is per family, not per modality (media-span hit equality is tracked in prefill_stride_rule)"
       }
     },
     "audio_in": {
@@ -3579,6 +3637,10 @@
       "text_on_driver": {
         "s": "na",
         "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
+      },
+      "split_invariant_prefill": {
+        "s": "na",
+        "why": "media prompts prefill through the same layer; the split-prefill declaration is per family, not per modality (media-span hit equality is tracked in prefill_stride_rule)"
       }
     },
     "omni_speech": {
@@ -3883,6 +3945,10 @@
       "text_on_driver": {
         "s": "na",
         "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
+      },
+      "split_invariant_prefill": {
+        "s": "na",
+        "why": "media prompts prefill through the same layer; the split-prefill declaration is per family, not per modality (media-span hit equality is tracked in prefill_stride_rule)"
       }
     },
     "ocr": {
@@ -4187,6 +4253,10 @@
       "text_on_driver": {
         "s": "na",
         "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
+      },
+      "split_invariant_prefill": {
+        "s": "na",
+        "why": "media prompts prefill through the same layer; the split-prefill declaration is per family, not per modality (media-span hit equality is tracked in prefill_stride_rule)"
       }
     }
   }

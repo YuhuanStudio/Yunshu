@@ -85,34 +85,6 @@ def split_enabled() -> bool:
     return bool(_STATE["split"] and _STATE["enabled"])
 
 
-def install_split_forward(language_model) -> None:
-    """Keep the last prompt row on the ordinary prefill forward and convolution."""
-    from mlx_vlm.models.qwen3_5.language import Qwen3_5GatedDeltaNet
-
-    supports = getattr(language_model, "_supports_batch_invariant_decode", None)
-    if not getattr(supports, "_yunshu_split_prefill", False):
-
-        def supported():
-            return not (split_enabled() and in_prefill_math()) and (
-                supports() if callable(supports) else True
-            )
-
-        supported._yunshu_split_prefill = True  # type: ignore[attr-defined]
-        language_model._supports_batch_invariant_decode = supported
-    install_fused_conv(Qwen3_5GatedDeltaNet)
-    install_norm_scale(Qwen3_5GatedDeltaNet)
-    original = Qwen3_5GatedDeltaNet._causal_conv1d_decode
-    if not getattr(original, "_yunshu_split_prefill", False):
-
-        def conv(layer, inputs):
-            if split_enabled() and in_prefill_math():
-                return layer.conv1d(inputs)
-            return original(layer, inputs)
-
-        conv._yunshu_split_prefill = True  # type: ignore[attr-defined]
-        Qwen3_5GatedDeltaNet._causal_conv1d_decode = conv
-
-
 # Match MLX RMSNorm's four consecutive values per SIMD lane, including the
 # BF16 materialization before the scalar multiply. Never fold the scale into
 # rsqrt: that would move a rounding boundary.

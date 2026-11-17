@@ -209,7 +209,10 @@ class DFlashBatch(DecodeSet):
         row.n += len(path)
 
     def abort_window(self, row) -> None:
-        self._held.pop(id(row), None)
+        """Undo the open tree window of the row: the verify forward's cache writes are rolled back."""
+        held = self._held.pop(id(row), None)
+        if held is not None:
+            tree_verify.tree_abort(row.cache, held[0])
 
     def finish_tail(self, row) -> None:
         """A finished row's drafter window, held for ``store_decode_window`` (None: no window)."""
@@ -590,9 +593,10 @@ class DFlashBatch(DecodeSet):
                         self.draft, hidden, mx.array([used], dtype=mx.int32)
                     )
         except BaseException:
-            for r, w, res in zip(rows, windows, results, strict=True):
+            for r, res in zip(rows, results, strict=True):
                 if id(r) not in committed_rows:
-                    tree_verify.tree_abort(w.cache, res)
+                    self.hold(r, res)
+                    self.abort_window(r)
             raise
         gone = [r for r in rows if r.finished]
         for r in gone:
