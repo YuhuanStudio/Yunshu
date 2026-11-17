@@ -15,6 +15,7 @@ once (it was written four times). One source, built in the variants the callers 
 from __future__ import annotations
 
 import hashlib
+import logging
 from typing import Any
 
 import mlx.core as mx
@@ -95,6 +96,7 @@ WIDE_G = "float gt = simd_shuffle(lane_g, ushort(t & 31)); if (t >= 32) gt = G[{
 WIDE_B = "float bt = simd_shuffle(lane_b, ushort(t & 31)); if (t >= 32) bt = BETA[{0}];"
 ROW_GATE = "(b_idx * P + row) * Hv + hv"
 
+logger = logging.getLogger(__name__)
 _KERNELS: dict[tuple[bool, bool], Any] = {}
 
 
@@ -124,6 +126,7 @@ def _kernel(pre: bool, tail: bool) -> Any:
         gates = ["G", "BETA"] if pre else ["pa", "pb"]
         base = "yunshu_tree_gate_replay" if pre else "yunshu_gdn_replay_path"
         base += "_tail" if tail else ""
+        logger.info("GDN replay kernel built (%s gates, %s)", "precomputed" if pre else "in-kernel", "with conv tail" if tail else "state only")
         kernel = _KERNELS[(pre, tail)] = mx.fast.metal_kernel(
             name=name_of(base, source) if pre else base,
             input_names=["state_in", "A_log", "dt_bias", "pk", "pv", *gates, "path", "count"]
