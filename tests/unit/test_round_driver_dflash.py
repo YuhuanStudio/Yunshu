@@ -730,6 +730,7 @@ def test_forced_packed_window_hidden_and_next_state_equal_t1_bits(target, width)
     from yunshu_engine.arch.qwen35 import tree_verify as tv
     from yunshu_engine.arch.qwen35.forward import logits
     from yunshu_engine.round_driver.driver import Request, RoundDriver
+    from mlx_vlm.models.qwen3_5 import language as q35
     from yunshu_engine.round_driver.verify import Window, forward
 
     driver = RoundDriver(target, plain_verify=True, stop_tokens=set(), chunk=16)
@@ -749,11 +750,14 @@ def test_forced_packed_window_hidden_and_next_state_equal_t1_bits(target, width)
             )
         ],
         [],
+        verifier=q35._EXACT_SPECULATIVE_VERIFIER,
     )[0]
     refs = []
     for token in tokens:
         ref = forward(
-            driver.lm, [Window(mx.array([[token]]), tv.TreeShape([-1]), serial)], []
+            driver.lm, [Window(mx.array([[token]]), tv.TreeShape([-1]), serial)],
+            [],
+            verifier=q35._EXACT_SPECULATIVE_VERIFIER,
         )[0]
         refs.append(ref.hidden)
         tv.tree_commit(driver.lm, serial, ref, [0])
@@ -764,7 +768,12 @@ def test_forced_packed_window_hidden_and_next_state_equal_t1_bits(target, width)
     ).item()
     tv.tree_commit(driver.lm, window, got, list(range(len(tokens))))
     nxt = [
-        forward(driver.lm, [Window(mx.array([[20]]), tv.TreeShape([-1]), c)], [])[0]
+        forward(
+            driver.lm,
+            [Window(mx.array([[20]]), tv.TreeShape([-1]), c)],
+            [],
+            verifier=q35._EXACT_SPECULATIVE_VERIFIER,
+        )[0]
         for c in [serial, window]
     ]
     assert mx.array_equal(nxt[0].hidden, nxt[1].hidden).item()

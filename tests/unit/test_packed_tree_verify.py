@@ -53,7 +53,7 @@ def test_rejects_invalid_pack_before_forward(bad):
     else:
         windows = [w, w]
     with pytest.raises(ValueError):
-        pv.forward(None, windows)
+        pv.forward(None, windows, verifier="v")
 
 
 @pytest.mark.parametrize("fail", [None, "attention", "submit"])

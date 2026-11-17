@@ -32,9 +32,10 @@ class Window:
     rope_delta: int = 0  # the row's mRoPE decode offset (media prompts); 0 for text
 
 
-def forward(lm, windows: list[Window], capture_ids=(), *, verifier=None):
+def forward(lm, windows: list[Window], capture_ids=(), *, verifier):
     """Verify all windows with one projection/MLP call per layer.
 
+    ``verifier`` is the caller's speculative verifier (required; the caller names its family).
     At most 32 nodes total; no padding, no cross-sequence attention. The solo
     case delegates to the existing lane, retaining its fusion and submissions.
     Any failure before returning rolls back every appended attention window.
@@ -63,9 +64,6 @@ def forward(lm, windows: list[Window], capture_ids=(), *, verifier=None):
         ]
     if not tv.lane_projections(lm):
         raise ValueError("packed verify requires row-invariant lane projections")
-    from mlx_vlm.models.qwen3_5 import language as q35
-
-    verifier = q35._EXACT_SPECULATIVE_VERIFIER if verifier is None else verifier
     model = lm.model
     h = model.embed_tokens(mx.concatenate([w.tokens for w in windows], axis=1))
     offsets, at = [], 0
@@ -152,9 +150,10 @@ def forward(lm, windows: list[Window], capture_ids=(), *, verifier=None):
         tv.vq.clear_group_sums()
 
 
-def native_chain_forward(lm, tokens, caches):
-    """Flash-Next chain primitive; native per-row cache transactions.
+def native_chain_forward(lm, tokens, caches, *, native):
+    """Chain primitive for a native per-row layer loop; native per-row cache transactions.
 
+    ``native`` is the caller's batch-invariant forward class (required; the caller names its family).
     Returns (hyper hidden, native transaction) per row. Callers must commit
     accepted prefix lengths or abort each transaction. Not yet serving: the
     driver's native MTP lifecycle must be qualified before admission changes.
@@ -162,12 +161,6 @@ def native_chain_forward(lm, tokens, caches):
     QSA and GDN state remain owned by each request. No 27B shape assumptions.
     """
     from mlx_vlm.speculative.cache_state import start_speculative_cache
-
-    from yunshu_engine.arch.qwen4.family import qwen4_first_module
-
-    Qwen4ExpBatchInvariantForward = qwen4_first_module(
-        "language"
-    ).Qwen4ExpBatchInvariantForward
 
     if not tokens or len(tokens) != len(caches):
         raise ValueError("native chain requires matching nonempty tokens and caches")
@@ -181,9 +174,9 @@ def native_chain_forward(lm, tokens, caches):
     if sum(t.shape[1] for t in tokens) > DRIVER_MAX_ROWS:
         raise ValueError("native chain exceeds the shared node budget")
 
-    native = Qwen4ExpBatchInvariantForward()
+    engine = native()
 
-    class Projected(Qwen4ExpBatchInvariantForward):
+    class Projected(native):
         # Native QSA may split a two-token chain at its sparse boundary. Each
         # projection consumes its own consecutive slice; no global patching.
         def __init__(self, projected, output):
@@ -196,7 +189,7 @@ def native_chain_forward(lm, tokens, caches):
             if key == self.output:
                 return x
             if key not in self.projected:
-                return native._linear(linear, x)
+                return engine._linear(linear, x)
             at = self.at.get(key, 0)
             self.at[key] = at + x.shape[1]
             return self.projected[key][:, at : at + x.shape[1]]
@@ -230,12 +223,12 @@ def native_chain_forward(lm, tokens, caches):
                 # canonical until its packed version has a separate bit gate.
                 hidden = hidden + mx.concatenate(
                     [
-                        native._ple(layer.ple, hidden[:, s:e], t, c[i], None)
+                        engine._ple(layer.ple, hidden[:, s:e], t, c[i], None)
                         for t, c, (s, e) in zip(tokens, caches, spans, strict=True)
                     ],
                     axis=1,
                 )
-            mixed, residual, injection = native._hyper_connection(
+            mixed, residual, injection = engine._hyper_connection(
                 layer.attn_hyper_connection, hidden
             )
             if layer.is_linear:
@@ -256,7 +249,7 @@ def native_chain_forward(lm, tokens, caches):
                     mixer.v_proj,
                 )
                 output = mixer.o_proj
-            projected = native._linears(linears, mixed)
+            projected = engine._linears(linears, mixed)
             parts = []
             for cache, pos, (s, e) in zip(caches, positions, spans, strict=True):
                 view = Projected(
@@ -274,15 +267,15 @@ def native_chain_forward(lm, tokens, caches):
                         "causal" if e - s > 1 else None,
                     )
                 parts.append(part)
-            branch = native._linear(output, mx.concatenate(parts, axis=1))
-            hidden = native._inject(branch, residual, injection)
-            mixed, residual, injection = native._hyper_connection(
+            branch = engine._linear(output, mx.concatenate(parts, axis=1))
+            hidden = engine._inject(branch, residual, injection)
+            mixed, residual, injection = engine._hyper_connection(
                 layer.mlp_hyper_connection, hidden
             )
             # This includes router, routed expert projections and shared expert;
             # the native verifier keeps its canonical per-token reductions.
-            hidden = native._inject(
-                native._feed_forward(layer.mlp, mixed), residual, injection
+            hidden = engine._inject(
+                engine._feed_forward(layer.mlp, mixed), residual, injection
             )
             mx.async_eval(hidden)
         return [

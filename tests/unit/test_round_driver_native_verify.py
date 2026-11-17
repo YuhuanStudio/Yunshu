@@ -8,6 +8,12 @@ import pytest
 from yunshu_engine.round_driver.verify import native_chain_forward
 
 
+def _native_class():
+    from yunshu_engine.arch.qwen4.family import qwen4_first_module
+
+    return qwen4_first_module("language").Qwen4ExpBatchInvariantForward
+
+
 @pytest.mark.parametrize("abort", [False, True])
 @pytest.mark.parametrize("rows", [1, 2, 4])
 @pytest.mark.parametrize("context", [4, 10, 11, 16])
@@ -58,7 +64,7 @@ def test_native_chain_hidden_commit_and_abort_match_solo(rows, context, abort):
             lm.speculative_verify_hidden(t, c)
             for t, c in zip(tokens, left, strict=True)
         ]
-        packed = native_chain_forward(lm, tokens, right)
+        packed = native_chain_forward(lm, tokens, right, native=_native_class())
         for b, ((ref, _, transaction), (got, packed_transaction)) in enumerate(
             zip(solo, packed, strict=True)
         ):
@@ -86,7 +92,9 @@ def test_native_chain_hidden_commit_and_abort_match_solo(rows, context, abort):
 def test_native_chain_rejects_alias_before_touching_state():
     cache = []
     with pytest.raises(ValueError, match="independent"):
-        native_chain_forward(None, [mx.array([[1]]), mx.array([[2]])], [cache, cache])
+        native_chain_forward(
+            None, [mx.array([[1]]), mx.array([[2]])], [cache, cache], native=_native_class()
+        )
 
 
 def test_native_probe_cpu_plan_and_small_array_schema():
