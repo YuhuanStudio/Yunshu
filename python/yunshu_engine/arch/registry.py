@@ -185,3 +185,18 @@ def load_hooks(config: dict | None) -> LoadHooks:
         if factory is not None:
             return factory()
     return LoadHooks()
+
+
+@functools.lru_cache(maxsize=1)
+def tokenizer_fence_classes() -> tuple[type, ...]:
+    """Tokenizer classes whose prefix-fence reuse is certified, from each arch package's optional
+    ``tokenizer_fence_classes()``; an arch whose import fails contributes nothing."""
+    out: list[type] = []
+    for e in ENTRIES:
+        try:
+            f = getattr(load(e.name), "tokenizer_fence_classes", None)
+            if f is not None:
+                out.extend(f())
+        except ImportError:
+            continue
+    return tuple(out)

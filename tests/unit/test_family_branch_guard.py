@@ -98,7 +98,6 @@ ALLOW: dict[str, tuple[int, str]] = {
         10,
         "per-family preprocessor registrations (names), same table as model_preprocessor",
     ),
-    "yunshu_engine/tokenizer_prefix.py": (3, "Qwen3.5 tokenizer class import"),
     "yunshu_engine/tool_call_grammar.py": (1, "tool grammar format name (glm47)"),
     "yunshu_engine/tool_call_streamer.py": (1, "tool format name (llama3_pythonic)"),
     "yunshu_engine/tool_family_grammar.py": (18, "per-family tool-call grammar table"),
