@@ -963,20 +963,6 @@
     },
     {
       "kind": "derived",
-      "path": "python/yunshu_engine/arch/qwen4/kernels/qwen4_qsa/source.py",
-      "repo": "https://github.com/Blaizzy/mlx-vlm",
-      "clone": "reference/mlx-vlm",
-      "commit": "v0.7.8",
-      "license": "MIT",
-      "local_changes": [
-        "Add per-row left padding to selected key positions and tail start; preserve reduction order."
-      ],
-      "upstream_paths": [
-        "mlx_vlm/models/qwen4_exp/qsa_kernel.py"
-      ]
-    },
-    {
-      "kind": "derived",
       "path": "python/yunshu_engine/arch/qwen35/dflash_ring.py",
       "repo": "https://github.com/ashhart/TensorFold",
       "clone": "/Volumes/P5Plus/yunshu-build/competitors/compsync/TensorFold-src-1.2.0/TensorFold-1.2.0",
