@@ -143,9 +143,22 @@ class FastShape:
         return self._slots
 
     def gdn_forward(self, layer, state, q, k, v, a, b):
-        from yunshu_engine.arch.qwen35.dflash_fast import gdn_forward
+        from yunshu_engine.arch.qwen35.kernels import gdn_replay
 
-        return gdn_forward(self, layer, state, q, k, v, a, b)
+        g, beta = gdn_replay.gate_values(a, b, layer.A_log, layer.dt_bias)
+        return gdn_replay.window(
+            layer,
+            state,
+            q,
+            k,
+            v,
+            a,
+            b,
+            self.parents_array(),
+            gates=(g, beta),
+            slots=self.state_slots(),
+            live=1 if self.is_chain else live_bound(self.width),
+        )
 
     def gdn_prework(self, mixed, conv_prev, layer):
         from yunshu_engine.arch.qwen35.dflash_fast import prework_gather

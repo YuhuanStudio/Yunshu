@@ -191,81 +191,7 @@ class TreeResult:
 
 # ── recurrence: a tree variant of the fused verify kernel ───────────────────
 
-_TREE_GDN = """
-    constexpr int NK = Dk / 32;
-    uint lane = thread_position_in_threadgroup.x;
-    uint n = thread_position_in_grid.z;
-    uint hv = n % Hv;
-    uint hk = hv / (Hv / Hk);
-    uint dv = thread_position_in_grid.y;
-    float st0[NK];
-    {
-        auto s = state_in + (n * Dv + dv) * Dk + lane * NK;
-        for (int i = 0; i < NK; ++i)
-            st0[i] = static_cast<float>(s[i]);
-    }
-    float neg_a = -metal::precise::exp(static_cast<float>(A_log[hv]));
-    InT dtb = dt_bias[hv];
-    float lane_g = 0.0f, lane_b = 0.0f;
-    if (int(lane) < T) {
-        int gi = lane * Hv + hv;
-        lane_g = gdn_decay(a[gi], dtb, neg_a);
-        lane_b = gdn_beta(b[gi]);
-    }
-    float states[T][NK];
-    for (int t = 0; t < T; ++t) {
-        int par = parents[t];
-        float st[NK];
-        for (int i = 0; i < NK; ++i)
-            st[i] = par < 0 ? st0[i] : states[par][i];
-        float gt = simd_shuffle(lane_g, ushort(t));
-        float bt = simd_shuffle(lane_b, ushort(t));
-        auto kp = k + (t * Hk + hk) * Dk + lane * NK;
-        auto qp = q + (t * Hk + hk) * Dk + lane * NK;
-        float kv = 0.0f;
-        for (int i = 0; i < NK; ++i) {
-            st[i] = st[i] * gt;
-            kv += st[i] * kp[i];
-        }
-        kv = simd_sum(kv);
-        float delta = (v[(t * Hv + hv) * Dv + dv] - kv) * bt;
-        float acc = 0.0f;
-        for (int i = 0; i < NK; ++i) {
-            st[i] = st[i] + kp[i] * delta;
-            acc += st[i] * qp[i];
-        }
-        acc = simd_sum(acc);
-        if (lane == 0)
-            y[(t * Hv + hv) * Dv + dv] = static_cast<InT>(acc);
-        for (int i = 0; i < NK; ++i)
-            states[t][i] = st[i];
-    }
-"""
-
 _KERNELS: dict = {}
-
-
-def _gdn_kernel():
-    kernel = _KERNELS.get("gdn")
-    if kernel is None:
-        kernel = _KERNELS["gdn"] = mx.fast.metal_kernel(
-            name="yunshu_gdn_tree",
-            input_names=[
-                "state_in",
-                "A_log",
-                "dt_bias",
-                "q",
-                "k",
-                "v",
-                "a",
-                "b",
-                "parents",
-            ],
-            output_names=["y"],
-            source=_TREE_GDN,
-            header=gv._HELPERS,
-        )
-    return kernel
 
 
 def _gdn_layer(
@@ -317,32 +243,7 @@ def _gdn_layer(
     if fast_forward is not None:
         y, rows = fast_forward(layer, state, q, k, v, a, b)
     else:
-        (y,) = _gdn_kernel()(
-            inputs=[
-                state,
-                layer.A_log,
-                layer.dt_bias,
-                q,
-                k,
-                v,
-                a,
-                b,
-                shape.parents_array(),
-            ],
-            template=[
-                ("InT", dtype),
-                ("Hk", hk),
-                ("Hv", hv),
-                ("Dk", dk),
-                ("Dv", dv),
-                ("T", w),
-            ],
-            grid=(32, dv, hv),
-            threadgroup=(32, 4, 1),
-            output_shapes=[(1, w, hv, dv)],
-            output_dtypes=[dtype],
-        )
-        rows = gdn_replay.GdnRows(k, v, a, b)
+        y, rows = gdn_replay.window(layer, state, q, k, v, a, b, shape.parents_array())
     z = z.reshape(1, w, hv, dv)
     from yunshu_engine.blocks import linear as lane_linear
 

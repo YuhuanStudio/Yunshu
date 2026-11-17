@@ -79,11 +79,9 @@ def test_a_conv_state_wider_than_the_grid_falls_back():
 
 @pytest.mark.parametrize("path", [[0, 2], [0, 1, 2, 3], [0, 4, 7, 11, 15]])
 def test_gate_rows_fused_commit_is_bit_identical(path):
-    from yunshu_engine.arch.qwen35 import dflash_fast
-
     layer = _layer()
     pk, pv, pa, pb = _rows()
-    g, beta = dflash_fast._gate_values(pa, pb, layer.A_log, layer.dt_bias)
+    g, beta = gdn_replay.gate_values(pa, pb, layer.A_log, layer.dt_bias)
     rows = gdn_replay.GdnRows(pk, pv, pa, pb, g, beta)
     channels = 2 * HK * DK + HV * DV
     state = mx.random.normal((1, HV, DV, DK)).astype(mx.float32)
@@ -107,11 +105,9 @@ def test_gate_rows_fused_commit_is_bit_identical(path):
 def test_precomputed_gates_replay_equals_in_kernel_gates(path):
     """One source, two gate suppliers: the replay with gates computed in the kernel equals the one reading the same
     gates from arrays (the floats the DFlash fast tree's forward made)."""
-    from yunshu_engine.arch.qwen35 import dflash_fast
-
     layer = _layer()
     pk, pv, pa, pb = _rows()
-    g, beta = dflash_fast._gate_values(pa, pb, layer.A_log, layer.dt_bias)
+    g, beta = gdn_replay.gate_values(pa, pb, layer.A_log, layer.dt_bias)
     state = mx.random.normal((1, HV, DV, DK)).astype(mx.float32)
     m = len(path)
     path_arr = mx.array(path + [0] * (W - m), dtype=mx.int32)
