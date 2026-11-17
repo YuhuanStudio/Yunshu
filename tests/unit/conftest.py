@@ -622,3 +622,20 @@ def _fullcmp_e2e_harness_stand_in(request):
             mp.setattr(mod, "HARNESS_TREE", tree)
     yield
     mp.undo()
+
+
+@pytest.fixture
+def family_providers():
+    """Register the family kernels the shared modules read through providers, the way the family's LoadHooks do at
+    load (the shared code fails loudly when none is registered). Registration only; nothing is patched."""
+    from yunshu_engine.arch.qwen4.family import qwen4_first_module
+    from yunshu_engine.arch.qwen35 import tree_verify
+    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
+    from yunshu_engine.blocks import linear as shared_linear
+    from yunshu_engine.kernels import int8_tile, lane_virtual, window_rows
+
+    shared_linear.register_quantized_linear(row_exact_qmv.quantized_linear)
+    window_rows.register_quantized_linear(row_exact_qmv.quantized_linear)
+    int8_tile.register_tree_verify(tree_verify)
+    lane_virtual.register_qwen4_first_module(qwen4_first_module)
+    yield

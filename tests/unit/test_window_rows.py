@@ -32,6 +32,7 @@ def test_quantized_projection_routes_to_registered_provider(monkeypatch):
 
     monkeypatch.setattr(window_rows, "_QUANTIZED_LINEAR", stub)
     lin = _qlinear()
+    window_rows.mark(lin)
     with window_rows.window():
         out = lin(_x(3))
     assert calls and out.shape == (1, 3, N)
@@ -40,6 +41,7 @@ def test_quantized_projection_routes_to_registered_provider(monkeypatch):
 def test_quantized_window_without_provider_raises(monkeypatch):
     monkeypatch.setattr(window_rows, "_QUANTIZED_LINEAR", None)
     lin = _qlinear()
+    window_rows.mark(lin)
     with pytest.raises(RuntimeError, match="no row-exact quantized projection registered"):
         with window_rows.window():
             lin(_x(3))

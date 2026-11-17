@@ -13,9 +13,9 @@ from yunshu_engine.blocks import linear as lane_linear  # noqa: E402
 from yunshu_engine.kernels import lane_virtual  # noqa: E402
 from yunshu_engine.kernels.tensorfold.lane_qmm import ready  # noqa: E402
 
-pytestmark = pytest.mark.skipif(
+pytestmark = [pytest.mark.usefixtures("family_providers")] + [pytest.mark.skipif(
     not ready(), reason="lane tensor-op arithmetic self-test failed on this GPU"
-)
+)]
 
 MIXERS = ("in_proj_", "out_proj", "q_proj", "k_proj", "v_proj", "o_proj")
 

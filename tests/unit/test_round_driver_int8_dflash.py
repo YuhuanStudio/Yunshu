@@ -12,6 +12,9 @@ from .test_round_driver_dflash import _draft, target  # noqa: F401  (fixtures)
 mx = pytest.importorskip("mlx.core")
 
 
+pytestmark = pytest.mark.usefixtures("family_providers")
+
+
 @pytest.fixture(autouse=True)
 def reference_kernels(monkeypatch):
     from yunshu_engine.arch.qwen35 import tree_verify as tv
