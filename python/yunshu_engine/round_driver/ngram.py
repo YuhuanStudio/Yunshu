@@ -19,12 +19,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from .allocate import WindowCost, window_depth
+
+LAST_HIDDEN = -1  # a ``taps`` entry: the target's last-layer output after its final norm (not a layer index)
 MAX_DRAFT = 5  # drafts per window (the text engine's k)
 MAX_COOL = 8
 WARM_STEPS = 3  # plain steps first: they measure what one token costs on this row
-SLOW_COOL = (
-    24  # steps a row decodes plain after its windows measured slower than plain steps
-)
+SLOW_COOL = 24  # steps a row decodes plain after no window depth paid, before one depth-1 probe
+RATE_PRIOR = 0.6  # per-depth hit rate before any window was observed
 EMA = 0.3
 MAX_MODEL_LEN = (
     1 << 24
@@ -48,22 +50,19 @@ def make_proposer(kind: str):
     )
 
 
-def _ema(old: float, new: float) -> float:
-    return new if not old else old + EMA * (new - old)
-
-
 class NgramDrafter:
     """One row's proposer plus its back-off. A window with no accepted draft costs a wider verify for
     one token, so a row that keeps missing proposes less often (resets on any hit). Windows also cost
-    more than a plain step (more expert weights, a T>1 attention over a long cache): the row measures
-    both and decodes plain for a while when tokens per second through windows fall below plain."""
+    more than a plain step (more expert weights, a T>1 attention over a long cache): the row measures what
+    a step costs at each window length and how often each depth lands, and drafts the depth that maximizes
+    expected tokens per millisecond (``allocate.window_depth``; none when no depth beats a plain step)."""
 
     name = "n-gram"  # log label of the row
     mode = "ngram"  # spec_mode of the row
     needs_hidden = False  # True: the driver hands this drafter the target's hidden state (``carry``)
     needs_target_cache = False
-    lone_only = True  # drafts only while its row decodes alone (False: per-row state, any batch)
-    taps: tuple[int, ...] = ()  # target layers whose hiddens the drafter reads (``absorb`` of kept positions)
+    lone_only = False  # True: drafts only while its row decodes alone (reads the whole batch's state)
+    taps: tuple[int, ...] = ()  # target layers whose hiddens the drafter reads (``absorb`` of kept positions); ``(LAST_HIDDEN,)``: the final normed hidden
     window = 128  # prompt positions of context a block drafter keeps (its ring size)
 
     def absorb(self, hidden: Any) -> None:
@@ -78,47 +77,41 @@ class NgramDrafter:
         self.cool = 0
         self.windows = self.drafted = self.landed = 0
         self.steps = 0
-        self.plain_s = 0.0  # EMA seconds of a plain step
-        self.win_s = 0.0  # EMA seconds of a window step
-        self.win_tok = 0.0  # EMA tokens a window step kept
+        self.cost = WindowCost()  # this row's measured ms of a step by window length
+        self.rates = [RATE_PRIOR] * 16  # chance a draft at depth j lands given every earlier one did
+        self.depth: int | None = None  # drafts of the last window (hysteresis anchor)
+        self.probe = False  # the last verdict was "no depth pays": one depth-1 window after the cool-down
 
     def propose(self, context: list[int], room: int) -> list[int]:
-        """Up to ``room`` draft tokens after ``context[-1]``; empty while cooling down."""
+        """Up to ``room`` draft tokens after ``context[-1]``, cut to the depth that pays; empty while cooling."""
         if room <= 0 or self.steps < WARM_STEPS:
             return []
         if self.cool > 0:
             self.cool -= 1
             return []
-        if self.slow():
-            self.cool = SLOW_COOL
-            # forget the windows' timings: after the cool-down one fresh window is measured again, so a
-            # single early miss cannot switch the row's drafting off for good
-            self.win_s = self.win_tok = 0.0
+        if self.probe:
+            self.probe = False
+            depth = 1
+        else:
+            depth = window_depth(self.rates, self.cost, room, self.depth)
+        self.depth = depth
+        if depth == 0:
+            # no window pays on this row now: plain steps for a while, then one depth-1 window re-measures
+            self.cool, self.probe = SLOW_COOL, True
             return []
-        return [int(t) for t in self._propose(context, room)[:room]]
+        return [int(t) for t in self._propose(context, depth)[:depth]]
 
     def _propose(self, context: list[int], room: int) -> list[int]:
         return list(self.proposer.propose(context))
 
-    def slow(self) -> bool:
-        """Windows measured slower per token than plain steps (both measured on this row)."""
-        if not (self.plain_s and self.win_s and self.win_tok):
-            return False
-        return self.win_tok / self.win_s < 1.0 / self.plain_s
-
-    def observe_step(
-        self, windowed: bool, tokens: int, seconds: float, timed: bool = True
-    ) -> None:
-        """One decode step took ``seconds`` and kept ``tokens``; ``timed`` False (several rows shared the
-        step): only the warm-up count advances, the timings stay those of the lone steps."""
+    def observe_step(self, length: int, seconds: float) -> None:
+        """One decode step of this row (a window of ``length`` positions) cost ``seconds``."""
         self.steps += 1
-        if not timed:
-            return
-        if windowed:
-            self.win_s = _ema(self.win_s, seconds)
-            self.win_tok = _ema(self.win_tok, float(tokens))
-        elif self.steps > 1:  # the first step after a prompt carries one-off costs
-            self.plain_s = _ema(self.plain_s, seconds)
+        if self.steps > 1:  # the first step after a prompt carries one-off costs
+            ms = seconds * 1e3
+            if length not in self.cost.points and self.cost.points:
+                ms = min(ms, 2.0 * self.cost(length))  # a new length's first sample carries kernel compiles
+            self.cost.observe(length, ms)
 
     def observe(self, drafted: int, landed: int) -> None:
         if not drafted:
@@ -126,6 +119,8 @@ class NgramDrafter:
         self.windows += 1
         self.drafted += drafted
         self.landed += landed
+        for j in range(min(drafted, landed + 1, len(self.rates))):
+            self.rates[j] += EMA * ((1.0 if j < landed else 0.0) - self.rates[j])
         if landed:
             self.misses = 0
             return

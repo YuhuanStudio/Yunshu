@@ -47,6 +47,16 @@ STAGES = {
         "cells": ("ab_speed_ttft_long", "ab_speed_decode_long", "ab_speed_followup_long"),
         "timing": True,
     },
+    "gspec_identity": {
+        "arms": ("base", "cand", "candoff"),
+        "cells": ("ab_gspec_identity", "ab_gspec_concurrent_identity"),
+        "capture": True,
+    },
+    "gspec_speed": {
+        "arms": ("base", "cand"),
+        "cells": ("ab_gspec_speed_decode",),
+        "timing": True,
+    },
     "smoke": {"arms": ("base", "cand"), "cells": ("ab_smoke",), "capture": True},
     "probe": {"arms": ("base", "cand"), "cells": ("ab_probe",), "capture": True},
     "memory": {"arms": ("base", "cand"), "cells": ("ab_memory",), "capture": True},
@@ -62,7 +72,7 @@ STAGES = {
         "diagnostic": True,
     },
 }
-ORDER = ("smoke probe identity apc quality kld kld_ref kld_ref_decode speed speed_long conc memory memory_long longqa round_profile").split()
+ORDER = ("smoke probe identity apc quality kld kld_ref kld_ref_decode speed speed_long conc memory memory_long longqa gspec_identity gspec_speed round_profile").split()
 STAGES = {k: STAGES[k] for k in ORDER}
 # yv suite names, restricted to what `ab` runs today. A name that is a yv stage `ab` does not port is refused (exit 2), never skipped.
 SUITES = {
@@ -85,7 +95,9 @@ SUITES = {
     "kld-decode": ("kld_ref_decode",),
     "long-speed": ("speed_long",),
     "round_profile": ("round_profile",),
+    "spec": ("gspec_identity", "gspec_speed"),
 }
+GSPEC_STAGES = ("gspec_identity", "gspec_speed")  # generic-layer speculation: the candidate's drafter hints apply
 STAGE_ALIASES = {"speed-long": "speed_long"}
 OLD_STAGES = (
     "preflight",
@@ -405,14 +417,97 @@ def compare_logprobs(
 
 
 # -- engagement --------------------------------------------------------------------------------------------------------------
+ENGAGED_MODES = (
+    "dflash",
+    "mtp",
+    "off",
+    "ngram",
+    "head",
+    "draftlm",
+    "assistant",
+)  # generic-layer row drafters too
+_ENGAGED_RE = re.compile(
+    r"VLM batch runner: [^\n]*?draft=(" + "|".join(ENGAGED_MODES) + r")\b"
+)
+
+
 def engaged_spec_mode(log: str) -> str | None:
-    """The speculative mode the engine's own log says is running (``dflash`` ``mtp`` ``off``), read from the last runner line."""
-    found = re.findall(r"VLM batch runner: [^\n]*?draft=(dflash|mtp|off)\b", log)
+    """The speculative mode the engine's own log says is running (``ENGAGED_MODES``), read from the last runner line."""
+    found = _ENGAGED_RE.findall(log)
     return found[-1] if found else None
 
 
+# -- speculation counters (gspec stages) -------------------------------------------------------------------------------------
+COPY_PREFIX = "copy_"  # prompts that repeat their own text: the n-gram window must draft and accept on them
+
+
+def prompt_names(params: dict) -> list[str]:
+    """The prompt names of a cell (``prompt`` for digest cells, ``prompts`` for decode cells)."""
+    return [p["name"] for p in (params.get("prompt") or params.get("prompts") or [])]
+
+
+def spec_gate(
+    counts: dict[str, dict | None], *, spec_on: bool, expect: list[str]
+) -> tuple[list[str], dict]:
+    """The speculation counters of one arm (``counts``: prompt -> summed ``spec_sum``, None when the response carried none).
+
+    spec on (``cand``): every copy prompt drafted and accepted; spec off (``candoff``): nothing drafted. Every expected prompt must
+    carry counters (fails closed). Returns (failures, numbers per prompt)."""
+    fail, nums = [], {}
+    for name in expect:
+        c = counts.get(name)
+        if c is None or c.get("missing") or not c.get("responses"):
+            fail.append(
+                f"{name}: no speculation counters in the response (x_yunshu.speculative), so speculation cannot be shown"
+            )
+            continue
+        d, a = c["drafted"], c["accepted"]
+        nums[name] = {
+            "drafted": d,
+            "accepted": a,
+            "accept_rate": round(a / d, 3) if d else None,
+        }
+        if not spec_on:
+            if d:
+                fail.append(f"{name}: spec-off arm drafted {d} tokens (must be 0)")
+        elif name.startswith(COPY_PREFIX) and (d == 0 or a == 0):
+            fail.append(
+                f"{name}: drafter engaged by label but never drafted/accepted (drafted {d}, accepted {a})"
+            )
+    if spec_on and not any(n.startswith(COPY_PREFIX) for n in expect):
+        fail.append("no copy_* prompt to show speculation on")
+    return fail, nums
+
+
+def spec_cell_gate(items: dict[str, dict | None], *, spec_on: bool) -> tuple[list[str], dict]:
+    """The speculation counters of one identity cell over all its items (``items``: item -> its response's counters, None when
+    absent). A candidate that engaged a drafter must have drafted and accepted somewhere in the cell, else base == cand compared plain
+    rows with plain rows; the spec-off arm must have drafted nothing. A response without counters fails closed."""
+    missing = [n for n, c in items.items() if c is None or c.get("missing") or not c.get("responses")]
+    if missing or not items:
+        return [f"no speculation counters in the response (x_yunshu.speculative) of {missing[:4] or 'any item'}, so speculation cannot be shown"], {}
+    drafted = sum(int(c.get("drafted") or 0) for c in items.values())
+    accepted = sum(int(c.get("accepted") or 0) for c in items.values())
+    nums = {"drafted": drafted, "accepted": accepted, "accept_rate": round(accepted / drafted, 3) if drafted else None}
+    if not spec_on:
+        return ([f"spec-off arm drafted {drafted} tokens (must be 0)"] if drafted else []), nums
+    if not drafted or not accepted:
+        return [f"the drafter was engaged but never drafted/accepted in this cell (drafted {drafted}, accepted {accepted}): spec on == spec off compared plain rows"], nums
+    return [], nums
+
+
+def spec_en(spec: dict) -> str:
+    """``{arm: {cell: {prompt: numbers}}}`` as one verdict line."""
+    return "; ".join(
+        f"{arm} {cell}/{p} drafted {c['drafted']} accepted {c['accepted']} (rate {c['accept_rate']})"
+        for arm, cells in spec.items()
+        for cell, prompts in cells.items()
+        for p, c in prompts.items()
+    )
+
+
 # -- verdict -----------------------------------------------------------------------------------------------------------------
-EXIT = {"PASS": 0, "FAIL": 1, "INFRA_ERROR": 2, "INCOMPLETE": 2, "INCONCLUSIVE": 3}
+EXIT ={"PASS": 0, "FAIL": 1, "INFRA_ERROR": 2, "INCOMPLETE": 2, "INCONCLUSIVE": 3}
 
 
 def overall(stages: list[dict], planned: list[str], infra: str = "") -> tuple[str, int]:
@@ -435,8 +530,13 @@ def overall(stages: list[dict], planned: list[str], infra: str = "") -> tuple[st
 
 
 def numbers_en(s: dict) -> str:
+    text, spec = _numbers_text(s), (s.get("numbers") or {}).get("spec")
+    return "; ".join(x for x in (text, spec_en(spec) if spec else "") if x)
+
+
+def _numbers_text(s: dict) -> str:
     n = s.get("numbers") or {}
-    if s["name"] in ("speed", "speed_long") and n.get("cells"):
+    if s["name"] in ("speed", "speed_long", "gspec_speed") and n.get("cells"):
         parts = [
             f"{c['metric']} {c['base_median']}->{c['cand_median']} ({c['delta_pct']:+.1f}%, noise +-{c['noise_pct']:.1f}%, rounds {c['round_deltas_pct']})"
             for c in n["cells"]
@@ -448,7 +548,7 @@ def numbers_en(s: dict) -> str:
                 f"{cf['extra_rounds']} confirmation rounds (median of paired deltas, MAD noise); confirmed: {cf['confirmed_verdict']}"
             )
         return "; ".join(parts)
-    if s["name"] == "identity":
+    if s["name"] in ("identity", "gspec_identity"):
         return "; ".join(
             f"{k} {n[k]['compared']} items, {len(n[k]['mismatches'])} mismatches"
             for k in ("base_vs_cand", "spec_on_vs_off")

@@ -8,6 +8,10 @@
 #   dir     = checkpoint directory name under the models directory (sessions load it; absent: not loadable yet)
 #   known_gaps = [...]: engine gaps a cell reports as INCONCLUSIVE (never green) instead of FAIL
 #   nightly = true: the model is part of the nightly tier (yunshu-verify nightly)
+#   drafter = a speculative drafter the model is declared to run; `ab` identity FAILS if the candidate engages 'off'
+#   cand_env = ["K=V", ...]: the env the candidate arm runs with in the spec stages (`ab --suite spec`; an explicit --cand-env wins)
+#   blocked_env = ["K=reason", ...]: a setting the spec stages refuse for this model (on), with the reason
+#   spec_gap = "ROW: reason": a known engine gap the spec stages name instead of failing while the candidate engaged no drafter (INCONCLUSIVE, never green)
 #   nightly_days = ["mon", ...]: the weekdays it runs in `nightly --day auto` (a nightly model without it runs every night)
 #   traits  = what the model is declared to serve; a cell that `requires` a trait the model lacks is N/A, with the trait named
 
@@ -99,6 +103,18 @@ traits = ["chat", "text_engine"]
 note = "text-only mlx-lm fast path"
 
 [[model]]
+id = "qwen2.5-7b-instruct-4bit"
+name = "Qwen2.5-7B-Instruct-4bit"
+engine = "LLM"
+family = "qwen2"
+devices = ["m5"]
+dir = "Qwen2.5-7B-Instruct-4bit"
+traits = ["chat", "text_engine"]
+cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
+spec_gap = "GS-DENSE: the dense layer has no row drafters yet (caps.ngram False), so no drafter engages"
+note = "text-only mlx-lm model; the spec stages need it on the generic round driver"
+
+[[model]]
 id = "gemma-4-e4b-it-bf16"
 nightly = true
 nightly_days = ["sun"]
@@ -119,6 +135,7 @@ family = "gemma4"
 devices = ["m3", "m5"]
 dir = "gemma-4-e2b-it-4bit"
 traits = ["chat", "vision"]
+cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
 note = "audio, image, video in; 3.3 GB; generic layer"
 
 [[model]]
@@ -131,6 +148,7 @@ family = "qwen3_omni_moe"
 devices = ["m5"]
 dir = "Qwen3-Omni-30B-A3B-Instruct-4bit"
 traits = ["chat", "audio_in", "omni_speech"]  # audio_in: spoken audio as input_audio / audio_url in chat and Responses; omni_speech: Talker speech out (/v1/omni/speech/stream)
+cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
 note = "audio, image, video in; text and speech out (Thinker + Talker)"
 
 [[model]]
@@ -139,6 +157,9 @@ name = "Nemotron-3-Nano-Omni-30B-A3B-4bit"
 engine = "VLM"
 family = "nemotron_h_nano_omni"
 devices = ["m5"]
+dir = "Nemotron-3-Nano-Omni-30B-A3B-Reasoning-4bit"
+traits = ["chat"]
+cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
 
 [[model]]
 id = "d1-3b"
@@ -188,6 +209,8 @@ dir = "DeepSeek-V4-Flash-0731-oQ2e-mtp"
 mem_gb = 115  # ~100 GiB checkpoint: big-model job reservation (--mem-gb 115)
 traits = ["chat", "parallel_tools"]
 nightly = true
+cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
+blocked_env = ["YUNSHU_GENERIC_HEAD=memory: ESTREAM F3"]  # the DSpark head arm swaps on 128 GB
 note = "generic layer; declared alias, prefill-only caches, measured admission on 128 GB"
 
 [[model]]
@@ -201,6 +224,7 @@ dir = "GLM-5.3-Flash-oQ2e-mtp"
 mem_gb = 115  # ~100 GiB checkpoint: big-model job reservation (--mem-gb 115)
 traits = ["chat", "vision", "parallel_tools"]
 nightly = true
+cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
 note = "generic layer via the glm5_next arch alias"
 
 [[model]]
