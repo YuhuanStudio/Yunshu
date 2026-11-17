@@ -63,6 +63,30 @@ MTP_TENSOR_PREFIXES = ("mtp.", "language_model.mtp.", "model.mtp.")
 MTP_MODEL_TYPES = ("qwen3_5", "qwen3_6", "qwen3_5_moe")
 
 
+def standalone_mtp_map(model_path: str) -> dict[str, str]:
+    """Tensor name -> file of the head a checkpoint ships beside its index (``mtp-weights*.safetensors``).
+
+    Qwen3.5-9B-MLX-4bit and the 0.8B checkpoint keep the head in its own file and leave it out of
+    ``model.safetensors.index.json``. The names come from the safetensors headers (no tensor is read); a file
+    that is not a safetensors file, or lists no MTP-prefixed tensor, contributes nothing."""
+    import struct
+
+    out: dict[str, str] = {}
+    for file in sorted(Path(model_path).glob("mtp-weights*.safetensors")):
+        try:
+            with file.open("rb") as f:
+                (size,) = struct.unpack("<Q", f.read(8))
+                header = json.loads(f.read(size))
+        except (OSError, ValueError, struct.error):
+            continue
+        if not isinstance(header, dict):
+            continue
+        for key in header:
+            if key.startswith(MTP_TENSOR_PREFIXES):
+                out[key] = file.name
+    return out
+
+
 def mtp_head_layers(model_path: str) -> int:
     """The checkpoint's MTP head layer count (``mtp_num_hidden_layers``), 0 when it has none or
     the config is unreadable."""
@@ -112,6 +136,8 @@ def mtp_head_problem(model_path: str) -> str | None:
             shard for key, shard in wm.items() if key.startswith(MTP_TENSOR_PREFIXES)
         }
         if not shards:
+            if standalone_mtp_map(model_path):
+                return None  # the head ships as mtp-weights*.safetensors beside the index
             return f"no indexed tensor with an MTP prefix ({looked})"
         if not all(
             isinstance(shard, str) and (Path(model_path) / shard).is_file()
@@ -169,6 +195,10 @@ def _load_mtp_head_tensors(model_path: str, keep_prefix: bool = False) -> dict:
     for key, shard in weight_map.items():
         if key.startswith("language_model.mtp.") or key.startswith("mtp."):
             by_shard.setdefault(shard, []).append(key)
+    if not by_shard:  # a head shipped as mtp-weights*.safetensors beside the index
+        for key, shard in standalone_mtp_map(model_path).items():
+            if key.startswith("language_model.mtp.") or key.startswith("mtp."):
+                by_shard.setdefault(shard, []).append(key)
     sel = {}
     for shard, keys in by_shard.items():
         path = Path(model_path) / shard
