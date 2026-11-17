@@ -820,3 +820,31 @@ def test_the_load_time_plan_runs_for_a_streaming_sized_model(tmp_path, monkeypat
     )
     share = vlm_engine.VLMEngine._resolve_estream_resident(fake, tmp_path)
     assert 0.1 <= share <= 0.95  # the weights do not fit the tiny working set: it streams, with the outside term in the plan
+
+
+@pytest.mark.parametrize("slots", [4, 6])
+def test_direct_load_into_the_arena_equals_resident(tmp_path, monkeypatch, slots):
+    """YUNSHU_ESTREAM_DIRECT_LOAD: a missed expert is read straight into its arena slot (no host buffer, no scatter) and the
+    output is the resident one bit for bit, across evictions."""
+    monkeypatch.setenv("YUNSHU_ESTREAM_DIRECT_LOAD", "1")
+    resident = _build(tmp_path)
+    streamed = _build_streamed(tmp_path)
+    arenas = es.attach(Model(streamed), tmp_path, slots)
+    assert arenas[0]._addr, "the arena is not addressable in place"
+    for step in range(6):
+        x = mx.random.normal((1, 1, D)).astype(mx.bfloat16)  # one token: its experts fit the arena, so the slots are written in place
+        inds = _routes(1, step)[None]
+        want = resident(x, inds)
+        got = es.StreamedSwitch(streamed, arenas[0])(x, inds)
+        mx.eval(want, got)
+        assert mx.array_equal(want, got), f"step {step}"
+    assert arenas[0].misses > 0 and arenas[0].bytes_read > 0 and arenas[0].evictions > 0
+
+
+def test_direct_load_is_off_by_default_and_the_host_buffer_path_stays_exact(tmp_path):
+    from yunshu_engine import settings
+
+    assert settings.get("YUNSHU_ESTREAM_DIRECT_LOAD") is False
+    _build(tmp_path)
+    arenas = es.attach(Model(_build_streamed(tmp_path)), tmp_path, 4)
+    assert arenas[0]._addr == {}

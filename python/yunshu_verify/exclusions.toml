@@ -4671,6 +4671,14 @@ expires = 2027-01-31
 tests = ["tests/unit/test_expert_stream.py::test_estream_setting_is_automatic_by_default_and_changes_nothing_when_off"]
 
 [[exclude]]
+id = "setting:YUNSHU_ESTREAM_DIRECT_LOAD=*"
+kind = "unit-tested"
+reason = "direct load of a missed expert into the arena slot only exists on streamed models; the unit test runs it against resident across evictions (bit-identical) and the GLM / Flash-Next streamed decode comparison is the open measurement"
+owner = "line-estream-1114"
+expires = 2027-01-31
+tests = ["tests/unit/test_expert_stream.py::test_direct_load_into_the_arena_equals_resident"]
+
+[[exclude]]
 id = "setting:YUNSHU_ESTREAM_LAYER_MAJOR=*"
 kind = "unit-tested"
 reason = "layer-major prefill is bit-identical to span-by-span and only exists on streamed models; the unit tests run both orders and the GLM / Flash-Next streamed A/Bs (yunshu-verify ab --base-env YUNSHU_ESTREAM_LAYER_MAJOR=0) compare them on real models"

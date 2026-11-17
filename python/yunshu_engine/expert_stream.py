@@ -31,6 +31,8 @@ import greenlet
 import mlx.core as mx
 import numpy as np
 
+from . import settings
+
 logger = logging.getLogger(__name__)
 
 _PROJS = ("gate_proj", "up_proj", "down_proj")
@@ -197,6 +199,39 @@ class ExpertFiles:
             fut.result()  # a failed or short read raises here (never silently wrong)
         return out
 
+    def read_into(self, layer: int, experts: list[int], dests: dict[tuple[str, str], list[int]]) -> int:
+        """Read ``experts`` of one layer straight into memory at ``dests[(proj, kind)][i]`` (the address where expert ``i``'s
+        tensor goes): no host buffer, no ``mx.array`` copy. The addresses are slots of an evaluated MLX array (unified
+        memory); the caller guarantees nothing computes on those slots meanwhile. Returns the bytes read."""
+        import ctypes
+
+        total = 0
+        futs = []
+        if layer in self.packed:  # one record read per expert, then each tensor copied to its destination
+            path, rec, offs = self.packed[layer]
+            fd = self._fd(path)
+
+            def one(i: int, e: int) -> None:
+                buf = np.empty(rec, dtype=np.uint8)
+                for off, view in _pieces(e * rec, memoryview(buf), self.split):
+                    _read_chunk([(fd, off, view)], self.align)
+                for key, sl in self.layers[layer].items():
+                    ctypes.memmove(dests[key][i], buf.ctypes.data + offs[key], sl.nbytes)
+
+            futs = [self._pool.submit(one, i, e) for i, e in enumerate(experts)]
+            total = len(experts) * rec
+        else:
+            for key, sl in self.layers[layer].items():
+                fd = self._fd(sl.path)
+                for i, e in enumerate(experts):
+                    view = memoryview((ctypes.c_char * sl.nbytes).from_address(dests[key][i]))
+                    for off, piece in _pieces(sl.offset + e * sl.nbytes, view, self.split):
+                        futs.append(self._pool.submit(_read_chunk, [(fd, off, piece)], self.align))
+                total += len(experts) * sl.nbytes
+        for fut in futs:
+            fut.result()  # a failed or short read raises here
+        return total
+
     def close(self) -> None:
         self._pool.shutdown(wait=True)
         for fd in self._fds.values():
@@ -341,6 +376,18 @@ def pack(model_dir: str | Path, workers: int = 8) -> dict:
     return {"layers": len(layers)}
 
 
+def _arena_addresses(arrays: dict) -> dict[tuple[str, str], int]:
+    """Storage address of each evaluated arena array through the buffer protocol (MLX arrays live in unified memory), or {}
+    when one of them is not addressable in place (a copy would be written, not the arena): direct loads then stay off."""
+    out = {}
+    for key, arr in arrays.items():
+        view = np.asarray(memoryview(arr))
+        if view.base is None or not view.flags.writeable or view.shape != tuple(arr.shape):
+            return {}
+        out[key] = int(view.__array_interface__["data"][0])
+    return out
+
+
 class LayerArena:
     """``slots`` expert slots of one layer plus the expert -> slot table and an LRU order."""
 
@@ -363,6 +410,10 @@ class LayerArena:
             setattr(mod, kind, arr)
             self.arrays[(proj, kind)] = arr
         mx.eval(list(self.arrays.values()))
+        self._addr: dict[tuple[str, str], int] = {}  # storage address of each arena tensor (direct loads), {} when off
+        self._slot_bytes = {key: int(np.prod(arr.shape[1:])) * arr.dtype.size for key, arr in self.arrays.items()}
+        if settings.get("YUNSHU_ESTREAM_DIRECT_LOAD"):
+            self._addr = _arena_addresses(self.arrays)
         self.hits = self.misses = self.evictions = 0
         self.bytes_read = 0
         self.recorder: Any = None  # optional callable(layer, host picks [rows, k]): routing traces for offline replay
@@ -396,12 +447,19 @@ class LayerArena:
                 victims.append(victim)
                 targets.append(self.slot_of[victim])
         t0 = time.perf_counter()
-        data = self.files.read(self.layer, missing)  # a failed read raises here, before anything is mutated
+        if self._addr:  # straight into the arena slots: nothing to write afterwards
+            dests = {k: [self._addr[k] + s * self._slot_bytes[k] for s in targets] for k in self.arrays}
+            nread = self.files.read_into(self.layer, missing, dests)
+            data = {}
+        else:
+            data = self.files.read(self.layer, missing)  # a failed read raises here, before anything is mutated
+            nread = 0
         t1 = time.perf_counter()
         self.t["read"] += t1 - t0
         self.t["miss_calls"] += 1
         try:
-            self._write(targets, data)
+            if data:
+                self._write(targets, data)
             self.t["write"] += time.perf_counter() - t1
         except BaseException:
             # A failed write may have half-filled the evicted slots: their experts are unmapped, nothing is published.
@@ -416,7 +474,7 @@ class LayerArena:
             self.slot_of[e] = s
         self.map[mx.array(np.asarray(missing, dtype=np.int32))] = mx.array(np.asarray(targets, dtype=np.int32))
         self.warm = len(self.slot_of) == self.num_experts
-        self.bytes_read += sum(b.nbytes for b in data.values())
+        self.bytes_read += nread or sum(b.nbytes for b in data.values())
         return {e: self.slot_of[e] for e in wanted}
 
     def chunks(self, picks: mx.array):
