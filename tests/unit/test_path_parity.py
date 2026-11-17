@@ -33,6 +33,9 @@ OWNERS = {
     "memidle",
     "unassigned",
     "modv2",
+    "modal",
+    "refactor",
+    "fnfuse",
 }
 # Module-name shapes that carry an optimization (a new one needs a decision).
 OPT_PATTERNS = re.compile(
@@ -235,6 +238,29 @@ def test_gap_budget_only_shrinks():
     assert gaps == MATRIX["gap_budget"], (
         f"{gaps} gap cells but gap_budget is {MATRIX['gap_budget']}: when a gap is closed lower "
         "gap_budget; a new gap needs a reviewer's decision, not a silent bump"
+    )
+
+
+def _section_gaps(section: dict) -> int:
+    return sum(
+        1
+        for name, cells in section.items()
+        if name != "_doc"
+        for cell_id, cell in cells.items()
+        if cell_id != "_doc" and cell["s"] in ("missing", "partial")
+    )
+
+
+def test_all_gap_cells_only_shrink():
+    """Every gap cell (features x paths, architecture columns, modality columns) may not grow."""
+    gaps = (
+        sum(1 for _, _, c in _cells() if c["s"] in ("missing", "partial"))
+        + _section_gaps(MATRIX["architecture_columns"])
+        + _section_gaps(MATRIX["modality_columns"])
+    )
+    assert gaps == MATRIX["gap_budget_all"], (
+        f"{gaps} gap cells but gap_budget_all is {MATRIX['gap_budget_all']}: when a gap is closed lower "
+        "gap_budget_all; a new gap needs a reviewer's decision, not a silent bump"
     )
 
 
