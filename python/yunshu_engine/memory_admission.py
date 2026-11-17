@@ -500,16 +500,21 @@ class MemoryGate:
         return held * (prompt_tokens * self.ckpt_per_token + self.ckpt_fixed)
 
     def retained_bytes(self, prompt_tokens: int) -> int:
-        """Bytes the prefill-only slots hold at the end of this prompt when the family keeps them: the same test
+        """Bytes the prefill-only slots hold at the peak of this prompt's prefill. Kept: the same test
         ``generic.fit_prefill_only`` makes (the grown slots plus one span of the copy a growth step makes fit
-        ``prefill_room``). 0 when they would be dropped (the model then re-expands from the compact cache) or when the family
-        has none."""
+        ``prefill_room``) holds them to the end of the prompt. Dropped: they are released after the first prefill step
+        (``prefill_span`` tokens; 16384 when experts stream, else one 2048 chunk), so the peak holds that step's expansion.
+        Measured on GLM-5.3 (80% resident, slots dropped): the 10240- and 42879-token prompts peaked 4.9 and 7.5 GiB over
+        the estimate that charged one layer; the first step's expansion less that layer is 5.7 and 8.4. 0 for a family
+        without such slots."""
         if self.retained_per_token <= 0 or prompt_tokens <= 0:
             return 0
         full = prompt_tokens * self.retained_per_token
         room = self.prefill_room(prompt_tokens)
         need = full + self.prefill_span * self.retained_per_token
-        return full if room is None or need <= room else 0
+        if room is None or need <= room:
+            return full
+        return min(prompt_tokens, self.prefill_span) * self.retained_per_token
 
     def flush_bytes(self, prompt_tokens: int) -> int:
         """Peak the prefix cache's checkpoint flush adds at the end of this prompt's prefill."""

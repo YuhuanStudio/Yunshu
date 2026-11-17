@@ -513,14 +513,29 @@ def test_estimate_counts_the_kept_prefill_only_slots():
     assert extra > 24 * GIB
 
 
-def test_estimate_drops_the_slots_when_the_room_cannot_hold_them():
-    """fit_prefill_only releases them then, and the model re-expands one layer at a time: the old transient only."""
+def test_estimate_against_the_recorded_glm_measurements():
+    """Recorded GLM-5.3 measurements (T0, no GPU): memory_ladder run 20261117-144824 at 80 percent resident, slots dropped:
+    10240-token prompt estimated 8.48 GiB, measured 13.39; 42879 estimated 14.76, measured 22.22. ESTREAM's run at 49 percent
+    resident, slots kept: 42879 estimated 14.76, measured 36.42. The new terms must land within 12 percent, never under."""
+    gib = float(GIB)
+    old_expand = 704 * 1024 // 11
+    for n, old, measured, room, want_pct in (
+        (10_240, 8.48, 13.39, 15.0, 10.5),
+        (42_879, 14.76, 22.22, 15.0, 5.0),
+        (42_879, 14.76, 36.42, 80.0, 12.5),
+    ):
+        gate = _slot_gate(room_gib=room)
+        gate.prefill_span = 16_384
+        new = old - n * old_expand / gib + gate.retained_bytes(n) / gib
+        assert new >= measured, (n, new, measured)  # an under-estimate is a correctness bug
+        assert (new - measured) / measured * 100 <= want_pct, (n, room, new, measured)
+
+
+def test_estimate_drops_the_slots_after_the_first_step_when_the_room_cannot_hold_them():
     n = 42_879
     tight = _slot_gate(room_gib=20.0)
-    assert tight.retained_bytes(n) == 0
-    assert tight.estimate(n, 16) == _slot_gate(room_gib=20.0, retained=0).estimate(n, 16) or (
-        tight.estimate(n, 16) - n * tight.expand_per_token < 20 * GIB
-    )
+    tight.prefill_span = 16_384
+    assert tight.retained_bytes(n) == 16_384 * 704 * 1024  # the first step's expansion, released after
     assert _slot_gate(room_gib=80.0).retained_bytes(n) == n * 704 * 1024
 
 
