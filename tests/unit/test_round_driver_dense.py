@@ -323,3 +323,22 @@ def test_a_dense_window_leaves_the_slot_length_of_the_kept_tokens():
             assert d.batch._len[id(r)] <= r.n + dense.MAX_WINDOW
         if not d.busy():
             break
+
+
+@pytest.mark.skipif(not mx.metal.is_available(), reason="the row-exact quantized kernel and the ragged attention are Metal")
+def test_quantized_dense_windows_equal_one_token_decode_bit_for_bit():
+    """The identity gate on the real kernels (tiny quantized llama on the GPU): spec on == spec off, tokens and logprobs
+    equal bit for bit, with the drafter engaged."""
+    import mlx.nn as nn
+
+    mx.set_default_device(mx.gpu)  # the autouse fixture restores the device
+    model = tiny_dense(1)
+    nn.quantize(model, group_size=32, bits=4)
+    mx.eval(model.parameters())
+    assert DenseLayer.supports(textlm.TextLM(model)), dense.why_not(textlm.TextLM(model))
+    for seed_ids in (prompt(12), prompt(20, 3)):
+        on, h = _dense_run(model, seed_ids, 60, ngram=True, logprobs=True, top_logprobs=2)
+        off, _ = _dense_run(model, seed_ids, 60, ngram=False, logprobs=True, top_logprobs=2)
+        assert h.stats.spec_drafted > 0 and h.stats.spec_accepted > 0
+        assert [e.token for e in on] == [e.token for e in off]
+        assert [e.logprob for e in on] == [e.logprob for e in off], "a window changed a reported logprob"
