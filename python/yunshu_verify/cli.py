@@ -578,13 +578,17 @@ def cmd_ab(a) -> int:
 
     a.suite = a.suite or ("quick" if a.quick else None)
     if not a.suite:
-        print("yunshu-verify ab: --suite or --quick is required")
+        print("yunshu-verify ab: --suite or --quick is required", file=sys.stderr)
         return 2
     if a.detach:
-        try:
+        try:  # a submission that cannot run is refused here, on stderr, before any run directory or process exists (not in a log nobody reads)
+            ab.parse_suite(a.suite)
+            session.catalog_entry(a.model)
+            for kv in (a.env, a.cand_env, a.base_env):
+                abrun.parse_kv(kv)
             base, cand = abrun.resolve_arm("base", a.base), abrun.resolve_arm("cand", a.cand)
-        except abrun.InfraError as e:
-            print(f"yunshu-verify ab: {e}")
+        except (ValueError, KeyError, abrun.InfraError) as e:
+            print(f"yunshu-verify ab: {e}", file=sys.stderr)
             return 2
         rd = abrun.store_dir_for(a.label, cand, a.results)
         rd.mkdir(parents=True, exist_ok=True)
