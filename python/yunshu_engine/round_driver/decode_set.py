@@ -46,6 +46,11 @@ class DecodeSet:
         """Give ``row`` its own cache back before it leaves. Rows that keep their own caches have nothing
         to give back; a set that holds rows in shared buffers overrides this."""
 
+    def abort(self) -> None:
+        """A failed forward: undo every open window (``abort_window`` per row)."""
+        for row in self.rows:
+            self.abort_window(row)
+
     def end_window(self) -> None:
         """The round's windows are all committed: drop what the layer held for them (default: nothing)."""
 

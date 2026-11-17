@@ -144,6 +144,12 @@ class LoadHooks:
         """An own-forward family's served-kernel setup: ``(kernels, block)`` (the shared Qwen3.5 installs skip it)."""
         return None, block
 
+    def install_split_prefill(self, lm) -> str | None:
+        """The family's side of split-invariant prefill (a prompt row never runs on the decode forward, so a
+        cache-on prompt tail equals a cold prefill): install it on ``lm`` and return its label for the kernel
+        report, or None when the family has no such path (the shared prefill kernels then stay unsplit)."""
+        return None
+
     def prepare_weights(self, model, weights: dict, prepare) -> dict:
         """The sanitize / remap step (``prepare(weights)`` is the generic one)."""
         return prepare(weights)

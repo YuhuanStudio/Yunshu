@@ -112,7 +112,9 @@ def test_singleton_prompt_keeps_prefill_forward_and_convolution(monkeypatch):
         Qwen3_5GatedDeltaNet, "_causal_conv1d_decode", lambda *args: "decode-conv"
     )
     lm = SimpleNamespace(_supports_batch_invariant_decode=lambda: True)
-    gdn_prefill.install_split_forward(lm)
+    from yunshu_engine.arch.qwen35.hooks import Qwen35Hooks
+
+    assert Qwen35Hooks().install_split_prefill(lm) == "split64-v1"
     layer = SimpleNamespace(conv1d=lambda x: "prefill-conv")
     assert lm._supports_batch_invariant_decode()
     assert Qwen3_5GatedDeltaNet._causal_conv1d_decode(layer, None) == "decode-conv"
