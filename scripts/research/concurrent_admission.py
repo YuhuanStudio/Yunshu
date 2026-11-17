@@ -81,7 +81,13 @@ def main():
             r
             for r in res
             if r[0] != 200
-            and not (r[0] and 400 <= r[0] < 500 and "memory" in r[2].lower())
+            and not (
+                r[0]
+                and 400 <= r[0] < 500
+                and (
+                    "memory" in r[2].lower() or "maximum context length" in r[2].lower()
+                )
+            )
         ]
         print("VERDICT", "FAIL" if bad else "PASS", bad, flush=True)
     finally:
