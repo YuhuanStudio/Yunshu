@@ -2171,6 +2171,17 @@ class RoundDriver:
         self.steps += 1
         return events
 
+    def _forward(self, rows: list[_Row], lens: list[int], tokens: mx.array) -> mx.array:
+        """The window forward of every layer: each row's window is opened (``begin_window``) first, and a failed
+        forward aborts them all (``abort``), so a cache never keeps a half-written window."""
+        for row, n in zip(rows, lens, strict=True):
+            self.batch.begin_window(row, int(n))
+        try:
+            return self.batch.forward(lens, tokens)
+        except BaseException:
+            self.batch.abort()
+            raise
+
     def _queue_ahead(self, rows: list[_Row], draws: list) -> None:
         """Queue step N+1 of plain rows on the device before step N's tokens are read: commit step N's
         forward whole (a plain window is one token), run the next forward on the lazy tokens and
@@ -2186,7 +2197,7 @@ class RoundDriver:
             *[d[1] for d in draws]
         )  # step N runs while step N+1's graph is built
         tokens = mx.concatenate([d[1].reshape(-1) for d in draws]).astype(mx.int32)
-        hidden = self.batch.forward([1] * len(rows), tokens)
+        hidden = self._forward(rows, [1] * len(rows), tokens)
         self._open = True
         items = [_Item("d", r, None, 0, 0, i, 1) for i, r in enumerate(rows)]
         for row, (_, tok, _) in zip(rows, self._draw(items, hidden), strict=True):
@@ -2235,7 +2246,7 @@ class RoundDriver:
                 self.ahead_steps += 1
             else:
                 tokens = mx.array([r.pending for r in rows], dtype=mx.int32)
-                hidden = self.batch.forward(lens, tokens)
+                hidden = self._forward(rows, lens, tokens)
                 self._open = True  # settled by _queue_ahead
                 draws = self._draw(items, hidden)
         else:
@@ -2272,7 +2283,7 @@ class RoundDriver:
             )
             if self.layer.caps.ngram:
                 self.batch.want_hidden = want_hidden
-            hidden = self.batch.forward(lens, mx.concatenate(parts))
+            hidden = self._forward(rows, lens, mx.concatenate(parts))
             items, at = [], 0
             for r, n, win in zip(rows, lens, wins, strict=True):
                 items.append(_Item("d", r, None, 0, 0, at, n, tokens=win))

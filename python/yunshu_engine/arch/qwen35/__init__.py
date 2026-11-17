@@ -2,6 +2,7 @@
 
 from ..manifest import Feature as F
 from ..manifest import Support, no, yes
+from .hooks import Qwen35Hooks as LOAD_HOOKS  # noqa: F401  (the engine's install hook, see arch/manifest.py)
 
 MANIFEST: dict[F, Support] = {
     F.SPEC_MTP: yes("checkpoint MTP head"),

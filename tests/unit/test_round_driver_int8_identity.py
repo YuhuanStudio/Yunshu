@@ -96,7 +96,7 @@ def test_split_invariant_prefill_does_not_depend_on_the_kv_precision():
 
     src = inspect.getsource(serving_kernels)
     start = src.index("split_ready = bool(")
-    end = src.index("gdn_prefill.configure_split(split_ready)")
+    end = src.index("gdn_prefill.configure_split(")
     assert "YUNSHU_KV_PRECISION" not in src[start:end]
 
 

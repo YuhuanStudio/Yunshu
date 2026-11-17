@@ -41,6 +41,12 @@ class Batch:
     def commit_window(self, row, path):
         self._kept = [*getattr(self, "_kept", []), len(path)]
 
+    def begin_window(self, row, n):
+        return None
+
+    def abort(self):
+        return None
+
     def end_window(self):
         self.commits.append(self._kept)
         self._kept = []
@@ -74,6 +80,7 @@ def _driver(rows, **over):
         "_drop_ahead",
         "_settle_ahead",
         "_queue_ahead",
+        "_forward",
     ):
         setattr(d, n, getattr(RoundDriver, n).__get__(d))
     return d
