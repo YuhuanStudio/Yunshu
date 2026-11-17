@@ -40,6 +40,7 @@ from typing import Any, cast
 import mlx.core as mx
 
 from yunshu_engine import gpu_window
+from yunshu_engine.arch.qwen35.kernels import gdn_replay
 from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_gdn_prework as gp
 from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_gdn_verify_fused as gv
 from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm as vq
@@ -267,182 +268,6 @@ def _gdn_kernel():
     return kernel
 
 
-_REPLAY_PATH = (
-    gv._PROLOGUE
-    + """
-    {
-        int keep = count[0];
-        float lane_g = 0.0f, lane_b = 0.0f;
-        if (int(lane) < keep) {
-            int gi = (b_idx * P + path[lane]) * Hv + hv;
-            lane_g = gdn_decay(pa[gi], dtb, neg_a);
-            lane_b = gdn_beta(pb[gi]);
-        }
-        for (int t = 0; t < keep; ++t) {
-            int row = path[t];
-            float gt = simd_shuffle(lane_g, ushort(t));
-            float bt = simd_shuffle(lane_b, ushort(t));
-            auto kp = pk + ((b_idx * P + row) * Hk + hk) * Dk + lane * NK;
-            float kv = 0.0f;
-            for (int i = 0; i < NK; ++i) {
-                st[i] = st[i] * gt;
-                kv += st[i] * kp[i];
-            }
-            kv = simd_sum(kv);
-            float delta = (pv[((b_idx * P + row) * Hv + hv) * Dv + dv] - kv) * bt;
-            for (int i = 0; i < NK; ++i)
-                st[i] = st[i] + kp[i] * delta;
-        }
-        auto o = state_out + (n * Dv + dv) * Dk + lane * NK;
-        for (int i = 0; i < NK; ++i)
-            o[i] = st[i];
-    }
-"""
-)
-
-
-# The commit's conv tail (the last three conv inputs of the committed path) copied by the same
-# threads that finish the state replay: one dispatch and one Python call per GDN layer instead of
-# two. A pure copy, so bits equal the gather it replaces. Needs 3 * C <= threads in the grid.
-_TAIL_COPY = """
-    {
-        uint tid = (n * Dv + dv) * 32 + lane;
-        if (tid < 3 * C) {
-            uint j = tid / C;
-            uint c = tid - j * C;
-            int src = tail_src[j];
-            tail_out[tid] = src < 3 ? conv_prev[src * C + c] : mixed[(src - 3) * C + c];
-        }
-    }
-"""
-TAIL_INPUTS = ["conv_prev", "mixed", "tail_src"]
-
-
-def tail_fits(layer, conv_prev, mixed) -> bool:
-    """The fused tail copy covers the conv state with the replay kernel's own threads."""
-    c = int(conv_prev.shape[-1])
-    return (
-        conv_prev.ndim == 3
-        and mixed.dtype == conv_prev.dtype
-        and int(mixed.shape[-1]) == int(conv_prev.shape[-1])
-        and int(conv_prev.shape[0]) == 1
-        and int(conv_prev.shape[1]) == 3
-        and 3 * c <= 32 * int(layer.head_v_dim) * int(layer.num_v_heads)
-    )
-
-
-def tail_template(conv_prev):
-    return [("C", int(conv_prev.shape[-1]))]
-
-
-def _replay_tail_kernel():
-    kernel = _KERNELS.get("replay_tail")
-    if kernel is None:
-        kernel = _KERNELS["replay_tail"] = mx.fast.metal_kernel(
-            name="yunshu_gdn_replay_path_tail",
-            input_names=[
-                "state_in",
-                "A_log",
-                "dt_bias",
-                "pk",
-                "pv",
-                "pa",
-                "pb",
-                "path",
-                "count",
-                *TAIL_INPUTS,
-            ],
-            output_names=["state_out", "tail_out"],
-            source=_REPLAY_PATH + _TAIL_COPY,
-            header=gv._HELPERS,
-        )
-    return kernel
-
-
-def replay_path_tail(
-    layer, state, rows, path_arr, count_arr, conv_prev, mixed, conv_idx
-):
-    """``replay_path`` plus the conv tail: ``(state, tail [1, 3, C])``."""
-    pk, pv, pa, pb = rows
-    geo = gv._geometry(layer, 1)
-    out, tail = _replay_tail_kernel()(
-        inputs=[
-            state,
-            layer.A_log,
-            layer.dt_bias,
-            pk,
-            pv,
-            pa,
-            pb,
-            path_arr,
-            count_arr,
-            conv_prev,
-            mixed,
-            conv_idx,
-        ],
-        template=[
-            ("InT", pk.dtype),
-            ("Hk", geo["Hk"]),
-            ("Hv", geo["Hv"]),
-            ("Dk", geo["Dk"]),
-            ("Dv", geo["Dv"]),
-            ("P", pk.shape[1]),
-            *tail_template(conv_prev),
-        ],
-        grid=geo["grid"],
-        threadgroup=(32, 4, 1),
-        output_shapes=[state.shape, tuple(conv_prev.shape)],
-        output_dtypes=[mx.float32, conv_prev.dtype],
-    )
-    return out, tail
-
-
-def _replay_kernel():
-    kernel = _KERNELS.get("replay")
-    if kernel is None:
-        kernel = _KERNELS["replay"] = mx.fast.metal_kernel(
-            name="yunshu_gdn_replay_path",
-            input_names=[
-                "state_in",
-                "A_log",
-                "dt_bias",
-                "pk",
-                "pv",
-                "pa",
-                "pb",
-                "path",
-                "count",
-            ],
-            output_names=["state_out"],
-            source=_REPLAY_PATH,
-            header=gv._HELPERS,
-        )
-    return kernel
-
-
-def replay_path(layer, state, rows, path_arr, count_arr):
-    """The state after the window rows ``path_arr[:count]`` in order, from
-    ``state`` (the verify kernel's per-step arithmetic, rows read in place)."""
-    pk, pv, pa, pb = rows
-    geo = gv._geometry(layer, 1)
-    (out,) = _replay_kernel()(
-        inputs=[state, layer.A_log, layer.dt_bias, pk, pv, pa, pb, path_arr, count_arr],
-        template=[
-            ("InT", pk.dtype),
-            ("Hk", geo["Hk"]),
-            ("Hv", geo["Hv"]),
-            ("Dk", geo["Dk"]),
-            ("Dv", geo["Dv"]),
-            ("P", pk.shape[1]),
-        ],
-        grid=geo["grid"],
-        threadgroup=(32, 4, 1),
-        output_shapes=[state.shape],
-        output_dtypes=[mx.float32],
-    )
-    return out
-
-
 def _gdn_layer(
     verifier, layer, x, cache, shape: TreeShape, *, projected=None, project_output=True
 ):
@@ -517,7 +342,7 @@ def _gdn_layer(
             output_shapes=[(1, w, hv, dv)],
             output_dtypes=[dtype],
         )
-        rows = (k, v, a, b)
+        rows = gdn_replay.GdnRows(k, v, a, b)
     z = z.reshape(1, w, hv, dv)
     from yunshu_engine.blocks import linear as lane_linear
 
@@ -1450,17 +1275,11 @@ def prepare_tree_commit(
         if rec[0] == "kv":
             continue
         _, layer, state, conv_prev, mixed, rows = rec
-        if not tail_fits(layer, conv_prev, mixed):
+        if not gdn_replay.tail_fits(layer, conv_prev, mixed):
             continue
-        fused = getattr(rows, "replay_tail", None)
-        if fused is None and not hasattr(rows, "replay"):
-            prepared[i] = replay_path_tail(
-                layer, state, rows, path_arr, count_arr, conv_prev, mixed, conv_idx
-            )
-        elif fused is not None:
-            prepared[i] = fused(
-                layer, state, path_arr, count_arr, conv_prev, mixed, conv_idx
-            )
+        prepared[i] = rows.replay_tail(
+            layer, state, path_arr, count_arr, conv_prev, mixed, conv_idx
+        )
     return prepared
 
 
@@ -1500,21 +1319,12 @@ def tree_commit(
                     c.advance(m)
                     q35._qwen3_5_advance_lengths_info(c, m)
                 continue
-            fused = getattr(rows, "replay_tail", None)
-            if fused is None and not hasattr(rows, "replay"):
-                fused = replay_path_tail
-                fused_args: tuple[Any, ...] = (layer, state, rows, path_arr, count_arr)
-            else:
-                fused_args = (layer, state, path_arr, count_arr)
-            if fused is not None and tail_fits(layer, conv_prev, mixed):
-                c[1], c[0] = fused(*fused_args, conv_prev, mixed, conv_idx)
-            else:
-                replay = getattr(rows, "replay", None)
-                c[1] = (
-                    replay(layer, state, path_arr, count_arr)
-                    if replay is not None
-                    else replay_path(layer, state, rows, path_arr, count_arr)
+            if gdn_replay.tail_fits(layer, conv_prev, mixed):
+                c[1], c[0] = rows.replay_tail(
+                    layer, state, path_arr, count_arr, conv_prev, mixed, conv_idx
                 )
+            else:
+                c[1] = rows.replay(layer, state, path_arr, count_arr)
                 c[0] = conv_tail(conv_prev, mixed, path, conv_idx, tail_idx)
             if hasattr(c, "advance"):
                 c.advance(m)
