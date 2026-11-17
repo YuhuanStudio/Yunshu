@@ -30,14 +30,12 @@ FAMILY_OWNED: dict[str, str] = {
     "yunshu_engine/kernels/": "family kernels (qwen3_5 GDN, qwen4 QSA/HC, omlx verify) selected by the layer",
     "yunshu_engine/blocks/": "shared blocks that patch the Qwen3.5 upstream classes they replace",
     "yunshu_engine/round_driver/": "adapter registry and the family forwards it composes (own guard below)",
-    "yunshu_engine/qwen4_": "alias shims of the Flash-Next modules moved to arch/qwen4 (MODV2 A3)",
-    "yunshu_engine/ple_": "alias shims of the PLE modules moved to arch/qwen4 (MODV2 A3); callers move to load hooks in A5",
+    "yunshu_engine/ple_": "alias shims of the PLE modules moved to arch/qwen4 (MODV2 A3); vlm_engine / memory_admission / admin_prepare still import them, moving to load hooks",
     "yunshu_engine/gemma4_assistant.py": "Gemma-4 assistant drafter",
     "yunshu_engine/gemma_embedding_engine.py": "Gemma embedding engine",
     "yunshu_engine/embedding_gemma2": "Gemma-2 embedding model",
     "yunshu_engine/arch/qwen35/mlxvlm_mtp.py": "mlx-vlm Qwen3.5 MTP head loader",
     "yunshu_engine/arch/qwen35/tree_verify.py": "Qwen3.5 tree verify",
-    "yunshu_engine/dflash_": "DFlash drafter modules",
 }
 STEMS = re.compile(
     r"(?<![a-z0-9])(is_flash_next|is_qwen4|qwen4|qwen3_5|flashnext|flash_next|gemma|deepseek|llama|mistral|glm)",

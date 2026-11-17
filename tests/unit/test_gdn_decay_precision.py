@@ -51,5 +51,5 @@ def test_fused_verify_decay_is_computed_and_carried_in_float():
     assert "float lane_g" in text and "float gt = simd_shuffle(lane_g" in text
     assert not re.search(r"\b(?:InT|T|half|bfloat)\s+lane_g\b", text)
     for rel in ("tree_verify.py", "dflash_fast.py"):
-        body = (ROOT / rel).read_text()
+        body = (ROOT / "arch" / "qwen35" / rel).read_text()
         assert not re.search(r"\b(?:InT|T|half|bfloat)\s+(?:lane_g|G)\b", body), rel
