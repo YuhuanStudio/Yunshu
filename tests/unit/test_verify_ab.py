@@ -789,7 +789,7 @@ def test_unported_stage_exits_2(tmp_path, repo, monkeypatch, capsys):
         ).run()
         == 2
     )
-    assert "not ported" in capsys.readouterr().out
+    assert "not ported" in capsys.readouterr().err
 
 
 def test_kld_bounds_fail_a_shifted_distribution(tmp_path, repo, monkeypatch):
@@ -949,7 +949,7 @@ def test_spec_stages_refuse_mixing_blocked_head_and_no_spec_off(tmp_path, repo, 
         a = args(tmp_path, repo, base=str(repo), **{"suite": "spec", "model": "qwen2.5-7b-instruct-4bit", **extra})
         monkeypatch.setattr(abrun, "resolve_model_dir", lambda entry, dirs: tmp_path)
         rn = abrun.Runner(a, gq=FakeGq(BASE_SCRIPT), log=lambda m: None, results=Path(a.results))
-        assert rn.setup() == 2 and msg in capsys.readouterr().out
+        assert rn.setup() == 2 and msg in capsys.readouterr().err
 
 
 def test_a_separate_draft_model_lifts_the_blocked_head_setting(tmp_path, repo, monkeypatch, capsys):
@@ -964,7 +964,7 @@ def test_a_separate_draft_model_lifts_the_blocked_head_setting(tmp_path, repo, m
     monkeypatch.setattr(abrun, "resolve_model_dir", lambda entry, dirs: tmp_path)
     rn = abrun.Runner(a, gq=FakeGq(BASE_SCRIPT), log=lambda m: None, results=Path(a.results))
     rn.setup()
-    assert "ESTREAM F3" not in capsys.readouterr().out
+    assert "ESTREAM F3" not in capsys.readouterr().err
 
 
 def test_spec_speed_stage_passes_and_catches_a_regression(tmp_path, repo, monkeypatch):
