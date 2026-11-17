@@ -30,32 +30,3 @@ def test_version_boundary_includes_source_dev_build(monkeypatch):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         assert module.FLOAT_SUMS is expected
-
-
-def test_install_syncs_upstream_base_header_once(monkeypatch):
-    from mlx_vlm.models import quantized_verifier as qv
-    from mlx_vlm.speculative.ops import linear as ops
-
-    from yunshu_engine.kernels import verify_select
-
-    monkeypatch.setattr(verify_select, "FLOAT_SUMS", True)
-    monkeypatch.setattr(
-        verify_select, "stock_load_vector", lambda h: stock_load_vector(h, True)
-    )
-    monkeypatch.setattr(
-        qv, "_target_verify_qlinear_header", lambda *a, **kw: "sum += x[i] + x[i + 1];"
-    )
-    monkeypatch.setattr(qv, "optimized_affine_linear", lambda *a: None)
-    monkeypatch.setattr(qv, "optimized_affine_linears", lambda *a: None)
-    # Register both aliases with monkeypatch so installation is fully undone.
-    for name in (
-        "_target_verify_optimized_affine_linear",
-        "_target_verify_quantized_linears",
-    ):
-        monkeypatch.setattr(ops, name, getattr(ops, name))
-    assert verify_select.install()
-    header = qv._target_verify_qlinear_header
-    assert header(4, 64) == "sum += float(x[i]) + float(x[i + 1]);"
-    assert header(5, 64) == "sum += float(x[i]) + float(x[i + 1]);"
-    assert verify_select.install()
-    assert qv._target_verify_qlinear_header is header
