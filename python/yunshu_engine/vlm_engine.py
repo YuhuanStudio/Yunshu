@@ -2473,11 +2473,12 @@ class VLMEngine:
         import mlx.core as mx
 
         from .apc_manager import auto_memory_gb
-        from .expert_stream import experts_total
+        from .expert_stream import experts_total, layer_expert_bytes
         from .memory_admission import (
             GIB,
             MIN_CONTEXT_TOKENS,
             default_reserve_bytes,
+            outside_metal_bytes,
             plan_resident,
             weights_bytes_on_disk,
         )
@@ -2497,6 +2498,7 @@ class VLMEngine:
             ceiling_gb=settings.get("YUNSHU_MAX_MEMORY_GB"),
             reserve_bytes=int(float(reserve) * GIB) if reserve is not None else default_reserve_bytes(total),
             context_tokens=int(settings.get("YUNSHU_ESTREAM_CONTEXT_TOKENS")) or MIN_CONTEXT_TOKENS,
+            outside_bytes=outside_metal_bytes(weights, experts_bytes, layer_expert_bytes(model_path)),
             snapshot_ckpts=bool(settings.get("YUNSHU_ESTREAM_LAYER_MAJOR"))
             and not self.is_spec_model_type(getattr(self, "_config", {}).get("model_type")),
         )

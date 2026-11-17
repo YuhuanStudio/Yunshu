@@ -275,6 +275,19 @@ def experts_total(model_dir: str | Path) -> int:
         files.close()
 
 
+def layer_expert_bytes(model_dir: str | Path) -> int:
+    """Bytes of the routed experts of the largest layer (0 when the checkpoint has no stackable experts): the host read
+    buffer of one layer's misses is at most this."""
+    try:
+        files = ExpertFiles(model_dir, threads=1)
+    except StreamError:
+        return 0
+    try:
+        return max((e * files.expert_bytes(lid) for lid, e in files.num_experts.items()), default=0)
+    finally:
+        files.close()
+
+
 def pack(model_dir: str | Path, workers: int = 8) -> dict:
     """Offline, lossless: rewrite each layer's stacked expert tensors as one contiguous record per expert
     (``<model>/estream-pack/layer_N.bin`` + ``manifest.json``), so a miss is one read per expert instead of nine."""
