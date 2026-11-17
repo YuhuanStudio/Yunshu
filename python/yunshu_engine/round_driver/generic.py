@@ -34,6 +34,7 @@ from typing import Any, cast
 
 import mlx.core as mx
 
+from ..blocks.speculative import commit_rows
 from .decode_set import DecodeSet
 
 # attributes an mRoPE language model carries from one call to the next (mrope.clear_rope_state)
@@ -611,6 +612,7 @@ class GenericBatch(DecodeSet):
     def commit_window(self, row: Any, path: Any) -> None:
         """Keep the first ``len(path)`` window positions and cut the rest."""
         used = len(path)
+        row.n += used
         n = self._open.pop(id(row), used)
         txn = self._txns.pop(id(row), None)
         if txn is not None:
@@ -637,9 +639,7 @@ class GenericBatch(DecodeSet):
             self.abort_window(row)
 
     def commit(self, used: list[int]) -> None:
-        for r, u in zip(self.rows, used, strict=True):
-            self.commit_window(r, range(int(u)))
-            r.n += int(u)
+        commit_rows(self, used)
 
 
 __all__ = [

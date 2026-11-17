@@ -38,7 +38,7 @@ def lm():
 def _verifier():
     from mlx_vlm.models.qwen3_5 import language as q35
 
-    from yunshu_engine.dflash_fast import Verifier
+    from yunshu_engine.arch.qwen35.dflash_fast import Verifier
 
     return Verifier(q35._EXACT_SPECULATIVE_VERIFIER)
 
@@ -73,7 +73,7 @@ def _same_state(got, want):
 
 
 def _forward(lm, cache, token, capture_ids, rope, verifier):
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
     from yunshu_engine.round_driver.verify import Window, forward
 
     return forward(
@@ -86,9 +86,9 @@ def _forward(lm, cache, token, capture_ids, rope, verifier):
 
 def _greedy(lm, cache, pending, n, rope, verifier):
     """The next n greedy tokens after ``pending``, decoded serially on a copy of ``cache``."""
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
     from yunshu_engine.constrained_spec import normalize_rows
-    from yunshu_engine.round_driver.forward import logits
+    from yunshu_engine.arch.qwen35.forward import logits
 
     c = copy.deepcopy(cache)
     out, tok = [], pending
@@ -103,7 +103,7 @@ def _greedy(lm, cache, pending, n, rope, verifier):
 
 def _feed(lm, cache, tokens, capture_ids, rope, verifier):
     """Decode ``tokens`` one at a time into ``cache``; the captured rows, [1, len, D]."""
-    from yunshu_engine import tree_verify as tv
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
 
     caps = []
     for tok in tokens:
@@ -157,7 +157,7 @@ def _ring_snapshot(ring):
 
 def _ring_from(snap, drafter, hidden, count):
     """A ring holding ``snap`` then appended with ``hidden``'s first ``count`` rows."""
-    from yunshu_engine.dflash_ring import Ring
+    from yunshu_engine.arch.qwen35.dflash_ring import Ring
 
     ring = Ring(drafter, snap["cap"], snap["keep"])
     ring.keys = [mx.array(k) for k in snap["keys"]]
@@ -194,10 +194,10 @@ def _run_round(lm, monkeypatch, prompts, accepts, *, tokens=40):
 
     Returns each row's post-round snapshot (keyed by handle) for cross-scenario comparison."""
     from tests.unit.test_round_driver_dflash import _draft, _run
-    from yunshu_engine import mtp_lane
-    from yunshu_engine import tree_verify as tv
-    from yunshu_engine.dflash_plan import FastShape
-    from yunshu_engine.round_driver import dflash as rd
+    from yunshu_engine.arch.qwen35 import mtp_lane
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
+    from yunshu_engine.arch.qwen35.dflash_plan import FastShape
+    from yunshu_engine.arch.qwen35 import dflash as rd
     from yunshu_engine.round_driver.driver import Request, RoundDriver
     from yunshu_engine.spec_schedule import NodeBudget
 

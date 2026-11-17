@@ -14,7 +14,7 @@ import time
 import mlx.core as mx
 import numpy as np
 
-from yunshu_engine.kernels import qsa_fused_select as qfs
+from yunshu_engine.arch.qwen4.kernels import qsa_fused_select as qfs
 
 TOPK, HI = 512, 4
 

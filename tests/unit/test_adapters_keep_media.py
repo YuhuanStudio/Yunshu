@@ -6,7 +6,7 @@ the image, and the model answers "I need an image" (Gemma 4 in the 2026-10-01 ga
 
 import pytest
 
-from yunshu_engine.message_adapter import _REGISTRY
+from yunshu_engine.arch.generic.message_adapters import _REGISTRY
 
 
 def _media(messages):

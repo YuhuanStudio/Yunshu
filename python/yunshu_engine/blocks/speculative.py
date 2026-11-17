@@ -127,6 +127,14 @@ def accept(pending: int, proposal: Proposal, target: Sequence[int]) -> Accepted:
     return Accepted(tuple(path), tuple(tokens))
 
 
+def commit_rows(batch: Any, used: Sequence[int]) -> None:
+    """Close one round: every row of ``batch`` keeps its first ``used[b]`` window positions (``commit_window``
+    per row), then the batch ends the window (``end_window``)."""
+    for row, u in zip(batch.rows, used, strict=True):
+        batch.commit_window(row, range(int(u)))
+    batch.end_window()
+
+
 @runtime_checkable
 class WindowTransaction(Protocol):
     """The cache contract of one verified window, owned by the layer's cache classes (not by a stack):
@@ -140,3 +148,5 @@ class WindowTransaction(Protocol):
     def commit_window(self, row: Any, path: Sequence[int]) -> None: ...
 
     def abort_window(self, row: Any) -> None: ...
+
+    def end_window(self) -> None: ...

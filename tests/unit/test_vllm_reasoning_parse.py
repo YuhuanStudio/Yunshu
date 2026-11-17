@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from yunshu_engine.reasoning_parser import QwenReasoningParser
+from yunshu_engine.arch.generic.reasoning_parsers import QwenReasoningParser
 
 BODY = "<tool_call>\n<function=bash>\n<parameter=command>ls</parameter>\n</function>\n</tool_call>"
 

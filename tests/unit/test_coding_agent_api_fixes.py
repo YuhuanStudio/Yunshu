@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from yunshu_engine.message_adapter import QwenMessageAdapter
+from yunshu_engine.arch.generic.message_adapters import QwenMessageAdapter
 from yunshu_gateway.routers.anthropic import (
     AnthropicMessage,
     AnthropicMessagesRequest,
