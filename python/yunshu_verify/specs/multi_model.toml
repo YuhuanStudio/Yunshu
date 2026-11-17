@@ -155,3 +155,20 @@ step = [
   {recv = {until = ["response.done", "error"]}, within = 600, expect = [{json = "last_type", eq = "response.done"}, {json = "types", contains = "input_audio_buffer.committed"}, {json = "events.*.transcript", joined_matches = "(?i)pineapple"}, {json = "events.*.delta", joined_nonempty = true}, {json = "last.response.status", in = ["completed", "incomplete"]}]},
   {close = true, expect = [{json = "closed", eq = true}]},
 ]
+
+[cell.model_cards_extension_fields_multi]
+covers = ["route:GET /v1/models/{model_id:path}", "route:POST /api/show"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["multi_host"]
+tiers = ["merge", "release", "bringup"]  # a second model load: not in the nightly budget
+env = {VERIFY_MODELS = "qwen2.5-3b-instruct-4bit"}
+est_s = 90
+# the second (not yet loaded) model's card: spec fields, the extension fields (context length, architecture, supported parameters, the yunshu card), then a chat request loads it and the card reports loaded with a weights footprint; /api/show reads the same card
+step = [
+  {method = "GET", path = "/v1/models/${multi_b}", expect = [{status = 200}, {json = "object", eq = "model"}, {json = "owned_by", eq = "yunshu"}, {json = "context_length", gte = 1024}, {json = "max_model_len", eq_path = "context_length"}, {json = "architecture.input_modalities", contains = "text"}, {json = "supported_parameters", contains = "tools"}, {json = "yunshu.kind", eq = "chat"}, {json = "yunshu.state.loaded", eq = false}]},
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${multi_b}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
+  {method = "GET", path = "/v1/models/${multi_b}", expect = [{status = 200}, {json = "state", eq = "loaded"}, {json = "yunshu.state.loaded", eq = true}, {json = "yunshu.memory.weights_bytes", gt = 100000000}]},
+  {method = "POST", path = "/api/show", json = {model = "${multi_b}"}, expect = [{status = 200}, {json = "capabilities", contains = "completion"}, {json = "model_info", type = "dict"}, {json = "details", type = "dict"}]},
+]

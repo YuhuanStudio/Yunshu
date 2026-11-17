@@ -16,7 +16,7 @@ the executor (``executors/binary.py``: a WAV sine, silent or corrupt, a PNG, arb
 ``{bytes = true, len_eq = n, starts_with = "RIFF"}`` on the raw body of a binary answer.
 
 ``auth = "token"`` sends ``Authorization: Bearer`` with the session's token (``YUNSHU_AUTH_TOKEN``, set by a cell's
-``env``); ``auth = "none"`` (the default) sends no token. A ``token`` step in a session without a token fails. ``stream = "open"`` opens an endless event stream and judges its status and headers (a read of up to 3 s, then closed); ``stream = true`` reads server-sent events; the expectation body is then
+``env``); ``auth = "none"`` (the default) sends no token. A ``token`` step in a session without a token fails. ``stream = "open"`` opens an endless event stream and judges its status and headers (a read of up to 3 s, then closed); ``stream = {events = N, within = S}`` reads a named-event stream until N complete frames (body ``{events: [{event, id, data}], names, count}``) or S seconds; ``stream = true`` reads server-sent events; the expectation body is then
 ``{"events": [...], "done": bool}``. A cell stops at its first failing step (the later ones depend on it).
 
 ``poll = {until = [...], field = "status", every = 0.5, within = 900}`` repeats the request (GET, for a job) until the
@@ -41,7 +41,7 @@ from ..spec import Cell
 from . import Ctx, Fail, Outcome, _wire, binary, register
 from . import _fake_upstream as fake
 
-METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
+METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
 STEP_KEYS = {
     "method",
     "path",
@@ -110,6 +110,9 @@ def validate(cell: Cell) -> None:
             raise ValueError(f"{where}: a step without an expectation proves nothing")
         for e in st["expect"]:
             ex.validate(e, where)
+        for name, sv in st.get("save", {}).items():
+            if not (isinstance(sv, str) or (isinstance(sv, dict) and set(sv) == {"path", "sub"} and isinstance(sv["path"], str) and isinstance(sv["sub"], list) and len(sv["sub"]) == 2 and all(isinstance(x, str) for x in sv["sub"]))):
+                raise ValueError(f"{where}: save {name} is a json path or {{path, sub = [pattern, replacement]}}")
         if "json" in st and "files" in st:
             raise ValueError(f"{where}: json and files cannot be combined")
         if st.get("auth", "none") not in AUTH:
@@ -120,6 +123,10 @@ def validate(cell: Cell) -> None:
             _validate_poll(st["poll"], where)
             if st.get("stream"):
                 raise ValueError(f"{where}: poll and stream cannot be combined")
+        if isinstance(st.get("stream"), dict) and not (
+            set(st["stream"]) <= {"events", "within"} and isinstance(st["stream"].get("events"), int) and st["stream"]["events"] >= 1
+        ):
+            raise ValueError(f"{where}: stream = {{events = N >= 1, within = seconds}}")
         if "over_context" in st:
             _validate_over(st["over_context"], where)
 
@@ -286,13 +293,71 @@ def _over_context(ctx: Ctx, spec: dict, saved: dict) -> None:
     saved.setdefault("_over_meta", {})[spec["var"]] = {"window": length, "words": words}
 
 
-def _server_log(ctx) -> str:
-    """The session server's log (engagement lines such as 'expert streaming: 48 layers'); empty when the server has no log."""
+def _server_log(ctx, since: int = 0) -> str:
+    """The session server's log from byte ``since`` on (engagement lines such as 'expert streaming: 48 layers'); empty when the server has no log."""
     path = ctx.vars.get("server_log")
     try:
-        return Path(path).read_text(encoding="utf-8", errors="replace") if path else ""
+        return Path(path).read_bytes()[since:].decode("utf-8", errors="replace") if path else ""
     except OSError:
         return ""
+
+
+def _log_size(ctx) -> int:
+    path = ctx.vars.get("server_log")
+    try:
+        return Path(path).stat().st_size if path else 0
+    except OSError:
+        return 0
+
+
+def _frames(text: str) -> list[dict]:
+    """Named SSE frames of ``text``: ``{event, id, data}`` with ``data`` parsed as JSON when it is."""
+    out = []
+    for block in text.split("\n\n"):
+        name = fid = None
+        data = []
+        for line in block.splitlines():
+            if line.startswith("event:"):
+                name = line[6:].strip()
+            elif line.startswith("id:"):
+                fid = line[3:].strip()
+                fid = int(fid) if fid.isdigit() else fid
+            elif line.startswith("data:"):
+                data.append(line[5:].strip())
+        if name is None:
+            continue
+        raw = "\n".join(data)
+        try:
+            payload = json.loads(raw) if raw else None
+        except json.JSONDecodeError:
+            payload = raw
+        out.append({"event": name, "id": fid, "data": payload})
+    return out
+
+
+def _complete(text: str) -> list[dict]:
+    """The named frames that are complete (end in a blank line) in what has arrived so far."""
+    return _frames(text.rsplit("\n\n", 1)[0] + "\n\n") if "\n\n" in text else []
+
+
+def _read_events(client, st: dict, path: str, kw: dict):
+    import httpx
+
+    want, within = int(st["stream"]["events"]), float(st["stream"].get("within", 15))
+    kw["timeout"] = httpx.Timeout(10.0, read=within)
+    raw = b""
+    deadline = time.monotonic() + within
+    with client.stream(st["method"], path, **kw) as r:
+        try:
+            for chunk in r.iter_raw():
+                raw += chunk
+                if len(_complete(raw.decode("utf-8", errors="replace"))) >= want or time.monotonic() >= deadline:
+                    break
+        except httpx.ReadTimeout:
+            pass
+        text = raw.decode("utf-8", errors="replace")
+        frames = _complete(text)
+        return r.status_code, dict(r.headers), {"events": frames, "names": [f["event"] for f in frames], "count": len(frames)}, text, raw
 
 
 def _poll(client, st: dict, saved: dict, label: str):
@@ -348,6 +413,8 @@ def _send_raw(client, st: dict, saved: dict):
     if "timeout" in st:
         kw["timeout"] = st["timeout"]
     path = _sub(st["path"], saved)
+    if isinstance(st.get("stream"), dict):  # {events = N, within = S}: read a named-event stream until N events (frames with an `event:` line) or S seconds, then close
+        return _read_events(client, st, path, kw)
     if st.get("stream") == "open":  # an endless event stream (logs/stream): the status and headers prove it opened; read what arrives within 3 s, then close
         import httpx
 
@@ -416,6 +483,7 @@ def _run_steps(cell, ctx, saved, seen, polls, ups, background, pool) -> Outcome 
             continue
         if "over_context" in st:
             _over_context(ctx, st["over_context"], saved)
+        log_from = _log_size(ctx)  # `{log = "step"}` judges only what the server logged from this step on
         if "poll" in st:
             status, headers, body, text, raw, count = _poll(ctx.client, st, saved, label)
             polls[n] = count
@@ -425,16 +493,19 @@ def _run_steps(cell, ctx, saved, seen, polls, ups, background, pool) -> Outcome 
         bad = [
             m
             for e in st["expect"]
-            if (m := ex.check(_sub(e, saved), status, headers, body, _server_log(ctx) if "log" in e else text, raw))
+            if (m := ex.check(_sub(e, saved), status, headers, body, (_server_log(ctx, log_from if e["log"] == "step" else 0) if "log" in e else text), raw))
         ]
         bad += [m for s in st.get("upstream_saw", []) if (m := fake.check_saw(s, ups))]
         if bad:
             raise Fail(f"{label}: " + "; ".join(bad))
         for name, path in st.get("save", {}).items():
+            sub = None
+            if isinstance(path, dict):  # {path = "id", sub = ["^voice_", "file_"]}: the saved string with a regex substitution (a file id derived from a voice id)
+                path, sub = path["path"], path["sub"]
             got = ex.lookup(body, path)
             if got is ex.MISSING:
                 raise Fail(f"{label}: cannot save {name}: json {path} is absent")
-            saved[name] = got
+            saved[name] = re.sub(sub[0], sub[1], got) if sub else got
     evidence = {"requests": seen}
     if ups:
         evidence["upstream_requests"] = {k: len(u.requests) for k, u in ups.items()}

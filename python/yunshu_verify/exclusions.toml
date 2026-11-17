@@ -105,14 +105,6 @@ expires = 2027-01-31
 tests = ["tests/unit/test_text_on_driver.py::test_a_vision_checkpoint_quantizes_only_its_language_model_on_load"]
 
 [[exclude]]
-id = "setting:YUNSHU_QUANT_MODE=mxfp4"
-kind = "unit-tested"
-reason = "the mxfp4 mode quantizes the language model's linears on load"
-owner = "line-verify2"
-expires = 2027-01-31
-tests = ["tests/unit/test_text_on_driver.py::test_a_vision_checkpoint_quantizes_only_its_language_model_on_load"]
-
-[[exclude]]
 id = "setting:YUNSHU_QUANT_MODE=affine"
 kind = "unit-tested"
 reason = "the affine mode quantizes linears to 4 bits with group size 64"

@@ -91,3 +91,195 @@ step = [
   {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "Tell me a short joke."}], max_tokens = 64, temperature = 0, enable_thinking = false, tools = [{type = "function", function = {name = "get_weather", description = "Current weather of a city", parameters = {type = "object", properties = {city = {type = "string"}}, required = ["city"]}}}], tool_choice = "required"}, expect = [{status = 200}, {json = "choices.0.message.tool_calls", len_gte = 1}]},
   {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "What is the weather in Paris?"}], max_tokens = 64, temperature = 0, enable_thinking = false, tools = [{type = "function", function = {name = "get_weather", description = "Current weather of a city", parameters = {type = "object", properties = {city = {type = "string"}}, required = ["city"]}}}], tool_choice = "none"}, expect = [{status = 200}, {json = "choices.0.finish_reason", ne = "tool_calls"}, {json = "choices.0.message.tool_calls", absent = true}]},
 ]
+
+[cell.completions_legacy_params]
+covers = ["route:POST /v1/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget
+est_s = 25
+# the legacy completions parameters: echo returns the prompt first (also at max_tokens 0), n gives n choices, best_of keeps n of
+# the candidates but bills them all, suffix is accepted, and best_of with a stream is refused
+step = [
+  {method = "POST", path = "/v1/completions", timeout = 300, json = {model = "${model}", prompt = "The capital of France is", max_tokens = 6, temperature = 0, echo = true}, expect = [{status = 200}, {json = "choices.0.text", matches = "^The capital of France is."}]},
+  {method = "POST", path = "/v1/completions", timeout = 300, json = {model = "${model}", prompt = "The capital of France is", max_tokens = 0, echo = true}, expect = [{status = 200}, {json = "choices.0.text", eq = "The capital of France is"}, {json = "usage.completion_tokens", eq = 0}]},
+  {method = "POST", path = "/v1/completions", timeout = 300, json = {model = "${model}", prompt = "Name a fruit:", max_tokens = 6, temperature = 0.8, n = 2}, expect = [{status = 200}, {json = "choices", len_eq = 2}, {json = "choices.*.index", joined_eq = "01"}]},
+  {method = "POST", path = "/v1/completions", timeout = 300, json = {model = "${model}", prompt = "Name a fruit:", max_tokens = 6, temperature = 0.8, n = 1, best_of = 3}, expect = [{status = 200}, {json = "choices", len_eq = 1}, {json = "usage.completion_tokens", gte = 3}]},
+  {method = "POST", path = "/v1/completions", timeout = 300, json = {model = "${model}", prompt = "def add(a, b):\n    return", suffix = "\n", max_tokens = 6, temperature = 0}, expect = [{status = 200}, {json = "choices.0.text", type = "str"}]},
+  {method = "POST", path = "/v1/completions", json = {model = "${model}", prompt = "x", max_tokens = 4, stream = true, best_of = 2}, expect = [{status = [400, 422]}, {json = "error.message", type = "str"}]},
+  {method = "POST", path = "/v1/completions", json = {model = "${model}", prompt = "x", max_tokens = 4, n = 3, best_of = 2}, expect = [{status = [400, 422]}, {json = "error.message", type = "str"}]},
+]
+
+[cell.prompt_logprobs_ranking]
+covers = ["route:POST /v1/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget
+est_s = 20
+# a model ranks the true continuation above a wrong one: the last prompt token of "...France is Paris" carries a higher logprob than "...France is Berlin"
+step = [
+  {method = "POST", path = "/v1/completions", timeout = 300, json = {model = "${model}", prompt = "The capital of France is Paris", max_tokens = 1, temperature = 0, prompt_logprobs = 1}, expect = [{status = 200}, {json = "choices.0.prompt_logprobs.-1.logprob", type = "number"}], save = {right = "choices.0.prompt_logprobs.-1.logprob"}},
+  {method = "POST", path = "/v1/completions", timeout = 300, json = {model = "${model}", prompt = "The capital of France is Berlin", max_tokens = 1, temperature = 0, prompt_logprobs = 1}, expect = [{status = 200}, {json = "choices.0.prompt_logprobs.-1.logprob", lte = "${right}"}]},
+]
+
+[cell.chat_stop_sequence_ends_early]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget
+est_s = 25
+# a stop string cuts the reply before it: finish_reason stop, the stop text is absent, the reply is shorter than the free run; the same holds streamed
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "Repeat exactly: one two three four five six"}], max_tokens = 24, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", contains = "four"}], save = {free = "usage.completion_tokens"}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "Repeat exactly: one two three four five six"}], max_tokens = 24, temperature = 0, enable_thinking = false, stop = ["four"]}, expect = [{status = 200}, {json = "choices.0.finish_reason", eq = "stop"}, {json = "choices.0.message.content", not_contains = "four"}, {json = "choices.0.message.content", contains = "three"}, {json = "usage.completion_tokens", lte = "${free}"}]},
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, stream = true, json = {model = "${model}", stream = true, messages = [{role = "user", content = "Repeat exactly: one two three four five six"}], max_tokens = 24, temperature = 0, enable_thinking = false, stop = ["four"]}, expect = [{status = 200}, {json = "done", eq = true}, {json = "events.*.choices.0.delta.content", joined_matches = "three"}, {json = "events.*.choices.0.delta.content", joined_matches = "^[^f]*$"}, {json = "events.*.choices.0.finish_reason", joined_matches = "stop$"}]},
+]
+
+[cell.tool_call_distractor_and_empty_content]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget
+est_s = 30
+# two tools are offered and the weather question picks the weather tool; a reply that carries tool_calls has no prose content
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "What is the weather in Paris right now? Use a tool."}], max_tokens = 96, temperature = 0, enable_thinking = false, tool_choice = "required", tools = [{type = "function", function = {name = "get_time", description = "Current time in a timezone", parameters = {type = "object", properties = {timezone = {type = "string"}}, required = ["timezone"]}}}, {type = "function", function = {name = "get_weather", description = "Current weather of a city", parameters = {type = "object", properties = {city = {type = "string"}}, required = ["city"]}}}]}, expect = [{status = 200}, {json = "choices.0.finish_reason", eq = "tool_calls"}, {json = "choices.0.message.tool_calls.0.function.name", eq = "get_weather"}, {json = "choices.0.message.tool_calls.0.function.arguments", matches = "(?i)paris"}, {json = "choices.0.message.content", len_eq = 0}]},
+]
+
+[cell.sampling_xtc_changes_output]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget
+est_s = 20
+# same seed and temperature, only XTC differs: excluding the top choices changes the sampled text, and the seeded plain run repeats
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "List three colors."}], max_tokens = 40, temperature = 1.0, seed = 7, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}], save = {base = "choices.0.message.content"}},
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "List three colors."}], max_tokens = 40, temperature = 1.0, seed = 7, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${base}"}]},
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "List three colors."}], max_tokens = 40, temperature = 1.0, seed = 7, enable_thinking = false, xtc_probability = 1.0, xtc_threshold = 0.05}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}, {json = "choices.0.message.content", ne = "${base}"}]},
+]
+
+[cell.cancel_live_request]
+covers = ["route:POST /v1/cancel", "route:DELETE /v1/requests/{request_id}", "route:GET /v1/active-generations"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget
+est_s = 40
+# a long request in flight is cancelled by its X-Request-Id through each route: it ends early, says it was cancelled, and leaves the active list
+step = [
+  {method = "POST", path = "/v1/chat/completions", background = "gen_a", timeout = 300, headers = {"X-Request-Id" = "verify-cancel-post"}, json = {model = "${model}", messages = [{role = "user", content = "Count from 1 to 3000, one number per line."}], max_tokens = 3000, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {header = "x-yunshu-cancelled", eq = "true"}, {json = "usage.completion_tokens", lte = 2900}]},
+  {method = "GET", path = "/v1/active-generations", poll = {field = "data.*.client_request_id", until = ["verify-cancel-post"], any = true, every = 0.05, within = 60}, expect = [{status = 200}]},
+  {method = "POST", path = "/v1/cancel", json = {request_id = "verify-cancel-post"}, expect = [{status = 200}, {json = "status", eq = "cancelled"}]},
+  {join = "gen_a"},
+  {method = "GET", path = "/v1/requests/verify-cancel-post", expect = [{status = 404}]},
+  {method = "POST", path = "/v1/chat/completions", background = "gen_b", timeout = 300, headers = {"X-Request-Id" = "verify-cancel-delete"}, json = {model = "${model}", messages = [{role = "user", content = "Count from 1 to 3000, one number per line."}], max_tokens = 3000, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {header = "x-yunshu-cancelled", eq = "true"}, {json = "usage.completion_tokens", lte = 2900}]},
+  {method = "GET", path = "/v1/active-generations", poll = {field = "data.*.client_request_id", until = ["verify-cancel-delete"], any = true, every = 0.05, within = 60}, expect = [{status = 200}]},
+  {method = "DELETE", path = "/v1/requests/verify-cancel-delete", expect = [{status = 200}]},
+  {join = "gen_b"},
+  {method = "GET", path = "/v1/requests/verify-cancel-delete", expect = [{status = 404}]},
+]
+
+[cell.x_yunshu_headers_values]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget
+est_s = 15
+# a plain answer carries the compact X-Yunshu-* timing headers with numeric values, and the same numbers sit in the body's x_yunshu object
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {header = "x-yunshu-queue-wait-ms", matches = "^[0-9]+(\\.[0-9]+)?$"}, {header = "x-yunshu-ttft-ms", matches = "^[0-9]+(\\.[0-9]+)?$"}, {header = "x-yunshu-decode-tps", matches = "^[0-9]+(\\.[0-9]+)?$"}, {header = "x-yunshu-prefill-tps", matches = "^[0-9]+(\\.[0-9]+)?$"}, {header = "x-yunshu-cached-tokens", matches = "^[0-9]+$"}, {header = "x-yunshu-total-ms", matches = "^[0-9]+(\\.[0-9]+)?$"}, {header = "x-yunshu-cancelled", absent = true}, {json = "x_yunshu.latency.durations_ms", type = "dict"}]},
+]
+
+[cell.vision_ollama_and_messages_image_round_trip]
+covers = ["route:POST /api/chat", "route:POST /api/generate", "route:POST /v1/messages"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["vision"]
+tiers = ["merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget
+est_s = 60
+# a drawn red and a drawn blue square sent as Ollama images (chat and generate) and as an Anthropic base64 image block: the named colour follows the picture
+step = [
+  {method = "POST", path = "/api/chat", timeout = 300, json = {model = "${model}", stream = false, think = false, options = {num_predict = 24, temperature = 0}, messages = [{role = "user", content = "What colour is this image? One word.", images = ["${png_b64:200,30,30,224}"]}]}, expect = [{status = 200}, {json = "message.content", matches = "(?i)red"}]},
+  {method = "POST", path = "/api/chat", timeout = 300, json = {model = "${model}", stream = false, think = false, options = {num_predict = 24, temperature = 0}, messages = [{role = "user", content = "What colour is this image? One word.", images = ["${png_b64:30,30,200,224}"]}]}, expect = [{status = 200}, {json = "message.content", matches = "(?i)blue"}]},
+  {method = "POST", path = "/api/generate", timeout = 300, json = {model = "${model}", stream = false, think = false, options = {num_predict = 24, temperature = 0}, prompt = "What colour is this image? One word.", images = ["${png_b64:200,30,30,224}"]}, expect = [{status = 200}, {json = "response", matches = "(?i)red"}]},
+  {method = "POST", path = "/v1/messages", timeout = 300, json = {model = "${model}", max_tokens = 24, temperature = 0, thinking = {type = "disabled"}, messages = [{role = "user", content = [{type = "image", source = {type = "base64", media_type = "image/png", data = "${png_b64:200,30,30,224}"}}, {type = "text", text = "What colour is this image? One word."}]}]}, expect = [{status = 200}, {json = "content.*.text", joined_matches = "(?i)red"}]},
+]
+
+[cell.ollama_image_refused_on_text_model]
+covers = ["route:POST /api/chat"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat", "!vision"]
+tiers = ["merge", "release", "bringup"]
+est_s = 5
+# a text-only model refuses an Ollama image with a 400 that names the image
+step = [
+  {method = "POST", path = "/api/chat", json = {model = "${model}", stream = false, messages = [{role = "user", content = "what colour", images = ["${png_b64:200,30,30,64}"]}]}, expect = [{status = 400}, {json = "error", matches = "(?i)image"}]},
+]
+
+[cell.ollama_tool_round_trip]
+covers = ["route:POST /api/chat"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget
+est_s = 40
+# Ollama tools: the weather question yields a tool call; the tool result goes back as a tool message and the final answer uses it
+step = [
+  {method = "POST", path = "/api/chat", timeout = 300, json = {model = "${model}", stream = false, think = false, options = {num_predict = 200, temperature = 0}, tools = [{type = "function", function = {name = "get_weather", description = "Current weather of a city", parameters = {type = "object", properties = {city = {type = "string"}}, required = ["city"]}}}], messages = [{role = "user", content = "What is the weather in Paris? Use the tool."}]}, expect = [{status = 200}, {json = "message.tool_calls.0.function.name", eq = "get_weather"}, {json = "message.tool_calls.0.function.arguments.city", matches = "(?i)paris"}], save = {args = "message.tool_calls.0.function.arguments"}},
+  {method = "POST", path = "/api/chat", timeout = 300, json = {model = "${model}", stream = false, think = false, options = {num_predict = 120, temperature = 0}, tools = [{type = "function", function = {name = "get_weather", description = "Current weather of a city", parameters = {type = "object", properties = {city = {type = "string"}}, required = ["city"]}}}], messages = [{role = "user", content = "What is the weather in Paris? Use the tool."}, {role = "assistant", content = "", tool_calls = [{function = {name = "get_weather", arguments = "${args}"}}]}, {role = "tool", tool_name = "get_weather", content = "sunny, 22 C"}]}, expect = [{status = 200}, {json = "message.content", matches = "(?i)(sunny|22)"}]},
+]
+
+[cell.ocr_served_by_a_vision_chat_model]
+covers = ["route:POST /v1/ocr"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["vision"]
+tiers = ["merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget
+est_s = 30
+# a vision chat model is an OCR fallback: a real PNG uploaded as binary multipart is read and answered with text and usage
+step = [
+  {method = "POST", path = "/v1/ocr", timeout = 300, data = {model = "${model}"}, files = {file = {filename = "page.png", gen = {kind = "png", width = 224, height = 224, rgb = [255, 255, 255]}, type = "image/png"}}, expect = [{status = 200}, {json = "text", type = "str"}, {json = "usage.prompt_tokens", gt = 0}]},
+]
+
+[cell.ocr_refused_by_a_text_model]
+covers = ["route:POST /v1/ocr"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat", "!vision"]
+tiers = ["merge", "release", "bringup"]
+est_s = 5
+# a text-only model cannot read images: 503 (the engine is absent, not the route) with a message that says so
+step = [
+  {method = "POST", path = "/v1/ocr", timeout = 120, data = {model = "${model}"}, files = {file = {filename = "page.png", gen = {kind = "png", width = 64, height = 64, rgb = [255, 255, 255]}, type = "image/png"}}, expect = [{status = 503}, {json = "error.message", matches = "(?i)cannot read text from images"}]},
+]
+
+[cell.responses_compact_long_history]
+covers = ["route:POST /v1/responses/compact"]
+level = "L2"
+kind = "compact_history"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "bringup"]  # a 20K-token history served and compacted, then one 1.3x the window: not in the nightly budget
+est_s = 240
+tokens = 20000
+max_window = 40000

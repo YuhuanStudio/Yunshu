@@ -90,8 +90,8 @@ target = ["server"]
 requires = ["chat"]
 est_s = 3
 step = [
-  {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", messages = [{role = "user", content = "Count from one to five."}], stream = true, stream_options = {include_usage = true, continuous_usage_stats = true}, max_tokens = 48, enable_thinking = false}, expect = [{status = 200}, {json = "events", each_has = ["usage"]}, {json = "events.-1.usage.completion_tokens", gte = 1}]},
-  {method = "POST", path = "/v1/completions", stream = true, json = {model = "${model}", prompt = "Count from one to five:", stream = true, stream_options = {include_usage = true, continuous_usage_stats = true}, max_tokens = 32, enable_thinking = false}, expect = [{status = 200}, {json = "events", each_has = ["usage"]}, {json = "events.-1.usage.completion_tokens", gte = 1}]},
+  {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", messages = [{role = "user", content = "Count from one to five."}], stream = true, stream_options = {include_usage = true, continuous_usage_stats = true}, max_tokens = 48, enable_thinking = false}, expect = [{status = 200}, {json = "events", each_has = ["usage"]}, {json = "events.-1.usage.completion_tokens", gte = 1}, {json = "events.*.usage.completion_tokens", nondecreasing = true}, {json = "events.-1.usage.total_tokens", eq_sum = ["events.-1.usage.prompt_tokens", "events.-1.usage.completion_tokens"]}]},
+  {method = "POST", path = "/v1/completions", stream = true, json = {model = "${model}", prompt = "Count from one to five:", stream = true, stream_options = {include_usage = true, continuous_usage_stats = true}, max_tokens = 32, enable_thinking = false}, expect = [{status = 200}, {json = "events", each_has = ["usage"]}, {json = "events.-1.usage.completion_tokens", gte = 1}, {json = "events.*.usage.completion_tokens", nondecreasing = true}, {json = "events.-1.usage.total_tokens", eq_sum = ["events.-1.usage.prompt_tokens", "events.-1.usage.completion_tokens"]}]},
 ]
 
 # agent-http-video: a remote video URL reaches a vision model; a loopback video URL is refused (SSRF guard). Needs network for the first step.
@@ -122,7 +122,7 @@ step = [
   {method = "POST", path = "/v1/audio/speech", timeout = 600, json = {model = "${model}", input = "Hello world. This is a test of the speech system.", instruct = "A calm adult female voice.", response_format = "wav"}, expect = [{status = 200}, {header = "content-type", contains = "audio"}, {bytes = true, wav = {rate_gte = 16000, seconds_between = [1, 20], peak_gte = 0.01}}]},
   {method = "POST", path = "/v1/audio/speech", timeout = 600, json = {model = "${model}", input = "今天天气很好，我们一起去公园散步吧。", instruct = "A calm adult female voice.", response_format = "wav"}, expect = [{status = 200}, {header = "content-type", contains = "audio"}, {bytes = true, wav = {rate_gte = 16000, seconds_between = [1, 20], peak_gte = 0.01}}]},
   {method = "POST", path = "/v1/audio/speech", timeout = 600, json = {model = "${model}", input = "Hi there.", instruct = "A calm adult female voice.", response_format = "mp3"}, expect = [{status = 200}, {header = "content-type", matches = "mpeg|wav"}, {header = "x-yunshu-audio-format-fallback", eq = "wav", when = {header = "content-type", contains = "wav"}}]},
-  {method = "POST", path = "/v1/audio/speech/stream", stream = true, timeout = 600, json = {model = "${model}", input = "Hello world. This is a test of the speech system.", instruct = "A calm adult female voice.", response_format = "wav"}, expect = [{status = 200}, {json = "done", eq = true}, {json = "events.0.type", eq = "header"}, {json = "events.*.type", contains = "audio"}, {json = "events.*.type", not_contains = "error"}, {json = "events.*.error", len_eq = 0}, {json = "events.*.audio", len_gte = 1}]},
+  {method = "POST", path = "/v1/audio/speech/stream", stream = true, timeout = 600, json = {model = "${model}", input = "Hello world. This is a test of the speech system.", instruct = "A calm adult female voice.", response_format = "wav"}, expect = [{status = 200}, {json = "done", eq = true}, {json = "events.0.type", eq = "header"}, {json = "events.*.type", contains = "audio"}, {json = "events.*.type", not_contains = "error"}, {json = "events.*.error", len_eq = 0}, {json = "events.*.audio", len_gte = 1}, {json = "events.0.sample_rate", gte = 16000}, {json = "events.*.audio", joined_len_gte = 20000}]},
   {method = "POST", path = "/v1/audio/speech", json = {model = "${model}", input = ""}, expect = [{status = 400}, {json = "error.message", type = "str"}]},
 ]
 
@@ -328,11 +328,11 @@ level = "L1"
 kind = "http_case"
 step = [
   {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", id = 1, method = "initialize", params = {protocolVersion = "2025-03-26", capabilities = {}, clientInfo = {name = "routes", version = "1"}}}, expect = [{status = 200}, {json = "jsonrpc", eq = "2.0"}, {json = "id", eq = 1}, {json = "result", type = "dict"}, {json = "result.serverInfo.name", nonempty = true}]},
-  {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", id = 2, method = "tools/list"}, expect = [{status = 200}, {json = "result.tools", each_has = ["name", "inputSchema"]}], save = {tname = "result.tools.0.name"}},
-  {method = "GET", path = "/v1/mcp/tools", expect = [{status = 200}, {json = "tools", type = "list"}]},
+  {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", id = 2, method = "tools/list"}, expect = [{status = 200}, {json = "result.tools", each_has = ["name", "inputSchema"]}], save = {tname = "result.tools.0.name", tnames = "result.tools.*.name"}},
+  {method = "GET", path = "/v1/mcp/tools", expect = [{status = 200}, {json = "tools", type = "list"}, {json = "tools.*.name", eq = "${tnames}"}]},
   {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", id = 3, method = "nope/never"}, expect = [{json = "error.code", eq = -32601}, {json = "id", eq = 3}]},
   {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", method = "notifications/initialized"}, expect = [{status = [200, 202, 204]}, {text = true, not_contains = "{\"jsonrpc\""}]},
-  {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", id = 4, method = "tools/call", params = {name = "${tname}", arguments = {}}}, expect = [{status = 200}, {json = "jsonrpc", eq = "2.0"}]},
+  {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", id = 4, method = "tools/call", params = {name = "${tname}", arguments = {}}}, expect = [{status = 200}, {json = "jsonrpc", eq = "2.0"}, {json = "id", eq = 4}]},
   {method = "GET", path = "/v1/mcp/client/status", expect = [{status = 200}, {json = "enabled"}]},
   {method = "GET", path = "/v1/mcp/client/tools", expect = [{status = 200}, {json = "tools", type = "list"}]},
 ]

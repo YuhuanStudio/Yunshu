@@ -295,3 +295,13 @@ devices = ["m3", "m5"]
 dir = "Qwen3-Reranker-0.6B-4bit"
 traits = ["rerank"]
 note = "331 MB cross-encoder reranker served through /v1/rerank"
+
+[[model]]
+id = "bert-tiny-finetuned-sst2"
+name = "bert-tiny-finetuned-sst2"
+engine = "CLASSIFIER"
+family = "bert"
+devices = ["m5"]
+dir = "bert-tiny-finetuned-sst2"
+traits = ["classify"]
+note = "17 MB trained sequence-classification head (SST-2: label 1 is positive) served through /v1/classify"

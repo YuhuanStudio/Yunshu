@@ -90,9 +90,16 @@ kind = "http_case"
 target = ["inproc", "server"]
 est_s = 3
 step = [
-  {method = "POST", path = "/v1/audio/voice_consents", data = {name = "Route check", language = "en"}, files = {recording = {filename = "consent.wav", gen = {kind = "wav", seconds = 0.1, rate = 24000, silent = true}, type = "audio/wav"}}, expect = [{status = 200}, {json = "id", nonempty = true}, {json = "object", eq = "audio.voice_consent"}], save = {cid = "id"}},
-  {method = "POST", path = "/v1/audio/voices", data = {name = "Route voice", consent = "${cid}"}, files = {audio_sample = {filename = "sample.wav", gen = {kind = "wav", seconds = 0.1, rate = 24000, silent = true}, type = "audio/wav"}}, expect = [{status = 200}, {json = "object", eq = "audio.voice"}, {json = "type", eq = "audio_sample"}], save = {vid = "id"}},
+  {method = "POST", path = "/v1/audio/voice_consents", data = {name = "Route check", language = "en"}, files = {recording = {filename = "consent.wav", gen = {kind = "wav", seconds = 0.1, rate = 24000, silent = true}, type = "audio/wav"}}, expect = [{status = 200}, {json = "id", nonempty = true}, {json = "object", eq = "audio.voice_consent"}], save = {cid = "id", cfile = {path = "id", sub = ["^[a-z]+_", "file_"]}}},
+  {method = "POST", path = "/v1/audio/voices", data = {name = "Route voice", consent = "${cid}"}, files = {audio_sample = {filename = "sample.wav", gen = {kind = "wav", seconds = 0.1, rate = 24000, silent = true}, type = "audio/wav"}}, expect = [{status = 200}, {json = "object", eq = "audio.voice"}, {json = "type", eq = "audio_sample"}], save = {vid = "id", vfile = {path = "id", sub = ["^[a-z]+_", "file_"]}}},
   {method = "GET", path = "/v1/audio/voices", expect = [{status = 200}, {json = "data.*.id", contains = "${vid}"}]},
+  # both records and their recordings are removable through the Files store: the file id is the voice id with its prefix swapped
+  {method = "GET", path = "/v1/files/${vfile}/content", expect = [{status = 200}, {json = "_recording", type = "str"}], save = {vrec = "_recording"}},
+  {method = "DELETE", path = "/v1/files/${vrec}", expect = [{status = 200}]},
+  {method = "DELETE", path = "/v1/files/${vfile}", expect = [{status = 200}]},
+  {method = "GET", path = "/v1/files/${cfile}/content", expect = [{status = 200}, {json = "_recording", type = "str"}], save = {crec = "_recording"}},
+  {method = "DELETE", path = "/v1/files/${crec}", expect = [{status = 200}]},
+  {method = "DELETE", path = "/v1/files/${cfile}", expect = [{status = 200}]},
 ]
 
 # Auth 401 on the models admin route without a token; with the bearer the same request reaches the handler and gets the
@@ -184,4 +191,51 @@ est_s = 90
 step = [
   {method = "POST", path = "/v1/audio/translations", timeout = 900, data = {model = "${model}"}, files = {file = {filename = "zh.wav", gen = {kind = "speech", text = "今天天气很好，我们一起去公园散步吧。", voice = "Meijia", rate = 16000}, type = "audio/wav"}}, expect = [{status = 200}, {json = "text", nonempty = true}, {json = "text", matches = '^[^\u2E80-\uFFFF]+$'}, {json = "text", matches = '(?i)weather|park|walk|today|nice|lovely|beautiful'}]},
   {method = "POST", path = "/v1/audio/translations", timeout = 900, data = {model = "${model}", response_format = "text"}, files = {file = {filename = "zh.wav", gen = {kind = "speech", text = "今天天气很好，我们一起去公园散步吧。", voice = "Meijia", rate = 16000}, type = "audio/wav"}}, expect = [{status = 200}, {text = true, nonempty = true}, {text = true, matches = '^[^\u2E80-\uFFFF]+$'}]},
+]
+
+# The bearer token and the Anthropic-style x-api-key header open the same door; a wrong or missing credential is a 401 with an error object.
+[cell.auth_token_and_x_api_key]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:GET /v1/models", "route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+env = {YUNSHU_AUTH_DISABLED = "0", YUNSHU_AUTH_TOKEN = "verify-token-fixture"}
+est_s = 10
+step = [
+  {method = "POST", path = "/v1/chat/completions", auth = "none", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 4}, expect = [{status = 401}, {json = "error.message", type = "str"}]},
+  {method = "GET", path = "/v1/models", headers = {Authorization = "Bearer wrong-token"}, expect = [{status = 401}]},
+  {method = "GET", path = "/v1/models", headers = {"x-api-key" = "wrong-token"}, expect = [{status = 401}]},
+  {method = "GET", path = "/v1/models", headers = {"x-api-key" = "verify-token-fixture"}, expect = [{status = 200}, {json = "data.0.id", nonempty = true}]},
+  {method = "POST", path = "/v1/chat/completions", auth = "token", timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 4, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
+  {method = "POST", path = "/v1/chat/completions", headers = {"x-api-key" = "verify-token-fixture"}, timeout = 300, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 4, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
+]
+
+# A key made with the admin token: an infer key serves the model routes (bearer and x-api-key), is refused on an admin route (403), is
+# refused at once when disabled (401), and a rotated secret replaces the old one; its usage row is listed once it has made requests.
+[cell.api_key_enforcement]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:POST /v1/yunshu/keys", "route:PATCH /v1/yunshu/keys/{key_id}", "route:POST /v1/yunshu/keys/{key_id}/rotate", "route:DELETE /v1/yunshu/keys/{key_id}", "route:GET /v1/yunshu/usage"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+env = {YUNSHU_AUTH_DISABLED = "0", YUNSHU_AUTH_TOKEN = "verify-token-fixture"}
+est_s = 15
+step = [
+  {method = "POST", path = "/v1/yunshu/keys", auth = "token", json = {name = "enforce", scopes = ["infer"], quotas = {requests_per_day = 1000}}, expect = [{status = 201}, {json = "secret", matches = "^ysk-"}], save = {kid = "id", secret = "secret"}},
+  {method = "GET", path = "/v1/models", headers = {Authorization = "Bearer ${secret}"}, expect = [{status = 200}, {json = "data.0.id", nonempty = true}]},
+  {method = "GET", path = "/v1/models", headers = {"x-api-key" = "${secret}"}, expect = [{status = 200}]},
+  {method = "GET", path = "/v1/yunshu/keys", headers = {Authorization = "Bearer ${secret}"}, expect = [{status = 403}]},
+  {method = "PATCH", path = "/v1/yunshu/keys/${kid}", auth = "token", json = {enabled = false}, expect = [{status = 200}, {json = "enabled", eq = false}]},
+  {method = "GET", path = "/v1/models", headers = {Authorization = "Bearer ${secret}"}, expect = [{status = 401}]},
+  {method = "PATCH", path = "/v1/yunshu/keys/${kid}", auth = "token", json = {enabled = true}, expect = [{status = 200}, {json = "enabled", eq = true}]},
+  {method = "GET", path = "/v1/models", headers = {Authorization = "Bearer ${secret}"}, expect = [{status = 200}]},
+  {method = "POST", path = "/v1/yunshu/keys/${kid}/rotate", auth = "token", expect = [{status = 200}, {json = "secret", matches = "^ysk-"}, {json = "secret", ne = "${secret}"}], save = {secret2 = "secret"}},
+  {method = "GET", path = "/v1/models", headers = {Authorization = "Bearer ${secret}"}, expect = [{status = 401}]},
+  {method = "GET", path = "/v1/models", headers = {Authorization = "Bearer ${secret2}"}, expect = [{status = 200}]},
+  {method = "GET", path = "/v1/yunshu/usage", auth = "token", params = {key = "${kid}"}, expect = [{status = 200}, {json = "data", len_gte = 1}]},
+  {method = "DELETE", path = "/v1/yunshu/keys/${kid}", auth = "token", expect = [{status = 200}, {json = "deleted", eq = true}]},
+  {method = "GET", path = "/v1/models", headers = {Authorization = "Bearer ${secret2}"}, expect = [{status = 401}]},
 ]

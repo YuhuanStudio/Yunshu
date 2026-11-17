@@ -92,7 +92,7 @@ MODEL_ONLY |= {"transcription_refuses_corrupt_wav", "transcription_answers_silen
 MODEL_ONLY |= {"web_fetch_loopback_page_not_requested", "web_search_fake_searxng", "mcp_connector_fake_server"}
 
 # settings_engaged cells: the engagement proof is the real server log or a real cache route; the scripted engine has neither
-MODEL_ONLY |= {"setting_quant_mode_nvfp4", "setting_vlm_apc_disk_gb_min", "setting_footprint_sample_ms", "setting_yunshu_gc_policy_freeze", "setting_yunshu_max_memory_gb_8", "setting_yunshu_next_turn_prefill_decode", "setting_yunshu_vlm_apc_warm_int8", "setting_vlm_apc_memory_gb", "setting_vlm_apc_warm_share", "setting_yunshu_cache_reserve_pct", "setting_yunshu_memory_reserve_gb", "setting_yunshu_prefill_buffer_cache_gb", "setting_yunshu_vlm_apc_persist", "setting_yunshu_quant_mode_mxfp8"}
+MODEL_ONLY |= {"setting_quant_mode_nvfp4", "setting_quant_mode_mxfp4", "setting_vlm_apc_disk_gb_min", "setting_footprint_sample_ms", "setting_yunshu_gc_policy_freeze", "setting_yunshu_max_memory_gb_8", "setting_yunshu_next_turn_prefill_decode", "setting_yunshu_vlm_apc_warm_int8", "setting_vlm_apc_memory_gb", "setting_vlm_apc_warm_share", "setting_yunshu_cache_reserve_pct", "setting_yunshu_memory_reserve_gb", "setting_yunshu_prefill_buffer_cache_gb", "setting_yunshu_vlm_apc_persist", "setting_yunshu_quant_mode_mxfp8"}
 
 # spoken-WAV cells: a real ASR model judges what the speech fixture says
 MODEL_ONLY |= {"transcription_spoken_formats", "translation_spoken_wav"}
@@ -102,6 +102,16 @@ MODEL_ONLY |= {"omni_audio_in_chat", "omni_audio_in_responses", "omni_audio_in_c
 
 # multi-model cells: a --models-dir server with a model manager and a second checkpoint
 MODEL_ONLY |= {"models_multi_load_unload", "ollama_management_multi", "console_fit_multi", "console_reload_multi", "realtime_lazy_load_multi", "console_registration_cancel_multi", "console_manage_vlm_cache", "console_manage_no_token_leak", "realtime_voice_cascade_multi", "ws_stream_apis_cancel_close", "ws_auth_token_server", "sdk_openai_responses_ws"}
+
+
+# K1 cells of w18: real-model answers (a stop cut, a ranked prompt logprob, a picked tool, XTC, a live cancel, a drawn colour, token-session keys, embedding-only refusals, mid-response socket closes)
+MODEL_ONLY |= {
+    "prompt_logprobs_ranking", "chat_stop_sequence_ends_early", "tool_call_distractor_and_empty_content", "sampling_xtc_changes_output",
+    "cancel_live_request", "x_yunshu_headers_values", "auth_token_and_x_api_key", "api_key_enforcement",
+    "vision_ollama_and_messages_image_round_trip", "ollama_image_refused_on_text_model", "ollama_tool_round_trip",
+    "ollama_chat_refused_on_embedding_model", "pooling_route_types_differ", "ws_responses_close_mid_generation", "ws_realtime_close_mid_response",
+    "sdk_openai_voices_create", "realtime_secret_opens_socket", "ocr_served_by_a_vision_chat_model", "ocr_refused_by_a_text_model", "classify_trained_head", "mcp_sse_endpoint_event", "console_events_snapshot", "sdk_mcp_connector_fake_server", "sdk_anthropic_mcp_connector_fake_server", "sdk_web_search_fake_searxng", "mcp_client_stdio", "responses_compact_long_history", "model_cards_extension_fields_multi",
+}
 
 
 @pytest.fixture

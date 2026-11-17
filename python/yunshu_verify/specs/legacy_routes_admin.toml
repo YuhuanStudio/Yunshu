@@ -368,9 +368,9 @@ requires = ["chat"]
 est_s = 3
 step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8}, expect = [{status = 200}]},
-  {method = "GET", path = "/v1/yunshu/requests/recent", params = {limit = 5}, expect = [{status = 200}, {json = "data", len_gte = 1}, {json = "data.0.offsets_ms.first_token", type = "number"}, {json = "data.0.offsets_ms.done", type = "number"}]},
+  {method = "GET", path = "/v1/yunshu/requests/recent", params = {limit = 5}, expect = [{status = 200}, {json = "data", len_gte = 1}, {json = "data.0.offsets_ms.first_token", type = "number"}, {json = "data.0.offsets_ms.done", type = "number"}, {json = "data.0.offsets_ms.admit", gte_path = "data.0.offsets_ms.arrive"}, {json = "data.0.offsets_ms.first_token", gte_path = "data.0.offsets_ms.admit"}, {json = "data.0.offsets_ms.last_token", gte_path = "data.0.offsets_ms.first_token"}, {json = "data.0.offsets_ms.done", gte_path = "data.0.offsets_ms.last_token"}]},
   {method = "GET", path = "/v1/yunshu/history", expect = [{status = 200}, {json = "series.t", type = "list"}]},
-  {method = "GET", path = "/v1/yunshu/memory", expect = [{status = 200}, {json = "owners.*.kind", contains = "weights"}]},
+  {method = "GET", path = "/v1/yunshu/memory", expect = [{status = 200}, {json = "owners.*.kind", contains = "weights"}, {json = "owners.?kind=weights.bytes", len_gte = 1}, {json = "owners.?kind=weights.bytes", all_gt = 0}]},
   {method = "GET", path = "/v1/yunshu/config", expect = [{status = 200}, {json = "settings", each_has = ["name", "source"]}]},
 ]
 
@@ -457,10 +457,11 @@ requires = ["chat"]
 env = {YUNSHU_AUTH_DISABLED = "0", YUNSHU_AUTH_TOKEN = "verify-token-fixture-leak"}
 tiers = ["quick", "merge", "release", "bringup"]  # not nightly: the 27B nightly plan has a 40 min budget (a token env is a second server load)
 est_s = 10
-# neither the log ring nor the diagnostics bundle may carry the server's own bearer token
+# neither the log ring, the diagnostics bundle nor the config rows may carry the server's own bearer token (the config row is masked)
 step = [
   {method = "GET", path = "/v1/yunshu/logs", auth = "token", params = {limit = 200}, expect = [{status = 200}, {json = "records", len_gte = 1}, {text = true, not_contains = "verify-token-fixture-leak"}]},
   {method = "GET", path = "/v1/yunshu/bundle", auth = "token", timeout = 120, expect = [{status = 200}, {text = true, not_contains = "verify-token-fixture-leak"}]},
+  {method = "GET", path = "/v1/yunshu/config", auth = "token", params = {include = "all"}, expect = [{status = 200}, {json = "settings.?name=YUNSHU_AUTH_TOKEN.value", eq = ["***"]}, {text = true, not_contains = "verify-token-fixture-leak"}]},
 ]
 
 [cell.console_logs_stream_opens]

@@ -1,0 +1,77 @@
+# K1 cells on non-chat checkpoints (embedding, OCR, TTS). Each runs only on a model that declares the trait.
+
+[cell.ollama_chat_refused_on_embedding_model]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:POST /api/chat", "route:POST /api/generate", "route:POST /v1/chat/completions", "route:POST /v1/completions", "route:POST /v1/messages"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["embedding"]
+est_s = 5
+# every generation route answers an embedding model with a 400 that points at the embedding route; the embedding routes still work
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "hi"}], max_tokens = 8}, expect = [{status = 400}, {text = true, contains = "/v1/embeddings"}]},
+  {method = "POST", path = "/v1/completions", json = {model = "${model}", prompt = "hi", max_tokens = 8}, expect = [{status = 400}, {text = true, contains = "/v1/embeddings"}]},
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 8, messages = [{role = "user", content = "hi"}]}, expect = [{status = 400}]},
+  {method = "POST", path = "/api/chat", json = {model = "${model}", stream = false, messages = [{role = "user", content = "hi"}]}, expect = [{status = 400}, {text = true, contains = "/api/embed"}]},
+  {method = "POST", path = "/api/generate", json = {model = "${model}", stream = false, prompt = "hi"}, expect = [{status = 400}, {text = true, contains = "/api/embed"}]},
+  {method = "POST", path = "/api/embed", timeout = 600, json = {model = "${model}", input = "hello"}, expect = [{status = 200}, {json = "embeddings", len_eq = 1}, {json = "embeddings.0", len_gte = 8}]},
+  {method = "POST", path = "/v1/embeddings", timeout = 600, json = {model = "${model}", input = "hello"}, expect = [{status = 200}, {json = "data.0.embedding", len_gte = 8}]},
+]
+
+[cell.classify_trained_head]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:POST /v1/classify", "engine:CLASSIFIER"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["classify"]
+est_s = 15
+# a trained head (SST-2: label 1 positive) classifies a batch: probabilities per input sum to one, the positive text leans to label 1, the negative to label 0; a string input also returns the ranked results
+step = [
+  {method = "POST", path = "/v1/classify", timeout = 300, json = {model = "${model}", input = ["I loved this film, it was wonderful and delightful.", "A dull, boring and awful waste of time."]}, expect = [{status = 200}, {json = "data", len_eq = 2}, {json = "labels", len_gte = 2}, {json = "data.0.probs.1", gte_path = "data.0.probs.0"}, {json = "data.1.probs.0", gte_path = "data.1.probs.1"}, {json = "data.0.probs", len_eq = 2}, {json = "usage.prompt_tokens", gt = 0}]},
+  {method = "POST", path = "/v1/classify", timeout = 300, json = {model = "${model}", input = "Absolutely fantastic, I would watch it again."}, expect = [{status = 200}, {json = "results", len_gte = 2}, {json = "results.0.score", gte_path = "results.1.score"}, {json = "results.0.index", eq = 1}]},
+  {method = "POST", path = "/v1/classify", json = {model = "${model}", input = ""}, expect = [{status = [400, 422]}, {json = "error.message", type = "str"}]},
+]
+
+[cell.mcp_sse_endpoint_event]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:GET /v1/mcp/sse"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 6
+# the MCP SSE transport opens with an `endpoint` event naming where to POST
+step = [
+  {method = "GET", path = "/v1/mcp/sse", stream = "open", expect = [{status = 200}, {header = "content-type", contains = "text/event-stream"}, {text = true, contains = "event: endpoint"}]},
+]
+
+[cell.console_events_snapshot]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:GET /v1/yunshu/events"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 10
+# the console's event stream opens with a hello naming the boot and the topics, then one snapshot per topic with a version and the payload of the polled route; an unknown topic is refused
+step = [
+  {method = "GET", path = "/v1/yunshu/events", params = {topics = "status,host,memory,requests,downloads"}, stream = {events = 6, within = 20}, expect = [{status = 200}, {header = "content-type", contains = "text/event-stream"}, {json = "events.0.event", eq = "hello"}, {json = "events.0.data.topics", eq = ["status", "host", "memory", "requests", "downloads"]}, {json = "events.0.data.boot_id", nonempty = true}, {json = "names", contains = "status"}, {json = "names", contains = "downloads"}, {json = "events.*.id", nondecreasing = true}, {json = "events.?event=status.data.v", len_gte = 1}]},
+  {method = "GET", path = "/v1/yunshu/events", params = {topics = "nope"}, expect = [{status = 400}]},
+]
+
+[cell.mcp_client_stdio]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:GET /v1/mcp/client/status", "route:GET /v1/mcp/client/tools", "setting:YUNSHU_MCP_SERVERS"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["settings_host"]
+env = {YUNSHU_MCP_SERVERS = '[{"id": "tiny", "transport": "stdio", "command": "${python}", "args": ["${repo}/scripts/research/agent_compat/tiny_mcp.py"]}]'}
+est_s = 20
+# the server started with a stdio MCP server in its settings connects to it and lists its tools (echo and add)
+step = [
+  {method = "GET", path = "/v1/mcp/client/status", expect = [{status = 200}, {json = "enabled", eq = true}]},
+  {method = "GET", path = "/v1/mcp/client/tools", expect = [{status = 200}, {json = "tools", len_gte = 2}, {text = true, contains = "echo"}, {text = true, contains = "add"}]},
+]

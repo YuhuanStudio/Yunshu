@@ -97,15 +97,20 @@ OPS = {
     and (all(x is None for x in got[:-1]) and got[-1] is not None) is bool(want),
     "each_has": lambda got, want: isinstance(got, list) and bool(got) and all(isinstance(x, dict) and all(k in x for k in want) for x in got),
     "increasing": lambda got, want: isinstance(got, list) and len(got) > 1 and (all(a < b for a, b in zip(got, got[1:], strict=False)) is bool(want)),
+    "nondecreasing": lambda got, want: isinstance(got, list) and len(got) > 1 and (all(a <= b for a, b in zip(got, got[1:], strict=False)) is bool(want)),
     "all_gt": lambda got, want: isinstance(got, list) and bool(got) and all(isinstance(x, (int, float)) and not isinstance(x, bool) and x > want for x in got),
     "all_eq": lambda got, want: isinstance(got, list) and bool(got) and all(x == want for x in got),
     "joined_eq": lambda got, want: isinstance(got, list) and "".join(map(_text, got)) == want,
     "all_lte": lambda got, want: isinstance(got, list) and bool(got) and all(isinstance(x, (int, float)) and not isinstance(x, bool) and x <= want for x in got),
     "joined_len_gte": lambda got, want: isinstance(got, list) and len("".join(map(_text, got))) >= want,
     "joined_nonempty": lambda got, want: isinstance(got, list) and bool("".join(map(_text, got)).strip()) is bool(want),
+    "unique": lambda got, want: isinstance(got, list) and bool(got) and (len(set(map(_text, got))) == len(got)) is bool(want),
+    "same_len": lambda got, want: isinstance(got, list) and bool(got) and all(hasattr(x, "__len__") for x in got) and (len({len(x) for x in got}) == 1) is bool(want),
+    "all_nonempty": lambda got, want: isinstance(got, list) and bool(got) and all(isinstance(x, str) and bool(x.strip()) for x in got) is bool(want),
+    "distinct_ratio_gte": lambda got, want: isinstance(got, str) and (lambda w: len(w) < 8 or len(set(w)) / len(w) >= want)(re.findall(r"\w+", got.casefold())),
     "distinct_words_gte": lambda got, want: isinstance(got, str) and len(set(re.findall(r"\w+", got.casefold()))) >= want,
 }  # fmt: skip
-SUBJECTS = ("status", "json", "header", "text", "bytes", "log")  # log: the server log file of the session (engagement lines)
+SUBJECTS = ("status", "json", "header", "text", "bytes", "log", "jsonl")  # log: the server log file of the session (engagement lines); jsonl: a path into the body read as one JSON document per line (a Batch output file)
 # field arithmetic: a value against another path of the same body (two json paths, a difference, a ratio)
 PATH_OPS = ("gte_path", "lte_path", "eq_path")
 ARITH = (*PATH_OPS, "eq_diff", "ratio_between")
@@ -277,6 +282,13 @@ def check(
         got, label = (MISSING if raw is None else raw), "body bytes"
     elif "log" in exp:
         got, label = text, "server log"  # the caller passes the log file's text for a log expectation
+    elif "jsonl" in exp:
+        label = f"jsonl {exp['jsonl']}"
+        try:
+            rows = [json.loads(line) for line in (text or "").splitlines() if line.strip()]
+        except ValueError:
+            return f"{label}: the body is not one JSON document per line"
+        got = lookup(rows, exp["jsonl"])
     else:
         got = lookup(body, exp["json"])
         label = f"json {exp['json']}"

@@ -281,3 +281,79 @@ step = [
   {recv = {until = ["session.created"]}, within = 30, expect = [{json = "last_type", eq = "session.created"}]},
   {close = true, expect = [{json = "closed", eq = true}]},
 ]
+
+[cell.pooling_route_types_differ]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:POST /v1/pooling"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["embedding"]
+est_s = 20
+# CLS, MEAN and LAST pooling of the same two texts are three different vectors of one dimension
+step = [
+  {method = "POST", path = "/v1/pooling", timeout = 600, json = {model = "${model}", input = ["A cat sat on the warm windowsill.", "Quarterly earnings beat expectations as the stock market rallied."], pooling_type = "CLS"}, expect = [{status = 200}, {json = "data", len_eq = 2}, {json = "data.*.data", same_len = true}], save = {cls = "data.0.data"}},
+  {method = "POST", path = "/v1/pooling", timeout = 600, json = {model = "${model}", input = ["A cat sat on the warm windowsill.", "Quarterly earnings beat expectations as the stock market rallied."], pooling_type = "MEAN"}, expect = [{status = 200}, {json = "data.*.data", same_len = true}, {json = "data.0.data", ne = "${cls}"}], save = {mean = "data.0.data"}},
+  {method = "POST", path = "/v1/pooling", timeout = 600, json = {model = "${model}", input = ["A cat sat on the warm windowsill.", "Quarterly earnings beat expectations as the stock market rallied."], pooling_type = "LAST"}, expect = [{status = 200}, {json = "data.*.data", same_len = true}, {json = "data.0.data", ne = "${cls}"}, {json = "data.0.data", ne = "${mean}"}]},
+]
+
+[cell.ws_responses_close_mid_generation]
+covers = ["route:WS /v1/responses"]
+level = "L1"
+kind = "ws_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]
+est_s = 60
+# a Responses socket closed in the middle of a long generation stops it: the request shows in flight first, then the active count falls back to 0
+step = [
+  {connect = "/v1/responses", expect = [{json = "accepted", eq = true}]},
+  {send = {type = "response.create", model = "${model}", input = "Count from 1 to 3000, one number per line.", max_output_tokens = 3000, store = false}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["response.output_text.delta", "error"]}, within = 120, expect = [{json = "last_type", eq = "response.output_text.delta"}]},
+  {http = {method = "GET", path = "/v1/active-generations"}, wait = {field = "count", op = "gte", value = 1, within = 20}, expect = [{status = 200}]},
+  {close = true, expect = [{json = "closed", eq = true}]},
+  {http = {method = "GET", path = "/v1/active-generations"}, wait = {field = "count", op = "eq", value = 0, within = 60}, expect = [{status = 200}]},
+]
+
+[cell.ws_realtime_close_mid_response]
+covers = ["route:WS /v1/realtime"]
+level = "L1"
+kind = "ws_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]
+est_s = 60
+# the realtime path is not in /v1/active-generations: a Realtime socket closed in the middle of a long response must free the engine, shown by a short chat request answering at once
+step = [
+  {connect = "/v1/realtime?model=${model}", expect = [{json = "accepted", eq = true}]},
+  {recv = {until = ["session.created"]}, within = 30, expect = [{json = "last_type", eq = "session.created"}]},
+  {send = {type = "session.update", session = {type = "realtime", output_modalities = ["text"]}}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["session.updated", "error"]}, within = 30, expect = [{json = "last_type", eq = "session.updated"}]},
+  {send = {type = "conversation.item.create", item = {type = "message", role = "user", content = [{type = "input_text", text = "Count from 1 to 3000, one number per line."}]}}, expect = [{json = "sent", eq = true}]},
+  {send = {type = "response.create"}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["response.output_text.delta", "response.text.delta", "response.content_part.added", "error"]}, within = 120, expect = [{json = "last_type", in = ["response.output_text.delta", "response.text.delta", "response.content_part.added"]}]},
+  {close = true, expect = [{json = "closed", eq = true}]},
+  {http = {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say ok."}], max_tokens = 4, enable_thinking = false}}, expect = [{status = 200}, {json = "elapsed_s", lte = 20}, {json = "body.choices.0.message.content", nonempty = true}]},
+]
+
+[cell.realtime_secret_opens_socket]
+covers = ["route:WS /v1/realtime", "route:POST /v1/realtime/client_secrets"]
+level = "L1"
+kind = "ws_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]
+env = {YUNSHU_AUTH_DISABLED = "0", YUNSHU_AUTH_TOKEN = "verify-token-fixture-rt"}
+est_s = 60
+# an ephemeral ek_ secret made with the token opens the Realtime socket and carries one text turn; an unknown ek_ secret and a missing credential are refused
+step = [
+  {http = {method = "POST", path = "/v1/realtime/client_secrets", auth = "token", json = {session = {type = "realtime", model = "${model}", instructions = "Reply briefly.", output_modalities = ["text"]}}}, expect = [{status = 200}, {json = "body.value", matches = "^ek_"}], save = {secret = "body.value"}},
+  {connect = "/v1/realtime?model=${model}", headers = {Authorization = "Bearer ${secret}"}, expect = [{json = "accepted", eq = true}]},
+  {recv = {until = ["session.created"]}, within = 30, expect = [{json = "last_type", eq = "session.created"}]},
+  {send = {type = "conversation.item.create", item = {type = "message", role = "user", content = [{type = "input_text", text = "Say hi."}]}}, expect = [{json = "sent", eq = true}]},
+  {send = {type = "response.create"}, expect = [{json = "sent", eq = true}]},
+  {recv = {until = ["response.done", "error"]}, within = 120, expect = [{json = "last_type", eq = "response.done"}, {json = "last.response.status", in = ["completed", "incomplete"]}]},
+  {close = true, expect = [{json = "closed", eq = true}]},
+  {connect = "/v1/realtime?model=${model}", headers = {Authorization = "Bearer ek_not_a_real_secret"}, expect = [{json = "accepted", eq = false}]},
+  {connect = "/v1/realtime?model=${model}", expect = [{json = "accepted", eq = false}]},
+]

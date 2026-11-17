@@ -59,6 +59,8 @@ step = [
   {method = "GET", path = "/v1/yunshu/cors", expect = [{status = 200}, {json = "object", eq = "yunshu.cors"}, {json = "applies", eq = "live"}, {json = "origins", type = "list"}]},
   {method = "PATCH", path = "/v1/yunshu/cors", json = {origins = ["https://example.test"]}, expect = [{status = 200}, {json = "origins", contains = "https://example.test"}]},
   {method = "GET", path = "/v1/yunshu/cors", expect = [{status = 200}, {json = "origins", contains = "https://example.test"}]},
+  {method = "OPTIONS", path = "/v1/chat/completions", headers = {Origin = "https://example.test", "Access-Control-Request-Method" = "POST", "Access-Control-Request-Headers" = "authorization,content-type"}, expect = [{status = 200}, {header = "access-control-allow-origin", eq = "https://example.test"}, {header = "access-control-allow-methods", contains = "POST"}, {header = "access-control-allow-headers", contains = "Authorization"}]},
+  {method = "OPTIONS", path = "/v1/chat/completions", headers = {Origin = "https://not-listed.test", "Access-Control-Request-Method" = "POST"}, expect = [{status = 400}, {header = "access-control-allow-origin", absent = true}]},
   {method = "PATCH", path = "/v1/yunshu/cors", json = {origins = ["not a url"]}, expect = [{status = 422}, {json = "error.message", contains = "invalid"}]},
   {method = "PATCH", path = "/v1/yunshu/cors", json = {origins = ["*"]}, expect = [{status = 400}]},
   {method = "GET", path = "/v1/yunshu/logs", params = {limit = 5}, expect = [{status = 200}, {json = "records", type = "list"}, {json = "capacity", type = "int"}]},

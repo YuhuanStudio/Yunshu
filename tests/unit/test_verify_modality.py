@@ -75,10 +75,15 @@ def embeddings(kw, scale=1.0):
     return Resp(200, {"data": data, "usage": {"prompt_tokens": 9}})
 
 
+def api_embed(kw):
+    r = embeddings({"json": {"input": kw["json"]["input"]}})
+    return Resp(200, {"embeddings": [d["embedding"] for d in r._body["data"]]})
+
+
 def test_embeddings_pass_and_catch_no_usage():
-    modality.run(cell("embeddings"), ctx({"/v1/embeddings": embeddings}))
+    modality.run(cell("embeddings"), ctx({"/v1/embeddings": embeddings, "/api/embed": api_embed}))
     with pytest.raises(Fail, match="usage"):
-        modality.run(cell("embeddings"), ctx({"/v1/embeddings": lambda kw: Resp(200, {"data": [{"index": i, "embedding": [1.0, 2.0]} for i in range(len(kw["json"]["input"]))]})}))
+        modality.run(cell("embeddings"), ctx({"/v1/embeddings": lambda kw: Resp(200, {"data": [{"index": i, "embedding": [1.0, 2.0]} for i in range(len(kw["json"]["input"]))]}), "/api/embed": api_embed}))
 
 
 def test_embeddings_reject_nan():
@@ -88,16 +93,52 @@ def test_embeddings_reject_nan():
         return r
 
     with pytest.raises(Fail, match="NaN"):
-        modality.run(cell("embeddings"), ctx({"/v1/embeddings": bad}))
+        modality.run(cell("embeddings"), ctx({"/v1/embeddings": bad, "/api/embed": api_embed}))
+
+
+RERANKED = {"results": [{"index": 1, "relevance_score": 0.9}, {"index": 0, "relevance_score": 0.2}, {"index": 2, "relevance_score": 0.1}]}
+
+
+def score_route(scores):
+    return lambda kw: Resp(200, {"data": [{"index": i, "score": v} for i, v in enumerate(scores)]})
 
 
 def test_rerank_order():
-    def good(kw):
-        return Resp(200, {"results": [{"index": 1, "relevance_score": 0.9}, {"index": 0, "relevance_score": 0.2}, {"index": 2, "relevance_score": 0.1}]})
-
-    modality.run(cell("rerank"), ctx({"/v1/rerank": good}))
+    modality.run(cell("rerank"), ctx({"/v1/rerank": lambda kw: Resp(200, RERANKED), "/v1/score": score_route([0.2, 0.9, 0.1])}))
     with pytest.raises(Fail, match="not first"):
-        modality.run(cell("rerank"), ctx({"/v1/rerank": lambda kw: Resp(200, {"results": [{"index": 0, "relevance_score": 0.9}, {"index": 1, "relevance_score": 0.2}, {"index": 2, "relevance_score": 0.1}]})}))
+        modality.run(cell("rerank"), ctx({"/v1/rerank": lambda kw: Resp(200, {"results": [{"index": 0, "relevance_score": 0.9}, {"index": 1, "relevance_score": 0.2}, {"index": 2, "relevance_score": 0.1}]}), "/v1/score": score_route([0.9, 0.2, 0.1])}))
+
+
+def test_rerank_order_must_equal_the_score_order():
+    with pytest.raises(Fail, match="orders the same pairs"):
+        modality.run(cell("rerank"), ctx({"/v1/rerank": lambda kw: Resp(200, RERANKED), "/v1/score": score_route([0.9, 0.2, 0.1])}))
+
+
+def test_embeddings_must_be_unit_length_and_match_api_embed():
+    def unnormalized(kw):
+        r = embeddings(kw)
+        for d in r._body.get("data", []):
+            if isinstance(d["embedding"], list):
+                d["embedding"] = [x * 3 for x in d["embedding"]]
+        return r
+
+    with pytest.raises(Fail, match="unit length"):
+        modality.run(cell("embeddings"), ctx({"/v1/embeddings": unnormalized, "/api/embed": api_embed}))
+    with pytest.raises(Fail, match="/api/embed differs"):
+        modality.run(cell("embeddings"), ctx({"/v1/embeddings": embeddings, "/api/embed": lambda kw: Resp(200, {"embeddings": [[1.0] + [0.0] * 255]})}))
+
+
+OCR_TEXT = "INVOICE 48213 Total due: 1,275 EUR Pay before 2026-12-31"
+
+
+def test_ocr_reads_the_drawn_words_and_counts_the_image():
+    modality.run(cell("ocr"), ctx({"/v1/ocr": lambda kw: Resp(200, {"text": OCR_TEXT, "usage": {"prompt_tokens": 300}})}))
+    with pytest.raises(Fail, match="lacks"):
+        modality.run(cell("ocr"), ctx({"/v1/ocr": lambda kw: Resp(200, {"text": "INVOICE"})}))
+    with pytest.raises(Fail, match="prompt_tokens"):
+        modality.run(cell("ocr"), ctx({"/v1/ocr": lambda kw: Resp(200, {"text": OCR_TEXT, "usage": {"prompt_tokens": 0}})}))
+    with pytest.raises(Fail, match="drawn words"):
+        modality.run(cell("ocr"), ctx({"/v1/ocr": lambda kw: Resp(200, {"text": "48213 1275 2026-12-31 x"})}))
 
 
 def wav(seconds):

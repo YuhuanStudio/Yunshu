@@ -117,7 +117,14 @@ def _embeddings(cell: Cell, ctx: Ctx) -> Outcome:
         bad.append(
             f"a paraphrase (cos {_cos(va, vb):.3f}) is not nearer than an unrelated text (cos {_cos(va, vc):.3f})"
         )
+    if _cos(va, vb) - _cos(va, vc) < 0.05:
+        bad.append(f"the paraphrase margin over the unrelated text is {_cos(va, vb) - _cos(va, vc):.3f}, under 0.05")
+    if abs(math.sqrt(sum(x * x for x in va)) - 1.0) > 0.02:
+        bad.append(f"the embedding is not unit length (norm {math.sqrt(sum(x * x for x in va)):.3f})")
     single = _embed(ctx, [a])[0]
+    ollama = _post(ctx, "/api/embed", json={"model": ctx.vars["model"], "input": [a]}).json().get("embeddings") or [[]]
+    if len(ollama[0]) != len(single) or _cos(ollama[0], single) < 0.999:
+        bad.append("/api/embed differs from /v1/embeddings for the same text")
     drift = 1 - _cos(single, va)
     if drift > 1e-3:
         bad.append(
@@ -244,6 +251,10 @@ def _rerank(cell: Cell, ctx: Ctx) -> Outcome:
         raise Fail(
             f"the passport document is not first: order {[r.get('index') for r in res]}"
         )
+    sc = _post(ctx, "/v1/score", json={"model": ctx.vars["model"], "text_1": "How do I renew my passport?", "text_2": docs}).json()
+    by_score = [r["index"] for r in sorted(sc.get("data") or [], key=lambda r: r["score"], reverse=True)]
+    if by_score != [r.get("index") for r in res]:
+        raise Fail(f"/v1/rerank ranks {[r.get('index') for r in res]} but /v1/score orders the same pairs {by_score}")
     return Outcome(
         evidence={"order": [r.get("index") for r in res], "top_score": scores[0]}
     )
@@ -390,7 +401,14 @@ def _ocr(cell: Cell, ctx: Ctx) -> Outcome:
     missing = [t for t in ("48213", "1275", "2026-12-31") if t not in squashed]
     if missing:
         raise Fail(f"the OCR text lacks {missing}: {text[:160]!r}")
-    return Outcome(evidence={"chars": len(text)})
+    words = [w for ln in lines for w in re.findall(r"[\w-]+", ln.lower().replace(",", ""))]
+    heard = [w for w in words if w in re.sub(r"[,]", "", text.lower())]
+    if len(heard) / len(words) < 0.8:
+        raise Fail(f"only {len(heard)} of {len(words)} drawn words were read back: {text[:160]!r}")
+    usage = r.json().get("usage") or {}
+    if usage.get("prompt_tokens", 1) <= 0:
+        raise Fail(f"an image was read but usage.prompt_tokens is {usage.get('prompt_tokens')}")
+    return Outcome(evidence={"chars": len(text), "words_read": f"{len(heard)}/{len(words)}"})
 
 
 def _png_image(ctx: Ctx, prompt: str, size: str, steps: int, seed: int):

@@ -19,7 +19,7 @@ step = [
     {status = 200}, {json = "state", eq = "done"}, {json = "bytes_total", gt = 0}, {json = "bytes_done", eq_sum = ["bytes_total"]},
     {json = "files.0.name", eq = "README.md"},
   ]},
-  {method = "GET", path = "/v1/yunshu/downloads", expect = [{status = 200}, {json = "downloads.*.id", contains = "${jid}"}, {json = "free_bytes", gt = 0}]},
+  {method = "GET", path = "/v1/yunshu/downloads", expect = [{status = 200}, {json = "downloads.*.id", contains = "${jid}"}, {json = "downloads.?id=${jid}.state", eq = ["done"]}, {json = "free_bytes", gt = 0}]},
   {method = "DELETE", path = "/v1/yunshu/downloads/${jid}", expect = [{status = 200}, {json = "state", eq = "done"}]},
 ]
 
@@ -35,8 +35,8 @@ requires = ["chat"]
 tiers = ["merge", "release", "bringup"]  # not nightly: long polled lifecycles would push the 27B nightly estimate over its budget
 est_s = 240
 step = [
-  {method = "POST", path = "/v1/files", data = {purpose = "batch"}, files = {file = {filename = "batch.jsonl", content = '''{"custom_id": "req-0", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 0."}], "max_tokens": 12}}
-{"custom_id": "req-1", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 1."}], "max_tokens": 12}}
+  {method = "POST", path = "/v1/files", data = {purpose = "batch"}, files = {file = {filename = "batch.jsonl", content = '''{"custom_id": "req-0", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 0."}], "max_tokens": 12, "enable_thinking": false}}
+{"custom_id": "req-1", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 1."}], "max_tokens": 12, "enable_thinking": false}}
 '''}}, expect = [{status = 200}, {json = "purpose", eq = "batch"}, {json = "id", nonempty = true}], save = {in_id = "id"}},
   {method = "POST", path = "/v1/batches", json = {input_file_id = "${in_id}", endpoint = "/v1/chat/completions", completion_window = "24h"}, expect = [{status = 200}, {json = "object", eq = "batch"}, {json = "input_file_id", eq = "${in_id}"}], save = {bid = "id"}},
   {method = "GET", path = "/v1/batches", expect = [{status = 200}, {json = "data.*.id", contains = "${bid}"}]},
@@ -46,7 +46,8 @@ step = [
   ], save = {out_id = "output_file_id"}},
   {method = "GET", path = "/v1/files/${out_id}/content", expect = [
     {status = 200}, {text = true, matches = '"custom_id":\s*"req-0"'}, {text = true, matches = '"custom_id":\s*"req-1"'},
-    {text = true, matches = '"status_code":\s*200'},
+    {text = true, matches = '"status_code":\s*200'}, {jsonl = "", len_eq = 2}, {jsonl = "*.custom_id", unique = true},
+    {jsonl = "*.response.status_code", all_eq = 200}, {jsonl = "*.response.body.choices.0.message.content", all_nonempty = true},
   ]},
   {method = "POST", path = "/v1/batches", json = {input_file_id = "file-nope", endpoint = "/v1/chat/completions", completion_window = "24h"}, expect = [{status = [400, 404]}, {json = "error.message", nonempty = true}, {json = "error.type", nonempty = true}]},
   {method = "POST", path = "/v1/files", data = {purpose = "batch"}, files = {file = {filename = "big.jsonl", content = '''{"custom_id": "req-0", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "${model}", "messages": [{"role": "user", "content": "Reply with the number 0."}], "max_tokens": 12}}

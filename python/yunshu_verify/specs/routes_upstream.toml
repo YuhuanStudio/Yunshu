@@ -97,3 +97,60 @@ step = [
   {method = "POST", path = "/tavily/research", timeout = 120, json = {input = "What is the weather in Paris?", model = "mini", output_schema = {properties = {answer = {type = "string", description = "Answer grounded in the supplied weather sources"}}, required = ["answer"]}}, expect = [{status = 200}, {json = "request_id", nonempty = true}], save = {rid = "request_id"}},
   {method = "GET", path = "/tavily/research/${rid}", params = {include_usage = "true"}, poll = {field = "status", until = ["completed", "failed"], every = 1, within = 240}, expect = [{status = 200}, {json = "status", eq = "completed"}, {json = "content", type = "dict"}]},
 ]
+
+# The same two connectors through the official SDKs: the typed models must parse mcp_list_tools / mcp_call (openai) and the mcp_tool_use / mcp_tool_result blocks (anthropic).
+[cell.sdk_mcp_connector_fake_server]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:POST /v1/responses", "route:POST /v1/messages"]
+level = "L1"
+kind = "sdk_case"
+sdk = "openai"
+target = ["server"]
+requires = ["chat"]
+est_s = 10
+env = { YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE = "1" }
+upstream = [{name = "mcp", port = 18993, routes = [
+  {method = "POST", path = "/mcp", rpc = "initialize", result = {protocolVersion = "2025-03-26", capabilities = {tools = {}}, serverInfo = {name = "fake-mcp", version = "1"}}},
+  {method = "POST", path = "/mcp", rpc = "tools/list", result = {tools = [{name = "echo_upper", description = "Upper-case the text.", inputSchema = {type = "object", properties = {text = {type = "string"}}, required = ["text"]}}]}},
+  {method = "POST", path = "/mcp", rpc = "tools/call", result = {content = [{type = "text", text = "HELLO"}]}},
+  {method = "POST", path = "/mcp", status = 202, text = "", content_type = "text/plain"},
+]}]
+step = [
+  {call = "responses.create", args = {model = "${model}", max_output_tokens = 512, tool_choice = "required", input = "Use the echo_upper tool on the text hello.", tools = [{type = "mcp", server_label = "fake", server_url = "${upstream.mcp}/mcp", require_approval = "never"}]}, expect = [{json = "output.*.type", contains = "mcp_list_tools"}, {json = "output.*.tools.*.name", contains = "echo_upper"}, {json = "output.*.output", joined_matches = "(?i)hello", when = {json = "output.*.type", contains = "mcp_call"}}], upstream_saw = [{name = "mcp", path = "/mcp", rpc = "initialize", min = 1}, {name = "mcp", path = "/mcp", rpc = "tools/list", min = 1}]},
+]
+
+[cell.sdk_anthropic_mcp_connector_fake_server]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:POST /v1/messages"]
+level = "L1"
+kind = "sdk_case"
+sdk = "anthropic"
+target = ["server"]
+requires = ["chat"]
+est_s = 10
+env = { YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE = "1" }
+upstream = [{name = "mcp", port = 18993, routes = [
+  {method = "POST", path = "/mcp", rpc = "initialize", result = {protocolVersion = "2025-03-26", capabilities = {tools = {}}, serverInfo = {name = "fake-mcp", version = "1"}}},
+  {method = "POST", path = "/mcp", rpc = "tools/list", result = {tools = [{name = "echo_upper", description = "Upper-case the text.", inputSchema = {type = "object", properties = {text = {type = "string"}}, required = ["text"]}}]}},
+  {method = "POST", path = "/mcp", rpc = "tools/call", result = {content = [{type = "text", text = "HELLO"}]}},
+  {method = "POST", path = "/mcp", status = 202, text = "", content_type = "text/plain"},
+]}]
+step = [
+  {call = "beta.messages.create", args = {model = "${model}", max_tokens = 512, betas = ["mcp-client-2025-11-20"], tool_choice = {type = "any"}, mcp_servers = [{type = "url", url = "${upstream.mcp}/mcp", name = "fake"}], tools = [{type = "mcp_toolset", mcp_server_name = "fake"}], messages = [{role = "user", content = "Use the echo_upper tool on the text hello."}]}, expect = [{json = "content.*.type", contains = "mcp_tool_use"}, {json = "content.*.type", contains = "mcp_tool_result"}], upstream_saw = [{name = "mcp", path = "/mcp", rpc = "tools/list", min = 1}]},
+]
+
+# Server-side web search through the SDKs against the fake SearXNG: the typed models parse server_tool_use / web_search_tool_result (anthropic) and web_search_call (openai).
+[cell.sdk_web_search_fake_searxng]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:POST /v1/messages", "route:POST /v1/responses"]
+level = "L1"
+kind = "sdk_case"
+sdk = "anthropic"
+target = ["server"]
+requires = ["chat"]
+est_s = 10
+env = { YUNSHU_WEB_SEARCH_PROVIDER = "searxng", YUNSHU_SEARXNG_URL = "http://127.0.0.1:18991" }
+upstream = [{name = "searxng", port = 18991, routes = [{method = "GET", path = "/search", json = {results = [{url = "https://example.org/paris-weather", title = "Paris weather today", content = "Paris is sunny, 21 degrees Celsius."}, {url = "https://example.org/paris-forecast", title = "Paris forecast", content = "Dry all week in Paris."}]}}]}]
+step = [
+  {call = "messages.create", args = {model = "${model}", max_tokens = 512, tool_choice = {type = "tool", name = "web_search"}, tools = [{type = "web_search_20250305", name = "web_search", max_uses = 1}], messages = [{role = "user", content = "Search the web for the weather in Paris."}]}, expect = [{json = "content.*.type", contains = "server_tool_use"}, {json = "content.*.type", contains = "web_search_tool_result"}, {json = "content.*.content.*.url", contains = "https://example.org/paris-weather"}], upstream_saw = [{name = "searxng", path = "/search", min = 1}]},
+]

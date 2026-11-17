@@ -264,3 +264,17 @@ est_s = 90
 step = [
   {call = "audio.translations.create", args = {model = "${model}", file = {filename = "zh.wav", gen = {kind = "speech", text = "今天天气很好，我们一起去公园散步吧。", voice = "Meijia", rate = 16000}, type = "audio/wav"}}, expect = [{json = "text", nonempty = true}, {json = "text", matches = '^[^\u2E80-\uFFFF]+$'}]},
 ]
+
+# Voice enrollment through the openai SDK's typed calls: a consent recording, then a voice made from a sample under that consent.
+[cell.sdk_openai_voices_create]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:POST /v1/audio/voice_consents", "route:POST /v1/audio/voices"]
+level = "L1"
+kind = "sdk_case"
+sdk = "openai"
+target = ["server"]
+est_s = 10
+step = [
+  {call = "audio.voice_consents.create", args = {name = "SDK consent", language = "en", recording = {filename = "consent.wav", gen = {kind = "wav", seconds = 0.1, rate = 24000, silent = true}, type = "audio/wav"}}, expect = [{json = "object", eq = "audio.voice_consent"}, {json = "id", nonempty = true}], save = {cid = "id"}},
+  {call = "audio.voices.create", args = {name = "SDK voice", consent = "${cid}", audio_sample = {filename = "sample.wav", gen = {kind = "wav", seconds = 0.1, rate = 24000, silent = true}, type = "audio/wav"}}, expect = [{json = "object", eq = "audio.voice"}, {json = "type", eq = "audio_sample"}, {json = "name", eq = "SDK voice"}]},
+]

@@ -28,6 +28,7 @@ import re
 from .. import expect as ex
 from ..spec import Cell
 from . import Ctx, Fail, Outcome, binary, register
+from . import _fake_upstream as fake
 
 SDKS = ("openai", "anthropic")
 STEP_KEYS = {
@@ -42,8 +43,9 @@ STEP_KEYS = {
     "validate",
     "ws",
     "until",
+    "upstream_saw",
 }
-_VAR = re.compile(r"\$\{(\w+)\}")
+_VAR = re.compile(r"\$\{([\w.]+)\}")
 
 
 def validate(cell: Cell) -> None:
@@ -53,6 +55,11 @@ def validate(cell: Cell) -> None:
     steps = p.get("step")
     if not steps or not isinstance(steps, list):
         raise ValueError("sdk_case needs a non-empty `step` list")
+    names = {s["name"] for st in steps for s in st.get("upstream_saw", []) if isinstance(s, dict) and isinstance(s.get("name"), str)}
+    if "upstream" in p:
+        fake.validate(p["upstream"], "sdk_case", names)
+    elif names:
+        raise ValueError("upstream_saw needs an upstream list in the cell")
     for n, st in enumerate(steps):
         where = f"step {n}"
         if set(st) - STEP_KEYS:
@@ -136,17 +143,16 @@ def client(sdk: str, http):
 
 
 def _files(args: dict) -> dict:
-    f = args.get("file")
-    if isinstance(f, dict) and "filename" in f:
-        args = {
-            **args,
-            "file": (
+    """Any argument ``{filename, content | gen, type}`` becomes the SDK's upload tuple (``file``, ``recording``, ``audio_sample``...)."""
+    out = dict(args)
+    for k, f in args.items():
+        if isinstance(f, dict) and "filename" in f:
+            out[k] = (
                 f["filename"],
                 binary.build(f["gen"]) if "gen" in f else f["content"].encode(),
                 *([f["type"]] if f.get("type") else []),
-            ),
-        }
-    return args
+            )
+    return out
 
 
 def dump(obj):
@@ -194,73 +200,77 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     sdk = client(cell.params["sdk"], ctx.client)
     saved: dict = dict(ctx.vars)
     seen = []
-    for n, st in enumerate(cell.params["step"]):
-        if "ws" in st:
-            label = f"step {n} ws responses"
+    with fake.serving(cell.params.get("upstream", [])) as ups:
+        for name, up in ups.items():
+            saved[f"upstream.{name}"] = up.url
+        for n, st in enumerate(cell.params["step"]):
+            if "ws" in st:
+                label = f"step {n} ws responses"
+                try:
+                    body = _ws_responses(ctx.client, sub(st.get("args", {}), saved), st["until"])
+                except Exception as exc:  # noqa: BLE001
+                    raise Fail(f"{label}: {type(exc).__name__}: {str(exc)[:200]}") from exc
+                if bad := [m for e in st["expect"] if (m := ex.check(sub(e, saved), 200, {}, body, str(body)))]:
+                    raise Fail(f"{label}: " + "; ".join(bad))
+                seen.append(["ws.responses", 200])
+                continue
+            fn = sdk
+            for part in st["call"].split("."):
+                fn = getattr(fn, part)
+            args = _files(sub(st.get("args", {}), saved))
+            label = f"step {n} {st['call']}"
+            status = 200
             try:
-                body = _ws_responses(ctx.client, sub(st.get("args", {}), saved), st["until"])
+                res = fn(**args)
             except Exception as exc:  # noqa: BLE001
-                raise Fail(f"{label}: {type(exc).__name__}: {str(exc)[:200]}") from exc
-            if bad := [m for e in st["expect"] if (m := ex.check(sub(e, saved), 200, {}, body, str(body)))]:
-                raise Fail(f"{label}: " + "; ".join(bad))
-            seen.append(["ws.responses", 200])
-            continue
-        fn = sdk
-        for part in st["call"].split("."):
-            fn = getattr(fn, part)
-        args = _files(sub(st.get("args", {}), saved))
-        label = f"step {n} {st['call']}"
-        status = 200
-        try:
-            res = fn(**args)
-        except Exception as exc:  # noqa: BLE001
-            code = getattr(exc, "status_code", None)
-            if "error" not in st or code is None:
-                raise Fail(f"{label}: {type(exc).__name__}: {str(exc)[:200]}") from exc
-            status, body = code, {"status": code, "body": getattr(exc, "body", None)}
-        else:
-            if "error" in st:
-                raise Fail(
-                    f"{label}: expected an API error {st['error']}, the call succeeded"
-                )
-            if args.get("stream"):
-                body = {"events": [dump(e) for e in res], "done": True}
-            elif "bytes" in st:
-                data = res.read() if hasattr(res, "read") else bytes(res)
-                body = {"size": len(data), "text": data.decode("utf-8", "replace")}
+                code = getattr(exc, "status_code", None)
+                if "error" not in st or code is None:
+                    raise Fail(f"{label}: {type(exc).__name__}: {str(exc)[:200]}") from exc
+                status, body = code, {"status": code, "body": getattr(exc, "body", None)}
             else:
-                body = dump(res)
-        if "error" in st and status != st["error"]:
-            raise Fail(f"{label}: API error {status}, expected {st['error']}")
-        if "validate" in st and isinstance(body, dict) and "events" in body:
-            _validate_events(st["validate"], body["events"], label)
-        bad = [
-            m
-            for e in st.get("expect", [])
-            if (m := ex.check(sub(e, saved), status, {}, body, str(body)))
-        ]
-        if bad:
-            raise Fail(f"{label}: " + "; ".join(bad))
-        for name, path in st.get("save", {}).items():
-            got = ex.lookup(body, path)
-            if got is ex.MISSING:
-                raise Fail(f"{label}: cannot save {name}: {path} is absent")
-            saved[name] = got
-        for name, paths in st.get("sum", {}).items():
-            vals = [ex.lookup(body, p) for p in paths]
-            saved[name] = sum(
-                v
-                for v in vals
-                if isinstance(v, (int, float)) and not isinstance(v, bool)
-            )
-        for name, path in st.get("join", {}).items():
-            got = ex.lookup(body, path)
-            saved[name] = "".join(
-                x
-                for x in (got if isinstance(got, list) else [got])
-                if isinstance(x, str)
-            )
-        seen.append([st["call"], status])
+                if "error" in st:
+                    raise Fail(
+                        f"{label}: expected an API error {st['error']}, the call succeeded"
+                    )
+                if args.get("stream"):
+                    body = {"events": [dump(e) for e in res], "done": True}
+                elif "bytes" in st:
+                    data = res.read() if hasattr(res, "read") else bytes(res)
+                    body = {"size": len(data), "text": data.decode("utf-8", "replace")}
+                else:
+                    body = dump(res)
+            if "error" in st and status != st["error"]:
+                raise Fail(f"{label}: API error {status}, expected {st['error']}")
+            if "validate" in st and isinstance(body, dict) and "events" in body:
+                _validate_events(st["validate"], body["events"], label)
+            bad = [
+                m
+                for e in st.get("expect", [])
+                if (m := ex.check(sub(e, saved), status, {}, body, str(body)))
+            ]
+            bad += [m for sw in st.get("upstream_saw", []) if (m := fake.check_saw(sw, ups))]
+            if bad:
+                raise Fail(f"{label}: " + "; ".join(bad))
+            for name, path in st.get("save", {}).items():
+                got = ex.lookup(body, path)
+                if got is ex.MISSING:
+                    raise Fail(f"{label}: cannot save {name}: {path} is absent")
+                saved[name] = got
+            for name, paths in st.get("sum", {}).items():
+                vals = [ex.lookup(body, p) for p in paths]
+                saved[name] = sum(
+                    v
+                    for v in vals
+                    if isinstance(v, (int, float)) and not isinstance(v, bool)
+                )
+            for name, path in st.get("join", {}).items():
+                got = ex.lookup(body, path)
+                saved[name] = "".join(
+                    x
+                    for x in (got if isinstance(got, list) else [got])
+                    if isinstance(x, str)
+                )
+            seen.append([st["call"], status])
     return Outcome(evidence={"calls": seen})
 
 

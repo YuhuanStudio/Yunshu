@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import shutil
+import sys
 import tempfile
 import time
 import uuid
@@ -111,6 +112,13 @@ def split_multi(env: tuple) -> tuple[dict, list[str]]:
     return d, extra
 
 
+def expand_env(env: dict) -> dict:
+    """``${repo}`` (the checkout root) and ``${python}`` (this interpreter) inside an env value, so a cell can name a fixture script in the checkout."""
+    from . import REPO_ROOT
+
+    return {k: v.replace("${repo}", str(REPO_ROOT)).replace("${python}", sys.executable) if isinstance(v, str) else v for k, v in env.items()}
+
+
 def build_models_dir(entry: dict, extra: list[str], dirs: list[Path], root: Path) -> tuple[Path, dict[str, Path]]:
     """A directory of symlinks to the primary and the extra checkpoints (by checkpoint directory name); returns it and name -> path."""
     root.mkdir(parents=True, exist_ok=True)
@@ -182,7 +190,7 @@ def run_model(
                 multi_root, links = build_models_dir(entry, extra, dirs, multi_root)
             srv = Server(
                 primary,
-                SESSION_ENV | plain_env,
+                SESSION_ENV | expand_env(plain_env),
                 (log_root or Path(tempfile.gettempdir()))
                 / f"{sid.replace('/', '_')}.log",
                 **({"models_dir": multi_root} if multi_root else {}),
@@ -255,7 +263,7 @@ def _run_own_server_cells(entry, cells, env, sid, base, items, emit, *, run_id, 
     ctx = Ctx(
         model=entry,
         items=items,
-        vars={"model_dir": str(primary), "server_env": SESSION_ENV | plain, "log_root": str(log_root or tempfile.gettempdir()), "nonce": uuid.uuid4().hex[:12]},
+        vars={"model_dir": str(primary), "server_env": SESSION_ENV | expand_env(plain), "log_root": str(log_root or tempfile.gettempdir()), "nonce": uuid.uuid4().hex[:12]},
     )
     out = runner.execute(runner.Plan(cells, []), ctx, emit, run_id=run_id, session_id=sid, model=entry["id"])
     emit({**base, "status": "done", "load_s": 0.0})

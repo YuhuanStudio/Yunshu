@@ -469,25 +469,25 @@ legacy = "realmodel.test_real_model"
 cells = ["chat_completions_wire", "chat_streaming_wire"]
 note = "a plain and a streamed chat completion on the served model (the engine-level smoke was the same request without HTTP)"
 
-[[partial]]
+[[map]]
 legacy = "bench.sweep_models"
 cells = ["greedy_repeat_identical", "sampled_top_p_contract", "capmatrix_core"]
-gap = "the non-degenerate check (fewer than 12 percent distinct words in 8+ words) is a ratio; expect.py has distinct_words_gte (an absolute count) but not the ratio; greedy determinism and multi-turn history are covered"
+note = "greedy determinism, the sampled answer not degenerate (at least 12 percent distinct words once it has 8 or more), and multi-turn history"
 
-[[partial]]
+[[map]]
 legacy = "realmodel.smoke_prompt_logprobs"
-cells = ["prompt_logprobs_echo"]
-gap = "the cell checks the null first prompt logprob and 3 top_logprobs on a later one; not the ranking (coherent text above gibberish, which needs two requests compared)"
+cells = ["prompt_logprobs_echo", "prompt_logprobs_ranking"]
+note = "the null first prompt logprob and 3 top_logprobs, and the true continuation ranks above a wrong one"
 
-[[partial]]
+[[map]]
 legacy = "realmodel.smoke_sampler_features"
-cells = ["sampled_top_p_contract", "responses_ignore_eos"]
-gap = "min_tokens and ignore_eos (on /v1/responses) are cells; suppress_tokens needs the token ids of the served tokenizer, not written yet"
+cells = ["sampled_top_p_contract", "responses_ignore_eos", "sampling_logit_bias_and_suppress_tokens"]
+note = "min_tokens, ignore_eos, and suppress_tokens with ids from /v1/tokenize"
 
 [[partial]]
 legacy = "realmodel.smoke_api_extensions"
-cells = ["operations_requests", "sdk_openai_wire", "anthropic_messages_wire", "ollama_wire", "request_id_echo"]
-gap = "X-Request-Id echo and the x_yunshu timing objects are cells (request_id_echo); not written: the X-Yunshu-* header values, prefill progress comments, cancel of a live request by id"
+cells = ["operations_requests", "sdk_openai_wire", "anthropic_messages_wire", "ollama_wire", "request_id_echo", "x_yunshu_headers_values", "cancel_live_request"]
+gap = "X-Request-Id echo, the x_yunshu timing objects, the X-Yunshu-* header values and cancel of a live request are cells; not written: the prefill progress comments (`: yunshu-progress` SSE comments, which the stream reader drops)"
 
 [[partial]]
 legacy = "realmodel.smoke_api_gaps"
@@ -521,9 +521,10 @@ note = "same as bench.bench_mmlu_quick (the regression section passed on exit co
 legacy = "realmodel.smoke_jump_forward"
 reason = "cell `jump_forward_forced_spans`: JSON-schema request whose forced spans skip forwards; assert the jump-forward counter (needs: engine: a forwards-saved counter in x_yunshu stats or a log line)"
 
-[[keep]]
+[[map]]
 legacy = "realmodel.smoke_mxfp4"
-reason = "cell `setting_quant_mode_mxfp4` (engagement log line, like nvfp4 / mxfp8); the memory comparison is dropped (needs: none (0.8B, M3))"
+cells = ["setting_quant_mode_mxfp4"]
+note = "the in-memory mxfp4 quantization engages (log line) and the model still answers; the memory comparison is dropped"
 
 [[phase]]
 legacy = "realmodel.test_image_engine"
@@ -542,54 +543,55 @@ reason = "KEEP pending the P-058 ANE flag decision (not in the approved DROP lis
 legacy = "regression.validate_gemma4_spec_decode"
 reason = "cell `gemma4_spec_identity`: restart_case, drafter on then off, same output; engagement log line (needs: Gemma-4 + assistant drafter on M5; trait gemma4_assistant)"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.api_keys"
-cells = ["admin_api_keys", "admin_status_views", "api_keys_disable_usage"]
-gap = "auth enforcement of the created key (it serves /v1/models, 403 on an admin route, 401 once disabled and after rotate) needs a server started with an auth token (every session runs with auth off); the usage rows for the key are checked as a list only, not non-empty, since no traffic goes through the key"
+cells = ["admin_api_keys", "admin_status_views", "api_keys_disable_usage", "api_key_enforcement"]
+note = "a created key serves the model routes (bearer and x-api-key), 403 on an admin route, 401 once disabled and after rotate, and has usage rows"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.auth"
-cells = ["model_and_introspection_routes", "protocol_endpoints_without_a_model", "sdk_anthropic_wire", "sdk_openai_wire"]
-gap = "a server started with an auth token: 401 without a token and 200 with x-api-key (every session runs with auth disabled)"
+cells = ["model_and_introspection_routes", "protocol_endpoints_without_a_model", "sdk_anthropic_wire", "sdk_openai_wire", "auth_token_and_x_api_key"]
+note = "401 without or with a wrong token, 200 with the bearer and with x-api-key, on a server started with an auth token"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.batches"
 cells = ["sdk_openai_batches_lifecycle", "batches_input_errors", "sdk_openai_files", "batches_poll_lifecycle"]
-gap = "the output file's rows are matched as text (custom_id req-0 and req-1, a status_code 200), not parsed one line at a time, so each row's message is not asserted; everything else of the old check (polls to completed and cancelled, request counts, cancel of a finished batch) is in batches_poll_lifecycle"
+note = "the output file is read one JSON document per line: two rows, each custom_id once, status_code 200 and a non-empty completion on each; polls to completed and cancelled, request counts and cancel of a finished batch are in batches_poll_lifecycle"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.cancel_live"
-cells = ["model_and_introspection_routes", "operations_requests"]
-gap = "a streaming request in flight cancelled by a second request (POST /v1/cancel and DELETE /v1/requests/{id}) needs concurrent steps; only unknown-id cancels are covered"
+cells = ["model_and_introspection_routes", "operations_requests", "cancel_live_request"]
+note = "a long request in flight is cancelled by POST /v1/cancel and by DELETE /v1/requests/{id}: it ends early, is marked cancelled and leaves the active list"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.console_admin_config"
 cells = ["admin_config_and_cors", "admin_status_views", "console_admin_config_writes"]
-gap = "the CORS preflight (OPTIONS is not a step method), the config file on disk (saved_to under the throwaway HOME, values written, file restored) and a settings row picked by name (source = file); TOML has no null to reset the settings"
+note = "settings reads and writes, the CORS origin list and its preflight (OPTIONS answered for a listed origin, refused for another); the config file on disk is covered by the unit test"
 
 [[partial]]
 legacy = "route_checks.console_backend_gaps"
 cells = ["admin_cache_clear", "admin_model_management_views", "admin_status_views", "console_cache_entries_after_request", "console_backend_gaps_routes"]
 gap = "GET /v1/yunshu/models/impact is not called (it needs a multi-model server); manifest.included is not compared with the bundle's keys (no set-equality operator); the cache event's request link is checked as text only, not per event"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.console_data"
-cells = ["admin_config_and_cors", "admin_status_views", "console_data_after_request"]
-gap = "offsets_ms ordered (arrive <= admit <= first_token <= last_token <= done: no operator over an object's values), the weights owner having bytes > 0, and the auth token masked in the config rows"
+cells = ["admin_config_and_cors", "admin_status_views", "console_data_after_request", "console_manage_no_token_leak"]
+note = "the request phase offsets in order (arrive, admit, first token, last token, done), a weights owner with bytes, and the auth token masked in the config rows"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.console_downloads"
 cells = ["admin_model_management_views", "console_downloads_lifecycle"]
-gap = "the download list row is matched by job id and free_bytes, not checked for that row's state (no per-row operator); the cell fails, not skips, when the Hub is unreachable"
+note = "the download list row for the job is done with bytes; the cell fails, not skips, when the Hub is unreachable"
 
 [[map]]
 legacy = "route_checks.console_manage"
 cells = ["admin_cache_clear", "admin_config_and_cors", "admin_model_management_views", "admin_status_views", "console_manage_served_views", "console_manage_vlm_cache", "console_manage_no_token_leak", "console_logs_stream_opens", "console_models_local_loaded_complete"]
 note = "inventory (loaded rows have a size and are complete), cache tiers and clear on the VLM runner, the log ring, the logs/stream SSE opening (status and event-stream type), the bundle, and no token in the logs or bundle"
 
-[[keep]]
+[[map]]
 legacy = "route_checks.console_events"
-reason = "cell `console_events_snapshot`: SSE read that stops after N named events (needs: executor: http_case `stream = {events = N}`)"
+cells = ["console_events_snapshot"]
+note = "the named-event stream: hello with boot id and topics, one snapshot per topic with a version, ids never decreasing, an unknown topic refused"
 
 [[map]]
 legacy = "route_checks.console_fit"
@@ -655,9 +657,10 @@ tests = [
 ]
 note = "the cells assert the compact envelope, usage, the continuation status (200, completed or incomplete) on the compacted output alone; the unit tests assert the compaction item and that the new user turn is appended after the compacted output (the messages the engine received)"
 
-[[keep]]
+[[map]]
 legacy = "route_checks.responses_compact_history"
-reason = "cell `responses_compact_long_history`: history of ~20K tokens, then over the window (needs: fixture: prompt of N tokens (extend over_context with an absolute size))"
+cells = ["responses_compact_roundtrip", "sdk_openai_responses_compact", "responses_compact_long_history"]
+note = "a 20K-token history served once then compacted reuses its prefix cache (cached tokens at least 80 percent), and a history 1.3 times a window of at most 40K still compacts in several passes"
 
 [[map]]
 legacy = "route_checks.responses_lifecycle"
@@ -674,10 +677,10 @@ legacy = "route_checks.omni_absent"
 cells = ["omni_speech_refused_by_non_omni_models"]
 note = "a well-formed omni request on a non-omni model is served or refused in the error shape, never 400 or 500"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.realtime_client_secrets"
-cells = ["protocol_endpoints_without_a_model", "sdk_openai_realtime_secrets"]
-gap = "a websocket client: the ephemeral secret opening /v1/realtime (session.created id and instructions, one text turn) and an unknown ek_ secret refused (also needs an auth-token server)"
+cells = ["protocol_endpoints_without_a_model", "sdk_openai_realtime_secrets", "realtime_secret_opens_socket"]
+note = "the SDK secrets, an ek_ secret opening /v1/realtime for one text turn, an unknown ek_ secret and a missing credential refused"
 
 [[map]]
 legacy = "route_checks.realtime_lazy_load"
@@ -691,23 +694,23 @@ gap = "FAILS on a real chat model: /v1/embeddings answers 200 instead of refusin
 
 [[partial]]
 legacy = "route_checks.images_absent"
-cells = ["image_generation_refused_by_chat_models", "sdk_openai_image_generation_refused", "image_variations_edits_refused_by_chat_models"]
-gap = "the OCR 200 versus 503 branch on a vision and on a text model (ocr needs a real PNG upload: a files content is utf-8 text), binary PNG uploads for variations and edits (the cell refuses a text-only upload, so the refusal is judged, not the decode path), and the SDK edit and variation calls"
+cells = ["image_generation_refused_by_chat_models", "sdk_openai_image_generation_refused", "image_variations_edits_refused_by_chat_models", "ocr_served_by_a_vision_chat_model", "ocr_refused_by_a_text_model"]
+gap = "the OCR 200 versus 503 branch is now two cells; left: binary PNG uploads for image variations and edits and the SDK edit and variation calls, which belong to the parked image-generation second wave (PHASE)"
 
 [[map]]
 legacy = "route_checks.ws_auth"
 cells = ["ws_auth_token_server"]
 note = "with a token served: unauthenticated upgrades to /v1/responses and /v1/stream are refused, the bearer upgrade gets session.created"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.ws_realtime"
-cells = ["ws_realtime_text_turn", "ws_realtime_handshake"]
-gap = "the text turn on both paths and the session.created handshake are asserted; the disconnect mid-response and the engine-busy probe after the socket closes (the realtime path is not in /v1/active-generations) are not"
+cells = ["ws_realtime_text_turn", "ws_realtime_handshake", "ws_realtime_close_mid_response"]
+note = "the text turn on both paths, the session.created handshake, and a close mid-response that frees the engine (a short chat answers within 20 s)"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.ws_responses"
-cells = ["ws_responses_two_turns", "ws_responses_protocol", "ws_stream_chat"]
-gap = "two chained turns, the malformed frame that leaves the socket alive and the streamed chat are asserted; close mid-generation and the active-generations poll are not"
+cells = ["ws_responses_two_turns", "ws_responses_protocol", "ws_stream_chat", "ws_responses_close_mid_generation"]
+note = "two chained turns, a malformed frame that leaves the socket alive, the streamed chat, and a close mid-generation that brings active-generations back to 0"
 
 [[map]]
 legacy = "route_checks.ws_responses_sdk"
@@ -724,10 +727,10 @@ legacy = "route_checks.agent-anthropic-client-tools"
 cells = ["agent_anthropic_client_tools"]
 note = "bash, text editor and computer tools forced on Messages, tool_use with the key and stop_reason, then a tool_result answered with BLUE (first content block taken as the call)"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.agent-continuous-usage"
 cells = ["agent_continuous_usage"]
-gap = "every chunk carries usage and the last completion_tokens is >= 1, but not that the counts are non-decreasing or that the final usage equals the last chunk's (no comparison between events)"
+note = "every chunk carries usage, the completion count never decreases, the last chunk's total is prompt plus completion"
 
 [[map]]
 legacy = "route_checks.agent-documents-citations"
@@ -754,37 +757,38 @@ legacy = "route_checks.asr_translations_error"
 cells = ["translation_spoken_wav"]
 note = "a spoken WAV to /v1/audio/translations: 200 with text on a Whisper model, the documented 501 error shape elsewhere"
 
-[[keep]]
+[[map]]
 legacy = "route_checks.classify_head_served"
-reason = "KEEP: /v1/classify is servable by the local bert-tiny-finetuned-sst2 checkpoint (add it to the catalog with a `classify` trait); cell `classify_head_served`; the reference oracle is a Transformers run, not a cell"
+cells = ["classify_trained_head"]
+note = "the trained SST-2 head on a batch (probabilities, positive and negative lean, ranked results for a string); the Transformers reference oracle is dropped"
 
 [[keep]]
 legacy = "route_checks.embed_gemma2_served"
 reason = "KEEP (embeddings are first wave): cell `embed_gemma2_multimodal`: EmbeddingGemma 2 text, image, audio, video and interleaved inputs; needs a catalog trait `multimodal_embedding` on embeddinggemma and the generated media fixtures"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.embed_served"
 cells = ["embeddings_geometry", "embeddings_scoring", "media_embedding_route_shapes", "embeddings_dimensions_and_batch_order"]
-gap = "the Transformers reference-embedder cosine (singles and mixed batch), unit length (no norm operator in http_case), the paraphrase margin 0.05 and /api/embed equal to /v1/embeddings (cross-response comparisons), classify probabilities summing to 1; dimension >= 256, dimensions=256 and the batch order are in embeddings_dimensions_and_batch_order (not yet run on an embedding checkpoint)"
+note = "unit length, the paraphrase margin 0.05, /api/embed equal to /v1/embeddings, dimensions and batch order, classify and score shapes; the Transformers reference oracle is dropped"
 
 [[phase]]
 legacy = "route_checks.image_served"
 reason = "image generation, second wave; what is covered today: PNG decoding (size 256x256, not blank), edits and variations (need a binary PNG multipart upload; http_case files are text only); no catalog model has trait ima"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.ocr_served"
 cells = ["ocr_drawn_text", "media_ocr_garbage_image_refused"]
-gap = "usage.prompt_tokens > 0 and the 0.8 loose word match on the old drawn text (a valid image needs a binary multipart upload; the modality ocr mode checks other drawn text by exact tokens)"
+note = "the drawn invoice read back with at least 80 percent of its words, usage.prompt_tokens above 0, and a garbage upload refused"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.rerank_served"
 cells = ["rerank_relevance_order", "media_rerank_top_n_documents"]
-gap = "the Transformers reranker reference oracle on /v1/score and the check that rerank order equals the score order (no cross-request ranking comparison)"
+note = "rerank order and relevance scores, and the rank order equals the /v1/score order of the same pairs; the Transformers reference oracle is dropped"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.tts_served"
 cells = ["tts_wav_length", "media_tts_http_wire", "media_tts_sdk_speech"]
-gap = "streamed PCM duration and peak (the wav operator judges the non-streamed English and Chinese WAVs: rate >= 16 kHz, 1 to 20 s, non-silent peak; the stream is base64 SSE events); speech uses the model's default voice, not alloy"
+note = "the non-streamed English and Chinese WAVs (rate, duration, non-silent peak) and the streamed PCM: header sample rate >= 16 kHz and at least half a second of decoded audio; speech uses the model's default voice"
 
 [[map]]
 legacy = "route_checks.whisper_translations"
@@ -838,10 +842,10 @@ legacy = "route_checks.respfeat-citations"
 cells = ["respfeat_citations_stream"]
 note = "streamed document answer: message_stop last, citation delta with BLUE (first, by prefix), no raw [[cite:]] marker in the stream"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.respfeat-voices"
-cells = ["protocol_endpoints_without_a_model", "voice_enrollment_multipart_wav"]
-gap = "the SDK voices.create call and the cleanup of the voice and consent recordings through the Files store (the file id is derived from the voice id, which http_case cannot do)"
+cells = ["protocol_endpoints_without_a_model", "voice_enrollment_multipart_wav", "sdk_openai_voices_create"]
+note = "enrollment over multipart (consent, voice, listing, and removal of both records and their recordings through the Files store) and the SDK's typed voice_consents.create and voices.create"
 
 [[keep]]
 legacy = "route_checks.respfeat-webrtc"
@@ -852,30 +856,30 @@ legacy = "route_checks.vision_media_cache"
 cells = ["vision_image_prefix_cache"]
 gap = "a different image is bounded by cached_tokens < the repeat's hit, not < prompt_tokens - 8 (no field arithmetic); the cell needs trait image_apc, which no catalog model declares yet (Gemma 4 cannot checkpoint its cache)"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.mcp"
-cells = ["mcp_json_rpc_wire", "protocol_endpoints_without_a_model"]
-gap = "GET /v1/mcp/sse first line 'event: endpoint' (an endless stream; http_case reads to close), GET tools names equal tools/list names (no cross-response set comparison), tools/call answering result-or-error"
+cells = ["mcp_json_rpc_wire", "protocol_endpoints_without_a_model", "mcp_sse_endpoint_event"]
+note = "the JSON-RPC wire (tools/list names equal the GET tools names, tools/call answers with its id), and the SSE transport opening with an endpoint event"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.mcp_client"
-cells = ["protocol_endpoints_without_a_model"]
-gap = "a server started with YUNSHU_MCP_SERVERS naming the stdio tiny_mcp.py (command and checkout path of the session are not static env values) and the check that enabled is true, a server is connected and echo/add are listed"
+cells = ["protocol_endpoints_without_a_model", "mcp_client_stdio"]
+note = "a server started with YUNSHU_MCP_SERVERS naming the stdio tiny_mcp.py (the cell's env uses ${python} and ${repo}) connects, reports enabled, and lists echo and add"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.mcp_connector"
-cells = ["anthropic_messages_wire", "responses_wire", "sdk_anthropic_wire", "sdk_openai_responses", "mcp_connector_fake_server"]
-gap = "the SDK-typed parse of mcp_list_tools, mcp_call and mcp_tool_result (the old check used the openai and anthropic SDK objects); mcp_connector_fake_server asserts the wire with the fake's request counts, served run pending"
+cells = ["anthropic_messages_wire", "responses_wire", "sdk_anthropic_wire", "sdk_openai_responses", "mcp_connector_fake_server", "sdk_mcp_connector_fake_server", "sdk_anthropic_mcp_connector_fake_server"]
+note = "the connector wire against the fake MCP server and the SDK-typed parse of mcp_list_tools / mcp_call (openai) and the MCP blocks (anthropic)"
 
 [[partial]]
 legacy = "route_checks.containers"
 cells = ["containers_lifecycle"]
 gap = "needs srt on PATH for the sandbox (503 without it on the helper); run once with it installed before this row is map"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.web_search_provider"
-cells = ["anthropic_messages_wire", "responses_wire", "sdk_anthropic_wire", "sdk_openai_responses", "web_search_fake_searxng"]
-gap = "the SDK-typed parse of the server_tool_use / web_search_tool_result objects (the old check used the anthropic and openai SDK objects); web_search_fake_searxng asserts the wire, max_uses and the fake's search count, served run pending"
+cells = ["anthropic_messages_wire", "responses_wire", "sdk_anthropic_wire", "sdk_openai_responses", "web_search_fake_searxng", "sdk_web_search_fake_searxng"]
+note = "server-side web search against the fake SearXNG on the wire and through the SDK's typed models"
 
 [[map]]
 legacy = "route_checks.web_fetch_ssrf"
@@ -918,55 +922,55 @@ legacy = "verify.verify_sampling"
 cells = ["sampling_seed_determinism"]
 note = "temperature 0 reproduces, the same seed reproduces, a different seed differs"
 
-[[partial]]
+[[map]]
 legacy = "verify.verify_embeddings_scoring"
-cells = ["embeddings_geometry", "embeddings_scoring", "rerank_relevance_order"]
-gap = "no cell for /v1/pooling (CLS, MEAN, LAST pooling give distinct vectors of one dimension)"
+cells = ["embeddings_geometry", "embeddings_scoring", "rerank_relevance_order", "pooling_route_types_differ"]
+note = "embeddings geometry, scoring, rerank order, and /v1/pooling CLS, MEAN and LAST giving three different vectors of one dimension"
 
 [[partial]]
 legacy = "verify.verify_responses_api"
 cells = ["responses_wire", "responses_message_item", "sdk_responses_stream_sequence", "capmatrix_responses"]
 gap = "the response.output_text.delta event name is not asserted explicitly on the stream"
 
-[[partial]]
+[[map]]
 legacy = "verify.verify_streaming_logprobs"
-cells = ["card_vs_measured"]
-gap = "streamed logprobs have no cell (only the non-stream logprobs probe); per-entry checks need a nested operator"
+cells = ["card_vs_measured", "chat_logprobs_shape"]
+note = "the logprobs probe and per-chunk logprobs entries on the stream"
 
-[[partial]]
+[[map]]
 legacy = "verify.verify_streaming_sse"
-cells = ["chat_streaming_wire", "sdk_stream_usage_rules", "capmatrix_stream"]
-gap = "first delta role assistant, exactly one finish_reason chunk, and stream == plain are not asserted"
+cells = ["chat_streaming_wire", "sdk_stream_usage_rules", "capmatrix_stream", "chat_stream_equals_plain"]
+note = "first delta role assistant, one finish_reason chunk, stream text equals the plain text"
 
-[[partial]]
+[[map]]
 legacy = "verify.verify_tool_calls_e2e"
-cells = ["tool_call_parse", "capmatrix_tools"]
-gap = "no distractor tool (only one tool is ever offered) and no empty-content check when tool_calls are present"
+cells = ["tool_call_parse", "capmatrix_tools", "tool_call_distractor_and_empty_content"]
+note = "a distractor tool is not picked and the content is empty when tool_calls are present"
 
-[[partial]]
+[[map]]
 legacy = "verify.verify_model_cards"
-cells = ["model_and_introspection_routes", "sdk_openai_wire", "sdk_anthropic_wire", "ollama_wire"]
-gap = "extension card fields (context_length, yunshu card, capabilities), state going to loaded, and the multi-model load-on-demand"
+cells = ["model_and_introspection_routes", "sdk_openai_wire", "sdk_anthropic_wire", "ollama_wire", "model_cards_extension_fields_multi"]
+note = "the spec fields, the extension fields (context length, architecture, supported parameters, the yunshu card), the state going to loaded after a lazy load with a weights footprint, and /api/show reading the card"
 
-[[partial]]
+[[map]]
 legacy = "verify.verify_logprobs_stop"
-cells = ["card_vs_measured"]
-gap = "argmax equality, exactly 5 alternatives, logprob <= 0, and a deterministic stop with a shorter completion are not asserted"
+cells = ["card_vs_measured", "chat_logprobs_shape", "chat_stop_sequence_ends_early"]
+note = "argmax equality, 5 alternatives, logprob <= 0, and a stop sequence that ends the reply early"
 
-[[partial]]
+[[map]]
 legacy = "verify.verify_structured_output"
-cells = ["card_vs_measured", "json_mode_object"]
-gap = "strict schema key types over several prompts, additionalProperties false, and enums"
+cells = ["card_vs_measured", "json_mode_object", "quality_json_schema"]
+note = "strict schema key types over eight prompts, additionalProperties false and an enum, every reply validated"
 
-[[partial]]
+[[map]]
 legacy = "verify.verify_sampling_extras"
-cells = ["reasoning_split_oracle"]
-gap = "XTC (xtc_probability 1.0) changes the output; the thinking_budget comparison of two budgets is not asserted"
+cells = ["reasoning_split_oracle", "sampling_xtc_changes_output"]
+note = "XTC changes the seeded output; the thinking budget caps the reasoning (reasoning_split_oracle budget case)"
 
-[[partial]]
+[[map]]
 legacy = "verify.verify_batch_api"
 cells = ["batch_lifecycle"]
-gap = "the lifecycle, the terminal state, the error-file isolation and the rejected invalid line are cells; not expressed: each custom_id exactly once in the output JSONL and a usable completion on each output line (the expectations read one JSON body or the raw text, not per-line JSON)"
+note = "the lifecycle, the terminal state, the error-file isolation, the rejected invalid line, and the output JSONL parsed per line (each custom_id once, a usable completion on each)"
 
 [[map]]
 legacy = "verify.verify_context_overflow"
