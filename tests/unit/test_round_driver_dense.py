@@ -56,7 +56,7 @@ def tiny_dense(seed: int = 0):
     return model
 
 
-def make(adapter, dense_layer: bool, chunk: int = 8):
+def make(adapter, dense_layer: bool, chunk: int = 8, kv_format: str = "bf16"):
     lm = language_model(adapter)
     return drv.RoundDriver(
         adapter,
@@ -64,6 +64,7 @@ def make(adapter, dense_layer: bool, chunk: int = 8):
         stop_tokens=set(),
         chunk=chunk,
         apc=None,
+        kv_format=kv_format,
     )
 
 
@@ -259,9 +260,9 @@ def _run(d, reqs):
     return out
 
 
-def _dense_run(model, ids, n, ngram, **kw):
+def _dense_run(model, ids, n, ngram, kv_format="bf16", **kw):
     adapter = textlm.TextModelAdapter(model)
-    d = make(adapter, True)
+    d = make(adapter, True, kv_format=kv_format)
     h = _Handle()
     out = _run(d, [_ngram_request(adapter, ids, n, ngram, h, **kw)])
     return out[h], h
@@ -383,3 +384,22 @@ def test_a_quantized_dense_window_row_equals_the_one_token_row_stage_by_stage(t)
     assert list(win) == list(one)
     for name in win:
         assert mx.array_equal(win[name], one[name]).item(), f"first divergent stage: {name}"
+
+
+@pytest.mark.skipif(not mx.metal.is_available(), reason="the int8 ragged kernel is Metal")
+def test_int8_kv_dense_windows_equal_one_token_decode_bit_for_bit():
+    """The lossy int8 KV option keeps spec on == spec off: a window position reads the same codes through the same
+    per-head ragged kernel as a one-token step."""
+    import mlx.nn as nn
+
+    mx.set_default_device(mx.gpu)
+    model = tiny_dense(1)
+    model.set_dtype(mx.bfloat16)
+    nn.quantize(model, group_size=64, bits=4)
+    mx.eval(model.parameters())
+    for ids in (prompt(12), prompt(20, 3)):
+        on, h = _dense_run(model, ids, 60, ngram=True, kv_format="int8", logprobs=True, top_logprobs=2)
+        off, _ = _dense_run(model, ids, 60, ngram=False, kv_format="int8", logprobs=True, top_logprobs=2)
+        assert h.stats.spec_drafted > 0 and h.stats.spec_accepted > 0
+        assert [e.token for e in on] == [e.token for e in off]
+        assert [e.logprob for e in on] == [e.logprob for e in off], "an int8-KV window changed a reported logprob"
