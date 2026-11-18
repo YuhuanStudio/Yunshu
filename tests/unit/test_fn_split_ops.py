@@ -55,3 +55,22 @@ def test_the_control_row_is_the_cold_run_repeated_and_never_mixed_with_an_op():
         and s["gdn"]["max_abs_diff"] == 0.0
     )
     assert not ops.passed(s)
+
+
+def test_an_op_row_with_no_recorded_module_is_reported_missing():
+    assert (
+        ops.missing_ops(
+            [
+                "L0.linear_attn",
+                "L1.self_attn",
+                "L0.mlp",
+                "L0.attn_hyper_connection",
+                "L0.ple",
+            ]
+        )
+        == []
+    )
+    assert ops.missing_ops(["L0.linear_attn", "L1.self_attn", "L0.mlp", "L0.ple"]) == [
+        "hyper_connection"
+    ]
+    assert ops.missing_ops([]) == list(ops.REQUIRED)

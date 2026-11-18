@@ -18,7 +18,6 @@ import sys
 from pathlib import Path
 
 import mlx.core as mx
-import mlx.nn as nn
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "python"), str(Path(__file__).resolve().parent)]
@@ -26,30 +25,32 @@ sys.path[:0] = [str(ROOT), str(ROOT / "python"), str(Path(__file__).resolve().pa
 import fn_split_ops as ops  # noqa: E402
 
 
-class Rec(nn.Module):
-    """Wraps one sub-module and appends its output (cast to float32) to a shared log.
+def hook(module, name, log, ctl):
+    """Record one sub-module's output in ``log`` without wrapping it: the module's class becomes a subclass whose ``__call__``
+    records, so the object (and every kernel plan, ``isinstance`` check and attribute the served path reads from it) stays what it
+    was. A wrapper object broke the hyper-connection kernel plan (``tf_hc_plan``: no ``hc_count`` on the wrapper), which then fell back
+    to the upstream path and measured a different arithmetic than the one served.
 
-    ``ctl`` is the isolation control shared by every wrapper: with ``ctl["record"]`` a dict, the module's input rows are kept
-    per span; with ``ctl["feed"]`` a dict of whole-prompt inputs, the module is called on the cold run's input rows of this span
-    (``ctl["start"]``) instead of what the layers before it produced. A module then differs only by its own arithmetic, not
-    because an earlier module (the GDN) already differed."""
+    ``ctl`` is the isolation control shared by every hook: with ``ctl["record"]`` a dict, the module's input rows are kept per span;
+    with ``ctl["feed"]`` a dict of whole-prompt inputs, the module is called on the cold run's input rows of this span
+    (``ctl["start"]``) instead of what the layers before it produced. A module then differs only by its own arithmetic, not because
+    an earlier module (the GDN, the QSA) already differed."""
+    cls = type(module)
 
-    def __init__(self, inner, name, log, ctl):
-        super().__init__()
-        self.inner, self._name, self._log, self._ctl = inner, name, log, ctl
-
-    def __call__(self, *a, **k):
+    def call(self, *a, **k):
         x = a[0] if a else None
         if isinstance(x, mx.array) and x.ndim >= 2 and x.shape[0] == 1:
-            feed = self._ctl.get("feed")
-            if feed is not None and self._name in feed:
-                at = self._ctl["start"]
-                a = (feed[self._name][:, at : at + x.shape[1]], *a[1:])
-            if self._ctl.get("record") is not None:
-                self._ctl["record"].setdefault(self._name, []).append(x)
-        out = self.inner(*a, **k)
-        self._log.append((self._name, out))
+            feed = ctl.get("feed")
+            if feed is not None and name in feed:
+                at = ctl["start"]
+                a = (feed[name][:, at : at + x.shape[1]], *a[1:])
+            if ctl.get("record") is not None:
+                ctl["record"].setdefault(name, []).append(x)
+        out = cls.__call__(self, *a, **k)
+        log.append((name, out))
         return out
+
+    module.__class__ = type(cls.__name__, (cls,), {"__call__": call})
 
 
 def instrument(lm, log, ctl):
@@ -63,9 +64,7 @@ def instrument(lm, log, ctl):
             "mlp",
         ):
             if name in layer:
-                setattr(
-                    layer, name, Rec(getattr(layer, name), f"L{i}.{name}", log, ctl)
-                )
+                hook(getattr(layer, name), f"L{i}.{name}", log, ctl)
 
 
 def prefill(lm, ids, spans, log, ctl):
@@ -183,6 +182,13 @@ def main():
     cold_spans = schedule(driver, a.n, [])
     cache1, one = prefill(lm, ids, cold_spans, log, ctl)
     print(f"cold spans {cold_spans}", flush=True)
+    missing = ops.missing_ops([n for n, _ in one[0][2]])
+    if missing:
+        print(
+            f"NOT HOOKED: no module of {missing} was called through __call__ on the served path; the probe cannot see them",
+            flush=True,
+        )
+        sys.exit(2)
     if a.isolate:
         # every cut run now feeds each module the cold run's input rows: a module differs only by its own arithmetic
         ctl["feed"] = {n: mx.concatenate(v, axis=1) for n, v in ctl["record"].items()}

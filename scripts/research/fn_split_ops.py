@@ -60,3 +60,13 @@ def report(summary: dict[str, dict]) -> list[str]:
         )
         lines.append(f"{op:<18} {verdict}")
     return lines
+
+
+REQUIRED = ("gdn", "qsa", "moe", "hyper_connection", "ple")
+
+
+def missing_ops(recorded: list[str]) -> list[str]:
+    """Op rows that no hooked module belongs to: the served path did not call them through ``__call__``, so the probe saw nothing
+    of them (a silent pass would be a false all-clear)."""
+    seen = {op_of(name) for name in recorded}
+    return [op for op in REQUIRED if op not in seen]
