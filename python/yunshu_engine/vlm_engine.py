@@ -2892,7 +2892,7 @@ class VLMEngine:
         from .kernels import attn_prefill
 
         attn_prefill.disable()
-        from .blocks import linear as lane_sum_policy
+        from .kernels import arming as lane_sum_policy
 
         lane_sum_policy.configure_sum_policy(False)
 

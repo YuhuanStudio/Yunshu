@@ -74,9 +74,8 @@ def global_state():
     from yunshu_engine.arch.qwen35 import dflash_apc_window, mtp_lane
     from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm as omlx_q35
     from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_verify_qmm as omlx_q4
-    from yunshu_engine.blocks import linear as lane_linear
     from yunshu_engine.blocks import kv as ragged_kv
-    from yunshu_engine.kernels import attn_prefill, batch_invariant, gdn_prefill
+    from yunshu_engine.kernels import arming, attn_prefill, batch_invariant, gdn_prefill
     from yunshu_engine.arch.qwen4.kernels import qwen4_gdn, tf_hc_forward
     from yunshu_engine.round_driver import replay
 
@@ -87,9 +86,10 @@ def global_state():
         "gdn_prefill._STATE": dict(gdn_prefill._STATE),
         "gdn_prefill._PREFILL": gdn_prefill.in_prefill(),
         "gdn_prefill._TAIL": gdn_prefill.in_tail(),
-        "lane_linear.STOCK_ROWS": lane_linear.STOCK_ROWS,
-        "lane_linear._SUM_POLICY": lane_linear._SUM_POLICY,
-        "lane_linear._SUM_REUSE": lane_linear._SUM_REUSE,
+        # the keys keep their old names (stored goldens are keyed by them); the values are read through kernels.arming
+        "lane_linear.STOCK_ROWS": arming.stock_rows(),
+        "lane_linear._SUM_POLICY": arming.sum_policy(),
+        "lane_linear._SUM_REUSE": arming.sum_reuse(),
         "mtp_lane._STATE": {
             "enabled": mtp_lane._STATE["enabled"],
             "window": mtp_lane._STATE["window"],

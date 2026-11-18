@@ -1,4 +1,4 @@
-"""``kernels.arming``: the scoped override semantics, the base provider, and that the readers go through it.
+"""``kernels.arming``: the installed state, its setters, the scoped override semantics, and that the readers go through it.
 
 No MLX for the semantics tests; the reader tests import ``blocks.linear`` (MLX) and run on the M3 helper.
 """
@@ -14,23 +14,19 @@ from yunshu_engine.kernels import arming
 
 @pytest.fixture
 def base(monkeypatch):
-    state = {"rows": 0, "policy": False, "reuse": False}
-    monkeypatch.setattr(
-        arming,
-        "_base",
-        lambda: arming.Arming(state["rows"], state["policy"], state["reuse"]),
-    )
-    return state
+    """Nothing armed, restored after the test (the state is process-level)."""
+    monkeypatch.setattr(arming, "_state", arming.Arming())
+    return arming
 
 
-def test_without_a_scope_the_base_values_are_read_live(base):
+def test_without_a_scope_the_installed_values_are_read_live(base):
     assert arming.current() == arming.Arming(0, False, False)
-    base["rows"] = 512
+    arming.install(stock_rows=512)
     assert arming.stock_rows() == 512 and arming.current().stock_rows == 512
 
 
 def test_a_scope_overrides_only_its_fields_and_restores_on_exit(base):
-    base.update(rows=512, policy=True)
+    arming.install(stock_rows=512, sum_policy=True)
     with arming.scoped(sum_reuse=True):
         assert arming.sum_reuse() is True
         assert arming.stock_rows() == 512 and arming.sum_policy() is True
@@ -43,6 +39,12 @@ def test_scopes_nest_and_unwind_in_order(base):
             assert (arming.stock_rows(), arming.sum_reuse()) == (128, True)
         assert (arming.stock_rows(), arming.sum_reuse()) == (32, False)
     assert arming.stock_rows() == 0
+
+
+def test_an_inner_scope_keeps_the_outer_scopes_other_fields(base):
+    with arming.scoped(stock_rows=32):
+        with arming.scoped(sum_reuse=True):
+            assert (arming.stock_rows(), arming.sum_reuse()) == (32, True)
 
 
 def test_an_exception_in_the_body_still_restores(base):
@@ -59,35 +61,66 @@ def test_a_scope_is_invisible_to_another_context(base):
     assert seen == [0]
 
 
-def test_an_unknown_field_is_refused(base):
+def test_an_unknown_field_is_refused_by_scoped_and_install(base):
     with pytest.raises(TypeError, match="unknown arming field"):
         with arming.scoped(stock_row=1):
             pass
-
-
-def test_the_linear_module_registers_its_state_as_the_base(monkeypatch):
-    pytest.importorskip("mlx.core")
-    from yunshu_engine.blocks import linear
-
-    monkeypatch.setattr(linear, "STOCK_ROWS", 512)
-    monkeypatch.setattr(linear, "_SUM_REUSE", True)
-    assert arming.current() == arming.Arming(512, linear._SUM_POLICY, True)
-    assert linear.sum_reuse_enabled() is True
-    with arming.scoped(sum_reuse=False, stock_rows=0):
-        assert linear.sum_reuse_enabled() is False
-        assert arming.stock_rows() == 0
-        assert "stock-qmm" not in linear.prefill_kernel_id()
-    assert linear.sum_reuse_enabled() is True
-
-
-def test_an_inner_scope_keeps_the_outer_scopes_other_fields(base):
-    with arming.scoped(stock_rows=32):
-        with arming.scoped(sum_reuse=True):
-            assert (arming.stock_rows(), arming.sum_reuse()) == (32, True)
+    with pytest.raises(TypeError, match="unknown arming field"):
+        arming.install(stock_row=1)
 
 
 def test_the_snapshot_includes_the_scope(base):
-    base["policy"] = True
+    arming.install(sum_policy=True)
     with arming.scoped(stock_rows=16, sum_reuse=True) as seen:
         assert seen == arming.Arming(16, True, True)
         assert arming.current() == arming.Arming(16, True, True)
+
+
+def test_set_stock_rows_clamps_at_zero_and_reset_clears_everything(base):
+    arming.set_stock_rows(-5)
+    assert arming.stock_rows() == 0
+    arming.set_stock_rows(512)
+    arming.configure_sum_policy(True)
+    arming.reset()
+    assert arming.current() == arming.Arming()
+
+
+def test_configure_sum_policy_turns_reuse_off_until_a_context_asks_for_it(base):
+    arming.configure_sum_policy(True)
+    arming.install(sum_reuse=True)
+    arming.configure_sum_policy(True)
+    assert arming.sum_policy() is True and arming.sum_reuse() is False
+
+
+def test_group_sum_reuse_needs_the_policy_and_a_long_prompt(base):
+    long = range(arming.SUM_REUSE_MIN_IDS)
+    arming.set_sum_context(long)  # the model does not qualify
+    assert arming.sum_reuse() is False
+    arming.configure_sum_policy(True)
+    arming.set_sum_context(range(arming.SUM_REUSE_MIN_IDS - 1))
+    assert arming.sum_reuse() is False
+    arming.set_sum_context(long)
+    assert arming.sum_reuse() is True
+    arming.set_sum_context(None)
+    assert arming.sum_reuse() is False
+
+
+def test_the_linear_module_keeps_no_armed_state_and_reads_through_arming(monkeypatch):
+    pytest.importorskip("mlx.core")
+    from tests.unit.arming_util import arm
+    from yunshu_engine.blocks import linear
+
+    for name in (
+        "STOCK_ROWS",
+        "_SUM_POLICY",
+        "_SUM_REUSE",
+        "set_stock_rows",
+        "set_sum_context",
+        "sum_reuse_enabled",
+    ):
+        assert not hasattr(linear, name), name
+    arm(monkeypatch, stock_rows=512, sum_reuse=True)
+    assert "stock-qmm" in linear.prefill_kernel_id()
+    with arming.scoped(stock_rows=0):
+        assert "stock-qmm" not in linear.prefill_kernel_id()
+    assert "stock-qmm" in linear.prefill_kernel_id()

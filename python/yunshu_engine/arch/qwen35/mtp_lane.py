@@ -67,9 +67,9 @@ def set_context(ids: Any) -> None:
     copy drafter indexes all of them, however much of the prompt a prefix-cache
     hit skipped."""
     _STATE["context"] = ids
-    from yunshu_engine.blocks import linear as lane_linear
+    from yunshu_engine.kernels import arming
 
-    lane_linear.set_sum_context(ids)
+    arming.set_sum_context(ids)
 
 
 def verify_max_rows(lane_projections: bool, language_model: Any = None) -> int:

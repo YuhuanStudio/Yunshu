@@ -83,9 +83,10 @@ def setup(model_dir: str, lane_linear: bool = True):
     lm = model.language_model
     if lane_linear:
         from yunshu_engine.blocks import linear as ll
+        from yunshu_engine.kernels import arming
 
         ll.convert(lm)
-        ll.set_stock_rows(ll.PIECE)
+        arming.set_stock_rows(ll.PIECE)
     install_invariant(lm, model=model, packed=False)
     gdn_prefill.install()
     set_active(True)

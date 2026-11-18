@@ -414,7 +414,7 @@ def _sums_wanted(consumer: Any, rows: int, width: int) -> bool:
 
     return bool(
         isinstance(consumer, ll.LaneLinear)
-        and ll.sum_reuse_enabled()
+        and arming.sum_reuse()
         and not arming.stock_rows()
         and consumer.group_size == GROUP
         and consumer.input_dims == width

@@ -105,7 +105,7 @@ def install(
     ``hooks`` are the loaded model's ``LoadHooks`` (an own-forward family configures itself through them).
     """
     from .blocks import linear as lane_linear
-    from .kernels import attn_prefill, gdn_prefill, nax_prefill, sdpa_chunk
+    from .kernels import arming, attn_prefill, gdn_prefill, nax_prefill, sdpa_chunk
 
     lm = model.language_model
     if hooks is None:  # callers without a loaded engine (the golden harness)
@@ -150,7 +150,7 @@ def install(
                 lane_linear.convert(lm)["converted"] or driver_lanes
             )
             if settings.get("YUNSHU_PREFILL_MATMUL") == "stock":
-                lane_linear.set_stock_rows(lane_linear.STOCK_MIN_ROWS)
+                arming.set_stock_rows(lane_linear.STOCK_MIN_ROWS)
                 # every spec-family size: nax_prefill.eligible() checks each call's shape (was 27B-only)
                 if kernels["lane_linear"] and nax_prefill.enable():
                     nax_prefill.warmup(

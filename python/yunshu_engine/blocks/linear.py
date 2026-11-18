@@ -35,43 +35,9 @@ logger = logging.getLogger(__name__)
 PIECE = 512  # prefill dispatch only; other lane callers retain the 128-row guard
 NARROW = 256  # outputs below this run the lane matmul in prefill too
 WIDE_GROUP = 128  # checkpoint groups of 128 are read as two 64-groups with the scale and bias repeated
-# Calls above this many rows (a prefill chunk) run MLX's own quantized matmul on the weight
-# untiled for the call: the lane kernel reads the whole weight once per 128 rows (16 reads per
-# 2048-token chunk), which costs ~25% of a cold prefill. 0 (the default) keeps the lane kernel
-# everywhere; the runner turns it on (``YUNSHU_PREFILL_MATMUL``).
-STOCK_ROWS = 0
+# The stock-rows threshold (calls above it run MLX's own quantized matmul on the weight untiled for the call: the lane kernel
+# reads the whole weight once per 128 rows, ~25% of a cold prefill) and the group-sum policy live in ``kernels.arming``.
 STOCK_MIN_ROWS = 512  # what the runner turns it on at (untiling the weight costs ~0.16 s a call; lane costs ~0.3 ms/token more)
-
-_SUM_POLICY = False
-_SUM_REUSE = False
-
-
-def configure_sum_policy(qualified: bool) -> None:
-    global _SUM_POLICY, _SUM_REUSE
-    _SUM_POLICY = bool(qualified)
-    _SUM_REUSE = False
-
-
-def set_sum_context(ids) -> None:
-    global _SUM_REUSE
-    _SUM_REUSE = bool(_SUM_POLICY and ids is not None and len(ids) >= 32768)
-
-
-def sum_reuse_enabled() -> bool:
-    return arming.sum_reuse()
-
-
-def set_sum_reuse(enabled: bool) -> None:
-    global _SUM_REUSE
-    _SUM_REUSE = bool(enabled)
-
-
-def set_stock_rows(rows: int) -> None:
-    global STOCK_ROWS
-    STOCK_ROWS = max(0, int(rows))
-
-
-arming.install_base(lambda: arming.Arming(STOCK_ROWS, _SUM_POLICY, _SUM_REUSE))
 
 
 def prefill_kernel_id() -> str:

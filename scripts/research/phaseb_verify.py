@@ -84,7 +84,7 @@ def tiny():
     from yunshu_engine.arch.qwen35.kernels import omlx
     from yunshu_engine.blocks import linear as lane_linear
     from yunshu_engine.blocks import kv as ragged_kv
-    from yunshu_engine.kernels import gdn_prefill
+    from yunshu_engine.kernels import arming, gdn_prefill
     from yunshu_engine.kernels.batch_invariant import install, set_active
 
     omlx.apply()
@@ -93,7 +93,7 @@ def tiny():
     lm.set_dtype(mx.bfloat16)
     nn.quantize(lm, group_size=64, bits=4)
     lane_linear.convert(lm)
-    lane_linear.set_stock_rows(lane_linear.PIECE)
+    arming.set_stock_rows(lane_linear.PIECE)
     install(lm, packed=False)
     set_active(True)
     gdn_prefill.install()
