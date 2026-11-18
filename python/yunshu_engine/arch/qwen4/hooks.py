@@ -46,10 +46,10 @@ class Qwen4Hooks(LoadHooks):
         super().install_kernels()
         from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
 
-        from ... import fallbacks
-
         # blocks/mlp.py reaches the fused router + experts through this provider (REF-GUARD-ARCH)
         from yunshu_engine.blocks.mlp import register_fused_moe
+
+        from ... import fallbacks
 
         register_fused_moe(tf_hc_forward._moe)
         installed = {"fused_hc": tf_hc_forward.install()}
@@ -87,9 +87,8 @@ class Qwen4Hooks(LoadHooks):
         return configure_lane(lm, drafter, block)
 
     def prepare_weights(self, model, weights: dict, prepare) -> dict:
-        from yunshu_engine.arch.qwen4.norms import infer_direct_gamma, normalize
-
         from yunshu_engine.arch.formats.model_patches import sanitize_qwen4_checkpoint
+        from yunshu_engine.arch.qwen4.norms import infer_direct_gamma, normalize
 
         weights, self._mtp_weights = sanitize_qwen4_checkpoint(
             model, weights, prepare=prepare

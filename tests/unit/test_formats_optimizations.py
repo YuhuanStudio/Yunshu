@@ -11,8 +11,8 @@ import pytest
 from yunshu_engine.arch import formats
 from yunshu_engine.model_optimizations import (
     ModelWarmupManager,
-    RopeScalingType,
     RoPEScalingOptimizer,
+    RopeScalingType,
 )
 
 # declared rope_scaling name -> strategy, with factor 4.0 and 8192 -> 32768 context (old code)
