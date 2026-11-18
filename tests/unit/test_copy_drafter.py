@@ -1,5 +1,5 @@
 """Prompt-copy drafting: the drafter's proposals, backoff and index scope, and the
-speculative lane's output with copy rounds (identical to the model-draft rounds)."""
+copy-width caps of the verify window."""
 
 from __future__ import annotations
 
@@ -8,6 +8,9 @@ import random
 import pytest
 
 from yunshu_engine.copy_drafter import CopyConfig, CopyDrafter
+
+pytest.importorskip("mlx.core")
+from yunshu_engine.arch.qwen35 import mtp_lane  # noqa: E402
 
 
 def seg(seed: int, n: int) -> list[int]:
@@ -77,71 +80,6 @@ def test_low_benefit_copy_yields_to_the_model_unless_the_match_is_long():
     assert d.draft() == []  # 10-token match, copy has been paying less than the model
     d.extend(s[10:40])
     assert d.draft()  # a 40-token match is trusted
-
-
-# ---- the lane ---------------------------------------------------------------
-
-mx = pytest.importorskip("mlx.core")
-pytest.importorskip("llguidance")
-pytest.importorskip("tokenizers")
-
-from tests.unit.test_mtp_lane_tool_guide import (  # noqa: E402,F401
-    ToyTarget,
-    run_lane,
-    toy,
-)
-from yunshu_engine.arch.qwen35 import mtp_lane  # noqa: E402
-
-
-@pytest.mark.parametrize("accuracy", [0.0, 0.7])
-@pytest.mark.parametrize("rows", [0, 4, 8, 16, 24, 32])
-@pytest.mark.parametrize("cost_aware", [False, True])
-def test_lane_output_is_identical_with_copy_rounds(
-    toy,  # noqa: F811
-    monkeypatch,
-    accuracy,
-    rows,
-    cost_aware,
-):
-    hf = toy
-    eos = hf.eos_token_id
-    quoted = seg(21, 60)
-    prompt = seg(22, 40) + quoted + seg(23, 40)
-    script = seg(24, 6) + quoted[:50] + seg(25, 8) + quoted[10:55] + [eos]
-    target = ToyTarget(script, len(hf) + 4, eos, seed=3)
-    plain_rows = mtp_lane._STATE["copy_rows"]
-    try:
-        mtp_lane.set_copy_rows(0)
-        mtp_lane.set_context(None)
-        ref = run_lane(monkeypatch, target, None, script[0], eos, 400, accuracy, 7, 6)
-        assert ref == script
-        mtp_lane.set_copy_rows(rows)
-        mtp_lane.set_context(prompt)
-        heads: list = []
-        orig = mtp_lane.CopyDrafter
-
-        def spy(*a, **k):
-            if cost_aware:
-                from yunshu_engine.copy_cost import CopyCosts
-
-                k["costs"] = CopyCosts({8: 42, 16: 44, 24: 58, 32: 62}, 43)
-            heads.append(orig(*a, **k))
-            return heads[-1]
-
-        monkeypatch.setattr(mtp_lane, "CopyDrafter", spy)
-        got = run_lane(monkeypatch, target, None, script[0], eos, 400, accuracy, 7, 6)
-    finally:
-        mtp_lane.set_copy_rows(plain_rows)
-        mtp_lane.set_context(None)
-    assert got == script
-    if rows >= 3:
-        (cd,) = heads
-        assert cd.rounds > 0
-        if not cost_aware:
-            assert cd.committed > 60  # copy rounds carried the quoted runs
-        assert cd.accepted <= cd.proposed
-    else:
-        assert not heads
 
 
 def test_copy_rows_follow_verify_width():

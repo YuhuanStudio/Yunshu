@@ -12,8 +12,6 @@ from typing import Any
 import mlx.core as mx
 
 from yunshu_engine.arch.qwen35 import tree_verify as tv
-from yunshu_engine.arch.qwen35.kernels import gdn_replay
-from yunshu_engine.arch.qwen35.dflash_plan import live_bound
 
 logger = logging.getLogger(__name__)
 
@@ -125,115 +123,6 @@ def prework_gather(mixed, conv_prev, conv_idx, layer):
         output_shapes=[(w, 1, hk, dk), (w, 1, hk, dk), (w, 1, hv, dv)],
         output_dtypes=[dtype] * 3,
     )
-
-
-def _gate_values(a, b, alog, dt):
-    source = """
-    uint gi=thread_position_in_grid.x;
-    if(gi>=N)return;
-    uint hv=gi%Hv;
-    float neg_a=-metal::precise::exp(static_cast<float>(A_log[hv]));
-    InT dtb=dt_bias[hv];
-    G[gi]=gdn_decay(a[gi],dtb,neg_a);
-    BETA[gi]=gdn_beta(b[gi]);
-    """
-    if "gates" not in _KERNELS:
-        _KERNELS["gates"] = mx.fast.metal_kernel(
-            name=_name("yunshu_tree_gates", source),
-            input_names=["a", "b", "A_log", "dt_bias"],
-            output_names=["G", "BETA"],
-            source=source,
-            header=tv.gv._HELPERS,
-        )
-    return _KERNELS["gates"](
-        inputs=[a, b, alog, dt],
-        template=[("InT", a.dtype), ("Hv", a.shape[-1]), ("N", a.size)],
-        grid=(a.size, 1, 1),
-        threadgroup=(128, 1, 1),
-        output_shapes=[a.shape] * 2,
-        output_dtypes=[mx.float32] * 2,
-    )
-
-
-WIDE_G, WIDE_B = gdn_replay.WIDE_G, gdn_replay.WIDE_B
-
-
-def _forward_kernel():
-    if "forward" not in _KERNELS:
-        source = tv._TREE_GDN
-        edits = {
-            "gdn_decay(a[gi], dtb, neg_a)": "G[gi]",
-            "gdn_beta(b[gi])": "BETA[gi]",
-            "float states[T][NK];": "float states[LIVE][NK];",
-            "states[par][i]": "states[read_slots[t]][i]",
-            "states[t][i] = st[i];": "if (write_slots[t] >= 0) states[write_slots[t]][i] = st[i];",
-            # rows past one simdgroup's lanes read their (precomputed) gates directly:
-            # the same floats the shuffle would deliver, so windows up to FAST_MAX_ROWS
-            "float gt = simd_shuffle(lane_g, ushort(t));": WIDE_G.format("t * Hv + hv"),
-            "float bt = simd_shuffle(lane_b, ushort(t));": WIDE_B.format("t * Hv + hv"),
-        }
-        for old, new in edits.items():
-            if source.count(old) != 1:
-                raise RuntimeError("tree recurrence source changed: " + old)
-            source = source.replace(old, new)
-        _KERNELS["forward"] = mx.fast.metal_kernel(
-            name=_name("yunshu_tree_last_use", source),
-            input_names=[
-                "state_in",
-                "A_log",
-                "dt_bias",
-                "q",
-                "k",
-                "v",
-                "a",
-                "b",
-                "parents",
-                "G",
-                "BETA",
-                "read_slots",
-                "write_slots",
-            ],
-            output_names=["y"],
-            source=source,
-            header=tv.gv._HELPERS,
-        )
-    return _KERNELS["forward"]
-
-
-def gdn_forward(shape, layer, state, q, k, v, a, b):
-    g, beta = _gate_values(a, b, layer.A_log, layer.dt_bias)
-    hk, hv = layer.num_k_heads, layer.num_v_heads
-    dk, dv = layer.head_k_dim, layer.head_v_dim
-    y = _forward_kernel()(
-        inputs=[
-            state,
-            layer.A_log,
-            layer.dt_bias,
-            q,
-            k,
-            v,
-            a,
-            b,
-            shape.parents_array(),
-            g,
-            beta,
-            *shape.state_slots(),
-        ],
-        template=[
-            ("InT", q.dtype),
-            ("Hk", hk),
-            ("Hv", hv),
-            ("Dk", dk),
-            ("Dv", dv),
-            ("T", shape.width),
-            ("LIVE", 1 if shape.is_chain else live_bound(shape.width)),
-        ],
-        grid=(32, dv, hv),
-        threadgroup=(32, 4, 1),
-        output_shapes=[(1, shape.width, hv, dv)],
-        output_dtypes=[q.dtype],
-    )[0]
-    return y, gdn_replay.GdnRows(k, v, a, b, g, beta)
 
 
 class Verifier:

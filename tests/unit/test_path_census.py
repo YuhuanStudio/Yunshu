@@ -229,12 +229,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-3",
         "per-row window GDN for verify windows and DecodeBatch rows",
     ),
-    "yunshu_engine/arch/qwen35/tree_verify.py::_gdn_kernel": (
-        "2 gdn",
-        "b",
-        "PU-3",
-        "Metal recurrence used by _gdn_layer, third recurrence copy",
-    ),
     "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py::gated_delta": (
         "2 gdn",
         "b",
@@ -259,12 +253,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-3",
         "patches Flash-Next GDN with qwen4_gdn kernels",
     ),
-    "yunshu_engine/arch/qwen35/dflash_fast.py::gdn_forward": (
-        "2 gdn",
-        "b",
-        "PU-3",
-        "DFlash shape-plan GDN window, delegates to the same recurrence",
-    ),
     "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::gdn_prework_fused": (
         "2 gdn",
         "b",
@@ -278,30 +266,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "GDN prework fused, omlx_q4 copy (2346 lines)",
     ),
     # 3 moe
-    "yunshu_engine/arch/qwen35/kernels/omlx/moe_verify_gather.py::fused_switch": (
-        "3 moe",
-        "b",
-        "PU-2",
-        "verify expert gather QMV, oMLX copy",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx/moe_verify_gather.py::gather_qmv": (
-        "3 moe",
-        "b",
-        "PU-2",
-        "verify expert gather QMV, oMLX copy",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx_q4/moe_verify_gather.py::fused_switch": (
-        "3 moe",
-        "b",
-        "PU-2",
-        "verify expert gather QMV, omlx_q4 copy (40 diff lines)",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx_q4/moe_verify_gather.py::gather_qmv": (
-        "3 moe",
-        "b",
-        "PU-2",
-        "verify expert gather QMV, omlx_q4 copy",
-    ),
     "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::router": (
         "3 moe",
         "b",
@@ -570,18 +534,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-10",
         "packed native chain verify, parallel to chain_forward",
     ),
-    "yunshu_engine/arch/qwen35/mtp_lane.py::rounds": (
-        "7 speculative",
-        "c",
-        "PU-1",
-        "legacy single-request MTP lane (chain, plan_copy nested), no runtime caller",
-    ),
-    "yunshu_engine/copy_graft.py::verify_graft": (
-        "7 speculative",
-        "c",
-        "PU-1",
-        "graft verify, reached only from the legacy mtp_lane.rounds",
-    ),
     # 8 sampling
     "yunshu_engine/blocks/head.py::top_logprobs": (
         "8 sampling",
@@ -635,15 +587,15 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 94
+BUDGET = 86
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 23,
-    "2 gdn": 13,
-    "3 moe": 8,
+    "2 gdn": 11,
+    "3 moe": 4,
     "4 linear": 8,
     "5 kv": 6,
     "6 prefill": 14,
-    "7 speculative": 14,
+    "7 speculative": 12,
     "8 sampling": 4,
     "9 hooks": 2,
     "10 thresholds": 2,

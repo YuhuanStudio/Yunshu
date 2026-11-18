@@ -571,18 +571,6 @@
     },
     {
       "kind": "derived",
-      "path": "python/yunshu_engine/arch/qwen35/mtp_lane.py",
-      "repo": "https://github.com/Blaizzy/mlx-vlm",
-      "clone": "reference/mlx-vlm",
-      "upstream_paths": [
-        "mlx_vlm/speculative/mtp.py"
-      ],
-      "commit": "v0.7.3",
-      "license": "MIT",
-      "why": "same contract as _mtp_rounds_batch for one row"
-    },
-    {
-      "kind": "derived",
       "path": "python/yunshu_engine/process_memory_enforcer.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",

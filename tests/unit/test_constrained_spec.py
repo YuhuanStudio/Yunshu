@@ -35,22 +35,118 @@ def test_guided_logprob_request_keeps_spec(monkeypatch, kind, constrained):
     assert captured[0].use_draft
 
 
-from tests.unit.test_mtp_lane_tool_guide import (  # noqa: E402
-    ToyTarget,
-    ids_of,
-    reference,
-    run_lane,
-)
-from tests.unit.test_mtp_lane_tool_guide import toy as toy
+from yunshu_engine import tool_call_grammar as tcg  # noqa: E402
 from yunshu_engine.constrained_spec import (  # noqa: E402
     ConstraintGuide,
     SpecRequest,
     forced_tokens,
     normalize_rows,
-    set_request,
 )
 from yunshu_engine.grammar_constraint import ConstraintFactory  # noqa: E402
 from yunshu_engine.vlm_batch_runner import ConstraintProcessor  # noqa: E402
+
+SPECIALS = [
+    "<tool_call>",
+    "</tool_call>",
+    "<think>",
+    "</think>",
+    "<tool_response>",
+    "</tool_response>",
+    "<eos>",
+]
+
+
+def byte_level_alphabet() -> dict[str, int]:
+    """GPT-2's byte -> printable char map, so each byte is one token."""
+    bs = (
+        list(range(ord("!"), ord("~") + 1))
+        + list(range(0xA1, 0xAC + 1))
+        + list(range(0xAE, 0xFF + 1))
+    )
+    cs = bs[:]
+    n = 0
+    for b in range(256):
+        if b not in bs:
+            bs.append(b)
+            cs.append(256 + n)
+            n += 1
+    return {chr(c): i for i, c in enumerate(cs[i] for i in range(len(bs)))}
+
+
+@pytest.fixture(scope="module")
+def toy():
+    from tokenizers import Tokenizer, decoders, models, pre_tokenizers
+    from transformers import PreTrainedTokenizerFast
+
+    vocab = byte_level_alphabet()
+    tok = Tokenizer(models.BPE(vocab=vocab, merges=[]))
+    tok.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
+    tok.decoder = decoders.ByteLevel()
+    from tokenizers import AddedToken
+
+    tok.add_special_tokens(
+        [AddedToken(s, special=False, normalized=False) for s in SPECIALS[:-1]]
+    )
+    tok.add_special_tokens([AddedToken(SPECIALS[-1], special=True, normalized=False)])
+    hf = PreTrainedTokenizerFast(tokenizer_object=tok, eos_token="<eos>")
+    return hf
+
+
+def ids_of(hf, text: str) -> list[int]:
+    out: list[int] = []
+    i = 0
+    marks = {s: hf.convert_tokens_to_ids(s) for s in SPECIALS}
+    while i < len(text):
+        for s, tid in marks.items():
+            if text.startswith(s, i):
+                out.append(tid)
+                i += len(s)
+                break
+        else:
+            out.extend(hf.encode(text[i], add_special_tokens=False))
+            i += 1
+    return out
+
+
+def make_grammar(hf, forced=False):
+    vocab = len(hf) + 4
+    llt = tcg.llg_tokenizer(hf, vocab)
+    tools = tcg.normalize_tools(
+        [
+            {
+                "type": "function",
+                "function": {
+                    "name": "ab",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "k": {"type": "string"},
+                            "n": {"type": "integer"},
+                        },
+                    },
+                },
+            }
+        ]
+    )
+    start = hf.convert_tokens_to_ids("<tool_call>")
+    end = hf.convert_tokens_to_ids("</tool_call>")
+    lark = tcg.build_xml_grammar(
+        tools,
+        start_id=start,
+        end_id=end,
+        text_specials=[hf.convert_tokens_to_ids(s) for s in SPECIALS[:6]],
+        validate_json=lambda schema: True,
+        forced=forced,
+    )
+    return tcg.ToolGrammar(
+        lark,
+        llt,
+        start_id=start,
+        end_id=end,
+        think_end_id=hf.convert_tokens_to_ids("</think>"),
+        forced=forced,
+        style="xml",
+    )
 
 
 def make_guide(hf, kind):
@@ -69,28 +165,6 @@ def make_guide(hf, kind):
     return ConstraintGuide(ConstraintProcessor(constraint, hf), len(hf) + 4)
 
 
-@pytest.mark.parametrize("kind", ["cfg", "regex", "choice", "json_schema"])
-@pytest.mark.parametrize("accuracy", [0.0, 0.7, 1.0])
-def test_generic_masks_match_serial_and_rollback(toy, monkeypatch, kind, accuracy):
-    hf = toy
-    text = '{"k":"abc"}' if kind == "json_schema" else "abc"
-    script = ids_of(hf, text) + [hf.eos_token_id]
-    target = ToyTarget(script, len(hf) + 4, hf.eos_token_id)
-    ref = reference(target, make_guide(hf, kind), script[0], hf.eos_token_id, 40)
-    got = run_lane(
-        monkeypatch,
-        target,
-        make_guide(hf, kind),
-        script[0],
-        hf.eos_token_id,
-        40,
-        accuracy,
-        3,
-        7,
-    )
-    assert got == ref == script
-
-
 def test_forced_window_preserves_committed_state(toy):
     guide = make_guide(toy, "cfg")
     assert forced_tokens(guide, 8) == []  # a or x is a real model choice
@@ -103,48 +177,6 @@ def test_forced_window_preserves_committed_state(toy):
     assert not guide.processor._constraint._ckpt_stack
 
 
-@pytest.mark.parametrize("k", [0, 5, 20])
-@pytest.mark.parametrize("accuracy", [0.0, 1.0])
-def test_accepted_logprobs_match_serial_rows(toy, monkeypatch, k, accuracy):
-    hf = toy
-    script = ids_of(hf, "abc") + [hf.eos_token_id]
-    target = ToyTarget(script, len(hf) + 4, hf.eos_token_id)
-    request = SpecRequest(True, k)
-    set_request(request)
-    try:
-        got = run_lane(
-            monkeypatch,
-            target,
-            make_guide(hf, "cfg"),
-            script[0],
-            hf.eos_token_id,
-            40,
-            accuracy,
-            3,
-            7,
-        )
-    finally:
-        set_request(None)
-    assert got == script
-    refguide = make_guide(hf, "cfg")
-    refguide.feed(got[0])
-    from yunshu_engine.tool_call_grammar import apply_bitmask
-
-    for i, token in enumerate(got[1:]):
-        logits = apply_bitmask(mx.array(target.logits(i))[None, None], refguide.mask())
-        probs = normalize_rows(logits.astype(mx.float32))
-        expected = probs[0, token].item()
-        lp, top = request.take(token)
-        assert lp == expected
-        idx = (
-            mx.argsort(-probs, axis=-1)[0, :k].tolist() if k else []
-        )  # ties: ascending id
-        assert [t for t, _ in top] == idx
-        assert [v for _, v in top] == [probs[0, t].item() for t in idx]
-        refguide.feed(token)
-    assert not request.pending
-
-
 def test_native_mask_pads_model_vocab_with_forbidden_tokens(toy):
     c = ConstraintFactory.create("cfg", 'start: "abc"', toy)
     guide = ConstraintGuide(ConstraintProcessor(c, toy), len(toy) + 128)
@@ -154,61 +186,6 @@ def test_native_mask_pads_model_vocab_with_forbidden_tokens(toy):
     bits = np.unpackbits(mask.view(np.uint8), bitorder="little")
     assert not bits[len(toy) :].any()
     assert bits[ids_of(toy, "a")[0]]
-
-
-@pytest.mark.parametrize("sampled", [False, True])
-@pytest.mark.parametrize("accuracy", [0.0, 0.6, 1.0])
-def test_mtp_lane_keyed_tokens_and_logprobs(toy, monkeypatch, sampled, accuracy):
-    from yunshu_engine.constrained_spec import target_rows
-    from yunshu_engine.keyed_sampling import KeyedSampler
-    from yunshu_engine.vlm_batch_runner import RowParams
-
-    hf = toy
-    vocab = len(hf) + 4
-    script = ids_of(hf, "abx") + [hf.eos_token_id]
-    target = ToyTarget(script, vocab, hf.eos_token_id)
-
-    def guide():
-        c = ConstraintFactory.create("cfg", 'start: "a" ("b" | "c") ("x" | "y")', hf)
-        return ConstraintGuide(ConstraintProcessor(c, hf), vocab)
-
-    keyed = KeyedSampler(RowParams(15, 0.95, 4, 0.01, 123), 123) if sampled else None
-    refguide = guide()
-    ref = [script[0]]
-    refguide.feed(ref[0])
-    expected = []
-    for i in range(3):
-        row = mx.array(target.logits(i))[None, None]
-        toks, probs = target_rows(
-            row, refguide.mask(), i + 1, keyed, SpecRequest(True, 5)
-        )
-        token = toks.item()
-        expected.append((token, probs[0, token].item()))
-        ref.append(token)
-        refguide.feed(token)
-    request = SpecRequest(True, 5)
-    request.guide = guide()
-    set_request(request)
-    try:
-        got = run_lane(
-            monkeypatch,
-            target,
-            request.guide,
-            script[0],
-            hf.eos_token_id,
-            4,
-            accuracy,
-            3,
-            4,
-            keyed=keyed,
-        )
-    finally:
-        set_request(None)
-    assert got == ref
-    for token, lp in expected:
-        actual, _ = request.take(token)
-        assert actual == lp
-    assert not request.pending
 
 
 @pytest.mark.parametrize("kind", ["cfg", "regex", "choice", "json_schema", "inhouse"])
@@ -243,8 +220,6 @@ def test_guide_masks_are_exactly_the_existing_serial_processor(toy, kind):
 
 
 def test_probe_does_not_close_a_live_tool_call(toy, caplog):
-    from tests.unit.test_mtp_lane_tool_guide import make_grammar
-
     grammar = make_grammar(toy)
     guide = grammar.guide()
     guide.feed(grammar.start_id)

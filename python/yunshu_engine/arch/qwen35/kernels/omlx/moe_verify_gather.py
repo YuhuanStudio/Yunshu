@@ -21,7 +21,10 @@ from functools import cache
 
 import mlx.core as mx
 
-from yunshu_engine.kernels.qmv_compat import FLOAT_SUMS, stock_load_vector
+# "q8" for the oMLX copy; load_variant sets "q4" for omlx_q4 before this source runs.
+VARIANT = globals().get("VARIANT", "q8")
+if VARIANT != "q4":
+    from yunshu_engine.kernels.qmv_compat import FLOAT_SUMS, stock_load_vector
 
 MAX_ROWS = 8
 _BITS = (4, 5, 6, 8)
@@ -189,20 +192,19 @@ inline float qdot_n(
 }
 """
 
-_HEADER = stock_load_vector(_BASE_HEADER)
+_HEADER = _BASE_HEADER if VARIANT == "q4" else stock_load_vector(_BASE_HEADER)
 
 
 def qmv_fast_layout(k: int, n: int, bits: int) -> bool:
-    """Stock one-row affine kernel choice, including f8aaf49d partial rows.
+    """Whether MLX runs ``qmv_fast`` (else ``qmv``) for a one-row affine product with ``k`` inputs and ``n`` outputs.
 
-    K must be divisible by the block (512 for 4/5-bit, 256 for 6/8-bit).
-    Before 0.32.4 N must also divide 8. Gather callers require N % 8 == 0
+    K must be divisible by the block (512 for 4/5-bit, 256 for 6/8-bit). N must divide 8, except on the oMLX copy
+    when the MLX build has float sums (0.32.4+, f8aaf49d partial rows). Gather callers require N % 8 == 0
     independently: stock gather_qmv still has that restriction after f8aaf49d.
     """
     pack_factor = 8 if bits in (3, 5) else (4 if bits == 6 else 32 // bits)
-    return (FLOAT_SUMS or n % 8 == 0) and k % (
-        pack_factor * (1 if bits == 2 else 2) * 32
-    ) == 0
+    n_ok = (n % 8 == 0) if VARIANT == "q4" else (FLOAT_SUMS or n % 8 == 0)
+    return n_ok and k % (pack_factor * (1 if bits == 2 else 2) * 32) == 0
 
 
 # Each threadgroup takes the pair at sorted position ``y`` (pairs ordered by

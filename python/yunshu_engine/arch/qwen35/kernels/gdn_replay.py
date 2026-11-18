@@ -183,3 +183,159 @@ class GdnRows(tuple):
             output_dtypes=dtypes,
         )
         return tuple(out)
+
+
+# ---------------------------------------------------------------- window recurrence
+
+_WINDOW = """
+    constexpr int NK = Dk / 32;
+    uint lane = thread_position_in_threadgroup.x;
+    uint n = thread_position_in_grid.z;
+    uint hv = n % Hv;
+    uint hk = hv / (Hv / Hk);
+    uint dv = thread_position_in_grid.y;
+    float st0[NK];
+    {
+        auto s = state_in + (n * Dv + dv) * Dk + lane * NK;
+        for (int i = 0; i < NK; ++i)
+            st0[i] = static_cast<float>(s[i]);
+    }
+    float neg_a = -metal::precise::exp(static_cast<float>(A_log[hv]));
+    InT dtb = dt_bias[hv];
+    float lane_g = 0.0f, lane_b = 0.0f;
+    if (int(lane) < T) {
+        int gi = lane * Hv + hv;
+        lane_g = gdn_decay(a[gi], dtb, neg_a);
+        lane_b = gdn_beta(b[gi]);
+    }
+    float states[T][NK];
+    for (int t = 0; t < T; ++t) {
+        int par = parents[t];
+        float st[NK];
+        for (int i = 0; i < NK; ++i)
+            st[i] = par < 0 ? st0[i] : states[par][i];
+        float gt = simd_shuffle(lane_g, ushort(t));
+        float bt = simd_shuffle(lane_b, ushort(t));
+        auto kp = k + (t * Hk + hk) * Dk + lane * NK;
+        auto qp = q + (t * Hk + hk) * Dk + lane * NK;
+        float kv = 0.0f;
+        for (int i = 0; i < NK; ++i) {
+            st[i] = st[i] * gt;
+            kv += st[i] * kp[i];
+        }
+        kv = simd_sum(kv);
+        float delta = (v[(t * Hv + hv) * Dv + dv] - kv) * bt;
+        float acc = 0.0f;
+        for (int i = 0; i < NK; ++i) {
+            st[i] = st[i] + kp[i] * delta;
+            acc += st[i] * qp[i];
+        }
+        acc = simd_sum(acc);
+        if (lane == 0)
+            y[(t * Hv + hv) * Dv + dv] = static_cast<InT>(acc);
+        for (int i = 0; i < NK; ++i)
+            states[t][i] = st[i];
+    }
+"""
+
+
+def gate_values(a, b, alog, dt):
+    """Decay and beta of every window row, as the replay and the window kernels compute them (the same floats)."""
+    source = """
+    uint gi=thread_position_in_grid.x;
+    if(gi>=N)return;
+    uint hv=gi%Hv;
+    float neg_a=-metal::precise::exp(static_cast<float>(A_log[hv]));
+    InT dtb=dt_bias[hv];
+    G[gi]=gdn_decay(a[gi],dtb,neg_a);
+    BETA[gi]=gdn_beta(b[gi]);
+    """
+    kernel = _WINDOW_KERNELS.get("gates")
+    if kernel is None:
+        kernel = _WINDOW_KERNELS["gates"] = mx.fast.metal_kernel(
+            name=name_of("yunshu_tree_gates", source),
+            input_names=["a", "b", "A_log", "dt_bias"],
+            output_names=["G", "BETA"],
+            source=source,
+            header=gv._HELPERS,
+        )
+    return kernel(
+        inputs=[a, b, alog, dt],
+        template=[("InT", a.dtype), ("Hv", a.shape[-1]), ("N", a.size)],
+        grid=(a.size, 1, 1),
+        threadgroup=(128, 1, 1),
+        output_shapes=[a.shape] * 2,
+        output_dtypes=[mx.float32] * 2,
+    )
+
+
+_WINDOW_KERNELS: dict[Any, Any] = {}
+
+
+def _window_kernel(pre: bool) -> Any:
+    kernel = _WINDOW_KERNELS.get(pre)
+    if kernel is not None:
+        return kernel
+    source = _WINDOW
+    if not pre:
+        kernel = mx.fast.metal_kernel(
+            name="yunshu_gdn_tree",
+            input_names=["state_in", "A_log", "dt_bias", "q", "k", "v", "a", "b", "parents"],
+            output_names=["y"],
+            source=source,
+            header=gv._HELPERS,
+        )
+    else:
+        edits = {
+            "gdn_decay(a[gi], dtb, neg_a)": "G[gi]",
+            "gdn_beta(b[gi])": "BETA[gi]",
+            "float states[T][NK];": "float states[LIVE][NK];",
+            "states[par][i]": "states[read_slots[t]][i]",
+            "states[t][i] = st[i];": "if (write_slots[t] >= 0) states[write_slots[t]][i] = st[i];",
+            # rows past one simdgroup's lanes read their (precomputed) gates directly:
+            # the same floats the shuffle would deliver, so windows up to FAST_MAX_ROWS
+            "float gt = simd_shuffle(lane_g, ushort(t));": WIDE_G.format("t * Hv + hv"),
+            "float bt = simd_shuffle(lane_b, ushort(t));": WIDE_B.format("t * Hv + hv"),
+        }
+        for old, new in edits.items():
+            if source.count(old) != 1:
+                raise RuntimeError("tree recurrence source changed: " + old)
+            source = source.replace(old, new)
+        kernel = mx.fast.metal_kernel(
+            name=name_of("yunshu_tree_last_use", source),
+            input_names=[
+                "state_in", "A_log", "dt_bias", "q", "k", "v", "a", "b", "parents", "G", "BETA", "read_slots", "write_slots",
+            ],
+            output_names=["y"],
+            source=source,
+            header=gv._HELPERS,
+        )
+    _WINDOW_KERNELS[pre] = kernel
+    logger.info("GDN window kernel built (%s gates)", "precomputed" if pre else "in-kernel")
+    return kernel
+
+
+def window(layer, state, q, k, v, a, b, parents, *, gates=None, slots=None, live=None):
+    """The window's GDN recurrence from ``state`` along the ``parents`` tree: ``(y [1, W, Hv, Dv], GdnRows)``.
+
+    Without ``gates`` the kernel computes each row's decay and beta itself (the tree verify). With ``gates``
+    ``(g, beta)``, ``slots`` ``(read, write)`` and ``live`` (state slots kept at once) it takes them from arrays
+    (the DFlash fast tree: windows up to its row cap, states of rows no later row reads are not kept)."""
+    hk, hv = layer.num_k_heads, layer.num_v_heads
+    dk, dv = layer.head_k_dim, layer.head_v_dim
+    w = int(q.shape[1])
+    template = [("InT", q.dtype), ("Hk", hk), ("Hv", hv), ("Dk", dk), ("Dv", dv), ("T", w)]
+    inputs = [state, layer.A_log, layer.dt_bias, q, k, v, a, b, parents]
+    if gates is not None:
+        inputs += [*gates, *slots]
+        template.append(("LIVE", live))
+    (y,) = _window_kernel(gates is not None)(
+        inputs=inputs,
+        template=template,
+        grid=(32, dv, hv),
+        threadgroup=(32, 4, 1),
+        output_shapes=[(1, w, hv, dv)],
+        output_dtypes=[q.dtype],
+    )
+    g, beta = gates if gates is not None else (None, None)
+    return y, GdnRows(k, v, a, b, g, beta)

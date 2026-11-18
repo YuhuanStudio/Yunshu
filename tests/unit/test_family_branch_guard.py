@@ -30,7 +30,12 @@ FAMILY_OWNED: dict[str, str] = {
     "yunshu_engine/kernels/": "family kernels (qwen3_5 GDN, qwen4 QSA/HC, omlx verify) selected by the layer",
     "yunshu_engine/blocks/": "shared blocks that patch the Qwen3.5 upstream classes they replace",
     "yunshu_engine/round_driver/": "adapter registry and the family forwards it composes (own guard below)",
-    "yunshu_engine/ple_": "alias shims of the PLE modules moved to arch/qwen4 (MODV2 A3); vlm_engine / memory_admission / admin_prepare still import them, moving to load hooks",
+    "yunshu_engine/image_pipeline.py": "image-generation pipeline for Z-Image / Qwen-Image: a modality engine, not an LLM/VLM arch",
+    "yunshu_engine/image_processor_fixes.py": "mlx-vlm image-processor monkeypatch targets (vendor.json): upstream class names, not an arch branch",
+    "yunshu_gateway/routers/images.py": "image-generation model names: the images modality",
+    "yunshu_engine/ocr_engine.py": "GLM-OCR processor import: the OCR modality engine",
+    "yunshu_engine/omni_engine.py": "Qwen3-Omni utils import: the omni speech modality engine",
+    "yunshu_engine/scoring_engine.py": "xlm-roberta reranker class names: scoring is a modality, not an arch",
     "yunshu_engine/gemma4_assistant.py": "Gemma-4 assistant drafter",
     "yunshu_engine/gemma_embedding_engine.py": "Gemma embedding engine",
     "yunshu_engine/embedding_gemma2": "Gemma-2 embedding model",
@@ -46,14 +51,6 @@ STEMS = re.compile(
 # moves behind the registry. A new reference in a file raises its total and fails the test.
 ALLOW: dict[str, tuple[int, str]] = {
     "yunshu_engine/decision_engine.py": (1, "Qwen3.5 decision-engine example name"),
-    "yunshu_engine/image_pipeline.py": (
-        25,
-        "image-generation families (Z-Image, Qwen-Image), not LLM/VLM archs",
-    ),
-    "yunshu_engine/image_processor_fixes.py": (
-        2,
-        "mlx-vlm image-processor monkeypatch targets (vendor.json)",
-    ),
     "yunshu_engine/model_card.py": (
         6,
         "model-card capability derivation for Qwen3.5 / Qwen4 (reads the registry types; derive from manifests next)",
@@ -75,13 +72,7 @@ ALLOW: dict[str, tuple[int, str]] = {
         21,
         "per-family media preprocessor table keyed by model_type",
     ),
-    "yunshu_engine/ocr_engine.py": (3, "GLM-OCR processor import (OCR modality)"),
-    "yunshu_engine/omni_engine.py": (1, "Qwen3-Omni utils import (omni modality)"),
     "yunshu_engine/roofline.py": (4, "roofline example model names in a report table"),
-    "yunshu_engine/scoring_engine.py": (
-        5,
-        "xlm-roberta reranker class names (scoring, not an arch)",
-    ),
     "yunshu_engine/settings.py": (
         6,
         "setting names YUNSHU_GEMMA4_ASSISTANT / YUNSHU_QWEN4_*",
@@ -105,7 +96,6 @@ ALLOW: dict[str, tuple[int, str]] = {
         1,
         'the quantization_config method name "bitnet" in the unsupported-quantization check (a quant method, not a model branch)',
     ),
-    "yunshu_gateway/routers/images.py": (3, "image-generation model names"),
     "yunshu_gateway/server_tools/research/rank.py": (
         1,
         "Qwen3-embedding reranker default model name",
