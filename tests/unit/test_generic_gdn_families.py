@@ -27,3 +27,15 @@ def test_the_generic_layer_is_defined_as_the_stock_forward():
     src = (Path(__file__).resolve().parents[2] / "python/yunshu_engine/vlm_engine.py").read_text()
     assert "its own upstream forward per row, no drafter, no verify" in src
     assert "no lane projections (the stock arithmetic is the contract there)" in src
+
+
+def test_logprobs_rows_draft_evidence_tests_exist():
+    """O23-4: logprobs@batch is engaged because these tests assert drafted > 0 on logprobs rows; keep them."""
+    root = Path(__file__).resolve().parent
+    for name, fn in (
+        ("test_round_driver_dflash.py", "test_dflash_rows_match_solo_target_tokens_and_logprobs"),
+        ("test_round_driver_mtp_keyed_logprobs.py", "test_keyed_mtp_row_tokens_and_logprobs_equal_spec_off"),
+        ("test_round_driver_mtp_mask_logprobs.py", "test_masked_mtp_rows_match_serial_tokens_and_logprobs"),
+    ):
+        src = (root / name).read_text()
+        assert f"def {fn}" in src and "drafted > 0" in src, name
