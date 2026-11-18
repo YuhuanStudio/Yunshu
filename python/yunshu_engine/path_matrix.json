@@ -535,7 +535,7 @@
         },
         "generic": {
           "s": "partial",
-          "why": "DeepSeek-V4-Flash checkpoint DSpark head loads on the generic layer through upstream mlx_vlm's deepseek_v4_dspark drafter module (YUNSHU_GENERIC_HEAD, experimental, off until the identity table is measured); GLM-5.3 MTP / DFlash2 wait for the checkpoints; upstream eagle3 is not wired",
+          "why": "DeepSeek-V4-Flash checkpoint DSpark head loads on the generic layer through upstream mlx_vlm's deepseek_v4_dspark drafter module (YUNSHU_GENERIC_HEAD, experimental, off until the identity table is measured); GLM-5.3 MTP / DFlash2 wait for the checkpoints; upstream eagle3 is not wired. BLOCKED on memory (O23-10, 2026-11-19): the identity table the flag needs cannot be measured on this 128 GB M5 (catalog blocked_env YUNSHU_GENERIC_HEAD, ESTREAM F3: the DSpark head arm swaps; the DeepSeek-V4-Flash and GLM-5.3 checkpoints are ~100 GiB each against the 101 GiB gpuq budget)",
           "owner": "gspec",
           "impact": "high",
           "ev": [
