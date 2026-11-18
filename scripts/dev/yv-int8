@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""The int8 KV A/B (no standing T2 gate covers YUNSHU_KV_PRECISION=int8): identity (int8 vs int8, spec on == off, solo == concurrent) and speed.
+
+    scripts/dev/yv-int8 --base REF --cand REF --model qwen3.8-27b-oq4e-mtp --label modv2-pu4-i1 [extra yunshu-verify ab args]
+
+The candidate arm must log "KV precision: int8" (fail closed: a run whose cand silently served bf16 proves nothing about the int8 codec).
+Flash-Next keeps bf16 KV on the batch path (no int8 layout for its GDN/MoE cache), so only the Qwen3.5 family is a valid model here.
+"""
+
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SUITE = "identity,speed"
+ENGAGED = "log:KV precision: int8"
+
+
+def build(argv: list[str]) -> list[str]:
+    cmd = [os.path.join(HERE, "yunshu-verify"), "ab", "--env", "YUNSHU_KV_PRECISION=int8", "--engaged", ENGAGED]
+    if "--suite" not in argv:
+        cmd += ["--suite", SUITE]
+    return cmd + argv
+
+
+if __name__ == "__main__":
+    sys.exit(subprocess.call(build(sys.argv[1:])))
