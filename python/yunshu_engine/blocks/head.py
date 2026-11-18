@@ -30,6 +30,21 @@ def top_logprobs_rows(
     return cast(list[list[int]], ids.tolist()), cast(list[list[float]], vals.tolist())
 
 
+def row_logprobs(x: mx.array) -> mx.array:
+    """Log-probabilities of the rows of ``x`` [n, V], each through its own ``[1, V]`` reduction.
+
+    A verify window of n rows and n plain steps must report the same bits: the sum inside ``logsumexp`` is one fixed
+    reduction per row only when it is called on one row, so a window's rows are never reduced as one ``[n, V]`` block.
+    The one rule behind the round driver's reports and ``constrained_spec.normalize_rows``."""
+    n = int(x.shape[0])
+    if n == 1:
+        return x - mx.logsumexp(x, axis=-1, keepdims=True)
+    return mx.concatenate(
+        [x[j : j + 1] - mx.logsumexp(x[j : j + 1], axis=-1, keepdims=True) for j in range(n)],
+        axis=0,
+    )
+
+
 def _orderable_u32(x: mx.array) -> mx.array:
     """float32 -> uint32 whose unsigned order is the sort order ``mx.argsort`` gives:
     -inf < finite < +inf < NaN (every NaN equal), -0.0 == +0.0."""

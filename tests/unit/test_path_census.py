@@ -535,12 +535,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "packed native chain verify, parallel to chain_forward",
     ),
     # 8 sampling
-    "yunshu_engine/round_driver/driver.py::row_logprobs": (
-        "8 sampling",
-        "b",
-        "PU-11",
-        "per-row log-softmax for verify windows, same rule as constrained_spec",
-    ),
     # 9 hooks
     "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": (
         "9 hooks",
@@ -569,7 +563,7 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 83
+BUDGET = 82
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 23,
     "2 gdn": 11,
@@ -578,7 +572,6 @@ BUDGET_BY_MECHANISM: dict[str, int] = {
     "5 kv": 6,
     "6 prefill": 14,
     "7 speculative": 12,
-    "8 sampling": 1,
     "9 hooks": 2,
     "10 thresholds": 2,
 }

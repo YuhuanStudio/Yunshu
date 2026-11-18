@@ -454,11 +454,10 @@ def forced_tokens(
 
 
 def normalize_rows(logits):
-    """Use serial [1,V] reductions at each position, including bf16 rounding."""
-    return mx.concatenate(
-        [row - mx.logsumexp(row, axis=-1, keepdims=True) for row in logits[0, :, None]],
-        axis=0,
-    )
+    """``logits`` [1, T, V] through ``blocks.head.row_logprobs``: serial [1, V] reductions at each position, bf16 rounding included."""
+    from .blocks.head import row_logprobs
+
+    return row_logprobs(logits[0])
 
 
 # Context length every penalty processor built by ``vlm_batch_runner.build_penalty_processors``
