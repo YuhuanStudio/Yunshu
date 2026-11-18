@@ -213,3 +213,60 @@ def test_tail_replay_on_dflash_rows(tiny, dflash):
     assert replay.stats()["stored"] >= 1
     assert go() == first
     assert replay.stats()["replayed"] >= 1
+
+
+@pytest.mark.parametrize("lone", [True, False])
+@pytest.mark.parametrize("corrupt_at", [None, 1])
+def test_flash_dflash_rows_verify_copy_chains_and_keep_the_plain_stream(tiny, dflash, monkeypatch, lone, corrupt_at):
+    """Copy rounds on Flash-Next DFlash rows (O23-7): a row whose context repeats proposes a copy chain, the exact chain verify checks it,
+    and the stream equals the plain one. The copier is made to propose what plain decode produces next (a chain wrong at one depth commits the
+    prefix); a round that took the copy chain is counted in the row's stats."""
+    from yunshu_engine import copy_drafter
+    from yunshu_engine.arch.qwen4.flashnext_dflash import FlashNextDFlash
+
+    lm, _ = tiny
+    prompts = [PROMPTS[0], PROMPTS[1]]
+    truths = {tuple(ids): run(lm, [ids], max_tokens=10)[0][0] for ids in prompts}
+    proposed = []
+
+    def oracle(self, max_draft=None):
+        for ids, truth in truths.items():
+            if self.ctx[: len(ids)] == list(ids):
+                n = len(self.ctx) - len(ids)
+                fut = list(truth[n : n + (max_draft or self.max_draft)])
+                if len(fut) < 2:
+                    return []
+                if corrupt_at is not None and len(fut) > corrupt_at:
+                    fut[corrupt_at] = (fut[corrupt_at] + 1) % 60
+                proposed.append(len(fut))
+                return fut
+        return []
+
+    monkeypatch.setattr(copy_drafter.CopyDrafter, "draft", oracle)
+    seen = {}
+    orig = FlashNextDFlash._step_rows
+
+    def spy(self, driver, rows):
+        out = orig(self, driver, rows)
+        for st in self.stats.values():
+            seen["copy"] = max(seen.get("copy", 0), st["copy"])
+        return out
+
+    monkeypatch.setattr(FlashNextDFlash, "_step_rows", spy)
+    got, driver = run_dflash(lm, dflash, [prompts[0]] if lone else prompts)
+    for i, ids in enumerate(prompts[: 1 if lone else 2]):
+        assert got[i] == truths[tuple(ids)]
+    assert proposed and seen.get("copy", 0) > 0, "no copy round was taken"
+    assert driver.drafted > 0
+
+
+def test_a_sampled_or_guided_row_never_takes_a_copy_chain():
+    from types import SimpleNamespace as NS
+
+    from yunshu_engine.arch.qwen4.flashnext_dflash import FlashNextDFlash
+
+    ok = NS(keyed=None, req=NS(guide=None), generic=False)
+    assert FlashNextDFlash._copyable(ok)
+    assert not FlashNextDFlash._copyable(NS(keyed=object(), req=NS(guide=None), generic=False))
+    assert not FlashNextDFlash._copyable(NS(keyed=None, req=NS(guide=object()), generic=False))
+    assert not FlashNextDFlash._copyable(NS(keyed=None, req=NS(guide=None), generic=True))

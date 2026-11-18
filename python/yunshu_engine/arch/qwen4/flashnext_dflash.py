@@ -21,13 +21,14 @@ from typing import TYPE_CHECKING, cast
 
 import mlx.core as mx
 
-from yunshu_engine import keyed_sampling
+from yunshu_engine import engagement, keyed_sampling
 from yunshu_engine.arch.qwen4 import flashnext
 from yunshu_engine.arch.qwen35 import dflash_ring, dflash_tree
 from yunshu_engine.arch.qwen35.dflash import DFlashBatch, _plain_guided
 from yunshu_engine.blocks.head import top_logprobs_device
 from yunshu_engine.blocks.speculative import Proposal, accept
 from yunshu_engine.constrained_spec import masks_every_row
+from yunshu_engine.copy_drafter import CopyDrafter
 from yunshu_engine.round_driver.allocate import fair_nodes
 from yunshu_engine.spec_schedule import CHAIN_PRIOR, NodeBudget
 
@@ -86,6 +87,12 @@ class FlashNextDFlash(DFlashBatch):
         """Masked drafter positions of a round: its trained block minus the root."""
         return max(1, min(PROPOSALS, int(self.draft.config.block_size) - 1))
 
+    @staticmethod
+    def _copyable(row) -> bool:
+        """A row whose window may be a copy chain: greedy, unguided, no generic processors (the chain verify
+        then compares exact top-1, so spec on == spec off as for the drafter's chain)."""
+        return row.keyed is None and row.req.guide is None and not row.generic
+
     def _chain(self, dh, anchor, row) -> mx.array:
         """The row's draft chain ``[positions]`` from the drafter's hidden rows ``dh`` [1, P, H]: the best
         candidate at each depth. A greedy row reads the argmax of the (reduced-vocabulary) head directly,
@@ -138,6 +145,10 @@ class FlashNextDFlash(DFlashBatch):
             if count:
                 ring.append(self.draft, hidden, mx.array([count], dtype=mx.int32))
             self.rings[id(row)] = ring
+            copier = CopyDrafter(max_draft=flashnext.PACK_ROWS - 1)
+            copier.extend(row.context)
+            self.copiers[id(row)] = copier
+            engagement.count("copy_rounds")
             row.slot = id(row)
             self.rows.append(row)
 
@@ -187,6 +198,7 @@ class FlashNextDFlash(DFlashBatch):
         t_start = time.perf_counter()
         rooms = []
         forced = {}
+        copies: dict[int, list[int]] = {}
         for b, r in enumerate(rows):
             run = driver._forced_window(r, flashnext.PACK_ROWS)
             if run:
@@ -194,18 +206,28 @@ class FlashNextDFlash(DFlashBatch):
                 rooms.append(len(run))
                 continue
             room = max(0, r.req.max_tokens - r.generated - 1)
-            rooms.append(
-                0
-                if not r.drafting or r.force or _plain_guided(r) or not room
-                else min(self._budget(r).choose(room), room, self.positions)
+            if not r.drafting or r.force or _plain_guided(r) or not room:
+                rooms.append(0)
+                continue
+            copier = self.copiers.get(id(r))
+            copied = (
+                copier.draft(min(copier.max_draft, room))
+                if copier is not None and self._copyable(r)
+                else []
             )
+            if copied:
+                copies[b] = copied
+                rooms.append(len(copied))
+            else:
+                rooms.append(min(self._budget(r).choose(room), room, self.positions))
         nodes = fair_nodes(rooms, budget=flashnext.PACK_ROWS, turn=self.turn)
         self.turn += 1
         live = [b for b, n in enumerate(nodes) if n and b not in forced]
+        copies = {b: c for b, c in copies.items() if b in live}
         chains: dict[int, mx.array] = {}
         ready = {b: self.prebuilt.pop(id(rows[b]), None) for b in live}
         self.prebuilt.clear()  # a row without a drafted round drops its queued chain
-        fresh = [b for b in live if ready[b] is None]
+        fresh = [b for b in live if ready[b] is None and b not in copies]
         if fresh:
             pend = mx.array([rows[b].pending for b in fresh], dtype=mx.int32)
             hs = dflash_ring.draft_hidden_batch(
@@ -217,7 +239,11 @@ class FlashNextDFlash(DFlashBatch):
             for j, b in enumerate(fresh):
                 ready[b] = self._chain(hs[j : j + 1], pend[j : j + 1], rows[b])
         for b in live:
-            chains[b] = ready[b][: nodes[b]]
+            chains[b] = (
+                mx.array(copies[b][: nodes[b]], dtype=mx.int32)
+                if b in copies
+                else ready[b][: nodes[b]]
+            )
         for b, run in forced.items():
             chains[b] = mx.array(run[: nodes[b]], dtype=mx.int32)
         windows = []
@@ -326,6 +352,16 @@ class FlashNextDFlash(DFlashBatch):
                 st["hist"][min(16, max(0, used - 1))] += 1
                 st["nodes"] += drafted
                 st["used"] += used
+                if b in copies:
+                    st["copy"] += 1
+                    st["copy_used"] += used
+                copier = self.copiers.get(id(r))
+                if copier is not None:
+                    copier.extend(committed[:used])
+                    if b in copies and drafted:
+                        copier.observe_copy(drafted, max(0, used - 1))
+                    else:
+                        copier.observe_model(used)
                 if drafted:
                     driver.drafted += drafted
                     driver.accepted += max(0, used - 1)
