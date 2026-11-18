@@ -33,6 +33,27 @@ DETECT: dict[str, tuple[str, tuple[str, ...]]] = {
     "ltx_video": ("all", ("ltx", "video")),
 }
 
+# Default registration order of the media preprocessors: (module, class). Same order as before the arch move.
+# More specific classes come before broader ones: InternVLVideo before InternVLImage (which matches any "internvl").
+_LOCAL = "yunshu_engine.model_preprocessor"
+DEFAULT_ORDER: tuple[tuple[str, str], ...] = (
+    (_LOCAL, "QwenOmniAudioPreprocessor"),
+    (_LOCAL, "CosyVoicePhonemePreprocessor"),
+    (_LOCAL, "Qwen3TTSPreprocessor"),
+    (_LOCAL, "Qwen3ASRPreprocessor"),
+    (_LOCAL, "LLaVAImagePreprocessor"),
+    (_LOCAL, "QwenVLImagePreprocessor"),
+    (_LOCAL, "WanVideoPreprocessor"),
+    ("yunshu_engine.arch.glm.preprocess", "GLMOCRPreprocessor"),
+    ("yunshu_engine.arch.deepseek.preprocess", "DeepSeekOCRPreprocessor"),
+    (_LOCAL, "WhisperSpeechPreprocessor"),
+    (_LOCAL, "PhiVisionPreprocessor"),
+    ("yunshu_engine.arch.internvl.preprocess", "InternVLVideoPreprocessor"),
+    ("yunshu_engine.arch.internvl.preprocess", "InternVLImagePreprocessor"),
+    ("yunshu_engine.arch.cohere.preprocess", "CohereVisionPreprocessor"),
+    (_LOCAL, "LTXVideoPreprocessor"),
+)
+
 # Ordered (family, model-id substrings): the first family with a matching substring wins (old _FAMILY_PATTERNS).
 STAGED_FAMILIES: dict[str, list[str]] = {
     "qwen_vlm": [
