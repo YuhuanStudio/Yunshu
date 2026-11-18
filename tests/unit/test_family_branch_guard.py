@@ -84,10 +84,6 @@ ALLOW: dict[str, tuple[int, str]] = {
         1,
         "Qwen3-embedding reranker default model name",
     ),
-    "yunshu_gateway/streaming.py": (
-        6,
-        "Gemma think-channel stream pattern; moves to a Traits reasoning marker",
-    ),
 }
 
 
