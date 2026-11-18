@@ -14,6 +14,8 @@ NIGHTLY_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")  # `nightly_day
 
 def load_catalog() -> list[dict]:
     rows = tomllib.loads(CATALOG.read_text(encoding="utf-8")).get("model", [])
+    for extra in sorted(CATALOG.parent.glob("tiny_*.toml")):  # one fragment per tiny architecture (a builder owns its row; no shared edit)
+        rows += tomllib.loads(extra.read_text(encoding="utf-8")).get("model", [])
     ids = set()
     for r in rows:
         missing = [k for k in REQUIRED if k not in r]

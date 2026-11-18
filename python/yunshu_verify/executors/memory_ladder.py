@@ -57,7 +57,7 @@ KNOBS = {
     "unowned_gib": 1.0,
     "idle_slack_gib": 1.5,
     "cache_slack_gib": 4.0,
-    "idle_s": 40.0,  # past the engine's 30 s idle trim (idle_memory.IDLE_TRIM_S): the cell measures the returned state
+    "idle_s": None,  # None: the engine's idle trim (idle_memory.IDLE_TRIM_S) + 5 s, so the cell measures the returned state
     "timeout": 900.0,
     "max_tokens": 32,
 }
@@ -125,6 +125,7 @@ def snapshot(ctx: Ctx) -> dict:
         "footprint": (j.get("process") or {}).get("footprint_bytes") or 0,
         "other": owners.get("other", 0),
         "retained": sum(owners.get(k, 0) for k in OWNED_RETAINED),
+        "owners": owners,
         "total_gib": j.get("total_gb"),
     }
 
@@ -193,10 +194,51 @@ def ask(ctx: Ctx, body: dict, stream: bool, timeout: float):
         return None, "", None
 
 
+IDLE_STATE_NOTE = (
+    "The A/B gate compares the idle end states directly (after the settle): Metal active, unattributed bytes ('other') and each "
+    "owner's bytes. mem_idle_excess_gib (relative to the baseline snapshot) stays as evidence only."
+)
+
+
+def idle_state_metrics(idle: dict) -> list[dict]:
+    """The idle end state, gated arm against arm: Metal active, the unattributed remainder and every owner with bytes."""
+    out = [
+        {"name": "mem_idle_active_gib", "value": round(idle["active"] / GIB, 3), "unit": "GiB", "kind": "memory"},
+        {"name": "mem_idle_other_gib", "value": round(idle["other"] / GIB, 3), "unit": "GiB", "kind": "memory"},
+    ]
+    for kind, nbytes in sorted(idle["owners"].items()):
+        if kind != "other":  # zeros too: an owner present in one arm only must not read as a missing metric
+            out.append({"name": f"mem_idle_owner_gib:{kind}", "value": round(nbytes / GIB, 3), "unit": "GiB", "kind": "memory"})
+    return out
+
+
+def idle_wait(k: dict) -> float:
+    """Seconds of quiet that settle the engine: the knob, or by default the engine's idle trim plus 5 s (never hard-coded, so a
+    change of the trim moves the cells with it)."""
+    if k.get("idle_s") is not None:
+        return float(k["idle_s"])
+    from yunshu_engine.idle_memory import IDLE_TRIM_S
+
+    return IDLE_TRIM_S + 5.0
+
+
+def settled_snapshot(ctx: Ctx, idle_s: float, warm: dict | None = None) -> dict:
+    """A snapshot taken the way the idle one is. ``warm`` (a one-word request body) runs first, so one-time lazy allocations of the
+    first request exist at this end as they do at the idle end (11-18 27B: a 0.18 GiB buffer already built in one arm's baseline
+    and not in the other's read as +0.27 GiB). Then ``idle_s`` without a request (past the engine's idle trim, which returns the
+    allocator pool, drops transient references and lets the prefix cache flush to its steady state): the cells before this one
+    on the same server leave different amounts of transient bytes, which measured unsettled read as a change of the idle
+    excess (-2.15 vs -0.64 GiB with the same end state)."""
+    if warm is not None:
+        ask(ctx, {**warm, "stream": True}, True, 300.0)  # a failure here shows in the ladder's own requests
+    time.sleep(idle_s)
+    return snapshot(ctx)
+
+
 def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     k = {**KNOBS, **{x: cell.params[x] for x in KNOBS if x in cell.params}}
     thinking = w.thinking_off(w.card(ctx))
-    base = snapshot(ctx)
+    base = settled_snapshot(ctx, idle_wait(k), {"messages": w.messages("Reply with one word: ok."), "max_tokens": 8, **thinking})
     rungs, skipped = plan_rungs(
         list(cell.params.get("rungs", (ctx.model or {}).get("memory_ladder") or DEFAULT_RUNGS)),
         model_window(ctx),
@@ -244,7 +286,7 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
                 row["estimate_gib"] = est
             seen_peak = max(seen_peak, after["peak"])
         evidence["rungs"][rung] = row
-    time.sleep(float(k["idle_s"]))
+    time.sleep(idle_wait(k))
     idle = snapshot(ctx)
     unowned, top = census_unowned_gib(ctx)
     other_growth = (idle["other"] - base["other"]) / GIB
@@ -271,6 +313,10 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     evidence.update(
         baseline_active_gib=round(base["active"] / GIB, 2),
         idle_active_gib=round(idle["active"] / GIB, 2),
+        baseline_owners_gib={k: round(v / GIB, 3) for k, v in base["owners"].items()},
+        idle_owners_gib={k: round(v / GIB, 3) for k, v in idle["owners"].items()},
+        baseline_cache_gib=round(base["cache"] / GIB, 2),
+        idle_cache_gib=round(idle["cache"] / GIB, 2),
         idle_excess_gib=round(excess, 2),
         unowned_census_gib=round(unowned, 2),
         unowned_ledger_growth_gib=round(other_growth, 2),
@@ -278,6 +324,7 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     )
     metrics += [
         {"name": "mem_idle_excess_gib", "value": round(excess, 3), "unit": "GiB", "kind": "memory"},
+        *idle_state_metrics(idle),
         {"name": "mem_unowned_gib", "value": round(unowned, 3), "unit": "GiB", "kind": "memory"},
     ]
     if bad:  # a FAIL keeps its numbers: the rungs and the idle fields are the evidence of why

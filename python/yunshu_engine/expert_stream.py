@@ -19,11 +19,9 @@ import logging
 import os
 import re
 import struct
-import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -46,24 +44,7 @@ _DTYPES = {
     "U8": mx.uint8,
     "I32": mx.int32,
 }
-PACK_DIR = "estream-pack"
 MIN_RESIDENT = 0.10  # smallest resident share the automatic choice picks
-
-
-def pack_dir(model_dir: str | Path, create: bool = False) -> Path | None:
-    """The contiguous-expert copy of a checkpoint: a sibling directory ``<model>.estream-pack`` (never inside the
-    model's own folder), or, for packs written earlier, ``<model>/estream-pack``. None when there is none."""
-    d = Path(model_dir)
-    side = d.with_name(d.name + ".estream-pack")
-    inner = d / PACK_DIR
-    if side.is_dir():
-        return side
-    if inner.is_dir():
-        return inner
-    return side if create else None
-F_NOCACHE = 48  # macOS fcntl: do not keep the pages read in the buffer cache
-
-
 def _expert_key(name: str) -> tuple[int, str, str] | None:
     """(layer, projection, kind) of a routed-expert tensor that streaming serves; None for anything else
     (draft-head experts and every non-expert tensor stay in the checkpoint's shards)."""
@@ -89,16 +70,12 @@ class Slice:
 class ExpertFiles:
     """Layout of the routed-expert tensors of a checkpoint, from its safetensors headers (no tensor data read)."""
 
-    def __init__(self, model_dir: str | Path, nocache: bool = True, threads: int = 32) -> None:
+    def __init__(self, model_dir: str | Path) -> None:
         self.dir = Path(model_dir)
-        self.nocache = nocache
-        self.align = NOCACHE_ALIGN if nocache else 1
+        self._eio: dict[str, int] = {}
+        self._size: dict[str, int] = {}
         self.layers: dict[int, dict[tuple[str, str], Slice]] = {}
         self.num_experts: dict[int, int] = {}
-        self._fds: dict[str, int] = {}
-        self._lock = threading.Lock()
-        self._pool = ThreadPoolExecutor(max_workers=threads, thread_name_prefix="estream-read")
-        self.packed: dict[int, tuple[str, int, dict[tuple[str, str], int]]] = {}  # layer -> (file, record bytes, key -> offset)
         index = self.dir / "model.safetensors.index.json"
         if index.exists():
             files = sorted(set(json.loads(index.read_text())["weight_map"].values()))
@@ -106,27 +83,8 @@ class ExpertFiles:
             files = [p.name for p in sorted(self.dir.glob("*.safetensors"))]
         for fn in files:
             self._scan(str(self.dir / fn))
-        self._load_pack()
         if not self.layers:
             raise StreamError(f"no routed-expert tensors (switch_mlp.*) in {self.dir}")
-
-    def _load_pack(self) -> None:
-        pdir = pack_dir(self.dir)
-        man = None if pdir is None else pdir / "manifest.json"
-        if man is None or not man.exists():
-            return
-        info = json.loads(man.read_text())
-        for lid, ent in info["layers"].items():
-            lid = int(lid)
-            if lid not in self.layers:  # a pack of a checkpoint whose experts are not in these shards: not used
-                continue
-            offs = {tuple(k.split("/")): v for k, v in ent["offsets"].items()}
-            path = str(pdir / ent["file"])
-            if os.path.getsize(path) != ent["record"] * self.num_experts[lid]:
-                raise StreamError(f"{path}: size does not match the manifest (re-run the pack step)")
-            if set(offs) != set(self.layers[lid]):
-                raise StreamError(f"layer {lid}: pack tensors differ from the checkpoint")
-            self.packed[lid] = (path, ent["record"], offs)
 
     def _scan(self, path: str) -> None:
         with open(path, "rb") as fh:
@@ -153,83 +111,55 @@ class ExpertFiles:
     def expert_bytes(self, layer: int) -> int:
         return sum(s.nbytes for s in self.layers[layer].values())
 
-    def _fd(self, path: str) -> int:
-        fd = self._fds.get(path)
-        if fd is None:
-            with self._lock:
-                fd = self._fds.get(path)
-                if fd is None:
-                    import fcntl
+    @staticmethod
+    def require() -> None:
+        """The one reader is Metal fast resource loading: there is no fallback, so a machine without it fails at load."""
+        from . import estream_io
 
-                    fd = os.open(path, os.O_RDONLY)
-                    if self.nocache:
-                        fcntl.fcntl(fd, F_NOCACHE, 1)
-                    self._fds[path] = fd
-        return fd
+        if not estream_io.available():
+            raise StreamError("expert streaming needs Metal fast resource loading (MTLIOCommandQueue), not available on this machine")
 
-    def read(self, layer: int, experts: list[int], packed: bool = True) -> dict[tuple[str, str], np.ndarray]:
-        """The bytes of ``experts`` of one layer: ``(proj, kind) -> uint8 [n, nbytes]`` (parallel preads)."""
-        out: dict[tuple[str, str], np.ndarray] = {}
-        jobs = []
-        if packed and layer in self.packed:  # one contiguous record per expert: a single read each
-            path, rec, offs = self.packed[layer]
-            buf = np.empty((len(experts), rec), dtype=np.uint8)
-            fd = self._fd(path)
-            futs = [
-                self._pool.submit(_read_chunk, [(fd, e * rec, memoryview(buf[i]))], self.align) for i, e in enumerate(experts)
-            ]
-            for fut in futs:
-                fut.result()
-            for key, sl in self.layers[layer].items():
-                out[key] = np.ascontiguousarray(buf[:, offs[key] : offs[key] + sl.nbytes])
-            return out
+    def read_into(self, layer: int, experts: list[int], dests: dict[tuple[str, str], list[int]]) -> int:
+        """Read ``experts`` of one layer straight into memory at ``dests[(proj, kind)][i]`` (the address where expert ``i``'s
+        tensor goes): every tensor of every expert in one batch of Metal IO loads, no host buffer, no ``mx.array`` copy.
+        The addresses are slots of an evaluated MLX array (unified memory); the caller guarantees nothing computes on those
+        slots meanwhile. A failed or short load raises. Returns the bytes read."""
+        from . import estream_io
+
+        total = 0
+        hs, offs, sizes, ptrs = [], [], [], []
         for key, sl in self.layers[layer].items():
-            buf = np.empty((len(experts), sl.nbytes), dtype=np.uint8)
-            out[key] = buf
-            fd = self._fd(sl.path)
+            h = self._eio.get(sl.path)
+            if h is None:
+                self.require()
+                h = self._eio[sl.path] = estream_io.open_file(sl.path)
+                self._size[sl.path] = os.path.getsize(sl.path)
             for i, e in enumerate(experts):
-                jobs.append((fd, sl.offset + e * sl.nbytes, memoryview(buf[i])))
-        step = max(1, len(jobs) // (self._pool._max_workers * 2) or 1)
-        chunks = [jobs[i : i + step] for i in range(0, len(jobs), step)]
-        for fut in [self._pool.submit(_read_chunk, c, self.align) for c in chunks]:
-            fut.result()  # a failed or short read raises here (never silently wrong)
-        return out
+                if sl.offset + (e + 1) * sl.nbytes > self._size[sl.path]:  # Metal IO does not report a read past the end
+                    raise StreamError(f"{sl.path}: expert {e} lies past the end of the file (truncated checkpoint?)")
+                hs.append(h)
+                offs.append(sl.offset + e * sl.nbytes)
+                sizes.append(sl.nbytes)
+                ptrs.append(dests[key][i])
+            total += len(experts) * sl.nbytes
+        estream_io.read(hs, offs, sizes, ptrs)
+        return total
+
+    def read_rows(self, layer: int, experts: list[int]) -> dict[tuple[str, str], mx.array]:
+        """The tensors of ``experts`` of one layer as fresh evaluated arrays ``[n, ...]`` (loaded in place by Metal IO)."""
+        rows = {k: mx.zeros((len(experts), *sl.shape), dtype=sl.dtype) for k, sl in self.layers[layer].items()}
+        mx.eval(list(rows.values()))
+        addr = _arena_addresses(rows)
+        self.read_into(layer, experts, {k: [addr[k] + i * self.layers[layer][k].nbytes for i in range(len(experts))] for k in rows})
+        return rows
 
     def close(self) -> None:
-        self._pool.shutdown(wait=True)
-        for fd in self._fds.values():
-            os.close(fd)
-        self._fds.clear()
+        from . import estream_io
 
-
-NOCACHE_ALIGN = 4096  # F_NOCACHE only bypasses the page cache for reads whose offset is a multiple of this (measured)
-_scratch = threading.local()
-
-
-def _read_chunk(chunk: list, align: int = 1) -> None:
-    for fd, offset, view in chunk:
-        _pread_exact(fd, offset, view, align)
-
-
-def _pread_exact(fd: int, offset: int, view: memoryview, align: int = 1) -> None:
-    """Fill ``view`` from ``fd`` at ``offset``. With ``align`` > 1 (an F_NOCACHE fd) a read whose start is not a multiple
-    of ``align`` is widened to the enclosing aligned span and copied out: on macOS an unaligned F_NOCACHE read goes through
-    the page cache (about half the bytes of a GLM expert stream stayed cached), an aligned one does not."""
-    n = len(view)
-    lo = offset - offset % align
-    hi = -(-(offset + n) // align) * align
-    if align == 1 or (lo == offset and hi == offset + n):
-        got = os.preadv(fd, [view], offset)
-        if got != n:
-            raise StreamError(f"short expert read: {got} of {n} bytes at {offset}")
-        return
-    buf = getattr(_scratch, "buf", None)
-    if buf is None or len(buf) < hi - lo:
-        buf = _scratch.buf = np.empty(max(hi - lo, 1 << 20), dtype=np.uint8)
-    got = os.preadv(fd, [memoryview(buf)[: hi - lo]], lo)
-    if got < offset + n - lo:  # the widened tail may run past the end of the file: only the wanted bytes must be there
-        raise StreamError(f"short expert read: {max(0, got - (offset - lo))} of {n} bytes at {offset}")
-    np.frombuffer(view, dtype=np.uint8)[:] = buf[offset - lo : offset - lo + n]
+        for h in self._eio.values():
+            estream_io.close_file(h)
+        self._eio.clear()
+        self._size.clear()
 
 
 def weights_delta(model_dir: str | Path, resident: float) -> int:
@@ -237,7 +167,7 @@ def weights_delta(model_dir: str | Path, resident: float) -> int:
     layer's experts): minus the experts left on disk."""
     if not 0.0 < resident < 1.0:
         return 0
-    files = ExpertFiles(model_dir, threads=1)
+    files = ExpertFiles(model_dir)
     try:
         delta = 0
         for lid, e in files.num_experts.items():
@@ -254,7 +184,7 @@ def streamed_bytes(model_dir: str | Path, resident: float) -> int:
     must not count as loaded weights."""
     if not 0.0 < resident < 1.0:
         return 0
-    files = ExpertFiles(model_dir, threads=1)
+    files = ExpertFiles(model_dir)
     try:
         total = 0
         for lid, e in files.num_experts.items():
@@ -268,7 +198,7 @@ def streamed_bytes(model_dir: str | Path, resident: float) -> int:
 def experts_total(model_dir: str | Path) -> int:
     """Bytes of the routed experts of a checkpoint (0 when it has no stackable experts)."""
     try:
-        files = ExpertFiles(model_dir, threads=1)
+        files = ExpertFiles(model_dir)
     except StreamError:
         return 0
     try:
@@ -281,7 +211,7 @@ def layer_expert_bytes(model_dir: str | Path) -> int:
     """Bytes of the routed experts of the largest layer (0 when the checkpoint has no stackable experts): the host read
     buffer of one layer's misses is at most this."""
     try:
-        files = ExpertFiles(model_dir, threads=1)
+        files = ExpertFiles(model_dir)
     except StreamError:
         return 0
     try:
@@ -290,38 +220,24 @@ def layer_expert_bytes(model_dir: str | Path) -> int:
         files.close()
 
 
-def pack(model_dir: str | Path, workers: int = 8) -> dict:
-    """Offline, lossless: rewrite each layer's stacked expert tensors as one contiguous record per expert
-    (``<model>/estream-pack/layer_N.bin`` + ``manifest.json``), so a miss is one read per expert instead of nine."""
-    files = ExpertFiles(model_dir, nocache=False)
-    out = pack_dir(model_dir, create=True)
-    out.mkdir(exist_ok=True)
-    layers: dict[str, Any] = {}
-    for lid in sorted(files.layers):
-        keys = sorted(files.layers[lid])
-        offs, rec = {}, 0
-        for k in keys:
-            offs[k] = rec
-            rec += files.layers[lid][k].nbytes
-        e = files.num_experts[lid]
-        name = f"layer_{lid}.bin"
-        with open(out / (name + ".tmp"), "wb") as fh:
-            for lo in range(0, e, 32):
-                got = files.read(lid, list(range(lo, min(e, lo + 32))))
-                n = min(e, lo + 32) - lo
-                block = np.empty((n, rec), dtype=np.uint8)
-                for k in keys:
-                    block[:, offs[k] : offs[k] + files.layers[lid][k].nbytes] = got[k]
-                fh.write(block.tobytes())
-        os.replace(out / (name + ".tmp"), out / name)
-        layers[str(lid)] = {
-            "file": name,
-            "record": rec,
-            "offsets": {"/".join(k): v for k, v in offs.items()},
-        }
-    (out / "manifest.json").write_text(json.dumps({"version": 2, "layers": layers}))
-    files.close()
-    return {"layers": len(layers)}
+def _arena_addresses(arrays: dict) -> dict[tuple[str, str], int]:
+    """Storage address of each evaluated arena array (MLX arrays live in unified memory). The bytes are exposed as uint8 because
+    the buffer protocol has no bfloat16; a write through the address is checked to land in the array itself, else it fails
+    loudly (a copy would be written, not the arena)."""
+    out = {}
+    for key, arr in arrays.items():
+        raw = arr.view(mx.uint8)
+        mx.eval(raw)
+        view = np.asarray(memoryview(raw))
+        if view.base is None or not view.flags.writeable or view.size != int(np.prod(arr.shape)) * arr.dtype.size:
+            raise StreamError(f"arena tensor {key} is not addressable in place; this reader cannot load into it")
+        view.reshape(-1)[0] = 0x5A
+        seen = np.array(arr.reshape(-1)[:1].view(mx.uint8))[0]
+        view.reshape(-1)[0] = 0
+        if int(seen) != 0x5A:
+            raise StreamError(f"arena tensor {key}: the address does not alias the array storage")
+        out[key] = int(view.__array_interface__["data"][0])
+    return out
 
 
 class LayerArena:
@@ -346,14 +262,35 @@ class LayerArena:
             setattr(mod, kind, arr)
             self.arrays[(proj, kind)] = arr
         mx.eval(list(self.arrays.values()))
+        self._slot_bytes = {key: int(np.prod(arr.shape[1:])) * arr.dtype.size for key, arr in self.arrays.items()}
+        self._addr = _arena_addresses(self.arrays)  # storage address of each arena tensor: misses load straight into the slots
         self.hits = self.misses = self.evictions = 0
         self.bytes_read = 0
         self.count = np.zeros(self.num_experts)  # how often each expert was routed to (the routing profile of this session)
         self.recorder: Any = None  # optional callable(layer, host picks [rows, k]): routing traces for offline replay
         self.map = mx.zeros((self.num_experts,), dtype=mx.int32)  # expert -> slot on the device (valid for resident experts)
         self.warm = False
+        self.pending: list[mx.array] = []  # lazy results that still read this arena's slots (see reads / settle)
+        self.unregistered = False  # a chunk was yielded and its result not registered yet (see chunks)
         self.dry = False  # probe mode: calls run on the arena's current bytes, no routing sync and no reads (see dry_run)
-        self.t = {"sync": 0.0, "read": 0.0, "write": 0.0, "remap": 0.0, "dispatch": 0.0, "build": 0.0, "calls": 0, "miss_calls": 0}
+        self.t = {"sync": 0.0, "read": 0.0, "remap": 0.0, "dispatch": 0.0, "build": 0.0, "calls": 0, "miss_calls": 0}
+
+    def reads(self, *results: mx.array) -> None:
+        """Register lazy ``results`` that read this arena's slots. A miss loads its experts in place over slots, outside
+        MLX's graph, so before any load the arena evaluates what is registered (``settle``). A big result is evaluated at
+        once instead of being held, so the registry never retains more than ``PENDING_BYTES`` per layer."""
+        self.unregistered = False
+        for r in results:
+            if r.size * r.dtype.size > PENDING_BYTES:
+                mx.eval(r)
+            else:
+                self.pending.append(r)
+
+    def settle(self) -> None:
+        """Evaluate every registered reader: after this no unevaluated result reads a slot, so a load may overwrite one."""
+        if self.pending:
+            mx.eval(self.pending)
+            self.pending.clear()
 
     def ensure(self, wanted: list[int]) -> dict[int, int]:
         """Slots of ``wanted`` (distinct experts, at most ``self.slots``), reading the missing ones."""
@@ -380,19 +317,20 @@ class LayerArena:
                 victim = next(v for v in self.slot_of if v not in pin and v not in victims)
                 victims.append(victim)
                 targets.append(self.slot_of[victim])
+        if self.unregistered:
+            raise StreamError(f"layer {self.layer}: a chunk's result was not registered with arena.reads() before the next load")
         t0 = time.perf_counter()
-        data = self.files.read(self.layer, missing)  # a failed read raises here, before anything is mutated
-        t1 = time.perf_counter()
-        self.t["read"] += t1 - t0
-        self.t["miss_calls"] += 1
+        self.settle()  # a lazy result built from the previous call may still read the slots about to be overwritten
+        dests = {k: [self._addr[k] + s * self._slot_bytes[k] for s in targets] for k in self.arrays}
         try:
-            self._write(targets, data)
-            self.t["write"] += time.perf_counter() - t1
+            nread = self.files.read_into(self.layer, missing, dests)  # a failed load raises before anything is published
         except BaseException:
-            # A failed write may have half-filled the evicted slots: their experts are unmapped, nothing is published.
+            # A failed load may have half-filled the evicted slots: their experts are unmapped, nothing is published.
             for v in victims:
                 self.free.append(self.slot_of.pop(v))
             raise
+        self.t["read"] += time.perf_counter() - t0
+        self.t["miss_calls"] += 1
         for v in victims:
             del self.slot_of[v]
         self.evictions += len(victims)
@@ -401,14 +339,16 @@ class LayerArena:
             self.slot_of[e] = s
         self.map[mx.array(np.asarray(missing, dtype=np.int32))] = mx.array(np.asarray(targets, dtype=np.int32))
         self.warm = len(self.slot_of) == self.num_experts
-        self.bytes_read += sum(b.nbytes for b in data.values())
+        self.bytes_read += nread
         return {e: self.slot_of[e] for e in wanted}
 
     def chunks(self, picks: mx.array):
         """For a fused kernel that routes on the device: yield row ranges ``(lo, hi)`` of ``picks`` [R, k] whose experts
         fit the arena, each with its experts already resident (the expert -> slot ``self.map`` is valid for them).
         One range when everything fits (always, once the arena is full); a range ends where the next row would
-        push the distinct experts past the slots. Rows are independent in the kernels, so chunking never changes a row."""
+        push the distinct experts past the slots. Rows are independent in the kernels, so chunking never changes a row.
+        Misses load in place, so the consumer must pass each chunk's lazy result to ``reads`` before advancing (the next
+        chunk's load may overwrite slots that result still reads); advancing without it raises."""
         if self.warm or self.dry:
             yield 0, int(picks.shape[0])
             return
@@ -417,34 +357,39 @@ class LayerArena:
         if self.recorder is not None:
             self.recorder(self.layer, host)
         lo, cur = 0, set()
-        for r in range(host.shape[0]):
-            row = {int(e) for e in host[r]}
-            if len(row) > self.slots:
-                raise StreamError(f"layer {self.layer}: {len(row)} experts for one row, arena has {self.slots} slots")
-            if len(cur | row) > self.slots:
-                self.ensure(sorted(cur))
-                yield lo, r
-                lo, cur = r, set()
-            cur |= row
-        self.ensure(sorted(cur))
-        yield lo, host.shape[0]
+        try:
+            for r in range(host.shape[0]):
+                row = {int(e) for e in host[r]}
+                if len(row) > self.slots:
+                    raise StreamError(f"layer {self.layer}: {len(row)} experts for one row, arena has {self.slots} slots")
+                if len(cur | row) > self.slots:
+                    self.ensure(sorted(cur))
+                    self.unregistered = True
+                    yield lo, r
+                    lo, cur = r, set()
+                cur |= row
+            self.ensure(sorted(cur))
+            self.unregistered = True
+            yield lo, host.shape[0]
+        except BaseException:
+            self.unregistered = False  # the call is being abandoned: nothing is left to protect
+            raise
 
     def stack(self, distinct: list[int]) -> dict[tuple[str, str], mx.array]:
         """The layer's stacked ``[E, ...]`` expert tensors for a call that routes to ``distinct``: the resident experts'
         rows gathered from the arena, the others read from the checkpoint (the rows no one routes to hold stale bytes
         and are never read). The arena itself is not changed."""
         missing = [e for e in distinct if e not in self.slot_of]
-        data = self.files.read(self.layer, missing) if missing else {}
+        data = self.files.read_rows(self.layer, missing) if missing else {}
         self.hits += len(distinct) - len(missing)
         self.misses += len(missing)
-        self.bytes_read += sum(b.nbytes for b in data.values())
+        self.bytes_read += sum(int(b.nbytes) for b in data.values())
         miss_idx = mx.array(np.asarray(missing, dtype=np.int32)) if missing else None
         out = {}
         for (proj, kind), arr in self.arrays.items():
             full = mx.take(arr, self.map, axis=0)  # resident experts' rows are valid, the others are overwritten
             if missing:
-                sl = self.files.layers[self.layer][(proj, kind)]
-                full[miss_idx] = mx.array(data[(proj, kind)]).view(sl.dtype).reshape(len(missing), *sl.shape)
+                full[miss_idx] = data[(proj, kind)]
             out[(proj, kind)] = full
         return out
 
@@ -461,20 +406,6 @@ class LayerArena:
         for i in range(0, self.num_experts, batch):
             self.ensure(list(range(i, min(i + batch, self.num_experts))))
             mx.eval(list(self.arrays.values()))  # materialise per batch: no pile of pending writes holding every row
-
-    def _write(self, targets: list[int], data: dict) -> None:
-        n = len(targets)
-        idx = mx.array(np.asarray(targets, dtype=np.int32))
-        for key, buf in data.items():
-            sl = self.files.layers[self.layer][key]
-            rows = mx.array(buf).view(sl.dtype).reshape(n, *sl.shape)
-            arr = self.arrays[key]
-            if n == 1:
-                arr[targets[0] : targets[0] + 1] = rows
-            else:
-                arr[idx] = rows
-        # No eval here: the arena stays a lazy chain that this layer's gather consumes (oMLX measured an eval of every
-        # resident tensor per miss at +22%).
 
 
 _LAST_EXIT = [0.0]
@@ -513,7 +444,9 @@ class StreamedSwitch:
             return self._on_stack(x, indices, _RUN.wait(self.arena, distinct))
         if len(distinct) <= self.arena.slots:
             self.arena.ensure(distinct)
-            return self.inner(x, mx.take(self.arena.map, indices).astype(indices.dtype))
+            out = self.inner(x, mx.take(self.arena.map, indices).astype(indices.dtype))
+            self.arena.reads(out)
+            return out
         return self._staged(x, indices, distinct)
 
     def _staged(self, x: mx.array, indices: mx.array, distinct: list[int]) -> mx.array:
@@ -537,6 +470,7 @@ class StreamedSwitch:
         return out
 
 
+PENDING_BYTES = 1 << 20  # a lazy result bigger than this is evaluated at once instead of being held for the next load
 STEP_TOKENS = 16384  # prompt tokens one idle prefill step covers when experts stream (the spans of a step share each layer's reads)
 APC_GRID = 2048  # the prefix cache's checkpoint grid (a checkpoint every 2048 prompt tokens): how many a step can hold
 LAYER_MAJOR = {"steps": 0, "spans": 0, "stacks": 0, "snapshots": 0, "declined": 0, "fallback_rows": 0, "skipped": 0}  # engagement counters of layer-major prefill (steps run, spans in them, stacks built)
@@ -679,7 +613,7 @@ def dry_run(arenas: list[LayerArena] | None):
 
 
 def attach(
-    model: Any, model_dir: str | Path, slots: int | float, nocache: bool = True, profile: Any = "auto"
+    model: Any, model_dir: str | Path, slots: int | float, profile: Any = "auto"
 ) -> list[LayerArena]:
     """Swap every layer's ``switch_mlp`` for a ``StreamedSwitch``. ``slots``: an int (per layer) or a fraction of E.
 
@@ -687,7 +621,8 @@ def attach(
     between the layers by their traffic concentration and every arena starts with its most used experts loaded;
     without one the layers get equal shares and start empty. ``profile``: "auto" reads the shipped / learned profile of
     the checkpoint, None forces the plain policy (equal shares, empty start, LRU), a dict {layer: counts} is used as is."""
-    files = ExpertFiles(model_dir, nocache=nocache)
+    ExpertFiles.require()
+    files = ExpertFiles(model_dir)
     found: list[tuple[Any, int, int, Any]] = []  # (module, layer, floor, original switch)
     for name, mod in model.named_modules():
         sw = getattr(mod, "switch_mlp", None)

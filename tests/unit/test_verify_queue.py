@@ -249,29 +249,89 @@ def test_a_model_with_several_restart_groups_runs_them_in_one_job(tmp_path):
     assert sess["status"] == "done" and sess["loads"] == 3
 
 
-def test_a_memory_or_speed_verdict_fails_when_the_job_swapped_over_1_gb(tmp_path):
-    """estream-glm-ladder3 had job_swap 21.4 GB and the memory verdict did not name it: the swap fails every memory / ladder / speed cell with the value."""
+def test_machine_swap_is_a_warning_naming_the_cause_not_a_failure(tmp_path):
+    """User 11-17: job_swap is a diagnostic column. The cell keeps its verdict; a PASS memory / speed cell carries a WARN that says it is machine-wide
+    (the server's own pages are judged per process by runner.run_cell)."""
     cells = [cell("memory_long", kind="memory_ladder"), cell("speed_decode", kind="speed"), cell("plain")]
     gq = FakeGq([[SESSION, cell_ev("r1", "memory_long"), cell_ev("r1", "speed_decode"), cell_ev("r1", "plain"), OK, DONE]],
                 job_fields={"job_swap_mb": 21400.0, "swap_mb": 0.5, "state": "done"})
     statuses, _, ev = collect(gq, cells, tmp_path)
-    assert statuses == ["FAIL", "FAIL", "PASS"]  # the plain http cell does not measure memory
+    assert statuses == ["PASS", "PASS", "PASS"]
     why = {e["cell_id"]: e["reasons"] for e in ev if e["t"] == "cell"}
-    assert any("21400 MB" in r and "job's own swap" in r for r in why["memory_long"])
+    assert any(r.startswith("WARN") and "21400 MB" in r and "machine-wide" in r for r in why["memory_long"])
     assert any("21400 MB" in r for r in why["speed_decode"]) and why["plain"] == []
 
 
-def test_host_swap_growth_and_an_unreadable_swap_value_fail_too(tmp_path):
+def test_host_swap_growth_and_an_unreadable_value_are_warnings_too(tmp_path):
     cells = [cell("memory_long", kind="memory_ladder")]
     gq = FakeGq([[SESSION, cell_ev("r1", "memory_long"), OK, DONE]], job_fields={"job_swap_mb": 0.0, "swap_mb": 3500.0, "state": "done"})
     st, _, ev = collect(gq, cells, tmp_path)
-    assert st == ["FAIL"] and any("host swap growth" in r and "3500 MB" in r for e in ev if e["t"] == "cell" for r in e["reasons"])
+    assert st == ["PASS"] and any("host swap growth" in r and "3500 MB" in r for e in ev if e["t"] == "cell" for r in e["reasons"])
     gq = FakeGq([[SESSION, cell_ev("r1", "memory_long"), OK, DONE]], job_fields={"job_swap_mb": None, "swap_mb": 0.0, "state": "done"})
     st, _, ev = collect(gq, cells, tmp_path / "b" if (tmp_path / "b").mkdir() is None else tmp_path)
-    assert st == ["FAIL"] and any("unreadable" in r for e in ev if e["t"] == "cell" for r in e["reasons"])
+    assert st == ["PASS"] and any("unreadable" in r for e in ev if e["t"] == "cell" for r in e["reasons"])
 
 
 def test_a_quiet_job_with_little_swap_keeps_its_verdicts(tmp_path):
     gq = FakeGq([[SESSION, cell_ev("r1", "memory_long"), OK, DONE]], job_fields={"job_swap_mb": 0.0, "swap_mb": 0.07, "state": "done"})
     st, _, _ = collect(gq, [cell("memory_long", kind="memory_ladder")], tmp_path)
     assert st == ["PASS"]
+
+
+# -- per-process swap (VF-SWAP1): the server's own compressed bytes before and after a memory / ladder / soak cell ----------------
+def _client(values):
+    it = iter(values)
+
+    class R:
+        def __init__(self, v):
+            self.status_code = 200
+            self._v = v
+
+        def json(self):
+            return {"process": {} if self._v is None else {"compressed_bytes": self._v}}
+
+    class C:
+        def get(self, path, **kw):
+            return R(next(it))
+
+    return C()
+
+
+def _run(values, status="PASS"):
+    from yunshu_verify import executors, runner
+    from yunshu_verify.executors import Ctx, Outcome
+
+    executors._load()
+    saved = executors._RUN["memory_ladder"]
+    executors._RUN["memory_ladder"] = lambda cell, ctx: Outcome(status)
+    try:
+        return runner.run_cell(cell("memory_long", kind="memory_ladder"), Ctx(client=_client(values)))[0]
+    finally:
+        executors._RUN["memory_ladder"] = saved
+
+
+MIB = 2**20
+
+
+def test_process_compressed_growth_over_256_mib_fails_naming_the_growth():
+    out = _run([100 * MIB, 600 * MIB])
+    assert out.status == "FAIL" and "500 MiB" in out.reasons[0]
+
+
+def test_small_growth_passes_and_records_the_number():
+    out = _run([100 * MIB, 150 * MIB])
+    assert out.status == "PASS" and any(m["name"] == "process_compressed_growth_mib" and m["value"] == 50.0 for m in out.metrics)
+
+
+def test_a_missing_field_is_inconclusive_never_a_pass():
+    out = _run([None, None])
+    assert out.status == "INCONCLUSIVE" and "process.compressed_bytes" in out.reasons[0]
+
+
+def test_a_cell_that_already_failed_keeps_its_own_verdict():
+    assert _run([100 * MIB, 900 * MIB], status="FAIL").status == "FAIL"
+
+
+def test_a_failing_memory_cell_still_reports_the_servers_own_compressed_growth():
+    out = _run([100 * MIB, 130 * MIB], status="FAIL")
+    assert out.status == "FAIL" and any(m["name"] == "process_compressed_growth_mib" and m["value"] == 30.0 for m in out.metrics)

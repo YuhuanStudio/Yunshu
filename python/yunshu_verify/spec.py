@@ -39,6 +39,7 @@ _COMMON = {
     "where_not",
     "phase",
     "timing",
+    "cost",
 }
 
 
@@ -60,6 +61,7 @@ class Cell:
         tuple[str, tuple[str, ...]], ...
     ] = ()  # item facet filters narrowing `covers`
     where_not: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    cost: int = 2  # the cheapest verification tier that can catch this cell's bug: 0 CPU (in-process), 1 a tiny checkpoint, 2 the real model
     timing: bool = False  # a measurement that needs a quiet machine: a contended job makes its PASS INCONCLUSIVE
     params: dict = field(
         default_factory=dict, hash=False, compare=False
@@ -95,6 +97,9 @@ def parse_cell(name: str, cell: dict, file: str) -> Cell:
         raise ValueError(f"{where}: tiers must be among {TIERS}")
     if "server" in target and "est_s" not in cell:
         raise ValueError(f"{where}: a cell that runs on a server declares est_s")
+    cost = int(cell.get("cost", 0 if "server" not in target else 2))
+    if cost not in (0, 1, 2) or (cost == 0 and "server" in target and "inproc" not in target):
+        raise ValueError(f"{where}: cost must be 0 (CPU, in-process), 1 (tiny checkpoint) or 2 (real model)")
     return Cell(
         id=name,
         covers=tuple(covers),
@@ -106,6 +111,7 @@ def parse_cell(name: str, cell: dict, file: str) -> Cell:
         tiers=tiers,
         est_s=float(cell.get("est_s", 5.0)),
         env=tuple(sorted((k, str(v)) for k, v in (cell.get("env") or {}).items())),
+        cost=cost,
         timing=bool(cell.get("timing", False)),
         where=_facets(cell, where, "where"),
         where_not=_facets(cell, where, "where_not"),

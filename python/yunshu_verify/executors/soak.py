@@ -52,6 +52,7 @@ SIZES = {
 }  # facts (about 1K, 2K, 8K and 32K tokens)
 SIZE_ORDER = ["1k", "2k", "8k", "32k"]  # the first four jobs take each class once
 WEIGHTS = {"1k": 4, "2k": 3, "8k": 2, "32k": 1}
+TTFT_FLOOR_S = 0.05  # the first-minute p99 TTFT the growth ratio is taken from is never below this (timer noise on fast fakes)
 KNOBS = {
     "minutes": 10.0,
     "concurrency": 4,
@@ -63,7 +64,7 @@ KNOBS = {
     "followup_p": 0.3,
     "max_tokens": 64,
     "seed": 7,
-    "idle_s": 20.0,
+    "idle_s": None,  # None: the engine's idle trim + 5 s (ml.idle_wait)
     "unowned_gib": 1.0,
     "idle_slack_gib": 1.5,
     "footprint_slack_gib": 2.0,
@@ -195,7 +196,7 @@ def judge(
         }
         if len(a) >= int(p["min_class"]) and len(b) >= int(p["min_class"]):
             judged += 1
-            if pct99(b) > float(p["ttft_factor"]) * pct99(a):
+            if pct99(b) > float(p["ttft_factor"]) * max(pct99(a), TTFT_FLOOR_S):  # a first minute of microseconds is noise, not a base
                 bad.append(
                     f"{size} p99 TTFT {pct99(b):.2f} s after the first minute is over {p['ttft_factor']}x the first minute's {pct99(a):.2f} s"
                 )
@@ -350,7 +351,9 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     k = {**KNOBS, **{x: cell.params[x] for x in KNOBS if x in cell.params}}
     card = w.card(ctx)
     ctx.notes["card"] = card
-    start = ml.snapshot(ctx)
+    start = ml.settled_snapshot(
+        ctx, ml.idle_wait(k), {"messages": w.messages("Reply with one word: ok."), "max_tokens": 8, **w.thinking_off(card)}
+    )  # measured like the idle snapshot below
     start_census = ml.census_unowned_gib(ctx)[0]
     requested = float(k["minutes"]) * 60
     jobs_iter = schedule(int(k["seed"]))
@@ -402,7 +405,7 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         time.monotonic(),
     )[0]  # draw 1.0: never a cancel
     final_ok = final["outcome"] == COMPLETE
-    time.sleep(float(k["idle_s"]))
+    time.sleep(ml.idle_wait(k))
     idle = ml.snapshot(ctx)
     unowned, top = ml.census_unowned_gib(ctx)
     status, reasons, evidence = judge(

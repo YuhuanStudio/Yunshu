@@ -1,0 +1,14 @@
+# T1: eight rows at once on a tiny checkpoint (the existing solo_equals_concurrent runs four): every answer equals its solo run.
+
+[cell.tiny_solo_equals_concurrent_8]
+tiers = ["merge", "release", "bringup"]
+covers = ["feature:batch_invariant_kernels@batch"]
+level = "L1"
+kind = "identity"
+target = ["server"]
+requires = ["tiny"]
+cost = 1
+est_s = 20
+mode = "concurrent"
+n = 8
+max_tokens = 32

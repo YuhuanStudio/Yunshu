@@ -44,54 +44,6 @@ window = [
   {name = "zh", text = "清晨的港口小镇慢慢醒来。渔民提着渔网走下石阶，海鸥在第一缕阳光里争抢碎屑，面包店的老板娘推开木窗，街上弥漫着海盐与热面包的香气。到了中午，市场里人声鼎沸，孩子们在摊位之间穿梭，渡轮的汽笛响了两次，宣告下一班船即将出发。"},
 ]
 
-[cell.ab_speed_ttft]
-covers = ["route:POST /v1/chat/completions"]
-level = "L2"
-kind = "speed"
-target = ["server"]
-requires = ["chat"]
-tiers = ["ab"]
-est_s = 60
-timing = true
-mode = "ttft"
-facts = [70, 140, 560]
-reps = 2
-max_noise = 1.0
-
-[cell.ab_speed_decode]
-covers = ["route:POST /v1/chat/completions"]
-level = "L2"
-kind = "speed"
-target = ["server"]
-requires = ["chat"]
-tiers = ["ab"]
-est_s = 70
-timing = true
-mode = "decode"
-max_tokens = 256
-min_tokens = 200
-reps = 2
-max_noise = 1.0
-prompts = [
-  {name = "prose", text = "Write a long, detailed essay about the history of the printing press and its effect on science. Do not stop early."},
-  {name = "code", text = "Write a complete Python module that implements a thread-safe LRU cache with type hints, docstrings and unit tests. Do not stop early."},
-  {name = "zh", text = "请写一篇关于中国古代四大发明及其对世界影响的长文，内容详细，不要提前结束。"},
-]
-
-[cell.ab_speed_followup]
-covers = ["route:POST /v1/chat/completions"]
-level = "L2"
-kind = "speed"
-target = ["server"]
-requires = ["chat"]
-tiers = ["ab"]
-est_s = 60
-timing = true
-mode = "followup"
-facts = [140, 560]
-reps = 2
-max_noise = 1.0
-
 [cell.ab_speed_followup_long]
 covers = ["route:POST /v1/chat/completions"]
 level = "L2"

@@ -66,7 +66,7 @@ def main() -> int:
         print(f"empty or unreadable profile {a.profile}", file=sys.stderr)
         return 1
     model, processor = load(a.model, lazy=True)
-    arenas = es.attach(model, a.model, a.fraction, nocache=True, profile=profile)
+    arenas = es.attach(model, a.model, a.fraction, profile=profile)
     mx.eval(model.parameters())
     tok = getattr(processor, "tokenizer", processor)
     rows = []
