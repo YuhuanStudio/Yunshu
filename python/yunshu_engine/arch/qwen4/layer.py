@@ -5,7 +5,6 @@ Moved from ``round_driver/layer.py``: the round driver's layer registry finds it
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 import mlx.core as mx
@@ -13,7 +12,6 @@ import mlx.core as mx
 from yunshu_engine.arch import registry as arch_registry
 from yunshu_engine.arch.manifest import caps_view
 from yunshu_engine.arch.qwen4 import flashnext
-from yunshu_engine.blocks import span
 from yunshu_engine.round_driver.layer import Drafters, LayerCaps, _LayerBase
 
 
@@ -59,17 +57,6 @@ class FlashNextLayer(_LayerBase):
             if dflash is not None
             else flashnext.FlashNextBatch(self.lm, kv_format)
         )
-
-    def span_end(
-        self,
-        row: Any,
-        start: int,
-        budget: int,
-        *,
-        atom: Callable[[int], int],
-        scoring: bool = False,
-    ) -> int:
-        return span.grid_cut(row, start, atom)  # one span per grid cell, no run merge
 
     def decode_caches(self, driver: Any, row: Any) -> list | None:
         return flashnext.decode_caches(driver, row)

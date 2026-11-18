@@ -142,8 +142,27 @@ class ModelLayer(Protocol):
 class _LayerBase:
     """What every layer shares: the bound language model and the no-op hooks (a layer overrides what it uses)."""
 
+    # the prompt span plan (``blocks/span.py``): True merges atoms into split-invariant runs; ``scoring_span``
+    # caps a span that scores prompt logprobs (None: the layer does not score)
+    aligned_spans: ClassVar[bool] = False
+    scoring_span: ClassVar[int | None] = None
+
     def __init__(self, lm: Any) -> None:
         self.lm = lm
+
+    def span_end(
+        self,
+        row: Any,
+        start: int,
+        budget: int,
+        *,
+        atom: Callable[[int], int],
+        scoring: bool = False,
+    ) -> int:
+        end = span.span_end(row, start, budget, atom, aligned=self.aligned_spans)
+        if scoring and self.scoring_span is not None:
+            end = min(end, start + self.scoring_span)
+        return end
 
     def new_cache(self) -> list:
         return cast(list, self.lm.make_cache())  # driver.py:585 (_new_cache)
@@ -181,6 +200,7 @@ class GenericLayer(_LayerBase):
 
     name = "generic"
     caps = LayerCaps(**caps_view(arch_registry.load("generic").MANIFEST))
+    scoring_span = SCORING_SPAN
 
     def __init__(
         self,
@@ -239,20 +259,6 @@ class GenericLayer(_LayerBase):
             raise ValueError("generic round driver row: prompt_kwargs are required")
         row.features = generic.PromptFeatures(req.prompt_kwargs, len(req.ids))
         row.state = generic.RowState()
-
-    def span_end(
-        self,
-        row: Any,
-        start: int,
-        budget: int,
-        *,
-        atom: Callable[[int], int],
-        scoring: bool = False,
-    ) -> int:
-        end = span.grid_cut(row, start, atom)
-        if scoring:
-            end = min(end, start + SCORING_SPAN)
-        return end
 
     def prefill(
         self,

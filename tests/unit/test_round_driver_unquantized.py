@@ -5,6 +5,8 @@ Needs the tile kernels (Metal), like the quantized fixture of test_round_driver.
 
 import pytest
 
+from yunshu_engine.blocks import span as _span
+
 mx = pytest.importorskip("mlx.core")
 
 PROMPTS = [
@@ -24,8 +26,8 @@ def one_atom_prefill_segments(monkeypatch):
     monkeypatch.setattr(
         PackedLayer,
         "span_end",
-        lambda self, row, start, budget, *, atom, scoring=False: self.cut(
-            row, start, atom
+        lambda self, row, start, budget, *, atom, scoring=False: _span.cut(
+            row, start, atom, tail=True
         ),
     )
 
@@ -41,11 +43,11 @@ def tiny():
     from scripts.research.phaseb_verify import tiny_config
 
     from yunshu_engine.arch.qwen35.kernels import omlx
-    from yunshu_engine.blocks import linear as lane_linear
+    from yunshu_engine.arch.qwen35.kernels import omlx as qwen35_omlx
     from yunshu_engine.blocks import kv as ragged_kv
+    from yunshu_engine.blocks import linear as lane_linear
     from yunshu_engine.kernels import gdn_prefill, ragged_attention
     from yunshu_engine.kernels.batch_invariant import install, set_active
-    from yunshu_engine.arch.qwen35.kernels import omlx as qwen35_omlx
 
     if not mx.metal.is_available() or not ragged_attention.tile_ready():
         pytest.skip("needs the tile kernels")

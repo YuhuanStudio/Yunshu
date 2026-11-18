@@ -6,6 +6,8 @@ comparison at 40-key contexts hides summation-order differences).
 
 import pytest
 
+from yunshu_engine.blocks import span as _span
+
 from .test_round_driver_dflash import _draft, target  # noqa: F401  (fixtures)
 
 mx = pytest.importorskip("mlx.core")
@@ -26,8 +28,8 @@ def one_atom_prefill_segments(monkeypatch):
     monkeypatch.setattr(
         PackedLayer,
         "span_end",
-        lambda self, row, start, budget, *, atom, scoring=False: self.cut(
-            row, start, atom
+        lambda self, row, start, budget, *, atom, scoring=False: _span.cut(
+            row, start, atom, tail=True
         ),
     )
 
