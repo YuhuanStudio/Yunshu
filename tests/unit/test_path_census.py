@@ -108,18 +108,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-4",
         "fused tree verify attention on a shared plan",
     ),
-    "yunshu_engine/arch/qwen35/tree_verify.py::_tile_partials_q8": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "int8 tile partials, duplicate of kernels/int8_tile",
-    ),
-    "yunshu_engine/arch/qwen35/tree_verify.py::_tree_attention_fused_q8": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "int8 fused tree attention, duplicate of kernels/int8_tile",
-    ),
     "yunshu_engine/kernels/int8_tile.py::_kernel": (
         "1 attention",
         "b",
@@ -130,7 +118,7 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "1 attention",
         "b",
         "PU-4",
-        "int8 tile partials, same math as tree_verify._tile_partials_q8",
+        "int8 tile partials, the int8 tile kernel behind tree_verify.TILE_PARTIALS_Q8",
     ),
     "yunshu_engine/kernels/int8_tile.py::tree_attention_fused_q8": (
         "1 attention",
@@ -617,9 +605,9 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 91
+BUDGET = 89
 BUDGET_BY_MECHANISM: dict[str, int] = {
-    "1 attention": 20,
+    "1 attention": 18,
     "2 gdn": 13,
     "3 moe": 8,
     "4 linear": 8,

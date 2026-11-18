@@ -583,38 +583,6 @@ def require_int8_kernels() -> None:
         )
 
 
-def _tile_partials_q8(
-    q_fused, keys, k_scales, values, v_scales, lengths, slots, scale, plan, t_tokens, nc
-):
-    if TILE_PARTIALS_Q8 is None:
-        raise RuntimeError("int8 KV: the int8 tile kernel is not installed")
-    return TILE_PARTIALS_Q8(
-        q_fused,
-        keys,
-        k_scales,
-        values,
-        v_scales,
-        lengths,
-        slots,
-        scale,
-        plan,
-        t_tokens,
-        nc,
-    )
-
-
-def _tree_attention_fused_q8(
-    queries, keys, k_scales, values, v_scales, shape, rc, scale_arr, dims
-):
-    if TREE_ATTENTION_FUSED_Q8 is None:
-        raise RuntimeError(
-            "int8 KV: the int8 fused tree-attention kernel is not installed"
-        )
-    return TREE_ATTENTION_FUSED_Q8(
-        queries, keys, k_scales, values, v_scales, shape, rc, scale_arr, dims
-    )
-
-
 def tree_attention(
     queries: mx.array,
     cache: Any,
@@ -634,6 +602,8 @@ def tree_attention(
     )  # int8 row cache: codes + fp16 group scales
     q8 = k_scales is not None
     v_scales = cache.v_scales if q8 else None
+    if q8:
+        require_int8_kernels()  # fails closed: no dequantized fallback (the oracles live in tests/unit/int8_oracles.py)
     if keys.shape[2] % 64:
         pad = [
             (0, 0),
@@ -656,7 +626,7 @@ def tree_attention(
     scale_arr = _scale_array(scale)
     if getattr(shape, "fast_glue", False) and w <= FUSED_ROWS:
         if q8:
-            fused_q8_out: mx.array = _tree_attention_fused_q8(
+            fused_q8_out: mx.array = TREE_ATTENTION_FUSED_Q8(
                 queries,
                 keys,
                 k_scales,
@@ -677,7 +647,7 @@ def tree_attention(
     if cstar:
         parts = [
             (
-                _tile_partials_q8(
+                TILE_PARTIALS_Q8(
                     _fuse_tokens(queries[:, :, lo : lo + tg], hkv, g, tg),
                     keys,
                     k_scales,
