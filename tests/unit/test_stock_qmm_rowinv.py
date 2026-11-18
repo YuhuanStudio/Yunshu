@@ -59,7 +59,7 @@ STOCK_CALLSITES: dict[str, tuple[int, str]] = {
         2,
         "B1/T1 decode fallback (M=1) and prefill-side fallback",
     ),
-    "arch/qwen35/kernels/omlx_q4/row_exact_qmv.py": (
+    "arch/qwen35/kernels/omlx/row_exact_qmv.py": (
         1,
         "self-check reference: one-row stock call",
     ),

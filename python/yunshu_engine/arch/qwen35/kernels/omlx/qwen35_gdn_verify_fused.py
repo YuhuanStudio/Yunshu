@@ -33,7 +33,10 @@ from functools import cache
 
 import mlx.core as mx
 
-from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm
+from . import qwen35_verify_qmm
+
+# Set by ``_variant.load_variant`` for the omlx_q4 copy; the plain omlx import has none (q8).
+VARIANT: str = globals().get("VARIANT", "q8")
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +44,7 @@ _KERNELS: dict = {}
 _PATCHED = False
 _NORM_CLASS: type | None = None
 
-_HELPERS = """
+_HELPERS_OMLX = """
 template <typename InT>
 inline float gdn_decay(InT a, InT dt, float neg_a) {
     InT s = a + dt;
@@ -122,6 +125,80 @@ inline float gdn_beta(half x) {
     return static_cast<float>(r);
 }
 """
+
+_HELPERS_Q4 = """
+template <typename InT>
+inline float gdn_decay(InT a, InT dt, float neg_a) {
+    InT s = a + dt;
+    InT zero = InT(0);
+    InT hi = s > zero ? s : zero;
+    InT lo = s > zero ? zero : s;
+    InT sp;
+    if (metal::isnan(s)) {
+        sp = s;
+    } else if (lo == -metal::numeric_limits<InT>::infinity()
+               || hi == metal::numeric_limits<InT>::infinity()) {
+        sp = hi;
+    } else {
+        InT e = static_cast<InT>(metal::precise::exp(static_cast<float>(lo - hi)));
+        float xp1 = 1.0f + static_cast<float>(e);
+        InT l1p;
+        if (xp1 == metal::numeric_limits<float>::max()) {
+            l1p = metal::numeric_limits<InT>::max();
+        } else if (xp1 == 1.0f) {
+            l1p = e;
+        } else {
+            l1p = static_cast<InT>(e * (metal::precise::log(xp1) / (xp1 - 1.0f)));
+        }
+        sp = hi + l1p;
+    }
+    return metal::precise::exp(neg_a * static_cast<float>(sp));
+}
+
+// MLX's Sigmoid functor, rounded to InT once.
+template <typename InT>
+inline float gdn_beta(InT x) {
+    auto y = 1 / (1 + metal::precise::exp(metal::abs(x)));
+    return static_cast<float>(static_cast<InT>((x < InT(0)) ? y : 1 - y));
+}
+
+// MLX's half softplus rounds every half op, which fast math would
+// fuse away here, so each step runs in float and rounds to half explicitly.
+inline half gdn_h(float x) {
+    return static_cast<half>(x);
+}
+
+inline float gdn_decay(half a, half dt, float neg_a) {
+    half s = gdn_h(static_cast<float>(a) + static_cast<float>(dt));
+    half hi = s > half(0) ? s : half(0);
+    half lo = s > half(0) ? half(0) : s;
+    half sp;
+    if (metal::isnan(s)) {
+        sp = s;
+    } else if (lo == -metal::numeric_limits<half>::infinity()
+               || hi == metal::numeric_limits<half>::infinity()) {
+        sp = hi;
+    } else {
+        half d = gdn_h(static_cast<float>(lo) - static_cast<float>(hi));
+        float e = static_cast<float>(gdn_h(metal::precise::exp(static_cast<float>(d))));
+        // MLX's float log1p on the half exp; the sum rounds once.
+        float xp1 = 1.0f + e;
+        float l1p;
+        if (xp1 == metal::numeric_limits<float>::max()) {
+            l1p = metal::numeric_limits<float>::max();
+        } else if (xp1 == 1.0f) {
+            l1p = e;
+        } else {
+            l1p = e * metal::precise::divide(metal::precise::log(xp1), xp1 - 1.0f);
+        }
+        sp = gdn_h(static_cast<float>(hi) + l1p);
+    }
+    return metal::precise::exp(neg_a * static_cast<float>(sp));
+}
+
+"""
+
+_HELPERS = _HELPERS_Q4 if VARIANT == "q4" else _HELPERS_OMLX
 
 _PROLOGUE = """
     constexpr int NK = Dk / 32;
@@ -263,6 +340,11 @@ def _kernel(main: bool, replay: bool):
     return kernel
 
 
+_PROBE_NAME = (
+    "omlx_gdn_sigmoid_probe" if VARIANT == "q4" else "yunshu_gdn_sigmoid_probe"
+)
+
+
 @cache
 def _sigmoid_exp():
     """Match served SiLU across all gate encodings before fusing the norm.
@@ -283,7 +365,7 @@ def _sigmoid_exp():
     expected = _precise_swiglu(gates, gates, mx.ones_like(gates))
     for expression in ("metal::exp", "metal::precise::exp"):
         kernel = mx.fast.metal_kernel(
-            name="yunshu_gdn_sigmoid_probe",
+            name=_PROBE_NAME,
             input_names=["gates"],
             output_names=["out"],
             source="""
@@ -487,8 +569,49 @@ def _commit_replay(cache, index, record, lengths):
     cache._omlx_gdn_pending = (state, start, rows, keep)
 
 
+def deferred_states_ready(cache, index, length) -> bool:
+    """Whether ``record_deferred_states`` can record slot ``index`` for one
+    block covering the whole speculative window."""
+    transaction = getattr(cache, "_speculation", None)
+    return (
+        _PATCHED
+        and transaction is not None
+        and transaction["length"] == length
+        and int(index) not in transaction["records"]
+    )
+
+
+def record_deferred_states(cache, index, start, final, length, resolve):
+    """Record a recurrent slot without its per-token states: a commit keeping
+    ``0 < m < length`` tokens assigns ``resolve(m)`` (a lazy recomputation
+    of the state after ``m`` tokens), ``m = length`` keeps ``final`` and
+    ``m = 0`` restores ``start``."""
+    transaction = cache._speculation
+    transaction["records"][int(index)] = (
+        "deferred",
+        start,
+        final,
+        int(length),
+        resolve,
+    )
+
+
+def _commit_deferred(cache, index, record, lengths):
+    _, start, final, length, resolve = record
+    if len(set(lengths)) != 1:
+        raise ValueError("Deferred recurrent states commit one shared length.")
+    keep = lengths[0]
+    if keep == 0:
+        cache[index] = start
+    elif keep == length:
+        cache[index] = final
+    else:
+        cache[index] = resolve(keep)
+
+
 def apply_arrays_cache_replay_patch() -> bool:
-    """Teach ArraysCache transactions the ``replay`` and ``window_pair`` kinds."""
+    """Teach ArraysCache transactions the ``replay``, ``window_pair`` and
+    ``deferred`` kinds."""
     global _PATCHED, _NORM_CLASS
     if _PATCHED:
         return True
@@ -500,7 +623,7 @@ def apply_arrays_cache_replay_patch() -> bool:
 
     def _recorded_length(self, index):
         record = self._speculation["records"].get(index)
-        if record is not None and record[0] == "replay":
+        if record is not None and record[0] in ("replay", "deferred"):
             return record[3]
         if record is not None and record[0] == "window_pair":
             return record[2].shape[1]
@@ -513,7 +636,7 @@ def apply_arrays_cache_replay_patch() -> bool:
             custom = {
                 index: record
                 for index, record in transaction["records"].items()
-                if record[0] in ("replay", "window_pair")
+                if record[0] in ("replay", "window_pair", "deferred")
             }
         if not custom:
             return orig_commit(self, lengths, generation)
@@ -526,6 +649,8 @@ def apply_arrays_cache_replay_patch() -> bool:
         for index, record in custom.items():
             if record[0] == "replay":
                 _commit_replay(self, index, record, resolved)
+            elif record[0] == "deferred":
+                _commit_deferred(self, index, record, resolved)
             else:
                 _commit_window(self, index, record, resolved)
 

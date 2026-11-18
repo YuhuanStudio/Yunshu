@@ -360,9 +360,16 @@ def attend(
 class DecodeBatch(DecodeSet):
     """The decoding rows of one target model (see the module docstring)."""
 
-    def __init__(self, language_model: Any, kv_format: str = "bf16"):
+    def __init__(
+        self, language_model: Any, kv_format: str = "bf16", verifier: Any = None
+    ):
+        if verifier is None:
+            raise ValueError(
+                "round driver: DecodeBatch needs the family's exact speculative verifier"
+            )
         self.lm = language_model
         self.kv_format = kv_format
+        self.verifier = verifier
         layers = language_model.model.layers
         self.linear = [bool(layer.is_linear) for layer in layers]
         self.slots = Slots(len(layers), kv_format)
@@ -491,13 +498,11 @@ class DecodeBatch(DecodeSet):
             [r.req.rope_delta for r in self.rows],
         )
         pack = Pack(lens, T)
-        from mlx_vlm.models.qwen3_5 import language as q35
-
         # The arithmetic of tree_forward / the packed verify: the verifier's row-invariant projections and
         # feed-forward, the fused GDN prework + tree GDN kernel per row, the fused norm-gate. A plain
         # one-token round here is therefore the same bits as a DFlash-batch plain-verify round, so spec
         # on == spec off holds whichever batch a row is in.
-        verifier = q35._EXACT_SPECULATIVE_VERIFIER
+        verifier = self.verifier
         x = model.embed_tokens(tokens)[None]  # [1, N, D]
         recs: list[dict] = [
             {} for _ in lens
