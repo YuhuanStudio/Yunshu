@@ -111,6 +111,17 @@ def assert_one_tree(
         raise RuntimeError(f"the server would not import one tree ({root}): {bad or out.stderr[-200:]}")
 
 
+def library_root(model_dir: Path) -> Path:
+    """The models directory a checkpoint lives in (flat ``name`` or ``org/name`` layout): the nearest ancestor that is a known models dir, else the parent."""
+    from .session import model_dirs
+
+    known = {d.resolve() for d in model_dirs() if d.is_dir()}
+    for anc in model_dir.resolve().parents[:3]:
+        if anc in known:
+            return anc
+    return model_dir.parent
+
+
 class Server:
     """A Yunshu server for one model on an isolated HOME, killed as a process group on stop (never left running)."""
 
@@ -143,6 +154,10 @@ class Server:
         # a cell's ``env`` keys that are not YUNSHU_* settings (HF_HUB_OFFLINE=0 for a cell that reaches the real hub) go to the
         # server process environment, not to ``--set``
         self._env = {k: v for k, v in env.items() if k.startswith("YUNSHU_")}
+        if argv is None and models_dir is None and "YUNSHU_MODELS_DIR" not in self._env:
+            # the drafter auto-detect searches the models dir: on the isolated HOME it would be empty, so a single-model server
+            # would never see the DFlash2 drafter a user's server finds next to the model (YUNSHU_VLM_DRAFT still wins)
+            self._env["YUNSHU_MODELS_DIR"] = str(library_root(Path(model_dir)))
         proc_env = {**{k: str(v) for k, v in env.items() if not k.startswith("YUNSHU_")}, **(proc_env or {})}
         self._own_home = home is None
         self._home = home if home is not None else tempfile.mkdtemp(prefix="verify-server-")
