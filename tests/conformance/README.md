@@ -58,7 +58,7 @@ included here.
 
 Globals checked after every step: `ragged_kv._STATE`,
 `batch_invariant._STATE`, `gdn_prefill._STATE`, both `gdn_prefill` context scopes,
-`lane_linear.STOCK_ROWS`, `_SUM_POLICY`, and `_SUM_REUSE`. Nested exception scope
+`kernels.arming` (stock rows, sum policy, sum reuse). Nested exception scope
 restoration has a separate CPU conformance test. Installed class patches are not
 pretended to be uninstalled between model builds; yunshu-verify captures each family in a
 fresh process.

@@ -83,12 +83,13 @@ def lane_projections(lm: Any, *, head: bool, group: bool = True) -> dict:
     the LM head (used when upstream's fused head kernel does not take the checkpoint's head format).
     Calls wider than STOCK_ROWS (prefill chunks) run MLX's quantized matmul on a transient stock-layout copy."""
     from yunshu_engine.blocks import linear as lane_linear
+    from yunshu_engine.kernels import arming
     from yunshu_engine.kernels.tensorfold import lane_qmm
 
     if not hasattr(lm, "named_modules") or not lane_qmm.ready():
         return {}
     report = lane_linear.convert(lm, skip=DENSE_SKIP + (() if head else ("lm_head",)))
-    lane_linear.set_stock_rows(STOCK_ROWS)
+    arming.set_stock_rows(STOCK_ROWS)
     if group:
         from yunshu_engine.kernels import lane_virtual
 

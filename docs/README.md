@@ -32,6 +32,7 @@ pin their measured source independently of release status. Start at the top-leve
 - [feature_index.json](feature_index.json): every feature with its guide (machine-readable)
 - [API.md](API.md): endpoints
 - [CONFIGURATION.md](CONFIGURATION.md): every `YUNSHU_*` setting (generated)
+- [ARCHITECTURES.md](ARCHITECTURES.md): what each model architecture supports, which shared blocks it uses and why not (generated from the arch manifests)
 - [guides/ACCURACY.md](guides/ACCURACY.md): distribution, greedy and paired task evidence
 - [guides/KV_CACHE_MATRIX.md](guides/KV_CACHE_MATRIX.md): current APC tiers and measured tradeoffs
 - [guides/AGENT_COMPAT.md](guides/AGENT_COMPAT.md): coding-agent feature evidence

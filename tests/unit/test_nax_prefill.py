@@ -3,6 +3,7 @@
 import pytest
 
 pytest.importorskip("mlx.core")
+from tests.unit.arming_util import arm  # noqa: E402
 from yunshu_engine.kernels import nax_prefill  # noqa: E402
 
 
@@ -140,7 +141,7 @@ def test_lane_prefill_native_route_skips_stock_layout(monkeypatch):
         4,
         64,
     )
-    monkeypatch.setattr(lane_linear, "STOCK_ROWS", 512)
+    arm(monkeypatch, stock_rows=512)
     monkeypatch.setattr(nax_prefill, "_enabled", True)
     monkeypatch.setattr(
         layer, "stock", lambda: pytest.fail("native lane loader must not untile")
@@ -162,9 +163,9 @@ def test_lane_arithmetic_id_includes_native_source_only_when_stock_enabled(monke
 
     monkeypatch.setattr(nax_prefill, "_enabled", True)
     monkeypatch.setattr(nax_prefill, "arithmetic_id", lambda: "native-source-A")
-    monkeypatch.setattr(lane_linear, "STOCK_ROWS", 512)
+    arm(monkeypatch, stock_rows=512)
     assert lane_linear.prefill_kernel_id() == "stock-qmm-gt512+native-source-A"
-    monkeypatch.setattr(lane_linear, "STOCK_ROWS", 0)
+    arm(monkeypatch, stock_rows=0)
     assert lane_linear.prefill_kernel_id() == "lane-qmm"
 
 
@@ -205,7 +206,7 @@ def test_short_tail_native_route_skips_untile(monkeypatch, rows, entry):
         4,
         64,
     )
-    monkeypatch.setattr(lane_linear, "STOCK_ROWS", 512)
+    arm(monkeypatch, stock_rows=512)
     monkeypatch.setattr(nax_prefill, "_enabled", True)
     monkeypatch.setattr(
         layer, "stock", lambda: pytest.fail("short tail must not untile")
@@ -320,7 +321,7 @@ def test_split_prefill_preserves_narrow_gate_launch_and_sum_reuse(monkeypatch, r
     )
     monkeypatch.setitem(gdn_prefill._STATE, "enabled", True)
     monkeypatch.setitem(gdn_prefill._STATE, "split", True)
-    monkeypatch.setattr(lane_linear, "_SUM_REUSE", True)
+    arm(monkeypatch, sum_reuse=True)
     monkeypatch.setattr(nax_prefill, "_enabled", True)
     calls = []
 

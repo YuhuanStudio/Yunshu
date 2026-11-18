@@ -4,6 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from yunshu_engine.kernels import arming  # noqa: E402
+
 mx = pytest.importorskip("mlx.core")
 
 
@@ -204,7 +206,6 @@ def test_cancel_between_the_first_token_and_the_deferred_join_leaks_nothing(
 
 def test_more_than_node_budget_still_advances_every_row(monkeypatch):
     from yunshu_engine.arch.qwen35.dflash import DFlashBatch
-    from yunshu_engine.blocks import linear as lane_linear
 
     batch = object.__new__(DFlashBatch)
     batch.rows = list(range(35))
@@ -212,10 +213,10 @@ def test_more_than_node_budget_still_advances_every_row(monkeypatch):
     monkeypatch.setattr(
         batch, "_step_rows", lambda driver, rows: packs.append(rows) or rows
     )
-    before = lane_linear.sum_reuse_enabled()
+    before = arming.sum_reuse()
     assert batch.step(None) == list(range(35))
     assert list(map(len, packs)) == [32, 3]
-    assert lane_linear.sum_reuse_enabled() == before
+    assert arming.sum_reuse() == before
 
 
 def test_dflash_apc_hit_matches_cold_and_uses_target_layout_salt(target):

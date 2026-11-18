@@ -3,6 +3,8 @@
 import numpy as np
 import pytest
 
+from tests.unit.arming_util import arm  # noqa: E402
+
 mx = pytest.importorskip("mlx.core")
 nn = pytest.importorskip("mlx.nn")
 if not mx.metal.is_available():  # pragma: no cover
@@ -13,7 +15,6 @@ from mlx_vlm.models.qwen3_5.language import Qwen3_5Attention  # noqa: E402
 
 from yunshu_engine.blocks import attn_chain  # noqa: E402
 from yunshu_engine.blocks.linear import LaneLinear  # noqa: E402
-from yunshu_engine.blocks import linear as lane_linear  # noqa: E402
 from yunshu_engine.kernels.tensorfold import lane_qmm  # noqa: E402
 
 
@@ -161,9 +162,9 @@ def test_gated_output_with_an_array_gate_is_the_unfused_ops():
 @pytest.mark.skipif(not lane_qmm.ready(), reason="lane arithmetic self-test failed")
 @pytest.mark.parametrize("rows", [1, 16, 17, 40])
 def test_o_projection_with_epilogue_sums_is_bit_identical(rows, monkeypatch):
-    monkeypatch.setattr(lane_linear, "STOCK_ROWS", 0)
+    arm(monkeypatch, stock_rows=0)
     monkeypatch.setattr(lane_qmm, "_xs_cache", {})
-    monkeypatch.setattr(lane_linear, "_SUM_REUSE", True)
+    arm(monkeypatch, sum_reuse=True)
     heads, dim, n = 8, 128, 256
     k = heads * dim
     mx.random.seed(11)

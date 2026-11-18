@@ -5,6 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.unit.arming_util import arm  # noqa: E402
+from yunshu_engine.kernels import arming  # noqa: E402
+
 mx = pytest.importorskip("mlx.core")
 from yunshu_engine.blocks import linear as ll  # noqa: E402
 
@@ -51,8 +54,8 @@ def test_original_bf_identity_reaches_the_matmul_boundary(
         return Array((*x.shape[:-1], 32), mx.bfloat16)
 
     monkeypatch.setattr(ll.lane_qmm, "lane_matmul", matmul)
-    monkeypatch.setattr(ll, "STOCK_ROWS", 0)
-    monkeypatch.setattr(ll, "_SUM_REUSE", enabled)
+    arm(monkeypatch, stock_rows=0)
+    arm(monkeypatch, sum_reuse=enabled)
     projection = Projection(
         input_dims=64,
         output_dims=32,
@@ -70,21 +73,21 @@ def test_original_bf_identity_reaches_the_matmul_boundary(
 
 
 def test_unqualified_contexts_and_cleared_requests_disable_reuse(monkeypatch):
-    monkeypatch.setattr(ll, "_SUM_POLICY", False)
-    monkeypatch.setattr(ll, "_SUM_REUSE", False)
-    ll.set_sum_context(range(32768))
-    assert not ll.sum_reuse_enabled()
-    ll.configure_sum_policy(True)
+    arm(monkeypatch, sum_policy=False)
+    arm(monkeypatch, sum_reuse=False)
+    arming.set_sum_context(range(32768))
+    assert not arming.sum_reuse()
+    arming.configure_sum_policy(True)
     for size in (1034, 8203, 32767):
-        ll.set_sum_context(range(size))
-        assert not ll.sum_reuse_enabled()
-    ll.set_sum_context(range(32768))
-    assert ll.sum_reuse_enabled()
-    ll.set_sum_context(None)
-    assert not ll.sum_reuse_enabled()
-    ll.set_sum_reuse(True)
-    ll.configure_sum_policy(False)
-    assert not ll.sum_reuse_enabled()
+        arming.set_sum_context(range(size))
+        assert not arming.sum_reuse()
+    arming.set_sum_context(range(32768))
+    assert arming.sum_reuse()
+    arming.set_sum_context(None)
+    assert not arming.sum_reuse()
+    arming.install(sum_reuse=True)
+    arming.configure_sum_policy(False)
+    assert not arming.sum_reuse()
 
 
 def test_copy_graft_retains_long_context_sum_policy(monkeypatch):

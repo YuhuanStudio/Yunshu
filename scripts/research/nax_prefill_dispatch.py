@@ -16,7 +16,7 @@ def install(arm):
     from nax_qmm_tiles import make
 
     from yunshu_engine.blocks import linear as lane_linear
-    from yunshu_engine.kernels import nax_prefill
+    from yunshu_engine.kernels import arming, nax_prefill
     from yunshu_engine.kernels.tensorfold import lane_qmm
 
     # Baseline must retain main's stock path after serving integration.
@@ -46,8 +46,8 @@ def install(arm):
         if m > 512:
             observed_rows[m] += 1
         common = (
-            lane_linear.STOCK_ROWS
-            and m > lane_linear.STOCK_ROWS
+            arming.stock_rows()
+            and m > arming.stock_rows()
             and m % 128 == 0
             and m <= 8192
             and self.group_size == 64

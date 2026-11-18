@@ -13,6 +13,7 @@ import weakref
 import mlx.core as mx
 
 from yunshu_engine.blocks import linear as lane_linear
+from yunshu_engine.kernels import arming
 from yunshu_engine.kernels.tensorfold import lane_qmm
 
 
@@ -56,7 +57,7 @@ def grouped_linears(members, x):
     rows = x.size // first.input_dims
     if not 0 < rows <= 128:
         return None
-    if lane_linear.STOCK_ROWS and rows > lane_linear.STOCK_ROWS:
+    if arming.stock_rows() and rows > arming.stock_rows():
         return None
     if not all(
         member.bits == first.bits

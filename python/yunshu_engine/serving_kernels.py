@@ -67,6 +67,11 @@ def split_prefill_ready(
     )
 
 
+def drafter_block_size(drafter: Any) -> int:
+    """The drafter config's block size, 0 when it has none (an MTP head's config may carry ``block_size=None``)."""
+    return int(getattr(getattr(drafter, "config", None), "block_size", 0) or 0)
+
+
 def default_block(
     block: int | None, has_drafter: bool, draft_kind: str, drafter_block_size: int
 ) -> int | None:
@@ -100,7 +105,7 @@ def install(
     ``hooks`` are the loaded model's ``LoadHooks`` (an own-forward family configures itself through them).
     """
     from .blocks import linear as lane_linear
-    from .kernels import attn_prefill, gdn_prefill, nax_prefill, sdpa_chunk
+    from .kernels import arming, attn_prefill, gdn_prefill, nax_prefill, sdpa_chunk
 
     lm = model.language_model
     if hooks is None:  # callers without a loaded engine (the golden harness)
@@ -145,7 +150,7 @@ def install(
                 lane_linear.convert(lm)["converted"] or driver_lanes
             )
             if settings.get("YUNSHU_PREFILL_MATMUL") == "stock":
-                lane_linear.set_stock_rows(lane_linear.STOCK_MIN_ROWS)
+                arming.set_stock_rows(lane_linear.STOCK_MIN_ROWS)
                 # every spec-family size: nax_prefill.eligible() checks each call's shape (was 27B-only)
                 if kernels["lane_linear"] and nax_prefill.enable():
                     nax_prefill.warmup(
@@ -253,7 +258,7 @@ def install(
             block,
             drafter is not None,
             draft_kind,
-            int(getattr(getattr(drafter, "config", None), "block_size", 0)),
+            drafter_block_size(drafter),
         )
 
     return kernels, block

@@ -145,7 +145,7 @@ class Verifier:
         """The dense MLP with SwiGLU and the down projection's group sums in one launch
         (``kernels.swiglu_xsum``); None when the layer or call is not covered."""
         from yunshu_engine.blocks import linear as ll
-        from yunshu_engine.kernels import swiglu_xsum
+        from yunshu_engine.kernels import arming, swiglu_xsum
         from yunshu_engine.kernels.tensorfold import lane_qmm
 
         gate_proj = getattr(feed_forward, "gate_proj", None)
@@ -160,7 +160,7 @@ class Verifier:
             or x.dtype != mx.bfloat16
             or down.group_size != 64
             or not 0 < x.shape[0] * x.shape[1] <= lane_qmm.MAX_ROWS
-            or (ll.STOCK_ROWS and x.shape[0] * x.shape[1] > ll.STOCK_ROWS)
+            or (arming.stock_rows() and x.shape[0] * x.shape[1] > arming.stock_rows())
             or down.input_dims != gate_proj.output_dims
             or "bias" in down
             or down.input_dims % 64

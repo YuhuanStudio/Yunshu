@@ -46,6 +46,7 @@ from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_gdn_verify_fused as gv
 from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm as vq
 from yunshu_engine.blocks import attn_chain
 from yunshu_engine.blocks import kv as ragged_kv
+from yunshu_engine.kernels import arming
 from yunshu_engine.kernels import ragged_attention as ra
 
 logger = logging.getLogger(__name__)
@@ -245,11 +246,9 @@ def _gdn_layer(
     else:
         y, rows = gdn_replay.window(layer, state, q, k, v, a, b, shape.parents_array())
     z = z.reshape(1, w, hv, dv)
-    from yunshu_engine.blocks import linear as lane_linear
-
     if (
         getattr(shape, "fast_glue", False)
-        and lane_linear.sum_reuse_enabled()
+        and arming.sum_reuse()
         and dtype == mx.bfloat16
         and dv == 128
     ):
@@ -790,11 +789,10 @@ def _add_rms(shape, h, r, norm):
     """Residual add + RMSNorm. The fast tree's lane projections take their
     input group sums from the norm kernel, which saves one launch per norm."""
     from yunshu_engine import tree_glue
-    from yunshu_engine.blocks import linear as lane_linear
 
     if (
         getattr(shape, "fast_glue", False)
-        and lane_linear.sum_reuse_enabled()
+        and arming.sum_reuse()
         and h.dtype == mx.bfloat16
         and h.shape[-1] <= 8192
     ):

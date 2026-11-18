@@ -117,3 +117,22 @@ def test_the_projection_walk_is_lazy_so_a_model_without_nax_never_enumerates_mod
             )
             is False
         )
+
+
+def test_a_drafter_without_a_block_size_reads_as_zero_and_an_mtp_block_stays_six():
+    from types import SimpleNamespace
+
+    assert (
+        sk.drafter_block_size(SimpleNamespace(config=SimpleNamespace(block_size=None)))
+        == 0
+    )  # an MTP-like config
+    assert sk.drafter_block_size(SimpleNamespace(config=SimpleNamespace())) == 0
+    assert sk.drafter_block_size(SimpleNamespace()) == 0
+    assert sk.drafter_block_size(None) == 0
+    assert (
+        sk.drafter_block_size(SimpleNamespace(config=SimpleNamespace(block_size=16)))
+        == 16
+    )
+    mtp = SimpleNamespace(config=SimpleNamespace(block_size=None))
+    assert sk.default_block(None, True, "mtp", sk.drafter_block_size(mtp)) == 6
+    assert sk.default_block(None, True, "dflash", sk.drafter_block_size(mtp)) is None

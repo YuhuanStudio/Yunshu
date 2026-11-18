@@ -3,6 +3,8 @@ decode, rows are invariant to the verify width, and the result stays close to th
 
 import pytest
 
+from yunshu_engine.kernels import arming  # noqa: E402
+
 mx = pytest.importorskip("mlx.core")
 nn = pytest.importorskip("mlx.nn")
 
@@ -99,7 +101,7 @@ def build(bits=8, group=64):
 @pytest.fixture(autouse=True)
 def reset_lane():
     yield
-    lane_linear.set_stock_rows(0)
+    arming.set_stock_rows(0)
 
 
 def plain_decode(target, prompt, steps):

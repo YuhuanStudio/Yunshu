@@ -259,23 +259,21 @@ class DFlashBatch(DecodeSet):
         return arrays
 
     def step(self, driver) -> list[Event]:
-        from yunshu_engine.blocks import linear as lane_linear
+        from yunshu_engine.kernels import arming
 
-        previous = lane_linear.sum_reuse_enabled()
-        lane_linear.set_sum_reuse(True)
         rows = list(self.rows)
         events: list[Event] = []
         try:
-            # More than 32 live requests cannot fit even their roots in one
-            # certified forward. Every row still advances in this scheduler
-            # step, in bounded packs; no request loses its turn.
-            for start in range(0, len(rows), DRIVER_MAX_ROWS):
-                events.extend(
-                    self._step_rows(driver, rows[start : start + DRIVER_MAX_ROWS])
-                )
+            with arming.scoped(sum_reuse=True):
+                # More than 32 live requests cannot fit even their roots in one
+                # certified forward. Every row still advances in this scheduler
+                # step, in bounded packs; no request loses its turn.
+                for start in range(0, len(rows), DRIVER_MAX_ROWS):
+                    events.extend(
+                        self._step_rows(driver, rows[start : start + DRIVER_MAX_ROWS])
+                    )
             return events
         finally:
-            lane_linear.set_sum_reuse(previous)
             tree_verify.vq.clear_group_sums()
 
     def _step_rows(self, driver, rows) -> list[Event]:
@@ -549,7 +547,11 @@ class DFlashBatch(DecodeSet):
                     st["copy"] += 1
                     st["copy_used"] += used
                 gpu_window.mark("dflash.tree_commit")
-                self.hold(r, res, gpu_walked.get(b) if used == len(kept) == len(path) else None)
+                self.hold(
+                    r,
+                    res,
+                    gpu_walked.get(b) if used == len(kept) == len(path) else None,
+                )
                 self.commit_window(r, kept)
                 gpu_window.mark("dflash.post_commit")
                 committed_rows.add(id(r))
