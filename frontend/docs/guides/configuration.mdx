@@ -286,6 +286,7 @@ The descriptions below come straight from the settings registry and are in Engli
 | `YUNSHU_TAVILY_API_KEY` | str | unset | live | Tavily API key. |
 | `YUNSHU_EXA_API_KEY` | str | unset | live | Exa API key. |
 | `YUNSHU_WEB_SEARCH_RESULTS` | int | 5 | live | Results returned per web_search call. |
+| `YUNSHU_WEB_SEARCH_CACHE_TTL` | int | 300 | live | Seconds an identical web_search query is answered from memory before the backend is asked again. 0 disables the cache (every call reaches the backend). |
 | `YUNSHU_WEB_FETCH` | bool | on | live | Serve the server-side web_fetch tool (needs no provider). Off: web_fetch requests get an 'unavailable' error. |
 | `YUNSHU_WEB_FETCH_ALLOW_PRIVATE` | bool | off | live | Let web_fetch reach private, loopback and link-local addresses. Off (default) blocks them (SSRF protection), including after redirects and DNS resolution. |
 | `YUNSHU_WEB_FETCH_MAX_BYTES` | int | 2000000 | live | Largest response body web_fetch downloads. |

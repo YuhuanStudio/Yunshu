@@ -455,7 +455,7 @@ class _DequantRows:
 
 
 # Hooks for the int8 tree-attention kernels. ``None`` means "not installed": an int8 row cache then
-# raises instead of silently falling back to a dequantized copy (the reference below is test-only).
+# raises instead of silently falling back to a dequantized copy (the references live in tests/unit/int8_oracles.py).
 #
 # tile_partials_q8(q_fused, keys, k_scales, values, v_scales, lengths, slots, scale, plan, t_tokens, nc)
 #   -> (po, pm, pl, wstart)
@@ -484,86 +484,6 @@ def require_int8_kernels() -> None:
         )
 
 
-def _tile_partials_q8(
-    q_fused, keys, k_scales, values, v_scales, lengths, slots, scale, plan, t_tokens, nc
-):
-    if TILE_PARTIALS_Q8 is None:
-        raise RuntimeError("int8 KV: the int8 tile kernel is not installed")
-    return TILE_PARTIALS_Q8(
-        q_fused,
-        keys,
-        k_scales,
-        values,
-        v_scales,
-        lengths,
-        slots,
-        scale,
-        plan,
-        t_tokens,
-        nc,
-    )
-
-
-def _tree_attention_fused_q8(
-    queries, keys, k_scales, values, v_scales, shape, rc, scale_arr, dims
-):
-    if TREE_ATTENTION_FUSED_Q8 is None:
-        raise RuntimeError(
-            "int8 KV: the int8 fused tree-attention kernel is not installed"
-        )
-    return TREE_ATTENTION_FUSED_Q8(
-        queries, keys, k_scales, values, v_scales, shape, rc, scale_arr, dims
-    )
-
-
-def tile_partials_q8_reference(
-    q_fused, keys, k_scales, values, v_scales, lengths, slots, scale, plan, t_tokens, nc
-):
-    """TEST ONLY: the contract of ``TILE_PARTIALS_Q8``, by dequantizing the whole buffer in-graph and running
-    the bf16 tile kernel. Slow (a full bf16 copy per call); never installed as a fallback."""
-    from yunshu_engine.kernels.int8_kv import dequantize_kv
-
-    return _tile_partials(
-        q_fused,
-        dequantize_kv(keys, k_scales),
-        dequantize_kv(values, v_scales),
-        lengths,
-        slots,
-        scale,
-        plan,
-        t_tokens,
-        nc,
-    )
-
-
-def tree_attention_fused_q8_reference(
-    queries, keys, k_scales, values, v_scales, shape, rc, scale_arr, dims
-):
-    """TEST ONLY: the contract of ``TREE_ATTENTION_FUSED_Q8`` (dequantize in-graph, bf16 fused kernel)."""
-    from yunshu_engine.kernels.int8_kv import dequantize_kv
-
-    return _tree_attention_fused(
-        queries,
-        dequantize_kv(keys, k_scales),
-        dequantize_kv(values, v_scales),
-        shape,
-        rc,
-        scale_arr,
-        dims,
-    )
-
-
-def tree_attention_int8_reference(queries, cache, scale, shape, n0, rc=None):
-    """TEST ONLY: ``tree_attention`` over an int8 row cache computed as the bf16 kernel over the cache's
-    dequantized buffers (``Int8KVCache.dequantized``). The int8 kernels must reproduce this bit for bit."""
-    from types import SimpleNamespace
-
-    keys, values = cache.dequantized()
-    return tree_attention(
-        queries, SimpleNamespace(keys=keys, values=values), scale, shape, n0, rc
-    )
-
-
 def tree_attention(
     queries: mx.array,
     cache: Any,
@@ -583,6 +503,8 @@ def tree_attention(
     )  # int8 row cache: codes + fp16 group scales
     q8 = k_scales is not None
     v_scales = cache.v_scales if q8 else None
+    if q8:
+        require_int8_kernels()  # fails closed: no dequantized fallback (the oracles live in tests/unit/int8_oracles.py)
     if keys.shape[2] % 64:
         pad = [
             (0, 0),
@@ -605,7 +527,7 @@ def tree_attention(
     scale_arr = _scale_array(scale)
     if getattr(shape, "fast_glue", False) and w <= FUSED_ROWS:
         if q8:
-            fused_q8_out: mx.array = _tree_attention_fused_q8(
+            fused_q8_out: mx.array = TREE_ATTENTION_FUSED_Q8(
                 queries,
                 keys,
                 k_scales,
@@ -626,7 +548,7 @@ def tree_attention(
     if cstar:
         parts = [
             (
-                _tile_partials_q8(
+                TILE_PARTIALS_Q8(
                     _fuse_tokens(queries[:, :, lo : lo + tg], hkv, g, tg),
                     keys,
                     k_scales,

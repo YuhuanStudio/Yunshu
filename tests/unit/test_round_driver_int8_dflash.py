@@ -10,7 +10,7 @@ import pytest
 from .test_round_driver_dflash import _draft, target  # noqa: F401  (fixtures)
 
 mx = pytest.importorskip("mlx.core")
-
+from . import int8_oracles as oracles  # noqa: E402
 
 pytestmark = pytest.mark.usefixtures("family_providers")
 
@@ -19,9 +19,9 @@ pytestmark = pytest.mark.usefixtures("family_providers")
 def reference_kernels(monkeypatch):
     from yunshu_engine.arch.qwen35 import tree_verify as tv
 
-    monkeypatch.setattr(tv, "TILE_PARTIALS_Q8", tv.tile_partials_q8_reference)
+    monkeypatch.setattr(tv, "TILE_PARTIALS_Q8", oracles.tile_partials_q8_reference)
     monkeypatch.setattr(
-        tv, "TREE_ATTENTION_FUSED_Q8", tv.tree_attention_fused_q8_reference
+        tv, "TREE_ATTENTION_FUSED_Q8", oracles.tree_attention_fused_q8_reference
     )
 
 
@@ -80,7 +80,6 @@ def test_tree_attention_int8_equals_the_dequantized_reference_bit_for_bit(width)
     from yunshu_engine.arch.qwen35.tree_verify import (
         TreeShape,
         tree_attention,
-        tree_attention_int8_reference,
     )
     from yunshu_engine.kernels.int8_kv import Int8KVCache
 
@@ -92,7 +91,7 @@ def test_tree_attention_int8_equals_the_dequantized_reference_bit_for_bit(width)
     shape = TreeShape(list(range(-1, width - 1)))  # a chain
     scale = 256**-0.5
     got = tree_attention(queries, q8, scale, shape, n0)
-    ref = tree_attention_int8_reference(queries, q8, scale, shape, n0)
+    ref = oracles.tree_attention_int8_reference(queries, q8, scale, shape, n0)
     assert bool(mx.array_equal(got, ref))
     exact = tree_attention(queries, c, scale, shape, n0)
     err = float(

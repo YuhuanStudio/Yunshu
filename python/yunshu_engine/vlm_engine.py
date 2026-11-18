@@ -3274,6 +3274,7 @@ class VLMEngine:
         ):
             ragged_kv.install()
             runner.ragged_kv = precision
+            logger.info("KV precision: %s (decode rows of the packed attention)", precision)
         elif precision != "bf16" and not generic_layer:
             logger.warning(
                 "YUNSHU_KV_PRECISION=%s applies to Qwen3.5-family attention "

@@ -7,6 +7,7 @@ import pytest
 pytestmark = pytest.mark.m5_gpu
 
 mx = pytest.importorskip("mlx.core")
+from . import int8_oracles as oracles  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -52,7 +53,7 @@ def test_int8_tile_partials_equal_the_reference_bit_for_bit(hkv, g, tokens, leng
     got = int8_tile.tile_partials_q8(
         q_fused, kc, ks, vc, vs, lengths, slots, scale, plan, tokens, nc
     )
-    ref = tv.tile_partials_q8_reference(
+    ref = oracles.tile_partials_q8_reference(
         q_fused, kc, ks, vc, vs, lengths, slots, scale, plan, tokens, nc
     )
     for a, b in zip(got[:3], ref[:3], strict=True):
@@ -68,7 +69,7 @@ def test_tree_attention_with_the_int8_tile_kernel_equals_the_reference(monkeypat
     from yunshu_engine.kernels.int8_kv import Int8KVCache
 
     monkeypatch.setattr(
-        tv, "TREE_ATTENTION_FUSED_Q8", tv.tree_attention_fused_q8_reference
+        tv, "TREE_ATTENTION_FUSED_Q8", oracles.tree_attention_fused_q8_reference
     )
     width, n0 = 4, 1300
     mx.random.seed(3)
@@ -80,7 +81,7 @@ def test_tree_attention_with_the_int8_tile_kernel_equals_the_reference(monkeypat
     queries = mx.random.normal((1, 4, width, 256)).astype(mx.bfloat16)
     shape = tv.TreeShape(list(range(-1, width - 1)))
     scale = 256**-0.5
-    monkeypatch.setattr(tv, "TILE_PARTIALS_Q8", tv.tile_partials_q8_reference)
+    monkeypatch.setattr(tv, "TILE_PARTIALS_Q8", oracles.tile_partials_q8_reference)
     ref = tv.tree_attention(queries, q8, scale, shape, n0)
     monkeypatch.setattr(tv, "TILE_PARTIALS_Q8", int8_tile.tile_partials_q8)
     got = tv.tree_attention(queries, q8, scale, shape, n0)
@@ -117,7 +118,7 @@ def test_fused_int8_equals_the_fused_reference_bit_for_bit(width, n0):
     scale_arr = tv._scale_array(256**-0.5)
     dims = (4, 1, 256)
     keys, ks, values, vs = q8.keys, q8.k_scales, q8.values, q8.v_scales
-    ref = tv.tree_attention_fused_q8_reference(
+    ref = oracles.tree_attention_fused_q8_reference(
         queries, keys, ks, values, vs, shape, rc, scale_arr, dims
     )
     got = int8_tile.tree_attention_fused_q8(

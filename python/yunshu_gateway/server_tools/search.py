@@ -673,7 +673,8 @@ async def run_search(
             for p in candidates
         ),
     )
-    cached = _search_cache.get(cache_key) if _override is None else None
+    ttl = int(settings.get("YUNSHU_WEB_SEARCH_CACHE_TTL"))
+    cached = _search_cache.get(cache_key) if _override is None and ttl > 0 else None
     if cached and cached[0] > time.monotonic():
         name, out = cached[1], copy.deepcopy(cached[2])
         _search_cache.move_to_end(cache_key)
@@ -721,9 +722,9 @@ async def run_search(
             seen.add(r.url)
             out.append(r)
     out = out[:limit]
-    if _override is None and out:
+    if _override is None and out and ttl > 0:
         _search_cache[cache_key] = (
-            time.monotonic() + 300,
+            time.monotonic() + ttl,
             prov.name,
             copy.deepcopy(out),
         )

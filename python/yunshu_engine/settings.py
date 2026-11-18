@@ -307,6 +307,7 @@ _add("YUNSHU_BRAVE_API_KEY", "str", None, "Brave Search API key.", "server-tools
 _add("YUNSHU_TAVILY_API_KEY", "str", None, "Tavily API key.", "server-tools", secret=True)
 _add("YUNSHU_EXA_API_KEY", "str", None, "Exa API key.", "server-tools", secret=True)
 _add("YUNSHU_WEB_SEARCH_RESULTS", "int", 5, "Results returned per web_search call.", "server-tools", minimum=1)
+_add("YUNSHU_WEB_SEARCH_CACHE_TTL", "int", 300, "Seconds an identical web_search query is answered from memory before the backend is asked again. 0 disables the cache (every call reaches the backend).", "server-tools", minimum=0)
 _add("YUNSHU_WEB_FETCH", "bool", True, "Serve the server-side web_fetch tool (needs no provider). Off: web_fetch requests get an 'unavailable' error.", "server-tools")
 _add("YUNSHU_WEB_FETCH_ALLOW_PRIVATE", "bool", False, "Let web_fetch reach private, loopback and link-local addresses. Off (default) blocks them (SSRF protection), including after redirects and DNS resolution.", "server-tools")
 _add("YUNSHU_WEB_FETCH_MAX_BYTES", "int", 2000000, "Largest response body web_fetch downloads.", "server-tools", minimum=1024)
@@ -441,6 +442,7 @@ _LIVE = frozenset(
         "YUNSHU_TAVILY_API_KEY",
         "YUNSHU_EXA_API_KEY",
         "YUNSHU_WEB_SEARCH_RESULTS",
+        "YUNSHU_WEB_SEARCH_CACHE_TTL",
         "YUNSHU_WEB_FETCH",
         "YUNSHU_WEB_FETCH_ALLOW_PRIVATE",
         "YUNSHU_WEB_FETCH_MAX_BYTES",
