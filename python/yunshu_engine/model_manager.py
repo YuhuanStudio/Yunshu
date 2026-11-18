@@ -33,6 +33,7 @@ from typing import Any
 
 import mlx.core as mx
 
+from .arch.formats import engine_kind
 from .types import EngineConfig
 
 _lease_scope_var: contextvars.ContextVar[LeaseScope | None] = contextvars.ContextVar(
@@ -111,18 +112,8 @@ class ModelType(Enum):
     )  # backbone + trained decision head (Cloudflare Clef): /v1/decisions
 
 
-# mlx-lm's MODEL_REMAPPING (subset we need to replicate for probing)
-_MODEL_TYPE_REMAP = {
-    "mistral": "llama",
-    "llava": "mistral3",
-    "phi-msft": "phixtral",
-    "falcon_mamba": "mamba",
-    "joyai_llm_flash": "deepseek_v3",
-    "kimi_k2": "deepseek_v3",
-    "qwen2_5_vl": "qwen2_vl",
-    "minimax_m2": "minimax",
-    "iquestcoder": "llama",
-}
+# mlx-lm's MODEL_REMAPPING lives in arch/formats/engine_kind.py; kept here as the name yunshu_gateway imports.
+_MODEL_TYPE_REMAP = engine_kind.MODEL_TYPE_REMAP
 
 
 def _detect_model_type(model_path: str) -> ModelType:
@@ -164,7 +155,7 @@ def _detect_model_type(model_path: str) -> ModelType:
             return ModelType.ASR
         if "vision" in name_lower or "vlm" in name_lower or "omni" in name_lower:
             return ModelType.VLM
-        if "image" in name_lower or "flux" in name_lower or "z-image" in name_lower:
+        if engine_kind.is_image_name(name_lower):
             return ModelType.IMAGE_GEN
         if any(k in name_lower for k in ("wan", "ltx", "video")):
             return ModelType.VIDEO
@@ -201,9 +192,7 @@ def _detect_model_type(model_path: str) -> ModelType:
     # so p.name is the hash; the readable repo name lives upstream in the path.
     _path_lower = str(model_path).lower()
     _is_vl = "vl" in model_type or "vision_config" in config
-    if (
-        model_type == "embedding_gemma2"
-    ):  # Google EmbeddingGemma 2: text/image/audio/video embedder
+    if engine_kind.is_embedding(model_type):  # Google EmbeddingGemma 2: text/image/audio/video embedder
         return ModelType.EMBEDDING
     if "reranker" in _path_lower and _is_vl:
         return ModelType.RERANKER
@@ -238,11 +227,11 @@ def _detect_model_type(model_path: str) -> ModelType:
             return ModelType.IMAGE_GEN
 
     # Image gen: known diffusion model types
-    if model_type in ("flux", "sd3", "sdxl", "z_image", "stable-diffusion", "lance"):
+    if engine_kind.is_diffusion_type(model_type):
         return ModelType.IMAGE_GEN
     if "vae" in model_type:
         return ModelType.IMAGE_GEN
-    if model_type.startswith("gemma4") and "assistant" in model_type:
+    if engine_kind.is_assistant_vlm(model_type):
         return ModelType.VLM
     for arch in architectures:
         if any(k in arch for k in ("Transformer2D", "Lance", "DepthAnything")):
@@ -309,7 +298,7 @@ def _detect_model_type(model_path: str) -> ModelType:
         return ModelType.OCR
 
     # Try mlx-lm — if it can import the model_type, it's supported
-    remapped = _MODEL_TYPE_REMAP.get(model_type, model_type)
+    remapped = engine_kind.remap(model_type)
     mlx_lm_supported = False
     try:
         importlib.import_module(f"mlx_lm.models.{remapped}")
@@ -331,11 +320,9 @@ def _detect_model_type(model_path: str) -> ModelType:
         or config.get("thinker_config", {}).get("vision_config") is not None
     )
     for arch in architectures:
-        if any(
-            k in arch.lower() for k in ("vl", "vision", "omni", "florence", "pixtral")
-        ):
+        if engine_kind.is_vision_arch(arch):
             has_vision = True
-    if remapped in ("qwen2_vl", "qwen3_vl", "qwen3_vl_moe", "mistral3", "pixtral"):
+    if engine_kind.is_vision_type(remapped):
         has_vision = True
 
     if has_vision or (mlx_vlm_supported and not mlx_lm_supported):
@@ -394,12 +381,13 @@ class ModelEntry:
     leases: int = 0
 
 
-def _is_embedding_gemma2(model_path: str) -> bool:
+def _embedding_engine_spec(model_path: str) -> tuple[str, str] | None:
+    """(module, class) of the dedicated embedding engine the config's model_type asks for, else None."""
     try:
         with open(Path(model_path) / "config.json") as f:
-            return bool(json.load(f).get("model_type") == "embedding_gemma2")
+            return engine_kind.embedding_engine(json.load(f).get("model_type"))
     except (OSError, ValueError):
-        return False
+        return None
 
 
 def _embedding_engine_class(model_path: str) -> Any:
@@ -409,10 +397,10 @@ def _embedding_engine_class(model_path: str) -> Any:
 
     if scoring_kind(config, model_path):
         return TextScoringEngine
-    if _is_embedding_gemma2(model_path):
-        from .gemma_embedding_engine import GemmaEmbeddingEngine
-
-        return GemmaEmbeddingEngine
+    spec = _embedding_engine_spec(model_path)
+    if spec is not None:
+        module, name = spec
+        return getattr(importlib.import_module(f".{module}", __package__), name)
     from .vl_embedding_engine import VLEmbeddingEngine
 
     return VLEmbeddingEngine

@@ -10,6 +10,16 @@ import json
 import re
 from typing import Any
 
+from yunshu_engine.arch import formats
+
+
+def _row(family: str) -> dict[str, str]:
+    """The grammar shape of a tool family (arch/formats/tool_family_shapes.py TABLE)."""
+    row = formats.table("tool_family_shapes").get(family)
+    if row is None:
+        raise ValueError(f"unsupported native grammar: {family}")
+    return row
+
 
 def build_native_grammar(
     specs: Any, fmt: Any, tokenizer: Any, *, only: str | None, parallel: bool
@@ -88,7 +98,8 @@ def build_native_grammar(
         name, schema = spec.name, spec.parameters
         key = f"call_{i}"
         family = fmt.name
-        if family in ("hermes", "yunshu_json", "llama3_json"):
+        row = _row(family)
+        if row["call"] == "tagged_json":
             call_schema = {
                 "type": "object",
                 "properties": {
@@ -104,10 +115,10 @@ def build_native_grammar(
                 + body
                 + (" " + lit(fmt.end) if fmt.end else "")
             )
-        elif family == "harmony":
+        elif row["call"] == "channel":
             channel = '("commentary" | "analysis")'
             envelope = f"({lit(fmt.start)})? ({_q(' to=' + name)} {lit('<|channel|>')} {channel} | {lit('<|channel|>')} {channel} {_q(' to=' + name)}) {lit('<|message|>')} {js(schema)} {lit(fmt.end)}"
-        elif family == "mistral":
+        elif row["call"] == "bare_json":
             call_schema = {
                 "type": "object",
                 "properties": {"name": {"const": name}, "arguments": schema},
@@ -115,42 +126,36 @@ def build_native_grammar(
                 "additionalProperties": False,
             }
             envelope = js(call_schema)
-        elif family == "kimi_k2":
+        elif row["call"] == "section":
             envelope = f"{lit('<|tool_call_begin|>')} {_q('functions.' + name + ':0')} {lit('<|tool_call_argument_begin|>')} {js(schema)} {lit('<|tool_call_end|>')}"
-        elif family == "deepseek":
+        elif row["call"] == "fence_call":
             envelope = f"{lit('<｜tool▁call▁begin｜>')} {_q(name)} {lit('<｜tool▁sep｜>')} {js(schema)} {lit('<｜tool▁call▁end｜>')}"
-        elif family in (
-            "glm47",
-            "deepseek_v32",
-            "deepseek_v4",
-            "llama3_pythonic",
-            "pythonic",
-        ):
+        elif row["call"] in ("xml_call", "dsml_call", "python_call"):
             fields = []
             required = schema.get("required", [])
             props = schema.get("properties", {})
             for k, prop in props.items():
-                if family == "glm47":
+                if row["args"] == "xml":
                     part = f"{lit('<arg_key>')} {_q(k)} {lit('</arg_key>')} {lit('<arg_value>')} {value(prop, '</arg_value>')}"
-                elif family.startswith("deepseek"):
+                elif row["args"] == "dsml":
                     flag = (
                         "true" if _schema_type(prop) in ("string", "enum") else "false"
                     )
                     part = f"{lit(chr(60) + '｜DSML｜parameter name=' + json.dumps(k) + ' string=' + json.dumps(flag) + chr(62))} {value(prop, '</｜DSML｜parameter>')}"
                 else:
                     part = f"{_q(k + '=')} {value(prop, '', python=True)}"
-                if family in ("llama3_pythonic", "pythonic"):
+                if row["args"] == "python":
                     # Fixed schema order, optional keys can be omitted without dangling commas.
                     fields.append(part)
                 else:
                     fields.append(part if k in required else f"({part})?")
-            if family == "glm47":
+            if row["call"] == "xml_call":
                 envelope = (
                     f"{lit(fmt.start)} {_q(name)} "
                     + " ".join(fields)
                     + f" {lit(fmt.end)}"
                 )
-            elif family in ("llama3_pythonic", "pythonic"):
+            elif row["call"] == "python_call":
                 # Linear grammar DAG: optional kwargs can appear or be omitted
                 # without a dangling comma or enumerating 2**N subsets.
                 n = len(fields)
@@ -184,8 +189,8 @@ def build_native_grammar(
         raise ValueError("no tool matches forced choice")
     union = " | ".join(branches)
     repeat = ' ("," call)*' if parallel else ""
-    family = fmt.name
-    if family in ("mistral", "llama3_pythonic", "pythonic"):
+    row = _row(fmt.name)
+    if row["start"] == "bracket":
         start = (
             (lit(fmt.start) + " " if fmt.start else "")
             + '"[" call'
@@ -193,7 +198,7 @@ def build_native_grammar(
             + ' "]"'
             + (" " + lit(fmt.end) if fmt.end else "")
         )
-    elif family in ("kimi_k2", "deepseek", "deepseek_v32", "deepseek_v4"):
+    elif row["start"] == "sum":
         start = (
             lit(fmt.start)
             + " call"
@@ -201,7 +206,7 @@ def build_native_grammar(
             + " "
             + lit(fmt.end)
         )
-    elif family == "llama3_json":
+    elif row["start"] == "python_tag":
         start = "call"
         if _token_id(tokenizer, "<|python_tag|>") is not None:
             start = f"({lit('<|python_tag|>')})? call"

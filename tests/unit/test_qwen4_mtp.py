@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import mlx.core as mx
 import pytest
 
+from yunshu_engine.arch.formats.model_patches import sanitize_qwen4_checkpoint
 from yunshu_engine.arch.qwen4.mtp import configure_lane, load_native_head
-from yunshu_engine.model_patches import sanitize_qwen4_checkpoint
 
 
 def tiny_config():

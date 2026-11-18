@@ -53,7 +53,7 @@ from yunshu_engine.arch.qwen35.forward import Segment
 from yunshu_engine.round_driver import replay
 
 from .. import engagement, expert_stream, fn_ttft, gpu_window, hit_stages, keyed_sampling, settings
-from ..blocks.head import top_logprobs_device
+from ..blocks.head import row_logprobs, top_logprobs_device
 from ..blocks.speculative import Proposal, accept, commit_rows
 from ..cache_prefill import reserve_prompt_kv
 from ..constrained_spec import forced_tokens
@@ -238,24 +238,6 @@ def window_processed(
 
 class _PerRow(list):
     """Reported logprobs of an n-row window: entry j is row j's ``[logprob, *top]``."""
-
-
-def row_logprobs(x: mx.array) -> mx.array:
-    """Log-probabilities of the rows of ``x`` [n, V], each through its own ``[1, V]`` reduction.
-
-    A verify window of n rows and n plain steps must report the same bits: the sum inside
-    ``logsumexp`` is one fixed reduction per row only when it is called on one row, so a window's
-    rows are never reduced as one ``[n, V]`` block (``constrained_spec.normalize_rows``'s rule)."""
-    n = int(x.shape[0])
-    if n == 1:
-        return x - mx.logsumexp(x, axis=-1, keepdims=True)
-    return mx.concatenate(
-        [
-            x[j : j + 1] - mx.logsumexp(x[j : j + 1], axis=-1, keepdims=True)
-            for j in range(n)
-        ],
-        axis=0,
-    )
 
 
 def _report_lp(req, lp: mx.array, x: mx.array) -> mx.array:

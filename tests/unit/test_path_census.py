@@ -478,13 +478,7 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "7 speculative",
         "b",
         "PU-10",
-        "Flash-Next chain verify, parallel to the native chain forward",
-    ),
-    "yunshu_engine/arch/qwen4/flashnext.py::chain_forward_capture": (
-        "7 speculative",
-        "b",
-        "PU-10",
-        "Flash-Next chain verify with capture, parallel to native_chain_forward",
+        "Flash-Next chain verify: the one dispatch point (fused / per-row / native-packed bit plans), parallel to verify.forward",
     ),
     "yunshu_engine/arch/qwen4/flashnext.py::_row_verify": (
         "7 speculative",
@@ -505,30 +499,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "packed native chain verify, parallel to chain_forward",
     ),
     # 8 sampling
-    "yunshu_engine/blocks/head.py::top_logprobs": (
-        "8 sampling",
-        "b",
-        "PU-11",
-        "host top-k logprobs; device variant selects the same tokens",
-    ),
-    "yunshu_engine/blocks/head.py::top_logprobs_rows": (
-        "8 sampling",
-        "b",
-        "PU-11",
-        "per-row host top-k logprobs",
-    ),
-    "yunshu_engine/blocks/head.py::top_logprobs_device": (
-        "8 sampling",
-        "b",
-        "PU-11",
-        "device top-k logprobs, same selection as the host path",
-    ),
-    "yunshu_engine/round_driver/driver.py::row_logprobs": (
-        "8 sampling",
-        "b",
-        "PU-11",
-        "per-row log-softmax for verify windows, same rule as constrained_spec",
-    ),
     # 9 hooks
     "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": (
         "9 hooks",
@@ -557,7 +527,7 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 81
+BUDGET = 76
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 18,
     "2 gdn": 11,
@@ -565,8 +535,7 @@ BUDGET_BY_MECHANISM: dict[str, int] = {
     "4 linear": 8,
     "5 kv": 6,
     "6 prefill": 14,
-    "7 speculative": 12,
-    "8 sampling": 4,
+    "7 speculative": 11,
     "9 hooks": 2,
     "10 thresholds": 2,
 }

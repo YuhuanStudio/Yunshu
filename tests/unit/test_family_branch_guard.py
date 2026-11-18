@@ -51,46 +51,18 @@ STEMS = re.compile(
 # moves behind the registry. A new reference in a file raises its total and fails the test.
 ALLOW: dict[str, tuple[int, str]] = {
     "yunshu_engine/decision_engine.py": (1, "Qwen3.5 decision-engine example name"),
-    "yunshu_engine/model_card.py": (
-        6,
-        "model-card capability derivation for Qwen3.5 / Qwen4 (reads the registry types; derive from manifests next)",
-    ),
-    "yunshu_engine/model_discovery.py": (1, "Z-Image discovery name"),
-    "yunshu_engine/model_manager.py": (
-        26,
-        "engine-type detection from config names (mlx-lm vs mlx-vlm model_type lists, embedding families); becomes arch-declared engine kind",
-    ),
     "yunshu_engine/model_optimizations.py": (
-        15,
-        "llama3 rope-scaling parameter names and warmup prompt families",
-    ),
-    "yunshu_engine/model_patches.py": (
-        20,
-        "name-keyed family patches (deepseek, gemma); becomes arch install hooks",
-    ),
-    "yunshu_engine/model_preprocessor.py": (
-        21,
-        "per-family media preprocessor table keyed by model_type",
+        9,
+        "the Hugging Face rope_type name 'llama3' (RopeScalingType.LLAMA3) and its three config keys (llama3_low_freq_factor, llama3_high_freq_factor, llama3_original_max_position) on RopeScalingConfig: spec names, not family branches",
     ),
     "yunshu_engine/roofline.py": (4, "roofline example model names in a report table"),
     "yunshu_engine/settings.py": (
         6,
         "setting names YUNSHU_GEMMA4_ASSISTANT / YUNSHU_QWEN4_*",
     ),
-    "yunshu_engine/spec_prefill.py": (
-        1,
-        "_llama_extract_queries: SpecPrefill's llama-style query extraction helper name",
-    ),
-    "yunshu_engine/staged_pipeline.py": (
-        10,
-        "per-family preprocessor registrations (names), same table as model_preprocessor",
-    ),
-    "yunshu_engine/tool_call_grammar.py": (1, "tool grammar format name (glm47)"),
-    "yunshu_engine/tool_call_streamer.py": (1, "tool format name (llama3_pythonic)"),
-    "yunshu_engine/tool_family_grammar.py": (18, "per-family tool-call grammar table"),
     "yunshu_engine/tool_format.py": (
         31,
-        "per-family tool-call format table keyed by family name",
+        "tool-format registry names (the format table and its span-rule table); no name-keyed branches left in the parser code",
     ),
     "yunshu_engine/vlm_engine.py": (
         1,
@@ -99,10 +71,6 @@ ALLOW: dict[str, tuple[int, str]] = {
     "yunshu_gateway/server_tools/research/rank.py": (
         1,
         "Qwen3-embedding reranker default model name",
-    ),
-    "yunshu_gateway/streaming.py": (
-        6,
-        "Gemma think-channel stream pattern; moves to a Traits reasoning marker",
     ),
 }
 

@@ -1,12 +1,14 @@
 """Tests for model_preprocessor.py — model-specific input preprocessors."""
 
-from yunshu_engine.model_preprocessor import (
-    CohereVisionPreprocessor,
-    CosyVoicePhonemePreprocessor,
-    DeepSeekOCRPreprocessor,
-    GLMOCRPreprocessor,
+from yunshu_engine.arch.cohere.preprocess import CohereVisionPreprocessor
+from yunshu_engine.arch.deepseek.preprocess import DeepSeekOCRPreprocessor
+from yunshu_engine.arch.glm.preprocess import GLMOCRPreprocessor
+from yunshu_engine.arch.internvl.preprocess import (
     InternVLImagePreprocessor,
     InternVLVideoPreprocessor,
+)
+from yunshu_engine.model_preprocessor import (
+    CosyVoicePhonemePreprocessor,
     LLaVAImagePreprocessor,
     LTXVideoPreprocessor,
     ModelPreprocessor,

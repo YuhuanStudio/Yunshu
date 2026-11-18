@@ -460,9 +460,6 @@ class ThinkingParser:
 _THINKING_PATTERN = re.compile(r"<think\s*/?\s*>(.*?)</think\s*/?\s*>", re.DOTALL)
 _THINKING_TAIL_PATTERN = re.compile(r"^(.*?)</think\s*/?\s*>", re.DOTALL)
 _TOOL_CALL_BLOCK = re.compile(r"<tool_call>.*?</tool_call>", re.DOTALL)
-_GEMMA_THINK_PATTERN = re.compile(
-    r"<start_think\s*/?\s*>(.*?)</end_think\s*/?\s*>(.*)", re.DOTALL
-)
 _HARMONY_PATTERN = re.compile(
     r"\[REASONING\](.*?)\[/REASONING\](.*)", re.DOTALL | re.IGNORECASE
 )
@@ -499,10 +496,13 @@ def extract_thinking(text: str, model_name: str | None = None) -> tuple[str, str
         except Exception:
             logger.debug("reasoning parser failed", exc_info=True)
 
-    # Also handle Gemma4 <start_think/>...</end_think/> without model_name
-    gemma_m = _GEMMA_THINK_PATTERN.match(text)
-    if gemma_m:
-        return (gemma_m.group(1).strip(), gemma_m.group(2).strip())
+    # Think-channel marker pairs without model_name (e.g. <start_think/>...</end_think/>), in table order
+    from yunshu_engine.arch import formats
+
+    for open_re, close_re in formats.table("reasoning_stream").values():
+        channel_m = re.compile(rf"{open_re}(.*?){close_re}(.*)", re.DOTALL).match(text)
+        if channel_m:
+            return (channel_m.group(1).strip(), channel_m.group(2).strip())
 
     # Also handle Harmony [REASONING]...[/REASONING]
     harmony_m = _HARMONY_PATTERN.match(text)

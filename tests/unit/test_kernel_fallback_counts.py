@@ -276,12 +276,12 @@ def test_flashnext_unfused_pack_is_counted(monkeypatch):
     monkeypatch.setattr(flashnext, "_fused_ready", lambda lm, dtype: False)
     monkeypatch.setattr(flashnext, "_compute_dtype", lambda lm: mx.bfloat16)
     monkeypatch.setattr(
-        verify, "native_chain_forward", lambda lm, tokens, caches, **kwargs: "upstream"
+        verify, "native_chain_forward", lambda lm, tokens, caches, **kwargs: [("hidden", "tx")]
     )
     lm = SimpleNamespace(model=object())
     tokens = [mx.zeros((1, 2), dtype=mx.int32)]
     got = flashnext.chain_forward(lm, tokens, [object()])
-    assert got == "upstream"
+    assert got == [("hidden", [], "tx")]
     assert _count("flashnext_fused_pack") == 1
 
 

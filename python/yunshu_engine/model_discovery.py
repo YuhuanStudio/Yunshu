@@ -20,8 +20,6 @@ ModelType = Literal[
 ]
 EngineType = Literal["batched", "vlm", "audio", "image", "decision"]
 
-IMAGE_GEN_MODEL_TYPES = {"flux", "sd3", "sdxl", "z_image"}
-
 
 @dataclass
 class DiscoveredModel:

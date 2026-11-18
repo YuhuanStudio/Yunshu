@@ -104,4 +104,8 @@ def test_model_card_speculative_follows_the_family(tmp_path):
     assert got.get("available") is not None
     import inspect
 
-    assert "is_qwen4_family" in inspect.getsource(model_card._speculative)
+    from yunshu_engine.arch import registry
+
+    # the card asks the arch registry which model types are speculative families (model_card names no family)
+    assert "is_spec_model_type" in inspect.getsource(model_card._speculative)
+    assert registry.is_spec_model_type("qwen4_exp")

@@ -29,7 +29,6 @@ import mlx.nn as nn
 from ..blocks.kv import slot_attention
 from ..blocks.linear import head_linear, head_rows, row_exact
 from ..blocks.mlp import DenseMLP
-from ..blocks.speculative import commit_rows
 from .batch import MAX_WINDOW, KVPlan, Slots
 from .decode_set import DecodeSet
 from .lora import RowLoRALinear
@@ -371,9 +370,6 @@ class DenseBatch(DecodeSet):
         n = self._lens[next(i for i, r in enumerate(self.rows) if r is row)]
         row.n += u
         self._len[id(row)] -= n - u  # a rejected window tail: the next step overwrites its keys
-
-    def commit(self, used: list[int]) -> None:
-        commit_rows(self, used)
 
 
 __all__ = ["DenseBatch", "rows_exact", "supports", "unsupported", "why_not"]
