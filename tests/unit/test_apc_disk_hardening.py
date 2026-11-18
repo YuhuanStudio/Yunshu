@@ -396,7 +396,9 @@ def test_lookup_does_not_reparse_stored_headers(tmp_path, monkeypatch):
     store._header_cache.clear()
     reads = []
     real = upstream._read_safetensors_header
-    monkeypatch.setattr(upstream, "_read_safetensors_header", lambda p: (reads.append(p), real(p))[1])
+    monkeypatch.setattr(
+        upstream, "_read_safetensors_header", lambda p: (reads.append(p), real(p))[1]
+    )
     probe = tuple(range(5001, 5033)) + (7,)
     for _ in range(20):
         hit = store.find_exact_prefix(probe, extra_hash=0, block_size=BLOCK)
@@ -405,3 +407,107 @@ def test_lookup_does_not_reparse_stored_headers(tmp_path, monkeypatch):
     # a dropped file is forgotten, not served
     store.drop_exact(hit[0])
     assert store.find_exact_prefix(probe, extra_hash=0, block_size=BLOCK) is None
+
+
+def _dense(n, heads=2, dim=4):
+    from mlx_vlm.models.cache import KVCache
+
+    kv = KVCache()
+    kv.keys = mx.ones((1, heads, n, dim), dtype=mx.bfloat16)
+    kv.values = mx.ones((1, heads, n, dim), dtype=mx.bfloat16)
+    kv.offset = n
+    return [kv]
+
+
+def _put_kind(store, tokens, extra, dense):
+    from mlx_vlm.apc import _sequence_hash
+
+    key = _sequence_hash(tuple(tokens), extra, BLOCK)
+    assert store.write_now(
+        key, tokens, extra, _dense(len(tokens)) if dense else _cache(len(tokens)), True
+    )
+    store.flush()
+    return key
+
+
+def test_find_exact_prefix_matches_upstream_on_random_stores(tmp_path):
+    """The override must equal upstream DiskBlockStore.find_exact_prefix: return shape, longest wins, first-indexed wins a tie,
+    trimmable (dense) checkpoints match whole blocks up to the first difference, min/max semantics, extra_hash, short stores."""
+    import random
+
+    from mlx_vlm.apc import DiskBlockStore
+
+    rng = random.Random(21)
+    hits = 0
+    for trial in range(6):
+        store = SpillDiskStore(tmp_path / f"t{trial}", namespace="ns", num_workers=1)
+        base = [rng.randrange(1, 50) for _ in range(120)]
+        for _ in range(14):
+            n = rng.choice([3, 10, 15, 16, 17, 32, 48, 64, 100])
+            toks = (
+                base[:n]
+                if rng.random() < 0.7
+                else base[: rng.randrange(1, n)]
+                + [rng.randrange(60, 90) for _ in range(n)][:n]
+            )
+            _put_kind(
+                store, tuple(toks), rng.choice([0, 0, 7]), dense=rng.random() < 0.5
+            )
+        for _ in range(200):
+            n = rng.choice([1, 5, 16, 17, 40, 65, 120])
+            q = (
+                base[:n]
+                if rng.random() < 0.6
+                else base[: rng.randrange(0, n)]
+                + [rng.randrange(1, 90) for _ in range(n)][:n]
+            )
+            kw = {
+                "extra_hash": rng.choice([0, 7, 9]),
+                "max_prefix_tokens": rng.choice([None, 0, 8, 33, 70, 500]),
+                "min_prefix_tokens": rng.choice([0, 0, 5, 16, 40]),
+                "block_size": BLOCK,
+            }
+            want = DiskBlockStore.find_exact_prefix(store, tuple(q), **kw)
+            got = store.find_exact_prefix(tuple(q), **kw)
+            assert got == want, (q, kw, got, want)
+            hits += got is not None
+    assert hits > 100
+
+
+def test_exact_meta_is_compact_shared_and_forgotten_on_eviction(tmp_path):
+    store = _store(tmp_path)
+    toks = tuple(range(1, 10001))
+    key = _put(store, toks)
+    store.find_exact_prefix(toks + (3,), extra_hash=0, block_size=BLOCK)
+    meta = store._exact_meta_by_hash[key][1]
+    assert meta[0].dtype.itemsize == 4 and meta[0].nbytes == 4 * len(toks)
+    assert store.exact_meta_bytes() == 4 * len(
+        toks
+    )  # one array, shared with the token cache, not two
+    store._evict_path(store._exact_index[key])
+    assert key not in store._exact_meta_by_hash and key not in store._tok_cache()
+    assert store.exact_meta_bytes() == 0
+
+
+def test_stale_meta_rows_of_a_cleared_index_are_forgotten(tmp_path):
+    store = _store(tmp_path)
+    key = _put(store)
+    store.find_exact_prefix(TOKENS + (3,), extra_hash=0, block_size=BLOCK)
+    with store._index_lock:
+        store._exact_index.clear()
+    store.find_exact_prefix(TOKENS + (3,), extra_hash=0, block_size=BLOCK)
+    assert key not in store._exact_meta_by_hash
+
+
+def test_no_scan_when_the_caller_already_holds_the_longest_possible_prefix(
+    tmp_path, monkeypatch
+):
+    store = _store(tmp_path)
+    _put(store)
+    monkeypatch.setattr(store, "_best_exact_prefix", lambda *a: pytest.fail("scanned"))
+    assert (
+        store.find_exact_prefix(
+            TOKENS + (3,), extra_hash=0, min_prefix_tokens=len(TOKENS), block_size=BLOCK
+        )
+        is None
+    )

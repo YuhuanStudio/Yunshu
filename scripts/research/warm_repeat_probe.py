@@ -112,10 +112,10 @@ def main():
             str(a.port),
         ],
         env=env,
-        stdout=open(out / "server.log", "wb"),
+        stdout=open(out / "server.log", "wb"),  # noqa: SIM115
         stderr=subprocess.STDOUT,
         start_new_session=True,
-    )  # noqa: SIM115
+    )
     rc = 1
     try:
         for _ in range(600):
