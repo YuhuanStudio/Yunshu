@@ -38,6 +38,8 @@ from typing import Any
 
 import numpy as np
 
+from yunshu_engine.arch import formats
+
 from .constraint_eos import GrammarDeadEndError
 
 logger = logging.getLogger(__name__)
@@ -341,7 +343,10 @@ def detect_style(tokenizer: Any) -> str | None:
         return "xml"
     if (
         "<arg_key>" in text
-        or "glm" in str(getattr(tokenizer, "name_or_path", "")).lower()
+        or formats.match(
+            "tool_call_names", str(getattr(tokenizer, "name_or_path", "")).lower()
+        )
+        is not None
     ):
         return None
     if '"name"' in text or "'name'" in text:

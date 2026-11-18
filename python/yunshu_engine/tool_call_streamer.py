@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from typing import Any
 
+from yunshu_engine.arch import formats as format_table
+
 from .tool_arguments import coerce_tool_arguments, tool_schemas
 from .tool_format import (
     ToolFormat,
@@ -74,7 +76,8 @@ class ToolCallStreamer:
             dict.fromkeys(p for f in self._formats if f.whole for p in f.whole_prefixes)
         )
         self._tools = openai_tools(tools)
-        if any(f.whole and f.name == "llama3_pythonic" for f in self._formats):
+        prefix_names = format_table.table("tool_call_names")["prefix_call_names"]
+        if any(f.whole and f.name in prefix_names for f in self._formats):
             self._whole_prefixes += tuple(
                 t["function"]["name"] + "(" for t in self._tools or []
             )
