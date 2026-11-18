@@ -90,15 +90,41 @@ def prefill(
 ) -> mx.array:
     """One prompt span on the row's caches: the HC state of every span position ``[T, hc * D]``.
 
-    The model's own call: a 1-token span takes the batch-invariant decode forward, longer spans the
-    prefill forward (the sparse QSA prefill kernels, chunked GDN), exactly as the speculative lane
-    and the batch generator prefilled it. ``skip_logits``: only the last prompt row's logits are read."""
+    Hyper-connections and the MoE run the fused kernels (row independent, so a row's bits do not depend on the
+    span it sits in); attention and, from ``GDN_CHUNK`` rows, the recurrence are the layer's own prefill modules.
+    A pack whose HC weights cannot use the fused kernels prefills on the model's own layers (counted)."""
+    from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
+
     inputs = seg.tokens[None].astype(mx.int32)
     media = {}
     if seg.embeds is not None:
         media["inputs_embeds"] = seg.embeds[None]
     if seg.position_ids is not None:
         media["position_ids"] = seg.position_ids[:, None, :]
+    if not tf_hc_forward.fused_prefill_ready(language_model):
+        return _upstream_prefill(
+            language_model, seg, inputs, media, capture_ids, captured
+        )
+    hidden, features = span_forward(
+        language_model,
+        inputs,
+        seg.cache,
+        capture_ids=list(capture_ids) if captured is not None else (),
+        **media,
+    )
+    if captured is not None and capture_ids:
+        captured.extend(x[0] for x in features)
+    return cast(mx.array, hidden[0])
+
+
+def _upstream_prefill(
+    language_model: Any, seg: Any, inputs, media: dict, capture_ids, captured
+) -> mx.array:
+    """One prompt span on the row's caches: the HC state of every span position ``[T, hc * D]``.
+
+    The model's own call: a 1-token span takes the batch-invariant decode forward, longer spans the
+    prefill forward (the sparse QSA prefill kernels, chunked GDN), exactly as the speculative lane
+    and the batch generator prefilled it. ``skip_logits``: only the last prompt row's logits are read."""
     if media:
         return _prefill_media(
             language_model, inputs, seg.cache, media, capture_ids, captured
@@ -504,19 +530,46 @@ def fused_chain_forward(
         raise
 
 
-def span_forward(lm: Any, inputs: Any, cache: list, delta: int = 0) -> Any:
-    """One prompt span on the batch-invariant forward (the decode / verify arithmetic): the HC state of every span
-    position ``[1, T, hc * D]``. Positions continue after the cache's offset (plus the mRoPE ``delta`` of a media
-    prompt); there is no speculative cache transaction (the span is kept)."""
+def span_forward(
+    lm: Any,
+    inputs: Any,
+    cache: list,
+    *,
+    capture_ids=(),
+    inputs_embeds: Any = None,
+    position_ids: Any = None,
+    delta: int = 0,
+):
+    """One prompt span through the fused-HC layer loop in prefill mode (``tf_hc_forward._tf_model(prefill=True)``).
+
+    Returns ``(HC state [1, T, hc * D], [stream mean [1, T, D] of each captured layer])``. Positions continue after
+    the cache's offset (plus the mRoPE ``delta`` of a media prompt) unless ``position_ids`` are given; there is no
+    speculative cache transaction (the span is kept)."""
+    from yunshu_engine.arch.qwen4.kernels.tf_hc_forward import _tf_model
+
     ql = qwen4_first_module("language")
     assert ql is not None
     mx.async_eval([entry.state for entry in cache])  # queue lazy prefix-cache writes before the span appends
-    offset = int(cache[lm.model.fa_idx].offset)
-    positions = (offset + int(delta) + mx.arange(inputs.shape[1], dtype=mx.int64))[None]
-    out = ql._QWEN4_BATCH_INVARIANT_FORWARD(
-        lm, inputs, cache=cache, position_ids=positions, skip_logits=True
+    if position_ids is None:
+        offset = int(cache[lm.model.fa_idx].offset)
+        position_ids = (
+            offset + int(delta) + mx.arange(inputs.shape[1], dtype=mx.int64)
+        )[None]
+    sink: list = []
+    hidden = _tf_model(
+        ql._QWEN4_BATCH_INVARIANT_FORWARD,
+        lm.model,
+        inputs,
+        cache,
+        inputs_embeds,
+        position_ids,
+        capture_layer_ids=list(capture_ids),
+        hidden_sink=sink if capture_ids else None,
+        prefill=True,
     )
-    return out.hidden_states[-1]
+    if capture_ids and len(sink) != len(set(capture_ids)):
+        raise ValueError("Qwen4 DFlash capture layer is outside the target")
+    return hidden, sink
 
 
 def _check_chain_rows(tokens: list, caches: list) -> None:
