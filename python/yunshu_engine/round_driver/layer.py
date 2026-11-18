@@ -494,11 +494,16 @@ class LayerRegistry:
 REGISTRY = LayerRegistry()
 
 
+# The layers a round driver built without one tries, in this order, before the packed fallback. Named here so the
+# choice never depends on the position of a layer in ``LayerRegistry.layers`` (dense and generic models keep the
+# packed default, as the driver always did; ``REGISTRY.select`` would move them).
+DEFAULT_LAYERS: tuple[type[Any], ...] = (FlashNextLayer,)
+
+
 def default_layer(lm: Any) -> Any:
-    """The layer a round driver takes when none is passed: the registry's first layer (Flash-Next) when it serves
-    the model, else packed. Same choice as the driver always made; not ``REGISTRY.select`` (dense and generic models
-    would change layer)."""
-    first = REGISTRY.layers[
-        0
-    ]  # FlashNextLayer: its ``supports`` is ``flashnext.is_flash_next``
-    return (first if first.supports(lm) else PackedLayer)(lm)
+    """The layer a round driver takes when none is passed: the first of ``DEFAULT_LAYERS`` that supports the model,
+    else packed."""
+    for cls in DEFAULT_LAYERS:
+        if cls.supports(lm):
+            return cls(lm)
+    return PackedLayer(lm)
