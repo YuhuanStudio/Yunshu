@@ -51,10 +51,6 @@ STEMS = re.compile(
 # moves behind the registry. A new reference in a file raises its total and fails the test.
 ALLOW: dict[str, tuple[int, str]] = {
     "yunshu_engine/decision_engine.py": (1, "Qwen3.5 decision-engine example name"),
-    "yunshu_engine/model_card.py": (
-        6,
-        "model-card capability derivation for Qwen3.5 / Qwen4 (reads the registry types; derive from manifests next)",
-    ),
     "yunshu_engine/model_discovery.py": (1, "Z-Image discovery name"),
     "yunshu_engine/model_manager.py": (
         26,
