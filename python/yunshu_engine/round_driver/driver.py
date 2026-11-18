@@ -54,7 +54,6 @@ from yunshu_engine.round_driver import replay
 
 from .. import engagement, expert_stream, fn_ttft, gpu_window, hit_stages, keyed_sampling, settings
 from ..blocks.head import top_logprobs_device
-from ..blocks.span import grid_checkpoints
 from ..blocks.speculative import Proposal, accept, commit_rows
 from ..cache_prefill import reserve_prompt_kv
 from ..constrained_spec import forced_tokens
@@ -886,15 +885,11 @@ class RoundDriver:
                 self._seed_window(row)
             t_plan = time.perf_counter()
             floor = row.apc.manager.exact_cache_min_tokens
-            row.ckpts = grid_checkpoints(
-                [
-                    c
-                    for c in row.apc.checkpoint_lengths(ids, media)
-                    if row.hit < c < len(ids) and c >= floor
-                ],
-                self.atom,
-                self.layer.caps.split_invariant,
-            )
+            row.ckpts = [
+                c
+                for c in row.apc.checkpoint_lengths(ids, media)
+                if row.hit < c < len(ids) and c >= floor
+            ]
             hit_stages.add("plan", time.perf_counter() - t_plan)
         except Exception:
             logger.warning("APC lookup failed; prefilling from scratch", exc_info=True)
