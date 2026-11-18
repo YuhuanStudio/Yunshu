@@ -71,7 +71,6 @@ ALLOW: dict[str, tuple[int, str]] = {
     ),
     "yunshu_engine/tool_call_grammar.py": (1, "tool grammar format name (glm47)"),
     "yunshu_engine/tool_call_streamer.py": (1, "tool format name (llama3_pythonic)"),
-    "yunshu_engine/tool_family_grammar.py": (18, "per-family tool-call grammar table"),
     "yunshu_engine/tool_format.py": (
         31,
         "tool-format registry names (the format table and its span-rule table); no name-keyed branches left in the parser code",
