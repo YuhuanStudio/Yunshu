@@ -701,6 +701,124 @@ def test_a_resident_models_driver_never_takes_the_streamed_path(monkeypatch):
     assert inline(drv, _fake_row([KVCache(), KVCache()])) is True
 
 
+def _big_stack_model(tmp_path, layers, experts, d):
+    """A layered MoE fixture whose expert stacks are large enough for the allocator's peak to show them."""
+    import mlx_lm.models.switch_layers as sl
+
+    switches, flat = [], {}
+    for i in range(layers):
+        mx.random.seed(300 + i)
+        sw = sl.SwitchGLU(d, d, experts)
+        nn.quantize(sw, group_size=64, bits=4)
+        mx.eval(sw.parameters())
+        switches.append(sw)
+        for proj in ("gate_proj", "up_proj", "down_proj"):
+            for kind in ("weight", "scales", "biases"):
+                flat[f"model.layers.{i}.mlp.switch_mlp.{proj}.{kind}"] = getattr(getattr(sw, proj), kind)
+    mx.save_safetensors(str(tmp_path / "model.safetensors"), flat)
+    return switches
+
+
+def test_layer_major_holds_at_most_two_expert_stacks(tmp_path):
+    """The peak of a layer-major prefill step above what the model holds is bounded by a couple of one-layer expert stacks
+    (the layer's union stack and the copy its scatter makes) and does not grow with the number of layers: a stack is
+    evaluated, used by every span and dropped before the next layer reads its own."""
+    d, experts, spans, span = 1024, 64, 6, 256
+    grown, stack_bytes = {}, 0
+    for layers in (4, 12):
+        sub = tmp_path / f"l{layers}"
+        sub.mkdir()
+        switches = _big_stack_model(sub, layers, experts, d)
+
+        class Blk(nn.Module):
+            def __init__(self, sw):
+                super().__init__()
+                self.gate = nn.Linear(d, experts, bias=False)
+                self.switch_mlp = sw
+
+            def __call__(self, x):
+                scores = self.gate(x)
+                inds = mx.argpartition(-scores, 3, axis=-1)[..., :4]
+                return x + self.switch_mlp(x, inds).mean(-2)
+
+        class Net(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.layers = []
+                for sw in switches:
+                    b = nn.Module()
+                    b.mlp = Blk(sw)
+                    b.mlp.top_k = 4
+                    self.layers.append(b)
+
+            def __call__(self, x):
+                for b in self.layers:
+                    x = b.mlp(x)
+                return x
+
+        mx.random.seed(2)
+        net = Net()
+        mx.eval(net.parameters())
+        arenas = es.attach(net, sub, 0.5)
+        stack_bytes = sum(
+            int(np.prod((experts, *sl.shape))) * sl.dtype.size for sl in arenas[0].files.layers[0].values()
+        )
+        chunks = [mx.random.normal((1, span, d)) for _ in range(spans)]
+        mx.clear_cache()
+        base = mx.get_active_memory()
+        mx.reset_peak_memory()
+        mx.eval(es.layer_major([lambda x=x: net(x) for x in chunks]))
+        grown[layers] = mx.get_peak_memory() - base
+        mx.clear_cache()
+        es.release(arenas)
+    assert grown[12] <= 3 * stack_bytes, f"{grown[12] / stack_bytes:.1f} stacks live at the peak"
+    assert grown[12] <= grown[4] + stack_bytes, f"peak grows with the layer count: {grown[4]} -> {grown[12]} bytes"
+
+
+def _footprint_mib():
+    """The process's physical footprint (what macOS charges it, incl. freed-but-not-returned heap), in MiB."""
+    import os
+    import re
+    import subprocess
+
+    out = subprocess.run(["footprint", "-p", str(os.getpid())], capture_output=True, text=True, timeout=60).stdout
+    m = re.search(r"Footprint:\s+([\d.]+)\s*(KB|MB|GB)", out)
+    assert m, out[:200]
+    return float(m.group(1)) * {"KB": 1 / 1024, "MB": 1.0, "GB": 1024.0}[m.group(2)]
+
+
+def test_expert_reads_do_not_grow_the_process_footprint(tmp_path, capsys):
+    """Reading missing experts layer after layer (the streamed prefill) must reuse its host buffers: after many reads the
+    process footprint stays within a bounded multiple of one read, not growing with the number of reads."""
+    mx.random.seed(3)
+    experts = 64
+    sw = SwitchGLU(2048, 2048, experts)
+    nn.quantize(sw, group_size=64, bits=4)
+    mx.eval(sw.parameters())
+    flat = {
+        f"model.layers.0.mlp.switch_mlp.{p}.{k}": getattr(getattr(sw, p), k)
+        for p in ("gate_proj", "up_proj", "down_proj")
+        for k in ("weight", "scales", "biases")
+    }
+    mx.save_safetensors(str(tmp_path / "model.safetensors"), flat)
+    files = es.ExpertFiles(tmp_path)
+    one_read = sum(files.layers[0][k].nbytes for k in files.layers[0]) * 48 / 2**20  # MiB for 48 experts
+    picks = list(range(48))
+    files.read(0, picks)
+    base = _footprint_mib()
+    grown = []
+    for i in range(30):
+        data = files.read(0, picks)
+        arrays = {k: mx.array(v) for k, v in data.items()}
+        mx.eval(list(arrays.values()))
+        del data, arrays
+        if i % 10 == 9:
+            grown.append(_footprint_mib() - base)
+    with capsys.disabled():
+        print(f"\nREADFP one_read={one_read:.0f} MiB footprint growth after 10/20/30 reads: {[round(g) for g in grown]} MiB")
+    assert grown[-1] <= 2.5 * one_read, f"footprint grew {grown[-1]:.0f} MiB after 30 reads of {one_read:.0f} MiB"
+    files.close()
+
 def test_profile_sizes_the_layers_and_seeds_the_arenas(tmp_path):
     """A routing profile beside the checkpoint gives layers with concentrated traffic fewer slots (same total) and
     starts every arena with its most used experts resident."""

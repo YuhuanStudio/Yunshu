@@ -22,20 +22,24 @@ CARD = {"yunshu": {"reasoning": {"supported": False}}}
 class Fake:
     def __init__(self, tmp, **bugs):
         self.served = 0
+        self.idled = False
         self.bugs, self.active, self.peak, self.log = bugs, 20 * GIB, 20 * GIB, tmp / "server.log"
         self.log.write_text("")
 
     def ledger(self):
         other = 0 if not self.bugs.get("unowned") else 3 * GIB
         retained = 0 if not self.bugs.get("leak") else 0
-        active = self.active + (3 * GIB if self.bugs.get("leak") and self.served else 0) + other
+        active = self.active + (3 * GIB if self.bugs.get("leak") and self.served > 1 else 0) + other
+        active += int(0.2 * GIB) if self.bugs.get("lazy_alloc") and self.served else 0  # built by the first request, kept
+        active += 2 * GIB if self.bugs.get("transient_baseline") and not self.idled else 0  # transient bytes: released by an idle wait
+        active += int(self.bugs.get("held_gib", 0) * GIB) if self.idled and self.served > 1 else 0  # a real retention, only after the ladder's requests (the baseline warm-up is the first)
         return {
             "total_gb": 128,
             "mlx": {"active_bytes": active, "peak_bytes": self.peak, "cache_bytes": 0},
             "process": {"footprint_bytes": active},
             "owners": [
                 {"kind": "apc_ram", "bytes": retained},
-                {"kind": "other", "bytes": other},
+                {"kind": "other", "bytes": active - self.active},  # the unattributed remainder, as the real ledger computes it
             ],
         }
 
@@ -137,6 +141,57 @@ def test_small_absolute_undercount_passes(tmp_path):
 
 def test_retained_memory_after_idle_fails(tmp_path):
     expect_fail(tmp_path, {"leak": 1}, "above the post-load baseline")
+
+
+def _go_with_idle(tmp_path, monkeypatch, bugs):
+    f = Fake(tmp_path, **bugs)
+    monkeypatch.setattr(ml.time, "sleep", lambda _s: setattr(f, "idled", True))  # the engine's idle trim ran
+    client = httpx.Client(transport=httpx.MockTransport(f.handle), base_url="http://t")
+    ctx = Ctx(client=client, model={"id": "m"}, vars={"model": "m", "server_log": str(f.log), "nonce": "n"})
+    return executors.executor("memory_ladder")(cell(), ctx)
+
+
+def test_a_baseline_with_releasable_bytes_reads_zero_excess_after_settling(tmp_path, monkeypatch):
+    """11-18 27B health gate: the cells before memory_long left transient bytes that the idle trim releases. The baseline is
+    taken after the same settle as the idle snapshot, so both ends are measured alike and the excess is about 0."""
+    out = _go_with_idle(tmp_path, monkeypatch, {"transient_baseline": 1})
+    assert out.status == "PASS"
+    metric = next(m for m in out.metrics if m["name"] == "mem_idle_excess_gib")
+    assert abs(metric["value"]) < 0.05
+
+
+def test_a_one_time_lazy_allocation_of_the_first_request_is_in_the_baseline(tmp_path, monkeypatch):
+    out = _go_with_idle(tmp_path, monkeypatch, {"lazy_alloc": 1})
+    assert out.status == "PASS"
+    metric = next(m for m in out.metrics if m["name"] == "mem_idle_excess_gib")
+    assert abs(metric["value"]) < 0.05  # the warm-up request builds it before the baseline, as in the idle snapshot
+
+
+def test_a_retained_half_gib_fails_the_idle_state_gate_but_a_baseline_transient_does_not(tmp_path, monkeypatch):
+    from yunshu_verify import ab
+
+    def idle_state(bugs):
+        out = _go_with_idle(tmp_path, monkeypatch, bugs)
+        return {m["name"]: m["value"] for m in out.metrics if m["name"].startswith("mem_idle_")}
+
+    clean = idle_state({})
+    transient = idle_state({"transient_baseline": 1, "lazy_alloc": 1})  # a transient at the baseline, a lazy buffer of the first request
+    held = idle_state({"held_gib": 0.5})
+    assert held["mem_idle_other_gib"] - clean["mem_idle_other_gib"] > 0.45  # nothing masks it: the end state is compared directly
+    assert ab.memory_compare(clean, held)["regressions"], "a retained 0.5 GiB must fail the A/B comparison"
+    gated = {k: v for k, v in transient.items() if k != "mem_idle_excess_gib"}
+    assert not ab.memory_compare({k: clean[k] for k in gated}, gated)["regressions"]  # excess is evidence only, the end state equal-ish
+    assert "mem_idle_excess_gib" not in ab.MEM_GATED
+
+
+def test_the_default_settle_is_longer_than_the_engines_idle_trim_in_every_idle_measuring_executor():
+    from yunshu_engine.idle_memory import IDLE_TRIM_S
+    from yunshu_verify.executors import long_ladder, soak
+
+    for knobs in (ml.KNOBS, long_ladder.KNOBS, soak.KNOBS):
+        assert knobs["idle_s"] is None  # derived, not hard-coded
+        assert ml.idle_wait(knobs) >= IDLE_TRIM_S + 5.0
+    assert ml.idle_wait({"idle_s": 0}) == 0.0  # an explicit knob still wins (the unit cells use 0)
 
 
 def test_rungs_above_the_window_are_skipped_not_run():
