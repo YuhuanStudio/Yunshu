@@ -46,13 +46,15 @@
       "what": "Prompt/context copy drafting verified by the batch-invariant verify",
       "cells": {
         "batch": {
-          "s": "partial",
-          "why": "Dense and MoE Qwen3.5 DFlash rows verify copy chains from a per-row CopyDrafter inside the fair 32-node budget (dflash.py join); Flash-Next DFlash rows build no copier (flashnext_dflash.py join overrides it); MTP driver rows draft through the head only",
-          "owner": "decode16",
-          "impact": "low",
+          "s": "engaged",
+          "why": "DFlash driver rows verify copy chains from a per-row CopyDrafter: Qwen3.5 dense / MoE inside the fair 32-node budget (dflash.py join), Flash-Next DFlash rows as chains of at most CHAIN_DEPTH (7) positions, the width its chain verify is certified bit-equal to plain decode for (flashnext_dflash.py join + _step_rows; greedy, unguided rows; tests/unit/test_round_driver_flashnext_dflash.py::test_flash_dflash_rows_verify_copy_chains_and_keep_the_plain_stream, FN identity A/B spec on == off 10/10; a 15-wide copy chain differed by 1e-4 logprob at turn 2 and was cut). MTP head rows draft through the head only (exclusion copy-off-mtp-rows)",
           "ev": [
             [
               "python/yunshu_engine/arch/qwen35/dflash.py",
+              "CopyDrafter("
+            ],
+            [
+              "python/yunshu_engine/arch/qwen4/flashnext_dflash.py",
               "CopyDrafter("
             ]
           ]
@@ -462,10 +464,14 @@
           "why": "the driver restores and stores exact hybrid checkpoints for every request it serves (every request of every model)"
         },
         "generic": {
-          "s": "partial",
-          "why": "families with a sliding-window cache get no APC except gemma4 (vlm_engine.py _build_batch_runner: model_apc_plan.restorable and (model_type == gemma4 or no sliding window)); apcomni is working on checkpoint stores",
-          "owner": "apcomni",
-          "impact": "high"
+          "s": "engaged",
+          "why": "the generic layer admits a prefix cache whenever upstream's cache plan says every cache component restores exactly (apc_manager.prefix_cache_admitted: RotatingKVCache window / offset / ring, pooled and composite caches snapshot their native state), sliding-window families included. Real check: gemma-4-e4b-it-bf16 (sliding window) apc_hit_equals_cold PASS, cached_tokens 4947 on a repeat and 4096 on a partial (modv2-gaps-o9b A/B, apc stage). The old text (APC only for gemma4) described a gate that no longer exists; a family whose plan is not restorable runs without APC (the plan decides at load)",
+          "ev": [
+            [
+              "python/yunshu_engine/apc_manager.py",
+              "def prefix_cache_admitted"
+            ]
+          ]
         }
       }
     },
@@ -1363,6 +1369,19 @@
       "why": "ToolCallGuide has mask / feed / checkpoint / restore, so plan_tree could mask a drafted window; it is not wired because in-call tokens are mostly forced literals (emitted as one window by jump-forward, driver._forced_window) and the argument values are short, so the expected gain is small and unmeasured. Wiring it is a lead decision with a tokens-per-call measurement."
     },
     {
+      "id": "copy-off-mtp-rows",
+      "a": "MTP head rows (the draft path when no DFlash2 drafter is present)",
+      "b": "copy chains",
+      "kind": "unimplemented",
+      "ev": [
+        [
+          "python/yunshu_engine/arch/qwen35/dflash.py",
+          "CopyDrafter("
+        ]
+      ],
+      "why": "Copy rounds live in the DFlash batch (the default drafter whenever a DFlash2 checkpoint is on disk). An MTP row drafts a head chain whose cache absorbs each committed token; a copy chain would bypass the head and need its own bookkeeping. Low impact (the non-default path; copy only helps copy-heavy text) and unmeasured: not wired."
+    },
+    {
       "id": "guide-off-copy-tree",
       "a": "any guide with logprobs or penalties (response-format guides draft a masked tree on the round driver; the speculative lane keeps their chain)",
       "b": "DFlash copy islands and fast tree",
@@ -1680,9 +1699,9 @@
     "YUNSHU_ESTREAM_CONTEXT_TOKENS": "expert_stream",
     "YUNSHU_ESTREAM_LAYER_MAJOR": "expert_stream"
   },
-  "gap_budget": 5,
-  "gap_budget_reason": "11 -> 12: draft_family_coverage@generic went na -> partial when the DeepSeek-V4-Flash DSpark head landed on the generic layer behind experimental YUNSHU_GENERIC_HEAD (off until its identity table is measured). Reviewer-approved (lead). 12 -> 10 (MODV2 A6): ragged_kv@generic reasoned na, prefill_stride_rule@generic engaged (apc_prefill_stride takes the grid for the generic layer, test_generic_stride_rule). 10 -> 11 (MODV2-SPLIT, lead decision 2026-11-17): split_invariant_prefill@generic is an honest gap, expiry: closes when the shared prefill-schedule rule lands on FN / generic (the Flash-Next gap is the flashnext architecture column, not counted here). 11 -> 10 (O23-1): prefill_kernels@generic is a reasoned exclusion (the generic contract is stock arithmetic; the kernels are the split-invariant arithmetic, SPLIT line). 10 -> 9 (O23-4): logprobs@batch engaged (drafting on logprobs rows is asserted by driver counters in the DFlash and MTP tests). 9 -> 8 (O23-3): penalties_in_spec@batch engaged (all API-reachable processor combinations are windowable; test_penalty_rows_draft.py). 8 -> 7 (O23-2): copy_rounds@generic engaged (concurrent generic rows draft side by side; the old text said lone-row). 7 -> 6 (O23-5): spec_under_concurrency@generic engaged by the tiny-model concurrent-row tests (the real-checkpoint comparison is recorded as not yet run). 6 -> 5 (O23-8): guided_spec@batch engaged for response-format guides (driver drafts under masks, serial-equal), in-call tool rows are the documented exclusion tool-call-in-call-plain.",
-  "gap_budget_all": 132,
+  "gap_budget": 3,
+  "gap_budget_reason": "11 -> 12: draft_family_coverage@generic went na -> partial when the DeepSeek-V4-Flash DSpark head landed on the generic layer behind experimental YUNSHU_GENERIC_HEAD (off until its identity table is measured). Reviewer-approved (lead). 12 -> 10 (MODV2 A6): ragged_kv@generic reasoned na, prefill_stride_rule@generic engaged (apc_prefill_stride takes the grid for the generic layer, test_generic_stride_rule). 10 -> 11 (MODV2-SPLIT, lead decision 2026-11-17): split_invariant_prefill@generic is an honest gap, expiry: closes when the shared prefill-schedule rule lands on FN / generic (the Flash-Next gap is the flashnext architecture column, not counted here). 11 -> 10 (O23-1): prefill_kernels@generic is a reasoned exclusion (the generic contract is stock arithmetic; the kernels are the split-invariant arithmetic, SPLIT line). 10 -> 9 (O23-4): logprobs@batch engaged (drafting on logprobs rows is asserted by driver counters in the DFlash and MTP tests). 9 -> 8 (O23-3): penalties_in_spec@batch engaged (all API-reachable processor combinations are windowable; test_penalty_rows_draft.py). 8 -> 7 (O23-2): copy_rounds@generic engaged (concurrent generic rows draft side by side; the old text said lone-row). 7 -> 6 (O23-5): spec_under_concurrency@generic engaged by the tiny-model concurrent-row tests (the real-checkpoint comparison is recorded as not yet run). 6 -> 5 (O23-8): guided_spec@batch engaged for response-format guides (driver drafts under masks, serial-equal), in-call tool rows are the documented exclusion tool-call-in-call-plain. 5 -> 3 (O23-9, O23-7): apc_prefix_cache@generic engaged (gemma-4 sliding-window apc cell PASS; the old gate text was stale); copy_rounds@batch engaged (Flash-Next DFlash rows verify copy chains, identity 10/10; MTP rows an exclusion). Left: draft_vocab@batch (O23-6), draft_family_coverage@generic (blocked on memory), split_invariant_prefill@generic (blocked on SPLIT).",
+  "gap_budget_all": 130,
   "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR)",
   "settings_categories": [
     "speculative",
