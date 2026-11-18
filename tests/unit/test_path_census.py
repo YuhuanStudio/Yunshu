@@ -478,13 +478,7 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "7 speculative",
         "b",
         "PU-10",
-        "Flash-Next chain verify, parallel to the native chain forward",
-    ),
-    "yunshu_engine/arch/qwen4/flashnext.py::chain_forward_capture": (
-        "7 speculative",
-        "b",
-        "PU-10",
-        "Flash-Next chain verify with capture, parallel to native_chain_forward",
+        "Flash-Next chain verify: the one dispatch point (fused / per-row / native-packed bit plans), parallel to verify.forward",
     ),
     "yunshu_engine/arch/qwen4/flashnext.py::_row_verify": (
         "7 speculative",
@@ -533,7 +527,7 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 77
+BUDGET = 76
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 18,
     "2 gdn": 11,
@@ -541,7 +535,7 @@ BUDGET_BY_MECHANISM: dict[str, int] = {
     "4 linear": 8,
     "5 kv": 6,
     "6 prefill": 14,
-    "7 speculative": 12,
+    "7 speculative": 11,
     "9 hooks": 2,
     "10 thresholds": 2,
 }

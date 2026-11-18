@@ -1,4 +1,4 @@
-"""Characterization: the argument checks and the abort-on-failure rule of Flash-Next's two chain verify entries."""
+"""Characterization: the argument checks and the abort-on-failure rule of Flash-Next's chain verify dispatch (plain and capture modes)."""
 
 from __future__ import annotations
 
@@ -24,8 +24,8 @@ def _entries():
         "chain_forward": lambda lm, toks, caches: flashnext.chain_forward(
             lm, toks, caches
         ),
-        "chain_forward_capture": lambda lm, toks, caches: (
-            flashnext.chain_forward_capture(lm, toks, caches, (1,))
+        "chain_forward_capture": lambda lm, toks, caches: flashnext.chain_forward(
+            lm, toks, caches, None, (1,)
         ),
     }
 
@@ -72,7 +72,7 @@ def test_capture_aborts_every_opened_transaction_when_a_later_row_fails() -> Non
     lm = SimpleNamespace(model=object(), speculative_verify_dflash_hidden=verify)
     tok = mx.zeros((1, 1), dtype=mx.int32)
     with pytest.raises(RuntimeError, match="boom"):
-        flashnext.chain_forward_capture(
-            lm, [tok] * 3, [object(), object(), object()], (1,)
+        flashnext.chain_forward(
+            lm, [tok] * 3, [object(), object(), object()], None, (1,)
         )
     assert aborted == [1, 2]

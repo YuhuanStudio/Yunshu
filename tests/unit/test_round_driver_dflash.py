@@ -800,10 +800,10 @@ def test_forced_flash_window_hidden_and_next_state_equal_t1_bits(width):
     mx.eval([c.state for c in cache])
     serial, window = copy.deepcopy(cache), copy.deepcopy(cache)
     tokens = list(range(7, 7 + width))
-    got, transaction = flashnext.chain_forward(lm, [mx.array([tokens])], [window])[0]
+    got, _, transaction = flashnext.chain_forward(lm, [mx.array([tokens])], [window])[0]
     refs = []
     for token in tokens:
-        ref, tx = flashnext.chain_forward(lm, [mx.array([[token]])], [serial])[0]
+        ref, _, tx = flashnext.chain_forward(lm, [mx.array([[token]])], [serial])[0]
         refs.append(ref)
         tx.commit(1)
     expected = mx.concatenate(refs, axis=1)
@@ -817,7 +817,7 @@ def test_forced_flash_window_hidden_and_next_state_equal_t1_bits(width):
         for c in [serial, window]
     ]
     assert mx.array_equal(nxt[0][0], nxt[1][0]).item()
-    for _, tx in nxt:
+    for _, _, tx in nxt:
         tx.commit(1)
 
 

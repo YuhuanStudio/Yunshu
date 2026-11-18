@@ -493,7 +493,7 @@ def fused_chain_forward(
             for (s, e), transaction in zip(spans, transactions, strict=True)
         ]
         if not capture_ids:
-            return out
+            return [(hid, [], transaction) for hid, transaction in out]
         return [
             (hid, [f[:, s:e] for f in features], transaction)
             for (hid, transaction), (s, e) in zip(out, spans, strict=True)
@@ -545,49 +545,45 @@ def _row_verify(lm: Any, t, cache, medium, capture_ids=()):
         raise
 
 
-def chain_forward_capture(
-    lm: Any, tokens: list, caches: list, capture_ids, media: list | None = None
+def chain_forward(
+    lm: Any,
+    tokens: list,
+    caches: list,
+    media: list | None = None,
+    capture_ids=(),
 ):
-    """Windows of any width (a DFlash chain: the pending token and its drafts) of independent rows,
-    capturing the DFlash layer features. Returns ``[(HC state [1, w, hc * D], [feature [1, w, D] per
-    layer], transaction)]``. The fused loop packs the rows (at most ``PACK_ROWS`` positions in all);
-    otherwise every row runs the upstream capture verifier on its own cache, which is the same
-    arithmetic as ``_tf_model``'s fallback loop."""
-    _check_chain_rows(tokens, caches)
-    if _fused_ready(lm, _compute_dtype(lm)):
-        if sum(int(t.shape[1]) for t in tokens) > PACK_ROWS:
-            raise ValueError("fused pack is limited to PACK_ROWS positions")
-        return fused_chain_forward(lm, tokens, caches, capture_ids, media)
-    _note_unfused(lm, _compute_dtype(lm))
-    out = []
-    try:
-        for b, (t, c) in enumerate(zip(tokens, caches, strict=True)):
-            if media and media[b] != (0, False):
-                hidden, features, transaction = _row_verify(
-                    lm, t, c, media[b], capture_ids
-                )
-            else:
-                features, hidden, transaction = lm.speculative_verify_dflash_hidden(
-                    t, c, list(capture_ids)
-                )
-            out.append((hidden, features, transaction))
-    except BaseException:
-        _abort_all([got[2] for got in out])
-        raise
-    return out
-
-
-def chain_forward(lm: Any, tokens: list, caches: list, media: list | None = None):
-    """Windows ``tokens`` (each ``[1, w]``, ``1 <= w <= PACK_ROWS``) of independent rows through the target.
-
-    Returns ``[(HC state [1, w, hc * D], transaction)]`` in row order; the caller commits each
-    transaction with the kept length or aborts it. The fused-kernel loop when the pack's HC weights
-    and the device allow it (the arithmetic of ``speculative_verify_hidden``), else the upstream
-    layer loop with shared dense projections (``verify.native_chain_forward``); a row's bits are the
-    same whichever rows share the call."""
+    """The one dispatch point of a Flash-Next verify window: windows ``tokens`` (each ``[1, w]``) of independent
+    rows through the target. Returns ``[(HC state [1, w, hc * D], [feature [1, w, D] per capture layer], transaction)]``
+    in row order (features are ``[]`` without ``capture_ids``); the caller commits each transaction with the
+    kept length or aborts it. Three bit plans, chosen here and nowhere else: the fused-kernel loop when the pack's
+    HC weights and the device allow it (the arithmetic of ``speculative_verify_hidden``; a DFlash chain's capture
+    included); else, with capture or media rows, each row on its own cache through the upstream verifier
+    (``_row_verify`` / ``speculative_verify_dflash_hidden``); else the upstream layer loop with shared dense
+    projections (``verify.native_chain_forward``). A row's bits are the same whichever rows share the call."""
     from yunshu_engine.round_driver.verify import native_chain_forward
 
     _check_chain_rows(tokens, caches)
+    if capture_ids:
+        if _fused_ready(lm, _compute_dtype(lm)):
+            if sum(int(t.shape[1]) for t in tokens) > PACK_ROWS:
+                raise ValueError("fused pack is limited to PACK_ROWS positions")
+            return fused_chain_forward(lm, tokens, caches, capture_ids, media)
+        _note_unfused(lm, _compute_dtype(lm))
+        out = []
+        try:
+            for b, (t, c) in enumerate(zip(tokens, caches, strict=True)):
+                if media and media[b] != (0, False):
+                    row = _row_verify(lm, t, c, media[b], capture_ids)
+                else:
+                    features, hidden, transaction = lm.speculative_verify_dflash_hidden(
+                        t, c, list(capture_ids)
+                    )
+                    row = (hidden, features, transaction)
+                out.append(row)
+        except BaseException:
+            _abort_all([got[2] for got in out])
+            raise
+        return out
     if any(
         t.ndim != 2 or t.shape[0] != 1 or not 1 <= t.shape[1] <= PACK_ROWS
         for t in tokens
@@ -602,14 +598,18 @@ def chain_forward(lm: Any, tokens: list, caches: list, media: list | None = None
         rows = []
         try:
             for b, (t, c) in enumerate(zip(tokens, caches, strict=True)):
-                hidden, _, transaction = _row_verify(lm, t, c, media[b])
-                rows.append((hidden, transaction))
+                rows.append(_row_verify(lm, t, c, media[b]))
         except BaseException:
-            _abort_all([transaction for _, transaction in rows])
+            _abort_all([transaction for _, _, transaction in rows])
             raise
         return rows
     native = qwen4_first_module("language").Qwen4ExpBatchInvariantForward
-    return native_chain_forward(lm, tokens, caches, native=native)
+    return [
+        (hidden, [], transaction)
+        for hidden, transaction in native_chain_forward(
+            lm, tokens, caches, native=native
+        )
+    ]
 
 
 class FlashNextBatch(DecodeSet):
@@ -666,9 +666,9 @@ class FlashNextBatch(DecodeSet):
         except BaseException:
             for got in results:
                 if got is not None:
-                    got[1].abort()
+                    got[2].abort()
             raise
-        self._last = [got[1] for got in results]
+        self._last = [got[2] for got in results]
         parts = [got[0][0] for got in results]
         return parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=0)
 
