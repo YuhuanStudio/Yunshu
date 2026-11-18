@@ -504,6 +504,19 @@ def fused_chain_forward(
         raise
 
 
+def _check_chain_rows(tokens: list, caches: list) -> None:
+    """The rows of one chain verify: one window per cache, no cache shared between rows."""
+    if not tokens or len(tokens) != len(caches):
+        raise ValueError("chain forward needs matching nonempty tokens and caches")
+    if len({id(c) for c in caches}) != len(caches):
+        raise ValueError("chain forward needs independent caches")
+
+
+def _abort_all(transactions: list) -> None:
+    for transaction in transactions:
+        transaction.abort()
+
+
 def _row_verify(lm: Any, t, cache, medium, capture_ids=()):
     """One row's window with explicit positions (the model's ``_speculative_verify`` with the row's own
     mRoPE offset instead of the process-global one). Returns (hidden, features or [], transaction)."""
@@ -540,10 +553,7 @@ def chain_forward_capture(
     layer], transaction)]``. The fused loop packs the rows (at most ``PACK_ROWS`` positions in all);
     otherwise every row runs the upstream capture verifier on its own cache, which is the same
     arithmetic as ``_tf_model``'s fallback loop."""
-    if not tokens or len(tokens) != len(caches):
-        raise ValueError("chain forward needs matching nonempty tokens and caches")
-    if len({id(c) for c in caches}) != len(caches):
-        raise ValueError("chain forward needs independent caches")
+    _check_chain_rows(tokens, caches)
     if _fused_ready(lm, _compute_dtype(lm)):
         if sum(int(t.shape[1]) for t in tokens) > PACK_ROWS:
             raise ValueError("fused pack is limited to PACK_ROWS positions")
@@ -562,8 +572,7 @@ def chain_forward_capture(
                 )
             out.append((hidden, features, transaction))
     except BaseException:
-        for got in out:
-            got[2].abort()
+        _abort_all([got[2] for got in out])
         raise
     return out
 
@@ -578,10 +587,7 @@ def chain_forward(lm: Any, tokens: list, caches: list, media: list | None = None
     same whichever rows share the call."""
     from yunshu_engine.round_driver.verify import native_chain_forward
 
-    if not tokens or len(tokens) != len(caches):
-        raise ValueError("chain forward needs matching nonempty tokens and caches")
-    if len({id(c) for c in caches}) != len(caches):
-        raise ValueError("chain forward needs independent caches")
+    _check_chain_rows(tokens, caches)
     if any(
         t.ndim != 2 or t.shape[0] != 1 or not 1 <= t.shape[1] <= PACK_ROWS
         for t in tokens
@@ -599,8 +605,7 @@ def chain_forward(lm: Any, tokens: list, caches: list, media: list | None = None
                 hidden, _, transaction = _row_verify(lm, t, c, media[b])
                 rows.append((hidden, transaction))
         except BaseException:
-            for _, transaction in rows:
-                transaction.abort()
+            _abort_all([transaction for _, transaction in rows])
             raise
         return rows
     native = qwen4_first_module("language").Qwen4ExpBatchInvariantForward
