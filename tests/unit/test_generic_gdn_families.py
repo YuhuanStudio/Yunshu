@@ -48,3 +48,12 @@ def test_generic_ngram_rows_draft_side_by_side_evidence():
     assert "def test_concurrent_rows_draft_side_by_side_and_equal_solo_and_spec_off" in src
     assert "a concurrent row never drafted" in src
     assert "lone_only = False" in (root.parents[1] / "python/yunshu_engine/round_driver/ngram.py").read_text()
+
+
+def test_generic_head_concurrency_evidence_tests_exist():
+    """O23-5: spec_under_concurrency@generic is engaged on these tests (concurrent rows draft and equal the plain loop)."""
+    root = Path(__file__).resolve().parent
+    mtp = (root / "test_round_driver_mtp_head.py").read_text()
+    blk = (root / "test_round_driver_block_drafter.py").read_text()
+    assert "def test_concurrent_rows_keep_their_own_head_state" in mtp and "spec_accepted > 0" in mtp
+    assert "def test_concurrent_rows_draft_side_by_side_and_equal_solo" in blk

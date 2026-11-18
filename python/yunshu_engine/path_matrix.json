@@ -246,10 +246,8 @@
           ]
         },
         "generic": {
-          "s": "partial",
-          "why": "DSpark and MTP-head rows (lone_only False) draft on every row of a round, each on its own cache; real-model solo == concurrent check pending",
-          "owner": "gspec",
-          "impact": "medium",
+          "s": "engaged",
+          "why": "DSpark, DFlash2 and MTP-head rows (lone_only False) draft on every row of a round, each on its own cache. Engagement: concurrent rows keep their own head state and every row's spec_accepted > 0, tokens equal to the plain loop (tests/unit/test_round_driver_mtp_head.py::test_concurrent_rows_keep_their_own_head_state, test_round_driver_block_drafter.py::test_concurrent_rows_draft_side_by_side_and_equal_solo). Not yet run: a real-checkpoint solo == concurrent comparison (GLM-5.3 / DeepSeek-V4-Flash behind experimental YUNSHU_GENERIC_HEAD, option A: the window is not bitwise equal to T=1, so the harness has no such cell yet)",
           "ev": [
             [
               "python/yunshu_engine/round_driver/dspark.py",
@@ -1671,9 +1669,9 @@
     "YUNSHU_ESTREAM_CONTEXT_TOKENS": "expert_stream",
     "YUNSHU_ESTREAM_LAYER_MAJOR": "expert_stream"
   },
-  "gap_budget": 7,
-  "gap_budget_reason": "11 -> 12: draft_family_coverage@generic went na -> partial when the DeepSeek-V4-Flash DSpark head landed on the generic layer behind experimental YUNSHU_GENERIC_HEAD (off until its identity table is measured). Reviewer-approved (lead). 12 -> 10 (MODV2 A6): ragged_kv@generic reasoned na, prefill_stride_rule@generic engaged (apc_prefill_stride takes the grid for the generic layer, test_generic_stride_rule). 10 -> 11 (MODV2-SPLIT, lead decision 2026-11-17): split_invariant_prefill@generic is an honest gap, expiry: closes when the shared prefill-schedule rule lands on FN / generic (the Flash-Next gap is the flashnext architecture column, not counted here). 11 -> 10 (O23-1): prefill_kernels@generic is a reasoned exclusion (the generic contract is stock arithmetic; the kernels are the split-invariant arithmetic, SPLIT line). 10 -> 9 (O23-4): logprobs@batch engaged (drafting on logprobs rows is asserted by driver counters in the DFlash and MTP tests). 9 -> 8 (O23-3): penalties_in_spec@batch engaged (all API-reachable processor combinations are windowable; test_penalty_rows_draft.py). 8 -> 7 (O23-2): copy_rounds@generic engaged (concurrent generic rows draft side by side; the old text said lone-row).",
-  "gap_budget_all": 134,
+  "gap_budget": 6,
+  "gap_budget_reason": "11 -> 12: draft_family_coverage@generic went na -> partial when the DeepSeek-V4-Flash DSpark head landed on the generic layer behind experimental YUNSHU_GENERIC_HEAD (off until its identity table is measured). Reviewer-approved (lead). 12 -> 10 (MODV2 A6): ragged_kv@generic reasoned na, prefill_stride_rule@generic engaged (apc_prefill_stride takes the grid for the generic layer, test_generic_stride_rule). 10 -> 11 (MODV2-SPLIT, lead decision 2026-11-17): split_invariant_prefill@generic is an honest gap, expiry: closes when the shared prefill-schedule rule lands on FN / generic (the Flash-Next gap is the flashnext architecture column, not counted here). 11 -> 10 (O23-1): prefill_kernels@generic is a reasoned exclusion (the generic contract is stock arithmetic; the kernels are the split-invariant arithmetic, SPLIT line). 10 -> 9 (O23-4): logprobs@batch engaged (drafting on logprobs rows is asserted by driver counters in the DFlash and MTP tests). 9 -> 8 (O23-3): penalties_in_spec@batch engaged (all API-reachable processor combinations are windowable; test_penalty_rows_draft.py). 8 -> 7 (O23-2): copy_rounds@generic engaged (concurrent generic rows draft side by side; the old text said lone-row). 7 -> 6 (O23-5): spec_under_concurrency@generic engaged by the tiny-model concurrent-row tests (the real-checkpoint comparison is recorded as not yet run).",
+  "gap_budget_all": 133,
   "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR)",
   "settings_categories": [
     "speculative",
