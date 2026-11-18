@@ -446,16 +446,8 @@
           ]
         },
         "generic": {
-          "s": "missing",
-          "why": "Qwen3.5 GDN kernels; other families prefill with stock ops",
-          "owner": "flashnext80",
-          "impact": "medium",
-          "absent": [
-            [
-              "python/yunshu_engine/vlm_engine.py",
-              "gdn_prefill.install() and spec"
-            ]
-          ]
+          "s": "na",
+          "why": "by contract: the generic layer's arithmetic is the model's own stock forward (vlm_engine _build_batch_runner: no packed kernels, no lane projections). The prefill kernels (NAX matmul / BQ32 attention / chunked GDN) define a different, split-invariant arithmetic for Qwen3.5 and Flash-Next, so adopting them for the GDN families that run on the generic layer (qwen3_next, kimi_linear, kimi_k3, glm5_next, raon1_mini) would change their outputs; that decision belongs with the shared prefill-schedule rule (MODV2-SPLIT, split_invariant_prefill@generic). tests/unit/test_generic_gdn_families.py pins the family list"
         }
       }
     },
@@ -1679,9 +1671,9 @@
     "YUNSHU_ESTREAM_CONTEXT_TOKENS": "expert_stream",
     "YUNSHU_ESTREAM_LAYER_MAJOR": "expert_stream"
   },
-  "gap_budget": 11,
-  "gap_budget_reason": "11 -> 12: draft_family_coverage@generic went na -> partial when the DeepSeek-V4-Flash DSpark head landed on the generic layer behind experimental YUNSHU_GENERIC_HEAD (off until its identity table is measured). Reviewer-approved (lead). 12 -> 10 (MODV2 A6): ragged_kv@generic reasoned na, prefill_stride_rule@generic engaged (apc_prefill_stride takes the grid for the generic layer, test_generic_stride_rule). 10 -> 11 (MODV2-SPLIT, lead decision 2026-11-17): split_invariant_prefill@generic is an honest gap, expiry: closes when the shared prefill-schedule rule lands on FN / generic (the Flash-Next gap is the flashnext architecture column, not counted here).",
-  "gap_budget_all": 138,
+  "gap_budget": 10,
+  "gap_budget_reason": "11 -> 12: draft_family_coverage@generic went na -> partial when the DeepSeek-V4-Flash DSpark head landed on the generic layer behind experimental YUNSHU_GENERIC_HEAD (off until its identity table is measured). Reviewer-approved (lead). 12 -> 10 (MODV2 A6): ragged_kv@generic reasoned na, prefill_stride_rule@generic engaged (apc_prefill_stride takes the grid for the generic layer, test_generic_stride_rule). 10 -> 11 (MODV2-SPLIT, lead decision 2026-11-17): split_invariant_prefill@generic is an honest gap, expiry: closes when the shared prefill-schedule rule lands on FN / generic (the Flash-Next gap is the flashnext architecture column, not counted here). 11 -> 10 (O23-1): prefill_kernels@generic is a reasoned exclusion (the generic contract is stock arithmetic; the kernels are the split-invariant arithmetic, SPLIT line).",
+  "gap_budget_all": 137,
   "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR)",
   "settings_categories": [
     "speculative",

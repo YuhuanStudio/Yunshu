@@ -1,0 +1,29 @@
+"""O23-1: prefill_kernels@generic is excluded because the generic layer runs the model's own stock arithmetic, and the GDN families that land there are a known list.
+
+A new gated-delta family appearing in mlx-vlm is a decision (adopt the split-invariant prefill kernels for it, or keep stock), so this list is pinned."""
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+SPEC_FAMILY_DIRS = {"qwen3_5", "qwen3_5_moe", "qwen4_exp"}  # packed layers (batch path)
+DECLARED_GENERIC_GDN = {"glm5_next", "kimi_k3", "kimi_linear", "qwen3_next", "raon1_mini"}
+
+
+def test_gdn_families_on_the_generic_layer_are_the_declared_ones():
+    spec = importlib.util.find_spec("mlx_vlm")
+    if spec is None or not spec.submodule_search_locations:
+        pytest.skip("mlx_vlm not installed")
+    models = Path(next(iter(spec.submodule_search_locations))) / "models"
+    found = set()
+    for d in models.iterdir():
+        if d.is_dir() and any(("gated_delta" in p.read_text(errors="ignore") or "GatedDelta" in p.read_text(errors="ignore")) for p in d.glob("*.py")):
+            found.add(d.name)
+    assert found - SPEC_FAMILY_DIRS == DECLARED_GENERIC_GDN, sorted(found - SPEC_FAMILY_DIRS)
+
+
+def test_the_generic_layer_is_defined_as_the_stock_forward():
+    src = (Path(__file__).resolve().parents[2] / "python/yunshu_engine/vlm_engine.py").read_text()
+    assert "its own upstream forward per row, no drafter, no verify" in src
+    assert "no lane projections (the stock arithmetic is the contract there)" in src
