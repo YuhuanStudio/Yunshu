@@ -91,3 +91,29 @@ def test_default_block_equals_the_old_branch():
         assert got == _old_block(block, has, kind, size)
         seen.add(got)
     assert seen == {None, 3, 6, 16}
+
+
+def test_the_projection_walk_is_lazy_so_a_model_without_nax_never_enumerates_modules():
+    def boom():
+        raise AssertionError(
+            "the projections were enumerated although an earlier condition failed"
+        )
+        yield
+
+    for nax, attn, gdn in (
+        (None, "a", "chunked"),
+        ("n", None, "chunked"),
+        ("n", "a", "stock"),
+    ):
+        assert (
+            sk.split_prefill_ready(
+                nax,
+                attn,
+                gdn,
+                boom(),
+                narrow=NARROW,
+                wide=WIDE,
+                split_eligible=_eligible,
+            )
+            is False
+        )

@@ -98,9 +98,12 @@ def test_split_invariant_prefill_does_not_depend_on_the_kv_precision():
     )
 
     src = inspect.getsource(serving_kernels)
-    start = src.index("split_ready = bool(")
+    start = src.index("split_ready = split_prefill_ready(")
     end = src.index("gdn_prefill.configure_split(")
     assert "YUNSHU_KV_PRECISION" not in src[start:end]
+    assert "YUNSHU_KV_PRECISION" not in inspect.getsource(
+        serving_kernels.split_prefill_ready
+    )
 
 
 @pytest.mark.parametrize("fmt", ["bf16", "int8"])
