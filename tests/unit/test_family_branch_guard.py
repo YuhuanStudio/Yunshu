@@ -57,8 +57,8 @@ ALLOW: dict[str, tuple[int, str]] = {
         "engine-type detection from config names (mlx-lm vs mlx-vlm model_type lists, embedding families); becomes arch-declared engine kind",
     ),
     "yunshu_engine/model_optimizations.py": (
-        15,
-        "llama3 rope-scaling parameter names and warmup prompt families",
+        9,
+        "the Hugging Face rope_type name 'llama3' (RopeScalingType.LLAMA3) and its three config keys (llama3_low_freq_factor, llama3_high_freq_factor, llama3_original_max_position) on RopeScalingConfig: spec names, not family branches",
     ),
     "yunshu_engine/model_preprocessor.py": (
         21,
