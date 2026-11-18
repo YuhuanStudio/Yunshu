@@ -104,6 +104,20 @@ def whole(out, name):
     )
 
 
+def load_served(path):
+    """The language model of a checkpoint loaded the way the server loads it (kernels installed, quantization as shipped)."""
+    import asyncio
+
+    from yunshu_engine import settings
+    from yunshu_engine.types import EngineConfig
+    from yunshu_engine.vlm_engine import VLMEngine
+
+    settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", 1.0)
+    engine = VLMEngine(str(path), EngineConfig(prefill_step_size=2048))
+    asyncio.run(engine.start())
+    return engine._model.language_model
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--device", choices=("cpu", "gpu"), default="cpu")
@@ -115,6 +129,11 @@ def main():
         help="the driver's atom grid (the tiny fixture uses 8, the engine 2048)",
     )
     ap.add_argument("--json", help="write the per-op summary here")
+    ap.add_argument(
+        "--model",
+        help="a checkpoint directory (e.g. the quantized tiny Flash-Next, tiny://flashnext): loaded through the engine, so the served kernels "
+        "and the real quantization (row-count dependent stock matmuls, expert GEMMs) are exercised; default: the unquantized test fixture",
+    )
     ap.add_argument(
         "--cuts",
         default="5,8,13,16,21,42,64",
@@ -128,7 +147,10 @@ def main():
 
     from yunshu_engine.round_driver.driver import RoundDriver
 
-    lm, _ = make_tiny()
+    if a.model:
+        lm = load_served(a.model)
+    else:
+        lm, _ = make_tiny()
     driver = RoundDriver(
         SimpleNamespace(language_model=lm), chunk=a.chunk, plain_verify=True
     )
