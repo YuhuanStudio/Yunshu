@@ -1,6 +1,6 @@
 """Tool-call grammar shapes per tool family (native constrained decoding).
 
-``yunshu_engine.tool_family_grammar.build_native_grammar`` reads ``TABLE`` through ``formats.table("tool_family_grammar")``
+``yunshu_engine.tool_family_grammar.build_native_grammar`` reads ``TABLE`` through ``formats.table("tool_family_shapes")``
 and never names a family itself. Each row names the envelope (``call``), the argument style of the families that
 spell each parameter (``args``: ``xml`` / ``dsml`` / ``python``) and the start rule (``start``). The keys are the
 tool-format names of ``tool_format.py``.

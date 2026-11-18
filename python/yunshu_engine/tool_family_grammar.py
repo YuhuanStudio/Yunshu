@@ -14,8 +14,8 @@ from yunshu_engine.arch import formats
 
 
 def _row(family: str) -> dict[str, str]:
-    """The grammar shape of a tool family (arch/formats/tool_family_grammar.py TABLE)."""
-    row = formats.table("tool_family_grammar").get(family)
+    """The grammar shape of a tool family (arch/formats/tool_family_shapes.py TABLE)."""
+    row = formats.table("tool_family_shapes").get(family)
     if row is None:
         raise ValueError(f"unsupported native grammar: {family}")
     return row

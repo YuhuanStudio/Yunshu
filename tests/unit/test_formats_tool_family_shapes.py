@@ -1,4 +1,4 @@
-"""The family table moved to arch/formats/tool_family_grammar.py: the grammar built from it equals the old code.
+"""The family table moved to arch/formats/tool_family_shapes.py: the grammar built from it equals the old code.
 
 ``_old_build_native_grammar`` is a frozen copy of ``build_native_grammar`` from git (b279aea0c, before the move) and is
 the oracle. Every family key is crossed with ten base formats (their start/end markers), two tokenizers (plain and
@@ -143,7 +143,7 @@ def _mismatches(family: str, base: Any) -> list[tuple]:
 
 
 def test_table_keys_are_the_twelve_families():
-    assert set(formats.table("tool_family_grammar")) == set(FAMILIES) - {"nope"}
+    assert set(formats.table("tool_family_shapes")) == set(FAMILIES) - {"nope"}
 
 
 @pytest.mark.parametrize("base", BASES, ids=lambda b: b.name)
@@ -164,7 +164,7 @@ def test_grammar_equals_the_frozen_oracle(family, base):
     ],
 )
 def test_a_mutated_row_is_caught_by_the_oracle(monkeypatch, family, key, value):
-    table = formats.table("tool_family_grammar")
+    table = formats.table("tool_family_shapes")
     monkeypatch.setitem(table, family, {**table[family], key: value})
     assert any(_mismatches(family, base) for base in BASES)
 
