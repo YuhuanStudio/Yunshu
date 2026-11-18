@@ -213,3 +213,19 @@ def test_summarize_fails_closed_on_drift_even_when_arms_drift_in_lockstep():
     assert row["verdict"] == "drift" and set(row["drift"]) == {"base", "cand"}
     verdict, why = ps.overall([row])
     assert verdict == "FAIL" and why[0].startswith("DRIFT ")
+
+
+def test_a_warm_sample_is_preceded_by_an_unmeasured_repeat_so_the_replay_entry_is_fresh(monkeypatch):
+    """Other workloads' prompts evict the engine's 3 exact-repeat replays; the warm TTFT then depended on how many workloads were live (a false drift)."""
+    sent = []
+
+    def fake_ask(client, model, text, max_tokens, timeout=600.0):
+        sent.append(text)
+        return {"ttft_ms": 30.0, "decode_tps": 0.0, "cached": 11968, "wall_ms": 31.0, "completion_tokens": 1, "prompt_tokens": 12000}
+
+    monkeypatch.setattr(ps, "ask", fake_ask)
+    s = ps.Sampler.__new__(ps.Sampler)
+    s.client, s.model, s.bodies, s.warm = None, "m", {}, {560: "warm prompt"}
+    w = ps.Workload("ttft_warm", 560, 80)
+    s.sample(w, "n1")
+    assert sent == ["warm prompt", "warm prompt"]

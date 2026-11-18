@@ -324,6 +324,9 @@ class Sampler:
                 raise RuntimeError(f"{w.name}: a nonce-prefixed prompt reported cached_tokens={r['cached']}")
             return r
         if w.kind == "ttft_warm":
+            # the engine keeps a few exact-repeat replays (3, LRU): the other workloads' prompts evict this one, so the same sample ran 110 ms
+            # while several workloads were live and 30 ms once they stopped (a false drift). An unmeasured repeat just before makes it the newest.
+            ask(self.client, self.model, self.warm[w.size], 1)
             r = ask(self.client, self.model, self.warm[w.size], 1)
             if not r["cached"]:
                 raise RuntimeError(f"{w.name}: a repeated prompt reported cached_tokens=0 (no prefix cache hit)")
