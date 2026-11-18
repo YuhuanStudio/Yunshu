@@ -207,8 +207,8 @@ why = "orchestration of bench_snapshot.py / snapshot_agent.py; run those scripts
 [[retired]]
 name = "stage.speed"
 kind = "ported"
-where = "ab_speed_ttft"
-why = "paired rounds, max(tol, noise), MAD confirmation, 5 % noise bound, follow-up turn cells; gaps: joules/token, per-cell engaged-mode check, base cache"
+where = "yunshu_verify/pairedspeed.py (the speed stage of ab)"
+why = "interleaved paired blocks on resident servers, engine-side TTFT and decode numbers, bootstrap interval with an adaptive stop; the old paired rounds remain for speed_long and conc; gaps: joules/token, per-cell engaged-mode check, base cache"
 
 [[retired]]
 name = "stage.ssd_ttft"
@@ -303,13 +303,13 @@ why = "composition of dropped stages; the scripts run directly"
 [[retired]]
 name = "suite.followup"
 kind = "ported"
-where = "ab speed stage (ab_speed_followup, think_s 0 / 12 in ab_speed_followup_long)"
+where = "ab speed stage (ttft_prefix workloads of pairedspeed.py; think_s 0 / 12 in ab_speed_followup_long)"
 why = "the follow-up cells are part of the speed stage; followup_mid (follow-up during the next-turn rehearsal) is not ported"
 
 [[retired]]
 name = "suite.followup_mid"
 kind = "ported"
-where = "ab speed stage (ab_speed_followup, think_s 0 / 12 in ab_speed_followup_long)"
+where = "ab speed stage (ttft_prefix workloads of pairedspeed.py; think_s 0 / 12 in ab_speed_followup_long)"
 why = "the follow-up cells are part of the speed stage; followup_mid (follow-up during the next-turn rehearsal) is not ported"
 
 [[retired]]

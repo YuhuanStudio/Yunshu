@@ -196,6 +196,7 @@ def _moe(mlp: Any, x2d: Any) -> Any:
     parts = []
     for lo, hi in arena.chunks(host):
         parts.append(_grouped(experts, plan, sw, se, x2d[lo:hi], logits[lo:hi], arena.map))
+        arena.reads(parts[-1][0], parts[-1][1])  # the next chunk's experts load in place over slots this one still reads
     y = parts[0][0] if len(parts) == 1 else mx.concatenate([p[0] for p in parts], axis=0)
     weights = parts[0][1] if len(parts) == 1 else mx.concatenate([p[1] for p in parts], axis=0)
     return "grouped", (y, weights, logits)

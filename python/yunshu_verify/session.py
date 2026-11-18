@@ -28,6 +28,8 @@ DEFAULT_MODEL_DIRS = ("/Volumes/P5Plus/models", "/Volumes/Micron/models")
 
 
 def catalog_entry(model_id: str) -> dict:
+    if model_id.startswith("tiny://"):  # a tiny random-weight checkpoint of an architecture (tinyckpt.py): catalog row tiny-<arch>
+        model_id = "tiny-" + model_id[len("tiny://") :]
     for row in load_catalog():
         if row["id"] == model_id:
             return row
@@ -260,7 +262,7 @@ def run_model(
     return statuses
 
 
-def _run_own_server_cells(entry, cells, env, sid, base, items, emit, *, run_id, models_dir, log_root) -> list[str]:
+def _run_own_server_cells(entry, cells, env, sid, base, items, emit, *, run_id, models_dir, log_root, arm: dict | None = None) -> list[str]:
     """The cells of an OWN_KEY group: no session server; each cell starts its own (restart_case) from the model directory and the session
     environment given here. A checkpoint that is not on disk is INFRA for the group, like a server that does not come up."""
     try:
@@ -275,7 +277,8 @@ def _run_own_server_cells(entry, cells, env, sid, base, items, emit, *, run_id, 
     ctx = Ctx(
         model=entry,
         items=items,
-        vars={"model_dir": str(primary), "server_env": SESSION_ENV | expand_env(plain), "log_root": str(log_root or tempfile.gettempdir()), "nonce": uuid.uuid4().hex[:12]},
+        vars={"model_dir": str(primary), "server_env": SESSION_ENV | expand_env(plain), "log_root": str(log_root or tempfile.gettempdir()), "nonce": uuid.uuid4().hex[:12],
+              **({"arm_tree": arm["tree"], **({"arm_python": arm["python"]} if arm.get("python") else {})} if arm and arm.get("tree") else {})},
     )
     out = runner.execute(runner.Plan(cells, []), ctx, emit, run_id=run_id, session_id=sid, model=entry["id"])
     emit({**base, "status": "done", "load_s": 0.0})

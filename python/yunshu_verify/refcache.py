@@ -1,0 +1,105 @@
+"""Reference cache for teacher-forced captures: a deterministic key and a small atomic store (pure Python, no MLX).
+
+A reference is stored once per (model identity, main sha, device class, prompt set, settings) under ``ROOT``;
+the key never depends on wall time or dict order. Nothing here touches the disk at import time.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+
+ROOT = Path("/Volumes/Micron/yunshu-kld-cache/ref")
+RECORD_NAME = "record.json"
+_UUID_LIKE = re.compile(r"[0-9a-f]{8}-?[0-9a-f]{4}")
+_NONCE_MARK = "[session "
+_BRAND = re.compile(r"Apple (M\d+)")
+_GENERATION = re.compile(r"\b(M\d+)\b")
+
+
+def device_class() -> str:
+    """Return ``m5``-style class from machdep.cpu.brand_string, ``unknown`` otherwise; never raises."""
+    try:
+        out = subprocess.run(
+            ["sysctl", "-n", "machdep.cpu.brand_string"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        ).stdout
+    except Exception:
+        return "unknown"
+    if not isinstance(out, str):
+        return "unknown"
+    m = _BRAND.search(out) or _GENERATION.search(out)
+    return m.group(1).lower() if m else "unknown"
+
+
+def key(*, model_identity: str, main_sha: str, device: str, prompt_set_sha: str, settings: dict) -> str:
+    """Return the first 24 hex chars of sha256 over the canonical JSON of the five inputs."""
+    if not all(isinstance(v, str) for v in settings.values()):
+        raise ValueError("settings values must be strings")
+    canon = json.dumps(
+        {
+            "model_identity": model_identity,
+            "main_sha": main_sha,
+            "device": device,
+            "prompt_set_sha": prompt_set_sha,
+            "settings": settings,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    )
+    return hashlib.sha256(canon.encode("utf-8")).hexdigest()[:24]
+
+
+def prompt_set_sha(prompts: list[str]) -> str:
+    """Return sha256 of the JSON list of prompts; reject prompts that carry a nonce (cached prompts are nonce-free)."""
+    for p in prompts:
+        if _UUID_LIKE.search(p) or _NONCE_MARK in p:
+            raise ValueError("cached prompts must be nonce-free (UUID-like or '[session ' found)")
+    return hashlib.sha256(json.dumps(list(prompts), ensure_ascii=True).encode("utf-8")).hexdigest()
+
+
+def path(root: str | Path, k: str) -> Path:
+    """Return the entry directory ``root/k[:2]/k``."""
+    return Path(root) / k[:2] / k
+
+
+def put(root: str | Path, k: str, record: dict) -> Path:
+    """Atomically write ``record.json`` (temp file in the same directory, then os.replace); return its path."""
+    d = path(root, k)
+    d.mkdir(parents=True, exist_ok=True)
+    dest = d / RECORD_NAME
+    body = json.dumps({"key": k, "created": time.time(), **record}, ensure_ascii=True)
+    fd, tmp = tempfile.mkstemp(dir=str(d), prefix=".tmp-", suffix=".json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(body)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, dest)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return dest
+
+
+def get(root: str | Path, k: str) -> dict | None:
+    """Return the stored record, or None when absent or unreadable JSON; never raises."""
+    try:
+        data: Any = json.loads((path(root, k) / RECORD_NAME).read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    return data if isinstance(data, dict) else None

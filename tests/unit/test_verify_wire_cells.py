@@ -28,6 +28,7 @@ MODEL_ONLY = {
     "reasoning_split_oracle",
     "tool_call_parse",
     "apc_hit_equals_cold",
+    "apc_restore_p6",
     "solo_equals_concurrent",
     # the scripted engine cannot emit a tool call, a seed-dependent text or a guided choice: judged by a model session
     "anthropic_tool_use_wire",
@@ -52,6 +53,7 @@ MODEL_ONLY = {
 }
 # the A/B cells run once per arm inside `yunshu-verify ab` (tests/unit/test_verify_ab.py); a model's timing and scores are not a scripted engine's
 MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.tiers == ("ab",)}
+MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.cost == 1}  # T1 cells run on a tiny checkpoint of a real architecture, never on the scripted engine
 MODEL_ONLY |= {"apc_media_hit", "cache_optout_text", "cache_optout_media", "budget_strip_text"}  # engagement counters of a real engine, not the scripted one
 MODEL_ONLY.add("console_backend_gaps_routes")  # response_format / grammar enforcement is a real engine's, not the scripted one's
 # the matrix rows speak raw HTTP to a real port (their own client), which a TestClient does not have

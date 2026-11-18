@@ -41,6 +41,9 @@ from .session import SESSION_ENV, catalog_entry, model_dirs, resolve_model_dir
 from .store import ResultStore, default_root
 from .target import Server
 
+REF_CELLS = ("ab_smoke", "ab_identity", "ab_kld")  # deterministic captures of the base: a reference may stand for them
+RESIDENT_MAX_GB = 96.0  # two resident copies must fit here (the M5's gpuq budget is about 101 GiB); a larger model alternates one at a time
+
 TREES = Path(os.environ.get("YV_ROOT", "/Volumes/P5Plus/yunshu-build/verify")) / "trees"
 CONFIRM_ENV = "no-confirm"
 DYLD_TRACE = "/Volumes/P5Plus/yunshu-build/metalrt/libmetalrt_trace2.dylib"
@@ -310,7 +313,13 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=Server) -
 
         out({**base, "status": "running"})
         srv = None
+        planned = pick_cells(arm["cells"], traits, spec.get("cells"))
+        own = [c for c in planned.run if dict(c.env).get("VERIFY_OWN_SERVER")]  # restart cells start their own servers (on this arm's tree)
+        plain = runner.Plan([c for c in planned.run if c not in own], planned.na)
+        failed_arm = False
         try:
+            if not plain.run and own:
+                raise _OwnServerOnlyError()
             log = Path(spec["log_dir"]) / f"{sid.replace('/', '_')}.log"
             srv = server_factory(
                 model_dir,
@@ -345,7 +354,7 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=Server) -
                 },
             )
             runner.execute(
-                pick_cells(arm["cells"], traits, spec.get("cells")),
+                plain,
                 ctx,
                 out,
                 run_id=run_id,
@@ -357,9 +366,12 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=Server) -
             matches = {rx: bool(re.search(rx, text)) for rx in arm.get("engaged_logs") or []}
             out({"t": "arm", "engaged_spec_mode": mode, "load_s": round(load_s, 2), "log_matches": matches})
             out({**base, "status": "done", "load_s": round(load_s, 2)})
+        except _OwnServerOnlyError:
+            out({**base, "status": "done", "load_s": 0.0})
         except (
             Exception
         ) as exc:  # the arm did not run: its cells are NOT_RUN, the session INFRA
+            failed_arm = True
             cells = pick_cells(arm["cells"], traits, spec.get("cells"))
             for c in [*cells.run, *(c for c, _ in cells.na)]:
                 for e in runner.cell_events(
@@ -383,6 +395,15 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=Server) -
         finally:
             if srv is not None:
                 srv.stop()
+        if own and not failed_arm:  # after the arm's server is gone: one server at a time on the GPU
+            from . import session as _session
+
+            for env, group in _session.group_by_env(own).items():
+                _session._run_own_server_cells(entry, group, env, f"{sid}/own", base, lambda cell: [], lambda ev: out({**ev, "variant": f"{name}.r{rnd}"} if ev.get("t") in ("cell", "metric") else ev), run_id=run_id, models_dir=spec.get("models_dir"), log_root=Path(spec["log_dir"]), arm={"tree": arm["tree"], "python": arm.get("python")})
+
+
+class _OwnServerOnlyError(Exception):
+    """An arm whose cells all start their own servers needs no session server."""
 
 
 def ab_hash(arm: dict) -> str:
@@ -430,10 +451,6 @@ def arm_plan(
 
 
 # -- orchestration -----------------------------------------------------------------------------------------------------------
-def store_dir(label: str, cand: Arm) -> Path:
-    return default_root() / "ab" / f"{label}-{cand.key[:21]}"
-
-
 def read_state(d: Path) -> dict:
     p = d / "state.json"
     return json.loads(p.read_text()) if p.exists() else {}
@@ -532,7 +549,7 @@ class Runner(ExtraStages):
             return 2
         self.spec_off = not a.no_spec_off or bool(getattr(a, "spec_mode_change_ok", False))
         self.tol = float(a.speed_tol if a.speed_tol is not None else ab.TOL_PCT)
-        self.cells = self.cell_table(a.ctx)
+        self.cells = self.cell_table()
         self.dir = (
             (self.results or default_root()) / "ab" / f"{a.label}-{self.cand.key[:21]}"
         )
@@ -605,18 +622,8 @@ class Runner(ExtraStages):
                 f"{self.entry['id']}: {sorted(blocked)} is blocked ({'; '.join(blocked.values())})"
             )
 
-    def cell_table(self, ctx_arg: str | None) -> dict:
-        """The cells by id; ``--ctx`` rewrites the sizes (tokens) of the TTFT cell (about 14.6 tokens per fact)."""
-        import dataclasses
-
-        by_id = {c.id: c for c in cov.load_specs()}
-        if ctx_arg:
-            facts = [max(10, round(int(x) / 14.6)) for x in ctx_arg.split(",")]
-            by_id["ab_speed_ttft"] = dataclasses.replace(
-                by_id["ab_speed_ttft"],
-                params={**by_id["ab_speed_ttft"].params, "facts": facts},
-            )
-        return by_id
+    def cell_table(self) -> dict:
+        return {c.id: c for c in cov.load_specs()}
 
     def is_timing(self, cell_id: str) -> bool:
         return bool(self.cells[cell_id].timing) if cell_id in self.cells else False
@@ -659,15 +666,7 @@ class Runner(ExtraStages):
                 "capture_dir": str(d / "captures" / key),
                 "log_dir": str(d / "logs"),
             }
-            spec["cells"] = (
-                {
-                    "ab_speed_ttft": {
-                        "facts": self.cells["ab_speed_ttft"].params["facts"]
-                    }
-                }
-                if self.a.ctx
-                else {}
-            )
+            spec["cells"] = {}
             spec_file = d / f"{key}.spec.json"
             spec_file.write_text(json.dumps(spec, indent=1))
             (d / "captures" / key).mkdir(parents=True, exist_ok=True)
@@ -712,6 +711,7 @@ class Runner(ExtraStages):
         else:
             self.log(f"{key}: re-attached to {rec['job']}")
         j = self.gq.wait(rec["job"])
+        self.refuse_cancelled(j)
         evs = queue.read_events(Path(rec["events"]))
         rec = {
             **rec,
@@ -730,6 +730,12 @@ class Runner(ExtraStages):
         save_state(d, self.state)
         return rec
 
+    @staticmethod
+    def refuse_cancelled(j) -> None:
+        """A job the operator cancelled in gpuq is the operator's answer, not a failure to retry: the run ends INFRA and never resubmits it."""
+        if getattr(j, "state", None) == "cancelled":
+            raise InfraError(f"job {j.id} was cancelled by the operator (gpuq cancel); the run stops and does not resubmit it")
+
     def over_budget(self) -> bool:
         return bool(self.a.budget_min) and self.gpu_s / 60 > float(self.a.budget_min)
 
@@ -739,6 +745,11 @@ class Runner(ExtraStages):
         st = self.rounds_state.setdefault(
             rnd, {"timing": None, "capture": None, "capture_dir": None, "reasons": []}
         )
+        planned = arms
+        ref = self.ref_hit(arms) if rnd == 0 and tag == "a" else None
+        if ref:  # the base's deterministic captures are a cached reference: this A/B loads the candidate only
+            arms = [r for r in arms if r["name"] != "base"]
+            self.log(f"reference cache hit: the base arm is not run ({ref['key']})")
         timing = any(self.is_timing(c) for r in arms for c in r["cells"])
         for attempt in range(1, 2 + ab.TIMING_RETRIES):
             if self.over_budget():
@@ -765,6 +776,13 @@ class Runner(ExtraStages):
                     f"job {rec['job']} ended {rec['state']} rc={rec['rc']} without a complete record: {rec.get('tail', '')[-200:]}"
                 )
                 continue
+            if ref:
+                evs = [*ref["events"], *evs]
+                for name, data in ref["captures"].items():
+                    Path(rec["capture_dir"]).mkdir(parents=True, exist_ok=True)
+                    (Path(rec["capture_dir"]) / name).write_text(json.dumps(data), encoding="utf-8")
+            elif rnd == 0 and tag == "a":
+                self.ref_store(planned, evs, rec["capture_dir"])
             if st["capture"] is None and any(
                 not self.is_timing(e["cell_id"]) for e in evs if e["t"] == "cell"
             ):
@@ -785,6 +803,69 @@ class Runner(ExtraStages):
             if st["capture"] is None:
                 st["capture"], st["capture_dir"] = evs, rec["capture_dir"]
             return
+
+    # -- reference cache (VF-REFCACHE): the base arm's deterministic captures are stored per (checkpoint, base commit, device class, cell set, settings)
+    def ref_cells(self, arms: list[dict]) -> list[str] | None:
+        """The base arm's cells when the base is cacheable (clean commit, only deterministic capture cells), else None."""
+        if getattr(self.a, "no_ref_cache", True) or self.base.dirty:
+            return None
+        row = next((r for r in arms if r["name"] == "base"), None)
+        if not row or not row["cells"] or any(self.is_timing(c) or c not in REF_CELLS for c in row["cells"]):
+            return None
+        return sorted(row["cells"])
+
+    def ref_key(self, cells: list[str]) -> str:
+        from . import abkld, refcache
+
+        params = json.dumps({c: self.cells[c].params for c in cells}, sort_keys=True, default=str)
+        settings = {k: str(v) for k, v in {**self.env, **self.base_env}.items()}
+        settings["cells"] = ",".join(cells)
+        return refcache.key(
+            model_identity=abkld.checkpoint_identity(self.model_dir),
+            main_sha=self.base.commit,
+            device=refcache.device_class(),
+            prompt_set_sha=hashlib.sha256(params.encode()).hexdigest(),
+            settings=settings,
+        )
+
+    def ref_root(self) -> Path:
+        from . import refcache
+
+        return Path(getattr(self.a, "refcache_dir", None) or refcache.ROOT)
+
+    def ref_hit(self, arms: list[dict]) -> dict | None:
+        from . import refcache
+
+        cells = self.ref_cells(arms)
+        if not cells:
+            return None
+        try:
+            k = self.ref_key(cells)
+            rec = refcache.get(self.ref_root(), k)
+        except Exception:  # an unreadable cache is a miss, never an error
+            return None
+        if not rec or rec.get("cells") != cells or not rec.get("events"):
+            return None
+        return {**rec, "key": k}
+
+    def ref_store(self, arms: list[dict], evs: list[dict], capture_dir: str) -> None:
+        """Keep the base arm of a finished round-0 job: its events and capture files, when every one of its cells ran (a failure is not a reference)."""
+        from . import refcache
+
+        cells = self.ref_cells(arms)
+        if not cells:
+            return
+        base_evs = [e for e in evs if e.get("arm") == "base" and e.get("t") in ("cell", "metric", "arm", "session")]
+        got = {e["cell_id"]: e["status"] for e in base_evs if e["t"] == "cell"}
+        if sorted(got) != cells or any(v not in ("PASS", "N/A") for v in got.values()):
+            return
+        caps = {}
+        for f in Path(capture_dir).glob("base.*.json"):
+            caps[f.name] = json.loads(f.read_text())
+        try:
+            refcache.put(self.ref_root(), self.ref_key(cells), {"cells": cells, "events": base_evs, "captures": caps, "base": self.base.commit})
+        except Exception as exc:  # a read-only or absent cache disk costs a load next time, nothing else
+            self.log(f"reference cache not written: {exc}")
 
     # -- the run
     def run(self) -> int:
@@ -1121,7 +1202,7 @@ class Runner(ExtraStages):
 
     def stage_apc(self) -> dict:
         cell = "apc_hit_equals_cold"
-        fail, infra = self.hard([cell], ("cand",), timing=False)
+        fail, infra = self.hard(list(ab.STAGES["apc"]["cells"]), ("cand",), timing=False)
         evs = self.events("cell", timing=False, arm="cand", cell=cell)
         nums = {
             "hits": (
@@ -1140,7 +1221,7 @@ class Runner(ExtraStages):
         return queue.TREE or REPO_ROOT
 
     def submit_raw(
-        self, key: str, argv: list[str], *, timeout_min: float, mem_gb: float, out_name: str, expect_complete: bool = True
+        self, key: str, argv: list[str], *, timeout_min: float, mem_gb: float, out_name: str, expect_complete: bool = True, quiet: bool = False
     ) -> dict:
         """One gpuq job that is not an arm session: resumable by key; the record says whether it finished and wrote its complete row."""
         d = self.dir
@@ -1158,6 +1239,7 @@ class Runner(ExtraStages):
                 mem_gb=mem_gb,
                 stall_min=queue.STALL_MIN,
                 priority=self.a.priority,
+                quiet=quiet,
                 out=out,
                 expect_complete=expect_complete,
                 cwd=self.queue_tree(),
@@ -1167,6 +1249,7 @@ class Runner(ExtraStages):
             save_state(d, self.state)
             self.log(f"submitted {key} -> {jid}")
         j = self.gq.wait(rec["job"])
+        self.refuse_cancelled(j)
         rows = queue.read_events_any(Path(rec["events"]))
         rec = {
             **rec,
@@ -1174,6 +1257,8 @@ class Runner(ExtraStages):
             "complete": any(r.get("complete") is True for r in rows) or not expect_complete,
             "state": j.state,
             "rc": j.rc,
+            "contended": bool(j.contended),
+            "paused": bool(j.d.get("pauses") or j.d.get("paused")),
             "gpu_s": queue.job_gpu_s(j.d),
             "job": j.id,
         }
@@ -1260,12 +1345,19 @@ class Runner(ExtraStages):
             wins.setdefault(w, {"name": w})[
                 {"kld": "kld", "abs_dlogprob": "dlp"}.get(what, "top1")
             ] = m["value"]
+        from . import contid
+
+        try:  # the continuous identity measures (first divergence, max |dlogprob|, KLD per token) of the same captures, reported next to the verdict
+            cont = contid.compare_windows(b, c)
+        except (ValueError, KeyError, TypeError):
+            cont = None
         return self.stage_result(
             "kld",
             bad,
             [],
             {
                 "windows": list(wins.values()),
+                "continuous": cont,
                 "note": "KL(base || cand); yv's fp32 reference arm is not ported",
             },
         )
@@ -1397,7 +1489,55 @@ class Runner(ExtraStages):
         return self.stage_result(name, fail, infra if not fail else [], nums, inc)
 
     def stage_speed(self) -> dict:
-        return self.speed_stage("speed")
+        """TTFT and decode speed of base and candidate: both servers resident, interleaved single requests, engine-side numbers, an
+        adaptive stop on the bootstrap interval (``pairedspeed``). One gpuq job, at the idle-gated (quiet) timing priority."""
+        from . import pairedspeed as ps
+
+        key = "speed.pairs"
+        sizes = [max(10, round(int(x) / 14.6)) for x in self.a.ctx.split(",")] if self.a.ctx else [70, 560]
+        loads = 1 if self.resident() else 4
+        budget = float(self.a.budget_min) * 60 if self.a.budget_min else (ps.BUDGET_S if self.resident() else ps.BUDGET_ALTERNATING_S)
+        spec = {
+            "run_id": self.run_id,
+            "model_dir": str(self.model_dir),
+            "arms": [self.arm_spec({"name": n}) for n in ("base", "cand")],
+            "workloads": [w.__dict__ | {} for w in ps.default_workloads(sizes, bodies=sorted(ps.agent_bodies()))],
+            "bodies_dir": os.environ.get(ps.AGENT_BODIES_ENV) or None,
+            "tol_pct": self.tol,
+            "budget_s": budget,
+            "resident": self.resident(),
+            "log_dir": str(self.dir / "logs"),
+        }
+        spec_file = self.dir / f"{key}.spec.json"
+        spec_file.write_text(json.dumps(spec, indent=1))
+        tree = self.queue_tree()
+        argv = ["env", f"PYTHONPATH={tree / 'python'}:{tree}", sys.executable, "-m", "yunshu_verify", "speed-pairs-worker", "--spec", str(spec_file), "--events", "{out}"]
+        mem = self.speed_mem_gb() * (2 if self.resident() else 1)
+        for attempt in range(1 + ab.TIMING_RETRIES):  # a contended or paused job is not a timing measurement: rerun it
+            akey = key if attempt == 0 else f"{key}.r{attempt}"
+            rec = self.submit_raw(akey, argv, timeout_min=(budget + 300 * loads) / 60 + 10, mem_gb=mem, out_name=f"{akey}.events.jsonl", quiet=True)
+            self.gpu_s += float(rec.get("gpu_s") or 0)
+            if not (rec.get("contended") or rec.get("paused")) or self.over_budget():
+                break
+        rows = [e for e in queue.read_events_any(Path(rec["events"])) if e.get("t") == "result"]
+        if not rec.get("complete") or not rows:
+            return self.stage_result("speed", [], [f"the paired speed job did not finish: {rec.get('tail') or rec.get('state')}"], {})
+        res = rows[-1]
+        nums = {"pairs": res["rows"], "resident": res["resident"], "tol_pct": self.tol, "client_wall_is_secondary": True}
+        if res["verdict"] == "FAIL":
+            return self.stage_result("speed", res["why"], [], nums)
+        inc = list(res["why"])
+        if rec.get("contended") or rec.get("paused"):
+            inc.append("the job was CPU-contended or paused: timing not trusted")
+        return self.stage_result("speed", [], [], nums, inc)
+
+    def resident(self) -> bool:
+        """Both arms fit on the GPU together (twice the model's measured peak within the resident ceiling)."""
+        return 2 * self.speed_mem_gb() <= RESIDENT_MAX_GB
+
+    def speed_mem_gb(self) -> float:
+        """The paired speed job runs short requests: it reserves the plain measured peak, not the 128K peak a memory_long stage of the same suite needs."""
+        return queue.mem_gb(self.entry, self.a.models_dir, "speed_long" in self.stages)
 
     def stage_gspec_speed(self) -> dict:
         return self.known_spec_gap("gspec_speed") or self.speed_stage("gspec_speed")
@@ -1523,6 +1663,19 @@ class Runner(ExtraStages):
                             else None,
                             "kind": "ab",
                         },
+                    )
+            for r in (s.get("numbers") or {}).get("pairs", []) if isinstance(s.get("numbers"), dict) else []:
+                for suffix, val, unit in (
+                    ("delta_pct", r.get("delta_pct"), "%"),
+                    ("ci_lo_pct", (r.get("ci_pct") or [None, None])[0], "%"),
+                    ("ci_hi_pct", (r.get("ci_pct") or [None, None])[1], "%"),
+                    ("mde_pct", r.get("mde_pct"), "%"),
+                ):
+                    if val is None:
+                        continue
+                    store.append(
+                        rid,
+                        {"t": "metric", "run_id": rid, "cell_id": f"ab:{s['name']}", "name": f"{r['metric']}.{suffix}", "value": val, "unit": unit, "n": r["n_pairs"], "kind": "ab"},
                     )
         by_cell: dict[str, list[str]] = {}
         for c in cells:

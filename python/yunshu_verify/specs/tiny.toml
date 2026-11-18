@@ -1,0 +1,37 @@
+# T1 cells: structural checks that run on a tiny random-weight checkpoint of each architecture (catalog `tiny-<arch>`, trait `tiny`), under a minute
+# each; the same cells run on the real model at the merge gate (T2) when it carries the trait they require. A tiny model only runs cost 0 and 1 cells.
+
+[cell.apc_restore_p6]
+covers = ["feature:apc_prefix_cache@batch"]
+level = "L1"
+kind = "restart_case"
+target = ["server"]
+requires = ["apc_host"]
+tiers = ["merge", "release", "bringup"]
+cost = 1
+est_s = 120
+env = {VERIFY_OWN_SERVER = "1"}
+# apc_variant_restore.py p1-p6 (MEMAPC): the head is past the family's checkpoint grid (200 facts, about 2800 tokens, over Flash-Next's 2048 step).
+# p1: A then B on one home, written to disk, SIGKILL. p2: restart on that home, B: a restore beyond the head, bit-identical to p1's B (text and logprobs).
+# p4: a fresh home, A then B: identical. p5: another fresh home, B alone (plain prefill): identical. p6: B alone with the prefix cache off
+# (YUNSHU_VLM_APC_MEMORY_GB=0): identical (the plain-path reference: a restore must give what no cache gives).
+facts_vars = {head = [1, 200], tail_a = [1001, 12], tail_b = [2001, 40]}
+phases = [
+  {env = {YUNSHU_VLM_APC_DISK = "1", YUNSHU_CACHE_RESERVE_PCT = "0", YUNSHU_CACHE_RESERVE_GB = "2"}, stop = "kill", settle = {glob = "exact_*", within = 180}, step = [
+    {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "system", content = "${head}"}, {role = "user", content = "${tail_a} Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}]},
+    {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "system", content = "${head}"}, {role = "user", content = "${tail_b} Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {log = true, matches = "Round driver layer: packed"}, {log = true, matches = "VLM batch runner: .*draft=mtp"}], save = {b_text = "choices.0.message.content", b_lp = "choices.0.logprobs.content", b_cached = "usage.prompt_tokens_details.cached_tokens"}},
+  ]},
+  {env = {YUNSHU_VLM_APC_DISK = "1", YUNSHU_CACHE_RESERVE_PCT = "0", YUNSHU_CACHE_RESERVE_GB = "2"}, stop = "kill", step = [
+    {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "system", content = "${head}"}, {role = "user", content = "${tail_b} Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${b_text}"}, {json = "choices.0.logprobs.content", eq = "${b_lp}"}, {json = "usage.prompt_tokens_details.cached_tokens", gt = "${b_cached}"}]},
+  ]},
+  {home = "fresh", env = {YUNSHU_VLM_APC_DISK = "1", YUNSHU_CACHE_RESERVE_PCT = "0", YUNSHU_CACHE_RESERVE_GB = "2"}, stop = "kill", step = [
+    {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "system", content = "${head}"}, {role = "user", content = "${tail_a} Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}]},
+    {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "system", content = "${head}"}, {role = "user", content = "${tail_b} Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${b_text}"}, {json = "choices.0.logprobs.content", eq = "${b_lp}"}]},
+  ]},
+  {home = "plain", env = {YUNSHU_VLM_APC_DISK = "1", YUNSHU_CACHE_RESERVE_PCT = "0", YUNSHU_CACHE_RESERVE_GB = "2"}, stop = "kill", step = [
+    {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "system", content = "${head}"}, {role = "user", content = "${tail_b} Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${b_text}"}, {json = "choices.0.logprobs.content", eq = "${b_lp}"}]},
+  ]},
+  {home = "cacheoff", env = {YUNSHU_VLM_APC_MEMORY_GB = "0"}, stop = "kill", step = [
+    {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "system", content = "${head}"}, {role = "user", content = "${tail_b} Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {json = "usage.prompt_tokens_details.cached_tokens", eq = 0}, {json = "choices.0.message.content", eq = "${b_text}"}, {json = "choices.0.logprobs.content", eq = "${b_lp}"}]},
+  ]},
+]

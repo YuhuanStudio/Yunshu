@@ -159,6 +159,7 @@ level = "L1"
 kind = "identity"
 target = ["server"]
 requires = ["chat"]
+cost = 1  # structural (rows keep their bits whatever shares the round): runs on a tiny checkpoint too
 est_s = 8
 mode = "concurrent"
 n = 4

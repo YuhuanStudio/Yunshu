@@ -54,7 +54,7 @@ def main() -> int:
     from yunshu_engine import expert_stream as es
 
     model, processor = load(a.model, lazy=True)
-    arenas = es.attach(model, a.model, a.fraction, nocache=False)
+    arenas = es.attach(model, a.model, a.fraction)
     for arena in arenas:
         arena.recorder = record
     import mlx.core as mx

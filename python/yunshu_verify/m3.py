@@ -23,6 +23,7 @@ def session_command(
     only: list[str],
     local_models_dir: str | None,
     no_lock: bool = False,
+    cost: int | None = None,
 ) -> list[str]:
     """The m3run command line: the model directory is synced once and the session runs from this exact tree."""
     cmd = [str(REPO_ROOT / "scripts/dev/m3run"), *(["--no-lock"] if no_lock else []),
@@ -32,6 +33,8 @@ def session_command(
         cmd += ["--tier", tier]
     for g in only:
         cmd += ["--only", g]
+    if cost is not None:
+        cmd += ["--cost", str(cost)]
     return cmd
 
 
@@ -53,9 +56,10 @@ def run_on_m3(
     emit: Emit,
     local_models_dir: str | None = None,
     no_lock: bool = False,
+    cost: int | None = None,
 ) -> int:
     proc = subprocess.Popen(
-        session_command(entry, run_id, tier, only, local_models_dir, no_lock),
+        session_command(entry, run_id, tier, only, local_models_dir, no_lock, cost),
         cwd=REPO_ROOT,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

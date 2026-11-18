@@ -56,6 +56,13 @@ def _table(items, rep) -> list[str]:
     return lines
 
 
+def cmd_tiers(a) -> int:
+    from . import tiers
+
+    print("\n".join(tiers.render(tiers.table())))
+    return 0
+
+
 def cmd_optmatrix(a) -> int:
     from . import optmatrix
 
@@ -226,7 +233,7 @@ def cmd_run(a) -> int:
     store = ResultStore(a.results)
     started = time.time()
     sha = runner.git_state()[0]
-    label = a.model or "inproc"
+    label = (a.model or "inproc").replace("tiny://", "tiny-")
     run_id = runner.new_run_id(sha, label)
     device = a.device if a.model else "inproc"
     done_cells: list[dict] = []
@@ -246,7 +253,7 @@ def cmd_run(a) -> int:
     store.append(run_id, runner.run_event(run_id, a.tier or "all", device, started))
     failed = False
     if not a.model:
-        plan = runner.select(cells, target="inproc", tier=a.tier, only=a.only)
+        plan = runner.select(cells, target="inproc", tier=a.tier, only=a.only, cost=getattr(a, "cost", None))
         session.run_inproc(plan, _items_provider(items), emit, run_id=run_id)
     else:
         entry = session.catalog_entry(a.model)
@@ -259,7 +266,7 @@ def cmd_run(a) -> int:
             return 2
         failed = (
             m3.run_on_m3(
-                entry, run_id, a.tier, a.only or [], emit, a.models_dir, a.no_lock
+                entry, run_id, a.tier, a.only or [], emit, a.models_dir, a.no_lock, getattr(a, "cost", None)
             )
             != 0
             or not complete[
@@ -301,6 +308,7 @@ def cmd_session(a) -> int:
         traits=frozenset(entry.get("traits", ())),
         tier=a.tier,
         only=a.only,
+        cost=getattr(a, "cost", None),
     )
     events = Path(a.events) if a.events else None
     if a.skip_done and events:
@@ -367,6 +375,7 @@ def cmd_gpu(a) -> int:
         traits=frozenset(entry.get("traits", ())),
         tier=a.tier,
         only=a.only,
+        cost=getattr(a, "cost", None),
     )
     if not plan.run:
         print(f"{a.model}: no cell selected", file=sys.stderr)
@@ -374,7 +383,7 @@ def cmd_gpu(a) -> int:
     items = manifest.build()
     store = ResultStore(a.results)
     started = time.time()
-    run_id = runner.new_run_id(runner.git_state()[0], a.model)
+    run_id = runner.new_run_id(runner.git_state()[0], entry["id"])
     done_cells: list[dict] = []
     sessions: dict[str, str] = {}
 
@@ -413,6 +422,7 @@ def cmd_gpu(a) -> int:
         priority=a.priority,
         timing=a.timing,
         record_golden=a.record_golden,
+        cost=getattr(a, "cost", None),
     )
     return _finish(
         store,
@@ -637,6 +647,24 @@ def cmd_ab_worker(a) -> int:
     return 0
 
 
+def cmd_speed_pairs_worker(a) -> int:
+    """The queue job of the paired speed stage: both servers, interleaved blocks, one result event, a closing complete record."""
+    from . import pairedspeed
+
+    events = Path(a.events)
+
+    def emit(ev: dict) -> None:
+        with events.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(ev, sort_keys=True, default=str) + "\n")
+        if ev["t"] == "pair" and ev["block"] % 10 == 0:
+            print(f"pair {ev['workload']} block {ev['block']}", flush=True)
+
+    spec = json.loads(Path(a.spec).read_text())
+    pairedspeed.worker(spec, emit)
+    emit({"t": "complete", "complete": True, "run_id": spec["run_id"]})
+    return 0
+
+
 def cmd_ab_status(a) -> int:
     d = _ab_dir(a.run)
     st = json.loads((d / "state.json").read_text()) if (d / "state.json").exists() else {}
@@ -818,6 +846,8 @@ def main(argv: list[str] | None = None) -> int:
     om.add_argument("--gaps", action="store_true", help="only the engaged optimizations no served cell proves")
     om.add_argument("--strict", action="store_true", help="exit 1 when there is a gap")
     om.set_defaults(fn=cmd_optmatrix)
+    tr = sub.add_parser("tiers", help="cells per verification cost tier and the models that can run them")
+    tr.set_defaults(fn=cmd_tiers)
     m = sub.add_parser(
         "manifest", help="print every manifest item (id, source, detail)"
     )
@@ -840,6 +870,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument(
         "--only", action="append", metavar="GLOB", help="cell id glob (repeatable)"
     )
+    r.add_argument("--cost", type=int, choices=(0, 1, 2), help="verification cost tier: only the cells whose declared cost is at most this (0 CPU in-process, 1 tiny checkpoint, 2 real model); a tiny:// model runs cost 1 at most anyway")
     r.add_argument(
         "--model",
         metavar="ID",
@@ -875,6 +906,7 @@ def main(argv: list[str] | None = None) -> int:
         "--tier", choices=("quick", "merge", "release", "nightly", "bringup")
     )
     se.add_argument("--only", action="append", metavar="GLOB")
+    se.add_argument("--cost", type=int, choices=(0, 1, 2), help="verification cost tier: only the cells whose declared cost is at most this (0 CPU in-process, 1 tiny checkpoint, 2 real model); a tiny:// model runs cost 1 at most anyway")
     se.add_argument("--models-dir")
     se.add_argument(
         "--events",
@@ -901,6 +933,7 @@ def main(argv: list[str] | None = None) -> int:
         "--tier", choices=("quick", "merge", "release", "nightly", "bringup")
     )
     g.add_argument("--only", action="append", metavar="GLOB")
+    g.add_argument("--cost", type=int, choices=(0, 1, 2), help="verification cost tier: only the cells whose declared cost is at most this (0 CPU in-process, 1 tiny checkpoint, 2 real model); a tiny:// model runs cost 1 at most anyway")
     g.add_argument("--priority", type=int, default=3)
     g.add_argument(
         "--timing",
@@ -965,6 +998,7 @@ def main(argv: list[str] | None = None) -> int:
     ab_.add_argument("--model", required=True, help="catalog model id or checkpoint directory")
     ab_.add_argument("--suite", help=f"{sorted(ab.SUITES)} or a comma list of {sorted(ab.STAGES)}")
     ab_.add_argument("--quick", action="store_true", help="suite quick")
+    ab_.add_argument("--no-ref-cache", action="store_true", help="always run the base arm (default: its deterministic captures come from the reference cache when one exists for this checkpoint, base commit and device class)")
     ab_.add_argument("--label", required=True, help="names the run directory")
     ab_.add_argument("--env", action="append", default=[], metavar="K=V", help="server setting, both arms")
     ab_.add_argument("--cand-env", action="append", default=[], metavar="K=V", help="server setting, candidate only")
@@ -1000,6 +1034,10 @@ def main(argv: list[str] | None = None) -> int:
     aw.add_argument("--spec", required=True)
     aw.add_argument("--events", required=True)
     aw.set_defaults(fn=cmd_ab_worker)
+    pw = sub.add_parser("speed-pairs-worker", help="the queue job of the paired speed stage of ab")
+    pw.add_argument("--spec", required=True)
+    pw.add_argument("--events", required=True)
+    pw.set_defaults(fn=cmd_speed_pairs_worker)
     for name, fn_, doc in (("ab-status", cmd_ab_status, "state of an A/B run"), ("ab-wait", cmd_ab_wait, "block until an A/B run has a verdict (exit code = the verdict's)")):
         q = sub.add_parser(name, help=doc)
         q.add_argument("run", help="run directory or name")
