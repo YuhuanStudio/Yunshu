@@ -61,8 +61,8 @@ ALLOW: dict[str, tuple[int, str]] = {
         "the Hugging Face rope_type name 'llama3' (RopeScalingType.LLAMA3) and its three config keys (llama3_low_freq_factor, llama3_high_freq_factor, llama3_original_max_position) on RopeScalingConfig: spec names, not family branches",
     ),
     "yunshu_engine/model_preprocessor.py": (
-        21,
-        "per-family media preprocessor table keyed by model_type",
+        10,
+        "public preprocessor class names (tests and __init__ import them) and their model_family literals; detection rules live in arch/formats/preprocessors",
     ),
     "yunshu_engine/roofline.py": (4, "roofline example model names in a report table"),
     "yunshu_engine/settings.py": (
@@ -72,10 +72,6 @@ ALLOW: dict[str, tuple[int, str]] = {
     "yunshu_engine/spec_prefill.py": (
         1,
         "_llama_extract_queries: SpecPrefill's llama-style query extraction helper name",
-    ),
-    "yunshu_engine/staged_pipeline.py": (
-        10,
-        "per-family preprocessor registrations (names), same table as model_preprocessor",
     ),
     "yunshu_engine/tool_call_grammar.py": (1, "tool grammar format name (glm47)"),
     "yunshu_engine/tool_call_streamer.py": (1, "tool format name (llama3_pythonic)"),

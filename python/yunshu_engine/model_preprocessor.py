@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Any
 
+from yunshu_engine.arch.formats.preprocessors import detects
+
 logger = logging.getLogger(__name__)
 
 
@@ -72,8 +74,8 @@ class ModelPreprocessor(ABC):
         """Preprocess raw input for the model."""
 
     def detect_model(self, model_config: dict) -> bool:
-        """Detect if the given model config matches this preprocessor."""
-        return False
+        """Detect if the given model config matches this preprocessor (rules in arch/formats/preprocessors)."""
+        return detects(self.model_family, model_config)
 
 
 class QwenOmniAudioPreprocessor(ModelPreprocessor):
@@ -145,9 +147,6 @@ class QwenOmniAudioPreprocessor(ModelPreprocessor):
             warnings=warnings,
         )
 
-    def detect_model(self, model_config: dict) -> bool:
-        model_type = model_config.get("model_type", "").lower()
-        return any(x in model_type for x in ("qwen3_omni", "qwen2_5_omni"))
 
 
 class CosyVoicePhonemePreprocessor(ModelPreprocessor):
@@ -179,8 +178,6 @@ class CosyVoicePhonemePreprocessor(ModelPreprocessor):
             warnings=["CosyVoice phoneme encoder not yet integrated"],
         )
 
-    def detect_model(self, model_config: dict) -> bool:
-        return "cosyvoice" in model_config.get("model_type", "").lower()
 
 
 class Qwen3TTSPreprocessor(ModelPreprocessor):
@@ -269,8 +266,6 @@ class Qwen3TTSPreprocessor(ModelPreprocessor):
             warnings=warnings,
         )
 
-    def detect_model(self, model_config: dict) -> bool:
-        return model_config.get("model_type", "").lower() == "qwen3_tts"
 
 
 class Qwen3ASRPreprocessor(ModelPreprocessor):
@@ -361,8 +356,6 @@ class Qwen3ASRPreprocessor(ModelPreprocessor):
             warnings=warnings,
         )
 
-    def detect_model(self, model_config: dict) -> bool:
-        return model_config.get("model_type", "").lower() == "qwen3_asr"
 
 
 class LLaVAImagePreprocessor(ModelPreprocessor):
@@ -400,9 +393,6 @@ class LLaVAImagePreprocessor(ModelPreprocessor):
             ],
         )
 
-    def detect_model(self, model_config: dict) -> bool:
-        model_type = model_config.get("model_type", "").lower()
-        return model_type in ("llava", "llava_next", "llava_onevision")
 
 
 class QwenVLImagePreprocessor(ModelPreprocessor):
@@ -443,9 +433,6 @@ class QwenVLImagePreprocessor(ModelPreprocessor):
             ],
         )
 
-    def detect_model(self, model_config: dict) -> bool:
-        model_type = model_config.get("model_type", "").lower()
-        return any(x in model_type for x in ("qwen2_vl", "qwen2_5_vl", "qwen3_vl"))
 
 
 class WanVideoPreprocessor(ModelPreprocessor):
@@ -484,8 +471,6 @@ class WanVideoPreprocessor(ModelPreprocessor):
             warnings=["Wan video encoder not yet integrated"],
         )
 
-    def detect_model(self, model_config: dict) -> bool:
-        return "wan" in model_config.get("model_type", "").lower()
 
 
 class GLMOCRPreprocessor(ModelPreprocessor):
@@ -515,11 +500,6 @@ class GLMOCRPreprocessor(ModelPreprocessor):
             warnings=["GLM-OCR layout encoder not yet integrated"],
         )
 
-    def detect_model(self, model_config: dict) -> bool:
-        return (
-            "glm" in model_config.get("model_type", "").lower()
-            and "ocr" in model_config.get("model_type", "").lower()
-        )
 
 
 class DeepSeekOCRPreprocessor(ModelPreprocessor):
@@ -540,11 +520,6 @@ class DeepSeekOCRPreprocessor(ModelPreprocessor):
             warnings=["DeepSeek OCR encoder not yet integrated"],
         )
 
-    def detect_model(self, model_config: dict) -> bool:
-        return (
-            "deepseek" in model_config.get("model_type", "").lower()
-            and "ocr" in model_config.get("model_type", "").lower()
-        )
 
 
 class WhisperSpeechPreprocessor(ModelPreprocessor):
@@ -592,8 +567,6 @@ class WhisperSpeechPreprocessor(ModelPreprocessor):
             warnings=["Whisper mel spectrogram not yet integrated"],
         )
 
-    def detect_model(self, model_config: dict) -> bool:
-        return "whisper" in model_config.get("model_type", "").lower()
 
 
 class PhiVisionPreprocessor(ModelPreprocessor):
@@ -629,9 +602,6 @@ class PhiVisionPreprocessor(ModelPreprocessor):
             warnings=["Phi vision encoder not yet integrated"],
         )
 
-    def detect_model(self, model_config: dict) -> bool:
-        model_type = model_config.get("model_type", "").lower()
-        return "phi3_vision" in model_type or "phi4_vision" in model_type
 
 
 class InternVLImagePreprocessor(ModelPreprocessor):
@@ -673,9 +643,6 @@ class InternVLImagePreprocessor(ModelPreprocessor):
             warnings=["InternVL vision encoder not yet integrated"],
         )
 
-    def detect_model(self, model_config: dict) -> bool:
-        model_type = model_config.get("model_type", "").lower()
-        return "internvl" in model_type
 
 
 class CohereVisionPreprocessor(ModelPreprocessor):
@@ -708,9 +675,6 @@ class CohereVisionPreprocessor(ModelPreprocessor):
             warnings=["Cohere vision encoder not yet integrated"],
         )
 
-    def detect_model(self, model_config: dict) -> bool:
-        model_type = model_config.get("model_type", "").lower()
-        return "cohere2" in model_type and "vision" in model_type
 
 
 class LTXVideoPreprocessor(ModelPreprocessor):
@@ -748,9 +712,6 @@ class LTXVideoPreprocessor(ModelPreprocessor):
             warnings=["LTX video encoder not yet integrated"],
         )
 
-    def detect_model(self, model_config: dict) -> bool:
-        model_type = model_config.get("model_type", "").lower()
-        return "ltx" in model_type and "video" in model_type
 
 
 class InternVLVideoPreprocessor(ModelPreprocessor):
@@ -792,9 +753,6 @@ class InternVLVideoPreprocessor(ModelPreprocessor):
             warnings=["InternVL video encoder not yet integrated"],
         )
 
-    def detect_model(self, model_config: dict) -> bool:
-        model_type = model_config.get("model_type", "").lower()
-        return "internvl" in model_type and "video" in model_type
 
 
 class PreprocessorRegistry:
