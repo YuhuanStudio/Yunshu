@@ -67,6 +67,11 @@ def split_prefill_ready(
     )
 
 
+def drafter_block_size(drafter: Any) -> int:
+    """The drafter config's block size, 0 when it has none (an MTP head's config may carry ``block_size=None``)."""
+    return int(getattr(getattr(drafter, "config", None), "block_size", 0) or 0)
+
+
 def default_block(
     block: int | None, has_drafter: bool, draft_kind: str, drafter_block_size: int
 ) -> int | None:
@@ -253,7 +258,7 @@ def install(
             block,
             drafter is not None,
             draft_kind,
-            int(getattr(getattr(drafter, "config", None), "block_size", 0)),
+            drafter_block_size(drafter),
         )
 
     return kernels, block
