@@ -32,9 +32,15 @@ def load_variant(
     base = _KERNELS_DIR if base_dir is None else Path(base_dir)
     path = base / source_package / f"{source_module}.py"
     caller = sys.modules.get(name)
-    package = caller.__package__ if caller is not None and caller.__package__ is not None else name.rpartition(".")[0]
+    package = (
+        caller.__package__
+        if caller is not None and caller.__package__ is not None
+        else name.rpartition(".")[0]
+    )
 
-    spec = importlib.util.spec_from_file_location(name, path, submodule_search_locations=None)
+    spec = importlib.util.spec_from_file_location(
+        name, path, submodule_search_locations=None
+    )
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot build a module spec for {path}")
     module = importlib.util.module_from_spec(spec)

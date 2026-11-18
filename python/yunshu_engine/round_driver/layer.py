@@ -212,11 +212,11 @@ class PackedLayer(_LayerBase):
         return Drafters(head, dflash, MAX_WINDOW - 1)
 
     def decode_set(self, kv_format: str, dflash: Any = None) -> Any:
-        verifier = arch_registry.load("qwen35").LOAD_HOOKS().exact_speculative_verifier()
+        verifier = (
+            arch_registry.load("qwen35").LOAD_HOOKS().exact_speculative_verifier()
+        )
         return (
-            dflash
-            if dflash is not None
-            else DecodeBatch(self.lm, kv_format, verifier)
+            dflash if dflash is not None else DecodeBatch(self.lm, kv_format, verifier)
         )
 
     def begin_step(self, model: Any, drafted: bool) -> None:
@@ -498,5 +498,7 @@ def default_layer(lm: Any) -> Any:
     """The layer a round driver takes when none is passed: the registry's first layer (Flash-Next) when it serves
     the model, else packed. Same choice as the driver always made; not ``REGISTRY.select`` (dense and generic models
     would change layer)."""
-    first = REGISTRY.layers[0]  # FlashNextLayer: its ``supports`` is ``flashnext.is_flash_next``
+    first = REGISTRY.layers[
+        0
+    ]  # FlashNextLayer: its ``supports`` is ``flashnext.is_flash_next``
     return (first if first.supports(lm) else PackedLayer)(lm)

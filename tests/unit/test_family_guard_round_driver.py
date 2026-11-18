@@ -70,16 +70,16 @@ def test_default_layer_keeps_the_old_choice(monkeypatch: pytest.MonkeyPatch) -> 
     from types import SimpleNamespace
 
     from yunshu_engine.arch.qwen4 import flashnext
-    from yunshu_engine.round_driver import layer as L
+    from yunshu_engine.round_driver import layer as layer_mod
 
     flash = SimpleNamespace(args=SimpleNamespace(model_type="qwen4"))
     lm = SimpleNamespace(args=SimpleNamespace(model_type="qwen3_5"))
     monkeypatch.setattr(flashnext, "is_flash_next", lambda m: m is flash)
-    assert type(L.default_layer(flash)) is L.FlashNextLayer
-    assert type(L.default_layer(lm)) is L.PackedLayer
+    assert type(layer_mod.default_layer(flash)) is layer_mod.FlashNextLayer
+    assert type(layer_mod.default_layer(lm)) is layer_mod.PackedLayer
     # a model the registry would route elsewhere (dense / generic) still gets the packed default, as before
     dense = SimpleNamespace(args=SimpleNamespace(model_type="llama"))
-    assert type(L.default_layer(dense)) is L.PackedLayer
+    assert type(layer_mod.default_layer(dense)) is layer_mod.PackedLayer
 
 
 def test_packed_layer_batch_uses_the_qwen35_verifier() -> None:

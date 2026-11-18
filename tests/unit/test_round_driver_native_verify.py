@@ -93,7 +93,10 @@ def test_native_chain_rejects_alias_before_touching_state():
     cache = []
     with pytest.raises(ValueError, match="independent"):
         native_chain_forward(
-            None, [mx.array([[1]]), mx.array([[2]])], [cache, cache], native=_native_class()
+            None,
+            [mx.array([[1]]), mx.array([[2]])],
+            [cache, cache],
+            native=_native_class(),
         )
 
 
