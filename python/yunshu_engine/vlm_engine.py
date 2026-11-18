@@ -3262,9 +3262,8 @@ class VLMEngine:
                 apc, "reserve_policy"
             ):
                 apc.reserve_policy = gate.apc_reserve_bytes
-        # Per-row-length (ragged) KV + ragged decode attention for the shared
-        # batch and the speculative lane: the layout for every model with
-        # qwen3_5 attention (lossless; measured 2026-09-29).
+        # Ragged decode attention for the speculative lane (the dense-lane route
+        # of every model with qwen3_5 attention; lossless; measured 2026-09-29).
         # KV precision is the user's memory/quality choice.
         precision = settings.get("YUNSHU_KV_PRECISION")
         from .blocks import kv as ragged_kv
@@ -3275,7 +3274,6 @@ class VLMEngine:
             and ragged_kv.supports(self._model.language_model)
         ):
             ragged_kv.install()
-            ragged_kv.enable(None)  # the runner sets the format while it steps
             runner.ragged_kv = precision
         elif precision != "bf16" and not generic_layer:
             logger.warning(

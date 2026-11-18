@@ -14,7 +14,7 @@ description: 雲樞如何以 DFlash2 或 MTP head 每步起草並驗證多個 to
 3. 否則，若 checkpoint 自帶 **MTP head** 就用它（`YUNSHU_MTP`）。
 4. 否則，使用一般解碼。
 
-區塊大小：DFlash 使用 drafter 訓練時的區塊，MTP 為 6，除非設定了 `YUNSHU_MTP_BLOCK_SIZE`。起草在 **round driver** 上進行：每個請求都是一個 row，所有 row 的起草與驗證回合一起執行，每個 row 依其接受率決定深度。row 的輸出不取決於哪些 row 與它共用同一步，因此驗證是無損的。
+區塊大小：DFlash 使用 drafter 訓練時的區塊，MTP 在 Flash-Next（qwen4）上為 2、其他模型為 6，除非設定了 `YUNSHU_MTP_BLOCK_SIZE`。起草在 **round driver** 上進行：每個請求都是一個 row，所有 row 的起草與驗證回合一起執行，每個 row 依其接受率決定深度。row 的輸出不取決於哪些 row 與它共用同一步，因此驗證是無損的。
 
 其他起草來源：
 
@@ -59,7 +59,7 @@ flowchart TD
 |---|---|---|
 | `YUNSHU_VLM_DRAFT` | 未設定 | drafter 目錄、`mtp` 或 `off` |
 | `YUNSHU_MTP` | 開啟 | 使用 checkpoint 的 MTP head |
-| `YUNSHU_MTP_BLOCK_SIZE` | 未設定 | 草稿區塊；未設定時 MTP 為 6，DFlash 為訓練區塊 |
+| `YUNSHU_MTP_BLOCK_SIZE` | 未設定 | 草稿區塊；未設定時 Flash-Next MTP 為 2、其他 MTP 為 6，DFlash 為訓練區塊 |
 | `YUNSHU_SPEC_TREE` | `auto` | `off`、`tree` 或 `auto` 草稿樹驗證器 |
 | `YUNSHU_SPEC_COPY_ROWS` | `32` | 提示複製回合的驗證列數；`0` 停用 |
 | `YUNSHU_DRAFT_BITS` | `8` | DFlash drafter 權重位元數（`8`、`4`，或 `0` 保留原始 bf16） |

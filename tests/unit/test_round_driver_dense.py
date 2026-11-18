@@ -56,7 +56,7 @@ def tiny_dense(seed: int = 0):
     return model
 
 
-def make(adapter, dense_layer: bool, chunk: int = 8):
+def make(adapter, dense_layer: bool, chunk: int = 8, kv_format: str = "bf16"):
     lm = language_model(adapter)
     return drv.RoundDriver(
         adapter,
@@ -64,6 +64,7 @@ def make(adapter, dense_layer: bool, chunk: int = 8):
         stop_tokens=set(),
         chunk=chunk,
         apc=None,
+        kv_format=kv_format,
     )
 
 
@@ -230,3 +231,175 @@ def test_unsupported_names_the_first_mismatch():
     assert "q_norm" in dense.unsupported(other)
     assert dense.why_not(other) == dense.unsupported(other)
     assert "no decoder body" in dense.unsupported(object())
+
+
+# -- n-gram windows on the dense layer (GS-DENSE): rows draft in the slot buffers and equal the plain run -----------------
+from types import SimpleNamespace  # noqa: E402
+
+
+class _Handle:
+    def __init__(self):
+        self.stats = SimpleNamespace(spec_drafted=0, spec_accepted=0, spec_rounds=0, spec_mode=None)
+
+
+def _ngram_request(adapter, ids, n, ngram, handle, **kw):
+    feats = adapter.get_input_embeddings(mx.array(ids, dtype=mx.int32)[None], None, mask=None)
+    return drv.Request(ids, n, handle=handle, prompt_kwargs=feats.to_dict(), draft=False, ngram=ngram, **kw)
+
+
+def _run(d, reqs):
+    out = {}
+    for r in reqs:
+        d.add(r)
+    steps = 0
+    while d.busy():
+        for e in d.step():
+            out.setdefault(e.handle, []).append(e)
+        steps += 1
+        assert steps < 400
+    return out
+
+
+def _dense_run(model, ids, n, ngram, kv_format="bf16", **kw):
+    adapter = textlm.TextModelAdapter(model)
+    d = make(adapter, True, kv_format=kv_format)
+    h = _Handle()
+    out = _run(d, [_ngram_request(adapter, ids, n, ngram, h, **kw)])
+    return out[h], h
+
+
+def test_the_dense_manifest_declares_ngram_windows():
+    from yunshu_engine.arch import registry
+
+    caps = DenseLayer.caps
+    assert caps.ngram is True, "the dense layer must declare n-gram speculation"
+    assert registry.load("dense").MANIFEST
+
+
+def test_a_dense_row_drafts_windows_and_equals_the_plain_run():
+    model = tiny_dense()
+    ids = prompt(12)
+    on, h = _dense_run(model, ids, 48, ngram=True)
+    off, off_h = _dense_run(model, ids, 48, ngram=False)
+    assert [e.token for e in on] == [e.token for e in off]
+    assert h.stats.spec_mode == "ngram" and h.stats.spec_drafted > 0 and h.stats.spec_accepted > 0
+    assert off_h.stats.spec_drafted == 0
+
+
+def test_a_dense_logprobs_row_drafts_and_reports_the_plain_values():
+    model = tiny_dense()
+    ids = prompt(12)
+    on, h = _dense_run(model, ids, 48, ngram=True, logprobs=True, top_logprobs=2)
+    off, _ = _dense_run(model, ids, 48, ngram=False, logprobs=True, top_logprobs=2)
+    assert h.stats.spec_drafted > 0 and h.stats.spec_accepted > 0
+    assert [e.token for e in on] == [e.token for e in off]
+    for a, b in zip(on, off, strict=True):
+        assert a.logprob["token_id"] == b.logprob["token_id"] if "token_id" in a.logprob else True
+        assert abs(a.logprob["logprob"] - b.logprob["logprob"]) < 1e-4
+
+
+def test_concurrent_dense_rows_draft_side_by_side_and_equal_their_solo_runs():
+    model = tiny_dense()
+    adapter = textlm.TextModelAdapter(model)
+    d = make(adapter, True)
+    prompts = [prompt(12, 1), prompt(15, 2), prompt(9, 3)]
+    hs = [_Handle() for _ in prompts]
+    out = _run(d, [_ngram_request(adapter, p, 40, True, h) for p, h in zip(prompts, hs, strict=True)])
+    for p, h in zip(prompts, hs, strict=True):
+        solo, _ = _dense_run(model, p, 40, ngram=True)
+        assert [e.token for e in out[h]] == [e.token for e in solo]
+        assert h.stats.spec_drafted > 0 and h.stats.spec_accepted > 0, "a concurrent dense row never drafted"
+
+
+def test_a_dense_window_leaves_the_slot_length_of_the_kept_tokens():
+    model = tiny_dense()
+    adapter = textlm.TextModelAdapter(model)
+    d = make(adapter, True)
+    h = _Handle()
+    d.add(_ngram_request(adapter, prompt(12), 30, True, h))
+    for _ in range(200):
+        d.step()
+        for r in d.batch.rows:
+            # the keys the batch holds for a row never run past what the row emitted (a rejected tail is overwritten)
+            assert d.batch._len[id(r)] <= r.n + dense.MAX_WINDOW
+        if not d.busy():
+            break
+
+
+@pytest.mark.skipif(not mx.metal.is_available(), reason="the row-exact quantized kernel and the ragged attention are Metal")
+def test_quantized_dense_windows_equal_one_token_decode_bit_for_bit():
+    """The identity gate on the real kernels (tiny quantized llama on the GPU): spec on == spec off, tokens and logprobs
+    equal bit for bit, with the drafter engaged."""
+    import mlx.nn as nn
+
+    mx.set_default_device(mx.gpu)  # the autouse fixture restores the device
+    model = tiny_dense(1)
+    model.set_dtype(mx.bfloat16)  # the ragged attention kernel reads bf16 queries
+    nn.quantize(model, group_size=64, bits=4)
+    mx.eval(model.parameters())
+    assert DenseLayer.supports(textlm.TextLM(model)), dense.why_not(textlm.TextLM(model))
+    for seed_ids in (prompt(12), prompt(20, 3)):
+        on, h = _dense_run(model, seed_ids, 60, ngram=True, logprobs=True, top_logprobs=2)
+        off, _ = _dense_run(model, seed_ids, 60, ngram=False, logprobs=True, top_logprobs=2)
+        assert h.stats.spec_drafted > 0 and h.stats.spec_accepted > 0
+        assert [e.token for e in on] == [e.token for e in off]
+        assert [e.logprob for e in on] == [e.logprob for e in off], "a window changed a reported logprob"
+
+
+def _stage_rows(model, ids, feed, windowed):
+    """Per stage (attn / mlp / out of each layer, then the logits), the rows of the fed tokens: one window of
+    ``len(feed)`` positions or ``len(feed)`` one-token steps over the same prefilled row."""
+    lm = textlm.TextLM(model)
+    batch = dense.DenseBatch(lm)
+    row = _prefilled(model, ids)
+    batch.join([row])
+    batch.rows = [row]
+    seqs = [feed] if windowed else [[t] for t in feed]
+    stages: dict[str, list] = {}
+    for toks in seqs:
+        batch.trace = []
+        logits = batch.forward([len(toks)], mx.array(toks, dtype=mx.int32))
+        batch.trace.append(("logits", logits))
+        mx.eval([a for _, a in batch.trace])
+        for name, a in batch.trace:
+            stages.setdefault(name, []).append(a)
+        batch.commit([len(toks)])
+    return {k: mx.concatenate(v, axis=0) for k, v in stages.items()}
+
+
+@pytest.mark.skipif(not mx.metal.is_available(), reason="the row-exact quantized kernel and the ragged attention are Metal")
+@pytest.mark.parametrize("t", [2, 4])
+def test_a_quantized_dense_window_row_equals_the_one_token_row_stage_by_stage(t):
+    """Names the first stage where a window row differs from the same position decoded alone."""
+    import mlx.nn as nn
+
+    mx.set_default_device(mx.gpu)
+    model = tiny_dense(1)
+    model.set_dtype(mx.bfloat16)
+    nn.quantize(model, group_size=64, bits=4)
+    mx.eval(model.parameters())
+    ids, feed = prompt(20), [9, 21, 30, 5, 44, 17][:t]
+    win = _stage_rows(model, ids, feed, True)
+    one = _stage_rows(model, ids, feed, False)
+    assert list(win) == list(one)
+    for name in win:
+        assert mx.array_equal(win[name], one[name]).item(), f"first divergent stage: {name}"
+
+
+@pytest.mark.skipif(not mx.metal.is_available(), reason="the int8 ragged kernel is Metal")
+def test_int8_kv_dense_windows_equal_one_token_decode_bit_for_bit():
+    """The lossy int8 KV option keeps spec on == spec off: a window position reads the same codes through the same
+    per-head ragged kernel as a one-token step."""
+    import mlx.nn as nn
+
+    mx.set_default_device(mx.gpu)
+    model = tiny_dense(1)
+    model.set_dtype(mx.bfloat16)
+    nn.quantize(model, group_size=64, bits=4)
+    mx.eval(model.parameters())
+    for ids in (prompt(12), prompt(20, 3)):
+        on, h = _dense_run(model, ids, 60, ngram=True, kv_format="int8", logprobs=True, top_logprobs=2)
+        off, _ = _dense_run(model, ids, 60, ngram=False, kv_format="int8", logprobs=True, top_logprobs=2)
+        assert h.stats.spec_drafted > 0 and h.stats.spec_accepted > 0
+        assert [e.token for e in on] == [e.token for e in off]
+        assert [e.logprob for e in on] == [e.logprob for e in off], "an int8-KV window changed a reported logprob"
