@@ -604,7 +604,8 @@ def chain_forward(lm: Any, tokens: list, caches: list, media: list | None = None
                 transaction.abort()
             raise
         return rows
-    return native_chain_forward(lm, tokens, caches)
+    native = qwen4_first_module("language").Qwen4ExpBatchInvariantForward
+    return native_chain_forward(lm, tokens, caches, native=native)
 
 
 class FlashNextBatch(DecodeSet):

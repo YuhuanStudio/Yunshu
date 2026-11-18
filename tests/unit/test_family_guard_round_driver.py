@@ -24,12 +24,9 @@ MOVE_REASON = "family reference moves behind LoadHooks / Traits (REF-GUARD-RD)"
 
 # "yunshu_engine/round_driver/<file>.py" -> (total references, reason). Files with zero references are not listed.
 ALLOW: dict[str, tuple[int, str]] = {
-    "yunshu_engine/round_driver/batch.py": (1, MOVE_REASON),
     "yunshu_engine/round_driver/draftlm.py": (5, MOVE_REASON),
-    "yunshu_engine/round_driver/driver.py": (6, MOVE_REASON),
     "yunshu_engine/round_driver/dspark.py": (4, MOVE_REASON),
     "yunshu_engine/round_driver/layer.py": (22, LAYER_REASON),
-    "yunshu_engine/round_driver/verify.py": (8, MOVE_REASON),
 }
 
 
@@ -59,3 +56,82 @@ def test_round_driver_family_references_only_shrink() -> None:
 
 def test_every_allow_entry_has_a_reason() -> None:
     assert all(r.strip() for _, r in ALLOW.values())
+
+
+def test_driver_and_batch_carry_no_family_reference() -> None:
+    pytest.importorskip("mlx_vlm")
+    actual = _actual()
+    assert "yunshu_engine/round_driver/driver.py" not in actual
+    assert "yunshu_engine/round_driver/batch.py" not in actual
+
+
+def test_default_layer_keeps_the_old_choice(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("mlx_vlm")
+    from types import SimpleNamespace
+
+    from yunshu_engine.arch.qwen4 import flashnext
+    from yunshu_engine.round_driver import layer as layer_mod
+
+    flash = SimpleNamespace(args=SimpleNamespace(model_type="qwen4"))
+    lm = SimpleNamespace(args=SimpleNamespace(model_type="qwen3_5"))
+    monkeypatch.setattr(flashnext, "is_flash_next", lambda m: m is flash)
+    assert type(layer_mod.default_layer(flash)) is layer_mod.FlashNextLayer
+    assert type(layer_mod.default_layer(lm)) is layer_mod.PackedLayer
+    # a model the registry would route elsewhere (dense / generic) still gets the packed default, as before
+    dense = SimpleNamespace(args=SimpleNamespace(model_type="llama"))
+    assert type(layer_mod.default_layer(dense)) is layer_mod.PackedLayer
+
+
+def test_packed_layer_batch_uses_the_qwen35_verifier() -> None:
+    pytest.importorskip("mlx_vlm")
+    from types import SimpleNamespace
+
+    from mlx_vlm.models.qwen3_5 import language as q35
+
+    from yunshu_engine.arch.manifest import LoadHooks
+    from yunshu_engine.arch.qwen35.hooks import Qwen35Hooks
+    from yunshu_engine.round_driver.batch import DecodeBatch
+
+    assert Qwen35Hooks().exact_speculative_verifier() is q35._EXACT_SPECULATIVE_VERIFIER
+    assert LoadHooks().exact_speculative_verifier() is None  # the generic family keeps no verifier
+    lm = SimpleNamespace(model=SimpleNamespace(layers=[SimpleNamespace(is_linear=False)]))
+    sentinel = object()
+    assert DecodeBatch(lm, "bf16", sentinel).verifier is sentinel
+    with pytest.raises(ValueError, match="exact speculative verifier"):
+        DecodeBatch(lm, "bf16")
+
+
+def test_verify_hooks_have_no_family_default() -> None:
+    import inspect
+
+    from yunshu_engine.round_driver import verify
+
+    for fn, name in ((verify.forward, "verifier"), (verify.native_chain_forward, "native")):
+        p = inspect.signature(fn).parameters[name]
+        assert p.kind is inspect.Parameter.KEYWORD_ONLY
+        assert p.default is inspect.Parameter.empty
+
+
+def test_flashnext_chain_forward_passes_its_native_class(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    import mlx.core as mx
+
+    from yunshu_engine.arch.qwen4 import flashnext
+    from yunshu_engine.arch.qwen4.family import qwen4_first_module
+    from yunshu_engine.round_driver import verify
+
+    seen: dict = {}
+
+    def fake(lm, tokens, caches, *, native):
+        seen["native"] = native
+        return "upstream"
+
+    monkeypatch.setattr(flashnext, "_fused_ready", lambda lm, dtype: False)
+    monkeypatch.setattr(flashnext, "_compute_dtype", lambda lm: mx.bfloat16)
+    monkeypatch.setattr(flashnext, "_note_unfused", lambda lm, dtype: None)
+    monkeypatch.setattr(verify, "native_chain_forward", fake)
+    lm = SimpleNamespace(model=object())
+    got = flashnext.chain_forward(lm, [mx.zeros((1, 2), dtype=mx.int32)], [object()])
+    assert got == "upstream"
+    assert seen["native"] is qwen4_first_module("language").Qwen4ExpBatchInvariantForward

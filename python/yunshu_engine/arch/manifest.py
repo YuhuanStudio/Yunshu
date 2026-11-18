@@ -197,6 +197,11 @@ class LoadHooks:
         """True when the family's layer serves this language model on the round driver unconditionally."""
         return False
 
+    def exact_speculative_verifier(self) -> object:
+        """The family's exact speculative verifier: the row-invariant verify ops a packed decode batch runs.
+        None when the family has none."""
+        return None
+
     def load_draft_head(self, config: dict):
         """The family's retained native draft head (None: not this family's mechanism)."""
         return None

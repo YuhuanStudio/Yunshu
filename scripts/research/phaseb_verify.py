@@ -232,6 +232,7 @@ def native_tiny():
 def run_native_tiny(a, write):
     import mlx.core as mx
 
+    from yunshu_engine.arch.qwen4.family import qwen4_first_module
     from yunshu_engine.round_driver.verify import native_chain_forward
 
     lm = native_tiny()
@@ -253,7 +254,12 @@ def run_native_tiny(a, write):
                 lm.speculative_verify_hidden(t, c)
                 for t, c in zip(tokens, solo, strict=True)
             ]
-            results = native_chain_forward(lm, tokens, packed)
+            results = native_chain_forward(
+                lm,
+                tokens,
+                packed,
+                native=qwen4_first_module("language").Qwen4ExpBatchInvariantForward,
+            )
             for b, ((ref, _, st), (got, pt)) in enumerate(
                 zip(references, results, strict=True)
             ):

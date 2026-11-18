@@ -49,7 +49,6 @@ from typing import Any, cast
 import mlx.core as mx
 import numpy as np
 
-from yunshu_engine.arch.qwen4 import flashnext
 from yunshu_engine.arch.qwen35.forward import Segment
 from yunshu_engine.round_driver import replay
 
@@ -70,7 +69,7 @@ from ..serving.work_scheduler import (
 )
 from .allocate import CostCurve, allocate, chain
 from .batch import MAX_WINDOW, DecodeBatch
-from .layer import FlashNextLayer, PackedLayer, language_model
+from .layer import default_layer, language_model
 from .stage_profile import RoundProfile
 
 logger = logging.getLogger(__name__)
@@ -536,10 +535,7 @@ class RoundDriver:
         # The model layer (round_driver/layer.py) owns the family's head, DFlash batch, default draft width
         # and decode set. Without one: Flash-Next when the model is Flash-Next, else packed.
         if layer is None:
-            if flashnext.is_flash_next(self.lm):
-                layer = FlashNextLayer(self.lm)
-            else:
-                layer = PackedLayer(self.lm)
+            layer = default_layer(self.lm)
         if layer.lm is not self.lm:
             raise ValueError(
                 "round driver: the layer is bound to another language model"

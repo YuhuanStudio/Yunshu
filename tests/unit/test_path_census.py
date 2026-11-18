@@ -265,18 +265,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-3",
         "DFlash shape-plan GDN window, delegates to the same recurrence",
     ),
-    "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_verify_fused.py::_kernel": (
-        "2 gdn",
-        "b",
-        "PU-2",
-        "fused verify GDN kernel, oMLX copy",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_gdn_verify_fused.py::_kernel": (
-        "2 gdn",
-        "b",
-        "PU-2",
-        "fused verify GDN kernel, omlx_q4 copy (vendored 125ca681)",
-    ),
     "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::gdn_prework_fused": (
         "2 gdn",
         "b",
@@ -288,24 +276,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "b",
         "PU-2",
         "GDN prework fused, omlx_q4 copy (2346 lines)",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_verify_fused.py::replay_state": (
-        "2 gdn",
-        "b",
-        "PU-2",
-        "verify replay state, oMLX copy",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_verify_fused.py::apply_arrays_cache_replay_patch": (
-        "2 gdn",
-        "b",
-        "PU-2",
-        "verify-cache replay patch, oMLX copy",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_gdn_verify_fused.py::apply_arrays_cache_replay_patch": (
-        "2 gdn",
-        "b",
-        "PU-2",
-        "verify-cache replay patch, omlx_q4 copy",
     ),
     # 3 moe
     "yunshu_engine/arch/qwen35/kernels/omlx/moe_verify_gather.py::fused_switch": (
@@ -404,54 +374,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "b",
         "PU-6",
         "dense SwiGLU on prefill via the lane linear, same math as rows",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx/row_exact_qmv.py::quantized_linear": (
-        "4 linear",
-        "b",
-        "PU-2",
-        "oMLX row-exact QMV, copy of omlx_q4",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx/row_exact_qmv.py::quantized_linears": (
-        "4 linear",
-        "b",
-        "PU-2",
-        "oMLX row-exact QMV batch, copy of omlx_q4",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx/row_exact_qmv.py::rows_qmv": (
-        "4 linear",
-        "b",
-        "PU-2",
-        "oMLX row-exact QMV over rows, copy of omlx_q4",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx/row_exact_qmv.py::one_row_qmv": (
-        "4 linear",
-        "b",
-        "PU-2",
-        "oMLX one-row QMV, copy of omlx_q4",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx_q4/row_exact_qmv.py::quantized_linear": (
-        "4 linear",
-        "b",
-        "PU-2",
-        "omlx_q4 row-exact QMV (329 diff lines from oMLX)",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx_q4/row_exact_qmv.py::quantized_linears": (
-        "4 linear",
-        "b",
-        "PU-2",
-        "omlx_q4 row-exact QMV batch",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx_q4/row_exact_qmv.py::rows_qmv": (
-        "4 linear",
-        "b",
-        "PU-2",
-        "omlx_q4 row-exact QMV over rows",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx_q4/row_exact_qmv.py::one_row_qmv": (
-        "4 linear",
-        "b",
-        "PU-2",
-        "omlx_q4 one-row QMV",
     ),
     # 5 kv
     "yunshu_engine/round_driver/dense.py::DenseBatch": (
@@ -705,18 +627,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-3",
         "fused conv for S>=3 and fused norm for D==128 vs the stock path",
     ),
-    "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_verify_qmm.py::_sg8_geometry": (
-        "10 thresholds",
-        "b",
-        "PU-2",
-        "K>=16384 split limit, copied in both omlx trees",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_verify_qmm.py::_sg8_geometry": (
-        "10 thresholds",
-        "b",
-        "PU-2",
-        "K>=16384 split limit, copied in both omlx trees",
-    ),
     "yunshu_engine/arch/qwen35/dflash_plan.py::reorder": (
         "10 thresholds",
         "b",
@@ -725,23 +635,24 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 109
+BUDGET = 94
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 23,
-    "2 gdn": 18,
+    "2 gdn": 13,
     "3 moe": 8,
-    "4 linear": 16,
+    "4 linear": 8,
     "5 kv": 6,
     "6 prefill": 14,
     "7 speculative": 14,
     "8 sampling": 4,
     "9 hooks": 2,
-    "10 thresholds": 4,
+    "10 thresholds": 2,
 }
 
 # Every kernel module under yunshu_engine/kernels/, yunshu_engine/blocks/ and yunshu_engine/arch/*/kernels/,
 # with the mechanism it implements ("other" = not a census mechanism: infrastructure, probes, vendored caches).
 KNOWN_KERNEL_MODULES: dict[str, str] = {
+    "yunshu_engine/arch/qwen35/kernels/_variant.py": "other",
     "yunshu_engine/arch/qwen35/kernels/gdn_replay.py": "2 gdn",
     "yunshu_engine/arch/qwen35/kernels/omlx/module_cache.py": "other",
     "yunshu_engine/arch/qwen35/kernels/omlx/moe_verify_gather.py": "3 moe",
