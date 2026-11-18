@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..blocks.speculative import commit_rows
+
 
 class DecodeSet:
     """Base of the decode sets (``DecodeBatch``, ``FlashNextBatch``, ``GenericBatch``, ``DFlashBatch``)."""
@@ -50,6 +52,11 @@ class DecodeSet:
         """A failed forward: undo every open window (``abort_window`` per row)."""
         for row in self.rows:
             self.abort_window(row)
+
+    def commit(self, used: list[int]) -> None:
+        """Close one round: row ``b`` keeps its first ``used[b]`` window positions (``1 <= used <= len(window)``),
+        then the set ends the window. One kept length per row."""
+        commit_rows(self, used)
 
     def end_window(self) -> None:
         """The round's windows are all committed: drop what the layer held for them (default: nothing)."""

@@ -35,7 +35,6 @@ from typing import Any, cast
 
 import mlx.core as mx
 
-from ..blocks.speculative import commit_rows
 from .decode_set import DecodeSet
 from .ngram import LAST_HIDDEN
 
@@ -711,17 +710,9 @@ class GenericBatch(DecodeSet):
         if txn is not None:
             txn.abort()
 
-    def abort(self) -> None:
-        """Undo every open window transaction (a failed forward leaves the caches as before it)."""
-        for row in self.rows:
-            self.abort_window(row)
-
     def end_window(self) -> None:
         self._open.clear()
         self._txns.clear()
-
-    def commit(self, used: list[int]) -> None:
-        commit_rows(self, used)
 
 
 __all__ = [

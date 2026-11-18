@@ -18,7 +18,6 @@ def _spied(cls):
     """An instance of ``cls`` with its three window hooks replaced by a recorder (no model, no caches)."""
     calls: list = []
     obj = object.__new__(cls)
-    obj._last = object()  # an open window (DecodeBatch and FlashNextBatch assert it)
     obj.rows = [SimpleNamespace(i=0), SimpleNamespace(i=1), SimpleNamespace(i=2)]
     obj.commit_window = lambda row, path: calls.append(("commit", row.i, list(path)))
     obj.abort_window = lambda row: calls.append(("abort", row.i))
