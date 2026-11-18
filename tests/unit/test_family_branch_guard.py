@@ -60,10 +60,6 @@ ALLOW: dict[str, tuple[int, str]] = {
         15,
         "llama3 rope-scaling parameter names and warmup prompt families",
     ),
-    "yunshu_engine/model_patches.py": (
-        10,
-        "detect_model_family name classifier (deepseek, gemma, llama, glm, mistral); needs an arch/formats model_family kind",
-    ),
     "yunshu_engine/model_preprocessor.py": (
         21,
         "per-family media preprocessor table keyed by model_type",

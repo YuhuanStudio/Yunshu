@@ -48,23 +48,8 @@ def _get_config(model: Any) -> Any:
 
 
 def detect_model_family(model_name: str) -> str:
-    """Detect model family from model name."""
-    name_lower = model_name.lower()
-    if "deepseek" in name_lower:
-        return "deepseek"
-    if "qwen" in name_lower:
-        return "qwen"
-    if "gemma" in name_lower:
-        return "gemma"
-    if "llama" in name_lower:
-        return "llama"
-    if "glm" in name_lower:
-        return "glm"
-    if "mistral" in name_lower or "mixtral" in name_lower:
-        return "mistral"
-    if "phi" in name_lower:
-        return "phi"
-    return "generic"
+    """Detect model family from model name (the ordered hints of ``arch/formats/model_family.py``)."""
+    return formats.match("model_family", model_name.lower(), "generic") or "generic"
 
 
 def get_model_capabilities(model: Any, model_name: str) -> dict[str, Any]:
