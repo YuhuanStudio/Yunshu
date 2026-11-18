@@ -30,7 +30,6 @@ FAMILY_OWNED: dict[str, str] = {
     "yunshu_engine/kernels/": "family kernels (qwen3_5 GDN, qwen4 QSA/HC, omlx verify) selected by the layer",
     "yunshu_engine/blocks/": "shared blocks that patch the Qwen3.5 upstream classes they replace",
     "yunshu_engine/round_driver/": "adapter registry and the family forwards it composes (own guard below)",
-    "yunshu_engine/ple_": "alias shims of the PLE modules moved to arch/qwen4 (MODV2 A3); vlm_engine / memory_admission / admin_prepare still import them, moving to load hooks",
     "yunshu_engine/gemma4_assistant.py": "Gemma-4 assistant drafter",
     "yunshu_engine/gemma_embedding_engine.py": "Gemma embedding engine",
     "yunshu_engine/embedding_gemma2": "Gemma-2 embedding model",

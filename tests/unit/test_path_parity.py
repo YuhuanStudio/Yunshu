@@ -71,8 +71,6 @@ def _modules() -> dict[str, Path]:
     for p in PKG.rglob("*.py"):
         if "_vendor" in p.parts or "__pycache__" in p.parts:
             continue
-        if "(MODV2 A" in p.read_text()[:300]:
-            continue  # alias shim at an old import path (the module lives under arch/<family>)
         mods[
             ".".join(p.relative_to(PKG).with_suffix("").parts).removesuffix(".__init__")
         ] = p
