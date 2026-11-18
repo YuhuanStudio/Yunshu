@@ -14,7 +14,9 @@ from typing import Any, cast
 TAIL_ALIGN = 64  # split-invariant prefill boundaries
 
 
-def grid_checkpoints(ckpts: list, atom: Callable[[int], int], split_invariant: bool) -> list:
+def grid_checkpoints(
+    ckpts: list, atom: Callable[[int], int], split_invariant: bool
+) -> list:
     """The checkpoints a prompt may be cut at. A layer whose prefill is not split-invariant gives different bits
     when a span is cut where the plain (cache-off) plan has no cut, so its checkpoints sit only on the atom grid:
     a cache hit and a cold prefill then run the same spans. A split-invariant layer keeps every checkpoint."""
