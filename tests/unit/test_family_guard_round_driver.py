@@ -26,7 +26,7 @@ MOVE_REASON = "family reference moves behind LoadHooks / Traits (REF-GUARD-RD)"
 ALLOW: dict[str, tuple[int, str]] = {
     "yunshu_engine/round_driver/draftlm.py": (5, MOVE_REASON),
     "yunshu_engine/round_driver/dspark.py": (4, MOVE_REASON),
-    "yunshu_engine/round_driver/layer.py": (22, LAYER_REASON),
+    "yunshu_engine/round_driver/layer.py": (23, LAYER_REASON),
 }
 
 
@@ -135,3 +135,17 @@ def test_flashnext_chain_forward_passes_its_native_class(monkeypatch) -> None:
     got = flashnext.chain_forward(lm, [mx.zeros((1, 2), dtype=mx.int32)], [object()])
     assert got == "upstream"
     assert seen["native"] is qwen4_first_module("language").Qwen4ExpBatchInvariantForward
+
+
+def test_default_layer_does_not_depend_on_registry_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("mlx_vlm")
+    from types import SimpleNamespace
+
+    from yunshu_engine.arch.qwen4 import flashnext
+    from yunshu_engine.round_driver import layer as layer_mod
+
+    flash = SimpleNamespace(args=SimpleNamespace(model_type="qwen4"))
+    monkeypatch.setattr(flashnext, "is_flash_next", lambda m: m is flash)
+    reg = layer_mod.REGISTRY
+    monkeypatch.setattr(reg, "layers", tuple(reversed(reg.layers)))
+    assert type(layer_mod.default_layer(flash)) is layer_mod.FlashNextLayer

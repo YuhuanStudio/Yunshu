@@ -19,6 +19,7 @@ the round driver's forward and every other caller of those modules then use it.
 
 from __future__ import annotations
 
+import enum
 import logging
 from collections.abc import Callable
 from typing import Any
@@ -116,6 +117,67 @@ def _note_stock_prefill(m: int, k: int, n: int, bits: int) -> None:
         "nax_prefill_shape",
         lambda: f"rows={m} K={k} N={n} bits={bits}: no NAX atom or tail, stock QMM",
     )
+
+
+class LinearRoute(enum.Enum):
+    """Which kernel a lane projection call takes. Chosen by ``linear_route`` from the call's shape and the armed mode,
+    never from the model or its family (the first op of the shape-keyed route table, MODV2 T-78 / T-82)."""
+
+    SPLIT_NARROW_ATOM = "split_narrow_atom"  # split-invariant prefill, narrow/wide output, full-atom single launch
+    SPLIT_NARROW_PIECE = (
+        "split_narrow_piece"  # same outputs, at most one piece: the lane rows kernel
+    )
+    SPLIT_NARROW_LANE = (
+        "split_narrow_lane"  # same outputs, more than one piece: lane only
+    )
+    SPLIT_UNQUALIFIED = "split_unqualified"  # a projection split-invariant prefill cannot take: an error
+    SPLIT_ATOM = "split_atom"  # full NAX atoms
+    SPLIT_TAIL = "split_tail"  # M64 tail of the atom arithmetic
+    STOCK_NARROW_ATOM = "stock_narrow_atom"  # stock-rows mode: narrow full atoms
+    STOCK_ATOM = "stock_atom"
+    STOCK_TAIL = "stock_tail"
+    STOCK_QMM = (
+        "stock_qmm"  # NAX device, no atom or tail takes the rows: stock QMM, counted
+    )
+    LANE_PIECE = "lane_piece"  # at most one piece of rows
+    LANE_PIECES = "lane_pieces"  # more rows: the lane kernel in pieces
+
+
+def linear_route(
+    m: int,
+    k: int,
+    n: int,
+    bits: int,
+    group: int,
+    tiled: bool,
+    *,
+    split: bool,
+    stock_rows: int,
+) -> LinearRoute:
+    """The kernel for an ``m``-row call of a ``k`` x ``n`` projection. ``split`` is split-invariant prefill running
+    (``gdn_prefill.split_enabled() and in_prefill()``); ``stock_rows`` is the armed stock-rows threshold (0: off).
+    Each envelope is the owning kernel's own predicate (``nax_prefill``); this function only orders them."""
+    R = LinearRoute
+    if split:
+        if n < NARROW or n >= 100_000:
+            if nax_prefill.narrow_eligible(m, k, n, bits, group):
+                return R.SPLIT_NARROW_ATOM
+            return R.SPLIT_NARROW_PIECE if m <= PIECE else R.SPLIT_NARROW_LANE
+        if not nax_prefill.split_eligible(m, k, n, bits, group, tiled):
+            return R.SPLIT_UNQUALIFIED
+        if nax_prefill.eligible(m, k, n, bits, group, tiled):
+            return R.SPLIT_ATOM
+        return R.SPLIT_TAIL
+    if stock_rows and m > stock_rows:
+        if nax_prefill.narrow_eligible(m, k, n, bits, group):
+            return R.STOCK_NARROW_ATOM
+        if nax_prefill.eligible(m, k, n, bits, group, tiled):
+            return R.STOCK_ATOM
+        if nax_prefill.tail_eligible(m, k, n, bits, group, tiled):
+            return R.STOCK_TAIL
+        if n >= NARROW:
+            return R.STOCK_QMM
+    return R.LANE_PIECE if m <= PIECE else R.LANE_PIECES
 
 
 class LaneLinear(nn.Module):
@@ -318,86 +380,42 @@ class LaneLinear(nn.Module):
         if dtype != mx.bfloat16:
             x2 = x2.astype(mx.bfloat16)
         m = int(x2.shape[0])
-        if gdn_prefill.split_enabled() and gdn_prefill.in_prefill():
-            if self.output_dims < NARROW or self.output_dims >= 100_000:
-                # Both have fixed per-row reductions. Preserve the measured
-                # single-launch schedule for full-atom narrow gates.
-                if nax_prefill.narrow_eligible(
-                    m, self.input_dims, self.output_dims, self.bits, self.group_size
-                ):
-                    y = self._rows(x2, prefill_narrow=True)
-                    if "bias" in self:
-                        y = y + self["bias"]
-                    return y.reshape(*lead, self.output_dims).astype(dtype)
-                if m <= PIECE:
-                    y = self._rows(
-                        x2,
-                        cache_input=x
-                        if _SUM_REUSE and dtype == mx.bfloat16 and m <= 128
-                        else None,
-                    )
-                    if "bias" in self:
-                        y = y + self["bias"]
-                    return y.reshape(*lead, self.output_dims).astype(dtype)
-                return self.lane_only(x)
-            if not nax_prefill.split_eligible(
-                m,
-                self.input_dims,
-                self.output_dims,
-                self.bits,
-                self.group_size,
-                self.tiled,
-            ):
-                raise ValueError("unqualified split-invariant prefill projection")
-            # Full atoms keep their measured M128/M64 schedule; short or
-            # unaligned pieces use the equivalent M64 row loader.
-            if nax_prefill.eligible(
-                m,
-                self.input_dims,
-                self.output_dims,
-                self.bits,
-                self.group_size,
-                self.tiled,
-            ):
-                y = nax_prefill.matmul(x2, self.weight, self.sbt, bits=self.bits)
-            else:
-                y = nax_prefill.split_matmul(x2, self.weight, self.sbt, bits=self.bits)
-        elif (
-            STOCK_ROWS
-            and m > STOCK_ROWS
-            and nax_prefill.narrow_eligible(
-                m, self.input_dims, self.output_dims, self.bits, self.group_size
-            )
-        ):
+        route = linear_route(
+            m,
+            self.input_dims,
+            self.output_dims,
+            self.bits,
+            self.group_size,
+            self.tiled,
+            split=gdn_prefill.split_enabled() and gdn_prefill.in_prefill(),
+            stock_rows=STOCK_ROWS,
+        )
+        R = LinearRoute
+        reuse = x if _SUM_REUSE and dtype == mx.bfloat16 and m <= 128 else None
+        if route is R.SPLIT_NARROW_ATOM:
+            # Both have fixed per-row reductions. Preserve the measured single-launch schedule for full-atom
+            # narrow gates.
+            y = self._rows(x2, prefill_narrow=True)
+        elif route is R.SPLIT_NARROW_PIECE:
+            y = self._rows(x2, cache_input=reuse)
+        elif route is R.SPLIT_NARROW_LANE:
+            return self.lane_only(x)
+        elif route is R.SPLIT_UNQUALIFIED:
+            raise ValueError("unqualified split-invariant prefill projection")
+        elif route is R.SPLIT_ATOM:
+            # Full atoms keep their measured M128/M64 schedule.
+            y = nax_prefill.matmul(x2, self.weight, self.sbt, bits=self.bits)
+        elif route is R.SPLIT_TAIL:
+            # Short or unaligned pieces use the equivalent M64 row loader.
+            y = nax_prefill.split_matmul(x2, self.weight, self.sbt, bits=self.bits)
+        elif route is R.STOCK_NARROW_ATOM:
             nax_prefill.record_dispatch(m, self.input_dims, self.output_dims, self.bits)
             y = self._rows(x2, prefill_narrow=True)
-        elif (
-            STOCK_ROWS
-            and m > STOCK_ROWS
-            and nax_prefill.eligible(
-                m,
-                self.input_dims,
-                self.output_dims,
-                self.bits,
-                self.group_size,
-                self.tiled,
-            )
-        ):
+        elif route is R.STOCK_ATOM:
             y = nax_prefill.matmul(x2, self.weight, self.sbt, bits=self.bits)
-        elif (
-            STOCK_ROWS
-            and m > STOCK_ROWS
-            and nax_prefill.tail_eligible(
-                m,
-                self.input_dims,
-                self.output_dims,
-                self.bits,
-                self.group_size,
-                self.tiled,
-            )
-        ):
+        elif route is R.STOCK_TAIL:
             y = nax_prefill.tail_matmul(x2, self.weight, self.sbt, bits=self.bits)
-        elif STOCK_ROWS and m > STOCK_ROWS and self.output_dims >= NARROW:
+        elif route is R.STOCK_QMM:
             # NAX device, but no atom or tail takes these rows
             if nax_prefill.enabled():
                 _note_stock_prefill(m, self.input_dims, self.output_dims, self.bits)
@@ -411,13 +429,8 @@ class LaneLinear(nn.Module):
                 group_size=self.group_size,
                 bits=self.bits,
             )
-        elif m <= PIECE:
-            y = self._rows(
-                x2,
-                cache_input=x
-                if _SUM_REUSE and dtype == mx.bfloat16 and m <= 128
-                else None,
-            )
+        elif route is R.LANE_PIECE:
+            y = self._rows(x2, cache_input=reuse)
         else:
             y = mx.concatenate(
                 [self._rows(x2[i : i + PIECE]) for i in range(0, m, PIECE)], axis=0
@@ -527,7 +540,9 @@ def register_quantized_linear(fn: Callable[[Any, mx.array], mx.array]) -> None:
 def get_quantized_linear() -> Callable[[Any, mx.array], mx.array]:
     """The registered row-exact quantized projection; raises when no family hook registered one."""
     if _QUANTIZED_LINEAR is None:
-        raise RuntimeError("no row-exact quantized projection registered (LoadHooks.install_kernels did not run)")
+        raise RuntimeError(
+            "no row-exact quantized projection registered (LoadHooks.install_kernels did not run)"
+        )
     return _QUANTIZED_LINEAR
 
 
