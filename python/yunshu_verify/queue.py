@@ -58,7 +58,11 @@ def snapshot_tree(log: Callable[[str], None] = print) -> Path:
     d = SNAPSHOTS / sha[:12]
     if not d.exists():
         SNAPSHOTS.mkdir(parents=True, exist_ok=True)
-        subprocess.run([*git, "worktree", "add", "--detach", str(d), sha], capture_output=True, text=True, check=True)
+        r = subprocess.run([*git, "worktree", "add", "--detach", str(d), sha], capture_output=True, text=True)
+        if r.returncode != 0:  # two submits racing on one sha: the other one's tree is the same tree, if it is really at sha
+            at = subprocess.run(["git", "-C", str(d), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+            if at != sha:
+                raise subprocess.CalledProcessError(r.returncode, r.args, r.stdout, r.stderr)
     now = time.time()
     for old in SNAPSHOTS.iterdir():  # keep the recent ones: a queued job may still need an earlier tree
         if old != d and now - old.stat().st_mtime > SNAPSHOT_KEEP_S:

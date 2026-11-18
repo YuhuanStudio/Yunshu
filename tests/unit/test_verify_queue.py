@@ -335,3 +335,27 @@ def test_a_cell_that_already_failed_keeps_its_own_verdict():
 def test_a_failing_memory_cell_still_reports_the_servers_own_compressed_growth():
     out = _run([100 * MIB, 130 * MIB], status="FAIL")
     assert out.status == "FAIL" and any(m["name"] == "process_compressed_growth_mib" and m["value"] == 30.0 for m in out.metrics)
+
+
+def test_snapshot_tree_tolerates_a_racing_submit(tmp_path, monkeypatch):
+    """Two submits on one sha: the loser's ``worktree add`` fails because the winner made the tree; the tree is accepted (gate6-main-fn died on this)."""
+    import subprocess
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+    import os
+
+    run = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True, env={**os.environ, **env})  # noqa: E731
+    run("init", "-q")
+    (repo / "f").write_text("x")
+    run("add", "f")
+    run("commit", "-qm", "c")
+    sha = run("rev-parse", "HEAD").stdout.decode().strip()
+    snaps = tmp_path / "snaps"
+    monkeypatch.setattr(queue, "REPO_ROOT", repo)
+    monkeypatch.setattr(queue, "SNAPSHOTS", snaps)
+    run("worktree", "add", "--detach", str(snaps / sha[:12]), sha)  # the winner, made between the loser's exists() and its add
+    real_exists = Path.exists
+    monkeypatch.setattr(Path, "exists", lambda p: False if p == snaps / sha[:12] else real_exists(p))
+    assert queue.snapshot_tree(log=lambda m: None) == snaps / sha[:12]
