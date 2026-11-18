@@ -37,7 +37,6 @@ def main() -> int:
     ap.add_argument("--tokens", type=int, default=128)
     ap.add_argument("--prompt", default="prose")
     ap.add_argument("--prompt-tokens", type=int, default=0, help="a prompt of about this many tokens (text repeated)")
-    ap.add_argument("--pagecache", action="store_true", help="read experts through the page cache (no F_NOCACHE)")
     ap.add_argument("--compare", nargs=2)
     a = ap.parse_args()
     if a.compare:
@@ -51,7 +50,7 @@ def main() -> int:
 
     t0 = time.time()
     model, processor = load(a.model, lazy=bool(a.fraction))
-    arenas = es.attach(model, a.model, a.fraction, nocache=not a.pagecache) if a.fraction else None
+    arenas = es.attach(model, a.model, a.fraction) if a.fraction else None
     mx.eval(model.parameters())
     print(f"loaded {time.time() - t0:.0f}s, mem {mx.get_active_memory() / 2**30:.1f} GiB", flush=True)
     tok = getattr(processor, "tokenizer", processor)

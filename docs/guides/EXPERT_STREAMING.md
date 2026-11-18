@@ -15,16 +15,14 @@ YUNSHU_ESTREAM_RESIDENT=0.5 yunshu serve -m <MoE checkpoint>
   arena holds the resident share of that layer's experts; an expert -> slot table and an LRU order decide
   what stays.
 - **Misses are read on demand.** Before a layer runs, the routed expert ids are read back to the host (one
-  sync per layer). Experts not in the arena are read with `pread` from the checkpoint's own files into free
-  or evicted slots (`F_NOCACHE`, so the pages are not kept in the buffer cache). The unchanged `SwitchGLU`
-  then runs on the slot ids. A layer that routes to more distinct experts than the arena holds runs in
-  groups and merges the per-pair outputs.
-- **Optional pack step.** `yunshu_engine.expert_stream.pack(model_dir)` rewrites each layer's experts into
-  `<model>/estream-pack/layer_N.bin` with one contiguous record per expert, plus `manifest.json`. A miss is
-  then one read per expert instead of one read per tensor. It is offline and lossless, and it is a second copy
-  of the expert bytes on disk (the original safetensors stay). With a manifest present, the loader checks file
-  sizes and tensor names against the checkpoint and raises if they differ (re-run the pack); without one, the
-  per-tensor reads are used.
+  sync per layer). Experts not in the arena are loaded from the checkpoint's own files straight into free
+  or evicted slots with Metal fast resource loading (`MTLIOCommandQueue`, high priority, one batch of loads per
+  miss, no host buffer and no copy). The unchanged `SwitchGLU` then runs on the slot ids. A layer that routes
+  to more distinct experts than the arena holds runs in groups and merges the per-pair outputs.
+- **One reader.** Metal IO is the only reader, there is no fallback: when the machine cannot use it the load
+  fails with a clear error. On GLM-5.3 (identical replies) it decoded 47% faster than the earlier host-buffer
+  `pread` reader on a Thunderbolt SSD and 30% faster on the internal SSD. The earlier pack step (a second
+  contiguous copy of the experts) is gone: it only existed to cut the number of `pread` calls.
 
 ## The setting
 
