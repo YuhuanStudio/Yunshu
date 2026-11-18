@@ -10,7 +10,9 @@ that is served. The code moved here unchanged; only its inputs became parameters
 
 from __future__ import annotations
 
+import enum
 import logging
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,63 @@ from . import settings
 
 # Log records keep the logger name they had inside VLMEngine.
 logger = logging.getLogger("yunshu_engine.vlm_engine")
+
+
+class ServingPlan(enum.Enum):
+    """Which serving kernel setup ``install`` runs (``serving_plan``)."""
+
+    OWN_FORWARD = "own_forward"  # the family has its own forward and configures itself through its hooks
+    VERIFY_STACK = "verify_stack"  # the shared row-invariant verify kernels (a drafter, or a spec-family model)
+    NONE = "none"  # nothing to install
+
+
+def serving_plan(
+    own_forward: bool, has_drafter: bool, spec_family: bool
+) -> ServingPlan:
+    """The setup for a model: its own forward wins; otherwise a drafter or a spec family gets the verify stack."""
+    if own_forward:
+        return ServingPlan.OWN_FORWARD
+    if has_drafter or spec_family:
+        return ServingPlan.VERIFY_STACK
+    return ServingPlan.NONE
+
+
+def split_prefill_ready(
+    nax_prefill_id: Any,
+    attn_prefill_id: Any,
+    prefill_gdn: str,
+    projections: Iterable[tuple[int, int, int, int, bool]],
+    *,
+    narrow: int,
+    wide: int,
+    split_eligible: Callable[[int, int, int, int, int, bool], bool],
+) -> bool:
+    """Whether the jointly qualified split-invariant prefill kernels can all run: NAX and tile attention engaged,
+    chunked GDN, and every lane projection ``(output_dims, input_dims, bits, group_size, tiled)`` either narrow, wide
+    (fixed per-row reductions) or accepted by ``split_eligible`` at 64 rows."""
+    return bool(
+        nax_prefill_id
+        and attn_prefill_id
+        and prefill_gdn == "chunked"
+        and all(
+            out < narrow
+            or out >= wide
+            or split_eligible(64, inp, out, bits, group, tiled)
+            for out, inp, bits, group, tiled in projections
+        )
+    )
+
+
+def default_block(
+    block: int | None, has_drafter: bool, draft_kind: str, drafter_block_size: int
+) -> int | None:
+    """The speculative block when none was given: a DFlash drafter's trained block size, else 6 (the MTP peak of the
+    invariant kernels). A given block, or no drafter, keeps ``block``."""
+    if block is None and has_drafter:
+        if draft_kind == "dflash":
+            return int(drafter_block_size) or None
+        return 6
+    return block
 
 
 def install(
@@ -48,15 +107,15 @@ def install(
         from .arch import registry
 
         hooks = registry.load_hooks(config)
-    own = hooks.own_forward
+    plan = serving_plan(hooks.own_forward, drafter is not None, spec_family)
     kernels = None
     # M1-M4 only; bounds the unfused head-dim-256 prefill score matrix
     sdpa_chunk.install()
     # Spec off on a spec family still runs the lane's plain-decode arithmetic
     # (invariant kernels), so spec on == spec off token-for-token.
-    if own:
+    if plan is ServingPlan.OWN_FORWARD:
         kernels, block = hooks.configure_serving(lm, drafter, block)
-    if not own and (drafter is not None or spec_family):
+    if plan is ServingPlan.VERIFY_STACK:
         from yunshu_engine.arch.qwen35.kernels.omlx import apply as apply_verify_kernels
 
         kernels = apply_verify_kernels()
@@ -108,28 +167,26 @@ def install(
                 attn_prefill.arithmetic_id() if attn_prefill.enable() else None
             )
         kernels["invariant"] = install_invariant(lm, model=model, packed=False)
+
         # Every prompt piece uses the same arithmetic, while decode and
         # speculative verify retain their own invariant kernels. Only the
         # jointly qualified 27B device/ABI/weight geometry can enter it. The KV precision is
         # not part of it: prefill and the prefix cache stay bf16 whatever the decode rows hold.
-        split_ready = bool(
-            kernels.get("nax_prefill")
-            and kernels.get("attn_prefill")
-            and settings.get("YUNSHU_PREFILL_GDN") == "chunked"
-            and all(
-                module.output_dims < lane_linear.NARROW
-                or module.output_dims >= 100_000
-                or nax_prefill.split_eligible(
-                    64,
-                    module.input_dims,
-                    module.output_dims,
-                    module.bits,
-                    module.group_size,
-                    module.tiled,
-                )
-                for _, module in lm.named_modules()
-                if isinstance(module, lane_linear.LaneLinear)
-            )
+        def lane_projections():
+            # a generator function: the module walk only starts when the earlier conditions hold, as the old
+            # `and` chain did (a generator expression would enumerate the modules when it is built)
+            for _, m in lm.named_modules():
+                if isinstance(m, lane_linear.LaneLinear):
+                    yield (m.output_dims, m.input_dims, m.bits, m.group_size, m.tiled)
+
+        split_ready = split_prefill_ready(
+            kernels.get("nax_prefill"),
+            kernels.get("attn_prefill"),
+            settings.get("YUNSHU_PREFILL_GDN"),
+            lane_projections(),
+            narrow=lane_linear.NARROW,
+            wide=100_000,
+            split_eligible=nax_prefill.split_eligible,
         )
         # Flash-Next shared gate: row-invariant f32 dot, so a prefill tail == cold prefill.
         from .kernels import sgate_rowwise
@@ -192,10 +249,11 @@ def install(
         # for MTP. A DFlash drafter proposes a whole block in one forward
         # and upstream adapts the depth to acceptance under this ceiling,
         # so the ceiling is the block it was trained on.
-        if block is None and drafter is not None:
-            if draft_kind == "dflash":
-                block = int(getattr(drafter.config, "block_size", 0)) or None
-            else:
-                block = 6
+        block = default_block(
+            block,
+            drafter is not None,
+            draft_kind,
+            int(getattr(getattr(drafter, "config", None), "block_size", 0)),
+        )
 
     return kernels, block
