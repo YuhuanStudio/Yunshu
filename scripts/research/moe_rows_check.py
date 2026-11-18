@@ -77,8 +77,25 @@ def main() -> None:
             return None
         return got[1][0]  # Y [R, k + 1, D]
 
+    from yunshu_engine.arch.qwen4.kernels.tf_flash_next import experts
+
+    def fused_any(block):
+        """The fused expert kernels at any row count (the router in MAX_ROWS-row pieces)."""
+        plan = tfh._moe_plan(mlp)
+        if plan is None:
+            return None
+        logits = experts.router(block, plan["router"])
+        y, _, _ = tfh._grouped(
+            experts, plan, plan["sw"], plan["se"], block, logits, None
+        )
+        return y
+
     bad = 0
-    for name, fn in (("upstream", upstream), ("fused", fused)):
+    for name, fn in (
+        ("upstream", upstream),
+        ("fused", fused),
+        ("fused_any", fused_any),
+    ):
         for r in rows:
             block = x[:r]
             packed = fn(block)
@@ -96,7 +113,7 @@ def main() -> None:
                 f"{name:9s} R={r:<4d} rows differing from the row alone: {n}/{r}  max|d| {m:.3e}",
                 flush=True,
             )
-            if name == "fused" and n:
+            if name in ("fused", "fused_any") and n:
                 bad += 1
     sys.exit(1 if bad else 0)
 

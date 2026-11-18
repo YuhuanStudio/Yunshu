@@ -311,9 +311,15 @@ def _format(*linears: Any) -> tuple[int, int]:
 
 def router(x: mx.array, gate_weight: mx.array, *, threads: int = 256, dtype: Any = mx.float32,
            split: bool = False) -> mx.array:
-    """x [R, D] @ gate_weight.T -> logits [R, E], a row's bits the same at any R; ``split``: 4 simdgroups an expert."""
+    """x [R, D] @ gate_weight.T -> logits [R, E] for any R, a row's bits the same at any R; ``split``: 4 simdgroups an expert."""
 
     rows, dims = x.shape
+    if rows > MAX_ROWS:
+        # the kernel keeps one accumulator per row (MAXR); rows are independent in it, so any row count is
+        # MAX_ROWS-row pieces and a row's bits do not depend on which piece it lands in
+        return mx.concatenate(
+            [router(x[lo : lo + MAX_ROWS], gate_weight, threads=threads, dtype=dtype, split=split)
+             for lo in range(0, rows, MAX_ROWS)], axis=0)
     experts = int(gate_weight.shape[0])
     out_t = "float" if dtype == mx.float32 else "bfloat"
     if split and dims % 512 == 0:
