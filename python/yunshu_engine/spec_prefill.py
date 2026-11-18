@@ -95,7 +95,7 @@ def _qwen35_extract_queries(attn, x, cache=None):
     return queries
 
 
-def _llama_extract_queries(attn, x, cache=None):
+def _plain_extract_queries(attn, x, cache=None):
     """Standard transformer: q_proj + reshape + RoPE."""
     B, L, D = x.shape
     n_heads = getattr(
@@ -119,7 +119,7 @@ def _detect_query_extractor(attn):
         return _qwen35_extract_queries
     if hasattr(attn, "q_proj"):
         # Standard LLaMA pattern
-        return _llama_extract_queries
+        return _plain_extract_queries
     return None
 
 

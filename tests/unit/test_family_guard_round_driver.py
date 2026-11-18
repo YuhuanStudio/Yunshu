@@ -125,7 +125,7 @@ def test_flashnext_chain_forward_passes_its_native_class(monkeypatch) -> None:
 
     def fake(lm, tokens, caches, *, native):
         seen["native"] = native
-        return "upstream"
+        return [("hidden", "tx")]
 
     monkeypatch.setattr(flashnext, "_fused_ready", lambda lm, dtype: False)
     monkeypatch.setattr(flashnext, "_compute_dtype", lambda lm: mx.bfloat16)
@@ -133,7 +133,7 @@ def test_flashnext_chain_forward_passes_its_native_class(monkeypatch) -> None:
     monkeypatch.setattr(verify, "native_chain_forward", fake)
     lm = SimpleNamespace(model=object())
     got = flashnext.chain_forward(lm, [mx.zeros((1, 2), dtype=mx.int32)], [object()])
-    assert got == "upstream"
+    assert got == [("hidden", [], "tx")]
     assert seen["native"] is qwen4_first_module("language").Qwen4ExpBatchInvariantForward
 
 

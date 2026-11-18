@@ -51,11 +51,6 @@ STEMS = re.compile(
 # moves behind the registry. A new reference in a file raises its total and fails the test.
 ALLOW: dict[str, tuple[int, str]] = {
     "yunshu_engine/decision_engine.py": (1, "Qwen3.5 decision-engine example name"),
-    "yunshu_engine/model_discovery.py": (1, "Z-Image discovery name"),
-    "yunshu_engine/model_manager.py": (
-        1,
-        "'z-image' directory-name substring in the image-gen heuristic (a name hint, not a model_type list); the mlx-lm/mlx-vlm lists and embedding engines are in arch/formats/engine_kind.py",
-    ),
     "yunshu_engine/model_optimizations.py": (
         9,
         "the Hugging Face rope_type name 'llama3' (RopeScalingType.LLAMA3) and its three config keys (llama3_low_freq_factor, llama3_high_freq_factor, llama3_original_max_position) on RopeScalingConfig: spec names, not family branches",
@@ -65,13 +60,6 @@ ALLOW: dict[str, tuple[int, str]] = {
         6,
         "setting names YUNSHU_GEMMA4_ASSISTANT / YUNSHU_QWEN4_*",
     ),
-    "yunshu_engine/spec_prefill.py": (
-        1,
-        "_llama_extract_queries: SpecPrefill's llama-style query extraction helper name",
-    ),
-    "yunshu_engine/tool_call_grammar.py": (1, "tool grammar format name (glm47)"),
-    "yunshu_engine/tool_call_streamer.py": (1, "tool format name (llama3_pythonic)"),
-    "yunshu_engine/tool_family_grammar.py": (18, "per-family tool-call grammar table"),
     "yunshu_engine/tool_format.py": (
         31,
         "tool-format registry names (the format table and its span-rule table); no name-keyed branches left in the parser code",
@@ -83,10 +71,6 @@ ALLOW: dict[str, tuple[int, str]] = {
     "yunshu_gateway/server_tools/research/rank.py": (
         1,
         "Qwen3-embedding reranker default model name",
-    ),
-    "yunshu_gateway/streaming.py": (
-        6,
-        "Gemma think-channel stream pattern; moves to a Traits reasoning marker",
     ),
 }
 

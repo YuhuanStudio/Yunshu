@@ -6,7 +6,7 @@ fed with the target's captured layer features, one batched drafter forward for a
 block and sliding window), so a row's context, APC window and prompt capture are inherited. The target
 side differs: Flash-Next's QSA verifier is an exact chain (a tree would need per-node sparse selection),
 so a row's window is the pending token and a chain of drafts, verified through the packed Flash-Next
-step (``flashnext.chain_forward_capture``: the fused HC / expert kernels once over the pack, QSA / GDN /
+step (``flashnext.chain_forward``: the fused HC / expert kernels once over the pack, QSA / GDN /
 PLE per row on the row's own caches) and committed through upstream's speculative cache transactions.
 A drafted chain takes the drafter's best candidate at each depth; the target accepts the longest prefix
 equal to its own tokens, so drafts only decide how much a step commits.
@@ -226,12 +226,12 @@ class FlashNextDFlash(DFlashBatch):
             windows.append(
                 mx.concatenate([pend, chains[b]])[None] if b in chains else pend[None]
             )
-        results = flashnext.chain_forward_capture(
+        results = flashnext.chain_forward(
             self.lm,
             windows,
             [r.cache for r in rows],
-            self.capture_ids,
             [flashnext.media_of(r) for r in rows],
+            self.capture_ids,
         )
         committed_rows: set[int] = set()
         events: list[Event] = []

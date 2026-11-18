@@ -50,6 +50,9 @@ DIFFUSION_TYPES: tuple[str, ...] = (
     "lance",
 )
 
+# Directory-name substrings that mark an image-generation model when the config says nothing more.
+IMAGE_NAME_HINTS: tuple[str, ...] = ("image", "flux", "z-image")
+
 # Gemma-4 assistant drafters: a model_type starting with the prefix and containing the marker loads as a VLM.
 ASSISTANT_VLM_PREFIX = "gemma4"
 ASSISTANT_VLM_MARKER = "assistant"
@@ -64,6 +67,7 @@ TABLE: dict[str, Any] = {
     "VISION_TYPES": VISION_TYPES,
     "VISION_ARCH_KEYWORDS": VISION_ARCH_KEYWORDS,
     "DIFFUSION_TYPES": DIFFUSION_TYPES,
+    "IMAGE_NAME_HINTS": IMAGE_NAME_HINTS,
     "EMBEDDING_ENGINES": EMBEDDING_ENGINES,
 }
 
@@ -83,6 +87,10 @@ def is_vision_arch(arch: str) -> bool:
 
 def is_diffusion_type(model_type: str) -> bool:
     return model_type in DIFFUSION_TYPES
+
+
+def is_image_name(name_lower: str) -> bool:
+    return any(k in name_lower for k in IMAGE_NAME_HINTS)
 
 
 def is_assistant_vlm(model_type: str) -> bool:
