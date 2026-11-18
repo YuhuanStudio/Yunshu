@@ -70,9 +70,10 @@ def main() -> None:
         for cut in [int(c) for c in a.cuts.split(",")]:
             h, state = run(path, spans_for(a.n, cut, a.chunk))
             rows = int(((h != base_h).reshape(h.shape[0], -1).any(axis=1)).sum().item())
-            worst = max_abs(h, base_h)
+            worst = float(mx.abs(h - base_h).max().item())
             cache_worst = max(
-                max_abs(x, y) for (_, x), (_, y) in zip(state, base_state, strict=True)
+                float(mx.abs(x.astype(mx.float32) - y.astype(mx.float32)).max().item())
+                for (_, x), (_, y) in zip(state, base_state, strict=True)
             )
             print(
                 f"{path:13s} cut {cut:<4d} HC rows differing {rows}/{a.n} max|d| {worst:.3e}  cache max|d| {cache_worst:.3e}",
