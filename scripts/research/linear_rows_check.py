@@ -92,8 +92,30 @@ def main() -> None:
                 if not worst
                 else "DEPENDS " + " ".join(f"M={m}:{n}rows" for m, n in worst)
             )
-            print(f"L{index} {kind} {name:<40s} {status}", flush=True)
-            bad += bool(worst)
+            # the aligned plan's question: is a 64-row block the same inside a longer run as on its own?
+            blocks = []
+            for m in (128, 192, 512):
+                if m > max(rows):
+                    continue
+                packed = module(x[:m])
+                mx.eval(packed)
+                n = 0
+                for lo in range(0, m, 64):
+                    ref = module(x[lo : lo + 64])
+                    mx.eval(ref)
+                    differ = packed[lo : lo + 64].astype(mx.float32) != ref.astype(
+                        mx.float32
+                    )
+                    n += int(differ.reshape(64, -1).any(axis=1).sum().item())
+                if n:
+                    blocks.append((m, n))
+            block_status = (
+                "blocks-invariant"
+                if not blocks
+                else "BLOCKS " + " ".join(f"M={m}:{n}rows" for m, n in blocks)
+            )
+            print(f"L{index} {kind} {name:<40s} {block_status} | {status}", flush=True)
+            bad += bool(blocks)
     sys.exit(1 if bad else 0)
 
 
