@@ -76,3 +76,21 @@ def test_capture_aborts_every_opened_transaction_when_a_later_row_fails() -> Non
             lm, [tok] * 3, [object(), object(), object()], None, (1,)
         )
     assert aborted == [1, 2]
+
+
+def test_plain_mode_refuses_more_positions_than_the_shared_node_budget() -> None:
+    from yunshu_engine.round_driver.verify import DRIVER_MAX_ROWS
+
+    lm = SimpleNamespace(model=object())
+    width = flashnext.PACK_ROWS
+    rows = DRIVER_MAX_ROWS // width + 1
+    toks = [mx.zeros((1, width), dtype=mx.int32) for _ in range(rows)]
+    with pytest.raises(ValueError, match="shared node budget"):
+        flashnext.chain_forward(lm, toks, [object() for _ in toks])
+
+
+def test_plain_mode_refuses_an_over_wide_row() -> None:
+    lm = SimpleNamespace(model=object())
+    tok = mx.zeros((1, flashnext.PACK_ROWS + 1), dtype=mx.int32)
+    with pytest.raises(ValueError, match="1..PACK_ROWS positions per row"):
+        flashnext.chain_forward(lm, [tok], [object()])
