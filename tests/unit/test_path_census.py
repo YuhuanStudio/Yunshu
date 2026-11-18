@@ -100,13 +100,13 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "1 attention",
         "b",
         "PU-4",
-        "unfused tree verify attention",
+        "unfused tree verify attention: live on every non-fast shape (MTP chains / trees) and past FUSED_ROWS; not dead, not an oracle (fused == unfused pinned by test_tree_attention_fused_parity.py)",
     ),
     "yunshu_engine/arch/qwen35/tree_verify.py::_tree_attention_fused": (
         "1 attention",
         "b",
         "PU-4",
-        "fused tree verify attention on a shared plan",
+        "fused tree verify attention on a shared plan: the DFlash fast-tree path; bit-equal to the unfused one on the shape grid (test_tree_attention_fused_parity.py)",
     ),
     "yunshu_engine/kernels/int8_tile.py::_kernel": (
         "1 attention",
