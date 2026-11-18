@@ -750,9 +750,8 @@ class FlashNextHead:
         """Logits of the head's mixed output ``[R, D]``."""
         return head_logits(self.lm, mixed)
 
-    def readout(self, hidden: mx.array, single: bool = False) -> mx.array:
+    def readout(self, hidden: mx.array) -> mx.array:
         """Greedy token ids [R] (int32) of head HC states ``hidden`` [R, hc * D]."""
-        del single
         mixed = self.drafter.hyper_connection_mixer(hidden[None])[0]
         return mx.argmax(self._mix_logits(mixed), axis=-1).astype(mx.int32)
 
