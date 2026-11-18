@@ -222,8 +222,6 @@ def test_flash_dflash_rows_verify_copy_chains_and_keep_the_plain_stream(tiny, df
     and the stream equals the plain one. The copier is made to propose what plain decode produces next (a chain wrong at one depth commits the
     prefix); a round that took the copy chain is counted in the row's stats."""
     from yunshu_engine import copy_drafter
-    from yunshu_engine.arch.qwen4.flashnext_dflash import FlashNextDFlash
-
     lm, _ = tiny
     prompts = [PROMPTS[0], PROMPTS[1]]
     truths = {tuple(ids): run(lm, [ids], max_tokens=10)[0][0] for ids in prompts}
@@ -243,20 +241,13 @@ def test_flash_dflash_rows_verify_copy_chains_and_keep_the_plain_stream(tiny, df
         return []
 
     monkeypatch.setattr(copy_drafter.CopyDrafter, "draft", oracle)
-    seen = {}
-    orig = FlashNextDFlash._step_rows
-
-    def spy(self, driver, rows):
-        out = orig(self, driver, rows)
-        for st in self.stats.values():
-            seen["copy"] = max(seen.get("copy", 0), st["copy"])
-        return out
-
-    monkeypatch.setattr(FlashNextDFlash, "_step_rows", spy)
+    judged = []
+    monkeypatch.setattr(copy_drafter.CopyDrafter, "observe_copy", lambda self, n, accepted, *a, **k: judged.append((n, accepted)))
     got, driver = run_dflash(lm, dflash, [prompts[0]] if lone else prompts)
     for i, ids in enumerate(prompts[: 1 if lone else 2]):
         assert got[i] == truths[tuple(ids)]
-    assert proposed and seen.get("copy", 0) > 0, "no copy round was taken"
+    assert proposed and judged, "no copy round was taken"
+    assert any(n > 0 for n, _ in judged)
     assert driver.drafted > 0
 
 
