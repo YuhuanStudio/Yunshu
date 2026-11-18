@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import sys
 from pathlib import Path
 
@@ -34,7 +35,8 @@ def test_launch_refuses_a_binary_that_is_not_the_pin(monkeypatch, tmp_path):
 
 
 @pytest.mark.skipif(
-    not Path(be.KAPITSA_BIN_0231).is_file(), reason="pinned copy not on this machine"
+    not os.path.isfile(be.KAPITSA_BIN_0231),
+    reason=f"pinned kapitsa 0.2.31 copy not on this machine: {be.KAPITSA_BIN_0231}",
 )
 def test_launch_of_the_pinned_copy_turns_auto_update_off():
     launch = be.build_launch("kapitsa-0.2.31", 18990, "/tmp/h", {"CI": "false"})

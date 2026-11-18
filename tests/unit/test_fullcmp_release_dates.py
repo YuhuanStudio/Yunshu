@@ -28,6 +28,8 @@ import fullcmp_provenance as fp  # noqa: E402
 from fullcmp_pin_io import stub_pin_io  # noqa: E402
 
 # manifest ids that never run: no release date is needed for them
+import bench_guard  # noqa: E402
+
 NOT_MEASURED = {"ollama", "lmstudio", fm.PLACEHOLDER}
 MEASURED_IDS = [e for e in fm.ENGINES if e not in NOT_MEASURED]
 
@@ -36,6 +38,14 @@ def _census_or_skip() -> dict:
     if not Path(fp.CENSUS_PATH).is_file():
         pytest.skip(f"census not present on this machine: {fp.CENSUS_PATH}")
     return fp.load_json(fp.CENSUS_PATH)
+
+
+def _pin_missing(engine) -> str | None:
+    """A Yunshu engine's pin whose file, tree or venv is gone (the 11-17 sweep) cannot report a version: name it."""
+    if not engine.startswith("yunshu"):
+        return None
+    pin = fp.pin_path_for("yunshu-main" if engine == "yunshu" else engine)
+    return bench_guard.missing_for_pin(str(pin)) if pin.is_file() else None
 
 
 def _tree_src(engine) -> str:
@@ -73,6 +83,9 @@ def test_manifest_engine_ids_are_the_twelve_measured_engines_plus_the_extra_omlx
 @pytest.mark.parametrize("engine", MEASURED_IDS)
 def test_engine_id_resolves_release_date_through_tfbench_path(engine):
     census = _census_or_skip()
+    gone = _pin_missing(engine)
+    if gone:
+        pytest.skip(f"{engine} pin not runnable on this machine; missing: {gone}")
     harness = bench_engines.tfbench_engine(
         engine
     )  # --engine id tfbench receives (yunshu-main)
@@ -86,6 +99,8 @@ def test_release_date_source_is_recorded_for_every_engine_version():
     census = _census_or_skip()
     missing = []
     for engine in MEASURED_IDS:
+        if _pin_missing(engine):  # named by the per-engine test's skip; the others must still all resolve
+            continue
         harness = bench_engines.tfbench_engine(engine)
         version, _sha = bench_engines.engine_version(harness, _tree_src(engine))
         key = fp.census_key_for(harness)
