@@ -114,7 +114,11 @@ def main() -> None:
                 if not blocks
                 else "BLOCKS " + " ".join(f"M={m}:{n}rows" for m, n in blocks)
             )
-            print(f"L{index} {kind} {name:<40s} {block_status} | {status}", flush=True)
+            kind_of = f"{type(module).__name__}/{getattr(module, 'bits', '?')}b"
+            print(
+                f"L{index} {kind} {name:<40s} {kind_of:<22s} {block_status} | {status}",
+                flush=True,
+            )
             bad += bool(blocks)
     sys.exit(1 if bad else 0)
 
