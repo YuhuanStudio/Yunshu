@@ -38,6 +38,19 @@ logger = logging.getLogger(__name__)
 _STATE = {"applied": None, "row_exact": False}
 
 
+def invariant_providers():
+    """The verify kernels ``kernels.batch_invariant`` / ``kernels.lane_layers`` route through (Qwen3.5 family)."""
+    from yunshu_engine.kernels import batch_invariant
+
+    from . import qwen35_packed_linear, qwen35_verify_qmm
+
+    return batch_invariant.Providers(
+        qmm=qwen35_verify_qmm,
+        pack_projections=pack_projections,
+        packed_linear=qwen35_packed_linear,
+    )
+
+
 def _sync_and_clear_cache(stream=None):
     """Synchronize in-flight GPU work before clearing the Metal buffer cache."""
     with contextlib.suppress(RuntimeError):

@@ -23,6 +23,8 @@ its stock kernels. Prefill chunks (> 8 rows) keep stock kernels in both modes.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import mlx.core as mx
@@ -32,7 +34,18 @@ logger = logging.getLogger(__name__)
 
 MAX_ROWS = 8
 MIN_ROWS = 4
-_STATE: dict = {"installed": False, "active": True}
+_STATE: dict = {"installed": False, "active": True, "providers": None}
+
+
+@dataclass(frozen=True)
+class Providers:
+    """The family's verify kernels this module routes through (the caller names its family; nothing here imports
+    an arch package): ``qmm`` the verify-qmm module (``sg8_eligible``, ``vk_qmm_sg8``, ``_add_rms_eligible``,
+    ``add_rms_norm``), ``pack_projections`` the NAX repack entry, ``packed_linear`` the module holding ``PackedLinear``."""
+
+    qmm: Any
+    pack_projections: Callable[..., int]
+    packed_linear: Any
 
 
 def set_active(active: bool) -> None:
@@ -93,9 +106,7 @@ def mark_target(language_model: Any) -> int:
 
 
 def _sg8():
-    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm
-
-    return qwen35_verify_qmm
+    return _STATE["providers"].qmm
 
 
 def invariant_linear(linear: Any, x: mx.array, exact_fallback) -> mx.array:
@@ -160,18 +171,15 @@ def _zero_row(x: mx.array) -> mx.array:
     return z
 
 
-def _install_packed(model: Any, mtp_engaged: bool = False) -> int:
+def _install_packed(
+    model: Any, providers: Providers, mtp_engaged: bool = False
+) -> int:
     """Repack eligible 4-bit target projections for the M5 tensor unit and pad
     single-row calls to 2 rows: the packed tensor-unit kernel is row-invariant
     for 2..8 rows (docs/.../nax-packed-invariance.jsonl) but 1 row takes a
     different matvec kernel."""
-    from yunshu_engine.arch.qwen35.kernels.omlx import (
-        pack_projections,
-        qwen35_packed_linear,
-    )
-
-    packed = pack_projections(model, mtp_engaged=mtp_engaged)
-    cls = qwen35_packed_linear.PackedLinear
+    packed = providers.pack_projections(model, mtp_engaged=mtp_engaged)
+    cls = providers.packed_linear.PackedLinear
     if packed and not getattr(cls, "_yunshu_invariant_pad", False):
         orig = cls.__call__
 
@@ -191,6 +199,8 @@ def install(
     model: Any = None,
     packed: bool = False,
     mtp_engaged: bool = False,
+    *,
+    providers: Providers,
 ) -> dict:
     """Route the target's decode + verify matmuls through invariant kernels.
 
@@ -198,8 +208,9 @@ def install(
     oMLX's NAX packed kernel; remaining quantized projections use sg8.
     ``mtp_engaged`` admits MoE checkpoints to the packed path (their stock forward is slower).
     """
+    _STATE["providers"] = providers
     n_packed = (
-        _install_packed(model, mtp_engaged=mtp_engaged)
+        _install_packed(model, providers, mtp_engaged=mtp_engaged)
         if packed and model is not None
         else 0
     )

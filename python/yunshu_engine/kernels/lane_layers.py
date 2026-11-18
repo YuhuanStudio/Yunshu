@@ -28,17 +28,22 @@ import mlx.core as mx
 logger = logging.getLogger(__name__)
 
 FLUSH_LAYERS = 8
-_STATE: dict = {"installed": False, "next_norm": None, "normed": None, "layers": 0}
+_STATE: dict = {
+    "installed": False,
+    "next_norm": None,
+    "normed": None,
+    "layers": 0,
+    "qmm": None,
+}
 
 
 def _qmm() -> Any:
-    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm
-
-    return qwen35_verify_qmm
+    return _STATE["qmm"]
 
 
-def install() -> bool:
-    """Patch the verifier's ``_model`` / ``_layer`` (idempotent)."""
+def install(qmm: Any) -> bool:
+    """Patch the verifier's ``_model`` / ``_layer`` (idempotent). ``qmm`` is the family's verify-qmm module."""
+    _STATE["qmm"] = qmm
     if _STATE["installed"]:
         return True
     try:
