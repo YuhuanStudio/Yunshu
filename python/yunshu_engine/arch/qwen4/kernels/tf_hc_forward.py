@@ -26,7 +26,6 @@ from typing import Any
 import mlx.core as mx
 
 from yunshu_engine import engagement
-from yunshu_engine.arch.qwen4.kernels.tf_flash_next.base import MAX_ROWS
 
 _INHERITED = (
     object()
@@ -170,20 +169,11 @@ def _moe_plan(mlp: Any) -> Any:
 
 
 def _moe(mlp: Any, x2d: Any) -> Any:
-    """Fused router + experts for <= MAX_ROWS rows: ("grouped", (Y, weights, logits)) for the next hc_norm."""
+    """Fused router + experts for any row count: ("grouped", (Y, weights, logits)) for the next hc_norm."""
     from yunshu_engine.arch.qwen4.kernels.tf_flash_next import experts
 
     plan = _moe_plan(mlp)
     if not _STATE["moe"] or plan is None:
-        return None
-    if x2d.shape[0] > MAX_ROWS:
-        # a decode/verify batch past the kernel's row cap (not a prefill chunk) is a perf cliff
-        if x2d.shape[0] <= 256:
-            from yunshu_engine import fallbacks
-
-            fallbacks.record(
-                "tf_moe_rows", lambda: f"{x2d.shape[0]} rows > MAX_ROWS {MAX_ROWS}"
-            )
         return None
     logits = experts.router(x2d, plan["router"])
     sw, se = plan["sw"], plan["se"]

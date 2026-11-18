@@ -504,6 +504,21 @@ def fused_chain_forward(
         raise
 
 
+def span_forward(lm: Any, inputs: Any, cache: list, delta: int = 0) -> Any:
+    """One prompt span on the batch-invariant forward (the decode / verify arithmetic): the HC state of every span
+    position ``[1, T, hc * D]``. Positions continue after the cache's offset (plus the mRoPE ``delta`` of a media
+    prompt); there is no speculative cache transaction (the span is kept)."""
+    ql = qwen4_first_module("language")
+    assert ql is not None
+    mx.async_eval([entry.state for entry in cache])  # queue lazy prefix-cache writes before the span appends
+    offset = int(cache[lm.model.fa_idx].offset)
+    positions = (offset + int(delta) + mx.arange(inputs.shape[1], dtype=mx.int64))[None]
+    out = ql._QWEN4_BATCH_INVARIANT_FORWARD(
+        lm, inputs, cache=cache, position_ids=positions, skip_logits=True
+    )
+    return out.hidden_states[-1]
+
+
 def _check_chain_rows(tokens: list, caches: list) -> None:
     """The rows of one chain verify: one window per cache, no cache shared between rows."""
     if not tokens or len(tokens) != len(caches):
