@@ -45,7 +45,6 @@ from yunshu_engine.constrained_spec import (  # noqa: E402
 from yunshu_engine.grammar_constraint import ConstraintFactory  # noqa: E402
 from yunshu_engine.vlm_batch_runner import ConstraintProcessor  # noqa: E402
 
-
 SPECIALS = [
     "<tool_call>",
     "</tool_call>",

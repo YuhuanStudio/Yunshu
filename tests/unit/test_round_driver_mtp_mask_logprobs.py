@@ -18,7 +18,6 @@ from tests.unit.test_round_driver import (  # noqa: E402
     restore_probe_lane_mode,  # noqa: F401  (autouse)
     tiny,  # noqa: F401
 )
-
 from yunshu_engine.constrained_spec import ConstraintGuide  # noqa: E402
 from yunshu_engine.round_driver.driver import Request, RoundDriver  # noqa: E402
 from yunshu_engine.vlm_batch_runner import RowParams  # noqa: E402

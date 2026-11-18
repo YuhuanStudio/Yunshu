@@ -20,8 +20,8 @@ mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
 from test_round_driver import (  # noqa: E402
-    N,
     PROMPTS,
+    N,
     _run,
     _tiny,
     one_atom_prefill_segments,  # noqa: F401  (autouse fixture of the packed tests)
@@ -144,7 +144,7 @@ def test_generic_wrong_drafts_beside_other_rows(cpu):
     )
     d = make(lm, row_drafters=RowDrafters(lambda: next(drafters)))
     out = run(d, rows)
-    for p, r, h in zip(prompts, refs, hs, strict=True):
+    for _p, r, h in zip(prompts, refs, hs, strict=True):
         assert tokens(out, h) == r
     assert hs[0].stats.spec_accepted == 0 and hs[1].stats.spec_accepted > 0
 
