@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-OPS = ("gdn", "qsa", "moe", "hyper_connection", "ple", "other")
+OPS = ("control", "gdn", "qsa", "moe", "hyper_connection", "ple", "other")
 
 _MODULE = (
     (re.compile(r"\.linear_attn$"), "gdn"),
@@ -25,6 +25,8 @@ _STATE = (
 
 def op_of(name: str) -> str:
     """The op row of a recorded module ("L3.linear_attn") or cache state ("cache5.ArraysCache.state0")."""
+    if name.startswith("control."):
+        return "control"  # the cold run repeated: any difference is run-to-run noise, not a cut effect
     for pattern, op in _MODULE + _STATE:
         if pattern.search(name):
             return op

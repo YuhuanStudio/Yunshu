@@ -192,6 +192,26 @@ def main():
             flush=True,
         )
     worst = {}
+    # control: the cold run again. A difference here is run-to-run noise of the device, not an effect of any cut
+    cache0, again = prefill(lm, ids, cold_spans, log, ctl)
+    for name in [n for n, _ in one[0][2]]:
+        d = mx.abs(whole(one, name) - whole(again, name))
+        mx.eval(d)
+        worst[f"control.{name}"] = float(d.max())
+    for (n1, s1), (_, s2) in zip(
+        state_arrays(cache1), state_arrays(cache0), strict=True
+    ):
+        d = mx.abs(s1.astype(mx.float32) - s2.astype(mx.float32))
+        mx.eval(d)
+        worst[f"control.{n1}"] = float(d.max())
+    noisy = {n: m for n, m in worst.items() if m > 0}
+    print(
+        "CONTROL",
+        "cold == cold, bit-equal"
+        if not noisy
+        else f"cold vs cold DIFFERS (run-to-run noise): {noisy}",
+        flush=True,
+    )
     for k in map(int, a.cuts.split(",")):
         if not 0 < k < a.n:
             continue

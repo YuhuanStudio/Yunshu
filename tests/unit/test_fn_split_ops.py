@@ -45,3 +45,13 @@ def test_the_report_has_one_line_per_op():
     lines = ops.report(ops.by_op({"L0.linear_attn": 2e-7, "L0.mlp": 0.0}))
     assert any(line.startswith("gdn") and "DIFFERS" in line for line in lines)
     assert any(line.startswith("moe") and "bit-equal" in line for line in lines)
+
+
+def test_the_control_row_is_the_cold_run_repeated_and_never_mixed_with_an_op():
+    assert ops.op_of("control.L0.linear_attn") == "control"
+    s = ops.by_op({"control.L0.linear_attn": 3e-7, "L0.linear_attn": 0.0})
+    assert (
+        s["control"]["differs"] == ["control.L0.linear_attn"]
+        and s["gdn"]["max_abs_diff"] == 0.0
+    )
+    assert not ops.passed(s)
