@@ -253,6 +253,7 @@ def main():
     if a.packed_geometry:
         qwen35_packed_linear.GEOMETRY = a.packed_geometry
     from yunshu_engine.kernels.batch_invariant import install as install_invariant
+    from yunshu_engine.arch.qwen35.kernels import omlx as qwen35_omlx
     from yunshu_engine.kernels.batch_invariant import set_active
 
     config = json.loads((Path(a.model_dir) / "config.json").read_text())
@@ -280,7 +281,10 @@ def main():
                 flush=True,
             )
         install_invariant(
-            lm, model=model, packed=omlx.is_nax_available() and not a.lane_linear
+            lm,
+            model=model,
+            packed=omlx.is_nax_available() and not a.lane_linear,
+            providers=qwen35_omlx.invariant_providers(),
         )
         set_active(True)
         ragged_kv.install()

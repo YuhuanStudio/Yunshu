@@ -76,6 +76,7 @@ def setup(model_dir: str, lane_linear: bool = True):
     from yunshu_engine.blocks import kv as ragged_kv
     from yunshu_engine.kernels import gdn_prefill
     from yunshu_engine.kernels.batch_invariant import install as install_invariant
+    from yunshu_engine.arch.qwen35.kernels import omlx as qwen35_omlx
     from yunshu_engine.kernels.batch_invariant import set_active
 
     omlx.apply()
@@ -87,7 +88,9 @@ def setup(model_dir: str, lane_linear: bool = True):
 
         ll.convert(lm)
         arming.set_stock_rows(ll.PIECE)
-    install_invariant(lm, model=model, packed=False)
+    install_invariant(
+        lm, model=model, packed=False, providers=qwen35_omlx.invariant_providers()
+    )
     gdn_prefill.install()
     set_active(True)
     ragged_kv.install()

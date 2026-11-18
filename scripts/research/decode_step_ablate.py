@@ -55,6 +55,7 @@ def main() -> None:
     from yunshu_engine.blocks import linear as lane_linear
     from yunshu_engine.blocks import kv as ragged_kv
     from yunshu_engine.kernels.batch_invariant import install as install_invariant
+    from yunshu_engine.arch.qwen35.kernels import omlx as qwen35_omlx
     from yunshu_engine.kernels.batch_invariant import set_active
     from yunshu_engine.kernels.tensorfold import lane_qmm
 
@@ -62,7 +63,9 @@ def main() -> None:
     lm = model.language_model
     omlx.apply()
     lane_linear.convert(lm)
-    install_invariant(lm, model=model, packed=False)
+    install_invariant(
+        lm, model=model, packed=False, providers=qwen35_omlx.invariant_providers()
+    )
     ragged_kv.install()
     ragged_kv.set_dense_lane(True)
     tok = processor.tokenizer

@@ -343,6 +343,7 @@ def build(layer, model):
         from yunshu_engine.blocks import linear as lane_linear
         from yunshu_engine.blocks import kv as ragged_kv
         from yunshu_engine.kernels import batch_invariant, gdn_prefill
+        from yunshu_engine.arch.qwen35.kernels import omlx as qwen35_omlx
 
         cfg = asdict(tiny_config())
         cfg.pop("intermediate_size")
@@ -359,7 +360,9 @@ def build(layer, model):
         lm.set_dtype(mx.bfloat16)
         nn.quantize(lm, group_size=64, bits=4)
         lane_linear.convert(lm)
-        batch_invariant.install(lm, packed=False)
+        batch_invariant.install(
+            lm, packed=False, providers=qwen35_omlx.invariant_providers()
+        )
         batch_invariant.set_active(True)
         gdn_prefill.install()
         ragged_kv.install()
