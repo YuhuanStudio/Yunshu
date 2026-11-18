@@ -29,9 +29,9 @@ from test_round_driver_generic import (  # noqa: E402
     tokens,
 )
 
+from yunshu_engine.arch.gemma.assistant import AssistantHandle  # noqa: E402
 from yunshu_engine.round_driver import driver as drv  # noqa: E402
 from yunshu_engine.round_driver import generic  # noqa: E402
-from yunshu_engine.arch.gemma.assistant import AssistantHandle  # noqa: E402
 from yunshu_engine.round_driver.draftlm import (  # noqa: E402
     DraftLM,
     DraftLMDrafter,
