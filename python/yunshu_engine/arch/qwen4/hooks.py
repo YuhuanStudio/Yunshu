@@ -89,7 +89,7 @@ class Qwen4Hooks(LoadHooks):
     def prepare_weights(self, model, weights: dict, prepare) -> dict:
         from yunshu_engine.arch.qwen4.norms import infer_direct_gamma, normalize
 
-        from ...model_patches import sanitize_qwen4_checkpoint
+        from yunshu_engine.arch.formats.model_patches import sanitize_qwen4_checkpoint
 
         weights, self._mtp_weights = sanitize_qwen4_checkpoint(
             model, weights, prepare=prepare

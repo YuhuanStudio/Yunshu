@@ -61,8 +61,8 @@ ALLOW: dict[str, tuple[int, str]] = {
         "llama3 rope-scaling parameter names and warmup prompt families",
     ),
     "yunshu_engine/model_patches.py": (
-        20,
-        "name-keyed family patches (deepseek, gemma); becomes arch install hooks",
+        10,
+        "detect_model_family name classifier (deepseek, gemma, llama, glm, mistral); needs an arch/formats model_family kind",
     ),
     "yunshu_engine/model_preprocessor.py": (
         21,
