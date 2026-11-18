@@ -85,7 +85,7 @@ def test_plain_mode_refuses_more_positions_than_the_shared_node_budget() -> None
     width = flashnext.PACK_ROWS
     rows = DRIVER_MAX_ROWS // width + 1
     toks = [mx.zeros((1, width), dtype=mx.int32) for _ in range(rows)]
-    with pytest.raises(ValueError, match="shared node budget"):
+    with pytest.raises(ValueError, match="chain forward exceeds the shared node budget"):
         flashnext.chain_forward(lm, toks, [object() for _ in toks])
 
 
