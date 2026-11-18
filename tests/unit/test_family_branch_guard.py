@@ -69,8 +69,6 @@ ALLOW: dict[str, tuple[int, str]] = {
         1,
         "_llama_extract_queries: SpecPrefill's llama-style query extraction helper name",
     ),
-    "yunshu_engine/tool_call_grammar.py": (1, "tool grammar format name (glm47)"),
-    "yunshu_engine/tool_call_streamer.py": (1, "tool format name (llama3_pythonic)"),
     "yunshu_engine/tool_format.py": (
         31,
         "tool-format registry names (the format table and its span-rule table); no name-keyed branches left in the parser code",
