@@ -382,3 +382,26 @@ def test_header_matching_payload_stays_transient(tmp_path):
     store = _store(tmp_path)
     key = _put(store)
     assert store._header_matches_payload(_path(store, key))
+
+
+def test_lookup_does_not_reparse_stored_headers(tmp_path, monkeypatch):
+    """Warm TTFT drifted up with every request because each lookup re-opened and re-parsed every stored shard header (upstream
+    keeps 4): N repeats over M checkpoints must read each header at most once."""
+    import mlx_vlm.apc as upstream
+
+    store = _store(tmp_path)
+    keys = []
+    for i in range(12):
+        keys.append(_put(store, tuple(range(1000 * i + 1, 1000 * i + 33))))
+    store._header_cache.clear()
+    reads = []
+    real = upstream._read_safetensors_header
+    monkeypatch.setattr(upstream, "_read_safetensors_header", lambda p: (reads.append(p), real(p))[1])
+    probe = tuple(range(5001, 5033)) + (7,)
+    for _ in range(20):
+        hit = store.find_exact_prefix(probe, extra_hash=0, block_size=BLOCK)
+        assert hit is not None and hit[1] == 32
+    assert len(reads) <= len(keys)
+    # a dropped file is forgotten, not served
+    store.drop_exact(hit[0])
+    assert store.find_exact_prefix(probe, extra_hash=0, block_size=BLOCK) is None
