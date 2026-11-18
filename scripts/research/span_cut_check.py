@@ -64,6 +64,47 @@ def main() -> None:
         mx.eval([s for _, s in state_arrays(cache)])
         return mx.concatenate(outs, axis=0), state_arrays(cache)
 
+    from yunshu_engine.arch.qwen4 import dflash as qwen4_dflash
+
+    layer_ids = list(range(len(lm.model.layers)))
+    kinds = ["GDN" if layer.is_linear else "QSA" for layer in lm.model.layers]
+
+    def run_layers(ends: list[int]):
+        """Each layer's committed stream mean for every position, through the fused forward's capture."""
+        cache = lm.make_cache()
+        per_layer: list[list] = [[] for _ in layer_ids]
+        start = 0
+        for end in ends:
+            inputs = mx.array(ids[start:end], dtype=mx.int32)[None]
+            out, hidden = qwen4_dflash.capture_forward(
+                lm, inputs, cache, layer_ids, skip_logits=True
+            )
+            mx.eval(hidden, *out.hidden_states)
+            for i, x in enumerate(out.hidden_states):
+                per_layer[i].append(x[0].astype(mx.float32))
+            start = end
+        return [mx.concatenate(rows, axis=0) for rows in per_layer]
+
+    base_layers = run_layers([a.n])
+    for cut in [int(c) for c in a.cuts.split(",")]:
+        got = run_layers(spans_for(a.n, cut, a.chunk))
+        first = None
+        for i, (x, y) in enumerate(zip(got, base_layers, strict=True)):
+            differ = (x != y).reshape(x.shape[0], -1).any(axis=1)
+            n_diff = int(differ.sum().item())
+            if n_diff and first is None:
+                first_row = int(mx.argmax(differ.astype(mx.int32)).item())
+                first = (i, kinds[i], n_diff, first_row)
+        print(
+            f"layer_capture cut {cut:<4d} first differing layer "
+            + (
+                f"L{first[0]} ({first[1]}) rows {first[2]}/{a.n} from row {first[3]}"
+                if first
+                else "none"
+            ),
+            flush=True,
+        )
+
     bad = 0
     for path in ("model_call", "span_forward"):
         base_h, base_state = run(path, [a.n])
