@@ -57,3 +57,12 @@ def test_generic_head_concurrency_evidence_tests_exist():
     blk = (root / "test_round_driver_block_drafter.py").read_text()
     assert "def test_concurrent_rows_keep_their_own_head_state" in mtp and "spec_accepted > 0" in mtp
     assert "def test_concurrent_rows_draft_side_by_side_and_equal_solo" in blk
+
+
+def test_guided_rows_draft_evidence_tests_exist():
+    """O23-8: guided_spec@batch is engaged on these tests (masked rows draft and equal the serial masked tokens)."""
+    root = Path(__file__).resolve().parent
+    ser = (root / "test_round_driver_mtp_mask_serial.py").read_text()
+    assert "def test_guided_mtp_rows_emit_the_serial_masked_tokens" in ser and "d.drafted > 0 and d.accepted > 0" in ser
+    js = (root / "test_driver_json_guide.py").read_text()
+    assert "def test_response_format_rows_draft_and_tool_rows_stay_plain" in js

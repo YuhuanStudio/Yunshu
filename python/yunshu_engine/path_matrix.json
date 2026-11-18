@@ -136,10 +136,8 @@
       "what": "Grammar/tool-call guide applied inside speculative verify (exact target-row masks)",
       "cells": {
         "batch": {
-          "s": "partial",
-          "why": "DFlash driver rows with an invariant tool-call guide draft free text and mask the call's rows (round_driver/driver.py req.guide.mask()); schema/regex/grammar guides are driver rows too and decode one token a round through their ConstraintProcessor",
-          "owner": "decode16",
-          "impact": "medium",
+          "s": "engaged",
+          "why": "response-format guides (json_schema / regex / grammar: ConstraintGuide, masks every row) draft a masked chain or tree on the driver, verified against the serial masked tokens and logprobs (tests/unit/test_round_driver_mtp_mask_serial.py: drafted and accepted > 0; test_driver_json_guide.py::test_response_format_rows_draft_and_tool_rows_stay_plain); tool-call guides draft their free text and mask the call's rows (round_driver/driver.py req.guide.mask()). Inside a tool call the row decodes one masked token a round (_plain_guided): forced structure goes through jump-forward windows, argument values are masked one token at a time (exclusion tool-call-in-call-plain)",
           "ev": [
             [
               "python/yunshu_engine/round_driver/driver.py",
@@ -1352,6 +1350,19 @@
       "why": "A rotating cache cannot be restored at an arbitrary boundary; checkpoints at window-safe boundaries are possible (apcomni)."
     },
     {
+      "id": "tool-call-in-call-plain",
+      "a": "tool-call guide inside a call",
+      "b": "speculative draft window",
+      "kind": "unimplemented",
+      "ev": [
+        [
+          "python/yunshu_engine/arch/qwen35/dflash.py",
+          "def _plain_guided"
+        ]
+      ],
+      "why": "ToolCallGuide has mask / feed / checkpoint / restore, so plan_tree could mask a drafted window; it is not wired because in-call tokens are mostly forced literals (emitted as one window by jump-forward, driver._forced_window) and the argument values are short, so the expected gain is small and unmeasured. Wiring it is a lead decision with a tokens-per-call measurement."
+    },
+    {
       "id": "guide-off-copy-tree",
       "a": "any guide with logprobs or penalties (response-format guides draft a masked tree on the round driver; the speculative lane keeps their chain)",
       "b": "DFlash copy islands and fast tree",
@@ -1669,9 +1680,9 @@
     "YUNSHU_ESTREAM_CONTEXT_TOKENS": "expert_stream",
     "YUNSHU_ESTREAM_LAYER_MAJOR": "expert_stream"
   },
-  "gap_budget": 6,
-  "gap_budget_reason": "11 -> 12: draft_family_coverage@generic went na -> partial when the DeepSeek-V4-Flash DSpark head landed on the generic layer behind experimental YUNSHU_GENERIC_HEAD (off until its identity table is measured). Reviewer-approved (lead). 12 -> 10 (MODV2 A6): ragged_kv@generic reasoned na, prefill_stride_rule@generic engaged (apc_prefill_stride takes the grid for the generic layer, test_generic_stride_rule). 10 -> 11 (MODV2-SPLIT, lead decision 2026-11-17): split_invariant_prefill@generic is an honest gap, expiry: closes when the shared prefill-schedule rule lands on FN / generic (the Flash-Next gap is the flashnext architecture column, not counted here). 11 -> 10 (O23-1): prefill_kernels@generic is a reasoned exclusion (the generic contract is stock arithmetic; the kernels are the split-invariant arithmetic, SPLIT line). 10 -> 9 (O23-4): logprobs@batch engaged (drafting on logprobs rows is asserted by driver counters in the DFlash and MTP tests). 9 -> 8 (O23-3): penalties_in_spec@batch engaged (all API-reachable processor combinations are windowable; test_penalty_rows_draft.py). 8 -> 7 (O23-2): copy_rounds@generic engaged (concurrent generic rows draft side by side; the old text said lone-row). 7 -> 6 (O23-5): spec_under_concurrency@generic engaged by the tiny-model concurrent-row tests (the real-checkpoint comparison is recorded as not yet run).",
-  "gap_budget_all": 133,
+  "gap_budget": 5,
+  "gap_budget_reason": "11 -> 12: draft_family_coverage@generic went na -> partial when the DeepSeek-V4-Flash DSpark head landed on the generic layer behind experimental YUNSHU_GENERIC_HEAD (off until its identity table is measured). Reviewer-approved (lead). 12 -> 10 (MODV2 A6): ragged_kv@generic reasoned na, prefill_stride_rule@generic engaged (apc_prefill_stride takes the grid for the generic layer, test_generic_stride_rule). 10 -> 11 (MODV2-SPLIT, lead decision 2026-11-17): split_invariant_prefill@generic is an honest gap, expiry: closes when the shared prefill-schedule rule lands on FN / generic (the Flash-Next gap is the flashnext architecture column, not counted here). 11 -> 10 (O23-1): prefill_kernels@generic is a reasoned exclusion (the generic contract is stock arithmetic; the kernels are the split-invariant arithmetic, SPLIT line). 10 -> 9 (O23-4): logprobs@batch engaged (drafting on logprobs rows is asserted by driver counters in the DFlash and MTP tests). 9 -> 8 (O23-3): penalties_in_spec@batch engaged (all API-reachable processor combinations are windowable; test_penalty_rows_draft.py). 8 -> 7 (O23-2): copy_rounds@generic engaged (concurrent generic rows draft side by side; the old text said lone-row). 7 -> 6 (O23-5): spec_under_concurrency@generic engaged by the tiny-model concurrent-row tests (the real-checkpoint comparison is recorded as not yet run). 6 -> 5 (O23-8): guided_spec@batch engaged for response-format guides (driver drafts under masks, serial-equal), in-call tool rows are the documented exclusion tool-call-in-call-plain.",
+  "gap_budget_all": 132,
   "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR)",
   "settings_categories": [
     "speculative",
