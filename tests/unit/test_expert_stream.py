@@ -676,7 +676,7 @@ def _footprint_mib():
 
 
 def test_expert_reads_do_not_grow_the_process_footprint(tmp_path, capsys):
-    """Reading missing experts layer after layer (the streamed prefill) must reuse its host buffers: after many reads the
+    """Reading missing experts layer after layer (the streamed prefill) must not accumulate memory: after many reads the
     process footprint stays within a bounded multiple of one read, not growing with the number of reads."""
     mx.random.seed(3)
     experts = 64
@@ -692,14 +692,13 @@ def test_expert_reads_do_not_grow_the_process_footprint(tmp_path, capsys):
     files = es.ExpertFiles(tmp_path)
     one_read = sum(files.layers[0][k].nbytes for k in files.layers[0]) * 48 / 2**20  # MiB for 48 experts
     picks = list(range(48))
-    files.read(0, picks)
+    files.read_rows(0, picks)  # the one reader (Metal IO into fresh rows); warm-up so its queue and buffers exist
     base = _footprint_mib()
     grown = []
     for i in range(30):
-        data = files.read(0, picks)
-        arrays = {k: mx.array(v) for k, v in data.items()}
-        mx.eval(list(arrays.values()))
-        del data, arrays
+        rows = files.read_rows(0, picks)
+        mx.eval(list(rows.values()))
+        del rows
         if i % 10 == 9:
             grown.append(_footprint_mib() - base)
     with capsys.disabled():
