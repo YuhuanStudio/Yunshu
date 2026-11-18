@@ -57,3 +57,35 @@ def test_the_generic_layer_refuses_a_model_a_default_layer_serves(monkeypatch) -
             plain_verify=False,
             kv_format="bf16",
         )
+
+
+def test_the_moved_layers_import_by_absolute_path() -> None:
+    """Their lazy imports used to be relative to round_driver; a relative one would resolve inside arch."""
+    import ast
+    from pathlib import Path
+
+    root = Path(layer_mod.__file__).resolve().parents[1] / "arch"
+    for rel in ("qwen35/layer.py", "qwen4/layer.py"):
+        tree = ast.parse((root / rel).read_text())
+        relative = [
+            n.lineno
+            for n in ast.walk(tree)
+            if isinstance(n, ast.ImportFrom) and n.level
+        ]
+        assert not relative, (rel, relative)
+
+
+def test_every_lazy_import_of_the_moved_layers_resolves() -> None:
+    import ast
+    from pathlib import Path
+
+    root = Path(layer_mod.__file__).resolve().parents[1] / "arch"
+    for rel in ("qwen35/layer.py", "qwen4/layer.py"):
+        tree = ast.parse((root / rel).read_text())
+        for n in ast.walk(tree):
+            if (
+                isinstance(n, ast.ImportFrom)
+                and n.module
+                and n.module.startswith("yunshu_engine")
+            ):
+                importlib.import_module(n.module)

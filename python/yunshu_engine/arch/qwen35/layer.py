@@ -5,7 +5,6 @@ Moved from ``round_driver/layer.py``: the round driver's layer registry finds it
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any, cast
 
 import mlx.core as mx
@@ -13,7 +12,6 @@ import mlx.core as mx
 from yunshu_engine.arch import registry as arch_registry
 from yunshu_engine.arch.manifest import caps_view
 from yunshu_engine.arch.qwen35 import forward
-from yunshu_engine.blocks import span
 from yunshu_engine.round_driver.batch import MAX_WINDOW, DecodeBatch
 from yunshu_engine.round_driver.layer import Drafters, LayerCaps, _LayerBase
 
@@ -22,6 +20,9 @@ class PackedLayer(_LayerBase):
     """Qwen3.5 family (dense and MoE): ``forward.py`` packed rows, ``DecodeBatch`` slot buffers."""
 
     name = "qwen3_5"
+    # split-invariant prefill (nax matmul, BQ32 attention, chunked GDN): atoms merge into one segment
+    # (``blocks/span.py``), so the segment size never changes a prompt's output
+    aligned_spans = True
     caps = LayerCaps(**caps_view(arch_registry.load("qwen35").MANIFEST))
 
     @classmethod
@@ -50,7 +51,7 @@ class PackedLayer(_LayerBase):
             from yunshu_engine.arch.qwen35.dflash import DFlashBatch
 
             if kv_format == "int8":
-                from ..kernels import int8_tile
+                from yunshu_engine.kernels import int8_tile
 
                 int8_tile.install()
                 # fail loudly at load: no int8 tree-attention kernel installed means no int8 serve
@@ -70,25 +71,9 @@ class PackedLayer(_LayerBase):
 
     def begin_step(self, model: Any, drafted: bool) -> None:
         if drafted:
-            from ..mrope import clear_rope_state
+            from yunshu_engine.mrope import clear_rope_state
 
             clear_rope_state(model)
-
-    def cut(self, row: Any, start: int, atom: Callable[[int], int]) -> int:
-        return span.aligned_cut(row, start, atom)
-
-    def span_end(
-        self,
-        row: Any,
-        start: int,
-        budget: int,
-        *,
-        atom: Callable[[int], int],
-        scoring: bool = False,
-    ) -> int:
-        """Split-invariant prefill (nax matmul, BQ32 attention, chunked GDN): atoms merge into one segment
-        (``blocks/span.py``), so the segment size never changes a prompt's output. ``scoring`` is generic-only."""
-        return span.aligned_run(row, start, budget, atom)
 
     def prefill(
         self,
