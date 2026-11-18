@@ -39,3 +39,12 @@ def test_logprobs_rows_draft_evidence_tests_exist():
     ):
         src = (root / name).read_text()
         assert f"def {fn}" in src and "drafted > 0" in src, name
+
+
+def test_generic_ngram_rows_draft_side_by_side_evidence():
+    """O23-2: copy_rounds@generic is engaged: the driver test asserts spec_drafted / spec_accepted > 0 on concurrent rows."""
+    root = Path(__file__).resolve().parent
+    src = (root / "test_round_driver_ngram.py").read_text()
+    assert "def test_concurrent_rows_draft_side_by_side_and_equal_solo_and_spec_off" in src
+    assert "a concurrent row never drafted" in src
+    assert "lone_only = False" in (root.parents[1] / "python/yunshu_engine/round_driver/ngram.py").read_text()
