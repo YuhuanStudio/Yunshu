@@ -3,6 +3,9 @@ on how many rows share the call, including calls cut into 128-row pieces."""
 
 import pytest
 
+from tests.unit.arming_util import arm  # noqa: E402
+from yunshu_engine.kernels import arming  # noqa: E402
+
 mx = pytest.importorskip("mlx.core")
 nn = pytest.importorskip("mlx.nn")
 
@@ -19,7 +22,7 @@ pytestmark = pytest.mark.skipif(
 def _lane_everywhere(monkeypatch):
     # STOCK_ROWS is process-global: a Qwen4 lane setup (32) or the 27B prefill mode (512) left by another test sends the
     # 300-row call to MLX's stock matmul, which is not the lane arithmetic this file checks
-    monkeypatch.setattr(lane_linear, "STOCK_ROWS", 0)
+    arm(monkeypatch, stock_rows=0)
 
 
 @pytest.mark.parametrize(
@@ -111,9 +114,9 @@ def test_prefill_chunks_run_stock_matmul_only_when_enabled():
     lane = lane_linear.LaneLinear.from_quantized(q)
     x = mx.random.normal((300, 512)).astype(mx.bfloat16)
     lane_out = lane(x)
-    assert lane_linear.STOCK_ROWS == 0
+    assert arming.stock_rows() == 0
     assert lane_linear.prefill_kernel_id() == "lane-qmm"
-    lane_linear.set_stock_rows(128)
+    arming.set_stock_rows(128)
     try:
         assert lane_linear.prefill_kernel_id() == "stock-qmm-gt128"
         stock_out = lane(x)
@@ -124,7 +127,7 @@ def test_prefill_chunks_run_stock_matmul_only_when_enabled():
         assert mx.array_equal(lane(x[:128]), lane_out[:128]).item()
         assert mx.array_equal(lane(x[:5]), lane_out[:5]).item()
     finally:
-        lane_linear.set_stock_rows(0)
+        arming.set_stock_rows(0)
     assert mx.array_equal(lane(x), lane_out).item()
 
 
@@ -163,12 +166,12 @@ def test_prefill_narrow_projection_never_takes_the_row_count_dispatch(monkeypatc
         raise AssertionError("narrow prefill took the NAX dispatch")
 
     monkeypatch.setattr(nax_prefill, "record_dispatch", boom)
-    lane_linear.set_stock_rows(128)
+    arming.set_stock_rows(128)
     try:
         assert mx.array_equal(lane.prefill([x])[0], ref).item()
         assert mx.array_equal(lane.prefill([x[:512]])[0], ref[:512]).item()
     finally:
-        lane_linear.set_stock_rows(0)
+        arming.set_stock_rows(0)
 
 
 def test_a_skipped_projection_keeps_verify_windows_narrow():

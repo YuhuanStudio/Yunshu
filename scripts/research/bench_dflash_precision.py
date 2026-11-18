@@ -70,7 +70,7 @@ def main():
     from yunshu_engine.arch.qwen35.kernels import omlx
     from yunshu_engine.blocks import linear as lane_linear
     from yunshu_engine.blocks import kv as ragged_kv
-    from yunshu_engine.kernels import gdn_prefill
+    from yunshu_engine.kernels import arming, gdn_prefill
     from yunshu_engine.kernels.batch_invariant import install, set_active
     from yunshu_engine.mrope import clear_rope_state
 
@@ -105,7 +105,7 @@ def main():
     model, processor = load(a.model)
     lm, tok = model.language_model, processor.tokenizer
     lane_linear.convert(lm)
-    lane_linear.set_stock_rows(lane_linear.PIECE)
+    arming.set_stock_rows(lane_linear.PIECE)
     install(lm, model=model, packed=False)
     gdn_prefill.install()
     set_active(True)

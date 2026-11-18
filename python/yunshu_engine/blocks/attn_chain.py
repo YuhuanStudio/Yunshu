@@ -409,12 +409,13 @@ def epilogue_available() -> bool:
 
 def _sums_wanted(consumer: Any, rows: int, width: int) -> bool:
     """The lane matmul that reads the result takes its group sums from the cache (sum reuse on)."""
+    from ..kernels import arming
     from . import linear as ll
 
     return bool(
         isinstance(consumer, ll.LaneLinear)
-        and ll.sum_reuse_enabled()
-        and not ll.STOCK_ROWS
+        and arming.sum_reuse()
+        and not arming.stock_rows()
         and consumer.group_size == GROUP
         and consumer.input_dims == width
         and "bias" not in consumer

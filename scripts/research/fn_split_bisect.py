@@ -13,30 +13,47 @@ through scripts/dev/m3run; --device gpu runs the Metal kernels and goes through 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
 import mlx.core as mx
-import mlx.nn as nn
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT), str(ROOT / "python")]
+sys.path[:0] = [str(ROOT), str(ROOT / "python"), str(Path(__file__).resolve().parent)]
+
+import fn_split_ops as ops  # noqa: E402
 
 
-class Rec(nn.Module):
-    """Wraps one sub-module and appends its output (cast to float32) to a shared log."""
+def hook(module, name, log, ctl):
+    """Record one sub-module's output in ``log`` without wrapping it: the module's class becomes a subclass whose ``__call__``
+    records, so the object (and every kernel plan, ``isinstance`` check and attribute the served path reads from it) stays what it
+    was. A wrapper object broke the hyper-connection kernel plan (``tf_hc_plan``: no ``hc_count`` on the wrapper), which then fell back
+    to the upstream path and measured a different arithmetic than the one served.
 
-    def __init__(self, inner, name, log):
-        super().__init__()
-        self.inner, self._name, self._log = inner, name, log
+    ``ctl`` is the isolation control shared by every hook: with ``ctl["record"]`` a dict, the module's input rows are kept per span;
+    with ``ctl["feed"]`` a dict of whole-prompt inputs, the module is called on the cold run's input rows of this span
+    (``ctl["start"]``) instead of what the layers before it produced. A module then differs only by its own arithmetic, not because
+    an earlier module (the GDN, the QSA) already differed."""
+    cls = type(module)
 
-    def __call__(self, *a, **k):
-        out = self.inner(*a, **k)
-        self._log.append((self._name, out))
+    def call(self, *a, **k):
+        x = a[0] if a else None
+        if isinstance(x, mx.array) and x.ndim >= 2 and x.shape[0] == 1:
+            feed = ctl.get("feed")
+            if feed is not None and name in feed:
+                at = ctl["start"]
+                a = (feed[name][:, at : at + x.shape[1]], *a[1:])
+            if ctl.get("record") is not None:
+                ctl["record"].setdefault(name, []).append(x)
+        out = cls.__call__(self, *a, **k)
+        log.append((name, out))
         return out
 
+    module.__class__ = type(cls.__name__, (cls,), {"__call__": call})
 
-def instrument(lm, log):
+
+def instrument(lm, log, ctl):
     for i, layer in enumerate(lm.model.layers):
         for name in (
             "ple",
@@ -47,14 +64,15 @@ def instrument(lm, log):
             "mlp",
         ):
             if name in layer:
-                setattr(layer, name, Rec(getattr(layer, name), f"L{i}.{name}", log))
+                hook(getattr(layer, name), f"L{i}.{name}", log, ctl)
 
 
-def prefill(lm, ids, spans, log):
+def prefill(lm, ids, spans, log, ctl):
     cache = lm.make_cache()
     out = []
     start = 0
     for end in spans:
+        ctl["start"] = start
         inputs = mx.array(ids[start:end], dtype=mx.int32)[None]
         h = lm(inputs, cache=cache, return_hidden=True, skip_logits=True).hidden_states[
             0
@@ -101,6 +119,20 @@ def whole(out, name):
     )
 
 
+def load_served(path):
+    """The language model of a checkpoint loaded the way the server loads it (kernels installed, quantization as shipped)."""
+    import asyncio
+
+    from yunshu_engine import settings
+    from yunshu_engine.types import EngineConfig
+    from yunshu_engine.vlm_engine import VLMEngine
+
+    settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", 1.0)
+    engine = VLMEngine(str(path), EngineConfig(prefill_step_size=2048))
+    asyncio.run(engine.start())
+    return engine._model.language_model
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--device", choices=("cpu", "gpu"), default="cpu")
@@ -110,6 +142,18 @@ def main():
         type=int,
         default=8,
         help="the driver's atom grid (the tiny fixture uses 8, the engine 2048)",
+    )
+    ap.add_argument("--json", help="write the per-op summary here")
+    ap.add_argument(
+        "--isolate",
+        action="store_true",
+        help="feed every module the cold run's own input rows, so a module differs only by its own arithmetic (without it a "
+        "differing GDN makes every later module differ too and only the first differing module is informative)",
+    )
+    ap.add_argument(
+        "--model",
+        help="a checkpoint directory (e.g. the quantized tiny Flash-Next, tiny://flashnext): loaded through the engine, so the served kernels "
+        "and the real quantization (row-count dependent stock matmuls, expert GEMMs) are exercised; default: the unquantized test fixture",
     )
     ap.add_argument(
         "--cuts",
@@ -121,24 +165,64 @@ def main():
     from types import SimpleNamespace
 
     from tests.unit.test_round_driver_flashnext import make_tiny
+
     from yunshu_engine.round_driver.driver import RoundDriver
 
-    lm, _ = make_tiny()
+    if a.model:
+        lm = load_served(a.model)
+    else:
+        lm, _ = make_tiny()
     driver = RoundDriver(
         SimpleNamespace(language_model=lm), chunk=a.chunk, plain_verify=True
     )
     ids = [1 + (5 * i) % 60 for i in range(a.n)]
     log: list = []
-    instrument(lm, log)
+    ctl: dict = {"record": {} if a.isolate else None, "feed": None}
+    instrument(lm, log, ctl)
     cold_spans = schedule(driver, a.n, [])
-    cache1, one = prefill(lm, ids, cold_spans, log)
+    cache1, one = prefill(lm, ids, cold_spans, log, ctl)
     print(f"cold spans {cold_spans}", flush=True)
+    missing = ops.missing_ops([n for n, _ in one[0][2]])
+    if missing:
+        print(
+            f"NOT HOOKED: no module of {missing} was called through __call__ on the served path; the probe cannot see them",
+            flush=True,
+        )
+        sys.exit(2)
+    if a.isolate:
+        # every cut run now feeds each module the cold run's input rows: a module differs only by its own arithmetic
+        ctl["feed"] = {n: mx.concatenate(v, axis=1) for n, v in ctl["record"].items()}
+        ctl["record"] = None
+        print(
+            f"isolated: {len(ctl['feed'])} modules fed the cold run's inputs",
+            flush=True,
+        )
     worst = {}
+    # control: the cold run again. A difference here is run-to-run noise of the device, not an effect of any cut
+    cache0, again = prefill(lm, ids, cold_spans, log, ctl)
+    for name in [n for n, _ in one[0][2]]:
+        d = mx.abs(whole(one, name) - whole(again, name))
+        mx.eval(d)
+        worst[f"control.{name}"] = float(d.max())
+    for (n1, s1), (_, s2) in zip(
+        state_arrays(cache1), state_arrays(cache0), strict=True
+    ):
+        d = mx.abs(s1.astype(mx.float32) - s2.astype(mx.float32))
+        mx.eval(d)
+        worst[f"control.{n1}"] = float(d.max())
+    noisy = {n: m for n, m in worst.items() if m > 0}
+    print(
+        "CONTROL",
+        "cold == cold, bit-equal"
+        if not noisy
+        else f"cold vs cold DIFFERS (run-to-run noise): {noisy}",
+        flush=True,
+    )
     for k in map(int, a.cuts.split(",")):
         if not 0 < k < a.n:
             continue
         spans = schedule(driver, a.n, [k])
-        cache2, two = prefill(lm, ids, spans, log)
+        cache2, two = prefill(lm, ids, spans, log, ctl)
         on_grid = k % a.chunk == 0
         print(
             f"cut {k} ({'on' if on_grid else 'off'} the grid {a.chunk}): spans {spans}",
@@ -168,6 +252,15 @@ def main():
         print(f"  first differing module: {first}", flush=True)
     bad = {n: m for n, m in worst.items() if m > 0}
     print("SUMMARY", "all bit-equal" if not bad else f"differs: {bad}", flush=True)
+    summary = ops.by_op(worst)
+    for line in ops.report(summary):
+        print("OP", line, flush=True)
+    if a.json:
+        Path(a.json).write_text(
+            json.dumps({"device": a.device, "cuts": a.cuts, "ops": summary}, indent=1)
+        )
+    if not ops.passed(summary):
+        sys.exit(1)
 
 
 if __name__ == "__main__":

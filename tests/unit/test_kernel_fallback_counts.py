@@ -10,6 +10,7 @@ import mlx.core as mx
 import mlx.nn as nn
 import pytest
 
+from tests.unit.arming_util import arm  # noqa: E402
 from yunshu_engine import fallbacks
 
 # the stock QuantizedLinear call as the process imports it: verify / batch-invariant wrappers that other
@@ -34,7 +35,7 @@ def test_lane_linear_nax_prefill_shape_is_counted(monkeypatch):
 
     monkeypatch.setattr(gdn_prefill, "split_enabled", lambda: False)
     monkeypatch.setattr(nax_prefill, "_enabled", True)
-    monkeypatch.setattr(lane_linear, "STOCK_ROWS", 512)
+    arm(monkeypatch, stock_rows=512)
     layer = lane_linear.LaneLinear.__new__(lane_linear.LaneLinear)
     nn.Module.__init__(layer)
     layer.bits, layer.group_size = 4, 64

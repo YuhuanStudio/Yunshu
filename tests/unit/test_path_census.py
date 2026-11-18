@@ -690,6 +690,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/blocks/speculative.py": "7 speculative",
     "yunshu_engine/kernels/attn_prefill.py": "1 attention",
     "yunshu_engine/kernels/batch_invariant.py": "4 linear",
+    "yunshu_engine/kernels/arming.py": "other",
     "yunshu_engine/kernels/buffer_cache.py": "other",
     "yunshu_engine/kernels/cache_restore.py": "5 kv",
     "yunshu_engine/kernels/gdn_prefill.py": "2 gdn",
