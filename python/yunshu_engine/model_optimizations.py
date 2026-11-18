@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from yunshu_engine.arch import formats
+
 logger = logging.getLogger(__name__)
 
 
@@ -335,18 +337,8 @@ class RoPEScalingOptimizer:
     ) -> RopeScalingType:
         """Determine the best scaling type given model metadata."""
         if declared_type:
-            mapping = {
-                "linear": RopeScalingType.LINEAR,
-                "dynamic": RopeScalingType.DYNAMIC_NTK,
-                "dynamic_ntk": RopeScalingType.DYNAMIC_NTK,
-                "ntk": RopeScalingType.DYNAMIC_NTK,
-                "yarn": RopeScalingType.YARN,
-                "longrope": RopeScalingType.LONGROPE,
-                "llama3": RopeScalingType.LLAMA3,
-                "su": RopeScalingType.LLAMA3,
-                "longrope_scaling": RopeScalingType.LONGROPE,
-            }
-            return mapping.get(declared_type, RopeScalingType.LINEAR)
+            mapping = formats.table("optimizations")["ROPE_SCALING"]
+            return RopeScalingType(mapping.get(declared_type, RopeScalingType.LINEAR.value))
 
         # No declared type: infer from factor
         if target_context <= original_context or factor <= 1.0:
@@ -817,26 +809,6 @@ class ModelWarmupManager:
     - Provides 1.3-2.25x TTFT improvement on matching real requests
     """
 
-    # Known warmup prompts per model family
-    _WARMUP_PROMPTS: dict[str, list[str]] = {
-        "qwen": [
-            "<|im_start|>system\nYou are a helpful assistant.<|im_end|>",
-            "<|im_start|>user\nHello<|im_end|>",
-        ],
-        "llama": [
-            "<|begin_of_text|><|start_header_id|>system<|end_header_id|>\nYou are a helpful assistant.<|eot_id|>",
-        ],
-        "deepseek": [
-            "<｜begin▁of▁sentence｜>",
-        ],
-        "gemma": [
-            "<start_of_turn>user\nHello<end_of_turn>",
-        ],
-        "generic": [
-            "Hello",
-        ],
-    }
-
     def __init__(self) -> None:
         self._warmed = False
         self._result = WarmupResult()
@@ -871,7 +843,8 @@ class ModelWarmupManager:
                 logger.warning(f"Compile warmup failed (non-fatal): {exc}")
 
         # Step 2: inference warmup with model-specific prompts
-        prompts = self._WARMUP_PROMPTS.get(model_type, self._WARMUP_PROMPTS["generic"])
+        families = formats.table("optimizations")["WARMUP_FAMILIES"]
+        prompts = families.get(model_type, families["generic"])
         try:
             self.warmup_kv_cache(model, prompts)
         except Exception as exc:
