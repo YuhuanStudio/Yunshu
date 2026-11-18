@@ -13,6 +13,7 @@ through scripts/dev/m3run; --device gpu runs the Metal kernels and goes through 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -20,7 +21,9 @@ import mlx.core as mx
 import mlx.nn as nn
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT), str(ROOT / "python")]
+sys.path[:0] = [str(ROOT), str(ROOT / "python"), str(Path(__file__).resolve().parent)]
+
+import fn_split_ops as ops  # noqa: E402
 
 
 class Rec(nn.Module):
@@ -111,6 +114,7 @@ def main():
         default=8,
         help="the driver's atom grid (the tiny fixture uses 8, the engine 2048)",
     )
+    ap.add_argument("--json", help="write the per-op summary here")
     ap.add_argument(
         "--cuts",
         default="5,8,13,16,21,42,64",
@@ -121,6 +125,7 @@ def main():
     from types import SimpleNamespace
 
     from tests.unit.test_round_driver_flashnext import make_tiny
+
     from yunshu_engine.round_driver.driver import RoundDriver
 
     lm, _ = make_tiny()
@@ -168,6 +173,15 @@ def main():
         print(f"  first differing module: {first}", flush=True)
     bad = {n: m for n, m in worst.items() if m > 0}
     print("SUMMARY", "all bit-equal" if not bad else f"differs: {bad}", flush=True)
+    summary = ops.by_op(worst)
+    for line in ops.report(summary):
+        print("OP", line, flush=True)
+    if a.json:
+        Path(a.json).write_text(
+            json.dumps({"device": a.device, "cuts": a.cuts, "ops": summary}, indent=1)
+        )
+    if not ops.passed(summary):
+        sys.exit(1)
 
 
 if __name__ == "__main__":
