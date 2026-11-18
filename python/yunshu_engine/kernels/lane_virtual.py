@@ -23,7 +23,7 @@ import mlx.core as mx
 
 from ..blocks import linear as _ll
 from ..blocks.linear import LaneLinear
-from . import gdn_prefill
+from . import arming, gdn_prefill
 from .tensorfold import lane_qmm as q
 
 logger = logging.getLogger(__name__)
@@ -198,7 +198,7 @@ def grouped_linears(members, x):
         return None
     if gdn_prefill.split_enabled() and gdn_prefill.in_prefill():
         return None
-    if _ll.STOCK_ROWS and rows > _ll.STOCK_ROWS:
+    if arming.stock_rows() and rows > arming.stock_rows():
         return None
     parts: dict = {}
     for i, m in enumerate(members):

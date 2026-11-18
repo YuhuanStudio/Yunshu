@@ -27,7 +27,7 @@ from typing import Any
 import mlx.core as mx
 import mlx.nn as nn
 
-from ..kernels import gdn_prefill, nax_prefill
+from ..kernels import arming, gdn_prefill, nax_prefill
 from ..kernels.tensorfold import lane_qmm
 
 logger = logging.getLogger(__name__)
@@ -58,7 +58,7 @@ def set_sum_context(ids) -> None:
 
 
 def sum_reuse_enabled() -> bool:
-    return _SUM_REUSE
+    return arming.sum_reuse()
 
 
 def set_sum_reuse(enabled: bool) -> None:
@@ -71,15 +71,19 @@ def set_stock_rows(rows: int) -> None:
     STOCK_ROWS = max(0, int(rows))
 
 
+arming.install_base(lambda: arming.Arming(STOCK_ROWS, _SUM_POLICY, _SUM_REUSE))
+
+
 def prefill_kernel_id() -> str:
     """Names the prefill arithmetic; part of every APC key and SSD namespace, so states written
     by one prefill kernel are never read back as another's."""
     if gdn_prefill.split_enabled():
         return "split64-v1+" + nax_prefill.arithmetic_id()
-    base = f"stock-qmm-gt{STOCK_ROWS}" if STOCK_ROWS else "lane-qmm"
+    rows = arming.stock_rows()
+    base = f"stock-qmm-gt{rows}" if rows else "lane-qmm"
     return (
         base + "+" + nax_prefill.arithmetic_id()
-        if STOCK_ROWS and nax_prefill.enabled()
+        if rows and nax_prefill.enabled()
         else base
     )
 
@@ -397,10 +401,10 @@ class LaneLinear(nn.Module):
             self.group_size,
             self.tiled,
             split=gdn_prefill.split_enabled() and gdn_prefill.in_prefill(),
-            stock_rows=STOCK_ROWS,
+            stock_rows=arming.stock_rows(),
         )
         R = LinearRoute
-        reuse = x if _SUM_REUSE and dtype == mx.bfloat16 and m <= 128 else None
+        reuse = x if arming.sum_reuse() and dtype == mx.bfloat16 and m <= 128 else None
         if route is R.SPLIT_NARROW_ATOM:
             # Both have fixed per-row reductions. Preserve the measured single-launch schedule for full-atom
             # narrow gates.

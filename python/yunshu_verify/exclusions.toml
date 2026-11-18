@@ -1851,6 +1851,14 @@ expires = 2027-01-31
 tests = ["tests/unit/test_invariant_wide_decode.py::test_decode_row_bits_do_not_depend_on_batch_size"]
 
 [[exclude]]
+id = "kernel:arming"
+kind = "unit-tested"
+reason = "scoped override of the armed lane state (stock rows, sum policy, sum reuse): nesting, restore on exception and context isolation, plus the linear module's state read through it"
+owner = "line-modv2"
+expires = 2027-01-31
+tests = ["tests/unit/test_arming.py::test_a_scope_overrides_only_its_fields_and_restores_on_exit"]
+
+[[exclude]]
 id = "kernel:buffer_cache"
 kind = "unit-tested"
 reason = "reused restore storage returns the exact prefix of the finished cache with a zero tail, compared against the source arrays"
