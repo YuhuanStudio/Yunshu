@@ -82,7 +82,7 @@ ALLOW: dict[str, tuple[int, str]] = {
     "yunshu_engine/tool_family_grammar.py": (18, "per-family tool-call grammar table"),
     "yunshu_engine/tool_format.py": (
         31,
-        "per-family tool-call format table keyed by family name",
+        "tool-format registry names (the format table and its span-rule table); no name-keyed branches left in the parser code",
     ),
     "yunshu_engine/vlm_engine.py": (
         1,

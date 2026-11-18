@@ -36,7 +36,7 @@ import json
 import logging
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .tool_arguments import coerce_tool_calls, parser_tools
@@ -69,6 +69,38 @@ class ToolFormat:
     alternate_ends: tuple[str, ...] = ()
     # the format's tool-result turn marker, when the model may emit it inside its reasoning (tool_thinking recovery)
     observation_token: str = ""
+    # how a call's end marker is searched for (resolved from ``_SPAN_RULES`` by name)
+    span: SpanRule = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "span", _SPAN_RULES.get(self.name, _NO_RULE))
+
+
+@dataclass(frozen=True)
+class SpanRule:
+    """Where an end marker does not count: inside a quoted string (``quote``:
+    "string" or "pythonic"), or inside a raw parameter value (``raw_parameter``
+    open/close markers). ``json_end``: no end marker, the call ends where its
+    JSON value ends."""
+
+    quote: str = ""
+    raw_parameter: tuple[str, str] = ()
+    json_end: bool = False
+
+
+_NO_RULE = SpanRule()
+_DSML_PARAMETER = ("<｜DSML｜parameter ", "</｜DSML｜parameter>")
+_SPAN_RULES: dict[str, SpanRule] = {
+    **{
+        n: SpanRule(quote="string")
+        for n in ("hermes", "yunshu_json", "harmony", "deepseek", "kimi_k2")
+    },
+    "pythonic": SpanRule(quote="pythonic"),
+    "glm47": SpanRule(raw_parameter=("<arg_value>", "</arg_value>")),
+    "deepseek_v32": SpanRule(raw_parameter=_DSML_PARAMETER),
+    "deepseek_v4": SpanRule(raw_parameter=_DSML_PARAMETER),
+    "mistral": SpanRule(json_end=True),
+}
 
 
 _GEMMA_Q = '<|"|>'
@@ -696,26 +728,15 @@ def _span_end(text: str, fmt: ToolFormat, body_start: int) -> tuple[int, int] | 
             idx = text.find(marker, body_start)
             while idx >= 0:
                 quoted = False
-                if fmt.name in (
-                    "hermes",
-                    "yunshu_json",
-                    "harmony",
-                    "deepseek",
-                    "kimi_k2",
-                    "pythonic",
-                ):
+                rule = fmt.span
+                if rule.quote:
                     quoted = _inside_string(
-                        text[body_start:idx], pythonic=fmt.name == "pythonic"
+                        text[body_start:idx], pythonic=rule.quote == "pythonic"
                     )
-                raw_parameter = {
-                    "glm47": ("<arg_value>", "</arg_value>"),
-                    "deepseek_v32": ("<｜DSML｜parameter ", "</｜DSML｜parameter>"),
-                    "deepseek_v4": ("<｜DSML｜parameter ", "</｜DSML｜parameter>"),
-                }.get(fmt.name)
-                if raw_parameter is not None:
+                if rule.raw_parameter:
                     prefix = text[body_start:idx]
-                    quoted = prefix.rfind(raw_parameter[0]) > prefix.rfind(
-                        raw_parameter[1]
+                    quoted = prefix.rfind(rule.raw_parameter[0]) > prefix.rfind(
+                        rule.raw_parameter[1]
                     )
                 if not quoted:
                     ends.append((idx, marker))
@@ -725,7 +746,7 @@ def _span_end(text: str, fmt: ToolFormat, body_start: int) -> tuple[int, int] | 
             return None
         idx, marker = min(ends)
         return idx, idx + len(marker)
-    if fmt.name == "mistral":
+    if fmt.span.json_end:
         body = text[body_start:]
         args_at = -1 if body.lstrip().startswith(("[", "{")) else body.find("[ARGS]")
         offset = args_at + len("[ARGS]") if args_at >= 0 else 0
