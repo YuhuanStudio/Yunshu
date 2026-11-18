@@ -167,19 +167,23 @@ def install(
                 attn_prefill.arithmetic_id() if attn_prefill.enable() else None
             )
         kernels["invariant"] = install_invariant(lm, model=model, packed=False)
+
         # Every prompt piece uses the same arithmetic, while decode and
         # speculative verify retain their own invariant kernels. Only the
         # jointly qualified 27B device/ABI/weight geometry can enter it. The KV precision is
         # not part of it: prefill and the prefix cache stay bf16 whatever the decode rows hold.
+        def lane_projections():
+            # a generator function: the module walk only starts when the earlier conditions hold, as the old
+            # `and` chain did (a generator expression would enumerate the modules when it is built)
+            for _, m in lm.named_modules():
+                if isinstance(m, lane_linear.LaneLinear):
+                    yield (m.output_dims, m.input_dims, m.bits, m.group_size, m.tiled)
+
         split_ready = split_prefill_ready(
             kernels.get("nax_prefill"),
             kernels.get("attn_prefill"),
             settings.get("YUNSHU_PREFILL_GDN"),
-            [
-                (m.output_dims, m.input_dims, m.bits, m.group_size, m.tiled)
-                for _, m in lm.named_modules()
-                if isinstance(m, lane_linear.LaneLinear)
-            ],
+            lane_projections(),
             narrow=lane_linear.NARROW,
             wide=100_000,
             split_eligible=nax_prefill.split_eligible,

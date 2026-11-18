@@ -11,8 +11,17 @@ def test_kernels_install_for_spec_family_even_without_a_drafter():
     from yunshu_engine import serving_kernels
 
     # the kernel setup moved into serving_kernels.install (M0); the runner build passes spec_family
+    # the decision is serving_plan: a spec family gets the verify stack with or without a drafter
+    assert (
+        serving_kernels.serving_plan(False, False, True)
+        is serving_kernels.ServingPlan.VERIFY_STACK
+    )
+    assert (
+        serving_kernels.serving_plan(False, False, False)
+        is serving_kernels.ServingPlan.NONE
+    )
     src = inspect.getsource(serving_kernels.install)
-    assert "(drafter is not None or spec_family)" in src
+    assert "serving_plan(" in src and "ServingPlan.VERIFY_STACK" in src
     assert "spec_family and not use_driver" not in src
     build = inspect.getsource(vlm_engine.VLMEngine._build_batch_runner)
     assert "serving_kernels.install(" in build and "spec_family=spec_family" in build
