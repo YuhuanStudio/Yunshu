@@ -53,8 +53,8 @@ ALLOW: dict[str, tuple[int, str]] = {
     "yunshu_engine/decision_engine.py": (1, "Qwen3.5 decision-engine example name"),
     "yunshu_engine/model_discovery.py": (1, "Z-Image discovery name"),
     "yunshu_engine/model_manager.py": (
-        26,
-        "engine-type detection from config names (mlx-lm vs mlx-vlm model_type lists, embedding families); becomes arch-declared engine kind",
+        1,
+        "'z-image' directory-name substring in the image-gen heuristic (a name hint, not a model_type list); the mlx-lm/mlx-vlm lists and embedding engines are in arch/formats/engine_kind.py",
     ),
     "yunshu_engine/model_optimizations.py": (
         9,
