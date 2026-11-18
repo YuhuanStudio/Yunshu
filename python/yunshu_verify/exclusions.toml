@@ -1939,14 +1939,6 @@ expires = 2027-01-31
 tests = ["tests/unit/test_ragged_kv.py::test_kernel_matches_sdpa_per_row"]
 
 [[exclude]]
-id = "kernel:ragged_kv"
-kind = "unit-tested"
-reason = "the dense-lane attention of a one-row KVCache (the 1..8-row prompt tails of the packed prefill) equals one-token decode after rollback and growth; the ragged batch cache itself was removed (serving never built it); the module skips without an Apple GPU"
-owner = "line-verify2"
-expires = 2027-01-31
-tests = ["tests/unit/test_ragged_kv.py::test_dense_lane_verify_equals_decode_after_rollback_growth"]
-
-[[exclude]]
 id = "kernel:sdpa_chunk"
 kind = "unit-tested"
 reason = "chunked SDPA equals stock attention for array masks and sinks; the causal-chunk case is marked m5_gpu and needs an M5-class GPU"
