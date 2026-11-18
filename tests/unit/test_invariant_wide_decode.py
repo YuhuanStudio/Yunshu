@@ -31,7 +31,9 @@ _SCRIPT = textwrap.dedent(
             super().__init__()
             self.proj = q
 
-    bi.install(LM())
+    from yunshu_engine.arch.qwen35.kernels import omlx
+
+    bi.install(LM(), providers=omlx.invariant_providers())
     bi.set_active(True)
     x = mx.random.normal((32, 1, 2048)).astype(mx.bfloat16)
     ref = q(x[:1])[0]
