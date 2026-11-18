@@ -100,43 +100,13 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "1 attention",
         "b",
         "PU-4",
-        "unfused tree verify attention",
+        "unfused tree verify attention: live on every non-fast shape (MTP chains / trees) and past FUSED_ROWS; not dead, not an oracle (fused == unfused pinned by test_tree_attention_fused_parity.py)",
     ),
     "yunshu_engine/arch/qwen35/tree_verify.py::_tree_attention_fused": (
         "1 attention",
         "b",
         "PU-4",
-        "fused tree verify attention on a shared plan",
-    ),
-    "yunshu_engine/arch/qwen35/tree_verify.py::tile_partials_q8_reference": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "int8 verify reference, same math as the q8 kernel",
-    ),
-    "yunshu_engine/arch/qwen35/tree_verify.py::tree_attention_fused_q8_reference": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "int8 fused verify reference, same math as the q8 kernel",
-    ),
-    "yunshu_engine/arch/qwen35/tree_verify.py::tree_attention_int8_reference": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "int8 verify reference, same math as the int8 kernel",
-    ),
-    "yunshu_engine/arch/qwen35/tree_verify.py::_tile_partials_q8": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "int8 tile partials, duplicate of kernels/int8_tile",
-    ),
-    "yunshu_engine/arch/qwen35/tree_verify.py::_tree_attention_fused_q8": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "int8 fused tree attention, duplicate of kernels/int8_tile",
+        "fused tree verify attention on a shared plan: the DFlash fast-tree path; bit-equal to the unfused one on the shape grid (test_tree_attention_fused_parity.py)",
     ),
     "yunshu_engine/kernels/int8_tile.py::_kernel": (
         "1 attention",
@@ -148,7 +118,7 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "1 attention",
         "b",
         "PU-4",
-        "int8 tile partials, same math as tree_verify._tile_partials_q8",
+        "int8 tile partials, the int8 tile kernel behind tree_verify.TILE_PARTIALS_Q8",
     ),
     "yunshu_engine/kernels/int8_tile.py::tree_attention_fused_q8": (
         "1 attention",
@@ -172,13 +142,13 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "1 attention",
         "b",
         "PU-4",
-        "QKV prologue (Qwen3.5), same math as the Flash-Next prologue",
+        "QKV prologue (Qwen3.5): in-kernel RMS reduction; a different arithmetic plan from Flash-Next, not mergeable (tests/unit/test_prologue_kernels_differ.py)",
     ),
     "yunshu_engine/blocks/attn_chain.py::_prologue_kernel": (
         "1 attention",
         "b",
         "PU-4",
-        "Metal prologue kernel, second copy in qwen4_attn_prologue",
+        "Metal prologue kernel (Qwen3.5 plan); shares only the rope tail with qwen4_attn_prologue, which a test pins",
     ),
     "yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py::qk_norm_rope": (
         "1 attention",
@@ -190,13 +160,13 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "1 attention",
         "b",
         "PU-4",
-        "QKV prologue (Flash-Next), same math as blocks/attn_chain.prepare_qkv",
+        "QKV prologue (Flash-Next): MLX mean-of-squares + 1+w, a different arithmetic plan from Qwen3.5, not mergeable (tests/unit/test_prologue_kernels_differ.py)",
     ),
     "yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py::_kernel": (
         "1 attention",
         "b",
         "PU-4",
-        "Metal prologue kernel, second copy of blocks/attn_chain",
+        "Metal prologue kernel (Flash-Next plan); shares only the rope tail with blocks/attn_chain, which a test pins",
     ),
     # 2 gdn
     "yunshu_engine/kernels/gdn_prefill.py::fused_conv_silu": (
@@ -362,19 +332,19 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "5 kv",
         "b",
         "PU-4",
-        "third int8 KV store (batch, dense, generic, dflash, tree use different ones)",
+        "int8 row-cache container over the one codec (ragged_attention.quantize_kv_pair), not a second codec; tests/unit/test_int8_one_codec.py + test_int8_codec_edges.py",
     ),
     "yunshu_engine/kernels/int8_kv.py::to_bf16_cache": (
         "5 kv",
         "b",
         "PU-4",
-        "int8 to bf16 cache conversion, parallel codec",
+        "8-line adapter over Int8KVCache.dequantized (the one dequantize_kv); round trip pinned by test_int8_codec_edges.py",
     ),
     "yunshu_engine/arch/qwen35/dflash.py::DFlashBatch._quantize_cache": (
         "5 kv",
         "b",
         "PU-4",
-        "DFlash draft KV int8 quantization, parallel to Slots.write_codes",
+        "a loop calling Int8KVCache.from_kv (the one codec); Slots.write_codes stores codes as they are (test_int8_one_codec.py)",
     ),
     # 6 prefill
     "yunshu_engine/arch/qwen35/forward.py::lane_forward": (
@@ -587,9 +557,9 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 86
+BUDGET = 81
 BUDGET_BY_MECHANISM: dict[str, int] = {
-    "1 attention": 23,
+    "1 attention": 18,
     "2 gdn": 11,
     "3 moe": 4,
     "4 linear": 8,
