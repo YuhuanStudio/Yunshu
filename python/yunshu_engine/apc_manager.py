@@ -443,6 +443,27 @@ def check_loaded_cache(
 check_loaded_cache.last_reason = None
 
 
+def _compact(tokens) -> np.ndarray:
+    """Token ids as int32 (4 bytes each; a tuple of Python ints costs about 36)."""
+    if isinstance(tokens, np.ndarray) and tokens.dtype == np.int32:
+        return tokens
+    return np.fromiter(tokens, dtype=np.int32)
+
+
+def _match_len(prompt, stored, max_len, block_size, trimmable) -> int:
+    """Upstream ``_checkpoint_match_len`` on int32 arrays: the whole checkpoint when it is a prefix of the prompt within
+    ``max_len``; else, for a trimmable one, the complete blocks before the first difference."""
+    n = len(stored)
+    if n <= max_len and np.array_equal(prompt[:n], stored):
+        return n
+    if not trimmable:
+        return 0
+    m = min(max_len, n)
+    diff = np.flatnonzero(prompt[:m] != stored[:m])
+    first = int(diff[0]) if diff.size else m
+    return (first // block_size) * block_size
+
+
 class SpillDiskStore(DiskBlockStore):
     """SSD tier that receives a checkpoint when RAM evicts it, not when it is stored.
 
@@ -508,8 +529,10 @@ class SpillDiskStore(DiskBlockStore):
             exact = [h for h, stored in self._exact_index.items() if stored == path]
         super()._drop_index_for_path(path)
         tok = self._tok_cache()
+        metas = self.__dict__.setdefault("_exact_meta_by_hash", {})
         for h in exact:
             tok.pop(h, None)
+            metas.pop(h, None)
 
     def _maybe_evict(self) -> int:
         budget = self.budget
@@ -565,7 +588,7 @@ class SpillDiskStore(DiskBlockStore):
         h = getattr(payload, "cache_hash", None)
         if ok and h is not None:
             tokens = tuple(map(int, payload.token_ids))
-            self._tok_cache()[int(h)] = (tokens, int(payload.extra_hash))
+            self._tok_cache()[int(h)] = (_compact(tokens), int(payload.extra_hash))
             from .cache_observation import disk_event
 
             disk_event(self, "admission", int(h), len(tokens), "ssd_write")
@@ -583,33 +606,23 @@ class SpillDiskStore(DiskBlockStore):
 
     def exact_prefixes_of(self, tokens, extra_hash, exclude=None) -> list:
         """Hashes of the stored checkpoints whose tokens are a strict prefix of ``tokens``."""
-        cache = self._tok_cache()
         with self._index_lock:
             items = list(self._exact_index.items())
+        prompt = _compact(tokens)
         out = []
         for h, path in items:
             if h == exclude:
                 continue
-            got = cache.get(h)
-            if got is None:
-                parsed = self._open_shard_header(path)
-                if parsed is None:
-                    continue
-                meta = parsed[1]
-                try:
-                    got = (
-                        tuple(
-                            int(x) for x in meta.get("token_ids", "").split(",") if x
-                        ),
-                        int(meta.get("extra_hash", "0")),
-                    )
-                except (TypeError, ValueError):
-                    continue
-                cache[h] = got
-            stored, extra = got
-            if extra == extra_hash and 0 < len(stored) < len(tokens):
-                if tokens[: len(stored)] == stored:
-                    out.append(h)
+            meta = self._exact_meta(h, path)
+            if meta is None:
+                continue
+            stored, extra, _trimmable = meta
+            if (
+                extra == extra_hash
+                and 0 < len(stored) < len(prompt)
+                and np.array_equal(prompt[: len(stored)], stored)
+            ):
+                out.append(h)
         return out
 
     def drop_exact(self, cache_hash) -> bool:
@@ -735,12 +748,114 @@ class SpillDiskStore(DiskBlockStore):
             return False
         return True
 
-    def find_exact_prefix(self, *args, **kwargs):
+    def find_exact_prefix(
+        self,
+        token_ids,
+        *,
+        extra_hash=0,
+        max_prefix_tokens=None,
+        min_prefix_tokens=0,
+        block_size=16,
+    ):
+        """The longest stored checkpoint the prompt extends (same contract as upstream DiskBlockStore.find_exact_prefix).
+        Upstream re-opens and re-parses every stored shard header per call (its header cache holds 4), so a lookup cost grew
+        with every checkpoint ever written (warm TTFT 120 -> 560 ms over 16 repeats); here each checkpoint's parsed header is
+        kept once, as int32 tokens, until its file is dropped, and a call only compares tokens."""
         try:
-            return super().find_exact_prefix(*args, **kwargs)
+            prompt = _compact(token_ids)
+            max_len = len(prompt) - 1
+            if max_prefix_tokens is not None and max_prefix_tokens > 0:
+                max_len = min(max_len, int(max_prefix_tokens))
+            if max_len <= min_prefix_tokens:
+                return None  # nothing longer than what the caller already holds can match: no scan
+            for _ in range(
+                4
+            ):  # a best file gone from disk is dropped and the next best taken
+                best = self._best_exact_prefix(
+                    prompt, extra_hash, max_len, min_prefix_tokens, block_size
+                )
+                if best is None or self._shard_path_of(best[0]) is not None:
+                    return best
+            return None
         except Exception:
             logger.warning("APC disk: index lookup failed, going cold", exc_info=True)
             return None
+
+    def _shard_path_of(self, cache_hash):
+        """The file of an indexed checkpoint, or None (and the index row dropped) when it is missing."""
+        with self._index_lock:
+            path = self._exact_index.get(cache_hash)
+        if path is None:
+            return None
+        if not path.exists():
+            self._drop_index_for_path(path)
+            return None
+        return path
+
+    def _exact_meta(self, cache_hash, path):
+        """(int32 tokens, extra_hash, trimmable) of one checkpoint file, parsed once; None when it is not an exact checkpoint."""
+        metas = self.__dict__.setdefault("_exact_meta_by_hash", {})
+        got = metas.get(cache_hash)
+        if got is not None and got[0] == path:
+            return got[1]
+        parsed = self._open_shard_header(path)
+        meta = None
+        if parsed is not None and parsed[1].get("layout") == "exact_cache_v1":
+            try:
+                kept = self._tok_cache().get(cache_hash)
+                tokens = (
+                    kept[0]
+                    if kept is not None
+                    else _compact(
+                        int(x) for x in parsed[1].get("token_ids", "").split(",") if x
+                    )
+                )
+                meta = (
+                    tokens,
+                    int(parsed[1].get("extra_hash", "0")),
+                    parsed[1].get("prefix_trimmable") == "1",
+                )
+            except (TypeError, ValueError):
+                meta = None
+        metas[cache_hash] = (path, meta)
+        return meta
+
+    def exact_meta_bytes(self) -> int:
+        """Bytes of token arrays this store keeps for its checkpoints (4 per token, shared by both caches)."""
+        seen = {}
+        for _path, meta in self.__dict__.get("_exact_meta_by_hash", {}).values():
+            if meta is not None:
+                seen[id(meta[0])] = meta[0].nbytes
+        for tokens, _extra in self._tok_cache().values():
+            seen[id(tokens)] = tokens.nbytes
+        return sum(seen.values())
+
+    def _best_exact_prefix(self, prompt, extra_hash, max_len, min_len, block_size):
+        with self._index_lock:
+            entries = list(self._exact_index.items())
+        metas = self.__dict__.setdefault("_exact_meta_by_hash", {})
+        if len(metas) > len(entries):  # rows of a cleared index: forget them
+            live = {h for h, _ in entries}
+            for h in [h for h in metas if h not in live]:
+                del metas[h]
+        best = None
+        for cache_hash, path in entries:
+            meta = self._exact_meta(cache_hash, path)
+            if meta is None or meta[1] != extra_hash:
+                continue
+            stored, _extra, trimmable = meta
+            if not trimmable:
+                k = min(16, len(stored))
+                if (
+                    len(stored) > max_len
+                    or len(stored) <= min_len
+                    or not np.array_equal(prompt[:k], stored[:k])
+                ):
+                    continue  # cannot match (a non-trimmable checkpoint matches whole or not at all)
+            n = _match_len(prompt, stored, max_len, block_size, trimmable)
+            if n > min_len and (best is None or n > best[1]):
+                best = (int(cache_hash), n)
+        return best
 
     def _load_exact_cache_file(self, path, **kwargs):
         """Use MLX's native reader, retaining upstream header/cache validation."""

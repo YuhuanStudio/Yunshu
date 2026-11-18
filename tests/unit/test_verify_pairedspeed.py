@@ -186,3 +186,30 @@ def test_agentic_workloads_exist_only_for_recorded_bodies_and_replay_cold_and_fo
     assert cold["cached"] == 0 and c.sent[-1]["messages"][0]["content"].startswith("[cold abc] ") and c.sent[-1]["stream"] is False
     s.sample(ps.Workload("agentic_warm", 0, 30, tag="cc1"), "abc")
     assert c.sent[-1]["messages"][-1]["content"] == "Continue. abc" and "[cold" not in c.sent[-1]["messages"][0]["content"]
+
+
+def test_spearman_and_drift_detection():
+    assert ps.spearman([1, 2, 3, 4, 5, 6]) == 1.0 and ps.spearman([6, 5, 4, 3, 2, 1]) == -1.0
+    rng = random.Random(8)
+    flat = [60 * (1 + rng.gauss(0, 0.05)) for _ in range(30)]
+    assert ps.drift_of(flat) is None
+    rising = [120 + 14 * i + rng.gauss(0, 8) for i in range(30)]  # warm TTFT 120 -> 530 ms over 30 repeats
+    f = ps.drift_of(rising)
+    assert f and f["rho"] > 0.9 and f["growth_pct"] > 100
+
+
+def test_drift_is_judged_per_residency_when_servers_restart():
+    rng = random.Random(9)
+    saw = [x for _ in range(6) for x in (120 + 30 * i + rng.gauss(0, 3) for i in range(6))]  # six restarts, each climbing
+    assert ps.drift_of(saw) is None  # whole-series view of a sawtooth is not a trend
+    assert ps.drift_of(saw, group=6)["segments"] == "6/6"
+
+
+def test_summarize_fails_closed_on_drift_even_when_arms_drift_in_lockstep():
+    rng = random.Random(10)
+    b = [120 + 14 * i + rng.gauss(0, 5) for i in range(30)]
+    c = [x * (1 + rng.gauss(0, 0.01)) for x in b]  # identical arms: the paired delta is tiny, the numbers are not stable
+    row = ps.summarize(WARM, b, c)
+    assert row["verdict"] == "drift" and set(row["drift"]) == {"base", "cand"}
+    verdict, why = ps.overall([row])
+    assert verdict == "FAIL" and why[0].startswith("DRIFT ")

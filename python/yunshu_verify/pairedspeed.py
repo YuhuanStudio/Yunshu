@@ -33,6 +33,9 @@ WIDTH_PCT = {"decode": 1.5, "ttft": 3.0}  # sampling stops when the CI half-widt
 CHECK_EVERY = 4  # blocks between interval checks
 BOOT = 2000  # bootstrap resamples
 CONF = 0.95
+DRIFT_MIN_N = 5  # samples of one residency needed to judge a trend
+DRIFT_RHO = 0.7  # |Spearman rho| of sample vs repeat index
+DRIFT_GROWTH_PCT = 25.0  # and the later half's median differs from the earlier half's by this much
 BUDGET_S = 780.0
 BUDGET_ALTERNATING_S = 1800.0  # one arm resident at a time: every swap is a model load
 PREFIX_MIN_FACTS = 240
@@ -118,6 +121,48 @@ def bootstrap_ci(xs: list[float], conf: float = CONF, boot: int = BOOT, seed: in
     return (lo, hi)
 
 
+def spearman(xs: list[float]) -> float:
+    """Rank correlation of the samples with their index: +1 a strictly rising series, -1 a strictly falling one."""
+    n = len(xs)
+    if n < 3:
+        return 0.0
+    order = sorted(range(n), key=lambda i: xs[i])
+    rank = [0.0] * n
+    i = 0
+    while i < n:  # ties share their mean rank
+        j = i
+        while j + 1 < n and xs[order[j + 1]] == xs[order[i]]:
+            j += 1
+        for k in range(i, j + 1):
+            rank[order[k]] = (i + j) / 2.0
+        i = j + 1
+    mx = (n - 1) / 2.0
+    num = sum((k - mx) * (rank[k] - mx) for k in range(n))
+    den = sum((k - mx) ** 2 for k in range(n))
+    return num / den if den else 0.0
+
+
+def drift_of(xs: list[float], group: int = 1) -> dict | None:
+    """A within-arm trend: samples of one repeated request that rise (or fall) with the repeat index are state accumulating in the
+    engine, not noise. The series is judged whole, or per residency (``group`` samples between restarts); the finding names the growth
+    of the later half over the earlier half. None when nothing trends."""
+    segs = [xs] if group <= 1 else [xs[i : i + group] for i in range(0, len(xs) - group + 1, group)]
+    judged = [seg for seg in segs if len(seg) >= DRIFT_MIN_N]
+    hits = []
+    for seg in judged:
+        half = len(seg) // 2
+        lo, hi = statistics.median(seg[:half]), statistics.median(seg[-half:])
+        if lo <= 0 or abs(hi - lo) < ABS_FLOOR_MS:
+            continue
+        growth = (hi / lo - 1.0) * 100.0
+        rho = spearman(seg)
+        if abs(rho) >= DRIFT_RHO and abs(growth) >= DRIFT_GROWTH_PCT:
+            hits.append((rho, growth))
+    if not hits or len(hits) < math.ceil(len(judged) / 4):
+        return None
+    return {"rho": round(statistics.median(h[0] for h in hits), 2), "growth_pct": round(statistics.median(h[1] for h in hits), 1), "segments": f"{len(hits)}/{len(judged)}"}
+
+
 def grouped(d: list[float], group: int) -> list[float]:
     """Deltas of blocks that shared one pair of server processes (``group`` consecutive blocks) are not independent: one value per group
     (their median), so the interval counts processes, not requests."""
@@ -149,8 +194,12 @@ def summarize(w: Workload, base: list[float], cand: list[float], tol_pct: float 
         verdict = "ok"
     else:
         verdict = "inconclusive"
+    drift = {a: f for a, f in ((a, drift_of(x, group)) for a, x in (("base", base), ("cand", cand))) if f}
+    if drift:  # fails closed: a number that moves with the repeat index is not a measurement of either arm
+        verdict = "drift"
     return {
         "metric": w.name,
+        "drift": drift or None,
         "unit": "tok/s" if w.higher_is_better else "ms",
         "n_pairs": n,
         "base_median": round(statistics.median(base), 3),
@@ -410,7 +459,8 @@ def run_pairs(
 
 def overall(rows: list[dict]) -> tuple[str, list[str]]:
     """PASS / FAIL / INCONCLUSIVE and the lines that say why."""
-    bad = [f"{r['metric']}: {r['worse_pct']:+.1f}% worse (CI of worseness {r['worse_ci_pct']}, {r['n_pairs']} pairs, tolerance {r['tol_pct']}%)" for r in rows if r["verdict"] == "regression"]
+    drifting = [f"DRIFT {r['metric']}: {a} arm {f['growth_pct']:+.0f}% from the earlier to the later repeats (Spearman {f['rho']:+.2f}, segments {f['segments']}): state accumulates per repeat in the engine; the verdict is void" for r in rows if r["verdict"] == "drift" for a, f in (r.get("drift") or {}).items()]
+    bad = drifting + [f"{r['metric']}: {r['worse_pct']:+.1f}% worse (CI of worseness {r['worse_ci_pct']}, {r['n_pairs']} pairs, tolerance {r['tol_pct']}%)" for r in rows if r["verdict"] == "regression"]
     if bad:
         return "FAIL", bad
     inv = [f"{r['metric']}: not measurable: {r['why']}" for r in rows if r["verdict"] == "invalid"]
