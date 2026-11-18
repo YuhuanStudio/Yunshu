@@ -19,7 +19,7 @@ N = 20
 def one_atom_prefill_segments(monkeypatch):
     """The tiny model's prefill is not split-invariant (the 27B's NAX / BQ32 prefill is): one atom per
     segment pins prefill so the test isolates the decode / verify forwards."""
-    from yunshu_engine.round_driver.layer import PackedLayer
+    from yunshu_engine.arch.qwen35.layer import PackedLayer
 
     monkeypatch.setattr(
         PackedLayer,

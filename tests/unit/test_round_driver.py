@@ -87,7 +87,7 @@ def one_atom_prefill_segments(monkeypatch, request):
     """The tiny model's prefill is not split-invariant (the 27B's NAX / BQ32 / chunked-GDN prefill is):
     a segment that merges atoms only while no row decodes would make a row's solo and beside-others
     prefills differ. One atom per segment pins prefill, so these tests isolate the decode forwards."""
-    from yunshu_engine.round_driver.layer import PackedLayer
+    from yunshu_engine.arch.qwen35.layer import PackedLayer
 
     if any(k in request.node.name for k in ("atoms", "prompt_tail")):
         return  # these tests are about how segments merge
@@ -389,7 +389,7 @@ def test_prefill_atoms_merge_up_to_checkpoints_and_the_tail():
     from yunshu_engine.round_driver import driver as drv
 
     d = drv.RoundDriver.__new__(drv.RoundDriver)
-    from yunshu_engine.round_driver.layer import PackedLayer
+    from yunshu_engine.arch.qwen35.layer import PackedLayer
 
     layer = PackedLayer.__new__(PackedLayer)  # the packed prefill plan (layer.py)
     d.chunk = 512
@@ -614,7 +614,7 @@ def test_atoms_grow_with_the_absolute_position():
     from yunshu_engine.round_driver import driver as drv
 
     d = drv.RoundDriver.__new__(drv.RoundDriver)
-    from yunshu_engine.round_driver.layer import PackedLayer
+    from yunshu_engine.arch.qwen35.layer import PackedLayer
 
     layer = PackedLayer.__new__(PackedLayer)  # the packed prefill plan (layer.py)
     d.chunk = 512
@@ -989,7 +989,7 @@ def test_prompt_tail_runs_apart_even_without_a_checkpoint(tiny, monkeypatch):
     from yunshu_engine.round_driver import driver as drv
 
     d = drv.RoundDriver.__new__(drv.RoundDriver)
-    from yunshu_engine.round_driver.layer import PackedLayer
+    from yunshu_engine.arch.qwen35.layer import PackedLayer
 
     layer = PackedLayer.__new__(PackedLayer)  # the packed prefill plan (layer.py)
     d.chunk = 512

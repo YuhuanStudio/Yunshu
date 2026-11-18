@@ -17,12 +17,10 @@ mx = pytest.importorskip("mlx.core")
 nn = pytest.importorskip("mlx.nn")
 pytest.importorskip("mlx_vlm")
 
+from yunshu_engine.arch.qwen35.layer import PackedLayer  # noqa: E402
 from yunshu_engine.round_driver import driver as drv  # noqa: E402
 from yunshu_engine.round_driver import generic  # noqa: E402
-from yunshu_engine.round_driver.layer import (  # noqa: E402
-    GenericLayer,
-    PackedLayer,
-)
+from yunshu_engine.round_driver.layer import GenericLayer  # noqa: E402
 
 VOCAB, DIM, HEADS, DEPTH = 64, 32, 2, 2
 LOG: list[dict] = []

@@ -13,18 +13,16 @@ from pathlib import Path
 import pytest
 
 from tests.unit.test_family_branch_guard import _known_stems, _scan
+from yunshu_engine.arch.qwen4 import layer as _fn_layer  # noqa: E402
+from yunshu_engine.arch.qwen35 import layer as _packed_layer  # noqa: E402
 
 PY = Path(__file__).resolve().parents[2] / "python"
 ROUND_DRIVER = PY / "yunshu_engine" / "round_driver"
 
-LAYER_REASON = (
-    "adapter registry: the layer classes name their families by design (MODV2 registry decision)"
-)
 MOVE_REASON = "family reference moves behind LoadHooks / Traits (REF-GUARD-RD)"
 
 # "yunshu_engine/round_driver/<file>.py" -> (total references, reason). Files with zero references are not listed.
 ALLOW: dict[str, tuple[int, str]] = {
-    "yunshu_engine/round_driver/layer.py": (23, LAYER_REASON),
 }
 
 
@@ -73,11 +71,11 @@ def test_default_layer_keeps_the_old_choice(monkeypatch: pytest.MonkeyPatch) -> 
     flash = SimpleNamespace(args=SimpleNamespace(model_type="qwen4"))
     lm = SimpleNamespace(args=SimpleNamespace(model_type="qwen3_5"))
     monkeypatch.setattr(flashnext, "is_flash_next", lambda m: m is flash)
-    assert type(layer_mod.default_layer(flash)) is layer_mod.FlashNextLayer
-    assert type(layer_mod.default_layer(lm)) is layer_mod.PackedLayer
+    assert type(layer_mod.default_layer(flash)) is _fn_layer.FlashNextLayer
+    assert type(layer_mod.default_layer(lm)) is _packed_layer.PackedLayer
     # a model the registry would route elsewhere (dense / generic) still gets the packed default, as before
     dense = SimpleNamespace(args=SimpleNamespace(model_type="llama"))
-    assert type(layer_mod.default_layer(dense)) is layer_mod.PackedLayer
+    assert type(layer_mod.default_layer(dense)) is _packed_layer.PackedLayer
 
 
 def test_packed_layer_batch_uses_the_qwen35_verifier() -> None:
@@ -144,6 +142,8 @@ def test_default_layer_does_not_depend_on_registry_order(monkeypatch: pytest.Mon
 
     flash = SimpleNamespace(args=SimpleNamespace(model_type="qwen4"))
     monkeypatch.setattr(flashnext, "is_flash_next", lambda m: m is flash)
-    reg = layer_mod.REGISTRY
-    monkeypatch.setattr(reg, "layers", tuple(reversed(reg.layers)))
-    assert type(layer_mod.default_layer(flash)) is layer_mod.FlashNextLayer
+    from yunshu_engine.arch import formats
+
+    table = formats.table("layers")
+    monkeypatch.setitem(table, "order", tuple(reversed(table["order"])))
+    assert type(layer_mod.default_layer(flash)) is _fn_layer.FlashNextLayer

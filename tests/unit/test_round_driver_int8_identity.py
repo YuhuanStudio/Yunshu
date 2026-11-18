@@ -21,7 +21,7 @@ def one_atom_prefill_segments(monkeypatch):
     """The tiny model's prefill is not split-invariant (the real kernels are): a segment that merges
     atoms only when no row decodes would make solo and beside-others prefills differ in bf16 too.
     One atom per segment pins prefill, so these tests isolate the decode / verify KV path."""
-    from yunshu_engine.round_driver.layer import PackedLayer
+    from yunshu_engine.arch.qwen35.layer import PackedLayer
 
     monkeypatch.setattr(
         PackedLayer,

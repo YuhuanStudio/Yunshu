@@ -371,19 +371,19 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-7",
         "aligned run split, coded separately per family",
     ),
-    "yunshu_engine/round_driver/layer.py::PackedLayer.cut": (
+    "yunshu_engine/arch/qwen35/layer.py::PackedLayer.cut": (
         "6 prefill",
         "b",
         "PU-7",
         "packed layer cut, parallel to span_end rules",
     ),
-    "yunshu_engine/round_driver/layer.py::PackedLayer.span_end": (
+    "yunshu_engine/arch/qwen35/layer.py::PackedLayer.span_end": (
         "6 prefill",
         "b",
         "PU-7",
         "span end rule for the Qwen3.5 packed layer",
     ),
-    "yunshu_engine/round_driver/layer.py::FlashNextLayer.span_end": (
+    "yunshu_engine/arch/qwen4/layer.py::FlashNextLayer.span_end": (
         "6 prefill",
         "b",
         "PU-7",

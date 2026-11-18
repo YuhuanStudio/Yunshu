@@ -5,7 +5,7 @@ stored under prompt + the tokens it holds, so the follow-up prefills only its ne
 from types import SimpleNamespace
 
 from yunshu_engine import settings
-from yunshu_engine.round_driver.layer import PackedLayer
+from yunshu_engine.arch.qwen35.layer import PackedLayer
 from yunshu_engine.vlm_batch_runner import VLMBatchRunner, _Job
 
 
