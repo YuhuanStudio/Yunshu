@@ -1,0 +1,24 @@
+"""A loaded engine with a prefix cache overrides the config-only card claim (gemma-4 has sliding-window layers: the static
+prediction said unsupported while the engine served cached_tokens > 0; found by the O23-9 apc cell)."""
+
+from types import SimpleNamespace
+
+from yunshu_engine.model_card import ModelCard, _apply_engine, _prefix_cache
+
+
+def test_sliding_window_config_predicts_unsupported_but_the_loaded_engine_wins():
+    pred = _prefix_cache("vlm", {}, {"layer_types": ["sliding_attention", "full_attention"]})
+    assert pred["supported"] is False and pred["reason"]
+    card = ModelCard.__new__(ModelCard)
+    card.prefix_cache = dict(pred)
+    engine = SimpleNamespace(get_stats=lambda: {"apc": {"memory_max_bytes": 123}})
+    _apply_engine(card, engine)
+    assert card.prefix_cache["supported"] is True and card.prefix_cache["active"] is True
+    assert card.prefix_cache["reason"] is None and card.prefix_cache["memory_max_bytes"] == 123
+
+
+def test_an_engine_without_a_prefix_cache_leaves_the_claim_alone():
+    card = ModelCard.__new__(ModelCard)
+    card.prefix_cache = {"supported": False, "reason": "x"}
+    _apply_engine(card, SimpleNamespace(get_stats=lambda: {"apc": None}))
+    assert card.prefix_cache == {"supported": False, "reason": "x"}
