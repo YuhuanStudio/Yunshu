@@ -85,8 +85,8 @@ def main() -> None:
             start = end
         return [mx.concatenate(rows, axis=0) for rows in per_layer]
 
-    base_layers = run_layers([a.n])
-    for cut in [int(c) for c in a.cuts.split(",")]:
+    base_layers = run_layers(spans_for(a.n, None, a.chunk))
+    for cut in [int(c) for c in a.cuts.split(",") if c.isdigit()]:
         got = run_layers(spans_for(a.n, cut, a.chunk))
         first = None
         for i, (x, y) in enumerate(zip(got, base_layers, strict=True)):
@@ -96,7 +96,7 @@ def main() -> None:
                 first_row = int(mx.argmax(differ.astype(mx.int32)).item())
                 first = (i, kinds[i], n_diff, first_row)
         print(
-            f"layer_capture cut {cut:<4d} first differing layer "
+            f"layer_capture cut {cut:<6d} first differing layer "
             + (
                 f"L{first[0]} ({first[1]}) rows {first[2]}/{a.n} from row {first[3]}"
                 if first
@@ -107,9 +107,15 @@ def main() -> None:
 
     bad = 0
     for path in ("model_call", "span_forward"):
-        base_h, base_state = run(path, [a.n])
-        for cut in [int(c) for c in a.cuts.split(",")]:
-            h, state = run(path, spans_for(a.n, cut, a.chunk))
+        # the baseline is the prompt cut into --chunk pieces (the aligned plan's smallest run); the other plans
+        # cut at ``--cuts`` (extra ends) or merge pieces into longer runs (``run:N`` = N-row pieces)
+        base_h, base_state = run(path, spans_for(a.n, None, a.chunk))
+        for cut in [c for c in a.cuts.split(",")]:
+            if cut.startswith("run:"):
+                ends = spans_for(a.n, None, int(cut[4:]))
+            else:
+                ends = spans_for(a.n, int(cut), a.chunk)
+            h, state = run(path, ends)
             rows = int(((h != base_h).reshape(h.shape[0], -1).any(axis=1)).sum().item())
             worst = float(mx.abs(h - base_h).max().item())
             cache_worst = max(
@@ -117,7 +123,7 @@ def main() -> None:
                 for (_, x), (_, y) in zip(state, base_state, strict=True)
             )
             print(
-                f"{path:13s} cut {cut:<4d} HC rows differing {rows}/{a.n} max|d| {worst:.3e}  cache max|d| {cache_worst:.3e}",
+                f"{path:13s} cut {cut:<6s} HC rows differing {rows}/{a.n} max|d| {worst:.3e}  cache max|d| {cache_worst:.3e}",
                 flush=True,
             )
             if path == "span_forward" and (rows or cache_worst):
