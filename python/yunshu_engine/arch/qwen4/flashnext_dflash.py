@@ -145,7 +145,7 @@ class FlashNextDFlash(DFlashBatch):
             if count:
                 ring.append(self.draft, hidden, mx.array([count], dtype=mx.int32))
             self.rings[id(row)] = ring
-            copier = CopyDrafter(max_draft=flashnext.PACK_ROWS - 1)
+            copier = CopyDrafter(max_draft=CHAIN_DEPTH)  # the widest chain the verify is certified bit-equal to plain decode for
             copier.extend(row.context)
             self.copiers[id(row)] = copier
             engagement.count("copy_rounds")
