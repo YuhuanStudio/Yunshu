@@ -1,0 +1,188 @@
+"""Paired speed statistics and the sampling loop, against scripted samplers (no server)."""
+
+from __future__ import annotations
+
+import json
+import random
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+
+from yunshu_verify import pairedspeed as ps  # noqa: E402
+
+DEC = ps.Workload("decode", 0, 60)
+WARM = ps.Workload("ttft_warm", 70, 60)
+
+
+def noisy(rng, mean, sd, shift=0.0):
+    return [mean * (1 + shift) * (1 + rng.gauss(0, sd)) for _ in range(40)]
+
+
+def test_identical_arms_are_ok_with_a_narrow_interval():
+    rng = random.Random(3)
+    b, c = noisy(rng, 80.0, 0.01), noisy(rng, 80.0, 0.01)
+    row = ps.summarize(DEC, b, c)
+    assert row["verdict"] == "ok" and abs(row["delta_pct"]) < 1.0 and row["mde_pct"] < 1.0
+
+
+def test_a_decode_slowdown_beyond_tolerance_is_a_regression():
+    rng = random.Random(4)
+    b, c = noisy(rng, 80.0, 0.01), noisy(rng, 80.0, 0.01, shift=-0.06)  # 6 % fewer tokens per second
+    row = ps.summarize(DEC, b, c)
+    assert row["verdict"] == "regression" and row["worse_pct"] > 4
+
+
+def test_a_ttft_increase_is_a_regression_and_a_decrease_an_improvement():
+    rng = random.Random(5)
+    base = noisy(rng, 40.0, 0.01)
+    assert ps.summarize(WARM, base, noisy(rng, 40.0, 0.01, shift=0.08))["verdict"] == "regression"
+    assert ps.summarize(WARM, base, noisy(rng, 40.0, 0.01, shift=-0.08))["verdict"] == "improvement"
+
+
+def test_a_change_under_the_timer_granularity_is_never_a_regression():
+    base = [10.0 + 0.001 * i for i in range(30)]
+    cand = [x + 0.3 for x in base]  # 3 % but 0.3 ms
+    assert ps.summarize(WARM, base, cand)["verdict"] == "ok"
+
+
+def test_too_few_pairs_is_inconclusive():
+    assert ps.summarize(DEC, [80.0] * 5, [60.0] * 5)["verdict"] == "inconclusive"
+
+
+def test_a_noisy_straddle_is_inconclusive_not_ok():
+    rng = random.Random(6)
+    row = ps.summarize(DEC, noisy(rng, 80.0, 0.12), noisy(rng, 80.0, 0.12, shift=-0.02))
+    assert row["verdict"] == "inconclusive" and row["mde_pct"] > 2
+
+
+def test_bootstrap_is_deterministic():
+    xs = [1.0, 2.0, 3.0, 4.0, 10.0, 2.5, 3.5]
+    assert ps.bootstrap_ci(xs) == ps.bootstrap_ci(xs)
+
+
+class Scripted:
+    """An arm whose samples are drawn from a distribution; counts its requests."""
+
+    def __init__(self, rng, tps=80.0, ttft=40.0, sd=0.01):
+        self.rng, self.tps, self.ttft, self.sd, self.calls, self.entered = rng, tps, ttft, sd, 0, 0
+
+    def enter(self):
+        self.entered += 1
+
+    def sample(self, w, nonce):
+        self.calls += 1
+        z = 1 + self.rng.gauss(0, self.sd)
+        return {"decode_tps": self.tps * z, "ttft_ms": self.ttft * z, "wall_ms": 5.0 * z, "cached": 1}
+
+
+def test_the_loop_stops_each_workload_as_soon_as_the_interval_decides():
+    rng = random.Random(7)
+    arms = {"base": Scripted(rng), "cand": Scripted(rng)}
+    run, rows = ps.run_pairs(arms, [DEC, WARM], budget_s=60)
+    assert all(r["verdict"] == "ok" for r in rows)
+    assert all(r["n_pairs"] < 60 for r in rows), "an identical pair decides long before its cap"
+    assert ps.overall(rows)[0] == "PASS"
+    assert all("client_wall_delta_pct" in r for r in rows)
+
+
+def test_a_real_regression_fails_the_overall_verdict():
+    rng = random.Random(8)
+    arms = {"base": Scripted(rng), "cand": Scripted(rng, tps=72.0, ttft=44.0)}
+    _, rows = ps.run_pairs(arms, [DEC, WARM], budget_s=60)
+    verdict, why = ps.overall(rows)
+    assert verdict == "FAIL" and len(why) == 2
+
+
+def test_the_pair_cap_ends_an_undecidable_workload_inconclusive():
+    rng = random.Random(9)
+    capped = ps.Workload("decode", 0, 16)
+    arms = {"base": Scripted(rng, sd=0.15), "cand": Scripted(rng, tps=78.4, sd=0.15)}
+    _, rows = ps.run_pairs(arms, [capped], budget_s=60)
+    assert rows[0]["verdict"] == "inconclusive" and rows[0]["stopped"] == "pair cap 16"
+
+
+def test_the_arm_order_alternates_between_blocks():
+    rng = random.Random(10)
+    seen = []
+    arms = {"base": Scripted(rng), "cand": Scripted(rng)}
+    ps.run_pairs(arms, [DEC], budget_s=60, emit=lambda ev: seen.append(ev["order"]) if ev["t"] == "pair" else None)
+    assert seen[:4] == ["bc", "cb", "bc", "cb"]
+
+
+def test_the_time_budget_is_a_hard_cap():
+    rng = random.Random(11)
+    t = iter(range(0, 10_000, 100))
+    arms = {"base": Scripted(rng, sd=0.2), "cand": Scripted(rng, sd=0.2)}
+    _, rows = ps.run_pairs(arms, [ps.Workload("decode", 0, 500)], budget_s=250, clock=lambda: float(next(t)))
+    assert rows[0]["n_pairs"] <= 3 and rows[0]["stopped"] == "time budget"
+
+
+def test_chunked_mode_enters_one_arm_at_a_time_and_pairs_by_block():
+    rng = random.Random(12)
+    arms = {"base": Scripted(rng), "cand": Scripted(rng)}
+    _, rows = ps.run_pairs(arms, [DEC], budget_s=60, chunk=6)
+    assert rows[0]["verdict"] == "ok" and rows[0]["n_pairs"] >= ps.MIN_GROUPS
+    assert arms["base"].entered == arms["cand"].entered > 0
+
+
+def test_a_missing_engine_header_makes_that_workload_invalid_not_the_run():
+    class NoHeader(Scripted):
+        def sample(self, w, nonce):
+            if w.kind == "decode":
+                return {"decode_tps": None, "ttft_ms": None, "wall_ms": 1.0, "cached": 1}
+            return super().sample(w, nonce)
+
+    rng = random.Random(13)
+    _, rows = ps.run_pairs({"base": NoHeader(rng), "cand": NoHeader(rng)}, [DEC, WARM], budget_s=60)
+    by = {r["metric"]: r for r in rows}
+    assert by["decode"]["verdict"] == "invalid" and "X-Yunshu-Decode-Tps" in by["decode"]["why"]
+    assert by[WARM.name]["verdict"] == "ok"
+    verdict, why = ps.overall(rows)
+    assert verdict == "INCONCLUSIVE" and "not measurable" in why[0]
+
+
+def test_chunk_mode_counts_arm_swaps_not_requests():
+    rng = random.Random(14)
+    d = [1.0, 1.1, 0.9, 1.0, 1.2, 1.1, 0.8, 1.0] * 3
+    assert ps.grouped(d, 6) == [statistics_median(d[i:i + 6]) for i in range(0, 18, 6)] + ([statistics_median(d[18:24])] if len(d) >= 24 else [])
+    row = ps.summarize(DEC, [80.0] * 12, [80.0] * 12, group=6)
+    assert row["n_pairs"] == 2 and row["verdict"] == "inconclusive", "two swaps are too few to decide"
+
+
+def statistics_median(xs):
+    import statistics
+
+    return statistics.median(xs)
+
+
+def test_default_workloads_name_each_metric_once():
+    names = [w.name for w in ps.default_workloads((70, 560))]
+    assert len(names) == len(set(names)) and "decode:prose" in names and "decode:zh" in names and "ttft_cold@560" in names
+
+
+def test_agentic_workloads_exist_only_for_recorded_bodies_and_replay_cold_and_followup(tmp_path):
+    (tmp_path / "cc1.json").write_text(json.dumps({"model": "x", "stream": True, "messages": [{"role": "system", "content": "You are an agent."}, {"role": "user", "content": "Fix the bug."}]}))
+    (tmp_path / "notes.txt").write_text("not a body")
+    bodies = ps.agent_bodies(tmp_path)
+    assert list(bodies) == ["cc1"]
+    names = [w.name for w in ps.default_workloads((70,), bodies=bodies)]
+    assert "agentic_cold:cc1" in names and "agentic_warm:cc1" in names
+    assert not any(w.name.startswith("agentic") for w in ps.default_workloads((70,)))
+
+    class Client:
+        def __init__(self):
+            self.sent = []
+
+        def post(self, path, json=None, timeout=None):
+            self.sent.append(json)
+            cached = 0 if "[cold" in json["messages"][0]["content"] else 40
+            return type("R", (), {"status_code": 200, "text": "", "headers": {"x-yunshu-ttft-ms": "12.5", "x-yunshu-cached-tokens": str(cached), "x-yunshu-decode-tps": "50"}, "json": lambda self: {"usage": {"completion_tokens": 1}}})()
+
+    c = Client()
+    s = ps.Sampler.__new__(ps.Sampler)
+    s.client, s.model, s.decode_tokens, s.bodies, s.warm = c, "m", 128, bodies, {}
+    cold = s.sample(ps.Workload("agentic_cold", 0, 8, tag="cc1"), "abc")
+    assert cold["cached"] == 0 and c.sent[-1]["messages"][0]["content"].startswith("[cold abc] ") and c.sent[-1]["stream"] is False
+    s.sample(ps.Workload("agentic_warm", 0, 30, tag="cc1"), "abc")
+    assert c.sent[-1]["messages"][-1]["content"] == "Continue. abc" and "[cold" not in c.sent[-1]["messages"][0]["content"]

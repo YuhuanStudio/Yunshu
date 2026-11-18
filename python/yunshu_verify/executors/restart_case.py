@@ -19,7 +19,8 @@ lives under it) and with the session's usual environment (``/debug`` routes, aut
       ]},
     ]
 
-A phase is ``{env, stop, step, home, settle}``: ``home`` names the HOME the phase's server runs on (default ``"main"``, the first phase's;
+``facts_vars = {head = [1, 200], tail = [1001, 20]}`` defines ``${head}`` and ``${tail}`` as that many numbered reference facts (a prompt past
+the model's checkpoint grid without a literal in the spec). A phase is ``{env, stop, step, home, settle}``: ``home`` names the HOME the phase's server runs on (default ``"main"``, the first phase's;
 another name is a HOME of its own, empty at its first use and kept for later phases of that name: a "fresh home" run next to a restored one);
 ``${home}`` in a value of ``env`` is that HOME's path (a lower storage tier directory under it); ``settle = {glob, within}`` waits, after
 the steps and before the stop, until files matching ``glob`` under the HOME exist and none is a temp file and their total size has not
@@ -44,7 +45,15 @@ PHASE_KEYS = {"env", "stop", "step", "home", "settle"}
 STOPS = ("term", "kill")
 
 
+def facts_text(start: int, count: int) -> str:
+    """``count`` reference facts numbered from ``start`` (about 14 tokens each): a long prompt that is the same text in every phase."""
+    return " ".join(f"Fact {i}: the archive shelf {i} holds ledger volume {i * 7 + 3}." for i in range(start, start + count))
+
+
 def validate(cell: Cell) -> None:
+    fv = cell.params.get("facts_vars")
+    if fv is not None and not (isinstance(fv, dict) and all(isinstance(v, list) and len(v) == 2 and all(isinstance(x, int) and x >= 0 for x in v) for v in fv.values())):
+        raise ValueError("facts_vars is {name = [start, count]}")
     phases = cell.params.get("phases")
     if not phases or not isinstance(phases, list):
         raise ValueError("restart_case needs a non-empty `phases` list")
@@ -73,11 +82,12 @@ def validate(cell: Cell) -> None:
             raise ValueError(f"{where}: {exc}") from exc
 
 
-def make_server(model_dir: Path, env: dict, log: Path, home: str):
-    """One server of a restart cell (a seam: the unit tests put a stand-in server here)."""
+def make_server(model_dir: Path, env: dict, log: Path, home: str, **arm):
+    """One server of a restart cell (a seam: the unit tests put a stand-in server here). ``arm`` (tree, python, proc_env) is an A/B arm's
+    own checkout, so a restart cell judges the candidate's code and not the harness's."""
     from ..target import Server
 
-    return Server(model_dir, env, log, home=home)
+    return Server(model_dir, env, log, home=home, **arm)
 
 
 def settle(home: str, glob: str, within: float, quiet_s: float = 20.0, poll_s: float = 1.0) -> None:
@@ -110,6 +120,8 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     homes: dict[str, str] = {}
     saved: dict = {k: x for k, x in v.items() if k not in ("server_log",)}
     evidence: dict = {"phases": []}
+    for name, (start, count) in (cell.params.get("facts_vars") or {}).items():  # ${name} in the steps: a prompt of `count` facts
+        saved[name] = facts_text(int(start), int(count))
     try:
         for i, ph in enumerate(cell.params["phases"]):
             name = ph.get("home", "main")
@@ -118,7 +130,8 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
             home = homes[name]
             env = {**v["server_env"], **{k: str(x).replace("${home}", home) for k, x in ph.get("env", {}).items()}}
             log = log_root / f"{cell.id}.phase{i}.log"
-            srv = make_server(Path(v["model_dir"]), env, log, home)
+            arm = {k: Path(v[f"arm_{k}"]) if k == "tree" else v[f"arm_{k}"] for k in ("tree", "python") if v.get(f"arm_{k}")}
+            srv = make_server(Path(v["model_dir"]), env, log, home, **arm)
             try:
                 load_s = srv.wait_ready()
                 saved.update(model=srv.model_id, server_log=str(srv.log), phase=i)

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import re
 import statistics
-import time
 from collections.abc import Iterable
 
 from .executors import golden
@@ -32,16 +31,14 @@ STAGES = {
         "cells": ("ab_identity",),
         "capture": True,
     },
-    "apc": {"arms": ("cand",), "cells": ("apc_hit_equals_cold",)},
+    # the candidate only: a hit equals cold, and the restore / variant claims on servers that run on the candidate's tree
+    "apc": {"arms": ("cand",), "cells": ("apc_hit_equals_cold", "apc_restore_p6", "apc_restore_variant_refusal")},
     "kld": {"arms": ("base", "cand"), "cells": ("ab_kld",), "capture": True},
     # fp32-reference KLD: capture jobs of scripts/kldcap (see abkld.py), not arm sessions
     "kld_ref": {"arms": (), "cells": (), "reference": True},
     "kld_ref_decode": {"arms": (), "cells": (), "reference": True},
-    "speed": {
-        "arms": ("base", "cand"),
-        "cells": ("ab_speed_ttft", "ab_speed_decode", "ab_speed_followup"),
-        "timing": True,
-    },
+    # paired speed on resident servers (pairedspeed.py): its own gpuq job, no arm-session cells
+    "speed": {"arms": (), "cells": (), "reference": True},
     "speed_long": {
         "arms": ("base", "cand"),
         "cells": ("ab_speed_ttft_long", "ab_speed_decode_long", "ab_speed_followup_long"),
@@ -548,6 +545,13 @@ def _numbers_text(s: dict) -> str:
                 f"{cf['extra_rounds']} confirmation rounds (median of paired deltas, MAD noise); confirmed: {cf['confirmed_verdict']}"
             )
         return "; ".join(parts)
+    if s["name"] == "speed" and n.get("pairs"):
+        parts = [
+            f"{r['metric']} {r.get('base_median')}->{r.get('cand_median')} ({r.get('delta_pct', 0):+.1f}%, 95% CI {r.get('ci_pct')}, {r['n_pairs']} pairs, {r['verdict']})"
+            for r in n["pairs"]
+            if r.get("n_pairs")
+        ]
+        return "; ".join(parts) + ("; one arm resident at a time" if n.get("resident") is False else "")
     if s["name"] in ("identity", "gspec_identity"):
         return "; ".join(
             f"{k} {n[k]['compared']} items, {len(n[k]['mismatches'])} mismatches"
@@ -624,10 +628,6 @@ def render_md(v: dict) -> str:
     )
     lines.append("```")
     return "\n".join(lines) + "\n"
-
-
-def now_label() -> str:
-    return time.strftime("%Y%m%d-%H%M%S")
 
 
 # -- memory, needle, quality comparisons (ported from scripts/verify/analyze.py) ------------------------------------------------

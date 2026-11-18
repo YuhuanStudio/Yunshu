@@ -39,15 +39,19 @@ def select(
     traits: set[str] | frozenset[str] = frozenset(),
     tier: str | None = None,
     only: list[str] | None = None,
+    cost: int | None = None,
 ) -> Plan:
     """Cells for one target (``inproc`` or ``server``), a tier and optional id globs; trait mismatches become N/A."""
     run, na = [], []
     for c in cells:
-        if target not in c.target or (tier and tier not in c.tiers):
+        if target not in c.target or (tier and tier not in c.tiers) or (cost is not None and c.cost > cost):
             continue
         if tier is None and c.tiers == ("ab",):
             continue  # an A/B-only cell needs the arm harness (`yunshu-verify ab`); a plain run must not pick it up
         if only and not any(fnmatch.fnmatchcase(c.id, g) for g in only):
+            continue
+        if "tiny" in traits and c.cost > 1 and "server" in c.target:
+            na.append((c, "tier:t2 (a tiny checkpoint runs the cost 0 and 1 cells; this one needs the real model)"))
             continue
         # `!speech` = the model must not have that trait (a chat model refuses audio, a speech model serves it)
         missing = [
@@ -73,8 +77,35 @@ def verdict(statuses: list[str], sessions: list[str] = ()) -> str:
     return "PASS" if all(s in GREEN for s in statuses) else "INCONCLUSIVE"
 
 
+PROCESS_SWAP_KINDS = ("memory_ladder", "long_ladder", "soak")  # cells whose claim includes "the server did not push its own pages to swap"
+PROCESS_SWAP_LIMIT_MIB = 256.0
+
+
+def process_compressed(client) -> int | None:
+    """The server's own compressed bytes (``process.compressed_bytes`` of GET /v1/yunshu/memory: macOS TASK_VM_INFO, read in-process), None when the
+    server does not report it."""
+    try:
+        r = client.get("/v1/yunshu/memory", timeout=30)
+        v = ((r.json() or {}).get("process") or {}).get("compressed_bytes") if r.status_code == 200 else None
+        return int(v) if v is not None else None
+    except Exception:  # an unreachable or older server: not measurable
+        return None
+
+
+def judge_process_swap(out: Outcome, before: int | None, after: int | None) -> Outcome:
+    """Fail closed: growth over the limit is a FAIL naming the MiB; a value that cannot be read is INCONCLUSIVE, never a pass."""
+    if before is None or after is None:
+        return Outcome("INCONCLUSIVE", ["per-process swap not measurable: GET /v1/yunshu/memory has no process.compressed_bytes (older server or non-macOS)", *out.reasons], out.metrics, out.evidence)
+    grew = (after - before) / 2**20
+    out.metrics.append({"name": "process_compressed_growth_mib", "value": round(grew, 1), "unit": "MiB", "kind": "memory"})
+    if grew > PROCESS_SWAP_LIMIT_MIB:
+        return Outcome("FAIL", [f"the server's own compressed memory grew {grew:.0f} MiB (limit {PROCESS_SWAP_LIMIT_MIB:.0f} MiB): its pages went to the compressor / swap", *out.reasons], out.metrics, out.evidence)
+    return out
+
+
 def run_cell(cell: Cell, ctx: Ctx) -> tuple[Outcome, float]:
     t0 = time.monotonic()
+    before = process_compressed(ctx.client) if cell.kind in PROCESS_SWAP_KINDS and ctx.client is not None else None
     try:
         with heartbeat(ctx, cell.id):
             out = executors.executor(cell.kind)(cell, ctx) or Outcome()
@@ -91,6 +122,12 @@ def run_cell(cell: Cell, ctx: Ctx) -> tuple[Outcome, float]:
             ],
         )
     wall = time.monotonic() - t0
+    if cell.kind in PROCESS_SWAP_KINDS and ctx.client is not None:
+        after = process_compressed(ctx.client)
+        if out.status == "PASS":
+            out = judge_process_swap(out, before, after)
+        elif before is not None and after is not None:  # a cell that failed for another reason still reports what the server's own pages did
+            out.metrics.append({"name": "process_compressed_growth_mib", "value": round((after - before) / 2**20, 1), "unit": "MiB", "kind": "memory"})
     if out.status == "PASS" and wall > cell.est_s * DRIFT + SLACK_S:
         out.metrics.append(
             {

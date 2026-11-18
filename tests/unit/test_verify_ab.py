@@ -143,7 +143,7 @@ def test_overall_exit_codes():
 
 
 def test_arm_plan_alternates_order_and_keeps_captures_in_round_zero():
-    r0 = abrun.arm_plan(["smoke", "probe", "identity", "apc", "kld", "speed"], 0, spec_off=True)
+    r0 = abrun.arm_plan(["smoke", "probe", "identity", "apc", "kld", "speed_long"], 0, spec_off=True)
     assert [a["name"] for a in r0] == ["base", "cand", "candoff"]
     cand = next(a for a in r0 if a["name"] == "cand")
     assert cand["cells"] == [
@@ -151,13 +151,15 @@ def test_arm_plan_alternates_order_and_keeps_captures_in_round_zero():
         "ab_probe",
         "ab_identity",
         "apc_hit_equals_cold",
+        "apc_restore_p6",
+        "apc_restore_variant_refusal",
         "ab_kld",
-        "ab_speed_ttft",
-        "ab_speed_decode",
-        "ab_speed_followup",
+        "ab_speed_ttft_long",
+        "ab_speed_decode_long",
+        "ab_speed_followup_long",
     ]
     assert next(a for a in r0 if a["name"] == "candoff")["only_if_cand_spec_on"]
-    r1 = abrun.arm_plan(["smoke", "probe", "identity", "apc", "kld", "speed"], 1, spec_off=True)
+    r1 = abrun.arm_plan(["smoke", "probe", "identity", "apc", "kld", "speed_long"], 1, spec_off=True)
     assert [a["name"] for a in r1] == ["cand", "base"]
     assert all(c.startswith("ab_speed") for a in r1 for c in a["cells"])
 
@@ -180,6 +182,8 @@ class FakeGq:
         self.flags: dict[str, tuple[bool, bool]] = {}
 
     def submit(self, label, argv, **kw):
+        if "speed-pairs-worker" in argv:
+            return self.submit_pairs(label, argv, **kw)
         if "--spec" not in argv:
             return self.submit_raw(label, argv, **kw)
         spec = json.loads(Path(argv[argv.index("--spec") + 1]).read_text())
@@ -245,6 +249,20 @@ class FakeGq:
                 f.write(json.dumps(r) + "\n")
         return jid
 
+    def submit_pairs(self, label, argv, **kw):
+        """The paired speed job: one result event (the script's rows), then complete unless the job is scripted incomplete."""
+        n = len(self.submits)
+        spec = json.loads(Path(argv[argv.index("--spec") + 1]).read_text())
+        self.submits.append({"label": label, "spec": spec, "kw": kw})
+        jid = f"job{n}"
+        self.flags[jid] = (n in self.contended, n in self.paused)
+        res = self.script.get("pairs") or {"verdict": "PASS", "why": [], "rows": []}
+        rows = [{"t": "result", "resident": spec["resident"], **res}]
+        if n not in self.incomplete:
+            rows.append({"t": "complete", "complete": True, "run_id": spec["run_id"]})
+        Path(kw["out"]).write_text("".join(json.dumps(r) + "\n" for r in rows))
+        return jid
+
     def submit_raw(self, label, argv, **kw):
         """A paired_eval job: it writes its arm's scored items under PAIRED_OUT, `n` of them, `wrong` of which are wrong."""
         n = len(self.submits)
@@ -265,6 +283,8 @@ class FakeGq:
 
     def wait(self, jid):
         cont, paused = self.flags[jid]
+        if jid in getattr(self, "cancel", ()):
+            return SimpleNamespace(id=jid, d={"id": jid, "state": "cancelled", "rc": None}, state="cancelled", rc=None, contended=False)
         d = {
             "id": jid,
             "state": "done",
@@ -343,7 +363,7 @@ def digest_capture(drift=False, off=False, spec=spec_for):
 
 def metrics(base_decode=80.0, cand_decode=80.0, jitter=(0.0, 0.0, 0.0), ttft=1.0):
     def m(name, cid, rnd, n):
-        if cid in ("ab_speed_decode", "ab_gspec_speed_decode"):
+        if cid in ("ab_speed_decode_long", "ab_gspec_speed_decode"):
             v = (base_decode if name == "base" else cand_decode) * (
                 1 + jitter[rnd % 3] * (1 if name == "cand" else 0)
             )
@@ -356,7 +376,7 @@ def metrics(base_decode=80.0, cand_decode=80.0, jitter=(0.0, 0.0, 0.0), ttft=1.0
                     "noise": 0.0,
                 }
             ]
-        if cid == "ab_speed_ttft":
+        if cid == "ab_speed_ttft_long":
             return [
                 {
                     "name": "ttft_cold_s",
@@ -396,7 +416,7 @@ def args(tmp_path, repo, **kw):
         base="HEAD",
         cand=str(repo),
         model=MODEL,
-        suite="quick",
+        suite="smoke,probe,identity,apc,kld,speed_long",
         quick=False,
         label="t",
         env=[],
@@ -481,12 +501,12 @@ def test_real_regression_fails_after_confirmation_rounds(tmp_path, repo, monkeyp
         monkeypatch,
         {**BASE_SCRIPT, "metrics": metrics(80, 70, (0.003, -0.002, 0.001))},
     )
-    sp = stage(v, "speed")
+    sp = stage(v, "speed_long")
     assert code == 1 and sp["status"] == "FAIL", sp
     assert sp["numbers"]["confirmation"]["confirmed_verdict"] == "regression"
     assert len(gq.submits) == 3 + ab.CONFIRM_ROUNDS
     assert all(
-        c.startswith("ab_speed_decode")
+        c.startswith("ab_speed_decode_long")
         for a in gq.submits[-1]["spec"]["arms"]
         for c in a["cells"]
     )  # only the regressing cell reruns
@@ -497,7 +517,7 @@ def test_stalled_round_regression_is_cleared_by_confirmation(
 ):
     # rounds 0-2: cand looks 9 % slower in two of three rounds; the two extra rounds are clean -> neutral by the robust statistic
     def m(name, cid, rnd, n):
-        if cid != "ab_speed_decode":
+        if cid != "ab_speed_decode_long":
             return metrics()(name, cid, rnd, n)
         v = 80.0 if name == "base" else (72.0 if rnd in (0, 1) else 80.2)
         return [
@@ -511,7 +531,7 @@ def test_stalled_round_regression_is_cleared_by_confirmation(
         ]
 
     code, v, gq, _ = run_ab(tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "metrics": m})
-    sp = stage(v, "speed")
+    sp = stage(v, "speed_long")
     assert (
         sp["numbers"].get("confirmation", {}).get("confirmed_verdict") == "neutral"
     ), sp
@@ -526,7 +546,7 @@ def test_noisy_pair_is_inconclusive_not_pass(tmp_path, repo, monkeypatch):
         {**BASE_SCRIPT, "metrics": metrics(80, 80, (0.12, -0.12, 0.0))},
     )
     assert code == 3 and v["overall"] == "INCONCLUSIVE", v
-    assert "noise" in stage(v, "speed")["reasons"][0]
+    assert "noise" in stage(v, "speed_long")["reasons"][0]
 
 
 def test_identity_mismatch_fails(tmp_path, repo, monkeypatch):
@@ -726,7 +746,7 @@ def test_round_contended_on_every_attempt_is_inconclusive(tmp_path, repo, monkey
     assert (
         code == 3
         and v["overall"] == "INCONCLUSIVE"
-        and "timing not trusted" in " ".join(stage(v, "speed")["reasons"])
+        and "timing not trusted" in " ".join(stage(v, "speed_long")["reasons"])
     )
     assert (
         stage(v, "identity")["status"] == "PASS"
@@ -816,7 +836,7 @@ def test_ab_cells_are_not_picked_up_by_a_plain_run():
         for c in runner.select(
             load_specs(), target="server", traits=frozenset({"chat"}), tier="ab"
         ).run
-    } >= {"ab_identity", "ab_speed_decode"}
+    } >= {"ab_identity", "ab_speed_decode_long"}
 
 
 # -- generic-layer speculation cells (suite `spec`) -------------------------------------------------------------------------
@@ -1275,7 +1295,7 @@ def test_probe_without_counters_hands_over_to_speed_else_fails(tmp_path, repo, m
     script = {"capture": digest_capture(), "evidence": probe_evidence(none=True)}
     code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, script, suite="probe")
     assert code == 1 and "no counter evidence" in stage(v, "probe")["reasons"][0]  # no evidence is not a pass
-    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, {**script, "metrics": metrics()}, suite="probe,speed", label="t2")
+    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, {**script, "metrics": metrics()}, suite="probe,speed_long", label="t2")
     assert stage(v, "probe")["status"] == "PASS" and "speed stage decides" in stage(v, "probe")["numbers"]["inconclusive"]
 
 
@@ -1458,10 +1478,65 @@ def test_probe_timing_noise_is_left_to_the_speed_stage_but_counters_are_not(tmp_
         return ev
 
     noisy = {"capture": digest_capture(), "evidence": staged(), "metrics": metrics()}
-    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, noisy, suite="probe,speed")
+    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, noisy, suite="probe,speed_long")
     assert stage(v, "probe")["status"] == "PASS" and stage(v, "probe")["numbers"]["timing_flags_left_to_speed"]
     code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, noisy, suite="probe", label="t2")
     assert stage(v, "probe")["status"] == "FAIL"  # no speed stage to decide: the timing flag stands
     moved = {"capture": digest_capture(), "evidence": staged(cand_wait=26.0, cand_tpr=5.0), "metrics": metrics()}
-    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, moved, suite="probe,speed", label="t3")
+    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, moved, suite="probe,speed_long", label="t3")
     assert stage(v, "probe")["status"] == "FAIL" and "tokens/round" in stage(v, "probe")["reasons"][0]  # counters are the probe's verdict
+
+
+# -- the paired speed stage (one job, resident servers, interval verdict) --------------------------------------------------
+ROW = {"metric": "decode", "n_pairs": 24, "verdict": "ok", "delta_pct": 0.2, "ci_pct": [-0.5, 0.9], "mde_pct": 0.7, "tol_pct": 2.0, "worse_pct": -0.2, "worse_ci_pct": [-0.9, 0.5]}
+
+
+def test_paired_speed_is_one_quiet_job_with_both_servers_resident(tmp_path, repo, monkeypatch):
+    script = {"capture": digest_capture(), "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]}}
+    code, v, gq, _ = run_ab(tmp_path, repo, monkeypatch, script, suite="speed")
+    assert code == 0 and v["overall"] == "PASS", v
+    assert len(gq.submits) == 1 and gq.submits[0]["kw"]["quiet"] is True
+    spec = gq.submits[0]["spec"]
+    assert [a["name"] for a in spec["arms"]] == ["base", "cand"] and spec["resident"] is True
+    assert {w["kind"] for w in spec["workloads"]} == {"decode", "ttft_warm", "ttft_prefix", "ttft_cold"}
+    assert stage(v, "speed")["numbers"]["pairs"] == [ROW]
+
+
+def test_paired_speed_regression_fails_with_its_interval(tmp_path, repo, monkeypatch):
+    why = ["decode: +6.0% worse (CI of worseness [5.1, 6.9], 24 pairs, tolerance 2.0%)"]
+    script = {"capture": digest_capture(), "pairs": {"verdict": "FAIL", "why": why, "rows": [{**ROW, "verdict": "regression"}]}}
+    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, script, suite="speed")
+    assert v["overall"] == "FAIL" and "6.0% worse" in " ".join(stage(v, "speed")["reasons"])
+
+
+def test_paired_speed_undecided_is_inconclusive_with_the_detectable_effect(tmp_path, repo, monkeypatch):
+    why = ["decode: not decided after 60 pairs (delta 1.0% CI [-3.0, 5.0], minimum detectable effect +-4.0%; stopped: pair cap 60)"]
+    script = {"capture": digest_capture(), "pairs": {"verdict": "INCONCLUSIVE", "why": why, "rows": [{**ROW, "verdict": "inconclusive"}]}}
+    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, script, suite="speed")
+    assert v["overall"] == "INCONCLUSIVE" and "minimum detectable effect" in " ".join(stage(v, "speed")["reasons"])
+
+
+def test_paired_speed_in_a_contended_job_is_not_a_pass(tmp_path, repo, monkeypatch):
+    script = {"capture": digest_capture(), "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]}}
+    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, script, gq_kw={"contended": [0, 1, 2]}, suite="speed")
+    assert v["overall"] == "INCONCLUSIVE" and "timing not trusted" in " ".join(stage(v, "speed")["reasons"])
+
+
+def test_paired_speed_job_without_a_complete_record_is_infra(tmp_path, repo, monkeypatch):
+    script = {"capture": digest_capture(), "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]}}
+    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, script, gq_kw={"incomplete": [0]}, suite="speed")
+    assert code == 2 and v["overall"] == "INFRA_ERROR"
+
+
+def test_a_job_the_operator_cancelled_is_never_resubmitted(tmp_path, repo, monkeypatch):
+    """gpuq cancel is an answer: one submit, an INFRA verdict that names the cancel (the old loop reran it as an incomplete job)."""
+    r = repo
+    a = args(tmp_path, repo, base=str(r), suite="identity")
+    monkeypatch.setattr(abrun, "resolve_model_dir", lambda entry, dirs: tmp_path)
+    gq = FakeGq({"capture": digest_capture()})
+    gq.cancel = {"job0"}
+    rn = abrun.Runner(a, gq=gq, log=lambda m: None, results=Path(a.results))
+    code = rn.run()
+    v = json.loads((rn.dir / "verdict.json").read_text())
+    assert len(gq.submits) == 1, "no second attempt after a cancel"
+    assert v["overall"] == "INFRA_ERROR" and code == 2 and "cancelled by the operator" in v["infra_error"]

@@ -118,6 +118,7 @@ def session_argv(
     models_dir: str | None,
     resume: bool,
     record_golden: bool = False,
+    cost: int | None = None,
 ) -> list[str]:
     tree = TREE or REPO_ROOT
     cmd = ["env", f"PYTHONPATH={tree / 'python'}:{tree}", sys.executable, "-m", "yunshu_verify", "session",
@@ -132,6 +133,8 @@ def session_argv(
         cmd += ["--skip-done"]
     if record_golden:
         cmd += ["--record-golden"]
+    if cost is not None:
+        cmd += ["--cost", str(cost)]
     return cmd
 
 
@@ -218,6 +221,7 @@ def submit_session(
     priority: int = 3,
     timing: bool = False,
     record_golden: bool = False,
+    cost: int | None = None,
     gq=None,
     log: Callable[[str], None] = print,
 ) -> tuple[list[str], float]:
@@ -244,7 +248,7 @@ def submit_session(
     while attempts < ATTEMPTS:
         attempts += 1
         jid = gq.submit(
-            f"verify-{entry['id']}-{run_id[-24:]}", session_argv(entry, run_id, events_file, tier, only, models_dir, attempts > 1, record_golden),
+            f"verify-{entry['id']}-{run_id[-24:]}", session_argv(entry, run_id, events_file, tier, only, models_dir, attempts > 1, record_golden, cost),
             timeout_min=timeout_min, mem_gb=mem_gb(entry, models_dir), stall_min=STALL_MIN, priority=priority, quiet=timing,
             out=events_file, expect_complete=True, cwd=TREE or REPO_ROOT,
         )  # fmt: skip
@@ -278,9 +282,9 @@ def submit_session(
     swap_kinds = {c.id for c in plan.run if c.kind in SWAP_KINDS}
     for e in out_events:
         if swap_bad and e["t"] == "cell" and e["cell_id"] in swap_kinds and final.get(e["cell_id"]) == "PASS":
-            final[e["cell_id"]] = "FAIL"
-            e["status"] = "FAIL"
-            e["reasons"] = [*(e.get("reasons") or []), *swap_bad]
+            # machine-wide swap is a diagnostic (user 11-17): other processes' pages may be what swapped. The cell's verdict stays; the server's
+            # own compressed memory (process.compressed_bytes) is what memory / ladder / soak cells judge, in runner.run_cell.
+            e["reasons"] = [*(e.get("reasons") or []), "WARN: " + "; ".join(swap_bad) + " (machine-wide: not necessarily this server's pages)"]
     for e in out_events:
         if e["t"] == "cell" and final.get(e["cell_id"]) != e["status"]:
             e = {**e, "status": final[e["cell_id"]], "reasons": [*(e.get("reasons") or []), f"job {job_id} was CPU-contended: timing not trusted"]}  # fmt: skip

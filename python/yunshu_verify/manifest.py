@@ -35,9 +35,5 @@ def build() -> dict[str, Item]:
     return items
 
 
-def kind_of(item: Item) -> str:
-    return item.kind
-
-
 def counts(items: dict[str, Item]) -> Counter:
     return Counter(i.kind for i in items.values())
