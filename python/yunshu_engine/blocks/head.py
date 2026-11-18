@@ -1,13 +1,10 @@
-"""Top-k log-probabilities for the text fast path without a full-vocab sort.
+"""Top-k log-probabilities without a full-vocab sort.
 
-The loop it replaces did ``argsort(-log_probs)`` over the whole vocabulary (150-250k) and
-then ``int(idx[j])`` + ``float(log_probs[idx])`` per rank: ~2k+2 device syncs per token.
-Here the k best come from one ``argpartition`` and leave the device in one ``tolist()`` each.
+``top_logprobs_device`` is the one selection: each element becomes a unique uint64 key (value order, then token id), one
+``argpartition`` and a k-wide sort give the exact order with no tie or NaN case to detect, lazily and without a host sync.
+``top_logprobs_rows`` is its host view (one ``tolist`` per array).
 
-Order contract (same as the stable argsort it replaces): descending log-prob, equal
-values by ascending token id. ``argpartition`` may pick an arbitrary subset of values that
-tie with the k-th one and is undefined with NaN, so those two cases (counted on-device in
-the same evaluation) take the original full-sort path and stay exactly what they were.
+Order contract (the stable argsort of the text path): descending log-prob, equal values by ascending token id, NaN above everything.
 """
 
 from __future__ import annotations
@@ -20,52 +17,17 @@ import mlx.core as mx
 def top_logprobs_rows(
     log_probs: mx.array, k: int
 ) -> tuple[list[list[int]], list[list[float]]]:
-    """Top-k ids/values per row of ``[N, V]`` ``log_probs``: descending value and, for equal
-    values, ASCENDING token id (the order of :func:`top_logprobs`; NaN ranks above everything).
-
-    One batched ``argpartition`` and one ``tolist`` per array replace the full-vocab sort.
-    Rows whose k-th value ties with outsiders (``>= min`` count != k, which includes ``-inf``
-    tails) or that contain NaN are re-done with the exact device selection, so every row
-    equals the exact order (:func:`top_logprobs_device`).
-    """
+    """Top-k ids/values per row of ``[N, V]`` ``log_probs`` as host lists: the exact selection of
+    :func:`top_logprobs_device` (descending value, equal values by ASCENDING token id, NaN above everything)
+    with one ``tolist`` per array. One algorithm: the batched ``argpartition`` plus tie-repair this used to
+    run is gone (every row it could not settle was redone by the device selection anyway)."""
     n, vocab = log_probs.shape
     k = max(0, min(int(k), vocab))
     if k == 0 or n == 0:
         return [[] for _ in range(n)], [[] for _ in range(n)]
-    idx = mx.argpartition(-log_probs, k - 1, axis=-1)[:, :k]
-    vals = mx.take_along_axis(log_probs, idx, axis=-1)
-    ambiguous = mx.logical_or(
-        mx.sum(log_probs >= mx.min(vals, axis=-1, keepdims=True), axis=-1) != k,
-        mx.any(mx.isnan(log_probs), axis=-1),
-    )
-    mx.eval(idx, vals, ambiguous)
-    amb = cast(list, ambiguous.tolist())
-    ids = cast(list[list[int]], idx.tolist())
-    vs = cast(list[list[float]], vals.tolist())
-    if any(amb):
-        rows = [i for i, a in enumerate(amb) if a]
-        sub = log_probs[mx.array(rows)]
-        full, full_v = top_logprobs_device(sub, k)
-        mx.eval(full, full_v)
-        for r, fi, fv in zip(
-            rows,
-            cast(list[list[int]], full.tolist()),
-            cast(list[list[float]], full_v.tolist()),
-            strict=True,
-        ):
-            ids[r], vs[r] = fi, fv
-            amb[r] = None  # already in final order
-    out_i: list[list[int]] = []
-    out_v: list[list[float]] = []
-    for r in range(n):
-        if amb[r] is None:
-            out_i.append(ids[r])
-            out_v.append(vs[r])
-            continue
-        order = sorted(range(k), key=lambda j: (-vs[r][j], ids[r][j]))
-        out_i.append([ids[r][j] for j in order])
-        out_v.append([vs[r][j] for j in order])
-    return out_i, out_v
+    ids, vals = top_logprobs_device(log_probs, k)
+    mx.eval(ids, vals)
+    return cast(list[list[int]], ids.tolist()), cast(list[list[float]], vals.tolist())
 
 
 def _orderable_u32(x: mx.array) -> mx.array:
