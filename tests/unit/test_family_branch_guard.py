@@ -51,26 +51,14 @@ STEMS = re.compile(
 # moves behind the registry. A new reference in a file raises its total and fails the test.
 ALLOW: dict[str, tuple[int, str]] = {
     "yunshu_engine/decision_engine.py": (1, "Qwen3.5 decision-engine example name"),
-    "yunshu_engine/model_card.py": (
-        6,
-        "model-card capability derivation for Qwen3.5 / Qwen4 (reads the registry types; derive from manifests next)",
-    ),
     "yunshu_engine/model_discovery.py": (1, "Z-Image discovery name"),
     "yunshu_engine/model_manager.py": (
-        26,
-        "engine-type detection from config names (mlx-lm vs mlx-vlm model_type lists, embedding families); becomes arch-declared engine kind",
+        1,
+        "'z-image' directory-name substring in the image-gen heuristic (a name hint, not a model_type list); the mlx-lm/mlx-vlm lists and embedding engines are in arch/formats/engine_kind.py",
     ),
     "yunshu_engine/model_optimizations.py": (
-        15,
-        "llama3 rope-scaling parameter names and warmup prompt families",
-    ),
-    "yunshu_engine/model_patches.py": (
-        20,
-        "name-keyed family patches (deepseek, gemma); becomes arch install hooks",
-    ),
-    "yunshu_engine/model_preprocessor.py": (
-        21,
-        "per-family media preprocessor table keyed by model_type",
+        9,
+        "the Hugging Face rope_type name 'llama3' (RopeScalingType.LLAMA3) and its three config keys (llama3_low_freq_factor, llama3_high_freq_factor, llama3_original_max_position) on RopeScalingConfig: spec names, not family branches",
     ),
     "yunshu_engine/roofline.py": (4, "roofline example model names in a report table"),
     "yunshu_engine/settings.py": (
@@ -81,16 +69,12 @@ ALLOW: dict[str, tuple[int, str]] = {
         1,
         "_llama_extract_queries: SpecPrefill's llama-style query extraction helper name",
     ),
-    "yunshu_engine/staged_pipeline.py": (
-        10,
-        "per-family preprocessor registrations (names), same table as model_preprocessor",
-    ),
     "yunshu_engine/tool_call_grammar.py": (1, "tool grammar format name (glm47)"),
     "yunshu_engine/tool_call_streamer.py": (1, "tool format name (llama3_pythonic)"),
     "yunshu_engine/tool_family_grammar.py": (18, "per-family tool-call grammar table"),
     "yunshu_engine/tool_format.py": (
         31,
-        "per-family tool-call format table keyed by family name",
+        "tool-format registry names (the format table and its span-rule table); no name-keyed branches left in the parser code",
     ),
     "yunshu_engine/vlm_engine.py": (
         1,

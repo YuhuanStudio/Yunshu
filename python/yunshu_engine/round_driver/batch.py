@@ -38,7 +38,6 @@ from yunshu_engine.arch.qwen35 import tree_verify as tv
 from ..blocks import attn_chain
 from ..blocks.kv import _scatter_rows
 from ..blocks.mlp import block_for
-from ..blocks.speculative import commit_rows
 from ..kernels import ragged_attention as ra
 from .decode_set import DecodeSet
 
@@ -583,11 +582,6 @@ class DecodeBatch(DecodeSet):
         tv.tree_commit(self.lm, cells, res, list(path))
         for i, cell in cells.items():
             self.conv[i][b], self.state[i][b] = cell[0], cell[1]
-
-    def commit(self, used: list[int]) -> None:
-        """Rows keep their first ``used[b]`` window positions (``1 <= used <= len(window)``)."""
-        assert self._last is not None
-        commit_rows(self, used)
 
     def end_window(self) -> None:
         self._last = None

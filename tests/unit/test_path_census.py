@@ -505,30 +505,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "packed native chain verify, parallel to chain_forward",
     ),
     # 8 sampling
-    "yunshu_engine/blocks/head.py::top_logprobs": (
-        "8 sampling",
-        "b",
-        "PU-11",
-        "host top-k logprobs; device variant selects the same tokens",
-    ),
-    "yunshu_engine/blocks/head.py::top_logprobs_rows": (
-        "8 sampling",
-        "b",
-        "PU-11",
-        "per-row host top-k logprobs",
-    ),
-    "yunshu_engine/blocks/head.py::top_logprobs_device": (
-        "8 sampling",
-        "b",
-        "PU-11",
-        "device top-k logprobs, same selection as the host path",
-    ),
-    "yunshu_engine/round_driver/driver.py::row_logprobs": (
-        "8 sampling",
-        "b",
-        "PU-11",
-        "per-row log-softmax for verify windows, same rule as constrained_spec",
-    ),
     # 9 hooks
     "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": (
         "9 hooks",
@@ -557,7 +533,7 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 81
+BUDGET = 77
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 18,
     "2 gdn": 11,
@@ -566,7 +542,6 @@ BUDGET_BY_MECHANISM: dict[str, int] = {
     "5 kv": 6,
     "6 prefill": 14,
     "7 speculative": 12,
-    "8 sampling": 4,
     "9 hooks": 2,
     "10 thresholds": 2,
 }

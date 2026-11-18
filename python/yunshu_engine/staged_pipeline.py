@@ -35,6 +35,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from yunshu_engine.arch import formats
+
 logger = logging.getLogger(__name__)
 
 
@@ -466,29 +468,7 @@ class ModelPreprocessorRegistry:
     """
 
     # Known model family patterns for auto-detection
-    _FAMILY_PATTERNS: dict[str, list[str]] = {
-        "qwen_vlm": [
-            "qwen-vl",
-            "qwen2-vl",
-            "qwen2.5-vl",
-            "qwen3-vl",
-            "qwen2_5_vl",
-            "qwen2_vl",
-        ],
-        "llava_vlm": ["llava", "llava-next", "llava-onevision"],
-        "cosyvoice": ["cosyvoice", "cosy-voice"],
-        "qwen_omni": [
-            "qwen-omni",
-            "qwen2_omni",
-            "qwen3_omni",
-            "qwen2-audio",
-            "qwen3_omni_moe",
-        ],
-        "qwen_audio": ["qwen-audio", "qwen2-audio"],
-        "whisper": ["whisper"],
-        "flux": ["flux", "flux2", "klein"],
-        "z_image": ["z-image", "zimage"],
-    }
+    _FAMILY_PATTERNS: dict[str, list[str]] = formats.table("preprocessors")["staged_families"]
 
     def __init__(self):
         self._registry: dict[tuple[str, str], ProcessorFn] = {}

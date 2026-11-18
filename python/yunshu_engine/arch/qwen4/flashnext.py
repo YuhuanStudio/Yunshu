@@ -30,7 +30,6 @@ import mlx.core as mx
 
 from yunshu_engine.arch.qwen4.family import is_qwen4_type, qwen4_first_module
 from yunshu_engine.blocks.mlp import block_for
-from yunshu_engine.blocks.speculative import commit_rows
 from yunshu_engine.round_driver.decode_set import DecodeSet
 from yunshu_engine.round_driver.verify import DRIVER_MAX_ROWS
 
@@ -697,13 +696,6 @@ class FlashNextBatch(DecodeSet):
         b, transaction = self._open_for(row)
         transaction.abort()
         self._last[b] = None  # type: ignore[index]
-
-    def commit(self, used: list[int]) -> None:
-        """Rows keep their first ``used[b]`` window positions (``1 <= used <= len(window)``)."""
-        assert self._last is not None
-        if len(used) != len(self.rows):
-            raise ValueError("one kept length per row")
-        commit_rows(self, used)
 
     def end_window(self) -> None:
         self._last = None
