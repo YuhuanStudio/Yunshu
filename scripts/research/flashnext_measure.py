@@ -142,7 +142,7 @@ async def measure(args):
                     ).hexdigest()
                     for name in (
                         "yunshu_engine/vlm_engine.py",
-                        "yunshu_engine/kernels/ragged_kv.py",
+                        "yunshu_engine/blocks/kv.py",
                     )
                 },
                 "source_commit": subprocess.check_output(

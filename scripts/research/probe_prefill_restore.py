@@ -144,7 +144,7 @@ def main():
     from mlx_vlm.models.qwen3_5.language import Qwen3_5Model
     from native_model_cache import wrap as native_wrap
 
-    from yunshu_engine.kernels import lane_linear
+    from yunshu_engine.blocks import linear as lane_linear
     from yunshu_engine.kernels.tensorfold import lane_qmm
 
     original_model_forward = Qwen3_5Model.__call__
@@ -167,7 +167,7 @@ def main():
     for modname, symbol in [
         ("mlx_vlm.apc", "APCManager.lookup_exact_cache"),
         ("mlx_vlm.apc", "_clone_prompt_cache_for_apc"),
-        ("yunshu_engine.kernels.lane_linear", "LaneLinear.stock"),
+        ("yunshu_engine.blocks.linear", "LaneLinear.stock"),
         ("yunshu_engine.apc_manager", "_Coordinator.merge_rows"),
         ("mlx_vlm.generate.ar", "PromptProcessingBatch.prompt_step"),
         ("mlx_vlm.generate.ar", "PromptProcessingBatch.generate"),

@@ -282,10 +282,10 @@ def _restore_dense_lane_route():
     production model turns it on (test_round_driver_int8_dflash imports the DFlash fixtures but not their module-level
     restore) left it on, and every later bf16 prefill of a one-row KVCache went through the ragged kernel by span, so
     test_apc_manager_e2e's cold != warm tokens depended on which files shared its xdist worker."""
-    mod = _sys.modules.get("yunshu_engine.kernels.ragged_kv")
+    mod = _sys.modules.get("yunshu_engine.blocks.kv")
     previous = mod._STATE["dense_lane"] if mod is not None else False
     yield
-    mod = _sys.modules.get("yunshu_engine.kernels.ragged_kv")
+    mod = _sys.modules.get("yunshu_engine.blocks.kv")
     if mod is not None and mod._STATE["dense_lane"] != previous:
         mod.set_dense_lane(previous)
 
@@ -617,3 +617,26 @@ def _fullcmp_e2e_harness_stand_in(request):
             mp.setattr(mod, "HARNESS_TREE", tree)
     yield
     mp.undo()
+
+
+@pytest.fixture(autouse=True)
+def family_providers():
+    """Register the family kernels the shared modules read through providers, the way the family's LoadHooks do at
+    load (the shared code fails loudly when none is registered). Registration only; nothing is patched. Autouse:
+    a test that monkeypatches a provider away restores the registered one, so test order cannot leave it empty
+    (test_window_ssm failed after test_window_rows did exactly that)."""
+    try:
+        from yunshu_engine.arch.qwen4.family import qwen4_first_module
+    except ImportError:  # no MLX stack in this environment: nothing to register
+        yield
+        return
+    from yunshu_engine.arch.qwen35 import tree_verify
+    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
+    from yunshu_engine.blocks import linear as shared_linear
+    from yunshu_engine.kernels import int8_tile, lane_virtual, window_rows
+
+    shared_linear.register_quantized_linear(row_exact_qmv.quantized_linear)
+    window_rows.register_quantized_linear(row_exact_qmv.quantized_linear)
+    int8_tile.register_tree_verify(tree_verify)
+    lane_virtual.register_qwen4_first_module(qwen4_first_module)
+    yield

@@ -13,6 +13,9 @@ mx = pytest.importorskip("mlx.core")
 LENS = (700, 1300, 2100)
 
 
+pytestmark = pytest.mark.usefixtures("family_providers")
+
+
 @pytest.fixture(autouse=True)
 def one_atom_prefill_segments(monkeypatch):
     """The tiny model's prefill is not split-invariant (the real kernels are): a segment that merges

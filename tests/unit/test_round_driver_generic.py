@@ -618,7 +618,7 @@ def test_a_grammar_dead_end_marks_only_that_row_and_the_step_goes_on():
 @pytest.mark.parametrize("chunk", [3, 8, 512])
 @pytest.mark.parametrize("k", [0, 5])
 def test_prompt_logprobs_plain_forward(chunk, k):
-    from yunshu_engine.text_logprobs import top_logprobs_device
+    from yunshu_engine.blocks.head import top_logprobs_device
 
     lm = TinyLM()
     ids = prompt(71)

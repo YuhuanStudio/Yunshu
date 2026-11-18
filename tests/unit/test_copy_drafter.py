@@ -213,7 +213,8 @@ def test_copy_width_does_not_certify_unconverted_expert_projections(monkeypatch)
 def test_round_rechecks_target_after_another_engine_sets_global_copy_width(monkeypatch):
     from types import SimpleNamespace
 
-    from yunshu_engine.kernels import lane_linear, ragged_attention
+    from yunshu_engine.blocks import linear as lane_linear
+    from yunshu_engine.kernels import ragged_attention
 
     class Lane:
         pass

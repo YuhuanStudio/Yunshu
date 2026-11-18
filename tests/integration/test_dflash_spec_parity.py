@@ -125,7 +125,8 @@ def engine():
 
     from yunshu_engine.arch.qwen35 import dflash_context
     from yunshu_engine.arch.qwen35.kernels import omlx
-    from yunshu_engine.kernels import batch_invariant, ragged_kv
+    from yunshu_engine.blocks import kv as ragged_kv
+    from yunshu_engine.kernels import batch_invariant
 
     omlx.apply()
     model, processor = load(str(MODEL))
@@ -199,7 +200,7 @@ def _generate(engine, prompt: str, max_tokens: int, block: int) -> list[int]:
 @pytest.fixture
 def lane_widths(monkeypatch):
     """Query widths the lane kernel served (proof the routing engaged)."""
-    from yunshu_engine.kernels import ragged_kv
+    from yunshu_engine.blocks import kv as ragged_kv
 
     seen: list[int] = []
     orig = ragged_kv.dense_lane_attention

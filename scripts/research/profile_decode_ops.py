@@ -248,7 +248,7 @@ def main():
 
     from yunshu_engine.arch.qwen35.kernels import omlx
     from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_packed_linear
-    from yunshu_engine.kernels import ragged_kv
+    from yunshu_engine.blocks import kv as ragged_kv
 
     if a.packed_geometry:
         qwen35_packed_linear.GEOMETRY = a.packed_geometry
@@ -273,7 +273,7 @@ def main():
     if not a.stock and not qwen4:
         omlx.apply()
         if a.lane_linear:
-            from yunshu_engine.kernels import lane_linear
+            from yunshu_engine.blocks import linear as lane_linear
 
             print(
                 json.dumps({"lane_linear": lane_linear.convert(lm)["converted"]}),

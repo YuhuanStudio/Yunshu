@@ -67,7 +67,7 @@ def main():
     custom = a.arm in ("tile128", "lane64", "lane128", "narrow", "combo")
     if a.arm in ("planes", "stock"):
         patch += f"""
-from yunshu_engine.kernels import lane_linear
+from yunshu_engine.blocks import linear as lane_linear
 original = lane_linear.LaneLinear.stock
 retained = {{}}
 def stock(self):
@@ -85,7 +85,7 @@ import sys, atexit, json
 sys.path.insert(0, {str(Path(__file__).parent)!r})
 import nax_prefill_dispatch as dispatch
 dispatch.install({a.arm!r})
-from yunshu_engine.kernels import lane_linear
+from yunshu_engine.blocks import linear as lane_linear
 kernel_id = lane_linear.prefill_kernel_id
 lane_linear.prefill_kernel_id = lambda: kernel_id() + '+research-{a.arm}'
 atexit.register(lambda: print('NAX_DISPATCH_RECEIPT ' + json.dumps(dict(arm={a.arm!r}, calls=sum(dispatch.calls.values()))), flush=True))

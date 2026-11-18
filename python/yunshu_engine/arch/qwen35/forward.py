@@ -21,6 +21,8 @@ from typing import Any, cast
 import mlx.core as mx
 import mlx.nn as nn
 
+from yunshu_engine.blocks.mlp import _cat, _project
+
 ATTN_BLOCK = 512  # default prefill attention query block (absolute grid)
 LANE_TAIL = 256  # partial atoms up to this many tokens use lane projections
 EVAL_EVERY = 4  # layers between evaluations of a prefill forward
@@ -175,39 +177,12 @@ def _gdn_mix(layer, qkv, z, b, a, cache) -> mx.array:
     return cast(mx.array, layer.norm(out, z).reshape(1, S, -1))
 
 
-def _cat(parts: list) -> mx.array:
-    """Token-axis concatenation; one part is returned as is (a copy of every
-    projection output of a 4096-row step costs ~0.2 s per 8K prompt)."""
-    return parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=1)
-
-
 def _slices(segments: list[Segment]) -> list[tuple[int, int]]:
     out, at = [], 0
     for s in segments:
         out.append((at, at + s.length))
         at += s.length
     return out
-
-
-def _project(
-    lin, x: mx.array, spans: list[tuple[int, int]], lane: list[bool]
-) -> mx.array:
-    """``lin`` over the packed tokens, one matmul per segment: a segment's
-    result is what it would be as the only segment of a step. Lane projections
-    run MLX's quantized matmul on a transient stock-layout weight
-    (``LaneLinear.prefill``); anything else is called per segment."""
-    parts = [x[:, s:e] for s, e in spans]
-    if not hasattr(lin, "prefill"):
-        return _cat([lin(p) for p in parts])
-    outs: list = [None] * len(parts)
-    stock = [i for i, short in enumerate(lane) if not short]
-    if stock:
-        for i, o in zip(stock, lin.prefill([parts[i] for i in stock]), strict=True):
-            outs[i] = o
-    for i, short in enumerate(lane):
-        if short:
-            outs[i] = lin(parts[i])
-    return _cat(outs)
 
 
 def _mlp(mlp, x: mx.array, spans: list[tuple[int, int]], lane: list[bool]) -> mx.array:

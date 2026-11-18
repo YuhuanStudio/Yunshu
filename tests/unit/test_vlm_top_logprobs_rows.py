@@ -4,7 +4,7 @@ import mlx.core as mx
 import pytest
 
 from yunshu_engine.constrained_spec import SpecRequest
-from yunshu_engine.text_logprobs import top_logprobs_rows
+from yunshu_engine.blocks.head import top_logprobs_rows
 
 
 def _lsm(x):

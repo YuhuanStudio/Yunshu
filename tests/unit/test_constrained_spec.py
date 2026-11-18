@@ -156,16 +156,10 @@ def test_native_mask_pads_model_vocab_with_forbidden_tokens(toy):
     assert bits[ids_of(toy, "a")[0]]
 
 
-@pytest.mark.parametrize("lane", ["mtp", "dflash"])
 @pytest.mark.parametrize("sampled", [False, True])
 @pytest.mark.parametrize("accuracy", [0.0, 0.6, 1.0])
-def test_both_lanes_keyed_tokens_and_logprobs(
-    toy, monkeypatch, lane, sampled, accuracy
-):
-    import numpy as np
-    from mlx_vlm.speculative import cache_state
-
-    from yunshu_engine.constrained_spec import dflash_rounds, target_rows
+def test_mtp_lane_keyed_tokens_and_logprobs(toy, monkeypatch, sampled, accuracy):
+    from yunshu_engine.constrained_spec import target_rows
     from yunshu_engine.keyed_sampling import KeyedSampler
     from yunshu_engine.vlm_batch_runner import RowParams
 
@@ -196,68 +190,18 @@ def test_both_lanes_keyed_tokens_and_logprobs(
     request.guide = guide()
     set_request(request)
     try:
-        if lane == "mtp":
-            got = run_lane(
-                monkeypatch,
-                target,
-                request.guide,
-                script[0],
-                hf.eos_token_id,
-                4,
-                accuracy,
-                3,
-                4,
-                keyed=keyed,
-            )
-        else:
-            state = {"j": 0}
-            rng = np.random.default_rng(42)
-
-            def verify(inputs, cache, layers):
-                n = inputs.shape[1]
-                final = mx.array(
-                    np.stack([target.logits(state["j"] + i) for i in range(n)])
-                )[None]
-                return [final], final, None
-
-            def commit(lm, cache, states, accepted, bs):
-                state["j"] += accepted + 1
-
-            def draft(b, hidden, cache, bs, sampler, dtype, **kw):
-                proposals = [
-                    int(np.argmax(target.logits(state["j"] + i)))
-                    if rng.random() < accuracy
-                    else int(rng.integers(vocab))
-                    for i in range(bs - 1)
-                ]
-                return mx.array([proposals], dtype=dtype)
-
-            monkeypatch.setattr(cache_state, "commit_speculative_round", commit)
-            monkeypatch.setitem(mtp_lane._STATE, "copy_rows", 0)
-            lm = SimpleNamespace(
-                speculative_verify_dflash_hidden=verify,
-                speculative_logits_from_hidden=lambda h: h,
-            )
-            head = SimpleNamespace(
-                config=SimpleNamespace(target_layer_ids=[0], block_size=4),
-                reset=lambda m: [],
-                draft_block=draft,
-                accept_lens=[],
-                draft_lens=[],
-            )
-            got = [script[0]]
-            for tokens, _ in dflash_rounds(
-                lm,
-                head,
-                [],
-                mx.zeros((1, 1, 1)),
-                request=request,
-                first_bonus=mx.array([script[0]]),
-                max_tokens=4,
-                sampler=keyed,
-                draft_block_size=4,
-            ):
-                got.extend(tokens)
+        got = run_lane(
+            monkeypatch,
+            target,
+            request.guide,
+            script[0],
+            hf.eos_token_id,
+            4,
+            accuracy,
+            3,
+            4,
+            keyed=keyed,
+        )
     finally:
         set_request(None)
     assert got == ref
@@ -311,69 +255,6 @@ def test_probe_does_not_close_a_live_tool_call(toy, caplog):
     assert guide.checkpoint() == before
     assert guide._planning == 0 and guide.calls == 0
     assert not any("tool call closed" in r.message for r in caplog.records)
-
-
-def test_dflash_forced_windows_retain_unabsorbed_draft_context(toy, monkeypatch):
-    import numpy as np
-    from mlx_vlm.speculative import cache_state
-
-    from yunshu_engine.constrained_spec import dflash_rounds
-
-    script = ids_of(toy, "abcxuv") + [toy.eos_token_id]
-    vocab = len(toy) + 4
-    target = ToyTarget(script, vocab, toy.eos_token_id)
-    c = ConstraintFactory.create(
-        "cfg", 'start: "a" "bc" ("x" | "y") ("uv" | "pq")', toy
-    )
-    request = SpecRequest()
-    request.guide = ConstraintGuide(ConstraintProcessor(c, toy), vocab)
-    state = {"j": 0}
-    seen = []
-
-    def verify(inputs, cache, layers):
-        rows = mx.array(
-            np.stack([target.logits(state["j"] + i) for i in range(inputs.shape[1])])
-        )[None]
-        return [rows], rows, None
-
-    def commit(lm, cache, states, accepted, bs):
-        state["j"] += accepted + 1
-
-    def draft(bonus, hidden, cache, bs, sampler, dtype):
-        seen.append(hidden.shape[1])
-        return mx.array(
-            [[int(np.argmax(target.logits(state["j"] + i))) for i in range(bs - 1)]],
-            dtype=dtype,
-        )
-
-    monkeypatch.setattr(cache_state, "commit_speculative_round", commit)
-    monkeypatch.setitem(mtp_lane._STATE, "copy_rows", 0)
-    lm = SimpleNamespace(
-        speculative_verify_dflash_hidden=verify,
-        speculative_logits_from_hidden=lambda x: x,
-    )
-    head = SimpleNamespace(
-        config=SimpleNamespace(target_layer_ids=[0], block_size=4),
-        reset=lambda m: [],
-        draft_block=draft,
-        accept_lens=[],
-        draft_lens=[],
-    )
-    got = [script[0]]
-    for tokens, _ in dflash_rounds(
-        lm,
-        head,
-        [],
-        mx.zeros((1, 2, vocab)),
-        request=request,
-        first_bonus=mx.array([script[0]]),
-        max_tokens=len(script),
-        sampler=None,
-        draft_block_size=4,
-    ):
-        got.extend(tokens)
-    assert got == script
-    assert seen[0] == 5  # prompt's two rows plus the forced verify's three rows
 
 
 def test_first_report_uses_the_distribution_already_sampled():

@@ -200,7 +200,7 @@ def _argsort_top_logprobs(log_probs, k):
 
 
 def test_top_logprobs_device_path_equals_the_upstream_argsort(model_dir, monkeypatch):
-    from yunshu_engine import text_logprobs
+    from yunshu_engine.blocks import head as text_logprobs
 
     assert text_logprobs.device_topk_supported(), "the device path runs on this device"
     msgs = agent_conversation(1)

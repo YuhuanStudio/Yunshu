@@ -16,6 +16,8 @@ single lane matmuls on the same input group sums.
 """
 
 import logging
+from collections.abc import Callable
+from typing import Any
 
 import mlx.core as mx
 
@@ -244,6 +246,22 @@ def grouped_linears(members, x):
     )
 
 
+# The Qwen4 family's ``qwen4_first_module(sub)``, registered by the arch package (arch/qwen4/hooks.py
+# install_kernels). Shared code reads it here and never imports the arch package.
+_QWEN4_FIRST_MODULE: Callable[[str], Any] | None = None
+
+
+def register_qwen4_first_module(fn: Callable[[str], Any]) -> None:
+    global _QWEN4_FIRST_MODULE
+    _QWEN4_FIRST_MODULE = fn
+
+
+def _qwen4_first_module(sub: str) -> Any:
+    if _QWEN4_FIRST_MODULE is None:
+        raise RuntimeError("lane_virtual: no Qwen4 module provider registered (Qwen4Hooks.install_kernels)")
+    return _QWEN4_FIRST_MODULE(sub)
+
+
 def install_qwen4() -> bool:
     """Qwen4-Exp verify forward: one launch for the projections of a mixer that share a split and weight format.
 
@@ -251,9 +269,7 @@ def install_qwen4() -> bool:
     ``(q_proj, k_proj, v_proj)`` of one normed input; with lane projections each was a launch plus a group-sum
     launch. Output is bit-identical to the separate calls (``grouped_linears``)."""
     try:
-        from yunshu_engine.arch.qwen4.family import qwen4_first_module
-
-        ql = qwen4_first_module("language")
+        ql = _qwen4_first_module("language")
     except ImportError:  # pragma: no cover
         return False
     if ql is None:  # pragma: no cover - mlx-vlm without a Qwen4 module

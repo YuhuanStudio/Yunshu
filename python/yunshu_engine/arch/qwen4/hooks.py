@@ -48,6 +48,10 @@ class Qwen4Hooks(LoadHooks):
 
         from ... import fallbacks
 
+        # blocks/mlp.py reaches the fused router + experts through this provider (REF-GUARD-ARCH)
+        from yunshu_engine.blocks.mlp import register_fused_moe
+
+        register_fused_moe(tf_hc_forward._moe)
         installed = {"fused_hc": tf_hc_forward.install()}
         if settings.get_bool("YUNSHU_QSA_SPARSE_PREFILL"):
             from yunshu_engine.arch.qwen4.kernels import qsa_sparse_prefill
@@ -68,6 +72,11 @@ class Qwen4Hooks(LoadHooks):
 
         qwen4_attn_epilogue.install()
         installed["qwen4_gdn"] = tf_hc_forward.install_qwen4_gdn()
+        # kernels/lane_virtual.py (REF-GUARD-ARCH): the Qwen4 language-module provider for install_qwen4
+        from yunshu_engine.arch.qwen4.family import qwen4_first_module
+        from yunshu_engine.kernels import lane_virtual
+
+        lane_virtual.register_qwen4_first_module(qwen4_first_module)
         for kind, ok in installed.items():
             if not ok:  # mlx-vlm has no Qwen4 module this kernel can patch
                 fallbacks.record(f"qwen4_install_{kind}", "install() returned False")
@@ -153,3 +162,23 @@ class Qwen4Hooks(LoadHooks):
     def max_draft(self, block: int | None) -> int | None:
         # drafts block - 1 tokens per round (default block 2: qwen4_mtp.configure_lane)
         return max(0, int(block or 2) - 1)
+
+    def ple_from_files(self, config: dict, model_path) -> bool:
+        from yunshu_engine.arch.qwen4.ple_ssd import external_ple
+
+        return external_ple(config, model_path)
+
+    def is_external_tensor(self, key: str) -> bool:
+        from yunshu_engine.arch.qwen4.ple_ssd import is_ple_tensor
+
+        return is_ple_tensor(key)
+
+    def install_parallel_reads(self, threads: int) -> None:
+        from yunshu_engine.arch.qwen4 import ple_parallel
+
+        ple_parallel.install(threads)
+
+    def external_bytes_read(self, model_path) -> int:
+        from yunshu_engine.arch.qwen4.ple_ssd import bytes_read_from_files
+
+        return bytes_read_from_files(model_path)

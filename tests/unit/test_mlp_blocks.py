@@ -106,10 +106,8 @@ def test_verified_is_the_verifier_feed_forward(mlp):
 @pytest.mark.parametrize("mlp", [Dense(), Routed()], ids=["dense", "routed"])
 def test_fused_attempt_calls_the_moe_entry_for_every_layer(monkeypatch, mlp):
     # a dense layer has no fused MoE, but its plan check still runs (and records) as it always did
-    from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
-
     seen = []
-    monkeypatch.setattr(tf_hc_forward, "_moe", lambda m, x: seen.append(m) or None)
+    monkeypatch.setitem(blocks._PROVIDERS, "fused_moe", lambda m, x: seen.append(m) or None)
     x = mx.ones((2, 8))
     assert blocks.block_for(mlp).fused(x) is None
     assert seen == [mlp]

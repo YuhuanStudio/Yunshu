@@ -44,7 +44,7 @@ def _draft(lm):
 def restore_probe_lane_mode():
     # The probe enables a process-global kernel route for the tiny model.
     # A later module must see the mode it had before this module ran.
-    from yunshu_engine.kernels import ragged_kv
+    from yunshu_engine.blocks import kv as ragged_kv
 
     previous = ragged_kv._STATE["dense_lane"]
     yield
@@ -204,7 +204,7 @@ def test_cancel_between_the_first_token_and_the_deferred_join_leaks_nothing(
 
 def test_more_than_node_budget_still_advances_every_row(monkeypatch):
     from yunshu_engine.arch.qwen35.dflash import DFlashBatch
-    from yunshu_engine.kernels import lane_linear
+    from yunshu_engine.blocks import linear as lane_linear
 
     batch = object.__new__(DFlashBatch)
     batch.rows = list(range(35))

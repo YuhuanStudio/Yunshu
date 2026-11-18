@@ -250,14 +250,14 @@ def setup_serve(model, *, driver: bool = False) -> dict:
     Qwen3.5-family checkpoint with an MTP head, minus the drafter itself."""
     from yunshu_engine.arch.qwen35.kernels.omlx import apply as apply_verify_kernels
     from yunshu_engine.arch.qwen35.kernels.omlx import is_nax_available
-    from yunshu_engine.kernels import ragged_kv
+    from yunshu_engine.blocks import kv as ragged_kv
     from yunshu_engine.kernels.batch_invariant import install as install_invariant
     from yunshu_engine.kernels.batch_invariant import set_active
 
     info: dict = {}
     lm = model.language_model
     if driver:
-        from yunshu_engine.kernels import lane_linear
+        from yunshu_engine.blocks import linear as lane_linear
 
         info["lanes"] = lane_linear.convert(lm)
         if lm.args.tie_word_embeddings:

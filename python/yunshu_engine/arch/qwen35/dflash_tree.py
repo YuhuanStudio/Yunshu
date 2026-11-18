@@ -22,14 +22,11 @@ between the drafter and the verify.
 from __future__ import annotations
 
 import logging
-import time
 from typing import Any
 
 import mlx.core as mx
 
-from yunshu_engine.arch.qwen35 import tree_verify as tv
-from yunshu_engine.blocks.speculative import Proposal, accept, accepted_path
-from yunshu_engine.spec_schedule import NodeBudget
+from yunshu_engine.blocks.speculative import accepted_path
 
 logger = logging.getLogger(__name__)
 
@@ -495,9 +492,6 @@ def stack_projections(drafter: Any) -> int:
     return count
 
 
-def supported(model: Any, draft_model: Any) -> bool:
-    lm = model.language_model if hasattr(model, "language_model") else model
-    return hasattr(draft_model, "candidate_selector") and tv.supported(lm)
 
 
 NODES = 15  # draft nodes at most per round (window = pending token + nodes <= 16 rows)
@@ -519,142 +513,9 @@ PRIOR = [
     0.05,
     0.05,
 ]
-POSITIONS = 7  # masked positions the drafter fills (its trained block minus one)
 
-
-def dflash_tree_rounds(
-    model,
-    draft_model,
-    prompt_cache,
-    hidden,
-    *,
-    first_bonus,
-    max_tokens,
-    sampler,
-    draft_block_size=None,
-    token_dtype=mx.int32,
-    use_model_initial_block_size=True,
-    greedy_sampling=True,
-    _original=None,
-):
-    """Drop-in for upstream ``_dflash_rounds`` (single row): tree drafts."""
-    from yunshu_engine.arch.qwen35 import mtp_lane
-    from yunshu_engine.constrained_spec import current_request
-    from yunshu_engine.keyed_sampling import (
-        KeyedSampler,
-        tree_supported,
-        tree_target_rows,
-    )
-    from yunshu_engine.spec_metrics import record as _record_speculative_round
-
-    keyed = sampler if isinstance(sampler, KeyedSampler) else None
-    request = current_request()
-
-    lm = model.language_model if hasattr(model, "language_model") else model
-    if (
-        not tree_supported(sampler, greedy_sampling)
-        or mtp_lane._STATE["guide"] is not None
-        or callable(getattr(draft_model, "prepare_target_hidden", None))
-        or not supported(model, draft_model)
-        or not tv.lane_ready(lm, prompt_cache)
-    ):
-        yield from _original(
-            model,
-            draft_model,
-            prompt_cache,
-            hidden,
-            first_bonus=first_bonus,
-            max_tokens=max_tokens,
-            sampler=sampler,
-            draft_block_size=draft_block_size,
-            token_dtype=token_dtype,
-            use_model_initial_block_size=use_model_initial_block_size,
-            greedy_sampling=greedy_sampling,
-        )
-        return
-    target_ids = list(draft_model.config.target_layer_ids)
-    draft_cache = draft_model.reset(model)
-    budget = NodeBudget(NODES, prior=PRIOR)
-    root_shape = tv.TreeShape([-1])
-    b = int(first_bonus)
-    emitted = 1
-    while emitted < max_tokens:
-        started = time.perf_counter()
-        n = budget.choose(max_tokens - emitted)
-        if n:
-            lat = compute_lattice_gpu(
-                draft_model,
-                b,
-                hidden,
-                draft_cache,
-                POSITIONS,
-                keyed=keyed,
-                committed=emitted,
-            )
-            toks, parents = search_tree(lat, n)
-            window = mx.concatenate(
-                [mx.array([b], dtype=mx.int32), toks.astype(mx.int32)]
-            )[None]
-            shape = tv.DynamicShape(parents, POSITIONS)
-            hidden = None  # the drafter has read the committed positions
-        else:
-            window, parents, shape = mx.array([[b]], dtype=mx.int32), None, root_shape
-        res = tv.tree_forward(lm, window, shape, prompt_cache, target_ids)
-        if keyed is not None or (request is not None and request.logprobs):
-            target, probs = tree_target_rows(
-                lm.speculative_logits_from_hidden(res.hidden),
-                shape,
-                emitted,
-                keyed,
-                request,
-            )
-        else:
-            target = lm.speculative_argmax_from_hidden(res.hidden)
-        try:
-            if parents is None:
-                mx.async_eval(target, window)
-                wparents = [-1]
-            else:
-                mx.async_eval(target, window, parents)
-                wparents = [int(t) for t in parents.tolist()]
-            row_tokens = [int(t) for t in target.reshape(-1).tolist()]
-            tokens = [int(t) for t in window.reshape(-1).tolist()]
-        except BaseException:
-            tv.tree_abort(prompt_cache, res)
-            raise
-        accepted = accept(
-            tokens[0],
-            Proposal(tuple(tokens[1:]), tuple(p - 1 for p in wparents[1:])),
-            row_tokens,
-        )
-        path = list(accepted.path)
-        new_tokens = list(accepted.tokens)
-        if request is not None and request.logprobs:
-            request.record(
-                probs[mx.array(path, dtype=mx.int32)],
-                new_tokens[: max_tokens - emitted],
-            )
-        if n:
-            _record_speculative_round(draft_model, len(path) - 1, n, parents=wparents)
-        tv.tree_commit(lm, prompt_cache, res, path)
-        kept = mx.concatenate(res.captured, axis=-1)[:, mx.array(path, dtype=mx.int32)]
-        # a round without drafts leaves the committed positions for the next draft
-        hidden = kept if hidden is None else mx.concatenate([hidden, kept], axis=1)
-        b = new_tokens[-1]
-        budget.observe(
-            n,
-            [r - 1 for r in path[1:]],
-            (time.perf_counter() - started) * 1e3,
-            first=emitted == 1,
-        )
-        for tok in new_tokens:
-            yield tok, None
-            emitted += 1
-            if emitted >= max_tokens:
-                return
 
 
 __all__ = [
-    "dflash_tree_rounds",
     "walk",
 ]

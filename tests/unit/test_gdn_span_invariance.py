@@ -40,7 +40,8 @@ def test_chunked_gdn_atoms_equal_one_run_of_atoms():
 def test_nax_prefill_rows_do_not_depend_on_the_run_length():
     import mlx.nn as nn
 
-    from yunshu_engine.kernels import lane_linear, nax_prefill
+    from yunshu_engine.blocks import linear as lane_linear
+    from yunshu_engine.kernels import nax_prefill
 
     if not nax_prefill.enable():
         pytest.skip("NAX prefill needs the measured M5 / MLX pair")

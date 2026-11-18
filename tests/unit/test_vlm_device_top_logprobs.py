@@ -11,8 +11,8 @@ import mlx.core as mx
 import numpy as np
 import pytest
 
-from yunshu_engine import text_logprobs
-from yunshu_engine.text_logprobs import top_logprobs_device
+from yunshu_engine.blocks import head as text_logprobs
+from yunshu_engine.blocks.head import top_logprobs_device
 
 
 def upstream_top(lp, k):

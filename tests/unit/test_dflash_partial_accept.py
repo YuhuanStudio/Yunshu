@@ -17,7 +17,7 @@ VOCAB = 512  # tiny Qwen3.5 config
 @pytest.fixture(scope="module", autouse=True)
 def restore_probe_lane_mode():
     # The probe enables a process-global kernel route for the tiny model.
-    from yunshu_engine.kernels import ragged_kv
+    from yunshu_engine.blocks import kv as ragged_kv
 
     previous = ragged_kv._STATE["dense_lane"]
     yield

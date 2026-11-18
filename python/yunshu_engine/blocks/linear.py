@@ -20,6 +20,7 @@ the round driver's forward and every other caller of those modules then use it.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from typing import Any
 
 import mlx.core as mx
@@ -512,6 +513,23 @@ __all__ = ["LaneLinear", "convert", "eligible", "lane_head"]
 
 ROWS_PER_CALL = 8  # row_exact_qmv's row limit: more rows are issued in groups
 
+# The one-row-arithmetic quantized projection is a family kernel (arch row_exact_qmv). The family hooks register it
+# (LoadHooks.install_kernels, before any shared call); this module never imports an arch package.
+_QUANTIZED_LINEAR: Callable[[Any, mx.array], mx.array] | None = None
+
+
+def register_quantized_linear(fn: Callable[[Any, mx.array], mx.array]) -> None:
+    """Install ``fn(linear, x)``: the row-exact quantized projection of a [rows, K] input."""
+    global _QUANTIZED_LINEAR
+    _QUANTIZED_LINEAR = fn
+
+
+def get_quantized_linear() -> Callable[[Any, mx.array], mx.array]:
+    """The registered row-exact quantized projection; raises when no family hook registered one."""
+    if _QUANTIZED_LINEAR is None:
+        raise RuntimeError("no row-exact quantized projection registered (LoadHooks.install_kernels did not run)")
+    return _QUANTIZED_LINEAR
+
 
 def row_exact(lin: Any, x: mx.array) -> mx.array:
     """``lin`` over ``x`` [rows, K]: row-exact for a quantized layer (groups of ROWS_PER_CALL rows), else the layer.
@@ -521,7 +539,7 @@ def row_exact(lin: Any, x: mx.array) -> mx.array:
     engine keeps such models on the generic layer)."""
     if not isinstance(lin, nn.QuantizedLinear):
         return mx.concatenate([lin(x[r : r + 1]) for r in range(int(x.shape[0]))])
-    from yunshu_engine.arch.qwen35.kernels.omlx.row_exact_qmv import quantized_linear
+    quantized_linear = get_quantized_linear()
 
     rows = int(x.shape[0])
     if rows <= ROWS_PER_CALL:

@@ -42,7 +42,7 @@ STATE_SOURCES = (
     "blocks/kv.py",
     "kernels/batch_invariant.py",
     "kernels/gdn_prefill.py",
-    "kernels/lane_linear.py",
+    "blocks/linear.py",
     "arch/qwen35/mtp_lane.py",
     "arch/qwen4/kernels/tf_hc_forward.py",
     "arch/qwen35/dflash_apc_window.py",
@@ -74,13 +74,9 @@ def global_state():
     from yunshu_engine.arch.qwen35 import dflash_apc_window, mtp_lane
     from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm as omlx_q35
     from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_verify_qmm as omlx_q4
-    from yunshu_engine.kernels import (
-        attn_prefill,
-        batch_invariant,
-        gdn_prefill,
-        lane_linear,
-        ragged_kv,
-    )
+    from yunshu_engine.blocks import linear as lane_linear
+    from yunshu_engine.blocks import kv as ragged_kv
+    from yunshu_engine.kernels import attn_prefill, batch_invariant, gdn_prefill
     from yunshu_engine.arch.qwen4.kernels import qwen4_gdn, tf_hc_forward
     from yunshu_engine.round_driver import replay
 
@@ -344,12 +340,9 @@ def build(layer, model):
         from scripts.research.phaseb_verify import tiny_config
 
         from yunshu_engine.arch.qwen35.kernels import omlx
-        from yunshu_engine.kernels import (
-            batch_invariant,
-            gdn_prefill,
-            lane_linear,
-            ragged_kv,
-        )
+        from yunshu_engine.blocks import linear as lane_linear
+        from yunshu_engine.blocks import kv as ragged_kv
+        from yunshu_engine.kernels import batch_invariant, gdn_prefill
 
         cfg = asdict(tiny_config())
         cfg.pop("intermediate_size")
@@ -445,7 +438,7 @@ def _build_checkpoint(layer, model):
     )
     if not is_qwen4_family(config):
         # the runner's KV setup for the qwen3_5 round driver (VLMEngine._build_batch_runner)
-        from yunshu_engine.kernels import ragged_kv
+        from yunshu_engine.blocks import kv as ragged_kv
 
         if ragged_kv.supports(lm):
             ragged_kv.install()

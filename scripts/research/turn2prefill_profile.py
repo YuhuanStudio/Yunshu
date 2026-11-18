@@ -45,7 +45,7 @@ def install_profile():
     from mlx_vlm.generate.ar import PromptProcessingBatch
 
     from yunshu_engine.apc_manager import _Coordinator
-    from yunshu_engine.kernels.lane_linear import LaneLinear
+    from yunshu_engine.blocks.linear import LaneLinear
 
     totals = {"stock_s": 0.0, "stock_calls": 0}
     layer_hooks = []

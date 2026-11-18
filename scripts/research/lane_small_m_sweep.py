@@ -47,7 +47,7 @@ def main() -> None:
     import mlx.nn as nn
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
-    from yunshu_engine.kernels import lane_linear
+    from yunshu_engine.blocks import linear as lane_linear
     from yunshu_engine.kernels.tensorfold import lane_qmm
 
     a.output.parent.mkdir(parents=True, exist_ok=True)

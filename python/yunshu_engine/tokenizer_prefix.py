@@ -33,7 +33,8 @@ class TokenizerPrefixCache:
     def qualify(self, tokenizer):
         from mlx_lm.tokenizer_utils import TokenizerWrapper
         from tokenizers import normalizers, processors
-        from transformers.models.qwen3_5.tokenization_qwen3_5 import Qwen3_5Tokenizer
+
+        from yunshu_engine.arch import registry
 
         raw = (
             tokenizer._tokenizer
@@ -41,7 +42,7 @@ class TokenizerPrefixCache:
             else tokenizer
         )
         if (
-            type(raw) is not Qwen3_5Tokenizer
+            type(raw) not in registry.tokenizer_fence_classes()
             or "encode" in vars(raw)
             or raw.split_special_tokens
             or raw.bos_token is not None

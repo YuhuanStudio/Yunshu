@@ -190,7 +190,7 @@ def test_late_capture_keeps_its_groups_generation():
 
 
 def test_lone_row_arithmetic_revision_is_in_apc_identity():
-    from yunshu_engine.kernels import lane_linear
+    from yunshu_engine.blocks import linear as lane_linear
     from yunshu_engine.vlm_engine import VLMEngine
 
     engine = VLMEngine.__new__(VLMEngine)

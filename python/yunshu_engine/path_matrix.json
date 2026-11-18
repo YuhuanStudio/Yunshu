@@ -28,8 +28,8 @@
       }
     },
     "draft_topk_tree": {
-      "module": "python/yunshu_engine/mtp_tree.py",
-      "what": "Reduced-vocabulary top-k for tree/lattice candidates (MTP tree, DFlash lattice)",
+      "module": "python/yunshu_engine/arch/qwen35/dflash_tree.py",
+      "what": "Reduced-vocabulary top-k for tree / lattice candidates (DFlash lattice)",
       "cells": {
         "batch": {
           "s": "na",
@@ -700,7 +700,7 @@
           "ev": [
             [
               "python/yunshu_engine/vlm_engine.py",
-              "ple_parallel.install("
+              "install_parallel_reads("
             ]
           ],
           "why": "PLE rows are read per row inside the packed Flash-Next step (history in the row's own ArraysCache)"
@@ -710,7 +710,7 @@
           "ev": [
             [
               "python/yunshu_engine/vlm_engine.py",
-              "ple_parallel.install("
+              "install_parallel_reads("
             ]
           ]
         }
@@ -1394,11 +1394,11 @@
       "kind": "unimplemented",
       "ev": [
         [
-          "python/yunshu_engine/mtp_tree.py",
-          "def mtp_tree_rounds_batch"
+          "python/yunshu_engine/arch/qwen35/mtp.py",
+          "class MTPHead"
         ]
       ],
-      "why": "The driver drafts MTP rows as a chain; the MTP tree rounds only ran through the deleted mlx-vlm single-request loop hook (deadcode-1110). Kept unwired with the MTP copy-and-graft port (MAINLINES 11-10); YUNSHU_SPEC_TREE no longer selects it."
+      "why": "The driver drafts MTP rows as a chain; the MTP tree rounds only ran through the deleted mlx-vlm single-request loop hook (deadcode-1110). Kept unwired with the MTP copy-and-graft port (MAINLINES 11-10); YUNSHU_SPEC_TREE no longer selects it. (the MTP tree module was deleted in PU-1)"
     },
     {
       "id": "penalties-tree-verify",
@@ -1453,10 +1453,9 @@
       "id": "draft-readout",
       "impls": [
         "python/yunshu_engine/draft_vocab.py",
-        "python/yunshu_engine/arch/qwen35/dflash_tree.py",
-        "python/yunshu_engine/mtp_tree.py"
+        "python/yunshu_engine/arch/qwen35/dflash_tree.py"
       ],
-      "note": "Three draft top-k/argmax readouts over the 248k head: DraftVocab (MTP greedy), compute_lattice_gpu argpartition (DFlash), mtp_tree argpartition (MTP tree).",
+      "note": "Two draft top-k/argmax readouts over the 248k head: DraftVocab (MTP greedy), compute_lattice_gpu argpartition (DFlash).",
       "unify": "One DraftReadout(hidden) -> (argmax | topk(k)) owned by the target head; every drafter calls it; DraftVocab becomes its restricted implementation."
     },
     {
@@ -1509,17 +1508,10 @@
   ],
   "orphans": {
     "python/yunshu_engine/arch/qwen35/dflash_draft.py": "Quantized DFlash context-KV fusion and the trained-selector greedy readout; unit tested, never installed (quantize_drafter does not call it). Wire or delete after an A/B; only scripts/research/{bench_dflash_precision,profile_dflash_draft}.py and its unit test use it, so it stays until that A/B is recorded.",
-    "python/yunshu_engine/arch/qwen35/dflash_conv.py": "One-dispatch private DFlash convolution candidate; unit tested, never installed. Wire or delete after an A/B; only its unit test uses it, so it stays until that A/B is recorded.",
-    "python/yunshu_engine/kernels/lane_linear.py": "sys.modules alias of blocks/linear.py (M3 move; old import path, no importer left)",
-    "python/yunshu_engine/kernels/ragged_kv.py": "sys.modules alias of blocks/kv.py (M3 move; old import path, no importer left)",
-    "python/yunshu_engine/kernels/verify_select.py": "exact-kernel streamed5 verify select; only research scripts and test_qmv_compat use it since the MTP row-exact path was deleted",
-    "python/yunshu_engine/arch/qwen4/kernels/qwen4_qsa/attention.py": "Padded batched sparse QSA attention launch (the former stock-path batched decode, deleted with the stock Flash-Next path; driver rows run QSA per row). No caller: kept with its oracle test for the batched-QSA follow-up (bqsa-1028).",
     "python/yunshu_engine/turbo_quant.py": "unwired: to be re-homed on the round driver (T5 KV quantization rows; plan step T5). Restored from history at T0 correction; no driver caller yet.",
     "python/yunshu_engine/kv_optimizations.py": "unwired: to be re-homed on the round driver (T5 KV quantization rows; plan step T5). Restored from history at T0 correction; no driver caller yet.",
     "python/yunshu_engine/spec_prefill.py": "unwired: to be re-homed on the round driver; NOT in the text-engine plan, needs an owner and a decision (plan T4 is the closest step). Restored from history at T0 correction.",
-    "python/yunshu_engine/spec_prefill_engine.py": "unwired: to be re-homed on the round driver; NOT in the text-engine plan, needs an owner and a decision (plan T4 is the closest step). Restored from history at T0 correction.",
-    "python/yunshu_engine/mtp_tree.py": "MTP draft-tree rounds for mlx-vlm's single-request loop; its install() patch was dead on the round driver and was removed (deadcode-1110). Kept with mtp_lane.rounds / copy_graft / copy_cost for the planned MTP copy-and-graft port to the driver (MAINLINES 11-10); wire or delete after that A/B.",
-    "python/yunshu_engine/kernels/gdn_rows.py": "alias of blocks/recurrent.py (M3c): nothing in the package imports the old name; kept for test_gdn_rows"
+    "python/yunshu_engine/spec_prefill_engine.py": "unwired: to be re-homed on the round driver; NOT in the text-engine plan, needs an owner and a decision (plan T4 is the closest step). Restored from history at T0 correction."
   },
   "modules_other": {
     "python/yunshu_engine/kernels/hc_rows.py": "DeepSeek-V4 / GLM-5.3 hyper-connection per position in decode windows so a window row equals one-token decode (correctness for generic-layer speculation, installed by GenericBatch; no fast/slow alternative to route)",
@@ -1539,7 +1531,6 @@
     "python/yunshu_engine/arch/qwen35/dflash_tree.py": "DFlash tree/lattice (tree_drafts)",
     "python/yunshu_engine/arch/qwen35/dflash_copy.py": "DFlash copy wrapper (copy_rounds)",
     "python/yunshu_engine/arch/qwen35/mtp_lane.py": "MTP lane rounds (all mtp cells)",
-    "python/yunshu_engine/mtp_tree.py": "MTP tree (draft_topk_tree / tree_drafts)",
     "python/yunshu_engine/arch/qwen35/tree_verify.py": "tree verify forward (verify-forwards duplicate group)",
     "python/yunshu_engine/tree_glue.py": "tree verify data movement",
     "python/yunshu_engine/copy_cost.py": "copy_rounds cost model",
@@ -1554,11 +1545,8 @@
     "python/yunshu_engine/suffix_proposer.py": "text suffix proposer (proposers duplicate group)",
     "python/yunshu_engine/kernels/batch_invariant.py": "batch_invariant_kernels",
     "python/yunshu_engine/blocks/linear.py": "lane_linear",
-    "python/yunshu_engine/kernels/lane_linear.py": "alias of blocks/linear.py (M3 move; old import path)",
     "python/yunshu_engine/kernels/lane_layers.py": "lane_layers",
     "python/yunshu_engine/blocks/kv.py": "ragged_kv",
-    "python/yunshu_engine/kernels/ragged_kv.py": "alias of blocks/kv.py (M3 move; old import path)",
-    "python/yunshu_engine/text_logprobs.py": "alias of blocks/head.py (M3 move; old import path)",
     "python/yunshu_engine/kernels/ragged_attention.py": "ragged_kv",
     "python/yunshu_engine/kernels/nax_prefill.py": "prefill_kernels",
     "python/yunshu_engine/kernels/gdn_prefill.py": "prefill_kernels",
@@ -1580,7 +1568,6 @@
     "python/yunshu_engine/tool_family_grammar.py": "guided_spec (tool-call guide)",
     "python/yunshu_engine/draft_vocab.py": "draft_vocab",
     "python/yunshu_engine/copy_drafter.py": "copy_rounds",
-    "python/yunshu_engine/arch/qwen35/dflash_conv.py": "orphan (see orphans)",
     "python/yunshu_engine/arch/qwen35/dflash_draft.py": "orphan (see orphans)",
     "python/yunshu_engine/arch/qwen35/dflash_apc_window.py": "DFlash drafter context window kept beside APC checkpoints (dflash path; apc_prefix_cache)",
     "python/yunshu_engine/penalty_context.py": "Penalty context = full prompt on an APC hit (hit == miss; part of penalties_in_spec / apc)",
@@ -1605,7 +1592,6 @@
     "python/yunshu_engine/kernels/int8_tile.py": "int8 KV tree-attention tile and fused kernels for the round driver (kv_precision row); installed by RoundDriver when YUNSHU_KV_PRECISION=int8 and the tile kernel runs.",
     "python/yunshu_engine/arch/qwen4/dflash.py": "Flash-Next mixed layer capture adapter on its existing invariant forward; qwen4 native MTP retains full hyper-state.",
     "python/yunshu_engine/arch/qwen4/norms.py": "Read legacy direct-gamma and residual Qwen4 norm formats; ordinary GDN/vision RMSNorm tensors are unchanged; MTP inherits base convention.",
-    "python/yunshu_engine/blocks/recurrent.py": "batched GDN recurrence with per-row window lengths, formerly DecodeBatch's state kernel; DecodeBatch now runs tree_verify._gdn_layer per row for one arithmetic with tree_forward (spec on == off), so nothing imports it. Kept as the base of the batched per-row-invariant GDN kernel (PARITY row 23); unit tested (test_gdn_rows). Delete if row 23 does not build on it.",
     "python/yunshu_engine/round_driver": "RoundDriver package (driver cells); verify.native_chain_forward is an unadmitted Flash-Next HC/QSA/PLE/MoE primitive pending native MTP lifecycle gates",
     "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/module_cache.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
     "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/moe_verify_gather.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
@@ -1614,7 +1600,6 @@
     "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_verify_qmm.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
     "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/row_exact_qmv.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
     "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/__init__.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
-    "python/yunshu_engine/arch/qwen4/kernels/qwen4_qsa": "Metal source and launch wrapper of the padded batched sparse QSA attention (the former stock-path batched decode, deleted with the stock Flash-Next path); no caller: kept for the batched-QSA follow-up (bqsa-1028) with its oracle test.",
     "python/yunshu_engine/kernels/gpu_probe.py": "GPU capability probes (device, tensor-op support) asked of the GPU, not the caller's default device",
     "python/yunshu_engine/kv_prefix_compression.py": "unwired: to be re-homed on the round driver (T8 APC/prefix-cache migration; plan step T8). Restored from history at T0 correction.",
     "python/yunshu_engine/mamba_cache.py": "unwired: to be re-homed on the round driver (T8b hybrid/SSM snapshots on the APC checkpoint plan; plan step T8). Restored from history at T0 correction.",
@@ -1695,6 +1680,8 @@
   },
   "gap_budget": 11,
   "gap_budget_reason": "11 -> 12: draft_family_coverage@generic went na -> partial when the DeepSeek-V4-Flash DSpark head landed on the generic layer behind experimental YUNSHU_GENERIC_HEAD (off until its identity table is measured). Reviewer-approved (lead). 12 -> 10 (MODV2 A6): ragged_kv@generic reasoned na, prefill_stride_rule@generic engaged (apc_prefill_stride takes the grid for the generic layer, test_generic_stride_rule). 10 -> 11 (MODV2-SPLIT, lead decision 2026-11-17): split_invariant_prefill@generic is an honest gap, expiry: closes when the shared prefill-schedule rule lands on FN / generic (the Flash-Next gap is the flashnext architecture column, not counted here).",
+  "gap_budget_all": 138,
+  "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR)",
   "settings_categories": [
     "speculative",
     "vlm-runner",
@@ -1844,7 +1831,7 @@
       "weight_quant_on_load": {
         "s": "missing",
         "why": "same (bf16 Gemma/Qwen4 checkpoints are the case it was made for)",
-        "owner": "unassigned",
+        "owner": "fnfuse",
         "impact": "medium"
       },
       "prefill_kernels": {
@@ -1906,7 +1893,7 @@
       "lora_adapters": {
         "s": "missing",
         "why": "same",
-        "owner": "unassigned",
+        "owner": "fnfuse",
         "impact": "low"
       },
       "idle_memory_return": {
@@ -1932,7 +1919,7 @@
         "ev": [
           [
             "python/yunshu_engine/vlm_engine.py",
-            "ple_parallel.install("
+            "install_parallel_reads("
           ]
         ]
       },
@@ -2197,19 +2184,19 @@
       "draft_vocab": {
         "s": "partial",
         "why": "reduced draft readout used only when one row drafts (round_driver/mtp.py single=True); media rows share the same driver",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "low"
       },
       "draft_topk_tree": {
         "s": "missing",
         "why": "tree/lattice top-k is not on the Qwen3.5 driver chain path; batch cell says chains only",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "low"
       },
       "copy_rounds": {
         "s": "partial",
         "why": "DFlash driver rows verify copy chains; MTP rows draft through the head only (same for media rows)",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "low"
       },
       "tree_drafts": {
@@ -2269,19 +2256,19 @@
       "guided_spec": {
         "s": "partial",
         "why": "DFlash driver rows with an invariant tool-call guide draft free text; other guides decode one token a round (media rows too)",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "medium"
       },
       "logprobs": {
         "s": "partial",
         "why": "DFlash and MTP driver rows with logprobs draft (each window row's log-softmax is reduced on its own, driver.row_logprobs; ROUND_DRIVER.md)",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "medium"
       },
       "penalties_in_spec": {
         "s": "missing",
         "why": "rows with penalty / bias processors run one token a step through their own sampler",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "medium"
       },
       "thinking_budget": {
@@ -2359,7 +2346,7 @@
       "lane_layers": {
         "s": "missing",
         "why": "fused residual+RMSNorm / early async_eval are not shown in the driver's packed forward (round_driver/forward.py); batch cell marked na",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "low"
       },
       "ragged_kv": {
@@ -2405,7 +2392,7 @@
       "weight_quant_on_load": {
         "s": "missing",
         "why": "in-memory weight quantization is not applied on the driver load path (same as batch)",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "medium"
       },
       "prefill_kernels": {
@@ -2447,7 +2434,7 @@
       "prefill_stride_rule": {
         "s": "partial",
         "why": "fixed 64-aligned checkpoints, but no checkpoint cuts a media span: a media prompt restores only prefixes that end before its media, so hit-vs-cold equality is not pinned for media spans",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "medium"
       },
       "media_input": {
@@ -2479,13 +2466,13 @@
       "jump_forward": {
         "s": "missing",
         "why": "guided rows do not draft or jump on the driver",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "medium"
       },
       "lora_adapters": {
         "s": "missing",
         "why": "rejected for VLM models (vlm_engine _UNSUPPORTED_KWARGS)",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "low"
       },
       "idle_memory_return": {
@@ -2539,7 +2526,7 @@
       "next_turn_rehearsal": {
         "s": "missing",
         "why": "next_turn.ineligible_reason returns 'media request' for media prompts",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "low"
       },
       "gc_policy": {
@@ -2731,7 +2718,7 @@
       "ane_ffn_split": {
         "s": "missing",
         "why": "opt-in split patches the Qwen3.5 MLP for single-row prompt steps; the driver prefills its own spans, so the split is not on the media path",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "low"
       },
       "qwen4_gdn_fused": {
@@ -2813,19 +2800,19 @@
       "draft_vocab": {
         "s": "partial",
         "why": "reduced draft readout used only when one row drafts (round_driver/mtp.py single=True); media rows share the same driver",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "low"
       },
       "draft_topk_tree": {
         "s": "missing",
         "why": "tree/lattice top-k is not on the Qwen3.5 driver chain path; batch cell says chains only",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "low"
       },
       "copy_rounds": {
         "s": "partial",
         "why": "DFlash driver rows verify copy chains; MTP rows draft through the head only (same for media rows)",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "low"
       },
       "tree_drafts": {
@@ -2885,19 +2872,19 @@
       "guided_spec": {
         "s": "partial",
         "why": "DFlash driver rows with an invariant tool-call guide draft free text; other guides decode one token a round (media rows too)",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "medium"
       },
       "logprobs": {
         "s": "partial",
         "why": "DFlash and MTP driver rows with logprobs draft (each window row's log-softmax is reduced on its own, driver.row_logprobs; ROUND_DRIVER.md)",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "medium"
       },
       "penalties_in_spec": {
         "s": "missing",
         "why": "rows with penalty / bias processors run one token a step through their own sampler",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "medium"
       },
       "thinking_budget": {
@@ -2975,7 +2962,7 @@
       "lane_layers": {
         "s": "missing",
         "why": "fused residual+RMSNorm / early async_eval are not shown in the driver's packed forward (round_driver/forward.py); batch cell marked na",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "low"
       },
       "ragged_kv": {
@@ -3021,7 +3008,7 @@
       "weight_quant_on_load": {
         "s": "missing",
         "why": "in-memory weight quantization is not applied on the driver load path (same as batch)",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "medium"
       },
       "prefill_kernels": {
@@ -3063,13 +3050,13 @@
       "prefill_stride_rule": {
         "s": "partial",
         "why": "fixed 64-aligned checkpoints, but no checkpoint cuts a media span: a media prompt restores only prefixes that end before its media, so hit-vs-cold equality is not pinned for media spans",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "medium"
       },
       "media_input": {
         "s": "partial",
         "why": "video frames are extracted (vlm_engine _extract_video_frames) and sent as images: no pixel_values_videos / video_grid_thw path, so temporal grouping is not the video one (unverified)",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "high"
       },
       "draft_family_coverage": {
@@ -3079,13 +3066,13 @@
       "jump_forward": {
         "s": "missing",
         "why": "guided rows do not draft or jump on the driver",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "medium"
       },
       "lora_adapters": {
         "s": "missing",
         "why": "rejected for VLM models (vlm_engine _UNSUPPORTED_KWARGS)",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "low"
       },
       "idle_memory_return": {
@@ -3139,7 +3126,7 @@
       "next_turn_rehearsal": {
         "s": "missing",
         "why": "next_turn.ineligible_reason returns 'media request' for media prompts",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "low"
       },
       "gc_policy": {
@@ -3331,7 +3318,7 @@
       "ane_ffn_split": {
         "s": "missing",
         "why": "opt-in split patches the Qwen3.5 MLP for single-row prompt steps; the driver prefills its own spans, so the split is not on the media path",
-        "owner": "phaseE",
+        "owner": "modal",
         "impact": "low"
       },
       "qwen4_gdn_fused": {
@@ -3647,73 +3634,73 @@
       "draft_vocab": {
         "s": "missing",
         "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no drafter on the Omni path",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "draft_topk_tree": {
         "s": "missing",
         "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no drafter on the Omni path",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "copy_rounds": {
         "s": "missing",
         "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no copy drafting",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "medium"
       },
       "tree_drafts": {
         "s": "missing",
         "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no tree drafts",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "medium"
       },
       "cost_aware_depth": {
         "s": "missing",
         "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no drafter depth control",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "sampled_spec": {
         "s": "missing",
         "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no speculative sampling",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "medium"
       },
       "guided_spec": {
         "s": "missing",
         "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no guide in the Omni path",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "medium"
       },
       "logprobs": {
         "s": "missing",
         "why": "OmniEngine.stream returns text and audio chunks only; no logprobs",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "medium"
       },
       "penalties_in_spec": {
         "s": "missing",
         "why": "no repetition / presence / frequency penalty or logit_bias on OmniEngine.stream",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "medium"
       },
       "thinking_budget": {
         "s": "missing",
         "why": "thinker_max_new_tokens is a total budget; no thinking-close forcing",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "medium"
       },
       "spec_under_concurrency": {
         "s": "missing",
         "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); OmniEngine is single-flight (self._busy)",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "high"
       },
       "batch_invariant_kernels": {
         "s": "missing",
         "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no spec-on == spec-off check for Omni",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "medium"
       },
       "lane_linear": {
@@ -3727,73 +3714,73 @@
       "ragged_kv": {
         "s": "missing",
         "why": "single-flight generation, no per-row KV batch (OmniEngine._busy)",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "medium"
       },
       "kv_precision": {
         "s": "missing",
         "why": "no YUNSHU_KV_PRECISION read on the Omni path",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "medium"
       },
       "weight_quant_on_load": {
         "s": "missing",
         "why": "OmniEngine loads through mlx_vlm.load with no YUNSHU_QUANT_* applied",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "medium"
       },
       "prefill_kernels": {
         "s": "missing",
         "why": "Qwen3.5 GDN prompt kernels are not on Qwen3-Omni; attention prefill kernels not verified",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "apc_prefix_cache": {
         "s": "missing",
         "why": "no prefix cache: each turn re-prefills the transcript (_messages_to_omni_prompt)",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "high"
       },
       "prefill_stride_rule": {
         "s": "missing",
         "why": "no checkpoints, so no stride rule",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "media_input": {
         "s": "partial",
         "why": "image and audio go to mlx-vlm generate_stream as pixel_values / input_features (one each per turn); no video, no prepare_media, not a driver row",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "high"
       },
       "draft_family_coverage": {
         "s": "missing",
         "why": "no drafter family is reachable from OmniEngine",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "jump_forward": {
         "s": "missing",
         "why": "no constrained decoding on OmniEngine.stream",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "lora_adapters": {
         "s": "missing",
         "why": "no LoRA on OmniEngine.stream",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "idle_memory_return": {
         "s": "missing",
         "why": "IdleMemory is wired on the VLM runner only",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "medium"
       },
       "cancel": {
         "s": "partial",
         "why": "no cancel event on OmniEngine.stream; a consumer that stops reading stops the generator from being advanced, but the in-flight executor step completes and the suspended generator is not closed",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "high"
       },
       "ple_ssd_rows": {
@@ -3811,73 +3798,73 @@
       "next_turn_rehearsal": {
         "s": "missing",
         "why": "rehearsal is a VLMEngine feature; not on the Omni path",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "gc_policy": {
         "s": "missing",
         "why": "GC policy is installed for the VLM runner only (vlm_engine gc_policy.install)",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "medium"
       },
       "grammar_prewarm": {
         "s": "missing",
         "why": "grammar prewarm is run by VLMEngine only",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "fast_top_logprobs": {
         "s": "missing",
         "why": "no top_logprobs on OmniEngine.stream",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "special_token_text": {
         "s": "missing",
         "why": "user text is passed to the processor without neutralize_special_text",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "medium"
       },
       "empty_prompt_refusal": {
         "s": "missing",
         "why": "no empty-prompt refusal on OmniEngine.stream",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "finite_state_publish": {
         "s": "missing",
         "why": "no prefix cache, so nothing to publish",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "grammar_mask_fast": {
         "s": "missing",
         "why": "no grammar on OmniEngine.stream",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "generation_suppress_default": {
         "s": "missing",
         "why": "generation_config suppress_tokens is not applied on the Omni path",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "grammar_dead_end_isolation": {
         "s": "missing",
         "why": "no grammar on OmniEngine.stream",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "cache_store_opt_out": {
         "s": "missing",
         "why": "no cache store on the Omni path",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "sdpa_chunk_pre_nax": {
         "s": "missing",
         "why": "installed by VLMEngine for its runner; not verified on the Omni generate_stream",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "pil_channels_last": {
@@ -3887,13 +3874,13 @@
       "one_token_greedy": {
         "s": "missing",
         "why": "no sampling filters or greedy routing on OmniEngine.stream",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "budget_marker_strip": {
         "s": "missing",
         "why": "prompt is built by _build_content with no adapt_messages",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "docs_ask": {
@@ -3911,25 +3898,25 @@
       "ngram_spec": {
         "s": "missing",
         "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no n-gram speculation",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "draftlm_spec": {
         "s": "missing",
         "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no draft-LM speculation",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "gemma4_assistant_spec": {
         "s": "missing",
         "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no Gemma-4 assistant speculation",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "wired_limit_generation": {
         "s": "missing",
         "why": "the raised wired limit is held by the VLM runner's slice only; this engine does not hold it while generating",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "dense_layer": {
@@ -3955,73 +3942,73 @@
       "draft_vocab": {
         "s": "missing",
         "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no drafter",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "draft_topk_tree": {
         "s": "missing",
         "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no drafter",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "copy_rounds": {
         "s": "missing",
         "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no copy drafting",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "medium"
       },
       "tree_drafts": {
         "s": "missing",
         "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no tree drafts",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "cost_aware_depth": {
         "s": "missing",
         "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no drafter depth control",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "sampled_spec": {
         "s": "missing",
         "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no speculative sampling",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "guided_spec": {
         "s": "missing",
         "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no guide on the OCR path",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "logprobs": {
         "s": "missing",
         "why": "OCREngine returns text and token counts only; no logprobs",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "medium"
       },
       "penalties_in_spec": {
         "s": "missing",
         "why": "no penalty or logit_bias processors on OCREngine",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "thinking_budget": {
         "s": "missing",
         "why": "no thinking budget on OCREngine",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "spec_under_concurrency": {
         "s": "missing",
         "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); OCREngine has no concurrency control",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "medium"
       },
       "batch_invariant_kernels": {
         "s": "missing",
         "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no spec path to make identical",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "lane_linear": {
@@ -4035,73 +4022,73 @@
       "ragged_kv": {
         "s": "missing",
         "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); single request per call",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "kv_precision": {
         "s": "missing",
         "why": "YUNSHU_KV_PRECISION is not read on OCREngine",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "weight_quant_on_load": {
         "s": "missing",
         "why": "OCREngine loads through mlx_vlm.load with no YUNSHU_QUANT_* applied",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "prefill_kernels": {
         "s": "missing",
         "why": "Qwen3.5 GDN prompt kernels are not on GLM-OCR; no OCR prefill kernels installed",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "apc_prefix_cache": {
         "s": "missing",
         "why": "no prefix cache: every call prefills its image",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "medium"
       },
       "prefill_stride_rule": {
         "s": "missing",
         "why": "no checkpoints, so no stride rule",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "media_input": {
         "s": "partial",
         "why": "one image per call, passed to mlx-vlm generate as [image_path]; not prepare_media, not a driver row; video and audio are not OCR inputs",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "medium"
       },
       "draft_family_coverage": {
         "s": "missing",
         "why": "no drafter family is reachable from OCREngine",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "jump_forward": {
         "s": "missing",
         "why": "no constrained decoding on OCREngine",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "lora_adapters": {
         "s": "missing",
         "why": "no LoRA on OCREngine",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "idle_memory_return": {
         "s": "missing",
         "why": "IdleMemory is wired on the VLM runner only; OCREngine clears memory at unload",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "cancel": {
         "s": "missing",
         "why": "router disconnect guard returns early but no cancel event reaches the generate call; generation runs to max_tokens=4096",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "high"
       },
       "ple_ssd_rows": {
@@ -4119,73 +4106,73 @@
       "next_turn_rehearsal": {
         "s": "missing",
         "why": "rehearsal is a VLMEngine feature; not on OCREngine",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "gc_policy": {
         "s": "missing",
         "why": "GC policy is installed for the VLM runner only",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "medium"
       },
       "grammar_prewarm": {
         "s": "missing",
         "why": "grammar prewarm is run by VLMEngine only",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "fast_top_logprobs": {
         "s": "missing",
         "why": "no top_logprobs on OCREngine",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "special_token_text": {
         "s": "missing",
         "why": "the task / language text is inserted into the prompt without neutralize_special_text",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "empty_prompt_refusal": {
         "s": "missing",
         "why": "no empty-prompt refusal on OCREngine",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "finite_state_publish": {
         "s": "missing",
         "why": "no prefix cache on OCREngine",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "grammar_mask_fast": {
         "s": "missing",
         "why": "no grammar on OCREngine",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "generation_suppress_default": {
         "s": "missing",
         "why": "generation_config suppress_tokens is not applied on the OCR path",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "grammar_dead_end_isolation": {
         "s": "missing",
         "why": "no grammar on OCREngine",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "cache_store_opt_out": {
         "s": "missing",
         "why": "no cache store on OCREngine",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "sdpa_chunk_pre_nax": {
         "s": "missing",
         "why": "sdpa_chunk is not installed on OCREngine",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "pil_channels_last": {
@@ -4195,13 +4182,13 @@
       "one_token_greedy": {
         "s": "missing",
         "why": "no greedy routing on OCREngine",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "budget_marker_strip": {
         "s": "missing",
         "why": "no adapt_messages on the OCR path",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "docs_ask": {
@@ -4219,25 +4206,25 @@
       "ngram_spec": {
         "s": "missing",
         "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no n-gram speculation",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "draftlm_spec": {
         "s": "missing",
         "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no draft-LM speculation",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "gemma4_assistant_spec": {
         "s": "missing",
         "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no Gemma-4 assistant speculation",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "wired_limit_generation": {
         "s": "missing",
         "why": "the raised wired limit is held by the VLM runner's slice only; this engine does not hold it while generating",
-        "owner": "phaseE",
+        "owner": "refactor",
         "impact": "low"
       },
       "dense_layer": {

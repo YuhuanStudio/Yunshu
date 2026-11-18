@@ -47,7 +47,7 @@ def main():
     a = ap.parse_args()
     from mlx_vlm import load as vlm_load
 
-    from yunshu_engine.kernels import lane_linear
+    from yunshu_engine.blocks import linear as lane_linear
 
     model, _ = vlm_load(a.ckpt)
     lm = model.language_model

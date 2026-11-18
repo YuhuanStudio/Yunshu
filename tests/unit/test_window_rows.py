@@ -13,11 +13,38 @@ K, N = 1024, 1024
 
 
 @pytest.fixture(autouse=True)
-def installed():
+def installed(monkeypatch):
+    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
+
+    monkeypatch.setattr(window_rows, "_QUANTIZED_LINEAR", row_exact_qmv.quantized_linear)
     window_rows.install()
     fallbacks.reset()
     yield
     window_rows.uninstall()
+
+
+def test_quantized_projection_routes_to_registered_provider(monkeypatch):
+    calls = []
+
+    def stub(linear, x):
+        calls.append(x.shape)
+        return mx.zeros((*x.shape[:-1], N), dtype=x.dtype)
+
+    monkeypatch.setattr(window_rows, "_QUANTIZED_LINEAR", stub)
+    lin = _qlinear()
+    window_rows.mark(lin)
+    with window_rows.window():
+        out = lin(_x(3))
+    assert calls and out.shape == (1, 3, N)
+
+
+def test_quantized_window_without_provider_raises(monkeypatch):
+    monkeypatch.setattr(window_rows, "_QUANTIZED_LINEAR", None)
+    lin = _qlinear()
+    window_rows.mark(lin)
+    with pytest.raises(RuntimeError, match="no row-exact quantized projection registered"):
+        with window_rows.window():
+            lin(_x(3))
 
 
 def _qlinear(k=K, n=N, bits=4, seed=0):

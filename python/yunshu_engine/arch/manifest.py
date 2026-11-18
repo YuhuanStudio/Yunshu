@@ -153,6 +153,19 @@ class LoadHooks:
         from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_sdpa_split
 
         qwen35_verify_sdpa_split.set_model_row_exact(self.row_exact_verify)
+        self.register_shared_providers()
+
+    def register_shared_providers(self) -> None:
+        """The row-exact quantized projection the shared blocks call. Also reached by the text-only load, which
+        never runs install_kernels: a quantized dense model would otherwise hit the fail-loud getter."""
+        from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
+        from yunshu_engine.blocks import linear as shared_linear
+        from yunshu_engine.kernels import window_rows
+
+        # blocks/linear.py and kernels/window_rows.py (REF-GUARD-ARCH): the row-exact projection is a family kernel;
+        # registered here so every family's hooks reach it through super() before any shared call
+        shared_linear.register_quantized_linear(row_exact_qmv.quantized_linear)
+        window_rows.register_quantized_linear(row_exact_qmv.quantized_linear)
 
     def configure_serving(
         self, lm, drafter, block: int | None
@@ -201,6 +214,26 @@ class LoadHooks:
 
     def max_draft(self, block: int | None) -> int | None:
         return None
+
+    def ple_from_files(self, config: dict, model_path) -> bool:
+        """Switch ``config`` to reading the family's big embedding table from the checkpoint files (True when
+        the loader must skip those tensors, see ``is_external_tensor``)."""
+        return False
+
+    def is_external_tensor(self, key: str) -> bool:
+        """True for a checkpoint tensor the loader leaves on disk (see ``ple_from_files``)."""
+        return False
+
+    def install_parallel_reads(self, threads: int) -> None:
+        """Read the external tensors with ``threads`` workers (0 restores the upstream reader)."""
+
+    def external_bytes_read(self, model_path) -> int:
+        """Bytes of the checkpoint the loader leaves on disk (the load-time memory plan does not count them)."""
+        return 0
+
+    def ane_ffn_targets(self) -> tuple[type, ...]:
+        """The dense MLP classes the Neural Engine FFN split patches (none: the GPU runs the FFN alone)."""
+        return ()
 
 
 def yes(detail: str = "") -> Support:

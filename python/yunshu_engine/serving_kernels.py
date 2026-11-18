@@ -154,6 +154,7 @@ def install(
                 str(model_path),
                 share=settings.get("YUNSHU_ANE_FFN_SHARE"),
                 minimum_rows=settings.get("YUNSHU_ANE_FFN_MIN_ROWS"),
+                targets=hooks.ane_ffn_targets(),
             )
             if runtime and settings.get("YUNSHU_ANE_FFN_TRACE"):
                 runtime.trace = True

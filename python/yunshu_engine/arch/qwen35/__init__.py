@@ -33,3 +33,9 @@ BLOCKS: dict[B, Support] = {
     B.ROUTED_MOE: yes("Qwen3.5-MoE layers"),
     B.GDN_ROWS: yes(),
 }
+
+
+def tokenizer_fence_classes() -> tuple[type, ...]:
+    from transformers.models.qwen3_5.tokenization_qwen3_5 import Qwen3_5Tokenizer
+
+    return (Qwen3_5Tokenizer,)
