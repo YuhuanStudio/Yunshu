@@ -180,3 +180,23 @@ def test_detect_embedding_gemma2_from_config(tmp_path):
 
     (tmp_path / "config.json").write_text(json.dumps({"model_type": OLD_EMBEDDING}))
     assert mm._detect_model_type(str(tmp_path)) == mm.ModelType.EMBEDDING
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "",
+        "x",
+        "my-image-model",
+        "flux-dev",
+        "z-image-turbo",
+        "FLUX",
+        "z_image",
+        "image",
+        "mageflux",
+    ],
+)
+def test_image_name_hint_matches_the_old_inline_test(name: str) -> None:
+    assert engine_kind.is_image_name(name) == (
+        "image" in name or "flux" in name or "z-image" in name
+    )

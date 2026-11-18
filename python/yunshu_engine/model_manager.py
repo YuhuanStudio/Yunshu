@@ -155,7 +155,7 @@ def _detect_model_type(model_path: str) -> ModelType:
             return ModelType.ASR
         if "vision" in name_lower or "vlm" in name_lower or "omni" in name_lower:
             return ModelType.VLM
-        if "image" in name_lower or "flux" in name_lower or "z-image" in name_lower:
+        if engine_kind.is_image_name(name_lower):
             return ModelType.IMAGE_GEN
         if any(k in name_lower for k in ("wan", "ltx", "video")):
             return ModelType.VIDEO
