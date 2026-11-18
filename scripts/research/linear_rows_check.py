@@ -48,7 +48,7 @@ def linears(layer):
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
-    ap.add_argument("--rows", default="2,8,63,64,65,128,512")
+    ap.add_argument("--rows", default="2,8,63,64,65,128,192,512")
     a = ap.parse_args()
     import mlx.core as mx
 
