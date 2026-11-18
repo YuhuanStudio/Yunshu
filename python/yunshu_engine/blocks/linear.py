@@ -180,6 +180,33 @@ def linear_route(
     return R.LANE_PIECE if m <= PIECE else R.LANE_PIECES
 
 
+class PrefillRoute(enum.Enum):
+    """Which kernel one prompt span of ``LaneLinear.prefill`` takes (``prefill_route``)."""
+
+    LANE = "lane"  # narrow outputs: the lane kernel, whatever the cut
+    ATOM_RUN = "atom_run"  # a run of full 512-row NAX atoms
+    TAIL = "tail"  # a qualified short tail on the padded native loader
+    STOCK = "stock"  # MLX's own quantized matmul on the untiled weight
+
+
+def prefill_route(
+    m: int, k: int, n: int, bits: int, group: int, tiled: bool
+) -> PrefillRoute:
+    """The kernel for one ``m``-row prompt span of a ``k`` x ``n`` projection (shape-keyed route table, second op)."""
+    if n < NARROW:
+        return PrefillRoute.LANE
+    # the row bound is the engine's; atoms start at 512
+    if (
+        m % 512 == 0
+        and m <= 4096
+        and nax_prefill.eligible(max(m, 640), k, n, bits, group, tiled)
+    ):
+        return PrefillRoute.ATOM_RUN
+    if nax_prefill.tail_eligible(m, k, n, bits, group, tiled):
+        return PrefillRoute.TAIL
+    return PrefillRoute.STOCK
+
+
 class LaneLinear(nn.Module):
     """A quantized projection whose every call runs the row-invariant lane
     matmul (in 128-row pieces above 128 rows)."""
@@ -295,8 +322,6 @@ class LaneLinear(nn.Module):
         outputs) are not span-invariant in the stock matmul (its kernel choice
         follows the row count), and cost nothing: they take the lane path, so
         a prompt's bits do not depend on how it was cut into spans."""
-        if self.output_dims < NARROW:
-            return [self.lane_only(x) for x in xs]
         stock = None
         out = []
         for x in xs:
@@ -305,52 +330,36 @@ class LaneLinear(nn.Module):
             dtype = x2.dtype
             if dtype != mx.bfloat16:
                 x2 = x2.astype(mx.bfloat16)
-            m = int(x2.shape[0])
-            if (
-                m % 512 == 0
-                and m <= 4096
-                and nax_prefill.eligible(
-                    max(m, 640),  # the row bound is the engine's; atoms start at 512
-                    self.input_dims,
-                    self.output_dims,
-                    self.bits,
-                    self.group_size,
-                    self.tiled,
-                )
-            ):
-                # a run of full 512-row atoms: the NAX tile kernel computes each
-                # row from its own row and the weight (one 128-row tile config
-                # up to 4096 rows), so an atom's bits equal its run's
-                y = nax_prefill.matmul(x2, self.weight, self.sbt, bits=self.bits)
-                if "bias" in self:
-                    y = y + self["bias"]
-                out.append(y.reshape(*lead, self.output_dims).astype(dtype))
-                continue
-            if nax_prefill.tail_eligible(
-                m,
+            route = prefill_route(
+                int(x2.shape[0]),
                 self.input_dims,
                 self.output_dims,
                 self.bits,
                 self.group_size,
                 self.tiled,
-            ):
-                y = nax_prefill.tail_matmul(x2, self.weight, self.sbt, bits=self.bits)
-                if "bias" in self:
-                    y = y + self["bias"]
-                out.append(y.reshape(*lead, self.output_dims).astype(dtype))
-                continue
-            if stock is None:
-                stock = self.stock()
-            weight, scales, biases = stock
-            y = mx.quantized_matmul(
-                x2,
-                weight,
-                scales,
-                biases,
-                transpose=True,
-                group_size=self.group_size,
-                bits=self.bits,
             )
+            if route is PrefillRoute.LANE:
+                out.append(self.lane_only(x))
+                continue
+            if route is PrefillRoute.ATOM_RUN:
+                # a run of full 512-row atoms: the NAX tile kernel computes each row from its own row and the
+                # weight (one 128-row tile config up to 4096 rows), so an atom's bits equal its run's
+                y = nax_prefill.matmul(x2, self.weight, self.sbt, bits=self.bits)
+            elif route is PrefillRoute.TAIL:
+                y = nax_prefill.tail_matmul(x2, self.weight, self.sbt, bits=self.bits)
+            else:
+                if stock is None:
+                    stock = self.stock()
+                weight, scales, biases = stock
+                y = mx.quantized_matmul(
+                    x2,
+                    weight,
+                    scales,
+                    biases,
+                    transpose=True,
+                    group_size=self.group_size,
+                    bits=self.bits,
+                )
             if "bias" in self:
                 y = y + self["bias"]
             out.append(y.reshape(*lead, self.output_dims).astype(dtype))

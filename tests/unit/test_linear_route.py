@@ -123,3 +123,56 @@ def test_a_device_without_nax_never_takes_a_nax_route(monkeypatch):
             m, k, n, bits, group, tiled, split=False, stock_rows=stock
         )
         assert route.value in {"stock_qmm", "lane_piece", "lane_pieces"}, route
+
+
+def _old_prefill_chain(m, k, n, bits, group, tiled):
+    """``LaneLinear.prefill``'s per-span if-chain, frozen as the oracle."""
+    if n < linear_mod.NARROW:
+        return "lane"
+    if (
+        m % 512 == 0
+        and m <= 4096
+        and nax_prefill.eligible(max(m, 640), k, n, bits, group, tiled)
+    ):
+        return "atom_run"
+    if nax_prefill.tail_eligible(m, k, n, bits, group, tiled):
+        return "tail"
+    return "stock"
+
+
+PREFILL_ROWS = (
+    1,
+    64,
+    128,
+    511,
+    512,
+    513,
+    640,
+    1024,
+    1536,
+    2048,
+    2560,
+    3072,
+    4096,
+    4608,
+    8192,
+)
+
+
+def test_the_prefill_route_equals_the_old_span_chain(monkeypatch):
+    monkeypatch.setattr(nax_prefill, "_enabled", True)
+    seen = set()
+    for m, (k, n), bits, group, tiled in itertools.product(
+        PREFILL_ROWS, SHAPES, BITS, GROUPS, (True, False)
+    ):
+        got = linear_mod.prefill_route(m, k, n, bits, group, tiled)
+        assert got.value == _old_prefill_chain(m, k, n, bits, group, tiled), (
+            m,
+            k,
+            n,
+            bits,
+            group,
+            tiled,
+        )
+        seen.add(got)
+    assert seen == set(linear_mod.PrefillRoute), set(linear_mod.PrefillRoute) - seen
