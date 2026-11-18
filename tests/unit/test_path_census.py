@@ -535,12 +535,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "packed native chain verify, parallel to chain_forward",
     ),
     # 8 sampling
-    "yunshu_engine/blocks/head.py::top_logprobs": (
-        "8 sampling",
-        "b",
-        "PU-11",
-        "host top-k logprobs; device variant selects the same tokens",
-    ),
     "yunshu_engine/blocks/head.py::top_logprobs_rows": (
         "8 sampling",
         "b",
@@ -587,7 +581,7 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 86
+BUDGET = 85
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 23,
     "2 gdn": 11,
@@ -596,7 +590,7 @@ BUDGET_BY_MECHANISM: dict[str, int] = {
     "5 kv": 6,
     "6 prefill": 14,
     "7 speculative": 12,
-    "8 sampling": 4,
+    "8 sampling": 3,
     "9 hooks": 2,
     "10 thresholds": 2,
 }
