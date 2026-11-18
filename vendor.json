@@ -2260,8 +2260,23 @@
       "signature": "(self, token_ids: Sequence[int], *, extra_hash: int=0, max_prefix_tokens: Optional[int]=None, min_prefix_tokens: int=0, block_size: int=DEFAULT_BLOCK_SIZE)",
       "license": "MIT",
       "commit": "v0.7.3",
-      "why": "guarded: an index failure goes cold instead of failing the request",
+      "why": "guarded (an index failure goes cold) and header-cached: parsed checkpoint metadata kept as int32 tokens until the file is dropped, so a lookup no longer re-reads every shard header; parity-tested against upstream",
       "source_sha256": "67b2336c54915cfd5c725fb97286709b37539a6e4833eceddb7491c73e69dd4e",
+      "installed_version": "0.7.12"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/apc_manager.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.apc",
+      "symbol": "_checkpoint_match_len",
+      "signature": "(tokens: tuple[int, ...], stored: tuple[int, ...], max_len: int, block_size: int, trimmable: bool)",
+      "license": "MIT",
+      "commit": "v0.7.3",
+      "why": "_match_len: the same rule on int32 arrays (first-difference instead of block bisection), used by SpillDiskStore.find_exact_prefix",
+      "source_sha256": "1d736c5d5b2452dd64f58f43a843c23692a5e3fe2e88311b71e64fb3c0c71b23",
       "installed_version": "0.7.12"
     },
     {
