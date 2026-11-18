@@ -24,8 +24,6 @@ MOVE_REASON = "family reference moves behind LoadHooks / Traits (REF-GUARD-RD)"
 
 # "yunshu_engine/round_driver/<file>.py" -> (total references, reason). Files with zero references are not listed.
 ALLOW: dict[str, tuple[int, str]] = {
-    "yunshu_engine/round_driver/draftlm.py": (5, MOVE_REASON),
-    "yunshu_engine/round_driver/dspark.py": (4, MOVE_REASON),
     "yunshu_engine/round_driver/layer.py": (23, LAYER_REASON),
 }
 

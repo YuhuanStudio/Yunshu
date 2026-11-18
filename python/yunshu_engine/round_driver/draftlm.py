@@ -19,6 +19,7 @@ drafter: every kept token is the model's own top-1 over the window.
 
 from __future__ import annotations
 
+import importlib
 import logging
 from typing import Any
 
@@ -110,36 +111,6 @@ class DraftLMDrafter(NgramDrafter):
         return drafts
 
 
-class AssistantDrafter(NgramDrafter):
-    name = mode = "gemma4-assistant"
-    needs_hidden = True
-    needs_target_cache = True
-    # the proposal reads only its own row's target KV (cache view) and hidden state: rows draft side by side
-    lone_only = False
-
-    def __init__(self, proposer: Any) -> None:
-        super().__init__("gemma4-assistant", proposer=_NO_PROPOSER)
-        self.assistant = proposer
-        self.hidden: mx.array | None = None  # target hidden at the last cached position
-        self.cache: list | None = (
-            None  # the row's target cache (set by the driver each step)
-        )
-
-    def carry(self, hidden: mx.array | None) -> None:
-        if hidden is not None and hidden.ndim == 1:
-            hidden = hidden[None]
-        self.hidden = hidden
-
-    def _propose(self, context: list[int], room: int) -> list[int]:
-        cache, hidden = self.cache, self.hidden
-        if cache is None or hidden is None:
-            return []
-        sl, fl = self.assistant.sliding_kv_layer, self.assistant.full_kv_layer
-        kv = {sl: tuple(cache[sl].state), fl: tuple(cache[fl].state)}
-        offset = int(cache[fl].offset) - 1
-        return self.assistant.propose_chain(context[-1], hidden, kv, offset, k=room)  # type: ignore[return-value,no-any-return]
-
-
 class RowDrafters:
     """What the driver draws a row's drafter from (built once per engine; ``None`` rows use n-gram)."""
 
@@ -148,23 +119,15 @@ class RowDrafters:
     ) -> None:
         self.draft_lm = draft_lm
         self.assistant = assistant
-        self.head = head  # the checkpoint's own head (dspark.DSparkHead or mtp_head.MtpHead)
+        self.head = head  # the checkpoint's own head (it makes its own row drafter)
 
     def make(self) -> NgramDrafter | None:
         if self.assistant is not None:
-            return AssistantDrafter(self.assistant)
+            return self.assistant.drafter()
         if self.draft_lm is not None:
             return DraftLMDrafter(self.draft_lm)
         if self.head is not None:
-            from .dflash_row import DFlashDrafter, DFlashHead
-            from .dspark import DSparkDrafter, DSparkHead
-            from .mtp_head import MtpDrafter
-
-            if isinstance(self.head, DFlashHead):
-                return DFlashDrafter(self.head)
-            if isinstance(self.head, DSparkHead):
-                return DSparkDrafter(self.head)
-            return MtpDrafter(self.head)
+            return self.head.drafter()
         return None
 
 
@@ -185,36 +148,12 @@ def build_row_drafters(
     draft_lm = assistant = head = None
     cfg = getattr(lm, "config", None)
     if assistant_dir:
-        try:
-            import json
-            from pathlib import Path
+        from ..arch import formats
 
-            from ..gemma4_assistant import Gemma4AssistantProposer
-
-            tm = lm.model
-            tcfg = json.loads((Path(model_path) / "config.json").read_text())
-            embed = tm.embed_tokens
-            weight = embed.weight
-            if hasattr(
-                embed, "scales"
-            ):  # quantized embedding: the drafter needs the dense table
-                weight = mx.dequantize(
-                    embed.weight,
-                    embed.scales,
-                    getattr(embed, "biases", None),
-                    embed.group_size,
-                    embed.bits,
-                )
-            assistant = Gemma4AssistantProposer.from_paths(
-                assistant_dir, weight, float(getattr(tm, "embed_scale", 1.0)), tcfg
-            )
-            logger.info(
-                "Round driver: Gemma-4 assistant drafter loaded from %s", assistant_dir
-            )
-        except Exception as exc:
-            raise RuntimeError(
-                f"Gemma-4 assistant drafter requested ({assistant_dir}) but failed to load: {exc}"
-            ) from exc
+        module, name = formats.table("drafter_loaders")["assistant"]
+        assistant = getattr(importlib.import_module(module), name)(
+            lm, model_path, assistant_dir
+        )
     if draft_model and assistant is None:
         from . import dflash_row
 
@@ -240,37 +179,18 @@ def build_row_drafters(
                 f"draft model requested ({draft_model}) but failed to load: {exc}"
             ) from exc
     if checkpoint_head and draft_lm is None and assistant is None:
-        from . import dspark
-        from . import mtp_head as mtp_mod
+        from ..arch import formats
+        from . import mtp_head as generic_head
 
-        if dspark.detect(model_path) is not None:
-            try:
-                head = dspark.DSparkHead.load(model_path, lm, head_room_bytes)
-                logger.info(
-                    "Round driver: checkpoint DSpark head loaded (%d stages, taps %s)",
-                    len(head.model.stages),
-                    list(head.taps),
-                )
-            except Exception as exc:
-                raise RuntimeError(
-                    f"checkpoint DSpark head requested (YUNSHU_GENERIC_HEAD) but failed to load: {exc}"
-                ) from exc
-        elif mtp_mod.detect(model_path) is not None:
-            if mtp_head is None:
-                raise RuntimeError(
-                    "checkpoint MTP head requested (YUNSHU_GENERIC_HEAD) but this model family declares no "
-                    "MTP-head drafter (arch Traits.mtp_head): set YUNSHU_GENERIC_HEAD=off"
-                )
-            try:
-                head = mtp_mod.MtpHead.load(model_path, lm, mtp_head, head_room_bytes)
-                logger.info(
-                    "Round driver: checkpoint MTP head loaded (drafter %s)",
-                    mtp_head.drafter,
-                )
-            except Exception as exc:
-                raise RuntimeError(
-                    f"checkpoint MTP head requested (YUNSHU_GENERIC_HEAD) but failed to load: {exc}"
-                ) from exc
+        # family-owned heads first (the formats table), then the generic checkpoint MTP head
+        kinds = [
+            importlib.import_module(m)
+            for m in formats.table("drafter_loaders")["checkpoint_heads"]
+        ]
+        for kind in (*kinds, generic_head):
+            if kind.detect(model_path) is not None:
+                head = kind.load_head(model_path, lm, mtp_head, head_room_bytes)
+                break
     if draft_lm is None and assistant is None and head is None:
         return None
     return RowDrafters(draft_lm, assistant, head)

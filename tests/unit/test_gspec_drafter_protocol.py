@@ -4,10 +4,11 @@ import inspect
 
 import pytest
 
+from yunshu_engine.arch.deepseek.dspark import DSparkDrafter
+from yunshu_engine.arch.gemma.assistant import AssistantDrafter
 from yunshu_engine.blocks.speculative import Drafter, HiddenDrafter
 from yunshu_engine.round_driver.dflash_row import DFlashDrafter
-from yunshu_engine.round_driver.draftlm import AssistantDrafter, DraftLMDrafter
-from yunshu_engine.round_driver.dspark import DSparkDrafter
+from yunshu_engine.round_driver.draftlm import DraftLMDrafter
 from yunshu_engine.round_driver.mtp_head import MtpDrafter
 from yunshu_engine.round_driver.ngram import NgramDrafter
 

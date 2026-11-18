@@ -339,7 +339,7 @@ Sampled (temperature > 0) rows decode plain on this layer.
 DeepSeek-V4-Flash-0731 checkpoints ship a DSpark head in their `mtp.*` tensors: three MoE stages that draft a
 block in one forward from the target's layers 40-42 (`dspark_target_layer_ids`), through a low-rank Markov
 head. The stock loader drops it. With `YUNSHU_GENERIC_HEAD=request` (or `default` for every greedy row) the
-generic layer loads it (`round_driver/dspark.py`, in the checkpoint's own quantization) and a row drafts from
+generic layer loads it (`arch/deepseek/dspark.py`, in the checkpoint's own quantization) and a row drafts from
 it: the layer captures those layers' hidden states for every committed position (`GenericBatch.taps`; the
 prompt's last 128 positions at the end of prefill), the row's drafter keeps them in its own sliding ring
 (rejected draft positions never enter it, so it has nothing to roll back), and each round proposes up to 4

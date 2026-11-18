@@ -60,7 +60,7 @@ EVIDENCE = {
         "pending",
         [
             "tests/unit/test_round_driver_dspark.py (DSpark head on the generic layer, CPU)",
-            "python/yunshu_engine/round_driver/dspark.py (upstream mlx-vlm deepseek_v4_dspark drafter)",
+            "python/yunshu_engine/arch/deepseek/dspark.py (upstream mlx-vlm deepseek_v4_dspark drafter)",
         ],
         "gspec identity table (spec on vs off, teacher-forced T=1 vs window) and ms/round on DeepSeek-V4-Flash are the open items: windows are not bitwise T=1 on stock kernels, so request/default stay opt-in.",
     ),
