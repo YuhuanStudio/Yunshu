@@ -501,23 +501,21 @@ def test_sampled_rows_keyed_positions_invariant(tiny):
         assert 0 < d.accepted < d.drafted
 
 
-def test_head_readout_uses_the_reduced_vocabulary_for_any_number_of_rows(tiny):
-    """The reduced-vocabulary readout serves a lone drafting row and several rows alike (its context is the
-    union of the running rows' ids; drafts only propose); without an installed vocabulary the full head reads out."""
+def test_head_readout_uses_the_reduced_vocabulary_for_one_row_only(tiny):
+    """The lane's reduced-vocabulary readout serves a lone drafting row; with
+    several rows the full head reads out (drafts only propose either way)."""
     from yunshu_engine.round_driver.driver import RoundDriver
 
     lm, drafter = tiny
     d = RoundDriver(lm, drafter=drafter, stop_tokens=set())
     calls = []
-    drafter._greedy_token = lambda h: calls.append(h.shape[0]) or mx.zeros(h.shape[0], mx.int32)
-    h = mx.random.normal((3, lm.args.hidden_size))
-    d.head.vocab = None
-    d.head.readout(h)
-    assert not calls
     d.head.vocab = object()
-    d.head.readout(h)
-    d.head.readout(h[:1])
-    assert calls == [3, 1]
+    drafter._greedy_token = lambda h: calls.append(1) or mx.zeros(h.shape[0], mx.int32)
+    h = mx.random.normal((3, lm.args.hidden_size))
+    d.head.readout(h, single=False)
+    assert not calls
+    d.head.readout(h, single=True)
+    assert calls
 
 
 def test_prefill_serves_the_oldest_long_prompt_first(tiny, monkeypatch):

@@ -42,11 +42,11 @@ class MTPHead:
         self.slots = Slots(len(drafter.layers))
         self.rows: list = []  # rows in the slot buffers
 
-    def readout(self, hidden: mx.array) -> mx.array:
-        """Greedy token ids [R] (int32) of head outputs ``hidden`` [R, D]: the reduced vocabulary
-        when the engine installed one (its context is the union of the running rows' ids, every
-        row's committed tokens join it), else the full head. A draft only proposes."""
-        if self.vocab is not None:
+    def readout(self, hidden: mx.array, single: bool = False) -> mx.array:
+        """Greedy token ids [R] (int32) of head outputs ``hidden`` [R, D].
+        ``single``: one row drafts, so the reduced vocabulary (kept for one
+        request) applies; with several rows the full head reads out."""
+        if self.vocab is not None and single:
             out: mx.array = self.drafter._greedy_token(hidden).astype(mx.int32)
             return out
         return mx.argmax(self.logits(hidden), axis=-1).astype(mx.int32)
@@ -206,7 +206,7 @@ class MTPHead:
             self.embed(tokens.reshape(-1)),
             hidden.reshape(B * T, -1),
         )
-        return out, self.readout(out.reshape(B * T, -1)).reshape(B, T)
+        return out, self.readout(out.reshape(B * T, -1), B == 1).reshape(B, T)
 
     def draft(
         self,
@@ -228,7 +228,7 @@ class MTPHead:
         lrows = [rows[b] for b in live]
         hid = heads[sel]
         if first is None:
-            tok = self.readout(hid)
+            tok = self.readout(hid, len(lrows) == 1 and len(self.rows) == 1)
         else:
             tok = first[sel]
         steps = [tok]
@@ -239,7 +239,7 @@ class MTPHead:
             hid = self._run(lrows, 1, self.embed(tok), hid)[:, 0]
             for r, n in zip(lrows, saved, strict=True):
                 r.hn = n
-            tok = self.readout(hid)
+            tok = self.readout(hid, len(lrows) == 1 and len(self.rows) == 1)
             steps.append(tok)
         table = mx.stack(steps, axis=1)  # [live, deepest]
         out = [empty for _ in rows]
