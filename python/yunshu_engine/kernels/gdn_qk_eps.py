@@ -101,8 +101,9 @@ def measure(normalize_qk=None, head_dim: int = HEAD_DIM) -> str | None:
 @cache
 def qk_norm_kind() -> str | None:
     """The active q/k RMS epsilon form (None: unrecognised)."""
+    # read-only: the install happens in exactly one place, the round driver start (a render must not change
+    # the arithmetic of every family that shares the class; ISOLATION.md)
     try:
-        install_lossless_default()
         return measure()
     except Exception:
         logger.warning(

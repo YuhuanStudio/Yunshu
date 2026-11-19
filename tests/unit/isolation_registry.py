@@ -27,6 +27,9 @@ OPEN: dict[str, str] = {
 }
 
 GATED: dict[str, str] = {
+    "kernels/gdn_qk_eps.py::install_lossless_default": "one call, at round-driver start; replaces mlx_vlm Qwen3_5GatedDeltaNet._normalize_qk "
+    "(shared by Qwen3.5 / 27B and Flash-Next) with the pre-upgrade eps form = Yunshu's pinned arithmetic for every family on that class; "
+    "render / qk_norm_kind never install (test_gdn_qk_eps_no_side_effect); isolation matrix qwen35 / flashnext pairwise bit-identical",
     "ane/ffn_program.py::allocate": "ANE program instance state",
     "arch/qwen35/dflash_tree.py::share_masks": "per-instance tree layer state",
     "arch/qwen35/kernels/_variant.py::load_variant": "loads a variant of yunshu's own module",

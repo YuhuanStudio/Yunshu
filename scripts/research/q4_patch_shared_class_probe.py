@@ -17,6 +17,14 @@ def verdict(a: list, b: list, c: list) -> dict:
     return {"B_equals_C": b == c, "A_equals_B": a == b, "A_equals_C": a == c}
 
 
+def production_start() -> None:
+    """The round driver installs the lossless q/k default before any kernel renders (driver.py); a probe must too,
+    else the first kernel build (lazy, in the first decode) changes stock prefill math mid-run."""
+    from yunshu_engine.kernels.gdn_qk_eps import install_lossless_default
+
+    install_lossless_default()
+
+
 def logits_run(lm, prompt, steps: int) -> list:
     import mlx.core as mx
 
@@ -41,6 +49,7 @@ def q4_only(ckpt: str) -> int:
 
     from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_prework as q4
 
+    production_start()
     model, _ = load(ckpt)
     lm = model.language_model
     mx.random.seed(3)
@@ -75,6 +84,7 @@ def q8_state(ckpt: str) -> int:
 
     from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_gdn_prework as q8
 
+    production_start()
     model, _ = load(ckpt)
     lm = model.language_model
     mx.random.seed(3)
@@ -146,6 +156,7 @@ def main(ckpt: str) -> int:
     from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_gdn_prework as q8
     from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_prework as q4
 
+    production_start()
     model, _ = load(ckpt)
     lm = model.language_model
     mx.random.seed(3)
