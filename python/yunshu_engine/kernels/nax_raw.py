@@ -15,8 +15,9 @@ from functools import cache
 from typing import Any
 
 import mlx.core as mx
+import mlx.nn as nn
 
-from . import nax_prefill
+from . import gdn_prefill, nax_prefill
 
 BM = 64  # the one tile height (rows); M is padded up to a multiple of it
 BN = 64
@@ -92,3 +93,52 @@ def matmul(
         output_dtypes=[mx.bfloat16],
     )[0]
     return out[:m]
+
+
+class NaxRawLinear(nn.QuantizedLinear):
+    """A stock quantized projection whose calls inside split-invariant PREFILL math (a body span of a prompt) run the
+    fixed-tile NAX matmul on the unchanged MLX-layout weight. Everything else (decode, verify, a prompt tail span, a
+    model without split mode) is the stock call, so decode keeps its kernels and its memory. A shape the tile cannot
+    take (a narrow output) runs the stock matmul in fixed ``BM``-row blocks: its weights are tiny, and a block of a
+    fixed height has the same bits wherever it sits."""
+
+    def __call__(self, x: mx.array) -> mx.array:
+        if not (
+            gdn_prefill.split_enabled() and gdn_prefill.in_prefill() and x.ndim >= 2
+        ):
+            return super().__call__(x)
+        group, bits = int(self.group_size), int(self.bits)
+        k = int(self.scales.shape[1]) * group
+        n = int(self.scales.shape[0])
+        lead = x.shape[:-1]
+        x2 = x.reshape(-1, k)
+        dtype = x2.dtype
+        if dtype != mx.bfloat16:
+            x2 = x2.astype(mx.bfloat16)
+        rows = int(x2.shape[0])
+        if eligible(rows, k, n, bits, group) and self.get("biases") is not None:
+            y = matmul(
+                x2, self.weight, self.scales, self.biases, bits=bits, group=group
+            )
+            if "bias" in self:
+                y = y + self["bias"]
+        else:
+            y = mx.concatenate(
+                [
+                    nn.QuantizedLinear.__call__(self, x2[lo : lo + BM])
+                    for lo in range(0, rows, BM)
+                ],
+                axis=0,
+            )
+        return y.reshape(*lead, n).astype(dtype)
+
+
+def install(modules: Any) -> dict:
+    """Swap every stock ``nn.QuantizedLinear`` among ``modules`` (an iterable of (name, module), e.g. a model's
+    ``named_modules()``) to ``NaxRawLinear``; lane linears and any subclass are left alone. Idempotent."""
+    swapped = 0
+    for _, module in modules:
+        if type(module) is nn.QuantizedLinear:
+            module.__class__ = NaxRawLinear
+            swapped += 1
+    return {"nax_raw": swapped}

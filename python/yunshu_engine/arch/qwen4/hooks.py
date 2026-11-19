@@ -85,17 +85,17 @@ class Qwen4Hooks(LoadHooks):
         from yunshu_engine.arch.qwen4.mtp import configure_lane
 
         kernels, block = configure_lane(lm, drafter, block)
-        # split-invariant prefill needs the lane projections (one arithmetic for prefill and decode rows) and the
-        # NAX prefill kernels; without either the prompt spans keep the stock prefill
-        if kernels.get("lane_linear"):
-            label = self.engage_split_prefill(lm)
-            if label:
-                kernels["split_prefill"] = label
+        # split-invariant prefill (the partial chain): NAX prefill kernels, chunked GDN, the fixed-tile NAX matmul on
+        # the raw-layout projections; decode keeps its kernels. Without NAX the prompt spans keep the stock prefill.
+        label = self.engage_split_prefill(lm)
+        if label:
+            kernels["split_prefill"] = label
         return kernels, block
 
     def engage_split_prefill(self, lm) -> str | None:
-        """Turn the PARTIAL split-invariant prefill chain on for a lane-converted Flash-Next target: the NAX prefill
-        kernels, the chunked GDN and the plain-prefill hooks (the Qwen3.5 GatedDeltaNet install, shared). It is not
+        """Turn the PARTIAL split-invariant prefill chain on for a Flash-Next target: the NAX prefill kernels, the
+        chunked GDN, the plain-prefill hooks (the Qwen3.5 GatedDeltaNet install, shared) and the fixed-tile NAX matmul
+        on the stock raw-layout projections (``kernels.nax_raw``; lane linears keep their own split route). It is not
         the family's ``install_split_prefill`` (the manifest feature stays declared off): a cold run and a hit run
         are not yet the same arithmetic until the MoE / hyper-connection / shared-expert lane readers land (K-4).
         None (stock prefill) when the device or build has no NAX."""
@@ -108,8 +108,14 @@ class Qwen4Hooks(LoadHooks):
         gdn_prefill.install()
         gdn_prefill.install_split_hooks(lm, Qwen3_5GatedDeltaNet)
         gdn_prefill.configure_split(True)
+        from yunshu_engine.kernels import nax_raw
+
+        swapped = nax_raw.install(
+            item for layer in lm.model.layers for item in layer.named_modules()
+        )
         logger.info(
-            "Flash-Next split prefill (partial): NAX lane atoms, chunked GDN, alignment=64"
+            "Flash-Next split prefill (partial): fixed-tile NAX matmul on %d projections, chunked GDN, alignment=64",
+            swapped["nax_raw"],
         )
         return "split64-fn-v1-partial"
 

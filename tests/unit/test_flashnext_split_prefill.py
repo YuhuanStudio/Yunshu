@@ -23,7 +23,13 @@ def _restore():
     gdn_prefill._STATE.update(saved)
 
 
+def _lm():
+    return SimpleNamespace(model=SimpleNamespace(layers=[]))
+
+
 def _wire(monkeypatch, *, lane: bool, nax: bool):
+    from yunshu_engine.kernels import nax_raw
+
     calls: list = []
     monkeypatch.setattr(
         q4mtp,
@@ -40,25 +46,25 @@ def _wire(monkeypatch, *, lane: bool, nax: bool):
     monkeypatch.setattr(
         gdn_prefill, "configure_split", lambda on: calls.append(("split", on))
     )
+    monkeypatch.setattr(
+        nax_raw, "install", lambda modules: calls.append("nax_raw") or {"nax_raw": 7}
+    )
     return calls
 
 
-def test_lane_projections_and_nax_engage_split_prefill(monkeypatch) -> None:
-    calls = _wire(monkeypatch, lane=True, nax=True)
-    kernels, block = q4hooks.Qwen4Hooks().configure_serving(object(), None, None)
-    assert calls == ["nax", "gdn_install", "hooks", ("split", True)]
+@pytest.mark.parametrize("lane", [True, False])
+def test_nax_engages_split_prefill_with_or_without_lane_projections(
+    monkeypatch, lane
+) -> None:
+    calls = _wire(monkeypatch, lane=lane, nax=True)
+    kernels, block = q4hooks.Qwen4Hooks().configure_serving(_lm(), None, None)
+    assert calls == ["nax", "gdn_install", "hooks", ("split", True), "nax_raw"]
     assert kernels["split_prefill"] == "split64-fn-v1-partial" and block == 2
 
 
-def test_without_lane_projections_prefill_stays_stock(monkeypatch) -> None:
-    calls = _wire(monkeypatch, lane=False, nax=True)
-    kernels, _ = q4hooks.Qwen4Hooks().configure_serving(object(), None, None)
-    assert calls == [] and "split_prefill" not in kernels
-
-
 def test_without_nax_prefill_stays_stock(monkeypatch) -> None:
-    calls = _wire(monkeypatch, lane=True, nax=False)
-    kernels, _ = q4hooks.Qwen4Hooks().configure_serving(object(), None, None)
+    calls = _wire(monkeypatch, lane=False, nax=False)
+    kernels, _ = q4hooks.Qwen4Hooks().configure_serving(_lm(), None, None)
     assert calls == ["nax"] and "split_prefill" not in kernels
 
 
