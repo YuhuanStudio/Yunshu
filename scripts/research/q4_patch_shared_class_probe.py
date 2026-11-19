@@ -51,7 +51,20 @@ def main(ckpt: str) -> int:
     b = logits_run(lm, prompt, 8)
     applied_q4 = bool(q4.apply_qwen35_gdn_prework_patch())
     c = logits_run(lm, prompt, 8)
+
+    def per_step(x, y):
+        """max |diff| of the prefill logits (index 0) and of every decode step"""
+        return [
+            max(abs(p - q) for p, q in zip(r, t, strict=True))
+            for r, t in zip(x, y, strict=True)
+        ]
+
     result = {
+        "per_step_max_abs": {
+            "A_B": per_step(a, b),
+            "B_C": per_step(b, c),
+            "A_C": per_step(a, c),
+        },
         "A_repeat_equal": a == a2,
         "max_abs_B_C": max(
             abs(x - y)
