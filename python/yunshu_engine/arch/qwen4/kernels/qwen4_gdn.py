@@ -128,13 +128,7 @@ def gated_delta(
     from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_prework as prework
 
     length = int(inputs.shape[1]) if getattr(inputs, "ndim", 0) == 3 else 0
-    if (
-        mask is None
-        and cache is not None
-        and getattr(cache, "lengths", None) is None
-        and 1 <= length <= MAX_ROWS
-        and prework._qwen4_verify_state_eligible(inputs, cache)
-    ):
+    if _row_ok(inputs, mask, cache):
         plan = plan_for(layer)
         if plan is not None:
             result = prework._qwen4_verify(plan, inputs, cache)
