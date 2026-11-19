@@ -30,6 +30,8 @@ from typing import Any
 import mlx.core as mx
 import mlx.nn as nn
 
+from . import scope
+
 logger = logging.getLogger(__name__)
 
 MAX_ROWS = 8
@@ -55,7 +57,12 @@ def set_active(active: bool) -> None:
     sampled requests never draft, so they take the faster stock kernels. Set
     per request on the single MLX thread, before its graphs are built.
     """
-    _STATE["active"] = bool(active)
+    if not scope.set_flag("bi_active", bool(active)):
+        _STATE["active"] = bool(active)
+
+
+def _active() -> bool:
+    return bool(scope.flag("bi_active", True, _STATE["active"]))
 
 
 def scaled_linear_types() -> tuple:
@@ -112,7 +119,7 @@ def _sg8():
 def invariant_linear(linear: Any, x: mx.array, exact_fallback) -> mx.array:
     """Row-invariant projection for a marked target layer, else ``exact_fallback``."""
     if (
-        _STATE["active"]
+        _active()
         and getattr(linear, "_yunshu_invariant", False)
         and isinstance(linear, nn.QuantizedLinear)
         and x.ndim == 3
@@ -184,7 +191,7 @@ def _install_packed(
         orig = cls.__call__
 
         def call(self, x):
-            if _STATE["active"] and x.ndim == 3 and x.shape[0] * x.shape[1] == 1:
+            if _active() and x.ndim == 3 and x.shape[0] * x.shape[1] == 1:
                 pad = mx.concatenate([x, _zero_row(x)], axis=1)
                 return orig(self, pad)[:, :1]
             return orig(self, x)
@@ -256,17 +263,17 @@ def install(
         orig_quantized = ops._target_verify_quantized_linear
 
         def inv_linear(linear, x):
-            if not _STATE["active"]:
+            if not _active():
                 return orig_linear(linear, x)
             return invariant_linear(linear, x, exact_rows)
 
         def inv_linears(linears, x):
-            if not _STATE["active"]:
+            if not _active():
                 return orig_linears(linears, x)
             return tuple(inv_linear(linear, x) for linear in linears)
 
         def inv_quantized(linear, x):
-            if not _STATE["active"]:
+            if not _active():
                 return orig_quantized(linear, x)
             return inv_linear(linear, x)
 
@@ -284,7 +291,7 @@ def install(
 
         def call(self, x):
             if (
-                _STATE["active"]
+                _active()
                 and getattr(self, "_yunshu_invariant", False)
                 and x.ndim == 3
             ):
@@ -311,22 +318,22 @@ def install(
         }
 
         def v_linear(self, linear, x):
-            if not _STATE["active"]:
+            if not _active():
                 return orig_v["_linear"](self, linear, x)
             return inv_linear(linear, x)
 
         def v_linears(self, linears, x):
-            if not _STATE["active"]:
+            if not _active():
                 return orig_v["_linears"](self, linears, x)
             return inv_linears(linears, x)
 
         def v_quantized_linear(self, linear, x):
-            if not _STATE["active"]:
+            if not _active():
                 return orig_v["quantized_linear"](self, linear, x)
             return inv_linear(linear, x)
 
         def v_quantized_argmax(self, linear, x, *args, **kwargs):
-            if not _STATE["active"]:
+            if not _active():
                 return orig_v["quantized_argmax"](self, linear, x, *args, **kwargs)
             if kwargs.get("token_mask") is not None or (args and args[0] is not None):
                 return None

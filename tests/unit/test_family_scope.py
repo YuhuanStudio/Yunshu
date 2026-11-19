@@ -76,3 +76,19 @@ def test_chunked_recurrence_is_per_family(monkeypatch):
     with scope.family_scope("qwen4"):
         assert gdn_prefill._chunked() is False
     assert gdn_prefill._STATE["chunked"] is True  # a family install no longer rewrites the process-wide value
+
+
+def test_dense_lane_and_batch_invariant_flags_are_per_family():
+    from yunshu_engine.blocks import kv
+    from yunshu_engine.kernels import batch_invariant as bi
+
+    before = (kv.dense_lane_active(), bi._active())
+    with scope.family_scope("qwen35"):
+        kv.set_dense_lane(True)
+        bi.set_active(False)
+        assert kv.dense_lane_active() is True and bi._active() is False
+    with scope.family_scope("qwen4"):
+        assert kv.dense_lane_active() is False and bi._active() is True
+    assert (kv.dense_lane_active(), bi._active()) == before  # the process value never moved
+    with scope.family_scope("qwen35"):
+        assert kv.dense_lane_active() is True

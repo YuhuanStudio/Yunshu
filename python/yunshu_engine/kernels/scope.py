@@ -59,6 +59,24 @@ def lookup(key: str) -> Any:
     return None if entry is None else entry.get(key)
 
 
+def flag(key: str, default: Any, unscoped: Any) -> Any:
+    """A per-family switch: inside a scope the family's own value (``default`` when it never set one), outside a scope
+    ``unscoped`` (the module's single-model value, unchanged behavior for one family and for direct callers)."""
+    name = _FAMILY.get()
+    if name is None:
+        return unscoped
+    return _STATE.get(name, {}).get(key, default)
+
+
+def set_flag(key: str, value: Any) -> bool:
+    """Write ``key`` for the current family; False when no scope is set (the caller then writes its module value)."""
+    name = _FAMILY.get()
+    if name is None:
+        return False
+    set_state(name, **{key: value})
+    return True
+
+
 class ScopedExecutor:
     """An executor whose every job runs inside the owning engine's ``family_scope`` (the family is resolved when the job
     is submitted, so an engine built before its checkpoint is read still scopes correctly)."""

@@ -64,7 +64,7 @@ def test_nax_engages_split_prefill_with_or_without_lane_projections(
     kernels, block = q4hooks.Qwen4Hooks().configure_serving(_lm(), None, None)
     assert calls == [
         "nax",
-        ("gdn_install", {"chunked": False}),
+        ("gdn_install", {"chunked": False, "family": "qwen4"}),
         "hooks",
         ("split", True, {"apc_aligned": False, "family": "qwen4"}),
         "nax_raw",

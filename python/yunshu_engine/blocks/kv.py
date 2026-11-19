@@ -21,6 +21,7 @@ from typing import Any
 
 import mlx.core as mx
 
+from ..kernels import scope
 from ..kernels.ragged_attention import (
     ragged_decode_attention,
     tile_ready,
@@ -159,13 +160,14 @@ def _projection_dtype(attention: Any) -> Any:
 def set_dense_lane(active: bool) -> None:
     """Route single-row ``KVCache`` attention (decode and speculative verify)
     through the ragged kernel while the speculative lane steps. Set on the
-    single MLX thread, before the step's graphs are built."""
-    _STATE["dense_lane"] = bool(active)
+    single MLX thread, before the step's graphs are built. Inside a family scope the switch is that family's."""
+    if not scope.set_flag("dense_lane", bool(active)):
+        _STATE["dense_lane"] = bool(active)
 
 
 def dense_lane_active() -> bool:
     """Whether single-row KVCache attention currently routes through the ragged kernel."""
-    return bool(_STATE["dense_lane"])
+    return bool(scope.flag("dense_lane", False, _STATE["dense_lane"]))
 
 
 def _lane_length(cache: Any) -> int | None:
@@ -219,7 +221,7 @@ def dense_lane_attention(queries: mx.array, cache: Any, scale: float):
     """The ragged kernel over a one-row stock cache (``_lane_length``) after
     ``update_and_fetch`` stored this step's keys, or None when the call is not
     the lane's (lane off, other cache, shape or dtype)."""
-    if not _STATE["dense_lane"]:
+    if not dense_lane_active():
         return None
     n = _lane_length(cache)
     if n is None:
@@ -278,7 +280,7 @@ def _attention(
     B, L, _ = x.shape
     limit = _window_limit() if verify else 8
     if not (
-        _STATE["dense_lane"]
+        dense_lane_active()
         and B == 1
         and limit >= L  # prefill keeps the stock path
         and x.dtype == mx.bfloat16
