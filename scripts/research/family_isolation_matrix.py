@@ -123,6 +123,8 @@ def matrix(out_path: str) -> int:
             + ("" if digests[(b, a)] else " :: " + proc.stderr[-300:]),
             flush=True,
         )
+        if i == 0 and digests[(b, a)] is None:
+            return 1  # the first cell is the pilot: fail at once
     result = judge(digests, REQUIRED)
     Path(out_path).write_text(json.dumps(result, indent=1))
     print(json.dumps(result), flush=True)
@@ -131,5 +133,5 @@ def matrix(out_path: str) -> int:
 
 if __name__ == "__main__":
     if sys.argv[1] == "matrix":
-        sys.exit(matrix(sys.argv[2]))
+        sys.exit(matrix(sys.argv[2].removeprefix("--out=")))
     sys.exit(child(sys.argv[2], sys.argv[4] if len(sys.argv) > 4 else None))
