@@ -485,6 +485,10 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
+# Class (a) of PATHS.md: entries that were counted as duplicates and are real, reasoned differences. They leave DUPLICATES (and the budget)
+# when a pin test proves the stated difference and fails if the code converges or the difference disappears. key -> (mechanism, reason, pin test file).
+REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {}
+
 BUDGET = 69
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 18,
@@ -692,3 +696,12 @@ def test_registered_kernel_modules_exist_and_have_a_mechanism() -> None:
     )
     bad = {k: v for k, v in KNOWN_KERNEL_MODULES.items() if v not in MECHANISMS}
     assert not bad, f"unknown mechanism for kernel module: {bad}"
+
+
+def test_real_differences_exist_are_not_duplicates_and_have_a_pin() -> None:
+    for key, (mech, reason, pin) in REAL_DIFFERENCES.items():
+        file_rel, qual = _split(key)
+        assert (PY / file_rel).exists() and qual in _qualnames(file_rel), f"{key} no longer exists: drop it from REAL_DIFFERENCES"
+        assert key not in DUPLICATES, f"{key} is both a duplicate and a real difference"
+        assert mech in MECHANISMS and reason.strip() and "\n" not in reason, key
+        assert (ROOT / pin).is_file(), f"{key}: pin test {pin} does not exist"
