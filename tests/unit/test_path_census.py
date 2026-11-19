@@ -60,114 +60,6 @@ PU_IDS = {
 # class "b" = duplicate of the same math or contract; "c" = legacy or dead (no runtime caller).
 DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     # 1 attention
-    "yunshu_engine/arch/qwen35/forward.py::_attention_mix": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "T==1 packed sdpa duplicates the block-grid causal path",
-    ),
-    "yunshu_engine/blocks/kv.py::slot_attention": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "slot attention: T>1 ragged kernel and T==1 per-row sdpa loop",
-    ),
-    "yunshu_engine/round_driver/batch.py::attend": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "DecodeBatch slot attention with its own int8 and bf16 branches",
-    ),
-    "yunshu_engine/blocks/kv.py::_attention": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "upstream attention patch dispatch (ragged / one-row / stock)",
-    ),
-    "yunshu_engine/blocks/kv.py::dense_lane_attention": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "one-row lane attention, separate tile/auto impl selection",
-    ),
-    "yunshu_engine/kernels/ragged_attention.py::ragged_decode_attention": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "ragged kernel impl selection (key_parallel / per_head / tile)",
-    ),
-    "yunshu_engine/arch/qwen35/tree_verify.py::tree_attention": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "unfused tree verify attention: live on every non-fast shape (MTP chains / trees) and past FUSED_ROWS; not dead, not an oracle (fused == unfused pinned by test_tree_attention_fused_parity.py)",
-    ),
-    "yunshu_engine/arch/qwen35/tree_verify.py::_tree_attention_fused": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "fused tree verify attention on a shared plan: the DFlash fast-tree path; bit-equal to the unfused one on the shape grid (test_tree_attention_fused_parity.py)",
-    ),
-    "yunshu_engine/kernels/int8_tile.py::_kernel": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "int8 verify kernel source, second copy of tree_verify q8 path",
-    ),
-    "yunshu_engine/kernels/int8_tile.py::tile_partials_q8": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "int8 tile partials, the int8 tile kernel behind tree_verify.TILE_PARTIALS_Q8",
-    ),
-    "yunshu_engine/kernels/int8_tile.py::tree_attention_fused_q8": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "int8 fused tree attention, same math as tree_verify",
-    ),
-    "yunshu_engine/kernels/sdpa_chunk.py::install": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "chunked prefill SDPA wrapper for pre-NAX GPUs, wraps stock sdpa",
-    ),
-    "yunshu_engine/blocks/attn_chain.py::qk_norm_rope": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "fused QK-norm + RoPE prologue (Qwen3.5)",
-    ),
-    "yunshu_engine/blocks/attn_chain.py::prepare_qkv": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "QKV prologue (Qwen3.5): in-kernel RMS reduction; a different arithmetic plan from Flash-Next, not mergeable (tests/unit/test_prologue_kernels_differ.py)",
-    ),
-    "yunshu_engine/blocks/attn_chain.py::_prologue_kernel": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "Metal prologue kernel (Qwen3.5 plan); shares only the rope tail with qwen4_attn_prologue, which a test pins",
-    ),
-    "yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py::qk_norm_rope": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "fused QK-norm + RoPE prologue (Flash-Next), same math as blocks/attn_chain",
-    ),
-    "yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py::prepare_projected_qkv": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "QKV prologue (Flash-Next): MLX mean-of-squares + 1+w, a different arithmetic plan from Qwen3.5, not mergeable (tests/unit/test_prologue_kernels_differ.py)",
-    ),
-    "yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py::_kernel": (
-        "1 attention",
-        "b",
-        "PU-4",
-        "Metal prologue kernel (Flash-Next plan); shares only the rope tail with blocks/attn_chain, which a test pins",
-    ),
     # 2 gdn
     "yunshu_engine/kernels/gdn_prefill.py::fused_conv_silu": (
         "2 gdn",
@@ -362,6 +254,96 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
 # Class (a) of PATHS.md: entries that were counted as duplicates and are real, reasoned differences. They leave DUPLICATES (and the budget)
 # when a pin test proves the stated difference and fails if the code converges or the difference disappears. key -> (mechanism, reason, pin test file).
 REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
+    "yunshu_engine/blocks/attn_chain.py::qk_norm_rope": (
+        "1 attention",
+        "the Qwen3.5 fused QK-norm + RoPE prologue: RMS reduced inside the kernel (simd_sum, threadgroup reduce, precise::rsqrt(acc / D + eps)); a different arithmetic plan from Flash-Next's, sharing only the rope tail (test_prologue_kernels_differ)",
+        "tests/unit/test_prologue_kernels_differ.py",
+    ),
+    "yunshu_engine/blocks/attn_chain.py::prepare_qkv": (
+        "1 attention",
+        "the Qwen3.5 QKV prologue: in-kernel RMS reduction; a different arithmetic plan from Flash-Next, not mergeable (test_prologue_kernels_differ)",
+        "tests/unit/test_prologue_kernels_differ.py",
+    ),
+    "yunshu_engine/blocks/attn_chain.py::_prologue_kernel": (
+        "1 attention",
+        "the Metal prologue kernel of the Qwen3.5 plan; shares only the rope tail with qwen4_attn_prologue, which the test pins (test_prologue_kernels_differ)",
+        "tests/unit/test_prologue_kernels_differ.py",
+    ),
+    "yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py::qk_norm_rope": (
+        "1 attention",
+        "the Flash-Next fused QK-norm + RoPE prologue: the mean of squares comes from MLX (qm / km), the norm weight is 1 + w, the rsqrt variant matches upstream bit for bit; a different arithmetic plan from the Qwen3.5 prologue (test_prologue_kernels_differ)",
+        "tests/unit/test_prologue_kernels_differ.py",
+    ),
+    "yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py::prepare_projected_qkv": (
+        "1 attention",
+        "the Flash-Next QKV prologue: MLX mean-of-squares + 1+w, a different arithmetic plan from Qwen3.5, not mergeable (test_prologue_kernels_differ)",
+        "tests/unit/test_prologue_kernels_differ.py",
+    ),
+    "yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py::_kernel": (
+        "1 attention",
+        "the Metal prologue kernel of the Flash-Next plan; shares only the rope tail with blocks/attn_chain, which the test pins (test_prologue_kernels_differ)",
+        "tests/unit/test_prologue_kernels_differ.py",
+    ),
+    "yunshu_engine/kernels/sdpa_chunk.py::install": (
+        "1 attention",
+        "a platform plan: chunked prefill SDPA for pre-NAX GPUs (M1-M4) that keeps the unfused fallback's arithmetic on bounded row chunks (oMLX's force_fused would change every M1-M4 prefill); not installed on M5; wraps stock sdpa (test_sdpa_chunk)",
+        "tests/unit/test_sdpa_chunk.py",
+    ),
+    "yunshu_engine/kernels/int8_tile.py::_kernel": (
+        "1 attention",
+        "the int8 tile kernel's source is DERIVED from the bf16 tile source by four text substitutions (_source), not a second copy; the test fails when the bf16 source moves under the patterns (test_int8_tile_kernel::test_the_tile_rewrite_still_matches_the_bf16_kernel_source)",
+        "tests/unit/test_int8_tile_kernel.py",
+    ),
+    "yunshu_engine/kernels/int8_tile.py::tile_partials_q8": (
+        "1 attention",
+        "the int8 tile kernel behind tree_verify.TILE_PARTIALS_Q8 (after PU-4 I-2 the only int8 implementation; the dequantizing oracle lives in tests/unit/int8_oracles.py); bit-equal to the oracle (test_int8_tile_kernel)",
+        "tests/unit/test_int8_tile_kernel.py",
+    ),
+    "yunshu_engine/kernels/int8_tile.py::tree_attention_fused_q8": (
+        "1 attention",
+        "the int8 fused tree attention behind tree_verify.TREE_ATTENTION_FUSED_Q8, bit-equal to its dequantize-then-bf16-fused oracle (test_int8_tile_kernel)",
+        "tests/unit/test_int8_tile_kernel.py",
+    ),
+    "yunshu_engine/arch/qwen35/tree_verify.py::tree_attention": (
+        "1 attention",
+        "unfused tree verify attention: live on every non-fast shape (MTP chains and trees) and past FUSED_ROWS; not dead and not an oracle; the fused one is bit-equal to it on the shape grid (test_tree_attention_fused_parity)",
+        "tests/unit/test_tree_attention_fused_parity.py",
+    ),
+    "yunshu_engine/arch/qwen35/tree_verify.py::_tree_attention_fused": (
+        "1 attention",
+        "the fused tree verify attention on a shared plan, the DFlash fast-tree path (fast_glue shapes up to FUSED_ROWS); bit-equal to the unfused attention on the shape grid (test_tree_attention_fused_parity)",
+        "tests/unit/test_tree_attention_fused_parity.py",
+    ),
+    "yunshu_engine/arch/qwen35/forward.py::_attention_mix": (
+        "1 attention",
+        "prefill / single-row attention on a KVCache: T==1 is stock sdpa and T>1 runs stock sdpa per block on the absolute block grid; SDPA's bits follow its query count, so the T==1 branch cannot fold into the block path (test_slot_attention_routes)",
+        "tests/unit/test_slot_attention_routes.py",
+    ),
+    "yunshu_engine/blocks/kv.py::slot_attention": (
+        "1 attention",
+        "dense-layer rows on Slots: bf16 is stock sdpa per window position (a position's bits equal a lone decode), int8 is the ragged per_head kernel; two bit contracts selected by KV format (test_slot_attention_routes)",
+        "tests/unit/test_slot_attention_routes.py",
+    ),
+    "yunshu_engine/round_driver/batch.py::attend": (
+        "1 attention",
+        "packed Qwen3.5 rows on Slots: the ragged tile family (G<=8, tile_ready) for bf16 and int8, a masked stock sdpa only for fp16/fp32 heads; a different contract from slot_attention's per-position sdpa (test_slot_attention_routes)",
+        "tests/unit/test_slot_attention_routes.py",
+    ),
+    "yunshu_engine/blocks/kv.py::_attention": (
+        "1 attention",
+        "the patch of upstream's attention for a one-row dense-lane KVCache (B==1, L <= window): hands off to dense_lane_attention or the stock path; a dispatch on cache type, not a kernel (test_slot_attention_routes)",
+        "tests/unit/test_slot_attention_routes.py",
+    ),
+    "yunshu_engine/blocks/kv.py::dense_lane_attention": (
+        "1 attention",
+        "the ragged kernel over a one-row KVCache: tile when D==256, G<=8 and tile_ready, else the key-parallel / auto implementation; its selection rule is the one-row KVCache's, distinct from the slot pools' (test_slot_attention_routes)",
+        "tests/unit/test_slot_attention_routes.py",
+    ),
+    "yunshu_engine/kernels/ragged_attention.py::ragged_decode_attention": (
+        "1 attention",
+        "the ragged kernel family entry: T<=8 direct, wider windows in groups of 8 with impl='tile'; the implementation selection (key_parallel / per_head / tile) is the one place the callers' rules land (test_slot_attention_routes)",
+        "tests/unit/test_slot_attention_routes.py",
+    ),
     "yunshu_engine/round_driver/mtp_head.py::MtpHead": (
         "7 speculative",
         "the generic layer's head: one row's HeadSession fed through the family's declared upstream drafter module (feed), no packed slots; the packed Qwen3.5 head runs several rows' caches in one _forward (test_mtp_head_classes)",
@@ -469,9 +451,8 @@ REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
     ),
 }
 
-BUDGET = 48
+BUDGET = 30
 BUDGET_BY_MECHANISM: dict[str, int] = {
-    "1 attention": 18,
     "2 gdn": 11,
     "3 moe": 4,
     "4 linear": 8,
