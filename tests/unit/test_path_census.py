@@ -328,24 +328,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-9",
         "Flash-Next window contract parallel to DecodeBatch",
     ),
-    "yunshu_engine/kernels/int8_kv.py::Int8KVCache": (
-        "5 kv",
-        "b",
-        "PU-4",
-        "int8 row-cache container over the one codec (ragged_attention.quantize_kv_pair), not a second codec; tests/unit/test_int8_one_codec.py + test_int8_codec_edges.py",
-    ),
-    "yunshu_engine/kernels/int8_kv.py::to_bf16_cache": (
-        "5 kv",
-        "b",
-        "PU-4",
-        "8-line adapter over Int8KVCache.dequantized (the one dequantize_kv); round trip pinned by test_int8_codec_edges.py",
-    ),
-    "yunshu_engine/arch/qwen35/dflash.py::DFlashBatch._quantize_cache": (
-        "5 kv",
-        "b",
-        "PU-4",
-        "a loop calling Int8KVCache.from_kv (the one codec); Slots.write_codes stores codes as they are (test_int8_one_codec.py)",
-    ),
     # 6 prefill
     "yunshu_engine/arch/qwen35/forward.py::lane_forward": (
         "6 prefill",
@@ -487,15 +469,31 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
 
 # Class (a) of PATHS.md: entries that were counted as duplicates and are real, reasoned differences. They leave DUPLICATES (and the budget)
 # when a pin test proves the stated difference and fails if the code converges or the difference disappears. key -> (mechanism, reason, pin test file).
-REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {}
+REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
+    "yunshu_engine/kernels/int8_kv.py::Int8KVCache": (
+        "5 kv",
+        "a row-cache container (codes + scales per row) over the one codec ragged_attention.quantize_kv_pair, not a second codec: every int8 store, the slot pool included, calls that quantizer (test_int8_one_codec); the container differs from Slots because a row cache is a KVCache subclass with its own growth and extract/state contract",
+        "tests/unit/test_int8_codec_edges.py",
+    ),
+    "yunshu_engine/kernels/int8_kv.py::to_bf16_cache": (
+        "5 kv",
+        "an adapter over Int8KVCache.dequantized (the one dequantize_kv): the standing-cache follow-up needs a bf16 KVCache for the suffix prefill; the round trip to_bf16_cache -> from_kv returns the same codes and scales (test_int8_codec_edges)",
+        "tests/unit/test_int8_codec_edges.py",
+    ),
+    "yunshu_engine/arch/qwen35/dflash.py::DFlashBatch._quantize_cache": (
+        "5 kv",
+        "a loop that calls Int8KVCache.from_kv (the one codec) for each bf16 attention cache of a joining row; Slots.write_codes stores existing codes as they are and never quantizes (test_int8_one_codec)",
+        "tests/unit/test_int8_codec_edges.py",
+    ),
+}
 
-BUDGET = 69
+BUDGET = 66
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 18,
     "2 gdn": 11,
     "3 moe": 4,
     "4 linear": 8,
-    "5 kv": 6,
+    "5 kv": 3,
     "6 prefill": 7,
     "7 speculative": 11,
     "9 hooks": 2,
