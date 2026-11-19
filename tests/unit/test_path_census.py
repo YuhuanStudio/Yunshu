@@ -392,24 +392,22 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
     # 8 sampling
     # 9 hooks
-    "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": (
-        "9 hooks",
-        "b",
-        "PU-2",
-        "GDN prework patch on upstream classes, oMLX copy",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": (
-        "9 hooks",
-        "b",
-        "PU-2",
-        "GDN prework patch on upstream classes, omlx_q4 copy",
-    ),
     # 10 thresholds
 }
 
 # Class (a) of PATHS.md: entries that were counted as duplicates and are real, reasoned differences. They leave DUPLICATES (and the budget)
 # when a pin test proves the stated difference and fails if the code converges or the difference disappears. key -> (mechanism, reason, pin test file).
 REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
+    "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": (
+        "9 hooks",
+        "patch of the Qwen3.5 oMLX snapshot: feature toggles from OMLX_* environment variables, the project's gdn_qk_eps; one of two vendored trees about 470 lines apart, both registered in vendor.json (test_gdn_prework_trees)",
+        "tests/unit/test_gdn_prework_trees.py",
+    ),
+    "yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": (
+        "9 hooks",
+        "patch of the snapshot the Flash-Next GDN layer runs on: fixed constants, mlx-lm's normalize_qk eps, Qwen4 prefill / decode / verify plans, 16-row verify windows; not a copy of the Qwen3.5 patch (test_gdn_prework_trees)",
+        "tests/unit/test_gdn_prework_trees.py",
+    ),
     "yunshu_engine/arch/qwen35/forward.py::_gdn_mix": (
         "10 thresholds",
         "the guards pick between two arithmetic plans only where the fused kernel is certified bit-equal: fused conv + SiLU for S >= 3 with kernel size 4 (it rewrites the 3-row conv window), fused q/k RMS scale for head dim 128; both certified over their listed row counts (test_gdn_conv_fused, test_coldfuse_norm_scale) and the thresholds are pinned to those lists (test_gdn_mix_guards); everything else runs MLX's own chain",
@@ -477,7 +475,7 @@ REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
     ),
 }
 
-BUDGET = 56
+BUDGET = 54
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 18,
     "2 gdn": 11,
@@ -485,7 +483,6 @@ BUDGET_BY_MECHANISM: dict[str, int] = {
     "4 linear": 8,
     "6 prefill": 7,
     "7 speculative": 6,
-    "9 hooks": 2,
 }
 
 # Every kernel module under yunshu_engine/kernels/, yunshu_engine/blocks/ and yunshu_engine/arch/*/kernels/,
