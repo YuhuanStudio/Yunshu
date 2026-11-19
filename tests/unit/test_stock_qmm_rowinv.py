@@ -64,8 +64,8 @@ STOCK_CALLSITES: dict[str, tuple[int, str]] = {
         "self-check reference: one-row stock call",
     ),
     "kernels/tensorfold/lane_qmm.py": (
-        2,
-        "self-check reference and rows > MAX_ROWS (128) fallback",
+        1,
+        "self-check reference (the class-wide lane patch's rows > MAX_ROWS fallback was removed, N-7 A16)",
     ),
 }
 

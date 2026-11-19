@@ -142,22 +142,28 @@ def run(a) -> int:
         if server is not None:
             server.kill()
     alone: dict[str, list[dict]] = {}
+    alone2: dict[str, list[dict]] = {}
     for f in families:
-        s = None
-        try:
-            s = _server([f], Path(str(base) + f".{f}.log"))
-            alone[f] = _rows(s, f)
-        finally:
-            if s is not None:
-                s.kill()
+        for store, tag in ((alone, "a"), (alone2, "b")):  # a second alone run: the determinism control
+            s = None
+            try:
+                s = _server([f], Path(str(base) + f".{f}.{tag}.log"))
+                store[f] = _rows(s, f)
+            finally:
+                if s is not None:
+                    s.kill()
     result = {
         "interleaved": judge(multi, alone),
         "concurrent_burst": judge(burst, alone),
+        "alone_repeat": judge(alone2, alone),
+        "raw": {"multi": multi, "burst": burst, "alone": alone, "alone2": alone2},
         "complete": True,
     }
-    result["ok"] = result["interleaved"]["ok"] and result["concurrent_burst"]["ok"]
+    result["ok"] = (
+        result["interleaved"]["ok"] and result["concurrent_burst"]["ok"] and result["alone_repeat"]["ok"]
+    )
     a.out.write_text(json.dumps(result, indent=1))
-    print(json.dumps({k: result[k]["ok"] if isinstance(result[k], dict) else result[k] for k in result}))
+    print(json.dumps({k: result[k]["ok"] if isinstance(result[k], dict) and "ok" in result[k] else result[k] for k in result if k != "raw"}))
     return 0 if result["ok"] else 1
 
 

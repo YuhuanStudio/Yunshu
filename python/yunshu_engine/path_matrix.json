@@ -1562,6 +1562,7 @@
     "python/yunshu_engine/kernels/lane_virtual.py": "virtual-GPU lane variants",
     "python/yunshu_engine/kernels/int_code_linear.py": "packed integer-code linear",
     "python/yunshu_engine/kernels/qmv_compat.py": "qmv compatibility shim",
+    "python/yunshu_engine/kernels/scope.py": "family scope: per-family kernel switches (split, apc_aligned, chunked, row_exact, dense_lane, batch-invariant active) read through one ContextVar; infrastructure, no arithmetic of its own",
     "python/yunshu_engine/kernels/arming.py": "armed lane state (stock rows, group-sum policy and reuse) read through one scoped accessor (route table R4)",
     "python/yunshu_engine/kernels/buffer_cache.py": "prefill buffer cache (VLM runner)",
     "python/yunshu_engine/kernels/cache_restore.py": "APC restore kernels",

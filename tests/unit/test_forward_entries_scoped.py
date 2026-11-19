@@ -13,7 +13,11 @@ import pytest
 from yunshu_engine.kernels import scope
 
 ENGINE = pathlib.Path(__file__).resolve().parents[2] / "python" / "yunshu_engine"
-FORWARD_FILES = ["vlm_engine.py", "vlm_batch_runner.py", *sorted(p.name for p in (ENGINE / "round_driver").glob("*.py"))]
+FORWARD_FILES = [
+    "vlm_engine.py",
+    "vlm_batch_runner.py",
+    *sorted(p.name for p in (ENGINE / "round_driver").glob("*.py")),
+]
 # run_in_executor first arguments that never touch the model: None = default pool (file IO, ffmpeg, SSD writes),
 # runner consumers only wait for tokens (the batch runner's own MLX work is submitted on the scoped executor)
 SAFE_FIRST_ARGS = {"None", "self._executor", "self._runner_consumers()"}
@@ -28,7 +32,11 @@ def _src(name):
 
 def _calls(tree, attr):
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == attr:
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == attr
+        ):
             yield node
 
 
@@ -37,7 +45,9 @@ def test_run_in_executor_targets_are_scoped_or_model_free(name):
     tree = ast.parse(_src(name))
     for call in _calls(tree, "run_in_executor"):
         first = ast.unparse(call.args[0])
-        assert first in SAFE_FIRST_ARGS, f"{name}:{call.lineno} run_in_executor({first}) may run a forward unscoped"
+        assert first in SAFE_FIRST_ARGS, (
+            f"{name}:{call.lineno} run_in_executor({first}) may run a forward unscoped"
+        )
 
 
 def test_no_forward_file_takes_the_raw_mlx_executor_or_starts_threads():
@@ -47,11 +57,20 @@ def test_no_forward_file_takes_the_raw_mlx_executor_or_starts_threads():
             if isinstance(node, ast.Call):
                 fn = ast.unparse(node.func)
                 if fn.endswith("get_mlx_executor"):
-                    assert name == "vlm_engine.py", f"{name}:{node.lineno} raw MLX executor"
-                if fn.endswith(("threading.Thread", "Thread")) and name != "vlm_batch_runner.py":
-                    raise AssertionError(f"{name}:{node.lineno} starts a thread outside the scope")
+                    assert name == "vlm_engine.py", (
+                        f"{name}:{node.lineno} raw MLX executor"
+                    )
+                if (
+                    fn.endswith(("threading.Thread", "Thread"))
+                    and name != "vlm_batch_runner.py"
+                ):
+                    raise AssertionError(
+                        f"{name}:{node.lineno} starts a thread outside the scope"
+                    )
                 if fn.endswith("ThreadPoolExecutor"):
-                    assert name in ("vlm_engine.py", "vlm_batch_runner.py"), f"{name}:{node.lineno} pool"
+                    assert name in ("vlm_engine.py", "vlm_batch_runner.py"), (
+                        f"{name}:{node.lineno} pool"
+                    )
 
 
 def test_the_batch_runner_is_built_with_the_scoped_executor():
@@ -61,7 +80,9 @@ def test_the_batch_runner_is_built_with_the_scoped_executor():
         if isinstance(call, ast.Call):
             for kw in call.keywords:
                 if kw.arg == "executor":
-                    assert ast.unparse(kw.value) == "self._executor", f"vlm_engine.py:{call.lineno}"
+                    assert ast.unparse(kw.value) == "self._executor", (
+                        f"vlm_engine.py:{call.lineno}"
+                    )
                     seen += 1
     assert seen >= 2
 
