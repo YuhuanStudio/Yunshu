@@ -372,24 +372,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-5",
         "MTP loader for the mlx-vlm drafter, third MTP loader",
     ),
-    "yunshu_engine/round_driver/dflash_row.py::DFlashDrafter": (
-        "7 speculative",
-        "b",
-        "PU-5",
-        "DFlash row drafter of the generic layer, parallel to the Qwen3.5 DFlash rows",
-    ),
-    "yunshu_engine/arch/qwen35/dflash.py::DFlashBatch": (
-        "7 speculative",
-        "b",
-        "PU-5",
-        "DFlash rows for Qwen3.5, parallel window contract and step loop",
-    ),
-    "yunshu_engine/arch/qwen4/flashnext_dflash.py::FlashNextDFlash": (
-        "7 speculative",
-        "b",
-        "PU-5",
-        "DFlash rows for Flash-Next, parallel window contract and step loop",
-    ),
     # 8 sampling
     # 9 hooks
     # 10 thresholds
@@ -398,6 +380,21 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
 # Class (a) of PATHS.md: entries that were counted as duplicates and are real, reasoned differences. They leave DUPLICATES (and the budget)
 # when a pin test proves the stated difference and fails if the code converges or the difference disappears. key -> (mechanism, reason, pin test file).
 REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
+    "yunshu_engine/round_driver/dflash_row.py::DFlashDrafter": (
+        "7 speculative",
+        "a block drafter of the generic layer (an NgramDrafter proposing into the layer's own window loop): no verify, no step, no window contract; the Qwen3.5 DFlash rows are a decode set that owns all three (test_dflash_row_classes)",
+        "tests/unit/test_dflash_row_classes.py",
+    ),
+    "yunshu_engine/arch/qwen35/dflash.py::DFlashBatch": (
+        "7 speculative",
+        "the Qwen3.5 decode set for DFlash rows: window contract, lane tree verify (tree_forward), fair node budget, copy rounds; the base of the Flash-Next class, not a parallel one (test_dflash_row_classes)",
+        "tests/unit/test_dflash_row_classes.py",
+    ),
+    "yunshu_engine/arch/qwen4/flashnext_dflash.py::FlashNextDFlash": (
+        "7 speculative",
+        "a subclass of DFlashBatch that overrides only what Flash-Next changes (chain windows through chain_forward, its commit / abort, join, step, chain construction, copy eligibility); the shared ring, budgets and stats are inherited (test_dflash_row_classes)",
+        "tests/unit/test_dflash_row_classes.py",
+    ),
     "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": (
         "9 hooks",
         "patch of the Qwen3.5 oMLX snapshot: feature toggles from OMLX_* environment variables, the project's gdn_qk_eps; one of two vendored trees about 470 lines apart, both registered in vendor.json (test_gdn_prework_trees)",
@@ -475,14 +472,14 @@ REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
     ),
 }
 
-BUDGET = 54
+BUDGET = 51
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 18,
     "2 gdn": 11,
     "3 moe": 4,
     "4 linear": 8,
     "6 prefill": 7,
-    "7 speculative": 6,
+    "7 speculative": 3,
 }
 
 # Every kernel module under yunshu_engine/kernels/, yunshu_engine/blocks/ and yunshu_engine/arch/*/kernels/,
