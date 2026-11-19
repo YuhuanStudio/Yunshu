@@ -38,7 +38,9 @@ def parser() -> argparse.ArgumentParser:
 
 def call(url: str, body: dict | None = None, timeout: float = 600) -> dict:
     data = None if body is None else json.dumps(body).encode()
-    req = urllib.request.Request(url, data=data, headers={"content-type": "application/json"})
+    req = urllib.request.Request(
+        url, data=data, headers={"content-type": "application/json"}
+    )
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read())
 
@@ -50,11 +52,30 @@ def main(argv: list[str] | None = None) -> int:
     if a.dry_run:
         print(json.dumps({k: str(v) for k, v in vars(a).items()}))
         return 0
-    env = dict(os.environ, PYTHONPATH=f"{a.tree / 'python'}:{a.tree}", PYTHONDONTWRITEBYTECODE="1")
-    cmd = [a.python, "-m", "yunshu_cli", "serve", "-m", str(a.model), "--host", "127.0.0.1", "--port", str(a.port), "--set", f"YUNSHU_VLM_DRAFT={a.draft}"]
+    env = dict(
+        os.environ,
+        PYTHONPATH=f"{a.tree / 'python'}:{a.tree}",
+        PYTHONDONTWRITEBYTECODE="1",
+    )
+    cmd = [
+        a.python,
+        "-m",
+        "yunshu_cli",
+        "serve",
+        "-m",
+        str(a.model),
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(a.port),
+        "--set",
+        f"YUNSHU_VLM_DRAFT={a.draft}",
+    ]
     a.log.parent.mkdir(parents=True, exist_ok=True)
     with a.log.open("wb") as lf:
-        proc = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+        proc = subprocess.Popen(
+            cmd, stdout=lf, stderr=subprocess.STDOUT, env=env, start_new_session=True
+        )
     base = f"http://127.0.0.1:{a.port}"
     drafted = 0
     try:
@@ -71,18 +92,41 @@ def main(argv: list[str] | None = None) -> int:
                     print("server not ready in 600 s", flush=True)
                     return 1
                 time.sleep(3)
+        model = call(base + "/v1/models")["data"][0]["id"]
         for prompt in PROMPTS:
-            r = call(base + "/v1/chat/completions", {"messages": [{"role": "user", "content": prompt}], "max_tokens": 96, "temperature": 0})
-            spec = (r.get("yunshu") or r.get("metadata") or {}).get("spec") if isinstance(r, dict) else None
-            print(json.dumps({"usage": r.get("usage"), "spec": spec, "keys": sorted(r)}), flush=True)
+            r = call(
+                base + "/v1/chat/completions",
+                {
+                    "model": model,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "max_tokens": 96,
+                    "temperature": 0,
+                },
+            )
+            spec = (
+                (r.get("yunshu") or r.get("metadata") or {}).get("spec")
+                if isinstance(r, dict)
+                else None
+            )
+            print(
+                json.dumps({"usage": r.get("usage"), "spec": spec, "keys": sorted(r)}),
+                flush=True,
+            )
         recent = call(base + "/v1/yunshu/requests/recent?limit=8")
         text = json.dumps(recent)
         print(text[:1500], flush=True)
         status = call(base + "/v1/yunshu/status")
-        print(json.dumps({k: status[k] for k in status if "spec" in k or k == "optimizations"})[:1500], flush=True)
+        print(
+            json.dumps(
+                {k: status[k] for k in status if "spec" in k or k == "optimizations"}
+            )[:1500],
+            flush=True,
+        )
         import re
 
-        drafted = sum(int(x) for x in re.findall(r'"spec_drafted": (\d+)', text)) + sum(int(x) for x in re.findall(r'"drafted": (\d+)', text))
+        drafted = sum(int(x) for x in re.findall(r'"spec_drafted": (\d+)', text)) + sum(
+            int(x) for x in re.findall(r'"drafted": (\d+)', text)
+        )
         print("drafted_total", drafted, flush=True)
     finally:
         try:
