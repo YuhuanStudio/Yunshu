@@ -168,21 +168,6 @@ def _moe_plan(mlp: Any) -> Any:
     return plan
 
 
-def fused_prefill_ready(lm: Any) -> bool:
-    """Whether a prompt span can run the fused-HC layer loop: the pack's HC weights take the fused kernels and
-    the embeddings are bf16 (else the span prefills on the model's own layers, counted)."""
-    model = lm.model
-    ready = bool(_STATE["installed"] and eligible(model))
-    if not ready:
-        from yunshu_engine import fallbacks
-
-        fallbacks.record(
-            "tf_hc_forward_model",
-            lambda: f"layers={len(model.layers)}: prompt span on the upstream layers",
-        )
-    return ready
-
-
 def _moe(mlp: Any, x2d: Any) -> Any:
     """Fused router + experts for any row count: ("grouped", (Y, weights, logits)) for the next hc_norm."""
     from yunshu_engine.arch.qwen4.kernels.tf_flash_next import experts
@@ -284,10 +269,6 @@ def eligible(model: Any) -> bool:
     return bool(found)
 
 
-# rows from which a prompt span takes the layer's own chunked GDN (64-row chunks counted from the span start)
-GDN_CHUNK = 64
-
-
 def _tf_model(
     self,
     model,
@@ -298,13 +279,7 @@ def _tf_model(
     *,
     capture_layer_ids=(),
     hidden_sink=None,
-    prefill=False,
 ):
-    """The fused-HC layer loop. ``prefill``: a prompt span. Hyper-connections and the MoE are the fused kernels
-    (row independent, so a row's bits do not depend on the span it sits in); attention and, from ``GDN_CHUNK``
-    rows, the recurrence, conv and PLE are the layer's own modules (the chunked GDN kernel, counted from the span
-    start, and the sparse QSA prefill kernels). A shorter span (the prompt tail) takes the decode / verify
-    mixers, the per-token step recurrence."""
     from yunshu_engine.arch.qwen4.family import qwen4_first_module
 
     engagement.count("qwen4_fused_hc")  # once per forward step
@@ -346,14 +321,10 @@ def _tf_model(
     hidden = mx.tile(hidden, (1, 1, model.args.hc_count))
     if cache is None:
         cache = [None] * len(model.layers)
-    if prefill:
-        fa_mask = ql._create_qwen4_exp_attention_mask(hidden, cache[model.fa_idx])
-    else:
-        fa_mask = ql._create_qwen3_5_attention_mask(hidden, cache[model.fa_idx])
+    fa_mask = ql._create_qwen3_5_attention_mask(hidden, cache[model.fa_idx])
     ssm_mask = ql._create_qwen3_5_ssm_mask(hidden, cache[model.ssm_idx])
     batch, length, width = hidden.shape
     rows = batch * length
-    body = prefill and length >= GDN_CHUNK
     dims = width // model.args.hc_count
     streams = model.args.hc_count
 
@@ -387,26 +358,16 @@ def _tf_model(
         hn, ssp = norm(h, pending)
         if "ple" in layer:
             stream = hn.reshape(batch, length, width)
-            if body:
-                stream = stream + layer.ple(stream, inputs, layer_cache, layer_mask)
-            else:
-                stream = stream + self._ple(
-                    layer.ple, stream, inputs, layer_cache, layer_mask
-                )
+            stream = stream + self._ple(
+                layer.ple, stream, inputs, layer_cache, layer_mask
+            )
             hn = stream.reshape(rows, width)
             _, ssp = norm(hn)
         mixed, inject = project(hn, ssp, layer.attn_hyper_connection)
         mixed = mixed.reshape(batch, length, dims)
         if layer.is_linear:
-            if body:
-                branch = layer.linear_attn(mixed, mask=layer_mask, cache=layer_cache)
-            else:
-                branch = self._gated_delta(
-                    layer.linear_attn, mixed, layer_mask, layer_cache
-                )
-        elif prefill:
-            branch = layer.self_attn(
-                mixed, mask=layer_mask, cache=layer_cache, position_ids=position_ids
+            branch = self._gated_delta(
+                layer.linear_attn, mixed, layer_mask, layer_cache
             )
         else:
             branch = self._qsa_attention(

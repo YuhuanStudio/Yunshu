@@ -53,7 +53,7 @@ def main() -> None:
         for end in ends:
             inputs = mx.array(ids[start:end], dtype=mx.int32)[None]
             if path == "span_forward":
-                h = flashnext.span_forward(lm, inputs, cache)[0][0]
+                h = flashnext.span_forward(lm, inputs, cache)[0]
             else:
                 h = lm(
                     inputs, cache=cache, return_hidden=True, skip_logits=True
