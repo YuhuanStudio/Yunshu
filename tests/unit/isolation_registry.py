@@ -72,7 +72,6 @@ GATED: dict[str, str] = {
     "kernels/hc_rows.py::install": "DeepSeek-V4/GLM hyper-connection class only",
     "kernels/lane_virtual.py::install_qwen4": "Qwen4 subclass-owned attribute",
     "kernels/preempt.py::install": "scheduling wrapper, arithmetic untouched",
-    "kernels/tensorfold/lane_qmm.py::uninstall": "restores lane_qmm",
     "kernels/window_rows.py::install": "generic layer: per-instance mark plus window depth",
     "kernels/window_rows.py::uninstall": "restores window_rows",
     "kernels/window_ssm.py::_patch": "per-instance mark plus window depth",
