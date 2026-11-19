@@ -293,6 +293,7 @@ FEATURES_2026_10_24 = {
     "lora_adapters",
     "media_input",
     "next_turn_rehearsal",
+    "nax_linear",  # NAX coverage census (2026-11-19): a recorded-gaps feature, not a new optimization (docs/research/modv2/NAX_COVERAGE.md)
     "penalties_in_spec",
     "ple_ssd_rows",
     "prefill_kernels",
