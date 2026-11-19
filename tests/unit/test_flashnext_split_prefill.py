@@ -44,7 +44,7 @@ def _wire(monkeypatch, *, lane: bool, nax: bool):
         gdn_prefill, "install_split_hooks", lambda lm, cls: calls.append("hooks")
     )
     monkeypatch.setattr(
-        gdn_prefill, "configure_split", lambda on: calls.append(("split", on))
+        gdn_prefill, "configure_split", lambda on, **kw: calls.append(("split", on, kw))
     )
     monkeypatch.setattr(
         nax_raw, "install", lambda modules: calls.append("nax_raw") or {"nax_raw": 7}
@@ -58,7 +58,13 @@ def test_nax_engages_split_prefill_with_or_without_lane_projections(
 ) -> None:
     calls = _wire(monkeypatch, lane=lane, nax=True)
     kernels, block = q4hooks.Qwen4Hooks().configure_serving(_lm(), None, None)
-    assert calls == ["nax", "gdn_install", "hooks", ("split", True), "nax_raw"]
+    assert calls == [
+        "nax",
+        "gdn_install",
+        "hooks",
+        ("split", True, {"apc_aligned": False}),
+        "nax_raw",
+    ]
     assert kernels["split_prefill"] == "split64-fn-v1-partial" and block == 2
 
 
@@ -168,3 +174,13 @@ def test_the_partial_chain_is_not_the_manifest_split_install() -> None:
     assert arch.LOAD_HOOKS.install_split_prefill is LoadHooks.install_split_prefill
     support = arch.MANIFEST[Feature.SPLIT_INVARIANT_PREFILL]
     assert not support.supported and "not yet" in support.reason
+
+
+def test_split_state_keeps_apc_checkpoints_unaligned_for_flashnext(monkeypatch) -> None:
+    monkeypatch.setitem(gdn_prefill._STATE, "enabled", True)
+    gdn_prefill.configure_split(True, apc_aligned=False)
+    assert gdn_prefill.split_enabled() and not gdn_prefill.apc_aligned()
+    gdn_prefill.configure_split(True)
+    assert gdn_prefill.apc_aligned()
+    gdn_prefill.configure_split(False)
+    assert not gdn_prefill.apc_aligned()

@@ -76,9 +76,15 @@ def in_prefill_math() -> bool:
     return _PREFILL.get() or _TAIL.get()
 
 
-def configure_split(enabled: bool) -> None:
-    """Enable only after all three prefill families have qualified together."""
+def configure_split(enabled: bool, apc_aligned: bool = True) -> None:
+    """Enable only after all three prefill families have qualified together. ``apc_aligned``: the prefix cache places
+    64-aligned checkpoints; a family whose cut independence is not proven (p6) keeps its own checkpoint placement."""
     _STATE["split"] = bool(enabled)
+    _STATE["apc_aligned"] = bool(enabled and apc_aligned)
+
+
+def apc_aligned() -> bool:
+    return bool(_STATE.get("apc_aligned") and split_enabled())
 
 
 def split_enabled() -> bool:

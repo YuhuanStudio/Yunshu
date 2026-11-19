@@ -107,7 +107,9 @@ class Qwen4Hooks(LoadHooks):
             return None
         gdn_prefill.install()
         gdn_prefill.install_split_hooks(lm, Qwen3_5GatedDeltaNet)
-        gdn_prefill.configure_split(True)
+        gdn_prefill.configure_split(
+            True, apc_aligned=False
+        )  # checkpoints stay as on main until p6 passes
         from yunshu_engine.kernels import nax_raw
 
         swapped = nax_raw.install(
