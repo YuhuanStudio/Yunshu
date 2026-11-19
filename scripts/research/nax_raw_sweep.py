@@ -2,8 +2,8 @@
 
 The tile of a shape never depends on M (so a row's bits never depend on the call's row count), but it may depend on the
 shape. For each shape in --shapes (N,K,bits,group triples separated by ';') and each candidate tile, prints the median
-TFLOP/s per M next to MLX's stock quantized matmul, and whether a 64-row block inside the M-row call equals that block
-alone (the invariance of the tile).
+TFLOP/s per M next to MLX's stock quantized matmul, and the tile's flags: "!" a 64-row block inside the M-row call differs from the block
+alone (not invariant), "X" the output is wrong against stock (relative error above 2e-2).
 
 usage: nax_raw_sweep.py [--shapes '320,10240,8,64;640,2560,8,128'] [--rows 512,2048,8192] [--reps 5]
 """
@@ -15,7 +15,9 @@ import statistics
 import sys
 import time
 
-DEFAULT_SHAPES = "320,10240,8,64;640,2560,8,128;2560,6144,5,128;10240,2560,8,64"
+# a tile whose output differs from stock by more than this (relative to the largest value) is wrong, marked X
+CORRECT = 2e-2
+DEFAULT_SHAPES = "320,10240,8,64;640,2560,8,128;2560,6144,5,128;10240,2560,8,64;512,2560,8,64;48,2560,8,64"
 TILES = [
     (64, 64, 2, 2),
     (64, 128, 2, 2),
@@ -24,6 +26,8 @@ TILES = [
     (64, 32, 2, 2),
     (32, 64, 2, 2),
     (64, 64, 4, 1),
+    (128, 64, 4, 1),
+    (64, 64, 1, 4),
 ]
 
 
@@ -105,7 +109,14 @@ def main() -> None:
                         x[:64], w, s, b, bits=bits, group=group, config=tile
                     )
                     same = bool((y[:64] == alone).all().item())
-                    line.append(f"{tile}:{flops / ms / 1e9:6.1f}{'' if same else '!'}")
+                    ref = mx.quantized_matmul(
+                        x, w, s, b, transpose=True, group_size=group, bits=bits
+                    ).astype(mx.float32)
+                    err = float(mx.abs(y.astype(mx.float32) - ref).max().item()) / max(
+                        float(mx.abs(ref).max().item()), 1e-9
+                    )
+                    flag = ("" if same else "!") + ("" if err < CORRECT else "X")
+                    line.append(f"{tile}:{flops / ms / 1e9:6.1f}{flag}")
                 except Exception as exc:  # noqa: BLE001 - a tile the header cannot instantiate is skipped
                     line.append(f"{tile}:err({type(exc).__name__})")
             print("  ".join(line), flush=True)

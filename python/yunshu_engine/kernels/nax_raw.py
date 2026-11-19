@@ -28,11 +28,13 @@ BITS = (2, 3, 4, 5, 6, 8)
 GROUPS = (32, 64, 128)
 
 
-# Narrow outputs (below this many columns) take a 32-column tile: with the 64-column tile they launch too few
-# threadgroups to fill the GPU (measured, the Flash-Next HC down projection N=320 K=10240: 8 TFLOP/s at 2048 rows
-# against 33 for BN=32; stock quantized_matmul 8-15). The tile follows the SHAPE only, never M.
+# Narrow outputs (below this many columns) launch too few 64-column threadgroups to fill the GPU (the Flash-Next HC
+# down projection N=320 K=10240: 8 TFLOP/s at 2048 rows with 64x64 tiles). A narrow tile must be checked for
+# CORRECTNESS against the stock matmul, not only for speed: the 64x32 tile of the first sweep returned wrong values
+# (relative error ~1) while being bit-invariant. Until the corrected sweep names one, narrow shapes use the verified
+# tile. The tile follows the SHAPE only, never M.
 NARROW_N = 1024
-NARROW_TILE = (64, 32, 2, 2)
+NARROW_TILE = (BM, BN, WM, WN)
 
 
 def config_for(n: int, k: int, bits: int, group: int) -> tuple[int, int, int, int]:
