@@ -11,7 +11,7 @@
       "cells": {
         "batch": {
           "s": "engaged",
-          "why": "the reduced draft readout serves DFlash rows (any number of rows, dflash_tree / dflash.py) and a lone MTP row (MTPHead.readout single=True); several MTP rows read the full head by a measured decision: using the reduced vocabulary for them was identity-equal (spec on == off 10/10) and neutral on 27B MTP with 2 concurrent rows (per-stream -0.43%, throughput -0.09%, 3 rounds, modv2-gaps-o6b), so it was not adopted (exclusion draft-vocab-multi-row-mtp)",
+          "why": "the reduced draft readout serves DFlash rows (any number of rows, dflash_tree / dflash.py) and a lone MTP row (MTPHead.readout single=True); several MTP rows read the full head by a measured decision: using the reduced vocabulary for them was identity-equal (spec on == off 10/10) and neutral on 27B MTP with 2 concurrent rows (per-stream -0.43%, throughput -0.09%, 3 rounds, modv2-gaps-o6b), so it was not adopted. Measured 2026-11-19 (modv2-gaps-o6, o6b): the union-context readout for two MTP rows is bit-identical to spec off and moves 27B MTP concurrency by -0.43% per stream / -0.09% throughput (noise 2.5% / 0.7%): the head readout is one shared quantized matmul per draft step, so rows do not multiply its cost and the reduced set saves almost nothing. Single-row use stays.",
           "owner": "decode16",
           "impact": "low",
           "ev": [
@@ -47,7 +47,7 @@
       "cells": {
         "batch": {
           "s": "engaged",
-          "why": "DFlash driver rows verify copy chains from a per-row CopyDrafter: Qwen3.5 dense / MoE inside the fair 32-node budget (dflash.py join), Flash-Next DFlash rows as chains of at most CHAIN_DEPTH (7) positions, the width its chain verify is certified bit-equal to plain decode for (flashnext_dflash.py join + _step_rows; greedy, unguided rows; tests/unit/test_round_driver_flashnext_dflash.py::test_flash_dflash_rows_verify_copy_chains_and_keep_the_plain_stream, FN identity A/B spec on == off 10/10; a 15-wide copy chain differed by 1e-4 logprob at turn 2 and was cut). MTP head rows draft through the head only (exclusion copy-off-mtp-rows)",
+          "why": "DFlash driver rows verify copy chains from a per-row CopyDrafter: Qwen3.5 dense / MoE inside the fair 32-node budget (dflash.py join), Flash-Next DFlash rows as chains of at most CHAIN_DEPTH (7) positions, the width its chain verify is certified bit-equal to plain decode for (flashnext_dflash.py join + _step_rows; greedy, unguided rows; tests/unit/test_round_driver_flashnext_dflash.py::test_flash_dflash_rows_verify_copy_chains_and_keep_the_plain_stream, FN identity A/B spec on == off 10/10; a 15-wide copy chain differed by 1e-4 logprob at turn 2 and was cut). MTP head rows draft through the head only. MTP rows not wired: Copy rounds live in the DFlash batch (the default drafter whenever a DFlash2 checkpoint is on disk). An MTP row drafts a head chain whose cache absorbs each committed token; a copy chain would bypass the head and need its own bookkeeping. Low impact (the non-default path; copy only helps copy-heavy text) and unmeasured: not wired.",
           "ev": [
             [
               "python/yunshu_engine/arch/qwen35/dflash.py",
@@ -139,7 +139,7 @@
       "cells": {
         "batch": {
           "s": "engaged",
-          "why": "response-format guides (json_schema / regex / grammar: ConstraintGuide, masks every row) draft a masked chain or tree on the driver, verified against the serial masked tokens and logprobs (tests/unit/test_round_driver_mtp_mask_serial.py: drafted and accepted > 0; test_driver_json_guide.py::test_response_format_rows_draft_and_tool_rows_stay_plain); tool-call guides draft their free text and mask the call's rows (round_driver/driver.py req.guide.mask()). Inside a tool call the row decodes one masked token a round (_plain_guided): forced structure goes through jump-forward windows, argument values are masked one token at a time (exclusion tool-call-in-call-plain)",
+          "why": "response-format guides (json_schema / regex / grammar: ConstraintGuide, masks every row) draft a masked chain or tree on the driver, verified against the serial masked tokens and logprobs (tests/unit/test_round_driver_mtp_mask_serial.py: drafted and accepted > 0; test_driver_json_guide.py::test_response_format_rows_draft_and_tool_rows_stay_plain); tool-call guides draft their free text and mask the call's rows (round_driver/driver.py req.guide.mask()). Inside a tool call the row decodes one masked token a round (_plain_guided): forced structure goes through jump-forward windows, argument values are masked one token at a time. Not wired (needs a lead decision + a tokens-per-call measurement): ToolCallGuide has mask / feed / checkpoint / restore, so plan_tree could mask a drafted window; it is not wired because in-call tokens are mostly forced literals (emitted as one window by jump-forward, driver._forced_window) and the argument values are short, so the expected gain is small and unmeasured. Wiring it is a lead decision with a tokens-per-call measurement.",
           "ev": [
             [
               "python/yunshu_engine/round_driver/driver.py",
@@ -1354,45 +1354,6 @@
         ]
       ],
       "why": "A rotating cache cannot be restored at an arbitrary boundary; checkpoints at window-safe boundaries are possible (apcomni)."
-    },
-    {
-      "id": "tool-call-in-call-plain",
-      "a": "tool-call guide inside a call",
-      "b": "speculative draft window",
-      "kind": "unimplemented",
-      "ev": [
-        [
-          "python/yunshu_engine/arch/qwen35/dflash.py",
-          "def _plain_guided"
-        ]
-      ],
-      "why": "ToolCallGuide has mask / feed / checkpoint / restore, so plan_tree could mask a drafted window; it is not wired because in-call tokens are mostly forced literals (emitted as one window by jump-forward, driver._forced_window) and the argument values are short, so the expected gain is small and unmeasured. Wiring it is a lead decision with a tokens-per-call measurement."
-    },
-    {
-      "id": "copy-off-mtp-rows",
-      "a": "MTP head rows (the draft path when no DFlash2 drafter is present)",
-      "b": "copy chains",
-      "kind": "unimplemented",
-      "ev": [
-        [
-          "python/yunshu_engine/arch/qwen35/dflash.py",
-          "CopyDrafter("
-        ]
-      ],
-      "why": "Copy rounds live in the DFlash batch (the default drafter whenever a DFlash2 checkpoint is on disk). An MTP row drafts a head chain whose cache absorbs each committed token; a copy chain would bypass the head and need its own bookkeeping. Low impact (the non-default path; copy only helps copy-heavy text) and unmeasured: not wired."
-    },
-    {
-      "id": "draft-vocab-multi-row-mtp",
-      "a": "several MTP rows decoding together",
-      "b": "reduced draft vocabulary readout",
-      "kind": "fundamental",
-      "ev": [
-        [
-          "python/yunshu_engine/arch/qwen35/mtp.py",
-          "if self.vocab is not None and single"
-        ]
-      ],
-      "why": "Measured 2026-11-19 (modv2-gaps-o6, o6b): the union-context readout for two MTP rows is bit-identical to spec off and moves 27B MTP concurrency by -0.43% per stream / -0.09% throughput (noise 2.5% / 0.7%): the head readout is one shared quantized matmul per draft step, so rows do not multiply its cost and the reduced set saves almost nothing. Single-row use stays."
     },
     {
       "id": "guide-off-copy-tree",
