@@ -8,7 +8,6 @@ A new patch must be added here with a rule, or test_isolation_registry fails.
 OPEN: dict[str, str] = {
     "arch/qwen35/kernels/omlx/qwen35_verify_sdpa_split.py::apply_qwen35_verify_sdpa_split_patch": "A11",
     "kernels/gdn_prefill.py::install": "A4",
-    "arch/qwen35/kernels/omlx/qwen35_verify_qmm.py::apply_verify_qmm_patch": "A7",
     "blocks/kv.py::install": "A13",
     "kernels/batch_invariant.py::install": "A5/A6",
     "kernels/gdn_prefill.py::install_fused_conv": "A2",
@@ -17,6 +16,8 @@ OPEN: dict[str, str] = {
 }
 
 GATED: dict[str, str] = {
+    "arch/qwen35/kernels/omlx/qwen35_verify_qmm.py::apply_verify_qmm_patch": "A7: acts only inside the armed window (is_row_exact_armed / _is_armed) the qwen35 / qwen4 speculative verify wrappers open around their own "
+    "target forward; single MLX thread, so no other family forward runs inside it; outside the window orig_call (test_spec_verify_families)",
     "arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": "A18: decode acts only on exact Qwen3_5GatedDeltaNet (type is, _qwen35_decode_eligible) or a Qwen4 plan, every other module "
     "falls through to the original; verify runs from a speculative forward (test_spec_verify_families); matrix + test_round_driver_flashnext_then_qwen35 show no cross-family change",
     "arch/qwen35/kernels/omlx/__init__.py::apply": "A9; arms the mlx_vlm speculative verify functions; the row-exact request is process state written only by constrained_spec: reachable only from a speculative forward, and only qwen35 / qwen4 declare a drafter (test_spec_verify_families)",
@@ -87,4 +88,4 @@ GATED: dict[str, str] = {
     "vlm_engine.py::_quantize_shape_safety_patch": "scoped context manager",
 }
 
-OPEN_BUDGET = 8
+OPEN_BUDGET = 7
