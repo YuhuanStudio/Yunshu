@@ -264,6 +264,19 @@ def tile_weight(weight: mx.array, nt: int = NT, group: int = 64, *, bits: int) -
     return mx.contiguous(weight.reshape(n // nt, nt, kw // w, w).transpose(0, 2, 1, 3).reshape(n, kw))
 
 
+def lane_word_index(o: int, g32: int, kg64: int, bits: int, nt: int = NT) -> int:
+    """Flat index (in 32-bit words) into a tiled weight of the first word of input chunk ``g32`` (32 inputs) of
+    output row ``o``: [N/nt][K/64 groups][nt columns x a group's words], a 64-group being ``2 * bits`` words and a
+    chunk half of one. The Metal readers of the fused kernels use the same expression."""
+    return (((o // nt) * kg64 + g32 // 2) * nt + o % nt) * (2 * bits) + (g32 % 2) * bits
+
+
+def lane_scale_index(o: int, g32: int, n: int) -> int:
+    """Flat index of the (scale, bias) pair of output row ``o`` for input chunk ``g32`` in ``pack_scales`` output
+    ((K/64, N, 2) pairs, group-major): the pair's scale at the returned index, its bias right after."""
+    return ((g32 // 2) * n + o) * 2
+
+
 def untile_weight(weight: mx.array, nt: int = NT, group: int = 64, *, bits: int) -> mx.array:
     """``tile_weight`` undone: MLX's packed layout again."""
 
