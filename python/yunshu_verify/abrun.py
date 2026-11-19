@@ -375,7 +375,8 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=Server) -
             )
             text = srv.log.read_text(errors="replace")
             matches = {rx: bool(re.search(rx, text)) for rx in arm.get("engaged_logs") or []}
-            out({"t": "arm", "engaged_spec_mode": mode, "load_s": round(load_s, 2), "log_matches": matches})
+            fallbacks = sorted(set(re.findall(r"Kernel fallback \((\w+)\)", text)))  # yunshu_engine.fallbacks.record, logged once per kind
+            out({"t": "arm", "engaged_spec_mode": mode, "load_s": round(load_s, 2), "log_matches": matches, "kernel_fallbacks": fallbacks})
             out({**base, "status": "done", "load_s": round(load_s, 2)})
         except _OwnServerOnlyError:
             out({**base, "status": "done", "load_s": 0.0})

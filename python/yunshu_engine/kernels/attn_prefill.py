@@ -303,9 +303,10 @@ def enable() -> bool:
         header(True, True)
         header(False, False)
     except (OSError, ValueError, RuntimeError) as exc:
-        logger.warning(
-            "Prefill attention BQ32 not enabled, stock attention stays: %s", exc
-        )
+        from yunshu_engine import fallbacks
+
+        # counted and logged: the verify gates read fallbacks as an engagement failure
+        fallbacks.record("attn_prefill_header", f"installed MLX header refused: {exc}")
         return False
     _install()
     _STATE["enabled"] = True

@@ -18,6 +18,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
 from yunshu_verify import ab, abrun  # noqa: E402
+from yunshu_verify.abstages import ExtraStages  # noqa: E402
 
 MODEL = "qwen3.5-9b-mlx-4bit"
 
@@ -1549,3 +1550,31 @@ def test_a_job_the_operator_cancelled_is_never_resubmitted(tmp_path, repo, monke
     v = json.loads((rn.dir / "verdict.json").read_text())
     assert len(gq.submits) == 1, "no second attempt after a cancel"
     assert v["overall"] == "INFRA_ERROR" and code == 2 and "cancelled by the operator" in v["infra_error"]
+
+
+class _SmokeStub(ExtraStages):
+    """Just what stage_smoke touches: no server, the round-0 arm events given."""
+
+    def __init__(self, arm_events):
+        self.rounds_state = {0: {"capture": arm_events}}
+        self.a = SimpleNamespace(engaged=[])
+
+    def hard(self, cells, arms, timing=False):
+        return [], []
+
+    def arm_mode(self, arm):
+        return None, "mtp"
+
+    def stage_result(self, name, fail, infra, nums):
+        return {"fail": fail, "infra": infra, "nums": nums}
+
+
+def _arm_event(arm, kinds):
+    return {"t": "arm", "arm": arm, "kernel_fallbacks": kinds}
+
+
+def test_smoke_fails_when_only_the_candidate_fell_back_to_the_upstream_path():
+    bad = _SmokeStub([_arm_event("base", []), _arm_event("cand", ["attn_prefill_header"])]).stage_smoke()
+    assert "attn_prefill_header" in bad["fail"][0]
+    same = _SmokeStub([_arm_event("base", ["x"]), _arm_event("cand", ["x"])]).stage_smoke()
+    assert same["fail"] == []

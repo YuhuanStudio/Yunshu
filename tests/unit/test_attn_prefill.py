@@ -161,3 +161,20 @@ def test_a_new_unspecialized_function_constant_refuses_the_header():
     ap.check_constants_fixed("constant bool x = true;\nconstant int window_size = 0;")
     with pytest.raises(ValueError, match="window_size"):
         ap.check_constants_fixed("constant int window_size [[function_constant(304)]];")
+
+
+def test_a_refused_header_is_a_counted_fallback_not_silent(monkeypatch):
+    from yunshu_engine import fallbacks
+
+    def refused(*_a):
+        raise ValueError(
+            "unspecialized function constants in the installed MLX: ['window_size']"
+        )
+
+    fallbacks.reset()
+    monkeypatch.setattr(ap, "supported_device", lambda: True)
+    monkeypatch.setattr(ap, "header", refused)
+    assert ap.enable() is False
+    got = fallbacks.counts()["attn_prefill_header"]
+    assert got["count"] == 1 and "window_size" in got["first"]
+    fallbacks.reset()
