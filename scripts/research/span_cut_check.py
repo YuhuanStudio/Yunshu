@@ -36,15 +36,27 @@ def main() -> None:
     ap.add_argument("--n", type=int, default=96)
     ap.add_argument("--cuts", default="16,32,65")
     ap.add_argument("--chunk", type=int, default=8)
+    ap.add_argument(
+        "--serving",
+        action="store_true",
+        help="configure the model as serving does (needs YUNSHU_QWEN4_LANE=1 in the environment): lane projections, "
+        "NAX prefill, split-invariant prefill; the model_call path then runs each span in its prefill scope",
+    )
     a = ap.parse_args()
     import mlx.core as mx
 
     sys.path.insert(0, __file__.rsplit("/", 1)[0])
     from fn_split_bisect import load_served, state_arrays
 
+    from yunshu_engine.arch.qwen4 import flashnext
     from yunshu_engine.arch.qwen4.family import qwen4_first_module
 
     lm = load_served(a.model)
+    if a.serving:
+        from yunshu_engine.arch.qwen4.hooks import Qwen4Hooks
+
+        kernels, _ = Qwen4Hooks().configure_serving(lm, None, None)
+        print(f"serving kernels: {kernels}", flush=True)
     ql = qwen4_first_module("language")
 
     def span_forward(lm, inputs, cache):
@@ -67,9 +79,10 @@ def main() -> None:
             if path == "span_forward":
                 h = span_forward(lm, inputs, cache)
             else:
-                h = lm(
-                    inputs, cache=cache, return_hidden=True, skip_logits=True
-                ).hidden_states[0][0]
+                with flashnext._span_scope(end - start):
+                    h = lm(
+                        inputs, cache=cache, return_hidden=True, skip_logits=True
+                    ).hidden_states[0][0]
             mx.eval(h)
             outs.append(h.astype(mx.float32))
             start = end
