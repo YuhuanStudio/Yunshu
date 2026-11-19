@@ -31,7 +31,7 @@ def summarize(profile: dict) -> dict:
     return {"kernels": rows, "nax_dispatches": nax, "other_dispatches": sum(c for _, c in rows) - nax}
 
 
-def verdict(summary: dict, matmul_markers: tuple[str, ...] = ("qmm", "qmv", "gemm", "steel", "attention", "sdpa", "gather", "conv")) -> str:
+def verdict(summary: dict, matmul_markers: tuple[str, ...] = ("qmm", "qmv", "gemm", "steel", "attention", "sdpa", "gather", "conv", "gated_delta")) -> str:
     """'nax' when a matrix-class kernel of the op is a NAX one, 'non-nax' when matrix-class kernels ran and none was NAX, else 'unknown'."""
     matrix = [n for n, _ in summary["kernels"] if any(m in n.lower() for m in matmul_markers)]
     if not matrix:
@@ -152,6 +152,22 @@ def probes(mx, nn):
     out.append(("gemma-4 global attention D=512 H8/KV2 causal", 2048, sdpa(8, 2, 2048, 512, True)))
     out.append(("vision ViT attention D=72 H16 bidirectional", 4096, sdpa(16, 16, 4096, 72, False)))
     out.append(("27b GDN depthwise conv1d 10240ch k4", 2048, depthwise_conv(10240, 2048, 4)))
+
+    def gdn(t, hk=16, hv=48, dk=128, dv=128):
+        def build():
+            q = mx.random.normal((1, t, hk, dk)).astype(bf)
+            k = mx.random.normal((1, t, hk, dk)).astype(bf)
+            v = mx.random.normal((1, t, hv, dv)).astype(bf)
+            g = mx.sigmoid(mx.random.normal((1, t, hv))).astype(bf)
+            beta = mx.sigmoid(mx.random.normal((1, t, hv))).astype(bf)
+            state = mx.zeros((1, hv, dv, dk), dtype=mx.float32)
+            mx.eval(q, k, v, g, beta, state)
+            return lambda: mx.fast.gated_delta_update(q, k, v, g, beta, state, None)[0]
+
+        return build
+
+    out.append(("27b GDN core chunked gated_delta_update H16/48 D128 (prefill)", 2048, gdn(2048)))
+    out.append(("27b GDN core chunked gated_delta_update H16/48 D128, 64 rows", 64, gdn(64)))
     return out
 
 
