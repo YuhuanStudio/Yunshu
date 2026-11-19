@@ -4685,3 +4685,11 @@ reason = "the family hook, the Qwen3.5 patch and the declaration of every packed
 owner = "line-modv2"
 expires = 2026-12-31
 tests = ["tests/unit/test_split_prefill_hook.py::test_every_packed_spec_family_declares_its_split_prefill", "tests/unit/test_split_prefill_hook.py::test_the_default_hook_declares_no_split_prefill"]
+
+[[exclude]]
+id = "kernel:variants"
+kind = "unit-tested"
+reason = "the per-op hardware variant table: every op has both sides or a declared exact fallback, the plan follows the device's caps and what the modules engaged, the APC arithmetic key composes byte for byte as before; pure data and functions over DeviceCaps, no GPU needed"
+owner = "line-hwv"
+expires = 2027-01-31
+tests = ["tests/unit/test_hw_variants.py::test_every_op_has_both_sides_and_a_fallback_states_its_cost", "tests/unit/test_hw_variants.py::test_the_arithmetic_key_keeps_its_bytes"]

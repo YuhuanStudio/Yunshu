@@ -8,12 +8,37 @@ mx = pytest.importorskip("mlx.core")
 nn = pytest.importorskip("mlx.nn")
 
 
-def test_lane_probe_rejects_wrong_row_invariant_arithmetic(monkeypatch):
+def _device(monkeypatch, arch, os="26.3", lib=True, name="Apple M5 Max"):
+    """Emulate a device: the synthetic DeviceCaps every module reads."""
+    from yunshu_engine.kernels import gpu_probe
+
+    c = gpu_probe.build_caps(
+        {"device_name": name, "architecture": arch},
+        os_version=os,
+        mlx_version="0.32.4",
+        metallib_nax=lib,
+    )
+    monkeypatch.setattr(gpu_probe, "caps", lambda: c)
+
+
+@pytest.fixture
+def fresh_certs(tmp_path, monkeypatch):
+    """A new certificate store: the self-tests really run (a pass stored by an earlier run would answer instead)."""
+    from yunshu_engine.kernels import gpu_probe
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    gpu_probe._CERTS.clear()
+    yield
+    gpu_probe._CERTS.clear()
+
+
+def test_lane_probe_rejects_wrong_row_invariant_arithmetic(monkeypatch, fresh_certs):
     from yunshu_engine.blocks import linear as lane_linear
     from yunshu_engine.kernels.tensorfold import lane_qmm
 
-    monkeypatch.setattr(mx, "device_info", lambda: {"architecture": "applegpu_g19s"})
+    _device(monkeypatch, "applegpu_g19s")
     monkeypatch.setattr(lane_qmm, "_READY", [])
+    monkeypatch.setattr(lane_qmm, "_resolve_variant", lambda: None)
     calls = []
 
     def wrong(x, weight, *args, **kwargs):
@@ -36,27 +61,21 @@ def test_lane_probe_rejects_wrong_row_invariant_arithmetic(monkeypatch):
     ["applegpu_g13g", "applegpu_g14g", "applegpu_g15s", "applegpu_g16s", "unknown"],
 )
 def test_pre_nax_architectures_decline_packed_kernels(monkeypatch, arch):
-    import platform
-
     from yunshu_engine.arch.qwen35.kernels import omlx
 
-    monkeypatch.setattr(omlx, "_NAX_CACHE", {})
-    monkeypatch.setattr(platform, "mac_ver", lambda: ("26.3", (), ""))
-    monkeypatch.setattr(mx, "device_info", lambda: {"architecture": arch})
+    _device(monkeypatch, arch, name="Apple M3 Max")
     assert not omlx.is_nax_available()
 
 
 def test_nax_requires_the_installed_metallib(monkeypatch):
-    import platform
-    from pathlib import Path
-
     from yunshu_engine.arch.qwen35.kernels import omlx
 
-    monkeypatch.setattr(omlx, "_NAX_CACHE", {})
-    monkeypatch.setattr(platform, "mac_ver", lambda: ("26.3", (), ""))
-    monkeypatch.setattr(mx, "device_info", lambda: {"architecture": "applegpu_g17s"})
-    monkeypatch.setattr(Path, "is_file", lambda self: False)
+    _device(monkeypatch, "applegpu_g17s", lib=False)
     assert not omlx.is_nax_available()
+    _device(monkeypatch, "applegpu_g17s", os="26.1")
+    assert not omlx.is_nax_available()
+    _device(monkeypatch, "applegpu_g17s")
+    assert omlx.is_nax_available()
 
 
 def test_floating_verify_projection_equals_serial_decode(monkeypatch):
@@ -112,25 +131,35 @@ def test_lane_hardware_dispatch_once(monkeypatch, arch, expected):
     for name in ("NIBBLES", "BYTES"):
         monkeypatch.setattr(lane_widen, name, getattr(lane_widen, name))
     monkeypatch.setattr(lane_qmm, "_VARIANT", None)
-    monkeypatch.setattr(mx, "device_info", lambda: {"architecture": arch})
+    _device(monkeypatch, arch)
     assert lane_qmm._resolve_variant() == expected
+    from yunshu_engine.kernels import gpu_probe
+
     monkeypatch.setattr(
-        mx, "device_info", lambda: pytest.fail("repeated hardware lookup")
+        gpu_probe, "caps", lambda: pytest.fail("repeated hardware lookup")
     )
     assert lane_qmm._resolve_variant() == expected
 
 
 @pytest.mark.parametrize("arch", ["applegpu_g15s", "applegpu_g17s", "applegpu_g18g"])
-def test_known_lane_generations_skip_probe(monkeypatch, arch):
+def test_known_lane_generations_are_certified_once_per_device(
+    monkeypatch, fresh_certs, arch
+):
+    """The generations once admitted untested now run the self-test, once per device + OS + MLX; a pass is stored."""
+    from yunshu_engine.kernels import gpu_probe
     from yunshu_engine.kernels.tensorfold import lane_qmm
 
+    _device(monkeypatch, arch)
     monkeypatch.setattr(lane_qmm, "_READY", [])
     monkeypatch.setattr(lane_qmm, "_resolve_variant", lambda: None)
-    monkeypatch.setattr(mx, "device_info", lambda: {"architecture": arch})
-    monkeypatch.setattr(
-        lane_qmm, "lane_matmul", lambda *a, **kw: pytest.fail("known GPU probed")
-    )
+    runs = []
+    monkeypatch.setattr(lane_qmm, "_selftest", lambda: runs.append(1) or True)
+    assert lane_qmm.ready() and lane_qmm.ready()
+    assert len(runs) == 1
+    gpu_probe._CERTS.clear()
+    lane_qmm._READY.clear()  # a new process: the stored pass answers
     assert lane_qmm.ready()
+    assert len(runs) == 1
 
 
 def test_m5_fragment_sources_preserved():

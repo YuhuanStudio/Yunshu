@@ -222,21 +222,14 @@ def enable() -> bool:
 
 def mlx_supported() -> bool:
     """MLX 0.32.3 or newer; the lane header ABI check in ``enable`` refuses an incompatible build."""
-    parts = importlib.metadata.version("mlx").split(".")[:3]
-    try:
-        return tuple(int(p) for p in parts) >= (0, 32, 3)
-    except ValueError:
-        return False
+    return gpu_probe.caps().mlx_nax_qualified
 
 
 def m5_class() -> bool:
-    """Any M5-generation GPU (M5, M5 Pro, M5 Max): the NAX tensor units, not one device name."""
-    info = gpu_probe.device_info()
-    from .tensorfold.lane_qmm import _generation
-
-    return str(info.get("device_name", "")).startswith("Apple M5") and _generation(
-        str(info.get("architecture", ""))
-    ) in (17, 18)
+    """The NAX tensor units MLX can use (``gpu_probe.DeviceCaps.nax``: generation, macOS >= 26.2, the metallib's NAX kernels) on a generation
+    these kernels were measured on (17 / 18): an unmeasured generation fails closed."""
+    c = gpu_probe.caps()
+    return bool(c.nax and c.m5_fragments)
 
 
 def enabled() -> bool:

@@ -2,7 +2,7 @@
 
 
 > Console docs: the maintained, translated version of this page is `/docs/getting-started/quickstart` (source `frontend/docs/getting-started/quickstart.mdx`). This file stays as the repository-side reference read by tooling.
-Yunshu runs on Apple Silicon with macOS 14 or later. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then install the vision runtime for Qwen3.5 / Qwen3.8 models (it also serves their text requests):
+Yunshu runs on Apple Silicon with macOS 14 or later (an M5-class Mac needs macOS 26.2 or later for its NAX matrix-unit kernels; on an older macOS it runs without them and logs `NAX disabled: macOS 26.2+ required (found X) — update macOS for full speed` at startup). Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then install the vision runtime for Qwen3.5 / Qwen3.8 models (it also serves their text requests):
 
 ```bash
 uv tool install "yunshu[vision]" --python 3.13

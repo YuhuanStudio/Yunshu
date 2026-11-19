@@ -100,10 +100,10 @@ def _chunked_causal_sdpa(queries, keys, values, scale, limit: int):
     return mx.concatenate(outs, axis=-2)
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _gpu_class() -> str:
     try:
-        return str(gpu_probe.device_info().get("architecture", ""))[-1:]
+        return gpu_probe.caps().suffix[-1:]
     except Exception:
         return ""
 

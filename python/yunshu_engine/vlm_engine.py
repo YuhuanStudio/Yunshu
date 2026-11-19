@@ -46,8 +46,7 @@ from typing import Any, cast
 
 import mlx.core as mx
 
-from . import engagement
-from . import gc_policy, netguard, next_turn, settings
+from . import engagement, gc_policy, netguard, next_turn, settings
 from .arch import registry
 from .memory_admission import (
     APC_FLUSH_KV_FACTOR,
@@ -2648,8 +2647,15 @@ class VLMEngine:
 
             grid = f"+split64-v1+{attn_prefill.arithmetic_id()}"
         from . import ane_ffn_runtime
+        from .kernels import variants
 
-        return f"{matmul}+{gdn_prefill.kernel_id()}{single_row}{grid}{ane_ffn_runtime.kernel_suffix()}"
+        return variants.compose_kernel_id(
+            matmul=matmul,
+            gdn=gdn_prefill.kernel_id(),
+            single_row=single_row,
+            grid=grid,
+            ane=ane_ffn_runtime.kernel_suffix(),
+        )
 
     def _install_apc_identity(self, lm) -> None:
         """Make every APC key (RAM and SSD) depend on this checkpoint's identity, and
@@ -2881,9 +2887,11 @@ class VLMEngine:
         Qwen3.5-family only (an arch manifest with SPEC_MTP / SPEC_DFLASH); ``YUNSHU_MTP=0`` disables the
         MTP draft.
         """
-        from .kernels import nax_prefill
+        from .kernels import gpu_probe, nax_prefill
         from .utils.hardware import is_paravirtual_metal
         from .vlm_batch_runner import PREFILL_STEP, VLMBatchRunner
+
+        gpu_probe.log_nax_note()  # an M5 on a macOS without NAX kernels runs, slower: say so once at load
 
         nax_prefill.disable()
         from .kernels import gdn_prefill

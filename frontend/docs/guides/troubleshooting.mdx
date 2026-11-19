@@ -30,7 +30,7 @@ Install the `vision` extra: `uv tool install "yunshu[vision]" --python 3.13`. Se
 </Accordion>
 <Accordion title="macOS version is too old">
 
-`yunshu doctor` fails the platform check below macOS 14. Update macOS; MLX needs 14 or newer.
+`yunshu doctor` fails the platform check below macOS 14. Update macOS; MLX needs 14 or newer. An M5-class Mac also needs macOS 26.2 or newer for its NAX matrix-unit kernels: on an older macOS Yunshu runs without them and logs `NAX disabled: macOS 26.2+ required (found X)` at startup. Update macOS for full speed.
 
 </Accordion>
 </Accordions>

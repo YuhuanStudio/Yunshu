@@ -7,7 +7,6 @@ from typing import Any
 import mlx.core as mx
 
 from .. import gpu_probe
-
 from .inputs import ints
 
 MAX_ROWS = 128         # rows the lane kernel accepts in one call
@@ -182,18 +181,14 @@ _VARIANT: str | None = None
 
 
 def _generation(architecture: str) -> int | None:
-    import re
-
-    match = re.fullmatch(r"applegpu_g(\d+)[a-z]+", architecture)
-    return int(match[1]) if match else None
+    return gpu_probe.parse_architecture(architecture)[0]
 
 
 def _resolve_variant() -> str:
     """Choose once; no hardware lookup or variant branch on the matmul hot path."""
     global _VARIANT, _MAIN, _MAIN_TILED, _COOP
     if _VARIANT is None:  # decided by the GPU (gpu_probe), never by the caller's default device
-        generation = _generation(str(gpu_probe.device_info().get("architecture", "")))
-        _VARIANT = "m5" if generation in (17, 18) else "portable"
+        _VARIANT = "m5" if gpu_probe.caps().m5_fragments else "portable"
         if _VARIANT == "m5":
             from . import lane_m5, lane_widen, lane_widen_m5
 
@@ -364,7 +359,7 @@ def lane_matmul(x: mx.array, weight: mx.array, sbt: mx.array, *, tiled: bool = F
         row_limit = 8192
     elif not 1 <= row_limit <= 512:
         raise ValueError("lane_matmul row_limit must be in 1..512")
-    if M > row_limit:
+    if row_limit < M:
         raise ValueError(f"lane_matmul takes at most {row_limit} rows, got {M}")
     bits = weight_bits(weight, K)
     if not slice_offset_ok(N, K, bits, tiled=tiled, nt=nt if tiled else NT):
@@ -450,30 +445,31 @@ def _ready() -> bool:
     """
     _resolve_variant()
     if not _READY:
-        generation = _generation(str(gpu_probe.device_info().get("architecture", "")))
-        if generation is not None and 13 <= generation <= 18:
-            _READY.append(True)
-            return True
-        try:
-            k = 512
-            x = ((mx.arange(33 * k).reshape(33, k) % 29 - 14) / 16).astype(mx.bfloat16)
-            for bits, n, group in ((4, 48, 64), (4, 64, 32), (2, 16, 64),
-                                   (3, 48, 64), (5, 16, 64), (6, 48, 64), (8, 64, 64)):
-                w = ((mx.arange(n * k).reshape(n, k) % 37 - 18) / 128).astype(mx.bfloat16)
-                weight, scales, biases = mx.quantize(w, group_size=group, bits=bits)
-                sbt = pack_scales(scales, biases)
-                y = lane_matmul(x, weight, sbt, group=group)
-                one = lane_matmul(x[:1], weight, sbt, group=group)
-                ref = mx.quantized_matmul(x, weight, scales, biases, transpose=True,
-                                          group_size=group, bits=bits)
-                if not mx.array_equal(y[:1], one).item():
-                    raise RuntimeError("tensor-op rows differ from singleton")
-                if not (mx.max(mx.abs(y.astype(mx.float32) - ref.astype(mx.float32))) < 0.05).item():
-                    raise RuntimeError("tensor-op result differs from reference")
-            _READY.append(True)
-        except Exception:
-            _READY.append(False)
+        _READY.append(gpu_probe.certified("lane_qmm", _selftest))
     return _READY[0]
+
+
+def _selftest() -> bool:
+    """The certification run, once per device + OS + MLX (``gpu_probe.certified``; it replaced the list of generations admitted untested)."""
+    try:
+        k = 512
+        x = ((mx.arange(33 * k).reshape(33, k) % 29 - 14) / 16).astype(mx.bfloat16)
+        for bits, n, group in ((4, 48, 64), (4, 64, 32), (2, 16, 64),
+                               (3, 48, 64), (5, 16, 64), (6, 48, 64), (8, 64, 64)):
+            w = ((mx.arange(n * k).reshape(n, k) % 37 - 18) / 128).astype(mx.bfloat16)
+            weight, scales, biases = mx.quantize(w, group_size=group, bits=bits)
+            sbt = pack_scales(scales, biases)
+            y = lane_matmul(x, weight, sbt, group=group)
+            one = lane_matmul(x[:1], weight, sbt, group=group)
+            ref = mx.quantized_matmul(x, weight, scales, biases, transpose=True,
+                                      group_size=group, bits=bits)
+            if not mx.array_equal(y[:1], one).item():
+                raise RuntimeError("tensor-op rows differ from singleton")
+            if not (mx.max(mx.abs(y.astype(mx.float32) - ref.astype(mx.float32))) < 0.05).item():
+                raise RuntimeError("tensor-op result differs from reference")
+        return True
+    except Exception:
+        return False
 
 
 # -- routing the model's projections --------------------------------------------------------

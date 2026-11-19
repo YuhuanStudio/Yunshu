@@ -140,7 +140,7 @@ Everything Yunshu serves, grouped. Each row links to the guide with an example a
 
 For model selection, external storage, readiness checks and upgrades, follow the [first-run guide](docs/guides/FIRST_RUN.md).
 
-Apple Silicon, macOS 14+, Python 3.13+ and [uv](https://docs.astral.sh/uv/).
+Apple Silicon, macOS 14+ (an M5-class Mac needs macOS 26.2+ for its NAX matrix-unit kernels; on an older macOS Yunshu runs without them and logs `NAX disabled: macOS 26.2+ required` at startup), Python 3.13+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv tool install --python 3.13 "yunshu[vision]"      # or: brew install yuhuanstudio/tap/yunshu
