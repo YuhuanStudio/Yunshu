@@ -1,0 +1,49 @@
+"""L-B-8: the thresholds in ``forward._gdn_mix`` are the certified domain of the fused kernels, and ``dflash_plan.reorder``'s width-1 return is a launch-avoiding identity.
+
+The fused conv + SiLU (rows >= 3: it rewrites the 3-row conv window from the last 3 rows) and the fused q/k RMS scale (head dim 128) were certified
+bit-equal to MLX's own concat + conv1d + silu and to ``_normalize_qk`` by tests/unit/test_gdn_conv_fused.py and test_coldfuse_norm_scale.py over the
+row counts listed in their parametrize decorators. A threshold that moves outside the certified list (S >= 2, a 64-wide head) fails here until the
+certification covers it; ``reorder`` width 1 is certified with the general kernel by test_gdn_tree_order (widths 1..8)."""
+
+import ast
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+FORWARD = (ROOT / "python/yunshu_engine/arch/qwen35/forward.py").read_text()
+
+
+def _gdn_mix_source() -> str:
+    fn = next(n for n in ast.walk(ast.parse(FORWARD)) if isinstance(n, ast.FunctionDef) and n.name == "_gdn_mix")
+    return ast.unparse(fn)
+
+
+def _parametrized(test_file: str, arg: str) -> list[int]:
+    tree = ast.parse((ROOT / "tests/unit" / test_file).read_text())
+    for fn in ast.walk(tree):
+        if isinstance(fn, ast.FunctionDef):
+            for dec in fn.decorator_list:
+                if isinstance(dec, ast.Call) and ast.unparse(dec.func).endswith("parametrize") and dec.args and ast.literal_eval(dec.args[0]) == arg:
+                    return list(ast.literal_eval(dec.args[1]))
+    raise AssertionError(f"{arg} not parametrized in {test_file}")
+
+
+def test_the_fused_conv_threshold_is_the_certified_minimum():
+    src = _gdn_mix_source()
+    assert "S >= 3" in src and "layer.conv_kernel_size == 4" in src and "update_window(0, qkv[:, S - 3:], 3)" in src
+    rows = _parametrized("test_gdn_conv_fused.py", "rows")
+    assert min(rows) == 3 and {3, 4, 5, 64, 2048} <= set(rows)
+
+
+def test_the_fused_norm_guard_is_the_certified_head_dim():
+    src = _gdn_mix_source()
+    assert "q.shape[-1] == k.shape[-1] == 128" in src
+    tokens = _parametrized("test_coldfuse_norm_scale.py", "tokens")
+    assert {1, 128, 2048} <= set(tokens)
+
+
+def test_reorder_width_one_is_certified_with_the_general_kernel():
+    src = (ROOT / "python/yunshu_engine/arch/qwen35/dflash_plan.py").read_text()
+    fn = next(n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef) and n.name == "reorder")
+    assert "width == 1" in ast.unparse(fn)
+    order = (ROOT / "tests/unit/test_gdn_tree_order.py").read_text()
+    assert "for width in range(1, 9)" in order

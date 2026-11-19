@@ -390,12 +390,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-5",
         "DFlash rows for Flash-Next, parallel window contract and step loop",
     ),
-    "yunshu_engine/arch/qwen4/flashnext_dflash.py::walk_on_device": (
-        "7 speculative",
-        "b",
-        "PU-5",
-        "inline accept-length walk, parallel to speculative.accept",
-    ),
     # 8 sampling
     # 9 hooks
     "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": (
@@ -411,23 +405,26 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "GDN prework patch on upstream classes, omlx_q4 copy",
     ),
     # 10 thresholds
-    "yunshu_engine/arch/qwen35/forward.py::_gdn_mix": (
-        "10 thresholds",
-        "b",
-        "PU-3",
-        "fused conv for S>=3 and fused norm for D==128 vs the stock path",
-    ),
-    "yunshu_engine/arch/qwen35/dflash_plan.py::reorder": (
-        "10 thresholds",
-        "b",
-        "PU-3",
-        "width==1 DFlash shape, parallel to walk_on_device",
-    ),
 }
 
 # Class (a) of PATHS.md: entries that were counted as duplicates and are real, reasoned differences. They leave DUPLICATES (and the budget)
 # when a pin test proves the stated difference and fails if the code converges or the difference disappears. key -> (mechanism, reason, pin test file).
 REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
+    "yunshu_engine/arch/qwen35/forward.py::_gdn_mix": (
+        "10 thresholds",
+        "the guards pick between two arithmetic plans only where the fused kernel is certified bit-equal: fused conv + SiLU for S >= 3 with kernel size 4 (it rewrites the 3-row conv window), fused q/k RMS scale for head dim 128; both certified over their listed row counts (test_gdn_conv_fused, test_coldfuse_norm_scale) and the thresholds are pinned to those lists (test_gdn_mix_guards); everything else runs MLX's own chain",
+        "tests/unit/test_gdn_mix_guards.py",
+    ),
+    "yunshu_engine/arch/qwen35/dflash_plan.py::reorder": (
+        "10 thresholds",
+        "the width == 1 return is the identity the kernel would compute for one row, taken without a launch; widths 1..8 are checked against the general last-use-order kernel (test_gdn_tree_order, pinned by test_gdn_mix_guards)",
+        "tests/unit/test_gdn_mix_guards.py",
+    ),
+    "yunshu_engine/arch/qwen4/flashnext_dflash.py::walk_on_device": (
+        "7 speculative",
+        "the accept rule of blocks.speculative.accepted_length computed on the device so the next round can be queued before the host reads the verify back (_queue_next); 300 random windows of width 1..9 equal the host rule and accept() bit for bit (test_walk_on_device_parity); a host round trip here would defeat its purpose",
+        "tests/unit/test_walk_on_device_parity.py",
+    ),
     "yunshu_engine/arch/qwen4/flashnext.py::chain_forward": (
         "7 speculative",
         "the ONE Flash-Next verify dispatch point (H-4 deleted chain_forward_capture): it chooses among three bit plans (fused-kernel loop, per-row upstream verifier, upstream layer loop with shared dense projections) and nowhere else; the other entries are those plans, pinned as reachable only through it (test_verify_plans)",
@@ -480,16 +477,15 @@ REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
     ),
 }
 
-BUDGET = 59
+BUDGET = 56
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 18,
     "2 gdn": 11,
     "3 moe": 4,
     "4 linear": 8,
     "6 prefill": 7,
-    "7 speculative": 7,
+    "7 speculative": 6,
     "9 hooks": 2,
-    "10 thresholds": 2,
 }
 
 # Every kernel module under yunshu_engine/kernels/, yunshu_engine/blocks/ and yunshu_engine/arch/*/kernels/,
