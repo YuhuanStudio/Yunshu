@@ -1557,6 +1557,7 @@
     "python/yunshu_engine/blocks/kv.py": "ragged_kv",
     "python/yunshu_engine/kernels/ragged_attention.py": "ragged_kv",
     "python/yunshu_engine/kernels/nax_prefill.py": "prefill_kernels",
+    "python/yunshu_engine/kernels/nax_raw.py": "prefill_kernels",
     "python/yunshu_engine/kernels/gdn_prefill.py": "prefill_kernels",
     "python/yunshu_engine/kernels/lane_virtual.py": "virtual-GPU lane variants",
     "python/yunshu_engine/kernels/int_code_linear.py": "packed integer-code linear",

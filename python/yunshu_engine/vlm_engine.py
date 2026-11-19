@@ -3171,7 +3171,7 @@ class VLMEngine:
                     warm_mode=warm_mode,
                     warm_bytes=int(warm_gb * (1 << 30)),
                     prefill_stride=self._apc_prefill_stride,
-                    prefill_alignment=64 if gdn_prefill.split_enabled() else 0,
+                    prefill_alignment=64 if gdn_prefill.apc_aligned() else 0,
                     prefill_boundary_tokens=tuple(boundary_tokens),
                     prefill_assistant_header=assistant_header,
                     prefill_message_end=message_end,

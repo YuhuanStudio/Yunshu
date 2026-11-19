@@ -33,8 +33,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import REPO_ROOT, ab, queue, report, runner, tokensize
-from .abstages import ExtraStages, engaged_specs, strip_annotations
 from . import coverage as cov
+from .abstages import ExtraStages, engaged_specs, strip_annotations
 from .executors import Ctx, Outcome
 from .executors._wire import spec_sum
 from .session import SESSION_ENV, catalog_entry, model_dirs, resolve_model_dir
@@ -553,7 +553,7 @@ class Runner(ExtraStages):
         except (ValueError, KeyError, FileNotFoundError, InfraError) as e:
             print(f"yunshu-verify ab: {e}", file=sys.stderr)
             return 2
-        self.long_ctx = any(s in ("speed_long", "memory_long", "longqa", "conc") for s in self.stages)  # 32K-128K sessions reserve more memory
+        self.long_ctx = any(s in ("speed_long", "speed_ttft_long", "memory_long", "longqa", "conc") for s in self.stages)  # 32K-128K sessions reserve more memory
         self.rounds = int(a.reps or 3)
         if self.rounds < 2 and any(ab.STAGES[s].get("timing") for s in self.stages):
             print("yunshu-verify ab: speed needs at least 2 paired rounds (--reps)")
@@ -1548,13 +1548,20 @@ class Runner(ExtraStages):
 
     def speed_mem_gb(self) -> float:
         """The paired speed job runs short requests: it reserves the plain measured peak, not the 128K peak a memory_long stage of the same suite needs."""
-        return queue.mem_gb(self.entry, self.a.models_dir, "speed_long" in self.stages)
+        return queue.mem_gb(
+            self.entry,
+            self.a.models_dir,
+            "speed_long" in self.stages or "speed_ttft_long" in self.stages,
+        )
 
     def stage_gspec_speed(self) -> dict:
         return self.known_spec_gap("gspec_speed") or self.speed_stage("gspec_speed")
 
     def stage_speed_long(self) -> dict:
         return self.speed_stage("speed_long")
+
+    def stage_speed_ttft_long(self) -> dict:
+        return self.speed_stage("speed_ttft_long")
 
     def stage_conc(self) -> dict:
         return self.speed_stage("conc")

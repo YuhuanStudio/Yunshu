@@ -25,7 +25,13 @@ from . import gdn_qk_eps
 logger = logging.getLogger(__name__)
 
 MIN_TOKENS = 64
-_STATE = {"installed": False, "enabled": False, "bypass": 0, "split": False}
+_STATE = {
+    "installed": False,
+    "enabled": False,
+    "chunked": True,
+    "bypass": 0,
+    "split": False,
+}
 
 
 _PREFILL: ContextVar[bool] = ContextVar("split_invariant_prefill", default=False)
@@ -76,9 +82,15 @@ def in_prefill_math() -> bool:
     return _PREFILL.get() or _TAIL.get()
 
 
-def configure_split(enabled: bool) -> None:
-    """Enable only after all three prefill families have qualified together."""
+def configure_split(enabled: bool, apc_aligned: bool = True) -> None:
+    """Enable only after all three prefill families have qualified together. ``apc_aligned``: the prefix cache places
+    64-aligned checkpoints; a family whose cut independence is not proven (p6) keeps its own checkpoint placement."""
     _STATE["split"] = bool(enabled)
+    _STATE["apc_aligned"] = bool(enabled and apc_aligned)
+
+
+def apc_aligned() -> bool:
+    return bool(_STATE.get("apc_aligned") and split_enabled())
 
 
 def split_enabled() -> bool:
@@ -306,6 +318,34 @@ def install_fused_conv(cls) -> None:
     cls._yunshu_fused_conv = True
 
 
+def install_split_hooks(lm: Any, gdn_cls: Any) -> None:
+    """The family-neutral half of split-invariant prefill on a GatedDeltaNet class: a prompt row never takes the
+    decode forward inside prefill math (``lm._supports_batch_invariant_decode``), the fused conv and norm-scale
+    installs, and the plain prefill convolution (idempotent). The family names its GDN class and its label."""
+    supports = getattr(lm, "_supports_batch_invariant_decode", None)
+    if not getattr(supports, "_yunshu_split_prefill", False):
+
+        def supported():
+            return not (split_enabled() and in_prefill_math()) and (
+                supports() if callable(supports) else True
+            )
+
+        supported._yunshu_split_prefill = True  # type: ignore[attr-defined]
+        lm._supports_batch_invariant_decode = supported
+    install_fused_conv(gdn_cls)
+    install_norm_scale(gdn_cls)
+    original = gdn_cls._causal_conv1d_decode
+    if not getattr(original, "_yunshu_split_prefill", False):
+
+        def conv(layer, inputs):
+            if split_enabled() and in_prefill_math():
+                return layer.conv1d(inputs)
+            return original(layer, inputs)
+
+        conv._yunshu_split_prefill = True  # type: ignore[attr-defined]
+        gdn_cls._causal_conv1d_decode = conv
+
+
 def chunked_padded(q, k, v, g, beta, state, mask=None):
     """Chunked recurrence with an identity suffix to complete the final 64 rows.
 
@@ -344,14 +384,23 @@ def step_kernel():
 
 def kernel_id() -> str:
     if split_enabled():
-        return "gdn-chunked-pad64-v1"
-    return f"gdn-chunked-ge{MIN_TOKENS}" if _STATE["enabled"] else "gdn-step"
+        return "gdn-chunked-pad64-v1" if _STATE["chunked"] else "gdn-step-split-v1"
+    return (
+        f"gdn-chunked-ge{MIN_TOKENS}"
+        if _STATE["enabled"] and _STATE["chunked"]
+        else "gdn-step"
+    )
 
 
-def install() -> bool:
-    """Patch ``mlx_vlm.models.qwen3_5.gated_delta.gated_delta_kernel`` (idempotent); True when active."""
+def install(chunked: bool = True) -> bool:
+    """Patch ``mlx_vlm.models.qwen3_5.gated_delta.gated_delta_kernel`` (idempotent); True when active.
+
+    ``chunked=False`` (Flash-Next): split mode is enabled but the recurrence stays on the upstream per-token step
+    kernel: ``mx.fast.gated_delta_update`` is 1.8-5.7% off the fp32 recurrence on this model's gates (step: 2e-7), so a
+    prompt span is cut-independent through the sequential recurrence, not the chunked one."""
     gdn_qk_eps.install_lossless_default()
-    if not hasattr(mx.fast, "gated_delta_update"):
+    _STATE["chunked"] = bool(chunked)
+    if chunked and not hasattr(mx.fast, "gated_delta_update"):
         return False
     from mlx_vlm.models.qwen3_5 import gated_delta as gd
 
@@ -363,7 +412,12 @@ def install() -> bool:
         # tests/unit/test_gdn_packed_probe.py pins the equality on the target device.
 
         def gated_delta_kernel(q, k, v, g, beta, state, mask=None):
-            if split_enabled() and in_prefill_math() and not _STATE["bypass"]:
+            if (
+                _STATE["chunked"]
+                and split_enabled()
+                and in_prefill_math()
+                and not _STATE["bypass"]
+            ):
                 if g.ndim != 3 or state is None:
                     raise ValueError(
                         "split-invariant prefill needs scalar gates and fp32 state"
@@ -371,6 +425,7 @@ def install() -> bool:
                 return chunked_padded(q, k, v, g, beta, state, mask)
             if (
                 _STATE["enabled"]
+                and _STATE["chunked"]
                 and not _STATE["bypass"]
                 and q.shape[1] >= MIN_TOKENS
                 and g.ndim == 3

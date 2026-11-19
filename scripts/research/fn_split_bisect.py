@@ -67,6 +67,45 @@ def instrument(lm, log, ctl):
                 hook(getattr(layer, name), f"L{i}.{name}", log, ctl)
 
 
+def block_skipped(lm, block=64):
+    """Class-swap every stock QuantizedLinear of the decoder layers (not the lane ones) to a variant that, inside
+    split prefill math and above ``block`` rows, calls the stock matmul on ``block``-row slices and joins them."""
+    import mlx.nn as nn
+
+    from yunshu_engine.kernels import gdn_prefill
+
+    class Blocked(nn.QuantizedLinear):
+        def __call__(self, x):
+            if (
+                gdn_prefill.split_enabled()
+                and gdn_prefill.in_prefill()
+                and x.ndim >= 2
+                and x.shape[-2] > block
+            ):
+                rows = x.shape[-2]
+                parts = [
+                    nn.QuantizedLinear.__call__(self, x[..., lo : lo + block, :])
+                    for lo in range(0, rows, block)
+                ]
+                return mx.concatenate(parts, axis=-2)
+            return nn.QuantizedLinear.__call__(self, x)
+
+    n = 0
+    for layer in lm.model.layers:
+        for _, module in layer.named_modules():
+            if type(module) is nn.QuantizedLinear:
+                module.__class__ = Blocked
+                n += 1
+    return n
+
+
+def _scope(rows):
+    """The span's split-invariant prefill scope (a no-op unless split mode is engaged, e.g. with --serving)."""
+    from yunshu_engine.arch.qwen4 import flashnext
+
+    return flashnext._span_scope(rows)
+
+
 def prefill(lm, ids, spans, log, ctl):
     cache = lm.make_cache()
     out = []
@@ -74,9 +113,10 @@ def prefill(lm, ids, spans, log, ctl):
     for end in spans:
         ctl["start"] = start
         inputs = mx.array(ids[start:end], dtype=mx.int32)[None]
-        h = lm(inputs, cache=cache, return_hidden=True, skip_logits=True).hidden_states[
-            0
-        ][0]
+        with _scope(end - start):
+            h = lm(
+                inputs, cache=cache, return_hidden=True, skip_logits=True
+            ).hidden_states[0][0]
         mx.eval(h)
         out.append((start, end, [(n, o) for n, o in log]))
         log.clear()
@@ -160,6 +200,28 @@ def main():
         default="5,8,13,16,21,42,64",
         help="restore / checkpoint points: the continuation after each is scheduled by the driver (a cut off the grid shifts every later span)",
     )
+    ap.add_argument(
+        "--serving",
+        action="store_true",
+        help="configure the model as the lane serving path does (lane projections, NAX prefill, chunked GDN, the split "
+        "hooks) and run each span in its prefill scope",
+    )
+    ap.add_argument(
+        "--lane",
+        action="store_true",
+        help="with --serving: also convert the dense projections to lane linears (YUNSHU_QWEN4_LANE; off by default)",
+    )
+    ap.add_argument(
+        "--aligned",
+        action="store_true",
+        help="schedule spans with the aligned plan (atoms merge into runs up to a checkpoint or the 64-aligned tail)",
+    )
+    ap.add_argument(
+        "--blocked-skip",
+        action="store_true",
+        help="research: run the stock quantized projections the lane conversion skips (hyper-connection mixes, shared "
+        "experts, PLE) in 64-row blocks inside prefill math, so a row's bits cannot depend on the run length",
+    )
     a = ap.parse_args()
     mx.set_default_device(mx.cpu if a.device == "cpu" else mx.gpu)
     from types import SimpleNamespace
@@ -172,9 +234,21 @@ def main():
         lm = load_served(a.model)
     else:
         lm, _ = make_tiny()
+    if a.serving:
+        from yunshu_engine.arch.qwen4.hooks import Qwen4Hooks
+        from yunshu_engine.arch.qwen4.mtp import lane_projections
+
+        report = lane_projections(lm, head=False) if a.lane else {}
+        report["split_prefill"] = Qwen4Hooks().engage_split_prefill(lm)
+        print(f"serving kernels: {report}", flush=True)
+    if a.blocked_skip:
+        print(f"blocked modules: {block_skipped(lm)}", flush=True)
     driver = RoundDriver(
         SimpleNamespace(language_model=lm), chunk=a.chunk, plain_verify=True
     )
+    if a.aligned:
+        driver.layer.aligned_spans = True
+        print("aligned span plan", flush=True)
     ids = [1 + (5 * i) % 60 for i in range(a.n)]
     log: list = []
     ctl: dict = {"record": {} if a.isolate else None, "feed": None}

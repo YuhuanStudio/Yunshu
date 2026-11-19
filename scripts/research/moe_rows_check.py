@@ -115,6 +115,39 @@ def main() -> None:
             )
             if name in ("fused", "fused_any") and n:
                 bad += 1
+
+    def routed(block):
+        """The upstream block without its shared expert: router, top-k and the routed experts' NAX gather."""
+        gates = mx.softmax(mlp.gate(block), axis=-1, precise=True)
+        k = mlp.top_k
+        inds = mx.stop_gradient(mx.argpartition(gates, kth=-k, axis=-1)[..., -k:])
+        scores = mx.take_along_axis(gates, inds, axis=-1)
+        if mlp.norm_topk_prob:
+            scores = scores / scores.sum(axis=-1, keepdims=True)
+        return (mlp.switch_mlp(block, inds) * scores[..., None]).sum(axis=-2)
+
+    def shared(block):
+        """Only the shared expert (its gate scale applied)."""
+        return mlp._shared_expert_scale(block) * mlp.shared_expert(block)
+
+    # the aligned plan's question for the upstream (NAX gather) block: is a 64-row block the same inside a longer run?
+    for name, fn in (("upstream", upstream), ("routed", routed), ("shared", shared)):
+        for r in [r for r in rows if r > 64 and r % 64 == 0]:
+            packed = fn(x[:r])
+            mx.eval(packed)
+            n, worst = 0, 0.0
+            for lo in range(0, r, 64):
+                ref = fn(x[lo : lo + 64])
+                mx.eval(ref)
+                rows_off, m = diff_rows(
+                    ref.astype(mx.float32), packed[lo : lo + 64].astype(mx.float32)
+                )
+                n += rows_off
+                worst = max(worst, m)
+            print(
+                f"{name}_blocks R={r:<5d} 64-row blocks differing from the block alone: {n}/{r} rows  max|d| {worst:.3e}",
+                flush=True,
+            )
     sys.exit(1 if bad else 0)
 
 

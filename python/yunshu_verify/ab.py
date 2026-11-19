@@ -44,6 +44,12 @@ STAGES = {
         "cells": ("ab_speed_ttft_long", "ab_speed_decode_long", "ab_speed_followup_long"),
         "timing": True,
     },
+    # one cell of speed_long: the cold TTFT at the --ctx sizes (the other two long cells are ~25 min a side)
+    "speed_ttft_long": {
+        "arms": ("base", "cand"),
+        "cells": ("ab_speed_ttft_long",),
+        "timing": True,
+    },
     "gspec_identity": {
         "arms": ("base", "cand", "candoff"),
         "cells": ("ab_gspec_identity", "ab_gspec_concurrent_identity"),
@@ -69,7 +75,7 @@ STAGES = {
         "diagnostic": True,
     },
 }
-ORDER = ("smoke probe identity apc quality kld kld_ref kld_ref_decode speed speed_long conc memory memory_long longqa gspec_identity gspec_speed round_profile").split()
+ORDER = ["smoke", "probe", "identity", "apc", "quality", "kld", "kld_ref", "kld_ref_decode", "speed", "speed_long", "speed_ttft_long", "conc", "memory", "memory_long", "longqa", "gspec_identity", "gspec_speed", "round_profile"]
 STAGES = {k: STAGES[k] for k in ORDER}
 # yv suite names, restricted to what `ab` runs today. A name that is a yv stage `ab` does not port is refused (exit 2), never skipped.
 SUITES = {
@@ -91,6 +97,7 @@ SUITES = {
     "kld-ref": ("kld_ref",),
     "kld-decode": ("kld_ref_decode",),
     "long-speed": ("speed_long",),
+    "ttft-long": ("speed_ttft_long",),
     "round_profile": ("round_profile",),
     "spec": ("gspec_identity", "gspec_speed"),
 }
@@ -533,7 +540,7 @@ def numbers_en(s: dict) -> str:
 
 def _numbers_text(s: dict) -> str:
     n = s.get("numbers") or {}
-    if s["name"] in ("speed", "speed_long", "gspec_speed") and n.get("cells"):
+    if s["name"] in ("speed", "speed_long", "speed_ttft_long", "gspec_speed") and n.get("cells"):
         parts = [
             f"{c['metric']} {c['base_median']}->{c['cand_median']} ({c['delta_pct']:+.1f}%, noise +-{c['noise_pct']:.1f}%, rounds {c['round_deltas_pct']})"
             for c in n["cells"]

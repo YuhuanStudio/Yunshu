@@ -1931,6 +1931,14 @@ expires = 2027-01-31
 tests = ["tests/unit/test_nax_prefill.py::test_nax_lane_matmul_equals_stock_quantized_matmul"]
 
 [[exclude]]
+id = "kernel:nax_raw"
+kind = "unit-tested"
+reason = "the fixed-tile NAX matmul over the raw MLX weight layout: routing and tile-selection tests run on CPU (NaxRawLinear, config_for); its bit invariance across run lengths and its agreement with the stock quantized matmul need the M5 (nax_raw_check, bisect --serving): measured 2026-11-19, every real Flash-Next shape and M bit-invariant"
+owner = "line-modv2-slice-k"
+expires = 2027-01-31
+tests = ["tests/unit/test_nax_raw_linear.py::test_a_body_span_runs_the_fixed_tile_matmul", "tests/unit/test_nax_raw_check.py::test_the_tile_follows_the_shape_and_never_the_row_count"]
+
+[[exclude]]
 id = "kernel:preempt"
 kind = "unit-tested"
 reason = "the preemption wrapper leaves the layer outputs unchanged on toy layers while evaluating at the configured cadence"

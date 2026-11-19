@@ -1,0 +1,172 @@
+# Upstream (derived): ml-explore/mlx (MIT), quantized_nax.h qmm_t_nax_tgp_impl @ v0.32.3
+"""Split-invariant NAX quantized matmul over MLX's own (raw) weight layout.
+
+MLX 0.32.3's ``qmm_t_nax_tgp_impl`` with its stock ``QuantizedBlockLoader``, instantiated with ONE tile configuration
+for every M: a row's K tiles and float accumulation order never depend on how many rows share the call, so a 64-row block
+computes the same bits at any position of any run. No new weight layout (decode keeps the raw-layout kernels, no copy);
+the M tail is padded to the tile height like ``nax_prefill.split_matmul``. Group sizes 32 / 64 / 128 and 2..8 bits are
+whatever the installed header instantiates; shapes the tile cannot take stay on MLX's own quantized matmul.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from functools import cache
+from typing import Any
+
+import mlx.core as mx
+import mlx.nn as nn
+
+from . import gdn_prefill, nax_prefill
+
+BM = 64  # the one tile height (rows); M is padded up to a multiple of it
+BN = 64
+WM = 2
+WN = 2
+BK = 64
+BITS = (2, 3, 4, 5, 6, 8)
+GROUPS = (32, 64, 128)
+
+
+# The tile is chosen per SHAPE, never per M, from a sweep that checks every candidate against the stock matmul
+# (modv2-slicek-naxsweep2, real Flash-Next shapes on the M5; 64x32 and 1x4 warp layouts returned wrong values and are
+# excluded): 128x64 tiles with 2x2 warps match or beat stock at 512, 2048 and 8192 rows on every shape from N=320 up
+# (N=320 K=10240: 4.2 / 24.5 / 44.4 TFLOP/s against stock 1.8 / 6.5 / 27.8) and beat 64x64 on all of them. Outputs
+# narrower than SMALL_N are a few GFLOP: they keep the 64x64 tile.
+SMALL_N = 256
+SMALL_TILE = (BM, BN, WM, WN)
+BIG_TILE = (128, 64, 2, 2)
+
+
+def config_for(n: int, k: int, bits: int, group: int) -> tuple[int, int, int, int]:
+    """The one tile (BM, BN, WM, WN) of a projection shape; independent of the row count by construction."""
+    return SMALL_TILE if n < SMALL_N else BIG_TILE
+
+
+def eligible(m: int, k: int, n: int, bits: int, group: int) -> bool:
+    """The shapes the fixed tile takes: K a multiple of the K tile and of the group, a width the stock kernel
+    instantiates; narrow outputs (below one 16-column fragment) stay on the stock matmul."""
+    return bool(
+        nax_prefill.enabled()
+        and m > 0
+        and bits in BITS
+        and group in GROUPS
+        and k % BK == 0
+        and k % group == 0
+        and n >= 16
+        and n % 8 == 0
+    )
+
+
+@cache
+def compiled(
+    bits: int,
+    group: int,
+    aligned_n: bool,
+    bm: int = BM,
+    bn: int = BN,
+    wm: int = WM,
+    wn: int = WN,
+) -> Any:
+    header = nax_prefill.header()
+    source = f"""    threadgroup bfloat Ws[{bn} * ({BK} + 8)];
+    qmm_t_nax_tgp_impl<bfloat, {group}, {bits}, {str(aligned_n).lower()}, {bm}, {BK}, {bn}, {wm}, {wn}>(
+        W, S, B, X, Y, Ws, dims[0], dims[1], dims[2],
+        threadgroup_position_in_grid, thread_index_in_threadgroup,
+        simdgroup_index_in_threadgroup, thread_index_in_simdgroup);
+    """
+    name = "nax_raw_" + hashlib.sha256((header + source).encode()).hexdigest()[:16]
+    return mx.fast.metal_kernel(
+        name=name,
+        input_names=["X", "W", "S", "B", "dims"],
+        output_names=["Y"],
+        header=header,
+        source=source,
+    )
+
+
+@cache
+def dimensions(k: int, n: int, m: int) -> mx.array:
+    dims = mx.array([k, n, m], dtype=mx.int32)
+    mx.eval(dims)
+    return dims
+
+
+def matmul(
+    x: mx.array,
+    weight: mx.array,
+    scales: mx.array,
+    biases: mx.array,
+    *,
+    bits: int,
+    group: int,
+    config: tuple[int, int, int, int] | None = None,
+) -> mx.array:
+    """``x`` [M, K] bf16 times the MLX-layout quantized weight [N, K] (transposed): [M, N] bf16, any M.
+
+    ``config`` = (BM, BN, WM, WN): the one tile of this shape. It may depend on the shape (N, K, bits, group) and
+    never on M, so a row's bits do not depend on the call's row count; M is padded to a multiple of BM."""
+    m, k = x.shape
+    n = int(scales.shape[0])
+    bm, bn, wm, wn = config or config_for(n, k, bits, group)
+    padded = ((m + bm - 1) // bm) * bm
+    if padded != m:
+        x = mx.pad(x, [(0, padded - m), (0, 0)])
+    kernel = compiled(bits, group, n % bn == 0, bm, bn, wm, wn)
+    out = kernel(
+        inputs=[x, weight, scales, biases, dimensions(k, n, padded)],
+        grid=(-(-n // bn) * 32, (padded // bm) * wn, wm),
+        threadgroup=(32, wn, wm),
+        output_shapes=[(padded, n)],
+        output_dtypes=[mx.bfloat16],
+    )[0]
+    return out[:m]
+
+
+class NaxRawLinear(nn.QuantizedLinear):
+    """A stock quantized projection whose calls inside split-invariant PREFILL math (a body span of a prompt) run the
+    fixed-tile NAX matmul on the unchanged MLX-layout weight. Everything else (decode, verify, a prompt tail span, a
+    model without split mode) is the stock call, so decode keeps its kernels and its memory. A shape the tile cannot
+    take (a narrow output) runs the stock matmul in fixed ``BM``-row blocks: its weights are tiny, and a block of a
+    fixed height has the same bits wherever it sits."""
+
+    def __call__(self, x: mx.array) -> mx.array:
+        if not (
+            gdn_prefill.split_enabled() and gdn_prefill.in_prefill() and x.ndim >= 2
+        ):
+            return super().__call__(x)
+        group, bits = int(self.group_size), int(self.bits)
+        k = int(self.scales.shape[1]) * group
+        n = int(self.scales.shape[0])
+        lead = x.shape[:-1]
+        x2 = x.reshape(-1, k)
+        dtype = x2.dtype
+        if dtype != mx.bfloat16:
+            x2 = x2.astype(mx.bfloat16)
+        rows = int(x2.shape[0])
+        if eligible(rows, k, n, bits, group) and self.get("biases") is not None:
+            y = matmul(
+                x2, self.weight, self.scales, self.biases, bits=bits, group=group
+            )
+            if "bias" in self:
+                y = y + self["bias"]
+        else:
+            y = mx.concatenate(
+                [
+                    nn.QuantizedLinear.__call__(self, x2[lo : lo + BM])
+                    for lo in range(0, rows, BM)
+                ],
+                axis=0,
+            )
+        return y.reshape(*lead, n).astype(dtype)
+
+
+def install(modules: Any) -> dict:
+    """Swap every stock ``nn.QuantizedLinear`` among ``modules`` (an iterable of (name, module), e.g. a model's
+    ``named_modules()``) to ``NaxRawLinear``; lane linears and any subclass are left alone. Idempotent."""
+    swapped = 0
+    for _, module in modules:
+        if type(module) is nn.QuantizedLinear:
+            module.__class__ = NaxRawLinear
+            swapped += 1
+    return {"nax_raw": swapped}

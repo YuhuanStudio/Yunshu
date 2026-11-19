@@ -49,7 +49,7 @@ drift from the code. An unsupported entry always carries its reason.
 - `spec_dflash`: yes, FlashNextDFlash
 - `spec_ngram`: no, spec runs through the head / DFlash batch, not row drafters
 - `kv_int8`: no, Flash-Next serves bf16 KV only (FlashNextBatch rejects other formats)
-- `split_invariant_prefill`: no, chunked GDN and stock matmuls: a cold run and a hit run the same grid spans
+- `split_invariant_prefill`: no, not yet: with the dense projections lane (YUNSHU_QWEN4_LANE) and NAX the engine engages a partial chain (NAX lane atoms, chunked GDN, prefill scopes: split64-fn-v1-partial) but the MoE, hyper-connection and shared-expert readers are not lane (K-4), so a cold run and a hit run still share the grid spans
 - `replay_slots`: yes, indexer-aware
 - `slot_decode`: no, rows keep their own caches
 - `identity_logits`: no, the layer returns hidden rows; HC mix + head make logits

@@ -123,6 +123,8 @@ def test_suites_refuse_unported_stages():
     assert ab.parse_suite("quick")[1] == ["smoke", "probe", "identity", "apc", "kld", "speed"]
     assert ab.parse_suite("identity,speed")[1] == ["identity", "speed"]
     assert ab.parse_suite("long-speed")[1] == ["speed_long"]
+    assert ab.parse_suite("ttft-long")[1] == ["speed_ttft_long"]
+    assert ab.STAGES["speed_ttft_long"]["cells"] == ("ab_speed_ttft_long",)  # one cell of speed_long
     with pytest.raises(ValueError, match="not ported"):
         ab.parse_suite("websearch")
     with pytest.raises(ValueError):

@@ -23,35 +23,9 @@ class Qwen35Hooks(LoadHooks):
         """Keep the last prompt row on the ordinary prefill forward and convolution."""
         from mlx_vlm.models.qwen3_5.language import Qwen3_5GatedDeltaNet
 
-        from yunshu_engine.kernels.gdn_prefill import (
-            in_prefill_math,
-            install_fused_conv,
-            install_norm_scale,
-            split_enabled,
-        )
+        from yunshu_engine.kernels.gdn_prefill import install_split_hooks
 
-        supports = getattr(lm, "_supports_batch_invariant_decode", None)
-        if not getattr(supports, "_yunshu_split_prefill", False):
-
-            def supported():
-                return not (split_enabled() and in_prefill_math()) and (
-                    supports() if callable(supports) else True
-                )
-
-            supported._yunshu_split_prefill = True  # type: ignore[attr-defined]
-            lm._supports_batch_invariant_decode = supported
-        install_fused_conv(Qwen3_5GatedDeltaNet)
-        install_norm_scale(Qwen3_5GatedDeltaNet)
-        original = Qwen3_5GatedDeltaNet._causal_conv1d_decode
-        if not getattr(original, "_yunshu_split_prefill", False):
-
-            def conv(layer, inputs):
-                if split_enabled() and in_prefill_math():
-                    return layer.conv1d(inputs)
-                return original(layer, inputs)
-
-            conv._yunshu_split_prefill = True  # type: ignore[attr-defined]
-            Qwen3_5GatedDeltaNet._causal_conv1d_decode = conv
+        install_split_hooks(lm, Qwen3_5GatedDeltaNet)
         return "split64-v1"
 
     def ane_ffn_targets(self) -> tuple[type, ...]:
