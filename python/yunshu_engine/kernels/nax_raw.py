@@ -28,18 +28,19 @@ BITS = (2, 3, 4, 5, 6, 8)
 GROUPS = (32, 64, 128)
 
 
-# Narrow outputs (below this many columns) launch too few 64-column threadgroups to fill the GPU (the Flash-Next HC
-# down projection N=320 K=10240: 8 TFLOP/s at 2048 rows with 64x64 tiles). A narrow tile must be checked for
-# CORRECTNESS against the stock matmul, not only for speed: the 64x32 tile of the first sweep returned wrong values
-# (relative error ~1) while being bit-invariant. Until the corrected sweep names one, narrow shapes use the verified
-# tile. The tile follows the SHAPE only, never M.
-NARROW_N = 1024
-NARROW_TILE = (BM, BN, WM, WN)
+# The tile is chosen per SHAPE, never per M, from a sweep that checks every candidate against the stock matmul
+# (modv2-slicek-naxsweep2, real Flash-Next shapes on the M5; 64x32 and 1x4 warp layouts returned wrong values and are
+# excluded): 128x64 tiles with 2x2 warps match or beat stock at 512, 2048 and 8192 rows on every shape from N=320 up
+# (N=320 K=10240: 4.2 / 24.5 / 44.4 TFLOP/s against stock 1.8 / 6.5 / 27.8) and beat 64x64 on all of them. Outputs
+# narrower than SMALL_N are a few GFLOP: they keep the 64x64 tile.
+SMALL_N = 256
+SMALL_TILE = (BM, BN, WM, WN)
+BIG_TILE = (128, 64, 2, 2)
 
 
 def config_for(n: int, k: int, bits: int, group: int) -> tuple[int, int, int, int]:
     """The one tile (BM, BN, WM, WN) of a projection shape; independent of the row count by construction."""
-    return NARROW_TILE if n < NARROW_N else (BM, BN, WM, WN)
+    return SMALL_TILE if n < SMALL_N else BIG_TILE
 
 
 def eligible(m: int, k: int, n: int, bits: int, group: int) -> bool:

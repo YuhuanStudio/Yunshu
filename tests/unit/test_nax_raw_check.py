@@ -84,9 +84,23 @@ def test_the_tile_follows_the_shape_and_never_the_row_count() -> None:
     from yunshu_engine.kernels import nax_raw
 
     assert "m" not in inspect.signature(nax_raw.config_for).parameters
-    assert (
-        nax_raw.config_for(320, 10240, 8, 64) == nax_raw.NARROW_TILE
+    assert nax_raw.config_for(320, 10240, 8, 64) == (
+        128,
+        64,
+        2,
+        2,
     )  # the hyper-connection down projection
-    assert nax_raw.config_for(640, 2560, 8, 128) == nax_raw.NARROW_TILE
-    assert nax_raw.config_for(2560, 6144, 5, 128) == (64, 64, 2, 2)
-    assert nax_raw.config_for(10240, 2560, 8, 64) == (64, 64, 2, 2)
+    assert nax_raw.config_for(640, 2560, 8, 128) == (128, 64, 2, 2)
+    assert nax_raw.config_for(10240, 2560, 8, 64) == (128, 64, 2, 2)
+    assert nax_raw.config_for(48, 2560, 8, 64) == (
+        64,
+        64,
+        2,
+        2,
+    )  # a few GFLOP: the plain tile
+    # tiles the sweep found wrong (relative error ~1 against stock) are never chosen
+    for n in (16, 48, 255, 256, 320, 2560, 12288):
+        assert nax_raw.config_for(n, 2560, 8, 64) not in (
+            (64, 32, 2, 2),
+            (64, 64, 1, 4),
+        )
