@@ -6,6 +6,12 @@ A new patch must be added here with a rule, or test_isolation_registry fails.
 """
 
 OPEN: dict[str, str] = {
+    "arch/qwen35/kernels/omlx/__init__.py::apply": "A9",
+    "arch/qwen35/kernels/omlx/qwen35_verify_linear.py::apply": "A10",
+    "arch/qwen35/kernels/omlx/qwen35_verify_sdpa_split.py::apply_qwen35_verify_sdpa_split_patch": "A11",
+    "kernels/attn_prefill.py::_install": "A12",
+    "kernels/gdn_prefill.py::install": "A4",
+    "kernels/sdpa_chunk.py::install": "A15",
     "arch/qwen35/dflash_context.py::_install_context_window": "A14",
     "arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": "A18",
     "arch/qwen35/kernels/omlx/qwen35_verify_qmm.py::_patch_verify_grouped_linears": "A8",
@@ -21,6 +27,25 @@ OPEN: dict[str, str] = {
 }
 
 GATED: dict[str, str] = {
+    "ane/ffn_program.py::allocate": "ANE program instance state",
+    "arch/qwen35/dflash_tree.py::share_masks": "per-instance tree layer state",
+    "arch/qwen35/kernels/_variant.py::load_variant": "loads a variant of yunshu's own module",
+    "arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::configure_qwen4_decode": "per-instance mark on Qwen4 GDN modules only",
+    "arch/qwen35/kernels/omlx_q4/qwen35_gdn_prework.py::configure_qwen4_decode": "per-instance mark on Qwen4 GDN modules only",
+    "arch/qwen35/kernels/omlx/qwen35_gdn_verify_fused.py::_commit_replay": "cache instance state",
+    "arch/qwen35/kernels/omlx/qwen35_gdn_verify_fused.py::record_block": "cache instance state",
+    "expert_stream.py::__init__": "expert-stream instance weights",
+    "expert_stream.py::_on_stack": "expert-stream instance weights",
+    "expert_stream.py::attach": "expert-stream instance weights",
+    "image_processor_fixes.py::install": "gemma4 / embedding_gemma2 image processor modules only, non-arithmetic",
+    "kernels/batch_invariant.py::mark_target": "per-instance _yunshu_invariant mark",
+    "kernels/cache_restore.py::install": "exact KV restore, falls through to the original",
+    "kernels/lane_layers.py::install": "Qwen3.5 verifier methods only; Qwen4 overrides both",
+    "kernels/nax_raw.py::install": "per-instance class swap on the lm passed",
+    "kernels/window_rows.py::mark": "per-instance mark",
+    "kernels/window_ssm.py::mark": "per-instance mark",
+    "moe_optimization.py::apply_moe_top_k": "per-instance top_k, a lossy user option",
+    "spec_metrics.py::install": "counters only",
     "ane_ffn_runtime.py::_patch_mlp_class": "per-instance _ane_index mark; unmarked MLPs fall through",
     "arch/qwen35/dflash_context.py::install": "adds a missing method only when the class lacks it",
     "arch/qwen35/kernels/omlx/qwen35_gdn_verify_fused.py::apply_arrays_cache_replay_patch": "cache bookkeeping, harmless stacking",
@@ -57,4 +82,4 @@ GATED: dict[str, str] = {
     "vlm_engine.py::_quantize_shape_safety_patch": "scoped context manager",
 }
 
-OPEN_BUDGET = 12
+OPEN_BUDGET = 18

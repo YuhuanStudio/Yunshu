@@ -21,6 +21,21 @@ _MODULE_ALIAS = {"q35", "q4_lang", "mx", "nn"}
 _SKIP_BASES = {"self", "cls._instance", "os", "sys", "logging", "np"}
 
 
+# setattr(mod, name, fn) on a module object found at run time (a model module, a speculative module) or an instance mark
+_INSTANCE_OR_MODULE_NAMES = {"mod", "module", "m"}
+
+
+def _imported_names(tree: ast.AST) -> set[str]:
+    """Lower-case names bound by an import: modules whose attributes are shared by every family."""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names |= {(a.asname or a.name.split(".")[0]) for a in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            names |= {(a.asname or a.name) for a in node.names}
+    return {n for n in names if n and n[0].islower() and n not in {"annotations", "np"}}
+
+
 def _base_name(node: ast.AST) -> str | None:
     if isinstance(node, ast.Name):
         return node.id
@@ -41,8 +56,8 @@ def _shared(base: str) -> bool:
 
 
 class _Visitor(ast.NodeVisitor):
-    def __init__(self, rel: str) -> None:
-        self.rel, self.stack, self.sites = rel, [], set()
+    def __init__(self, rel: str, imported: set[str]) -> None:
+        self.rel, self.stack, self.sites, self.imported = rel, [], set(), imported
 
     def _fn(self, node) -> None:
         self.stack.append(node.name)
@@ -52,7 +67,11 @@ class _Visitor(ast.NodeVisitor):
     visit_FunctionDef = visit_AsyncFunctionDef = _fn  # noqa: N815
 
     def _add(self, base: str | None, attr: str) -> None:
-        if base and _shared(base):
+        if base and (
+            _shared(base)
+            or base.split(".")[0] in self.imported
+            or base in _INSTANCE_OR_MODULE_NAMES
+        ):
             self.sites.add(
                 f"{self.rel}::{self.stack[0] if self.stack else '<module>'}::{base}.{attr}"
             )
@@ -70,8 +89,12 @@ class _Visitor(ast.NodeVisitor):
             and len(node.args) >= 2
         ):
             attr = node.args[1]
-            if isinstance(attr, ast.Constant) and isinstance(attr.value, str):
-                self._add(_base_name(node.args[0]), attr.value)
+            name = (
+                attr.value
+                if isinstance(attr, ast.Constant) and isinstance(attr.value, str)
+                else "<dynamic>"
+            )
+            self._add(_base_name(node.args[0]), name)
         self.generic_visit(node)
 
 
@@ -79,7 +102,8 @@ def scan() -> set[str]:
     sites: set[str] = set()
     for path in sorted(PY.rglob("*.py")):
         rel = str(path.relative_to(PY))
-        visitor = _Visitor(rel)
-        visitor.visit(ast.parse(path.read_text()))
+        tree = ast.parse(path.read_text())
+        visitor = _Visitor(rel, _imported_names(tree))
+        visitor.visit(tree)
         sites |= visitor.sites
     return sites
