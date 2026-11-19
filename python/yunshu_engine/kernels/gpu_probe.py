@@ -10,7 +10,7 @@ the cached answer is the hardware's, not the caller's."""
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import mlx.core as mx
@@ -146,8 +146,7 @@ def _metallib_has_nax() -> bool:
 
 
 @functools.cache
-def caps() -> DeviceCaps:
-    """The device's caps, read once per process (always the GPU's, whatever the caller's default device is)."""
+def _read_caps() -> DeviceCaps:
     import importlib.metadata
     import platform
 
@@ -162,5 +161,59 @@ def caps() -> DeviceCaps:
     return build_caps(info, os_version=platform.mac_ver()[0] or "0", mlx_version=mlx, metallib_nax=_metallib_has_nax())
 
 
+_CERTS: dict[str, bool] = {}
+
+
+def caps() -> DeviceCaps:
+    """The device's caps, read once per process (always the GPU's, whatever the caller's default device is)."""
+    return _read_caps()
+
+
+def _cert_file():
+    from .. import paths
+
+    return paths.home() / "cache" / "device_certs.json"
+
+
+def certified(name: str, run: Callable[[], bool], *, version: str = "1") -> bool:
+    """Run a hardware self-test once per device + OS + MLX (``DeviceCaps.fingerprint``) and remember a PASS.
+
+    The result is memoised in the process and a pass is also stored in ``~/.yunshu/cache/device_certs.json`` under
+    ``fingerprint|name|version``, so a restart does not recompile the probe kernels; a failure is never stored (a transient
+    GPU error must not disable a kernel until the OS or MLX changes). ``version`` invalidates stored passes when the self-test changes.
+    """
+    import json
+    import os
+
+    key = f"{caps().fingerprint()}|{name}|{version}"
+    if key in _CERTS:
+        return _CERTS[key]
+    path = _cert_file()
+    try:
+        if json.loads(path.read_text()).get(key) is True:
+            _CERTS[key] = True
+            return True
+    except (OSError, ValueError, AttributeError):
+        pass
+    with gpu_scope():
+        ok = bool(run())
+    _CERTS[key] = ok
+    if ok:
+        try:
+            try:
+                stored = json.loads(path.read_text())
+            except (OSError, ValueError):
+                stored = {}
+            stored[key] = True
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(f".{os.getpid()}.tmp")
+            tmp.write_text(json.dumps(stored, indent=1))
+            os.replace(tmp, path)
+        except OSError:
+            pass
+    return ok
+
+
 def reset_caps_for_tests() -> None:
-    caps.cache_clear()
+    _read_caps.cache_clear()
+    _CERTS.clear()

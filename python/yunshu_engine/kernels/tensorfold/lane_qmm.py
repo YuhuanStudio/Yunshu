@@ -432,30 +432,31 @@ def _ready() -> bool:
     """
     _resolve_variant()
     if not _READY:
-        generation = _generation(str(gpu_probe.device_info().get("architecture", "")))
-        if generation is not None and 13 <= generation <= 18:
-            _READY.append(True)
-            return True
-        try:
-            k = 512
-            x = ((mx.arange(33 * k).reshape(33, k) % 29 - 14) / 16).astype(mx.bfloat16)
-            for bits, n, group in ((4, 48, 64), (4, 64, 32), (2, 16, 64),
-                                   (3, 48, 64), (5, 16, 64), (6, 48, 64), (8, 64, 64)):
-                w = ((mx.arange(n * k).reshape(n, k) % 37 - 18) / 128).astype(mx.bfloat16)
-                weight, scales, biases = mx.quantize(w, group_size=group, bits=bits)
-                sbt = pack_scales(scales, biases)
-                y = lane_matmul(x, weight, sbt, group=group)
-                one = lane_matmul(x[:1], weight, sbt, group=group)
-                ref = mx.quantized_matmul(x, weight, scales, biases, transpose=True,
-                                          group_size=group, bits=bits)
-                if not mx.array_equal(y[:1], one).item():
-                    raise RuntimeError("tensor-op rows differ from singleton")
-                if not (mx.max(mx.abs(y.astype(mx.float32) - ref.astype(mx.float32))) < 0.05).item():
-                    raise RuntimeError("tensor-op result differs from reference")
-            _READY.append(True)
-        except Exception:
-            _READY.append(False)
+        _READY.append(gpu_probe.certified("lane_qmm", _selftest))
     return _READY[0]
+
+
+def _selftest() -> bool:
+    """The certification run, once per device + OS + MLX (``gpu_probe.certified``; it replaced the list of generations admitted untested)."""
+    try:
+        k = 512
+        x = ((mx.arange(33 * k).reshape(33, k) % 29 - 14) / 16).astype(mx.bfloat16)
+        for bits, n, group in ((4, 48, 64), (4, 64, 32), (2, 16, 64),
+                               (3, 48, 64), (5, 16, 64), (6, 48, 64), (8, 64, 64)):
+            w = ((mx.arange(n * k).reshape(n, k) % 37 - 18) / 128).astype(mx.bfloat16)
+            weight, scales, biases = mx.quantize(w, group_size=group, bits=bits)
+            sbt = pack_scales(scales, biases)
+            y = lane_matmul(x, weight, sbt, group=group)
+            one = lane_matmul(x[:1], weight, sbt, group=group)
+            ref = mx.quantized_matmul(x, weight, scales, biases, transpose=True,
+                                      group_size=group, bits=bits)
+            if not mx.array_equal(y[:1], one).item():
+                raise RuntimeError("tensor-op rows differ from singleton")
+            if not (mx.max(mx.abs(y.astype(mx.float32) - ref.astype(mx.float32))) < 0.05).item():
+                raise RuntimeError("tensor-op result differs from reference")
+        return True
+    except Exception:
+        return False
 
 
 # -- routing the model's projections --------------------------------------------------------
