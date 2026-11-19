@@ -54,7 +54,7 @@ tiers = ["ab"]
 est_s = 600
 timing = true
 mode = "followup"
-facts = [2300, 9200]
+tokens = [32768, 131072]  # token targets (fitted with the served tokenizer; 23 tokens per fact on Flash-Next, not 14.6)
 think_s = 12
 reps = 2
 max_noise = 1.0
@@ -69,7 +69,7 @@ tiers = ["ab"]
 est_s = 600
 timing = true
 mode = "ttft"
-facts = [2300, 9200]
+tokens = [32768, 131072]  # token targets (fitted with the served tokenizer; 23 tokens per fact on Flash-Next, not 14.6)
 reps = 2
 max_noise = 1.0
 
@@ -88,8 +88,8 @@ min_tokens = 1500
 reps = 2
 max_noise = 1.0
 prompts = [
-  {name = "c32k", facts = 2300, ask = "Write a very long, detailed story that uses as many of the ledger volumes above as you can. Do not stop early."},
-  {name = "c128k", facts = 9200, ask = "Write a very long, detailed story that uses as many of the ledger volumes above as you can. Do not stop early."},
+  {name = "c32k", tokens = 32768, ask = "Write a very long, detailed story that uses as many of the ledger volumes above as you can. Do not stop early."},
+  {name = "c128k", tokens = 131072, ask = "Write a very long, detailed story that uses as many of the ledger volumes above as you can. Do not stop early."},
 ]
 
 [cell.ab_round_profile]

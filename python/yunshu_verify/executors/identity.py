@@ -38,6 +38,14 @@ def facts(n: int) -> str:
     )
 
 
+QUESTION = "\nQuestion: which ledger volume is on shelf 12?"
+
+
+def notes_text(n: int) -> str:
+    """The notes of ``n`` facts with the question the TTFT samples ask about them."""
+    return facts(n) + QUESTION
+
+
 FILLER = facts(60)  # short prompts (concurrency)
 # A hybrid model snapshots its prefix state every 2048 tokens, so a prefix is only reusable once it is longer than that grid;
 # 240 facts are about 3.4k tokens, which also exceeds a plain-attention cache's block size by far.
