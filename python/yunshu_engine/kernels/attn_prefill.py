@@ -110,7 +110,18 @@ def header(align_q: bool, align_k: bool) -> str:
     prefix = re.sub(
         r'^\s*#include "([^"]+)"', lambda m: expand(m[1]), prefix, flags=re.M
     )
+    check_constants_fixed(prefix)
     return prefix + signature + impl
+
+
+def check_constants_fixed(prefix: str) -> None:
+    """A function constant left unspecialized aborts the process when the pipeline is built (Metal validation), so
+    a new upstream constant must refuse the header here, where ``enable`` falls back to stock, not at the first prefill."""
+    left = re.findall(r"constant \w+ \w+ \[\[function_constant\(\d+\)\]\]", prefix)
+    if left:
+        raise ValueError(
+            f"unspecialized function constants in the installed MLX: {left}"
+        )
 
 
 @cache
@@ -291,7 +302,10 @@ def enable() -> bool:
     try:
         header(True, True)
         header(False, False)
-    except (OSError, ValueError, RuntimeError):
+    except (OSError, ValueError, RuntimeError) as exc:
+        logger.warning(
+            "Prefill attention BQ32 not enabled, stock attention stays: %s", exc
+        )
         return False
     _install()
     _STATE["enabled"] = True

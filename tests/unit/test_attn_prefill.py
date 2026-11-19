@@ -147,6 +147,17 @@ def test_reviewed_mlx_versions_keep_m5_prefill_device_support(monkeypatch, versi
 
     from yunshu_engine.kernels import gpu_probe
 
-    c = gpu_probe.build_caps({"device_name": "Apple M5 Pro", "architecture": "applegpu_g17s"}, os_version="26.2", mlx_version=version, metallib_nax=True)
+    c = gpu_probe.build_caps(
+        {"device_name": "Apple M5 Pro", "architecture": "applegpu_g17s"},
+        os_version="26.2",
+        mlx_version=version,
+        metallib_nax=True,
+    )
     monkeypatch.setattr(gpu_probe, "caps", lambda: c)
     assert ap.supported_device()
+
+
+def test_a_new_unspecialized_function_constant_refuses_the_header():
+    ap.check_constants_fixed("constant bool x = true;\nconstant int window_size = 0;")
+    with pytest.raises(ValueError, match="window_size"):
+        ap.check_constants_fixed("constant int window_size [[function_constant(304)]];")
