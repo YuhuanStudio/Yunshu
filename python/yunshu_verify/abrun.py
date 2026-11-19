@@ -32,7 +32,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import REPO_ROOT, ab, queue, report, runner
+from . import REPO_ROOT, ab, queue, report, runner, tokensize
 from .abstages import ExtraStages, engaged_specs, strip_annotations
 from . import coverage as cov
 from .executors import Ctx, Outcome
@@ -248,6 +248,17 @@ def parse_kv(items: list | None) -> dict:
         k, v = it.split("=", 1)
         out[k] = v
     return out
+
+
+def round_cell_overrides(ctx: str | None) -> dict:
+    """``--ctx`` (token targets) for the speed_long cells that take TTFT / follow-up sizes; the executor fits the notes to them. The
+    decode and concurrent cells keep their own spec sizes (their prompts carry names or a single size, not a TTFT ladder)."""
+    from . import pairedspeed as ps
+
+    if not ctx:
+        return {}
+    toks = ps.ctx_sizes(ctx)
+    return {c: {"tokens": toks} for c in ("ab_speed_ttft_long", "ab_speed_followup_long")}
 
 
 # -- the arm worker (what a gpuq job runs) --------------------------------------------------------------------------------------
@@ -666,7 +677,7 @@ class Runner(ExtraStages):
                 "capture_dir": str(d / "captures" / key),
                 "log_dir": str(d / "logs"),
             }
-            spec["cells"] = {}
+            spec["cells"] = round_cell_overrides(self.a.ctx)
             spec_file = d / f"{key}.spec.json"
             spec_file.write_text(json.dumps(spec, indent=1))
             (d / "captures" / key).mkdir(parents=True, exist_ok=True)
@@ -1494,7 +1505,7 @@ class Runner(ExtraStages):
         from . import pairedspeed as ps
 
         key = "speed.pairs"
-        sizes = [max(10, round(int(x) / 14.6)) for x in self.a.ctx.split(",")] if self.a.ctx else [70, 560]
+        sizes = ps.ctx_sizes(self.a.ctx)  # token targets, fitted to the served tokenizer by the worker
         loads = 1 if self.resident() else 4
         budget = float(self.a.budget_min) * 60 if self.a.budget_min else (ps.BUDGET_S if self.resident() else ps.BUDGET_ALTERNATING_S)
         spec = {
@@ -1658,7 +1669,7 @@ class Runner(ExtraStages):
                             "unit": unit,
                             "n": r["n"],
                             "noise": r["noise_pct"],
-                            "ctx": int(r["metric"].split("@")[1])
+                            "ctx": tokensize.parse_tokens(r["metric"].split("@")[1])
                             if "@" in r["metric"]
                             else None,
                             "kind": "ab",

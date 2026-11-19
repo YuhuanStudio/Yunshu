@@ -12,8 +12,9 @@ number honest:
 * a generation that stops before ``min_tokens`` cannot measure a decode rate and fails the cell;
 * the cell is ``timing = true``: a job the queue latched as contended turns its PASS into INCONCLUSIVE.
 
-``mode = "ttft"``: for each size in ``facts`` (a size is a number of reference facts; about 14 tokens each), cold TTFT then
-warm TTFT. ``mode = "decode"``: decode tokens/s of one long generation. ``mode = "concurrent"``: ``n`` streams at once,
+``mode = "ttft"``: for each size in ``tokens`` (a token target: the notes are fitted to it with the served model's own count,
+``/v1/messages/count_tokens``, and the size is labelled with the measured count, ``32k``), cold TTFT then warm TTFT. The older
+``facts`` form (a number of reference facts) is kept for the cells that name it. ``mode = "decode"``: decode tokens/s of one long generation. ``mode = "concurrent"``: ``n`` streams at once,
 total tokens per second of wall time next to the solo rate.
 
     [cell.speed_ttft]
@@ -32,13 +33,52 @@ import time
 import uuid
 
 from ..spec import Cell
+from ..tokensize import fit, fmt_tokens
 from . import Ctx, Fail, Outcome, register
 from . import _wire as w
-from .identity import facts
+from .identity import facts, notes_text
 
 MODES = ("ttft", "decode", "concurrent", "followup")
 DEFAULT_NOISE = 0.10
 COUNT_PROMPT = "Count upward from 1, writing each number followed by a space, and keep counting without stopping."
+
+
+def _sizes_ok(p: dict) -> bool:
+    if "tokens" in p:
+        return isinstance(p["tokens"], list) and bool(p["tokens"]) and all(isinstance(x, int) and x >= 64 for x in p["tokens"])
+    return isinstance(p.get("facts"), list) and bool(p.get("facts")) and all(isinstance(x, int) and x >= 10 for x in p["facts"])
+
+
+def sized_notes(count, p: dict) -> list[tuple[str, int, str]]:
+    """(label, n_facts, text) per size. ``tokens`` (the form ``--ctx`` sets too, and it wins over ``facts``) are token targets fitted with
+    ``count(text) -> tokens`` (the served tokenizer); the label is the measured count rounded (``32k``). ``facts`` keep the notes as they
+    are, labelled by the fact count as before."""
+    if "tokens" in p:
+        out = []
+        for t in p["tokens"]:
+            n, text, _toks = fit(int(t), count, notes_text)
+            out.append((fmt_tokens(int(t)), n, text))  # the target labels the metric, as in pairedspeed
+        return out
+    return [(str(n), n, notes_text(n)) for n in p["facts"]]
+
+
+def _decode_text(ctx: Ctx, k: dict) -> str:
+    """The prompt of one decode prompt: its text, or its notes (``tokens``: fitted to the target with the served count) plus its ask."""
+    if "text" in k:
+        return k["text"]
+    notes = fit(int(k["tokens"]), _counter(ctx), facts)[1] if "tokens" in k else facts(k["facts"])
+    return notes + "\n" + k.get("ask", COUNT_PROMPT)
+
+
+def _counter(ctx: Ctx):
+    def count(text: str) -> int:
+        body = {"model": ctx.vars["model"], "messages": [{"role": "user", "content": text}]}
+        r = ctx.client.post("/v1/messages/count_tokens", json=body, timeout=600)  # a 128K prompt is counted in one request
+        if r.status_code != 200:
+            raise Fail(f"POST /v1/messages/count_tokens -> {r.status_code}: {r.text[:120]}")
+        return int(r.json()["input_tokens"])
+
+    return count
 
 
 def validate(cell: Cell) -> None:
@@ -49,20 +89,16 @@ def validate(cell: Cell) -> None:
         raise ValueError(
             "a speed cell must be timing = true (a contended job must not pass it)"
         )
-    if p["mode"] == "ttft" and not (
-        isinstance(p.get("facts"), list)
-        and p["facts"]
-        and all(isinstance(x, int) and x >= 10 for x in p["facts"])
-    ):
-        raise ValueError("ttft needs `facts`: a non-empty list of integers >= 10")
-    if p["mode"] == "followup" and not (
-        isinstance(p.get("facts"), list) and p["facts"] and all(isinstance(x, int) and x >= 10 for x in p["facts"])
-    ):
-        raise ValueError("followup needs `facts`: a non-empty list of integers >= 10")
+    if p["mode"] == "ttft" and not _sizes_ok(p):
+        raise ValueError("ttft needs `tokens` (a non-empty list of token targets >= 64) or `facts` (integers >= 10)")
+    if p["mode"] == "followup" and not _sizes_ok(p):
+        raise ValueError("followup needs `tokens` (a non-empty list of token targets >= 64) or `facts` (integers >= 10)")
     if p["mode"] == "decode" and "prompts" in p and not (
-        isinstance(p["prompts"], list) and p["prompts"] and all(k.get("name") and (("text" in k) != ("facts" in k)) for k in p["prompts"])
+        isinstance(p["prompts"], list)
+        and p["prompts"]
+        and all(k.get("name") and sum(x in k for x in ("text", "facts", "tokens")) == 1 for k in p["prompts"])
     ):
-        raise ValueError("decode `prompts` is a non-empty list of {name, text | facts (+ ask)}")
+        raise ValueError("decode `prompts` is a non-empty list of {name, text | facts | tokens (+ ask)}")
     if "reps" in p and not (isinstance(p["reps"], int) and 2 <= p["reps"] <= 10):
         raise ValueError("reps must be an integer between 2 and 10")
     if p["mode"] == "concurrent" and "facts" in p and not (isinstance(p["facts"], int) and p["facts"] >= 10):
@@ -123,8 +159,7 @@ def _ttft(cell: Cell, ctx: Ctx) -> Outcome:
     w.timed_stream(
         client, m, "Say hello in one short sentence.", 8
     )  # warm-up, discarded
-    for n_facts in p["facts"]:
-        text = facts(n_facts) + "\nQuestion: which ledger volume is on shelf 12?"
+    for label, _n, text in sized_notes(_counter(ctx), p):
 
         def cold(text=text):
             return w.timed_stream(
@@ -138,7 +173,7 @@ def _ttft(cell: Cell, ctx: Ctx) -> Outcome:
         toks = c_res[0]["prompt_tokens"]
         if any(r["cached"] for r in c_res):
             bad.append(
-                f"{n_facts} facts: a nonce-prefixed request reported cached_tokens > 0, so it was not cold"
+                f"{label}: a nonce-prefixed request reported cached_tokens > 0, so it was not cold"
             )
         warm_prompt = f"[session {uuid.uuid4().hex[:12]}] {text}"
         w.timed_stream(client, m, warm_prompt, 8)  # fills the cache; not measured
@@ -153,7 +188,7 @@ def _ttft(cell: Cell, ctx: Ctx) -> Outcome:
         )
         if claims and not all(r["cached"] > 0 for r in h_res):
             bad.append(
-                f"{n_facts} facts: the card claims a prefix cache but a repeated prompt reported cached_tokens 0"
+                f"{label}: the card claims a prefix cache but a repeated prompt reported cached_tokens 0"
             )
         cold_med, warm_med = (
             statistics.median(r["ttft_s"] for r in c_res),
@@ -161,15 +196,15 @@ def _ttft(cell: Cell, ctx: Ctx) -> Outcome:
         )
         if claims and warm_med >= cold_med:
             bad.append(
-                f"{n_facts} facts: warm TTFT {warm_med:.3f} s is not below cold TTFT {cold_med:.3f} s"
+                f"{label}: warm TTFT {warm_med:.3f} s is not below cold TTFT {cold_med:.3f} s"
             )
         noisy += [
-            f"{n_facts} facts {k}"
+            f"{label} {k}"
             for k, nz in (("cold", c_noise), ("warm", h_noise))
             if nz > mx_noise
         ]
-        metrics += [metric("ttft_cold_s", [r["ttft_s"] for r in c_res], "s", c_noise, toks, size=n_facts),
-                    metric("ttft_warm_s", [r["ttft_s"] for r in h_res], "s", h_noise, toks, size=n_facts)]  # fmt: skip
+        metrics += [metric("ttft_cold_s", [r["ttft_s"] for r in c_res], "s", c_noise, toks, size=label),
+                    metric("ttft_warm_s", [r["ttft_s"] for r in h_res], "s", h_noise, toks, size=label)]  # fmt: skip
     return _verdict(bad, noisy, metrics, mx_noise)
 
 
@@ -184,7 +219,7 @@ def _decode(cell: Cell, ctx: Ctx) -> Outcome:
     m, client = ctx.vars["model"], ctx.client
     # `prompts` = [{name, text | facts + ask}]: one decode rate per prompt (metric decode_tps_<name>); without it the counting prompt
     kinds = [
-        {"name": k["name"], "text": k["text"] if "text" in k else facts(k["facts"]) + "\n" + k.get("ask", COUNT_PROMPT)}
+        {"name": k["name"], "text": _decode_text(ctx, k)}
         for k in (p.get("prompts") or [{"name": "", "text": COUNT_PROMPT}])
     ]
     w.timed_stream(client, m, COUNT_PROMPT, 16)  # warm-up, discarded
@@ -230,8 +265,7 @@ def _followup(cell: Cell, ctx: Ctx) -> Outcome:
     m, client = ctx.vars["model"], ctx.client
     w.timed_stream(client, m, "Say hello in one short sentence.", 8)  # warm-up, discarded
     metrics, noisy, bad = [], [], []
-    for n_facts in p["facts"]:
-        text = facts(n_facts) + "\nQuestion: which ledger volume is on shelf 12?"
+    for label, _n, text in sized_notes(_counter(ctx), p):
 
         def one(text=text):
             first = f"[session {uuid.uuid4().hex[:12]}] {text}"
@@ -246,12 +280,12 @@ def _followup(cell: Cell, ctx: Ctx) -> Outcome:
 
         res, nz = repeat(one, reps, max_reps, mx_noise, "ttft_s")
         if claims and not all(r["cached"] > 0 for r in res):
-            bad.append(f"{n_facts} facts: the card claims a prefix cache but a follow-up reported cached_tokens 0")
+            bad.append(f"{label}: the card claims a prefix cache but a follow-up reported cached_tokens 0")
         dn = noise([r["decode_tps"] for r in res])
-        noisy += [f"{n_facts} facts {k}" for k, v in (("followup ttft", nz), ("followup decode", dn)) if v > mx_noise]
+        noisy += [f"{label} {k}" for k, v in (("followup ttft", nz), ("followup decode", dn)) if v > mx_noise]
         metrics += [
-            metric("ttft_followup_s", [r["ttft_s"] for r in res], "s", nz, res[0]["prompt_tokens"], size=n_facts),
-            metric("decode_followup_tps", [r["decode_tps"] for r in res], "tok/s", dn, res[0]["prompt_tokens"], size=n_facts),
+            metric("ttft_followup_s", [r["ttft_s"] for r in res], "s", nz, res[0]["prompt_tokens"], size=label),
+            metric("decode_followup_tps", [r["decode_tps"] for r in res], "tok/s", dn, res[0]["prompt_tokens"], size=label),
         ]
     return _verdict(bad, noisy, metrics, mx_noise)
 

@@ -24,7 +24,8 @@ import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from .executors.identity import facts
+from . import tokensize
+from .executors.identity import notes_text
 
 TOL_PCT = 2.0  # a candidate may be this much worse (percent) and still pass
 MIN_PAIRS = 10  # no decision before this many paired blocks
@@ -38,10 +39,12 @@ DRIFT_RHO = 0.7  # |Spearman rho| of sample vs repeat index
 DRIFT_GROWTH_PCT = 25.0  # and the later half's median differs from the earlier half's by this much
 BUDGET_S = 780.0
 BUDGET_ALTERNATING_S = 1800.0  # one arm resident at a time: every swap is a model load
-PREFIX_MIN_FACTS = 240
+PREFIX_MIN_TOKENS = 3072  # the 2048-token checkpoint grid: a prefix shorter than 2 grid steps is not reusable (identity.LONG_PREFIX, 240 facts, is about 3.4k tokens)
 ABS_FLOOR_MS = 0.5  # a time metric whose median moved by less than this is timer granularity, never a regression
 COUNT_PROMPT = "Count upward from 1, writing each number followed by a space, and keep counting without stopping."
 HEADERS = {"ttft_ms": "x-yunshu-ttft-ms", "decode_tps": "x-yunshu-decode-tps", "cached": "x-yunshu-cached-tokens"}
+DEFAULT_TOKENS = (1024, 8192)  # the TTFT sizes when --ctx is not given (the old 70 and 560 facts at about 14.6 tokens each)
+TTFT_KINDS = ("ttft_cold", "ttft_warm", "ttft_prefix")
 
 
 # decode speed depends on the text (speculative acceptance differs between prose, code and Chinese): one decode workload per kind
@@ -51,7 +54,8 @@ PROMPTS = {'prose': 'Write a long, detailed essay about the history of the print
 @dataclass(frozen=True)
 class Workload:
     """One thing measured: ``kind`` ttft_cold (fresh prompt), ttft_warm (a repeated prompt: whole prefix cached), ttft_prefix (a cached
-    prefix plus a fresh tail), decode (one long generation); ``size`` is a number of reference facts (about 14 tokens each)."""
+    prefix plus a fresh tail), decode (one long generation); ``size`` is the TTFT prompt's token target, the metric name is that target
+    (``ttft_cold@32k``) and the Sampler fits the notes to it with the served tokenizer (the real count is in the row's ``prompt_tokens``)."""
 
     kind: str
     size: int = 0
@@ -60,7 +64,11 @@ class Workload:
 
     @property
     def name(self) -> str:
-        return f"{self.kind}:{self.tag}" if self.tag else (f"{self.kind}@{self.size}" if self.size else self.kind)
+        if self.tag:
+            return f"{self.kind}:{self.tag}"
+        if self.size and self.kind in TTFT_KINDS:
+            return f"{self.kind}@{tokensize.fmt_tokens(self.size)}"
+        return f"{self.kind}@{self.size}" if self.size else self.kind
 
     @property
     def is_agentic(self) -> bool:
@@ -92,13 +100,45 @@ def agent_bodies(directory: str | os.PathLike | None = None) -> dict[str, dict]:
     return out
 
 
-def default_workloads(sizes: Iterable[int] = (70, 560), decode_pairs: int = 60, bodies: Iterable[str] = ()) -> list[Workload]:
+def ctx_sizes(ctx: str | None) -> list[int]:
+    """The TTFT token targets of ``--ctx`` (``1024,8192``), or the defaults. ValueError on a non-integer, a target under 64 tokens, or
+    two targets with one metric label (``1000,1024`` would share ``1k``)."""
+    if not ctx:
+        return list(DEFAULT_TOKENS)
+    out = [int(x) for x in ctx.split(",")]
+    if any(x < 64 for x in out):
+        raise ValueError(f"--ctx targets must be at least 64 tokens: {ctx!r}")
+    labels = [tokensize.fmt_tokens(x) for x in out]
+    if len(set(labels)) != len(labels):
+        raise ValueError(f"--ctx targets share a metric label ({', '.join(labels)}): use targets that differ by more than rounding")
+    return out
+
+
+def count_tokens(client, model: str, text: str) -> int:
+    """The served model's own count of one user turn (``/v1/messages/count_tokens``)."""
+    r = client.post("/v1/messages/count_tokens", json={"model": model, "messages": [{"role": "user", "content": text}]}, timeout=600)
+    if r.status_code != 200:
+        raise RuntimeError(f"POST /v1/messages/count_tokens -> {r.status_code}: {r.text[:200]}")
+    return int(r.json()["input_tokens"])
+
+
+def fit_targets(workloads: Iterable[Workload], count: Callable[[str], int]) -> dict[int, tuple[int, int]]:
+    """target tokens -> (n_facts, tokens): each distinct TTFT target's notes fitted with ``count`` (the served tokenizer)."""
+    fitted: dict[int, tuple[int, int]] = {}
+    for w in workloads:
+        if w.kind in TTFT_KINDS and w.size and w.size not in fitted:
+            n, _, toks = tokensize.fit(w.size, count, notes_text)
+            fitted[w.size] = (n, toks)
+    return fitted
+
+
+def default_workloads(sizes: Iterable[int] = DEFAULT_TOKENS, decode_pairs: int = 60, bodies: Iterable[str] = ()) -> list[Workload]:
     out = [Workload("decode", 0, decode_pairs, tag=t) for t in PROMPTS]
     for n in sizes:
         out.append(Workload("ttft_warm", n, 80))
-        if n >= PREFIX_MIN_FACTS:  # a hybrid model snapshots every 2048 tokens: a shorter prefix is not reusable with a new tail
+        if n >= PREFIX_MIN_TOKENS:  # a hybrid model snapshots every 2048 tokens: a shorter prefix is not reusable with a new tail
             out.append(Workload("ttft_prefix", n, 40))
-        out.append(Workload("ttft_cold", n, 12 if n <= 150 else 8))
+        out.append(Workload("ttft_cold", n, 12 if n <= 2048 else 8))
     for b in bodies:  # real agent traffic: a recorded request cold (nonce) and its follow-up on a warm prefix
         out += [Workload("agentic_cold", 0, 8, tag=b), Workload("agentic_warm", 0, 30, tag=b)]
     return out
@@ -256,6 +296,8 @@ class Sampler:
         self.n = 0
         ask(client, model, "Say hello in one short sentence.", 8)  # warm-up, discarded
         ask(client, model, COUNT_PROMPT, 16)
+        # each TTFT target's notes, fitted with this server's own tokenizer: the same model on both arms gives the same notes
+        self.notes = fit_targets(workloads, lambda text: count_tokens(client, model, text))
         for w in workloads:
             if w.kind in ("ttft_warm", "ttft_prefix") and w.size not in self.warm:
                 self.warm[w.size] = self._text(w.size, "p")
@@ -296,8 +338,14 @@ class Sampler:
             raise RuntimeError(f"POST /v1/chat/completions -> {r.status_code}: {r.text[:200]}")
         return {"ttft_ms": header_float(r, "ttft_ms"), "decode_tps": header_float(r, "decode_tps"), "cached": int(header_float(r, "cached") or 0), "wall_ms": wall}
 
-    def _text(self, size: int, tag: str) -> str:
-        return f"[{tag} {self.nonce}] " + facts(size) + "\nQuestion: which ledger volume is on shelf 12?"
+    def _text(self, target: int, tag: str) -> str:
+        return f"[{tag} {self.nonce}] " + notes_text(self.n_facts(target))
+
+    def n_facts(self, target: int) -> int:
+        """The fitted notes of a TTFT target. A target that was not fitted is a sample that cannot be what its name says."""
+        if target not in self.notes:
+            raise RuntimeError(f"no fitted prompt for {target} tokens")
+        return self.notes[target][0]
 
     def sample(self, w: Workload, shared_nonce: str) -> dict:
         """``shared_nonce`` is the same for both arms of a pair (the same prompt text); each arm's cache is its own."""
@@ -319,7 +367,7 @@ class Sampler:
                 raise RuntimeError(f"decode sample stopped after {r['completion_tokens']} tokens")
             return r
         if w.kind == "ttft_cold":
-            r = ask(self.client, self.model, f"[cold {shared_nonce}] " + facts(w.size) + "\nQuestion: which ledger volume is on shelf 12?", 1)
+            r = ask(self.client, self.model, f"[cold {shared_nonce}] " + notes_text(self.n_facts(w.size)), 1)
             if r["cached"]:
                 raise RuntimeError(f"{w.name}: a nonce-prefixed prompt reported cached_tokens={r['cached']}")
             return r
@@ -345,6 +393,7 @@ class Run:
     wall: dict[str, dict[str, list[float]]] = field(default_factory=dict)  # the client wall time next to it
     stopped: dict[str, str] = field(default_factory=dict)
     failed: dict[str, str] = field(default_factory=dict)  # a workload whose sample was not what its name says (cached 0, a short generation, no header)
+    prompt_tokens: dict[str, list[int]] = field(default_factory=dict)  # the server's own prompt count of each sampled request (the measured size)
 
 
 def ready(w: Workload, row: dict) -> bool:
@@ -378,6 +427,8 @@ def record(run: Run, w: Workload, got: dict, block: int, order: str, emit: Calla
     for arm in got:
         run.pairs[w.name][arm].append(float(vals[arm]))
         run.wall[w.name][arm].append(got[arm]["wall_ms"])
+        if got[arm].get("prompt_tokens"):
+            run.prompt_tokens.setdefault(w.name, []).append(int(got[arm]["prompt_tokens"]))
     emit({"t": "pair", "workload": w.name, "block": block, "base": vals["base"], "cand": vals["cand"], "order": order,
           "wall_base_ms": round(got["base"]["wall_ms"], 3), "wall_cand_ms": round(got["cand"]["wall_ms"], 3)})
 
@@ -456,6 +507,8 @@ def run_pairs(
         wb, wc = run.wall[w.name]["base"], run.wall[w.name]["cand"]
         if wb and wc:
             row["client_wall_delta_pct"] = round(statistics.median(deltas_pct(wb, wc)), 2)
+        if run.prompt_tokens.get(w.name):
+            row["prompt_tokens"] = int(statistics.median(run.prompt_tokens[w.name]))
         rows.append(row)
     return run, rows
 
