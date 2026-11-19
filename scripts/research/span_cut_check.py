@@ -37,6 +37,11 @@ def main() -> None:
     ap.add_argument("--cuts", default="16,32,65")
     ap.add_argument("--chunk", type=int, default=8)
     ap.add_argument(
+        "--lane",
+        action="store_true",
+        help="with --serving: also convert the dense projections to lane linears (off by default)",
+    )
+    ap.add_argument(
         "--serving",
         action="store_true",
         help="configure the model as serving does (needs YUNSHU_QWEN4_LANE=1 in the environment): lane projections, "
@@ -58,7 +63,7 @@ def main() -> None:
         from yunshu_engine.arch.qwen4.mtp import lane_projections
 
         # configure_serving's two steps without its decode-head requirement (the tiny research model has none)
-        kernels = lane_projections(lm, head=False)
+        kernels = lane_projections(lm, head=False) if a.lane else {}
         kernels["split_prefill"] = Qwen4Hooks().engage_split_prefill(lm)
         print(f"serving kernels: {kernels}", flush=True)
     ql = qwen4_first_module("language")

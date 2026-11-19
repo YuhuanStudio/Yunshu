@@ -207,6 +207,11 @@ def main():
         "hooks) and run each span in its prefill scope",
     )
     ap.add_argument(
+        "--lane",
+        action="store_true",
+        help="with --serving: also convert the dense projections to lane linears (YUNSHU_QWEN4_LANE; off by default)",
+    )
+    ap.add_argument(
         "--aligned",
         action="store_true",
         help="schedule spans with the aligned plan (atoms merge into runs up to a checkpoint or the 64-aligned tail)",
@@ -233,7 +238,7 @@ def main():
         from yunshu_engine.arch.qwen4.hooks import Qwen4Hooks
         from yunshu_engine.arch.qwen4.mtp import lane_projections
 
-        report = lane_projections(lm, head=False)
+        report = lane_projections(lm, head=False) if a.lane else {}
         report["split_prefill"] = Qwen4Hooks().engage_split_prefill(lm)
         print(f"serving kernels: {report}", flush=True)
     if a.blocked_skip:
