@@ -115,6 +115,24 @@ def main() -> None:
             )
             if name in ("fused", "fused_any") and n:
                 bad += 1
+    # the aligned plan's question for the upstream (NAX gather) block: is a 64-row block the same inside a longer run?
+    for r in [r for r in rows if r > 64 and r % 64 == 0]:
+        packed = upstream(x[:r])
+        mx.eval(packed)
+        n = 0
+        worst = 0.0
+        for lo in range(0, r, 64):
+            ref = upstream(x[lo : lo + 64])
+            mx.eval(ref)
+            rows_off, m = diff_rows(
+                ref.astype(mx.float32), packed[lo : lo + 64].astype(mx.float32)
+            )
+            n += rows_off
+            worst = max(worst, m)
+        print(
+            f"upstream_blocks R={r:<5d} 64-row blocks differing from the block alone: {n}/{r} rows  max|d| {worst:.3e}",
+            flush=True,
+        )
     sys.exit(1 if bad else 0)
 
 
