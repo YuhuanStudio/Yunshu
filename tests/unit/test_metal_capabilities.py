@@ -12,7 +12,12 @@ def _device(monkeypatch, arch, os="26.3", lib=True, name="Apple M5 Max"):
     """Emulate a device: the synthetic DeviceCaps every module reads."""
     from yunshu_engine.kernels import gpu_probe
 
-    c = gpu_probe.build_caps({"device_name": name, "architecture": arch}, os_version=os, mlx_version="0.32.4", metallib_nax=lib)
+    c = gpu_probe.build_caps(
+        {"device_name": name, "architecture": arch},
+        os_version=os,
+        mlx_version="0.32.4",
+        metallib_nax=lib,
+    )
     monkeypatch.setattr(gpu_probe, "caps", lambda: c)
 
 
@@ -130,12 +135,16 @@ def test_lane_hardware_dispatch_once(monkeypatch, arch, expected):
     assert lane_qmm._resolve_variant() == expected
     from yunshu_engine.kernels import gpu_probe
 
-    monkeypatch.setattr(gpu_probe, "caps", lambda: pytest.fail("repeated hardware lookup"))
+    monkeypatch.setattr(
+        gpu_probe, "caps", lambda: pytest.fail("repeated hardware lookup")
+    )
     assert lane_qmm._resolve_variant() == expected
 
 
 @pytest.mark.parametrize("arch", ["applegpu_g15s", "applegpu_g17s", "applegpu_g18g"])
-def test_known_lane_generations_are_certified_once_per_device(monkeypatch, fresh_certs, arch):
+def test_known_lane_generations_are_certified_once_per_device(
+    monkeypatch, fresh_certs, arch
+):
     """The generations once admitted untested now run the self-test, once per device + OS + MLX; a pass is stored."""
     from yunshu_engine.kernels import gpu_probe
     from yunshu_engine.kernels.tensorfold import lane_qmm

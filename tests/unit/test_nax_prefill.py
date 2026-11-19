@@ -7,13 +7,24 @@ from tests.unit.arming_util import arm  # noqa: E402
 from yunshu_engine.kernels import nax_prefill  # noqa: E402
 
 
-def use_device(monkeypatch, name="Apple M5 Max", architecture="applegpu_g17s", mlx="0.32.4", os="26.2", lib=True):
+def use_device(
+    monkeypatch,
+    name="Apple M5 Max",
+    architecture="applegpu_g17s",
+    mlx="0.32.4",
+    os="26.2",
+    lib=True,
+):
     """Emulate a device for the gates: the synthetic DeviceCaps every module reads."""
     from yunshu_engine.kernels import gpu_probe
 
-    c = gpu_probe.build_caps({"device_name": name, "architecture": architecture}, os_version=os, mlx_version=mlx, metallib_nax=lib)
+    c = gpu_probe.build_caps(
+        {"device_name": name, "architecture": architecture},
+        os_version=os,
+        mlx_version=mlx,
+        metallib_nax=lib,
+    )
     monkeypatch.setattr(gpu_probe, "caps", lambda: c)
-
 
 
 @pytest.mark.parametrize(
@@ -348,5 +359,9 @@ def test_nax_lane_matmul_equals_stock_quantized_matmul(monkeypatch, bits):
 def test_an_m5_on_an_old_macos_or_without_nax_kernels_cannot_enable(monkeypatch):
     for kw in ({"os": "26.1"}, {"lib": False}):
         use_device(monkeypatch, **kw)
-        monkeypatch.setattr(nax_prefill, "lane_header", lambda: pytest.fail("no NAX: the header must not load"))
+        monkeypatch.setattr(
+            nax_prefill,
+            "lane_header",
+            lambda: pytest.fail("no NAX: the header must not load"),
+        )
         assert not nax_prefill.enable() and not nax_prefill.enabled()
