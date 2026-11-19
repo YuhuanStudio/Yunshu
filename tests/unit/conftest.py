@@ -28,7 +28,7 @@ import pytest
 
 # helper modules next to the tests (fullcmp_pin_io) import by bare name, whichever file runs first
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from m5_gpu_gate import m5_gpu_run_here  # noqa: E402
+from m5_gpu_gate import inside_gpuq, m5_gpu_run_here  # noqa: E402
 from bench_guard import bench_missing  # noqa: E402
 
 
@@ -404,7 +404,9 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(
                 pytest.mark.skip(
                     reason="needs an M5-class GPU (MetalPerformancePrimitives tensor ops, M5 kernel numerics); "
-                    "set YUNSHU_TEST_M5_GPU=1 to force"
+                    "set YUNSHU_TEST_M5_GPU=1 to force; GPU tests run only inside a gpuq job"
+                    if inside_gpuq()
+                    else "m5_gpu tests run only inside a gpuq job (gpuq submit/run -- pytest ...)"
                 )
             )
     for item in items:
