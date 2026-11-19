@@ -14,6 +14,7 @@ usage: fn_split_vs_stock.py --model <checkpoint dir> [--tokens 1024] [--noraw]
 from __future__ import annotations
 
 import argparse
+import contextlib
 import sys
 from pathlib import Path
 
@@ -32,10 +33,12 @@ TEXT = (
 )
 
 
-def prompt_ids(model: str, n: int) -> list[int]:
+def prompt_ids(model: str, n: int, text_file: str | None = None) -> list[int]:
     from transformers import AutoTokenizer
 
     tok = AutoTokenizer.from_pretrained(model)
+    if text_file:
+        return tok.encode(Path(text_file).read_text())[:n]
     ids = tok.encode(TEXT * (n // 40 + 2))
     return ids[:n]
 
@@ -54,7 +57,10 @@ def run(lm, ids, spans, split: bool):
     start = 0
     for end in spans:
         inputs = mx.array(ids[start:end], dtype=mx.int32)[None]
-        with _span_scope(end - start):
+        with (
+            _span_scope(end - start),
+            contextlib.nullcontext() if split else gdn_prefill.step_kernel(),
+        ):
             out = lm(inputs, cache=cache)
         logits.append(out.logits[0].astype(mx.float32))
         for name, o in log:
@@ -101,6 +107,8 @@ def report(tag, ref, got):
         f"[{tag}] KL={k:.5f} top1={t1:.4f} first module with rel err > 5%: {first}",
         flush=True,
     )
+    head = [f"{n}={rel(mg[n], mr[n]):.1e}" for n in list(mr)[:14]]
+    print("  first modules:", " ".join(head), flush=True)
     for fam, es in fams.items():
         print(
             f"  {fam:24s} mean rel {sum(es) / len(es):.2e} max {max(es):.2e} (layers {len(es)})",
@@ -113,11 +121,15 @@ def main() -> None:
     ap.add_argument("--model", required=True)
     ap.add_argument("--tokens", type=int, default=1024)
     ap.add_argument("--noraw", action="store_true")
+    ap.add_argument(
+        "--text-file",
+        help="real text (a kld corpus window) instead of the built-in passage",
+    )
     a = ap.parse_args()
     lm = fsb.load_served(a.model)
     from yunshu_engine.arch.qwen4.hooks import Qwen4Hooks
 
-    ids = prompt_ids(a.model, a.tokens)
+    ids = prompt_ids(a.model, a.tokens, a.text_file)
     n = len(ids)
     half = (n // 2) // 64 * 64
     limit = (n - 1) // 64 * 64

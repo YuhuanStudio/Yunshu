@@ -10,6 +10,10 @@ from ..manifest import LoadHooks
 
 logger = logging.getLogger(__name__)
 
+# The split-invariant prefill chain (chunked GDN, fixed-tile NAX projections) stays off on Flash-Next until its chunked
+# recurrence is within the fp32-reference KLD of the stock step kernel (kld_ref must equal base). The one switch point.
+ENGAGE_SPLIT_PREFILL = False
+
 
 class Qwen4Hooks(LoadHooks):
     own_forward = True
@@ -87,7 +91,7 @@ class Qwen4Hooks(LoadHooks):
         kernels, block = configure_lane(lm, drafter, block)
         # split-invariant prefill (the partial chain): NAX prefill kernels, chunked GDN, the fixed-tile NAX matmul on
         # the raw-layout projections; decode keeps its kernels. Without NAX the prompt spans keep the stock prefill.
-        label = self.engage_split_prefill(lm)
+        label = self.engage_split_prefill(lm) if ENGAGE_SPLIT_PREFILL else None
         if label:
             kernels["split_prefill"] = label
         return kernels, block

@@ -31,6 +31,7 @@ def _wire(monkeypatch, *, lane: bool, nax: bool):
     from yunshu_engine.kernels import nax_raw
 
     calls: list = []
+    monkeypatch.setattr(q4hooks, "ENGAGE_SPLIT_PREFILL", True)
     monkeypatch.setattr(
         q4mtp,
         "configure_lane",
@@ -184,3 +185,10 @@ def test_split_state_keeps_apc_checkpoints_unaligned_for_flashnext(monkeypatch) 
     assert gdn_prefill.apc_aligned()
     gdn_prefill.configure_split(False)
     assert not gdn_prefill.apc_aligned()
+
+
+def test_split_prefill_is_off_by_default_on_flashnext(monkeypatch) -> None:
+    calls = _wire(monkeypatch, lane=False, nax=True)
+    monkeypatch.setattr(q4hooks, "ENGAGE_SPLIT_PREFILL", False)
+    kernels, _ = q4hooks.Qwen4Hooks().configure_serving(_lm(), None, None)
+    assert calls == [] and "split_prefill" not in kernels
