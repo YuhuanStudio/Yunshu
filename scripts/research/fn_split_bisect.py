@@ -67,6 +67,13 @@ def instrument(lm, log, ctl):
                 hook(getattr(layer, name), f"L{i}.{name}", log, ctl)
 
 
+def _scope(rows):
+    """The span's split-invariant prefill scope (a no-op unless split mode is engaged, e.g. with --serving)."""
+    from yunshu_engine.arch.qwen4 import flashnext
+
+    return flashnext._span_scope(rows)
+
+
 def prefill(lm, ids, spans, log, ctl):
     cache = lm.make_cache()
     out = []
@@ -74,9 +81,10 @@ def prefill(lm, ids, spans, log, ctl):
     for end in spans:
         ctl["start"] = start
         inputs = mx.array(ids[start:end], dtype=mx.int32)[None]
-        h = lm(inputs, cache=cache, return_hidden=True, skip_logits=True).hidden_states[
-            0
-        ][0]
+        with _scope(end - start):
+            h = lm(
+                inputs, cache=cache, return_hidden=True, skip_logits=True
+            ).hidden_states[0][0]
         mx.eval(h)
         out.append((start, end, [(n, o) for n, o in log]))
         log.clear()
@@ -160,6 +168,17 @@ def main():
         default="5,8,13,16,21,42,64",
         help="restore / checkpoint points: the continuation after each is scheduled by the driver (a cut off the grid shifts every later span)",
     )
+    ap.add_argument(
+        "--serving",
+        action="store_true",
+        help="configure the model as the lane serving path does (lane projections, NAX prefill, chunked GDN, the split "
+        "hooks) and run each span in its prefill scope",
+    )
+    ap.add_argument(
+        "--aligned",
+        action="store_true",
+        help="schedule spans with the aligned plan (atoms merge into runs up to a checkpoint or the 64-aligned tail)",
+    )
     a = ap.parse_args()
     mx.set_default_device(mx.cpu if a.device == "cpu" else mx.gpu)
     from types import SimpleNamespace
@@ -172,9 +191,19 @@ def main():
         lm = load_served(a.model)
     else:
         lm, _ = make_tiny()
+    if a.serving:
+        from yunshu_engine.arch.qwen4.hooks import Qwen4Hooks
+        from yunshu_engine.arch.qwen4.mtp import lane_projections
+
+        report = lane_projections(lm, head=False)
+        report["split_prefill"] = Qwen4Hooks().engage_split_prefill(lm)
+        print(f"serving kernels: {report}", flush=True)
     driver = RoundDriver(
         SimpleNamespace(language_model=lm), chunk=a.chunk, plain_verify=True
     )
+    if a.aligned:
+        driver.layer.aligned_spans = True
+        print("aligned span plan", flush=True)
     ids = [1 + (5 * i) % 60 for i in range(a.n)]
     log: list = []
     ctl: dict = {"record": {} if a.isolate else None, "feed": None}
