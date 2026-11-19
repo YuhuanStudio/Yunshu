@@ -11,6 +11,7 @@ usage: linear_rows_check.py --model <checkpoint dir> [--rows 2,8,63,64,65,128,51
 from __future__ import annotations
 
 import argparse
+import contextlib
 import sys
 
 
@@ -34,7 +35,11 @@ def linears(layer):
             or "embed" in name.lower()
         ):
             continue
-        if hasattr(module, "scales"):  # quantized: weight is packed
+        if hasattr(
+            module, "input_dims"
+        ):  # a lane linear: the weight is tiled, the width is an attribute
+            in_dim = int(module.input_dims)
+        elif hasattr(module, "scales"):  # quantized: weight is packed
             group = int(module.group_size)
             bits = int(module.bits)
             in_dim = int(module.scales.shape[1]) * group
@@ -49,6 +54,13 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
     ap.add_argument("--rows", default="2,8,63,64,65,128,192,512")
+    ap.add_argument(
+        "--mode",
+        choices=("stock", "lane", "split"),
+        default="stock",
+        help="stock: the model as loaded; lane: the dense projections as the serving path converts them "
+        "(LaneLinear, stock matmul above 32 rows); split: lane plus split-invariant prefill (NAX atoms)",
+    )
     a = ap.parse_args()
     import mlx.core as mx
 
@@ -56,6 +68,18 @@ def main() -> None:
     from fn_split_bisect import load_served
 
     lm = load_served(a.model)
+    scope = contextlib.nullcontext
+    if a.mode in ("lane", "split"):
+        from yunshu_engine.arch.qwen4.mtp import lane_projections
+
+        report = lane_projections(lm, head=False)
+        print(f"lane conversion: {report}", flush=True)
+    if a.mode == "split":
+        from yunshu_engine.kernels import gdn_prefill
+
+        gdn_prefill.install()
+        gdn_prefill.configure_split(True)
+        scope = gdn_prefill.prefill_scope
     rows = [int(r) for r in a.rows.split(",")]
     picked = []
     for want_linear in (True, False):
@@ -77,8 +101,9 @@ def main() -> None:
                 continue
             worst = []
             for m in rows:
-                got = module(x[:m])
-                mx.eval(got)
+                with scope():
+                    got = module(x[:m])
+                    mx.eval(got)
                 differ = (
                     (got.astype(mx.float32) != alone[:m].astype(mx.float32))
                     .reshape(m, -1)
@@ -97,12 +122,14 @@ def main() -> None:
             for m in (128, 192, 512):
                 if m > max(rows):
                     continue
-                packed = module(x[:m])
-                mx.eval(packed)
+                with scope():
+                    packed = module(x[:m])
+                    mx.eval(packed)
                 n = 0
                 for lo in range(0, m, 64):
-                    ref = module(x[lo : lo + 64])
-                    mx.eval(ref)
+                    with scope():
+                        ref = module(x[lo : lo + 64])
+                        mx.eval(ref)
                     differ = packed[lo : lo + 64].astype(mx.float32) != ref.astype(
                         mx.float32
                     )

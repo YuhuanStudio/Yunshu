@@ -62,3 +62,17 @@ def test_linears_reports_input_widths_of_dense_and_quantized_modules() -> None:
     )
     got = {name: dim for name, _, dim in mod.linears(layer)}
     assert got == {"q_proj": 256, "o_proj": 32}
+
+
+class _Lane:
+    def __init__(self, inn):
+        self.weight = np.zeros((4, 4))  # tiled: the width is not in its shape
+        self.input_dims = inn
+
+    def __call__(self, x):
+        return x
+
+
+def test_a_lane_linear_reports_its_input_dims() -> None:
+    layer = _Layer([("in_proj_qkv", _Lane(2560))])
+    assert [(n, d) for n, _, d in mod.linears(layer)] == [("in_proj_qkv", 2560)]
