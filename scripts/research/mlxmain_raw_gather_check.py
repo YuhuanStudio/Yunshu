@@ -49,13 +49,13 @@ def check_raw(bits: int) -> bool:
     return err < 2e-2 and m_indep
 
 
-def check_gather(bits: int) -> bool:
+def check_gather(bits: int, experts: int = 4) -> bool:
     import mlx.core as mx
 
     from yunshu_engine.kernels import nax_gather
 
     mx.random.seed(0)
-    experts, n, k, rows = 4, 1024, 1024, 512
+    n, k, rows = 1024, 1024, 512
     w = (mx.random.normal((experts, n, k)) * 0.05).astype(mx.bfloat16)
     q, s, b = mx.quantize(w, group_size=64, bits=bits)
     x = (mx.random.normal((rows, k)) * 0.1).astype(mx.bfloat16)
@@ -78,7 +78,15 @@ def check_gather(bits: int) -> bool:
     # rows of the first half belong to the same experts in the same order; their bits must not depend on the call's rows
     same = bool(mx.array_equal(out[:256], half).item())
     print(
-        json.dumps(dict(mode="gather", bits=bits, rel_err=err, rows_independent=same)),
+        json.dumps(
+            dict(
+                mode="gather",
+                bits=bits,
+                experts=experts,
+                rel_err=err,
+                rows_independent=same,
+            )
+        ),
         flush=True,
     )
     return err < 2e-2 and same
@@ -92,7 +100,13 @@ def main(argv: list[str] | None = None) -> int:
     check = check_raw if a.mode == "raw" else check_gather
     bad = 0
     for bits in a.bits:
-        bad += not check(bits)
+        if a.mode == "gather":
+            bad += not check_gather(
+                bits, 4
+            )  # < 8 experts: offsets is a constant-space input
+            bad += not check_gather(bits, 16)
+        else:
+            bad += not check(bits)
     return 1 if bad else 0
 
 
