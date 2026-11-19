@@ -11,7 +11,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from kldcap import exactgdn, stage  # noqa: E402
 from kldcap.metrics import Window  # noqa: E402
 
-
 XP =types.SimpleNamespace(
     float32=np.float32,
     zeros=np.zeros,
