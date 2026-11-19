@@ -110,30 +110,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "GDN prework fused, omlx_q4 copy (2346 lines)",
     ),
     # 3 moe
-    "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::router": (
-        "3 moe",
-        "b",
-        "PU-8",
-        "Flash-Next grouped-expert router, separate from the Qwen3.5 gather",
-    ),
-    "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::picks": (
-        "3 moe",
-        "b",
-        "PU-8",
-        "Flash-Next expert picks, same routing as router",
-    ),
-    "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::expert_gateup": (
-        "3 moe",
-        "b",
-        "PU-8",
-        "Flash-Next gate-up expert matmul, parallel to the Qwen3.5 gather",
-    ),
-    "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::expert_down_y": (
-        "3 moe",
-        "b",
-        "PU-8",
-        "Flash-Next down expert matmul, parallel to the Qwen3.5 gather",
-    ),
     # 4 linear
     "yunshu_engine/blocks/linear.py::row_exact": (
         "4 linear",
@@ -236,6 +212,26 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
 # Class (a) of PATHS.md: entries that were counted as duplicates and are real, reasoned differences. They leave DUPLICATES (and the budget)
 # when a pin test proves the stated difference and fails if the code converges or the difference disappears. key -> (mechanism, reason, pin test file).
 REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
+    "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::router": (
+        "3 moe",
+        "the grouped-expert router logits kernel feeding the in-kernel top-k (test_moe_expert_plans_differ)",
+        "tests/unit/test_moe_expert_plans_differ.py",
+    ),
+    "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::picks": (
+        "3 moe",
+        "the top-k ids the fused gate-up kernel picks in-kernel (simd_topk), not indices handed in (test_moe_expert_plans_differ)",
+        "tests/unit/test_moe_expert_plans_differ.py",
+    ),
+    "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::expert_gateup": (
+        "3 moe",
+        "gate-up with the expert top-k selected inside the kernel (simd_topk) from router logits; the Qwen3.5 gather reads given indices (test_moe_expert_plans_differ)",
+        "tests/unit/test_moe_expert_plans_differ.py",
+    ),
+    "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::expert_down_y": (
+        "3 moe",
+        "down projection indexed by the in-kernel picks; the Qwen3.5 gather reads given indices (test_moe_expert_plans_differ)",
+        "tests/unit/test_moe_expert_plans_differ.py",
+    ),
     "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py::gated_delta": (
         "2 gdn",
         "the Flash-Next verify window runs the fused _qwen4_verify plan (q4 prework), not gdn_replay.window (test_gdn_verify_plans_differ)",
@@ -464,10 +460,9 @@ VARIANT_PAIRS: dict[str, tuple[str, str]] = {
     ),
 }
 
-BUDGET = 27
+BUDGET = 23
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "2 gdn": 8,
-    "3 moe": 4,
     "4 linear": 8,
     "6 prefill": 7,
 }
