@@ -55,7 +55,11 @@ def main() -> None:
     if a.serving:
         from yunshu_engine.arch.qwen4.hooks import Qwen4Hooks
 
-        kernels, _ = Qwen4Hooks().configure_serving(lm, None, None)
+        from yunshu_engine.arch.qwen4.mtp import lane_projections
+
+        # configure_serving's two steps without its decode-head requirement (the tiny research model has none)
+        kernels = lane_projections(lm, head=False)
+        kernels["split_prefill"] = Qwen4Hooks().engage_split_prefill(lm)
         print(f"serving kernels: {kernels}", flush=True)
     ql = qwen4_first_module("language")
 
