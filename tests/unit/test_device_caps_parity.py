@@ -41,7 +41,7 @@ def old_qsa_ready(arch):  # qsa_sparse_prefill.ready, lane_qmm._resolve_variant 
     return _gen(arch) in (17, 18)
 
 
-ARCHS = ["applegpu_g13g", "applegpu_g14s", "applegpu_g15s", "applegpu_g16s", "applegpu_g17s", "applegpu_g17p", "applegpu_g17g", "applegpu_g18p", "applegpu_g18s"]
+ARCHS = ["applegpu_g13g", "applegpu_g14s", "applegpu_g15s", "applegpu_g16s", "applegpu_g17s", "applegpu_g17p", "applegpu_g17g", "applegpu_g18p", "applegpu_g18s", "applegpu_g19s"]
 OSES = ["15.1", "26.1", "26.2", "27.0"]
 GRID = [(a, "Apple M5 Max" if _gen(a) >= 17 else "Apple M3 Max", o, l) for a, o, l in itertools.product(ARCHS, OSES, [True, False])]  # a physical device has its own name
 

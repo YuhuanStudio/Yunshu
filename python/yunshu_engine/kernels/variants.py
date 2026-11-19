@@ -42,7 +42,7 @@ class Op:
 
 
 def _nax(c: DeviceCaps) -> bool:
-    return c.nax and c.mlx_nax_qualified
+    return c.nax_qualified
 
 
 def _fragments(c: DeviceCaps) -> bool:

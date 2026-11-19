@@ -20,7 +20,7 @@ def caps(arch, os="26.2", lib=True, name=None, mlx="0.32.4"):
     return gpu_probe.build_caps({"architecture": arch, "device_name": name}, os_version=os, mlx_version=mlx, metallib_nax=lib)
 
 
-ARCHS = ["applegpu_g13g", "applegpu_g14s", "applegpu_g15s", "applegpu_g16s", "applegpu_g17s", "applegpu_g17p", "applegpu_g18p"]
+ARCHS = ["applegpu_g13g", "applegpu_g14s", "applegpu_g15s", "applegpu_g16s", "applegpu_g17s", "applegpu_g17p", "applegpu_g18p", "applegpu_g19s"]
 GRID = [caps(a, o, l) for a, o, l in itertools.product(ARCHS, ["15.1", "26.1", "26.2"], [True, False])] + [caps("air64_v26", name="Apple Paravirtual device"), caps("applegpu_g17s", mlx="0.32.2")]
 
 

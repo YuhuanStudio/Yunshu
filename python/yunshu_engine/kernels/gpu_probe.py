@@ -90,6 +90,12 @@ class DeviceCaps:
         return self.mlx_version >= MLX_NAX_MIN
 
     @property
+    def nax_qualified(self) -> bool:
+        """NAX usable AND on a generation our NAX kernels were measured on (17 / 18) AND an MLX they were qualified on: the gate of
+        ``nax_prefill`` / ``attn_prefill``. An unmeasured generation (19+) is NAX for MLX but fails closed for our kernels."""
+        return self.nax and self.m5_fragments and self.mlx_nax_qualified
+
+    @property
     def pre_nax(self) -> bool:
         """A physical GPU without NAX (M1-M4, or an M5 on a macOS that lacks the NAX kernels)."""
         return self.generation is not None and not self.paravirtual and not self.nax

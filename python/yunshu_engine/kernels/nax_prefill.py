@@ -226,8 +226,10 @@ def mlx_supported() -> bool:
 
 
 def m5_class() -> bool:
-    """The NAX tensor units MLX can use: the one definition (``gpu_probe.DeviceCaps.nax``: generation, macOS >= 26.2, the metallib's NAX kernels)."""
-    return gpu_probe.caps().nax
+    """The NAX tensor units MLX can use (``gpu_probe.DeviceCaps.nax``: generation, macOS >= 26.2, the metallib's NAX kernels) on a generation
+    these kernels were measured on (17 / 18): an unmeasured generation fails closed."""
+    c = gpu_probe.caps()
+    return bool(c.nax and c.m5_fragments)
 
 
 def enabled() -> bool:

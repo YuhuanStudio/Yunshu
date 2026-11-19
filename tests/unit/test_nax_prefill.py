@@ -7,6 +7,15 @@ from tests.unit.arming_util import arm  # noqa: E402
 from yunshu_engine.kernels import nax_prefill  # noqa: E402
 
 
+def use_device(monkeypatch, name="Apple M5 Max", architecture="applegpu_g17s", mlx="0.32.4", os="26.2", lib=True):
+    """Emulate a device for the gates: the synthetic DeviceCaps every module reads."""
+    from yunshu_engine.kernels import gpu_probe
+
+    c = gpu_probe.build_caps({"device_name": name, "architecture": architecture}, os_version=os, mlx_version=mlx, metallib_nax=lib)
+    monkeypatch.setattr(gpu_probe, "caps", lambda: c)
+
+
+
 @pytest.mark.parametrize(
     "m,k,n,bits,group,tiled",
     [
@@ -36,16 +45,11 @@ def test_measured_shapes_require_enable(monkeypatch):
 
 def test_old_version_or_bad_abi_disables_even_a_previous_enable(monkeypatch):
     monkeypatch.setattr(nax_prefill, "_enabled", True)
-    monkeypatch.setattr(nax_prefill.importlib.metadata, "version", lambda _: "0.32.2")
+    use_device(monkeypatch, mlx="0.32.2")
     assert not nax_prefill.enable()
     assert not nax_prefill.enabled()
     # a newer MLX is tried, and its lane header ABI check decides
-    monkeypatch.setattr(nax_prefill.importlib.metadata, "version", lambda _: "0.33.0")
-    monkeypatch.setattr(
-        nax_prefill.gpu_probe,
-        "device_info",
-        lambda: {"device_name": "Apple M5 Max", "architecture": "applegpu_g17s"},
-    )
+    use_device(monkeypatch, mlx="0.33.0")
 
     def bad_abi():
         raise ValueError("ABI changed")
@@ -57,31 +61,17 @@ def test_old_version_or_bad_abi_disables_even_a_previous_enable(monkeypatch):
 @pytest.mark.parametrize("name", ["Apple M5", "Apple M5 Pro", "Apple M5 Max"])
 def test_every_m5_variant_enables(monkeypatch, name):
     """User 2026-11-11: NAX must reach every M5, not only the M5 Max it was measured on."""
-    monkeypatch.setattr(nax_prefill.importlib.metadata, "version", lambda _: "0.32.4")
-    monkeypatch.setattr(
-        nax_prefill.gpu_probe,
-        "device_info",
-        lambda: {"device_name": name, "architecture": "applegpu_g17s"},
-    )
+    use_device(monkeypatch, name=name)
     monkeypatch.setattr(nax_prefill, "lane_header", lambda: "known ABI")
     assert nax_prefill.enable()
-    monkeypatch.setattr(
-        nax_prefill.gpu_probe,
-        "device_info",
-        lambda: {"device_name": "Apple M4 Max", "architecture": "applegpu_g16s"},
-    )
+    use_device(monkeypatch, name="Apple M4 Max", architecture="applegpu_g16s")
     assert not nax_prefill.enable()
 
 
 @pytest.mark.parametrize("version", ["0.32.3", "0.32.4"])
 def test_known_device_and_abi_can_enable(monkeypatch, version):
     monkeypatch.setattr(nax_prefill, "_enabled", False)
-    monkeypatch.setattr(nax_prefill.importlib.metadata, "version", lambda _: version)
-    monkeypatch.setattr(
-        nax_prefill.mx,
-        "device_info",
-        lambda: {"device_name": "Apple M5 Max", "architecture": "applegpu_g17s"},
-    )
+    use_device(monkeypatch, mlx=version)
     monkeypatch.setattr(nax_prefill, "lane_header", lambda: "known ABI")
     assert nax_prefill.enable()
     assert nax_prefill.enabled()
@@ -174,15 +164,7 @@ def test_lane_arithmetic_id_includes_native_source_only_when_stock_enabled(monke
 )
 def test_unmeasured_generation_cannot_enable(monkeypatch, architecture):
     monkeypatch.setattr(nax_prefill, "_enabled", True)
-    monkeypatch.setattr(nax_prefill.importlib.metadata, "version", lambda _: "0.32.3")
-    monkeypatch.setattr(
-        nax_prefill.mx,
-        "device_info",
-        lambda: {
-            "device_name": "Apple M5 Max",
-            "architecture": architecture,
-        },
-    )
+    use_device(monkeypatch, architecture=architecture, mlx="0.32.3")
     monkeypatch.setattr(
         nax_prefill,
         "lane_header",
@@ -361,3 +343,10 @@ def test_nax_lane_matmul_equals_stock_quantized_matmul(monkeypatch, bits):
     got = nax_prefill.matmul(x, tiled, lane_qmm.pack_scales(s, b), bits=bits)
     assert nax_prefill.eligible(1024, 2560, 1024, bits, 64, True)
     assert mx.array_equal(ref, got).item()
+
+
+def test_an_m5_on_an_old_macos_or_without_nax_kernels_cannot_enable(monkeypatch):
+    for kw in ({"os": "26.1"}, {"lib": False}):
+        use_device(monkeypatch, **kw)
+        monkeypatch.setattr(nax_prefill, "lane_header", lambda: pytest.fail("no NAX: the header must not load"))
+        assert not nax_prefill.enable() and not nax_prefill.enabled()
