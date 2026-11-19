@@ -7,6 +7,6 @@ engine = "VLM"
 family = "qwen4_exp"
 devices = ["m3", "m5"]
 dir = "tiny/flashnext"
-traits = ["chat", "tiny", "flash_next", "apc_host"]
+traits = ["chat", "tiny", "flash_next", "apc_host", "mtp_head"]
 mem_gb = 6
 note = "T1: the real Qwen4-Exp classes, layer types, MTP head and quantization layout (tinyckpt.py); structural identity checks, never quality or speed"

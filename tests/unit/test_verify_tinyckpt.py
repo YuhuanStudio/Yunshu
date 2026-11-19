@@ -144,7 +144,7 @@ def test_architecture_builders_are_discovered_from_the_tinyarch_package():
     names = t.arch_names()
     assert "flashnext" in names
     for arch, mod in t.discovered().items():
-        assert mod.ARCH == arch and "source" in mod.PROFILE and callable(mod.build)
+        assert arch == mod.ARCH and "source" in mod.PROFILE and callable(mod.build)
 
 
 def test_every_profile_names_its_drafter_and_mtp_prefix():
@@ -210,3 +210,8 @@ def test_ignored_real_prefixes_are_not_reported_missing():
 
 def test_every_profile_builder_kind_exists():
     assert {p.get("builder", "vlm") for p in t.PROFILES.values()} <= {"vlm", "text"}
+
+
+def test_vision_blocks_of_a_vision_model_prefix_fold_with_the_depth():
+    assert t.normalize_key("vision_model.blocks.5.attn.proj.weight", 8, blocks=2) is None
+    assert t.normalize_key("vision_model.blocks.1.attn.proj.weight", 8, blocks=2) == "vision_model.blocks.1.attn.proj.weight"

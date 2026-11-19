@@ -1,0 +1,11 @@
+# Tiny random-weight checkpoint of Gemma-4 E4B (T1), built by `python -m yunshu_verify.tinyckpt build gemma4` onto /Volumes/Micron/models/tiny/gemma4.
+[[model]]
+id = "tiny-gemma4"
+name = "tiny Gemma-4 E4B (random weights)"
+engine = "VLM"
+family = "gemma4"
+devices = ["m3", "m5"]
+dir = "tiny/gemma4"
+traits = ["chat", "tiny"]
+mem_gb = 4
+note = "T1: the real Gemma-4 E4B classes and tensor layout (tinyckpt.py check_against_real); 8 layers, shared-KV tail, no drafter (the assistant checkpoint is separate); structural identity checks, never quality or speed"

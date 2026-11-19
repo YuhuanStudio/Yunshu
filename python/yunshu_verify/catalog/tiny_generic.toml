@@ -1,0 +1,11 @@
+# Tiny random-weight checkpoint of Qwen2.5 dense (mlx-lm, generic text path) (T1), built by `python -m yunshu_verify.tinyckpt build generic` onto /Volumes/Micron/models/tiny/generic.
+[[model]]
+id = "tiny-generic"
+name = "tiny Qwen2.5 dense (mlx-lm, generic text path) (random weights)"
+engine = "LLM"
+family = "qwen2"
+devices = ["m3", "m5"]
+dir = "tiny/generic"
+traits = ["chat", "text_engine", "tiny"]
+mem_gb = 2
+note = "T1: the real Qwen2.5 dense (mlx-lm, generic text path) classes and tensor layout (tinyckpt.py check_against_real); 4 layers, tied head, no MTP head; structural identity checks, never quality or speed"

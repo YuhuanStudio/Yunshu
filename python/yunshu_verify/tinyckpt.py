@@ -52,7 +52,29 @@ PROFILES: dict[str, dict] = {
         "audio": {"num_hidden_layers": 2},
         "logit_gain": 40.0,
         "gain_via": "final_norm",
-        "text": {"num_hidden_layers": 8, "num_kv_shared_layers": 3},
+        "text": {"num_hidden_layers": 8, "num_kv_shared_layers": 2},
+    },
+    # GLM-5.3 Flash (glm5_next): KDA linear layers + DSA sparse layers, hyper-connections, dense first layers, routed + shared experts. The MTP head
+    # has no checkpoint-key-compatible class in mlx-vlm, so the tiny has none (its rows draft with nothing): spec-off structure only.
+    "glm5": {
+        "source": "/Volumes/P5Plus/models/Jundot/GLM-5.3-Flash-oQ2e-mtp",
+        "ignore": ("language_model.mtp.",),
+        "vision": {"depth": 2},
+        "logit_gain": 40.0,
+        "layer_lists": ["indexer_types", "layer_types", "mlp_layer_types"],
+        "index_lists": ["linear_attn_config.kda_layers", "linear_attn_config.full_attn_layers"],
+        "text": {"num_hidden_layers": 8, "n_routed_experts": 16},
+    },
+    # DeepSeek-V4 Flash (flat config): compressed/indexed attention by `compress_ratios`, hash-routed first layers (`tid2eid`), mxfp8 attention.
+    # Same MTP/DSpark note as glm5.
+    "dsv4": {
+        "source": "/Volumes/P5Plus/models/DeepSeek-V4-Flash-0731-oQ2e-mtp",
+        "ignore": ("mtp.",),
+        "gain_via": "final_norm",
+        "final_norm_key": "model.norm.weight",
+        "logit_gain": 40.0,
+        "layer_lists": ["compress_ratios"],
+        "text": {"num_hidden_layers": 8, "n_routed_experts": 16, "dspark_target_layer_ids": [5, 6, 7]},
     },
     "qwen35": {
         "source": "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp",
@@ -100,7 +122,7 @@ def read_headers(model_dir: Path) -> dict[str, tuple[str, list[int]]]:
 
 
 _LAYER = re.compile(r"\.layers\.(\d+)\.")
-_BLOCK = re.compile(r"^vision_tower\.blocks\.(\d+)\.")
+_BLOCK = re.compile(r"^vision_(?:tower|model)\.blocks\.(\d+)\.")
 _SHARD = re.compile(r"\.shards\.\d+\.")
 
 
@@ -249,6 +271,15 @@ def _sharpen(weights: dict, profile: dict) -> None:
         weights[k] = (weights[k].astype(mx.float32) * gain).astype(weights[k].dtype)
 
 
+def _valid_hash_routes(weights: dict, tc: dict, seed: int) -> None:
+    """A hash-routed layer's ``tid2eid`` table maps token ids to expert ids: keep every entry a valid expert of the tiny model."""
+    import mlx.core as mx
+
+    n = int(tc.get("n_routed_experts") or tc.get("num_experts") or 0)
+    for k in [k for k in weights if k.endswith(".tid2eid")]:
+        weights[k] = mx.random.randint(0, n, weights[k].shape, key=mx.random.key(seed)).astype(weights[k].dtype)
+
+
 def _write(profile: dict, cfg: dict, weights: dict, out: Path) -> dict:
     import mlx.core as mx
 
@@ -297,6 +328,7 @@ def build_quantized_vlm(profile: dict, out: Path, *, seed: int = SEED) -> dict:
         _quantize(drafter, mtp, realq, quant)
         weights.update({f"{mtp}{k}": v for k, v in tree_flatten(drafter.parameters())})
     _sharpen(weights, profile)
+    _valid_hash_routes(weights, _text(cfg), seed)
     for lid in _text(cfg).get("ple_layer_ids", []):  # a buffer the real file stores next to the n-gram table
         key = f"language_model.model.layers.{lid - 1}.ple.ple_embedding.ngram_embedding.weight_scale"
         if key not in weights:
