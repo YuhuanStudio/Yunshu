@@ -2887,9 +2887,11 @@ class VLMEngine:
         Qwen3.5-family only (an arch manifest with SPEC_MTP / SPEC_DFLASH); ``YUNSHU_MTP=0`` disables the
         MTP draft.
         """
-        from .kernels import nax_prefill
+        from .kernels import gpu_probe, nax_prefill
         from .utils.hardware import is_paravirtual_metal
         from .vlm_batch_runner import PREFILL_STEP, VLMBatchRunner
+
+        gpu_probe.log_nax_note()  # an M5 on a macOS without NAX kernels runs, slower: say so once at load
 
         nax_prefill.disable()
         from .kernels import gdn_prefill

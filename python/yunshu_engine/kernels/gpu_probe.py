@@ -214,6 +214,33 @@ def certified(name: str, run: Callable[[], bool], *, version: str = "1") -> bool
     return ok
 
 
+def nax_note(c: DeviceCaps) -> str | None:
+    """The one-line startup note when the chip is M5-class but its NAX kernels are unusable, else None."""
+    if not c.m5_fragments or c.paravirtual or c.nax:
+        return None
+    if c.os_version < NAX_OS_MIN:
+        found = ".".join(str(p) for p in c.os_version)
+        return f"NAX disabled: macOS {'.'.join(str(p) for p in NAX_OS_MIN)}+ required (found {found}) \u2014 update macOS for full speed"
+    if not c.metallib_nax:
+        return "NAX disabled: the installed MLX has no NAX kernels \u2014 update MLX for full speed"
+    return None
+
+
+_NOTE_LOGGED: list[bool] = []
+
+
+def log_nax_note() -> str | None:
+    """Log ``nax_note`` once per process (a warning: the engine runs, slower); returns the note."""
+    import logging
+
+    note = nax_note(caps())
+    if note and not _NOTE_LOGGED:
+        _NOTE_LOGGED.append(True)
+        logging.getLogger(__name__).warning(note)
+    return note
+
+
 def reset_caps_for_tests() -> None:
     _read_caps.cache_clear()
     _CERTS.clear()
+    _NOTE_LOGGED.clear()

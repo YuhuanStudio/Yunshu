@@ -47,3 +47,41 @@ def test_fingerprint_names_device_os_and_mlx():
     assert caps("applegpu_g17s").fingerprint() == "g17s+nax+mlx0.32.4+macos26.2"
     assert caps("applegpu_g15s", os="15.1").fingerprint() == "g15s+nonax+mlx0.32.4+macos15.1"
     assert caps("applegpu_g17s", os="26.1").fingerprint() != caps("applegpu_g17s", os="26.2").fingerprint()
+
+
+# ---- the startup note when an M5-class chip cannot use NAX ----------------------------------------------------------------------
+from yunshu_engine.kernels import gpu_probe  # noqa: E402
+
+
+def test_note_for_an_m5_on_an_old_macos():
+    note = gpu_probe.nax_note(caps("applegpu_g17s", os="26.1"))
+    assert note == "NAX disabled: macOS 26.2+ required (found 26.1) — update macOS for full speed"
+
+
+def test_note_for_an_m5_without_nax_kernels_in_the_wheel():
+    assert gpu_probe.nax_note(caps("applegpu_g17s", lib=False)) == "NAX disabled: the installed MLX has no NAX kernels — update MLX for full speed"
+
+
+@pytest.mark.parametrize("arch,kw", [("applegpu_g17s", {}), ("applegpu_g15s", {"os": "15.1"}), ("applegpu_g16s", {"os": "26.1"})])
+def test_no_note_when_nax_works_or_the_chip_never_had_it(arch, kw):
+    assert gpu_probe.nax_note(caps(arch, **kw)) is None
+
+
+def test_the_note_is_logged_once_per_process(monkeypatch, caplog):
+    gpu_probe.reset_caps_for_tests()
+    monkeypatch.setattr(gpu_probe, "caps", lambda: caps("applegpu_g17s", os="26.0"))
+    with caplog.at_level("WARNING"):
+        gpu_probe.log_nax_note()
+        gpu_probe.log_nax_note()
+    lines = [r.getMessage() for r in caplog.records if "NAX disabled" in r.getMessage()]
+    assert lines == ["NAX disabled: macOS 26.2+ required (found 26.0) — update macOS for full speed"]
+    gpu_probe.reset_caps_for_tests()
+
+
+def test_the_engine_logs_it_at_load_and_the_docs_say_it():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    assert "gpu_probe.log_nax_note()" in (root / "python/yunshu_engine/vlm_engine.py").read_text()
+    for doc in ("README.md", "docs/guides/FIRST_RUN.md", "docs/guides/CLI.md", "frontend/docs/guides/troubleshooting.mdx"):
+        assert "26.2" in (root / doc).read_text() and "NAX" in (root / doc).read_text(), doc
