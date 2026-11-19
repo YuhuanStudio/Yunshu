@@ -44,6 +44,7 @@ def test_header_swaps_exchange_layout_and_fixes_constants():
     assert "constant bool align_Q = true;" in h
     assert "constant bool align_K = false;" in h
     assert "constant bool do_causal = true;" in h
+    assert "constant int window_size = 0;" in h
     assert "function_constant" not in h.split("yunshu_attn_dsplit")[0]
 
 

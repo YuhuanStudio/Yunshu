@@ -101,6 +101,12 @@ def header(align_q: bool, align_k: bool) -> str:
         lambda m: f"constant bool {m[1]} = {'true' if values[m[1]] else 'false'};",
         prefix,
     )
+    # MLX main's sliding-window support: no window (0), so has_window folds to false
+    prefix = re.sub(
+        r"constant int window_size \[\[function_constant\(\d+\)\]\];",
+        "constant int window_size = 0;",
+        prefix,
+    )
     prefix = re.sub(
         r'^\s*#include "([^"]+)"', lambda m: expand(m[1]), prefix, flags=re.M
     )
