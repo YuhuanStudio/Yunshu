@@ -310,24 +310,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "dense SwiGLU on prefill via the lane linear, same math as rows",
     ),
     # 5 kv
-    "yunshu_engine/round_driver/dense.py::DenseBatch": (
-        "5 kv",
-        "b",
-        "PU-9",
-        "dense window contract over the same Slots and slot_attention",
-    ),
-    "yunshu_engine/round_driver/generic.py::GenericBatch": (
-        "5 kv",
-        "b",
-        "PU-9",
-        "generic window contract (begin/commit/abort) parallel to DecodeBatch",
-    ),
-    "yunshu_engine/arch/qwen4/flashnext.py::FlashNextBatch": (
-        "5 kv",
-        "b",
-        "PU-9",
-        "Flash-Next window contract parallel to DecodeBatch",
-    ),
     # 6 prefill
     "yunshu_engine/arch/qwen35/forward.py::lane_forward": (
         "6 prefill",
@@ -470,6 +452,21 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
 # Class (a) of PATHS.md: entries that were counted as duplicates and are real, reasoned differences. They leave DUPLICATES (and the budget)
 # when a pin test proves the stated difference and fails if the code converges or the difference disappears. key -> (mechanism, reason, pin test file).
 REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
+    "yunshu_engine/round_driver/dense.py::DenseBatch": (
+        "5 kv",
+        "implements the shared WindowTransaction contract (the DecodeSet base holds admit / drop / join / leave) over optimistic slot-buffer appends: begin / abort are no-ops and commit is length bookkeeping, unlike the other classes' cache operations (test_window_contract_classes)",
+        "tests/unit/test_window_contract_classes.py",
+    ),
+    "yunshu_engine/round_driver/generic.py::GenericBatch": (
+        "5 kv",
+        "the same contract over the row's own upstream cache: begin opens a speculative-cache transaction (sliding window, pooled KV, recurrent state) or marks a trim, commit trims or commits the transaction (test_window_contract_classes)",
+        "tests/unit/test_window_contract_classes.py",
+    ),
+    "yunshu_engine/arch/qwen4/flashnext.py::FlashNextBatch": (
+        "5 kv",
+        "the same contract over the transaction of the Flash-Next chain forward's result for the row (QSA indexer state and PLE history advance optimistically): commit / abort go through _open_for(row) (test_window_contract_classes)",
+        "tests/unit/test_window_contract_classes.py",
+    ),
     "yunshu_engine/kernels/int8_kv.py::Int8KVCache": (
         "5 kv",
         "a row-cache container (codes + scales per row) over the one codec ragged_attention.quantize_kv_pair, not a second codec: every int8 store, the slot pool included, calls that quantizer (test_int8_one_codec); the container differs from Slots because a row cache is a KVCache subclass with its own growth and extract/state contract",
@@ -487,13 +484,13 @@ REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
     ),
 }
 
-BUDGET = 66
+BUDGET = 63
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 18,
     "2 gdn": 11,
     "3 moe": 4,
     "4 linear": 8,
-    "5 kv": 3,
+    "5 kv": 0,
     "6 prefill": 7,
     "7 speculative": 11,
     "9 hooks": 2,
