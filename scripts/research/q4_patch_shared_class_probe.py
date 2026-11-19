@@ -105,6 +105,18 @@ def q8_state(ckpt: str) -> int:
     logits_run(lm, prompt, 1)
     out["P_after_decode_branch_off"] = diff(a, prefill())
     q8._qwen35_decode_eligible = saved
+    layer = next(m for m in lm.modules() if type(m).__name__ == "Qwen3_5GatedDeltaNet")
+    dt = layer.conv1d.weight.dtype
+    qkv = mx.random.normal((1, 1, layer.conv_dim)).astype(dt)
+    cs = mx.random.normal((1, 3, layer.conv_dim)).astype(dt)
+    sc = mx.array(0.1, dtype=dt)
+    mx.eval(
+        q8.gdn_prework_fused(
+            qkv, cs, layer.conv1d.weight, sc, sc, layer.num_k_heads,
+            layer.num_v_heads, layer.head_k_dim, layer.head_v_dim,
+        )
+    )
+    out["P_after_kernel_alone"] = diff(a, prefill())
     p1 = prefill()
     p2 = prefill()
     out["A_P1"], out["P1_P2"] = diff(a, p1), diff(p1, p2)
