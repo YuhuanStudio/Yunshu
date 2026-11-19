@@ -92,7 +92,31 @@ def prefill(
 
     The model's own call: a 1-token span takes the batch-invariant decode forward, longer spans the
     prefill forward (the sparse QSA prefill kernels, chunked GDN), exactly as the speculative lane
-    and the batch generator prefilled it. ``skip_logits``: only the last prompt row's logits are read."""
+    and the batch generator prefilled it. With split-invariant prefill engaged (``gdn_prefill.split_enabled``:
+    lane projections and the NAX atoms) a span runs inside the prefill scope (a short tail inside the tail scope)
+    and no prompt row takes the decode forward. ``skip_logits``: only the last prompt row's logits are read."""
+    with _span_scope(int(seg.tokens.shape[0])):
+        return _prefill(language_model, seg, capture_ids, captured)
+
+
+# a span of at most this many rows is the prompt tail (the 27B lane's rule): the decode / verify arithmetic
+TAIL_ROWS = 48
+
+
+def _span_scope(rows: int):
+    """The split-invariant prefill scope of a span of ``rows`` rows (a no-op until split mode is engaged)."""
+    import contextlib
+
+    from yunshu_engine.kernels import gdn_prefill
+
+    if not gdn_prefill.split_enabled():
+        return contextlib.nullcontext()
+    return (
+        gdn_prefill.tail_scope() if rows <= TAIL_ROWS else gdn_prefill.prefill_scope()
+    )
+
+
+def _prefill(language_model: Any, seg: Any, capture_ids, captured) -> mx.array:
     inputs = seg.tokens[None].astype(mx.int32)
     media = {}
     if seg.embeds is not None:
@@ -108,7 +132,7 @@ def prefill(
         from yunshu_engine.arch.qwen4 import dflash as qwen4_dflash
 
         ids = list(capture_ids)
-        if inputs.shape[1] == 1:
+        if inputs.shape[1] == 1 and not _split_engaged():
             out, hidden = qwen4_dflash.capture_forward(
                 language_model, inputs, seg.cache, ids, skip_logits=True
             )
@@ -138,6 +162,12 @@ def prefill(
     return cast(mx.array, out.hidden_states[0][0])
 
 
+def _split_engaged() -> bool:
+    from yunshu_engine.kernels import gdn_prefill
+
+    return gdn_prefill.split_enabled()
+
+
 def _prefill_media(
     lm: Any, inputs, cache, media: dict, capture_ids, captured
 ) -> mx.array:
@@ -145,7 +175,7 @@ def _prefill_media(
     call, not ``lm(...)``: that one reads the process-global rope state of the last media prompt, while
     these positions belong to this row."""
     ids = list(capture_ids) if captured is not None else []
-    one = inputs.shape[1] == 1
+    one = inputs.shape[1] == 1 and not _split_engaged()
     if one and ids:
         from yunshu_engine.arch.qwen4 import dflash as qwen4_dflash
 

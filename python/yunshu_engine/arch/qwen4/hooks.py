@@ -84,7 +84,40 @@ class Qwen4Hooks(LoadHooks):
     def configure_serving(self, lm, drafter, block):
         from yunshu_engine.arch.qwen4.mtp import configure_lane
 
-        return configure_lane(lm, drafter, block)
+        kernels, block = configure_lane(lm, drafter, block)
+        # split-invariant prefill needs the lane projections (one arithmetic for prefill and decode rows) and the
+        # NAX prefill kernels; without either the prompt spans keep the stock prefill
+        if kernels.get("lane_linear"):
+            label = self.engage_split_prefill(lm)
+            if label:
+                kernels["split_prefill"] = label
+        return kernels, block
+
+    def engage_split_prefill(self, lm) -> str | None:
+        """Turn split-invariant prefill on for a lane-converted Flash-Next target: the NAX prefill kernels, the
+        chunked GDN and the plain-prefill hooks. None (stock prefill) when the device or build has no NAX."""
+        from yunshu_engine.kernels import gdn_prefill, nax_prefill
+
+        if not nax_prefill.enable():
+            return None
+        gdn_prefill.install()
+        label = self.install_split_prefill(lm)
+        gdn_prefill.configure_split(bool(label))
+        if label:
+            logger.info(
+                "Flash-Next split-invariant prefill engaged: NAX lane atoms, chunked GDN, alignment=64"
+            )
+        return label
+
+    def install_split_prefill(self, lm) -> str | None:
+        """The family's side of split-invariant prefill: a prompt row never runs on the decode forward, so a
+        cache-on prompt tail equals a cold prefill (the Qwen3.5 GatedDeltaNet install, shared)."""
+        from mlx_vlm.models.qwen3_5.language import Qwen3_5GatedDeltaNet
+
+        from yunshu_engine.kernels.gdn_prefill import install_split_hooks
+
+        install_split_hooks(lm, Qwen3_5GatedDeltaNet)
+        return "split64-fn-v1"
 
     def prepare_weights(self, model, weights: dict, prepare) -> dict:
         from yunshu_engine.arch.formats.model_patches import sanitize_qwen4_checkpoint
