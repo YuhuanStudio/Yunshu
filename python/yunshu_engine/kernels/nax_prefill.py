@@ -18,7 +18,7 @@ from typing import Any, cast
 import mlx.core as mx
 
 from .. import engagement
-from . import gpu_probe
+from . import gpu_probe, scope
 
 
 @cache
@@ -206,7 +206,8 @@ logger = logging.getLogger(__name__)
 def enable() -> bool:
     """Enable only the measured MLX/device pair; failed ABI checks keep stock."""
     global _enabled, _dispatches
-    _enabled = False
+    if scope.put("nax_enabled", False):
+        _enabled = False
     _dispatches = 0
     if not mlx_supported():
         return False
@@ -216,7 +217,8 @@ def enable() -> bool:
         lane_header()
     except (OSError, ValueError, RuntimeError):
         return False
-    _enabled = True
+    if scope.put("nax_enabled", True):
+        _enabled = True
     return True
 
 
@@ -233,12 +235,13 @@ def m5_class() -> bool:
 
 
 def enabled() -> bool:
-    return _enabled
+    return bool(scope.flag("nax_enabled", False, _enabled))
 
 
 def disable() -> None:
     global _enabled, _dispatches
-    _enabled = False
+    if scope.put("nax_enabled", False):
+        _enabled = False
     _dispatches = 0
 
 
@@ -261,7 +264,7 @@ def arithmetic_id() -> str:
 
 def eligible(m: int, k: int, n: int, bits: int, group: int, tiled: bool) -> bool:
     return bool(
-        _enabled
+        enabled()
         and 512 < m <= 8192
         and m % 128 == 0
         and k % 64 == 0
@@ -325,7 +328,7 @@ def split_matmul(
 
 def narrow_eligible(m: int, k: int, n: int, bits: int, group: int) -> bool:
     return bool(
-        _enabled
+        enabled()
         and 512 < m <= 8192
         and m % 128 == 0
         and k % 64 == 0
@@ -353,7 +356,7 @@ def matmul(x: mx.array, weight: mx.array, sbt: mx.array, *, bits: int) -> mx.arr
 
 def warmup(bits_used: set[int]) -> None:
     """Compile measured tile variants during model setup, before request TTFT."""
-    if not _enabled:
+    if not enabled():
         return
     x = mx.zeros((128, 64), dtype=mx.bfloat16)
     sbt = mx.zeros((1, 64, 2), dtype=mx.bfloat16)

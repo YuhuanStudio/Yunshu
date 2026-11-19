@@ -307,6 +307,20 @@ def _restore_prefill_kernel_switches():
 
 
 @pytest.fixture(autouse=True)
+def _family_scope_state_is_per_test():
+    """Per-family kernel state (kernels/scope.py) written by one test (a load path inside a family scope) must not make the
+    next test look like a multi-family process: with several families a switch is written to the family only, so a test
+    reading the module value would see a stale one."""
+    scope = _sys.modules.get("yunshu_engine.kernels.scope")
+    if scope is not None:
+        scope.reset()
+    yield
+    scope = _sys.modules.get("yunshu_engine.kernels.scope")
+    if scope is not None:
+        scope.reset()
+
+
+@pytest.fixture(autouse=True)
 def _yunshu_loggers_inherit_levels():
     """Each test starts with the yunshu_* package loggers at NOTSET, so ``caplog.at_level(DEBUG)`` reaches them: an earlier
     import or test that configured them (the gateway sets yunshu_engine to INFO) made caplog miss DEBUG lines in

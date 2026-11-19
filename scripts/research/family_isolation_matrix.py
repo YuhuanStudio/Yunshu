@@ -7,6 +7,7 @@ process-global patches of A are all there is to leak); ``child B [--after A]`` i
 from __future__ import annotations
 
 import hashlib
+import os
 import json
 import subprocess
 import sys
@@ -140,28 +141,38 @@ def _digest(model) -> str:
     return h.hexdigest()[:16]
 
 
-def child(b: str, after: str | None) -> int:
-    if after is not None:
-        _engage(after)
+def _scoped_digest(name: str, model) -> str:
     from yunshu_engine.arch import registry
     from yunshu_engine.kernels import scope
 
-    model = _engage(b)
-    config = json.loads((TINY / b / "config.json").read_text())
+    config = json.loads((TINY / name / "config.json").read_text())
     with scope.family_scope(registry.load_hooks(config).family):  # the engine's forwards run in its scope
-        print("DIGEST " + _digest(model), flush=True)
+        return _digest(model)
+
+
+def child(b: str, after: str | None, mode: str = "early") -> int:
+    """mode: ``early`` A loads before B (B's digest); ``late`` B loads first, A loads after (the served order of a
+    second model); ``fwd`` as late, and A runs a forward before B's digest (a served request on A between B's)."""
+    if after is not None and mode == "early":
+        _engage(after)
+    model = _engage(b)
+    if after is not None and mode in ("late", "fwd"):
+        other = _engage(after)
+        if mode == "fwd":
+            _scoped_digest(after, other)
+    print("DIGEST " + _scoped_digest(b, model), flush=True)
     return 0
 
 
-def _run_cell(b: str, a: str | None) -> str | None:
-    cmd = [sys.executable, __file__, "child", b] + (["--after", a] if a else [])
+def _run_cell(b: str, a: str | None, mode: str = "early") -> str | None:
+    cmd = [sys.executable, __file__, "child", b] + (["--after", a, mode] if a else [])
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     line = next(
         (ln for ln in proc.stdout.splitlines() if ln.startswith("DIGEST ")), None
     )
     digest = line.split()[1] if proc.returncode == 0 and line else None
     print(
-        f"{b} after {a}: {digest}" + ("" if digest else " :: " + proc.stderr[-300:]),
+        f"{b} after {a} [{mode}]: {digest}" + ("" if digest else " :: " + proc.stderr[-300:]),
         flush=True,
     )
     return digest
@@ -176,9 +187,12 @@ def matrix(out_path: str) -> int:
             return 1  # the first cell is the pilot: fail at once
     loadable = [f for f in present if digests[(f, None)] is not None]
     skipped = [f for f in present if f not in loadable]
+    modes = [m for m in os.environ.get("ISOLATION_MODES", "early,late,fwd").split(",") if m]
     for b, a in cells(loadable):
         if a is not None:
-            digests[(b, a)] = _run_cell(b, a)
+            ds = {m: _run_cell(b, a, m) for m in modes}
+            # a cell is clean only when every order equals B alone; the first differing order is the one reported
+            digests[(b, a)] = next((d for d in ds.values() if d != digests[(b, None)]), digests[(b, None)])
     result = judge({k: v for k, v in digests.items() if k[0] in loadable}, REQUIRED)
     result["skipped_unloadable"] = skipped
     Path(out_path).write_text(json.dumps(result, indent=1))
@@ -189,4 +203,4 @@ def matrix(out_path: str) -> int:
 if __name__ == "__main__":
     if sys.argv[1] == "matrix":
         sys.exit(matrix(sys.argv[2].removeprefix("--out=")))
-    sys.exit(child(sys.argv[2], sys.argv[4] if len(sys.argv) > 4 else None))
+    sys.exit(child(sys.argv[2], sys.argv[4] if len(sys.argv) > 4 else None, sys.argv[5] if len(sys.argv) > 5 else 'early'))

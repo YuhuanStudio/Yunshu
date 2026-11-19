@@ -100,9 +100,13 @@ def apc_aligned() -> bool:
     return bool((_STATE.get("apc_aligned") if scoped is None else scoped) and split_enabled())
 
 
+def _enabled() -> bool:
+    return bool(scope.flag("gdn_enabled", False, _STATE["enabled"]))
+
+
 def split_enabled() -> bool:
     scoped = scope.lookup("split")
-    return bool((_STATE["split"] if scoped is None else scoped) and _STATE["enabled"])
+    return bool((_STATE["split"] if scoped is None else scoped) and _enabled())
 
 
 # Match MLX RMSNorm's four consecutive values per SIMD lane, including the
@@ -395,7 +399,7 @@ def kernel_id() -> str:
         return "gdn-chunked-pad64-v1" if _chunked() else "gdn-step-split-v1"
     return (
         f"gdn-chunked-ge{MIN_TOKENS}"
-        if _STATE["enabled"] and _chunked()
+        if _enabled() and _chunked()
         else "gdn-step"
     )
 
@@ -440,7 +444,7 @@ def install(chunked: bool = True, family: str | None = None) -> bool:
                     )
                 return chunked_padded(q, k, v, g, beta, state, mask)
             if (
-                _STATE["enabled"]
+                _enabled()
                 and _chunked()
                 and not _STATE["bypass"]
                 and q.shape[1] >= MIN_TOKENS
@@ -455,10 +459,13 @@ def install(chunked: bool = True, family: str | None = None) -> bool:
         logger.info(
             "GDN prefill: mx.fast.gated_delta_update for chunks >= %d", MIN_TOKENS
         )
-    _STATE["enabled"] = True
+    if scope.put("gdn_enabled", True):
+        _STATE["enabled"] = True
     return True
 
 
 def disable() -> None:
-    _STATE["enabled"] = False
-    _STATE["split"] = False
+    if scope.put("gdn_enabled", False):
+        _STATE["enabled"] = False
+    if scope.put("split", False):
+        _STATE["split"] = False

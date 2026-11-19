@@ -31,7 +31,7 @@ from typing import Any, cast
 
 import mlx.core as mx
 
-from . import gdn_prefill
+from . import gdn_prefill, scope
 
 logger = logging.getLogger(__name__)
 
@@ -269,7 +269,7 @@ def arithmetic_id() -> str:
 
 
 def enabled() -> bool:
-    return bool(_STATE["enabled"])
+    return bool(scope.flag("attn_enabled", False, _STATE["enabled"]))
 
 
 def dispatches() -> int:
@@ -278,7 +278,8 @@ def dispatches() -> int:
 
 def enable() -> bool:
     """Turn the replacement on for the measured MLX/device pair and patch the mlx-vlm call (idempotent)."""
-    _STATE["enabled"] = False
+    if scope.put("attn_enabled", False):
+        _STATE["enabled"] = False
     _STATE["dispatches"] = 0
     if not supported_device():
         return False
@@ -288,12 +289,14 @@ def enable() -> bool:
     except (OSError, ValueError, RuntimeError):
         return False
     _install()
-    _STATE["enabled"] = True
+    if scope.put("attn_enabled", True):
+        _STATE["enabled"] = True
     return True
 
 
 def disable() -> None:
-    _STATE["enabled"] = False
+    if scope.put("attn_enabled", False):
+        _STATE["enabled"] = False
 
 
 def _install() -> None:
@@ -306,7 +309,7 @@ def _install() -> None:
     def scaled_dot_product_attention(
         queries, keys, values, cache, scale, mask, sinks=None
     ):
-        if _STATE["enabled"]:
+        if enabled():
             why = skip_reason(queries, keys, values, cache, scale, mask, sinks)
             if why is None:
                 return attend(queries, keys, values)

@@ -77,6 +77,17 @@ def set_flag(key: str, value: Any) -> bool:
     return True
 
 
+def put(key: str, value: Any) -> bool:
+    """Write ``key`` for the current family. True when the caller must also write its module-level value: no scope is
+    set, or this is the only family holding state (a single-model process and direct callers keep the old behavior);
+    with several families the module value stays out of it, so one family's load never rewrites another's switch."""
+    name = _FAMILY.get()
+    if name is None:
+        return True
+    set_state(name, **{key: value})
+    return len(_STATE) <= 1
+
+
 class ScopedExecutor:
     """An executor whose every job runs inside the owning engine's ``family_scope`` (the family is resolved when the job
     is submitted, so an engine built before its checkpoint is read still scopes correctly)."""

@@ -87,7 +87,22 @@ def request(url: str, model: str, prompt: str) -> dict:
     return {"ids": ids, "logprobs": lps, "finish": finish}
 
 
-def _server(families: list[str], log: Path):
+def _snap(snap_dir: Path, name: str) -> dict:
+    import time
+
+    (snap_dir / f"{name}.req").write_text("")
+    for _ in range(100):
+        if (snap_dir / f"{name}.json").exists():
+            return json.loads((snap_dir / f"{name}.json").read_text())
+        time.sleep(0.2)
+    raise RuntimeError(f"no snapshot {name}")
+
+
+def diff_snapshots(a: dict, b: dict) -> dict:
+    return {k: [a.get(k), b.get(k)] for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k)}
+
+
+def _server(families: list[str], log: Path, snap_dir: Path | None = None):
     from research.agentic.servers import Server, start_server
 
     models = Path(tempfile.mkdtemp(prefix="multi-", dir="/Volumes/P5Plus/yunshu-build/modv2e"))
@@ -98,7 +113,17 @@ def _server(families: list[str], log: Path):
         def command(self):
             from research.agentic.servers import YUNSHU_BIN
 
-            return [str(YUNSHU_BIN), "serve", "--models-dir", str(models), "--port", str(self.port)]
+            if snap_dir is None:
+                return [str(YUNSHU_BIN), "serve", "--models-dir", str(models), "--port", str(self.port)]
+            return [
+                sys.executable,
+                str(Path(__file__).with_name("state_diff_serve.py")),
+                "serve",
+                "--models-dir",
+                str(models),
+                "--port",
+                str(self.port),
+            ]
 
     os.environ["AGENTIC_YUNSHU_SRC"] = str(ROOT / "python")
     server, _ = start_server(1, lambda p: Multi("yunshu", str(models), p, log), wait_s=180.0)
@@ -109,11 +134,39 @@ def _rows(server, family: str) -> list[dict]:
     return [request(server.url, family, p) for p in PROMPTS]
 
 
+def run_diff(a) -> int:
+    """Which process-global value does one request on the second family change? qwen35 request, snapshot, flashnext
+    request, snapshot, qwen35 request (compared with the first one's digest)."""
+    if not (os.environ.get("GPUQ_RC") and os.environ.get("GPUQ_DEVICE")):
+        raise RuntimeError("GPU work requires gpuq")
+    os.environ.update({"YUNSHU_VLM_APC_DISK": "0", "YUNSHU_SERVE_LOG": "0", "YUNSHU_VLM_APC_MEMORY_GB": "0"})
+    fams = a.families.split(",")
+    snap_dir = Path(tempfile.mkdtemp(prefix="snap-", dir="/Volumes/P5Plus/yunshu-build/modv2e"))
+    os.environ["SNAP_DIR"] = str(snap_dir)
+    server = None
+    try:
+        server = _server(fams, a.out.with_suffix(".diff.log"), snap_dir)
+        r0 = request(server.url, fams[0], PROMPTS[1])
+        s0 = _snap(snap_dir, "s0")
+        request(server.url, fams[1], PROMPTS[1])
+        s1 = _snap(snap_dir, "s1")
+        r1 = request(server.url, fams[0], PROMPTS[1])
+        changed = diff_snapshots(s0, s1)
+        res = {"same_reply": r0["ids"] == r1["ids"], "changed": changed}
+        a.out.write_text(json.dumps(res, indent=1))
+        print(json.dumps({"same_reply": res["same_reply"], "n_changed": len(changed)}))
+        return 0
+    finally:
+        if server is not None:
+            server.kill()
+
+
 def run(a) -> int:
     if not (os.environ.get("GPUQ_RC") and os.environ.get("GPUQ_DEVICE")):
         raise RuntimeError("GPU work requires gpuq")
     families = a.families.split(",")
     os.environ.update({"YUNSHU_VLM_APC_DISK": "0", "YUNSHU_SERVE_LOG": "0"})
+    os.environ.update(dict(kv.split("=", 1) for kv in a.env))
     base = a.out.with_suffix("")
     multi: dict[str, list[dict]] = {f: [None] * len(PROMPTS) for f in families}
     burst: dict[str, list[dict]] = {f: [None] * len(PROMPTS) for f in families}
@@ -179,10 +232,12 @@ def run(a) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("cmd", choices=["run"])
+    ap.add_argument("cmd", choices=["run", "diff"])
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--families", default="qwen35,flashnext")
-    return run(ap.parse_args(argv))
+    ap.add_argument("--env", action="append", default=[], help="K=V server setting (all servers)")
+    a = ap.parse_args(argv)
+    return run_diff(a) if a.cmd == "diff" else run(a)
 
 
 if __name__ == "__main__":

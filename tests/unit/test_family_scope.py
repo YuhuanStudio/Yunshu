@@ -18,6 +18,9 @@ def _clean(monkeypatch):
 
 
 def test_two_families_keep_their_own_split_switch():
+    for fam in ("qwen35", "qwen4"):  # each family's own install() enabled the shared GDN kernel inside its scope
+        with scope.family_scope(fam):
+            scope.put("gdn_enabled", True)
     gdn_prefill.configure_split(True, apc_aligned=True, family="qwen35")
     gdn_prefill.configure_split(True, apc_aligned=False, family="qwen4")  # loaded last
     with scope.family_scope("qwen35"):
@@ -92,3 +95,32 @@ def test_dense_lane_and_batch_invariant_flags_are_per_family():
     assert (kv.dense_lane_active(), bi._active()) == before  # the process value never moved
     with scope.family_scope("qwen35"):
         assert kv.dense_lane_active() is True
+
+
+def test_prefill_enable_switches_and_arming_are_per_family(monkeypatch):
+    """One family's runner build (disable) or arming never rewrites another family's switches (served-multi leak)."""
+    from yunshu_engine.kernels import arming, attn_prefill, nax_prefill
+
+    monkeypatch.setattr(nax_prefill, "_enabled", False)
+    monkeypatch.setitem(attn_prefill._STATE, "enabled", False)
+    arming.reset()
+    try:
+        with scope.family_scope("qwen35"):
+            scope.put("nax_enabled", True)
+            scope.put("attn_enabled", True)
+            scope.put("gdn_enabled", True)
+            arming.set_stock_rows(512)
+            arming.configure_sum_policy(True)
+        with scope.family_scope("qwen4"):  # a second family's load: the runner build disables, its arming differs
+            nax_prefill.disable()
+            attn_prefill.disable()
+            gdn_prefill.disable()
+            arming.set_stock_rows(32)
+            arming.configure_sum_policy(False)
+            assert not nax_prefill.enabled() and not attn_prefill.enabled() and not gdn_prefill._enabled()
+            assert arming.stock_rows() == 32 and arming.sum_policy() is False
+        with scope.family_scope("qwen35"):
+            assert nax_prefill.enabled() and attn_prefill.enabled() and gdn_prefill._enabled()
+            assert arming.stock_rows() == 512 and arming.sum_policy() is True
+    finally:
+        arming.reset()
