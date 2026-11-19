@@ -1,7 +1,7 @@
 """K-1 (J-2 step 2): does the batch-invariant span forward give the same prompt output whatever the span cuts?
 
 The same prompt of a served Flash-Next checkpoint is prefilled (a) as one span and (b) cut at each of --cuts, through
-`flashnext.span_forward` (the decode/verify arithmetic) and, as the baseline, through the model's own prefill call.
+the batch-invariant forward (the decode / verify arithmetic) and, as the baseline, through the model's own prefill call.
 The HC states of every position and the final cache arrays are bit-compared against the one-span run of the same path.
 Prints one line per (path, cut); exit 1 when a span_forward cut differs, so a failed job is a finding.
 
@@ -42,9 +42,21 @@ def main() -> None:
     sys.path.insert(0, __file__.rsplit("/", 1)[0])
     from fn_split_bisect import load_served, state_arrays
 
-    from yunshu_engine.arch.qwen4 import flashnext
+    from yunshu_engine.arch.qwen4.family import qwen4_first_module
 
     lm = load_served(a.model)
+    ql = qwen4_first_module("language")
+
+    def span_forward(lm, inputs, cache):
+        """A span on the batch-invariant forward (the decode / verify arithmetic): the HC state rows [T, W]."""
+        mx.async_eval([entry.state for entry in cache])
+        offset = int(cache[lm.model.fa_idx].offset)
+        positions = (offset + mx.arange(inputs.shape[1], dtype=mx.int64))[None]
+        out = ql._QWEN4_BATCH_INVARIANT_FORWARD(
+            lm, inputs, cache=cache, position_ids=positions, skip_logits=True
+        )
+        return out.hidden_states[-1][0]
+
     ids = [(7 * i + 3) % 200 + 5 for i in range(a.n)]
 
     def run(path: str, ends: list[int]):
@@ -53,7 +65,7 @@ def main() -> None:
         for end in ends:
             inputs = mx.array(ids[start:end], dtype=mx.int32)[None]
             if path == "span_forward":
-                h = flashnext.span_forward(lm, inputs, cache)[0]
+                h = span_forward(lm, inputs, cache)
             else:
                 h = lm(
                     inputs, cache=cache, return_hidden=True, skip_logits=True
