@@ -64,13 +64,25 @@ def _engage(family: str):
         from mlx_vlm.utils import load
 
         model, processor = load(str(path))
-    except Exception as vlm_exc:  # text-only checkpoints load through mlx_lm (the engine's text_mode)
-        from mlx_lm.utils import load as lm_load
+    except Exception as vlm_exc:
+        try:  # the engine's own VLM load (fp4 experts, checkpoint remaps, hooks): glm5 / dsv4 only load this way
+            from pathlib import Path as _P
 
-        try:
-            model, processor = lm_load(str(path))
-        except Exception as lm_exc:
-            raise RuntimeError(f"mlx_vlm: {vlm_exc!r}; mlx_lm: {lm_exc!r}") from lm_exc
+            from mlx_lm.utils import load_tokenizer
+
+            from yunshu_engine.vlm_engine import VLMEngine
+
+            model = VLMEngine(str(path))._load_vision_model(_P(path))
+            processor = load_tokenizer(_P(path))
+        except Exception as eng_exc:
+            from mlx_lm.utils import load as lm_load
+
+            try:  # text-only checkpoints load through mlx_lm (the engine's text_mode)
+                model, processor = lm_load(str(path))
+            except Exception as lm_exc:
+                raise RuntimeError(
+                    f"mlx_vlm: {vlm_exc!r}; engine: {eng_exc!r}; mlx_lm: {lm_exc!r}"
+                ) from lm_exc
     tokenizer = getattr(processor, "tokenizer", processor)
     if not hasattr(model, "language_model"):
         model.language_model = model  # the engine's text mode drives the lm itself
