@@ -1578,3 +1578,10 @@ def test_smoke_fails_when_only_the_candidate_fell_back_to_the_upstream_path():
     assert "attn_prefill_header" in bad["fail"][0]
     same = _SmokeStub([_arm_event("base", ["x"]), _arm_event("cand", ["x"])]).stage_smoke()
     assert same["fail"] == []
+
+
+def test_smoke_does_not_blame_the_candidate_when_the_base_recorded_no_fallbacks():
+    """A base arm from the reference cache carries no kernel_fallbacks key: unknown, not empty (FN gate 11-19 false positive)."""
+    base = {"t": "arm", "arm": "base"}
+    out = _SmokeStub([base, _arm_event("cand", ["verify_max_rows_narrow"])]).stage_smoke()
+    assert out["fail"] == [] and "reference cache" in out["nums"]["inconclusive"]
