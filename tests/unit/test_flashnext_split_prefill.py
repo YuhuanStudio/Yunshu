@@ -37,6 +37,9 @@ def _wire(monkeypatch, *, lane: bool, nax: bool):
         "configure_lane",
         lambda lm, d, b: ({"lane_linear": 40} if lane else {}, 2),
     )
+    from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_prework as q4gdn
+
+    monkeypatch.setattr(q4gdn, "apply_qwen35_gdn_prework_patch", lambda: True)
     monkeypatch.setattr(nax_prefill, "enable", lambda: calls.append("nax") or nax)
     monkeypatch.setattr(
         gdn_prefill, "install", lambda **kw: calls.append(("gdn_install", kw)) or True
@@ -67,6 +70,12 @@ def test_nax_engages_split_prefill_with_or_without_lane_projections(
         "nax_raw",
     ]
     assert kernels["split_prefill"] == "split64-fn-v1-partial" and block == 2
+
+
+def test_flash_next_installs_the_q4_gdn_prework_patch(monkeypatch) -> None:
+    _wire(monkeypatch, lane=False, nax=False)
+    kernels, _ = q4hooks.Qwen4Hooks().configure_serving(_lm(), None, None)
+    assert kernels["gdn_q4_prework"] is True
 
 
 def test_without_nax_prefill_stays_stock(monkeypatch) -> None:

@@ -89,7 +89,7 @@ class Qwen4Hooks(LoadHooks):
         from yunshu_engine.arch.qwen4.mtp import configure_lane
 
         kernels, block = configure_lane(lm, drafter, block)
-        # RESEARCH ONLY (wiring probe): the omlx_q4 fused GDN decode / prefill / batch-decode plans are never installed on main
+        # the omlx_q4 fused GDN decode / prefill / batch-decode plans (verify helpers are used by qwen4_gdn already)
         from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_prework as _q4
 
         kernels["gdn_q4_prework"] = bool(_q4.apply_qwen35_gdn_prework_patch())
