@@ -44,10 +44,18 @@ def eligible(m: int, k: int, n: int, bits: int, group: int) -> bool:
 
 
 @cache
-def compiled(bits: int, group: int, aligned_n: bool) -> Any:
+def compiled(
+    bits: int,
+    group: int,
+    aligned_n: bool,
+    bm: int = BM,
+    bn: int = BN,
+    wm: int = WM,
+    wn: int = WN,
+) -> Any:
     header = nax_prefill.header()
-    source = f"""    threadgroup bfloat Ws[{BN} * ({BK} + 8)];
-    qmm_t_nax_tgp_impl<bfloat, {group}, {bits}, {str(aligned_n).lower()}, {BM}, {BK}, {BN}, {WM}, {WN}>(
+    source = f"""    threadgroup bfloat Ws[{bn} * ({BK} + 8)];
+    qmm_t_nax_tgp_impl<bfloat, {group}, {bits}, {str(aligned_n).lower()}, {bm}, {BK}, {bn}, {wm}, {wn}>(
         W, S, B, X, Y, Ws, dims[0], dims[1], dims[2],
         threadgroup_position_in_grid, thread_index_in_threadgroup,
         simdgroup_index_in_threadgroup, thread_index_in_simdgroup);
@@ -77,18 +85,23 @@ def matmul(
     *,
     bits: int,
     group: int,
+    config: tuple[int, int, int, int] = (BM, BN, WM, WN),
 ) -> mx.array:
-    """``x`` [M, K] bf16 times the MLX-layout quantized weight [N, K] (transposed): [M, N] bf16, any M."""
+    """``x`` [M, K] bf16 times the MLX-layout quantized weight [N, K] (transposed): [M, N] bf16, any M.
+
+    ``config`` = (BM, BN, WM, WN): the one tile of this shape. It may depend on the shape (N, K, bits, group) and
+    never on M, so a row's bits do not depend on the call's row count; M is padded to a multiple of BM."""
+    bm, bn, wm, wn = config
     m, k = x.shape
     n = int(scales.shape[0])
-    padded = ((m + BM - 1) // BM) * BM
+    padded = ((m + bm - 1) // bm) * bm
     if padded != m:
         x = mx.pad(x, [(0, padded - m), (0, 0)])
-    kernel = compiled(bits, group, n % BN == 0)
+    kernel = compiled(bits, group, n % bn == 0, bm, bn, wm, wn)
     out = kernel(
         inputs=[x, weight, scales, biases, dimensions(k, n, padded)],
-        grid=(-(-n // BN) * 32, (padded // BM) * WN, WM),
-        threadgroup=(32, WN, WM),
+        grid=(-(-n // bn) * 32, (padded // bm) * wn, wm),
+        threadgroup=(32, wn, wm),
         output_shapes=[(padded, n)],
         output_dtypes=[mx.bfloat16],
     )[0]
