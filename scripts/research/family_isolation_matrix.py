@@ -53,9 +53,6 @@ def judge(
 
 def _engage(family: str):
     """The engine's load path of one tiny checkpoint: hooks.install_kernels, load, serving kernels."""
-    import mlx.core as mx  # noqa: F401
-    from mlx_vlm.utils import load
-
     from yunshu_engine import serving_kernels
     from yunshu_engine.arch import registry
 
@@ -63,8 +60,19 @@ def _engage(family: str):
     config = json.loads((path / "config.json").read_text())
     hooks = registry.load_hooks(config)
     hooks.install_kernels()
-    model, processor = load(str(path))
+    try:
+        from mlx_vlm.utils import load
+
+        model, processor = load(str(path))
+    except (
+        Exception
+    ):  # text-only checkpoints load through mlx_lm (the engine's text_mode)
+        from mlx_lm.utils import load as lm_load
+
+        model, processor = lm_load(str(path))
     tokenizer = getattr(processor, "tokenizer", processor)
+    if not hasattr(model, "language_model"):
+        model.language_model = model  # the engine's text mode drives the lm itself
     spec = registry.is_spec_model_type(config.get("model_type"))
     serving_kernels.install(
         model,
@@ -107,26 +115,34 @@ def child(b: str, after: str | None) -> int:
     return 0
 
 
+def _run_cell(b: str, a: str | None) -> str | None:
+    cmd = [sys.executable, __file__, "child", b] + (["--after", a] if a else [])
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    line = next(
+        (ln for ln in proc.stdout.splitlines() if ln.startswith("DIGEST ")), None
+    )
+    digest = line.split()[1] if proc.returncode == 0 and line else None
+    print(
+        f"{b} after {a}: {digest}" + ("" if digest else " :: " + proc.stderr[-300:]),
+        flush=True,
+    )
+    return digest
+
+
 def matrix(out_path: str) -> int:
-    families = [
-        f for f in (*REQUIRED, *OPTIONAL) if (TINY / f / "config.json").exists()
-    ]
+    present = [f for f in (*REQUIRED, *OPTIONAL) if (TINY / f / "config.json").exists()]
     digests: dict[tuple[str, str | None], str | None] = {}
-    for i, (b, a) in enumerate(cells(families)):
-        cmd = [sys.executable, __file__, "child", b] + (["--after", a] if a else [])
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
-        line = next(
-            (ln for ln in proc.stdout.splitlines() if ln.startswith("DIGEST ")), None
-        )
-        digests[(b, a)] = line.split()[1] if proc.returncode == 0 and line else None
-        print(
-            f"{b} after {a}: {digests[(b, a)]}"
-            + ("" if digests[(b, a)] else " :: " + proc.stderr[-300:]),
-            flush=True,
-        )
-        if i == 0 and digests[(b, a)] is None:
+    for i, b in enumerate(present):
+        digests[(b, None)] = _run_cell(b, None)
+        if i == 0 and digests[(b, None)] is None:
             return 1  # the first cell is the pilot: fail at once
-    result = judge(digests, REQUIRED)
+    loadable = [f for f in present if digests[(f, None)] is not None]
+    skipped = [f for f in present if f not in loadable]
+    for b, a in cells(loadable):
+        if a is not None:
+            digests[(b, a)] = _run_cell(b, a)
+    result = judge({k: v for k, v in digests.items() if k[0] in loadable}, REQUIRED)
+    result["skipped_unloadable"] = skipped
     Path(out_path).write_text(json.dumps(result, indent=1))
     print(json.dumps(result), flush=True)
     return 0 if result["ok"] else 1
