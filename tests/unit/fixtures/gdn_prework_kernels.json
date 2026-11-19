@@ -83,7 +83,7 @@
      "q_scale",
      "k_scale"
     ],
-    "name": "omlx_qwen35_gdn_prework",
+    "name": "omlx_qwen35_gdn_prework_q4",
     "outputs": [
      "q_out",
      "k_out",
@@ -100,7 +100,7 @@
      "norm_w",
      "eps"
     ],
-    "name": "omlx_qwen4_gdn_decode_norm_gate",
+    "name": "omlx_qwen4_gdn_decode_norm_gate_q4",
     "outputs": [
      "out"
     ],
@@ -118,7 +118,7 @@
      "A_log",
      "dt_bias"
     ],
-    "name": "omlx_qwen4_gdn_decode_prework",
+    "name": "omlx_qwen4_gdn_decode_prework_q4",
     "outputs": [
      "q_out",
      "k_out",
@@ -145,7 +145,7 @@
      "norm_w",
      "eps"
     ],
-    "name": "omlx_qwen4_gdn_decode_step",
+    "name": "omlx_qwen4_gdn_decode_step_q4",
     "outputs": [
      "conv_out",
      "state_out",
@@ -161,7 +161,7 @@
      "norm_w",
      "eps"
     ],
-    "name": "omlx_qwen4_gdn_prefill_norm_gate",
+    "name": "omlx_qwen4_gdn_prefill_norm_gate_q4",
     "outputs": [
      "out"
     ],
@@ -177,7 +177,7 @@
      "k_scale",
      "s_len"
     ],
-    "name": "omlx_qwen4_gdn_prefill_prework",
+    "name": "omlx_qwen4_gdn_prefill_prework_q4",
     "outputs": [
      "q_out",
      "k_out",
@@ -199,7 +199,7 @@
      "norm_w",
      "eps"
     ],
-    "name": "omlx_qwen4_gdn_verify_step",
+    "name": "omlx_qwen4_gdn_verify_step_q4",
     "outputs": [
      "conv_out",
      "window",
@@ -221,7 +221,7 @@
      "norm_w",
      "eps"
     ],
-    "name": "omlx_qwen4_gdn_verify_step_states",
+    "name": "omlx_qwen4_gdn_verify_step_q4_states",
     "outputs": [
      "conv_out",
      "window",

@@ -41,6 +41,6 @@ def test_the_scalar_constants_and_functions_are_unchanged(variant):
 def test_the_recording_is_not_trivial():
     assert len(FIXTURE["q4"]["kernels"]) >= 8 and len(FIXTURE["q8"]["kernels"]) >= 8
     assert any(
-        k["name"] == "omlx_qwen4_gdn_verify_step_states"
+        k["name"] == "omlx_qwen4_gdn_verify_step_q4_states"
         for k in FIXTURE["q4"]["kernels"]
     )
