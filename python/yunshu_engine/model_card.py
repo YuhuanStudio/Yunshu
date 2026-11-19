@@ -840,7 +840,9 @@ def _apply_engine(card: ModelCard, engine: Any) -> None:
     except Exception:
         return
     if isinstance(stats, dict) and stats.get("apc") is not None:
-        card.prefix_cache["active"] = True
+        # the engine admitted a prefix cache for this checkpoint (upstream's cache plan decides, sliding-window
+        # families included): the loaded fact overrides the config-only prediction
+        card.prefix_cache.update(supported=True, active=True, reason=None)
         card.prefix_cache["memory_max_bytes"] = stats["apc"].get("memory_max_bytes")
 
 
