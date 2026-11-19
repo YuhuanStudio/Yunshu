@@ -20,7 +20,7 @@ from typing import Any
 
 import mlx.core as mx
 
-from . import gdn_qk_eps
+from . import gdn_qk_eps, scope
 
 logger = logging.getLogger(__name__)
 
@@ -82,19 +82,27 @@ def in_prefill_math() -> bool:
     return _PREFILL.get() or _TAIL.get()
 
 
-def configure_split(enabled: bool, apc_aligned: bool = True) -> None:
+def configure_split(
+    enabled: bool, apc_aligned: bool = True, family: str | None = None
+) -> None:
     """Enable only after all three prefill families have qualified together. ``apc_aligned``: the prefix cache places
     64-aligned checkpoints; a family whose cut independence is not proven (p6) keeps its own checkpoint placement."""
     _STATE["split"] = bool(enabled)
     _STATE["apc_aligned"] = bool(enabled and apc_aligned)
+    if family is not None:  # per-family switches: the forward reads its own family's (kernels/scope.py)
+        scope.set_state(
+            family, split=bool(enabled), apc_aligned=bool(enabled and apc_aligned)
+        )
 
 
 def apc_aligned() -> bool:
-    return bool(_STATE.get("apc_aligned") and split_enabled())
+    scoped = scope.lookup("apc_aligned")
+    return bool((_STATE.get("apc_aligned") if scoped is None else scoped) and split_enabled())
 
 
 def split_enabled() -> bool:
-    return bool(_STATE["split"] and _STATE["enabled"])
+    scoped = scope.lookup("split")
+    return bool((_STATE["split"] if scoped is None else scoped) and _STATE["enabled"])
 
 
 # Match MLX RMSNorm's four consecutive values per SIMD lane, including the
@@ -384,22 +392,30 @@ def step_kernel():
 
 def kernel_id() -> str:
     if split_enabled():
-        return "gdn-chunked-pad64-v1" if _STATE["chunked"] else "gdn-step-split-v1"
+        return "gdn-chunked-pad64-v1" if _chunked() else "gdn-step-split-v1"
     return (
         f"gdn-chunked-ge{MIN_TOKENS}"
-        if _STATE["enabled"] and _STATE["chunked"]
+        if _STATE["enabled"] and _chunked()
         else "gdn-step"
     )
 
 
-def install(chunked: bool = True) -> bool:
+def _chunked() -> bool:
+    scoped = scope.lookup("chunked")
+    return bool(_STATE["chunked"] if scoped is None else scoped)
+
+
+def install(chunked: bool = True, family: str | None = None) -> bool:
     """Patch ``mlx_vlm.models.qwen3_5.gated_delta.gated_delta_kernel`` (idempotent); True when active.
 
     ``chunked=False`` (Flash-Next): split mode is enabled but the recurrence stays on the upstream per-token step
     kernel: ``mx.fast.gated_delta_update`` is 1.8-5.7% off the fp32 recurrence on this model's gates (step: 2e-7), so a
     prompt span is cut-independent through the sequential recurrence, not the chunked one."""
     gdn_qk_eps.install_lossless_default()
-    _STATE["chunked"] = bool(chunked)
+    if family is None:
+        _STATE["chunked"] = bool(chunked)
+    else:  # that family's own recurrence choice (kernels/scope.py), not the last installer's
+        scope.set_state(family, chunked=bool(chunked))
     if chunked and not hasattr(mx.fast, "gated_delta_update"):
         return False
     from mlx_vlm.models.qwen3_5 import gated_delta as gd
@@ -413,7 +429,7 @@ def install(chunked: bool = True) -> bool:
 
         def gated_delta_kernel(q, k, v, g, beta, state, mask=None):
             if (
-                _STATE["chunked"]
+                _chunked()
                 and split_enabled()
                 and in_prefill_math()
                 and not _STATE["bypass"]
@@ -425,7 +441,7 @@ def install(chunked: bool = True) -> bool:
                 return chunked_padded(q, k, v, g, beta, state, mask)
             if (
                 _STATE["enabled"]
-                and _STATE["chunked"]
+                and _chunked()
                 and not _STATE["bypass"]
                 and q.shape[1] >= MIN_TOKENS
                 and g.ndim == 3

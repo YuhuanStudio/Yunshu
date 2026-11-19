@@ -114,11 +114,11 @@ class Qwen4Hooks(LoadHooks):
         if not nax_prefill.enable():
             return None
         gdn_prefill.install(
-            chunked=False
+            chunked=False, family=self.family
         )  # the recurrence stays on the per-token step kernel (chunked is 2-6% off fp32 here)
         gdn_prefill.install_split_hooks(lm, Qwen3_5GatedDeltaNet)
         gdn_prefill.configure_split(
-            True, apc_aligned=False
+            True, apc_aligned=False, family=self.family
         )  # checkpoints stay as on main until p6 passes
         from yunshu_engine.kernels import nax_raw
 

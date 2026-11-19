@@ -620,9 +620,13 @@ class VLMEngine:
         self._backend_caps: Any = None
         self._mx_large_model = False
 
+        from .kernels.scope import ScopedExecutor
         from .mlx_executor import get_mlx_executor
 
-        self._executor = get_mlx_executor()
+        self._executor = ScopedExecutor(
+            get_mlx_executor(),
+            lambda: getattr(self.__dict__.get("_hooks"), "family", None),
+        )
 
         # MultimodalPipelineCoordinator — unified 7-stage pipeline
         from .staged_pipeline import (
@@ -704,6 +708,19 @@ class VLMEngine:
     _estream_resident = 0.0  # resident share of routed experts for this load (0: all resident), set by load()
 
     def load(self) -> None:
+        """Load under this checkpoint's family scope (kernels/scope.py), then ``_load_impl``."""
+        from mlx_lm.utils import load_config
+
+        from .kernels import scope
+
+        try:
+            family = registry.load_hooks(load_config(Path(self._model_path))).family
+        except Exception:  # not a local checkpoint yet (downloaded in _load_impl): unscoped load
+            family = None
+        with scope.family_scope(family):
+            self._load_impl()
+
+    def _load_impl(self) -> None:
         """Load the model, tokenizer and processor with mlx_vlm.
 
         Runs on the MLX executor thread so weights and compute share the same

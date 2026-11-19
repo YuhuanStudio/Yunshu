@@ -52,6 +52,16 @@ def judge(
 
 
 def _engage(family: str):
+    """``_engage_impl`` inside the family's scope, as the engine's load() runs it."""
+    from yunshu_engine.arch import registry
+    from yunshu_engine.kernels import scope
+
+    config = json.loads((TINY / family / "config.json").read_text())
+    with scope.family_scope(registry.load_hooks(config).family):
+        return _engage_impl(family)
+
+
+def _engage_impl(family: str):
     """The engine's load path of one tiny checkpoint: hooks.install_kernels, load, serving kernels."""
     from yunshu_engine import serving_kernels
     from yunshu_engine.arch import registry
@@ -133,7 +143,13 @@ def _digest(model) -> str:
 def child(b: str, after: str | None) -> int:
     if after is not None:
         _engage(after)
-    print("DIGEST " + _digest(_engage(b)), flush=True)
+    from yunshu_engine.arch import registry
+    from yunshu_engine.kernels import scope
+
+    model = _engage(b)
+    config = json.loads((TINY / b / "config.json").read_text())
+    with scope.family_scope(registry.load_hooks(config).family):  # the engine's forwards run in its scope
+        print("DIGEST " + _digest(model), flush=True)
     return 0
 
 

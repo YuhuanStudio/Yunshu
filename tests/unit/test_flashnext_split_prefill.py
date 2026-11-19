@@ -66,7 +66,7 @@ def test_nax_engages_split_prefill_with_or_without_lane_projections(
         "nax",
         ("gdn_install", {"chunked": False}),
         "hooks",
-        ("split", True, {"apc_aligned": False}),
+        ("split", True, {"apc_aligned": False, "family": "qwen4"}),
         "nax_raw",
     ]
     assert kernels["split_prefill"] == "split64-fn-v1-partial" and block == 2
