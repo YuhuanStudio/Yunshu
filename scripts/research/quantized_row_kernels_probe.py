@@ -69,36 +69,51 @@ def run(out_path: str) -> int:
         mx.random.seed(1)
         lin = nn.QuantizedLinear(k, n, bias=False, group_size=group, bits=bits)
         lin.weight = mx.random.randint(0, 2**31 - 1, lin.weight.shape).astype(mx.uint32)
+        lin.scales = lin.scales.astype(mx.bfloat16)  # production dtypes
+        lin.biases = lin.biases.astype(mx.bfloat16)
         mx.eval(lin.parameters())
         lane = LaneLinear.from_quantized(lin) if eligible(lin) else None
         for rows in ROWS:
             x = (mx.random.normal((rows, k)) * 0.5).astype(mx.bfloat16)
             mx.eval(x)
 
-            def stock():
-                return mx.concatenate([lin(x[r : r + 1]) for r in range(rows)])
+            def make(xx):
+                nrows = int(xx.shape[0])
 
-            def sg8():
-                if rows > 8 or not qmm.sg8_eligible(
-                    max(rows, 4), k, n, bits, group, x.dtype
-                ):
-                    return None
-                x2 = (
-                    x
-                    if rows >= 4
-                    else mx.concatenate([x, mx.zeros((4 - rows, k), dtype=x.dtype)])
-                )
-                return qmm.vk_qmm_sg8(
-                    x2, lin.weight, lin.scales, lin.biases, group_size=group, bits=bits
-                )[:rows]
+                def stock():
+                    return mx.concatenate([lin(xx[r : r + 1]) for r in range(nrows)])
 
-            fns = {
-                "stock_rows": stock,
-                "row_exact": lambda: row_exact_qmv.quantized_linear(lin, x),
-                "sg8": sg8,
-                "lane": (lambda: lane(x)) if lane is not None else (lambda: None),
-            }
-            outs, times = {}, {}
+                def sg8():
+                    if nrows > 8 or not qmm.sg8_eligible(
+                        max(nrows, 4), k, n, bits, group, xx.dtype
+                    ):
+                        return None
+                    x2 = (
+                        xx
+                        if nrows >= 4
+                        else mx.concatenate(
+                            [xx, mx.zeros((4 - nrows, k), dtype=xx.dtype)]
+                        )
+                    )
+                    return qmm.vk_qmm_sg8(
+                        x2,
+                        lin.weight,
+                        lin.scales,
+                        lin.biases,
+                        group_size=group,
+                        bits=bits,
+                    )[:nrows]
+
+                return {
+                    "stock_rows": stock,
+                    "row_exact": lambda: row_exact_qmv.quantized_linear(lin, xx),
+                    "sg8": sg8,
+                    "lane": (lambda: lane(xx)) if lane is not None else (lambda: None),
+                }
+
+            fns = make(x)
+            solo = make(x[:1])
+            outs, times, invariant = {}, {}, {}
             for impl, fn in fns.items():
                 try:
                     y = fn()
@@ -115,6 +130,11 @@ def run(out_path: str) -> int:
                     continue
                 mx.eval(y)
                 outs[impl] = [y[r].tolist() for r in range(rows)]
+                y1 = solo[impl]()
+                mx.eval(y1)
+                invariant[impl] = (
+                    y1[0].tolist() == outs[impl][0]
+                )  # row 0 alone == row 0 inside the batch
                 times[impl] = round(median_ms(fn), 4)
             table = compare_table(outs, outs["stock_rows"])
             results.append(
@@ -126,6 +146,7 @@ def run(out_path: str) -> int:
                     "group": group,
                     "rows": rows,
                     "ms": times,
+                    "row_invariant_vs_solo": invariant,
                     **table,
                 }
             )
