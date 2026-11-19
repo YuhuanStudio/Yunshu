@@ -144,10 +144,8 @@ def test_short_kernel_uses_same_bk_and_d_split_with_one_query_simdgroup(monkeypa
 def test_reviewed_mlx_versions_keep_m5_prefill_device_support(monkeypatch, version):
     from yunshu_engine.kernels import nax_prefill
 
-    monkeypatch.setattr(nax_prefill.importlib.metadata, "version", lambda _: version)
-    monkeypatch.setattr(
-        nax_prefill.gpu_probe,
-        "device_info",
-        lambda: {"device_name": "Apple M5 Pro", "architecture": "applegpu_g17s"},
-    )
+    from yunshu_engine.kernels import gpu_probe
+
+    c = gpu_probe.build_caps({"device_name": "Apple M5 Pro", "architecture": "applegpu_g17s"}, os_version="26.2", mlx_version=version, metallib_nax=True)
+    monkeypatch.setattr(gpu_probe, "caps", lambda: c)
     assert ap.supported_device()

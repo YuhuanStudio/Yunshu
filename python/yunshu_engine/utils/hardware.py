@@ -515,9 +515,8 @@ def is_paravirtual_metal() -> bool:
     if not HAS_MLX:
         return False
     try:
-        info = mx.device_info(mx.gpu)
-        return info.get("device_name") == "Apple Paravirtual device" and bool(
-            re.fullmatch(r"air64_v\d+", str(info.get("architecture", "")))
-        )
+        from yunshu_engine.kernels import gpu_probe
+
+        return gpu_probe.is_paravirtual(mx.device_info(mx.gpu))
     except Exception:
         return False

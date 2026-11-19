@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import logging
 import sys
-from functools import cache
 from typing import Any, cast
 
 import mlx.core as mx
@@ -44,25 +43,16 @@ MIN_ROWS = 16
 _STATE: dict[str, Any] = {"installed": False, "chunked_calls": 0, "force_device": None}
 
 
-@cache
-def _device_generation() -> int | None:
-    try:
-        from .tensorfold.lane_qmm import _generation
-
-        if not mx.metal.is_available():
-            return None
-        return _generation(str(gpu_probe.device_info().get("architecture", "")))
-    except Exception:
-        return None
-
-
 def pre_nax_device() -> bool:
-    """M1-M4 (generation < 17). ``_STATE["force_device"]`` overrides for tests."""
+    """A physical GPU without usable NAX (M1-M4, or an M5 on a macOS without the NAX kernels): ``DeviceCaps.pre_nax``.
+    ``_STATE["force_device"]`` overrides for tests."""
     forced = _STATE["force_device"]
     if forced is not None:
         return bool(forced)
-    gen = _device_generation()
-    return gen is not None and gen < 17
+    try:
+        return bool(gpu_probe.caps().pre_nax)
+    except Exception:
+        return False
 
 
 def _stock_is_fused(queries, keys, mask) -> bool:

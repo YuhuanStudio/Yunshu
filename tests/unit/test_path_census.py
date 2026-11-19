@@ -451,6 +451,22 @@ REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
     ),
 }
 
+# A hardware variant pair is ONE mechanism, not a duplicate: the nax and simd implementations of one op (kernels/variants.py OPS), selected once at load
+# by DeviceCaps. op -> (nax impl, simd impl) for the ops where both sides are ours; the table must equal the one in variants.py.
+VARIANT_PAIRS: dict[str, tuple[str, str]] = {
+    "linear.rows": ("yunshu_engine/kernels/tensorfold/lane_qmm.py::lane_matmul", "yunshu_engine/kernels/tensorfold/lane_qmm.py::lane_matmul"),
+    "attention.prefill": ("yunshu_engine/kernels/attn_prefill.py::attend", "yunshu_engine/kernels/sdpa_chunk.py::install"),
+    "attention.verify": (
+        "yunshu_engine/kernels/ragged_attention.py::ragged_decode_attention",
+        "yunshu_engine/kernels/ragged_attention.py::ragged_decode_attention",
+    ),
+    "gdn.chunk": ("yunshu_engine/kernels/gdn_prefill.py::chunked_padded", "yunshu_engine/kernels/gdn_prefill.py::step_kernel"),
+    "packed.linear": (
+        "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_packed_linear.py::PackedLinear",
+        "yunshu_engine/arch/qwen35/kernels/omlx/row_exact_qmv.py::rows_qmv",
+    ),
+}
+
 BUDGET = 30
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "2 gdn": 11,
@@ -506,6 +522,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/gdn_prefill.py": "2 gdn",
     "yunshu_engine/kernels/gdn_qk_eps.py": "2 gdn",
     "yunshu_engine/kernels/gpu_probe.py": "other",
+    "yunshu_engine/kernels/variants.py": "other",
     "yunshu_engine/kernels/hc_rows.py": "other",
     "yunshu_engine/kernels/hc_tap.py": "other",
     "yunshu_engine/kernels/int8_kv.py": "5 kv",
@@ -662,3 +679,19 @@ def test_real_differences_exist_are_not_duplicates_and_have_a_pin() -> None:
         assert key not in DUPLICATES, f"{key} is both a duplicate and a real difference"
         assert mech in MECHANISMS and reason.strip() and "\n" not in reason, key
         assert (ROOT / pin).is_file(), f"{key}: pin test {pin} does not exist"
+
+
+def test_variant_pairs_match_the_variant_table_exist_and_are_not_duplicates() -> None:
+    from yunshu_engine.kernels.variants import OPS, Variant
+
+    derived = {
+        name: (op.nax.impl, op.simd.impl)
+        for name, op in OPS.items()
+        if op.nax.impl and isinstance(op.simd, Variant) and op.simd.impl
+    }
+    assert derived == VARIANT_PAIRS, "VARIANT_PAIRS must list exactly the ops of kernels/variants.py whose two sides are both our code"
+    for op, (nax, simd) in VARIANT_PAIRS.items():
+        for key in (nax, simd):
+            file_rel, qual = _split(key)
+            assert (PY / file_rel).exists() and qual in _qualnames(file_rel), f"{op}: {key} no longer exists"
+            assert key not in DUPLICATES, f"{op}: {key} is a variant, not a duplicate: drop it from DUPLICATES"

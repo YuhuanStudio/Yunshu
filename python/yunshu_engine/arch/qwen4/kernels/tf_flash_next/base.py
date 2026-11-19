@@ -10,10 +10,9 @@ from typing import Any
 
 import mlx.core as mx
 
-from yunshu_engine.kernels import gpu_probe
-
 from yunshu_engine.arch.qwen4.kernels.tf_flash_next import threads
 from yunshu_engine.arch.qwen4.kernels.tf_flash_next.inputs import ints, padded  # noqa: F401  (8+ elements, one source a kernel name)
+from yunshu_engine.kernels import gpu_probe
 
 MAX_ROWS = 16
 # streams a per-stream kernel call takes: Metal binds at most 31 buffers and a stream brings two
@@ -362,9 +361,7 @@ class _Kernel:
 
 @functools.cache
 def _generation() -> int:
-    info = gpu_probe.device_info()
-    digits = "".join(ch for ch in str(info.get("architecture", "")).removeprefix("applegpu_g") if ch.isdigit())
-    return int(digits) if digits else 0
+    return gpu_probe.caps().generation or 0
 
 
 def nib_rows() -> int:
@@ -441,7 +438,7 @@ class QWeights:
         return (self.bits, self.group) == (4, 32)
 
     @classmethod
-    def of(cls, *linears: Any) -> "QWeights":
+    def of(cls, *linears: Any) -> QWeights:
         """One matrix from quantized linears' rows, stacked in order, widened exactly to one format if they differ."""
 
         parts = [cls(l.weight, l.scales, l.biases, getattr(l, "bits", 4), getattr(l, "group_size", 32))
@@ -456,7 +453,7 @@ class QWeights:
         return cls(mx.concatenate([p.weight for p in parts]), mx.concatenate([p.scales for p in parts]),
                    mx.concatenate([p.biases for p in parts]), bits, group)
 
-    def widened(self, bits: int, group: int) -> "QWeights":
+    def widened(self, bits: int, group: int) -> QWeights:
         """The same dequantized values in ``bits``-bit groups of ``group``: codes kept, each scale repeated."""
 
         if (bits, group) == (self.bits, self.group):
