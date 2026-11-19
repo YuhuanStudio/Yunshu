@@ -3,7 +3,7 @@
 import mlx.core as mx
 import mlx.nn as nn
 
-from yunshu_engine.blocks import linear as L
+from yunshu_engine.blocks import linear as lin_mod
 
 
 def _emb():
