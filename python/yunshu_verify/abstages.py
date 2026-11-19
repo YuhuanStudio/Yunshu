@@ -115,7 +115,7 @@ class ExtraStages:
         if fail or infra:
             return self.stage_result("probe", fail, infra, {})
         summ = {arm: strip_annotations(self.capture_cell_evidence("ab_probe", arm) or {}) for arm in ("base", "cand")}
-        has_speed = any(s in self.stages for s in ("speed", "speed_long"))
+        has_speed = any(s in self.stages for s in ("speed", "speed_long", "speed_ttft_long"))
         for arm, s in summ.items():
             if "no_counters" not in s and not s.get("cells"):
                 return self.stage_result("probe", [], [f"the {arm} arm's probe cell recorded no summary"], {})
