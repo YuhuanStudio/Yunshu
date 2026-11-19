@@ -141,6 +141,15 @@ def run(a) -> int:
     finally:
         if server is not None:
             server.kill()
+    # load-time vs forward-time: both families loaded, only the first family is ever asked
+    unused: dict[str, list[dict]] = {}
+    server = None
+    try:
+        server = _server(families, Path(str(base) + ".unused.log"))
+        unused[families[0]] = _rows(server, families[0])
+    finally:
+        if server is not None:
+            server.kill()
     alone: dict[str, list[dict]] = {}
     alone2: dict[str, list[dict]] = {}
     for f in families:
@@ -156,7 +165,8 @@ def run(a) -> int:
         "interleaved": judge(multi, alone),
         "concurrent_burst": judge(burst, alone),
         "alone_repeat": judge(alone2, alone),
-        "raw": {"multi": multi, "burst": burst, "alone": alone, "alone2": alone2},
+        "loaded_unused": judge(unused, {families[0]: alone[families[0]]}),
+        "raw": {"unused": unused, "multi": multi, "burst": burst, "alone": alone, "alone2": alone2},
         "complete": True,
     }
     result["ok"] = (
