@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""N-7: two families in ONE server, interleaved temperature-0 requests, each family bit-identical to that family served alone.
+
+``served_multi_model.py run --out FILE.json [--families qwen35,flashnext]`` (inside gpuq): starts a multi-model server over
+symlinks of the tiny checkpoints, sends the prompts alternating between families (sequentially, then as one concurrent
+burst), stops it, serves each family alone with the same prompts and compares token ids + logprobs exactly.
+``compare`` helpers are CPU-tested (tests/unit/test_served_multi_model.py). Every server is SIGKILLed on exit.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "scripts" / "research"))
+
+TINY = Path("/Volumes/Micron/models/tiny")
+PROMPTS = [
+    "List three primes and then explain why 91 is not prime.",
+    "Write a short haiku about autumn rain.",
+    "What is 17 times 23? Show the steps.",
+    "Name four colors of the rainbow in order.",
+]
+MAX_TOKENS = 24
+
+
+def compare_family(multi: list[dict], alone: list[dict]) -> dict:
+    """Exact comparison of one family's rows (same prompt order). Anything missing or shorter fails closed."""
+    if not multi or len(multi) != len(alone):
+        return {"ok": False, "reason": "missing or different row count", "rows": []}
+    rows = []
+    for i, (m, a) in enumerate(zip(multi, alone, strict=True)):
+        ok = bool(m.get("ids")) and m.get("ids") == a.get("ids") and m.get("logprobs") == a.get("logprobs")
+        ok = ok and m.get("finish") == a.get("finish") and bool(m.get("finish"))
+        rows.append({"prompt": i, "ok": ok, "n": len(m.get("ids") or [])})
+    return {"ok": all(r["ok"] for r in rows), "rows": rows}
+
+
+def judge(multi: dict[str, list[dict]], alone: dict[str, list[dict]]) -> dict:
+    per = {f: compare_family(multi.get(f, []), alone.get(f, [])) for f in alone}
+    return {"families": per, "ok": bool(per) and set(multi) == set(alone) and all(v["ok"] for v in per.values())}
+
+
+def request(url: str, model: str, prompt: str) -> dict:
+    import httpx
+
+    ids: list[int] = []
+    lps: list[float] = []
+    finish = None
+    done = False
+    with httpx.stream(
+        "POST",
+        url + "/v1/chat/completions",
+        json={
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": MAX_TOKENS,
+            "temperature": 0,
+            "stream": True,
+            "logprobs": True,
+        },
+        timeout=300,
+    ) as response:
+        response.raise_for_status()
+        for line in response.iter_lines():
+            if not line.startswith("data: "):
+                continue
+            if line == "data: [DONE]":
+                done = True
+                continue
+            for choice in json.loads(line[6:]).get("choices", []):
+                for lp in (choice.get("logprobs") or {}).get("content", []):
+                    if "token_id" not in lp or "logprob" not in lp:
+                        raise RuntimeError("exact token ids / logprobs unavailable")
+                    ids.append(lp["token_id"])
+                    lps.append(lp["logprob"])
+                finish = choice.get("finish_reason") or finish
+    if not done or not finish or not ids:
+        raise RuntimeError("incomplete response")
+    return {"ids": ids, "logprobs": lps, "finish": finish}
+
+
+def _server(families: list[str], log: Path):
+    from research.agentic.servers import Server, start_server
+
+    models = Path(tempfile.mkdtemp(prefix="multi-", dir="/Volumes/P5Plus/yunshu-build/modv2e"))
+    for f in families:
+        (models / f).symlink_to(TINY / f)
+
+    class Multi(Server):
+        def command(self):
+            from research.agentic.servers import YUNSHU_BIN
+
+            return [str(YUNSHU_BIN), "serve", "--models-dir", str(models), "--port", str(self.port)]
+
+    os.environ["AGENTIC_YUNSHU_SRC"] = str(ROOT / "python")
+    server, _ = start_server(1, lambda p: Multi("yunshu", str(models), p, log), wait_s=180.0)
+    return server
+
+
+def _rows(server, family: str) -> list[dict]:
+    return [request(server.url, family, p) for p in PROMPTS]
+
+
+def run(a) -> int:
+    if not (os.environ.get("GPUQ_RC") and os.environ.get("GPUQ_DEVICE")):
+        raise RuntimeError("GPU work requires gpuq")
+    families = a.families.split(",")
+    os.environ.update({"YUNSHU_VLM_APC_DISK": "0", "YUNSHU_SERVE_LOG": "0"})
+    base = a.out.with_suffix("")
+    multi: dict[str, list[dict]] = {f: [None] * len(PROMPTS) for f in families}
+    burst: dict[str, list[dict]] = {f: [None] * len(PROMPTS) for f in families}
+    server = None
+    try:
+        server = _server(families, Path(str(base) + ".multi.log"))
+        for i, p in enumerate(PROMPTS):  # alternating, one at a time
+            for f in families:
+                multi[f][i] = request(server.url, f, p)
+        errors: list[BaseException] = []
+
+        def one(f, i, p):
+            try:
+                burst[f][i] = request(server.url, f, p)
+            except BaseException as exc:
+                errors.append(exc)
+
+        threads = [
+            threading.Thread(target=one, args=(f, i, p)) for i, p in enumerate(PROMPTS) for f in families
+        ]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        if errors:
+            raise RuntimeError(f"burst failed: {errors[0]!r}")
+    finally:
+        if server is not None:
+            server.kill()
+    alone: dict[str, list[dict]] = {}
+    for f in families:
+        s = None
+        try:
+            s = _server([f], Path(str(base) + f".{f}.log"))
+            alone[f] = _rows(s, f)
+        finally:
+            if s is not None:
+                s.kill()
+    result = {
+        "interleaved": judge(multi, alone),
+        "concurrent_burst": judge(burst, alone),
+        "complete": True,
+    }
+    result["ok"] = result["interleaved"]["ok"] and result["concurrent_burst"]["ok"]
+    a.out.write_text(json.dumps(result, indent=1))
+    print(json.dumps({k: result[k]["ok"] if isinstance(result[k], dict) else result[k] for k in result}))
+    return 0 if result["ok"] else 1
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("cmd", choices=["run"])
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--families", default="qwen35,flashnext")
+    return run(ap.parse_args(argv))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
