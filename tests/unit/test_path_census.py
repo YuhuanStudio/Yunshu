@@ -147,18 +147,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-6",
         "grouped QKV/gate lanes for verify; same contract as row-exact linear",
     ),
-    "yunshu_engine/blocks/mlp.py::DenseMLP.rows": (
-        "4 linear",
-        "b",
-        "PU-6",
-        "dense SwiGLU on decode rows via row-exact linear",
-    ),
-    "yunshu_engine/blocks/mlp.py::DenseMLP.packed": (
-        "4 linear",
-        "b",
-        "PU-6",
-        "dense SwiGLU on prefill via the lane linear, same math as rows",
-    ),
     # 5 kv
     # 6 prefill
     "yunshu_engine/arch/qwen35/forward.py::lane_forward": (
@@ -212,6 +200,16 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
 # Class (a) of PATHS.md: entries that were counted as duplicates and are real, reasoned differences. They leave DUPLICATES (and the budget)
 # when a pin test proves the stated difference and fails if the code converges or the difference disappears. key -> (mechanism, reason, pin test file).
 REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
+    "yunshu_engine/blocks/mlp.py::DenseMLP.rows": (
+        "4 linear",
+        "the decode-batch SwiGLU form: [rows, D] through one row-exact linear (test_dense_mlp_forms_differ)",
+        "tests/unit/test_dense_mlp_forms_differ.py",
+    ),
+    "yunshu_engine/blocks/mlp.py::DenseMLP.packed": (
+        "4 linear",
+        "the packed-segment SwiGLU form: each projection per segment, lane projections as their own kernel (test_dense_mlp_forms_differ)",
+        "tests/unit/test_dense_mlp_forms_differ.py",
+    ),
     "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::router": (
         "3 moe",
         "the grouped-expert router logits kernel feeding the in-kernel top-k (test_moe_expert_plans_differ)",
@@ -460,10 +458,10 @@ VARIANT_PAIRS: dict[str, tuple[str, str]] = {
     ),
 }
 
-BUDGET = 23
+BUDGET = 21
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "2 gdn": 8,
-    "4 linear": 8,
+    "4 linear": 6,
     "6 prefill": 7,
 }
 

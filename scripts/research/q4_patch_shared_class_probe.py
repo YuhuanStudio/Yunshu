@@ -1,0 +1,59 @@
+"""N-1: does installing the omlx_q4 GDN prework patch change the Qwen3.5 (27B) GDN path?
+
+One process, tiny qwen35 checkpoint: logits of a prefill + decode steps (A) stock, (B) with the omlx (q8) prework patch
+the 27B run has, (C) B plus the omlx_q4 patch Flash-Next now installs. C must equal B bit for bit.
+``gpuq submit --label n1-q4-shared -- python scripts/research/q4_patch_shared_class_probe.py [CKPT]``.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+
+CKPT = "/Volumes/Micron/models/tiny/qwen35"
+
+
+def verdict(a: list, b: list, c: list) -> dict:
+    return {"B_equals_C": b == c, "A_equals_B": a == b, "A_equals_C": a == c}
+
+
+def logits_run(lm, prompt, steps: int) -> list:
+    import mlx.core as mx
+
+    cache = lm.make_cache()
+    rows = []
+    out = lm(prompt, cache=cache).logits
+    mx.eval(out)
+    rows.append(out[0, -1].tolist())
+    tok = mx.argmax(out[:, -1], axis=-1, keepdims=True)
+    for _ in range(steps):
+        out = lm(tok, cache=cache).logits
+        mx.eval(out)
+        rows.append(out[0, -1].tolist())
+        tok = mx.argmax(out[:, -1], axis=-1, keepdims=True)
+    return rows
+
+
+def main(ckpt: str) -> int:
+    import mlx.core as mx
+    from mlx_vlm.utils import load
+
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_gdn_prework as q8
+    from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_prework as q4
+
+    model, _ = load(ckpt)
+    lm = model.language_model
+    mx.random.seed(3)
+    prompt = mx.random.randint(0, 1000, (1, 24))
+    a = logits_run(lm, prompt, 8)
+    applied_q8 = bool(q8.apply_qwen35_gdn_prework_patch())
+    b = logits_run(lm, prompt, 8)
+    applied_q4 = bool(q4.apply_qwen35_gdn_prework_patch())
+    c = logits_run(lm, prompt, 8)
+    result = {"applied_q8": applied_q8, "applied_q4": applied_q4, **verdict(a, b, c)}
+    print(json.dumps(result), flush=True)
+    return 0 if applied_q8 and applied_q4 and result["B_equals_C"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else CKPT))
