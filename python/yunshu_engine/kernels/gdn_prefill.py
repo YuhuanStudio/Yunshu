@@ -306,6 +306,34 @@ def install_fused_conv(cls) -> None:
     cls._yunshu_fused_conv = True
 
 
+def install_split_hooks(lm: Any, gdn_cls: Any) -> None:
+    """The family-neutral half of split-invariant prefill on a GatedDeltaNet class: a prompt row never takes the
+    decode forward inside prefill math (``lm._supports_batch_invariant_decode``), the fused conv and norm-scale
+    installs, and the plain prefill convolution (idempotent). The family names its GDN class and its label."""
+    supports = getattr(lm, "_supports_batch_invariant_decode", None)
+    if not getattr(supports, "_yunshu_split_prefill", False):
+
+        def supported():
+            return not (split_enabled() and in_prefill_math()) and (
+                supports() if callable(supports) else True
+            )
+
+        supported._yunshu_split_prefill = True  # type: ignore[attr-defined]
+        lm._supports_batch_invariant_decode = supported
+    install_fused_conv(gdn_cls)
+    install_norm_scale(gdn_cls)
+    original = gdn_cls._causal_conv1d_decode
+    if not getattr(original, "_yunshu_split_prefill", False):
+
+        def conv(layer, inputs):
+            if split_enabled() and in_prefill_math():
+                return layer.conv1d(inputs)
+            return original(layer, inputs)
+
+        conv._yunshu_split_prefill = True  # type: ignore[attr-defined]
+        gdn_cls._causal_conv1d_decode = conv
+
+
 def chunked_padded(q, k, v, g, beta, state, mask=None):
     """Chunked recurrence with an identity suffix to complete the final 64 rows.
 
