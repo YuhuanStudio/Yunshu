@@ -28,6 +28,18 @@ BITS = (2, 3, 4, 5, 6, 8)
 GROUPS = (32, 64, 128)
 
 
+# Narrow outputs (below this many columns) take a 32-column tile: with the 64-column tile they launch too few
+# threadgroups to fill the GPU (measured, the Flash-Next HC down projection N=320 K=10240: 8 TFLOP/s at 2048 rows
+# against 33 for BN=32; stock quantized_matmul 8-15). The tile follows the SHAPE only, never M.
+NARROW_N = 1024
+NARROW_TILE = (64, 32, 2, 2)
+
+
+def config_for(n: int, k: int, bits: int, group: int) -> tuple[int, int, int, int]:
+    """The one tile (BM, BN, WM, WN) of a projection shape; independent of the row count by construction."""
+    return NARROW_TILE if n < NARROW_N else (BM, BN, WM, WN)
+
+
 def eligible(m: int, k: int, n: int, bits: int, group: int) -> bool:
     """The shapes the fixed tile takes: K a multiple of the K tile and of the group, a width the stock kernel
     instantiates; narrow outputs (below one 16-column fragment) stay on the stock matmul."""
@@ -85,15 +97,15 @@ def matmul(
     *,
     bits: int,
     group: int,
-    config: tuple[int, int, int, int] = (BM, BN, WM, WN),
+    config: tuple[int, int, int, int] | None = None,
 ) -> mx.array:
     """``x`` [M, K] bf16 times the MLX-layout quantized weight [N, K] (transposed): [M, N] bf16, any M.
 
     ``config`` = (BM, BN, WM, WN): the one tile of this shape. It may depend on the shape (N, K, bits, group) and
     never on M, so a row's bits do not depend on the call's row count; M is padded to a multiple of BM."""
-    bm, bn, wm, wn = config
     m, k = x.shape
     n = int(scales.shape[0])
+    bm, bn, wm, wn = config or config_for(n, k, bits, group)
     padded = ((m + bm - 1) // bm) * bm
     if padded != m:
         x = mx.pad(x, [(0, padded - m), (0, 0)])

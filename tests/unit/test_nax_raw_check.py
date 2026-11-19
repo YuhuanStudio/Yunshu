@@ -75,3 +75,18 @@ def test_eligibility_follows_the_fixed_tile(monkeypatch) -> None:
     assert not nax_raw.eligible(0, 2560, 2048, 8, 64)
     monkeypatch.setattr(nax_prefill, "enabled", lambda: False)
     assert not nax_raw.eligible(512, 2560, 2048, 8, 64)
+
+
+def test_the_tile_follows_the_shape_and_never_the_row_count() -> None:
+    import inspect
+
+    pytest.importorskip("mlx.core")
+    from yunshu_engine.kernels import nax_raw
+
+    assert "m" not in inspect.signature(nax_raw.config_for).parameters
+    assert (
+        nax_raw.config_for(320, 10240, 8, 64) == nax_raw.NARROW_TILE
+    )  # the hyper-connection down projection
+    assert nax_raw.config_for(640, 2560, 8, 128) == nax_raw.NARROW_TILE
+    assert nax_raw.config_for(2560, 6144, 5, 128) == (64, 64, 2, 2)
+    assert nax_raw.config_for(10240, 2560, 8, 64) == (64, 64, 2, 2)
