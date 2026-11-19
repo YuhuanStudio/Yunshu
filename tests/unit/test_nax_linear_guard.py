@@ -50,7 +50,7 @@ def _toy():
             # ineligible on purpose: each has a reason `eligible` states
             "odd_rows": _qlinear(50, 128),  # n % 4
             "f16_scales": _qlinear(64, 128, scales=mx.float16),
-            "k100": _qlinear(64, 192 - 64 + 36) if False else _qlinear(64, 128, group=32, bits=8),  # 8-bit needs group 64
+            "group32_8bit": _qlinear(64, 128, group=32, bits=8),  # the lane kernel reads 8-bit weights in groups of 64 only
         }
     )
     return Block({"layer": layer})
