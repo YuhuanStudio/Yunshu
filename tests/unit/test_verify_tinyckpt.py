@@ -149,9 +149,12 @@ def test_architecture_builders_are_discovered_from_the_tinyarch_package():
 
 def test_every_profile_names_its_drafter_and_mtp_prefix():
     for arch, prof in t.PROFILES.items():
-        assert prof["drafter"] in ("qwen4", "qwen3_5"), arch
-        assert prof["mtp_prefix"].endswith("mtp."), arch
-        assert prof["text"]["num_hidden_layers"] >= 8, arch  # the Qwen4 norm detector and two full-attention layers need depth
+        if prof.get("drafter"):
+            assert prof["drafter"] in ("qwen4", "qwen3_5"), arch
+            assert prof["mtp_prefix"].endswith("mtp."), arch
+        assert prof["text"]["num_hidden_layers"] >= 4, arch
+        if prof.get("builder", "vlm") == "vlm":
+            assert prof["text"]["num_hidden_layers"] >= 8, arch  # the Qwen4 norm detector and two full-attention layers need depth
         assert Path(prof["source"]).is_absolute(), arch
 
 
@@ -178,3 +181,32 @@ def test_qwen35_tiny_config_keeps_two_full_attention_layers_and_the_mtp_quantiza
     assert "language_model.model.layers.3.mlp.gate_proj" in q and "language_model.model.layers.40.mlp.gate_proj" not in q
     assert "language_model.mtp.layers.0.mlp.gate_proj" in q
     assert real["text_config"]["num_hidden_layers"] == 64  # the real config is not mutated
+
+
+def test_flat_text_config_per_layer_lists_and_index_lists_shrink_with_the_depth():
+    real = {
+        "hidden_size": 4096,
+        "num_hidden_layers": 43,
+        "compress_ratios": list(range(44)),
+        "linear_attn_config": {"kda_layers": [0, 1, 2, 4, 40], "full_attn_layers": [3, 7, 43]},
+        "audio_config": {"num_hidden_layers": 12},
+        "quantization_config": {"group_size": 64, "bits": 2, "model.layers.1.ffn.w": {"bits": 8, "group_size": 32}, "model.layers.30.ffn.w": {"bits": 8}},
+    }
+    prof = {"text": {"num_hidden_layers": 8}, "layer_lists": ["compress_ratios"], "index_lists": ["linear_attn_config.kda_layers", "linear_attn_config.full_attn_layers"], "audio": {"num_hidden_layers": 2}}
+    c = t.tiny_config(real, prof)
+    assert c["num_hidden_layers"] == 8 and c["compress_ratios"] == list(range(8))
+    assert c["linear_attn_config"] == {"kda_layers": [0, 1, 2, 4], "full_attn_layers": [3, 7]}
+    assert c["audio_config"]["num_hidden_layers"] == 2
+    assert set(c["quantization"]) == {"group_size", "bits", "model.layers.1.ffn.w"}  # a flat file's table is read from quantization_config
+    assert real["linear_attn_config"]["kda_layers"] == [0, 1, 2, 4, 40]
+
+
+def test_ignored_real_prefixes_are_not_reported_missing():
+    real = {"mtp.0.block.x": ("BF16", [4]), "model.norm.weight": ("BF16", [8])}
+    tiny = {"model.norm.weight": ("BF16", [8])}
+    assert t.check_against_real(tiny, real, layers=2) == ["missing in tiny: mtp.0.block.x"]
+    assert t.check_against_real(tiny, real, layers=2, ignore=("mtp.",)) == []
+
+
+def test_every_profile_builder_kind_exists():
+    assert {p.get("builder", "vlm") for p in t.PROFILES.values()} <= {"vlm", "text"}

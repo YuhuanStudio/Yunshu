@@ -23,6 +23,7 @@ from pathlib import Path
 
 TINY_ROOT = Path("/Volumes/Micron/models/tiny")  # `tiny://<arch>` resolves to TINY_ROOT/<arch>
 SEED = 20261117
+MTP_PREFIXES = ("mtp.", "language_model.mtp.")
 
 # what each architecture keeps from the real config and what it shrinks. Anything not listed stays real: head counts and head dims
 # stay (the fused kernels gate on them: head_dim 256, 12 query heads per key head, the GDN head dims).
@@ -37,6 +38,22 @@ PROFILES: dict[str, dict] = {
     },
     # Qwen3.8-27B: dense, 3 GDN : 1 full attention, real hidden width 5120 (the packed kernels gate on the real head dims). 8 layers keep two
     # full-attention layers; the MTP head is one decoder layer stored as ``language_model.mtp.*``.
+    "generic": {  # the generic dense text path (mlx-lm Qwen2 class, tied head); 4 layers are enough, the head is the final norm's gain
+        "source": "/Volumes/P5Plus/models/Qwen2.5-3B-Instruct-4bit",
+        "builder": "text",
+        "logit_gain": 40.0,
+        "gain_via": "final_norm",
+        "final_norm_key": "model.norm.weight",
+        "text": {"num_hidden_layers": 4},
+    },
+    "gemma4": {  # Gemma-4 E4B bf16: per-layer-input embeddings, sliding/full layers, shared-KV tail, vision and audio towers shrunk
+        "source": "/Volumes/P5Plus/models/gemma-4-e4b-it-bf16",
+        "vision": {"num_hidden_layers": 2},
+        "audio": {"num_hidden_layers": 2},
+        "logit_gain": 40.0,
+        "gain_via": "final_norm",
+        "text": {"num_hidden_layers": 8, "num_kv_shared_layers": 3},
+    },
     "qwen35": {
         "source": "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp",
         "drafter": "qwen3_5",
@@ -90,7 +107,7 @@ _SHARD = re.compile(r"\.shards\.\d+\.")
 def normalize_key(key: str, layers: int, blocks: int = 10**9) -> str | None:
     """A key with its layer index kept when below ``layers`` (None when the layer is dropped) and the n-gram shard number folded."""
     m = _LAYER.search(key)
-    if m and int(m.group(1)) >= layers and not key.startswith("mtp."):
+    if m and int(m.group(1)) >= layers and not key.startswith(MTP_PREFIXES):
         return None
     b = _BLOCK.search(key)
     if b and int(b.group(1)) >= blocks:
@@ -98,10 +115,13 @@ def normalize_key(key: str, layers: int, blocks: int = 10**9) -> str | None:
     return _SHARD.sub(".shards.*.", key)
 
 
-def check_against_real(tiny: dict, real: dict, layers: int, blocks: int = 10**9) -> list[str]:
-    """Differences between a tiny header and the real one: a key the real checkpoint lacks or the tiny lacks, a dtype or rank that differs."""
+def check_against_real(tiny: dict, real: dict, layers: int, blocks: int = 10**9, ignore: tuple[str, ...] = ()) -> list[str]:
+    """Differences between a tiny header and the real one: a key the real checkpoint lacks or the tiny lacks, a dtype or rank that differs.
+    ``ignore``: key prefixes of real tensors the tiny deliberately does not have (reported by the profile, e.g. an MTP head with no class)."""
     want: dict[str, tuple[str, int]] = {}
     for k, (dt, sh) in real.items():
+        if ignore and k.startswith(ignore):
+            continue
         nk = normalize_key(k, layers, blocks)
         if nk is not None:
             want[nk] = (dt, len(sh))
@@ -116,25 +136,42 @@ def check_against_real(tiny: dict, real: dict, layers: int, blocks: int = 10**9)
     return diffs
 
 
+def _text(cfg: dict) -> dict:
+    """The language model's config: ``text_config`` of a multimodal checkpoint, the file itself for a flat text-only one."""
+    return cfg.get("text_config", cfg)
+
+
 def tiny_config(real_config: dict, profile: dict) -> dict:
-    """The shrunken ``config.json``: real fields except the profile's text overrides, the first layers' types, and the quantization
-    table restricted to the modules the tiny model has."""
+    """The shrunken ``config.json``: real fields except the profile's text overrides, the first layers' types (and every per-layer list the
+    profile names in ``layer_lists``; ``index_lists`` are lists of layer indexes, filtered below the depth), and the quantization table
+    restricted to the modules the tiny model has."""
     cfg = copy.deepcopy(real_config)
-    tc = cfg["text_config"]
+    tc = _text(cfg)
+    real_tc = _text(real_config)
     layers = int(profile["text"]["num_hidden_layers"])
     for k, v in profile["text"].items():
         tc[k] = v
-    if profile.get("vision") and cfg.get("vision_config"):
-        cfg["vision_config"].update(profile["vision"])
+    for part in ("vision", "audio"):
+        if profile.get(part) and cfg.get(f"{part}_config"):
+            cfg[f"{part}_config"].update(profile[part])
     if tc.get("layer_types"):
-        tc["layer_types"] = list(real_config["text_config"]["layer_types"][:layers])
+        tc["layer_types"] = list(real_tc["layer_types"][:layers])
+    for name in profile.get("layer_lists", ()):
+        if tc.get(name) is not None:
+            tc[name] = list(real_tc[name][:layers])
+    for path in profile.get("index_lists", ()):
+        holder, _, leaf = path.rpartition(".")
+        node = tc
+        for part in filter(None, holder.split(".")):
+            node = node[part]
+        node[leaf] = [i for i in node[leaf] if i < layers]
     if tc.get("ple_layer_ids"):
         tc["ple_layer_ids"] = [i for i in tc["ple_layer_ids"] if i <= layers]
-    q = real_config.get("quantization") or {}
+    q = real_config.get("quantization") or real_config.get("quantization_config") or {}
     keep = {}
     for k, v in q.items():
         m = _LAYER.search(k) if isinstance(v, dict) else None
-        if m and int(m.group(1)) >= layers and not k.startswith(("mtp.", "language_model.mtp.")):
+        if m and int(m.group(1)) >= layers and not k.startswith(MTP_PREFIXES):
             continue
         keep[k] = v
     if q:
@@ -165,61 +202,59 @@ def drafter_classes(kind: str):
     return pick(cfg_mod, "MTPConfig"), pick(model_mod, "MTPDraftModel")
 
 
-def build_quantized_vlm(profile: dict, out: Path, *, seed: int = SEED) -> dict:
-    """Instantiate the real model and MTP head classes with the tiny config, quantize exactly the modules the real checkpoint quantizes,
-    save. Returns a report (tensor count, bytes, differences from the real header)."""
-    import mlx.core as mx
-    import mlx.nn as nn
-    from mlx.utils import tree_flatten
-    from mlx_vlm.utils import get_model_and_args
+def _make_model(cfg: dict):
+    """The real mlx-vlm model class built from a (tiny) config; a flat text-only config has no sub-configs to resolve."""
+    from mlx_vlm.utils import get_model_and_args, update_module_configs
 
-    src = Path(profile["source"])
-    real_cfg = json.loads((src / "config.json").read_text())
-    cfg = tiny_config(real_cfg, profile)
-    layers = int(profile["text"]["num_hidden_layers"])
-    real = read_headers(src)
-    realq = {k[: -len(".scales")] for k in real if k.endswith(".scales")}
-    quant = cfg.get("quantization") or {}
-
-    mx.random.seed(seed)
     model_class, _ = get_model_and_args(config=copy.deepcopy(cfg))
     mc = model_class.ModelConfig.from_dict(copy.deepcopy(cfg))
-    from mlx_vlm.utils import update_module_configs
+    if "text_config" in cfg:
+        mc = update_module_configs(mc, model_class, cfg, ["text", "vision", "perceiver", "projector", "audio"])
+    return model_class.Model(mc)
 
-    mc = update_module_configs(mc, model_class, cfg, ["text", "vision", "perceiver", "projector", "audio"])
-    model = model_class.Model(mc)
-    model.set_dtype(mx.bfloat16)
-    Q, DQ = drafter_classes(profile["drafter"])
-    mtp = profile["mtp_prefix"]
-    drafter = DQ(Q.from_dict({"text_config": copy.deepcopy(cfg["text_config"])}))
-    drafter.set_dtype(mx.bfloat16)
 
-    def predicate_for(prefix: str):
-        def predicate(path, module):
-            full = prefix + path
-            if full not in realq or not hasattr(module, "to_quantized"):
-                return False
-            return _quant_for(full, quant)
+def _quantize(model, prefix: str, realq: set, quant: dict) -> None:
+    import mlx.nn as nn
 
-        return predicate
+    if not quant:
+        return
+
+    def predicate(path, module):
+        full = prefix + path
+        if full not in realq or not hasattr(module, "to_quantized"):
+            return False
+        return _quant_for(full, quant)
 
     dflt = {k: quant[k] for k in ("group_size", "bits", "mode") if k in quant}
-    nn.quantize(model, class_predicate=predicate_for(""), **{"group_size": dflt["group_size"], "bits": dflt["bits"], "mode": dflt.get("mode", "affine")})
-    nn.quantize(drafter, class_predicate=predicate_for(mtp), **{"group_size": dflt["group_size"], "bits": dflt["bits"], "mode": dflt.get("mode", "affine")})
-    weights = dict(tree_flatten(model.parameters()))
-    # random weights give near-uniform logits: every argmax is a near-tie and any last-bit difference flips it, while speculative drafts are
-    # never accepted. Scaling the head's quantization scales and biases sharpens the output distribution without changing any layout.
-    gain = float(profile.get("logit_gain", 1.0))
-    for k in ("language_model.lm_head.scales", "language_model.lm_head.biases"):
-        if k in weights and gain != 1.0:
-            weights[k] = (weights[k].astype(mx.float32) * gain).astype(mx.bfloat16)
-    for lid in cfg["text_config"].get("ple_layer_ids", []):  # a buffer the real file stores next to the n-gram table
-        key = f"language_model.model.layers.{lid - 1}.ple.ple_embedding.ngram_embedding.weight_scale"
-        if key not in weights:
-            weights[key] = mx.ones((1,), dtype=mx.bfloat16)
-    weights.update({f"{mtp}{k}": v for k, v in tree_flatten(drafter.parameters())})
-    mx.eval(list(weights.values()))
+    nn.quantize(model, class_predicate=predicate, group_size=dflt["group_size"], bits=dflt["bits"], mode=dflt.get("mode", "affine"))
 
+
+def _sharpen(weights: dict, profile: dict) -> None:
+    """Random weights give near-uniform logits: every argmax is a near-tie and any last-bit difference flips it, while speculative drafts are
+    never accepted. Scaling the head's quantization scales and biases (``lm_head``) or the final norm weight (``final_norm``: a tied head, or a
+    plain bf16 checkpoint) sharpens the output distribution without changing any layout."""
+    import mlx.core as mx
+
+    gain = float(profile.get("logit_gain", 1.0))
+    if gain == 1.0:
+        return
+    keys = {
+        "lm_head": ("language_model.lm_head.scales", "language_model.lm_head.biases"),
+        "final_norm": (profile.get("final_norm_key", "language_model.model.norm.weight"),),
+    }[profile.get("gain_via", "lm_head")]
+    hit = [k for k in keys if k in weights]
+    if not hit:
+        raise SystemExit(f"logit_gain: none of {keys} in the tiny weights")
+    for k in hit:
+        weights[k] = (weights[k].astype(mx.float32) * gain).astype(weights[k].dtype)
+
+
+def _write(profile: dict, cfg: dict, weights: dict, out: Path) -> dict:
+    import mlx.core as mx
+
+    src = Path(profile["source"])
+    layers = int(profile["text"]["num_hidden_layers"])
+    mx.eval(list(weights.values()))
     out.mkdir(parents=True, exist_ok=True)
     mx.save_safetensors(str(out / "model.safetensors"), weights, metadata={"format": "mlx"})
     (out / "model.safetensors.index.json").write_text(json.dumps({"metadata": {}, "weight_map": {k: "model.safetensors" for k in weights}}))
@@ -229,11 +264,64 @@ def build_quantized_vlm(profile: dict, out: Path, *, seed: int = SEED) -> dict:
             if f.stat().st_size < 64 * 2**20:
                 shutil.copy2(f, out / f.name)
     tiny_header = read_header(out / "model.safetensors")
+    blocks = int((profile.get("vision") or {}).get("depth", 10**9))
     return {
         "tensors": len(tiny_header),
         "bytes": (out / "model.safetensors").stat().st_size,
-        "diffs": check_against_real(tiny_header, real, layers, int((profile.get("vision") or {}).get("depth", 10**9))),
+        "diffs": check_against_real(tiny_header, read_headers(src), layers, blocks, tuple(profile.get("ignore", ()))),
     }
+
+
+def build_quantized_vlm(profile: dict, out: Path, *, seed: int = SEED) -> dict:
+    """Instantiate the real model class (and MTP drafter class, when the profile has one) with the tiny config, quantize exactly the modules the
+    real checkpoint quantizes (none for a bf16 checkpoint), save. Returns a report (tensor count, bytes, differences from the real header)."""
+    import mlx.core as mx
+    from mlx.utils import tree_flatten
+
+    src = Path(profile["source"])
+    cfg = tiny_config(json.loads((src / "config.json").read_text()), profile)
+    real = read_headers(src)
+    realq = {k[: -len(".scales")] for k in real if k.endswith(".scales")}
+    quant = cfg.get("quantization") or {}
+
+    mx.random.seed(seed)
+    model = _make_model(cfg)
+    model.set_dtype(mx.bfloat16)
+    _quantize(model, "", realq, quant)
+    weights = dict(tree_flatten(model.parameters()))
+    if profile.get("drafter"):
+        Q, DQ = drafter_classes(profile["drafter"])
+        mtp = profile["mtp_prefix"]
+        drafter = DQ(Q.from_dict({"text_config": copy.deepcopy(cfg["text_config"])}))
+        drafter.set_dtype(mx.bfloat16)
+        _quantize(drafter, mtp, realq, quant)
+        weights.update({f"{mtp}{k}": v for k, v in tree_flatten(drafter.parameters())})
+    _sharpen(weights, profile)
+    for lid in _text(cfg).get("ple_layer_ids", []):  # a buffer the real file stores next to the n-gram table
+        key = f"language_model.model.layers.{lid - 1}.ple.ple_embedding.ngram_embedding.weight_scale"
+        if key not in weights:
+            weights[key] = mx.ones((1,), dtype=mx.bfloat16)
+    return _write(profile, cfg, weights, out)
+
+
+def build_text_lm(profile: dict, out: Path, *, seed: int = SEED) -> dict:
+    """The same for a text-only mlx-lm checkpoint (the generic dense path): the model class comes from ``mlx_lm``."""
+    import mlx.core as mx
+    from mlx.utils import tree_flatten
+    from mlx_lm.utils import _get_classes
+
+    src = Path(profile["source"])
+    cfg = tiny_config(json.loads((src / "config.json").read_text()), profile)
+    real = read_headers(src)
+    realq = {k[: -len(".scales")] for k in real if k.endswith(".scales")}
+    mx.random.seed(seed)
+    model_class, args_class = _get_classes(config=copy.deepcopy(cfg))
+    model = model_class(args_class.from_dict(copy.deepcopy(cfg)))
+    model.set_dtype(mx.bfloat16)
+    _quantize(model, "", realq, cfg.get("quantization") or {})
+    weights = dict(tree_flatten(model.parameters()))
+    _sharpen(weights, profile)
+    return _write(profile, cfg, weights, out)
 
 
 def build(arch: str, out: Path | None = None) -> dict:
@@ -243,7 +331,8 @@ def build(arch: str, out: Path | None = None) -> dict:
     mods = discovered()
     if arch in mods:
         return mods[arch].build(mods[arch].PROFILE, out)
-    return build_quantized_vlm(PROFILES[arch], out)
+    prof = PROFILES[arch]
+    return {"vlm": build_quantized_vlm, "text": build_text_lm}[prof.get("builder", "vlm")](prof, out)
 
 
 def resolve(alias: str) -> Path:
