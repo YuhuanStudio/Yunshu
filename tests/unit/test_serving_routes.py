@@ -33,7 +33,7 @@ def _old_split_ready(nax, attn, gdn, projections, eligible):
     return bool(
         nax
         and attn
-        and gdn == "chunked"
+        and gdn in ("step", "chunked")
         and all(
             out < NARROW or out >= WIDE or eligible(64, inp, out, bits, group, tiled)
             for out, inp, bits, group, tiled in projections
@@ -64,7 +64,10 @@ PROJECTIONS = (
 def test_split_ready_equals_the_old_expression():
     seen = set()
     for nax, attn, gdn, proj in itertools.product(
-        ("nax-id", None), ("attn-id", None), ("chunked", "stock", ""), PROJECTIONS
+        ("nax-id", None),
+        ("attn-id", None),
+        ("chunked", "step", "off", "stock", ""),
+        PROJECTIONS,
     ):
         got = sk.split_prefill_ready(
             nax, attn, gdn, proj, narrow=NARROW, wide=WIDE, split_eligible=_eligible
@@ -136,3 +139,34 @@ def test_a_drafter_without_a_block_size_reads_as_zero_and_an_mtp_block_stays_six
     mtp = SimpleNamespace(config=SimpleNamespace(block_size=None))
     assert sk.default_block(None, True, "mtp", sk.drafter_block_size(mtp)) == 6
     assert sk.default_block(None, True, "dflash", sk.drafter_block_size(mtp)) is None
+
+
+def test_the_gdn_prefill_mode_selects_the_recurrence():
+    assert sk.gdn_prefill_chunked("step") is False
+    assert sk.gdn_prefill_chunked("chunked") is True
+    assert sk.gdn_prefill_chunked("off") is None
+
+
+def test_split_mode_runs_on_the_step_recurrence_and_off_disables_it():
+    for gdn, expected in (("step", True), ("chunked", True), ("off", False)):
+        got = sk.split_prefill_ready(
+            "nax-id",
+            "attn-id",
+            gdn,
+            (),
+            narrow=NARROW,
+            wide=WIDE,
+            split_eligible=_eligible,
+        )
+        assert got is expected, gdn
+
+
+def test_the_default_gdn_prefill_mode_is_the_step_recurrence():
+    from yunshu_engine import settings
+
+    assert settings.get("YUNSHU_PREFILL_GDN") == "step"
+    assert set(settings.REGISTRY["YUNSHU_PREFILL_GDN"].choices) == {
+        "step",
+        "chunked",
+        "off",
+    }
