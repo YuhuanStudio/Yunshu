@@ -209,7 +209,7 @@ def test_ignored_real_prefixes_are_not_reported_missing():
 
 
 def test_every_profile_builder_kind_exists():
-    assert {p.get("builder", "vlm") for p in t.PROFILES.values()} <= {"vlm", "text"}
+    assert {p.get("builder", "vlm") for p in t.PROFILES.values()} <= {"vlm", "text", "header"}
 
 
 def test_vision_blocks_of_a_vision_model_prefix_fold_with_the_depth():
@@ -227,3 +227,10 @@ def test_adapter_tensor_shapes_follow_mlx_lm_orientation():
 def test_the_generic_profile_ships_an_adapter_the_engine_can_discover():
     a = t.PROFILES["generic"]["adapter"]
     assert a["name"] and a["rank"] > 0 and all(x.startswith("self_attn.") for x in a["targets"])
+
+
+def test_tiny_shape_shrinks_only_the_expert_axis_of_expert_tensors():
+    assert t.tiny_shape("model.layers.3.mlp.switch_mlp.gate_proj.weight", [288, 2048, 256], 288, 16) == [16, 2048, 256]
+    assert t.tiny_shape("model.layers.3.mlp.gate.weight", [288, 4096], 288, 16) == [16, 4096]
+    assert t.tiny_shape("model.layers.3.mlp.down_proj.weight", [4096, 288], 288, 16) == [4096, 288]
+    assert t.tiny_shape("model.layers.3.mlp.switch_mlp.gate_proj.weight", [288, 2048, 256], 288, 288) == [288, 2048, 256]

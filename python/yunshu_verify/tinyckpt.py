@@ -60,6 +60,7 @@ PROFILES: dict[str, dict] = {
     # has no checkpoint-key-compatible class in mlx-vlm, so the tiny has none (its rows draft with nothing): spec-off structure only.
     "glm5": {
         "source": "/Volumes/P5Plus/models/Jundot/GLM-5.3-Flash-oQ2e-mtp",
+        "builder": "header",
         "ignore": ("language_model.mtp.",),
         "vision": {"depth": 2},
         "logit_gain": 40.0,
@@ -71,9 +72,9 @@ PROFILES: dict[str, dict] = {
     # Same MTP/DSpark note as glm5.
     "dsv4": {
         "source": "/Volumes/P5Plus/models/DeepSeek-V4-Flash-0731-oQ2e-mtp",
+        "builder": "header",
+        "lm_head_key": "lm_head",
         "ignore": ("mtp.",),
-        "gain_via": "final_norm",
-        "final_norm_key": "model.norm.weight",
         "logit_gain": 40.0,
         "layer_lists": ["compress_ratios"],
         "text": {"num_hidden_layers": 8, "n_routed_experts": 16, "dspark_target_layer_ids": [5, 6, 7]},
@@ -263,7 +264,7 @@ def _sharpen(weights: dict, profile: dict) -> None:
     if gain == 1.0:
         return
     keys = {
-        "lm_head": ("language_model.lm_head.scales", "language_model.lm_head.biases"),
+        "lm_head": tuple(f"{profile.get('lm_head_key', 'language_model.lm_head')}.{x}" for x in ("scales", "biases")),
         "final_norm": (profile.get("final_norm_key", "language_model.model.norm.weight"),),
     }[profile.get("gain_via", "lm_head")]
     hit = [k for k in keys if k in weights]
@@ -354,15 +355,17 @@ def build_quantized_vlm(profile: dict, out: Path, *, seed: int = SEED) -> dict:
     mx.random.seed(seed)
     model = _make_model(cfg)
     model.set_dtype(mx.bfloat16)
-    _quantize(model, "", realq, quant)
-    weights = dict(tree_flatten(model.parameters()))
-    if profile.get("drafter"):
+    drafter = None
+    if profile.get("drafter"):  # built before any quantization: the random draws keep the order the first generator used
         Q, DQ = drafter_classes(profile["drafter"])
-        mtp = profile["mtp_prefix"]
         drafter = DQ(Q.from_dict({"text_config": copy.deepcopy(cfg["text_config"])}))
         drafter.set_dtype(mx.bfloat16)
-        _quantize(drafter, mtp, realq, quant)
-        weights.update({f"{mtp}{k}": v for k, v in tree_flatten(drafter.parameters())})
+    _quantize(model, "", realq, quant)
+    if drafter is not None:
+        _quantize(drafter, profile["mtp_prefix"], realq, quant)
+    weights = dict(tree_flatten(model.parameters()))
+    if drafter is not None:
+        weights.update({f"{profile['mtp_prefix']}{k}": v for k, v in tree_flatten(drafter.parameters())})
     _sharpen(weights, profile)
     _valid_hash_routes(weights, _text(cfg), seed)
     for lid in _text(cfg).get("ple_layer_ids", []):  # a buffer the real file stores next to the n-gram table
@@ -396,6 +399,67 @@ def build_text_lm(profile: dict, out: Path, *, seed: int = SEED) -> dict:
     return report
 
 
+_SAFE_BYTE = 0x78  # every byte below this is a finite fp8 (e4m3) and a valid packed 2/4/8-bit group
+
+
+def synth_tensor(key: str, dtype: str, shape: list[int], n_experts: int, seed: int):
+    """A finite random tensor for one checkpoint entry (the real dtype and shape): packed words from safe bytes, quantization scales
+    positive and small, norms one, hash-route tables valid expert ids, the rest small normals."""
+    import mlx.core as mx
+
+    mx.random.seed(seed)
+    shp = tuple(shape)
+    if dtype == "U32":
+        return mx.random.randint(0, 2**31 - 1, shp).astype(mx.uint32) & mx.array(0x77777777, dtype=mx.uint32)  # each byte < 0x78
+    if dtype == "U8":
+        return mx.random.randint(120, 127, shp).astype(mx.uint8)  # e8m0 scales near 1, never the NaN code 255
+    if dtype in ("I32", "I64"):
+        return mx.random.randint(0, max(n_experts, 1), shp).astype(mx.int32 if dtype == "I32" else mx.int64)
+    dt = {"BF16": mx.bfloat16, "F32": mx.float32, "F16": mx.float16}[dtype]
+    leaf = key.rsplit(".", 1)[-1]
+    if leaf == "scales":
+        x = mx.random.uniform(0.005, 0.02, shp)
+    elif leaf == "biases" or key.endswith(".bias"):
+        x = mx.random.normal(shp) * 0.01
+    elif "norm" in key and leaf == "weight":
+        x = mx.ones(shp)
+    elif leaf in ("e_score_correction_bias", "attn_sink", "base", "dt_bias"):
+        x = mx.zeros(shp)
+    elif leaf == "A_log":
+        x = mx.random.normal(shp) * 0.1
+    else:
+        x = mx.random.normal(shp) * 0.02
+    return x.astype(dt)
+
+
+def tiny_shape(key: str, shape: list[int], real_experts: int, experts: int) -> list[int]:
+    """The routed-expert axis of an expert-stacked tensor or a router shrinks to the tiny expert count; everything else keeps its real shape."""
+    if real_experts and experts != real_experts and any(t in key for t in ("switch_mlp", ".gate.", "e_score_correction_bias", ".experts.")):
+        return [experts if d == real_experts else d for d in shape]
+    return list(shape)
+
+
+def build_from_header(profile: dict, out: Path, *, seed: int = SEED) -> dict:
+    """A tiny checkpoint synthesized from the real safetensors header: every kept tensor has the real key, dtype and rank, so the layout is
+    exact by construction and the engine's own ``sanitize`` runs on it (families whose classes fuse projections at load and cannot be saved
+    back from a built module: GLM-5.3, DeepSeek-V4)."""
+    src = Path(profile["source"])
+    real_cfg = json.loads((src / "config.json").read_text())
+    cfg = tiny_config(real_cfg, profile)
+    layers = int(profile["text"]["num_hidden_layers"])
+    blocks = int((profile.get("vision") or {}).get("depth", 10**9))
+    real_n = int(_text(real_cfg).get("n_routed_experts") or _text(real_cfg).get("num_experts") or 0)
+    n = int(_text(cfg).get("n_routed_experts") or _text(cfg).get("num_experts") or 0)
+    ignore = tuple(profile.get("ignore", ()))
+    weights = {}
+    for i, (k, (dt, shape)) in enumerate(sorted(read_headers(src).items())):
+        if k.startswith(ignore) or normalize_key(k, layers, blocks) is None:
+            continue
+        weights[k] = synth_tensor(k, dt, tiny_shape(k, shape, real_n, n), n, seed + i)
+    _sharpen(weights, profile)
+    return _write(profile, cfg, weights, out)
+
+
 def build(arch: str, out: Path | None = None) -> dict:
     if arch not in arch_names():
         raise SystemExit(f"unknown architecture {arch!r}; known: {', '.join(arch_names())}")
@@ -404,7 +468,7 @@ def build(arch: str, out: Path | None = None) -> dict:
     if arch in mods:
         return mods[arch].build(mods[arch].PROFILE, out)
     prof = PROFILES[arch]
-    return {"vlm": build_quantized_vlm, "text": build_text_lm}[prof.get("builder", "vlm")](prof, out)
+    return {"vlm": build_quantized_vlm, "text": build_text_lm, "header": build_from_header}[prof.get("builder", "vlm")](prof, out)
 
 
 def resolve(alias: str) -> Path:
