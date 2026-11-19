@@ -25,12 +25,12 @@ def logits_run(lm, prompt, steps: int) -> list:
     out = lm(prompt, cache=cache).logits
     mx.eval(out)
     rows.append(out[0, -1].tolist())
-    tok = mx.argmax(out[:, -1], axis=-1, keepdims=True)
-    for _ in range(steps):
-        out = lm(tok, cache=cache).logits
+    # teacher-forced decode tokens: a near-tie argmax in a random tiny model must not make runs diverge
+    forced = [(7 * i + 3) % 1000 for i in range(steps)]
+    for t in forced:
+        out = lm(mx.array([[t]]), cache=cache).logits
         mx.eval(out)
         rows.append(out[0, -1].tolist())
-        tok = mx.argmax(out[:, -1], axis=-1, keepdims=True)
     return rows
 
 
