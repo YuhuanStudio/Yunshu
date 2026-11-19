@@ -64,12 +64,13 @@ def _engage(family: str):
         from mlx_vlm.utils import load
 
         model, processor = load(str(path))
-    except (
-        Exception
-    ):  # text-only checkpoints load through mlx_lm (the engine's text_mode)
+    except Exception as vlm_exc:  # text-only checkpoints load through mlx_lm (the engine's text_mode)
         from mlx_lm.utils import load as lm_load
 
-        model, processor = lm_load(str(path))
+        try:
+            model, processor = lm_load(str(path))
+        except Exception as lm_exc:
+            raise RuntimeError(f"mlx_vlm: {vlm_exc!r}; mlx_lm: {lm_exc!r}") from lm_exc
     tokenizer = getattr(processor, "tokenizer", processor)
     if not hasattr(model, "language_model"):
         model.language_model = model  # the engine's text mode drives the lm itself
