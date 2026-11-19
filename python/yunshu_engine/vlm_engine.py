@@ -46,8 +46,7 @@ from typing import Any, cast
 
 import mlx.core as mx
 
-from . import engagement
-from . import gc_policy, netguard, next_turn, settings
+from . import engagement, gc_policy, netguard, next_turn, settings
 from .arch import registry
 from .memory_admission import (
     APC_FLUSH_KV_FACTOR,
@@ -2648,8 +2647,15 @@ class VLMEngine:
 
             grid = f"+split64-v1+{attn_prefill.arithmetic_id()}"
         from . import ane_ffn_runtime
+        from .kernels import variants
 
-        return f"{matmul}+{gdn_prefill.kernel_id()}{single_row}{grid}{ane_ffn_runtime.kernel_suffix()}"
+        return variants.compose_kernel_id(
+            matmul=matmul,
+            gdn=gdn_prefill.kernel_id(),
+            single_row=single_row,
+            grid=grid,
+            ane=ane_ffn_runtime.kernel_suffix(),
+        )
 
     def _install_apc_identity(self, lm) -> None:
         """Make every APC key (RAM and SSD) depend on this checkpoint's identity, and

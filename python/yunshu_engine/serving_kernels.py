@@ -271,4 +271,20 @@ def install(
             drafter_block_size(drafter),
         )
 
+    if kernels is not None:
+        from .kernels import gpu_probe, ragged_attention, variants
+
+        caps = gpu_probe.caps()
+        plan = variants.select(
+            caps,
+            {
+                "linear.prefill": bool(kernels.get("nax_prefill")),
+                "attention.prefill": bool(kernels.get("attn_prefill")),
+                "attention.verify": ragged_attention.tile_ready(),
+            },
+        )
+        kernels["device"] = caps.fingerprint()
+        kernels["variants"] = plan.describe()
+        variants.count(plan)
+        logger.info("Variants (%s) [plan %s]: %s", caps.fingerprint(), plan.id(), plan.describe())
     return kernels, block
