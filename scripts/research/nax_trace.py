@@ -50,7 +50,7 @@ def probes(mx, nn):
             wq, s, b = mx.quantize(w, group_size=group, bits=bits)
             if scales is not None:
                 s, b = s.astype(scales), b.astype(scales)
-            x = mx.random.normal((m, k)).astype(bf)
+            x = mx.random.normal((m, k)).astype(scales or bf)  # a float16 checkpoint runs float16 activations
             mx.eval(wq, s, b, x)
             return lambda: mx.quantized_matmul(x, wq, s, b, transpose=True, group_size=group, bits=bits)
 
