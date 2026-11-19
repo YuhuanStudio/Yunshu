@@ -354,24 +354,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "split-invariant guard on the dense verify SwiGLU",
     ),
     # 7 speculative
-    "yunshu_engine/round_driver/mtp_head.py::MtpHead": (
-        "7 speculative",
-        "b",
-        "PU-5",
-        "MTP head for generic and dense rows, parallel to arch/qwen35/mtp.MTPHead",
-    ),
-    "yunshu_engine/round_driver/mtp_head.py::MtpDrafter": (
-        "7 speculative",
-        "b",
-        "PU-5",
-        "MTP drafter for generic rows, parallel to the packed MTP drafter",
-    ),
-    "yunshu_engine/arch/qwen35/mlxvlm_mtp.py::_load_drafter_in_memory": (
-        "7 speculative",
-        "b",
-        "PU-5",
-        "MTP loader for the mlx-vlm drafter, third MTP loader",
-    ),
     # 8 sampling
     # 9 hooks
     # 10 thresholds
@@ -380,6 +362,21 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
 # Class (a) of PATHS.md: entries that were counted as duplicates and are real, reasoned differences. They leave DUPLICATES (and the budget)
 # when a pin test proves the stated difference and fails if the code converges or the difference disappears. key -> (mechanism, reason, pin test file).
 REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
+    "yunshu_engine/round_driver/mtp_head.py::MtpHead": (
+        "7 speculative",
+        "the generic layer's head: one row's HeadSession fed through the family's declared upstream drafter module (feed), no packed slots; the packed Qwen3.5 head runs several rows' caches in one _forward (test_mtp_head_classes)",
+        "tests/unit/test_mtp_head_classes.py",
+    ),
+    "yunshu_engine/round_driver/mtp_head.py::MtpDrafter": (
+        "7 speculative",
+        "the NgramDrafter adapter that proposes the generic head's chain into the generic layer's window loop (rollback by trim or a cache transaction); the packed head is driven by DecodeBatch instead, not by a drafter object (test_mtp_head_classes)",
+        "tests/unit/test_mtp_head_classes.py",
+    ),
+    "yunshu_engine/arch/qwen35/mlxvlm_mtp.py::_load_drafter_in_memory": (
+        "7 speculative",
+        "the Qwen3.5 loader: mlx-vlm's Qwen3_5MTPDraftModel with quantization read from the config (an error without it); the Flash-Next loader infers the geometry from tensor shapes and the generic one loads the family's declared module with a one-layer and memory-room check; none calls another (test_mtp_head_classes)",
+        "tests/unit/test_mtp_head_classes.py",
+    ),
     "yunshu_engine/round_driver/dflash_row.py::DFlashDrafter": (
         "7 speculative",
         "a block drafter of the generic layer (an NgramDrafter proposing into the layer's own window loop): no verify, no step, no window contract; the Qwen3.5 DFlash rows are a decode set that owns all three (test_dflash_row_classes)",
@@ -472,14 +469,13 @@ REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
     ),
 }
 
-BUDGET = 51
+BUDGET = 48
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 18,
     "2 gdn": 11,
     "3 moe": 4,
     "4 linear": 8,
     "6 prefill": 7,
-    "7 speculative": 3,
 }
 
 # Every kernel module under yunshu_engine/kernels/, yunshu_engine/blocks/ and yunshu_engine/arch/*/kernels/,
