@@ -472,44 +472,7 @@ def _selftest() -> bool:
         return False
 
 
-# -- routing the model's projections --------------------------------------------------------
-_ORIG: Any = None
-enabled = False
-max_rows = MAX_ROWS
-
-
-_tiled_modules: list[Any] = []   # modules whose weight install() regrouped (uninstall() restores them)
-
-
-def _call(self: Any, x: mx.array) -> mx.array:
-    rows = 1
-    for d in x.shape[:-1]:
-        rows *= int(d)
-    tiled = getattr(self, "_lane_tiled", False)
-    nt = getattr(self, "_lane_nt", NT)
-    if enabled and rows <= max_rows and supports(self["weight"], self["scales"], x, self.bits,
-                                                 self.group_size, getattr(self, "mode", "affine"),
-                                                 tiled=tiled, nt=nt):
-        sbt = getattr(self, "_lane_sbt", None)
-        if sbt is None:
-            sbt = pack_scales(self["scales"], self["biases"])
-            mx.eval(sbt)
-            object.__setattr__(self, "_lane_sbt", sbt)
-        y = lane_matmul(x, self["weight"], sbt, tiled=tiled, nt=nt, group=self.group_size)
-    elif tiled:
-        # wider than the lane kernel takes (MLX's chunked prefill): MLX's layout, rebuilt for this call
-        weight = untile_weight(self["weight"], nt, self.group_size, bits=self.bits)
-        y = mx.quantized_matmul(x, weight, self["scales"], self["biases"], transpose=True, group_size=self.group_size,
-                                bits=self.bits)
-    else:
-        return _ORIG(self, x)
-    if "bias" in self:
-        y = y + self["bias"]
-    return y
-
-
-# Kept 32 columns wide under ``wide``: in_proj_z stacks with in_proj_b/a (48 rows each), which only 32-column tiles divide
-NARROW = ("in_proj_z",)
+# -- what the lane matmul takes (the per-instance route is blocks/linear.LaneLinear; no class-wide QuantizedLinear patch) --
 
 
 def takes(module: Any) -> bool:
@@ -517,47 +480,6 @@ def takes(module: Any) -> bool:
 
     return readable(module.bits, module.group_size, getattr(module, "mode", "affine")) \
         and module["scales"].dtype == mx.bfloat16
-
-
-def install(model: Any = None, *, rows: int = MAX_ROWS, tile: bool = True, wide: bool = False) -> None:
-    """Route the QuantizedLinear calls the lane matmul takes through it; with ``model``, pack scales and tile."""
-
-    global _ORIG, enabled, max_rows
-    _resolve_variant()
-    import mlx.nn as nn
-
-    if _ORIG is None:
-        _ORIG = nn.QuantizedLinear.__call__
-    nn.QuantizedLinear.__call__ = _call
-    enabled = True
-    max_rows = min(int(rows), MAX_ROWS)
-    if model is not None:
-        built, pending = [], 0
-        for name, module in model.named_modules():
-            if not (isinstance(module, nn.QuantizedLinear) and takes(module)):
-                continue
-            if getattr(module, "_lane_sbt", None) is None:
-                sbt = pack_scales(module["scales"], module["biases"])
-                object.__setattr__(module, "_lane_sbt", sbt)
-                built.append(sbt)
-                pending += sbt.nbytes
-            weight = module["weight"]
-            n, words = int(weight.shape[0]), int(weight.shape[-1])
-            if (tile and not getattr(module, "_lane_tiled", False) and weight.dtype == mx.uint32
-                    and weight.ndim == 2 and n % NT == 0 and words % (module.group_size * module.bits // 32) == 0):
-                nt = 64 if (wide and module.bits == 4 and n % 64 == 0 and not name.endswith(NARROW)) else NT
-                module.weight = tile_weight(weight, nt, module.group_size, bits=module.bits)
-                object.__setattr__(module, "_lane_tiled", True)
-                object.__setattr__(module, "_lane_nt", nt)
-                _tiled_modules.append(module)
-                built.append(module["weight"])
-                pending += 2 * weight.nbytes             # the old layout lives until this batch is evaluated
-            if pending >= 2 * 1024**3:
-                mx.eval(built)
-                built, pending = [], 0
-        if built:
-            mx.eval(built)
-        mx.clear_cache()      # the old layouts' buffers would otherwise sit in MLX's buffer cache
 
 
 def uncovered(model: Any) -> dict[str, int]:
@@ -608,23 +530,5 @@ def warm(model: Any, *, rows: tuple[int, ...] = (1, 17, 33)) -> int:
     return len(seen)
 
 
-def uninstall() -> None:
-    """MLX's own kernels again, with the weights back in MLX's layout."""
-
-    global enabled
-    import mlx.nn as nn
-
-    enabled = False
-    while _tiled_modules:
-        module = _tiled_modules.pop()
-        module.weight = untile_weight(module["weight"], getattr(module, "_lane_nt", NT), module.group_size,
-                                      bits=module.bits)
-        object.__setattr__(module, "_lane_tiled", False)
-        object.__setattr__(module, "_lane_nt", NT)
-        mx.eval(module["weight"])
-    if _ORIG is not None:
-        nn.QuantizedLinear.__call__ = _ORIG
-
-
-__all__ = ["BITS", "MAX_ROWS", "install", "lane_matmul", "pack_scales", "readable", "split_k", "supports", "takes",
-           "tile_weight", "uncovered", "uninstall", "untile_weight", "warm", "weight_bits"]
+__all__ = ["BITS", "MAX_ROWS", "lane_matmul", "pack_scales", "readable", "split_k", "supports", "takes",
+           "tile_weight", "uncovered", "untile_weight", "warm", "weight_bits"]

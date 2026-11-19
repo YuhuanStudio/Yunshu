@@ -22,7 +22,6 @@ OPEN: dict[str, str] = {
     "kernels/gdn_prefill.py::install_fused_conv": "A2",
     "kernels/gdn_prefill.py::install_norm_scale": "A1",
     "kernels/gdn_prefill.py::install_split_hooks": "A3",
-    "kernels/tensorfold/lane_qmm.py::install": "A16",
 }
 
 GATED: dict[str, str] = {
@@ -84,4 +83,4 @@ GATED: dict[str, str] = {
     "vlm_engine.py::_quantize_shape_safety_patch": "scoped context manager",
 }
 
-OPEN_BUDGET = 17
+OPEN_BUDGET = 16
