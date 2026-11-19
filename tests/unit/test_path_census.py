@@ -85,24 +85,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-3",
         "replaces gated_delta_kernel (monkeypatch) with a split-aware copy",
     ),
-    "yunshu_engine/arch/qwen35/tree_verify.py::_gdn_layer": (
-        "2 gdn",
-        "b",
-        "PU-3",
-        "per-row window GDN for verify windows and DecodeBatch rows",
-    ),
-    "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py::gated_delta": (
-        "2 gdn",
-        "b",
-        "PU-3",
-        "Flash-Next GDN recurrence, same kernel as the Qwen3.5 path",
-    ),
-    "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py::gated_delta_rows": (
-        "2 gdn",
-        "b",
-        "PU-3",
-        "Flash-Next per-row GDN, same recurrence as tree_verify._gdn_layer",
-    ),
     "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py::install_cache_patch": (
         "2 gdn",
         "b",
@@ -254,6 +236,21 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
 # Class (a) of PATHS.md: entries that were counted as duplicates and are real, reasoned differences. They leave DUPLICATES (and the budget)
 # when a pin test proves the stated difference and fails if the code converges or the difference disappears. key -> (mechanism, reason, pin test file).
 REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
+    "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py::gated_delta": (
+        "2 gdn",
+        "the Flash-Next verify window runs the fused _qwen4_verify plan (q4 prework), not gdn_replay.window (test_gdn_verify_plans_differ)",
+        "tests/unit/test_gdn_verify_plans_differ.py",
+    ),
+    "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py::gated_delta_rows": (
+        "2 gdn",
+        "the packed rows run _qwen4_verify_step per row on the fused plan, not gdn_replay.window (test_gdn_verify_plans_differ)",
+        "tests/unit/test_gdn_verify_plans_differ.py",
+    ),
+    "yunshu_engine/arch/qwen35/tree_verify.py::_gdn_layer": (
+        "2 gdn",
+        "the Qwen3.5 window GDN runs gdn_replay.window (replay records for tree commit), not the fused _qwen4_verify plan (test_gdn_verify_plans_differ)",
+        "tests/unit/test_gdn_verify_plans_differ.py",
+    ),
     "yunshu_engine/blocks/attn_chain.py::qk_norm_rope": (
         "1 attention",
         "the Qwen3.5 fused QK-norm + RoPE prologue: RMS reduced inside the kernel (simd_sum, threadgroup reduce, precise::rsqrt(acc / D + eps)); a different arithmetic plan from Flash-Next's, sharing only the rope tail (test_prologue_kernels_differ)",
@@ -467,9 +464,9 @@ VARIANT_PAIRS: dict[str, tuple[str, str]] = {
     ),
 }
 
-BUDGET = 30
+BUDGET = 27
 BUDGET_BY_MECHANISM: dict[str, int] = {
-    "2 gdn": 11,
+    "2 gdn": 8,
     "3 moe": 4,
     "4 linear": 8,
     "6 prefill": 7,
