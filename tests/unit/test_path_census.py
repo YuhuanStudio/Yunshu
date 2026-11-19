@@ -396,30 +396,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-5",
         "inline accept-length walk, parallel to speculative.accept",
     ),
-    "yunshu_engine/arch/qwen4/flashnext.py::chain_forward": (
-        "7 speculative",
-        "b",
-        "PU-10",
-        "Flash-Next chain verify: the one dispatch point (fused / per-row / native-packed bit plans), parallel to verify.forward",
-    ),
-    "yunshu_engine/arch/qwen4/flashnext.py::_row_verify": (
-        "7 speculative",
-        "b",
-        "PU-10",
-        "Flash-Next per-row verify, parallel to the packed verify",
-    ),
-    "yunshu_engine/round_driver/verify.py::forward": (
-        "7 speculative",
-        "b",
-        "PU-10",
-        "chain verify forward, parallel to native_chain_forward",
-    ),
-    "yunshu_engine/round_driver/verify.py::native_chain_forward": (
-        "7 speculative",
-        "b",
-        "PU-10",
-        "packed native chain verify, parallel to chain_forward",
-    ),
     # 8 sampling
     # 9 hooks
     "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": (
@@ -452,6 +428,26 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
 # Class (a) of PATHS.md: entries that were counted as duplicates and are real, reasoned differences. They leave DUPLICATES (and the budget)
 # when a pin test proves the stated difference and fails if the code converges or the difference disappears. key -> (mechanism, reason, pin test file).
 REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
+    "yunshu_engine/arch/qwen4/flashnext.py::chain_forward": (
+        "7 speculative",
+        "the ONE Flash-Next verify dispatch point (H-4 deleted chain_forward_capture): it chooses among three bit plans (fused-kernel loop, per-row upstream verifier, upstream layer loop with shared dense projections) and nowhere else; the other entries are those plans, pinned as reachable only through it (test_verify_plans)",
+        "tests/unit/test_verify_plans.py",
+    ),
+    "yunshu_engine/arch/qwen4/flashnext.py::_row_verify": (
+        "7 speculative",
+        "the per-row bit plan chain_forward selects for media / unfused DFlash rows (a row on its own cache through the upstream verifier); distinct arithmetic from the packed plans, called only from chain_forward (test_verify_plans)",
+        "tests/unit/test_verify_plans.py",
+    ),
+    "yunshu_engine/round_driver/verify.py::forward": (
+        "7 speculative",
+        "the Qwen3.5 packed window forward (tree / chain over Slots, tree_verify kernels); Flash-Next never reaches it (its verify is chain_forward), so it is a different family's verify, not a copy (test_verify_plans)",
+        "tests/unit/test_verify_plans.py",
+    ),
+    "yunshu_engine/round_driver/verify.py::native_chain_forward": (
+        "7 speculative",
+        "the upstream-layer-loop bit plan with shared dense projections that chain_forward selects for plain (no capture, no media) Flash-Next windows; called only from chain_forward in the Flash-Next path (test_verify_plans)",
+        "tests/unit/test_verify_plans.py",
+    ),
     "yunshu_engine/round_driver/dense.py::DenseBatch": (
         "5 kv",
         "implements the shared WindowTransaction contract (the DecodeSet base holds admit / drop / join / leave) over optimistic slot-buffer appends: begin / abort are no-ops and commit is length bookkeeping, unlike the other classes' cache operations (test_window_contract_classes)",
@@ -484,14 +480,14 @@ REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
     ),
 }
 
-BUDGET = 63
+BUDGET = 59
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 18,
     "2 gdn": 11,
     "3 moe": 4,
     "4 linear": 8,
     "6 prefill": 7,
-    "7 speculative": 11,
+    "7 speculative": 7,
     "9 hooks": 2,
     "10 thresholds": 2,
 }
