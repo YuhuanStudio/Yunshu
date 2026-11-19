@@ -85,3 +85,36 @@ def test_the_qwen35_hook_uses_the_shared_install() -> None:
     from yunshu_engine.arch.qwen35.hooks import Qwen35Hooks
 
     assert "install_split_hooks" in inspect.getsource(Qwen35Hooks.install_split_prefill)
+
+
+def test_step_mode_keeps_the_per_token_kernel_in_split_prefill(monkeypatch) -> None:
+    from mlx_vlm.models.qwen3_5 import gated_delta as gd
+
+    from yunshu_engine.kernels import gdn_prefill
+
+    calls: list = []
+    monkeypatch.setattr(
+        gd, "gated_delta_kernel", lambda *a, **k: calls.append("step") or ("y", "s")
+    )
+    for key, value in {
+        "installed": False,
+        "enabled": False,
+        "chunked": True,
+        "bypass": 0,
+        "split": False,
+    }.items():
+        monkeypatch.setitem(gdn_prefill._STATE, key, value)
+    monkeypatch.setattr(
+        gdn_prefill, "chunked_padded", lambda *a: calls.append("chunked")
+    )
+    assert gdn_prefill.install(chunked=False)
+    gdn_prefill.configure_split(True, apc_aligned=False)
+    assert gdn_prefill.split_enabled()
+    assert gdn_prefill.kernel_id() == "gdn-step-split-v1"
+    import mlx.core as mx
+
+    q = mx.zeros((1, 128, 2, 4))
+    g = mx.zeros((1, 128, 2))
+    with gdn_prefill.prefill_scope():
+        gd.gated_delta_kernel(q, q, q, g, g, mx.zeros((1, 2, 4, 4)))
+    assert calls == ["step"]

@@ -98,7 +98,7 @@ class Qwen4Hooks(LoadHooks):
 
     def engage_split_prefill(self, lm) -> str | None:
         """Turn the PARTIAL split-invariant prefill chain on for a Flash-Next target: the NAX prefill kernels, the
-        chunked GDN, the plain-prefill hooks (the Qwen3.5 GatedDeltaNet install, shared) and the fixed-tile NAX matmul
+        the plain-prefill hooks (the Qwen3.5 GatedDeltaNet install, shared) and the fixed-tile NAX matmul
         on the stock raw-layout projections (``kernels.nax_raw``; lane linears keep their own split route). It is not
         the family's ``install_split_prefill`` (the manifest feature stays declared off): a cold run and a hit run
         are not yet the same arithmetic until the MoE / hyper-connection / shared-expert lane readers land (K-4).
@@ -109,7 +109,9 @@ class Qwen4Hooks(LoadHooks):
 
         if not nax_prefill.enable():
             return None
-        gdn_prefill.install()
+        gdn_prefill.install(
+            chunked=False
+        )  # the recurrence stays on the per-token step kernel (chunked is 2-6% off fp32 here)
         gdn_prefill.install_split_hooks(lm, Qwen3_5GatedDeltaNet)
         gdn_prefill.configure_split(
             True, apc_aligned=False

@@ -63,6 +63,7 @@ def main() -> None:
         lm(mx.array(ids, dtype=mx.int32)[None], cache=cache)
         mx.eval([c.state for c in cache if hasattr(c, "state")][:1])
     gd.gated_delta_kernel = step
+    print("gdn_prefill installed:", gdn_prefill._STATE, flush=True)
     print(
         f"captured {len(captured)} GDN calls; step kernel = {step.__module__}.{step.__name__}",
         flush=True,
@@ -80,8 +81,25 @@ def main() -> None:
             None if mask is None else tuple(mask.shape),
             flush=True,
         )
-        y0, s0 = step(q, k, v, g, beta, state, mask)
+        with (
+            gdn_prefill.step_kernel()
+        ):  # the wrapper's own bypass: the upstream step kernel, not the chunked entry
+            y0, s0 = step(q, k, v, g, beta, state, mask)
         y1, s1 = mx.fast.gated_delta_update(q, k, v, g, beta, state, mask)
+        yr, sr = gd.gated_delta_ops(
+            q.astype(mx.float32),
+            k.astype(mx.float32),
+            v.astype(mx.float32),
+            g,
+            beta.astype(mx.float32),
+            state,
+            mask,
+        )  # fp32 sequential ground truth
+        mx.eval(yr, sr)
+        print(
+            f"  vs fp32 ops reference: step y {rel(y0, yr):.3e} state {rel(s0, sr):.3e} | chunked y {rel(y1, yr):.3e} state {rel(s1, sr):.3e}",
+            flush=True,
+        )
         y2, s2 = gdn_prefill.chunked_padded(q, k, v, g, beta, state, mask)
         mx.eval(y0, s0, y1, s1, y2, s2)
         print(

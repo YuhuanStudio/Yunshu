@@ -39,7 +39,7 @@ def _wire(monkeypatch, *, lane: bool, nax: bool):
     )
     monkeypatch.setattr(nax_prefill, "enable", lambda: calls.append("nax") or nax)
     monkeypatch.setattr(
-        gdn_prefill, "install", lambda: calls.append("gdn_install") or True
+        gdn_prefill, "install", lambda **kw: calls.append(("gdn_install", kw)) or True
     )
     monkeypatch.setattr(
         gdn_prefill, "install_split_hooks", lambda lm, cls: calls.append("hooks")
@@ -61,7 +61,7 @@ def test_nax_engages_split_prefill_with_or_without_lane_projections(
     kernels, block = q4hooks.Qwen4Hooks().configure_serving(_lm(), None, None)
     assert calls == [
         "nax",
-        "gdn_install",
+        ("gdn_install", {"chunked": False}),
         "hooks",
         ("split", True, {"apc_aligned": False}),
         "nax_raw",
