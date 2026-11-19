@@ -54,6 +54,7 @@ def probes(mx, nn):
             mx.eval(wq, s, b, x)
             return lambda: mx.quantized_matmul(x, wq, s, b, transpose=True, group_size=group, bits=bits)
 
+        build.flops = 2.0 * m * n * k
         return build
 
     def gemm(n, k, m):
@@ -63,6 +64,7 @@ def probes(mx, nn):
             mx.eval(w, x)
             return lambda: x @ w.T
 
+        build.flops = 2.0 * m * n * k
         return build
 
     def gather(e, n, k, bits, tokens, topk):
@@ -75,6 +77,7 @@ def probes(mx, nn):
             mx.eval(wq, s, b, idx, x)
             return lambda: mx.gather_qmm(x, wq, s, b, rhs_indices=idx, transpose=True, group_size=64, bits=bits, sorted_indices=True)
 
+        build.flops = 2.0 * tokens * topk * n * k
         return build
 
     def gather_unsorted(e, n, k, bits, tokens, topk):
@@ -86,6 +89,7 @@ def probes(mx, nn):
             mx.eval(wq, s, b, idx, x)
             return lambda: mx.gather_qmm(x, wq, s, b, rhs_indices=idx, transpose=True, group_size=64, bits=bits)
 
+        build.flops = 2.0 * tokens * topk * n * k
         return build
 
     def sdpa(h, hkv, length, d, causal, q_len=None):
@@ -97,6 +101,7 @@ def probes(mx, nn):
             mx.eval(q, k, v)
             return lambda: mx.fast.scaled_dot_product_attention(q, k, v, scale=d**-0.5, mask="causal" if causal else None)
 
+        build.flops = 4.0 * h * (q_len or length) * length * d * (0.5 if causal else 1.0)
         return build
 
     def depthwise_conv(channels, length, ksize):
@@ -182,12 +187,16 @@ def main(argv=None) -> int:
             if "top" in profile:
                 s = summarize(profile)
                 row.update(s, verdict=verdict(s))
+                flops = getattr(build, "flops", None)
+                kernel_us = sum(float(t["total_us"]) for t in profile["top"] if "accum" not in t["name"] and any(m in t["name"].lower() for m in ("qmm", "gemm", "attention", "gather")))
+                if flops and kernel_us > 0:
+                    row["tflops"] = round(flops / (kernel_us * 1e-6) / 1e12, 1)
             else:
                 row["error"] = profile.get("error", "no profile")
         except Exception as exc:  # noqa: BLE001 - a probe that fails is a result, not a crash
             row = {"label": label, "rows": rows, "error": f"{type(exc).__name__}: {exc}"}
         results.append(row)
-        print(f"{row['label'][:70]:70} M={rows:<5} {row.get('verdict', row.get('error'))}  {[k[0][:34] for k in row.get('kernels', [])][:3]}", flush=True)
+        print(f"{row['label'][:70]:70} M={rows:<5} {row.get('verdict', row.get('error'))} tf={row.get('tflops')} {[k[0][:34] for k in row.get('kernels', [])][:3]}", flush=True)
         mx.clear_cache()
     Path(a.out).write_text(json.dumps(results, indent=1))
     return 1 if any("error" in r for r in results) else 0
