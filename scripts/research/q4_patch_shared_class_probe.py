@@ -91,9 +91,20 @@ def q8_state(ckpt: str) -> int:
         return max(abs(p - q) for p, q in zip(x, y, strict=True))
 
     a = prefill()
+    logits_run(lm, prompt, 2)  # stock decode run, then stock prefill again
+    out_stock = {"A_afterStockDecode": diff(a, prefill())}
+    junk = [mx.random.normal((1024, 1024)) for _ in range(8)]
+    mx.eval(junk)
+    del junk
+    out_stock["A_afterJunk"] = diff(a, prefill())
     w0 = wsum()
     applied = bool(q8.apply_qwen35_gdn_prework_patch())
-    out = {"applied": applied, "w_before": w0}
+    out = {"applied": applied, "w_before": w0, **out_stock}
+    saved = q8._qwen35_decode_eligible
+    q8._qwen35_decode_eligible = lambda *a, **k: False
+    logits_run(lm, prompt, 1)
+    out["P_after_decode_branch_off"] = diff(a, prefill())
+    q8._qwen35_decode_eligible = saved
     p1 = prefill()
     p2 = prefill()
     out["A_P1"], out["P1_P2"] = diff(a, p1), diff(p1, p2)
