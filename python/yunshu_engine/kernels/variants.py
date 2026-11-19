@@ -67,7 +67,8 @@ OPS: dict[str, Op] = {
     for op in (
         Op(
             "linear.rows",
-            "a row's bits do not depend on the other rows in the call (decode, verify, draft)",
+            "a row's bits do not depend on the other rows in the call (decode, verify, draft); when lane_qmm.ready() is False the row-invariant "
+            "projections run the sg8 kernel (batch_invariant.invariant_linear), counted as fallback linear_rows_sg8: own bits, 0.13 vs 0.08 ms for 27B gate/up at 4-8 rows (N-4 probe)",
             Variant("lane-m5", K + "tensorfold/lane_qmm.py::lane_matmul", _fragments),
             Variant("lane-portable", K + "tensorfold/lane_qmm.py::lane_matmul", _not_fragments),
         ),

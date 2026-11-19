@@ -162,6 +162,13 @@ def install(
                     )
                     kernels["nax_prefill"] = nax_prefill.arithmetic_id()
             kernels["prefill_matmul"] = lane_linear.prefill_kernel_id()
+        if not ready():
+            from . import fallbacks
+
+            fallbacks.record(
+                "linear_rows_sg8",
+                "lane_qmm not ready: row-invariant projections run the sg8 kernel (own bits, slower than lane)",
+            )
         if settings.get("YUNSHU_PREFILL_GDN") == "chunked":
             from .kernels import gdn_prefill
 
