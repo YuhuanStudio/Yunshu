@@ -67,6 +67,38 @@ def instrument(lm, log, ctl):
                 hook(getattr(layer, name), f"L{i}.{name}", log, ctl)
 
 
+def block_skipped(lm, block=64):
+    """Class-swap every stock QuantizedLinear of the decoder layers (not the lane ones) to a variant that, inside
+    split prefill math and above ``block`` rows, calls the stock matmul on ``block``-row slices and joins them."""
+    import mlx.nn as nn
+
+    from yunshu_engine.kernels import gdn_prefill
+
+    class Blocked(nn.QuantizedLinear):
+        def __call__(self, x):
+            if (
+                gdn_prefill.split_enabled()
+                and gdn_prefill.in_prefill()
+                and x.ndim >= 2
+                and x.shape[-2] > block
+            ):
+                rows = x.shape[-2]
+                parts = [
+                    nn.QuantizedLinear.__call__(self, x[..., lo : lo + block, :])
+                    for lo in range(0, rows, block)
+                ]
+                return mx.concatenate(parts, axis=-2)
+            return nn.QuantizedLinear.__call__(self, x)
+
+    n = 0
+    for layer in lm.model.layers:
+        for _, module in layer.named_modules():
+            if type(module) is nn.QuantizedLinear:
+                module.__class__ = Blocked
+                n += 1
+    return n
+
+
 def _scope(rows):
     """The span's split-invariant prefill scope (a no-op unless split mode is engaged, e.g. with --serving)."""
     from yunshu_engine.arch.qwen4 import flashnext
@@ -179,6 +211,12 @@ def main():
         action="store_true",
         help="schedule spans with the aligned plan (atoms merge into runs up to a checkpoint or the 64-aligned tail)",
     )
+    ap.add_argument(
+        "--blocked-skip",
+        action="store_true",
+        help="research: run the stock quantized projections the lane conversion skips (hyper-connection mixes, shared "
+        "experts, PLE) in 64-row blocks inside prefill math, so a row's bits cannot depend on the run length",
+    )
     a = ap.parse_args()
     mx.set_default_device(mx.cpu if a.device == "cpu" else mx.gpu)
     from types import SimpleNamespace
@@ -198,6 +236,8 @@ def main():
         report = lane_projections(lm, head=False)
         report["split_prefill"] = Qwen4Hooks().engage_split_prefill(lm)
         print(f"serving kernels: {report}", flush=True)
+    if a.blocked_skip:
+        print(f"blocked modules: {block_skipped(lm)}", flush=True)
     driver = RoundDriver(
         SimpleNamespace(language_model=lm), chunk=a.chunk, plain_verify=True
     )
