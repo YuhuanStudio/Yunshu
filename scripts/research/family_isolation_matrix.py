@@ -87,6 +87,10 @@ def _engage(family: str):
     return model
 
 
+def _logits(out):
+    return getattr(out, "logits", out)
+
+
 def _digest(model) -> str:
     import mlx.core as mx
     import numpy as np
@@ -94,14 +98,19 @@ def _digest(model) -> str:
     lm = model.language_model
     mx.random.seed(3)
     prompt = mx.random.randint(0, 200, (1, 24))
-    cache = lm.make_cache()
+    if hasattr(lm, "make_cache"):
+        cache = lm.make_cache()
+    else:
+        from mlx_lm.models.cache import make_prompt_cache
+
+        cache = make_prompt_cache(lm)
     h = hashlib.sha256()
-    out = lm(prompt, cache=cache).logits
+    out = _logits(lm(prompt, cache=cache))
     mx.eval(out)
     h.update(np.array(out[0, -1].astype(mx.float32)).tobytes())
     tok = mx.argmax(out[:, -1], axis=-1, keepdims=True)
     for _ in range(6):
-        out = lm(tok, cache=cache).logits
+        out = _logits(lm(tok, cache=cache))
         mx.eval(out)
         h.update(np.array(out[0, -1].astype(mx.float32)).tobytes())
         tok = mx.argmax(out[:, -1], axis=-1, keepdims=True)
