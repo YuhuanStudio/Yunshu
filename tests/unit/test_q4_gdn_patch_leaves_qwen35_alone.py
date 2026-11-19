@@ -21,6 +21,7 @@ def _metal() -> bool:
         return False
 
 
+@pytest.mark.m5_gpu
 @pytest.mark.skipif(
     not (_metal() and CKPT.exists()),
     reason="needs Metal and the tiny qwen35 checkpoint",
