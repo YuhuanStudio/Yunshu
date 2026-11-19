@@ -34,6 +34,39 @@ def logits_run(lm, prompt, steps: int) -> list:
     return rows
 
 
+def q4_only(ckpt: str) -> int:
+    """Diagnostic: stock, then the q4 patch alone (no q8): which stage first changes the logits."""
+    import mlx.core as mx
+    from mlx_vlm.utils import load
+
+    from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_prework as q4
+
+    model, _ = load(ckpt)
+    lm = model.language_model
+    mx.random.seed(3)
+    prompt = mx.random.randint(0, 1000, (1, 24))
+    a = logits_run(lm, prompt, 8)
+    layer = next(m for m in lm.modules() if type(m).__name__ == "Qwen3_5GatedDeltaNet")
+    applied = bool(q4.apply_qwen35_gdn_prework_patch())
+    e = logits_run(lm, prompt, 8)
+    steps = [
+        max(abs(p - q) for p, q in zip(r, t, strict=True))
+        for r, t in zip(a, e, strict=True)
+    ]
+    print(
+        json.dumps(
+            {
+                "mode": "q4_only",
+                "applied_q4": applied,
+                "is_qwen4_gdn": q4._is_qwen4_gdn(layer),
+                "A_E_per_step": steps,
+            }
+        ),
+        flush=True,
+    )
+    return 0
+
+
 def main(ckpt: str) -> int:
     import mlx.core as mx
     from mlx_vlm.utils import load
@@ -80,4 +113,6 @@ def main(ckpt: str) -> int:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 2 and sys.argv[2] == "q4only":
+        sys.exit(q4_only(sys.argv[1]))
     sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else CKPT))
