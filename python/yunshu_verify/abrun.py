@@ -1507,7 +1507,8 @@ class Runner(ExtraStages):
         key = "speed.pairs"
         sizes = ps.ctx_sizes(self.a.ctx)  # token targets, fitted to the served tokenizer by the worker
         loads = 1 if self.resident() else 4
-        budget = float(self.a.budget_min) * 60 if self.a.budget_min else (ps.BUDGET_S if self.resident() else ps.BUDGET_ALTERNATING_S)
+        plan = ps.plan_long(sizes, self.resident())  # a 32K+ target: budget, chunk and timeout from the prefill cost, not the short-prompt constants
+        budget = float(self.a.budget_min) * 60 if self.a.budget_min else (plan.get("budget_s") or (ps.BUDGET_S if self.resident() else ps.BUDGET_ALTERNATING_S))
         spec = {
             "run_id": self.run_id,
             "model_dir": str(self.model_dir),
@@ -1519,6 +1520,8 @@ class Runner(ExtraStages):
             "resident": self.resident(),
             "log_dir": str(self.dir / "logs"),
         }
+        if plan:
+            spec["chunk"] = plan["chunk"]
         spec_file = self.dir / f"{key}.spec.json"
         spec_file.write_text(json.dumps(spec, indent=1))
         tree = self.queue_tree()
@@ -1526,13 +1529,17 @@ class Runner(ExtraStages):
         mem = self.speed_mem_gb() * (2 if self.resident() else 1)
         for attempt in range(1 + ab.TIMING_RETRIES):  # a contended or paused job is not a timing measurement: rerun it
             akey = key if attempt == 0 else f"{key}.r{attempt}"
-            rec = self.submit_raw(akey, argv, timeout_min=(budget + 300 * loads) / 60 + 10, mem_gb=mem, out_name=f"{akey}.events.jsonl", quiet=True)
+            rec = self.submit_raw(akey, argv, timeout_min=(budget + ps.LOAD_S * loads + 2 * plan.get("block_s", 0)) / 60 + 10, mem_gb=mem, out_name=f"{akey}.events.jsonl", quiet=True)
             self.gpu_s += float(rec.get("gpu_s") or 0)
             if not (rec.get("contended") or rec.get("paused")) or self.over_budget():
                 break
         rows = [e for e in queue.read_events_any(Path(rec["events"])) if e.get("t") == "result"]
         if not rec.get("complete") or not rows:
-            return self.stage_result("speed", [], [f"the paired speed job did not finish: {rec.get('tail') or rec.get('state')}"], {})
+            why = f"the paired speed job did not finish: {rec.get('tail') or rec.get('state')}"
+            part, lines = ps.rows_from_events(queue.read_events_any(Path(rec["events"])), [ps.Workload(**w) for w in spec["workloads"]], self.tol, spec.get("chunk", 1) if not self.resident() else 1)
+            if part:  # pairs were measured: report them (INCONCLUSIVE, never a verdict) instead of a bare INFRA
+                return self.stage_result("speed", [], [], {"pairs": part, "partial": True, "resident": self.resident(), "tol_pct": self.tol}, [why, *lines])
+            return self.stage_result("speed", [], [why], {})
         res = rows[-1]
         nums = {"pairs": res["rows"], "resident": res["resident"], "tol_pct": self.tol, "client_wall_is_secondary": True}
         if res["verdict"] == "FAIL":
@@ -1547,11 +1554,13 @@ class Runner(ExtraStages):
         return 2 * self.speed_mem_gb() <= RESIDENT_MAX_GB
 
     def speed_mem_gb(self) -> float:
+        from . import pairedspeed as ps
+
         """The paired speed job runs short requests: it reserves the plain measured peak, not the 128K peak a memory_long stage of the same suite needs."""
         return queue.mem_gb(
             self.entry,
             self.a.models_dir,
-            "speed_long" in self.stages or "speed_ttft_long" in self.stages,
+            "speed_long" in self.stages or "speed_ttft_long" in self.stages or any(ps.is_long(s) for s in ps.ctx_sizes(self.a.ctx)),
         )
 
     def stage_gspec_speed(self) -> dict:

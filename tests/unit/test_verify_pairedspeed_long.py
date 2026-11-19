@@ -1,0 +1,97 @@
+"""Long-context paired speed: heartbeats, token-sized timeouts, budget guard, partial rows (PM-SPEED-LONG-INFRA)."""
+
+import time
+
+from yunshu_verify import pairedspeed as ps
+
+
+def test_heartbeat_emits_while_a_request_is_in_flight():
+    got = []
+    ps.set_heartbeat(got.append)
+    try:
+        with ps.beating("req", every=0.02):
+            time.sleep(0.2)
+    finally:
+        ps.set_heartbeat(None)
+    assert len(got) >= 3 and all(e["t"] == "hb" and e["what"] == "req" for e in got)
+    n = len(got)
+    time.sleep(0.1)
+    assert len(got) == n, "no beat after the request ended"
+
+
+def test_no_heartbeat_without_an_emitter():
+    with ps.beating("x", every=0.01):
+        time.sleep(0.05)
+
+
+def test_timeout_scales_with_tokens():
+    assert ps.request_timeout_s(1024) < 330
+    assert (
+        ps.request_timeout_s(131072) > 1500
+    )  # a 189 s 128K prefill is far inside it, a hang is not
+
+
+def test_long_workloads_decide_early_and_cap_low():
+    ws = ps.default_workloads([131072])
+    cold = next(w for w in ws if w.kind == "ttft_cold")
+    assert cold.max_pairs == ps.LONG_MAX_PAIRS
+    assert ps.min_n(cold) == ps.LONG_MIN_PAIRS < ps.MIN_PAIRS
+    short = ps.Workload("ttft_cold", 1024, 12)
+    assert ps.min_n(short) == ps.MIN_PAIRS
+
+
+def test_plan_long_sizes_budget_from_prefill_and_is_empty_for_short():
+    assert ps.plan_long([1024, 8192], True) == {}
+    p = ps.plan_long([131072], False)
+    assert (
+        p["chunk"] == ps.LONG_CHUNK and p["budget_s"] > 3 * 4 * 189
+    )  # many 189 s prefills fit
+
+
+class _Arm:
+    def __init__(self, ms, clock, dt):
+        self.ms, self.clock, self.dt = ms, clock, dt
+
+    def sample(self, w, nonce):
+        self.clock[0] += self.dt
+        return {
+            "ttft_ms": self.ms,
+            "decode_tps": 1.0,
+            "cached": 0,
+            "wall_ms": self.ms,
+            "prompt_tokens": 10,
+        }
+
+
+def test_budget_guard_does_not_start_a_round_that_cannot_finish():
+    clock = [0.0]
+    arms = {
+        "base": _Arm(100.0, clock, 100.0),
+        "cand": _Arm(100.0, clock, 100.0),
+    }  # a round costs 200 s
+    w = ps.Workload("ttft_cold", 131072, 5)
+    run, rows = ps.run_pairs(arms, [w], budget_s=500.0, clock=lambda: clock[0])
+    assert clock[0] <= 500.0, "never runs past the budget"
+    assert rows[0]["n_pairs"] == 2 and rows[0]["verdict"] == "inconclusive"
+
+
+def test_rows_from_events_are_partial_and_inconclusive():
+    w = ps.Workload("ttft_cold", 131072, 5)
+    ev = [{"t": "hb"}] + [
+        {"t": "pair", "workload": w.name, "base": 100.0, "cand": 99.0} for _ in range(2)
+    ]
+    rows, lines = ps.rows_from_events(ev, [w])
+    assert (
+        rows[0]["partial"]
+        and rows[0]["verdict"] == "inconclusive"
+        and "partial, 2 pairs" in lines[0]
+    )
+    assert ps.rows_from_events([{"t": "hb"}], [w]) == ([], [])
+
+
+def test_decided_long_workload_stops_at_the_long_floor():
+    clock = [0.0]
+    arms = {"base": _Arm(100.0, clock, 1.0), "cand": _Arm(100.0, clock, 1.0)}
+    w = ps.Workload("ttft_cold", 131072, 5)
+    run, rows = ps.run_pairs(arms, [w], budget_s=1e9, clock=lambda: clock[0])
+    assert rows[0]["n_pairs"] <= 5 and rows[0]["verdict"] in ("ok", "inconclusive")
