@@ -13,10 +13,10 @@ MANIFEST: dict[F, Support] = {
     F.KV_INT8: no(
         "Flash-Next serves bf16 KV only (FlashNextBatch rejects other formats)"
     ),
-    F.SPLIT_INVARIANT_PREFILL: yes(
-        "split64-fn-v1 when the dense projections are lane (YUNSHU_QWEN4_LANE) and the device has NAX: NAX lane atoms "
-        "and chunked GDN under the prefill scopes; the fused MoE / hyper-connection / shared-expert readers are not "
-        "lane yet (K-4), so a cold run and a hit run still share the grid spans until they are"
+    F.SPLIT_INVARIANT_PREFILL: no(
+        "not yet: with the dense projections lane (YUNSHU_QWEN4_LANE) and NAX the engine engages a partial chain "
+        "(NAX lane atoms, chunked GDN, prefill scopes: split64-fn-v1-partial) but the MoE, hyper-connection and "
+        "shared-expert readers are not lane (K-4), so a cold run and a hit run still share the grid spans"
     ),
     F.REPLAY_SLOTS: yes("indexer-aware"),
     F.SLOT_DECODE: no("rows keep their own caches"),

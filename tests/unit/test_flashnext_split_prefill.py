@@ -35,9 +35,7 @@ def _wire(monkeypatch, *, lane: bool, nax: bool):
         gdn_prefill, "install", lambda: calls.append("gdn_install") or True
     )
     monkeypatch.setattr(
-        q4hooks.Qwen4Hooks,
-        "install_split_prefill",
-        lambda self, lm: calls.append("hooks") or "split64-fn-v1",
+        gdn_prefill, "install_split_hooks", lambda lm, cls: calls.append("hooks")
     )
     monkeypatch.setattr(
         gdn_prefill, "configure_split", lambda on: calls.append(("split", on))
@@ -49,7 +47,7 @@ def test_lane_projections_and_nax_engage_split_prefill(monkeypatch) -> None:
     calls = _wire(monkeypatch, lane=True, nax=True)
     kernels, block = q4hooks.Qwen4Hooks().configure_serving(object(), None, None)
     assert calls == ["nax", "gdn_install", "hooks", ("split", True)]
-    assert kernels["split_prefill"] == "split64-fn-v1" and block == 2
+    assert kernels["split_prefill"] == "split64-fn-v1-partial" and block == 2
 
 
 def test_without_lane_projections_prefill_stays_stock(monkeypatch) -> None:
@@ -153,3 +151,14 @@ def test_without_split_a_one_token_media_span_keeps_the_decode_forward() -> None
     lm = _LM()
     flashnext.prefill(lm, _seg(1, embeds=True))
     assert lm.calls == ["decode_forward"]
+
+
+def test_the_partial_chain_is_not_the_manifest_split_install() -> None:
+    """Declared off until hit == cold: the hooks do not override install_split_prefill and the manifest says no."""
+    from yunshu_engine.arch import registry
+    from yunshu_engine.arch.manifest import Feature, LoadHooks
+
+    arch = registry.load("qwen4")
+    assert arch.LOAD_HOOKS.install_split_prefill is LoadHooks.install_split_prefill
+    support = arch.MANIFEST[Feature.SPLIT_INVARIANT_PREFILL]
+    assert not support.supported and "not yet" in support.reason
