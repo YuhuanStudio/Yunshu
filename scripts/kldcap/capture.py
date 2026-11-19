@@ -165,6 +165,30 @@ def upcast_attention(ref_calls: list[int]) -> None:
     mx.fast.scaled_dot_product_attention = sdpa
 
 
+GDN_CALLS = [0]
+HYBRID_ARCHS = ("qwen3_5", "qwen4")
+
+
+def exact_gdn(arch: str) -> None:
+    """Reference arm: the GatedDeltaNet recurrence is the independent fp32 per-token one (exactgdn), not the served tree's kernel.
+    Fails closed when the family has GDN layers and no module could be patched."""
+    import importlib
+
+    import mlx.core as mx
+
+    from . import exactgdn
+
+    if arch not in HYBRID_ARCHS:
+        return
+    try:
+        importlib.import_module("mlx_vlm.models.qwen3_5.gated_delta")
+    except ImportError:
+        pass
+    n = exactgdn.install(mx, exactgdn.find_modules(), mx.fast, lambda s: mx.eval(s), GDN_CALLS)
+    if not n:
+        raise RuntimeError(f"kld reference: no gated_delta module to patch for {arch}")
+
+
 def install(arm: str, arch: str = "qwen4") -> None:
     import mlx.core as mx
     from mlx_vlm.generate.ar import PromptProcessingBatch
@@ -211,6 +235,7 @@ def install(arm: str, arch: str = "qwen4") -> None:
 
     if arm == "ref":
         upcast_attention(ref_calls)
+        exact_gdn(arch)
     if arm == "ref" and arch == "qwen4":
         original = l4.dispatch_qsa_attention
 
@@ -303,8 +328,10 @@ def install(arm: str, arch: str = "qwen4") -> None:
             next_lp=np.array(state["next"], dtype=np.float32),
             tokens=np.array(state["tokens"], dtype=np.int32),
             ref_calls=np.int64(ref_calls[0]),
+            **({"gdn_exact_calls": np.int64(GDN_CALLS[0])} if arm == "ref" and arch in HYBRID_ARCHS else {}),
         )
         ref_calls[0] = 0
+        GDN_CALLS[0] = 0
         tmp.rename(outdir / f"{wid}.npz")
         expect_file.unlink()
 
