@@ -1329,19 +1329,15 @@
     },
     "nax_linear": {
       "module": "python/yunshu_engine/blocks/linear.py",
-      "what": "Large matmuls on the M5's per-core matrix units (NAX): dense projections through LaneLinear / nax_prefill atoms, MLX's own NAX kernels where Yunshu leaves the op stock (docs/research/modv2/NAX_COVERAGE.md has the per-projection table)",
+      "what": "Large matmuls on the M5's per-core matrix units (NAX): measured by kernel-name trace (scripts/research/nax_trace.py, docs/research/modv2/NAX_COVERAGE.md): stock MLX 0.32.4 dispatches NAX kernels for every prefill-size projection, GEMM, gather_qmm, attention and GDN op of the served models except narrow-N quantized matmuls at small row counts",
       "cells": {
         "batch": {
-          "s": "missing",
-          "owner": "modv2",
-          "impact": "high",
-          "why": "Qwen3.5-family target (27B oQ4e): every decoder projection (q/k/v/o, GDN in_proj_qkv/z/a/b, out_proj, gate/up/down) is eligible and converted by blocks.linear.convert; prefill takes full NAX atoms (atom_run) for N >= 256 and the lane kernel for the narrow GDN gates. Gaps, listed in NAX_COVERAGE.md: Flash-Next dense projections stay stock by default (lane conversion measured slower for one-row MTP decode, 2026-10-26; prefill / verify widths unmeasured) and its 3-D experts, hyper-connection, PLE and shared-expert gate run upstream kernels; the MTP head and DFlash2 drafters run stock projections (prompt absorb is >= 64 rows); the vision tower is float bf16 on stock GEMM"
+          "s": "na",
+          "why": "Measured 2026-11-19 on the M5 (kernel-name trace, 27B / FN / gemma-4 / dense 4-bit / vision / DFlash2 shapes): quantized matmul at M >= 64 takes affine_qmm_t_nax (30 TFLOP/s at 64 rows, 58 at 2048), gather_qmm affine_gather_qmm_rhs_nax (26-29 TFLOP/s), D=256/512 attention the NAX dsplit body (33-43 TFLOP/s), GDN gated_delta_fused_nax; decode rows (< 64) use qmv by design. The 27B's own projections go through LaneLinear / nax_prefill atoms (all eligible, converted); the narrow GDN gates (N=48) use the lane kernel because stock QMM runs them split-K at 9 TFLOP/s. The MTP head and the 8-bit DFlash2 drafter (YUNSHU_DRAFT_BITS default) read stock NAX qmm or lane at their prompt rows"
         },
         "generic": {
-          "s": "missing",
-          "owner": "modv2",
-          "impact": "medium",
-          "why": "the generic layer runs the model's own stock forward by contract (no lane conversion; see prefill_kernels@generic), so every projection is MLX's own matmul. MLX 0.32.4 ships NAX variants for quantized matmul, gather_qmm, GEMM and attention, and Yunshu's own nax_prefill documents MLX's stock QMM as the NAX arithmetic on an M5; whether MLX selects them for each generic shape (gemma-4 bf16 GEMMs, dense mlx-lm 4-bit with f16 scales) is not traced: a kernel-name trace of a prefill on one generic model is the missing evidence"
+          "s": "na",
+          "why": "Measured 2026-11-19 on the M5 (kernel-name trace, 27B / FN / gemma-4 / dense 4-bit / vision / DFlash2 shapes): the generic layer's stock matmuls are MLX's NAX kernels at prefill rows: bf16 GEMM steel_gemm_fused_nax (62-64 TFLOP/s, gemma-4 shapes), 4-bit dense qmm_nax with float16 or bfloat16 scales (57-59 TFLOP/s), D=256 sliding attention the NAX dsplit body, D=512 global attention NAX GEMMs; stock arithmetic is the generic contract, so there is nothing to convert"
         }
       }
     }
@@ -1691,9 +1687,9 @@
     "YUNSHU_ESTREAM_CONTEXT_TOKENS": "expert_stream",
     "YUNSHU_ESTREAM_LAYER_MAJOR": "expert_stream"
   },
-  "gap_budget": 4,
-  "gap_budget_reason": " 3 -> 2 (O23-6): draft_vocab@batch engaged with the measured exclusion draft-vocab-multi-row-mtp (multi-row use is neutral). Left: draft_family_coverage@generic (blocked on memory), split_invariant_prefill@generic (blocked on SPLIT). 2 -> 4 (NAX census 2026-11-19, lead request): nax_linear@batch and @generic are recorded gaps (Flash-Next dense conversion belongs to slice K; drafters, MTP head, vision tower and generic stock paths need a kernel trace or a conversion).",
-  "gap_budget_all": 136,
+  "gap_budget": 2,
+  "gap_budget_reason": " 3 -> 2 (O23-6): draft_vocab@batch engaged with the measured exclusion draft-vocab-multi-row-mtp (multi-row use is neutral). Left: draft_family_coverage@generic (blocked on memory), split_invariant_prefill@generic (blocked on SPLIT). 2 -> 4 (NAX census 2026-11-19, lead request): nax_linear@batch and @generic are recorded gaps (Flash-Next dense conversion belongs to slice K; drafters, MTP head, vision tower and generic stock paths need a kernel trace or a conversion). 4 -> 2 (NAX trace 2026-11-19): nax_linear@batch and @generic are measured exclusions (stock MLX dispatches NAX at every prefill-size op); the Flash-Next column keeps one gap (narrow-N tails, slice K).",
+  "gap_budget_all": 130,
   "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR)",
   "settings_categories": [
     "speculative",
@@ -2192,8 +2188,8 @@
       "nax_linear": {
         "s": "missing",
         "owner": "modv2",
-        "impact": "high",
-        "why": "Flash-Next serves its dense projections through upstream's one-row kernels (YUNSHU_QWEN4_LANE off); all 290 hyper-connection, attention, GDN, shared-expert and PLE projections of the oQ2.5e pack pass blocks.linear.eligible, so conversion is possible; MODV2 slice K owns it. Experts (3-bit / 2-bit 3-D tensors) stay on gather_qmm / the TF fused kernels"
+        "impact": "low",
+        "why": "Flash-Next dense projections are stock and NAX at prefill rows by trace (attention 8-bit qmm_nax 36 TFLOP/s at 64 rows, 54 at 2048; routed experts gather_qmm_rhs_nax 26-29 TFLOP/s for 2 and 3-bit). The one measured non-NAX case at >= 64 rows: narrow-N quantized matmuls at small row counts (hyper-connection N=320, shared expert N=640 at 64 rows run split-K at about 10 TFLOP/s; both are NAX at 2048 rows), i.e. prompt tails; MODV2 slice K owns it with the rest of the Flash-Next conversion"
       }
     }
   },
@@ -2815,10 +2811,8 @@
         "why": "media prompts prefill through the same layer; the split-prefill declaration is per family, not per modality (media-span hit equality is tracked in prefill_stride_rule)"
       },
       "nax_linear": {
-        "s": "missing",
-        "owner": "modv2",
-        "impact": "medium",
-        "why": "the vision tower is float bf16 (27 blocks of qkv 3456x1152, proj, fc1/fc2) on MLX's stock GEMM; no Yunshu matmul kernel and no trace that MLX picks its NAX GEMM for these shapes"
+        "s": "na",
+        "why": "Measured 2026-11-19 on the M5 (kernel-name trace, 27B / FN / gemma-4 / dense 4-bit / vision / DFlash2 shapes): the vision tower's bf16 GEMMs run steel_gemm_fused_nax (60 TFLOP/s, qkv 3456x1152 and fc1 4304x1152 at 4096 patches) and its D=72 attention the steel attention kernel at 39 TFLOP/s (matrix-unit rate)"
       }
     },
     "video": {
@@ -3421,10 +3415,8 @@
         "why": "media prompts prefill through the same layer; the split-prefill declaration is per family, not per modality (media-span hit equality is tracked in prefill_stride_rule)"
       },
       "nax_linear": {
-        "s": "missing",
-        "owner": "modv2",
-        "impact": "medium",
-        "why": "the vision tower is float bf16 (27 blocks of qkv 3456x1152, proj, fc1/fc2) on MLX's stock GEMM; no Yunshu matmul kernel and no trace that MLX picks its NAX GEMM for these shapes (video frames take the same tower)"
+        "s": "na",
+        "why": "Measured 2026-11-19 on the M5 (kernel-name trace, 27B / FN / gemma-4 / dense 4-bit / vision / DFlash2 shapes): the vision tower's bf16 GEMMs run steel_gemm_fused_nax (60 TFLOP/s, qkv 3456x1152 and fc1 4304x1152 at 4096 patches) and its D=72 attention the steel attention kernel at 39 TFLOP/s (matrix-unit rate)"
       }
     },
     "audio_in": {
@@ -3973,10 +3965,8 @@
         "why": "media prompts prefill through the same layer; the split-prefill declaration is per family, not per modality (media-span hit equality is tracked in prefill_stride_rule)"
       },
       "nax_linear": {
-        "s": "missing",
-        "owner": "modal",
-        "impact": "low",
-        "why": "the Omni Thinker runs mlx-vlm's own stock forward outside the round driver (bypass census A8); its quantized MoE and attention matmuls are MLX's kernels, untraced"
+        "s": "na",
+        "why": "Measured 2026-11-19 on the M5 (kernel-name trace, 27B / FN / gemma-4 / dense 4-bit / vision / DFlash2 shapes): the Omni Thinker's quantized MoE and attention matmuls are the same op classes the trace measured NAX (qmm_nax, gather_qmm_nax, NAX attention); not traced on the Thinker checkpoint itself"
       }
     },
     "ocr": {
@@ -4287,10 +4277,8 @@
         "why": "media prompts prefill through the same layer; the split-prefill declaration is per family, not per modality (media-span hit equality is tracked in prefill_stride_rule)"
       },
       "nax_linear": {
-        "s": "missing",
-        "owner": "modal",
-        "impact": "low",
-        "why": "GLM-OCR runs mlx-vlm generate directly (bypass census B1): stock MLX matmuls, untraced"
+        "s": "na",
+        "why": "Measured 2026-11-19 on the M5 (kernel-name trace, 27B / FN / gemma-4 / dense 4-bit / vision / DFlash2 shapes): GLM-OCR's matmuls are the same stock op classes (bf16 GEMM steel_gemm_fused_nax); not traced on the OCR checkpoint itself"
       }
     }
   }
