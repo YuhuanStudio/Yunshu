@@ -215,3 +215,15 @@ def test_every_profile_builder_kind_exists():
 def test_vision_blocks_of_a_vision_model_prefix_fold_with_the_depth():
     assert t.normalize_key("vision_model.blocks.5.attn.proj.weight", 8, blocks=2) is None
     assert t.normalize_key("vision_model.blocks.1.attn.proj.weight", 8, blocks=2) == "vision_model.blocks.1.attn.proj.weight"
+
+
+def test_adapter_tensor_shapes_follow_mlx_lm_orientation():
+    assert t.adapter_keys("model.layers.0.self_attn.q_proj", 4, (2048, 1024)) == {
+        "model.layers.0.self_attn.q_proj.lora_a": (1024, 4),
+        "model.layers.0.self_attn.q_proj.lora_b": (4, 2048),
+    }
+
+
+def test_the_generic_profile_ships_an_adapter_the_engine_can_discover():
+    a = t.PROFILES["generic"]["adapter"]
+    assert a["name"] and a["rank"] > 0 and all(x.startswith("self_attn.") for x in a["targets"])

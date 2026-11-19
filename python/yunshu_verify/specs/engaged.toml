@@ -225,3 +225,16 @@ chips = ["M1", "M2", "M3", "M4"]
 prompt_words = 14000
 # M1-M4 only (N/A on an M5): a cold prefill whose attention score tensor passes 1 GiB runs on query-row chunks
 request = [{method = "POST", path = "/v1/chat/completions", timeout = 1500, json = {model = "${model}", messages = [{role = "user", content = "${long_prompt} Reply with one word: ok."}], max_tokens = 4, temperature = 0, enable_thinking = false}}]
+
+[cell.engaged_lora_adapters]
+covers = ["feature:lora_adapters@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["lora_adapter"]
+tiers = ["merge", "release", "bringup"]
+cost = 1
+est_s = 30
+counters = ["lora_adapters"]
+# a request that names a registered adapter (the tiny generic checkpoint ships adapters/tiny-lora) runs a row with the per-row LoRA bank
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Name one colour."}], max_tokens = 8, temperature = 0, lora_adapter = "tiny-lora"}}]

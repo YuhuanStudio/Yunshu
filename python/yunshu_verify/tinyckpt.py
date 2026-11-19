@@ -45,6 +45,8 @@ PROFILES: dict[str, dict] = {
         "gain_via": "final_norm",
         "final_norm_key": "model.norm.weight",
         "text": {"num_hidden_layers": 4},
+        # a LoRA adapter beside the weights (adapters/tiny-lora): the served per-request adapter path (engagement counter lora_adapters)
+        "adapter": {"name": "tiny-lora", "rank": 4, "scale": 20.0, "targets": ["self_attn.q_proj", "self_attn.v_proj"], "init": 0.05},
     },
     "gemma4": {  # Gemma-4 E4B bf16: per-layer-input embeddings, sliding/full layers, shared-KV tail, vision and audio towers shrunk
         "source": "/Volumes/P5Plus/models/gemma-4-e4b-it-bf16",
@@ -280,6 +282,40 @@ def _valid_hash_routes(weights: dict, tc: dict, seed: int) -> None:
         weights[k] = mx.random.randint(0, n, weights[k].shape, key=mx.random.key(seed)).astype(weights[k].dtype)
 
 
+def adapter_keys(path: str, rank: int, shape: tuple[int, int]) -> dict[str, tuple[int, int]]:
+    """mlx-lm adapter tensor shapes of one projection of weight shape ``[out, in]``: ``lora_a`` [in, r], ``lora_b`` [r, out]."""
+    out_dim, in_dim = shape
+    return {f"{path}.lora_a": (in_dim, rank), f"{path}.lora_b": (rank, out_dim)}
+
+
+def _adapter_shapes(model, profile: dict) -> dict[str, tuple[int, int]]:
+    """``{module path: weight shape}`` of the projections the profile's adapter targets, read before quantization."""
+    spec = profile.get("adapter")
+    if not spec:
+        return {}
+    return {
+        path: tuple(m.weight.shape)
+        for path, m in model.named_modules()
+        if hasattr(m, "weight") and path.endswith(tuple(spec["targets"])) and ".layers." in path
+    }
+
+
+def _write_adapter(spec: dict, shapes: dict, out: Path, seed: int) -> None:
+    """``adapters/<name>/`` next to the weights: an mlx-lm LoRA adapter the engine discovers and serves per request (``lora_adapter``)."""
+    import mlx.core as mx
+
+    d = out / "adapters" / spec["name"]
+    d.mkdir(parents=True, exist_ok=True)
+    rank = int(spec["rank"])
+    (d / "adapter_config.json").write_text(json.dumps({"fine_tune_type": "lora", "lora_parameters": {"rank": rank, "scale": float(spec["scale"]), "dropout": 0.0}}))
+    mx.random.seed(seed + 1)
+    tensors = {}
+    for path, shape in sorted(shapes.items()):
+        for key, shp in adapter_keys(path, rank, shape).items():
+            tensors[key] = (mx.random.normal(shp) * float(spec.get("init", 0.05))).astype(mx.bfloat16)
+    mx.save_safetensors(str(d / "adapters.safetensors"), tensors)
+
+
 def _write(profile: dict, cfg: dict, weights: dict, out: Path) -> dict:
     import mlx.core as mx
 
@@ -350,10 +386,14 @@ def build_text_lm(profile: dict, out: Path, *, seed: int = SEED) -> dict:
     model_class, args_class = _get_classes(config=copy.deepcopy(cfg))
     model = model_class(args_class.from_dict(copy.deepcopy(cfg)))
     model.set_dtype(mx.bfloat16)
+    shapes = _adapter_shapes(model, profile)
     _quantize(model, "", realq, cfg.get("quantization") or {})
     weights = dict(tree_flatten(model.parameters()))
     _sharpen(weights, profile)
-    return _write(profile, cfg, weights, out)
+    report = _write(profile, cfg, weights, out)
+    if shapes:
+        _write_adapter(profile["adapter"], shapes, out, seed)
+    return report
 
 
 def build(arch: str, out: Path | None = None) -> dict:
