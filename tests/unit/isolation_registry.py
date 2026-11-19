@@ -11,7 +11,6 @@ OPEN: dict[str, str] = {
     "arch/qwen35/kernels/omlx/qwen35_verify_sdpa_split.py::apply_qwen35_verify_sdpa_split_patch": "A11",
     "kernels/attn_prefill.py::_install": "A12",
     "kernels/gdn_prefill.py::install": "A4",
-    "kernels/sdpa_chunk.py::install": "A15",
     "arch/qwen35/dflash_context.py::_install_context_window": "A14",
     "arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": "A18",
     "arch/qwen35/kernels/omlx/qwen35_verify_qmm.py::_patch_verify_grouped_linears": "A8",
@@ -25,6 +24,8 @@ OPEN: dict[str, str] = {
 }
 
 GATED: dict[str, str] = {
+    "kernels/sdpa_chunk.py::install": "output-preserving by construction: row chunks of the stock fallback, bitwise equal to stock for every family "
+    "(test_sdpa_chunk: causal / array masks / sinks); default off (YUNSHU_SDPA_CHUNK), pre-NAX GPUs only, so no family sees different arithmetic",
     "kernels/gdn_qk_eps.py::install_lossless_default": "one call, at round-driver start; replaces mlx_vlm Qwen3_5GatedDeltaNet._normalize_qk "
     "(shared by Qwen3.5 / 27B and Flash-Next) with the pre-upgrade eps form = Yunshu's pinned arithmetic for every family on that class; "
     "render / qk_norm_kind never install (test_gdn_qk_eps_no_side_effect); isolation matrix qwen35 / flashnext pairwise bit-identical",
@@ -82,4 +83,4 @@ GATED: dict[str, str] = {
     "vlm_engine.py::_quantize_shape_safety_patch": "scoped context manager",
 }
 
-OPEN_BUDGET = 16
+OPEN_BUDGET = 15
