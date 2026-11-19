@@ -41,6 +41,12 @@ def serving_plan(
     return ServingPlan.NONE
 
 
+def gdn_prefill_chunked(mode: str) -> bool | None:
+    """The ``YUNSHU_PREFILL_GDN`` mode as ``gdn_prefill.install``'s ``chunked`` argument: False for the per-token step
+    recurrence (default), True for MLX's chunked one, None when GDN prefill is off (no install, no split mode)."""
+    return {"step": False, "chunked": True}.get(mode)
+
+
 def split_prefill_ready(
     nax_prefill_id: Any,
     attn_prefill_id: Any,
@@ -52,12 +58,12 @@ def split_prefill_ready(
     split_eligible: Callable[[int, int, int, int, int, bool], bool],
 ) -> bool:
     """Whether the jointly qualified split-invariant prefill kernels can all run: NAX and tile attention engaged,
-    chunked GDN, and every lane projection ``(output_dims, input_dims, bits, group_size, tiled)`` either narrow, wide
+    the GDN prefill recurrence (the per-token step kernel or the chunked one; ``off`` disables split mode), and every lane projection ``(output_dims, input_dims, bits, group_size, tiled)`` either narrow, wide
     (fixed per-row reductions) or accepted by ``split_eligible`` at 64 rows."""
     return bool(
         nax_prefill_id
         and attn_prefill_id
-        and prefill_gdn == "chunked"
+        and prefill_gdn in ("step", "chunked")
         and all(
             out < narrow
             or out >= wide
@@ -169,10 +175,13 @@ def install(
                 "linear_rows_sg8",
                 "lane_qmm not ready: row-invariant projections run the sg8 kernel (own bits, slower than lane)",
             )
-        if settings.get("YUNSHU_PREFILL_GDN") == "chunked":
+        gdn_chunked = gdn_prefill_chunked(settings.get("YUNSHU_PREFILL_GDN"))
+        if gdn_chunked is not None:
             from .kernels import gdn_prefill
 
-            gdn_prefill.install(family=getattr(hooks, "family", None))
+            gdn_prefill.install(
+                chunked=gdn_chunked, family=getattr(hooks, "family", None)
+            )
         if settings.get("YUNSHU_PREFILL_ATTENTION") == "tile":
             # Bit-identical to stock MLX attention, so no APC key change.
             kernels["attn_prefill"] = (
@@ -262,9 +271,7 @@ def install(
                 settings.get("YUNSHU_SPEC_COPY_ROWS"),
                 mtp_lane.verify_max_rows(bool(kernels.get("lane_linear")), lm),
             )
-            kernels["lane_layers"] = lane_layers.install(
-                omlx.invariant_providers().qmm
-            )
+            kernels["lane_layers"] = lane_layers.install(omlx.invariant_providers().qmm)
             found = install_draft_vocab(drafter, lm, DRAFT_VOCAB, tokenizer)
             kernels["draft_vocab"] = DRAFT_VOCAB if found else None
         # Invariant kernels cost little per extra verify row and peak at 6
@@ -293,5 +300,10 @@ def install(
         kernels["device"] = caps.fingerprint()
         kernels["variants"] = plan.describe()
         variants.count(plan)
-        logger.info("Variants (%s) [plan %s]: %s", caps.fingerprint(), plan.id(), plan.describe())
+        logger.info(
+            "Variants (%s) [plan %s]: %s",
+            caps.fingerprint(),
+            plan.id(),
+            plan.describe(),
+        )
     return kernels, block
