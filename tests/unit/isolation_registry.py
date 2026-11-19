@@ -9,7 +9,6 @@ OPEN: dict[str, str] = {
     "arch/qwen35/kernels/omlx/__init__.py::apply": "A9",
     "arch/qwen35/kernels/omlx/qwen35_verify_linear.py::apply": "A10",
     "arch/qwen35/kernels/omlx/qwen35_verify_sdpa_split.py::apply_qwen35_verify_sdpa_split_patch": "A11",
-    "kernels/attn_prefill.py::_install": "A12",
     "kernels/gdn_prefill.py::install": "A4",
     "arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": "A18",
     "arch/qwen35/kernels/omlx/qwen35_verify_qmm.py::_patch_verify_grouped_linears": "A8",
@@ -23,6 +22,8 @@ OPEN: dict[str, str] = {
 }
 
 GATED: dict[str, str] = {
+    "kernels/attn_prefill.py::_install": "shape-gated (bf16, batch 1, causal, plain KV, D=256, no sinks) and bit-identical to stock outside split mode "
+    "(tests/unit + scripts/research/prefillspeed_attn_identity.py), the same geometry for Qwen3.5 and Flash-Next by design; the split-mode switch it reads is gdn_prefill state (row A4)",
     "arch/qwen35/dflash_context.py::_install_context_window": "drafter-only classes (mlx_vlm DFlashDraftModel / SpeculativePrefill): drafts may differ by rounding, "
     "the target verifies every draft so no family's output depends on them (spec on == spec off, identity gates)",
     "kernels/sdpa_chunk.py::install": "output-preserving by construction: row chunks of the stock fallback, bitwise equal to stock for every family "
@@ -84,4 +85,4 @@ GATED: dict[str, str] = {
     "vlm_engine.py::_quantize_shape_safety_patch": "scoped context manager",
 }
 
-OPEN_BUDGET = 14
+OPEN_BUDGET = 13
