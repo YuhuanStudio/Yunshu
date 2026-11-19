@@ -490,7 +490,6 @@ BUDGET_BY_MECHANISM: dict[str, int] = {
     "2 gdn": 11,
     "3 moe": 4,
     "4 linear": 8,
-    "5 kv": 0,
     "6 prefill": 7,
     "7 speculative": 11,
     "9 hooks": 2,
