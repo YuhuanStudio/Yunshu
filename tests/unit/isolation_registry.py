@@ -1,0 +1,60 @@
+"""Isolation registry: every class-level patch of a shared object (``isolation_scan``) with its dispatch rule.
+
+"open" sites can change another family's arithmetic in the same process (docs/research/modv2/ISOLATION.md rows A*); the number only
+goes down (a fix per-instance or with an explicit family dispatch moves the site to GATED with the rule and a test).
+A new patch must be added here with a rule, or test_isolation_registry fails.
+"""
+
+OPEN: dict[str, str] = {
+    "arch/qwen35/dflash_context.py::_install_context_window": "A14",
+    "arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": "A18",
+    "arch/qwen35/kernels/omlx/qwen35_verify_qmm.py::_patch_verify_grouped_linears": "A8",
+    "arch/qwen35/kernels/omlx/qwen35_verify_qmm.py::_patch_verify_swiglu": "A8",
+    "arch/qwen35/kernels/omlx/qwen35_verify_qmm.py::apply_verify_qmm_patch": "A7",
+    "arch/qwen35/kernels/omlx_q4/qwen35_gdn_prework.py::apply_qwen35_vlm_qk_norm_patch": "A17",
+    "blocks/kv.py::install": "A13",
+    "kernels/batch_invariant.py::install": "A5/A6",
+    "kernels/gdn_prefill.py::install_fused_conv": "A2",
+    "kernels/gdn_prefill.py::install_norm_scale": "A1",
+    "kernels/gdn_prefill.py::install_split_hooks": "A3",
+    "kernels/tensorfold/lane_qmm.py::install": "A16",
+}
+
+GATED: dict[str, str] = {
+    "ane_ffn_runtime.py::_patch_mlp_class": "per-instance _ane_index mark; unmarked MLPs fall through",
+    "arch/qwen35/dflash_context.py::install": "adds a missing method only when the class lacks it",
+    "arch/qwen35/kernels/omlx/qwen35_gdn_verify_fused.py::apply_arrays_cache_replay_patch": "cache bookkeeping, harmless stacking",
+    "arch/qwen35/kernels/omlx/qwen35_packed_linear.py::apply": "acts only on PackedLinear tuples",
+    "arch/qwen35/kernels/omlx/qwen35_verify_qmm.py::_patch_verify_layer_flush": "Qwen4 overrides both; thread-local armed flag, dormant",
+    "arch/qwen35/kernels/omlx_q4/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": "first line: non-Qwen4 module/layer -> previously installed implementation (test_q4_gdn_patch_leaves_qwen35_alone)",
+    "arch/qwen4/dflash.py::install": "Qwen4-only classes",
+    "arch/qwen4/kernels/qsa_fused_select.py::install": "Qwen4-only class",
+    "arch/qwen4/kernels/qwen4_attn_epilogue.py::install": "Qwen4-only class",
+    "arch/qwen4/kernels/qwen4_attn_prologue.py::install": "Qwen4-only class",
+    "arch/qwen4/kernels/tf_hc_forward.py::install": "Qwen4-only class",
+    "arch/qwen4/kernels/tf_hc_forward.py::install_qwen4_gdn": "Qwen4-only class, falls through via super()",
+    "arch/qwen4/kernels/tf_hc_forward.py::uninstall": "restores the Qwen4-only class",
+    "arch/qwen4/ple_parallel.py::install": "Qwen4 storage class only",
+    "audio_patches.py::patch_kokoro_local_voices": "audio only",
+    "audio_patches.py::patch_qwen3_asr_chunk_language": "audio only",
+    "audio_patches.py::patch_whisper_no_speech": "audio only",
+    "checkpoint_keys.py::lenient_extras_load": "scoped context manager, load time",
+    "deltanet_inversion.py::register_hooks": "research observer, per-instance",
+    "deltanet_inversion.py::unregister_hooks": "restores the observer",
+    "kernels/batch_invariant.py::_install_packed": "PackedLinear instances only, latent",
+    "kernels/gdn_qk_eps.py::install_lossless_default": "Qwen3.5-family version-allowlisted lossless default",
+    "kernels/hc_rows.py::install": "DeepSeek-V4/GLM hyper-connection class only",
+    "kernels/lane_virtual.py::install_qwen4": "Qwen4 subclass-owned attribute",
+    "kernels/preempt.py::install": "scheduling wrapper, arithmetic untouched",
+    "kernels/tensorfold/lane_qmm.py::uninstall": "restores lane_qmm",
+    "kernels/window_rows.py::install": "generic layer: per-instance mark plus window depth",
+    "kernels/window_rows.py::uninstall": "restores window_rows",
+    "kernels/window_ssm.py::_patch": "per-instance mark plus window depth",
+    "kernels/window_ssm.py::uninstall": "restores window_ssm",
+    "model_registry.py::__new__": "singleton, not an upstream patch",
+    "penalty_context.py::install": "sampler input only, family-neutral",
+    "request.py::<module>": "yunshu's own enum",
+    "vlm_engine.py::_quantize_shape_safety_patch": "scoped context manager",
+}
+
+OPEN_BUDGET = 12
