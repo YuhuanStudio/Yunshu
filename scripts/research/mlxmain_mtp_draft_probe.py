@@ -93,7 +93,14 @@ def main(argv: list[str] | None = None) -> int:
                     return 1
                 time.sleep(3)
         model = call(base + "/v1/models")["data"][0]["id"]
-        for prompt in PROMPTS:
+        cells = [(p_, False) for p_ in PROMPTS] + [(PROMPTS[0], True)]
+        cells += [
+            (
+                "Write a Python function that returns the n-th Fibonacci number, with a docstring.",
+                "digest",
+            )
+        ]
+        for prompt, lp in cells:
             r = call(
                 base + "/v1/chat/completions",
                 {
@@ -101,6 +108,12 @@ def main(argv: list[str] | None = None) -> int:
                     "messages": [{"role": "user", "content": prompt}],
                     "max_tokens": 96,
                     "temperature": 0,
+                    **({"logprobs": True, "top_logprobs": 5} if lp is True else {}),
+                    **(
+                        {"logprobs": True, "top_logprobs": 0, "enable_thinking": False}
+                        if lp == "digest"
+                        else {}
+                    ),
                 },
             )
             spec = (
@@ -113,8 +126,17 @@ def main(argv: list[str] | None = None) -> int:
                 flush=True,
             )
         recent = call(base + "/v1/yunshu/requests/recent?limit=8")
+        for row in recent["data"]:
+            print(
+                json.dumps(
+                    {
+                        "id": row["request_id"],
+                        "drafted": (row.get("speculative") or {}).get("drafted"),
+                    }
+                ),
+                flush=True,
+            )
         text = json.dumps(recent)
-        print(text[:1500], flush=True)
         status = call(base + "/v1/yunshu/status")
         print(
             json.dumps(
