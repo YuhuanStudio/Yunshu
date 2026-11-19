@@ -81,6 +81,7 @@ def _engage(family: str):
 
 def _digest(model) -> str:
     import mlx.core as mx
+    import numpy as np
 
     lm = model.language_model
     mx.random.seed(3)
@@ -89,12 +90,12 @@ def _digest(model) -> str:
     h = hashlib.sha256()
     out = lm(prompt, cache=cache).logits
     mx.eval(out)
-    h.update(out[0, -1].astype(mx.float32).tobytes())
+    h.update(np.array(out[0, -1].astype(mx.float32)).tobytes())
     tok = mx.argmax(out[:, -1], axis=-1, keepdims=True)
     for _ in range(6):
         out = lm(tok, cache=cache).logits
         mx.eval(out)
-        h.update(out[0, -1].astype(mx.float32).tobytes())
+        h.update(np.array(out[0, -1].astype(mx.float32)).tobytes())
         tok = mx.argmax(out[:, -1], axis=-1, keepdims=True)
     return h.hexdigest()[:16]
 

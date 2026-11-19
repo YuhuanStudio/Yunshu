@@ -46,11 +46,22 @@ def main(ckpt: str) -> int:
     mx.random.seed(3)
     prompt = mx.random.randint(0, 1000, (1, 24))
     a = logits_run(lm, prompt, 8)
+    a2 = logits_run(lm, prompt, 8)
     applied_q8 = bool(q8.apply_qwen35_gdn_prework_patch())
     b = logits_run(lm, prompt, 8)
     applied_q4 = bool(q4.apply_qwen35_gdn_prework_patch())
     c = logits_run(lm, prompt, 8)
-    result = {"applied_q8": applied_q8, "applied_q4": applied_q4, **verdict(a, b, c)}
+    result = {
+        "A_repeat_equal": a == a2,
+        "max_abs_B_C": max(
+            abs(x - y)
+            for r, t in zip(b, c, strict=True)
+            for x, y in zip(r, t, strict=True)
+        ),
+        "applied_q8": applied_q8,
+        "applied_q4": applied_q4,
+        **verdict(a, b, c),
+    }
     print(json.dumps(result), flush=True)
     return 0 if applied_q8 and applied_q4 and result["B_equals_C"] else 1
 
