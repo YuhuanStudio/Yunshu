@@ -144,4 +144,93 @@ def test_architecture_builders_are_discovered_from_the_tinyarch_package():
     names = t.arch_names()
     assert "flashnext" in names
     for arch, mod in t.discovered().items():
-        assert mod.ARCH == arch and "source" in mod.PROFILE and callable(mod.build)
+        assert arch == mod.ARCH and "source" in mod.PROFILE and callable(mod.build)
+
+
+def test_every_profile_names_its_drafter_and_mtp_prefix():
+    for arch, prof in t.PROFILES.items():
+        if prof.get("drafter"):
+            assert prof["drafter"] in ("qwen4", "qwen3_5"), arch
+            assert prof["mtp_prefix"].endswith("mtp."), arch
+        assert prof["text"]["num_hidden_layers"] >= 4, arch
+        if prof.get("builder", "vlm") == "vlm":
+            assert prof["text"]["num_hidden_layers"] >= 8, arch  # the Qwen4 norm detector and two full-attention layers need depth
+        assert Path(prof["source"]).is_absolute(), arch
+
+
+def test_qwen35_tiny_config_keeps_two_full_attention_layers_and_the_mtp_quantization():
+    layer_types = ["linear_attention"] * 3 + ["full_attention"]
+    real = {
+        "text_config": {"num_hidden_layers": 64, "layer_types": layer_types * 16, "hidden_size": 5120},
+        "vision_config": {"depth": 27},
+        "quantization": {
+            "group_size": 64,
+            "bits": 4,
+            "mode": "affine",
+            "language_model.model.layers.3.mlp.gate_proj": {"bits": 8, "group_size": 64},
+            "language_model.model.layers.40.mlp.gate_proj": {"bits": 8, "group_size": 64},
+            "language_model.mtp.layers.0.mlp.gate_proj": {"bits": 6, "group_size": 64},
+        },
+    }
+    cfg = t.tiny_config(real, t.PROFILES["qwen35"])
+    tc = cfg["text_config"]
+    assert tc["num_hidden_layers"] == 8 and tc["hidden_size"] == 5120
+    assert tc["layer_types"].count("full_attention") == 2 and len(tc["layer_types"]) == 8
+    assert cfg["vision_config"]["depth"] == 2
+    q = cfg["quantization"]
+    assert "language_model.model.layers.3.mlp.gate_proj" in q and "language_model.model.layers.40.mlp.gate_proj" not in q
+    assert "language_model.mtp.layers.0.mlp.gate_proj" in q
+    assert real["text_config"]["num_hidden_layers"] == 64  # the real config is not mutated
+
+
+def test_flat_text_config_per_layer_lists_and_index_lists_shrink_with_the_depth():
+    real = {
+        "hidden_size": 4096,
+        "num_hidden_layers": 43,
+        "compress_ratios": list(range(44)),
+        "linear_attn_config": {"kda_layers": [0, 1, 2, 4, 40], "full_attn_layers": [3, 7, 43]},
+        "audio_config": {"num_hidden_layers": 12},
+        "quantization_config": {"group_size": 64, "bits": 2, "model.layers.1.ffn.w": {"bits": 8, "group_size": 32}, "model.layers.30.ffn.w": {"bits": 8}},
+    }
+    prof = {"text": {"num_hidden_layers": 8}, "layer_lists": ["compress_ratios"], "index_lists": ["linear_attn_config.kda_layers", "linear_attn_config.full_attn_layers"], "audio": {"num_hidden_layers": 2}}
+    c = t.tiny_config(real, prof)
+    assert c["num_hidden_layers"] == 8 and c["compress_ratios"] == list(range(8))
+    assert c["linear_attn_config"] == {"kda_layers": [0, 1, 2, 4], "full_attn_layers": [3, 7]}
+    assert c["audio_config"]["num_hidden_layers"] == 2
+    assert set(c["quantization"]) == {"group_size", "bits", "model.layers.1.ffn.w"}  # a flat file's table is read from quantization_config
+    assert real["linear_attn_config"]["kda_layers"] == [0, 1, 2, 4, 40]
+
+
+def test_ignored_real_prefixes_are_not_reported_missing():
+    real = {"mtp.0.block.x": ("BF16", [4]), "model.norm.weight": ("BF16", [8])}
+    tiny = {"model.norm.weight": ("BF16", [8])}
+    assert t.check_against_real(tiny, real, layers=2) == ["missing in tiny: mtp.0.block.x"]
+    assert t.check_against_real(tiny, real, layers=2, ignore=("mtp.",)) == []
+
+
+def test_every_profile_builder_kind_exists():
+    assert {p.get("builder", "vlm") for p in t.PROFILES.values()} <= {"vlm", "text", "header"}
+
+
+def test_vision_blocks_of_a_vision_model_prefix_fold_with_the_depth():
+    assert t.normalize_key("vision_model.blocks.5.attn.proj.weight", 8, blocks=2) is None
+    assert t.normalize_key("vision_model.blocks.1.attn.proj.weight", 8, blocks=2) == "vision_model.blocks.1.attn.proj.weight"
+
+
+def test_adapter_tensor_shapes_follow_mlx_lm_orientation():
+    assert t.adapter_keys("model.layers.0.self_attn.q_proj", 4, (2048, 1024)) == {
+        "model.layers.0.self_attn.q_proj.lora_a": (1024, 4),
+        "model.layers.0.self_attn.q_proj.lora_b": (4, 2048),
+    }
+
+
+def test_the_generic_profile_ships_an_adapter_the_engine_can_discover():
+    a = t.PROFILES["generic"]["adapter"]
+    assert a["name"] and a["rank"] > 0 and all(x.startswith("self_attn.") for x in a["targets"])
+
+
+def test_tiny_shape_shrinks_only_the_expert_axis_of_expert_tensors():
+    assert t.tiny_shape("model.layers.3.mlp.switch_mlp.gate_proj.weight", [288, 2048, 256], 288, 16) == [16, 2048, 256]
+    assert t.tiny_shape("model.layers.3.mlp.gate.weight", [288, 4096], 288, 16) == [16, 4096]
+    assert t.tiny_shape("model.layers.3.mlp.down_proj.weight", [4096, 288], 288, 16) == [4096, 288]
+    assert t.tiny_shape("model.layers.3.mlp.switch_mlp.gate_proj.weight", [288, 2048, 256], 288, 288) == [288, 2048, 256]

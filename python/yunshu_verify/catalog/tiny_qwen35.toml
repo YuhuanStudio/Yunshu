@@ -1,0 +1,11 @@
+# Tiny random-weight checkpoint of the packed Qwen3.5 / Qwen3.8-27B architecture (T1), built by `python -m yunshu_verify.tinyckpt build qwen35`.
+[[model]]
+id = "tiny-qwen35"
+name = "tiny Qwen3.8-27B-like (random weights, 8 layers)"
+engine = "VLM"
+family = "qwen3_5"
+devices = ["m3", "m5"]
+dir = "tiny/qwen35"
+traits = ["chat", "tiny", "apc_host", "mtp_head"]
+mem_gb = 4
+note = "T1: the real qwen3_5 classes, GDN + full-attention layer pattern, MTP head and quantization layout (tinyckpt.py); structural identity checks, never quality or speed"

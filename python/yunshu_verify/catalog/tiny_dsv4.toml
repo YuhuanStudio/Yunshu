@@ -1,0 +1,11 @@
+# Tiny random-weight checkpoint of DeepSeek-V4 Flash (T1), built by `python -m yunshu_verify.tinyckpt build dsv4` onto /Volumes/Micron/models/tiny/dsv4.
+[[model]]
+id = "tiny-dsv4"
+name = "tiny DeepSeek-V4 Flash (random weights)"
+engine = "VLM"
+family = "deepseek_v4"
+devices = ["m3", "m5"]
+dir = "tiny/dsv4"
+traits = ["chat", "tiny"]
+mem_gb = 6
+note = "T1: the real DeepSeek-V4 Flash classes and tensor layout (tinyckpt.py check_against_real); 8 layers, 16 experts, no MTP head; structural identity checks, never quality or speed"
