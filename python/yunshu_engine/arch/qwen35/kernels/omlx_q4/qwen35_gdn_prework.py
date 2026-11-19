@@ -1974,8 +1974,6 @@ def apply_qwen35_vlm_qk_norm_patch() -> bool:
 def apply_qwen35_gdn_prework_patch() -> bool:
     """Install fused prework at ordinary decode and speculative entry points."""
     global _PATCHED
-    # The fused kernel assumes the patched q/k normalization.
-    apply_qwen35_vlm_qk_norm_patch()
     if _PATCHED:
         return True
     if not mx.metal.is_available():
@@ -2058,6 +2056,10 @@ def apply_qwen35_gdn_prework_patch() -> bool:
         return result
 
     def decode(self, inputs, mask=None, cache=None, **kwargs):
+        # The patch lives on the shared Qwen3.5 class: only Flash-Next (Qwen4) instances take it, every other
+        # model (27B) keeps whatever was installed before (the oMLX prework patch, or stock).
+        if not _is_qwen4_gdn(self):
+            return original(self, inputs, mask=mask, cache=cache, **kwargs)
         # Runtime extensions (for example capture/verification keywords)
         # must keep their original implementation and cache semantics.
         if kwargs:
@@ -2169,6 +2171,8 @@ def apply_qwen35_gdn_prework_patch() -> bool:
         return result
 
     def verify(verifier, layer, inputs, mask, cache):
+        if not _is_qwen4_gdn(layer):
+            return original_verify(verifier, layer, inputs, mask, cache)
         length = inputs.shape[1]
         # The fused prework emits either the stock Qwen3.5 RMS scaling or
         # the stock Qwen4 L2 scaling (L2 kernel variant), bit-exact to the
