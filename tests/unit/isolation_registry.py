@@ -11,7 +11,6 @@ OPEN: dict[str, str] = {
     "arch/qwen35/kernels/omlx/qwen35_verify_sdpa_split.py::apply_qwen35_verify_sdpa_split_patch": "A11",
     "kernels/attn_prefill.py::_install": "A12",
     "kernels/gdn_prefill.py::install": "A4",
-    "arch/qwen35/dflash_context.py::_install_context_window": "A14",
     "arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": "A18",
     "arch/qwen35/kernels/omlx/qwen35_verify_qmm.py::_patch_verify_grouped_linears": "A8",
     "arch/qwen35/kernels/omlx/qwen35_verify_qmm.py::_patch_verify_swiglu": "A8",
@@ -24,6 +23,8 @@ OPEN: dict[str, str] = {
 }
 
 GATED: dict[str, str] = {
+    "arch/qwen35/dflash_context.py::_install_context_window": "drafter-only classes (mlx_vlm DFlashDraftModel / SpeculativePrefill): drafts may differ by rounding, "
+    "the target verifies every draft so no family's output depends on them (spec on == spec off, identity gates)",
     "kernels/sdpa_chunk.py::install": "output-preserving by construction: row chunks of the stock fallback, bitwise equal to stock for every family "
     "(test_sdpa_chunk: causal / array masks / sinks); default off (YUNSHU_SDPA_CHUNK), pre-NAX GPUs only, so no family sees different arithmetic",
     "kernels/gdn_qk_eps.py::install_lossless_default": "one call, at round-driver start; replaces mlx_vlm Qwen3_5GatedDeltaNet._normalize_qk "
@@ -83,4 +84,4 @@ GATED: dict[str, str] = {
     "vlm_engine.py::_quantize_shape_safety_patch": "scoped context manager",
 }
 
-OPEN_BUDGET = 15
+OPEN_BUDGET = 14
