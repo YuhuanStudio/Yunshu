@@ -184,3 +184,13 @@ def test_the_decode_capture_tests_leave_mlx_lm_generate_step_as_they_found_it():
     import importlib
 
     assert importlib.import_module("mlx_lm.generate").generate_step is _GENERATE_STEP_AT_IMPORT
+
+
+def test_decode_capture_ignores_draft_env():
+    import types
+
+    from scripts.kldcap import capture
+
+    a = types.SimpleNamespace(arm="base", env=["YUNSHU_VLM_DRAFT=mtp"])
+    assert capture.capture_env(a, 8)["YUNSHU_VLM_DRAFT"] == "off"
+    assert capture.capture_env(a, 0)["YUNSHU_VLM_DRAFT"] == "mtp"

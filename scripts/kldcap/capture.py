@@ -632,6 +632,27 @@ def serve_argv(arm: str, arch: str, model: str, sets: dict) -> list[str]:
 PYTHON = sys.executable  # replaced by `run` with the arm's interpreter
 
 
+def capture_env(args, steps: int) -> dict:
+    """The server env of a capture arm; --env extras win except the draft mode of a decode capture."""
+    env = {
+        "YUNSHU_VLM_DRAFT": "off",
+        "YUNSHU_VLM_APC_DISK": "0",
+        "YUNSHU_VLM_APC_MEMORY_GB": "0",
+        "YUNSHU_NEXT_TURN_PREFILL": "off",
+        "YUNSHU_CONSOLE": "0",
+        "YUNSHU_AUTH_DISABLED": "1",
+        # the reference must not use Yunshu's tile attention kernel: stock attention is what gets upcast
+        # the engine's tensor-unit sparse prefill wraps dispatch_qsa_attention at model load, outside
+        # the reference hook, and would answer every eligible call itself (ref == base, KLD 0)
+        **({"YUNSHU_PREFILL_ATTENTION": "stock", "YUNSHU_QSA_SPARSE_PREFILL": "0"} if args.arm == "ref" else {}),
+        **dict(kv.split("=", 1) for kv in args.env),
+    }
+    if steps:
+        # the decode hook forces tokens one step at a time; a speculative round never reaches it
+        env["YUNSHU_VLM_DRAFT"] = "off"
+    return env
+
+
 def run(args) -> None:
     """The windows of one shard for one arm. The job process is the harness's own tree; the server it starts is the arm's: its source
     tree (``--tree``) and, for an arm with its own virtual environment, its interpreter (``--python``)."""
@@ -658,19 +679,7 @@ def run(args) -> None:
     out = Path(args.out)
     rows = []
     if todo:
-        env = {
-            "YUNSHU_VLM_DRAFT": "off",
-            "YUNSHU_VLM_APC_DISK": "0",
-            "YUNSHU_VLM_APC_MEMORY_GB": "0",
-            "YUNSHU_NEXT_TURN_PREFILL": "off",
-            "YUNSHU_CONSOLE": "0",
-            "YUNSHU_AUTH_DISABLED": "1",
-            # the reference must not use Yunshu's tile attention kernel: stock attention is what gets upcast
-            # the engine's tensor-unit sparse prefill wraps dispatch_qsa_attention at model load, outside
-            # the reference hook, and would answer every eligible call itself (ref == base, KLD 0)
-            **({"YUNSHU_PREFILL_ATTENTION": "stock", "YUNSHU_QSA_SPARSE_PREFILL": "0"} if args.arm == "ref" else {}),
-            **dict(kv.split("=", 1) for kv in args.env),
-        }
+        env = capture_env(args, steps)
         sets = {kk: v for kk, v in env.items() if kk.startswith("YUNSHU_")}
         proc = {
             "KLD_CACHE_DIR": str(cache),
