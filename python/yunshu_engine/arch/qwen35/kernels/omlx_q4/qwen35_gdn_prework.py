@@ -16,7 +16,7 @@ donor kernel: the in-kernel sigmoid uses MLX's own unary formula
 (exp-of-abs), which the challenge swept bit-exact over all finite bf16
 inputs; the RMS applies the ones-weight rounding then the separate scalar
 multiply's rounding — the composed chain's two casts. The RMS eps follows
-mlx-lm ``normalize_qk`` (see ``apply_qwen35_vlm_qk_norm_patch``).
+mlx-lm ``normalize_qk`` (the class-level install is owned by ``gdn_qk_eps.install_lossless_default``).
 
 For S=2, the next conv state retains one row from the old conv state.
 Longer verify windows fill the entire next state from the new qkv rows.
@@ -1948,27 +1948,6 @@ def _qwen35_normalize_qk(self, q, k):
 def _qwen35_verify_normalize_qk(layer, q, k):
     del layer
     return normalize_qk(q, k, inv_scale=k.shape[-1] ** -0.5, eps=1e-6)
-
-
-def apply_qwen35_vlm_qk_norm_patch() -> bool:
-    """Normalize mlx-vlm Qwen3.5 GDN q/k like mlx-lm ``normalize_qk``.
-
-    mlx-vlm adds the l2norm eps to mean(x^2) instead of sum(x^2), which
-    differs from the reference model and from the mlx-lm path. The fused
-    prework kernel above implements the patched form.
-    """
-    from mlx_vlm.models.qwen3_5 import language as q35
-    from mlx_vlm.models.qwen3_5.speculative_verifier import Qwen3_5BatchInvariantForward
-
-    gdn_cls = q35.Qwen3_5GatedDeltaNet
-    if gdn_cls.__dict__.get("_normalize_qk") is _qwen35_normalize_qk:
-        return False
-    gdn_cls._normalize_qk = _qwen35_normalize_qk
-    Qwen3_5BatchInvariantForward._normalize_gated_delta_qk = staticmethod(
-        _qwen35_verify_normalize_qk
-    )
-    logger.info("mlx-vlm Qwen3.5 GDN q/k normalization follows mlx-lm normalize_qk")
-    return True
 
 
 def apply_qwen35_gdn_prework_patch() -> bool:

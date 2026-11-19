@@ -17,7 +17,6 @@ OPEN: dict[str, str] = {
     "arch/qwen35/kernels/omlx/qwen35_verify_qmm.py::_patch_verify_grouped_linears": "A8",
     "arch/qwen35/kernels/omlx/qwen35_verify_qmm.py::_patch_verify_swiglu": "A8",
     "arch/qwen35/kernels/omlx/qwen35_verify_qmm.py::apply_verify_qmm_patch": "A7",
-    "arch/qwen35/kernels/omlx_q4/qwen35_gdn_prework.py::apply_qwen35_vlm_qk_norm_patch": "A17",
     "blocks/kv.py::install": "A13",
     "kernels/batch_invariant.py::install": "A5/A6",
     "kernels/gdn_prefill.py::install_fused_conv": "A2",
@@ -85,4 +84,4 @@ GATED: dict[str, str] = {
     "vlm_engine.py::_quantize_shape_safety_patch": "scoped context manager",
 }
 
-OPEN_BUDGET = 18
+OPEN_BUDGET = 17

@@ -64,7 +64,6 @@
    "_qwen4_verify_step_kernel",
    "_qwen4_verify_step_launch",
    "apply_qwen35_gdn_prework_patch",
-   "apply_qwen35_vlm_qk_norm_patch",
    "configure_qwen4_decode",
    "gdn_prework_fused",
    "qwen4_batch_decode_step_fused",
@@ -438,7 +437,7 @@
      "v_out",
      "conv_out"
     ],
-    "source": "a81e3f0205310277"
+    "source": "db5d5481ba5c58dc"
    },
    {
     "header": "e3b0c44298fc1c14",
@@ -532,7 +531,7 @@
      "v_out",
      "conv_out"
     ],
-    "source": "5ae8af9f1073eb53"
+    "source": "ceb13309f3112c92"
    },
    {
     "header": "3df0193a5eddabee",
