@@ -77,6 +77,9 @@ def main() -> None:
     if a.mode == "split":
         from yunshu_engine.kernels import gdn_prefill
 
+        from yunshu_engine.kernels import nax_prefill
+
+        print(f"nax_prefill.enable(): {nax_prefill.enable()}", flush=True)
         gdn_prefill.install()
         gdn_prefill.configure_split(True)
         scope = gdn_prefill.prefill_scope
