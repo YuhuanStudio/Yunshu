@@ -1,0 +1,135 @@
+"""N-7: cross-family isolation. Family B's logits after family A's full install path equal B alone, bit for bit.
+
+``python family_isolation_matrix.py matrix OUT.json`` runs the A x B matrix (every run is its own process, so the
+process-global patches of A are all there is to leak); ``child B [--after A]`` is one cell. Run through gpuq.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+TINY = Path("/Volumes/Micron/models/tiny")
+REQUIRED = ("qwen35", "flashnext", "generic", "gemma4")
+OPTIONAL = ("glm5", "dsv4")
+
+
+def cells(families: list[str]) -> list[tuple[str, str | None]]:
+    """(B, A): B alone first, then B after every other family."""
+    out: list[tuple[str, str | None]] = []
+    for b in families:
+        out.append((b, None))
+        out.extend((b, a) for a in families if a != b)
+    return out
+
+
+def judge(
+    digests: dict[tuple[str, str | None], str | None], required: tuple[str, ...]
+) -> dict:
+    """Per B: ``leaks`` = the A families whose run differs from B alone; a missing required cell fails closed."""
+    report: dict = {}
+    for b in {k[0] for k in digests}:
+        alone = digests.get((b, None))
+        leaks = sorted(
+            a
+            for (bb, a), d in digests.items()
+            if bb == b and a is not None and d != alone
+        )
+        report[b] = {
+            "alone": alone,
+            "leaks": leaks,
+            "ok": alone is not None and not leaks,
+        }
+    missing = [f for f in required if f not in report or report[f]["alone"] is None]
+    return {
+        "families": report,
+        "missing_required": missing,
+        "ok": not missing and all(v["ok"] for v in report.values()),
+    }
+
+
+def _engage(family: str):
+    """The engine's load path of one tiny checkpoint: hooks.install_kernels, load, serving kernels."""
+    import mlx.core as mx  # noqa: F401
+    from mlx_vlm.utils import load
+
+    from yunshu_engine import serving_kernels
+    from yunshu_engine.arch import registry
+
+    path = TINY / family
+    config = json.loads((path / "config.json").read_text())
+    hooks = registry.load_hooks(config)
+    hooks.install_kernels()
+    model, processor = load(str(path))
+    tokenizer = getattr(processor, "tokenizer", processor)
+    spec = registry.is_spec_model_type(config.get("model_type"))
+    serving_kernels.install(
+        model,
+        config,
+        drafter=None,
+        draft_kind="",
+        spec_family=bool(spec),
+        model_path=str(path),
+        tokenizer=tokenizer,
+        hooks=hooks,
+    )
+    return model
+
+
+def _digest(model) -> str:
+    import mlx.core as mx
+
+    lm = model.language_model
+    mx.random.seed(3)
+    prompt = mx.random.randint(0, 200, (1, 24))
+    cache = lm.make_cache()
+    h = hashlib.sha256()
+    out = lm(prompt, cache=cache).logits
+    mx.eval(out)
+    h.update(out[0, -1].astype(mx.float32).tobytes())
+    tok = mx.argmax(out[:, -1], axis=-1, keepdims=True)
+    for _ in range(6):
+        out = lm(tok, cache=cache).logits
+        mx.eval(out)
+        h.update(out[0, -1].astype(mx.float32).tobytes())
+        tok = mx.argmax(out[:, -1], axis=-1, keepdims=True)
+    return h.hexdigest()[:16]
+
+
+def child(b: str, after: str | None) -> int:
+    if after is not None:
+        _engage(after)
+    print("DIGEST " + _digest(_engage(b)), flush=True)
+    return 0
+
+
+def matrix(out_path: str) -> int:
+    families = [
+        f for f in (*REQUIRED, *OPTIONAL) if (TINY / f / "config.json").exists()
+    ]
+    digests: dict[tuple[str, str | None], str | None] = {}
+    for i, (b, a) in enumerate(cells(families)):
+        cmd = [sys.executable, __file__, "child", b] + (["--after", a] if a else [])
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        line = next(
+            (ln for ln in proc.stdout.splitlines() if ln.startswith("DIGEST ")), None
+        )
+        digests[(b, a)] = line.split()[1] if proc.returncode == 0 and line else None
+        print(
+            f"{b} after {a}: {digests[(b, a)]}"
+            + ("" if digests[(b, a)] else " :: " + proc.stderr[-300:]),
+            flush=True,
+        )
+    result = judge(digests, REQUIRED)
+    Path(out_path).write_text(json.dumps(result, indent=1))
+    print(json.dumps(result), flush=True)
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "matrix":
+        sys.exit(matrix(sys.argv[2]))
+    sys.exit(child(sys.argv[2], sys.argv[4] if len(sys.argv) > 4 else None))
