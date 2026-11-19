@@ -104,6 +104,11 @@ class DeviceCaps:
         return "+".join(parts)
 
 
+def is_paravirtual(info: dict[str, Any]) -> bool:
+    """Apple's VM Metal device, not a physical M1-M5 GPU: both identifiers (OS version and GPU family alone are insufficient)."""
+    return info.get("device_name") == "Apple Paravirtual device" and bool(re.fullmatch(r"air64_v\d+", str(info.get("architecture", ""))))
+
+
 def _version(text: str, width: int) -> tuple[int, ...]:
     out = []
     for part in text.split(".")[:width]:
@@ -117,7 +122,7 @@ def build_caps(info: dict[str, Any], *, os_version: str, mlx_version: str, metal
     architecture = str(info.get("architecture", ""))
     generation, suffix = parse_architecture(architecture)
     name = str(info.get("device_name", ""))
-    paravirtual = name == "Apple Paravirtual device" and bool(re.fullmatch(r"air64_v\d+", architecture))
+    paravirtual = is_paravirtual(info)
     return DeviceCaps(
         name=name,
         architecture=architecture,

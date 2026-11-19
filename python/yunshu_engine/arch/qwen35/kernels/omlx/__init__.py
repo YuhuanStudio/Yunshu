@@ -58,37 +58,10 @@ def _sync_and_clear_cache(stream=None):
     mx.clear_cache()
 
 
-_NAX_CACHE: dict = {}
-
-
 def is_nax_available() -> bool:
-    """True on M5-class GPUs (tensor unit) with an mlx wheel that ships NAX kernels.
-
-    Pure-Python mirror of oMLX ``qwen35_prefill.fast`` fallback detection:
-    macOS >= 26.2, GPU architecture ``applegpu_g{N}{s}`` with N >= 17 (18 for
-    ``p`` parts), and ``affine_qmm_t_nax`` present in the installed metallib.
-    """
-    if "value" in _NAX_CACHE:
-        return _NAX_CACHE["value"]
-    import platform
-    import re
-    from pathlib import Path
-
-    ok = False
-    try:
-        release = tuple(int(x) for x in platform.mac_ver()[0].split(".")[:2])
-        arch = str(gpu_probe.device_info().get("architecture", ""))
-        match = re.fullmatch(r"applegpu_g(\d+)([a-z])", arch)
-        if release >= (26, 2) and match is not None:
-            gen, suffix = int(match.group(1)), match.group(2)
-            ok = gen >= (18 if suffix == "p" else 17)
-        if ok:
-            lib = Path(mx.__file__).parent / "lib" / "mlx.metallib"
-            ok = lib.is_file() and b"affine_qmm_t_nax" in lib.read_bytes()
-    except Exception:
-        ok = False
-    _NAX_CACHE["value"] = ok
-    return ok
+    """True on GPUs whose NAX kernels MLX can use: the one definition, ``gpu_probe.DeviceCaps.nax`` (generation >= 17, 18 for the ``p``
+    suffix, macOS >= 26.2, ``affine_qmm_t_nax`` inside the installed metallib)."""
+    return bool(gpu_probe.caps().nax)
 
 
 def pack_projections(model, mtp_engaged: bool = False) -> int:

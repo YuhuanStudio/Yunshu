@@ -7,7 +7,6 @@ from typing import Any
 import mlx.core as mx
 
 from .. import gpu_probe
-
 from .inputs import ints
 
 MAX_ROWS = 128         # rows the lane kernel accepts in one call
@@ -182,18 +181,14 @@ _VARIANT: str | None = None
 
 
 def _generation(architecture: str) -> int | None:
-    import re
-
-    match = re.fullmatch(r"applegpu_g(\d+)[a-z]+", architecture)
-    return int(match[1]) if match else None
+    return gpu_probe.parse_architecture(architecture)[0]
 
 
 def _resolve_variant() -> str:
     """Choose once; no hardware lookup or variant branch on the matmul hot path."""
     global _VARIANT, _MAIN, _MAIN_TILED, _COOP
     if _VARIANT is None:  # decided by the GPU (gpu_probe), never by the caller's default device
-        generation = _generation(str(gpu_probe.device_info().get("architecture", "")))
-        _VARIANT = "m5" if generation in (17, 18) else "portable"
+        _VARIANT = "m5" if gpu_probe.caps().m5_fragments else "portable"
         if _VARIANT == "m5":
             from . import lane_m5, lane_widen, lane_widen_m5
 
@@ -351,7 +346,7 @@ def lane_matmul(x: mx.array, weight: mx.array, sbt: mx.array, *, tiled: bool = F
         row_limit = 8192
     elif not 1 <= row_limit <= 512:
         raise ValueError("lane_matmul row_limit must be in 1..512")
-    if M > row_limit:
+    if row_limit < M:
         raise ValueError(f"lane_matmul takes at most {row_limit} rows, got {M}")
     bits = weight_bits(weight, K)
     if not slice_offset_ok(N, K, bits, tiled=tiled, nt=nt if tiled else NT):

@@ -241,13 +241,7 @@ def _kernel() -> Any:
 def ready() -> bool:
     """M5-class GPU (applegpu_g17 / g18): the fragment layout in the header is the M5 one."""
     if not _READY:
-        import re
-
-        match = re.fullmatch(
-            r"applegpu_g(\d+)[a-z]+",
-            str(gpu_probe.device_info().get("architecture", "")),
-        )
-        _READY.append(bool(match and int(match[1]) in (17, 18)))
+        _READY.append(bool(gpu_probe.caps().m5_fragments))
     return _READY[0]
 
 
