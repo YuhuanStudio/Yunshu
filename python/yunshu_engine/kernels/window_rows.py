@@ -36,22 +36,11 @@ import mlx.nn as nn
 MAX_ROWS = 8
 _STATE: dict[str, Any] = {"installed": False, "depth": 0, "replay": 0, "rows": {}}
 _MARK = "_yunshu_window_rows"
-# The one-row-arithmetic quantized projection is a family kernel: the family hooks register it (LoadHooks.install_kernels,
-# before any window); this module never imports an arch package.
-_QUANTIZED_LINEAR: Callable[[Any, mx.array], mx.array] | None = None
-
-
-def register_quantized_linear(fn: Callable[[Any, mx.array], mx.array]) -> None:
-    """Install ``fn(linear, x)``: the row-exact quantized projection of a [rows, K] input."""
-    global _QUANTIZED_LINEAR
-    _QUANTIZED_LINEAR = fn
-
-
 def get_quantized_linear() -> Callable[[Any, mx.array], mx.array]:
-    """The registered row-exact quantized projection; raises when no family hook registered one."""
-    if _QUANTIZED_LINEAR is None:
-        raise RuntimeError("no row-exact quantized projection registered (LoadHooks.install_kernels did not run)")
-    return _QUANTIZED_LINEAR
+    """The registered row-exact quantized projection (the one ``blocks.linear`` holds); imported late: blocks import kernels."""
+    from ..blocks.linear import get_quantized_linear as registered
+
+    return registered()
 
 
 @contextlib.contextmanager

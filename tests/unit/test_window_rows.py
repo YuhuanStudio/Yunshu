@@ -5,6 +5,7 @@ import mlx.nn as nn
 import pytest
 
 from yunshu_engine import fallbacks
+from yunshu_engine.blocks import linear as shared_linear
 from yunshu_engine.kernels import window_rows
 
 pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs Metal")
@@ -16,7 +17,7 @@ K, N = 1024, 1024
 def installed(monkeypatch):
     from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
 
-    monkeypatch.setattr(window_rows, "_QUANTIZED_LINEAR", row_exact_qmv.quantized_linear)
+    monkeypatch.setattr(shared_linear, "_QUANTIZED_LINEAR", row_exact_qmv.quantized_linear)
     window_rows.install()
     fallbacks.reset()
     yield
@@ -30,7 +31,7 @@ def test_quantized_projection_routes_to_registered_provider(monkeypatch):
         calls.append(x.shape)
         return mx.zeros((*x.shape[:-1], N), dtype=x.dtype)
 
-    monkeypatch.setattr(window_rows, "_QUANTIZED_LINEAR", stub)
+    monkeypatch.setattr(shared_linear, "_QUANTIZED_LINEAR", stub)
     lin = _qlinear()
     window_rows.mark(lin)
     with window_rows.window():
@@ -39,7 +40,7 @@ def test_quantized_projection_routes_to_registered_provider(monkeypatch):
 
 
 def test_quantized_window_without_provider_raises(monkeypatch):
-    monkeypatch.setattr(window_rows, "_QUANTIZED_LINEAR", None)
+    monkeypatch.setattr(shared_linear, "_QUANTIZED_LINEAR", None)
     lin = _qlinear()
     window_rows.mark(lin)
     with pytest.raises(RuntimeError, match="no row-exact quantized projection registered"):
@@ -276,3 +277,8 @@ def test_a_partly_accepted_window_replays_the_kept_rows_one_token_at_a_time(kept
     ka, va, oa, ia = _state(a)
     kb, vb, ob, ib = _state(b)
     assert (oa, ia) == (ob, ib) and mx.array_equal(ka, kb) and mx.array_equal(va, vb)
+
+
+def test_window_rows_has_no_registry_of_its_own():
+    assert not hasattr(window_rows, "register_quantized_linear")
+    assert not hasattr(window_rows, "_QUANTIZED_LINEAR")

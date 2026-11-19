@@ -160,12 +160,10 @@ class LoadHooks:
         never runs install_kernels: a quantized dense model would otherwise hit the fail-loud getter."""
         from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
         from yunshu_engine.blocks import linear as shared_linear
-        from yunshu_engine.kernels import window_rows
 
-        # blocks/linear.py and kernels/window_rows.py (REF-GUARD-ARCH): the row-exact projection is a family kernel;
+        # blocks/linear.py (REF-GUARD-ARCH; kernels/window_rows reads the same registration): the row-exact projection is a family kernel;
         # registered here so every family's hooks reach it through super() before any shared call
         shared_linear.register_quantized_linear(row_exact_qmv.quantized_linear)
-        window_rows.register_quantized_linear(row_exact_qmv.quantized_linear)
 
     def configure_serving(
         self, lm, drafter, block: int | None
