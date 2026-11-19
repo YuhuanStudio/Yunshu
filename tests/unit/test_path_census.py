@@ -111,41 +111,17 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
     # 3 moe
     # 4 linear
-    "yunshu_engine/blocks/linear.py::row_exact": (
-        "4 linear",
-        "b",
-        "PU-6",
-        "row-exact linear (per-row reduction) for decode and verify rows",
-    ),
     "yunshu_engine/blocks/linear.py::head_linear": (
         "4 linear",
         "b",
         "PU-6",
         "row-exact head linear, one of five row-exact routes",
     ),
-    "yunshu_engine/blocks/linear.py::lane_head": (
-        "4 linear",
-        "b",
-        "PU-6",
-        "lane head linear, parallel row-exact route",
-    ),
-    "yunshu_engine/kernels/batch_invariant.py::invariant_linear": (
-        "4 linear",
-        "b",
-        "PU-6",
-        "batch-invariant linear closures installed on Qwen3.5",
-    ),
     "yunshu_engine/kernels/window_rows.py::install": (
         "4 linear",
         "b",
         "PU-6",
         "window row-exact call sites for generic windows (closures nested)",
-    ),
-    "yunshu_engine/kernels/lane_virtual.py::grouped_linears": (
-        "4 linear",
-        "b",
-        "PU-6",
-        "grouped QKV/gate lanes for verify; same contract as row-exact linear",
     ),
     # 5 kv
     # 6 prefill
@@ -200,6 +176,26 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
 # Class (a) of PATHS.md: entries that were counted as duplicates and are real, reasoned differences. They leave DUPLICATES (and the budget)
 # when a pin test proves the stated difference and fails if the code converges or the difference disappears. key -> (mechanism, reason, pin test file).
 REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
+    "yunshu_engine/blocks/linear.py::row_exact": (
+        "4 linear",
+        "the row-exact quantized projection: each row equals the stock one-row matmul bit for bit (decode and verify rows) (test_quantized_row_kernels_contracts)",
+        "tests/unit/test_quantized_row_kernels_contracts.py",
+    ),
+    "yunshu_engine/blocks/linear.py::lane_head": (
+        "4 linear",
+        "the lane head: lane_qmm bits, row-invariant, not the stock one-row bits, faster than row_exact from 4 rows (test_quantized_row_kernels_contracts)",
+        "tests/unit/test_quantized_row_kernels_contracts.py",
+    ),
+    "yunshu_engine/kernels/batch_invariant.py::invariant_linear": (
+        "4 linear",
+        "the sg8 row-invariant projection: its own bits (differs from stock and from lane), the non-NAX fallback of the lane kernel (test_quantized_row_kernels_contracts)",
+        "tests/unit/test_quantized_row_kernels_contracts.py",
+    ),
+    "yunshu_engine/kernels/lane_virtual.py::grouped_linears": (
+        "4 linear",
+        "grouped QKV/gate lanes on lane_qmm: row-invariant, not stock bits, fastest from 4 rows (test_quantized_row_kernels_contracts)",
+        "tests/unit/test_quantized_row_kernels_contracts.py",
+    ),
     "yunshu_engine/blocks/mlp.py::DenseMLP.rows": (
         "4 linear",
         "the decode-batch SwiGLU form: [rows, D] through one row-exact linear (test_dense_mlp_forms_differ)",
@@ -458,10 +454,10 @@ VARIANT_PAIRS: dict[str, tuple[str, str]] = {
     ),
 }
 
-BUDGET = 21
+BUDGET = 17
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "2 gdn": 8,
-    "4 linear": 6,
+    "4 linear": 2,
     "6 prefill": 7,
 }
 
