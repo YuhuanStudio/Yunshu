@@ -110,3 +110,21 @@ def test_force_device_still_overrides_for_tests(monkeypatch):
     assert sdpa_chunk.pre_nax_device() is True
     monkeypatch.setitem(sdpa_chunk._STATE, "force_device", False)
     assert sdpa_chunk.pre_nax_device() is False
+
+
+# ---- the Flash-Next kernels' generation reads (tf_flash_next/threads.py, base.py), old rules verbatim ------------------------------
+def old_probes(arch):  # threads._probes
+    found = re.match(r"applegpu_g(\d+)", arch)
+    return not found or int(found.group(1)) < 15
+
+
+def old_base_generation(arch):  # base._generation
+    digits = "".join(ch for ch in arch.removeprefix("applegpu_g") if ch.isdigit())
+    return int(digits) if digits else 0
+
+
+@pytest.mark.parametrize("arch", ARCHS + ["", "air64_v26", "applegpu_g17", "weird"])
+def test_flash_next_kernel_generation_reads_equal_the_old_rules(arch):
+    g = gpu_probe.build_caps({"architecture": arch, "device_name": "x"}, os_version="26.2", mlx_version="0.32.4", metallib_nax=True).generation
+    assert (g is None or g < 15) == old_probes(arch)
+    assert (g or 0) == old_base_generation(arch) or arch == "air64_v26"  # air64_v26 has digits the old digit scan picked up (26); no physical Mac reports it

@@ -54,7 +54,7 @@ M5_GENERATIONS = (17, 18)  # the fragment layout of the M5 tensor units (lane_m5
 
 def parse_architecture(architecture: str) -> tuple[int | None, str]:
     """``applegpu_g17s`` -> (17, "s"); anything else -> (None, "")."""
-    match = re.fullmatch(r"applegpu_g(\d+)([a-z]+)", architecture or "")
+    match = re.fullmatch(r"applegpu_g(\d+)([a-z]*)", architecture or "")
     return (int(match[1]), match[2]) if match else (None, "")
 
 

@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Callable, Hashable, Iterable, Sequence
+from collections.abc import Callable, Hashable, Iterable, Sequence
+from typing import Any
 
 import mlx.core as mx
 
@@ -22,9 +23,8 @@ guessed: set[Hashable] = set()
 def _probes() -> bool:
     """Whether pipelines here can take fewer threads than a launch asks: M1 and M2 (M3 on give every one 1024)."""
 
-    info = gpu_probe.device_info()
-    found = re.match(r"applegpu_g(\d+)", str(info.get("architecture", "")))
-    return not found or int(found.group(1)) < 15
+    generation = gpu_probe.caps().generation
+    return generation is None or generation < 15
 
 
 # fit() probes only where limits vary (tests emulating an M1/M2 set it)
@@ -39,8 +39,8 @@ def limit_in(err: BaseException) -> int | None:
 
 
 def chip() -> str:
-    info = gpu_probe.device_info()
-    return str(info.get("device_name") or info.get("architecture") or "this GPU")
+    caps = gpu_probe.caps()
+    return caps.name or caps.architecture or "this GPU"
 
 
 def fitted(key: Hashable) -> int | None:
