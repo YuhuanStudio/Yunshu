@@ -145,3 +145,36 @@ def test_architecture_builders_are_discovered_from_the_tinyarch_package():
     assert "flashnext" in names
     for arch, mod in t.discovered().items():
         assert mod.ARCH == arch and "source" in mod.PROFILE and callable(mod.build)
+
+
+def test_every_profile_names_its_drafter_and_mtp_prefix():
+    for arch, prof in t.PROFILES.items():
+        assert prof["drafter"] in ("qwen4", "qwen3_5"), arch
+        assert prof["mtp_prefix"].endswith("mtp."), arch
+        assert prof["text"]["num_hidden_layers"] >= 8, arch  # the Qwen4 norm detector and two full-attention layers need depth
+        assert Path(prof["source"]).is_absolute(), arch
+
+
+def test_qwen35_tiny_config_keeps_two_full_attention_layers_and_the_mtp_quantization():
+    layer_types = ["linear_attention"] * 3 + ["full_attention"]
+    real = {
+        "text_config": {"num_hidden_layers": 64, "layer_types": layer_types * 16, "hidden_size": 5120},
+        "vision_config": {"depth": 27},
+        "quantization": {
+            "group_size": 64,
+            "bits": 4,
+            "mode": "affine",
+            "language_model.model.layers.3.mlp.gate_proj": {"bits": 8, "group_size": 64},
+            "language_model.model.layers.40.mlp.gate_proj": {"bits": 8, "group_size": 64},
+            "language_model.mtp.layers.0.mlp.gate_proj": {"bits": 6, "group_size": 64},
+        },
+    }
+    cfg = t.tiny_config(real, t.PROFILES["qwen35"])
+    tc = cfg["text_config"]
+    assert tc["num_hidden_layers"] == 8 and tc["hidden_size"] == 5120
+    assert tc["layer_types"].count("full_attention") == 2 and len(tc["layer_types"]) == 8
+    assert cfg["vision_config"]["depth"] == 2
+    q = cfg["quantization"]
+    assert "language_model.model.layers.3.mlp.gate_proj" in q and "language_model.model.layers.40.mlp.gate_proj" not in q
+    assert "language_model.mtp.layers.0.mlp.gate_proj" in q
+    assert real["text_config"]["num_hidden_layers"] == 64  # the real config is not mutated

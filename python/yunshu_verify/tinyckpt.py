@@ -29,9 +29,21 @@ SEED = 20261117
 PROFILES: dict[str, dict] = {
     "flashnext": {
         "source": "/Volumes/Micron/models/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp",
+        "drafter": "qwen4",
+        "mtp_prefix": "mtp.",
         "logit_gain": 40.0,
         "vision": {"depth": 2},
         "text": {"num_hidden_layers": 8, "num_experts": 32, "ngram_vocab_size_base": 40000, "split_ngram_parts": 16},
+    },
+    # Qwen3.8-27B: dense, 3 GDN : 1 full attention, real hidden width 5120 (the packed kernels gate on the real head dims). 8 layers keep two
+    # full-attention layers; the MTP head is one decoder layer stored as ``language_model.mtp.*``.
+    "qwen35": {
+        "source": "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp",
+        "drafter": "qwen3_5",
+        "mtp_prefix": "language_model.mtp.",
+        "logit_gain": 40.0,
+        "vision": {"depth": 2},
+        "text": {"num_hidden_layers": 8},
     },
 }
 
@@ -138,15 +150,28 @@ def _quant_for(path: str, q: dict) -> dict:
     return {k: q[k] for k in ("group_size", "bits", "mode") if k in q}
 
 
-def build_flashnext(profile: dict, out: Path, *, seed: int = SEED) -> dict:
+def drafter_classes(kind: str):
+    """``(MTPConfig, MTPDraftModel)`` of the family's native drafter (``qwen4`` = the Flash-Next family, ``qwen3_5`` = the packed Qwen3.5 head)."""
+    if kind == "qwen4":
+        from yunshu_engine.arch.qwen4.family import qwen4_drafter_classes
+
+        return qwen4_drafter_classes()
+    import importlib
+
+    pkg = f"mlx_vlm.speculative.drafters.{kind}_mtp"
+    cfg_mod = importlib.import_module(f"{pkg}.config")
+    model_mod = importlib.import_module(f"{pkg}.{kind}_mtp")
+    pick = lambda mod, suffix: next(v for k, v in vars(mod).items() if isinstance(v, type) and k.endswith(suffix) and v.__module__ == mod.__name__)  # noqa: E731
+    return pick(cfg_mod, "MTPConfig"), pick(model_mod, "MTPDraftModel")
+
+
+def build_quantized_vlm(profile: dict, out: Path, *, seed: int = SEED) -> dict:
     """Instantiate the real model and MTP head classes with the tiny config, quantize exactly the modules the real checkpoint quantizes,
     save. Returns a report (tensor count, bytes, differences from the real header)."""
     import mlx.core as mx
     import mlx.nn as nn
     from mlx.utils import tree_flatten
     from mlx_vlm.utils import get_model_and_args
-
-    from yunshu_engine.arch.qwen4.family import qwen4_drafter_classes
 
     src = Path(profile["source"])
     real_cfg = json.loads((src / "config.json").read_text())
@@ -164,7 +189,8 @@ def build_flashnext(profile: dict, out: Path, *, seed: int = SEED) -> dict:
     mc = update_module_configs(mc, model_class, cfg, ["text", "vision", "perceiver", "projector", "audio"])
     model = model_class.Model(mc)
     model.set_dtype(mx.bfloat16)
-    Q, DQ = qwen4_drafter_classes()
+    Q, DQ = drafter_classes(profile["drafter"])
+    mtp = profile["mtp_prefix"]
     drafter = DQ(Q.from_dict({"text_config": copy.deepcopy(cfg["text_config"])}))
     drafter.set_dtype(mx.bfloat16)
 
@@ -179,7 +205,7 @@ def build_flashnext(profile: dict, out: Path, *, seed: int = SEED) -> dict:
 
     dflt = {k: quant[k] for k in ("group_size", "bits", "mode") if k in quant}
     nn.quantize(model, class_predicate=predicate_for(""), **{"group_size": dflt["group_size"], "bits": dflt["bits"], "mode": dflt.get("mode", "affine")})
-    nn.quantize(drafter, class_predicate=predicate_for("mtp."), **{"group_size": dflt["group_size"], "bits": dflt["bits"], "mode": dflt.get("mode", "affine")})
+    nn.quantize(drafter, class_predicate=predicate_for(mtp), **{"group_size": dflt["group_size"], "bits": dflt["bits"], "mode": dflt.get("mode", "affine")})
     weights = dict(tree_flatten(model.parameters()))
     # random weights give near-uniform logits: every argmax is a near-tie and any last-bit difference flips it, while speculative drafts are
     # never accepted. Scaling the head's quantization scales and biases sharpens the output distribution without changing any layout.
@@ -191,7 +217,7 @@ def build_flashnext(profile: dict, out: Path, *, seed: int = SEED) -> dict:
         key = f"language_model.model.layers.{lid - 1}.ple.ple_embedding.ngram_embedding.weight_scale"
         if key not in weights:
             weights[key] = mx.ones((1,), dtype=mx.bfloat16)
-    weights.update({f"mtp.{k}": v for k, v in tree_flatten(drafter.parameters())})
+    weights.update({f"{mtp}{k}": v for k, v in tree_flatten(drafter.parameters())})
     mx.eval(list(weights.values()))
 
     out.mkdir(parents=True, exist_ok=True)
@@ -217,7 +243,7 @@ def build(arch: str, out: Path | None = None) -> dict:
     mods = discovered()
     if arch in mods:
         return mods[arch].build(mods[arch].PROFILE, out)
-    return {"flashnext": build_flashnext}[arch](PROFILES[arch], out)
+    return build_quantized_vlm(PROFILES[arch], out)
 
 
 def resolve(alias: str) -> Path:
