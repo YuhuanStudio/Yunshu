@@ -67,6 +67,55 @@ def q4_only(ckpt: str) -> int:
     return 0
 
 
+def q8_state(ckpt: str) -> int:
+    """Diagnostic: which q8-patch operation changes later prefill logits (prefill-only vs decode runs, weights hashed)."""
+    import mlx.core as mx
+    from mlx.utils import tree_flatten
+    from mlx_vlm.utils import load
+
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_gdn_prework as q8
+
+    model, _ = load(ckpt)
+    lm = model.language_model
+    mx.random.seed(3)
+    prompt = mx.random.randint(0, 1000, (1, 24))
+
+    def wsum():
+        flat = tree_flatten(lm.parameters())
+        return sum(float(mx.sum(v.astype(mx.float32))) for _, v in flat), len(flat)
+
+    def prefill():
+        return logits_run(lm, prompt, 0)[0]
+
+    def diff(x, y):
+        return max(abs(p - q) for p, q in zip(x, y, strict=True))
+
+    a = prefill()
+    w0 = wsum()
+    applied = bool(q8.apply_qwen35_gdn_prework_patch())
+    out = {"applied": applied, "w_before": w0}
+    p1 = prefill()
+    p2 = prefill()
+    out["A_P1"], out["P1_P2"] = diff(a, p1), diff(p1, p2)
+    out["w_after_prefill"] = wsum()
+    logits_run(lm, prompt, 1)
+    out["w_after_decode1"] = wsum()
+    p3 = prefill()
+    out["A_P3"], out["P1_P3"] = diff(a, p3), diff(p1, p3)
+    names = [k for k, _ in tree_flatten(lm.parameters())]
+    out["extra_attrs"] = sorted(
+        {
+            k
+            for m in lm.modules()
+            for k in vars(m)
+            if k.startswith("_fused") or "plan" in k or "cache" in k.lower()
+        }
+    )
+    out["n_params"] = len(names)
+    print(json.dumps(out), flush=True)
+    return 0
+
+
 def main(ckpt: str) -> int:
     import mlx.core as mx
     from mlx_vlm.utils import load
@@ -118,6 +167,8 @@ def main(ckpt: str) -> int:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 2 and sys.argv[2] == "q8state":
+        sys.exit(q8_state(sys.argv[1]))
     if len(sys.argv) > 2 and sys.argv[2] == "q4only":
         sys.exit(q4_only(sys.argv[1]))
     sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else CKPT))
