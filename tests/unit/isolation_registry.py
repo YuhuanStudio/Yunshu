@@ -6,12 +6,9 @@ A new patch must be added here with a rule, or test_isolation_registry fails.
 """
 
 OPEN: dict[str, str] = {
-    "arch/qwen35/kernels/omlx/__init__.py::apply": "A9",
     "arch/qwen35/kernels/omlx/qwen35_verify_sdpa_split.py::apply_qwen35_verify_sdpa_split_patch": "A11",
     "kernels/gdn_prefill.py::install": "A4",
     "arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": "A18",
-    "arch/qwen35/kernels/omlx/qwen35_verify_qmm.py::_patch_verify_grouped_linears": "A8",
-    "arch/qwen35/kernels/omlx/qwen35_verify_qmm.py::_patch_verify_swiglu": "A8",
     "arch/qwen35/kernels/omlx/qwen35_verify_qmm.py::apply_verify_qmm_patch": "A7",
     "blocks/kv.py::install": "A13",
     "kernels/batch_invariant.py::install": "A5/A6",
@@ -21,6 +18,9 @@ OPEN: dict[str, str] = {
 }
 
 GATED: dict[str, str] = {
+    "arch/qwen35/kernels/omlx/__init__.py::apply": "A9; arms the mlx_vlm speculative verify functions; the row-exact request is process state written only by constrained_spec: reachable only from a speculative forward, and only qwen35 / qwen4 declare a drafter (test_spec_verify_families)",
+    "arch/qwen35/kernels/omlx/qwen35_verify_qmm.py::_patch_verify_swiglu": "A8; also dormant (_is_armed never True in production): reachable only from a speculative forward, and only qwen35 / qwen4 declare a drafter (test_spec_verify_families)",
+    "arch/qwen35/kernels/omlx/qwen35_verify_qmm.py::_patch_verify_grouped_linears": "A8; also dormant (_is_armed never True in production): reachable only from a speculative forward, and only qwen35 / qwen4 declare a drafter (test_spec_verify_families)",
     "arch/qwen35/kernels/omlx/qwen35_verify_linear.py::apply": "ops.linear verify helpers run only from a speculative forward and only qwen35 / qwen4 declare a drafter "
     "(test_spec_verify_families); gemma4 / nemotron_h never reach them in the round driver (no stock speculative runner)",
     "kernels/attn_prefill.py::_install": "shape-gated (bf16, batch 1, causal, plain KV, D=256, no sinks) and bit-identical to stock outside split mode "
@@ -86,4 +86,4 @@ GATED: dict[str, str] = {
     "vlm_engine.py::_quantize_shape_safety_patch": "scoped context manager",
 }
 
-OPEN_BUDGET = 12
+OPEN_BUDGET = 9
