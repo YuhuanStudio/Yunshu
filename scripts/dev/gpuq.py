@@ -2245,6 +2245,12 @@ def wait(ids: list[str], max_seconds: float | None = None) -> int:
                 state in FINAL and (state != "done" or j.get("rc") != 0 or bool(issues))
             )
         )
+    if pending:
+        unfinished = [jid for jid, j in jobs if j and j.get("state") not in FINAL]
+        print(
+            f"gpuq: --max-seconds elapsed with {len(unfinished)} job(s) unfinished: {' '.join(unfinished)}",
+            file=sys.stderr,
+        )
     # An unfinished job takes precedence: callers must keep waiting even if a peer failed.
     return 2 if pending else (1 if bad else (3 if contended else 0))
 
@@ -2542,7 +2548,13 @@ def main() -> int:
     if a.op == "status":
         status()
     elif a.op == "log":
-        sys.stdout.write((LOGS / f"{a.id}.log").read_text())
+        path = LOGS / f"{a.id}.log"
+        if path.exists():
+            sys.stdout.write(path.read_text())
+        else:
+            # A pending job has no log yet; say so instead of raising FileNotFoundError.
+            state = _read(JOBS / f"{a.id}.json").get("state", "unknown")
+            print(f"no log yet (job {state})")
     elif a.op == "stats":
         stats(a.hours)
     elif a.op == "restart":
