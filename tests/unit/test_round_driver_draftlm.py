@@ -29,6 +29,7 @@ from test_round_driver_generic import (  # noqa: E402
     tokens,
 )
 
+from yunshu_engine.arch.gemma.assistant import AssistantHandle  # noqa: E402
 from yunshu_engine.round_driver import driver as drv  # noqa: E402
 from yunshu_engine.round_driver import generic  # noqa: E402
 from yunshu_engine.round_driver.draftlm import (  # noqa: E402
@@ -165,7 +166,7 @@ def test_assistant_gets_hidden_state_cache_and_offset():
     ids = prompt(12)
     h = handle()
     oracle = Oracle(lm, ids, 40)
-    d = make(lm, row_drafters=RowDrafters(assistant=oracle))
+    d = make(lm, row_drafters=RowDrafters(assistant=AssistantHandle(oracle)))
     out = run(d, [req(lm, ids, 40, h)])
     assert tokens(out, h) == reference(lm, ids, 40)
     assert h.stats.spec_mode == "gemma4-assistant"
@@ -205,7 +206,9 @@ class RowOracle:
             and mx.allclose(hidden.reshape(-1), want[offset], atol=1e-4).item()
         ]
         assert len(match) == 1, "a call must carry exactly one row's hidden state"
-        assert kv[0][0].shape[2] == kv[1][0].shape[2] == offset + 1, "the K/V is that row's own"
+        assert kv[0][0].shape[2] == kv[1][0].shape[2] == offset + 1, (
+            "the K/V is that row's own"
+        )
         i = match[0]
         self.hits[i] += 1
         j = offset + 1 - len(self.rows[i][0])
@@ -217,13 +220,26 @@ def test_assistant_rows_draft_side_by_side_and_equal_solo_and_spec_off():
     prompts = [prompt(12), prompt(9, salt=3), prompt(15, salt=5)]
     oracle = RowOracle(lm, prompts, 40)
     hs = [handle() for _ in prompts]
-    d = make(lm, row_drafters=RowDrafters(assistant=oracle))
+    d = make(lm, row_drafters=RowDrafters(assistant=AssistantHandle(oracle)))
     out = run(d, [req(lm, p, 40, h) for p, h in zip(prompts, hs, strict=True)])
     for p, h in zip(prompts, hs, strict=True):
         solo_h, off_h = handle(), handle()
-        solo = run(make(lm, row_drafters=RowDrafters(assistant=RowOracle(lm, [p], 40))), [req(lm, p, 40, solo_h)])
+        solo = run(
+            make(
+                lm,
+                row_drafters=RowDrafters(
+                    assistant=AssistantHandle(RowOracle(lm, [p], 40))
+                ),
+            ),
+            [req(lm, p, 40, solo_h)],
+        )
         off = run(make(lm), [req(lm, p, 40, off_h, ngram=False)])
-        assert tokens(out, h) == tokens(solo, solo_h) == tokens(off, off_h) == reference(lm, p, 40)
+        assert (
+            tokens(out, h)
+            == tokens(solo, solo_h)
+            == tokens(off, off_h)
+            == reference(lm, p, 40)
+        )
         assert h.stats.spec_mode == "gemma4-assistant"
         assert h.stats.spec_accepted == h.stats.spec_drafted > 0
     assert all(oracle.hits)
@@ -241,7 +257,7 @@ def test_assistant_with_a_bad_draft_still_equals_plain():
         return [(t + 1) % 64 for t in got[:2]] + got[2:]
 
     oracle.propose_chain = wrong
-    d = make(lm, row_drafters=RowDrafters(assistant=oracle))
+    d = make(lm, row_drafters=RowDrafters(assistant=AssistantHandle(oracle)))
     out = run(d, [req(lm, ids, 40, h)])
     assert tokens(out, h) == reference(lm, ids, 40)
     assert h.stats.spec_drafted > h.stats.spec_accepted

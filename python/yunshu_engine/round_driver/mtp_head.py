@@ -135,6 +135,9 @@ class MtpHead:
     def __init__(self, model: Any) -> None:
         self.model = model
 
+    def drafter(self) -> MtpDrafter:
+        return MtpDrafter(self)
+
     @classmethod
     def load(
         cls,
@@ -231,6 +234,27 @@ class MtpHead:
 
     def logits(self, hidden: mx.array) -> mx.array:
         return self.model._lm_head_fn(hidden)
+
+
+def load_head(
+    model_path: str, lm: Any, mtp_head: Any, room_bytes: int | None
+) -> MtpHead:
+    """The checkpoint's MTP head for the family's declared drafter (``arch.manifest.MtpHead``)."""
+    if mtp_head is None:
+        raise RuntimeError(
+            "checkpoint MTP head requested (YUNSHU_GENERIC_HEAD) but this model family declares no "
+            "MTP-head drafter (arch Traits.mtp_head): set YUNSHU_GENERIC_HEAD=off"
+        )
+    try:
+        head = MtpHead.load(model_path, lm, mtp_head, room_bytes)
+    except Exception as exc:
+        raise RuntimeError(
+            f"checkpoint MTP head requested (YUNSHU_GENERIC_HEAD) but failed to load: {exc}"
+        ) from exc
+    logger.info(
+        "Round driver: checkpoint MTP head loaded (drafter %s)", mtp_head.drafter
+    )
+    return head
 
 
 class MtpDrafter(NgramDrafter):

@@ -19,16 +19,7 @@ SHARED_DIRS = ("yunshu_engine/blocks", "yunshu_engine/kernels")
 ARCH = "yunshu_engine.arch"
 
 # file under python/ -> (number of import nodes that reach yunshu_engine.arch, reason). Counts may only go down.
-ALLOW: dict[str, tuple[int, str]] = {
-    "yunshu_engine/kernels/lane_layers.py": (
-        1,
-        "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
-    ),
-    "yunshu_engine/kernels/batch_invariant.py": (
-        2,
-        "shared block reaches an arch module; move the call behind LoadHooks / a registry hook (REF-GUARD-ARCH)",
-    ),
-}
+ALLOW: dict[str, tuple[int, str]] = {}
 
 
 def _is_arch(module: str) -> bool:
@@ -68,7 +59,10 @@ def _arch_imports(rel: str, base: Path = PY) -> list[tuple[int, str]]:
             target = _resolve(rel, node.level, node.module)
             if _is_arch(target):
                 hits.append((node.lineno, target))
-            elif any(alias.name == "arch" and _is_arch(f"{target}.arch") for alias in node.names):
+            elif any(
+                alias.name == "arch" and _is_arch(f"{target}.arch")
+                for alias in node.names
+            ):
                 hits.append((node.lineno, f"{target}.arch"))
     return hits
 
@@ -104,7 +98,9 @@ def test_shared_code_arch_imports_only_shrink() -> None:
         "shared block/kernel imports an arch package (move the call behind a registry hook, or allowlist "
         f"with a reason): {new}; sites (line, module): {sites}"
     )
-    assert not stale, f"allowlist entries no longer in the code (delete or lower them): {stale}"
+    assert not stale, (
+        f"allowlist entries no longer in the code (delete or lower them): {stale}"
+    )
 
 
 def test_row_exact_calls_the_registered_provider_in_row_chunks() -> None:
@@ -175,7 +171,9 @@ def test_mlp_block_fused_moe_comes_from_the_registered_provider(monkeypatch) -> 
     from yunshu_engine.blocks import mlp as blocks_mlp
 
     assert forward._project is blocks_mlp._project and forward._cat is blocks_mlp._cat
-    monkeypatch.setitem(blocks_mlp._PROVIDERS, "fused_moe", None)  # restored at teardown
+    monkeypatch.setitem(
+        blocks_mlp._PROVIDERS, "fused_moe", None
+    )  # restored at teardown
     del blocks_mlp._PROVIDERS["fused_moe"]
     x = object()
     dense, routed = blocks_mlp.DenseMLP(object()), blocks_mlp.RoutedMoE(object())
@@ -195,11 +193,16 @@ def test_mlp_block_fused_moe_comes_from_the_registered_provider(monkeypatch) -> 
 
 
 def test_int8_tile_and_lane_virtual_have_no_arch_import() -> None:
-    for rel in ("yunshu_engine/kernels/int8_tile.py", "yunshu_engine/kernels/lane_virtual.py"):
+    for rel in (
+        "yunshu_engine/kernels/int8_tile.py",
+        "yunshu_engine/kernels/lane_virtual.py",
+    ):
         assert _arch_imports(rel) == [], rel
 
 
-def test_int8_tile_provider_is_registered_and_fails_loud_when_missing(monkeypatch) -> None:
+def test_int8_tile_provider_is_registered_and_fails_loud_when_missing(
+    monkeypatch,
+) -> None:
     pytest.importorskip("mlx.core")
     from yunshu_engine.kernels import int8_tile
 
@@ -213,7 +216,9 @@ def test_int8_tile_provider_is_registered_and_fails_loud_when_missing(monkeypatc
     assert int8_tile._tree_verify() is stub
 
 
-def test_lane_virtual_provider_is_registered_and_fails_loud_when_missing(monkeypatch) -> None:
+def test_lane_virtual_provider_is_registered_and_fails_loud_when_missing(
+    monkeypatch,
+) -> None:
     pytest.importorskip("mlx.core")
     from yunshu_engine.kernels import lane_virtual
 
@@ -226,18 +231,28 @@ def test_lane_virtual_provider_is_registered_and_fails_loud_when_missing(monkeyp
     assert seen == ["language"]
 
 
-def test_arch_import_resolution_handles_relative_and_absolute_forms(tmp_path: Path) -> None:
-    assert _resolve("yunshu_engine/blocks/x.py", 2, "arch.qwen35") == "yunshu_engine.arch.qwen35"
-    assert _resolve("yunshu_engine/blocks/x.py", 1, "arch") == "yunshu_engine.blocks.arch"
-    assert _resolve("yunshu_engine/blocks/x.py", 0, "yunshu_engine.arch.qwen4") == "yunshu_engine.arch.qwen4"
+def test_arch_import_resolution_handles_relative_and_absolute_forms(
+    tmp_path: Path,
+) -> None:
+    assert (
+        _resolve("yunshu_engine/blocks/x.py", 2, "arch.qwen35")
+        == "yunshu_engine.arch.qwen35"
+    )
+    assert (
+        _resolve("yunshu_engine/blocks/x.py", 1, "arch") == "yunshu_engine.blocks.arch"
+    )
+    assert (
+        _resolve("yunshu_engine/blocks/x.py", 0, "yunshu_engine.arch.qwen4")
+        == "yunshu_engine.arch.qwen4"
+    )
     assert _is_arch("yunshu_engine.arch") and _is_arch("yunshu_engine.arch.qwen35")
-    assert not _is_arch("yunshu_engine.archive") and not _is_arch("yunshu_engine.blocks")
+    assert not _is_arch("yunshu_engine.archive") and not _is_arch(
+        "yunshu_engine.blocks"
+    )
     probe = tmp_path / "yunshu_engine" / "blocks"
     probe.mkdir(parents=True)
     (probe / "probe.py").write_text(
-        "from yunshu_engine import arch\n"
-        "def f():\n"
-        "    from ..arch.qwen35 import x\n"
+        "from yunshu_engine import arch\ndef f():\n    from ..arch.qwen35 import x\n"
     )
     hits = _arch_imports("yunshu_engine/blocks/probe.py", base=tmp_path)
     assert [m for _, m in hits] == ["yunshu_engine.arch", "yunshu_engine.arch.qwen35"]

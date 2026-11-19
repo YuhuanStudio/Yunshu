@@ -9,7 +9,7 @@ import pytest
 pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
-from yunshu_engine.round_driver import dspark  # noqa: E402
+from yunshu_engine.arch.deepseek import dspark  # noqa: E402
 
 
 def _ckpt(tmp_path, taps=(40, 41, 42), stages=(0, 1, 2), extra_keys=()):

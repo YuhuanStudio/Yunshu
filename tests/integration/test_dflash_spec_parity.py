@@ -140,7 +140,11 @@ def engine():
             isinstance(mod, nn.Linear) and mod.weight.shape[-1] % 64 == 0
         ),
     )
-    batch_invariant.install(lm, model=model, packed=False)
+    from yunshu_engine.arch.qwen35.kernels import omlx
+
+    batch_invariant.install(
+        lm, model=model, packed=False, providers=omlx.invariant_providers()
+    )
     batch_invariant.set_active(True)
     ragged_kv.install()
     ragged_kv.set_dense_lane(True)

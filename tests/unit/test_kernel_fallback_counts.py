@@ -228,6 +228,13 @@ def test_batch_invariant_sg8_miss_is_counted(monkeypatch):
     from yunshu_engine.kernels import batch_invariant
 
     monkeypatch.setitem(batch_invariant._STATE, "active", True)
+    monkeypatch.setitem(
+        batch_invariant._STATE,
+        "providers",
+        batch_invariant.Providers(
+            qmm=qwen35_verify_qmm, pack_projections=lambda *a, **k: 0, packed_linear=None
+        ),
+    )
     monkeypatch.setattr(qwen35_verify_qmm, "sg8_eligible", lambda *a, **k: False)
     linear = nn.QuantizedLinear(64, 64, bias=False, group_size=64, bits=4)
     linear._yunshu_invariant = True

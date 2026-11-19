@@ -171,7 +171,14 @@ def install(
             kernels["attn_prefill"] = (
                 attn_prefill.arithmetic_id() if attn_prefill.enable() else None
             )
-        kernels["invariant"] = install_invariant(lm, model=model, packed=False)
+        from yunshu_engine.arch.qwen35.kernels import omlx as qwen35_omlx
+
+        kernels["invariant"] = install_invariant(
+            lm,
+            model=model,
+            packed=False,
+            providers=qwen35_omlx.invariant_providers(),
+        )
 
         # Every prompt piece uses the same arithmetic, while decode and
         # speculative verify retain their own invariant kernels. Only the
@@ -238,6 +245,7 @@ def install(
             # Copy-row budget for the driver's MTP verify, fused
             # residual+norm layers and a reduced draft vocabulary.
             from yunshu_engine.arch.qwen35 import mtp_lane
+            from yunshu_engine.arch.qwen35.kernels import omlx
 
             from .draft_vocab import DRAFT_VOCAB
             from .draft_vocab import install as install_draft_vocab
@@ -247,7 +255,9 @@ def install(
                 settings.get("YUNSHU_SPEC_COPY_ROWS"),
                 mtp_lane.verify_max_rows(bool(kernels.get("lane_linear")), lm),
             )
-            kernels["lane_layers"] = lane_layers.install()
+            kernels["lane_layers"] = lane_layers.install(
+                omlx.invariant_providers().qmm
+            )
             found = install_draft_vocab(drafter, lm, DRAFT_VOCAB, tokenizer)
             kernels["draft_vocab"] = DRAFT_VOCAB if found else None
         # Invariant kernels cost little per extra verify row and peak at 6

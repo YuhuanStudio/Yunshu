@@ -5,6 +5,8 @@ Needs the tile kernels (Metal), like the quantized fixture of test_round_driver.
 
 import pytest
 
+from yunshu_engine.blocks import span as _span
+
 mx = pytest.importorskip("mlx.core")
 
 PROMPTS = [
@@ -19,13 +21,13 @@ N = 20
 def one_atom_prefill_segments(monkeypatch):
     """The tiny model's prefill is not split-invariant (the 27B's NAX / BQ32 prefill is): one atom per
     segment pins prefill so the test isolates the decode / verify forwards."""
-    from yunshu_engine.round_driver.layer import PackedLayer
+    from yunshu_engine.arch.qwen35.layer import PackedLayer
 
     monkeypatch.setattr(
         PackedLayer,
         "span_end",
-        lambda self, row, start, budget, *, atom, scoring=False: self.cut(
-            row, start, atom
+        lambda self, row, start, budget, *, atom, scoring=False: _span.cut(
+            row, start, atom, tail=True
         ),
     )
 
@@ -41,8 +43,9 @@ def tiny():
     from scripts.research.phaseb_verify import tiny_config
 
     from yunshu_engine.arch.qwen35.kernels import omlx
-    from yunshu_engine.blocks import linear as lane_linear
+    from yunshu_engine.arch.qwen35.kernels import omlx as qwen35_omlx
     from yunshu_engine.blocks import kv as ragged_kv
+    from yunshu_engine.blocks import linear as lane_linear
     from yunshu_engine.kernels import gdn_prefill, ragged_attention
     from yunshu_engine.kernels.batch_invariant import install, set_active
 
@@ -56,7 +59,7 @@ def tiny():
     )  # unquantized: no nn.quantize, nothing for the lane to convert
     assert not any(isinstance(m, nn.QuantizedLinear) for _, m in lm.named_modules())
     assert lane_linear.convert(lm)["converted"] == 0
-    install(lm, packed=False)
+    install(lm, packed=False, providers=qwen35_omlx.invariant_providers())
     set_active(True)
     gdn_prefill.install()
     ragged_kv.install()

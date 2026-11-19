@@ -353,48 +353,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-7",
         "single-row lane prefill duplicates the packed prefill math",
     ),
-    "yunshu_engine/blocks/span.py::grid_cut": (
-        "6 prefill",
-        "b",
-        "PU-7",
-        "span cut on the block grid, coded separately per layer family",
-    ),
-    "yunshu_engine/blocks/span.py::aligned_cut": (
-        "6 prefill",
-        "b",
-        "PU-7",
-        "span cut on 64-aligned checkpoints, coded separately per family",
-    ),
-    "yunshu_engine/blocks/span.py::aligned_run": (
-        "6 prefill",
-        "b",
-        "PU-7",
-        "aligned run split, coded separately per family",
-    ),
-    "yunshu_engine/round_driver/layer.py::PackedLayer.cut": (
-        "6 prefill",
-        "b",
-        "PU-7",
-        "packed layer cut, parallel to span_end rules",
-    ),
-    "yunshu_engine/round_driver/layer.py::PackedLayer.span_end": (
-        "6 prefill",
-        "b",
-        "PU-7",
-        "span end rule for the Qwen3.5 packed layer",
-    ),
-    "yunshu_engine/round_driver/layer.py::FlashNextLayer.span_end": (
-        "6 prefill",
-        "b",
-        "PU-7",
-        "span end rule for Flash-Next, separate from the packed layer",
-    ),
-    "yunshu_engine/round_driver/layer.py::GenericLayer.span_end": (
-        "6 prefill",
-        "b",
-        "PU-7",
-        "span end rule for the generic layer, separate from the packed layer",
-    ),
     "yunshu_engine/blocks/linear.py::prefill_kernel_id": (
         "6 prefill",
         "b",
@@ -527,14 +485,14 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
-BUDGET = 76
+BUDGET = 69
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "1 attention": 18,
     "2 gdn": 11,
     "3 moe": 4,
     "4 linear": 8,
     "5 kv": 6,
-    "6 prefill": 14,
+    "6 prefill": 7,
     "7 speculative": 11,
     "9 hooks": 2,
     "10 thresholds": 2,

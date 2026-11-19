@@ -252,6 +252,7 @@ def setup_serve(model, *, driver: bool = False) -> dict:
     from yunshu_engine.arch.qwen35.kernels.omlx import is_nax_available
     from yunshu_engine.blocks import kv as ragged_kv
     from yunshu_engine.kernels.batch_invariant import install as install_invariant
+    from yunshu_engine.arch.qwen35.kernels import omlx as qwen35_omlx
     from yunshu_engine.kernels.batch_invariant import set_active
 
     info: dict = {}
@@ -265,7 +266,9 @@ def setup_serve(model, *, driver: bool = False) -> dict:
     info["verify"] = apply_verify_kernels(row_exact=False)
     nax = is_nax_available()
     info["nax"] = nax
-    info["invariant"] = install_invariant(lm, model=model, packed=nax)
+    info["invariant"] = install_invariant(
+        lm, model=model, packed=nax, providers=qwen35_omlx.invariant_providers()
+    )
     set_active(False)
     if ragged_kv.supports(lm):
         ragged_kv.install()

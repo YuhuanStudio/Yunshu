@@ -56,9 +56,15 @@ def main():
 
     from yunshu_engine.arch.qwen35.kernels.omlx import apply, is_nax_available
     from yunshu_engine.kernels.batch_invariant import install, set_active
+    from yunshu_engine.arch.qwen35.kernels import omlx as qwen35_omlx
 
     apply()
-    info = install(lm, model=model, packed=is_nax_available())
+    info = install(
+        lm,
+        model=model,
+        packed=is_nax_available(),
+        providers=qwen35_omlx.invariant_providers(),
+    )
     out(kind="installed", **info)
     cache = lm.make_cache()
     for s in range(0, 512, 256):

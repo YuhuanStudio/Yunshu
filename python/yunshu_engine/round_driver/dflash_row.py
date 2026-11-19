@@ -83,6 +83,9 @@ class DFlashHead:
         self.block = block  # proposal positions the speculator was trained for (incl. the anchor)
         self.target_ids = target_ids  # [draft vocab]: target token id of every draft token
 
+    def drafter(self) -> DFlashDrafter:
+        return DFlashDrafter(self)
+
     @classmethod
     def load(cls, path: str, language_model: Any) -> DFlashHead:
         import mlx.nn as nn

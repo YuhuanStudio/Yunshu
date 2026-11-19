@@ -6,6 +6,8 @@ comparison at 40-key contexts hides summation-order differences).
 
 import pytest
 
+from yunshu_engine.blocks import span as _span
+
 from .test_round_driver_dflash import _draft, target  # noqa: F401  (fixtures)
 
 mx = pytest.importorskip("mlx.core")
@@ -21,13 +23,13 @@ def one_atom_prefill_segments(monkeypatch):
     """The tiny model's prefill is not split-invariant (the real kernels are): a segment that merges
     atoms only when no row decodes would make solo and beside-others prefills differ in bf16 too.
     One atom per segment pins prefill, so these tests isolate the decode / verify KV path."""
-    from yunshu_engine.round_driver.layer import PackedLayer
+    from yunshu_engine.arch.qwen35.layer import PackedLayer
 
     monkeypatch.setattr(
         PackedLayer,
         "span_end",
-        lambda self, row, start, budget, *, atom, scoring=False: self.cut(
-            row, start, atom
+        lambda self, row, start, budget, *, atom, scoring=False: _span.cut(
+            row, start, atom, tail=True
         ),
     )
 

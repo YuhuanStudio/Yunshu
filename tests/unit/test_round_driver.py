@@ -5,6 +5,7 @@ with drafts that are all accepted (oracle) or all rejected (random head)."""
 
 import pytest
 
+from yunshu_engine.blocks import span as _span
 from yunshu_engine.round_driver.allocate import CostCurve, allocate, chain
 
 mx = pytest.importorskip("mlx.core")
@@ -87,15 +88,15 @@ def one_atom_prefill_segments(monkeypatch, request):
     """The tiny model's prefill is not split-invariant (the 27B's NAX / BQ32 / chunked-GDN prefill is):
     a segment that merges atoms only while no row decodes would make a row's solo and beside-others
     prefills differ. One atom per segment pins prefill, so these tests isolate the decode forwards."""
-    from yunshu_engine.round_driver.layer import PackedLayer
+    from yunshu_engine.arch.qwen35.layer import PackedLayer
 
     if any(k in request.node.name for k in ("atoms", "prompt_tail")):
         return  # these tests are about how segments merge
     monkeypatch.setattr(
         PackedLayer,
         "span_end",
-        lambda self, row, start, budget, *, atom, scoring=False: self.cut(
-            row, start, atom
+        lambda self, row, start, budget, *, atom, scoring=False: _span.cut(
+            row, start, atom, tail=True
         ),
     )
 
@@ -389,7 +390,7 @@ def test_prefill_atoms_merge_up_to_checkpoints_and_the_tail():
     from yunshu_engine.round_driver import driver as drv
 
     d = drv.RoundDriver.__new__(drv.RoundDriver)
-    from yunshu_engine.round_driver.layer import PackedLayer
+    from yunshu_engine.arch.qwen35.layer import PackedLayer
 
     layer = PackedLayer.__new__(PackedLayer)  # the packed prefill plan (layer.py)
     d.chunk = 512
@@ -614,7 +615,7 @@ def test_atoms_grow_with_the_absolute_position():
     from yunshu_engine.round_driver import driver as drv
 
     d = drv.RoundDriver.__new__(drv.RoundDriver)
-    from yunshu_engine.round_driver.layer import PackedLayer
+    from yunshu_engine.arch.qwen35.layer import PackedLayer
 
     layer = PackedLayer.__new__(PackedLayer)  # the packed prefill plan (layer.py)
     d.chunk = 512
@@ -622,10 +623,10 @@ def test_atoms_grow_with_the_absolute_position():
     ids = list(range(2048 + 1024 * 3 + 40))
     row = SimpleNamespace(req=SimpleNamespace(ids=ids), ckpts=[])
     assert [d.atom(p) for p in (0, 1536, 2048, 5000)] == [512, 512, 1024, 1024]
-    assert layer.cut(row, 0, d.atom) == 512
-    assert layer.cut(row, 1536, d.atom) == 2048
-    assert layer.cut(row, 2048, d.atom) == 3072
-    assert layer.cut(row, 2500, d.atom) == 3072  # restored off the grid: alone
+    assert _span.cut(row, 0, d.atom, tail=True) == 512
+    assert _span.cut(row, 1536, d.atom, tail=True) == 2048
+    assert _span.cut(row, 2048, d.atom, tail=True) == 3072
+    assert _span.cut(row, 2500, d.atom, tail=True) == 3072  # restored off the grid: alone
     assert (
         layer.span_end(row, 0, 8192, atom=d.atom) == 2048
     )  # 512-atoms merge up to the switch
@@ -989,7 +990,7 @@ def test_prompt_tail_runs_apart_even_without_a_checkpoint(tiny, monkeypatch):
     from yunshu_engine.round_driver import driver as drv
 
     d = drv.RoundDriver.__new__(drv.RoundDriver)
-    from yunshu_engine.round_driver.layer import PackedLayer
+    from yunshu_engine.arch.qwen35.layer import PackedLayer
 
     layer = PackedLayer.__new__(PackedLayer)  # the packed prefill plan (layer.py)
     d.chunk = 512

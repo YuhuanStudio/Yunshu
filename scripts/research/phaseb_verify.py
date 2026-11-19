@@ -86,6 +86,7 @@ def tiny():
     from yunshu_engine.blocks import kv as ragged_kv
     from yunshu_engine.kernels import arming, gdn_prefill
     from yunshu_engine.kernels.batch_invariant import install, set_active
+    from yunshu_engine.arch.qwen35.kernels import omlx as qwen35_omlx
 
     omlx.apply()
     mx.random.seed(23)
@@ -94,7 +95,7 @@ def tiny():
     nn.quantize(lm, group_size=64, bits=4)
     lane_linear.convert(lm)
     arming.set_stock_rows(lane_linear.PIECE)
-    install(lm, packed=False)
+    install(lm, packed=False, providers=qwen35_omlx.invariant_providers())
     set_active(True)
     gdn_prefill.install()
     ragged_kv.install()

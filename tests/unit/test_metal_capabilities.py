@@ -79,7 +79,12 @@ def test_floating_verify_projection_equals_serial_decode(monkeypatch):
         monkeypatch.setattr(cls, name, getattr(cls, name))
     monkeypatch.setattr(nn.QuantizedLinear, "__call__", nn.QuantizedLinear.__call__)
     monkeypatch.setattr(batch_invariant, "_STATE", {"installed": False, "active": True})
-    batch_invariant.install(SimpleNamespace(named_modules=lambda: []))
+    from yunshu_engine.arch.qwen35.kernels import omlx
+
+    batch_invariant.install(
+        SimpleNamespace(named_modules=lambda: []),
+        providers=omlx.invariant_providers(),
+    )
     projection = nn.Linear(512, 1024, bias=False)
     projection.set_dtype(mx.bfloat16)
     mx.random.seed(77)

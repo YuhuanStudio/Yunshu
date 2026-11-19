@@ -71,18 +71,21 @@ def digest(payload):
 
 def global_state():
     from yunshu_engine.arch.qwen4 import ple_parallel
+    from yunshu_engine.arch.qwen4.kernels import qwen4_gdn, tf_hc_forward
     from yunshu_engine.arch.qwen35 import dflash_apc_window, mtp_lane
     from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm as omlx_q35
     from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_verify_qmm as omlx_q4
     from yunshu_engine.blocks import kv as ragged_kv
     from yunshu_engine.kernels import arming, attn_prefill, batch_invariant, gdn_prefill
-    from yunshu_engine.arch.qwen4.kernels import qwen4_gdn, tf_hc_forward
     from yunshu_engine.round_driver import replay
 
     # counters and cache contents move by design; only mode flags and key sets are pinned
     return {
         "ragged_kv._STATE": dict(ragged_kv._STATE),
-        "batch_invariant._STATE": dict(batch_invariant._STATE),
+        # the providers are the family's kernel modules (not JSON): only the mode flags are pinned
+        "batch_invariant._STATE": {
+            k: v for k, v in batch_invariant._STATE.items() if k != "providers"
+        },
         "gdn_prefill._STATE": dict(gdn_prefill._STATE),
         "gdn_prefill._PREFILL": gdn_prefill.in_prefill(),
         "gdn_prefill._TAIL": gdn_prefill.in_tail(),
@@ -340,8 +343,9 @@ def build(layer, model):
         from scripts.research.phaseb_verify import tiny_config
 
         from yunshu_engine.arch.qwen35.kernels import omlx
-        from yunshu_engine.blocks import linear as lane_linear
+        from yunshu_engine.arch.qwen35.kernels import omlx as qwen35_omlx
         from yunshu_engine.blocks import kv as ragged_kv
+        from yunshu_engine.blocks import linear as lane_linear
         from yunshu_engine.kernels import batch_invariant, gdn_prefill
 
         cfg = asdict(tiny_config())
@@ -359,7 +363,9 @@ def build(layer, model):
         lm.set_dtype(mx.bfloat16)
         nn.quantize(lm, group_size=64, bits=4)
         lane_linear.convert(lm)
-        batch_invariant.install(lm, packed=False)
+        batch_invariant.install(
+            lm, packed=False, providers=qwen35_omlx.invariant_providers()
+        )
         batch_invariant.set_active(True)
         gdn_prefill.install()
         ragged_kv.install()

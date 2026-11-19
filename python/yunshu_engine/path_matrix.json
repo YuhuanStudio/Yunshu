@@ -252,7 +252,7 @@
           "impact": "medium",
           "ev": [
             [
-              "python/yunshu_engine/round_driver/dspark.py",
+              "python/yunshu_engine/arch/deepseek/dspark.py",
               "lone_only = False"
             ],
             [
@@ -552,7 +552,7 @@
           "impact": "high",
           "ev": [
             [
-              "python/yunshu_engine/round_driver/dspark.py",
+              "python/yunshu_engine/arch/deepseek/dspark.py",
               "DeepseekV4DsparkDraftModel"
             ]
           ]
@@ -1212,7 +1212,7 @@
           "why": "lone-row T>1 window; the layer returns the kept position's hidden state (GenericBatch.hidden); a rotating sliding-window cache that would wrap decodes plain",
           "ev": [
             [
-              "python/yunshu_engine/round_driver/draftlm.py",
+              "python/yunshu_engine/arch/gemma/assistant.py",
               "AssistantDrafter"
             ],
             [

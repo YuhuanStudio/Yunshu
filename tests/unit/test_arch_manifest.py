@@ -10,12 +10,9 @@ import pytest
 
 from yunshu_engine.arch import manifest as mf
 from yunshu_engine.arch import registry
-from yunshu_engine.round_driver.layer import (
-    DenseLayer,
-    FlashNextLayer,
-    GenericLayer,
-    PackedLayer,
-)
+from yunshu_engine.arch.qwen4.layer import FlashNextLayer
+from yunshu_engine.arch.qwen35.layer import PackedLayer
+from yunshu_engine.round_driver.layer import DenseLayer, GenericLayer
 
 LAYERS = {
     "qwen35": PackedLayer,

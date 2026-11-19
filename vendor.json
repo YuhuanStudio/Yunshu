@@ -601,7 +601,7 @@
     },
     {
       "kind": "derived",
-      "path": "python/yunshu_engine/round_driver/dspark.py",
+      "path": "python/yunshu_engine/arch/deepseek/dspark.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
       "upstream_paths": [

@@ -23,7 +23,7 @@ from typing import Any
 
 import mlx.core as mx
 
-from .ngram import NgramDrafter
+from yunshu_engine.round_driver.ngram import NgramDrafter
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +103,9 @@ class DSparkHead:
         self.taps = taps
         self.block = block  # proposal length the head was trained for
 
+    def drafter(self) -> DSparkDrafter:
+        return DSparkDrafter(self)
+
     @classmethod
     def load(
         cls, model_path: str, language_model: Any, room_bytes: int | None = None
@@ -168,6 +171,24 @@ class DSparkHead:
         lm = language_model
         model.bind(lm)
         return cls(model, tuple(draft_cfg.target_layer_ids), draft_cfg.proposal_length)
+
+
+def load_head(
+    model_path: str, lm: Any, mtp_head: Any, room_bytes: int | None
+) -> DSparkHead:
+    """The checkpoint's own DSpark head (``YUNSHU_GENERIC_HEAD``); a failed load raises, never a silent run without it."""
+    try:
+        head = DSparkHead.load(model_path, lm, room_bytes)
+    except Exception as exc:
+        raise RuntimeError(
+            f"checkpoint DSpark head requested (YUNSHU_GENERIC_HEAD) but failed to load: {exc}"
+        ) from exc
+    logger.info(
+        "Round driver: checkpoint DSpark head loaded (%d stages, taps %s)",
+        len(head.model.stages),
+        list(head.taps),
+    )
+    return head
 
 
 class DSparkDrafter(NgramDrafter):

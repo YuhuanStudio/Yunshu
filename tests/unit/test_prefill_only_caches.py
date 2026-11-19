@@ -20,7 +20,7 @@ mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
 from yunshu_engine.round_driver import generic  # noqa: E402
-from yunshu_engine.round_driver.layer import GenericLayer  # noqa: E402
+from yunshu_engine.round_driver.layer import GenericLayer
 
 GIB = 1 << 30
 SRC = Path(__file__).resolve().parents[2] / "python/yunshu_engine"

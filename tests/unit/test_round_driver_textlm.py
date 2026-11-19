@@ -17,7 +17,7 @@ pytest.importorskip("mlx_lm")
 
 from yunshu_engine.round_driver import driver as drv  # noqa: E402
 from yunshu_engine.round_driver import textlm  # noqa: E402
-from yunshu_engine.round_driver.layer import GenericLayer, language_model  # noqa: E402
+from yunshu_engine.round_driver.layer import GenericLayer, language_model
 
 VOCAB = 64
 ARGS = dict(

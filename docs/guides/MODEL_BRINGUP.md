@@ -193,7 +193,7 @@ Generic drafters are per row and optional, built by `vlm_engine._generic_row_dra
   vocabulary (it raises on a mismatch);
 - `AssistantDrafter` from `YUNSHU_GEMMA4_ASSISTANT` (`settings.py:243`), used only where `Traits.draft_assistant` is set;
 - the checkpoint's own head through `YUNSHU_GENERIC_HEAD` (`settings.py:242`, experimental, default `off`):
-  `round_driver/dspark.py` loads the DSpark head of DeepSeek-V4-Flash (three MoE stages over target layers 40-42), and
+  `arch/deepseek/dspark.py` loads the DSpark head of DeepSeek-V4-Flash (three MoE stages over target layers 40-42), and
   `round_driver/mtp_head.py` loads the one-layer MTP head that a family declares in `Traits.mtp_head` (GLM-5.3).
   `draftlm.py` (`:221`) picks the head up when `checkpoint_head` is requested.
   `off` is the default until the setting's `decide=` condition is met (identity and ms/round on DeepSeek-V4-Flash).
@@ -317,7 +317,7 @@ before quoting it.
   Traits in the generic package (`TRAITS["deepseek_v4"]`): `chat_encoder="deepseek_v4_chat"` (module `arch/generic/deepseek_v4_chat.py`), `adapt_messages=False`.
   Catalog traits `chat` and `parallel_tools` (no `vision`: the card does not advertise image input). Tool format: DSML V4.
   Prefix cache: admitted by the snapshot contract (`prefix_cache_admitted`), with no model-name check.
-- **Optional drafter.** The DSpark head behind `YUNSHU_GENERIC_HEAD` (`round_driver/dspark.py`), experimental, default `off`. On a 128 GB machine the head is memory-blocked: the load refuses when it does not fit under the memory reserve (`dspark.py:124`).
+- **Optional drafter.** The DSpark head behind `YUNSHU_GENERIC_HEAD` (`arch/deepseek/dspark.py`), experimental, default `off`. On a 128 GB machine the head is memory-blocked: the load refuses when it does not fit under the memory reserve (`dspark.py:124`).
 - **Recorded result.** The commit and CHANGELOG record the 8K follow-up going from 25.5 s to 2.1 s, and the 32K
   follow-up from 104.7 to 2.1 (units as noted above), with token ids equal to a cold run.
 - **Open.** No optimized blocks. Speculation is off by default (DSpark head not yet adopted). Vision and the full receipt

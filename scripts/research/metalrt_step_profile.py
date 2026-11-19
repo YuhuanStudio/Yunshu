@@ -234,12 +234,18 @@ def run_dense(a, mx, tracer):
     from yunshu_engine.arch.qwen35.kernels import omlx
     from yunshu_engine.blocks import kv as ragged_kv
     from yunshu_engine.kernels.batch_invariant import install as install_invariant
+    from yunshu_engine.arch.qwen35.kernels import omlx as qwen35_omlx
     from yunshu_engine.kernels.batch_invariant import set_active
 
     model, processor = load(str(a.model))
     lm = model.language_model
     omlx.apply()
-    install_invariant(lm, model=model, packed=omlx.is_nax_available())
+    install_invariant(
+        lm,
+        model=model,
+        packed=omlx.is_nax_available(),
+        providers=qwen35_omlx.invariant_providers(),
+    )
     set_active(True)
     ragged_kv.install()
     ragged_kv.set_dense_lane(True)
