@@ -491,6 +491,10 @@ def cmd_refequiv(a) -> int:
         print(f"{a.model}: checkpoint {entry['dir']} not found in {[str(d) for d in session.model_dirs(a.models_dir)]}", file=sys.stderr)
         return 2
     base, cand = abrun.resolve_arm("base", a.base), abrun.resolve_arm("cand", a.cand, pin=True)
+    if queue.TREE is None:  # PM-SNAPSHOT-RULE: the queued job runs the tool from a frozen copy, not the live worktree
+        queue.TREE = queue.snapshot_tree()
+        print(f"refequiv tool tree: {queue.TREE}")
+    tool_tree = queue.TREE
     modes = a.mode or ["mtp"] + (["dflash"] if "dflash" in entry.get("traits", ()) else [])
     out = Path(a.results or os.environ.get("YUNSHU_VERIFY_RESULTS", "/Volumes/P5Plus/yunshu-build/verify-results")) / "refequiv" / f"{base.commit[:8]}-{cand.commit[:8]}-{entry['id']}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -499,7 +503,7 @@ def cmd_refequiv(a) -> int:
     for m in modes:
         argv += ["--mode", m]
     g = Gpuq()
-    jid = g.submit(f"verify2-refequiv-{entry['id']}", ["env", f"PYTHONPATH={REPO_ROOT}/python", *argv], timeout_min=10 + 6 * len(modes),
+    jid = g.submit(f"verify2-refequiv-{entry['id']}", ["env", f"PYTHONPATH={tool_tree}/python", *argv], timeout_min=10 + 6 * len(modes),
                    mem_gb=float(entry.get("mem_gb", 60)) * 2, priority=a.priority, quiet=True)  # fmt: skip
     print(f"refequiv {base.commit[:8]} -> {cand.commit[:8]} on {entry['id']} ({','.join(modes)}): gpuq job {jid}")
     job = g.wait(jid)

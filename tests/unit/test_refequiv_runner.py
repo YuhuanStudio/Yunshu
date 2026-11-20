@@ -195,3 +195,42 @@ def test_worker_prompt_is_the_same_text_in_every_process_and_new_each_request():
         tok = type("T", (), {"encode": staticmethod(lambda s: list(range(len(s)))), "decode": staticmethod(lambda ids: "x" * len(ids))})
         texts.append([w.prompt_of(tok, 64), w.prompt_of(tok, 64)])
     assert texts[0] == texts[1] and texts[0][0] != texts[0][1]
+
+
+def test_worker_pins_the_depth_model_to_its_priors(monkeypatch):
+    """CostCurve.observe and RoundDriver.chain_ms carry wall time into the draft depth; the worker must neutralise both."""
+    import sys
+    import types
+
+    from yunshu_verify.refequiv import worker
+
+    class CostCurve:
+        def __init__(self):
+            self.points = {}
+
+        def observe(self, rows, ms, weight=0.2):
+            self.points[rows] = ms
+
+    class RoundDriver:
+        def __init__(self):
+            self.chain_ms = 0.0
+
+    alloc = types.ModuleType("yunshu_engine.round_driver.allocate")
+    alloc.CostCurve = CostCurve
+    drv = types.ModuleType("yunshu_engine.round_driver.driver")
+    drv.RoundDriver = RoundDriver
+    pkg = types.ModuleType("yunshu_engine.round_driver")
+    pkg.allocate = alloc
+    for name, mod in (
+        ("yunshu_engine", types.ModuleType("yunshu_engine")),
+        ("yunshu_engine.round_driver", pkg),
+        ("yunshu_engine.round_driver.allocate", alloc),
+        ("yunshu_engine.round_driver.driver", drv),
+    ):
+        monkeypatch.setitem(sys.modules, name, mod)
+    worker.pin_depth_model()
+    c = CostCurve()
+    c.observe(3, 99.0)
+    d = RoundDriver()
+    d.chain_ms = 7.0
+    assert c.points == {} and d.chain_ms == 0.0

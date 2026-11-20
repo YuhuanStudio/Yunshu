@@ -57,6 +57,16 @@ def dump(cdll) -> str:
     return buf.value.decode()
 
 
+def pin_depth_model() -> None:
+    """The draft depth comes from measured wall time (CostCurve.observe, RoundDriver.chain_ms), so the round shape and the
+    specialised kernel names vary run to run. Pin both to their priors (tree-agnostic, from outside the engine)."""
+    from yunshu_engine.round_driver import allocate
+    from yunshu_engine.round_driver.driver import RoundDriver
+
+    allocate.CostCurve.observe = lambda self, rows, ms, weight=0.2: None
+    RoundDriver.chain_ms = property(lambda self: 0.0, lambda self, v: None)
+
+
 class Probe:
     """Hooks ``RoundDriver._decode_step`` / ``_prefill_step`` from outside, so a base tree needs no engine change."""
 
@@ -102,6 +112,7 @@ class Probe:
                 return probe._capture("prefill", lambda d: pre(d, *a, **k), driver)
             return pre(driver, *a, **k)
 
+        pin_depth_model()
         RoundDriver._decode_step = decode
         RoundDriver._prefill_step = prefill
 
