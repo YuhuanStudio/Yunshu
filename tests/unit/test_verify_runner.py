@@ -783,3 +783,27 @@ def test_an_absent_field_fails_its_expectation_instead_of_crashing_the_report():
     for exp in ({"json": "usage.total_tokens", "eq": 7}, {"json": "usage.total_tokens", "eq_sum": ["usage.a", "usage.b"]}, {"json": "usage.x", "matches": "^a"}):
         msg = expect.check(exp, status=200, body={"usage": {"a": 1}}, headers={}, text="")
         assert msg is not None, exp  # a FAIL sentence, never an exception
+
+
+def test_known_gap_cell_is_a_strict_expected_failure(monkeypatch):
+    """The model lists cell:<id> in known_gaps: FAIL -> INCONCLUSIVE (named, never green); PASS -> FAIL (the gap closed: make the cell required)."""
+    gap = Ctx(model={"known_gaps": ["cell:c"]})
+
+    def run(ctx, outcome):
+        def fn(c, cx):
+            if outcome == "fail":
+                raise Fail("hit differs from cold")
+            if outcome == "infra":
+                raise ConnectionError("x")
+
+        monkeypatch.setattr(executors, "executor", lambda kind: fn)
+        return runner.run_cell(cell(), ctx)[0]
+
+    failed = run(gap, "fail")
+    assert failed.status == "INCONCLUSIVE" and "known gap" in failed.reasons[0] and "hit differs" in failed.reasons[0]
+    passed = run(gap, "pass")
+    assert passed.status == "FAIL" and "XPASS" in passed.reasons[0] and "remove it" in passed.reasons[0]
+    assert run(gap, "infra").status == "INFRA"
+    other = Ctx(model={"known_gaps": ["cell:other"]})
+    assert run(other, "fail").status == "FAIL" and run(other, "pass").status == "PASS"
+    assert run(Ctx(), "fail").status == "FAIL"

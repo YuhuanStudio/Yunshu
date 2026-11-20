@@ -103,6 +103,19 @@ def judge_process_swap(out: Outcome, before: int | None, after: int | None) -> O
     return out
 
 
+def judge_known_gap(cell: Cell, ctx: Ctx, out: Outcome) -> Outcome:
+    """A strict expected failure: the model lists ``cell:<id>`` in ``known_gaps`` (catalog). The cell's FAIL is then INCONCLUSIVE (a named engine
+    gap, never green); its PASS is a FAIL: the gap closed, so the entry must go and the cell becomes required. INFRA and N/A are untouched."""
+    key = f"cell:{cell.id}"
+    if key not in ((getattr(ctx, "model", None) or {}).get("known_gaps") or ()):
+        return out
+    if out.status == "FAIL":
+        return Outcome("INCONCLUSIVE", [f"known gap ({key} in the model's known_gaps): " + "; ".join(out.reasons)[:500]], out.metrics, out.evidence)
+    if out.status == "PASS":
+        return Outcome("FAIL", [f"XPASS: {key} is listed as a known gap but passed: remove it from the model's known_gaps in the catalog so the cell is required"], out.metrics, out.evidence)
+    return out
+
+
 def run_cell(cell: Cell, ctx: Ctx) -> tuple[Outcome, float]:
     t0 = time.monotonic()
     before = process_compressed(ctx.client) if cell.kind in PROCESS_SWAP_KINDS and ctx.client is not None else None
@@ -122,6 +135,7 @@ def run_cell(cell: Cell, ctx: Ctx) -> tuple[Outcome, float]:
             ],
         )
     wall = time.monotonic() - t0
+    out = judge_known_gap(cell, ctx, out)
     if cell.kind in PROCESS_SWAP_KINDS and ctx.client is not None:
         after = process_compressed(ctx.client)
         if out.status == "PASS":
