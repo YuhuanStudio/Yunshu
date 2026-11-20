@@ -1,3 +1,4 @@
+# Upstream (inspired): Blaizzy/mlx-vlm (MIT) models/qwen4_exp/language.py, speculative/cache_state.py @ 92b31ad3
 """Flash-Next native chain verify: the upstream layer loop with shared dense projections, per-row cache transactions."""
 
 from __future__ import annotations

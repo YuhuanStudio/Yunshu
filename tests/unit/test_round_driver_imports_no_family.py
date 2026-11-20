@@ -38,10 +38,6 @@ ALLOW: dict[tuple[str, str], tuple[int, str]] = {
         1,
         "MTP head class constructed by the driver",
     ),
-    ("verify.py", "yunshu_engine.arch.qwen35"): (
-        1,
-        "tree verify module imported by the verify helpers",
-    ),
 }
 
 
