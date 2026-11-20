@@ -583,7 +583,7 @@ def check_prefix_tiers() -> Check | None:
 # Minimums mirror pyproject.toml; a lower version has known breakage (APC, MTP, llguidance
 # schemas), so it is a failure with the upgrade command, not a warning.
 MIN_VERSIONS = {
-    "mlx": "0.32.4",
+    "mlx": "0.32.5.dev0",
     "mlx-lm": "0.32.2",
     "mlx-vlm": "0.7.12",
     "mlx-audio": "0.6.5",

@@ -169,3 +169,119 @@ def test_age_formats_minutes_and_hours():
     assert g._age(0) == "0m00s"
     assert g._age(125) == "2m05s"
     assert g._age(3725) == "1h02m"
+
+
+PYTEST = ["python", "-m", "pytest", "-q"]
+NOT_FOUND = "ERROR: file or directory not found: scripts/dev/a.py scripts/dev/b.py\n"
+
+
+def test_space_in_one_argument_is_refused_before_shipping():
+    assert g.several_paths_in_one_arg(PYTEST + ["a.py b.py"])
+    assert not g.several_paths_in_one_arg(PYTEST + ["a.py", "b.py"])
+    assert not g.several_paths_in_one_arg(["echo", "a b"])
+
+
+def test_quoted_file_list_is_a_loud_error_even_with_exit_zero():
+    assert g.nothing_ran_error(PYTEST + ["a.py b.py"], 0, "") == g.ONE_ARG_MESSAGE
+
+
+def test_pytest_exit_4_is_nothing_ran_and_names_the_pytest_error():
+    msg = g.nothing_ran_error(PYTEST + ["a.py"], 4, "junk\n" + NOT_FOUND)
+    assert msg.startswith("m3run: NOTHING RAN (pytest exit 4) — this is not a pass")
+    assert "not found" in msg
+
+
+def test_pytest_exit_5_is_nothing_ran():
+    msg = g.nothing_ran_error(["python3", "-m", "pytest"], 5, "")
+    assert msg == "m3run: NOTHING RAN (pytest exit 5) — this is not a pass"
+
+
+def test_normal_pytest_exits_are_untouched():
+    assert g.nothing_ran_error(PYTEST + ["a.py"], 0, "1 passed\n") is None
+    assert g.nothing_ran_error(PYTEST + ["a.py"], 1, "1 failed\n") is None
+
+
+def test_exit_4_from_a_non_pytest_command_is_not_flagged():
+    assert g.nothing_ran_error(["ls", "nope"], 4, NOT_FOUND) is None
+
+
+def test_check_args_subcommand_refuses_with_exit_2(capsys):
+    assert g.main(["check-args", "--", *PYTEST, "a.py b.py"]) == 2
+    assert capsys.readouterr().err.strip() == g.ONE_ARG_MESSAGE
+    assert g.main(["check-args", "--", *PYTEST, "a.py", "b.py"]) == 0
+
+
+def test_nothing_ran_subcommand_prints_the_message_and_returns_zero(tmp_path, capsys):
+    tail = tmp_path / "tail"
+    tail.write_text(NOT_FOUND)
+    rc = g.main(
+        ["nothing-ran", "--rc", "4", "--tail-file", str(tail), "--", *PYTEST, "a.py"]
+    )
+    assert rc == 0
+    assert "NOTHING RAN (pytest exit 4)" in capsys.readouterr().err
+    tail.write_text("1 passed\n")
+    assert (
+        g.main(["nothing-ran", "--rc", "0", "--tail-file", str(tail), "--", *PYTEST])
+        == 0
+    )
+    assert capsys.readouterr().err == ""
+
+
+def test_a_shell_string_is_not_refused_and_its_pytest_exit_4_still_counts():
+    shell = ["bash", "-c", "cd sub && python -m pytest -q a.py b.py"]
+    assert not g.several_paths_in_one_arg(shell)
+    assert not g.several_paths_in_one_arg(
+        ["bash", "-c", "cd x && python tool.py --out y.py"]
+    )
+    assert g.nothing_ran_error(shell, 0, "") is None
+    assert "NOTHING RAN" in g.nothing_ran_error(
+        shell, 4, "ERROR: file or directory not found: a.py b.py"
+    )
+
+
+def test_client_gone_when_the_parent_was_reparented_to_pid_1():
+    # the session died: the queued shell is an orphan now, its ppid is launchd (1)
+    assert g.client_gone(recorded_ppid=900, current_ppid=1) is True
+
+
+def test_client_gone_when_the_ppid_changed_to_something_else():
+    assert g.client_gone(recorded_ppid=900, current_ppid=77) is True
+
+
+def test_client_alive_when_the_ppid_still_matches():
+    assert g.client_gone(recorded_ppid=900, current_ppid=900) is False
+
+
+def test_client_gone_is_false_when_either_side_is_unknown():
+    assert g.client_gone(None, 900) is False
+    assert g.client_gone(900, None) is False
+    assert g.client_gone(None, None) is False
+
+
+def test_client_recorded_as_pid_1_is_gone_even_if_it_never_changes():
+    assert g.client_gone(recorded_ppid=1, current_ppid=1) is True
+
+
+def test_render_status_flags_only_queued_jobs_whose_client_is_gone():
+    text = (
+        "now=2000\n"
+        "## q-orphan\nid=q-orphan\nstate=queued\nlock=1\npid=15399\nclient=1500\nqueued=1000\n"
+        "wt=/a\ncmd=orphaned\nalive=1\nppid=1\n"
+        "## q-live\nid=q-live\nstate=queued\nlock=1\npid=15589\nclient=1600\nqueued=1100\n"
+        "wt=/b\ncmd=live\nalive=1\nppid=1600\n"
+    )
+    report = g.render_status(text)
+    lines = report.splitlines()
+    orphan_line = next(line for line in lines if "orphaned" not in line and "waiting 16" in line)
+    assert "ORPHAN" in orphan_line and "/a" in orphan_line
+    live_line = next(line for line in lines if "waiting 15" in line)
+    assert "ORPHAN" not in live_line and "/b" in live_line
+
+
+def test_render_status_running_jobs_are_never_marked_orphan():
+    text = (
+        "now=2000\n"
+        "## run\nid=run\nstate=running\nlock=1\npid=42\nclient=1500\nstarted=1000\nwt=/a\ncmd=x\n"
+        "alive=1\nppid=1\n"
+    )
+    assert "ORPHAN" not in g.render_status(text)

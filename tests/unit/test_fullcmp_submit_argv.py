@@ -192,7 +192,9 @@ def test_self_check_refuses_a_missing_model(fake_world, monkeypatch):
     plan = fr.plan_batch(_b1_rows()[:2], "B1", fake_world["pin"])
     bad = fr.self_check(plan.jobs)
     assert bad, "a job with a missing model must not pass the self-check"
-    assert any("input path does not exist" in p for ps in bad.values() for p in ps)
+    # the wording differs by path root (model path vs input path); the claim is that the missing path is named
+    missing = str(fake_world["tmp"] / "nope")
+    assert any(missing in p for ps in bad.values() for p in ps), bad
 
 
 def test_job_body_naming_the_main_checkout_is_refused(monkeypatch, tmp_path):

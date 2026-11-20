@@ -77,6 +77,9 @@ def store_dir_for(label: str, cand: Arm, results: str | Path | None = None) -> P
 
 
 # -- arms (checkouts) --------------------------------------------------------------------------------------------------------
+SPEED_STALL_MIN = 45  # the paired speed worker prints only per finished pair; a 128K cold prefill is silent for many minutes
+
+
 @dataclass
 class Arm:
     name: str
@@ -143,11 +146,24 @@ def _dirty_hash(path: Path) -> str:
     return "" if parts == [""] else sha(parts, n=8)
 
 
-def resolve_arm(name: str, spec: str, trees: Path | None = None) -> Arm:
+GATE_SUITES = ("full", "long-gate", "long")  # a verdict that gates a merge: its candidate is a pinned snapshot
+
+
+def resolve_arm(name: str, spec: str, trees: Path | None = None, pin: bool = False) -> Arm:
     """A git ref gets a pinned detached worktree (reused by commit); an existing checkout is used as is, its uncommitted changes
-    hashed into the key so a resume never mixes two states of one tree."""
+    hashed into the key so a resume never mixes two states of one tree. ``pin`` (a gate's candidate): a checkout is pinned to its commit
+    (a worktree under ``trees``, immune to later edits) and a dirty one is refused: the verdict must name a commit."""
     trees = trees or TREES
     p = Path(spec)
+    if pin and p.is_dir() and (p / ".git").exists():
+        if _dirty_hash(p):
+            raise InfraError(f"{name} {spec} has uncommitted changes: a gate's candidate must be a pinned snapshot (commit first, or pass the commit)")
+        commit = git("rev-parse", "HEAD", cwd=p)
+        path = trees / commit[:12]
+        if not (path / ".git").exists():
+            trees.mkdir(parents=True, exist_ok=True)
+            git("worktree", "add", "--detach", str(path), commit, cwd=p)
+        return Arm(name, spec, commit, path, "")
     if p.is_dir() and (p / ".git").exists():
         return Arm(
             name, spec, git("rev-parse", "HEAD", cwd=p), p.resolve(), _dirty_hash(p)
@@ -375,7 +391,8 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=Server) -
             )
             text = srv.log.read_text(errors="replace")
             matches = {rx: bool(re.search(rx, text)) for rx in arm.get("engaged_logs") or []}
-            out({"t": "arm", "engaged_spec_mode": mode, "load_s": round(load_s, 2), "log_matches": matches})
+            fallbacks = sorted(set(re.findall(r"Kernel fallback \((\w+)\)", text)))  # yunshu_engine.fallbacks.record, logged once per kind
+            out({"t": "arm", "engaged_spec_mode": mode, "load_s": round(load_s, 2), "log_matches": matches, "kernel_fallbacks": fallbacks})
             out({**base, "status": "done", "load_s": round(load_s, 2)})
         except _OwnServerOnlyError:
             out({**base, "status": "done", "load_s": 0.0})
@@ -532,7 +549,7 @@ class Runner(ExtraStages):
                 parse_kv(a.base_env),
             )
             self.base = resolve_arm("base", a.base, self.trees)
-            self.cand = resolve_arm("cand", a.cand, self.trees)
+            self.cand = resolve_arm("cand", a.cand, self.trees, pin=a.suite in GATE_SUITES)
             if not a.base_not_ancestor_ok:
                 check_base_ancestor(self.base, self.cand)
             for arm, extra in ((self.base, self.base_env), (self.cand, self.cand_env)):
@@ -554,7 +571,7 @@ class Runner(ExtraStages):
             print(f"yunshu-verify ab: {e}", file=sys.stderr)
             return 2
         self.long_ctx = any(s in ("speed_long", "speed_ttft_long", "memory_long", "longqa", "conc") for s in self.stages)  # 32K-128K sessions reserve more memory
-        self.rounds = int(a.reps or 3)
+        self.rounds = int(a.reps or ab.DEFAULT_ROUNDS)
         if self.rounds < 2 and any(ab.STAGES[s].get("timing") for s in self.stages):
             print("yunshu-verify ab: speed needs at least 2 paired rounds (--reps)")
             return 2
@@ -695,7 +712,7 @@ class Runner(ExtraStages):
                 str(events),
             ]
             est = sum(
-                self.cells[c].est_s for r in arms for c in r["cells"]
+                self.cell_est_s(c, spec["cells"]) for r in arms for c in r["cells"]
             ) + 300 * len(arms)
             jid = self.gq.submit(
                 f"ab-{self.a.label[:30]}-{key}",
@@ -837,6 +854,7 @@ class Runner(ExtraStages):
             device=refcache.device_class(),
             prompt_set_sha=hashlib.sha256(params.encode()).hexdigest(),
             settings=settings,
+            runtime=refcache.runtime_id(self.base.python),
         )
 
     def ref_root(self) -> Path:
@@ -1232,7 +1250,8 @@ class Runner(ExtraStages):
         return queue.TREE or REPO_ROOT
 
     def submit_raw(
-        self, key: str, argv: list[str], *, timeout_min: float, mem_gb: float, out_name: str, expect_complete: bool = True, quiet: bool = False
+        self, key: str, argv: list[str], *, timeout_min: float, mem_gb: float, out_name: str, expect_complete: bool = True, quiet: bool = False,
+        stall_min: float | None = None,
     ) -> dict:
         """One gpuq job that is not an arm session: resumable by key; the record says whether it finished and wrote its complete row."""
         d = self.dir
@@ -1248,7 +1267,7 @@ class Runner(ExtraStages):
                 run_argv,
                 timeout_min=timeout_min,
                 mem_gb=mem_gb,
-                stall_min=queue.STALL_MIN,
+                stall_min=stall_min or queue.STALL_MIN,
                 priority=self.a.priority,
                 quiet=quiet,
                 out=out,
@@ -1499,6 +1518,16 @@ class Runner(ExtraStages):
             )
         return self.stage_result(name, fail, infra if not fail else [], nums, inc)
 
+    def cell_est_s(self, cell_id: str, overrides: dict) -> float:
+        """A cell's declared est_s, raised to the token-sized estimate for a ttft cell (its sizes come from ``--ctx`` or the spec)."""
+        from . import pairedspeed as ps
+
+        cell = self.cells[cell_id]
+        if cell.params.get("mode") != "ttft":
+            return cell.est_s
+        toks = (overrides.get(cell_id) or {}).get("tokens") or cell.params.get("tokens") or []
+        return max(cell.est_s, ps.ttft_cell_est_s(toks, int(cell.params.get("max_reps", 5))))
+
     def stage_speed(self) -> dict:
         """TTFT and decode speed of base and candidate: both servers resident, interleaved single requests, engine-side numbers, an
         adaptive stop on the bootstrap interval (``pairedspeed``). One gpuq job, at the idle-gated (quiet) timing priority."""
@@ -1507,7 +1536,8 @@ class Runner(ExtraStages):
         key = "speed.pairs"
         sizes = ps.ctx_sizes(self.a.ctx)  # token targets, fitted to the served tokenizer by the worker
         loads = 1 if self.resident() else 4
-        budget = float(self.a.budget_min) * 60 if self.a.budget_min else (ps.BUDGET_S if self.resident() else ps.BUDGET_ALTERNATING_S)
+        plan = ps.plan_long(sizes, self.resident())  # a 32K+ target: budget, chunk and timeout from the prefill cost, not the short-prompt constants
+        budget = float(self.a.budget_min) * 60 if self.a.budget_min else (plan.get("budget_s") or (ps.BUDGET_S if self.resident() else ps.BUDGET_ALTERNATING_S))
         spec = {
             "run_id": self.run_id,
             "model_dir": str(self.model_dir),
@@ -1519,6 +1549,8 @@ class Runner(ExtraStages):
             "resident": self.resident(),
             "log_dir": str(self.dir / "logs"),
         }
+        if plan:
+            spec["chunk"] = plan["chunk"]
         spec_file = self.dir / f"{key}.spec.json"
         spec_file.write_text(json.dumps(spec, indent=1))
         tree = self.queue_tree()
@@ -1526,13 +1558,17 @@ class Runner(ExtraStages):
         mem = self.speed_mem_gb() * (2 if self.resident() else 1)
         for attempt in range(1 + ab.TIMING_RETRIES):  # a contended or paused job is not a timing measurement: rerun it
             akey = key if attempt == 0 else f"{key}.r{attempt}"
-            rec = self.submit_raw(akey, argv, timeout_min=(budget + 300 * loads) / 60 + 10, mem_gb=mem, out_name=f"{akey}.events.jsonl", quiet=True)
+            rec = self.submit_raw(akey, argv, timeout_min=(budget + ps.LOAD_S * loads + 2 * plan.get("block_s", 0)) / 60 + 10, mem_gb=mem, out_name=f"{akey}.events.jsonl", quiet=True, stall_min=SPEED_STALL_MIN)
             self.gpu_s += float(rec.get("gpu_s") or 0)
             if not (rec.get("contended") or rec.get("paused")) or self.over_budget():
                 break
         rows = [e for e in queue.read_events_any(Path(rec["events"])) if e.get("t") == "result"]
         if not rec.get("complete") or not rows:
-            return self.stage_result("speed", [], [f"the paired speed job did not finish: {rec.get('tail') or rec.get('state')}"], {})
+            why = f"the paired speed job did not finish: {rec.get('tail') or rec.get('state')}"
+            part, lines = ps.rows_from_events(queue.read_events_any(Path(rec["events"])), [ps.Workload(**w) for w in spec["workloads"]], self.tol, spec.get("chunk", 1) if not self.resident() else 1)
+            if part:  # pairs were measured: report them (INCONCLUSIVE, never a verdict) instead of a bare INFRA
+                return self.stage_result("speed", [], [], {"pairs": part, "partial": True, "resident": self.resident(), "tol_pct": self.tol}, [why, *lines])
+            return self.stage_result("speed", [], [why], {})
         res = rows[-1]
         nums = {"pairs": res["rows"], "resident": res["resident"], "tol_pct": self.tol, "client_wall_is_secondary": True}
         if res["verdict"] == "FAIL":
@@ -1547,11 +1583,13 @@ class Runner(ExtraStages):
         return 2 * self.speed_mem_gb() <= RESIDENT_MAX_GB
 
     def speed_mem_gb(self) -> float:
+        from . import pairedspeed as ps
+
         """The paired speed job runs short requests: it reserves the plain measured peak, not the 128K peak a memory_long stage of the same suite needs."""
         return queue.mem_gb(
             self.entry,
             self.a.models_dir,
-            "speed_long" in self.stages or "speed_ttft_long" in self.stages,
+            "speed_long" in self.stages or "speed_ttft_long" in self.stages or any(ps.is_long(s) for s in ps.ctx_sizes(self.a.ctx)),
         )
 
     def stage_gspec_speed(self) -> dict:

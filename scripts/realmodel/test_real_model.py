@@ -46,13 +46,13 @@ async def main(model: str) -> int:
                 completion_id="smoke",
                 model=model,
                 delta_content=out.new_text,
-                finish_reason=out["finish_reason"],
+                finish_reason=out.finish_reason,
             )
             sys.stdout.write(out.new_text)
             sys.stdout.flush()
             text += out.new_text
         if out.finished:
-            finish = out["finish_reason"]
+            finish = out.finish_reason
             break
     format_openai_done()
     print(

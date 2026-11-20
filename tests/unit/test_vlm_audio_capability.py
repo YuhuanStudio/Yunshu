@@ -10,6 +10,8 @@ import pytest
 
 from yunshu_engine.vlm_engine import VLMEngine, _config_has_audio
 
+from .host_paths import unreadable_reason
+
 MODELS = Path("/Volumes/P5Plus/models")
 
 
@@ -31,8 +33,9 @@ def test_config_markers():
 )
 def test_real_checkpoint_configs(name, audio):
     cfg = MODELS / name / "config.json"
-    if not cfg.exists():
-        pytest.skip("checkpoint not on this machine")
+    reason = unreadable_reason(cfg)
+    if reason:
+        pytest.skip(f"checkpoint config not readable here: {reason}")
     assert _config_has_audio(json.loads(cfg.read_text())) is audio
 
 

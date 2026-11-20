@@ -630,6 +630,36 @@ def prompt_corpus_problems(
     return problems
 
 
+def evidence_problems(jobs: list[Job], table) -> list[str]:
+    """Before any model load: every engine's expected spec mode needs an evidence-table entry (else the cell's engagement
+    check can only fail at the END of the run: 'engaged None' / 'no per-request acceptance item'). AR modes and
+    probe-only engines carry no table entry."""
+    import fullcmp_engaged as fe
+
+    problems = []
+    for engine in dict.fromkeys(j.engine for j in jobs):
+        mode = _expected_spec_mode(engine)
+        if mode is None or mode in fe.AR_MODES or fe.manifest_key(engine) in fe.PROBE_ONLY_ENGINES:
+            continue
+        if fe.mode_entry(table, engine, mode) is None:
+            problems.append(f"{engine}: no evidence-table entry for expected mode {mode!r} (the engagement check would fail after the run)")
+    return problems
+
+
+def output_problems(jobs: list[Job]) -> list[str]:
+    """Before any model load: a cell writes a fresh file (tfbench refuses an existing one), so a leftover raw file for a
+    planned engine x cell x rep fails that job; profile rows are rewritten, not checked."""
+    out = []
+    for j in jobs:
+        if "-prof" in j.label:
+            continue
+        for c in j.cells:
+            p = raw_path(j.engine, c["id"], j.rep)
+            if p.exists():
+                out.append(f"{p} exists; a fullcmp cell writes a fresh file")
+    return out
+
+
 def raw_path(engine: str, cell_id: str, rep: int) -> Path:
     return RAW_ROOT / engine / f"{cell_id}-r{rep}.jsonl"
 
@@ -2150,6 +2180,13 @@ def main(argv=None) -> int:
     if prov:
         for p in prov:
             print(f"refusing: provenance: {p}", file=sys.stderr)
+        return 2
+    import fullcmp_engaged as fe
+
+    pre = evidence_problems(plan.jobs, fe.load_table()) + output_problems(plan.jobs)
+    if pre:  # M27-1: what used to fail after the whole run fails here, before any model load
+        for p in pre:
+            print(f"refusing: preflight: {p}", file=sys.stderr)
         return 2
 
     if a.dry_run or a.self_check:

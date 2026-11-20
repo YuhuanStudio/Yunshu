@@ -365,3 +365,25 @@ def test_an_m5_on_an_old_macos_or_without_nax_kernels_cannot_enable(monkeypatch)
             lambda: pytest.fail("no NAX: the header must not load"),
         )
         assert not nax_prefill.enable() and not nax_prefill.enabled()
+
+
+def test_lane_source_matches_main_qmm_abi():
+    """MLX main added `typename U` after aligned_N and a `k_end` argument to qmm_t_nax_tgp_impl; the lane call must pass both."""
+    import inspect
+
+    src = inspect.getsource(nax_prefill.compiled)
+    assert "true, bfloat, {bm}, 64, {bn}, {wm}, {wn}>" in src
+    assert "dims[0], dims[1], dims[2], dims[0]," in src
+
+
+def test_parity_script_dry_run():
+    import importlib.util
+    from pathlib import Path
+
+    path = (
+        Path(__file__).resolve().parents[2] / "scripts/research/mlxmain_lane_parity.py"
+    )
+    spec = importlib.util.spec_from_file_location("mlxmain_lane_parity", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.main(["--dry-run", "--bits", "4"]) == 0

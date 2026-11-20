@@ -73,8 +73,8 @@ classifiers = [
 # install stays light on machines that only need text.
 dependencies = [
     # ── Apple ML Stack (text path only) ──
-    # qmv copies select version-matched arithmetic for mlx f8aaf49d (0.32.4).
-    "mlx>=0.32.4",
+    # MLX main at a pinned commit (see [tool.uv.sources]); qmv copies select version-matched arithmetic (0.32.4 and later).
+    "mlx>=0.32.5.dev0",
     "mlx-lm>=0.32.2",
     # ── Model / Tokenizer ──
     "transformers>=5.22.2",
@@ -202,6 +202,11 @@ dev = [
     "pytest-xdist>=3.8",
     "ruff>=0.11.0",
 ]
+
+[tool.uv.sources]
+# One MLX build for every platform path: main at 14dc9c673 (g/beta float32 gated_delta_update, staged NAX QMM, qmv_nax),
+# built into a single wheel with Metal. Re-pin by changing rev, then update vendor.json and run just vendor-check.
+mlx = { git = "https://github.com/ml-explore/mlx", rev = "14dc9c673bce9a51dca4e58f5b2ccae80736431d" }
 
 [tool.ruff]
 line-length = 88
