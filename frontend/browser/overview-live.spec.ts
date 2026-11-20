@@ -20,7 +20,7 @@ function status(over: Json = {}): Json {
       },
       {
         id: "Small",
-        type: "llm",
+        kind: "llm",
         loaded: false,
         loading: false,
         pinned: false,
@@ -174,7 +174,7 @@ test.describe("overview tells the truth about the engine", () => {
         models: [
           {
             id: "A",
-            type: "llm",
+            kind: "llm",
             loaded: true,
             loading: false,
             pinned: false,

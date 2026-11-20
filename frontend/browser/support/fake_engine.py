@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 
 STARTED = time.monotonic()
 BOOT = uuid.uuid4().hex[:12]
-state = {"seq": 0, "ring": [], "busy": False, "load_error": None, "models": [{"id": "org/e2e-model", "type": "VLMEngine", "loaded": True, "loading": False, "pinned": False}]}
+state = {"seq": 0, "ring": [], "busy": False, "load_error": None, "models": [{"id": "org/e2e-model", "kind": "vlm", "loaded": True, "loading": False, "pinned": False}]}
 
 app = FastAPI()
 

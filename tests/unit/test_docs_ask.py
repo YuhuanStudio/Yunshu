@@ -82,7 +82,7 @@ def engine(log, *, loaded=True, status=200, stream=None):
         if request.url.path == "/v1/yunshu/status":
             return httpx.Response(
                 status,
-                json={"models": [{"id": "local", "type": "vlm", "loaded": loaded}]},
+                json={"models": [{"id": "local", "kind": "vlm", "loaded": loaded}]},
             )
         if request.url.path == "/v1/models":
             return httpx.Response(

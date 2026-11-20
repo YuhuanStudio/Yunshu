@@ -390,21 +390,7 @@ def router_for(
                 m
                 for m in status.json().get("models", [])
                 if m.get("loaded")
-                and str(m.get("type", "")).lower()
-                in (
-                    "llm",
-                    "vlm",
-                    "text",
-                    "omni",
-                    "vlmengine",
-                    "mlxengine",
-                    "llmengine",
-                    "enginecore",
-                    "asyncenginecore",
-                    "batchedengine",
-                    "specprefillengine",
-                    "omniengine",
-                )
+                and str(m.get("kind", "")).lower() in ("llm", "vlm", "omni")
             ]
             if not loaded:
                 raise failure("no_model")

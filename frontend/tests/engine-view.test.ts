@@ -120,14 +120,14 @@ test("null or malformed optional fields never fail the status", () => {
     models: [
       {
         id: "a",
-        type: "llm",
+        kind: "llm",
         loaded: true,
         loading: false,
         pinned: false,
         size_gb: null,
         idle_s: "x",
       },
-      { id: "b", type: "llm", loaded: false, loading: false, pinned: false },
+      { id: "b", kind: "llm", loaded: false, loading: false, pinned: false },
     ],
     memory: { active_gb: null, total_gb: "n/a", cache_gb: 2 },
   });
