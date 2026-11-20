@@ -19,6 +19,7 @@ from typing import Any
 import mlx.core as mx
 import numpy as np
 
+from . import engagement
 from .constraint_eos import GrammarDeadEndError
 from .tool_call_grammar import apply_bitmask
 
@@ -270,11 +271,17 @@ class ConstraintGuide:
         self.vocab_size = vocab_size
         self.words = (vocab_size + 31) // 32
         self.lane_rounds = 0
+        self._fast_counted = False
         c = processor._constraint
         self._saved_arg = bool(inspect.signature(c.rollback).parameters)
 
     def arms(self, token):
         return False
+
+    def _count_fast(self):
+        if not self._fast_counted:
+            self._fast_counted = True  # once per request, not per token
+            engagement.count("grammar_mask_fast")
 
     def mask(self):
         p = self.processor
@@ -288,6 +295,7 @@ class ConstraintGuide:
 
             if c._dead:
                 raise GrammarDeadEndError("Grammar constraint has no valid next token")
+            self._count_fast()
             out = np.zeros((self.words,), dtype=np.int32)
             if not c._done and not c._matcher.is_stopped():
                 # llguidance requires exactly its tokenizer width, while the
@@ -304,6 +312,7 @@ class ConstraintGuide:
                 bits = np.zeros(self.words * 32, dtype=np.uint8)
                 bits[allowed] = 1
             else:
+                self._count_fast()
                 bits = np.zeros(self.words * 32, dtype=np.uint8)
                 values = np.asarray(mask, dtype=np.uint8)
                 bits[: min(len(values), self.vocab_size)] = values[: self.vocab_size]

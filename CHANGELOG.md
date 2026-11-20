@@ -141,6 +141,7 @@ patch release collects them.
 
 ### Fixed
 
+- The `grammar_mask_fast` engagement counter sat on a path the round driver never takes (it masks through `ConstraintGuide.mask()`), so the real-model cell always read 0; it now counts there, once per request.
 - Flash-Next / Qwen4 concurrent prefills could deadlock in the PLE prefetch: the MLX thread awaiting one span's prefetch
   counted as a disk read, while the prefetch sat behind another span's read that waited for that count to drop. Eight
   concurrent rows hung until the client timeout (tiny Flash-Next: 300 s timeout → 1.82 s; real Flash-Next oQ2.5e, 8 rows:

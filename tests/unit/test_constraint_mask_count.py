@@ -25,3 +25,21 @@ def test_fast_mask_engagement_counts_one_per_request():
     other = ConstraintProcessor(_Fast(), tokenizer=None)
     other(mx.zeros((1,)), logits)
     assert engagement.snapshot()["grammar_mask_fast"]["count"] == 2
+
+
+def test_round_driver_guide_counts_fast_mask_once_per_request():
+    """The round driver masks through ConstraintGuide.mask(), not ConstraintProcessor."""
+    from types import SimpleNamespace
+
+    from yunshu_engine.constrained_spec import ConstraintGuide
+
+    class _C(_Fast):
+        def rollback(self):
+            pass
+
+    engagement.reset()
+    proc = SimpleNamespace(_constraint=_C(), _tokenizer=None, _generated=[])
+    guide = ConstraintGuide(proc, 8)
+    for _ in range(3):
+        guide.mask()
+    assert engagement.snapshot()["grammar_mask_fast"]["count"] == 1
