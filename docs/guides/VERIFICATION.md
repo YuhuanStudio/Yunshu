@@ -412,6 +412,35 @@ scripts/dev/yunshu-verify ab --base REF --cand REF --model ID --suite quick --la
   run inside the one session. One prompt size and one model were measured; re-run it for another family before trusting a
   speed cell there.
 
+## Refactor equivalence (`refequiv`)
+
+A lossless refactor changes how the engine is written, not what it computes, so it is judged below the speed pairs: first by
+what the GPU is asked to do, then by what the host spends asking.
+
+```bash
+yunshu-verify refequiv --base 75b35eade --cand fa794931f --model qwen3.8-27b-oq4e-mtp   # modes: mtp (+ dflash when the model has the trait)
+```
+
+One gpuq job starts a worker per tree (the real engine on the real checkpoint, under the Metal interposer
+`libmetalrt_trace3.dylib`, source `scripts/research/metalrt_trace.mm`). The worker hooks `RoundDriver._decode_step` and
+`_prefill_step` from outside, so a base tree needs no engine change.
+
+1. `dispatch_trace_equal`: the ordered Metal dispatches of one decode round and one prefill span (pipeline name, grid, threadgroup,
+   binding count). PASS only when both sequences are identical. A difference reports the first differing dispatch with its
+   neighbours and the per-pipeline count surplus on each side.
+2. `host_overhead_per_round`: the host CPU time (the MLX thread's `thread_time`, so GPU wait is excluded) of the same decode steps on
+   both trees, the two engines alternating ABAB, per-rep medians paired. It reports the median difference in microseconds with a
+   bootstrap CI. The threshold below which a difference is ignored comes from the same run: the base-vs-base spread of
+   alternate reps (2x its CI half-width, never below 20 us). The exact Python call counts of the hot functions and of `mx.*`
+   builtins are compared too; a count difference is reported even when the time is within noise.
+3. Speed pairs (`ab --suite speed`) are needed only when 1 fails or 2 is slower, faster or unclear. Otherwise the report says
+   "no speed pair needed" and the refactor is judged equivalent.
+
+Exit 1 on FAIL (a trace differs, or the host time is clearly slower). A trace difference from an intended change (a new default
+kernel) is a real finding to read, not noise. Pure logic is in `python/yunshu_verify/refequiv/trace_diff.py` (T0 tests
+`tests/unit/test_refequiv_trace_diff.py`, `test_refequiv_runner.py`); mutants (an extra no-op kernel or an extra Python call per
+layer) are caught by trace and counts respectively.
+
 ## Release gate
 
 `yunshu-verify gate [--stages S1,S2,...] [--fresh] [--priority P] [--root DIR]` is the release gate (`scripts/release/gate.sh`

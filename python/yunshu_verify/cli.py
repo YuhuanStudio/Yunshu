@@ -25,6 +25,7 @@ from . import (
     session,
 )
 from . import coverage as cov
+from .gpuq import Gpuq
 from .sources.models import load_catalog
 from .store import ResultStore
 
@@ -475,6 +476,40 @@ def cmd_nightly(a) -> int:
                                 models_dir=a.models_dir, results=a.results, record_golden=False)  # fmt: skip
         failed += 1 if cmd_gpu(ns) else 0
     return 1 if failed else 0
+
+
+def cmd_refequiv(a) -> int:
+    """Refactor equivalence of two commits on one catalog model: Metal dispatch trace + host overhead per round (one gpuq job)."""
+    from .refequiv import runner as rq
+
+    entry = session.catalog_entry(a.model)
+    if "m5" not in entry["devices"]:
+        print(f"{a.model}: not an M5 catalog model", file=sys.stderr)
+        return 2
+    model_dir = next((d / entry["dir"] for d in session.model_dirs(a.models_dir) if (d / entry["dir"]).exists()), None)
+    if model_dir is None:
+        print(f"{a.model}: checkpoint {entry['dir']} not found in {[str(d) for d in session.model_dirs(a.models_dir)]}", file=sys.stderr)
+        return 2
+    base, cand = abrun.resolve_arm("base", a.base), abrun.resolve_arm("cand", a.cand, pin=True)
+    modes = a.mode or ["mtp"] + (["dflash"] if "dflash" in entry.get("traits", ()) else [])
+    out = Path(a.results or os.environ.get("YUNSHU_VERIFY_RESULTS", "/Volumes/P5Plus/yunshu-build/verify-results")) / "refequiv" / f"{base.commit[:8]}-{cand.commit[:8]}-{entry['id']}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    argv = [sys.executable, "-m", "yunshu_verify.refequiv.runner", "--base-tree", str(base.path), "--cand-tree", str(cand.path),
+            "--model", str(model_dir), "--reps", str(a.reps), "--steps", str(a.steps), "--out", str(out)]  # fmt: skip
+    for m in modes:
+        argv += ["--mode", m]
+    g = Gpuq()
+    jid = g.submit(f"verify2-refequiv-{entry['id']}", ["env", f"PYTHONPATH={REPO_ROOT}/python", *argv], timeout_min=10 + 6 * len(modes),
+                   mem_gb=float(entry.get("mem_gb", 60)) * 2, priority=a.priority, quiet=True)  # fmt: skip
+    print(f"refequiv {base.commit[:8]} -> {cand.commit[:8]} on {entry['id']} ({','.join(modes)}): gpuq job {jid}")
+    job = g.wait(jid)
+    print(g.log_tail(jid, 30))
+    if not out.exists():
+        print(f"no result written ({job.state} rc={job.rc})", file=sys.stderr)
+        return 2
+    results = json.loads(out.read_text())
+    print("\n".join(rq.describe(r) for r in results))
+    return 1 if any(r["status"] == "FAIL" for r in results) else 0
 
 
 def cmd_cold_ab_worker(a) -> int:
@@ -957,6 +992,17 @@ def main(argv: list[str] | None = None) -> int:
         help="run the session from this checkout instead of a frozen copy of HEAD",
     )
     g.set_defaults(fn=cmd_gpu)
+    re_ = sub.add_parser("refequiv", help="refactor equivalence: Metal dispatch trace + host overhead per round, base vs cand (decides whether speed pairs are needed)")
+    re_.add_argument("--base", required=True, help="git ref or checkout")
+    re_.add_argument("--cand", required=True, help="git ref or checkout (pinned to its commit)")
+    re_.add_argument("--model", required=True, help="catalog model id")
+    re_.add_argument("--mode", action="append", choices=("mtp", "dflash", "plain"), help="default: mtp, plus dflash when the model has the trait")
+    re_.add_argument("--reps", type=int, default=12)
+    re_.add_argument("--steps", type=int, default=24)
+    re_.add_argument("--priority", type=int, default=2)
+    re_.add_argument("--models-dir")
+    re_.add_argument("--results")
+    re_.set_defaults(fn=cmd_refequiv)
     ni = sub.add_parser(
         "nightly",
         help="the nightly tier over the catalog's nightly models, idle-gated, inside a GPU budget",
