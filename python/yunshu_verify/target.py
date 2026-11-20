@@ -131,6 +131,7 @@ PIN_DEPTH_CODE = (
     "from yunshu_engine.round_driver.driver import RoundDriver\n"
     "allocate.CostCurve.observe = lambda self, rows, ms, weight=0.2: None\n"
     "RoundDriver.chain_ms = property(lambda self: 0.0, lambda self, v: None)\n"
+    "print('verify: draft depth pinned (CostCurve.observe no-op)', file=sys.stderr, flush=True)\n"
     "sys.argv = ['yunshu_cli'] + sys.argv[1:]\n"
     "runpy.run_module('yunshu_cli', run_name='__main__')\n"
 )

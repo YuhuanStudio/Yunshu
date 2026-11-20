@@ -201,6 +201,9 @@ class ExtraStages:
         b, c = self.capture("basepin", cell), self.capture("candpin", cell)
         if b is None or c is None:
             return self.stage_result("proxy", [], ["the base or candidate proxy capture is missing"], {})
+        unpinned = [a for a, d in (("basepin", b), ("candpin", c)) if not d.get("depth_pinned")]
+        if unpinned:  # no proof the pin engaged means it did not: the numbers could vary with wall time
+            return self.stage_result("proxy", [f"the draft-depth pin did not engage on {', '.join(unpinned)} (no pin line in the server log)"], [], {})
         r = proxy.compare(b, c)
         nums = {**r["numbers"], "na": r["na"]}  # prompts neither arm drafted on (no indexed MTP head, GS-9B-NODRAFT): M10 is N/A there, not a failure
         if r["one_sided"] and self.base.commit == self.cand.commit:  # the same tree drafted on one side only: the tool or the machine, not the change

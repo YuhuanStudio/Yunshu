@@ -15,12 +15,15 @@ block, None when the row did not draft. In an A/B arm session the numbers go to 
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from .. import needlelp, specaccept
 from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
 from . import _wire as w
 from .identity import facts
 
+PIN_LINE = "verify: draft depth pinned (CostCurve.observe no-op)"  # printed by target.PIN_DEPTH_CODE when the patch installed
 NEEDLE_TOL = 0.05  # nats: the same engine twice gives the same forward; a lossless change moves the summed gold logprob by bf16 noise at most
 MAL_TOL = 0.01  # tokens per round, absolute: 27B A/A on pinned arms (and unpinned) gave delta exactly 0 on both prompts
 
@@ -109,6 +112,10 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
             else facts(k["facts"]) + "\nQuestion: which ledger volume is on shelf 12?"
         )
         out["mal"][k["name"]] = spec_mal(ctx, text, int(p.get("max_tokens", 128)))
+    log = Path(ctx.vars.get("server_log") or "")
+    out["depth_pinned"] = log.is_file() and PIN_LINE in log.read_text(
+        errors="replace"
+    )  # proof the pin patch ran in this server
     sink = ctx.notes.get("ab_sink")
     if sink:
         sink(cell.id, out)

@@ -50,9 +50,11 @@ def _cell(**p):
     return Cell(id="ab_proxy", covers=("x",), level="L2", kind="proxy", params=p)
 
 
-def _ctx(client, sink=None):
+def _ctx(client, sink=None, log=None):
     return Ctx(
-        client=client, vars={"model": "m"}, notes={"ab_sink": sink} if sink else {}
+        client=client,
+        vars={"model": "m", **({"server_log": str(log)} if log else {})},
+        notes={"ab_sink": sink} if sink else {},
     )
 
 
@@ -90,7 +92,7 @@ def test_gold_tokens_that_do_not_match_the_prompt_tokens_fail_closed():
 def test_compare_flags_moved_values_one_sided_drafters_and_reports_na_for_no_drafter():
     base = {"needle_lp": {"0.5": -2.0}, "mal": {"a": 3.0, "b": 2.0, "c": None}}
     assert proxy.compare(
-        base, {"needle_lp": {"0.5": -2.01}, "mal": {"a": 3.02, "b": 2.0, "c": None}}
+        base, {"needle_lp": {"0.5": -2.01}, "mal": {"a": 3.005, "b": 2.0, "c": None}}
     )["ok"]
     r = proxy.compare(
         base, {"needle_lp": {"0.5": -2.5}, "mal": {"a": 3.0, "b": None, "c": None}}
@@ -155,3 +157,23 @@ def test_the_proxy_stage_runs_on_pinned_arms_of_its_own_and_arm_spec_pins_them()
     from yunshu_verify import ab
 
     assert ab.STAGES["proxy"]["arms"] == ("basepin", "candpin")
+
+
+def test_the_cell_records_whether_the_server_log_shows_the_pin_line(tmp_path):
+    from yunshu_verify import target
+
+    code_line = [
+        ln for ln in target.PIN_DEPTH_CODE.splitlines() if "draft depth pinned" in ln
+    ][0]
+    assert (
+        proxy.PIN_LINE in code_line
+    )  # the line the patch prints is the line the cell looks for
+    on, off = tmp_path / "on.log", tmp_path / "off.log"
+    on.write_text(proxy.PIN_LINE + "\nserving\n")
+    off.write_text("serving\n")
+    cell = _cell(needle_depths=[0.5], needle_facts=60)
+    assert proxy.run(cell, _ctx(Client(), log=on)).evidence["depth_pinned"] is True
+    assert proxy.run(cell, _ctx(Client(), log=off)).evidence["depth_pinned"] is False
+    assert (
+        proxy.run(cell, _ctx(Client())).evidence["depth_pinned"] is False
+    )  # no log: no proof
