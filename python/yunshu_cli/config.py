@@ -89,10 +89,6 @@ def _valid() -> bool:
 
 def _name(key: str) -> str:
     name = settings._normalize_key(key)
-    if name in settings.ALIASES:  # a deprecated former name: act on the setting it now means
-        new = settings.canonical(name)
-        console.print(f"[yellow]Note:[/] {name} is now {new}; using {new}.")
-        name = new
     if name not in settings.REGISTRY:
         close = settings.close_matches(name)
         hint = f" (did you mean {', '.join(close)}?)" if close else ""

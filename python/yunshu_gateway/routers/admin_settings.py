@@ -237,7 +237,6 @@ async def patch_config(body: ConfigPatch, request: Request) -> dict:
     clean: dict[str, Any] = {}
     experimental: list[str] = []
     for name, value in body.settings.items():
-        name = settings.canonical(name)  # a deprecated former name writes the setting it now means
         if name not in settings.REGISTRY:
             hint = settings.close_matches(name)
             errors[name] = "unknown setting" + (

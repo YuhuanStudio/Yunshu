@@ -672,11 +672,6 @@ def _to_text(value: Any) -> str:
     return str(value)
 
 
-def canonical(name: str) -> str:
-    """The registered name a (possibly deprecated alias) name means; any other name comes back unchanged."""
-    return ALIASES.get(name, name)
-
-
 def set_override(name: str, value: Any) -> None:
     """Highest-precedence value (CLI flags, ``--set``); an old alias name is accepted."""
     if name not in ALIASES:

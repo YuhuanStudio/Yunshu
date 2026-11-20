@@ -260,7 +260,7 @@ def serve(
             overrides[key] = value
     for item in set_:
         key, sep, value = item.partition("=")
-        name = settings.canonical(settings._normalize_key(key))
+        name = settings._normalize_key(key)
         if not sep or name not in settings.REGISTRY:
             close = settings.close_matches(name)
             hint = f" (did you mean {', '.join(close)}?)" if close else ""
