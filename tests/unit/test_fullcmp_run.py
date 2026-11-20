@@ -1446,6 +1446,10 @@ def test_supersede_never_overwrites_and_cells_rerun_moves_existing_records(
 
 
 def test_bad_provenance_refuses_before_any_job(pin_file, tmp_path, monkeypatch, capsys):
+    from .host_paths import unreadable_reason
+
+    if (why := unreadable_reason("/Volumes/P5Plus/yunshu-build")) is not None:
+        pytest.skip(why)  # the harness prompt dir it checks first lives on the benchmark volume
     import fullcmp_provenance as fp
 
     monkeypatch.setattr(
