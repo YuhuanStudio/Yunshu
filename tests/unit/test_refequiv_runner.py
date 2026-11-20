@@ -135,3 +135,49 @@ def test_too_few_reps_is_an_error_not_a_verdict(tmp_path):
         raise AssertionError("expected ValueError")
     except ValueError as e:
         assert "at least 8" in str(e)
+
+
+def test_cli_refequiv_submits_one_job_with_both_trees_and_reports(tmp_path, monkeypatch, capsys):
+    import argparse
+    import json
+
+    from yunshu_verify import abrun, cli, session
+
+    entry = {"id": "m", "devices": ["m5"], "dir": "x", "traits": ["dflash"], "mem_gb": 46}
+    (tmp_path / "models" / "x").mkdir(parents=True)
+    monkeypatch.setattr(session, "catalog_entry", lambda m: entry)
+    monkeypatch.setattr(session, "model_dirs", lambda e=None: [tmp_path / "models"])
+    arms = {}
+
+    def resolve(name, spec, pin=False, **kw):
+        arms[name] = spec
+        return type("A", (), {"commit": spec * 8, "path": tmp_path / name})()
+
+    monkeypatch.setattr(abrun, "resolve_arm", resolve)
+    sub = {}
+    res = {"status": "PASS", "mode": "mtp", "dispatch_trace": {}, "call_counts": {"equal": True, "changed": {}, "n_changed": 0},
+           "host_us_per_round": {"base_median": 1, "cand_median": 1, "reps": 8, "threshold_us": 20, "verdict": "same",
+                                 "diff": {"median": 0, "lo": -1, "hi": 1}}, "speed_pairs": False, "speed_pairs_reason": "ok"}  # fmt: skip
+
+    class FakeQ:
+        def submit(self, label, argv, **kw):
+            sub.update(label=label, argv=argv, **kw)
+            out = Path(argv[argv.index("--out") + 1])
+            out.write_text(json.dumps([res]))
+            return "j1"
+
+        def wait(self, jid):
+            return type("J", (), {"state": "done", "rc": 0})()
+
+        def log_tail(self, jid, n=12):
+            return ""
+
+    monkeypatch.setattr(cli, "Gpuq", FakeQ)
+    ns = argparse.Namespace(base="a", cand="b", model="m", mode=None, reps=8, steps=16, priority=2, models_dir=None, results=str(tmp_path))
+    assert cli.cmd_refequiv(ns) == 0
+    argv = sub["argv"]
+    assert arms == {"base": "a", "cand": "b"} and argv.count("--mode") == 2 and "dflash" in argv  # mtp + dflash by trait
+    assert str(tmp_path / "base") in argv and str(tmp_path / "cand") in argv and sub["quiet"] is True
+    assert "PASS" in capsys.readouterr().out
+    res["status"] = "FAIL"
+    assert cli.cmd_refequiv(ns) == 1
