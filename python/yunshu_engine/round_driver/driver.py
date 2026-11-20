@@ -60,7 +60,6 @@ from ..constrained_spec import forced_tokens
 from ..constraint_eos import GrammarDeadEndError
 from ..kernels import preempt
 from ..keyed_sampling import top_k_filter, top_p_filter
-from ..prefill_commit import span_commit_cap
 from ..prompt_ids import ids_array
 from ..serving.work_scheduler import (
     DECODE_EARLY_TOKENS,
@@ -1983,12 +1982,11 @@ class RoundDriver:
         # holding every chunk's KV buffer version until its last chunk.
         advanced = {id(it.row): it.row for it in items}
         t_eval = time.perf_counter()
-        with span_commit_cap():
-            mx.eval(
-                *[d[1] for d in draws],
-                *[a for d in draws if d[2] for a in d[2]],
-                *[a for r in advanced.values() for a in cache_buffers(cast(list, r.cache))],
-            )
+        mx.eval(
+            *[d[1] for d in draws],
+            *[a for d in draws if d[2] for a in d[2]],
+            *[a for r in advanced.values() for a in cache_buffers(cast(list, r.cache))],
+        )
         tm.mark("wait")
         if self.layer.caps.fn_trace and len(span_t) == len(items) + 2:
             self._log_spans(items, span_t, time.perf_counter() - t_eval)

@@ -22,11 +22,9 @@ class Qwen4Hooks(LoadHooks):
         self._direct_norms = False
 
     def before_load(self, config: dict) -> None:
-        # MLX bills a command-buffer commit for every large bound buffer (expert banks exceed its
-        # 50 MB default cap twice per MoE layer); raising the caps before the first Metal command
-        # removes those commits (-0.6 to -1.0 ms per plain Flash-Next step, same tokens).
-        # A user-set value wins.
-        os.environ.setdefault("MLX_MAX_MB_PER_BUFFER", "100000")
+        # Only the op cap is raised. A raised per-buffer MB cap gave no decode gain on MLX main and
+        # made a 48-layer prompt span hold 20-25 GiB of command-buffer temporaries (main reads the cap per
+        # commit); the stock 50 MB keeps the prefill workspace at the 0.32.4 level. A user-set value wins.
         os.environ.setdefault("MLX_MAX_OPS_PER_BUFFER", "200")
 
     def collect_weights(self, weights: dict, external_ple: bool) -> dict:

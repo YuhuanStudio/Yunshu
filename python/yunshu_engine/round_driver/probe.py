@@ -15,7 +15,6 @@ from typing import Any
 import mlx.core as mx
 
 from yunshu_engine.arch.qwen35.forward import Segment
-from yunshu_engine.prefill_commit import span_commit_cap
 
 from .generic import _probe_vocab, cache_arrays
 
@@ -32,8 +31,7 @@ def _segment(
 
 def _span(layer: Any, seg: Segment, start: int) -> Any:
     out = layer.prefill(None, seg, start, start + seg.length)
-    with span_commit_cap():
-        mx.eval(out, *cache_arrays(seg.cache))
+    mx.eval(out, *cache_arrays(seg.cache))
     return out
 
 
