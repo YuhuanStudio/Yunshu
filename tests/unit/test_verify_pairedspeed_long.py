@@ -128,3 +128,67 @@ def test_long_workload_stops_at_its_cap_not_at_the_next_check():
     w = ps.Workload("ttft_cold", 131072, 5)
     _run, rows = ps.run_pairs(arms, [w], budget_s=1e9, clock=lambda: clock[0])
     assert rows[0]["n_pairs"] == 5, "the pilot ran 8 pairs against a cap of 5"
+
+
+def test_request_timeout_never_outlives_the_job_deadline(monkeypatch):
+    """M27-2: a 128K request timeout (1.8e3 s) longer than the job timeout (1.68e3 s) was killed by gpuq mid-recv with no record."""
+    import pytest
+
+    assert ps.capped_timeout(1800.0) == 1800.0, "no deadline set: unchanged"
+    now = [1000.0]
+    monkeypatch.setattr(ps.time, "monotonic", lambda: now[0])
+    ps.set_deadline(1680.0)
+    try:
+        assert ps.capped_timeout(1800.0) == pytest.approx(1680.0 - ps.DEADLINE_MARGIN_S)
+        now[0] += 1600.0
+        assert ps.capped_timeout(1800.0) < 40.0
+        now[0] += 100.0
+        with pytest.raises(ps.DeadlineExceeded):
+            ps.capped_timeout(1800.0)
+        assert ps.deadline_hit()
+    finally:
+        ps.set_deadline(None)
+
+
+def test_ask_converts_a_timeout_at_the_deadline_into_deadline_exceeded(monkeypatch):
+    import pytest
+
+    class Client:
+        def post(self, *a, timeout, **k):
+            assert timeout <= 100.0
+            raise TimeoutError("read timed out")
+
+    ps.set_deadline(100.0 + ps.DEADLINE_MARGIN_S)
+    real = ps.time.monotonic
+    monkeypatch.setattr(
+        ps.time, "monotonic", lambda: real() + 10_000
+    )  # the clock passes the deadline during the request
+    try:
+        monkeypatch.setattr(ps, "capped_timeout", lambda t: min(t, 100.0))
+        with pytest.raises(ps.DeadlineExceeded):
+            ps.ask(Client(), "m", "hi", 1)
+    finally:
+        ps.set_deadline(None)
+
+
+def test_speed_pairs_worker_exits_3_on_deadline_without_a_complete_record(
+    tmp_path, monkeypatch, capsys
+):
+    import json
+    import types
+
+    from yunshu_verify import cli
+
+    def boom(spec, emit):
+        emit({"t": "pair", "workload": "w", "block": 0})
+        raise ps.DeadlineExceeded("late")
+
+    monkeypatch.setattr(ps, "worker", boom)
+    spec, ev = tmp_path / "s.json", tmp_path / "e.jsonl"
+    spec.write_text(json.dumps({"run_id": "r"}))
+    rc = cli.cmd_speed_pairs_worker(
+        types.SimpleNamespace(spec=str(spec), events=str(ev))
+    )
+    rows = [json.loads(x) for x in ev.read_text().splitlines()]
+    assert rc == 3 and "FAILED: deadline" in capsys.readouterr().out
+    assert rows[-1]["t"] == "deadline" and not any(r.get("complete") for r in rows)

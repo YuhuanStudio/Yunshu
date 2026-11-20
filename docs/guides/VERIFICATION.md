@@ -422,7 +422,7 @@ yunshu-verify refequiv --base 75b35eade --cand fa794931f --model qwen3.8-27b-oq4
 ```
 
 One gpuq job starts a worker per tree (the real engine on the real checkpoint, under the Metal interposer
-`libmetalrt_trace3.dylib`, source `scripts/research/metalrt_trace.mm`). The worker hooks `RoundDriver._decode_step` and
+`libmetalrt_trace4.dylib`, source `scripts/research/metalrt_trace.mm`). The worker hooks `RoundDriver._decode_step` and
 `_prefill_step` from outside, so a base tree needs no engine change.
 
 1. `dispatch_trace_equal`: the ordered Metal dispatches of one decode round and one prefill span (pipeline name, grid, threadgroup,
@@ -440,6 +440,12 @@ Exit 1 on FAIL (a trace differs, or the host time is clearly slower). A trace di
 kernel) is a real finding to read, not noise. Pure logic is in `python/yunshu_verify/refequiv/trace_diff.py` (T0 tests
 `tests/unit/test_refequiv_trace_diff.py`, `test_refequiv_runner.py`); mutants (an extra no-op kernel or an extra Python call per
 layer) are caught by trace and counts respectively.
+
+Cost model (M25): the interposer also dumps the bytes each dispatch binds (`metalrt_cap_dump_bytes`), and `refequiv/cost.py` prices the captured
+decode round as `sum(max(bound bytes / bandwidth, launch floor))` (the `cost` block of the result: predicted round time per tree, delta, bytes
+moved). A trace that differs only in launch shapes, with no kernel added, removed or replaced, a predicted round time that moves under 1 % and
+host time within noise skips the wall-clock speed pairs; a changed kernel name is never priced (its arithmetic is not modeled) and always runs
+them. FLOPs are not modeled.
 
 Default gate: `yunshu-verify ab` runs `refequiv` first for a candidate commit whose subject starts `refactor` (or `refactor(scope):`) or
 that carries a `Lossless: yes` line (`--refactor` forces it, `--no-refequiv` skips it; skipped when the arms differ by environment). A

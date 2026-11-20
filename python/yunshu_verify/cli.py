@@ -478,10 +478,19 @@ def cmd_nightly(a) -> int:
     return 1 if failed else 0
 
 
+def refequiv_label(model_id: str, base: str, cand: str) -> str:
+    """One label per (pair, model): gpuq refuses a duplicate active label, so a label of the model alone made a second refequiv (another pair)
+    fail at submit while the first ran."""
+    return f"verify2-refequiv-{model_id}-{base[:7]}-{cand[:7]}"
+
+
 def cmd_refequiv(a) -> int:
     """Refactor equivalence of two commits on one catalog model: Metal dispatch trace + host overhead per round (one gpuq job)."""
     from .refequiv import runner as rq
 
+    if a.reps < rq.MIN_REPS:  # the job would run and then fail in compare()
+        print(f"refequiv: --reps {a.reps} is below the {rq.MIN_REPS} the host-overhead decision needs", file=sys.stderr)
+        return 2
     entry = session.catalog_entry(a.model)
     if "m5" not in entry["devices"]:
         print(f"{a.model}: not an M5 catalog model", file=sys.stderr)
@@ -490,7 +499,12 @@ def cmd_refequiv(a) -> int:
     if model_dir is None:
         print(f"{a.model}: checkpoint {entry['dir']} not found in {[str(d) for d in session.model_dirs(a.models_dir)]}", file=sys.stderr)
         return 2
-    base, cand = abrun.resolve_arm("base", a.base), abrun.resolve_arm("cand", a.cand, pin=True)
+    try:
+        base, cand = abrun.resolve_arm("base", a.base), abrun.resolve_arm("cand", a.cand, pin=True)
+        abrun.check_mlx_pins(base, cand)
+    except abrun.InfraError as exc:  # a refusal at submit: a clean message and exit 2, like `ab`
+        print(f"refequiv: {exc}", file=sys.stderr)
+        return 2
     if queue.TREE is None:  # PM-SNAPSHOT-RULE: the queued job runs the tool from a frozen copy, not the live worktree
         queue.TREE = queue.snapshot_tree()
         print(f"refequiv tool tree: {queue.TREE}")
@@ -503,7 +517,7 @@ def cmd_refequiv(a) -> int:
     for m in modes:
         argv += ["--mode", m]
     g = Gpuq()
-    jid = g.submit(f"verify2-refequiv-{entry['id']}", ["env", f"PYTHONPATH={tool_tree}/python", *argv], timeout_min=10 + 6 * len(modes),
+    jid = g.submit(refequiv_label(entry["id"], base.commit, cand.commit), ["env", f"PYTHONPATH={tool_tree}/python", *argv], timeout_min=10 + 6 * len(modes),
                    mem_gb=float(entry.get("mem_gb", 60)) * 2, priority=a.priority, quiet=True)  # fmt: skip
     print(f"refequiv {base.commit[:8]} -> {cand.commit[:8]} on {entry['id']} ({','.join(modes)}): gpuq job {jid}")
     job = g.wait(jid)
@@ -746,7 +760,12 @@ def cmd_speed_pairs_worker(a) -> int:
             print(json.dumps(ev, sort_keys=True), flush=True)
 
     spec = json.loads(Path(a.spec).read_text())
-    pairedspeed.worker(spec, emit)
+    try:
+        pairedspeed.worker(spec, emit)
+    except pairedspeed.DeadlineExceeded as exc:  # not "complete": the parent rebuilds partial rows from the pair events
+        emit({"t": "deadline", "why": str(exc)})
+        print(f"FAILED: deadline: {exc}", flush=True)
+        return 3
     emit({"t": "complete", "complete": True, "run_id": spec["run_id"]})
     return 0
 
