@@ -634,8 +634,8 @@ class TestSSRFValidation:
                 )
 
 
-class TestFinishVLMLoad:
-    """_finish_vlm_load must call load_processor with a Path, not a string."""
+class TestFinishEngineLoad:
+    """_finish_engine_load must call load_processor with a Path, not a string."""
 
     def test_processor_loaded_with_path_object(self):
         engine = Engine("/models/qwen3-omni")
@@ -648,7 +648,7 @@ class TestFinishVLMLoad:
             with patch(
                 "mlx_vlm.utils.load_processor", return_value=mock_processor
             ) as mock_load:
-                engine._finish_vlm_load("/models/qwen3-omni")
+                engine._finish_engine_load("/models/qwen3-omni")
                 # Must be called with a Path, not a bare string
                 call_arg = mock_load.call_args[0][0]
                 assert isinstance(call_arg, Path), (
@@ -665,7 +665,7 @@ class TestFinishVLMLoad:
 
         with patch.object(Engine, "_build_batch_runner", return_value=MagicMock()):
             with patch("mlx_vlm.utils.load_processor", side_effect=RuntimeError("bad")):
-                engine._finish_vlm_load("/models/qwen3-omni")
+                engine._finish_engine_load("/models/qwen3-omni")
                 # Should survive — _processor stays None
                 assert engine._processor is None
 
