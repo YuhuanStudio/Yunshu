@@ -143,11 +143,24 @@ def _dirty_hash(path: Path) -> str:
     return "" if parts == [""] else sha(parts, n=8)
 
 
-def resolve_arm(name: str, spec: str, trees: Path | None = None) -> Arm:
+GATE_SUITES = ("full", "long-gate", "long")  # a verdict that gates a merge: its candidate is a pinned snapshot
+
+
+def resolve_arm(name: str, spec: str, trees: Path | None = None, pin: bool = False) -> Arm:
     """A git ref gets a pinned detached worktree (reused by commit); an existing checkout is used as is, its uncommitted changes
-    hashed into the key so a resume never mixes two states of one tree."""
+    hashed into the key so a resume never mixes two states of one tree. ``pin`` (a gate's candidate): a checkout is pinned to its commit
+    (a worktree under ``trees``, immune to later edits) and a dirty one is refused: the verdict must name a commit."""
     trees = trees or TREES
     p = Path(spec)
+    if pin and p.is_dir() and (p / ".git").exists():
+        if _dirty_hash(p):
+            raise InfraError(f"{name} {spec} has uncommitted changes: a gate's candidate must be a pinned snapshot (commit first, or pass the commit)")
+        commit = git("rev-parse", "HEAD", cwd=p)
+        path = trees / commit[:12]
+        if not (path / ".git").exists():
+            trees.mkdir(parents=True, exist_ok=True)
+            git("worktree", "add", "--detach", str(path), commit, cwd=p)
+        return Arm(name, spec, commit, path, "")
     if p.is_dir() and (p / ".git").exists():
         return Arm(
             name, spec, git("rev-parse", "HEAD", cwd=p), p.resolve(), _dirty_hash(p)
@@ -532,7 +545,7 @@ class Runner(ExtraStages):
                 parse_kv(a.base_env),
             )
             self.base = resolve_arm("base", a.base, self.trees)
-            self.cand = resolve_arm("cand", a.cand, self.trees)
+            self.cand = resolve_arm("cand", a.cand, self.trees, pin=a.suite in GATE_SUITES)
             if not a.base_not_ancestor_ok:
                 check_base_ancestor(self.base, self.cand)
             for arm, extra in ((self.base, self.base_env), (self.cand, self.cand_env)):
