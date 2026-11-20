@@ -136,7 +136,9 @@ def mtp_head_problem(model_path: str) -> str | None:
         }
         if not shards:
             if standalone_mtp_map(model_path):
-                return None  # the head ships as mtp-weights*.safetensors beside the index
+                return (
+                    None  # the head ships as mtp-weights*.safetensors beside the index
+                )
             return f"no indexed tensor with an MTP prefix ({looked})"
         if not all(
             isinstance(shard, str) and (Path(model_path) / shard).is_file()
