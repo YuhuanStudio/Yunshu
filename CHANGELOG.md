@@ -141,6 +141,10 @@ patch release collects them.
 
 ### Fixed
 
+- Qwen4 / Flash-Next FP8 PLE n-gram tables (`shard_N` uint8 + scalar `weight_scale`, `ple_quant_scheme`
+  `fp8_pertensor`) load correctly: the table scale was applied twice (tiny FP8 pack: max logit error 57 → 1.3,
+  argmax restored). Under `auto` an FP8 table loads to memory; an explicit `ssd`/`ssd-rows` refuses it by name, and
+  an unknown `ple_quant_scheme` raises naming the value.
 - A follow-up turn that re-renders the history reuses the previous prompt. Qwen3.5's chat template drops the `<think>` block of earlier assistant turns, so turn 2 diverged from turn 1's cached sequence right after the assistant header, and a short prompt had no checkpoint before that point (9B follow-up `cached_tokens` 0). The start of every assistant turn is now a checkpoint boundary (every assistant turn, so the boundary depends only on the prompt before it), so the turn that stored it and the turn that restores it cut their prefill at the same place. Only families with split-invariant prefill (Qwen3.8-27B / Qwen3.5 packed path) take this cut: on Flash-Next and the text-mode 9B it changed greedy outputs of a cold prompt (a different prefill split), so they get no new cut until they gain split invariance.
 - A text-only hybrid model (Qwen3.5 on `mlx-lm`) now persists its prefix checkpoints to the SSD tier: the recurrent layer's `ArraysCache` is written and read back, so a restarted server hits from disk instead of re-prefilling.
 - Qwen3.5-family prefill (Qwen3.8-27B) ran the GatedDeltaNet recurrence through `mx.fast.gated_delta_update`, which in MLX 0.32.4 reads the decay as bf16: against the fp32 sequential recurrence its state is 2-23% off and Qwen3.8-27B's KL to an fp32 reference was 0.61 (top-1 agreement 0.88) where the per-token step kernel gives 0.0001. `YUNSHU_PREFILL_GDN` now defaults to `step` (the split-invariant path on the per-token kernel; cold TTFT +0.7-0.9% at 32K / 128K); `chunked` keeps MLX's kernel and `off` is the old "no split-invariant prefill" mode. The setting is part of the APC arithmetic namespace, so existing prefix-cache entries are not reused.

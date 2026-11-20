@@ -25,11 +25,14 @@ from pathlib import Path
 
 from yunshu_engine import paths, settings
 from yunshu_engine.arch.qwen4.family import is_qwen4_family, qwen4_first_module
+from yunshu_engine.arch.qwen4.ple_format import FP8, NONE, detect
 
 logger = logging.getLogger(__name__)
 
 # mlx_vlm.models.qwen4_exp.ple_storage.PLE_MARKER: the n-gram table shards
 PLE_MARKER = ".ple.ple_embedding.ngram_embedding.shards."
+# every tensor of the table, in any layout (affine shards, bf16 shards, FP8 shard_N and weight_scale)
+PLE_GROUP = ".ple.ple_embedding.ngram_embedding."
 
 
 def _cache_key(model_path: Path, index_path: Path) -> str:
@@ -145,18 +148,58 @@ def rows_manifest_for(model_path: Path) -> Path:
     return target
 
 
+def ple_layout(config: dict, model_path) -> str:
+    """The n-gram table's layout (ple_format.detect) from the safetensors headers of the pack's PLE tensors.
+
+    Header-only reads; raises ValueError for a layout that cannot be read exactly (checked on every
+    Qwen4-family load, so a bad table never reaches the model)."""
+    model_path = Path(model_path)
+    index_path = model_path / "model.safetensors.index.json"
+    if not index_path.exists():
+        return NONE
+    weight_map = json.loads(index_path.read_text()).get("weight_map") or {}
+    relevant = {k: f for k, f in weight_map.items() if PLE_GROUP in k}
+    dtypes: dict[str, str] = {}
+    shapes: dict[str, list[int]] = {}
+    for file_name in sorted(set(relevant.values())):
+        with (model_path / file_name).open("rb") as fh:
+            header = json.loads(fh.read(int.from_bytes(fh.read(8), "little")))
+        for key in relevant:
+            if weight_map[key] == file_name and key in header:
+                dtypes[key] = header[key]["dtype"]
+                shapes[key] = header[key]["shape"]
+    return detect(dtypes, config, shapes)
+
+
 def external_ple(config: dict, model_path) -> bool:
     """Switch ``config`` to row-wise PLE reads from the pack's files when that applies.
 
     Returns True when the loader must skip the table's tensors (``is_ple_tensor``)."""
     if not is_qwen4_family(config):
         return False
+    model_path = Path(model_path)
+    layout = ple_layout(config, model_path)
+    if layout == FP8:
+        # FP8 shards are dequantized by mlx-vlm's sanitize (memory path). Row-wise reads of FP8 bytes are not
+        # implemented: an explicit ssd / ssd-rows request is refused, while auto (the default) loads to memory.
+        setting = settings.get("YUNSHU_PLE_STORAGE")
+        if setting in ("ssd", "ssd-rows"):
+            raise ValueError(
+                f"Qwen4 PLE: the n-gram table is FP8 (shard_N uint8 + weight_scale); YUNSHU_PLE_STORAGE={setting} "
+                "needs row-wise FP8 reads, which are not implemented. Use YUNSHU_PLE_STORAGE=auto or memory "
+                "(dequantized to bf16 at load, resident in RAM)."
+            )
+        logger.info(
+            "Qwen4 PLE: n-gram table is FP8 (shard_N uint8 + weight_scale): loaded to memory and dequantized to bf16 "
+            "at load, because row-wise FP8 reads are not implemented (YUNSHU_PLE_STORAGE=%s)",
+            setting,
+        )
+        return False
     text = config.get("text_config")
     if not isinstance(text, dict) or text.get("ple_storage"):
         return False
     if settings.get("YUNSHU_PLE_STORAGE") == "memory":
         return False
-    model_path = Path(model_path)
     index_path = model_path / "model.safetensors.index.json"
     if not index_path.exists():
         return False

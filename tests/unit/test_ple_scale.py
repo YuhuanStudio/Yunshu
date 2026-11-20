@@ -37,6 +37,26 @@ def test_collect_scales_keys():
         )
 
 
+def test_fp8_table_scale_is_not_collected_twice():
+    # an FP8 table (shard_N.weight uint8) is already multiplied by its weight_scale in mlx-vlm's sanitize;
+    # collecting it again would scale every looked-up row a second time
+    fp8 = {
+        "language_model.model.layers.1.ple.ple_embedding.ngram_embedding.shard_0.weight": mx.zeros(
+            (2, 4), dtype=mx.uint8
+        ),
+        "language_model.model.layers.1.ple.ple_embedding.ngram_embedding.weight_scale": mx.array(
+            [0.5], dtype=mx.bfloat16
+        ),
+        "language_model.model.layers.3.ple.ple_embedding.ngram_embedding.shards.0.weight": mx.zeros(
+            (2, 4), dtype=mx.bfloat16
+        ),
+        "language_model.model.layers.3.ple.ple_embedding.ngram_embedding.weight_scale": mx.array(
+            [0.25], dtype=mx.bfloat16
+        ),
+    }
+    assert ple_scale.collect_table_scales(fp8) == {3: 0.25}
+
+
 def test_scale_applied_once_in_float32_and_identity_for_one():
     table = Table()
     lm = _lm(table)

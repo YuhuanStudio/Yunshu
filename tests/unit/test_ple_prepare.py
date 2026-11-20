@@ -22,7 +22,8 @@ TABLE = 5000
 def pack(tmp_path, monkeypatch):
     model = tmp_path / "model"
     model.mkdir()
-    header = {PLE: {"dtype": "U8", "shape": [TABLE], "data_offsets": [0, TABLE]}}
+    # U32 = a packed 4-bit affine shard, the real mlx-community layout (U8 under shards.N is refused as FP8 bytes)
+    header = {PLE: {"dtype": "U32", "shape": [TABLE // 4], "data_offsets": [0, TABLE]}}
     raw = json.dumps(header).encode()
     (model / "m.safetensors").write_bytes(
         struct.pack("<Q", len(raw)) + raw + b"\0" * TABLE

@@ -568,7 +568,10 @@ class Engine(LoadMixin):
         # whose weights must share the same GPU stream as compute
         loop = asyncio.get_running_loop()
         try:
-            await loop.run_in_executor(cast(Any, self._executor), self.load)
+            await loop.run_in_executor(
+                self._executor,  # type: ignore[arg-type]  # ScopedExecutor
+                self.load,
+            )
         except Exception:
             # load() failed — do NOT set _running=True.  The engine has no
             # model and must not be used.  Re-raise so the caller knows.
@@ -1734,7 +1737,10 @@ class Engine(LoadMixin):
             if ev.is_set():
                 next_turn.record("cancelled")
                 return
-            call = await loop.run_in_executor(cast(Any, self._executor), _prepare)
+            call = await loop.run_in_executor(
+                self._executor,  # type: ignore[arg-type]  # ScopedExecutor
+                _prepare,
+            )
             if call is None:
                 logger.debug("next-turn rehearsal skipped (no clean cut)")
                 return

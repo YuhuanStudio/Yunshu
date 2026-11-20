@@ -21,13 +21,21 @@ _LAYER = re.compile(
 
 
 def collect_table_scales(weights: dict) -> dict[int, float]:
-    """{decoder layer index: scale} from tensors named ``...layers.N.ple.ple_embedding.ngram_embedding.weight_scale``."""
+    """{decoder layer index: scale} from tensors named ``...layers.N.ple.ple_embedding.ngram_embedding.weight_scale``.
+
+    An FP8 table (``shard_N.weight`` uint8, see ple_format) is skipped: mlx-vlm's FP8 conversion already
+    multiplies its shards by this scale in ``sanitize``, so applying it again would scale the rows twice."""
     import mlx.core as mx
 
+    from yunshu_engine.arch.qwen4.ple_format import fp8_table_layers
+
+    fp8 = fp8_table_layers(weights)
     out: dict[int, float] = {}
     for key, value in weights.items():
         match = _LAYER.search(key)
         if not match:
+            continue
+        if key[: -len(".weight_scale")] in fp8:
             continue
         if value.size != 1:
             raise ValueError(

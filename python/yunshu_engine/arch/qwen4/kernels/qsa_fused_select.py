@@ -33,7 +33,10 @@ from typing import Any
 import mlx.core as mx
 
 logger = logging.getLogger(__name__)
-COUNTS = {"calls": 0}
+COUNTS: dict = {
+    "calls": 0,
+    "heads": {},
+}  # heads: indexer head count -> calls (the kernel reads it from the scores)
 EXPECTED_SIGNATURE = ("self", "qk", "cache", "position_ids")
 _SORTED: list[Any] = [
     None
@@ -187,11 +190,13 @@ def select_blocks(
 ) -> mx.array:
     """Picked blocks ``[B, T, top_k]`` int32, ascending with ``-1`` first, of the raw fp32 scores
     ``[B, heads, T, blocks]``; ``complete`` is the per-row complete-block count ``[B, T]``."""
-    batch, _, rows, blocks = (int(n) for n in raw.shape)
+    batch, heads, rows, blocks = (int(n) for n in raw.shape)
     COUNTS["calls"] += 1
+    COUNTS["heads"][heads] = COUNTS["heads"].get(heads, 0) + 1
     if COUNTS["calls"] == 1:
         logger.info(
-            "QSA indexer block selection runs as one kernel after the score matmul"
+            "QSA indexer block selection runs as one kernel after the score matmul (indexer heads=%d)",
+            heads,
         )
     if blocks == 0:
         picked = mx.full((batch, rows, top_k), -1, dtype=mx.int32)

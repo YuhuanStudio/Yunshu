@@ -46,6 +46,49 @@ def is_qwen4_family(config: Mapping[str, Any] | None) -> bool:
     return isinstance(text, Mapping) and is_qwen4_type(text.get("model_type"))
 
 
+# The upstream class names of the Qwen4-Exp architecture start with this (``Qwen4ExpForConditionalGeneration``).
+QWEN4_CLASS_PREFIX = "Qwen4Exp"
+
+
+def unregistered_qwen4_type(config: Mapping[str, Any] | None) -> str | None:
+    """The model_type to add to ``QWEN4_MODEL_TYPES`` when ``config`` is a Qwen4-Exp checkpoint the registry does not name.
+
+    Detected by the ``architectures`` class name (``Qwen4Exp*``), with the ``_text`` fold applied to ``model_type``. None when the
+    type is registered or the checkpoint is not a Qwen4-Exp architecture."""
+    if not isinstance(config, Mapping):
+        return None
+    archs = config.get("architectures")
+    if not isinstance(archs, (list, tuple)) or not any(
+        isinstance(a, str) and a.startswith(QWEN4_CLASS_PREFIX) for a in archs
+    ):
+        return None
+    mt = config.get("model_type")
+    if not isinstance(mt, str):
+        text = config.get("text_config")
+        mt = text.get("model_type") if isinstance(text, Mapping) else None
+    if not isinstance(mt, str):
+        return None
+    base = mt[: -len("_text")] if mt.endswith("_text") else mt
+    return None if base in QWEN4_MODEL_TYPES else base
+
+
+def note_unregistered_qwen4(config: Mapping[str, Any] | None) -> str | None:
+    """Count and warn (once per process, via the kernel-fallback channel) when a Qwen4-Exp checkpoint has an unregistered
+    model_type: its MTP, PLE, QSA and fused gates would be skipped. Returns the model_type to add, or None."""
+    from yunshu_engine import fallbacks
+
+    name = unregistered_qwen4_type(config)
+    if name is not None:
+        fallbacks.record(
+            "qwen4_unregistered_model_type",
+            lambda: (
+                f"checkpoint model_type {name!r} has Qwen4-Exp architectures but is not in QWEN4_MODEL_TYPES; "
+                f"add {name!r} to python/yunshu_engine/arch/qwen4/family.py (one line). Until then its Qwen4 gates are skipped"
+            ),
+        )
+    return name
+
+
 def qwen4_module_names(sub: str = "language") -> tuple[str, ...]:
     """Dotted module names (``sub`` = submodule, "" for the package) for every type."""
     suffix = f".{sub}" if sub else ""
