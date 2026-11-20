@@ -12,7 +12,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "python"))
 
-from yunshu_engine.settings import CATEGORIES, MAX_EXPERIMENTAL, REGISTRY  # noqa: E402
+from yunshu_engine.settings import (  # noqa: E402
+    ALIASES,
+    CATEGORIES,
+    MAX_EXPERIMENTAL,
+    REGISTRY,
+)
 
 OUT = ROOT / "docs" / "CONFIGURATION.md"
 
@@ -78,6 +83,14 @@ still wins at runtime (reported as `overridden`).
   when it was added; once measured, the winner becomes the default and the
   flag and losing code path are deleted. At most {MAX_EXPERIMENTAL} exist at a time.
 - **internal**: debugging aids.
+"""
+
+
+ALIASES_INTRO = """An old name is still read from the same sources (overrides, environment,
+config file) when the new name is unset. It logs one deprecation warning per
+process. `yunshu config` shows its source as `env (alias OLD)` or `file (alias OLD)`.
+If both names are set, the new name wins. Old names are removed two minor
+versions after the rename.
 """
 
 
@@ -147,6 +160,14 @@ def render() -> str:
                 out.append(
                     f"| `{s.name}` | {_type(s)} | {_cell(_default(s))} | {s.applies} | {_cell(s.description)} |"
                 )
+        out.append("")
+    if ALIASES:
+        out.append("## Aliases\n")
+        out.append(ALIASES_INTRO)
+        out.append("| Old name | Use instead |")
+        out.append("|---|---|")
+        for old, new in sorted(ALIASES.items()):
+            out.append(f"| `{old}` | `{new}` |")
         out.append("")
     return "\n".join(out).rstrip("\n") + "\n"
 
