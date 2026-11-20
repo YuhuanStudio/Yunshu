@@ -4,9 +4,9 @@
 width) and its decode set (the batch rows join). The layer objects delegate to the functions the driver used
 before, so the arithmetic and the construction order are unchanged.
 
-The engine passes the layer (``vlm_engine``, ``vlm_batch_runner``); without one the driver takes Flash-Next
-when the formats table ``layers`` default layer supports the model, else the fallback layer. ``LayerRegistry.select`` is not the engine's selector: the
-engine's rule is wider (``vlm_engine._round_driver_wanted``: spec family, lane self-test).
+The driver takes its layer as a required keyword (``layer=``); the engine passes one (``vlm_engine``,
+``vlm_batch_runner``). ``LayerRegistry.select`` reads the formats table ``layers`` ``order``; its callers choose
+the layer, and the engine's own rule is wider (``vlm_engine._round_driver_wanted``: spec family, lane self-test).
 """
 
 from __future__ import annotations
@@ -252,7 +252,7 @@ class GenericLayer(_LayerBase):
         if (
             drafter is not None
             or dflash_drafter is not None
-            or any(cls.supports(self.lm) for cls in _layer_classes("default"))
+            or any(cls.supports(self.lm) for cls in _layer_classes("exclusive"))
         ):
             raise ValueError(
                 "round driver: the generic layer takes no drafter and no Flash-Next model"
@@ -348,13 +348,3 @@ def _layer_classes(key: str) -> tuple[type[Any], ...]:
         for module, name in formats.table("layers")[key]
     )
 
-
-# The layers a round driver built without one tries, in the table's ``default`` order, before the ``fallback`` layer
-# (dense and generic models keep the packed default, as the driver always did; ``REGISTRY.select`` would move them).
-def default_layer(lm: Any) -> Any:
-    """The layer a round driver takes when none is passed: the first of the table's default layers that supports the
-    model, else the table's fallback layer."""
-    for cls in _layer_classes("default"):
-        if cls.supports(lm):
-            return cls(lm)
-    return _layer_classes("fallback")[0](lm)

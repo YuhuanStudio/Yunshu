@@ -1,4 +1,4 @@
-"""The layer a test's bare ``RoundDriver`` gets: the old ``default_layer`` rule, unchanged.
+"""The layer a test's bare ``RoundDriver`` gets: the driver's old default rule, unchanged.
 
 ``RoundDriver`` takes its layer as a required keyword. A test that used to build a driver without one passes
 ``layer=layer_for(model)``: Flash-Next when the model is Flash-Next, else packed, as the driver's old default did.

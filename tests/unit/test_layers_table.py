@@ -15,8 +15,8 @@ from yunshu_engine.round_driver import layer as layer_mod  # noqa: E402
 def test_the_table_keeps_the_old_selection_order() -> None:
     names = [name for _, name in formats.table("layers")["order"]]
     assert names == ["FlashNextLayer", "PackedLayer", "DenseLayer", "GenericLayer"]
-    assert [n for _, n in formats.table("layers")["default"]] == ["FlashNextLayer"]
-    assert [n for _, n in formats.table("layers")["fallback"]] == ["PackedLayer"]
+    assert [n for _, n in formats.table("layers")["exclusive"]] == ["FlashNextLayer"]
+    assert set(formats.table("layers")) == {"order", "exclusive"}
 
 
 def test_every_entry_resolves_and_the_registry_lists_them_in_order() -> None:
@@ -41,7 +41,7 @@ def test_the_family_layers_live_in_their_arch_packages() -> None:
     assert not hasattr(layer_mod, "PackedLayer")
 
 
-def test_the_generic_layer_refuses_a_model_a_default_layer_serves(monkeypatch) -> None:
+def test_the_generic_layer_refuses_a_model_an_exclusive_layer_serves(monkeypatch) -> None:
     from types import SimpleNamespace
 
     from yunshu_engine.arch.qwen4 import flashnext
