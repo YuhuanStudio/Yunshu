@@ -1615,6 +1615,8 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
         f"\ngpuq: {state} rc={rc} after {ended - job['started']:.0f}s "
         f"({len(pauser.pauses)} pauses, {pauser.total(ended):.0f}s paused)\n"
     )
+    if gpuq_preflight.nothing_ran(list(job.get("cmd") or []), rc):
+        log.write(f"gpuq: NOTHING RAN (pytest exit {rc}): this is a failure, not a pass\n")
     monitor.record("end", ended)
     log.write(monitor.summary() + "\n")
     log.close()

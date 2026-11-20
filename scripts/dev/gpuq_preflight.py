@@ -134,6 +134,37 @@ def run_precheck(command: str, cwd: str, timeout_s: float = 1800) -> tuple[int, 
     return done.returncode, "\n".join(lines[-40:])
 
 
+NOTHING_RAN_CODES = (4, 5)  # pytest: 4 = usage error / file not found, 5 = no tests collected
+
+
+def _is_pytest(rest: list[str]) -> bool:
+    if not rest:
+        return False
+    if os.path.basename(rest[0]) in ("pytest", "py.test"):
+        return True
+    return any(a == "-m" and b == "pytest" for a, b in zip(rest, rest[1:], strict=False))
+
+
+def pytest_problems(rest: list[str], cwd: str) -> list[str]:
+    """A direct pytest call whose test path is missing exits 4 (nothing ran) after the queue wait: refuse it at submit.
+    A path is an argument ending .py, or starting with tests/ (``::node`` ids are cut). A shell string is not inspected."""
+    if not _is_pytest(rest):
+        return []
+    problems = []
+    for a in rest:
+        if a.startswith("-") or not (a.split("::")[0].endswith(".py") or a.startswith("tests/")):
+            continue
+        path = a.split("::")[0]
+        if not os.path.exists(path if os.path.isabs(path) else os.path.join(cwd, path)):
+            problems.append(f"pytest path does not exist (pytest would exit 4, nothing ran): {path}")
+    return problems
+
+
+def nothing_ran(cmd: list[str], rc: int | None) -> bool:
+    """pytest exit 4/5 (also inside a shell string): nothing ran, which is a failure and never a pass."""
+    return rc in NOTHING_RAN_CODES and (_is_pytest(cmd) or any("pytest" in a for a in cmd))
+
+
 def preflight(cmd: list[str], cwd: str, env: dict[str, str]) -> list[str]:
     """Problems that make ``cmd`` certain to fail; empty when it may run. CPU only:
     compiles the job's script with the job's interpreter (no import, no GPU)."""
@@ -144,6 +175,7 @@ def preflight(cmd: list[str], cwd: str, env: dict[str, str]) -> list[str]:
     if not rest:
         return ["empty command"]
     job_env = {**env, **prefix}
+    problems += pytest_problems(rest, cwd)
     for i, a in enumerate(rest):
         path = None
         if a.startswith(_MODEL_ROOTS):
