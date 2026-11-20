@@ -2096,6 +2096,9 @@ class YunshuAPCManager(APCManager):
             raise ValueError("prefill alignment must be 0 or 64")
         self.prefill_boundary_tokens = frozenset(prefill_boundary_tokens)
         self.prefill_assistant_header = prefill_assistant_header
+        # A turn-start cut splits a cold prefill there: only a family whose prefill is split-invariant (64-aligned
+        # checkpoints, i.e. SPLIT_INVARIANT_PREFILL engaged) may take it without changing its outputs.
+        self.turn_start_cuts = bool(prefill_alignment)
         self.prefill_message_end = prefill_message_end
         # next-turn rehearsal: the end of every earlier assistant turn (the position of the
         # next turn's header) is a forward boundary and a restore point
@@ -3157,7 +3160,11 @@ class YunshuAPCManager(APCManager):
         The next request re-renders this turn's history, so it shares the prompt only up to here: the state
         saved at this point is the one it restores."""
         arr = ids_array(token_ids)
-        if arr is None or self.prefill_assistant_header is None:
+        if (
+            arr is None
+            or self.prefill_assistant_header is None
+            or not self.turn_start_cuts
+        ):
             return 0
         starts = assistant_turn_starts(arr, self.prefill_assistant_header)
         return self.align_prefill_boundary(starts[-1]) if starts else 0
@@ -3172,6 +3179,7 @@ class YunshuAPCManager(APCManager):
                     self.prefill_message_end,
                     self.prefill_turn_boundary,
                     self.prefill_boundary_tokens,
+                    self.turn_start_cuts,
                 )
             return {
                 self.align_prefill_boundary(n)
@@ -3202,7 +3210,7 @@ class YunshuAPCManager(APCManager):
                     assistant = False
                 elif previous == header[0]:
                     assistant = token == header[1]
-                    if assistant:
+                    if assistant and self.turn_start_cuts:
                         turn_starts.append(i + 1)
             if assistant and token in self.prefill_boundary_tokens:
                 boundaries.add(i + 1)

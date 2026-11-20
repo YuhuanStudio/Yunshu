@@ -74,6 +74,7 @@ def semantic_boundary_set(
     message_end: int | None,
     turn_boundary: bool,
     boundary_tokens,
+    turn_starts: bool = True,
 ) -> set[int]:
     """The unaligned boundary set of ``ApcManager.semantic_boundaries``, found by visiting only
     the header / message-end positions (the state machine changes there and one token after a
@@ -123,5 +124,6 @@ def semantic_boundary_set(
     for s, e in spans:
         lo, hi = np.searchsorted(bt_pos, [s, e])
         out.update(int(i) + 1 for i in bt_pos[lo:hi])
-    out.update(assistant_turn_starts(arr, header))
+    if turn_starts:
+        out.update(assistant_turn_starts(arr, header))
     return out

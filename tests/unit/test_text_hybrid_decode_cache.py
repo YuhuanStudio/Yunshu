@@ -118,18 +118,17 @@ def test_text_hybrid_turn_two_reuses_the_reply_cache_and_equals_a_cold_run():
     ]
     hit = chat(warm, turn2)
     assert "apc_store_failed" not in fallbacks.counts()
-    assert hit["cached_tokens"] > 0
-
     cold = chat(engine(), turn2)
     assert cold["cached_tokens"] == 0
     assert hit["text"] == cold["text"]
 
 
 @pytest.mark.skipif(not TINY.is_dir(), reason="tiny qwen35 checkpoint absent (GPU job)")
-def test_text_hybrid_follow_up_that_drops_the_history_think_block_still_reuses_the_prompt():
+def test_text_hybrid_follow_up_that_drops_the_history_think_block_equals_cold():
     """The history assistant turn is rendered without <think>, so turn 2 diverges from turn 1's stored sequence at the assistant turn's start.
 
-    The generation prompt's turn start is a checkpoint boundary, so turn 2 restores it."""
+    The turn start is a cut only where the prefill is split-invariant (alignment 64); this text hybrid is not, so turn 2
+    is a cold prefill and equals the cold engine."""
     import asyncio
 
     from yunshu_engine import fallbacks
