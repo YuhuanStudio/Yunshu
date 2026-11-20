@@ -79,9 +79,14 @@ class Setting:
     # When a changed value takes effect (see ``APPLIES``): "live" (re-read on
     # each use), "reload" (next model load), "restart" (read once at startup).
     applies: str = ""
+    # Deprecated former names. Still read (cli, env, file) when the new name is
+    # unset, with one warning per process per old name; see ``ALIASES``.
+    aliases: tuple[str, ...] = ()
 
 
 REGISTRY: dict[str, Setting] = {}
+# Old name -> the registered name it now means.
+ALIASES: dict[str, str] = {}
 
 CATEGORIES = (
     "model",
@@ -107,12 +112,21 @@ CATEGORIES = (
 def _add(
     name: str, type_: str, default: Any, description: str, category: str, **kw: Any
 ) -> None:
-    if name in REGISTRY:
+    if name in REGISTRY or name in ALIASES:
         raise RuntimeError(f"duplicate setting {name}")
     if category not in CATEGORIES:
         raise RuntimeError(f"{name}: unknown category {category}")
     if type_ == "path":
         kw.setdefault("host_access", True)
+    aliases = tuple(kw.get("aliases", ()))
+    for old in aliases:
+        if old == name or old in REGISTRY or old in ALIASES:
+            raise RuntimeError(f"{name}: alias {old} is not a new name")
+        if not old.startswith("YUNSHU_"):
+            raise RuntimeError(f"{name}: alias {old} must start with YUNSHU_")
+    for old in aliases:
+        ALIASES[old] = name
+    kw["aliases"] = aliases
     REGISTRY[name] = Setting(name, type_, default, description, category, **kw)
 
 
@@ -659,8 +673,9 @@ def _to_text(value: Any) -> str:
 
 
 def set_override(name: str, value: Any) -> None:
-    """Highest-precedence value (CLI flags, ``--set``)."""
-    _setting(name)
+    """Highest-precedence value (CLI flags, ``--set``); an old alias name is accepted."""
+    if name not in ALIASES:
+        _setting(name)
     _overrides[name] = _to_text(value)
     _invalidate_file_cache()
 
@@ -827,15 +842,52 @@ def raw(name: str) -> tuple[str | None, str]:
 
 def _raw(name: str) -> tuple[str | None, str]:
     s = _setting(name)
-    if name in _overrides:
-        return _overrides[name], "cli"
-    env = os.environ.get(name)
+    text, source = _raw_key(s, s.name)
+    if not s.aliases:
+        return text, source
+    return _raw_with_aliases(s, text, source)
+
+
+def _raw_key(s: Setting, key: str) -> tuple[str | None, str]:
+    """cli / env / file value stored under ``key`` (the new name or an alias)."""
+    if key in _overrides:
+        return _overrides[key], "cli"
+    env = os.environ.get(key)
     if env is not None and (env.strip() != "" or s.empty_is_value):
         return env, "env"
-    file_value = _file().get(name)
+    file_value = _file().get(key)
     if file_value is not None:
         return file_value, "file"
     return None, "default"
+
+
+_deprecated_warned: set[str] = set()
+_conflict_warned: set[str] = set()
+
+
+def _raw_with_aliases(
+    s: Setting, text: str | None, source: str
+) -> tuple[str | None, str]:
+    for old in s.aliases:
+        old_text, old_source = _raw_key(s, old)
+        if old_text is None:
+            continue
+        if text is not None:
+            # The new name wins; the alias is ignored.
+            if old not in _conflict_warned:
+                _conflict_warned.add(old)
+                logger.warning(
+                    "setting %s is ignored because %s is also set; remove %s",
+                    old,
+                    s.name,
+                    old,
+                )
+            return text, source
+        if old not in _deprecated_warned:
+            _deprecated_warned.add(old)
+            logger.warning("setting %s is deprecated, use %s", old, s.name)
+        return old_text, f"{old_source} (alias {old})"
+    return text, source
 
 
 def _parse(s: Setting, text: str) -> Any:
@@ -935,7 +987,7 @@ def unknown_names(
     env = os.environ if environ is None else environ
     names = {k for k in env if k.startswith("YUNSHU_")} | set(_file())
     out = []
-    for name in sorted(names - REGISTRY.keys()):
+    for name in sorted(names - REGISTRY.keys() - ALIASES.keys()):
         out.append((name, close_matches(name)))
     return out
 
