@@ -44,3 +44,19 @@ def test_the_real_tree_reads_its_pin_and_this_interpreters_build_is_readable():
     root = Path(__file__).resolve().parents[2]
     assert mlxpin.tree_pin(root) is None or len(mlxpin.tree_pin(root)) >= 7
     assert mlxpin.venv_mlx() is not None
+
+
+def test_refequiv_refusal_is_a_clean_stderr_message_and_exit_2(tmp_path, monkeypatch, capsys):
+    """The CLI path (argparse to cmd_refequiv): the return value is the process exit code (__main__ does sys.exit(main())); no traceback."""
+    from yunshu_verify import abrun, cli, session
+
+    (tmp_path / "ckpt").mkdir()
+    monkeypatch.setattr(session, "catalog_entry", lambda m: {"id": m, "devices": ["m5"], "dir": "ckpt", "traits": []})
+    monkeypatch.setattr(session, "model_dirs", lambda d: [tmp_path])
+    old = tree(tmp_path / "t") if (tmp_path / "t").mkdir() is None else None
+    arm = abrun.Arm("base", "596a3ffb1", "596a3ffb1564", old, "")
+    monkeypatch.setattr(abrun, "resolve_arm", lambda name, spec, trees=None, pin=False: arm)
+    monkeypatch.setattr(mlxpin, "venv_mlx", lambda python=None: MAIN)
+    rc = cli.main(["refequiv", "--base", "596a3ffb1", "--cand", "HEAD", "--model", "m", "--results", str(tmp_path / "r")])
+    cap = capsys.readouterr()
+    assert rc == 2 and "Traceback" not in cap.err and "predates" in cap.err and "docs/guides/MLX_PIN.md" in cap.err and "MLXMAIN_DEPLOY" not in cap.err

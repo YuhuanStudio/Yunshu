@@ -1,7 +1,7 @@
 """CPU preflight: an arm's tree must target the MLX build of the venv it runs in (its own Metal kernels are compiled against that MLX).
 
 A base that predates the MLX main pin (merge daa44f789) run in the shared venv (MLX main) fails at the first kernel compile
-(``nax_prefill_lane_tgp_impl`` 13 vs 14 args) after the job has held a GPU slot: refuse at submit instead.
+(``nax_prefill_lane_tgp_impl`` 13 vs 14 args); docs/guides/MLX_PIN.md after the job has held a GPU slot: refuse at submit instead.
 """
 
 from __future__ import annotations
@@ -51,5 +51,5 @@ def mismatch(name: str, commit: str, tree: Path, python: str | None = None, venv
     return (
         f"{name} {commit[:9]} {what}; the venv it runs in has mlx {version}. Its own Metal kernels target the MLX it pins, so they fail to "
         f"compile against this one. Use a {name} at or after {PIN_MERGE} (the MLX main pin), or an arm venv with the matching mlx "
-        "(own-venv marker, see MLXMAIN_DEPLOY.md)"
+        "(own-venv marker; see docs/guides/MLX_PIN.md)"
     )
