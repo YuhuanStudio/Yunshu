@@ -734,27 +734,19 @@ class Engine(LoadMixin):
         manager = self._apc_backend
         if input_ids is None or manager is None:
             return True
-        config = self._config.get("text_config", {})
-        if not all(
-            (
-                registry.resolve(config.get("model_type")) == "qwen35",
-                config.get("num_hidden_layers") == 64,
-                config.get("full_attention_interval") == 4,
-                config.get("num_key_value_heads") == 4,
-                config.get("head_dim") == 256,
-                config.get("hidden_size") == 5120,
-            )
-        ):
+        calibration = registry.apc_capacity(self._config)
+        if calibration is None:
             return True
         budget = getattr(manager, "memory_max_bytes", None)
         if budget is None or getattr(manager, "disk", None) is not None:
             # A checkpoint too big for RAM still lands on the SSD tier when there is one.
             return True
-        # Empirical resident size: ~160 MiB + 130 KiB per token (within 0.6%
-        # of three measured points). The 20% margin covers short history growth
+        # The family's declared resident size (arch APC_CAPACITY). Its margin covers short history growth
         # and prevents a nominal fit from paying chunk overhead but not storing.
-        estimated = (160 << 20) + len(input_ids) * (130 << 10)
-        if estimated * 1.2 <= budget:
+        estimated = (
+            calibration.fixed_bytes + len(input_ids) * calibration.per_token_bytes
+        )
+        if estimated * calibration.margin <= budget:
             return True
         try:
             tokens = tuple(input_ids.tolist())
@@ -2573,6 +2565,15 @@ class Engine(LoadMixin):
                         in ("boundary", "exact")
                     ),
                 )
+                if registry.apc_capacity(self._config) is None:
+                    from . import fallbacks
+
+                    text = self._config.get("text_config") or {}
+                    fallbacks.record(
+                        "apc_capacity_unmeasured",
+                        f"{text.get('model_type') or self._config.get('model_type')}: APC admits every prompt, "
+                        "no resident-size calibration for this family/shape",
+                    )
                 self._apc_backend.checkpoint_dense = bool(self._text_mode)
                 if self._text_mode:
                     # the text fast path reuses no prefix shorter than 32 tokens (min_prefix_length): a tiny shared
