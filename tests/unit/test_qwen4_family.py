@@ -37,7 +37,14 @@ def _pack(tmp_path, model_type):
 
     from yunshu_engine.arch.qwen4.ple_ssd import PLE_MARKER
 
-    (tmp_path / "shard.safetensors").write_bytes(b"x")
+    # a real safetensors header: ple_ssd reads the PLE tensors' dtypes to tell the table layout
+    header = json.dumps(
+        {
+            "mtp.fc.weight": {"dtype": "BF16", "shape": [1], "data_offsets": [0, 2]},
+            f"a{PLE_MARKER}b": {"dtype": "BF16", "shape": [1], "data_offsets": [2, 4]},
+        }
+    ).encode()
+    (tmp_path / "shard.safetensors").write_bytes(len(header).to_bytes(8, "little") + header + b"\0" * 4)
     (tmp_path / "model.safetensors.index.json").write_text(
         json.dumps(
             {
