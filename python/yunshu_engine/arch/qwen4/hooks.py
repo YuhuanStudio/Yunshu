@@ -156,9 +156,11 @@ class Qwen4Hooks(LoadHooks):
             )
 
     def forget(self, model) -> None:
+        from yunshu_engine.arch.qwen4 import flashnext
         from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
 
         tf_hc_forward.forget(model)
+        flashnext.forget_mlp_blocks(model)
 
     def fingerprint_extra(self) -> dict:
         return {"qwen4_norms": "direct-gamma-v1"} if self._direct_norms else {}
