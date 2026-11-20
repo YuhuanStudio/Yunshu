@@ -15,6 +15,7 @@ from . import (
     abrun,
     coldab,
     executors,
+    housekeeping,
     m3,
     manifest,
     nightly,
@@ -447,6 +448,7 @@ def cmd_nightly(a) -> int:
     work (priority -1: preempted by it, started only when serving is idle). `--report` compares the stored nightly runs instead."""
     if a.report:
         return nightly.report(ResultStore(a.results))
+    housekeeping.run(apply=not a.dry_run)  # old verify trees and merged branches (R-6)
     rows = [
         e for e in load_catalog() if e.get("nightly") and "m5" in e["devices"]
     ]

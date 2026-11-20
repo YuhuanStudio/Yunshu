@@ -12,7 +12,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
 
-from yunshu_verify import cli, nightly  # noqa: E402
+from yunshu_verify import cli, housekeeping, nightly  # noqa: E402
 from yunshu_verify.sources.models import load_catalog  # noqa: E402
 from yunshu_verify.store import ResultStore  # noqa: E402
 
@@ -105,3 +105,56 @@ def test_report_ignores_other_tiers_and_unfinished_runs(tmp_path):
 def test_report_on_an_empty_store_is_not_run_and_fails(tmp_path, capsys):
     assert nightly.report(ResultStore(tmp_path)) == 1
     assert "NOT_RUN" in capsys.readouterr().out
+
+
+@pytest.fixture(autouse=True)
+def _no_real_housekeeping(monkeypatch):
+    """Other tests here must not run the real tree GC; test_nightly_runs_housekeeping replaces this stub."""
+    monkeypatch.setattr(cli, "housekeeping", type("HK", (), {"run": staticmethod(lambda apply, repo=None: 0)}))
+
+
+def test_nightly_runs_housekeeping(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cli, "housekeeping", type("HK", (), {"run": staticmethod(lambda apply, repo=None: calls.append(apply) or 0)}))
+    monkeypatch.setattr(cli, "load_catalog", lambda: [])
+    cli.cmd_nightly(_ns(dry_run=True))
+    cli.cmd_nightly(_ns(dry_run=False))
+    assert calls == [False, True]  # the tree GC and the branch sweep apply only on a real nightly
+
+
+def test_housekeeping_runs_tree_gc_and_branch_sweep(monkeypatch, tmp_path):
+    seen = []
+    monkeypatch.setattr(housekeeping.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or type("R", (), {"returncode": 0})())
+    monkeypatch.setattr(housekeeping, "sweep_branches", lambda repo, apply: seen.append(("sweep", apply)) or [])
+    housekeeping.run(apply=True, repo=tmp_path)
+    assert str(tmp_path / "scripts/dev/yv_tree_gc.py") in seen[0] and "--apply" in seen[0]
+    assert "/Volumes/P5Plus/yunshu-build/snapshots" in seen[0] and seen[1] == ("sweep", True)
+
+
+def _git(repo, *a):
+    import subprocess
+
+    return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a], capture_output=True, text=True, check=True).stdout
+
+
+def test_branch_sweep_skips_fresh_checked_out_and_unmerged(tmp_path):
+    import time
+
+    r = tmp_path / "r"
+    r.mkdir()
+    _git(r, "init", "-q", "-b", "main")
+    (r / "f").write_text("1")
+    _git(r, "add", "f")
+    _git(r, "commit", "-q", "-m", "a")
+    _git(r, "branch", "old-merged")
+    _git(r, "branch", "in-worktree")
+    _git(r, "worktree", "add", "-q", str(tmp_path / "wt"), "in-worktree")
+    (r / "f").write_text("2")
+    _git(r, "commit", "-qam", "b")
+    _git(r, "checkout", "-q", "-b", "unmerged")
+    (r / "f").write_text("3")
+    _git(r, "commit", "-qam", "c")
+    _git(r, "checkout", "-q", "main")
+    far = time.time() + 10 * 86400
+    assert housekeeping.merged_branches(r, now=far) == ["old-merged"]
+    assert housekeeping.merged_branches(r, now=time.time()) == []  # its tip commit is minutes old: not swept yet
