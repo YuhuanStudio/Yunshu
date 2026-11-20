@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 
+from .host_paths import unreadable_reason
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "research"))
 SPEC = importlib.util.spec_from_file_location(
@@ -29,8 +31,11 @@ fm = run.fm
 REAL_MANIFEST = Path(
     "/Volumes/P5Plus/yunshu-build/competitors/compsync/fullcmp-1103/manifest.jsonl"
 )
-CORPUS_OK = Path(run.TFB_WORK_DIR, "prompts").is_dir()
-VARIANTS_OK = run.PROMPT_VARIANT_DIR.is_dir()
+CORPUS_REASON = unreadable_reason(Path(run.TFB_WORK_DIR, "prompts"))
+CORPUS_OK = CORPUS_REASON is None
+VARIANTS_REASON = unreadable_reason(run.PROMPT_VARIANT_DIR)
+VARIANTS_OK = VARIANTS_REASON is None
+MANIFEST_REASON = unreadable_reason(REAL_MANIFEST)
 
 
 def _real_rows():
@@ -38,16 +43,22 @@ def _real_rows():
 
 
 @pytest.mark.skipif(
-    not REAL_MANIFEST.is_file(), reason="real fullcmp manifest not present"
+    MANIFEST_REASON is not None, reason=f"real fullcmp manifest not readable: {MANIFEST_REASON}"
 )
 def test_real_manifest_prompt_files_and_sha_rows_present():
     if not CORPUS_OK:
-        pytest.skip("corpus dir not present")
-    problems = run.prompt_corpus_problems(_real_rows())
+        pytest.skip(f"prompt corpus not readable: {CORPUS_REASON}")
+    try:
+        problems = run.prompt_corpus_problems(_real_rows())
+    except OSError as e:  # a prompt file on the volume refuses the read (EINVAL on the M3 helper, 2026-11-20)
+        pytest.skip(f"a prompt file of the real manifest is not readable here: {e}")
     assert not problems, "\n".join(problems)
 
 
-@pytest.mark.skipif(not (CORPUS_OK and VARIANTS_OK), reason="prompt dirs not present")
+@pytest.mark.skipif(
+    not (CORPUS_OK and VARIANTS_OK),
+    reason=f"prompt dirs not readable: {CORPUS_REASON or VARIANTS_REASON}",
+)
 def test_generated_matrices_prompt_files_and_sha_rows_present():
     rows = [*fm.build_rows()[0], *fm.build_smoke_rows(), *fm.build_smoke_conc_rows()]
     assert any(r.get("prompt_variant") for r in rows), "no variant rows generated"
@@ -84,7 +95,7 @@ def test_missing_variant_file_or_sha_row_is_refused_and_named(tmp_path):
 
 
 @pytest.mark.skipif(
-    not REAL_MANIFEST.is_file(), reason="real fullcmp manifest not present"
+    MANIFEST_REASON is not None, reason=f"real fullcmp manifest not readable: {MANIFEST_REASON}"
 )
 def test_real_manifest_one_prompt_per_group_passes_the_narrowed_output_sha_rule():
     """The narrowed output_sha rule (fullcmp_audit.check_output_sha): one planned prompt per (model, ctx, kind) is
