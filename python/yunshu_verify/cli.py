@@ -746,7 +746,12 @@ def cmd_speed_pairs_worker(a) -> int:
             print(json.dumps(ev, sort_keys=True), flush=True)
 
     spec = json.loads(Path(a.spec).read_text())
-    pairedspeed.worker(spec, emit)
+    try:
+        pairedspeed.worker(spec, emit)
+    except pairedspeed.DeadlineExceeded as exc:  # not "complete": the parent rebuilds partial rows from the pair events
+        emit({"t": "deadline", "why": str(exc)})
+        print(f"FAILED: deadline: {exc}", flush=True)
+        return 3
     emit({"t": "complete", "complete": True, "run_id": spec["run_id"]})
     return 0
 
