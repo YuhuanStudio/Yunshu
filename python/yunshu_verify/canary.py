@@ -46,7 +46,7 @@ def in_band(before: dict | None, after: dict | None, band_pct: float = BAND_PCT)
     return True, ", ".join(f"{k} {v:+.1f} %" for k, v in d.items())
 
 
-def measure(reps: int = 15, warm: int = 3) -> dict:
+def measure(reps: int = 60, warm: int = 5) -> dict:
     """The GPU part: median matmul time and streaming-copy bandwidth over ``reps`` passes (MLX imported here only)."""
     import mlx.core as mx
 
