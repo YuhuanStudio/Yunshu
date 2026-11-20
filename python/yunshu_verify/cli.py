@@ -512,6 +512,7 @@ def cmd_refequiv(a) -> int:
         print(f"no result written ({job.state} rc={job.rc})", file=sys.stderr)
         return 2
     results = json.loads(out.read_text())
+    a.refequiv_results = results
     print("\n".join(rq.describe(r) for r in results))
     return 1 if any(r["status"] == "FAIL" for r in results) else 0
 
@@ -623,6 +624,38 @@ def a_root() -> Path:
     return default_root()
 
 
+def _refactor_gate(a) -> int | None:
+    """Refactor equivalence first for a candidate that declares itself lossless / a refactor (``refactorgate``). None: go on with the
+    (possibly shortened) suite; an int: the gate decided (a FAIL or an error ends the run)."""
+    from . import refactorgate
+
+    if getattr(a, "no_refequiv", False) or a.cand is None or a.base is None:
+        return None
+    try:
+        cand = abrun.resolve_arm("cand", a.cand, pin=True)
+        message = abrun.git("log", "-1", "--format=%B", cand.commit)
+    except (ValueError, abrun.InfraError):
+        return None
+    if not (getattr(a, "refactor", False) or refactorgate.declares_lossless(message)):
+        return None
+    if a.env or a.cand_env or a.base_env:
+        print("yunshu-verify ab: refequiv gate skipped (the arms differ by environment, not only by code)")
+        return None
+    ns = argparse.Namespace(base=a.base, cand=a.cand, model=a.model, mode=None, reps=12, steps=24, priority=2, models_dir=a.models_dir, results=None)
+    rc = cmd_refequiv(ns)
+    if rc:
+        print("yunshu-verify ab: refequiv FAILED: not equivalent (or no result); the suite does not run", file=sys.stderr)
+        return rc
+    suite, stages = ab.parse_suite(a.suite)
+    kept, why = refactorgate.stages_after_gate(stages, ns.refequiv_results)
+    print(f"yunshu-verify ab: {why}")
+    if kept != stages:
+        if not kept:
+            return 0
+        a.suite = ",".join(kept)
+    return None
+
+
 def cmd_ab(a) -> int:
     """Base against candidate: paired interleaved rounds, one server load per arm per round, one verdict (docs/guides/VERIFICATION.md)."""
     import subprocess
@@ -638,6 +671,9 @@ def cmd_ab(a) -> int:
     if power:
         print("yunshu-verify ab: " + "; ".join(power), file=sys.stderr)
         return 2
+    rc = _refactor_gate(a)
+    if rc is not None:
+        return rc
     if a.detach:
         try:  # a submission that cannot run is refused here, on stderr, before any run directory or process exists (not in a log nobody reads)
             ab.parse_suite(a.suite)
@@ -1082,6 +1118,8 @@ def main(argv: list[str] | None = None) -> int:
     ab_.add_argument("--mmlu-n", type=int, dest="mmlu_n", help="quality: paired MMLU-Pro items (default 200; 300 for quality-think)")
     ab_.add_argument("--quality-thinking", action="store_true", help="quality: thinking-mode MMLU-Pro with 16K-token replies")
     ab_.add_argument("--probe-ms-tol", type=float, dest="probe_ms_tol", help="probe: ms/round tolerance in percent (default 3)")
+    ab_.add_argument("--refactor", action="store_true", help="run refactor equivalence first (automatic for a candidate commit whose subject starts 'refactor' or that carries 'Lossless: yes')")
+    ab_.add_argument("--no-refequiv", action="store_true", help="skip the refactor equivalence gate")
     ab_.add_argument("--no-spec-off", action="store_true", help="skip the candidate spec-off arm (spec on == off)")
     ab_.add_argument("--base-not-ancestor-ok", action="store_true", help="run although the base has commits the candidate lacks")
     ab_.add_argument("--priority", type=int, default=3)

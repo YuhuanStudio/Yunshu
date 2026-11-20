@@ -441,6 +441,14 @@ kernel) is a real finding to read, not noise. Pure logic is in `python/yunshu_ve
 `tests/unit/test_refequiv_trace_diff.py`, `test_refequiv_runner.py`); mutants (an extra no-op kernel or an extra Python call per
 layer) are caught by trace and counts respectively.
 
+Default gate: `yunshu-verify ab` runs `refequiv` first for a candidate commit whose subject starts `refactor` (or `refactor(scope):`) or
+that carries a `Lossless: yes` line (`--refactor` forces it, `--no-refequiv` skips it; skipped when the arms differ by environment). A
+FAIL ends the run; a PASS that needs no speed pairs drops the speed stages from the suite (`python/yunshu_verify/refactorgate.py`).
+Both arms run in the harness interpreter, so base and candidate must run on the same MLX (a tree older than an MLX swap may not even
+compile its Metal kernels against the new MLX: compare commits from the same side of the swap). Draft depth is pinned in the worker
+(`CostCurve.observe` and `chain_ms` neutralised), and a function called at most once per window (a lazy cache refresh) never decides the
+call counts.
+
 ## Release gate
 
 `yunshu-verify gate [--stages S1,S2,...] [--fresh] [--priority P] [--root DIR]` is the release gate (`scripts/release/gate.sh`
