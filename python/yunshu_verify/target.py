@@ -195,7 +195,7 @@ class Server:
     def _command(self) -> list[str]:
         if self._argv is not None:
             return [*self._argv, str(self.port)]
-        pin = self._proc_env.get("VERIFY_PIN_DEPTH") == "1"
+        pin = getattr(self, "_proc_env", {}).get("VERIFY_PIN_DEPTH") == "1"
         cmd = [
             self._python or sys.executable,
             *(["-c", PIN_DEPTH_CODE] if pin else ["-m", "yunshu_cli"]),
