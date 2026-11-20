@@ -257,7 +257,7 @@ test("a loading model shows as loading, never idle", () => {
     models: [
       {
         id: "/m/Qwen3.5-9B",
-        type: "LLM",
+        kind: "llm",
         loaded: false,
         loading: true,
         pinned: false,

@@ -12,7 +12,7 @@ function status(over: Json = {}): Json {
     models: [
       {
         id: "Qwen3.8-27B",
-        type: "VLMEngine",
+        kind: "vlm",
         loaded: true,
         loading: false,
         pinned: false,

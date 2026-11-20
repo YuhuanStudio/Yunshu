@@ -5,7 +5,7 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 
 const model = (id: string, loaded: boolean) => ({
   id,
-  type: "LLM",
+  kind: "llm",
   loaded,
   loading: false,
   pinned: false,

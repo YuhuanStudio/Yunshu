@@ -31,7 +31,7 @@ async function install(page: Page, debug: boolean) {
       models: [
         {
           id: "org/qwen-mlx",
-          type: "LLM",
+          kind: "llm",
           loaded: true,
           loading: false,
           pinned: false,

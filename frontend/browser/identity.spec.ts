@@ -11,7 +11,7 @@ const status = (uptime: number) => ({
   uptime_s: uptime,
   load_error: null,
   models: [
-    { id: "M", type: "LLM", loaded: true, loading: false, pinned: false },
+    { id: "M", kind: "llm", loaded: true, loading: false, pinned: false },
   ],
   memory: { active_gb: 10, cache_gb: 1, peak_gb: 11, total_gb: 64 },
   requests: { active: 0, queued: 0, prefill: 0, decode: 0, items: [] },

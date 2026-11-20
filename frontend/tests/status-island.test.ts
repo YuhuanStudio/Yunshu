@@ -45,7 +45,9 @@ test("sparkline never bridges an outage marker", () => {
 });
 
 test("model kind", () => {
-  assert.equal(modelKind({ type: "VLMEngine" } as never), "VLM");
-  assert.equal(modelKind({ type: "LLM" } as never), "LLM");
+  assert.equal(modelKind({ kind: "vlm" } as never), "VLM");
+  assert.equal(modelKind({ kind: "llm" } as never), "LLM");
+  assert.equal(modelKind({ kind: "omni" } as never), "VLM");
+  assert.equal(modelKind({ kind: "ocr" } as never), "LLM");
   assert.equal(modelKind(undefined), null);
 });

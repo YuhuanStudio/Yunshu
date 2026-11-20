@@ -3,8 +3,8 @@ import type { Page } from "@playwright/test";
 /** A same-origin engine stand-in for the chat surfaces: status with two chat models, a streaming
  *  /v1/chat/completions whose pace and length the test sets, and the docs "Ask AI" routes. */
 export const MODELS = [
-  { id: "Qwen3.8-27B", type: "LLM" },
-  { id: "Qwen3.5-9B", type: "LLM" },
+  { id: "Qwen3.8-27B", kind: "llm" },
+  { id: "Qwen3.5-9B", kind: "llm" },
 ].map((m) => ({
   ...m,
   loaded: true,

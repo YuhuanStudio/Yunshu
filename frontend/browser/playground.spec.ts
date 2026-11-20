@@ -38,7 +38,7 @@ function createApiFixture() {
   const models: ModelFixture[] = [
     {
       id: "Qwen3.8-27B",
-      type: "LLM",
+      kind: "llm",
       loaded: true,
       loading: false,
       pinned: true,
@@ -49,7 +49,7 @@ function createApiFixture() {
     },
     {
       id: "Qwen3.5-9B",
-      type: "LLM",
+      kind: "llm",
       loaded: true,
       loading: false,
       pinned: false,

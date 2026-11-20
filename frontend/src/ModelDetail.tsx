@@ -221,7 +221,7 @@ export function ModelDetail({
     <>
       <PageHeader
         title={modelLabel(model.id)}
-        description={`${model.type} · ${state.text}`}
+        description={`${model.kind} · ${state.text}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <ModelActions
@@ -378,7 +378,7 @@ export function ModelDetail({
           <DetailList ariaLabel={t("models.detail.facts.aria")}>
             <DetailRow
               label={t("models.detail.facts.type")}
-              value={model.type}
+              value={model.kind}
               mono={false}
             />
             <DetailRow

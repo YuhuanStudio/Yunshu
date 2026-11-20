@@ -116,6 +116,19 @@ class ModelType(Enum):
 _MODEL_TYPE_REMAP = engine_kind.MODEL_TYPE_REMAP
 
 
+def model_kind(model_type: ModelType, engine: Any = None) -> str:
+    """A model's kind from its capabilities, never from a class name: "llm", "vlm", "omni", or the lower-cased
+    ModelType name for the other modalities ("tts", "asr", "ocr", "image_gen", ...). A loaded text engine's own
+    flags win over the load-time classification (audio -> omni, vision -> vlm)."""
+    if model_type in (ModelType.LLM, ModelType.VLM, ModelType.STS):
+        if model_type is ModelType.STS or getattr(engine, "_has_audio", False) is True:
+            return "omni"
+        if getattr(engine, "has_vision", False) is True:
+            return "vlm"
+        return "vlm" if model_type is ModelType.VLM and engine is None else "llm"
+    return model_type.name.lower()
+
+
 def _detect_model_type(model_path: str) -> ModelType:
     """Detect model type from config files.
 
@@ -171,7 +184,9 @@ def _detect_model_type(model_path: str) -> ModelType:
     architectures = config.get("architectures", [])
     name_lower = p.name.lower()
     if not model_type and "istftnet" in config and "plbert" in config:
-        return ModelType.TTS  # Kokoro ships no model_type: its vocoder and PL-BERT blocks identify it
+        return (
+            ModelType.TTS
+        )  # Kokoro ships no model_type: its vocoder and PL-BERT blocks identify it
 
     from .scoring_engine import scoring_kind
 
@@ -192,7 +207,9 @@ def _detect_model_type(model_path: str) -> ModelType:
     # so p.name is the hash; the readable repo name lives upstream in the path.
     _path_lower = str(model_path).lower()
     _is_vl = "vl" in model_type or "vision_config" in config
-    if engine_kind.is_embedding(model_type):  # Google EmbeddingGemma 2: text/image/audio/video embedder
+    if engine_kind.is_embedding(
+        model_type
+    ):  # Google EmbeddingGemma 2: text/image/audio/video embedder
         return ModelType.EMBEDDING
     if "reranker" in _path_lower and _is_vl:
         return ModelType.RERANKER

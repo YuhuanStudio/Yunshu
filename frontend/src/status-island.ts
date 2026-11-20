@@ -38,12 +38,12 @@ export const decodeSparkline = (
   windowMs = SPARK_WINDOW_MS,
 ): number[] => decodeSparkPoints(series, windowMs).map((p) => p.v);
 
-/** "VLM" for an mlx-vlm engine, "LLM" for a text-only one; null when the type says nothing. */
+/** "VLM" for a vision or omni model, "LLM" otherwise; null when the kind is missing. */
 export function modelKind(
   model: EngineModelStatus | undefined,
 ): "VLM" | "LLM" | null {
-  if (!model?.type) return null;
-  return /vlm|vision|omni/i.test(model.type) ? "VLM" : "LLM";
+  if (!model?.kind) return null;
+  return model.kind === "vlm" || model.kind === "omni" ? "VLM" : "LLM";
 }
 
 export const shortModelName = (id: string): string =>

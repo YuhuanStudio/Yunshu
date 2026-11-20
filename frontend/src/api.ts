@@ -36,7 +36,7 @@ export interface RequestRow {
 
 export interface EngineModelStatus {
   id: string;
-  type: string;
+  kind: string;
   loaded: boolean;
   loading: boolean;
   pinned: boolean;
@@ -528,7 +528,7 @@ export function parseEngineStatus(value: unknown): EngineStatus {
       ...optional,
       error: modelError,
       id: requiredString(model.id, `models[${index}].id`),
-      type: requiredString(model.type, `models[${index}].type`),
+      kind: requiredString(model.kind, `models[${index}].kind`),
       loaded: model.loaded,
       loading: model.loading,
       pinned: model.pinned,

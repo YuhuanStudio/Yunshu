@@ -512,12 +512,12 @@ export function Playground({
   // OCR engines first, then any loaded VLM (the route falls back to one).
   const ocrModel =
     (engine.status?.models ?? []).find(
-      (m) => ocrCapable(m) && /ocr/i.test(m.type),
+      (m) => ocrCapable(m) && /ocr/i.test(m.kind),
     )?.id ??
     (engine.status?.models ?? []).find(ocrCapable)?.id ??
     "";
   const isVlm = (m: typeof chosen) =>
-      m?.type.toLowerCase().includes("vlm") ?? false,
+      m?.kind.toLowerCase().includes("vlm") ?? false,
     supportsImage = compare ? isVlm(chosen) && isVlm(chosenB) : isVlm(chosen),
     hasImage = !!image || messages.some((message) => !!message.image),
     columnTemp = (i: 0 | 1) => (tempMode[i] === "greedy" ? 0 : temperature);
@@ -763,7 +763,7 @@ export function Playground({
       label: modelLabel(x.id),
       group: developer,
       groupLabel: getProviderName(developer),
-      searchText: `${x.id} ${x.type}`,
+      searchText: `${x.id} ${x.kind}`,
       icon: <LocalModelIcon id={x.id} size={20} />,
       badges: isVlm(x) ? (
         <CapabilityIcon capability="vision" size={13} />
@@ -771,7 +771,7 @@ export function Playground({
       detail:
         reason ??
         (x.loaded
-          ? t("playground.model.loadedDetail", { type: x.type })
+          ? t("playground.model.loadedDetail", { type: x.kind })
           : t("playground.model.loadHere")),
       meta: <span className="tabular-nums">{number(x.size_gb, 1)} GB</span>,
       disabled: !!reason,
