@@ -101,10 +101,27 @@ def header(align_q: bool, align_k: bool) -> str:
         lambda m: f"constant bool {m[1]} = {'true' if values[m[1]] else 'false'};",
         prefix,
     )
+    # MLX main's sliding-window support: no window (0), so has_window folds to false
+    prefix = re.sub(
+        r"constant int window_size \[\[function_constant\(\d+\)\]\];",
+        "constant int window_size = 0;",
+        prefix,
+    )
     prefix = re.sub(
         r'^\s*#include "([^"]+)"', lambda m: expand(m[1]), prefix, flags=re.M
     )
+    check_constants_fixed(prefix)
     return prefix + signature + impl
+
+
+def check_constants_fixed(prefix: str) -> None:
+    """A function constant left unspecialized aborts the process when the pipeline is built (Metal validation), so
+    a new upstream constant must refuse the header here, where ``enable`` falls back to stock, not at the first prefill."""
+    left = re.findall(r"constant \w+ \w+ \[\[function_constant\(\d+\)\]\]", prefix)
+    if left:
+        raise ValueError(
+            f"unspecialized function constants in the installed MLX: {left}"
+        )
 
 
 @cache
@@ -285,7 +302,11 @@ def enable() -> bool:
     try:
         header(True, True)
         header(False, False)
-    except (OSError, ValueError, RuntimeError):
+    except (OSError, ValueError, RuntimeError) as exc:
+        from yunshu_engine import fallbacks
+
+        # counted and logged: the verify gates read fallbacks as an engagement failure
+        fallbacks.record("attn_prefill_header", f"installed MLX header refused: {exc}")
         return False
     _install()
     _STATE["enabled"] = True

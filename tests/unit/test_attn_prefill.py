@@ -44,6 +44,7 @@ def test_header_swaps_exchange_layout_and_fixes_constants():
     assert "constant bool align_Q = true;" in h
     assert "constant bool align_K = false;" in h
     assert "constant bool do_causal = true;" in h
+    assert "constant int window_size = 0;" in h
     assert "function_constant" not in h.split("yunshu_attn_dsplit")[0]
 
 
@@ -146,6 +147,34 @@ def test_reviewed_mlx_versions_keep_m5_prefill_device_support(monkeypatch, versi
 
     from yunshu_engine.kernels import gpu_probe
 
-    c = gpu_probe.build_caps({"device_name": "Apple M5 Pro", "architecture": "applegpu_g17s"}, os_version="26.2", mlx_version=version, metallib_nax=True)
+    c = gpu_probe.build_caps(
+        {"device_name": "Apple M5 Pro", "architecture": "applegpu_g17s"},
+        os_version="26.2",
+        mlx_version=version,
+        metallib_nax=True,
+    )
     monkeypatch.setattr(gpu_probe, "caps", lambda: c)
     assert ap.supported_device()
+
+
+def test_a_new_unspecialized_function_constant_refuses_the_header():
+    ap.check_constants_fixed("constant bool x = true;\nconstant int window_size = 0;")
+    with pytest.raises(ValueError, match="window_size"):
+        ap.check_constants_fixed("constant int window_size [[function_constant(304)]];")
+
+
+def test_a_refused_header_is_a_counted_fallback_not_silent(monkeypatch):
+    from yunshu_engine import fallbacks
+
+    def refused(*_a):
+        raise ValueError(
+            "unspecialized function constants in the installed MLX: ['window_size']"
+        )
+
+    fallbacks.reset()
+    monkeypatch.setattr(ap, "supported_device", lambda: True)
+    monkeypatch.setattr(ap, "header", refused)
+    assert ap.enable() is False
+    got = fallbacks.counts()["attn_prefill_header"]
+    assert got["count"] == 1 and "window_size" in got["first"]
+    fallbacks.reset()

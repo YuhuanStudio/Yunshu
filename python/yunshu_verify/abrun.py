@@ -77,6 +77,9 @@ def store_dir_for(label: str, cand: Arm, results: str | Path | None = None) -> P
 
 
 # -- arms (checkouts) --------------------------------------------------------------------------------------------------------
+SPEED_STALL_MIN = 45  # the paired speed worker prints only per finished pair; a 128K cold prefill is silent for many minutes
+
+
 @dataclass
 class Arm:
     name: str
@@ -388,7 +391,8 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=Server) -
             )
             text = srv.log.read_text(errors="replace")
             matches = {rx: bool(re.search(rx, text)) for rx in arm.get("engaged_logs") or []}
-            out({"t": "arm", "engaged_spec_mode": mode, "load_s": round(load_s, 2), "log_matches": matches})
+            fallbacks = sorted(set(re.findall(r"Kernel fallback \((\w+)\)", text)))  # yunshu_engine.fallbacks.record, logged once per kind
+            out({"t": "arm", "engaged_spec_mode": mode, "load_s": round(load_s, 2), "log_matches": matches, "kernel_fallbacks": fallbacks})
             out({**base, "status": "done", "load_s": round(load_s, 2)})
         except _OwnServerOnlyError:
             out({**base, "status": "done", "load_s": 0.0})
@@ -1246,7 +1250,8 @@ class Runner(ExtraStages):
         return queue.TREE or REPO_ROOT
 
     def submit_raw(
-        self, key: str, argv: list[str], *, timeout_min: float, mem_gb: float, out_name: str, expect_complete: bool = True, quiet: bool = False
+        self, key: str, argv: list[str], *, timeout_min: float, mem_gb: float, out_name: str, expect_complete: bool = True, quiet: bool = False,
+        stall_min: float | None = None,
     ) -> dict:
         """One gpuq job that is not an arm session: resumable by key; the record says whether it finished and wrote its complete row."""
         d = self.dir
@@ -1262,7 +1267,7 @@ class Runner(ExtraStages):
                 run_argv,
                 timeout_min=timeout_min,
                 mem_gb=mem_gb,
-                stall_min=queue.STALL_MIN,
+                stall_min=stall_min or queue.STALL_MIN,
                 priority=self.a.priority,
                 quiet=quiet,
                 out=out,
@@ -1553,7 +1558,7 @@ class Runner(ExtraStages):
         mem = self.speed_mem_gb() * (2 if self.resident() else 1)
         for attempt in range(1 + ab.TIMING_RETRIES):  # a contended or paused job is not a timing measurement: rerun it
             akey = key if attempt == 0 else f"{key}.r{attempt}"
-            rec = self.submit_raw(akey, argv, timeout_min=(budget + ps.LOAD_S * loads + 2 * plan.get("block_s", 0)) / 60 + 10, mem_gb=mem, out_name=f"{akey}.events.jsonl", quiet=True)
+            rec = self.submit_raw(akey, argv, timeout_min=(budget + ps.LOAD_S * loads + 2 * plan.get("block_s", 0)) / 60 + 10, mem_gb=mem, out_name=f"{akey}.events.jsonl", quiet=True, stall_min=SPEED_STALL_MIN)
             self.gpu_s += float(rec.get("gpu_s") or 0)
             if not (rec.get("contended") or rec.get("paused")) or self.over_budget():
                 break

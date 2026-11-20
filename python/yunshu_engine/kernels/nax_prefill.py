@@ -1,8 +1,8 @@
-# Upstream (derived): ml-explore/mlx (MIT), quantized_nax.h / steel/gemm/nax.h @ v0.32.3
+# Upstream (derived): ml-explore/mlx (MIT), quantized_nax.h / steel/gemm/nax.h @ 14dc9c673 (MLX main after 0.32.4)
 """Native NAX QMM arithmetic over lane-tiled weights and paired scales/biases.
 
 Only the input loader and M tile change. K tiles and float accumulation order
-remain MLX 0.32.3's. Unsupported devices/versions/shapes retain stock QMM.
+remain MLX main's (qmm_t_nax_tgp_impl, k_end == K). Unsupported devices/versions/shapes retain stock QMM.
 """
 
 from __future__ import annotations
@@ -136,8 +136,8 @@ def compiled(
     fn = "nax_prefill_lane_tgp_impl" if lane else "qmm_t_nax_tgp_impl"
     scale_ptr, bias_ptr = ("SB", "SB+1") if lane else ("S", "B")
     source = f"""    threadgroup bfloat Ws[{bn} * (64 + 8)];
-    {fn}<bfloat, 64, {bits}, true, {bm}, 64, {bn}, {wm}, {wn}>(
-        W, {scale_ptr}, {bias_ptr}, X, Y, Ws, dims[0], dims[1], dims[2],
+    {fn}<bfloat, 64, {bits}, true, bfloat, {bm}, 64, {bn}, {wm}, {wn}>(
+        W, {scale_ptr}, {bias_ptr}, X, Y, Ws, dims[0], dims[1], dims[2], dims[0],
         threadgroup_position_in_grid, thread_index_in_threadgroup,
         simdgroup_index_in_threadgroup, thread_index_in_simdgroup);
     """
