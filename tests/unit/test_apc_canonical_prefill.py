@@ -122,7 +122,7 @@ def test_user_quoted_thinking_tags_do_not_split_prefill():
         prefill_message_end=901,
     )
     ids = [900, 846, 777, 778, 901, 900, 74455, 777, 10, 778, 901]
-    assert manager.semantic_boundaries(ids) == {8, 10}
+    assert manager.semantic_boundaries(ids) == {7, 8, 10}  # 7: the assistant turn start
 
 
 def test_turn_boundary_marks_the_end_of_prior_assistant_turns_only():
@@ -139,12 +139,11 @@ def test_turn_boundary_marks_the_end_of_prior_assistant_turns_only():
         prefill_assistant_header=(900, 74455),
         prefill_message_end=901,
     )
-    assert on.semantic_boundaries(ids) == {
-        8
-    }  # the user header after the assistant turn
-    assert off.semantic_boundaries(ids) == set()
-    # a single-turn prompt (no prior assistant turn) gets no extra boundary
-    assert on.semantic_boundaries([900, 846, 5, 901, 900, 74455, 8]) == set()
+    # the user header after the assistant turn, plus both assistant turn starts (after the role token)
+    assert on.semantic_boundaries(ids) == {6, 8, 14}
+    assert off.semantic_boundaries(ids) == {6, 14}
+    # a single-turn prompt (no prior assistant turn) gets no turn-boundary extra, only the generation prompt's start
+    assert on.semantic_boundaries([900, 846, 5, 901, 900, 74455, 8]) == {6}
     # a user turn ending is not an assistant turn ending
     assert on.semantic_boundaries([900, 846, 5, 901, 900, 846, 7, 901]) == set()
 
@@ -382,3 +381,39 @@ def test_retry_of_the_last_turn_hits_the_checkpoint_it_restored_bit_identically(
         if hasattr(a, "keys"):
             assert a.offset == b.offset == 1206
             assert mx.array_equal(a.keys, b.keys) and mx.array_equal(a.values, b.values)
+
+
+def test_a_follow_up_that_re_renders_the_reply_shares_the_turn_start_boundary():
+    # Qwen3.5 (thinking off): turn 1 ends "assistant \n <think> \n\n </think> \n\n"; turn 2 renders that reply without the think block.
+    think, close, nl = 777, 778, 5
+    head = [900, 846] + list(range(10, 90)) + [901]
+    user1 = [900, 846] + list(range(100, 140)) + [901]
+    turn1 = head + user1 + [900, 74455, nl, think, nl, close, nl]
+    reply = list(range(300, 320))
+    turn2 = (
+        head
+        + user1
+        + [900, 74455, nl]
+        + reply
+        + [901]
+        + [900, 846, 200, 201, 901]
+        + [900, 74455, nl, think, nl, close, nl]
+    )
+    mgr = _mgr(
+        prefill_stride=64,
+        prefill_boundary_tokens=(think, close),
+        prefill_assistant_header=(900, 74455),
+        prefill_message_end=901,
+    )
+    start = len(head) + len(user1) + 2  # just after the role token
+    assert turn1[:start] == turn2[:start]
+    assert (
+        turn1[start + 1] != turn2[start + 1]
+    )  # the renderings diverge right after the newline
+    cuts1 = _coordinator(mgr).checkpoint_lengths(turn1, set())
+    cuts2 = _coordinator(mgr).checkpoint_lengths(turn2, set())
+    assert start in cuts1 and start in cuts2
+    # turn 1 stores its state there (the next turn restores it); turn 2's earlier assistant start is only a cut
+    c1 = _coordinator(mgr)
+    c1.checkpoint_lengths(turn1, set())
+    assert start in c1._store_lengths

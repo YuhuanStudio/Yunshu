@@ -138,6 +138,8 @@ patch release collects them.
 
 ### Fixed
 
+- A follow-up turn that re-renders the history reuses the previous prompt. Qwen3.5's chat template drops the `<think>` block of earlier assistant turns, so turn 2 diverged from turn 1's cached sequence right after the assistant header, and a short prompt had no checkpoint before that point (9B follow-up `cached_tokens` 0). The start of every assistant turn is now a checkpoint boundary (every assistant turn, so the boundary depends only on the prompt before it), so the turn that stored it and the turn that restores it cut their prefill at the same place.
+- A text-only hybrid model (Qwen3.5 on `mlx-lm`) now persists its prefix checkpoints to the SSD tier: the recurrent layer's `ArraysCache` is written and read back, so a restarted server hits from disk instead of re-prefilling.
 - Memory admission counts the prefill-only expanded K/V a family keeps across prefill spans (GLM-5.3: 11 DSA layers, 704 KiB per token) and charges the process footprint outside MLX against the limit. A streamed GLM-5.3 42.6K prompt was estimated at 14.8 GiB and measured +36.4 GiB. `/v1/yunshu/memory` reports `process.compressed_bytes` (the server's own compressed pages, the per-process swap).
 - A rejected draft tail on a pooled-KV cache (DeepSeek-V4, GLM-5.3) could not be cut once its window had completed; such windows now always run in a cache transaction (`round_driver/generic.py`, found by `tests/unit/test_window_rollback_fuzz.py`).
 - Mamba2-style mixers in a decode window (Nemotron-H) took the chunked SSM path and wrote state straight into the cache, so a window transaction refused to commit; they now run per position and record their states (`kernels/window_ssm.py`).
