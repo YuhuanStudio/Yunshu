@@ -218,3 +218,14 @@ def test_unregistered_type_is_counted_and_warned_once(caplog):
     assert fam.note_unregistered_qwen4({"model_type": "qwen4_exp", "architectures": ["Qwen4ExpForConditionalGeneration"]}) is None
     assert "qwen4_unregistered_model_type" not in fallbacks.counts()
     fallbacks.reset()
+
+
+def test_registry_load_hooks_notes_an_unregistered_qwen4_type(monkeypatch):
+    # engine_load stays family-free: the note runs where no arch serves the model_type (registry.load_hooks)
+    from yunshu_engine.arch import registry
+
+    seen = []
+    monkeypatch.setattr(fam, "note_unregistered_qwen4", lambda cfg: seen.append(cfg.get("model_type")))
+    cfg = {"model_type": "qwen4_moe", "architectures": ["Qwen4ExpForConditionalGeneration"]}
+    registry.load_hooks(cfg)
+    assert seen == ["qwen4_moe"]

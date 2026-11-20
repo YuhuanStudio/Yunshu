@@ -205,6 +205,10 @@ def load_hooks(config: dict | None) -> LoadHooks:
         factory = getattr(load(name), "LOAD_HOOKS", None) if name else None
         if factory is not None:
             return factory()
+    # no arch serves this model_type: say so when it is a known architecture under an unregistered name
+    from .qwen4.family import note_unregistered_qwen4
+
+    note_unregistered_qwen4(cfg)
     return LoadHooks()
 
 
