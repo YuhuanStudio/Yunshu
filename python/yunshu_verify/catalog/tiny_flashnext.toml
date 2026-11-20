@@ -7,6 +7,7 @@ engine = "VLM"
 family = "qwen4_exp"
 devices = ["m3", "m5"]
 dir = "tiny/flashnext"
+known_gaps = ["cell:prefix_hit_equals_cold"]  # owner: MODV2 slice P: MA-FN-SPLIT, split-invariant prefill for Flash-Next; strict (an unexpected pass fails the cell)
 traits = ["chat", "tiny", "flash_next", "apc_host", "mtp_head", "apc_prefix"]
 mem_gb = 6
 note = "T1: the real Qwen4-Exp classes, layer types, MTP head and quantization layout (tinyckpt.py); structural identity checks, never quality or speed"
