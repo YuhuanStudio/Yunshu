@@ -116,10 +116,10 @@ def main():
             t.OUT = a.out / "tfb"
             env = {
                 "YUNSHU_CONSOLE": "0",
-                "YUNSHU_VLM_APC_DISK": "0",
-                "YUNSHU_VLM_APC_DISK_DIR": str(apc),
+                "YUNSHU_APC_DISK": "0",
+                "YUNSHU_APC_DISK_DIR": str(apc),
                 "YUNSHU_NEXT_TURN_PREFILL": "off",
-                "YUNSHU_VLM_DRAFT": "/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2",
+                "YUNSHU_DRAFT": "/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2",
             }
             server = t.start_server("yunshu", env, "anenative-warm-" + a.tag, model=t.M)
             if server.engaged_spec_mode != "dflash":

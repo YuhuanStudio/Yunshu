@@ -2,6 +2,7 @@
 
 import importlib
 import threading
+from types import SimpleNamespace
 
 import pytest
 
@@ -31,9 +32,9 @@ def test_driver_step_clears_group_sums(monkeypatch):
     from yunshu_engine.round_driver import driver
 
     calls = []
-    monkeypatch.setattr(driver, "_clear_verify_state", lambda: calls.append(1))
-
     class Fake:
+        layer = SimpleNamespace(clear_verify_state=lambda: calls.append(1))
+
         def _step_impl(self):
             raise RuntimeError("boom")
 

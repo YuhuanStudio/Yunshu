@@ -672,9 +672,9 @@ PYTHON = sys.executable  # replaced by `run` with the arm's interpreter
 def capture_env(args, steps: int) -> dict:
     """The server env of a capture arm; --env extras win except the draft mode of a decode capture."""
     env = {
-        "YUNSHU_VLM_DRAFT": "off",
-        "YUNSHU_VLM_APC_DISK": "0",
-        "YUNSHU_VLM_APC_MEMORY_GB": "0",
+        "YUNSHU_DRAFT": "off",
+        "YUNSHU_APC_DISK": "0",
+        "YUNSHU_APC_MEMORY_GB": "0",
         "YUNSHU_NEXT_TURN_PREFILL": "off",
         "YUNSHU_CONSOLE": "0",
         "YUNSHU_AUTH_DISABLED": "1",
@@ -686,7 +686,7 @@ def capture_env(args, steps: int) -> dict:
     }
     if steps:
         # the decode hook forces tokens one step at a time; a speculative round never reaches it
-        env["YUNSHU_VLM_DRAFT"] = "off"
+        env["YUNSHU_DRAFT"] = "off"
     return env
 
 
@@ -758,9 +758,9 @@ def main(argv=None) -> int:
         if os.environ.get(
             "KLD_PREFILL_STEP"
         ):  # noise measurement: the same arithmetic with another chunking
-            from yunshu_engine import memory_admission, vlm_batch_runner
+            from yunshu_engine import memory_admission, batch_runner
 
-            vlm_batch_runner.PREFILL_STEP = memory_admission.PREFILL_STEP = int(
+            batch_runner.PREFILL_STEP = memory_admission.PREFILL_STEP = int(
                 os.environ["KLD_PREFILL_STEP"]
             )
         install(arm, arch)

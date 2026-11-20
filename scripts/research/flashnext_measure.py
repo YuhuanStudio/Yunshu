@@ -28,7 +28,7 @@ def preflight(model):
     from yunshu_engine.model_manager import ModelType, _detect_model_type
 
     if _detect_model_type(str(model)) != ModelType.VLM:
-        raise ValueError("expected the Yunshu VLM batch runner")
+        raise ValueError("expected the Yunshu batch runner")
 
 
 def model_processes():
@@ -57,23 +57,23 @@ async def measure(args):
     import mlx.core as mx
 
     from yunshu_engine.types import EngineConfig
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     preflight(args.model)
     from yunshu_engine import settings
 
     apc_gib = getattr(args, "apc_gib", 1.0)
-    settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", apc_gib)
+    settings.set_override("YUNSHU_APC_MEMORY_GB", apc_gib)
     settings.set_override(
-        "YUNSHU_VLM_APC_DISK_DIR",
+        "YUNSHU_APC_DISK_DIR",
         str(
             Path.home()
             / "Library/Caches/yunshu-flashnext/apc"
             / (args.model.name + "-" + getattr(args, "cache_tag", args.out.stem))
         ),
     )
-    settings.set_override("YUNSHU_VLM_APC_DISK_GB", 8.0)
-    engine = VLMEngine(str(args.model), EngineConfig(prefill_step_size=512))
+    settings.set_override("YUNSHU_APC_DISK_GB", 8.0)
+    engine = Engine(str(args.model), EngineConfig(prefill_step_size=512))
     processes = model_processes()
     if "Flash" in str(args.model) or "flashnext" in str(args.model):
         conflicting = [
@@ -120,7 +120,7 @@ async def measure(args):
                     ).strip()
                 )
                 * 1024,
-                "engaged_mode": "Yunshu VLMBatchRunner; speculative off (qwen4_exp not in _SPEC_MODEL_TYPES)",
+                "engaged_mode": "Yunshu BatchRunner; speculative off (qwen4_exp not in _SPEC_MODEL_TYPES)",
                 "processes": model_processes(),
                 "apc_memory_gib": apc_gib,
                 "versions": {
@@ -141,7 +141,7 @@ async def measure(args):
                         ).read_bytes()
                     ).hexdigest()
                     for name in (
-                        "yunshu_engine/vlm_engine.py",
+                        "yunshu_engine/engine.py",
                         "yunshu_engine/blocks/kv.py",
                     )
                 },

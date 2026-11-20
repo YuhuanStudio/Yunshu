@@ -8,8 +8,8 @@ import logging
 
 import mlx.core as mx
 
+from yunshu_engine.engine import Engine
 from yunshu_engine.memory_admission import MemoryAdmissionError, PromptTooLongError
-from yunshu_engine.vlm_engine import VLMEngine
 
 
 class _Queue:
@@ -22,7 +22,7 @@ class _Queue:
 
 def _refuse_through_runner(caplog, exc: BaseException):
     caplog.set_level(logging.DEBUG, logger="yunshu_engine")
-    engine = VLMEngine.__new__(VLMEngine)
+    engine = Engine.__new__(Engine)
 
     def refused(input_ids, stats=None, **params):
         raise exc

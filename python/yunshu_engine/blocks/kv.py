@@ -249,6 +249,7 @@ def dense_lane_attention(queries: mx.array, cache: Any, scale: float):
     # tile: every token x head of the KV head per pass over the keys (verify
     # reads K/V once); the key-parallel fallback (no tensor ops) keeps the
     # same per-token bits for any T but reads K/V once per token.
+    # tile attention kernel is built for head_dim 256 (TREE_VERIFY_SHAPE.attn_head_dim)
     tile = (
         keys.shape[-1] == 256
         and queries.shape[1] // keys.shape[1] <= 8

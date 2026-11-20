@@ -2,7 +2,7 @@
 and a checkpoint stored by a drafting server is refused (cached 0) by a server whose rows never draft.
 
 Phases (each a fresh server process): 1 serve A then B on a home, wait for the write-behind, SIGKILL; 2 restart on that home, B
-(must hit B's SSD checkpoint beyond the head); 3 restart with YUNSHU_VLM_DRAFT=off, B (another variant key: must miss);
+(must hit B's SSD checkpoint beyond the head); 3 restart with YUNSHU_DRAFT=off, B (another variant key: must miss);
 4 fresh home, A then B (same prefill spans as phase 1, nothing restored from disk); 5 fresh home, B alone (prefill from token 0).
 Gates: p2 and p4 equal p1's B bit for bit (same spans); p3 equals p5 bit for bit; p5 equals p1's B bit for bit on every family (a restore must
 give the plain path's output; Flash-Next fails this until MA-FN-SPLIT is fixed: 0.15 max |dlogprob|, equal tokens, three runs). Run under gpuq; exits nonzero on a failure."""
@@ -175,12 +175,12 @@ def run_phases(phase_fn, model, work, port, pa, pb):
     # p1: A then B on one home, B is the reference of everything that continues from B's own checkpoints
     p1 = phase_fn(model, work, home, "p1", {}, [pa, pb], port, drain=True)
     p2 = phase_fn(model, work, home, "p2", {}, [pb], port)[0]
-    p3 = phase_fn(model, work, home, "p3", {"YUNSHU_VLM_DRAFT": "off"}, [pb], port)[0]
+    p3 = phase_fn(model, work, home, "p3", {"YUNSHU_DRAFT": "off"}, [pb], port)[0]
     # p4: the same A-then-B history on a fresh home: same prefill spans as p1 (head after A), nothing restored from disk
     p4 = phase_fn(model, work, homes["home_same_grid"], "p4", {}, [pa, pb], port)[1]
     # p5: B alone on a fresh home, a prefill from token 0 (the spans p3 has: another variant, nothing to restore)
     p5 = phase_fn(
-        model, work, homes["home_plain"], "p5", {"YUNSHU_VLM_DRAFT": "off"}, [pb], port
+        model, work, homes["home_plain"], "p5", {"YUNSHU_DRAFT": "off"}, [pb], port
     )[0]
     # p6: B alone with the prefix cache off: the plain path with no checkpoint cut at all (the reference of the user's rule)
     p6 = phase_fn(
@@ -188,7 +188,7 @@ def run_phases(phase_fn, model, work, port, pa, pb):
         work,
         homes["home_off"],
         "p6",
-        {"YUNSHU_VLM_APC_MEMORY_GB": "0"},
+        {"YUNSHU_APC_MEMORY_GB": "0"},
         [pb],
         port,
     )[0]

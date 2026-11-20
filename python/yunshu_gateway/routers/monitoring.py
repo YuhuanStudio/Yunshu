@@ -447,7 +447,7 @@ async def prometheus_export(request: Request) -> str:
     pm = get_prometheus_metrics()
 
     # Per-model gauges (labelled with model_id so several loaded models do not overwrite each other).
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     from ..engine import get_engine, get_model_manager
 
@@ -457,11 +457,11 @@ async def prometheus_export(request: Request) -> str:
         engines = [
             (entry.model_id, entry.engine)
             for entry in manager.list_entries()
-            if entry.is_loaded and isinstance(getattr(entry, "engine", None), VLMEngine)
+            if entry.is_loaded and isinstance(getattr(entry, "engine", None), Engine)
         ]
     else:
         engine = get_engine()
-        if isinstance(engine, VLMEngine):
+        if isinstance(engine, Engine):
             engines = [(getattr(engine, "model_name", "default"), engine)]
     for mid, eng in engines:
         ml = {"model_id": mid}
@@ -649,7 +649,7 @@ def _populate_apc_metrics(pm) -> None:
 async def kv_cache_stats(request: Request) -> dict[str, Any]:
     """KV prefix cache statistics."""
     _check_permission(request)
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     from ..engine import get_engine, get_model_manager
 
@@ -658,7 +658,7 @@ async def kv_cache_stats(request: Request) -> dict[str, Any]:
     if manager is not None:
         for entry in manager.list_entries():
             if entry.is_loaded and isinstance(
-                getattr(entry, "engine", None), VLMEngine
+                getattr(entry, "engine", None), Engine
             ):
                 try:
                     stats = entry.engine.get_kv_cache_stats()
@@ -671,7 +671,7 @@ async def kv_cache_stats(request: Request) -> dict[str, Any]:
                     caches.append({"model_id": entry.model_id, "error": "unavailable"})
     else:
         engine = get_engine()
-        if engine and isinstance(engine, VLMEngine):
+        if engine and isinstance(engine, Engine):
             try:
                 caches.append(
                     {"model_id": engine.model_name, **engine.get_kv_cache_stats()}
@@ -685,12 +685,12 @@ async def kv_cache_stats(request: Request) -> dict[str, Any]:
 async def spec_decode_stats(request: Request) -> dict[str, Any]:
     """Speculative decoding: the draft kind each loaded engine runs and the driver's counters."""
     _check_permission(request)
+    from yunshu_engine.engine import Engine
     from yunshu_engine.spec_metrics import snapshot as spec_snapshot
-    from yunshu_engine.vlm_engine import VLMEngine
 
     from ..engine import get_engine, get_model_manager
 
-    def _spec_info(model_id: str, engine: VLMEngine) -> dict:
+    def _spec_info(model_id: str, engine: Engine) -> dict:
         kind = getattr(getattr(engine, "_batch_runner", None), "draft_kind", None)
         return {
             "model_id": model_id,
@@ -704,13 +704,13 @@ async def spec_decode_stats(request: Request) -> dict[str, Any]:
     if manager is not None:
         for entry in manager.list_entries():
             if entry.is_loaded and isinstance(
-                getattr(entry, "engine", None), VLMEngine
+                getattr(entry, "engine", None), Engine
             ):
                 results.append(_spec_info(entry.model_id, entry.engine))
     else:
         # Single-model mode: no manager; fall back to the lone engine.
         engine = get_engine()
-        if isinstance(engine, VLMEngine):
+        if isinstance(engine, Engine):
             results.append(_spec_info(engine.model_name, engine))
     return {"models": results, "counters": spec_snapshot()["data"]}
 

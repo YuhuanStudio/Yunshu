@@ -899,7 +899,7 @@ is held by something other than weights and prefix cache.
 ### 2026-10-04 spec off now runs the lane's invariant decode arithmetic (codex-specoff)
 
 Defect: on Qwen3.5-family VLMs the batch-invariant kernels, verify patches and APC invariant dispatch were installed
-only when a drafter existed, so `YUNSHU_VLM_DRAFT=off` ran stock MLX arithmetic and its greedy digests differed from
+only when a drafter existed, so `YUNSHU_DRAFT=off` ran stock MLX arithmetic and its greedy digests differed from
 MTP/DFlash in all 12 identity cells (infra1 runs dry-27b, dry-27b-mtp). Fix: install them for spec families (not with the
 round driver) regardless of the drafter. `yv ab --base main --cand codex-specoff --suite decode --spec-off` on 27B
 (oQ4e-mtp), run `verify/runs/specoff1-3d1616c89115`: PASS. base == cand 12 cells 0 mismatches; spec on == off on the
@@ -1016,7 +1016,7 @@ diverging follow-up; `trim_ttft` job `1004-132819-00-memory1-trim-ttft-b`). That
 
 Fresh comparison first (same checkpoint and prompts, greedy, 256 tokens, `tfbench` decode part, one server session per cell and
 rep, three reps with the engine order rotated, gpuq quiet; TF 0.6.1 serving DFlash2 with `--drafter`, Yunshu main `191e92e6`
-with `YUNSHU_VLM_DRAFT` set; both logs prove DFlash; every rep of an engine has one response digest). ms/round is
+with `YUNSHU_DRAFT` set; both logs prove DFlash; every rep of an engine has one response digest). ms/round is
 decode ms / rounds from the response (`x_yunshu`) and from TF's own request log (`rounds=`, `ms/round=`).
 
 | cell | TF tok/s | TF commits/round | TF ms/round | Yunshu main tok/s | commits/round | ms/round |
@@ -1472,7 +1472,7 @@ Codex failures were mostly heredoc harness errors (19 of 22 per agentfix), so th
 
 ```
 verify taildisp2-long: base 870b21f317c6 vs cand 1f76e3eb1c4c on /Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp, suite long -> PASS
-env: shared {'YUNSHU_VLM_DRAFT': '/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2'} cand {}
+env: shared {'YUNSHU_DRAFT': '/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2'} cand {}
   preflight: PASS - 2 changed files, 2 related test files, pytest rc 0
   identity: PASS - base_vs_cand 18 cells, 0 mismatches; spec_on_vs_off 18 cells, 0 mismatches
   apc: PASS - 6 cold/warm pairs, hits 32768,32768,65536,65536,131072,131072
@@ -1485,7 +1485,7 @@ jobs: 1027-085713-00-taildisp2-long-identity-base.default@c32768prose-a1-2cf2, 1
 
 ```
 verify fnspec-sampled-fn-merged: base 745308e22398 vs cand 2740a40fc77e-veb947e0e2818 on /Volumes/Micron/models/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp-ple-ssd, suite decode -> PASS
-env: shared {'YUNSHU_VLM_DRAFT': 'mtp'} cand {}
+env: shared {'YUNSHU_DRAFT': 'mtp'} cand {}
   preflight: PASS - 11 changed files, 44 related test files, pytest rc 0
   smoke: PASS - engaged ['spec:mtp']
   identity: PASS - base_vs_cand 6 cells, 0 mismatches; spec_on_vs_off 6 cells, 0 mismatches
@@ -1496,7 +1496,7 @@ jobs: 1028-012140-00-fnspec-sampled-fn-merged-smoke-base-a1-3573, 1028-012142-00
 
 ```
 verify fnspec-lp-fn: base af1e8b524d68 vs cand 5ee0fb7d6a61-vc39b09c0956d on /Volumes/Micron/models/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp-ple-ssd, suite decode -> PASS
-env: shared {'YUNSHU_VLM_DRAFT': 'mtp'} cand {}
+env: shared {'YUNSHU_DRAFT': 'mtp'} cand {}
   preflight: PASS - 3 changed files, 37 related test files, pytest rc 0
   smoke: PASS - engaged ['spec:mtp']
   identity: PASS - base_vs_cand 12 cells, 0 mismatches; spec_on_vs_off 12 cells, 0 mismatches

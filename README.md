@@ -288,7 +288,7 @@ together, alone or among others:
 Every decode and verify matmul goes through **batch-invariant kernels**: a token's arithmetic is the
 same whether it is verified alone or among other rows. That is what makes greedy output identical
 with speculation on and off, and sampled output exact under position-keyed sampling. Choose the
-drafter with `YUNSHU_VLM_DRAFT` (`mtp`, `off`, or a drafter path).
+drafter with `YUNSHU_DRAFT` (`mtp`, `off`, or a drafter path).
 
 ### Prefix cache (APC)
 
@@ -300,10 +300,10 @@ prefill would.
 
 | Tier | Where | Default |
 |---|---|---|
-| HOT | ready-to-use arrays in RAM | on, sized from free memory (`YUNSHU_VLM_APC_MEMORY_GB`) |
-| WARM | compressed in RAM (lossless zstd, or lossy int8 / int4) | off (`YUNSHU_VLM_APC_WARM`) |
-| SSD | `~/.yunshu/cache/apc`, one global disk budget with a free-space reserve, survives restarts (each checkpoint is written as it is stored, `YUNSHU_VLM_APC_PERSIST=store`) | on (`YUNSHU_VLM_APC_DISK`, `_DIR`, `_GB`) |
-| Storage tiers | external SSD, HDD, NAS (`YUNSHU_VLM_APC_DISK_TIERS`) | off; each volume's speed is measured and it is used only when restoring beats recomputing |
+| HOT | ready-to-use arrays in RAM | on, sized from free memory (`YUNSHU_APC_MEMORY_GB`) |
+| WARM | compressed in RAM (lossless zstd, or lossy int8 / int4) | off (`YUNSHU_APC_WARM`) |
+| SSD | `~/.yunshu/cache/apc`, one global disk budget with a free-space reserve, survives restarts (each checkpoint is written as it is stored, `YUNSHU_APC_PERSIST=store`) | on (`YUNSHU_APC_DISK`, `_DIR`, `_GB`) |
+| Storage tiers | external SSD, HDD, NAS (`YUNSHU_APC_DISK_TIERS`) | off; each volume's speed is measured and it is used only when restoring beats recomputing |
 
 Repeated or edited long prompts, multi-turn chats and agent loops restore from the nearest
 checkpoint instead of prefilling again. In VLM chats, a follow-up turn reuses the decode cache of the reply it continues
@@ -313,7 +313,7 @@ and clean the SSD caches. SSD hits restore through MLX's native safetensors read
 On the qualified 27B / M5 Max path prefill is split-invariant by default: checkpoints sit on absolute
 64-token boundaries, so a cached or rehearsed prefix gives the same tokens as a cold prefill
 ([details](docs/guides/INFERENCE.md#split-invariant-prefill-and-idle-keep-warm)). Tight hosts: set
-`YUNSHU_VLM_APC_MEMORY_GB=4` and `YUNSHU_PREFILL_BUFFER_CACHE_GB=1` (27B peak 37.2 -> 31.5 GiB); 128 GB hosts keep the defaults.
+`YUNSHU_APC_MEMORY_GB=4` and `YUNSHU_PREFILL_BUFFER_CACHE_GB=1` (27B peak 37.2 -> 31.5 GiB); 128 GB hosts keep the defaults.
 The engine never admits work into swap: a request without memory headroom waits in the queue (reason in `x_yunshu`), APC RAM is shed under pressure, and a model that cannot fit is refused at load ([details](frontend/docs/internals/memory.mdx)).
 
 ### Structured output
@@ -440,12 +440,12 @@ values and their sources. Common ones:
 
 | Setting | Purpose |
 |---|---|
-| `YUNSHU_VLM_DRAFT` | drafter choice: `mtp`, `off`, or a drafter path |
+| `YUNSHU_DRAFT` | drafter choice: `mtp`, `off`, or a drafter path |
 | `YUNSHU_SPEC_COPY_ROWS` | prompt-copy drafting width (`0` = off) |
-| `YUNSHU_VLM_APC_MEMORY_GB`, `YUNSHU_VLM_APC_DISK_GB`, `YUNSHU_VLM_APC_DISK_DIR` | prefix-cache RAM and SSD budgets and location |
-| `YUNSHU_VLM_APC_DISK_TIERS` | extra storage tiers, e.g. `/Volumes/Ext/apc@200,/Volumes/NAS/apc` |
+| `YUNSHU_APC_MEMORY_GB`, `YUNSHU_APC_DISK_GB`, `YUNSHU_APC_DISK_DIR` | prefix-cache RAM and SSD budgets and location |
+| `YUNSHU_APC_DISK_TIERS` | extra storage tiers, e.g. `/Volumes/Ext/apc@200,/Volumes/NAS/apc` |
 | `YUNSHU_NEXT_TURN_PREFILL` | follow-up reuse: `decode` (default, the reply's decode cache) or `exact` (bit-identical re-prefill) |
-| `YUNSHU_VLM_APC_WARM`, `YUNSHU_KV_PRECISION` | lossy memory savers (off by default) |
+| `YUNSHU_APC_WARM`, `YUNSHU_KV_PRECISION` | lossy memory savers (off by default) |
 | `YUNSHU_AUTH_TOKEN`, `YUNSHU_QUEUE_LIMIT` | API key and request queue limit |
 
 All settings: [Configuration](docs/CONFIGURATION.md).

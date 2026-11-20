@@ -8,6 +8,7 @@ total and median milliseconds — where the wall time of N long prompts goes.
     python scripts/research/probe_driver_multi.py <ckpt> --rows 4 --context 32768
 """
 
+from yunshu_engine.round_driver.layer import REGISTRY
 import argparse
 import json
 import statistics
@@ -39,7 +40,7 @@ def main():
 
     tok = processor.tokenizer
     prompts = [encode(tok, PROMPTS[i % len(PROMPTS)], a.context) for i in range(a.rows)]
-    d = RoundDriver(model, drafter=None if a.no_mtp else drafter, stop_tokens=set())
+    d = RoundDriver(model, layer=REGISTRY.select(model), drafter=None if a.no_mtp else drafter, stop_tokens=set())
     for i, p in enumerate(prompts):
         d.add(Request(p, a.tokens, handle=i))
     first, kinds = {}, {"prefill": [], "decode": []}

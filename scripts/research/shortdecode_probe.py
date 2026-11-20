@@ -144,7 +144,7 @@ def main(argv=None):
             PYTHONPATH=str(args.source / "python"),
             YUNSHU_LOG_LEVEL="DEBUG",
             SHORTDECODE_PLAIN="1" if args.plain else "0",
-            YUNSHU_VLM_APC_DISK_DIR=f"/Volumes/Micron/yunshu-apc/{args.out.name}",
+            YUNSHU_APC_DISK_DIR=f"/Volumes/Micron/yunshu-apc/{args.out.name}",
         )
     # Reserve only the documented pool, fail before loading weights if occupied.
     with socket.socket() as sock:

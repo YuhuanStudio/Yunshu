@@ -113,7 +113,7 @@ the old tool is deleted: the item becomes unmapped and fails the guard, so the n
 
 A mapped item also needs a high enough **level**: `L0` contract (parsing, round trips, rejection of bad values, help
 text), `L1` engaged (the path really ran and answered), `L2` quality or performance. Settings in the performance
-categories (speculative, vlm-runner, cache, kernels, text-engine, memory), routes, features, console pages and kernels
+categories (speculative, engine, cache, kernels, text-engine, memory), routes, features, console pages and kernels
 need more than the contract; client functions (`ui:api/`) and CLI commands need `L0`.
 
 ## Writing a test
@@ -320,7 +320,7 @@ scripts/dev/yunshu-verify ab --base REF --cand REF --model ID --suite quick --la
   so a rebuilt wheel never reuses another build's verdict. (`.yv-own-venv` is accepted as the old marker.) Arms without the
   marker use the harness's interpreter.
 * **Rounds.** One gpuq job is one round: the arms' servers load one after the other inside it (base, candidate, then the
-  candidate with `YUNSHU_VLM_DRAFT=off` while its speculation is engaged), the order alternating every round, so a round
+  candidate with `YUNSHU_DRAFT=off` while its speculation is engaged), the order alternating every round, so a round
   is paired in time. Captures (greedy digests, teacher-forced scores) are deterministic and are taken in round 0 only;
   every round measures the speed cells. `--reps` sets the number of rounds (default 3). A round whose job was CPU-contended
   or paused is not a measurement: its timing cells are rerun (at most twice), and a round still rejected makes the speed
@@ -532,7 +532,7 @@ it is not in the script.
 | jump_forward | `scripts/research/probe_jump_forward.py` | `--base-src B --cand-src C --model M --reps 3 --out f`; `validate_records` |
 | round-golden | `scripts/research/round_driver_golden.py` | tiny cell `--layer L --device gpu --out f`; checkpoint cell with `--model M` only when the tiny cell passed; `validate` |
 | ngram | `scripts/research/probe_ngram.py` | `--src C --model M --expect engaged --reps 3 --out f` |
-| ssd_ttft | `scripts/research/ssd_ttft_probe.py` | four cells in series (base r0, cand r0, cand r1, base r1), each with its own `YUNSHU_VLM_APC_DISK_DIR` and `YUNSHU_VLM_APC_MEMORY_GB=18` |
+| ssd_ttft | `scripts/research/ssd_ttft_probe.py` | four cells in series (base r0, cand r0, cand r1, base r1), each with its own `YUNSHU_APC_DISK_DIR` and `YUNSHU_APC_MEMORY_GB=18` |
 | ssd_ttft_profile | `scripts/research/ttft_warm_probe.py` | `--warm 1 --spill-context 131072 --max-tokens 512 --followup-tokens 512 --rehearse --cleanup-apc --calls --no-stacks --tag T --out f`, per (ctx, kind, arm) |
 | ttft_profile | `scripts/research/ttft_warm_probe.py` | `--warm 3 --calls --no-stacks --tag T --out f`, per cell (diagnostic) |
 | snapshot | `scripts/research/bench_snapshot.py` | no single command; its planner `plan_pilots` / `plan_cells` is the entry point |

@@ -6,10 +6,10 @@ import pytest
 
 from yunshu_engine import keyed_sampling as ks
 from yunshu_engine.arch.qwen35.tree_verify import TreeShape
+from yunshu_engine.batch_runner import RowParams, TokenMaskProcessor
 from yunshu_engine.constrained_spec import SpecRequest, normalize_rows, tree_penalty
 from yunshu_engine.keyed_sampling import KeyedSampler, tree_target_rows
 from yunshu_engine.text_logit_processors import GeneratedTokenPenalty
-from yunshu_engine.vlm_batch_runner import RowParams, TokenMaskProcessor
 
 V = 300
 PARENTS = [-1, 0, 0, 1, 1, 2, 3, 3, 6]

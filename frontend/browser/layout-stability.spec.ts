@@ -28,7 +28,7 @@ function frame(i: number) {
     models: [
       {
         id: "Qwen3.8-27B",
-        type: "VLMEngine",
+        kind: "vlm",
         loaded: true,
         loading: false,
         pinned: n % 2 === 0,

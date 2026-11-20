@@ -13,12 +13,12 @@ description: Yunshu 如何重用共同提示词前缀的 KV 缓存、命中如�
 
 | 服务路径 | 服务对象 | 前缀缓存 | 说明 |
 |---|---|---|---|
-| VLM batch runner | 所有 `mlx-vlm` 模型，包含 Qwen3.5 家族 | APC（automatic prefix cache），使用精确检查点 | 以提示词 token 为键；视觉与音频输入另以媒体内容为键。缺省打开，有 RAM 预算与 SSD 层 |
+| batch runner | 所有 `mlx-vlm` 模型，包含 Qwen3.5 家族 | APC（automatic prefix cache），使用精确检查点 | 以提示词 token 为键；视觉与音频输入另以媒体内容为键。缺省打开，有 RAM 预算与 SSD 层 |
 | 纯文本快速路径 | 纯文本 `mlx-lm` 模型 | `KVPrefixCache` | RAM 项目，另有选用的 SSD 层（缺省关闭） |
 
-命中的条件是新提示词必须以缓存中的 token 完全相同地开头。提示词前段任何变动（例如每一轮都会变的 system reminder）都会让之后的内容位移，降低重用率。对含有循环层的模型（Qwen3.5 家族混用注意力与 GatedDeltaNet 层），VLM runner 保存的是精确检查点，同时包含某个 token 位置的注意力 KV 与循环状态，所以命中时还原的状态与冷启动预填产生的完全一致。
+命中的条件是新提示词必须以缓存中的 token 完全相同地开头。提示词前段任何变动（例如每一轮都会变的 system reminder）都会让之后的内容位移，降低重用率。对含有循环层的模型（Qwen3.5 家族混用注意力与 GatedDeltaNet 层），batch runner 保存的是精确检查点，同时包含某个 token 位置的注意力 KV 与循环状态，所以命中时还原的状态与冷启动预填产生的完全一致。
 
-除了对话本身的检查点，VLM runner 也会为 system 回合的结尾（system prompt 加工具清单）保留一个检查点，因此以相同 system prompt 与工具开始的新工作阶段可以重用这个开头。对话变长时，较新的检查点会取代作为其前缀的旧检查点，所以一段长对话只会保留一份，而不是每轮一份。
+除了对话本身的检查点，batch runner 也会为 system 回合的结尾（system prompt 加工具清单）保留一个检查点，因此以相同 system prompt 与工具开始的新工作阶段可以重用这个开头。对话变长时，较新的检查点会取代作为其前缀的旧检查点，所以一段长对话只会保留一份，而不是每轮一份。
 
 ## 在 usage 中看到缓存命中
 
@@ -101,7 +101,7 @@ print(msg.usage.cache_creation_input_tokens, msg.usage.cache_read_input_tokens)
 需要知道的行为：
 
 - 标记只是提示，请求不会因为标记而被拒绝。如果模型的聊天模板丢掉或重复了标记（Qwen 模板会移除先前回合的推理内容，所以放在思考区块上的标记会消失），请求会在没有明确检查点的情况下处理，并在服务器日志中写明原因。
-- 在 VLM runner 上，标记会经由实际的聊天模板（包含原生工具定义）对应，`cache_creation_input_tokens` 与 `cache_read_input_tokens` 报告的是真实的检查点写入与读取。
+- 在 batch runner 上，标记会经由实际的聊天模板（包含原生工具定义）对应，`cache_creation_input_tokens` 与 `cache_read_input_tokens` 报告的是真实的检查点写入与读取。
 - 在纯文本快速路径上，只会读取 `system` 区块上的标记。消息区块上的标记在那里不会被侦测，因此它的 `cache_creation_input_tokens` 与 `cache_read_input_tokens` 维持 0，不过前缀缓存仍会自动重用该前缀。
 
 ### OpenAI `prompt_cache_*`
@@ -111,30 +111,30 @@ Chat Completions 与 Responses 都接受 OpenAI 风格的字段。
 | 字段 | 行为 |
 |---|---|
 | `prompt_cache_key` | <Support status="partial">接受并传递，但不会路由或分割缓存。是否重用只由提示词 token 决定</Support> |
-| `prompt_cache_retention` | <Support status="partial">接受；在 VLM runner 上作为 `prompt_cache_options` 的缺省 `ttl`</Support> |
-| `prompt_cache_options` | <Support status="supported">VLM runner：</Support>`{"mode": "implicit" \| "explicit", "ttl": "30m" \| "24h" \| "in_memory"}`。未提供时应用缺省的自动重用 |
-| 文本内容片段上的 `prompt_cache_breakpoint` | <Support status="supported">VLM runner：</Support>在该片段结尾配置明确断点，必须放在文本片段上 |
+| `prompt_cache_retention` | <Support status="partial">接受；在 batch runner 上作为 `prompt_cache_options` 的缺省 `ttl`</Support> |
+| `prompt_cache_options` | <Support status="supported">batch runner：</Support>`{"mode": "implicit" \| "explicit", "ttl": "30m" \| "24h" \| "in_memory"}`。未提供时应用缺省的自动重用 |
+| 文本内容片段上的 `prompt_cache_breakpoint` | <Support status="supported">batch runner：</Support>在该片段结尾配置明确断点，必须放在文本片段上 |
 
 在纯文本快速路径上，这些字段会被接受，但除了自动前缀重用之外没有其他作用。
 
 ## 哪些模型不支持
 
-前缀重用需要能在前缀边界恢复的检查点。VLM runner 已有特定模型的精确窗口支持（Gemma 4 有具日期的命中／未命中一致性验证），但不代表所有 rotating cache 模型均支持。请查阅[模型支持](/docs/guides/model-support)及已加载模型的能力契约。纯文本快速路径的混合／循环与滑动窗口缓存仍无法重用已保存前缀。
+前缀重用需要能在前缀边界恢复的检查点。batch runner 已有特定模型的精确窗口支持（Gemma 4 有具日期的命中／未命中一致性验证），但不代表所有 rotating cache 模型均支持。请查阅[模型支持](/docs/guides/model-support)及已加载模型的能力契约。纯文本快速路径的混合／循环与滑动窗口缓存仍无法重用已保存前缀。
 
 ## 内存与保存选项
 
 所有配置都在配置注册表中，完整列表见[配置](/docs/guides/configuration)。
 
-### VLM runner（APC）
+### batch runner（APC）
 
 | 配置 | 缺省 | 说明 |
 |---|---|---|
-| `YUNSHU_VLM_APC_MEMORY_GB` | 自动 | RAM 预算（GiB）；`0` 停用前缀缓存。未配置时：取权重与系统保留量之后剩余内存的一半，上限为机器内存的四分之一与 32 GiB，剩余不到 1 GiB 时关闭 |
-| `YUNSHU_VLM_APC_DISK` | 开 | SSD 层：被 RAM 淘汰的检查点（以及关机时仍在 RAM 的检查点）会写到磁盘，下次直接读回而不重新计算。位精确、无损；缓存可跨重启保留。设为 `0` 则只用 RAM |
-| `YUNSHU_VLM_APC_DISK_DIR` | `~/.yunshu/cache/apc` | SSD 层的位置；可指向快速的外置磁盘以保持内置磁盘干净 |
-| `YUNSHU_VLM_APC_DISK_GB` | 自动 | 整个目录的 SSD 层容量上限（未配置：磁盘区的四分之一，最多 64 GiB） |
-| `YUNSHU_VLM_APC_DISK_TIERS` | 未配置 | SSD 目录之下的更多保存层（外置 SSD、HDD、NAS 挂载），格式为 `PATH[@GiB]`；启动时会量测各磁盘区并依实测读取速度排序 |
-| `YUNSHU_VLM_APC_WARM` | `off` | 为被淘汰的检查点多加一层 RAM：`lossless`（压缩、位精确）或有损的 `int8` / `int4` |
+| `YUNSHU_APC_MEMORY_GB` | 自动 | RAM 预算（GiB）；`0` 停用前缀缓存。未配置时：取权重与系统保留量之后剩余内存的一半，上限为机器内存的四分之一与 32 GiB，剩余不到 1 GiB 时关闭 |
+| `YUNSHU_APC_DISK` | 开 | SSD 层：被 RAM 淘汰的检查点（以及关机时仍在 RAM 的检查点）会写到磁盘，下次直接读回而不重新计算。位精确、无损；缓存可跨重启保留。设为 `0` 则只用 RAM |
+| `YUNSHU_APC_DISK_DIR` | `~/.yunshu/cache/apc` | SSD 层的位置；可指向快速的外置磁盘以保持内置磁盘干净 |
+| `YUNSHU_APC_DISK_GB` | 自动 | 整个目录的 SSD 层容量上限（未配置：磁盘区的四分之一，最多 64 GiB） |
+| `YUNSHU_APC_DISK_TIERS` | 未配置 | SSD 目录之下的更多保存层（外置 SSD、HDD、NAS 挂载），格式为 `PATH[@GiB]`；启动时会量测各磁盘区并依实测读取速度排序 |
+| `YUNSHU_APC_WARM` | `off` | 为被淘汰的检查点多加一层 RAM：`lossless`（压缩、位精确）或有损的 `int8` / `int4` |
 | `YUNSHU_CACHE_RESERVE_PCT`、`YUNSHU_CACHE_RESERVE_GB` | `10`、`20` | 磁盘区上任何缓存写入都不得动用的剩余空间 |
 | `YUNSHU_CACHE_STALE_DAYS` | `7` | 超过此天数未使用、或模型已改变的命名空间会优先被清除 |
 
@@ -168,7 +168,7 @@ yunshu cache gc --apply    # 删除它们并修剪到容量上限
 |---|---|
 | `YUNSHU_KV_QUANT_BITS` | 文本引擎：把 KV 缓存量化为 2、3、4 或 8 位（`auto` 会在缓存超过约 2 GiB 时改用 8 位）。缺省 `off` |
 | `YUNSHU_KV_PRECISION` | Qwen3.5 家族 runner：`int8` 以 int8 编码加每组缩放值保存共用解码批量的 KV，内存与读取带宽约减半。缺省 `bf16`。单一请求与推测解码信道维持 bf16 |
-| `YUNSHU_VLM_APC_WARM` = `int8` 或 `int4` | 被淘汰的检查点以量化形式留在 RAM；命中时还原的是反量化的 K/V，输出可能与冷启动预填不同。SSD 层仍保存精确状态 |
+| `YUNSHU_APC_WARM` = `int8` 或 `int4` | 被淘汰的检查点以量化形式留在 RAM；命中时还原的是反量化的 K/V，输出可能与冷启动预填不同。SSD 层仍保存精确状态 |
 | `YUNSHU_PREFIX_HOT_LIMIT` | 文本引擎：只有这么多项目保持全精度，较旧的以 4 位保存（缺省 `0`：全部全精度） |
 | `YUNSHU_SSD_CACHE_PRECISION` = `int8` | 文本引擎：以 int8 保存 SSD 项目，字节数约减半。缺省 `native`（位精确） |
 
@@ -176,12 +176,12 @@ yunshu cache gc --apply    # 删除它们并修剪到容量上限
 
 | 功能 | 状态 |
 |---|---|
-| 自动前缀重用（VLM runner 与纯文本快速路径） | <Support status="supported">支持</Support> |
+| 自动前缀重用（batch runner 与纯文本快速路径） | <Support status="supported">支持</Support> |
 | usage 中的 `cached_tokens` 与 `cache_read_input_tokens` | <Support status="supported">支持</Support> |
 | `system` 区块上的 `cache_control` | <Support status="supported">支持</Support> |
-| 消息区块与工具上的 `cache_control` | <Support status="partial">仅 VLM runner；纯文本快速路径不计入报告</Support> |
+| 消息区块与工具上的 `cache_control` | <Support status="partial">仅 batch runner；纯文本快速路径不计入报告</Support> |
 | `prompt_cache_key` | <Support status="partial">接受，无作用</Support> |
-| `prompt_cache_options`、`prompt_cache_breakpoint` | <Support status="partial">仅 VLM runner</Support> |
+| `prompt_cache_options`、`prompt_cache_breakpoint` | <Support status="partial">仅 batch runner</Support> |
 | 滑动窗口模型的前缀缓存 | <Support status="unsupported">尚未支持</Support> |
 | 具名的缓存内容对象（Gemini 风格的 `cachedContents`） | <Support status="unsupported">不提供</Support> |
 

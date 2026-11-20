@@ -16,7 +16,7 @@ def test_yunshu_passes_drafter_explicitly():
     original = {}
     mode, env = tfbench.spec_request("yunshu", original)
     assert mode == "dflash"
-    assert env["YUNSHU_VLM_DRAFT"] == tfbench.D
+    assert env["YUNSHU_DRAFT"] == tfbench.D
     assert original == {}
 
 
@@ -24,9 +24,9 @@ def test_yunshu_passes_drafter_explicitly():
     "override,mode", [("mtp", "mtp"), ("off", "off"), ("/draft", "dflash")]
 )
 def test_explicit_ab_arm_is_preserved(override, mode):
-    actual, env = tfbench.spec_request("yunshu", {"YUNSHU_VLM_DRAFT": override})
+    actual, env = tfbench.spec_request("yunshu", {"YUNSHU_DRAFT": override})
     assert actual == mode
-    assert env["YUNSHU_VLM_DRAFT"] == override
+    assert env["YUNSHU_DRAFT"] == override
 
 
 @pytest.mark.parametrize(
@@ -34,7 +34,7 @@ def test_explicit_ab_arm_is_preserved(override, mode):
     [
         "",
         "Speculative decoding: dflash (automatic)",
-        "Speculative decoding: dflash (automatic)\nVLM batch runner: apc=off draft=mtp block=6",
+        "Speculative decoding: dflash (automatic)\nBatch runner: apc=off draft=mtp block=6",
     ],
 )
 def test_dflash_fails_closed_on_missing_or_fallback_runner(tmp_path, log):
@@ -52,7 +52,7 @@ def test_records_actual_runner_mode(tmp_path):
     server.engine = "yunshu"
     server.requested_spec_mode = "dflash"
     server.log = tmp_path / "server.log"
-    server.log.write_text("VLM batch runner: apc=32.0GiB draft=dflash block=8")
+    server.log.write_text("Batch runner: apc=32.0GiB draft=dflash block=8")
     server.verify_spec_mode()
     assert server.engaged_spec_mode == "dflash"
 
@@ -70,7 +70,7 @@ def test_server_launch_checks_fresh_log_and_cleans_up(monkeypatch, tmp_path, act
     monkeypatch.setattr(tfbench, "_hidden_size", lambda _path: 5120)
     log = tmp_path / "out/server-repeat.log"
     log.parent.mkdir()
-    log.write_text("VLM batch runner: apc=off draft=dflash block=8\n")
+    log.write_text("Batch runner: apc=off draft=dflash block=8\n")
     launched = {}
 
     class Proc:
@@ -83,7 +83,7 @@ def test_server_launch_checks_fresh_log_and_cleans_up(monkeypatch, tmp_path, act
         launched.update(cmd=cmd, env=kw["env"])
         if actual:
             kw["stdout"].write(
-                f"VLM batch runner: apc=off draft={actual} block=8\n".encode()
+                f"Batch runner: apc=off draft={actual} block=8\n".encode()
             )
             kw["stdout"].flush()
         kw["stdout"].close()
@@ -106,7 +106,7 @@ def test_server_launch_checks_fresh_log_and_cleans_up(monkeypatch, tmp_path, act
             tfbench.Srv("yunshu", {}, "repeat")
         assert len(killed) == 1
     assert launched["env"]["YUNSHU_CONSOLE"] == "0"
-    assert launched["env"]["YUNSHU_VLM_DRAFT"] == tfbench.D
+    assert launched["env"]["YUNSHU_DRAFT"] == tfbench.D
     assert launched["env"]["HOME"] == str(tmp_path / "home/repeat")
 
 
@@ -129,12 +129,12 @@ def test_queued_tag_suffix_is_a_value(tag_args, tag):
         "result.jsonl",
         *tag_args,
         "--env",
-        f"YUNSHU_VLM_DRAFT={tfbench.D}",
+        f"YUNSHU_DRAFT={tfbench.D}",
     ]
     original = list(argv)
     args = tfbench.parse_args(argv)
     assert args.tag == tag
-    assert args.env == [f"YUNSHU_VLM_DRAFT={tfbench.D}"]
+    assert args.env == [f"YUNSHU_DRAFT={tfbench.D}"]
     assert argv == original
 
 
@@ -150,7 +150,7 @@ def test_tag_does_not_consume_next_registered_option():
                 "x",
                 "--tag",
                 "--env",
-                f"YUNSHU_VLM_DRAFT={tfbench.D}",
+                f"YUNSHU_DRAFT={tfbench.D}",
             ]
         )
     assert exc.value.code == 2
@@ -203,7 +203,7 @@ def test_cpu_preflight_checks_legacy_tag_without_starting_server(
     # A tmp target without a hidden size is not the 27B, so it drafts with its MTP head.
     out = capsys.readouterr().out
     assert '"requested_spec_mode": "mtp"' in out
-    assert '"YUNSHU_VLM_DRAFT": "mtp"' in out
+    assert '"YUNSHU_DRAFT": "mtp"' in out
     assert not (tmp_path / "result.jsonl").exists()
 
 
@@ -365,7 +365,7 @@ def test_send_surfaces_energy_from_x_yunshu(monkeypatch):
 
 
 def test_benchmark_console_defaults_off_without_mutating_the_arm():
-    arm = {"YUNSHU_VLM_DRAFT": "off"}
+    arm = {"YUNSHU_DRAFT": "off"}
     _, env = tfbench.spec_request("yunshu", arm)
     assert env["YUNSHU_CONSOLE"] == "0"
     assert "YUNSHU_CONSOLE" not in arm

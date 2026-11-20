@@ -205,9 +205,9 @@ def test_chat_conversion_preserves_explicit_content_breakpoint():
     converted = _extract_messages([message])[0]["content"]
     assert isinstance(converted, list)
     assert converted[0]["prompt_cache_breakpoint"] == {"mode": "explicit"}
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    assert VLMEngine._extract_text(converted) == "stable\ntail"
+    assert Engine._extract_text(converted) == "stable\ntail"
 
 
 def test_processor_declared_image_delimiters_map_complete_endpoints():
@@ -280,9 +280,9 @@ def test_anthropic_tool_list_end_is_always_a_write():
 def test_anthropic_prompt_tail_is_a_write_for_text_requests():
     from types import SimpleNamespace
 
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._tokenizer = SimpleNamespace(encode=lambda *a, **k: list(range(100)))
     eng._apply_vlm_template_with_cache = lambda *a, **k: "prompt"
     eng._format_prompt = lambda *a, **k: "prompt"

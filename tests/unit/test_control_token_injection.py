@@ -13,8 +13,8 @@ pytest.importorskip("transformers")
 from tokenizers import Tokenizer, decoders, models, pre_tokenizers
 from transformers import PreTrainedTokenizerFast
 
+from yunshu_engine.engine import Engine
 from yunshu_engine.special_tokens import neutralize_special_text
-from yunshu_engine.vlm_engine import VLMEngine
 
 CHATML = (
     "{% for m in messages %}<|im_start|>{{ m['role'] }}\n{{ m['content'] }}<|im_end|>\n"
@@ -43,7 +43,7 @@ def _ids(tok):
 
 
 def _vlm(tok):
-    e = VLMEngine.__new__(VLMEngine)
+    e = Engine.__new__(Engine)
     e._tokenizer = tok
     e._model_name = "test-model"
     e._config = {}

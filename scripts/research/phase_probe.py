@@ -260,7 +260,7 @@ def main() -> int:
         YUNSHU_AUTH_DISABLED="true",
         YUNSHU_DEBUG_ROUTES="1",
         HF_HUB_OFFLINE="1",
-        YUNSHU_VLM_APC_DISK="0",
+        YUNSHU_APC_DISK="0",
     )
     if a.debug:
         env["YUNSHU_LOG_LEVEL"] = "DEBUG"

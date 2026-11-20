@@ -62,13 +62,13 @@ def reject_images_for_text_model(engine, has_images: bool) -> None:
     """Raise a 400 when image input reaches an engine that cannot see images."""
     if not has_images or engine is None:
         return
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     try:
         from yunshu_engine.omni_engine import OmniEngine
     except Exception:  # pragma: no cover
         OmniEngine = ()  # type: ignore[assignment,misc]
-    if isinstance(engine, (VLMEngine, OmniEngine)):
+    if isinstance(engine, (Engine, OmniEngine)):
         return
     raise HTTPException(
         status_code=400,

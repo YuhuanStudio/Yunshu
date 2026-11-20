@@ -6,12 +6,12 @@ from __future__ import annotations
 import asyncio
 
 from yunshu_engine import orphan_adoption
+from yunshu_engine.engine import Engine
 from yunshu_engine.request import RequestOutput
-from yunshu_engine.vlm_engine import VLMEngine
 
 
 def _engine():
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._model = object()
     eng._model_path = "local-model"
     eng._num_requests_processed = 0
@@ -41,7 +41,7 @@ def test_nonstream_request_is_hashed_once_and_parts_stay_lazy(monkeypatch):
             request_id="r", new_text="hi", finished=True, finish_reason="stop"
         )
 
-    monkeypatch.setattr(VLMEngine, "_generate_stream_impl", impl)
+    monkeypatch.setattr(Engine, "_generate_stream_impl", impl)
 
     out = asyncio.run(eng.generate(messages=[{"role": "user", "content": "hello"}]))
     assert out["text"] == "hi"

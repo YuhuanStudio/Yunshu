@@ -89,7 +89,7 @@ def test_chat_string_image_url_no_crash():
 def test_data_audio_subtype_guard():
     import inspect
 
-    from yunshu_engine import vlm_engine
+    from yunshu_engine import engine
 
-    src = inspect.getsource(vlm_engine)
+    src = inspect.getsource(engine)
     assert 'fmt = _hp[1].split(";")[0] if len(_hp) > 1 else "wav"' in src

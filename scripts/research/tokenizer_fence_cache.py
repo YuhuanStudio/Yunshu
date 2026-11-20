@@ -145,9 +145,9 @@ class FenceCache:
 def install():
     import mlx.core as mx
 
-    from yunshu_engine.vlm_engine import VLMEngine, _VLMTextPromptCache
+    from yunshu_engine.engine import Engine, _VLMTextPromptCache
 
-    original = VLMEngine._tokenize_with_cache
+    original = Engine._tokenize_with_cache
     original_clear = _VLMTextPromptCache.clear
     counts = dict(enabled=True, hits=0, reused_tokens=0)
 
@@ -191,10 +191,10 @@ def install():
             prefix.clear()
 
     _VLMTextPromptCache.clear = clear
-    VLMEngine._tokenize_with_cache = tokenize
+    Engine._tokenize_with_cache = tokenize
 
     def uninstall():
-        VLMEngine._tokenize_with_cache = original
+        Engine._tokenize_with_cache = original
         _VLMTextPromptCache.clear = original_clear
 
     return counts, uninstall

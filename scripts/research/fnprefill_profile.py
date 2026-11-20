@@ -353,9 +353,9 @@ def driver(args) -> dict:
     srv = t.Srv(
         "yunshu",
         {
-            "YUNSHU_VLM_DRAFT": "off",
-            "YUNSHU_VLM_APC_DISK": "0",
-            "YUNSHU_VLM_APC_MEMORY_GB": "0",
+            "YUNSHU_DRAFT": "off",
+            "YUNSHU_APC_DISK": "0",
+            "YUNSHU_APC_MEMORY_GB": "0",
             "YUNSHU_NEXT_TURN_PREFILL": "off",
             "YUNSHU_CONSOLE": "0",
             **dict(kv.split("=", 1) for kv in args.env),
@@ -418,9 +418,9 @@ def main(argv=None):
         if os.environ.get(
             "FNPREFILL_STEP"
         ):  # experiment: prompt tokens per prefill forward
-            from yunshu_engine import memory_admission, vlm_batch_runner
+            from yunshu_engine import memory_admission, batch_runner
 
-            vlm_batch_runner.PREFILL_STEP = memory_admission.PREFILL_STEP = int(
+            batch_runner.PREFILL_STEP = memory_admission.PREFILL_STEP = int(
                 os.environ["FNPREFILL_STEP"]
             )
         from yunshu_cli import main as cli

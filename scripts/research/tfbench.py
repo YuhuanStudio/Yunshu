@@ -271,7 +271,7 @@ def spec_request(engine, extra_env, model=None):
     env = dict(extra_env)
     # Benchmarks own only their API port; never auto-start the console on8100.
     env.setdefault("YUNSHU_CONSOLE", "0")
-    override = env.setdefault("YUNSHU_VLM_DRAFT", default_drafter(model))
+    override = env.setdefault("YUNSHU_DRAFT", default_drafter(model))
     mode = {"mtp": "mtp", "force-mtp": "mtp", "off": "off", "none": "off"}.get(
         override.lower(), "dflash"
     )
@@ -290,7 +290,7 @@ def engaged_spec_mode_line(engine, log):
     the earlier selection/fallback message. (None, None) when the log shows no mode."""
     if engine == "yunshu":
         found = list(
-            re.finditer(r"VLM batch runner: [^\n]*?draft=(dflash|mtp|off|ngram|head|draftlm|assistant)\b", log)
+            re.finditer(r"Batch runner: [^\n]*?draft=(dflash|mtp|off|ngram|head|draftlm|assistant)\b", log)
         )
         if not found:
             return None, None

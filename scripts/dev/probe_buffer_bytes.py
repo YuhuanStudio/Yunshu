@@ -58,9 +58,9 @@ async def run(engine, *, max_tokens, logprobs):
 
 async def main_async(args):
     from yunshu_engine import orphan_adoption
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    engine = VLMEngine(args.model)
+    engine = Engine(args.model)
     await engine.start()
     await run(engine, max_tokens=8, logprobs=False)
     rows = []

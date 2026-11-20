@@ -96,7 +96,7 @@ async function install(page: Page, opts: { admin?: boolean } = {}) {
       models: [
         {
           id: "org/qwen-mlx",
-          type: "LLM",
+          kind: "llm",
           loaded: true,
           loading: false,
           pinned: false,

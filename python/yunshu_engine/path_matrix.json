@@ -151,7 +151,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/batch_runner.py",
               "ToolCallProcessor(job.guide)"
             ]
           ]
@@ -159,7 +159,7 @@
       }
     },
     "logprobs": {
-      "module": "python/yunshu_engine/vlm_batch_runner.py",
+      "module": "python/yunshu_engine/batch_runner.py",
       "what": "Per-token logprobs / top_logprobs",
       "cells": {
         "batch": {
@@ -176,7 +176,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/batch_runner.py",
               "Fp32LogitsProcessor"
             ]
           ]
@@ -184,7 +184,7 @@
       }
     },
     "penalties_in_spec": {
-      "module": "python/yunshu_engine/vlm_batch_runner.py",
+      "module": "python/yunshu_engine/batch_runner.py",
       "what": "repetition/presence/frequency penalty, logit_bias, min_tokens, suppress, ignore_eos while drafting (ProcessorWindow: per-row processors in a serial-arithmetic verify window)",
       "cells": {
         "batch": {
@@ -201,7 +201,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/batch_runner.py",
               "def build_penalty_processors"
             ]
           ]
@@ -233,7 +233,7 @@
       }
     },
     "spec_under_concurrency": {
-      "module": "python/yunshu_engine/vlm_batch_runner.py",
+      "module": "python/yunshu_engine/batch_runner.py",
       "what": "Speculative decoding while other requests are in flight",
       "cells": {
         "batch": {
@@ -269,7 +269,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/engine.py",
               "lane_linear.convert(lm)"
             ]
           ]
@@ -288,7 +288,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/engine.py",
               "_yunshu_lane_head"
             ],
             [
@@ -388,7 +388,7 @@
               "QuantRowCache.from_kv"
             ],
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/batch_runner.py",
               "\"quantized KV\""
             ]
           ],
@@ -404,7 +404,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/engine_load.py",
               "def _quantize_language_model"
             ]
           ],
@@ -414,7 +414,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/engine_load.py",
               "def _quantize_language_model"
             ],
             [
@@ -445,7 +445,7 @@
         },
         "generic": {
           "s": "na",
-          "why": "by contract: the generic layer's arithmetic is the model's own stock forward (vlm_engine _build_batch_runner: no packed kernels, no lane projections). The prefill kernels (NAX matmul / BQ32 attention / chunked GDN) define a different, split-invariant arithmetic for Qwen3.5 and Flash-Next, so adopting them for the GDN families that run on the generic layer (qwen3_next, kimi_linear, kimi_k3, glm5_next, raon1_mini) would change their outputs; that decision belongs with the shared prefill-schedule rule (MODV2-SPLIT, split_invariant_prefill@generic). tests/unit/test_generic_gdn_families.py pins the family list"
+          "why": "by contract: the generic layer's arithmetic is the model's own stock forward (engine _build_batch_runner: no packed kernels, no lane projections). The prefill kernels (NAX matmul / BQ32 attention / chunked GDN) define a different, split-invariant arithmetic for Qwen3.5 and Flash-Next, so adopting them for the GDN families that run on the generic layer (qwen3_next, kimi_linear, kimi_k3, glm5_next, raon1_mini) would change their outputs; that decision belongs with the shared prefill-schedule rule (MODV2-SPLIT, split_invariant_prefill@generic). tests/unit/test_generic_gdn_families.py pins the family list"
         }
       }
     },
@@ -492,7 +492,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/engine.py",
               "return step if generic or"
             ],
             [
@@ -504,18 +504,18 @@
       }
     },
     "media_input": {
-      "module": "python/yunshu_engine/vlm_batch_runner.py",
+      "module": "python/yunshu_engine/batch_runner.py",
       "what": "Image / audio / video prompts (prepare_media, prompt_kwargs)",
       "cells": {
         "batch": {
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/batch_runner.py",
               "_media_request"
             ],
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/batch_runner.py",
               "_generic_request"
             ]
           ]
@@ -524,7 +524,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/batch_runner.py",
               "def prepare_media"
             ]
           ]
@@ -621,7 +621,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/batch_runner.py",
               "IdleMemory"
             ]
           ]
@@ -630,7 +630,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/batch_runner.py",
               "IdleMemory"
             ]
           ]
@@ -645,7 +645,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/batch_runner.py",
               "hold_wired_for_generation"
             ]
           ]
@@ -654,7 +654,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/batch_runner.py",
               "hold_wired_for_generation"
             ]
           ]
@@ -662,14 +662,14 @@
       }
     },
     "cancel": {
-      "module": "python/yunshu_engine/vlm_batch_runner.py",
+      "module": "python/yunshu_engine/batch_runner.py",
       "what": "Client disconnect / cancel stops generation",
       "cells": {
         "batch": {
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/batch_runner.py",
               "cancel_event"
             ]
           ]
@@ -678,7 +678,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/batch_runner.py",
               "cancel_event"
             ]
           ]
@@ -693,7 +693,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/engine_load.py",
               "install_parallel_reads("
             ]
           ],
@@ -703,7 +703,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/engine_load.py",
               "install_parallel_reads("
             ]
           ]
@@ -711,7 +711,7 @@
       }
     },
     "lane_promotion": {
-      "module": "python/yunshu_engine/vlm_batch_runner.py",
+      "module": "python/yunshu_engine/batch_runner.py",
       "what": "A lone decoding row of the shared batch moves onto the speculative lane at a step boundary (batch to lane transition). Eligible greedy or position-keyed sampled DFlash rows preserve absolute generation positions and pending token probabilities on promotion, including invariant tool guides and reporting-only rows. Unsupported processors, combined serial guides, budgets and media retain the shared batch; M5 promotion certification pending",
       "cells": {
         "batch": {
@@ -765,13 +765,13 @@
     },
     "gc_policy": {
       "module": "python/yunshu_engine/gc_policy.py",
-      "what": "Python GC policy of the VLM runner (YUNSHU_GC_POLICY=defer): freeze the startup heap and hold the collector from request arrival to the first token, so a ~110 ms generation-2 pass cannot delay the first token (27B 32K warm -2.3%)",
+      "what": "Python GC policy of the batch runner (YUNSHU_GC_POLICY=defer): freeze the startup heap and hold the collector from request arrival to the first token, so a ~110 ms generation-2 pass cannot delay the first token (27B 32K warm -2.3%)",
       "cells": {
         "batch": {
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/engine_load.py",
               "gc_policy.install("
             ]
           ]
@@ -780,7 +780,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/engine_load.py",
               "gc_policy.install("
             ]
           ]
@@ -795,7 +795,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/engine_load.py",
               "prewarm_for_engine(self)"
             ]
           ]
@@ -804,7 +804,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/engine_load.py",
               "prewarm_for_engine(self)"
             ]
           ]
@@ -843,7 +843,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/engine.py",
               "neutralize_special_text"
             ]
           ]
@@ -852,7 +852,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/engine.py",
               "neutralize_special_text"
             ]
           ]
@@ -867,7 +867,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/batch_runner.py",
               "require_non_empty_prompt"
             ]
           ]
@@ -876,7 +876,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/batch_runner.py",
               "require_non_empty_prompt"
             ]
           ]
@@ -915,7 +915,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/sampling_processors.py",
               "allowed_mask"
             ]
           ]
@@ -924,7 +924,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/sampling_processors.py",
               "allowed_mask"
             ]
           ]
@@ -948,7 +948,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/engine.py",
               "_generation_suppress_ids"
             ]
           ]
@@ -963,7 +963,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/batch_runner.py",
               "proc.isolate = True"
             ]
           ]
@@ -972,7 +972,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/sampling_processors.py",
               "GrammarDeadEndError"
             ]
           ]
@@ -996,7 +996,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/batch_runner.py",
               "cache_store=bool(getattr(cancel_event"
             ],
             [
@@ -1043,7 +1043,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/engine_load.py",
               "install_image_fixes"
             ]
           ]
@@ -1058,7 +1058,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/batch_runner.py",
               "effective_temperature("
             ]
           ]
@@ -1067,7 +1067,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_batch_runner.py",
+              "python/yunshu_engine/batch_runner.py",
               "effective_temperature("
             ]
           ]
@@ -1082,7 +1082,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/engine.py",
               "adapt_messages"
             ]
           ]
@@ -1091,7 +1091,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/engine.py",
               "adapt_messages"
             ]
           ]
@@ -1233,7 +1233,7 @@
               "text_mode=True"
             ],
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/engine_load.py",
               "_load_text_checkpoint"
             ]
           ]
@@ -1256,7 +1256,7 @@
               "class DenseLayer"
             ],
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/engine.py",
               "DenseLayer.supports"
             ]
           ]
@@ -1271,7 +1271,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/engine_load.py",
               "expert_stream.attach("
             ],
             [
@@ -1284,7 +1284,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/engine_load.py",
               "expert_stream.attach("
             ],
             [
@@ -1385,11 +1385,11 @@
     {
       "id": "lora-off-vlm",
       "a": "LoRA / custom logits_processors",
-      "b": "VLM runner",
+      "b": "batch runner",
       "kind": "unimplemented",
       "ev": [
         [
-          "python/yunshu_engine/vlm_engine.py",
+          "python/yunshu_engine/engine.py",
           "_UNSUPPORTED_KWARGS"
         ]
       ],
@@ -1436,7 +1436,7 @@
       "kind": "unimplemented",
       "ev": [
         [
-          "python/yunshu_engine/vlm_engine.py",
+          "python/yunshu_engine/engine.py",
           "not a dense Qwen3.5-family model"
         ]
       ],
@@ -1449,7 +1449,7 @@
       "kind": "unimplemented",
       "ev": [
         [
-          "python/yunshu_engine/vlm_batch_runner.py",
+          "python/yunshu_engine/batch_runner.py",
           "job.prompt_kwargs is not None"
         ]
       ],
@@ -1499,7 +1499,7 @@
       "id": "thinking-budget",
       "impls": [
         "python/yunshu_engine/thinking_budget.py",
-        "python/yunshu_engine/vlm_batch_runner.py"
+        "python/yunshu_engine/batch_runner.py"
       ],
       "note": "Two budget implementations: thinking_budget.py (text), mlx_vlm ThinkingBudgetCriteria (runner).",
       "unify": "One state machine in thinking_budget.py with a 'forced next token' query."
@@ -1508,7 +1508,7 @@
       "id": "omni-loop",
       "impls": [
         "python/yunshu_engine/omni_engine.py",
-        "python/yunshu_engine/vlm_engine.py"
+        "python/yunshu_engine/engine.py"
       ],
       "note": "omni_engine drives mlx-lm generate_step directly (own loop), outside the runner's APC / spec / cancel handling.",
       "unify": "Route the Omni thinker through the runner (apcomni owns the APC restore)."
@@ -1518,8 +1518,7 @@
     "python/yunshu_engine/arch/qwen35/dflash_draft.py": "Quantized DFlash context-KV fusion and the trained-selector greedy readout; unit tested, never installed (quantize_drafter does not call it). Wire or delete after an A/B; only scripts/research/{bench_dflash_precision,profile_dflash_draft}.py and its unit test use it, so it stays until that A/B is recorded.",
     "python/yunshu_engine/turbo_quant.py": "unwired: to be re-homed on the round driver (T5 KV quantization rows; plan step T5). Restored from history at T0 correction; no driver caller yet.",
     "python/yunshu_engine/kv_optimizations.py": "unwired: to be re-homed on the round driver (T5 KV quantization rows; plan step T5). Restored from history at T0 correction; no driver caller yet.",
-    "python/yunshu_engine/spec_prefill.py": "unwired: to be re-homed on the round driver; NOT in the text-engine plan, needs an owner and a decision (plan T4 is the closest step). Restored from history at T0 correction.",
-    "python/yunshu_engine/spec_prefill_engine.py": "unwired: to be re-homed on the round driver; NOT in the text-engine plan, needs an owner and a decision (plan T4 is the closest step). Restored from history at T0 correction."
+    "python/yunshu_engine/spec_prefill.py": "unwired: to be re-homed on the round driver; NOT in the text-engine plan, needs an owner and a decision (plan T4 is the closest step). Restored from history at T0 correction."
   },
   "modules_other": {
     "python/yunshu_engine/kernels/hc_rows.py": "DeepSeek-V4 / GLM-5.3 hyper-connection per position in decode windows so a window row equals one-token decode (correctness for generic-layer speculation, installed by GenericBatch; no fast/slow alternative to route)",
@@ -1564,7 +1563,7 @@
     "python/yunshu_engine/kernels/qmv_compat.py": "qmv compatibility shim",
     "python/yunshu_engine/kernels/scope.py": "family scope: per-family kernel switches (split, apc_aligned, chunked, row_exact, dense_lane, batch-invariant active) read through one ContextVar; infrastructure, no arithmetic of its own",
     "python/yunshu_engine/kernels/arming.py": "armed lane state (stock rows, group-sum policy and reuse) read through one scoped accessor (route table R4)",
-    "python/yunshu_engine/kernels/buffer_cache.py": "prefill buffer cache (VLM runner)",
+    "python/yunshu_engine/kernels/buffer_cache.py": "prefill buffer cache (batch runner)",
     "python/yunshu_engine/kernels/cache_restore.py": "APC restore kernels",
     "python/yunshu_engine/arch/qwen35/kernels/omlx": "oMLX verify kernel package (omlx.apply; spec family)",
     "python/yunshu_engine/kernels/tensorfold": "TensorFold lane kernels (lane_linear)",
@@ -1580,7 +1579,7 @@
     "python/yunshu_engine/draft_vocab.py": "draft_vocab",
     "python/yunshu_engine/copy_drafter.py": "copy_rounds",
     "python/yunshu_engine/arch/qwen35/dflash_draft.py": "orphan (see orphans)",
-    "python/yunshu_engine/arch/qwen35/dflash_apc_window.py": "DFlash drafter context window kept beside APC checkpoints (dflash path; apc_prefix_cache)",
+    "python/yunshu_engine/blocks/window_store.py": "DFlash drafter context window kept beside APC checkpoints (dflash path; apc_prefix_cache)",
     "python/yunshu_engine/penalty_context.py": "Penalty context = full prompt on an APC hit (hit == miss; part of penalties_in_spec / apc)",
     "python/yunshu_engine/gpu_window.py": "debug GPU busy/idle window (Metal interposer), inert unless DYLD_INSERT_LIBRARIES loads it",
     "python/yunshu_engine/arch/qwen4/kernels/tf_flash_next/base.py": "TensorFold flash_next v1 kernels used by qwen4_fused_hc (kernels/tf_hc_forward.py)",
@@ -1602,7 +1601,7 @@
     "python/yunshu_engine/kernels/int8_tile.py": "int8 KV tree-attention tile and fused kernels for the round driver (kv_precision row); installed by RoundDriver when YUNSHU_KV_PRECISION=int8 and the tile kernel runs.",
     "python/yunshu_engine/arch/qwen4/dflash.py": "Flash-Next mixed layer capture adapter on its existing invariant forward; qwen4 native MTP retains full hyper-state.",
     "python/yunshu_engine/arch/qwen4/norms.py": "Read legacy direct-gamma and residual Qwen4 norm formats; ordinary GDN/vision RMSNorm tensors are unchanged; MTP inherits base convention.",
-    "python/yunshu_engine/round_driver": "RoundDriver package (driver cells); verify.native_chain_forward is an unadmitted Flash-Next HC/QSA/PLE/MoE primitive pending native MTP lifecycle gates",
+    "python/yunshu_engine/round_driver": "RoundDriver package (driver cells); arch/qwen4/native_chain.py::native_chain_forward (moved out of round_driver, no longer a round_driver file) is an unadmitted Flash-Next HC/QSA/PLE/MoE primitive pending native MTP lifecycle gates",
     "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/module_cache.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
     "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/moe_verify_gather.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
     "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_gdn_prework.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
@@ -1613,16 +1612,13 @@
     "python/yunshu_engine/kernels/gpu_probe.py": "GPU capability probes (device, tensor-op support) asked of the GPU, not the caller's default device",
     "python/yunshu_engine/kernels/variants.py": "the per-op hardware variant table {nax, simd | declared fallback}, the plan selected once at load and the APC arithmetic key composition (docs/research/modv2/HW_VARIANTS.md)",
     "python/yunshu_engine/kv_prefix_compression.py": "unwired: to be re-homed on the round driver (T8 APC/prefix-cache migration; plan step T8). Restored from history at T0 correction.",
-    "python/yunshu_engine/mamba_cache.py": "unwired: to be re-homed on the round driver (T8b hybrid/SSM snapshots on the APC checkpoint plan; plan step T8). Restored from history at T0 correction.",
-    "python/yunshu_engine/encoder_cache.py": "unwired: to be re-homed on the round driver; NOT in the text-engine plan (VLM encoder-output reuse), needs an owner. Restored from history at T0 correction.",
-    "python/yunshu_engine/auto_tuner.py": "unwired: to be re-homed on the round driver; NOT in the text-engine plan (parameter tuning/SLO), needs an owner. Restored from history at T0 correction.",
     "python/yunshu_engine/kernels/swiglu_xsum.py": "SwiGLU + down-projection group sums in one launch on the batch verify MLP (dflash_fast.Verifier._feed_forward -> _swiglu_down; the lane_linear down projection's sums); see lane_linear",
     "python/yunshu_engine/arch/qwen35/kernels/_variant.py": "loads one vendored kernel source as a second module with its own state (PU-2 merge of the oMLX and oMLX-q4 trees)"
   },
   "settings": {
     "YUNSHU_QWEN4_PREFILL_STEP": "prefill_stride_rule",
     "YUNSHU_MTP": "draft_family_coverage",
-    "YUNSHU_VLM_DRAFT": "draft_family_coverage",
+    "YUNSHU_DRAFT": "draft_family_coverage",
     "YUNSHU_MTP_BLOCK_SIZE": "cost_aware_depth",
     "YUNSHU_SPEC_COPY_ROWS": "copy_rounds",
     "YUNSHU_DRAFT_BITS": "draft_vocab",
@@ -1631,16 +1627,16 @@
     "YUNSHU_SPEC_PROPOSER": "copy_rounds",
     "YUNSHU_GEMMA4_ASSISTANT": "draft_family_coverage",
     "YUNSHU_DRAFT_MODEL": "draft_family_coverage",
-    "YUNSHU_VLM_APC_MEMORY_GB": "apc_prefix_cache",
-    "YUNSHU_VLM_APC_RESERVE_GB": "apc_prefix_cache",
-    "YUNSHU_VLM_APC_DISK": "apc_prefix_cache",
-    "YUNSHU_VLM_APC_DISK_DIR": "apc_prefix_cache",
-    "YUNSHU_VLM_APC_DISK_GB": "apc_prefix_cache",
-    "YUNSHU_VLM_APC_PERSIST": "apc_prefix_cache",
-    "YUNSHU_VLM_APC_DISK_TIERS": "apc_prefix_cache",
-    "YUNSHU_VLM_APC_DISK_ENCODING": "apc_prefix_cache",
-    "YUNSHU_VLM_APC_WARM": "apc_prefix_cache",
-    "YUNSHU_VLM_APC_WARM_SHARE": "apc_prefix_cache",
+    "YUNSHU_APC_MEMORY_GB": "apc_prefix_cache",
+    "YUNSHU_APC_RESERVE_GB": "apc_prefix_cache",
+    "YUNSHU_APC_DISK": "apc_prefix_cache",
+    "YUNSHU_APC_DISK_DIR": "apc_prefix_cache",
+    "YUNSHU_APC_DISK_GB": "apc_prefix_cache",
+    "YUNSHU_APC_PERSIST": "apc_prefix_cache",
+    "YUNSHU_APC_DISK_TIERS": "apc_prefix_cache",
+    "YUNSHU_APC_DISK_ENCODING": "apc_prefix_cache",
+    "YUNSHU_APC_WARM": "apc_prefix_cache",
+    "YUNSHU_APC_WARM_SHARE": "apc_prefix_cache",
     "YUNSHU_KV_PRECISION": "kv_precision",
     "YUNSHU_KV_QUANT_BITS": "kv_precision",
     "YUNSHU_PREFILL_MATMUL": "prefill_kernels",
@@ -1653,9 +1649,9 @@
     "YUNSHU_JSON_SCHEMA_ENGINE": "grammar_mask_fast",
     "YUNSHU_QUANT_MODE": "weight_quant_on_load",
     "YUNSHU_QUANT_CONFIG": "weight_quant_on_load",
-    "YUNSHU_VLM_MAX_IMAGE_BYTES": "media_input",
-    "YUNSHU_VLM_MAX_VIDEO_BYTES": "media_input",
-    "YUNSHU_VLM_INSECURE_SSL": "media_input",
+    "YUNSHU_MEDIA_MAX_IMAGE_BYTES": "media_input",
+    "YUNSHU_MEDIA_MAX_VIDEO_BYTES": "media_input",
+    "YUNSHU_MEDIA_INSECURE_SSL": "media_input",
     "YUNSHU_SSD_CACHE": "apc_prefix_cache",
     "YUNSHU_SSD_CACHE_DIR": "apc_prefix_cache",
     "YUNSHU_SSD_CACHE_MAX_GB": "apc_prefix_cache",
@@ -1668,7 +1664,7 @@
     "YUNSHU_MEMORY_RESERVE_GB": "idle_memory_return",
     "YUNSHU_PLE_READ_THREADS": "ple_ssd_rows",
     "YUNSHU_PLE_ROW_CACHE": "ple_ssd_rows",
-    "YUNSHU_VLM_APC_DRAFT_WINDOW_GB": "apc_prefix_cache",
+    "YUNSHU_APC_DRAFT_WINDOW_GB": "apc_prefix_cache",
     "YUNSHU_DEBUG_TREE_PROFILE": "tree_drafts",
     "YUNSHU_NEXT_TURN_PREFILL": "next_turn_rehearsal",
     "YUNSHU_NEXT_TURN_DELAY_S": "next_turn_rehearsal",
@@ -1696,7 +1692,7 @@
   "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR)",
   "settings_categories": [
     "speculative",
-    "vlm-runner",
+    "engine",
     "cache",
     "kernels",
     "text-engine",
@@ -1770,7 +1766,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "ToolCallProcessor(job.guide)"
           ]
         ]
@@ -1779,7 +1775,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "Fp32LogitsProcessor"
           ]
         ]
@@ -1788,7 +1784,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "def build_penalty_processors"
           ]
         ]
@@ -1854,7 +1850,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine.py",
             "APCManager("
           ]
         ],
@@ -1865,7 +1861,7 @@
         "why": "Flash-Next prefill is not split-invariant, so its APC checkpoints use the 2048 grid and semantic boundaries a cold run also splits at; turn-2 hit == cold bit-exact at 32K",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine.py",
             "invariant or own_prefill_grid"
           ]
         ]
@@ -1874,7 +1870,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "def prepare_media"
           ]
         ]
@@ -1912,7 +1908,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "IdleMemory"
           ]
         ]
@@ -1921,7 +1917,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "cancel_event"
           ]
         ]
@@ -1930,7 +1926,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine_load.py",
             "install_parallel_reads("
           ]
         ]
@@ -1961,7 +1957,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine_load.py",
             "gc_policy.install("
           ]
         ]
@@ -1978,17 +1974,17 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine.py",
             "adapt_messages"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "cache_store_opt_out": {
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "cache_store=bool(getattr(cancel_event"
           ],
           [
@@ -1996,17 +1992,17 @@
             "_store_off"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "empty_prompt_refusal": {
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "require_non_empty_prompt"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "fast_top_logprobs": {
         "s": "engaged",
@@ -2016,7 +2012,7 @@
             "top_logprobs_device"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "finite_state_publish": {
         "s": "engaged",
@@ -2026,67 +2022,67 @@
             "recurrent_state_finite"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "generation_suppress_default": {
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine.py",
             "_generation_suppress_ids"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "grammar_dead_end_isolation": {
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/sampling_processors.py",
             "GrammarDeadEndError"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "grammar_mask_fast": {
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/sampling_processors.py",
             "allowed_mask"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "grammar_prewarm": {
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine_load.py",
             "prewarm_for_engine(self)"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "one_token_greedy": {
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "effective_temperature("
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "pil_channels_last": {
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine_load.py",
             "install_image_fixes"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "sdpa_chunk_pre_nax": {
         "s": "engaged",
@@ -2096,17 +2092,17 @@
             "sdpa_chunk.install()"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "special_token_text": {
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine.py",
             "neutralize_special_text"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "ngram_spec": {
         "s": "na",
@@ -2154,7 +2150,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "hold_wired_for_generation"
           ]
         ],
@@ -2169,7 +2165,7 @@
             "arena.chunks("
           ],
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine_load.py",
             "expert_stream.attach("
           ]
         ]
@@ -2197,7 +2193,7 @@
     }
   },
   "modality_columns": {
-    "_doc": "Feature x modality audit (phase E0). Columns: image / video (Qwen3.5-family dense VLM, VLMEngine -> round driver packed layer via prepare_media; video frames ride the image path), audio_in (same family; no audio encoder upstream, so every cell but media_input is na), omni_speech (Qwen3-Omni Thinker + Talker through omni_engine.py, bypasses the driver), ocr (OCREngine, ocr_engine.py, stock mlx-vlm generate). Every feature has a cell in every column. engaged needs ev (file + grep string that occurs in the file) and real_check (TODO until the lead's real-server run). missing / partial need owner and impact and why. na needs a physical reason. Unverified means missing. Source: lead/phaseE_plan.md E0, lead/bypass_census_1109.md.",
+    "_doc": "Feature x modality audit (phase E0). Columns: image / video (Qwen3.5-family dense VLM, Engine -> round driver packed layer via prepare_media; video frames ride the image path), audio_in (same family; no audio encoder upstream, so every cell but media_input is na), omni_speech (Qwen3-Omni Thinker + Talker through omni_engine.py, bypasses the driver), ocr (OCREngine, ocr_engine.py, stock mlx-vlm generate). Every feature has a cell in every column. engaged needs ev (file + grep string that occurs in the file) and real_check (TODO until the lead's real-server run). missing / partial need owner and impact and why. na needs a physical reason. Unverified means missing. Source: lead/phaseE_plan.md E0, lead/bypass_census_1109.md.",
     "image": {
       "draft_vocab": {
         "s": "partial",
@@ -2225,7 +2221,7 @@
             "plan_window_tree("
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2243,7 +2239,7 @@
             "allocate"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2261,7 +2257,7 @@
             "keyed_sampling"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2297,7 +2293,7 @@
             "row.req.budget"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2315,7 +2311,7 @@
             "fair_nodes"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2329,11 +2325,11 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine.py",
             "lane_linear.convert(lm)"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2347,11 +2343,11 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine.py",
             "_yunshu_lane_head"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2375,7 +2371,7 @@
             "ragged_attention"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2397,7 +2393,7 @@
             "class Int8KVCache"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2425,7 +2421,7 @@
             "attn_prefill.enable()"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2459,15 +2455,15 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "def prepare_media"
           ],
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine.py",
             "self._batch_runner.prepare_media("
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2489,7 +2485,7 @@
       },
       "lora_adapters": {
         "s": "missing",
-        "why": "rejected for VLM models (vlm_engine _UNSUPPORTED_KWARGS)",
+        "why": "rejected for VLM models (engine _UNSUPPORTED_KWARGS)",
         "owner": "modal",
         "impact": "low"
       },
@@ -2497,11 +2493,11 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "IdleMemory"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2515,11 +2511,11 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "cancel_event"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2551,7 +2547,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine_load.py",
             "gc_policy.install("
           ]
         ],
@@ -2561,7 +2557,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine_load.py",
             "prewarm_for_engine(self)"
           ]
         ],
@@ -2575,7 +2571,7 @@
             "top_logprobs_device"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2589,7 +2585,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine.py",
             "neutralize_special_text("
           ]
         ],
@@ -2599,7 +2595,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine.py",
             "_non_empty_ids("
           ]
         ],
@@ -2613,7 +2609,7 @@
             "apc.store_checkpoint"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2627,11 +2623,11 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/sampling_processors.py",
             "allowed_mask"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2645,7 +2641,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine.py",
             "_generation_suppress_ids"
           ]
         ],
@@ -2655,11 +2651,11 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "proc.isolate = True"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2677,7 +2673,7 @@
             "if not row.req.cache_store"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2705,11 +2701,11 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "effective_temperature("
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2723,7 +2719,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine.py",
             "adapt_messages("
           ]
         ],
@@ -2789,7 +2785,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "hold_wired_for_generation"
           ]
         ],
@@ -2803,7 +2799,7 @@
         "s": "partial",
         "owner": "line-estream-1114",
         "impact": "low",
-        "why": "the language model's routed experts stream whatever the input modality (same attach in VLMEngine), but no real image request has been served with streaming on yet"
+        "why": "the language model's routed experts stream whatever the input modality (same attach in Engine), but no real image request has been served with streaming on yet"
       },
       "text_on_driver": {
         "s": "na",
@@ -2845,7 +2841,7 @@
             "plan_window_tree("
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2863,7 +2859,7 @@
             "allocate"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2881,7 +2877,7 @@
             "keyed_sampling"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2917,7 +2913,7 @@
             "row.req.budget"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2935,7 +2931,7 @@
             "fair_nodes"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2949,11 +2945,11 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine.py",
             "lane_linear.convert(lm)"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2967,11 +2963,11 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine.py",
             "_yunshu_lane_head"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -2995,7 +2991,7 @@
             "ragged_attention"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -3017,7 +3013,7 @@
             "class Int8KVCache"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -3045,7 +3041,7 @@
             "attn_prefill.enable()"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -3077,7 +3073,7 @@
       },
       "media_input": {
         "s": "partial",
-        "why": "video frames are extracted (vlm_engine _extract_video_frames) and sent as images: no pixel_values_videos / video_grid_thw path, so temporal grouping is not the video one (unverified)",
+        "why": "video frames are extracted (engine _extract_video_frames) and sent as images: no pixel_values_videos / video_grid_thw path, so temporal grouping is not the video one (unverified)",
         "owner": "modal",
         "impact": "high"
       },
@@ -3093,7 +3089,7 @@
       },
       "lora_adapters": {
         "s": "missing",
-        "why": "rejected for VLM models (vlm_engine _UNSUPPORTED_KWARGS)",
+        "why": "rejected for VLM models (engine _UNSUPPORTED_KWARGS)",
         "owner": "modal",
         "impact": "low"
       },
@@ -3101,11 +3097,11 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "IdleMemory"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -3119,11 +3115,11 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "cancel_event"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -3155,7 +3151,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine_load.py",
             "gc_policy.install("
           ]
         ],
@@ -3165,7 +3161,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine_load.py",
             "prewarm_for_engine(self)"
           ]
         ],
@@ -3179,7 +3175,7 @@
             "top_logprobs_device"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -3193,7 +3189,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine.py",
             "neutralize_special_text("
           ]
         ],
@@ -3203,7 +3199,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine.py",
             "_non_empty_ids("
           ]
         ],
@@ -3217,7 +3213,7 @@
             "apc.store_checkpoint"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -3231,11 +3227,11 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/sampling_processors.py",
             "allowed_mask"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -3249,7 +3245,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine.py",
             "_generation_suppress_ids"
           ]
         ],
@@ -3259,11 +3255,11 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "proc.isolate = True"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -3281,7 +3277,7 @@
             "if not row.req.cache_store"
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -3309,11 +3305,11 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "effective_temperature("
           ],
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "_media_request"
           ],
           [
@@ -3327,7 +3323,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine.py",
             "adapt_messages("
           ]
         ],
@@ -3393,7 +3389,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "hold_wired_for_generation"
           ]
         ],
@@ -3407,7 +3403,7 @@
         "s": "partial",
         "owner": "line-estream-1114",
         "impact": "low",
-        "why": "the language model's routed experts stream whatever the input modality (same attach in VLMEngine), but no real video request has been served with streaming on yet"
+        "why": "the language model's routed experts stream whatever the input modality (same attach in Engine), but no real video request has been served with streaming on yet"
       },
       "text_on_driver": {
         "s": "na",
@@ -3508,7 +3504,7 @@
         "why": "Qwen3.5-family checkpoints have no audio encoder; audio input is refused with 400 (audio for Qwen is omni_speech)",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/engine.py",
             "has no audio encoder; audio input is"
           ]
         ]
@@ -3633,7 +3629,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_batch_runner.py",
+            "python/yunshu_engine/batch_runner.py",
             "hold_wired_for_generation"
           ]
         ],
@@ -3645,7 +3641,7 @@
       },
       "expert_stream": {
         "s": "na",
-        "why": "no audio encoder upstream in this family (media_input only); the expert stream itself is set up by the shared VLMEngine load (see image)"
+        "why": "no audio encoder upstream in this family (media_input only); the expert stream itself is set up by the shared Engine load (see image)"
       },
       "text_on_driver": {
         "s": "na",
@@ -3803,7 +3799,7 @@
       },
       "idle_memory_return": {
         "s": "missing",
-        "why": "IdleMemory is wired on the VLM runner only",
+        "why": "IdleMemory is wired on the batch runner only",
         "owner": "refactor",
         "impact": "medium"
       },
@@ -3827,19 +3823,19 @@
       },
       "next_turn_rehearsal": {
         "s": "missing",
-        "why": "rehearsal is a VLMEngine feature; not on the Omni path",
+        "why": "rehearsal is an Engine feature; not on the Omni path",
         "owner": "refactor",
         "impact": "low"
       },
       "gc_policy": {
         "s": "missing",
-        "why": "GC policy is installed for the VLM runner only (vlm_engine gc_policy.install)",
+        "why": "GC policy is installed for the batch runner only (engine gc_policy.install)",
         "owner": "refactor",
         "impact": "medium"
       },
       "grammar_prewarm": {
         "s": "missing",
-        "why": "grammar prewarm is run by VLMEngine only",
+        "why": "grammar prewarm is run by Engine only",
         "owner": "refactor",
         "impact": "low"
       },
@@ -3893,7 +3889,7 @@
       },
       "sdpa_chunk_pre_nax": {
         "s": "missing",
-        "why": "installed by VLMEngine for its runner; not verified on the Omni generate_stream",
+        "why": "installed by Engine for its runner; not verified on the Omni generate_stream",
         "owner": "refactor",
         "impact": "low"
       },
@@ -3945,7 +3941,7 @@
       },
       "wired_limit_generation": {
         "s": "missing",
-        "why": "the raised wired limit is held by the VLM runner's slice only; this engine does not hold it while generating",
+        "why": "the raised wired limit is held by the batch runner's slice only; this engine does not hold it while generating",
         "owner": "refactor",
         "impact": "low"
       },
@@ -3957,7 +3953,7 @@
         "s": "missing",
         "owner": "estream",
         "impact": "low",
-        "why": "omni_engine loads the Qwen3-Omni MoE with mlx_vlm.load directly instead of VLMEngine.load_weights, so attach() never runs and its routed experts stay resident"
+        "why": "omni_engine loads the Qwen3-Omni MoE with mlx_vlm.load directly instead of Engine.load_weights, so attach() never runs and its routed experts stay resident"
       },
       "text_on_driver": {
         "s": "na",
@@ -4115,7 +4111,7 @@
       },
       "idle_memory_return": {
         "s": "missing",
-        "why": "IdleMemory is wired on the VLM runner only; OCREngine clears memory at unload",
+        "why": "IdleMemory is wired on the batch runner only; OCREngine clears memory at unload",
         "owner": "refactor",
         "impact": "low"
       },
@@ -4139,19 +4135,19 @@
       },
       "next_turn_rehearsal": {
         "s": "missing",
-        "why": "rehearsal is a VLMEngine feature; not on OCREngine",
+        "why": "rehearsal is an Engine feature; not on OCREngine",
         "owner": "refactor",
         "impact": "low"
       },
       "gc_policy": {
         "s": "missing",
-        "why": "GC policy is installed for the VLM runner only",
+        "why": "GC policy is installed for the batch runner only",
         "owner": "refactor",
         "impact": "medium"
       },
       "grammar_prewarm": {
         "s": "missing",
-        "why": "grammar prewarm is run by VLMEngine only",
+        "why": "grammar prewarm is run by Engine only",
         "owner": "refactor",
         "impact": "low"
       },
@@ -4257,7 +4253,7 @@
       },
       "wired_limit_generation": {
         "s": "missing",
-        "why": "the raised wired limit is held by the VLM runner's slice only; this engine does not hold it while generating",
+        "why": "the raised wired limit is held by the batch runner's slice only; this engine does not hold it while generating",
         "owner": "refactor",
         "impact": "low"
       },
@@ -4269,7 +4265,7 @@
         "s": "partial",
         "owner": "line-estream-1114",
         "impact": "low",
-        "why": "the language model's routed experts stream whatever the input modality (same attach in VLMEngine), but no real ocr request has been served with streaming on yet"
+        "why": "the language model's routed experts stream whatever the input modality (same attach in Engine), but no real ocr request has been served with streaming on yet"
       },
       "text_on_driver": {
         "s": "na",

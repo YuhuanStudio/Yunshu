@@ -14,8 +14,8 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
-from yunshu_engine import vlm_batch_runner as vbr  # noqa: E402
-from yunshu_engine.vlm_batch_runner import VLMBatchRunner, _Job  # noqa: E402
+from yunshu_engine import batch_runner as vbr  # noqa: E402
+from yunshu_engine.batch_runner import BatchRunner, _Job  # noqa: E402
 
 
 def _kv(n, spare=0):
@@ -61,7 +61,7 @@ def _job(prompt, generated, salt=7):
 def _runner():
     import threading
 
-    r = VLMBatchRunner.__new__(VLMBatchRunner)
+    r = BatchRunner.__new__(BatchRunner)
     r._lock, r._pending, r._executor = threading.Lock(), [], None
     return r
 
@@ -78,7 +78,7 @@ def _setup(monkeypatch, *, accepts=True, stored=True):
         coord.stores.append(owned)
         return stored
 
-    monkeypatch.setattr(VLMBatchRunner, "_store_decode_cache", staticmethod(store))
+    monkeypatch.setattr(BatchRunner, "_store_decode_cache", staticmethod(store))
     group = SimpleNamespace(gen=SimpleNamespace(apc=coord), jobs={}, driver_salt=5)
     return offered, coord, group
 
@@ -138,9 +138,9 @@ def test_an_unstored_reply_is_not_held(monkeypatch):
 
 
 def test_an_unclaimed_standing_cache_goes_to_the_pool_at_the_next_reply(monkeypatch):
-    from yunshu_engine.arch.qwen35 import dflash_apc_window
+    from yunshu_engine.blocks import window_store
 
-    monkeypatch.setattr(dflash_apc_window, "take_decode_tail", lambda: None)
+    monkeypatch.setattr(window_store, "take_decode_tail", lambda: None)
     offered, coord, group = _setup(monkeypatch)
     r = _flush(group, [_kv(6)])
     rows = coord.standing[0][1]

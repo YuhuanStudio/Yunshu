@@ -164,12 +164,12 @@ def main() -> int:
         "PYTHONPATH": str(ROOT / "python") + ":" + str(ROOT),
         "YUNSHU_CONSOLE_DB": str(work / "history.sqlite"),
         "YUNSHU_CONSOLE_PORT": str(cp),
-        "YUNSHU_VLM_APC_DISK_DIR": str(work / "apc"),
+        "YUNSHU_APC_DISK_DIR": str(work / "apc"),
         "YUNSHU_SSD_CACHE_DIR": str(work / "text-cache"),
         "HF_HOME": "/Volumes/P5Plus/hf-cache",
     }
     if args.context_file:
-        env["YUNSHU_VLM_DRAFT"] = "mtp"
+        env["YUNSHU_DRAFT"] = "mtp"
     expected = inventory()
     primed = threading.Event()
     usage_rows = []
@@ -326,7 +326,7 @@ def main() -> int:
             if args.max_host_swap_mb is not None and final_swap > args.max_host_swap_mb:
                 errors.append("host swap too high at capture end")
             if args.context_file and not re.search(
-                r"VLM batch runner: [^\n]*draft=mtp\b",
+                r"Batch runner: [^\n]*draft=mtp\b",
                 (work / "engine.log").read_text(errors="replace"),
             ):
                 errors.append("MTP engagement missing from engine log")

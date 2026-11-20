@@ -28,7 +28,7 @@ are in [Benchmarks](../BENCHMARKS.md) and [PERF_TREND](../reports/PERF_TREND.md)
   DFlash rows have no copy drafter.
 - **Batch-invariant kernels** make verification arithmetic identical to ordinary decode, so greedy
   output with speculation on is token-identical to speculation off.
-- Override with `YUNSHU_VLM_DRAFT=mtp|off|<drafter path>`.
+- Override with `YUNSHU_DRAFT=mtp|off|<drafter path>`.
 - Text models: `YUNSHU_NGRAM_DEFAULT=1` enables n-gram speculation on greedy requests
   (`YUNSHU_SPEC_PROPOSER` = `ngram` or `suffix`); a request can also ask for it with `spec_decode`.
   Gemma 4 text models can use an assistant drafter directory via `YUNSHU_GEMMA4_ASSISTANT`.
@@ -56,7 +56,7 @@ audio-feature hashes, in tiers: HOT (RAM), optional WARM (compressed RAM), SSD (
 optional extra storage tiers.
 
 ```bash
-YUNSHU_VLM_APC_MEMORY_GB=12 YUNSHU_VLM_APC_DISK_GB=64 yunshu serve
+YUNSHU_APC_MEMORY_GB=12 YUNSHU_APC_DISK_GB=64 yunshu serve
 yunshu cache status        # what is on disk
 yunshu cache gc            # clean it
 ```
@@ -109,7 +109,7 @@ default. Qwen3.8-27B: thinking 1.0 / 0.95 / 20 / presence 0, non-thinking 0.7 / 
 |---|---|
 | `YUNSHU_KV_PRECISION=int8` | int8 KV for the packed Qwen3.5 layer's decode rows (dense and MoE); Flash-Next and generic VLM layers stay bf16; smaller memory and bandwidth, small attention error |
 | `YUNSHU_KV_QUANT_BITS` | KV quantization (`auto`, 2, 3, 4, 8) for text-only models on the round driver; VLM rows stay bf16 |
-| `YUNSHU_VLM_APC_WARM=int8\|int4` | compressed WARM prefix tier (`lossless` is exact) |
+| `YUNSHU_APC_WARM=int8\|int4` | compressed WARM prefix tier (`lossless` is exact) |
 | `YUNSHU_QUANT_MODE` | quantize weights at load (mxfp4, nvfp4, mxfp8, affine) |
 
 A lossy option never becomes a default because of a benchmark.
@@ -139,7 +139,7 @@ it Metal stops keeping the 27B weights resident after about 2 s and the next req
 (~200 ms). SSD restore reads checkpoints with MLX's native safetensors reader.
 
 Deployment sizing (27B, 60-minute soak, 766 requests, 0 errors, peak 38.8 GiB, 0 pageouts): keep
-the defaults on 128 GB hosts. On tight hosts set `YUNSHU_VLM_APC_MEMORY_GB=4` and
+the defaults on 128 GB hosts. On tight hosts set `YUNSHU_APC_MEMORY_GB=4` and
 `YUNSHU_PREFILL_BUFFER_CACHE_GB=1` (peak 37.2 -> 31.5 GiB). `YUNSHU_MAX_MEMORY_GB` is only needed
 for multi-model hosts.
 

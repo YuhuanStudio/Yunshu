@@ -7,6 +7,8 @@ define the contract the kernels must reproduce bit for bit.
 
 import pytest
 
+from tests.unit.driver_layers import layer_for
+
 from .test_round_driver_dflash import _draft, target  # noqa: F401  (fixtures)
 
 mx = pytest.importorskip("mlx.core")
@@ -124,7 +126,7 @@ def _tokens(lm, drafter, prompts, kv_format, tokens=12, apc=None):
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     d = RoundDriver(
-        lm,
+        lm, layer=layer_for(lm),
         dflash_drafter=drafter,
         plain_verify=drafter is None,
         stop_tokens=set(),
@@ -156,7 +158,7 @@ def test_int8_dflash_rows_decode_in_int8_caches_and_hold_less_memory(target):  #
 
     def run(fmt):
         d = RoundDriver(
-            target,
+            target, layer=layer_for(target),
             dflash_drafter=_draft(target),
             stop_tokens=set(),
             chunk=16,
@@ -222,7 +224,7 @@ def test_int8_apc_hit_equals_miss(target):  # noqa: F811
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     d2 = RoundDriver(
-        target,
+        target, layer=layer_for(target),
         dflash_drafter=_draft(target),
         stop_tokens=set(),
         chunk=16,
@@ -247,7 +249,7 @@ def test_int8_driver_refuses_to_start_without_the_int8_kernels(monkeypatch, targ
     monkeypatch.setattr(ra, "tile_ready", lambda: False)
     with pytest.raises(RuntimeError, match="int8 tree-attention kernels"):
         RoundDriver(
-            target, plain_verify=True, stop_tokens=set(), chunk=16, kv_format="int8"
+            target, layer=layer_for(target), plain_verify=True, stop_tokens=set(), chunk=16, kv_format="int8"
         )
 
 
@@ -259,7 +261,7 @@ def test_int8_driver_installs_the_real_kernels_not_the_reference(monkeypatch, ta
     monkeypatch.setattr(tv, "TILE_PARTIALS_Q8", None)
     monkeypatch.setattr(tv, "TREE_ATTENTION_FUSED_Q8", None)
     RoundDriver(
-        target, plain_verify=True, stop_tokens=set(), chunk=16, kv_format="int8"
+        target, layer=layer_for(target), plain_verify=True, stop_tokens=set(), chunk=16, kv_format="int8"
     )
     assert tv.TILE_PARTIALS_Q8 is int8_tile.tile_partials_q8
     assert tv.TREE_ATTENTION_FUSED_Q8 is int8_tile.tree_attention_fused_q8
@@ -274,7 +276,7 @@ def test_int8_dflash_reply_cache_matches_a_cold_bf16_forward_position_by_positio
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     d = RoundDriver(
-        target,
+        target, layer=layer_for(target),
         dflash_drafter=_draft(target),
         stop_tokens=set(),
         chunk=16,

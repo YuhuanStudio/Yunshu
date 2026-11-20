@@ -1,4 +1,4 @@
-"""OCREngine generates through VLMEngine.generate (the round driver), not mlx-vlm's stock
+"""OCREngine generates through Engine.generate (the round driver), not mlx-vlm's stock
 generate. Fake VLM engine, CPU only: asserts the call shape (messages, task prompt, language
 hint, greedy, 4096-token cap, cancel_event forwarded), the start/stop lifecycle, and the
 OCR-only image-token estimate that now reads the VLM's config."""
@@ -20,7 +20,7 @@ def _png(tmp_path, size=(64, 48), name="x.png"):
 
 
 class _FakeVLM:
-    """Stands in for VLMEngine: records generate() kwargs, returns a fixed reply."""
+    """Stands in for Engine: records generate() kwargs, returns a fixed reply."""
 
     def __init__(self, text="INVOICE 2026", config=None):
         self.calls: list[dict] = []
@@ -53,7 +53,7 @@ def _engine(vlm):
     return engine
 
 
-def test_extract_text_generates_through_vlm_engine(tmp_path):
+def test_extract_text_generates_through_engine(tmp_path):
     png = _png(tmp_path)
     vlm = _FakeVLM()
     result = asyncio.run(_engine(vlm).extract_text(png, task="text"))
@@ -122,9 +122,9 @@ def test_extract_text_requires_started_engine(tmp_path):
         asyncio.run(OCREngine("/models/x").extract_text(_png(tmp_path)))
 
 
-def test_start_loads_through_vlm_engine_not_mlx_vlm_load(monkeypatch):
+def test_start_loads_through_engine_not_mlx_vlm_load(monkeypatch):
+    from yunshu_engine import engine as vlm_mod
     from yunshu_engine import ocr_engine as ocr_mod
-    from yunshu_engine import vlm_engine as vlm_mod
     from yunshu_engine.ocr_engine import OCREngine
 
     built: list[object] = []
@@ -142,7 +142,7 @@ def test_start_loads_through_vlm_engine_not_mlx_vlm_load(monkeypatch):
     def _no_stock_load(self):
         raise AssertionError("OCREngine must not call mlx_vlm.load itself")
 
-    monkeypatch.setattr(vlm_mod, "VLMEngine", _RecordingVLM)
+    monkeypatch.setattr(vlm_mod, "Engine", _RecordingVLM)
     monkeypatch.setattr(OCREngine, "load", _no_stock_load)
     monkeypatch.setattr(
         ocr_mod.OCREngine, "_import_glm_ocr_processing", staticmethod(lambda: None)
@@ -162,12 +162,12 @@ def test_start_loads_through_vlm_engine_not_mlx_vlm_load(monkeypatch):
     assert stats["loaded"] is True and stats["running"] is True
     assert len(built) == 1 and built[0].started
     assert built[0].model_path == "/models/GLM-OCR-bf16"
-    assert built[0].stopped is True  # the finally block stopped the VLMEngine
+    assert built[0].stopped is True  # the finally block stopped the Engine
     assert engine.is_loaded is False
 
 
 def test_start_failure_leaves_engine_unloaded(monkeypatch):
-    from yunshu_engine import vlm_engine as vlm_mod
+    from yunshu_engine import engine as vlm_mod
     from yunshu_engine.ocr_engine import OCREngine
 
     class _BrokenVLM(_FakeVLM):
@@ -177,7 +177,7 @@ def test_start_failure_leaves_engine_unloaded(monkeypatch):
         async def start(self):
             raise RuntimeError("weights missing")
 
-    monkeypatch.setattr(vlm_mod, "VLMEngine", _BrokenVLM)
+    monkeypatch.setattr(vlm_mod, "Engine", _BrokenVLM)
     monkeypatch.setattr(
         OCREngine, "_import_glm_ocr_processing", staticmethod(lambda: None)
     )
@@ -187,7 +187,7 @@ def test_start_failure_leaves_engine_unloaded(monkeypatch):
     assert engine.get_stats()["running"] is False
 
 
-def test_stop_stops_the_vlm_engine(tmp_path):
+def test_stop_stops_the_engine(tmp_path):
     vlm = _FakeVLM()
     engine = _engine(vlm)
     asyncio.run(engine.stop())
@@ -246,14 +246,14 @@ def test_glm_ocr_processing_is_imported_before_the_processor_loads():
     assert "mlx_vlm.models.glm_ocr.processing" in sys.modules
 
 
-def _count_vlm_engines(monkeypatch, fake_cls):
-    from yunshu_engine import vlm_engine as vlm_mod
+def _count_engines(monkeypatch, fake_cls):
+    from yunshu_engine import engine as vlm_mod
 
-    monkeypatch.setattr(vlm_mod, "VLMEngine", fake_cls)
+    monkeypatch.setattr(vlm_mod, "Engine", fake_cls)
     return fake_cls
 
 
-def test_start_builds_and_starts_exactly_one_vlm_engine(monkeypatch):
+def test_start_builds_and_starts_exactly_one_engine(monkeypatch):
     from yunshu_engine.ocr_engine import OCREngine
 
     counts = {"init": 0, "start": 0}
@@ -266,7 +266,7 @@ def test_start_builds_and_starts_exactly_one_vlm_engine(monkeypatch):
         async def start(self):
             counts["start"] += 1
 
-    _count_vlm_engines(monkeypatch, _Counting)
+    _count_engines(monkeypatch, _Counting)
     monkeypatch.setattr(
         OCREngine, "_import_glm_ocr_processing", staticmethod(lambda: None)
     )
@@ -282,10 +282,10 @@ def test_start_reuses_a_loaded_vlm_without_a_second_load(monkeypatch, tmp_path):
     class _MustNotBuild:
         def __init__(self, *a, **k):
             raise AssertionError(
-                "a second VLMEngine must not be built for a shared checkpoint"
+                "a second Engine must not be built for a shared checkpoint"
             )
 
-    _count_vlm_engines(monkeypatch, _MustNotBuild)
+    _count_engines(monkeypatch, _MustNotBuild)
     monkeypatch.setattr(
         OCREngine, "_import_glm_ocr_processing", staticmethod(lambda: None)
     )
@@ -306,12 +306,12 @@ def test_start_reuses_a_loaded_vlm_without_a_second_load(monkeypatch, tmp_path):
 
 
 def test_find_loaded_vlm_matches_only_a_loaded_engine_for_the_same_checkpoint():
+    from yunshu_engine.engine import Engine
     from yunshu_engine.model_manager import find_loaded_vlm
-    from yunshu_engine.vlm_engine import VLMEngine
 
-    loaded = VLMEngine("/models/Qwen3.5-9B")
+    loaded = Engine("/models/Qwen3.5-9B")
     loaded._model = object()
-    unloaded = VLMEngine("/models/GLM-OCR-bf16")
+    unloaded = Engine("/models/GLM-OCR-bf16")
     entries = [
         types.SimpleNamespace(model_path="/models/Qwen3.5-9B", engine=loaded),
         types.SimpleNamespace(model_path="/models/GLM-OCR-bf16", engine=unloaded),
@@ -322,14 +322,14 @@ def test_find_loaded_vlm_matches_only_a_loaded_engine_for_the_same_checkpoint():
 
 
 def test_instantiate_ocr_engine_reuses_the_shared_vlm(monkeypatch):
-    from yunshu_engine import vlm_engine as vlm_mod
+    from yunshu_engine import engine as vlm_mod
     from yunshu_engine.model_manager import ModelType, instantiate_engine
 
     class _MustNotBuild:
         def __init__(self, *a, **k):
-            raise AssertionError("no second VLMEngine")
+            raise AssertionError("no second Engine")
 
-    monkeypatch.setattr(vlm_mod, "VLMEngine", _MustNotBuild)
+    monkeypatch.setattr(vlm_mod, "Engine", _MustNotBuild)
     from yunshu_engine.ocr_engine import OCREngine
 
     monkeypatch.setattr(

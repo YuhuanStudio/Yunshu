@@ -408,8 +408,8 @@ def main():
                 "constrained_spec.py",
                 "mtp_lane.py",
                 "tool_call_grammar.py",
-                "vlm_batch_runner.py",
-                "vlm_engine.py",
+                "batch_runner.py",
+                "engine.py",
             )
         ]
         tfbench.emit(
@@ -440,7 +440,7 @@ def main():
                 try:
                     drafter = mode.removesuffix("-ar")
                     env = {
-                        "YUNSHU_VLM_DRAFT": tfbench.D
+                        "YUNSHU_DRAFT": tfbench.D
                         if drafter == "dflash"
                         else drafter,
                         "CSPEC_DISABLE_DRAFT": "1" if mode.endswith("-ar") else "0",
@@ -591,7 +591,7 @@ def main():
                             (
                                 line
                                 for line in log.splitlines()
-                                if "VLM batch runner:" in line
+                                if "Batch runner:" in line
                             ),
                             None,
                         ),

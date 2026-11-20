@@ -325,7 +325,7 @@ def test_fullcmp_header_has_every_required_header_field(layout, monkeypatch):
         cmd=[layout.pin["python_executable"], "-m", "yunshu_cli", "serve"],
         pin=fp.require_yunshu_pin(layout.good),
         requested_spec_mode="mtp",
-        engaged_log_line="VLM batch runner: draft=mtp",
+        engaged_log_line="Batch runner: draft=mtp",
         home=layout.tmp / "home",
         log=layout.tmp / "server-hdr.log",
         observe=None,  # the real Srv attribute (observe_state); None = not a fullcmp Yunshu run
@@ -485,7 +485,7 @@ class _FakeServer:
         self.home = layout.tmp / "home"
         self.requested_spec_mode = "mtp"
         self.engaged_spec_mode = "mtp"
-        self.engaged_log_line = "VLM batch runner: draft=mtp"
+        self.engaged_log_line = "Batch runner: draft=mtp"
         self.observe = None  # real Srv attribute: fullcmp observe_state (None = unset)
         self.yunshu_observe_env = None
         self.pin = fp.require_yunshu_pin(layout.good)
@@ -617,7 +617,7 @@ def test_whole_cell_writes_complete_records(cell_env):
     assert header["quiet_pre"]["total_foreign_pct"] == 0.5
     assert header["quiet_post"]["ok"] is True  # written by finalize_session
     assert header["telemetry_path"].endswith("prose-1024-r0.telemetry.jsonl")
-    assert header["engaged_log_line"] == "VLM batch runner: draft=mtp"
+    assert header["engaged_log_line"] == "Batch runner: draft=mtp"
     decode = next(r for r in rows if r.get("part") == "decode")
     required_req = set(fa.FULLCMP_SCHEMA["request"]) - {"error"}
     assert not (required_req - set(decode)), sorted(required_req - set(decode))
@@ -658,9 +658,9 @@ def test_missing_identifiers_refuse_before_launch(cell_env, monkeypatch):
 
 
 def test_engaged_line_parse_is_the_mode_line():
-    log = "x\nVLM batch runner: spec=on draft=mtp block=6\ny\n"
+    log = "x\nBatch runner: spec=on draft=mtp block=6\ny\n"
     mode, line = tfbench.engaged_spec_mode_line("yunshu", log)
-    assert mode == "mtp" and line == "VLM batch runner: spec=on draft=mtp block=6"
+    assert mode == "mtp" and line == "Batch runner: spec=on draft=mtp block=6"
     assert tfbench.engaged_spec_mode_line("yunshu", "nothing") == (None, None)
     assert tfbench.engaged_spec_mode("yunshu", log) == "mtp"
 

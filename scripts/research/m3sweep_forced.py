@@ -164,7 +164,7 @@ def main():
     ap.add_argument("--set", action="append", default=[])
     ap.add_argument("--only", default="", help="comma list of name substrings")
     a = ap.parse_args()
-    srv = mj.start_server(a.model, "forced", ["YUNSHU_VLM_APC_DISK=0", *a.set])
+    srv = mj.start_server(a.model, "forced", ["YUNSHU_APC_DISK=0", *a.set])
     res = {"complete": False, "pass": False, "variants": {}, "bad": {}}
     try:
         want = [w for w in a.only.split(",") if w]

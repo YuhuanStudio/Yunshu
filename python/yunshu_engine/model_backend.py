@@ -1,6 +1,6 @@
 """Backbone-agnostic serving-capability layer (Part 2/3).
 
-Yunshu serves two model families through one engine, ``VLMEngine`` (the round driver):
+Yunshu serves two model families through one engine, ``Engine`` (the round driver):
 - text-only mlx-lm language models (``text_mode``);
 - mlx-vlm multimodal models (vision/audio + text).
 
@@ -33,8 +33,8 @@ from typing import Any, Protocol, runtime_checkable
 class BackendKind(enum.StrEnum):
     """Which model family a backend serves."""
 
-    LM = "lm"  # mlx-lm language model (VLMEngine, text_mode)
-    VLM = "vlm"  # mlx-vlm multimodal model (VLMEngine)
+    LM = "lm"  # mlx-lm language model (Engine, text_mode)
+    VLM = "vlm"  # mlx-vlm multimodal model (Engine)
 
 
 @dataclass(frozen=True)
@@ -104,7 +104,7 @@ class BackendCapabilities:
         """Whether the KV CACHE can be reused losslessly across requests. Depends
         only on cache resumability. mRoPE does NOT disqualify — its position must
         be supplied explicitly by the caller (see ``requires_explicit_positions``);
-        VLMEngine's text path does this. A caller that cannot supply explicit
+        Engine's text path does this. A caller that cannot supply explicit
         positions should gate on ``supports_kv_prefix_reuse and not
         requires_explicit_positions``."""
         return self.cache.resumable
@@ -145,7 +145,7 @@ def derive_capabilities(
 class ModelBackend(Protocol):
     """The interface a serving backend exposes to shared L2–L5 infrastructure.
 
-    ``VLMEngine`` (LM and VLM) satisfies the lifecycle +
+    ``Engine`` (LM and VLM) satisfies the lifecycle +
     generation surface already; this Protocol documents the contract and lets
     shared components type against a backend rather than a concrete engine. It is
     intentionally minimal — the goal is a pluggable middle layer for serving

@@ -32,9 +32,9 @@ def load(path):
         print("mlx_vlm load failed:", repr(e)[:200], flush=True)
         try:  # the engine's own loader (declared hooks, per-layer quantisation) for checkpoints mlx_vlm.load rejects
             from transformers import AutoTokenizer
-            from yunshu_engine.vlm_engine import VLMEngine
+            from yunshu_engine.engine import Engine
 
-            eng = VLMEngine.__new__(VLMEngine)
+            eng = Engine.__new__(Engine)
             model = eng._load_vision_model(path)
             return getattr(model, "language_model", model), AutoTokenizer.from_pretrained(path), "engine"
         except Exception as e2:  # noqa: BLE001

@@ -19,7 +19,7 @@ const mk = (over: Record<string, unknown> = {}) =>
     models: [
       {
         id: "/m/Qwen3.8-27B",
-        type: "VLM",
+        kind: "vlm",
         loaded: true,
         loading: false,
         pinned: false,

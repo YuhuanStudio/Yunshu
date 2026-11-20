@@ -20,8 +20,8 @@ test("parseOcr: text and usage read, confidence ignored, unknown stays null", ()
 });
 
 test("ocrCapable: only loaded OCR engines and VLMs", () => {
-  assert.equal(ocrCapable({ type: "OCREngine", loaded: true }), true);
-  assert.equal(ocrCapable({ type: "VLMEngine", loaded: true }), true);
-  assert.equal(ocrCapable({ type: "VLMEngine", loaded: false }), false);
-  assert.equal(ocrCapable({ type: "LLM", loaded: true }), false);
+  assert.equal(ocrCapable({ kind: "ocr", loaded: true }), true);
+  assert.equal(ocrCapable({ kind: "vlm", loaded: true }), true);
+  assert.equal(ocrCapable({ kind: "vlm", loaded: false }), false);
+  assert.equal(ocrCapable({ kind: "llm", loaded: true }), false);
 });

@@ -113,7 +113,7 @@ def test_decode_job_requests_2048_token_replies_and_never_sets_a_draft_override(
     j = next(j for j in cells() if j.engine == "yunshu-new" and j.group == "d32k")
     a = j.argv
     assert a[a.index("--decode-tokens") + 1] == "2048" and "--long-ask" in a
-    assert "YUNSHU_VLM_DRAFT" not in j.env and "YUNSHU_VLM_DRAFT" not in " ".join(a)
+    assert "YUNSHU_DRAFT" not in j.env and "YUNSHU_DRAFT" not in " ".join(a)
     assert j.env["TFB_YUNSHU_SRC"] == "/t/new/python"
     base = bs.plan_cells(["yunshu-base"], 1, OUT, TREES)[0]
     assert base.env["TFB_YUNSHU_SRC"] == "/t/base/python"
@@ -142,9 +142,9 @@ def test_submit_args_priority_label_quiet_and_declared_output():
 
 
 def test_yunshu_launch_uses_real_discovery_not_an_override(tmp_path):
-    env_in = {"YUNSHU_VLM_DRAFT": "mtp", "PATH": "/bin", "OPENAI_API_KEY": "x"}
+    env_in = {"YUNSHU_DRAFT": "mtp", "PATH": "/bin", "OPENAI_API_KEY": "x"}
     la = be.build_launch("yunshu-new", 18990, tmp_path, env_in)
-    assert "YUNSHU_VLM_DRAFT" not in la.env and "OPENAI_API_KEY" not in la.env
+    assert "YUNSHU_DRAFT" not in la.env and "OPENAI_API_KEY" not in la.env
     assert la.env["HOME"] == str(tmp_path)
     # the drafter sits next to the checkpoint in the user models dir the engine scans
     links = {Path(k).relative_to(tmp_path).as_posix(): v for k, v in la.links.items()}
@@ -156,7 +156,7 @@ def test_yunshu_launch_uses_real_discovery_not_an_override(tmp_path):
 
 def test_hidden_drafter_is_caught_by_the_fail_closed_check():
     """The 2026-10-02 failure: an isolated HOME hid the drafter and the run silently used MTP."""
-    log = "x\nVLM batch runner: apc=True draft=mtp block=6 verify_kernels=True\n"
+    log = "x\nBatch runner: apc=True draft=mtp block=6 verify_kernels=True\n"
     assert be.detect_mode("yunshu-new", log) == "mtp"
     with pytest.raises(
         RuntimeError, match="expected spec mode 'dflash', engaged 'mtp'"
@@ -164,7 +164,7 @@ def test_hidden_drafter_is_caught_by_the_fail_closed_check():
         be.check_engaged("yunshu-new", be.detect_mode("yunshu-new", log))
     with pytest.raises(RuntimeError):
         be.check_engaged("yunshu-new", None)
-    ok = "VLM batch runner: apc=True draft=dflash block=8 verify_kernels=True"
+    ok = "Batch runner: apc=True draft=dflash block=8 verify_kernels=True"
     be.check_engaged("yunshu-new", be.detect_mode("yunshu-new", ok))
 
 

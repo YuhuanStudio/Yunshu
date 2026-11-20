@@ -93,7 +93,7 @@ Without the file the `test_cpu_*` tests skip (CI is unaffected). Helpers: `tests
   2 GiB length gate for Qwen2.5-0.5B dimensions), `servedev_identity.py` at 32K (the `GPUQ_RC`/`GPUQ_DEVICE`
   guard was satisfied with dummy values and the contexts shrunk to 1K/6K).
 - Not exercised at all: images, video and audio (the tiny vision tower loads but needs an HF preprocessor
-  config for `load_processor`; every request was text-only), the APC SSD tier (`YUNSHU_VLM_APC_DISK=0` here;
+  config for `load_processor`; every request was text-only), the APC SSD tier (`YUNSHU_APC_DISK=0` here;
   it has its own e2e tests), quantized checkpoints, `<think>`/`<tool_call>` as single token ids (the
   vocab-only GGUF has them as plain text, the real tokenizer has them as added tokens).
 

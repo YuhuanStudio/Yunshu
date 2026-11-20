@@ -181,7 +181,7 @@ def test_main_with_fake_server_writes_complete_and_engaged_mode(
         (tmp_path / "cpu" / "runtime.1.json").write_text(
             json.dumps({"copy_index_gc": gc_policy})
         )
-        assert env["YUNSHU_VLM_DRAFT"] == (
+        assert env["YUNSHU_DRAFT"] == (
             "/fixture/drafter" if mode == "dflash" else "off"
         )
         return server

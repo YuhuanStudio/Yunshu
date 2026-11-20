@@ -115,7 +115,7 @@ def run(a, write):
 
     from yunshu_engine.arch.qwen35 import tree_verify as tv
     from yunshu_engine.arch.qwen35.dflash_fast import Verifier
-    from yunshu_engine.round_driver.verify import Window, forward
+    from yunshu_engine.arch.qwen35.packed_verify import Window, forward
 
     lm, ids = tiny() if a.tiny else setup(a.model)[1:]
     verifier = Verifier(q35._EXACT_SPECULATIVE_VERIFIER)
@@ -234,7 +234,7 @@ def run_native_tiny(a, write):
     import mlx.core as mx
 
     from yunshu_engine.arch.qwen4.family import qwen4_first_module
-    from yunshu_engine.round_driver.verify import native_chain_forward
+    from yunshu_engine.arch.qwen4.native_chain import native_chain_forward
 
     lm = native_tiny()
     for count in a.rows:

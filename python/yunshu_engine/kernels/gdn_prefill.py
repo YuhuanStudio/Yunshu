@@ -267,6 +267,7 @@ def install_fused_conv(cls) -> None:
 
     def call(self, inputs, mask=None, cache=None, **kwargs):
         B, S, _ = inputs.shape
+        # fused conv+GDN prefill kernel is built for conv_kernel_size 4 (TREE_VERIFY_SHAPE.conv)
         if not (
             split_enabled()
             and in_prefill_math()

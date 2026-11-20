@@ -66,19 +66,19 @@ def main():
     import nax_prefill_dispatch as dispatch
 
     from yunshu_engine import settings
-    from yunshu_engine.vlm_batch_runner import RunStats
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.batch_runner import RunStats
+    from yunshu_engine.engine import Engine
 
     if "27B" in a.model and (
-        settings.get_str("YUNSHU_VLM_DRAFT") != "mtp"
-        or settings.get_bool("YUNSHU_VLM_APC_DISK")
+        settings.get_str("YUNSHU_DRAFT") != "mtp"
+        or settings.get_bool("YUNSHU_APC_DISK")
     ):
         raise RuntimeError("27B gate requires explicit MTP and RAM-only APC")
     if a.out.exists():
         raise FileExistsError(a.out)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     dispatch.install("base")
-    engine = VLMEngine(a.model)
+    engine = Engine(a.model)
     asyncio.run(engine.start())
     runner = engine._batch_runner
     tok = getattr(runner.processor, "tokenizer", runner.processor)

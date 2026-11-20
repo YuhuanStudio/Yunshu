@@ -57,7 +57,7 @@ interactive HTTP requests to drain, or its 10-second aging threshold, before ent
 auxiliary work entering the text round driver while a primary is present.
 The grace costs auxiliary latency and does not add a wait to ordinary requests.
 
-The VLM runner holds pending auxiliary rows while primary work exists (including calls still preparing before their row arrives), keeps the two
+The batch runner holds pending auxiliary rows while primary work exists (including calls still preparing before their row arrives), keeps the two
 priorities in separate batches, and pauses an active auxiliary batch while a
 primary is present until that row has waited 10 seconds since its last service. Speculative generators retain their own cache / sampling state;
 the shared drafter's prompt readout and mRoPE context are restored on switching.
@@ -73,7 +73,7 @@ prefill cost model either. Normal requests keep the existing APC policy.
 
 GPU kernels already submitted are non-preemptible. A primary arriving *after* auxiliary
 prefill started can wait for that in-flight operation / slice, never for the whole
-auxiliary generation. The measured claim here is the 27B VLM runner. On the default runner, aging admits and services an auxiliary row after 10 seconds of waiting,
+auxiliary generation. The measured claim here is the 27B batch runner. On the default runner, aging admits and services an auxiliary row after 10 seconds of waiting,
 but this is a service opportunity rather than a completion deadline: in-flight atoms,
 other older work, client cancellation and existing deadlines still apply. The
 round driver (every request's path now) keeps strict auxiliary priority and has no such

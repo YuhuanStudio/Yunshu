@@ -127,7 +127,7 @@ const status = (f: Feed) => ({
   models: [
     {
       id: "org/Qwen3.8-27B-oQ4e-mtp",
-      type: "VLMEngine",
+      kind: "vlm",
       loaded: true,
       loading: false,
       pinned: false,

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 pytest.importorskip("mlx.core")
-from yunshu_engine.round_driver import verify as pv  # noqa: E402
+from yunshu_engine.arch.qwen35 import packed_verify as pv  # noqa: E402
 
 
 @pytest.fixture(scope="module", autouse=True)

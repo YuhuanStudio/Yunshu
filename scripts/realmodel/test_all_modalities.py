@@ -206,20 +206,20 @@ def test_asr():
 def test_vlm():
     """VLM: Our self-contained engine with Qwen3-Omni-30B (text + vision)."""
     print("=" * 60)
-    print("TEST VLM: Qwen3-Omni-30B via Yunshu VLMEngine (with vision)")
+    print("TEST VLM: Qwen3-Omni-30B via Yunshu Engine (with vision)")
     print("=" * 60)
 
     import asyncio
 
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    engine = VLMEngine(MODELS["vlm"])
+    engine = Engine(MODELS["vlm"])
 
     async def _test():
         t0 = time.time()
         await engine.start()
         print(
-            f"VLM engine loaded in {time.time() - t0:.1f}s (vision={engine.has_vision})"
+            f"Engine loaded in {time.time() - t0:.1f}s (vision={engine.has_vision})"
         )
 
         # Text-only generation
@@ -341,17 +341,17 @@ def test_image():
 
 
 def test_llm_engine():
-    """LLM via VLMEngine: the default serving path (single-request fast path)."""
+    """LLM via Engine: the default serving path (single-request fast path)."""
     print("=" * 60)
-    print("TEST LLM VLMEngine: Qwen3.5-9B via Yunshu VLMEngine")
+    print("TEST LLM Engine: Qwen3.5-9B via Yunshu Engine")
     print("=" * 60)
 
     import asyncio
 
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     async def _test():
-        engine = VLMEngine(MODELS["llm"], text_mode=True)
+        engine = Engine(MODELS["llm"], text_mode=True)
         t0 = time.time()
         await engine.start()
         print(f"Engine loaded in {time.time() - t0:.1f}s")
@@ -389,7 +389,7 @@ def test_llm_engine():
         await engine.stop()
 
     asyncio.run(_test())
-    print("PASS: LLM VLMEngine\n")
+    print("PASS: LLM Engine\n")
     return True
 
 
@@ -429,7 +429,7 @@ def main():
         # immediately after the 30B VLM. Put the 30B VLM LAST so nothing follows
         # it; Z-Image now runs after the light ASR on a clean GPU.
         "llm": ("LLM (mlx-lm BatchGenerator)", test_llm),
-        "llm_engine": ("LLM (VLMEngine)", test_llm_engine),
+        "llm_engine": ("LLM (Engine)", test_llm_engine),
         "tts": ("TTS (mlx-audio)", test_tts),
         "asr": ("ASR (mlx-audio)", test_asr),
         "image": ("Image (Z-Image engine)", test_image),

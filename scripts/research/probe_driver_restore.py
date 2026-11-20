@@ -7,6 +7,7 @@ batch join, head join, draft, ...), each timed with a synchronize.
     python scripts/research/probe_driver_restore.py <ckpt> --tokens 32768
 """
 
+from yunshu_engine.round_driver.layer import REGISTRY
 import argparse
 import json
 import random
@@ -54,7 +55,7 @@ def main():
     model, _, drafter, _ = load(a.ckpt, False)
     apc = APCManager(num_blocks=512, block_size=16, overrides={"memory_max_gb": 16})
     d = drv.RoundDriver(
-        model, drafter=None if a.no_mtp else drafter, stop_tokens=set(), apc=apc
+        model, layer=REGISTRY.select(model), drafter=None if a.no_mtp else drafter, stop_tokens=set(), apc=apc
     )
     wrap(d, "_restore", "restore(lookup)")
     wrap(d.apc, "lookup", "  apc.lookup")

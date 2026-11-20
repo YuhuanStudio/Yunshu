@@ -65,7 +65,7 @@ def test_echo_without_prompt_logprobs_falls_back_to_offset_shift():
 
 
 def test_vlm_runner_dict_result_yields_logprobs():
-    # The VLM runner returns a plain dict, not an object.
+    # The batch runner returns a plain dict, not an object.
     state = {
         "text": "X",
         "logprobs": [

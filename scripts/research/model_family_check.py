@@ -260,7 +260,7 @@ def main(argv=None):
     srv = None
     t0 = time.monotonic()
     try:
-        srv = start_server(a.model, "family", ["YUNSHU_VLM_APC_DISK=0"])
+        srv = start_server(a.model, "family", ["YUNSHU_APC_DISK=0"])
         cells["load"] = {"status": "pass", "seconds": round(time.monotonic() - t0, 1)}
         ctx = routes_make_ctx(srv, "", "vlm")
         card = ctx.http.get(f"/v1/models/{srv.model_id}").json()

@@ -219,10 +219,10 @@ def model(a, mx):
     from yunshu_engine.blocks import kv as ragged_kv
     from yunshu_engine.kernels import batch_invariant
     from yunshu_engine.mrope import clear_rope_state
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     dispatch.install("base")
-    engine = VLMEngine(str(a.model))
+    engine = Engine(str(a.model))
     asyncio.run(engine.start())
     batch_invariant.set_active(True)
     ragged_kv.set_dense_lane(True)

@@ -1,6 +1,6 @@
 """Reusable fault-injection harness for the failure-mode tests.
 
-Everything here is CPU only: a scripted fake engine (a real ``VLMEngine`` subclass, so the
+Everything here is CPU only: a scripted fake engine (a real ``Engine`` subclass, so the
 routers take their normal text path), an ASGI driver that can disconnect at an exact chunk,
 SSE parsers with a per-dialect "exactly one terminal" check, a leak audit (tracker entries, live
 engine calls, threads) and fake disks. No model, no Metal, no sockets.
@@ -18,8 +18,8 @@ from collections import namedtuple
 from dataclasses import dataclass, field
 from typing import Any
 
+from yunshu_engine.engine import Engine
 from yunshu_engine.request import RequestOutput
-from yunshu_engine.vlm_engine import VLMEngine
 
 # --------------------------------------------------------------------------- fake engine
 
@@ -53,8 +53,8 @@ class Script:
         return cls(*[("text", f"t{i} ") for i in range(n)], ("hang",))
 
 
-class FakeEngine(VLMEngine):
-    """A loaded engine whose ``generate`` (a dict, like VLMEngine's) / ``generate_stream``
+class FakeEngine(Engine):
+    """A loaded engine whose ``generate`` (a dict, like Engine's) / ``generate_stream``
     (``RequestOutput`` items) follow a :class:`Script`.
 
     It honours ``cancel_event`` and ``timeout_seconds`` like the real loops and counts the calls

@@ -350,7 +350,7 @@ def main():
         server_env[key] = value
     if a.spill_context and a.warm < 1:
         ap.error("--spill-context requires at least one RAM warm probe")
-    if a.spill_context and not server_env.get("YUNSHU_VLM_APC_DISK_DIR"):
+    if a.spill_context and not server_env.get("YUNSHU_APC_DISK_DIR"):
         ap.error("--spill-context requires an explicit APC disk directory")
     gc_policy = a.copy_index_gc or server_env.get("TTFT_PROBE_COPY_INDEX_GC", "auto")
     if gc_policy not in ("auto", "defer"):
@@ -401,7 +401,7 @@ def main():
             "session cachedttft-fixed-seed",
             "In one sentence, what is the first file in the repository context about?",
         )
-    extra_env = {"YUNSHU_VLM_DRAFT": draft_setting(a.draft, a.model, tfbench)}
+    extra_env = {"YUNSHU_DRAFT": draft_setting(a.draft, a.model, tfbench)}
     extra_env.update(server_env)
     s = tfbench.Srv("yunshu", extra_env, f"-probe-{a.tag}", model=a.model)
     try:
@@ -472,7 +472,7 @@ def main():
                     )
 
                 ensure_spilled(
-                    server_env["YUNSHU_VLM_APC_DISK_DIR"], [rows[1]["cached"]], fill
+                    server_env["YUNSHU_APC_DISK_DIR"], [rows[1]["cached"]], fill
                 )
                 if not a.unprofiled:
                     signal_dump(s.proc.pid)
@@ -668,7 +668,7 @@ def main():
         if a.cleanup_apc:
             from ssd_ttft_probe import cleanup_scratch
 
-            cleanup_scratch(server_env["YUNSHU_VLM_APC_DISK_DIR"])
+            cleanup_scratch(server_env["YUNSHU_APC_DISK_DIR"])
 
 
 if __name__ == "__main__":

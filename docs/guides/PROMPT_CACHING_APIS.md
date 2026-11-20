@@ -6,7 +6,7 @@
 
 There are three distinct ways the major API vendors expose prompt caching. Yunshu
 implements the first two over the serving path's prefix cache: mlx-vlm APC on the
-VLM runner, the same APC on text-only models — see [KV_CACHE_MATRIX](KV_CACHE_MATRIX.md).
+batch runner, the same APC on text-only models — see [KV_CACHE_MATRIX](KV_CACHE_MATRIX.md).
 
 | paradigm | vendor | client surface | who decides what's cached |
 |---|---|---|---|
@@ -54,7 +54,7 @@ Response usage splits the prompt into written-vs-read:
 
 - Handler: `routers/anthropic.py` — `_extract_cache_control_hints()` parses the
   breakpoints, passes token positions to the engine
-  (text-only models and the VLM runner both use APC checkpoint positions), and builds `cache_creation_input_tokens` /
+  (text-only models and the batch runner both use APC checkpoint positions), and builds `cache_creation_input_tokens` /
   `cache_read_input_tokens` from the engine's `cached_tokens`.
 - **Verified live:** `cache_read_input_tokens` populated on a repeat with the same
   `cache_control` block.

@@ -252,7 +252,7 @@ def test_thinking_defers_the_marker(xml_grammar):
 
 def test_a_marker_inside_reasoning_opens_a_constrained_call(xml_grammar):
     # the engine ends reasoning implicitly at the call marker and surfaces the call
-    # (vlm_engine), so the body must be masked like any other call
+    # (engine), so the body must be masked like any other call
     guide = xml_grammar.guide(thinking_open=True)
     assert guide.arms(xml_grammar.start_id)
     assert guide.feed(xml_grammar.start_id)

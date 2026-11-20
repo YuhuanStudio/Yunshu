@@ -623,7 +623,7 @@ def _omni_native_chat_cache(c: Ctx):
 
 @check("vision_media_cache", "POST /v1/chat/completions", served=True)
 def _vision_media_cache(c: Ctx):
-    """APC image-pixel key on the VLM runner: the same image twice hits the prefix cache with an
+    """APC image-pixel key on the batch runner: the same image twice hits the prefix cache with an
     identical answer; a different image with the same text must not reuse the first image's
     cache (the pixel key differs)."""
     if c.kind != "vlm":

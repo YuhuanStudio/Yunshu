@@ -6,12 +6,12 @@ from types import SimpleNamespace
 
 import mlx.core as mx
 
-from yunshu_engine.vlm_batch_runner import RunStats, VLMBatchRunner
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.batch_runner import BatchRunner, RunStats
+from yunshu_engine.engine import Engine
 
 
 def test_non_qwen_family_gets_runner_without_speculative_decode(monkeypatch):
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._config = {"model_type": "gemma4"}
     eng._model = SimpleNamespace(language_model=object())
     eng._processor = object()
@@ -27,14 +27,14 @@ def test_non_qwen_family_gets_runner_without_speculative_decode(monkeypatch):
     monkeypatch.setattr(
         "mlx_vlm.apc.model_apc_plan", lambda lm: SimpleNamespace(restorable=False)
     )
-    monkeypatch.setenv("YUNSHU_VLM_DRAFT", "/nonexistent/drafter")
+    monkeypatch.setenv("YUNSHU_DRAFT", "/nonexistent/drafter")
 
     def _no_spec(*a, **k):
         raise AssertionError("speculative decoding set up for a non-Qwen family")
 
     monkeypatch.setattr("yunshu_engine.arch.qwen35.mlxvlm_mtp.is_mtp_capable", _no_spec)
     runner = eng._build_batch_runner("/models/gemma-4-e4b-it")
-    assert isinstance(runner, VLMBatchRunner)
+    assert isinstance(runner, BatchRunner)
     assert runner.drafter is None and runner.apc_manager is None
 
 
@@ -67,7 +67,7 @@ def test_prepare_media_forwards_audio_features(monkeypatch):
         language_model=object(),
         get_input_embeddings=get_input_embeddings,
     )
-    runner = VLMBatchRunner(model, processor=object())
+    runner = BatchRunner(model, processor=object())
     ids, kwargs, salt = runner.prepare_media("<audio> hi", audio=["wave"])
     assert seen["audio"] == ["wave"] and seen["images"] is None
     assert ids.tolist() == [1, 2, 3]
@@ -111,7 +111,7 @@ class _GemmaTok:
 
 
 def test_gemma_channel_reasoning_split_and_label_dropped():
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._tokenizer = _GemmaTok()
     eng._reasoning_channel_ids = (OPEN, CLOSE)
     eng._get_eos_ids = lambda: [EOS]
@@ -157,7 +157,7 @@ def test_gemma_channel_reasoning_split_and_label_dropped():
 
 
 def test_gemma4_thinking_defaults_off_in_both_entry_points():
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._config = {"model_type": "gemma4"}
     eng._model_path = "/models/whatever"
     assert eng._default_enable_thinking(None) is False
@@ -174,20 +174,23 @@ def test_gateway_rejects_lora_for_vlm():
     src = inspect.getsource(chat._handle_vlm_chat)
     assert "is not supported for multimodal" in src
     assert "status_code=400" in src
-    assert "_apply_lora_adapter(vlm_engine" not in inspect.getsource(chat)
+    import re
+
+    # a call site only: the def line of _apply_lora_adapter itself takes an `engine` parameter
+    assert not re.search(r"(?<!def )_apply_lora_adapter\(engine", inspect.getsource(chat))
 
 
 def test_restorable_sliding_window_family_gets_checkpoint_apc(monkeypatch):
     from mlx_vlm.models.cache import KVCache, RotatingKVCache
 
-    eng = VLMEngine("/models/gemma-4-e2b-it-4bit")
+    eng = Engine("/models/gemma-4-e2b-it-4bit")
     eng._config = {"model_type": "gemma4"}
     lm = SimpleNamespace(make_cache=lambda: [RotatingKVCache(max_size=8), KVCache()])
     eng._model = SimpleNamespace(language_model=lm)
     eng._processor = object()
     eng._mx_large_model = False
-    monkeypatch.setenv("YUNSHU_VLM_APC_MEMORY_GB", "1")
-    monkeypatch.setenv("YUNSHU_VLM_APC_DISK", "0")
+    monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "1")
+    monkeypatch.setenv("YUNSHU_APC_DISK", "0")
     monkeypatch.setattr(eng, "_install_apc_identity", lambda lm: None)
     # Real Apple GPU path: a paravirtual-Metal VM (the CI runner) deliberately serves
     # the stock runner without APC, which tests/unit/test_paravirtual_metal.py covers.
@@ -217,7 +220,7 @@ def test_media_salt_includes_geometry_and_audio_mask_but_not_text_length(monkeyp
         language_model=object(),
         get_input_embeddings=lambda *a, **k: SimpleNamespace(to_dict=lambda: {}),
     )
-    runner = VLMBatchRunner(model, processor=object(), apc_manager=object())
+    runner = BatchRunner(model, processor=object(), apc_manager=object())
     salt = runner.prepare_media("one turn")[2]
     assert runner.prepare_media("same image with additional text")[2] == salt
     raw["input_ids"] = mx.array([[1, 2, 3, 4]])
@@ -230,7 +233,7 @@ def test_media_salt_includes_geometry_and_audio_mask_but_not_text_length(monkeyp
 
 
 def test_media_ids_include_wrapper_config_and_native_audio():
-    from yunshu_engine.vlm_batch_runner import media_token_ids
+    from yunshu_engine.batch_runner import media_token_ids
 
     model = SimpleNamespace(
         config=SimpleNamespace(
@@ -248,7 +251,7 @@ def test_media_ids_include_wrapper_config_and_native_audio():
 
 
 def test_image_cache_control_maps_wrapper_media_expansion(monkeypatch):
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._model = SimpleNamespace(
         config=SimpleNamespace(image_token_id=900),
         language_model=SimpleNamespace(config=SimpleNamespace()),
@@ -277,7 +280,7 @@ def test_image_cache_control_maps_wrapper_media_expansion(monkeypatch):
 
 
 def test_image_cache_control_maps_processor_wrappers_and_skips_unsafe_head(monkeypatch):
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._model = SimpleNamespace(
         config=SimpleNamespace(image_token_id=900),
         language_model=SimpleNamespace(config=SimpleNamespace()),

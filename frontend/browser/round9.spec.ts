@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 /** Round 9 features, each against what the engine reports; absent data shows the honest empty state. */
 const model = (id: string, loaded: boolean) => ({
   id,
-  type: "LLM",
+  kind: "llm",
   loaded,
   loading: false,
   pinned: false,

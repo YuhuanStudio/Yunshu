@@ -27,7 +27,7 @@ working unchanged:
 - ``x_yunshu.sampling`` gives the temperature / top_p / top_k the request ran with and where each
   came from: ``request``, the model's ``generation_config`` or the ``api_default``.
 
-The measurements come from the engine's live ``RunStats`` (the VLM batch runner) when the
+The measurements come from the engine's live ``RunStats`` (the batch runner) when the
 request reaches it, and from the gateway's own clock otherwise, so the fields are best-effort
 and ``null`` when unknown.
 """

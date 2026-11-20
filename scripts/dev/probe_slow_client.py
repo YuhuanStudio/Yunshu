@@ -58,9 +58,9 @@ async def scenario(engine, label, specs, max_tokens):
 
 
 async def main_async(args):
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    engine = VLMEngine(args.model)
+    engine = Engine(args.model)
     await engine.start()
     await scenario(engine, "warmup", [0.0], 8)
     rows = []

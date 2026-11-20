@@ -5,6 +5,7 @@ Needs the tile kernels (Metal), like the quantized fixture of test_round_driver.
 
 import pytest
 
+from tests.unit.driver_layers import layer_for
 from yunshu_engine.blocks import span as _span
 
 mx = pytest.importorskip("mlx.core")
@@ -95,7 +96,7 @@ def tiny():
 def _run(lm, drafter, prompts, stagger=False):
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
-    d = RoundDriver(lm, drafter=drafter, stop_tokens=set())
+    d = RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set())
     out = {i: [] for i in range(len(prompts))}
     todo = list(range(len(prompts)))
     if not stagger:

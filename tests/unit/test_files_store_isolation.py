@@ -13,7 +13,7 @@ def test_default_files_store_is_this_tests_own_and_empty():
 
     store = files_store.get_store()
     assert "files-store" in str(store.root)
-    assert batches.BatchRunner.next_batch(store) is None
+    assert batches.BatchJobRunner.next_batch(store) is None
 
 
 def test_a_batch_left_by_the_route_checks_does_not_reach_the_next_lifespan():

@@ -64,7 +64,7 @@ ALLOW: dict[str, tuple[int, str]] = {
         31,
         "tool-format registry names (the format table and its span-rule table); no name-keyed branches left in the parser code",
     ),
-    "yunshu_engine/vlm_engine.py": (
+    "yunshu_engine/engine_load.py": (
         1,
         'the quantization_config method name "bitnet" in the unsupported-quantization check (a quant method, not a model branch)',
     ),

@@ -183,16 +183,16 @@ SOURCE_ONLY = {"kapitsa-0.2.26", "kapitsa-0.2.31", "mlx-serve-26.11.1", "omlx-0.
 FAILURE_MARK = re.compile(r"could not|falls back|incompatible", re.I)
 PLACEHOLDER = re.compile(r"^(none|no |_load\(\)|n/a)", re.I)
 MTP_ONLY = re.compile(r"MTP|mtp", re.I)
-# Yunshu: its own VLM batch runner line (tfbench.engaged_spec_mode_line, fullcmp_engaged)
+# Yunshu: its own batch runner line (tfbench.engaged_spec_mode_line, fullcmp_engaged)
 YUNSHU_ENTRY = {
     "modes": {
         "dflash": {
             "evidence": [
                 {
                     "kind": "log_regex",
-                    "pattern_or_path": r"VLM batch runner: [^\n]*?draft=(dflash|mtp|off)\b",
+                    "pattern_or_path": r"Batch runner: [^\n]*?draft=(dflash|mtp|off)\b",
                     "source_ref": "scripts/research/tfbench.py engaged_spec_mode_line (yunshu branch)",
-                    "real_example": "VLM batch runner: model=... draft=dflash",
+                    "real_example": "Batch runner: model=... draft=dflash",
                     "negative_example": "draft=off",
                     "per_request": False,
                     "startup_sufficient": True,

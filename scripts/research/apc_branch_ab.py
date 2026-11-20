@@ -133,7 +133,7 @@ def run_arm(name, tree, model, port, rep, emit, extra_env, args):
         os.environ,
         PYTHONPATH=os.path.join(tree, "python"),
         YUNSHU_AUTH_DISABLED="1",
-        YUNSHU_VLM_APC_DISK="0",
+        YUNSHU_APC_DISK="0",
     )
     env.update(extra_env or {})
     log = open(f"{os.path.splitext(args.out)[0]}_{name}_{rep}.log", "w")  # noqa: SIM115

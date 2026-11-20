@@ -114,7 +114,7 @@ export function Models({
   const rows = (engine.status?.models ?? []).filter(
     (m) =>
       (filter === "all" || m.loaded || m.loading) &&
-      (kind === "all" || m.type === kind) &&
+      (kind === "all" || m.kind === kind) &&
       m.id.toLowerCase().includes(query.toLowerCase()),
   );
   const restore = (e: Event) => {
@@ -184,7 +184,7 @@ export function Models({
       );
     }
   }, [intent, online, statusModels]); // eslint-disable-line react-hooks/exhaustive-deps
-  const kinds = [...new Set((engine.status?.models ?? []).map((m) => m.type))];
+  const kinds = [...new Set((engine.status?.models ?? []).map((m) => m.kind))];
   const group = (title: string, items: Model[]) =>
     view === "cards" ? (
       <div className="space-y-3">
@@ -208,7 +208,7 @@ export function Models({
                 icon={<LocalModelIcon id={model.id} />}
                 ids={[model.id]}
                 capabilities={
-                  /vlm|omni/i.test(model.type) && isKnownCapability("vision")
+                  /vlm|omni/i.test(model.kind) && isKnownCapability("vision")
                     ? ["vision"]
                     : []
                 }
@@ -217,7 +217,7 @@ export function Models({
                     <StatusIndicator status={state.status}>
                       {state.text}
                     </StatusIndicator>
-                    <span>{model.type}</span>
+                    <span>{model.kind}</span>
                     <span>
                       <ModelSize gb={model.size_gb} />
                     </span>
@@ -263,7 +263,7 @@ export function Models({
                         <span className="text-foreground">{state.text}</span>
                       </StatusIndicator>
                       {model.loading && <LoadingElapsed id={model.id} />}
-                      <span>{model.type}</span>
+                      <span>{model.kind}</span>
                       <span>
                         <ModelSize gb={model.size_gb} />
                       </span>
@@ -322,8 +322,8 @@ export function Models({
                         </Button>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           <span className="text-xs text-muted-foreground">
-                            {model.type}
-                            {/vlm|omni/i.test(model.type) &&
+                            {model.kind}
+                            {/vlm|omni/i.test(model.kind) &&
                               ` · ${t("models.local.cap.vision")}`}
                           </span>
                         </div>

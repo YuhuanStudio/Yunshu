@@ -28,7 +28,7 @@ const world = (over: Partial<World> = {}): World => ({
   models: [
     {
       id: "Qwen3.8-27B",
-      type: "LLM",
+      kind: "llm",
       loaded: true,
       loading: false,
       pinned: false,
@@ -289,7 +289,7 @@ test("playground: an unloaded model offers Load in place; compare says why there
     models: [
       {
         id: "Qwen3.5-9B",
-        type: "LLM",
+        kind: "llm",
         loaded: false,
         loading: false,
         pinned: false,
@@ -312,7 +312,7 @@ test("loading model shows in the live pill, not idle", async ({ page }) => {
     models: [
       {
         id: "Qwen3.5-9B",
-        type: "LLM",
+        kind: "llm",
         loaded: false,
         loading: true,
         pinned: false,

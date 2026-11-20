@@ -52,10 +52,10 @@ def test_reject_images_for_text_engine():
     model_guards.reject_images_for_text_model(_TextEngine(), False)
 
 
-def test_images_allowed_for_vlm_engine():
-    from yunshu_engine.vlm_engine import VLMEngine
+def test_images_allowed_for_engine():
+    from yunshu_engine.engine import Engine
 
-    vlm = object.__new__(VLMEngine)
+    vlm = object.__new__(Engine)
     model_guards.reject_images_for_text_model(vlm, True)
 
 

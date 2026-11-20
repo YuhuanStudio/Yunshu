@@ -75,7 +75,7 @@ The probe also returns 503 while the server is shutting down or when GPU memory 
 </Accordion>
 <Accordion title="Which speculative path is in use?">
 
-`yunshu doctor -m <model>` prints a `speculative` row, and the startup log has a `Speculative decoding:` line. A matching DFlash2 drafter found in the models directory or the Hugging Face cache is picked up automatically. `YUNSHU_VLM_DRAFT=mtp` forces the checkpoint's MTP head, `YUNSHU_VLM_DRAFT=off` turns drafting off, and a directory path selects a specific drafter. If an automatic drafter cannot be loaded, the server logs a warning and falls back to MTP.
+`yunshu doctor -m <model>` prints a `speculative` row, and the startup log has a `Speculative decoding:` line. A matching DFlash2 drafter found in the models directory or the Hugging Face cache is picked up automatically. `YUNSHU_DRAFT=mtp` forces the checkpoint's MTP head, `YUNSHU_DRAFT=off` turns drafting off, and a directory path selects a specific drafter. If an automatic drafter cannot be loaded, the server logs a warning and falls back to MTP.
 
 </Accordion>
 <Accordion title="A bad setting stops startup">
@@ -140,7 +140,7 @@ yunshu cache gc            # report what could be removed
 yunshu cache gc --apply    # remove truncated, corrupt and old-format entries, trim to the cap
 ```
 
-`YUNSHU_VLM_APC_DISK=0` keeps the prefix cache in RAM only. See [Prompt caching](/docs/guides/prompt-caching).
+`YUNSHU_APC_DISK=0` keeps the prefix cache in RAM only. See [Prompt caching](/docs/guides/prompt-caching).
 
 ## Reporting a bug
 

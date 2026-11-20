@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 from yunshu_gateway.routers.chat import _normalize_image_part
 
 # ── _extract_audio fail-loud ──
@@ -16,7 +16,7 @@ from yunshu_gateway.routers.chat import _normalize_image_part
 
 @pytest.mark.asyncio
 async def test_input_audio_without_data_raises():
-    engine = VLMEngine("/models/test")
+    engine = Engine("/models/test")
     messages = [
         {
             "role": "user",
@@ -31,7 +31,7 @@ async def test_input_audio_without_data_raises():
 
 @pytest.mark.asyncio
 async def test_audio_url_http_raises():
-    engine = VLMEngine("/models/test")
+    engine = Engine("/models/test")
     messages = [
         {
             "role": "user",
@@ -49,7 +49,7 @@ async def test_audio_url_http_raises():
 
 @pytest.mark.asyncio
 async def test_audio_text_only_no_raise():
-    engine = VLMEngine("/models/test")
+    engine = Engine("/models/test")
     messages = [{"role": "user", "content": [{"type": "text", "text": "hi"}]}]
     assert await engine._extract_audio(messages) == []
 

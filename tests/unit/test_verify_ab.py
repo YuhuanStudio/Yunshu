@@ -108,16 +108,16 @@ def test_digest_comparison_names_the_first_difference_and_prompt_token_change():
 
 
 def test_engaged_spec_mode_reads_the_last_runner_line():
-    log = "VLM batch runner: x draft=off\nVLM batch runner: y draft=mtp depth=2\n"
+    log = "Batch runner: x draft=off\nBatch runner: y draft=mtp depth=2\n"
     assert ab.engaged_spec_mode(log) == "mtp"
     assert ab.engaged_spec_mode("nothing") is None
 
 
 def test_engaged_spec_mode_reads_generic_layer_row_drafters():
     for mode in ("ngram", "head", "draftlm", "assistant"):
-        log = f"VLM batch runner: apc=off draft={mode} block=default verify_kernels=off kv=bf16\n"
+        log = f"Batch runner: apc=off draft={mode} block=default verify_kernels=off kv=bf16\n"
         assert ab.engaged_spec_mode(log) == mode
-    assert ab.engaged_spec_mode("VLM batch runner: draft=assistantx") is None
+    assert ab.engaged_spec_mode("Batch runner: draft=assistantx") is None
 
 
 def test_suites_refuse_unported_stages():
@@ -656,12 +656,12 @@ def test_spec_off_env_clears_every_drafter_the_generic_layer_reads():
         "YUNSHU_GEMMA4_ASSISTANT": "/a",
         "YUNSHU_NGRAM_DEFAULT": "1",
         "YUNSHU_GENERIC_HEAD": "default",
-        "YUNSHU_VLM_DRAFT": "mtp",
+        "YUNSHU_DRAFT": "mtp",
         "YUNSHU_KV_PRECISION": "int8",
     }
     out = abrun.spec_off_env(env)
     assert "YUNSHU_DRAFT_MODEL" not in out and "YUNSHU_GEMMA4_ASSISTANT" not in out
-    assert out["YUNSHU_VLM_DRAFT"] == "off" and out["YUNSHU_GENERIC_HEAD"] == "off"
+    assert out["YUNSHU_DRAFT"] == "off" and out["YUNSHU_GENERIC_HEAD"] == "off"
     assert out["YUNSHU_NGRAM_DEFAULT"] == "0" and out["YUNSHU_KV_PRECISION"] == "int8"
 
 
@@ -676,7 +676,7 @@ def test_candoff_arm_is_built_with_the_spec_off_env():
     spec = abrun.Runner.arm_spec(fake, {"name": "candoff", "cells": []})
     assert "YUNSHU_DRAFT_MODEL" not in spec["env"]
     assert spec["env"]["YUNSHU_NGRAM_DEFAULT"] == "0"
-    assert spec["env"]["YUNSHU_VLM_DRAFT"] == "off"
+    assert spec["env"]["YUNSHU_DRAFT"] == "off"
 
 
 def test_declared_drafter_that_never_engages_fails_identity(

@@ -14,7 +14,7 @@ import pytest
 from fastapi import FastAPI
 
 from yunshu_engine import settings
-from yunshu_engine.vlm_batch_runner import RunStats
+from yunshu_engine.batch_runner import RunStats
 from yunshu_gateway import history, memory_ledger, x_yunshu
 from yunshu_gateway.routers import yunshu as yunshu_router
 
@@ -537,7 +537,7 @@ def test_ledger_reports_binary_gb_with_exact_bytes(monkeypatch):
 def test_prefill_progress_waits_for_the_cache_hit_instead_of_jumping():
     """Until the cache hit is known the prompt is counted whole, so a percentage would start low and
     jump when the hit arrives; the payload then carries no progress rather than a wrong one."""
-    from yunshu_engine.vlm_batch_runner import RunStats
+    from yunshu_engine.batch_runner import RunStats
 
     info = x_yunshu.RequestInfo(
         request_id="p1", method="POST", path="/v1/chat/completions"

@@ -24,6 +24,8 @@ from pathlib import Path
 
 import mlx.core as mx
 
+from yunshu_engine.round_driver.layer import REGISTRY
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
 PROMPTS = [
@@ -100,7 +102,7 @@ def encode(tok, text, context):
 def run(model, drafter, prompts, tokens, stop, stagger=False):
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
-    d = RoundDriver(model, drafter=drafter, stop_tokens=stop)
+    d = RoundDriver(model, layer=REGISTRY.select(model), drafter=drafter, stop_tokens=stop)
     # a server's driver lives across requests: its measured step-cost curve
     # and draft cost carry over (kernel compiles and the cost curve would
     # otherwise dominate a 256-token run)

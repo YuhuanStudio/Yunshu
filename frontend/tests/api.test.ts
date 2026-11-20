@@ -41,7 +41,7 @@ function validStatus() {
     models: [
       {
         id: "org/model",
-        type: "LLM",
+        kind: "llm",
         loaded: true,
         loading: false,
         pinned: true,

@@ -96,9 +96,9 @@ def _runner(monkeypatch):
     from types import SimpleNamespace
 
     from tests.unit.test_vlm_runner_batching import FakeDriver
-    from yunshu_engine import vlm_batch_runner as vbr
+    from yunshu_engine import batch_runner as vbr
 
-    rn = vbr.VLMBatchRunner(SimpleNamespace(language_model=object()), processor=None)
+    rn = vbr.BatchRunner(SimpleNamespace(language_model=object()), processor=None)
     rn.driver = FakeDriver()
     rn._executor = ThreadPoolExecutor(max_workers=1)
     return rn

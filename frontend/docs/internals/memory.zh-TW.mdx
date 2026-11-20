@@ -20,7 +20,7 @@ description: Yunshu 如何編列、記帳並歸還統一記憶體：快取預算
 
 ## 閒置歸還與保持暖機
 
-VLM runner 沒有工作時會呼叫 `IdleMemory.drained()`；新請求會呼叫 `activity()` 並取消所有待處理的動作。
+batch runner 沒有工作時會呼叫 `IdleMemory.drained()`；新請求會呼叫 `activity()` 並取消所有待處理的動作。
 
 - 經過 `COLLECT_AFTER_S` = 2 秒後執行一次 `gc.collect()`。只被參照循環持有的陣列（已結束請求的產生器、閉包、快取）否則得等 Python 的循環回收器，而閒置的伺服器上它可能很久都不會執行。這段延遲讓連續到來的請求不必承擔此成本。
 - 連續 `IDLE_TRIM_S` = 30 秒沒有請求後執行修剪：清除還原緩衝區、釋放 MLX 的配置器緩衝池，並在 macOS 上以 `malloc_zone_pressure_relief` 歸還空閒的 malloc 分頁。仍在使用中的物件維持配置。
@@ -48,16 +48,16 @@ stateDiagram-v2
 
 | 持有者 | 預算 | 預設行為 |
 |---|---|---|
-| APC RAM（VLM runner） | `YUNSHU_VLM_APC_MEMORY_GB` | 扣除權重與保留量後剩餘記憶體的一半，上限為機器記憶體的四分之一與 32 GiB；若剩下不到 1 GiB 則關閉 |
-| APC SSD 層 | `YUNSHU_VLM_APC_DISK_GB` | 磁碟區的四分之一，最多 64 GiB；整個目錄共用一份預算，最久未使用的檔案先被移除 |
-| 其他 APC 層 | `YUNSHU_VLM_APC_DISK_TIERS` | 未設定：僅 SSD |
+| APC RAM（batch runner） | `YUNSHU_APC_MEMORY_GB` | 扣除權重與保留量後剩餘記憶體的一半，上限為機器記憶體的四分之一與 32 GiB；若剩下不到 1 GiB 則關閉 |
+| APC SSD 層 | `YUNSHU_APC_DISK_GB` | 磁碟區的四分之一，最多 64 GiB；整個目錄共用一份預算，最久未使用的檔案先被移除 |
+| 其他 APC 層 | `YUNSHU_APC_DISK_TIERS` | 未設定：僅 SSD |
 | MLX 已釋放緩衝池 | `YUNSHU_PREFILL_BUFFER_CACHE_GB` | RAM 的 5%，最多 6 GiB；權重佔用後餘裕很小時為 0.5 GiB |
-| APC 旁的草稿視窗 | `YUNSHU_VLM_APC_DRAFT_WINDOW_GB` | 0.25 GiB |
+| APC 旁的草稿視窗 | `YUNSHU_APC_DRAFT_WINDOW_GB` | 0.25 GiB |
 | 純文字前綴快取淘汰 | `YUNSHU_MEM_PRESSURE_THRESHOLD` | 記憶體使用率超過 85% 時淘汰項目 |
 | 純文字 SSD 快取 | `YUNSHU_SSD_CACHE_MAX_GB` | 10 GiB |
 | 預填 activation 峰值 | `YUNSHU_PREFILL_STEP_SIZE` | 每次前向傳遞處理 2048 個提示詞 token |
 
-RAM 與 SSD 預算都是單一預算：選用的 WARM 層佔用 APC RAM 預算的 `YUNSHU_VLM_APC_WARM_SHARE`（預設 0.4），所以 APC 的 RAM 總量不會增加。各層本身請見[提示詞快取](/docs/guides/prompt-caching)。
+RAM 與 SSD 預算都是單一預算：選用的 WARM 層佔用 APC RAM 預算的 `YUNSHU_APC_WARM_SHARE`（預設 0.4），所以 APC 的 RAM 總量不會增加。各層本身請見[提示詞快取](/docs/guides/prompt-caching)。
 
 ## 壓力控制與模型淘汰
 
@@ -86,7 +86,7 @@ RAM 與 SSD 預算都是單一預算：選用的 WARM 層佔用 APC RAM 預算�
 
 - 閒置歸還、緩衝池大小與保持暖機心跳都不會改變輸出。心跳的 matmul 不碰任何模型陣列，而緩衝池設定在登錄表中的描述是「allocator only; output unchanged」。
 - 帳本只讀取計數器。它不執行任何 GPU 工作、不遍歷垃圾回收器，也不啟動子行程。所有 `*_gb` 欄位皆為二進位 GiB，旁邊附有精確的 `*_bytes`。
-- 有損的省記憶體手段是使用者選項，預設為無損，基準測試絕不會把它們開啟：`YUNSHU_KV_PRECISION=int8`、`YUNSHU_VLM_APC_WARM=int8|int4`、`YUNSHU_KV_QUANT_BITS`、`YUNSHU_PREFIX_HOT_LIMIT`、`YUNSHU_SSD_CACHE_PRECISION=int8` 與 `YUNSHU_QUANT_MODE`。
+- 有損的省記憶體手段是使用者選項，預設為無損，基準測試絕不會把它們開啟：`YUNSHU_KV_PRECISION=int8`、`YUNSHU_APC_WARM=int8|int4`、`YUNSHU_KV_QUANT_BITS`、`YUNSHU_PREFIX_HOT_LIMIT`、`YUNSHU_SSD_CACHE_PRECISION=int8` 與 `YUNSHU_QUANT_MODE`。
 
 ## 設定
 
@@ -97,16 +97,16 @@ RAM 與 SSD 預算都是單一預算：選用的 WARM 層佔用 APC RAM 預算�
 | `YUNSHU_MEMORY_PRESSURE_REJECT` | 0.95 | 忙碌時，超過 Metal 工作集此比例就拒絕新請求 |
 | `YUNSHU_MEMORY_ADMISSION` | 開 | 沒有記憶體餘裕的請求留在佇列、壓力下釋出 APC RAM、載入時調整 APC 預算 |
 | `YUNSHU_MEMORY_RESERVE_GB` | RAM 的 5%，至少 4 | 為 macOS 保留的記憶體 |
-| `YUNSHU_VLM_APC_MEMORY_GB` | 自動計算 | APC 的 RAM 預算；0 則停用快取 |
+| `YUNSHU_APC_MEMORY_GB` | 自動計算 | APC 的 RAM 預算；0 則停用快取 |
 | `YUNSHU_PREFILL_BUFFER_CACHE_GB` | 自動計算 | 預填步驟之間保留的已釋放緩衝池 |
 | `YUNSHU_PREFILL_STEP_SIZE` | 2048 | 純文字引擎的預填區塊大小；調低可壓低 activation 峰值 |
 | `YUNSHU_FOOTPRINT_SAMPLE_MS` | 0（關閉） | 取樣 `phys_footprint` 並在 `/metrics` 匯出峰值 |
 
-在記憶體吃緊的主機上，INFERENCE 指南的長時間測試使用 `YUNSHU_VLM_APC_MEMORY_GB=4` 與 `YUNSHU_PREFILL_BUFFER_CACHE_GB=1`（27B；峰值因此降低，數字未記錄在基準測試紀錄中）。只有多模型主機才需要 `YUNSHU_MAX_MEMORY_GB`。
+在記憶體吃緊的主機上，INFERENCE 指南的長時間測試使用 `YUNSHU_APC_MEMORY_GB=4` 與 `YUNSHU_PREFILL_BUFFER_CACHE_GB=1`（27B；峰值因此降低，數字未記錄在基準測試紀錄中）。只有多模型主機才需要 `YUNSHU_MAX_MEMORY_GB`。
 
 ## 限制
 
-- 閒置排程屬於 VLM runner。純文字 `mlx-lm` 模型有自己的前綴快取淘汰（`YUNSHU_MEM_PRESSURE_THRESHOLD`），但沒有這個心跳與修剪。
+- 閒置排程屬於 batch runner。純文字 `mlx-lm` 模型有自己的前綴快取淘汰（`YUNSHU_MEM_PRESSURE_THRESHOLD`），但沒有這個心跳與修剪。
 - 當沒有實測值時，帳本的權重數字會退回使用模型管理器的估計值，並以 `estimated: true` 標示。
 - `yunshu_engine/memory_census.py` 可以指出每個存活陣列的持有者，但它會遍歷物件圖並暫停直譯器，所以只用於診斷，絕不會在服務路徑上執行。
 - 淘汰需要引擎處於閒置。有進行中請求或租約的模型絕不會被卸載。

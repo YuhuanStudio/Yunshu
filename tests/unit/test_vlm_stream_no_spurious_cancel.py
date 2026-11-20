@@ -11,12 +11,12 @@ import concurrent.futures
 import threading
 import time
 
+from yunshu_engine.engine import Engine, RequestOutput
 from yunshu_engine.request_tracker import RequestTracker
-from yunshu_engine.vlm_engine import RequestOutput, VLMEngine
 
 
 def _engine(finish_delay: float):
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._model = object()
     eng._model_path = "org/m"
     eng._executor = concurrent.futures.ThreadPoolExecutor(1)

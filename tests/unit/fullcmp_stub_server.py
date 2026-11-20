@@ -51,11 +51,11 @@ def engine_load_lines(engine: str) -> list[str]:
         return ["DFlash enabled for stub-model as a batched drafter, draft=/stub/draft"]
     if engine.startswith(("yunshu", "fn-yunshu")):
         # every Yunshu engine (yunshu-main, -pb2, -next, ...) runs the round driver, which prints this
-        # line once the runner is initialized (vlm_engine._build_batch_runner; fullcmp_engaged reads it).
+        # line once the runner is initialized (engine._build_batch_runner; fullcmp_engaged reads it).
         # The Flash-Next engine's drafter is the checkpoint MTP head; the Qwen3.8 engines use DFlash.
         draft = "mtp" if engine.startswith("fn-") else "dflash"
         return [
-            f"VLM batch runner: apc=off draft={draft} block=default verify_kernels=True kv=bf16"
+            f"Batch runner: apc=off draft={draft} block=default verify_kernels=True kv=bf16"
         ]
     if engine.startswith("tf-"):
         # the real TensorFold serving line (fullcmp_engaged_evidence.json tf-1.2.1 log_regex)

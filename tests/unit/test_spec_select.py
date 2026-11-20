@@ -36,11 +36,11 @@ def test_mismatched_drafter_ignored(tmp_path, monkeypatch):
 
 def test_force_mtp_off_and_path(tmp_path, monkeypatch):
     _drafter(tmp_path / "x-DFlash2")
-    monkeypatch.setenv("YUNSHU_VLM_DRAFT", "mtp")
+    monkeypatch.setenv("YUNSHU_DRAFT", "mtp")
     assert _choose(tmp_path, monkeypatch).kind == "mtp"
-    monkeypatch.setenv("YUNSHU_VLM_DRAFT", "off")
+    monkeypatch.setenv("YUNSHU_DRAFT", "off")
     assert _choose(tmp_path, monkeypatch).kind == "none"
-    monkeypatch.setenv("YUNSHU_VLM_DRAFT", "/some/dir")
+    monkeypatch.setenv("YUNSHU_DRAFT", "/some/dir")
     c = _choose(tmp_path, monkeypatch, mtp=False)
     assert (c.kind, c.drafter, c.automatic) == ("dflash", "/some/dir", False)
 
@@ -56,9 +56,9 @@ def test_forced_drafter_for_another_target_fails_before_loading(tmp_path, monkey
     import pytest
 
     wrong = _drafter(tmp_path / "Flash-DFlash", layers=48, hidden=2560)
-    monkeypatch.setenv("YUNSHU_VLM_DRAFT", str(wrong))
+    monkeypatch.setenv("YUNSHU_DRAFT", str(wrong))
     with pytest.raises(ValueError, match="hidden_size 2560 != target hidden_size 5120"):
         _choose(tmp_path, monkeypatch)
     right = _drafter(tmp_path / "Right-DFlash")
-    monkeypatch.setenv("YUNSHU_VLM_DRAFT", str(right))
+    monkeypatch.setenv("YUNSHU_DRAFT", str(right))
     assert _choose(tmp_path, monkeypatch).drafter == str(right)

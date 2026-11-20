@@ -81,9 +81,9 @@ def _engage_impl(family: str):
 
             from mlx_lm.utils import load_tokenizer
 
-            from yunshu_engine.vlm_engine import VLMEngine
+            from yunshu_engine.engine import Engine
 
-            model = VLMEngine(str(path))._load_vision_model(_P(path))
+            model = Engine(str(path))._load_vision_model(_P(path))
             processor = load_tokenizer(_P(path))
         except Exception as eng_exc:
             from mlx_lm.utils import load as lm_load

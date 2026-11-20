@@ -1236,7 +1236,7 @@ export function Dashboard({
                     {modelLabel(model.id)}
                   </span>
                   <span className="hidden text-xs text-muted-foreground sm:inline">
-                    {model.type}
+                    {model.kind}
                   </span>
                   <span className="w-20 text-right text-xs tabular-nums text-muted-foreground">
                     {sizeGb(model.size_gb)}

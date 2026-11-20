@@ -1,4 +1,4 @@
-"""Native MTP gate on the served VLM runner; run only through gpuq.
+"""Native MTP gate on the served batch runner; run only through gpuq.
 
 Uses one loaded target and its invariant kernels for MTP on/off. Missing native
 heads fail closed; token identities, not prose coherence, determine parity.
@@ -14,7 +14,7 @@ from pathlib import Path
 async def verify(engine) -> bool:
     runner = engine._batch_runner
     if runner is None or runner.drafter is None or runner.draft_kind != "mtp":
-        raise RuntimeError("native MTP is not engaged in the VLM batch runner")
+        raise RuntimeError("native MTP is not engaged in the batch runner")
     drafter = runner.drafter
     ok = True
     try:
@@ -54,10 +54,10 @@ async def main(model: str) -> int:
         print("SKIP: model not mounted")
         return 0
     from yunshu_engine import settings
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    settings.set_override("YUNSHU_VLM_DRAFT", "mtp")
-    engine = VLMEngine(model)
+    settings.set_override("YUNSHU_DRAFT", "mtp")
+    engine = Engine(model)
     try:
         await engine.start()
         return 0 if await verify(engine) else 1

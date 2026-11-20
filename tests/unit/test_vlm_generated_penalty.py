@@ -9,17 +9,17 @@ import mlx.core as mx
 import numpy as np
 import pytest
 
+from yunshu_engine.batch_runner import (
+    TokenMaskProcessor,
+    build_penalty_processors,
+    spec_safe_processors,
+)
 from yunshu_engine.constrained_spec import (
     ProcessorWindow,
     SpecRequest,
     apply_row_processors,
 )
 from yunshu_engine.text_logit_processors import FrequencyPresencePenalty
-from yunshu_engine.vlm_batch_runner import (
-    TokenMaskProcessor,
-    build_penalty_processors,
-    spec_safe_processors,
-)
 
 VOCAB = 97
 

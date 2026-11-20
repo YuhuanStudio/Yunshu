@@ -3,7 +3,7 @@
 import threading
 from types import SimpleNamespace
 
-from yunshu_engine.vlm_batch_runner import RunStats, VLMBatchRunner, _Job
+from yunshu_engine.batch_runner import BatchRunner, RunStats, _Job
 
 
 def job(ids, *, salt=7, cancel=None):
@@ -25,7 +25,7 @@ def job(ids, *, salt=7, cancel=None):
 
 
 def runner():
-    return VLMBatchRunner(
+    return BatchRunner(
         object(), object(), apc_manager=SimpleNamespace(), prefix_invariant=True
     )
 

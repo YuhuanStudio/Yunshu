@@ -53,7 +53,7 @@ async def extract_text_from_image(
     suffix = raw_suffix if raw_suffix in _IMAGE_EXTENSIONS else ".png"
 
     # wire request-tracker registration + client-disconnect cancellation. Both engine
-    # paths generate through VLMEngine.generate (the round driver), which honors
+    # paths generate through Engine.generate (the round driver), which honors
     # cancel_event between decode steps, so a client disconnect stops the decode.
     import uuid as _uuid
 
@@ -180,10 +180,10 @@ async def extract_text_from_image(
 
         # VLM fallback: route OCR through any loaded VLM-type model via chat
         # completions semantics (single image + extraction prompt).
+        from yunshu_engine.engine import Engine
         from yunshu_engine.model_manager import ModelType
-        from yunshu_engine.vlm_engine import VLMEngine
 
-        vlm_engine = None
+        ocr_vlm = None
         vlm_model_id = None
         # single-model mode has no manager: the served engine answers when it is a VLM
         _fallback_entries = manager.list_entries() if manager is not None else ()
@@ -191,34 +191,34 @@ async def extract_text_from_image(
             from ..engine import get_engine as _get_engine
 
             _served = _get_engine()
-            if isinstance(_served, VLMEngine):
-                vlm_engine = _served
+            if isinstance(_served, Engine):
+                ocr_vlm = _served
                 vlm_model_id = model or getattr(_served, "model_name", "") or "vlm"
-        if model and vlm_engine is None:
+        if model and ocr_vlm is None:
             # Prefer the explicitly requested model when it is a loaded VLM.
             for entry in _fallback_entries:
                 if (
                     entry.model_id == model
                     and entry.is_loaded
                     and entry.model_type == ModelType.VLM
-                    and isinstance(getattr(entry, "engine", None), VLMEngine)
+                    and isinstance(getattr(entry, "engine", None), Engine)
                 ):
-                    vlm_engine = entry.engine
+                    ocr_vlm = entry.engine
                     vlm_model_id = entry.model_id
                     break
-        if vlm_engine is None:
+        if ocr_vlm is None:
             # Any loaded VLM model can serve as an OCR fallback.
             for entry in _fallback_entries:
                 if (
                     entry.is_loaded
                     and entry.model_type == ModelType.VLM
-                    and isinstance(getattr(entry, "engine", None), VLMEngine)
+                    and isinstance(getattr(entry, "engine", None), Engine)
                 ):
-                    vlm_engine = entry.engine
+                    ocr_vlm = entry.engine
                     vlm_model_id = entry.model_id
                     break
 
-        if vlm_engine is None:
+        if ocr_vlm is None:
             # 503 rather than 404 for parity with /v1/audio/voice-pipeline: the
             # endpoint exists in the OpenAPI surface, it just has no backing
             # engine loaded. 404 (`model_not_found`) would imply the resource
@@ -267,7 +267,7 @@ async def extract_text_from_image(
             # disconnect guard delivers REAL mid-generation cancellation on this path.
             result = await run_with_disconnect_guard(
                 request,
-                vlm_engine.generate(
+                ocr_vlm.generate(
                     messages=messages,
                     max_tokens=2048,
                     temperature=0.0,
@@ -292,7 +292,7 @@ async def extract_text_from_image(
         # may already include image-token contributions in its own usage dict;
         # if it doesn't, estimate from the uploaded image and the engine's
         # vision config so prompt_tokens is not artificially tiny.
-        # VLMEngine.generate() returns TOP-LEVEL prompt_tokens/
+        # Engine.generate() returns TOP-LEVEL prompt_tokens/
         # completion_tokens, NOT a `usage` sub-dict. The old code read result["usage"]
         # (always None) → both counts came out 0, so the engine's real completion count
         # was discarded and prompt_tokens collapsed to image_tokens only (text prompt
@@ -312,9 +312,9 @@ async def extract_text_from_image(
 
                 with _Image.open(tmp_path) as _im:
                     w, h = _im.size
-                getattr(getattr(vlm_engine, "_config", None), "get", lambda *_: {})
+                getattr(getattr(ocr_vlm, "_config", None), "get", lambda *_: {})
                 vision_cfg: dict = {}
-                cfg = getattr(vlm_engine, "_config", None)
+                cfg = getattr(ocr_vlm, "_config", None)
                 if isinstance(cfg, dict):
                     vision_cfg = cfg.get("vision_config", {}) or {}
                     if not vision_cfg:

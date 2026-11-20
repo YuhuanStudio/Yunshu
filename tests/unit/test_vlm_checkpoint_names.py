@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from yunshu_engine.vlm_engine import _prepare_vlm_weights, _vlm_module_quantization
+from yunshu_engine.engine_load import _prepare_vlm_weights, _vlm_module_quantization
 
 
 def test_sanitizes_before_quantization_keys_are_used():

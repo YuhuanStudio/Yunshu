@@ -28,6 +28,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from yunshu_engine import engagement
+from yunshu_engine.model_manager import ModelType, _detect_model_type, model_kind
 from yunshu_engine.request_tracker import get_request_tracker
 from yunshu_engine.units import put_gb
 from yunshu_engine.version import yunshu_version
@@ -118,7 +119,7 @@ def _models() -> list[dict[str, Any]]:
                     "id": e.model_id,
                     "model": e.model_id,
                     "unload_in_flight_policy": "reject",
-                    "type": e.model_type.name,
+                    "kind": model_kind(e.model_type, e.engine if e.is_loaded else None),
                     "loaded": e.is_loaded,
                     "loading": e.is_loading,
                     "pinned": e.is_pinned,
@@ -144,7 +145,12 @@ def _models() -> list[dict[str, Any]]:
                 "id": get_display_model_id() or getattr(engine, "model_name", None),
                 "model": get_display_model_id() or getattr(engine, "model_name", None),
                 "unload_in_flight_policy": "unsupported",
-                "type": type(engine).__name__,
+                "kind": model_kind(
+                    _detect_model_type(path)
+                    if (path := getattr(engine, "_model_path", None))
+                    else ModelType.LLM,
+                    engine,
+                ),
                 "loaded": bool(getattr(engine, "is_loaded", False)),
                 "loading": False,
                 "pinned": True,  # single-model mode never frees its model

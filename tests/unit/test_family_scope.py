@@ -89,9 +89,9 @@ def test_scoped_executor_runs_jobs_in_the_family_scope():
 def test_the_engine_executor_is_scoped():
     import inspect
 
-    from yunshu_engine import vlm_engine
+    from yunshu_engine import engine
 
-    assert "ScopedExecutor(" in inspect.getsource(vlm_engine.VLMEngine.__init__)
+    assert "ScopedExecutor(" in inspect.getsource(engine.Engine.__init__)
 
 
 def test_chunked_recurrence_is_per_family(monkeypatch):

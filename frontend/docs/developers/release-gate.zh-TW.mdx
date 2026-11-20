@@ -13,7 +13,7 @@ description: Yunshu 版本發布前必須通過的檢查、關卡如何測試已
 |---|---|
 | `install` | `uv build` 成功。`yunshu[vision]` 與 `yunshu[all]` 都能從 wheel 安裝。`--version` 與 `pyproject.toml` 一致。`yunshu doctor` 沒有失敗的檢查。`model list` 找得到模型目錄。對已在磁碟上的模型執行 `pull` 會拒絕下載。`config set models_dir` 能往返。`service install --dry-run` 會印出 launchd agent 且不寫入任何東西 |
 | `serve-27b` | 旗艦模型 Qwen3.8-27B 在已安裝的執行檔上運作。功能矩陣全數通過。OpenAI SDK 通過 chat、串流、工具（auto、強制、串流 delta）、JSON schema、stop、logprobs、推理內容拆分與圖像輸入；Anthropic SDK 通過 messages、串流、工具使用與 thinking。生成中途中斷串流後，下一個請求仍能正確回答。32K token 的提示詞能找回其中的 needle。八個並行請求都能回答。伺服器的解碼速度與引擎在行程內的速度相當（同樣的貪婪提示詞各走一次，要求文字相同，並有吞吐量比值的門檻）。伺服器日誌沒有 traceback |
-| `families` | 每個支援的模型家族都能啟動、通過冒煙檢查，並在結束時沒有 traceback：VLM runner 上的 Qwen3.5 家族、純文字 `mlx-lm` 模型（快速路徑、工具與 schema）、Gemma-4（工具與圖像）、OCR、ASR、TTS、Qwen3-Omni 與圖像生成 |
+| `families` | 每個支援的模型家族都能啟動、通過冒煙檢查，並在結束時沒有 traceback：batch runner 上的 Qwen3.5 家族、純文字 `mlx-lm` 模型（快速路徑、工具與 schema）、Gemma-4（工具與圖像）、OCR、ASR、TTS、Qwen3-Omni 與圖像生成 |
 | `soak` | 27B 模型在八個請求同時進行下完成成對的 MMLU-Pro，零錯誤，且準確度沒有明顯低於已記錄的基線；接著進行貼近真實的混合浸泡測試，零錯誤且正確率高。每一部分結束後，行程的記憶體占用必須回到起點附近數 GiB 之內 |
 | `agent-sessions` | 長時間代理流量會做的事，每項檢查都在各自乾淨啟動的伺服器上執行。約 50K token、Claude Code 風格的 `POST /v1/messages` 迴圈，每一輪都必須產生有效的工具呼叫、找回所有 needle，並且每輪都從快取重用前一個提示詞的絕大部分。長文件、短問題、工具呼叫與 JSON schema 答案分別單獨與同時執行，同時執行的每個輸出都必須等於它單獨執行的輸出。閒置一段時間（釋放記憶體）後，以及在同一個 SSD 快取層上重新啟動後，相同請求會回傳相同文字，且提示詞的大部分來自快取。伺服器的貪婪文字等於同一檢查點上的原生 `mlx-lm` 或 `mlx-vlm` |
 | `long` | 在 32K、64K 與 128K 執行[驗證](/docs/developers/verification)的 `long` suite，並以前一個版本為參考：token 相同（包含長回覆的草擬開啟與關閉）、前綴快取相等、速度、記憶體、相對於原生的 needle 檢索，以及並行長請求。結論必須存在且每個規劃的階段都要通過；缺少格子、階段沒有執行、基礎設施錯誤，或超過門檻的退步都會讓關卡失敗 |

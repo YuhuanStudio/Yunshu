@@ -39,7 +39,7 @@ const status = (t: number) => {
     models: [
       {
         id: "Qwen-VL",
-        type: "VLMEngine",
+        kind: "vlm",
         loaded: true,
         loading: false,
         pinned: false,

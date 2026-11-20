@@ -7,7 +7,7 @@ Agent 客户端在用户的一次操作中，可能发出不止一个请求。�
 
 ## 它做什么
 
-一个策略在 VLM batch runner 上运作，且只有在已加载的后端实际启用合格的 batch-invariant kernel（`_prefix_invariant_dispatch`，即 27B 等调优过的 Qwen3.5 系列）时才默认打开：
+一个策略在 batch runner 上运作，且只有在已加载的后端实际启用合格的 batch-invariant kernel（`_prefix_invariant_dispatch`，即 27B 等调优过的 Qwen3.5 系列）时才默认打开：
 
 - **辅助请求让位**（`YUNSHU_AUXILIARY_SCHEDULING`）。`python/yunshu_gateway/admission.py` 的 `auxiliary_kind` 对已验证的 Chat Completions 请求本体分类。只有符合已捕获的 opencode 标题指纹的请求，才算辅助请求：没有 tools 或 functions、已捕获的客户端模型名称、`max_tokens` 为 32000、恰好三条纯文本消息且角色为 `system,user,user`，且 system 消息的 SHA-256 等于已捕获的值。其他请求，包括 Claude Code 与 Codex，维持优先级 0，因为这两者没有捕获到辅助请求，也不凭空编造指纹。结果是请求记录上的 `scheduling_priority = -1`；它不会进入 prompt 或采样参数。
 - **Prefill 顺序**由 round driver 自行决定：每个请求都是一个 row，其 prefill 按剩余量最短优先排序。早先的未缓存工作排序设置（`YUNSHU_UNCACHED_SCHEDULING`）已随 stock runner 一并移除。
@@ -18,7 +18,7 @@ Agent 客户端在用户的一次操作中，可能发出不止一个请求。�
 sequenceDiagram
   participant C as client
   participant G as gateway admission
-  participant R as VLM batch runner
+  participant R as batch runner
   C->>G: title request (auxiliary)
   C->>G: agent turn (interactive)
   G->>G: auxiliary waits 500 ms for its companion turn
@@ -34,7 +34,7 @@ sequenceDiagram
 
 ### Runner 行为
 
-- VLM runner 在有主要工作时保留待处理的辅助 row，把两种优先级放在不同 batch，并在有主要请求时暂停进行中的辅助 batch。[round driver](/docs/developers/round-driver) 有独立的辅助 driver，使用相同的模型、chunk 与采样路径。
+- batch runner 在有主要工作时保留待处理的辅助 row，把两种优先级放在不同 batch，并在有主要请求时暂停进行中的辅助 batch。[round driver](/docs/developers/round-driver) 有独立的辅助 driver，使用相同的模型、chunk 与采样路径。
 - 自上次服务起已等待 10 秒的辅助 row 会得到一次服务机会。这不是完成期限：进行中的 atom、较旧的工作、客户端取消与期限仍然适用。
 - 交互式 prefill 在被一个 atom 超越后获得持续的 FIFO 保护，所以之后到达的短请求，不能一再插到长的冷请求前面。被选中的请求会先完成最后 2048 token 的窗口并送出第一个 token，才偿还解码负债。
 - prefill atom 之后欠解码中 row 的解码时间至少 75 ms（`DECODE_QUANTUM_S`），上限为 `DECODE_QUANTUM_MAX_S`，仍在前几个 token 的 row 获得较大的份额。简短的主要请求完成交接（`PRIMARY_HANDOFF_S`，100 ms）让即将完成的主要请求排在辅助请求进入之前，并使用只在 CPU 上的计时器，使 MLX 工作留在单一 executor 线程。
@@ -63,7 +63,7 @@ sequenceDiagram
 ## 限制
 
 - 只识别已捕获的 opencode 标题指纹。模型名称、输出上限或 system 文本不同的请求都是交互式。
-- 测量结果只涵盖 27B VLM runner。证据来自一次捕获的 session，在交错的全新服务器配对中重播；这是调度取舍，不是通用的速度提升。打开策略后，捕获数据的首 token 时间中位数略差，而尾部、六回合完成时间与长 prefill 混合负载有改善（见下）。
+- 测量结果只涵盖 27B batch runner。证据来自一次捕获的 session，在交错的全新服务器配对中重播；这是调度取舍，不是通用的速度提升。打开策略后，捕获数据的首 token 时间中位数略差，而尾部、六回合完成时间与长 prefill 混合负载有改善（见下）。
 - 辅助请求的延迟是刻意牺牲的：重播中，打开策略后标题的平均首 token 时间较高。
 - round driver 维持严格的辅助优先级且没有老化，所以持续不断的主要 driver 流量可能无限期延后辅助服务。
 - 未捕获的客户端与 API（Responses、Messages）不会被分类。

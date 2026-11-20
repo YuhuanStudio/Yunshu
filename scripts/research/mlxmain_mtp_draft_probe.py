@@ -69,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
         "--port",
         str(a.port),
         "--set",
-        f"YUNSHU_VLM_DRAFT={a.draft}",
+        f"YUNSHU_DRAFT={a.draft}",
     ]
     a.log.parent.mkdir(parents=True, exist_ok=True)
     with a.log.open("wb") as lf:

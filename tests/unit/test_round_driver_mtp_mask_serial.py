@@ -15,6 +15,8 @@ import json
 import numpy as np
 import pytest
 
+from tests.unit.driver_layers import layer_for
+
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("llguidance")
 pytest.importorskip("mlx_vlm")
@@ -25,10 +27,10 @@ from tests.unit.test_round_driver import (  # noqa: E402
     one_atom_prefill_segments,  # noqa: F401  (autouse: pins prefill of the tiny model)
     restore_probe_lane_mode,  # noqa: F401  (autouse)
 )
+from yunshu_engine.batch_runner import ConstraintProcessor  # noqa: E402
 from yunshu_engine.constrained_spec import ConstraintGuide  # noqa: E402
 from yunshu_engine.grammar_constraint import ConstraintFactory  # noqa: E402
 from yunshu_engine.round_driver.driver import Request, RoundDriver  # noqa: E402
-from yunshu_engine.vlm_batch_runner import ConstraintProcessor  # noqa: E402
 
 VOCAB = 512
 N = 40
@@ -107,7 +109,7 @@ def _run(lm, drafter, hf, make_guide, *, oracle=None, accuracy=1.0, logprobs=Fal
     """Drain one guided row. ``oracle`` (the spec-off tokens) drives the drafts: position ``j`` of a
     window is right when ``(generated + j) % 10 < accuracy * 10``, else wrong. ``accuracy=None``
     with no oracle keeps the untrained MTP head's own (mostly wrong) drafts."""
-    d = RoundDriver(lm, drafter=drafter, stop_tokens={hf.eos_token_id})
+    d = RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens={hf.eos_token_id})
     if oracle is not None:
 
         def draft(rows, heads, depths, first=None):

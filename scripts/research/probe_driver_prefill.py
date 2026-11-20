@@ -21,6 +21,8 @@ from pathlib import Path
 
 import mlx.core as mx
 
+from yunshu_engine.round_driver.layer import REGISTRY
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -28,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 def driver_prefill(model, ids):
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
-    d = RoundDriver(model)
+    d = RoundDriver(model, layer=REGISTRY.select(model))
     d.add(Request(ids, 1, handle=0))
     mx.synchronize()
     mx.reset_peak_memory()

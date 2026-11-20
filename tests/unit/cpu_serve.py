@@ -1,6 +1,6 @@
 """Serve a local checkpoint directory through the real gateway app (TestClient) on CPU.
 
-``serve()`` runs the production lifespan: ``instantiate_engine`` picks BatchedEngine or VLMEngine
+``serve()`` runs the production lifespan: ``instantiate_engine`` picks BatchedEngine or Engine
 from the checkpoint's config, exactly as ``yunshu serve -m <dir>`` does."""
 
 from __future__ import annotations

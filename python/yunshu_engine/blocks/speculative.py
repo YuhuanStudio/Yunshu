@@ -20,6 +20,11 @@ LAST_HIDDEN = (
     -1
 )  # ``Drafter.taps`` entry: the target's final hidden state rather than a layer index
 
+# The packed verify's row limit. The lane's fast tree widened to 64 rows (copy rounds,
+# tree_verify.FAST_MAX_ROWS) with a one-row bit-equality probe; the driver's multi-row packs were
+# validated at 32 and keep it until the same probe runs on a packed window.
+DRIVER_MAX_ROWS = 32
+
 
 @dataclass(frozen=True)
 class Proposal:

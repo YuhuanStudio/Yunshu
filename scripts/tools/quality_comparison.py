@@ -134,13 +134,13 @@ def run_mlx_lm_baseline(model_path: str, prompts: list[dict]) -> list[str]:
 
 
 def run_yunshu_engine(model_path: str, prompts: list[dict]) -> list[str]:
-    """Run prompts through Yunshu's VLMEngine."""
+    """Run prompts through Yunshu's Engine."""
     import asyncio
 
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     async def _run():
-        engine = VLMEngine(model_path, text_mode=True)
+        engine = Engine(model_path, text_mode=True)
         await engine.start()
 
         results = []

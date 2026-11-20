@@ -39,6 +39,6 @@ def test_zero_after_nonzero_restores_the_original_interval():
 def test_engine_load_applies_the_setting():
     import inspect
 
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    assert "gil_switch.apply()" in inspect.getsource(VLMEngine._finish_vlm_load)
+    assert "gil_switch.apply()" in inspect.getsource(Engine._finish_engine_load)

@@ -1096,7 +1096,7 @@ class TestAnthropicStreamingStopSequence:
 
 
 def test_dict_result_with_stop_string_reports_stop_sequence():
-    """A VLMEngine-style dict result (stop string trimmed, flag set) reports stop_reason
+    """An Engine-style dict result (stop string trimmed, flag set) reports stop_reason
     stop_sequence. The detection read getattr(result, ...) on the dict, so it saw nothing."""
     from yunshu_gateway.engine import set_engine
 

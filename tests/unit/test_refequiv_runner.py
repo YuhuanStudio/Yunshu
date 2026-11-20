@@ -141,6 +141,13 @@ def test_cli_refequiv_submits_one_job_with_both_trees_and_reports(tmp_path, monk
     import argparse
     import json
 
+    import pytest
+
+    from .host_paths import unreadable_reason
+
+    if (why := unreadable_reason("/Volumes/P5Plus/yunshu-build")) is not None:
+        pytest.skip(why)  # the tool snapshot tree is created on the benchmark volume
+
     from yunshu_verify import abrun, cli, session
 
     entry = {"id": "m", "devices": ["m5"], "dir": "x", "traits": ["dflash"], "mem_gb": 46}

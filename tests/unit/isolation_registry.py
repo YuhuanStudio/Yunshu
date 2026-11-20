@@ -85,7 +85,7 @@ GATED: dict[str, str] = {
     "model_registry.py::__new__": "singleton, not an upstream patch",
     "penalty_context.py::install": "sampler input only, family-neutral",
     "request.py::<module>": "yunshu's own enum",
-    "vlm_engine.py::_quantize_shape_safety_patch": "scoped context manager",
+    "engine_load.py::_quantize_shape_safety_patch": "scoped context manager",
 }
 
 OPEN_BUDGET = 0

@@ -1,5 +1,5 @@
 # Patches upstream mlx-vlm symbols (see vendor.json kind=patches; `just vendor-check` flags source changes)
-"""Prefix-cache policy for the VLM runner: what mlx-vlm's APC stores, keeps and reports.
+"""Prefix-cache policy for the batch runner: what mlx-vlm's APC stores, keeps and reports.
 
 mlx-vlm's ``APCManager`` keeps *exact checkpoints* for hybrid (GDN) models: a full copy of the
 attention KV plus the recurrent state at one token position, reusable only by a prompt that
@@ -2085,7 +2085,7 @@ class YunshuAPCManager(APCManager):
         self._last_shared_keys: list[int] = []
         self._nbytes_memo: dict[int, tuple[weakref.ReferenceType[Any], int]] = {}
         self._anchors: dict[int, int] = {}  # retained superseded checkpoint -> length
-        # token ids of the latest next-turn rehearsal (vlm_engine._rehearse); its checkpoints
+        # token ids of the latest next-turn rehearsal (engine._rehearse); its checkpoints
         # (RAM, and the SSD writes that finish later) are added without superseding the
         # previous request's
         self.keep_prior_for: tuple[int, ...] | None = None

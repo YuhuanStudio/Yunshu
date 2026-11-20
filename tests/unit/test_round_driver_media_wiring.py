@@ -6,11 +6,11 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
-from yunshu_engine.vlm_batch_runner import VLMBatchRunner  # noqa: E402
+from yunshu_engine.batch_runner import BatchRunner  # noqa: E402
 
 
 def runner():
-    return VLMBatchRunner(object(), object(), apc_manager=None)
+    return BatchRunner(object(), object(), apc_manager=None)
 
 
 def test_text_prompt_has_no_media_fields():

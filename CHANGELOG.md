@@ -34,6 +34,8 @@ patch release collects them.
 
 ### Upgrade notes / breaking changes
 
+- **Breaking (no alias):** settings renamed: `YUNSHU_VLM_APC_*` -> `YUNSHU_APC_*` (DISK, DISK_DIR, DISK_ENCODING, DISK_GB, DISK_TIERS, DRAFT_WINDOW_GB, MEMORY_GB, PERSIST, RESERVE_GB, WARM, WARM_SHARE), `YUNSHU_VLM_DRAFT` -> `YUNSHU_DRAFT`, `YUNSHU_VLM_MAX_IMAGE_BYTES` / `YUNSHU_VLM_MAX_VIDEO_BYTES` / `YUNSHU_VLM_INSECURE_SSL` -> `YUNSHU_MEDIA_MAX_IMAGE_BYTES` / `YUNSHU_MEDIA_MAX_VIDEO_BYTES` / `YUNSHU_MEDIA_INSECURE_SSL`. The old names are ordinary unknown settings now (ignored, with a did-you-mean hint); rename them in your env and config files.
+- **Breaking (no alias):** shared-path labels no longer say "vlm": the engine log lines `VLM batch runner: ...` -> `Batch runner: ...`, `VLM runner: ...` -> `batch runner: ...`, `VLM engine loaded` -> `Engine loaded` (anything that greps the server log must follow); the settings category `vlm-runner` -> `engine` (shown in `yunshu config` and the console); the consumer thread name prefix `vlm-runner-consumer` -> `engine-consumer`. No Prometheus metric name contained "vlm", so no metric changed.
 - New dependency floor: mlx 0.32.4, mlx-vlm 0.7.12, mlx-audio 0.6.4, transformers 5.22.2. Outputs can
   differ numerically from 0.1.7 (teacher-forced KL divergence 0.00020 on Qwen3.8-27B); greedy reference
   outputs on 24 recorded cells are unchanged.
@@ -50,7 +52,7 @@ patch release collects them.
   `engine_speculative`, `fast_path_stats`, `grammar_bitmask`, `streaming_optimizer`, `inflight_prefix_sharing`,
   `prefill_progress`, `kv_prefix_cache`, `ssd_kv_cache`, `prompt_cache`). A text-only checkpoint that cannot load as a
   text model is refused with the reason instead of falling back to that engine. `BatchedEngine` is dissolved with it:
-  every served model is a `VLMEngine`, `generate` returns one dict and `generate_stream` yields `RequestOutput` (the
+  every served model is an `Engine`, `generate` returns one dict and `generate_stream` yields `RequestOutput` (the
   `GenerationOutput` type is gone), and the gateway routes no longer branch on `is_batched`; text-only chat requests
   take the same handler as vision requests (so server-side MCP tool execution now runs there too). Also removed with it,
   as their only users: `engine_cache`, `engine_diagnostics`, `engine_sampling`, `engine_templates`, `engine_text`,
@@ -113,6 +115,7 @@ patch release collects them.
 
 ### Changed
 
+- internal: the serving engine modules are renamed `engine.py` / `batch_runner.py` / `engine_load.py` (classes `Engine` / `BatchRunner`); import paths change for embedders. No alias is kept.
 - Generic-layer verify windows match one-token decode bit for bit where measured (teacher-forced, k=2 and k=4): DeepSeek-V4-Flash code 0/96 to 96/96; Gemma-4 E2B 0/48 to 48/48 and Qwen2.5-7B 0/48 to 48/48 (M3); a tiny random-weight Nemotron-H-style model 0/48 to 48/48 (M3, real checkpoint pending).
 - `yv ab` identity counts generic-layer row drafters: the engaged line names `ngram`, `head`, `draftlm` or `assistant`, and the spec-off arm turns off `YUNSHU_VLM_DRAFT`, `YUNSHU_GENERIC_HEAD` and `YUNSHU_NGRAM_DEFAULT` and drops the draft-model and assistant paths.
 - The dense round-driver layer is chosen by structure and says why it declines: the engagement log and the `dense_layer_unsupported` fallback counter carry the first mismatch (QK-norm, sliding window, float projections, ...). The accept rule and drafter contract of speculative decode live in one block (`blocks/speculative.py`).

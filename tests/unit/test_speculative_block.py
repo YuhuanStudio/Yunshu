@@ -93,7 +93,7 @@ def test_generic_batch_is_a_window_transaction():
 
 def test_decode_batch_is_a_window_transaction():
     from yunshu_engine.blocks.speculative import WindowTransaction
-    from yunshu_engine.round_driver.batch import DecodeBatch
+    from yunshu_engine.arch.qwen35.decode_batch import DecodeBatch
 
     assert isinstance(object.__new__(DecodeBatch), WindowTransaction)
 

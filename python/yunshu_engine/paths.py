@@ -4,7 +4,7 @@ One place for the per-user locations, so the CLI, the gateway and the
 launchd service agree:
 
 - models: ``YUNSHU_MODELS_DIR``, else ``~/.yunshu/models``
-- APC SSD tier: ``YUNSHU_VLM_APC_DISK_DIR``, else ``~/.yunshu/cache/apc``
+- APC SSD tier: ``YUNSHU_APC_DISK_DIR``, else ``~/.yunshu/cache/apc``
 - service logs: ``~/Library/Logs/Yunshu``
 - launchd agents: ``~/Library/LaunchAgents/<SERVICE_LABEL>.plist`` (the engine) and
   ``<CONSOLE_SERVICE_LABEL>.plist`` (the console process)
@@ -34,9 +34,9 @@ def models_dir() -> Path:
 
 def apc_dir() -> Path | None:
     """The APC SSD tier directory, or None when the tier is switched off."""
-    if not settings.get_bool("YUNSHU_VLM_APC_DISK"):
+    if not settings.get_bool("YUNSHU_APC_DISK"):
         return None
-    configured = settings.get("YUNSHU_VLM_APC_DISK_DIR")
+    configured = settings.get("YUNSHU_APC_DISK_DIR")
     if configured:
         return Path(configured).expanduser()
     return home() / "cache" / "apc"

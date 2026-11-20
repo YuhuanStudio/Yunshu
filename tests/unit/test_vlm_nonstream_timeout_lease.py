@@ -7,11 +7,11 @@ import asyncio
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 
 
 def _engine(release: threading.Event, executor):
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._model = object()
     eng._model_path = "local-model"
     eng._model_name = "m"

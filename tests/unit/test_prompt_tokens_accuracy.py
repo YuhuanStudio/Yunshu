@@ -1,7 +1,7 @@
 """Tests for prompt_tokens accuracy across all generation paths.
 
 Verifies that prompt_tokens is set correctly and consistently in:
-- VLMEngine non-streaming
+- Engine non-streaming
 - RequestOutput.usage property
 """
 
@@ -53,7 +53,7 @@ class TestRequestOutputUsage:
 # ── 4. Engine loop prompt_tokens mapping ──
 
 
-# ── 5. VLMEngine prompt_tokens ──
+# ── 5. Engine prompt_tokens ──
 
 
 # ── 6. Streaming prompt_tokens consistency ──

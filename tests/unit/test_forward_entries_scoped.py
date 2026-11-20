@@ -14,8 +14,8 @@ from yunshu_engine.kernels import scope
 
 ENGINE = pathlib.Path(__file__).resolve().parents[2] / "python" / "yunshu_engine"
 FORWARD_FILES = [
-    "vlm_engine.py",
-    "vlm_batch_runner.py",
+    "engine.py",
+    "batch_runner.py",
     *sorted(p.name for p in (ENGINE / "round_driver").glob("*.py")),
 ]
 # run_in_executor first arguments that never touch the model: None = default pool (file IO, ffmpeg, SSD writes),
@@ -40,7 +40,7 @@ def _calls(tree, attr):
             yield node
 
 
-@pytest.mark.parametrize("name", ["vlm_engine.py", "vlm_batch_runner.py"])
+@pytest.mark.parametrize("name", ["engine.py", "batch_runner.py"])
 def test_run_in_executor_targets_are_scoped_or_model_free(name):
     tree = ast.parse(_src(name))
     for call in _calls(tree, "run_in_executor"):
@@ -57,31 +57,31 @@ def test_no_forward_file_takes_the_raw_mlx_executor_or_starts_threads():
             if isinstance(node, ast.Call):
                 fn = ast.unparse(node.func)
                 if fn.endswith("get_mlx_executor"):
-                    assert name == "vlm_engine.py", (
+                    assert name == "engine.py", (
                         f"{name}:{node.lineno} raw MLX executor"
                     )
                 if (
                     fn.endswith(("threading.Thread", "Thread"))
-                    and name != "vlm_batch_runner.py"
+                    and name != "batch_runner.py"
                 ):
                     raise AssertionError(
                         f"{name}:{node.lineno} starts a thread outside the scope"
                     )
                 if fn.endswith("ThreadPoolExecutor"):
-                    assert name in ("vlm_engine.py", "vlm_batch_runner.py"), (
+                    assert name in ("engine.py", "batch_runner.py"), (
                         f"{name}:{node.lineno} pool"
                     )
 
 
 def test_the_batch_runner_is_built_with_the_scoped_executor():
-    tree = ast.parse(_src("vlm_engine.py"))
+    tree = ast.parse(_src("engine.py"))
     seen = 0
     for call in ast.walk(tree):
         if isinstance(call, ast.Call):
             for kw in call.keywords:
                 if kw.arg == "executor":
                     assert ast.unparse(kw.value) == "self._executor", (
-                        f"vlm_engine.py:{call.lineno}"
+                        f"engine.py:{call.lineno}"
                     )
                     seen += 1
     assert seen >= 2
@@ -89,7 +89,7 @@ def test_the_batch_runner_is_built_with_the_scoped_executor():
 
 def test_the_runner_thread_pools_do_no_model_work():
     # the runner's pools (key pool, consumer threads) run host work only; every _drive_slice goes through its executor
-    src = _src("vlm_batch_runner.py")
+    src = _src("batch_runner.py")
     assert "self._executor.submit(self._drive_slice)" in src
 
 
@@ -131,10 +131,10 @@ def test_every_submit_in_the_forward_files_is_on_the_scoped_executor_or_host_wor
 
 
 def test_the_runner_build_and_warm_up_run_inside_the_load_scope():
-    """``_build_batch_runner`` (it warms the family kernels) is called only from ``_finish_vlm_load``, and that only from
+    """``_build_batch_runner`` (it warms the family kernels) is called only from ``_finish_engine_load``, and that only from
     ``_load_impl`` or ``_load_text_checkpoint`` (itself called only from ``_load_impl``), which ``load`` runs in the family scope; the warm-up prefill goes through the runner and so through
     the scoped executor."""
-    tree = ast.parse(_src("vlm_engine.py"))
+    tree = ast.parse(_src("engine_load.py"))
     for fn in ast.walk(tree):
         if isinstance(fn, ast.FunctionDef):
             for call in ast.walk(fn):
@@ -142,10 +142,10 @@ def test_the_runner_build_and_warm_up_run_inside_the_load_scope():
                     isinstance(call, ast.Call)
                     and ast.unparse(call.func) == "self._build_batch_runner"
                 ):
-                    assert fn.name == "_finish_vlm_load", f"{fn.name}:{call.lineno}"
+                    assert fn.name == "_finish_engine_load", f"{fn.name}:{call.lineno}"
                 if (
                     isinstance(call, ast.Call)
-                    and ast.unparse(call.func) == "self._finish_vlm_load"
+                    and ast.unparse(call.func) == "self._finish_engine_load"
                 ):
                     assert fn.name in ("_load_impl", "_load_text_checkpoint"), (
                         f"{fn.name}:{call.lineno}"

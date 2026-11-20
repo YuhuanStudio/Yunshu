@@ -17,7 +17,7 @@ mx = pytest.importorskip("mlx.core")
 from yunshu_engine.arch.qwen4 import flashnext  # noqa: E402
 from yunshu_engine.arch.qwen35.dflash import DFlashBatch  # noqa: E402
 from yunshu_engine.round_driver import generic  # noqa: E402
-from yunshu_engine.round_driver.batch import DecodeBatch  # noqa: E402
+from yunshu_engine.arch.qwen35.decode_batch import DecodeBatch  # noqa: E402
 from yunshu_engine.round_driver.decode_set import DecodeSet  # noqa: E402
 
 DECODE_SETS = (DecodeBatch, flashnext.FlashNextBatch, generic.GenericBatch, DFlashBatch)

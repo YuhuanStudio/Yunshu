@@ -7,7 +7,7 @@ the metadata row every JSONL record carries. Unit tests: tests/unit/test_bench_s
 Engines (ids are what ``tfbench.py --engine`` takes):
   yunshu-new / yunshu-base  Yunshu served from a pinned tree (TFB_YUNSHU_SRC = <tree>/python) under an
                             isolated HOME that holds a ``yunshu pull`` style models dir, so the DFlash2 drafter
-                            is AUTO-DISCOVERED exactly as for a real user (no YUNSHU_VLM_DRAFT override)
+                            is AUTO-DISCOVERED exactly as for a real user (no YUNSHU_DRAFT override)
   tf-new                    TensorFold 0.6.1, explicit --drafter (its only mode)  [legacy path in tfbench.py]
   mlxlm                     stock mlx-lm server, autoregressive
   omlx                      oMLX 0.7.0 in its own venv + own --base-path, DFlash2 on
@@ -1390,7 +1390,7 @@ def detect_mode(engine: str, log: str, probe_text: str | None = None) -> str | N
     when there is no evidence. Callers compare against Engine.expected_mode and refuse to measure."""
     e = ENGINES[engine]
     if e.kind == "yunshu":
-        modes = re.findall(r"VLM batch runner: [^\n]*?draft=(dflash|mtp|off)\b", log)
+        modes = re.findall(r"Batch runner: [^\n]*?draft=(dflash|mtp|off)\b", log)
         return modes[-1] if modes else None
     if engine in TF_NATIVE_FAMILY:
         # 1.2.0+ serving line names the drafter: "drafts: DFlash2 (<path>)" (or "drafts: DFlash2 (...) + copies").

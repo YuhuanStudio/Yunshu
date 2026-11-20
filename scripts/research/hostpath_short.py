@@ -107,9 +107,9 @@ def main():
     )
     launcher.chmod(0o700)
     t.YUNSHU_BIN = str(launcher)
-    env = {"YUNSHU_VLM_APC_DISK": "0"}
+    env = {"YUNSHU_APC_DISK": "0"}
     if a.arm != "default":
-        env["YUNSHU_VLM_DRAFT"] = {"mtp": "mtp", "off": "off"}[a.arm]
+        env["YUNSHU_DRAFT"] = {"mtp": "mtp", "off": "off"}[a.arm]
     server = None
     try:
         server = t.Srv("yunshu", env, a.out.stem)

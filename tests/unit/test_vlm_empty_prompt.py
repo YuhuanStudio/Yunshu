@@ -7,7 +7,7 @@ import pytest
 
 from tests.unit.test_vlm_runner_batching import FakeDriver, runner  # noqa: F401,F811
 from yunshu_engine.context_window import EmptyPromptError
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 
 
 def test_runner_refuses_an_empty_prompt_before_queueing(runner):  # noqa: F811
@@ -20,9 +20,9 @@ def test_runner_refuses_an_empty_prompt_before_queueing(runner):  # noqa: F811
 def test_engine_refuses_an_empty_tokenization():
     eng = SimpleNamespace(
         _tokenize_with_cache=lambda *a, **k: mx.array([], dtype=mx.int32),
-        _non_empty_ids=VLMEngine._non_empty_ids,
+        _non_empty_ids=Engine._non_empty_ids,
     )
     with pytest.raises(EmptyPromptError, match="empty prompt"):
-        VLMEngine._runner_input(
+        Engine._runner_input(
             eng, [{"role": "user", "content": ""}], [], [], None, None
         )

@@ -57,7 +57,7 @@ description: 健康检查探针、Prometheus 指标、即时请求查看与取�
 | `yunshu_tokens_generated_total`、`yunshu_ttft_seconds`、`yunshu_itl_seconds`、`yunshu_inference_duration_seconds`、`yunshu_prefill_duration_seconds` | 生成 token 数、首 token 延迟、token 间延迟，以及推理与 prefill 时间直方图。 |
 | `yunshu_itl_p50_ms`、`yunshu_itl_p99_ms`、`yunshu_step_duration_ms`、`yunshu_compute_utilization_pct` | 延迟百分位数与步骤耗时的 gauge。 |
 | `yunshu_kv_cache_*`、`yunshu_kv_prefix_cache_*`、`yunshu_radix_*` | KV 块使用量、前缀缓存项目数、命中、未命中与逐出。 |
-| `yunshu_apc_*` | VLM runner 的自动前缀缓存：RAM 与 SSD 层、各层查找、命中的 token 数、逐出、WARM 层字节数与压缩比。 |
+| `yunshu_apc_*` | batch runner 的自动前缀缓存：RAM 与 SSD 层、各层查找、命中的 token 数、逐出、WARM 层字节数与压缩比。 |
 | `yunshu_spec_*`、`yunshu_mtp_*` | 推测解码：草稿与被接受的 token 数、接受率、MTP 周期、n-gram 提案。带有 `model_id` 标签。 |
 | `yunshu_gpu_busy_seconds_total`、`yunshu_round_driver_busy_seconds_total` | 累计的 GPU 忙碌秒数；一段时间内的闲置比例等于 1 减去第一个指标的变化率。 |
 | `yunshu_scheduler_*`、`yunshu_chunked_prefill_*`、`yunshu_attention_eviction_*` | batched 引擎的调度器与 prefill gauge。 |

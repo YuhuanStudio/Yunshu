@@ -5,7 +5,7 @@ mlx-lm's closure scattered every key: -1 wrapped to the last vocabulary entry.""
 import mlx.core as mx
 import pytest
 
-from yunshu_engine.vlm_batch_runner import (
+from yunshu_engine.batch_runner import (
     LogitBiasProcessor,
     build_penalty_processors,
     spec_safe_processors,

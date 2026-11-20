@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tests.unit.test_round_driver import _tiny  # noqa: E402
+from tests.unit.driver_layers import layer_for
 
 
 _GENERATE_STEP_AT_IMPORT = __import__("mlx_lm.generate", fromlist=["generate_step"]).generate_step
@@ -143,7 +144,7 @@ def test_driver_decode_is_teacher_forced(tiny, capture, arm):
     expect.write_text(json.dumps(dict(wid="w0", forced=forced)))
     cap.install_decode(arm, expect, out, calls)
 
-    d = rd.RoundDriver(tiny, stop_tokens=set(), chunk=256)
+    d = rd.RoundDriver(tiny, layer=layer_for(tiny), stop_tokens=set(), chunk=256)
     d.add(rd.Request(prefix, len(forced), handle=0))
     emitted = []
     while d.busy():
@@ -162,7 +163,7 @@ def test_driver_decode_is_teacher_forced(tiny, capture, arm):
     inner = fwd.lane_forward
     fwd.lane_forward = lambda lm, seg, **kw: spy.append(inner(lm, seg, **kw)) or spy[-1]
     try:
-        d2 = RoundDriver(tiny, stop_tokens=set(), chunk=4096)
+        d2 = RoundDriver(tiny, layer=layer_for(tiny), stop_tokens=set(), chunk=4096)
         d2.add(rd.Request(prefix + forced[:-1], 1, handle=1))
         while d2.busy():
             d2.step()
@@ -191,6 +192,6 @@ def test_decode_capture_ignores_draft_env():
 
     from scripts.kldcap import capture
 
-    a = types.SimpleNamespace(arm="base", env=["YUNSHU_VLM_DRAFT=mtp"])
-    assert capture.capture_env(a, 8)["YUNSHU_VLM_DRAFT"] == "off"
-    assert capture.capture_env(a, 0)["YUNSHU_VLM_DRAFT"] == "mtp"
+    a = types.SimpleNamespace(arm="base", env=["YUNSHU_DRAFT=mtp"])
+    assert capture.capture_env(a, 8)["YUNSHU_DRAFT"] == "off"
+    assert capture.capture_env(a, 0)["YUNSHU_DRAFT"] == "mtp"

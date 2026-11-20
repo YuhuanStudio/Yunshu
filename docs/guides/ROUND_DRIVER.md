@@ -6,7 +6,7 @@ Status: the round driver serves every request of every mlx-vlm model, through th
 Qwen3.5 layer (dense and MoE Qwen3.5-family, `forward.py`), the packed Flash-Next layer (Qwen4, `flashnext.py`),
 and the generic layer (`generic.py`, the model's own upstream forward, one call per decoding row; no drafter unless opted in, see below) for every other family
 and for Apple Paravirtual Metal. Speculation (checkpoint MTP head or DFlash2 drafter) runs on the packed layers;
-with `YUNSHU_VLM_DRAFT=off` the driver still serves every request, without drafting, and that is the identity
+with `YUNSHU_DRAFT=off` the driver still serves every request, without drafting, and that is the identity
 reference (spec on == spec off, token for token). DFlash rows share a fair 32-node verify budget
 (`allocate.fair_nodes`) and verify through `verify.py` (packed windows; every matmul through `lane_linear`);
 scheduling uses `serving.work_scheduler.decode_quantum`.
@@ -252,7 +252,7 @@ them changed a row's output beside other rows; per-row calls keep solo == concur
 
 With a bounded-context DFlash2 drafter, the existing driver captures target layer taps during prefill, retains the drafter's trailing window, and keeps each row's target KV/GDN caches as lane transactions. Every decode step reserves each row's root and fairly splits a shared 32-node budget; the remainder rotates between rows. DFlash proposals share one batched drafter forward, while rings, RoPE positions and convolution sequences remain independent. CopyDrafter chains reuse the same budget. Target projections, MLP and the output head run over packed nodes; attention and GDN keep per-sequence state. Each row accepts using argmax or position-keyed Gumbel, then commits its own path through the existing tree replay.
 
-Invariant tool-call guides draft in free text, cut a round at grammar entry, and use masked one-token steps in a constrained body. Logprob reporting uses float32 readout. Other processors, media and int8 KV keep the driver's existing handling for them. Flash-Next native MTP admission is unfinished: `verify.native_chain_forward` packs HC, target projections, router and routed/shared experts, with native per-row QSA/GDN/PLE transactions. Its small-array parity checks include QSA boundaries, PLE history and partial commit/abort; these are not a real-checkpoint or serving verdict. DFlash target APC checkpoints share the driver's target-only layout; proposal rings are reconstructed from the available suffix after a cache hit. The experiment remains off by default. No 27B speed or merge verdict is claimed here.
+Invariant tool-call guides draft in free text, cut a round at grammar entry, and use masked one-token steps in a constrained body. Logprob reporting uses float32 readout. Other processors, media and int8 KV keep the driver's existing handling for them. Flash-Next native MTP admission is unfinished: `arch/qwen4/native_chain.py::native_chain_forward` packs HC, target projections, router and routed/shared experts, with native per-row QSA/GDN/PLE transactions. Its small-array parity checks include QSA boundaries, PLE history and partial commit/abort; these are not a real-checkpoint or serving verdict. DFlash target APC checkpoints share the driver's target-only layout; proposal rings are reconstructed from the available suffix after a cache hit. The experiment remains off by default. No 27B speed or merge verdict is claimed here.
 
 Verification: `scripts/research/phaseb_conc.py` in identity mode (4K/32K matched solo, burst2/4, stagger, greedy/seeded, spec on/off) and speed mode (three interleaved quiet repetitions, also agent defaults), one gpuq job per cell ([probe table](VERIFICATION.md#probe-scripts-that-run-directly)). Standard long, APC and serve-27b gates remain required.
 
@@ -273,7 +273,7 @@ have no singleton runs. It reports client decode tok/s; it is separate from the 
 
 ## Text-only mlx-lm models (the default text path)
 
-An LLM checkpoint that has no vision tower and loads in mlx-lm is served by `VLMEngine(text_mode=True)`:
+An LLM checkpoint that has no vision tower and loads in mlx-lm is served by `Engine(text_mode=True)`:
 `round_driver/textlm.py` wraps the unmodified mlx-lm model (`TextModelAdapter`: the call shim, `make_cache`,
 token embeddings as prompt features). Dense attention + SwiGLU families with quantized projections (Qwen2.5, Llama:
 `dense.supports`, `dense.rows_exact`) run on `DenseLayer`, where all decoding rows share ONE forward on ragged slot KV with

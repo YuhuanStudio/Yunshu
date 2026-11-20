@@ -544,7 +544,7 @@ def test_a_read_that_cannot_complete_never_deletes_a_good_file(tmp_path, monkeyp
 
 
 def test_prefill_speed_is_observed_from_the_tokens_really_computed():
-    from yunshu_engine.vlm_batch_runner import RunStats, VLMBatchRunner
+    from yunshu_engine.batch_runner import BatchRunner, RunStats
 
     seen = []
     disk = SimpleNamespace(observe_prefill=lambda n, t: seen.append((n, t)))
@@ -556,7 +556,7 @@ def test_prefill_speed_is_observed_from_the_tokens_really_computed():
     st.cached_tokens = 25000
     st.prefill_total = 28000  # counts the cached tokens while the prompt is processed
     job = SimpleNamespace(stats=st, ids=list(range(28000)), priority=0)
-    VLMBatchRunner._observe_prefill(runner, job)
+    BatchRunner._observe_prefill(runner, job)
     assert seen == [(3000, pytest.approx(4.5))]
 
 
@@ -600,7 +600,7 @@ def _driver_runner(model, proc, mgr, salt):
 # ── manager level: provenance + token identity ───────────────────────────
 def test_manager_reports_device_and_stays_token_identical(tmp_path):
     from tests.unit.test_apc_warm import _tiny_model
-    from yunshu_engine.vlm_batch_runner import RunStats
+    from yunshu_engine.batch_runner import RunStats
 
     class Stop:
         def __init__(self):
@@ -678,7 +678,7 @@ def test_agent_sessions_leave_one_or_two_checkpoints_each_on_the_ssd(tmp_path):
     the session's next checkpoint is written (the generation of a RAM-superseded entry is kept)."""
     from tests.unit.test_apc_warm import _tiny_model
     from yunshu_engine.apc_manager import SpillDiskStore
-    from yunshu_engine.vlm_batch_runner import RunStats
+    from yunshu_engine.batch_runner import RunStats
 
     class Stop:
         def __init__(self):

@@ -57,7 +57,7 @@ def test_arm_env_is_per_arm(monkeypatch, tmp_path):
             "--arm",
             "b=/y",
             "--arm-env",
-            "b:YUNSHU_VLM_APC_MEMORY_GB=0",
+            "b:YUNSHU_APC_MEMORY_GB=0",
             "--model",
             "/m",
             "--reps",
@@ -67,7 +67,7 @@ def test_arm_env_is_per_arm(monkeypatch, tmp_path):
         ],
     )
     m.main()
-    assert seen == {"a": {}, "b": {"YUNSHU_VLM_APC_MEMORY_GB": "0"}}
+    assert seen == {"a": {}, "b": {"YUNSHU_APC_MEMORY_GB": "0"}}
     assert '"complete": true' in (tmp_path / "o.jsonl").read_text()
 
 

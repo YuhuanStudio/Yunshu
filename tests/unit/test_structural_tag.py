@@ -254,11 +254,11 @@ def test_vlm_auto_tools_can_use_lazy_tags_but_forced_contract_is_preserved():
 
 
 def test_lazy_defaults_and_native_auto_guide_do_not_conflict(monkeypatch):
+    from yunshu_engine.engine import Engine
     from yunshu_engine.structural_tag import constrains_initial_output
-    from yunshu_engine.vlm_engine import VLMEngine
 
     spec = {"type": "cfg", "grammar": structural_tag_grammar(SPEC)}
-    engine = VLMEngine.__new__(VLMEngine)
+    engine = Engine.__new__(Engine)
     engine._config = {"model_type": "qwen3_5"}
     engine._model_path = "qwen"
     assert (
@@ -329,9 +329,9 @@ def test_vlm_runner_preserves_thinking_budget_only_for_lazy_tags(lazy):
 
     import numpy as np
 
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._config = {"vocab_size": 257}
     eng._tokenizer = SimpleNamespace(
         detokenizer=SimpleNamespace(

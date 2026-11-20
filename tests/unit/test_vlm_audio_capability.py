@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from yunshu_engine.vlm_engine import VLMEngine, _config_has_audio
+from yunshu_engine.engine import Engine
+from yunshu_engine.engine_load import _config_has_audio
 
 from .host_paths import unreadable_reason
 
@@ -40,7 +41,7 @@ def test_real_checkpoint_configs(name, audio):
 
 
 def test_audio_refused_without_an_audio_encoder():
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._batch_runner = object()
     eng._has_vision = True
     eng._has_audio = False

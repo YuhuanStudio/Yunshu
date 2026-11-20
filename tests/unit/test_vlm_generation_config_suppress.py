@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 import mlx.core as mx
 
-from yunshu_engine.vlm_batch_runner import TokenMaskProcessor
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.batch_runner import TokenMaskProcessor
+from yunshu_engine.engine import Engine
 
 
 class Detok:
@@ -51,7 +51,7 @@ def _engine(tmp_path, suppress):
         _tool_guide=lambda spec, in_think: None,
         _build_text_constraint=lambda schema: None,
     )
-    eng._generation_suppress_ids = lambda: VLMEngine._generation_suppress_ids(eng)
+    eng._generation_suppress_ids = lambda: Engine._generation_suppress_ids(eng)
     return eng, seen
 
 
@@ -76,7 +76,7 @@ def _run(eng, **over):
         stats=SimpleNamespace(),
     )
     kw.update(over)
-    return list(VLMEngine._runner_events_impl(eng, mx.array([1, 2, 3]), **kw))
+    return list(Engine._runner_events_impl(eng, mx.array([1, 2, 3]), **kw))
 
 
 def _masked(seen):
@@ -119,4 +119,4 @@ def test_hub_id_resolves_to_the_cached_snapshot(tmp_path, monkeypatch):
     monkeypatch.setattr(mlx_lm.utils, "hf_repo_to_path", lambda repo: snap)
     monkeypatch.setattr(generation_suppress, "_DIRS", {})
     eng = SimpleNamespace(_model_path="org/not-a-local-dir", _tokenizer=Tok())
-    assert VLMEngine._generation_suppress_ids(eng) == [3, 5]
+    assert Engine._generation_suppress_ids(eng) == [3, 5]

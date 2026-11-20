@@ -10,9 +10,43 @@ Pure functions of the row's prompt length and checkpoints; no MLX.
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, cast
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, cast
+
+if TYPE_CHECKING:
+    import mlx.core as mx
 
 TAIL_ALIGN = 64  # split-invariant prefill boundaries
+ATTN_BLOCK = 512  # default prefill attention query block (absolute grid)
+LANE_TAIL = 256  # partial atoms up to this many tokens use lane projections
+
+
+@dataclass
+class Segment:
+    """One row's prompt chunk for this step."""
+
+    cache: list
+    tokens: mx.array  # [T] int32
+    block: int = ATTN_BLOCK  # prefill attention query block (the driver's chunk)
+    long_from: int = 1 << 60  # positions from here on use the coarser grid
+    long_block: int = ATTN_BLOCK
+    # Media prompt (images / video / audio): the span's prompt embeddings [T, D] (visual features
+    # already scattered in) and its mRoPE positions [3, T]; None for a plain token span.
+    embeds: mx.array | None = None
+    position_ids: mx.array | None = None
+
+    @property
+    def length(self) -> int:
+        return int(self.tokens.shape[0])
+
+    @property
+    def lane(self) -> bool:
+        """Short partial atom (a prompt's tail, the token after a checkpoint):
+        its projections run the row-invariant lane matmul, which reads each
+        weight once per <= 128 rows and needs no stock-layout copy of the
+        weights (a stock call of 1..256 rows costs ~100 ms of untiling on a
+        27B target). A function of the atom alone, so hit == miss."""
+        return self.length < self.block and self.length <= LANE_TAIL
 
 
 def cut(row: Any, start: int, atom: Callable[[int], int], *, tail: bool) -> int:

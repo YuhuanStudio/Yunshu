@@ -281,7 +281,7 @@ def _empty_dflash_apc_window_store():
     test that expects an empty ledger (test_memory_ledger_counters: ``other`` = active - attributed = 10) saw 63 KB
     attributed and ``other`` clamped to 0."""
     yield
-    mod = _sys.modules.get("yunshu_engine.arch.qwen35.dflash_apc_window")
+    mod = _sys.modules.get("yunshu_engine.blocks.window_store")
     if mod is not None:
         mod.clear()
 

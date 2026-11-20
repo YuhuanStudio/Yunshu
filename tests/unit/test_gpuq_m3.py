@@ -106,7 +106,7 @@ def test_catalogue_models_mapped_not_synced(monkeypatch):
         env={
             "M": "/Volumes/P5Plus/models/Q27",
             "M_OMNI": "/Volumes/P5Plus/models/Omni30",
-            "YUNSHU_VLM_DRAFT": "/Volumes/P5Plus/models/Draft",
+            "YUNSHU_DRAFT": "/Volumes/P5Plus/models/Draft",
         },
     )
     _, _, pairs, models = paths(job, "/remote")

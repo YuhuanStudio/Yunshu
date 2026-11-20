@@ -441,7 +441,7 @@ kind = "http_case"
 target = ["server"]
 requires = ["vision"]
 est_s = 15
-# the VLM runner reports its prefix-cache tiers (the text fast path has none); the view names no prompt text; clearing the RAM tier frees bytes
+# the batch runner reports its prefix-cache tiers (the text fast path has none); the view names no prompt text; clearing the RAM tier frees bytes
 step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0}, timeout = 300, expect = [{status = 200}]},
   {method = "GET", path = "/v1/yunshu/cache/tiers", expect = [{status = 200}, {json = "enabled", eq = true}, {json = "caches", len_gte = 1}, {json = "caches.0.tiers.*.name", contains = "ram"}, {text = true, not_contains = "prompt"}, {text = true, not_contains = "content"}]},

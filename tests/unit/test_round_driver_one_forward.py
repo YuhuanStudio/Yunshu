@@ -3,6 +3,8 @@
 
 import pytest
 
+from tests.unit.driver_layers import layer_for
+
 from .test_round_driver_dflash import target  # noqa: F401  (fixture)
 
 mx = pytest.importorskip("mlx.core")
@@ -13,7 +15,7 @@ PROMPT = [(7 * i + 11) % 500 for i in range(150)]
 def _joined(lm, plain_verify):
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
-    d = RoundDriver(lm, plain_verify=plain_verify, stop_tokens=set(), chunk=64)
+    d = RoundDriver(lm, layer=layer_for(lm), plain_verify=plain_verify, stop_tokens=set(), chunk=64)
     d.add(Request(PROMPT, 8, handle=0))
     steps = 0
     while not d.batch.rows:
@@ -26,7 +28,7 @@ def _joined(lm, plain_verify):
 @pytest.mark.parametrize("fmt", ["bf16"])
 def test_decode_batch_one_token_step_equals_tree_forward_bit_for_bit(target, fmt):  # noqa: F811
     from yunshu_engine.arch.qwen35 import tree_verify as tv
-    from yunshu_engine.round_driver.batch import DecodeBatch
+    from yunshu_engine.arch.qwen35.decode_batch import DecodeBatch
 
     a = _joined(target, plain_verify=False)
     assert isinstance(a.batch, DecodeBatch)

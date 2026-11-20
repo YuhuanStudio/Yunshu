@@ -429,7 +429,7 @@ def collect(manager: Any, engine: Any, display_id: str | None = None) -> dict[st
 
     # This process-wide bounded store lives beside KV checkpoints, not inside
     # the APC manager's occupancy counter. Count it once even with several models.
-    from yunshu_engine.arch.qwen35.dflash_apc_window import resident_bytes
+    from yunshu_engine.blocks.window_store import resident_bytes
 
     draft_window = resident_bytes()
     owners.append(

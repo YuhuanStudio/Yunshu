@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from yunshu_engine.vlm_batch_runner import RunStats, VLMBatchRunner
+from yunshu_engine.batch_runner import BatchRunner, RunStats
 
 
 class _Driver:
@@ -18,7 +18,7 @@ class _Driver:
 
 
 def test_admission_marks_the_apc_lookup_span(monkeypatch):
-    r = VLMBatchRunner.__new__(VLMBatchRunner)
+    r = BatchRunner.__new__(BatchRunner)
     r.driver = _Driver()
     r._aux_driver = None
     r.drafter = None

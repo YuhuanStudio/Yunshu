@@ -4,6 +4,8 @@ generates the tokens it would without the cache."""
 
 import pytest
 
+from tests.unit.driver_layers import layer_for
+
 from .test_round_driver import N, _tiny
 
 mx = pytest.importorskip("mlx.core")
@@ -35,7 +37,7 @@ def _manager():
 def _run(lm, drafter, prompts, apc=None, chunk=128, sampled=False):
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
-    d = RoundDriver(lm, drafter=drafter, stop_tokens=set(), chunk=chunk, apc=apc)
+    d = RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set(), chunk=chunk, apc=apc)
     outs, hits = [], []
     for i, p in enumerate(prompts):
         sampling = None
@@ -120,7 +122,7 @@ def test_batch_of_hit_and_cold_rows_matches(tiny):
     ref = [_run(lm, drafter, [p], _manager())[0][0] for p in (DOC, cold)]
     apc = _manager()
     _run(lm, drafter, [DOC], apc)
-    d = RoundDriver(lm, drafter=drafter, stop_tokens=set(), chunk=128, apc=apc)
+    d = RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set(), chunk=128, apc=apc)
     hits = [d.add(Request(p, N, handle=i)) for i, p in enumerate((DOC, cold))]
     out = {0: [], 1: []}
     while d.busy():
@@ -155,7 +157,7 @@ def test_row_near_its_end_finishes_prefill_in_one_step(tiny):
     lm, drafter = tiny
     prompt = DOC[:530]
     ref = _run(lm, drafter, [prompt], _manager(), chunk=512)[0][0]
-    d = RoundDriver(lm, drafter=drafter, stop_tokens=set(), chunk=512, apc=_manager())
+    d = RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set(), chunk=512, apc=_manager())
     d.add(Request(prompt, N, handle=0))
     first = d.step()
     assert [e.token for e in first][:1] == ref[:1]
@@ -177,7 +179,7 @@ def test_long_atoms_keep_hit_equal_to_miss(tiny, draft):
     long = DOC + [(3 * i + 1) % 500 for i in range(200)]
 
     def run(prompts, apc):
-        d = drv.RoundDriver(lm, drafter=dr, stop_tokens=set(), chunk=128, apc=apc)
+        d = drv.RoundDriver(lm, layer=layer_for(lm), drafter=dr, stop_tokens=set(), chunk=128, apc=apc)
         d.long_from, d.long_chunk = 256, 256
         outs, hits = [], []
         for i, p in enumerate(prompts):
@@ -237,7 +239,7 @@ def test_lone_row_checkpoints_are_deferred_then_flushed(tiny):
     lm, _ = tiny
     ref = _run(lm, None, [DOC], yunshu_manager())[0][0]
     apc = yunshu_manager()
-    d = RoundDriver(lm, stop_tokens=set(), chunk=128, apc=apc)
+    d = RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=128, apc=apc)
     d.add(Request(DOC, N, handle=0))
     flushed = []
     real = d.flush_checkpoints
@@ -252,7 +254,7 @@ def test_lone_row_checkpoints_are_deferred_then_flushed(tiny):
     again = d.add(Request(DOC, N, handle=1))
     assert again >= len(DOC) - 1  # the deferred checkpoint was published
 
-    d2 = RoundDriver(lm, stop_tokens=set(), chunk=128, apc=yunshu_manager())
+    d2 = RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=128, apc=yunshu_manager())
     d2.add(Request(DOC, N, handle="x"))
     while d2.busy() and not d2._deferred_apcs:
         d2.step()
@@ -276,7 +278,7 @@ def test_row_reports_its_planned_checkpoints(tiny):
             "checkpoint_interval_tokens": 256,
         },
     )
-    d = RoundDriver(lm, stop_tokens=set(), chunk=128, apc=apc)
+    d = RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=128, apc=apc)
     handle = object()
     d.add(Request(DOC, N, handle=handle))
     salt, points = d.planned_checkpoints(handle)
@@ -310,7 +312,7 @@ def test_media_prompt_checkpoints_avoid_media_spans_and_hits_match_cold(tiny):
         )
 
     def run(apc, driver=None):
-        d = driver or RoundDriver(lm, stop_tokens=set(), chunk=64, apc=apc)
+        d = driver or RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=64, apc=apc)
         d._media_ids = {media_id}
         h = object()
         hit = d.add(Request(prompt, N, handle=h, embeds=embeds, position_ids=pos))
@@ -348,7 +350,7 @@ def test_deferred_checkpoints_stay_lazy_while_the_row_prefills(tiny):
             "checkpoint_interval_tokens": 256,
         },
     )
-    d = RoundDriver(lm, stop_tokens=set(), chunk=64, apc=apc)
+    d = RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=64, apc=apc)
     d.add(Request(DOC, N, handle=object()))
     captured_while_prefilling = 0
     while d.busy() and d.rows[0].pending is None:

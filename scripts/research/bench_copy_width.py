@@ -160,7 +160,7 @@ def main():
                             raise RuntimeError("CPU contended; arm skipped")
                         env = {
                             "YUNSHU_SPEC_COPY_ROWS": str(rows),
-                            "YUNSHU_VLM_DRAFT": "mtp",
+                            "YUNSHU_DRAFT": "mtp",
                         }
                         srv = start_server("yunshu", env, result.stem)
                         bench.emit(

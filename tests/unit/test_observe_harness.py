@@ -46,7 +46,7 @@ def _tfb_env(monkeypatch, tmp_path, extra=None, tfb_observe=None):
 
     def launch(cmd, **kw):
         launched["env"] = kw["env"]
-        kw["stdout"].write(b"VLM batch runner: apc=off draft=dflash block=8\n")
+        kw["stdout"].write(b"Batch runner: apc=off draft=dflash block=8\n")
         kw["stdout"].close()
         return Proc()
 

@@ -3,6 +3,8 @@
 
 import pytest
 
+from tests.unit.driver_layers import layer_for
+
 from .test_round_driver import PROMPTS, N, _tiny
 
 mx = pytest.importorskip("mlx.core")
@@ -20,7 +22,7 @@ def tiny():
 def _tokens(lm, drafter, prompt, kv_format, others=(), steps_hook=None):
     from yunshu_engine.round_driver import driver as drv
 
-    d = drv.RoundDriver(lm, drafter=drafter, stop_tokens=set(), kv_format=kv_format)
+    d = drv.RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set(), kv_format=kv_format)
     d.add(drv.Request(prompt, N, handle="row"))
     for i, p in enumerate(others):
         d.add(drv.Request(p, N, handle=f"o{i}"))
@@ -87,7 +89,7 @@ def test_int8_attention_is_close_to_bf16(tiny):
     lm, _ = tiny
 
     def last_hidden(kv_format):
-        d = drv.RoundDriver(lm, stop_tokens=set(), kv_format=kv_format)
+        d = drv.RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), kv_format=kv_format)
         d.add(drv.Request(PROMPTS[1], 8, handle="r"))
         while not d._pending_join and d.busy():
             d.step()
@@ -114,7 +116,7 @@ def test_int8_followup_suffix_logits_match_a_cold_bf16_forward(tiny):
 
     lm, drafter = tiny
     held = []
-    d = drv.RoundDriver(lm, drafter=drafter, stop_tokens=set(), kv_format="int8")
+    d = drv.RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set(), kv_format="int8")
     d.add(drv.Request(PROMPTS[2], N - 8, handle="row"))
     toks = []
     while d.busy():

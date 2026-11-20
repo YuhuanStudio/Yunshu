@@ -188,12 +188,27 @@ async def run(args) -> int:
 
     from yunshu_engine import settings
     from yunshu_engine.types import EngineConfig
-    from yunshu_engine.vlm_engine import VLMEngine
+    try:  # tool code, not product compatibility: the trees under test span the engine module rename
+        from yunshu_engine.engine import Engine as VLMEngine
+    except ImportError:
+        from yunshu_engine.vlm_engine import VLMEngine
+
+    def set_setting(suffix: str, value) -> None:
+        # tool code, not product compatibility: it drives trees from before and after the setting rename
+        for prefix in ("YUNSHU_", "YUNSHU_" + "VLM_"):
+            try:
+                settings.set_override(prefix + suffix, value)
+                return
+            except KeyError:
+                continue
+        raise KeyError(suffix)
 
     cdll = load_lib()
     if args.mode == "mtp":
-        settings.set_override("YUNSHU_VLM_DRAFT", "mtp")
-    settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", 1.0)
+        set_setting("DRAFT", "mtp")
+    set_setting("APC_MEMORY_GB", 1.0)
+    # the probe prompt is the same text in every process: a persistent SSD tier (the user config) would serve a later process from the earlier one's checkpoints
+    set_setting("APC_DISK", False)
     engine = VLMEngine(args.model, EngineConfig(prefill_step_size=2048))
     await engine.start()
     tok = engine._processor.tokenizer

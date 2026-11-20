@@ -39,7 +39,7 @@ EXCLUSION_KINDS = {
 # Settings in these categories change serving behaviour: they need an engaged-level cell, not just the contract.
 BEHAVIOUR_CATEGORIES = (
     "speculative",
-    "vlm-runner",
+    "engine",
     "cache",
     "kernels",
     "text-engine",

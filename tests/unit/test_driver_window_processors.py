@@ -10,7 +10,7 @@ pytest.importorskip("mlx_lm")
 
 from mlx_lm.sample_utils import make_logits_processors  # noqa: E402
 
-from yunshu_engine import vlm_batch_runner as vbr  # noqa: E402
+from yunshu_engine import batch_runner as vbr  # noqa: E402
 from yunshu_engine.round_driver.driver import (  # noqa: E402
     RoundDriver,
     window_processed,

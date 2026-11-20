@@ -7,9 +7,9 @@ Speculative decoding drafts several tokens cheaply and verifies them in one forw
 
 ## What it does
 
-For the **Qwen3.5 family on the VLM runner** (model types in `VLMEngine._SPEC_MODEL_TYPES`: `qwen3_5`, `qwen3_6`, `qwen3_5_moe`, `qwen4_exp`), `spec_select.choose` picks a drafter in this order:
+For the **Qwen3.5 family on the batch runner** (model types in `Engine._SPEC_MODEL_TYPES`: `qwen3_5`, `qwen3_6`, `qwen3_5_moe`, `qwen4_exp`), `spec_select.choose` picks a drafter in this order:
 
-1. `YUNSHU_VLM_DRAFT`: a drafter directory, `mtp` to force the checkpoint's MTP head, or `off` to disable drafting.
+1. `YUNSHU_DRAFT`: a drafter directory, `mtp` to force the checkpoint's MTP head, or `off` to disable drafting.
 2. Otherwise, a **DFlash2 drafter** found in the models directory or the Hugging Face cache whose `config.json` matches the target (same layer count and hidden size). This is automatic.
 3. Otherwise, the checkpoint's own **MTP head** when it has one (`YUNSHU_MTP`).
 4. Otherwise, plain decode.
@@ -26,7 +26,7 @@ Other drafting sources:
 
 ```mermaid
 flowchart TD
-  A["Request on Qwen3.5 family"] --> B{"YUNSHU_VLM_DRAFT"}
+  A["Request on Qwen3.5 family"] --> B{"YUNSHU_DRAFT"}
   B -->|"off"| P["Plain decode on invariant kernels"]
   B -->|"path"| D["DFlash drafter at path"]
   B -->|"mtp"| M["MTP head"]
@@ -57,7 +57,7 @@ Speculation is only worth shipping if it is invisible to the user. Yunshu theref
 
 | Setting | Default | Effect |
 |---|---|---|
-| `YUNSHU_VLM_DRAFT` | unset | Drafter directory, `mtp`, or `off` |
+| `YUNSHU_DRAFT` | unset | Drafter directory, `mtp`, or `off` |
 | `YUNSHU_MTP` | on | Use the checkpoint's MTP head |
 | `YUNSHU_MTP_BLOCK_SIZE` | unset | Draft block; unset means 2 for Flash-Next MTP, 6 for other MTP, and the trained block for DFlash |
 | `YUNSHU_SPEC_TREE` | `auto` | `off`, `tree` or `auto` draft-tree verifier |

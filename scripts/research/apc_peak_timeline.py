@@ -159,7 +159,7 @@ def run_arm(name, tree, model, port, rep, emit, sizes, out_path, session=None):
         os.environ,
         PYTHONPATH=os.path.join(tree, "python"),
         YUNSHU_AUTH_DISABLED="1",
-        YUNSHU_VLM_APC_DISK="0",
+        YUNSHU_APC_DISK="0",
     )
     if os.environ.get("APC_PROBE_DIR"):
         env["APC_PROBE_LOG"] = os.path.join(

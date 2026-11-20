@@ -6,10 +6,10 @@ import mlx.core as mx
 import numpy as np
 import pytest
 
+from yunshu_engine.batch_runner import RowParams
+from yunshu_engine.engine import Engine
 from yunshu_engine.keyed_sampling import KeyedSampler
 from yunshu_engine.utils import hardware
-from yunshu_engine.vlm_batch_runner import RowParams
-from yunshu_engine.vlm_engine import VLMEngine
 
 
 @pytest.mark.parametrize(
@@ -37,7 +37,7 @@ def test_identification_requires_both_vm_identifiers(monkeypatch, name, arch, ex
 
 def test_virtual_runner_uses_cold_stock_path(monkeypatch):
     monkeypatch.setattr(hardware, "is_paravirtual_metal", lambda: True)
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._model = SimpleNamespace(language_model=object())
     eng._processor = object()
     eng._executor = None

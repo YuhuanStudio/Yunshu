@@ -4,7 +4,7 @@ An op has a ``nax`` variant (the M5's matrix units, MLX's NAX kernels or ours) a
 ``Fallback`` (exact, slower or less reusing). ``select`` builds the immutable ``VariantPlan`` once at load from the device's ``DeviceCaps`` and what the
 kernel modules actually engaged; the plan is logged once, engagement-counted, and its id names the device's arithmetic next to the APC kernel id.
 
-``compose_kernel_id`` is the APC / SSD arithmetic key of a prefill (it moved here from ``VLMEngine._prefill_kernel_id`` unchanged: the M5 plan's key is
+``compose_kernel_id`` is the APC / SSD arithmetic key of a prefill (it moved here from ``Engine._prefill_kernel_id`` unchanged: the M5 plan's key is
 byte-identical to the one the engine wrote before, so no stored state is invalidated)."""
 
 from __future__ import annotations
@@ -169,7 +169,7 @@ def count(plan: VariantPlan) -> None:
 
 def compose_kernel_id(*, matmul: str, gdn: str, single_row: str, grid: str, ane: str) -> str:
     """The APC / SSD arithmetic key of a prefill: ``matmul+gdn`` then the single-row, grid / split and ANE tags (byte for byte what
-    ``VLMEngine._prefill_kernel_id`` composed before)."""
+    ``Engine._prefill_kernel_id`` composed before)."""
     return f"{matmul}+{gdn}{single_row}{grid}{ane}"
 
 

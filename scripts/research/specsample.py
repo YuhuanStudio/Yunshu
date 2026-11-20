@@ -74,11 +74,11 @@ def main() -> int:
     a = ap.parse_args()
 
     os.environ["AGENTIC_SERVER_HOME"] = "/Volumes/P5Plus/yunshu-build/specsample-home"
-    os.environ["YUNSHU_VLM_APC_DISK"] = "0"
+    os.environ["YUNSHU_APC_DISK"] = "0"
     if a.mode == "dflash":
-        os.environ["YUNSHU_VLM_DRAFT"] = DRAFTER
+        os.environ["YUNSHU_DRAFT"] = DRAFTER
     else:
-        os.environ["YUNSHU_VLM_DRAFT"] = MODE_ENV[a.mode]
+        os.environ["YUNSHU_DRAFT"] = MODE_ENV[a.mode]
     import replay_traffic
     from servers import Server
 

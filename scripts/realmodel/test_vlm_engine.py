@@ -1,4 +1,4 @@
-"""Test VLMEngine with real Qwen3-Omni-30B-A3B-Instruct-4bit model."""
+"""Test Engine with real Qwen3-Omni-30B-A3B-Instruct-4bit model."""
 
 import asyncio
 import sys
@@ -8,10 +8,10 @@ sys.path.insert(0, ".")
 
 
 async def main():
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     model_path = "models/Qwen3-Omni-30B-A3B-Instruct-4bit"
-    engine = VLMEngine(model_path)
+    engine = Engine(model_path)
 
     print(f"[1/4] Loading {model_path}...")
     t0 = time.monotonic()

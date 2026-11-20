@@ -9,7 +9,7 @@ const status = {
   models: [
     {
       id: "Qwen3.8-27B",
-      type: "LLM",
+      kind: "llm",
       loaded: true,
       loading: false,
       pinned: true,

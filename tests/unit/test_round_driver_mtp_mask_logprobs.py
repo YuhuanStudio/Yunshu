@@ -10,6 +10,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from tests.unit.driver_layers import layer_for
+
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
@@ -18,9 +20,9 @@ from tests.unit.test_round_driver import (  # noqa: E402
     restore_probe_lane_mode,  # noqa: F401  (autouse)
     tiny,  # noqa: F401
 )
+from yunshu_engine.batch_runner import RowParams  # noqa: E402
 from yunshu_engine.constrained_spec import ConstraintGuide  # noqa: E402
 from yunshu_engine.round_driver.driver import Request, RoundDriver  # noqa: E402
-from yunshu_engine.vlm_batch_runner import RowParams  # noqa: E402
 
 VOCAB = 512
 N = 24
@@ -69,7 +71,7 @@ class MaskGuide:
 
 def run(lm, drafter, *, guide=True, draft=True, sampling=None, propose=None):
     """One request, decoded to its end: ``[(token, logprob report)]`` and the driver."""
-    d = RoundDriver(lm, drafter=drafter, stop_tokens=set())
+    d = RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set())
     if propose is not None:
         d.head.draft = propose
     d.add(

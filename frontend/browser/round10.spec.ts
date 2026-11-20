@@ -10,7 +10,7 @@ export const status = () => ({
   models: [
     {
       id: "Qwen3.5-9B",
-      type: "LLM",
+      kind: "llm",
       loaded: true,
       loading: false,
       pinned: false,

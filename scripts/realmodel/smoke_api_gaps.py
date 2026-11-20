@@ -2,7 +2,7 @@
 
     serve_and_run.sh MODEL PORT smoke_api_gaps.py PORT MODE
 
-MODE: big (27B: logprob check only), vlm (Qwen3.5 via the VLM runner), text (mlx-lm fast path), embed (embedding-only), image.
+MODE: big (27B: logprob check only), vlm (Qwen3.5 via the batch runner), text (mlx-lm fast path), embed (embedding-only), image.
 Uses the openai / anthropic / ollama SDKs where installed and raw httpx otherwise.
 Exit code 1 if any check fails.
 """
@@ -130,7 +130,7 @@ if mode == "vlm":
         )
         return ok, lp
 
-    chk("completions logprobs (VLM runner)", comp_lp)
+    chk("completions logprobs (batch runner)", comp_lp)
 
     def comp_lp_stream():
         n = 0
@@ -154,7 +154,7 @@ if mode == "vlm":
                         n += 1
         return n > 0, f"{n} chunks with logprobs"
 
-    chk("completions logprobs stream (VLM runner)", comp_lp_stream)
+    chk("completions logprobs stream (batch runner)", comp_lp_stream)
 
     def comp_nolp():
         r = post(

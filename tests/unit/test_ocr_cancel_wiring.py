@@ -120,7 +120,7 @@ def test_ocr_source_wires_disconnect_guard_and_fallback_cancel():
 
 def test_native_ocr_path_receives_the_disconnect_cancel_event(_client):
     """The native OCREngine path must get the request's cancel_event: the disconnect guard
-    sets it, and VLMEngine.generate stops the decode between steps (census B1 cancel gap)."""
+    sets it, and Engine.generate stops the decode between steps (census B1 cancel gap)."""
     resp = _client.post(
         "/v1/ocr",
         data={"model": "ocr-A", "task": "text"},

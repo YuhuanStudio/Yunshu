@@ -104,13 +104,13 @@ async def main():
     print(f"\n╔══ REALISTIC CACHE BENCH: {name} ══")
     if _IS_VLM:
         from yunshu_engine.types import EngineConfig
-        from yunshu_engine.vlm_engine import VLMEngine
+        from yunshu_engine.engine import Engine
 
-        engine = VLMEngine(MODEL, EngineConfig())
+        engine = Engine(MODEL, EngineConfig())
     else:
-        from yunshu_engine.vlm_engine import VLMEngine
+        from yunshu_engine.engine import Engine
 
-        engine = VLMEngine(MODEL, text_mode=True)
+        engine = Engine(MODEL, text_mode=True)
     await engine.start()
     pc = _pc(engine)
     await _chat(engine, [{"role": "user", "content": "hi"}], 4)

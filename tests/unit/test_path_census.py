@@ -396,12 +396,12 @@ REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
         "the per-row bit plan chain_forward selects for media / unfused DFlash rows (a row on its own cache through the upstream verifier); distinct arithmetic from the packed plans, called only from chain_forward (test_verify_plans)",
         "tests/unit/test_verify_plans.py",
     ),
-    "yunshu_engine/round_driver/verify.py::forward": (
+    "yunshu_engine/arch/qwen35/packed_verify.py::forward": (
         "7 speculative",
         "the Qwen3.5 packed window forward (tree / chain over Slots, tree_verify kernels); Flash-Next never reaches it (its verify is chain_forward), so it is a different family's verify, not a copy (test_verify_plans)",
         "tests/unit/test_verify_plans.py",
     ),
-    "yunshu_engine/round_driver/verify.py::native_chain_forward": (
+    "yunshu_engine/arch/qwen4/native_chain.py::native_chain_forward": (
         "7 speculative",
         "the upstream-layer-loop bit plan with shared dense projections that chain_forward selects for plain (no capture, no media) Flash-Next windows; called only from chain_forward in the Flash-Next path (test_verify_plans)",
         "tests/unit/test_verify_plans.py",
@@ -464,6 +464,7 @@ BUDGET_BY_MECHANISM: dict[str, int] = {
 # Every kernel module under yunshu_engine/kernels/, yunshu_engine/blocks/ and yunshu_engine/arch/*/kernels/,
 # with the mechanism it implements ("other" = not a census mechanism: infrastructure, probes, vendored caches).
 KNOWN_KERNEL_MODULES: dict[str, str] = {
+    "yunshu_engine/blocks/window_store.py": "other",  # DFlash drafter-window LRU + disk store (infrastructure; moved from arch/qwen35)
     "yunshu_engine/arch/qwen35/kernels/_variant.py": "other",
     "yunshu_engine/arch/qwen35/kernels/gdn_replay.py": "2 gdn",
     "yunshu_engine/arch/qwen35/kernels/omlx/module_cache.py": "other",
