@@ -95,7 +95,7 @@ def test_unclear_when_the_ci_straddles_the_threshold():
 
 def test_count_diff_and_speed_gate():
     assert td.count_diff({"f": 3}, {"f": 3})["equal"]
-    c = td.count_diff({"layer": 64}, {"layer": 128, "new": 1})
+    c = td.count_diff({"layer": 64}, {"layer": 128, "new": 4})
     assert not c["equal"] and c["changed"]["layer"] == (64, 128) and c["n_changed"] == 2
     assert td.needs_speed_pairs(True, True, "same") == (
         False,
@@ -126,3 +126,12 @@ def test_mutants_edit_only_a_copy_and_fail_loudly_when_the_anchor_moves(tmp_path
     f.write_text(src)
     out = mu.make_mutant(tree, tmp_path / "m", "noop_kernel")
     assert "x = x + 0" in (out / mu.REL).read_text() and "x = x + 0" not in f.read_text()
+
+
+def test_one_shot_cache_refresh_does_not_decide_but_a_per_round_change_does():
+    base = {"layer": 64, "settings.py:_config_path": 1}
+    cand = {"layer": 64, "settings.py:_config_path": 0}
+    d = td.count_diff(base, cand)
+    assert d["equal"] and d["one_shot"] == {"settings.py:_config_path": (1, 0)}
+    d = td.count_diff({"layer": 64}, {"layer": 64, "_mutant_noop": 4})
+    assert not d["equal"] and "_mutant_noop" in d["changed"]

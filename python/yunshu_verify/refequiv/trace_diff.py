@@ -135,15 +135,22 @@ def host_verdict(ci: dict, threshold_us: float) -> str:
 
 
 def count_diff(base: dict[str, int], cand: dict[str, int], top: int = 12) -> dict:
-    """Python call counts per hot function: ``{equal, changed: {fn: (base, cand)}}`` (the counts are exact, no noise)."""
+    """Python call counts per hot function: ``{equal, changed: {fn: (base, cand)}, one_shot}``. The counts are exact, except a
+    function called at most once in the whole window by both arms: that is a lazy or time-expired cache refresh (the settings
+    ``user_config_path`` / ``_config_path`` pair) landing in one arm's window and not the other's; it is listed in ``one_shot``
+    and never decides. A real per-round change is called once per counted round, far above this."""
     keys = set(base) | set(cand)
-    ch = {
-        k: (base.get(k, 0), cand.get(k, 0))
-        for k in keys
-        if base.get(k, 0) != cand.get(k, 0)
-    }
+    ch, one_shot = {}, {}
+    for k in keys:
+        b, c = base.get(k, 0), cand.get(k, 0)
+        if b == c:
+            continue
+        (one_shot if max(b, c) <= ONE_SHOT_MAX else ch)[k] = (b, c)
     top_items = dict(sorted(ch.items(), key=lambda kv: -abs(kv[1][1] - kv[1][0]))[:top])
-    return {"equal": not ch, "changed": top_items, "n_changed": len(ch)}
+    return {"equal": not ch, "changed": top_items, "n_changed": len(ch), "one_shot": one_shot}
+
+
+ONE_SHOT_MAX = 1
 
 
 def needs_speed_pairs(
