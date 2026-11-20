@@ -81,6 +81,7 @@ done
 # one record per job under .m3-home/m3run-jobs: queued (pid = this remote shell), then running (pid = run shell)
 job="$(date +%s)-$$-$RANDOM"
 recq=$(q1 "$REPO/.m3-home/m3run-jobs/$job")
+acqq=$(q1 "$REPO/.m3-home/tmp/$job.acq")   # marker the remote child creates only once it holds the lock
 wtq=$(q1 "$REPO/.m3-wt/$name")
 cmdq=$(q1 "$(q "$@")")
 remote=$(cat <<EOF
@@ -89,7 +90,6 @@ cd $(q1 "$REPO")
 grep -qx '.m3-wt/' .git/info/exclude || printf '.m3-wt/\n' >> .git/info/exclude
 mkdir -p .m3-home/models .m3-home/tmp .uv-cache .m3-wt .m3-home/m3run-jobs
 client=\$PPID   # the sshd session that spawned this shell; if it dies this shell is reparented (see client_gone)
-acqq=$(q1 "$REPO/.m3-home/tmp/$job.acq")   # created by the child only once it holds the lock
 export M3RUN_REC=$recq
 printf 'id=%s\nstate=queued\nlock=%s\npid=%s\nclient=%s\nqueued=%s\nwt=%s\ncmd=%s\n' $job $lock "\$\$" "\$client" "\$(date +%s)" $wtq $cmdq > "\$M3RUN_REC"
 trap 'rm -f -- "\$M3RUN_REC" $acqq' EXIT
