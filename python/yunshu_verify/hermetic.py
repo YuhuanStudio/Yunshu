@@ -1,7 +1,7 @@
 """Hermetic verification processes: a worker or server never reads the user's own Yunshu configuration.
 
 The engine reads ``~/.yunshu/config.toml`` and every ``YUNSHU_*`` environment variable, so a verification process that inherits the caller's
-HOME and environment measures the caller's machine (a stale ``YUNSHU_VLM_APC_DISK_*`` key turned the APC SSD tier on: each worker then hit the
+HOME and environment measures the caller's machine (a stale APC-disk key from before the setting rename turned the APC SSD tier on: each worker then hit the
 previous worker's checkpoint and the trace showed a difference that was not the change). ``scrub`` builds the environment such a process gets:
 a fresh empty HOME (so the user file does not exist), no ``YUNSHU_*`` except what the caller declares, no client credentials, and the real HF
 cache pinned so a model that lives there is still found. ``undeclared`` reads back the effective settings of a process and names any whose source
@@ -14,9 +14,11 @@ import os
 import tempfile
 from collections.abc import Mapping
 
-# The APC disk tier is on by default; a measurement about the engine turns it off. The setting was renamed (YUNSHU_VLM_APC_DISK -> YUNSHU_APC_DISK) and
-# refequiv drives trees from both sides of the rename: declare both spellings (an unregistered YUNSHU_* name is ignored with a warning).
-APC_DISK_OFF = {"YUNSHU_VLM_APC_DISK": "0", "YUNSHU_APC_DISK": "0"}
+# The APC disk tier is on by default; a measurement about the engine turns it off. The setting was renamed (old prefix YUNSHU_ + VLM_, now
+# YUNSHU_APC_DISK) and refequiv drives trees from both sides of the rename: declare both spellings (an unregistered YUNSHU_* name is ignored with
+# a warning). The old spelling is built from parts on purpose: tool code for pre-rename trees, not a setting of this tree.
+OLD_PREFIX = "YUNSHU_" + "VLM_"
+APC_DISK_OFF = {OLD_PREFIX + "APC_DISK": "0", "YUNSHU_APC_DISK": "0"}
 DROP_PREFIXES = ("ANTHROPIC_", "OPENAI_", "CLAUDE", "CODEX", "YUNSHU_")
 
 

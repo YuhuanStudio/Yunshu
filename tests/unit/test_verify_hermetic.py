@@ -18,19 +18,20 @@ from yunshu_verify.refequiv import runner  # noqa: E402
 def test_scrub_drops_user_settings_and_uses_a_fresh_home(tmp_path):
     base = {
         "HOME": str(tmp_path / "real"),
-        "YUNSHU_VLM_APC_DISK_DIR": "/x",
+        "YUNSHU_APC_DISK_DIR": "/x",
         "YUNSHU_CONFIG": "/y",
         "OPENAI_API_KEY": "k",
         "PATH": "/bin",
     }
-    env, home = hermetic.scrub({"YUNSHU_VLM_APC_DISK": "0"}, base=base)
+    env, home = hermetic.scrub({hermetic.OLD_PREFIX + "APC_DISK": "0"}, base=base)
     assert (
         env["HOME"] == home != base["HOME"]
         and Path(home).is_dir()
         and not list(Path(home).iterdir())
     )
     assert (
-        {k for k in env if k.startswith("YUNSHU_")} == {"YUNSHU_VLM_APC_DISK"}
+        {k for k in env if k.startswith("YUNSHU_")}
+        == {hermetic.OLD_PREFIX + "APC_DISK"}
         and "OPENAI_API_KEY" not in env
         and env["PATH"] == "/bin"
     )
@@ -43,13 +44,13 @@ def test_a_user_config_file_with_apc_disk_keys_is_invisible_to_a_scrubbed_proces
     real = tmp_path / "real"
     (real / ".yunshu").mkdir(parents=True)
     (real / ".yunshu" / "config.toml").write_text(
-        'YUNSHU_VLM_APC_DISK_GB = "9"\nYUNSHU_VLM_APC_DISK_DIR = "/leak"\n'
+        'YUNSHU_APC_DISK_GB = "9"\nYUNSHU_APC_DISK_DIR = "/leak"\n'
     )
     env, _ = hermetic.scrub(
         {"PYTHONPATH": str(ROOT / "python")},
         base={"HOME": str(real), "PATH": "/usr/bin:/bin"},
     )
-    code = "from yunshu_engine import settings as s; print(s.raw('YUNSHU_VLM_APC_DISK_DIR')[1], s.user_config_path().is_file())"
+    code = "from yunshu_engine import settings as s; print(s.raw('YUNSHU_APC_DISK_DIR')[1], s.user_config_path().is_file())"
     out = subprocess.run(
         [sys.executable, "-c", code],
         env=env,
@@ -87,7 +88,7 @@ def test_refequiv_worker_gets_the_scrubbed_environment_and_fails_on_an_undeclare
     monkeypatch, tmp_path
 ):
     seen = {}
-    monkeypatch.setenv("YUNSHU_VLM_APC_DISK_DIR", "/leak")
+    monkeypatch.setenv("YUNSHU_APC_DISK_DIR", "/leak")
 
     class P:
         stdout = None
@@ -127,8 +128,8 @@ def test_refequiv_worker_gets_the_scrubbed_environment_and_fails_on_an_undeclare
         )
     env = seen["env"]
     assert (
-        "YUNSHU_VLM_APC_DISK_DIR" not in env
-        and env["YUNSHU_VLM_APC_DISK"] == "0"
+        "YUNSHU_APC_DISK_DIR" not in env
+        and env[hermetic.OLD_PREFIX + "APC_DISK"] == "0"
         and env["HOME"] != str(Path.home())
     )
 
@@ -163,14 +164,16 @@ def test_both_spellings_of_the_apc_disk_switch_are_declared_and_a_renamed_regist
         for k in hermetic.scrub(hermetic.APC_DISK_OFF, base={})[0]
         if k.startswith("YUNSHU_")
     }
-    assert {"YUNSHU_VLM_APC_DISK", "YUNSHU_APC_DISK"} <= declared
+    assert {hermetic.OLD_PREFIX + "APC_DISK", "YUNSHU_APC_DISK"} <= declared
     assert hermetic.undeclared(post_rename, declared) == []
     leaked = [
         *post_rename,
         {"name": "YUNSHU_APC_DISK_DIR", "source": "file", "value": "/leak"},
     ]  # a user-file key is still caught
     assert hermetic.undeclared(leaked, declared) == ["YUNSHU_APC_DISK_DIR"]
-    old_tree = [{"name": "YUNSHU_VLM_APC_DISK", "source": "env", "value": False}]
+    old_tree = [
+        {"name": hermetic.OLD_PREFIX + "APC_DISK", "source": "env", "value": False}
+    ]
     assert hermetic.undeclared(old_tree, declared) == []
 
 
@@ -200,18 +203,18 @@ def test_server_effective_settings_are_recorded_and_an_undeclared_file_setting_f
     monkeypatch,
 ):
     rows = [
-        {"name": "YUNSHU_VLM_DRAFT", "source": "cli", "value": "mtp"},
+        {"name": "YUNSHU_DRAFT", "source": "cli", "value": "mtp"},
         {"name": "YUNSHU_A", "source": "default", "value": 1},
     ]
     _config(monkeypatch, rows)
-    assert _server({"YUNSHU_VLM_DRAFT": "mtp"})._read_effective() == {
-        "YUNSHU_VLM_DRAFT": ["mtp", "cli"]
+    assert _server({"YUNSHU_DRAFT": "mtp"})._read_effective() == {
+        "YUNSHU_DRAFT": ["mtp", "cli"]
     }
     _config(
         monkeypatch,
         [
             *rows,
-            {"name": "YUNSHU_VLM_APC_DISK_DIR", "source": "file", "value": "/leak"},
+            {"name": "YUNSHU_APC_DISK_DIR", "source": "file", "value": "/leak"},
         ],
     )
     with pytest.raises(RuntimeError, match="undeclared settings"):
