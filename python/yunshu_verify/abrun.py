@@ -187,6 +187,16 @@ def resolve_arm(name: str, spec: str, trees: Path | None = None, pin: bool = Fal
     return Arm(name, spec, commit, path, _dirty_hash(path))
 
 
+def check_mlx_pins(*arms: Arm) -> None:
+    """Refuse at submit an arm whose tree targets another MLX build than the venv it runs in (yunshu_verify.mlxpin)."""
+    from . import mlxpin
+
+    for arm in arms:
+        msg = mlxpin.mismatch(arm.name, arm.commit, arm.path, arm.python)
+        if msg:
+            raise InfraError(msg)
+
+
 def check_base_ancestor(base: Arm, cand: Arm) -> None:
     """The base must be an ancestor of the candidate, or the A/B also measures the base's commits the candidate lacks, reversed."""
     r = subprocess.run(
@@ -561,6 +571,7 @@ class Runner(ExtraStages):
             self.cand = resolve_arm("cand", a.cand, self.trees, pin=a.suite in GATE_SUITES)
             if not a.base_not_ancestor_ok:
                 check_base_ancestor(self.base, self.cand)
+            check_mlx_pins(self.base, self.cand)
             for arm, extra in ((self.base, self.base_env), (self.cand, self.cand_env)):
                 check_settings_env(arm.path, {**self.env, **extra}, arm.python)
             self.entry = catalog_entry(a.model)

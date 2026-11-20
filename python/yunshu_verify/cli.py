@@ -497,6 +497,7 @@ def cmd_refequiv(a) -> int:
         print(f"{a.model}: checkpoint {entry['dir']} not found in {[str(d) for d in session.model_dirs(a.models_dir)]}", file=sys.stderr)
         return 2
     base, cand = abrun.resolve_arm("base", a.base), abrun.resolve_arm("cand", a.cand, pin=True)
+    abrun.check_mlx_pins(base, cand)
     if queue.TREE is None:  # PM-SNAPSHOT-RULE: the queued job runs the tool from a frozen copy, not the live worktree
         queue.TREE = queue.snapshot_tree()
         print(f"refequiv tool tree: {queue.TREE}")
