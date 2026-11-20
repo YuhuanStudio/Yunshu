@@ -38,16 +38,13 @@ logger = logging.getLogger(__name__)
 BQ, BK, BD, WM, WN = 32, 32, 256, 2, 2
 MIN_ROWS = 1024
 _SCALE = BD**-0.5
-_STATE: dict[str, Any] = scope.Watched(
-    {
-        "installed": False,
-        "enabled": False,
-        "dispatches": 0,
-        "stock": 0,
-        "why": {},
-    },
-    switches=("enabled",),
-)
+_STATE: dict[str, Any] = {
+    "installed": False,
+    "enabled": False,
+    "dispatches": 0,
+    "stock": 0,
+    "why": {},
+}
 
 
 @cache
@@ -288,16 +285,15 @@ def arithmetic_id() -> str:
     )
 
 
-def _enabled_slow() -> bool:
-    return bool(scope.flag("attn_enabled", False, _STATE["enabled"]))
-
-
 def enabled() -> bool:
-    got = scope.frame_value("attn_enabled")
-    return _enabled_slow() if got is scope.MISS else got
+    return bool(_STATE["enabled"])
 
 
-scope.register("attn_enabled", _enabled_slow)
+def _set_enabled(value: bool) -> None:
+    _STATE["enabled"] = bool(value)
+
+
+scope.bind("attn_enabled", enabled, _set_enabled, False)
 
 
 def dispatches() -> int:
@@ -341,7 +337,7 @@ def _install() -> None:
     def scaled_dot_product_attention(
         queries, keys, values, cache, scale, mask, sinks=None
     ):
-        if enabled():
+        if _STATE["enabled"]:
             why = skip_reason(queries, keys, values, cache, scale, mask, sinks)
             if why is None:
                 return attend(queries, keys, values)

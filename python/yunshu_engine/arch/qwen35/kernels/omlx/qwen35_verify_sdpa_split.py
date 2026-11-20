@@ -57,26 +57,19 @@ _MODEL_ROW_EXACT = False
 
 def set_model_row_exact(flag: bool, family: str | None = None) -> None:
     """Every verify call of the loaded model uses the row-exact attention (spec on == off). With ``family`` the flag is that
-    family's own (read through kernels/scope.py), not the last loaded model's."""
+    family's own (kernels/scope.py makes it live while that family runs), not the last loaded model's."""
     global _MODEL_ROW_EXACT
     _MODEL_ROW_EXACT = bool(flag)
     if family is not None:
         scope.set_state(family, row_exact=bool(flag))
-    else:
-        scope.refresh()
 
 
-def _model_row_exact_slow() -> bool:
-    scoped = scope.lookup("row_exact")
-    return _MODEL_ROW_EXACT if scoped is None else bool(scoped)
+def _set_row_exact(value: bool) -> None:
+    global _MODEL_ROW_EXACT
+    _MODEL_ROW_EXACT = bool(value)
 
 
-def _model_row_exact() -> bool:
-    got = scope.frame_value("row_exact")
-    return _model_row_exact_slow() if got is scope.MISS else got
-
-
-scope.register("row_exact", _model_row_exact_slow)
+scope.bind("row_exact", lambda: _MODEL_ROW_EXACT, _set_row_exact)
 
 
 # MLX fast::ScaledDotProductAttention routes to the vector kernel only while
@@ -694,7 +687,7 @@ def verify_attention(queries, keys, values, scale, limit: int):
     """The verify-width causal attention this seam serves (``limit`` from ``_eligible``)."""
     q_len = queries.shape[-2]
     wide_from = min(limit + 1, _WIDE_MIN_ROWS)
-    if _model_row_exact() or is_row_exact_armed():
+    if _MODEL_ROW_EXACT or is_row_exact_armed():
         # MLX's vector kernel scores each query row exactly like a one-row decode call on the
         # same kernel plan; the tile kernels below round probabilities differently.
         return _row_exact_causal_sdpa(queries, keys, values, scale, limit)
@@ -716,7 +709,9 @@ def _note_split_miss(queries, keys) -> None:
 
     fallbacks.record(
         "verify_sdpa_split_unsupported",
-        lambda: f"queries={tuple(queries.shape)} keys={tuple(keys.shape)} dtype={queries.dtype}: stock attention",
+        lambda: (
+            f"queries={tuple(queries.shape)} keys={tuple(keys.shape)} dtype={queries.dtype}: stock attention"
+        ),
     )
 
 

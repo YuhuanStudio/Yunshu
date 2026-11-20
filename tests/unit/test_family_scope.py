@@ -1,4 +1,4 @@
-"""Per-family kernel switches read through the family scope: no last-loaded-wins, no unscoped forward with several families."""
+"""Per-family kernel switches: the active family's saved values are the live module values (no last-loaded-wins)."""
 
 import concurrent.futures
 
@@ -18,7 +18,10 @@ def _clean(monkeypatch):
 
 
 def test_two_families_keep_their_own_split_switch():
-    for fam in ("qwen35", "qwen4"):  # each family's own install() enabled the shared GDN kernel inside its scope
+    for fam in (
+        "qwen35",
+        "qwen4",
+    ):  # each family's own install() enabled the shared GDN kernel inside its scope
         with scope.family_scope(fam):
             scope.put("gdn_enabled", True)
     gdn_prefill.configure_split(True, apc_aligned=True, family="qwen35")
@@ -32,12 +35,34 @@ def test_two_families_keep_their_own_split_switch():
         assert not gdn_prefill.split_enabled()
 
 
-def test_a_forward_outside_the_scope_fails_when_several_families_are_loaded():
+def test_a_saved_read_outside_the_scope_fails_when_several_families_are_loaded():
     gdn_prefill.configure_split(True, family="qwen35")
-    assert gdn_prefill.split_enabled()  # one family: unscoped reads still work (single-model server)
+    assert (
+        scope.lookup("split") is True
+    )  # one family: unscoped reads still work (single-model server)
     gdn_prefill.configure_split(True, family="qwen4")
     with pytest.raises(scope.ScopeError):
-        gdn_prefill.split_enabled()
+        scope.lookup("split")
+
+
+def test_switching_family_changes_the_live_values_and_the_same_family_costs_nothing(
+    monkeypatch,
+):
+    gdn_prefill.configure_split(True, apc_aligned=True, family="qwen35")
+    gdn_prefill.configure_split(False, family="qwen4")
+    applied = []
+    real = scope._apply
+    monkeypatch.setattr(
+        scope, "_apply", lambda *a, **k: (applied.append(a), real(*a, **k))[1]
+    )
+    with scope.family_scope("qwen35"):
+        assert gdn_prefill._STATE["split"] is True
+    n = len(applied)
+    with scope.family_scope("qwen35"):  # same family again: no re-apply
+        pass
+    assert len(applied) == n
+    with scope.family_scope("qwen4"):
+        assert gdn_prefill._STATE["split"] is False
 
 
 def test_row_exact_is_per_family():
@@ -46,9 +71,9 @@ def test_row_exact_is_per_family():
     seam.set_model_row_exact(False, family="qwen35")
     seam.set_model_row_exact(True, family="qwen4")
     with scope.family_scope("qwen35"):
-        assert seam._model_row_exact() is False
+        assert seam._MODEL_ROW_EXACT is False
     with scope.family_scope("qwen4"):
-        assert seam._model_row_exact() is True
+        assert seam._MODEL_ROW_EXACT is True
 
 
 def test_scoped_executor_runs_jobs_in_the_family_scope():
@@ -70,29 +95,31 @@ def test_the_engine_executor_is_scoped():
 
 
 def test_chunked_recurrence_is_per_family(monkeypatch):
-    monkeypatch.setitem(gdn_prefill._STATE, "installed", True)  # skip the module patch itself
+    monkeypatch.setitem(
+        gdn_prefill._STATE, "installed", True
+    )  # skip the module patch itself
     monkeypatch.setitem(gdn_prefill._STATE, "chunked", True)
     gdn_prefill.install(chunked=True, family="qwen35")
     gdn_prefill.install(chunked=False, family="qwen4")  # installed last
     with scope.family_scope("qwen35"):
-        assert gdn_prefill._chunked() is True
+        assert gdn_prefill._STATE["chunked"] is True
     with scope.family_scope("qwen4"):
-        assert gdn_prefill._chunked() is False
-    assert gdn_prefill._STATE["chunked"] is True  # a family install no longer rewrites the process-wide value
+        assert gdn_prefill._STATE["chunked"] is False
+    assert (
+        scope._BASE["chunked"] is True
+    )  # a family install never rewrites the base (pre-scope) value
 
 
 def test_dense_lane_and_batch_invariant_flags_are_per_family():
     from yunshu_engine.blocks import kv
     from yunshu_engine.kernels import batch_invariant as bi
 
-    before = (kv.dense_lane_active(), bi._active())
     with scope.family_scope("qwen35"):
         kv.set_dense_lane(True)
         bi.set_active(False)
-        assert kv.dense_lane_active() is True and bi._active() is False
+        assert kv.dense_lane_active() is True and bi._STATE["active"] is False
     with scope.family_scope("qwen4"):
-        assert kv.dense_lane_active() is False and bi._active() is True
-    assert (kv.dense_lane_active(), bi._active()) == before  # the process value never moved
+        assert kv.dense_lane_active() is False and bi._STATE["active"] is True
     with scope.family_scope("qwen35"):
         assert kv.dense_lane_active() is True
 
@@ -111,29 +138,26 @@ def test_prefill_enable_switches_and_arming_are_per_family(monkeypatch):
             scope.put("gdn_enabled", True)
             arming.set_stock_rows(512)
             arming.configure_sum_policy(True)
-        with scope.family_scope("qwen4"):  # a second family's load: the runner build disables, its arming differs
+        with scope.family_scope(
+            "qwen4"
+        ):  # a second family's load: the runner build disables, its arming differs
             nax_prefill.disable()
             attn_prefill.disable()
             gdn_prefill.disable()
             arming.set_stock_rows(32)
             arming.configure_sum_policy(False)
-            assert not nax_prefill.enabled() and not attn_prefill.enabled() and not gdn_prefill._enabled()
+            assert (
+                not nax_prefill.enabled()
+                and not attn_prefill.enabled()
+                and not gdn_prefill._STATE["enabled"]
+            )
             assert arming.stock_rows() == 32 and arming.sum_policy() is False
         with scope.family_scope("qwen35"):
-            assert nax_prefill.enabled() and attn_prefill.enabled() and gdn_prefill._enabled()
+            assert (
+                nax_prefill.enabled()
+                and attn_prefill.enabled()
+                and gdn_prefill._STATE["enabled"]
+            )
             assert arming.stock_rows() == 512 and arming.sum_policy() is True
     finally:
         arming.reset()
-
-
-def test_flag_reads_default_and_value_without_allocating_state():
-    from yunshu_engine.kernels import scope
-
-    scope.reset()
-    with scope.family_scope("qwen35"):
-        assert scope.flag("k", "d", "u") == "d"  # a family with no state reads the default
-        assert "qwen35" not in scope._STATE  # and the read does not create an entry
-        scope.set_state("qwen35", k="v")
-        assert scope.flag("k", "d", "u") == "v"
-        assert scope.flag("other", "d", "u") == "d"
-    assert scope.flag("k", "d", "u") == "u"

@@ -208,7 +208,6 @@ def enable() -> bool:
     global _enabled, _dispatches
     if scope.put("nax_enabled", False):
         _enabled = False
-        scope.refresh()
     _dispatches = 0
     if not mlx_supported():
         return False
@@ -220,7 +219,6 @@ def enable() -> bool:
         return False
     if scope.put("nax_enabled", True):
         _enabled = True
-        scope.refresh()
     return True
 
 
@@ -236,23 +234,22 @@ def m5_class() -> bool:
     return bool(c.nax and c.m5_fragments)
 
 
-def _enabled_slow() -> bool:
-    return bool(scope.flag("nax_enabled", False, _enabled))
-
-
 def enabled() -> bool:
-    got = scope.frame_value("nax_enabled")
-    return _enabled_slow() if got is scope.MISS else got
+    return _enabled
 
 
-scope.register("nax_enabled", _enabled_slow)
+def _set_enabled(value: bool) -> None:
+    global _enabled
+    _enabled = bool(value)
+
+
+scope.bind("nax_enabled", enabled, _set_enabled, False)
 
 
 def disable() -> None:
     global _enabled, _dispatches
     if scope.put("nax_enabled", False):
         _enabled = False
-        scope.refresh()
     _dispatches = 0
 
 
@@ -275,7 +272,7 @@ def arithmetic_id() -> str:
 
 def eligible(m: int, k: int, n: int, bits: int, group: int, tiled: bool) -> bool:
     return bool(
-        enabled()
+        _enabled
         and 512 < m <= 8192
         and m % 128 == 0
         and k % 64 == 0
@@ -339,7 +336,7 @@ def split_matmul(
 
 def narrow_eligible(m: int, k: int, n: int, bits: int, group: int) -> bool:
     return bool(
-        enabled()
+        _enabled
         and 512 < m <= 8192
         and m % 128 == 0
         and k % 64 == 0
@@ -367,7 +364,7 @@ def matmul(x: mx.array, weight: mx.array, sbt: mx.array, *, bits: int) -> mx.arr
 
 def warmup(bits_used: set[int]) -> None:
     """Compile measured tile variants during model setup, before request TTFT."""
-    if not enabled():
+    if not _enabled:
         return
     x = mx.zeros((128, 64), dtype=mx.bfloat16)
     sbt = mx.zeros((1, 64, 2), dtype=mx.bfloat16)

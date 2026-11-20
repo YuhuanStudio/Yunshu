@@ -43,18 +43,21 @@ def install(**fields: int | bool) -> None:
     if unknown:
         raise TypeError(f"unknown arming field(s) {sorted(unknown)}; known: {FIELDS}")
     write_module = True
-    for key, value in fields.items():  # inside a family scope the value is that family's (kernels/scope.py)
+    for (
+        key,
+        value,
+    ) in (
+        fields.items()
+    ):  # inside a family scope the value is that family's (kernels/scope.py)
         write_module = scope.put(f"arming_{key}", value) and write_module
     if write_module:
         _state = replace(_state, **fields)
-        scope.refresh()
 
 
 def reset() -> None:
     """Back to nothing armed (tests; a model unload)."""
     global _state
     _state = Arming()
-    scope.refresh()
 
 
 def set_stock_rows(rows: int) -> None:
@@ -66,66 +69,57 @@ def configure_sum_policy(qualified: bool) -> None:
     install(sum_policy=bool(qualified), sum_reuse=False)
 
 
+def _bind(field: str) -> None:
+    def put(value, _f=field):
+        global _state
+        _state = replace(_state, **{_f: value})
+
+    scope.bind(
+        f"arming_{field}",
+        lambda _f=field: getattr(_state, _f),
+        put,
+        getattr(Arming(), field),
+    )
+
+
+for _field in FIELDS:
+    _bind(_field)
+
+
 def set_sum_context(ids) -> None:
     """A request's full prompt: group-sum reuse is on when the model qualifies and the prompt is long."""
     install(
         sum_reuse=bool(
-            sum_policy() and ids is not None and len(ids) >= SUM_REUSE_MIN_IDS
+            _state.sum_policy and ids is not None and len(ids) >= SUM_REUSE_MIN_IDS
         )
     )
 
 
-def _base() -> Arming:
-    return Arming(
-        **{f: scope.flag(f"arming_{f}", getattr(Arming(), f), getattr(_state, f)) for f in FIELDS}
-    )
-
-
 def current() -> Arming:
-    base = _base()
+    base = _state
     over = _scope.get()
     return replace(base, **over) if over else base
 
 
-def _stock_rows_slow() -> int:
+def stock_rows() -> int:
     over = _scope.get()
     if over is not None and "stock_rows" in over:
         return over["stock_rows"]
-    return scope.flag("arming_stock_rows", 0, _state.stock_rows)
-
-
-def _sum_policy_slow() -> bool:
-    over = _scope.get()
-    if over is not None and "sum_policy" in over:
-        return over["sum_policy"]
-    return scope.flag("arming_sum_policy", False, _state.sum_policy)
-
-
-def _sum_reuse_slow() -> bool:
-    over = _scope.get()
-    if over is not None and "sum_reuse" in over:
-        return over["sum_reuse"]
-    return scope.flag("arming_sum_reuse", False, _state.sum_reuse)
-
-
-def stock_rows() -> int:
-    got = scope.frame_value("arming_stock_rows")
-    return _stock_rows_slow() if got is scope.MISS else got
+    return _state.stock_rows
 
 
 def sum_policy() -> bool:
-    got = scope.frame_value("arming_sum_policy")
-    return _sum_policy_slow() if got is scope.MISS else got
+    over = _scope.get()
+    if over is not None and "sum_policy" in over:
+        return over["sum_policy"]
+    return _state.sum_policy
 
 
 def sum_reuse() -> bool:
-    got = scope.frame_value("arming_sum_reuse")
-    return _sum_reuse_slow() if got is scope.MISS else got
-
-
-scope.register("arming_stock_rows", _stock_rows_slow)
-scope.register("arming_sum_policy", _sum_policy_slow)
-scope.register("arming_sum_reuse", _sum_reuse_slow)
+    over = _scope.get()
+    if over is not None and "sum_reuse" in over:
+        return over["sum_reuse"]
+    return _state.sum_reuse
 
 
 @contextlib.contextmanager
@@ -136,9 +130,7 @@ def scoped(**fields: int | bool) -> Iterator[Arming]:
         raise TypeError(f"unknown arming field(s) {sorted(unknown)}; known: {FIELDS}")
     merged = {**(_scope.get() or {}), **fields}
     token = _scope.set(merged)
-    scope.refresh()
     try:
         yield current()
     finally:
         _scope.reset(token)
-        scope.refresh()

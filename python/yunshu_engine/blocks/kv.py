@@ -118,9 +118,7 @@ def _stock_batch_kv_classes() -> tuple:
     return hit
 
 
-_STATE: dict = scope.Watched(
-    {"installed": False, "format": None, "dense_lane": False}, switches=("dense_lane",)
-)
+_STATE: dict = {"installed": False, "format": None, "dense_lane": False}
 
 
 def supports(language_model: Any) -> bool:
@@ -169,15 +167,14 @@ def set_dense_lane(active: bool) -> None:
 
 def dense_lane_active() -> bool:
     """Whether single-row KVCache attention currently routes through the ragged kernel."""
-    got = scope.frame_value("dense_lane")
-    return _dense_lane_slow() if got is scope.MISS else got
+    return bool(_STATE["dense_lane"])
 
 
-def _dense_lane_slow() -> bool:
-    return bool(scope.flag("dense_lane", False, _STATE["dense_lane"]))
+def _set_dense_lane(value: bool) -> None:
+    _STATE["dense_lane"] = bool(value)
 
 
-scope.register("dense_lane", _dense_lane_slow)
+scope.bind("dense_lane", dense_lane_active, _set_dense_lane, False)
 
 
 def _lane_length(cache: Any) -> int | None:
@@ -231,7 +228,7 @@ def dense_lane_attention(queries: mx.array, cache: Any, scale: float):
     """The ragged kernel over a one-row stock cache (``_lane_length``) after
     ``update_and_fetch`` stored this step's keys, or None when the call is not
     the lane's (lane off, other cache, shape or dtype)."""
-    if not dense_lane_active():
+    if not _STATE["dense_lane"]:
         return None
     n = _lane_length(cache)
     if n is None:
@@ -290,7 +287,7 @@ def _attention(
     B, L, _ = x.shape
     limit = _window_limit() if verify else 8
     if not (
-        dense_lane_active()
+        _STATE["dense_lane"]
         and B == 1
         and limit >= L  # prefill keeps the stock path
         and x.dtype == mx.bfloat16

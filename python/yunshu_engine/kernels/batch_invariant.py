@@ -36,9 +36,7 @@ logger = logging.getLogger(__name__)
 
 MAX_ROWS = 8
 MIN_ROWS = 4
-_STATE: dict = scope.Watched(
-    {"installed": False, "active": True, "providers": None}, switches=("active",)
-)
+_STATE: dict = {"installed": False, "active": True, "providers": None}
 
 
 @dataclass(frozen=True)
@@ -63,16 +61,11 @@ def set_active(active: bool) -> None:
         _STATE["active"] = bool(active)
 
 
-def _active_slow() -> bool:
-    return bool(scope.flag("bi_active", True, _STATE["active"]))
+def _set_active(value: bool) -> None:
+    _STATE["active"] = bool(value)
 
 
-def _active() -> bool:
-    got = scope.frame_value("bi_active")
-    return _active_slow() if got is scope.MISS else got
-
-
-scope.register("bi_active", _active_slow)
+scope.bind("bi_active", lambda: _STATE["active"], _set_active, True)
 
 
 def scaled_linear_types() -> tuple:
@@ -129,7 +122,7 @@ def _sg8():
 def invariant_linear(linear: Any, x: mx.array, exact_fallback) -> mx.array:
     """Row-invariant projection for a marked target layer, else ``exact_fallback``."""
     if (
-        _active()
+        _STATE["active"]
         and getattr(linear, "_yunshu_invariant", False)
         and isinstance(linear, nn.QuantizedLinear)
         and x.ndim == 3
@@ -188,9 +181,7 @@ def _zero_row(x: mx.array) -> mx.array:
     return z
 
 
-def _install_packed(
-    model: Any, providers: Providers, mtp_engaged: bool = False
-) -> int:
+def _install_packed(model: Any, providers: Providers, mtp_engaged: bool = False) -> int:
     """Repack eligible 4-bit target projections for the M5 tensor unit and pad
     single-row calls to 2 rows: the packed tensor-unit kernel is row-invariant
     for 2..8 rows (docs/.../nax-packed-invariance.jsonl) but 1 row takes a
@@ -201,7 +192,7 @@ def _install_packed(
         orig = cls.__call__
 
         def call(self, x):
-            if _active() and x.ndim == 3 and x.shape[0] * x.shape[1] == 1:
+            if _STATE["active"] and x.ndim == 3 and x.shape[0] * x.shape[1] == 1:
                 pad = mx.concatenate([x, _zero_row(x)], axis=1)
                 return orig(self, pad)[:, :1]
             return orig(self, x)
@@ -273,17 +264,17 @@ def install(
         orig_quantized = ops._target_verify_quantized_linear
 
         def inv_linear(linear, x):
-            if not _active():
+            if not _STATE["active"]:
                 return orig_linear(linear, x)
             return invariant_linear(linear, x, exact_rows)
 
         def inv_linears(linears, x):
-            if not _active():
+            if not _STATE["active"]:
                 return orig_linears(linears, x)
             return tuple(inv_linear(linear, x) for linear in linears)
 
         def inv_quantized(linear, x):
-            if not _active():
+            if not _STATE["active"]:
                 return orig_quantized(linear, x)
             return inv_linear(linear, x)
 
@@ -301,7 +292,7 @@ def install(
 
         def call(self, x):
             if (
-                _active()
+                _STATE["active"]
                 and getattr(self, "_yunshu_invariant", False)
                 and x.ndim == 3
             ):
@@ -328,22 +319,22 @@ def install(
         }
 
         def v_linear(self, linear, x):
-            if not _active():
+            if not _STATE["active"]:
                 return orig_v["_linear"](self, linear, x)
             return inv_linear(linear, x)
 
         def v_linears(self, linears, x):
-            if not _active():
+            if not _STATE["active"]:
                 return orig_v["_linears"](self, linears, x)
             return inv_linears(linears, x)
 
         def v_quantized_linear(self, linear, x):
-            if not _active():
+            if not _STATE["active"]:
                 return orig_v["quantized_linear"](self, linear, x)
             return inv_linear(linear, x)
 
         def v_quantized_argmax(self, linear, x, *args, **kwargs):
-            if not _active():
+            if not _STATE["active"]:
                 return orig_v["quantized_argmax"](self, linear, x, *args, **kwargs)
             if kwargs.get("token_mask") is not None or (args and args[0] is not None):
                 return None
