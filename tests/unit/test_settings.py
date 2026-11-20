@@ -394,20 +394,28 @@ def test_old_renamed_name_is_an_unknown_setting(monkeypatch):
 
 
 def test_no_old_vlm_setting_spelling_in_code_or_tests():
+    import subprocess
+
+    # tracked files only: a gitignored local build (python/yunshu_gateway/console_static) is not source
+    tracked = subprocess.run(
+        ["git", "ls-files", "python", "tests", "scripts"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
     scanned = 0
     hits = []
-    for root in ("python", "tests", "scripts"):
-        for path in (ROOT / root).rglob("*"):
-            if not path.is_file() or "__pycache__" in path.parts:
-                continue
-            if path.resolve() == Path(__file__).resolve():
-                continue
-            try:
-                text = path.read_text(encoding="utf-8")
-            except UnicodeDecodeError:
-                continue
-            scanned += 1
-            if _OLD_PREFIX in text:
-                hits.append(str(path.relative_to(ROOT)))
+    for rel in tracked:
+        path = ROOT / rel
+        if not path.is_file() or path.resolve() == Path(__file__).resolve():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        scanned += 1
+        if _OLD_PREFIX in text:
+            hits.append(rel)
     assert scanned > 100
     assert hits == []
