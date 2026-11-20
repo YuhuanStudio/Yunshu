@@ -11,7 +11,7 @@ Provides infrastructure for production-grade diffusion inference:
 
 Integration:
   - Used by image_engine / image_pipeline for image generation
-  - LoRA offloader integrates with lora_manager
+  - LoRA offloader integrates with the engine LoRA bank (round_driver/lora.py)
 
 Reference:
   - diffusers: DDIMScheduler, DPMSolverMultistepScheduler

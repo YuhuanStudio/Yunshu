@@ -417,8 +417,6 @@ class TestAttentionOptimization:
         )
         optimizations = opt.optimize_attention(model, cfg)
         assert "gqa_no_kv_expansion" in optimizations
-        assert model._yunshu_gqa_mode is True
-        assert model._yunshu_gqa_kv_heads == 4
 
     def test_mha_optimization_applied(self):
         model = FakeModel(None)
@@ -431,7 +429,6 @@ class TestAttentionOptimization:
         )
         optimizations = opt.optimize_attention(model, cfg)
         assert "mha_batched_attention" in optimizations
-        assert model._yunshu_mha_batched is True
 
     def test_mqa_optimization_applied(self):
         model = FakeModel(None)
@@ -470,7 +467,6 @@ class TestAttentionOptimization:
         )
         optimizations = opt.optimize_attention(model, cfg)
         assert "swa_token_skip" in optimizations
-        assert model._yunshu_swa_window == 4096
 
     def test_optimize_uses_detected_config(self):
         """optimize_attention uses the internally detected config if none passed."""
@@ -526,14 +522,6 @@ class TestMoEConfigure:
         opt = MoEEfficiencyOptimizer()
         result = opt.configure(model, 4, 8)
         assert result["top_k"] == 4  # capped
-
-    def test_model_hints_set(self):
-        model = FakeModel(None)
-        opt = MoEEfficiencyOptimizer()
-        opt.configure(model, 64, 8)
-        assert model._yunshu_moe_optimized is True
-        assert model._yunshu_moe_num_experts == 64
-        assert model._yunshu_moe_top_k == 8
 
     def test_cache_experts_initialized(self):
         model = FakeModel(None)

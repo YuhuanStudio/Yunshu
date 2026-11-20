@@ -1,8 +1,7 @@
 """Production hardening tests — stress and integration tests for robustness.
 
-Covers 8 categories of production-critical scenarios:
+Covers 7 categories of production-critical scenarios:
 1. Streaming cancellation mid-generation — verify resources cleaned up
-2. Concurrent LoRA adapter acquire/release — verify no ref count leaks
 3. Empty/zero-length inputs — verify no crashes
 4. Timeout during generation — verify cleanup
 5. OOM during generation — verify mx.clear_cache is called
@@ -17,10 +16,6 @@ import threading
 import time
 from unittest.mock import MagicMock, patch
 
-from yunshu_engine.lora_manager import (
-    LoRAAdapterEntry,
-    LoRAAdapterManager,
-)
 from yunshu_engine.request_tracker import (
     ActiveGeneration,
     RequestTracker,
@@ -107,123 +102,6 @@ class TestStreamingCancellation:
         )
         time.sleep(0.01)
         assert gen.elapsed_s > 0
-
-
-# ═══════════════════════════════════════════════════════════════
-# 2. Concurrent LoRA Adapter Acquire/Release
-# ═══════════════════════════════════════════════════════════════
-
-
-class TestConcurrentLoRARefs:
-    """Verify LoRA adapter ref counts don't leak under concurrent access."""
-
-    def _make_manager(self, max_loras=4):
-        mgr = LoRAAdapterManager(max_loras=max_loras)
-        # Mock base model to avoid MLX dependency
-        mgr._base_model = MagicMock()
-        mgr._base_model_copy = {"weights": "saved"}
-        for i in range(max_loras):
-            mgr.register_adapter(f"adapter-{i}", f"/tmp/adapter-{i}")
-            # Mark as loaded to skip actual apply
-            mgr._adapters[f"adapter-{i}"].is_loaded = True
-        return mgr
-
-    def test_acquire_increments_ref_count(self):
-        """acquire_adapter must increment ref_count."""
-        mgr = self._make_manager()
-        assert mgr._adapters["adapter-0"].ref_count == 0
-        mgr.acquire_adapter("adapter-0")
-        assert mgr._adapters["adapter-0"].ref_count == 1
-        mgr.acquire_adapter("adapter-0")
-        assert mgr._adapters["adapter-0"].ref_count == 2
-
-    def test_release_decrements_ref_count(self):
-        """release_adapter must decrement ref_count."""
-        mgr = self._make_manager()
-        mgr.acquire_adapter("adapter-0")
-        mgr.acquire_adapter("adapter-0")
-        assert mgr._adapters["adapter-0"].ref_count == 2
-        mgr.release_adapter("adapter-0")
-        assert mgr._adapters["adapter-0"].ref_count == 1
-        mgr.release_adapter("adapter-0")
-        assert mgr._adapters["adapter-0"].ref_count == 0
-
-    def test_release_below_zero_clamped(self):
-        """release_adapter with ref_count=0 should not go negative."""
-        mgr = self._make_manager()
-        mgr.release_adapter("adapter-0")  # ref_count stays 0
-        assert mgr._adapters["adapter-0"].ref_count == 0
-
-    def test_concurrent_acquire_release_no_leak(self):
-        """Many concurrent acquire/release cycles must end at ref_count=0."""
-        mgr = self._make_manager()
-        errors = []
-
-        def _worker(adapter_id, cycles=50):
-            try:
-                for _ in range(cycles):
-                    mgr.acquire_adapter(adapter_id)
-                    mgr.release_adapter(adapter_id)
-            except Exception as e:
-                errors.append(e)
-
-        threads = [
-            threading.Thread(target=_worker, args=(f"adapter-{i}",)) for i in range(4)
-        ]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(timeout=10.0)
-
-        assert not errors, f"Concurrent errors: {errors}"
-        for i in range(4):
-            assert mgr._adapters[f"adapter-{i}"].ref_count == 0, (
-                f"adapter-{i} leaked ref_count={mgr._adapters[f'adapter-{i}'].ref_count}"
-            )
-
-    def test_acquire_unknown_adapter_returns_false(self):
-        """acquire_adapter for unregistered adapter returns False."""
-        mgr = self._make_manager()
-        assert mgr.acquire_adapter("nonexistent") is False
-
-    def test_release_unknown_adapter_safe(self):
-        """release_adapter for unregistered adapter must not raise."""
-        mgr = self._make_manager()
-        mgr.release_adapter("nonexistent")  # should not raise
-
-    def test_shutdown_clears_all_refs(self):
-        """shutdown() must zero out all ref counts."""
-        mgr = self._make_manager()
-        for i in range(4):
-            mgr.acquire_adapter(f"adapter-{i}")
-        assert all(mgr._adapters[f"adapter-{i}"].ref_count > 0 for i in range(4))
-        mgr.shutdown()
-        # All adapters should be gone after shutdown
-        assert len(mgr._adapters) == 0
-
-    def test_concurrent_acquire_release_stress(self):
-        """High-contention stress: many threads acquiring/releasing same adapter."""
-        mgr = self._make_manager()
-        N_THREADS = 8
-        N_CYCLES = 100
-        errors = []
-
-        def _stress():
-            try:
-                for _ in range(N_CYCLES):
-                    mgr.acquire_adapter("adapter-0")
-                    mgr.release_adapter("adapter-0")
-            except Exception as e:
-                errors.append(e)
-
-        threads = [threading.Thread(target=_stress) for _ in range(N_THREADS)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(timeout=30.0)
-
-        assert not errors, f"Stress test errors: {errors}"
-        assert mgr._adapters["adapter-0"].ref_count == 0
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -977,18 +855,3 @@ class TestResourceCleanup:
         assert tracker.active_count == 2
         tracker.unregister("r1")
         assert tracker.active_count == 1
-
-    def test_lora_shutdown_idempotent(self):
-        """Calling shutdown() twice is safe."""
-        mgr = LoRAAdapterManager()
-        mgr.register_adapter("a1", "/tmp/a1")
-        mgr.shutdown()
-        mgr.shutdown()  # Should not raise
-
-    def test_lora_entry_defaults(self):
-        """LoRAAdapterEntry defaults are safe."""
-        entry = LoRAAdapterEntry(adapter_id="test", adapter_path="/tmp/test")
-        assert entry.is_loaded is False
-        assert entry.is_merged is False
-        assert entry.ref_count == 0
-        assert entry.estimated_bytes == 0

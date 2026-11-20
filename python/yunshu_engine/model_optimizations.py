@@ -500,29 +500,22 @@ class AttentionOptimizer:
 
         # GQA: flag to avoid KV expansion in cache
         if attention_config.attention_type == AttentionType.GQA:
-            model._yunshu_gqa_mode = True
-            model._yunshu_gqa_kv_heads = attention_config.num_kv_heads
-            model._yunshu_gqa_q_heads = attention_config.num_heads
             optimizations.append("gqa_no_kv_expansion")
 
         # MHA: batched attention hint
         if attention_config.attention_type == AttentionType.MHA:
-            model._yunshu_mha_batched = True
             optimizations.append("mha_batched_attention")
 
         # MQA: single KV head optimisation
         if attention_config.attention_type == AttentionType.MQA:
-            model._yunshu_mqa_mode = True
             optimizations.append("mqa_single_kv")
 
         # MLA: latent compression
         if attention_config.mla_mode:
-            model._yunshu_mla_mode = True
             optimizations.append("mla_latent_cache")
 
         # SWA: sliding window mask hint
         if attention_config.sliding_window is not None:
-            model._yunshu_swa_window = attention_config.sliding_window
             optimizations.append("swa_token_skip")
 
         if optimizations:
@@ -622,11 +615,6 @@ class MoEEfficiencyOptimizer:
         # Cache most common experts (top-k are always cached)
         for i in range(min(self._top_k * 2, num_experts)):
             self._cached_experts.add(i)
-
-        # Set model hints
-        model._yunshu_moe_optimized = True
-        model._yunshu_moe_num_experts = num_experts
-        model._yunshu_moe_top_k = self._top_k
 
         logger.info(
             f"MoE efficiency optimizer: {num_experts} experts, "

@@ -150,9 +150,7 @@ TECHNIQUES = [
         "OPT-IN",
         None,
         [],
-        "lora_manager.py is a secondary text-LLM path (NOT the product — image LoRA is). "
-        "fixed a real crash there: mx.array(x, stream=mx.cpu) is invalid API → broke "
-        "base-model snapshot on every real model (unit tests use mocks). Left ungated by intent.",
+        "round_driver/lora.py serves text LoRA adapters (row-selected bank); image LoRA is separate.",
     ),
     (
         "KV-quant (KIVI 2-bit/4-bit)",

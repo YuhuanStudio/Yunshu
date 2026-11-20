@@ -79,19 +79,6 @@
 3	python/yunshu_engine/kernels/tensorfold/lane_qmm.py	no-any-return	Returning Any from function declared to return "array"
 1	python/yunshu_engine/kernels/tensorfold/lane_qmm.py	operator	"object" not callable
 2	python/yunshu_engine/kv_optimizations.py	assignment	Incompatible types in assignment (expression has type "float", variable has type "int")
-1	python/yunshu_engine/lora_manager.py	arg-type	Argument 1 to "from_base" of "LoRAEmbedding" has incompatible type "Embedding | QuantizedEmbedding"; expected "Embedding"
-1	python/yunshu_engine/lora_manager.py	arg-type	Argument 1 to "from_base" of "LoRALinear" has incompatible type "Linear | QuantizedLinear"; expected "Linear"
-1	python/yunshu_engine/lora_manager.py	arg-type	Argument 1 to "linear_to_lora_layers" has incompatible type "None"; expected Module
-1	python/yunshu_engine/lora_manager.py	assignment	Incompatible types in assignment (expression has type "LoRAAdapterEntry | None", variable has type "LoRAAdapterEntry")
-1	python/yunshu_engine/lora_manager.py	assignment	Incompatible types in assignment (expression has type "tuple[()]", variable has type "tuple[type[SwitchLinear], type[QuantizedSwitchLinear]]")
-1	python/yunshu_engine/lora_manager.py	assignment	Incompatible types in assignment (expression has type "tuple[()]", variable has type "type[LoRAEmbedding]")
-1	python/yunshu_engine/lora_manager.py	assignment	Incompatible types in assignment (expression has type "tuple[()]", variable has type "type[LoRASwitchLinear]")
-1	python/yunshu_engine/lora_manager.py	assignment	Incompatible types in assignment (expression has type "tuple[type[Embedding]]", variable has type "tuple[type[Embedding], type[QuantizedEmbedding]]")
-1	python/yunshu_engine/lora_manager.py	attr-defined	"None" has no attribute "config"
-2	python/yunshu_engine/lora_manager.py	attr-defined	"None" has no attribute "load_weights"
-2	python/yunshu_engine/lora_manager.py	attr-defined	"None" has no attribute "named_modules"
-2	python/yunshu_engine/lora_manager.py	attr-defined	"None" has no attribute "update_modules"
-2	python/yunshu_engine/lora_manager.py	misc	Cannot assign to a type
 2	python/yunshu_engine/media_tokens.py	no-any-return	Returning Any from function declared to return "tuple[int, int] | None"
 1	python/yunshu_engine/mlx_executor.py	attr-defined	Module has no attribute "generation_stream"
 3	python/yunshu_engine/model_card.py	no-any-return	Returning Any from function declared to return "dict[Any, Any]"
@@ -131,7 +118,6 @@
 1	python/yunshu_engine/tool_format.py	no-any-return	Returning Any from function declared to return "tuple[ToolFormat, ...]"
 2	python/yunshu_engine/tool_format.py	union-attr	Item "None" of "Any | dict[Any, Any] | None" has no attribute "get"
 1	python/yunshu_engine/tracing.py	no-any-return	Returning Any from function declared to return "int"
-1	python/yunshu_engine/turbo_quant.py	arg-type	Argument 1 to "dequantize" of "KVQuantizer" has incompatible type "bytes | list[Any]"; expected "bytes"
 1	python/yunshu_engine/utils/hardware.py	assignment	Incompatible types in assignment (expression has type "None", variable has type Module)
 1	python/yunshu_engine/utils/hardware.py	assignment	Incompatible types in assignment (expression has type "float", variable has type "int")
 1	python/yunshu_engine/utils/hardware.py	no-any-return	Returning Any from function declared to return "str"

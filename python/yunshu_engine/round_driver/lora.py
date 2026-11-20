@@ -41,9 +41,45 @@ import mlx.core as mx
 import mlx.nn as nn
 
 from .. import settings
-from ..lora_manager import normalize_lora_key
 
 logger = logging.getLogger(__name__)
+
+
+def normalize_lora_key(key: str) -> tuple[str, str] | None:
+    """Map a raw adapter weight key to ``(module_path, 'a'|'b')``.
+
+    Handles both naming conventions:
+
+    * **MLX-LM**: ``"<path>.lora_a"`` / ``"<path>.lora_b"``
+    * **HuggingFace / PEFT**: ``"base_model.model.<path>.lora_A.weight"`` /
+      ``".lora_B.weight"`` (also the ``.lora_A.<adapter_name>.weight`` variant).
+
+    The PEFT ``"base_model.model."`` wrapper prefix is stripped so the returned
+    ``module_path`` lives in the base model's ``named_modules()`` namespace.
+    Returns ``None`` for keys that are not a LoRA A/B weight.
+
+    NOTE: this normalizes *names* only. PEFT stores ``lora_A``/``lora_B`` with a
+    different shape/transpose convention than mlx-lm's ``LoRALinear``; loading a
+    genuine PEFT adapter may still need a transpose. Name normalization keeps an
+    HF-named adapter from being *silently dropped* at the detection stage, but
+    full PEFT-shape support is not verified here (no PEFT adapter on disk).
+    """
+    k = key
+    if k.startswith("base_model.model."):
+        k = k[len("base_model.model.") :]
+    # Match the LoRA A/B tag wherever it appears; the module path is the prefix
+    # before it. find() (not endswith) handles the ``.weight`` /
+    # ``.<adapter_name>.weight`` suffixes PEFT appends.
+    for tag, ab in (
+        (".lora_A", "a"),
+        (".lora_B", "b"),
+        (".lora_a", "a"),
+        (".lora_b", "b"),
+    ):
+        idx = k.find(tag)
+        if idx != -1:
+            return k[:idx], ab
+    return None
 
 
 class RowLoRALinear(nn.Module):

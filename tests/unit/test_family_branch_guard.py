@@ -55,7 +55,6 @@ ALLOW: dict[str, tuple[int, str]] = {
         9,
         "the Hugging Face rope_type name 'llama3' (RopeScalingType.LLAMA3) and its three config keys (llama3_low_freq_factor, llama3_high_freq_factor, llama3_original_max_position) on RopeScalingConfig: spec names, not family branches",
     ),
-    "yunshu_engine/roofline.py": (4, "roofline example model names in a report table"),
     "yunshu_engine/settings.py": (
         6,
         "setting names YUNSHU_GEMMA4_ASSISTANT / YUNSHU_QWEN4_*",
