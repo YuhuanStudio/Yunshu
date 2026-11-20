@@ -47,6 +47,17 @@ def route_checks() -> tuple[list[tuple[str, bool, tuple[str, ...]]], dict[str, s
 def _dict_keys(tree: ast.Module, name: str) -> list[str]:
     keys: list[str] = []
     for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == name
+            and isinstance(node.value, ast.Dict)
+        ):  # an annotated table (``GATE_STAGES: dict[...] = {...}``) reads like a plain one
+            keys += [
+                cast("str", k.value)
+                for k in node.value.keys
+                if isinstance(k, ast.Constant)
+            ]
         if isinstance(node, ast.Assign):
             for t in node.targets:
                 if (
