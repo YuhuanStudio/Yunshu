@@ -108,3 +108,17 @@ def test_reference_cache_key_changed_with_the_algorithm():
     from yunshu_verify import abkld
 
     assert "ref-fp32-attention-v3" not in inspect.getsource(abkld)
+
+
+def test_exact_gdn_loads_when_capture_runs_as_a_script():
+    """The reference server runs capture.py as a script, not as kldcap.capture: a relative import broke the first pilot (rc=1)."""
+    import subprocess
+
+    code = (
+        "import importlib.util, sys; p = sys.argv[1]; "
+        "spec = importlib.util.spec_from_file_location('capture_as_script', p); m = importlib.util.module_from_spec(spec); "
+        "spec.loader.exec_module(m); assert m.load_exactgdn().exact_recurrence"
+    )
+    path = Path(__file__).resolve().parents[2] / "scripts" / "kldcap" / "capture.py"
+    r = subprocess.run([sys.executable, "-I", "-c", code, str(path)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-400:]

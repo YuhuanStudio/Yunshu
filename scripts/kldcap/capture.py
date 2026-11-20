@@ -169,6 +169,16 @@ GDN_CALLS = [0]
 HYBRID_ARCHS = ("qwen3_5", "qwen4")
 
 
+def load_exactgdn():
+    """The serve process runs this file as a script (no package): fall back to a plain import from its own directory."""
+    try:
+        from . import exactgdn
+    except ImportError:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import exactgdn
+    return exactgdn
+
+
 def exact_gdn(arch: str) -> None:
     """Reference arm: the GatedDeltaNet recurrence is the independent fp32 per-token one (exactgdn), not the served tree's kernel.
     Fails closed when the family has GDN layers and no module could be patched."""
@@ -176,7 +186,7 @@ def exact_gdn(arch: str) -> None:
 
     import mlx.core as mx
 
-    from . import exactgdn
+    exactgdn = load_exactgdn()
 
     if arch not in HYBRID_ARCHS:
         return
