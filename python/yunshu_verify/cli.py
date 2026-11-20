@@ -478,6 +478,12 @@ def cmd_nightly(a) -> int:
     return 1 if failed else 0
 
 
+def refequiv_label(model_id: str, base: str, cand: str) -> str:
+    """One label per (pair, model): gpuq refuses a duplicate active label, so a label of the model alone made a second refequiv (another pair)
+    fail at submit while the first ran."""
+    return f"verify2-refequiv-{model_id}-{base[:7]}-{cand[:7]}"
+
+
 def cmd_refequiv(a) -> int:
     """Refactor equivalence of two commits on one catalog model: Metal dispatch trace + host overhead per round (one gpuq job)."""
     from .refequiv import runner as rq
@@ -503,7 +509,7 @@ def cmd_refequiv(a) -> int:
     for m in modes:
         argv += ["--mode", m]
     g = Gpuq()
-    jid = g.submit(f"verify2-refequiv-{entry['id']}", ["env", f"PYTHONPATH={tool_tree}/python", *argv], timeout_min=10 + 6 * len(modes),
+    jid = g.submit(refequiv_label(entry["id"], base.commit, cand.commit), ["env", f"PYTHONPATH={tool_tree}/python", *argv], timeout_min=10 + 6 * len(modes),
                    mem_gb=float(entry.get("mem_gb", 60)) * 2, priority=a.priority, quiet=True)  # fmt: skip
     print(f"refequiv {base.commit[:8]} -> {cand.commit[:8]} on {entry['id']} ({','.join(modes)}): gpuq job {jid}")
     job = g.wait(jid)

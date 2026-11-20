@@ -35,3 +35,10 @@ def test_two_concurrent_builds_of_one_sha_both_succeed(tmp_path):
     [t.start() for t in ts]
     [t.join() for t in ts]
     assert not errs and (path / "f").read_text() == "x"
+
+
+def test_refequiv_labels_of_two_pairs_differ():
+    from yunshu_verify import cli
+
+    a = cli.refequiv_label("m", "aaaaaaa1", "bbbbbbb1")
+    assert a != cli.refequiv_label("m", "aaaaaaa1", "ccccccc1") and a.startswith("verify2-refequiv-m-")
