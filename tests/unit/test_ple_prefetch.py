@@ -482,3 +482,46 @@ def test_default_row_cache_serves_repeat_rows(tmp_path):
         assert pf.cache_lookups > 0 and pf.cache_hits > 0 and pf._cache
     finally:
         pf.close()
+
+
+def test_awaiting_a_prefetch_queued_behind_another_spans_read_does_not_deadlock(
+    tmp_path,
+):
+    """8 concurrent prompts on tiny Flash-Next hung to the client's 300 s timeout: the MLX thread awaited span A's future (counted as a
+    foreground read) while the one-thread pool ran span B first, and B's gate waits for the foreground count to drop. Before the fix this
+    test's reader thread never returned."""
+    import time
+
+    _, table = _pair(tmp_path)
+    pf = pp.PLEPrefetch(table, _params())
+    other = _tokens(31, 96).tolist()  # span B: another prompt's, queued first
+    built = _tokens(
+        32, 64
+    ).tolist()  # span A: the one the MLX thread needs now, queued second
+    real = pf._reader.read
+
+    def slow_read(*a, **k):
+        time.sleep(
+            0.3
+        )  # the MLX thread is awaiting A before B's gate is first evaluated
+        return real(*a, **k)
+
+    pf._reader.read = slow_read
+    assert pf.submit_span(other, 0, 96)
+    assert pf.submit_span(built, 0, 64)
+    pf.begin(len(built), 0, 64)
+    row_ids = pf._current.row_ids
+    out: list = []
+    t = threading.Thread(target=lambda: out.append(pf._read_rows(row_ids)), daemon=True)
+    t.start()
+    t.join(timeout=20)
+    stuck = t.is_alive()
+    with pf._idle:  # unblock a stuck run (cancel() would also drop the current span, whose gate then waits for ever)
+        pf._foreground = 0
+        pf._idle.notify_all()
+    t.join(timeout=10)
+    pf.close()
+    assert not stuck, (
+        "the MLX thread is stuck awaiting a prefetch that is queued behind a read waiting for it"
+    )
+    assert len(out) == 1 and len(out[0][0]) == len(row_ids)

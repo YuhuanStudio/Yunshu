@@ -141,6 +141,10 @@ patch release collects them.
 
 ### Fixed
 
+- Flash-Next / Qwen4 concurrent prefills could deadlock in the PLE prefetch: the MLX thread awaiting one span's prefetch
+  counted as a disk read, while the prefetch sat behind another span's read that waited for that count to drop. Eight
+  concurrent rows hung until the client timeout (tiny Flash-Next: 300 s timeout → 1.82 s; real Flash-Next oQ2.5e, 8 rows:
+  4.68 s).
 - Qwen4 / Flash-Next FP8 PLE n-gram tables (`shard_N` uint8 + scalar `weight_scale`, `ple_quant_scheme`
   `fp8_pertensor`) load correctly: the table scale was applied twice (tiny FP8 pack: max logit error 57 → 1.3,
   argmax restored). Under `auto` an FP8 table loads to memory; an explicit `ssd`/`ssd-rows` refuses it by name, and

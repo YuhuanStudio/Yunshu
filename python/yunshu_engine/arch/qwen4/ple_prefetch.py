@@ -14,6 +14,7 @@ prompt whose context window differs) costs a synchronous read, never a different
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import sys
@@ -352,21 +353,31 @@ class PLEPrefetch:
 
     def _read_rows(self, row_ids):
         t0 = time.perf_counter()
+        try:
+            return self._read_rows_inner(row_ids)
+        finally:
+            self._blocked_s += time.perf_counter() - t0
+
+    @contextlib.contextmanager
+    def _foreground_read(self):
+        """The MLX thread is doing real disk IO: background reads of other spans wait for it. Awaiting a prefetch future is NOT disk IO
+        and must not count: the awaited entry can sit behind another span's read in the one-thread pool, and that read waits for the
+        foreground count to drop (a deadlock with 8 concurrent prompts: tiny Flash-Next hung until the client's 300 s timeout)."""
         with self._idle:
             self._foreground += 1
         try:
-            return self._read_rows_inner(row_ids)
+            yield
         finally:
             with self._idle:
                 self._foreground -= 1
                 self._idle.notify_all()
-            self._blocked_s += time.perf_counter() - t0
 
     def _cached_read(self, row_ids):
         """Rows outside a prompt span (decode windows): the LRU answers what it holds, the table
         reads the rest and the LRU keeps them (at most ``YUNSHU_PLE_ROW_CACHE`` rows)."""
         if not self._cap:
-            return self._original(row_ids)
+            with self._foreground_read():
+                return self._original(row_ids)
         cache = self._cache
         n = len(row_ids)
         have: dict[int, tuple] = {}
@@ -381,7 +392,8 @@ class PLEPrefetch:
         self.cache_lookups += n
         self.cache_hits += len(have)
         self._table._hits += len(have)
-        read = self._original(row_ids[missing]) if missing else None
+        with self._foreground_read():
+            read = self._original(row_ids[missing]) if missing else None
         proto = read if read is not None else next(iter(have.values()))
         out = [
             np.empty((n, a.shape[-1]), dtype=a.dtype)
@@ -429,7 +441,8 @@ class PLEPrefetch:
             out[k][hit] = a[pos]
         missing = np.flatnonzero(~hit)
         if missing.size:
-            read = self._original(row_ids[missing])
+            with self._foreground_read():
+                read = self._original(row_ids[missing])
             for k in range(len(out)):
                 out[k][missing] = read[k]
         # counters as upstream keeps them: every served row is a miss (the table has no row cache here)
