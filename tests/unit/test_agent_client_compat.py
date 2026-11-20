@@ -512,7 +512,7 @@ def test_computer_schema_includes_display_and_does_not_mutate_shared_schema():
 
 
 def test_video_https_uses_guarded_download(monkeypatch, tmp_path):
-    from yunshu_engine import engine_mod
+    from yunshu_engine import engine as engine_mod
     from yunshu_engine.engine import Engine
 
     engine = Engine.__new__(Engine)

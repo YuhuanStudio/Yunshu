@@ -12,7 +12,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
-from yunshu_engine import engine_mod, settings  # noqa: E402
+from yunshu_engine import engine as engine_mod  # noqa: E402
+from yunshu_engine import settings
 from yunshu_engine.engine import Engine  # noqa: E402
 
 

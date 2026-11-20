@@ -239,7 +239,7 @@ def test_accepted_drafts_keep_the_plain_tokens(tiny, monkeypatch):
 
 # ── routing: Flash-Next rows take the driver, and draft per request kind as MTP head rows do ──────────
 def test_flash_next_takes_the_driver_without_the_lane_self_test(tiny, monkeypatch):
-    from yunshu_engine import engine_mod
+    from yunshu_engine import engine as engine_mod
     from yunshu_engine.kernels.tensorfold import lane_qmm
 
     lm, _ = tiny
@@ -254,7 +254,7 @@ def test_flash_next_takes_the_driver_without_the_lane_self_test(tiny, monkeypatc
 def test_the_not_qwen4_gate_is_gone():
     import inspect
 
-    from yunshu_engine import engine_mod
+    from yunshu_engine import engine as engine_mod
 
     src = inspect.getsource(engine_mod.Engine._build_batch_runner)
     assert "use_driver = spec_family and self._round_driver_wanted(lm)" in src
