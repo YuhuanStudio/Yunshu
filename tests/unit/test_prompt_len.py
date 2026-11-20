@@ -8,8 +8,14 @@ import pytest
 from scripts.research import conc_probe
 from scripts.research import prompt_len as pl
 
+from .host_paths import unreadable_reason
+
 SMALL = Path("/Volumes/P5Plus/models/Qwen3.5-0.8B-MLX-bf16")
-needs_tok = pytest.mark.skipif(not SMALL.exists(), reason="small tokenizer not on disk")
+_SMALL_REASON = unreadable_reason(SMALL)
+needs_tok = pytest.mark.skipif(
+    _SMALL_REASON is not None,
+    reason=f"small tokenizer not readable here: {_SMALL_REASON}",
+)
 RESEARCH = Path(__file__).resolve().parents[2] / "scripts" / "research"
 
 
