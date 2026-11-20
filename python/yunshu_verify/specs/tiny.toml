@@ -71,11 +71,14 @@ tiers = ["merge", "release", "bringup"]
 cost = 1
 est_s = 90
 env = {VERIFY_OWN_SERVER = "1"}
-# apc_prefix: the family keeps a prefix cache (no sliding-window layers): B after A reports cached_tokens > 0 (the hit path ran).
+# apc_prefix: the family keeps a prefix cache (no sliding-window layers): B after A reports cached_tokens > 0 (the hit path ran); with the cache off it reports 0.
 facts_vars = {head = [1, 200], tail_a = [1001, 12], tail_b = [2001, 40]}
 phases = [
   {stop = "kill", step = [
     {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "system", content = "${head}"}, {role = "user", content = "${tail_a} Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}]},
     {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "system", content = "${head}"}, {role = "user", content = "${tail_b} Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {json = "usage.prompt_tokens_details.cached_tokens", gt = 0}]},
+  ]},
+  {home = "cold", env = {YUNSHU_VLM_APC_MEMORY_GB = "0"}, stop = "kill", step = [
+    {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "system", content = "${head}"}, {role = "user", content = "${tail_b} Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {json = "usage.prompt_tokens_details.cached_tokens", eq = 0}]},
   ]},
 ]
