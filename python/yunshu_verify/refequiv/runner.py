@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
+import shutil
 import statistics
 import subprocess
 import sys
@@ -22,6 +22,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from .. import hermetic
 from . import cost
 from . import trace_diff as td
 
@@ -29,6 +30,12 @@ DYLIB = "/Volumes/P5Plus/yunshu-build/metalrt/libmetalrt_trace5.dylib"
 WORKER = Path(__file__).with_name("worker.py")
 MIN_REPS = 8  # the host-overhead decision floor (compare); cmd_refequiv refuses fewer at submit
 PROCESS_SPREAD = 0.10  # measured: a tree against itself, cand-base median -2.0 ms of 19 ms (slice2 dflash, 11-20)
+
+
+def _library_root(model: str) -> Path:
+    from ..target import library_root
+
+    return library_root(Path(model))
 
 
 class Worker:
@@ -44,12 +51,20 @@ class Worker:
         python: str = sys.executable,
         extra_env: dict[str, str] | None = None,
     ):
-        env = {
-            **os.environ,
-            "PYTHONPATH": f"{tree}/python",
-            "DYLD_INSERT_LIBRARIES": DYLIB,
-            **(extra_env or {}),
-        }
+        env, self.home = (
+            hermetic.scrub(  # never the caller's HOME / YUNSHU_* (a stale APC disk key made workers hit each other's checkpoints)
+                {
+                    "PYTHONPATH": f"{tree}/python",
+                    "DYLD_INSERT_LIBRARIES": DYLIB,
+                    **hermetic.APC_DISK_OFF,  # the measurement is about the engine, not the disk tier (both spellings: the setting is being renamed)
+                    "YUNSHU_MODELS_DIR": str(
+                        _library_root(model)
+                    ),  # the drafter auto-detect searches it; the empty HOME has none
+                    **(extra_env or {}),
+                }
+            )
+        )
+        self.declared = {k for k in env if k.startswith("YUNSHU_")}
         self.log = open(log, "wb")  # noqa: SIM115 - closed in quit()
         self.p = subprocess.Popen(
             [python, str(WORKER), "--model", model, "--mode", mode, "--ctx", str(ctx)],
@@ -60,6 +75,15 @@ class Worker:
             text=True,
         )
         self.ready = self._read()["ready"]
+        bad = hermetic.undeclared(self.ready.get("settings_rows", []), self.declared)
+        if bad:  # fail closed: a setting the user's file or environment brought in would be measured as if it were the engine
+            self.quit()
+            raise RuntimeError(
+                f"worker has undeclared settings from the user file or environment: {bad}"
+            )
+        self.ready["settings"] = hermetic.non_default(
+            self.ready.pop("settings_rows", [])
+        )
 
     def _read(self) -> dict:
         line = self.p.stdout.readline()
@@ -76,7 +100,9 @@ class Worker:
         return self._read()
 
     def quit(self) -> None:
-        if getattr(self, "_quit", False):  # measure() quits the candidate early and again in its finally
+        if getattr(
+            self, "_quit", False
+        ):  # measure() quits the candidate early and again in its finally
             return
         self._quit = True
         try:
@@ -86,6 +112,7 @@ class Worker:
         except Exception:  # noqa: BLE001
             self.p.kill()
         self.log.close()
+        shutil.rmtree(self.home, ignore_errors=True)
 
 
 def rep_medians(runs: list[dict], key: str = "host_us") -> list[float]:
@@ -101,7 +128,9 @@ def cost_of(traces: dict, base_ready: dict, cand_ready: dict) -> dict | None:
         names = [d.name for d in td.parse_dump(ready["decode_trace"])]
         side[who] = cost.round_cost(names, cost.parse_bytes(ready["decode_bytes"]))
     d = traces["decode"]
-    out = cost.compare_costs(side["base"], side["cand"], bool(d["only_base"] or d["only_cand"]))
+    out = cost.compare_costs(
+        side["base"], side["cand"], bool(d["only_base"] or d["only_cand"])
+    )
     return {**out, "base": side["base"], "cand": side["cand"]}
 
 
@@ -124,29 +153,45 @@ def compare(
     b, c = rep_medians(base_runs), rep_medians(cand_runs)
     n = min(len(b), len(c))
     if n < MIN_REPS:
-        raise ValueError(f"only {n} paired reps: host overhead needs at least {MIN_REPS}")
+        raise ValueError(
+            f"only {n} paired reps: host overhead needs at least {MIN_REPS}"
+        )
     ci = td.median_diff_ci(b[:n], c[:n])
     # noise of the same measurement: consecutive base reps are a base-vs-base pair (no real difference between them)
     be, bo = b[0::2], b[1::2]
     aa = td.median_diff_ci(be[: len(bo)], bo[: len(be)])
     # two engine processes of the SAME tree differ in host time by a few percent (memory layout, allocator state); the in-process
     # base-vs-base noise cannot see that, so the threshold never goes below PROCESS_SPREAD of the host time (call counts stay exact)
-    thr = td.threshold_from_noise(aa, floor_us=max(floor_us, PROCESS_SPREAD * statistics.median(b)))
+    thr = td.threshold_from_noise(
+        aa, floor_us=max(floor_us, PROCESS_SPREAD * statistics.median(b))
+    )
     spread = None
-    if proc_runs is not None:  # a second process of the BASE tree timed against the first: what two processes of one tree differ by
+    if (
+        proc_runs is not None
+    ):  # a second process of the BASE tree timed against the first: what two processes of one tree differ by
         pa, pb = rep_medians(proc_runs[0]), rep_medians(proc_runs[1])
         k = min(len(pa), len(pb))
         if k >= MIN_REPS:
             spread = td.median_diff_ci(pa[:k], pb[:k])
-            thr = max(thr, abs(spread["lo"]), abs(spread["hi"]))  # two engine processes of one tree differed by 30 % (11-20, 27B), far over PROCESS_SPREAD
+            thr = max(
+                thr, abs(spread["lo"]), abs(spread["hi"])
+            )  # two engine processes of one tree differed by 30 % (11-20, 27B), far over PROCESS_SPREAD
     verdict_host = td.host_verdict(ci, thr)
     costs = cost_of(traces, base_ready, cand_ready)
     equal = all(t["equal"] for t in traces.values())
     run_pairs, why = td.needs_speed_pairs(equal, counts["equal"], verdict_host)
-    if not equal and costs is not None and not costs["wall_pairs"] and verdict_host == "same":
+    if (
+        not equal
+        and costs is not None
+        and not costs["wall_pairs"]
+        and verdict_host == "same"
+    ):
         # M25: the launch shapes changed but no kernel was added, removed or replaced, the modeled round time does not move and the host
         # time is the same: wall-clock pairs would measure noise
-        run_pairs, why = False, f"dispatch trace differs; cost model: {costs['why']}; host time within noise"
+        run_pairs, why = (
+            False,
+            f"dispatch trace differs; cost model: {costs['why']}; host time within noise",
+        )
     status = (
         "PASS"
         if equal and verdict_host == "same"
@@ -223,6 +268,10 @@ def measure(
         base_tree=base_tree,
         cand_tree=cand_tree,
         wall_s=round(time.time() - t0, 1),
+        settings={
+            "base": base.ready.get("settings", {}),
+            "cand": cand.ready.get("settings", {}),
+        },  # every non-default setting each arm ran with
     )
     return res
 
@@ -231,7 +280,9 @@ def describe(res: dict) -> str:
     h = res["host_us_per_round"]
     lines = [f"[{res['mode']}] {res['status']}"]
     for what, d in res["dispatch_trace"].items():
-        if not isinstance(d, dict):  # gpuq stamps device / execution_device into every nested dict of a job's output
+        if not isinstance(
+            d, dict
+        ):  # gpuq stamps device / execution_device into every nested dict of a job's output
             continue
         lines.append(td.describe(d, f"  {what} dispatch trace"))
     cc = res["call_counts"]

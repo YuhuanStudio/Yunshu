@@ -17,7 +17,7 @@ from pathlib import Path
 
 import httpx
 
-from . import REPO_ROOT
+from . import REPO_ROOT, hermetic
 
 POLL_S = 1.0  # readiness poll interval, seconds
 PORTS = range(
@@ -147,6 +147,7 @@ class Server:
         self._models_dir = models_dir
         self.model_dir, self.log = model_dir, log
         self.model_id = ""
+        self.effective: dict | None = None  # non-default settings the running server reports (set by wait_ready)
         self._lost: set[int] = (
             set()
         )  # ports another server bound between our probe and our bind
@@ -164,7 +165,7 @@ class Server:
         self._proc_env = {
             k: v
             for k, v in os.environ.items()
-            if not k.startswith(("ANTHROPIC_", "OPENAI_", "CLAUDE", "CODEX", "YUNSHU_"))
+            if not k.startswith(hermetic.DROP_PREFIXES)
         }
         self._proc_env.update({"HOME": self._home, "NO_PROXY": "127.0.0.1", "HF_HUB_OFFLINE": "1", **proc_env})
         if argv is None:
@@ -244,6 +245,10 @@ class Server:
                     ).json()["data"]
                     if data:
                         self.model_id = data[0]["id"]
+                        try:
+                            self.effective = self._read_effective()
+                        except Exception as exc:  # noqa: BLE001 - a failed hygiene check ends the wait at once (the generic handler below would retry it to the timeout)
+                            raise LoadFailedError(f"effective settings check failed: {exc}") from exc
                         return time.monotonic() - t0
             except LoadFailedError:
                 raise
@@ -253,6 +258,22 @@ class Server:
         raise RuntimeError(
             f"server not ready after {timeout:.0f}s; log tail:\n{self.tail()}"
         )
+
+    def _read_effective(self) -> dict | None:
+        """The server's own effective settings (``/v1/yunshu/config``), read once after ready: ``{name: [value, source]}`` of every non-default.
+        A setting that came from the user file or an inherited variable and that the cell/arm did not declare fails the session (None for a
+        stand-in server of a test, which has no such route)."""
+        if self._argv is not None:
+            return None
+        headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        r = httpx.get(self.url + "/v1/yunshu/config", params={"include": "all"}, timeout=10, trust_env=False, headers=headers)
+        if r.status_code != 200:
+            raise RuntimeError(f"cannot read the server's effective settings: GET /v1/yunshu/config -> {r.status_code}")
+        rows = r.json()["settings"]
+        bad = hermetic.undeclared(rows, self._env)
+        if bad:
+            raise RuntimeError(f"server runs with undeclared settings from the user file or environment: {bad}")
+        return hermetic.non_default(rows)
 
     @property
     def token(self) -> str | None:

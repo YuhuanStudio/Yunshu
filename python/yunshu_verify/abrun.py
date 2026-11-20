@@ -411,7 +411,7 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=Server) -
             text = srv.log.read_text(errors="replace")
             matches = {rx: bool(re.search(rx, text)) for rx in arm.get("engaged_logs") or []}
             fallbacks = sorted(set(re.findall(r"Kernel fallback \((\w+)\)", text)))  # yunshu_engine.fallbacks.record, logged once per kind
-            out({"t": "arm", "engaged_spec_mode": mode, "load_s": round(load_s, 2), "log_matches": matches, "kernel_fallbacks": fallbacks})
+            out({"t": "arm", "engaged_spec_mode": mode, "settings": getattr(srv, "effective", None), "load_s": round(load_s, 2), "log_matches": matches, "kernel_fallbacks": fallbacks})
             out({**base, "status": "done", "load_s": round(load_s, 2)})
         except _OwnServerOnlyError:
             out({**base, "status": "done", "load_s": 0.0})
@@ -1617,6 +1617,9 @@ class Runner(ExtraStages):
             return self.stage_result("speed", [], [why], {})
         res = rows[-1]
         nums = {"pairs": res["rows"], "resident": res["resident"], "tol_pct": self.tol, "client_wall_is_secondary": True}
+        arm_settings = {e["arm"]: e["settings"] for e in queue.read_events_any(Path(rec["events"])) if e.get("t") == "arm" and e.get("settings") is not None}
+        if arm_settings:
+            nums["settings"] = arm_settings  # the non-default settings each arm's server reported running with
         if res["verdict"] == "FAIL":
             return self.stage_result("speed", res["why"], [], nums)
         inc = list(res["why"])
