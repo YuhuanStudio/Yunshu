@@ -47,17 +47,23 @@ def is_pytest_argv(argv: Sequence[str]) -> bool:
 
 
 def several_paths_in_one_arg(argv: Sequence[str]) -> bool:
-    """Pre-ship check: an argument with a space and a .py in it (a quoted file list)."""
-    return any(" " in a and ".py" in a for a in argv)
+    """Pre-ship check: a direct pytest call with one argument holding a space and a .py (a quoted file list).
+    A shell string (``bash -c "cd x && python -m pytest a.py b.py"``) is split by that shell, so it is not flagged."""
+    return is_pytest_argv(argv) and any(" " in a and ".py" in a for a in argv)
+
+
+def mentions_pytest(argv: Sequence[str]) -> bool:
+    """pytest run directly or inside a shell string: its exit 4/5 still means nothing ran."""
+    return is_pytest_argv(argv) or any("pytest" in a for a in argv)
 
 
 def nothing_ran_error(
     argv: Sequence[str], exit_code: int, output_tail: str
 ) -> str | None:
     """Loud message when a quoted file list was passed or pytest ran nothing (exit 4/5); else None."""
-    if any(" " in a and a.endswith(".py") for a in argv):
+    if several_paths_in_one_arg(argv):
         return ONE_ARG_MESSAGE
-    if exit_code in NOTHING_RAN_CODES and is_pytest_argv(argv):
+    if exit_code in NOTHING_RAN_CODES and mentions_pytest(argv):
         msg = f"m3run: NOTHING RAN (pytest exit {exit_code}) — this is not a pass"
         detail = next(
             (

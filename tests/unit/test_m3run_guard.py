@@ -225,3 +225,15 @@ def test_nothing_ran_subcommand_prints_the_message_and_returns_zero(tmp_path, ca
         == 0
     )
     assert capsys.readouterr().err == ""
+
+
+def test_a_shell_string_is_not_refused_and_its_pytest_exit_4_still_counts():
+    shell = ["bash", "-c", "cd sub && python -m pytest -q a.py b.py"]
+    assert not g.several_paths_in_one_arg(shell)
+    assert not g.several_paths_in_one_arg(
+        ["bash", "-c", "cd x && python tool.py --out y.py"]
+    )
+    assert g.nothing_ran_error(shell, 0, "") is None
+    assert "NOTHING RAN" in g.nothing_ran_error(
+        shell, 4, "ERROR: file or directory not found: a.py b.py"
+    )
