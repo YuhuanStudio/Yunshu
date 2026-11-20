@@ -135,11 +135,15 @@ class Probe:
                 self.counts[f"c:{mod}.{getattr(arg, '__name__', '?')}"] += 1
 
 
+_SEQ = [0]
+
+
 def prompt_of(tokenizer, ctx: int) -> str:
+    """The same text in every worker for the k-th request (a run id would make base and cand decode different text, so
+    different drafts and different kernels); a changing tag keeps each request off the prefix cache."""
+    _SEQ[0] += 1
     ids = tokenizer.encode(TEXT * (ctx // 40 + 1))[:ctx]
-    return f"[{uuid.uuid4().hex[:8]}] " + tokenizer.decode(
-        ids
-    )  # a new nonce each time: no prefix-cache hit
+    return f"[request {_SEQ[0]}] " + tokenizer.decode(ids)
 
 
 async def run(args) -> int:

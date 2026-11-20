@@ -181,3 +181,17 @@ def test_cli_refequiv_submits_one_job_with_both_trees_and_reports(tmp_path, monk
     assert "PASS" in capsys.readouterr().out
     res["status"] = "FAIL"
     assert cli.cmd_refequiv(ns) == 1
+
+
+def test_worker_prompt_is_the_same_text_in_every_process_and_new_each_request():
+    """A random tag per run made base and cand decode different text (first M5 pilot: 'different' traces that were two prompts)."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("refequiv_worker_under_test", runner.WORKER)
+    texts = []
+    for _ in range(2):
+        w = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(w)
+        tok = type("T", (), {"encode": staticmethod(lambda s: list(range(len(s)))), "decode": staticmethod(lambda ids: "x" * len(ids))})
+        texts.append([w.prompt_of(tok, 64), w.prompt_of(tok, 64)])
+    assert texts[0] == texts[1] and texts[0][0] != texts[0][1]

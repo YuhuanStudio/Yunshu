@@ -107,3 +107,22 @@ def test_count_diff_and_speed_gate():
         and td.needs_speed_pairs(True, True, "unclear")[0]
     )
     assert not td.needs_speed_pairs(True, False, "same")[0]
+
+
+def test_mutants_edit_only_a_copy_and_fail_loudly_when_the_anchor_moves(tmp_path):
+    from yunshu_verify.refequiv import mutants as mu
+
+    src = "x = 1\n" + mu.ANCHOR + "        return x\n"
+    assert "x = x + 0" in mu.apply(src, "noop_kernel")
+    py = mu.apply(src, "py_call")
+    assert "_mutant_noop()" in py and py.rstrip().endswith("return None")
+    with pytest.raises(ValueError):
+        mu.apply("no anchor here\n", "noop_kernel")
+    with pytest.raises(ValueError):
+        mu.apply(src, "bogus")
+    tree = tmp_path / "t"
+    f = tree / mu.REL
+    f.parent.mkdir(parents=True)
+    f.write_text(src)
+    out = mu.make_mutant(tree, tmp_path / "m", "noop_kernel")
+    assert "x = x + 0" in (out / mu.REL).read_text() and "x = x + 0" not in f.read_text()
