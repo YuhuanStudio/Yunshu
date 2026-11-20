@@ -144,6 +144,26 @@ def test_unknown_names_in_config_file(tmp_path, monkeypatch):
     assert "YUNSHU_DEFAULT_MAX_TOKENS" in names["YUNSHU_DEFUALT_MAX_TOKENS"]
 
 
+def test_old_vlm_key_in_a_config_file_is_reported_with_the_new_name(
+    tmp_path, monkeypatch
+):
+    """After the YUNSHU_VLM_* rename a config file that keeps an old key is still ignored (no alias), but it is reported."""
+    old = "YUNSHU_" + "VLM_APC_DISK_DIR"
+    cfg = tmp_path / "c.toml"
+    cfg.write_text(f'{old} = "/tmp/apc"\n')
+    monkeypatch.setenv("YUNSHU_CONFIG", str(cfg))
+    names = dict(settings.unknown_names({}))
+    assert "YUNSHU_APC_DISK_DIR" in names[old]
+    warnings = settings.validate({}, warn=False)
+    assert any(
+        w.startswith(f"{old} is not a Yunshu setting and is ignored")
+        and "did you mean" in w
+        and "YUNSHU_APC_DISK_DIR" in w
+        for w in warnings
+    ), warnings
+    assert settings.get("YUNSHU_APC_DISK_DIR") != "/tmp/apc"  # still ignored
+
+
 # ── registry discipline ────────────────────────────────────────────────
 
 
