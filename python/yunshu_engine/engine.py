@@ -3205,6 +3205,9 @@ class Engine(LoadMixin):
                 in_think = token == think_start
                 label_buf = "" if (channel and in_think) else None
                 state = "reasoning" if in_think else "normal"
+                if lp is not None and count < max_tokens:
+                    # a generated token owns one logprobs entry (OpenAI) though the tag shows no text: report it on its own event
+                    yield "", token, state, None, thinking_tokens, lp
                 if count >= max_tokens:
                     tail, hit = drain_tail(in_think)
                     yield (
