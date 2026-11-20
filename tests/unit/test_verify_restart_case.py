@@ -166,10 +166,13 @@ def test_a_second_server_that_does_not_come_up_is_not_a_pass(script, tmp_path):
     assert out.status != "PASS" and "boom" in " ".join(out.reasons)
 
 
-def test_servers_and_home_are_gone_after_the_cell(script, tmp_path):
+def test_servers_and_home_are_gone_after_the_cell(script, tmp_path, monkeypatch):
     import glob
     import tempfile
 
+    monkeypatch.setattr(
+        tempfile, "tempdir", str(tmp_path)
+    )  # this test's own temp dir: another xdist worker's home dir is not a leak of this cell
     before = set(glob.glob(f"{tempfile.gettempdir()}/verify-restart-home-*"))
     c = cell(
         [

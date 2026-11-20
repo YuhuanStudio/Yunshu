@@ -174,7 +174,7 @@ covers = ["feature:penalties_in_spec@batch", "feature:guided_spec@batch"]
 level = "L1"
 kind = "engagement_case"
 target = ["server"]
-requires = ["mtp_head"]
+requires = ["mtp_weights"]
 tiers = ["release", "bringup"]
 env = {YUNSHU_DRAFT = "mtp"}
 est_s = 90
@@ -268,7 +268,7 @@ covers = ["feature:sampled_spec@batch", "feature:sampled_spec@generic"]
 level = "L1"
 kind = "engagement_case"
 target = ["server"]
-requires = ["mtp_head"]
+requires = ["mtp_weights"]
 tiers = ["release", "bringup"]
 env = {YUNSHU_DRAFT = "mtp"}
 est_s = 60
@@ -281,7 +281,7 @@ covers = ["feature:cost_aware_depth@batch"]
 level = "L1"
 kind = "engagement_case"
 target = ["server"]
-requires = ["mtp_head"]
+requires = ["mtp_weights"]
 tiers = ["release", "bringup"]
 env = {YUNSHU_DRAFT = "mtp"}
 est_s = 60

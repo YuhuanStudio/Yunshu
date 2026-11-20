@@ -14,7 +14,7 @@ import traceback
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from . import REPO_ROOT, executors
+from . import REPO_ROOT, executors, hostmem
 from .executors import Ctx, Fail, Outcome
 from .executors._heartbeat import heartbeat
 from .spec import Cell
@@ -261,8 +261,20 @@ def execute(
         ):
             emit(e)
         statuses.append("N/A")
+    stopped: str | None = None
     for cell in plan.run:
-        out, wall = run_cell(cell, ctx)
+        sample = (
+            hostmem.sample()
+        )  # M27: host swap and available memory before every cell
+        prev = (ctx.notes.get("hostmem") or [None])[-1]
+        ctx.notes.setdefault("hostmem", []).append({"cell": cell.id, **sample})
+        stopped = stopped or hostmem.check(sample, prev)
+        if (
+            stopped
+        ):  # swapping host: this and every later cell is INFRA, not a measurement
+            out, wall = Outcome("INFRA", [stopped]), 0.0
+        else:
+            out, wall = run_cell(cell, ctx)
         for e in cell_events(run_id, session_id, model, cell, out, wall, variant):
             emit(e)
         statuses.append(out.status)

@@ -12,3 +12,16 @@ est_s = 20
 mode = "concurrent"
 n = 8
 max_tokens = 32
+
+[cell.tiny_logprobs_one_per_token]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:POST /v1/completions"]
+level = "L1"
+kind = "declp"
+target = ["server"]
+requires = ["tiny"]
+cost = 1
+est_s = 20
+count_only = true  # a random-weight checkpoint's token strings do not re-tokenize to themselves: only entries == usage.completion_tokens is checked
+lengths = [24]  # logprob entries == usage.completion_tokens with the checkpoint's own speculation (MTP on the tiny qwen35)
+prompt = "Write a long story about a lighthouse keeper. Do not stop early."

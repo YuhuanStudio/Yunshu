@@ -78,6 +78,7 @@ MODULES = (
     "compact_history",
     "engagement_case",
     "proxy",
+    "declp",
 )
 _RUN: dict[str, Callable] = {}
 _VALIDATE: dict[str, Callable] = {}

@@ -3,8 +3,10 @@ cell run, the settings grouping and the cleanup (the server is always killed) ar
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import signal
 import sys
 import textwrap
 import time
@@ -47,6 +49,20 @@ SERVER = textwrap.dedent(
 @pytest.fixture(autouse=True)
 def _fast_polling(monkeypatch):
     monkeypatch.setattr(target, "POLL_S", 0.1)
+
+
+@pytest.fixture(autouse=True)
+def _no_leaked_children():
+    """A unit test leaves no live child process (ports: tests/unit/conftest.py gives each xdist worker its own range outside 18990-18999): the stand-ins of an
+    earlier version of these tests outlived their pytest (PPID 1), held ports 18991/18992 for 4 h and made a real-model job POST to one."""
+    me = os.getpid()
+    before = target.process_tree(me)
+    yield
+    leaked = [p for p in target.process_tree(me) - before - {me} if alive(p)]
+    for p in leaked:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(p, signal.SIGKILL)  # only this test's own children
+    assert not leaked, f"the test left live child processes: {leaked}"
 
 
 @pytest.fixture
@@ -347,3 +363,44 @@ def test_a_session_whose_cell_never_ran_exits_nonzero_and_names_it(
     assert rows[-1].get("complete") is True, (
         "the closing record is still written, so the queue does not rerun the job"
     )
+
+
+def test_ready_answer_of_another_servers_port_is_not_our_readiness(
+    script, tmp_path, monkeypatch
+):
+    """Two sessions that probed the same free port: the loser's process exits on 'address already in use', but the winner's
+    stand-in already answers /health/ready on that port. The loser must not report ready (it did before: 0.044 s)."""
+    winner = make_server(script, delay=0.0, log=tmp_path / "w.log")
+    try:
+        deadline = time.monotonic() + 20
+        while True:  # the winner listens
+            try:
+                if target.listener_pids(winner.port):
+                    break
+            except Exception:  # noqa: BLE001
+                pass
+            assert time.monotonic() < deadline
+            time.sleep(0.1)
+        real, calls = target.free_port, []
+
+        def same_first(
+            skip=frozenset(),
+        ):  # the race: the first probe hands the loser the winner's port
+            calls.append(1)
+            return winner.port if len(calls) == 1 else real(skip | {winner.port})
+
+        monkeypatch.setattr(target, "free_port", same_first)
+        loser = make_server(script, delay=0.5, log=tmp_path / "l.log")
+        try:
+            elapsed = loser.wait_ready(timeout=30)
+            assert loser.port != winner.port, "the loser must move to its own port"
+            assert (
+                elapsed >= 0.4
+            )  # its own stand-in's delay, not the winner's instant answer
+            assert target.listener_pids(loser.port) & target.process_tree(
+                loser.proc.pid
+            )
+        finally:
+            loser.stop()
+    finally:
+        winner.stop()

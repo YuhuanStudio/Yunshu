@@ -675,3 +675,24 @@ def family_providers():
     int8_tile.register_tree_verify(tree_verify)
     lane_virtual.register_qwen4_first_module(qwen4_first_module)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _verify_server_ports_per_worker(request, monkeypatch):
+    """Verification-tool tests that start stand-in servers never take a bench port (18990-18999) and never share a range with another xdist worker:
+    the 7 reserved ports run out under ``-n 8``, and a loser that waited on another worker's stand-in is exactly the readiness bug that the
+    port-ownership check in ``Server.wait_ready`` now catches (so without this the tests starve each other)."""
+    if (
+        not request.node.nodeid.split("::")[0]
+        .rsplit("/", 1)[-1]
+        .startswith("test_verify")
+    ):
+        return
+    import os
+
+    from yunshu_verify import target
+
+    worker = os.environ.get("PYTEST_XDIST_WORKER", "gw0")
+    n = int("".join(c for c in worker if c.isdigit()) or 0)
+    base = 47000 + 100 * n
+    monkeypatch.setattr(target, "PORTS", range(base, base + 100))

@@ -963,3 +963,282 @@ def test_known_gap_cell_is_a_strict_expected_failure(monkeypatch):
     other = Ctx(model={"known_gaps": ["cell:other"]})
     assert run(other, "fail").status == "FAIL" and run(other, "pass").status == "PASS"
     assert run(Ctx(), "fail").status == "FAIL"
+
+
+# ── M27: host swap guard ─────────────────────────────────────────────────────────────────────────
+
+
+def test_hostmem_parses_the_real_formats():
+    from yunshu_verify import hostmem
+
+    assert hostmem.parse_swap_gb(
+        "vm.swapusage: total = 8192.00M  used = 12288.50M  free = 1.00M  (encrypted)"
+    ) == pytest.approx(12.2885)
+    assert (
+        hostmem.parse_swap_gb("vm.swapusage: total = 1.00G  used = 0.00M  free = 1.00G")
+        == 0.0
+    )
+    vm = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:   1000.\nPages inactive: 1000.\nPages speculative: 0.\nPages purgeable: 0.\n"
+    assert hostmem.parse_available_gb(vm) == pytest.approx(2000 * 16384 / 1e9)
+    live = hostmem.sample()  # the real sysctl and vm_stat on this host
+    assert live["swap_gb"] is not None and live["avail_gb"] is not None
+
+
+def test_swapping_host_makes_every_cell_infra_not_a_measurement(monkeypatch):
+    from yunshu_verify import hostmem
+
+    calls = []
+    monkeypatch.setattr(
+        executors, "executor", lambda kind: lambda c, ctx: calls.append(c.id)
+    )
+    monkeypatch.setattr(
+        hostmem,
+        "sample",
+        lambda: {"t": 0.0, "swap_gb": 12.0, "avail_gb": 3.0, "swapouts": 1},
+    )
+    ev, ctx = [], Ctx()
+    plan = runner.Plan(
+        [Cell("a", ("x",), "L1", "http_case"), Cell("b", ("x",), "L1", "http_case")], []
+    )
+    st = runner.execute(plan, ctx, ev.append, run_id="r", session_id="s", model="m")
+    assert st == ["INFRA", "INFRA"] and calls == []  # nothing ran
+    assert "host swap 12.0 GB" in ev[0]["reasons"][0]
+    assert [h["swap_gb"] for h in ctx.notes["hostmem"]] == [12.0, 12.0]
+
+
+def test_a_quiet_host_runs_the_cells(monkeypatch):
+    from yunshu_verify import hostmem
+
+    calls = []
+    monkeypatch.setattr(
+        executors, "executor", lambda kind: lambda c, ctx: calls.append(c.id)
+    )
+    monkeypatch.setattr(
+        hostmem, "sample", lambda: {"t": 0.0, "swap_gb": 1.0, "avail_gb": 30.0}
+    )
+    plan = runner.Plan([Cell("a", ("x",), "L1", "http_case")], [])
+    assert runner.execute(
+        plan, Ctx(), lambda e: None, run_id="r", session_id="s", model="m"
+    ) == ["PASS"] and calls == ["a"]
+
+
+# ── M32: decode logprob == prefill logprob ───────────────────────────────────────────────────────
+
+
+def test_declp_compare_positions_localizes_and_fails_closed():
+    from yunshu_verify.executors import declp
+
+    ok = declp.compare_positions([-0.1, -2.0, -0.5], [-0.1, -2.0, -0.5], 0.0)
+    assert ok["ok"] and ok["max_delta"] == 0.0
+    bad = declp.compare_positions(
+        [-0.1, -2.0, -0.5], [-0.1, -2.5, -0.5], 0.1
+    )  # negative control: a decode that drifts at position 1
+    assert not bad["ok"] and bad["first_over"] == 1 and bad["max_at"] == 1
+    with pytest.raises(ValueError):
+        declp.compare_positions([-0.1], [-0.1, -0.2])
+    with pytest.raises(ValueError):
+        declp.compare_positions([-0.1], [None])
+
+
+class _DeclpClient:
+    def __init__(self, drift=0.0, retok=0, produced=None, tokens=None):
+        self.drift, self.retok, self.produced, self.tokens = (
+            drift,
+            retok,
+            produced,
+            tokens,
+        )
+
+    def post(self, path, json=None, **k):
+        from types import SimpleNamespace
+
+        def r(j):
+            return SimpleNamespace(status_code=200, text="", json=lambda: j)
+
+        if path == "/v1/tokenize":
+            return r({"tokens": [1, 2, 3]})
+        self.bodies = [*getattr(self, "bodies", []), json]
+        if "prompt_logprobs" in json:
+            rows = [
+                None,
+                *({"token_id": 1, "logprob": -9.0} for _ in range(2)),
+                *(
+                    {"token_id": 5, "logprob": -0.5 - self.drift * i}
+                    for i in range(4 - self.retok)
+                ),
+            ]
+            return r({"choices": [{"prompt_logprobs": rows}]})
+        usage = (
+            {}
+            if self.produced is None
+            else {"usage": {"completion_tokens": self.produced}}
+        )
+        return r(
+            {
+                "choices": [
+                    {
+                        "text": "abcd",
+                        "logprobs": {
+                            "token_logprobs": [-0.5] * 4,
+                            **({} if self.tokens is None else {"tokens": self.tokens}),
+                        },
+                    }
+                ],
+                **usage,
+            }
+        )
+
+
+def _declp(client):
+    from yunshu_verify.executors import declp
+
+    c = Cell(
+        "ab_declp",
+        ("x",),
+        "L2",
+        "declp",
+        params={"prompt": "p", "tol": 0.1, "lengths": [4]},
+    )
+    return declp.run(c, Ctx(client=client, vars={"model": "m"}))
+
+
+def test_declp_run_passes_on_equal_fails_on_drift_and_on_retokenization():
+    assert executors.executor("declp")  # the registered kind
+    assert _declp(_DeclpClient()).status == "PASS"
+    c = Cell(
+        "ab_declp", ("x",), "L2", "declp", params={"prompt": "p", "lengths": [4]}
+    )  # no bound: the gap is recorded, never a verdict
+    from yunshu_verify.executors import declp as _d
+
+    assert (
+        _d.run(c, Ctx(client=_DeclpClient(drift=0.3), vars={"model": "m"})).status
+        == "PASS"
+    )
+    out = _declp(
+        _DeclpClient(drift=0.3)
+    )  # the optional sanity bound still names the drift
+    assert out.status == "FAIL" and out.evidence["4"]["max_at"] == 3
+    with pytest.raises(Fail):
+        _declp(_DeclpClient(retok=1))
+
+
+def test_declp_ab_judges_the_profile_change_not_the_absolute_gap():
+    from yunshu_verify.executors import declp
+
+    d = [0.0, 0.01, 0.02, 0.03] * 4
+    base = {"16": {"n": 16, "max_delta": 0.03, "profile": declp.profile(d, 4)}}
+    same = {"16": {"n": 16, "max_delta": 0.03, "profile": declp.profile(d, 4)}}
+    assert declp.compare_profiles(base, same)[
+        "ok"
+    ]  # a large absolute gap that did not change passes
+    big = {
+        "16": {
+            "n": 16,
+            "max_delta": 0.9,
+            "profile": declp.profile([x + 0.9 for x in d], 4),
+        }
+    }
+    assert declp.compare_profiles(big, big)["ok"]
+    r = declp.compare_profiles(base, big)  # negative control: the gap moved
+    assert not r["ok"] and r["moved"]
+    assert not declp.compare_profiles(base, {})["ok"]
+
+
+def test_declp_point_short_of_its_length_is_not_run_never_a_pass():
+    from yunshu_verify.executors import declp
+
+    cl = _DeclpClient()  # the stand-in stops after 4 tokens whatever was asked
+    c = Cell(
+        "ab_declp", ("x",), "L2", "declp", params={"prompt": "p", "lengths": [4, 8]}
+    )
+    out = declp.run(c, Ctx(client=cl, vars={"model": "m"}))
+    assert out.status == "NOT_RUN" and "4 logprobs for 8 requested" in out.reasons[0]
+    assert "not_run" in out.evidence["8"] and "profile" in out.evidence["4"]
+    assert all(
+        b.get("min_tokens") == b.get("max_tokens")
+        for b in cl.bodies
+        if "logprobs" in b and "prompt_logprobs" not in b
+    )
+    assert not declp.compare_profiles(out.evidence, out.evidence)[
+        "ok"
+    ]  # a point neither arm measured is not an agreement
+
+
+def test_stale_swap_on_an_idle_host_is_recorded_not_a_stop_but_active_swapping_is():
+    from yunshu_verify import hostmem
+
+    stale = {"swap_gb": 56.0, "avail_gb": 27.0, "swapouts": 100}
+    assert (
+        hostmem.check(stale) is None and hostmem.check(stale, {"swapouts": 100}) is None
+    )  # 56 GB allocated, 27 GB free, nothing paged out
+    assert "swapping now" in hostmem.check(
+        stale, {"swapouts": 50}
+    )  # negative control: pages went out since the last sample
+    assert "swapping now" in hostmem.check(
+        {"swap_gb": 12.0, "avail_gb": 3.0, "swapouts": 1}
+    )
+    assert hostmem.check({"swap_gb": 1.0, "avail_gb": 1.0, "swapouts": 9}) is None
+    assert hostmem.parse_swapouts("Swapins: 1.\nSwapouts: 42.\n") == 42
+    assert hostmem.sample()["swapouts"] is not None  # the real vm_stat
+
+
+def test_declp_fails_when_the_api_drops_a_token_report():
+    """One logprobs entry per generated token (OpenAI): 4 entries for 5 completion tokens is a dropped report, not an early stop."""
+    assert _declp(_DeclpClient(produced=4)).status == "PASS"
+    with pytest.raises(Fail, match="dropped token reports"):
+        _declp(_DeclpClient(produced=5))
+
+
+def test_declp_prefill_text_is_what_the_tokens_spell_including_a_tag_with_no_text():
+    """27B: <think> is a generated token with no text, so prompt + text re-tokenized one token short (47 for 48)."""
+    cl = _DeclpClient(tokens=["<think>", "a", "b", "c"])  # the response text is "abcd"
+    assert _declp(cl).status == "PASS"
+    prefill = [b for b in cl.bodies if "prompt_logprobs" in b][0]
+    assert prefill["prompt"] == "p<think>abc"
+
+
+def test_declp_records_the_worst_positions_with_their_tokens():
+    from yunshu_verify.executors import declp
+
+    w = declp.worst_positions(
+        [0.0, 1.8, 0.1, 0.5],
+        [-1.0, -3.0, -0.2, -0.9],
+        [-1.0, -1.2, -0.3, -0.4],
+        ["a", "b", "c", "d"],
+        k=2,
+    )
+    assert (
+        [x["pos"] for x in w] == [1, 3]
+        and w[0]["token"] == "b"
+        and w[0]["decode"] == -3.0
+        and w[0]["prefill"] == -1.2
+    )
+    cl = _DeclpClient(tokens=["w", "x", "y", "z"], drift=0.3)
+    from yunshu_verify.executors import declp as _dd
+
+    out = _dd.run(
+        Cell("ab_declp", ("x",), "L2", "declp", params={"prompt": "p", "lengths": [4]}),
+        Ctx(client=cl, vars={"model": "m"}),
+    )
+    assert out.evidence["4"]["worst"][0]["token"] in ("w", "x", "y", "z")
+
+
+def test_declp_count_only_checks_the_entry_count_and_skips_the_alignment():
+    """A random-weight tiny checkpoint's tokens re-tokenize differently (26 vs 24): count_only keeps the one-entry-per-token contract only."""
+    from yunshu_verify.executors import declp
+
+    c = Cell(
+        "t",
+        ("x",),
+        "L1",
+        "declp",
+        params={"prompt": "p", "lengths": [4], "count_only": True},
+    )
+    assert (
+        declp.run(
+            c, Ctx(client=_DeclpClient(retok=2, produced=4), vars={"model": "m"})
+        ).status
+        == "PASS"
+    )  # misaligned prefill: not looked at
+    with pytest.raises(Fail, match="dropped token reports"):
+        declp.run(c, Ctx(client=_DeclpClient(produced=5), vars={"model": "m"}))

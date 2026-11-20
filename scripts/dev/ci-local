@@ -19,6 +19,10 @@ if [ "$STAGE" != cpu ] && [ -z "${GPUQ_RC:-}" ] && [ "${YUNSHU_CI_OUTSIDE_GPUQ:-
   echo "          its unit suite uses the GPU. YUNSHU_CI_OUTSIDE_GPUQ=1 runs it here anyway." >&2
   exit 2
 fi
+# The override is for a machine with no timing work: refuse while a gpuq job runs on the M5 (2026-11-20: 56 GB swap).
+if [ "$STAGE" != cpu ] && [ -z "${GPUQ_RC:-}" ]; then
+  python3 "$(dirname "$0")/ci_guard.py" || exit 2
+fi
 # The CI runner has no gpuq job context: the job's GPUQ_* variables would turn research harness
 # tests onto their gpuq branches, so they are dropped for the suite.
 for v in $(env | sed -n 's/^\(GPUQ_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$v"; done

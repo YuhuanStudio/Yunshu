@@ -234,6 +234,9 @@ def test_a_failed_effective_settings_check_ends_wait_ready_at_once(monkeypatch):
     s.model_dir, s.model_id, s._lost = Path("/x"), "", set()
     s.proc = SimpleNamespace(poll=lambda: None)
     s.port, s.log = 1, Path("/nonexistent.log")
+    s._owns_port = (
+        lambda: True
+    )  # the fake process listens on no real port; this test is about the effective-settings check
     answers = {"/health/ready": {"ready": True}, "/v1/models": {"data": [{"id": "m"}]}}
     monkeypatch.setattr(
         target.httpx,

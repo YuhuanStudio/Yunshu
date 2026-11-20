@@ -312,7 +312,9 @@ class ExtraStages:
         from .executors import proxy
 
         cell = "ab_proxy"
-        fail, infra = self.hard([cell], ("basepin", "candpin"), timing=False)
+        fail, infra = self.hard(
+            [cell, "ab_declp"], ("basepin", "candpin"), timing=False
+        )
         if fail or infra:
             return self.stage_result("proxy", fail, infra, {})
         b, c = self.capture("basepin", cell), self.capture("candpin", cell)
@@ -346,7 +348,26 @@ class ExtraStages:
                 [f"same tree, drafter on one arm only: {'; '.join(r['one_sided'])}"],
                 nums,
             )
-        return self.stage_result("proxy", [*r["moved"], *r["one_sided"]], [], nums)
+        db, dc = (
+            self.capture("basepin", "ab_declp"),
+            self.capture("candpin", "ab_declp"),
+        )
+        if db is None or dc is None:
+            return self.stage_result(
+                "proxy",
+                [],
+                ["the base or candidate decode-vs-prefill capture is missing"],
+                nums,
+            )
+        from .executors import declp
+
+        d = declp.compare_profiles(
+            db, dc
+        )  # M32: cand - base of the per-position gap, bit-equal
+        nums["declp"] = d["numbers"]
+        return self.stage_result(
+            "proxy", [*r["moved"], *r["one_sided"], *d["moved"]], [], nums
+        )
 
     def stage_longqa(self) -> dict:
         cell = "ab_needle"

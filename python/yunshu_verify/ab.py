@@ -75,7 +75,11 @@ STAGES: dict[str, dict[str, Any]] = {
     "smoke": {"arms": ("base", "cand"), "cells": ("ab_smoke",), "capture": True},
     "probe": {"arms": ("base", "cand"), "cells": ("ab_probe",), "capture": True},
     # own arms (basepin / candpin): the server runs with the draft depth pinned (VERIFY_PIN_DEPTH), so the accepted length is deterministic
-    "proxy": {"arms": ("basepin", "candpin"), "cells": ("ab_proxy",), "capture": True},
+    "proxy": {
+        "arms": ("basepin", "candpin"),
+        "cells": ("ab_proxy", "ab_declp"),
+        "capture": True,
+    },
     "memory": {"arms": ("base", "cand"), "cells": ("ab_memory",), "capture": True},
     "memory_long": {
         "arms": ("base", "cand"),

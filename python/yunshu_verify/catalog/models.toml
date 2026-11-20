@@ -23,7 +23,7 @@ engine = "VLM"
 family = "qwen3_5"
 devices = ["m5"]
 dir = "Jundot/Qwen3.8-27B-oQ4e-mtp"
-traits = ["chat", "vision", "parallel_tools", "image_apc", "dflash", "nax_prefill", "apc_host"]
+traits = ["chat", "vision", "parallel_tools", "mtp_weights", "image_apc", "dflash", "nax_prefill", "apc_host"]  # mtp_weights: the head is in the checkpoint (YUNSHU_DRAFT=mtp forces it); mtp_head is for entries whose DEFAULT drafting is the head
 nightly = true
 mem_gb = 46  # measured verify-job peak 42.8 GB against the size-formula reservation 27; ceil(peak + 3)
 note = "first fully tuned model; MTP head and DFlash2 drafter"
@@ -64,7 +64,7 @@ engine = "VLM"
 family = "qwen3_5"
 devices = ["m3", "m5"]
 dir = "Qwen3.5-9B-MLX-4bit"
-traits = ["chat", "vision", "parallel_tools", "mtp_head", "image_apc", "apc_host"]  # mtp_head: the checkpoint ships mtp-weights.safetensors, so rows draft by default (a drafting variant of the prefix cache)
+traits = ["chat", "vision", "parallel_tools", "mtp_head", "mtp_weights", "image_apc", "apc_host"]  # mtp_head: the checkpoint ships mtp-weights.safetensors, so rows draft by default (a drafting variant of the prefix cache)
 mem_gb = 30  # measured verify-job peak 26.5 GB (reservation was 26); ceil(peak + 3)
 
 [[model]]

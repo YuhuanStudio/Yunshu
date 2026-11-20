@@ -20,6 +20,7 @@ import os
 import sys
 import time
 from collections import Counter
+from pathlib import Path
 from typing import Any, cast
 
 TEXT = (
@@ -234,6 +235,23 @@ async def run(args) -> int:
         return n
 
     await go(24, 256)  # warm kernels and caches
+    if (
+        args.layers_out
+    ):  # M33: localize a divergence, on request only (zero cost otherwise)
+        from ..layerdiff import LayerRecorder
+
+        rec = LayerRecorder(mx)
+        rec.install()
+        rec.on = True
+        await go(1, args.ctx)
+        rec.on = False
+        Path(args.layers_out).write_text(json.dumps(rec.rows), encoding="utf-8")
+        print(json.dumps({"layers": len(rec.rows)}), flush=True)
+        if not rec.rows:
+            raise SystemExit(
+                "no decoder layer call was recorded: the engine does not run its layers through *DecoderLayer modules"
+            )
+        return 0
     for mode in ("capture", "count"):
         probe.mode, probe.decode_i = mode, 0
         await go(
@@ -284,6 +302,10 @@ def main(argv=None) -> int:
     ap.add_argument("--model", required=True)
     ap.add_argument("--mode", choices=("mtp", "dflash", "plain"), required=True)
     ap.add_argument("--ctx", type=int, default=1024)
+    ap.add_argument(
+        "--layers-out",
+        help="write per-decoder-layer output statistics of one prefill to this JSON file and exit (M33)",
+    )
     a = ap.parse_args(argv)
     return asyncio.run(run(a))
 

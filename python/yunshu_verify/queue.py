@@ -16,6 +16,7 @@ fail-closed rules are the old harness's, applied to the whole session:
 
 from __future__ import annotations
 
+import fcntl
 import json
 import math
 import os
@@ -50,6 +51,12 @@ SNAPSHOTS = Path("/Volumes/P5Plus/yunshu-build/snapshots")
 SNAPSHOT_KEEP_S = 3 * 86400
 
 
+def _tree_at(d: Path) -> str:
+    return subprocess.run(
+        ["git", "-C", str(d), "rev-parse", "HEAD"], capture_output=True, text=True
+    ).stdout.strip()
+
+
 def snapshot_tree(log: Callable[[str], None] = print) -> Path:
     """A detached worktree of HEAD under ``SNAPSHOTS``: a queued session runs from it, so edits to this checkout while the
     job waits (or runs) cannot mix two trees in one server. Uncommitted changes are not in it (said out loud)."""
@@ -67,30 +74,42 @@ def snapshot_tree(log: Callable[[str], None] = print) -> Path:
             f"snapshot {sha[:10]}: uncommitted tracked changes are NOT in the tree the session runs"
         )
     d = SNAPSHOTS / sha[:12]
-    if not d.exists():
-        SNAPSHOTS.mkdir(parents=True, exist_ok=True)
-        r = subprocess.run(
-            [*git, "worktree", "add", "--detach", str(d), sha],
-            capture_output=True,
-            text=True,
-        )
-        if (
-            r.returncode != 0
-        ):  # two submits racing on one sha: the other one's tree is the same tree, if it is really at sha
+    SNAPSHOTS.mkdir(parents=True, exist_ok=True)
+    with (
+        (SNAPSHOTS / ".lock").open("a") as lock
+    ):  # one creator per tree: the others wait for a finished checkout (a loser that looked at a half-built tree failed three submits in a row)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not d.exists():
+            r = subprocess.run(
+                [*git, "worktree", "add", "--detach", str(d), sha],
+                capture_output=True,
+                text=True,
+            )
+            if (
+                r.returncode != 0 and _tree_at(d) != sha
+            ):  # an older unlocked creator may still have made it: accepted when it is really at sha
+                raise subprocess.CalledProcessError(
+                    r.returncode, r.args, r.stdout, r.stderr
+                )
+        else:
             at = subprocess.run(
                 ["git", "-C", str(d), "rev-parse", "HEAD"],
                 capture_output=True,
                 text=True,
             ).stdout.strip()
             if at != sha:
-                raise subprocess.CalledProcessError(
-                    r.returncode, r.args, r.stdout, r.stderr
+                raise RuntimeError(
+                    f"snapshot {d} is at {at[:12] or '?'}, not {sha[:12]}"
                 )
     now = time.time()
     for old in (
         SNAPSHOTS.iterdir()
     ):  # keep the recent ones: a queued job may still need an earlier tree
-        if old != d and now - old.stat().st_mtime > SNAPSHOT_KEEP_S:
+        if (
+            old != d
+            and not old.name.startswith(".")
+            and now - old.stat().st_mtime > SNAPSHOT_KEEP_S
+        ):
             subprocess.run(
                 [*git, "worktree", "remove", "--force", str(old)],
                 capture_output=True,

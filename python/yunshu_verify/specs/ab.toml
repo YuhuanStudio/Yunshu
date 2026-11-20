@@ -202,6 +202,17 @@ spec_prompts = [
   {name = "prose", text = "Write a long, detailed essay about the history of the printing press and its effect on science. Do not stop early."},
 ]
 
+[cell.ab_declp]
+covers = ["route:POST /v1/completions"]
+level = "L2"
+kind = "declp"
+target = ["server"]
+requires = ["chat"]
+tiers = ["ab"]
+est_s = 240
+lengths = [48, 512, 4096]  # M32 + the profile versus position (a gap growing with length is long-context drift); same server session as ab_proxy
+prompt = "Write a very long, detailed story about a lighthouse keeper and the ships he guided over forty years. Do not stop early."
+
 [cell.ab_memory]
 covers = ["route:POST /v1/chat/completions"]
 level = "L2"

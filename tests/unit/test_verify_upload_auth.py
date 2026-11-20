@@ -539,6 +539,9 @@ def _stub_server(env: dict) -> target.Server:
 
     srv.proc = Proc()
     srv._lost = set()
+    srv._owns_port = lambda: (
+        True
+    )  # a fake process listens on no real port; these tests are about the probe headers
     return srv
 
 

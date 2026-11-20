@@ -82,6 +82,40 @@ def free_port(skip: frozenset[int] = frozenset()) -> int:
     raise RuntimeError(f"no free port in {PORTS.start}-{PORTS.stop - 1}")
 
 
+def listener_pids(port: int) -> set[int]:
+    """Pids listening on 127.0.0.1:port (``lsof``); raises when lsof cannot answer, so an unknown owner is never taken for ours."""
+    r = subprocess.run(
+        ["lsof", "-nP", "-t", f"-iTCP:{port}", "-sTCP:LISTEN"],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    if r.returncode not in (0, 1):
+        raise RuntimeError(f"lsof failed (rc {r.returncode}): {r.stderr[:100]}")
+    return {int(x) for x in r.stdout.split()}
+
+
+def process_tree(pid: int) -> set[int]:
+    out = subprocess.run(
+        ["ps", "-axo", "pid=,ppid="],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=True,
+    ).stdout
+    kids: dict[int, list[int]] = {}
+    for line in out.splitlines():
+        a, b = line.split()
+        kids.setdefault(int(b), []).append(int(a))
+    seen, todo = {pid}, [pid]
+    while todo:
+        for k in kids.get(todo.pop(), []):
+            if k not in seen:
+                seen.add(k)
+                todo.append(k)
+    return seen
+
+
 def load_timeout(model_dir: Path) -> float:
     """Readiness budget: 90 s plus 15 s per GiB of weights (a cold read of a 16 GiB checkpoint from the external disk took more
     than 185 s on 2026-11-15, which the earlier 6 s per GiB cut off)."""
@@ -300,6 +334,10 @@ class Server:
                 ):
                     # the model failed to load: waiting out the budget would only hide the cause (e.g. a missing dependency)
                     raise LoadFailedError(f"model load failed: {ready['reason']}")
+                if ready.get("ready") and not self._owns_port():
+                    # another server (a parallel session that probed the same free port) answered: not ours until our own process listens
+                    time.sleep(POLL_S)
+                    continue
                 if ready.get("ready"):
                     data = httpx.get(
                         self.url + "/v1/models",
@@ -324,6 +362,10 @@ class Server:
         raise RuntimeError(
             f"server not ready after {timeout:.0f}s; log tail:\n{self.tail()}"
         )
+
+    def _owns_port(self) -> bool:
+        """The process that listens on our port is the one we started (or its child): readiness of someone else's server is no readiness."""
+        return bool(listener_pids(self.port) & process_tree(self.proc.pid))
 
     def _read_effective(self) -> dict | None:
         """The server's own effective settings (``/v1/yunshu/config``), read once after ready: ``{name: [value, source]}`` of every non-default.

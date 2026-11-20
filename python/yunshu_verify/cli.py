@@ -768,11 +768,31 @@ def cmd_ab(a) -> int:
             session.catalog_entry(a.model)
             for kv in (a.env, a.cand_env, a.base_env):
                 abrun.parse_kv(kv)
-            base, cand = (
-                abrun.resolve_arm("base", a.base),
-                abrun.resolve_arm("cand", a.cand),
-            )
-        except (ValueError, KeyError, abrun.InfraError) as e:
+            cand = abrun.resolve_arm("cand", a.cand)
+            if (
+                a.base == "merge-base"
+            ):  # an explicit choice, never a silent default: the branch point of the candidate and main
+                a.base = subprocess.run(
+                    ["git", "merge-base", "main", cand.commit],
+                    cwd=str(REPO_ROOT),
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                ).stdout.strip()
+                print(
+                    f"yunshu-verify ab: --base merge-base picked {a.base[:12]} (git merge-base main {cand.commit[:12]})"
+                )
+            base = abrun.resolve_arm("base", a.base)
+            if not a.base_not_ancestor_ok:
+                abrun.check_base_ancestor(
+                    base, cand
+                )  # refused here, before detaching: a refusal inside ab.log left owners waiting for a run that never existed
+        except (
+            ValueError,
+            KeyError,
+            abrun.InfraError,
+            subprocess.CalledProcessError,
+        ) as e:
             print(f"yunshu-verify ab: {e}", file=sys.stderr)
             return 2
         rd = abrun.store_dir_for(a.label, cand, a.results)
@@ -885,8 +905,26 @@ def cmd_speed_pairs_worker(a) -> int:
     return 0
 
 
+def never_queued(d: Path) -> str | None:
+    """The reason a run dir has no queued run: the last ``yunshu-verify ab:`` line of its ab.log (a refusal), or a plain statement; None when it queued."""
+    if (d / "state.json").exists() or (d / "verdict.json").exists():
+        return None
+    log = d / "ab.log"
+    lines = log.read_text(errors="replace").splitlines() if log.exists() else []
+    refusals = [x for x in lines if x.startswith("yunshu-verify ab:")]
+    return (
+        refusals[-1]
+        if refusals
+        else "no state.json: the run never queued a job (see ab.log)"
+    )
+
+
 def cmd_ab_status(a) -> int:
     d = _ab_dir(a.run)
+    why = never_queued(d)
+    if why is not None:
+        print(f"REFUSED: {why}")
+        return 2
     st = (
         json.loads((d / "state.json").read_text())
         if (d / "state.json").exists()
@@ -914,6 +952,15 @@ def cmd_ab_status(a) -> int:
 
 def cmd_ab_wait(a) -> int:
     d = _ab_dir(a.run)
+    why = never_queued(d)
+    if (
+        why is not None and (d / "ab.log").exists()
+    ):  # a detached run writes its refusal to ab.log within seconds; one that never queued must not be waited on
+        time.sleep(3)
+        why = never_queued(d)
+        if why is not None and why.startswith("yunshu-verify ab:"):
+            print(f"REFUSED: {why}")
+            return 2
     t0 = time.monotonic()
     while True:
         v = d / "verdict.json"
@@ -1321,7 +1368,11 @@ def main(argv: list[str] | None = None) -> int:
         "ab",
         help="candidate against base: paired rounds, one load per arm per round, one verdict (replaces `yv ab`)",
     )
-    ab_.add_argument("--base", required=True, help="git ref or checkout directory")
+    ab_.add_argument(
+        "--base",
+        required=True,
+        help="git ref or checkout directory, or merge-base (the branch point of the candidate and main; the sha it picked is printed)",
+    )
     ab_.add_argument("--cand", required=True, help="git ref or checkout directory")
     ab_.add_argument(
         "--model", required=True, help="catalog model id or checkpoint directory"

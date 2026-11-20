@@ -450,6 +450,7 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=Server) -
                     "load_s": round(load_s, 2),
                     "log_matches": matches,
                     "kernel_fallbacks": fallbacks,
+                    "hostmem": ctx.notes.get("hostmem", []),
                 }
             )
             out({**base, "status": "done", "load_s": round(load_s, 2)})
