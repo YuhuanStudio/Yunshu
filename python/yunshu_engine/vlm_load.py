@@ -1,0 +1,697 @@
+"""VLM checkpoint load: model/tokenizer/processor build, quantization and post-load wiring.
+
+Moved verbatim from vlm_engine.py (q4b, no behaviour change). VLMEngine inherits LoadMixin; module-level
+helpers used only by the load path move here and are re-exported from vlm_engine for existing callers.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+import os
+from pathlib import Path
+
+from . import engagement, gc_policy, settings
+from .arch import registry
+from .moe_pack import tensor_quantization_override, unsupported_pack_reason
+
+# same logger name as before the split (yunshu_engine.vlm_engine)
+logger = logging.getLogger("yunshu_engine.vlm_engine")
+
+
+def _prepare_vlm_weights(model, model_class, model_config, weights):
+    """Apply the upstream checkpoint transforms before quantization/filtering."""
+    from mlx_vlm.utils import sanitize_weights
+
+    weights = sanitize_weights(model, weights)
+    for component in ("Vision", "Language", "Audio"):
+        config_name = (
+            "text_config" if component == "Language" else f"{component.lower()}_config"
+        )
+        cls = getattr(model_class, f"{component}Model", None)
+        cfg = getattr(model_config, config_name, None)
+        if cls is not None and cfg is not None:
+            weights = sanitize_weights(cls, weights, cfg)
+    return weights
+
+
+def _vlm_module_quantization(model, quantization, path):
+    """Honor checkpoint names before and after a model's key sanitation."""
+    aliases = [path]
+    if path.startswith("language_model."):
+        aliases.append(path.removeprefix("language_model."))
+    model_aliases = getattr(model, "quantization_path_aliases", None)
+    if callable(model_aliases):
+        aliases.extend(model_aliases(path))
+    for alias in aliases:
+        value = quantization.get(alias)
+        if isinstance(value, dict) or value is False:
+            return value
+    return None
+
+
+def _quantize_shape_safety_patch():
+    """Context manager that wraps `nn.Linear.to_quantized` so layers whose
+    last-dim weight shape is not divisible by the quantization group size
+    fall back to keeping bf16 weights (mixed-precision model) instead of
+    raising a ValueError that aborts the whole model load.
+
+    Why this exists
+    ---------------
+    mlx_vlm.utils.load_model gates which modules to quantize with this
+    predicate (mlx_vlm 0.x):
+
+        if hasattr(m, "weight") and m.weight.size % 64 != 0:
+            return False
+
+    It checks the **total element count** rather than the **last
+    dimension**, but `mx.quantize` requires the *last* dim to be divisible
+    by group_size. Shape (1152, 4304) has size 4,958,208 (passes the
+    size-mod-64 check) but last dim 4304 % 64 == 16 (fails the real
+    constraint). Result: every Qwen3-Omni-4bit and Qwen3.5-9B-MLX-4bit
+    load aborted with `ValueError: [quantize] The last dimension of the
+    matrix needs to be divisible by the quantization group size 64`.
+
+    Patch strategy
+    --------------
+    Wrap `Linear.to_quantized` so it inspects shape[-1] before delegating
+    to `QuantizedLinear.from_linear`. Bad shapes return self unchanged.
+
+    This is a CONTEXT MANAGER (not a permanent monkey-patch) — we only
+    apply it during mlx_vlm.load_model. The original method is restored
+    on exit even if load raises.
+    """
+    import contextlib
+
+    import mlx.nn as _nn
+
+    @contextlib.contextmanager
+    def _ctx():
+        _orig = _nn.Linear.to_quantized
+
+        def _safe_to_quantized(self, group_size=None, bits=None, mode="affine"):
+            gs = group_size if group_size is not None else 64
+            w = getattr(self, "weight", None)
+            if w is not None and w.shape and w.shape[-1] % gs != 0:
+                logger.debug(
+                    "quantize-skip: Linear shape %s last-dim %d not divisible by gs=%d — keeping bf16",
+                    tuple(w.shape),
+                    w.shape[-1],
+                    gs,
+                )
+                return self
+            return _orig(self, group_size=group_size, bits=bits, mode=mode)
+
+        _nn.Linear.to_quantized = _safe_to_quantized
+        try:
+            yield
+        finally:
+            _nn.Linear.to_quantized = _orig
+
+    return _ctx()
+
+
+def _derive_vlm_quantization(config: dict) -> dict | None:
+    """Resolve the effective ``quantization`` dict for a VLM checkpoint.
+
+    _load_vision_model previously read only ``config.get("quantization")``,
+    so a checkpoint that ships an HF-style ``quantization_config`` block (mxfp4 /
+    compressed-tensors VLMs, possibly nested inside ``text_config``) but NO top-level
+    ``quantization`` key loaded UN-quantized → model.load_weights() shape-mismatched
+    against the packed/scales weights → a silent text-only mlx_lm fallback (vision lost)
+    or a Metal fault. (The "mirrors mlx_vlm.utils.load_model" comment in _load_vision_model
+    was only true for the affine ``quantization``-key case.) Mirror mlx_vlm's derivation;
+    return None when the model is not quantized or uses an unsupported method.
+    """
+    q = config.get("quantization")
+    if isinstance(q, dict):
+        return q
+    qc = config.get("quantization_config")
+    if qc is None and isinstance(config.get("text_config"), dict):
+        qc = config["text_config"].get("quantization_config")
+    if not isinstance(qc, dict):
+        return None
+    qm = qc.get("quant_method")
+    if qm == "compressed-tensors":
+        return {"group_size": 32, "bits": 4, "mode": "affine"}
+    if qm == "mxfp4":
+        return {"group_size": 32, "bits": 4, "mode": "mxfp4"}
+    if qm in ("awq", "gptq", "bitnet"):
+        logger.warning(
+            "VLM quantization method %s is not supported by mlx; loading un-quantized",
+            qm,
+        )
+    return None
+
+
+def resolve_external_ple_manifest(config: dict, model_path) -> None:
+    """Make a relative ``text_config.ple_storage.manifest`` (external PLE checkpoints)
+    absolute against the model directory, as ``mlx_vlm.utils.load_model`` does; without it the
+    model opens ``ple-store.json`` relative to the server's working directory and fails to load."""
+    ple = (config.get("text_config") or {}).get("ple_storage")
+    manifest = ple.get("manifest") if isinstance(ple, dict) else None
+    if isinstance(ple, dict) and manifest and not Path(manifest).is_absolute():
+        ple["manifest"] = str(Path(model_path) / manifest)
+
+
+def _config_has_audio(config: dict) -> bool:
+    """True when the checkpoint config declares any audio component (top level or a
+    thinker sub-config). Families differ in naming (audio_config, sound_config, ...),
+    so any key mentioning audio counts; only a config with none is treated as text+vision."""
+
+    def has(cfg) -> bool:
+        return isinstance(cfg, dict) and any(
+            m in str(k).lower() for k in cfg for m in ("audio", "sound", "speech")
+        )
+
+    return has(config) or has(config.get("thinker_config"))
+
+
+class LoadMixin:
+    """Load path of VLMEngine (checkpoint load, text/vision build, quantization, post-load wiring)."""
+
+    def load(self) -> None:
+        """Load under this checkpoint's family scope (kernels/scope.py), then ``_load_impl``."""
+        from mlx_lm.utils import load_config
+
+        from .kernels import scope
+
+        try:
+            family = registry.load_hooks(load_config(Path(self._model_path))).family
+        except Exception:  # not a local checkpoint yet (downloaded in _load_impl): unscoped load
+            family = None
+        with scope.family_scope(family):
+            self._load_impl()
+
+    def _load_impl(self) -> None:
+        """Load the model, tokenizer and processor with mlx_vlm.
+
+        Runs on the MLX executor thread so weights and compute share the same
+        GPU stream. A model mlx_vlm cannot load is an error (text-only models
+        take ``_load_text_checkpoint``).
+        """
+        from mlx_lm.utils import load_config, load_tokenizer
+
+        model_path = Path(self._model_path)
+
+        # Download if HF repo ID (not local path)
+        if not model_path.exists():
+            from mlx_lm.utils import _download
+
+            model_path = Path(_download(self._model_path))
+
+        self._config = load_config(model_path)
+        self._estream_resident = self._resolve_estream_resident(model_path)
+        self._preflight_memory(model_path)
+
+        thinker_cfg = self._config.get("thinker_config", {})
+        self._has_vision = bool(
+            self._config.get("vision_config") or thinker_cfg.get("vision_config")
+        )
+        self._has_audio = _config_has_audio(self._config)
+        if self._text_mode:
+            self._load_text_checkpoint(model_path)
+            return
+        try:
+            with _quantize_shape_safety_patch():
+                self._model = self._load_vision_model(model_path)
+        except Exception as e:
+            err_str = str(e)
+            if "needs to be divisible by the quantization group size" in err_str:
+                raise RuntimeError(
+                    f"VLM/Omni model {model_path.name} cannot be loaded: "
+                    f"mlx_vlm quantization rejected weight shape "
+                    f"({err_str.split('shape')[-1].strip().rstrip(').')} - "
+                    f"last dim not divisible by group size 64). "
+                    "Use a bf16 build of this model, or a 4-bit quant "
+                    "produced with group_size matching the weight shapes."
+                ) from e
+            raise RuntimeError(f"mlx_vlm could not load {model_path.name}: {e}") from e
+        self._tokenizer = load_tokenizer(model_path)
+        from .text_utils import cache_tokenizer_vocab
+
+        cache_tokenizer_vocab(self._tokenizer)  # avoid ~98ms/req get_vocab rebuild
+        from .tool_call_grammar import prewarm_for_engine
+
+        prewarm_for_engine(self)  # background llguidance token tables
+        self._resolve_reasoning_channel_ids()
+        self._is_vlm = True
+        logger.info("Loaded model via mlx_vlm (vision=%s)", self._has_vision)
+        self._finish_vlm_load(model_path)
+
+    @staticmethod
+    def _text_kv_format(model_path: Path) -> str:
+        """KV precision of a text checkpoint's decode rows: lossless ``bf16`` by default; the lossy user options are
+        ``int8`` (``YUNSHU_KV_PRECISION=int8`` or 8 bit), ``q2`` / ``q3`` / ``q4`` (that many bits) and ``auto`` (8-bit
+        once a row's KV reaches 2 GiB), from ``YUNSHU_KV_QUANT_BITS`` or model_settings.json ``kv_cache_quant_bits``.
+        An explicit ``off`` wins over model_settings.json."""
+        from .model_settings import load_model_settings
+
+        bits: str | None = settings.get("YUNSHU_KV_QUANT_BITS")
+        explicit_off = settings.is_set("YUNSHU_KV_QUANT_BITS") and bits == "off"
+        if bits in ("off", None, ""):
+            per_model = load_model_settings(
+                str(model_path), Path(model_path).name
+            ).kv_cache_quant_bits
+            bits = None if explicit_off or per_model is None else str(per_model)
+        if bits == "8" or settings.get("YUNSHU_KV_PRECISION") == "int8":
+            return "int8"
+        if bits == "auto":
+            return "auto"
+        if bits in ("2", "3", "4"):
+            return f"q{bits}"
+        if bits is not None:
+            raise RuntimeError(
+                f"unsupported KV quantization {bits!r}: use auto, 2, 3, 4 or 8"
+            )
+        return "bf16"
+
+    def _load_text_checkpoint(self, model_path: Path) -> None:
+        """Load a text-only mlx-lm checkpoint as a round driver target (generic layer, no processor)."""
+        self._text_kv_precision = self._text_kv_format(model_path)
+        self._lora_manager = None
+        from mlx_lm.utils import load_tokenizer
+
+        from .round_driver.textlm import load_text_model
+
+        qconfig = settings.get("YUNSHU_QUANT_CONFIG")
+        quantization = None
+        if qconfig:
+            from .engine_policy import _parse_quant_config_env
+
+            quantization = _parse_quant_config_env(qconfig)
+            if quantization is None:
+                logger.warning(
+                    "YUNSHU_QUANT_CONFIG=%r not parseable as JSON or bits[,group_size]; ignored",
+                    qconfig,
+                )
+        registry.load_hooks(None).register_shared_providers()
+        self._model = load_text_model(model_path, quantization)
+        from .round_driver.lora import RowLoRABank
+
+        bank = RowLoRABank(self._model.model)
+        found = bank.discover_adapters(str(model_path))
+        if found:
+            logger.info(
+                "LoRA adapters registered (per-request, loaded on first use): %s", found
+            )
+            self._model.language_model.row_adapters = bank
+            self._lora_manager = bank
+        self._tokenizer = load_tokenizer(model_path)
+        from .model_patches import apply_model_patches
+
+        patches = apply_model_patches(
+            self._model.model, self._tokenizer, str(self._model_path)
+        )
+        if patches:
+            logger.info("Model patches applied: %s", patches)
+        quant_mode = settings.get("YUNSHU_QUANT_MODE")
+        if quant_mode:
+            from .round_driver.textlm import quantize_on_load
+
+            quantize_on_load(self._model.model, quant_mode)
+            logger.info("On-the-fly quantization applied: mode=%s", quant_mode)
+        from .text_utils import cache_tokenizer_vocab
+
+        cache_tokenizer_vocab(self._tokenizer)
+        from .tool_call_grammar import prewarm_for_engine
+
+        prewarm_for_engine(self)
+        self._resolve_reasoning_channel_ids()
+        self._has_vision = False
+        self._has_audio = False
+        # per-model settings.json: the checkpoint's default for enable_thinking and the MoE top-k cap
+        from .model_settings import load_model_settings
+
+        per_model = load_model_settings(str(model_path), Path(model_path).name)
+        self._model_default_thinking = per_model.enable_thinking
+        if per_model.moe_top_k > 0:
+            from .moe_optimization import apply_moe_top_k
+
+            applied = apply_moe_top_k(self._model.model, per_model.moe_top_k)
+            if applied["patched_layers"] > 0:
+                logger.info("MoE top-k applied: %s", applied)
+        from .text_embedder import TextEmbedder
+
+        embedder = TextEmbedder(
+            self._model.model, self._tokenizer, str(self._model_path)
+        )
+        self.embed = embedder.embed  # type: ignore[method-assign]
+        self.pool = embedder.pool  # type: ignore[method-assign]
+        logger.info("Loaded text model via mlx_lm on the round driver")
+        self._finish_vlm_load(model_path)
+
+    def _load_vision_model(self, model_path):
+        """Load a vision model using mlx_vlm with proper nested config handling."""
+        # Apply mlx-vlm patches BEFORE load: the nemotron model_type remap must be
+        # in MODEL_REMAPPING before get_model_and_args() reads the config, else
+        # newer Nemotron omni variants fail "model type … not supported".
+        import glob
+
+        import mlx.core as mx
+        import mlx.nn as nn
+        from mlx.utils import tree_flatten as flatten_tree
+        from mlx_vlm.utils import (
+            get_model_and_args,
+            update_module_configs,
+        )
+        from mlx_vlm.utils import (
+            load_config as vlm_load_config,
+        )
+
+        config = vlm_load_config(model_path)
+        hooks = registry.load_hooks(config)
+        self._hooks = hooks
+        hooks.before_load(config)
+
+        weight_files = [
+            wf
+            for wf in glob.glob(str(Path(model_path) / "*.safetensors"))
+            if not wf.endswith("consolidated.safetensors")
+        ]
+        if not weight_files:
+            raise FileNotFoundError(f"No safetensors in {model_path}")
+
+        ple_from_files = hooks.ple_from_files(config, model_path)
+        weights = {}
+        for wf in weight_files:
+            weights.update(mx.load(wf))
+        if ple_from_files:
+            # the n-gram table is read row by row from these files (ple_ssd); mx.load is lazy, so
+            # dropping the entries here means the table is never read into memory
+            weights = {
+                k: v for k, v in weights.items() if not hooks.is_external_tensor(k)
+            }
+        weights = hooks.collect_weights(weights, bool(ple_from_files))
+        from .checkpoint_keys import checkpoint_key_remaps
+
+        weights = checkpoint_key_remaps(config, weights)
+
+        reason = unsupported_pack_reason(config, weights)
+        if reason:
+            raise ValueError(f"unsupported checkpoint pack: {reason}")
+
+        model_class, _ = get_model_and_args(config=config)
+
+        config.setdefault("text_config", config.pop("llm_config", {}))
+        config.setdefault("vision_config", {})
+        config.setdefault("audio_config", {})
+        resolve_external_ple_manifest(config, model_path)
+        hooks.install_parallel_reads(int(settings.get("YUNSHU_PLE_READ_THREADS")))
+        hooks.install_kernels()
+
+        model_config = model_class.ModelConfig.from_dict(config)
+        modules = ["text", "vision", "perceiver", "projector", "audio"]
+        model_config = update_module_configs(model_config, model_class, config, modules)
+        if hasattr(model_config, "model_path"):
+            model_config.model_path = str(model_path)
+
+        model = model_class.Model(model_config)
+        weights = hooks.prepare_weights(
+            model,
+            weights,
+            lambda w: _prepare_vlm_weights(model, model_class, model_config, w),
+        )
+
+        resident = self._estream_resident
+        # Apply quantization BEFORE filtering — the predicate needs to see
+        # `.scales` keys to decide which modules to quantize. If we filter
+        # first, scales/biases get dropped (they're not in the bf16 model's
+        # parameters() yet) and the predicate falls through to bf16,
+        # producing shape-mismatch on load_weights.
+        #
+        # The predicate mirrors mlx_vlm.utils.load_model so quantization
+        # only touches modules whose scales exist in the saved file
+        # (e.g. language_model.* on Qwen3.5-9B-4bit, while vision_tower.*
+        # stays bf16 as authored).
+        # derive the quantization dict (handles mxfp4 / compressed-tensors
+        # quantization_config, incl. text_config nesting) instead of reading only the
+        # top-level "quantization" key — see _derive_vlm_quantization.
+        quantization = _derive_vlm_quantization(config)
+        if quantization is None and any(k.endswith(".scales") for k in weights):
+            # Native packed tensors without a quantization block (e.g. mx fp4/fp8 packs):
+            # the tensor shapes decide per module.
+            quantization = {}
+            logger.info("checkpoint has scales but no quantization config; deriving")
+        if quantization is not None:
+            config["quantization"] = (
+                quantization  # so the per-layer predicate (p in ...) holds
+            )
+
+            _quant_overrides: dict[str, dict] = {}
+
+            def _quantize_predicate(p, m):
+                # honor PER-LAYER quantization overrides. A model's
+                # `quantization` config can map specific module paths to their own
+                # settings (a dict) or to False (don't quantize). Qwen3-Omni-30B
+                # (MoE) ships these per-path entries; the previous predicate
+                # ignored them and fell through to the scales heuristic, mis-
+                # quantizing the MoE experts → garbage weights → a Metal GPU
+                # Address Fault on the first forward (the model loads fine via
+                # mlx_vlm.load, which DOES honor this). Mirror
+                # mlx_vlm.utils.get_class_predicate.
+                per_module = _vlm_module_quantization(model, quantization, p)
+                derived = tensor_quantization_override(
+                    weights,
+                    p,
+                    getattr(getattr(m, "weight", None), "shape", None),
+                    quantization,
+                    per_module,
+                )
+                if derived is not None:
+                    _quant_overrides[p] = derived
+                    return derived
+                if per_module is not None:
+                    return per_module
+                if not hasattr(m, "to_quantized"):
+                    return False
+                if hasattr(m, "weight") and m.weight.size % 64 != 0:
+                    return False
+                return f"{p}.scales" in weights
+
+            nn.quantize(
+                model,
+                group_size=quantization.get("group_size", 64),
+                bits=quantization.get(
+                    "bits", 4
+                ),  # .get — a per-layer-only dict has no top-level bits
+                mode=quantization.get("mode", "affine"),
+                class_predicate=_quantize_predicate,
+            )
+            if _quant_overrides:
+                logger.warning(
+                    "quantization config disagreed with %d tensors; used tensor-derived "
+                    "bits/group_size (first: %s)",
+                    len(_quant_overrides),
+                    next(iter(_quant_overrides.items())),
+                )
+
+        # NOW the model's parameter set reflects QuantizedLinear's
+        # (weight + scales + biases), so we can safely drop weights the
+        # model does not expect (e.g. MTP heads).
+        model_params = set(dict(flatten_tree(model.parameters())).keys())
+        weight_params = set(dict(weights).keys())
+        extra = weight_params - model_params
+        if extra:
+            logger.info(
+                f"Filtering {len(extra)} unexpected weights: {list(extra)[:5]}..."
+            )
+            weights = {k: v for k, v in weights.items() if k in model_params}
+
+        model.load_weights(list(weights.items()))
+        hooks.after_load(model)
+        if resident > 0:
+            # Before the eval below: the stacked expert tensors (still lazy) are replaced by slot arenas
+            # and never read from the files here.
+            from . import expert_stream
+
+            self._estream_arenas = expert_stream.attach(
+                model, model_path, min(resident, 1.0)
+            )
+            engagement.count("expert_stream")
+            logger.info(
+                "expert streaming: %d layers, %.0f%% of each layer's experts resident",
+                len(self._estream_arenas),
+                100 * min(resident, 1.0),
+            )
+        from .apc_manager import total_memory_bytes
+        from .weight_residency import eval_set
+
+        to_eval, lazy_names = eval_set(
+            flatten_tree(model.parameters()), total_memory_bytes()
+        )
+        mx.eval(to_eval)
+        if lazy_names:
+            logger.info(
+                "weights take most of RAM: %d vision tensors stay lazy until an image request",
+                len(lazy_names),
+            )
+        model.eval()
+        return model
+
+    def _quantize_language_model(self) -> bool:
+        """``YUNSHU_QUANT_MODE`` on a vision-language checkpoint quantizes the language model's projections in
+        memory (a lossy user option; the vision / audio towers and already-quantized layers are left alone)."""
+        quant_mode = settings.get("YUNSHU_QUANT_MODE")
+        if not quant_mode or self._text_mode:
+            return False
+        from .round_driver.textlm import quantize_on_load
+
+        quantize_on_load(self._model.language_model, quant_mode)
+        engagement.count("weight_quant_on_load")
+        logger.info("On-the-fly quantization applied: mode=%s", quant_mode)
+        return True
+
+    def _finish_vlm_load(self, model_path) -> None:
+        """Common post-load initialization."""
+
+        self._quantize_language_model()
+
+        # The processor prepares image/audio/video inputs and renders media
+        # chat templates; every mlx_vlm model needs it for media requests.
+        if not self._text_mode:
+            try:
+                from mlx_vlm.utils import load_processor
+
+                from .image_processor_fixes import install as install_image_fixes
+
+                install_image_fixes()  # PIL images read channels-last (mlx-vlm 8dd7746)
+                self._processor = load_processor(Path(model_path))
+            except Exception as e:
+                logger.warning(f"Could not load VLM processor: {e}")
+
+        _enc = registry.chat_encoder(self._config.get("model_type"))
+        if _enc is not None:
+            if _enc.install(self._tokenizer, self._processor):
+                logger.info(f"{_enc.__name__}: installed the family's chat encoder")
+
+        # Large VLMs (e.g. 30B-MoE) GPU-hang under sustained load unless the MLX
+        # buffer pool is released between requests. Use the on-disk weight size
+        # (an MoE's .parameters() can undercount lazily-structured experts);
+        # the runner clears the pool whenever its batch drains.
+        try:
+            import glob as _glob
+
+            _bytes = 0
+            for _f in _glob.glob(os.path.join(self._model_path, "*.safetensors")):
+                with contextlib.suppress(OSError):
+                    _bytes += os.path.getsize(_f)
+            _thresh = 10 * 1024**3
+            self._mx_large_model = _bytes > _thresh
+            logger.info(
+                "VLM model ~%.1fGiB on disk, large=%s (clear buffer pool on idle %s)",
+                _bytes / (1 << 30),
+                self._mx_large_model,
+                "ON" if self._mx_large_model else "off",
+            )
+        except Exception:
+            logger.debug("VLM model-size probe failed", exc_info=True)
+
+        logger.info(
+            f"VLM engine loaded: {self._model_path} (vision={self._has_vision})"
+        )
+        # Every request goes through the runner; a model it cannot serve fails
+        # at load instead of silently taking another path.
+        runner = self._build_batch_runner(str(model_path))
+        self._batch_runner = runner
+        policy = settings.get("YUNSHU_GC_POLICY")
+        self._gc_policy = policy
+        runner.gc_guard = gc_policy.install(policy)
+        # YUNSHU_GIL_SWITCH_MS is reload-class: re-read it on every model load.
+        from . import gil_switch
+
+        gil_switch.apply()
+
+    def _resolve_estream_resident(self, model_path: Path) -> float:
+        """The resident share of routed experts for this load: the setting when it is 0 (never) or a share;
+        automatic (-1): the share ``memory_admission.plan_resident`` computes from the gate's own limit and estimate
+        (0 unless the weights plus a prompt of YUNSHU_ESTREAM_CONTEXT_TOKENS exceed it)."""
+        value = float(settings.get("YUNSHU_ESTREAM_RESIDENT"))
+        if value >= 0:
+            return min(value, 1.0)
+        if not settings.get("YUNSHU_MEMORY_ADMISSION"):
+            return 0.0
+        import mlx.core as mx
+
+        from .apc_manager import auto_memory_gb
+        from .expert_stream import experts_total, layer_expert_bytes
+        from .memory_admission import (
+            GIB,
+            MIN_CONTEXT_TOKENS,
+            default_reserve_bytes,
+            outside_metal_bytes,
+            plan_resident,
+            weights_bytes_on_disk,
+        )
+
+        total = self._memory_total_bytes()
+        reserve = settings.get("YUNSHU_MEMORY_RESERVE_GB")
+        weights = weights_bytes_on_disk(model_path)
+        apc = settings.get("YUNSHU_VLM_APC_MEMORY_GB")
+        apc_gb = float(apc) if apc is not None else auto_memory_gb(total, weights)
+        experts = experts_total(model_path)
+        plan = plan_resident(
+            getattr(self, "_config", {}) or {},
+            weights_bytes=weights,
+            apc_bytes=int(apc_gb * GIB),
+            experts_bytes=experts,
+            total_bytes=total,
+            working_set=int(mx.device_info().get("max_recommended_working_set_size") or 0) or None,
+            ceiling_gb=settings.get("YUNSHU_MAX_MEMORY_GB"),
+            reserve_bytes=int(float(reserve) * GIB) if reserve is not None else default_reserve_bytes(total),
+            context_tokens=int(settings.get("YUNSHU_ESTREAM_CONTEXT_TOKENS")) or MIN_CONTEXT_TOKENS,
+            outside_bytes=outside_metal_bytes(weights, experts, layer_expert_bytes(model_path)),
+            snapshot_ckpts=bool(settings.get("YUNSHU_ESTREAM_LAYER_MAJOR"))
+            and not self.is_spec_model_type(getattr(self, "_config", {}).get("model_type")),
+        )
+        if plan.share > 0:
+            logger.warning("Expert streaming (automatic): %s", plan.describe())
+        return plan.share
+
+    def _preflight_memory(self, model_path: Path) -> None:
+        """Refuse a load that cannot fit before touching the weights: a model whose weights
+        leave no room for the OS reserve and a minimum KV only ends in swap."""
+        if not settings.get("YUNSHU_MEMORY_ADMISSION"):
+            return
+        from .memory_admission import weights_bytes_on_disk
+
+        plan = self._memory_plan(
+            weights_bytes_on_disk(model_path, self._estream_resident), 0.0, model_path
+        )
+        if plan.error:
+            raise MemoryError(f"Cannot load {model_path.name}: {plan.error}")
+        for note in plan.notes:
+            logger.warning("Memory plan: %s", note)
+
+    def _resolve_reasoning_channel_ids(self) -> None:
+        """Resolve the single-token ids for Gemma-style reasoning channels.
+
+        Gemma 4 emits reasoning as ``<|channel>thought\\n … <channel|>`` where
+        ``<|channel>`` / ``<channel|>`` are SINGLE special tokens that decode to
+        '' under skip_special_tokens — so the markers vanish before the string-
+        based ``<think>`` reasoning machinery (and reasoning_parser) ever see
+        them, and the channel text leaks into content. Capture the ids here so
+        the decode path can segment on them at the TOKEN level instead.
+        Returns (None, None) for models without these tokens (the common case)."""
+        self._reasoning_channel_ids: tuple[int | None, int | None] = (None, None)
+        tok = getattr(self, "_tokenizer", None)
+        if tok is None:
+            return
+
+        def _single(s: str) -> int | None:
+            try:
+                ids = tok.encode(s, add_special_tokens=False)
+            except TypeError:
+                ids = tok.encode(s)
+            except Exception:
+                return None
+            return ids[0] if ids and len(ids) == 1 else None
+
+        open_id, close_id = _single("<|channel>"), _single("<channel|>")
+        if open_id is not None and close_id is not None:
+            self._reasoning_channel_ids = (open_id, close_id)
+            logger.info(
+                "Reasoning channel tokens resolved: open=%d close=%d (Gemma-style)",
+                open_id,
+                close_id,
+            )
