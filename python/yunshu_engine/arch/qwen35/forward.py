@@ -15,16 +15,14 @@ run in ``batch.DecodeBatch``, not here.
 from __future__ import annotations
 
 import contextlib
-from dataclasses import dataclass
 from typing import Any, cast
 
 import mlx.core as mx
 import mlx.nn as nn
 
 from yunshu_engine.blocks.mlp import _cat, _project
+from yunshu_engine.blocks.span import ATTN_BLOCK, LANE_TAIL, Segment  # noqa: F401 (re-export)
 
-ATTN_BLOCK = 512  # default prefill attention query block (absolute grid)
-LANE_TAIL = 256  # partial atoms up to this many tokens use lane projections
 EVAL_EVERY = 4  # layers between evaluations of a prefill forward
 PROFILE: dict[str, float] | None = None  # research: stage name -> synchronized seconds
 _T = [0.0]
@@ -41,34 +39,6 @@ def _tick(name: str, *arrays) -> None:
     now = time.perf_counter()
     PROFILE[name] = PROFILE.get(name, 0.0) + now - _T[0]
     _T[0] = now
-
-
-@dataclass
-class Segment:
-    """One row's prompt chunk for this step."""
-
-    cache: list
-    tokens: mx.array  # [T] int32
-    block: int = ATTN_BLOCK  # prefill attention query block (the driver's chunk)
-    long_from: int = 1 << 60  # positions from here on use the coarser grid
-    long_block: int = ATTN_BLOCK
-    # Media prompt (images / video / audio): the span's prompt embeddings [T, D] (visual features
-    # already scattered in) and its mRoPE positions [3, T]; None for a plain token span.
-    embeds: mx.array | None = None
-    position_ids: mx.array | None = None
-
-    @property
-    def length(self) -> int:
-        return int(self.tokens.shape[0])
-
-    @property
-    def lane(self) -> bool:
-        """Short partial atom (a prompt's tail, the token after a checkpoint):
-        its projections run the row-invariant lane matmul, which reads each
-        weight once per <= 128 rows and needs no stock-layout copy of the
-        weights (a stock call of 1..256 rows costs ~100 ms of untiling on a
-        27B target). A function of the atom alone, so hit == miss."""
-        return self.length < self.block and self.length <= LANE_TAIL
 
 
 def supports(language_model: Any) -> bool:

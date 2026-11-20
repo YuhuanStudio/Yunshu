@@ -49,7 +49,7 @@ from typing import Any, cast
 import mlx.core as mx
 import numpy as np
 
-from yunshu_engine.arch.qwen35.forward import Segment
+from yunshu_engine.blocks.span import Segment
 from yunshu_engine.round_driver import replay
 
 from .. import engagement, expert_stream, fn_ttft, gpu_window, hit_stages, keyed_sampling, settings
