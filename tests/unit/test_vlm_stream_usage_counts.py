@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import mlx.core as mx
 
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 
 TEXT = {10: "ok ", 11: "ST", 12: "OP", 13: " after"}
 LEAD = 5  # tokens the runner has produced beyond what the consumer has read
@@ -43,7 +43,7 @@ def _stream(tokens, stop=("STOP",)):
 
     def runner_events(ids, stats=None, **kw):
         holder["stats"] = stats
-        return VLMEngine._runner_events_impl(eng, ids, stats=stats, **kw)
+        return Engine._runner_events_impl(eng, ids, stats=stats, **kw)
 
     def iter_tokens(ids, **kw):
         stats = holder["stats"]
@@ -65,7 +65,7 @@ def _stream(tokens, stop=("STOP",)):
         _runner_events=runner_events,
     )
     q = Q()
-    VLMEngine._stream_vlm_runner_text(
+    Engine._stream_vlm_runner_text(
         eng,
         mx.array([1, 2, 3]),
         "r",

@@ -7,9 +7,10 @@ and test_mtp_lane_keyed_tokens_and_logprobs, which drove the single-request MTP 
 
 from __future__ import annotations
 
-from tests.unit.driver_layers import layer_for
 import numpy as np
 import pytest
+
+from tests.unit.driver_layers import layer_for
 
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
@@ -19,9 +20,9 @@ from tests.unit.test_round_driver import (  # noqa: E402
     restore_probe_lane_mode,  # noqa: F401  (autouse)
     tiny,  # noqa: F401
 )
+from yunshu_engine.batch_runner import RowParams  # noqa: E402
 from yunshu_engine.constrained_spec import ConstraintGuide  # noqa: E402
 from yunshu_engine.round_driver.driver import Request, RoundDriver  # noqa: E402
-from yunshu_engine.vlm_batch_runner import RowParams  # noqa: E402
 
 VOCAB = 512
 N = 24

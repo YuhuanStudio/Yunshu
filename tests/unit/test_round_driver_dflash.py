@@ -1,10 +1,10 @@
 """Real small-array DFlash transactions: per-row identity and fair progress."""
 
-from tests.unit.driver_layers import layer_for
 from types import SimpleNamespace
 
 import pytest
 
+from tests.unit.driver_layers import layer_for
 from yunshu_engine.kernels import arming  # noqa: E402
 
 mx = pytest.importorskip("mlx.core")
@@ -512,8 +512,8 @@ def test_static_token_bans_keep_the_dflash_row_drafting_and_equal_plain_decode(t
     """ignore_eos / suppress_tokens are static bans: the row still drafts (the 27B follow-up turn of the
     bench sends ignore_eos and had lost speculation), applies the ban to every verify row, and produces
     the tokens a plain row with the same processor does."""
+    from yunshu_engine.batch_runner import TokenMaskProcessor
     from yunshu_engine.round_driver.driver import Request, RoundDriver
-    from yunshu_engine.vlm_batch_runner import TokenMaskProcessor
 
     prompt = [(7 * i + 11) % 500 for i in range(120)]
 
@@ -549,9 +549,9 @@ def test_presence_penalty_keeps_the_dflash_row_drafting_and_equal_plain_decode(
     """A non-thinking request carries the card's presence_penalty 1.5: the row still drafts (the 8K sampled
     gapboard cell had decoded plain, 23 vs 53 tok/s), every verify row is penalized over the tokens fed up to
     it, and the tokens equal the same row decoded without drafting."""
+    from yunshu_engine.batch_runner import RowParams
     from yunshu_engine.round_driver.driver import Request, RoundDriver
     from yunshu_engine.text_logit_processors import GeneratedTokenPenalty
-    from yunshu_engine.vlm_batch_runner import RowParams
 
     prompt = [(7 * i + 11) % 500 for i in range(120)]
     params = RowParams(0.7, 0.95, 20, 0.0, seed=1234) if sampled else None

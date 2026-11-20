@@ -1,4 +1,4 @@
-"""(HIGH): VLMEngine._format_prompt (the text-only chat path served by a VLM
+"""(HIGH): Engine._format_prompt (the text-only chat path served by a VLM
 model) was a stale clone missing three BatchedEngine chat-template fixes:
 
 1. assistant-prefill: it hardcoded add_generation_prompt=True, so a trailing
@@ -15,7 +15,7 @@ Mirrors BatchedEngine._apply_chat_template.
 
 from __future__ import annotations
 
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 
 
 class _FakeTok:
@@ -30,7 +30,7 @@ class _FakeTok:
 
 
 def _engine(tok):
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._tokenizer = tok
     eng._model_name = "test-model"
     return eng

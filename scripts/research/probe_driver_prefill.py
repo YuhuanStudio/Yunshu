@@ -13,7 +13,6 @@ across steps, and lane vs stock plain isolates the projection kernel.
         --lengths 2048 8192 16384 32768
 """
 
-from yunshu_engine.round_driver.layer import REGISTRY
 import argparse
 import json
 import sys
@@ -21,6 +20,8 @@ import time
 from pathlib import Path
 
 import mlx.core as mx
+
+from yunshu_engine.round_driver.layer import REGISTRY
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))

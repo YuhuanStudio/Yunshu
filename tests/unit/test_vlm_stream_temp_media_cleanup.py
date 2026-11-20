@@ -10,13 +10,13 @@ import threading
 
 import pytest
 
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 64).decode()
 
 
 def _engine():
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._temp_files = []
     eng._temp_files_lock = threading.Lock()
     eng._model = object()

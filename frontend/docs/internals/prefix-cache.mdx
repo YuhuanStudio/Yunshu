@@ -9,7 +9,7 @@ This page explains the internals of the prefix cache on the VLM batch runner. Fo
 
 When a new prompt starts with the same tokens as an earlier one, the engine restores the stored state for that prefix and prefills only the rest. The state is an **exact checkpoint**: the attention KV plus, for hybrid models such as the Qwen3.5 family (attention mixed with GatedDeltaNet layers), the recurrent state, both at one token position. A checkpoint is reusable only by a prompt that begins with exactly those tokens.
 
-- **Keys.** Text is keyed by token ids. Image input is keyed by a hash of the pixel values (`VLMBatchRunner._image_hash`, from the source image digest), audio by its features, so the same picture reuses the cache and a different one does not.
+- **Keys.** Text is keyed by token ids. Image input is keyed by a hash of the pixel values (`BatchRunner._image_hash`, from the source image digest), audio by its features, so the same picture reuses the cache and a different one does not.
 - **Cut points.** Prompt pieces and checkpoints are cut at absolute 64-token boundaries on the qualified split-invariant path, so a cold run and a cached run process the same pieces. See [Prefill and rehearsal](/docs/internals/prefill-and-rehearsal).
 - **Policy** (`python/yunshu_engine/apc_manager.py`, `YunshuAPCManager`): a byte budget limits RAM; a request's checkpoints supersede earlier checkpoints that are prefixes of it, so a long session holds one copy; the end of the system turn (system prompt plus tool list) is kept as its own head checkpoint per distinct head, so a new session in the same project reuses it.
 - **Tiers.** HOT is full-precision RAM. WARM is an optional compact RAM form (`apc_warm.py`). SSD is the persistent tier (`apc_storage.py`); further directories can be added as lower storage tiers.
@@ -61,7 +61,7 @@ The text fast path has its own cache (`KVPrefixCache`), with an SSD tier that is
 
 ## Limits
 
-- **Families with a sliding-window cache are excluded** from the VLM runner's APC, because a rotating cache cannot be assembled from dense KV blocks. The exception is `gemma4`, whose native snapshot includes the window, absolute offset and ring index; its exact-window restore is checkpoint-specific and has scoped parity checks rather than a blanket claim for every sliding-window model. `VLMEngine._build_batch_runner` decides this per model from `model_apc_plan` and the backend cache capabilities.
+- **Families with a sliding-window cache are excluded** from the VLM runner's APC, because a rotating cache cannot be assembled from dense KV blocks. The exception is `gemma4`, whose native snapshot includes the window, absolute offset and ring index; its exact-window restore is checkpoint-specific and has scoped parity checks rather than a blanket claim for every sliding-window model. `Engine._build_batch_runner` decides this per model from `model_apc_plan` and the backend cache capabilities.
 - Apple Paravirtual Metal runs the generic layer with no APC.
 - A hit needs an exact token prefix: anything that changes early in the prompt moves everything after it.
 - WARM lossless compresses the cache and, in the recorded replay of 2026-10-02 on Qwen3.8-27B, did not beat the SSD tier on time to first token, which is why it is off by default.

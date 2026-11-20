@@ -7,7 +7,7 @@ and bfloat16, through the min_tokens boundary, ignore_eos and top-nsigma.
 import mlx.core as mx
 import pytest
 
-from yunshu_engine.vlm_batch_runner import TokenMaskProcessor
+from yunshu_engine.batch_runner import TokenMaskProcessor
 
 
 def _reference(proc, logits, generated):

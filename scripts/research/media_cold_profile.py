@@ -1,7 +1,7 @@
 """Where do the extra milliseconds of a non-hit media turn go? (inclusive wall time per stage)
 
 Wraps candidate stages with accumulating timers, drives cold/miss follow-ups through the
-real VLMEngine, and writes one JSON row per arm. Run the same file against the base tree
+real Engine, and writes one JSON row per arm. Run the same file against the base tree
 (missing targets are skipped and recorded) for the A/B.
 """
 
@@ -24,11 +24,11 @@ TARGETS = (
     ("mlx_vlm.apc", "hash_image_payload", "media_key.hash_pixels"),
     ("mlx_vlm.apc", "semantic_extra_hash", "media_key.semantic_hash"),
     (
-        "yunshu_engine.vlm_batch_runner",
-        "VLMBatchRunner.prepare_media",
+        "yunshu_engine.batch_runner",
+        "BatchRunner.prepare_media",
         "prepare_media(total)",
     ),
-    ("yunshu_engine.vlm_batch_runner", "VLMBatchRunner._admit", "admit"),
+    ("yunshu_engine.batch_runner", "BatchRunner._admit", "admit"),
     (
         "yunshu_engine.apc_manager",
         "YunshuAPCManager.lookup_exact_cache",
@@ -122,11 +122,11 @@ def summarize(samples: list[dict[str, float]]) -> dict[str, float]:
 async def run(a):
     import multimodal_apc as m
 
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     timers = Timers()
     done, missing = install(timers)
-    engine = VLMEngine(a.model)
+    engine = Engine(a.model)
     await engine.start()
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)

@@ -1,4 +1,4 @@
-"""A text-only mlx-lm checkpoint is served by VLMEngine's round driver (generic layer).
+"""A text-only mlx-lm checkpoint is served by Engine's round driver (generic layer).
 
 Routing is tested with fakes (no weights); the loaded engine is tested on a random-weight ``qwen3`` checkpoint
 with the real Qwen tokenizer on CPU (skipped when the vocabulary GGUF is absent, like the other cpu_models tests).
@@ -69,7 +69,7 @@ class _Recorder:
 
 def _route(monkeypatch, tmp_path, **config):
     _Recorder.made = []
-    monkeypatch.setattr("yunshu_engine.vlm_engine.VLMEngine", _Recorder)
+    monkeypatch.setattr("yunshu_engine.engine.Engine", _Recorder)
     path = _config_dir(tmp_path, **config)
     asyncio.run(model_manager.instantiate_engine(ModelType.LLM, path))
     (made,) = _Recorder.made
@@ -138,10 +138,10 @@ needs_gguf = pytest.mark.skipif(
 
 @pytest.fixture(scope="module")
 def engine():
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     path = build_qwen3_dir(session_dir("qwen3-text-driver"), vocab_size=151936)
-    eng = VLMEngine(str(path), text_mode=True)
+    eng = Engine(str(path), text_mode=True)
     eng.load()
     return eng
 
@@ -157,7 +157,7 @@ def test_text_engine_builds_the_generic_layer_without_a_processor(engine):
 def test_runner_tokens_equal_mlx_lm_generate_step(engine):
     from mlx_lm.generate import generate_step
 
-    from yunshu_engine.vlm_batch_runner import RunStats
+    from yunshu_engine.batch_runner import RunStats
 
     ids = engine._tokenizer.encode("hello there, how are you today?")
     got = list(
@@ -174,9 +174,9 @@ def test_runner_tokens_equal_mlx_lm_generate_step(engine):
 def _clamp_engine(max_ctx: int):
     from types import SimpleNamespace
 
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     lm = SimpleNamespace(args=SimpleNamespace(max_position_embeddings=max_ctx))
     eng._model = SimpleNamespace(language_model=lm)
     return eng
@@ -198,9 +198,9 @@ def test_a_prompt_that_fills_the_context_window_is_refused():
 def test_unknown_window_leaves_max_tokens_alone():
     from types import SimpleNamespace
 
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._model = SimpleNamespace(language_model=SimpleNamespace())
     assert eng._clamp_to_context(5000, 512) == 512
 
@@ -220,19 +220,19 @@ def test_quantize_on_load_quantizes_linears_and_rejects_a_typo():
 
 def test_kv_quantization_of_a_text_model_selects_its_decode_format(tmp_path):
     from yunshu_engine import settings
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    assert VLMEngine._text_kv_format(tmp_path) == "bf16"
+    assert Engine._text_kv_format(tmp_path) == "bf16"
     try:
         settings.set_override("YUNSHU_KV_QUANT_BITS", "8")
-        assert VLMEngine._text_kv_format(tmp_path) == "int8"
+        assert Engine._text_kv_format(tmp_path) == "int8"
         settings.set_override("YUNSHU_KV_QUANT_BITS", "4")
         assert (
-            VLMEngine._text_kv_format(tmp_path) == "q4"
+            Engine._text_kv_format(tmp_path) == "q4"
         )  # 2/3/4/auto: tests/unit/test_driver_kv_quant.py
         settings.clear_overrides()
         settings.set_override("YUNSHU_KV_PRECISION", "int8")
-        assert VLMEngine._text_kv_format(tmp_path) == "int8"
+        assert Engine._text_kv_format(tmp_path) == "int8"
     finally:
         settings.clear_overrides()
 
@@ -243,11 +243,11 @@ def test_text_runner_builds_the_prefix_cache_for_a_plain_kv_model(
     """APC engages on a text row: the manager is built (the mlx-lm model's KV layers are restorable) and
     handed to both the runner and the generic-layer driver."""
     from tests.unit.test_round_driver_textlm import tiny_model
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     monkeypatch.setenv("YUNSHU_VLM_APC_MEMORY_GB", "1")
     monkeypatch.setenv("YUNSHU_VLM_APC_DISK", "0")
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._text_mode = True
     eng._config = {"model_type": "llama"}
     eng._model = textlm.TextModelAdapter(tiny_model())
@@ -268,9 +268,9 @@ def test_text_runner_builds_the_prefix_cache_for_a_plain_kv_model(
 
 def test_warm_prompts_are_prefilled_through_the_runner(monkeypatch):
     """YUNSHU_WARM_PROMPTS reach the prefix cache on a VLM / text engine (the text fast path's warm-up)."""
-    import yunshu_engine.vlm_engine as ve
+    import yunshu_engine.engine as ve
 
-    eng = ve.VLMEngine.__new__(ve.VLMEngine)
+    eng = ve.Engine.__new__(ve.Engine)
     eng._apc_backend = object()
     eng._tokenizer = type(
         "T", (), {"encode": lambda self, t, add_special_tokens=False: [len(t), 7]}
@@ -311,9 +311,9 @@ def test_text_embedder_pools_the_backbone_hidden_states_not_the_logits(tmp_path)
 
 
 def test_per_model_settings_enable_thinking_is_the_default_for_a_text_engine():
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._config = {"model_type": "qwen3"}
     eng._model_path = "m"
     eng._model_default_thinking = True
@@ -325,15 +325,15 @@ def test_per_model_settings_enable_thinking_is_the_default_for_a_text_engine():
 
 def test_per_model_kv_quant_bits_select_int8_unless_explicitly_off(tmp_path):
     from yunshu_engine import settings
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     (tmp_path / "model_settings.json").write_text('{"kv_cache_quant_bits": 8}')
     path = _config_dir(tmp_path)
     assert textlm.text_driver_blockers(path) == []
-    assert VLMEngine._text_kv_format(path) == "int8"
+    assert Engine._text_kv_format(path) == "int8"
     try:
         settings.set_override("YUNSHU_KV_QUANT_BITS", "off")
-        assert VLMEngine._text_kv_format(path) == "bf16"
+        assert Engine._text_kv_format(path) == "bf16"
     finally:
         settings.clear_overrides()
 
@@ -345,9 +345,9 @@ def test_a_vision_checkpoint_quantizes_only_its_language_model_on_load():
 
     from tests.unit.test_round_driver_textlm import tiny_model
     from yunshu_engine import settings
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._text_mode = False
     tower = nn.Linear(32, 32)
     eng._model = SimpleNamespace(language_model=tiny_model(), vision_tower=tower)
@@ -364,15 +364,15 @@ def test_a_vision_checkpoint_quantizes_only_its_language_model_on_load():
 
 def test_explicit_bf16_precision_is_the_lossless_format(tmp_path):
     from yunshu_engine import settings
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     try:
         settings.set_override("YUNSHU_KV_PRECISION", "bf16")
-        assert VLMEngine._text_kv_format(tmp_path) == "bf16"
+        assert Engine._text_kv_format(tmp_path) == "bf16"
         settings.set_override(
             "YUNSHU_KV_PRECISION", "int8"
         )  # control: the value matters
-        assert VLMEngine._text_kv_format(tmp_path) == "int8"
+        assert Engine._text_kv_format(tmp_path) == "int8"
     finally:
         settings.clear_overrides()
 
@@ -384,9 +384,9 @@ def test_affine_quantizes_the_language_model_on_load():
 
     from tests.unit.test_round_driver_textlm import tiny_model
     from yunshu_engine import settings
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._text_mode = False
     tower = nn.Linear(32, 32)
     eng._model = SimpleNamespace(language_model=tiny_model(), vision_tower=tower)

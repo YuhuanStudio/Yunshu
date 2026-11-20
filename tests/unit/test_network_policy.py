@@ -147,7 +147,7 @@ async def test_b13_own_client_ignores_proxy_env(monkeypatch):
 async def test_b14_media_blocks_mapped_cgnat_multicast_reserved(
     monkeypatch, tmp_path, ip
 ):
-    from yunshu_engine.vlm_engine import _resolve_media_target
+    from yunshu_engine.engine import _resolve_media_target
 
     fake_dns(monkeypatch, ip)
     with pytest.raises(ValueError, match="SSRF blocked"):

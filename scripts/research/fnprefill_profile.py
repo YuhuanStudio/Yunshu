@@ -418,9 +418,9 @@ def main(argv=None):
         if os.environ.get(
             "FNPREFILL_STEP"
         ):  # experiment: prompt tokens per prefill forward
-            from yunshu_engine import memory_admission, vlm_batch_runner
+            from yunshu_engine import memory_admission, batch_runner
 
-            vlm_batch_runner.PREFILL_STEP = memory_admission.PREFILL_STEP = int(
+            batch_runner.PREFILL_STEP = memory_admission.PREFILL_STEP = int(
                 os.environ["FNPREFILL_STEP"]
             )
         from yunshu_cli import main as cli

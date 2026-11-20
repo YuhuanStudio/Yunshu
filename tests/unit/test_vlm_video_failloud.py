@@ -11,11 +11,11 @@ import asyncio
 
 import pytest
 
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 
 
 def _run(parts):
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     msgs = [{"role": "user", "content": parts}]
     return asyncio.run(eng._extract_video_frames(msgs))
 
@@ -24,7 +24,7 @@ def test_http_video_url_fetch_failure_is_not_silently_dropped(monkeypatch):
     async def fail(self, url):
         raise ValueError("http video fetch failed")
 
-    monkeypatch.setattr(VLMEngine, "_download_video", fail)
+    monkeypatch.setattr(Engine, "_download_video", fail)
     with pytest.raises(ValueError, match="http"):
         _run(
             [
@@ -84,7 +84,7 @@ def test_commaless_data_video_url_fails_loud_valueerror():
 
 
 def _engine():
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._register_temp_file = lambda p: None
     return eng
 

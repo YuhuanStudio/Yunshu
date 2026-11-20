@@ -4,9 +4,9 @@
 width) and its decode set (the batch rows join). The layer objects delegate to the functions the driver used
 before, so the arithmetic and the construction order are unchanged.
 
-The driver takes its layer as a required keyword (``layer=``); the engine passes one (``vlm_engine``,
-``vlm_batch_runner``). ``LayerRegistry.select`` reads the formats table ``layers`` ``order``; its callers choose
-the layer, and the engine's own rule is wider (``vlm_engine._round_driver_wanted``: spec family, lane self-test).
+The driver takes its layer as a required keyword (``layer=``); the engine passes one (``engine``,
+``batch_runner``). ``LayerRegistry.select`` reads the formats table ``layers`` ``order``; its callers choose
+the layer, and the engine's own rule is wider (``engine._round_driver_wanted``: spec family, lane self-test).
 """
 
 from __future__ import annotations
@@ -227,7 +227,7 @@ class GenericLayer(_LayerBase):
 
     @classmethod
     def supports(cls, lm: Any) -> bool:
-        # the fallback: the driver's generic arm is "neither Flash-Next nor packed" (engine: vlm_engine.py:2570)
+        # the fallback: the driver's generic arm is "neither Flash-Next nor packed" (engine: engine.py:2570)
         return True
 
     def new_cache(self) -> list:

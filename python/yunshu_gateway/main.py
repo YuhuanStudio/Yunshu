@@ -197,7 +197,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if DEFAULT_MODEL:
         # Single-model mode. Pick the engine by model type: text-only mlx-lm
         # checkpoints and VLM/omni checkpoints (e.g. gemma-4-e4b vision, NVIDIA
-        # Nemotron-Omni) are both served by VLMEngine (mlx_vlm loader, round driver).
+        # Nemotron-Omni) are both served by Engine (mlx_vlm loader, round driver).
         # The chat/completions routers serve every engine through that one path. Native-speech realtime keeps its own OmniEngine (omni.py).
         from .engine import set_engine
 

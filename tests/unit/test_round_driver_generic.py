@@ -317,7 +317,7 @@ def test_sampled_rows_with_a_seed_are_the_same_alone_and_beside_others():
 
 
 def _params(seed=None):
-    from yunshu_engine.vlm_batch_runner import RowParams
+    from yunshu_engine.batch_runner import RowParams
 
     return RowParams(temperature=1.0, top_p=1.0, top_k=0, min_p=0.0, seed=seed)
 
@@ -384,7 +384,7 @@ def test_logprobs_are_reported_per_token_with_top_k():
 
 
 def test_logit_bias_and_token_ban_apply_on_the_generic_rows():
-    from yunshu_engine.vlm_batch_runner import LogitBiasProcessor, TokenMaskProcessor
+    from yunshu_engine.batch_runner import LogitBiasProcessor, TokenMaskProcessor
 
     lm = TinyLM()
     base = solo(lm, PROMPTS[0], 6)
@@ -457,7 +457,7 @@ def test_generic_request_features_of_a_text_prompt_come_from_the_embedding_call(
     """The runner feeds a text prompt what the stock generator feeds it: ``get_input_embeddings``."""
     from types import SimpleNamespace
 
-    from yunshu_engine.vlm_batch_runner import VLMBatchRunner
+    from yunshu_engine.batch_runner import BatchRunner
 
     lm = TinyLM()
     calls = []
@@ -473,7 +473,7 @@ def test_generic_request_features_of_a_text_prompt_come_from_the_embedding_call(
         calls.append((ids.shape, pixels, mask))
         return Feat(ids)
 
-    runner = object.__new__(VLMBatchRunner)
+    runner = object.__new__(BatchRunner)
     runner.model = SimpleNamespace(get_input_embeddings=get_input_embeddings)
     job = SimpleNamespace(ids=prompt(7), prompt_kwargs=None)
     got = runner._generic_request(job)
@@ -495,9 +495,9 @@ def test_generic_request_features_of_a_text_prompt_come_from_the_embedding_call(
 def test_the_engine_builds_a_generic_driver_for_every_family_without_a_packed_layer():
     import inspect
 
-    from yunshu_engine import vlm_engine
+    from yunshu_engine import engine
 
-    src = inspect.getsource(vlm_engine.VLMEngine._build_batch_runner)
+    src = inspect.getsource(engine.Engine._build_batch_runner)
     # one driver for every model: the packed layers when wanted, else the generic one (paravirtual too)
     assert src.count("layer=GenericLayer(") == 1  # paravirtual
     assert (
@@ -507,7 +507,7 @@ def test_the_engine_builds_a_generic_driver_for_every_family_without_a_packed_la
 
 
 def test_the_generic_apc_grid_is_the_prefill_step():
-    from yunshu_engine.vlm_engine import apc_prefill_stride
+    from yunshu_engine.engine import apc_prefill_stride
 
     assert apc_prefill_stride(False, False, False, 2048, generic=True) == 2048
     assert apc_prefill_stride(False, False, False, 2048) == 0
@@ -922,7 +922,7 @@ def test_forced_planning_stops_at_boundaries_and_restores(boundary):
 
 def test_forced_plain_rows_apply_processors_at_each_position(monkeypatch):
     from yunshu_engine import settings
-    from yunshu_engine.vlm_batch_runner import LogitBiasProcessor
+    from yunshu_engine.batch_runner import LogitBiasProcessor
 
     # A static logit bias is windowable but does not make an ordinary row draft.
 
@@ -1031,8 +1031,8 @@ def test_runner_hands_plain_rows_a_live_guide_for_jump_forward(
     from types import SimpleNamespace
 
     from yunshu_engine import settings
+    from yunshu_engine.batch_runner import BatchRunner, TokenMaskProcessor
     from yunshu_engine.constrained_spec import ConstraintGuide
-    from yunshu_engine.vlm_batch_runner import TokenMaskProcessor, VLMBatchRunner
 
     original = settings.get
     monkeypatch.setattr(
@@ -1042,7 +1042,7 @@ def test_runner_hands_plain_rows_a_live_guide_for_jump_forward(
             enabled if key == "YUNSHU_JUMP_FORWARD" else original(key, *a, **kw)
         ),
     )
-    runner = VLMBatchRunner.__new__(VLMBatchRunner)
+    runner = BatchRunner.__new__(BatchRunner)
     runner.driver = SimpleNamespace(can_draft=False)
     guide = ConstraintGuide.__new__(ConstraintGuide)
     job = SimpleNamespace(

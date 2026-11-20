@@ -16,11 +16,11 @@ from __future__ import annotations
 
 import inspect
 
-from yunshu_engine import vlm_engine
+from yunshu_engine import engine
 
 
 def test_video_subtype_split_is_defensive():
-    src = inspect.getsource(vlm_engine.VLMEngine._extract_video_frames)
+    src = inspect.getsource(engine.Engine._extract_video_frames)
     code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
     # the comma separator is guarded (clean ValueError, not an IndexError)
     assert 'if "," not in url:' in code
@@ -32,7 +32,7 @@ def test_video_subtype_split_is_defensive():
 
 
 def test_download_has_size_cap_and_skips_insecure_retry_on_oversize():
-    src = inspect.getsource(vlm_engine.VLMEngine._download_image)
+    src = inspect.getsource(engine.Engine._download_image)
     code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
     # a configurable cap is read and enforced
     assert "YUNSHU_VLM_MAX_IMAGE_BYTES" in code

@@ -100,7 +100,7 @@ class BenchmarkSuite:
 class _EngineProto(Protocol):
     """Minimal interface BenchmarkRunner needs from an engine.
 
-    VLMEngine satisfies this protocol via its
+    Engine satisfies this protocol via its
     generate / generate_stream methods.
     """
 

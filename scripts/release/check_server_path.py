@@ -1,6 +1,6 @@
 """Guard: the server must decode as fast as the engine does in-process.
 
-Loads the model in this process (``VLMEngine``, repo code) and, for the same
+Loads the model in this process (``Engine``, repo code) and, for the same
 prompts, compares single-request greedy decode through the batch runner
 directly against a running server's streaming ``/v1/chat/completions``:
 
@@ -160,9 +160,9 @@ def measure(a):
     from probe_server_path import messages_for, run_http
 
     started = time.time()
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    engine = VLMEngine(a.model)
+    engine = Engine(a.model)
     loop = asyncio.new_event_loop()
     loop.run_until_complete(engine.start())
     cases = []

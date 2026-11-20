@@ -7,13 +7,14 @@ wall time to (kind, layer). The eval per layer perturbs both arms equally.
     python scripts/research/pb2_prefill_profile.py CKPT --tokens 6967 --out prof.json
 """
 
-from yunshu_engine.round_driver.layer import REGISTRY
 import argparse
 import json
 import sys
 import time
 from collections import defaultdict
 from pathlib import Path
+
+from yunshu_engine.round_driver.layer import REGISTRY
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 

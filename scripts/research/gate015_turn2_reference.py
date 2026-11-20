@@ -43,7 +43,7 @@ def main():
     body = followup_body(t, t.M, prompt, rows)
     request_sha = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
     for tree in (a.base_tree, a.cand_tree):
-        if not (tree / "python/yunshu_engine/vlm_engine.py").is_file():
+        if not (tree / "python/yunshu_engine/engine.py").is_file():
             raise ValueError(f"missing pinned tree {tree}")
     if a.dry_run:
         print(json.dumps(dict(complete="dry-run", request_sha=request_sha)))

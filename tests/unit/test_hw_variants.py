@@ -91,7 +91,7 @@ def test_plans_differ_between_a_nax_and_a_simd_device_and_the_id_names_the_devic
 
 
 # 2. the APC arithmetic key -----------------------------------------------------------------------------------------------
-def _old_compose(matmul, gdn, single_row, grid, ane):  # VLMEngine._prefill_kernel_id's return line before the move, verbatim
+def _old_compose(matmul, gdn, single_row, grid, ane):  # Engine._prefill_kernel_id's return line before the move, verbatim
     return f"{matmul}+{gdn}{single_row}{grid}{ane}"
 
 
@@ -120,7 +120,7 @@ def test_the_m5_split_plan_key_literal():
 
 
 def test_the_engine_composes_through_the_function():
-    src = (PY / "yunshu_engine/vlm_engine.py").read_text()
+    src = (PY / "yunshu_engine/engine.py").read_text()
     assert "variants.compose_kernel_id(" in src and 'return f"{matmul}+{gdn_prefill.kernel_id()}' not in src
 
 

@@ -1,10 +1,10 @@
 """A chat template that drops a cache_control marker must not fail the request (Claude Code replay on Qwen3.5)."""
 
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 
 
 def test_template_dropping_a_marker_serves_without_explicit_checkpoints():
-    eng = object.__new__(VLMEngine)
+    eng = object.__new__(Engine)
     marker = "<<CACHE-MARK-1>>"
     messages = [{"role": "user", "content": "hi" + marker}]
     plan = {"markers": {marker: 300}, "tools": {}, "messages": messages}

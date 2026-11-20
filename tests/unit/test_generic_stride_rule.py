@@ -1,6 +1,6 @@
 """APC checkpoint grid of the generic layer (path_matrix prefill_stride_rule / generic)."""
 
-from yunshu_engine.vlm_engine import apc_prefill_stride
+from yunshu_engine.engine import apc_prefill_stride
 
 
 def test_generic_layer_takes_the_prefill_grid():

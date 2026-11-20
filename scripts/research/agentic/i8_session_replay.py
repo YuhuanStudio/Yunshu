@@ -78,7 +78,7 @@ def replay(args, bodies, attempt):
             raise RuntimeError("27B replay did not engage checkpoint MTP")
         src = Path(__file__).resolve().parents[3] / "python/yunshu_engine"
         paths = (
-            "vlm_batch_runner.py",
+            "batch_runner.py",
             "serving/work_scheduler.py",
             "serving/auxiliary_prefill.py",
         )

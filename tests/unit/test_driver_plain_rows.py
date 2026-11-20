@@ -11,9 +11,9 @@ pytest.importorskip("mlx_lm")
 
 from mlx_lm.sample_utils import make_logits_processors  # noqa: E402
 
+from yunshu_engine import batch_runner as vbr  # noqa: E402
 from yunshu_engine import constrained_spec as cs  # noqa: E402
 from yunshu_engine import tool_call_grammar as tcg  # noqa: E402
-from yunshu_engine import vlm_batch_runner as vbr  # noqa: E402
 from yunshu_engine.reasoning_gate import ThinkGatedGuide  # noqa: E402
 from yunshu_engine.round_driver.driver import RoundDriver  # noqa: E402
 from yunshu_engine.text_logit_processors import GeneratedTokenPenalty  # noqa: E402

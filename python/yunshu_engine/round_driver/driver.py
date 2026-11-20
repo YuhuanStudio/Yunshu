@@ -52,7 +52,15 @@ import numpy as np
 from yunshu_engine.blocks.span import Segment
 from yunshu_engine.round_driver import replay
 
-from .. import engagement, expert_stream, fn_ttft, gpu_window, hit_stages, keyed_sampling, settings
+from .. import (
+    engagement,
+    expert_stream,
+    fn_ttft,
+    gpu_window,
+    hit_stages,
+    keyed_sampling,
+    settings,
+)
 from ..blocks.head import row_logprobs, top_logprobs_device
 from ..blocks.speculative import Proposal, accept, commit_rows
 from ..cache_prefill import reserve_prompt_kv
@@ -277,7 +285,7 @@ class Request:
 
     ids: list[int]
     max_tokens: int
-    sampling: Any = None  # RowParams (vlm_batch_runner) or None: greedy
+    sampling: Any = None  # RowParams (batch_runner) or None: greedy
     processors: list = field(default_factory=list)
     logprobs: bool = False
     top_logprobs: int = 0
@@ -460,7 +468,7 @@ class RoundDriver:
         from ..kernels.gdn_qk_eps import install_lossless_default
 
         install_lossless_default()
-        # Fixed prefill span per prompt (ROUND_PREFILL_CHUNK in vlm_engine.py). While rows
+        # Fixed prefill span per prompt (ROUND_PREFILL_CHUNK in engine.py). While rows
         # decode a prefill step is one span, so this is also the longest a
         # decoding row waits behind a prompt.
         self.chunk = int(chunk or CHUNK)
@@ -493,7 +501,7 @@ class RoundDriver:
             except Exception:  # a model without media tokens
                 self._media_ids = set()
         # the wrapper's own placeholder ids (a backbone config may omit them: Gemma 4)
-        from ..vlm_batch_runner import media_token_ids
+        from ..batch_runner import media_token_ids
 
         with contextlib.suppress(
             Exception

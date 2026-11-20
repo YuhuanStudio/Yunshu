@@ -89,7 +89,7 @@ test("image to text: preview beside the text, no boxes and no confidence claimed
 test("image to text: an engine error is shown, not swallowed", async ({
   page,
 }) => {
-  await install(page, [model("Qwen-VL", "VLMEngine")], {
+  await install(page, [model("Qwen-VL", "Engine")], {
     code: 400,
     body: { detail: "not an image" },
   });

@@ -14,7 +14,7 @@ noise, so it cannot see small numeric drift. Three tiers, cheapest and most sens
 
 The reference is always stock mlx-vlm on the same checkpoint with no Yunshu kernel imported
 (no batch_invariant, ragged KV, lane, omlx, int-code). The run asserts this. The candidate is
-what `VLMEngine._build_batch_runner` installs: oMLX verify kernels, batch-invariant and
+what `Engine._build_batch_runner` installs: oMLX verify kernels, batch-invariant and
 lane-linear projections (active on the round driver's packed rows; older runs used NAX-packed projections), ragged KV.
 
 ## Tier 1: teacher-forced logit alignment

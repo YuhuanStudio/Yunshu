@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import inspect
 
-from yunshu_engine import vlm_engine
-from yunshu_engine.vlm_load import _derive_vlm_quantization
+from yunshu_engine import engine
+from yunshu_engine.engine_load import _derive_vlm_quantization
 
 
 def test_top_level_quantization_passthrough():
@@ -60,7 +60,7 @@ def test_unquantized_returns_none():
 
 
 def test_loader_uses_derived_quantization():
-    src = inspect.getsource(vlm_engine.VLMEngine._load_vision_model)
+    src = inspect.getsource(engine.Engine._load_vision_model)
     code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
     assert "_derive_vlm_quantization(config)" in code
     assert 'config.get("quantization")' not in code  # the old narrow read is gone

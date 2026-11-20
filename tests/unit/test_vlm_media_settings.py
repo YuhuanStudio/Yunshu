@@ -12,20 +12,21 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
-from yunshu_engine import settings, vlm_engine  # noqa: E402
-from yunshu_engine.vlm_engine import VLMEngine  # noqa: E402
+from yunshu_engine import engine as engine_mod  # noqa: E402
+from yunshu_engine import settings
+from yunshu_engine.engine import Engine  # noqa: E402
 
 
 @pytest.fixture
 def engine(monkeypatch):
     settings.clear_overrides()
-    e = VLMEngine.__new__(VLMEngine)
+    e = Engine.__new__(Engine)
     e._register_temp_file = lambda p: None
 
     async def resolve(url):
         return None
 
-    monkeypatch.setattr(vlm_engine, "_resolve_media_target", resolve)
+    monkeypatch.setattr(engine_mod, "_resolve_media_target", resolve)
     yield e
     settings.clear_overrides()
 
@@ -42,7 +43,7 @@ def run(engine, monkeypatch, errors):
             raise err
         Path(dest).write_bytes(b"png")
 
-    monkeypatch.setattr(vlm_engine.netguard, "download_to_file", download)
+    monkeypatch.setattr(engine_mod.netguard, "download_to_file", download)
     out = None
     try:
         out = asyncio.run(engine._download_image("https://example.org/a.png"))

@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from yunshu_engine.vlm_batch_runner import RunStats
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.batch_runner import RunStats
+from yunshu_engine.engine import Engine
 
 
 class _Detok:
@@ -39,7 +39,7 @@ class _Batch:
 
 
 def _engine(monkeypatch, tokens, pieces):
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._tokenizer = SimpleNamespace(detokenizer=_Detok(pieces))
     eng._batch_runner = _Batch(tokens)
     eng._model = None

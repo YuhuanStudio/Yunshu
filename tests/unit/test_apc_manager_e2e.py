@@ -14,7 +14,7 @@ mx = pytest.importorskip("mlx.core")
 
 from tests.unit.driver_runner import driver_runner  # noqa: E402
 from yunshu_engine.apc_manager import YunshuAPCManager  # noqa: E402
-from yunshu_engine.vlm_batch_runner import RunStats  # noqa: E402
+from yunshu_engine.batch_runner import RunStats  # noqa: E402
 
 IM_START, USER = 900, 901
 

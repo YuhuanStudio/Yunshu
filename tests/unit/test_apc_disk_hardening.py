@@ -213,14 +213,14 @@ def test_mtp_drafting_checkpoint_passes_with_the_head_layers(tmp_path):
 
 
 def test_namespace_follows_checkpoint_identity(tmp_path):
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     ckpt = tmp_path / "m"
     ckpt.mkdir()
     (ckpt / "config.json").write_text("{}")
     (ckpt / "tokenizer.json").write_text("{}")
     (ckpt / "model.safetensors").write_bytes(b"a" * 10)
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._model_path = str(ckpt)
     first = eng._apc_disk_namespace()
     (ckpt / "tokenizer.json").write_text('{"changed": true}')
@@ -235,13 +235,13 @@ def test_apc_keys_depend_on_the_checkpoint(tmp_path):
     every RAM / SSD entry is keyed with) differs, via mlx-vlm's apc_key_dependencies."""
     from mlx_vlm.apc import semantic_extra_hash
 
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     class LM:
         pass
 
     def salt(model_dir):
-        eng = VLMEngine.__new__(VLMEngine)
+        eng = Engine.__new__(Engine)
         eng._model_path = str(model_dir)
         eng._apc_backend = None
         lm = LM()

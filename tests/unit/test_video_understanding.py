@@ -4,13 +4,13 @@ import os
 import tempfile
 
 import pytest
-from python.yunshu_engine.vlm_engine import VLMEngine
+from python.yunshu_engine.engine import Engine
 
 # ── Helpers ──
 
 
 class FakeTokenizer:
-    """Minimal tokenizer for VLMEngine init."""
+    """Minimal tokenizer for Engine init."""
 
     def encode(self, text):
         return [1, 2, 3]
@@ -30,8 +30,8 @@ class FakeModel:
 
 
 def _make_engine():
-    """Create a VLMEngine with minimal fakes."""
-    engine = VLMEngine.__new__(VLMEngine)
+    """Create an Engine with minimal fakes."""
+    engine = Engine.__new__(Engine)
     engine._model = FakeModel()
     engine._tokenizer = FakeTokenizer()
     engine._model_name = "test-vlm"

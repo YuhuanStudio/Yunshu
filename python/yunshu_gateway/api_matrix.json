@@ -4740,7 +4740,7 @@
      "tests": [
       [
        "tests/unit/test_responses_vlm_single_template.py",
-       "test_responses_pass_messages_to_a_vlm_engine"
+       "test_responses_pass_messages_to_an_engine"
       ]
      ]
     },
@@ -4755,7 +4755,7 @@
      "tests": [
       [
        "tests/unit/test_responses_vlm_single_template.py",
-       "test_streamed_image_turn_streams_tokens_from_the_vlm_engine"
+       "test_streamed_image_turn_streams_tokens_from_the_engine"
       ]
      ]
     },

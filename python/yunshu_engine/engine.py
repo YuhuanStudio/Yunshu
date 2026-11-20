@@ -48,6 +48,7 @@ import mlx.core as mx
 
 from . import gc_policy, netguard, next_turn, settings
 from .arch import registry
+from .engine_load import LoadMixin
 from .memory_admission import (
     APC_FLUSH_KV_FACTOR,
     MemoryAdmissionError,
@@ -59,7 +60,6 @@ from .paths import private_media_dir
 from .request import RequestOutput
 from .special_tokens import neutralize_special_text
 from .types import EngineConfig
-from .vlm_load import LoadMixin
 
 logger = logging.getLogger(__name__)
 
@@ -409,10 +409,10 @@ def clamp_to_context(model: Any, prompt_tokens: int, max_tokens: int) -> int:
     return max_tokens
 
 
-class VLMEngine(LoadMixin):
+class Engine(LoadMixin):
     """Multimodal (mlx-vlm) model engine.
 
-    Every request is served by ``VLMBatchRunner``, which hosts the round driver
+    Every request is served by ``BatchRunner``, which hosts the round driver
     (``round_driver/``): each request prefills on its own cache, then joins a
     shared decode batch with APC prefix reuse and — for Qwen3.5-family
     checkpoints — MTP/DFlash speculative decoding. Text-only mlx-lm
@@ -2263,9 +2263,9 @@ class VLMEngine(LoadMixin):
         Qwen3.5-family only (an arch manifest with SPEC_MTP / SPEC_DFLASH); ``YUNSHU_MTP=0`` disables the
         MTP draft.
         """
+        from .batch_runner import PREFILL_STEP, BatchRunner
         from .kernels import gpu_probe, nax_prefill
         from .utils.hardware import is_paravirtual_metal
-        from .vlm_batch_runner import PREFILL_STEP, VLMBatchRunner
 
         gpu_probe.log_nax_note()  # an M5 on a macOS without NAX kernels runs, slower: say so once at load
 
@@ -2288,7 +2288,7 @@ class VLMEngine(LoadMixin):
             )
             self._prefix_invariant_dispatch = False
             self._apc_prefill_stride = 0
-            runner = VLMBatchRunner(
+            runner = BatchRunner(
                 self._model, self._processor, executor=self._executor
             )
             runner.clear_on_idle = bool(getattr(self, "_mx_large_model", False))
@@ -2604,7 +2604,7 @@ class VLMEngine(LoadMixin):
                             logger.warning(
                                 "fast-tree verify warm-up failed", exc_info=True
                             )
-        runner = VLMBatchRunner(
+        runner = BatchRunner(
             self._model,
             self._processor,
             apc_manager=self._apc_backend,
@@ -2999,14 +2999,14 @@ class VLMEngine(LoadMixin):
         ``finish_reason`` is set only on the last event: "stop" (EOS or stop
         string), "length", "budget" (thinking budget reached) or "cancel".
         """
-        from .structural_tag import constrains_initial_output
-        from .text_utils import StopHoldbackBuffer
-        from .text_utils import clean_special_tokens as _clean_special_tokens
-        from .vlm_batch_runner import (
+        from .batch_runner import (
             ConstraintProcessor,
             TokenMaskProcessor,
             build_penalty_processors,
         )
+        from .structural_tag import constrains_initial_output
+        from .text_utils import StopHoldbackBuffer
+        from .text_utils import clean_special_tokens as _clean_special_tokens
 
         max_tokens = clamp_to_context(
             getattr(self, "_model", None), len(input_ids), max_tokens
@@ -3027,7 +3027,7 @@ class VLMEngine(LoadMixin):
                 TokenMaskProcessor(eos_ids=list(self._get_eos_ids()), **mask_kw)
             )
         if logits_processors:
-            from .vlm_batch_runner import CustomLogitsProcessor
+            from .batch_runner import CustomLogitsProcessor
 
             processors.extend(CustomLogitsProcessor(p) for p in logits_processors)
         constraint = self._build_text_constraint(json_schema)
@@ -3475,8 +3475,8 @@ class VLMEngine(LoadMixin):
             return None
         minimum = 0
         if prompt_kwargs is not None:
+            from .batch_runner import media_token_ids
             from .prompt_caching import image_token_wrappers
-            from .vlm_batch_runner import media_token_ids
 
             try:
                 media = media_token_ids(self._model)
@@ -3611,7 +3611,7 @@ class VLMEngine(LoadMixin):
         self, input_ids: mx.array, extras: dict | None = None, **params
     ):
         """Non-streaming runner path; returns the legacy 6-tuple."""
-        from .vlm_batch_runner import RunStats
+        from .batch_runner import RunStats
 
         stats = RunStats()
         parts: list[str] = []
@@ -3650,7 +3650,7 @@ class VLMEngine(LoadMixin):
         self, input_ids: mx.array, req_id: str, queue: Any, **params
     ) -> None:
         """Streaming runner path with bounded delivery to the async consumer."""
-        from .vlm_batch_runner import RunStats
+        from .batch_runner import RunStats
 
         stats = RunStats()
         cancel_event = params.get("cancel_event")

@@ -10,7 +10,7 @@ requests: the emitted stream is distributed exactly like serial sampling (each p
 fresh, independent noise, whatever was drafted), and with the same seed it is the same stream
 whether or not drafts are used (given batch-invariant logits).
 
-Filters (top-p, min-p, top-k, temperature) run in the order of ``vlm_batch_runner.RowSampler``
+Filters (top-p, min-p, top-k, temperature) run in the order of ``batch_runner.RowSampler``
 so the distribution matches the non-speculative path.
 """
 

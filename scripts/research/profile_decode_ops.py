@@ -262,9 +262,9 @@ def main():
     qwen4 = is_qwen4_exact_type(config.get("model_type"))
     if qwen4:
         from yunshu_engine.arch.qwen4.mtp import configure_lane
-        from yunshu_engine.vlm_engine import VLMEngine
+        from yunshu_engine.engine import Engine
 
-        engine = VLMEngine(a.model_dir)
+        engine = Engine(a.model_dir)
         engine.load()
         model, processor = engine._model, engine._processor
         configure_lane(model.language_model, None, None)

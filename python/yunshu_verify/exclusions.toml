@@ -213,7 +213,7 @@ expires = 2027-01-31
 [[exclude]]
 id = "setting:YUNSHU_DRAFT_BITS=default"
 kind = "unimplemented-gap"
-reason = "audit 2026-11-16: the named test only asserts the registry default (8) and its parsing; no test shows the drafter is quantized at 8 bits (vlm_engine.py quantize_drafter call is unexercised)"
+reason = "audit 2026-11-16: the named test only asserts the registry default (8) and its parsing; no test shows the drafter is quantized at 8 bits (engine.py quantize_drafter call is unexercised)"
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -4464,7 +4464,7 @@ kind = "unit-tested"
 reason = "a named route-level unit test drives this route and mode and asserts the behaviour"
 owner = "line-verify2"
 expires = 2027-01-31
-tests = ["tests/unit/test_responses_vlm_single_template.py::test_streamed_image_turn_streams_tokens_from_the_vlm_engine"]
+tests = ["tests/unit/test_responses_vlm_single_template.py::test_streamed_image_turn_streams_tokens_from_the_engine"]
 
 [[exclude]]
 id = "apicell:max_tool_calls/responses/nonstream"

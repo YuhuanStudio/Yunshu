@@ -13,7 +13,7 @@ A 300-question benchmark run carries roughly 13 questions of 95% noise, so it ca
 | 2 | greedy continuations of 50 fixed prompts, up to 256 tokens: exact match and first differing position | `scripts/research/accuracy/greedy_div.py` |
 | 3 | paired downstream evaluations through the HTTP endpoint users hit: GSM8K, IFEval, MMLU-Pro, BFCL (tool calls), needle retrieval | `scripts/research/accuracy/paired_eval.py` |
 
-The reference is always stock `mlx-vlm` on the same checkpoint with no Yunshu kernel imported (no batch-invariant, ragged KV, lane or oMLX kernels); the run asserts this. The candidate is what `VLMEngine._build_batch_runner` installs.
+The reference is always stock `mlx-vlm` on the same checkpoint with no Yunshu kernel imported (no batch-invariant, ragged KV, lane or oMLX kernels); the run asserts this. The candidate is what `Engine._build_batch_runner` installs.
 
 ### Tier 1: teacher-forced logit alignment
 

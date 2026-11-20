@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import mlx.core as mx
 
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 
 THINK, END_THINK, EOS = 20, 21, 2
 
@@ -44,7 +44,7 @@ def _events(tokens):
         _build_text_constraint=lambda schema: None,
     )
     return list(
-        VLMEngine._runner_events_impl(
+        Engine._runner_events_impl(
             eng,
             mx.array([1]),
             max_tokens=50,

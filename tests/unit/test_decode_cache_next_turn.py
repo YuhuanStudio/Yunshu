@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from yunshu_engine import settings
 from yunshu_engine.arch.qwen35.layer import PackedLayer
-from yunshu_engine.vlm_batch_runner import VLMBatchRunner, _Job
+from yunshu_engine.batch_runner import BatchRunner, _Job
 
 
 class _KV:
@@ -40,7 +40,7 @@ def test_the_reply_cache_is_stored_under_prompt_plus_held_tokens():
     group, coord, caches = _group(
         offset=6
     )  # 4 prompt + 2 of 3 reply tokens fed (the last one is pending)
-    VLMBatchRunner._store_decode_cache(
+    BatchRunner._store_decode_cache(
         group, _job([1, 2, 3, 4], [10, 11, 12]), caches=caches
     )
     assert coord.calls == [([1, 2, 3, 4, 10, 11], 7)]
@@ -51,7 +51,7 @@ def test_a_cache_holding_every_emitted_token_is_stored_whole():
     group, coord, caches = _group(
         offset=7
     )  # 4 prompt + 3 reply tokens, the last one's K/V included
-    VLMBatchRunner._store_decode_cache(
+    BatchRunner._store_decode_cache(
         group, _job([1, 2, 3, 4], [10, 11, 12]), caches=caches
     )
     assert coord.calls == [([1, 2, 3, 4, 10, 11, 12], 7)]
@@ -60,7 +60,7 @@ def test_a_cache_holding_every_emitted_token_is_stored_whole():
 def test_a_cache_that_disagrees_with_the_tokens_is_not_stored():
     for offset in (4, 9):  # no reply token held / more than were emitted
         group, coord, caches = _group(offset)
-        VLMBatchRunner._store_decode_cache(
+        BatchRunner._store_decode_cache(
             group, _job([1, 2, 3, 4], [10, 11, 12]), caches=caches
         )
         assert coord.calls == []
@@ -73,7 +73,7 @@ def test_decode_is_the_default_mode():
 def test_emitted_tokens_are_recorded():
     import queue
 
-    r = VLMBatchRunner.__new__(VLMBatchRunner)
+    r = BatchRunner.__new__(BatchRunner)
     r._vocab_owner, r.gc_guard = None, None
     j = _job([1], [])
     j.terminal, j.out = False, queue.Queue()
@@ -96,7 +96,7 @@ def test_the_lanes_batch_cache_counts_rows_past_its_left_padding():
 
     coord = _Coord()
     group = SimpleNamespace(gen=SimpleNamespace(apc=coord), jobs={})
-    VLMBatchRunner._store_decode_cache(
+    BatchRunner._store_decode_cache(
         group, _job([1, 2, 3, 4], [10, 11, 12]), caches=[_BatchKV(), object()]
     )
     assert coord.calls == [([1, 2, 3, 4, 10, 11], 7)]
@@ -105,7 +105,7 @@ def test_the_lanes_batch_cache_counts_rows_past_its_left_padding():
 def _runner():
     import threading
 
-    r = VLMBatchRunner.__new__(VLMBatchRunner)
+    r = BatchRunner.__new__(BatchRunner)
     r._lock, r._pending, r._executor = threading.Lock(), [], None
     return r
 
@@ -122,7 +122,7 @@ def test_the_store_waits_for_the_follow_up_not_for_a_resend(monkeypatch):
     monkeypatch.setattr(window_store, "take_decode_tail", lambda: None)
     stored = []
     monkeypatch.setattr(
-        VLMBatchRunner,
+        BatchRunner,
         "_store_decode_cache",
         staticmethod(
             lambda g, j, caches=None, window_tail=None, salt=None: stored.append(j)

@@ -21,7 +21,7 @@ step = [
   {method = "GET", path = "/v1/models", expect = [{status = 200}, {log = true, matches = 'APC disk: write skipped, [0-9.]+ GiB free would fall under the [0-9.]+ GiB reserve'}]},
 ]
 
-# python/yunshu_engine/vlm_engine.py logs "Memory admission: KV ... KiB/token, keeping 8.0 GiB free" when the admission gate
+# python/yunshu_engine/engine.py logs "Memory admission: KV ... KiB/token, keeping 8.0 GiB free" when the admission gate
 # is built with the configured reserve (the gate is built at load for every VLM with KV geometry).
 [cell.setting_yunshu_memory_reserve_gb]
 covers = ["setting:YUNSHU_MEMORY_RESERVE_GB=*"]
@@ -38,7 +38,7 @@ step = [
 ]
 
 # python/yunshu_engine/kernels/buffer_cache.py:182 logs "prefill buffer cache kept up to 2.0 GiB" when install() sets the MLX cache
-# limit (called from vlm_engine.py with the configured value).
+# limit (called from engine.py with the configured value).
 [cell.setting_yunshu_prefill_buffer_cache_gb]
 covers = ["setting:YUNSHU_PREFILL_BUFFER_CACHE_GB=*"]
 level = "L1"
@@ -71,7 +71,7 @@ step = [
   {method = "GET", path = "/v1/models", expect = [{status = 200}, {log = true, matches = 'APC store: [0-9]+ tokens ok=True'}, {log = true, not_contains = 'APC write-behind: store queued'}]},
 ]
 
-# python/yunshu_engine/vlm_load.py logs "On-the-fly quantization applied: mode=mxfp8" (_quantize_language_model, VLM load path).
+# python/yunshu_engine/engine_load.py logs "On-the-fly quantization applied: mode=mxfp8" (_quantize_language_model, VLM load path).
 [cell.setting_yunshu_quant_mode_mxfp8]
 covers = ["setting:YUNSHU_QUANT_MODE=mxfp8"]
 level = "L1"

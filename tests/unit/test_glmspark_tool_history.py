@@ -4,8 +4,8 @@ import json
 
 import pytest
 
+from yunshu_engine.engine import Engine
 from yunshu_engine.tool_arguments import coerce_tool_arguments, tool_schemas
-from yunshu_engine.vlm_engine import VLMEngine
 from yunshu_gateway.routers.anthropic import (
     AnthropicMessage,
     _convert_anthropic_messages,
@@ -44,7 +44,7 @@ def test_openai_empty_arguments_accepted(args):
 @pytest.mark.parametrize("args", [None, "", "null"])
 def test_empty_history_arguments_render_no_synthetic_value(args):
     calls = [{"id": "c1", "function": {"name": "ping", "arguments": args}}]
-    calls = VLMEngine._normalize_vlm_tool_calls(calls)
+    calls = Engine._normalize_vlm_tool_calls(calls)
     assert calls[0]["function"]["arguments"] == {}
 
 
@@ -352,7 +352,7 @@ def test_real_templates_keep_reasoning_and_empty_tool_arguments(family, wire):
         )
     for message in messages:  # the engine's own normalisation before a render
         if message.get("tool_calls"):
-            message["tool_calls"] = VLMEngine._normalize_vlm_tool_calls(
+            message["tool_calls"] = Engine._normalize_vlm_tool_calls(
                 message["tool_calls"]
             )
     env = Environment(extensions=["jinja2.ext.loopcontrols"])
@@ -388,7 +388,7 @@ def test_glm_think_call_only_rescued_on_observation_eos(
     from yunshu_engine.tool_format import formats_for_tokenizer, parse_tool_output
     from yunshu_gateway.streaming import extract_thinking
 
-    engine = VLMEngine.__new__(VLMEngine)
+    engine = Engine.__new__(Engine)
     engine._tokenizer = SimpleNamespace(
         chat_template="<arg_key><arg_value><tool_call>", encode=lambda text, **kw: [99]
     )

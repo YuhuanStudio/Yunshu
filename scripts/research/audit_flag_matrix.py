@@ -160,7 +160,7 @@ def launcher(port):
     import uvicorn
 
     from yunshu_engine.arch.qwen35 import dflash_tree
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     count = [0]
     for module in (dflash_tree,):
@@ -171,7 +171,7 @@ def launcher(port):
             return _original(*a, **kw)
 
         module.search_tree = search
-    events, guide = VLMEngine._runner_events, VLMEngine._tool_guide
+    events, guide = Engine._runner_events, Engine._tool_guide
 
     def trace(self, ids, **kw):
         tokens, complete = [], False
@@ -209,8 +209,8 @@ def launcher(port):
         print("AUDIT_GUIDE " + json.dumps({"active": built is not None}), flush=True)
         return built
 
-    VLMEngine._runner_events = trace
-    VLMEngine._tool_guide = traced_guide
+    Engine._runner_events = trace
+    Engine._tool_guide = traced_guide
     uvicorn.run(
         "yunshu_gateway.main:app", host="127.0.0.1", port=port, log_level="info"
     )

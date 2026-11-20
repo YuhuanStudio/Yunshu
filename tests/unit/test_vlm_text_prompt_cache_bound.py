@@ -1,6 +1,6 @@
 """The VLM text prompt cache is bounded by total size, not only by entry count."""
 
-from yunshu_engine.vlm_engine import _VLMTextPromptCache
+from yunshu_engine.engine import _VLMTextPromptCache
 
 
 def test_token_cache_is_bounded_by_total_tokens():

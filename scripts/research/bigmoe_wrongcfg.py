@@ -3,7 +3,7 @@
 Builds a random quantized tiny V4 checkpoint (2-bit routed experts, 4-bit elsewhere),
 then writes it with the declared quantization (a) truthful, (b) top-level 4-bit only,
 (c) pipenetwork style top-level bits=8/group 64 plus an ``expert_bits`` field, (d) no
-quantization block at all, and loads each through ``VLMEngine._load_vision_model``.
+quantization block at all, and loads each through ``Engine._load_vision_model``.
 Every variant's logits must equal the in-memory reference exactly.  Runs inside gpuq.
 """
 
@@ -44,7 +44,7 @@ def main() -> int:
     from mlx_vlm.models.deepseek_v4.config import ModelConfig
     from mlx_vlm.models.deepseek_v4.deepseek_v4 import Model
 
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     config = ModelConfig(
         vocab_size=128, hidden_size=64, moe_intermediate_size=32,
@@ -85,7 +85,7 @@ def main() -> int:
             (path / "config.json").write_text(json.dumps(cfg))
             mx.save_safetensors(str(path / "model.safetensors"), weights)
             try:
-                loaded = VLMEngine._load_vision_model(SimpleNamespace(), str(path))
+                loaded = Engine._load_vision_model(SimpleNamespace(), str(path))
                 logits = loaded(ids).logits
                 mx.eval(logits)
                 equal = bool(mx.array_equal(logits, reference).item())

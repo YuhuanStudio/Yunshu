@@ -83,7 +83,7 @@ def test_a_relative_import_inside_the_arch_package_is_not_mistaken_for_the_old_n
         )
         is None
     )
-    top = ROOT / "python" / "yunshu_engine" / "vlm_engine.py"
+    top = ROOT / "python" / "yunshu_engine" / "engine.py"
     assert (
         _relative_pattern(top, "ple_prepare").search("from . import ple_prepare")
         is not None

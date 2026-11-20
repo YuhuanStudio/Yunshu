@@ -1,5 +1,5 @@
 """Special-token injection on the REAL Qwen tokenizer (built from llama.cpp's vocab-only GGUF)
-through Yunshu's real render paths (VLMEngine._format_prompt)
+through Yunshu's real render paths (Engine._format_prompt)
 with the repo's qwen38 chat template.
 
 Skipped when the vocabulary is absent: ``python -m tests.unit.cpu_models`` fetches it
@@ -134,7 +134,7 @@ def test_plain_text_renders_byte_identical_to_before(tok, monkeypatch, path):
     # both renderers import the name at module level: patch their bindings too
     import yunshu_engine.engine_templates as et
 
-    import yunshu_engine.vlm_engine as ve
+    import yunshu_engine.engine as ve
 
     monkeypatch.setattr(et, "neutralize_special_text", lambda m, t: m)
     monkeypatch.setattr(ve, "neutralize_special_text", lambda m, t: m)

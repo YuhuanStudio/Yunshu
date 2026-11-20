@@ -929,11 +929,11 @@ def test_plan_resident_reserves_the_outside_term_only_when_it_streams():
 
 
 def test_the_load_time_plan_runs_for_a_streaming_sized_model(tmp_path, monkeypatch):
-    """The automatic resident share is computed at load by VLMEngine._resolve_estream_resident (plan_resident with the
+    """The automatic resident share is computed at load by Engine._resolve_estream_resident (plan_resident with the
     outside-Metal term): a NameError there (experts_bytes, main 610567bc9) made every streamed model fail to load."""
     from types import SimpleNamespace
 
-    from yunshu_engine import vlm_engine
+    from yunshu_engine import engine
 
     _build(tmp_path)
     monkeypatch.setenv("YUNSHU_ESTREAM_RESIDENT", "-1")
@@ -945,7 +945,7 @@ def test_the_load_time_plan_runs_for_a_streaming_sized_model(tmp_path, monkeypat
         _memory_total_bytes=lambda: 64 << 20,
         is_spec_model_type=lambda model_type: False,
     )
-    share = vlm_engine.VLMEngine._resolve_estream_resident(fake, tmp_path)
+    share = engine.Engine._resolve_estream_resident(fake, tmp_path)
     assert 0.1 <= share <= 0.95  # the weights do not fit the tiny working set: it streams, with the outside term in the plan
 
 

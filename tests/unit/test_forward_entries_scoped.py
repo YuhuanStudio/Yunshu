@@ -14,8 +14,8 @@ from yunshu_engine.kernels import scope
 
 ENGINE = pathlib.Path(__file__).resolve().parents[2] / "python" / "yunshu_engine"
 FORWARD_FILES = [
-    "vlm_engine.py",
-    "vlm_batch_runner.py",
+    "engine.py",
+    "batch_runner.py",
     *sorted(p.name for p in (ENGINE / "round_driver").glob("*.py")),
 ]
 # run_in_executor first arguments that never touch the model: None = default pool (file IO, ffmpeg, SSD writes),
@@ -40,7 +40,7 @@ def _calls(tree, attr):
             yield node
 
 
-@pytest.mark.parametrize("name", ["vlm_engine.py", "vlm_batch_runner.py"])
+@pytest.mark.parametrize("name", ["engine.py", "batch_runner.py"])
 def test_run_in_executor_targets_are_scoped_or_model_free(name):
     tree = ast.parse(_src(name))
     for call in _calls(tree, "run_in_executor"):
@@ -57,31 +57,31 @@ def test_no_forward_file_takes_the_raw_mlx_executor_or_starts_threads():
             if isinstance(node, ast.Call):
                 fn = ast.unparse(node.func)
                 if fn.endswith("get_mlx_executor"):
-                    assert name == "vlm_engine.py", (
+                    assert name == "engine.py", (
                         f"{name}:{node.lineno} raw MLX executor"
                     )
                 if (
                     fn.endswith(("threading.Thread", "Thread"))
-                    and name != "vlm_batch_runner.py"
+                    and name != "batch_runner.py"
                 ):
                     raise AssertionError(
                         f"{name}:{node.lineno} starts a thread outside the scope"
                     )
                 if fn.endswith("ThreadPoolExecutor"):
-                    assert name in ("vlm_engine.py", "vlm_batch_runner.py"), (
+                    assert name in ("engine.py", "batch_runner.py"), (
                         f"{name}:{node.lineno} pool"
                     )
 
 
 def test_the_batch_runner_is_built_with_the_scoped_executor():
-    tree = ast.parse(_src("vlm_engine.py"))
+    tree = ast.parse(_src("engine.py"))
     seen = 0
     for call in ast.walk(tree):
         if isinstance(call, ast.Call):
             for kw in call.keywords:
                 if kw.arg == "executor":
                     assert ast.unparse(kw.value) == "self._executor", (
-                        f"vlm_engine.py:{call.lineno}"
+                        f"engine.py:{call.lineno}"
                     )
                     seen += 1
     assert seen >= 2
@@ -89,7 +89,7 @@ def test_the_batch_runner_is_built_with_the_scoped_executor():
 
 def test_the_runner_thread_pools_do_no_model_work():
     # the runner's pools (key pool, consumer threads) run host work only; every _drive_slice goes through its executor
-    src = _src("vlm_batch_runner.py")
+    src = _src("batch_runner.py")
     assert "self._executor.submit(self._drive_slice)" in src
 
 

@@ -89,8 +89,8 @@ def main():
         path = root / f"cachesf-serve-{mode}"
         path.write_text(
             "#!" + str(Path(original).parent / "python") + "\n"
-            "from yunshu_engine.vlm_batch_runner import VLMBatchRunner\n"
-            f"VLMBatchRunner.singleflight = {mode == 'on'!r}\n"
+            "from yunshu_engine.batch_runner import BatchRunner\n"
+            f"BatchRunner.singleflight = {mode == 'on'!r}\n"
             "from yunshu_cli import main\nmain()\n"
         )
         path.chmod(0o755)

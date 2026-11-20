@@ -15,7 +15,7 @@ GLM/DeepSeek/Phi adapters all hoist). Now hoisted."""
 from __future__ import annotations
 
 from yunshu_engine.arch.generic.message_adapters import QwenMessageAdapter
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 
 
 class _RecordingTokenizer:
@@ -30,7 +30,7 @@ class _RecordingTokenizer:
 
 
 def _engine(tok):
-    e = VLMEngine.__new__(VLMEngine)
+    e = Engine.__new__(Engine)
     e._tokenizer = tok
     e._model_name = "test-model"
     return e

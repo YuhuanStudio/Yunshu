@@ -82,6 +82,6 @@ def test_the_engine_logs_it_at_load_and_the_docs_say_it():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[2]
-    assert "gpu_probe.log_nax_note()" in (root / "python/yunshu_engine/vlm_engine.py").read_text()
+    assert "gpu_probe.log_nax_note()" in (root / "python/yunshu_engine/engine.py").read_text()
     for doc in ("README.md", "docs/guides/FIRST_RUN.md", "docs/guides/CLI.md", "frontend/docs/guides/troubleshooting.mdx"):
         assert "26.2" in (root / doc).read_text() and "NAX" in (root / doc).read_text(), doc

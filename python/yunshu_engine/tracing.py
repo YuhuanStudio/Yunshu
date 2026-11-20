@@ -823,8 +823,8 @@ class HealthDashboard:
         """Host memory pressure as the admission gate of the loaded engines sees it."""
         data: dict[str, Any] = {"active": False}
         try:
+            from yunshu_engine.engine import Engine
             from yunshu_engine.memory_admission import LEVEL_CRITICAL, LEVEL_WARN
-            from yunshu_engine.vlm_engine import VLMEngine
             from yunshu_gateway.engine import get_engine, get_model_manager
 
             manager = get_model_manager()
@@ -833,11 +833,11 @@ class HealthDashboard:
                 engines = [
                     e.engine
                     for e in manager.list_entries()
-                    if e.is_loaded and isinstance(e.engine, VLMEngine)
+                    if e.is_loaded and isinstance(e.engine, Engine)
                 ]
             else:
                 engine = get_engine()
-                if isinstance(engine, VLMEngine):
+                if isinstance(engine, Engine):
                     engines.append(engine)
 
             level = 0
@@ -864,7 +864,7 @@ class HealthDashboard:
     def _collect_kv_cache(self) -> dict[str, Any]:
         data: dict[str, Any] = {"active": False}
         try:
-            from yunshu_engine.vlm_engine import VLMEngine
+            from yunshu_engine.engine import Engine
             from yunshu_gateway.engine import get_engine, get_model_manager
 
             manager = get_model_manager()
@@ -872,7 +872,7 @@ class HealthDashboard:
             if manager is not None:
                 for entry in manager.list_entries():
                     if entry.is_loaded and isinstance(
-                        getattr(entry, "engine", None), VLMEngine
+                        getattr(entry, "engine", None), Engine
                     ):
                         try:
                             stats = entry.engine.get_kv_cache_stats()
@@ -881,7 +881,7 @@ class HealthDashboard:
                             logger.debug("operation failed", exc_info=True)
             else:
                 engine = get_engine()
-                if engine and isinstance(engine, VLMEngine):
+                if engine and isinstance(engine, Engine):
                     try:
                         caches.append(engine.get_kv_cache_stats())
                     except Exception:

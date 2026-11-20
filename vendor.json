@@ -1047,7 +1047,7 @@
   "inspired": [
     {
       "kind": "inspired",
-      "path": "python/yunshu_engine/vlm_engine.py",
+      "path": "python/yunshu_engine/engine.py",
       "repo": "https://github.com/vllm-project/vllm",
       "clone": "reference/vllm",
       "upstream_paths": [

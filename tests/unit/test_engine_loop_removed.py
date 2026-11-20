@@ -116,11 +116,11 @@ def test_path_matrix_has_no_loop_path():
 
 
 def test_loop_entry_points_are_gone():
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     for attr in (
         "_ensure_engine_core",
         "_should_use_engine_loop",
         "_wire_spec_decoders_to_scheduler",
     ):
-        assert not hasattr(VLMEngine, attr), attr
+        assert not hasattr(Engine, attr), attr

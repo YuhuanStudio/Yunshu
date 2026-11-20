@@ -4,7 +4,7 @@ Run through gpuq with the dylib inserted:
     env DYLD_INSERT_LIBRARIES=$B/libmetalrt_trace.dylib PYTHONPATH=python python scripts/research/metalrt_step_profile.py \
         dense --model DIR --rows 1 2 16 --ctx 1024 --out F.jsonl
 kinds: chain (N dependent adds, self-test), dense (Qwen3.5-family target via mlx_vlm + Yunshu lane stack),
-       flash (Qwen3.8-Flash-Next via VLMEngine, PLE on SSD).
+       flash (Qwen3.8-Flash-Next via Engine, PLE on SSD).
 Per row: serial split (graph build / async_eval encode+commit / wait), pipelined ms per step, and the interposer's
 window over the pipelined run: command buffers, dispatches, GPU span, idle between buffers, commit() CPU time.
 Fails closed: nonzero exit if the interposer is not loaded or reports zero command buffers.
@@ -271,11 +271,11 @@ def run_dense(a, mx, tracer):
 def run_flash(a, mx, tracer):
     from yunshu_engine import settings
     from yunshu_engine.types import EngineConfig
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     async def go():
         settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", 1.0)
-        engine = VLMEngine(str(a.model), EngineConfig(prefill_step_size=512))
+        engine = Engine(str(a.model), EngineConfig(prefill_step_size=512))
         await engine.start()
         lm = engine._model.language_model
         ids = [(i * 7919) % 200000 + 1000 for i in range(a.ctx + 64)]
@@ -332,7 +332,7 @@ def run_flashverify(a, mx, tracer):
     """Flash-Next speculative verify of T rows (the engine's MTP/draft verify forward) on a prefilled cache."""
     from yunshu_engine import settings
     from yunshu_engine.types import EngineConfig
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     async def go():
         settings.set_override("YUNSHU_VLM_DRAFT", "off")
@@ -352,7 +352,7 @@ def run_flashverify(a, mx, tracer):
 
         threading.Thread(target=heartbeat, daemon=True).start()
         settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", 1.0)
-        engine = VLMEngine(str(a.model), EngineConfig(prefill_step_size=512))
+        engine = Engine(str(a.model), EngineConfig(prefill_step_size=512))
         await engine.start()
         alive.set()
         lm = engine._model.language_model

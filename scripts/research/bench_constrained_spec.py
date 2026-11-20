@@ -408,8 +408,8 @@ def main():
                 "constrained_spec.py",
                 "mtp_lane.py",
                 "tool_call_grammar.py",
-                "vlm_batch_runner.py",
-                "vlm_engine.py",
+                "batch_runner.py",
+                "engine.py",
             )
         ]
         tfbench.emit(

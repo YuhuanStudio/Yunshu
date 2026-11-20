@@ -90,7 +90,7 @@ class Trace:
 def install(output, sync_layers=False):
     from fastapi import FastAPI
 
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     trace = Trace(output, sync_layers)
     original_asgi = FastAPI.__call__
@@ -128,10 +128,10 @@ def install(output, sync_layers=False):
         "_format_prompt",
         "_resolve_prompt_cache_plan",
     ):
-        trace.wrap(VLMEngine, name)
+        trace.wrap(Engine, name)
 
     # Install after load so wrappers see the actual shipped kernel/cache hooks.
-    original_load = VLMEngine.load
+    original_load = Engine.load
 
     def load(self):
         original_load(self)
@@ -143,7 +143,7 @@ def install(output, sync_layers=False):
         detok = self._tokenizer.detokenizer
         trace.wrap(type(detok), "add_token", "detokenizer.add_token")
         targets = [
-            ("yunshu_engine.vlm_batch_runner", "VLMBatchRunner", "_admit"),
+            ("yunshu_engine.batch_runner", "BatchRunner", "_admit"),
             ("yunshu_engine.apc_manager", "_Coordinator", "lookup"),
             ("yunshu_engine.apc_manager", "_Coordinator", "merge_rows"),
             ("yunshu_engine.apc_manager", "_Coordinator", "flush_deferred_checkpoints"),
@@ -183,9 +183,9 @@ def install(output, sync_layers=False):
                 method,
                 cls + "." + method,
             )
-        from yunshu_engine.vlm_batch_runner import VLMBatchRunner
+        from yunshu_engine.batch_runner import BatchRunner
 
-        emit = VLMBatchRunner._emit
+        emit = BatchRunner._emit
 
         def emitted(runner, job, item):
             begin = time.perf_counter()
@@ -194,7 +194,7 @@ def install(output, sync_layers=False):
                 trace.record("raw_token.emit", begin, token=item[0])
             return result
 
-        VLMBatchRunner._emit = emitted
+        BatchRunner._emit = emitted
         from mlx_vlm.models.qwen3_5 import language as q
 
         def layer_details(layer, x, *args, **kwargs):
@@ -210,5 +210,5 @@ def install(output, sync_layers=False):
             lambda model, x, *args, **kwargs: dict(rows=int(x.shape[-1])),
         )
 
-    VLMEngine.load = load
+    Engine.load = load
     return trace

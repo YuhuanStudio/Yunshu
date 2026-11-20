@@ -5,7 +5,7 @@ import logging
 from types import SimpleNamespace
 
 from yunshu_engine import decode_tail_policy as dtp
-from yunshu_engine.vlm_batch_runner import VLMBatchRunner
+from yunshu_engine.batch_runner import BatchRunner
 
 OPEN, CLOSE = 248068, 248069
 
@@ -25,7 +25,7 @@ def _gate(runner, echo, apc=None, prompt=(5, OPEN, 9), generated=(7, 8, CLOSE, 1
         context=list(prompt) + list(generated),
         apc=apc,
     )
-    return VLMBatchRunner._reasoning_tail_skipped(runner, row)
+    return BatchRunner._reasoning_tail_skipped(runner, row)
 
 
 # chat completions ---------------------------------------------------------
@@ -187,7 +187,7 @@ def test_runner_gate_skips_unechoed_reasoning_and_counts_it(caplog):
 
 
 def test_runner_gate_without_a_processor_keeps_the_store():
-    runner = VLMBatchRunner.__new__(VLMBatchRunner)
+    runner = BatchRunner.__new__(BatchRunner)
     assert not _gate(runner, False)
 
 
@@ -231,7 +231,7 @@ def test_runner_gate_reads_the_reading_that_arrived_after_the_job_was_built():
         context=[5, OPEN, 9, 7, 8, CLOSE, 11],
         apc=None,
     )
-    assert VLMBatchRunner._reasoning_tail_skipped(runner, row)
+    assert BatchRunner._reasoning_tail_skipped(runner, row)
 
 
 def test_orphan_adoption_forwards_the_echo_reading_to_the_engine_cancel_event():

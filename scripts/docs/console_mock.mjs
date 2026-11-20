@@ -5,7 +5,7 @@ export const T0 = 1_800_000_000;
 export const statusBody = (o = {}) => ({
   object: "yunshu.status", version: "0.1.5", state: "running", uptime_s: 8100, load_error: null,
   models: [
-    { id: "mlx-community/Qwen3.8-27B-oQ4e-mtp", type: "VLMEngine", loaded: true, loading: false, pinned: true, size_gb: 16.9, idle_s: 0 },
+    { id: "mlx-community/Qwen3.8-27B-oQ4e-mtp", type: "Engine", loaded: true, loading: false, pinned: true, size_gb: 16.9, idle_s: 0 },
     { id: "mlx-community/Qwen3.5-9B-4bit", type: "LLM", loaded: false, loading: false, pinned: false, size_gb: 5.8 },
     { id: "org/Llama-3.2-3B", type: "LLM", loaded: false, loading: false, pinned: false, size_gb: 2.1 },
   ],

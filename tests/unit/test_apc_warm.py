@@ -293,7 +293,7 @@ def _tiny_model():
 
 
 def test_warm_lossless_and_ssd_hits_are_token_identical_to_hot(tmp_path):
-    from yunshu_engine.vlm_batch_runner import RunStats
+    from yunshu_engine.batch_runner import RunStats
 
     class Stop:
         def __init__(self):

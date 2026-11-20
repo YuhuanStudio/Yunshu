@@ -1,6 +1,6 @@
 """VLM chat prompt dropped tool_calls + didn't normalize string args.
 
-VLMEngine._format_prompt rebuilt each message as {role, content} ONLY, dropping
+Engine._format_prompt rebuilt each message as {role, content} ONLY, dropping
 tool_calls/tool_call_id/name. For a VLM + tools conversation (e.g. GLM-4V) prior assistant
 tool-call turns vanished from the prompt; and string-form tool args left intact would trip
 a GLM template's `is not mapping` raise → the whole prompt collapsing to the plaintext
@@ -9,11 +9,11 @@ fallback. Now mirrors the BatchedEngine path: preserve the fields + normalize st
 
 from __future__ import annotations
 
-import yunshu_engine.vlm_engine as v
+import yunshu_engine.engine as v
 
 
 def test_normalize_vlm_tool_calls():
-    f = v.VLMEngine._normalize_vlm_tool_calls
+    f = v.Engine._normalize_vlm_tool_calls
     # string JSON args → dict
     out = f([{"function": {"name": "g", "arguments": '{"a": 1}'}}])
     assert out[0]["function"]["arguments"] == {"a": 1}
@@ -26,7 +26,7 @@ def test_normalize_vlm_tool_calls():
 
 
 def test_format_prompt_preserves_tool_fields():
-    eng = v.VLMEngine.__new__(v.VLMEngine)
+    eng = v.Engine.__new__(v.Engine)
     captured = {}
 
     class FakeTok:

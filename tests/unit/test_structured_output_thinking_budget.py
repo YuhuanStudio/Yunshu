@@ -6,8 +6,8 @@ from unittest.mock import MagicMock
 import mlx.core as mx
 import pytest
 
-from yunshu_engine import constrained_spec, vlm_batch_runner
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine import batch_runner, constrained_spec
+from yunshu_engine.engine import Engine
 
 
 def _run(monkeypatch, *, schema, enable_thinking, budget):
@@ -26,11 +26,11 @@ def _run(monkeypatch, *, schema, enable_thinking, budget):
     eng._tool_guide.return_value = None
     eng._reasoning_markers.return_value = (5, 6, "<think>", "</think>", False)
     eng._batch_runner.iter_tokens = iter_tokens
-    monkeypatch.setattr(vlm_batch_runner, "ConstraintProcessor", MagicMock())
+    monkeypatch.setattr(batch_runner, "ConstraintProcessor", MagicMock())
     monkeypatch.setattr(
         constrained_spec, "ConstraintGuide", MagicMock(return_value=MagicMock(words=2))
     )
-    gen = VLMEngine._runner_events_impl(
+    gen = Engine._runner_events_impl(
         eng,
         mx.array([[1, 5]])[0],
         max_tokens=4,

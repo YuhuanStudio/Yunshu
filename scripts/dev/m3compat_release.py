@@ -21,7 +21,7 @@ def server(args):
 
     from yunshu_engine.kernels import batch_invariant, ragged_attention
     from yunshu_engine.kernels.tensorfold import lane_qmm
-    from yunshu_engine.vlm_batch_runner import VLMBatchRunner
+    from yunshu_engine.batch_runner import BatchRunner
 
     counts = {}
     modules = {}
@@ -43,7 +43,7 @@ def server(args):
         return original_linear(linear, x, fallback_receipt)
 
     batch_invariant.invariant_linear = tracked
-    original = VLMBatchRunner.iter_tokens
+    original = BatchRunner.iter_tokens
 
     def tokens(self, *a, **kw):
         if not modules:
@@ -68,7 +68,7 @@ def server(args):
                 flush=True,
             )
 
-    VLMBatchRunner.iter_tokens = tokens
+    BatchRunner.iter_tokens = tokens
     probes = {
         "device": mx.device_info(),
         "lane_ready": lane_qmm.ready()

@@ -16,7 +16,7 @@ Sub-commands
 
 Configurations (--config)
     stock   mlx-vlm exactly as installed; no Yunshu kernel module is imported
-    serve   what VLMEngine._build_batch_runner installs (oMLX verify kernels,
+    serve   what Engine._build_batch_runner installs (oMLX verify kernels,
             batch-invariant + NAX-packed projections, ragged KV)
 
 Parts (--part): which serving path is exercised

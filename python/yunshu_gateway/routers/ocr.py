@@ -53,7 +53,7 @@ async def extract_text_from_image(
     suffix = raw_suffix if raw_suffix in _IMAGE_EXTENSIONS else ".png"
 
     # wire request-tracker registration + client-disconnect cancellation. Both engine
-    # paths generate through VLMEngine.generate (the round driver), which honors
+    # paths generate through Engine.generate (the round driver), which honors
     # cancel_event between decode steps, so a client disconnect stops the decode.
     import uuid as _uuid
 
@@ -180,8 +180,8 @@ async def extract_text_from_image(
 
         # VLM fallback: route OCR through any loaded VLM-type model via chat
         # completions semantics (single image + extraction prompt).
+        from yunshu_engine.engine import Engine
         from yunshu_engine.model_manager import ModelType
-        from yunshu_engine.vlm_engine import VLMEngine
 
         vlm_engine = None
         vlm_model_id = None
@@ -191,7 +191,7 @@ async def extract_text_from_image(
             from ..engine import get_engine as _get_engine
 
             _served = _get_engine()
-            if isinstance(_served, VLMEngine):
+            if isinstance(_served, Engine):
                 vlm_engine = _served
                 vlm_model_id = model or getattr(_served, "model_name", "") or "vlm"
         if model and vlm_engine is None:
@@ -201,7 +201,7 @@ async def extract_text_from_image(
                     entry.model_id == model
                     and entry.is_loaded
                     and entry.model_type == ModelType.VLM
-                    and isinstance(getattr(entry, "engine", None), VLMEngine)
+                    and isinstance(getattr(entry, "engine", None), Engine)
                 ):
                     vlm_engine = entry.engine
                     vlm_model_id = entry.model_id
@@ -212,7 +212,7 @@ async def extract_text_from_image(
                 if (
                     entry.is_loaded
                     and entry.model_type == ModelType.VLM
-                    and isinstance(getattr(entry, "engine", None), VLMEngine)
+                    and isinstance(getattr(entry, "engine", None), Engine)
                 ):
                     vlm_engine = entry.engine
                     vlm_model_id = entry.model_id
@@ -292,7 +292,7 @@ async def extract_text_from_image(
         # may already include image-token contributions in its own usage dict;
         # if it doesn't, estimate from the uploaded image and the engine's
         # vision config so prompt_tokens is not artificially tiny.
-        # VLMEngine.generate() returns TOP-LEVEL prompt_tokens/
+        # Engine.generate() returns TOP-LEVEL prompt_tokens/
         # completion_tokens, NOT a `usage` sub-dict. The old code read result["usage"]
         # (always None) → both counts came out 0, so the engine's real completion count
         # was discarded and prompt_tokens collapsed to image_tokens only (text prompt

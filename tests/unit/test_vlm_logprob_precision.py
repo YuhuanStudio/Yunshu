@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import mlx.core as mx
 
-from yunshu_engine.vlm_batch_runner import Fp32LogitsProcessor
+from yunshu_engine.batch_runner import Fp32LogitsProcessor
 
 
 def _logprobs(logits):

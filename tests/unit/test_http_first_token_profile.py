@@ -28,7 +28,7 @@ def test_trace_wrap_keeps_result_and_records_only_before_visible(tmp_path):
 async def test_http_first_visible_excludes_role_and_empty_sse(monkeypatch, tmp_path):
     from fastapi import FastAPI
 
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     for name in (
         "load",
@@ -37,7 +37,7 @@ async def test_http_first_visible_excludes_role_and_empty_sse(monkeypatch, tmp_p
         "_format_prompt",
         "_resolve_prompt_cache_plan",
     ):
-        monkeypatch.setattr(VLMEngine, name, getattr(VLMEngine, name))
+        monkeypatch.setattr(Engine, name, getattr(Engine, name))
 
     async def original(app, scope, receive, send):
         for delta in ({"role": "assistant"}, {"content": ""}, {"content": "Hi"}):

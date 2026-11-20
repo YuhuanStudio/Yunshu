@@ -6,9 +6,9 @@ with the tiny model. Re-creates deleted coverage 3 (``tests/unit/test_constraine
 test_mtp_lane_keyed_tokens_and_logprobs`` at 251483464^) on the round driver.
 """
 
-from tests.unit.driver_layers import layer_for
 import pytest
 
+from tests.unit.driver_layers import layer_for
 from tests.unit.test_round_driver import (  # noqa: E402,F401
     _tiny,
     one_atom_prefill_segments,
@@ -32,7 +32,7 @@ def tiny():
 
 
 def _params():
-    from yunshu_engine.vlm_batch_runner import RowParams
+    from yunshu_engine.batch_runner import RowParams
 
     return RowParams(temperature=0.8, top_p=0.95, top_k=8, min_p=0.0, seed=SEED)
 

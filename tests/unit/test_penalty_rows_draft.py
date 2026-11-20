@@ -9,8 +9,16 @@ import pytest
 
 pytest.importorskip("mlx.core")
 
-from yunshu_engine.round_driver.driver import draft_penalty, generic_processors, windowable  # noqa: E402
-from yunshu_engine.vlm_batch_runner import CustomLogitsProcessor, TokenMaskProcessor, build_penalty_processors  # noqa: E402
+from yunshu_engine.batch_runner import (  # noqa: E402
+    CustomLogitsProcessor,
+    TokenMaskProcessor,
+    build_penalty_processors,
+)
+from yunshu_engine.round_driver.driver import (  # noqa: E402
+    draft_penalty,
+    generic_processors,
+    windowable,
+)
 
 MASKS = [
     None,

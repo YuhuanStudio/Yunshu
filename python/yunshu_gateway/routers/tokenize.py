@@ -74,13 +74,13 @@ def _with_dict_tool_arguments(messages: list[dict]) -> list[dict]:
     while generation rendered it). Not mutated."""
     if not any(isinstance(m, dict) and m.get("tool_calls") for m in messages):
         return messages
-    from yunshu_engine.vlm_engine import VLMEngine  # imports MLX: only when needed
+    from yunshu_engine.engine import Engine  # imports MLX: only when needed
 
     out = []
     for m in messages:
         calls = m.get("tool_calls") if isinstance(m, dict) else None
         if isinstance(calls, list):
-            m = {**m, "tool_calls": VLMEngine._normalize_vlm_tool_calls(calls)}
+            m = {**m, "tool_calls": Engine._normalize_vlm_tool_calls(calls)}
         out.append(m)
     return out
 

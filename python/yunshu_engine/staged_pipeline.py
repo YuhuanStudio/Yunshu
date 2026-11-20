@@ -18,7 +18,7 @@ Architecture:
     Built-in: QwenVLM, LLaVAVLM, CosyVoice, QwenOmni + generic fallback
 
 Integration:
-  - Called from vlm_engine, audio_engine, image_engine before model inference
+  - Called from engine, audio_engine, image_engine before model inference
   - Replaces ad-hoc per-modality processing with a unified pipeline
   - Stage stats feed into telemetry / server_metrics
 """

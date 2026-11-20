@@ -10,9 +10,9 @@ This page follows one request from the socket to the last byte of the response, 
 1. **Middleware.** `create_app()` in `python/yunshu_gateway/main.py` stacks the layers. Because `add_middleware` prepends, the last one added is outermost. From the outside in: `DisconnectWatchMiddleware`, `MetricsMiddleware`, `LiveCORSMiddleware`, `ModelLeaseMiddleware`, `ResidentActivityMiddleware`, `YunshuExtensionsMiddleware` (request id, queue headers, per-response `x_yunshu` stats), `AuthMiddleware`, `RateLimitMiddleware` (only when `YUNSHU_RATE_LIMIT_RPM` is above 0) and `RequestLoggingMiddleware`. Metrics sits outside auth on purpose, so a 401, 429 or 413 is counted. The disconnect watcher is outermost because Starlette's `BaseHTTPMiddleware` hides a client hang-up; it records it in `scope["yunshu.client_gone"]`.
 2. **Router.** A router under `python/yunshu_gateway/routers/` (`chat.py`, `anthropic.py`, the Responses router and others) validates the body, normalizes it into one internal request and resolves the model.
 3. **Engine dispatch.** `ModelManager` (`python/yunshu_engine/model_manager.py`) loads models lazily, evicts by least recent use under memory pressure, and hands out a lease. `ModelLeaseMiddleware` holds a lease on every model the request acquires until the response ends, so an unload, TTL expiry or eviction cannot pull the model mid-response.
-4. **VLM batch runner.** For an `mlx-vlm` model, `VLMEngine.generate_stream` prepares the prompt (chat template, media encoding, constraint compilation) on the MLX thread and submits a job to `VLMBatchRunner`. The round driver makes the prompt a row: it prefills the row on its own caches in atoms, looks up the prefix cache when the row is added, and decodes all active rows together in packed steps; Qwen3.5 and Flash-Next rows draft. Text-only `mlx-lm` models take `_generate_fast` instead.
+4. **VLM batch runner.** For an `mlx-vlm` model, `Engine.generate_stream` prepares the prompt (chat template, media encoding, constraint compilation) on the MLX thread and submits a job to `BatchRunner`. The round driver makes the prompt a row: it prefills the row on its own caches in atoms, looks up the prefix cache when the row is added, and decodes all active rows together in packed steps; Qwen3.5 and Flash-Next rows draft. Text-only `mlx-lm` models take `_generate_fast` instead.
 5. **MLX thread.** All GPU work runs on a single-worker executor (`python/yunshu_engine/mlx_executor.py`) that owns the Metal generation stream.
-6. **Detokenize, stop, deliver.** The runner yields token ids. `VLMEngine` runs the per-request detokenizer, stop-string and reasoning-state tracking, and pushes `RequestOutput` items through a bounded queue to the async consumer. The router turns them into the dialect's JSON or SSE events, including usage and the additive `x_yunshu` fields.
+6. **Detokenize, stop, deliver.** The runner yields token ids. `Engine` runs the per-request detokenizer, stop-string and reasoning-state tracking, and pushes `RequestOutput` items through a bounded queue to the async consumer. The router turns them into the dialect's JSON or SSE events, including usage and the additive `x_yunshu` fields.
 
 ```mermaid
 sequenceDiagram
@@ -20,8 +20,8 @@ sequenceDiagram
   participant MW as Middleware
   participant R as Router
   participant MM as ModelManager
-  participant E as VLMEngine
-  participant B as VLMBatchRunner
+  participant E as Engine
+  participant B as BatchRunner
   participant G as MLX thread
   C->>MW: HTTP request
   MW->>R: auth, rate limit, lease
@@ -42,7 +42,7 @@ The diagram shows the ordering of the hand-offs for a streamed request; a non-st
 ## Why (design decision)
 
 - **One GPU thread.** mlx-lm's generation stream is module-level state bound to the thread that created it, so every engine submits work to one executor. This is what makes serving several models in one process safe.
-- **Runner emits ids, engine emits text.** Keeping detokenizing and stop logic in `VLMEngine` means the text path and the VLM path report results the same way.
+- **Runner emits ids, engine emits text.** Keeping detokenizing and stop logic in `Engine` means the text path and the VLM path report results the same way.
 - **Bounded delivery.** The engine delivers through a queue with a blocking put that watches the cancel event, so a slow client cannot make the GPU thread buffer without limit.
 
 ## Guarantees

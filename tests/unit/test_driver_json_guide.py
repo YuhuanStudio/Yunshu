@@ -93,10 +93,10 @@ def test_guides_answer_arms_for_the_driver_emit_loop():
 
 
 def test_driver_guide_routes_response_format_rows_to_the_driver():
+    from yunshu_engine.batch_runner import BatchRunner
     from yunshu_engine.constrained_spec import ConstraintGuide
-    from yunshu_engine.vlm_batch_runner import VLMBatchRunner
 
-    runner = object.__new__(VLMBatchRunner)
+    runner = object.__new__(BatchRunner)
     runner.driver = SimpleNamespace(dflash=object(), can_draft=True)
     guide = _make(ConstraintGuide)
 

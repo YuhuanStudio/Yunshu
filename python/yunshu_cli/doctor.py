@@ -336,9 +336,9 @@ def check_speculative(model: str) -> list[Check]:
     warning = unindexed_mtp_warning(str(cfg_path.parent))
     if warning:
         return [Check("speculative", "warn", warning)]
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    family = VLMEngine.is_spec_model_type(cfg.get("model_type"))
+    family = Engine.is_spec_model_type(cfg.get("model_type"))
     try:
         choice = spec_select.choose(
             cfg,

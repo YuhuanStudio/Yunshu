@@ -41,7 +41,7 @@ All GPU work runs on **one MLX thread**: a global single-worker executor owns a 
 
 ### VLM batch runner
 
-Every model served through `mlx-vlm` (`VLMEngine`) runs on the VLM batch runner (`vlm_batch_runner.py`), built by `VLMEngine._build_batch_runner`, which hosts the round driver. The driver serves every row through one of three model layers: packed Qwen3.5 (dense and MoE), packed Flash-Next (Qwen4), and the generic layer (the model's own upstream forward per row) for all other families. This includes text-only requests to a VLM checkpoint such as Qwen3.5.
+Every model served through `mlx-vlm` (`Engine`) runs on the VLM batch runner (`batch_runner.py`), built by `Engine._build_batch_runner`, which hosts the round driver. The driver serves every row through one of three model layers: packed Qwen3.5 (dense and MoE), packed Flash-Next (Qwen4), and the generic layer (the model's own upstream forward per row) for all other families. This includes text-only requests to a VLM checkpoint such as Qwen3.5.
 
 - **Continuous batching** with per-request sampling parameters and seeds (`RowSampler`). Prefill is admitted one request at a time and interleaved with decode of the other rows.
 - **Prefix cache (APC)** for every family without a sliding-window cache, using exact checkpoints for hybrid models, image-pixel and audio-feature keys for media, and an optional SSD tier. See [Prompt caching](/docs/guides/prompt-caching).
@@ -49,7 +49,7 @@ Every model served through `mlx-vlm` (`VLMEngine`) runs on the VLM batch runner 
 - **Speculative decoding** for the Qwen3.5 family only (see below).
 - LoRA adapters and custom logits processors are rejected for VLMs.
 
-The runner only yields token ids. Detokenizing, stop strings, thinking state and delivery to the HTTP layer stay in `VLMEngine`, so every text path reports results the same way.
+The runner only yields token ids. Detokenizing, stop strings, thinking state and delivery to the HTTP layer stay in `Engine`, so every text path reports results the same way.
 
 ### Text-only fast path
 

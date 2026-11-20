@@ -122,9 +122,9 @@ def test_responses_guard_counts_tools(engine, seen):
 
 @pytest.mark.asyncio
 async def test_chat_vlm_path_guard_counts_native_tools(monkeypatch):
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    engine = VLMEngine.__new__(VLMEngine)
+    engine = Engine.__new__(Engine)
     engine._tokenizer = _Tok()
     engine._processor = None
     engine._config = {"max_position_embeddings": 100_000}
