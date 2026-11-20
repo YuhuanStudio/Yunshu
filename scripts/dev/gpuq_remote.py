@@ -8,6 +8,7 @@ import re
 import shlex
 import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -62,7 +63,16 @@ IDLE_SCRIPT = (
 M3_MIN_FREE_GIB = 20
 
 
+def _unreadable_note(path, err) -> None:
+    """Log why a path was treated as absent: a volume that refuses the read (EINVAL on the M3 helper, 2026-11-20)."""
+    sys.stderr.write(
+        f"gpuq_remote: {path} unreadable ({err.strerror or err}); treated as absent\n"
+    )
+
+
 def dir_bytes(path) -> int:
+    """Bytes under path. An unreadable entry raises (fail closed): skipping it would under-count the copy and could
+    fill the laptop's disk, so this stays strict (unlike the config.json probe in model_sources)."""
     return sum(f.stat().st_size for f in Path(path).rglob("*") if f.is_file())
 
 
@@ -313,6 +323,15 @@ def paths(job, repo):
     return top, wt, pairs, {k: v for k, v in models.items() if k in synced}
 
 
+def _is_checkpoint(candidate) -> bool:
+    """True when candidate/config.json is a readable file; an unreadable one counts as absent."""
+    try:
+        return (Path(candidate) / "config.json").is_file()
+    except OSError as e:
+        _unreadable_note(Path(candidate) / "config.json", e)
+        return False
+
+
 def model_sources(cmd, env):
     """(checkpoint dirs a job names under MODEL_ROOTS, the subset that is copied to the laptop).
     Pure: no git, no filesystem beyond config.json probes. Shared by paths() and by
@@ -332,7 +351,7 @@ def model_sources(cmd, env):
                 source = root + "/" + match[1].split("/")[0]
                 candidate = Path(match[0])
                 while str(candidate).startswith(root + "/"):
-                    if (candidate / "config.json").is_file():
+                    if _is_checkpoint(candidate):
                         source = str(candidate)
                         break
                     candidate = candidate.parent
