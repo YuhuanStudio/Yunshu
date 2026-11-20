@@ -1,0 +1,241 @@
+"""Refactor equivalence of two trees: dispatch-trace equality and host overhead per round, then the speed-pair decision.
+
+``measure`` runs inside one gpuq job: it starts a worker per tree (worker.py, the real engine on the real checkpoint under the
+Metal interposer), diffs the captured decode round and prefill span, compares the exact Python call counts, and times host
+steps with the two workers alternating (ABAB, per-rep medians paired). The base-vs-base noise of the same timing run sets the
+threshold below which a host-time difference is not reported. ``main`` is the command line (``yunshu-verify refequiv``).
+
+Verdict: PASS = dispatch traces identical and host time within noise (no speed pair needed); FAIL = a trace differs or the host
+time is clearly slower; INCONCLUSIVE = the host time CI crosses the threshold. ``speed_pairs`` says whether the speed stage is
+worth its GPU minutes.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import statistics
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from . import trace_diff as td
+
+DYLIB = "/Volumes/P5Plus/yunshu-build/metalrt/libmetalrt_trace3.dylib"
+WORKER = Path(__file__).with_name("worker.py")
+
+
+class Worker:
+    """One worker process; ``ready`` is its first JSON line. Tests replace this with an in-memory fake."""
+
+    def __init__(
+        self,
+        tree: str,
+        model: str,
+        mode: str,
+        ctx: int,
+        log: Path,
+        python: str = sys.executable,
+    ):
+        env = {
+            **os.environ,
+            "PYTHONPATH": f"{tree}/python",
+            "DYLD_INSERT_LIBRARIES": DYLIB,
+        }
+        self.log = open(log, "wb")  # noqa: SIM115 - closed in quit()
+        self.p = subprocess.Popen(
+            [python, str(WORKER), "--model", model, "--mode", mode, "--ctx", str(ctx)],
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=self.log,
+            text=True,
+        )
+        self.ready = self._read()["ready"]
+
+    def _read(self) -> dict:
+        line = self.p.stdout.readline()
+        if not line:
+            rc = self.p.wait()
+            raise RuntimeError(
+                f"worker exited rc={rc} before answering (see {self.log.name})"
+            )
+        return json.loads(line)
+
+    def timing(self, steps: int) -> dict:
+        self.p.stdin.write(f"timing {steps}\n")
+        self.p.stdin.flush()
+        return self._read()
+
+    def quit(self) -> None:
+        try:
+            self.p.stdin.write("quit\n")
+            self.p.stdin.flush()
+            self.p.wait(timeout=60)
+        except Exception:  # noqa: BLE001
+            self.p.kill()
+        self.log.close()
+
+
+def rep_medians(runs: list[dict], key: str = "host_us") -> list[float]:
+    return [statistics.median(r[key]) for r in runs if r[key]]
+
+
+def compare(
+    base_ready: dict,
+    cand_ready: dict,
+    base_runs: list[dict],
+    cand_runs: list[dict],
+    floor_us: float = 20.0,
+) -> dict:
+    """The whole judgment from the two workers' ready records and their alternating timing runs (pure, unit-tested)."""
+    traces = {}
+    for what in ("decode", "prefill"):
+        traces[what] = td.diff_traces(
+            td.parse_dump(base_ready[f"{what}_trace"]),
+            td.parse_dump(cand_ready[f"{what}_trace"]),
+        )
+    counts = td.count_diff(base_ready["decode_counts"], cand_ready["decode_counts"])
+    b, c = rep_medians(base_runs), rep_medians(cand_runs)
+    n = min(len(b), len(c))
+    if n < 8:
+        raise ValueError(f"only {n} paired reps: host overhead needs at least 8")
+    ci = td.median_diff_ci(b[:n], c[:n])
+    # noise of the same measurement: consecutive base reps are a base-vs-base pair (no real difference between them)
+    be, bo = b[0::2], b[1::2]
+    aa = td.median_diff_ci(be[: len(bo)], bo[: len(be)])
+    thr = td.threshold_from_noise(aa, floor_us=floor_us)
+    verdict_host = td.host_verdict(ci, thr)
+    equal = all(t["equal"] for t in traces.values())
+    run_pairs, why = td.needs_speed_pairs(equal, counts["equal"], verdict_host)
+    status = (
+        "PASS"
+        if equal and verdict_host == "same"
+        else (
+            "INCONCLUSIVE"
+            if equal and verdict_host in ("unclear", "faster")
+            else "FAIL"
+        )
+    )
+    return {
+        "status": status,
+        "dispatch_trace": traces,
+        "call_counts": counts,
+        "host_us_per_round": {
+            "base_median": statistics.median(b),
+            "cand_median": statistics.median(c),
+            "diff": ci,
+            "aa_noise": aa,
+            "threshold_us": thr,
+            "verdict": verdict_host,
+            "reps": n,
+        },
+        "speed_pairs": run_pairs,
+        "speed_pairs_reason": why,
+    }
+
+
+def measure(
+    base_tree: str,
+    cand_tree: str,
+    model: str,
+    mode: str,
+    *,
+    ctx: int = 1024,
+    reps: int = 12,
+    steps: int = 24,
+    outdir: Path,
+    spawn: Callable[..., Worker] = Worker,
+) -> dict:
+    outdir.mkdir(parents=True, exist_ok=True)
+    t0 = time.time()
+    base = spawn(base_tree, model, mode, ctx, outdir / f"{mode}-base.log")
+    try:
+        cand = spawn(cand_tree, model, mode, ctx, outdir / f"{mode}-cand.log")
+    except Exception:
+        base.quit()
+        raise
+    try:
+        base_runs, cand_runs = [], []
+        for _ in range(
+            reps
+        ):  # ABAB: one rep each, alternating, so a drifting machine hits both arms alike
+            base_runs.append(base.timing(steps))
+            cand_runs.append(cand.timing(steps))
+        res = compare(base.ready, cand.ready, base_runs, cand_runs)
+    finally:
+        base.quit()
+        cand.quit()
+    res.update(
+        mode=mode,
+        model=model,
+        ctx=ctx,
+        base_tree=base_tree,
+        cand_tree=cand_tree,
+        wall_s=round(time.time() - t0, 1),
+    )
+    return res
+
+
+def describe(res: dict) -> str:
+    h = res["host_us_per_round"]
+    lines = [f"[{res['mode']}] {res['status']}"]
+    for what, d in res["dispatch_trace"].items():
+        lines.append(td.describe(d, f"  {what} dispatch trace"))
+    cc = res["call_counts"]
+    lines.append(
+        "  python calls per round: "
+        + (
+            "identical"
+            if cc["equal"]
+            else f"{cc['n_changed']} functions differ, e.g. {cc['changed']}"
+        )
+    )
+    d = h["diff"]
+    lines.append(
+        f"  host us/round: base {h['base_median']:.0f} cand {h['cand_median']:.0f}, cand-base median {d['median']:+.1f} "
+        f"[{d['lo']:+.1f}, {d['hi']:+.1f}] over {h['reps']} reps, threshold {h['threshold_us']:.1f} -> {h['verdict']}"
+    )
+    lines.append(
+        f"  speed pairs: {'RUN' if res['speed_pairs'] else 'skip'} ({res['speed_pairs_reason']})"
+    )
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--base-tree", required=True)
+    ap.add_argument("--cand-tree", required=True)
+    ap.add_argument("--model", required=True, help="checkpoint directory")
+    ap.add_argument(
+        "--mode", action="append", choices=("mtp", "dflash", "plain"), required=True
+    )
+    ap.add_argument("--ctx", type=int, default=1024)
+    ap.add_argument("--reps", type=int, default=12)
+    ap.add_argument("--steps", type=int, default=24)
+    ap.add_argument("--out", type=Path, required=True)
+    a = ap.parse_args(argv)
+    results, failed = [], False
+    for mode in a.mode:
+        r = measure(
+            a.base_tree,
+            a.cand_tree,
+            a.model,
+            mode,
+            ctx=a.ctx,
+            reps=a.reps,
+            steps=a.steps,
+            outdir=a.out.parent / (a.out.stem + "-logs"),
+        )
+        print(describe(r), flush=True)
+        results.append(r)
+        failed |= r["status"] == "FAIL"
+        a.out.write_text(json.dumps(results, indent=1))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

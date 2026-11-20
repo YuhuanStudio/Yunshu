@@ -1,0 +1,137 @@
+"""T0: the refactor equivalence judgment and the ABAB driver, with in-memory fake workers (no GPU)."""
+
+from __future__ import annotations
+
+import random
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+
+from yunshu_verify.refequiv import runner  # noqa: E402
+
+
+def dump(names):
+    return "".join(f"{n}\t8,1,1\t32,1,1\tG\t1\t4\t0\n" for n in names)
+
+
+LAYER = ["rms", "qmm", "rope", "sdpa", "qmm", "swiglu"]
+
+
+def ready(extra=None, calls=None):
+    names = LAYER * 3 + (extra or [])
+    return {
+        "decode_trace": dump(names),
+        "prefill_trace": dump(LAYER),
+        "decode_counts": calls or {"forward.py:layer": 3},
+    }
+
+
+class FakeWorker:
+    def __init__(
+        self,
+        tree,
+        model,
+        mode,
+        ctx,
+        log,
+        *,
+        base_us=1000.0,
+        extra=None,
+        calls=None,
+        noise=8.0,
+        seed=0,
+    ):
+        self.ready = ready(extra, calls)
+        self.base_us, self.noise, self.rng = base_us, noise, random.Random(seed)
+        self.quit_called = False
+
+    def timing(self, steps):
+        v = [self.base_us + self.rng.gauss(0, self.noise) for _ in range(steps)]
+        return {"host_us": v, "wall_us": v}
+
+    def quit(self):
+        self.quit_called = True
+
+
+def run(cand_kw, tmp_path, reps=12):
+    made = []
+
+    def spawn(tree, model, mode, ctx, log):
+        kw = cand_kw if tree == "cand" else {}
+        w = FakeWorker(tree, model, mode, ctx, log, seed=len(made), **kw)
+        made.append(w)
+        return w
+
+    r = runner.measure(
+        "base", "cand", "m", "mtp", reps=reps, outdir=tmp_path, spawn=spawn
+    )
+    assert all(w.quit_called for w in made)
+    return r
+
+
+def test_identical_trees_pass_and_need_no_speed_pairs(tmp_path):
+    r = run({}, tmp_path)
+    assert r["status"] == "PASS" and not r["speed_pairs"]
+    assert all(t["equal"] for t in r["dispatch_trace"].values())
+
+
+def test_extra_noop_kernel_per_layer_fails_and_names_the_first_dispatch(tmp_path):
+    r = run({"extra": ["noop"]}, tmp_path)
+    assert (
+        r["status"] == "FAIL"
+        and r["speed_pairs"]
+        and "dispatch trace differs" in r["speed_pairs_reason"]
+    )
+    d = r["dispatch_trace"]["decode"]
+    assert (
+        not d["equal"]
+        and d["only_cand"] == {"noop": 1}
+        and d["first_index"] == len(LAYER) * 3
+    )
+
+
+def test_extra_python_call_per_layer_is_caught_by_the_counts(tmp_path):
+    r = run({"calls": {"forward.py:layer": 3, "forward.py:extra": 3}}, tmp_path)
+    assert (
+        not r["call_counts"]["equal"]
+        and "forward.py:extra" in r["call_counts"]["changed"]
+    )
+    assert (
+        r["status"] == "PASS"
+    )  # same dispatches and host time within noise: reported, no speed pair
+    assert not r["speed_pairs"] and "call counts differ" in r["speed_pairs_reason"]
+
+
+def test_clearly_slower_host_fails_and_asks_for_speed_pairs(tmp_path):
+    r = run({"base_us": 1300.0}, tmp_path)
+    assert (
+        r["status"] == "FAIL"
+        and r["host_us_per_round"]["verdict"] == "slower"
+        and r["speed_pairs"]
+    )
+
+
+def test_a_worker_that_fails_to_start_stops_the_other(tmp_path):
+    made = []
+
+    def spawn(tree, model, mode, ctx, log):
+        if tree == "cand":
+            raise RuntimeError("worker exited rc=1")
+        made.append(FakeWorker(tree, model, mode, ctx, log))
+        return made[-1]
+
+    try:
+        runner.measure("base", "cand", "m", "mtp", outdir=tmp_path, spawn=spawn)
+        raise AssertionError("expected RuntimeError")
+    except RuntimeError:
+        pass
+    assert made[0].quit_called
+
+
+def test_too_few_reps_is_an_error_not_a_verdict(tmp_path):
+    try:
+        run({}, tmp_path, reps=4)
+        raise AssertionError("expected ValueError")
+    except ValueError as e:
+        assert "at least 8" in str(e)
