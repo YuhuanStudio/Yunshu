@@ -49,7 +49,12 @@ from mlx_vlm.apc import _sequence_hash as _upstream_sequence_hash
 from mlx_vlm.apc_coordinator import APCCoordinator
 
 from . import hit_stages
-from .prompt_ids import head_boundary_index, ids_array, semantic_boundary_set
+from .prompt_ids import (
+    assistant_turn_starts,
+    head_boundary_index,
+    ids_array,
+    semantic_boundary_set,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -482,6 +487,36 @@ class SpillDiskStore(DiskBlockStore):
     # free-space reserve, pause after a failed write. None keeps upstream's per-namespace cap.
     budget = None
     _disk_bytes: int  # kept by the write and evict paths
+
+    def _snapshot_exact_cache_entry(self, c, prefix, arrays, metadata):
+        """Upstream writes mlx-vlm's ``ArraysCache`` only; a text-mode hybrid's recurrent layer is mlx-lm's (same
+        fields), written as the same ``arrays`` kind and marked so the reader gives mlx-lm's class back."""
+        from mlx_lm.models.cache import ArraysCache as LmArraysCache
+        from mlx_vlm.models.cache import ArraysCache
+
+        if type(c) is not LmArraysCache:
+            return super()._snapshot_exact_cache_entry(c, prefix, arrays, metadata)
+        proxy = ArraysCache(size=len(c.cache))
+        proxy.cache = list(c.cache)
+        proxy.left_padding = c.left_padding
+        proxy.lengths = c.lengths
+        if not super()._snapshot_exact_cache_entry(proxy, prefix, arrays, metadata):
+            return False
+        metadata[f"{prefix}_lm"] = "1"
+        return True
+
+    def _load_exact_cache_entry(self, path, tensor_entries, metadata, *args, **kwargs):
+        entry = super()._load_exact_cache_entry(
+            path, tensor_entries, metadata, *args, **kwargs
+        )
+        prefix = args[1] if len(args) > 1 else kwargs.get("prefix")
+        if entry is None or metadata.get(f"{prefix}_lm") != "1":
+            return entry
+        from mlx_lm.models.cache import ArraysCache as LmArraysCache
+
+        restored = LmArraysCache(len(entry.cache))
+        restored.state = (entry.cache, entry.left_padding, entry.lengths)
+        return restored
 
     def attach_budget(self, budget) -> None:
         """Put this namespace under the root-wide budget."""
@@ -1933,6 +1968,10 @@ class _Coordinator(APCCoordinator):
                 )
             if mgr.exact_cache_min_tokens <= last < final:
                 lengths.add(last)
+        if stride:
+            turn = mgr.last_turn_start(token_ids)
+            if mgr.exact_cache_min_tokens <= turn < final:
+                lengths.add(turn)
         head = mgr.head_boundary(token_ids)
         if head:
             from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
@@ -2057,6 +2096,9 @@ class YunshuAPCManager(APCManager):
             raise ValueError("prefill alignment must be 0 or 64")
         self.prefill_boundary_tokens = frozenset(prefill_boundary_tokens)
         self.prefill_assistant_header = prefill_assistant_header
+        # A turn-start cut splits a cold prefill there: only a family whose prefill is split-invariant (64-aligned
+        # checkpoints, i.e. SPLIT_INVARIANT_PREFILL engaged) may take it without changing its outputs.
+        self.turn_start_cuts = bool(prefill_alignment)
         self.prefill_message_end = prefill_message_end
         # next-turn rehearsal: the end of every earlier assistant turn (the position of the
         # next turn's header) is a forward boundary and a restore point
@@ -3112,6 +3154,21 @@ class YunshuAPCManager(APCManager):
         return shared, views, freed
 
     # ── provenance ─────────────────────────────────────────────────────
+    def last_turn_start(self, token_ids) -> int:
+        """Aligned start of the prompt's last assistant turn (its generation prompt), 0 without chat headers.
+
+        The next request re-renders this turn's history, so it shares the prompt only up to here: the state
+        saved at this point is the one it restores."""
+        arr = ids_array(token_ids)
+        if (
+            arr is None
+            or self.prefill_assistant_header is None
+            or not self.turn_start_cuts
+        ):
+            return 0
+        starts = assistant_turn_starts(arr, self.prefill_assistant_header)
+        return self.align_prefill_boundary(starts[-1]) if starts else 0
+
     def semantic_boundaries(self, token_ids):
         arr = ids_array(token_ids)
         if arr is not None:
@@ -3122,6 +3179,7 @@ class YunshuAPCManager(APCManager):
                     self.prefill_message_end,
                     self.prefill_turn_boundary,
                     self.prefill_boundary_tokens,
+                    self.turn_start_cuts,
                 )
             return {
                 self.align_prefill_boundary(n)
@@ -3136,6 +3194,7 @@ class YunshuAPCManager(APCManager):
         assistant = header is None
         previous = None
         turn_end_pending = False
+        turn_starts: list[int] = []
         for i, token in enumerate(token_ids):
             if header is not None:
                 if self.prefill_turn_boundary:
@@ -3151,9 +3210,13 @@ class YunshuAPCManager(APCManager):
                     assistant = False
                 elif previous == header[0]:
                     assistant = token == header[1]
+                    if assistant and self.turn_start_cuts:
+                        turn_starts.append(i + 1)
             if assistant and token in self.prefill_boundary_tokens:
                 boundaries.add(i + 1)
             previous = token
+        n = len(token_ids)
+        boundaries.update(b for b in turn_starts if b < n)
         return {
             self.align_prefill_boundary(n)
             for n in boundaries

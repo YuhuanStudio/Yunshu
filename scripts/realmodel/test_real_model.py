@@ -81,17 +81,30 @@ async def main(model: str) -> int:
     # long enough to cross the prefix cache's 64-token checkpoint grid (a short prompt leaves nothing to reuse)
     background = "The quick brown fox jumps over the lazy dog. " * 40
     turn1 = [{"role": "user", "content": f"{background}\nWhat is 2+2? Answer briefly."}]
-    await engine.generate(
+    reply1 = await engine.generate(
         messages=turn1, max_tokens=50, temperature=0.0, enable_thinking=False
     )
-    # the same conversation again: its stored cache must be found (a follow-up that re-renders the history
-    # diverges from the cached prompt inside the chat template's generation prompt, a separate question)
+    # the same conversation again: its stored cache must be found
     second = await engine.generate(
         messages=turn1, max_tokens=50, temperature=0.0, enable_thinking=False
     )
     print(
         f"      cached_tokens={second['cached_tokens']} finish={second['finish_reason']}"
     )
+
+    # a real follow-up: the history re-rendered (the template drops the earlier turn's <think> block), which
+    # diverges from the cached prompt at the assistant turn's start
+    follow = await engine.generate(
+        messages=[
+            *turn1,
+            {"role": "assistant", "content": reply1["text"]},
+            {"role": "user", "content": "And times 3? Answer briefly."},
+        ],
+        max_tokens=50,
+        temperature=0.0,
+        enable_thinking=False,
+    )
+    print(f"      follow-up cached_tokens={follow['cached_tokens']}")
 
     from yunshu_engine import fallbacks
 
@@ -102,6 +115,7 @@ async def main(model: str) -> int:
         and finish == "stop"
         and bool(out["text"].strip())
         and second["cached_tokens"] > 0
+        and follow["cached_tokens"] > 0
         and second["finish_reason"] == "stop"
         and not failed
     )

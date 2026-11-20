@@ -382,3 +382,65 @@ def test_retry_of_the_last_turn_hits_the_checkpoint_it_restored_bit_identically(
         if hasattr(a, "keys"):
             assert a.offset == b.offset == 1206
             assert mx.array_equal(a.keys, b.keys) and mx.array_equal(a.values, b.values)
+
+
+def test_a_follow_up_that_re_renders_the_reply_shares_the_turn_start_boundary():
+    # Qwen3.5 (thinking off): turn 1 ends "assistant \n <think> \n\n </think> \n\n"; turn 2 renders that reply without the think block.
+    think, close, nl = 777, 778, 5
+    head = [900, 846] + list(range(10, 90)) + [901]
+    user1 = [900, 846] + list(range(100, 140)) + [901]
+    turn1 = head + user1 + [900, 74455, nl, think, nl, close, nl]
+    reply = list(range(300, 320))
+    turn2 = (
+        head
+        + user1
+        + [900, 74455, nl]
+        + reply
+        + [901]
+        + [900, 846, 200, 201, 901]
+        + [900, 74455, nl, think, nl, close, nl]
+    )
+    mgr = _mgr(
+        prefill_stride=64,
+        prefill_alignment=64,
+        prefill_boundary_tokens=(think, close),
+        prefill_assistant_header=(900, 74455),
+        prefill_message_end=901,
+    )
+    start = len(head) + len(user1) + 2  # just after the role token
+    assert turn1[:start] == turn2[:start]
+    assert (
+        turn1[start + 1] != turn2[start + 1]
+    )  # the renderings diverge right after the newline
+    cuts1 = _coordinator(mgr).checkpoint_lengths(turn1, set())
+    cuts2 = _coordinator(mgr).checkpoint_lengths(turn2, set())
+    assert start in cuts1 and start in cuts2
+    # turn 1 stores its state there (the next turn restores it); turn 2's earlier assistant start is only a cut
+    c1 = _coordinator(mgr)
+    c1.checkpoint_lengths(turn1, set())
+    assert start in c1._store_lengths
+
+
+def test_a_family_without_split_invariant_prefill_gets_no_turn_start_cut():
+    # alignment 0 = no split-invariant prefill (Flash-Next, generic, text-mode 9B): a turn-start cut would split its
+    # cold prefill there and change its bits, so none is added until the family declares the invariance
+    think, close, nl = 777, 778, 5
+    head = (
+        [900, 846] + list(range(10, 91)) + [901]
+    )  # the turn start is not on the 64 grid
+    user1 = [900, 846] + list(range(100, 140)) + [901]
+    turn1 = head + user1 + [900, 74455, nl, think, nl, close, nl]
+    kw = dict(
+        prefill_stride=64,
+        prefill_boundary_tokens=(think, close),
+        prefill_assistant_header=(900, 74455),
+        prefill_message_end=901,
+    )
+    start = len(head) + len(user1) + 2
+    plain = _mgr(**kw)
+    assert plain.last_turn_start(turn1) == 0
+    assert start not in plain.semantic_boundaries(turn1)
+    assert start not in plain._semantic_boundaries_loop(turn1)
+    assert start not in _coordinator(plain).checkpoint_lengths(turn1, set())
+    aligned = _mgr(prefill_alignment=64, **kw)
+    assert aligned.last_turn_start(turn1) == start // 64 * 64

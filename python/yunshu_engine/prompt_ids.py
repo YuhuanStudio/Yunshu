@@ -52,12 +52,29 @@ def head_boundary_index(arr: np.ndarray, a: int, b: int) -> int:
     return int(hit[0]) + 1 if len(hit) else 0
 
 
+# Every assistant turn's start (just after the role token) is a boundary. A chat template may render a history assistant
+# turn differently from the prompt the model generated it under (Qwen3.5 drops the <think> block of turns before the last
+# user message), so the next request shares its predecessor only up to the start of that turn: a state saved there is the
+# reusable one, and the request that restores it must cut its own forward there too. Like every other boundary it depends
+# only on the tokens before it, so a longer prompt keeps it.
+
+
+def assistant_turn_starts(arr: np.ndarray, header: tuple[int, int] | None) -> list[int]:
+    """Boundary after the role token of every assistant turn header (``header`` = start token, assistant role token)."""
+    if header is None or len(arr) < 3:
+        return []
+    h0, h1 = int(header[0]), int(header[1])
+    hits = np.flatnonzero((arr[:-1] == h0) & (arr[1:] == h1)) + 2
+    return [int(i) for i in hits if i < len(arr)]
+
+
 def semantic_boundary_set(
     arr: np.ndarray,
     header: tuple[int, int] | None,
     message_end: int | None,
     turn_boundary: bool,
     boundary_tokens,
+    turn_starts: bool = True,
 ) -> set[int]:
     """The unaligned boundary set of ``ApcManager.semantic_boundaries``, found by visiting only
     the header / message-end positions (the state machine changes there and one token after a
@@ -107,4 +124,6 @@ def semantic_boundary_set(
     for s, e in spans:
         lo, hi = np.searchsorted(bt_pos, [s, e])
         out.update(int(i) + 1 for i in bt_pos[lo:hi])
+    if turn_starts:
+        out.update(assistant_turn_starts(arr, header))
     return out
