@@ -121,11 +121,20 @@ def test_engaged_spec_mode_reads_generic_layer_row_drafters():
 
 
 def test_suites_refuse_unported_stages():
-    assert ab.parse_suite("quick")[1] == ["smoke", "probe", "identity", "apc", "kld", "speed"]
+    assert ab.parse_suite("quick")[1] == [
+        "smoke",
+        "probe",
+        "identity",
+        "apc",
+        "kld",
+        "speed",
+    ]
     assert ab.parse_suite("identity,speed")[1] == ["identity", "speed"]
     assert ab.parse_suite("long-speed")[1] == ["speed_long"]
     assert ab.parse_suite("ttft-long")[1] == ["speed_ttft_long"]
-    assert ab.STAGES["speed_ttft_long"]["cells"] == ("ab_speed_ttft_long",)  # one cell of speed_long
+    assert ab.STAGES["speed_ttft_long"]["cells"] == (
+        "ab_speed_ttft_long",
+    )  # one cell of speed_long
     with pytest.raises(ValueError, match="not ported"):
         ab.parse_suite("websearch")
     with pytest.raises(ValueError):
@@ -146,7 +155,9 @@ def test_overall_exit_codes():
 
 
 def test_arm_plan_alternates_order_and_keeps_captures_in_round_zero():
-    r0 = abrun.arm_plan(["smoke", "probe", "identity", "apc", "kld", "speed_long"], 0, spec_off=True)
+    r0 = abrun.arm_plan(
+        ["smoke", "probe", "identity", "apc", "kld", "speed_long"], 0, spec_off=True
+    )
     assert [a["name"] for a in r0] == ["base", "cand", "candoff"]
     cand = next(a for a in r0 if a["name"] == "cand")
     assert cand["cells"] == [
@@ -162,7 +173,9 @@ def test_arm_plan_alternates_order_and_keeps_captures_in_round_zero():
         "ab_speed_followup_long",
     ]
     assert next(a for a in r0 if a["name"] == "candoff")["only_if_cand_spec_on"]
-    r1 = abrun.arm_plan(["smoke", "probe", "identity", "apc", "kld", "speed_long"], 1, spec_off=True)
+    r1 = abrun.arm_plan(
+        ["smoke", "probe", "identity", "apc", "kld", "speed_long"], 1, spec_off=True
+    )
     assert [a["name"] for a in r1] == ["cand", "base"]
     assert all(c.startswith("ab_speed") for a in r1 for c in a["cells"])
 
@@ -223,7 +236,10 @@ class FakeGq:
                         "probes_json": (
                             self.script["probes"](name, cid, rnd)
                             if "probes" in self.script
-                            else (self.script.get("evidence") or (lambda n, c: PROBE_OK if c == "ab_probe" else {}))(name, cid)
+                            else (
+                                self.script.get("evidence")
+                                or (lambda n, c: PROBE_OK if c == "ab_probe" else {})
+                            )(name, cid)
                         ),
                         "reasons": reasons,
                         **tag,
@@ -272,7 +288,11 @@ class FakeGq:
         self.submits.append({"label": label, "argv": argv, "kw": kw})
         jid = f"job{n}"
         self.flags[jid] = (False, False)
-        env = dict(a.split("=", 1) for a in argv[1:] if "=" in a and a.split("=", 1)[0].startswith("PAIRED_"))
+        env = dict(
+            a.split("=", 1)
+            for a in argv[1:]
+            if "=" in a and a.split("=", 1)[0].startswith("PAIRED_")
+        )
         arm = argv[argv.index("--arm") + 1]
         want = int(argv[argv.index("--mmlu-n") + 1])
         f = Path(env["PAIRED_OUT"]) / "mmlu_pro" / f"{arm}.jsonl"
@@ -280,14 +300,23 @@ class FakeGq:
         wrong = self.script.get("quality_wrong", {}).get(arm, 0)
         with f.open("w") as fh:
             for i in range(want):
-                fh.write(json.dumps({"kind": "q", "id": f"q{i}", "correct": i >= wrong}) + "\n")
+                fh.write(
+                    json.dumps({"kind": "q", "id": f"q{i}", "correct": i >= wrong})
+                    + "\n"
+                )
         Path(kw["out"]).write_text("")
         return jid
 
     def wait(self, jid):
         cont, paused = self.flags[jid]
         if jid in getattr(self, "cancel", ()):
-            return SimpleNamespace(id=jid, d={"id": jid, "state": "cancelled", "rc": None}, state="cancelled", rc=None, contended=False)
+            return SimpleNamespace(
+                id=jid,
+                d={"id": jid, "state": "cancelled", "rc": None},
+                state="cancelled",
+                rc=None,
+                contended=False,
+            )
         d = {
             "id": jid,
             "state": "done",
@@ -327,7 +356,11 @@ def spec_for(name, prompt):
 def speed_probes(name, cid, rnd):
     """The cell result's evidence of the gspec speed cell: per-prompt counters of the arm."""
     if cid == "ab_gspec_speed_decode":
-        return {"spec": {p: spec_for(name, p) for p in ("copy_code", "copy_prose", "prose_free")}}
+        return {
+            "spec": {
+                p: spec_for(name, p) for p in ("copy_code", "copy_prose", "prose_free")
+            }
+        }
     return {}
 
 
@@ -357,7 +390,9 @@ def digest_capture(drift=False, off=False, spec=spec_for):
             "tokens": tok,
             "logprobs": [-1.0, -2.0, -3.0],
         }
-        if cid in GSPEC_PROMPTS:  # every prompt of a gspec cell reports its own counters
+        if (
+            cid in GSPEC_PROMPTS
+        ):  # every prompt of a gspec cell reports its own counters
             return {n: {**item, "spec": spec(name, n)} for n in GSPEC_PROMPTS[cid]}
         return {"p": {**item, "spec": spec(name, "p")}}
 
@@ -387,7 +422,8 @@ def metrics(base_decode=80.0, cand_decode=80.0, jitter=(0.0, 0.0, 0.0), ttft=1.0
                     "unit": "s",
                     "n": 2,
                     "noise": 0.0,
-                    "ctx": 1000 + (n % 3), "size": 70,
+                    "ctx": 1000 + (n % 3),
+                    "size": 70,
                 }
             ]
         return []
@@ -401,7 +437,9 @@ def repo(tmp_path):
     r.mkdir()
 
     def run(*a):
-        return subprocess.run(["git", *a], cwd=r, check=True, capture_output=True, text=True)
+        return subprocess.run(
+            ["git", *a], cwd=r, check=True, capture_output=True, text=True
+        )
 
     run("init", "-q")
     run("config", "user.email", "t@t")
@@ -448,6 +486,9 @@ def run_ab(tmp_path, repo, monkeypatch, script, gq_kw=None, **kw):
     )  # both arms the same checkout: the fake decides what each arm "measured"
     monkeypatch.setattr(abrun, "resolve_model_dir", lambda entry, dirs: tmp_path)
     gq = FakeGq(script, **(gq_kw or {}))
+    monkeypatch.setattr(
+        abrun.Runner, "canary", lambda self, tag: {"matmul_ms": 2.5, "copy_gbps": 480.0}
+    )  # M6: a quiet machine (own tests: test_verify_canary.py)
     rn = abrun.Runner(a, gq=gq, log=lambda m: None, results=Path(a.results))
     code = rn.run()
     v = json.loads((rn.dir / "verdict.json").read_text())
@@ -638,7 +679,9 @@ def test_candoff_arm_is_built_with_the_spec_off_env():
     assert spec["env"]["YUNSHU_DRAFT"] == "off"
 
 
-def test_declared_drafter_that_never_engages_fails_identity(tmp_path, repo, monkeypatch):
+def test_declared_drafter_that_never_engages_fails_identity(
+    tmp_path, repo, monkeypatch
+):
     # cand env asks for n-gram drafting; the engine logs draft=off: spec on was never tested, so FAIL (not "not applicable")
     code, v, _, _ = run_ab(
         tmp_path,
@@ -650,7 +693,10 @@ def test_declared_drafter_that_never_engages_fails_identity(tmp_path, repo, monk
     )
     st = stage(v, "identity")
     assert code == 1 and st["status"] == "FAIL"
-    assert "declares a drafter" in st["reasons"][0] and "YUNSHU_NGRAM_DEFAULT=1" in st["reasons"][0]
+    assert (
+        "declares a drafter" in st["reasons"][0]
+        and "YUNSHU_NGRAM_DEFAULT=1" in st["reasons"][0]
+    )
 
 
 def test_no_engaged_line_with_spec_off_is_inconclusive_not_not_applicable(
@@ -870,7 +916,10 @@ def test_spec_catalog_rows_and_exclusions_agree():
     for mid, d in (
         ("qwen2.5-7b-instruct-4bit", "Qwen2.5-7B-Instruct-4bit"),
         ("qwen3-omni-30b-a3b-instruct-4bit", "Qwen3-Omni-30B-A3B-Instruct-4bit"),
-        ("nemotron-3-nano-omni-30b-a3b-4bit", "Nemotron-3-Nano-Omni-30B-A3B-Reasoning-4bit"),
+        (
+            "nemotron-3-nano-omni-30b-a3b-4bit",
+            "Nemotron-3-Nano-Omni-30B-A3B-Reasoning-4bit",
+        ),
         ("gemma-4-e2b-it-4bit", "gemma-4-e2b-it-4bit"),
     ):
         e = catalog_entry(mid)
@@ -880,11 +929,14 @@ def test_spec_catalog_rows_and_exclusions_agree():
     assert "ESTREAM F3" in catalog_entry("deepseek-v4-flash")["blocked_env"][0]
     ids = {e.pattern for e in coverage.load_exclusions()}
     assert "setting:YUNSHU_GENERIC_HEAD=*" in ids
-    assert not {
-        "feature:copy_rounds@generic",
-        "feature:spec_under_concurrency@generic",
-        "feature:draft_family_coverage@generic",
-    } & ids
+    assert (
+        not {
+            "feature:copy_rounds@generic",
+            "feature:spec_under_concurrency@generic",
+            "feature:draft_family_coverage@generic",
+        }
+        & ids
+    )
     cov = {c for sp in coverage.load_specs() for c in sp.covers}
     assert {
         "feature:copy_rounds@generic",
@@ -893,52 +945,94 @@ def test_spec_catalog_rows_and_exclusions_agree():
     } <= cov
 
 
-def spec_run(tmp_path, repo, monkeypatch, script, model="qwen2.5-7b-instruct-4bit", **kw):
+def spec_run(
+    tmp_path, repo, monkeypatch, script, model="qwen2.5-7b-instruct-4bit", **kw
+):
     script = {"metrics": metrics(), "probes": speed_probes, **script}
     return run_ab(
         tmp_path, repo, monkeypatch, script, model=model, suite="spec", reps=2, **kw
     )
 
 
-def test_spec_stage_arms_the_candidate_with_the_catalog_env(tmp_path, repo, monkeypatch):
+def test_spec_stage_arms_the_candidate_with_the_catalog_env(
+    tmp_path, repo, monkeypatch
+):
     code, v, gq, _ = spec_run(
-        tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}}
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}},
     )
     assert code == 0, v
     assert stage(v, "gspec_identity")["status"] == "PASS"
-    assert {a["name"] for a in gq.submits[0]["spec"]["arms"]} == {"base", "cand", "candoff"}
+    assert {a["name"] for a in gq.submits[0]["spec"]["arms"]} == {
+        "base",
+        "cand",
+        "candoff",
+    }
     arms = {a["name"]: a["env"] for s in gq.submits for a in s["spec"]["arms"]}
     assert arms["cand"]["YUNSHU_NGRAM_DEFAULT"] == "1"
     assert "YUNSHU_NGRAM_DEFAULT" not in arms["base"]
     assert arms["candoff"]["YUNSHU_NGRAM_DEFAULT"] == "0"
     assert "base_vs_cand" in stage(v, "gspec_identity")["numbers"]
-    assert stage(v, "gspec_identity")["numbers"]["base_vs_cand"]["compared"] == 3 + 4  # both cells' prompts
+    assert (
+        stage(v, "gspec_identity")["numbers"]["base_vs_cand"]["compared"] == 3 + 4
+    )  # both cells' prompts
 
 
-def test_spec_identity_fails_when_the_drafter_never_engages(tmp_path, repo, monkeypatch):
+def test_spec_identity_fails_when_the_drafter_never_engages(
+    tmp_path, repo, monkeypatch
+):
     code, v, _, _ = spec_run(
-        tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "mode": {"cand": "off", "base": "off"}}, model="gemma-4-e2b-it-4bit"
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "mode": {"cand": "off", "base": "off"}},
+        model="gemma-4-e2b-it-4bit",
     )
     st = stage(v, "gspec_identity")
-    assert code == 1 and st["status"] == "FAIL" and "spec on was not tested" in st["reasons"][0]
+    assert (
+        code == 1
+        and st["status"] == "FAIL"
+        and "spec on was not tested" in st["reasons"][0]
+    )
 
 
-def test_a_named_spec_gap_makes_the_spec_stages_inconclusive_not_failed(tmp_path, repo, monkeypatch):
+def test_a_named_spec_gap_makes_the_spec_stages_inconclusive_not_failed(
+    tmp_path, repo, monkeypatch
+):
     """A catalog row with a ``spec_gap`` (a known engine gap, named by its SCOPE row) makes the spec stages say so and be neither
     green nor red while no drafter engages; once one engages the stages run normally."""
     from yunshu_verify.session import catalog_entry
 
     def gapped(model_id):
-        return {**catalog_entry(model_id), "spec_gap": "GS-EXAMPLE: no row drafter on this layer yet"}
+        return {
+            **catalog_entry(model_id),
+            "spec_gap": "GS-EXAMPLE: no row drafter on this layer yet",
+        }
 
     monkeypatch.setattr(abrun, "catalog_entry", gapped)
-    code, v, _, _ = spec_run(tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "mode": {"cand": "off", "base": "off"}})
+    code, v, _, _ = spec_run(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "mode": {"cand": "off", "base": "off"}},
+    )
     for name in ("gspec_identity", "gspec_speed"):
         st = stage(v, name)
-        assert st["status"] == "INCONCLUSIVE" and "GS-EXAMPLE" in " ".join(st["reasons"]), st
+        assert st["status"] == "INCONCLUSIVE" and "GS-EXAMPLE" in " ".join(
+            st["reasons"]
+        ), st
     assert code == 3
-    (tmp_path / "engaged").mkdir()  # a fresh results dir: the same label would resume the first run
-    code, v, _, _ = spec_run(tmp_path / "engaged", repo, monkeypatch, {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}})
+    (
+        tmp_path / "engaged"
+    ).mkdir()  # a fresh results dir: the same label would resume the first run
+    code, v, _, _ = spec_run(
+        tmp_path / "engaged",
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}},
+    )
     assert code == 0 and stage(v, "gspec_identity")["status"] == "PASS"
 
 
@@ -948,7 +1042,9 @@ def test_the_dense_catalog_row_has_no_known_spec_gap():
     assert not catalog_entry("qwen2.5-7b-instruct-4bit").get("spec_gap")
 
 
-def test_spec_identity_names_the_cell_of_a_spec_off_mismatch(tmp_path, repo, monkeypatch):
+def test_spec_identity_names_the_cell_of_a_spec_off_mismatch(
+    tmp_path, repo, monkeypatch
+):
     def cap(name, cid):
         out = digest_capture()(name, cid)
         if name == "candoff" and cid == "ab_gspec_concurrent_identity":
@@ -956,35 +1052,59 @@ def test_spec_identity_names_the_cell_of_a_spec_off_mismatch(tmp_path, repo, mon
         return out
 
     code, v, _, _ = spec_run(
-        tmp_path, repo, monkeypatch, {"capture": cap, "mode": {"cand": "ngram", "base": "off"}}
+        tmp_path,
+        repo,
+        monkeypatch,
+        {"capture": cap, "mode": {"cand": "ngram", "base": "off"}},
     )
     r = " ".join(stage(v, "gspec_identity")["reasons"])
-    assert code == 1 and "spec on != spec off" in r and "ab_gspec_concurrent_identity" in r
+    assert (
+        code == 1 and "spec on != spec off" in r and "ab_gspec_concurrent_identity" in r
+    )
 
 
-def test_spec_identity_base_mismatch_fails_even_with_another_mode(tmp_path, repo, monkeypatch):
+def test_spec_identity_base_mismatch_fails_even_with_another_mode(
+    tmp_path, repo, monkeypatch
+):
     def cap(name, cid):
         return digest_capture(drift=True)(name, cid)
 
     code, v, _, _ = spec_run(
-        tmp_path, repo, monkeypatch, {"capture": cap, "mode": {"cand": "ngram", "base": "off"}}
+        tmp_path,
+        repo,
+        monkeypatch,
+        {"capture": cap, "mode": {"cand": "ngram", "base": "off"}},
     )
     assert "base != cand" in " ".join(stage(v, "gspec_identity")["reasons"])
 
 
-def test_spec_stages_refuse_mixing_blocked_head_and_no_spec_off(tmp_path, repo, monkeypatch, capsys):
+def test_spec_stages_refuse_mixing_blocked_head_and_no_spec_off(
+    tmp_path, repo, monkeypatch, capsys
+):
     for extra, msg in (
-        (dict(model="deepseek-v4-flash", cand_env=["YUNSHU_GENERIC_HEAD=on"]), "ESTREAM F3"),
+        (
+            dict(model="deepseek-v4-flash", cand_env=["YUNSHU_GENERIC_HEAD=on"]),
+            "ESTREAM F3",
+        ),
         (dict(no_spec_off=True), "needs the spec-off arm"),
         (dict(suite="identity,gspec_speed"), "run alone"),
     ):
-        a = args(tmp_path, repo, base=str(repo), **{"suite": "spec", "model": "qwen2.5-7b-instruct-4bit", **extra})
+        a = args(
+            tmp_path,
+            repo,
+            base=str(repo),
+            **{"suite": "spec", "model": "qwen2.5-7b-instruct-4bit", **extra},
+        )
         monkeypatch.setattr(abrun, "resolve_model_dir", lambda entry, dirs: tmp_path)
-        rn = abrun.Runner(a, gq=FakeGq(BASE_SCRIPT), log=lambda m: None, results=Path(a.results))
+        rn = abrun.Runner(
+            a, gq=FakeGq(BASE_SCRIPT), log=lambda m: None, results=Path(a.results)
+        )
         assert rn.setup() == 2 and msg in capsys.readouterr().err
 
 
-def test_a_separate_draft_model_lifts_the_blocked_head_setting(tmp_path, repo, monkeypatch, capsys):
+def test_a_separate_draft_model_lifts_the_blocked_head_setting(
+    tmp_path, repo, monkeypatch, capsys
+):
     a = args(
         tmp_path,
         repo,
@@ -994,7 +1114,9 @@ def test_a_separate_draft_model_lifts_the_blocked_head_setting(tmp_path, repo, m
         cand_env=["YUNSHU_GENERIC_HEAD=default", "YUNSHU_DRAFT_MODEL=/d/speculator"],
     )
     monkeypatch.setattr(abrun, "resolve_model_dir", lambda entry, dirs: tmp_path)
-    rn = abrun.Runner(a, gq=FakeGq(BASE_SCRIPT), log=lambda m: None, results=Path(a.results))
+    rn = abrun.Runner(
+        a, gq=FakeGq(BASE_SCRIPT), log=lambda m: None, results=Path(a.results)
+    )
     rn.setup()
     assert "ESTREAM F3" not in capsys.readouterr().err
 
@@ -1004,26 +1126,50 @@ def test_spec_speed_stage_passes_and_catches_a_regression(tmp_path, repo, monkey
         tmp_path,
         repo,
         monkeypatch,
-        {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}, "metrics": metrics(cand_decode=120.0)},
+        {
+            **BASE_SCRIPT,
+            "mode": {"cand": "ngram", "base": "off"},
+            "metrics": metrics(cand_decode=120.0),
+        },
     )
     assert stage(v, "gspec_speed")["status"] == "PASS"
     code, v, _, _ = spec_run(
         tmp_path,
         repo,
         monkeypatch,
-        {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}, "metrics": metrics(cand_decode=60.0)},
+        {
+            **BASE_SCRIPT,
+            "mode": {"cand": "ngram", "base": "off"},
+            "metrics": metrics(cand_decode=60.0),
+        },
         label="slow",
     )
     assert stage(v, "gspec_speed")["status"] == "FAIL"
 
 
-def test_spec_counters_pass_and_land_in_the_verdict_numbers(tmp_path, repo, monkeypatch):
-    code, v, _, rn = spec_run(tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}})
+def test_spec_counters_pass_and_land_in_the_verdict_numbers(
+    tmp_path, repo, monkeypatch
+):
+    code, v, _, rn = spec_run(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}},
+    )
     assert code == 0, v
     ident = stage(v, "gspec_identity")["numbers"]["spec"]
-    assert ident["cand"]["ab_gspec_identity"]["copy_code"] == {"drafted": 9, "accepted": 6, "accept_rate": 0.667}
+    assert ident["cand"]["ab_gspec_identity"]["copy_code"] == {
+        "drafted": 9,
+        "accepted": 6,
+        "accept_rate": 0.667,
+    }
     assert ident["candoff"]["ab_gspec_concurrent_identity"]["copy_list"]["drafted"] == 0
-    assert stage(v, "gspec_speed")["numbers"]["spec"]["cand"]["ab_gspec_speed_decode"]["copy_prose"]["accepted"] > 0
+    assert (
+        stage(v, "gspec_speed")["numbers"]["spec"]["cand"]["ab_gspec_speed_decode"][
+            "copy_prose"
+        ]["accepted"]
+        > 0
+    )
     md = (rn.dir / "verdict.md").read_text()
     assert "cand ab_gspec_identity/copy_code drafted 9 accepted 6 (rate 0.667)" in md
     assert "cand ab_gspec_speed_decode/copy_code drafted" in md
@@ -1035,21 +1181,31 @@ def test_gpuq_stamps_inside_the_counters_are_not_prompts(tmp_path, repo, monkeyp
 
     def stamp(o):
         if isinstance(o, dict):
-            return {**{k: stamp(v) for k, v in o.items()}, "device": "m5", "execution_device": "m5", "remote_host": None}
+            return {
+                **{k: stamp(v) for k, v in o.items()},
+                "device": "m5",
+                "execution_device": "m5",
+                "remote_host": None,
+            }
         return o
 
     def probes(name, cid, rnd):
         return stamp(speed_probes(name, cid, rnd))
 
     code, v, _, _ = spec_run(
-        tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}, "probes": probes}
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}, "probes": probes},
     )
     assert code == 0, v
     nums = stage(v, "gspec_speed")["numbers"]["spec"]["cand"]["ab_gspec_speed_decode"]
     assert set(nums) == {"copy_code", "copy_prose", "prose_free"}
 
 
-def test_identity_cell_fails_when_the_engaged_drafter_never_drafted(tmp_path, repo, monkeypatch):
+def test_identity_cell_fails_when_the_engaged_drafter_never_drafted(
+    tmp_path, repo, monkeypatch
+):
     """Not only the gspec cells: an engaged drafter (mtp, dflash, ...) that drafted nothing in ab_identity means base == cand
     compared plain rows with plain rows."""
 
@@ -1057,101 +1213,192 @@ def test_identity_cell_fails_when_the_engaged_drafter_never_drafted(tmp_path, re
         return {**spec_for(name, prompt), "drafted": 0, "accepted": 0}
 
     code, v, _, _ = run_ab(
-        tmp_path, repo, monkeypatch,
-        {**BASE_SCRIPT, "capture": digest_capture(spec=never), "mode": {"cand": "mtp", "base": "mtp"}},
+        tmp_path,
+        repo,
+        monkeypatch,
+        {
+            **BASE_SCRIPT,
+            "capture": digest_capture(spec=never),
+            "mode": {"cand": "mtp", "base": "mtp"},
+        },
         suite="identity",
     )
     st = stage(v, "identity")
     assert code == 1 and st["status"] == "FAIL"
-    assert "ab_identity" in " ".join(st["reasons"]) and "never drafted" in " ".join(st["reasons"])
+    assert "ab_identity" in " ".join(st["reasons"]) and "never drafted" in " ".join(
+        st["reasons"]
+    )
 
 
-def test_identity_cell_fails_closed_without_counters_and_when_candoff_drafts(tmp_path, repo, monkeypatch):
+def test_identity_cell_fails_closed_without_counters_and_when_candoff_drafts(
+    tmp_path, repo, monkeypatch
+):
     def absent(name, prompt):
         return {"responses": 1, "missing": 1, "mode": None, "drafted": 0, "accepted": 0}
 
     code, v, _, _ = run_ab(
-        tmp_path, repo, monkeypatch,
-        {**BASE_SCRIPT, "capture": digest_capture(spec=absent), "mode": {"cand": "mtp", "base": "mtp"}},
+        tmp_path,
+        repo,
+        monkeypatch,
+        {
+            **BASE_SCRIPT,
+            "capture": digest_capture(spec=absent),
+            "mode": {"cand": "mtp", "base": "mtp"},
+        },
         suite="identity",
     )
-    assert code == 1 and "no speculation counters" in " ".join(stage(v, "identity")["reasons"])
+    assert code == 1 and "no speculation counters" in " ".join(
+        stage(v, "identity")["reasons"]
+    )
 
     def off_drafts(name, prompt):
-        return {**spec_for("cand", prompt), "mode": "mtp"} if name != "base" else spec_for(name, prompt)
+        return (
+            {**spec_for("cand", prompt), "mode": "mtp"}
+            if name != "base"
+            else spec_for(name, prompt)
+        )
 
-    (tmp_path / "again").mkdir()  # a fresh results dir: the same label would resume the first run
+    (
+        tmp_path / "again"
+    ).mkdir()  # a fresh results dir: the same label would resume the first run
     code, v, _, _ = run_ab(
-        tmp_path / "again", repo, monkeypatch,
-        {**BASE_SCRIPT, "capture": digest_capture(spec=off_drafts), "mode": {"cand": "mtp", "base": "mtp"}},
+        tmp_path / "again",
+        repo,
+        monkeypatch,
+        {
+            **BASE_SCRIPT,
+            "capture": digest_capture(spec=off_drafts),
+            "mode": {"cand": "mtp", "base": "mtp"},
+        },
         suite="identity",
     )
-    assert code == 1 and "spec-off arm drafted" in " ".join(stage(v, "identity")["reasons"])
+    assert code == 1 and "spec-off arm drafted" in " ".join(
+        stage(v, "identity")["reasons"]
+    )
 
 
-def test_cand_that_never_drafts_fails_the_identity_stage_naming_the_prompt(tmp_path, repo, monkeypatch):
+def test_cand_that_never_drafts_fails_the_identity_stage_naming_the_prompt(
+    tmp_path, repo, monkeypatch
+):
     def never(name, prompt):
-        return {**spec_for(name, prompt), "drafted": 0, "accepted": 0} if name == "cand" else spec_for(name, prompt)
+        return (
+            {**spec_for(name, prompt), "drafted": 0, "accepted": 0}
+            if name == "cand"
+            else spec_for(name, prompt)
+        )
 
     code, v, _, _ = spec_run(
-        tmp_path, repo, monkeypatch, {"capture": digest_capture(spec=never), "mode": {"cand": "ngram", "base": "off"}}
+        tmp_path,
+        repo,
+        monkeypatch,
+        {
+            "capture": digest_capture(spec=never),
+            "mode": {"cand": "ngram", "base": "off"},
+        },
     )
     st = stage(v, "gspec_identity")
     assert code == 1 and st["status"] == "FAIL"
     r = " ".join(st["reasons"])
-    assert "copy_code: drafter engaged by label but never drafted/accepted (drafted 0, accepted 0)" in r
+    assert (
+        "copy_code: drafter engaged by label but never drafted/accepted (drafted 0, accepted 0)"
+        in r
+    )
     assert "copy_zh: drafter engaged by label but never drafted/accepted" in r
     assert "facts_2k" not in r  # only the copy prompts must draft
 
 
 def test_cand_that_drafts_but_never_accepts_fails(tmp_path, repo, monkeypatch):
     def drafts_only(name, prompt):
-        return {**spec_for(name, prompt), "accepted": 0} if name == "cand" else spec_for(name, prompt)
+        return (
+            {**spec_for(name, prompt), "accepted": 0}
+            if name == "cand"
+            else spec_for(name, prompt)
+        )
 
     code, v, _, _ = spec_run(
-        tmp_path, repo, monkeypatch, {"capture": digest_capture(spec=drafts_only), "mode": {"cand": "ngram", "base": "off"}}
+        tmp_path,
+        repo,
+        monkeypatch,
+        {
+            "capture": digest_capture(spec=drafts_only),
+            "mode": {"cand": "ngram", "base": "off"},
+        },
     )
-    assert code == 1 and "drafter engaged by label but never drafted/accepted" in " ".join(stage(v, "gspec_identity")["reasons"])
+    assert (
+        code == 1
+        and "drafter engaged by label but never drafted/accepted"
+        in " ".join(stage(v, "gspec_identity")["reasons"])
+    )
 
 
 def test_candoff_that_drafts_fails_the_identity_stage(tmp_path, repo, monkeypatch):
     def leaks(name, prompt):
-        return {**spec_for(name, prompt), "drafted": 4} if name == "candoff" else spec_for(name, prompt)
+        return (
+            {**spec_for(name, prompt), "drafted": 4}
+            if name == "candoff"
+            else spec_for(name, prompt)
+        )
 
     code, v, _, _ = spec_run(
-        tmp_path, repo, monkeypatch, {"capture": digest_capture(spec=leaks), "mode": {"cand": "ngram", "base": "off"}}
+        tmp_path,
+        repo,
+        monkeypatch,
+        {
+            "capture": digest_capture(spec=leaks),
+            "mode": {"cand": "ngram", "base": "off"},
+        },
     )
     r = " ".join(stage(v, "gspec_identity")["reasons"])
     assert code == 1 and "spec-off arm drafted 4 tokens (must be 0)" in r
 
 
 @pytest.mark.parametrize("missing", ["absent", "partial"])
-def test_missing_counters_fail_closed_in_the_identity_stage(tmp_path, repo, monkeypatch, missing):
+def test_missing_counters_fail_closed_in_the_identity_stage(
+    tmp_path, repo, monkeypatch, missing
+):
     def gone(name, prompt):
         if name != "cand":
             return spec_for(name, prompt)
         return None if missing == "absent" else {**spec_for(name, prompt), "missing": 1}
 
     code, v, _, _ = spec_run(
-        tmp_path, repo, monkeypatch, {"capture": digest_capture(spec=gone), "mode": {"cand": "ngram", "base": "off"}}
+        tmp_path,
+        repo,
+        monkeypatch,
+        {
+            "capture": digest_capture(spec=gone),
+            "mode": {"cand": "ngram", "base": "off"},
+        },
     )
     st = stage(v, "gspec_identity")
     assert code == 1 and st["status"] == "FAIL"
     assert "no speculation counters in the response" in " ".join(st["reasons"])
 
 
-def test_speed_stage_fails_when_the_spec_on_arm_never_drafts(tmp_path, repo, monkeypatch):
+def test_speed_stage_fails_when_the_spec_on_arm_never_drafts(
+    tmp_path, repo, monkeypatch
+):
     def probes(name, cid, rnd):
         if cid == "ab_gspec_speed_decode" and name == "cand":
-            return {"spec": {p: {**spec_for(name, p), "drafted": 0, "accepted": 0} for p in ("copy_code", "copy_prose", "prose_free")}}
+            return {
+                "spec": {
+                    p: {**spec_for(name, p), "drafted": 0, "accepted": 0}
+                    for p in ("copy_code", "copy_prose", "prose_free")
+                }
+            }
         return speed_probes(name, cid, rnd)
 
     code, v, _, _ = spec_run(
-        tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}, "probes": probes}
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}, "probes": probes},
     )
     st = stage(v, "gspec_speed")
     assert code == 1 and st["status"] == "FAIL"
-    assert "copy_code: drafter engaged by label but never drafted/accepted" in " ".join(st["reasons"])
+    assert "copy_code: drafter engaged by label but never drafted/accepted" in " ".join(
+        st["reasons"]
+    )
 
 
 def test_speed_stage_fails_closed_without_any_counters(tmp_path, repo, monkeypatch):
@@ -1159,7 +1406,11 @@ def test_speed_stage_fails_closed_without_any_counters(tmp_path, repo, monkeypat
         tmp_path,
         repo,
         monkeypatch,
-        {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}, "probes": lambda *a: {}},
+        {
+            **BASE_SCRIPT,
+            "mode": {"cand": "ngram", "base": "off"},
+            "probes": lambda *a: {},
+        },
     )
     st = stage(v, "gspec_speed")
     assert code == 1 and st["status"] == "FAIL"
@@ -1170,13 +1421,27 @@ def test_golden_concurrent_digest_must_equal_solo(monkeypatch):
     from yunshu_verify.executors import Fail, golden
 
     prompts = [{"name": f"p{i}", "text": f"q{i}"} for i in range(3)]
-    cell = SimpleNamespace(params={"mode": "digest", "concurrent": True, "prompt": prompts, "max_tokens": 4})
+    cell = SimpleNamespace(
+        params={
+            "mode": "digest",
+            "concurrent": True,
+            "prompt": prompts,
+            "max_tokens": 4,
+        }
+    )
     calls: list[str] = []
 
     def fake(ctx, it, p, extra):
         calls.append(it["name"])
         bad = ctx == "bad" and len(calls) > 3 and it["name"] == "p1"
-        return {"digest": "X" if bad else it["name"], "n": 1, "prompt_tokens": 1, "tokens": ["t"], "logprobs": [0.0], "spec": {}}
+        return {
+            "digest": "X" if bad else it["name"],
+            "n": 1,
+            "prompt_tokens": 1,
+            "tokens": ["t"],
+            "logprobs": [0.0],
+            "spec": {},
+        }
 
     monkeypatch.setattr(golden, "_digest_one", fake)
     monkeypatch.setattr(golden.w, "thinking_off", lambda c: {})
@@ -1188,12 +1453,27 @@ def test_golden_concurrent_digest_must_equal_solo(monkeypatch):
         golden._capture(cell, "bad")
     with pytest.raises(ValueError, match="concurrent"):
         golden.validate(
-            SimpleNamespace(params={"mode": "logprobs", "concurrent": True, "window": prompts, "k": 1, "max_kld": 1, "min_top1": 1})
+            SimpleNamespace(
+                params={
+                    "mode": "logprobs",
+                    "concurrent": True,
+                    "window": prompts,
+                    "k": 1,
+                    "max_kld": 1,
+                    "min_top1": 1,
+                }
+            )
         )
 
 
 def digest(name_tokens, n_prompt=10):
-    return {"digest": "".join(name_tokens), "n": len(name_tokens), "prompt_tokens": n_prompt, "tokens": list(name_tokens), "logprobs": [-1.0] * len(name_tokens)}
+    return {
+        "digest": "".join(name_tokens),
+        "n": len(name_tokens),
+        "prompt_tokens": n_prompt,
+        "tokens": list(name_tokens),
+        "logprobs": [-1.0] * len(name_tokens),
+    }
 
 
 def test_followup_drift_is_excused_only_for_a_turn2_item_with_equal_token_counts():
@@ -1203,10 +1483,16 @@ def test_followup_drift_is_excused_only_for_a_turn2_item_with_equal_token_counts
     r = ab.compare_digests(base, cand, strict=False, followup_drift_ok=True)
     assert r["ok"] and r["followup_drift"] == ["a@turn2"]
     longer = {"a": digest("abc"), "a@turn2": digest("xyzw")}
-    assert not ab.compare_digests(base, longer, strict=False, followup_drift_ok=True)["ok"]  # a different length is never drift
+    assert not ab.compare_digests(base, longer, strict=False, followup_drift_ok=True)[
+        "ok"
+    ]  # a different length is never drift
     first = {"a": digest("abd"), "a@turn2": digest("xyz")}
-    assert not ab.compare_digests(base, first, strict=False, followup_drift_ok=True)["ok"]  # turn 1 is always strict
-    assert not ab.compare_digests(base, cand, strict=True, followup_drift_ok=True)["ok"]  # spec on vs off is always strict
+    assert not ab.compare_digests(base, first, strict=False, followup_drift_ok=True)[
+        "ok"
+    ]  # turn 1 is always strict
+    assert not ab.compare_digests(base, cand, strict=True, followup_drift_ok=True)[
+        "ok"
+    ]  # spec on vs off is always strict
 
 
 def test_input_and_arith_allowances_list_instead_of_failing():
@@ -1218,37 +1504,73 @@ def test_input_and_arith_allowances_list_instead_of_failing():
     diff = {"p": digest("abd", 10), "q": digest("abc", 10)}
     r = ab.compare_digests(base, diff, strict=False, arith_change_ok=True)
     assert r["ok"] and r["arith_changed"]
-    assert not ab.compare_digests(base, diff, strict=True, arith_change_ok=True)["ok"]  # spec on == off stays strict
+    assert not ab.compare_digests(base, diff, strict=True, arith_change_ok=True)[
+        "ok"
+    ]  # spec on == off stays strict
 
 
 def test_arith_change_ok_requires_the_reference_check(tmp_path, repo, monkeypatch):
     from yunshu_verify import abkld
 
-    monkeypatch.setattr(abkld, "applicable", lambda model, decode: "no capture hooks for this family")
+    monkeypatch.setattr(
+        abkld, "applicable", lambda model, decode: "no capture hooks for this family"
+    )
     code, v, _, _ = run_ab(
-        tmp_path, repo, monkeypatch, {"capture": digest_capture(drift=True), "metrics": metrics()}, suite="identity", arith_change_ok=True
+        tmp_path,
+        repo,
+        monkeypatch,
+        {"capture": digest_capture(drift=True), "metrics": metrics()},
+        suite="identity",
+        arith_change_ok=True,
     )
     assert [s["name"] for s in v["stages"]] == ["identity", "kld_ref", "kld_ref_decode"]
-    assert stage(v, "identity")["status"] == "PASS" and stage(v, "identity")["numbers"]["arith_changed"]
-    assert stage(v, "kld_ref")["status"] == "FAIL" and code == 1  # an excused digest change with no reference check is a failure
+    assert (
+        stage(v, "identity")["status"] == "PASS"
+        and stage(v, "identity")["numbers"]["arith_changed"]
+    )
+    assert (
+        stage(v, "kld_ref")["status"] == "FAIL" and code == 1
+    )  # an excused digest change with no reference check is a failure
 
 
-def test_kld_ref_not_applicable_is_inconclusive_when_asked_for(tmp_path, repo, monkeypatch):
+def test_kld_ref_not_applicable_is_inconclusive_when_asked_for(
+    tmp_path, repo, monkeypatch
+):
     from yunshu_verify import abkld
 
     monkeypatch.setattr(abkld, "applicable", lambda model, decode: "no capture hooks")
-    code, v, gq, _ = run_ab(tmp_path, repo, monkeypatch, {"capture": digest_capture()}, suite="kld-ref")
-    assert code == 3 and stage(v, "kld_ref")["status"] == "INCONCLUSIVE" and not gq.submits
+    code, v, gq, _ = run_ab(
+        tmp_path, repo, monkeypatch, {"capture": digest_capture()}, suite="kld-ref"
+    )
+    assert (
+        code == 3 and stage(v, "kld_ref")["status"] == "INCONCLUSIVE" and not gq.submits
+    )
 
 
-def test_spec_mode_change_ok_compares_candidate_on_with_off_only(tmp_path, repo, monkeypatch):
+def test_spec_mode_change_ok_compares_candidate_on_with_off_only(
+    tmp_path, repo, monkeypatch
+):
     modes = {"base": "off", "cand": "mtp", "candoff": "off"}
     code, v, _, _ = run_ab(
-        tmp_path, repo, monkeypatch, {"capture": digest_capture(), "mode": modes}, suite="identity", spec_mode_change_ok=True
+        tmp_path,
+        repo,
+        monkeypatch,
+        {"capture": digest_capture(), "mode": modes},
+        suite="identity",
+        spec_mode_change_ok=True,
     )
-    assert stage(v, "identity")["status"] == "PASS" and "spec_mode_change" in stage(v, "identity")["numbers"]
+    assert (
+        stage(v, "identity")["status"] == "PASS"
+        and "spec_mode_change" in stage(v, "identity")["numbers"]
+    )
     code, v, _, _ = run_ab(
-        tmp_path, repo, monkeypatch, {"capture": digest_capture(), "mode": {"base": "mtp", "cand": "mtp"}}, suite="identity", spec_mode_change_ok=True, label="t2"
+        tmp_path,
+        repo,
+        monkeypatch,
+        {"capture": digest_capture(), "mode": {"base": "mtp", "cand": "mtp"}},
+        suite="identity",
+        spec_mode_change_ok=True,
+        label="t2",
     )
     assert stage(v, "identity")["status"] == "FAIL"  # equal modes are not a mode change
 
@@ -1261,7 +1583,9 @@ def test_an_arm_with_its_own_venv_serves_from_it_and_keys_on_the_wheels(tmp_path
     site.mkdir(parents=True)
     (site / "RECORD").write_text("a,sha256=1,2")
     arm = abrun.Arm("cand", "x", "c" * 40, tree, "")
-    assert arm.python is None and "-v" not in arm.key  # unmarked: the harness's interpreter
+    assert (
+        arm.python is None and "-v" not in arm.key
+    )  # unmarked: the harness's interpreter
     (tree / ".verify-own-venv").write_text("")
     assert arm.python == str(tree / ".venv/bin/python") and "-v" in arm.key
     before = arm.key
@@ -1273,7 +1597,10 @@ def test_the_queue_client_does_not_import_the_old_harness():
     from yunshu_verify import gpuq, queue
 
     assert queue.gpuq_client().__class__ is gpuq.Gpuq
-    assert "scripts.verify" not in Path(queue.__file__).read_text() and "scripts.verify" not in Path(gpuq.__file__).read_text()
+    assert (
+        "scripts.verify" not in Path(queue.__file__).read_text()
+        and "scripts.verify" not in Path(gpuq.__file__).read_text()
+    )
 
 
 PROBE_OK = {"fmt": "driver", "ms_per_round": 10.0, "stage_lines": False, "n_dec": 1,
@@ -1299,16 +1626,32 @@ def test_probe_counters_moved_fail_and_unchanged_pass(tmp_path, repo, monkeypatc
     code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, script, suite="probe")
     assert code == 0 and stage(v, "probe")["status"] == "PASS"
     script = {"capture": digest_capture(), "evidence": probe_evidence(5.0)}
-    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, script, suite="probe", label="t2")
+    code, v, _, _ = run_ab(
+        tmp_path, repo, monkeypatch, script, suite="probe", label="t2"
+    )
     assert code == 1 and "tokens/round" in stage(v, "probe")["reasons"][0]
 
 
-def test_probe_without_counters_hands_over_to_speed_else_fails(tmp_path, repo, monkeypatch):
+def test_probe_without_counters_hands_over_to_speed_else_fails(
+    tmp_path, repo, monkeypatch
+):
     script = {"capture": digest_capture(), "evidence": probe_evidence(none=True)}
     code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, script, suite="probe")
-    assert code == 1 and "no counter evidence" in stage(v, "probe")["reasons"][0]  # no evidence is not a pass
-    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, {**script, "metrics": metrics()}, suite="probe,speed_long", label="t2")
-    assert stage(v, "probe")["status"] == "PASS" and "speed stage decides" in stage(v, "probe")["numbers"]["inconclusive"]
+    assert (
+        code == 1 and "no counter evidence" in stage(v, "probe")["reasons"][0]
+    )  # no evidence is not a pass
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**script, "metrics": metrics()},
+        suite="probe,speed_long",
+        label="t2",
+    )
+    assert (
+        stage(v, "probe")["status"] == "PASS"
+        and "speed stage decides" in stage(v, "probe")["numbers"]["inconclusive"]
+    )
 
 
 def test_smoke_engaged_checks_judge_the_candidate(tmp_path, repo, monkeypatch):
@@ -1319,16 +1662,36 @@ def test_smoke_engaged_checks_judge_the_candidate(tmp_path, repo, monkeypatch):
             rows = [json.loads(line) for line in path.read_text().splitlines()]
             for r in rows:
                 if r["t"] == "arm" and r["arm"] == "cand":
-                    r["log_matches"] = {rx: rx == "mtp ready" for rx in r.get("want", ["mtp ready", "never printed"])}
+                    r["log_matches"] = {
+                        rx: rx == "mtp ready"
+                        for rx in r.get("want", ["mtp ready", "never printed"])
+                    }
             path.write_text("".join(json.dumps(r) + "\n" for r in rows))
             return jid
 
     monkeypatch.setattr(abrun, "resolve_model_dir", lambda entry, dirs: tmp_path)
-    a = args(tmp_path, repo, base=str(repo), suite="smoke", engaged=["log:mtp ready", "log:never printed", "spec:dflash"])
-    rn = abrun.Runner(a, gq=Gq({"capture": digest_capture()}), log=lambda m: None, results=Path(a.results))
+    a = args(
+        tmp_path,
+        repo,
+        base=str(repo),
+        suite="smoke",
+        engaged=["log:mtp ready", "log:never printed", "spec:dflash"],
+    )
+    rn = abrun.Runner(
+        a,
+        gq=Gq({"capture": digest_capture()}),
+        log=lambda m: None,
+        results=Path(a.results),
+    )
     assert rn.run() == 1
-    reasons = " ".join(json.loads((rn.dir / "verdict.json").read_text())["stages"][0]["reasons"])
-    assert "never printed" in reasons and "dflash" in reasons and "mtp ready" not in reasons
+    reasons = " ".join(
+        json.loads((rn.dir / "verdict.json").read_text())["stages"][0]["reasons"]
+    )
+    assert (
+        "never printed" in reasons
+        and "dflash" in reasons
+        and "mtp ready" not in reasons
+    )
     with pytest.raises(ValueError, match="tfbench"):
         from yunshu_verify.abstages import engaged_specs
 
@@ -1340,42 +1703,96 @@ def mem_metrics(cand_extra=0.0):
         if cid != "ab_memory":
             return []
         base = {"mem_peak_gib": 20.0, "mem_footprint_gib": 18.0}
-        return [{"name": k, "value": v + (cand_extra if name == "cand" else 0.0), "unit": "GiB", "kind": "memory", "ctx": 8192} for k, v in base.items()]
+        return [
+            {
+                "name": k,
+                "value": v + (cand_extra if name == "cand" else 0.0),
+                "unit": "GiB",
+                "kind": "memory",
+                "ctx": 8192,
+            }
+            for k, v in base.items()
+        ]
 
     return m
 
 
 def test_memory_regression_beyond_tolerance_fails(tmp_path, repo, monkeypatch):
-    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, {"capture": digest_capture(), "metrics": mem_metrics(0.1)}, suite="memory,smoke")
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {"capture": digest_capture(), "metrics": mem_metrics(0.1)},
+        suite="memory,smoke",
+    )
     assert stage(v, "memory")["status"] == "PASS"  # +0.1 GiB is inside 3 % + 0.25 GiB
-    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, {"capture": digest_capture(), "metrics": mem_metrics(2.0)}, suite="memory", label="t2")
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {"capture": digest_capture(), "metrics": mem_metrics(2.0)},
+        suite="memory",
+        label="t2",
+    )
     assert code == 1 and "mem_peak_gib@8192" in " ".join(stage(v, "memory")["reasons"])
 
 
 def test_needle_net_loss_beyond_the_allowance_fails():
     base = {"ctx1": {"a": True, "b": True, "c": True}}
-    assert ab.needle_compare(base, {"ctx1": {"a": True, "b": True, "c": False}})["ok"]  # one item is the allowance
+    assert ab.needle_compare(base, {"ctx1": {"a": True, "b": True, "c": False}})[
+        "ok"
+    ]  # one item is the allowance
     r = ab.needle_compare(base, {"ctx1": {"a": True, "b": False, "c": False}})
     assert not r["ok"] and r["net"] == -2
-    assert not ab.needle_compare(base, {"ctx1": {"a": True}})["ok"]  # a missing item is a failure, not a skip
+    assert not ab.needle_compare(base, {"ctx1": {"a": True}})[
+        "ok"
+    ]  # a missing item is a failure, not a skip
 
 
 def test_quality_pairs_the_arms_and_fails_on_a_net_loss(tmp_path, repo, monkeypatch):
     from yunshu_verify import abstages
 
     monkeypatch.setattr(abstages, "missing_deps", lambda py, tree: [])
-    code, v, gq, _ = run_ab(tmp_path, repo, monkeypatch, {"capture": digest_capture()}, suite="quality", mmlu_n=20)
-    assert code == 0 and stage(v, "quality")["status"] == "PASS" and len(gq.submits) == 2  # one job per arm
-    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, {"capture": digest_capture(), "quality_wrong": {"cand": 3}}, suite="quality", mmlu_n=20, label="t2")
+    code, v, gq, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {"capture": digest_capture()},
+        suite="quality",
+        mmlu_n=20,
+    )
+    assert (
+        code == 0 and stage(v, "quality")["status"] == "PASS" and len(gq.submits) == 2
+    )  # one job per arm
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {"capture": digest_capture(), "quality_wrong": {"cand": 3}},
+        suite="quality",
+        mmlu_n=20,
+        label="t2",
+    )
     assert code == 1 and "net -3" in stage(v, "quality")["reasons"][0]
 
 
-def test_quality_refuses_an_interpreter_that_lacks_a_dependency(tmp_path, repo, monkeypatch):
+def test_quality_refuses_an_interpreter_that_lacks_a_dependency(
+    tmp_path, repo, monkeypatch
+):
     from yunshu_verify import abstages
 
     monkeypatch.setattr(abstages, "missing_deps", lambda py, tree: ["xxhash"])
-    code, v, gq, _ = run_ab(tmp_path, repo, monkeypatch, {"capture": digest_capture()}, suite="quality", mmlu_n=20)
-    assert code == 2 and "lacks xxhash" in v["infra_error"] and not gq.submits  # refused before any GPU work
+    code, v, gq, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {"capture": digest_capture()},
+        suite="quality",
+        mmlu_n=20,
+    )
+    assert (
+        code == 2 and "lacks xxhash" in v["infra_error"] and not gq.submits
+    )  # refused before any GPU work
 
 
 def conc_metrics(cand_scale):
@@ -1383,28 +1800,75 @@ def conc_metrics(cand_scale):
         if cid != "ab_speed_conc":
             return []
         v = 60.0 * (cand_scale if name == "cand" else 1.0) * (1 + 0.004 * rnd)
-        return [{"name": "conc2_per_stream_tps", "value": v, "unit": "tok/s", "n": 2, "noise": 0.0}]
+        return [
+            {
+                "name": "conc2_per_stream_tps",
+                "value": v,
+                "unit": "tok/s",
+                "n": 2,
+                "noise": 0.0,
+            }
+        ]
 
     return m
 
 
 def test_conc_tolerance_is_ten_percent_unless_overridden(tmp_path, repo, monkeypatch):
-    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, {"capture": digest_capture(), "metrics": conc_metrics(0.93)}, suite="long-gate")
-    assert stage(v, "conc")["status"] == "PASS"  # -7 % is inside the 10 % tolerance of concurrent sub-agents
-    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, {"capture": digest_capture(), "metrics": conc_metrics(0.85)}, suite="long-gate", label="t2")
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {"capture": digest_capture(), "metrics": conc_metrics(0.93)},
+        suite="long-gate",
+    )
+    assert (
+        stage(v, "conc")["status"] == "PASS"
+    )  # -7 % is inside the 10 % tolerance of concurrent sub-agents
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {"capture": digest_capture(), "metrics": conc_metrics(0.85)},
+        suite="long-gate",
+        label="t2",
+    )
     assert stage(v, "conc")["status"] == "FAIL"
 
 
 def test_the_gate_and_the_probes_build_their_jobs(tmp_path):
     from yunshu_verify import gate, probes
 
-    assert [s for s in gate.DEFAULT_STAGES] == ["install", "serve-27b", "families", "agent-sessions", "long", "soak-mmlu", "soak-realistic"]
-    ok, why = gate.judge_rows([{"check": "install.a", "status": "PASS"}, {"check": "install.b", "status": "SKIP"}], "install.")
+    assert [s for s in gate.DEFAULT_STAGES] == [
+        "install",
+        "serve-27b",
+        "families",
+        "agent-sessions",
+        "long",
+        "soak-mmlu",
+        "soak-realistic",
+    ]
+    ok, why = gate.judge_rows(
+        [
+            {"check": "install.a", "status": "PASS"},
+            {"check": "install.b", "status": "SKIP"},
+        ],
+        "install.",
+    )
     assert not ok and "install.b" in why[0]  # a SKIP fails unless the row is optional
-    ok, _ = gate.judge_long({"overall": "PASS", "exit_code": 0, "stages": [{"name": "identity", "status": "PASS"}]}, ["identity", "apc"])
+    ok, _ = gate.judge_long(
+        {
+            "overall": "PASS",
+            "exit_code": 0,
+            "stages": [{"name": "identity", "status": "PASS"}],
+        },
+        ["identity", "apc"],
+    )
     assert not ok  # a planned stage missing from the verdict is a failure
     jobs = probes.build("console", tmp_path, "/m", tmp_path / "w")
-    assert jobs[0].argv[-2:] == ["--out", "{out}"] and jobs[0].validate is probes.console_valid
+    assert (
+        jobs[0].argv[-2:] == ["--out", "{out}"]
+        and jobs[0].validate is probes.console_valid
+    )
 
 
 def test_probe_validators_fail_closed(tmp_path):
@@ -1412,15 +1876,47 @@ def test_probe_validators_fail_closed(tmp_path):
 
     f = tmp_path / "o.jsonl"
     f.write_text("")
-    for fn in (probes.console_valid, probes.toolparse_valid, probes.lane_bandwidth_valid, probes.qwen4_mtp_valid, probes.telemetry_valid):
+    for fn in (
+        probes.console_valid,
+        probes.toolparse_valid,
+        probes.lane_bandwidth_valid,
+        probes.qwen4_mtp_valid,
+        probes.telemetry_valid,
+    ):
         assert not fn(f)[0]  # no evidence is not a pass
-    f.write_text(json.dumps({"complete": True, "rows": [{"kind": k, "ok": True} for k in ("forced", "stream", "structural", "structural_tool")]}))
+    f.write_text(
+        json.dumps(
+            {
+                "complete": True,
+                "rows": [
+                    {"kind": k, "ok": True}
+                    for k in ("forced", "stream", "structural", "structural_tool")
+                ],
+            }
+        )
+    )
     assert probes.toolparse_valid(f)[0]
-    f.write_text(json.dumps({"complete": True, "rows": [{"kind": "forced", "ok": True}]}))
+    f.write_text(
+        json.dumps({"complete": True, "rows": [{"kind": "forced", "ok": True}]})
+    )
     assert not probes.toolparse_valid(f)[0]
-    f.write_text(json.dumps({"complete": True, "summary": {"gpu_peak_watts": 30, "gpu_mhz_max": 1400, "die_max_c": 60}}))
+    f.write_text(
+        json.dumps(
+            {
+                "complete": True,
+                "summary": {"gpu_peak_watts": 30, "gpu_mhz_max": 1400, "die_max_c": 60},
+            }
+        )
+    )
     assert probes.telemetry_valid(f)[0]
-    f.write_text(json.dumps({"complete": True, "summary": {"gpu_peak_watts": 0, "gpu_mhz_max": 1400, "die_max_c": 60}}))
+    f.write_text(
+        json.dumps(
+            {
+                "complete": True,
+                "summary": {"gpu_peak_watts": 0, "gpu_mhz_max": 1400, "die_max_c": 60},
+            }
+        )
+    )
     assert not probes.telemetry_valid(f)[0]
 
 
@@ -1432,8 +1928,17 @@ def test_preflight_maps_changed_modules_to_their_tests(tmp_path):
     (tmp_path / "python/pkg/orphan.py").write_text("Y = 2\n")
     (tmp_path / "tests/unit").mkdir(parents=True)
     (tmp_path / "tests/unit/test_mapped.py").write_text("from pkg.mapped import X\n")
-    assert preflight.unmapped_python_files(["python/pkg/mapped.py", "python/pkg/orphan.py"], tmp_path) == ["python/pkg/orphan.py"]
-    assert preflight.unmapped_python_files(["python/pkg/orphan.py"], tmp_path, {"python/pkg/orphan.py": "covered elsewhere"}) == []
+    assert preflight.unmapped_python_files(
+        ["python/pkg/mapped.py", "python/pkg/orphan.py"], tmp_path
+    ) == ["python/pkg/orphan.py"]
+    assert (
+        preflight.unmapped_python_files(
+            ["python/pkg/orphan.py"],
+            tmp_path,
+            {"python/pkg/orphan.py": "covered elsewhere"},
+        )
+        == []
+    )
     allow = tmp_path / "allow.txt"
     allow.write_text("python/pkg/x.py\n")
     import pytest as _pt
@@ -1445,17 +1950,35 @@ def test_preflight_maps_changed_modules_to_their_tests(tmp_path):
     monkey.undo()
 
 
-def test_probe_ignores_the_device_stamps_gpuq_puts_on_every_dict(tmp_path, repo, monkeypatch):
+def test_probe_ignores_the_device_stamps_gpuq_puts_on_every_dict(
+    tmp_path, repo, monkeypatch
+):
     stamp = {"device": "m5", "execution_device": "m5", "remote_host": None}
 
     def polluted(name, cid):
         if cid != "ab_probe":
             return {}
         ev = json.loads(json.dumps(PROBE_OK))
-        ev["cells"][0]["stages"] = {"turn": {"ids": 5, "hit": 0, "total": 40.0, "stages": {"wait_first": 39.0, **stamp}, **stamp}, "fn": None, **stamp}
+        ev["cells"][0]["stages"] = {
+            "turn": {
+                "ids": 5,
+                "hit": 0,
+                "total": 40.0,
+                "stages": {"wait_first": 39.0, **stamp},
+                **stamp,
+            },
+            "fn": None,
+            **stamp,
+        }
         return {**ev, **stamp}
 
-    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, {"capture": digest_capture(), "evidence": polluted}, suite="probe")
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {"capture": digest_capture(), "evidence": polluted},
+        suite="probe",
+    )
     assert code == 0 and stage(v, "probe")["status"] == "PASS", stage(v, "probe")
 
 
@@ -1466,22 +1989,50 @@ def test_long_context_sessions_reserve_the_measured_memory(tmp_path, repo, monke
     from yunshu_verify.session import catalog_entry
 
     entry = catalog_entry("qwen3.5-0.8b-mlx-bf16")
-    assert q.mem_gb(entry, None, long=True) >= 31 and q.mem_gb({**entry, "mem_gb": 12}, None) == 12
-    assert q.mem_gb({"id": "x", "mem_gb": 12}, None, long=True) == 12 + q.LONG_HEADROOM_GB  # no measurement: headroom on top
-    code, v, gq, _ = run_ab(tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "metrics": metrics()}, suite="long-gate")
+    assert (
+        q.mem_gb(entry, None, long=True) >= 31
+        and q.mem_gb({**entry, "mem_gb": 12}, None) == 12
+    )
+    assert (
+        q.mem_gb({"id": "x", "mem_gb": 12}, None, long=True) == 12 + q.LONG_HEADROOM_GB
+    )  # no measurement: headroom on top
+    code, v, gq, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "metrics": metrics()},
+        suite="long-gate",
+    )
     assert gq.submits and all(s["kw"]["mem_gb"] >= 31 for s in gq.submits)
-    code, v, gq, _ = run_ab(tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "metrics": metrics()}, suite="identity", label="t2")
+    code, v, gq, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "metrics": metrics()},
+        suite="identity",
+        label="t2",
+    )
     assert all(s["kw"]["mem_gb"] < 31 for s in gq.submits)
 
 
-def test_probe_timing_noise_is_left_to_the_speed_stage_but_counters_are_not(tmp_path, repo, monkeypatch):
+def test_probe_timing_noise_is_left_to_the_speed_stage_but_counters_are_not(
+    tmp_path, repo, monkeypatch
+):
     def staged(cand_wait=60.0, cand_tpr=7.0):
         def ev(name, cid):
             if cid != "ab_probe":
                 return {}
             c = json.loads(json.dumps(PROBE_OK))
             wait = cand_wait if name == "cand" else 26.0
-            c["cells"][0]["stages"] = {"turn": {"ids": 5, "hit": 0, "total": wait + 0.5, "stages": {"wait_first": wait}}, "fn": None}
+            c["cells"][0]["stages"] = {
+                "turn": {
+                    "ids": 5,
+                    "hit": 0,
+                    "total": wait + 0.5,
+                    "stages": {"wait_first": wait},
+                },
+                "fn": None,
+            }
             c["stage_lines"] = True
             if name == "cand":
                 c["cells"][0]["tpr"] = cand_tpr
@@ -1491,52 +2042,131 @@ def test_probe_timing_noise_is_left_to_the_speed_stage_but_counters_are_not(tmp_
 
     noisy = {"capture": digest_capture(), "evidence": staged(), "metrics": metrics()}
     code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, noisy, suite="probe,speed_long")
-    assert stage(v, "probe")["status"] == "PASS" and stage(v, "probe")["numbers"]["timing_flags_left_to_speed"]
-    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, noisy, suite="probe", label="t2")
-    assert stage(v, "probe")["status"] == "FAIL"  # no speed stage to decide: the timing flag stands
-    moved = {"capture": digest_capture(), "evidence": staged(cand_wait=26.0, cand_tpr=5.0), "metrics": metrics()}
-    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, moved, suite="probe,speed_long", label="t3")
-    assert stage(v, "probe")["status"] == "FAIL" and "tokens/round" in stage(v, "probe")["reasons"][0]  # counters are the probe's verdict
+    assert (
+        stage(v, "probe")["status"] == "PASS"
+        and stage(v, "probe")["numbers"]["timing_flags_left_to_speed"]
+    )
+    code, v, _, _ = run_ab(
+        tmp_path, repo, monkeypatch, noisy, suite="probe", label="t2"
+    )
+    assert (
+        stage(v, "probe")["status"] == "FAIL"
+    )  # no speed stage to decide: the timing flag stands
+    moved = {
+        "capture": digest_capture(),
+        "evidence": staged(cand_wait=26.0, cand_tpr=5.0),
+        "metrics": metrics(),
+    }
+    code, v, _, _ = run_ab(
+        tmp_path, repo, monkeypatch, moved, suite="probe,speed_long", label="t3"
+    )
+    assert (
+        stage(v, "probe")["status"] == "FAIL"
+        and "tokens/round" in stage(v, "probe")["reasons"][0]
+    )  # counters are the probe's verdict
 
 
 # -- the paired speed stage (one job, resident servers, interval verdict) --------------------------------------------------
-ROW = {"metric": "decode", "n_pairs": 24, "verdict": "ok", "delta_pct": 0.2, "ci_pct": [-0.5, 0.9], "mde_pct": 0.7, "tol_pct": 2.0, "worse_pct": -0.2, "worse_ci_pct": [-0.9, 0.5]}
+ROW = {
+    "metric": "decode",
+    "n_pairs": 24,
+    "verdict": "ok",
+    "delta_pct": 0.2,
+    "ci_pct": [-0.5, 0.9],
+    "mde_pct": 0.7,
+    "tol_pct": 2.0,
+    "worse_pct": -0.2,
+    "worse_ci_pct": [-0.9, 0.5],
+}
 
 
-def test_paired_speed_is_one_quiet_job_with_both_servers_resident(tmp_path, repo, monkeypatch):
-    script = {"capture": digest_capture(), "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]}}
+def test_paired_speed_is_one_quiet_job_with_both_servers_resident(
+    tmp_path, repo, monkeypatch
+):
+    script = {
+        "capture": digest_capture(),
+        "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]},
+    }
     code, v, gq, _ = run_ab(tmp_path, repo, monkeypatch, script, suite="speed")
     assert code == 0 and v["overall"] == "PASS", v
     assert len(gq.submits) == 1 and gq.submits[0]["kw"]["quiet"] is True
     spec = gq.submits[0]["spec"]
-    assert [a["name"] for a in spec["arms"]] == ["base", "cand"] and spec["resident"] is True
-    assert {w["kind"] for w in spec["workloads"]} == {"decode", "ttft_warm", "ttft_prefix", "ttft_cold"}
+    assert [a["name"] for a in spec["arms"]] == ["base", "cand"] and spec[
+        "resident"
+    ] is True
+    assert {w["kind"] for w in spec["workloads"]} == {
+        "decode",
+        "ttft_warm",
+        "ttft_prefix",
+        "ttft_cold",
+    }
     assert stage(v, "speed")["numbers"]["pairs"] == [ROW]
 
 
 def test_paired_speed_regression_fails_with_its_interval(tmp_path, repo, monkeypatch):
     why = ["decode: +6.0% worse (CI of worseness [5.1, 6.9], 24 pairs, tolerance 2.0%)"]
-    script = {"capture": digest_capture(), "pairs": {"verdict": "FAIL", "why": why, "rows": [{**ROW, "verdict": "regression"}]}}
+    script = {
+        "capture": digest_capture(),
+        "pairs": {
+            "verdict": "FAIL",
+            "why": why,
+            "rows": [{**ROW, "verdict": "regression"}],
+        },
+    }
     code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, script, suite="speed")
-    assert v["overall"] == "FAIL" and "6.0% worse" in " ".join(stage(v, "speed")["reasons"])
+    assert v["overall"] == "FAIL" and "6.0% worse" in " ".join(
+        stage(v, "speed")["reasons"]
+    )
 
 
-def test_paired_speed_undecided_is_inconclusive_with_the_detectable_effect(tmp_path, repo, monkeypatch):
-    why = ["decode: not decided after 60 pairs (delta 1.0% CI [-3.0, 5.0], minimum detectable effect +-4.0%; stopped: pair cap 60)"]
-    script = {"capture": digest_capture(), "pairs": {"verdict": "INCONCLUSIVE", "why": why, "rows": [{**ROW, "verdict": "inconclusive"}]}}
+def test_paired_speed_undecided_is_inconclusive_with_the_detectable_effect(
+    tmp_path, repo, monkeypatch
+):
+    why = [
+        "decode: not decided after 60 pairs (delta 1.0% CI [-3.0, 5.0], minimum detectable effect +-4.0%; stopped: pair cap 60)"
+    ]
+    script = {
+        "capture": digest_capture(),
+        "pairs": {
+            "verdict": "INCONCLUSIVE",
+            "why": why,
+            "rows": [{**ROW, "verdict": "inconclusive"}],
+        },
+    }
     code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, script, suite="speed")
-    assert v["overall"] == "INCONCLUSIVE" and "minimum detectable effect" in " ".join(stage(v, "speed")["reasons"])
+    assert v["overall"] == "INCONCLUSIVE" and "minimum detectable effect" in " ".join(
+        stage(v, "speed")["reasons"]
+    )
 
 
 def test_paired_speed_in_a_contended_job_is_not_a_pass(tmp_path, repo, monkeypatch):
-    script = {"capture": digest_capture(), "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]}}
-    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, script, gq_kw={"contended": [0, 1, 2]}, suite="speed")
-    assert v["overall"] == "INCONCLUSIVE" and "timing not trusted" in " ".join(stage(v, "speed")["reasons"])
+    script = {
+        "capture": digest_capture(),
+        "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]},
+    }
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        script,
+        gq_kw={"contended": [0, 1, 2]},
+        suite="speed",
+    )
+    assert v["overall"] == "INCONCLUSIVE" and "timing not trusted" in " ".join(
+        stage(v, "speed")["reasons"]
+    )
 
 
-def test_paired_speed_job_without_a_complete_record_is_infra(tmp_path, repo, monkeypatch):
-    script = {"capture": digest_capture(), "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]}}
-    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, script, gq_kw={"incomplete": [0]}, suite="speed")
+def test_paired_speed_job_without_a_complete_record_is_infra(
+    tmp_path, repo, monkeypatch
+):
+    script = {
+        "capture": digest_capture(),
+        "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]},
+    }
+    code, v, _, _ = run_ab(
+        tmp_path, repo, monkeypatch, script, gq_kw={"incomplete": [0]}, suite="speed"
+    )
     assert code == 2 and v["overall"] == "INFRA_ERROR"
 
 
@@ -1551,7 +2181,11 @@ def test_a_job_the_operator_cancelled_is_never_resubmitted(tmp_path, repo, monke
     code = rn.run()
     v = json.loads((rn.dir / "verdict.json").read_text())
     assert len(gq.submits) == 1, "no second attempt after a cancel"
-    assert v["overall"] == "INFRA_ERROR" and code == 2 and "cancelled by the operator" in v["infra_error"]
+    assert (
+        v["overall"] == "INFRA_ERROR"
+        and code == 2
+        and "cancelled by the operator" in v["infra_error"]
+    )
 
 
 class _SmokeStub(ExtraStages):
@@ -1576,14 +2210,20 @@ def _arm_event(arm, kinds):
 
 
 def test_smoke_fails_when_only_the_candidate_fell_back_to_the_upstream_path():
-    bad = _SmokeStub([_arm_event("base", []), _arm_event("cand", ["attn_prefill_header"])]).stage_smoke()
+    bad = _SmokeStub(
+        [_arm_event("base", []), _arm_event("cand", ["attn_prefill_header"])]
+    ).stage_smoke()
     assert "attn_prefill_header" in bad["fail"][0]
-    same = _SmokeStub([_arm_event("base", ["x"]), _arm_event("cand", ["x"])]).stage_smoke()
+    same = _SmokeStub(
+        [_arm_event("base", ["x"]), _arm_event("cand", ["x"])]
+    ).stage_smoke()
     assert same["fail"] == []
 
 
 def test_smoke_does_not_blame_the_candidate_when_the_base_recorded_no_fallbacks():
     """A base arm from the reference cache carries no kernel_fallbacks key: unknown, not empty (FN gate 11-19 false positive)."""
     base = {"t": "arm", "arm": "base"}
-    out = _SmokeStub([base, _arm_event("cand", ["verify_max_rows_narrow"])]).stage_smoke()
+    out = _SmokeStub(
+        [base, _arm_event("cand", ["verify_max_rows_narrow"])]
+    ).stage_smoke()
     assert out["fail"] == [] and "reference cache" in out["nums"]["inconclusive"]

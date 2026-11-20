@@ -422,7 +422,7 @@ yunshu-verify refequiv --base 75b35eade --cand fa794931f --model qwen3.8-27b-oq4
 ```
 
 One gpuq job starts a worker per tree (the real engine on the real checkpoint, under the Metal interposer
-`libmetalrt_trace4.dylib`, source `scripts/research/metalrt_trace.mm`). The worker hooks `RoundDriver._decode_step` and
+`libmetalrt_trace5.dylib`, source `scripts/research/metalrt_trace.mm`). The worker hooks `RoundDriver._decode_step` and
 `_prefill_step` from outside, so a base tree needs no engine change.
 
 1. `dispatch_trace_equal`: the ordered Metal dispatches of one decode round and one prefill span (pipeline name, grid, threadgroup,
