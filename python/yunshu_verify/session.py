@@ -16,6 +16,7 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
+from typing import Any, cast
 
 from . import runner
 from .executors import Ctx, Outcome
@@ -93,7 +94,7 @@ def resolve_model_dir(entry: dict, dirs: list[Path]) -> Path:
         if present:
             why = incomplete_reason(d / name)
             if why is None:
-                return d / name
+                return cast("Path", d / name)
             skipped.append(f"{d / name}: {why}")
     extra = (
         f"; skipped streamed-only or incomplete copies: {skipped}" if skipped else ""
@@ -237,12 +238,13 @@ def run_model(
                     tempfile.mkdtemp(prefix="verify-models-", dir=log_root or None)
                 )
                 multi_root, links = build_models_dir(entry, extra, dirs, multi_root)
+            server_kw: dict[str, Any] = {"models_dir": multi_root} if multi_root else {}
             srv = Server(
                 primary,
                 SESSION_ENV | expand_env(plain_env),
                 (log_root or Path(tempfile.gettempdir()))
                 / f"{sid.replace('/', '_')}.log",
-                **({"models_dir": multi_root} if multi_root else {}),
+                **server_kw,
             )
             load_s = srv.wait_ready()
             multi_vars: dict = {}

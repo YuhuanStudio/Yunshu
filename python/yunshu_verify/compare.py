@@ -22,6 +22,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
+from typing import Any, cast
 
 from . import REPO_ROOT
 
@@ -38,7 +39,7 @@ class NoPlanError(ValueError):
 
 
 def _module(name: str, path: Path):
-    spec = importlib.util.spec_from_file_location(name, path)
+    spec: Any = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod
     spec.loader.exec_module(mod)
@@ -157,8 +158,11 @@ def run(
     try:
         timeout, stall = job_budget(drv, batch, manifest)
     except NoPlanError as exc:  # nothing planned (the driver gave no harness part): nothing queued, INFRA
-        return _record(
-            store, run_id, batch, commit, started, "INFRA", [str(exc)], [], log
+        return cast(
+            "tuple[str, list[str], list[str]]",
+            _record(
+                store, run_id, batch, commit, started, "INFRA", [str(exc)], [], log
+            ),
         )
     label = f"verify-compare-{batch.lower()}-{uuid.uuid4().hex[:6]}"  # not fullcmp-: the driver's foreign-job check ignores it
     jid = gq.submit(label, driver_argv(batch, manifest), timeout_min=timeout, stall_min=stall, mem_gb=24.0,
@@ -189,7 +193,10 @@ def run(
             complete=drv.cell_complete,
             audit_rc=lambda: drv.run_audit(drv.RAW_ROOT, audit_manifest),
         )
-    return _record(store, run_id, batch, commit, started, status, reasons, [jid], log)
+    return cast(
+        "tuple[str, list[str], list[str]]",
+        _record(store, run_id, batch, commit, started, status, reasons, [jid], log),
+    )
 
 
 def _record(store, run_id, batch, commit, started, status, reasons, jobs, log):

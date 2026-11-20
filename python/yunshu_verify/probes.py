@@ -317,7 +317,9 @@ def run(
 ) -> tuple[str, list[str], list[str]]:
     """Run the probe's jobs in series; returns (status, reasons, job ids). Status: PASS, FAIL (a validator refused), INFRA (a job did not finish)."""
     work.mkdir(parents=True, exist_ok=True)
-    jobs, ids, reasons = build(name, tree, model, work), [], []
+    jobs = build(name, tree, model, work)
+    ids: list[str] = []
+    reasons: list[str] = []
     for j in jobs:
         out = work / f"{name}.{j.key}.jsonl"
         out.write_text("")

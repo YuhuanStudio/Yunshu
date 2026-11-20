@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import re
 import statistics
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
+from typing import Any, cast
 
 from .executors import golden
 
@@ -25,7 +26,7 @@ TIMING_RETRIES = (
 )
 
 # stage -> what it needs. `arms`: the arms whose session runs the cells; the capture cells are compared between arms.
-STAGES = {
+STAGES: dict[str, dict[str, Any]] = {
     "identity": {
         "arms": ("base", "cand", "candoff"),
         "cells": ("ab_identity",),
@@ -356,7 +357,7 @@ def noisy_cells(
 
 
 def series_of(
-    metrics: list[dict], cells: Iterable[str] | None = None
+    metrics: list[dict], cells: Collection[str] | None = None
 ) -> dict[str, dict]:
     """Per-round metric events of the arms (``arm``, ``round``, ``name``, ``ctx``, ``value``, ``unit``) -> speed_compare input.
     Only timing metrics (kind ``timing``) take part; a round is a pair only when both arms have it."""
@@ -409,7 +410,10 @@ def compare_digests(
     """Greedy digests of two arms. Every item of ``base`` must be in ``cand`` with the same digest and the same prompt tokens
     (a changed tokenization is a mismatch, never silent). ``strict`` (spec on vs off: one version) also needs bit-equal logprobs;
     otherwise a logprob difference on equal tokens is reported as cross-version drift."""
-    bad, drift, worst, n, followup, changed, arith = [], [], 0.0, 0, [], [], []
+    bad: list[Any] = []
+    drift: list[Any] = []
+    arith: list[str] = []
+    worst, n, followup, changed = 0.0, 0, [], []
     for name, a in base.items():
         b = cand.get(name)
         n += 1
@@ -575,8 +579,9 @@ def spec_cell_gate(
         return [
             f"no speculation counters in the response (x_yunshu.speculative) of {missing[:4] or 'any item'}, so speculation cannot be shown"
         ], {}
-    drafted = sum(int(c.get("drafted") or 0) for c in items.values())
-    accepted = sum(int(c.get("accepted") or 0) for c in items.values())
+    rows = cast("list[dict[str, Any]]", list(items.values()))
+    drafted = sum(int(c.get("drafted") or 0) for c in rows)
+    accepted = sum(int(c.get("accepted") or 0) for c in rows)
     nums = {
         "drafted": drafted,
         "accepted": accepted,

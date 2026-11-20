@@ -24,6 +24,7 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
 from . import REPO_ROOT, runner
 from .session import cfg_hash, group_by_env, model_dirs, resolve_model_dir
@@ -143,7 +144,7 @@ def job_gpu_s(job: dict) -> float:
         b = job["ended"] if b is None else b
         if a and b > a:
             paused += b - a
-    return max(0.0, job["ended"] - job["started"] - paused)
+    return cast("float", max(0.0, job["ended"] - job["started"] - paused))
 
 
 def session_argv(
@@ -359,7 +360,7 @@ def submit_session(
         ),
         None,
     )
-    last_status: dict[str, str] = {}
+    last_status: dict[str, Any] = {}
     for e in evs:
         if e.get("t") == "session":
             last_status[e.get("session_id", "")] = e.get("status")

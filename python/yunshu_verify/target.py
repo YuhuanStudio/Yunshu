@@ -14,6 +14,7 @@ import tempfile
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from typing import cast
 
 import httpx
 
@@ -55,7 +56,7 @@ def inproc() -> Iterator[httpx.Client]:
             from yunshu_gateway.main import create_app
 
             with TestClient(create_app(), raise_server_exceptions=False) as client:
-                yield client
+                yield cast("httpx.Client", client)
         finally:
             from yunshu_engine import settings
 

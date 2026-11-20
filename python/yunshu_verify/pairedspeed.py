@@ -26,6 +26,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from typing import Any, cast
 
 from . import tokensize
 from .executors.identity import notes_text
@@ -580,7 +581,7 @@ class Sampler:
             ]
         for k in ("stream", "stream_options"):
             b.pop(k, None)
-        return b
+        return cast("dict[str, Any]", b)
 
     def post(self, body: dict, max_tokens: int) -> dict:
         t0 = time.perf_counter()
@@ -919,6 +920,9 @@ class Lazy:
     """An arm whose server is started on ``enter`` and stopped when another arm enters: one model resident at a time (a model too large
     to hold twice). Every start primes the sampler again."""
 
+    _srv: Any
+    _sampler: Any
+
     def __init__(
         self, name: str, start: Callable[[], tuple[object, Sampler]], current: dict
     ):
@@ -947,7 +951,7 @@ class Lazy:
 
     def sample(self, w: Workload, nonce: str) -> dict:
         self.enter()
-        return self._sampler.sample(w, nonce)
+        return cast("dict[str, Any]", self._sampler.sample(w, nonce))
 
 
 def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=None) -> None:
@@ -1005,7 +1009,14 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=None) -> 
             chunk = 1
         else:
             cur: dict = {}
-            arms = {n: Lazy(n, lambda n=n: start(n), cur) for n in ("base", "cand")}
+            arms = {
+                n: Lazy(
+                    n,
+                    cast("Callable[[], tuple[object, Sampler]]", lambda n=n: start(n)),
+                    cur,
+                )
+                for n in ("base", "cand")
+            }
             chunk = int(spec.get("chunk", 6))
         emit(
             {

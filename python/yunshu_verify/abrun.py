@@ -31,6 +31,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, cast
 
 from . import REPO_ROOT, ab, queue, report, runner, tokensize
 from . import coverage as cov
@@ -541,13 +542,13 @@ def arm_plan(
                 c for c in st["cells"] if only_cells is None or c in only_cells
             )
     arms = {a: cs for a, cs in arms.items() if cs}
-    names = [a for a in ("base", "cand") if a in arms]
+    names: list[str] = [a for a in ("base", "cand") if a in arms]
     if rnd % 2 and len(names) == 2:
         names.reverse()  # alternate the order so a drift of the machine does not always favour one arm
     names += [a for a in arms if a not in names]
     out = []
     for a in names:
-        row = {"name": a, "cells": arms[a]}
+        row: dict[str, Any] = {"name": a, "cells": arms[a]}
         if a == "candoff":
             row["only_if_cand_spec_on"] = True
         out.append(row)
@@ -793,7 +794,7 @@ class Runner(ExtraStages):
         d = self.dir
         rec = self.state["jobs"].get(key, {})
         if rec.get("final"):
-            return rec
+            return cast("dict[str, Any]", rec)
         events = d / f"{key}.events.jsonl"
         if not rec.get("job"):
             events.write_text("")
@@ -1277,14 +1278,21 @@ class Runner(ExtraStages):
             nums.setdefault("spec", {})["cand"] = self.spec_check(
                 cells,
                 True,
-                lambda c: {n: it.get("spec") for n, it in caps[c][1].items()},
+                lambda c: {
+                    n: it.get("spec")
+                    for n, it in cast("dict[str, Any]", caps[c][1]).items()
+                },
                 fail,
             )
         if not gspec and cm not in (None, "off") and not mode_change:
             # an engaged drafter must have drafted in the cell: otherwise spec on == spec off compared plain rows
             for c in cells:
                 f, n = ab.spec_cell_gate(
-                    {k: it.get("spec") for k, it in caps[c][1].items()}, spec_on=True
+                    {
+                        k: it.get("spec")
+                        for k, it in cast("dict[str, Any]", caps[c][1]).items()
+                    },
+                    spec_on=True,
                 )
                 nums.setdefault("spec", {}).setdefault("cand", {})[c] = (
                     {"all items": n} if n else {}
@@ -1305,7 +1313,10 @@ class Runner(ExtraStages):
                 if not gspec:
                     for c in cells:
                         f, _n = ab.spec_cell_gate(
-                            {n: it.get("spec") for n, it in offs[c].items()},
+                            {
+                                n: it.get("spec")
+                                for n, it in cast("dict[str, Any]", offs[c]).items()
+                            },
                             spec_on=False,
                         )
                         fail += [f"candoff {c}: {x}" for x in f]
@@ -1313,7 +1324,10 @@ class Runner(ExtraStages):
                     nums.setdefault("spec", {})["candoff"] = self.spec_check(
                         cells,
                         False,
-                        lambda c: {n: it.get("spec") for n, it in offs[c].items()},
+                        lambda c: {
+                            n: it.get("spec")
+                            for n, it in cast("dict[str, Any]", offs[c]).items()
+                        },
                         fail,
                     )
                 nums["spec_on_vs_off"] = self.compare_cells(
@@ -1375,7 +1389,7 @@ class Runner(ExtraStages):
     ) -> dict:
         """Digest comparison of every cell's two captures, merged: items, mismatches (cell-prefixed when several), worst drift.
         ``fail`` None records the numbers without failing (a deliberate spec-mode change)."""
-        tot = {
+        tot: dict[str, Any] = {
             "compared": 0,
             "mismatches": [],
             "max_abs_dlp": 0.0,
@@ -1440,7 +1454,7 @@ class Runner(ExtraStages):
         d = self.dir
         rec = self.state["jobs"].get(key, {})
         if rec.get("final"):
-            return rec
+            return cast("dict[str, Any]", rec)
         out = d / out_name
         if not rec.get("job"):
             out.write_text("")
@@ -1582,7 +1596,7 @@ class Runner(ExtraStages):
                 "kld", [], ["the base or candidate score capture is missing"], {}
             )
         bad, metrics = ab.compare_logprobs(b, c, self.cells[cell].params)
-        wins = {}
+        wins: dict[str, Any] = {}
         for m in metrics:
             w, _, what = (
                 m["name"].rpartition("_mean_")
@@ -1749,14 +1763,18 @@ class Runner(ExtraStages):
 
         cell = self.cells[cell_id]
         if cell.params.get("mode") != "ttft":
-            return cell.est_s
+            return cast("float", cell.est_s)
         toks = (
             (overrides.get(cell_id) or {}).get("tokens")
             or cell.params.get("tokens")
             or []
         )
-        return max(
-            cell.est_s, ps.ttft_cell_est_s(toks, int(cell.params.get("max_reps", 5)))
+        return cast(
+            "float",
+            max(
+                cell.est_s,
+                ps.ttft_cell_est_s(toks, int(cell.params.get("max_reps", 5))),
+            ),
         )
 
     def canary(self, tag: str) -> dict | None:
@@ -1836,7 +1854,7 @@ class Runner(ExtraStages):
                 or (ps.BUDGET_S if self.resident() else ps.BUDGET_ALTERNATING_S)
             )
         )
-        spec = {
+        spec: dict[str, Any] = {
             "run_id": self.run_id,
             "model_dir": str(self.model_dir),
             "arms": [self.arm_spec({"name": n}) for n in ("base", "cand")],

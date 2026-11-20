@@ -8,6 +8,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from typing import cast
 
 from . import (
     REPO_ROOT,
@@ -1571,7 +1572,7 @@ def main(argv: list[str] | None = None) -> int:
     ri.set_defaults(fn=cmd_reindex)
     a = ap.parse_args(argv)
     a.raw_argv = list(sys.argv[2:] if argv is None else argv[1:])
-    return a.fn(a)
+    return cast("int", a.fn(a))
 
 
 if __name__ == "__main__":

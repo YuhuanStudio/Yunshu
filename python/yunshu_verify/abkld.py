@@ -18,6 +18,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any, cast
 
 from . import REPO_ROOT, refcache
 
@@ -160,7 +161,7 @@ def analyze(
         raise RuntimeError(
             "kld analysis failed: " + (proc.stderr.strip().splitlines() or ["?"])[-1]
         )
-    return json.loads(proc.stdout.strip().splitlines()[-1])
+    return cast("dict[str, Any]", json.loads(proc.stdout.strip().splitlines()[-1]))
 
 
 def numbers_of(result: dict) -> dict:

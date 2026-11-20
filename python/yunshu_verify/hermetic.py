@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import os
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 
 # The APC disk tier is on by default; a measurement about the engine turns it off. The setting was renamed (old prefix YUNSHU_ + VLM_, now
 # YUNSHU_APC_DISK) and refequiv drives trees from both sides of the rename: declare both spellings (an unregistered YUNSHU_* name is ignored with
@@ -46,16 +46,14 @@ def scrub(
     return env, home
 
 
-def undeclared(
-    rows: list[dict], declared: Mapping[str, object] | None = None
-) -> list[str]:
+def undeclared(rows: list[dict], declared: Iterable[str] | None = None) -> list[str]:
     """Settings of ``settings.effective`` rows whose value came from the user file or an inherited variable (source ``file`` / ``env``) and that
     the caller did not declare."""
-    declared = set(declared or ())
+    declared_names = set(declared or ())
     return sorted(
         r["name"]
         for r in rows
-        if r["source"] in ("file", "env") and r["name"] not in declared
+        if r["source"] in ("file", "env") and r["name"] not in declared_names
     )
 
 

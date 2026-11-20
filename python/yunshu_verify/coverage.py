@@ -280,19 +280,19 @@ def evaluate(
             rep.problems.append(
                 f"exclusion {e.pattern}: expired {e.expires}; test it or renew with a new decision"
             )
-        hit = matches(e.pattern)
-        if not hit:
+        pat_hit = matches(e.pattern)
+        if not pat_hit:
             rep.problems.append(
                 f"stale exclusion {e.pattern}: matches no manifest item"
             )
-        for i in hit:
+        for i in pat_hit:
             excl_of.setdefault(i, e)
 
     spec_ids = {s.id for s in specs}
     par_of: dict[str, Parity] = {}
     for row in parity or []:
-        hit = [i for i in matches("legacy:" + row.legacy)]
-        if not hit:
+        row_hit = [i for i in matches("legacy:" + row.legacy)]
+        if not row_hit:
             rep.problems.append(
                 f"stale parity row {row.legacy}: matches no legacy item"
             )
@@ -305,7 +305,7 @@ def evaluate(
             )
             if bad:
                 rep.problems.append(f"parity row {row.legacy}: {bad}")
-        for i in hit:
+        for i in row_hit:
             if i in par_of:
                 rep.problems.append(
                     f"{i}: two parity rows ({par_of[i].legacy}, {row.legacy})"

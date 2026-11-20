@@ -18,9 +18,13 @@ import os
 import re
 import subprocess
 from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
 
 from . import REPO_ROOT, ab, probe, queue
 from .gpuq import InfraError
+
+if TYPE_CHECKING:
+    from .abrun import Arm
 
 PAIRED = REPO_ROOT / "scripts/research/accuracy/paired_eval.py"
 PAIRED_PY = os.environ.get(
@@ -96,6 +100,57 @@ def engaged_specs(items: list[str]) -> tuple[list[str], list[str]]:
 
 
 class ExtraStages:
+    if TYPE_CHECKING:  # what abrun.Runner (this mixin's only host) provides
+        a: Any
+        stages: list[str]
+        rounds_state: dict[int, dict]
+        dir: Path
+        base: Arm
+        cand: Arm
+        entry: dict
+        env: dict[str, str]
+        base_env: dict[str, str]
+        cand_env: dict[str, str]
+        model_dir: Path
+        gpu_s: float
+        jobs: list[str]
+
+        def over_budget(self) -> bool: ...
+        def events(
+            self,
+            kind: str,
+            *,
+            timing: bool,
+            arm: str | None = None,
+            cell: str | None = None,
+            rounds=None,
+        ) -> list[dict]: ...
+        def hard(
+            self, cells: list[str], arms: tuple[str, ...], *, timing: bool
+        ) -> tuple[list[str], list[str]]: ...
+        def capture(self, arm: str, cell: str) -> dict | None: ...
+        def arm_mode(self, arm: str) -> tuple[bool, str | None]: ...
+        def stage_result(
+            self,
+            name: str,
+            fail: list[str],
+            infra: list[str],
+            numbers: dict,
+            inconclusive: list[str] | None = None,
+        ) -> dict: ...
+        def submit_raw(
+            self,
+            key: str,
+            argv: list[str],
+            *,
+            timeout_min: float,
+            mem_gb: float,
+            out_name: str,
+            expect_complete: bool = True,
+            quiet: bool = False,
+            stall_min: float | None = None,
+        ) -> dict: ...
+
     def capture_cell_evidence(self, cell: str, arm: str) -> dict | None:
         evs = [
             e
@@ -127,7 +182,10 @@ class ExtraStages:
                     "the base arm recorded no kernel fallbacks (reference cache); rerun with --no-ref-cache to compare them"
                 )
             elif kinds["cand"] is not None:
-                new = sorted(set(kinds["cand"]) - set(kinds["base"]))
+                new = sorted(
+                    set(cast("list[str]", kinds["cand"]))
+                    - set(cast("list[str]", kinds["base"]))
+                )
                 if new:
                     fail.append(
                         f"engaged: the candidate fell back to the upstream path where the base did not: {', '.join(new)} (Kernel fallback in its server log)"

@@ -20,6 +20,7 @@ import shutil
 import struct
 import sys
 from pathlib import Path
+from typing import Any, cast
 
 TINY_ROOT = Path(
     "/Volumes/Micron/models/tiny"
@@ -193,7 +194,7 @@ def check_against_real(
 
 def _text(cfg: dict) -> dict:
     """The language model's config: ``text_config`` of a multimodal checkpoint, the file itself for a flat text-only one."""
-    return cfg.get("text_config", cfg)
+    return cast("dict[str, Any]", cfg.get("text_config", cfg))
 
 
 def tiny_config(real_config: dict, profile: dict) -> dict:
@@ -238,7 +239,7 @@ def tiny_config(real_config: dict, profile: dict) -> dict:
 def _quant_for(path: str, q: dict) -> dict:
     for prefix in ("", "language_model.", "language_model.model."):
         if isinstance(q.get(prefix + path), dict):
-            return q[prefix + path]
+            return cast("dict[str, Any]", q[prefix + path])
     return {k: q[k] for k in ("group_size", "bits", "mode") if k in q}
 
 
@@ -463,7 +464,7 @@ def build_quantized_vlm(profile: dict, out: Path, *, seed: int = SEED) -> dict:
         weights.update(
             {
                 f"{profile['mtp_prefix']}{k}": v
-                for k, v in tree_flatten(drafter.parameters())
+                for k, v in cast("Any", tree_flatten(drafter.parameters()))
             }
         )
     _sharpen(weights, profile)
@@ -592,7 +593,7 @@ def build(arch: str, out: Path | None = None) -> dict:
     out = out or (TINY_ROOT / arch)
     mods = discovered()
     if arch in mods:
-        return mods[arch].build(mods[arch].PROFILE, out)
+        return cast("dict[str, Any]", mods[arch].build(mods[arch].PROFILE, out))
     prof = PROFILES[arch]
     return {
         "vlm": build_quantized_vlm,

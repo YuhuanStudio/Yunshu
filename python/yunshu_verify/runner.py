@@ -11,7 +11,7 @@ import fnmatch
 import subprocess
 import time
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from . import REPO_ROOT, executors
@@ -72,7 +72,7 @@ def select(
     return Plan(run, na)
 
 
-def verdict(statuses: list[str], sessions: list[str] = ()) -> str:
+def verdict(statuses: list[str], sessions: Sequence[str] = ()) -> str:
     """The run's verdict from its cell (and session) statuses; nothing ran is NOT_RUN, never PASS."""
     allst = [
         *statuses,

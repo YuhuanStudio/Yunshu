@@ -18,10 +18,10 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, cast
 
 MISSING = object()
-_TYPES = {
+_TYPES: dict[str, Any] = {
     "str": str, "int": int, "float": float, "bool": bool, "list": list, "dict": dict,
     "number": (int, float), "null": type(None),
 }  # fmt: skip
@@ -72,10 +72,11 @@ def _wav_ok(got, want) -> bool:
     seconds = n / ch / rate
     lo, hi = want.get("seconds_between", [0, float("inf")])
     peak = max(abs(x) for x in samples) / 32768.0
-    return (
+    return cast(
+        "bool",
         rate >= want.get("rate_gte", 0)
         and lo <= seconds <= hi
-        and peak >= want.get("peak_gte", 0.0)
+        and peak >= want.get("peak_gte", 0.0),
     )
 
 

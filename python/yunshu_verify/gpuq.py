@@ -57,6 +57,8 @@ def gpuq_dir() -> Path:
 
 
 class Gpuq:
+    gate: bool  # set by the release gate; read with getattr in submit
+
     def __init__(self, binary: str | None = None, jobs_dir: Path | None = None):
         self.bin = binary or GPUQ_BIN
         self._jobs_dir = jobs_dir
