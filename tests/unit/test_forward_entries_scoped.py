@@ -110,3 +110,112 @@ def test_two_families_each_see_their_own_scope_on_the_engine_executor():
             inner.shutdown()
     finally:
         scope.reset()
+
+
+def test_every_submit_in_the_forward_files_is_on_the_scoped_executor_or_host_work():
+    """GPU work reaches the MLX thread only through the ScopedExecutor: each ``.submit`` receiver is the engine / runner
+    executor, the media-key pool (host hashing) or the engine's own state object, and every local ``executor`` is the runner's."""
+    allowed = {"self._executor", "executor", "pool", "state"}
+    for name in FORWARD_FILES:
+        tree = ast.parse(_src(name))
+        for call in _calls(tree, "submit"):
+            receiver = ast.unparse(call.func.value)
+            assert receiver in allowed, (
+                f"{name}:{call.lineno} {receiver}.submit may run a forward unscoped"
+            )
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == "executor" for t in node.targets
+            ):
+                assert "_executor" in ast.unparse(node.value), f"{name}:{node.lineno}"
+
+
+def test_the_runner_build_and_warm_up_run_inside_the_load_scope():
+    """``_build_batch_runner`` (it warms the family kernels) is called only from ``_load_impl``, which ``load`` runs in the
+    family scope; the warm-up prefill goes through the runner and so through the scoped executor."""
+    tree = ast.parse(_src("vlm_engine.py"))
+    for fn in ast.walk(tree):
+        if isinstance(fn, ast.FunctionDef):
+            for call in ast.walk(fn):
+                if (
+                    isinstance(call, ast.Call)
+                    and ast.unparse(call.func) == "self._build_batch_runner"
+                ):
+                    assert fn.name == "_load_impl", f"{fn.name}:{call.lineno}"
+    load = next(
+        n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "load"
+    )
+    assert "family_scope" in ast.unparse(load) and "_load_impl" in ast.unparse(load)
+
+
+def test_a_b_a_family_switch_gives_each_forward_its_own_switch_values():
+    """Jobs A, B, A on one executor thread: each sees its own family's values for every bound switch (B's all differ)."""
+    from yunshu_engine.blocks import kv
+    from yunshu_engine.kernels import (
+        arming,
+        attn_prefill,
+        batch_invariant,
+        gdn_prefill,
+        nax_prefill,
+    )
+
+    scope.reset()
+    arming.reset()
+
+    def configure(fam, on):
+        with scope.family_scope(fam):
+            kv.set_dense_lane(on)
+            batch_invariant.set_active(on)
+            scope.put("gdn_enabled", on)
+            scope.put("nax_enabled", on)
+            scope.put("attn_enabled", on)
+            gdn_prefill.configure_split(on, apc_aligned=on, family=fam)
+            scope.set_state(fam, chunked=on, row_exact=on)
+            arming.set_stock_rows(512 if on else 32)
+            arming.configure_sum_policy(on)
+
+    def observe():
+        from yunshu_engine.arch.qwen35.kernels.omlx import (
+            qwen35_verify_sdpa_split as seam,
+        )
+
+        return (
+            kv._STATE["dense_lane"],
+            batch_invariant._STATE["active"],
+            gdn_prefill._STATE["enabled"],
+            gdn_prefill.split_enabled(),
+            gdn_prefill.apc_aligned(),
+            gdn_prefill._STATE["chunked"],
+            nax_prefill._enabled,
+            attn_prefill._STATE["enabled"],
+            seam._MODEL_ROW_EXACT,
+            arming.stock_rows(),
+            arming.sum_policy(),
+        )
+
+    saved = (nax_prefill._enabled, dict(attn_prefill._STATE), dict(gdn_prefill._STATE))
+    try:
+        configure("famA", True)
+        configure("famB", False)
+        inner = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        try:
+            a = scope.ScopedExecutor(inner, "famA")
+            b = scope.ScopedExecutor(inner, "famB")
+            first = a.submit(observe).result()
+            second = b.submit(observe).result()
+            third = a.submit(observe).result()
+        finally:
+            inner.shutdown()
+        assert first == third
+        assert first[:5] == (True,) * 5 and first[9] == 512
+        assert second[0] is False and second[1] is False and second[9] == 32
+        assert all(x != y for x, y in zip(first[:9], second[:9], strict=True)), (
+            first,
+            second,
+        )
+    finally:
+        scope.reset()
+        arming.reset()
+        nax_prefill._enabled = saved[0]
+        attn_prefill._STATE.update(saved[1])
+        gdn_prefill._STATE.update(saved[2])
