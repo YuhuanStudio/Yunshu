@@ -12,6 +12,7 @@ through scripts/dev/m3run; --device gpu runs the Metal kernels and goes through 
 
 from __future__ import annotations
 
+from yunshu_engine.round_driver.layer import REGISTRY
 import argparse
 import json
 import sys
@@ -244,7 +245,7 @@ def main():
     if a.blocked_skip:
         print(f"blocked modules: {block_skipped(lm)}", flush=True)
     driver = RoundDriver(
-        SimpleNamespace(language_model=lm), chunk=a.chunk, plain_verify=True
+        SimpleNamespace(language_model=lm), layer=REGISTRY.select(SimpleNamespace(language_model=lm)), chunk=a.chunk, plain_verify=True
     )
     if a.aligned:
         driver.layer.aligned_spans = True
