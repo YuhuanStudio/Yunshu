@@ -29,7 +29,7 @@ description: JSON schema、regex、選項、文法與工具呼叫的約束如何
 - **允許清單取樣器（預設）。** `ConstrainedSampler` 在每一步向約束詢問允許的 token id，並遮罩 logits。
 - **位元遮罩引擎（選用）。** `YUNSHU_GRAMMAR_BITMASK=1` 會選用 `BitmaskConstrainedSampler`，它維護一個布林詞彙遮罩，並以一次向量化的 `mx.where` 套用。若建立位元遮罩引擎失敗，程式碼會以 debug 等級記錄，並退回允許清單路徑。
 
-VLM runner 原生使用位元遮罩：`ConstraintGuide` 包裝一個序列的 `ConstraintProcessor`，並以封裝好的 int32 位元遮罩公開 `mask()`，由 llguidance 直接填入。
+batch runner 原生使用位元遮罩：`ConstraintGuide` 包裝一個序列的 `ConstraintProcessor`，並以封裝好的 int32 位元遮罩公開 `mask()`，由 llguidance 直接填入。
 
 ```mermaid
 flowchart TD

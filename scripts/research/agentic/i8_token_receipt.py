@@ -21,9 +21,9 @@ PYTHON = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python"
 
 def serve():
     sys.path.insert(0, str(ROOT / "python"))
-    from yunshu_engine import vlm_batch_runner as vbr
+    from yunshu_engine import batch_runner as vbr
 
-    emit = vbr.VLMBatchRunner._emit
+    emit = vbr.BatchRunner._emit
     receipts = {}
 
     def observe(self, job, item):
@@ -52,7 +52,7 @@ def serve():
                 )
         return emit(self, job, item)
 
-    vbr.VLMBatchRunner._emit = observe
+    vbr.BatchRunner._emit = observe
     sys.argv = ["yunshu", *sys.argv[2:]]
     from yunshu_cli import main
 

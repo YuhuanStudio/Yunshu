@@ -15,7 +15,7 @@ Prefill turns a prompt into KV state. Two features make long, repeated prompts c
 
 Prompt pieces and APC checkpoints are cut at **absolute 64-token boundaries**, so a prompt computed in one go, in pieces, or resumed from a checkpoint passes through the same arithmetic. Kernels live in `python/yunshu_engine/kernels/` (`nax_prefill.py`, `gdn_prefill.py`, `attn_prefill.py`).
 
-**Next-turn rehearsal** (`python/yunshu_engine/next_turn.py`, driven from `VLMEngine`). A chat follow-up resends the conversation including the reply the engine just decoded. The cache holds the prompt of the finished turn, so the follow-up would have to prefill that reply. Decode-time KV cannot be reused, because decode and prefill arithmetic differ. Instead, after a reply is delivered and the engine is idle, it renders the conversation with the reply where it will sit next turn and prefills it as an ordinary request with `max_tokens=1`, which stores exact APC checkpoints. A request that arrives later restores them and prefills only the remainder and its new message.
+**Next-turn rehearsal** (`python/yunshu_engine/next_turn.py`, driven from `Engine`). A chat follow-up resends the conversation including the reply the engine just decoded. The cache holds the prompt of the finished turn, so the follow-up would have to prefill that reply. Decode-time KV cannot be reused, because decode and prefill arithmetic differ. Instead, after a reply is delivered and the engine is idle, it renders the conversation with the reply where it will sit next turn and prefills it as an ordinary request with `max_tokens=1`, which stores exact APC checkpoints. A request that arrives later restores them and prefills only the remainder and its new message.
 
 - `YUNSHU_NEXT_TURN_PREFILL` defaults to `stride`: rehearsal stops at the last absolute 64-token boundary at or before the end of the assistant text. A short reply that adds no full atom triggers no replay of an older prefix.
 - Rehearsal starts after `YUNSHU_NEXT_TURN_DELAY_S` (default 0.3 s), so an immediate follow-up, as in an agent loop, arrives before any rehearsal work starts and prefills once. A matching request that arrives during rehearsal adopts the work in progress; a diverging one cancels it at the next preemptible boundary.
@@ -63,7 +63,7 @@ A cache hit can only equal a miss if both run the same arithmetic. Making prefil
 ## Limits
 
 - The split-invariant path is qualified for one model, chip family and MLX version; elsewhere the older prefill atom grid is kept.
-- Rehearsal covers plain-text chats on the VLM runner, not media, tool or constrained requests, and not text-only `mlx-lm` models.
+- Rehearsal covers plain-text chats on the batch runner, not media, tool or constrained requests, and not text-only `mlx-lm` models.
 - Changing the prefill arithmetic starts a new APC namespace, so checkpoints from an earlier arithmetic are not reused.
 
 ## How to verify

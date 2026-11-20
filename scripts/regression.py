@@ -501,7 +501,7 @@ def _sections():
             _p_metrics("REALISTIC"),
         ),
         (
-            "MTP spec decode (served VLM runner, token parity)",
+            "MTP spec decode (served batch runner, token parity)",
             "full",
             True,
             [PY, "scripts/verify/verify_mtp_spec.py"],

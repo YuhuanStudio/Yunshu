@@ -1,8 +1,8 @@
 import mlx.core as mx
 import numpy as np
 
+from yunshu_engine.batch_runner import RowParams
 from yunshu_engine.keyed_sampling import KeyedSampler, gumbel
-from yunshu_engine.vlm_batch_runner import RowParams
 
 
 def _params(**kw):

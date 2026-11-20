@@ -5,7 +5,7 @@ when the key is missing — an explicit content=None (the canonical OpenAI agent
 turn {"role":"assistant","content":null,"tool_calls":[...]}) passed None straight through. A
 Jinja `{{ content }}` renders Python None as the literal text "None" (verified), corrupting
 every GLM/Llama/Qwen tool-calling turn with prior history; a `{{ "x"+content }}` template
-instead raises TypeError → plaintext fallback. The Gemma adapter and VLMEngine._format_prompt
+instead raises TypeError → plaintext fallback. The Gemma adapter and Engine._format_prompt
 already coerce None→"" (_extract_text);
 """
 
@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from jinja2 import Environment
 
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 
 
 class _JinjaTok:
@@ -38,7 +38,7 @@ class _RaiseTok:
 
 
 def _engine(tok):
-    e = VLMEngine.__new__(VLMEngine)
+    e = Engine.__new__(Engine)
     e._tokenizer = tok
     e._model_name = "test-model"
     return e

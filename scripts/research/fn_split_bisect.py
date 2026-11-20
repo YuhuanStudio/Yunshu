@@ -12,6 +12,7 @@ through scripts/dev/m3run; --device gpu runs the Metal kernels and goes through 
 
 from __future__ import annotations
 
+from yunshu_engine.round_driver.layer import REGISTRY
 import argparse
 import json
 import sys
@@ -165,10 +166,10 @@ def load_served(path):
 
     from yunshu_engine import settings
     from yunshu_engine.types import EngineConfig
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", 1.0)
-    engine = VLMEngine(str(path), EngineConfig(prefill_step_size=2048))
+    settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
+    engine = Engine(str(path), EngineConfig(prefill_step_size=2048))
     asyncio.run(engine.start())
     return engine._model.language_model
 
@@ -244,7 +245,7 @@ def main():
     if a.blocked_skip:
         print(f"blocked modules: {block_skipped(lm)}", flush=True)
     driver = RoundDriver(
-        SimpleNamespace(language_model=lm), chunk=a.chunk, plain_verify=True
+        SimpleNamespace(language_model=lm), layer=REGISTRY.select(SimpleNamespace(language_model=lm)), chunk=a.chunk, plain_verify=True
     )
     if a.aligned:
         driver.layer.aligned_spans = True

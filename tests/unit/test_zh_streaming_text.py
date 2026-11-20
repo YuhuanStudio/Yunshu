@@ -52,7 +52,7 @@ def test_a_chinese_stop_string_cuts_the_stream_exactly(tok):
     for t in ids:
         detok.add_token(t)
         emitted.append(buf.feed(detok.last_segment))
-        if buf.contains_stop():  # the engine's own sequence (vlm_engine streaming loop)
+        if buf.contains_stop():  # the engine's own sequence (engine streaming loop)
             emitted.append(buf.take_stopped())
             break
     text = "".join(emitted)

@@ -43,7 +43,7 @@ class FakeTok:
 
 
 class NativeEngine:
-    """Like VLMEngine: its template renders tools itself."""
+    """Like Engine: its template renders tools itself."""
 
     _tokenizer = FakeTok()
 

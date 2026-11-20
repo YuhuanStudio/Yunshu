@@ -3,9 +3,9 @@
 Runs the same prompts (greedy, no thinking) through three layers and reports
 decode tok/s (tokens after the first / time after the first) for each:
 
-- ``runner``: ``VLMBatchRunner.iter_tokens`` on the prompt ids, consumed on a
+- ``runner``: ``BatchRunner.iter_tokens`` on the prompt ids, consumed on a
   plain thread (what the engine's consumer thread sees);
-- ``engine``: ``VLMEngine.generate_stream`` (detokenizer, reasoning split,
+- ``engine``: ``Engine.generate_stream`` (detokenizer, reasoning split,
   delivery to the event loop), no HTTP;
 - ``http``: a running server's ``/v1/chat/completions`` stream (``--url``).
 
@@ -157,9 +157,9 @@ def main():
     engine = None
     loop = None
     if any(layer in ("runner", "engine") for layer in a.layers):
-        from yunshu_engine.vlm_engine import VLMEngine
+        from yunshu_engine.engine import Engine
 
-        engine = VLMEngine(a.model)
+        engine = Engine(a.model)
         loop = asyncio.new_event_loop()
         loop.run_until_complete(engine.start())
         runner = engine._batch_runner

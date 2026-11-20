@@ -368,7 +368,7 @@ export function SectionCard({
   );
 }
 export const supportsChat = (model: Model | undefined) =>
-  !!model && /llm|vlm|batched|omni/i.test(model.type);
+  !!model && /llm|vlm|batched|omni/i.test(model.kind);
 // YunUI's ModelIcon and its developer table are loaded only when a page shows
 // a model icon, so the shell does not ship them.
 const LazyModelIcon = lazy(() => import("./LocalModelIcon"));

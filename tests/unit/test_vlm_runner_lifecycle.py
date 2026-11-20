@@ -1,10 +1,10 @@
-"""Job lifecycle of VLMBatchRunner: executor failure, cancel before admit, output bound."""
+"""Job lifecycle of BatchRunner: executor failure, cancel before admit, output bound."""
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
 from tests.unit.test_vlm_runner_batching import FakeDriver, runner  # noqa: F401,F811
-from yunshu_engine import vlm_batch_runner as vbr
+from yunshu_engine import batch_runner as vbr
 
 
 def _run(rn, n=3, **kw):

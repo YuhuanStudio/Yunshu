@@ -138,7 +138,7 @@ def _shared_speakable_model():
     ``(model, processor)`` so the voice path can reuse it — one omni model, two
     endpoints, no second copy in memory. Returns None otherwise.
 
-    For an omni model the served engine is a VLMEngine that loaded the full model
+    For an omni model the served engine is an Engine that loaded the full model
     (Talker included) via the same ``mlx_vlm.load`` OmniEngine would use, so the
     object is directly reusable."""
     try:

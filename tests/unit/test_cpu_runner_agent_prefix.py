@@ -1,6 +1,6 @@
 """An agent conversation with a late system note after every tool result, rendered by the REAL
-VLMEngine (qwen35 chat template, real Qwen tokenizer, family message adapter), run through
-VLMBatchRunner + YunshuAPCManager on a random-weight hybrid ``qwen3_5`` in fp32.
+Engine (qwen35 chat template, real Qwen tokenizer, family message adapter), run through
+BatchRunner + YunshuAPCManager on a random-weight hybrid ``qwen3_5`` in fp32.
 
 Each turn's prompt starts with the previous turn's prompt (omlx 5a0a15a7: the note stays in
 place), so with a split-invariant 64-aligned manager (what the Metal kernels give on a Mac) every
@@ -19,8 +19,8 @@ pytest.importorskip("gguf")
 from tests.unit.cpu_models import build_qwen35_dir, qwen_vocab_gguf, session_dir
 from tests.unit.test_apc_manager_e2e import _processor, _run
 from yunshu_engine.apc_manager import YunshuAPCManager
-from yunshu_engine.vlm_batch_runner import VLMBatchRunner
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.batch_runner import BatchRunner
+from yunshu_engine.engine import Engine
 
 pytestmark = [
     pytest.mark.slow,
@@ -58,7 +58,7 @@ def _conversation(turns: int) -> list[dict]:
 @pytest.fixture(scope="module")
 def engine():
     path = build_qwen35_dir(session_dir("qwen35-runner"))
-    eng = VLMEngine(str(path))
+    eng = Engine(str(path))
     eng.load()  # on this thread: the runner below is driven from it too
     return eng
 
@@ -79,13 +79,13 @@ def test_each_turn_restores_the_previous_prompt_and_equals_a_cold_run(engine):
         head_marker=(im_start, user),
         prefill_alignment=64,
     )
-    runner = VLMBatchRunner(
+    runner = BatchRunner(
         engine._model,
         processor=_processor(),
         apc_manager=manager,
         apc_semantic_hash=0,
     )
-    cold = VLMBatchRunner(engine._model, processor=_processor())
+    cold = BatchRunner(engine._model, processor=_processor())
     turns = [_ids(engine, n) for n in (0, 1, 2, 3)]
     gen = len(tok.encode("<|im_start|>assistant\n<think>\n", add_special_tokens=False))
     for a, b in zip(turns, turns[1:], strict=False):

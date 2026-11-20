@@ -15,10 +15,10 @@ def setup(tmp_path, monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
     monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
     store = api_keys.configure(tmp_path / "keys.json")
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
     from yunshu_gateway.engine import set_engine
 
-    engine = VLMEngine("/models/Qwen3.8-27B")
+    engine = Engine("/models/Qwen3.8-27B")
     engine._model = object()
     engine._running = True
 

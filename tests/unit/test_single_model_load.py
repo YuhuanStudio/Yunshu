@@ -6,13 +6,13 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from fastapi import HTTPException, Request
 
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 from yunshu_gateway.routers import models
 
 
-def test_single_vlm_load_rejects_without_calling_bound_loader(monkeypatch):
+def test_single_engine_load_rejects_without_calling_bound_loader(monkeypatch):
     # Do not initialize or load MLX: the old failure is Python argument binding.
-    engine = VLMEngine.__new__(VLMEngine)
+    engine = Engine.__new__(Engine)
     engine._model_path = "bound-model"
     monkeypatch.setattr(models, "get_engine", lambda: engine)
     monkeypatch.setattr(models, "get_model_manager", lambda: None)

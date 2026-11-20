@@ -4,14 +4,14 @@
 # Log expectations: {log = true, matches = "..."} judges the session server log at the last step of the cell.
 
 [cell.setting_vlm_apc_memory_gb]
-covers = ["setting:YUNSHU_VLM_APC_MEMORY_GB=*"]
+covers = ["setting:YUNSHU_APC_MEMORY_GB=*"]
 level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["settings_host"]
 tiers = ["release"]
 est_s = 12
-env = {YUNSHU_VLM_APC_MEMORY_GB = "2"}
+env = {YUNSHU_APC_MEMORY_GB = "2"}
 step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 16, enable_thinking = false, temperature = 0}, expect = [{status = 200}, {json = "choices.0.finish_reason", nonempty = true}]},
   {method = "GET", path = "/v1/yunshu/cache/tiers", expect = [
@@ -20,18 +20,18 @@ step = [
   ]},
 ]
 
-# python/yunshu_engine/vlm_engine.py:3022 (warm_gb = budget * share) and vlm_engine.py:3050 (RAM cap = budget - warm_gb),
+# python/yunshu_engine/engine.py (warm_gb = budget * share) and engine.py (RAM cap = budget - warm_gb),
 # via GET /v1/yunshu/cache/tiers (apc_manager.py:3460 warm cap_bytes). int8 is used only to create the warm tier (the lossy
 # modes need no zstd); no output is checked. Share 0.2 of 2 GiB gives a 0.4 GiB warm tier (the default 0.4 would give 0.8 GiB).
 [cell.setting_vlm_apc_warm_share]
-covers = ["setting:YUNSHU_VLM_APC_WARM_SHARE=*"]
+covers = ["setting:YUNSHU_APC_WARM_SHARE=*"]
 level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["settings_host"]
 tiers = ["release"]
 est_s = 12
-env = {YUNSHU_VLM_APC_MEMORY_GB = "2", YUNSHU_VLM_APC_WARM = "int8", YUNSHU_VLM_APC_WARM_SHARE = "0.2"}
+env = {YUNSHU_APC_MEMORY_GB = "2", YUNSHU_APC_WARM = "int8", YUNSHU_APC_WARM_SHARE = "0.2"}
 step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 16, enable_thinking = false, temperature = 0}, expect = [{status = 200}, {json = "choices.0.finish_reason", nonempty = true}]},
   {method = "GET", path = "/v1/yunshu/cache/tiers", expect = [

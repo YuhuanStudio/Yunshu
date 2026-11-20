@@ -8,6 +8,7 @@ summary: prefill tok/s, median decode step, MTP absorb / draft share.
     python scripts/research/probe_driver_steps.py <ckpt> --lengths 4096 8192 16384
 """
 
+from yunshu_engine.round_driver.layer import REGISTRY
 import argparse
 import json
 import random
@@ -36,7 +37,7 @@ def footprint_gib() -> float:
 def run(model, drafter, ids, tokens, log):
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
-    d = RoundDriver(model, drafter=drafter)
+    d = RoundDriver(model, layer=REGISTRY.select(model), drafter=drafter)
     d.add(Request(ids, tokens, handle=0))
     row = d.rows[0]
     steps = []

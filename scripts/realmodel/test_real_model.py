@@ -1,9 +1,9 @@
-"""Real model smoke test for the default serving path (VLMEngine).
+"""Real model smoke test for the default serving path (Engine).
 
 Run manually with: PYTHONPATH=. uv run python scripts/realmodel/test_real_model.py [model]
 
 Loads a small MLX model and checks:
-1. VLMEngine.start() — model + tokenizer load
+1. Engine.start() — model + tokenizer load
 2. stream_chat() — streaming deltas, formatted as OpenAI SSE chunks
 3. chat() — non-streaming completion
 4. repeating the conversation reports cached_tokens > 0 (the prompt cache is stored and found)
@@ -22,14 +22,14 @@ TEST_MODEL = "mlx-community/Qwen2.5-0.5B-Instruct-4bit"
 
 
 async def main(model: str) -> int:
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
     from yunshu_gateway.streaming import format_openai_chunk, format_openai_done
 
     print("=== Yunshu Real Model Smoke Test ===")
     print(f"Model: {model}\n")
 
     print("[1/3] Loading model...")
-    engine = VLMEngine(model, text_mode=True)
+    engine = Engine(model, text_mode=True)
     t0 = time.time()
     await engine.start()
     print(f"      Loaded in {time.time() - t0:.1f}s")

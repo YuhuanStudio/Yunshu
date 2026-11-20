@@ -7,6 +7,10 @@ m3run_guard.py watch --stall-min M --arm TEXT -- KILL_ARGV...
 m3run_guard.py status
     reads the output of `m3run --status` on stdin and prints the lock holder and the queue; a queued job whose
     client is gone (client_gone) is marked as an orphan.
+m3run_guard.py client-gone --recorded PPID --current PPID
+    exit 0 when a remote job's client is gone (client_gone), 1 otherwise. The running-job watcher in m3run calls
+    it every few seconds on the helper; when it returns 0 the watcher kills the job's tree and the job exits
+    CLIENT_GONE_EXIT.
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ from pathlib import Path
 from typing import IO
 
 STALL_EXIT = 124
+CLIENT_GONE_EXIT = 76  # a running remote job whose client vanished: its tree was killed by pid (see m3run)
 DEFAULT_STALL_MIN = 15.0
 POLL_S = 1.0
 CMD_CHARS = 160
@@ -196,6 +201,18 @@ def client_gone(recorded_ppid: int | None, current_ppid: int | None) -> bool:
     return current_ppid <= 1 or current_ppid != recorded_ppid
 
 
+def _pid_arg(value: str) -> int | None:
+    return int(value) if value.isdigit() else None
+
+
+def _client_gone_main(rest: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="m3run_guard.py client-gone")
+    parser.add_argument("--recorded", required=True)
+    parser.add_argument("--current", required=True)
+    opts = parser.parse_args(rest)
+    return 0 if client_gone(_pid_arg(opts.recorded), _pid_arg(opts.current)) else 1
+
+
 def _age(seconds: int) -> str:
     seconds = max(0, seconds)
     if seconds < 3600:
@@ -321,6 +338,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _check_args_main(args[1:])
     if args and args[0] == "nothing-ran":
         return _nothing_ran_main(args[1:])
+    if args and args[0] == "client-gone":
+        return _client_gone_main(args[1:])
     print(__doc__, file=sys.stderr)
     return 2
 

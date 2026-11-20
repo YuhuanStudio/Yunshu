@@ -8,6 +8,7 @@ import pytest
 
 from yunshu_engine.blocks import span as _span
 
+from .driver_layers import layer_for
 from .test_round_driver_dflash import _draft, target  # noqa: F401  (fixtures)
 
 mx = pytest.importorskip("mlx.core")
@@ -47,7 +48,7 @@ def _run(lm, prompts, drafter, mode, tokens=24, apc=None, stagger=False, fmt="in
         else {}
     )
     d = RoundDriver(
-        lm,
+        lm, layer=layer_for(lm),
         stop_tokens=set(),
         chunk=64,
         kv_format=fmt,
@@ -96,7 +97,7 @@ def test_split_invariant_prefill_does_not_depend_on_the_kv_precision():
     import inspect
 
     from yunshu_engine import (
-        serving_kernels,  # the served kernel setup (moved from vlm_engine, M0)
+        serving_kernels,  # the served kernel setup (moved from engine, M0)
     )
 
     src = inspect.getsource(serving_kernels)
@@ -138,18 +139,18 @@ def test_mtp_spec_off_server_decodes_in_the_same_batch_as_spec_on():
     """Server-level spec off for an MTP model is the MTP batch without drafting: same forward, so the
     per-token hidden state of a plain round equals the spec-on window's first row (the tiny MTP head's
     logprobs are nan, so hidden states are compared)."""
+    from yunshu_engine.arch.qwen35.decode_batch import DecodeBatch
     from yunshu_engine.kernels.ragged_attention import tile_ready
     from yunshu_engine.round_driver import driver as drv
-    from yunshu_engine.round_driver.batch import DecodeBatch
 
     from .test_round_driver import PROMPTS, _tiny
 
     if not mx.metal.is_available() or not tile_ready():
         pytest.skip("needs M5-class tensor ops")
     lm, drafter = _tiny()
-    off = drv.RoundDriver(lm, drafter=None, plain_verify=False, stop_tokens=set())
+    off = drv.RoundDriver(lm, layer=layer_for(lm), drafter=None, plain_verify=False, stop_tokens=set())
     assert isinstance(off.batch, DecodeBatch) and off.dflash is None
-    on = drv.RoundDriver(lm, drafter=drafter, stop_tokens=set())
+    on = drv.RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set())
     assert isinstance(on.batch, DecodeBatch)
     outs = []
     for d in (off, on):
@@ -165,9 +166,9 @@ def test_static_token_bans_keep_the_mtp_row_drafting_and_equal_plain_decode():
     """ignore_eos / suppress_tokens on an MTP row: it still drafts (the ban is applied to every verify
     row, as main's lane does), banned tokens never appear, and the tokens equal a plain row with the
     same processor."""
+    from yunshu_engine.batch_runner import TokenMaskProcessor
     from yunshu_engine.kernels.ragged_attention import tile_ready
     from yunshu_engine.round_driver.driver import Request, RoundDriver
-    from yunshu_engine.vlm_batch_runner import TokenMaskProcessor
 
     from .test_round_driver import PROMPTS, _tiny
 
@@ -178,7 +179,7 @@ def test_static_token_bans_keep_the_mtp_row_drafting_and_equal_plain_decode():
     def run(with_drafter, ban):
         mask = TokenMaskProcessor(suppress=ban, eos_ids=[0], ignore_eos=True)
         d = RoundDriver(
-            lm, drafter=drafter if with_drafter else None, stop_tokens=set()
+            lm, layer=layer_for(lm), drafter=drafter if with_drafter else None, stop_tokens=set()
         )
         d.add(Request(PROMPTS[1], 24, handle=0, processors=[mask]))
         toks = []

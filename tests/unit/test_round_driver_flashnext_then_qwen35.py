@@ -10,6 +10,7 @@ next used another arithmetic. Fix: kernels/gpu_probe.py (every such probe runs u
 
 # ruff: noqa: F811  (imported fixtures are used as test arguments)
 
+from tests.unit.driver_layers import layer_for
 import contextlib
 from types import SimpleNamespace
 
@@ -55,7 +56,7 @@ def test_a_flash_next_dflash_setup_on_the_cpu_leaves_the_gpu_probes_alone():
             lm, _ = make_tiny()
             draft, restore = make_dflash(lm)
             driver = RoundDriver(
-                SimpleNamespace(language_model=lm),
+                SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)),
                 dflash_drafter=draft,
                 stop_tokens=set(),
                 chunk=CHUNK,

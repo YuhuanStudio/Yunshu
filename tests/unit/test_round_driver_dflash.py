@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.unit.driver_layers import layer_for
 from yunshu_engine.kernels import arming  # noqa: E402
 
 mx = pytest.importorskip("mlx.core")
@@ -80,7 +81,7 @@ def _run(
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     driver = RoundDriver(
-        lm,
+        lm, layer=layer_for(lm),
         dflash_drafter=_draft(lm) if (draft if backend is None else backend) else None,
         chunk=16,
         apc=apc,
@@ -154,7 +155,7 @@ def test_dflash_rows_match_solo_target_tokens_and_logprobs(
 def test_cancel_drops_prefill_capture_and_live_ring(target):
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
-    driver = RoundDriver(target, dflash_drafter=_draft(target), chunk=16)
+    driver = RoundDriver(target, layer=layer_for(target), dflash_drafter=_draft(target), chunk=16)
     a, b = object(), object()
     driver.add(Request(list(range(4, 60)), 20, handle=a))
     driver.add(Request(list(range(8, 70)), 20, handle=b))
@@ -185,7 +186,7 @@ def test_cancel_between_the_first_token_and_the_deferred_join_leaks_nothing(
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     def run(break_leave):
-        driver = RoundDriver(target, dflash_drafter=_draft(target), chunk=16)
+        driver = RoundDriver(target, layer=layer_for(target), dflash_drafter=_draft(target), chunk=16)
         a = object()
         driver.add(Request(list(range(4, 60)), 20, handle=a))
         while driver.rows[0].pending is None:
@@ -229,7 +230,7 @@ def test_dflash_apc_hit_matches_cold_and_uses_target_layout_salt(target):
     draft = _draft(target)
 
     def generate():
-        driver = RoundDriver(target, dflash_drafter=draft, chunk=128, apc=apc)
+        driver = RoundDriver(target, layer=layer_for(target), dflash_drafter=draft, chunk=128, apc=apc)
         hit = driver.add(Request(prompt, 12, logprobs=True, handle=0))
         assert driver.apc_salt(0, True) == driver.apc_salt(0, False)
         out = []
@@ -246,7 +247,7 @@ def test_dflash_apc_hit_matches_cold_and_uses_target_layout_salt(target):
 def test_apc_hit_restores_the_drafters_context_window(target):
     """A prefix hit seeds the drafter with the window stored beside the checkpoint (the lane
     does this; without it a follow-up turn drafts from the uncached suffix only)."""
-    from yunshu_engine.arch.qwen35 import dflash_apc_window as win
+    from yunshu_engine.blocks import window_store as win
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     from .test_round_driver_apc import _manager
@@ -258,7 +259,7 @@ def test_apc_hit_restores_the_drafters_context_window(target):
     draft = _draft(target)
     seen = []
     for _ in range(2):
-        driver = RoundDriver(target, dflash_drafter=draft, chunk=128, apc=apc)
+        driver = RoundDriver(target, layer=layer_for(target), dflash_drafter=draft, chunk=128, apc=apc)
         hit = driver.add(Request(prompt, 4, handle=0))
         row = driver.rows[0]
         seen.append(
@@ -288,7 +289,7 @@ def test_committed_tokens_are_learned_by_the_draft_vocabulary(target):
     draft.__dict__["_draft_vocab"] = SimpleNamespace(
         learn=learned.extend, logits_subset=lambda hidden: None
     )
-    driver = RoundDriver(target, dflash_drafter=draft, chunk=16)
+    driver = RoundDriver(target, layer=layer_for(target), dflash_drafter=draft, chunk=16)
     emitted = []
     driver.add(Request([5, 6, 7, 8, 9, 10], 12, handle=0))
     while driver.busy():
@@ -353,7 +354,7 @@ def test_text_driver_clears_another_groups_mrope_before_prefill(target):
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     target._rope_deltas = mx.array([[17]], dtype=mx.float32)
-    driver = RoundDriver(target, dflash_drafter=_draft(target), chunk=16)
+    driver = RoundDriver(target, layer=layer_for(target), dflash_drafter=_draft(target), chunk=16)
     driver.add(Request(list(range(4, 25)), 4))
     driver.step()
     assert target._rope_deltas is None
@@ -399,7 +400,7 @@ def test_plain_verify_driver_without_a_drafter_equals_drafting_rows(target, samp
 
     prompts = [list(range(4 + b, 25 + 7 * b)) for b in range(2)]
     want, _ = _run(target, prompts, draft=True, sampled=sampled, logprobs=False)
-    driver = RoundDriver(target, plain_verify=True, chunk=16)
+    driver = RoundDriver(target, layer=layer_for(target), plain_verify=True, chunk=16)
     assert driver.dflash is not None and not driver.can_draft
     got = [[] for _ in prompts]
     for i, prompt in enumerate(prompts):
@@ -436,7 +437,7 @@ def test_last_finished_row_offers_its_kv_buffers_to_the_restore_pool(target):
     prev = dict(buffer_cache._STATE)
     buffer_cache._STATE["limit"] = 1 << 30
     try:
-        driver = RoundDriver(target, dflash_drafter=_draft(target), chunk=16)
+        driver = RoundDriver(target, layer=layer_for(target), dflash_drafter=_draft(target), chunk=16)
         driver.add(Request(list(range(4, 60)), 6, handle=object()))
         while driver.busy():
             driver.step()
@@ -462,7 +463,7 @@ def test_media_row_dflash_matches_plain_decode_beside_text_rows(target):
 
     def run(draft, others):
         driver = RoundDriver(
-            target, dflash_drafter=_draft(target) if draft else None, chunk=16
+            target, layer=layer_for(target), dflash_drafter=_draft(target) if draft else None, chunk=16
         )
         driver.add(
             Request(
@@ -497,7 +498,7 @@ def test_row_finishing_at_its_first_token_offers_its_kv_buffers(target):
     prev = dict(buffer_cache._STATE)
     buffer_cache._STATE["limit"] = 1 << 30
     try:
-        driver = RoundDriver(target, dflash_drafter=_draft(target), chunk=16)
+        driver = RoundDriver(target, layer=layer_for(target), dflash_drafter=_draft(target), chunk=16)
         driver.add(Request(list(range(4, 60)), 1, handle=object()))
         while driver.busy():
             driver.step()
@@ -511,15 +512,15 @@ def test_static_token_bans_keep_the_dflash_row_drafting_and_equal_plain_decode(t
     """ignore_eos / suppress_tokens are static bans: the row still drafts (the 27B follow-up turn of the
     bench sends ignore_eos and had lost speculation), applies the ban to every verify row, and produces
     the tokens a plain row with the same processor does."""
+    from yunshu_engine.batch_runner import TokenMaskProcessor
     from yunshu_engine.round_driver.driver import Request, RoundDriver
-    from yunshu_engine.vlm_batch_runner import TokenMaskProcessor
 
     prompt = [(7 * i + 11) % 500 for i in range(120)]
 
     def run(drafter, ban):
         mask = TokenMaskProcessor(suppress=ban, eos_ids=[0], ignore_eos=True)
         d = RoundDriver(
-            target,
+            target, layer=layer_for(target),
             dflash_drafter=_draft(target) if drafter else None,
             plain_verify=not drafter,
             stop_tokens=set(),
@@ -548,16 +549,16 @@ def test_presence_penalty_keeps_the_dflash_row_drafting_and_equal_plain_decode(
     """A non-thinking request carries the card's presence_penalty 1.5: the row still drafts (the 8K sampled
     gapboard cell had decoded plain, 23 vs 53 tok/s), every verify row is penalized over the tokens fed up to
     it, and the tokens equal the same row decoded without drafting."""
+    from yunshu_engine.batch_runner import RowParams
     from yunshu_engine.round_driver.driver import Request, RoundDriver
     from yunshu_engine.text_logit_processors import GeneratedTokenPenalty
-    from yunshu_engine.vlm_batch_runner import RowParams
 
     prompt = [(7 * i + 11) % 500 for i in range(120)]
     params = RowParams(0.7, 0.95, 20, 0.0, seed=1234) if sampled else None
 
     def run(draft, penalty=True, drafter=True):
         d = RoundDriver(
-            target,
+            target, layer=layer_for(target),
             dflash_drafter=_draft(target) if drafter else None,
             plain_verify=not drafter,
             stop_tokens=set(),
@@ -681,7 +682,7 @@ def test_packed_rows_copy_round_keeps_32_row_budget(target, monkeypatch):
         return real(lm, windows, *a, **k)
 
     monkeypatch.setattr(rd, "forward", spy)
-    driver = RoundDriver(target, dflash_drafter=_draft(target), chunk=16)
+    driver = RoundDriver(target, layer=layer_for(target), dflash_drafter=_draft(target), chunk=16)
     for i, p in enumerate(prompts):
         driver.add(Request(p, 64, handle=i, draft=True))
     got = [[] for _ in prompts]
@@ -732,10 +733,10 @@ def test_forced_packed_window_hidden_and_next_state_equal_t1_bits(target, width)
 
     from yunshu_engine.arch.qwen35 import tree_verify as tv
     from yunshu_engine.arch.qwen35.forward import logits
+    from yunshu_engine.arch.qwen35.packed_verify import Window, forward
     from yunshu_engine.round_driver.driver import Request, RoundDriver
-    from yunshu_engine.round_driver.verify import Window, forward
 
-    driver = RoundDriver(target, plain_verify=True, stop_tokens=set(), chunk=16)
+    driver = RoundDriver(target, layer=layer_for(target), plain_verify=True, stop_tokens=set(), chunk=16)
     driver.add(Request(list(range(4, 25)), 30))
     while not driver.batch.rows:
         driver.step()

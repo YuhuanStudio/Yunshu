@@ -227,12 +227,12 @@ def test_special_calls_replay_valid_sdk_events():
 
 def test_custom_route_does_not_drop_tool(monkeypatch):
     from tests.unit.engine_stub import result
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
     from yunshu_gateway.engine import set_engine
     from yunshu_gateway.main import create_app
 
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
-    engine = VLMEngine("/models/compat-unit")
+    engine = Engine("/models/compat-unit")
     engine._model, engine._running = object(), True
     seen = []
 
@@ -512,10 +512,10 @@ def test_computer_schema_includes_display_and_does_not_mutate_shared_schema():
 
 
 def test_video_https_uses_guarded_download(monkeypatch, tmp_path):
-    from yunshu_engine import vlm_engine
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine import engine as engine_mod
+    from yunshu_engine.engine import Engine
 
-    engine = VLMEngine.__new__(VLMEngine)
+    engine = Engine.__new__(Engine)
     paths, calls = [], []
     engine._register_temp_file = paths.append
 
@@ -532,8 +532,8 @@ def test_video_https_uses_guarded_download(monkeypatch, tmp_path):
         assert path == paths[0]
         return ["frame.png"]
 
-    monkeypatch.setattr(vlm_engine, "_resolve_media_target", resolve)
-    monkeypatch.setattr(vlm_engine.netguard, "download_to_file", download)
+    monkeypatch.setattr(engine_mod, "_resolve_media_target", resolve)
+    monkeypatch.setattr(engine_mod.netguard, "download_to_file", download)
     monkeypatch.setattr(engine, "_extract_frames_from_file", frames)
     try:
         result = asyncio.run(
@@ -1351,10 +1351,10 @@ def test_continuous_usage_survives_keepalive_child_tasks(as_bytes):
 
 
 def test_vlm_download_input_error_returns_400(monkeypatch):
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
     from yunshu_gateway.routers import chat
 
-    engine = VLMEngine.__new__(VLMEngine)
+    engine = Engine.__new__(Engine)
     engine._tokenizer = None
     engine._processor = None
     engine._config = {"max_position_embeddings": 4096}

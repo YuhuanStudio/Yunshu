@@ -16,7 +16,7 @@ from yunshu_engine.model_manager import ModelManager
 
 logger = logging.getLogger(__name__)
 
-# Any engine a model can be served by: VLMEngine for every chat model, or a modality engine
+# Any engine a model can be served by: Engine for every chat model, or a modality engine
 # (audio, image, OCR, embedding, ...).
 Engine = Any
 
@@ -209,7 +209,7 @@ async def _get_engine_for_model(model_id: str) -> Engine:
     1. If ModelManager is active, resolve through it (supports aliases)
     2. Fall back to single engine with resolve_model_id()
 
-    The returned engine is a VLMEngine or a modality engine (audio,
+    The returned engine is an Engine or a modality engine (audio,
     image, ...) registered with the ModelManager.
     """
     if _model_manager is not None:

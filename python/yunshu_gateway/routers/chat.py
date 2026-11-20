@@ -199,7 +199,7 @@ def _record_metrics(prompt_tokens: int, completion_tokens: int) -> None:
     """Record token counts to metrics middleware and tracing counters.
 
     Does NOT call ServerMetrics.record_request_complete — the engine
-    already records it (VLMEngine) with the FULL detail (cached_tokens, prefill/generation durations,
+    already records it (Engine) with the FULL detail (cached_tokens, prefill/generation durations,
     model_id). The old duplicate call here (prompt/completion only, model_id="",
     durations=0) DOUBLED total_requests/prompt/completion in the billing-feeding totals and
     halved cache_efficiency_pct / throughput (doubled tokens, single-counted durations).
@@ -240,7 +240,7 @@ def _apply_lora_adapter(engine, adapter_id: str | None) -> str | None:
     # model and would have no way to know they got the wrong weights). Both paths below
     # raise HTTPException(404) when the adapter isn't registered/acquirable.
     lora_mgr = getattr(engine, "get_lora_manager", lambda: None)()
-    # LoRA concurrency keystone: for engines that self-manage LoRA (VLMEngine),
+    # LoRA concurrency keystone: for engines that self-manage LoRA (Engine),
     # do NOT acquire/apply here on the event loop — the engine acquires+applies inside its
     # executor closure, serialized with generation, so the model is never mutated off-thread
     # while another request generates. Just validate existence and pass the id through.
@@ -921,7 +921,7 @@ def _extract_messages(msgs: list[ChatMessage]) -> list[dict]:
             # Collapse text-only content lists to a plain string so
             # downstream chat-template apply doesn't render `[{...}]` as
             # Python-repr text. Multi-modal (any image_url part) keeps the
-            # list form so VLMEngine sees the structure intact.
+            # list form so Engine sees the structure intact.
             _has_non_text = any(
                 isinstance(p, dict) and p.get("type") not in (None, "text")
                 for p in parts
@@ -1276,7 +1276,7 @@ def _append_tool_prefill(
 
 def _vlm_renders_tools(engine) -> bool:
     """True when ``engine`` accepts ``tools=`` and its chat template renders
-    them natively (VLMEngine.supports_native_tools)."""
+    them natively (Engine.supports_native_tools)."""
     check = getattr(engine, "supports_native_tools", None)
     if not callable(check):
         return False
@@ -1684,11 +1684,11 @@ async def _create_chat_completion(req: ChatCompletionRequest, request: Request):
                 req, messages, request, json_schema=json_schema
             )
 
-    # Single-model mode (no manager): the global VLMEngine (a VLM/omni or a text-only model on
+    # Single-model mode (no manager): the global Engine (a VLM/omni or a text-only model on
     # the round driver) is served by the same handler. _handle_vlm_chat resolves the global.
-    from yunshu_engine.vlm_engine import VLMEngine as _VLMEngine
+    from yunshu_engine.engine import Engine as _Engine
 
-    if isinstance(get_engine(), _VLMEngine):
+    if isinstance(get_engine(), _Engine):
         if not get_engine().is_loaded:
             raise HTTPException(
                 status_code=503, detail="No model loaded (set YUNSHU_MODEL)"
@@ -1696,7 +1696,7 @@ async def _create_chat_completion(req: ChatCompletionRequest, request: Request):
         json_schema = _parse_response_format(req.response_format, req.grammar)
         return await _handle_vlm_chat(req, messages, request, json_schema=json_schema)
 
-    # Text-only models run on the round driver inside VLMEngine, like every other chat model;
+    # Text-only models run on the round driver inside Engine, like every other chat model;
     # the one chat handler serves them. Anything that is not such an engine has no chat interface.
     engine = get_engine()
     if manager is not None and (
@@ -1734,7 +1734,7 @@ async def _handle_vlm_chat(
     json_schema: dict | str | None = None,
 ) -> StreamingResponse | JSONResponse:
     """Handle chat completion via VLM engine (streaming + non-streaming)."""
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     # The current VLM constrained sampler masks the entire response. A JSON
     # schema therefore makes <tool_call> impossible even when the model would
@@ -1763,7 +1763,7 @@ async def _handle_vlm_chat(
             ) from exc
 
     manager = get_model_manager()
-    vlm_engine = None
+    engine = None
     load_error: str | None = None
 
     if manager is not None:
@@ -1774,18 +1774,18 @@ async def _handle_vlm_chat(
                 if (
                     entry.is_loaded
                     and entry.model_id == req.model
-                    and isinstance(getattr(entry, "engine", None), VLMEngine)
+                    and isinstance(getattr(entry, "engine", None), Engine)
                 ):
-                    vlm_engine = entry.engine
+                    engine = entry.engine
                     break
-            if vlm_engine is None:
+            if engine is None:
                 for entry in manager.list_entries():
                     if entry.model_id == req.model and entry.model_type in (
                         ModelType.VLM,
                         ModelType.LLM,
                     ):
                         try:
-                            vlm_engine = await manager.get_engine(entry.model_id)
+                            engine = await manager.get_engine(entry.model_id)
                             break
                         except Exception as e:
                             load_error = str(e)
@@ -1796,19 +1796,19 @@ async def _handle_vlm_chat(
             # No model requested — accept any loaded VLM (legacy default behavior)
             for entry in manager.list_entries():
                 if entry.is_loaded and isinstance(
-                    getattr(entry, "engine", None), VLMEngine
+                    getattr(entry, "engine", None), Engine
                 ):
-                    vlm_engine = entry.engine
+                    engine = entry.engine
                     break
 
     # Single-model mode (YUNSHU_MODEL): no manager — the global engine IS the
-    # VLMEngine. This is what lets a VLM/omni model be served without multi-model.
-    if vlm_engine is None:
+    # Engine. This is what lets a VLM/omni model be served without multi-model.
+    if engine is None:
         _global = get_engine()
-        if isinstance(_global, VLMEngine):
-            vlm_engine = _global
+        if isinstance(_global, Engine):
+            engine = _global
 
-    if vlm_engine is None:
+    if engine is None:
         if load_error is not None:
             raise HTTPException(
                 status_code=503,
@@ -1825,7 +1825,7 @@ async def _handle_vlm_chat(
     from ..model_guards import validate_forced_tools
 
     validate_forced_tools(
-        vlm_engine, req.tools, req.tool_choice, req.parallel_tool_calls
+        engine, req.tools, req.tool_choice, req.parallel_tool_calls
     )
 
     # An engine without an adapter bank (every vision model) cannot serve a LoRA adapter; say so
@@ -1833,7 +1833,7 @@ async def _handle_vlm_chat(
     _unsupported = [
         name
         for name, value in (("lora_adapter", req.lora_adapter),)
-        if value and getattr(vlm_engine, "get_lora_manager", lambda: None)() is None
+        if value and getattr(engine, "get_lora_manager", lambda: None)() is None
     ]
     if _unsupported:
         raise HTTPException(
@@ -1847,7 +1847,7 @@ async def _handle_vlm_chat(
     # tool_choice (none/required/named) keeps the injected prompt, which
     # carries those instructions.
     # (decided before the budget guards below, which must see the tools' size too)
-    messages, native_tools = _vlm_tool_plan(req, vlm_engine, messages)
+    messages, native_tools = _vlm_tool_plan(req, engine, messages)
 
     # VLM/multimodal chat previously BYPASSED the context + prefill
     # guards entirely (dispatched here before the text-path validation block),
@@ -1889,7 +1889,7 @@ async def _handle_vlm_chat(
                 from ..token_budget import estimate_tools_tokens
 
                 _upper += estimate_tools_tokens(native_tools)  # already tokens
-            _max_ctx = get_max_context_window(req.model, vlm_engine) or 0
+            _max_ctx = get_max_context_window(req.model, engine) or 0
             _cap = get_max_prefill_tokens()
             _ctx_safe = (_max_ctx == 0) or (
                 _upper + (req.effective_max_tokens() or 0) < _max_ctx * 0.9
@@ -1906,12 +1906,12 @@ async def _handle_vlm_chat(
             ):
                 # no max_tokens from the client: the default is the window itself, so the sum above
                 # can never clear it; the prompt provably fits, so clamp the default to what is left
-                _apply_token_budget(req, _upper, vlm_engine, basis="upper_bound")
+                _apply_token_budget(req, _upper, engine, basis="upper_bound")
                 _bound_checked = True
             elif _ctx_safe and _cap_safe:
                 _bound_checked = True
         if not _bound_checked:
-            _vtok = getattr(vlm_engine, "_tokenizer", None)
+            _vtok = getattr(engine, "_tokenizer", None)
             if _vtok is not None:
                 from yunshu_engine.media_tokens import make_media_token_counter
 
@@ -1922,16 +1922,16 @@ async def _handle_vlm_chat(
                     _vtok,
                     text_counter=(
                         getattr(
-                            getattr(vlm_engine, "_guard_token_counts", None),
+                            getattr(engine, "_guard_token_counts", None),
                             "count",
                             None,
                         )
-                        if getattr(vlm_engine, "_prefix_invariant_dispatch", False)
+                        if getattr(engine, "_prefix_invariant_dispatch", False)
                         else None
                     ),
                     media_counter=make_media_token_counter(
-                        getattr(vlm_engine, "_processor", None),
-                        getattr(vlm_engine, "_config", None),
+                        getattr(engine, "_processor", None),
+                        getattr(engine, "_config", None),
                     ),
                 )  # image/video cost from the processor's patch grid
             else:
@@ -1949,9 +1949,9 @@ async def _handle_vlm_chat(
                 from ..token_budget import estimate_tools_tokens
 
                 _vlm_est += estimate_tools_tokens(native_tools)
-            validate_context_window(_vlm_est, req.model, vlm_engine)
+            validate_context_window(_vlm_est, req.model, engine)
             validate_prefill_memory(_vlm_est)
-            _apply_token_budget(req, _vlm_est, vlm_engine)
+            _apply_token_budget(req, _vlm_est, engine)
     except HTTPException:
         raise
     except Exception:
@@ -1962,7 +1962,7 @@ async def _handle_vlm_chat(
     if req.stream:
         return ClosingStreamingResponse(
             (_stream_vlm_response_multi if req.n > 1 else _stream_vlm_response)(
-                vlm_engine,
+                engine,
                 messages,
                 req,
                 completion_id,
@@ -2019,11 +2019,11 @@ async def _handle_vlm_chat(
     if req.lora_adapter:
         gen_kwargs["lora_adapter"] = req.lora_adapter
 
-    tok = getattr(vlm_engine, "_tokenizer", None)
+    tok = getattr(engine, "_tokenizer", None)
     # Pre-compute a text-only fallback prompt_tok for the case where the engine
     # returns 0 (e.g., timeout path). The authoritative count comes from the
     # engine result `r["prompt_tokens"]`, which already includes the per-image
-    # vision-token estimate via vlm_engine._estimate_image_tokens().
+    # vision-token estimate via engine._estimate_image_tokens().
     # Computed only when the engine reported 0 (a full template render + encode of the
     # prompt on the event loop): the guard above already counted it (``_vlm_est``).
     _fallback_cache: list[int] = []
@@ -2035,7 +2035,7 @@ async def _handle_vlm_chat(
             n = 0
             if tok:
                 try:
-                    n = len(tok.encode(vlm_engine._format_prompt(messages)))
+                    n = len(tok.encode(engine._format_prompt(messages)))
                 except Exception:
                     logger.debug("prompt token count failed", exc_info=True)
             _fallback_cache.append(n)
@@ -2049,7 +2049,7 @@ async def _handle_vlm_chat(
                 **gen_kwargs,
                 "seed": _per_choice_seed(req.seed, idx),
             }
-            r = await vlm_engine.generate(**kwargs)
+            r = await engine.generate(**kwargs)
         except MemoryError as mem_exc:
             from yunshu_engine.memory_admission import (
                 MemoryAdmissionError,
@@ -2078,7 +2078,7 @@ async def _handle_vlm_chat(
             len(tok.encode(content)) if tok else max(1, len(content) // 4)
         )
         # Use engine-reported prompt_tokens, which includes image-token estimate
-        # from vlm_engine._estimate_image_tokens() .
+        # from engine._estimate_image_tokens() .
         pt = r.get("prompt_tokens", 0) or _fallback_prompt_tok()
         finish_reason = _normalize_finish_reason(r.get("finish_reason"))
 
@@ -2100,7 +2100,7 @@ async def _handle_vlm_chat(
 
         tool_calls = None
         if req.tools:
-            _raw_calls, _content = _parse_tool_calls(content, vlm_engine, req.tools)
+            _raw_calls, _content = _parse_tool_calls(content, engine, req.tools)
             tool_calls = _enforce_tool_choice(
                 _raw_calls, req.tool_choice, req.parallel_tool_calls, tools=req.tools
             )
@@ -2132,7 +2132,7 @@ async def _handle_vlm_chat(
     # POST /v1/cancel 404'd for an in-flight image/video generation and a client disconnect
     # let the GPU run to max_tokens — the most expensive path to leave uncancellable. A
     # fresh sibling of the cancel keystone (the streaming + text non-stream paths
-    # already do this). vlm_engine.generate reads cancel_event from kwargs and honors it.
+    # already do this). engine.generate reads cancel_event from kwargs and honors it.
     _vlm_tracker = None
     _vlm_cancel = None
     try:
@@ -2267,7 +2267,7 @@ async def _handle_vlm_chat(
         if req.logprobs:
             choice["logprobs"] = _format_chat_logprobs(
                 data.get("logprobs"),
-                tokenizer=getattr(vlm_engine, "_tokenizer", None),
+                tokenizer=getattr(engine, "_tokenizer", None),
                 top_logprobs=req.top_logprobs,
             )
         if data.get("prompt_logprobs") is not None:
@@ -2323,7 +2323,7 @@ async def _handle_vlm_chat(
 
 @with_continuous_usage
 async def _stream_vlm_response_multi(
-    vlm_engine,
+    engine,
     messages: list[dict],
     req: ChatCompletionRequest,
     completion_id: str,
@@ -2359,7 +2359,7 @@ async def _stream_vlm_response_multi(
             }
         )
         inner = _stream_vlm_response(
-            vlm_engine,
+            engine,
             messages,
             sub,
             f"{completion_id}-{i}",
@@ -2453,7 +2453,7 @@ async def _stream_vlm_response_multi(
 
 @with_continuous_usage
 async def _stream_vlm_response(
-    vlm_engine,
+    engine,
     messages: list[dict],
     req: ChatCompletionRequest,
     completion_id: str,
@@ -2481,7 +2481,7 @@ async def _stream_vlm_response(
     use_tool_streamer = bool(req.tools and req.tool_choice != "none")
     tool_streamer = (
         ToolCallStreamer(
-            tool_formats(vlm_engine),
+            tool_formats(engine),
             forced_tool_name=(
                 req.tool_choice.function.name
                 if isinstance(req.tool_choice, ToolChoiceFunction)
@@ -2619,7 +2619,7 @@ async def _stream_vlm_response(
         if req.lora_adapter:
             stream_kwargs["lora_adapter"] = req.lora_adapter
         async with contextlib.aclosing(
-            vlm_engine.generate_stream(**stream_kwargs)
+            engine.generate_stream(**stream_kwargs)
         ) as stream:
             async for output in stream:
                 if getattr(output, "error", None):
@@ -2680,7 +2680,7 @@ async def _stream_vlm_response(
                         if _seq and _seq in _vlm_streamed_text:
                             _idx = _vlm_streamed_text.find(_seq)
                             _vlm_streamed_text = _vlm_streamed_text[:_idx]
-                            _tok = getattr(vlm_engine, "_tokenizer", None)
+                            _tok = getattr(engine, "_tokenizer", None)
                             if _tok:
                                 try:
                                     _correct_count = len(
@@ -2705,7 +2705,7 @@ async def _stream_vlm_response(
                 _chunk_lp = (
                     _format_chat_logprobs(
                         output.logprobs,
-                        tokenizer=getattr(vlm_engine, "_tokenizer", None),
+                        tokenizer=getattr(engine, "_tokenizer", None),
                         top_logprobs=req.top_logprobs,
                     )
                     if req.logprobs and getattr(output, "logprobs", None)
@@ -2793,11 +2793,11 @@ async def _stream_vlm_response(
         )
 
         if include_usage:
-            tok = getattr(vlm_engine, "_tokenizer", None)
+            tok = getattr(engine, "_tokenizer", None)
             if tok and not vlm_prompt_tok:
                 try:
                     vlm_prompt_tok = len(
-                        tok.encode(vlm_engine._format_prompt(messages))
+                        tok.encode(engine._format_prompt(messages))
                     )
                 except Exception:
                     logger.debug("operation failed", exc_info=True)

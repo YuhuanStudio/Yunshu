@@ -1,6 +1,6 @@
 """Stand-ins for a loaded engine behind the real gateway routers (CPU only).
 
-Every served model is a ``VLMEngine``: ``generate`` returns a dict and ``generate_stream`` yields
+Every served model is an ``Engine``: ``generate`` returns a dict and ``generate_stream`` yields
 ``RequestOutput`` items. A test replaces those two methods with fakes built from ``result`` and
 ``chunk``; ``loaded_engine`` is the engine they are attached to.
 """
@@ -10,13 +10,13 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
+from yunshu_engine.engine import Engine
 from yunshu_engine.request import RequestOutput
-from yunshu_engine.vlm_engine import VLMEngine
 
 
-def loaded_engine(model_name: str = "test-model", tokenizer: Any = None) -> VLMEngine:
-    """A VLMEngine the gateway sees as loaded and running; no weights, no runner."""
-    eng = VLMEngine(model_name)
+def loaded_engine(model_name: str = "test-model", tokenizer: Any = None) -> Engine:
+    """An Engine the gateway sees as loaded and running; no weights, no runner."""
+    eng = Engine(model_name)
     eng._model = object()
     eng._running = True
     eng._tokenizer = tokenizer
@@ -25,9 +25,9 @@ def loaded_engine(model_name: str = "test-model", tokenizer: Any = None) -> VLME
     return eng
 
 
-def unloaded_engine(model_name: str = "test-model") -> VLMEngine:
-    """A VLMEngine that has not loaded a model."""
-    return VLMEngine(model_name)
+def unloaded_engine(model_name: str = "test-model") -> Engine:
+    """An Engine that has not loaded a model."""
+    return Engine(model_name)
 
 
 def result(
@@ -37,7 +37,7 @@ def result(
     finish_reason: str | None = "stop",
     **extra: Any,
 ) -> dict:
-    """What ``VLMEngine.generate`` returns."""
+    """What ``Engine.generate`` returns."""
     return {
         "text": text,
         "finish_reason": finish_reason,
@@ -62,7 +62,7 @@ def chunk(
     finish_reason: str | None = None,
     **extra: Any,
 ) -> RequestOutput:
-    """One item of ``VLMEngine.generate_stream``; ``text`` is the cumulative output."""
+    """One item of ``Engine.generate_stream``; ``text`` is the cumulative output."""
     return RequestOutput(
         request_id="stub",
         new_text=new_text,

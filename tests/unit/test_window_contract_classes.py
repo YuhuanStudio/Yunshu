@@ -12,7 +12,7 @@ CLASSES = {
     "DenseBatch": "round_driver/dense.py",
     "GenericBatch": "round_driver/generic.py",
     "FlashNextBatch": "arch/qwen4/flashnext.py",
-    "DecodeBatch": "round_driver/batch.py",
+    "DecodeBatch": "arch/qwen35/decode_batch.py",
 }
 SIGNATURES = {"begin_window": ["self", "row", "n"], "commit_window": ["self", "row", "path"], "abort_window": ["self", "row"]}
 

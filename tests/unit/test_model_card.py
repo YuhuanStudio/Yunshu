@@ -339,7 +339,7 @@ def test_ollama_show_ignores_loopback_server_tools():
 
 
 def test_vlm_with_an_audio_tower_accepts_audio(tmp_path):
-    """Gemma 4 E2B / E4B are served by the VLM runner with an audio tower: the card (and so the
+    """Gemma 4 E2B / E4B are served by the batch runner with an audio tower: the card (and so the
     request gate) must say audio goes in (2026-10-06 the contract answered 400 for input_audio)."""
     cfg = {
         "model_type": "gemma4",

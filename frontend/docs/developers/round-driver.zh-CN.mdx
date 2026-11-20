@@ -3,7 +3,7 @@ title: Round driver
 description: "服务所有 mlx-vlm 模型的 packed-row 引擎：每一步对所有解码中的 row 做一次 forward、row 不变的运算，以及同时为多个 row 做成本感知的 MTP 或 DFlash 草稿。"
 ---
 
-Round driver（`python/yunshu_engine/round_driver/`）是所有经由 `mlx-vlm` 载入的模型的服务路径。每个请求都是一个 row，driver 通过三种模型层服务这些 row：packed Qwen3.5 层（dense 与 MoE 的 Qwen3.5 系列模型）、packed Flash-Next 层（Qwen4），以及 generic 层（每个 row 直接使用模型自己的 upstream forward，默认不做草稿），供其他所有模型家族与 Apple Paravirtual Metal 使用。推测解码跑在 packed 层上：并行请求也能做草稿（MTP 链，或共享公平 32 节点验证预算的 DFlash2 草稿）。设置 `YUNSHU_VLM_DRAFT=off` 时，driver 仍服务所有请求，只是不做草稿；推测开启与关闭的输出逐 token 相同。本页是维护者参考；其他服务路径请见[架构](/docs/developers/architecture)。
+Round driver（`python/yunshu_engine/round_driver/`）是所有经由 `mlx-vlm` 载入的模型的服务路径。每个请求都是一个 row，driver 通过三种模型层服务这些 row：packed Qwen3.5 层（dense 与 MoE 的 Qwen3.5 系列模型）、packed Flash-Next 层（Qwen4），以及 generic 层（每个 row 直接使用模型自己的 upstream forward，默认不做草稿），供其他所有模型家族与 Apple Paravirtual Metal 使用。推测解码跑在 packed 层上：并行请求也能做草稿（MTP 链，或共享公平 32 节点验证预算的 DFlash2 草稿）。设置 `YUNSHU_DRAFT=off` 时，driver 仍服务所有请求，只是不做草稿；推测开启与关闭的输出逐 token 相同。本页是维护者参考；其他服务路径请见[架构](/docs/developers/architecture)。
 
 ## 它做什么
 
@@ -16,7 +16,7 @@ Round driver（`python/yunshu_engine/round_driver/`）是所有经由 `mlx-vlm` 
 `RoundDriver`（`driver.py`）以**步（step）**推进各 row，每一步是一种 forward：
 
 - **解码步**：每个解码中 row 的窗口（待处理 token 加上 `d >= 0` 个草稿），右侧补齐到最长窗口。norm、投影与 MLP 在 packed 的 row 上运行；attention 用一次 scatter 写入所有 row 的 key，再用一次 ragged-attention launch 读取（`kernels/ragged_attention.py`）；GDN 的 conv 与递归各是一次 batch launch（`kernels/gdn_rows.py`）。
-- **Prefill 步**：等待中 prompt 的固定大小 **atom**（`vlm_engine.py` 中的 `ROUND_PREFILL_CHUNK`，512 token；Flash-Next 为 2048），从 prompt 起点对齐网格，在 prompt 的 checkpoint 与结尾处切开。有 row 在解码时一次一个 atom；没有 row 解码时可把连续的完整 atom 一起运行。
+- **Prefill 步**：等待中 prompt 的固定大小 **atom**（`engine.py` 中的 `ROUND_PREFILL_CHUNK`，512 token；Flash-Next 为 2048），从 prompt 起点对齐网格，在 prompt 的 checkpoint 与结尾处切开。有 row 在解码时一次一个 atom；没有 row 解码时可把连续的完整 atom 一起运行。
 
 当有 row 在解码且有 prompt 在等待时，prefill 步与解码步一对一交替。每一步只做一种工作：在 Qwen3.8-27B 上，把解码 row 并入 prefill forward，并不比相同 chunk 大小下的交替运行更好（2026-09-29）。
 
@@ -35,15 +35,15 @@ flowchart LR
 
 ### 路由
 
-`VLMEngine._build_batch_runner` 在模型载入时选择模型层：
+`Engine._build_batch_runner` 在模型载入时选择模型层：
 
 - **Apple Paravirtual Metal**：generic 层，不使用 APC，也不做推测。
 - **Qwen3.5 系列或 Qwen4 模型**（`_SPEC_MODEL_TYPES`），且 packed 层支持其语言模型（`_round_driver_wanted`）：使用 packed Qwen3.5 层，Qwen4 则使用 Flash-Next 层。量化的 Qwen3.5 checkpoint 若 lane 运算自我测试失败，则改用 generic 层。
 - **其他所有模型**：generic 层，每个 row 一次 upstream 调用，一般解码。只有请求带 `spec_decode: true`，或设置 `YUNSHU_NGRAM_DEFAULT=1` 开启 n-gram，generic row 才会做草稿。设置了草稿 LM（`YUNSHU_DRAFT_MODEL`）或 Gemma-4 assistant（`YUNSHU_GEMMA4_ASSISTANT`）时使用它们，否则使用 n-gram。
 
-草稿另外选择（`spec_select.choose`）。`YUNSHU_VLM_DRAFT=off` 不做草稿；指定 DFlash 草稿模型目录或 `mtp` 则选用该路径；未设置时，若找到相符的 DFlash2 草稿模型就使用它，否则使用 checkpoint 的 MTP head。`YUNSHU_MTP=0` 会关闭 MTP head。
+草稿另外选择（`spec_select.choose`）。`YUNSHU_DRAFT=off` 不做草稿；指定 DFlash 草稿模型目录或 `mtp` 则选用该路径；未设置时，若找到相符的 DFlash2 草稿模型就使用它，否则使用 checkpoint 的 MTP head。`YUNSHU_MTP=0` 会关闭 MTP head。
 
-所有请求（文本或多媒体）都是同一个 driver 的 row。多媒体 prompt 携带自己的 prompt features（packed 层为 `VLMBatchRunner._media_request`，generic 层为 `_generic_request`）。row 只有在其 processor 允许时才会做草稿（见下文）。
+所有请求（文本或多媒体）都是同一个 driver 的 row。多媒体 prompt 携带自己的 prompt features（packed 层为 `BatchRunner._media_request`，generic 层为 `_generic_request`）。row 只有在其 processor 允许时才会做草稿（见下文）。
 
 ## 为什么
 
@@ -69,7 +69,7 @@ row 的运算不取决于哪些 row 共用该步、其他 row 验证多少草稿
 
 在 packed 层上，草稿使用 checkpoint 的 MTP head（或选定时的 DFlash2 草稿模型），对每个可做草稿的 row 都适用。head 的 KV 每一步都会更新，所以任何 row 在任何一步都能开始做草稿。每个 row 的草稿深度来自 `round_driver/allocate.py`（TensorFold 的分配规则，MIT）：以 EMA 追踪每个深度的接受率，依边际期望 token 数贪婪地分配草稿，并选择每毫秒期望提交 token 数最大的分配，forward 成本是在运行中在线测量的。不使用以 row 数为准的门槛。
 
-每个模型都使用 `APCManager` 前缀缓存，通过 `APCCoordinator`（checkpoint 策略），适用于所有没有 sliding-window 缓存的模型家族，以及 Gemma 4（其精确窗口快照）。条目以模型与 processor 的身份做盐值（`VLMBatchRunner._driver_extra_hash`），因此在一种身份下缓存的前缀，对另一种身份来说是冷的。
+每个模型都使用 `APCManager` 前缀缓存，通过 `APCCoordinator`（checkpoint 策略），适用于所有没有 sliding-window 缓存的模型家族，以及 Gemma 4（其精确窗口快照）。条目以模型与 processor 的身份做盐值（`BatchRunner._driver_extra_hash`），因此在一种身份下缓存的前缀，对另一种身份来说是冷的。
 
 ## 设置
 
@@ -77,12 +77,12 @@ row 的运算不取决于哪些 row 共用该步、其他 row 验证多少草稿
 |---|---|---|
 | `YUNSHU_KV_PRECISION` | `bf16` | `int8` 作用于 packed Qwen3.5 层的 row；Flash-Next 与 generic 层维持 bf16 |
 | `YUNSHU_MTP` | `true` | 使用 checkpoint 的 MTP head 做草稿；`false` 会关闭该草稿 |
-| `YUNSHU_VLM_DRAFT` | 未设置 | `off` 关闭草稿；指定草稿模型目录或 `mtp` 则选用该草稿（见路由） |
+| `YUNSHU_DRAFT` | 未设置 | `off` 关闭草稿；指定草稿模型目录或 `mtp` 则选用该草稿（见路由） |
 
 ## 限制
 
 - XTC 采样的 row 从不做草稿。含有可窗口化集合之外的 logits processor 的 row（纯 token mask 与 logit bias、repetition penalty、至多一个 frequency 或 presence penalty）每轮只解码一个 token。logprobs 的 row，以及受 invariant 工具调用或 response-format guide 约束的 row 会做草稿；其他约束的 row 每轮只解码一个 token，且从不做草稿。
-- packed 层无法携带的 prompt feature 会在加入时抛出错误（`VLMBatchRunner._media_request`）。
+- packed 层无法携带的 prompt feature 会在加入时抛出错误（`BatchRunner._media_request`）。
 - 待办：每个 row 每轮约 25 ms 的成本（草稿、验证、抽样）使四 row 的 seeded 解码仅与先前的共享 batch 持平。
 
 ## 如何验证

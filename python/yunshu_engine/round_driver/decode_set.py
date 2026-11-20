@@ -18,6 +18,9 @@ class DecodeSet:
     """Base of the decode sets (``DecodeBatch``, ``FlashNextBatch``, ``GenericBatch``, ``DFlashBatch``)."""
 
     rows: list
+    # True only for the packed Qwen3.5 slot set: its rows decode in shared slot buffers, joining copies the prefill caches into
+    # them (the row's own buffers are then free to keep) and a finished row needs ``cut_out`` before its reply is stored
+    packed_slot_rows: bool = False
 
     def _admit(self, row: Any) -> None:
         """Add ``row`` to the decode order; the row's slot is its own id (its caches stay on the row)."""

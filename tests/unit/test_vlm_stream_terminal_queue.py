@@ -3,8 +3,8 @@
 import asyncio
 import threading
 
+from yunshu_engine.engine import _ThreadSafeQueue
 from yunshu_engine.request import RequestOutput
-from yunshu_engine.vlm_engine import _ThreadSafeQueue
 
 
 def test_terminal_items_are_not_dropped_when_the_queue_is_full():

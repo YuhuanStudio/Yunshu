@@ -8,7 +8,7 @@ import mlx.core as mx
 import pytest
 
 from tests.unit.test_vlm_runner_batching import FakeDriver, runner  # noqa: F401,F811
-from yunshu_engine import vlm_batch_runner as vbr
+from yunshu_engine import batch_runner as vbr
 
 
 class DeadConstraint:
@@ -37,7 +37,7 @@ class ProcessingDriver(FakeDriver):
 
 @pytest.fixture
 def pgen_runner():
-    r = vbr.VLMBatchRunner(SimpleNamespace(language_model=object()), processor=None)
+    r = vbr.BatchRunner(SimpleNamespace(language_model=object()), processor=None)
     r.driver = ProcessingDriver()
     return r
 
@@ -151,8 +151,8 @@ def test_popped_jobs_are_emitted_when_the_slice_fails(runner, monkeypatch):  # n
 
 
 def _production_guide_kwargs():
-    """The ``guide=`` / ``logits_processors=`` vlm_engine hands the runner for a json_schema."""
-    from yunshu_engine.vlm_engine import VLMEngine
+    """The ``guide=`` / ``logits_processors=`` engine hands the runner for a json_schema."""
+    from yunshu_engine.engine import Engine
 
     class Dead:
         def get_allowed_tokens(self, tokenizer, generated):
@@ -167,7 +167,7 @@ def _production_guide_kwargs():
         seen.update(kw)
         return iter(())
 
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._config = {"vocab_size": 8}
     eng._tokenizer = SimpleNamespace(
         detokenizer=SimpleNamespace(

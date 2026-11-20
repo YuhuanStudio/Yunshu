@@ -50,9 +50,9 @@ def main(argv=None):
         os.environ,
         PYTHONPATH=str(root / "python"),
         HOME=str(home),
-        YUNSHU_VLM_APC_DISK="0",
+        YUNSHU_APC_DISK="0",
         YUNSHU_CONSOLE="0",
-        YUNSHU_VLM_DRAFT=args.draft,
+        YUNSHU_DRAFT=args.draft,
     )
     log_path = args.out.with_suffix(".server.log")
     result = {"model": args.model, "draft": args.draft, "complete": False}
@@ -119,7 +119,7 @@ def main(argv=None):
             result["engagement"] = [
                 line.strip()
                 for line in log_path.read_text().splitlines()
-                if "VLM batch runner" in line or "Speculative decoding" in line
+                if "batch runner" in line or "Speculative decoding" in line
             ]
             args.out.write_text(json.dumps(result, indent=2))
     print(json.dumps({k: v for k, v in result.items() if k != "reply"}), flush=True)

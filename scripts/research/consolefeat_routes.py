@@ -138,7 +138,7 @@ def run(a):
                 scratch / "server.log",
                 [
                     "YUNSHU_AUTH_TOKEN=" + token,
-                    "YUNSHU_VLM_APC_DISK=0",
+                    "YUNSHU_APC_DISK=0",
                     "YUNSHU_SERVE_LOG=1",
                     "YUNSHU_SERVE_LOG_DIR=" + str(scratch / "history"),
                 ],
@@ -179,7 +179,7 @@ def run(a):
                 scratch / "single.log",
                 [
                     "YUNSHU_AUTH_TOKEN=" + token,
-                    "YUNSHU_VLM_APC_DISK=0",
+                    "YUNSHU_APC_DISK=0",
                     "YUNSHU_SERVE_LOG=1",
                     "YUNSHU_SERVE_LOG_DIR=" + str(scratch / "history"),
                 ],

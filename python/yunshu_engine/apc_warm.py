@@ -1,11 +1,11 @@
-"""WARM tier of the VLM runner's prefix cache: a compact in-RAM form of an exact checkpoint.
+"""WARM tier of the batch runner's prefix cache: a compact in-RAM form of an exact checkpoint.
 
 HOT holds ready-to-use arrays (``YunshuAPCManager._exact_cache``). WARM holds the same checkpoint in
 a smaller form that has to be decoded before use; on unified memory this is a format difference, not
 another memory pool. Hierarchy: HOT -> WARM -> SSD -> recompute. A demoted checkpoint moves HOT to
 WARM; a hit decodes it and promotes it back to HOT.
 
-Modes (``YUNSHU_VLM_APC_WARM``):
+Modes (``YUNSHU_APC_WARM``):
 
 ``lossless``  every array is compressed (zstd, optionally after a byte-plane shuffle of 2-byte
               floats); decode is bit-exact, so a WARM hit equals a HOT hit token for token. Compression

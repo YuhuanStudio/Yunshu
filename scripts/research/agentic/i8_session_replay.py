@@ -33,7 +33,7 @@ def replay(args, bodies, attempt):
         args.checkpoint,
         free_ports(1)[0],
         log,
-        extra=("--set", f"YUNSHU_VLM_APC_DISK_DIR={cache}"),
+        extra=("--set", f"YUNSHU_APC_DISK_DIR={cache}"),
     )
     records = []
     load_start = os.getloadavg()[0]
@@ -78,7 +78,7 @@ def replay(args, bodies, attempt):
             raise RuntimeError("27B replay did not engage checkpoint MTP")
         src = Path(__file__).resolve().parents[3] / "python/yunshu_engine"
         paths = (
-            "vlm_batch_runner.py",
+            "batch_runner.py",
             "serving/work_scheduler.py",
             "serving/auxiliary_prefill.py",
         )

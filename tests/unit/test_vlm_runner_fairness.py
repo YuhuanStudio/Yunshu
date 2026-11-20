@@ -1,4 +1,4 @@
-"""R11: the VLM runner decodes in single-step slices on the shared MLX executor, so another
+"""R11: the batch runner decodes in single-step slices on the shared MLX executor, so another
 modality's work (ASR, TTS, OCR) queued during a long generation runs after at most one
 slice, not after the whole generation."""
 

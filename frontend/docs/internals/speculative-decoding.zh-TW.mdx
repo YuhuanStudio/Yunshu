@@ -7,9 +7,9 @@ description: 雲樞如何以 DFlash2 或 MTP head 每步起草並驗證多個 to
 
 ## 它做什麼
 
-對於 **VLM runner 上的 Qwen3.5 系列**（`VLMEngine._SPEC_MODEL_TYPES` 中的模型類型：`qwen3_5`、`qwen3_6`、`qwen3_5_moe`、`qwen4_exp`），`spec_select.choose` 依下列順序挑選 drafter：
+對於 **batch runner 上的 Qwen3.5 系列**（`Engine._SPEC_MODEL_TYPES` 中的模型類型：`qwen3_5`、`qwen3_6`、`qwen3_5_moe`、`qwen4_exp`），`spec_select.choose` 依下列順序挑選 drafter：
 
-1. `YUNSHU_VLM_DRAFT`：drafter 目錄、`mtp`（強制使用 checkpoint 的 MTP head）或 `off`（停用起草）。
+1. `YUNSHU_DRAFT`：drafter 目錄、`mtp`（強制使用 checkpoint 的 MTP head）或 `off`（停用起草）。
 2. 否則，在 models 目錄或 Hugging Face 快取中找到、且 `config.json` 與目標相符（層數與 hidden size 相同）的 **DFlash2 drafter**。這是自動的。
 3. 否則，若 checkpoint 自帶 **MTP head** 就用它（`YUNSHU_MTP`）。
 4. 否則，使用一般解碼。
@@ -26,7 +26,7 @@ description: 雲樞如何以 DFlash2 或 MTP head 每步起草並驗證多個 to
 
 ```mermaid
 flowchart TD
-  A["Request on Qwen3.5 family"] --> B{"YUNSHU_VLM_DRAFT"}
+  A["Request on Qwen3.5 family"] --> B{"YUNSHU_DRAFT"}
   B -->|"off"| P["Plain decode on invariant kernels"]
   B -->|"path"| D["DFlash drafter at path"]
   B -->|"mtp"| M["MTP head"]
@@ -57,7 +57,7 @@ flowchart TD
 
 | 設定 | 預設 | 作用 |
 |---|---|---|
-| `YUNSHU_VLM_DRAFT` | 未設定 | drafter 目錄、`mtp` 或 `off` |
+| `YUNSHU_DRAFT` | 未設定 | drafter 目錄、`mtp` 或 `off` |
 | `YUNSHU_MTP` | 開啟 | 使用 checkpoint 的 MTP head |
 | `YUNSHU_MTP_BLOCK_SIZE` | 未設定 | 草稿區塊；未設定時 Flash-Next MTP 為 2、其他 MTP 為 6，DFlash 為訓練區塊 |
 | `YUNSHU_SPEC_TREE` | `auto` | `off`、`tree` 或 `auto` 草稿樹驗證器 |

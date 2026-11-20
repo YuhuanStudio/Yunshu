@@ -13,12 +13,12 @@ import contextlib
 from collections.abc import Callable, Iterator
 from typing import Any
 
-import mlx.core as mx
-
 
 @contextlib.contextmanager
 def gpu_scope() -> Iterator[None]:
     """Default device and stream are the GPU inside the block (a no-op without Metal)."""
+    import mlx.core as mx  # lazy: importing this module (DeviceCaps, build_caps) must not need MLX
+
     try:
         has_gpu = bool(mx.metal.is_available())
     except Exception:  # pragma: no cover - an mlx without the metal module
@@ -32,6 +32,8 @@ def gpu_scope() -> Iterator[None]:
 
 def device_info() -> dict[str, Any]:
     """The GPU's ``device_info``."""
+    import mlx.core as mx
+
     with gpu_scope():
         if hasattr(mx, "device_info"):
             return dict(mx.device_info())
@@ -145,6 +147,8 @@ def _metallib_has_nax() -> bool:
     from pathlib import Path
 
     try:
+        import mlx.core as mx
+
         lib = Path(mx.__file__).parent / "lib" / "mlx.metallib"
         return lib.is_file() and NAX_SYMBOL in lib.read_bytes()
     except Exception:

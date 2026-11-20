@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 
 import mlx.core as mx
 
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 
 THINK, END, TOOL, EOS = 5, 6, 7, 1
 PIECES = {10: "I will read it. ", TOOL: "<tool_call>", 11: "Read{}", 12: "</tool_call>"}
@@ -45,7 +45,7 @@ def _events(tokens, *, tool_spec=None, tools_declared=False, prompt_opens_think=
     eng._batch_runner.iter_tokens = iter_tokens
     ids = [2, THINK] if prompt_opens_think else [2, 3]
     return list(
-        VLMEngine._runner_events_impl(
+        Engine._runner_events_impl(
             eng,
             mx.array(ids),
             max_tokens=50,
@@ -106,7 +106,7 @@ def test_tools_declared_without_grammar_spec_also_ends_reasoning():
 
 
 def test_external_ple_manifest_resolved_against_model_dir(tmp_path):
-    from yunshu_engine.vlm_engine import resolve_external_ple_manifest
+    from yunshu_engine.engine_load import resolve_external_ple_manifest
 
     cfg = {"text_config": {"ple_storage": {"manifest": "ple-store.json"}}}
     resolve_external_ple_manifest(cfg, tmp_path)

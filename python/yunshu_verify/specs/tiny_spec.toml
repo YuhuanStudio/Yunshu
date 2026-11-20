@@ -10,13 +10,13 @@ tiers = ["merge", "release", "bringup"]
 cost = 1
 est_s = 120
 env = {VERIFY_OWN_SERVER = "1"}
-# p1 pins the checkpoint MTP head (YUNSHU_VLM_DRAFT=mtp: a DFlash2 drafter next to the model would otherwise be picked; the log must say draft=mtp); p2 turns drafting off (the log must say draft=off).
+# p1 pins the checkpoint MTP head (YUNSHU_DRAFT=mtp: a DFlash2 drafter next to the model would otherwise be picked; the log must say draft=mtp); p2 turns drafting off (the log must say draft=off).
 # The same greedy request with logprobs must give the same text and the same logprobs in both.
 phases = [
-  {env = {YUNSHU_VLM_DRAFT = "mtp"}, stop = "kill", step = [
-    {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = "Count from one to ten in words, separated by commas."}], max_tokens = 48, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {log = true, matches = "VLM batch runner: .*draft=mtp"}], save = {on_text = "choices.0.message.content", on_lp = "choices.0.logprobs.content"}},
+  {env = {YUNSHU_DRAFT = "mtp"}, stop = "kill", step = [
+    {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = "Count from one to ten in words, separated by commas."}], max_tokens = 48, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {log = true, matches = "Batch runner: .*draft=mtp"}], save = {on_text = "choices.0.message.content", on_lp = "choices.0.logprobs.content"}},
   ]},
-  {env = {YUNSHU_VLM_DRAFT = "off"}, stop = "kill", step = [
-    {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = "Count from one to ten in words, separated by commas."}], max_tokens = 48, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {log = true, matches = "VLM batch runner: .*draft=off"}, {json = "choices.0.message.content", eq = "${on_text}"}, {json = "choices.0.logprobs.content", eq = "${on_lp}"}]},
+  {env = {YUNSHU_DRAFT = "off"}, stop = "kill", step = [
+    {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = "Count from one to ten in words, separated by commas."}], max_tokens = 48, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {log = true, matches = "Batch runner: .*draft=off"}, {json = "choices.0.message.content", eq = "${on_text}"}, {json = "choices.0.logprobs.content", eq = "${on_lp}"}]},
   ]},
 ]

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
 
-from .manifest import Feature, LoadHooks, Traits
+from .manifest import ApcCapacity, Feature, LoadHooks, Traits
 
 
 def _qwen4_types() -> tuple[str, ...]:
@@ -85,6 +85,25 @@ def declaration(attr: str, model_type: str | None) -> object | None:
         return None
     table = getattr(load(name), attr, {})
     return table.get(mt) or table.get(mt.removesuffix("_text"))
+
+
+def apc_capacity(config: dict | None) -> ApcCapacity | None:
+    """The APC resident-size calibration the family declares for this checkpoint's text_config, or None.
+
+    The family is the arch that serves the text_config ``model_type``; its ``APC_CAPACITY`` entries are checked in
+    order and the first whose ``match`` pairs all equal the text_config values wins. None: no calibration, and the
+    APC gate admits every prompt for that shape.
+    """
+    text = (config or {}).get("text_config")
+    if not isinstance(text, dict):
+        return None
+    name = resolve(text.get("model_type"))
+    if name is None:
+        return None
+    for entry in getattr(load(name), "APC_CAPACITY", ()):
+        if all(text.get(key) == value for key, value in entry.match):
+            return entry
+    return None
 
 
 def serves_exact(model_type: object) -> str | None:

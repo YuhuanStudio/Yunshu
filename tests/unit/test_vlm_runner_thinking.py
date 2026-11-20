@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import mlx.core as mx
 
-from yunshu_engine.vlm_batch_runner import RunStats
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.batch_runner import RunStats
+from yunshu_engine.engine import Engine
 
 THINK, END_THINK, EOS = 900, 901, 2
 PIECES = {1: "a", 3: "b", 4: " answer", THINK: "<think>", END_THINK: "</think>"}
@@ -34,7 +34,7 @@ class _Tok:
 
 
 def _events(prompt_tail, generated):
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._tokenizer = _Tok()
     eng._get_eos_ids = lambda: [EOS]
 

@@ -243,7 +243,7 @@ def check_settings_env(tree: Path, env: dict, python: str | None = None) -> None
 
 # every setting the generic layer or the packed runner reads to draft; the spec-off arm must clear all of them
 DRAFTER_ENV = (
-    "YUNSHU_VLM_DRAFT",
+    "YUNSHU_DRAFT",
     "YUNSHU_DRAFT_MODEL",
     "YUNSHU_GEMMA4_ASSISTANT",
     "YUNSHU_GENERIC_HEAD",
@@ -260,7 +260,7 @@ def spec_off_env(env: dict) -> dict:
         if k not in ("YUNSHU_DRAFT_MODEL", "YUNSHU_GEMMA4_ASSISTANT")
     }
     out.update(
-        YUNSHU_VLM_DRAFT="off", YUNSHU_GENERIC_HEAD="off", YUNSHU_NGRAM_DEFAULT="0"
+        YUNSHU_DRAFT="off", YUNSHU_GENERIC_HEAD="off", YUNSHU_NGRAM_DEFAULT="0"
     )
     return out
 
@@ -1548,7 +1548,31 @@ class Runner(ExtraStages):
         toks = (overrides.get(cell_id) or {}).get("tokens") or cell.params.get("tokens") or []
         return max(cell.est_s, ps.ttft_cell_est_s(toks, int(cell.params.get("max_reps", 5))))
 
+    def canary(self, tag: str) -> dict | None:
+        """M6: one machine-state canary (a short gpuq job); None when it did not produce a sample."""
+        from . import canary
+
+        argv = ["env", f"PYTHONPATH={self.queue_tree() / 'python'}", sys.executable, "-m", "yunshu_verify.canary", "--out", "{out}"]
+        rec = self.submit_raw(f"canary.{tag}", argv, timeout_min=4, mem_gb=8, out_name=f"canary.{tag}.jsonl", quiet=True, stall_min=3)
+        if not rec.get("complete") or rec.get("rc") != 0:
+            return None
+        rows = [e for e in queue.read_events_any(Path(rec["events"])) if e.get("t") == "canary"]
+        return {m: rows[-1].get(m) for m in canary.METRICS} if rows else None
+
     def stage_speed(self) -> dict:
+        """The paired speed stage between two canaries: a machine whose speed drifted over the stage cannot give a verdict (M6)."""
+        from . import canary
+
+        pre = self.canary("pre")
+        out = self.stage_speed_pairs()
+        post = self.canary("post")
+        ok, why = canary.in_band(pre, post)
+        out["numbers"]["canary"] = {"pre": pre, "post": post, "in_band": ok, "why": why}
+        if not ok and out["status"] in ("PASS", "FAIL"):  # a result already INFRA / INCONCLUSIVE keeps its own reason
+            return self.stage_result("speed", [], [], out["numbers"], [f"canary: {why}", *(f"(was {out['status']}) " + r for r in out["reasons"][:3])])
+        return out
+
+    def stage_speed_pairs(self) -> dict:
         """TTFT and decode speed of base and candidate: both servers resident, interleaved single requests, engine-side numbers, an
         adaptive stop on the bootstrap interval (``pairedspeed``). One gpuq job, at the idle-gated (quiet) timing priority."""
         from . import pairedspeed as ps

@@ -1,7 +1,7 @@
 """Packed Qwen3.5 family (dense and MoE): ``forward.py`` packed rows, slot-buffer decode, MTP / DFlash."""
 
+from ..manifest import ApcCapacity, Support, no, yes
 from ..manifest import Feature as F
-from ..manifest import Support, no, yes
 from .hooks import Qwen35Hooks as LOAD_HOOKS  # noqa: F401  (the engine's install hook, see arch/manifest.py)
 
 MANIFEST: dict[F, Support] = {
@@ -20,6 +20,23 @@ MANIFEST: dict[F, Support] = {
         "packed rows share one forward; LoRA is rejected for the packed layer"
     ),
 }
+
+# Empirical resident size: ~160 MiB + 130 KiB per token (within 0.6% of three measured points).
+APC_CAPACITY: tuple[ApcCapacity, ...] = (
+    ApcCapacity(
+        match=(
+            ("num_hidden_layers", 64),
+            ("full_attention_interval", 4),
+            ("num_key_value_heads", 4),
+            ("head_dim", 256),
+            ("hidden_size", 5120),
+        ),
+        fixed_bytes=160 << 20,
+        per_token_bytes=130 << 10,
+        margin=1.2,  # the 20% margin covers short history growth and the chunk overhead of a nominal fit
+        calibrated_from="8K/32K/64K checkpoint resident-byte probes, Qwen3.8-27B",
+    ),
+)
 
 from ..manifest import Block as B
 

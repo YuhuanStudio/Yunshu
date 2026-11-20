@@ -53,8 +53,8 @@ probe also returns 503 while shutting down or when GPU memory use is above 95%.
 **Which speculative path is in use.** `yunshu doctor -m <model>` prints a `speculative` row, and the
 startup log has a `Speculative decoding:` line. A DFlash2 drafter that matches the model (for
 Qwen3.8-27B: `yunshu pull incoai/Qwen3.8-27B-DFlash2`) is picked up automatically from the models
-directory or the Hugging Face cache. `YUNSHU_VLM_DRAFT=mtp` forces the checkpoint's MTP head,
-`YUNSHU_VLM_DRAFT=off` turns drafting off, and a directory path picks a specific drafter. If an
+directory or the Hugging Face cache. `YUNSHU_DRAFT=mtp` forces the checkpoint's MTP head,
+`YUNSHU_DRAFT=off` turns drafting off, and a directory path picks a specific drafter. If an
 automatic drafter cannot be loaded, the server logs a warning and falls back to MTP.
 
 **A request returns 400 about the prompt or `max_tokens`.** The prompt is longer than the model's
@@ -98,7 +98,7 @@ what each model supports.
 (`~/.yunshu/cache/apc`) has one global budget per cache root and keeps a free-space reserve (the
 larger of 10% and 20 GiB); when a write fails it pauses spilling with one warning. `yunshu cache
 status` lists entries per namespace, `yunshu cache gc` removes truncated, corrupt and old-format
-entries and trims to the cap, and `YUNSHU_VLM_APC_DISK=0` turns the tier off.
+entries and trims to the cap, and `YUNSHU_APC_DISK=0` turns the tier off.
 
 ## Reporting a bug
 

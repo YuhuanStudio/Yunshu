@@ -1,5 +1,5 @@
 """``/tokenize`` and ``/apply-template`` render a conversation exactly as generation does, on the text
-path (VLMEngine text_mode) and the VLM path (VLMEngine): the family message adapter (a late system note after a
+path (Engine text_mode) and the VLM path (Engine): the family message adapter (a late system note after a
 tool result stays in place as a ``[System note]`` user turn, token-counter markers are stripped), tool-call
 history and role remaps all apply, so the previewed ids equal the ids the engine actually prefills.
 
@@ -86,7 +86,7 @@ def served(request):
     else:
         model_dir = build_qwen35_dir(session_dir("qwen35"))
     with serve(model_dir) as (client, eng):
-        assert type(eng).__name__ == "VLMEngine"
+        assert type(eng).__name__ == "Engine"
         assert eng._text_mode == (request.param == "text")
         yield client, eng
 

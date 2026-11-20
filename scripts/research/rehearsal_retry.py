@@ -52,7 +52,7 @@ def main(argv=None) -> int:
     import tfbench
 
     env = dict(kv.split("=", 1) for kv in a.env)
-    env.setdefault("YUNSHU_VLM_DRAFT", "off")
+    env.setdefault("YUNSHU_DRAFT", "off")
     s = tfbench.Srv("yunshu", env, f"-retry-{a.out.stem}", model=a.model)
     try:
         text = tfbench.make_prompt("prose", a.ctx, 1)

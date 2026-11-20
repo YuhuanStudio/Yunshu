@@ -571,7 +571,7 @@ note = "the download list row for the job is done with bytes; the cell fails, no
 [[map]]
 legacy = "route_checks.console_manage"
 cells = ["admin_cache_clear", "admin_config_and_cors", "admin_model_management_views", "admin_status_views", "console_manage_served_views", "console_manage_vlm_cache", "console_manage_no_token_leak", "console_logs_stream_opens", "console_models_local_loaded_complete"]
-note = "inventory (loaded rows have a size and are complete), cache tiers and clear on the VLM runner, the log ring, the logs/stream SSE opening (status and event-stream type), the bundle, and no token in the logs or bundle"
+note = "inventory (loaded rows have a size and are complete), cache tiers and clear on the batch runner, the log ring, the logs/stream SSE opening (status and event-stream type), the bundle, and no token in the logs or bundle"
 
 [[map]]
 legacy = "route_checks.console_events"
@@ -935,7 +935,7 @@ reason = "cell `sampling_logit_bias`: bias a first-token id from /tokenize; OOV 
 
 [[keep]]
 legacy = "verify.verify_mtp_spec"
-reason = "cell `mtp_spec_identity`: restart_case, default drafting then YUNSHU_VLM_DRAFT=off, same output (needs: 9B (mtp_head) on M5)"
+reason = "cell `mtp_spec_identity`: restart_case, default drafting then YUNSHU_DRAFT=off, same output (needs: 9B (mtp_head) on M5)"
 
 [[phase]]
 legacy = "verify.verify_controlnet"

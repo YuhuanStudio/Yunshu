@@ -13,7 +13,7 @@ description: Yunshu 如何以三個層級（logit 分歧、貪婪分歧、成對
 | 2 | 50 個固定提示詞的貪婪續寫，最多 256 個 token：完全相符與第一個不同位置 | `scripts/research/accuracy/greedy_div.py` |
 | 3 | 透過使用者實際使用的 HTTP 端點，做成對的下游評測：GSM8K、IFEval、MMLU-Pro、BFCL（工具呼叫）、needle 檢索 | `scripts/research/accuracy/paired_eval.py` |
 
-基準永遠是同一檢查點上的原生 `mlx-vlm`，且不匯入任何 Yunshu 的 kernel（沒有 batch-invariant、ragged KV、lane 或 oMLX kernel）；執行時會斷言這一點。候選則是 `VLMEngine._build_batch_runner` 安裝的內容。
+基準永遠是同一檢查點上的原生 `mlx-vlm`，且不匯入任何 Yunshu 的 kernel（沒有 batch-invariant、ragged KV、lane 或 oMLX kernel）；執行時會斷言這一點。候選則是 `Engine._build_batch_runner` 安裝的內容。
 
 ### 層級 1：teacher forcing 的 logit 對齊
 

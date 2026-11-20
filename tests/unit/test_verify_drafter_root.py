@@ -36,11 +36,11 @@ def test_explicit_settings_win(tmp_path, monkeypatch):
     env = _server_env(
         tmp_path,
         model,
-        {"YUNSHU_MODELS_DIR": "/x", "YUNSHU_VLM_DRAFT": "mtp"},
+        {"YUNSHU_MODELS_DIR": "/x", "YUNSHU_DRAFT": "mtp"},
         monkeypatch,
     )
     assert env["YUNSHU_MODELS_DIR"] == "/x"
-    assert env["YUNSHU_VLM_DRAFT"] == "mtp"
+    assert env["YUNSHU_DRAFT"] == "mtp"
 
 
 def test_org_layout_resolves_to_the_library_root(tmp_path, monkeypatch):

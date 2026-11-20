@@ -11,7 +11,7 @@ combines, per request:
   Yunshu's grammar / JSON-schema constraints.
 
 The runner only yields token ids. Detokenizing, stop strings, thinking state and
-queue delivery stay in ``VLMEngine`` so every text path reports the same way.
+queue delivery stay in ``Engine`` so every text path reports the same way.
 GPU work runs on the serialized MLX executor thread; consumers read their
 tokens from a queue on any other thread.
 """
@@ -26,15 +26,20 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import mlx.core as mx
 
-from . import hit_stages, settings
-from .constraint_eos import GrammarDeadEndError
-from . import engagement
+from . import engagement, fallbacks, hit_stages, settings
 from .idle_memory import IdleMemory
 from .sampling_defaults import effective_temperature
+from .sampling_processors import (  # noqa: F401
+    ConstraintProcessor,
+    CustomLogitsProcessor,
+    Fp32LogitsProcessor,
+    LogitBiasProcessor,
+    TokenMaskProcessor,
+)
 from .serving.busy_time import BusyMeter
 from .serving.work_scheduler import (
     AGING_S,
@@ -80,6 +85,7 @@ def _record_itl(gap: float) -> None:
 
         get_server_metrics().record_itl(gap)
     except Exception:
+        # harmless: a metrics sample is lost, no request is affected
         logger.debug("ITL recording failed", exc_info=True)
 
 
@@ -159,62 +165,6 @@ class RunStats:
         return "decode"
 
 
-class ConstraintProcessor:
-    """Adapt a Yunshu grammar/JSON constraint to the runner's logits-processor protocol.
-
-    The runner calls ``__call__`` for the first token (prompt stage) and
-    ``process_last_token`` for every later step with the token it just sampled,
-    so the constraint advances before masking the next distribution.
-    """
-
-    def __init__(self, constraint: Any, tokenizer: Any):
-        from .json_schema import apply_json_constraint
-
-        self._constraint = constraint
-        self._tokenizer = tokenizer
-        self._apply = apply_json_constraint
-        self._generated: list[int] = []
-        # Shared batch rows set ``isolate``: a dead end is recorded in ``fault`` (the runner
-        # fails this one request) instead of raising out of the whole batch step.
-        self.isolate = False
-        self.fault: BaseException | None = None
-
-    def _mask(self, logits: mx.array) -> mx.array:
-        try:
-            return self._mask_row(logits)
-        except GrammarDeadEndError as exc:
-            if not self.isolate:
-                raise
-            self.fault = exc
-            return logits
-
-    def _mask_row(self, logits: mx.array) -> mx.array:
-        fast = getattr(self._constraint, "allowed_mask", None)
-        if fast is not None:
-            mask = fast(self._tokenizer, logits.shape[-1])
-            if mask is not None:
-                if not getattr(self, "_mask_counted", False):
-                    self._mask_counted = True  # once per request, not per token
-                    engagement.count("grammar_mask_fast")
-                return mx.where(mask, logits, mx.array(float("-inf"), logits.dtype))
-        allowed = self._constraint.get_allowed_tokens(self._tokenizer, self._generated)
-        if not allowed:
-            raise GrammarDeadEndError("Grammar constraint has no valid next token")
-        return self._apply(logits, allowed)
-
-    def __call__(self, tokens: mx.array, logits: mx.array) -> mx.array:
-        return self._mask(logits)
-
-    def process_last_token(self, token: int, logits: mx.array) -> mx.array:
-        token = int(token)
-        self._generated.append(token)
-        if hasattr(self._constraint, "advance_token"):
-            self._constraint.advance_token(token)
-        else:
-            self._constraint.advance(self._tokenizer.decode([token]))
-        return self._mask(logits)
-
-
 def _row_fault(job: Any) -> BaseException | None:
     """The grammar dead end an isolated processor recorded for this row, if any."""
     for proc in (
@@ -225,22 +175,6 @@ def _row_fault(job: Any) -> BaseException | None:
         if isinstance(fault, BaseException):
             return fault
     return None
-
-
-class Fp32LogitsProcessor:
-    """Upcast logits to float32 so reported logprobs are exact.
-
-    ``logprobs = logits - logsumexp(logits)`` is computed in the model's dtype. In bf16
-    the logsumexp is rounded to about 0.1, so a near-certain token reads exactly 0.0
-    while its alternatives read -4.25 in the same row. Appended last, only for requests
-    that ask for logprobs (those already leave the fused greedy step).
-    """
-
-    def __call__(self, tokens: mx.array, logits: mx.array) -> mx.array:
-        return logits.astype(mx.float32)
-
-    def process_last_token(self, token: int, logits: mx.array) -> mx.array:
-        return logits.astype(mx.float32)
 
 
 def build_sampler(temperature: float, top_p: float, top_k: int, min_p: float):
@@ -314,61 +248,6 @@ def static_masks_only(processors) -> bool:
     )
 
 
-class LogitBiasProcessor:
-    """``logits[:, t] += bias[t]`` for the in-range ids only.
-
-    mlx-lm's own bias closure scatters every key it is given, so a user id of ``-1`` wrapped
-    to the LAST vocabulary entry (biasing a token nobody asked about) and one past the head
-    was left to the scatter's undefined behaviour; OpenAI ignores ids outside the
-    vocabulary and the text path does too (4634f98). In-range ids run the identical
-    ``at[...].add`` scatter, so their logits are unchanged bit for bit. Stateless and
-    context-free: safe for speculative verify rows and shared-batch rows alike.
-    """
-
-    context_free = True
-    # the bias is a constant per id: a speculative window applies it to every row
-    # (``pure_at``), as a plain row does, so a row that carries it still drafts
-    is_static = True
-
-    def pure_at(self, generated: int, logits: mx.array) -> mx.array:
-        return self(None, logits)
-
-    def __init__(self, biases: dict[int, float]):
-        self._biases = {int(k): float(v) for k, v in biases.items()}
-        self._vocab = -1
-        self._scatter: tuple[mx.array, mx.array] | None = None
-
-    def __call__(self, tokens, logits: mx.array) -> mx.array:
-        vocab = logits.shape[-1]
-        if vocab != self._vocab:
-            self._vocab = vocab
-            ids = [t for t in self._biases if 0 <= t < vocab]
-            self._scatter = (
-                (mx.array(ids), mx.array([self._biases[t] for t in ids]))
-                if ids
-                else None
-            )
-        if self._scatter is None:
-            return logits
-        return logits.at[..., self._scatter[0]].add(self._scatter[1])
-
-
-class CustomLogitsProcessor:
-    """A caller-supplied logits processor in the vLLM convention ``(token_ids: list[int], logits) -> logits``
-    (python API only; the HTTP validators do not accept one). The driver hands its processors the row's whole
-    token context (prompt + generated) as an array, mlx-lm's convention; this adapts it. It reads the token
-    history, so a row that carries one decodes one token per round (never drafts), and it is called once per
-    token with the row's own ``[1, V]`` logits, so solo == concurrent."""
-
-    def __init__(self, fn: Any):
-        if not callable(fn):
-            raise ValueError("logits_processors entries must be callable")
-        self._fn = fn
-
-    def __call__(self, tokens: Any, logits: mx.array) -> mx.array:
-        return cast(mx.array, self._fn([int(t) for t in tokens.tolist()], logits))
-
-
 def build_penalty_processors(
     repetition_penalty: float,
     frequency_penalty: float,
@@ -403,96 +282,6 @@ def build_penalty_processors(
     return out
 
 
-class TokenMaskProcessor:
-    """suppress_tokens / min_tokens / ignore_eos / top-nσ as one per-row
-    logits processor (first token via ``__call__``, later tokens via
-    ``process_last_token``, counting only generated tokens)."""
-
-    def __init__(
-        self,
-        *,
-        suppress: list[int] | None = None,
-        eos_ids: list[int] | None = None,
-        min_tokens: int = 0,
-        ignore_eos: bool = False,
-        top_n_sigma: float = 0.0,
-    ):
-        self._suppress = mx.array(sorted(set(suppress or [])), dtype=mx.int32)
-        self._eos = mx.array(sorted(set(eos_ids or [])), dtype=mx.int32)
-        self._min_tokens = int(min_tokens or 0)
-        self._ignore_eos = bool(ignore_eos)
-        self._n_sigma = float(top_n_sigma or 0.0)
-        self._generated = 0
-        self._block_cache: dict[tuple[int, int], mx.array] = {}
-
-    @property
-    def is_static(self) -> bool:
-        """The mask does not depend on how many tokens were generated or on the logits
-        (``suppress_tokens`` and ``ignore_eos`` only): a pure ban of a fixed id set."""
-        return not self._min_tokens and not self._n_sigma
-
-    def always_banned(self) -> frozenset[int]:
-        """Ids this processor bans on every step (the fixed ban of a static mask)."""
-        ids = set(cast(list[int], self._suppress.tolist()))
-        if self._ignore_eos:
-            ids.update(cast(list[int], self._eos.tolist()))
-        return frozenset(ids)
-
-    @staticmethod
-    def active(**kw) -> bool:
-        return bool(
-            kw.get("suppress")
-            or kw.get("min_tokens")
-            or kw.get("ignore_eos")
-            or kw.get("top_n_sigma")
-        )
-
-    def _block(self, ids: mx.array, vocab: int) -> mx.array:
-        # The id set is fixed for the request, so the (vocab,) bool mask is built once
-        # per vocab width instead of zeros + scatter on every decoded token.
-        key = (id(ids), vocab)
-        cached = self._block_cache.get(key)
-        if cached is None:
-            # ids outside [0, vocab) are ignored (a negative one would wrap onto the tail)
-            keep = [t for t in cast(list[int], ids.tolist()) if 0 <= t < vocab]
-            cached = mx.zeros((vocab,), dtype=mx.bool_)
-            if keep:
-                cached = cached.at[mx.array(keep, dtype=mx.int32)].add(True)
-            self._block_cache[key] = cached
-        return cached
-
-    def _mask(self, logits: mx.array, generated: int | None = None) -> mx.array:
-        # Functional (never writes into the caller's logits).
-        generated = self._generated if generated is None else generated
-        neg = mx.array(float("-inf"), logits.dtype)
-        vocab = logits.shape[-1]
-        if self._suppress.size:
-            logits = mx.where(self._block(self._suppress, vocab), neg, logits)
-        if self._eos.size and (self._ignore_eos or generated < self._min_tokens):
-            logits = mx.where(self._block(self._eos, vocab), neg, logits)
-        if self._n_sigma > 0:
-            top = mx.max(logits, axis=-1, keepdims=True)
-            finite = mx.where(mx.isinf(logits), top, logits)
-            sigma = mx.sqrt(mx.var(finite, axis=-1, keepdims=True))
-            logits = mx.where(logits < top - self._n_sigma * sigma, neg, logits)
-        return logits
-
-    def __call__(self, tokens: mx.array, logits: mx.array) -> mx.array:
-        return self._mask(logits)
-
-    def process_last_token(self, token: int, logits: mx.array) -> mx.array:
-        self._generated += 1
-        return self._mask(logits)
-
-    def pure_at(self, generated: int, logits: mx.array) -> mx.array:
-        """The mask after ``generated`` ``process_last_token`` calls, without counting (a
-        speculative window applies it to every row, then ``advance`` by what committed)."""
-        return self._mask(logits, generated)
-
-    def advance(self, n: int) -> None:
-        self._generated += int(n)
-
-
 def _source_image_digest(paths, fingerprint: str, image_token_index) -> int | None:
     """Exact key: same bytes + same preprocessing config -> same key; any change differs."""
     import hashlib
@@ -513,7 +302,7 @@ def _source_image_digest(paths, fingerprint: str, image_token_index) -> int | No
     return int.from_bytes(h.digest(), "little", signed=True)
 
 
-class VLMBatchRunner:
+class BatchRunner:
     """Owns the APC manager, the drafter and the shared batch scheduler."""
 
     singleflight = True
@@ -605,7 +394,12 @@ class VLMBatchRunner:
                 fp = type(proc).__name__ + json.dumps(
                     parts, sort_keys=True, default=str
                 )
-        except Exception:
+        except Exception as exc:
+            logger.warning(
+                "processor fingerprint failed (%s); image keys use pixel hashes",
+                type(exc).__name__,
+            )
+            fallbacks.record("apc_proc_fingerprint_failed", repr(exc))
             fp = None
         self._proc_fp = fp
         return fp
@@ -639,7 +433,11 @@ class VLMBatchRunner:
         if source_key is not None:
             try:
                 digest = source_key.result()
-            except Exception:
+            except Exception as exc:
+                logger.warning(
+                    "source image key failed (%s); hashing pixels", type(exc).__name__
+                )
+                fallbacks.record("apc_source_key_failed", repr(exc))
                 digest = None
             if digest is not None:
                 return int(digest)
@@ -653,7 +451,7 @@ class VLMBatchRunner:
     ):
         """Preprocess + encode images / audio for one prompt on the MLX thread.
 
-        ``audio`` is the preloaded waveform list from ``VLMEngine._audio_arg``;
+        ``audio`` is the preloaded waveform list from ``Engine._audio_arg``;
         the processor turns it into ``input_features`` (and masks), which ride
         in the prompt kwargs to the model's ``get_input_embeddings``. Returns
         ``(input_ids, prompt_kwargs, apc_semantic_hash)``. The APC salt hashes
@@ -803,7 +601,9 @@ class VLMBatchRunner:
         temperature = effective_temperature(temperature, top_k, min_p, xtc_probability)
         greedy = temperature is None or temperature < 1e-6
         if sampled and greedy:
-            engagement.count("one_token_greedy")  # the filters keep one token: decoded greedily (fused argmax, spec lane)
+            engagement.count(
+                "one_token_greedy"
+            )  # the filters keep one token: decoded greedily (fused argmax, spec lane)
         processors = list(logits_processors or [])
         # A row may draft when the engine built a drafter; the driver decides per row (``driver_allow_draft``
         # below, then ``RoundDriver.add``) which request kinds draft: sampled rows draw from a position-keyed
@@ -969,7 +769,7 @@ class VLMBatchRunner:
         try:
             self._executor.submit(self._drive_slice)
         except Exception as exc:
-            logger.exception("VLM runner could not schedule a slice")
+            logger.exception("batch runner could not schedule a slice")
             self._fail_all(exc)
 
     def busy(self) -> bool:
@@ -1023,7 +823,7 @@ class VLMBatchRunner:
         as their prompt features."""
         del alone
         if self.driver is None:
-            raise RuntimeError("VLM runner: no round driver was built for this model")
+            raise RuntimeError("batch runner: no round driver was built for this model")
         hit_stages.begin()
         if self._decode_follows(job):
             # before this follow-up looks up its prefix: resume in place when the cache can
@@ -1057,8 +857,13 @@ class VLMBatchRunner:
         if use_apc and self._apc_admit is not None:
             try:
                 use_apc = bool(self._apc_admit(mx.array(job.ids)))
-            except Exception:
-                logger.debug("APC admission check failed; using APC", exc_info=True)
+            except Exception as exc:
+                logger.warning(
+                    "APC admission check failed (%s); using APC",
+                    type(exc).__name__,
+                    exc_info=True,
+                )
+                fallbacks.record("apc_admit_failed", repr(exc))
         self._admit_driver(job, use_apc)
 
     # ── round driver ────────────────────────────────────────────────────
@@ -1316,7 +1121,7 @@ class VLMBatchRunner:
                 if id(job) not in faulted:
                     faulted.add(id(job))
                     logger.warning(
-                        "VLM runner row failed (%s); other rows continue", fault
+                        "batch runner row failed (%s); other rows continue", fault
                     )
                     (job.driver or self.driver).remove(job)
                     self._driver_jobs.pop(id(job), None)
@@ -1420,13 +1225,13 @@ class VLMBatchRunner:
                 return False
             from mlx_vlm.apc import snapshot_prompt_cache_row
 
-            from yunshu_engine.arch.qwen35 import dflash_apc_window
+            from yunshu_engine.blocks import window_store
 
             rows = snapshot_prompt_cache_row(caches, 0, clone=False)
             if rows is None:
                 return False
             offer(tokens[:held], rows, extra_hash=salt)
-            window = dflash_apc_window.store_decode_window(
+            window = window_store.store_decode_window(
                 tokens[:held], salt, tail=window_tail
             )
             logger.info(
@@ -1448,10 +1253,10 @@ class VLMBatchRunner:
         t1 = time.perf_counter()
         window = False
         if stored:
-            from yunshu_engine.arch.qwen35 import dflash_apc_window
+            from yunshu_engine.blocks import window_store
 
             # the drafter's context window that ends at this cache (DFlash lane)
-            window = dflash_apc_window.store_decode_window(
+            window = window_store.store_decode_window(
                 tokens[:held], salt, tail=window_tail
             )
         t2 = time.perf_counter()
@@ -1577,7 +1382,7 @@ class VLMBatchRunner:
         (~45 ms at 8K) ran ahead of whatever request came next, so the same prompt sent again
         waited for it (8K warm TTFT 20 -> 58 ms). It is stored when the next request is this
         conversation's follow-up (before its lookup) or when the runner goes idle."""
-        from yunshu_engine.arch.qwen35 import dflash_apc_window
+        from yunshu_engine.blocks import window_store
 
         if self.__dict__.get("_decode_pending") is not None:
             # A newer reply finished before the runner went idle: the older one is stored
@@ -1596,7 +1401,7 @@ class VLMBatchRunner:
 
                 with contextlib.suppress(Exception):
                     offer_restore_buffers(unclaimed[1])
-        pending = (group, job, list(caches), dflash_apc_window.take_decode_tail())
+        pending = (group, job, list(caches), window_store.take_decode_tail())
         self._decode_pending = pending
         executor = getattr(self, "_executor", None)
         if executor is None:
@@ -1647,7 +1452,7 @@ class VLMBatchRunner:
         except Exception as exc:  # an optimisation only: the next turn re-prefills
             from . import fallbacks
 
-            fallbacks.record("apc_store_failed", lambda: repr(exc))
+            fallbacks.record("apc_store_failed", repr(exc))
             logger.warning("deferred decode-cache store failed", exc_info=True)
         finally:
             from .kernels.buffer_cache import offer_restore_buffers
@@ -1750,6 +1555,7 @@ class VLMBatchRunner:
                     if st.prefill_done >= st.prefill_total and not st.t_prefill_end:
                         st.t_prefill_end = time.perf_counter()
         except Exception:
+            # harmless: prefill progress telemetry only
             logger.debug("driver prefill progress unavailable", exc_info=True)
 
     def memory_held(self) -> int:
@@ -1813,8 +1619,13 @@ class VLMBatchRunner:
             decision = gate.decide(
                 job.mem_est, self._committed_bytes(running), any_active=bool(running)
             )
-        except Exception:
-            logger.debug("memory gate failed; admitting", exc_info=True)
+        except Exception as exc:
+            logger.warning(
+                "memory gate failed (%s); admitting without it",
+                type(exc).__name__,
+                exc_info=True,
+            )
+            fallbacks.record("memory_gate_failed", repr(exc))
             return False
         if decision.refuse:
             from .memory_admission import MemoryAdmissionError, PromptTooLongError
@@ -1962,8 +1773,11 @@ class VLMBatchRunner:
             try:
                 hold_wired_for_generation()
                 engagement.count("wired_limit_generation")
-            except Exception:  # noqa: BLE001
-                logger.debug("wired limit hold failed", exc_info=True)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "wired limit hold failed (%s)", type(exc).__name__, exc_info=True
+                )
+                fallbacks.record("wired_hold_failed", repr(exc))
 
     def _busy_for_decode_store(self) -> bool:
         with self._lock:
@@ -2053,7 +1867,7 @@ class VLMBatchRunner:
                     self._admit(job, alone)
                     self._track_prefix_producer(job)
                 except Exception as exc:
-                    logger.exception("VLM runner admission failed")
+                    logger.exception("batch runner admission failed")
                     self._emit(job, exc)
                 pending.remove(job)
             if waiting:
@@ -2063,12 +1877,15 @@ class VLMBatchRunner:
             pending = []
             try:
                 self._shed_under_pressure()
-            except Exception:
-                logger.debug("pressure shedding failed", exc_info=True)
+            except Exception as exc:
+                logger.warning(
+                    "pressure shedding failed (%s)", type(exc).__name__, exc_info=True
+                )
+                fallbacks.record("pressure_shed_failed", repr(exc))
             if self._driver_jobs:
                 self._step_driver(primary)
         except Exception as exc:
-            logger.exception("VLM runner step failed; failing active requests")
+            logger.exception("batch runner step failed; failing active requests")
             for job in [*pending, *waiting]:
                 self._emit(job, exc)
             for job in self._driver_jobs.values():

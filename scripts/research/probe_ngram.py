@@ -141,8 +141,8 @@ def main():
         for rep in range(a.reps):
             t.YUNSHU_SRC = str(a.src / "python")
             env = dict(
-                YUNSHU_VLM_APC_DISK="0",
-                YUNSHU_VLM_APC_MEMORY_GB="0",
+                YUNSHU_APC_DISK="0",
+                YUNSHU_APC_MEMORY_GB="0",
                 YUNSHU_NEXT_TURN_PREFILL="off",
                 YUNSHU_CONSOLE="0",
                 YUNSHU_NGRAM_DEFAULT="0",

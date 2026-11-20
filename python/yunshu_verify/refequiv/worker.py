@@ -1,6 +1,6 @@
 """One engine under the Metal dispatch interposer: capture a decode round and a prefill span, count hot calls, time host steps.
 
-Run as a script (``python worker.py ...``) with ``PYTHONPATH=<tree>/python`` and ``DYLD_INSERT_LIBRARIES=libmetalrt_trace4.dylib``;
+Run as a script (``python worker.py ...``) with ``PYTHONPATH=<tree>/python`` and ``DYLD_INSERT_LIBRARIES=libmetalrt_trace5.dylib``;
 it imports only the standard library and the tree's ``yunshu_engine`` (never ``yunshu_verify``: the base tree's copy of it is a
 different version). The refactor equivalence runner starts one worker per tree and drives both over stdin/stdout.
 
@@ -38,7 +38,7 @@ COUNT_STEPS = 4  # steps CAP_STEP.. whose Python calls are counted
 def load_lib():
     path = os.environ.get("DYLD_INSERT_LIBRARIES", "")
     if "metalrt_trace" not in path:
-        raise SystemExit("start with DYLD_INSERT_LIBRARIES=libmetalrt_trace4.dylib")
+        raise SystemExit("start with DYLD_INSERT_LIBRARIES=libmetalrt_trace5.dylib")
     cdll = ctypes.CDLL(path)
     if not hasattr(cdll, "metalrt_cap_dump"):
         raise SystemExit(
@@ -59,6 +59,18 @@ def dump_bytes(cdll) -> str:
     n = cdll.metalrt_cap_dump_bytes(None, 0)
     buf = ctypes.create_string_buffer(n + 1)
     cdll.metalrt_cap_dump_bytes(buf, n + 1)
+    return buf.value.decode()
+
+
+def dump_cbs(cdll) -> str:
+    """One line per command buffer of the capture window (first dispatch, last dispatch, start_us, end_us); "" without the export."""
+    if not hasattr(cdll, "metalrt_cap_dump_cbs"):
+        return ""
+    cdll.metalrt_cap_dump_cbs.argtypes = [ctypes.c_char_p, ctypes.c_long]
+    cdll.metalrt_cap_dump_cbs.restype = ctypes.c_long
+    n = cdll.metalrt_cap_dump_cbs(None, 0)
+    buf = ctypes.create_string_buffer(n + 1)
+    cdll.metalrt_cap_dump_cbs(buf, n + 1)
     return buf.value.decode()
 
 
@@ -138,6 +150,7 @@ class Probe:
             n = self.cdll.metalrt_cap_end()
         self.captured[name] = dump(self.cdll)
         self.captured[f"{name}_bytes"] = dump_bytes(self.cdll)
+        self.captured[f"{name}_cbs"] = dump_cbs(self.cdll)
         self.cdll.metalrt_cap_free()
         if not n:
             raise RuntimeError(
@@ -175,12 +188,27 @@ async def run(args) -> int:
 
     from yunshu_engine import settings
     from yunshu_engine.types import EngineConfig
-    from yunshu_engine.vlm_engine import VLMEngine
+    try:  # tool code, not product compatibility: the trees under test span the engine module rename
+        from yunshu_engine.engine import Engine as VLMEngine
+    except ImportError:
+        from yunshu_engine.vlm_engine import VLMEngine
+
+    def set_setting(suffix: str, value) -> None:
+        # tool code, not product compatibility: it drives trees from before and after the setting rename
+        for prefix in ("YUNSHU_", "YUNSHU_" + "VLM_"):
+            try:
+                settings.set_override(prefix + suffix, value)
+                return
+            except KeyError:
+                continue
+        raise KeyError(suffix)
 
     cdll = load_lib()
     if args.mode == "mtp":
-        settings.set_override("YUNSHU_VLM_DRAFT", "mtp")
-    settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", 1.0)
+        set_setting("DRAFT", "mtp")
+    set_setting("APC_MEMORY_GB", 1.0)
+    # the probe prompt is the same text in every process: a persistent SSD tier (the user config) would serve a later process from the earlier one's checkpoints
+    set_setting("APC_DISK", False)
     engine = VLMEngine(args.model, EngineConfig(prefill_step_size=2048))
     await engine.start()
     tok = engine._processor.tokenizer
@@ -222,6 +250,8 @@ async def run(args) -> int:
         "decode_trace": probe.captured["decode"],
         "prefill_bytes": probe.captured.get("prefill_bytes", ""),
         "decode_bytes": probe.captured.get("decode_bytes", ""),
+        "prefill_cbs": probe.captured.get("prefill_cbs", ""),
+        "decode_cbs": probe.captured.get("decode_cbs", ""),
         "decode_counts": dict(probe.counts),
         "pid": os.getpid(),
     }

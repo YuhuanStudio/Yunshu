@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 
 from yunshu_engine import keyed_sampling as ks
+from yunshu_engine.batch_runner import RowParams
 from yunshu_engine.keyed_sampling import KeyedSampler
-from yunshu_engine.vlm_batch_runner import RowParams
 
 V = 5000
 

@@ -97,7 +97,7 @@ def test_copy_graft_retains_long_context_sum_policy(monkeypatch):
 
     from yunshu_engine.arch.qwen35 import dflash_fast
 
-    source = Path(__file__).parents[2] / "python/yunshu_engine/vlm_engine.py"
+    source = Path(__file__).parents[2] / "python/yunshu_engine/engine.py"
     tree = ast.parse(source.read_text())
     branch = next(
         n

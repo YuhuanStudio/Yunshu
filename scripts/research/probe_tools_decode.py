@@ -79,7 +79,7 @@ def main():
     rows = []
     for grammar in ("1", "0"):
         env = {
-            "YUNSHU_VLM_DRAFT": tfbench.D,
+            "YUNSHU_DRAFT": tfbench.D,
             "YUNSHU_AUTH_DISABLED": "1",
             "YUNSHU_TOOL_GRAMMAR": grammar,
         }

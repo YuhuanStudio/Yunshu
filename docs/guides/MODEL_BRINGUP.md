@@ -11,7 +11,7 @@ the gap is listed in section 5. Record results in [MODEL_SUPPORT](MODEL_SUPPORT.
 layer chosen by `LayerRegistry.select` (`python/yunshu_engine/round_driver/layer.py`, class `LayerRegistry`, order
 `FlashNextLayer`, `PackedLayer`, `DenseLayer`, `GenericLayer`; the first whose `supports` holds wins). The generic
 layer always supports the model, so every family has a layer. Text-only mlx-lm models are rows of the same driver
-(`VLMEngine(text_mode=True)`, loaded through `round_driver/textlm.py`); there is no separate single-request path. See
+(`Engine(text_mode=True)`, loaded through `round_driver/textlm.py`); there is no separate single-request path. See
 [ROUND_DRIVER](ROUND_DRIVER.md).
 
 **Families are declared data, not branches.** A family is an arch package, `python/yunshu_engine/arch/<name>/`,
@@ -25,7 +25,7 @@ whose module-level declarations are read through `python/yunshu_engine/arch/regi
 | `PREFILL_ONLY_CACHES` | arch package | `GenericLayer.__init__` via `registry.declaration` (`layer.py:343`) |
 | `TRAITS: dict[str, Traits]` (chat encoder, message adapter, thinking default, name hints, assistant drafter) | arch package | `registry.traits()` |
 | `defer_cache_types()` (cache classes whose APC checkpoints are captured lazily) | arch package | `apc_manager._extra_defer_types` (`apc_manager.py:937`) |
-| `single_image_only_types()` | arch package | `vlm_engine` image intake (`vlm_engine.py:~4823`) via `registry.collect` |
+| `single_image_only_types()` | arch package | `engine` image intake (`engine.py:~4823`) via `registry.collect` |
 
 **The engine-wide family guard.** `tests/unit/test_family_branch_guard.py` scans all of `python/yunshu_engine` and
 `python/yunshu_gateway` for code-level family references (identifiers, imports, non-docstring strings). Family
@@ -57,8 +57,8 @@ checkpoints, `scripts/dev/prior_art_check.py` searches without importing MLX or 
 
 1. Check the upstream model directory exists (`mlx-vlm/mlx_vlm/models/<model_type>/`). The engine serves what mlx-vlm
    loads; there is no Yunshu-side loader for a family upstream does not have.
-2. The engine loads the checkpoint in `VLMEngine.load` (`python/yunshu_engine/vlm_engine.py`). Preflight runs first:
-   `_preflight_memory` (`vlm_engine.py:~2446`) refuses a load whose weights leave no room, before the weights are read.
+2. The engine loads the checkpoint in `Engine.load` (`python/yunshu_engine/engine.py`). Preflight runs first:
+   `_preflight_memory` (`engine.py:~2446`) refuses a load whose weights leave no room, before the weights are read.
    `moe_pack.unsupported_pack_reason` refuses packs with a custom expert codec, so they fail at load.
 3. Receipt: the `load` cell of `scripts/research/model_family_check.py` (step 1 of section 3).
 
@@ -99,8 +99,8 @@ CHECKPOINT_ALIASES = {
    `test_manifest_matches_the_layer_caps` checks that the layer and the manifest agree (the `LAYERS` dict at
    `test_arch_manifest.py:20`). The features a new family usually decides:
    - `SPEC_MTP`, `SPEC_DFLASH`, `SPEC_NGRAM`: which drafters it takes. **These are the speculation selection.**
-     `registry.is_spec_model_type` returns true when SPEC_MTP or SPEC_DFLASH is supported. `vlm_engine` asks it
-     (`VLMEngine.is_spec_model_type`, `vlm_engine.py:~2371`; `spec_family` at `~2835`). `_SPEC_MODEL_TYPES` no longer exists.
+     `registry.is_spec_model_type` returns true when SPEC_MTP or SPEC_DFLASH is supported. `engine` asks it
+     (`Engine.is_spec_model_type`, `engine.py:~2371`; `spec_family` at `~2835`). `_SPEC_MODEL_TYPES` no longer exists.
    - `KV_INT8`, `SPLIT_INVARIANT_PREFILL`, `REPLAY_SLOTS`, `SLOT_DECODE`, `LAZY_HEAD`, `PER_TOKEN_ROWS`, `ROW_ADAPTERS`:
      what the packed layers rely on. The generic layer declares most of them `no` (`arch/generic/__init__.py`).
 3. **Blocks.** `BLOCKS` declares all of `Block` (`manifest.py`, `validate_blocks`). Current declarations: generic engages
@@ -110,18 +110,18 @@ CHECKPOINT_ALIASES = {
    (`arch/manifest.py`, `Traits`):
    - `chat_encoder`: a module inside the arch package that declares the Traits, resolved by
      `registry.chat_encoder(model_type)`. It exposes `install(tokenizer, processor)` (the engine installs it at load,
-     `vlm_engine.py:~1056`), `render` and `CARD_TEMPLATE` (what the model card reads when a checkpoint ships no
+     `engine.py:~1056`), `render` and `CARD_TEMPLATE` (what the model card reads when a checkpoint ships no
      template, so it must declare only what `render` supports). DeepSeek-V4 names `deepseek_v4_chat`, which lives at
      `arch/generic/deepseek_v4_chat.py`.
    - `adapt_messages`: `False` skips the generic message adapter when the encoder owns message shaping
-     (`vlm_engine.py:~4468`). DeepSeek-V4 sets it.
-   - `thinking_default`: reasoning default when the request does not set one (`vlm_engine.py:~3780`). Gemma 4 sets `False`.
+     (`engine.py:~4468`). DeepSeek-V4 sets it.
+   - `thinking_default`: reasoning default when the request does not set one (`engine.py:~3780`). Gemma 4 sets `False`.
    - `name_hints`: model-name substrings that also select the traits when the `model_type` matches nothing
      (`registry.traits(model_type, model_name)`).
-   - `draft_assistant`: allows the family's assistant drafter (`YUNSHU_GEMMA4_ASSISTANT`, `vlm_engine.py:~3262`).
+   - `draft_assistant`: allows the family's assistant drafter (`YUNSHU_GEMMA4_ASSISTANT`, `engine.py:~3262`).
    Today `TRAITS` in `arch/generic/__init__.py` declares `deepseek_v4` and `gemma4`.
 5. **Single-image models.** `single_image_only_types()` (arch package) lists `model_type`s whose processor takes one image.
-   `vlm_engine` keeps the first image for them (`vlm_engine.py:~4823`). Add the family there, not in engine code.
+   `engine` keeps the first image for them (`engine.py:~4823`). Add the family there, not in engine code.
 6. **Which layer serves it.** `GenericLayer.supports` is always true (`round_driver/layer.py`, the fallback). A family
    needs no new layer. It is served by the generic layer unless its structure matches the packed (Qwen3.5 / Qwen4) or
    dense (`dense.supports`, a structural probe, `round_driver/dense.py`) layers. A new layer class needs
@@ -129,7 +129,7 @@ CHECKPOINT_ALIASES = {
    dict of `test_arch_manifest.py`.
 7. **Speculation.** Packed and Flash-Next layers own their drafters (MTP head, DFlash batch, `FlashNextHead`). The
    generic layer takes no head: `GenericLayer.drafters` (`round_driver/layer.py`) raises when it is given one. Its drafters are the per-row ones in section (f). The packed path is selected only when
-   `is_spec_model_type` is true and `_round_driver_wanted` holds (`vlm_engine.py:~2835-2850`); otherwise the generic
+   `is_spec_model_type` is true and `_round_driver_wanted` holds (`engine.py:~2835-2850`); otherwise the generic
    layer runs with spec off and logs that speculation is not available.
 
 ### (d) Caches: APC, SSD tier, prefill-only slots
@@ -184,7 +184,7 @@ Tests: `tests/unit/test_prefill_only_caches.py`, `tests/unit/test_round_driver_g
 
 ### (f) Drafters through the generic layer
 
-Generic drafters are per row and optional, built by `vlm_engine._generic_row_drafters` (`vlm_engine.py:3208`) through
+Generic drafters are per row and optional, built by `engine._generic_row_drafters` (`engine.py`) through
 `round_driver/draftlm.build_row_drafters` (`draftlm.py:166`):
 
 - the model-free n-gram / suffix drafter (`round_driver/ngram.py`), enabled by `YUNSHU_NGRAM_DEFAULT` or a per-request
@@ -200,7 +200,7 @@ Generic drafters are per row and optional, built by `vlm_engine._generic_row_dra
 
 **Scope and failure.** Greedy lone rows only (`draftlm.py` header). Every kept token is the verifier's top-1 over the
 window, so a drafter changes speed, not which tokens are output. `build_row_drafters` raises `RuntimeError` when a requested drafter
-fails to load (`draftlm.py`), and `vlm_engine._generic_row_drafters` has no handler: a requested drafter that cannot
+fails to load (`draftlm.py`), and `engine._generic_row_drafters` has no handler: a requested drafter that cannot
 load stops the load, it does not run silently without the drafter.
 
 **Matrix.** `python/yunshu_engine/path_matrix.json` records each feature's generic cell (`engaged`, `na`, `partial`,
@@ -210,9 +210,9 @@ load stops the load, it does not run silently without the drafter.
 
 The generic layer's memory numbers are measured on the real model, not read only from the config.
 
-- **Load preflight.** `VLMEngine._preflight_memory` (`vlm_engine.py:~2446`) asks `memory_admission.plan_load`
+- **Load preflight.** `Engine._preflight_memory` (`engine.py:~2446`) asks `memory_admission.plan_load`
   (`memory_admission.py:272`) whether weights, the OS reserve and a minimum KV fit.
-- **Probes.** `VLMEngine._build_memory_gate(measure=generic_layer)` (`vlm_engine.py:~2406`, called at `~3140`) runs,
+- **Probes.** `Engine._build_memory_gate(measure=generic_layer)` (`engine.py:~2406`, called at `~3140`) runs,
   only when the generic layer serves the model:
   - `generic.measure_cache_cost` (`round_driver/generic.py:216`): two short prefills; bytes per token that stay for decode,
     and bytes per token of the prefill-only slots;
@@ -224,7 +224,7 @@ The generic layer's memory numbers are measured on the real model, not read only
 - **Decision.** `MemoryGate.decide` (`:549`): with no active row, refuse when the estimate exceeds the free Metal working
   set; otherwise hold while headroom is short, pressure is critical, or swap grew by more than `SWAP_GROWTH_BYTES`
   (`:43`, 512 MiB). An idle server always admits its first request. Refusals carry `memory_limit` / `prompt_too_long`.
-- **APC reserve from the same numbers.** Unless `YUNSHU_VLM_APC_RESERVE_GB` is set (`settings.py:204`), the gate's
+- **APC reserve from the same numbers.** Unless `YUNSHU_APC_RESERVE_GB` is set (`settings.py:204`), the gate's
   `apc_reserve_bytes` (`:468`) sets the store reserve: the next request's estimate at the checkpoint's context, less the
   checkpoint's own KV. It is None when the workspace was not measured, and the static reserve applies.
 - **Fail-open.** An exception inside the gate logs and admits the request. The memory receipt in section 3 must show

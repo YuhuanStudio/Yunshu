@@ -5,7 +5,7 @@ import copy
 import mlx.core as mx
 import pytest
 
-from yunshu_engine.round_driver.verify import native_chain_forward
+from yunshu_engine.arch.qwen4.native_chain import native_chain_forward
 
 
 def _native_class():

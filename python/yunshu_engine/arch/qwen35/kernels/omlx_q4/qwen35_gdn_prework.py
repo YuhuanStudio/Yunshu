@@ -16,7 +16,7 @@ donor kernel: the in-kernel sigmoid uses MLX's own unary formula
 (exp-of-abs), which the challenge swept bit-exact over all finite bf16
 inputs; the RMS applies the ones-weight rounding then the separate scalar
 multiply's rounding — the composed chain's two casts. The RMS eps follows
-mlx-lm ``normalize_qk`` (see ``apply_qwen35_vlm_qk_norm_patch``).
+mlx-lm ``normalize_qk`` (the class-level install is owned by ``gdn_qk_eps.install_lossless_default``).
 
 For S=2, the next conv state retains one row from the old conv state.
 Longer verify windows fill the entire next state from the new qkv rows.
@@ -763,7 +763,7 @@ def _kernel():
     global _KERNEL
     if _KERNEL is None:
         _KERNEL = mx.fast.metal_kernel(
-            name="omlx_qwen35_gdn_prework",
+            name="omlx_qwen35_gdn_prework_q4",
             input_names=["qkv", "conv_state", "conv_w", "q_scale", "k_scale"],
             output_names=["q_out", "k_out", "v_out", "conv_out"],
             source=_SOURCE,
@@ -812,7 +812,7 @@ def _qwen4_decode_kernel():
     global _QWEN4_DECODE_KERNEL
     if _QWEN4_DECODE_KERNEL is None:
         _QWEN4_DECODE_KERNEL = mx.fast.metal_kernel(
-            name="omlx_qwen4_gdn_decode_prework",
+            name="omlx_qwen4_gdn_decode_prework_q4",
             input_names=[
                 "qkv",
                 "conv_state",
@@ -928,7 +928,7 @@ def _qwen4_prefill_kernels():
     if _QWEN4_PREFILL_KERNELS is None:
         _QWEN4_PREFILL_KERNELS = (
             mx.fast.metal_kernel(
-                name="omlx_qwen4_gdn_prefill_prework",
+                name="omlx_qwen4_gdn_prefill_prework_q4",
                 input_names=[
                     "qkv",
                     "conv_state",
@@ -941,7 +941,7 @@ def _qwen4_prefill_kernels():
                 source=_qwen4_prefill_prework_source(),
             ),
             mx.fast.metal_kernel(
-                name="omlx_qwen4_gdn_prefill_norm_gate",
+                name="omlx_qwen4_gdn_prefill_norm_gate_q4",
                 input_names=["y", "z", "norm_w", "eps"],
                 output_names=["out"],
                 source=_qwen4_prefill_norm_gate_source(),
@@ -1059,7 +1059,7 @@ def _qwen4_norm_gate_kernel():
     global _QWEN4_NORM_GATE_KERNEL
     if _QWEN4_NORM_GATE_KERNEL is None:
         _QWEN4_NORM_GATE_KERNEL = mx.fast.metal_kernel(
-            name="omlx_qwen4_gdn_decode_norm_gate",
+            name="omlx_qwen4_gdn_decode_norm_gate_q4",
             input_names=["y", "z", "norm_w", "eps"],
             output_names=["out"],
             source=_QWEN4_NORM_GATE_SOURCE,
@@ -1100,7 +1100,7 @@ def _qwen4_decode_step_kernel():
     global _QWEN4_DECODE_STEP_KERNEL
     if _QWEN4_DECODE_STEP_KERNEL is None:
         _QWEN4_DECODE_STEP_KERNEL = mx.fast.metal_kernel(
-            name="omlx_qwen4_gdn_decode_step",
+            name="omlx_qwen4_gdn_decode_step_q4",
             input_names=[
                 "qkv",
                 "z",
@@ -1195,7 +1195,7 @@ def qwen4_batch_decode_step_fused(
     global _QWEN4_BATCH_DECODE_STEP_KERNEL
     if _QWEN4_BATCH_DECODE_STEP_KERNEL is None:
         _QWEN4_BATCH_DECODE_STEP_KERNEL = mx.fast.metal_kernel(
-            name="omlx_qwen4_gdn_batch_decode_step",
+            name="omlx_qwen4_gdn_batch_decode_step_q4",
             input_names=[
                 "qkv", "z", "b_in", "a_in", "conv_state", "conv_w", "q_scale",
                 "A_log", "dt_bias", "state_in", "norm_w", "eps",
@@ -1227,7 +1227,7 @@ def _qwen4_verify_step_kernel(states: bool):
     kernel = _QWEN4_VERIFY_STEP_KERNELS.get(states)
     if kernel is None:
         kernel = _QWEN4_VERIFY_STEP_KERNELS[states] = mx.fast.metal_kernel(
-            name="omlx_qwen4_gdn_verify_step" + ("_states" if states else ""),
+            name="omlx_qwen4_gdn_verify_step_q4" + ("_states" if states else ""),
             input_names=[
                 "proj",
                 "conv_state",
@@ -1950,32 +1950,9 @@ def _qwen35_verify_normalize_qk(layer, q, k):
     return normalize_qk(q, k, inv_scale=k.shape[-1] ** -0.5, eps=1e-6)
 
 
-def apply_qwen35_vlm_qk_norm_patch() -> bool:
-    """Normalize mlx-vlm Qwen3.5 GDN q/k like mlx-lm ``normalize_qk``.
-
-    mlx-vlm adds the l2norm eps to mean(x^2) instead of sum(x^2), which
-    differs from the reference model and from the mlx-lm path. The fused
-    prework kernel above implements the patched form.
-    """
-    from mlx_vlm.models.qwen3_5 import language as q35
-    from mlx_vlm.models.qwen3_5.speculative_verifier import Qwen3_5BatchInvariantForward
-
-    gdn_cls = q35.Qwen3_5GatedDeltaNet
-    if gdn_cls.__dict__.get("_normalize_qk") is _qwen35_normalize_qk:
-        return False
-    gdn_cls._normalize_qk = _qwen35_normalize_qk
-    Qwen3_5BatchInvariantForward._normalize_gated_delta_qk = staticmethod(
-        _qwen35_verify_normalize_qk
-    )
-    logger.info("mlx-vlm Qwen3.5 GDN q/k normalization follows mlx-lm normalize_qk")
-    return True
-
-
 def apply_qwen35_gdn_prework_patch() -> bool:
     """Install fused prework at ordinary decode and speculative entry points."""
     global _PATCHED
-    # The fused kernel assumes the patched q/k normalization.
-    apply_qwen35_vlm_qk_norm_patch()
     if _PATCHED:
         return True
     if not mx.metal.is_available():
@@ -2058,6 +2035,10 @@ def apply_qwen35_gdn_prework_patch() -> bool:
         return result
 
     def decode(self, inputs, mask=None, cache=None, **kwargs):
+        # The patch lives on the shared Qwen3.5 class: only Flash-Next (Qwen4) instances take it, every other
+        # model (27B) keeps whatever was installed before (the oMLX prework patch, or stock).
+        if not _is_qwen4_gdn(self):
+            return original(self, inputs, mask=mask, cache=cache, **kwargs)
         # Runtime extensions (for example capture/verification keywords)
         # must keep their original implementation and cache semantics.
         if kwargs:
@@ -2169,6 +2150,8 @@ def apply_qwen35_gdn_prework_patch() -> bool:
         return result
 
     def verify(verifier, layer, inputs, mask, cache):
+        if not _is_qwen4_gdn(layer):
+            return original_verify(verifier, layer, inputs, mask, cache)
         length = inputs.shape[1]
         # The fused prework emits either the stock Qwen3.5 RMS scaling or
         # the stock Qwen4 L2 scaling (L2 kernel variant), bit-exact to the

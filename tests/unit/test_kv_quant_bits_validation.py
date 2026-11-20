@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 
 
 def _model_dir(tmp_path, bits):
@@ -24,18 +24,18 @@ def _model_dir(tmp_path, bits):
 )
 def test_valid_bits_from_model_settings_apply(monkeypatch, tmp_path, bits, expected):
     monkeypatch.delenv("YUNSHU_KV_QUANT_BITS", raising=False)
-    assert VLMEngine._text_kv_format(_model_dir(tmp_path, bits)) == expected
+    assert Engine._text_kv_format(_model_dir(tmp_path, bits)) == expected
 
 
 def test_invalid_bits_from_model_settings_are_a_load_error(monkeypatch, tmp_path):
     monkeypatch.delenv("YUNSHU_KV_QUANT_BITS", raising=False)
     with pytest.raises(RuntimeError, match="unsupported KV quantization"):
-        VLMEngine._text_kv_format(_model_dir(tmp_path, 5))
+        Engine._text_kv_format(_model_dir(tmp_path, 5))
 
 
 def test_no_setting_is_lossless(monkeypatch, tmp_path):
     monkeypatch.delenv("YUNSHU_KV_QUANT_BITS", raising=False)
-    assert VLMEngine._text_kv_format(_model_dir(tmp_path, None)) == "bf16"
+    assert Engine._text_kv_format(_model_dir(tmp_path, None)) == "bf16"
 
 
 def test_every_hardware_tier_is_lossless_kv():
@@ -52,9 +52,9 @@ def test_every_hardware_tier_is_lossless_kv():
 
 def test_explicit_off_beats_model_settings(monkeypatch, tmp_path):
     monkeypatch.setenv("YUNSHU_KV_QUANT_BITS", "off")
-    assert VLMEngine._text_kv_format(_model_dir(tmp_path, 4)) == "bf16"
+    assert Engine._text_kv_format(_model_dir(tmp_path, 4)) == "bf16"
 
 
 def test_model_settings_still_applies_when_env_unset(monkeypatch, tmp_path):
     monkeypatch.delenv("YUNSHU_KV_QUANT_BITS", raising=False)
-    assert VLMEngine._text_kv_format(_model_dir(tmp_path, 4)) == "q4"
+    assert Engine._text_kv_format(_model_dir(tmp_path, 4)) == "q4"

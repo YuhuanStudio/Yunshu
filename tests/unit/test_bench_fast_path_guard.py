@@ -11,7 +11,7 @@ def test_disabled_fast_path_is_found_in_the_server_log():
     from scripts.research import tfbench
 
     log = (
-        "INFO VLM batch runner: ... draft=dflash\n"
+        "INFO Batch runner: ... draft=dflash\n"
         "WARNING yunshu_engine.blocks.kv: ragged KV off: Qwen3.5 attention computes"
         " in mlx.core.float16, the kernels take bf16\n"
     )

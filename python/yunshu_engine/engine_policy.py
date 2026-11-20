@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Engine policy helpers VLMEngine reads at load time: the quantization override string and the
+"""Engine policy helpers Engine reads at load time: the quantization override string and the
 model's context window."""
 
 

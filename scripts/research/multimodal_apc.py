@@ -304,11 +304,11 @@ async def run(a):
     import httpx
 
     from yunshu_engine import settings
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
     from yunshu_gateway.engine import set_engine
     from yunshu_gateway.main import create_app
 
-    engine = VLMEngine(a.model)
+    engine = Engine(a.model)
     await engine.start()
     set_engine(engine)
     app = create_app()
@@ -337,8 +337,8 @@ async def run(a):
                         k: settings.get(k)
                         for k in (
                             "YUNSHU_KV_PRECISION",
-                            "YUNSHU_VLM_APC_WARM",
-                            "YUNSHU_VLM_DRAFT",
+                            "YUNSHU_APC_WARM",
+                            "YUNSHU_DRAFT",
                         )
                     },
                     "versions": {

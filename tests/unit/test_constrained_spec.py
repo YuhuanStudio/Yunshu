@@ -6,14 +6,14 @@ import mlx.core as mx
 import pytest
 
 from yunshu_engine.arch.qwen35 import mtp_lane
-from yunshu_engine.vlm_batch_runner import _DONE, VLMBatchRunner
+from yunshu_engine.batch_runner import _DONE, BatchRunner
 
 
 @pytest.mark.parametrize("kind", ["mtp", "dflash"])
 @pytest.mark.parametrize("constrained", [False, True])
 def test_guided_logprob_request_keeps_spec(monkeypatch, kind, constrained):
     monkeypatch.setitem(mtp_lane._STATE, "enabled", True)
-    runner = VLMBatchRunner(
+    runner = BatchRunner(
         SimpleNamespace(
             language_model=SimpleNamespace(
                 speculative_verify_dflash_hidden=lambda: None
@@ -36,6 +36,7 @@ def test_guided_logprob_request_keeps_spec(monkeypatch, kind, constrained):
 
 
 from yunshu_engine import tool_call_grammar as tcg  # noqa: E402
+from yunshu_engine.batch_runner import ConstraintProcessor  # noqa: E402
 from yunshu_engine.constrained_spec import (  # noqa: E402
     ConstraintGuide,
     SpecRequest,
@@ -43,7 +44,6 @@ from yunshu_engine.constrained_spec import (  # noqa: E402
     normalize_rows,
 )
 from yunshu_engine.grammar_constraint import ConstraintFactory  # noqa: E402
-from yunshu_engine.vlm_batch_runner import ConstraintProcessor  # noqa: E402
 
 SPECIALS = [
     "<tool_call>",

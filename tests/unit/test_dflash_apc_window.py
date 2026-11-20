@@ -1,6 +1,6 @@
 import pytest
 
-from yunshu_engine.arch.qwen35 import dflash_apc_window as w
+from yunshu_engine.blocks import window_store as w
 
 
 @pytest.fixture(autouse=True)

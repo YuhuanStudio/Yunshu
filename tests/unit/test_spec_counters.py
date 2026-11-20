@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from yunshu_engine.vlm_batch_runner import RunStats
+from yunshu_engine.batch_runner import RunStats
 from yunshu_gateway import x_yunshu
 
 

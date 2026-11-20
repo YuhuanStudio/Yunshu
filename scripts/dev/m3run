@@ -13,6 +13,8 @@
 # A job queued behind that lock abandons itself when its local client is gone (the helper's sshd session for it
 # died, so the job was reparented): it re-checks between short timed lock attempts (lockf -t) and exits. See
 # client_gone below and m3run_guard.client_gone (the rule the --status view uses to flag such orphans).
+# A RUNNING job is watched the same way: every 2 s a watcher on the helper runs m3run_guard.py client-gone; when
+# the client is gone it kills the job's process tree by pid (never pkill), releases the lock and exits 76.
 # --committed ships HEAD only (no uncommitted tracked edits); use it for reproducible runs such as m3sweep's.
 # Stall guard: once the job starts, if it prints nothing for M minutes (default 15, --stall-min 0 disables) the
 # guard kills that job's process tree on the helper by pid (never pkill) and exits 124. Pure logic lives in
@@ -90,6 +92,7 @@ cd $(q1 "$REPO")
 grep -qx '.m3-wt/' .git/info/exclude || printf '.m3-wt/\n' >> .git/info/exclude
 mkdir -p .m3-home/models .m3-home/tmp .uv-cache .m3-wt .m3-home/m3run-jobs
 client=\$PPID   # the sshd session that spawned this shell; if it dies this shell is reparented (see client_gone)
+export M3RUN_TOP=\$\$ M3RUN_CLIENT=\$client   # the queued shell's pid and client, read by the running-job watcher
 export M3RUN_REC=$recq
 printf 'id=%s\nstate=queued\nlock=%s\npid=%s\nclient=%s\nqueued=%s\nwt=%s\ncmd=%s\n' $job $lock "\$\$" "\$client" "\$(date +%s)" $wtq $cmdq > "\$M3RUN_REC"
 trap 'rm -f -- "\$M3RUN_REC" $acqq' EXIT
@@ -109,8 +112,31 @@ run() {
   wt=.m3-wt/$(q1 "$name")-$job
   jtmp=\$PWD/.m3-home/tmp/$job
   top=\$PWD
-  trap 'cd "\$top"; git worktree remove --force "\$wt" >/dev/null 2>&1 || rm -rf -- "\$wt"; git worktree prune; rm -rf -- "\$jtmp"; git update-ref -d refs/m5/$(q1 "$name") 2>/dev/null; rm -f -- "\$M3RUN_REC"' EXIT
+  gonemark=\$top/.m3-home/tmp/$job.gone
+  trap 'kill "\$wpid" 2>/dev/null; cd "\$top"; git worktree remove --force "\$wt" >/dev/null 2>&1 || rm -rf -- "\$wt"; git worktree prune; rm -rf -- "\$jtmp" "\$gonemark"; git update-ref -d refs/m5/$(q1 "$name") 2>/dev/null; rm -f -- "\$M3RUN_REC"' EXIT
   mkdir -p "\$jtmp"
+  # running-job client watch (mirror of the queued check above; the rule is m3run_guard.client_gone): every 2 s ask
+  # the guard whether the queued shell's client is gone; if so mark the job and kill its tree (not this shell, not
+  # the watcher) by pid, TERM then KILL. The watcher ends when this shell ends (the EXIT trap kills it too).
+  git show $sha:scripts/dev/m3run_guard.py > "\$jtmp/m3run_guard.py" 2>/dev/null || true
+  collect() { echo "\$1"; for c in \$(pgrep -P "\$1" 2>/dev/null); do collect "\$c"; done; }
+  rshell=\$\$
+  (
+    while kill -0 "\$rshell" 2>/dev/null; do
+      sleep 2
+      kill -0 "\$rshell" 2>/dev/null || exit 0
+      cur=\$(ps -o ppid= -p "\$M3RUN_TOP" 2>/dev/null | tr -d ' ')
+      [ -n "\$cur" ] || continue
+      "\$top/.venv/bin/python" -I "\$jtmp/m3run_guard.py" client-gone --recorded "\$M3RUN_CLIENT" --current "\$cur" 2>/dev/null || continue
+      : > "\$gonemark"
+      pids=\$(collect "\$rshell" | grep -v -x -e "\$rshell" -e "\$BASHPID")
+      kill -TERM \$pids 2>/dev/null || true
+      sleep 5
+      kill -KILL \$pids 2>/dev/null || true
+    done
+  ) &
+  wpid=\$!
+  disown "\$wpid"   # its end (killed by the EXIT trap on a normal finish) is not a job-control message
   git worktree add -q --detach "\$wt" $sha
   if [ ! -e .venv/.m5-lock-sha ] || [ "\$(cat .venv/.m5-lock-sha)" != "\$(git rev-parse $sha:uv.lock)" ]; then
     HOME=\$PWD/.m3-home UV_CACHE_DIR=\$PWD/.uv-cache UV_PROJECT_ENVIRONMENT=\$PWD/.venv \\
@@ -118,10 +144,14 @@ run() {
     git rev-parse $sha:uv.lock > .venv/.m5-lock-sha
   fi
   cd "\$wt"
+  [ ! -e "\$gonemark" ] || exit 76   # the client went away during the checkout or sync: do not start the command
   export HOME=$(q1 "$REPO")/.m3-home UV_CACHE_DIR=$(q1 "$REPO")/.uv-cache TMPDIR=\$jtmp M3_MODELS=$(q1 "$REPO")/.m3-home/models
   export GPUQ_DEVICE=m3 PYTHONUNBUFFERED=1
   export PATH=$(q1 "$REPO")/.venv/bin:\$PATH PYTHONPATH=\$PWD/python
-  $(q "$@")
+  rc=0
+  $(q "$@") || rc=\$?
+  if [ -e "\$gonemark" ]; then echo "m3run: client gone while running (job $job); the job was killed by pid" >&2; exit 76; fi
+  exit "\$rc"
 }
 if [ $lock = 1 ]; then
   export -f run 2>/dev/null || true

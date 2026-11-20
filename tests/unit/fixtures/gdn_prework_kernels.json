@@ -1,0 +1,631 @@
+{
+ "q4": {
+  "constants": {
+   "_ENGAGED_LOGGED": false,
+   "_PATCHED": false,
+   "_QWEN35_DECODE_ENGAGED_LOGGED": false,
+   "_QWEN4_BATCH_DECODE_MAX_ROWS": 16,
+   "_QWEN4_BATCH_ROW_EXACT_ROWS": 3,
+   "_QWEN4_DECODE_ENGAGED_LOGGED": false,
+   "_QWEN4_DECODE_PLAN_ENABLED": true,
+   "_QWEN4_DECODE_QMV": true,
+   "_QWEN4_DECODE_STEP_FUSED": true,
+   "_QWEN4_HIDDEN_SIZE": 2560,
+   "_QWEN4_IN_QMV_RPS": 2,
+   "_QWEN4_OUT_QMV_RPS": 1,
+   "_QWEN4_PREFILL_ENABLED": true,
+   "_QWEN4_PREFILL_ENGAGED_LOGGED": false,
+   "_QWEN4_PREFILL_MIN_ROWS": 64,
+   "_QWEN4_VERIFY_DEFERRED_STATES": true,
+   "_QWEN4_VERIFY_ENGAGED_LOGGED": false,
+   "_QWEN4_VERIFY_FUSED": true,
+   "_QWEN4_VERIFY_MAX_ROWS": 16,
+   "_VERIFY_REJECT_DIAG": 0
+  },
+  "functions": [
+   "_build_qwen4_decode_plan",
+   "_build_qwen4_verify_plan",
+   "_canonical_projection",
+   "_is_qwen4_gdn",
+   "_kernel",
+   "_note_qwen4_fallback",
+   "_one_row_fused_projections",
+   "_qwen35_decode_eligible",
+   "_qwen35_normalize_qk",
+   "_qwen35_verify_normalize_qk",
+   "_qwen4_batch_decode",
+   "_qwen4_batch_decode_state_eligible",
+   "_qwen4_decode_dynamic_eligible",
+   "_qwen4_decode_kernel",
+   "_qwen4_decode_plan",
+   "_qwen4_decode_recurrence",
+   "_qwen4_decode_state_eligible",
+   "_qwen4_decode_static_check",
+   "_qwen4_decode_static_eligible",
+   "_qwen4_decode_step_kernel",
+   "_qwen4_gdn_geometry_ok",
+   "_qwen4_l2_norm_sites",
+   "_qwen4_norm_gate",
+   "_qwen4_norm_gate_kernel",
+   "_qwen4_prefill",
+   "_qwen4_prefill_eligible",
+   "_qwen4_prefill_kernels",
+   "_qwen4_prefill_norm_gate_source",
+   "_qwen4_prefill_prework_source",
+   "_qwen4_state_after",
+   "_qwen4_verify",
+   "_qwen4_verify_in_geometry",
+   "_qwen4_verify_in_tile",
+   "_qwen4_verify_out_geometry",
+   "_qwen4_verify_out_tile",
+   "_qwen4_verify_plan",
+   "_qwen4_verify_state_eligible",
+   "_qwen4_verify_step",
+   "_qwen4_verify_step_kernel",
+   "_qwen4_verify_step_launch",
+   "apply_qwen35_gdn_prework_patch",
+   "configure_qwen4_decode",
+   "gdn_prework_fused",
+   "qwen4_batch_decode_step_fused",
+   "qwen4_decode_norm_gate_fused",
+   "qwen4_decode_prework_fused",
+   "qwen4_decode_step_fused",
+   "qwen4_verify_step_fused"
+  ],
+  "kernels": [
+   {
+    "header": "e3b0c44298fc1c14",
+    "inputs": [
+     "qkv",
+     "conv_state",
+     "conv_w",
+     "q_scale",
+     "k_scale"
+    ],
+    "name": "omlx_qwen35_gdn_prework_q4",
+    "outputs": [
+     "q_out",
+     "k_out",
+     "v_out",
+     "conv_out"
+    ],
+    "source": "67490d40cb27982b"
+   },
+   {
+    "header": "e3b0c44298fc1c14",
+    "inputs": [
+     "y",
+     "z",
+     "norm_w",
+     "eps"
+    ],
+    "name": "omlx_qwen4_gdn_decode_norm_gate_q4",
+    "outputs": [
+     "out"
+    ],
+    "source": "70782f64ece9299b"
+   },
+   {
+    "header": "3df0193a5eddabee",
+    "inputs": [
+     "qkv",
+     "conv_state",
+     "conv_w",
+     "q_scale",
+     "b_in",
+     "a_in",
+     "A_log",
+     "dt_bias"
+    ],
+    "name": "omlx_qwen4_gdn_decode_prework_q4",
+    "outputs": [
+     "q_out",
+     "k_out",
+     "v_out",
+     "conv_out",
+     "g_out",
+     "beta_out"
+    ],
+    "source": "714b00a134855fd3"
+   },
+   {
+    "header": "3df0193a5eddabee",
+    "inputs": [
+     "qkv",
+     "z",
+     "b_in",
+     "a_in",
+     "conv_state",
+     "conv_w",
+     "q_scale",
+     "A_log",
+     "dt_bias",
+     "state_in",
+     "norm_w",
+     "eps"
+    ],
+    "name": "omlx_qwen4_gdn_decode_step_q4",
+    "outputs": [
+     "conv_out",
+     "state_out",
+     "out"
+    ],
+    "source": "6e9988c025c10f9c"
+   },
+   {
+    "header": "e3b0c44298fc1c14",
+    "inputs": [
+     "y",
+     "z",
+     "norm_w",
+     "eps"
+    ],
+    "name": "omlx_qwen4_gdn_prefill_norm_gate_q4",
+    "outputs": [
+     "out"
+    ],
+    "source": "2289d0e785731668"
+   },
+   {
+    "header": "e3b0c44298fc1c14",
+    "inputs": [
+     "qkv",
+     "conv_state",
+     "conv_w",
+     "q_scale",
+     "k_scale",
+     "s_len"
+    ],
+    "name": "omlx_qwen4_gdn_prefill_prework_q4",
+    "outputs": [
+     "q_out",
+     "k_out",
+     "v_out",
+     "conv_out"
+    ],
+    "source": "1da16972b8273730"
+   },
+   {
+    "header": "3df0193a5eddabee",
+    "inputs": [
+     "proj",
+     "conv_state",
+     "conv_w",
+     "q_scale",
+     "A_log",
+     "dt_bias",
+     "state_in",
+     "norm_w",
+     "eps"
+    ],
+    "name": "omlx_qwen4_gdn_verify_step_q4",
+    "outputs": [
+     "conv_out",
+     "window",
+     "state_out",
+     "out"
+    ],
+    "source": "e3f2f9ff011edad2"
+   },
+   {
+    "header": "3df0193a5eddabee",
+    "inputs": [
+     "proj",
+     "conv_state",
+     "conv_w",
+     "q_scale",
+     "A_log",
+     "dt_bias",
+     "state_in",
+     "norm_w",
+     "eps"
+    ],
+    "name": "omlx_qwen4_gdn_verify_step_q4_states",
+    "outputs": [
+     "conv_out",
+     "window",
+     "state_out",
+     "states",
+     "out"
+    ],
+    "source": "c1325cdabfcd2eb4"
+   }
+  ],
+  "sources": {
+   "_QWEN4_BATCH_DECODE_STEP_SOURCE": "693c46e8a50909e7",
+   "_QWEN4_DECODE_HEADER": "3df0193a5eddabee",
+   "_QWEN4_DECODE_SOURCE": "714b00a134855fd3",
+   "_QWEN4_DECODE_STEP_SOURCE": "6e9988c025c10f9c",
+   "_QWEN4_NORM_GATE_SOURCE": "70782f64ece9299b",
+   "_QWEN4_VERIFY_STATES_WRITE": "d9550d57816c5b2e",
+   "_QWEN4_VERIFY_STEP_SOURCE": "1216775ad4a40b16",
+   "_SOURCE": "67490d40cb27982b"
+  }
+ },
+ "q8": {
+  "constants": {
+   "VERIFY_MAX_ROWS": 32,
+   "_ENGAGED_LOGGED": false,
+   "_PATCHED": false,
+   "_QWEN35_DECODE_ENGAGED_LOGGED": false,
+   "_QWEN4_DECODE_ENGAGED_LOGGED": false,
+   "_QWEN4_DECODE_PLAN_ENABLED": true,
+   "_QWEN4_DECODE_QMV": true,
+   "_QWEN4_DECODE_STEP_FUSED": true,
+   "_QWEN4_HIDDEN_SIZE": 2560,
+   "_QWEN4_IN_QMV_RPS": 2,
+   "_QWEN4_OUT_QMV_RPS": 1,
+   "_QWEN4_PREFILL_ENABLED": true,
+   "_QWEN4_PREFILL_ENGAGED_LOGGED": false,
+   "_QWEN4_PREFILL_MIN_ROWS": 64,
+   "_QWEN4_VERIFY_ENGAGED_LOGGED": false,
+   "_QWEN4_VERIFY_FUSED": true,
+   "_VERIFY_REJECT_DIAG": 0
+  },
+  "functions": [
+   "_build_qwen4_decode_plan",
+   "_build_qwen4_verify_plan",
+   "_canonical_projection",
+   "_is_qwen4_gdn",
+   "_kernel",
+   "_note_qwen4_fallback",
+   "_one_row_fused_projections",
+   "_qwen35_decode_eligible",
+   "_qwen4_decode_dynamic_eligible",
+   "_qwen4_decode_kernel",
+   "_qwen4_decode_plan",
+   "_qwen4_decode_recurrence",
+   "_qwen4_decode_state_eligible",
+   "_qwen4_decode_static_check",
+   "_qwen4_decode_static_eligible",
+   "_qwen4_decode_step_kernel",
+   "_qwen4_gdn_geometry_ok",
+   "_qwen4_l2_norm_sites",
+   "_qwen4_norm_gate",
+   "_qwen4_norm_gate_kernel",
+   "_qwen4_prefill",
+   "_qwen4_prefill_eligible",
+   "_qwen4_prefill_kernels",
+   "_qwen4_prefill_norm_gate_source",
+   "_qwen4_prefill_prework_source",
+   "_qwen4_verify",
+   "_qwen4_verify_in_geometry",
+   "_qwen4_verify_out_geometry",
+   "_qwen4_verify_plan",
+   "_qwen4_verify_state_eligible",
+   "_qwen4_verify_step_kernel",
+   "_qwen4_verify_step_launch",
+   "apply_qwen35_gdn_prework_patch",
+   "configure_qwen4_decode",
+   "gdn_prework_fused",
+   "qwen4_decode_norm_gate_fused",
+   "qwen4_decode_prework_fused",
+   "qwen4_decode_step_fused",
+   "qwen4_verify_step_fused"
+  ],
+  "kernels": [
+   {
+    "header": "610d60125485f2d9",
+    "inputs": [
+     "x",
+     "weight"
+    ],
+    "name": "exact_speculative_verify_gemv",
+    "outputs": [
+     "out"
+    ],
+    "source": "c34d463323d0874a"
+   },
+   {
+    "header": "610d60125485f2d9",
+    "inputs": [
+     "x",
+     "weight",
+     "expert_indices"
+    ],
+    "name": "exact_speculative_verify_switch_gemv",
+    "outputs": [
+     "out"
+    ],
+    "source": "7adc05ca48fe5f64"
+   },
+   {
+    "header": "e3b0c44298fc1c14",
+    "inputs": [
+     "q",
+     "k",
+     "v",
+     "g",
+     "beta",
+     "state_in",
+     "T"
+    ],
+    "name": "gated_delta_step",
+    "outputs": [
+     "y",
+     "state_out"
+    ],
+    "source": "4f2c168c5c59a5f1"
+   },
+   {
+    "header": "e3b0c44298fc1c14",
+    "inputs": [
+     "q",
+     "k",
+     "v",
+     "g",
+     "beta",
+     "state_in",
+     "T",
+     "mask"
+    ],
+    "name": "gated_delta_step_mask",
+    "outputs": [
+     "y",
+     "state_out"
+    ],
+    "source": "e7b6c63d60e9bc2b"
+   },
+   {
+    "header": "e3b0c44298fc1c14",
+    "inputs": [
+     "q",
+     "k",
+     "v",
+     "g",
+     "beta",
+     "state_in",
+     "T"
+    ],
+    "name": "gated_delta_step_packed_btree",
+    "outputs": [
+     "y",
+     "state_out"
+    ],
+    "source": "3d0a03461158d4f5"
+   },
+   {
+    "header": "e3b0c44298fc1c14",
+    "inputs": [
+     "q",
+     "k",
+     "v",
+     "g",
+     "beta",
+     "state_in",
+     "T"
+    ],
+    "name": "gated_delta_step_vec",
+    "outputs": [
+     "y",
+     "state_out"
+    ],
+    "source": "96378e9abd81624e"
+   },
+   {
+    "header": "e3b0c44298fc1c14",
+    "inputs": [
+     "q",
+     "k",
+     "v",
+     "g",
+     "beta",
+     "state_in",
+     "T",
+     "mask"
+    ],
+    "name": "gated_delta_step_vec_mask",
+    "outputs": [
+     "y",
+     "state_out"
+    ],
+    "source": "52b6424db01665c9"
+   },
+   {
+    "header": "e3b0c44298fc1c14",
+    "inputs": [
+     "qkv",
+     "conv_state",
+     "conv_w",
+     "q_scale",
+     "k_scale"
+    ],
+    "name": "omlx_qwen35_gdn_prework",
+    "outputs": [
+     "q_out",
+     "k_out",
+     "v_out",
+     "conv_out"
+    ],
+    "source": "db5d5481ba5c58dc"
+   },
+   {
+    "header": "e3b0c44298fc1c14",
+    "inputs": [
+     "y",
+     "z",
+     "norm_w",
+     "eps"
+    ],
+    "name": "omlx_qwen4_gdn_decode_norm_gate",
+    "outputs": [
+     "out"
+    ],
+    "source": "70782f64ece9299b"
+   },
+   {
+    "header": "3df0193a5eddabee",
+    "inputs": [
+     "qkv",
+     "conv_state",
+     "conv_w",
+     "q_scale",
+     "b_in",
+     "a_in",
+     "A_log",
+     "dt_bias"
+    ],
+    "name": "omlx_qwen4_gdn_decode_prework",
+    "outputs": [
+     "q_out",
+     "k_out",
+     "v_out",
+     "conv_out",
+     "g_out",
+     "beta_out"
+    ],
+    "source": "85cfa4f20640281f"
+   },
+   {
+    "header": "3df0193a5eddabee",
+    "inputs": [
+     "qkv",
+     "z",
+     "b_in",
+     "a_in",
+     "conv_state",
+     "conv_w",
+     "q_scale",
+     "A_log",
+     "dt_bias",
+     "state_in",
+     "norm_w",
+     "eps"
+    ],
+    "name": "omlx_qwen4_gdn_decode_step",
+    "outputs": [
+     "conv_out",
+     "state_out",
+     "out"
+    ],
+    "source": "f0ef86107c7b174b"
+   },
+   {
+    "header": "e3b0c44298fc1c14",
+    "inputs": [
+     "y",
+     "z",
+     "norm_w",
+     "eps"
+    ],
+    "name": "omlx_qwen4_gdn_prefill_norm_gate",
+    "outputs": [
+     "out"
+    ],
+    "source": "2289d0e785731668"
+   },
+   {
+    "header": "e3b0c44298fc1c14",
+    "inputs": [
+     "qkv",
+     "conv_state",
+     "conv_w",
+     "q_scale",
+     "k_scale",
+     "s_len"
+    ],
+    "name": "omlx_qwen4_gdn_prefill_prework",
+    "outputs": [
+     "q_out",
+     "k_out",
+     "v_out",
+     "conv_out"
+    ],
+    "source": "ceb13309f3112c92"
+   },
+   {
+    "header": "3df0193a5eddabee",
+    "inputs": [
+     "proj",
+     "conv_state",
+     "conv_w",
+     "q_scale",
+     "A_log",
+     "dt_bias",
+     "state_in",
+     "norm_w",
+     "eps"
+    ],
+    "name": "omlx_qwen4_gdn_verify_step",
+    "outputs": [
+     "conv_out",
+     "window",
+     "state_out",
+     "out"
+    ],
+    "source": "1a026bf759092976"
+   },
+   {
+    "header": "3df0193a5eddabee",
+    "inputs": [
+     "proj",
+     "conv_state",
+     "conv_w",
+     "q_scale",
+     "A_log",
+     "dt_bias",
+     "state_in",
+     "norm_w",
+     "eps"
+    ],
+    "name": "omlx_qwen4_gdn_verify_step_states",
+    "outputs": [
+     "conv_out",
+     "window",
+     "state_out",
+     "states",
+     "out"
+    ],
+    "source": "ac49f6934aa35e83"
+   },
+   {
+    "header": "e3b0c44298fc1c14",
+    "inputs": [
+     "q",
+     "k",
+     "v",
+     "g",
+     "beta",
+     "state_in",
+     "T"
+    ],
+    "name": "qwen3_5_gated_delta_with_states",
+    "outputs": [
+     "y",
+     "state_out",
+     "states"
+    ],
+    "source": "76091a815e16c038"
+   },
+   {
+    "header": "e3b0c44298fc1c14",
+    "inputs": [
+     "q",
+     "k",
+     "v",
+     "g",
+     "beta",
+     "state_in",
+     "T",
+     "mask"
+    ],
+    "name": "qwen3_5_gated_delta_with_states_mask",
+    "outputs": [
+     "y",
+     "state_out",
+     "states"
+    ],
+    "source": "c423f63fb3e0b9f1"
+   }
+  ],
+  "sources": {
+   "_QWEN4_DECODE_HEADER": "3df0193a5eddabee",
+   "_QWEN4_DECODE_SOURCE": "85cfa4f20640281f",
+   "_QWEN4_DECODE_STEP_SOURCE": "f0ef86107c7b174b",
+   "_QWEN4_NORM_GATE_SOURCE": "70782f64ece9299b",
+   "_QWEN4_VERIFY_STATES_WRITE": "d9550d57816c5b2e",
+   "_QWEN4_VERIFY_STEP_SOURCE": "b618ae836fe301fd",
+   "_SOURCE": "0b5895bc279bca57"
+  }
+ }
+}

@@ -441,7 +441,7 @@ def main():
         YUNSHU_HOME=home,
         PYTHONPATH=os.path.join(tree, "python"),
         HF_HUB_OFFLINE="1",
-        YUNSHU_VLM_APC_DISK="0",
+        YUNSHU_APC_DISK="0",
     )
     env.pop("YUNSHU_AUTH_TOKEN", None)
     env.pop("YUNSHU_AUTH_DISABLED", None)

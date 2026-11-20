@@ -7,7 +7,7 @@ continue_final_message=True; the normal case is byte-identical to before."""
 
 from __future__ import annotations
 
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 
 
 class _RecordingTokenizer:
@@ -30,7 +30,7 @@ class _RecordingTokenizer:
 
 
 def _engine(tok):
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._tokenizer = tok
     eng._model_name = "test-model"
     return eng

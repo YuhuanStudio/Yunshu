@@ -11,11 +11,11 @@ import asyncio
 import base64
 import threading
 
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 
 
 def _decode_ext(data_url: str) -> str:
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._temp_files = []  # registry used by _register_temp_file
     eng._temp_files_lock = threading.Lock()
     path = asyncio.run(eng._save_base64_image(data_url))

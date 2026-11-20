@@ -182,7 +182,7 @@ def test_engaged_mode_without_an_expected_mode_is_a_violation_not_a_crash():
         "requested_spec_mode": "dflash",
         "spec_mode_expected": "dflash",
         "engaged_spec_mode": "dflash",
-        "engaged_log_line": "VLM batch runner: draft=dflash",
+        "engaged_log_line": "Batch runner: draft=dflash",
     }
     run = types.SimpleNamespace(
         files=[types.SimpleNamespace(header=header, cell=cell, rep=0)]

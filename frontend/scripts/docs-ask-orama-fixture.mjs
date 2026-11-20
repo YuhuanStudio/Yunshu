@@ -32,7 +32,7 @@ const chunks = [
     title: "Configuration",
     heading: "Cache options",
     description: "Settings",
-    searchText: "YUNSHU_VLM_APC_DISK disk cache tokens context",
+    searchText: "YUNSHU_APC_DISK disk cache tokens context",
     text: "Settings",
   },
 ];
@@ -54,7 +54,7 @@ const queries = [
   "OpenAI SDK",
   "快取",
   "缓存",
-  "YUNSHU_VLM_APC_DISK",
+  "YUNSHU_APC_DISK",
   "noresults",
   "How do I stream chat completions?",
   "what is the OpenAI SDK",

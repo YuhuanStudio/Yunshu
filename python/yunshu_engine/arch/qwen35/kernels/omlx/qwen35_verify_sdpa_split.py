@@ -44,7 +44,7 @@ import struct
 import mlx.core as mx
 
 from yunshu_engine.arch.qwen35.kernels.omlx.qwen35_verify_qmm import is_row_exact_armed
-from yunshu_engine.kernels import gpu_probe
+from yunshu_engine.kernels import gpu_probe, scope
 
 logger = logging.getLogger(__name__)
 
@@ -55,10 +55,21 @@ _ENGAGED_LOGGED: set[int] = set()
 _MODEL_ROW_EXACT = False
 
 
-def set_model_row_exact(flag: bool) -> None:
-    """Every verify call of the loaded model uses the row-exact attention (spec on == off)."""
+def set_model_row_exact(flag: bool, family: str | None = None) -> None:
+    """Every verify call of the loaded model uses the row-exact attention (spec on == off). With ``family`` the flag is that
+    family's own (kernels/scope.py makes it live while that family runs), not the last loaded model's."""
     global _MODEL_ROW_EXACT
     _MODEL_ROW_EXACT = bool(flag)
+    if family is not None:
+        scope.set_state(family, row_exact=bool(flag))
+
+
+def _set_row_exact(value: bool) -> None:
+    global _MODEL_ROW_EXACT
+    _MODEL_ROW_EXACT = bool(value)
+
+
+scope.bind("row_exact", lambda: _MODEL_ROW_EXACT, _set_row_exact)
 
 
 # MLX fast::ScaledDotProductAttention routes to the vector kernel only while
@@ -698,7 +709,9 @@ def _note_split_miss(queries, keys) -> None:
 
     fallbacks.record(
         "verify_sdpa_split_unsupported",
-        lambda: f"queries={tuple(queries.shape)} keys={tuple(keys.shape)} dtype={queries.dtype}: stock attention",
+        lambda: (
+            f"queries={tuple(queries.shape)} keys={tuple(keys.shape)} dtype={queries.dtype}: stock attention"
+        ),
     )
 
 

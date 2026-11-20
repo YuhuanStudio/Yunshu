@@ -172,9 +172,9 @@ def build(name: str, tree: Path, model: str, work: Path) -> list[Job]:
     if name == "lane_bandwidth":
         from yunshu_engine import settings
 
-        draft = str(settings.get("YUNSHU_VLM_DRAFT") or "")
+        draft = str(settings.get("YUNSHU_DRAFT") or "")
         if draft in ("", "mtp") or not Path(draft).is_dir():
-            raise ValueError(f"lane_bandwidth probes a DFlash drafter directory: set YUNSHU_VLM_DRAFT to one (got {draft!r}); an MTP-head target has none")
+            raise ValueError(f"lane_bandwidth probes a DFlash drafter directory: set YUNSHU_DRAFT to one (got {draft!r}); an MTP-head target has none")
         return [Job("cand", ["env", f"PYTHONPATH={tree / 'python'}", _py(), str(s / "probe_lane_bandwidth.py"), "--target", model, "--draft", draft,
                              "--out", "{out}", "--serial", "--whole-forward"], lane_bandwidth_valid, 24, 8, quiet=True)]  # fmt: skip
     if name == "qwen4_mtp":

@@ -323,7 +323,7 @@ if TL_OUT:
 
     sys.meta_path.insert(0, _ReplayFinder())
     sys.meta_path.insert(0, _PoolFinder())
-RUNNER = "yunshu_engine.vlm_batch_runner"
+RUNNER = "yunshu_engine.batch_runner"
 _TRACED = (
     "t_submit",
     "t_admit",
@@ -463,12 +463,12 @@ def patch_steps():
     inflated and only the _gdn share is read from it)."""
     import mlx.core as mx
 
-    from yunshu_engine.round_driver import batch as bt
+    from yunshu_engine.arch.qwen35 import decode_batch as db
     from yunshu_engine.round_driver import driver as drv
 
     gdn = [0.0]
     if os.environ.get("PB2_GDN_EVAL"):
-        orig_gdn = bt.DecodeBatch._gdn
+        orig_gdn = db.DecodeBatch._gdn
 
         def timed_gdn(self, *args, **kw):
             xn = next(a for a in args if hasattr(a, "ndim") and a.ndim == 3)
@@ -479,7 +479,7 @@ def patch_steps():
             gdn[0] += time.perf_counter() - t0
             return out
 
-        bt.DecodeBatch._gdn = timed_gdn
+        db.DecodeBatch._gdn = timed_gdn
 
     orig = drv.RoundDriver._decode_step
 
@@ -534,9 +534,9 @@ def patch_runner(mod):
             "_finish",
             "_admit_driver",
         ):
-            wrap_tl(mod.VLMBatchRunner, name, f"runner.{name}")
+            wrap_tl(mod.BatchRunner, name, f"runner.{name}")
     if MEM_OUT:
-        wrap_mem(mod.VLMBatchRunner)
+        wrap_mem(mod.BatchRunner)
 
 
 MEM_OUT = os.environ.get("PB2_MEM_OUT")
@@ -578,9 +578,9 @@ def holders(runner) -> dict:
     from yunshu_engine.kernels import buffer_cache
 
     put("restore_pool", buffer_cache.restore_buffer_bytes)
-    from yunshu_engine.arch.qwen35 import dflash_apc_window
+    from yunshu_engine.blocks import window_store
 
-    put("dflash_windows", dflash_apc_window.resident_bytes)
+    put("dflash_windows", window_store.resident_bytes)
     try:
         from yunshu_engine.round_driver import replay as driver_replay
 

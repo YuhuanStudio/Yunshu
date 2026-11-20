@@ -100,6 +100,22 @@ class MtpHead:
 
 
 @dataclass(frozen=True)
+class ApcCapacity:
+    """A family's measured APC resident size for one model shape (data, not code).
+
+    ``match`` are text_config (key, value) pairs that select this calibration; the family is the arch package that
+    declares the table. The resident size of a checkpoint is ``fixed_bytes + tokens * per_token_bytes``; the APC
+    gate admits a prompt when ``size * margin`` fits the RAM budget (``margin`` covers history growth).
+    """
+
+    match: tuple[tuple[str, object], ...]
+    fixed_bytes: int
+    per_token_bytes: int
+    margin: float
+    calibrated_from: str
+
+
+@dataclass(frozen=True)
 class Traits:
     """Per-model_type behaviour the engine asks the registry for (data, not code).
 
@@ -138,6 +154,12 @@ class LoadHooks:
         None  # a KV format the family forces (None: the user's precision)
     )
 
+    @property
+    def family(self) -> str:
+        """The arch package name (``qwen35``, ``qwen4``, ...): the key of this family's per-family kernel state (kernels/scope.py)."""
+        parts = type(self).__module__.split(".")
+        return parts[2] if parts[:2] == ["yunshu_engine", "arch"] and parts[2] != "manifest" else "generic"
+
     def before_load(self, config: dict) -> None:
         """Before any weight is read and before the first Metal command."""
 
@@ -152,7 +174,9 @@ class LoadHooks:
         family's dense positions verify row-exact (spec on == spec off)."""
         from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_sdpa_split
 
-        qwen35_verify_sdpa_split.set_model_row_exact(self.row_exact_verify)
+        qwen35_verify_sdpa_split.set_model_row_exact(
+            self.row_exact_verify, family=self.family
+        )
         self.register_shared_providers()
 
     def register_shared_providers(self) -> None:
@@ -160,12 +184,10 @@ class LoadHooks:
         never runs install_kernels: a quantized dense model would otherwise hit the fail-loud getter."""
         from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
         from yunshu_engine.blocks import linear as shared_linear
-        from yunshu_engine.kernels import window_rows
 
-        # blocks/linear.py and kernels/window_rows.py (REF-GUARD-ARCH): the row-exact projection is a family kernel;
+        # blocks/linear.py (REF-GUARD-ARCH; kernels/window_rows reads the same registration): the row-exact projection is a family kernel;
         # registered here so every family's hooks reach it through super() before any shared call
         shared_linear.register_quantized_linear(row_exact_qmv.quantized_linear)
-        window_rows.register_quantized_linear(row_exact_qmv.quantized_linear)
 
     def configure_serving(
         self, lm, drafter, block: int | None

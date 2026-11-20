@@ -30,7 +30,7 @@ test("status memory and model sizes are binary too", () => {
     models: [
       {
         id: "m",
-        type: "LLM",
+        kind: "llm",
         loaded: true,
         loading: false,
         pinned: false,
@@ -85,7 +85,7 @@ const statusWith = (
     models: [
       {
         id: "m",
-        type: "LLM",
+        kind: "llm",
         loaded: true,
         loading: false,
         pinned: false,

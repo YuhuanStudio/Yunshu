@@ -1,9 +1,9 @@
-"""A user stop string on the VLM runner path sets stopped_by_stop_sequence (Anthropic stop_reason)."""
+"""A user stop string on the batch runner path sets stopped_by_stop_sequence (Anthropic stop_reason)."""
 
 from types import SimpleNamespace
 
-from yunshu_engine import vlm_engine as ve
-from yunshu_engine.vlm_batch_runner import RunStats
+from yunshu_engine import engine as ve
+from yunshu_engine.batch_runner import RunStats
 
 
 class Q:
@@ -26,7 +26,7 @@ def fake_self(hit):
 
 def run(hit):
     q = Q()
-    ve.VLMEngine._stream_vlm_runner_text(fake_self(hit), [1, 2, 3], "r", q)
+    ve.Engine._stream_vlm_runner_text(fake_self(hit), [1, 2, 3], "r", q)
     return q.items[-1]
 
 

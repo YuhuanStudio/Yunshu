@@ -36,7 +36,7 @@ GLOBAL_STATES = (
     "omlx_q4.qwen35_verify_qmm.group_sums",
 )
 # module stems that moved (M3): the registry label of a moved module stays the old name (receipts compare by it)
-STATE_LABEL_OF_STEM = {"kv": "ragged_kv"}
+STATE_LABEL_OF_STEM = {"kv": "ragged_kv", "window_store": "dflash_apc_window"}
 # module files whose module-level _STATE / _STATS must each appear in GLOBAL_STATES
 STATE_SOURCES = (
     "blocks/kv.py",
@@ -45,7 +45,7 @@ STATE_SOURCES = (
     "blocks/linear.py",
     "arch/qwen35/mtp_lane.py",
     "arch/qwen4/kernels/tf_hc_forward.py",
-    "arch/qwen35/dflash_apc_window.py",
+    "blocks/window_store.py",
     "round_driver/replay.py",
     "kernels/attn_prefill.py",
     "arch/qwen4/ple_parallel.py",
@@ -72,10 +72,11 @@ def digest(payload):
 def global_state():
     from yunshu_engine.arch.qwen4 import ple_parallel
     from yunshu_engine.arch.qwen4.kernels import qwen4_gdn, tf_hc_forward
-    from yunshu_engine.arch.qwen35 import dflash_apc_window, mtp_lane
+    from yunshu_engine.arch.qwen35 import mtp_lane
     from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm as omlx_q35
     from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_verify_qmm as omlx_q4
     from yunshu_engine.blocks import kv as ragged_kv
+    from yunshu_engine.blocks import window_store
     from yunshu_engine.kernels import arming, attn_prefill, batch_invariant, gdn_prefill
     from yunshu_engine.round_driver import replay
 
@@ -109,10 +110,10 @@ def global_state():
             "gdn_original_set": tf_hc_forward._STATE["gdn_original"] is not None,
         },
         "dflash_apc_window._STATE": {
-            "budget": dflash_apc_window._STATE["budget"],
-            "decode_tail_set": "decode_tail" in dflash_apc_window._STATE,
+            "budget": window_store._STATE["budget"],
+            "decode_tail_set": "decode_tail" in window_store._STATE,
         },
-        "dflash_apc_window._STATS": sorted(dflash_apc_window._STATS),
+        "dflash_apc_window._STATS": sorted(window_store._STATS),
         "replay._STATS": sorted(replay._STATS),
         "attn_prefill._STATE": {
             "installed": attn_prefill._STATE["installed"],
@@ -397,11 +398,11 @@ def build(layer, model):
 
 
 def _build_checkpoint(layer, model):
-    """A real checkpoint, loaded and kernel-installed the way VLMEngine serves it.
+    """A real checkpoint, loaded and kernel-installed the way Engine serves it.
 
-    The loader, the drafter and the kernel stack are the served ones: VLMEngine._load_vision_model,
-    the drafter VLMEngine loads for MTP / Qwen4 heads, and serving_kernels.install (the block
-    VLMEngine runs). Returns (wrapper, lm, head, prompts, kernels).
+    The loader, the drafter and the kernel stack are the served ones: Engine._load_vision_model,
+    the drafter Engine loads for MTP / Qwen4 heads, and serving_kernels.install (the block
+    Engine runs). Returns (wrapper, lm, head, prompts, kernels).
     """
     from types import SimpleNamespace
 
@@ -409,10 +410,10 @@ def _build_checkpoint(layer, model):
 
     from yunshu_engine import serving_kernels, settings
     from yunshu_engine.arch.qwen4.family import is_qwen4_family
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     holder = SimpleNamespace()
-    wrapper = VLMEngine._load_vision_model(holder, Path(model))
+    wrapper = Engine._load_vision_model(holder, Path(model))
     lm = wrapper.language_model
     config = json.loads((Path(model) / "config.json").read_text())
     tokenizer = load_tokenizer(Path(model))
@@ -437,13 +438,13 @@ def _build_checkpoint(layer, model):
         config,
         drafter=head,
         draft_kind="mtp",
-        spec_family=VLMEngine.is_spec_model_type(config.get("model_type")),
+        spec_family=Engine.is_spec_model_type(config.get("model_type")),
         model_path=Path(model),
         tokenizer=tokenizer,
         block=settings.get("YUNSHU_MTP_BLOCK_SIZE"),
     )
     if not is_qwen4_family(config):
-        # the runner's KV setup for the qwen3_5 round driver (VLMEngine._build_batch_runner)
+        # the runner's KV setup for the qwen3_5 round driver (Engine._build_batch_runner)
         from yunshu_engine.blocks import kv as ragged_kv
 
         if ragged_kv.supports(lm):
@@ -586,7 +587,7 @@ def _capture(layer, model=None, tokens=8, device="gpu"):
     import mlx.core as mx
 
     from yunshu_engine.round_driver.driver import Request, RoundDriver
-    from yunshu_engine.vlm_batch_runner import RowParams
+    from yunshu_engine.batch_runner import RowParams
 
     mx.set_default_device(mx.cpu if device == "cpu" else mx.gpu)
     wrapper, lm, head, prompts, kernels = build(layer, model)

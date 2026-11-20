@@ -234,3 +234,11 @@ def test_tiny_shape_shrinks_only_the_expert_axis_of_expert_tensors():
     assert t.tiny_shape("model.layers.3.mlp.gate.weight", [288, 4096], 288, 16) == [16, 4096]
     assert t.tiny_shape("model.layers.3.mlp.down_proj.weight", [4096, 288], 288, 16) == [4096, 288]
     assert t.tiny_shape("model.layers.3.mlp.switch_mlp.gate_proj.weight", [288, 2048, 256], 288, 288) == [288, 2048, 256]
+
+
+def test_tiny_shape_shrinks_only_the_expert_axis():
+    from yunshu_verify.tinyckpt import tiny_shape
+
+    # a packed width equal to the real expert count (256) must keep its size (dsv4 2-bit experts: (E, 2048, 256))
+    assert tiny_shape("model.layers.0.ffn.switch_mlp.gate_proj.weight", [256, 2048, 256], 256, 16) == [16, 2048, 256]
+    assert tiny_shape("model.layers.0.ffn.gate.weight", [256, 4096], 256, 16) == [16, 4096]

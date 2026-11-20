@@ -25,7 +25,7 @@ const status = (
     uptime_s: o.uptime ?? 1000,
     load_error: o.load_error ?? null,
     models: (o.models ?? []).map((m) => ({
-      type: "LLM",
+      kind: "llm",
       pinned: false,
       loading: false,
       ...m,

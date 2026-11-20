@@ -44,7 +44,7 @@ WARM_PROMPT = (
 )
 KEEP = re.compile(
     r"GPU window|GPU idle by host|Host time by|GPU per-kernel|DFlash round profile|DFlash host between|"
-    r"Tree verify stage|suffix graft engagement|VLM batch runner|DFlash drafter|tree_block|drafts: on"
+    r"Tree verify stage|suffix graft engagement|batch runner|DFlash drafter|tree_block|drafts: on"
 )
 
 
@@ -159,10 +159,10 @@ def launch(a, home: Path, log: Path):
         env.update(
             PYTHONPATH=str(ROOT / "python"),
             YUNSHU_CONSOLE="0",
-            YUNSHU_VLM_APC_DISK="0",
+            YUNSHU_APC_DISK="0",
         )
         if not a.no_drafter:
-            env["YUNSHU_VLM_DRAFT"] = a.drafter or DRAFT
+            env["YUNSHU_DRAFT"] = a.drafter or DRAFT
         cmd = [YUNSHU_BIN, "serve", "-m", model, "--port", str(port)]
     if a.dylib:
         env["DYLD_INSERT_LIBRARIES"] = a.dylib

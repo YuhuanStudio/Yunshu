@@ -4,7 +4,7 @@
 # log or route effect on the small VLM have no cell (the reasons are in the report, not here).
 # Log expectations: {log = true, matches = "..."} judges the session server log at the last step of the cell.
 
-# python/yunshu_engine/gc_policy.py:153 (log "GC policy %s: froze %d objects"), installed at load by vlm_engine.py:1114.
+# python/yunshu_engine/gc_policy.py:153 (log "GC policy %s: froze %d objects"), installed at load by engine_load.py (gc_policy.install).
 # freeze is the non-default value (default defer), so the line proves the setting was read; it prints the policy name.
 [cell.setting_yunshu_gc_policy_freeze]
 covers = ["setting:YUNSHU_GC_POLICY=*"]
@@ -20,8 +20,8 @@ step = [
   {method = "GET", path = "/v1/models", expect = [{status = 200}, {log = true, matches = 'GC policy freeze: froze [0-9]+ objects'}]},
 ]
 
-# python/yunshu_engine/vlm_engine.py:2475 (log "APC RAM budget: %.0f GiB (auto)"), whose budget comes from
-# _memory_total_bytes() (vlm_engine.py:2349), i.e. min(physical, YUNSHU_MAX_MEMORY_GB). An 8 GiB ceiling on a 128 GB machine
+# python/yunshu_engine/engine.py (log "APC RAM budget: %.0f GiB (auto)"), whose budget comes from
+# _memory_total_bytes() (engine.py), i.e. min(physical, YUNSHU_MAX_MEMORY_GB). An 8 GiB ceiling on a 128 GB machine
 # gives an auto budget of at most 2 GiB; with the ceiling ignored the line would read 32 GiB, which the pattern rejects.
 [cell.setting_yunshu_max_memory_gb_8]
 covers = ["setting:YUNSHU_MAX_MEMORY_GB=*"]
@@ -37,9 +37,9 @@ step = [
   {method = "GET", path = "/v1/models", expect = [{status = 200}, {log = true, matches = 'APC RAM budget: [0-8] GiB \(auto\)'}]},
 ]
 
-# python/yunshu_engine/vlm_batch_runner.py:1431 ("decode cache standing for its follow-up", the follow-up resumes the held reply
+# python/yunshu_engine/batch_runner.py:1431 ("decode cache standing for its follow-up", the follow-up resumes the held reply
 # cache) and :1457 ("decode cache stored|not stored for the next turn", the store). Either positive line proves the decode-cache
-# path ran; "not stored" is not engagement. The store is deferred (DECODE_STORE_IDLE_S = 0.25 s, vlm_batch_runner.py:2109) and
+# path ran; "not stored" is not engagement. The store is deferred (DECODE_STORE_IDLE_S = 0.25 s, batch_runner.py:2109) and
 # runs when the next request arrives, so the cell sends a follow-up (step 1, which carries the saved reply) before the GET
 # (step 2) that reads the log. Caveat: a reply carrying reasoning the client does not send back is not cached (no log line);
 # the 0.8B may emit one, so this cell is not run-verified.
@@ -58,19 +58,19 @@ step = [
   {method = "GET", path = "/v1/models", expect = [{status = 200}, {log = true, matches = 'decode cache (standing for its follow-up|stored for the next turn)'}]},
 ]
 
-# python/yunshu_engine/apc_manager.py:3458 (tier "warm", with mode at :3463), created by vlm_engine.py:3022 when
-# YUNSHU_VLM_APC_WARM is on, shown by GET /v1/yunshu/cache/tiers (routers/admin_cache.py:57). The WARM tier has no log line on
+# python/yunshu_engine/apc_manager.py:3458 (tier "warm", with mode at :3463), created by engine.py when
+# YUNSHU_APC_WARM is on, shown by GET /v1/yunshu/cache/tiers (routers/admin_cache.py:57). The WARM tier has no log line on
 # success, so the proof is the HTTP effect: a second tier named warm in the prefix cache, in mode int8. int8 is lossy, but this
 # cell checks engagement only (no output is judged); int8 needs no compression extra (lossless would need zstandard).
-[cell.setting_yunshu_vlm_apc_warm_int8]
-covers = ["setting:YUNSHU_VLM_APC_WARM=*"]
+[cell.setting_yunshu_apc_warm_int8]
+covers = ["setting:YUNSHU_APC_WARM=*"]
 level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["settings_host"]
 tiers = ["release"]
 est_s = 12
-env = {YUNSHU_VLM_APC_WARM = "int8"}
+env = {YUNSHU_APC_WARM = "int8"}
 step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 16, enable_thinking = false, temperature = 0}, expect = [{status = 200}, {json = "choices.0.finish_reason", nonempty = true}]},
   {method = "GET", path = "/v1/yunshu/cache/tiers", expect = [{status = 200}, {json = "caches.0.tiers.1.name", eq = "warm"}, {json = "caches.0.tiers.1.mode", eq = "int8"}, {json = "caches.0.tiers.1.cap_bytes", gt = 0}]},

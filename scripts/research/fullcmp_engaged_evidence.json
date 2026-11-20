@@ -457,7 +457,7 @@
               "kind": "log_regex",
               "pattern_or_path": "VLM batch runner: [^\\n]*?draft=(dflash|mtp|off)\\b",
               "source_ref": "scripts/research/tfbench.py engaged_spec_mode_line (yunshu branch)",
-              "real_example": "2026-11-04 00:22:08,379 INFO yunshu_engine.vlm_engine: VLM batch runner: apc=32.0GiB draft=dflash block=8 verify_kernels={'verify_linear': True, 'gdn_prework': True, 'sdpa_split': True, 'verify_qmm': True, 'gdn_replay': True, 'lane_linear': 497, 'nax_prefill': 'nax-lane-ef7bd070cbebad0b', 'prefill_matmul': 'stock-qmm-gt512+nax-lane-ef7bd070cbebad0b', 'attn_prefill': 'attn-bq32-swz-e54267bfec9d', 'invariant': {'marked': 0, 'packed': 0}, 'split_prefill': 'split64-v1', 'draft_vocab': 65536, 'copy_rows': 32, 'dflash_copy': True, 'lane_sum_identity': 'long-context', 'dflash_fast': 'short-context', 'dflash_warm_rows': [48, 64]}",
+              "real_example": "2026-11-04 00:22:08,379 INFO yunshu_engine.engine: VLM batch runner: apc=32.0GiB draft=dflash block=8 verify_kernels={'verify_linear': True, 'gdn_prework': True, 'sdpa_split': True, 'verify_qmm': True, 'gdn_replay': True, 'lane_linear': 497, 'nax_prefill': 'nax-lane-ef7bd070cbebad0b', 'prefill_matmul': 'stock-qmm-gt512+nax-lane-ef7bd070cbebad0b', 'attn_prefill': 'attn-bq32-swz-e54267bfec9d', 'invariant': {'marked': 0, 'packed': 0}, 'split_prefill': 'split64-v1', 'draft_vocab': 65536, 'copy_rows': 32, 'dflash_copy': True, 'lane_sum_identity': 'long-context', 'dflash_fast': 'short-context', 'dflash_warm_rows': [48, 64]}",
               "negative_example": "draft=off",
               "per_request": false,
               "startup_sufficient": true,

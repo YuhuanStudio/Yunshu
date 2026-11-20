@@ -99,7 +99,7 @@ curl -X DELETE http://localhost:8000/v1/requests/job-7             # cancel it
   "state": "running",
   "uptime_s": 17.3,
   "load_error": null,
-  "models": [{ "id": "Qwen3.8-27B-oQ4e-mtp", "type": "VLMEngine", "loaded": true, "loading": false, "pinned": true }],
+  "models": [{ "id": "Qwen3.8-27B-oQ4e-mtp", "kind": "vlm", "loaded": true, "loading": false, "pinned": true }],
   "memory": { "active_gb": 16.2, "active_bytes": 17394617344, "cache_gb": 0.28, "peak_gb": 16.9, "total_gb": 128.0, "pressure": 0.127 },
   "requests": { "active": 1, "queued": 0, "prefill": 0, "decode": 1, "items": [{ "request_id": "job-7", "phase": "decode", "completion_tokens": 112 }] },
   "last": null,

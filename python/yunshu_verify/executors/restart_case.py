@@ -11,10 +11,10 @@ lives under it) and with the session's usual environment (``/debug`` routes, aut
     kind = "restart_case"
     env = {VERIFY_OWN_SERVER = "1"}
     phases = [
-      {env = {YUNSHU_VLM_APC_DISK = "1"}, stop = "term", step = [
+      {env = {YUNSHU_APC_DISK = "1"}, stop = "term", step = [
         {method = "POST", path = "/v1/chat/completions", json = {...}, expect = [{status = 200}], save = {first = "choices.0.message.content"}},
       ]},
-      {env = {YUNSHU_VLM_APC_DISK_ENCODING = "zstd"}, step = [
+      {env = {YUNSHU_APC_DISK_ENCODING = "zstd"}, step = [
         {method = "POST", path = "/v1/chat/completions", json = {...}, expect = [{json = "choices.0.message.content", eq = "${first}"}, {json = "usage.prompt_tokens_details.cached_tokens", gt = 0}]},
       ]},
     ]

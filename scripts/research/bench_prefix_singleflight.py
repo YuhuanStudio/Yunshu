@@ -89,8 +89,8 @@ def main():
         path = root / f"cachesf-serve-{mode}"
         path.write_text(
             "#!" + str(Path(original).parent / "python") + "\n"
-            "from yunshu_engine.vlm_batch_runner import VLMBatchRunner\n"
-            f"VLMBatchRunner.singleflight = {mode == 'on'!r}\n"
+            "from yunshu_engine.batch_runner import BatchRunner\n"
+            f"BatchRunner.singleflight = {mode == 'on'!r}\n"
             "from yunshu_cli import main\nmain()\n"
         )
         path.chmod(0o755)
@@ -115,7 +115,7 @@ def main():
                     t.YUNSHU_BIN = wrappers[mode]
                     server = t.Srv(
                         "yunshu",
-                        {"YUNSHU_VLM_APC_DISK": "0", "YUNSHU_VLM_DRAFT": t.D},
+                        {"YUNSHU_APC_DISK": "0", "YUNSHU_DRAFT": t.D},
                         f"cachesf-{ctx}-{rep}-{mode}-{time.time_ns()}",
                     )
                     try:

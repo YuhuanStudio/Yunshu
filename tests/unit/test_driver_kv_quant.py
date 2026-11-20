@@ -120,7 +120,7 @@ def test_unknown_kv_format_is_refused():
 
 
 def test_text_kv_format_carries_every_documented_option(tmp_path):
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     expect = {
         "auto": "auto",
@@ -133,10 +133,10 @@ def test_text_kv_format_carries_every_documented_option(tmp_path):
     try:
         for value, fmt in expect.items():
             settings.set_override("YUNSHU_KV_QUANT_BITS", value)
-            assert VLMEngine._text_kv_format(tmp_path) == fmt
+            assert Engine._text_kv_format(tmp_path) == fmt
     finally:
         settings.clear_overrides()
-    assert VLMEngine._text_kv_format(tmp_path) == "bf16"  # lossless default unchanged
+    assert Engine._text_kv_format(tmp_path) == "bf16"  # lossless default unchanged
 
 
 def _finished_row(quantized):
@@ -155,11 +155,11 @@ def _finished_row(quantized):
 
 
 def test_a_quantized_rows_reply_cache_is_not_stored(monkeypatch):
-    from yunshu_engine.vlm_batch_runner import VLMBatchRunner
+    from yunshu_engine.batch_runner import BatchRunner
 
     for quantized, expect_stored in ((True, False), (False, True)):
         row = _finished_row(quantized)
-        runner = VLMBatchRunner(model=None, processor=None)
+        runner = BatchRunner(model=None, processor=None)
         stored = []
         runner._reasoning_tail_skipped = lambda r: False
         runner._defer_decode_cache = lambda group, job, caches=None, s=stored: s.append(

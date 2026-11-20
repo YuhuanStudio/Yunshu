@@ -441,7 +441,7 @@ def _console_manage(c: Ctx):
     expect(ch.status_code == 200, f"cache {ch.status_code} {ch.text[:100]}")
     cj = ch.json()
     if c.kind == "vlm":
-        expect(cj["enabled"] and cj["caches"], f"cache: VLM runner reports none: {cj}")
+        expect(cj["enabled"] and cj["caches"], f"cache: batch runner reports none: {cj}")
         tiers = {t["name"] for t in cj["caches"][0]["tiers"]}
         expect("ram" in tiers, f"cache tiers {tiers}")
         blob = json.dumps(cj)

@@ -34,20 +34,20 @@ One `yunshu serve` per checkpoint on the M5 (default settings), then through the
 
 | Checkpoint | Family and path | Load | Chat | Stream | Tools | Vision | Notes |
 |---|---|---|---|---|---|---|---|
-| `Qwen3.8-27B oQ4e-mtp` | qwen3_5 (VLM runner, tuned) | not run | not run | not run | not run | not run | not run: the gpuq job was cancelled before it started (27B jobs waited behind higher-priority work) |
-| `Qwen3.8-27B MLX-4bit (TensorFold)` | qwen3_5 (VLM runner) | not run | not run | not run | not run | not run | not run: the gpuq job was cancelled before it started (27B jobs waited behind higher-priority work) |
-| `qwen3.8-27b-4bit (kapitsa)` | qwen3_5 (VLM runner) | not run | not run | not run | not run | not run | not run: the gpuq job was cancelled before it started (27B jobs waited behind higher-priority work) |
-| `openjev-MLX-4bit` | qwen3_5 (VLM runner) | pass | pass | pass | pass | untested | vision: the model card does not advertise image input |
-| `Qwen3.5-9B-MLX-4bit` | qwen3_5 (VLM runner, tuned family) | pass | pass | pass | pass | pass |  |
-| `Qwen3.5-2B-MLX-bf16` | qwen3_5 (VLM runner, tuned family) | pass | pass | pass | pass | pass |  |
-| `Qwen3.5-0.8B-MLX-bf16` | qwen3_5 (VLM runner, tuned family) | pass | pass | pass | pass | pass |  |
+| `Qwen3.8-27B oQ4e-mtp` | qwen3_5 (batch runner, tuned) | not run | not run | not run | not run | not run | not run: the gpuq job was cancelled before it started (27B jobs waited behind higher-priority work) |
+| `Qwen3.8-27B MLX-4bit (TensorFold)` | qwen3_5 (batch runner) | not run | not run | not run | not run | not run | not run: the gpuq job was cancelled before it started (27B jobs waited behind higher-priority work) |
+| `qwen3.8-27b-4bit (kapitsa)` | qwen3_5 (batch runner) | not run | not run | not run | not run | not run | not run: the gpuq job was cancelled before it started (27B jobs waited behind higher-priority work) |
+| `openjev-MLX-4bit` | qwen3_5 (batch runner) | pass | pass | pass | pass | untested | vision: the model card does not advertise image input |
+| `Qwen3.5-9B-MLX-4bit` | qwen3_5 (batch runner, tuned family) | pass | pass | pass | pass | pass |  |
+| `Qwen3.5-2B-MLX-bf16` | qwen3_5 (batch runner, tuned family) | pass | pass | pass | pass | pass |  |
+| `Qwen3.5-0.8B-MLX-bf16` | qwen3_5 (batch runner, tuned family) | pass | pass | pass | pass | pass |  |
 | `Qwen2.5-3B-Instruct-4bit` | qwen2 (text-only, round driver) | pass | pass | pass | pass | untested | vision: the model card does not advertise image input |
-| `gemma-4-e4b-it-bf16` | gemma4 (VLM runner) | pass | pass | pass | pass | pass | forced `tool_choice` refused with 400; `auto` call parsed |
-| `gemma-4-e2b-it-4bit` | gemma4 (VLM runner) | pass | pass | pass | FAIL | pass | tools: BadRequestError: Error code: 400 - {'error': {'message': "Cannot guarantee forced tool_choice for this model a |
-| `Qwen3-Omni-30B-A3B-Instruct-4bit` | qwen3_omni_moe (VLM runner) | pass | pass | pass | pass | pass |  |
-| `Nemotron-3-Nano-Omni-30B-A3B-4bit` | nemotron_h_nano_omni (VLM runner) | pass | pass | pass | pass | pass |  |
-| `d1-3B` | lfm2_vl (VLM runner) | pass | pass | pass | pass | pass |  |
-| `d1-3B-MLX-8bit` | lfm2_vl (VLM runner) | pass | pass | pass | pass | pass |  |
+| `gemma-4-e4b-it-bf16` | gemma4 (batch runner) | pass | pass | pass | pass | pass | forced `tool_choice` refused with 400; `auto` call parsed |
+| `gemma-4-e2b-it-4bit` | gemma4 (batch runner) | pass | pass | pass | FAIL | pass | tools: BadRequestError: Error code: 400 - {'error': {'message': "Cannot guarantee forced tool_choice for this model a |
+| `Qwen3-Omni-30B-A3B-Instruct-4bit` | qwen3_omni_moe (batch runner) | pass | pass | pass | pass | pass |  |
+| `Nemotron-3-Nano-Omni-30B-A3B-4bit` | nemotron_h_nano_omni (batch runner) | pass | pass | pass | pass | pass |  |
+| `d1-3B` | lfm2_vl (batch runner) | pass | pass | pass | pass | pass |  |
+| `d1-3B-MLX-8bit` | lfm2_vl (batch runner) | pass | pass | pass | pass | pass |  |
 | `Lance-3B-bf16` | qwen2_5_vl image specialist | FAIL | untested | untested | untested | untested | load: RuntimeError: server not ready after 174s; :     127.0.0.1:62413 - "GET /v1/yunshu/status HTTP/1; chat: load failed; stream: load failed; tools: load failed; vision: load failed |
 
 `Lance-3B-bf16` is an image-to-image specialist, not a chat checkpoint: the server never became ready within 174 s (the reason was not captured; not re-run). Qwen3.5-4B (broken Hugging Face cache link), DeepSeek-V4-Flash and Qwen3.8-Flash-Next were not run.

@@ -156,7 +156,7 @@ class Server:
         self._env = {k: v for k, v in env.items() if k.startswith("YUNSHU_")}
         if argv is None and models_dir is None and "YUNSHU_MODELS_DIR" not in self._env:
             # the drafter auto-detect searches the models dir: on the isolated HOME it would be empty, so a single-model server
-            # would never see the DFlash2 drafter a user's server finds next to the model (YUNSHU_VLM_DRAFT still wins)
+            # would never see the DFlash2 drafter a user's server finds next to the model (YUNSHU_DRAFT still wins)
             self._env["YUNSHU_MODELS_DIR"] = str(library_root(Path(model_dir)))
         proc_env = {**{k: str(v) for k, v in env.items() if not k.startswith("YUNSHU_")}, **(proc_env or {})}
         self._own_home = home is None

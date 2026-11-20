@@ -121,7 +121,7 @@ def main(argv=None):
                 str(root / "python"),
                 out.parent / "home",
                 out.parent / "server.log",
-                ["YUNSHU_VLM_APC_DISK=0"],
+                ["YUNSHU_APC_DISK=0"],
             )
         )
         srv.wait_ready()

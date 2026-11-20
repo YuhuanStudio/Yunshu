@@ -13,25 +13,25 @@ doctor = importlib.import_module("yunshu_cli.doctor")
 
 def test_default_dir_is_under_the_yunshu_home(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.delenv("YUNSHU_VLM_APC_DISK", raising=False)
-    monkeypatch.delenv("YUNSHU_VLM_APC_DISK_DIR", raising=False)
+    monkeypatch.delenv("YUNSHU_APC_DISK", raising=False)
+    monkeypatch.delenv("YUNSHU_APC_DISK_DIR", raising=False)
     assert paths.apc_dir() == tmp_path / ".yunshu" / "cache" / "apc"
 
 
 def test_dir_override_and_opt_out(monkeypatch, tmp_path):
-    monkeypatch.setenv("YUNSHU_VLM_APC_DISK_DIR", str(tmp_path / "x"))
+    monkeypatch.setenv("YUNSHU_APC_DISK_DIR", str(tmp_path / "x"))
     assert paths.apc_dir() == tmp_path / "x"
-    monkeypatch.setenv("YUNSHU_VLM_APC_DISK", "0")
+    monkeypatch.setenv("YUNSHU_APC_DISK", "0")
     assert paths.apc_dir() is None
 
 
 def test_namespace_follows_the_weights(tmp_path):
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     (tmp_path / "config.json").write_text("{}")
     w = tmp_path / "model.safetensors"
     w.write_bytes(b"a" * 10)
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._model_path = str(tmp_path)
     first = eng._apc_disk_namespace()
     assert first == eng._apc_disk_namespace()
@@ -50,17 +50,17 @@ def _free_gib(monkeypatch, gib):
 
 
 def test_doctor_warns_when_free_space_is_low(monkeypatch, tmp_path):
-    monkeypatch.setenv("YUNSHU_VLM_APC_DISK_DIR", str(tmp_path / "apc"))
+    monkeypatch.setenv("YUNSHU_APC_DISK_DIR", str(tmp_path / "apc"))
     _free_gib(monkeypatch, 0.5)
     assert doctor.check_prefix_disk().status == "warn"
 
 
 def test_doctor_reports_the_tier(monkeypatch, tmp_path):
-    monkeypatch.setenv("YUNSHU_VLM_APC_DISK_DIR", str(tmp_path / "apc"))
+    monkeypatch.setenv("YUNSHU_APC_DISK_DIR", str(tmp_path / "apc"))
     _free_gib(monkeypatch, 500)
     c = doctor.check_prefix_disk()
     assert c.status == "ok" and str(tmp_path / "apc") in c.detail
-    monkeypatch.setenv("YUNSHU_VLM_APC_DISK", "0")
+    monkeypatch.setenv("YUNSHU_APC_DISK", "0")
     c = doctor.check_prefix_disk()
     assert c.status == "ok" and "off" in c.detail
     assert isinstance(tmp_path, Path)
@@ -72,31 +72,31 @@ def test_doctor_lists_the_storage_tiers_and_flags_an_unmounted_one(
     mounted = tmp_path / "ext"
     mounted.mkdir()
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("YUNSHU_VLM_APC_DISK_DIR", str(tmp_path / "apc"))
-    monkeypatch.delenv("YUNSHU_VLM_APC_DISK_TIERS", raising=False)
+    monkeypatch.setenv("YUNSHU_APC_DISK_DIR", str(tmp_path / "apc"))
+    monkeypatch.delenv("YUNSHU_APC_DISK_TIERS", raising=False)
     assert doctor.check_prefix_tiers() is None
     monkeypatch.setenv(
-        "YUNSHU_VLM_APC_DISK_TIERS",
+        "YUNSHU_APC_DISK_TIERS",
         f"{mounted}@8,/Volumes/yunshu-absent-volume/apc",
     )
     c = doctor.check_prefix_tiers()
     assert c.status == "warn" and "NOT MOUNTED" in c.detail
     assert str(mounted) in c.detail and "not profiled" in c.detail
-    monkeypatch.setenv("YUNSHU_VLM_APC_DISK_TIERS", str(mounted))
+    monkeypatch.setenv("YUNSHU_APC_DISK_TIERS", str(mounted))
     assert doctor.check_prefix_tiers().status == "ok"
 
 
 def test_explicit_true_keeps_the_disk_tier_under_the_home(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.delenv("YUNSHU_VLM_APC_DISK_DIR", raising=False)
-    monkeypatch.setenv("YUNSHU_VLM_APC_DISK", "true")
+    monkeypatch.delenv("YUNSHU_APC_DISK_DIR", raising=False)
+    monkeypatch.setenv("YUNSHU_APC_DISK", "true")
     assert paths.apc_dir() == tmp_path / ".yunshu" / "cache" / "apc"
-    monkeypatch.setenv("YUNSHU_VLM_APC_DISK", "false")  # control: the value matters
+    monkeypatch.setenv("YUNSHU_APC_DISK", "false")  # control: the value matters
     assert paths.apc_dir() is None
 
 
 def test_explicit_false_switches_the_disk_tier_off(monkeypatch, tmp_path):
-    monkeypatch.setenv("YUNSHU_VLM_APC_DISK", "false")
+    monkeypatch.setenv("YUNSHU_APC_DISK", "false")
     assert paths.apc_dir() is None
-    monkeypatch.setenv("YUNSHU_VLM_APC_DISK", "true")  # control: "true" keeps the tier
+    monkeypatch.setenv("YUNSHU_APC_DISK", "true")  # control: "true" keeps the tier
     assert paths.apc_dir() is not None

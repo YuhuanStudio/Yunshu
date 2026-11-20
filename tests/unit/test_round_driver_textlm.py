@@ -204,7 +204,7 @@ def test_a_checkpoint_on_disk_loads_to_the_same_model(tmp_path):
 def test_a_lone_row_with_a_static_ban_decodes_pipelined_with_the_same_tokens():
     """A checkpoint's default suppress list is a static ban: it must not turn the lone row's pipelined decode off
     (that cost the text path's 4-13% decode speed), and the tokens must equal the serial step's."""
-    from yunshu_engine.vlm_batch_runner import TokenMaskProcessor
+    from yunshu_engine.batch_runner import TokenMaskProcessor
 
     model = tiny_model()
     adapter = textlm.TextModelAdapter(model)
@@ -231,7 +231,7 @@ def test_a_lone_row_with_a_static_ban_decodes_pipelined_with_the_same_tokens():
 def test_custom_logits_processors_apply_per_row_in_the_vllm_convention():
     """A caller's ``(token_ids, logits) -> logits`` processor (python API) shapes only its own row: it sees the
     whole token history as a list, and a row with another processor or none is untouched (solo == concurrent)."""
-    from yunshu_engine.vlm_batch_runner import CustomLogitsProcessor
+    from yunshu_engine.batch_runner import CustomLogitsProcessor
 
     model = tiny_model()
     adapter = textlm.TextModelAdapter(model)

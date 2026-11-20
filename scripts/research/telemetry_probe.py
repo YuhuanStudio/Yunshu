@@ -80,7 +80,7 @@ def main(argv=None):
         {
             "YUNSHU_TELEMETRY": "on",
             "YUNSHU_AUTH_TOKEN": "k",
-            "YUNSHU_VLM_DRAFT": a.draft,
+            "YUNSHU_DRAFT": a.draft,
         },
         "telemetry-probe",
         a.model,

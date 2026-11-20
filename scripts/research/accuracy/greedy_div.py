@@ -9,7 +9,7 @@ stay together, not how many tokens differ.
 Sub-commands
     build                     write the fixed prompt set (token ids, private)
     run --config ref          stock mlx-vlm greedy loop, no Yunshu kernel imported
-    run --config engine       VLMEngine's batch runner, in-process. Each request
+    run --config engine       Engine's batch runner, in-process. Each request
                               runs twice, spec off then spec on (allow_draft),
                               so one process yields both paths. With
                               YUNSHU_ROUND_DRIVER=1 it is the round driver.
@@ -125,9 +125,9 @@ def run(a) -> None:
     else:
         import asyncio
 
-        from yunshu_engine.vlm_engine import VLMEngine
+        from yunshu_engine.engine import Engine
 
-        engine = VLMEngine(a.model)
+        engine = Engine(a.model)
         loop = asyncio.new_event_loop()
         loop.run_until_complete(engine.start())
         runner = engine._batch_runner
@@ -138,7 +138,7 @@ def run(a) -> None:
             "env": {k: v for k, v in os.environ.items() if k.startswith("YUNSHU_")},
         }
         print("engine:", res["engine"], flush=True)
-        from yunshu_engine.vlm_batch_runner import RunStats
+        from yunshu_engine.batch_runner import RunStats
 
         for name, draft in (("spec_off", False), ("spec_on", True)):
             toks, drafted = [], 0

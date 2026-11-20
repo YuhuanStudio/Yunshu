@@ -7,7 +7,9 @@ from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_sdpa_split as s
 
 def test_default_hooks_reset_the_seam_flag(monkeypatch):
     seen = []
-    monkeypatch.setattr(seam, "set_model_row_exact", seen.append)
+    monkeypatch.setattr(
+        seam, "set_model_row_exact", lambda flag, family=None: seen.append(flag)
+    )
     LoadHooks().install_kernels()
     assert seen == [False]
 

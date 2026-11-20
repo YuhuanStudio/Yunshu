@@ -57,7 +57,7 @@ Use `GET /health/live` as the liveness check and `GET /health/ready` as the read
 | `yunshu_tokens_generated_total`, `yunshu_ttft_seconds`, `yunshu_itl_seconds`, `yunshu_inference_duration_seconds`, `yunshu_prefill_duration_seconds` | Generated tokens, time to first token, inter-token latency, inference and prefill duration histograms. |
 | `yunshu_itl_p50_ms`, `yunshu_itl_p99_ms`, `yunshu_step_duration_ms`, `yunshu_compute_utilization_pct` | Latency percentiles and step timing gauges. |
 | `yunshu_kv_cache_*`, `yunshu_kv_prefix_cache_*`, `yunshu_radix_*` | KV block usage, prefix cache entries, hits, misses and evictions. |
-| `yunshu_apc_*` | The automatic prefix cache of the VLM runner: RAM and SSD tiers, lookups by tier, matched tokens, evictions, WARM tier bytes and compression ratio. |
+| `yunshu_apc_*` | The automatic prefix cache of the batch runner: RAM and SSD tiers, lookups by tier, matched tokens, evictions, WARM tier bytes and compression ratio. |
 | `yunshu_spec_*`, `yunshu_mtp_*` | Speculative decoding: draft and accepted tokens, acceptance rate, MTP cycles, n-gram proposals. Labeled with `model_id`. |
 | `yunshu_gpu_busy_seconds_total`, `yunshu_round_driver_busy_seconds_total` | Cumulative GPU-busy seconds; the idle fraction over a window is one minus the rate of the first. |
 | `yunshu_scheduler_*`, `yunshu_chunked_prefill_*`, `yunshu_attention_eviction_*` | Scheduler and prefill gauges of the batched engine. |

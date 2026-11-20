@@ -1,6 +1,6 @@
 """/v1/completions string prompts are raw text on VLM engines too.
 
-VLMEngine.generate wrapped every str prompt as a user turn, so a completions string got
+Engine.generate wrapped every str prompt as a user turn, so a completions string got
 the chat template (28 extra tokens on Qwen2.5). The text engines already tokenize it as
 raw; the raw flag keeps VLM in line. Chat and Messages prompts keep the template.
 """
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 
 
 class _FakeTok:
@@ -30,10 +30,10 @@ class _FakeTok:
 
 
 def _engine(tok):
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._tokenizer = tok
     eng._model_name = "test-model"
-    from yunshu_engine.vlm_engine import _VLMTextPromptCache
+    from yunshu_engine.engine import _VLMTextPromptCache
 
     eng._text_prompt_cache = _VLMTextPromptCache(max_entries=8)
     return eng
@@ -63,10 +63,10 @@ def test_raw_prompt_rejects_multi_turn_messages():
         {"role": "assistant", "content": "b"},
     ]
     with pytest.raises(ValueError):
-        VLMEngine._raw_prompt_text(msgs, {"raw_prompt": True})
+        Engine._raw_prompt_text(msgs, {"raw_prompt": True})
 
 
 def test_raw_prompt_text_is_none_without_flag():
     msgs = [{"role": "user", "content": "hi"}]
-    assert VLMEngine._raw_prompt_text(msgs, {}) is None
-    assert VLMEngine._raw_prompt_text(msgs, {"raw_prompt": True}) == "hi"
+    assert Engine._raw_prompt_text(msgs, {}) is None
+    assert Engine._raw_prompt_text(msgs, {"raw_prompt": True}) == "hi"

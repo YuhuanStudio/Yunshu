@@ -126,7 +126,7 @@ def server_cmd(arm, model, port, tf_args):
 def arm_env(arm, extra):
     env = dict(os.environ, YUNSHU_AUTH_DISABLED="1", HF_HUB_OFFLINE="1")
     if arm.startswith("yunshu"):
-        env["YUNSHU_VLM_DRAFT"] = "mtp" if arm == "yunshu-mtp" else "off"
+        env["YUNSHU_DRAFT"] = "mtp" if arm == "yunshu-mtp" else "off"
         if arm == "yunshu-mtp":
             env.setdefault("YUNSHU_MTP_BLOCK_SIZE", "4")
     env.update(dict(kv.split("=", 1) for kv in extra))
@@ -164,7 +164,7 @@ def main(argv=None):
     env = arm_env(a.arm, a.env)
     env["PYTHONPATH"] = os.path.join(a.tree, "python")
     if a.arm.startswith("yunshu"):
-        env.setdefault("YUNSHU_VLM_APC_MEMORY_GB", a.apc_gb)
+        env.setdefault("YUNSHU_APC_MEMORY_GB", a.apc_gb)
     baseline = system_used_bytes()
     rows = []
     out = open(a.out, "w")  # noqa: SIM115

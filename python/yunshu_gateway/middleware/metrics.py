@@ -465,7 +465,7 @@ class MetricsMiddleware:
             from .prometheus_exporter import get_prometheus_metrics
 
             pm = get_prometheus_metrics()
-            # The prefix cache (APC) of the VLM runner: this middleware serves
+            # The prefix cache (APC) of the batch runner: this middleware serves
             # /metrics before the router does, so it fills these itself.
             from ..routers.monitoring import (
                 _populate_apc_metrics,

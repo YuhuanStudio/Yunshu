@@ -20,9 +20,9 @@ SCHEMA = {
 
 async def _gen(jf: bool):
     os.environ["YUNSHU_JUMP_FORWARD"] = "1" if jf else "0"
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    eng = VLMEngine(MODEL, text_mode=True)
+    eng = Engine(MODEL, text_mode=True)
     await eng.start()
     r = await eng.generate(
         "Make a JSON person.", max_tokens=80, temperature=0.0, json_schema=SCHEMA

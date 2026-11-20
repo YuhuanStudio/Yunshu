@@ -27,11 +27,11 @@ async def run(args) -> int:
     from yunshu_engine.round_driver import driver as drv
     from yunshu_engine.arch.qwen4 import flashnext as fn
     from yunshu_engine.types import EngineConfig
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    settings.set_override("YUNSHU_VLM_DRAFT", "mtp")
-    settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", 1.0)
-    engine = VLMEngine(str(args.model), EngineConfig(prefill_step_size=2048))
+    settings.set_override("YUNSHU_DRAFT", "mtp")
+    settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
+    engine = Engine(str(args.model), EngineConfig(prefill_step_size=2048))
     await engine.start()
     pc = time.perf_counter
     S = {"on": False, "rows": [], "cur": None}

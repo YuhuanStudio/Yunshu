@@ -1,7 +1,7 @@
 """How many physical copies does a prefix-cache checkpoint cost on its way into the APC?
 
 Builds a KVCache-style prompt cache (``--layers`` x (1, 4, ``--tokens``, 256) bf16 K and V),
-then measures MLX active memory after each stage the VLM runner's deferred-checkpoint path
+then measures MLX active memory after each stage the batch runner's deferred-checkpoint path
 runs: ``clone_cache_entry`` (the snapshot, evaluated), ``_clone_prompt_cache_for_apc`` on
 that snapshot (what ``APCManager.store_exact_cache`` does again) and the release of the
 snapshot. Prints one JSON line with the sizes in MiB.

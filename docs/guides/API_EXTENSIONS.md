@@ -148,7 +148,7 @@ own nanosecond fields (below). Real response, Qwen3.8-27B (MTP):
 | `speculative` | `mode` (`mtp` / `dflash`) when a drafter served the request. `drafted` / `accepted` / `acceptance_rate` count the draft tokens of this request: the round driver counts them per row, the single-row lane (`mtp_lane`, the MTP / DFlash tree rounds, upstream's loops) bumps the drafter's lifetime counters and the runner takes the per-request difference. `null` when nothing was drafted. |
 
 Fields are `null` when a path cannot measure them. Text-only mlx-lm models on the round driver fill the same
-engine-side clocks as the VLM runner (queue wait, prefill progress from `generate_step`'s callback,
+engine-side clocks as the batch runner (queue wait, prefill progress from `generate_step`'s callback,
 TTFT, prefill and decode tokens per second).
 Non-streaming responses also carry `X-Yunshu-Queue-Wait-Ms`, `-TTFT-Ms`, `-Prefill-Tps`,
 `-Decode-Tps`, `-Cached-Tokens`, `-Total-Ms`, `-Spec`, `-Spec-Acceptance`, for clients that log
@@ -170,7 +170,7 @@ stay minimal: they are public, and orchestrators key off their status codes.
 
 ```json
 {"object":"yunshu.status","version":"0.1.5","state":"running","uptime_s":17.3,
- "models":[{"id":"Qwen3.8-27B-oQ4e-mtp","type":"VLMEngine","loaded":true,"pinned":true}],
+ "models":[{"id":"Qwen3.8-27B-oQ4e-mtp","kind": "vlm","loaded":true,"pinned":true}],
  "memory":{"active_gb":16.2,"active_bytes":17394617344,"cache_gb":0.28,"cache_bytes":300000000,"peak_gb":16.9,"peak_bytes":18100000000,"total_gb":128.0,"total_bytes":137438953472,"pressure":0.127},
  "requests":{"active":1,"queued":0,"prefill":0,"decode":1,"items":[{"request_id":"job-7","phase":"decode","completion_tokens":112}]},
  "throughput":{"window_s":60,"requests":3,"prompt_tokens":11765,"completion_tokens":64,

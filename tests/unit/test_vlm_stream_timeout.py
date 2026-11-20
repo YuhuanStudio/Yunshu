@@ -13,7 +13,7 @@ import threading
 
 def _src():
     root = pathlib.Path(__file__).resolve().parents[2]
-    return (root / "python/yunshu_engine/vlm_engine.py").read_text()
+    return (root / "python/yunshu_engine/engine.py").read_text()
 
 
 def test_timeout_reads_timeout_seconds_key():

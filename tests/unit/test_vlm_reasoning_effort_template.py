@@ -2,11 +2,11 @@
 
 from types import SimpleNamespace
 
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 
 
 def _engine(template):
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._tokenizer = SimpleNamespace(chat_template=template)
     eng._processor = SimpleNamespace(chat_template=None)
     return eng

@@ -75,7 +75,7 @@ curl -i http://127.0.0.1:8000/health/ready
 </Accordion>
 <Accordion title="当前使用哪条推测路径？">
 
-`yunshu doctor -m <model>` 会打印 `speculative` 行，启动日志中也有 `Speculative decoding:` 一行。在模型目录或 Hugging Face 缓存中找到匹配的 DFlash2 drafter 时，会自动采用。`YUNSHU_VLM_DRAFT=mtp` 强制使用检查点的 MTP 头，`YUNSHU_VLM_DRAFT=off` 关闭草稿生成，给目录路径则指定特定的 drafter。若自动选到的 drafter 无法加载，服务器会记录警告并退回 MTP。
+`yunshu doctor -m <model>` 会打印 `speculative` 行，启动日志中也有 `Speculative decoding:` 一行。在模型目录或 Hugging Face 缓存中找到匹配的 DFlash2 drafter 时，会自动采用。`YUNSHU_DRAFT=mtp` 强制使用检查点的 MTP 头，`YUNSHU_DRAFT=off` 关闭草稿生成，给目录路径则指定特定的 drafter。若自动选到的 drafter 无法加载，服务器会记录警告并退回 MTP。
 
 </Accordion>
 <Accordion title="错误的设置使启动中止">
@@ -140,7 +140,7 @@ yunshu cache gc            # 报告可以删除的内容
 yunshu cache gc --apply    # 删除被截断、损坏和旧格式的条目，并修剪到上限
 ```
 
-`YUNSHU_VLM_APC_DISK=0` 会让前缀缓存只留在 RAM。参见[提示缓存](/docs/guides/prompt-caching)。
+`YUNSHU_APC_DISK=0` 会让前缀缓存只留在 RAM。参见[提示缓存](/docs/guides/prompt-caching)。
 
 ## 报告错误
 

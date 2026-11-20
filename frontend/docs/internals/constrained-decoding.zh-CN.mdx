@@ -29,7 +29,7 @@ description: JSON schema、正则、选项、语法与工具调用约束如何�
 - **白名单采样器（默认）。** `ConstrainedSampler` 每一步向约束询问允许的 token id，并屏蔽 logits。
 - **位掩码引擎（选用）。** `YUNSHU_GRAMMAR_BITMASK=1` 选择 `BitmaskConstrainedSampler`，它保存一份布尔词表掩码，并用一次向量化的 `mx.where` 应用。如果建立位掩码引擎失败，代码会以 debug 级别记录并退回白名单路径。
 
-VLM runner 原生使用位掩码：`ConstraintGuide` 包装一个串行的 `ConstraintProcessor`，并通过 `mask()` 暴露打包的 int32 位掩码，由 llguidance 直接填入。
+batch runner 原生使用位掩码：`ConstraintGuide` 包装一个串行的 `ConstraintProcessor`，并通过 `mask()` 暴露打包的 int32 位掩码，由 llguidance 直接填入。
 
 ```mermaid
 flowchart TD

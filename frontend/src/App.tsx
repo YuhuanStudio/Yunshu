@@ -467,7 +467,7 @@ export default function App() {
     ...(engine.status?.models ?? []).map((m) => ({
       id: "model:" + m.id,
       title: modelLabel(m.id),
-      description: `${m.type} · ${sizeGb(m.size_gb)} · ${m.loaded ? t("shell.cmd.loaded") : t("shell.cmd.notLoaded")}`,
+      description: `${m.kind} · ${sizeGb(m.size_gb)} · ${m.loaded ? t("shell.cmd.loaded") : t("shell.cmd.notLoaded")}`,
       group: t("shell.cmd.models"),
       onSelect: () =>
         go(

@@ -81,7 +81,7 @@ async function install(page: Page) {
         models: [
           {
             id: "org/qwen-mlx",
-            type: "llm",
+            kind: "llm",
             loaded: true,
             size_gb: 12.3,
             keep_alive_s: 300,

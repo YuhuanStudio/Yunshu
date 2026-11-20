@@ -13,7 +13,7 @@ from yunshu_engine import settings
 
 LOSSLESS_DEFAULTS = {
     "YUNSHU_KV_QUANT_BITS": "off",  # text engine KV quantization
-    "YUNSHU_KV_PRECISION": "bf16",  # VLM runner shared-batch KV
+    "YUNSHU_KV_PRECISION": "bf16",  # batch runner shared-batch KV
     "YUNSHU_QUANT_MODE": "",  # in-memory weight quantization at load
     "YUNSHU_QUANT_CONFIG": None,
 }

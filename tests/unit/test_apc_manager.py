@@ -187,7 +187,7 @@ def test_snapshot_reports_occupancy():
 def test_runner_records_tier_on_the_job_and_x_yunshu_reports_it():
     from types import SimpleNamespace
 
-    from yunshu_engine.vlm_batch_runner import RunStats, VLMBatchRunner
+    from yunshu_engine.batch_runner import BatchRunner, RunStats
     from yunshu_gateway import x_yunshu
 
     m = _mgr()
@@ -196,7 +196,7 @@ def test_runner_records_tier_on_the_job_and_x_yunshu_reports_it():
     m.store_exact_cache(ids[:96], _cache(96))
     prompt = ids + [5, 6]
     _, n = m.lookup_exact_cache(prompt)
-    runner = VLMBatchRunner(object(), object(), apc_manager=m)
+    runner = BatchRunner(object(), object(), apc_manager=m)
     stats = RunStats(cached_tokens=n, used_apc=True)
     job = SimpleNamespace(ids=prompt, stats=stats)
     runner._note_cache(job)

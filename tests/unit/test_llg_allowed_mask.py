@@ -1,6 +1,6 @@
 """llguidance constraints expose ``allowed_mask``, identical to ``get_allowed_tokens``.
 
-Without it the VLM runner expanded the bitmask into a ~240K-id Python list and scattered it
+Without it the batch runner expanded the bitmask into a ~240K-id Python list and scattered it
 back every constrained token (~17 ms/token at a 248K vocab). The mask must be the same
 set: grammar tokens, EOS once accepting, padded head rows off, None when finished.
 """

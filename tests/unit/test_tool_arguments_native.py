@@ -222,7 +222,7 @@ def test_vlm_tool_plan_injects_without_template_support():
     assert native is None
 
 
-# ── VLMEngine: tools travel in the explicit template extras ──
+# ── Engine: tools travel in the explicit template extras ──
 
 
 class _CapturingTokenizer:
@@ -239,10 +239,10 @@ class _CapturingTokenizer:
         return [len(text)]
 
 
-def _vlm_engine():
-    from yunshu_engine.vlm_engine import VLMEngine, _VLMTextPromptCache
+def _engine():
+    from yunshu_engine.engine import Engine, _VLMTextPromptCache
 
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._tokenizer = _CapturingTokenizer()
     eng._processor = SimpleNamespace(chat_template=None)
     eng._text_prompt_cache = _VLMTextPromptCache()
@@ -251,7 +251,7 @@ def _vlm_engine():
 
 
 def test_request_template_extra_collects_tools_and_effort():
-    eng = _vlm_engine()
+    eng = _engine()
     kwargs = {"tools": [WEATHER], "reasoning_effort": "low"}
     extra = eng._request_template_extra(kwargs)
     assert extra == {"tools": [WEATHER], "reasoning_effort": "low"}
@@ -260,7 +260,7 @@ def test_request_template_extra_collects_tools_and_effort():
 
 
 def test_tools_reach_chat_template_and_cache_key():
-    eng = _vlm_engine()
+    eng = _engine()
     msgs = [{"role": "user", "content": "hi"}]
     extra = eng._request_template_extra({"tools": [WEATHER]})
     with_tools = eng._tokenize_with_cache(msgs, template_extra=extra)

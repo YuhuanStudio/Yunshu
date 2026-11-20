@@ -1,6 +1,6 @@
 """Memory attribution on a live server: baseline after load, a ladder of prompts, a census sampled during the last
 prompt's prefill, and the ledger + census after idle. Run under gpuq. ``--env K=V`` sets server settings (e.g.
-``YUNSHU_VLM_APC_MEMORY_GB=0`` for an APC-off 128K census). Prints one JSON document."""
+``YUNSHU_APC_MEMORY_GB=0`` for an APC-off 128K census). Prints one JSON document."""
 
 import argparse
 import json

@@ -285,3 +285,19 @@ def test_render_status_running_jobs_are_never_marked_orphan():
         "alive=1\nppid=1\n"
     )
     assert "ORPHAN" not in g.render_status(text)
+
+
+def test_client_gone_subcommand_exits_0_when_reparented_and_1_when_alive():
+    assert g.main(["client-gone", "--recorded", "500", "--current", "1"]) == 0
+    assert g.main(["client-gone", "--recorded", "500", "--current", "501"]) == 0
+    assert g.main(["client-gone", "--recorded", "500", "--current", "500"]) == 1
+
+
+def test_client_gone_subcommand_treats_unknown_pids_as_not_gone():
+    assert g.main(["client-gone", "--recorded", "", "--current", "1"]) == 1
+    assert g.main(["client-gone", "--recorded", "500", "--current", ""]) == 1
+
+
+def test_running_orphan_exit_code_is_distinct_from_every_other_m3run_exit():
+    others = {0, 2, 4, 5, g.STALL_EXIT, 75}
+    assert g.CLIENT_GONE_EXIT not in others

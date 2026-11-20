@@ -12,7 +12,7 @@ import pytest
 
 from yunshu_engine import apc_manager, hit_stages
 from yunshu_engine.apc_manager import APCManager  # noqa: F401  (import check)
-from yunshu_engine.arch.qwen35 import dflash_apc_window
+from yunshu_engine.blocks import window_store
 from yunshu_engine.prompt_ids import (
     head_boundary_index,
     ids_array,
@@ -113,9 +113,9 @@ def test_key_for_view_equals_list():
             np.asarray(list(ids[:32704]), dtype=np.int64).tobytes(), digest_size=16
         ).digest(),
     )
-    assert dflash_apc_window.key_for(3, arr[:32704]) == old
+    assert window_store.key_for(3, arr[:32704]) == old
     assert (
-        dflash_apc_window.key_for(3, ids[:32704]) == old
+        window_store.key_for(3, ids[:32704]) == old
     )  # list input, slot untouched
     assert ids_array(ids) is arr
 

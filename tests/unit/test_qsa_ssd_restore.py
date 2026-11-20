@@ -10,12 +10,14 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.unit.driver_layers import layer_for
+
 mx = pytest.importorskip("mlx.core")
 
 from tests.unit.test_round_driver_flashnext import make_tiny  # noqa: E402
 from yunshu_engine.apc_manager import SpillDiskStore, YunshuAPCManager  # noqa: E402
+from yunshu_engine.batch_runner import BatchRunner, RunStats  # noqa: E402
 from yunshu_engine.round_driver.driver import RoundDriver  # noqa: E402
-from yunshu_engine.vlm_batch_runner import RunStats, VLMBatchRunner  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -56,14 +58,14 @@ def _run(runner, ids):
 
 
 def _cold_runner(model):
-    runner = VLMBatchRunner(model, _processor())
-    runner.driver = RoundDriver(model, chunk=2048, stop_tokens=set())
+    runner = BatchRunner(model, _processor())
+    runner.driver = RoundDriver(model, layer=layer_for(model), chunk=2048, stop_tokens=set())
     return runner
 
 
 def _cached_runner(model, mgr):
-    runner = VLMBatchRunner(model, _processor(), apc_manager=mgr, apc_semantic_hash=0)
-    runner.driver = RoundDriver(model, apc=mgr, chunk=2048, stop_tokens=set())
+    runner = BatchRunner(model, _processor(), apc_manager=mgr, apc_semantic_hash=0)
+    runner.driver = RoundDriver(model, layer=layer_for(model), apc=mgr, chunk=2048, stop_tokens=set())
     return runner
 
 

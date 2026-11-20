@@ -311,9 +311,9 @@ async def load_model(req: LoadModelRequest, request: Request) -> dict:
             )
             raise HTTPException(status_code=503, detail="Engine not initialized")
 
-        from yunshu_engine.vlm_engine import VLMEngine
+        from yunshu_engine.engine import Engine
 
-        if isinstance(engine, VLMEngine):
+        if isinstance(engine, Engine):
             log_operation(
                 "model_load",
                 req.model,

@@ -3,7 +3,7 @@
 import queue
 from types import SimpleNamespace
 
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 
 SCORES = [None, {"token_id": 2, "logprob": -1.0}]
 
@@ -22,7 +22,7 @@ def engine():
 
 def test_nonstream_prompt_reports_in_extras():
     extras = {}
-    result = VLMEngine._generate_vlm_runner_text(
+    result = Engine._generate_vlm_runner_text(
         engine(), [1, 2], extras, prompt_logprobs=0
     )
     assert result[0] == "ab"
@@ -31,7 +31,7 @@ def test_nonstream_prompt_reports_in_extras():
 
 def test_stream_prompt_reports_once():
     outputs = queue.Queue()
-    VLMEngine._stream_vlm_runner_text(engine(), [1, 2], "r", outputs, prompt_logprobs=0)
+    Engine._stream_vlm_runner_text(engine(), [1, 2], "r", outputs, prompt_logprobs=0)
     first, second = outputs.get_nowait(), outputs.get_nowait()
     assert first.prompt_logprobs == SCORES
     assert second.prompt_logprobs is None

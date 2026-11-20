@@ -50,9 +50,9 @@ def load_stock():
 
 
 def load_yunshu():
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    engine = VLMEngine(M)
+    engine = Engine(M)
     asyncio.run(engine.start())
     return engine, engine._processor.tokenizer
 

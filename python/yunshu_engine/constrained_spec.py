@@ -186,7 +186,7 @@ def tree_ban(request):
     processors = list(request.processors or [])
     if not processors:
         return None
-    from .vlm_batch_runner import static_masks_only
+    from .batch_runner import static_masks_only
 
     if not static_masks_only(processors):
         return None
@@ -460,7 +460,7 @@ def normalize_rows(logits):
     return row_logprobs(logits[0])
 
 
-# Context length every penalty processor built by ``vlm_batch_runner.build_penalty_processors``
+# Context length every penalty processor built by ``batch_runner.build_penalty_processors``
 # looks at (it passes this as repetition/presence/frequency_context_size).
 PENALTY_CONTEXT = 20
 

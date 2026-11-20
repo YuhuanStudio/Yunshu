@@ -21,7 +21,7 @@ const status = {
   models: [
     {
       id: "Qwen3.8-27B-oQ4e-mtp",
-      type: "VLM",
+      kind: "vlm",
       loaded: true,
       loading: false,
       pinned: false,
@@ -29,7 +29,7 @@ const status = {
     },
     {
       id: "Qwen3.5-9B",
-      type: "LLM",
+      kind: "llm",
       loaded: false,
       loading: false,
       pinned: false,

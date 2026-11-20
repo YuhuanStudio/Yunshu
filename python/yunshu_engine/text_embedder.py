@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 class TextEmbedder:
-    """``embed`` / ``pool`` over one loaded mlx-lm model; VLMEngine hands them out as its own."""
+    """``embed`` / ``pool`` over one loaded mlx-lm model; Engine hands them out as its own."""
 
     _loaded = True
 

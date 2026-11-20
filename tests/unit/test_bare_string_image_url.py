@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import inspect
 
-from yunshu_engine import vlm_engine
+from yunshu_engine import engine
 from yunshu_gateway.routers.chat import _normalize_image_part
 
 
@@ -48,7 +48,7 @@ def test_image_and_image_data_types_still_normalized():
 
 def test_engine_extraction_guards_non_dict_image_url():
     # the engine extraction must not do .get("url") on a bare string (AttributeError → 500)
-    src = inspect.getsource(vlm_engine.VLMEngine._extract_images)
+    src = inspect.getsource(engine.Engine._extract_images)
     code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
     assert (
         'part.get("image_url", {}).get("url", "")' not in code

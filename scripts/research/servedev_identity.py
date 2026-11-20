@@ -24,19 +24,19 @@ sys.path.insert(0, str(ROOT / "scripts"))
 DRAFTER = "/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2"
 COMMON = {
     "YUNSHU_REPLAY_TOKEN_IDS": "1",
-    "YUNSHU_VLM_APC_DISK": "0",  # no cross-server cache hits: every config prefills cold
+    "YUNSHU_APC_DISK": "0",  # no cross-server cache hits: every config prefills cold
     "YUNSHU_SERVE_LOG": "0",
 }
 # name -> (settings, draft mode that must engage)
 CONFIGS: dict[str, tuple[dict[str, str], str]] = {
-    "off": ({"YUNSHU_VLM_DRAFT": "off"}, "off"),
-    "mtp_base": ({"YUNSHU_VLM_DRAFT": "mtp"}, "mtp"),
-    "mtp_block4": ({"YUNSHU_VLM_DRAFT": "mtp", "YUNSHU_MTP_BLOCK_SIZE": "4"}, "mtp"),
-    "mtp_block8": ({"YUNSHU_VLM_DRAFT": "mtp", "YUNSHU_MTP_BLOCK_SIZE": "8"}, "mtp"),
-    "gc_default": ({"YUNSHU_VLM_DRAFT": "mtp", "YUNSHU_GC_POLICY": "default"}, "mtp"),
-    "gc_freeze": ({"YUNSHU_VLM_DRAFT": "mtp", "YUNSHU_GC_POLICY": "freeze"}, "mtp"),
-    "df_base": ({"YUNSHU_VLM_DRAFT": DRAFTER}, "dflash"),
-    "df_bits0": ({"YUNSHU_VLM_DRAFT": DRAFTER, "YUNSHU_DRAFT_BITS": "0"}, "dflash"),
+    "off": ({"YUNSHU_DRAFT": "off"}, "off"),
+    "mtp_base": ({"YUNSHU_DRAFT": "mtp"}, "mtp"),
+    "mtp_block4": ({"YUNSHU_DRAFT": "mtp", "YUNSHU_MTP_BLOCK_SIZE": "4"}, "mtp"),
+    "mtp_block8": ({"YUNSHU_DRAFT": "mtp", "YUNSHU_MTP_BLOCK_SIZE": "8"}, "mtp"),
+    "gc_default": ({"YUNSHU_DRAFT": "mtp", "YUNSHU_GC_POLICY": "default"}, "mtp"),
+    "gc_freeze": ({"YUNSHU_DRAFT": "mtp", "YUNSHU_GC_POLICY": "freeze"}, "mtp"),
+    "df_base": ({"YUNSHU_DRAFT": DRAFTER}, "dflash"),
+    "df_bits0": ({"YUNSHU_DRAFT": DRAFTER, "YUNSHU_DRAFT_BITS": "0"}, "dflash"),
 }
 # knob -> (baseline config, candidate configs)
 KNOBS = {

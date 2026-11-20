@@ -46,11 +46,11 @@ def test_text_model_gets_a_503_that_names_the_fix(make_client):
 
 def test_vision_model_serves_the_ocr_fallback(make_client, monkeypatch, tmp_path):
     monkeypatch.setenv("YUNSHU_MEDIA_DIR", str(tmp_path / "media"))
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     calls = []
 
-    class V(VLMEngine):
+    class V(Engine):
         def __init__(self):
             pass
 

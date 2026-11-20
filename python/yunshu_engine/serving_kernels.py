@@ -1,9 +1,9 @@
 """The served kernel stack for a loaded VLM model.
 
-``install`` is the kernel-setup block VLMEngine._build_batch_runner runs for a loaded model: the
+``install`` is the kernel-setup block Engine._build_batch_runner runs for a loaded model: the
 Qwen4 lane (configure_lane), or the Qwen3.5-family verify kernels (omlx, row-invariant lane
 projections, NAX prefill, BQ32 attention, chunked GDN, split-invariant prefill, the optional ANE FFN
-split) with the drafter kernels that follow them. VLMEngine and the M0 round-driver golden harness
+split) with the drafter kernels that follow them. Engine and the M0 round-driver golden harness
 (scripts/research/round_driver_golden.py) both call it, so the harness exercises the configuration
 that is served. The code moved here unchanged; only its inputs became parameters.
 """
@@ -18,8 +18,8 @@ from typing import Any
 
 from . import settings
 
-# Log records keep the logger name they had inside VLMEngine.
-logger = logging.getLogger("yunshu_engine.vlm_engine")
+# Log records keep the logger name they had inside Engine.
+logger = logging.getLogger("yunshu_engine.engine")
 
 
 class ServingPlan(enum.Enum):
@@ -41,6 +41,12 @@ def serving_plan(
     return ServingPlan.NONE
 
 
+def gdn_prefill_chunked(mode: str) -> bool | None:
+    """The ``YUNSHU_PREFILL_GDN`` mode as ``gdn_prefill.install``'s ``chunked`` argument: False for the per-token step
+    recurrence (default), True for MLX's chunked one, None when GDN prefill is off (no install, no split mode)."""
+    return {"step": False, "chunked": True}.get(mode)
+
+
 def split_prefill_ready(
     nax_prefill_id: Any,
     attn_prefill_id: Any,
@@ -52,12 +58,12 @@ def split_prefill_ready(
     split_eligible: Callable[[int, int, int, int, int, bool], bool],
 ) -> bool:
     """Whether the jointly qualified split-invariant prefill kernels can all run: NAX and tile attention engaged,
-    chunked GDN, and every lane projection ``(output_dims, input_dims, bits, group_size, tiled)`` either narrow, wide
+    the GDN prefill recurrence (the per-token step kernel or the chunked one; ``off`` disables split mode), and every lane projection ``(output_dims, input_dims, bits, group_size, tiled)`` either narrow, wide
     (fixed per-row reductions) or accepted by ``split_eligible`` at 64 rows."""
     return bool(
         nax_prefill_id
         and attn_prefill_id
-        and prefill_gdn == "chunked"
+        and prefill_gdn in ("step", "chunked")
         and all(
             out < narrow
             or out >= wide
@@ -100,7 +106,7 @@ def install(
     """Install the served kernels on a loaded ``model``; return ``(kernels, block)``.
 
     ``kernels`` is None when this family and drafter combination installs nothing. ``driver_lanes``
-    is the lane count VLMEngine converted before the drafter loaded (a second convert then finds
+    is the lane count Engine converted before the drafter loaded (a second convert then finds
     them in place). ``block`` is the MTP block size; the family's own serving setup and the drafter may change it.
     ``hooks`` are the loaded model's ``LoadHooks`` (an own-forward family configures itself through them).
     """
@@ -162,10 +168,20 @@ def install(
                     )
                     kernels["nax_prefill"] = nax_prefill.arithmetic_id()
             kernels["prefill_matmul"] = lane_linear.prefill_kernel_id()
-        if settings.get("YUNSHU_PREFILL_GDN") == "chunked":
+        if not ready():
+            from . import fallbacks
+
+            fallbacks.record(
+                "linear_rows_sg8",
+                "lane_qmm not ready: row-invariant projections run the sg8 kernel (own bits, slower than lane)",
+            )
+        gdn_chunked = gdn_prefill_chunked(settings.get("YUNSHU_PREFILL_GDN"))
+        if gdn_chunked is not None:
             from .kernels import gdn_prefill
 
-            gdn_prefill.install()
+            gdn_prefill.install(
+                chunked=gdn_chunked, family=getattr(hooks, "family", None)
+            )
         if settings.get("YUNSHU_PREFILL_ATTENTION") == "tile":
             # Bit-identical to stock MLX attention, so no APC key change.
             kernels["attn_prefill"] = (
@@ -207,7 +223,7 @@ def install(
         # the family declares how it satisfies the rule (LoadHooks.install_split_prefill): the shared kernels
         # split only when it does
         split_label = hooks.install_split_prefill(lm) if split_ready else None
-        gdn_prefill.configure_split(bool(split_label))
+        gdn_prefill.configure_split(bool(split_label), family=getattr(hooks, "family", None))
         if split_label:
             kernels["split_prefill"] = split_label
             logger.info("Split-invariant prefill engaged: NAX/BQ32/GDN, alignment=64")
@@ -255,9 +271,7 @@ def install(
                 settings.get("YUNSHU_SPEC_COPY_ROWS"),
                 mtp_lane.verify_max_rows(bool(kernels.get("lane_linear")), lm),
             )
-            kernels["lane_layers"] = lane_layers.install(
-                omlx.invariant_providers().qmm
-            )
+            kernels["lane_layers"] = lane_layers.install(omlx.invariant_providers().qmm)
             found = install_draft_vocab(drafter, lm, DRAFT_VOCAB, tokenizer)
             kernels["draft_vocab"] = DRAFT_VOCAB if found else None
         # Invariant kernels cost little per extra verify row and peak at 6
@@ -286,5 +300,10 @@ def install(
         kernels["device"] = caps.fingerprint()
         kernels["variants"] = plan.describe()
         variants.count(plan)
-        logger.info("Variants (%s) [plan %s]: %s", caps.fingerprint(), plan.id(), plan.describe())
+        logger.info(
+            "Variants (%s) [plan %s]: %s",
+            caps.fingerprint(),
+            plan.id(),
+            plan.describe(),
+        )
     return kernels, block

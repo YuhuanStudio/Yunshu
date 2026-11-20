@@ -223,7 +223,7 @@ would otherwise guess wrong; `--dry-run` prints it.
 | Codex | `~/.codex/config.toml` (`model_provider`, `model_context_window`, `model_auto_compact_token_limit`, `web_search = "live"` when a provider is configured) and `~/.codex/yunshu-models.json` (`model_catalog_json`: window, reasoning levels, modalities, a compact `base_instructions`). |
 | opencode | `provider.yunshu` in `opencode.json` with `limit.context` / `limit.output`, `reasoning`, `tool_call`, `modalities`. |
 
-The VLM runner maps Claude `cache_control` markers through conversion and the
+The batch runner maps Claude `cache_control` markers through conversion and the
 actual chat template, including native tool definitions and message text. It
 reports actual checkpoint writes and reads rather than estimating tokens from
 system text. Repeated cold prefixes can wait on an admitted producer's planned

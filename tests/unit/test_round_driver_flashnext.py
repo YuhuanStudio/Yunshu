@@ -7,6 +7,8 @@ lives in its own caches."""
 
 import pytest
 
+from tests.unit.driver_layers import layer_for
+
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm.models.qwen4_exp.language")
 
@@ -72,7 +74,7 @@ def tiny():
 def run(model, ids_list, *, head=None, join_after=None, max_tokens=10):
     """Drive the rows to completion; returns each row's tokens (and the driver)."""
     driver = RoundDriver(
-        SimpleNamespace(language_model=model),
+        SimpleNamespace(language_model=model), layer=layer_for(SimpleNamespace(language_model=model)),
         drafter=head,
         plain_verify=head is None,
         stop_tokens=set(),
@@ -97,7 +99,7 @@ def run(model, ids_list, *, head=None, join_after=None, max_tokens=10):
 def test_flash_next_is_detected_and_takes_flash_batch(tiny):
     lm, head = tiny
     assert flashnext.is_flash_next(lm)
-    driver = RoundDriver(SimpleNamespace(language_model=lm), drafter=head, chunk=CHUNK)
+    driver = RoundDriver(SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)), drafter=head, chunk=CHUNK)
     assert driver.layer.caps.lazy_head and isinstance(
         driver.batch, flashnext.FlashNextBatch
     )
@@ -105,7 +107,7 @@ def test_flash_next_is_detected_and_takes_flash_batch(tiny):
     assert driver.dflash is None and driver.can_draft
     assert driver.max_draft == 1
     plain = RoundDriver(
-        SimpleNamespace(language_model=lm), chunk=CHUNK, plain_verify=True
+        SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)), chunk=CHUNK, plain_verify=True
     )
     assert plain.layer.caps.lazy_head and plain.head is None and not plain.can_draft
     assert (
@@ -115,7 +117,7 @@ def test_flash_next_is_detected_and_takes_flash_batch(tiny):
 
 def test_flash_spans_are_the_grid_plus_checkpoints_only(tiny):
     lm, _ = tiny
-    driver = RoundDriver(SimpleNamespace(language_model=lm), chunk=CHUNK)
+    driver = RoundDriver(SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)), chunk=CHUNK)
     row = SimpleNamespace(req=SimpleNamespace(ids=list(range(21))), ckpts=[12])
     # grid 8: spans 0-8, 8-12 (cut at the checkpoint), 12-16, 16-21 (no 64-aligned tail cut)
     ends, at = [], 0
@@ -155,7 +157,7 @@ def test_rows_joining_mid_flight_and_plain_rows_agree(tiny):
 def test_each_row_owns_its_state(tiny):
     lm, head = tiny
     driver = RoundDriver(
-        SimpleNamespace(language_model=lm),
+        SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)),
         drafter=head,
         stop_tokens=set(),
         chunk=CHUNK,
@@ -237,12 +239,12 @@ def test_accepted_drafts_keep_the_plain_tokens(tiny, monkeypatch):
 
 # ── routing: Flash-Next rows take the driver, and draft per request kind as MTP head rows do ──────────
 def test_flash_next_takes_the_driver_without_the_lane_self_test(tiny, monkeypatch):
-    from yunshu_engine import vlm_engine
+    from yunshu_engine import engine as engine_mod
     from yunshu_engine.kernels.tensorfold import lane_qmm
 
     lm, _ = tiny
     monkeypatch.setattr(lane_qmm, "ready", lambda: False)
-    engine = object.__new__(vlm_engine.VLMEngine)
+    engine = object.__new__(engine_mod.Engine)
     engine._config = {"model_type": "qwen4_exp"}
     assert engine._round_driver_wanted(lm) is True
     # a Qwen3.5 target still needs the lane arithmetic (the Flash-Next branch is by family)
@@ -252,9 +254,9 @@ def test_flash_next_takes_the_driver_without_the_lane_self_test(tiny, monkeypatc
 def test_the_not_qwen4_gate_is_gone():
     import inspect
 
-    from yunshu_engine import vlm_engine
+    from yunshu_engine import engine as engine_mod
 
-    src = inspect.getsource(vlm_engine.VLMEngine._build_batch_runner)
+    src = inspect.getsource(engine_mod.Engine._build_batch_runner)
     assert "use_driver = spec_family and self._round_driver_wanted(lm)" in src
     assert "not qwen4 and spec_family" not in src
 
@@ -272,7 +274,7 @@ def test_request_kinds_draft_on_flash_rows_as_on_mtp_head_rows(tiny):
     """The runner's ``allow_draft`` rule (``driver_allow_draft`` for an MTP head row) and the driver's own
     ``add`` agree on a Flash-Next row, kind by kind: the rows that decode plain are exactly the listed
     plain kinds of test_driver_plain_rows (sampled + logprobs, XTC, non-invariant guides), nothing new."""
-    from yunshu_engine import vlm_batch_runner as vbr
+    from yunshu_engine import batch_runner as vbr
 
     lm, head = tiny
     model = SimpleNamespace(language_model=lm)
@@ -282,7 +284,7 @@ def test_request_kinds_draft_on_flash_rows_as_on_mtp_head_rows(tiny):
             True, list(procs), logprobs, None, sampled=sampled
         )
         sampling = vbr.RowParams(0.7, 0.9, 0, 0.0, 5, 0.0) if sampled else None
-        driver = RoundDriver(model, drafter=head, chunk=CHUNK, stop_tokens=set())
+        driver = RoundDriver(model, layer=layer_for(model), drafter=head, chunk=CHUNK, stop_tokens=set())
         assert driver.will_draft(
             sampling=sampling, processors=procs, logprobs=logprobs, draft=want
         ) == (want and driver._processors_draft(procs, logprobs)), name
@@ -313,14 +315,14 @@ def test_request_kinds_draft_on_flash_rows_as_on_mtp_head_rows(tiny):
 
 def test_flash_row_with_processors_and_a_guide_free_request_matches_solo(tiny):
     """A drafting row that applies a static ban is the same stream alone and beside another row."""
-    from yunshu_engine import vlm_batch_runner as vbr
+    from yunshu_engine import batch_runner as vbr
 
     lm, head = tiny
     ban = [vbr.TokenMaskProcessor(suppress=[5, 6, 7])]
 
     def go(ids_list):
         driver = RoundDriver(
-            SimpleNamespace(language_model=lm),
+            SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)),
             drafter=head,
             stop_tokens=set(),
             chunk=CHUNK,
@@ -344,10 +346,10 @@ def test_flash_row_with_processors_and_a_guide_free_request_matches_solo(tiny):
 
 
 def test_flash_next_media_prompts_take_the_driver():
-    from yunshu_engine import vlm_batch_runner as vbr
+    from yunshu_engine import batch_runner as vbr
 
     admitted = []
-    r = object.__new__(vbr.VLMBatchRunner)
+    r = object.__new__(vbr.BatchRunner)
     r.driver = SimpleNamespace(flash=True)
     r._admit_driver = lambda job, use_apc: admitted.append(job)
     r.apc_manager = None
@@ -405,7 +407,7 @@ def test_explicit_cache_plan_steers_the_row_checkpoints(tiny):
     coord = _Coordinator([12])
     manager = SimpleNamespace(coordinator=lambda model: coord)
     driver = RoundDriver(
-        SimpleNamespace(language_model=lm),
+        SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)),
         stop_tokens=set(),
         chunk=CHUNK,
         apc=manager,
@@ -423,9 +425,9 @@ def test_explicit_cache_plan_steers_the_row_checkpoints(tiny):
 
 
 def test_cache_plan_requests_take_the_driver_and_salt_their_own_namespace():
-    from yunshu_engine import vlm_batch_runner as vbr
+    from yunshu_engine import batch_runner as vbr
 
-    r = object.__new__(vbr.VLMBatchRunner)
+    r = object.__new__(vbr.BatchRunner)
     r.driver = SimpleNamespace(flash=True)
     r.apc_semantic_hash = 7
     plain = SimpleNamespace(cache_plan=None, prompt_kwargs=None, salt=None)
@@ -447,7 +449,7 @@ def _media_request(lm, ids, shift=0, handle=0, max_tokens=10):
 
 def run_requests(lm, requests, *, head=None, dflash=None):
     driver = RoundDriver(
-        SimpleNamespace(language_model=lm),
+        SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)),
         drafter=head,
         dflash_drafter=dflash,
         plain_verify=head is None and dflash is None,
@@ -503,7 +505,7 @@ def test_finished_head_row_stores_target_and_head_caches_together(tiny):
     """The reply cache of a drafting row carries the head's KV after the target's, cut to the same rows."""
     lm, head = tiny
     driver = RoundDriver(
-        SimpleNamespace(language_model=lm),
+        SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)),
         drafter=head,
         stop_tokens=set(),
         chunk=CHUNK,
@@ -565,7 +567,7 @@ def test_tail_replay_gives_the_stream_of_a_real_forward(tiny, mode):
 
     def go():
         driver = RoundDriver(
-            SimpleNamespace(language_model=lm),
+            SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)),
             drafter=kinds.get("head"),
             dflash_drafter=kinds.get("dflash"),
             plain_verify=not kinds,
@@ -630,8 +632,8 @@ def _draw_driver():
 
 
 def _sampled_row(logprobs=True, top=2, seed=11):
+    from yunshu_engine import batch_runner as vbr
     from yunshu_engine import keyed_sampling
-    from yunshu_engine import vlm_batch_runner as vbr
     from yunshu_engine.round_driver.driver import _Row
 
     params = vbr.RowParams(0.8, 0.95, 0, 0.0, seed, 0.0)
@@ -700,14 +702,14 @@ def test_row_logprobs_reduces_each_row_on_its_own():
 def test_sampled_logprobs_rows_draft_on_flash_mtp_rows(tiny):
     """End to end on the tiny model: a seeded sampled request with logprobs drafts, and its tokens and
     reports equal the same request decoded plain."""
-    from yunshu_engine import vlm_batch_runner as vbr
+    from yunshu_engine import batch_runner as vbr
 
     lm, head = tiny
     params = vbr.RowParams(0.8, 0.95, 0, 0.0, 21, 0.0)
 
     def go(drafter):
         driver = RoundDriver(
-            SimpleNamespace(language_model=lm),
+            SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)),
             drafter=drafter,
             plain_verify=drafter is None,
             stop_tokens=set(),
@@ -768,7 +770,7 @@ def test_flash_prompt_logprobs(tiny):
     ref = lm(mx.array([ids]), cache=lm.make_cache()).logits[0].astype(mx.float32)
     ref = ref - mx.logsumexp(ref, axis=-1, keepdims=True)
     driver = RoundDriver(
-        SimpleNamespace(language_model=lm),
+        SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)),
         plain_verify=True,
         stop_tokens=set(),
         chunk=512,

@@ -160,7 +160,7 @@ def launcher(port):
     import uvicorn
 
     from yunshu_engine.arch.qwen35 import dflash_tree
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     count = [0]
     for module in (dflash_tree,):
@@ -171,7 +171,7 @@ def launcher(port):
             return _original(*a, **kw)
 
         module.search_tree = search
-    events, guide = VLMEngine._runner_events, VLMEngine._tool_guide
+    events, guide = Engine._runner_events, Engine._tool_guide
 
     def trace(self, ids, **kw):
         tokens, complete = [], False
@@ -209,8 +209,8 @@ def launcher(port):
         print("AUDIT_GUIDE " + json.dumps({"active": built is not None}), flush=True)
         return built
 
-    VLMEngine._runner_events = trace
-    VLMEngine._tool_guide = traced_guide
+    Engine._runner_events = trace
+    Engine._tool_guide = traced_guide
     uvicorn.run(
         "yunshu_gateway.main:app", host="127.0.0.1", port=port, log_level="info"
     )
@@ -256,10 +256,10 @@ def server(checkpoint, settings, path):
                 raise TimeoutError("server readiness timeout")
             log_text = path.read_text()
             mode = re.findall(
-                r"VLM batch runner: [^\n]*draft=(dflash|mtp|off)\b", log_text
+                r"Batch runner: [^\n]*draft=(dflash|mtp|off)\b", log_text
             )
             expected = (
-                "mtp" if settings.get("YUNSHU_VLM_DRAFT", "mtp") == "mtp" else "dflash"
+                "mtp" if settings.get("YUNSHU_DRAFT", "mtp") == "mtp" else "dflash"
             )
             if not mode or mode[-1] != expected:
                 raise RuntimeError(f"engaged mode {mode} != {expected}")
@@ -370,14 +370,14 @@ def serving_arm(args, area, arm, rep, prepared, captured, drafter=None):
     setting = {
         "YUNSHU_TOOL_GRAMMAR": "0",
         "YUNSHU_SPEC_TREE": "off",
-        "YUNSHU_VLM_DRAFT": "mtp" if smoke else drafter_for(checkpoint),
+        "YUNSHU_DRAFT": "mtp" if smoke else drafter_for(checkpoint),
     }
     flag = {
         "tree": "YUNSHU_SPEC_TREE",
         "tools": "YUNSHU_TOOL_GRAMMAR",
     }[area]
     if drafter is not None:
-        setting["YUNSHU_VLM_DRAFT"] = drafter
+        setting["YUNSHU_DRAFT"] = drafter
     setting[flag] = (
         ("tree" if area == "tree" else "1")
         if arm

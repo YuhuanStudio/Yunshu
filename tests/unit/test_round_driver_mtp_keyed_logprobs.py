@@ -8,6 +8,7 @@ test_mtp_lane_keyed_tokens_and_logprobs`` at 251483464^) on the round driver.
 
 import pytest
 
+from tests.unit.driver_layers import layer_for
 from tests.unit.test_round_driver import (  # noqa: E402,F401
     _tiny,
     one_atom_prefill_segments,
@@ -31,7 +32,7 @@ def tiny():
 
 
 def _params():
-    from yunshu_engine.vlm_batch_runner import RowParams
+    from yunshu_engine.batch_runner import RowParams
 
     return RowParams(temperature=0.8, top_p=0.95, top_k=8, min_p=0.0, seed=SEED)
 
@@ -40,7 +41,7 @@ def _run(lm, drafter, *, oracle=None, wrong=False):
     """One keyed row to completion: ``[(token, logprob value)]`` and the driver (its counters)."""
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
-    d = RoundDriver(lm, drafter=drafter, stop_tokens=set())
+    d = RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set())
     if oracle is not None:
         # drafts from the spec-off continuation; ``wrong`` breaks each window at a position that varies by step
         def draft(rows, heads, depths, first=None):

@@ -8,6 +8,8 @@ import mlx.core as mx
 import numpy as np
 import pytest
 
+from tests.unit.driver_layers import layer_for
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tests.unit.test_round_driver import _tiny  # noqa: E402
 
@@ -48,7 +50,7 @@ def hooks(monkeypatch, tmp_path):
 def _prefill(lm, ids, chunk=256):
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
-    d = RoundDriver(lm, stop_tokens=set(), chunk=chunk)
+    d = RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=chunk)
     d.add(Request(ids, 1, handle=0))
     n = 0
     while d.busy():
@@ -106,7 +108,7 @@ def test_restored_prefix_writes_nothing(tiny, hooks, monkeypatch):
     ids = [(5 * i + 3) % 500 for i in range(300)]
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
-    d = RoundDriver(tiny, stop_tokens=set(), chunk=256)
+    d = RoundDriver(tiny, layer=layer_for(tiny), stop_tokens=set(), chunk=256)
     d.add(Request(ids, 1, handle=0))
     # pretend the first segment continues a restored prefix: its cache already holds tokens
     first = d.rows[0]

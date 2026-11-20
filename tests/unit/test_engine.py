@@ -1,4 +1,4 @@
-"""Tests for yunshu_engine.vlm_engine — VLM Engine."""
+"""Tests for yunshu_engine.engine — VLM Engine."""
 
 from __future__ import annotations
 
@@ -13,16 +13,16 @@ import pytest
 
 pytest.importorskip("mlx_vlm")
 
-from yunshu_engine.vlm_engine import (
-    VLMEngine,
+from yunshu_engine.engine import (
+    Engine,
     _resolve_media_target,
     _VLMTextPromptCache,
 )
 
 
-class TestVLMEngineInit:
+class TestEngineInit:
     def test_default_state(self):
-        engine = VLMEngine("/models/test-model")
+        engine = Engine("/models/test-model")
         assert engine.model_name == "test-model"
         assert engine.is_loaded is False
         assert engine.is_running is False
@@ -30,48 +30,48 @@ class TestVLMEngineInit:
         assert engine.has_vision is False
 
     def test_model_name_nested_path(self):
-        engine = VLMEngine("/home/user/models/qwen3-vl")
+        engine = Engine("/home/user/models/qwen3-vl")
         assert engine.model_name == "qwen3-vl"
 
     def test_model_name_no_slash(self):
-        engine = VLMEngine("local-model")
+        engine = Engine("local-model")
         assert engine.model_name == "local-model"
 
 
 class TestExtractText:
     def test_string_content(self):
-        assert VLMEngine._extract_text("hello") == "hello"
+        assert Engine._extract_text("hello") == "hello"
 
     def test_list_with_text_dicts(self):
         content = [
             {"type": "text", "text": "hello"},
             {"type": "text", "text": "world"},
         ]
-        assert VLMEngine._extract_text(content) == "hello world"
+        assert Engine._extract_text(content) == "hello world"
 
     def test_list_with_strings(self):
-        assert VLMEngine._extract_text(["a", "b"]) == "a b"
+        assert Engine._extract_text(["a", "b"]) == "a b"
 
     def test_list_with_image_url_ignored(self):
         content = [
             {"type": "text", "text": "describe"},
             {"type": "image_url", "image_url": {"url": "http://img"}},
         ]
-        assert VLMEngine._extract_text(content) == "describe"
+        assert Engine._extract_text(content) == "describe"
 
     def test_empty_list(self):
-        assert VLMEngine._extract_text([]) == ""
+        assert Engine._extract_text([]) == ""
 
     def test_non_string_non_list(self):
-        assert VLMEngine._extract_text(42) == "42"
+        assert Engine._extract_text(42) == "42"
 
     def test_none(self):
-        assert VLMEngine._extract_text(None) == ""  # never the word "None" in a prompt
+        assert Engine._extract_text(None) == ""  # never the word "None" in a prompt
 
 
 class TestFormatPrompt:
     def test_fallback_without_tokenizer(self):
-        engine = VLMEngine("/models/test")
+        engine = Engine("/models/test")
         engine._tokenizer = None
         result = engine._format_prompt(
             [
@@ -86,7 +86,7 @@ class TestFormatPrompt:
         assert result.endswith("Assistant:")
 
     def test_with_chat_template(self):
-        engine = VLMEngine("/models/test")
+        engine = Engine("/models/test")
         mock_tokenizer = MagicMock()
         mock_tokenizer.apply_chat_template.return_value = (
             "<|im_start|>user\nHi<|im_end|>"
@@ -97,7 +97,7 @@ class TestFormatPrompt:
         mock_tokenizer.apply_chat_template.assert_called_once()
 
     def test_no_chat_template_uses_plain_prompt(self):
-        engine = VLMEngine("/models/test")
+        engine = Engine("/models/test")
         mock_tokenizer = MagicMock()
         mock_tokenizer.chat_template = None
         mock_tokenizer.apply_chat_template.side_effect = RuntimeError("no template")
@@ -106,7 +106,7 @@ class TestFormatPrompt:
         assert "User: Hi" in result
 
     def test_failing_chat_template_raises(self):
-        engine = VLMEngine("/models/test")
+        engine = Engine("/models/test")
         mock_tokenizer = MagicMock()
         mock_tokenizer.chat_template = "{{ raise }}"
         mock_tokenizer.apply_chat_template.side_effect = RuntimeError("boom")
@@ -118,21 +118,21 @@ class TestFormatPrompt:
 class TestExtractImages:
     @pytest.mark.asyncio
     async def test_no_images(self):
-        engine = VLMEngine("/models/test")
+        engine = Engine("/models/test")
         messages = [{"role": "user", "content": "Hello"}]
         result = await engine._extract_images(messages)
         assert result == []
 
     @pytest.mark.asyncio
     async def test_text_only_content_list(self):
-        engine = VLMEngine("/models/test")
+        engine = Engine("/models/test")
         messages = [{"role": "user", "content": [{"type": "text", "text": "describe"}]}]
         result = await engine._extract_images(messages)
         assert result == []
 
     @pytest.mark.asyncio
     async def test_base64_image(self):
-        engine = VLMEngine("/models/test")
+        engine = Engine("/models/test")
         messages = [
             {
                 "role": "user",
@@ -156,7 +156,7 @@ class TestExtractImages:
         # an image_url routed to the VLM that resolves to nothing must FAIL
         # LOUD, not be silently dropped (silent drop → the model hallucinates about an
         # image it never saw + shifts placeholder positions). Was: silently skipped.
-        engine = VLMEngine("/models/test")
+        engine = Engine("/models/test")
         messages = [
             {
                 "role": "user",
@@ -173,7 +173,7 @@ class TestExtractImages:
 
     @pytest.mark.asyncio
     async def test_empty_and_nonimage_data_uri_raise(self):
-        engine = VLMEngine("/models/test")
+        engine = Engine("/models/test")
         for bad in ("", "data:application/octet-stream;base64,QUJD", "ftp://x/y.png"):
             messages = [
                 {
@@ -192,7 +192,7 @@ class TestExtractImages:
         # (security: prevent /etc/passwd reads). Point YUNSHU_MEDIA_DIR at
         # the tmp_path so the test image is within the allow-list.
         monkeypatch.setenv("YUNSHU_MEDIA_DIR", str(tmp_path))
-        engine = VLMEngine("/models/test")
+        engine = Engine("/models/test")
         img = tmp_path / "test.png"
         img.write_bytes(b"\x89PNG\r\n")
         messages = [
@@ -219,7 +219,7 @@ class TestExtractImages:
         media_dir = tmp_path / "media"
         media_dir.mkdir()
         monkeypatch.setenv("YUNSHU_MEDIA_DIR", str(media_dir))
-        engine = VLMEngine("/models/test")
+        engine = Engine("/models/test")
         # Try to access a file OUTSIDE the media dir
         img = tmp_path / "outside.png"
         img.write_bytes(b"\x89PNG\r\n")
@@ -243,7 +243,7 @@ class TestExtractImages:
 
 class TestCleanupTempFiles:
     def test_cleanup(self):
-        engine = VLMEngine("/models/test")
+        engine = Engine("/models/test")
         with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
             f.write(b"test")
             tmp_path = f.name
@@ -253,18 +253,18 @@ class TestCleanupTempFiles:
         assert engine._temp_files == []
 
     def test_cleanup_no_temp_files(self):
-        engine = VLMEngine("/models/test")
+        engine = Engine("/models/test")
         engine._cleanup_temp_files()  # should not raise
 
     def test_cleanup_none_temp_files(self):
-        engine = VLMEngine("/models/test")
+        engine = Engine("/models/test")
         engine._temp_files = None
         engine._cleanup_temp_files()  # should not raise
 
 
 class TestGetStats:
     def test_initial_stats(self):
-        engine = VLMEngine("/models/test-model")
+        engine = Engine("/models/test-model")
         stats = engine.get_stats()
         assert stats["model"] == "/models/test-model"
         assert stats["loaded"] is False
@@ -275,7 +275,7 @@ class TestGetStats:
         assert "uptime_seconds" in stats
 
     def test_stats_after_requests(self):
-        engine = VLMEngine("/models/test")
+        engine = Engine("/models/test")
         engine._num_requests_processed = 5
         engine._start_time = 100.0
         stats = engine.get_stats()
@@ -421,10 +421,10 @@ class TestVLMTextPromptCache:
 
 
 class TestTokenizeWithCache:
-    """Tests for VLMEngine._tokenize_with_cache integration."""
+    """Tests for Engine._tokenize_with_cache integration."""
 
     def test_tokenize_with_cache_miss_then_hit(self):
-        engine = VLMEngine("/models/test")
+        engine = Engine("/models/test")
         mock_tokenizer = MagicMock()
         mock_tokenizer.apply_chat_template.return_value = "<|user|>Hi"
         mock_tokenizer.encode.return_value = [1, 2, 3]
@@ -450,7 +450,7 @@ class TestTokenizeWithCache:
         assert stats["tokenization_entries"] == 1
 
     def test_tokenize_with_cache_different_messages(self):
-        engine = VLMEngine("/models/test")
+        engine = Engine("/models/test")
         mock_tokenizer = MagicMock()
         mock_tokenizer.apply_chat_template.return_value = "prompt"
         mock_tokenizer.encode.return_value = [1, 2]
@@ -469,7 +469,7 @@ class TestTokenizeWithCache:
         assert stats["tokenization_entries"] == 2
 
     def test_tokenize_with_cache_enable_thinking_variation(self):
-        engine = VLMEngine("/models/test")
+        engine = Engine("/models/test")
         mock_tokenizer = MagicMock()
         mock_tokenizer.apply_chat_template.return_value = "prompt"
         mock_tokenizer.encode.return_value = [1, 2]
@@ -492,10 +492,10 @@ class TestTokenizeWithCache:
 
 
 class TestApplyVLMTemplateWithCache:
-    """Tests for VLMEngine._apply_vlm_template_with_cache integration."""
+    """Tests for Engine._apply_vlm_template_with_cache integration."""
 
     def test_template_cache_miss_then_hit(self):
-        engine = VLMEngine("/models/test")
+        engine = Engine("/models/test")
         mock_processor = MagicMock()
         mock_processor.apply_chat_template.return_value = "<|user|>Hi"
         engine._processor = mock_processor
@@ -520,7 +520,7 @@ class TestApplyVLMTemplateWithCache:
     def test_vision_path_hoists_mid_conversation_system_messages(self):
         """Claude Code sends per-turn system notes mid-conversation; Qwen's template raises on
         them, so the vision path must run the same family adapter as the text path."""
-        engine = VLMEngine("/models/Qwen3.5-9B-MLX-4bit")
+        engine = Engine("/models/Qwen3.5-9B-MLX-4bit")
         seen = {}
 
         def fake_template(msgs, **kw):
@@ -539,7 +539,7 @@ class TestApplyVLMTemplateWithCache:
         assert seen["roles"] == ["system", "user", "tool"]
 
     def test_template_cache_different_num_audios(self):
-        engine = VLMEngine("/models/test")
+        engine = Engine("/models/test")
         mock_processor = MagicMock()
         mock_processor.apply_chat_template.return_value = "template"
         engine._processor = mock_processor
@@ -634,21 +634,21 @@ class TestSSRFValidation:
                 )
 
 
-class TestFinishVLMLoad:
-    """_finish_vlm_load must call load_processor with a Path, not a string."""
+class TestFinishEngineLoad:
+    """_finish_engine_load must call load_processor with a Path, not a string."""
 
     def test_processor_loaded_with_path_object(self):
-        engine = VLMEngine("/models/qwen3-omni")
+        engine = Engine("/models/qwen3-omni")
         engine._has_vision = True
         engine._is_vlm = True
         engine._config = {}
 
         mock_processor = MagicMock()
-        with patch.object(VLMEngine, "_build_batch_runner", return_value=MagicMock()):
+        with patch.object(Engine, "_build_batch_runner", return_value=MagicMock()):
             with patch(
                 "mlx_vlm.utils.load_processor", return_value=mock_processor
             ) as mock_load:
-                engine._finish_vlm_load("/models/qwen3-omni")
+                engine._finish_engine_load("/models/qwen3-omni")
                 # Must be called with a Path, not a bare string
                 call_arg = mock_load.call_args[0][0]
                 assert isinstance(call_arg, Path), (
@@ -658,14 +658,14 @@ class TestFinishVLMLoad:
                 assert engine._processor is mock_processor
 
     def test_processor_warning_on_exception(self):
-        engine = VLMEngine("/models/qwen3-omni")
+        engine = Engine("/models/qwen3-omni")
         engine._has_vision = True
         engine._is_vlm = True
         engine._config = {}
 
-        with patch.object(VLMEngine, "_build_batch_runner", return_value=MagicMock()):
+        with patch.object(Engine, "_build_batch_runner", return_value=MagicMock()):
             with patch("mlx_vlm.utils.load_processor", side_effect=RuntimeError("bad")):
-                engine._finish_vlm_load("/models/qwen3-omni")
+                engine._finish_engine_load("/models/qwen3-omni")
                 # Should survive — _processor stays None
                 assert engine._processor is None
 
@@ -675,7 +675,7 @@ class TestProcessorThatCountsAudiosItself:
         """Gemma4Processor.apply_chat_template counts the audio parts and passes num_audios to
         the shared helper itself; Yunshu also passed it, so every audio request was a 500
         ("got multiple values for keyword argument 'num_audios'") on a real Gemma 4 E2B server."""
-        engine = VLMEngine("/models/gemma-4-e2b-it-4bit")
+        engine = Engine("/models/gemma-4-e2b-it-4bit")
 
         def helper(messages, add_generation_prompt=True, num_audios=0, **kw):
             return f"tpl audios={num_audios}"

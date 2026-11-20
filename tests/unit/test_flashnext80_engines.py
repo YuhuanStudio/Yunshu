@@ -31,8 +31,8 @@ def test_rate_and_cmd():
     assert fe.decode_tok_s({"decode_s": None, "deltas": 3, "usage": None}) is None
     assert "--no-drafts" in fe.server_cmd("tf-nodraft", "/m", 1, [])
     assert "--no-drafts" not in fe.server_cmd("tf-mtp", "/m", 1, ["--ple-on-ssd"])
-    assert fe.arm_env("yunshu-mtp", [])["YUNSHU_VLM_DRAFT"] == "mtp"
-    assert fe.arm_env("yunshu-off", [])["YUNSHU_VLM_DRAFT"] == "off"
+    assert fe.arm_env("yunshu-mtp", [])["YUNSHU_DRAFT"] == "mtp"
+    assert fe.arm_env("yunshu-off", [])["YUNSHU_DRAFT"] == "off"
 
 
 def test_cli_parses_dash_values():

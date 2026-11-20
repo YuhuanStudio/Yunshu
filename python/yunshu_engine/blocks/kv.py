@@ -21,6 +21,7 @@ from typing import Any
 
 import mlx.core as mx
 
+from ..kernels import scope
 from ..kernels.ragged_attention import (
     ragged_decode_attention,
     tile_ready,
@@ -159,13 +160,21 @@ def _projection_dtype(attention: Any) -> Any:
 def set_dense_lane(active: bool) -> None:
     """Route single-row ``KVCache`` attention (decode and speculative verify)
     through the ragged kernel while the speculative lane steps. Set on the
-    single MLX thread, before the step's graphs are built."""
-    _STATE["dense_lane"] = bool(active)
+    single MLX thread, before the step's graphs are built. Inside a family scope the switch is that family's."""
+    if not scope.set_flag("dense_lane", bool(active)):
+        _STATE["dense_lane"] = bool(active)
 
 
 def dense_lane_active() -> bool:
     """Whether single-row KVCache attention currently routes through the ragged kernel."""
     return bool(_STATE["dense_lane"])
+
+
+def _set_dense_lane(value: bool) -> None:
+    _STATE["dense_lane"] = bool(value)
+
+
+scope.bind("dense_lane", dense_lane_active, _set_dense_lane, False)
 
 
 def _lane_length(cache: Any) -> int | None:
@@ -240,6 +249,7 @@ def dense_lane_attention(queries: mx.array, cache: Any, scale: float):
     # tile: every token x head of the KV head per pass over the keys (verify
     # reads K/V once); the key-parallel fallback (no tensor ops) keeps the
     # same per-token bits for any T but reads K/V once per token.
+    # tile attention kernel is built for head_dim 256 (TREE_VERIFY_SHAPE.attn_head_dim)
     tile = (
         keys.shape[-1] == 256
         and queries.shape[1] // keys.shape[1] <= 8

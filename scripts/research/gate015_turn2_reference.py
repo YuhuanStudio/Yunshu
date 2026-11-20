@@ -43,7 +43,7 @@ def main():
     body = followup_body(t, t.M, prompt, rows)
     request_sha = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
     for tree in (a.base_tree, a.cand_tree):
-        if not (tree / "python/yunshu_engine/vlm_engine.py").is_file():
+        if not (tree / "python/yunshu_engine/engine.py").is_file():
             raise ValueError(f"missing pinned tree {tree}")
     if a.dry_run:
         print(json.dumps(dict(complete="dry-run", request_sha=request_sha)))
@@ -59,11 +59,11 @@ def main():
             t.YUNSHU_SRC = str(tree / "python")
             env = {
                 "YUNSHU_NEXT_TURN_PREFILL": mode,
-                "YUNSHU_VLM_DRAFT": draft,
-                "YUNSHU_VLM_APC_DISK": "0",
+                "YUNSHU_DRAFT": draft,
+                "YUNSHU_APC_DISK": "0",
             }
             if memory is not None:
-                env["YUNSHU_VLM_APC_MEMORY_GB"] = memory
+                env["YUNSHU_APC_MEMORY_GB"] = memory
             server = t.start_server("yunshu", env, f"gate015-cold-{name}")
             try:
                 result = t.send(server.url, body)

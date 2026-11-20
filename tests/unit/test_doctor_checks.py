@@ -107,7 +107,7 @@ def test_disk_budget_warns_when_cache_cap_exceeds_free_space(tmp_path, monkeypat
         cache_cli, "cache_targets", lambda: [("apc", tmp_path / "apc", 64 << 30)]
     )
     (c,) = doctor.check_disk_budget(tmp_path, free=lambda p: 10 << 30)
-    assert c.status == "warn" and "YUNSHU_VLM_APC_DISK_GB" in c.fix
+    assert c.status == "warn" and "YUNSHU_APC_DISK_GB" in c.fix
     (c,) = doctor.check_disk_budget(tmp_path, free=lambda p: 500 << 30)
     assert c.status == "ok"
 

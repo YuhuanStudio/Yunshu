@@ -11,11 +11,11 @@ import asyncio
 import base64
 import os
 
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 
 
 def _eng():
-    e = VLMEngine.__new__(VLMEngine)
+    e = Engine.__new__(Engine)
     e._register_temp_file = lambda p: None  # bypass the ContextVar temp registry
     return e
 

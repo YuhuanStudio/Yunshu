@@ -91,7 +91,7 @@ def test_plans_differ_between_a_nax_and_a_simd_device_and_the_id_names_the_devic
 
 
 # 2. the APC arithmetic key -----------------------------------------------------------------------------------------------
-def _old_compose(matmul, gdn, single_row, grid, ane):  # VLMEngine._prefill_kernel_id's return line before the move, verbatim
+def _old_compose(matmul, gdn, single_row, grid, ane):  # Engine._prefill_kernel_id's return line before the move, verbatim
     return f"{matmul}+{gdn}{single_row}{grid}{ane}"
 
 
@@ -120,7 +120,7 @@ def test_the_m5_split_plan_key_literal():
 
 
 def test_the_engine_composes_through_the_function():
-    src = (PY / "yunshu_engine/vlm_engine.py").read_text()
+    src = (PY / "yunshu_engine/engine.py").read_text()
     assert "variants.compose_kernel_id(" in src and 'return f"{matmul}+{gdn_prefill.kernel_id()}' not in src
 
 
@@ -156,3 +156,24 @@ def test_nothing_outside_the_probe_reads_the_gpu_identity():
         f"new device readers {sorted(set(found) - set(ALLOW))}: read gpu_probe.caps() instead; "
         f"allowlist entries that no longer read {sorted(set(ALLOW) - set(found))}: delete them"
     )
+
+
+def test_sg8_fallback_is_declared_and_counted_when_lane_is_not_ready():
+    import ast
+    from pathlib import Path
+
+    from yunshu_engine.kernels import variants
+
+    assert "linear_rows_sg8" in variants.OPS["linear.rows"].contract
+    src = Path(variants.__file__).parents[1].joinpath("serving_kernels.py").read_text()
+    tree = ast.parse(src)
+    hits = [
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.If)
+        and isinstance(n.test, ast.UnaryOp)
+        and isinstance(n.test.op, ast.Not)
+        and ast.unparse(n.test.operand) == "ready()"
+        and "linear_rows_sg8" in ast.unparse(n)
+    ]
+    assert hits, "serving_kernels must record linear_rows_sg8 when lane_qmm is not ready"

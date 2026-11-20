@@ -176,7 +176,7 @@ def fstore(tmp_path, monkeypatch):
 
 
 def test_batch_output_files_belong_to_the_batch_creator(fstore):
-    from yunshu_gateway.routers.batches import BatchRunner
+    from yunshu_gateway.routers.batches import BatchJobRunner
 
     rec = {
         "id": "batch_" + "a" * 24,
@@ -186,7 +186,7 @@ def test_batch_output_files_belong_to_the_batch_creator(fstore):
     }
     fstore.save_batch(rec)
     fstore.append_line(rec["id"], "out", {"custom_id": "1"})
-    BatchRunner._finalize(None, fstore, rec, [], "completed")
+    BatchJobRunner._finalize(None, fstore, rec, [], "completed")
     fid = fstore.load_batch(rec["id"])["output_file_id"]
     meta = fstore.get_meta(fid)
     assert meta["owner"] == "key:A"

@@ -435,7 +435,8 @@ def synth_tensor(key: str, dtype: str, shape: list[int], n_experts: int, seed: i
 def tiny_shape(key: str, shape: list[int], real_experts: int, experts: int) -> list[int]:
     """The routed-expert axis of an expert-stacked tensor or a router shrinks to the tiny expert count; everything else keeps its real shape."""
     if real_experts and experts != real_experts and any(t in key for t in ("switch_mlp", ".gate.", "e_score_correction_bias", ".experts.")):
-        return [experts if d == real_experts else d for d in shape]
+        # the expert axis is axis 0 (stacked experts, router rows); a later dim equal to the expert count (a packed width) stays
+        return [experts if i == 0 and d == real_experts else d for i, d in enumerate(shape)]
     return list(shape)
 
 

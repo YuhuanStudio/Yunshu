@@ -16,6 +16,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.unit.driver_layers import layer_for
+
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
@@ -200,7 +202,7 @@ def _wrong_head(ref_of, right_first=False):
 def _packed(lm, drafter, prompts, draft, handles):
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
-    d = RoundDriver(lm, drafter=drafter, stop_tokens=set())
+    d = RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set())
     d.head.draft = draft
     out = {h: [] for h in handles}
     for p, h in zip(prompts, handles, strict=True):

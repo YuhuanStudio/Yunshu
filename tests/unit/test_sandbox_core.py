@@ -260,10 +260,10 @@ def test_decoded_request_media_sit_in_a_private_dir_the_sandbox_cannot_read(
     """Decoded base64 media used to land in the shared system temp dir, readable by sandboxed code."""
     import stat
 
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._temp_files = None
     import threading
 

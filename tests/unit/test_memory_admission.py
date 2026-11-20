@@ -175,9 +175,9 @@ def _job(n_ids=1000, max_tokens=100):
 
 
 def _runner(gate):
-    from yunshu_engine.vlm_batch_runner import VLMBatchRunner
+    from yunshu_engine.batch_runner import BatchRunner
 
-    r = VLMBatchRunner.__new__(VLMBatchRunner)
+    r = BatchRunner.__new__(BatchRunner)
     r.memory_gate = gate
     r._last_shed = 0.0
     return r
@@ -381,7 +381,7 @@ def test_metal_oom_is_a_memory_refusal_not_an_internal_error():
 def test_stream_turns_a_metal_oom_into_the_admission_refusal_text():
     from types import SimpleNamespace
 
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     sent = []
     queue = SimpleNamespace(put_nowait=sent.append)
@@ -391,7 +391,7 @@ def test_stream_turns_a_metal_oom_into_the_admission_refusal_text():
         yield  # pragma: no cover
 
     eng = SimpleNamespace(_runner_events=boom)
-    VLMEngine._stream_vlm_runner_text(eng, [1, 2, 3], "req1", queue)
+    Engine._stream_vlm_runner_text(eng, [1, 2, 3], "req1", queue)
     assert sent and sent[-1].error is not None
     rebuilt = ma.memory_limit_error(sent[-1].error)
     assert isinstance(rebuilt, ma.MemoryAdmissionError)

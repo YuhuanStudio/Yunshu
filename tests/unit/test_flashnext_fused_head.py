@@ -15,6 +15,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.unit.driver_layers import layer_for
+
 mx = pytest.importorskip("mlx.core")
 
 MODEL = Path(
@@ -33,11 +35,11 @@ TOKENS = 40
 @pytest.fixture(scope="module")
 def engine():
     from yunshu_engine import settings
+    from yunshu_engine.engine import Engine
     from yunshu_engine.types import EngineConfig
-    from yunshu_engine.vlm_engine import VLMEngine
 
-    settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", 1.0)
-    eng = VLMEngine(str(MODEL), EngineConfig(prefill_step_size=512))
+    settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
+    eng = Engine(str(MODEL), EngineConfig(prefill_step_size=512))
     asyncio.run(eng.start())
     yield eng
     asyncio.run(eng.stop())
@@ -72,7 +74,7 @@ def _streams(engine, prompts, *, spec, fused, monkeypatch):
                 lambda self: bool(fused and real(self)),
             )
         driver = RoundDriver(
-            SimpleNamespace(language_model=lm),
+            SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)),
             drafter=drafter,
             plain_verify=not spec,
             stop_tokens=set(),

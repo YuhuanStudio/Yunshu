@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from yunshu_engine.arch.qwen4.flashnext import FlashNextBatch
-from yunshu_engine.round_driver.batch import DecodeBatch
+from yunshu_engine.arch.qwen35.decode_batch import DecodeBatch
 from yunshu_engine.round_driver.dense import DenseBatch
 from yunshu_engine.round_driver.generic import GenericBatch
 

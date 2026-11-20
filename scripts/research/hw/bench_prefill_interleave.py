@@ -11,6 +11,7 @@ the prompt's TTFT are recorded per chunk size.
         $M --chunks 512 256 128 64 --prompt 8192 --tokens 400
 """
 
+from yunshu_engine.round_driver.layer import REGISTRY
 import argparse
 import sys
 import time
@@ -27,7 +28,7 @@ def one(model, drafter, stop, a_ids, b_ids, tokens, drafts, chunk=None):
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     d = RoundDriver(
-        model, drafter=drafter if drafts else None, stop_tokens=stop, chunk=chunk
+        model, layer=REGISTRY.select(model), drafter=drafter if drafts else None, stop_tokens=stop, chunk=chunk
     )
     d.add(Request(a_ids, tokens, handle="a"))
     a_times, a_tokens, b_first, b_added = [], [], None, None
@@ -77,7 +78,7 @@ def main():
         # prompt alone (same chunk), for the prefill cost of sharing the GPU
         from yunshu_engine.round_driver.driver import Request, RoundDriver
 
-        solo = RoundDriver(model, drafter=None, stop_tokens=stop, chunk=chunk)
+        solo = RoundDriver(model, layer=REGISTRY.select(model), drafter=None, stop_tokens=stop, chunk=chunk)
         solo.add(Request(b_ids, 16, handle="b"))
         ts = time.perf_counter()
         solo_first = None

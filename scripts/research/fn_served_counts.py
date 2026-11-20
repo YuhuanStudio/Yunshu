@@ -1,6 +1,6 @@
 """What does a served Flash-Next request run inside which scope? (research, in-process through the real engine).
 
-Loads the checkpoint with ``VLMEngine`` (the round driver serves the request), wraps - without changing behaviour - the
+Loads the checkpoint with ``Engine`` (the round driver serves the request), wraps - without changing behaviour - the
 fixed-tile NAX projection, the chunked GDN recurrence, the decode GDN step kernel and the driver's prompt spans, and counts
 every call by scope (prefill / tail / none = decode, verify, anything else). Prints the span plan the driver used, the
 counts and the generated text.
@@ -47,9 +47,9 @@ async def main_async(a) -> None:
     from yunshu_engine import settings
     from yunshu_engine.arch.qwen4 import flashnext
     from yunshu_engine.kernels import gdn_prefill, nax_raw
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", 1.0)
+    settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
     original_prefill = flashnext.prefill
 
     def prefill(language_model, seg, *args, **kwargs):
@@ -65,7 +65,7 @@ async def main_async(a) -> None:
 
     nax_raw.NaxRawLinear.__call__ = raw
     wrap(gdn_prefill, "chunked_padded", "gdn_chunked_padded")
-    engine = VLMEngine(a.model)
+    engine = Engine(a.model)
     await engine.start()
     # the engine's own start installed the hooks: patch the installed GDN kernel entry after it exists
     from mlx_vlm.models.qwen3_5 import gated_delta as gd

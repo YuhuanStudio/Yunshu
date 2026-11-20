@@ -142,7 +142,7 @@ class Server:
         }
         env.update(HOME=str(SERVER_HOME), HF_HUB_OFFLINE="1", NO_PROXY="127.0.0.1")
         # a benchmark server does not need the default (up to 64 GiB) SSD prefix-cache tier
-        env.setdefault("YUNSHU_VLM_APC_DISK_GB", "16")
+        env.setdefault("YUNSHU_APC_DISK_GB", "16")
         # A watched engine always runs in observe mode (debug routes, telemetry, logs, capture);
         # AGENTIC_OBSERVE=0 or an explicit YUNSHU_OBSERVE turns it off for a pure timing run.
         if self.kind == "yunshu" and os.environ.get("AGENTIC_OBSERVE", "1") != "0":
@@ -205,7 +205,7 @@ class Server:
             text = self.log.read_text(errors="replace")
         except OSError:
             return None
-        modes = re.findall(r"VLM batch runner: [^\n]*?draft=(dflash|mtp|off)\b", text)
+        modes = re.findall(r"Batch runner: [^\n]*?draft=(dflash|mtp|off)\b", text)
         return modes[-1] if modes else None
 
     def log_tail(self, n: int = 30) -> str:

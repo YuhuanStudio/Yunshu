@@ -166,7 +166,7 @@ def main(argv=None):
     }
     srv = None
     try:
-        srv = start_server(a.model, "web", ["YUNSHU_VLM_APC_DISK=0"], online=True)
+        srv = start_server(a.model, "web", ["YUNSHU_APC_DISK=0"], online=True)
         ctx = routes_make_ctx(srv, "", "vlm" if "Qwen3" in a.model else "text")
         for name in wanted:
             t0 = time.monotonic()

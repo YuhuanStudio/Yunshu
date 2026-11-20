@@ -1,10 +1,10 @@
 """A scripted engine behind the real routers, for client wire-contract tests (CPU only).
 
-``ScriptedEngine`` is a ``VLMEngine`` subclass (the engine class every served model has; the routers
+``ScriptedEngine`` is an ``Engine`` subclass (the engine class every served model has; the routers
 call ``generate`` / ``generate_stream`` with the chat messages as ``prompt``) whose generation methods
 replay a ``Script``: one token per piece, cumulative token counts on every streamed output,
 ``max_tokens`` truncation, user ``stop`` sequences, an optional terminal error after N pieces. The same
-script drives ``generate`` (a dict, as VLMEngine returns) and ``generate_stream`` (``RequestOutput``
+script drives ``generate`` (a dict, as Engine returns) and ``generate_stream`` (``RequestOutput``
 items), so a dialect that counts differently between its stream and non-stream path shows up as a
 mismatch on identical input.
 """
@@ -15,8 +15,8 @@ import asyncio
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 
+from yunshu_engine.engine import Engine
 from yunshu_engine.request import RequestOutput
-from yunshu_engine.vlm_engine import VLMEngine
 
 
 @dataclass
@@ -47,7 +47,7 @@ def _piece(p):
     return (p, "normal") if isinstance(p, str) else (p[0], p[1])
 
 
-class ScriptedEngine(VLMEngine):
+class ScriptedEngine(Engine):
     def validate_forced_tools(self, tools, choice, parallel=True):
         # This engine replays fixtures; it has neither logits nor a real tokenizer.
         # Grammar preflight is tested separately against real tokenizers.
@@ -204,7 +204,7 @@ class ScriptedEngine(VLMEngine):
             "stopped_by_stop_sequence": last.stopped_by_stop_sequence,
         }
 
-    # ── VLMEngine surface used by the routers ────────────────────────────────────
+    # ── Engine surface used by the routers ────────────────────────────────────
     async def generate(
         self, prompt=None, messages=None, max_tokens=256, stop=None, **kw
     ):

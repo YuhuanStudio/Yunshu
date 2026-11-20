@@ -1,7 +1,7 @@
 """Small-model correctness checks of the one-driver serving path on the helper Mac (correctness only, never timing).
 
     pb2g_m3_check.py run --model PATH --label L [--set K=V]... [--image]   one real server, the check matrix, JSON on stdout
-    pb2g_m3_check.py spec --model PATH                                     spec on vs spec off (YUNSHU_VLM_DRAFT=off), solo vs c2 / c4
+    pb2g_m3_check.py spec --model PATH                                     spec on vs spec off (YUNSHU_DRAFT=off), solo vs c2 / c4
     pb2g_m3_check.py compare A.json B.json                                 outputs of two runs (two source trees) must be equal
 
 Each run prints one JSON object (``"pass": bool`` per row); any exception or mismatch exits 1. Servers use ports
@@ -203,7 +203,7 @@ def cmd_run(a):
     res = {"kind": "run", "model": a.model, "label": a.label, "rows": {}, "pass": False}
     srv = None
     try:
-        srv = start(a.model, a.label, ["YUNSHU_VLM_APC_DISK=0", *a.set])
+        srv = start(a.model, a.label, ["YUNSHU_APC_DISK=0", *a.set])
         url, model = srv.url, srv.model_id
         solo = [text_of(chat(url, model, p)) for p in PROMPTS]
         res["rows"]["greedy"] = {"texts": solo, "pass": all(t.strip() for t in solo)}
@@ -242,7 +242,7 @@ def cmd_run(a):
 
 
 def one_arm(model, label, sets):
-    srv = start(model, label, ["YUNSHU_VLM_APC_DISK=0", *sets])
+    srv = start(model, label, ["YUNSHU_APC_DISK=0", *sets])
     try:
         url, mid = srv.url, srv.model_id
         solo = [text_of(chat(url, mid, p, n=48)) for p in PROMPTS]
@@ -269,7 +269,7 @@ def cmd_spec(a):
     res = {"kind": "spec", "model": a.model, "pass": False}
     try:
         on = one_arm(a.model, "spec-on", [])
-        off = one_arm(a.model, "spec-off", ["YUNSHU_VLM_DRAFT=off"])
+        off = one_arm(a.model, "spec-off", ["YUNSHU_DRAFT=off"])
         res["on"], res["off"] = on, off
         res["rows"] = {
             "spec_on_equals_off": on["solo"] == off["solo"],

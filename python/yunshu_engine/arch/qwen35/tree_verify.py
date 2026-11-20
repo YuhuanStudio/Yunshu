@@ -66,6 +66,19 @@ FUSED_ROWS = FAST_MAX_ROWS  # fast-tree windows up to this width take the fused 
 CK = ra.CHUNK
 
 
+@dataclass(frozen=True)
+class TreeVerifyShape:
+    head_k: int  # GDN key head dim
+    head_v: int  # GDN value head dim
+    conv: int  # GDN conv kernel size
+    attn_head_dim: int  # full-attention head dim
+    max_gqa: int  # full-attention query heads per KV head
+
+
+# The fused GDN / tile kernels are built for exactly these shapes.
+TREE_VERIFY_SHAPE = TreeVerifyShape(128, 128, 4, 256, 8)
+
+
 def _tree_tail_capacity(live_keys: int) -> int:
     """Physical tail rows covering every live 64-key tile."""
     return ((live_keys + 63) // 64) * 64
@@ -815,40 +828,54 @@ def supported(language_model: Any) -> bool:
     """Tile kernel present, dense Qwen3.5 layers the fused GDN kernels take (a miss is counted)."""
     from yunshu_engine import fallbacks
 
-    ok = _supported(language_model)
-    if not ok:
-        fallbacks.record(
-            "tree_verify_unsupported", "dense Qwen3.5 tree verify not available"
-        )
-    return ok
-
-
-def _supported(language_model: Any) -> bool:
-    if not ra.tile_ready():
+    reason = _unsupported_reason(language_model)
+    if reason is not None:
+        fallbacks.record("tree_verify_unsupported", reason)
         return False
+    return True
+
+
+def _unsupported_reason(language_model: Any) -> str | None:
+    """The first failed check, or None when tree verify can run this model."""
+    if not ra.tile_ready():
+        return "tile kernel not ready"
     try:
         from mlx_vlm.models.qwen3_5 import language as q35
     except ImportError:  # pragma: no cover
-        return False
+        return "mlx_vlm qwen3_5 missing"
     inner = getattr(language_model, "model", None)
     if not isinstance(inner, q35.Qwen3_5Model):
-        return False
+        return "language model is not a Qwen3_5Model"
     if not gv._PATCHED:
-        return False
+        return "gdn prefill not patched"
     from yunshu_engine.kernels import batch_invariant
 
     if not batch_invariant.is_installed():
-        return False
-    for layer in inner.layers:
+        return "batch-invariant kernels not installed"
+    return _shape_mismatch(inner)
+
+
+def _shape_mismatch(inner: Any) -> str | None:
+    """The first layer whose GDN or attention shape is outside TREE_VERIFY_SHAPE, or None."""
+    shape = TREE_VERIFY_SHAPE
+    for i, layer in enumerate(inner.layers):
         if layer.is_linear:
             g = layer.linear_attn
-            if g.head_k_dim != 128 or g.head_v_dim != 128 or g.conv_kernel_size != 4:
-                return False
+            for name, got, want in (
+                ("head_k_dim", g.head_k_dim, shape.head_k),
+                ("head_v_dim", g.head_v_dim, shape.head_v),
+                ("conv_kernel_size", g.conv_kernel_size, shape.conv),
+            ):
+                if got != want:
+                    return f"layer {i} linear {name} {got} != {want}"
         else:
             a = layer.self_attn
-            if a.head_dim != 256 or a.num_attention_heads // a.num_key_value_heads > 8:
-                return False
-    return True
+            if a.head_dim != shape.attn_head_dim:
+                return f"layer {i} attention head_dim {a.head_dim} != {shape.attn_head_dim}"
+            gqa = a.num_attention_heads // a.num_key_value_heads
+            if gqa > shape.max_gqa:
+                return f"layer {i} attention gqa {gqa} > {shape.max_gqa}"
+    return None
 
 
 # ── the forward ─────────────────────────────────────────────────────────────

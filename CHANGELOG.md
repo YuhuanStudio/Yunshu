@@ -34,6 +34,8 @@ patch release collects them.
 
 ### Upgrade notes / breaking changes
 
+- **Breaking (no alias):** settings renamed: `YUNSHU_VLM_APC_*` -> `YUNSHU_APC_*` (DISK, DISK_DIR, DISK_ENCODING, DISK_GB, DISK_TIERS, DRAFT_WINDOW_GB, MEMORY_GB, PERSIST, RESERVE_GB, WARM, WARM_SHARE), `YUNSHU_VLM_DRAFT` -> `YUNSHU_DRAFT`, `YUNSHU_VLM_MAX_IMAGE_BYTES` / `YUNSHU_VLM_MAX_VIDEO_BYTES` / `YUNSHU_VLM_INSECURE_SSL` -> `YUNSHU_MEDIA_MAX_IMAGE_BYTES` / `YUNSHU_MEDIA_MAX_VIDEO_BYTES` / `YUNSHU_MEDIA_INSECURE_SSL`. The old names are ordinary unknown settings now (ignored, with a did-you-mean hint); rename them in your env and config files.
+- **Breaking (no alias):** shared-path labels no longer say "vlm": the engine log lines `VLM batch runner: ...` -> `Batch runner: ...`, `VLM runner: ...` -> `batch runner: ...`, `VLM engine loaded` -> `Engine loaded` (anything that greps the server log must follow); the settings category `vlm-runner` -> `engine` (shown in `yunshu config` and the console); the consumer thread name prefix `vlm-runner-consumer` -> `engine-consumer`. No Prometheus metric name contained "vlm", so no metric changed.
 - New dependency floor: mlx 0.32.4, mlx-vlm 0.7.12, mlx-audio 0.6.4, transformers 5.22.2. Outputs can
   differ numerically from 0.1.7 (teacher-forced KL divergence 0.00020 on Qwen3.8-27B); greedy reference
   outputs on 24 recorded cells are unchanged.
@@ -50,7 +52,7 @@ patch release collects them.
   `engine_speculative`, `fast_path_stats`, `grammar_bitmask`, `streaming_optimizer`, `inflight_prefix_sharing`,
   `prefill_progress`, `kv_prefix_cache`, `ssd_kv_cache`, `prompt_cache`). A text-only checkpoint that cannot load as a
   text model is refused with the reason instead of falling back to that engine. `BatchedEngine` is dissolved with it:
-  every served model is a `VLMEngine`, `generate` returns one dict and `generate_stream` yields `RequestOutput` (the
+  every served model is an `Engine`, `generate` returns one dict and `generate_stream` yields `RequestOutput` (the
   `GenerationOutput` type is gone), and the gateway routes no longer branch on `is_batched`; text-only chat requests
   take the same handler as vision requests (so server-side MCP tool execution now runs there too). Also removed with it,
   as their only users: `engine_cache`, `engine_diagnostics`, `engine_sampling`, `engine_templates`, `engine_text`,
@@ -113,6 +115,7 @@ patch release collects them.
 
 ### Changed
 
+- internal: the serving engine modules are renamed `engine.py` / `batch_runner.py` / `engine_load.py` (classes `Engine` / `BatchRunner`); import paths change for embedders. No alias is kept.
 - Generic-layer verify windows match one-token decode bit for bit where measured (teacher-forced, k=2 and k=4): DeepSeek-V4-Flash code 0/96 to 96/96; Gemma-4 E2B 0/48 to 48/48 and Qwen2.5-7B 0/48 to 48/48 (M3); a tiny random-weight Nemotron-H-style model 0/48 to 48/48 (M3, real checkpoint pending).
 - `yv ab` identity counts generic-layer row drafters: the engaged line names `ngram`, `head`, `draftlm` or `assistant`, and the spec-off arm turns off `YUNSHU_VLM_DRAFT`, `YUNSHU_GENERIC_HEAD` and `YUNSHU_NGRAM_DEFAULT` and drops the draft-model and assistant paths.
 - The dense round-driver layer is chosen by structure and says why it declines: the engagement log and the `dense_layer_unsupported` fallback counter carry the first mismatch (QK-norm, sliding window, float projections, ...). The accept rule and drafter contract of speculative decode live in one block (`blocks/speculative.py`).
@@ -140,6 +143,7 @@ patch release collects them.
 
 - A follow-up turn that re-renders the history reuses the previous prompt. Qwen3.5's chat template drops the `<think>` block of earlier assistant turns, so turn 2 diverged from turn 1's cached sequence right after the assistant header, and a short prompt had no checkpoint before that point (9B follow-up `cached_tokens` 0). The start of every assistant turn is now a checkpoint boundary (every assistant turn, so the boundary depends only on the prompt before it), so the turn that stored it and the turn that restores it cut their prefill at the same place. Only families with split-invariant prefill (Qwen3.8-27B / Qwen3.5 packed path) take this cut: on Flash-Next and the text-mode 9B it changed greedy outputs of a cold prompt (a different prefill split), so they get no new cut until they gain split invariance.
 - A text-only hybrid model (Qwen3.5 on `mlx-lm`) now persists its prefix checkpoints to the SSD tier: the recurrent layer's `ArraysCache` is written and read back, so a restarted server hits from disk instead of re-prefilling.
+- Qwen3.5-family prefill (Qwen3.8-27B) ran the GatedDeltaNet recurrence through `mx.fast.gated_delta_update`, which in MLX 0.32.4 reads the decay as bf16: against the fp32 sequential recurrence its state is 2-23% off and Qwen3.8-27B's KL to an fp32 reference was 0.61 (top-1 agreement 0.88) where the per-token step kernel gives 0.0001. `YUNSHU_PREFILL_GDN` now defaults to `step` (the split-invariant path on the per-token kernel; cold TTFT +0.7-0.9% at 32K / 128K); `chunked` keeps MLX's kernel and `off` is the old "no split-invariant prefill" mode. The setting is part of the APC arithmetic namespace, so existing prefix-cache entries are not reused.
 - Memory admission counts the prefill-only expanded K/V a family keeps across prefill spans (GLM-5.3: 11 DSA layers, 704 KiB per token) and charges the process footprint outside MLX against the limit. A streamed GLM-5.3 42.6K prompt was estimated at 14.8 GiB and measured +36.4 GiB. `/v1/yunshu/memory` reports `process.compressed_bytes` (the server's own compressed pages, the per-process swap).
 - A rejected draft tail on a pooled-KV cache (DeepSeek-V4, GLM-5.3) could not be cut once its window had completed; such windows now always run in a cache transaction (`round_driver/generic.py`, found by `tests/unit/test_window_rollback_fuzz.py`).
 - Mamba2-style mixers in a decode window (Nemotron-H) took the chunked SSM path and wrote state straight into the cache, so a window transaction refused to commit; they now run per position and record their states (`kernels/window_ssm.py`).
