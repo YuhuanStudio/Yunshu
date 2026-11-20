@@ -245,7 +245,10 @@ class Server:
                     ).json()["data"]
                     if data:
                         self.model_id = data[0]["id"]
-                        self.effective = self._read_effective()
+                        try:
+                            self.effective = self._read_effective()
+                        except Exception as exc:  # noqa: BLE001 - a failed hygiene check ends the wait at once (the generic handler below would retry it to the timeout)
+                            raise LoadFailedError(f"effective settings check failed: {exc}") from exc
                         return time.monotonic() - t0
             except LoadFailedError:
                 raise

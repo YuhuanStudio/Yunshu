@@ -220,3 +220,26 @@ def test_server_effective_settings_are_recorded_and_an_undeclared_file_setting_f
     with pytest.raises(RuntimeError, match="cannot read"):
         _server({})._read_effective()
     assert _server({}, argv=["stand-in"])._read_effective() is None
+
+
+def test_a_failed_effective_settings_check_ends_wait_ready_at_once(monkeypatch):
+    from types import SimpleNamespace
+
+    from yunshu_verify import target
+
+    s = _server({})
+    s.model_dir, s.model_id, s._lost = Path("/x"), "", set()
+    s.proc = SimpleNamespace(poll=lambda: None)
+    s.port, s.log = 1, Path("/nonexistent.log")
+    answers = {"/health/ready": {"ready": True}, "/v1/models": {"data": [{"id": "m"}]}}
+    monkeypatch.setattr(
+        target.httpx,
+        "get",
+        lambda url, **k: SimpleNamespace(
+            status_code=403 if "/yunshu/config" in url else 200,
+            json=lambda: answers[url.removeprefix("http://x")],
+        ),
+    )
+    monkeypatch.setattr(target, "POLL_S", 0.01)
+    with pytest.raises(target.LoadFailedError, match="effective settings"):
+        s.wait_ready(timeout=5)
