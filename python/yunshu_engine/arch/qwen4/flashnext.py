@@ -30,8 +30,8 @@ import mlx.core as mx
 
 from yunshu_engine.arch.qwen4.family import is_qwen4_type, qwen4_first_module
 from yunshu_engine.blocks.mlp import block_for
+from yunshu_engine.blocks.speculative import DRIVER_MAX_ROWS
 from yunshu_engine.round_driver.decode_set import DecodeSet
-from yunshu_engine.round_driver.verify import DRIVER_MAX_ROWS
 
 logger = logging.getLogger(__name__)
 
@@ -589,8 +589,8 @@ def chain_forward(
     HC weights and the device allow it (the arithmetic of ``speculative_verify_hidden``; a DFlash chain's capture
     included); else, with capture or media rows, each row on its own cache through the upstream verifier
     (``_row_verify`` / ``speculative_verify_dflash_hidden``); else the upstream layer loop with shared dense
-    projections (``verify.native_chain_forward``). A row's bits are the same whichever rows share the call."""
-    from yunshu_engine.round_driver.verify import native_chain_forward
+    projections (``native_chain.native_chain_forward``). A row's bits are the same whichever rows share the call."""
+    from yunshu_engine.arch.qwen4.native_chain import native_chain_forward
 
     _check_chain_rows(tokens, caches)
     if capture_ids:

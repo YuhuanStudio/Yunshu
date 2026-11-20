@@ -30,15 +30,15 @@ from yunshu_engine.arch.qwen35.dflash_fast import (
 from yunshu_engine.arch.qwen35.dflash_plan import FastShape, remap_landed
 from yunshu_engine.arch.qwen35.dflash_plan import plan_tree as plan_window_tree
 from yunshu_engine.arch.qwen35.forward import logits
+from yunshu_engine.arch.qwen35.packed_verify import Window, forward
 from yunshu_engine.blocks import window_store
 from yunshu_engine.blocks.head import top_logprobs_device
-from yunshu_engine.blocks.speculative import Proposal, accept
+from yunshu_engine.blocks.speculative import DRIVER_MAX_ROWS, Proposal, accept
 from yunshu_engine.constrained_spec import masks_every_row
 from yunshu_engine.copy_drafter import CopyDrafter
 from yunshu_engine.round_driver.allocate import dflash_room, fair_nodes
 from yunshu_engine.round_driver.decode_set import DecodeSet
 from yunshu_engine.round_driver.stage_profile import RoundProfile
-from yunshu_engine.round_driver.verify import DRIVER_MAX_ROWS, Window, forward
 
 if TYPE_CHECKING:
     from yunshu_engine.round_driver.driver import Event

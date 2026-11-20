@@ -74,7 +74,7 @@ def _same_state(got, want):
 
 def _forward(lm, cache, token, capture_ids, rope, verifier):
     from yunshu_engine.arch.qwen35 import tree_verify as tv
-    from yunshu_engine.round_driver.verify import Window, forward
+    from yunshu_engine.arch.qwen35.packed_verify import Window, forward
 
     return forward(
         lm,

@@ -732,8 +732,8 @@ def test_forced_packed_window_hidden_and_next_state_equal_t1_bits(target, width)
 
     from yunshu_engine.arch.qwen35 import tree_verify as tv
     from yunshu_engine.arch.qwen35.forward import logits
+    from yunshu_engine.arch.qwen35.packed_verify import Window, forward
     from yunshu_engine.round_driver.driver import Request, RoundDriver
-    from yunshu_engine.round_driver.verify import Window, forward
 
     driver = RoundDriver(target, plain_verify=True, stop_tokens=set(), chunk=16)
     driver.add(Request(list(range(4, 25)), 30))
