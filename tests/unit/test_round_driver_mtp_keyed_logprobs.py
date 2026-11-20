@@ -6,6 +6,7 @@ with the tiny model. Re-creates deleted coverage 3 (``tests/unit/test_constraine
 test_mtp_lane_keyed_tokens_and_logprobs`` at 251483464^) on the round driver.
 """
 
+from tests.unit.driver_layers import layer_for
 import pytest
 
 from tests.unit.test_round_driver import (  # noqa: E402,F401
@@ -40,7 +41,7 @@ def _run(lm, drafter, *, oracle=None, wrong=False):
     """One keyed row to completion: ``[(token, logprob value)]`` and the driver (its counters)."""
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
-    d = RoundDriver(lm, drafter=drafter, stop_tokens=set())
+    d = RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set())
     if oracle is not None:
         # drafts from the spec-off continuation; ``wrong`` breaks each window at a position that varies by step
         def draft(rows, heads, depths, first=None):

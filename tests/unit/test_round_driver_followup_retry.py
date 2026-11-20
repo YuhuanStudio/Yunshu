@@ -13,6 +13,8 @@ batch copied them (no copy: the checkpoint is their only holder, not also the re
 
 import pytest
 
+from tests.unit.driver_layers import layer_for
+
 from .test_round_driver import _tiny
 
 mx = pytest.importorskip("mlx.core")
@@ -54,7 +56,7 @@ def _session(lm, drafter, mode):
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     mgr = _manager()
-    d = RoundDriver(lm, drafter=drafter, stop_tokens=set(), chunk=128, apc=mgr)
+    d = RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set(), chunk=128, apc=mgr)
 
     def hook(row):
         caches = list(row.cache)

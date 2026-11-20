@@ -9,6 +9,8 @@ import copy
 
 import pytest
 
+from tests.unit.driver_layers import layer_for
+
 mx = pytest.importorskip("mlx.core")
 
 VOCAB = 512  # tiny Qwen3.5 config
@@ -206,7 +208,7 @@ def _run_round(lm, monkeypatch, prompts, accepts, *, tokens=40):
     # A lone row's budget may choose 0 nodes; pin it so the round always drafts.
     monkeypatch.setattr(NodeBudget, "choose", lambda self, room: min(15, room))
     mx.random.seed(11)
-    driver = RoundDriver(lm, dflash_drafter=_draft(lm), chunk=16)
+    driver = RoundDriver(lm, layer=layer_for(lm), dflash_drafter=_draft(lm), chunk=16)
     for i, p in enumerate(prompts):
         driver.add(Request(p, tokens, handle=i, draft=True))
     out = [[] for _ in prompts]

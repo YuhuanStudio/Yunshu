@@ -68,7 +68,7 @@ from ..serving.work_scheduler import (
 )
 from .allocate import CostCurve, allocate, chain
 from .batch import MAX_WINDOW
-from .layer import default_layer, language_model
+from .layer import language_model
 from .stage_profile import RoundProfile
 
 logger = logging.getLogger(__name__)
@@ -446,6 +446,7 @@ class RoundDriver:
         self,
         model: Any,
         *,
+        layer: Any,
         drafter: Any = None,
         dflash_drafter: Any = None,
         plain_verify: bool = False,
@@ -455,7 +456,6 @@ class RoundDriver:
         kv_format: str = "bf16",
         max_draft: int | None = None,
         row_drafters: Any = None,
-        layer: Any = None,
     ):
         from ..kernels.gdn_qk_eps import install_lossless_default
 
@@ -501,9 +501,7 @@ class RoundDriver:
             self._media_ids |= set(media_token_ids(model))
         self.stop_tokens = set(stop_tokens or ())
         # The model layer (round_driver/layer.py) owns the family's head, DFlash batch, default draft width
-        # and decode set. Without one: Flash-Next when the model is Flash-Next, else packed.
-        if layer is None:
-            layer = default_layer(self.lm)
+        # and decode set; the caller picks it (``REGISTRY.select`` or an explicit layer).
         if layer.lm is not self.lm:
             raise ValueError(
                 "round driver: the layer is bound to another language model"

@@ -3,6 +3,8 @@ does, and the follow-up turn restores it: turn 2 equals the drafting-off turn 2 
 
 import pytest
 
+from tests.unit.driver_layers import layer_for
+
 from .test_round_driver import _tiny
 
 mx = pytest.importorskip("mlx.core")
@@ -41,7 +43,7 @@ def _turns(lm, drafter, kv_format, stored):
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     d = RoundDriver(
-        lm,
+        lm, layer=layer_for(lm),
         drafter=drafter,
         stop_tokens=set(),
         chunk=128,

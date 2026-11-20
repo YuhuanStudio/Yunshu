@@ -2,6 +2,7 @@
 
 # ruff: noqa: F811  (imported fixtures are used as test arguments)
 
+from tests.unit.driver_layers import layer_for
 from types import SimpleNamespace
 
 import pytest
@@ -84,7 +85,7 @@ def dflash(tiny):
 
 def run_dflash(model, draft, ids_list, *, join_after=None, max_tokens=10):
     driver = RoundDriver(
-        SimpleNamespace(language_model=model),
+        SimpleNamespace(language_model=model), layer=layer_for(SimpleNamespace(language_model=model)),
         dflash_drafter=draft,
         stop_tokens=set(),
         chunk=CHUNK,
@@ -109,7 +110,7 @@ def test_dflash_flash_next_driver_wiring(tiny, dflash):
 
     lm, _ = tiny
     driver = RoundDriver(
-        SimpleNamespace(language_model=lm), dflash_drafter=dflash, chunk=CHUNK
+        SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)), dflash_drafter=dflash, chunk=CHUNK
     )
     assert isinstance(driver.dflash, FlashNextDFlash) and driver.batch is driver.dflash
     assert driver.head is None and driver.can_draft
@@ -175,7 +176,7 @@ def test_dflash_chain_depth_follows_the_cost_aware_budget(tiny, dflash):
 
     lm, _ = tiny
     driver = RoundDriver(
-        SimpleNamespace(language_model=lm), dflash_drafter=dflash, chunk=CHUNK
+        SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)), dflash_drafter=dflash, chunk=CHUNK
     )
     batch = driver.dflash
     row = SimpleNamespace()
@@ -195,7 +196,7 @@ def test_tail_replay_on_dflash_rows(tiny, dflash):
 
     def go():
         driver = RoundDriver(
-            SimpleNamespace(language_model=lm),
+            SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)),
             dflash_drafter=dflash,
             stop_tokens=set(),
             chunk=CHUNK,

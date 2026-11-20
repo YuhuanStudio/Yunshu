@@ -14,7 +14,6 @@ import pytest
 
 from tests.unit.test_family_branch_guard import _known_stems, _scan
 from yunshu_engine.arch.qwen4 import layer as _fn_layer  # noqa: E402
-from yunshu_engine.arch.qwen35 import layer as _packed_layer  # noqa: E402
 
 PY = Path(__file__).resolve().parents[2] / "python"
 ROUND_DRIVER = PY / "yunshu_engine" / "round_driver"
@@ -61,7 +60,7 @@ def test_driver_and_batch_carry_no_family_reference() -> None:
     assert "yunshu_engine/round_driver/batch.py" not in actual
 
 
-def test_default_layer_keeps_the_old_choice(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_select_picks_the_layer_for_each_fake_family(monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("mlx_vlm")
     from types import SimpleNamespace
 
@@ -69,13 +68,13 @@ def test_default_layer_keeps_the_old_choice(monkeypatch: pytest.MonkeyPatch) -> 
     from yunshu_engine.round_driver import layer as layer_mod
 
     flash = SimpleNamespace(args=SimpleNamespace(model_type="qwen4"))
-    lm = SimpleNamespace(args=SimpleNamespace(model_type="qwen3_5"))
     monkeypatch.setattr(flashnext, "is_flash_next", lambda m: m is flash)
-    assert type(layer_mod.default_layer(flash)) is _fn_layer.FlashNextLayer
-    assert type(layer_mod.default_layer(lm)) is _packed_layer.PackedLayer
-    # a model the registry would route elsewhere (dense / generic) still gets the packed default, as before
-    dense = SimpleNamespace(args=SimpleNamespace(model_type="llama"))
-    assert type(layer_mod.default_layer(dense)) is _packed_layer.PackedLayer
+    assert type(layer_mod.REGISTRY.select(flash)) is _fn_layer.FlashNextLayer
+    # bare fakes have no weights, so the structural predicates decline them: the generic layer serves them
+    # (the old bare-driver default was packed; real Qwen3.5 models are covered by test_round_driver_layer_registry)
+    for model_type in ("qwen3_5", "llama"):
+        fake = SimpleNamespace(args=SimpleNamespace(model_type=model_type))
+        assert type(layer_mod.REGISTRY.select(fake)) is layer_mod.GenericLayer
 
 
 def test_packed_layer_batch_uses_the_qwen35_verifier() -> None:
@@ -134,19 +133,3 @@ def test_flashnext_chain_forward_passes_its_native_class(monkeypatch) -> None:
     got = flashnext.chain_forward(lm, [mx.zeros((1, 2), dtype=mx.int32)], [object()])
     assert got == [("hidden", [], "tx")]
     assert seen["native"] is qwen4_first_module("language").Qwen4ExpBatchInvariantForward
-
-
-def test_default_layer_does_not_depend_on_registry_order(monkeypatch: pytest.MonkeyPatch) -> None:
-    pytest.importorskip("mlx_vlm")
-    from types import SimpleNamespace
-
-    from yunshu_engine.arch.qwen4 import flashnext
-    from yunshu_engine.round_driver import layer as layer_mod
-
-    flash = SimpleNamespace(args=SimpleNamespace(model_type="qwen4"))
-    monkeypatch.setattr(flashnext, "is_flash_next", lambda m: m is flash)
-    from yunshu_engine.arch import formats
-
-    table = formats.table("layers")
-    monkeypatch.setitem(table, "order", tuple(reversed(table["order"])))
-    assert type(layer_mod.default_layer(flash)) is _fn_layer.FlashNextLayer

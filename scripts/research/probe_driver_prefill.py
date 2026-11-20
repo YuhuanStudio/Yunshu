@@ -13,6 +13,7 @@ across steps, and lane vs stock plain isolates the projection kernel.
         --lengths 2048 8192 16384 32768
 """
 
+from yunshu_engine.round_driver.layer import REGISTRY
 import argparse
 import json
 import sys
@@ -28,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 def driver_prefill(model, ids):
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
-    d = RoundDriver(model)
+    d = RoundDriver(model, layer=REGISTRY.select(model))
     d.add(Request(ids, 1, handle=0))
     mx.synchronize()
     mx.reset_peak_memory()

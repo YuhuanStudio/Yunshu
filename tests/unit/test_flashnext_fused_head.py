@@ -14,6 +14,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.unit.driver_layers import layer_for
+
 mx = pytest.importorskip("mlx.core")
 
 MODEL = Path(
@@ -65,7 +67,7 @@ def _streams(engine, prompts, *, spec, fused, monkeypatch):
                 lambda self: bool(fused and real(self)),
             )
         driver = RoundDriver(
-            SimpleNamespace(language_model=lm),
+            SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)),
             drafter=drafter,
             plain_verify=not spec,
             stop_tokens=set(),

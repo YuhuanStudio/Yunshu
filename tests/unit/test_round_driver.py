@@ -3,6 +3,7 @@
 batched with other rows, joining mid-flight, with MTP drafts or without, and
 with drafts that are all accepted (oracle) or all rejected (random head)."""
 
+from tests.unit.driver_layers import layer_for
 import pytest
 
 from yunshu_engine.blocks import span as _span
@@ -151,7 +152,7 @@ def _run(
 ):
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
-    d = RoundDriver(lm, drafter=drafter, stop_tokens=set())
+    d = RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set())
     if oracle is not None:
         # drafts that are always right: the reference continuation
         def draft(rows, heads, depths, first=None):
@@ -257,7 +258,7 @@ def test_every_step_evaluates_the_caches_it_advanced(tiny, monkeypatch):
         return real_eval(*arrays)
 
     monkeypatch.setattr(drv.mx, "eval", spy)
-    d = drv.RoundDriver(lm, drafter=drafter, stop_tokens=set())
+    d = drv.RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set())
     long_prompt = [
         (3 * i + 1) % 500 for i in range(drv.IDLE_BUDGET + 3 * drv.CHUNK + 7)
     ]
@@ -296,7 +297,7 @@ def test_head_prefill_stays_queued_past_the_first_token_and_changes_nothing(
                 seen.update(id(x) for x in (a if isinstance(a, (list, tuple)) else [a]))
             return real_eval(*arrays)
 
-        d = drv.RoundDriver(lm, drafter=drafter, stop_tokens=set())
+        d = drv.RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set())
         d.add(drv.Request(PROMPTS[1], N, handle=0))
         row = d.rows[0]
         monkeypatch.setattr(drv.mx, "eval", spy)
@@ -341,7 +342,7 @@ def test_prefill_chunk_sets_the_span_a_decoding_row_waits_behind(tiny, monkeypat
     monkeypatch.setattr(fwd, "lane_forward", spy)
 
     def prefill_spans(chunk):
-        d = drv.RoundDriver(lm, stop_tokens=set(), chunk=chunk)
+        d = drv.RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=chunk)
         d.add(drv.Request([1, 2, 3], 200, handle="decoding"))
         while d.rows[0].pending is None:
             d.step()
@@ -376,7 +377,7 @@ def test_each_prefill_segment_runs_the_lane_forward(tiny, monkeypatch):
         return real(model, seg, **kw)
 
     monkeypatch.setattr(fwd, "lane_forward", spy)
-    d = drv.RoundDriver(lm, stop_tokens=set(), chunk=32)
+    d = drv.RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=32)
     d.add(drv.Request([(7 * i + 1) % 500 for i in range(40)], 1, handle=0))
     d.step()
     assert lengths == [32, 8]
@@ -428,7 +429,7 @@ def _sampled_run(
     from yunshu_engine.round_driver.driver import Request, RoundDriver
     from yunshu_engine.vlm_batch_runner import RowParams
 
-    d = RoundDriver(lm, drafter=drafter, stop_tokens=set())
+    d = RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set())
     if oracle is not None:
 
         def draft(rows, heads, depths, first=None):
@@ -508,7 +509,7 @@ def test_head_readout_uses_the_reduced_vocabulary_for_one_row_only(tiny):
     from yunshu_engine.round_driver.driver import RoundDriver
 
     lm, drafter = tiny
-    d = RoundDriver(lm, drafter=drafter, stop_tokens=set())
+    d = RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set())
     calls = []
     d.head.vocab = object()
     drafter._greedy_token = lambda h: calls.append(1) or mx.zeros(h.shape[0], mx.int32)
@@ -526,7 +527,7 @@ def test_prefill_serves_the_oldest_long_prompt_first(tiny, monkeypatch):
     from yunshu_engine.round_driver import driver as drv
 
     lm, _ = tiny
-    d = drv.RoundDriver(lm, stop_tokens=set(), chunk=64)
+    d = drv.RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=64)
     d.idle_budget = 256
     long_a = [(5 * i + 1) % 500 for i in range(1000)]
     long_b = [(7 * i + 3) % 500 for i in range(1000)]
@@ -554,7 +555,7 @@ def test_short_prompts_do_not_wait_out_a_long_prefill(tiny, monkeypatch):
     lm, _ = tiny
     monkeypatch.setattr(drv, "SHORT_FIRST", 16)
     monkeypatch.setattr(drv, "SHORT_STREAK_MAX", 3)
-    d = drv.RoundDriver(lm, stop_tokens=set(), chunk=64)
+    d = drv.RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=64)
     d.idle_budget = 256
     d.add(
         drv.Request(
@@ -600,7 +601,7 @@ def test_idle_prefill_step_is_short_enough_for_a_new_arrival_to_join(tiny):
     from yunshu_engine.round_driver import driver as drv
 
     lm, _ = tiny
-    d = drv.RoundDriver(lm, stop_tokens=set(), chunk=64)
+    d = drv.RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=64)
     ids = [(5 * i + 1) % 500 for i in range(3000)]
     d.add(drv.Request(ids, 1, handle="a", use_apc=False))
     d.step()
@@ -667,7 +668,7 @@ def test_short_remainder_prefills_before_a_long_prompt(tiny):
     from yunshu_engine.round_driver import driver as drv
 
     lm, _ = tiny
-    d = drv.RoundDriver(lm, stop_tokens=set(), chunk=64)
+    d = drv.RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=64)
     long_ids = [(5 * i + 1) % 500 for i in range(1500)]
     short_ids = [(3 * i + 2) % 500 for i in range(40)]
     d.add(drv.Request(long_ids, 1, handle="long", use_apc=False))
@@ -720,7 +721,7 @@ def test_cancelled_rehearsal_prefill_is_preempted_inside_the_step(tiny, length):
     ev = threading.Event()
     ev.preemptible = True
     handle = SimpleNamespace(cancel_event=ev)
-    d = drv.RoundDriver(lm, stop_tokens=set(), chunk=64)
+    d = drv.RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=64)
     # 200 rows: one step holds the row's span and its tail (two segments of ONE row)
     ids = [(5 * i + 1) % 500 for i in range(length)]
     d.add(drv.Request(ids, 4, handle=handle, use_apc=False))
@@ -738,7 +739,7 @@ def test_cancelled_rehearsal_prefill_is_preempted_inside_the_step(tiny, length):
 def _row_tokens(lm, drafter, prompt, processors=None, others=()):
     from yunshu_engine.round_driver import driver as drv
 
-    d = drv.RoundDriver(lm, drafter=drafter, stop_tokens=set())
+    d = drv.RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set())
     d.add(drv.Request(prompt, N, handle="row", processors=processors or []))
     for i, p in enumerate(others):
         d.add(drv.Request(p, N, handle=f"other{i}"))
@@ -796,7 +797,7 @@ def test_driver_rows_publish_spec_counters_and_phase_counts(tiny):
     lm, drafter = tiny
     stats = RunStats()
     handle = SimpleNamespace(stats=stats)
-    d = drv.RoundDriver(lm, drafter=drafter, stop_tokens=set())
+    d = drv.RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set())
     d.add(drv.Request(PROMPTS[1], N, handle=handle))
     while d.busy():
         d.step()
@@ -817,7 +818,7 @@ def test_cancel_mid_decode_leaves_the_other_row_unchanged(tiny):
 
     lm, drafter = tiny
     solo = _row_tokens(lm, drafter, PROMPTS[1])
-    d = drv.RoundDriver(lm, drafter=drafter, stop_tokens=set())
+    d = drv.RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set())
     d.add(drv.Request(PROMPTS[1], N, handle="keep"))
     d.add(drv.Request(PROMPTS[2], 4 * N, handle="drop"))
     got: list[int] = []
@@ -841,7 +842,7 @@ def test_decode_batch_join_waits_until_after_the_first_token(tiny):
 
     lm, drafter = tiny
     solo = _row_tokens(lm, drafter, PROMPTS[1])
-    d = drv.RoundDriver(lm, drafter=drafter, stop_tokens=set())
+    d = drv.RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set())
     d.add(drv.Request(PROMPTS[1], N, handle="row"))
     first = []
     while not first:
@@ -874,7 +875,7 @@ def test_media_prompt_embeds_and_positions_match_the_token_path(tiny):
     prompt = PROMPTS[1]
     ref = _row_tokens(lm, drafter, prompt)
     embeds, positions = _embed_request(lm, prompt)
-    d = drv.RoundDriver(lm, drafter=drafter, stop_tokens=set())
+    d = drv.RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set())
     d.add(drv.Request(prompt, N, handle="m", embeds=embeds, position_ids=positions))
     got = []
     while d.busy():
@@ -903,7 +904,7 @@ def _media_row(lm, drafter, prompt, jump, delta, others=()):
     positions = mx.tile(mx.arange(len(prompt), dtype=mx.int32)[None, :], (3, 1))
     positions = positions + (mx.arange(len(prompt)) >= 10).astype(mx.int32) * jump
     embeds = lm.model.embed_tokens(mx.array(prompt, dtype=mx.int32))
-    d = drv.RoundDriver(lm, drafter=drafter, stop_tokens=set())
+    d = drv.RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set())
     d.add(
         drv.Request(
             prompt,
@@ -1028,7 +1029,7 @@ def test_prompt_tail_runs_apart_even_without_a_checkpoint(tiny, monkeypatch):
         return real(model, seg, **kw)
 
     monkeypatch.setattr(fwd, "lane_forward", spy)
-    drv2 = drv.RoundDriver(lm, stop_tokens=set(), chunk=512)
+    drv2 = drv.RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=512)
     drv2.add(
         drv.Request([(7 * i + 1) % 500 for i in range(99)], 2, handle=0, use_apc=False)
     )
@@ -1094,7 +1095,7 @@ def test_presence_penalty_keeps_the_mtp_row_drafting_and_equal_plain_decode(samp
     params = RowParams(0.7, 0.95, 20, 0.0, seed=1234) if sampled else None
 
     def run(draft, penalty=True, head=True):
-        d = RoundDriver(lm, drafter=drafter if head else None, stop_tokens=set())
+        d = RoundDriver(lm, layer=layer_for(lm), drafter=drafter if head else None, stop_tokens=set())
         # this tiny decode never repeats a token: a negative presence penalty (generated tokens
         # favored) is what makes the penalty change it
         procs = [GeneratedTokenPenalty(0.0, -8.0)] if penalty else []
@@ -1133,7 +1134,7 @@ def test_packed_prompt_logprobs(tiny):
     )
     ref = logits(language, h).astype(mx.float32)
     ref = ref - mx.logsumexp(ref, axis=-1, keepdims=True)
-    driver = RoundDriver(lm, plain_verify=True, stop_tokens=set())
+    driver = RoundDriver(lm, layer=layer_for(lm), plain_verify=True, stop_tokens=set())
     driver.add(Request(ids, 2, prompt_logprobs=3, draft=False))
     events = []
     while driver.busy():
@@ -1163,7 +1164,7 @@ def test_forced_windows_on_packed_mtp_layer_equal_serial(tiny, monkeypatch, draf
                 enabled if key == "YUNSHU_JUMP_FORWARD" else original(key, *a, **kw)
             ),
         )
-        d = RoundDriver(lm, drafter=head if drafting else None, stop_tokens=set())
+        d = RoundDriver(lm, layer=layer_for(lm), drafter=head if drafting else None, stop_tokens=set())
         scripts = [list(range(7, 25)), list(range(11, 22))]
         out = {0: [], 1: []}
         for i, script in enumerate(scripts):

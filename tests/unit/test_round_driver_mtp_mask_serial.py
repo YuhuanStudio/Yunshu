@@ -10,6 +10,7 @@ test_round_driver.py (random weights, so the greedy masked choice is driven by t
 
 from __future__ import annotations
 
+from tests.unit.driver_layers import layer_for
 import json
 
 import numpy as np
@@ -107,7 +108,7 @@ def _run(lm, drafter, hf, make_guide, *, oracle=None, accuracy=1.0, logprobs=Fal
     """Drain one guided row. ``oracle`` (the spec-off tokens) drives the drafts: position ``j`` of a
     window is right when ``(generated + j) % 10 < accuracy * 10``, else wrong. ``accuracy=None``
     with no oracle keeps the untrained MTP head's own (mostly wrong) drafts."""
-    d = RoundDriver(lm, drafter=drafter, stop_tokens={hf.eos_token_id})
+    d = RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens={hf.eos_token_id})
     if oracle is not None:
 
         def draft(rows, heads, depths, first=None):

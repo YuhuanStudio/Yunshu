@@ -26,6 +26,7 @@ pytest.importorskip("mlx_vlm.models.qwen4_exp.language")
 from tests.unit.test_round_driver_flashnext import CHUNK, PROMPTS, cpu, fresh_replay_store, run, tiny  # noqa: E402,F401
 from tests.unit.test_round_driver_flashnext_dflash import dflash  # noqa: E402,F401
 from yunshu_engine.round_driver.driver import Request, RoundDriver  # noqa: E402
+from tests.unit.driver_layers import layer_for
 
 TOKENS = 14
 
@@ -76,7 +77,7 @@ def _plain_states(lm, ids):
     """positions fed to the cache -> snapshot of ``ids`` decoded by the real spec-off driver (``FlashNextBatch``, one token a step):
     the path the identity gate compares spec on against."""
     driver = RoundDriver(
-        SimpleNamespace(language_model=lm), drafter=None, plain_verify=True, stop_tokens=set(), chunk=CHUNK, max_draft=1
+        SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)), drafter=None, plain_verify=True, stop_tokens=set(), chunk=CHUNK, max_draft=1
     )
     driver.add(Request(ids, TOKENS, handle=0))
     states, tokens = {}, []
@@ -113,7 +114,7 @@ def _drive(lm, dflash, prompts, accepts, monkeypatch):
     truths = {i: refs[i][1] for i in range(len(prompts))}
     _script_chain(monkeypatch, truths, accepts)
     driver = RoundDriver(
-        SimpleNamespace(language_model=lm), dflash_drafter=dflash, stop_tokens=set(), chunk=CHUNK
+        SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)), dflash_drafter=dflash, stop_tokens=set(), chunk=CHUNK
     )
     for i, ids in enumerate(prompts):
         driver.add(Request(ids, TOKENS, handle=i))

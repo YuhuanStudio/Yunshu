@@ -5,6 +5,7 @@ from the SSD tier and prefills only B's own suffix; the QSA indexer must then se
 B's restored keys, never from A's. Output must equal a cold run of B, token for token.
 """
 
+from tests.unit.driver_layers import layer_for
 import random
 from types import SimpleNamespace
 
@@ -57,13 +58,13 @@ def _run(runner, ids):
 
 def _cold_runner(model):
     runner = VLMBatchRunner(model, _processor())
-    runner.driver = RoundDriver(model, chunk=2048, stop_tokens=set())
+    runner.driver = RoundDriver(model, layer=layer_for(model), chunk=2048, stop_tokens=set())
     return runner
 
 
 def _cached_runner(model, mgr):
     runner = VLMBatchRunner(model, _processor(), apc_manager=mgr, apc_semantic_hash=0)
-    runner.driver = RoundDriver(model, apc=mgr, chunk=2048, stop_tokens=set())
+    runner.driver = RoundDriver(model, layer=layer_for(model), apc=mgr, chunk=2048, stop_tokens=set())
     return runner
 
 

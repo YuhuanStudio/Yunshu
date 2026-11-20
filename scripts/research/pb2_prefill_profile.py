@@ -7,6 +7,7 @@ wall time to (kind, layer). The eval per layer perturbs both arms equally.
     python scripts/research/pb2_prefill_profile.py CKPT --tokens 6967 --out prof.json
 """
 
+from yunshu_engine.round_driver.layer import REGISTRY
 import argparse
 import json
 import sys
@@ -88,7 +89,7 @@ def main():
             mx.eval(h[:, -1], [c.state for c in cache])
 
     def driver():
-        d = RoundDriver(model)
+        d = RoundDriver(model, layer=REGISTRY.select(model))
         d.add(Request(ids, 1, handle=0))
         while d.busy():
             d.step()
