@@ -24,6 +24,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import fallbacks
+
 logger = logging.getLogger(__name__)
 
 GIB = 1 << 30
@@ -826,6 +828,10 @@ def build_gate(
         expand = slot // layers if layers else 0
         retained = max(0, slot)
     if kv <= 0:
+        fallbacks.record(
+            "memory_gate_unavailable",
+            f"{config.get('model_type') or 'unknown'}: no readable KV geometry and no measurement",
+        )
         return None
     reserve = (
         int(float(reserve_gb) * GIB)
