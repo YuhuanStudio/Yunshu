@@ -590,6 +590,13 @@ def cmd_ab(a) -> int:
     if not a.suite:
         print("yunshu-verify ab: --suite or --quick is required", file=sys.stderr)
         return 2
+    try:  # M30 power gate: a configuration that cannot reach significance is refused before anything is queued
+        power = ab.power_problems(int(a.reps or ab.DEFAULT_ROUNDS), ab.parse_suite(a.suite)[1])
+    except ValueError:
+        power = []  # an unknown suite is reported by the run itself
+    if power:
+        print("yunshu-verify ab: " + "; ".join(power), file=sys.stderr)
+        return 2
     if a.detach:
         try:  # a submission that cannot run is refused here, on stderr, before any run directory or process exists (not in a log nobody reads)
             ab.parse_suite(a.suite)
@@ -1005,7 +1012,7 @@ def main(argv: list[str] | None = None) -> int:
     ab_.add_argument("--env", action="append", default=[], metavar="K=V", help="server setting, both arms")
     ab_.add_argument("--cand-env", action="append", default=[], metavar="K=V", help="server setting, candidate only")
     ab_.add_argument("--base-env", action="append", default=[], metavar="K=V", help="server setting, base only")
-    ab_.add_argument("--reps", type=int, help="paired speed rounds (default 3)")
+    ab_.add_argument("--reps", type=int, help="paired rounds of the timing stages (default 4, minimum 4: fewer cannot reach significance)")
     ab_.add_argument("--speed-tol", type=float, help="percent regression tolerance (default 2)")
     ab_.add_argument("--ctx", help="TTFT sizes in tokens, e.g. 1024,8192")
     ab_.add_argument(
