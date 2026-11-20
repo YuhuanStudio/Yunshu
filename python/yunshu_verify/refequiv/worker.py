@@ -18,7 +18,6 @@ import ctypes
 import json
 import os
 import sys
-import threading
 import time
 import uuid
 from collections import Counter
@@ -146,6 +145,7 @@ def prompt_of(tokenizer, ctx: int) -> str:
 
 async def run(args) -> int:
     import mlx.core as mx
+
     from yunshu_engine import settings
     from yunshu_engine.types import EngineConfig
     from yunshu_engine.vlm_engine import VLMEngine
