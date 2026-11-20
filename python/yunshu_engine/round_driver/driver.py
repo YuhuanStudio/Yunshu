@@ -2622,8 +2622,8 @@ class RoundDriver:
         for r in ready:
             room = min(self.max_draft, r.req.max_tokens - r.generated - 1)
             probs.append(chain(r.rates, room) if room > 0 else [])
+        engagement.count("cost_aware_depth")  # once per round
         return allocate(fixed, probs, self.cost, LANE_ROWS, self.chain_ms, padded=True)
 
-        engagement.count("cost_aware_depth")  # once per round
 
 __all__ = ["CHUNK", "Event", "Request", "RoundDriver", "cache_buffers"]
