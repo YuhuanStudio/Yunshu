@@ -1,5 +1,5 @@
 # Patches upstream mlx-vlm symbols (see vendor.json kind=patches; `just vendor-check` flags source changes)
-"""Prefix-cache policy for the VLM runner: what mlx-vlm's APC stores, keeps and reports.
+"""Prefix-cache policy for the batch runner: what mlx-vlm's APC stores, keeps and reports.
 
 mlx-vlm's ``APCManager`` keeps *exact checkpoints* for hybrid (GDN) models: a full copy of the
 attention KV plus the recurrent state at one token position, reusable only by a prompt that

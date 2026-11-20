@@ -290,7 +290,7 @@ def engaged_spec_mode_line(engine, log):
     the earlier selection/fallback message. (None, None) when the log shows no mode."""
     if engine == "yunshu":
         found = list(
-            re.finditer(r"VLM batch runner: [^\n]*?draft=(dflash|mtp|off|ngram|head|draftlm|assistant)\b", log)
+            re.finditer(r"Batch runner: [^\n]*?draft=(dflash|mtp|off|ngram|head|draftlm|assistant)\b", log)
         )
         if not found:
             return None, None

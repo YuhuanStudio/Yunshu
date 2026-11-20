@@ -990,11 +990,11 @@ def probe_fields(response) -> dict:
     return {k: timings.get(k) for k in PROBE_FIELDS}
 
 
-YUNSHU_RUNNER = re.compile(r"VLM batch runner: [^\n]*?draft=(dflash|mtp|off)\b")
+YUNSHU_RUNNER = re.compile(r"Batch runner: [^\n]*?draft=(dflash|mtp|off)\b")
 
 
 def yunshu_runner_evidence(log: str, ready_offset=None) -> dict:
-    """Yunshu's own evidence: the initialized VLM batch runner line (the last one wins)."""
+    """Yunshu's own evidence: the initialized batch runner line (the last one wins)."""
     log = log or ""
     found = list(YUNSHU_RUNNER.finditer(log))
     if not found:

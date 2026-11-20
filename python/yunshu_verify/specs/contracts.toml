@@ -4,7 +4,7 @@
 [cell.settings_contract]
 tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["setting:*"]
-where_not = {category = ["speculative", "vlm-runner", "cache", "kernels", "text-engine", "memory"]}
+where_not = {category = ["speculative", "engine", "cache", "kernels", "text-engine", "memory"]}
 level = "L0"
 kind = "settings_contract"
 

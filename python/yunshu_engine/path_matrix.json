@@ -765,7 +765,7 @@
     },
     "gc_policy": {
       "module": "python/yunshu_engine/gc_policy.py",
-      "what": "Python GC policy of the VLM runner (YUNSHU_GC_POLICY=defer): freeze the startup heap and hold the collector from request arrival to the first token, so a ~110 ms generation-2 pass cannot delay the first token (27B 32K warm -2.3%)",
+      "what": "Python GC policy of the batch runner (YUNSHU_GC_POLICY=defer): freeze the startup heap and hold the collector from request arrival to the first token, so a ~110 ms generation-2 pass cannot delay the first token (27B 32K warm -2.3%)",
       "cells": {
         "batch": {
           "s": "engaged",
@@ -1385,7 +1385,7 @@
     {
       "id": "lora-off-vlm",
       "a": "LoRA / custom logits_processors",
-      "b": "VLM runner",
+      "b": "batch runner",
       "kind": "unimplemented",
       "ev": [
         [
@@ -1563,7 +1563,7 @@
     "python/yunshu_engine/kernels/qmv_compat.py": "qmv compatibility shim",
     "python/yunshu_engine/kernels/scope.py": "family scope: per-family kernel switches (split, apc_aligned, chunked, row_exact, dense_lane, batch-invariant active) read through one ContextVar; infrastructure, no arithmetic of its own",
     "python/yunshu_engine/kernels/arming.py": "armed lane state (stock rows, group-sum policy and reuse) read through one scoped accessor (route table R4)",
-    "python/yunshu_engine/kernels/buffer_cache.py": "prefill buffer cache (VLM runner)",
+    "python/yunshu_engine/kernels/buffer_cache.py": "prefill buffer cache (batch runner)",
     "python/yunshu_engine/kernels/cache_restore.py": "APC restore kernels",
     "python/yunshu_engine/arch/qwen35/kernels/omlx": "oMLX verify kernel package (omlx.apply; spec family)",
     "python/yunshu_engine/kernels/tensorfold": "TensorFold lane kernels (lane_linear)",
@@ -1692,7 +1692,7 @@
   "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR)",
   "settings_categories": [
     "speculative",
-    "vlm-runner",
+    "engine",
     "cache",
     "kernels",
     "text-engine",
@@ -1978,7 +1978,7 @@
             "adapt_messages"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "cache_store_opt_out": {
         "s": "engaged",
@@ -1992,7 +1992,7 @@
             "_store_off"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "empty_prompt_refusal": {
         "s": "engaged",
@@ -2002,7 +2002,7 @@
             "require_non_empty_prompt"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "fast_top_logprobs": {
         "s": "engaged",
@@ -2012,7 +2012,7 @@
             "top_logprobs_device"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "finite_state_publish": {
         "s": "engaged",
@@ -2022,7 +2022,7 @@
             "recurrent_state_finite"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "generation_suppress_default": {
         "s": "engaged",
@@ -2032,7 +2032,7 @@
             "_generation_suppress_ids"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "grammar_dead_end_isolation": {
         "s": "engaged",
@@ -2042,7 +2042,7 @@
             "GrammarDeadEndError"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "grammar_mask_fast": {
         "s": "engaged",
@@ -2052,7 +2052,7 @@
             "allowed_mask"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "grammar_prewarm": {
         "s": "engaged",
@@ -2062,7 +2062,7 @@
             "prewarm_for_engine(self)"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "one_token_greedy": {
         "s": "engaged",
@@ -2072,7 +2072,7 @@
             "effective_temperature("
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "pil_channels_last": {
         "s": "engaged",
@@ -2082,7 +2082,7 @@
             "install_image_fixes"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "sdpa_chunk_pre_nax": {
         "s": "engaged",
@@ -2092,7 +2092,7 @@
             "sdpa_chunk.install()"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "special_token_text": {
         "s": "engaged",
@@ -2102,7 +2102,7 @@
             "neutralize_special_text"
           ]
         ],
-        "why": "shared VLM runner code (review branch 2026-10-26); real-checkpoint check pending"
+        "why": "shared batch runner code (review branch 2026-10-26); real-checkpoint check pending"
       },
       "ngram_spec": {
         "s": "na",
@@ -3799,7 +3799,7 @@
       },
       "idle_memory_return": {
         "s": "missing",
-        "why": "IdleMemory is wired on the VLM runner only",
+        "why": "IdleMemory is wired on the batch runner only",
         "owner": "refactor",
         "impact": "medium"
       },
@@ -3829,7 +3829,7 @@
       },
       "gc_policy": {
         "s": "missing",
-        "why": "GC policy is installed for the VLM runner only (engine gc_policy.install)",
+        "why": "GC policy is installed for the batch runner only (engine gc_policy.install)",
         "owner": "refactor",
         "impact": "medium"
       },
@@ -3941,7 +3941,7 @@
       },
       "wired_limit_generation": {
         "s": "missing",
-        "why": "the raised wired limit is held by the VLM runner's slice only; this engine does not hold it while generating",
+        "why": "the raised wired limit is held by the batch runner's slice only; this engine does not hold it while generating",
         "owner": "refactor",
         "impact": "low"
       },
@@ -4111,7 +4111,7 @@
       },
       "idle_memory_return": {
         "s": "missing",
-        "why": "IdleMemory is wired on the VLM runner only; OCREngine clears memory at unload",
+        "why": "IdleMemory is wired on the batch runner only; OCREngine clears memory at unload",
         "owner": "refactor",
         "impact": "low"
       },
@@ -4141,7 +4141,7 @@
       },
       "gc_policy": {
         "s": "missing",
-        "why": "GC policy is installed for the VLM runner only",
+        "why": "GC policy is installed for the batch runner only",
         "owner": "refactor",
         "impact": "medium"
       },
@@ -4253,7 +4253,7 @@
       },
       "wired_limit_generation": {
         "s": "missing",
-        "why": "the raised wired limit is held by the VLM runner's slice only; this engine does not hold it while generating",
+        "why": "the raised wired limit is held by the batch runner's slice only; this engine does not hold it while generating",
         "owner": "refactor",
         "impact": "low"
       },

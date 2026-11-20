@@ -13,12 +13,12 @@ description: Yunshu 如何重用共同提示詞前綴的 KV 快取、命中如�
 
 | 服務路徑 | 服務對象 | 前綴快取 | 說明 |
 |---|---|---|---|
-| VLM batch runner | 所有 `mlx-vlm` 模型，包含 Qwen3.5 家族 | APC（automatic prefix cache），使用精確檢查點 | 以提示詞 token 為鍵；視覺與音訊輸入另以媒體內容為鍵。預設開啟，有 RAM 預算與 SSD 層 |
+| batch runner | 所有 `mlx-vlm` 模型，包含 Qwen3.5 家族 | APC（automatic prefix cache），使用精確檢查點 | 以提示詞 token 為鍵；視覺與音訊輸入另以媒體內容為鍵。預設開啟，有 RAM 預算與 SSD 層 |
 | 純文字快速路徑 | 純文字 `mlx-lm` 模型 | `KVPrefixCache` | RAM 項目，另有選用的 SSD 層（預設關閉） |
 
-命中的條件是新提示詞必須以快取中的 token 完全相同地開頭。提示詞前段任何變動（例如每一輪都會變的 system reminder）都會讓之後的內容位移，降低重用率。對含有循環層的模型（Qwen3.5 家族混用注意力與 GatedDeltaNet 層），VLM runner 儲存的是精確檢查點，同時包含某個 token 位置的注意力 KV 與循環狀態，所以命中時還原的狀態與冷啟動預填產生的完全一致。
+命中的條件是新提示詞必須以快取中的 token 完全相同地開頭。提示詞前段任何變動（例如每一輪都會變的 system reminder）都會讓之後的內容位移，降低重用率。對含有循環層的模型（Qwen3.5 家族混用注意力與 GatedDeltaNet 層），batch runner 儲存的是精確檢查點，同時包含某個 token 位置的注意力 KV 與循環狀態，所以命中時還原的狀態與冷啟動預填產生的完全一致。
 
-除了對話本身的檢查點，VLM runner 也會為 system 回合的結尾（system prompt 加工具清單）保留一個檢查點，因此以相同 system prompt 與工具開始的新工作階段可以重用這個開頭。對話變長時，較新的檢查點會取代作為其前綴的舊檢查點，所以一段長對話只會保留一份，而不是每輪一份。
+除了對話本身的檢查點，batch runner 也會為 system 回合的結尾（system prompt 加工具清單）保留一個檢查點，因此以相同 system prompt 與工具開始的新工作階段可以重用這個開頭。對話變長時，較新的檢查點會取代作為其前綴的舊檢查點，所以一段長對話只會保留一份，而不是每輪一份。
 
 ## 在 usage 中看到快取命中
 
@@ -101,7 +101,7 @@ print(msg.usage.cache_creation_input_tokens, msg.usage.cache_read_input_tokens)
 需要知道的行為：
 
 - 標記只是提示，請求不會因為標記而被拒絕。如果模型的聊天模板丟掉或重複了標記（Qwen 模板會移除先前回合的推理內容，所以放在思考區塊上的標記會消失），請求會在沒有明確檢查點的情況下處理，並在伺服器日誌中寫明原因。
-- 在 VLM runner 上，標記會經由實際的聊天模板（包含原生工具定義）對應，`cache_creation_input_tokens` 與 `cache_read_input_tokens` 回報的是真實的檢查點寫入與讀取。
+- 在 batch runner 上，標記會經由實際的聊天模板（包含原生工具定義）對應，`cache_creation_input_tokens` 與 `cache_read_input_tokens` 回報的是真實的檢查點寫入與讀取。
 - 在純文字快速路徑上，只會讀取 `system` 區塊上的標記。訊息區塊上的標記在那裡不會被偵測，因此它的 `cache_creation_input_tokens` 與 `cache_read_input_tokens` 維持 0，不過前綴快取仍會自動重用該前綴。
 
 ### OpenAI `prompt_cache_*`
@@ -111,21 +111,21 @@ Chat Completions 與 Responses 都接受 OpenAI 風格的欄位。
 | 欄位 | 行為 |
 |---|---|
 | `prompt_cache_key` | <Support status="partial">接受並傳遞，但不會路由或分割快取。是否重用只由提示詞 token 決定</Support> |
-| `prompt_cache_retention` | <Support status="partial">接受；在 VLM runner 上作為 `prompt_cache_options` 的預設 `ttl`</Support> |
-| `prompt_cache_options` | <Support status="supported">VLM runner：</Support>`{"mode": "implicit" \| "explicit", "ttl": "30m" \| "24h" \| "in_memory"}`。未提供時套用預設的自動重用 |
-| 文字內容片段上的 `prompt_cache_breakpoint` | <Support status="supported">VLM runner：</Support>在該片段結尾設定明確斷點，必須放在文字片段上 |
+| `prompt_cache_retention` | <Support status="partial">接受；在 batch runner 上作為 `prompt_cache_options` 的預設 `ttl`</Support> |
+| `prompt_cache_options` | <Support status="supported">batch runner：</Support>`{"mode": "implicit" \| "explicit", "ttl": "30m" \| "24h" \| "in_memory"}`。未提供時套用預設的自動重用 |
+| 文字內容片段上的 `prompt_cache_breakpoint` | <Support status="supported">batch runner：</Support>在該片段結尾設定明確斷點，必須放在文字片段上 |
 
 在純文字快速路徑上，這些欄位會被接受，但除了自動前綴重用之外沒有其他作用。
 
 ## 哪些模型不支援
 
-前綴重用需要能在前綴邊界還原的檢查點。VLM runner 已有特定模型的精確視窗支援（Gemma 4 有具日期的命中／未命中一致性驗證），但不代表所有 rotating cache 模型皆支援。請查閱[模型支援](/docs/guides/model-support)及已載入模型的能力契約。純文字快速路徑的混合／循環與滑動視窗快取仍無法重用已儲存前綴。
+前綴重用需要能在前綴邊界還原的檢查點。batch runner 已有特定模型的精確視窗支援（Gemma 4 有具日期的命中／未命中一致性驗證），但不代表所有 rotating cache 模型皆支援。請查閱[模型支援](/docs/guides/model-support)及已載入模型的能力契約。純文字快速路徑的混合／循環與滑動視窗快取仍無法重用已儲存前綴。
 
 ## 記憶體與儲存選項
 
 所有設定都在設定註冊表中，完整列表見[設定](/docs/guides/configuration)。
 
-### VLM runner（APC）
+### batch runner（APC）
 
 | 設定 | 預設 | 說明 |
 |---|---|---|
@@ -176,12 +176,12 @@ yunshu cache gc --apply    # 刪除它們並修剪到容量上限
 
 | 功能 | 狀態 |
 |---|---|
-| 自動前綴重用（VLM runner 與純文字快速路徑） | <Support status="supported">支援</Support> |
+| 自動前綴重用（batch runner 與純文字快速路徑） | <Support status="supported">支援</Support> |
 | usage 中的 `cached_tokens` 與 `cache_read_input_tokens` | <Support status="supported">支援</Support> |
 | `system` 區塊上的 `cache_control` | <Support status="supported">支援</Support> |
-| 訊息區塊與工具上的 `cache_control` | <Support status="partial">僅 VLM runner；純文字快速路徑不計入回報</Support> |
+| 訊息區塊與工具上的 `cache_control` | <Support status="partial">僅 batch runner；純文字快速路徑不計入回報</Support> |
 | `prompt_cache_key` | <Support status="partial">接受，無作用</Support> |
-| `prompt_cache_options`、`prompt_cache_breakpoint` | <Support status="partial">僅 VLM runner</Support> |
+| `prompt_cache_options`、`prompt_cache_breakpoint` | <Support status="partial">僅 batch runner</Support> |
 | 滑動視窗模型的前綴快取 | <Support status="unsupported">尚未支援</Support> |
 | 具名的快取內容物件（Gemini 風格的 `cachedContents`） | <Support status="unsupported">不提供</Support> |
 

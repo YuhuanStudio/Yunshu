@@ -121,9 +121,9 @@ const settingdesc = {
   YUNSHU_FOOTPRINT_SAMPLE_MS:
     "Sample this process’s `phys_footprint` every N ms on a background thread and export the peak as `yunshu_process_footprint_bytes` on `/metrics`. 0 (default) = off.",
   YUNSHU_MAX_MEMORY_GB:
-    "Memory ceiling in GiB, e.g. `48` or `48GB` (multi-model mode, and the VLM runner's load-time budget and request admission: a request waits in the queue instead of growing past the ceiling); `disabled` turns the enforcer off. Unset: 80% of unified memory.",
+    "Memory ceiling in GiB, e.g. `48` or `48GB` (multi-model mode, and the batch runner's load-time budget and request admission: a request waits in the queue instead of growing past the ceiling); `disabled` turns the enforcer off. Unset: 80% of unified memory.",
   YUNSHU_MEMORY_ADMISSION:
-    "VLM runner: hold a new request in the queue while the host has no memory headroom for its KV and prefill workspace (live macOS available memory, kernel pressure, swap growth, the memory ceiling), shed APC RAM entries when available memory falls below the reserve, and shrink the APC budget at load to fit the weights. The first request of an idle server is always admitted. Scheduling only; outputs are unchanged. 0 turns it off.",
+    "batch runner: hold a new request in the queue while the host has no memory headroom for its KV and prefill workspace (live macOS available memory, kernel pressure, swap growth, the memory ceiling), shed APC RAM entries when available memory falls below the reserve, and shrink the APC budget at load to fit the weights. The first request of an idle server is always admitted. Scheduling only; outputs are unchanged. 0 turns it off.",
   YUNSHU_MEMORY_RESERVE_GB:
     "Memory kept free for macOS in GiB. Unset: 5% of physical RAM, at least 4 GiB. Also the line below which APC RAM entries are shed.",
   YUNSHU_SSD_CACHE: "Text engine: persist prefix KV to SSD.",
@@ -147,7 +147,7 @@ const settingdesc = {
   YUNSHU_APC_DRAFT_WINDOW_GB:
     "RAM budget (GiB) for the DFlash drafter context windows kept beside APC checkpoints (about 0.1 GiB each). On a prefix hit the drafter starts with the stored window, restoring its acceptance. Lossless: the target verifies every draft. 0 disables.",
   YUNSHU_APC_MEMORY_GB:
-    "VLM runner prefix cache (APC) RAM budget in GiB; 0 disables it. Unset: half of the memory left after weights and an OS/activation reserve, capped at a quarter of the machine and 32 GiB, and off when under 1 GiB would be left. A 27B checkpoint costs about 130 KiB per cached token.",
+    "batch runner prefix cache (APC) RAM budget in GiB; 0 disables it. Unset: half of the memory left after weights and an OS/activation reserve, capped at a quarter of the machine and 32 GiB, and off when under 1 GiB would be left. A 27B checkpoint costs about 130 KiB per cached token.",
   YUNSHU_APC_DISK:
     "APC SSD tier: prefix checkpoints that RAM evicts (and, at shutdown, those still resident) are written to disk and read back instead of re-prefilling (bit-exact, lossless; a 27B checkpoint reloads about 20x faster than it prefills). Set 0 to keep the prefix cache in RAM only.",
   YUNSHU_APC_DISK_DIR:
@@ -173,7 +173,7 @@ const settingdesc = {
   YUNSHU_PLE_STORAGE:
     "Qwen3.8-Flash-Next: where the n-gram embedding (PLE) table lives. auto (default): ssd-rows when `yunshu prepare` has repacked the model, else ssd. ssd reads its rows from the checkpoint files, so the ~30 GB table never enters memory (peak 82.9 → 54.5 GB on oQ2.5e, output unchanged); memory loads it like any weight.",
   YUNSHU_PREFILL_BUFFER_CACHE_GB:
-    "VLM runner: GiB of MLX’s freed-buffer cache kept across prefill steps. Unset: 5% of physical RAM, at most 6 GiB, but 0.5 GiB when the resident weights leave little memory headroom (cuts the long-prefill peak of very large models). Keeps long-prefix restore buffers warm across requests; 0 = upstream clear after every chunk. Allocator only; output unchanged.",
+    "batch runner: GiB of MLX’s freed-buffer cache kept across prefill steps. Unset: 5% of physical RAM, at most 6 GiB, but 0.5 GiB when the resident weights leave little memory headroom (cuts the long-prefill peak of very large models). Keeps long-prefix restore buffers warm across requests; 0 = upstream clear after every chunk. Allocator only; output unchanged.",
   YUNSHU_PREFILL_GDN:
     "Qwen3.5-family VLM prefill recurrence. chunked uses mx.fast.gated_delta_update; the qualified split-invariant 27B path uses it for every prompt piece, padding short tails to 64 with identity updates that preserve fp32 state. Checkpoints and resumable cuts are absolute 64-token boundaries. step retains the per-token kernel and disables split-invariant mode. Decode and speculative verify retain their existing kernels. Part of the APC arithmetic namespace.",
   YUNSHU_PREFILL_ATTENTION:
@@ -223,7 +223,7 @@ const settingdesc = {
   YUNSHU_QUANT_CONFIG:
     "Bits and group size for `affine` in-memory quantization: JSON (with `bits` and `group_size` keys) or `bits` / `bits,group`.",
   YUNSHU_GC_POLICY:
-    "Python cyclic-collector policy of the VLM runner: `defer` (default) freezes the startup heap and holds the collector from request arrival to the first token, so a generation-2 pass cannot delay the first token; `freeze` only freezes; `default` is Python's own. Output is unchanged.",
+    "Python cyclic-collector policy of the batch runner: `defer` (default) freezes the startup heap and holds the collector from request arrival to the first token, so a generation-2 pass cannot delay the first token; `freeze` only freezes; `default` is Python's own. Output is unchanged.",
   YUNSHU_NEXT_TURN_PREFILL:
     "VLM plain-text chats: while idle after a reply, prefill its rendered assistant text and store APC checkpoints; decode-time KV is never reused. Default stride on qualified split-invariant 27B stops at the last absolute 64-token boundary at or before assistant end; without split-invariant kernels it retains the full prefill-atom grid. A matching arriving request adopts in-flight work; other requests cancel at a preemptible boundary. off disables rehearsal. boundary/exact retain the legacy assistant-end split policy on unsupported configurations and may change their cold rounding. Costs idle GPU time and one cached prefix.",
   YUNSHU_NEXT_TURN_DELAY_S:

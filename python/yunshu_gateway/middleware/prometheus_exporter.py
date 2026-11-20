@@ -682,7 +682,7 @@ class PrometheusMetrics:
             "Total response cache misses",
         )
 
-        # Prefix cache (APC) of the VLM runner, populated from the engine's snapshot
+        # Prefix cache (APC) of the batch runner, populated from the engine's snapshot
         # (monitoring._populate_apc_metrics). A name missing here made that population
         # fail silently, so /metrics never showed the cache.
         for key, text in (
@@ -745,7 +745,7 @@ class PrometheusMetrics:
         ):
             self._counters[key] = _Counter(f"yunshu_{key}_total", text)
 
-        # GPU-busy seconds of the VLM runner (monitoring._populate_busy_metrics): the idle
+        # GPU-busy seconds of the batch runner (monitoring._populate_busy_metrics): the idle
         # fraction over a window is 1 - rate(yunshu_gpu_busy_seconds_total).
         for key, text in (
             (

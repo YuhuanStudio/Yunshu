@@ -113,7 +113,7 @@ the old tool is deleted: the item becomes unmapped and fails the guard, so the n
 
 A mapped item also needs a high enough **level**: `L0` contract (parsing, round trips, rejection of bad values, help
 text), `L1` engaged (the path really ran and answered), `L2` quality or performance. Settings in the performance
-categories (speculative, vlm-runner, cache, kernels, text-engine, memory), routes, features, console pages and kernels
+categories (speculative, engine, cache, kernels, text-engine, memory), routes, features, console pages and kernels
 need more than the contract; client functions (`ui:api/`) and CLI commands need `L0`.
 
 ## Writing a test

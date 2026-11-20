@@ -3,7 +3,7 @@ title: 前缀缓存
 description: 自动前缀缓存（APC）如何存储精确 checkpoint、以 token 与媒体作为 key、溢写到 SSD，以及为什么命中返回的 token 与冷预填相同。
 ---
 
-本页说明 VLM batch runner 上前缀缓存的内部机制。面向客户端的部分（usage 字段、`cache_control`、标头）请见[提示缓存](/docs/guides/prompt-caching)，这里不重复。
+本页说明 batch runner 上前缀缓存的内部机制。面向客户端的部分（usage 字段、`cache_control`、标头）请见[提示缓存](/docs/guides/prompt-caching)，这里不重复。
 
 ## 它做什么
 
@@ -61,7 +61,7 @@ flowchart LR
 
 ## 限制
 
-- **使用滑动窗口（sliding-window）缓存的模型系列不在 VLM runner 的 APC 范围内**，因为轮转缓存无法由稠密 KV 块组装。例外是 `gemma4`：其原生快照包含窗口、绝对 offset 与环形索引；它的精确窗口还原是针对 checkpoint 的，有范围明确的一致性检查，而不是对所有滑动窗口模型的全面声明。`Engine._build_batch_runner` 依 `model_apc_plan` 与后端缓存能力逐模型判断。
+- **使用滑动窗口（sliding-window）缓存的模型系列不在 batch runner 的 APC 范围内**，因为轮转缓存无法由稠密 KV 块组装。例外是 `gemma4`：其原生快照包含窗口、绝对 offset 与环形索引；它的精确窗口还原是针对 checkpoint 的，有范围明确的一致性检查，而不是对所有滑动窗口模型的全面声明。`Engine._build_batch_runner` 依 `model_apc_plan` 与后端缓存能力逐模型判断。
 - Apple Paravirtual Metal 使用通用层（generic layer），没有 APC。
 - 命中需要精确的 token 前缀：提示前段有任何变动，其后所有内容都会位移。
 - WARM lossless 会压缩缓存；在 2026-10-02 于 Qwen3.8-27B 上记录的重放中，它的首 token 时间并未胜过 SSD 层，因此默认关闭。

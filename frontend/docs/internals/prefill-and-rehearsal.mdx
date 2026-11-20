@@ -63,7 +63,7 @@ A cache hit can only equal a miss if both run the same arithmetic. Making prefil
 ## Limits
 
 - The split-invariant path is qualified for one model, chip family and MLX version; elsewhere the older prefill atom grid is kept.
-- Rehearsal covers plain-text chats on the VLM runner, not media, tool or constrained requests, and not text-only `mlx-lm` models.
+- Rehearsal covers plain-text chats on the batch runner, not media, tool or constrained requests, and not text-only `mlx-lm` models.
 - Changing the prefill arithmetic starts a new APC namespace, so checkpoints from an earlier arithmetic are not reused.
 
 ## How to verify

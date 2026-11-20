@@ -44,7 +44,7 @@ WARM_PROMPT = (
 )
 KEEP = re.compile(
     r"GPU window|GPU idle by host|Host time by|GPU per-kernel|DFlash round profile|DFlash host between|"
-    r"Tree verify stage|suffix graft engagement|VLM batch runner|DFlash drafter|tree_block|drafts: on"
+    r"Tree verify stage|suffix graft engagement|batch runner|DFlash drafter|tree_block|drafts: on"
 )
 
 

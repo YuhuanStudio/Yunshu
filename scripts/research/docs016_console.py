@@ -326,7 +326,7 @@ def main() -> int:
             if args.max_host_swap_mb is not None and final_swap > args.max_host_swap_mb:
                 errors.append("host swap too high at capture end")
             if args.context_file and not re.search(
-                r"VLM batch runner: [^\n]*draft=mtp\b",
+                r"Batch runner: [^\n]*draft=mtp\b",
                 (work / "engine.log").read_text(errors="replace"),
             ):
                 errors.append("MTP engagement missing from engine log")

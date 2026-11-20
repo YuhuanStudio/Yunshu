@@ -7,7 +7,7 @@ description: 云枢如何以 DFlash2 或 MTP head 每步起草并验证多个 to
 
 ## 它做什么
 
-对于 **VLM runner 上的 Qwen3.5 系列**（`Engine._SPEC_MODEL_TYPES` 中的模型类型：`qwen3_5`、`qwen3_6`、`qwen3_5_moe`、`qwen4_exp`），`spec_select.choose` 按下列顺序挑选 drafter：
+对于 **batch runner 上的 Qwen3.5 系列**（`Engine._SPEC_MODEL_TYPES` 中的模型类型：`qwen3_5`、`qwen3_6`、`qwen3_5_moe`、`qwen4_exp`），`spec_select.choose` 按下列顺序挑选 drafter：
 
 1. `YUNSHU_DRAFT`：drafter 目录、`mtp`（强制使用 checkpoint 的 MTP head）或 `off`（禁用起草）。
 2. 否则，在 models 目录或 Hugging Face 缓存中找到、且 `config.json` 与目标相符（层数与 hidden size 相同）的 **DFlash2 drafter**。这是自动的。

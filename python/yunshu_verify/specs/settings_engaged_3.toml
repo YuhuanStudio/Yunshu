@@ -56,7 +56,7 @@ step = [
 # python/yunshu_engine/apc_manager.py:2563 logs "APC store: N tokens ok=True" for each stored checkpoint; with the default "store"
 # the same call queues a write-behind and logs "APC write-behind: store queued" (apc_manager.py:2101). With "evict" that line is
 # absent: checkpoints are written only when RAM evicts them or at shutdown. The cell needs the store line and the absence.
-[cell.setting_yunshu_vlm_apc_persist]
+[cell.setting_yunshu_apc_persist]
 covers = ["setting:YUNSHU_APC_PERSIST=*"]
 level = "L1"
 kind = "http_case"

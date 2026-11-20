@@ -55,7 +55,7 @@ def engine_load_lines(engine: str) -> list[str]:
         # The Flash-Next engine's drafter is the checkpoint MTP head; the Qwen3.8 engines use DFlash.
         draft = "mtp" if engine.startswith("fn-") else "dflash"
         return [
-            f"VLM batch runner: apc=off draft={draft} block=default verify_kernels=True kv=bf16"
+            f"Batch runner: apc=off draft={draft} block=default verify_kernels=True kv=bf16"
         ]
     if engine.startswith("tf-"):
         # the real TensorFold serving line (fullcmp_engaged_evidence.json tf-1.2.1 log_regex)

@@ -44,8 +44,8 @@ def validate(rows, log):
         not r.get("ct") or not str(r.get("text", "")).strip() for r in decode
     ):
         return "empty generation"
-    if "VLM batch runner:" not in log or "draft=off" not in log:
-        return "generic VLM runner/draft-off not confirmed"
+    if "Batch runner:" not in log or "draft=off" not in log:
+        return "generic batch runner/draft-off not confirmed"
     return ""
 
 
@@ -191,7 +191,7 @@ def run(args):
     else:
         result.update(
             complete=True,
-            engaged="generic VLM runner; draft=off; APC disabled",
+            engaged="generic batch runner; draft=off; APC disabled",
             cells=[r for r in rows if r.get("part") == "decode"],
         )
     return result

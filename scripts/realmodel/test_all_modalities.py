@@ -219,7 +219,7 @@ def test_vlm():
         t0 = time.time()
         await engine.start()
         print(
-            f"VLM engine loaded in {time.time() - t0:.1f}s (vision={engine.has_vision})"
+            f"Engine loaded in {time.time() - t0:.1f}s (vision={engine.has_vision})"
         )
 
         # Text-only generation

@@ -156,7 +156,7 @@ def test_yunshu_launch_uses_real_discovery_not_an_override(tmp_path):
 
 def test_hidden_drafter_is_caught_by_the_fail_closed_check():
     """The 2026-10-02 failure: an isolated HOME hid the drafter and the run silently used MTP."""
-    log = "x\nVLM batch runner: apc=True draft=mtp block=6 verify_kernels=True\n"
+    log = "x\nBatch runner: apc=True draft=mtp block=6 verify_kernels=True\n"
     assert be.detect_mode("yunshu-new", log) == "mtp"
     with pytest.raises(
         RuntimeError, match="expected spec mode 'dflash', engaged 'mtp'"
@@ -164,7 +164,7 @@ def test_hidden_drafter_is_caught_by_the_fail_closed_check():
         be.check_engaged("yunshu-new", be.detect_mode("yunshu-new", log))
     with pytest.raises(RuntimeError):
         be.check_engaged("yunshu-new", None)
-    ok = "VLM batch runner: apc=True draft=dflash block=8 verify_kernels=True"
+    ok = "Batch runner: apc=True draft=dflash block=8 verify_kernels=True"
     be.check_engaged("yunshu-new", be.detect_mode("yunshu-new", ok))
 
 

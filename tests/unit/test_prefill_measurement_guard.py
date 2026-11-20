@@ -27,7 +27,7 @@ def test_http_arms_use_one_canonical_second_turn(monkeypatch, tmp_path):
 
     sent = []
     log = tmp_path / "server.log"
-    log.write_text("VLM batch runner: draft=mtp")
+    log.write_text("Batch runner: draft=mtp")
     for kind in ("prose", "code"):
         (tmp_path / f"turn2-reply-{kind}-1024.json").write_text(
             json.dumps(dict(reply="fixed reference answer"))

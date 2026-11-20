@@ -205,7 +205,7 @@ class Server:
             text = self.log.read_text(errors="replace")
         except OSError:
             return None
-        modes = re.findall(r"VLM batch runner: [^\n]*?draft=(dflash|mtp|off)\b", text)
+        modes = re.findall(r"Batch runner: [^\n]*?draft=(dflash|mtp|off)\b", text)
         return modes[-1] if modes else None
 
     def log_tail(self, n: int = 30) -> str:

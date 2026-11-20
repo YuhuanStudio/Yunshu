@@ -588,7 +588,7 @@ class LoadMixin:
             logger.debug("VLM model-size probe failed", exc_info=True)
 
         logger.info(
-            f"VLM engine loaded: {self._model_path} (vision={self._has_vision})"
+            f"Engine loaded: {self._model_path} (vision={self._has_vision})"
         )
         # Every request goes through the runner; a model it cannot serve fails
         # at load instead of silently taking another path.

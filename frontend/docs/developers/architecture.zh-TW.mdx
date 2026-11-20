@@ -23,7 +23,7 @@ Yunshu 是針對 Apple Silicon 的單節點推論引擎。單一行程同時執�
 client ── HTTP ──> middleware ──> router ──> engine dispatch
                                               │
                     ┌─────────────────────────┴───────────────────────┐
-                    │ VLM batch runner                                │ text fast path
+                    │ batch runner                                │ text fast path
                     │ (every mlx-vlm model)                           │ (text-only mlx-lm models)
                     └─────────────────────────┬───────────────────────┘
                                               ▼
@@ -39,9 +39,9 @@ client ── HTTP ──> middleware ──> router ──> engine dispatch
 
 所有 GPU 工作都在**單一 MLX 執行緒**上進行：一個全域的單 worker executor 擁有執行緒本地的 Metal stream，每個引擎都把工作提交到那裡。多模型服務因此是安全的，也是程式碼從不在 event loop 上直接操作 MLX 陣列的原因。
 
-### VLM batch runner
+### batch runner
 
-所有經由 `mlx-vlm` 服務的模型（`Engine`）都跑在 VLM batch runner 上，由 `Engine._build_batch_runner` 建構，runner 承載 round driver，round driver 以三種模型層服務每個 row：packed Qwen3.5（dense 與 MoE）、packed Flash-Next（Qwen4），以及 generic 層（模型自己的 upstream forward，逐 row 執行）供其他所有家族使用。這也包含送到 Qwen3.5 這類 VLM 檢查點的純文字請求。
+所有經由 `mlx-vlm` 服務的模型（`Engine`）都跑在 batch runner 上，由 `Engine._build_batch_runner` 建構，runner 承載 round driver，round driver 以三種模型層服務每個 row：packed Qwen3.5（dense 與 MoE）、packed Flash-Next（Qwen4），以及 generic 層（模型自己的 upstream forward，逐 row 執行）供其他所有家族使用。這也包含送到 Qwen3.5 這類 VLM 檢查點的純文字請求。
 
 - **連續批次處理**，每個請求有自己的取樣參數與種子（`RowSampler`）。預填一次只接納一個請求，並與其他列的解碼交錯進行。
 - **前綴快取（APC）** 適用於所有沒有滑動視窗快取的模型家族：混合模型使用精確檢查點，媒體以圖像像素與音訊特徵為鍵，另有選用的 SSD 層。見[提示詞快取](/docs/guides/prompt-caching)。
@@ -63,11 +63,11 @@ Runner 只產出 token id。解碼成文字、stop 字串、思考狀態與交�
 
 ## 前綴快取
 
-兩條路徑都會重用先前提示詞中與新提示詞共享前綴的 KV 快取。VLM runner 的 APC 儲存精確檢查點（某個 token 位置的注意力 KV 加循環狀態），為每一組不同的「system prompt 加工具」保留一個開頭檢查點，以較新的檢查點取代同一段對話較舊的檢查點，並把被淘汰的檢查點寫入可跨重啟保留的 SSD 層。精確視窗還原依模型而定；Gemma 4 已有配對驗證，但不代表所有滑動視窗模型皆支援。無損與有損的選項，以及 usage 中會看到什麼，見[提示詞快取](/docs/guides/prompt-caching)。
+兩條路徑都會重用先前提示詞中與新提示詞共享前綴的 KV 快取。batch runner 的 APC 儲存精確檢查點（某個 token 位置的注意力 KV 加循環狀態），為每一組不同的「system prompt 加工具」保留一個開頭檢查點，以較新的檢查點取代同一段對話較舊的檢查點，並把被淘汰的檢查點寫入可跨重啟保留的 SSD 層。精確視窗還原依模型而定；Gemma 4 已有配對驗證，但不代表所有滑動視窗模型皆支援。無損與有損的選項，以及 usage 中會看到什麼，見[提示詞快取](/docs/guides/prompt-caching)。
 
 ## 推測解碼
 
-對 VLM runner 上的 Qwen3.5 家族（model type 為 `qwen3_5`、`qwen3_6` 與 `qwen3_5_moe`），解碼可以先草擬數個 token，再用一次前向傳遞驗證：
+對 batch runner 上的 Qwen3.5 家族（model type 為 `qwen3_5`、`qwen3_6` 與 `qwen3_5_moe`），解碼可以先草擬數個 token，再用一次前向傳遞驗證：
 
 - **MTP**：使用檢查點自帶的 multi-token-prediction head 草擬。這是預設（`YUNSHU_MTP`），預設區塊大小為 6 個 token（`YUNSHU_MTP_BLOCK_SIZE`）。
 - **DFlash**：使用外部的 block-diffusion 草擬器。`YUNSHU_DRAFT` 可指向草擬器目錄、強制使用 `mtp`，或設為 `off` 關閉草擬；未設定時，會使用在模型目錄或 Hugging Face 快取中找到的相符草擬器。

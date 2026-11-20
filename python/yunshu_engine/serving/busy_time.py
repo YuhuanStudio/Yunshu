@@ -1,6 +1,6 @@
 """GPU-busy accounting: how much wall time the serving threads spent doing work.
 
-A :class:`BusyMeter` wraps each unit of GPU work (one executor slice of the VLM batch runner,
+A :class:`BusyMeter` wraps each unit of GPU work (one executor slice of the batch runner,
 one step of the round driver) and keeps a cumulative busy-seconds counter. The idle fraction
 over a window is ``1 - busy / wall`` from two snapshots of the counter, so a scrape of
 ``/metrics`` (``yunshu_gpu_busy_seconds_total``) is enough to compute it with ``rate()``.

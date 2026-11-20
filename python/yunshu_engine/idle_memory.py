@@ -1,4 +1,4 @@
-"""Return memory the VLM runner no longer needs once it goes idle.
+"""Return memory the batch runner no longer needs once it goes idle.
 
 Two things stay behind after a request ends:
 

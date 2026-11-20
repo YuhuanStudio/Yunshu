@@ -417,7 +417,7 @@ def tree_head(worktree: str) -> str:
 
 
 YUNSHU_EXPECTED_MODE = "dflash"
-# the engaged line the Yunshu VLM batch runner prints when DFlash is on
+# the engaged line the Yunshu batch runner prints when DFlash is on
 YUNSHU_ENGAGED_REGEX = r"draft=dflash"
 
 

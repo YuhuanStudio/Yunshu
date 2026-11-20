@@ -63,7 +63,7 @@ stateDiagram-v2
 ## 限制
 
 - Split-invariant 路径只针对一种模型、芯片系列与 MLX 版本合格；其他情况保持较旧的预填 atom 网格。
-- 预演覆盖 VLM runner 上的纯文本聊天，不含媒体、工具或受限请求，也不含纯文本 `mlx-lm` 模型。
+- 预演覆盖 batch runner 上的纯文本聊天，不含媒体、工具或受限请求，也不含纯文本 `mlx-lm` 模型。
 - 更改预填算术会开启新的 APC 命名空间，因此较早算术产生的 checkpoint 不会被复用。
 
 ## 如何验证

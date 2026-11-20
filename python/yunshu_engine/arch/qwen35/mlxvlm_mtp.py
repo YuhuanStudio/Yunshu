@@ -14,7 +14,7 @@ everything else falls back to plain autoregressive generation on the same model.
 
 This standalone research backend owns its own mlx-vlm model and drafter.
 It has no serving dispatch. The checkpoint detection and in-memory drafter
-helpers below remain shared with the VLM batch runner.
+helpers below remain shared with the batch runner.
 """
 
 from __future__ import annotations

@@ -357,7 +357,7 @@ def _log_stream_failure(exc: BaseException, req_id: str, prompt_tokens: int) -> 
             getattr(exc, "fits_tokens", None),
         )
         return
-    logger.error("VLM runner streaming error: %s", exc, exc_info=True)
+    logger.error("batch runner streaming error: %s", exc, exc_info=True)
 
 
 def generic_draft_mode(drafters, ngram_default: bool) -> str | None:
@@ -2284,7 +2284,7 @@ class Engine(LoadMixin):
             # air64's stock BF16 prefix arithmetic differs by prefill span.
             # Keep cold upstream forwards, without APC or custom verify/cache kernels.
             logger.warning(
-                "Apple Paravirtual Metal: using stock VLM runner without APC or speculation"
+                "Apple Paravirtual Metal: using stock batch runner without APC or speculation"
             )
             self._prefix_invariant_dispatch = False
             self._apc_prefill_stride = 0
@@ -2745,7 +2745,7 @@ class Engine(LoadMixin):
                 max_draft=hooks.max_draft(block) if own_forward else None,
             )
         logger.info(
-            "VLM batch runner: apc=%s draft=%s block=%s verify_kernels=%s kv=%s",
+            "Batch runner: apc=%s draft=%s block=%s verify_kernels=%s kv=%s",
             f"{self._apc_backend.memory_max_bytes / 2**30:.1f}GiB"
             if self._apc_backend is not None
             else "off",
@@ -3719,7 +3719,7 @@ class Engine(LoadMixin):
             )
         finally:
             logger.debug(
-                "VLM runner: prompt=%d cached=%d generated=%d apc=%s draft=%s finish=%s",
+                "batch runner: prompt=%d cached=%d generated=%d apc=%s draft=%s finish=%s",
                 prompt_tokens,
                 stats.cached_tokens,
                 stats.generated,
@@ -3859,7 +3859,7 @@ class Engine(LoadMixin):
         pool = getattr(self, "_runner_consumer_pool", None)
         if pool is None:
             pool = self._runner_consumer_pool = concurrent.futures.ThreadPoolExecutor(
-                max_workers=64, thread_name_prefix="vlm-runner-consumer"
+                max_workers=64, thread_name_prefix="engine-consumer"
             )
         return pool
 

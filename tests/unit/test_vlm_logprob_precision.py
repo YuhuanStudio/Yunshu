@@ -1,4 +1,4 @@
-"""Chosen-token logprobs from the VLM runner must not collapse to 0.0 in bf16.
+"""Chosen-token logprobs from the batch runner must not collapse to 0.0 in bf16.
 
 Upstream computes ``logits - logsumexp(logits)`` in the model dtype. With bf16 logits the
 logsumexp rounds coarsely, so a near-certain token read exactly 0.0 while its

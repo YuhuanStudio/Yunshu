@@ -1,4 +1,4 @@
-"""A user stop string on the VLM runner path sets stopped_by_stop_sequence (Anthropic stop_reason)."""
+"""A user stop string on the batch runner path sets stopped_by_stop_sequence (Anthropic stop_reason)."""
 
 from types import SimpleNamespace
 

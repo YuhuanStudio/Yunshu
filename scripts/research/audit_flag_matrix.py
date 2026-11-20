@@ -256,7 +256,7 @@ def server(checkpoint, settings, path):
                 raise TimeoutError("server readiness timeout")
             log_text = path.read_text()
             mode = re.findall(
-                r"VLM batch runner: [^\n]*draft=(dflash|mtp|off)\b", log_text
+                r"Batch runner: [^\n]*draft=(dflash|mtp|off)\b", log_text
             )
             expected = (
                 "mtp" if settings.get("YUNSHU_DRAFT", "mtp") == "mtp" else "dflash"

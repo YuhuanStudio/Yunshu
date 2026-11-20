@@ -7,7 +7,7 @@ An agent client sends more than one request per user action. opencode, for examp
 
 ## What it does
 
-One policy runs on the VLM batch runner, and it is on by default only for a loaded backend that engages the qualified batch-invariant kernels (`_prefix_invariant_dispatch`, the tuned Qwen3.5 family such as 27B):
+One policy runs on the batch runner, and it is on by default only for a loaded backend that engages the qualified batch-invariant kernels (`_prefix_invariant_dispatch`, the tuned Qwen3.5 family such as 27B):
 
 - **Auxiliary yielding** (`YUNSHU_AUXILIARY_SCHEDULING`). `python/yunshu_gateway/admission.py` classifies the validated Chat Completions body with `auxiliary_kind`. A request is auxiliary only when it matches the captured opencode title fingerprint: no tools or functions, the captured client model name, `max_tokens` of 32000, exactly three plain-text messages with roles `system,user,user`, and a SHA-256 of the system message equal to the captured one. Anything else, including requests from Claude Code and Codex, keeps priority 0, because no auxiliary request from those clients was captured and no fingerprint is invented. The result is `scheduling_priority = -1` on the request record; it never enters the prompt or the sampling parameters.
 - **Prefill order** is the round driver's own: every request is a row, and its prefill is ordered shortest remainder first. The earlier uncached-work ordering setting (`YUNSHU_UNCACHED_SCHEDULING`) was removed with the stock runner.
@@ -18,7 +18,7 @@ The sequence below shows one title request and one agent turn arriving together.
 sequenceDiagram
   participant C as client
   participant G as gateway admission
-  participant R as VLM batch runner
+  participant R as batch runner
   C->>G: title request (auxiliary)
   C->>G: agent turn (interactive)
   G->>G: auxiliary waits 500 ms for its companion turn
@@ -34,7 +34,7 @@ A recognized auxiliary request waits 500 ms (`defer_auxiliary`) so the companion
 
 ### Runner behavior
 
-- The VLM runner holds pending auxiliary rows while primary work exists, keeps the two priorities in separate batches, and pauses an active auxiliary batch while a primary is present. The [round driver](/docs/developers/round-driver) has a separate auxiliary driver with the same model, chunking and sampling path.
+- The batch runner holds pending auxiliary rows while primary work exists, keeps the two priorities in separate batches, and pauses an active auxiliary batch while a primary is present. The [round driver](/docs/developers/round-driver) has a separate auxiliary driver with the same model, chunking and sampling path.
 - An auxiliary row that has waited 10 seconds since its last service gets a service opportunity. That is not a completion deadline: in-flight atoms, older work, client cancellation and deadlines still apply.
 - Interactive prefills gain persistent FIFO protection after one overtaking atom, so later short arrivals cannot repeatedly skip a long cold request. A selected request finishes its last 2048-token window and delivers its first token before decode debt is repaid.
 - Decode time owed to running rows after a prefill atom is at least 75 ms (`DECODE_QUANTUM_S`) and at most `DECODE_QUANTUM_MAX_S`, with a larger share for rows still in their first tokens. A short primary completion handoff (`PRIMARY_HANDOFF_S`, 100 ms) keeps a finishing primary ahead of auxiliary admission, with a CPU-only timer so MLX work stays on the single executor thread.
@@ -63,7 +63,7 @@ The default resolves in `settings.scheduling_enabled`: when the value comes from
 ## Limits
 
 - Only the captured opencode title fingerprint is recognized. Requests that differ in model name, output limit or system text are interactive.
-- The measured claim is the 27B VLM runner. Evidence comes from one captured session replayed in interleaved fresh-server pairs; it is a scheduling tradeoff, not a general speed improvement. The captured median time to first token was slightly worse with the policy on, while the tail, the six-turn completion time and a long-prefill mix improved (below).
+- The measured claim is the 27B batch runner. Evidence comes from one captured session replayed in interleaved fresh-server pairs; it is a scheduling tradeoff, not a general speed improvement. The captured median time to first token was slightly worse with the policy on, while the tail, the six-turn completion time and a long-prefill mix improved (below).
 - Auxiliary latency gets worse by design: the mean title time to first token was higher with the policy on in the replay.
 - The round driver retains strict auxiliary priority without aging, so endless primary driver traffic can defer auxiliary service indefinitely.
 - Non-captured clients and APIs (Responses, Messages) are not classified.

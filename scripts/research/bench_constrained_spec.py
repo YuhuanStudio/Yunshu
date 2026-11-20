@@ -591,7 +591,7 @@ def main():
                             (
                                 line
                                 for line in log.splitlines()
-                                if "VLM batch runner:" in line
+                                if "Batch runner:" in line
                             ),
                             None,
                         ),

@@ -23,7 +23,7 @@ The repository is a flat monorepo. Python packages live under `python/`.
 client ── HTTP ──> middleware ──> router ──> engine dispatch
                                               │
                     ┌─────────────────────────┴───────────────────────┐
-                    │ VLM batch runner                                │ text fast path
+                    │ batch runner                                │ text fast path
                     │ (every mlx-vlm model)                           │ (text-only mlx-lm models)
                     └─────────────────────────┬───────────────────────┘
                                               ▼
@@ -39,9 +39,9 @@ client ── HTTP ──> middleware ──> router ──> engine dispatch
 
 All GPU work runs on **one MLX thread**: a global single-worker executor owns a thread-local Metal stream, and every engine submits its work there. This is what makes multi-model serving safe, and it is why the code never touches MLX arrays from the event loop.
 
-### VLM batch runner
+### batch runner
 
-Every model served through `mlx-vlm` (`Engine`) runs on the VLM batch runner (`batch_runner.py`), built by `Engine._build_batch_runner`, which hosts the round driver. The driver serves every row through one of three model layers: packed Qwen3.5 (dense and MoE), packed Flash-Next (Qwen4), and the generic layer (the model's own upstream forward per row) for all other families. This includes text-only requests to a VLM checkpoint such as Qwen3.5.
+Every model served through `mlx-vlm` (`Engine`) runs on the batch runner (`batch_runner.py`), built by `Engine._build_batch_runner`, which hosts the round driver. The driver serves every row through one of three model layers: packed Qwen3.5 (dense and MoE), packed Flash-Next (Qwen4), and the generic layer (the model's own upstream forward per row) for all other families. This includes text-only requests to a VLM checkpoint such as Qwen3.5.
 
 - **Continuous batching** with per-request sampling parameters and seeds (`RowSampler`). Prefill is admitted one request at a time and interleaved with decode of the other rows.
 - **Prefix cache (APC)** for every family without a sliding-window cache, using exact checkpoints for hybrid models, image-pixel and audio-feature keys for media, and an optional SSD tier. See [Prompt caching](/docs/guides/prompt-caching).
@@ -63,11 +63,11 @@ Text-only `mlx-lm` models run through `_generate_fast`, which calls mlx-lm's `ge
 
 ## Prefix cache
 
-Both paths reuse the KV cache of an earlier prompt that shares a prefix with the new one. The VLM runner's APC stores exact checkpoints (attention KV plus recurrent state at a token position), keeps a head checkpoint per distinct system-prompt-plus-tools, supersedes older checkpoints of the same conversation, and writes evicted checkpoints to an SSD tier that survives restarts. Exact-window restore is checkpoint-specific; Gemma 4 has scoped parity receipts, without certifying every sliding-window model. The lossless and lossy options, and what appears in usage, are described in [Prompt caching](/docs/guides/prompt-caching).
+Both paths reuse the KV cache of an earlier prompt that shares a prefix with the new one. The batch runner's APC stores exact checkpoints (attention KV plus recurrent state at a token position), keeps a head checkpoint per distinct system-prompt-plus-tools, supersedes older checkpoints of the same conversation, and writes evicted checkpoints to an SSD tier that survives restarts. Exact-window restore is checkpoint-specific; Gemma 4 has scoped parity receipts, without certifying every sliding-window model. The lossless and lossy options, and what appears in usage, are described in [Prompt caching](/docs/guides/prompt-caching).
 
 ## Speculative decoding
 
-For the Qwen3.5 family on the VLM runner (model types `qwen3_5`, `qwen3_6` and `qwen3_5_moe`), decoding can draft several tokens and verify them in one forward pass:
+For the Qwen3.5 family on the batch runner (model types `qwen3_5`, `qwen3_6` and `qwen3_5_moe`), decoding can draft several tokens and verify them in one forward pass:
 
 - **MTP**: draft with the checkpoint's own multi-token-prediction head. This is the default (`YUNSHU_MTP`), with a default block of 6 tokens (`YUNSHU_MTP_BLOCK_SIZE`).
 - **DFlash**: draft with an external block-diffusion drafter. `YUNSHU_DRAFT` points at a drafter directory, forces `mtp`, or turns drafting `off`; when unset, a matching drafter found in the models directory or the Hugging Face cache is used.

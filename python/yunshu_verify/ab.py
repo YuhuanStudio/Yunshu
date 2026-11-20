@@ -448,7 +448,7 @@ ENGAGED_MODES = (
     "assistant",
 )  # generic-layer row drafters too
 _ENGAGED_RE = re.compile(
-    r"VLM batch runner: [^\n]*?draft=(" + "|".join(ENGAGED_MODES) + r")\b"
+    r"Batch runner: [^\n]*?draft=(" + "|".join(ENGAGED_MODES) + r")\b"
 )
 
 

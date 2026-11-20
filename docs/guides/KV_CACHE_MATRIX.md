@@ -17,8 +17,8 @@ One prefix cache (the APC) serves every model, text-only models included.
 
 | Serving path | Serves | RAM, full precision (HOT) | RAM, compact (WARM) | SSD | Nothing cached (COLD) |
 |---|---|---|---|---|---|
-| **VLM runner** (`Engine` + `batch_runner.py`, mlx-vlm APC) | every mlx-vlm model whose cache can restore exact checkpoints (sliding-window families get none, except Gemma 4: `engine.py`, `has_sliding_window` gate), Qwen3.8-27B included; all `/v1/chat/completions`, `/v1/messages`, `/v1/responses` traffic for them | yes: exact checkpoints (KV + recurrent state), byte budget `YUNSHU_APC_MEMORY_GB` | **opt-in, off by default** (`YUNSHU_APC_WARM`): `lossless` (zstd, bit-exact) or lossy `int8` / `int4` K/V; takes `YUNSHU_APC_WARM_SHARE` of the APC RAM budget | **yes, on by default**, lossless (bit-exact states), `~/.yunshu/cache/apc`, up to 64 GiB default cap for the whole directory (all models together): `YUNSHU_APC_DISK=0` opts out, `YUNSHU_APC_DISK_DIR` / `YUNSHU_APC_DISK_GB`; further storage tiers below it (external SSD, HDD, NAS): `YUNSHU_APC_DISK_TIERS` | full prefill |
-| **Text-only mlx-lm models on the round driver** (`Engine(text_mode=True)`, the former single-request fast path is removed) | text-only mlx-lm models (e.g. Qwen2.5-3B) | yes: APC (exact checkpoints) | yes: APC SSD tier (`YUNSHU_APC_DISK`) | see the VLM runner row |
+| **batch runner** (`Engine` + `batch_runner.py`, mlx-vlm APC) | every mlx-vlm model whose cache can restore exact checkpoints (sliding-window families get none, except Gemma 4: `engine.py`, `has_sliding_window` gate), Qwen3.8-27B included; all `/v1/chat/completions`, `/v1/messages`, `/v1/responses` traffic for them | yes: exact checkpoints (KV + recurrent state), byte budget `YUNSHU_APC_MEMORY_GB` | **opt-in, off by default** (`YUNSHU_APC_WARM`): `lossless` (zstd, bit-exact) or lossy `int8` / `int4` K/V; takes `YUNSHU_APC_WARM_SHARE` of the APC RAM budget | **yes, on by default**, lossless (bit-exact states), `~/.yunshu/cache/apc`, up to 64 GiB default cap for the whole directory (all models together): `YUNSHU_APC_DISK=0` opts out, `YUNSHU_APC_DISK_DIR` / `YUNSHU_APC_DISK_GB`; further storage tiers below it (external SSD, HDD, NAS): `YUNSHU_APC_DISK_TIERS` | full prefill |
+| **Text-only mlx-lm models on the round driver** (`Engine(text_mode=True)`, the former single-request fast path is removed) | text-only mlx-lm models (e.g. Qwen2.5-3B) | yes: APC (exact checkpoints) | yes: APC SSD tier (`YUNSHU_APC_DISK`) | see the batch runner row |
 
 `x_yunshu.cache` on every response says which tier served the request (additive; the SDK fields are
 untouched), and `X-Yunshu-Cache-Tier` / `X-Yunshu-Cache-Reload-Ms` carry it on non-streaming responses:
@@ -29,12 +29,12 @@ untouched), and `X-Yunshu-Cache-Tier` / `X-Yunshu-Cache-Reload-Ms` carry it on n
 ```
 
 `tier` is `ram` (full-precision RAM = HOT: the APC), `warm` (the compact
-RAM form: the VLM runner with `YUNSHU_APC_WARM` on),
+RAM form: the batch runner with `YUNSHU_APC_WARM` on),
 `ssd` (reloaded from a storage tier; `reload_ms` includes the read) or `none`. With more than one storage
 tier configured an `ssd` hit also carries `"device"`, the volume it came from (`internal`, `P5Plus`, ...).
 `/debug/kv-cache` and `/metrics` (`apc_*` gauges and counters, `apc_tier_lookups_total{tier}`,
 `apc_warm_*`, `apc_storage_tier_*{tier}`) report occupancy, entries, hits by tier, evictions, disk bytes and
-each storage tier's usage, measured bandwidth and availability for the VLM runner.
+each storage tier's usage, measured bandwidth and availability for the batch runner.
 
 A request can opt out of storing with `X-Yunshu-Cache-Store: off` (see `API_EXTENSIONS.md`): lookups are
 unchanged and the checkpoint plan is untouched, only the stores are skipped (`_Coordinator.store_checkpoint`).
@@ -58,7 +58,7 @@ fresh kernel output and a gather (`tree_verify.tree_commit`), and no cache is st
 prompt checkpoints during prefill). The upstream mlx-vlm transaction (`ArraysCache.commit_speculation`,
 `intermediate[:, keep - 1]`) does hand back a view, but it lives only until the next model step replaces the state.
 
-### VLM runner (APC) policy
+### batch runner (APC) policy
 
 mlx-vlm's APC keeps exact checkpoints for hybrid (GDN) models: a full copy of the attention KV plus the
 recurrent state at one token position, reusable only by a prompt that starts with exactly those tokens.
@@ -81,7 +81,7 @@ recurrent state at one token position, reusable only by a prompt that starts wit
   (path, file sizes, mtimes), so replacing a model in place never reads old states. `yunshu doctor` prints
   the directory, its size, the cap and the free space.
 
-### Cache hierarchy on the VLM runner: HOT / WARM / storage tiers / recompute
+### Cache hierarchy on the batch runner: HOT / WARM / storage tiers / recompute
 
 Measured 2026-10-02 on the Qwen3.8-27B oQ4e (M5 Max, 128 GB), real checkpoints of 32K-token documents (code and prose),
 `scripts/research/apc_audit/tier_roofline.py`, `tier_breakeven.py`, `tier_capacity_model.py` (the raw

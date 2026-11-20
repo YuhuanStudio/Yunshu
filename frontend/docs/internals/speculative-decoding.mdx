@@ -7,7 +7,7 @@ Speculative decoding drafts several tokens cheaply and verifies them in one forw
 
 ## What it does
 
-For the **Qwen3.5 family on the VLM runner** (model types in `Engine._SPEC_MODEL_TYPES`: `qwen3_5`, `qwen3_6`, `qwen3_5_moe`, `qwen4_exp`), `spec_select.choose` picks a drafter in this order:
+For the **Qwen3.5 family on the batch runner** (model types in `Engine._SPEC_MODEL_TYPES`: `qwen3_5`, `qwen3_6`, `qwen3_5_moe`, `qwen4_exp`), `spec_select.choose` picks a drafter in this order:
 
 1. `YUNSHU_DRAFT`: a drafter directory, `mtp` to force the checkpoint's MTP head, or `off` to disable drafting.
 2. Otherwise, a **DFlash2 drafter** found in the models directory or the Hugging Face cache whose `config.json` matches the target (same layer count and hidden size). This is automatic.

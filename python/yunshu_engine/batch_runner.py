@@ -757,7 +757,7 @@ class BatchRunner:
         try:
             self._executor.submit(self._drive_slice)
         except Exception as exc:
-            logger.exception("VLM runner could not schedule a slice")
+            logger.exception("batch runner could not schedule a slice")
             self._fail_all(exc)
 
     def busy(self) -> bool:
@@ -811,7 +811,7 @@ class BatchRunner:
         as their prompt features."""
         del alone
         if self.driver is None:
-            raise RuntimeError("VLM runner: no round driver was built for this model")
+            raise RuntimeError("batch runner: no round driver was built for this model")
         hit_stages.begin()
         if self._decode_follows(job):
             # before this follow-up looks up its prefix: resume in place when the cache can
@@ -1104,7 +1104,7 @@ class BatchRunner:
                 if id(job) not in faulted:
                     faulted.add(id(job))
                     logger.warning(
-                        "VLM runner row failed (%s); other rows continue", fault
+                        "batch runner row failed (%s); other rows continue", fault
                     )
                     (job.driver or self.driver).remove(job)
                     self._driver_jobs.pop(id(job), None)
@@ -1838,7 +1838,7 @@ class BatchRunner:
                     self._admit(job, alone)
                     self._track_prefix_producer(job)
                 except Exception as exc:
-                    logger.exception("VLM runner admission failed")
+                    logger.exception("batch runner admission failed")
                     self._emit(job, exc)
                 pending.remove(job)
             if waiting:
@@ -1853,7 +1853,7 @@ class BatchRunner:
             if self._driver_jobs:
                 self._step_driver(primary)
         except Exception as exc:
-            logger.exception("VLM runner step failed; failing active requests")
+            logger.exception("batch runner step failed; failing active requests")
             for job in [*pending, *waiting]:
                 self._emit(job, exc)
             for job in self._driver_jobs.values():

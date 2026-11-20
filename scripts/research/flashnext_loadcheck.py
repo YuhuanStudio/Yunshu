@@ -119,7 +119,7 @@ def main(argv=None):
             result["engagement"] = [
                 line.strip()
                 for line in log_path.read_text().splitlines()
-                if "VLM batch runner" in line or "Speculative decoding" in line
+                if "batch runner" in line or "Speculative decoding" in line
             ]
             args.out.write_text(json.dumps(result, indent=2))
     print(json.dumps({k: v for k, v in result.items() if k != "reply"}), flush=True)

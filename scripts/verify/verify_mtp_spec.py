@@ -1,4 +1,4 @@
-"""Native MTP gate on the served VLM runner; run only through gpuq.
+"""Native MTP gate on the served batch runner; run only through gpuq.
 
 Uses one loaded target and its invariant kernels for MTP on/off. Missing native
 heads fail closed; token identities, not prose coherence, determine parity.
@@ -14,7 +14,7 @@ from pathlib import Path
 async def verify(engine) -> bool:
     runner = engine._batch_runner
     if runner is None or runner.drafter is None or runner.draft_kind != "mtp":
-        raise RuntimeError("native MTP is not engaged in the VLM batch runner")
+        raise RuntimeError("native MTP is not engaged in the batch runner")
     drafter = runner.drafter
     ok = True
     try:

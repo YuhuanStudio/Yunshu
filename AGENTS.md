@@ -44,7 +44,7 @@ just test         # full suite   ·   just lint && just format
 PYTHONPATH=. uv run python scripts/realmodel/test_real_model.py
 ```
 
-Serving: every mlx-vlm model → VLM batch runner (`batch_runner.py`: shared continuous batching with
+Serving: every mlx-vlm model → batch runner (`batch_runner.py`: shared continuous batching with
 per-row sampling, APC prefix cache, image/audio/video via `prepare_media`; Qwen3.5 family also MTP/DFlash spec
 decode with batch-invariant kernels so spec on == off). There is no other VLM generation path (the deleted
 legacy loop is recorded in `docs/archive/legacy_vlm_loop/`). Text-only mlx-lm models → the same round driver

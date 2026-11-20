@@ -20,7 +20,7 @@ INFO:     Waiting for application startup.
 2026-11-04 06:11:37,112 INFO yunshu_engine.mlx_executor: MLX executor thread initialized: generation_stream = ThreadLocalStream(Device(gpu, 0), 3)
 2026-11-04 06:11:43,409 INFO yunshu_engine.engine: Loaded model via mlx_vlm (vision=True)
 2026-11-04 06:11:44,659 INFO yunshu_engine.engine: VLM model ~15.8GiB on disk, large=True (clear buffer pool on idle ON)
-2026-11-04 06:11:44,659 INFO yunshu_engine.engine: VLM engine loaded: /Volumes/Micron/yunshu-fullcmp/wire-1107-work/all/tfout/home/fullcmp-SMOKE-yunshu-q27-4bit-th-off-r0/.yunshu/models/Jundot/Qwen3.8-27B-oQ4e-mtp (vision=True)
+2026-11-04 06:11:44,659 INFO yunshu_engine.engine: Engine loaded: /Volumes/Micron/yunshu-fullcmp/wire-1107-work/all/tfout/home/fullcmp-SMOKE-yunshu-q27-4bit-th-off-r0/.yunshu/models/Jundot/Qwen3.8-27B-oQ4e-mtp (vision=True)
 2026-11-04 06:11:44,677 INFO yunshu_engine.engine: Speculative decoding: dflash (DFlash2 drafter found on disk)
 2026-11-04 06:11:46,245 INFO yunshu_engine.kernels.omlx.qwen35_gdn_verify_fused: GDN verify replay commit patch applied
 2026-11-04 06:11:46,245 INFO yunshu_engine.kernels.omlx.qwen35_gdn_prework: Qwen fused GDN prework patch applied
@@ -36,7 +36,7 @@ INFO:     Waiting for application startup.
 2026-11-04 06:11:46,798 INFO yunshu_engine.batch_runner: APC admission configuration: qualified=True enabled=True source=/Volumes/P5Plus/yunshu-build/wt-fullcmp-yunshu/python/yunshu_engine/batch_runner.py
 2026-11-04 06:11:46,798 INFO yunshu_engine.batch_runner: Scheduling policy: qualified=True uncached=True auxiliary=True
 2026-11-04 06:11:46,799 INFO yunshu_engine.engine: Memory admission: KV 64 KiB/token, keeping 6.4 GiB free
-2026-11-04 06:11:46,800 INFO yunshu_engine.engine: VLM batch runner: apc=32.0GiB draft=dflash block=8 verify_kernels={'verify_linear': True, 'gdn_prework': True, 'sdpa_split': True, 'verify_qmm': True, 'gdn_replay': True, 'lane_linear': 497, 'nax_prefill': 'nax-lane-ef7bd070cbebad0b', 'prefill_matmul': 'stock-qmm-gt512+nax-lane-ef7bd070cbebad0b', 'attn_prefill': 'attn-bq32-swz-e54267bfec9d', 'invariant': {'marked': 0, 'packed': 0}, 'split_prefill': 'split64-v1', 'draft_vocab': 65536, 'copy_rows': 32, 'dflash_copy': True, 'lane_sum_identity': 'long-context', 'dflash_fast': 'short-context', 'dflash_warm_rows': [48, 64]}
+2026-11-04 06:11:46,800 INFO yunshu_engine.engine: Batch runner: apc=32.0GiB draft=dflash block=8 verify_kernels={'verify_linear': True, 'gdn_prework': True, 'sdpa_split': True, 'verify_qmm': True, 'gdn_replay': True, 'lane_linear': 497, 'nax_prefill': 'nax-lane-ef7bd070cbebad0b', 'prefill_matmul': 'stock-qmm-gt512+nax-lane-ef7bd070cbebad0b', 'attn_prefill': 'attn-bq32-swz-e54267bfec9d', 'invariant': {'marked': 0, 'packed': 0}, 'split_prefill': 'split64-v1', 'draft_vocab': 65536, 'copy_rows': 32, 'dflash_copy': True, 'lane_sum_identity': 'long-context', 'dflash_fast': 'short-context', 'dflash_warm_rows': [48, 64]}
 2026-11-04 06:11:46,849 INFO yunshu_engine.gc_policy: GC policy defer: froze 302626 objects
 2026-11-04 06:11:46,849 INFO yunshu_engine.gc_policy: GC policy defer: thresholds (2000, 10, 1000), first-token hold armed
 2026-11-04 06:11:46,849 INFO yunshu_gateway.main: Startup complete: model '/Volumes/Micron/yunshu-fullcmp/wire-1107-work/all/tfout/home/fullcmp-SMOKE-yunshu-q27-4bit-th-off-r0/.yunshu/models/Jundot/Qwen3.8-27B-oQ4e-mtp' loaded (10.9s)

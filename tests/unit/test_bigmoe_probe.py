@@ -24,7 +24,7 @@ def test_available_does_not_double_count_purgeable():
 
 def test_semantic_and_engaged_checks():
     rows = [{"part": "decode", "ct": 2, "text": "4"}, {"complete": True}]
-    log = "VLM batch runner: generic draft=off"
+    log = "Batch runner: generic draft=off"
     assert probe.validate(rows, log) == ""
     assert probe.validate(rows[:-1], log) == "missing complete record"
     assert probe.validate(rows, "")
@@ -99,7 +99,7 @@ def test_fake_server_pipeline_and_guard(tmp_path, monkeypatch, capsys):
         )
         logdir = Path(env["TFB_OUT"])
         logdir.mkdir(exist_ok=True)
-        (logdir / "server-fake.log").write_text("VLM batch runner: generic draft=off")
+        (logdir / "server-fake.log").write_text("Batch runner: generic draft=off")
         return Child()
 
     monkeypatch.setattr(probe.subprocess, "Popen", launch)

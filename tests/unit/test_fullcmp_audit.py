@@ -170,7 +170,7 @@ def make_data():
                     "requested_spec_mode": "dflash",
                     "spec_mode_expected": "dflash",
                     "engaged_spec_mode": "dflash",
-                    "engaged_log_line": "VLM batch runner: model draft=dflash"
+                    "engaged_log_line": "Batch runner: model draft=dflash"
                     if yun
                     else FIXTURE_LOG_LINE,
                     "engaged_evidence_source": None if yun else "slice",
@@ -350,7 +350,7 @@ def write_run(root: Path, manifest, files, telemetry=True) -> Path:
         path.write_text("".join(json.dumps(r) + "\n" for r in rows))
         # the cell's engine-log slice (tfbench writes <cell>-rN.server.log beside each cell file)
         line = (
-            "VLM batch runner: model draft=dflash"
+            "Batch runner: model draft=dflash"
             if rel.startswith("yunshu/")
             else FIXTURE_LOG_LINE
         )

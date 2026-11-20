@@ -28,7 +28,7 @@ def preflight(model):
     from yunshu_engine.model_manager import ModelType, _detect_model_type
 
     if _detect_model_type(str(model)) != ModelType.VLM:
-        raise ValueError("expected the Yunshu VLM batch runner")
+        raise ValueError("expected the Yunshu batch runner")
 
 
 def model_processes():
