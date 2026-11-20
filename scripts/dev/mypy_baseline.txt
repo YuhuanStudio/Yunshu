@@ -184,9 +184,6 @@
 1	python/yunshu_engine/mamba_cache.py	no-any-return	Returning Any from function declared to return "bool"
 2	python/yunshu_engine/media_tokens.py	no-any-return	Returning Any from function declared to return "tuple[int, int] | None"
 1	python/yunshu_engine/memory_guard.py	no-any-return	Returning Any from function declared to return "bool"
-1	python/yunshu_engine/memory_monitor.py	assignment	Incompatible types in assignment (expression has type "None", variable has type Module)
-2	python/yunshu_engine/memory_monitor.py	attr-defined	Module has no attribute "get_memory_info"
-1	python/yunshu_engine/memory_monitor.py	no-any-return	Returning Any from function declared to return "int"
 1	python/yunshu_engine/mlx_executor.py	attr-defined	Module has no attribute "generation_stream"
 1	python/yunshu_engine/mlxvlm_mtp.py	assignment	Incompatible types in assignment (expression has type "TokenizerWrapper", variable has type "None")
 1	python/yunshu_engine/mlxvlm_mtp.py	attr-defined	"None" has no attribute "apply_chat_template"

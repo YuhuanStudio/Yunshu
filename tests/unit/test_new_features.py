@@ -58,47 +58,7 @@ class TestFormatNonStreamWithTools:
         assert len(result["choices"][0]["message"]["tool_calls"]) == 1
 
 
-class TestMemoryMonitor:
-    def test_creation(self):
-        from yunshu_engine.memory_monitor import MemoryMonitor
-
-        mm = MemoryMonitor()
-        assert mm._max_memory > 0
-
-    def test_memory_info(self):
-        from yunshu_engine.memory_monitor import MemoryMonitor
-
-        info = MemoryMonitor().get_memory_info()
-        assert info.total_bytes > 0
-
-    def test_block_estimation(self):
-        from yunshu_engine.memory_monitor import MemoryMonitor
-
-        mm = MemoryMonitor()
-        mm.set_model_info(
-            num_layers=32, num_kv_heads=8, head_dim=128, num_attention_heads=32
-        )
-        assert mm.estimate_block_memory(64) > 0
-
-    def test_prompt_kv_estimation(self):
-        from yunshu_engine.memory_monitor import MemoryMonitor
-
-        mm = MemoryMonitor()
-        mm.set_model_info(num_layers=32, num_kv_heads=8, head_dim=128)
-        assert mm.estimate_prompt_kv_bytes(1024) > 0
-
-    def test_format_bytes(self):
-        from yunshu_engine.memory_monitor import format_bytes
-
-        assert "GB" in format_bytes(8 * 1024**3)
-        assert format_bytes(0) == "0 B"
-
-    def test_get_stats(self):
-        from yunshu_engine.memory_monitor import MemoryMonitor
-
-        stats = MemoryMonitor().get_stats()
-        assert "total_bytes" in stats and "active_bytes" in stats
-
+class TestProcessMemoryEnforcer:
     def test_enforcer_status(self):
         from yunshu_engine.process_memory_enforcer import ProcessMemoryEnforcer
 
