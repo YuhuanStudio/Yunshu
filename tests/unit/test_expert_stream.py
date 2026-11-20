@@ -115,7 +115,6 @@ def test_failed_read_publishes_no_mapping(tmp_path):
 def test_failed_read_unmaps_the_evicted_experts(tmp_path):
     arena = _arena(tmp_path, slots=2)
     arena.ensure([0, 1])
-    before = dict(arena.slot_of)
     calls = []
     _fail_read(arena, calls)
     with pytest.raises(OSError):

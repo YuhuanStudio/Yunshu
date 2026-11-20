@@ -19,7 +19,7 @@ def arms_of(gq, i):
     return [a["name"] for a in gq.submits[i]["spec"]["arms"]]
 
 
-def run(tmp_path, repo, monkeypatch, label, **kw):
+def run(tmp_path, repo, monkeypatch, label, **kw):  # noqa: F811
     monkeypatch.setattr(refcache, "device_class", lambda: "m5")
     return tv.run_ab(
         tmp_path / label,
@@ -35,7 +35,7 @@ def run(tmp_path, repo, monkeypatch, label, **kw):
 
 
 def test_the_second_ab_on_the_same_base_runs_no_base_arm_and_reaches_the_same_verdict(
-    tmp_path, repo, monkeypatch
+    tmp_path, repo, monkeypatch  # noqa: F811
 ):
     (tmp_path / "first").mkdir()
     (tmp_path / "second").mkdir()
@@ -54,7 +54,7 @@ def test_the_second_ab_on_the_same_base_runs_no_base_arm_and_reaches_the_same_ve
 
 
 def test_a_cached_reference_never_hides_a_candidate_difference(
-    tmp_path, repo, monkeypatch
+    tmp_path, repo, monkeypatch  # noqa: F811
 ):
     (tmp_path / "first").mkdir()
     (tmp_path / "second").mkdir()
@@ -75,7 +75,7 @@ def test_a_cached_reference_never_hides_a_candidate_difference(
 
 
 def test_another_device_class_or_a_disabled_cache_runs_the_base(
-    tmp_path, repo, monkeypatch
+    tmp_path, repo, monkeypatch  # noqa: F811
 ):
     (tmp_path / "first").mkdir()
     (tmp_path / "second").mkdir()

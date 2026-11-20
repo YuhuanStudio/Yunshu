@@ -188,7 +188,6 @@ def test_a_missing_engine_header_makes_that_workload_invalid_not_the_run():
 
 
 def test_chunk_mode_counts_arm_swaps_not_requests():
-    rng = random.Random(14)
     d = [1.0, 1.1, 0.9, 1.0, 1.2, 1.1, 0.8, 1.0] * 3
     assert ps.grouped(d, 6) == [
         statistics_median(d[i : i + 6]) for i in range(0, 18, 6)

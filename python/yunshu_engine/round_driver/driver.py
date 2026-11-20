@@ -1045,7 +1045,7 @@ class RoundDriver:
         except Exception as exc:
             from .. import fallbacks
 
-            fallbacks.record("apc_store_failed", lambda: repr(exc))
+            fallbacks.record("apc_store_failed", lambda exc=exc: repr(exc))
             logger.warning("APC checkpoint store failed", exc_info=True)
         finally:
             if defer:
