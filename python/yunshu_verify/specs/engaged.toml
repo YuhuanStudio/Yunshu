@@ -288,3 +288,15 @@ est_s = 60
 counters = ["tree_drafts"]
 # a DFlash row verifies a tree-shaped draft window
 request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Count from one to thirty in words."}], max_tokens = 96, temperature = 0, enable_thinking = false}}]
+
+[cell.engaged_grammar_mask_fast]
+covers = ["feature:grammar_mask_fast@batch", "feature:grammar_mask_fast@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]
+est_s = 30
+counters = ["grammar_mask_fast"]
+# a JSON-schema request masks logits from the constraint's allowed_mask, not a per-token allowlist
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Give the capital of France as JSON."}], max_tokens = 48, temperature = 0, enable_thinking = false, response_format = {type = "json_schema", json_schema = {name = "capital", strict = true, schema = {type = "object", properties = {city = {type = "string"}}, required = ["city"], additionalProperties = false}}}}}]
