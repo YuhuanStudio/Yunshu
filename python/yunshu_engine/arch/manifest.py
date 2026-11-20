@@ -100,6 +100,22 @@ class MtpHead:
 
 
 @dataclass(frozen=True)
+class ApcCapacity:
+    """A family's measured APC resident size for one model shape (data, not code).
+
+    ``match`` are text_config (key, value) pairs that select this calibration; the family is the arch package that
+    declares the table. The resident size of a checkpoint is ``fixed_bytes + tokens * per_token_bytes``; the APC
+    gate admits a prompt when ``size * margin`` fits the RAM budget (``margin`` covers history growth).
+    """
+
+    match: tuple[tuple[str, object], ...]
+    fixed_bytes: int
+    per_token_bytes: int
+    margin: float
+    calibrated_from: str
+
+
+@dataclass(frozen=True)
 class Traits:
     """Per-model_type behaviour the engine asks the registry for (data, not code).
 

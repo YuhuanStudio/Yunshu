@@ -7,11 +7,12 @@ import contextlib
 from pathlib import Path
 from types import SimpleNamespace
 
-from yunshu_engine import fallbacks
 from yunshu_engine.arch import registry
 from yunshu_engine.engine import Engine
 
-ENGINE_PY = Path(__file__).resolve().parents[2] / "python" / "yunshu_engine" / "engine.py"
+ENGINE_PY = (
+    Path(__file__).resolve().parents[2] / "python" / "yunshu_engine" / "engine.py"
+)
 QWEN27_TEXT = {
     "model_type": "qwen3_5_text",
     "num_hidden_layers": 64,
@@ -53,7 +54,10 @@ def test_27b_config_declares_the_calibration():
 
 
 def test_unmeasured_shapes_have_no_calibration():
-    assert registry.apc_capacity({"text_config": dict(QWEN27_TEXT, hidden_size=4096)}) is None
+    assert (
+        registry.apc_capacity({"text_config": dict(QWEN27_TEXT, hidden_size=4096)})
+        is None
+    )
     gemma = {"model_type": "gemma4_text", "num_hidden_layers": 64, "hidden_size": 5120}
     assert registry.apc_capacity({"text_config": gemma}) is None
     assert registry.apc_capacity({"text_config": {}}) is None
@@ -63,7 +67,10 @@ def test_unmeasured_shapes_have_no_calibration():
 
 def test_same_shape_under_another_family_is_not_calibrated():
     # The family comes from the arch that declares the table, not from the shape alone.
-    assert registry.apc_capacity({"text_config": dict(QWEN27_TEXT, model_type="qwen4")}) is None
+    assert (
+        registry.apc_capacity({"text_config": dict(QWEN27_TEXT, model_type="qwen4")})
+        is None
+    )
 
 
 def test_admit_decision_follows_the_declared_table(monkeypatch):
@@ -102,8 +109,7 @@ def test_uncalibrated_backend_build_counts_once_per_engine():
         for fn in ast.walk(tree)
         if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
         and any(
-            isinstance(n, ast.Call)
-            and getattr(n.func, "id", "") == "YunshuAPCManager"
+            isinstance(n, ast.Call) and getattr(n.func, "id", "") == "YunshuAPCManager"
             for n in ast.walk(fn)
         )
     ]
@@ -119,7 +125,8 @@ def test_uncalibrated_backend_build_counts_once_per_engine():
         and n.args[0].value == "apc_capacity_unmeasured"
     ]
     assert len(records) == 1
-    loops = [n for n in ast.walk(fn) if isinstance(n, (ast.For, ast.While, ast.AsyncFor))]
+    loops = [
+        n for n in ast.walk(fn) if isinstance(n, (ast.For, ast.While, ast.AsyncFor))
+    ]
     for loop in loops:
         assert records[0] not in ast.walk(loop)
-
