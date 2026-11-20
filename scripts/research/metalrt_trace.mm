@@ -73,7 +73,9 @@ extern "C" int metalrt_gaps(char* buf, int n, double min_ms) {
   k += snprintf(buf + k, n - k, "]");
   return k;
 }
+static void cap_cb_hook(id cb);   // per-buffer records of a capture window (defined with the capture state below)
 static void swz_commit(id self, SEL _cmd) {
+  cap_cb_hook(self);
   if (g_on) {
     g_committed++;
     uint64_t base = g_dispatches.load();
@@ -160,9 +162,12 @@ static id s_newPSO1(id self, SEL c, id fn, NSError** e) { id r = ((id (*)(id, SE
 static id s_newPSO2(id self, SEL c, id fn, NSUInteger opt, id* refl, NSError** e) { id r = ((id (*)(id, SEL, id, NSUInteger, id*, NSError**))o_newPSO2)(self, c, fn, opt, refl, e); note_pso(r, fn, nil); return r; }
 static id s_newPSO3(id self, SEL c, id desc, NSUInteger opt, id* refl, NSError** e) { id r = ((id (*)(id, SEL, id, NSUInteger, id*, NSError**))o_newPSO3)(self, c, desc, opt, refl, e); note_pso(r, nil, desc); return r; }
 
+struct CbRec { size_t first, last; double start, end; bool done; };
+static std::vector<CbRec> g_cbs;
+static std::atomic<uint64_t> g_cb_committed{0}, g_cb_done{0};
 extern "C" void metalrt_cap_begin(void) {
   std::lock_guard<std::mutex> l(g_cap_mu);
-  g_cmds.clear(); g_pending_barrier = true; g_cur_pso = nil; for (int i = 0; i < 31; i++) { g_buf[i] = nil; g_has_bytes[i] = false; g_tg[i] = 0; }
+  g_cmds.clear(); g_cbs.clear(); g_cb_committed = 0; g_cb_done = 0; g_pending_barrier = true; g_cur_pso = nil; for (int i = 0; i < 31; i++) { g_buf[i] = nil; g_has_bytes[i] = false; g_tg[i] = 0; }
   g_cap = true;
 }
 extern "C" int metalrt_cap_end(void) { g_cap = false; std::lock_guard<std::mutex> l(g_cap_mu); return (int)g_cmds.size(); }
@@ -182,6 +187,37 @@ extern "C" long metalrt_cap_dump(char* out, long n) {
         (unsigned long)c.grid.width, (unsigned long)c.grid.height, (unsigned long)c.grid.depth,
         (unsigned long)c.tpg.width, (unsigned long)c.tpg.height, (unsigned long)c.tpg.depth,
         c.threads ? 'T' : 'G', c.barrier ? 1 : 0, c.binds.size(), (unsigned long)tgb];
+    }
+    const char* u = s.UTF8String; long len = (long)strlen(u);
+    if (out && n > 0) { long k = len < n - 1 ? len : n - 1; memcpy(out, u, k); out[k] = 0; }
+    return len;
+  }
+}
+
+// Per command buffer records of a capture window (per-op GPU time, yunshu_verify/refequiv/perop.py). With MLX_MAX_OPS_PER_BUFFER=1 every buffer
+// holds one op, so its GPUStartTime..GPUEndTime is that op's GPU time and its dispatch index range [first,last) names the op's kernels.
+static void cap_cb_hook(id cb) {
+  if (!g_cap) return;
+  size_t idx;
+  { std::lock_guard<std::mutex> l(g_cap_mu); idx = g_cbs.size(); size_t first = idx ? g_cbs.back().last : 0; g_cbs.push_back({first, g_cmds.size(), 0, 0, false}); }
+  g_cb_committed++;
+  [(id<MTLCommandBuffer>)cb addCompletedHandler:^(id<MTLCommandBuffer> c) {
+    std::lock_guard<std::mutex> l(g_cap_mu);
+    if (idx < g_cbs.size()) { g_cbs[idx].start = c.GPUStartTime; g_cbs[idx].end = c.GPUEndTime; g_cbs[idx].done = true; }
+    g_cb_done++;
+  }];
+}
+// One line per command buffer of the window: "first dispatch<TAB>last dispatch (exclusive)<TAB>start_us<TAB>end_us" (times relative to the first
+// buffer's start; a buffer that has not completed is "-1<TAB>-1"). Waits up to 2 s for the handlers. Same return / truncation contract as the other dumps.
+extern "C" long metalrt_cap_dump_cbs(char* out, long n) {
+  for (int i = 0; i < 20000 && g_cb_done.load() < g_cb_committed.load(); i++) usleep(100);
+  @autoreleasepool {
+    std::vector<CbRec> r; { std::lock_guard<std::mutex> l(g_cap_mu); r = g_cbs; }
+    double t0 = 0; for (auto& x : r) if (x.done) { t0 = x.start; break; }
+    NSMutableString* s = [NSMutableString new];
+    for (auto& x : r) {
+      if (x.done) [s appendFormat:@"%zu\t%zu\t%.3f\t%.3f\n", x.first, x.last, (x.start - t0) * 1e6, (x.end - t0) * 1e6];
+      else [s appendFormat:@"%zu\t%zu\t-1\t-1\n", x.first, x.last];
     }
     const char* u = s.UTF8String; long len = (long)strlen(u);
     if (out && n > 0) { long k = len < n - 1 ? len : n - 1; memcpy(out, u, k); out[k] = 0; }

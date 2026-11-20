@@ -25,7 +25,7 @@ from pathlib import Path
 from . import cost
 from . import trace_diff as td
 
-DYLIB = "/Volumes/P5Plus/yunshu-build/metalrt/libmetalrt_trace4.dylib"
+DYLIB = "/Volumes/P5Plus/yunshu-build/metalrt/libmetalrt_trace5.dylib"
 WORKER = Path(__file__).with_name("worker.py")
 MIN_REPS = 8  # the host-overhead decision floor (compare); cmd_refequiv refuses fewer at submit
 PROCESS_SPREAD = 0.10  # measured: a tree against itself, cand-base median -2.0 ms of 19 ms (slice2 dflash, 11-20)
@@ -42,11 +42,13 @@ class Worker:
         ctx: int,
         log: Path,
         python: str = sys.executable,
+        extra_env: dict[str, str] | None = None,
     ):
         env = {
             **os.environ,
             "PYTHONPATH": f"{tree}/python",
             "DYLD_INSERT_LIBRARIES": DYLIB,
+            **(extra_env or {}),
         }
         self.log = open(log, "wb")  # noqa: SIM115 - closed in quit()
         self.p = subprocess.Popen(
