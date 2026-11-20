@@ -42,7 +42,8 @@ def pytest_runtest_teardown(item, nextitem):  # noqa: ARG001
 
 def top(path: str, n: int = 15) -> list[dict]:
     """The ``n`` tests with the highest peak, and a flag when the active memory kept growing from the test before (a leak)."""
-    rows = [json.loads(line) for line in open(path, encoding="utf-8") if line.strip()]
+    with open(path, encoding="utf-8") as fh:
+        rows = [json.loads(line) for line in fh if line.strip()]
     prev = 0.0
     for r in rows:
         r["active_growth_gib"] = round(r["active_gib"] - prev, 3)
