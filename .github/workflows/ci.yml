@@ -194,7 +194,18 @@ jobs:
         run: uv sync --python ${{ matrix.python }} --dev --extra vision --extra compression
 
       - name: Run unit tests
-        run: uv run pytest tests/unit -q --tb=short -n auto --dist loadfile -m "not serial" && uv run pytest tests/unit -q --tb=short -m serial
+        env:
+          YUNSHU_FAIL_LOG_DIR: ${{ runner.temp }}/test-failures
+        run: uv run pytest tests/unit -q --tb=short -p scripts.dev.pytest_failsave -n auto --dist loadfile -m "not serial" && uv run pytest tests/unit -q --tb=short -p scripts.dev.pytest_failsave -m serial
+
+      - name: Upload failed-test reports (id, full traceback, captured output)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-failures-${{ matrix.python }}
+          path: ${{ runner.temp }}/test-failures/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: CLI smoke (no model)
         run: |

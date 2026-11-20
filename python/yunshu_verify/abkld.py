@@ -77,8 +77,8 @@ def arms_of(runner, decode: bool) -> tuple[dict, dict, str, int]:
     spec = {
         "base": (runner.base, base_env, base_env),
         "cand": (runner.cand, cand_env, cand_env),
-        # the reference always runs the base source tree with fp32 attention, independent of the candidate
-        "ref": (runner.base, base_env, {**base_env, "KLD_MODE": "ref-fp32-attention-v3"}),
+        # the reference runs the base tree's model code with fp32 attention and an independent exact fp32 per-token GDN (scripts/kldcap/exactgdn.py)
+        "ref": (runner.base, base_env, {**base_env, "KLD_MODE": "ref-fp32-exact-gdn-1"}),
     }
     out = {}
     for name, (arm, env, keyed) in spec.items():

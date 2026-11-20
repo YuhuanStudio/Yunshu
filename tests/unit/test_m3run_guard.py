@@ -169,3 +169,59 @@ def test_age_formats_minutes_and_hours():
     assert g._age(0) == "0m00s"
     assert g._age(125) == "2m05s"
     assert g._age(3725) == "1h02m"
+
+
+PYTEST = ["python", "-m", "pytest", "-q"]
+NOT_FOUND = "ERROR: file or directory not found: scripts/dev/a.py scripts/dev/b.py\n"
+
+
+def test_space_in_one_argument_is_refused_before_shipping():
+    assert g.several_paths_in_one_arg(PYTEST + ["a.py b.py"])
+    assert not g.several_paths_in_one_arg(PYTEST + ["a.py", "b.py"])
+    assert not g.several_paths_in_one_arg(["echo", "a b"])
+
+
+def test_quoted_file_list_is_a_loud_error_even_with_exit_zero():
+    assert g.nothing_ran_error(PYTEST + ["a.py b.py"], 0, "") == g.ONE_ARG_MESSAGE
+
+
+def test_pytest_exit_4_is_nothing_ran_and_names_the_pytest_error():
+    msg = g.nothing_ran_error(PYTEST + ["a.py"], 4, "junk\n" + NOT_FOUND)
+    assert msg.startswith("m3run: NOTHING RAN (pytest exit 4) — this is not a pass")
+    assert "not found" in msg
+
+
+def test_pytest_exit_5_is_nothing_ran():
+    msg = g.nothing_ran_error(["python3", "-m", "pytest"], 5, "")
+    assert msg == "m3run: NOTHING RAN (pytest exit 5) — this is not a pass"
+
+
+def test_normal_pytest_exits_are_untouched():
+    assert g.nothing_ran_error(PYTEST + ["a.py"], 0, "1 passed\n") is None
+    assert g.nothing_ran_error(PYTEST + ["a.py"], 1, "1 failed\n") is None
+
+
+def test_exit_4_from_a_non_pytest_command_is_not_flagged():
+    assert g.nothing_ran_error(["ls", "nope"], 4, NOT_FOUND) is None
+
+
+def test_check_args_subcommand_refuses_with_exit_2(capsys):
+    assert g.main(["check-args", "--", *PYTEST, "a.py b.py"]) == 2
+    assert capsys.readouterr().err.strip() == g.ONE_ARG_MESSAGE
+    assert g.main(["check-args", "--", *PYTEST, "a.py", "b.py"]) == 0
+
+
+def test_nothing_ran_subcommand_prints_the_message_and_returns_zero(tmp_path, capsys):
+    tail = tmp_path / "tail"
+    tail.write_text(NOT_FOUND)
+    rc = g.main(
+        ["nothing-ran", "--rc", "4", "--tail-file", str(tail), "--", *PYTEST, "a.py"]
+    )
+    assert rc == 0
+    assert "NOTHING RAN (pytest exit 4)" in capsys.readouterr().err
+    tail.write_text("1 passed\n")
+    assert (
+        g.main(["nothing-ran", "--rc", "0", "--tail-file", str(tail), "--", *PYTEST])
+        == 0
+    )
+    assert capsys.readouterr().err == ""

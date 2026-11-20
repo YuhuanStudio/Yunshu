@@ -46,3 +46,17 @@ def test_a_cell_that_requires_the_tiny_trait_is_declared_cost_1():
         if "tiny" in c.requires:
             assert c.cost == 1, f"{c.id}: a tiny-only check is cost 1, never charged as T2"
     assert TINY_TRAITS, "the tiny trait is on at least one catalog row"
+
+
+def test_every_restart_case_cell_has_two_phases():
+    """A restart_case with one phase is rejected only when the cell runs (a GPU job found prefix_hit_engaged so): check every spec file on the CPU."""
+    import tomllib
+    from pathlib import Path
+
+    specs = Path(__file__).resolve().parents[2] / "python" / "yunshu_verify" / "specs"
+    bad = []
+    for f in sorted(specs.glob("*.toml")):
+        for cid, cell in (tomllib.loads(f.read_text()).get("cell") or {}).items():
+            if cell.get("kind") == "restart_case" and len(cell.get("phases") or []) < 2:
+                bad.append(f"{f.name}:{cid}")
+    assert not bad, bad

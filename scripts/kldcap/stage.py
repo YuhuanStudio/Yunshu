@@ -77,6 +77,8 @@ def load_arm(directory: Path, manifest: dict, decode_steps: int = 0) -> dict:
                 z["tokens"],
                 int(z["ref_calls"]) if "ref_calls" in z.files else None,
             )
+            if "gdn_exact_calls" in z.files:  # hybrid reference window: GDN layers that ran the exact recurrence
+                window.gdn_calls = int(z["gdn_exact_calls"])
         window.check()
         want = (
             decode_steps or w["tokens"]
@@ -114,6 +116,9 @@ def ref_engagement(ref: dict) -> int:
         raise RuntimeError(
             f"ref not engaged: no reference attention call in windows {idle[:5]} (ref_calls missing or 0)"
         )
+    no_gdn = [i for i, w in ref.items() if getattr(w, "gdn_calls", 1) == 0]
+    if no_gdn:  # the reference would inherit the served tree's GatedDeltaNet (PM-KLDREF-INHERIT)
+        raise RuntimeError(f"ref not engaged: the exact GatedDeltaNet recurrence never ran in windows {no_gdn[:5]}")
     return sum(w.ref_calls for w in ref.values())
 
 

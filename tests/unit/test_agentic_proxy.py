@@ -34,6 +34,12 @@ def post(px, path, body):
     return r.status, data
 
 
+def posts(px):
+    """This test's POST records only: a stray client (a recycled ephemeral port probed with GET /health) also lands in the proxy's list;
+    indexing snapshot()[0] then read that record, which has no prompt_tokens (A034, 2 of 25 serial runs)."""
+    return [r for r in px.snapshot() if r["method"] == "POST"]
+
+
 TOOLS = {
     "/v1/chat/completions": [{"type": "function", "function": {"name": "bash"}}],
     "/v1/messages": [{"name": "bash", "input_schema": {}}],
@@ -47,7 +53,7 @@ def test_usage_and_text(rig, path, stream):
     fake, px = rig
     st, data = post(px, path, {"model": "fake", "stream": stream, "messages": []})
     assert st == 200 and b"fake" in data
-    r = px.snapshot()[0]
+    r = posts(px)[0]
     assert not r.get("error")
     assert r["prompt_tokens"] == 100 and r["completion_tokens"] == 5
     assert r["cached_tokens"] == 60 and r["tool_calls"] == 0
@@ -62,7 +68,7 @@ def test_tool_calls_and_malformed(rig, path, stream):
     fake, px = rig
     for model in ("fake-tool", "fake-tool-bad"):
         post(px, path, {"model": model, "stream": stream, "tools": TOOLS[path]})
-    good, bad = px.snapshot()
+    good, bad = posts(px)
     assert good["tool_calls"] == 1 and good["malformed_tool_calls"] == 0
     if path == "/v1/messages" and not stream:
         return  # Messages returns parsed input objects, so it cannot be malformed
@@ -110,7 +116,7 @@ def test_error_never_saves_prompt_or_response(rig):
     fake, px = rig
     st, _ = post(px, "/v1/chat/completions", {"model": "fake-err"})
     assert st == 500
-    r = px.snapshot()[0]
+    r = posts(px)[0]
     assert r["error"] is True
     assert "error_body" not in r and "error_req_file" not in r
     assert not list(px.bodies_dir.glob("*"))
@@ -174,7 +180,20 @@ def test_http_200_error_or_truncated_stream_fails_without_saving_content(
             "messages": [{"role": "user", "content": "secret-prompt"}],
         },
     )
-    record = px.snapshot()[0]
+    record = posts(px)[0]
     assert status == 200 and record["error"] is True
     assert "secret-prompt" not in json.dumps(record)
     assert not list(px.bodies_dir.glob("*"))
+
+
+def test_a_stray_probe_does_not_become_the_record_of_the_request(rig):
+    """A034: the first listed record may be somebody's GET /health, not the POST under test."""
+    fake, px = rig
+    c = http.client.HTTPConnection("127.0.0.1", px.port, timeout=10)
+    c.request("GET", "/health")
+    c.getresponse().read()
+    c.close()
+    post(px, "/v1/responses", {"model": "fake", "stream": True, "messages": []})
+    assert any(r["method"] == "GET" for r in px.snapshot()), "the probe is listed (the premise of the flake)"
+    r = posts(px)[0]
+    assert r["method"] == "POST" and r["prompt_tokens"] == 100

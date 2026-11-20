@@ -658,6 +658,8 @@ def cmd_speed_pairs_worker(a) -> int:
             f.write(json.dumps(ev, sort_keys=True, default=str) + "\n")
         if ev["t"] == "pair" and ev["block"] % 10 == 0:
             print(f"pair {ev['workload']} block {ev['block']}", flush=True)
+        elif ev["t"] in ("hb", "plan", "arm"):  # a heartbeat is the proof of life gpuq's stall clock reads
+            print(json.dumps(ev, sort_keys=True), flush=True)
 
     spec = json.loads(Path(a.spec).read_text())
     pairedspeed.worker(spec, emit)
