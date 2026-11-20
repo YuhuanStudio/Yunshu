@@ -4,7 +4,7 @@
 See docs/guides/ROUND_DRIVER.md. Each step is one forward of one kind:
 
 - a **decode step**: every decoding row's window (pending token + drafts) in
-  one launch per layer (``batch.DecodeBatch``: shared KV slot buffers and GDN
+  one launch per layer (``decode_batch.DecodeBatch``: shared KV slot buffers and GDN
   state arrays);
 - a **prefill step**: fixed ``chunk``-token chunks of waiting prompts —
   several prompts in one forward, each on its own caches — up to
@@ -67,7 +67,7 @@ from ..serving.work_scheduler import (
     decode_quantum,
 )
 from .allocate import CostCurve, allocate, chain
-from .batch import MAX_WINDOW, DecodeBatch
+from .batch import MAX_WINDOW
 from .layer import default_layer, language_model
 from .stage_profile import RoundProfile
 
@@ -98,19 +98,6 @@ LANE_ROWS = 128  # rows one lane-matmul call keeps row-invariant
 # to ~95 GiB in a 4 x 32K run, after which every step took 5-10x as long
 # (docs/guides/ROUND_DRIVER.md). The driver keeps it under this bound.
 CACHE_LIMIT = 8 * 2**30
-
-
-def _clear_verify_state() -> None:
-    """Drop the verify kernels' per-forward group-sum tables (thread-local, keyed by array).
-
-    The packed / Flash-Next layers register every GDN block output there; only the tree-verify
-    paths used to clear it, so each decode step of a driver row left its 48 layers' outputs (and
-    the Metal buffers behind them) alive: ~1600 arrays per second for the life of the server."""
-    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm as q35
-    from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_verify_qmm as q4
-
-    q35.clear_group_sums()
-    q4.clear_group_sums()
 
 
 HEAD_LAZY_MAX = 512 << 20  # prompt hidden bytes a row's queued head prefill may retain
@@ -884,12 +871,10 @@ class RoundDriver:
     def _republishes(self) -> bool:
         """Joining the decode batch copies a row's prefill caches and drops them (the packed
         slot batch and the MTP head's slots): the row's own buffers are then free to keep."""
-        from yunshu_engine.arch.qwen35.mtp import MTPHead
-
         return (
             self.layer.caps.slot_decode
-            and type(self.batch) is DecodeBatch
-            and (self.head is None or type(self.head) is MTPHead)
+            and self.batch.packed_slot_rows
+            and (self.head is None or getattr(self.head, "republishes_slots", False))
         )
 
     def _restore_point(self, row: _Row, warm: list, prefix: int):
@@ -1127,8 +1112,8 @@ class RoundDriver:
             # the last row leaves a batch cache: cut its own cache out so the reply can be stored
             self.batch.cut_out(gone[0])
         if (
-            self.layer.caps.slot_decode  # exact type: DFlash batches (DecodeBatch subclasses) keep their own path
-            and type(self.batch) is DecodeBatch
+            self.layer.caps.slot_decode  # only the packed slot set: the DFlash batch and the others keep their rows' caches
+            and self.batch.packed_slot_rows
             and len(gone) == 1
             and not self.rows
             and gone[0].slot is not None
@@ -1401,7 +1386,7 @@ class RoundDriver:
         try:
             return self._step_impl()
         finally:
-            _clear_verify_state()
+            self.layer.clear_verify_state()  # the layer's verify kernels' per-forward tables (no leak per step)
 
     def _step_impl(self) -> list[Event]:
         # The previous step's tokens have been handed out: publish the captured checkpoints. While a

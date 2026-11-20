@@ -41,7 +41,7 @@ def main():
     a = ap.parse_args()
     model, processor, drafter, _ = load(a.ckpt, a.quantize)
     from yunshu_engine.arch.qwen35.forward import logits
-    from yunshu_engine.round_driver import batch as rb
+    from yunshu_engine.arch.qwen35 import decode_batch as db
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     tok = processor.tokenizer
@@ -83,7 +83,7 @@ def main():
         rec["full"][name] = run(windows(lens))
     print(json.dumps(rec), flush=True)
 
-    orig_attend, orig_gdn = rb.attend, rb.DecodeBatch._gdn
+    orig_attend, orig_gdn = db.attend, db.DecodeBatch._gdn
     mlps = [layer.mlp for layer in lm.model.layers]
 
     def stub_attend(at, xn, slots, i, plan, pack=None):
@@ -95,9 +95,9 @@ def main():
     abl = {}
     for what in ("no_attention", "no_gdn", "no_mlp"):
         if what == "no_attention":
-            rb.attend = stub_attend
+            db.attend = stub_attend
         elif what == "no_gdn":
-            rb.DecodeBatch._gdn = stub_gdn
+            db.DecodeBatch._gdn = stub_gdn
         else:
             for layer in lm.model.layers:
                 layer.mlp = Zero()
@@ -107,7 +107,7 @@ def main():
                 abl[what][name] = run(windows(shapes[name]))
             except Exception as e:  # a stub may break a later step's commit
                 abl[what][name] = repr(e)[:80]
-        rb.attend, rb.DecodeBatch._gdn = orig_attend, orig_gdn
+        db.attend, db.DecodeBatch._gdn = orig_attend, orig_gdn
         for layer, m in zip(lm.model.layers, mlps, strict=True):
             layer.mlp = m
     abl["no_head"] = {n: run(windows(shapes[n]), head=False) for n in ("T1", "T6")}

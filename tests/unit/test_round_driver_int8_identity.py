@@ -140,7 +140,7 @@ def test_mtp_spec_off_server_decodes_in_the_same_batch_as_spec_on():
     logprobs are nan, so hidden states are compared)."""
     from yunshu_engine.kernels.ragged_attention import tile_ready
     from yunshu_engine.round_driver import driver as drv
-    from yunshu_engine.round_driver.batch import DecodeBatch
+    from yunshu_engine.arch.qwen35.decode_batch import DecodeBatch
 
     from .test_round_driver import PROMPTS, _tiny
 

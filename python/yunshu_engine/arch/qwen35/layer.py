@@ -12,8 +12,22 @@ import mlx.core as mx
 from yunshu_engine.arch import registry as arch_registry
 from yunshu_engine.arch.manifest import caps_view
 from yunshu_engine.arch.qwen35 import forward
-from yunshu_engine.round_driver.batch import MAX_WINDOW, DecodeBatch
+from yunshu_engine.arch.qwen35.decode_batch import DecodeBatch
+from yunshu_engine.round_driver.batch import MAX_WINDOW
 from yunshu_engine.round_driver.layer import Drafters, LayerCaps, _LayerBase
+
+
+def clear_group_sums() -> None:
+    """Drop the verify kernels' per-forward group-sum tables (thread-local, keyed by array).
+
+    The packed / Flash-Next layers register every GDN block output there; only the tree-verify
+    paths used to clear it, so each decode step of a driver row left its 48 layers' outputs (and
+    the Metal buffers behind them) alive: ~1600 arrays per second for the life of the server."""
+    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm as q35
+    from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_verify_qmm as q4
+
+    q35.clear_group_sums()
+    q4.clear_group_sums()
 
 
 class PackedLayer(_LayerBase):
@@ -29,6 +43,9 @@ class PackedLayer(_LayerBase):
     def supports(cls, lm: Any) -> bool:
         # structural only (dense SwiGLU / Qwen3.5-MoE MLPs); the engine adds the spec family and the lane self-test
         return forward.supports(lm)
+
+    def clear_verify_state(self) -> None:
+        clear_group_sums()
 
     def logits(self, hidden: mx.array) -> mx.array:
         return forward.logits(self.lm, hidden)  # driver.py:576-581

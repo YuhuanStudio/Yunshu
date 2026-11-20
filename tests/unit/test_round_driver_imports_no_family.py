@@ -21,24 +21,7 @@ ARCH = "yunshu_engine.arch"
 ALLOWED_ARCH_MODULES = frozenset({"registry", "manifest", "formats", "interfaces"})
 
 # (file name in round_driver/, resolved module) -> (import count, reason). Counts and entries may only shrink.
-ALLOW: dict[tuple[str, str], tuple[int, str]] = {
-    ("batch.py", "yunshu_engine.arch.qwen35"): (
-        1,
-        "tree verify shape and helpers still imported from the 27B family",
-    ),
-    ("driver.py", "yunshu_engine.arch.qwen35.kernels.omlx"): (
-        1,
-        "verify qmm kernel selected by the family (bf16)",
-    ),
-    ("driver.py", "yunshu_engine.arch.qwen35.kernels.omlx_q4"): (
-        1,
-        "verify qmm kernel selected by the family (q4)",
-    ),
-    ("driver.py", "yunshu_engine.arch.qwen35.mtp"): (
-        1,
-        "MTP head class constructed by the driver",
-    ),
-}
+ALLOW: dict[tuple[str, str], tuple[int, str]] = {}
 
 
 def _resolve(level: int, module: str | None) -> str:

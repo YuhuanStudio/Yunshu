@@ -61,6 +61,11 @@ class FlashNextLayer(_LayerBase):
     def decode_caches(self, driver: Any, row: Any) -> list | None:
         return flashnext.decode_caches(driver, row)
 
+    def clear_verify_state(self) -> None:
+        from yunshu_engine.arch.qwen35.layer import clear_group_sums
+
+        clear_group_sums()
+
     def ple_prefetch(self, lm: Any) -> Any:
         # Flash-Next spans read their PLE rows from SSD on a background thread (None when in memory)
         from yunshu_engine.arch.qwen4 import ple_prefetch

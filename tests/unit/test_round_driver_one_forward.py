@@ -26,7 +26,7 @@ def _joined(lm, plain_verify):
 @pytest.mark.parametrize("fmt", ["bf16"])
 def test_decode_batch_one_token_step_equals_tree_forward_bit_for_bit(target, fmt):  # noqa: F811
     from yunshu_engine.arch.qwen35 import tree_verify as tv
-    from yunshu_engine.round_driver.batch import DecodeBatch
+    from yunshu_engine.arch.qwen35.decode_batch import DecodeBatch
 
     a = _joined(target, plain_verify=False)
     assert isinstance(a.batch, DecodeBatch)

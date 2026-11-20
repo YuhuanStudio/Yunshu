@@ -463,12 +463,12 @@ def patch_steps():
     inflated and only the _gdn share is read from it)."""
     import mlx.core as mx
 
-    from yunshu_engine.round_driver import batch as bt
+    from yunshu_engine.arch.qwen35 import decode_batch as db
     from yunshu_engine.round_driver import driver as drv
 
     gdn = [0.0]
     if os.environ.get("PB2_GDN_EVAL"):
-        orig_gdn = bt.DecodeBatch._gdn
+        orig_gdn = db.DecodeBatch._gdn
 
         def timed_gdn(self, *args, **kw):
             xn = next(a for a in args if hasattr(a, "ndim") and a.ndim == 3)
@@ -479,7 +479,7 @@ def patch_steps():
             gdn[0] += time.perf_counter() - t0
             return out
 
-        bt.DecodeBatch._gdn = timed_gdn
+        db.DecodeBatch._gdn = timed_gdn
 
     orig = drv.RoundDriver._decode_step
 

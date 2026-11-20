@@ -116,6 +116,10 @@ class ModelLayer(Protocol):
         """The PLE-row prefetcher a prefill step reads from (Flash-Next, SSD table) or None."""
         ...
 
+    def clear_verify_state(self) -> None:
+        """Drop what the layer's verify kernels keep per forward (called after every driver step)."""
+        ...
+
     def apc_suffix(self) -> str:
         """Extra APC arithmetic key of this layer (generic: the resume-rope and jump-forward namespaces)."""
         ...
@@ -174,6 +178,10 @@ class _LayerBase:
         return None  # no per-step state across steps
 
     def ple_prefetch(self, lm: Any) -> Any:
+        return None
+
+    def clear_verify_state(self) -> None:
+        """Drop what the layer's verify kernels keep per forward (default: nothing)."""
         return None
 
     def apc_suffix(self) -> str:

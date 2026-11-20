@@ -189,7 +189,7 @@ def test_c6_caps_and_hooks_match_the_census(
 
 
 def test_c7_release_cut_out_is_the_decode_set_method():
-    from yunshu_engine.round_driver.batch import DecodeBatch
+    from yunshu_engine.arch.qwen35.decode_batch import DecodeBatch
     from yunshu_engine.round_driver.generic import GenericBatch
 
     # M1 C7: the release path calls cut_out on the decode set; only packed layers take the slot cut-out

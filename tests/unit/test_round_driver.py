@@ -683,13 +683,14 @@ def test_finished_lone_slot_buffers_go_to_the_restore_pool(tiny):
     from types import SimpleNamespace
 
     from yunshu_engine.kernels import buffer_cache
+    from yunshu_engine.arch.qwen35.decode_batch import DecodeBatch
     from yunshu_engine.round_driver import batch as rb
 
     buffer_cache.clear_restore_buffers()
     prev = dict(buffer_cache._STATE)
     buffer_cache._STATE["limit"] = 1 << 30
     try:
-        b = rb.DecodeBatch.__new__(rb.DecodeBatch)
+        b = DecodeBatch.__new__(DecodeBatch)
         b.linear, b.rows, b.slots = [False], [], rb.Slots(1)
         b.state, b.conv = [None], [None]
         k = mx.zeros((1, 2, 64, 4), dtype=mx.float32)

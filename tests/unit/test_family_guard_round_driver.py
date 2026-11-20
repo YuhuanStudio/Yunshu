@@ -86,7 +86,7 @@ def test_packed_layer_batch_uses_the_qwen35_verifier() -> None:
 
     from yunshu_engine.arch.manifest import LoadHooks
     from yunshu_engine.arch.qwen35.hooks import Qwen35Hooks
-    from yunshu_engine.round_driver.batch import DecodeBatch
+    from yunshu_engine.arch.qwen35.decode_batch import DecodeBatch
 
     assert Qwen35Hooks().exact_speculative_verifier() is q35._EXACT_SPECULATIVE_VERIFIER
     assert LoadHooks().exact_speculative_verifier() is None  # the generic family keeps no verifier
