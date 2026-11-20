@@ -18,6 +18,7 @@ import contextlib
 import json
 import math
 import os
+import pathlib
 import random
 import statistics
 import threading
@@ -125,7 +126,9 @@ def agent_bodies(directory: str | os.PathLike | None = None) -> dict[str, dict]:
     out = {}
     for name in sorted(os.listdir(d)):
         if name.endswith(".json"):
-            body = json.loads(open(os.path.join(d, name), encoding="utf-8").read())
+            body = json.loads(
+                pathlib.Path(os.path.join(d, name)).read_text(encoding="utf-8")
+            )
             if isinstance(body, dict) and body.get("messages"):
                 out[name[: -len(".json")]] = body
     return out

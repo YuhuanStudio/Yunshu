@@ -73,7 +73,6 @@ GATED: dict[str, str] = {
     "deltanet_inversion.py::register_hooks": "research observer, per-instance",
     "deltanet_inversion.py::unregister_hooks": "restores the observer",
     "kernels/batch_invariant.py::_install_packed": "PackedLinear instances only, latent",
-    "kernels/gdn_qk_eps.py::install_lossless_default": "Qwen3.5-family version-allowlisted lossless default",
     "kernels/hc_rows.py::install": "DeepSeek-V4/GLM hyper-connection class only",
     "kernels/lane_virtual.py::install_qwen4": "Qwen4 subclass-owned attribute",
     "kernels/preempt.py::install": "scheduling wrapper, arithmetic untouched",
