@@ -416,7 +416,7 @@ class LayerArena:
             del self.slot_of[v]
         self.evictions += len(victims)
         self.free = free
-        for e, s in zip(missing, targets):
+        for e, s in zip(missing, targets, strict=False):
             self.slot_of[e] = s
         self.map[mx.array(np.asarray(missing, dtype=np.int32))] = mx.array(
             np.asarray(targets, dtype=np.int32)

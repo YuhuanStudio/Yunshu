@@ -480,7 +480,7 @@ class _MixedStack(_Stack):
     def __call__(self, x, caches):
         from mlx_vlm.models.cache import ArraysCache
 
-        for i, (blk, c) in enumerate(zip(self.layers, caches, strict=True)):
+        for _i, (blk, c) in enumerate(zip(self.layers, caches, strict=True)):
             if isinstance(c, ArraysCache):
                 prev = c[0]
                 s = (
@@ -1013,7 +1013,7 @@ def test_a_learned_profile_is_private_to_the_engine_home_and_never_written_besid
     model = tmp_path / "models" / "m"
     model.mkdir(parents=True)
     _build(model)
-    for name, home in (("a", tmp_path / "home_a"), ("b", tmp_path / "home_b")):
+    for _name, home in (("a", tmp_path / "home_a"), ("b", tmp_path / "home_b")):
         home.mkdir()
     before = sorted(p.name for p in model.parent.iterdir())
 

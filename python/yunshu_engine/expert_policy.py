@@ -145,7 +145,7 @@ def allocate(
 ) -> list[int]:
     """Integer slots per layer summing to ``total``, proportional to ``weights``, within [lo, hi]."""
     n = len(weights)
-    lo = [min(a, b) for a, b in zip(lo, hi)]
+    lo = [min(a, b) for a, b in zip(lo, hi, strict=False)]
     total = min(max(total, sum(lo)), sum(hi))
     fixed: dict[int, float] = {}
     while True:
@@ -194,7 +194,7 @@ def layer_slots(
         max(1, cover_k(counts[layer], lo[i], hi[i])) if layer in counts else hi[i]
         for i, layer in enumerate(layers)
     ]
-    return dict(zip(layers, allocate(total, need, lo, hi)))
+    return dict(zip(layers, allocate(total, need, lo, hi), strict=False))
 
 
 def seed_order(counts: np.ndarray) -> list[int]:

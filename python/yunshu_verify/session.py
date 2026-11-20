@@ -258,9 +258,10 @@ def run_model(
                     )
                     .json()["data"]
                 ]
-                pick = lambda n: next(
-                    (i for i in ids if i == n or i.endswith("/" + n)), n
-                )  # noqa: E731
+
+                def pick(n):
+                    return next((i for i in ids if i == n or i.endswith("/" + n)), n)
+
                 multi_vars = {
                     "multi_models": ",".join(ids),
                     "multi_a": pick(primary.name),

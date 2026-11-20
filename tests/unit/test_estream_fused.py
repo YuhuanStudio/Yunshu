@@ -135,7 +135,7 @@ def test_streamed_moe_chunks_rows_and_equals_resident(tmp_path):
     want = hc._moe(resident, x)
     got = hc._moe(streamed, x)
     assert want[0] == got[0] == "grouped"
-    for a, b in zip(want[1], got[1]):
+    for a, b in zip(want[1], got[1], strict=False):
         assert mx.array_equal(a, b)
     assert arenas[0].evictions > 0  # it really ran in several chunks
 
@@ -172,5 +172,5 @@ def test_chunks_never_exceed_the_slots_and_cover_every_row(tmp_path):
     assert (
         seen[0][0] == 0
         and seen[-1][1] == 9
-        and all(a[1] == b[0] for a, b in zip(seen, seen[1:]))
+        and all(a[1] == b[0] for a, b in zip(seen, seen[1:], strict=False))
     )

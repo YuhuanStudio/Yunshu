@@ -112,10 +112,7 @@ def assert_one_tree(
     python: str | None = None,
 ) -> None:
     """Raise RuntimeError unless every yunshu package resolves, under ``env``, inside ``tree`` (default: this runner's own tree)."""
-    code = (
-        "import importlib.util as u;[print(n,(u.find_spec(n).origin or '') if u.find_spec(n) else '') for n in %r]"
-        % (packages,)
-    )
+    code = f"import importlib.util as u;[print(n,(u.find_spec(n).origin or '') if u.find_spec(n) else '') for n in {packages!r}]"
     out = subprocess.run(
         [python or sys.executable, "-c", code],
         env=env,

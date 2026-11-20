@@ -73,7 +73,7 @@ def test_every_site_name_is_a_path_matrix_feature_and_has_a_counter_call():
     source = "\n".join(p.read_text() for p in ENGINE.rglob("*.py"))
     for name in SITES:
         assert name in features, f"{name} is not a path_matrix feature"
-        assert re.search(r'engagement\.count\(\s*"%s"' % name, source), (
+        assert re.search(rf'engagement\.count\(\s*"{name}"', source), (
             f"no engagement.count({name!r}) call in yunshu_engine"
         )
 

@@ -262,7 +262,10 @@ def assert_same(
             else [
                 n
                 for n, x, y in zip(
-                    ("state", "meta", "offset", "remainder"), bw[1:], br[1:]
+                    ("state", "meta", "offset", "remainder"),
+                    bw[1:],
+                    br[1:],
+                    strict=False,
                 )
                 if x != y
             ]
@@ -270,7 +273,9 @@ def assert_same(
         st = w.state if isinstance(w.state, (list, tuple)) else [w.state]
         rt = r.state if isinstance(r.state, (list, tuple)) else [r.state]
         diffs = [
-            _maxdiff(x, y) for x, y in zip(st, rt) if x is not None and y is not None
+            _maxdiff(x, y)
+            for x, y in zip(st, rt, strict=False)
+            if x is not None and y is not None
         ]
         raise AssertionError(
             f"{where}: layer {i} ({type(w).__name__}) differs in {fields or ['state']}; "

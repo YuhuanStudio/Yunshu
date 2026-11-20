@@ -6,6 +6,7 @@ the key never depends on wall time or dict order. Nothing here touches the disk 
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -148,10 +149,8 @@ def put(root: str | Path, k: str, record: dict) -> Path:
             os.fsync(fh.fileno())
         os.replace(tmp, dest)
     except BaseException:
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(tmp)
-        except OSError:
-            pass
         raise
     return dest
 

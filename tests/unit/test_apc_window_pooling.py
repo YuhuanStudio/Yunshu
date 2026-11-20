@@ -72,7 +72,7 @@ def test_clone_restores_each_component_exactly(which):
     src = entry.caches if isinstance(entry, CacheList) else (entry,)
     dst = copy.caches if isinstance(copy, CacheList) else (copy,)
     assert [type(c) for c in src] == [type(c) for c in dst]
-    for a, b in zip(src, dst):
+    for a, b in zip(src, dst, strict=False):
         if isinstance(a, RotatingKVCache):
             assert (a.offset, a._idx, a.max_size, a.keep) == (
                 b.offset,

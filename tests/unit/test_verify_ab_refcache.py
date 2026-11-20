@@ -36,7 +36,7 @@ def run(tmp_path, repo, monkeypatch, label, **kw):  # noqa: F811
 
 def test_the_second_ab_on_the_same_base_runs_no_base_arm_and_reaches_the_same_verdict(
     tmp_path,
-    repo,
+    repo,  # noqa: F811
     monkeypatch,  # noqa: F811
 ):
     (tmp_path / "first").mkdir()
@@ -57,7 +57,7 @@ def test_the_second_ab_on_the_same_base_runs_no_base_arm_and_reaches_the_same_ve
 
 def test_a_cached_reference_never_hides_a_candidate_difference(
     tmp_path,
-    repo,
+    repo,  # noqa: F811
     monkeypatch,  # noqa: F811
 ):
     (tmp_path / "first").mkdir()
@@ -80,7 +80,7 @@ def test_a_cached_reference_never_hides_a_candidate_difference(
 
 def test_another_device_class_or_a_disabled_cache_runs_the_base(
     tmp_path,
-    repo,
+    repo,  # noqa: F811
     monkeypatch,  # noqa: F811
 ):
     (tmp_path / "first").mkdir()

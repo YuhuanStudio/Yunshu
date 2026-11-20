@@ -74,10 +74,13 @@ def test_pipelined_plain_rows_match_the_transaction_path(monkeypatch):
     from .test_round_driver_generic import TinyLM, make, request, run
 
     lm = TinyLM()
-    reqs = lambda: [
-        request(lm, [1, 2, 3], n=5, handle="a"),
-        request(lm, [4, 5, 6], n=5, handle="b"),
-    ]  # noqa: E731
+
+    def reqs():
+        return [
+            request(lm, [1, 2, 3], n=5, handle="a"),
+            request(lm, [4, 5, 6], n=5, handle="b"),
+        ]
+
     seen = []
     real = driver.RoundDriver._pipeline_ok
     monkeypatch.setattr(

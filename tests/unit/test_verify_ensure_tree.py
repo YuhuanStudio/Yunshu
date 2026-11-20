@@ -13,9 +13,12 @@ from yunshu_verify import abrun  # noqa: E402
 def test_two_concurrent_builds_of_one_sha_both_succeed(tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()
-    run = lambda *a: subprocess.run(
-        ["git", *a], cwd=repo, check=True, capture_output=True, text=True
-    ).stdout.strip()  # noqa: E731
+
+    def run(*a):
+        return subprocess.run(
+            ["git", *a], cwd=repo, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
     run("init", "-q")
     (repo / "f").write_text("x")
     run("add", "f")

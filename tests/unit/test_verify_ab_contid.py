@@ -15,7 +15,7 @@ from test_verify_ab import repo  # noqa: E402,F401
 
 def test_the_kld_stage_carries_first_divergence_max_dlogprob_and_kld_per_window(
     tmp_path,
-    repo,
+    repo,  # noqa: F811
     monkeypatch,  # noqa: F811
 ):
     _, v, _, _ = tv.run_ab(

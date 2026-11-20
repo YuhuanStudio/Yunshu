@@ -253,11 +253,16 @@ def drafter_classes(kind: str):
     pkg = f"mlx_vlm.speculative.drafters.{kind}_mtp"
     cfg_mod = importlib.import_module(f"{pkg}.config")
     model_mod = importlib.import_module(f"{pkg}.{kind}_mtp")
-    pick = lambda mod, suffix: next(
-        v
-        for k, v in vars(mod).items()
-        if isinstance(v, type) and k.endswith(suffix) and v.__module__ == mod.__name__
-    )  # noqa: E731
+
+    def pick(mod, suffix):
+        return next(
+            v
+            for k, v in vars(mod).items()
+            if isinstance(v, type)
+            and k.endswith(suffix)
+            and v.__module__ == mod.__name__
+        )
+
     return pick(cfg_mod, "MTPConfig"), pick(model_mod, "MTPDraftModel")
 
 

@@ -14,6 +14,7 @@ minimum detectable effect). Nothing about the pure part does I/O; ``worker`` is 
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -549,10 +550,8 @@ class Sampler:
                     self.body(w.tag, ""), 1
                 )  # the recorded request itself fills the prefix cache
         for w in workloads:  # one discarded sample of every workload: the first request of a shape after a load is slow (kernels, page-in)
-            try:
+            with contextlib.suppress(RuntimeError):
                 self.sample(w, "warmup")
-            except RuntimeError:
-                pass
 
     def enter(self) -> None:
         """A resident arm is always ready."""
@@ -1035,10 +1034,8 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=None) -> 
         set_heartbeat(None)
         set_deadline(None)
         for s in servers:
-            try:
+            with contextlib.suppress(Exception):  # a server that is already gone
                 s.stop()
-            except Exception:  # a server that is already gone
-                pass
 
 
 def rows_from_events(

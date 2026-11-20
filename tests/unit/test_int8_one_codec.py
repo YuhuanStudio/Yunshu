@@ -74,7 +74,7 @@ def test_c_slot_pool_round_trip_matches_codec(d):
     slots.write_codes(0, slot, cache, T)
     out = slots.read_prefix(0, slot, T)
     assert out is not None and len(out) == 4
-    for got, want in zip(out, (kq, vq, ks, vs)):
+    for got, want in zip(out, (kq, vq, ks, vs), strict=False):
         assert got.shape == want.shape
         assert mx.array_equal(got, want).item()
 

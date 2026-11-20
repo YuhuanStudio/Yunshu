@@ -407,12 +407,14 @@ def test_snapshot_tree_tolerates_a_racing_submit(tmp_path, monkeypatch):
     }
     import os
 
-    run = lambda *a: subprocess.run(
-        ["git", "-C", str(repo), *a],
-        check=True,
-        capture_output=True,
-        env={**os.environ, **env},
-    )  # noqa: E731
+    def run(*a):
+        return subprocess.run(
+            ["git", "-C", str(repo), *a],
+            check=True,
+            capture_output=True,
+            env={**os.environ, **env},
+        )
+
     run("init", "-q")
     (repo / "f").write_text("x")
     run("add", "f")
