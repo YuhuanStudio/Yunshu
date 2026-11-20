@@ -738,7 +738,7 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=None) -> 
         servers.append(srv)
         t0 = time.monotonic()
         srv.wait_ready()
-        emit({"t": "arm", "arm": name, "load_s": round(time.monotonic() - t0, 2)})
+        emit({"t": "arm", "arm": name, "load_s": round(time.monotonic() - t0, 2), "settings": getattr(srv, "effective", None)})
         return srv, Sampler(srv.client(), srv.model_id, workloads, int(spec.get("decode_tokens", 128)), agent_bodies(spec.get("bodies_dir")))
 
     arms: dict

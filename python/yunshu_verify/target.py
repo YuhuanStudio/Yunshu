@@ -147,6 +147,7 @@ class Server:
         self._models_dir = models_dir
         self.model_dir, self.log = model_dir, log
         self.model_id = ""
+        self.effective: dict | None = None  # non-default settings the running server reports (set by wait_ready)
         self._lost: set[int] = (
             set()
         )  # ports another server bound between our probe and our bind
@@ -244,6 +245,7 @@ class Server:
                     ).json()["data"]
                     if data:
                         self.model_id = data[0]["id"]
+                        self.effective = self._read_effective()
                         return time.monotonic() - t0
             except LoadFailedError:
                 raise
@@ -253,6 +255,22 @@ class Server:
         raise RuntimeError(
             f"server not ready after {timeout:.0f}s; log tail:\n{self.tail()}"
         )
+
+    def _read_effective(self) -> dict | None:
+        """The server's own effective settings (``/yunshu/config``), read once after ready: ``{name: [value, source]}`` of every non-default.
+        A setting that came from the user file or an inherited variable and that the cell/arm did not declare fails the session (None for a
+        stand-in server of a test, which has no such route)."""
+        if self._argv is not None:
+            return None
+        headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        r = httpx.get(self.url + "/yunshu/config", params={"include": "all"}, timeout=10, trust_env=False, headers=headers)
+        if r.status_code != 200:
+            raise RuntimeError(f"cannot read the server's effective settings: GET /yunshu/config -> {r.status_code}")
+        rows = r.json()["settings"]
+        bad = hermetic.undeclared(rows, self._env)
+        if bad:
+            raise RuntimeError(f"server runs with undeclared settings from the user file or environment: {bad}")
+        return hermetic.non_default(rows)
 
     @property
     def token(self) -> str | None:

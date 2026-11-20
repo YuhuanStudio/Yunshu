@@ -172,3 +172,51 @@ def test_both_spellings_of_the_apc_disk_switch_are_declared_and_a_renamed_regist
     assert hermetic.undeclared(leaked, declared) == ["YUNSHU_APC_DISK_DIR"]
     old_tree = [{"name": "YUNSHU_VLM_APC_DISK", "source": "env", "value": False}]
     assert hermetic.undeclared(old_tree, declared) == []
+
+
+def _server(env, argv=None):
+    from yunshu_verify.target import Server
+
+    s = object.__new__(Server)
+    s._env, s._argv, s.url = env, argv, "http://x"
+    return s
+
+
+def _config(monkeypatch, rows, status=200):
+    from types import SimpleNamespace
+
+    from yunshu_verify import target
+
+    monkeypatch.setattr(
+        target.httpx,
+        "get",
+        lambda *a, **k: SimpleNamespace(
+            status_code=status, json=lambda: {"settings": rows}
+        ),
+    )
+
+
+def test_server_effective_settings_are_recorded_and_an_undeclared_file_setting_fails_closed(
+    monkeypatch,
+):
+    rows = [
+        {"name": "YUNSHU_VLM_DRAFT", "source": "cli", "value": "mtp"},
+        {"name": "YUNSHU_A", "source": "default", "value": 1},
+    ]
+    _config(monkeypatch, rows)
+    assert _server({"YUNSHU_VLM_DRAFT": "mtp"})._read_effective() == {
+        "YUNSHU_VLM_DRAFT": ["mtp", "cli"]
+    }
+    _config(
+        monkeypatch,
+        [
+            *rows,
+            {"name": "YUNSHU_VLM_APC_DISK_DIR", "source": "file", "value": "/leak"},
+        ],
+    )
+    with pytest.raises(RuntimeError, match="undeclared settings"):
+        _server({})._read_effective()
+    _config(monkeypatch, rows, status=403)
+    with pytest.raises(RuntimeError, match="cannot read"):
+        _server({})._read_effective()
+    assert _server({}, argv=["stand-in"])._read_effective() is None
