@@ -6,6 +6,6 @@ engine = "LLM"
 family = "qwen2"
 devices = ["m3", "m5"]
 dir = "tiny/generic"
-traits = ["chat", "text_engine", "tiny", "lora_adapter"]
+traits = ["chat", "text_engine", "tiny", "lora_adapter", "apc_prefix"]
 mem_gb = 2
 note = "T1: the real Qwen2.5 dense (mlx-lm, generic text path) classes and tensor layout (tinyckpt.py check_against_real); 4 layers, tied head, a LoRA adapter (adapters/tiny-lora), no MTP head; structural identity checks, never quality or speed"
