@@ -165,7 +165,7 @@ async def run(args) -> int:
     from yunshu_engine.vlm_engine import VLMEngine
 
     def set_setting(suffix: str, value) -> None:
-        # the trees under test span the setting rename: current spelling first, then the pre-rename one
+        # tool code, not product compatibility: it drives trees from before and after the setting rename
         for prefix in ("YUNSHU_", "YUNSHU_" + "VLM_"):
             try:
                 settings.set_override(prefix + suffix, value)
