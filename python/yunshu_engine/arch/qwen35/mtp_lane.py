@@ -9,7 +9,7 @@ kernel setup read (``_STATE``, ``set_copy_rows``, ``copy_rows_for_model``, ``ver
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, cast
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +116,7 @@ def set_profile(enabled: bool) -> dict | None:
     """Collect per-phase host wall time of the rounds (research aid): returns the
     accumulator dict (phase -> seconds, ``cycles``) or None."""
     _STATE["profile"] = {"cycles": 0} if enabled else None
-    return _STATE["profile"]
+    return cast("dict | None", _STATE["profile"])
 
 
 def set_enabled(enabled: bool) -> None:

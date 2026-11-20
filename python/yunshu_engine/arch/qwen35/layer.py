@@ -27,7 +27,7 @@ def clear_group_sums() -> None:
     from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_verify_qmm as q4
 
     q35.clear_group_sums()
-    q4.clear_group_sums()
+    q4.clear_group_sums()  # type: ignore[attr-defined]  # variant module is loaded at runtime
 
 
 class PackedLayer(_LayerBase):

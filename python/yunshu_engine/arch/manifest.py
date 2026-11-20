@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import cast
 
 
 class Feature(StrEnum):
@@ -207,7 +208,7 @@ class LoadHooks:
 
     def prepare_weights(self, model, weights: dict, prepare) -> dict:
         """The sanitize / remap step (``prepare(weights)`` is the generic one)."""
-        return prepare(weights)
+        return cast(dict, prepare(weights))
 
     def after_load(self, model) -> None:
         """After ``load_weights``."""

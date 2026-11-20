@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
+from typing import cast
 
 from .manifest import ApcCapacity, Feature, LoadHooks, Traits
 
@@ -102,7 +103,7 @@ def apc_capacity(config: dict | None) -> ApcCapacity | None:
         return None
     for entry in getattr(load(name), "APC_CAPACITY", ()):
         if all(text.get(key) == value for key, value in entry.match):
-            return entry
+            return cast(ApcCapacity, entry)
     return None
 
 
@@ -123,7 +124,7 @@ def is_spec_model_type(model_type: object) -> bool:
     if name is None:
         return False
     m = load(name).MANIFEST
-    return m[Feature.SPEC_MTP].supported or m[Feature.SPEC_DFLASH].supported
+    return bool(m[Feature.SPEC_MTP].supported or m[Feature.SPEC_DFLASH].supported)
 
 
 @functools.lru_cache(maxsize=1)
@@ -204,7 +205,7 @@ def load_hooks(config: dict | None) -> LoadHooks:
         name = resolve(mt if isinstance(mt, str) else None)
         factory = getattr(load(name), "LOAD_HOOKS", None) if name else None
         if factory is not None:
-            return factory()
+            return cast(LoadHooks, factory())
     return LoadHooks()
 
 

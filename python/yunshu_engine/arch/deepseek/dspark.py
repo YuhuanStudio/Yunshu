@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
 
@@ -137,7 +137,9 @@ class DSparkHead:
         root = Path(model_path)
         weights: dict[str, mx.array] = {}
         for shard in sorted({v for k, v in weight_map.items() if k.startswith("mtp.")}):
-            for key, value in mx.load(str(root / shard)).items():
+            for key, value in cast(
+                dict[str, mx.array], mx.load(str(root / shard))
+            ).items():
                 if key.startswith("mtp."):
                     weights[key] = value
         mapped: dict[str, mx.array] = {}
@@ -158,7 +160,9 @@ class DSparkHead:
         nn.quantize(model, class_predicate=predicate)
         from mlx.utils import tree_flatten
 
-        have = {k for k, _ in tree_flatten(model.parameters())}
+        have = {
+            k for k, _ in cast(list[tuple[str, Any]], tree_flatten(model.parameters()))
+        }
         missing = sorted(have - set(mapped))
         extra = sorted(set(mapped) - have)
         if missing or extra:

@@ -16,7 +16,7 @@ from .manifest import Feature, LoadHooks, Support
 
 def overrides(hooks: type[LoadHooks], method: str) -> bool:
     """Whether ``hooks`` replaces the base ``LoadHooks.method``."""
-    return getattr(hooks, method) != getattr(LoadHooks, method)
+    return bool(getattr(hooks, method) != getattr(LoadHooks, method))
 
 
 def _on(manifest: dict[Feature, Support], *features: Feature) -> bool:
