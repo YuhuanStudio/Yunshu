@@ -76,7 +76,16 @@ def load_exclusions(path: Path = EXCLUSIONS) -> list[Exclusion]:
         for k in ("id", "kind", "reason", "owner", "expires"):
             if k not in e:
                 raise ValueError(f"exclusion {e.get('id', e)} lacks {k}")
-        out.append(Exclusion(e["id"], e["kind"], e["reason"], e["owner"], e["expires"], tuple(e.get("tests", ()))))
+        out.append(
+            Exclusion(
+                e["id"],
+                e["kind"],
+                e["reason"],
+                e["owner"],
+                e["expires"],
+                tuple(e.get("tests", ())),
+            )
+        )
     return out
 
 
@@ -94,7 +103,9 @@ class Parity:
     grade: str
     cells: tuple[str, ...] = ()
     note: str = ""
-    refs: tuple[str, ...] = ()  # `unit`: test node ids (path::name); `command`: the yunshu-verify command line that replaces the check
+    refs: tuple[
+        str, ...
+    ] = ()  # `unit`: test node ids (path::name); `command`: the yunshu-verify command line that replaces the check
 
 
 def load_parity(path: Path = PARITY) -> list[Parity]:
@@ -122,12 +133,16 @@ def load_parity(path: Path = PARITY) -> list[Parity]:
                 refs = tuple(row["tests"])
             elif grade == "command":
                 if not row.get("command"):
-                    raise ValueError(f"parity command row {row['legacy']} needs command")
+                    raise ValueError(
+                        f"parity command row {row['legacy']} needs command"
+                    )
                 refs = (row["command"],)
             elif grade not in ("keep", "phase") and not row.get("cells"):
                 raise ValueError(f"parity {grade} row {row['legacy']} needs cells")
             out.append(
-                Parity(row["legacy"], grade, tuple(row.get("cells", ())), row[key], refs)
+                Parity(
+                    row["legacy"], grade, tuple(row.get("cells", ())), row[key], refs
+                )
             )
     return out
 
@@ -145,7 +160,10 @@ def unit_test_problem(ref: str) -> str | None:
         tree = ast.parse(f.read_text(encoding="utf-8"))
     except SyntaxError as exc:
         return f"{ref}: {exc}"
-    if not any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == wanted for n in ast.walk(tree)):
+    if not any(
+        isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == wanted
+        for n in ast.walk(tree)
+    ):
         return f"{ref}: no function {wanted} in {path}"
     return None
 
@@ -157,7 +175,12 @@ def command_problem(cmd: str) -> str | None:
     parts = cmd.split()
     if len(parts) < 2 or parts[0] not in ("yunshu-verify", "scripts/dev/yunshu-verify"):
         return f"{cmd!r}: a command row starts with `yunshu-verify <subcommand>`"
-    known = set(re.findall(r'sub\.add_parser\(\s*"([\w-]+)"', (PACKAGE_DIR / "cli.py").read_text(encoding="utf-8")))
+    known = set(
+        re.findall(
+            r'sub\.add_parser\(\s*"([\w-]+)"',
+            (PACKAGE_DIR / "cli.py").read_text(encoding="utf-8"),
+        )
+    )
     if parts[1] not in known:
         return f"{cmd!r}: no subcommand {parts[1]!r} (have {sorted(known)})"
     return None
@@ -246,7 +269,9 @@ def evaluate(
         if not e.owner:
             rep.problems.append(f"exclusion {e.pattern}: owner is required")
         if e.kind == "unit-tested" and not e.tests:
-            rep.problems.append(f"exclusion {e.pattern}: kind unit-tested needs tests = [...]")
+            rep.problems.append(
+                f"exclusion {e.pattern}: kind unit-tested needs tests = [...]"
+            )
         for ref in e.tests:
             bad = unit_test_problem(ref)
             if bad:
@@ -255,19 +280,19 @@ def evaluate(
             rep.problems.append(
                 f"exclusion {e.pattern}: expired {e.expires}; test it or renew with a new decision"
             )
-        hit = matches(e.pattern)
-        if not hit:
+        pat_hit = matches(e.pattern)
+        if not pat_hit:
             rep.problems.append(
                 f"stale exclusion {e.pattern}: matches no manifest item"
             )
-        for i in hit:
+        for i in pat_hit:
             excl_of.setdefault(i, e)
 
     spec_ids = {s.id for s in specs}
     par_of: dict[str, Parity] = {}
     for row in parity or []:
-        hit = [i for i in matches("legacy:" + row.legacy)]
-        if not hit:
+        row_hit = [i for i in matches("legacy:" + row.legacy)]
+        if not row_hit:
             rep.problems.append(
                 f"stale parity row {row.legacy}: matches no legacy item"
             )
@@ -275,10 +300,12 @@ def evaluate(
             if c not in spec_ids:
                 rep.problems.append(f"parity row {row.legacy}: cell {c} does not exist")
         for ref in row.refs:
-            bad = unit_test_problem(ref) if row.grade == "unit" else command_problem(ref)
+            bad = (
+                unit_test_problem(ref) if row.grade == "unit" else command_problem(ref)
+            )
             if bad:
                 rep.problems.append(f"parity row {row.legacy}: {bad}")
-        for i in hit:
+        for i in row_hit:
             if i in par_of:
                 rep.problems.append(
                     f"{i}: two parity rows ({par_of[i].legacy}, {row.legacy})"

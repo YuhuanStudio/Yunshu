@@ -220,13 +220,29 @@ def trends(
     with closing(_db()) as db:
         rows = _rows(db, sql + " ORDER BY r.started DESC", *args)
     series: dict[tuple[str, str, str], dict[str, Any]] = {}
-    for r in rows:  # newest first: keep the newest `limit` points of each series, then reverse
+    for r in (
+        rows
+    ):  # newest first: keep the newest `limit` points of each series, then reverse
         s = series.setdefault(
             (r["cell_id"], r["name"], r["model"] or ""),
-            {"cell_id": r["cell_id"], "metric": r["name"], "model": r["model"], "unit": r["unit"], "kind": r["kind"], "points": []},
+            {
+                "cell_id": r["cell_id"],
+                "metric": r["name"],
+                "model": r["model"],
+                "unit": r["unit"],
+                "kind": r["kind"],
+                "points": [],
+            },
         )
         if len(s["points"]) < limit:
-            s["points"].append({"run_id": r["run_id"], "commit": r["commit_sha"], "value": r["value"], "started": r["started"]})
+            s["points"].append(
+                {
+                    "run_id": r["run_id"],
+                    "commit": r["commit_sha"],
+                    "value": r["value"],
+                    "started": r["started"],
+                }
+            )
     data = []
     for s in series.values():
         s["points"].reverse()

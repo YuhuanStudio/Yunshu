@@ -9,6 +9,7 @@ Nothing here names a model family; the block library (``blocks/``) builds on the
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from ..blocks.speculative import commit_rows
@@ -18,6 +19,9 @@ class DecodeSet:
     """Base of the decode sets (``DecodeBatch``, ``FlashNextBatch``, ``GenericBatch``, ``DFlashBatch``)."""
 
     rows: list
+    abort_window: Callable[
+        [Any], None
+    ]  # per-row window undo, defined by each concrete set
     # True only for the packed Qwen3.5 slot set: its rows decode in shared slot buffers, joining copies the prefill caches into
     # them (the row's own buffers are then free to keep) and a finished row needs ``cut_out`` before its reply is stored
     packed_slot_rows: bool = False

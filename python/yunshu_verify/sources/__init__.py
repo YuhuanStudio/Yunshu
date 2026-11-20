@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
+from typing import Any, cast
 
 from .. import REPO_ROOT
 
@@ -31,8 +32,12 @@ def assigned_literal(tree: ast.Module, name: str):
             else []
         )
         for t in targets:
-            if isinstance(t, ast.Name) and t.id == name and node.value is not None:
-                return ast.literal_eval(node.value)
+            if (
+                isinstance(t, ast.Name)
+                and t.id == name
+                and cast("Any", node).value is not None
+            ):
+                return ast.literal_eval(cast("Any", node).value)
     raise KeyError(name)
 
 

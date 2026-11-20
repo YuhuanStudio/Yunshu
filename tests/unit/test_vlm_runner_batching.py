@@ -203,9 +203,7 @@ def test_token_mask_processor_min_tokens_ignore_eos_suppress():
 
 
 def test_text_requests_go_to_the_round_driver():
-    runner = vbr.BatchRunner(
-        SimpleNamespace(language_model=object()), processor=None
-    )
+    runner = vbr.BatchRunner(SimpleNamespace(language_model=object()), processor=None)
     runner.driver = FakeDriver()
     stats = vbr.RunStats()
     got = list(runner.iter_tokens([1, 2, 3], max_tokens=3, stats=stats))
@@ -216,17 +214,13 @@ def test_text_requests_go_to_the_round_driver():
 
 
 def test_a_runner_without_a_driver_refuses_instead_of_serving_on_another_path():
-    runner = vbr.BatchRunner(
-        SimpleNamespace(language_model=object()), processor=None
-    )
+    runner = vbr.BatchRunner(SimpleNamespace(language_model=object()), processor=None)
     with pytest.raises(RuntimeError, match="no round driver"):
         list(runner.iter_tokens([1, 2, 3], max_tokens=3, stats=vbr.RunStats()))
 
 
 def test_round_driver_drops_cancelled_rows():
-    runner = vbr.BatchRunner(
-        SimpleNamespace(language_model=object()), processor=None
-    )
+    runner = vbr.BatchRunner(SimpleNamespace(language_model=object()), processor=None)
     runner.driver = FakeDriver()
     cancel = threading.Event()
     stats = vbr.RunStats()
@@ -250,9 +244,7 @@ def test_driver_rows_set_and_extend_the_draft_vocab_context():
         def add_context(self, ids):
             calls.append(("add", list(ids)))
 
-    runner = vbr.BatchRunner(
-        SimpleNamespace(language_model=object()), processor=None
-    )
+    runner = vbr.BatchRunner(SimpleNamespace(language_model=object()), processor=None)
     runner.driver = FakeDriver()
     runner.drafter = SimpleNamespace(_draft_vocab=Vocab())
     list(runner.iter_tokens([1, 2, 3], max_tokens=1, stats=vbr.RunStats()))

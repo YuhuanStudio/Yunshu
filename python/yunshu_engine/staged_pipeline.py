@@ -468,7 +468,9 @@ class ModelPreprocessorRegistry:
     """
 
     # Known model family patterns for auto-detection
-    _FAMILY_PATTERNS: dict[str, list[str]] = formats.table("preprocessors")["staged_families"]
+    _FAMILY_PATTERNS: dict[str, list[str]] = formats.table("preprocessors")[
+        "staged_families"
+    ]
 
     def __init__(self):
         self._registry: dict[tuple[str, str], ProcessorFn] = {}

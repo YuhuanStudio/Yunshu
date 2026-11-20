@@ -125,7 +125,9 @@ def test_mutants_edit_only_a_copy_and_fail_loudly_when_the_anchor_moves(tmp_path
     f.parent.mkdir(parents=True)
     f.write_text(src)
     out = mu.make_mutant(tree, tmp_path / "m", "noop_kernel")
-    assert "x = x + 0" in (out / mu.REL).read_text() and "x = x + 0" not in f.read_text()
+    assert (
+        "x = x + 0" in (out / mu.REL).read_text() and "x = x + 0" not in f.read_text()
+    )
 
 
 def test_one_shot_cache_refresh_does_not_decide_but_a_per_round_change_does():

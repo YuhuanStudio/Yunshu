@@ -33,9 +33,14 @@ from typing import Any
 import mlx.core as mx
 
 logger = logging.getLogger(__name__)
-COUNTS: dict = {"calls": 0, "heads": {}}  # heads: indexer head count -> calls (the kernel reads it from the scores)
+COUNTS: dict = {
+    "calls": 0,
+    "heads": {},
+}  # heads: indexer head count -> calls (the kernel reads it from the scores)
 EXPECTED_SIGNATURE = ("self", "qk", "cache", "position_ids")
-_SORTED: list[Any] = [None]  # the last array select_blocks returned: sorted ascending, -1 first
+_SORTED: list[Any] = [
+    None
+]  # the last array select_blocks returned: sorted ascending, -1 first
 
 _HEADER = """
 #include <metal_simdgroup>
@@ -189,7 +194,10 @@ def select_blocks(
     COUNTS["calls"] += 1
     COUNTS["heads"][heads] = COUNTS["heads"].get(heads, 0) + 1
     if COUNTS["calls"] == 1:
-        logger.info("QSA indexer block selection runs as one kernel after the score matmul (indexer heads=%d)", heads)
+        logger.info(
+            "QSA indexer block selection runs as one kernel after the score matmul (indexer heads=%d)",
+            heads,
+        )
     if blocks == 0:
         picked = mx.full((batch, rows, top_k), -1, dtype=mx.int32)
     else:
@@ -302,9 +310,7 @@ def select_from_projected(self, qk, cache, position_ids):
     if max_complete_blocks > first_new_block:
         pooled_keys = mx.expand_dims(
             self.k_layernorm(
-                mx.mean(pooled_keys.astype(mx.float32), axis=2).astype(
-                    raw_keys.dtype
-                )
+                mx.mean(pooled_keys.astype(mx.float32), axis=2).astype(raw_keys.dtype)
             ),
             axis=1,
         )

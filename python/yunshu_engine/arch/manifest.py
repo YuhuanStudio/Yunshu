@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import cast
 
 
 class Feature(StrEnum):
@@ -158,7 +159,11 @@ class LoadHooks:
     def family(self) -> str:
         """The arch package name (``qwen35``, ``qwen4``, ...): the key of this family's per-family kernel state (kernels/scope.py)."""
         parts = type(self).__module__.split(".")
-        return parts[2] if parts[:2] == ["yunshu_engine", "arch"] and parts[2] != "manifest" else "generic"
+        return (
+            parts[2]
+            if parts[:2] == ["yunshu_engine", "arch"] and parts[2] != "manifest"
+            else "generic"
+        )
 
     def before_load(self, config: dict) -> None:
         """Before any weight is read and before the first Metal command."""
@@ -203,7 +208,7 @@ class LoadHooks:
 
     def prepare_weights(self, model, weights: dict, prepare) -> dict:
         """The sanitize / remap step (``prepare(weights)`` is the generic one)."""
-        return prepare(weights)
+        return cast(dict, prepare(weights))
 
     def after_load(self, model) -> None:
         """After ``load_weights``."""

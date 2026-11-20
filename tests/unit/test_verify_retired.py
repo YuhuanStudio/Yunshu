@@ -18,7 +18,9 @@ KINDS = {"ported", "command", "probe", "direct", "dropped"}
 
 def test_every_row_has_a_known_disposition_and_a_reason_where_nothing_replaces_it():
     names = [r["name"] for r in ROWS]
-    assert len(names) == len(set(names)) == 87  # 41 stages and 46 suites of the deleted tool
+    assert (
+        len(names) == len(set(names)) == 87
+    )  # 41 stages and 46 suites of the deleted tool
     for r in ROWS:
         assert r["kind"] in KINDS and r["where"].strip(), r
         if r["kind"] in ("direct", "dropped"):

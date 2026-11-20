@@ -57,9 +57,7 @@ def test_no_forward_file_takes_the_raw_mlx_executor_or_starts_threads():
             if isinstance(node, ast.Call):
                 fn = ast.unparse(node.func)
                 if fn.endswith("get_mlx_executor"):
-                    assert name == "engine.py", (
-                        f"{name}:{node.lineno} raw MLX executor"
-                    )
+                    assert name == "engine.py", f"{name}:{node.lineno} raw MLX executor"
                 if (
                     fn.endswith(("threading.Thread", "Thread"))
                     and name != "batch_runner.py"

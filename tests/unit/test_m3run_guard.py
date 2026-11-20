@@ -272,7 +272,9 @@ def test_render_status_flags_only_queued_jobs_whose_client_is_gone():
     )
     report = g.render_status(text)
     lines = report.splitlines()
-    orphan_line = next(line for line in lines if "orphaned" not in line and "waiting 16" in line)
+    orphan_line = next(
+        line for line in lines if "orphaned" not in line and "waiting 16" in line
+    )
     assert "ORPHAN" in orphan_line and "/a" in orphan_line
     live_line = next(line for line in lines if "waiting 15" in line)
     assert "ORPHAN" not in live_line and "/b" in live_line

@@ -13,8 +13,16 @@ from pathlib import Path
 
 from . import REPO_ROOT
 
-MAIN_CHECKOUT = Path(os.environ.get("VERIFY_MAIN_CHECKOUT", "/Users/yuhuan/Documents/YuhuanStudio/Yunshu"))
-GPUQ_BIN = os.environ.get("VERIFY_GPUQ") or os.environ.get("YV_GPUQ") or str(REPO_ROOT / "scripts/dev/gpuq")
+MAIN_CHECKOUT = Path(
+    os.environ.get(
+        "VERIFY_MAIN_CHECKOUT", "/Users/yuhuan/Documents/YuhuanStudio/Yunshu"
+    )
+)
+GPUQ_BIN = (
+    os.environ.get("VERIFY_GPUQ")
+    or os.environ.get("YV_GPUQ")
+    or str(REPO_ROOT / "scripts/dev/gpuq")
+)
 TERMINAL = {"done", "failed", "timeout", "stalled", "cancelled", "lost"}
 
 
@@ -49,6 +57,8 @@ def gpuq_dir() -> Path:
 
 
 class Gpuq:
+    gate: bool  # set by the release gate; read with getattr in submit
+
     def __init__(self, binary: str | None = None, jobs_dir: Path | None = None):
         self.bin = binary or GPUQ_BIN
         self._jobs_dir = jobs_dir

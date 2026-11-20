@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 _VISION_PREFIXES = ("vision_tower.", "visual.", "vision_model.", "model.visual.")
 
@@ -30,5 +30,5 @@ def ple_lookup_stats() -> dict[str, Any]:
     for entry in registry.ENTRIES:
         stats = getattr(registry.load(entry.name), "RESIDENCY_STATS", None)
         if stats is not None:
-            return stats()
+            return cast(dict[str, Any], stats())
     return {"tables": 0, "engaged": False}

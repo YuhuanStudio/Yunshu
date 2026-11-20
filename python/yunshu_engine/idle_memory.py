@@ -28,6 +28,7 @@ import logging
 import math
 import threading
 from collections.abc import Callable
+from typing import Any, cast
 
 logger = logging.getLogger(__name__)
 
@@ -197,7 +198,10 @@ def model_parameter_bytes(model) -> int:
     """Bytes of a model's parameters (the parameters() tree is nested: flatten it first)."""
     from mlx.utils import tree_flatten
 
-    return sum(p.nbytes for _, p in tree_flatten(model.parameters()))
+    return sum(
+        p.nbytes
+        for _, p in cast(list[tuple[str, Any]], tree_flatten(model.parameters()))
+    )
 
 
 def wired_wanted(model) -> bool:

@@ -14,7 +14,10 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 nn = pytest.importorskip("mlx.nn")
 
-pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs Metal (the lane kernel's readiness is a device fact)")
+pytestmark = pytest.mark.skipif(
+    not mx.metal.is_available(),
+    reason="needs Metal (the lane kernel's readiness is a device fact)",
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -50,7 +53,9 @@ def _toy():
             # ineligible on purpose: each has a reason `eligible` states
             "odd_rows": _qlinear(50, 128),  # n % 4
             "f16_scales": _qlinear(64, 128, scales=mx.float16),
-            "group32_8bit": _qlinear(64, 128, group=32, bits=8),  # the lane kernel reads 8-bit weights in groups of 64 only
+            "group32_8bit": _qlinear(
+                64, 128, group=32, bits=8
+            ),  # the lane kernel reads 8-bit weights in groups of 64 only
         }
     )
     return Block({"layer": layer})
@@ -60,14 +65,34 @@ def test_every_eligible_projection_is_converted_and_the_rest_are_reasoned():
     from yunshu_engine.blocks import linear
 
     model = _toy()
-    expected = {name for name, m in model.layer.children().items() if linear.eligible(m)}
-    assert {"q_proj", "k_proj", "v_proj", "o_proj", "in_proj_a", "gate_proj", "down_proj"} <= expected
+    expected = {
+        name for name, m in model.layer.children().items() if linear.eligible(m)
+    }
+    assert {
+        "q_proj",
+        "k_proj",
+        "v_proj",
+        "o_proj",
+        "in_proj_a",
+        "gate_proj",
+        "down_proj",
+    } <= expected
     report = linear.convert(model)
-    stayed = {name for name, m in model.layer.children().items() if isinstance(m, nn.QuantizedLinear)}
-    lane = {name for name, m in model.layer.children().items() if isinstance(m, linear.LaneLinear)}
+    stayed = {
+        name
+        for name, m in model.layer.children().items()
+        if isinstance(m, nn.QuantizedLinear)
+    }
+    lane = {
+        name
+        for name, m in model.layer.children().items()
+        if isinstance(m, linear.LaneLinear)
+    }
     assert lane == expected
     assert report["converted"] == len(expected)
-    assert not any(linear.eligible(model.layer[n]) for n in stayed)  # nothing convertible stayed stock
+    assert not any(
+        linear.eligible(model.layer[n]) for n in stayed
+    )  # nothing convertible stayed stock
     assert {"odd_rows", "f16_scales"} <= stayed
     assert {s.split(".")[-1] for s in report["skipped"]} == stayed
 
@@ -86,7 +111,9 @@ def test_flash_next_skip_patterns_each_have_a_reason():
     src = (ROOT / "python/yunshu_engine/arch/qwen4/mtp.py").read_text()
     line = next(l for l in src.splitlines() if l.startswith("DENSE_SKIP"))
     patterns = eval(line.split("=", 1)[1])  # noqa: S307 - a literal tuple of strings from our own file
-    assert set(patterns) == set(SKIP_REASONS), "a DENSE_SKIP pattern changed: state its reason in SKIP_REASONS and update NAX_COVERAGE.md"
+    assert set(patterns) == set(SKIP_REASONS), (
+        "a DENSE_SKIP pattern changed: state its reason in SKIP_REASONS and update NAX_COVERAGE.md"
+    )
 
 
 def test_flash_next_dense_conversion_is_still_off_by_default_the_recorded_gap():

@@ -24,15 +24,15 @@ from yunshu_engine.blocks import attn_chain
 
 logger = logging.getLogger(__name__)
 COUNTS = {"dense": 0, "sparse": 0}
-ORIGINAL: dict[str, Any] = {}  # the upstream functions install() replaced (tests compare against them)
+ORIGINAL: dict[
+    str, Any
+] = {}  # the upstream functions install() replaced (tests compare against them)
 
 _OLD = (
     "output = output.transpose(0, 2, 1, 3).reshape(batch, length, -1)\n"
     "    return self._linear(attention.o_proj, output * mx.sigmoid(gate))"
 )
-_NEW = (
-    "return self._linear(attention.o_proj, _yunshu_gated(output, {q}, attention, {branch!r}))"
-)
+_NEW = "return self._linear(attention.o_proj, _yunshu_gated(output, {q}, attention, {branch!r}))"
 
 
 MAX_ROWS = 8  # decode / verify windows; longer windows (replayed prefill tails) keep upstream's three ops
@@ -40,15 +40,22 @@ MAX_ROWS = 8  # decode / verify windows; longer windows (replayed prefill tails)
 
 def gated(output: mx.array, q_proj: mx.array, attention: Any, branch: str) -> mx.array:
     """``output`` ``[B, H, L, D]`` x sigmoid of the gate half of ``q_proj`` ``[B, L, H * 2 * D]`` -> ``[B, L, H * D]``."""
-    ref = attn_chain.GateRef(q_proj, int(attention.num_attention_heads), int(output.shape[-1]))
+    ref = attn_chain.GateRef(
+        q_proj, int(attention.num_attention_heads), int(output.shape[-1])
+    )
     if int(output.shape[2]) > MAX_ROWS:
-        return output.transpose(0, 2, 1, 3).reshape(output.shape[0], output.shape[2], -1) * mx.sigmoid(ref.array())
+        return output.transpose(0, 2, 1, 3).reshape(
+            output.shape[0], output.shape[2], -1
+        ) * mx.sigmoid(ref.array())
     before = attn_chain.STATS["epilogue"]
     result = attn_chain.gated_output(output, ref)
     if attn_chain.STATS["epilogue"] > before:
         COUNTS[branch] += 1
         if COUNTS[branch] == 1:
-            logger.info("Qwen4 attention epilogue fused (%s attention: transpose + sigmoid gate, one launch)", branch)
+            logger.info(
+                "Qwen4 attention epilogue fused (%s attention: transpose + sigmoid gate, one launch)",
+                branch,
+            )
     return result
 
 
@@ -63,7 +70,9 @@ def rebuilt(func: Any, q_name: str, branch: str) -> Any:
     source = source.replace(_OLD, _NEW.format(q=q_name, branch=branch))
     namespace = dict(func.__globals__)
     namespace["_yunshu_gated"] = gated
-    exec(compile(source, f"<yunshu epilogue of {func.__qualname__}>", "exec"), namespace)  # noqa: S102
+    exec(
+        compile(source, f"<yunshu epilogue of {func.__qualname__}>", "exec"), namespace
+    )  # noqa: S102
     new = namespace[func.__name__]
     new._yunshu_epilogue = True
     return new
@@ -75,7 +84,11 @@ def _upstream(func: Any, module: str, name: str) -> Any:
         return func
     for cell in func.__closure__ or ():
         inner = cell.cell_contents
-        if callable(inner) and getattr(inner, "__module__", None) == module and inner.__name__ == name:
+        if (
+            callable(inner)
+            and getattr(inner, "__module__", None) == module
+            and inner.__name__ == name
+        ):
             return inner
     return func
 
@@ -92,7 +105,11 @@ def install() -> None:
         return
     from mlx_vlm.models.qwen3_5 import speculative_verifier as sv
 
-    dense = _upstream(sv.Qwen3_5BatchInvariantForward.__dict__["_attention"], sv.__name__, "_attention")
+    dense = _upstream(
+        sv.Qwen3_5BatchInvariantForward.__dict__["_attention"],
+        sv.__name__,
+        "_attention",
+    )
     sparse = cls.__dict__["_qsa_attention"]
     new_dense = rebuilt(dense, "q_proj_output", "dense")
     new_sparse = rebuilt(sparse, "q_proj", "sparse")

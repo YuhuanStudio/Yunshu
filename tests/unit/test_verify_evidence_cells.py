@@ -30,8 +30,20 @@ def _failures(cell_id: str, body) -> list[str]:
 
 
 def test_request_id_echo_reads_the_latency_block_under_x_yunshu():
-    good = {"x_yunshu": {"latency": {"durations_ms": {"prefill": 1.0}, "milestones_ms": {"gateway_receive": 0.0}}}}
-    old_shape = {"x_yunshu": {"durations_ms": {"prefill": 1.0}, "milestones_ms": {"gateway_receive": 0.0}}}
+    good = {
+        "x_yunshu": {
+            "latency": {
+                "durations_ms": {"prefill": 1.0},
+                "milestones_ms": {"gateway_receive": 0.0},
+            }
+        }
+    }
+    old_shape = {
+        "x_yunshu": {
+            "durations_ms": {"prefill": 1.0},
+            "milestones_ms": {"gateway_receive": 0.0},
+        }
+    }
     assert not [m for m in _failures("request_id_echo", good) if "x_yunshu" in m]
     assert any("x_yunshu.latency" in m for m in _failures("request_id_echo", old_shape))
 
@@ -45,6 +57,8 @@ def test_prompt_logprobs_echo_reads_them_per_choice_not_at_the_top_level():
 
 def test_embeddings_on_a_chat_model_answer_with_a_vector_and_a_refusal_fails():
     good = {"data": [{"embedding": [0.1, 0.2]}]}
-    refused = {"error": {"message": "not an embedding model", "type": "invalid_request_error"}}
+    refused = {
+        "error": {"message": "not an embedding model", "type": "invalid_request_error"}
+    }
     assert _failures("embeddings_hidden_state_fallback_on_chat_models", good) == []
     assert _failures("embeddings_hidden_state_fallback_on_chat_models", refused) != []

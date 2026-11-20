@@ -18,20 +18,30 @@ ALLOWLIST = PACKAGE_DIR / "preflight_allowlist.txt"
 
 
 def git(*args: str, cwd: Path | str | None = None) -> str:
-    r = subprocess.run(["git", *args], cwd=str(cwd or REPO_ROOT), capture_output=True, text=True)
+    r = subprocess.run(
+        ["git", *args], cwd=str(cwd or REPO_ROOT), capture_output=True, text=True
+    )
     if r.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)}: {r.stderr.strip()[:300]}")
     return r.stdout.strip()
 
 
-def changed_files(base_commit: str, cand_commit: str, tree: Path, dirty: bool = False) -> list[str]:
+def changed_files(
+    base_commit: str, cand_commit: str, tree: Path, dirty: bool = False
+) -> list[str]:
     if dirty:
         out = git("diff", "--name-only", base_commit, cwd=tree)
         extra = git("ls-files", "--others", "--exclude-standard", cwd=tree)
         return sorted({x for x in (out + "\n" + extra).splitlines() if x})
     if base_commit == cand_commit:
         return []
-    return sorted(x for x in git("diff", "--name-only", f"{base_commit}..{cand_commit}", cwd=tree).splitlines() if x)
+    return sorted(
+        x
+        for x in git(
+            "diff", "--name-only", f"{base_commit}..{cand_commit}", cwd=tree
+        ).splitlines()
+        if x
+    )
 
 
 def related_tests(files: list[str], tree: Path) -> list[str]:
@@ -101,9 +111,7 @@ def load_allowlist(tree: Path | None = None) -> dict[str, str]:
         path, _, reason = line.partition("#")
         path, reason = path.strip(), reason.strip()
         if not path or not reason:
-            raise ValueError(
-                f"{p.name}:{n}: entry needs a path and a '# reason'"
-            )
+            raise ValueError(f"{p.name}:{n}: entry needs a path and a '# reason'")
         out[path] = reason
     return out
 
@@ -124,8 +132,6 @@ def unmapped_python_files(
     return sorted(bad)
 
 
-
-
 def run(base: str, cand: str, tree: Path | None = None) -> tuple[int, list[str]]:
     """The report lines and the exit code (0 clean, 1 an unmapped module) of a base..candidate range, in ``tree`` (default: this checkout)."""
     tree = tree or REPO_ROOT
@@ -133,8 +139,19 @@ def run(base: str, cand: str, tree: Path | None = None) -> tuple[int, list[str]]
     c = git("rev-parse", "--verify", cand + "^{commit}", cwd=tree)
     files = changed_files(b, c, tree)
     tests = related_tests(files, tree)
-    bad = unmapped_python_files(files, tree, load_allowlist(tree if (tree / "python/yunshu_verify/preflight_allowlist.txt").exists() else None))
+    bad = unmapped_python_files(
+        files,
+        tree,
+        load_allowlist(
+            tree
+            if (tree / "python/yunshu_verify/preflight_allowlist.txt").exists()
+            else None
+        ),
+    )
     lines = [f"{len(files)} changed files, {len(tests)} related test files"]
     lines += [f"  related: {t}" for t in tests]
-    lines += [f"  UNMAPPED: {f} (no unit test maps to it; add one or an allowlist entry with a reason)" for f in bad]
+    lines += [
+        f"  UNMAPPED: {f} (no unit test maps to it; add one or an allowlist entry with a reason)"
+        for f in bad
+    ]
     return (1 if bad else 0), lines

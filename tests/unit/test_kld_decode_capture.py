@@ -9,21 +9,22 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from tests.unit.test_round_driver import _tiny  # noqa: E402
 from tests.unit.driver_layers import layer_for
+from tests.unit.test_round_driver import _tiny  # noqa: E402
 
-
-_GENERATE_STEP_AT_IMPORT = __import__("mlx_lm.generate", fromlist=["generate_step"]).generate_step
+_GENERATE_STEP_AT_IMPORT = __import__(
+    "mlx_lm.generate", fromlist=["generate_step"]
+).generate_step
 
 
 @pytest.fixture
 def capture(monkeypatch, tmp_path):
+    import importlib
+
     from scripts.kldcap import capture as cap
 
     from yunshu_engine.kernels import ragged_attention as ra
     from yunshu_engine.round_driver import driver as rd
-
-    import importlib
 
     for obj, name in (
         (rd.RoundDriver, "_logits"),
@@ -184,7 +185,10 @@ def test_the_decode_capture_tests_leave_mlx_lm_generate_step_as_they_found_it():
     must have put it back (this failed before the fixture restored it)."""
     import importlib
 
-    assert importlib.import_module("mlx_lm.generate").generate_step is _GENERATE_STEP_AT_IMPORT
+    assert (
+        importlib.import_module("mlx_lm.generate").generate_step
+        is _GENERATE_STEP_AT_IMPORT
+    )
 
 
 def test_decode_capture_ignores_draft_env():

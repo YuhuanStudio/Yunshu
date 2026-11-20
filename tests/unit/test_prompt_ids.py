@@ -46,7 +46,9 @@ def _mgr(header, end, turn, alignment=64):
     m.prefill_turn_boundary = turn
     m.prefill_boundary_tokens = BT
     m.prefill_alignment = alignment
-    m.turn_start_cuts = bool(alignment)  # set in __init__ from prefill_alignment (09e45c05c)
+    m.turn_start_cuts = bool(
+        alignment
+    )  # set in __init__ from prefill_alignment (09e45c05c)
     m.head_marker = (H0, 872)
     return m
 
@@ -115,9 +117,7 @@ def test_key_for_view_equals_list():
         ).digest(),
     )
     assert window_store.key_for(3, arr[:32704]) == old
-    assert (
-        window_store.key_for(3, ids[:32704]) == old
-    )  # list input, slot untouched
+    assert window_store.key_for(3, ids[:32704]) == old  # list input, slot untouched
     assert ids_array(ids) is arr
 
 

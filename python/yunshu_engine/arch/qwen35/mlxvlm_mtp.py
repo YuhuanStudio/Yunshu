@@ -24,6 +24,7 @@ import json
 import logging
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any, cast
 
 logger = logging.getLogger(__name__)
 
@@ -211,7 +212,7 @@ def _load_mtp_head_tensors(model_path: str, keep_prefix: bool = False) -> dict:
             # safetensors' MLX bridge currently rejects bf16 in the Qwen3.8
             # head. Limit mx.load to its indexed shard, not every model shard.
             full_shard = mx.load(str(path))
-            tensors = {key: full_shard[key] for key in keys}
+            tensors = {key: cast(dict[str, mx.array], full_shard)[key] for key in keys}
         for key, value in tensors.items():
             name = (
                 key.removeprefix("language_model.")
@@ -271,9 +272,9 @@ class MLXVLMMtp:
 
     def __init__(self, model_path: str):
         self.model_path = model_path
-        self.model = None
+        self.model: Any = None
         self.drafter = None
-        self.tokenizer = None
+        self.tokenizer: Any = None
         self._loaded = False
 
     def load(self) -> None:

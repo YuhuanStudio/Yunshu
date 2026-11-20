@@ -102,7 +102,12 @@ class PrepareJob:
     def start(self) -> None:
         check_disk(self.model_path)
         self._proc = subprocess.Popen(
-            [sys.executable, "-m", "yunshu_engine.arch.qwen4.ple_prepare", str(self.model_path)],
+            [
+                sys.executable,
+                "-m",
+                "yunshu_engine.arch.qwen4.ple_prepare",
+                str(self.model_path),
+            ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
         )

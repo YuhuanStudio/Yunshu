@@ -71,7 +71,9 @@ def test_qwen35_08b_card():
         "reasoning_effort" not in c.supported_parameters
     )  # template has no effort levels
     assert "enable_thinking" in c.supported_parameters
-    assert c.speculative["available"] is True  # the head ships as a standalone mtp-weights.safetensors, which the engine reads
+    assert (
+        c.speculative["available"] is True
+    )  # the head ships as a standalone mtp-weights.safetensors, which the engine reads
 
 
 def test_qwen25_3b_text_card():
@@ -367,13 +369,24 @@ def test_vlm_with_an_audio_tower_accepts_audio(tmp_path):
 @pytest.mark.parametrize(
     ("clause", "on"),
     [
-        ("enable_thinking is undefined or enable_thinking is true", True),  # Qwen3.8: thinks unless disabled
-        ("enable_thinking is defined and enable_thinking is false", True),  # Qwen3.5-9B: closed only when asked
-        ("enable_thinking is defined and enable_thinking is true", False),  # Qwen3.5-0.8B / 2B: opened only when asked
+        (
+            "enable_thinking is undefined or enable_thinking is true",
+            True,
+        ),  # Qwen3.8: thinks unless disabled
+        (
+            "enable_thinking is defined and enable_thinking is false",
+            True,
+        ),  # Qwen3.5-9B: closed only when asked
+        (
+            "enable_thinking is defined and enable_thinking is true",
+            False,
+        ),  # Qwen3.5-0.8B / 2B: opened only when asked
         ("enable_thinking", False),  # no recognised spelling: as before
     ],
 )
-def test_default_enabled_follows_how_the_template_reads_an_absent_enable_thinking(clause, on):
+def test_default_enabled_follows_how_the_template_reads_an_absent_enable_thinking(
+    clause, on
+):
     from yunshu_engine.model_card import _reasoning
 
     out = _reasoning("{% if " + clause + " %}<think>{% endif %}", {}, {})
@@ -389,7 +402,11 @@ def test_checkpoint_without_a_template_reads_reasoning_from_its_encoder(tmp_path
     (tmp_path / "config.json").write_text(json.dumps(cfg))
     assert "<think>" in chat_template_text(tmp_path)
     out = _reasoning(chat_template_text(tmp_path), {}, cfg)
-    assert out["supported"] is True and out["toggle"] == "enable_thinking" and out["default_enabled"] is True
+    assert (
+        out["supported"] is True
+        and out["toggle"] == "enable_thinking"
+        and out["default_enabled"] is True
+    )
     card = build_model_card(tmp_path).reasoning
     assert card["supported"] is True and card["default_enabled"] is True
 

@@ -1062,7 +1062,10 @@ class _LlgConstraint:
             return []
         if self._done or self._matcher.is_stopped():
             return normalize_eos_ids(tokenizer)
-        key = (self._consumed, self._prefix)  # count alone is not a state: a rollback re-extends with other tokens
+        key = (
+            self._consumed,
+            self._prefix,
+        )  # count alone is not a state: a rollback re-extends with other tokens
         cached = self._allowed_cache.get(key)
         if cached is not None:
             return cached

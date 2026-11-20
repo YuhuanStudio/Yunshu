@@ -25,7 +25,9 @@ class Resp:
     def __init__(self, status=200, body=None, text=None):
         self.status_code = status
         self._body = body
-        self.text = text if text is not None else ("" if body is None else json.dumps(body))
+        self.text = (
+            text if text is not None else ("" if body is None else json.dumps(body))
+        )
         self.headers = {"content-type": "application/json"}
 
     def json(self):
@@ -43,18 +45,35 @@ class Seq:
     def request(self, method, path, **kw):
         self.calls.append((method, path, kw))
         state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
-        return Resp(body={"id": "b1", "object": "batch", "status": state, "output_file_id": "f-out"})
+        return Resp(
+            body={
+                "id": "b1",
+                "object": "batch",
+                "status": state,
+                "output_file_id": "f-out",
+            }
+        )
 
 
 def cell(steps, **over):
     return parse_cell(
         "c",
-        {"covers": ["route:GET /v1/batches/{batch_id}"], "level": "L1", "kind": "http_case", "step": steps, **over},
+        {
+            "covers": ["route:GET /v1/batches/{batch_id}"],
+            "level": "L1",
+            "kind": "http_case",
+            "step": steps,
+            **over,
+        },
         "t.toml",
     )
 
 
-POLL = {"method": "GET", "path": "/v1/batches/b1", "poll": {"until": ["completed", "failed"], "within": 5, "every": 0}}
+POLL = {
+    "method": "GET",
+    "path": "/v1/batches/b1",
+    "poll": {"until": ["completed", "failed"], "within": 5, "every": 0},
+}
 EXPECT_DONE = [{"status": 200}, {"json": "status", "eq": "completed"}]
 
 
@@ -74,9 +93,12 @@ def test_poll_repeats_until_the_terminal_state_then_judges_the_last_response():
 
 def test_without_poll_the_same_step_judges_the_first_in_progress_answer():  # negative control
     client = Seq(["validating", "in_progress", "completed"])
-    with pytest.raises(executors.Fail, match="json status = 'validating' fails eq 'completed'"):
+    with pytest.raises(
+        executors.Fail, match="json status = 'validating' fails eq 'completed'"
+    ):
         executors.executor("http_case")(
-            cell([{"method": "GET", "path": "/v1/batches/b1", "expect": EXPECT_DONE}]), Ctx(client=client)
+            cell([{"method": "GET", "path": "/v1/batches/b1", "expect": EXPECT_DONE}]),
+            Ctx(client=client),
         )
 
 
@@ -84,7 +106,15 @@ def test_a_job_that_never_finishes_fails_at_the_deadline():  # negative control
     client = Seq(["in_progress"])
     with pytest.raises(executors.Fail, match="still 'in_progress' after 0.05s"):
         executors.executor("http_case")(
-            cell([{**POLL, "poll": {"until": ["completed"], "within": 0.05, "every": 0}, "expect": EXPECT_DONE}]),
+            cell(
+                [
+                    {
+                        **POLL,
+                        "poll": {"until": ["completed"], "within": 0.05, "every": 0},
+                        "expect": EXPECT_DONE,
+                    }
+                ]
+            ),
             Ctx(client=client),
         )
 
@@ -99,7 +129,9 @@ def test_a_failed_poll_response_fails_at_once():
 
     client = Gone()
     with pytest.raises(executors.Fail, match="poll 1 answered 404"):
-        executors.executor("http_case")(cell([{**POLL, "expect": EXPECT_DONE}]), Ctx(client=client))
+        executors.executor("http_case")(
+            cell([{**POLL, "expect": EXPECT_DONE}]), Ctx(client=client)
+        )
     assert client.calls == 1
 
 
@@ -113,8 +145,15 @@ def test_poll_needs_a_terminal_list_and_a_deadline():
         {"until": "done", "within": 5},
     ):
         assert executors.lint(cell([{**base, "poll": bad}])), bad
-    assert any("poll and stream" in p for p in executors.lint(cell([{**base, "poll": {"until": ["done"], "within": 5}, "stream": True}])))
-    assert executors.lint(cell([{**base, "poll": {"until": ["done"], "within": 5}}])) == []
+    assert any(
+        "poll and stream" in p
+        for p in executors.lint(
+            cell([{**base, "poll": {"until": ["done"], "within": 5}, "stream": True}])
+        )
+    )
+    assert (
+        executors.lint(cell([{**base, "poll": {"until": ["done"], "within": 5}}])) == []
+    )
 
 
 # ── over_context ─────────────────────────────────────────────────────────────────────────────────
@@ -132,12 +171,24 @@ class Window:
 
     def request(self, method, path, **kw):
         if method == "GET" and path.startswith("/v1/models/"):
-            return Resp(body=self.card if self.card is not None else {"id": "m", "yunshu": {"context": {"length": self.window}}})
+            return Resp(
+                body=self.card
+                if self.card is not None
+                else {"id": "m", "yunshu": {"context": {"length": self.window}}}
+            )
         body = kw["json"]
         content = body["messages"][0]["content"]
         self.sent.append(len(content.split()))
         if self.guard and len(content.split()) > self.window:
-            return Resp(400, {"error": {"message": "This prompt is too long for the context window", "type": "invalid_request_error"}})
+            return Resp(
+                400,
+                {
+                    "error": {
+                        "message": "This prompt is too long for the context window",
+                        "type": "invalid_request_error",
+                    }
+                },
+            )
         return Resp(200, {"choices": [{"message": {"content": "ok"}}]})
 
 
@@ -145,14 +196,19 @@ OVER = {
     "method": "POST",
     "path": "/v1/chat/completions",
     "json": {"model": "m", "messages": [{"role": "user", "content": "${over}"}]},
-    "expect": [{"status": 400}, {"json": "error.message", "matches": "(?i)too long|context"}],
+    "expect": [
+        {"status": 400},
+        {"json": "error.message", "matches": "(?i)too long|context"},
+    ],
     "over_context": {"var": "over", "ratio": 1.2},
 }
 
 
 def test_over_context_sizes_the_prompt_from_the_card_and_the_refusal_is_checked():
     client = Window(window=1000)
-    out = executors.executor("http_case")(cell([OVER]), Ctx(client=client, vars={"model": "m"}))
+    out = executors.executor("http_case")(
+        cell([OVER]), Ctx(client=client, vars={"model": "m"})
+    )
     assert out.status == "PASS"
     assert client.sent == [1200]  # 1000-token window x 1.2 words
     assert out.evidence["over_context"] == {"over": {"window": 1000, "words": 1200}}
@@ -161,14 +217,17 @@ def test_over_context_sizes_the_prompt_from_the_card_and_the_refusal_is_checked(
 def test_a_server_without_the_context_guard_fails_the_refusal():  # negative control
     with pytest.raises(executors.Fail, match="status 200, expected \\[400\\]"):
         executors.executor("http_case")(
-            cell([OVER]), Ctx(client=Window(window=1000, guard=False), vars={"model": "m"})
+            cell([OVER]),
+            Ctx(client=Window(window=1000, guard=False), vars={"model": "m"}),
         )
 
 
 def test_a_prompt_that_does_not_exceed_the_window_is_not_an_overflow():  # negative control on the sizing
     step = {**OVER, "over_context": {"var": "over", "ratio": 0.5}}
     with pytest.raises(executors.Fail, match="status 200, expected \\[400\\]"):
-        executors.executor("http_case")(cell([step]), Ctx(client=Window(window=1000), vars={"model": "m"}))
+        executors.executor("http_case")(
+            cell([step]), Ctx(client=Window(window=1000), vars={"model": "m"})
+        )
 
 
 def test_a_card_without_a_context_length_fails():
@@ -179,7 +238,11 @@ def test_a_card_without_a_context_length_fails():
 
 
 def test_over_context_validation():
-    for bad in ({"var": "x", "ratio": 1.0}, {"ratio": 1.2}, {"var": "x", "ratio": 2, "extra": 1}):
+    for bad in (
+        {"var": "x", "ratio": 1.0},
+        {"ratio": 1.2},
+        {"var": "x", "ratio": 2, "extra": 1},
+    ):
         assert executors.lint(cell([{**OVER, "over_context": bad}])), bad
     assert executors.lint(cell([OVER])) == []
 
@@ -199,21 +262,34 @@ def test_file_content_takes_saved_values():
         "method": "POST",
         "path": "/v1/files",
         "data": {"purpose": "batch"},
-        "files": {"file": {"filename": "${name}.jsonl", "content": '{"model": "${model}"}\n'}},
+        "files": {
+            "file": {"filename": "${name}.jsonl", "content": '{"model": "${model}"}\n'}
+        },
         "expect": [{"status": 200}],
     }
-    executors.executor("http_case")(cell([step]), Ctx(client=Upload(), vars={"model": "m", "name": "batch"}))
+    executors.executor("http_case")(
+        cell([step]), Ctx(client=Upload(), vars={"model": "m", "name": "batch"})
+    )
     fname, content, _ = seen["file"]
     assert fname == "batch.jsonl" and content == b'{"model": "m"}\n'
-
 
 
 # ── expect operator: at least N distinct words ───────────────────────────────────────────────────
 
 
 def test_distinct_words_counts_case_folded_words():
-    assert ex.check({"text": True, "distinct_words_gte": 3}, 200, {}, None, "One two THREE") is None
-    assert ex.check({"text": True, "distinct_words_gte": 3}, 200, {}, None, "the the The cat") is not None
+    assert (
+        ex.check(
+            {"text": True, "distinct_words_gte": 3}, 200, {}, None, "One two THREE"
+        )
+        is None
+    )
+    assert (
+        ex.check(
+            {"text": True, "distinct_words_gte": 3}, 200, {}, None, "the the The cat"
+        )
+        is not None
+    )
 
 
 def test_distinct_words_validation():
@@ -224,25 +300,38 @@ def test_distinct_words_validation():
 
 def test_distinct_words_in_an_http_step_fails_a_repeating_answer():  # negative control
     client = Window(window=10**6)
-    client.request = lambda method, path, **kw: Resp(body={"choices": [{"message": {"content": "no no no no no no no no"}}]})
+    client.request = lambda method, path, **kw: Resp(
+        body={"choices": [{"message": {"content": "no no no no no no no no"}}]}
+    )
     step = {
         "method": "POST",
         "path": "/v1/chat/completions",
         "json": {"messages": []},
-        "expect": [{"status": 200}, {"json": "choices.0.message.content", "distinct_words_gte": 4}],
+        "expect": [
+            {"status": 200},
+            {"json": "choices.0.message.content", "distinct_words_gte": 4},
+        ],
     }
     with pytest.raises(executors.Fail, match="distinct_words_gte 4"):
         executors.executor("http_case")(cell([step]), Ctx(client=client))
 
 
-
 def test_lookup_filters_a_list_by_key_and_joined_len_gte_measures_the_join():
     from yunshu_verify import expect as ex
 
-    body = {"events": [{"type": "text", "delta": "pine"}, {"type": "audio", "delta": "AAAA"}, {"type": "text", "delta": "apple"}, {"type": "done"}]}
+    body = {
+        "events": [
+            {"type": "text", "delta": "pine"},
+            {"type": "audio", "delta": "AAAA"},
+            {"type": "text", "delta": "apple"},
+            {"type": "done"},
+        ]
+    }
     assert ex.lookup(body, "events.?type=text.delta") == ["pine", "apple"]
     assert ex.lookup(body, "events.?type=audio.delta") == ["AAAA"]
-    assert ex.OPS["joined_len_gte"](["AAAA", "BB"], 6) and not ex.OPS["joined_len_gte"](["AAAA"], 6)
+    assert ex.OPS["joined_len_gte"](["AAAA", "BB"], 6) and not ex.OPS["joined_len_gte"](
+        ["AAAA"], 6
+    )
 
 
 def test_png_fixture_takes_an_optional_size():

@@ -49,7 +49,12 @@ def test_shipped_batch_cell_passes_on_the_scripted_engine(served):
 
 def test_a_poll_that_never_reaches_its_state_fails(served):
     def edit(steps):
-        steps[2]["poll"] = {"until": ["never-reached"], "field": "processing_status", "every": 0.2, "within": 1}
+        steps[2]["poll"] = {
+            "until": ["never-reached"],
+            "field": "processing_status",
+            "every": 0.2,
+            "within": 1,
+        }
 
     out = _run(_seed(BATCH, edit), served)
     assert out.status == "FAIL" and any("still" in r for r in out.reasons), out.reasons
@@ -60,7 +65,9 @@ def test_a_poll_answered_with_an_error_status_fails(served):
         steps[2]["path"] = "/v1/messages/batches/msgbatch_nope"
 
     out = _run(_seed(BATCH, edit), served)
-    assert out.status == "FAIL" and any("answered 404" in r for r in out.reasons), out.reasons
+    assert out.status == "FAIL" and any("answered 404" in r for r in out.reasons), (
+        out.reasons
+    )
 
 
 def test_a_wrong_request_count_fails(served):
@@ -68,7 +75,9 @@ def test_a_wrong_request_count_fails(served):
         steps[2]["expect"][2]["eq"] = 3  # request_counts.succeeded is 2
 
     out = _run(_seed(BATCH, edit), served)
-    assert out.status == "FAIL" and any("request_counts.succeeded" in r for r in out.reasons), out.reasons
+    assert out.status == "FAIL" and any(
+        "request_counts.succeeded" in r for r in out.reasons
+    ), out.reasons
 
 
 def test_results_that_lack_a_custom_id_fail(served):
@@ -81,7 +90,9 @@ def test_results_that_lack_a_custom_id_fail(served):
 
 def test_a_batch_left_undeleted_fails_the_404_after_delete(served):
     def edit(steps):
-        steps[9]["expect"] = [{"status": 200}]  # the retrieve after delete must be a 404
+        steps[9]["expect"] = [
+            {"status": 200}
+        ]  # the retrieve after delete must be a 404
 
     out = _run(_seed(BATCH, edit), served)
     assert out.status == "FAIL", out.reasons

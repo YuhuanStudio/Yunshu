@@ -879,7 +879,8 @@ def test_job_end_sweeps_a_background_child_that_ignored_sigint(q, tmp_path):
 
     pidfile = tmp_path / "child.pid"
     root = subprocess.Popen(
-        ["/bin/sh", "-c", f"sleep 60 & echo $! > {pidfile}; wait"], start_new_session=True
+        ["/bin/sh", "-c", f"sleep 60 & echo $! > {pidfile}; wait"],
+        start_new_session=True,
     )
     for _ in range(100):
         if pidfile.exists() and pidfile.read_text().strip():

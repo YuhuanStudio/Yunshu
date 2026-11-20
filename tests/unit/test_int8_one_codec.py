@@ -4,10 +4,9 @@ The int8 layouts (Int8KVCache rows, Slots slot pools, the window write in blocks
 one quantizer: the same bf16 K/V gives bit-equal codes and scales whichever path writes them, and
 dequantize_kv reproduces bf16(code * scale)."""
 
+import mlx.core as mx
 import numpy as np
 import pytest
-
-import mlx.core as mx
 
 pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs Metal")
 
@@ -75,7 +74,7 @@ def test_c_slot_pool_round_trip_matches_codec(d):
     slots.write_codes(0, slot, cache, T)
     out = slots.read_prefix(0, slot, T)
     assert out is not None and len(out) == 4
-    for got, want in zip(out, (kq, vq, ks, vs)):
+    for got, want in zip(out, (kq, vq, ks, vs), strict=False):
         assert got.shape == want.shape
         assert mx.array_equal(got, want).item()
 

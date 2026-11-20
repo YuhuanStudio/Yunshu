@@ -7,14 +7,21 @@ from yunshu_engine.model_card import ModelCard, _apply_engine, _prefix_cache
 
 
 def test_sliding_window_config_predicts_unsupported_but_the_loaded_engine_wins():
-    pred = _prefix_cache("vlm", {}, {"layer_types": ["sliding_attention", "full_attention"]})
+    pred = _prefix_cache(
+        "vlm", {}, {"layer_types": ["sliding_attention", "full_attention"]}
+    )
     assert pred["supported"] is False and pred["reason"]
     card = ModelCard.__new__(ModelCard)
     card.prefix_cache = dict(pred)
     engine = SimpleNamespace(get_stats=lambda: {"apc": {"memory_max_bytes": 123}})
     _apply_engine(card, engine)
-    assert card.prefix_cache["supported"] is True and card.prefix_cache["active"] is True
-    assert card.prefix_cache["reason"] is None and card.prefix_cache["memory_max_bytes"] == 123
+    assert (
+        card.prefix_cache["supported"] is True and card.prefix_cache["active"] is True
+    )
+    assert (
+        card.prefix_cache["reason"] is None
+        and card.prefix_cache["memory_max_bytes"] == 123
+    )
 
 
 def test_an_engine_without_a_prefix_cache_leaves_the_claim_alone():

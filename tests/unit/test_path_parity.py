@@ -199,7 +199,8 @@ def test_orphan_modules_are_exactly_the_declared_ones():
         if name.startswith("yunshu_engine.")
         and p.name != "__init__.py"
         and (
-            _is_kernel(name.split(".")) or _is_driver(name.split("."))
+            _is_kernel(name.split("."))
+            or _is_driver(name.split("."))
             or OPT_PATTERNS.match(name.split(".")[-1])
         )
     }

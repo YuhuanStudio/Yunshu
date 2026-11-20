@@ -43,7 +43,9 @@ _ms: dict[str, float] = {}
 def snapshot() -> dict[str, dict]:
     """``{name: {count, last_ms}}``; ``last_ms`` is the last ``timed`` duration, else null."""
     with _lock:
-        return {k: {"count": v, "last_ms": _ms.get(k)} for k, v in sorted(_counts.items())}
+        return {
+            k: {"count": v, "last_ms": _ms.get(k)} for k, v in sorted(_counts.items())
+        }
 
 
 def reset() -> None:

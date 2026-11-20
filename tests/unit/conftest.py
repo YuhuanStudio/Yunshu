@@ -28,8 +28,8 @@ import pytest
 
 # helper modules next to the tests (fullcmp_pin_io) import by bare name, whichever file runs first
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from m5_gpu_gate import inside_gpuq, m5_gpu_run_here  # noqa: E402
 from bench_guard import bench_missing  # noqa: E402
+from m5_gpu_gate import inside_gpuq, m5_gpu_run_here  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -206,7 +206,13 @@ def _restore_expert_stream_state():
         for n in names:
             if hasattr(es, n):
                 v = getattr(es, n)
-                out[n] = list(v) if isinstance(v, list) else dict(v) if isinstance(v, dict) else v
+                out[n] = (
+                    list(v)
+                    if isinstance(v, list)
+                    else dict(v)
+                    if isinstance(v, dict)
+                    else v
+                )
         return out
 
     es = _sys.modules.get("yunshu_engine.expert_stream")
@@ -219,7 +225,11 @@ def _restore_expert_stream_state():
         if not hasattr(es, n):
             continue
         cur = getattr(es, n)
-        want = saved[n] if saved is not None and n in saved else ([0] if n == "_ATTACHED" else None)
+        want = (
+            saved[n]
+            if saved is not None and n in saved
+            else ([0] if n == "_ATTACHED" else None)
+        )
         if isinstance(cur, list) and isinstance(want, list):
             cur[:] = want
         elif isinstance(cur, dict) and isinstance(want, dict):

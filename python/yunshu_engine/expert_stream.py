@@ -35,7 +35,9 @@ logger = logging.getLogger(__name__)
 
 _PROJS = ("gate_proj", "up_proj", "down_proj")
 _KINDS = ("weight", "scales", "biases")
-_NAME = re.compile(r"(?:^|\.)layers\.(\d+)\.(?:.*\.)?switch_mlp\.(gate_proj|up_proj|down_proj)\.(weight|scales|biases)$")
+_NAME = re.compile(
+    r"(?:^|\.)layers\.(\d+)\.(?:.*\.)?switch_mlp\.(gate_proj|up_proj|down_proj)\.(weight|scales|biases)$"
+)
 _DTYPES = {
     "BF16": mx.bfloat16,
     "F16": mx.float16,
@@ -45,6 +47,8 @@ _DTYPES = {
     "I32": mx.int32,
 }
 MIN_RESIDENT = 0.10  # smallest resident share the automatic choice picks
+
+
 def _expert_key(name: str) -> tuple[int, str, str] | None:
     """(layer, projection, kind) of a routed-expert tensor that streaming serves; None for anything else
     (draft-head experts and every non-expert tensor stay in the checkpoint's shards)."""
@@ -63,8 +67,16 @@ class Slice:
 
     __slots__ = ("path", "offset", "nbytes", "shape", "dtype")
 
-    def __init__(self, path: str, offset: int, nbytes: int, shape: tuple, dtype: Any) -> None:
-        self.path, self.offset, self.nbytes, self.shape, self.dtype = path, offset, nbytes, shape, dtype
+    def __init__(
+        self, path: str, offset: int, nbytes: int, shape: tuple, dtype: Any
+    ) -> None:
+        self.path, self.offset, self.nbytes, self.shape, self.dtype = (
+            path,
+            offset,
+            nbytes,
+            shape,
+            dtype,
+        )
 
 
 class ExpertFiles:
@@ -102,7 +114,9 @@ class ExpertFiles:
             shape = tuple(ent["shape"])
             experts = shape[0]
             if (hi - lo) % experts:
-                raise StreamError(f"{name}: {hi - lo} bytes do not split into {experts} experts")
+                raise StreamError(
+                    f"{name}: {hi - lo} bytes do not split into {experts} experts"
+                )
             self.num_experts[lid] = experts
             self.layers.setdefault(lid, {})[(proj, kind)] = Slice(
                 path, base + lo, (hi - lo) // experts, shape[1:], _DTYPES[ent["dtype"]]
@@ -117,9 +131,13 @@ class ExpertFiles:
         from . import estream_io
 
         if not estream_io.available():
-            raise StreamError("expert streaming needs Metal fast resource loading (MTLIOCommandQueue), not available on this machine")
+            raise StreamError(
+                "expert streaming needs Metal fast resource loading (MTLIOCommandQueue), not available on this machine"
+            )
 
-    def read_into(self, layer: int, experts: list[int], dests: dict[tuple[str, str], list[int]]) -> int:
+    def read_into(
+        self, layer: int, experts: list[int], dests: dict[tuple[str, str], list[int]]
+    ) -> int:
         """Read ``experts`` of one layer straight into memory at ``dests[(proj, kind)][i]`` (the address where expert ``i``'s
         tensor goes): every tensor of every expert in one batch of Metal IO loads, no host buffer, no ``mx.array`` copy.
         The addresses are slots of an evaluated MLX array (unified memory); the caller guarantees nothing computes on those
@@ -135,8 +153,12 @@ class ExpertFiles:
                 h = self._eio[sl.path] = estream_io.open_file(sl.path)
                 self._size[sl.path] = os.path.getsize(sl.path)
             for i, e in enumerate(experts):
-                if sl.offset + (e + 1) * sl.nbytes > self._size[sl.path]:  # Metal IO does not report a read past the end
-                    raise StreamError(f"{sl.path}: expert {e} lies past the end of the file (truncated checkpoint?)")
+                if (
+                    sl.offset + (e + 1) * sl.nbytes > self._size[sl.path]
+                ):  # Metal IO does not report a read past the end
+                    raise StreamError(
+                        f"{sl.path}: expert {e} lies past the end of the file (truncated checkpoint?)"
+                    )
                 hs.append(h)
                 offs.append(sl.offset + e * sl.nbytes)
                 sizes.append(sl.nbytes)
@@ -145,12 +167,27 @@ class ExpertFiles:
         estream_io.read(hs, offs, sizes, ptrs)
         return total
 
-    def read_rows(self, layer: int, experts: list[int]) -> dict[tuple[str, str], mx.array]:
+    def read_rows(
+        self, layer: int, experts: list[int]
+    ) -> dict[tuple[str, str], mx.array]:
         """The tensors of ``experts`` of one layer as fresh evaluated arrays ``[n, ...]`` (loaded in place by Metal IO)."""
-        rows = {k: mx.zeros((len(experts), *sl.shape), dtype=sl.dtype) for k, sl in self.layers[layer].items()}
+        rows = {
+            k: mx.zeros((len(experts), *sl.shape), dtype=sl.dtype)
+            for k, sl in self.layers[layer].items()
+        }
         mx.eval(list(rows.values()))
         addr = _arena_addresses(rows)
-        self.read_into(layer, experts, {k: [addr[k] + i * self.layers[layer][k].nbytes for i in range(len(experts))] for k in rows})
+        self.read_into(
+            layer,
+            experts,
+            {
+                k: [
+                    addr[k] + i * self.layers[layer][k].nbytes
+                    for i in range(len(experts))
+                ]
+                for k in rows
+            },
+        )
         return rows
 
     def close(self) -> None:
@@ -215,7 +252,10 @@ def layer_expert_bytes(model_dir: str | Path) -> int:
     except StreamError:
         return 0
     try:
-        return max((e * files.expert_bytes(lid) for lid, e in files.num_experts.items()), default=0)
+        return max(
+            (e * files.expert_bytes(lid) for lid, e in files.num_experts.items()),
+            default=0,
+        )
     finally:
         files.close()
 
@@ -229,13 +269,21 @@ def _arena_addresses(arrays: dict) -> dict[tuple[str, str], int]:
         raw = arr.view(mx.uint8)
         mx.eval(raw)
         view = np.asarray(memoryview(raw))
-        if view.base is None or not view.flags.writeable or view.size != int(np.prod(arr.shape)) * arr.dtype.size:
-            raise StreamError(f"arena tensor {key} is not addressable in place; this reader cannot load into it")
+        if (
+            view.base is None
+            or not view.flags.writeable
+            or view.size != int(np.prod(arr.shape)) * arr.dtype.size
+        ):
+            raise StreamError(
+                f"arena tensor {key} is not addressable in place; this reader cannot load into it"
+            )
         view.reshape(-1)[0] = 0x5A
         seen = np.array(arr.reshape(-1)[:1].view(mx.uint8))[0]
         view.reshape(-1)[0] = 0
         if int(seen) != 0x5A:
-            raise StreamError(f"arena tensor {key}: the address does not alias the array storage")
+            raise StreamError(
+                f"arena tensor {key}: the address does not alias the array storage"
+            )
         out[key] = int(view.__array_interface__["data"][0])
     return out
 
@@ -247,13 +295,16 @@ class LayerArena:
         self.files, self.layer = files, layer
         self.num_experts = files.num_experts[layer]
         self.slots = max(1, min(slots, self.num_experts))
-        self.slot_of: dict[int, int] = OrderedDict()  # expert -> slot, LRU first
+        self.slot_of: OrderedDict[int, int] = OrderedDict()  # expert -> slot, LRU first
         self.free = list(range(self.slots))
         self.arrays: dict[tuple[str, str], mx.array] = {}
         for (proj, kind), sl in files.layers[layer].items():
             mod = getattr(switch, proj)
             cur = getattr(mod, kind)
-            if tuple(cur.shape) != (self.num_experts, *sl.shape) or cur.dtype != sl.dtype:
+            if (
+                tuple(cur.shape) != (self.num_experts, *sl.shape)
+                or cur.dtype != sl.dtype
+            ):
                 raise StreamError(
                     f"layer {layer} {proj}.{kind}: model has {tuple(cur.shape)} {cur.dtype}, "
                     f"file has {(self.num_experts, *sl.shape)} {sl.dtype}"
@@ -262,18 +313,39 @@ class LayerArena:
             setattr(mod, kind, arr)
             self.arrays[(proj, kind)] = arr
         mx.eval(list(self.arrays.values()))
-        self._slot_bytes = {key: int(np.prod(arr.shape[1:])) * arr.dtype.size for key, arr in self.arrays.items()}
-        self._addr = _arena_addresses(self.arrays)  # storage address of each arena tensor: misses load straight into the slots
+        self._slot_bytes = {
+            key: int(np.prod(arr.shape[1:])) * arr.dtype.size
+            for key, arr in self.arrays.items()
+        }
+        self._addr = _arena_addresses(
+            self.arrays
+        )  # storage address of each arena tensor: misses load straight into the slots
         self.hits = self.misses = self.evictions = 0
         self.bytes_read = 0
-        self.count = np.zeros(self.num_experts)  # how often each expert was routed to (the routing profile of this session)
+        self.count = np.zeros(
+            self.num_experts
+        )  # how often each expert was routed to (the routing profile of this session)
         self.recorder: Any = None  # optional callable(layer, host picks [rows, k]): routing traces for offline replay
-        self.map = mx.zeros((self.num_experts,), dtype=mx.int32)  # expert -> slot on the device (valid for resident experts)
+        self.map = mx.zeros(
+            (self.num_experts,), dtype=mx.int32
+        )  # expert -> slot on the device (valid for resident experts)
         self.warm = False
-        self.pending: list[mx.array] = []  # lazy results that still read this arena's slots (see reads / settle)
-        self.unregistered = False  # a chunk was yielded and its result not registered yet (see chunks)
+        self.pending: list[
+            mx.array
+        ] = []  # lazy results that still read this arena's slots (see reads / settle)
+        self.unregistered = (
+            False  # a chunk was yielded and its result not registered yet (see chunks)
+        )
         self.dry = False  # probe mode: calls run on the arena's current bytes, no routing sync and no reads (see dry_run)
-        self.t = {"sync": 0.0, "read": 0.0, "remap": 0.0, "dispatch": 0.0, "build": 0.0, "calls": 0, "miss_calls": 0}
+        self.t = {
+            "sync": 0.0,
+            "read": 0.0,
+            "remap": 0.0,
+            "dispatch": 0.0,
+            "build": 0.0,
+            "calls": 0,
+            "miss_calls": 0,
+        }
 
     def reads(self, *results: mx.array) -> None:
         """Register lazy ``results`` that read this arena's slots. A miss loads its experts in place over slots, outside
@@ -314,16 +386,25 @@ class LayerArena:
             if free:
                 targets.append(free.pop())
             else:
-                victim = next(v for v in self.slot_of if v not in pin and v not in victims)
+                victim = next(
+                    v for v in self.slot_of if v not in pin and v not in victims
+                )
                 victims.append(victim)
                 targets.append(self.slot_of[victim])
         if self.unregistered:
-            raise StreamError(f"layer {self.layer}: a chunk's result was not registered with arena.reads() before the next load")
+            raise StreamError(
+                f"layer {self.layer}: a chunk's result was not registered with arena.reads() before the next load"
+            )
         t0 = time.perf_counter()
         self.settle()  # a lazy result built from the previous call may still read the slots about to be overwritten
-        dests = {k: [self._addr[k] + s * self._slot_bytes[k] for s in targets] for k in self.arrays}
+        dests = {
+            k: [self._addr[k] + s * self._slot_bytes[k] for s in targets]
+            for k in self.arrays
+        }
         try:
-            nread = self.files.read_into(self.layer, missing, dests)  # a failed load raises before anything is published
+            nread = self.files.read_into(
+                self.layer, missing, dests
+            )  # a failed load raises before anything is published
         except BaseException:
             # A failed load may have half-filled the evicted slots: their experts are unmapped, nothing is published.
             for v in victims:
@@ -335,9 +416,11 @@ class LayerArena:
             del self.slot_of[v]
         self.evictions += len(victims)
         self.free = free
-        for e, s in zip(missing, targets):
+        for e, s in zip(missing, targets, strict=False):
             self.slot_of[e] = s
-        self.map[mx.array(np.asarray(missing, dtype=np.int32))] = mx.array(np.asarray(targets, dtype=np.int32))
+        self.map[mx.array(np.asarray(missing, dtype=np.int32))] = mx.array(
+            np.asarray(targets, dtype=np.int32)
+        )
         self.warm = len(self.slot_of) == self.num_experts
         self.bytes_read += nread
         return {e: self.slot_of[e] for e in wanted}
@@ -356,12 +439,15 @@ class LayerArena:
         host = np.asarray(picks)
         if self.recorder is not None:
             self.recorder(self.layer, host)
-        lo, cur = 0, set()
+        lo = 0
+        cur: set[int] = set()
         try:
             for r in range(host.shape[0]):
                 row = {int(e) for e in host[r]}
                 if len(row) > self.slots:
-                    raise StreamError(f"layer {self.layer}: {len(row)} experts for one row, arena has {self.slots} slots")
+                    raise StreamError(
+                        f"layer {self.layer}: {len(row)} experts for one row, arena has {self.slots} slots"
+                    )
                 if len(cur | row) > self.slots:
                     self.ensure(sorted(cur))
                     self.unregistered = True
@@ -372,7 +458,9 @@ class LayerArena:
             self.unregistered = True
             yield lo, host.shape[0]
         except BaseException:
-            self.unregistered = False  # the call is being abandoned: nothing is left to protect
+            self.unregistered = (
+                False  # the call is being abandoned: nothing is left to protect
+            )
             raise
 
     def stack(self, distinct: list[int]) -> dict[tuple[str, str], mx.array]:
@@ -387,7 +475,9 @@ class LayerArena:
         miss_idx = mx.array(np.asarray(missing, dtype=np.int32)) if missing else None
         out = {}
         for (proj, kind), arr in self.arrays.items():
-            full = mx.take(arr, self.map, axis=0)  # resident experts' rows are valid, the others are overwritten
+            full = mx.take(
+                arr, self.map, axis=0
+            )  # resident experts' rows are valid, the others are overwritten
             if missing:
                 full[miss_idx] = data[(proj, kind)]
             out[(proj, kind)] = full
@@ -405,7 +495,9 @@ class LayerArena:
         """Load every expert (a full arena): afterwards ``warm`` holds and calls never sync with the host."""
         for i in range(0, self.num_experts, batch):
             self.ensure(list(range(i, min(i + batch, self.num_experts))))
-            mx.eval(list(self.arrays.values()))  # materialise per batch: no pile of pending writes holding every row
+            mx.eval(
+                list(self.arrays.values())
+            )  # materialise per batch: no pile of pending writes holding every row
 
 
 _LAST_EXIT = [0.0]
@@ -415,7 +507,7 @@ class StreamedSwitch:
     """Drop-in for a ``SwitchGLU``: same call, experts served from a ``LayerArena``."""
 
     def __init__(self, inner: Any, arena: LayerArena) -> None:
-        self.inner = inner
+        self.inner: Callable[..., mx.array] = inner
         self.arena = arena
 
     # No attribute delegation on purpose: code that finds ``up_proj`` / ``gate_proj`` / ``down_proj`` on a switch
@@ -429,7 +521,9 @@ class StreamedSwitch:
         tm = self.arena.t
         if self.arena.dry:  # memory probe: the staged call's shapes and allocations, no reads (values are meaningless)
             return self._staged(x, indices, [])
-        if self.arena.warm:  # every expert resident: slot ids come from the device map, no host sync
+        if (
+            self.arena.warm
+        ):  # every expert resident: slot ids come from the device map, no host sync
             tm["calls"] += 1
             return self.inner(x, mx.take(self.arena.map, indices).astype(indices.dtype))
         t0 = time.perf_counter()
@@ -440,7 +534,9 @@ class StreamedSwitch:
         distinct = [int(e) for e in np.unique(host)]
         tm["sync"] += time.perf_counter() - t0
         tm["calls"] += 1
-        if _RUN is not None and _RUN.owns():  # prefill spans of one prompt run layer by layer (see layer_major)
+        if (
+            _RUN is not None and _RUN.owns()
+        ):  # prefill spans of one prompt run layer by layer (see layer_major)
             return self._on_stack(x, indices, _RUN.wait(self.arena, distinct))
         if len(distinct) <= self.arena.slots:
             self.arena.ensure(distinct)
@@ -470,18 +566,33 @@ class StreamedSwitch:
         return out
 
 
-PENDING_BYTES = 1 << 20  # a lazy result bigger than this is evaluated at once instead of being held for the next load
+PENDING_BYTES = (
+    1 << 20
+)  # a lazy result bigger than this is evaluated at once instead of being held for the next load
 STEP_TOKENS = 16384  # prompt tokens one idle prefill step covers when experts stream (the spans of a step share each layer's reads)
 APC_GRID = 2048  # the prefix cache's checkpoint grid (a checkpoint every 2048 prompt tokens): how many a step can hold
-LAYER_MAJOR = {"steps": 0, "spans": 0, "stacks": 0, "snapshots": 0, "declined": 0, "fallback_rows": 0, "skipped": 0}  # engagement counters of layer-major prefill (steps run, spans in them, stacks built)
+LAYER_MAJOR = {
+    "steps": 0,
+    "spans": 0,
+    "stacks": 0,
+    "snapshots": 0,
+    "declined": 0,
+    "fallback_rows": 0,
+    "skipped": 0,
+}  # engagement counters of layer-major prefill (steps run, spans in them, stacks built)
 _RUN: Any = None
+
+
 def streams(model: Any) -> bool:
     """This model streams experts (some layer's ``switch_mlp`` is a ``StreamedSwitch``). Per model, not per process: a
     server that unloaded a streamed model and loaded another must not run the second one's prefill as a streamed one."""
     named = getattr(model, "named_modules", None)
     if named is None:
         return False
-    return any(isinstance(getattr(mod, "switch_mlp", None), StreamedSwitch) for _, mod in named())
+    return any(
+        isinstance(getattr(mod, "switch_mlp", None), StreamedSwitch)
+        for _, mod in named()
+    )
 
 
 def release(arenas: list[LayerArena] | None) -> None:
@@ -511,11 +622,17 @@ class _LayerMajor:
     parks it at the one place all of them share (the expert call) without touching any of those forwards, on the one
     thread that owns the MLX stream and the per-call model state (threads would break both)."""
 
-    def __init__(self, fns: list[Callable[[], Any]], taps: list[Callable[[int, int | None], None] | None] | None = None) -> None:
+    def __init__(
+        self,
+        fns: list[Callable[[], Any]],
+        taps: list[Callable[[int, int | None], None] | None] | None = None,
+    ) -> None:
         import contextvars
 
         self.taps = taps or [None] * len(fns)
-        self.upto = [-1] * len(fns)  # per span: the last layer whose cache the span has finished updating
+        self.upto = [-1] * len(
+            fns
+        )  # per span: the last layer whose cache the span has finished updating
 
         self.main = greenlet.getcurrent()
         self.results: list[Any] = [None] * len(fns)
@@ -558,7 +675,9 @@ class _LayerMajor:
 
     def run(self) -> list[Any]:
         try:
-            for k in range(len(self.glets)):  # in prompt order: span k starts after span k-1 passed its first layer
+            for k in range(
+                len(self.glets)
+            ):  # in prompt order: span k starts after span k-1 passed its first layer
                 self._advance(k)
             while self.parked:
                 first = min(self.parked)
@@ -591,7 +710,11 @@ def layer_major(fns: list[Callable[[], Any]], taps: list | None = None) -> list[
         LAYER_MAJOR["steps"] += 1
         LAYER_MAJOR["spans"] += len(fns)
         LAYER_MAJOR["stacks"] += run.stacks_built
-        logger.info("layer-major prefill: %d spans, %d layer stacks read once", len(fns), run.stacks_built)
+        logger.info(
+            "layer-major prefill: %d spans, %d layer stacks read once",
+            len(fns),
+            run.stacks_built,
+        )
         return out
     finally:
         _RUN = None
@@ -623,7 +746,9 @@ def attach(
     the checkpoint, None forces the plain policy (equal shares, empty start, LRU), a dict {layer: counts} is used as is."""
     ExpertFiles.require()
     files = ExpertFiles(model_dir)
-    found: list[tuple[Any, int, int, Any]] = []  # (module, layer, floor, original switch)
+    found: list[
+        tuple[Any, int, int, Any]
+    ] = []  # (module, layer, floor, original switch)
     for name, mod in model.named_modules():
         sw = getattr(mod, "switch_mlp", None)
         m = re.search(r"layers\.(\d+)(?:\.|$)", name)
@@ -632,7 +757,9 @@ def attach(
         lid = int(m.group(1))
         if lid not in files.layers:
             continue
-        floor = int(getattr(mod, "top_k", getattr(mod, "num_experts_per_tok", 1)) or 1)  # one row's experts must fit
+        floor = int(
+            getattr(mod, "top_k", getattr(mod, "num_experts_per_tok", 1)) or 1
+        )  # one row's experts must fit
         found.append((mod, lid, floor, sw))
     if not found:
         raise StreamError("attach: no switch_mlp layer matched the checkpoint")
@@ -640,7 +767,12 @@ def attach(
     experts = {lid: files.num_experts[lid] for lid in layers}
     floors = {lid: min(fl, experts[lid]) for _, lid, fl, _ in found}
     uniform = {
-        lid: max(floors[lid], int(round(slots * e)) if isinstance(slots, float) and slots <= 1.0 else int(slots))
+        lid: max(
+            floors[lid],
+            int(round(slots * e))
+            if isinstance(slots, float) and slots <= 1.0
+            else int(slots),
+        )
         for lid, e in experts.items()
     }
     if isinstance(profile, str) and profile == "auto":
@@ -649,7 +781,9 @@ def attach(
         profile = expert_policy.load_profile(model_dir, paths.home())
     n_of = uniform
     if profile is not None and set(layers) <= set(profile):
-        n_of = expert_policy.layer_slots(profile, layers, experts, floors, sum(uniform.values()))
+        n_of = expert_policy.layer_slots(
+            profile, layers, experts, floors, sum(uniform.values())
+        )
     arenas: list[LayerArena] = []
     for mod, lid, _, sw in found:
         arena = LayerArena(files, lid, n_of[lid], sw)
@@ -672,7 +806,9 @@ def save_profile(arenas: list[LayerArena], model_dir: str | Path) -> Path | None
     if not new:
         return None
     home = paths.home()
-    merged = expert_policy.merge_counts(expert_policy.load_profile(model_dir, home), new)
+    merged = expert_policy.merge_counts(
+        expert_policy.load_profile(model_dir, home), new
+    )
     return expert_policy.save_learned_profile(model_dir, merged, home)
 
 

@@ -11,7 +11,10 @@ def test_declaring_lossless():
 
 def test_speed_stages_dropped_only_when_every_mode_passes_without_speed_pairs():
     stages = ["smoke", "identity", "speed", "conc"]
-    ok = [{"status": "PASS", "speed_pairs": False}, {"status": "PASS", "speed_pairs": False}]
+    ok = [
+        {"status": "PASS", "speed_pairs": False},
+        {"status": "PASS", "speed_pairs": False},
+    ]
     kept, why = rg.stages_after_gate(stages, ok)
     assert kept == ["smoke", "identity"] and "skipped" in why
     kept, _ = rg.stages_after_gate(stages, [{"status": "PASS", "speed_pairs": True}])
@@ -22,7 +25,18 @@ def test_speed_stages_dropped_only_when_every_mode_passes_without_speed_pairs():
 def _ns(**kw):
     import argparse
 
-    d = dict(base="main", cand="x", model="m", suite="smoke,identity,speed", env=[], cand_env=[], base_env=[], models_dir=None, refactor=False, no_refequiv=False)
+    d = dict(
+        base="main",
+        cand="x",
+        model="m",
+        suite="smoke,identity,speed",
+        env=[],
+        cand_env=[],
+        base_env=[],
+        models_dir=None,
+        refactor=False,
+        no_refequiv=False,
+    )
     d.update(kw)
     return argparse.Namespace(**d)
 
@@ -32,7 +46,9 @@ def _fake(monkeypatch, message, results, rc=0):
 
     from yunshu_verify import cli
 
-    monkeypatch.setattr(cli.abrun, "resolve_arm", lambda *a, **k: SimpleNamespace(commit="c" * 40))
+    monkeypatch.setattr(
+        cli.abrun, "resolve_arm", lambda *a, **k: SimpleNamespace(commit="c" * 40)
+    )
     monkeypatch.setattr(cli.abrun, "git", lambda *a, **k: message)
     calls = []
 
@@ -46,17 +62,25 @@ def _fake(monkeypatch, message, results, rc=0):
 
 
 def test_a_declared_refactor_runs_refequiv_first_and_skips_speed(monkeypatch):
-    cli, calls = _fake(monkeypatch, "refactor: split", [{"status": "PASS", "speed_pairs": False}])
+    cli, calls = _fake(
+        monkeypatch, "refactor: split", [{"status": "PASS", "speed_pairs": False}]
+    )
     a = _ns()
     assert cli._refactor_gate(a) is None and len(calls) == 1
     assert a.suite == "smoke,identity"
 
 
-def test_a_failed_refequiv_ends_the_run_and_an_ordinary_commit_skips_the_gate(monkeypatch):
+def test_a_failed_refequiv_ends_the_run_and_an_ordinary_commit_skips_the_gate(
+    monkeypatch,
+):
     cli, calls = _fake(monkeypatch, "refactor: split", [{"status": "FAIL"}], rc=1)
     assert cli._refactor_gate(_ns()) == 1
     cli, calls = _fake(monkeypatch, "perf: faster", [])
     a = _ns()
-    assert cli._refactor_gate(a) is None and calls == [] and a.suite == "smoke,identity,speed"
+    assert (
+        cli._refactor_gate(a) is None
+        and calls == []
+        and a.suite == "smoke,identity,speed"
+    )
     cli, calls = _fake(monkeypatch, "refactor: x", [])
     assert cli._refactor_gate(_ns(cand_env=["A=1"])) is None and calls == []

@@ -7,6 +7,7 @@ A capture is ``{window: [{"token_id", "logprob", "top_logprobs": [{"token_id", "
 from __future__ import annotations
 
 import math
+from typing import Any
 
 EPS = 1e-12
 
@@ -61,10 +62,8 @@ def compare_windows(ref: dict, cand: dict) -> dict:
         raise ValueError(
             f"window sets differ: only in ref {sorted(set(ref) - set(cand))}, only in cand {sorted(set(cand) - set(ref))}"
         )
-    out = {name: compare(ref[name], cand[name]) for name in ref}
-    out["worst"] = (
-        max(out, key=lambda k: out[k]["kld_mean"]) if out else None
-    )
+    out: dict[str, Any] = {name: compare(ref[name], cand[name]) for name in ref}
+    out["worst"] = max(out, key=lambda k: out[k]["kld_mean"]) if out else None
     return out
 
 

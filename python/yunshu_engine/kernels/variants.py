@@ -29,7 +29,9 @@ class Fallback:
 @dataclasses.dataclass(frozen=True)
 class Variant:
     name: str  # short id used in logs and the plan id
-    impl: str | None  # "python-relative file::qualname" of our implementation, None when MLX's own kernel runs
+    impl: (
+        str | None
+    )  # "python-relative file::qualname" of our implementation, None when MLX's own kernel runs
     requires: Callable[[DeviceCaps], bool]  # a pure function of the device
 
 
@@ -70,7 +72,11 @@ OPS: dict[str, Op] = {
             "a row's bits do not depend on the other rows in the call (decode, verify, draft); when lane_qmm.ready() is False the row-invariant "
             "projections run the sg8 kernel (batch_invariant.invariant_linear), counted as fallback linear_rows_sg8: own bits, 0.13 vs 0.08 ms for 27B gate/up at 4-8 rows (N-4 probe)",
             Variant("lane-m5", K + "tensorfold/lane_qmm.py::lane_matmul", _fragments),
-            Variant("lane-portable", K + "tensorfold/lane_qmm.py::lane_matmul", _not_fragments),
+            Variant(
+                "lane-portable",
+                K + "tensorfold/lane_qmm.py::lane_matmul",
+                _not_fragments,
+            ),
         ),
         Op(
             "linear.prefill",
@@ -97,8 +103,16 @@ OPS: dict[str, Op] = {
         Op(
             "attention.verify",
             "each token's bits equal a one-token decode (the ragged contract)",
-            Variant("ragged-tile", K + "ragged_attention.py::ragged_decode_attention", _fragments),
-            Variant("ragged-auto", K + "ragged_attention.py::ragged_decode_attention", _physical),
+            Variant(
+                "ragged-tile",
+                K + "ragged_attention.py::ragged_decode_attention",
+                _fragments,
+            ),
+            Variant(
+                "ragged-auto",
+                K + "ragged_attention.py::ragged_decode_attention",
+                _physical,
+            ),
         ),
         Op(
             "gdn.chunk",
@@ -115,14 +129,26 @@ OPS: dict[str, Op] = {
         Op(
             "qsa.prefill",
             "a row's result does not depend on how the prompt is chunked",
-            Variant("qsa-tensor-units", "yunshu_engine/arch/qwen4/kernels/qsa_sparse_prefill.py::ready", _fragments),
+            Variant(
+                "qsa-tensor-units",
+                "yunshu_engine/arch/qwen4/kernels/qsa_sparse_prefill.py::ready",
+                _fragments,
+            ),
             Variant("qsa-upstream", None, _physical),
         ),
         Op(
             "packed.linear",
             "row-exact packed 4-bit projections for verify windows",
-            Variant("packed-nax", "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_packed_linear.py::PackedLinear", _nax),
-            Variant("row-exact-qmv", "yunshu_engine/arch/qwen35/kernels/omlx/row_exact_qmv.py::rows_qmv", _physical),
+            Variant(
+                "packed-nax",
+                "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_packed_linear.py::PackedLinear",
+                _nax,
+            ),
+            Variant(
+                "row-exact-qmv",
+                "yunshu_engine/arch/qwen35/kernels/omlx/row_exact_qmv.py::rows_qmv",
+                _physical,
+            ),
         ),
     )
 }
@@ -131,13 +157,17 @@ OPS: dict[str, Op] = {
 @dataclasses.dataclass(frozen=True)
 class VariantPlan:
     caps_fingerprint: str
-    chosen: Mapping[str, str]  # op name -> variant name ("nax" side name, "simd" side name, or "fallback")
+    chosen: Mapping[
+        str, str
+    ]  # op name -> variant name ("nax" side name, "simd" side name, or "fallback")
 
     def describe(self) -> str:
         return " ".join(f"{op}={self.chosen[op]}" for op in OPS)
 
     def id(self) -> str:
-        return hashlib.sha256((self.caps_fingerprint + "|" + self.describe()).encode()).hexdigest()[:12]
+        return hashlib.sha256(
+            (self.caps_fingerprint + "|" + self.describe()).encode()
+        ).hexdigest()[:12]
 
 
 def select(caps: DeviceCaps, engaged: Mapping[str, bool] | None = None) -> VariantPlan:
@@ -149,13 +179,17 @@ def select(caps: DeviceCaps, engaged: Mapping[str, bool] | None = None) -> Varia
         if op.nax.requires(caps) and engaged.get(name, True):
             chosen[name] = op.nax.name
         elif op.nax.requires(caps):
-            chosen[name] = "fallback" if isinstance(op.simd, Fallback) else "stock"  # our NAX implementation refused: MLX's own kernel runs
+            chosen[name] = (
+                "fallback" if isinstance(op.simd, Fallback) else "stock"
+            )  # our NAX implementation refused: MLX's own kernel runs
         elif isinstance(op.simd, Fallback):
             chosen[name] = "fallback"
         elif op.simd.requires(caps):
             chosen[name] = op.simd.name
         else:
-            chosen[name] = "stock" if _physical(caps) else "none"  # neither of our variants applies (e.g. an MLX older than the qualified one): MLX's own kernel
+            chosen[name] = (
+                "stock" if _physical(caps) else "none"
+            )  # neither of our variants applies (e.g. an MLX older than the qualified one): MLX's own kernel
     return VariantPlan(caps.fingerprint(), chosen)
 
 
@@ -167,11 +201,17 @@ def count(plan: VariantPlan) -> None:
         engagement.count(f"variant.{op}.{name}")
 
 
-def compose_kernel_id(*, matmul: str, gdn: str, single_row: str, grid: str, ane: str) -> str:
+def compose_kernel_id(
+    *, matmul: str, gdn: str, single_row: str, grid: str, ane: str
+) -> str:
     """The APC / SSD arithmetic key of a prefill: ``matmul+gdn`` then the single-row, grid / split and ANE tags (byte for byte what
     ``Engine._prefill_kernel_id`` composed before)."""
     return f"{matmul}+{gdn}{single_row}{grid}{ane}"
 
 
 def describe_caps_and_plan(caps: DeviceCaps, plan: VariantPlan) -> dict[str, Any]:
-    return {"device": caps.fingerprint(), "plan": plan.id(), "variants": plan.describe()}
+    return {
+        "device": caps.fingerprint(),
+        "plan": plan.id(),
+        "variants": plan.describe(),
+    }

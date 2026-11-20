@@ -17,7 +17,9 @@ K, N = 1024, 1024
 def installed(monkeypatch):
     from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
 
-    monkeypatch.setattr(shared_linear, "_QUANTIZED_LINEAR", row_exact_qmv.quantized_linear)
+    monkeypatch.setattr(
+        shared_linear, "_QUANTIZED_LINEAR", row_exact_qmv.quantized_linear
+    )
     window_rows.install()
     fallbacks.reset()
     yield
@@ -43,7 +45,9 @@ def test_quantized_window_without_provider_raises(monkeypatch):
     monkeypatch.setattr(shared_linear, "_QUANTIZED_LINEAR", None)
     lin = _qlinear()
     window_rows.mark(lin)
-    with pytest.raises(RuntimeError, match="no row-exact quantized projection registered"):
+    with pytest.raises(
+        RuntimeError, match="no row-exact quantized projection registered"
+    ):
         with window_rows.window():
             lin(_x(3))
 
@@ -239,7 +243,11 @@ def _sequential_decode(c, q, k, v):
     outs = []
     for i in range(q.shape[2]):
         keys, values = c.update_and_fetch(k[:, :, i : i + 1], v[:, :, i : i + 1])
-        outs.append(mx.fast.scaled_dot_product_attention(q[:, :, i : i + 1], keys, values, scale=0.125, mask=None))
+        outs.append(
+            mx.fast.scaled_dot_product_attention(
+                q[:, :, i : i + 1], keys, values, scale=0.125, mask=None
+            )
+        )
     return mx.concatenate(outs, axis=2)
 
 
@@ -252,8 +260,12 @@ def test_a_window_on_a_wrapped_sliding_cache_equals_t_one_token_decodes(t):
     want = _sequential_decode(a, q, k, v)
     with window_rows.window():
         keys, values = b.update_and_fetch(k, v)
-        mask = mx.ones((t, keys.shape[2]), dtype=mx.bool_)  # the T-row mask a model builds for the concatenated layout
-        got = mx.fast.scaled_dot_product_attention(q, keys, values, scale=0.125, mask=mask)
+        mask = mx.ones(
+            (t, keys.shape[2]), dtype=mx.bool_
+        )  # the T-row mask a model builds for the concatenated layout
+        got = mx.fast.scaled_dot_product_attention(
+            q, keys, values, scale=0.125, mask=mask
+        )
     assert mx.array_equal(got, want)
     ka, va, oa, ia = _state(a)
     kb, vb, ob, ib = _state(b)

@@ -39,7 +39,11 @@ def _manager():
     return YunshuAPCManager(
         num_blocks=64,
         block_size=4,
-        overrides={"memory_max_gb": 1, "checkpoint_entries": 8, "checkpoint_interval_tokens": 8},
+        overrides={
+            "memory_max_gb": 1,
+            "checkpoint_entries": 8,
+            "checkpoint_interval_tokens": 8,
+        },
     )
 
 
@@ -49,11 +53,20 @@ def _bits(c) -> tuple:
     subs = getattr(c, "caches", None)
     if subs:
         return (type(c).__name__, *[_bits(s) for s in subs])
-    for a in list(getattr(c, "state", None) or []) + [getattr(c, "keys", None), getattr(c, "values", None)]:
+    for a in list(getattr(c, "state", None) or []) + [
+        getattr(c, "keys", None),
+        getattr(c, "values", None),
+    ]:
         if a is not None:
-            parts.append((tuple(a.shape), str(a.dtype), np.array(a.astype(mx.float32)).tobytes()))
+            parts.append(
+                (tuple(a.shape), str(a.dtype), np.array(a.astype(mx.float32)).tobytes())
+            )
     parts.append(repr(getattr(c, "meta_state", None)))
-    parts.append(repr(getattr(c, "offset", None)) if isinstance(getattr(c, "offset", None), int) else "")
+    parts.append(
+        repr(getattr(c, "offset", None))
+        if isinstance(getattr(c, "offset", None), int)
+        else ""
+    )
     return tuple(parts)
 
 
@@ -66,7 +79,9 @@ class Session:
         store = self.mgr.store_exact_cache
 
         def spy(token_ids, prompt_cache, **kw):
-            self.stored.append((tuple(map(int, token_ids)), tuple(_bits(c) for c in prompt_cache)))
+            self.stored.append(
+                (tuple(map(int, token_ids)), tuple(_bits(c) for c in prompt_cache))
+            )
             return store(token_ids, prompt_cache, **kw)
 
         self.mgr.store_exact_cache = spy
@@ -82,14 +97,22 @@ class Session:
         caches = list(row.cache)
         held = {int(c.offset) for c in caches if getattr(c, "keys", None) is not None}
         assert len(held) <= 1, held
-        n = held.pop() if held else len(row.context) - 1  # every reply token but the last is in the cache
+        n = (
+            held.pop() if held else len(row.context) - 1
+        )  # every reply token but the last is in the cache
         job = row.req.handle
-        job.ids, job.generated, job.apc_salt = list(row.req.ids), list(row.context[len(row.req.ids) :]), row.salt
+        job.ids, job.generated, job.apc_salt = (
+            list(row.req.ids),
+            list(row.context[len(row.req.ids) :]),
+            row.salt,
+        )
         runner = BatchRunner.__new__(BatchRunner)
         runner._lock, runner._pending, runner._executor = threading.Lock(), [], None
         runner._driver_store_decode(row)
         runner._flush_decode_cache()
-        assert n == len(self.stored[-1][0]), "the stored reply key is not the cache the row held"
+        assert n == len(self.stored[-1][0]), (
+            "the stored reply key is not the cache the row held"
+        )
         return False
 
     def turn(self, lm, ids, n, ngram):
@@ -107,7 +130,9 @@ class NetLM(nn.Module):
         self.net = Net(kinds[0], pick_cfg(kinds[0], rng), seed)
         cfgs = [pick_cfg(k, rng) for k in kinds]
         self.net.blocks = [Block(k, c) for k, c in zip(kinds, cfgs, strict=True)]
-        self.net.new_caches = lambda: [make_cache(k, c) for k, c in zip(kinds, cfgs, strict=True)]
+        self.net.new_caches = lambda: [
+            make_cache(k, c) for k, c in zip(kinds, cfgs, strict=True)
+        ]
         mx.eval(self.net.parameters())
         self.embed = self.net.embed
 
@@ -118,7 +143,9 @@ class NetLM(nn.Module):
     def make_cache(self):
         return self.net.new_caches()
 
-    def __call__(self, inputs, inputs_embeds=None, cache=None, logits_to_keep=None, **kwargs):
+    def __call__(
+        self, inputs, inputs_embeds=None, cache=None, logits_to_keep=None, **kwargs
+    ):
         x = self.embed(inputs) if inputs_embeds is None else inputs_embeds
         for block, c in zip(self.net.blocks, cache, strict=True):
             x = block(x, c)
@@ -159,10 +186,16 @@ def _both(lm, ids, n):
 @pytest.mark.parametrize("mix", MIXES, ids="+".join)
 @pytest.mark.parametrize("seed", range(6))
 def test_apc_entries_after_speculative_windows_equal_the_plain_runs(mix, seed):
-    lm = NetLM(mix, seed)  # row-invariant arithmetic: a window and one-token decode write the same bits
+    lm = NetLM(
+        mix, seed
+    )  # row-invariant arithmetic: a window and one-token decode write the same bits
     plain, spec, _ = _both(lm, _ids(seed), 50)
-    assert [k for k, _ in spec.stored] == [k for k, _ in plain.stored]  # same token keys
-    assert spec.stored == plain.stored  # bitwise-equal stored state, ring layouts and pooled remainders included
+    assert [k for k, _ in spec.stored] == [
+        k for k, _ in plain.stored
+    ]  # same token keys
+    assert (
+        spec.stored == plain.stored
+    )  # bitwise-equal stored state, ring layouts and pooled remainders included
 
 
 def test_the_rejected_windows_case_is_covered():
@@ -182,14 +215,18 @@ def test_follow_up_hitting_the_reply_cache_equals_a_cold_run(ngram):
     ids = prompt(12)
     s = Session(lm)
     reply, _ = s.turn(lm, ids, 60, ngram=ngram)
-    follow = ids + reply[:-1] + [9, 11, 13, 17, 19]  # the cache holds every reply token but the last
+    follow = (
+        ids + reply[:-1] + [9, 11, 13, 17, 19]
+    )  # the cache holds every reply token but the last
     cold = Session(lm)
     want, _ = cold.turn(lm, follow, 40, ngram=ngram)
     before = s.mgr.stats.restored_tokens
     got, _ = s.turn(lm, follow, 40, ngram=ngram)
-    assert s.mgr.stats.restored_tokens - before >= len(ids) + len(reply) - 1, "no hit on the reply cache"
+    assert s.mgr.stats.restored_tokens - before >= len(ids) + len(reply) - 1, (
+        "no hit on the reply cache"
+    )
     assert got == want == reference(lm, follow, 40)
-    assert WINDOW < len(ids) + len(reply)
+    assert len(ids) + len(reply) > WINDOW
 
 
 def test_canonical_ring_is_idempotent_and_keeps_what_decode_attends():
@@ -202,7 +239,13 @@ def test_canonical_ring_is_idempotent_and_keeps_what_decode_attends():
             c.update_and_fetch(kv, kv)
         k, _ = generic.canonical_reply_cache([c])[0].state
         order = k[0, 0, :, 0].tolist()
-        assert order == [*range(keep), *range(25 - (8 - keep), 25)]  # sinks, then the window in time order
+        assert order == [
+            *range(keep),
+            *range(25 - (8 - keep), 25),
+        ]  # sinks, then the window in time order
         once = generic.canonical_reply_cache([c])[0]
-        assert generic.canonical_reply_cache([once])[0].state[0].tolist() == once.state[0].tolist()
+        assert (
+            generic.canonical_reply_cache([once])[0].state[0].tolist()
+            == once.state[0].tolist()
+        )
         assert (once.offset, once._idx) == (25, 8)

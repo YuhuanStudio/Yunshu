@@ -23,7 +23,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, cast
 
 NONE, BF16, AFFINE, FP8 = "none", "bf16", "affine", "fp8"
 
@@ -49,7 +49,12 @@ SCHEMES = {
 def dtype_name(value: Any) -> str:
     """Normalized dtype name: ``mlx.core.uint8`` / ``U8`` / ``uint8`` -> ``uint8``; safetensors names map too."""
     name = str(value).lower().replace("mlx.core.", "").strip()
-    return {"u8": "uint8", "bf16": "bfloat16", "f8_e4m3": "float8_e4m3", "f8_e4m3fn": "float8_e4m3"}.get(name, name)
+    return {
+        "u8": "uint8",
+        "bf16": "bfloat16",
+        "f8_e4m3": "float8_e4m3",
+        "f8_e4m3fn": "float8_e4m3",
+    }.get(name, name)
 
 
 def _mapping(value: Any) -> Mapping:
@@ -83,7 +88,7 @@ def fp8_table_layers(keys) -> set[str]:
     out = set()
     for key in keys:
         if _FP8_SHARD.search(key):
-            out.add(_LAYER_PREFIX.match(key).group(1))
+            out.add(cast(re.Match[str], _LAYER_PREFIX.match(key)).group(1))
     return out
 
 
@@ -116,7 +121,9 @@ def detect(
                     f"{key}: FP8 PLE shards must be stored as uint8 bytes, got {dtype_name(dtypes[key])}"
                 )
         layers = fp8_table_layers(fp8_keys)
-        scale_keys = {k: k[: -len(".weight_scale")] for k in dtypes if k.endswith(_SCALE_SUFFIX)}
+        scale_keys = {
+            k: k[: -len(".weight_scale")] for k in dtypes if k.endswith(_SCALE_SUFFIX)
+        }
         missing = sorted(layers - set(scale_keys.values()))
         if missing:
             raise ValueError(f"FP8 PLE shards without a weight_scale: {missing[0]}")
@@ -129,17 +136,23 @@ def detect(
                         f"{list(shapes.get(key, ()))}"
                     )
         if shard_keys:
-            raise ValueError("PLE table mixes FP8 shard_N tensors with shards.N tensors")
+            raise ValueError(
+                "PLE table mixes FP8 shard_N tensors with shards.N tensors"
+            )
         layout = FP8
     elif shard_keys:
         for key in shard_keys:
-            if key.endswith(".weight") and dtype_name(dtypes[key]) in ("uint8", "float8_e4m3"):
+            if key.endswith(".weight") and dtype_name(dtypes[key]) in (
+                "uint8",
+                "float8_e4m3",
+            ):
                 raise ValueError(
                     f"{key}: uint8/FP8 PLE data under shards.N names is not a supported layout"
                 )
         has_scales = any(k.endswith(".scales") for k in shard_keys)
         packed = any(
-            k.endswith(".weight") and dtype_name(dtypes[k]) == "uint32" for k in shard_keys
+            k.endswith(".weight") and dtype_name(dtypes[k]) == "uint32"
+            for k in shard_keys
         )
         layout = AFFINE if has_scales or packed else BF16
     if declared is not None and layout != NONE and SCHEMES[declared] != layout:

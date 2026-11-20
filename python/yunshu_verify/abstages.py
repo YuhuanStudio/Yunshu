@@ -18,12 +18,18 @@ import os
 import re
 import subprocess
 from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
 
 from . import REPO_ROOT, ab, probe, queue
 from .gpuq import InfraError
 
+if TYPE_CHECKING:
+    from .abrun import Arm
+
 PAIRED = REPO_ROOT / "scripts/research/accuracy/paired_eval.py"
-PAIRED_PY = os.environ.get("PAIRED_PY", "/Volumes/P5Plus/yunshu-test-envs/paired-eval/bin/python")
+PAIRED_PY = os.environ.get(
+    "PAIRED_PY", "/Volumes/P5Plus/yunshu-test-envs/paired-eval/bin/python"
+)
 QUALITY_PORT = 18996
 QUALITY_ROUNDS = 6
 
@@ -47,13 +53,20 @@ def missing_deps(py: str, tree: Path) -> list[str]:
     interpreter, and a dependency it lacks kills every job at import, so the stage refuses before it queues GPU work."""
     if not Path(py).is_file() or not (tree / "pyproject.toml").is_file():
         return []
-    out = subprocess.run([py, "-I", "-c", _MISSING_DEPS, str(tree / "pyproject.toml")], capture_output=True, text=True, timeout=60)
+    out = subprocess.run(
+        [py, "-I", "-c", _MISSING_DEPS, str(tree / "pyproject.toml")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
     if out.returncode != 0:
         raise InfraError(f"quality: cannot check {py}'s packages: {out.stderr[-300:]}")
     return out.stdout.split()
 
 
-TIMING_WORDS = re.compile(r"TTFT|stage |ms/round|tok/s|tps|ms\b", re.I)  # the probe's timing flags (probe.compare wording)
+TIMING_WORDS = re.compile(
+    r"TTFT|stage |ms/round|tok/s|tps|ms\b", re.I
+)  # the probe's timing flags (probe.compare wording)
 ANNOTATIONS = ("device", "execution_device", "remote_host")
 
 
@@ -78,21 +91,82 @@ def engaged_specs(items: list[str]) -> tuple[list[str], list[str]]:
         elif kind == "spec" and arg:
             modes.append(arg)
         elif kind == "field":
-            raise ValueError("--engaged field:KEY=REGEX read tfbench record fields, which no longer exist; use log:REGEX or spec:MODE")
+            raise ValueError(
+                "--engaged field:KEY=REGEX read tfbench record fields, which no longer exist; use log:REGEX or spec:MODE"
+            )
         else:
             raise ValueError(f"--engaged {it!r}: expected log:REGEX or spec:MODE")
     return logs, modes
 
 
 class ExtraStages:
+    if TYPE_CHECKING:  # what abrun.Runner (this mixin's only host) provides
+        a: Any
+        stages: list[str]
+        rounds_state: dict[int, dict]
+        dir: Path
+        base: Arm
+        cand: Arm
+        entry: dict
+        env: dict[str, str]
+        base_env: dict[str, str]
+        cand_env: dict[str, str]
+        model_dir: Path
+        gpu_s: float
+        jobs: list[str]
+
+        def over_budget(self) -> bool: ...
+        def events(
+            self,
+            kind: str,
+            *,
+            timing: bool,
+            arm: str | None = None,
+            cell: str | None = None,
+            rounds=None,
+        ) -> list[dict]: ...
+        def hard(
+            self, cells: list[str], arms: tuple[str, ...], *, timing: bool
+        ) -> tuple[list[str], list[str]]: ...
+        def capture(self, arm: str, cell: str) -> dict | None: ...
+        def arm_mode(self, arm: str) -> tuple[bool, str | None]: ...
+        def stage_result(
+            self,
+            name: str,
+            fail: list[str],
+            infra: list[str],
+            numbers: dict,
+            inconclusive: list[str] | None = None,
+        ) -> dict: ...
+        def submit_raw(
+            self,
+            key: str,
+            argv: list[str],
+            *,
+            timeout_min: float,
+            mem_gb: float,
+            out_name: str,
+            expect_complete: bool = True,
+            quiet: bool = False,
+            stall_min: float | None = None,
+        ) -> dict: ...
+
     def capture_cell_evidence(self, cell: str, arm: str) -> dict | None:
-        evs = [e for e in self.events("cell", timing=False, arm=arm, cell=cell) if e["variant"].startswith(arm + ".")]
+        evs = [
+            e
+            for e in self.events("cell", timing=False, arm=arm, cell=cell)
+            if e["variant"].startswith(arm + ".")
+        ]
         return (evs[-1].get("probes_json") or {}) if evs else None
 
     def arm_fallbacks(self, arm: str) -> list[str] | None:
         """Kernel-fallback kinds (``yunshu_engine.fallbacks``) in the arm's round-0 server log; None when the arm recorded none
         (served from the reference cache, or captured by a tree that predates the record)."""
-        evs = [e for e in (self.rounds_state.get(0, {}).get("capture") or []) if e["t"] == "arm" and e.get("arm") == arm]
+        evs = [
+            e
+            for e in (self.rounds_state.get(0, {}).get("capture") or [])
+            if e["t"] == "arm" and e.get("arm") == arm
+        ]
         got = evs[-1].get("kernel_fallbacks") if evs else None
         return None if got is None else list(got)
 
@@ -104,26 +178,42 @@ class ExtraStages:
             kinds = {arm: self.arm_fallbacks(arm) for arm in ("base", "cand")}
             if kinds["cand"] is not None and kinds["base"] is None:
                 # a base arm served from the reference cache (or an older tree) has no fallback record: nothing to compare against
-                nums["inconclusive"] = "the base arm recorded no kernel fallbacks (reference cache); rerun with --no-ref-cache to compare them"
+                nums["inconclusive"] = (
+                    "the base arm recorded no kernel fallbacks (reference cache); rerun with --no-ref-cache to compare them"
+                )
             elif kinds["cand"] is not None:
-                new = sorted(set(kinds["cand"]) - set(kinds["base"]))
+                new = sorted(
+                    set(cast("list[str]", kinds["cand"]))
+                    - set(cast("list[str]", kinds["base"]))
+                )
                 if new:
-                    fail.append(f"engaged: the candidate fell back to the upstream path where the base did not: {', '.join(new)} (Kernel fallback in its server log)")
+                    fail.append(
+                        f"engaged: the candidate fell back to the upstream path where the base did not: {', '.join(new)} (Kernel fallback in its server log)"
+                    )
             nums["kernel_fallbacks"] = kinds
         logs, modes = engaged_specs(list(getattr(self.a, "engaged", []) or []))
         if not (fail or infra) and (logs or modes):
-            arm_evs = [e for e in (self.rounds_state.get(0, {}).get("capture") or []) if e["t"] == "arm" and e.get("arm") == "cand"]
+            arm_evs = [
+                e
+                for e in (self.rounds_state.get(0, {}).get("capture") or [])
+                if e["t"] == "arm" and e.get("arm") == "cand"
+            ]
             matches = (arm_evs[-1].get("log_matches") if arm_evs else None) or {}
             _, mode = self.arm_mode("cand")
             for rx in logs:
                 if not matches.get(rx):
-                    fail.append(f"engaged: no line matching {rx!r} in the candidate's server log")
+                    fail.append(
+                        f"engaged: no line matching {rx!r} in the candidate's server log"
+                    )
             for m in modes:
                 if mode != m:
                     fail.append(f"engaged: candidate spec mode {mode!r} != {m!r}")
             nums["engaged"] = list(self.a.engaged)
             nums["engaged_ok"] = not fail
-        nums["engaged_spec_mode"] = {"base": self.arm_mode("base")[1], "cand": self.arm_mode("cand")[1]}
+        nums["engaged_spec_mode"] = {
+            "base": self.arm_mode("base")[1],
+            "cand": self.arm_mode("cand")[1],
+        }
         return self.stage_result("smoke", fail, infra, nums)
 
     # -- probe
@@ -131,21 +221,42 @@ class ExtraStages:
         fail, infra = self.hard(["ab_probe"], ("base", "cand"), timing=False)
         if fail or infra:
             return self.stage_result("probe", fail, infra, {})
-        summ = {arm: strip_annotations(self.capture_cell_evidence("ab_probe", arm) or {}) for arm in ("base", "cand")}
-        has_speed = any(s in self.stages for s in ("speed", "speed_long", "speed_ttft_long"))
+        summ = {
+            arm: strip_annotations(self.capture_cell_evidence("ab_probe", arm) or {})
+            for arm in ("base", "cand")
+        }
+        has_speed = any(
+            s in self.stages for s in ("speed", "speed_long", "speed_ttft_long")
+        )
         for arm, s in summ.items():
             if "no_counters" not in s and not s.get("cells"):
-                return self.stage_result("probe", [], [f"the {arm} arm's probe cell recorded no summary"], {})
+                return self.stage_result(
+                    "probe", [], [f"the {arm} arm's probe cell recorded no summary"], {}
+                )
         for arm, s in summ.items():
             if "no_counters" in s:
                 reason = f"no counter evidence ({arm}): {s['no_counters']}"
                 if has_speed:  # an arm that prints no round counters cannot be compared by counters; the speed stage decides
-                    return self.stage_result("probe", [], [], {"inconclusive": reason + "; the speed stage decides"})
+                    return self.stage_result(
+                        "probe",
+                        [],
+                        [],
+                        {"inconclusive": reason + "; the speed stage decides"},
+                    )
                 return self.stage_result("probe", [reason], [], {})
-        if not (summ["base"].get("stage_lines") or summ["cand"].get("stage_lines")) and summ["base"].get("fmt") == "none" and summ["cand"].get("fmt") == "none":
+        if (
+            not (summ["base"].get("stage_lines") or summ["cand"].get("stage_lines"))
+            and summ["base"].get("fmt") == "none"
+            and summ["cand"].get("fmt") == "none"
+        ):
             reason = "no TTFT stage evidence (neither arm prints fn_ttft / turn stages lines)"
             if has_speed:
-                return self.stage_result("probe", [], [], {"inconclusive": reason + "; the speed stage decides"})
+                return self.stage_result(
+                    "probe",
+                    [],
+                    [],
+                    {"inconclusive": reason + "; the speed stage decides"},
+                )
             return self.stage_result("probe", [reason], [], {})
         tol = {}
         if getattr(self.a, "probe_ms_tol", None) is not None:
@@ -173,11 +284,17 @@ class ExtraStages:
         vals: dict[str, dict[str, float]] = {"base": {}, "cand": {}}
         for arm in vals:
             for e in self.events("metric", timing=False, arm=arm, cell=cell):
-                if e.get("kind") == "memory" and (e["name"] in ab.MEM_GATED or e["name"].startswith(ab.MEM_OWNER_PREFIX)):
+                if e.get("kind") == "memory" and (
+                    e["name"] in ab.MEM_GATED
+                    or e["name"].startswith(ab.MEM_OWNER_PREFIX)
+                ):
                     key = f"{e['name']}@{e['ctx']}" if e.get("ctx") else e["name"]
                     vals[arm][key] = float(e["value"])
         cmp_ = ab.memory_compare(vals["base"], vals["cand"])
-        fail = [f"{r['metric']}: {r['base_gib']} -> {r['cand_gib']} GiB (+{r['delta_gib']}, limit {r['limit_gib']})" for r in cmp_["regressions"]]
+        fail = [
+            f"{r['metric']}: {r['base_gib']} -> {r['cand_gib']} GiB (+{r['delta_gib']}, limit {r['limit_gib']})"
+            for r in cmp_["regressions"]
+        ]
         fail += [f"missing {m}" for m in cmp_["missing"]]
         if not cmp_["cells"]:
             fail.append("no memory metrics in either arm")
@@ -200,14 +317,35 @@ class ExtraStages:
             return self.stage_result("proxy", fail, infra, {})
         b, c = self.capture("basepin", cell), self.capture("candpin", cell)
         if b is None or c is None:
-            return self.stage_result("proxy", [], ["the base or candidate proxy capture is missing"], {})
-        unpinned = [a for a, d in (("basepin", b), ("candpin", c)) if not d.get("depth_pinned")]
+            return self.stage_result(
+                "proxy", [], ["the base or candidate proxy capture is missing"], {}
+            )
+        unpinned = [
+            a for a, d in (("basepin", b), ("candpin", c)) if not d.get("depth_pinned")
+        ]
         if unpinned:  # no proof the pin engaged means it did not: the numbers could vary with wall time
-            return self.stage_result("proxy", [f"the draft-depth pin did not engage on {', '.join(unpinned)} (no pin line in the server log)"], [], {})
+            return self.stage_result(
+                "proxy",
+                [
+                    f"the draft-depth pin did not engage on {', '.join(unpinned)} (no pin line in the server log)"
+                ],
+                [],
+                {},
+            )
         r = proxy.compare(b, c)
-        nums = {**r["numbers"], "na": r["na"]}  # prompts neither arm drafted on (no indexed MTP head, GS-9B-NODRAFT): M10 is N/A there, not a failure
-        if r["one_sided"] and self.base.commit == self.cand.commit:  # the same tree drafted on one side only: the tool or the machine, not the change
-            return self.stage_result("proxy", [], [f"same tree, drafter on one arm only: {'; '.join(r['one_sided'])}"], nums)
+        nums = {
+            **r["numbers"],
+            "na": r["na"],
+        }  # prompts neither arm drafted on (no indexed MTP head, GS-9B-NODRAFT): M10 is N/A there, not a failure
+        if (
+            r["one_sided"] and self.base.commit == self.cand.commit
+        ):  # the same tree drafted on one side only: the tool or the machine, not the change
+            return self.stage_result(
+                "proxy",
+                [],
+                [f"same tree, drafter on one arm only: {'; '.join(r['one_sided'])}"],
+                nums,
+            )
         return self.stage_result("proxy", [*r["moved"], *r["one_sided"]], [], nums)
 
     def stage_longqa(self) -> dict:
@@ -217,11 +355,15 @@ class ExtraStages:
             return self.stage_result("longqa", fail, infra, {})
         b, c = self.capture("base", cell), self.capture("cand", cell)
         if b is None or c is None:
-            return self.stage_result("longqa", [], ["the base or candidate needle capture is missing"], {})
+            return self.stage_result(
+                "longqa", [], ["the base or candidate needle capture is missing"], {}
+            )
         r = ab.needle_compare(b, c)
         fail = [f"missing {m}" for m in r["missing"]]
         if not r["ok"] and not fail:
-            fail.append(f"net {r['net']:+d} correct items (base {r['base_correct']}, cand {r['cand_correct']}) outside +-{r['allowed']}")
+            fail.append(
+                f"net {r['net']:+d} correct items (base {r['base_correct']}, cand {r['cand_correct']}) outside +-{r['allowed']}"
+            )
         return self.stage_result("longqa", fail, [], r)
 
     # -- quality
@@ -232,12 +374,23 @@ class ExtraStages:
         out = {}
         for arm in ("base", "cand"):
             rows = queue.read_events_any(self.quality_file(arm))
-            out[arm] = len({r["id"] for r in rows if r.get("kind") == "q" and not r.get("error") and r.get("correct") is not None})
+            out[arm] = len(
+                {
+                    r["id"]
+                    for r in rows
+                    if r.get("kind") == "q"
+                    and not r.get("error")
+                    and r.get("correct") is not None
+                }
+            )
         return out
 
     def stage_quality(self) -> dict:
         n = int(getattr(self.a, "mmlu_n", None) or 200)
-        thinking = bool(getattr(self.a, "quality_thinking", False)) or self.a.suite == "quality-think"
+        thinking = (
+            bool(getattr(self.a, "quality_thinking", False))
+            or self.a.suite == "quality-think"
+        )
         max_tokens = 16384 if thinking else 2048
         if self.a.suite == "quality-think" and not getattr(self.a, "mmlu_n", None):
             n = 300
@@ -259,10 +412,20 @@ class ExtraStages:
                 break
             for name in todo:
                 if self.over_budget():
-                    return self.stage_result("quality", [], [], {"counts": counts}, ["the GPU budget (--budget-min) was used up before every item was scored"])
+                    return self.stage_result(
+                        "quality",
+                        [],
+                        [],
+                        {"counts": counts},
+                        [
+                            "the GPU budget (--budget-min) was used up before every item was scored"
+                        ],
+                    )
                 arm = arms[name]
                 py = arm.python or PAIRED_PY
-                env = dict(self.env, **(self.base_env if name == "base" else self.cand_env))
+                env = dict(
+                    self.env, **(self.base_env if name == "base" else self.cand_env)
+                )
                 argv = [
                     "env",
                     f"PAIRED_TREE={arm.path}",
@@ -296,7 +459,8 @@ class ExtraStages:
                     f"q.{name}.r{rnd}",
                     argv,
                     timeout_min=20,
-                    mem_gb=queue.mem_gb(self.entry, self.a.models_dir) + (8 if big else 0),
+                    mem_gb=queue.mem_gb(self.entry, self.a.models_dir)
+                    + (8 if big else 0),
                     out_name=f"q.{name}.r{rnd}.out",
                     expect_complete=False,
                 )
@@ -304,17 +468,38 @@ class ExtraStages:
                 rec["counted"] = True
                 self.jobs.append(rec["job"])
                 if rec["rc"] != 0:
-                    reasons.append(f"quality {name} round {rnd}: job {rec['job']} {rec['state']} rc={rec['rc']}: {rec.get('tail', '')[-300:]}")
+                    reasons.append(
+                        f"quality {name} round {rnd}: job {rec['job']} {rec['state']} rc={rec['rc']}: {rec.get('tail', '')[-300:]}"
+                    )
                     break
             if reasons:
                 break
         counts = self.quality_counts()
-        q = ab.quality_compare(queue.read_events_any(self.quality_file("base")), queue.read_events_any(self.quality_file("cand")), n, 1)
+        q = ab.quality_compare(
+            queue.read_events_any(self.quality_file("base")),
+            queue.read_events_any(self.quality_file("cand")),
+            n,
+            1,
+        )
         nums = {**q, "counts": counts}
         if reasons:
             return self.stage_result("quality", [], reasons, nums)
         if not q["complete"]:
-            return self.stage_result("quality", [], [f"incomplete after {QUALITY_ROUNDS} rounds: scored {q['n']}/{n} paired items"], nums)
+            return self.stage_result(
+                "quality",
+                [],
+                [
+                    f"incomplete after {QUALITY_ROUNDS} rounds: scored {q['n']}/{n} paired items"
+                ],
+                nums,
+            )
         if not q["ok"]:
-            return self.stage_result("quality", [f"net {q['net']:+d} correct (base {q['base_correct']}, cand {q['cand_correct']}) outside +-{q['allowed']}"], [], nums)
+            return self.stage_result(
+                "quality",
+                [
+                    f"net {q['net']:+d} correct (base {q['base_correct']}, cand {q['cand_correct']}) outside +-{q['allowed']}"
+                ],
+                [],
+                nums,
+            )
         return self.stage_result("quality", [], [], nums)

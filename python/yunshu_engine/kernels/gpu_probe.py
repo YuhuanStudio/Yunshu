@@ -48,10 +48,17 @@ import dataclasses
 import functools
 import re
 
-MLX_NAX_MIN = (0, 32, 3)  # the first MLX the NAX arithmetic (nax_prefill, attn_prefill headers) was qualified on
+MLX_NAX_MIN = (
+    0,
+    32,
+    3,
+)  # the first MLX the NAX arithmetic (nax_prefill, attn_prefill headers) was qualified on
 NAX_OS_MIN = (26, 2)  # macOS releases before this do not ship NAX kernels MLX can use
 NAX_SYMBOL = b"affine_qmm_t_nax"  # present in mlx.metallib when the wheel carries the NAX kernels
-M5_GENERATIONS = (17, 18)  # the fragment layout of the M5 tensor units (lane_m5, qsa_sparse_prefill)
+M5_GENERATIONS = (
+    17,
+    18,
+)  # the fragment layout of the M5 tensor units (lane_m5, qsa_sparse_prefill)
 
 
 def parse_architecture(architecture: str) -> tuple[int | None, str]:
@@ -103,7 +110,11 @@ class DeviceCaps:
         return self.generation is not None and not self.paravirtual and not self.nax
 
     def fingerprint(self) -> str:
-        parts = [f"g{self.generation}{self.suffix}" if self.generation is not None else "gunknown"]
+        parts = [
+            f"g{self.generation}{self.suffix}"
+            if self.generation is not None
+            else "gunknown"
+        ]
         parts.append("nax" if self.nax else "nonax")
         if self.paravirtual:
             parts.append("paravirtual")
@@ -114,7 +125,9 @@ class DeviceCaps:
 
 def is_paravirtual(info: dict[str, Any]) -> bool:
     """Apple's VM Metal device, not a physical M1-M5 GPU: both identifiers (OS version and GPU family alone are insufficient)."""
-    return info.get("device_name") == "Apple Paravirtual device" and bool(re.fullmatch(r"air64_v\d+", str(info.get("architecture", ""))))
+    return info.get("device_name") == "Apple Paravirtual device" and bool(
+        re.fullmatch(r"air64_v\d+", str(info.get("architecture", "")))
+    )
 
 
 def _version(text: str, width: int) -> tuple[int, ...]:
@@ -125,7 +138,9 @@ def _version(text: str, width: int) -> tuple[int, ...]:
     return tuple(out + [0] * (width - len(out)))
 
 
-def build_caps(info: dict[str, Any], *, os_version: str, mlx_version: str, metallib_nax: bool) -> DeviceCaps:
+def build_caps(
+    info: dict[str, Any], *, os_version: str, mlx_version: str, metallib_nax: bool
+) -> DeviceCaps:
     """The caps of a device from its ``device_info`` and the environment (a pure function: synthetic caps in tests)."""
     architecture = str(info.get("architecture", ""))
     generation, suffix = parse_architecture(architecture)
@@ -168,7 +183,12 @@ def _read_caps() -> DeviceCaps:
         mlx = importlib.metadata.version("mlx")
     except Exception:
         mlx = "0"
-    return build_caps(info, os_version=platform.mac_ver()[0] or "0", mlx_version=mlx, metallib_nax=_metallib_has_nax())
+    return build_caps(
+        info,
+        os_version=platform.mac_ver()[0] or "0",
+        mlx_version=mlx,
+        metallib_nax=_metallib_has_nax(),
+    )
 
 
 _CERTS: dict[str, bool] = {}

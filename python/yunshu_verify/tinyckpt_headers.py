@@ -37,12 +37,23 @@ def patterns(model_dir: Path) -> list[dict]:
     for key in sorted(headers):
         dtype, shape = headers[key]
         pat = fold(key)
-        row = groups.setdefault(pat, {"pattern": pat, "count": 0, "dtype": dtype, "shape": list(shape), "layers": set()})
+        row = groups.setdefault(
+            pat,
+            {
+                "pattern": pat,
+                "count": 0,
+                "dtype": dtype,
+                "shape": list(shape),
+                "layers": set(),
+            },
+        )
         row["count"] += 1
         m = _LAYER_INDEX.search(key)
         if m:
             row["layers"].add(int(m.group(1)))
-    return [{**row, "layers": sorted(row["layers"])} for _, row in sorted(groups.items())]
+    return [
+        {**row, "layers": sorted(row["layers"])} for _, row in sorted(groups.items())
+    ]
 
 
 def _ranges(nums: list[int]) -> str:
@@ -65,12 +76,17 @@ def render(rows: list[dict]) -> str:
     lines = []
     for r in rows:
         shape = "[" + ", ".join(str(d) for d in r["shape"]) + "]"
-        lines.append(f"{r['pattern']} x{r['count']} {r['dtype']} {shape} layers={_ranges(r['layers'])}")
+        lines.append(
+            f"{r['pattern']} x{r['count']} {r['dtype']} {shape} layers={_ranges(r['layers'])}"
+        )
     return "\n".join(lines) + ("\n" if lines else "")
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m yunshu_verify.tinyckpt_headers", description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(
+        prog="python -m yunshu_verify.tinyckpt_headers",
+        description=__doc__.splitlines()[0],
+    )
     ap.add_argument("model_dir", type=Path)
     args = ap.parse_args(argv)
     sys.stdout.write(render(patterns(args.model_dir)))

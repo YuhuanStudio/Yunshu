@@ -16,9 +16,11 @@ from yunshu_verify import needlelp  # noqa: E402
 
 
 def _resp(tail: list[tuple[int, float]], head: int = 5) -> list[dict | None]:
-    return [None] + [{"token_id": 100 + i, "logprob": -0.5} for i in range(head)] + [
-        {"token_id": t, "logprob": lp} for t, lp in tail
-    ]
+    return (
+        [None]
+        + [{"token_id": 100 + i, "logprob": -0.5} for i in range(head)]
+        + [{"token_id": t, "logprob": lp} for t, lp in tail]
+    )
 
 
 def test_document_has_needle_once_at_depth() -> None:

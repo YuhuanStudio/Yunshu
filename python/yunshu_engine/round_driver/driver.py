@@ -44,6 +44,7 @@ import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, cast
 
 import mlx.core as mx
@@ -367,7 +368,9 @@ class _Row:
     drafting: bool = False  # the row has an MTP head (prefill or batch)
     hit: int = 0  # prompt tokens restored from the APC prefix cache
     ckpts: list = field(default_factory=list)  # APC checkpoint lengths ahead
-    snap_ok: bool | None = None  # every cache of the row can be snapshotted at a checkpoint (None: not probed)
+    snap_ok: bool | None = (
+        None  # every cache of the row can be snapshotted at a checkpoint (None: not probed)
+    )
     salt: int = 0  # APC key of this row's cache layout
     apc: Any = None  # this row's APC coordinator (its checkpoint plan is per request)
     head_state: Any = None  # MTP head state of a just-joined row: its first draft
@@ -474,7 +477,9 @@ class RoundDriver:
         # decoding row waits behind a prompt.
         self.chunk = int(chunk or CHUNK)
         self.idle_budget = max(IDLE_BUDGET, self.chunk)
-        self._streamed = expert_stream.streams(language_model(model))  # this driver's model streams its experts
+        self._streamed = expert_stream.streams(
+            language_model(model)
+        )  # this driver's model streams its experts
         if self._streamed and settings.get("YUNSHU_ESTREAM_LAYER_MAJOR"):
             # streamed experts are read once per step and layer: more spans per step, fewer reads of the same experts
             self.idle_budget = max(self.idle_budget, expert_stream.STEP_TOKENS)
@@ -634,7 +639,9 @@ class RoundDriver:
         )
         # engagement counters (once per request): which optimizations this row uses
         if self.kv_format == "int8":
-            engagement.count("kv_precision")  # the row's KV lives in int8 slots (the lossy user option)
+            engagement.count(
+                "kv_precision"
+            )  # the row's KV lives in int8 slots (the lossy user option)
         if not req.cache_store:
             engagement.count("cache_store_opt_out")
         if req.budget is not None:
@@ -647,7 +654,9 @@ class RoundDriver:
             if row.penalty is not None:
                 engagement.count("penalties_in_spec")
         if keyed is not None:
-            engagement.count("sampled_spec")  # a sampled row drafts with the position-keyed sampler
+            engagement.count(
+                "sampled_spec"
+            )  # a sampled row drafts with the position-keyed sampler
         if ngram:
             from .. import settings
             from .ngram import NgramDrafter
@@ -659,7 +668,9 @@ class RoundDriver:
             if st is not None:
                 st.spec_mode = row.ngram.mode
         if self.layer.name == "generic" and (draft or row.ngram is not None):
-            engagement.count("draft_family_coverage")  # only a row a drafter was built for: a plain row never counts
+            engagement.count(
+                "draft_family_coverage"
+            )  # only a row a drafter was built for: a plain row never counts
         if (draft or keyed is not None or ngram) and generic_processors(
             req.processors, req.guide is not None, bool(req.logprobs)
         ):
@@ -1013,7 +1024,9 @@ class RoundDriver:
             # stored at once (not deferred): the deferred flush drops a checkpoint near the prompt's end as superseded
             # by the final one, which the span-by-span path stores at its step; and a step's snapshots must not pile up
             try:
-                stored = apc.store_checkpoint(row.req.ids[:end], caches, extra_hash=row.salt)
+                stored = apc.store_checkpoint(
+                    row.req.ids[:end], caches, extra_hash=row.salt
+                )
                 if not stored:  # APC stores only its own plan's points: a decline is as normal as in the step-ending path
                     expert_stream.LAYER_MAJOR["declined"] += 1
             except Exception:
@@ -1033,7 +1046,7 @@ class RoundDriver:
         except Exception as exc:
             from .. import fallbacks
 
-            fallbacks.record("apc_store_failed", lambda: repr(exc))
+            fallbacks.record("apc_store_failed", lambda exc=exc: repr(exc))
             logger.warning("APC checkpoint store failed", exc_info=True)
         finally:
             if defer:
@@ -1420,7 +1433,9 @@ class RoundDriver:
         if self._will_decode():
             self._prefilled_last = False
             if len(self.rows) > 1 and sum(1 for r in self.rows if r.drafting) > 1:
-                engagement.count("spec_under_concurrency")  # a decode step with two or more drafting rows
+                engagement.count(
+                    "spec_under_concurrency"
+                )  # a decode step with two or more drafting rows
             t0 = time.perf_counter()
             if self._t_end:
                 self.gap_s += t0 - self._t_end  # the host's time between steps
@@ -1695,9 +1710,17 @@ class RoundDriver:
         layer, one cache per decoder layer, text rows, no drafter."""
         if not (self._streamed and settings.get("YUNSHU_ESTREAM_LAYER_MAJOR")):
             return False
-        if self.layer.name != "generic" or self.dflash is not None or row.mtp_cache is not None:
+        if (
+            self.layer.name != "generic"
+            or self.dflash is not None
+            or row.mtp_cache is not None
+        ):
             return False
-        if row.cache is None or row.req.embeds is not None or row.req.position_ids is not None:
+        if (
+            row.cache is None
+            or row.req.embeds is not None
+            or row.req.position_ids is not None
+        ):
             return False
         if row.req.prompt_logprobs is not None or not row.req.cache_store:
             return False
@@ -1718,7 +1741,10 @@ class RoundDriver:
 
         for c in self.layer.apc_view(row.cache):
             try:
-                ok = clone_cache_entry(c, min_capacity_tokens=None, eval_targets=[]) is not None
+                ok = (
+                    clone_cache_entry(c, min_capacity_tokens=None, eval_targets=[])
+                    is not None
+                )
             except Exception:
                 ok = False
             if not ok:
@@ -1739,10 +1765,16 @@ class RoundDriver:
             last = len(view) - 1 if hi is None else min(hi, len(view) - 1)
             targets: list = []
             for i in range(lo, last + 1):
-                snap["clones"][i] = clone_cache_entry(view[i], min_capacity_tokens=None, eval_targets=targets)
-                if snap["clones"][i] is None:  # probed at admission, so this is a bug: never silent
+                snap["clones"][i] = clone_cache_entry(
+                    view[i], min_capacity_tokens=None, eval_targets=targets
+                )
+                if (
+                    snap["clones"][i] is None
+                ):  # probed at admission, so this is a bug: never silent
                     expert_stream.LAYER_MAJOR["skipped"] += 1
-                    logger.error("APC checkpoint snapshot of layer %d failed at %d", i, it.end)
+                    logger.error(
+                        "APC checkpoint snapshot of layer %d failed at %d", i, it.end
+                    )
             if targets:
                 mx.eval(targets)
 
@@ -1845,7 +1877,9 @@ class RoundDriver:
                 entry = replay.lookup(
                     tail_key, items[0].row.cache, items[0].start, items[0].end
                 )
-        snaps: dict[int, dict] = {}  # per item whose checkpoint lies inside a layer-major step: per-layer clones
+        snaps: dict[
+            int, dict
+        ] = {}  # per item whose checkpoint lies inside a layer-major step: per-layer clones
         hidden: mx.array | None = None
         if entry is not None:
             assert items[0].row.cache is not None
@@ -1865,6 +1899,7 @@ class RoundDriver:
                     # keeps the arithmetic of the packed form. The prompt's KV is reserved once.
                     parts: list[mx.array] = []
                     per_seg: list[list[mx.array]] = []
+
                     def run_item(it: _Item) -> None:
                         span_t.append(
                             time.perf_counter()
@@ -1915,6 +1950,7 @@ class RoundDriver:
                                 pf.cache_lookups,
                                 pf.cache_bytes() / 1e6,
                             )
+
                     why = "" if pf is None else "ple prefetch"
                     if self._streamed:
                         why = why or self._layer_major_block(items)
@@ -1930,12 +1966,20 @@ class RoundDriver:
                     # checkpoints inside the step (not at its last span): snapshots taken while the span passes
                     taps: list = [None] * len(items)
                     for j, it in enumerate(items[:-1]):
-                        if it.end in it.row.ckpts and it.seg is not None and it.row.req.cache_store:
-                            snaps[id(it)] = {"clones": [None] * len(it.row.cache)}
+                        if (
+                            it.end in it.row.ckpts
+                            and it.seg is not None
+                            and it.row.req.cache_store
+                        ):
+                            snaps[id(it)] = {
+                                "clones": [None] * len(cast(list, it.row.cache))
+                            }
                             taps[j] = self._snapshot_tap(it, snaps[id(it)])
                     if self._streamed and not why:
                         # streamed experts: the step's spans run layer by layer, each layer's experts read once
-                        expert_stream.layer_major([lambda it=it: run_item(it) for it in items], taps)
+                        expert_stream.layer_major(
+                            [partial(run_item, it) for it in items], taps
+                        )
                     else:
                         for j, it in enumerate(items):
                             run_item(it)
@@ -2033,10 +2077,15 @@ class RoundDriver:
                     self._store_checkpoint(it.row, it.end)
                 elif all(c is not None for c in snap["clones"]):
                     self._store_checkpoint(it.row, it.end, snap=(snap["clones"], []))
-                    expert_stream.LAYER_MAJOR["snapshots"] += 1  # offered; "skipped" counts the ones APC declined
+                    expert_stream.LAYER_MAJOR["snapshots"] += (
+                        1  # offered; "skipped" counts the ones APC declined
+                    )
                 else:
                     expert_stream.LAYER_MAJOR["skipped"] += 1
-                    logger.error("APC checkpoint at %d skipped: a layer snapshot is missing", it.end)
+                    logger.error(
+                        "APC checkpoint at %d skipped: a layer snapshot is missing",
+                        it.end,
+                    )
         tm.mark("ckpt")
         gone = [r for r in self.rows if r.finished]
         self.rows = [r for r in self.rows if not r.finished]
@@ -2174,7 +2223,7 @@ class RoundDriver:
         for row, n in zip(rows, lens, strict=True):
             self.batch.begin_window(row, int(n))
         try:
-            return self.batch.forward(lens, tokens)
+            return cast(mx.array, self.batch.forward(lens, tokens))
         except BaseException:
             self.batch.abort()
             raise
@@ -2354,7 +2403,9 @@ class RoundDriver:
         ):
             row = it.row
             window = [row.pending, *draft]
-            keep = len(accept(row.pending, Proposal(tuple(draft)), toks).path)
+            keep = len(
+                accept(cast(int, row.pending), Proposal(tuple(draft)), toks).path
+            )
             if len(window) > 1:
                 self._observe(row, len(window) - 1, keep - 1)
                 if row.ngram is not None:

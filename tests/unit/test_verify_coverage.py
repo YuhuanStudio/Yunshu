@@ -355,4 +355,6 @@ def test_unit_tested_exclusion_needs_a_real_test(tmp_path):
     rep = cov.evaluate(items, [], cov.load_exclusions(p), [])
     assert rep.status["setting:A"] == "excluded"
     joined = " ".join(rep.problems)
-    assert "missing_test" in joined and "needs tests" in joined  # no test, or a test that does not exist, is a problem
+    assert (
+        "missing_test" in joined and "needs tests" in joined
+    )  # no test, or a test that does not exist, is a problem

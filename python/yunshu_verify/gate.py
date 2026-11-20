@@ -17,6 +17,7 @@ import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
 from . import REPO_ROOT
 from .gpuq import MAIN_CHECKOUT, Gpuq, InfraError
@@ -39,7 +40,9 @@ def sha(*parts: object, n: int = 12) -> str:
 
 
 def git(*args: str, cwd: Path | str | None = None) -> str:
-    r = subprocess.run(["git", *args], cwd=str(cwd or REPO), capture_output=True, text=True)
+    r = subprocess.run(
+        ["git", *args], cwd=str(cwd or REPO), capture_output=True, text=True
+    )
     if r.returncode != 0:
         raise InfraError(f"git {' '.join(args)}: {r.stderr.strip()[:300]}")
     return r.stdout.strip()
@@ -92,7 +95,7 @@ def checkpoint_identity(model: object) -> str:
 
 
 # stage -> (check-row prefix, timeout min, mem GB, stall min)
-GATE_STAGES = {
+GATE_STAGES: dict[str, tuple[str, float, int, int]] = {
     "install": ("install.", 25, 8, 15),
     "serve-27b": ("serve-27b.", 45, 65, 20),
     "families": (
@@ -132,12 +135,12 @@ def _free_port(first: int = 18990, last: int = 18999) -> int:
         return p
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+        return cast("int", s.getsockname()[1])
 
 
 def local_env() -> dict:
     """KEY=VALUE lines of the main checkout's scripts/research/local.env (model paths etc.)."""
-    out = {}
+    out: dict[str, str] = {}
     p = MAIN_CHECKOUT / "scripts/research/local.env"
     try:
         text = p.read_text()
@@ -172,7 +175,7 @@ def stage_fingerprint(
     }
     merged.update(env)
     merged.pop("OUT", None)
-    models = {}
+    models: dict[str, Any] = {}
     for k, v in merged.items():
         if k == "M" or k.startswith("M_"):
             models[k] = checkpoint_identity(v)
@@ -248,7 +251,9 @@ def judge_long(verdict: dict | None, planned: list) -> tuple[bool, list]:
     return not bad, bad
 
 
-def run_long_stage(a, gq, log, runs, repo, priority, label_prefix="infra") -> tuple[bool, list, str]:
+def run_long_stage(
+    a, gq, log, runs, repo, priority, label_prefix="infra"
+) -> tuple[bool, list, str]:
     """Run the long suite (candidate = the commit under test, base = long_base) and judge it."""
     from . import ab, abrun
 
@@ -263,7 +268,9 @@ def run_long_stage(a, gq, log, runs, repo, priority, label_prefix="infra") -> tu
         followup_drift_ok=True,  # the release documents the turn-2 drift against the previous release
         results=str(runs) if runs else None,
     )
-    rn = abrun.Runner(ns, gq=gq, log=log, results=Path(ns.results) if ns.results else None)
+    rn = abrun.Runner(
+        ns, gq=gq, log=log, results=Path(ns.results) if ns.results else None
+    )
     rc = rn.run()
     vp = getattr(rn, "dir", Path("/nonexistent")) / "verdict.json"
     try:
@@ -301,7 +308,8 @@ def run_gate(
         raise InfraError("cell timeout must be finite and positive")
     label_prefix = (
         label_prefix
-        or os.environ.get("VERIFY_LABEL_PREFIX") or os.environ.get("YV_LABEL_PREFIX")
+        or os.environ.get("VERIFY_LABEL_PREFIX")
+        or os.environ.get("YV_LABEL_PREFIX")
         or os.environ.get("GPUQ_OWNER")
         or "infra"
     )
@@ -482,7 +490,7 @@ def run_gate(
         if s not in done:
             results.append({"name": s, "status": "NOT_RUN"})
     overall = "FAIL" if failed else "PASS"
-    v = {
+    v: dict[str, Any] = {
         "schema": 1,
         "kind": "gate",
         "commit": commit,
@@ -510,4 +518,4 @@ def run_gate(
     )
     (rd.path / "verdict.md").write_text("\n".join(md) + "\n")
     log(f"gate {overall}: {rd.path / 'verdict.md'}")
-    return v["exit_code"]
+    return cast("int", v["exit_code"])

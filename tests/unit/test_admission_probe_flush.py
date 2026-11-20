@@ -53,6 +53,9 @@ def test_flush_factor_covers_the_ladder_peak_with_the_checkpoint_below_the_final
 
     gib = 1 << 30
     kv = 64 << 10
-    for tokens, base_gib, measured in ((32768, 13.46 - 1.15 * 2, 14.70), (65536, 25.34 - 1.15 * 4, 26.40)):
+    for tokens, base_gib, measured in (
+        (32768, 13.46 - 1.15 * 2, 14.70),
+        (65536, 25.34 - 1.15 * 4, 26.40),
+    ):
         est = base_gib + APC_FLUSH_KV_FACTOR * kv * tokens / gib
         assert measured - est <= max(est * 0.05, 0.5), (tokens, est)

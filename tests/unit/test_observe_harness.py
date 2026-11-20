@@ -90,6 +90,8 @@ def test_agentic_server_env(monkeypatch, tmp_path, opt_out, expected):
     with pytest.raises(OSError):
         server.start(ready_timeout=0)
     assert seen.get("YUNSHU_OBSERVE") == expected
+
+
 def test_conc_probe_refuses_an_engine_that_is_not_observing(monkeypatch, tmp_path):
     class R:
         def __init__(self, observe):

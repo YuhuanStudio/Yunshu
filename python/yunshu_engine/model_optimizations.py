@@ -338,7 +338,9 @@ class RoPEScalingOptimizer:
         """Determine the best scaling type given model metadata."""
         if declared_type:
             mapping = formats.table("optimizations")["ROPE_SCALING"]
-            return RopeScalingType(mapping.get(declared_type, RopeScalingType.LINEAR.value))
+            return RopeScalingType(
+                mapping.get(declared_type, RopeScalingType.LINEAR.value)
+            )
 
         # No declared type: infer from factor
         if target_context <= original_context or factor <= 1.0:

@@ -89,8 +89,8 @@ def _forward(lm, cache, token, capture_ids, rope, verifier):
 def _greedy(lm, cache, pending, n, rope, verifier):
     """The next n greedy tokens after ``pending``, decoded serially on a copy of ``cache``."""
     from yunshu_engine.arch.qwen35 import tree_verify as tv
-    from yunshu_engine.constrained_spec import normalize_rows
     from yunshu_engine.arch.qwen35.forward import logits
+    from yunshu_engine.constrained_spec import normalize_rows
 
     c = copy.deepcopy(cache)
     out, tok = [], pending
@@ -196,10 +196,10 @@ def _run_round(lm, monkeypatch, prompts, accepts, *, tokens=40):
 
     Returns each row's post-round snapshot (keyed by handle) for cross-scenario comparison."""
     from tests.unit.test_round_driver_dflash import _draft, _run
+    from yunshu_engine.arch.qwen35 import dflash as rd
     from yunshu_engine.arch.qwen35 import mtp_lane
     from yunshu_engine.arch.qwen35 import tree_verify as tv
     from yunshu_engine.arch.qwen35.dflash_plan import FastShape
-    from yunshu_engine.arch.qwen35 import dflash as rd
     from yunshu_engine.round_driver.driver import Request, RoundDriver
     from yunshu_engine.spec_schedule import NodeBudget
 

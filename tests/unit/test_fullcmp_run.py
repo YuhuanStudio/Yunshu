@@ -689,7 +689,9 @@ def test_gpuq_picker_reorders_a_mixed_lane_batch_so_the_guard_must_fail(monkeypa
             "env": {"GPUQ_OWNER": "fullcmp"},
         },
     ]
-    monkeypatch.setattr(gq.time, "time", lambda: 2.0)  # submit times are seconds, not hours of aging
+    monkeypatch.setattr(
+        gq.time, "time", lambda: 2.0
+    )  # submit times are seconds, not hours of aging
     assert gq._pick(jobs)["id"] == "b"  # the short-lane job jumps the queue
 
 
@@ -1449,7 +1451,9 @@ def test_bad_provenance_refuses_before_any_job(pin_file, tmp_path, monkeypatch, 
     from .host_paths import unreadable_reason
 
     if (why := unreadable_reason("/Volumes/P5Plus/yunshu-build")) is not None:
-        pytest.skip(why)  # the harness prompt dir it checks first lives on the benchmark volume
+        pytest.skip(
+            why
+        )  # the harness prompt dir it checks first lives on the benchmark volume
     import fullcmp_provenance as fp
 
     monkeypatch.setattr(
@@ -1473,13 +1477,17 @@ def test_missing_evidence_entry_and_leftover_raw_file_refuse_before_load(
     monkeypatch.setattr(run, "RAW_ROOT", tmp_path)
     monkeypatch.setattr(run, "_expected_spec_mode", lambda e: "mtp")
     cell = {"id": "c1"}
-    job = SimpleNamespace(engine="omlx-0.7.3", label="fullcmp-B1-x", cells=[cell], rep=0)
+    job = SimpleNamespace(
+        engine="omlx-0.7.3", label="fullcmp-B1-x", cells=[cell], rep=0
+    )
     probs = run.evidence_problems([job], {"engines": {}})
     assert len(probs) == 1 and "no evidence-table entry" in probs[0]
     (tmp_path / "omlx-0.7.3").mkdir()
     (tmp_path / "omlx-0.7.3" / "c1-r0.jsonl").write_text("{}")
     assert "exists; a fullcmp cell writes a fresh file" in run.output_problems([job])[0]
-    prof = SimpleNamespace(engine="omlx-0.7.3", label="fullcmp-B1-x-prof", cells=[cell], rep=0)
+    prof = SimpleNamespace(
+        engine="omlx-0.7.3", label="fullcmp-B1-x-prof", cells=[cell], rep=0
+    )
     assert run.output_problems([prof]) == []
     monkeypatch.setattr(run, "_expected_spec_mode", lambda e: "ar")
     assert run.evidence_problems([job], {"engines": {}}) == []

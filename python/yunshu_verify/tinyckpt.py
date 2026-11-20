@@ -20,8 +20,11 @@ import shutil
 import struct
 import sys
 from pathlib import Path
+from typing import Any, cast
 
-TINY_ROOT = Path("/Volumes/Micron/models/tiny")  # `tiny://<arch>` resolves to TINY_ROOT/<arch>
+TINY_ROOT = Path(
+    "/Volumes/Micron/models/tiny"
+)  # `tiny://<arch>` resolves to TINY_ROOT/<arch>
 SEED = 20261117
 MTP_PREFIXES = ("mtp.", "language_model.mtp.")
 
@@ -34,7 +37,12 @@ PROFILES: dict[str, dict] = {
         "mtp_prefix": "mtp.",
         "logit_gain": 40.0,
         "vision": {"depth": 2},
-        "text": {"num_hidden_layers": 8, "num_experts": 32, "ngram_vocab_size_base": 40000, "split_ngram_parts": 16},
+        "text": {
+            "num_hidden_layers": 8,
+            "num_experts": 32,
+            "ngram_vocab_size_base": 40000,
+            "split_ngram_parts": 16,
+        },
     },
     # Qwen3.8-27B: dense, 3 GDN : 1 full attention, real hidden width 5120 (the packed kernels gate on the real head dims). 8 layers keep two
     # full-attention layers; the MTP head is one decoder layer stored as ``language_model.mtp.*``.
@@ -46,7 +54,13 @@ PROFILES: dict[str, dict] = {
         "final_norm_key": "model.norm.weight",
         "text": {"num_hidden_layers": 4},
         # a LoRA adapter beside the weights (adapters/tiny-lora): the served per-request adapter path (engagement counter lora_adapters)
-        "adapter": {"name": "tiny-lora", "rank": 4, "scale": 20.0, "targets": ["self_attn.q_proj", "self_attn.v_proj"], "init": 0.05},
+        "adapter": {
+            "name": "tiny-lora",
+            "rank": 4,
+            "scale": 20.0,
+            "targets": ["self_attn.q_proj", "self_attn.v_proj"],
+            "init": 0.05,
+        },
     },
     "gemma4": {  # Gemma-4 E4B bf16: per-layer-input embeddings, sliding/full layers, shared-KV tail, vision and audio towers shrunk
         "source": "/Volumes/P5Plus/models/gemma-4-e4b-it-bf16",
@@ -65,7 +79,10 @@ PROFILES: dict[str, dict] = {
         "vision": {"depth": 2},
         "logit_gain": 40.0,
         "layer_lists": ["indexer_types", "layer_types", "mlp_layer_types"],
-        "index_lists": ["linear_attn_config.kda_layers", "linear_attn_config.full_attn_layers"],
+        "index_lists": [
+            "linear_attn_config.kda_layers",
+            "linear_attn_config.full_attn_layers",
+        ],
         "text": {"num_hidden_layers": 8, "n_routed_experts": 16},
     },
     # DeepSeek-V4 Flash (flat config): compressed/indexed attention by `compress_ratios`, hash-routed first layers (`tid2eid`), mxfp8 attention.
@@ -77,7 +94,11 @@ PROFILES: dict[str, dict] = {
         "ignore": ("mtp.",),
         "logit_gain": 40.0,
         "layer_lists": ["compress_ratios"],
-        "text": {"num_hidden_layers": 8, "n_routed_experts": 16, "dspark_target_layer_ids": [5, 6, 7]},
+        "text": {
+            "num_hidden_layers": 8,
+            "n_routed_experts": 16,
+            "dspark_target_layer_ids": [5, 6, 7],
+        },
     },
     "qwen35": {
         "source": "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp",
@@ -148,7 +169,13 @@ def normalize_key(key: str, layers: int, blocks: int = 10**9) -> str | None:
     return _SHARD.sub(".shards.*.", key)
 
 
-def check_against_real(tiny: dict, real: dict, layers: int, blocks: int = 10**9, ignore: tuple[str, ...] = ()) -> list[str]:
+def check_against_real(
+    tiny: dict,
+    real: dict,
+    layers: int,
+    blocks: int = 10**9,
+    ignore: tuple[str, ...] = (),
+) -> list[str]:
     """Differences between a tiny header and the real one: a key the real checkpoint lacks or the tiny lacks, a dtype or rank that differs.
     ``ignore``: key prefixes of real tensors the tiny deliberately does not have (reported by the profile, e.g. an MTP head with no class)."""
     want: dict[str, tuple[str, int]] = {}
@@ -165,13 +192,17 @@ def check_against_real(tiny: dict, real: dict, layers: int, blocks: int = 10**9,
             have[nk] = (dt, len(sh))
     diffs = [f"missing in tiny: {k}" for k in sorted(set(want) - set(have))][:200]
     diffs += [f"not in real: {k}" for k in sorted(set(have) - set(want))][:200]
-    diffs += [f"{k}: tiny {have[k]} vs real {want[k]}" for k in sorted(set(want) & set(have)) if want[k] != have[k]][:200]
+    diffs += [
+        f"{k}: tiny {have[k]} vs real {want[k]}"
+        for k in sorted(set(want) & set(have))
+        if want[k] != have[k]
+    ][:200]
     return diffs
 
 
 def _text(cfg: dict) -> dict:
     """The language model's config: ``text_config`` of a multimodal checkpoint, the file itself for a flat text-only one."""
-    return cfg.get("text_config", cfg)
+    return cast("dict[str, Any]", cfg.get("text_config", cfg))
 
 
 def tiny_config(real_config: dict, profile: dict) -> dict:
@@ -216,7 +247,7 @@ def tiny_config(real_config: dict, profile: dict) -> dict:
 def _quant_for(path: str, q: dict) -> dict:
     for prefix in ("", "language_model.", "language_model.model."):
         if isinstance(q.get(prefix + path), dict):
-            return q[prefix + path]
+            return cast("dict[str, Any]", q[prefix + path])
     return {k: q[k] for k in ("group_size", "bits", "mode") if k in q}
 
 
@@ -231,7 +262,16 @@ def drafter_classes(kind: str):
     pkg = f"mlx_vlm.speculative.drafters.{kind}_mtp"
     cfg_mod = importlib.import_module(f"{pkg}.config")
     model_mod = importlib.import_module(f"{pkg}.{kind}_mtp")
-    pick = lambda mod, suffix: next(v for k, v in vars(mod).items() if isinstance(v, type) and k.endswith(suffix) and v.__module__ == mod.__name__)  # noqa: E731
+
+    def pick(mod, suffix):
+        return next(
+            v
+            for k, v in vars(mod).items()
+            if isinstance(v, type)
+            and k.endswith(suffix)
+            and v.__module__ == mod.__name__
+        )
+
     return pick(cfg_mod, "MTPConfig"), pick(model_mod, "MTPDraftModel")
 
 
@@ -242,7 +282,9 @@ def _make_model(cfg: dict):
     model_class, _ = get_model_and_args(config=copy.deepcopy(cfg))
     mc = model_class.ModelConfig.from_dict(copy.deepcopy(cfg))
     if "text_config" in cfg:
-        mc = update_module_configs(mc, model_class, cfg, ["text", "vision", "perceiver", "projector", "audio"])
+        mc = update_module_configs(
+            mc, model_class, cfg, ["text", "vision", "perceiver", "projector", "audio"]
+        )
     return model_class.Model(mc)
 
 
@@ -259,7 +301,13 @@ def _quantize(model, prefix: str, realq: set, quant: dict) -> None:
         return _quant_for(full, quant)
 
     dflt = {k: quant[k] for k in ("group_size", "bits", "mode") if k in quant}
-    nn.quantize(model, class_predicate=predicate, group_size=dflt["group_size"], bits=dflt["bits"], mode=dflt.get("mode", "affine"))
+    nn.quantize(
+        model,
+        class_predicate=predicate,
+        group_size=dflt["group_size"],
+        bits=dflt["bits"],
+        mode=dflt.get("mode", "affine"),
+    )
 
 
 def _sharpen(weights: dict, profile: dict) -> None:
@@ -272,8 +320,13 @@ def _sharpen(weights: dict, profile: dict) -> None:
     if gain == 1.0:
         return
     keys = {
-        "lm_head": tuple(f"{profile.get('lm_head_key', 'language_model.lm_head')}.{x}" for x in ("scales", "biases")),
-        "final_norm": (profile.get("final_norm_key", "language_model.model.norm.weight"),),
+        "lm_head": tuple(
+            f"{profile.get('lm_head_key', 'language_model.lm_head')}.{x}"
+            for x in ("scales", "biases")
+        ),
+        "final_norm": (
+            profile.get("final_norm_key", "language_model.model.norm.weight"),
+        ),
     }[profile.get("gain_via", "lm_head")]
     hit = [k for k in keys if k in weights]
     if not hit:
@@ -288,10 +341,14 @@ def _valid_hash_routes(weights: dict, tc: dict, seed: int) -> None:
 
     n = int(tc.get("n_routed_experts") or tc.get("num_experts") or 0)
     for k in [k for k in weights if k.endswith(".tid2eid")]:
-        weights[k] = mx.random.randint(0, n, weights[k].shape, key=mx.random.key(seed)).astype(weights[k].dtype)
+        weights[k] = mx.random.randint(
+            0, n, weights[k].shape, key=mx.random.key(seed)
+        ).astype(weights[k].dtype)
 
 
-def adapter_keys(path: str, rank: int, shape: tuple[int, int]) -> dict[str, tuple[int, int]]:
+def adapter_keys(
+    path: str, rank: int, shape: tuple[int, int]
+) -> dict[str, tuple[int, int]]:
     """mlx-lm adapter tensor shapes of one projection of weight shape ``[out, in]``: ``lora_a`` [in, r], ``lora_b`` [r, out]."""
     out_dim, in_dim = shape
     return {f"{path}.lora_a": (in_dim, rank), f"{path}.lora_b": (rank, out_dim)}
@@ -305,7 +362,9 @@ def _adapter_shapes(model, profile: dict) -> dict[str, tuple[int, int]]:
     return {
         path: tuple(m.weight.shape)
         for path, m in model.named_modules()
-        if hasattr(m, "weight") and path.endswith(tuple(spec["targets"])) and ".layers." in path
+        if hasattr(m, "weight")
+        and path.endswith(tuple(spec["targets"]))
+        and ".layers." in path
     }
 
 
@@ -316,12 +375,25 @@ def _write_adapter(spec: dict, shapes: dict, out: Path, seed: int) -> None:
     d = out / "adapters" / spec["name"]
     d.mkdir(parents=True, exist_ok=True)
     rank = int(spec["rank"])
-    (d / "adapter_config.json").write_text(json.dumps({"fine_tune_type": "lora", "lora_parameters": {"rank": rank, "scale": float(spec["scale"]), "dropout": 0.0}}))
+    (d / "adapter_config.json").write_text(
+        json.dumps(
+            {
+                "fine_tune_type": "lora",
+                "lora_parameters": {
+                    "rank": rank,
+                    "scale": float(spec["scale"]),
+                    "dropout": 0.0,
+                },
+            }
+        )
+    )
     mx.random.seed(seed + 1)
     tensors = {}
     for path, shape in sorted(shapes.items()):
         for key, shp in adapter_keys(path, rank, shape).items():
-            tensors[key] = (mx.random.normal(shp) * float(spec.get("init", 0.05))).astype(mx.bfloat16)
+            tensors[key] = (
+                mx.random.normal(shp) * float(spec.get("init", 0.05))
+            ).astype(mx.bfloat16)
     mx.save_safetensors(str(d / "adapters.safetensors"), tensors)
 
 
@@ -332,11 +404,27 @@ def _write(profile: dict, cfg: dict, weights: dict, out: Path) -> dict:
     layers = int(profile["text"]["num_hidden_layers"])
     mx.eval(list(weights.values()))
     out.mkdir(parents=True, exist_ok=True)
-    mx.save_safetensors(str(out / "model.safetensors"), weights, metadata={"format": "mlx"})
-    (out / "model.safetensors.index.json").write_text(json.dumps({"metadata": {}, "weight_map": {k: "model.safetensors" for k in weights}}))
+    mx.save_safetensors(
+        str(out / "model.safetensors"), weights, metadata={"format": "mlx"}
+    )
+    (out / "model.safetensors.index.json").write_text(
+        json.dumps(
+            {"metadata": {}, "weight_map": {k: "model.safetensors" for k in weights}}
+        )
+    )
     (out / "config.json").write_text(json.dumps(cfg, indent=1))
     for f in src.iterdir():
-        if f.is_file() and f.suffix not in (".safetensors",) and f.name not in ("config.json", "model.safetensors.index.json", "README.md", "LICENSE"):
+        if (
+            f.is_file()
+            and f.suffix not in (".safetensors",)
+            and f.name
+            not in (
+                "config.json",
+                "model.safetensors.index.json",
+                "README.md",
+                "LICENSE",
+            )
+        ):
             if f.stat().st_size < 64 * 2**20:
                 shutil.copy2(f, out / f.name)
     tiny_header = read_header(out / "model.safetensors")
@@ -344,7 +432,13 @@ def _write(profile: dict, cfg: dict, weights: dict, out: Path) -> dict:
     return {
         "tensors": len(tiny_header),
         "bytes": (out / "model.safetensors").stat().st_size,
-        "diffs": check_against_real(tiny_header, read_headers(src), layers, blocks, tuple(profile.get("ignore", ()))),
+        "diffs": check_against_real(
+            tiny_header,
+            read_headers(src),
+            layers,
+            blocks,
+            tuple(profile.get("ignore", ())),
+        ),
     }
 
 
@@ -364,7 +458,9 @@ def build_quantized_vlm(profile: dict, out: Path, *, seed: int = SEED) -> dict:
     model = _make_model(cfg)
     model.set_dtype(mx.bfloat16)
     drafter = None
-    if profile.get("drafter"):  # built before any quantization: the random draws keep the order the first generator used
+    if profile.get(
+        "drafter"
+    ):  # built before any quantization: the random draws keep the order the first generator used
         Q, DQ = drafter_classes(profile["drafter"])
         drafter = DQ(Q.from_dict({"text_config": copy.deepcopy(cfg["text_config"])}))
         drafter.set_dtype(mx.bfloat16)
@@ -373,10 +469,17 @@ def build_quantized_vlm(profile: dict, out: Path, *, seed: int = SEED) -> dict:
         _quantize(drafter, profile["mtp_prefix"], realq, quant)
     weights = dict(tree_flatten(model.parameters()))
     if drafter is not None:
-        weights.update({f"{profile['mtp_prefix']}{k}": v for k, v in tree_flatten(drafter.parameters())})
+        weights.update(
+            {
+                f"{profile['mtp_prefix']}{k}": v
+                for k, v in cast("Any", tree_flatten(drafter.parameters()))
+            }
+        )
     _sharpen(weights, profile)
     _valid_hash_routes(weights, _text(cfg), seed)
-    for lid in _text(cfg).get("ple_layer_ids", []):  # a buffer the real file stores next to the n-gram table
+    for lid in _text(cfg).get(
+        "ple_layer_ids", []
+    ):  # a buffer the real file stores next to the n-gram table
         key = f"language_model.model.layers.{lid - 1}.ple.ple_embedding.ngram_embedding.weight_scale"
         if key not in weights:
             weights[key] = mx.ones((1,), dtype=mx.bfloat16)
@@ -418,11 +521,17 @@ def synth_tensor(key: str, dtype: str, shape: list[int], n_experts: int, seed: i
     mx.random.seed(seed)
     shp = tuple(shape)
     if dtype == "U32":
-        return mx.random.randint(0, 2**31 - 1, shp).astype(mx.uint32) & mx.array(0x77777777, dtype=mx.uint32)  # each byte < 0x78
+        return mx.random.randint(0, 2**31 - 1, shp).astype(mx.uint32) & mx.array(
+            0x77777777, dtype=mx.uint32
+        )  # each byte < 0x78
     if dtype == "U8":
-        return mx.random.randint(120, 127, shp).astype(mx.uint8)  # e8m0 scales near 1, never the NaN code 255
+        return mx.random.randint(120, 127, shp).astype(
+            mx.uint8
+        )  # e8m0 scales near 1, never the NaN code 255
     if dtype in ("I32", "I64"):
-        return mx.random.randint(0, max(n_experts, 1), shp).astype(mx.int32 if dtype == "I32" else mx.int64)
+        return mx.random.randint(0, max(n_experts, 1), shp).astype(
+            mx.int32 if dtype == "I32" else mx.int64
+        )
     dt = {"BF16": mx.bfloat16, "F32": mx.float32, "F16": mx.float16}[dtype]
     leaf = key.rsplit(".", 1)[-1]
     if leaf == "scales":
@@ -440,11 +549,22 @@ def synth_tensor(key: str, dtype: str, shape: list[int], n_experts: int, seed: i
     return x.astype(dt)
 
 
-def tiny_shape(key: str, shape: list[int], real_experts: int, experts: int) -> list[int]:
+def tiny_shape(
+    key: str, shape: list[int], real_experts: int, experts: int
+) -> list[int]:
     """The routed-expert axis of an expert-stacked tensor or a router shrinks to the tiny expert count; everything else keeps its real shape."""
-    if real_experts and experts != real_experts and any(t in key for t in ("switch_mlp", ".gate.", "e_score_correction_bias", ".experts.")):
+    if (
+        real_experts
+        and experts != real_experts
+        and any(
+            t in key
+            for t in ("switch_mlp", ".gate.", "e_score_correction_bias", ".experts.")
+        )
+    ):
         # the expert axis is axis 0 (stacked experts, router rows); a later dim equal to the expert count (a packed width) stays
-        return [experts if i == 0 and d == real_experts else d for i, d in enumerate(shape)]
+        return [
+            experts if i == 0 and d == real_experts else d for i, d in enumerate(shape)
+        ]
     return list(shape)
 
 
@@ -457,7 +577,11 @@ def build_from_header(profile: dict, out: Path, *, seed: int = SEED) -> dict:
     cfg = tiny_config(real_cfg, profile)
     layers = int(profile["text"]["num_hidden_layers"])
     blocks = int((profile.get("vision") or {}).get("depth", 10**9))
-    real_n = int(_text(real_cfg).get("n_routed_experts") or _text(real_cfg).get("num_experts") or 0)
+    real_n = int(
+        _text(real_cfg).get("n_routed_experts")
+        or _text(real_cfg).get("num_experts")
+        or 0
+    )
     n = int(_text(cfg).get("n_routed_experts") or _text(cfg).get("num_experts") or 0)
     ignore = tuple(profile.get("ignore", ()))
     weights = {}
@@ -471,13 +595,19 @@ def build_from_header(profile: dict, out: Path, *, seed: int = SEED) -> dict:
 
 def build(arch: str, out: Path | None = None) -> dict:
     if arch not in arch_names():
-        raise SystemExit(f"unknown architecture {arch!r}; known: {', '.join(arch_names())}")
+        raise SystemExit(
+            f"unknown architecture {arch!r}; known: {', '.join(arch_names())}"
+        )
     out = out or (TINY_ROOT / arch)
     mods = discovered()
     if arch in mods:
-        return mods[arch].build(mods[arch].PROFILE, out)
+        return cast("dict[str, Any]", mods[arch].build(mods[arch].PROFILE, out))
     prof = PROFILES[arch]
-    return {"vlm": build_quantized_vlm, "text": build_text_lm, "header": build_from_header}[prof.get("builder", "vlm")](prof, out)
+    return {
+        "vlm": build_quantized_vlm,
+        "text": build_text_lm,
+        "header": build_from_header,
+    }[prof.get("builder", "vlm")](prof, out)
 
 
 def resolve(alias: str) -> Path:
@@ -487,11 +617,15 @@ def resolve(alias: str) -> Path:
     arch = alias[len("tiny://") :]
     p = TINY_ROOT / arch
     if not (p / "config.json").exists():
-        raise FileNotFoundError(f"{alias}: not generated yet (python -m yunshu_verify.tinyckpt build {arch})")
+        raise FileNotFoundError(
+            f"{alias}: not generated yet (python -m yunshu_verify.tinyckpt build {arch})"
+        )
     return p
 
 
-PLE_SHARD_RE = re.compile(r"^(.*\.ple\.ple_embedding\.ngram_embedding)\.shards\.(\d+)\.weight$")
+PLE_SHARD_RE = re.compile(
+    r"^(.*\.ple\.ple_embedding\.ngram_embedding)\.shards\.(\d+)\.weight$"
+)
 
 
 def build_ple_variants(src: Path, ref_out: Path, fp8_out: Path) -> dict:
@@ -506,10 +640,13 @@ def build_ple_variants(src: Path, ref_out: Path, fp8_out: Path) -> dict:
 
     cfg = json.loads((src / "config.json").read_text())
     quant = dict(cfg.get("quantization") or cfg.get("quantization_config") or {})
-    weights = mx.load(str(src / "model.safetensors"))
-    shards = sorted(
+    weights = cast("dict[str, Any]", mx.load(str(src / "model.safetensors")))
+    shards: list[str] = sorted(
         (k for k in weights if PLE_SHARD_RE.match(k)),
-        key=lambda k: (PLE_SHARD_RE.match(k).group(1), int(PLE_SHARD_RE.match(k).group(2))),
+        key=lambda k: (
+            cast(re.Match[str], PLE_SHARD_RE.match(k)).group(1),
+            int(cast(re.Match[str], PLE_SHARD_RE.match(k)).group(2)),
+        ),
     )
     if not shards:
         raise SystemExit(f"{src}: no PLE shards (shards.N.weight)")
@@ -518,28 +655,38 @@ def build_ple_variants(src: Path, ref_out: Path, fp8_out: Path) -> dict:
         prefix = key[: -len(".weight")]
         entry = quant.get(prefix)
         if not isinstance(entry, dict) or int(entry.get("bits", 0)) != 4:
-            raise SystemExit(f"{prefix}: expected a 4-bit quantization entry, got {entry!r}")
+            raise SystemExit(
+                f"{prefix}: expected a 4-bit quantization entry, got {entry!r}"
+            )
         table = mx.dequantize(
-            weights[key], weights[f"{prefix}.scales"], weights[f"{prefix}.biases"],
-            group_size=int(entry["group_size"]), bits=4,
+            weights[key],
+            weights[f"{prefix}.scales"],
+            weights[f"{prefix}.biases"],
+            group_size=int(entry["group_size"]),
+            bits=4,
         ).astype(mx.bfloat16)
         dequant[key] = table
     table_prefixes = {s[: -len(".weight")] for s in shards}
-    ref = {k: v for k, v in weights.items() if k.rsplit(".", 1)[0] not in table_prefixes}
+    ref = {
+        k: v for k, v in weights.items() if k.rsplit(".", 1)[0] not in table_prefixes
+    }
     for key in shards:
         ref[key] = dequant[key]
     fp8 = {k: v for k, v in ref.items() if k not in shards}
     # FP8 variant: the bf16 shards become shard_N.weight bytes; one scale per table (layer)
     layers: dict[str, list[str]] = {}
     for key in shards:
-        m = PLE_SHARD_RE.match(key)
+        m = cast(re.Match[str], PLE_SHARD_RE.match(key))
         layers.setdefault(m.group(1), []).append(key)
     for table_prefix, keys in layers.items():
-        peak = max(float(mx.max(mx.abs(dequant[k].astype(mx.float32))).item()) for k in keys)
+        peak = max(
+            float(cast(float, mx.max(mx.abs(dequant[k].astype(mx.float32))).item()))
+            for k in keys
+        )
         scale = mx.array(peak / 448.0, dtype=mx.float32).astype(mx.bfloat16)
-        s = float(scale.astype(mx.float32).item())
+        s = float(cast(float, scale.astype(mx.float32).item()))
         for key in keys:
-            m = PLE_SHARD_RE.match(key)
+            m = cast(re.Match[str], PLE_SHARD_RE.match(key))
             bits = mx.to_fp8(dequant[key].astype(mx.float32) / s)
             fp8[f"{table_prefix}.shard_{m.group(2)}.weight"] = bits.astype(mx.uint8)
         fp8[f"{table_prefix}.weight_scale"] = scale
@@ -550,25 +697,43 @@ def build_ple_variants(src: Path, ref_out: Path, fp8_out: Path) -> dict:
 
         out.mkdir(parents=True, exist_ok=True)
         mx_.eval(list(tensors.values()))
-        mx_.save_safetensors(str(out / "model.safetensors"), tensors, metadata={"format": "mlx"})
+        mx_.save_safetensors(
+            str(out / "model.safetensors"), tensors, metadata={"format": "mlx"}
+        )
         (out / "model.safetensors.index.json").write_text(
-            json.dumps({"metadata": {}, "weight_map": {k: "model.safetensors" for k in tensors}})
+            json.dumps(
+                {
+                    "metadata": {},
+                    "weight_map": {k: "model.safetensors" for k in tensors},
+                }
+            )
         )
         c = copy.deepcopy(cfg)
         for holder in (c, _text(c)):
             for qkey in ("quantization", "quantization_config"):
                 if isinstance(holder.get(qkey), dict):
-                    holder[qkey] = {k: v for k, v in holder[qkey].items() if k not in ple_quant_prefixes}
+                    holder[qkey] = {
+                        k: v
+                        for k, v in holder[qkey].items()
+                        if k not in ple_quant_prefixes
+                    }
         if scheme:
             _text(c)["ple_quant_scheme"] = scheme
         (out / "config.json").write_text(json.dumps(c, indent=1))
         for f in src.iterdir():
-            if f.is_file() and f.suffix != ".safetensors" and f.name not in ("config.json", "model.safetensors.index.json"):
+            if (
+                f.is_file()
+                and f.suffix != ".safetensors"
+                and f.name not in ("config.json", "model.safetensors.index.json")
+            ):
                 if f.stat().st_size < 64 * 2**20:
                     shutil.copy2(f, out / f.name)
         return {"tensors": len(tensors), "out": str(out)}
 
-    report = {"ref": write(ref_out, ref, None), "fp8": write(fp8_out, fp8, "fp8")}
+    report: dict[str, Any] = {
+        "ref": write(ref_out, ref, None),
+        "fp8": write(fp8_out, fp8, "fp8"),
+    }
     report["table_layers"] = sorted(layers)
     return report
 
@@ -580,7 +745,10 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("arch")
     b.add_argument("--out", type=Path)
     sub.add_parser("list", help="known architectures")
-    pv = sub.add_parser("ple-variants", help="bf16-table reference and FP8-table variant of the tiny flashnext (MLX: run via gpuq)")
+    pv = sub.add_parser(
+        "ple-variants",
+        help="bf16-table reference and FP8-table variant of the tiny flashnext (MLX: run via gpuq)",
+    )
     pv.add_argument("--src", type=Path, default=TINY_ROOT / "flashnext")
     pv.add_argument("--ref-out", type=Path, default=TINY_ROOT / "flashnext_pleb16")
     pv.add_argument("--fp8-out", type=Path, default=TINY_ROOT / "flashnext_pleq8")

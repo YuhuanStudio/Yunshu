@@ -14,6 +14,7 @@ import logging
 import subprocess
 import threading
 from pathlib import Path
+from typing import cast
 
 logger = logging.getLogger(__name__)
 
@@ -33,9 +34,23 @@ def _build() -> Path:
     if not out.exists():
         tmp = out.with_name(out.name + ".tmp")
         subprocess.run(
-            ["clang++", "-std=c++17", "-O2", "-fobjc-arc", "-shared", "-framework", "Foundation", "-framework", "Metal",
-             str(_SRC), "-o", str(tmp)],
-            check=True, capture_output=True, timeout=120,
+            [
+                "clang++",
+                "-std=c++17",
+                "-O2",
+                "-fobjc-arc",
+                "-shared",
+                "-framework",
+                "Foundation",
+                "-framework",
+                "Metal",
+                str(_SRC),
+                "-o",
+                str(tmp),
+            ],
+            check=True,
+            capture_output=True,
+            timeout=120,
         )
         tmp.replace(out)
     return out
@@ -53,7 +68,13 @@ def _load() -> ctypes.CDLL | None:
             lib.eio_open.argtypes = [ctypes.c_char_p]
             lib.eio_open.restype = ctypes.c_int
             lib.eio_close.argtypes = [ctypes.c_int]
-            lib.eio_read.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+            lib.eio_read.argtypes = [
+                ctypes.c_int,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+            ]
             lib.eio_read.restype = ctypes.c_int
             if lib.eio_available() != 1:
                 raise RuntimeError("no Metal device for fast resource loading")
@@ -74,7 +95,7 @@ def open_file(path: str) -> int:
     h = lib.eio_open(path.encode())
     if h < 0:
         raise OSError(f"cannot open {path} for fast resource loading")
-    return h
+    return cast(int, h)
 
 
 def close_file(handle: int) -> None:
@@ -83,7 +104,9 @@ def close_file(handle: int) -> None:
         lib.eio_close(handle)
 
 
-def read(handles: list[int], offsets: list[int], sizes: list[int], dests: list[int]) -> None:
+def read(
+    handles: list[int], offsets: list[int], sizes: list[int], dests: list[int]
+) -> None:
     """Fill ``sizes[i]`` bytes at address ``dests[i]`` from file ``handles[i]`` at ``offsets[i]``; blocks until all are done
     (the GIL is released while ctypes waits). Raises on any failed load."""
     lib = _load()

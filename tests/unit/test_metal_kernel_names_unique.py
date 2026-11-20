@@ -15,7 +15,10 @@ ROOT = Path(__file__).resolve().parents[2] / "python"
 
 def _kernel_calls(tree: ast.AST):
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and getattr(node.func, "attr", None) == "metal_kernel":
+        if (
+            isinstance(node, ast.Call)
+            and getattr(node.func, "attr", None) == "metal_kernel"
+        ):
             yield node
 
 
@@ -25,7 +28,11 @@ def _literal_name(node: ast.Call) -> str | None:
             v = kw.value
             if isinstance(v, ast.Constant) and isinstance(v.value, str):
                 return v.value
-            if isinstance(v, ast.BinOp) and isinstance(v.left, ast.Constant) and isinstance(v.left.value, str):
+            if (
+                isinstance(v, ast.BinOp)
+                and isinstance(v.left, ast.Constant)
+                and isinstance(v.left.value, str)
+            ):
                 return v.left.value  # "prefix" + suffix
     return None
 
@@ -53,7 +60,9 @@ def collect(root: Path = ROOT) -> dict[str, set[str]]:
 
 def test_same_kernel_name_means_same_source():
     bad = sorted(n for n, srcs in collect().items() if len(srcs) > 1)
-    assert not bad, f"metal_kernel names with different sources (MLX caches by name): {bad}"
+    assert not bad, (
+        f"metal_kernel names with different sources (MLX caches by name): {bad}"
+    )
 
 
 def test_guard_detects_a_collision(tmp_path):

@@ -15,8 +15,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-
-
 # ---------------------------------------------------------------------------
 # is_ane_available (from ane_embedding)
 # ---------------------------------------------------------------------------

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import re
-from typing import Any
+from typing import Any, cast
 
 
 class StopHoldbackBuffer:
@@ -415,9 +415,9 @@ def encode_raw_prompt(tokenizer: Any, text: str) -> list[int]:
     bos = getattr(tokenizer, "bos_token", None)
     add_special = not (isinstance(bos, str) and bos and text.startswith(bos))
     try:
-        return tokenizer.encode(text, add_special_tokens=add_special)
+        return cast(list[int], tokenizer.encode(text, add_special_tokens=add_special))
     except TypeError:
-        return tokenizer.encode(text)
+        return cast(list[int], tokenizer.encode(text))
 
 
 def close_dangling_think(messages: list[dict]) -> list[dict]:

@@ -22,9 +22,14 @@ def declares_lossless(message: str) -> bool:
 
 def stages_after_gate(stages: list[str], results: list[dict]) -> tuple[list[str], str]:
     """The stages still to run after a passing refequiv (every mode PASS and no mode asked for speed pairs), and why."""
-    if results and all(r["status"] == "PASS" and not r.get("speed_pairs") for r in results):
+    if results and all(
+        r["status"] == "PASS" and not r.get("speed_pairs") for r in results
+    ):
         kept = [s for s in stages if s not in SPEED_STAGES]
         if len(kept) != len(stages):
-            return kept, "refequiv PASS (dispatch traces identical, host time within noise): speed stages skipped"
+            return (
+                kept,
+                "refequiv PASS (dispatch traces identical, host time within noise): speed stages skipped",
+            )
         return kept, "refequiv PASS"
     return list(stages), "refequiv asks for the speed pairs: suite unchanged"

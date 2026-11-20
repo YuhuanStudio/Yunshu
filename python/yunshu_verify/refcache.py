@@ -6,6 +6,7 @@ the key never depends on wall time or dict order. Nothing here touches the disk 
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -73,14 +74,31 @@ def runtime_id(python: str | None = None) -> str:
     py = python or sys.executable
     if py not in _RUNTIME_CACHE:
         try:
-            r = subprocess.run([py, "-I", "-c", _RUNTIME_PROBE], capture_output=True, text=True, timeout=60)
-            _RUNTIME_CACHE[py] = r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else f"unknown:rc{r.returncode}"
+            r = subprocess.run(
+                [py, "-I", "-c", _RUNTIME_PROBE],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            _RUNTIME_CACHE[py] = (
+                r.stdout.strip()
+                if r.returncode == 0 and r.stdout.strip()
+                else f"unknown:rc{r.returncode}"
+            )
         except (OSError, subprocess.TimeoutExpired) as e:
             _RUNTIME_CACHE[py] = f"unknown:{type(e).__name__}"
     return _RUNTIME_CACHE[py]
 
 
-def key(*, model_identity: str, main_sha: str, device: str, prompt_set_sha: str, settings: dict, runtime: str) -> str:
+def key(
+    *,
+    model_identity: str,
+    main_sha: str,
+    device: str,
+    prompt_set_sha: str,
+    settings: dict,
+    runtime: str,
+) -> str:
     """Return the first 24 hex chars of sha256 over the canonical JSON of the six inputs (``runtime``: ``runtime_id`` of the base arm)."""
     if not all(isinstance(v, str) for v in settings.values()):
         raise ValueError("settings values must be strings")
@@ -104,8 +122,12 @@ def prompt_set_sha(prompts: list[str]) -> str:
     """Return sha256 of the JSON list of prompts; reject prompts that carry a nonce (cached prompts are nonce-free)."""
     for p in prompts:
         if _UUID_LIKE.search(p) or _NONCE_MARK in p:
-            raise ValueError("cached prompts must be nonce-free (UUID-like or '[session ' found)")
-    return hashlib.sha256(json.dumps(list(prompts), ensure_ascii=True).encode("utf-8")).hexdigest()
+            raise ValueError(
+                "cached prompts must be nonce-free (UUID-like or '[session ' found)"
+            )
+    return hashlib.sha256(
+        json.dumps(list(prompts), ensure_ascii=True).encode("utf-8")
+    ).hexdigest()
 
 
 def path(root: str | Path, k: str) -> Path:
@@ -127,10 +149,8 @@ def put(root: str | Path, k: str, record: dict) -> Path:
             os.fsync(fh.fileno())
         os.replace(tmp, dest)
     except BaseException:
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(tmp)
-        except OSError:
-            pass
         raise
     return dest
 
@@ -138,7 +158,9 @@ def put(root: str | Path, k: str, record: dict) -> Path:
 def get(root: str | Path, k: str) -> dict | None:
     """Return the stored record, or None when absent or unreadable JSON; never raises."""
     try:
-        data: Any = json.loads((path(root, k) / RECORD_NAME).read_text(encoding="utf-8"))
+        data: Any = json.loads(
+            (path(root, k) / RECORD_NAME).read_text(encoding="utf-8")
+        )
     except Exception:
         return None
     return data if isinstance(data, dict) else None

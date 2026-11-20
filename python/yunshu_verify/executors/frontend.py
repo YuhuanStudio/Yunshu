@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+from typing import Any, cast
 
 from .. import REPO_ROOT
 from ..spec import Cell
@@ -125,7 +126,7 @@ def _json_report(stdout: str) -> dict | None:
     if start < 0:
         return None
     try:
-        return json.loads(stdout[start:])
+        return cast("dict[str, Any] | None", json.loads(stdout[start:]))
     except ValueError:
         return None
 

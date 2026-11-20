@@ -206,7 +206,9 @@ def test_pytest_missing_path_is_refused_at_submit(tmp_path):
     cmd = ["python", "-m", "pytest", "-q", "tests/ok.py::test_a", "tests/missing.py"]
     probs = gp.pytest_problems(cmd, str(tmp_path))
     assert len(probs) == 1 and "missing.py" in probs[0]
-    assert gp.pytest_problems(["python", "x.py", "tests/missing.py"], str(tmp_path)) == []
+    assert (
+        gp.pytest_problems(["python", "x.py", "tests/missing.py"], str(tmp_path)) == []
+    )
 
 
 def test_pytest_exit_4_and_5_are_nothing_ran():

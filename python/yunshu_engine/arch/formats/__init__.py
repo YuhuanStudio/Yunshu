@@ -1,9 +1,10 @@
 """Family-keyed data (chat / tool / reasoning formats, preprocessors, engine kinds): the data lives in arch/formats/<kind>.py, engine modules ask here."""
+
 from __future__ import annotations
 
 import importlib
 import re
-from typing import Any
+from typing import Any, cast
 
 
 def _kind(kind: str):
@@ -12,12 +13,12 @@ def _kind(kind: str):
 
 def table(kind: str) -> dict[str, Any]:
     """family or model_type -> value, as declared by arch/formats/<kind>.py (TABLE)."""
-    return _kind(kind).TABLE
+    return cast(dict[str, Any], _kind(kind).TABLE)
 
 
 def hints(kind: str) -> list[tuple[re.Pattern, str]]:
     """Ordered (pattern, key) pairs: the first pattern that matches a model name picks the key (HINTS)."""
-    return _kind(kind).HINTS
+    return cast(list[tuple[re.Pattern, str]], _kind(kind).HINTS)
 
 
 def match(kind: str, name: str | None, default: str | None = None) -> str | None:

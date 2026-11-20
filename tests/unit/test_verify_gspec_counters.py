@@ -19,7 +19,15 @@ from yunshu_verify import ab  # noqa: E402
 from yunshu_verify.executors import Ctx, golden, speed  # noqa: E402
 from yunshu_verify.executors import _wire as w  # noqa: E402
 
-XY = {"request_id": "r", "speculative": {"mode": "ngram", "drafted": 12, "accepted": 8, "acceptance_rate": 0.667}}
+XY = {
+    "request_id": "r",
+    "speculative": {
+        "mode": "ngram",
+        "drafted": 12,
+        "accepted": 8,
+        "acceptance_rate": 0.667,
+    },
+}
 USAGE = {"prompt_tokens": 5, "completion_tokens": 2}
 
 
@@ -59,7 +67,14 @@ def sse(*events):
 
 
 def token(t):
-    return {"choices": [{"delta": {"content": t}, "logprobs": {"content": [{"token": t, "logprob": -0.1}]}}]}
+    return {
+        "choices": [
+            {
+                "delta": {"content": t},
+                "logprobs": {"content": [{"token": t, "logprob": -0.1}]},
+            }
+        ]
+    }
 
 
 def usage_chunk(x=None):
@@ -71,8 +86,16 @@ def usage_chunk(x=None):
 
 def test_counts_read_drafted_and_accepted_and_treat_the_engines_none_as_zero():
     c = w.spec_counts(XY)
-    assert (c["drafted"], c["accepted"], c["mode"], c["responses"], c["missing"]) == (12, 8, "ngram", 1, 0)
-    zero = w.spec_counts({"speculative": {"mode": "ngram", "drafted": None, "accepted": None}})
+    assert (c["drafted"], c["accepted"], c["mode"], c["responses"], c["missing"]) == (
+        12,
+        8,
+        "ngram",
+        1,
+        0,
+    )
+    zero = w.spec_counts(
+        {"speculative": {"mode": "ngram", "drafted": None, "accepted": None}}
+    )
     assert (zero["drafted"], zero["accepted"], zero["missing"]) == (0, 0, 0)
 
 
@@ -90,28 +113,59 @@ def test_spec_sum_adds_counts_and_keeps_missing():
 
 
 def test_chat_non_stream_carries_the_counters_on_the_body():
-    g = w.chat(Ctx(client=Client(post=Resp(body={"choices": [{"message": {"content": "x"}}], "usage": USAGE, "x_yunshu": XY})), vars={"model": "m"}), {"messages": []})
+    g = w.chat(
+        Ctx(
+            client=Client(
+                post=Resp(
+                    body={
+                        "choices": [{"message": {"content": "x"}}],
+                        "usage": USAGE,
+                        "x_yunshu": XY,
+                    }
+                )
+            ),
+            vars={"model": "m"},
+        ),
+        {"messages": []},
+    )
     assert g.spec["drafted"] == 12 and g.spec["missing"] == 0
 
 
 def test_chat_non_stream_without_x_yunshu_is_missing():
     body = {"choices": [{"message": {"content": "x"}}], "usage": USAGE}
-    g = w.chat(Ctx(client=Client(post=Resp(body=body)), vars={"model": "m"}), {"messages": []})
+    g = w.chat(
+        Ctx(client=Client(post=Resp(body=body)), vars={"model": "m"}), {"messages": []}
+    )
     assert g.spec["missing"] == 1
 
 
 def test_chat_stream_reads_the_counters_from_the_usage_chunk():
     lines = sse(token("a"), usage_chunk(XY))
-    g = w.chat(Ctx(client=Client(lines=lines), vars={"model": "m"}), {"messages": []}, stream=True)
+    g = w.chat(
+        Ctx(client=Client(lines=lines), vars={"model": "m"}),
+        {"messages": []},
+        stream=True,
+    )
     assert g.spec["accepted"] == 8 and g.spec["missing"] == 0
-    g2 = w.chat(Ctx(client=Client(lines=sse(token("a"), usage_chunk())), vars={"model": "m"}), {"messages": []}, stream=True)
+    g2 = w.chat(
+        Ctx(client=Client(lines=sse(token("a"), usage_chunk())), vars={"model": "m"}),
+        {"messages": []},
+        stream=True,
+    )
     assert g2.spec["missing"] == 1
 
 
 def test_timed_stream_reports_the_counters_of_its_own_response():
-    r = w.timed_stream(Client(lines=sse(token("a"), token("b"), usage_chunk(XY))), "m", "p", 8)
+    r = w.timed_stream(
+        Client(lines=sse(token("a"), token("b"), usage_chunk(XY))), "m", "p", 8
+    )
     assert len(r["tokens"]) == 2 and r["spec"]["drafted"] == 12
-    assert w.timed_stream(Client(lines=sse(token("a"), usage_chunk())), "m", "p", 8)["spec"]["missing"] == 1
+    assert (
+        w.timed_stream(Client(lines=sse(token("a"), usage_chunk())), "m", "p", 8)[
+            "spec"
+        ]["missing"]
+        == 1
+    )
 
 
 # -- the executors: per-prompt sums into the cell's evidence -----------------------------------------------------------------
@@ -122,65 +176,130 @@ def test_decode_cell_sums_each_prompt_over_its_measured_responses(monkeypatch):
 
     def fake(client, model, prompt, max_tokens=48):
         calls.append(prompt)
-        return {"ttft_s": 0.1, "decode_tps": 50.0, "tokens": ["t"] * 40, "cached": 0, "prompt_tokens": 9, "spec": w.spec_counts(XY)}
+        return {
+            "ttft_s": 0.1,
+            "decode_tps": 50.0,
+            "tokens": ["t"] * 40,
+            "cached": 0,
+            "prompt_tokens": 9,
+            "spec": w.spec_counts(XY),
+        }
 
     monkeypatch.setattr(w, "timed_stream", fake)
     cell = SimpleNamespace(
-        params={"prompts": [{"name": "copy_code", "text": "copy me"}], "reps": 2, "min_tokens": 30, "max_tokens": 64},
+        params={
+            "prompts": [{"name": "copy_code", "text": "copy me"}],
+            "reps": 2,
+            "min_tokens": 30,
+            "max_tokens": 64,
+        },
         timing=True,
     )
     out = speed._decode(cell, Ctx(client=None, vars={"model": "m"}))
     assert len(calls) == 3  # one discarded warm-up, two measured repeats
     got = out.evidence["spec"]["copy_code"]
-    assert (got["responses"], got["drafted"], got["accepted"], got["missing"]) == (2, 24, 16, 0)
+    assert (got["responses"], got["drafted"], got["accepted"], got["missing"]) == (
+        2,
+        24,
+        16,
+        0,
+    )
 
 
 def test_digest_concurrent_capture_adds_the_solo_and_concurrent_counters(monkeypatch):
     prompts = [{"name": "copy_code", "text": "q"}, {"name": "facts", "facts": 10}]
-    cell = SimpleNamespace(params={"mode": "digest", "concurrent": True, "prompt": prompts, "max_tokens": 4})
+    cell = SimpleNamespace(
+        params={
+            "mode": "digest",
+            "concurrent": True,
+            "prompt": prompts,
+            "max_tokens": 4,
+        }
+    )
 
     def one(ctx, it, p, extra):
-        return {"digest": it["name"], "n": 1, "prompt_tokens": 1, "tokens": ["t"], "logprobs": [0.0], "spec": w.spec_counts(XY)}
+        return {
+            "digest": it["name"],
+            "n": 1,
+            "prompt_tokens": 1,
+            "tokens": ["t"],
+            "logprobs": [0.0],
+            "spec": w.spec_counts(XY),
+        }
 
     monkeypatch.setattr(golden, "_digest_one", one)
     monkeypatch.setattr(golden.w, "thinking_off", lambda c: {})
     monkeypatch.setattr(golden.w, "card", lambda ctx: None)
     out = golden._capture(cell, "ok")
-    assert out["copy_code"]["spec"]["drafted"] == 24 and out["copy_code"]["spec"]["responses"] == 2
+    assert (
+        out["copy_code"]["spec"]["drafted"] == 24
+        and out["copy_code"]["spec"]["responses"] == 2
+    )
 
 
 # -- the gate ----------------------------------------------------------------------------------------------------------------
 
 
 def counts(drafted=12, accepted=8, missing=0, responses=1):
-    return {**w.spec_counts(XY), "drafted": drafted, "accepted": accepted, "missing": missing, "responses": responses}
+    return {
+        **w.spec_counts(XY),
+        "drafted": drafted,
+        "accepted": accepted,
+        "missing": missing,
+        "responses": responses,
+    }
 
 
 def test_gate_passes_when_every_copy_prompt_drafted_and_accepted():
-    fail, nums = ab.spec_gate({"copy_code": counts(), "facts": counts(0, 0)}, spec_on=True, expect=["copy_code", "facts"])
+    fail, nums = ab.spec_gate(
+        {"copy_code": counts(), "facts": counts(0, 0)},
+        spec_on=True,
+        expect=["copy_code", "facts"],
+    )
     assert fail == []
     assert nums["copy_code"] == {"drafted": 12, "accepted": 8, "accept_rate": 0.667}
-    assert nums["facts"]["accept_rate"] is None  # a non-copy prompt is reported, never gated
+    assert (
+        nums["facts"]["accept_rate"] is None
+    )  # a non-copy prompt is reported, never gated
 
 
 @pytest.mark.parametrize("drafted, accepted", [(0, 0), (5, 0)])
-def test_gate_fails_a_spec_on_copy_prompt_that_never_drafted_or_accepted(drafted, accepted):
-    fail, _ = ab.spec_gate({"copy_code": counts(drafted, accepted)}, spec_on=True, expect=["copy_code"])
-    assert fail == [f"copy_code: drafter engaged by label but never drafted/accepted (drafted {drafted}, accepted {accepted})"]
+def test_gate_fails_a_spec_on_copy_prompt_that_never_drafted_or_accepted(
+    drafted, accepted
+):
+    fail, _ = ab.spec_gate(
+        {"copy_code": counts(drafted, accepted)}, spec_on=True, expect=["copy_code"]
+    )
+    assert fail == [
+        f"copy_code: drafter engaged by label but never drafted/accepted (drafted {drafted}, accepted {accepted})"
+    ]
 
 
 def test_gate_spec_off_arm_must_draft_nothing():
-    assert ab.spec_gate({"copy_code": counts(0, 0)}, spec_on=False, expect=["copy_code"])[0] == []
-    fail, _ = ab.spec_gate({"copy_code": counts(3, 2)}, spec_on=False, expect=["copy_code"])
+    assert (
+        ab.spec_gate({"copy_code": counts(0, 0)}, spec_on=False, expect=["copy_code"])[
+            0
+        ]
+        == []
+    )
+    fail, _ = ab.spec_gate(
+        {"copy_code": counts(3, 2)}, spec_on=False, expect=["copy_code"]
+    )
     assert fail == ["copy_code: spec-off arm drafted 3 tokens (must be 0)"]
 
 
-@pytest.mark.parametrize("bad", [None, counts(missing=1, responses=0), counts(missing=1)])
+@pytest.mark.parametrize(
+    "bad", [None, counts(missing=1, responses=0), counts(missing=1)]
+)
 def test_gate_fails_closed_when_counters_are_missing(bad):
     for on in (True, False):
         fail, _ = ab.spec_gate({"copy_code": bad}, spec_on=on, expect=["copy_code"])
-        assert fail == ["copy_code: no speculation counters in the response (x_yunshu.speculative), so speculation cannot be shown"]
-    fail, _ = ab.spec_gate({}, spec_on=True, expect=["copy_code"])  # a prompt that never reported is missing too
+        assert fail == [
+            "copy_code: no speculation counters in the response (x_yunshu.speculative), so speculation cannot be shown"
+        ]
+    fail, _ = ab.spec_gate(
+        {}, spec_on=True, expect=["copy_code"]
+    )  # a prompt that never reported is missing too
     assert "no speculation counters" in fail[0]
 
 
@@ -192,13 +311,27 @@ def test_gate_needs_a_copy_prompt_to_show_speculation_on():
 def test_prompt_names_and_the_shipped_gspec_cells_name_copy_prompts():
     import tomllib
 
-    cells = tomllib.loads((Path(__file__).resolve().parents[2] / "python/yunshu_verify/specs/ab.toml").read_text())["cell"]
+    cells = tomllib.loads(
+        (
+            Path(__file__).resolve().parents[2] / "python/yunshu_verify/specs/ab.toml"
+        ).read_text()
+    )["cell"]
     for cid in ("ab_gspec_identity", "ab_gspec_concurrent_identity"):
         assert any(n.startswith(ab.COPY_PREFIX) for n in ab.prompt_names(cells[cid]))
     # prose_free repeats nothing: the cost of a window that never lands shows there (not gated for drafting)
-    assert ab.prompt_names(cells["ab_gspec_speed_decode"]) == ["copy_code", "copy_prose", "prose_free"]
+    assert ab.prompt_names(cells["ab_gspec_speed_decode"]) == [
+        "copy_code",
+        "copy_prose",
+        "prose_free",
+    ]
 
 
 def test_spec_line_for_the_verdict():
-    line = ab.spec_en({"cand": {"c": {"copy_code": {"drafted": 3, "accepted": 2, "accept_rate": 0.667}}}})
+    line = ab.spec_en(
+        {
+            "cand": {
+                "c": {"copy_code": {"drafted": 3, "accepted": 2, "accept_rate": 0.667}}
+            }
+        }
+    )
     assert line == "cand c/copy_code drafted 3 accepted 2 (rate 0.667)"

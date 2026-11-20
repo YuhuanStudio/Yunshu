@@ -24,7 +24,7 @@ import logging
 import re
 import struct
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
 
@@ -123,7 +123,9 @@ class MtpSession:
 
     def __init__(self, cache: list) -> None:
         self.cache = cache
-        self.pos: int | None = None  # absolute position of the next fed row (set at the first feed)
+        self.pos: int | None = (
+            None  # absolute position of the next fed row (set at the first feed)
+        )
 
 
 class MtpHead:
@@ -166,9 +168,7 @@ class MtpHead:
                 f"the MTP head needs {need / 2**30:.1f} GiB resident but only {max(room_bytes, 0) / 2**30:.1f} GiB "
                 "is free under the memory reserve (it would swap): set YUNSHU_GENERIC_HEAD=off"
             )
-        pkg = importlib.import_module(
-            f"mlx_vlm.speculative.drafters.{spec.drafter}"
-        )
+        pkg = importlib.import_module(f"mlx_vlm.speculative.drafters.{spec.drafter}")
         draft_cfg = pkg.ModelConfig.from_dict(
             {"model_type": spec.drafter, "text_config": drafter_text_config(cfg)}
         )
@@ -180,7 +180,9 @@ class MtpHead:
         root = Path(model_path)
         raw: dict[str, mx.array] = {}
         for shard in sorted({v for k, v in weight_map.items() if _KEY.match(k)}):
-            for key, value in mx.load(str(root / shard)).items():
+            for key, value in cast(
+                dict[str, mx.array], mx.load(str(root / shard))
+            ).items():
                 if _KEY.match(key):
                     raw[key] = value
         mapped = model.sanitize(rename(raw, tuple(spec.rules)))
@@ -202,7 +204,9 @@ class MtpHead:
             }
 
         nn.quantize(model, class_predicate=predicate)
-        have = {k for k, _ in tree_flatten(model.parameters())}
+        have = {
+            k for k, _ in cast(list[tuple[str, Any]], tree_flatten(model.parameters()))
+        }
         missing = sorted(have - set(mapped))
         extra = sorted(set(mapped) - have)
         if missing or extra:
@@ -218,9 +222,7 @@ class MtpHead:
     def new_session(self) -> MtpSession:
         return MtpSession(self.model.make_cache())
 
-    def feed(
-        self, sess: MtpSession, tokens: mx.array, hidden: mx.array
-    ) -> mx.array:
+    def feed(self, sess: MtpSession, tokens: mx.array, hidden: mx.array) -> mx.array:
         """The head over positions ``tokens`` [1, T] with the target hiddens ``hidden`` [1, T, D] at the
         row's next positions; returns the head's output at the last one, [1, 1, D]."""
         m = self.model
@@ -230,10 +232,10 @@ class MtpHead:
             sess.pos = m._next_position
         finally:
             m._cache, m._next_position = [], 0
-        return out[:, -1:, :]
+        return cast(mx.array, out[:, -1:, :])
 
     def logits(self, hidden: mx.array) -> mx.array:
-        return self.model._lm_head_fn(hidden)
+        return cast(mx.array, self.model._lm_head_fn(hidden))
 
 
 def load_head(
@@ -268,10 +270,14 @@ class MtpDrafter(NgramDrafter):
         self.head = head
         from yunshu_engine import settings
 
-        want = settings.get("YUNSHU_MTP_BLOCK_SIZE")  # window length incl. the pending token
+        want = settings.get(
+            "YUNSHU_MTP_BLOCK_SIZE"
+        )  # window length incl. the pending token
         self.k = min(MAX_BLOCK, (want - 1) if want else DEFAULT_DRAFTS)
         self.sess = head.new_session()
-        self.pending: list[mx.array] = []  # hidden rows absorbed since the last proposal
+        self.pending: list[
+            mx.array
+        ] = []  # hidden rows absorbed since the last proposal
 
     def absorb(self, hidden: Any) -> None:
         if hidden is not None and hidden.shape[0]:
@@ -288,12 +294,16 @@ class MtpDrafter(NgramDrafter):
     def _propose(self, context: list[int], room: int) -> list[int]:
         if not self.pending:
             return []
-        rows = self.pending[0] if len(self.pending) == 1 else mx.concatenate(self.pending)
+        rows = (
+            self.pending[0] if len(self.pending) == 1 else mx.concatenate(self.pending)
+        )
         self.pending = []
         n, count = len(context), int(rows.shape[0])
         if count > n - 1:
             return []
-        first = n - 1 - count  # position of the first absorbed row; context[j + 1] is the token paired with row j
+        first = (
+            n - 1 - count
+        )  # position of the first absorbed row; context[j + 1] is the token paired with row j
         sess = self.sess
         if sess.pos is not None and sess.pos != first:
             # the absorbed rows are not contiguous with the cache (a cut window): start over from these rows
@@ -307,7 +317,7 @@ class MtpDrafter(NgramDrafter):
             toks = mx.array(context[n - count + at : n - count + end], dtype=mx.int32)
             h = head.feed(sess, toks[None], rows[None, at:end])
         room = min(room, MAX_BLOCK)
-        tok = mx.argmax(head.logits(h), axis=-1)
+        tok = mx.argmax(head.logits(cast(mx.array, h)), axis=-1)
         toks_out = [tok]
         steps = room - 1
         if steps > 0:
@@ -320,7 +330,7 @@ class MtpDrafter(NgramDrafter):
             )
             try:
                 for _ in range(steps):
-                    h = head.feed(sess, tok.astype(mx.int32), h)
+                    h = head.feed(sess, tok.astype(mx.int32), cast(mx.array, h))
                     tok = mx.argmax(head.logits(h), axis=-1)
                     toks_out.append(tok)
                 out = mx.concatenate(toks_out, axis=1)
@@ -328,9 +338,11 @@ class MtpDrafter(NgramDrafter):
             except BaseException:
                 if txn is not None:
                     txn.abort()
-                self.sess = head.new_session()  # a half-run chain leaves the row's cache unusable
+                self.sess = (
+                    head.new_session()
+                )  # a half-run chain leaves the row's cache unusable
                 raise
             self._rollback(txn, steps)
         else:
             out = tok
-        return [int(t) for t in out[0].tolist()]
+        return [int(t) for t in cast(list, out[0].tolist())]

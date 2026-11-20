@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, cast
 
 from yunshu_engine.arch import formats
 
@@ -18,7 +18,7 @@ def _row(family: str) -> dict[str, str]:
     row = formats.table("tool_family_shapes").get(family)
     if row is None:
         raise ValueError(f"unsupported native grammar: {family}")
-    return row
+    return cast(dict[str, str], row)
 
 
 def build_native_grammar(

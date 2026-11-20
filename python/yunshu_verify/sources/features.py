@@ -81,7 +81,7 @@ def extract_apicells() -> list[Item]:
     for fid, f in sorted(d["features"].items()):
         for col, cell in f["cells"].items():
             probe = cell.get("probe")
-            legacy = ()
+            legacy: tuple[str, ...] = ()
             if cell.get("s") in ("engaged", "partial") and probe and probe in wire:
                 legacy = (f"legacy:unit.api_parity_wire.{probe}",)
             items.append(

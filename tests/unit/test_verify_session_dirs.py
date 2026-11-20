@@ -12,7 +12,9 @@ def _ckpt(d, shards=("a.safetensors",), size=100, total=100, write_index=True):
         (d / f).write_bytes(b"x" * size)
     if write_index:
         (d / "model.safetensors.index.json").write_text(
-            json.dumps({"metadata": {"total_size": total}, "weight_map": {"w": shards[0]}})
+            json.dumps(
+                {"metadata": {"total_size": total}, "weight_map": {"w": shards[0]}}
+            )
         )
     return d
 
@@ -27,7 +29,9 @@ def test_a_complete_copy_resolves(tmp_path):
 
 def test_a_streamed_only_copy_never_satisfies_a_resident_entry(tmp_path):
     stripped = tmp_path / "s"
-    _ckpt(stripped / "M", size=10, total=100)  # shards hold a tenth of what the index says
+    _ckpt(
+        stripped / "M", size=10, total=100
+    )  # shards hold a tenth of what the index says
     with pytest.raises(FileNotFoundError, match="streamed-only or incomplete"):
         resolve_model_dir(ENTRY, [stripped])
     marked = tmp_path / "k"
@@ -45,14 +49,19 @@ def test_a_streamed_only_copy_never_satisfies_a_resident_entry(tmp_path):
 def test_a_later_complete_dir_wins_over_an_earlier_streamed_copy(tmp_path):
     _ckpt(tmp_path / "s" / "M", size=10, total=100)
     _ckpt(tmp_path / "full" / "M")
-    assert resolve_model_dir(ENTRY, [tmp_path / "s", tmp_path / "full"]) == tmp_path / "full" / "M"
+    assert (
+        resolve_model_dir(ENTRY, [tmp_path / "s", tmp_path / "full"])
+        == tmp_path / "full" / "M"
+    )
 
 
 def test_a_cells_non_setting_env_goes_to_the_process_not_to_set(tmp_path):
     from yunshu_verify.target import Server
 
     srv = Server(tmp_path, {"YUNSHU_X": "1", "HF_HUB_OFFLINE": "0"}, tmp_path / "s.log")
-    assert "YUNSHU_X=1" in srv._command() and not any("HF_HUB" in a for a in srv._command())
+    assert "YUNSHU_X=1" in srv._command() and not any(
+        "HF_HUB" in a for a in srv._command()
+    )
     assert srv._proc_env["HF_HUB_OFFLINE"] == "0"
 
 
@@ -70,10 +79,16 @@ def test_the_wav_operator_judges_rate_length_and_peak():
     from yunshu_verify.executors import binary
 
     want = {"rate_gte": 16000, "seconds_between": [1, 3], "peak_gte": 0.01}
-    tone = binary.build({"kind": "wav", "seconds": 2, "rate": 16000, "freq": 440, "amp": 0.3})
+    tone = binary.build(
+        {"kind": "wav", "seconds": 2, "rate": 16000, "freq": 440, "amp": 0.3}
+    )
     silent = binary.build({"kind": "wav", "seconds": 2, "rate": 16000, "silent": True})
-    short = binary.build({"kind": "wav", "seconds": 0.5, "rate": 16000, "freq": 440, "amp": 0.3})
-    slow = binary.build({"kind": "wav", "seconds": 2, "rate": 8000, "freq": 440, "amp": 0.3})
+    short = binary.build(
+        {"kind": "wav", "seconds": 0.5, "rate": 16000, "freq": 440, "amp": 0.3}
+    )
+    slow = binary.build(
+        {"kind": "wav", "seconds": 2, "rate": 8000, "freq": 440, "amp": 0.3}
+    )
     exp = {"bytes": True, "wav": want}
     ex.validate(exp, "t")
     assert ex.check(exp, 200, {}, {}, "", tone) is None
@@ -86,7 +101,9 @@ def test_a_json_body_inlines_a_generated_fixture():
 
     b64 = h._sub("${speech_b64:red}", {})
     uri = h._sub({"u": "${speech_uri:red}", "i": "${png_uri:255,0,0}"}, {})
-    assert b64.startswith("UklGR") and uri["u"].startswith("data:audio/wav;base64,UklGR")
+    assert b64.startswith("UklGR") and uri["u"].startswith(
+        "data:audio/wav;base64,UklGR"
+    )
     assert uri["i"].startswith("data:image/png;base64,iVBOR")
 
 
@@ -105,7 +122,9 @@ def test_build_models_dir_links_primary_and_extras(tmp_path, monkeypatch):
     _ckpt(tmp_path / "ck" / "Q")
     rows = {"p": {"id": "p", "dir": "P"}, "q": {"id": "q", "dir": "Q"}}
     monkeypatch.setattr(session, "catalog_entry", lambda i: rows[i])
-    root, links = session.build_models_dir(rows["p"], ["q", "p"], [tmp_path / "ck"], tmp_path / "m")
+    root, links = session.build_models_dir(
+        rows["p"], ["q", "p"], [tmp_path / "ck"], tmp_path / "m"
+    )
     assert sorted(links) == ["P", "Q"]
     assert (root / "Q").resolve() == (tmp_path / "ck" / "Q").resolve()
     assert (root / "P" / "config.json").exists()

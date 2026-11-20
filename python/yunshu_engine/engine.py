@@ -568,7 +568,10 @@ class Engine(LoadMixin):
         # whose weights must share the same GPU stream as compute
         loop = asyncio.get_running_loop()
         try:
-            await loop.run_in_executor(self._executor, self.load)
+            await loop.run_in_executor(
+                self._executor,  # type: ignore[arg-type]  # ScopedExecutor
+                self.load,
+            )
         except Exception:
             # load() failed — do NOT set _running=True.  The engine has no
             # model and must not be used.  Re-raise so the caller knows.
@@ -665,7 +668,9 @@ class Engine(LoadMixin):
                 if saved is not None:
                     logger.info("expert streaming: routing profile updated: %s", saved)
             except OSError:
-                logger.warning("expert streaming: routing profile not saved", exc_info=True)
+                logger.warning(
+                    "expert streaming: routing profile not saved", exc_info=True
+                )
         self._cleanup_temp_files()
         apc = self._apc_backend
         if apc is not None:
@@ -701,7 +706,10 @@ class Engine(LoadMixin):
         loop = asyncio.get_running_loop()
         from .mlx_executor import sync_and_clear_cache
 
-        await loop.run_in_executor(self._executor, sync_and_clear_cache)
+        await loop.run_in_executor(
+            self._executor,  # type: ignore[arg-type]  # ScopedExecutor, not a concurrent.futures.Executor subclass
+            sync_and_clear_cache,
+        )
 
     def resolve_model_id(self, model_id: str) -> bool:
         return model_id in {
@@ -1729,7 +1737,10 @@ class Engine(LoadMixin):
             if ev.is_set():
                 next_turn.record("cancelled")
                 return
-            call = await loop.run_in_executor(self._executor, _prepare)
+            call = await loop.run_in_executor(
+                self._executor,  # type: ignore[arg-type]  # ScopedExecutor
+                _prepare,
+            )
             if call is None:
                 logger.debug("next-turn rehearsal skipped (no clean cut)")
                 return
@@ -1807,14 +1818,13 @@ class Engine(LoadMixin):
         )
 
     def _memory_plan(self, weights: int, apc_gb: float, model_path):
+        from . import fallbacks
         from .memory_admission import (
             GIB,
             default_reserve_bytes,
             kv_bytes_per_token,
             plan_load,
         )
-
-        from . import fallbacks
 
         total = self._memory_total_bytes()
         reserve = settings.get("YUNSHU_MEMORY_RESERVE_GB")
@@ -1879,7 +1889,9 @@ class Engine(LoadMixin):
                 layer = REGISTRY.select(self._model)
                 long_from = LONG_FROM if chunk == CHUNK else 1 << 60
                 try:
-                    measured = probe.measure_cache_cost(layer, chunk, long_from, LONG_CHUNK)
+                    measured = probe.measure_cache_cost(
+                        layer, chunk, long_from, LONG_CHUNK
+                    )
                 except Exception:
                     logger.warning("cache cost probe failed", exc_info=True)
                 try:
@@ -1903,12 +1915,21 @@ class Engine(LoadMixin):
             reserve_gb=settings.get("YUNSHU_MEMORY_RESERVE_GB"),
         )
         arenas = getattr(self, "_estream_arenas", None)
-        if gate is not None and arenas and measure and settings.get("YUNSHU_ESTREAM_LAYER_MAJOR"):
+        if (
+            gate is not None
+            and arenas
+            and measure
+            and settings.get("YUNSHU_ESTREAM_LAYER_MAJOR")
+        ):
             # the generic layer's layer-major prefill snapshots the cache at every checkpoint inside a step
             gate.ckpt_per_token = gate.kv_per_token
             gate.ckpt_fixed = int(getattr(measured, "fixed", 0) or 0)
-            gate.ckpt_spans = max(0, expert_stream.STEP_TOKENS // expert_stream.APC_GRID - 1)
-            gate.prefill_span = expert_stream.STEP_TOKENS  # a layer-major step expands the slots of 16384 tokens at once
+            gate.ckpt_spans = max(
+                0, expert_stream.STEP_TOKENS // expert_stream.APC_GRID - 1
+            )
+            gate.prefill_span = (
+                expert_stream.STEP_TOKENS
+            )  # a layer-major step expands the slots of 16384 tokens at once
         if gate is not None and getattr(self, "_apc_backend", None) is not None:
             # what the checkpoint flush copies, as a multiple of the KV bytes (memory_admission.APC_FLUSH_KV_FACTOR)
             gate.flush_per_token = int(gate.kv_per_token * APC_FLUSH_KV_FACTOR)
@@ -2289,9 +2310,7 @@ class Engine(LoadMixin):
             )
             self._prefix_invariant_dispatch = False
             self._apc_prefill_stride = 0
-            runner = BatchRunner(
-                self._model, self._processor, executor=self._executor
-            )
+            runner = BatchRunner(self._model, self._processor, executor=self._executor)
             runner.clear_on_idle = bool(getattr(self, "_mx_large_model", False))
             runner.stop_tokens = set(self._get_eos_ids())
             runner.inflight = lambda: self._active_count
@@ -2542,11 +2561,7 @@ class Engine(LoadMixin):
                     overrides={
                         "memory_max_gb": budget - warm_gb,
                         **(
-                            {
-                                "memory_reserve_gb": settings.get(
-                                    "YUNSHU_APC_RESERVE_GB"
-                                )
-                            }
+                            {"memory_reserve_gb": settings.get("YUNSHU_APC_RESERVE_GB")}
                             if settings.get("YUNSHU_APC_RESERVE_GB") is not None
                             else {}
                         ),
@@ -2675,7 +2690,9 @@ class Engine(LoadMixin):
         ):
             ragged_kv.install()
             runner.ragged_kv = precision
-            logger.info("KV precision: %s (decode rows of the packed attention)", precision)
+            logger.info(
+                "KV precision: %s (decode rows of the packed attention)", precision
+            )
         elif precision != "bf16" and not generic_layer:
             logger.warning(
                 "YUNSHU_KV_PRECISION=%s applies to Qwen3.5-family attention "
@@ -3056,7 +3073,7 @@ class Engine(LoadMixin):
             backend_name(constraint),
             enforced=constraint is not None,
         )
-        constraint_guide = None
+        constraint_guide: Any = None
         if constraint is not None:
             from .constrained_spec import ConstraintGuide
 
@@ -4095,7 +4112,7 @@ class Engine(LoadMixin):
                     else:
                         raise
                 if text:
-                    return text
+                    return cast(str, text)
             except Exception as exc:
                 # A model that has a chat template must be prompted with it; a
                 # silent plaintext prompt gives the model a format it was never
@@ -4267,7 +4284,7 @@ class Engine(LoadMixin):
         logger.debug(
             "VLM template cache miss: applied template (%d chars)", len(template_text)
         )
-        return template_text
+        return cast(str, template_text)
 
     @staticmethod
     def _extract_text(content) -> str:

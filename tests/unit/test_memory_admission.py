@@ -457,12 +457,18 @@ def test_burst_of_long_prompts_admits_what_fits_and_holds_the_rest(shape, rows):
     room = avail * GIB - gate.reserve
     for k, j in enumerate(running[1:], start=1):
         # each later admission fit beside the earlier ones (their estimates still count in full: nothing has materialized)
-        assert sum(x.mem_est for x in running[:k]) + j.mem_est * (1 + ma.ESTIMATE_MARGIN) <= room
+        assert (
+            sum(x.mem_est for x in running[:k]) + j.mem_est * (1 + ma.ESTIMATE_MARGIN)
+            <= room
+        )
     held = [j for j in jobs if j not in running]
     for j in held:
         assert j.stats.queue_reason == "memory" and j.mem_held_at
         # and it really did not fit beside everything admitted
-        assert sum(x.mem_est for x in running) + j.mem_est * (1 + ma.ESTIMATE_MARGIN) > room
+        assert (
+            sum(x.mem_est for x in running) + j.mem_est * (1 + ma.ESTIMATE_MARGIN)
+            > room
+        )
     assert len(running) + len(held) == rows
 
 
@@ -527,7 +533,11 @@ def test_estimate_against_the_recorded_glm_measurements():
         gate = _slot_gate(room_gib=room)
         gate.prefill_span = 16_384
         new = old - n * old_expand / gib + gate.retained_bytes(n) / gib
-        assert new >= measured, (n, new, measured)  # an under-estimate is a correctness bug
+        assert new >= measured, (
+            n,
+            new,
+            measured,
+        )  # an under-estimate is a correctness bug
         assert (new - measured) / measured * 100 <= want_pct, (n, room, new, measured)
 
 
@@ -535,7 +545,9 @@ def test_estimate_drops_the_slots_after_the_first_step_when_the_room_cannot_hold
     n = 42_879
     tight = _slot_gate(room_gib=20.0)
     tight.prefill_span = 16_384
-    assert tight.retained_bytes(n) == 16_384 * 704 * 1024  # the first step's expansion, released after
+    assert (
+        tight.retained_bytes(n) == 16_384 * 704 * 1024
+    )  # the first step's expansion, released after
     assert _slot_gate(room_gib=80.0).retained_bytes(n) == n * 704 * 1024
 
 
@@ -547,11 +559,23 @@ def test_free_room_and_prefill_room_count_the_process_footprint(monkeypatch):
 
     monkeypatch.setattr(mx, "get_active_memory", lambda: 60 * GIB)
     monkeypatch.setattr(mx, "get_cache_memory", lambda: 2 * GIB)
-    monkeypatch.setattr(mx, "device_info", lambda: {"max_recommended_working_set_size": 100 * GIB})
-    gate = ma.build_gate(CONFIG, total_bytes=128 * GIB, ceiling_gb=None, reserve_gb=None, measured=(1024, 0, 0))
-    monkeypatch.setattr(ma, "process_footprint", lambda: 0)  # unreadable: MLX active alone
+    monkeypatch.setattr(
+        mx, "device_info", lambda: {"max_recommended_working_set_size": 100 * GIB}
+    )
+    gate = ma.build_gate(
+        CONFIG,
+        total_bytes=128 * GIB,
+        ceiling_gb=None,
+        reserve_gb=None,
+        measured=(1024, 0, 0),
+    )
+    monkeypatch.setattr(
+        ma, "process_footprint", lambda: 0
+    )  # unreadable: MLX active alone
     assert gate.hard_free() == 40 * GIB
     room_active_only = gate.prefill_room(10_000)
-    monkeypatch.setattr(ma, "process_footprint", lambda: 85 * GIB)  # 25 GiB outside MLX (cache 2 GiB reclaimable)
+    monkeypatch.setattr(
+        ma, "process_footprint", lambda: 85 * GIB
+    )  # 25 GiB outside MLX (cache 2 GiB reclaimable)
     assert gate.hard_free() == 100 * GIB - 83 * GIB
     assert gate.prefill_room(10_000) == room_active_only - 23 * GIB

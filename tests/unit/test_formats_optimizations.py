@@ -55,13 +55,17 @@ WARMUP_EXPECTED = {
 
 
 @pytest.mark.parametrize(("declared", "expected"), list(DECLARED_EXPECTED.items()))
-def test_declared_rope_scaling_matches_old_mapping(declared: str, expected: str) -> None:
+def test_declared_rope_scaling_matches_old_mapping(
+    declared: str, expected: str
+) -> None:
     got = RoPEScalingOptimizer._determine_scaling_type(declared, 8192, 32768, 4.0)
     assert got == RopeScalingType(expected)
 
 
 @pytest.mark.parametrize(("args", "expected"), INFERRED_CASES)
-def test_inferred_rope_scaling_matches_old_code(args: tuple[int, int, float], expected: str) -> None:
+def test_inferred_rope_scaling_matches_old_code(
+    args: tuple[int, int, float], expected: str
+) -> None:
     got = RoPEScalingOptimizer._determine_scaling_type("", *args)
     assert got == RopeScalingType(expected)
 
@@ -90,7 +94,9 @@ def test_warmup_selects_the_same_prompts_as_before(
 ) -> None:
     mgr = ModelWarmupManager()
     captured: list[list[str]] = []
-    monkeypatch.setattr(mgr, "warmup_kv_cache", lambda model, prompts: captured.append(list(prompts)))
+    monkeypatch.setattr(
+        mgr, "warmup_kv_cache", lambda model, prompts: captured.append(list(prompts))
+    )
     mgr.warmup(object(), model_type, compile=False)
     assert captured == [WARMUP_EXPECTED[expected_family]]
 

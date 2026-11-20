@@ -27,8 +27,8 @@ def capture_forward(
     import mlx.core as mx
     from mlx_vlm.models.base import LanguageModelOutput
 
-    from yunshu_engine.arch.qwen4.kernels.tf_hc_forward import _tf_model
     from yunshu_engine.arch.qwen4.family import qwen4_first_module
+    from yunshu_engine.arch.qwen4.kernels.tf_hc_forward import _tf_model
 
     forward = qwen4_first_module("language")._QWEN4_BATCH_INVARIANT_FORWARD
     if position_ids is None and cache is not None:

@@ -32,12 +32,23 @@ def rows(items, rep, matrix: Path = MATRIX) -> list[dict]:
                 proof = "unit"
             else:
                 proof = "gap"
-            out.append({"feature": name, "path": path, "state": c["s"], "proof": proof, "cells": rep.cells.get(iid, []), "what": f.get("what", "")})
+            out.append(
+                {
+                    "feature": name,
+                    "path": path,
+                    "state": c["s"],
+                    "proof": proof,
+                    "cells": rep.cells.get(iid, []),
+                    "what": f.get("what", ""),
+                }
+            )
     return out
 
 
 def gaps(table: list[dict]) -> list[dict]:
-    return [r for r in table if r["state"] in ("engaged", "partial") and r["proof"] == "gap"]
+    return [
+        r for r in table if r["state"] in ("engaged", "partial") and r["proof"] == "gap"
+    ]
 
 
 def render(table: list[dict], *, only_gaps: bool = False) -> list[str]:
@@ -45,10 +56,15 @@ def render(table: list[dict], *, only_gaps: bool = False) -> list[str]:
     shown = gaps(table) if only_gaps else [r for r in table if r["proof"] != "na"]
     width = max((len(r["feature"]) for r in shown), default=8)
     for r in shown:
-        lines.append(f"{r['feature']:<{width}}  {r['path']:<8} {r['state']:<8} {r['proof']:<6} {','.join(r['cells'])}")
+        lines.append(
+            f"{r['feature']:<{width}}  {r['path']:<8} {r['state']:<8} {r['proof']:<6} {','.join(r['cells'])}"
+        )
     counts: dict[str, int] = {}
     for r in table:
         counts[r["proof"]] = counts.get(r["proof"], 0) + 1
     lines.append("")
-    lines.append("optimization x path: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
+    lines.append(
+        "optimization x path: "
+        + ", ".join(f"{k} {v}" for k, v in sorted(counts.items()))
+    )
     return lines

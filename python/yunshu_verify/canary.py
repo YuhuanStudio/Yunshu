@@ -21,18 +21,24 @@ N = 4096
 COPY_ELEMS = 256 * 1024 * 1024  # 512 MB of bf16 read and written per pass
 
 
-def drift(before: dict, after: dict, metrics: tuple[str, ...] = METRICS) -> dict[str, float]:
+def drift(
+    before: dict, after: dict, metrics: tuple[str, ...] = METRICS
+) -> dict[str, float]:
     """Percent change of each metric from ``before`` to ``after`` (a missing or non-positive value raises: no canary, no verdict)."""
     out = {}
     for m in metrics:
         b, a = before.get(m), after.get(m)
         if not b or not a or b <= 0 or a <= 0:
-            raise ValueError(f"canary metric {m} missing or non-positive (before={b}, after={a})")
+            raise ValueError(
+                f"canary metric {m} missing or non-positive (before={b}, after={a})"
+            )
         out[m] = (a / b - 1.0) * 100.0
     return out
 
 
-def in_band(before: dict | None, after: dict | None, band_pct: float = BAND_PCT) -> tuple[bool, str]:
+def in_band(
+    before: dict | None, after: dict | None, band_pct: float = BAND_PCT
+) -> tuple[bool, str]:
     """(ok, why): a missing canary is not in band (fail closed)."""
     if not before or not after:
         return False, "no canary sample before or after the timing stage"
@@ -42,7 +48,9 @@ def in_band(before: dict | None, after: dict | None, band_pct: float = BAND_PCT)
         return False, str(exc)
     worst = max(d.values(), key=abs)
     if abs(worst) > band_pct:
-        return False, "machine speed drifted during the timing stage: " + ", ".join(f"{k} {v:+.1f} %" for k, v in d.items()) + f" (band {band_pct:g} %)"
+        return False, "machine speed drifted during the timing stage: " + ", ".join(
+            f"{k} {v:+.1f} %" for k, v in d.items()
+        ) + f" (band {band_pct:g} %)"
     return True, ", ".join(f"{k} {v:+.1f} %" for k, v in d.items())
 
 
@@ -65,7 +73,11 @@ def measure(reps: int = 60, warm: int = 5) -> dict:
         if i >= warm:
             mm.append(t_mm)
             cp.append(2 * COPY_ELEMS * 2 / t_cp / 1e9)
-    return {"matmul_ms": round(statistics.median(mm), 4), "copy_gbps": round(statistics.median(cp), 2), "reps": reps}
+    return {
+        "matmul_ms": round(statistics.median(mm), 4),
+        "copy_gbps": round(statistics.median(cp), 2),
+        "reps": reps,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -74,7 +86,12 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     res = measure()
     print(json.dumps(res), flush=True)
-    a.out.write_text(json.dumps({"t": "canary", **res}) + "\n" + json.dumps({"t": "complete", "complete": True}) + "\n")
+    a.out.write_text(
+        json.dumps({"t": "canary", **res})
+        + "\n"
+        + json.dumps({"t": "complete", "complete": True})
+        + "\n"
+    )
     return 0
 
 

@@ -525,7 +525,9 @@ def _stub_server(env: dict) -> target.Server:
         target.Server
     )  # no process: only the readiness probe is under test
     srv._env = env
-    srv._argv = ["stand-in"]  # a stand-in server has no /v1/yunshu/config: the effective-settings read is skipped
+    srv._argv = [
+        "stand-in"
+    ]  # a stand-in server has no /v1/yunshu/config: the effective-settings read is skipped
     srv.model_dir = Path("/nonexistent")
     srv.model_id = ""
     srv.url = "http://127.0.0.1:1"

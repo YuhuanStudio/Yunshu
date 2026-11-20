@@ -25,7 +25,9 @@ def test_cells_that_expect_draft_mtp_pin_it_in_every_phase():
             for i, ph in enumerate(_phases(cell)):
                 if "draft=off" in repr(ph):
                     continue
-                assert ph.get("env", {}).get("YUNSHU_DRAFT") == "mtp", f"{name}::{cid} phase {i} does not pin YUNSHU_DRAFT=mtp"
+                assert ph.get("env", {}).get("YUNSHU_DRAFT") == "mtp", (
+                    f"{name}::{cid} phase {i} does not pin YUNSHU_DRAFT=mtp"
+                )
                 checked += 1
     assert checked >= 1
 

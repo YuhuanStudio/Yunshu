@@ -10,12 +10,18 @@ pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs Metal
 
 
 def test_lane_matmul_and_tile_attention_certify_on_this_device(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path))  # a fresh certificate store: the self-tests really run
+    monkeypatch.setenv(
+        "HOME", str(tmp_path)
+    )  # a fresh certificate store: the self-tests really run
     from yunshu_engine.kernels import gpu_probe, ragged_attention
     from yunshu_engine.kernels.tensorfold import lane_qmm
 
     gpu_probe.reset_caps_for_tests()
-    saved = (lane_qmm._VARIANT, list(lane_qmm._READY), list(ragged_attention._TILE_READY))
+    saved = (
+        lane_qmm._VARIANT,
+        list(lane_qmm._READY),
+        list(ragged_attention._TILE_READY),
+    )
     lane_qmm._READY.clear()
     ragged_attention._TILE_READY.clear()
     try:

@@ -16,9 +16,18 @@ B = (K / "omlx_q4/qwen35_gdn_prework.py").read_text()
 
 
 def test_the_two_trees_diverge_in_the_documented_ways():
-    assert 'os.environ.get("OMLX_QWEN4_GDN_PREFILL_FUSED"' in A and "OMLX_QWEN4" not in B.replace("OMLX_QWEN4 ", "")
-    assert "from yunshu_engine.kernels import gdn_qk_eps" in A and "import gdn_qk_eps" not in B
-    assert "from mlx_lm.models.gated_delta import normalize_qk" in B and "import normalize_qk" not in A
+    assert (
+        'os.environ.get("OMLX_QWEN4_GDN_PREFILL_FUSED"' in A
+        and "OMLX_QWEN4" not in B.replace("OMLX_QWEN4 ", "")
+    )
+    assert (
+        "from yunshu_engine.kernels import gdn_qk_eps" in A
+        and "import gdn_qk_eps" not in B
+    )
+    assert (
+        "from mlx_lm.models.gated_delta import normalize_qk" in B
+        and "import normalize_qk" not in A
+    )
     assert "_QWEN4_VERIFY_MAX_ROWS = 16" in B
     assert "_QWEN4_PREFILL_ENABLED = True" in B
 
@@ -26,8 +35,18 @@ def test_the_two_trees_diverge_in_the_documented_ways():
 def test_the_trees_are_not_near_copies():
     a = [l for l in A.replace("omlx_q4", "omlx").splitlines()]
     b = [l for l in B.replace("omlx_q4", "omlx").splitlines()]
-    changed = sum(1 for tag, *_ in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes() if tag != "equal")
-    differing = sum(max(i2 - i1, j2 - j1) for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes() if tag != "equal")
+    changed = sum(
+        1
+        for tag, *_ in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+        if tag != "equal"
+    )
+    differing = sum(
+        max(i2 - i1, j2 - j1)
+        for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(
+            None, a, b, autojunk=False
+        ).get_opcodes()
+        if tag != "equal"
+    )
     assert changed >= 10 and differing >= 300, (changed, differing)
 
 

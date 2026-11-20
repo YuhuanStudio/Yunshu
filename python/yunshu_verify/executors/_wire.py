@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass, field
+from typing import Any, cast
 
 from . import Ctx, Fail
 
@@ -21,7 +22,9 @@ def spec_counts(x_yunshu: dict | None) -> dict:
     """One response's speculation counters from its ``x_yunshu`` object (``missing`` 1 when the response carried none)."""
     if not isinstance(x_yunshu, dict) or "speculative" not in x_yunshu:
         return {**SPEC_ZERO, "responses": 1, "missing": 1}
-    spec = x_yunshu["speculative"] or {}  # spec off is null; the engine reports drafted None for zero
+    spec = (
+        x_yunshu["speculative"] or {}
+    )  # spec off is null; the engine reports drafted None for zero
     return {
         **SPEC_ZERO,
         "responses": 1,
@@ -33,7 +36,7 @@ def spec_counts(x_yunshu: dict | None) -> dict:
 
 def spec_sum(*parts: dict) -> dict:
     """The counters of several responses added up (``mode`` of the last one that has one)."""
-    out = dict(SPEC_ZERO)
+    out: dict[str, Any] = dict(SPEC_ZERO)
     for p in parts:
         for k in ("responses", "missing", "drafted", "accepted"):
             out[k] += int(p.get(k) or 0)
@@ -73,7 +76,7 @@ def card(ctx: Ctx) -> dict:
     r = ctx.client.get(f"/v1/models/{ctx.vars['model']}")
     if r.status_code != 200:
         raise Fail(f"GET /v1/models/{ctx.vars['model']} -> {r.status_code}")
-    return r.json()
+    return cast("dict[str, Any]", r.json())
 
 
 def messages(prompt: str, system: str | None = None) -> list[dict]:
@@ -151,7 +154,7 @@ def post(ctx: Ctx, path: str, body: dict) -> dict:
     r = ctx.client.post(path, json=body)
     if r.status_code != 200:
         raise Fail(f"POST {path} -> {r.status_code}: {r.text[:200]}")
-    return r.json()
+    return cast("dict[str, Any]", r.json())
 
 
 def thinking_off(c: dict) -> dict:
@@ -163,7 +166,13 @@ def thinking_off(c: dict) -> dict:
     )
 
 
-def timed_stream(client, model: str, prompt: str, max_tokens: int = 48, messages: list[dict] | None = None) -> dict:
+def timed_stream(
+    client,
+    model: str,
+    prompt: str,
+    max_tokens: int = 48,
+    messages: list[dict] | None = None,
+) -> dict:
     """One greedy streamed completion: TTFT (s), decode tokens/s after the first token, the token strings and the reply text.
     ``messages`` replaces the single user turn (a follow-up turn carries the conversation so far)."""
     body = {

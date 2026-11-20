@@ -159,7 +159,9 @@ def chat_template_text(model_path: Path) -> str:
                 data = json.loads(text)
             except ValueError:
                 continue
-            tpl = _template_value(data.get("chat_template") if isinstance(data, dict) else None)
+            tpl = _template_value(
+                data.get("chat_template") if isinstance(data, dict) else None
+            )
             if tpl:
                 return tpl
     tk = _read_json(model_path / "tokenizer_config.json") or {}
@@ -167,7 +169,9 @@ def chat_template_text(model_path: Path) -> str:
     if tpl:
         return tpl
     # no shipped template: the family's own encoder declares the template the card may claim (CARD_TEMPLATE)
-    enc = registry_chat_encoder((_read_json(model_path / "config.json") or {}).get("model_type"))
+    enc = registry_chat_encoder(
+        (_read_json(model_path / "config.json") or {}).get("model_type")
+    )
     return getattr(enc, "CARD_TEMPLATE", "") if enc is not None else ""
 
 
@@ -491,7 +495,13 @@ def _kind_for(model_path: Path, config: dict, model_type_name: str | None) -> st
     return kind
 
 
-_VISION_KEYS = ("vision_config", "image_token_id", "image_token_index", "vision_tower", "visual")
+_VISION_KEYS = (
+    "vision_config",
+    "image_token_id",
+    "image_token_index",
+    "vision_tower",
+    "visual",
+)
 
 
 def _has_vision(config: dict) -> bool:
@@ -636,7 +646,8 @@ def _speculative(kind: str, model_path: Path, config: dict) -> dict:
 
         text = config.get("text_config")
         family = registry.is_spec_model_type(config.get("model_type")) or (
-            isinstance(text, dict) and registry.is_spec_model_type(text.get("model_type"))
+            isinstance(text, dict)
+            and registry.is_spec_model_type(text.get("model_type"))
         )
         mtp = family and is_mtp_capable(str(model_path))
         choice = spec_select.choose(config, spec_family=family, mtp_capable=mtp)

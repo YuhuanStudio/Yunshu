@@ -55,7 +55,7 @@ class ConstraintProcessor:
         allowed = self._constraint.get_allowed_tokens(self._tokenizer, self._generated)
         if not allowed:
             raise GrammarDeadEndError("Grammar constraint has no valid next token")
-        return self._apply(logits, allowed)
+        return cast(mx.array, self._apply(logits, allowed))
 
     def __call__(self, tokens: mx.array, logits: mx.array) -> mx.array:
         return self._mask(logits)

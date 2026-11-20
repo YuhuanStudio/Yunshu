@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import hashlib
 from functools import cache
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
 import mlx.nn as nn
@@ -120,7 +120,7 @@ def matmul(
         output_shapes=[(padded, n)],
         output_dtypes=[mx.bfloat16],
     )[0]
-    return out[:m]
+    return cast(mx.array, out[:m])
 
 
 class NaxRawLinear(nn.QuantizedLinear):
@@ -134,7 +134,7 @@ class NaxRawLinear(nn.QuantizedLinear):
         if not (
             gdn_prefill.split_enabled() and gdn_prefill.in_prefill() and x.ndim >= 2
         ):
-            return super().__call__(x)
+            return cast(mx.array, super().__call__(x))
         group, bits = int(self.group_size), int(self.bits)
         k = int(self.scales.shape[1]) * group
         n = int(self.scales.shape[0])
@@ -146,7 +146,12 @@ class NaxRawLinear(nn.QuantizedLinear):
         rows = int(x2.shape[0])
         if eligible(rows, k, n, bits, group) and self.get("biases") is not None:
             y = matmul(
-                x2, self.weight, self.scales, self.biases, bits=bits, group=group
+                x2,
+                self.weight,
+                self.scales,
+                cast(mx.array, self.biases),
+                bits=bits,
+                group=group,
             )
             if "bias" in self:
                 y = y + self["bias"]

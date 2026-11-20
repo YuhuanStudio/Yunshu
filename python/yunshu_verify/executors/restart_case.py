@@ -47,20 +47,35 @@ STOPS = ("term", "kill")
 
 def facts_text(start: int, count: int) -> str:
     """``count`` reference facts numbered from ``start`` (about 14 tokens each): a long prompt that is the same text in every phase."""
-    return " ".join(f"Fact {i}: the archive shelf {i} holds ledger volume {i * 7 + 3}." for i in range(start, start + count))
+    return " ".join(
+        f"Fact {i}: the archive shelf {i} holds ledger volume {i * 7 + 3}."
+        for i in range(start, start + count)
+    )
 
 
 def validate(cell: Cell) -> None:
     fv = cell.params.get("facts_vars")
-    if fv is not None and not (isinstance(fv, dict) and all(isinstance(v, list) and len(v) == 2 and all(isinstance(x, int) and x >= 0 for x in v) for v in fv.values())):
+    if fv is not None and not (
+        isinstance(fv, dict)
+        and all(
+            isinstance(v, list)
+            and len(v) == 2
+            and all(isinstance(x, int) and x >= 0 for x in v)
+            for v in fv.values()
+        )
+    ):
         raise ValueError("facts_vars is {name = [start, count]}")
     phases = cell.params.get("phases")
     if not phases or not isinstance(phases, list):
         raise ValueError("restart_case needs a non-empty `phases` list")
     if dict(cell.env).get("VERIFY_OWN_SERVER") != "1":
-        raise ValueError('restart_case runs outside the session server: set env = {VERIFY_OWN_SERVER = "1"}')
+        raise ValueError(
+            'restart_case runs outside the session server: set env = {VERIFY_OWN_SERVER = "1"}'
+        )
     if len(phases) < 2:
-        raise ValueError("restart_case with one phase is an http_case: a restart needs at least two phases")
+        raise ValueError(
+            "restart_case with one phase is an http_case: a restart needs at least two phases"
+        )
     for n, ph in enumerate(phases):
         where = f"phase {n}"
         if not isinstance(ph, dict) or set(ph) - PHASE_KEYS:
@@ -73,9 +88,18 @@ def validate(cell: Cell) -> None:
         if not isinstance(ph.get("home", "main"), str) or not ph.get("home", "main"):
             raise ValueError(f"{where}: home is a name")
         st = ph.get("settle")
-        if st is not None and (not isinstance(st, dict) or set(st) - {"glob", "within"} or not isinstance(st.get("glob"), str) or not isinstance(st.get("within"), (int, float))):
-            raise ValueError(f"{where}: settle is {{glob = \"exact_*\", within = seconds}}")
-        sub = dataclasses.replace(cell, kind="http_case", params={"step": ph.get("step")})
+        if st is not None and (
+            not isinstance(st, dict)
+            or set(st) - {"glob", "within"}
+            or not isinstance(st.get("glob"), str)
+            or not isinstance(st.get("within"), (int, float))
+        ):
+            raise ValueError(
+                f'{where}: settle is {{glob = "exact_*", within = seconds}}'
+            )
+        sub = dataclasses.replace(
+            cell, kind="http_case", params={"step": ph.get("step")}
+        )
         try:
             http_case.validate(sub)
         except ValueError as exc:
@@ -90,7 +114,9 @@ def make_server(model_dir: Path, env: dict, log: Path, home: str, **arm):
     return Server(model_dir, env, log, home=home, **arm)
 
 
-def settle(home: str, glob: str, within: float, quiet_s: float = 20.0, poll_s: float = 1.0) -> None:
+def settle(
+    home: str, glob: str, within: float, quiet_s: float = 20.0, poll_s: float = 1.0
+) -> None:
     """Wait until files matching ``glob`` exist under ``home``, none is a temp file (``.tmp`` in the name) and their total size has not
     changed for ``quiet_s`` seconds. Fails the cell when that does not happen within ``within`` seconds."""
     import time
@@ -115,12 +141,16 @@ def settle(home: str, glob: str, within: float, quiet_s: float = 20.0, poll_s: f
 def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     v = ctx.vars
     if not v.get("model_dir") or "server_env" not in v:
-        raise RuntimeError("restart_case needs a session that does not start a server for it (env VERIFY_OWN_SERVER) and gives it the model directory")
+        raise RuntimeError(
+            "restart_case needs a session that does not start a server for it (env VERIFY_OWN_SERVER) and gives it the model directory"
+        )
     log_root = Path(v.get("log_root") or tempfile.gettempdir())
     homes: dict[str, str] = {}
     saved: dict = {k: x for k, x in v.items() if k not in ("server_log",)}
     evidence: dict = {"phases": []}
-    for name, (start, count) in (cell.params.get("facts_vars") or {}).items():  # ${name} in the steps: a prompt of `count` facts
+    for name, (start, count) in (
+        cell.params.get("facts_vars") or {}
+    ).items():  # ${name} in the steps: a prompt of `count` facts
         saved[name] = facts_text(int(start), int(count))
     try:
         for i, ph in enumerate(cell.params["phases"]):
@@ -128,24 +158,50 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
             if name not in homes:
                 homes[name] = tempfile.mkdtemp(prefix="verify-restart-home-")
             home = homes[name]
-            env = {**v["server_env"], **{k: str(x).replace("${home}", home) for k, x in ph.get("env", {}).items()}}
+            env = {
+                **v["server_env"],
+                **{
+                    k: str(x).replace("${home}", home)
+                    for k, x in ph.get("env", {}).items()
+                },
+            }
             log = log_root / f"{cell.id}.phase{i}.log"
-            arm = {k: Path(v[f"arm_{k}"]) if k == "tree" else v[f"arm_{k}"] for k in ("tree", "python") if v.get(f"arm_{k}")}
+            arm = {
+                k: Path(v[f"arm_{k}"]) if k == "tree" else v[f"arm_{k}"]
+                for k in ("tree", "python")
+                if v.get(f"arm_{k}")
+            }
             srv = make_server(Path(v["model_dir"]), env, log, home, **arm)
             try:
                 load_s = srv.wait_ready()
                 saved.update(model=srv.model_id, server_log=str(srv.log), phase=i)
                 if env.get("YUNSHU_AUTH_TOKEN"):
                     saved["auth_token"] = env["YUNSHU_AUTH_TOKEN"]
-                sub = dataclasses.replace(cell, kind="http_case", params={"step": ph["step"]})
-                http_case.run(sub, Ctx(client=srv.client(), model=ctx.model, items=ctx.items, vars=saved, notes=ctx.notes), saved)
+                sub = dataclasses.replace(
+                    cell, kind="http_case", params={"step": ph["step"]}
+                )
+                http_case.run(
+                    sub,
+                    Ctx(
+                        client=srv.client(),
+                        model=ctx.model,
+                        items=ctx.items,
+                        vars=saved,
+                        notes=ctx.notes,
+                    ),
+                    saved,
+                )
                 if ph.get("settle"):
                     settle(home, ph["settle"]["glob"], float(ph["settle"]["within"]))
             except Fail as exc:
-                raise Fail(f"phase {i}: {exc}\n--- phase {i} server log tail ---\n{srv.tail(25)}") from exc
+                raise Fail(
+                    f"phase {i}: {exc}\n--- phase {i} server log tail ---\n{srv.tail(25)}"
+                ) from exc
             finally:
                 rc = srv.stop(graceful=ph.get("stop", "term") == "term")
-            evidence["phases"].append({"load_s": round(load_s, 2), "stop": ph.get("stop", "term"), "exit": rc})
+            evidence["phases"].append(
+                {"load_s": round(load_s, 2), "stop": ph.get("stop", "term"), "exit": rc}
+            )
     finally:
         for h in homes.values():
             shutil.rmtree(h, ignore_errors=True)

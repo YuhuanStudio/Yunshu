@@ -30,27 +30,57 @@ class FakeServer:
 
 
 def own_cell():
-    return Cell(id="own_cell", covers=("x",), level="L1", kind="restart_case", target=("server",), env=(("VERIFY_OWN_SERVER", "1"),))
+    return Cell(
+        id="own_cell",
+        covers=("x",),
+        level="L1",
+        kind="restart_case",
+        target=("server",),
+        env=(("VERIFY_OWN_SERVER", "1"),),
+    )
 
 
 def spec(tmp_path):
-    return {"run_id": "r", "round": 0, "model": "qwen3.8-27b-oq4e-mtp", "model_dir": str(tmp_path), "capture_dir": str(tmp_path / "cap"), "log_dir": str(tmp_path / "logs"),
-            "arms": [{"name": "cand", "tree": "/arm/tree", "env": {}, "cells": ["own_cell"]}]}
+    return {
+        "run_id": "r",
+        "round": 0,
+        "model": "qwen3.8-27b-oq4e-mtp",
+        "model_dir": str(tmp_path),
+        "capture_dir": str(tmp_path / "cap"),
+        "log_dir": str(tmp_path / "logs"),
+        "arms": [
+            {"name": "cand", "tree": "/arm/tree", "env": {}, "cells": ["own_cell"]}
+        ],
+    }
 
 
-def test_an_arm_of_own_server_cells_starts_no_session_server_and_tags_the_events_with_the_arm_variant(tmp_path, monkeypatch):
+def test_an_arm_of_own_server_cells_starts_no_session_server_and_tags_the_events_with_the_arm_variant(
+    tmp_path, monkeypatch
+):
     made, calls, events = [], [], []
-    monkeypatch.setattr(abrun, "pick_cells", lambda ids, traits, overrides=None: abrun.runner.Plan([own_cell()], []))
+    monkeypatch.setattr(
+        abrun,
+        "pick_cells",
+        lambda ids, traits, overrides=None: abrun.runner.Plan([own_cell()], []),
+    )
 
     def fake_own(entry, cells, env, sid, base, items, emit, **kw):
         calls.append((kw.get("arm"), [c.id for c in cells]))
-        for e in abrun.runner.cell_events("r", sid, entry["id"], cells[0], Outcome("PASS"), 0.1):
+        for e in abrun.runner.cell_events(
+            "r", sid, entry["id"], cells[0], Outcome("PASS"), 0.1
+        ):
             emit(e)
         return ["PASS"]
 
     monkeypatch.setattr(session, "_run_own_server_cells", fake_own)
-    abrun.worker(spec(tmp_path), events.append, server_factory=lambda *a, **k: made.append(1) or FakeServer())
+    abrun.worker(
+        spec(tmp_path),
+        events.append,
+        server_factory=lambda *a, **k: made.append(1) or FakeServer(),
+    )
     assert made == [], "no session server for an arm whose cells all start their own"
     assert calls == [({"tree": "/arm/tree", "python": None}, ["own_cell"])]
     cells = [e for e in events if e["t"] == "cell"]
-    assert [(e["cell_id"], e["variant"], e["arm"]) for e in cells] == [("own_cell", "cand.r0", "cand")], "the stage reads an arm's cells by variant"
+    assert [(e["cell_id"], e["variant"], e["arm"]) for e in cells] == [
+        ("own_cell", "cand.r0", "cand")
+    ], "the stage reads an arm's cells by variant"

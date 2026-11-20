@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from typing import cast
 
 from .. import REPO_ROOT
 from ..items import Item
@@ -55,7 +56,7 @@ def extract_arch() -> list[Item]:
 
 def extract_pipelines() -> list[Item]:
     tree = parse(PIPE)
-    names = []
+    names: list[str] = []
     for node in ast.walk(tree):
         if (
             isinstance(node, ast.Call)
@@ -64,7 +65,7 @@ def extract_pipelines() -> list[Item]:
         ):
             a = node.args[0]
             if isinstance(a, ast.Constant):
-                names.append(a.value)
+                names.append(cast("str", a.value))
     return [
         Item(f"pipeline:{n}", "pipeline", PIPE, "registered diffusion pipeline")
         for n in sorted(set(names))

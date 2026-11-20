@@ -48,7 +48,8 @@ def _run(lm, prompts, drafter, mode, tokens=24, apc=None, stagger=False, fmt="in
         else {}
     )
     d = RoundDriver(
-        lm, layer=layer_for(lm),
+        lm,
+        layer=layer_for(lm),
         stop_tokens=set(),
         chunk=64,
         kv_format=fmt,
@@ -148,7 +149,9 @@ def test_mtp_spec_off_server_decodes_in_the_same_batch_as_spec_on():
     if not mx.metal.is_available() or not tile_ready():
         pytest.skip("needs M5-class tensor ops")
     lm, drafter = _tiny()
-    off = drv.RoundDriver(lm, layer=layer_for(lm), drafter=None, plain_verify=False, stop_tokens=set())
+    off = drv.RoundDriver(
+        lm, layer=layer_for(lm), drafter=None, plain_verify=False, stop_tokens=set()
+    )
     assert isinstance(off.batch, DecodeBatch) and off.dflash is None
     on = drv.RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set())
     assert isinstance(on.batch, DecodeBatch)
@@ -179,7 +182,10 @@ def test_static_token_bans_keep_the_mtp_row_drafting_and_equal_plain_decode():
     def run(with_drafter, ban):
         mask = TokenMaskProcessor(suppress=ban, eos_ids=[0], ignore_eos=True)
         d = RoundDriver(
-            lm, layer=layer_for(lm), drafter=drafter if with_drafter else None, stop_tokens=set()
+            lm,
+            layer=layer_for(lm),
+            drafter=drafter if with_drafter else None,
+            stop_tokens=set(),
         )
         d.add(Request(PROMPTS[1], 24, handle=0, processors=[mask]))
         toks = []

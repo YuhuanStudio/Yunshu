@@ -1689,7 +1689,7 @@ async def _create_chat_completion(req: ChatCompletionRequest, request: Request):
     from yunshu_engine.engine import Engine as _Engine
 
     if isinstance(get_engine(), _Engine):
-        if not get_engine().is_loaded:
+        if not cast(Any, get_engine()).is_loaded:
             raise HTTPException(
                 status_code=503, detail="No model loaded (set YUNSHU_MODEL)"
             )
@@ -1824,9 +1824,7 @@ async def _handle_vlm_chat(
 
     from ..model_guards import validate_forced_tools
 
-    validate_forced_tools(
-        engine, req.tools, req.tool_choice, req.parallel_tool_calls
-    )
+    validate_forced_tools(engine, req.tools, req.tool_choice, req.parallel_tool_calls)
 
     # An engine without an adapter bank (every vision model) cannot serve a LoRA adapter; say so
     # instead of accepting the request and generating on the base model.
@@ -2796,9 +2794,7 @@ async def _stream_vlm_response(
             tok = getattr(engine, "_tokenizer", None)
             if tok and not vlm_prompt_tok:
                 try:
-                    vlm_prompt_tok = len(
-                        tok.encode(engine._format_prompt(messages))
-                    )
+                    vlm_prompt_tok = len(tok.encode(engine._format_prompt(messages)))
                 except Exception:
                     logger.debug("operation failed", exc_info=True)
             yield format_openai_usage_chunk(

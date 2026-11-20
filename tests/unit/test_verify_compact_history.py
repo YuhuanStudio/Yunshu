@@ -25,20 +25,58 @@ class Server:
     """Counts a word as 2 tokens; the window is 30000 tokens."""
 
     def __init__(self, cached_share=1.0, compaction=True, window=30000, one_pass=False):
-        self.cached_share, self.compaction, self.window, self.one_pass = cached_share, compaction, window, one_pass
+        self.cached_share, self.compaction, self.window, self.one_pass = (
+            cached_share,
+            compaction,
+            window,
+            one_pass,
+        )
 
     def post(self, path, json=None, timeout=None):
         if path == "/v1/tokenize":
-            return Resp(200, {"count": 2 * len(json["prompt"].split()), "max_model_len": self.window})
+            return Resp(
+                200,
+                {
+                    "count": 2 * len(json["prompt"].split()),
+                    "max_model_len": self.window,
+                },
+            )
         if path == "/v1/chat/completions":
-            return Resp(200, {"choices": [{"message": {"content": "x"}, "finish_reason": "length"}], "usage": {}})
+            return Resp(
+                200,
+                {
+                    "choices": [
+                        {"message": {"content": "x"}, "finish_reason": "length"}
+                    ],
+                    "usage": {},
+                },
+            )
         n = 2 * sum(len(m["content"].split()) for m in json["input"])
         used = min(n, self.window) if self.one_pass else n
-        return Resp(200, {"output": [{"type": "compaction"}] if self.compaction else [{"type": "message"}], "usage": {"input_tokens": used, "input_tokens_details": {"cached_tokens": int(n * self.cached_share)}}})
+        return Resp(
+            200,
+            {
+                "output": [{"type": "compaction"}]
+                if self.compaction
+                else [{"type": "message"}],
+                "usage": {
+                    "input_tokens": used,
+                    "input_tokens_details": {
+                        "cached_tokens": int(n * self.cached_share)
+                    },
+                },
+            },
+        )
 
 
 def run(server, **params):
-    cell = Cell(id="c", covers=("x",), level="L2", kind="compact_history", params={"tokens": 20000, **params})
+    cell = Cell(
+        id="c",
+        covers=("x",),
+        level="L2",
+        kind="compact_history",
+        params={"tokens": 20000, **params},
+    )
     return compact_history.run(cell, Ctx(client=server, vars={"model": "m"}))
 
 
@@ -67,4 +105,12 @@ def test_a_large_window_skips_the_over_window_case_and_says_so():
 
 def test_validate_rejects_a_bad_size():
     with pytest.raises(ValueError, match="tokens"):
-        compact_history.validate(Cell(id="c", covers=("x",), level="L2", kind="compact_history", params={"tokens": 5}))
+        compact_history.validate(
+            Cell(
+                id="c",
+                covers=("x",),
+                level="L2",
+                kind="compact_history",
+                params={"tokens": 5},
+            )
+        )

@@ -13,17 +13,35 @@ from yunshu_verify import tinyckpt as t  # noqa: E402
 
 
 def write_header(path: Path, tensors: dict) -> None:
-    h = {k: {"dtype": dt, "shape": sh, "data_offsets": [0, 0]} for k, (dt, sh) in tensors.items()}
+    h = {
+        k: {"dtype": dt, "shape": sh, "data_offsets": [0, 0]}
+        for k, (dt, sh) in tensors.items()
+    }
     raw = json.dumps(h).encode()
     path.write_bytes(struct.pack("<Q", len(raw)) + raw)
 
 
 REAL = {
-    "language_model.model.layers.0.linear_attn.in_proj_qkv.weight": ("U32", [10240, 640]),
-    "language_model.model.layers.0.linear_attn.in_proj_qkv.scales": ("BF16", [10240, 40]),
-    "language_model.model.layers.5.linear_attn.in_proj_qkv.weight": ("U32", [10240, 640]),
-    "language_model.model.layers.1.ple.ple_embedding.ngram_embedding.shards.0.weight": ("U32", [2500012, 20]),
-    "language_model.model.layers.1.ple.ple_embedding.ngram_embedding.shards.97.weight": ("U32", [2500012, 20]),
+    "language_model.model.layers.0.linear_attn.in_proj_qkv.weight": (
+        "U32",
+        [10240, 640],
+    ),
+    "language_model.model.layers.0.linear_attn.in_proj_qkv.scales": (
+        "BF16",
+        [10240, 40],
+    ),
+    "language_model.model.layers.5.linear_attn.in_proj_qkv.weight": (
+        "U32",
+        [10240, 640],
+    ),
+    "language_model.model.layers.1.ple.ple_embedding.ngram_embedding.shards.0.weight": (
+        "U32",
+        [2500012, 20],
+    ),
+    "language_model.model.layers.1.ple.ple_embedding.ngram_embedding.shards.97.weight": (
+        "U32",
+        [2500012, 20],
+    ),
     "mtp.layers.0.mlp.gate.weight": ("BF16", [512, 2560]),
 }
 
@@ -35,9 +53,18 @@ def test_header_roundtrip(tmp_path):
 
 def test_dropped_layers_and_extra_shards_fold_away():
     tiny = {
-        "language_model.model.layers.0.linear_attn.in_proj_qkv.weight": ("U32", [1024, 32]),
-        "language_model.model.layers.0.linear_attn.in_proj_qkv.scales": ("BF16", [1024, 4]),
-        "language_model.model.layers.1.ple.ple_embedding.ngram_embedding.shards.0.weight": ("U32", [500, 20]),
+        "language_model.model.layers.0.linear_attn.in_proj_qkv.weight": (
+            "U32",
+            [1024, 32],
+        ),
+        "language_model.model.layers.0.linear_attn.in_proj_qkv.scales": (
+            "BF16",
+            [1024, 4],
+        ),
+        "language_model.model.layers.1.ple.ple_embedding.ngram_embedding.shards.0.weight": (
+            "U32",
+            [500, 20],
+        ),
         "mtp.layers.0.mlp.gate.weight": ("BF16", [32, 256]),
     }
     assert t.check_against_real(tiny, REAL, layers=2) == []
@@ -45,33 +72,76 @@ def test_dropped_layers_and_extra_shards_fold_away():
 
 def test_a_missing_key_an_extra_key_and_a_dtype_change_are_reported():
     tiny = {
-        "language_model.model.layers.0.linear_attn.in_proj_qkv.weight": ("BF16", [1024, 32]),
+        "language_model.model.layers.0.linear_attn.in_proj_qkv.weight": (
+            "BF16",
+            [1024, 32],
+        ),
         "language_model.model.layers.0.linear_attn.in_proj_qkv.extra": ("BF16", [4]),
         "mtp.layers.0.mlp.gate.weight": ("BF16", [32, 256]),
     }
     d = " | ".join(t.check_against_real(tiny, REAL, layers=2))
-    assert "missing in tiny: language_model.model.layers.0.linear_attn.in_proj_qkv.scales" in d
-    assert "not in real: language_model.model.layers.0.linear_attn.in_proj_qkv.extra" in d
+    assert (
+        "missing in tiny: language_model.model.layers.0.linear_attn.in_proj_qkv.scales"
+        in d
+    )
+    assert (
+        "not in real: language_model.model.layers.0.linear_attn.in_proj_qkv.extra" in d
+    )
     assert "'BF16', 2) vs real ('U32', 2)" in d or "tiny ('BF16', 2)" in d
 
 
 def test_the_mtp_head_is_never_dropped_by_depth():
-    assert t.normalize_key("mtp.layers.0.mlp.gate.weight", 1) == "mtp.layers.0.mlp.gate.weight"
+    assert (
+        t.normalize_key("mtp.layers.0.mlp.gate.weight", 1)
+        == "mtp.layers.0.mlp.gate.weight"
+    )
     assert t.normalize_key("language_model.model.layers.7.mlp.gate.weight", 4) is None
 
 
 def test_tiny_config_keeps_real_fields_and_the_first_layer_types_and_only_existing_quant_overrides():
     real = {
-        "text_config": {"hidden_size": 2560, "num_hidden_layers": 48, "layer_types": ["linear_attention", "linear_attention", "linear_attention", "full_attention"] * 12, "ple_layer_ids": [2, 40], "head_dim": 256},
-        "quantization": {"group_size": 64, "bits": 2, "language_model.model.layers.0.x": {"bits": 8, "group_size": 64}, "language_model.model.layers.9.x": {"bits": 8, "group_size": 64}, "mtp.layers.0.y": {"bits": 8, "group_size": 64}},
+        "text_config": {
+            "hidden_size": 2560,
+            "num_hidden_layers": 48,
+            "layer_types": [
+                "linear_attention",
+                "linear_attention",
+                "linear_attention",
+                "full_attention",
+            ]
+            * 12,
+            "ple_layer_ids": [2, 40],
+            "head_dim": 256,
+        },
+        "quantization": {
+            "group_size": 64,
+            "bits": 2,
+            "language_model.model.layers.0.x": {"bits": 8, "group_size": 64},
+            "language_model.model.layers.9.x": {"bits": 8, "group_size": 64},
+            "mtp.layers.0.y": {"bits": 8, "group_size": 64},
+        },
     }
     prof = {"text": {"hidden_size": 256, "num_hidden_layers": 4}}
     c = t.tiny_config(real, prof)
     tc = c["text_config"]
-    assert tc["hidden_size"] == 256 and tc["num_hidden_layers"] == 4 and tc["head_dim"] == 256
-    assert tc["layer_types"] == ["linear_attention", "linear_attention", "linear_attention", "full_attention"]
+    assert (
+        tc["hidden_size"] == 256
+        and tc["num_hidden_layers"] == 4
+        and tc["head_dim"] == 256
+    )
+    assert tc["layer_types"] == [
+        "linear_attention",
+        "linear_attention",
+        "linear_attention",
+        "full_attention",
+    ]
     assert tc["ple_layer_ids"] == [2]
-    assert set(c["quantization"]) == {"group_size", "bits", "language_model.model.layers.0.x", "mtp.layers.0.y"}
+    assert set(c["quantization"]) == {
+        "group_size",
+        "bits",
+        "language_model.model.layers.0.x",
+        "mtp.layers.0.y",
+    }
     assert c["quantization"] == c["quantization_config"]
     assert real["text_config"]["hidden_size"] == 2560, "the real config is not mutated"
 
@@ -94,12 +164,20 @@ def test_a_tiny_model_runs_cost_0_and_1_cells_only_and_the_rest_are_not_applicab
     from yunshu_verify.spec import Cell
 
     def cell(i, cost, target=("server",)):
-        return Cell(id=i, covers=("x",), level="L1", kind="http_case", target=target, cost=cost)
+        return Cell(
+            id=i, covers=("x",), level="L1", kind="http_case", target=target, cost=cost
+        )
 
-    plan = runner.select([cell("t1", 1), cell("t2", 2), cell("t0", 0, ("inproc",))], target="server", traits=frozenset({"tiny", "chat"}))
+    plan = runner.select(
+        [cell("t1", 1), cell("t2", 2), cell("t0", 0, ("inproc",))],
+        target="server",
+        traits=frozenset({"tiny", "chat"}),
+    )
     assert [c.id for c in plan.run] == ["t1"]
     assert [(c.id, why.split(" ")[0]) for c, why in plan.na] == [("t2", "tier:t2")]
-    real = runner.select([cell("t1", 1), cell("t2", 2)], target="server", traits=frozenset({"chat"}))
+    real = runner.select(
+        [cell("t1", 1), cell("t2", 2)], target="server", traits=frozenset({"chat"})
+    )
     assert [c.id for c in real.run] == ["t1", "t2"]
 
 
@@ -111,7 +189,10 @@ def test_cost_defaults_and_validation():
     base = {"covers": ["x"], "level": "L1", "kind": "http_case"}
     assert parse_cell("a", {**base, "target": ["inproc"]}, "f").cost == 0
     assert parse_cell("b", {**base, "target": ["server"], "est_s": 5}, "f").cost == 2
-    assert parse_cell("c", {**base, "target": ["server"], "est_s": 5, "cost": 1}, "f").cost == 1
+    assert (
+        parse_cell("c", {**base, "target": ["server"], "est_s": 5, "cost": 1}, "f").cost
+        == 1
+    )
     with pytest.raises(ValueError, match="cost"):
         parse_cell("d", {**base, "target": ["server"], "est_s": 5, "cost": 3}, "f")
     with pytest.raises(ValueError, match="cost"):
@@ -124,7 +205,9 @@ def test_every_cell_a_tiny_row_could_run_is_declared_and_cheap():
     cells = cov.load_specs()
     t1 = [c for c in cells if c.cost == 1]
     assert t1, "at least one T1 cell exists"
-    assert all("server" in c.target and c.est_s <= 300 for c in t1), "a T1 cell is a served check that fits a tiny model's budget"
+    assert all("server" in c.target and c.est_s <= 300 for c in t1), (
+        "a T1 cell is a served check that fits a tiny model's budget"
+    )
 
 
 def test_tiny_alias_names_the_catalog_row():
@@ -137,7 +220,10 @@ def test_tiny_alias_names_the_catalog_row():
 def test_facts_vars_make_a_long_prompt_without_a_literal():
     from yunshu_verify.executors import restart_case as rc
 
-    assert rc.facts_text(5, 2) == "Fact 5: the archive shelf 5 holds ledger volume 38. Fact 6: the archive shelf 6 holds ledger volume 45."
+    assert (
+        rc.facts_text(5, 2)
+        == "Fact 5: the archive shelf 5 holds ledger volume 38. Fact 6: the archive shelf 6 holds ledger volume 45."
+    )
 
 
 def test_architecture_builders_are_discovered_from_the_tinyarch_package():
@@ -154,33 +240,52 @@ def test_every_profile_names_its_drafter_and_mtp_prefix():
             assert prof["mtp_prefix"].endswith("mtp."), arch
         assert prof["text"]["num_hidden_layers"] >= 4, arch
         if prof.get("builder", "vlm") == "vlm":
-            assert prof["text"]["num_hidden_layers"] >= 8, arch  # the Qwen4 norm detector and two full-attention layers need depth
+            assert prof["text"]["num_hidden_layers"] >= 8, (
+                arch
+            )  # the Qwen4 norm detector and two full-attention layers need depth
         assert Path(prof["source"]).is_absolute(), arch
 
 
 def test_qwen35_tiny_config_keeps_two_full_attention_layers_and_the_mtp_quantization():
     layer_types = ["linear_attention"] * 3 + ["full_attention"]
     real = {
-        "text_config": {"num_hidden_layers": 64, "layer_types": layer_types * 16, "hidden_size": 5120},
+        "text_config": {
+            "num_hidden_layers": 64,
+            "layer_types": layer_types * 16,
+            "hidden_size": 5120,
+        },
         "vision_config": {"depth": 27},
         "quantization": {
             "group_size": 64,
             "bits": 4,
             "mode": "affine",
-            "language_model.model.layers.3.mlp.gate_proj": {"bits": 8, "group_size": 64},
-            "language_model.model.layers.40.mlp.gate_proj": {"bits": 8, "group_size": 64},
+            "language_model.model.layers.3.mlp.gate_proj": {
+                "bits": 8,
+                "group_size": 64,
+            },
+            "language_model.model.layers.40.mlp.gate_proj": {
+                "bits": 8,
+                "group_size": 64,
+            },
             "language_model.mtp.layers.0.mlp.gate_proj": {"bits": 6, "group_size": 64},
         },
     }
     cfg = t.tiny_config(real, t.PROFILES["qwen35"])
     tc = cfg["text_config"]
     assert tc["num_hidden_layers"] == 8 and tc["hidden_size"] == 5120
-    assert tc["layer_types"].count("full_attention") == 2 and len(tc["layer_types"]) == 8
+    assert (
+        tc["layer_types"].count("full_attention") == 2 and len(tc["layer_types"]) == 8
+    )
     assert cfg["vision_config"]["depth"] == 2
     q = cfg["quantization"]
-    assert "language_model.model.layers.3.mlp.gate_proj" in q and "language_model.model.layers.40.mlp.gate_proj" not in q
+    assert (
+        "language_model.model.layers.3.mlp.gate_proj" in q
+        and "language_model.model.layers.40.mlp.gate_proj" not in q
+    )
     assert "language_model.mtp.layers.0.mlp.gate_proj" in q
-    assert real["text_config"]["num_hidden_layers"] == 64  # the real config is not mutated
+    assert (
+        real["text_config"]["num_hidden_layers"] == 64
+    )  # the real config is not mutated
 
 
 def test_flat_text_config_per_layer_lists_and_index_lists_shrink_with_the_depth():
@@ -188,33 +293,67 @@ def test_flat_text_config_per_layer_lists_and_index_lists_shrink_with_the_depth(
         "hidden_size": 4096,
         "num_hidden_layers": 43,
         "compress_ratios": list(range(44)),
-        "linear_attn_config": {"kda_layers": [0, 1, 2, 4, 40], "full_attn_layers": [3, 7, 43]},
+        "linear_attn_config": {
+            "kda_layers": [0, 1, 2, 4, 40],
+            "full_attn_layers": [3, 7, 43],
+        },
         "audio_config": {"num_hidden_layers": 12},
-        "quantization_config": {"group_size": 64, "bits": 2, "model.layers.1.ffn.w": {"bits": 8, "group_size": 32}, "model.layers.30.ffn.w": {"bits": 8}},
+        "quantization_config": {
+            "group_size": 64,
+            "bits": 2,
+            "model.layers.1.ffn.w": {"bits": 8, "group_size": 32},
+            "model.layers.30.ffn.w": {"bits": 8},
+        },
     }
-    prof = {"text": {"num_hidden_layers": 8}, "layer_lists": ["compress_ratios"], "index_lists": ["linear_attn_config.kda_layers", "linear_attn_config.full_attn_layers"], "audio": {"num_hidden_layers": 2}}
+    prof = {
+        "text": {"num_hidden_layers": 8},
+        "layer_lists": ["compress_ratios"],
+        "index_lists": [
+            "linear_attn_config.kda_layers",
+            "linear_attn_config.full_attn_layers",
+        ],
+        "audio": {"num_hidden_layers": 2},
+    }
     c = t.tiny_config(real, prof)
     assert c["num_hidden_layers"] == 8 and c["compress_ratios"] == list(range(8))
-    assert c["linear_attn_config"] == {"kda_layers": [0, 1, 2, 4], "full_attn_layers": [3, 7]}
+    assert c["linear_attn_config"] == {
+        "kda_layers": [0, 1, 2, 4],
+        "full_attn_layers": [3, 7],
+    }
     assert c["audio_config"]["num_hidden_layers"] == 2
-    assert set(c["quantization"]) == {"group_size", "bits", "model.layers.1.ffn.w"}  # a flat file's table is read from quantization_config
+    assert set(c["quantization"]) == {
+        "group_size",
+        "bits",
+        "model.layers.1.ffn.w",
+    }  # a flat file's table is read from quantization_config
     assert real["linear_attn_config"]["kda_layers"] == [0, 1, 2, 4, 40]
 
 
 def test_ignored_real_prefixes_are_not_reported_missing():
     real = {"mtp.0.block.x": ("BF16", [4]), "model.norm.weight": ("BF16", [8])}
     tiny = {"model.norm.weight": ("BF16", [8])}
-    assert t.check_against_real(tiny, real, layers=2) == ["missing in tiny: mtp.0.block.x"]
+    assert t.check_against_real(tiny, real, layers=2) == [
+        "missing in tiny: mtp.0.block.x"
+    ]
     assert t.check_against_real(tiny, real, layers=2, ignore=("mtp.",)) == []
 
 
 def test_every_profile_builder_kind_exists():
-    assert {p.get("builder", "vlm") for p in t.PROFILES.values()} <= {"vlm", "text", "header"}
+    assert {p.get("builder", "vlm") for p in t.PROFILES.values()} <= {
+        "vlm",
+        "text",
+        "header",
+    }
 
 
 def test_vision_blocks_of_a_vision_model_prefix_fold_with_the_depth():
-    assert t.normalize_key("vision_model.blocks.5.attn.proj.weight", 8, blocks=2) is None
-    assert t.normalize_key("vision_model.blocks.1.attn.proj.weight", 8, blocks=2) == "vision_model.blocks.1.attn.proj.weight"
+    assert (
+        t.normalize_key("vision_model.blocks.5.attn.proj.weight", 8, blocks=2) is None
+    )
+    assert (
+        t.normalize_key("vision_model.blocks.1.attn.proj.weight", 8, blocks=2)
+        == "vision_model.blocks.1.attn.proj.weight"
+    )
 
 
 def test_adapter_tensor_shapes_follow_mlx_lm_orientation():
@@ -226,22 +365,40 @@ def test_adapter_tensor_shapes_follow_mlx_lm_orientation():
 
 def test_the_generic_profile_ships_an_adapter_the_engine_can_discover():
     a = t.PROFILES["generic"]["adapter"]
-    assert a["name"] and a["rank"] > 0 and all(x.startswith("self_attn.") for x in a["targets"])
+    assert (
+        a["name"]
+        and a["rank"] > 0
+        and all(x.startswith("self_attn.") for x in a["targets"])
+    )
 
 
 def test_tiny_shape_shrinks_only_the_expert_axis_of_expert_tensors():
-    assert t.tiny_shape("model.layers.3.mlp.switch_mlp.gate_proj.weight", [288, 2048, 256], 288, 16) == [16, 2048, 256]
-    assert t.tiny_shape("model.layers.3.mlp.gate.weight", [288, 4096], 288, 16) == [16, 4096]
-    assert t.tiny_shape("model.layers.3.mlp.down_proj.weight", [4096, 288], 288, 16) == [4096, 288]
-    assert t.tiny_shape("model.layers.3.mlp.switch_mlp.gate_proj.weight", [288, 2048, 256], 288, 288) == [288, 2048, 256]
+    assert t.tiny_shape(
+        "model.layers.3.mlp.switch_mlp.gate_proj.weight", [288, 2048, 256], 288, 16
+    ) == [16, 2048, 256]
+    assert t.tiny_shape("model.layers.3.mlp.gate.weight", [288, 4096], 288, 16) == [
+        16,
+        4096,
+    ]
+    assert t.tiny_shape(
+        "model.layers.3.mlp.down_proj.weight", [4096, 288], 288, 16
+    ) == [4096, 288]
+    assert t.tiny_shape(
+        "model.layers.3.mlp.switch_mlp.gate_proj.weight", [288, 2048, 256], 288, 288
+    ) == [288, 2048, 256]
 
 
 def test_tiny_shape_shrinks_only_the_expert_axis():
     from yunshu_verify.tinyckpt import tiny_shape
 
     # a packed width equal to the real expert count (256) must keep its size (dsv4 2-bit experts: (E, 2048, 256))
-    assert tiny_shape("model.layers.0.ffn.switch_mlp.gate_proj.weight", [256, 2048, 256], 256, 16) == [16, 2048, 256]
-    assert tiny_shape("model.layers.0.ffn.gate.weight", [256, 4096], 256, 16) == [16, 4096]
+    assert tiny_shape(
+        "model.layers.0.ffn.switch_mlp.gate_proj.weight", [256, 2048, 256], 256, 16
+    ) == [16, 2048, 256]
+    assert tiny_shape("model.layers.0.ffn.gate.weight", [256, 4096], 256, 16) == [
+        16,
+        4096,
+    ]
 
 
 def test_flashnext_idx8_profile_changes_only_the_indexer_head_count():
@@ -261,7 +418,16 @@ def test_flashnext_idx8_profile_changes_only_the_indexer_head_count():
     base = t.tiny_config(real, t.PROFILES["flashnext"])["text_config"]
     idx8 = t.tiny_config(real, t.PROFILES["flashnext_idx8"])["text_config"]
     assert (base["indexer_n_heads"], idx8["indexer_n_heads"]) == (4, 8)
-    for key in ("indexer_kv_heads", "indexer_head_dim", "indexer_budget", "indexer_compress_ratio", "num_attention_heads"):
+    for key in (
+        "indexer_kv_heads",
+        "indexer_head_dim",
+        "indexer_budget",
+        "indexer_compress_ratio",
+        "num_attention_heads",
+    ):
         assert base[key] == idx8[key] if key in base else key not in idx8
-    assert idx8["num_hidden_layers"] == 8 and idx8["layer_types"] == real["text_config"]["layer_types"][:8]
+    assert (
+        idx8["num_hidden_layers"] == 8
+        and idx8["layer_types"] == real["text_config"]["layer_types"][:8]
+    )
     assert "indexer_n_heads" not in t.PROFILES["flashnext"]["text"]

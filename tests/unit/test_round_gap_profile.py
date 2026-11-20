@@ -8,9 +8,8 @@ from types import SimpleNamespace
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
-from yunshu_verify.executors.round_profile import evidence as round_profile_evidence
-
 from yunshu_engine import gpu_window
+from yunshu_verify.executors.round_profile import evidence as round_profile_evidence
 
 
 def test_timeline_never_captures_or_replays_live_kernels(monkeypatch):
@@ -63,4 +62,3 @@ def test_plain_decode_timeline_is_host_gap_evidence():
     )
     r = round_profile_evidence(text, "gaps")
     assert r["idle_ms_per_round"] == [{"plain.readback": 0.1}]
-

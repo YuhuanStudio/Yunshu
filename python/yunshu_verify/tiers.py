@@ -5,7 +5,11 @@ from __future__ import annotations
 from . import coverage as cov
 from .sources.models import load_catalog
 
-TIERS = (0, 1, 2)  # 0 CPU in-process, 1 a tiny random-weight checkpoint, 2 the real model
+TIERS = (
+    0,
+    1,
+    2,
+)  # 0 CPU in-process, 1 a tiny random-weight checkpoint, 2 the real model
 
 
 def _can_run(row: dict, cell, cost: int) -> bool:

@@ -84,7 +84,7 @@ class SpanRule:
     JSON value ends."""
 
     quote: str = ""
-    raw_parameter: tuple[str, str] = ()
+    raw_parameter: tuple[str, ...] = ()
     json_end: bool = False
 
 

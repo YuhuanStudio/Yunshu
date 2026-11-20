@@ -56,7 +56,12 @@ def validate(cell: Cell) -> None:
     steps = p.get("step")
     if not steps or not isinstance(steps, list):
         raise ValueError("sdk_case needs a non-empty `step` list")
-    names = {s["name"] for st in steps for s in st.get("upstream_saw", []) if isinstance(s, dict) and isinstance(s.get("name"), str)}
+    names = {
+        s["name"]
+        for st in steps
+        for s in st.get("upstream_saw", [])
+        if isinstance(s, dict) and isinstance(s.get("name"), str)
+    }
     if "upstream" in p:
         fake.validate(p["upstream"], "sdk_case", names)
     elif names:
@@ -66,8 +71,14 @@ def validate(cell: Cell) -> None:
         if set(st) - STEP_KEYS:
             raise ValueError(f"{where}: unknown keys {sorted(set(st) - STEP_KEYS)}")
         if "ws" in st:
-            if st["ws"] != "responses" or not isinstance(st.get("until"), list) or not st["until"]:
-                raise ValueError(f"{where}: ws = \"responses\" needs args (the response.create fields) and until (terminal event types)")
+            if (
+                st["ws"] != "responses"
+                or not isinstance(st.get("until"), list)
+                or not st["until"]
+            ):
+                raise ValueError(
+                    f'{where}: ws = "responses" needs args (the response.create fields) and until (terminal event types)'
+                )
         elif not re.fullmatch(r"[a-z_]+(\.[a-z_]+)*", str(st.get("call", ""))):
             raise ValueError(f"{where}: call must be a dotted method path")
         if not st.get("expect") and "error" not in st:
@@ -80,7 +91,9 @@ def validate(cell: Cell) -> None:
 
 def sub(value, saved: dict):
     if isinstance(value, str):
-        if "${" in value and _GEN.search(value):  # a generated fixture: ${png_b64:r,g,b[,size]}, ${speech_b64:text}, ...
+        if "${" in value and _GEN.search(
+            value
+        ):  # a generated fixture: ${png_b64:r,g,b[,size]}, ${speech_b64:text}, ...
             value = _GEN.sub(_gen, value)
         whole = _VAR.fullmatch(value)
         if whole:
@@ -185,7 +198,11 @@ def _ws_responses(http, args: dict, until: list, within: float = 180.0) -> dict:
     import openai
 
     async def go():
-        cl = openai.AsyncOpenAI(base_url=str(http.base_url).rstrip("/") + "/v1", api_key="verify", max_retries=0)
+        cl = openai.AsyncOpenAI(
+            base_url=str(http.base_url).rstrip("/") + "/v1",
+            api_key="verify",
+            max_retries=0,
+        )
         events = []
         async with cl.responses.connect() as conn:
             await conn.response.create(**args)
@@ -196,7 +213,11 @@ def _ws_responses(http, args: dict, until: list, within: float = 180.0) -> dict:
         return events
 
     events = asyncio.run(asyncio.wait_for(go(), within))
-    return {"events": events, "types": [e.get("type") for e in events], "last_type": events[-1].get("type") if events else None}
+    return {
+        "events": events,
+        "types": [e.get("type") for e in events],
+        "last_type": events[-1].get("type") if events else None,
+    }
 
 
 def run(cell: Cell, ctx: Ctx) -> Outcome | None:
@@ -210,10 +231,18 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
             if "ws" in st:
                 label = f"step {n} ws responses"
                 try:
-                    body = _ws_responses(ctx.client, sub(st.get("args", {}), saved), st["until"])
+                    body = _ws_responses(
+                        ctx.client, sub(st.get("args", {}), saved), st["until"]
+                    )
                 except Exception as exc:  # noqa: BLE001
-                    raise Fail(f"{label}: {type(exc).__name__}: {str(exc)[:200]}") from exc
-                if bad := [m for e in st["expect"] if (m := ex.check(sub(e, saved), 200, {}, body, str(body)))]:
+                    raise Fail(
+                        f"{label}: {type(exc).__name__}: {str(exc)[:200]}"
+                    ) from exc
+                if bad := [
+                    m
+                    for e in st["expect"]
+                    if (m := ex.check(sub(e, saved), 200, {}, body, str(body)))
+                ]:
                     raise Fail(f"{label}: " + "; ".join(bad))
                 seen.append(["ws.responses", 200])
                 continue
@@ -228,8 +257,13 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
             except Exception as exc:  # noqa: BLE001
                 code = getattr(exc, "status_code", None)
                 if "error" not in st or code is None:
-                    raise Fail(f"{label}: {type(exc).__name__}: {str(exc)[:200]}") from exc
-                status, body = code, {"status": code, "body": getattr(exc, "body", None)}
+                    raise Fail(
+                        f"{label}: {type(exc).__name__}: {str(exc)[:200]}"
+                    ) from exc
+                status, body = (
+                    code,
+                    {"status": code, "body": getattr(exc, "body", None)},
+                )
             else:
                 if "error" in st:
                     raise Fail(
@@ -251,7 +285,9 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
                 for e in st.get("expect", [])
                 if (m := ex.check(sub(e, saved), status, {}, body, str(body)))
             ]
-            bad += [m for sw in st.get("upstream_saw", []) if (m := fake.check_saw(sw, ups))]
+            bad += [
+                m for sw in st.get("upstream_saw", []) if (m := fake.check_saw(sw, ups))
+            ]
             if bad:
                 raise Fail(f"{label}: " + "; ".join(bad))
             for name, path in st.get("save", {}).items():

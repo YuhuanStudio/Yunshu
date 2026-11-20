@@ -43,7 +43,8 @@ def _turns(lm, drafter, kv_format, stored):
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     d = RoundDriver(
-        lm, layer=layer_for(lm),
+        lm,
+        layer=layer_for(lm),
         drafter=drafter,
         stop_tokens=set(),
         chunk=128,

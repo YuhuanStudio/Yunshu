@@ -13,7 +13,11 @@ FORWARD = (ROOT / "python/yunshu_engine/arch/qwen35/forward.py").read_text()
 
 
 def _gdn_mix_source() -> str:
-    fn = next(n for n in ast.walk(ast.parse(FORWARD)) if isinstance(n, ast.FunctionDef) and n.name == "_gdn_mix")
+    fn = next(
+        n
+        for n in ast.walk(ast.parse(FORWARD))
+        if isinstance(n, ast.FunctionDef) and n.name == "_gdn_mix"
+    )
     return ast.unparse(fn)
 
 
@@ -22,14 +26,23 @@ def _parametrized(test_file: str, arg: str) -> list[int]:
     for fn in ast.walk(tree):
         if isinstance(fn, ast.FunctionDef):
             for dec in fn.decorator_list:
-                if isinstance(dec, ast.Call) and ast.unparse(dec.func).endswith("parametrize") and dec.args and ast.literal_eval(dec.args[0]) == arg:
+                if (
+                    isinstance(dec, ast.Call)
+                    and ast.unparse(dec.func).endswith("parametrize")
+                    and dec.args
+                    and ast.literal_eval(dec.args[0]) == arg
+                ):
                     return list(ast.literal_eval(dec.args[1]))
     raise AssertionError(f"{arg} not parametrized in {test_file}")
 
 
 def test_the_fused_conv_threshold_is_the_certified_minimum():
     src = _gdn_mix_source()
-    assert "S >= 3" in src and "layer.conv_kernel_size == 4" in src and "update_window(0, qkv[:, S - 3:], 3)" in src
+    assert (
+        "S >= 3" in src
+        and "layer.conv_kernel_size == 4" in src
+        and "update_window(0, qkv[:, S - 3:], 3)" in src
+    )
     rows = _parametrized("test_gdn_conv_fused.py", "rows")
     assert min(rows) == 3 and {3, 4, 5, 64, 2048} <= set(rows)
 
@@ -43,7 +56,11 @@ def test_the_fused_norm_guard_is_the_certified_head_dim():
 
 def test_reorder_width_one_is_certified_with_the_general_kernel():
     src = (ROOT / "python/yunshu_engine/arch/qwen35/dflash_plan.py").read_text()
-    fn = next(n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef) and n.name == "reorder")
+    fn = next(
+        n
+        for n in ast.walk(ast.parse(src))
+        if isinstance(n, ast.FunctionDef) and n.name == "reorder"
+    )
     assert "width == 1" in ast.unparse(fn)
     order = (ROOT / "tests/unit/test_gdn_tree_order.py").read_text()
     assert "for width in range(1, 9)" in order

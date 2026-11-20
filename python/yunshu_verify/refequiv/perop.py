@@ -13,6 +13,7 @@ import json
 import sys
 from collections import defaultdict
 from pathlib import Path
+from typing import cast
 
 from . import trace_diff as td
 
@@ -94,8 +95,10 @@ def _real(b: dict, c: dict) -> bool:
     """A move beyond the A/A floor, or a kernel whose launch count changed (counts are exact, never noise)."""
     if b["ops"] != c["ops"]:
         return True
-    return abs(c["gpu_us"] - b["gpu_us"]) >= max(
-        NOISE_MIN_US * NOISE_PCT / 100, b["gpu_us"] * NOISE_PCT / 100
+    return cast(
+        "bool",
+        abs(c["gpu_us"] - b["gpu_us"])
+        >= max(NOISE_MIN_US * NOISE_PCT / 100, b["gpu_us"] * NOISE_PCT / 100),
     )
 
 

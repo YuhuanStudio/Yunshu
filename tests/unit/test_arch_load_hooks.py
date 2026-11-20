@@ -5,8 +5,8 @@ import json
 from yunshu_engine.arch import registry
 from yunshu_engine.arch.manifest import LoadHooks
 from yunshu_engine.arch.qwen4 import ple_parallel, ple_prepare, ple_ssd
-from yunshu_engine.arch.qwen4.hooks import Qwen4Hooks
 from yunshu_engine.arch.qwen4.family import QWEN4_MODEL_TYPES
+from yunshu_engine.arch.qwen4.hooks import Qwen4Hooks
 
 
 def test_qwen4_config_gets_its_hooks_top_level_or_text_config():
@@ -96,4 +96,3 @@ def test_prepare_module_is_the_qwen4_repack_job_for_qwen4_only(tmp_path):
     assert registry.prepare_module(tmp_path) is ple_prepare
     _write_config(tmp_path, {"model_type": "glm5_next"})
     assert registry.prepare_module(tmp_path) is None
-

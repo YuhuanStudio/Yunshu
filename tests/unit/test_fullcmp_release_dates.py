@@ -23,12 +23,12 @@ sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bench_engines  # noqa: E402
-import fullcmp_manifest as fm  # noqa: E402
-import fullcmp_provenance as fp  # noqa: E402
-from fullcmp_pin_io import stub_pin_io  # noqa: E402
 
 # manifest ids that never run: no release date is needed for them
 import bench_guard  # noqa: E402
+import fullcmp_manifest as fm  # noqa: E402
+import fullcmp_provenance as fp  # noqa: E402
+from fullcmp_pin_io import stub_pin_io  # noqa: E402
 
 NOT_MEASURED = {"ollama", "lmstudio", fm.PLACEHOLDER}
 MEASURED_IDS = [e for e in fm.ENGINES if e not in NOT_MEASURED]
@@ -99,7 +99,9 @@ def test_release_date_source_is_recorded_for_every_engine_version():
     census = _census_or_skip()
     missing = []
     for engine in MEASURED_IDS:
-        if _pin_missing(engine):  # named by the per-engine test's skip; the others must still all resolve
+        if _pin_missing(
+            engine
+        ):  # named by the per-engine test's skip; the others must still all resolve
             continue
         harness = bench_engines.tfbench_engine(engine)
         version, _sha = bench_engines.engine_version(harness, _tree_src(engine))

@@ -17,6 +17,8 @@ so each output equals the ``gather_qmm`` output bit for bit.
 
 from __future__ import annotations
 
+from typing import cast
+
 from functools import cache
 
 import mlx.core as mx
@@ -390,7 +392,7 @@ def gather_qmv(linear, x: mx.array, rhs: mx.array, pairs_per_row: int) -> mx.arr
     pairs = int(rhs.shape[0])
     fast = qmv_fast_layout(k, n, int(linear.bits))
     kernel = _kernel(int(linear.bits), int(linear.group_size), fast)
-    return kernel(
+    return cast(mx.array, kernel(
         inputs=[x, weight, scales, biases, rhs],
         template=[
             ("T", x.dtype),
@@ -403,4 +405,4 @@ def gather_qmv(linear, x: mx.array, rhs: mx.array, pairs_per_row: int) -> mx.arr
         threadgroup=(32, 2, 1),
         output_shapes=[(pairs, n)],
         output_dtypes=[x.dtype],
-    )[0]
+    )[0])

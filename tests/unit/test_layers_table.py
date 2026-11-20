@@ -41,7 +41,9 @@ def test_the_family_layers_live_in_their_arch_packages() -> None:
     assert not hasattr(layer_mod, "PackedLayer")
 
 
-def test_the_generic_layer_refuses_a_model_an_exclusive_layer_serves(monkeypatch) -> None:
+def test_the_generic_layer_refuses_a_model_an_exclusive_layer_serves(
+    monkeypatch,
+) -> None:
     from types import SimpleNamespace
 
     from yunshu_engine.arch.qwen4 import flashnext

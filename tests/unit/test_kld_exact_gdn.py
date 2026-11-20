@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from kldcap import exactgdn, stage  # noqa: E402
 from kldcap.metrics import Window  # noqa: E402
 
-XP =types.SimpleNamespace(
+XP = types.SimpleNamespace(
     float32=np.float32,
     zeros=np.zeros,
     zeros_like=np.zeros_like,
@@ -27,7 +27,10 @@ def brute(q, k, v, g, beta):
     """float64, per head, written from the delta-rule definition (S <- g S; S <- S + beta k (v - S k)^T ...)."""
     B, T, Hk, Dk = q.shape
     Hv, Dv = v.shape[-2:]
-    q, k = np.repeat(q, Hv // Hk, -2).astype(np.float64), np.repeat(k, Hv // Hk, -2).astype(np.float64)
+    q, k = (
+        np.repeat(q, Hv // Hk, -2).astype(np.float64),
+        np.repeat(k, Hv // Hk, -2).astype(np.float64),
+    )
     out = np.zeros((B, T, Hv, Dv))
     for b in range(B):
         for h in range(Hv):
@@ -61,7 +64,9 @@ def test_recurrence_matches_the_definition():
 
 def test_g_beta_are_computed_in_fp32_from_the_raw_gate_inputs():
     r = np.random.default_rng(1)
-    a = r.normal(size=(1, 5, 4)).astype(np.float16)  # a half-precision gate input must not round g
+    a = r.normal(size=(1, 5, 4)).astype(
+        np.float16
+    )  # a half-precision gate input must not round g
     b = r.normal(size=(1, 5, 4)).astype(np.float16)
     A_log, dt = r.normal(size=4).astype(np.float16), r.normal(size=4).astype(np.float16)
     g, beta = exactgdn.exact_g_beta(XP, a, b, A_log, dt)
@@ -78,25 +83,46 @@ def test_install_routes_every_entry_point_and_counts():
     def fake(*a, **k):
         raise AssertionError("served-tree kernel ran")
 
-    mod = types.SimpleNamespace(gated_delta_update=object(), gated_delta_kernel=fake, gated_delta_chunked=fake, gated_delta_ops=fake, _compute_g_beta=fake)
+    mod = types.SimpleNamespace(
+        gated_delta_update=object(),
+        gated_delta_kernel=fake,
+        gated_delta_chunked=fake,
+        gated_delta_ops=fake,
+        _compute_g_beta=fake,
+    )
     fast = types.SimpleNamespace(gated_delta_update=fake)
     assert exactgdn.install(XP, [mod], fast, seen.append, calls) == 1
     q, k, v, g, beta = inputs(T=130)
-    for fn in (mod.gated_delta_kernel, mod.gated_delta_chunked, mod.gated_delta_ops, fast.gated_delta_update):
+    for fn in (
+        mod.gated_delta_kernel,
+        mod.gated_delta_chunked,
+        mod.gated_delta_ops,
+        fast.gated_delta_update,
+    ):
         fn(q, k, v, g, beta, None, None)
     assert calls[0] == 4 and len(seen) == 4 * 2  # synced every 64 tokens
-    assert exactgdn.install(XP, [types.SimpleNamespace()], None, None, calls) == 0  # nothing to patch: the caller fails closed
+    assert (
+        exactgdn.install(XP, [types.SimpleNamespace()], None, None, calls) == 0
+    )  # nothing to patch: the caller fails closed
 
 
 def win(gdn):
-    w = Window(np.zeros((1, 1), np.int32), np.zeros((1, 1), np.float32), np.zeros(1, np.float32), np.zeros(1, np.int32), 3)
+    w = Window(
+        np.zeros((1, 1), np.int32),
+        np.zeros((1, 1), np.float32),
+        np.zeros(1, np.float32),
+        np.zeros(1, np.int32),
+        3,
+    )
     if gdn is not None:
         w.gdn_calls = gdn
     return w
 
 
 def test_reference_without_exact_gdn_fails_closed():
-    assert stage.ref_engagement({"a": win(None)}) == 3  # non-hybrid family: no GDN record
+    assert (
+        stage.ref_engagement({"a": win(None)}) == 3
+    )  # non-hybrid family: no GDN record
     assert stage.ref_engagement({"a": win(5)}) == 3
     with pytest.raises(RuntimeError, match="exact GatedDeltaNet"):
         stage.ref_engagement({"a": win(0)})
@@ -120,5 +146,7 @@ def test_exact_gdn_loads_when_capture_runs_as_a_script():
         "spec.loader.exec_module(m); assert m.load_exactgdn().exact_recurrence"
     )
     path = Path(__file__).resolve().parents[2] / "scripts" / "kldcap" / "capture.py"
-    r = subprocess.run([sys.executable, "-I", "-c", code, str(path)], capture_output=True, text=True)
+    r = subprocess.run(
+        [sys.executable, "-I", "-c", code, str(path)], capture_output=True, text=True
+    )
     assert r.returncode == 0, r.stderr[-400:]

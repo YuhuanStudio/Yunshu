@@ -32,7 +32,9 @@ import random
 import re
 import subprocess
 import uuid
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
 from .. import REPO_ROOT
 from ..spec import Cell
@@ -205,10 +207,10 @@ def extract_letter(resp: str, letters: list[str]) -> str:
     pl = "".join(letters)
     m = re.findall(r"(?:answer\s*(?:is|:)\s*)([" + pl + r"])\b", up, re.IGNORECASE)
     if m:
-        return m[-1]
+        return cast("str", m[-1])
     m = re.findall(r"\b([" + pl + r"])\b", up)
     if m:
-        return m[-1]
+        return cast("str", m[-1])
     return up[:1] if up[:1] in letters else ""
 
 
@@ -290,7 +292,7 @@ def score_json(content: str, item: dict) -> tuple[bool, str]:
 def _same(a, b) -> bool:
     if isinstance(a, str) and isinstance(b, str):
         return a.strip().casefold() == b.strip().casefold()
-    return a == b
+    return cast("bool", a == b)
 
 
 def score_tool(tool_calls: list[dict], item: dict) -> tuple[bool, str]:
@@ -311,7 +313,7 @@ def score_tool(tool_calls: list[dict], item: dict) -> tuple[bool, str]:
     return True, ""
 
 
-SCORE = {
+SCORE: dict[str, Callable[..., Any]] = {
     "letter": score_letter,
     "contains": score_contains,
     "json_schema": score_json,

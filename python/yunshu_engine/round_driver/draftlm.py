@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import importlib
 import logging
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
 
@@ -123,11 +123,11 @@ class RowDrafters:
 
     def make(self) -> NgramDrafter | None:
         if self.assistant is not None:
-            return self.assistant.drafter()
+            return cast("NgramDrafter | None", self.assistant.drafter())
         if self.draft_lm is not None:
             return DraftLMDrafter(self.draft_lm)
         if self.head is not None:
-            return self.head.drafter()
+            return cast("NgramDrafter | None", self.head.drafter())
         return None
 
 

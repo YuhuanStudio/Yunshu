@@ -20,7 +20,10 @@ def test_in_band_and_drift():
 
 
 def test_a_missing_sample_is_not_in_band():
-    assert canary.in_band(None, A)[0] is False and canary.in_band(A, {"matmul_ms": 0, "copy_gbps": 1})[0] is False
+    assert (
+        canary.in_band(None, A)[0] is False
+        and canary.in_band(A, {"matmul_ms": 0, "copy_gbps": 1})[0] is False
+    )
     with pytest.raises(ValueError):
         canary.drift(A, {"matmul_ms": 1.0})
 
@@ -38,9 +41,22 @@ def result(status, reasons=()):
 
 
 def test_a_drifting_machine_turns_a_speed_pass_into_inconclusive(monkeypatch):
-    monkeypatch.setattr(abrun.Runner, "stage_result", lambda self, name, fail, infra, nums, inc=None: {"name": name, "status": "INCONCLUSIVE" if inc else "PASS", "reasons": inc or [], "numbers": nums})
+    monkeypatch.setattr(
+        abrun.Runner,
+        "stage_result",
+        lambda self, name, fail, infra, nums, inc=None: {
+            "name": name,
+            "status": "INCONCLUSIVE" if inc else "PASS",
+            "reasons": inc or [],
+            "numbers": nums,
+        },
+    )
     out = stage(monkeypatch, A, {"matmul_ms": 12.0, "copy_gbps": 500.0}, result("PASS"))
-    assert out["status"] == "INCONCLUSIVE" and out["reasons"][0].startswith("canary: machine speed drifted") and out["numbers"]["canary"]["in_band"] is False
+    assert (
+        out["status"] == "INCONCLUSIVE"
+        and out["reasons"][0].startswith("canary: machine speed drifted")
+        and out["numbers"]["canary"]["in_band"] is False
+    )
 
 
 def test_a_quiet_machine_keeps_the_verdict_and_records_the_canary(monkeypatch):

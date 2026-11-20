@@ -223,7 +223,9 @@ def install(
         # the family declares how it satisfies the rule (LoadHooks.install_split_prefill): the shared kernels
         # split only when it does
         split_label = hooks.install_split_prefill(lm) if split_ready else None
-        gdn_prefill.configure_split(bool(split_label), family=getattr(hooks, "family", None))
+        gdn_prefill.configure_split(
+            bool(split_label), family=getattr(hooks, "family", None)
+        )
         if split_label:
             kernels["split_prefill"] = split_label
             logger.info("Split-invariant prefill engaged: NAX/BQ32/GDN, alignment=64")
@@ -289,7 +291,7 @@ def install(
         from .kernels import gpu_probe, ragged_attention, variants
 
         caps = gpu_probe.caps()
-        plan = variants.select(
+        vplan = variants.select(
             caps,
             {
                 "linear.prefill": bool(kernels.get("nax_prefill")),
@@ -298,12 +300,12 @@ def install(
             },
         )
         kernels["device"] = caps.fingerprint()
-        kernels["variants"] = plan.describe()
-        variants.count(plan)
+        kernels["variants"] = vplan.describe()
+        variants.count(vplan)
         logger.info(
             "Variants (%s) [plan %s]: %s",
             caps.fingerprint(),
-            plan.id(),
-            plan.describe(),
+            vplan.id(),
+            vplan.describe(),
         )
     return kernels, block

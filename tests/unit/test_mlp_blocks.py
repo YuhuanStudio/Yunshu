@@ -107,7 +107,9 @@ def test_verified_is_the_verifier_feed_forward(mlp):
 def test_fused_attempt_calls_the_moe_entry_for_every_layer(monkeypatch, mlp):
     # a dense layer has no fused MoE, but its plan check still runs (and records) as it always did
     seen = []
-    monkeypatch.setitem(blocks._PROVIDERS, "fused_moe", lambda m, x: seen.append(m) or None)
+    monkeypatch.setitem(
+        blocks._PROVIDERS, "fused_moe", lambda m, x: seen.append(m) or None
+    )
     x = mx.ones((2, 8))
     assert blocks.block_for(mlp).fused(x) is None
     assert seen == [mlp]
@@ -118,7 +120,9 @@ def test_streamed_experts_take_the_fused_path_too(monkeypatch):
     from yunshu_engine.expert_stream import StreamedSwitch
 
     called = []
-    monkeypatch.setattr(blocks, "_fused", lambda mlp, x: called.append(1) or ("grouped", ()))
+    monkeypatch.setattr(
+        blocks, "_fused", lambda mlp, x: called.append(1) or ("grouped", ())
+    )
     plain = SimpleNamespace(switch_mlp=object())
     assert blocks.block_for(plain).fused(None) == ("grouped", ())
     streamed = SimpleNamespace(switch_mlp=StreamedSwitch(object(), None))

@@ -32,19 +32,28 @@ def test_slot_attention_bf16_is_stock_sdpa_per_position_and_int8_is_ragged_per_h
     f = _fn("blocks/kv.py", "slot_attention")
     assert 'impl="per_head"' in f and "if slots.int8:" in f
     assert "for j in range(T):" in f and "n_j = n0 + j + 1" in f
-    assert "mx.fast.scaled_dot_product_attention( q[b : b + 1, :, j : j + 1]," in f and "mask=None" in f
+    assert (
+        "mx.fast.scaled_dot_product_attention( q[b : b + 1, :, j : j + 1]," in f
+        and "mask=None" in f
+    )
 
 
 def test_batch_attend_picks_the_tile_family_and_keeps_a_masked_sdpa_for_non_bf16():
     f = _fn("round_driver/batch.py", "attend")
     assert "tile = H // HKV <= 8 and ra.tile_ready()" in f
-    assert "if not slots.int8 and (queries.dtype != mx.bfloat16 or keys.dtype != mx.bfloat16):" in f
+    assert (
+        "if not slots.int8 and (queries.dtype != mx.bfloat16 or keys.dtype != mx.bfloat16):"
+        in f
+    )
     assert "FALLBACK_HITS[0] += 1" in f and "mask=mask[:, None, :, :]" in f
 
 
 def test_dense_lane_attention_tile_condition():
     f = _fn("blocks/kv.py", "dense_lane_attention")
-    assert "keys.shape[-1] == 256 and queries.shape[1] // keys.shape[1] <= 8 and tile_ready()" in f
+    assert (
+        "keys.shape[-1] == 256 and queries.shape[1] // keys.shape[1] <= 8 and tile_ready()"
+        in f
+    )
     assert 'impl="tile" if tile else "auto"' in f
 
 
@@ -57,5 +66,8 @@ def test_ragged_decode_attention_groups_wide_windows_by_eight_and_requires_tile(
 
 def test_prefill_attention_mix_blocks_on_the_absolute_grid():
     f = _fn("arch/qwen35/forward.py", "_attention_mix")
-    assert "if T == 1:" in f and "blk = seg.long_block if b0 >= seg.long_from else seg.block" in f
+    assert (
+        "if T == 1:" in f
+        and "blk = seg.long_block if b0 >= seg.long_from else seg.block" in f
+    )
     assert "b1 = min((b0 // blk + 1) * blk, n)" in f and 'mask="causal"' in f

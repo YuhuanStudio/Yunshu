@@ -143,7 +143,6 @@ def test_short_kernel_uses_same_bk_and_d_split_with_one_query_simdgroup(monkeypa
 
 @pytest.mark.parametrize("version", ["0.32.3", "0.32.4"])
 def test_reviewed_mlx_versions_keep_m5_prefill_device_support(monkeypatch, version):
-    from yunshu_engine.kernels import nax_prefill
 
     from yunshu_engine.kernels import gpu_probe
 

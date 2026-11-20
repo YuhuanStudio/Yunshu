@@ -16,8 +16,8 @@ def load():
 def test_int8_ab_sets_the_precision_and_fails_closed_on_engagement():
     cmd = load().build(["--base", "a", "--cand", "b", "--model", "m", "--label", "l"])
     assert cmd[1] == "ab"
-    assert ["--env", "YUNSHU_KV_PRECISION=int8"] == cmd[2:4]
-    assert ["--engaged", "log:KV precision: int8"] == cmd[4:6]
+    assert cmd[2:4] == ["--env", "YUNSHU_KV_PRECISION=int8"]
+    assert cmd[4:6] == ["--engaged", "log:KV precision: int8"]
     assert cmd[cmd.index("--suite") + 1] == "identity,speed"
 
 

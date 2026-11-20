@@ -26,62 +26,18 @@
 1	python/yunshu_engine/audio_engine.py	no-any-return	Returning Any from function declared to return "dict[str, Any]"
 1	python/yunshu_engine/audio_engine.py	no-any-return	Returning Any from function declared to return "float | None"
 1	python/yunshu_engine/audio_engine.py	no-any-return	Returning Any from function declared to return "list[str]"
-1	python/yunshu_engine/batched_engine.py	arg-type	Argument 1 to "make_prompt_cache" has incompatible type "None"; expected Module
-1	python/yunshu_engine/batched_engine.py	arg-type	Argument 1 to "quantize" has incompatible type "None"; expected Module
-1	python/yunshu_engine/batched_engine.py	arg-type	Argument 2 to "hash_request" of "ResponseCache" has incompatible type "str"; expected "list[dict[Any, Any]]"
-1	python/yunshu_engine/batched_engine.py	assignment	Incompatible types in assignment (expression has type "Gemma4AssistantProposer", variable has type "None")
-1	python/yunshu_engine/batched_engine.py	assignment	Incompatible types in assignment (expression has type "NgramProposer", variable has type "None")
-1	python/yunshu_engine/batched_engine.py	assignment	Incompatible types in assignment (expression has type "None", variable has type "KVPrefixCache")
-1	python/yunshu_engine/batched_engine.py	assignment	Incompatible types in assignment (expression has type "None", variable has type "ModelCacheConfig")
-1	python/yunshu_engine/batched_engine.py	assignment	Incompatible types in assignment (expression has type "None", variable has type "PromptCacheManager")
-1	python/yunshu_engine/batched_engine.py	assignment	Incompatible types in assignment (expression has type "SuffixProposer", variable has type "None")
-1	python/yunshu_engine/batched_engine.py	assignment	Incompatible types in assignment (expression has type "threading.Event", variable has type "asyncio.locks.Event")
-1	python/yunshu_engine/batched_engine.py	attr-defined	"None" has no attribute "config"
-1	python/yunshu_engine/batched_engine.py	attr-defined	"None" has no attribute "full_kv_layer"
-1	python/yunshu_engine/batched_engine.py	attr-defined	"None" has no attribute "sliding_kv_layer"
-1	python/yunshu_engine/batched_engine.py	no-any-return	Returning Any from function declared to return "GenerationOutput"
-1	python/yunshu_engine/batched_engine.py	no-any-return	Returning Any from function declared to return "int"
-1	python/yunshu_engine/batched_engine.py	union-attr	Item "None" of "Any | None" has no attribute "embed_tokens"
 1	python/yunshu_engine/deltanet_inversion.py	arg-type	Argument 1 to "float" has incompatible type "int | float | complex"; expected "str | Buffer | SupportsFloat | SupportsIndex"
 1	python/yunshu_engine/draft_vocab.py	arg-type	Argument 1 to "zip" has incompatible type "tuple[Any, ...] | None"; expected "Iterable[Any]"
 1	python/yunshu_engine/draft_vocab.py	misc	Expected iterable as variadic argument
 1	python/yunshu_engine/draft_vocab.py	no-any-return	Returning Any from function declared to return "array"
-1	python/yunshu_engine/engine_cache.py	misc	Cannot assign to a type
-1	python/yunshu_engine/engine_diagnostics.py	no-any-return	Returning Any from function declared to return "bool"
-2	python/yunshu_engine/engine_embeddings.py	arg-type	Argument 1 to "float" has incompatible type "Any | int | float | complex"; expected "str | Buffer | SupportsFloat | SupportsIndex"
-1	python/yunshu_engine/engine_embeddings.py	arg-type	Argument 1 to "int" has incompatible type "Any | int | float | complex | list[list_or_scalar]"; expected "str | Buffer | SupportsInt | SupportsIndex | SupportsTrunc"
-1	python/yunshu_engine/engine_embeddings.py	attr-defined	"None" has no attribute "config"
-2	python/yunshu_engine/engine_embeddings.py	attr-defined	"None" has no attribute "layers"
-1	python/yunshu_engine/engine_embeddings.py	misc	"None" not callable
-3	python/yunshu_engine/engine_embeddings.py	no-any-return	Returning Any from function declared to return "int"
-1	python/yunshu_engine/engine_embeddings.py	no-any-return	Returning Any from function declared to return "str"
-1	python/yunshu_engine/engine_embeddings.py	union-attr	Item "complex" of "int | float | complex | list[list_or_scalar]" has no attribute "__iter__" (not iterable)
-1	python/yunshu_engine/engine_embeddings.py	union-attr	Item "float" of "int | float | complex | list[list_or_scalar]" has no attribute "__iter__" (not iterable)
-1	python/yunshu_engine/engine_embeddings.py	union-attr	Item "int" of "int | float | complex | list[list_or_scalar]" has no attribute "__iter__" (not iterable)
-1	python/yunshu_engine/engine_fast.py	arg-type	Argument 1 to "len" has incompatible type "Any | None"; expected "Sized"
-1	python/yunshu_engine/engine_fast.py	assignment	Incompatible types in assignment (expression has type "list[int]", variable has type "str | list[dict[Any, Any]]")
-2	python/yunshu_engine/engine_fast.py	attr-defined	"None" has no attribute "config"
-2	python/yunshu_engine/engine_fast.py	attr-defined	"None" has no attribute "decode"
-4	python/yunshu_engine/engine_fast.py	attr-defined	"None" has no attribute "encode"
-2	python/yunshu_engine/engine_fast.py	func-returns-value	"clear_cache" does not return a value (it only ever returns None)
-2	python/yunshu_engine/engine_fast.py	func-returns-value	"synchronize" does not return a value (it only ever returns None)
-1	python/yunshu_engine/engine_ngram.py	arg-type	Argument "prompt" to "_stream_generate_fast" of "EngineStreamMixin" has incompatible type "str | list[dict[Any, Any]]"; expected "str"
-2	python/yunshu_engine/engine_ngram.py	arg-type	Argument 1 to "make_prompt_cache" has incompatible type "None"; expected Module
-2	python/yunshu_engine/engine_ngram.py	attr-defined	"None" has no attribute "decode"
-4	python/yunshu_engine/engine_ngram.py	attr-defined	"None" has no attribute "encode"
-2	python/yunshu_engine/engine_ngram.py	attr-defined	"None" has no attribute "eos_token_id"
-2	python/yunshu_engine/engine_ngram.py	func-returns-value	"clear_cache" does not return a value (it only ever returns None)
-2	python/yunshu_engine/engine_ngram.py	func-returns-value	"synchronize" does not return a value (it only ever returns None)
-1	python/yunshu_engine/engine_ngram.py	no-redef	Name "_chunk_logprobs" already defined on line N
-1	python/yunshu_engine/engine_policy.py	attr-defined	"Event" has no attribute "_value"
-2	python/yunshu_engine/engine_policy.py	no-any-return	Returning Any from function declared to return "bool"
-1	python/yunshu_engine/engine_policy.py	no-any-return	Returning Any from function declared to return "int"
-2	python/yunshu_engine/engine_speculative.py	attr-defined	"None" has no attribute "encode"
-1	python/yunshu_engine/engine_stream.py	assignment	Incompatible types in assignment (expression has type "list[int]", variable has type "str")
-2	python/yunshu_engine/engine_stream.py	attr-defined	"None" has no attribute "config"
-1	python/yunshu_engine/engine_stream.py	attr-defined	"None" has no attribute "decode"
-2	python/yunshu_engine/engine_stream.py	attr-defined	"None" has no attribute "encode"
-2	python/yunshu_engine/engine_templates.py	no-any-return	Returning Any from function declared to return "list[int]"
+1	python/yunshu_engine/engine.py	arg-type	Argument 1 to "index" of "list" has incompatible type "int"; expected "array"
+1	python/yunshu_engine/engine.py	arg-type	Argument 2 to "TokenMaskProcessor" has incompatible type "**dict[str, float | int | list[int] | None]"; expected "bool"
+1	python/yunshu_engine/engine.py	arg-type	Argument 2 to "TokenMaskProcessor" has incompatible type "**dict[str, float | int | list[int] | None]"; expected "float"
+1	python/yunshu_engine/engine.py	arg-type	Argument 2 to "TokenMaskProcessor" has incompatible type "**dict[str, float | int | list[int] | None]"; expected "int"
+1	python/yunshu_engine/engine.py	arg-type	Argument 2 to "TokenMaskProcessor" has incompatible type "**dict[str, float | int | list[int] | None]"; expected "list[int] | None"
+4	python/yunshu_engine/engine.py	assignment	Incompatible types in assignment (expression has type "str", variable has type "list[array]")
+1	python/yunshu_engine/engine.py	no-any-return	Returning Any from function declared to return "bool"
+1	python/yunshu_engine/engine.py	operator	Unsupported operand types for + ("str" and "list[array]")
 1	python/yunshu_engine/gateway_optimizer.py	assignment	Incompatible types in assignment (expression has type "_CacheEntry | None", variable has type "_CacheEntry")
 1	python/yunshu_engine/gateway_optimizer.py	assignment	Incompatible types in assignment (expression has type "list[Any]", target has type "dict[Any, Any]")
 1	python/yunshu_engine/gateway_optimizer.py	assignment	Incompatible types in assignment (expression has type "list[dict[Any, Any] | Any]", target has type "dict[Any, Any]")
@@ -95,9 +51,6 @@
 1	python/yunshu_engine/gemma4_assistant.py	return-value	Incompatible return value type (got "int | list[int]", expected "int")
 1	python/yunshu_engine/gemma4_assistant.py	union-attr	Item "array" of "array | dict[str, array] | tuple[dict[str, array], dict[str, Any]]" has no attribute "items"
 1	python/yunshu_engine/gemma4_assistant.py	union-attr	Item "tuple[dict[str, array] | dict[str, Any], ...]" of "array | dict[str, array] | tuple[dict[str, array], dict[str, Any]]" has no attribute "items"
-1	python/yunshu_engine/grammar_bitmask.py	no-any-return	Returning Any from function declared to return "TokenStringTable"
-1	python/yunshu_engine/grammar_bitmask.py	no-any-return	Returning Any from function declared to return "bool"
-1	python/yunshu_engine/grammar_bitmask.py	no-any-return	Returning Any from function declared to return "list[int]"
 1	python/yunshu_engine/image_engine.py	arg-type	Argument 1 to "exp" has incompatible type "float"; expected "array"
 1	python/yunshu_engine/image_engine.py	arg-type	Argument 1 to "int" has incompatible type "int | float | complex"; expected "str | Buffer | SupportsInt | SupportsIndex | SupportsTrunc"
 1	python/yunshu_engine/image_engine.py	arg-type	Argument 1 to "update" of "MutableMapping" has incompatible type "array | dict[str, array] | tuple[dict[str, array], dict[str, Any]]"; expected "SupportsKeysAndGetItem[str, Any]"
@@ -115,58 +68,17 @@
 1	python/yunshu_engine/image_engine.py	union-attr	Item "None" of "ZImageTransformer | None" has no attribute "load_weights"
 1	python/yunshu_engine/image_engine.py	union-attr	Item "None" of "ZImageTransformer | None" has no attribute "named_modules"
 3	python/yunshu_engine/image_engine.py	union-attr	Item "None" of "ZImageTransformer | None" has no attribute "parameters"
-1	python/yunshu_engine/kernels/batch_invariant.py	attr-defined	"type[PackedLinear]" has no attribute "_yunshu_invariant_pad"
-2	python/yunshu_engine/kernels/batch_invariant.py	method-assign	Cannot assign to a method
+1	python/yunshu_engine/kernels/batch_invariant.py	method-assign	Cannot assign to a method
 2	python/yunshu_engine/kernels/batch_invariant.py	no-any-return	Returning Any from function declared to return "array"
 1	python/yunshu_engine/kernels/int_code_linear.py	arg-type	Argument 1 to "take" has incompatible type "array | None"; expected "array"
 1	python/yunshu_engine/kernels/int_code_linear.py	arg-type	Argument 2 to "pack_scales" has incompatible type "array | None"; expected "array"
-1	python/yunshu_engine/kernels/omlx/__init__.py	assignment	Incompatible types in assignment (expression has type "dict[str, bool]", target has type "bool | None")
-1	python/yunshu_engine/kernels/omlx/__init__.py	no-any-return	Returning Any from function declared to return "bool"
-1	python/yunshu_engine/kernels/omlx/__init__.py	return-value	Incompatible return value type (got "bool", expected "dict[Any, Any]")
-1	python/yunshu_engine/kernels/omlx/moe_verify_gather.py	no-any-return	Returning Any from function declared to return "array"
-1	python/yunshu_engine/kernels/omlx/qwen35_gdn_prework.py	no-any-return	Returning Any from function declared to return "bool"
-1	python/yunshu_engine/kernels/omlx/qwen35_gdn_verify_fused.py	arg-type	Argument 2 to "isinstance" has incompatible type "type | None"; expected "_ClassInfo"
-1	python/yunshu_engine/kernels/omlx/qwen35_gdn_verify_fused.py	attr-defined	"object" has no attribute "weight"
-1	python/yunshu_engine/kernels/omlx/qwen35_packed_linear.py	arg-type	Argument 1 to "IntCodeLinear" has incompatible type "PackedLinear"; expected "QuantizedLinear"
-1	python/yunshu_engine/kernels/omlx/qwen35_packed_linear.py	assignment	Incompatible types in assignment (expression has type "Any | None", variable has type "PackedLinear")
-4	python/yunshu_engine/kernels/omlx/qwen35_packed_linear.py	attr-defined	"_PackedStore" has no attribute "K"
-3	python/yunshu_engine/kernels/omlx/qwen35_packed_linear.py	attr-defined	"_PackedStore" has no attribute "N"
-4	python/yunshu_engine/kernels/omlx/qwen35_packed_linear.py	attr-defined	"_PackedStore" has no attribute "bi"
-4	python/yunshu_engine/kernels/omlx/qwen35_packed_linear.py	attr-defined	"_PackedStore" has no attribute "sc"
-4	python/yunshu_engine/kernels/omlx/qwen35_packed_linear.py	attr-defined	"_PackedStore" has no attribute "w"
-1	python/yunshu_engine/kernels/omlx/qwen35_packed_linear.py	call-arg	Too many arguments for "packed_matmul"
-2	python/yunshu_engine/kernels/omlx/qwen35_packed_linear.py	no-any-return	Returning Any from function declared to return "array"
-1	python/yunshu_engine/kernels/omlx/qwen35_verify_qmm.py	attr-defined	"Callable[[Any, Any, Any], Any]" has no attribute "_omlx_sg8_group"
-1	python/yunshu_engine/kernels/omlx/qwen35_verify_qmm.py	attr-defined	"Callable[[Any, Any, Any], Any]" has no attribute "_omlx_sg8_swiglu"
-1	python/yunshu_engine/kernels/omlx/qwen35_verify_qmm.py	attr-defined	"def _layer(self: Any, layer: Any, hidden: Any, *args: Any, **kwargs: Any) -> Any" has no attribute "_omlx_flush"
-1	python/yunshu_engine/kernels/omlx/qwen35_verify_qmm.py	attr-defined	"def _model(self: Any, model: Any, *args: Any, **kwargs: Any) -> Any" has no attribute "_omlx_flush"
-1	python/yunshu_engine/kernels/omlx/qwen35_verify_qmm.py	attr-defined	"type[QuantizedLinear]" has no attribute "_omlx_verify_qmm_patched"
-1	python/yunshu_engine/kernels/omlx/qwen35_verify_qmm.py	method-assign	Cannot assign to a method
-1	python/yunshu_engine/kernels/omlx/qwen35_verify_qmm.py	union-attr	Item "None" of "array | None" has no attribute "dtype"
-1	python/yunshu_engine/kernels/omlx/qwen35_verify_sdpa_split.py	attr-defined	"def scaled_dot_product_attention(queries: Any, keys: Any, values: Any, cache: Any = ..., scale: Any = ..., mask: Any = ..., **kwargs: Any) -> Any" has no attribute "_omlx_chain_attention"
-2	python/yunshu_engine/kernels/omlx/qwen35_verify_sdpa_split.py	no-any-return	Returning Any from function declared to return "int"
-1	python/yunshu_engine/kernels/omlx/qwen35_verify_sdpa_split.py	union-attr	Item "None" of Module | None has no attribute "scaled_dot_product_attention"
-1	python/yunshu_engine/kernels/omlx/qwen35_verify_sdpa_split.py	union-attr	Item Module of Module | None has no attribute "scaled_dot_product_attention"
-1	python/yunshu_engine/kernels/omlx/row_exact_qmv.py	no-any-return	Returning Any from function declared to return "_GroupPlan | None"
-1	python/yunshu_engine/kernels/omlx/row_exact_qmv.py	no-any-return	Returning Any from function declared to return "_Plan | None"
-4	python/yunshu_engine/kernels/omlx/row_exact_qmv.py	no-any-return	Returning Any from function declared to return "array"
 1	python/yunshu_engine/kernels/ragged_attention.py	no-any-return	Returning Any from function declared to return "array"
 1	python/yunshu_engine/kernels/ragged_attention.py	no-any-return	Returning Any from function declared to return "bool"
 1	python/yunshu_engine/kernels/ragged_attention.py	union-attr	Item "None" of "Sequence[int] | None" has no attribute "__iter__" (not iterable)
 2	python/yunshu_engine/kernels/ragged_attention.py	union-attr	Item "None" of "array | None" has no attribute "astype"
-1	python/yunshu_engine/blocks/kv.py	arg-type	Argument 2 to "ragged_decode_attention" has incompatible type "array | None"; expected "array"
-1	python/yunshu_engine/blocks/kv.py	arg-type	Argument 3 to "_reserve" of "RaggedKVCache" has incompatible type "list[array] | None"; expected "list[array]"
-1	python/yunshu_engine/blocks/kv.py	arg-type	Argument 3 to "ragged_decode_attention" has incompatible type "array | None"; expected "array"
-1	python/yunshu_engine/blocks/kv.py	attr-defined	"Callable[[Any, Any], Any]" has no attribute "_yunshu_ragged"
-1	python/yunshu_engine/blocks/kv.py	index	Value of type "array | None" is not indexable
-1	python/yunshu_engine/blocks/kv.py	return-value	Incompatible return value type (got "list[array | None]", expected "list[array]")
-2	python/yunshu_engine/kernels/tensorfold/lane_qmm.py	method-assign	Cannot assign to a method
-4	python/yunshu_engine/kernels/tensorfold/lane_qmm.py	no-any-return	Returning Any from function declared to return "array"
+3	python/yunshu_engine/kernels/tensorfold/lane_qmm.py	no-any-return	Returning Any from function declared to return "array"
 1	python/yunshu_engine/kernels/tensorfold/lane_qmm.py	operator	"object" not callable
 2	python/yunshu_engine/kv_optimizations.py	assignment	Incompatible types in assignment (expression has type "float", variable has type "int")
-2	python/yunshu_engine/kv_prefix_cache.py	operator	Unsupported operand types for / ("int" and "str")
-1	python/yunshu_engine/kv_prefix_cache.py	operator	Unsupported operand types for <= ("str" and "int")
-2	python/yunshu_engine/kv_prefix_cache.py	union-attr	Item "None" of "list[Any] | None" has no attribute "__iter__" (not iterable)
 1	python/yunshu_engine/lora_manager.py	arg-type	Argument 1 to "from_base" of "LoRAEmbedding" has incompatible type "Embedding | QuantizedEmbedding"; expected "Embedding"
 1	python/yunshu_engine/lora_manager.py	arg-type	Argument 1 to "from_base" of "LoRALinear" has incompatible type "Linear | QuantizedLinear"; expected "Linear"
 1	python/yunshu_engine/lora_manager.py	arg-type	Argument 1 to "linear_to_lora_layers" has incompatible type "None"; expected Module
@@ -181,67 +93,30 @@
 2	python/yunshu_engine/lora_manager.py	attr-defined	"None" has no attribute "update_modules"
 2	python/yunshu_engine/lora_manager.py	misc	Cannot assign to a type
 2	python/yunshu_engine/media_tokens.py	no-any-return	Returning Any from function declared to return "tuple[int, int] | None"
-1	python/yunshu_engine/memory_guard.py	no-any-return	Returning Any from function declared to return "bool"
 1	python/yunshu_engine/mlx_executor.py	attr-defined	Module has no attribute "generation_stream"
-1	python/yunshu_engine/mlxvlm_mtp.py	assignment	Incompatible types in assignment (expression has type "TokenizerWrapper", variable has type "None")
-1	python/yunshu_engine/mlxvlm_mtp.py	attr-defined	"None" has no attribute "apply_chat_template"
-1	python/yunshu_engine/mlxvlm_mtp.py	attr-defined	"None" has no attribute "decode"
-2	python/yunshu_engine/mlxvlm_mtp.py	attr-defined	"None" has no attribute "encode"
-1	python/yunshu_engine/mlxvlm_mtp.py	attr-defined	"None" has no attribute "language_model"
-1	python/yunshu_engine/mlxvlm_mtp.py	call-overload	No overload variant of "__getitem__" of "tuple" matches argument type "str"
-1	python/yunshu_engine/mlxvlm_mtp.py	misc	Value expression in dictionary comprehension has incompatible type "array | dict[str, array] | dict[str, Any]"; expected type "array"
-2	python/yunshu_engine/mlxvlm_mtp.py	no-any-return	Returning Any from function declared to return "list[int]"
 3	python/yunshu_engine/model_card.py	no-any-return	Returning Any from function declared to return "dict[Any, Any]"
 1	python/yunshu_engine/model_card.py	union-attr	Item "None" of "Any | dict[Any, Any] | None" has no attribute "get"
 1	python/yunshu_engine/model_discovery.py	return-value	Incompatible return value type (got "str", expected "Literal['llm', 'vlm', 'audio_tts', 'audio_stt', 'image_gen', 'ocr', 'sts', 'video']")
-1	python/yunshu_engine/model_manager.py	assignment	Incompatible types in assignment (expression has type "ASREngine", variable has type "TTSEngine")
-1	python/yunshu_engine/model_manager.py	assignment	Incompatible types in assignment (expression has type "BatchedEngine", variable has type "TTSEngine")
 1	python/yunshu_engine/model_manager.py	assignment	Incompatible types in assignment (expression has type "Event | None", variable has type "Event")
-1	python/yunshu_engine/model_manager.py	assignment	Incompatible types in assignment (expression has type "ImageGenEngine", variable has type "TTSEngine")
-1	python/yunshu_engine/model_manager.py	assignment	Incompatible types in assignment (expression has type "OCREngine", variable has type "TTSEngine")
-1	python/yunshu_engine/model_manager.py	assignment	Incompatible types in assignment (expression has type "Engine", variable has type "TTSEngine")
 1	python/yunshu_engine/model_manager.py	attr-defined	Module has no attribute "get_memory_info"
 4	python/yunshu_engine/model_manager.py	func-returns-value	"clear_cache" does not return a value (it only ever returns None)
 4	python/yunshu_engine/model_manager.py	func-returns-value	"synchronize" does not return a value (it only ever returns None)
 1	python/yunshu_engine/model_optimizations.py	assignment	Incompatible types in assignment (expression has type "float", variable has type "int")
 1	python/yunshu_engine/model_optimizations.py	no-redef	Name "result" already defined on line N
-1	python/yunshu_engine/model_preprocessor.py	abstract	Cannot instantiate abstract class "ModelPreprocessor" with abstract attributes "input_type", "model_family" and "preprocess"
-2	python/yunshu_engine/model_preprocessor.py	no-any-return	Returning Any from function declared to return "bool"
 1	python/yunshu_engine/mrope.py	arg-type	Argument "sections" to "MRoPEInfo" has incompatible type "tuple[int, ...]"; expected "tuple[int, int, int] | None"
-3	python/yunshu_engine/mtp_lane.py	index	Value of type "int | float | complex | list[list_or_scalar]" is not indexable
-1	python/yunshu_engine/mtp_lane.py	no-any-return	Returning Any from function declared to return "dict[Any, Any] | None"
 1	python/yunshu_engine/ocr_engine.py	assignment	Incompatible types in assignment (expression has type "ThreadPoolExecutor", variable has type "None")
 1	python/yunshu_engine/ocr_engine.py	attr-defined	"None" has no attribute "config"
 1	python/yunshu_engine/ocr_engine.py	attr-defined	"None" has no attribute "tokenizer"
 1	python/yunshu_engine/ocr_engine.py	no-any-return	Returning Any from function declared to return "int"
-1	python/yunshu_engine/prompt_cache.py	assignment	Incompatible types in assignment (expression has type "dict[str, Any]", target has type "list[dict[Any, Any]]")
 1	python/yunshu_engine/settings.py	assignment	Incompatible types in assignment (expression has type "tuple[str | None, None]", variable has type "tuple[str, int] | None")
 1	python/yunshu_engine/settings.py	no-any-return	Returning Any from function declared to return "float | None"
 1	python/yunshu_engine/settings.py	no-any-return	Returning Any from function declared to return "int | None"
 1	python/yunshu_engine/settings.py	no-any-return	Returning Any from function declared to return "str | None"
-1	python/yunshu_engine/spec_draft_verifier.py	arg-type	Argument 1 to "_find_acceptance_boundary" has incompatible type "Any | list[list_or_scalar]"; expected "list[int]"
-2	python/yunshu_engine/spec_draft_verifier.py	arg-type	Argument 1 to "float" has incompatible type "int | float | complex"; expected "str | Buffer | SupportsFloat | SupportsIndex"
-3	python/yunshu_engine/spec_draft_verifier.py	arg-type	Argument 1 to "int" has incompatible type "int | float | complex"; expected "str | Buffer | SupportsInt | SupportsIndex | SupportsTrunc"
-1	python/yunshu_engine/spec_draft_verifier.py	arg-type	Argument 3 to "_probabilistic_accept" has incompatible type "list[float] | None"; expected "list[float]"
-1	python/yunshu_engine/spec_draft_verifier.py	arg-type	Argument 3 to "_probabilistic_accept_shifted" has incompatible type "list[float] | None"; expected "list[float]"
-2	python/yunshu_engine/spec_draft_verifier.py	assignment	Incompatible types in assignment (expression has type "Any | int | float | complex | list[list_or_scalar]", variable has type "int | None")
-1	python/yunshu_engine/spec_draft_verifier.py	assignment	Incompatible types in assignment (expression has type "list[Any]", variable has type "int")
-4	python/yunshu_engine/spec_draft_verifier.py	index	Value of type "int | float | complex | list[list_or_scalar]" is not indexable
 1	python/yunshu_engine/spec_prefill.py	arg-type	Argument 1 to "float" has incompatible type "int | float | complex"; expected "str | Buffer | SupportsFloat | SupportsIndex"
 1	python/yunshu_engine/spec_prefill.py	arg-type	Argument 1 to "len" has incompatible type "int | float | complex | list[list_or_scalar] | list[int]"; expected "Sized"
 1	python/yunshu_engine/spec_prefill.py	no-any-return	Returning Any from function declared to return "array"
 3	python/yunshu_engine/spec_schedule.py	no-any-return	Returning Any from function declared to return "float"
 1	python/yunshu_engine/spec_select.py	no-any-return	Returning Any from function declared to return "dict[Any, Any] | None"
-1	python/yunshu_engine/speculative_decoder.py	arg-type	Argument 1 to "append" of "list" has incompatible type "int | float | complex"; expected "int"
-1	python/yunshu_engine/speculative_decoder.py	arg-type	Argument 1 to "append" of "list" has incompatible type "tuple[None, None]"; expected "tuple[str, list[Any]]"
-2	python/yunshu_engine/speculative_decoder.py	arg-type	Argument 1 to "append" of "list" has incompatible type "tuple[str, tuple[Any, Any]]"; expected "tuple[str, list[Any]]"
-2	python/yunshu_engine/speculative_decoder.py	arg-type	Argument 1 to "float" has incompatible type "int | float | complex"; expected "str | Buffer | SupportsFloat | SupportsIndex"
-2	python/yunshu_engine/speculative_decoder.py	arg-type	Argument 1 to "int" has incompatible type "int | float | complex"; expected "str | Buffer | SupportsInt | SupportsIndex | SupportsTrunc"
-1	python/yunshu_engine/speculative_decoder.py	assignment	Incompatible types in assignment (expression has type "dict[Any, Any]", target has type "float")
-1	python/yunshu_engine/speculative_decoder.py	attr-defined	"int" has no attribute "item"
-1	python/yunshu_engine/ssd_kv_cache.py	no-any-return	Returning Any from function declared to return "dict[str, Any]"
-1	python/yunshu_engine/streaming_optimizer.py	no-any-return	Returning Any from function declared to return "PipelineToken | None"
-1	python/yunshu_engine/streaming_optimizer.py	no-any-return	Returning Any from function declared to return "ndarray[tuple[Any, ...], dtype[Any]]"
 1	python/yunshu_engine/text_utils.py	attr-defined	"def _cached_get_vocab(*args: Any, **kwargs: Any) -> Any" has no attribute "_yunshu_cached"
 1	python/yunshu_engine/text_utils.py	no-any-return	Returning Any from function declared to return "bool"
 1	python/yunshu_engine/thinking_budget.py	no-any-return	Returning Any from function declared to return "int | None"
@@ -249,9 +124,6 @@
 1	python/yunshu_engine/thinking_budget.py	no-any-return	Returning Any from function declared to return "str | None"
 2	python/yunshu_engine/tool_call_grammar.py	assignment	Incompatible types in assignment (expression has type "list[str]", variable has type "str")
 1	python/yunshu_engine/tool_call_grammar.py	assignment	Incompatible types in assignment (expression has type "str | None", variable has type "str")
-1	python/yunshu_engine/tool_call_grammar.py	union-attr	Item "None" of "Any | None" has no attribute "consume_token"
-1	python/yunshu_engine/tool_call_grammar.py	union-attr	Item "None" of "Any | None" has no attribute "get_error"
-1	python/yunshu_engine/tool_call_grammar.py	union-attr	Item "None" of "Any | None" has no attribute "is_stopped"
 1	python/yunshu_engine/tool_call_grammar.py	union-attr	Item "None" of "Any | None" has no attribute "rollback"
 3	python/yunshu_engine/tool_call_grammar.py	union-attr	Item "None" of "Any | dict[Any, Any] | None" has no attribute "get"
 1	python/yunshu_engine/tool_format.py	misc	"None" object is not iterable
@@ -267,31 +139,9 @@
 1	python/yunshu_engine/utils/hardware.py	return-value	Incompatible return value type (got "str | int | None", expected "str | None")
 1	python/yunshu_engine/utils/hardware.py	return-value	Incompatible return value type (got "str | int", expected "int")
 1	python/yunshu_engine/vad.py	no-any-return	Returning Any from function declared to return "float"
-1	python/yunshu_engine/batch_runner.py	no-any-return	Returning Any from function declared to return "array"
-1	python/yunshu_engine/engine.py	arg-type	Argument 1 to "index" of "list" has incompatible type "int"; expected "array"
-1	python/yunshu_engine/engine.py	arg-type	Argument 1 to "len" has incompatible type "Any | None"; expected "Sized"
-1	python/yunshu_engine/engine.py	arg-type	Argument 2 to "TokenMaskProcessor" has incompatible type "**dict[str, float | int | list[int] | None]"; expected "bool"
-1	python/yunshu_engine/engine.py	arg-type	Argument 2 to "TokenMaskProcessor" has incompatible type "**dict[str, float | int | list[int] | None]"; expected "float"
-1	python/yunshu_engine/engine.py	arg-type	Argument 2 to "TokenMaskProcessor" has incompatible type "**dict[str, float | int | list[int] | None]"; expected "int"
-1	python/yunshu_engine/engine.py	arg-type	Argument 2 to "TokenMaskProcessor" has incompatible type "**dict[str, float | int | list[int] | None]"; expected "list[int] | None"
-1	python/yunshu_engine/engine.py	assignment	Incompatible types in assignment (expression has type "YunshuAPCManager", variable has type "None")
-4	python/yunshu_engine/engine.py	assignment	Incompatible types in assignment (expression has type "str", variable has type "list[array]")
-2	python/yunshu_engine/engine.py	attr-defined	"None" has no attribute "apply_chat_template"
-1	python/yunshu_engine/engine.py	attr-defined	"None" has no attribute "audio_sampling_rate"
-1	python/yunshu_engine/engine.py	attr-defined	"None" has no attribute "convert_tokens_to_ids"
-1	python/yunshu_engine/engine.py	attr-defined	"None" has no attribute "detokenizer"
-4	python/yunshu_engine/engine.py	attr-defined	"None" has no attribute "encode"
-1	python/yunshu_engine/engine.py	attr-defined	"None" has no attribute "iter_tokens"
-5	python/yunshu_engine/engine.py	attr-defined	"None" has no attribute "language_model"
-1	python/yunshu_engine/engine.py	attr-defined	"None" has no attribute "prepare_media"
-1	python/yunshu_engine/engine.py	no-any-return	Returning Any from function declared to return "bool"
-1	python/yunshu_engine/engine.py	no-any-return	Returning Any from function declared to return "str"
-1	python/yunshu_engine/engine.py	operator	Unsupported operand types for + ("str" and "list[array]")
 1	python/yunshu_engine/zimage_controlnet.py	union-attr	Item "array" of "array | dict[str, array] | tuple[dict[str, array], dict[str, Any]]" has no attribute "items"
 1	python/yunshu_engine/zimage_controlnet.py	union-attr	Item "tuple[dict[str, array] | dict[str, Any], ...]" of "array | dict[str, array] | tuple[dict[str, array], dict[str, Any]]" has no attribute "items"
 1	python/yunshu_gateway/conversations_store.py	no-any-return	Returning Any from function declared to return "dict[Any, Any]"
-1	python/yunshu_gateway/engine/__init__.py	arg-type	Argument 1 to "BatchedEngine" has incompatible type "EngineConfig | None"; expected "str"
-3	python/yunshu_gateway/engine/__init__.py	no-any-return	Returning Any from function declared to return "BatchedEngine"
 1	python/yunshu_gateway/files_store.py	arg-type	Argument 1 to "file_mime" has incompatible type "Any | None"; expected "str"
 1	python/yunshu_gateway/files_store.py	arg-type	Argument 1 to "read_file_bytes" has incompatible type "Any | None"; expected "str"
 1	python/yunshu_gateway/files_store.py	no-any-return	Returning Any from function declared to return "dict[str, Any] | None"
@@ -328,13 +178,7 @@
 1	python/yunshu_gateway/routers/batches.py	union-attr	Item "None" of "Event | None" has no attribute "wait"
 1	python/yunshu_gateway/routers/cancel.py	arg-type	Argument 1 to "get_owner" of "RequestTracker" has incompatible type "Any | None"; expected "str"
 1	python/yunshu_gateway/routers/chat.py	assignment	Incompatible types in assignment (expression has type "dict[Any, Any]", target has type "str")
-1	python/yunshu_gateway/routers/chat.py	assignment	Incompatible types in assignment (expression has type "list[dict[str, Collection[str]]]", target has type "str")
 1	python/yunshu_gateway/routers/chat.py	type-var	Value of type variable "_SupportsAcloseT" of "aclosing" cannot be "AsyncIterator[str]"
-2	python/yunshu_gateway/routers/completions.py	arg-type	Argument "cancel_event" to "generate" of "BatchedEngine" has incompatible type "threading.Event | None"; expected "asyncio.locks.Event | None"
-1	python/yunshu_gateway/routers/completions.py	arg-type	Argument "logprobs" to "format_openai_completion_chunk" has incompatible type "object"; expected "dict[Any, Any] | None"
-2	python/yunshu_gateway/routers/completions.py	arg-type	Argument "stop" to "generate" of "BatchedEngine" has incompatible type "str | list[str] | None"; expected "list[str] | None"
-2	python/yunshu_gateway/routers/completions.py	assignment	Incompatible types in assignment (expression has type "Any | None", variable has type "int")
-1	python/yunshu_gateway/routers/completions.py	assignment	Incompatible types in assignment (expression has type "Any | None", variable has type "str")
 2	python/yunshu_gateway/routers/completions.py	attr-defined	"object" has no attribute "decode"
 1	python/yunshu_gateway/routers/completions.py	misc	List comprehension has incompatible type List[tuple[int, int, Any, Any, Any, None, Any, Any]]; expected List[tuple[int, int, Any]]
 1	python/yunshu_gateway/routers/completions.py	misc	Need more than 3 values to unpack (8 expected)
@@ -343,9 +187,7 @@
 1	python/yunshu_gateway/routers/embeddings.py	assignment	Incompatible types in assignment (expression has type "list[float]", variable has type "str")
 1	python/yunshu_gateway/routers/files.py	arg-type	Argument 4 to "to_thread" has incompatible type "UploadFile | str"; expected "str"
 2	python/yunshu_gateway/routers/images.py	union-attr	Item "None" of "ModelManager | None" has no attribute "get_engine"
-1	python/yunshu_gateway/routers/mcp.py	assignment	Incompatible types in assignment (expression has type "BatchedEngine | None", variable has type "BatchedEngine")
 1	python/yunshu_gateway/routers/mcp.py	attr-defined	"Collection[str]" has no attribute "get"
-1	python/yunshu_gateway/routers/mcp.py	attr-defined	"GenerationOutput" has no attribute "generated_text"
 1	python/yunshu_gateway/routers/mcp.py	call-overload	No overload variant of "sub" matches argument types "str", "Callable[[Any], str]", "Sequence[Collection[str]]"
 2	python/yunshu_gateway/routers/mcp.py	index	Value of type "Collection[str]" is not indexable
 1	python/yunshu_gateway/routers/ollama.py	assignment	Incompatible types in assignment (expression has type "Any | None", variable has type "list[dict[Any, Any]]")
@@ -360,10 +202,6 @@
 1	python/yunshu_gateway/routers/realtime.py	no-any-return	Returning Any from function declared to return "bool"
 2	python/yunshu_gateway/routers/realtime.py	no-any-return	Returning Any from function declared to return "int"
 3	python/yunshu_gateway/routers/realtime.py	union-attr	Item "None" of "Any | dict[Any, Any] | None" has no attribute "get"
-1	python/yunshu_gateway/routers/responses.py	arg-type	Argument "cancel_event" to "generate" of "BatchedEngine" has incompatible type "threading.Event | None"; expected "asyncio.locks.Event | None"
-1	python/yunshu_gateway/routers/responses.py	arg-type	Argument "logit_bias" to "chat" of "EngineTemplatesMixin" has incompatible type "dict[str, float] | None"; expected "dict[int, float] | None"
-1	python/yunshu_gateway/routers/responses.py	arg-type	Argument "logit_bias" to "generate" of "BatchedEngine" has incompatible type "dict[str, float] | None"; expected "dict[int, float] | None"
-1	python/yunshu_gateway/routers/responses.py	arg-type	Argument "prompt" to "generate" of "BatchedEngine" has incompatible type "str | list[dict[Any, Any]]"; expected "str"
 1	python/yunshu_gateway/routers/responses.py	arg-type	Argument 1 to "_format_chat_logprobs" has incompatible type "tuple[Any, ...] | list[Any]"; expected "list[dict[Any, Any]] | None"
 1	python/yunshu_gateway/routers/responses.py	assignment	Incompatible types in assignment (expression has type "dict[int, float] | None", variable has type "dict[str, float] | None")
 1	python/yunshu_gateway/routers/responses.py	assignment	Incompatible types in assignment (expression has type "int", target has type "Sequence[Collection[str]]")

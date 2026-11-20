@@ -40,4 +40,7 @@ WARMUP_FAMILIES: dict[str, list[str]] = {
     ],
 }
 
-TABLE: dict[str, Any] = {"ROPE_SCALING": ROPE_SCALING, "WARMUP_FAMILIES": WARMUP_FAMILIES}
+TABLE: dict[str, Any] = {
+    "ROPE_SCALING": ROPE_SCALING,
+    "WARMUP_FAMILIES": WARMUP_FAMILIES,
+}

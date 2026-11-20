@@ -55,7 +55,10 @@ def test_mixed_fp8_and_shards_are_refused():
 
 
 def test_affine_and_bf16_and_none_layouts():
-    assert ple_format.detect({SHARD_W: "U32", SHARD_S: "BF16", SHARD_B: "BF16"}, {}) == ple_format.AFFINE
+    assert (
+        ple_format.detect({SHARD_W: "U32", SHARD_S: "BF16", SHARD_B: "BF16"}, {})
+        == ple_format.AFFINE
+    )
     assert ple_format.detect({SHARD_W: "BF16"}, {}) == ple_format.BF16
     assert ple_format.detect({DENSE: "U32"}, {}) == ple_format.NONE
 
@@ -63,7 +66,10 @@ def test_affine_and_bf16_and_none_layouts():
 def test_declared_scheme_must_agree_with_the_tensors():
     fp8 = {FP8_SHARD: "U8", FP8_SCALE: "BF16"}
     assert ple_format.detect(fp8, {"ple_quant_scheme": "fp8"}) == ple_format.FP8
-    assert ple_format.detect(fp8, {"text_config": {"ple_quant_scheme": "FP8"}}) == ple_format.FP8
+    assert (
+        ple_format.detect(fp8, {"text_config": {"ple_quant_scheme": "FP8"}})
+        == ple_format.FP8
+    )
     with pytest.raises(ValueError, match="but the PLE tensors are fp8"):
         ple_format.detect(fp8, {"ple_quant_scheme": "bf16"})
     with pytest.raises(ValueError, match="unknown ple_quant_scheme"):
@@ -71,7 +77,10 @@ def test_declared_scheme_must_agree_with_the_tensors():
 
 
 def test_declared_scheme_without_a_table_is_ignored():
-    assert ple_format.detect({DENSE: "U32"}, {"ple_quant_scheme": "fp8"}) == ple_format.NONE
+    assert (
+        ple_format.detect({DENSE: "U32"}, {"ple_quant_scheme": "fp8"})
+        == ple_format.NONE
+    )
 
 
 def test_fp8_layer_prefixes():
@@ -109,7 +118,10 @@ def test_unknown_scheme_raises_naming_the_value_even_without_a_table(where):
 def test_fp8_scale_must_be_one_scalar_shared_by_the_table():
     fp8 = {FP8_SHARD: "U8", FP8_SCALE: "BF16"}
     for shape in ([], [1], [1, 1]):
-        assert ple_format.detect(fp8, {}, {FP8_SHARD: [4, 8], FP8_SCALE: shape}) == ple_format.FP8
+        assert (
+            ple_format.detect(fp8, {}, {FP8_SHARD: [4, 8], FP8_SCALE: shape})
+            == ple_format.FP8
+        )
     for shape in ([4], [2, 1]):
         with pytest.raises(ValueError, match="must be one scalar"):
             ple_format.detect(fp8, {}, {FP8_SHARD: [4, 8], FP8_SCALE: shape})
@@ -118,9 +130,15 @@ def test_fp8_scale_must_be_one_scalar_shared_by_the_table():
 def test_ple_embedding_dtype_is_a_hint_only():
     fp8 = {FP8_SHARD: "U8", FP8_SCALE: "BF16"}
     # a hint that disagrees with the tensors neither changes the layout nor raises
-    assert ple_format.detect(fp8, {"text_config": {"ple_embedding_dtype": "bfloat16"}}) == ple_format.FP8
+    assert (
+        ple_format.detect(fp8, {"text_config": {"ple_embedding_dtype": "bfloat16"}})
+        == ple_format.FP8
+    )
     bf16 = {SHARD_W: "BF16"}
-    assert ple_format.detect(bf16, {"text_config": {"ple_embedding_dtype": "fp8"}}) == ple_format.BF16
+    assert (
+        ple_format.detect(bf16, {"text_config": {"ple_embedding_dtype": "fp8"}})
+        == ple_format.BF16
+    )
 
 
 def _write_pack(path, tensors, config):
@@ -132,7 +150,9 @@ def _write_pack(path, tensors, config):
         raw = json.dumps(header).encode()
         (path / shard).write_bytes(struct.pack("<Q", len(raw)) + raw + b"\0")
         names[name] = shard
-    (path / "model.safetensors.index.json").write_text(json.dumps({"weight_map": names}))
+    (path / "model.safetensors.index.json").write_text(
+        json.dumps({"weight_map": names})
+    )
     (path / "config.json").write_text(json.dumps(config))
     return config
 
@@ -154,7 +174,11 @@ def test_auto_default_loads_an_fp8_table_to_memory_with_an_info_line(fp8_pack, c
     with caplog.at_level(logging.INFO, logger="yunshu_engine.arch.qwen4.ple_ssd"):
         assert ple_ssd.external_ple(config, path) is False
     assert "ple_storage" not in config["text_config"]  # nothing was rewritten
-    infos = [r for r in caplog.records if r.levelno == logging.INFO and "FP8" in r.getMessage()]
+    infos = [
+        r
+        for r in caplog.records
+        if r.levelno == logging.INFO and "FP8" in r.getMessage()
+    ]
     assert len(infos) == 1 and "YUNSHU_PLE_STORAGE=auto" in infos[0].getMessage()
 
 

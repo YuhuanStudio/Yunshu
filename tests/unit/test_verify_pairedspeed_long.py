@@ -99,7 +99,9 @@ def test_decided_long_workload_stops_at_the_long_floor():
 
 def test_ttft_cell_estimate_scales_with_the_sizes():
     assert ps.ttft_cell_est_s([1024]) < 100
-    assert ps.ttft_cell_est_s([32768, 131072]) > 1500  # the fixed 600 s of the cell spec was below one 128K run
+    assert (
+        ps.ttft_cell_est_s([32768, 131072]) > 1500
+    )  # the fixed 600 s of the cell spec was below one 128K run
 
 
 def test_ab_job_timeout_sees_the_ttft_sizes():
@@ -107,11 +109,22 @@ def test_ab_job_timeout_sees_the_ttft_sizes():
 
     from yunshu_verify.abrun import Runner as ABRun
 
-    cell = SimpleNamespace(est_s=600, params={"mode": "ttft", "tokens": [32768, 131072], "max_reps": 5})
+    cell = SimpleNamespace(
+        est_s=600, params={"mode": "ttft", "tokens": [32768, 131072], "max_reps": 5}
+    )
     stub = SimpleNamespace(cells={"c": cell})
     assert ABRun.cell_est_s(stub, "c", {}) > 1500
     assert ABRun.cell_est_s(stub, "c", {"c": {"tokens": [1024]}}) == 600
-    assert ABRun.cell_est_s(SimpleNamespace(cells={"d": SimpleNamespace(est_s=77, params={"mode": "decode"})}), "d", {}) == 77
+    assert (
+        ABRun.cell_est_s(
+            SimpleNamespace(
+                cells={"d": SimpleNamespace(est_s=77, params={"mode": "decode"})}
+            ),
+            "d",
+            {},
+        )
+        == 77
+    )
 
 
 def test_long_workload_stops_at_its_cap_not_at_the_next_check():
@@ -121,7 +134,9 @@ def test_long_workload_stops_at_its_cap_not_at_the_next_check():
     class Wild(_Arm):
         def sample(self, w, nonce):
             n[0] += 1
-            self.ms = 100.0 + 200.0 * (n[0] % 3 == 0)  # a wide interval: never decided early
+            self.ms = 100.0 + 200.0 * (
+                n[0] % 3 == 0
+            )  # a wide interval: never decided early
             return super().sample(w, nonce)
 
     arms = {"base": _Arm(100.0, clock, 1.0), "cand": Wild(100.0, clock, 1.0)}

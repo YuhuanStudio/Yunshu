@@ -5,6 +5,8 @@ The commands come from the manifest items the cell covers (``cli:yunshu <path>``
 
 from __future__ import annotations
 
+from typing import Any
+
 from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
 
@@ -22,7 +24,7 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     problems, n = [], 0
     for it in ctx.items(cell):
         path = it.id.split(":", 1)[1].split()[1:]
-        cmd = root
+        cmd: Any = root
         for part in path:
             cmd = cmd.commands[part]
         res = runner.invoke(

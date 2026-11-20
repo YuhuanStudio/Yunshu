@@ -31,6 +31,7 @@ import json
 import re
 import time
 import uuid
+from typing import Any
 
 import httpx
 
@@ -136,7 +137,7 @@ def size_prompt(ctx: Ctx, nonce: str, budget: int) -> tuple[str, int, int]:
 def stream(ctx: Ctx, body: dict, timeout: float) -> dict:
     """One streamed request: status, reply text, error body, TTFT and decode timing. A transport failure is a status of None;
     a client timeout is ``timeout = True``."""
-    out = {
+    out: dict[str, Any] = {
         "status": None,
         "text": "",
         "err": None,
@@ -155,7 +156,8 @@ def stream(ctx: Ctx, body: dict, timeout: float) -> dict:
         "stream_options": {"include_usage": True},
     }
     t0 = time.monotonic()
-    first = last = None
+    first: Any = None
+    last: Any = None
     try:
         with ctx.client.stream("POST", w.CHAT, json=body, timeout=timeout) as r:
             out["status"] = r.status_code
@@ -241,7 +243,13 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     )
     window, window_src = declared_window(ctx, card)
     base = ml.settled_snapshot(
-        ctx, ml.idle_wait(k), {"messages": w.messages("Reply with one word: ok."), "max_tokens": 8, **w.thinking_off(card)}
+        ctx,
+        ml.idle_wait(k),
+        {
+            "messages": w.messages("Reply with one word: ok."),
+            "max_tokens": 8,
+            **w.thinking_off(card),
+        },
     )  # measured like the idle snapshot: see ml.settled_snapshot
     rungs, skipped = plan(
         list(cell.params.get("rungs", DEFAULT_RUNGS)), window, base["total_gib"]

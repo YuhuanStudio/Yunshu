@@ -23,6 +23,4 @@ def test_engine_refuses_an_empty_tokenization():
         _non_empty_ids=Engine._non_empty_ids,
     )
     with pytest.raises(EmptyPromptError, match="empty prompt"):
-        Engine._runner_input(
-            eng, [{"role": "user", "content": ""}], [], [], None, None
-        )
+        Engine._runner_input(eng, [{"role": "user", "content": ""}], [], [], None, None)

@@ -575,7 +575,9 @@ def test_forced_parallel_call_may_end_on_the_models_own_stop_token():
 
 
 @pytest.mark.parametrize("parallel", [True, False])
-def test_forced_named_function_is_one_call_even_with_parallel_default(monkeypatch, parallel):
+def test_forced_named_function_is_one_call_even_with_parallel_default(
+    monkeypatch, parallel
+):
     # The GLM oQ2e quant started another <tool_call> after every call (50 calls in one reply) because
     # the named-function grammar looped under parallel_tool_calls=true, the OpenAI default.
     from llguidance import LLTokenizer, TokenizerWrapper
@@ -587,7 +589,9 @@ def test_forced_named_function_is_one_call_even_with_parallel_default(monkeypatc
     tok = LLTokenizer(TokenizerWrapper(ByteTokenizer()))
     monkeypatch.setattr(tcg, "llg_tokenizer", lambda *_: tok)
     monkeypatch.setattr(tf, "native_format", lambda _: tf.MISTRAL)
-    hf = SimpleNamespace(chat_template="[TOOL_CALLS]", convert_tokens_to_ids=lambda _: None)
+    hf = SimpleNamespace(
+        chat_template="[TOOL_CALLS]", convert_tokens_to_ids=lambda _: None
+    )
     named = {"type": "function", "function": {"name": "weather"}}
     grammar = tcg.compile_tool_grammar(
         TOOLS, hf, 257, tool_choice=named, parallel=parallel
@@ -655,6 +659,8 @@ def test_forced_single_call_ends_on_a_stop_token_not_a_second_call():
         assert guide.feed(token)
     assert guide.constrained
     bits = guide.mask()
-    allowed = {t for t in range(len(tokenizer.tokens)) if (bits[t >> 5] >> (t & 31)) & 1}
+    allowed = {
+        t for t in range(len(tokenizer.tokens)) if (bits[t >> 5] >> (t & 31)) & 1
+    }
     assert allowed <= {obs, tokenizer.eos_token_id} and obs in allowed
     assert guide.feed(obs) and guide.constrained and not guide.broken

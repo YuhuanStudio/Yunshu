@@ -14,7 +14,11 @@ FROZEN = {
 
 def test_oracle_bodies_are_the_frozen_ones():
     tree = ast.parse((ROOT / "tests/unit/int8_oracles.py").read_text())
-    got = {n.name: hashlib.sha256(ast.dump(n).encode()).hexdigest()[:16] for n in tree.body if isinstance(n, ast.FunctionDef)}
+    got = {
+        n.name: hashlib.sha256(ast.dump(n).encode()).hexdigest()[:16]
+        for n in tree.body
+        if isinstance(n, ast.FunctionDef)
+    }
     assert got == FROZEN
 
 

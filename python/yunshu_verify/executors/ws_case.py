@@ -32,7 +32,7 @@ import json
 import queue
 import threading
 import time
-from typing import Any
+from typing import Any, cast
 
 from .. import expect as ex
 from ..spec import Cell
@@ -78,11 +78,19 @@ def validate(cell: Cell) -> None:
         if len(acts) != 1:
             raise ValueError(f"{where}: a step has exactly one action of {ACTIONS}")
         if n == 0 and acts[0] not in ("connect", "http"):
-            raise ValueError("the first step of a ws_case is a connect (or an http step that prepares the server)")
+            raise ValueError(
+                "the first step of a ws_case is a connect (or an http step that prepares the server)"
+            )
         if acts[0] == "http":
             h = st["http"]
-            if not isinstance(h, dict) or not str(h.get("path", "")).startswith("/") or h.get("method") not in ("GET", "POST", "DELETE"):
-                raise ValueError(f"{where}: http takes {{method = GET|POST|DELETE, path = \"/...\", json = {{...}}}}")
+            if (
+                not isinstance(h, dict)
+                or not str(h.get("path", "")).startswith("/")
+                or h.get("method") not in ("GET", "POST", "DELETE")
+            ):
+                raise ValueError(
+                    f'{where}: http takes {{method = GET|POST|DELETE, path = "/...", json = {{...}}}}'
+                )
         if acts[0] == "connect" and not str(st["connect"]).startswith("/"):
             raise ValueError(f"{where}: connect takes a path that starts with /")
         if acts[0] == "send" and not isinstance(st["send"], dict):
@@ -174,7 +182,7 @@ class _Sock:
 
     def recv(self, timeout: float) -> str:
         if self.kind != "test":
-            return self.raw.recv(timeout=timeout)
+            return cast("str", self.raw.recv(timeout=timeout))
         # Starlette's receive has no timeout: a daemon thread waits for the frame (a daemon, so a receive that never
         # returns cannot hold the process at exit); a timed-out wait keeps its pending receive for the next call
         if self._pending is None:
@@ -195,7 +203,7 @@ class _Sock:
         self._pending = None
         if kind == "error":
             raise value
-        return value
+        return cast("str", value)
 
     def close(self) -> None:
         if not self.open:
@@ -336,42 +344,65 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
             elif action == "http":
                 h = _sub(st["http"], saved)
                 label = f"step {n} http {h['method']} {h['path']}"
-                hdrs = {"Authorization": f"Bearer {saved['auth_token']}"} if h.get("auth") == "token" else {}
+                hdrs = (
+                    {"Authorization": f"Bearer {saved['auth_token']}"}
+                    if h.get("auth") == "token"
+                    else {}
+                )
                 t_http = time.monotonic()
                 deadline = t_http + float(st.get("retry_409", 0))
-                wait = st.get("wait")  # {field, op, value, within}: repeat until body.<field> <op> value (a poll of an active-generations count)
+                wait = st.get(
+                    "wait"
+                )  # {field, op, value, within}: repeat until body.<field> <op> value (a poll of an active-generations count)
                 wdead = time.monotonic() + float(wait["within"]) if wait else 0.0
                 while True:  # a socket's model lease is released a few ms after its close: a 409 unload is retried
-                    r = ctx.client.request(h["method"], h["path"], json=h.get("json"), headers=hdrs, timeout=300)
+                    r = ctx.client.request(
+                        h["method"],
+                        h["path"],
+                        json=h.get("json"),
+                        headers=hdrs,
+                        timeout=300,
+                    )
                     try:
                         body = r.json()
                     except ValueError:
                         body = None
                     if wait and r.status_code == 200:
                         got = ex.lookup({"body": body}, "body." + wait["field"])
-                        if got is not ex.MISSING and ex.OPS[wait["op"]](got, wait["value"]):
+                        if got is not ex.MISSING and ex.OPS[wait["op"]](
+                            got, wait["value"]
+                        ):
                             break
                         if time.monotonic() >= wdead:
-                            raise Fail(f"{label}: body.{wait['field']} never became {wait['op']} {wait['value']} (last {got!r})")
+                            raise Fail(
+                                f"{label}: body.{wait['field']} never became {wait['op']} {wait['value']} (last {got!r})"
+                            )
                         time.sleep(0.5)
                         continue
                     if r.status_code != 409 or time.monotonic() >= deadline:
                         break
                     time.sleep(0.1)
-                rec = {"http_status": r.status_code, "body": body, "elapsed_s": round(time.monotonic() - t_http, 3)}
+                rec = {
+                    "http_status": r.status_code,
+                    "body": body,
+                    "elapsed_s": round(time.monotonic() - t_http, 3),
+                }
                 status = r.status_code
             elif action == "send":
-                sock.send(json.dumps(_sub(st["send"], saved)))
+                cast("_Sock", sock).send(json.dumps(_sub(st["send"], saved)))
                 rec = {"sent": True}
             elif action == "send_raw":
-                sock.send(_sub(st["send_raw"], saved))
+                cast("_Sock", sock).send(_sub(st["send_raw"], saved))
                 rec = {"sent": True}
             elif action == "recv":
                 rec = _recv(
-                    sock, st["recv"], float(st.get("within", DEFAULT_WITHIN)), label
+                    cast("_Sock", sock),
+                    st["recv"],
+                    float(st.get("within", DEFAULT_WITHIN)),
+                    label,
                 )
             else:
-                sock.close()
+                cast("_Sock", sock).close()
                 rec = {"closed": True}
                 sock = None
             text = json.dumps(rec, default=str)

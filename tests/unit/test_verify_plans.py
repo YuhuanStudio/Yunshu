@@ -22,7 +22,13 @@ def _calls(name: str) -> dict[str, set[str]]:
             for c in ast.walk(fn):
                 if isinstance(c, ast.Call):
                     f = c.func
-                    got = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None
+                    got = (
+                        f.id
+                        if isinstance(f, ast.Name)
+                        else f.attr
+                        if isinstance(f, ast.Attribute)
+                        else None
+                    )
                     if got == name:
                         out.setdefault(p.relative_to(PY).as_posix(), set()).add(fn.name)
     return out
@@ -37,7 +43,13 @@ def test_the_flash_next_bit_plans_are_reached_only_through_chain_forward():
 
 
 def test_the_dispatch_point_names_every_plan():
-    src = ast.unparse(next(n for n in ast.walk(ast.parse((PY / "arch/qwen4/flashnext.py").read_text())) if isinstance(n, ast.FunctionDef) and n.name == "chain_forward"))
+    src = ast.unparse(
+        next(
+            n
+            for n in ast.walk(ast.parse((PY / "arch/qwen4/flashnext.py").read_text()))
+            if isinstance(n, ast.FunctionDef) and n.name == "chain_forward"
+        )
+    )
     for plan in ("fused_chain_forward", "_row_verify", "native_chain_forward"):
         assert plan in src, plan
 
@@ -48,4 +60,7 @@ def test_the_qwen35_packed_window_forward_is_never_reached_from_flash_next():
     # forward() of arch.qwen35.packed_verify is imported by the Qwen3.5 DFlash batch; no arch/qwen4 module calls it by that import
     assert "arch/qwen35/dflash.py" in callers
     src = "".join((PY / f).read_text() for f in qwen4)
-    assert "qwen35.packed_verify import" not in src or "native_chain_forward" in src.split("qwen35.packed_verify import")[1][:80]
+    assert (
+        "qwen35.packed_verify import" not in src
+        or "native_chain_forward" in src.split("qwen35.packed_verify import")[1][:80]
+    )

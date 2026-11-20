@@ -44,7 +44,9 @@ def _pack(tmp_path, model_type):
             f"a{PLE_MARKER}b": {"dtype": "BF16", "shape": [1], "data_offsets": [2, 4]},
         }
     ).encode()
-    (tmp_path / "shard.safetensors").write_bytes(len(header).to_bytes(8, "little") + header + b"\0" * 4)
+    (tmp_path / "shard.safetensors").write_bytes(
+        len(header).to_bytes(8, "little") + header + b"\0" * 4
+    )
     (tmp_path / "model.safetensors.index.json").write_text(
         json.dumps(
             {
@@ -182,20 +184,38 @@ def test_text_sub_config_type_is_qwen4():
 
 def test_unregistered_qwen4_exp_architecture_names_the_model_type_to_add():
     # a renamed official release: Qwen4-Exp classes under a model_type the registry does not name
-    cfg = {"model_type": "qwen4_moe", "architectures": ["Qwen4ExpForConditionalGeneration"]}
+    cfg = {
+        "model_type": "qwen4_moe",
+        "architectures": ["Qwen4ExpForConditionalGeneration"],
+    }
     assert fam.unregistered_qwen4_type(cfg) == "qwen4_moe"
-    text_only = {"model_type": "qwen4_moe_text", "architectures": ["Qwen4ExpForCausalLM"]}
+    text_only = {
+        "model_type": "qwen4_moe_text",
+        "architectures": ["Qwen4ExpForCausalLM"],
+    }
     assert fam.unregistered_qwen4_type(text_only) == "qwen4_moe"
-    nested = {"text_config": {"model_type": "qwen4_moe_text"}, "architectures": ["Qwen4ExpForConditionalGeneration"]}
+    nested = {
+        "text_config": {"model_type": "qwen4_moe_text"},
+        "architectures": ["Qwen4ExpForConditionalGeneration"],
+    }
     assert fam.unregistered_qwen4_type(nested) == "qwen4_moe"
 
 
 def test_registered_or_unrelated_checkpoints_are_not_flagged():
-    flash = {"model_type": "qwen4_exp", "architectures": ["Qwen4ExpForConditionalGeneration"]}
+    flash = {
+        "model_type": "qwen4_exp",
+        "architectures": ["Qwen4ExpForConditionalGeneration"],
+    }
     assert fam.unregistered_qwen4_type(flash) is None
-    flash_text = {"model_type": "qwen4_exp_text", "architectures": ["Qwen4ExpForConditionalGeneration"]}
+    flash_text = {
+        "model_type": "qwen4_exp_text",
+        "architectures": ["Qwen4ExpForConditionalGeneration"],
+    }
     assert fam.unregistered_qwen4_type(flash_text) is None
-    other = {"model_type": "qwen4_moe", "architectures": ["Qwen3_5MoeForConditionalGeneration"]}
+    other = {
+        "model_type": "qwen4_moe",
+        "architectures": ["Qwen3_5MoeForConditionalGeneration"],
+    }
     assert fam.unregistered_qwen4_type(other) is None
     no_arch = {"model_type": "qwen4_moe"}
     assert fam.unregistered_qwen4_type(no_arch) is None
@@ -206,16 +226,30 @@ def test_unregistered_type_is_counted_and_warned_once(caplog):
     from yunshu_engine import fallbacks
 
     fallbacks.reset()
-    cfg = {"model_type": "qwen4_moe", "architectures": ["Qwen4ExpForConditionalGeneration"]}
+    cfg = {
+        "model_type": "qwen4_moe",
+        "architectures": ["Qwen4ExpForConditionalGeneration"],
+    }
     with caplog.at_level("WARNING"):
         assert fam.note_unregistered_qwen4(cfg) == "qwen4_moe"
         assert fam.note_unregistered_qwen4(cfg) == "qwen4_moe"
     counts = fallbacks.counts()["qwen4_unregistered_model_type"]
     assert counts["count"] == 2
     assert "'qwen4_moe'" in counts["first"] and "QWEN4_MODEL_TYPES" in counts["first"]
-    assert sum("qwen4_unregistered_model_type" in r.getMessage() for r in caplog.records) == 1
+    assert (
+        sum("qwen4_unregistered_model_type" in r.getMessage() for r in caplog.records)
+        == 1
+    )
     fallbacks.reset()
-    assert fam.note_unregistered_qwen4({"model_type": "qwen4_exp", "architectures": ["Qwen4ExpForConditionalGeneration"]}) is None
+    assert (
+        fam.note_unregistered_qwen4(
+            {
+                "model_type": "qwen4_exp",
+                "architectures": ["Qwen4ExpForConditionalGeneration"],
+            }
+        )
+        is None
+    )
     assert "qwen4_unregistered_model_type" not in fallbacks.counts()
     fallbacks.reset()
 
@@ -225,7 +259,12 @@ def test_registry_load_hooks_notes_an_unregistered_qwen4_type(monkeypatch):
     from yunshu_engine.arch import registry
 
     seen = []
-    monkeypatch.setattr(fam, "note_unregistered_qwen4", lambda cfg: seen.append(cfg.get("model_type")))
-    cfg = {"model_type": "qwen4_moe", "architectures": ["Qwen4ExpForConditionalGeneration"]}
+    monkeypatch.setattr(
+        fam, "note_unregistered_qwen4", lambda cfg: seen.append(cfg.get("model_type"))
+    )
+    cfg = {
+        "model_type": "qwen4_moe",
+        "architectures": ["Qwen4ExpForConditionalGeneration"],
+    }
     registry.load_hooks(cfg)
     assert seen == ["qwen4_moe"]

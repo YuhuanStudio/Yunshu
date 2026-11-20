@@ -39,7 +39,13 @@ class FakeGq:
     """submit() plays the job: each scripted attempt appends its events to the file the way the session process would."""
 
     def __init__(
-        self, attempts, contended=False, started=1000.0, ended=1060.0, pauses=(), job_fields=None
+        self,
+        attempts,
+        contended=False,
+        started=1000.0,
+        ended=1060.0,
+        pauses=(),
+        job_fields=None,
     ):
         self.job_fields = job_fields or {}
         self.attempts, self.contended, self.span, self.pauses = (
@@ -238,11 +244,17 @@ def test_a_session_whose_server_never_came_up_is_infra_even_though_the_job_finis
 
 
 def test_a_model_with_several_restart_groups_runs_them_in_one_job(tmp_path):
-    cells = [cell("a"), cell("b", env={"YUNSHU_X": "1"}), cell("c", env={"YUNSHU_X": "2"})]
+    cells = [
+        cell("a"),
+        cell("b", env={"YUNSHU_X": "1"}),
+        cell("c", env={"YUNSHU_X": "2"}),
+    ]
     s1 = {**SESSION, "session_id": "s1", "status": "done"}
     s2 = {**SESSION, "session_id": "s2", "status": "done"}
     s3 = {**SESSION, "session_id": "s3", "status": "done"}
-    gq = FakeGq([[cell_ev("r1", "a"), s1, cell_ev("r1", "b"), s2, cell_ev("r1", "c"), s3, DONE]])
+    gq = FakeGq(
+        [[cell_ev("r1", "a"), s1, cell_ev("r1", "b"), s2, cell_ev("r1", "c"), s3, DONE]]
+    )
     statuses, _gpu_s, ev = collect(gq, cells, tmp_path)
     assert statuses == ["PASS"] * 3 and len(gq.submits) == 1
     sess = [e for e in ev if e["t"] == "session"][-1]
@@ -252,28 +264,64 @@ def test_a_model_with_several_restart_groups_runs_them_in_one_job(tmp_path):
 def test_machine_swap_is_a_warning_naming_the_cause_not_a_failure(tmp_path):
     """User 11-17: job_swap is a diagnostic column. The cell keeps its verdict; a PASS memory / speed cell carries a WARN that says it is machine-wide
     (the server's own pages are judged per process by runner.run_cell)."""
-    cells = [cell("memory_long", kind="memory_ladder"), cell("speed_decode", kind="speed"), cell("plain")]
-    gq = FakeGq([[SESSION, cell_ev("r1", "memory_long"), cell_ev("r1", "speed_decode"), cell_ev("r1", "plain"), OK, DONE]],
-                job_fields={"job_swap_mb": 21400.0, "swap_mb": 0.5, "state": "done"})
+    cells = [
+        cell("memory_long", kind="memory_ladder"),
+        cell("speed_decode", kind="speed"),
+        cell("plain"),
+    ]
+    gq = FakeGq(
+        [
+            [
+                SESSION,
+                cell_ev("r1", "memory_long"),
+                cell_ev("r1", "speed_decode"),
+                cell_ev("r1", "plain"),
+                OK,
+                DONE,
+            ]
+        ],
+        job_fields={"job_swap_mb": 21400.0, "swap_mb": 0.5, "state": "done"},
+    )
     statuses, _, ev = collect(gq, cells, tmp_path)
     assert statuses == ["PASS", "PASS", "PASS"]
     why = {e["cell_id"]: e["reasons"] for e in ev if e["t"] == "cell"}
-    assert any(r.startswith("WARN") and "21400 MB" in r and "machine-wide" in r for r in why["memory_long"])
+    assert any(
+        r.startswith("WARN") and "21400 MB" in r and "machine-wide" in r
+        for r in why["memory_long"]
+    )
     assert any("21400 MB" in r for r in why["speed_decode"]) and why["plain"] == []
 
 
 def test_host_swap_growth_and_an_unreadable_value_are_warnings_too(tmp_path):
     cells = [cell("memory_long", kind="memory_ladder")]
-    gq = FakeGq([[SESSION, cell_ev("r1", "memory_long"), OK, DONE]], job_fields={"job_swap_mb": 0.0, "swap_mb": 3500.0, "state": "done"})
+    gq = FakeGq(
+        [[SESSION, cell_ev("r1", "memory_long"), OK, DONE]],
+        job_fields={"job_swap_mb": 0.0, "swap_mb": 3500.0, "state": "done"},
+    )
     st, _, ev = collect(gq, cells, tmp_path)
-    assert st == ["PASS"] and any("host swap growth" in r and "3500 MB" in r for e in ev if e["t"] == "cell" for r in e["reasons"])
-    gq = FakeGq([[SESSION, cell_ev("r1", "memory_long"), OK, DONE]], job_fields={"job_swap_mb": None, "swap_mb": 0.0, "state": "done"})
-    st, _, ev = collect(gq, cells, tmp_path / "b" if (tmp_path / "b").mkdir() is None else tmp_path)
-    assert st == ["PASS"] and any("unreadable" in r for e in ev if e["t"] == "cell" for r in e["reasons"])
+    assert st == ["PASS"] and any(
+        "host swap growth" in r and "3500 MB" in r
+        for e in ev
+        if e["t"] == "cell"
+        for r in e["reasons"]
+    )
+    gq = FakeGq(
+        [[SESSION, cell_ev("r1", "memory_long"), OK, DONE]],
+        job_fields={"job_swap_mb": None, "swap_mb": 0.0, "state": "done"},
+    )
+    st, _, ev = collect(
+        gq, cells, tmp_path / "b" if (tmp_path / "b").mkdir() is None else tmp_path
+    )
+    assert st == ["PASS"] and any(
+        "unreadable" in r for e in ev if e["t"] == "cell" for r in e["reasons"]
+    )
 
 
 def test_a_quiet_job_with_little_swap_keeps_its_verdicts(tmp_path):
-    gq = FakeGq([[SESSION, cell_ev("r1", "memory_long"), OK, DONE]], job_fields={"job_swap_mb": 0.0, "swap_mb": 0.07, "state": "done"})
+    gq = FakeGq(
+        [[SESSION, cell_ev("r1", "memory_long"), OK, DONE]],
+        job_fields={"job_swap_mb": 0.0, "swap_mb": 0.07, "state": "done"},
+    )
     st, _, _ = collect(gq, [cell("memory_long", kind="memory_ladder")], tmp_path)
     assert st == ["PASS"]
 
@@ -305,7 +353,9 @@ def _run(values, status="PASS"):
     saved = executors._RUN["memory_ladder"]
     executors._RUN["memory_ladder"] = lambda cell, ctx: Outcome(status)
     try:
-        return runner.run_cell(cell("memory_long", kind="memory_ladder"), Ctx(client=_client(values)))[0]
+        return runner.run_cell(
+            cell("memory_long", kind="memory_ladder"), Ctx(client=_client(values))
+        )[0]
     finally:
         executors._RUN["memory_ladder"] = saved
 
@@ -320,7 +370,10 @@ def test_process_compressed_growth_over_256_mib_fails_naming_the_growth():
 
 def test_small_growth_passes_and_records_the_number():
     out = _run([100 * MIB, 150 * MIB])
-    assert out.status == "PASS" and any(m["name"] == "process_compressed_growth_mib" and m["value"] == 50.0 for m in out.metrics)
+    assert out.status == "PASS" and any(
+        m["name"] == "process_compressed_growth_mib" and m["value"] == 50.0
+        for m in out.metrics
+    )
 
 
 def test_a_missing_field_is_inconclusive_never_a_pass():
@@ -334,7 +387,10 @@ def test_a_cell_that_already_failed_keeps_its_own_verdict():
 
 def test_a_failing_memory_cell_still_reports_the_servers_own_compressed_growth():
     out = _run([100 * MIB, 130 * MIB], status="FAIL")
-    assert out.status == "FAIL" and any(m["name"] == "process_compressed_growth_mib" and m["value"] == 30.0 for m in out.metrics)
+    assert out.status == "FAIL" and any(
+        m["name"] == "process_compressed_growth_mib" and m["value"] == 30.0
+        for m in out.metrics
+    )
 
 
 def test_snapshot_tree_tolerates_a_racing_submit(tmp_path, monkeypatch):
@@ -343,10 +399,22 @@ def test_snapshot_tree_tolerates_a_racing_submit(tmp_path, monkeypatch):
 
     repo = tmp_path / "repo"
     repo.mkdir()
-    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+    env = {
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@t",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@t",
+    }
     import os
 
-    run = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True, env={**os.environ, **env})  # noqa: E731
+    def run(*a):
+        return subprocess.run(
+            ["git", "-C", str(repo), *a],
+            check=True,
+            capture_output=True,
+            env={**os.environ, **env},
+        )
+
     run("init", "-q")
     (repo / "f").write_text("x")
     run("add", "f")
@@ -355,7 +423,11 @@ def test_snapshot_tree_tolerates_a_racing_submit(tmp_path, monkeypatch):
     snaps = tmp_path / "snaps"
     monkeypatch.setattr(queue, "REPO_ROOT", repo)
     monkeypatch.setattr(queue, "SNAPSHOTS", snaps)
-    run("worktree", "add", "--detach", str(snaps / sha[:12]), sha)  # the winner, made between the loser's exists() and its add
+    run(
+        "worktree", "add", "--detach", str(snaps / sha[:12]), sha
+    )  # the winner, made between the loser's exists() and its add
     real_exists = Path.exists
-    monkeypatch.setattr(Path, "exists", lambda p: False if p == snaps / sha[:12] else real_exists(p))
+    monkeypatch.setattr(
+        Path, "exists", lambda p: False if p == snaps / sha[:12] else real_exists(p)
+    )
     assert queue.snapshot_tree(log=lambda m: None) == snaps / sha[:12]

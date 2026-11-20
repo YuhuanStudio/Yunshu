@@ -14,7 +14,9 @@ def test_tier_counts_match_real_specs():
     assert rows[0]["cells"] == len(inproc_only)
     assert rows[1]["cells"] == sum(1 for c in cells if c.cost == 1)
     assert rows[2]["cells"] == sum(1 for c in cells if c.cost == 2)
-    assert rows[0]["server_cells"] == sum(1 for c in cells if c.cost == 0 and "server" in c.target)
+    assert rows[0]["server_cells"] == sum(
+        1 for c in cells if c.cost == 0 and "server" in c.target
+    )
 
 
 def test_tiny_flashnext_runs_tier1_never_tier2():

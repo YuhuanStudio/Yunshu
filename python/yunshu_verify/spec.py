@@ -22,7 +22,14 @@ from . import PACKAGE_DIR
 SPEC_DIR = PACKAGE_DIR / "specs"
 LEVELS = {"L0": 0, "L1": 1, "L2": 2}
 TARGETS = ("inproc", "server")
-TIERS = ("quick", "merge", "release", "nightly", "bringup", "ab")  # "ab": cells only `yunshu-verify ab` runs, once per arm
+TIERS = (
+    "quick",
+    "merge",
+    "release",
+    "nightly",
+    "bringup",
+    "ab",
+)  # "ab": cells only `yunshu-verify ab` runs, once per arm
 # A cell that does not state `tiers` runs in these (plus bringup when it serves a model). Nightly is opt-in: it has a time budget the whole plan must fit
 # (the 27B under 40 minutes), so a cell joins it only by naming it in `tiers`.
 DEFAULT_TIERS = ("quick", "merge", "release")
@@ -92,14 +99,20 @@ def parse_cell(name: str, cell: dict, file: str) -> Cell:
     if not target or any(t not in TARGETS for t in target):
         raise ValueError(f"{where}: target must be a non-empty list of {TARGETS}")
     # a new model's bring-up runs every cell that needs a served model, unless the cell lists its tiers itself
-    tiers = tuple(cell.get("tiers", DEFAULT_TIERS + (("bringup",) if "server" in target else ())))
+    tiers = tuple(
+        cell.get("tiers", DEFAULT_TIERS + (("bringup",) if "server" in target else ()))
+    )
     if any(t not in TIERS for t in tiers):
         raise ValueError(f"{where}: tiers must be among {TIERS}")
     if "server" in target and "est_s" not in cell:
         raise ValueError(f"{where}: a cell that runs on a server declares est_s")
     cost = int(cell.get("cost", 0 if "server" not in target else 2))
-    if cost not in (0, 1, 2) or (cost == 0 and "server" in target and "inproc" not in target):
-        raise ValueError(f"{where}: cost must be 0 (CPU, in-process), 1 (tiny checkpoint) or 2 (real model)")
+    if cost not in (0, 1, 2) or (
+        cost == 0 and "server" in target and "inproc" not in target
+    ):
+        raise ValueError(
+            f"{where}: cost must be 0 (CPU, in-process), 1 (tiny checkpoint) or 2 (real model)"
+        )
     return Cell(
         id=name,
         covers=tuple(covers),

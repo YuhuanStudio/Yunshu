@@ -27,6 +27,7 @@ import subprocess
 import tempfile
 import wave
 from pathlib import Path
+from typing import Any, cast
 
 from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
@@ -71,9 +72,7 @@ def validate(cell: Cell) -> None:
 def _cos(a: list[float], b: list[float]) -> float:
     na, nb = math.sqrt(sum(x * x for x in a)), math.sqrt(sum(x * x for x in b))
     return (
-        sum(x * y for x, y in zip(a, b, strict=False)) / (na * nb)
-        if na and nb
-        else 0.0
+        sum(x * y for x, y in zip(a, b, strict=False)) / (na * nb) if na and nb else 0.0
     )
 
 
@@ -118,11 +117,17 @@ def _embeddings(cell: Cell, ctx: Ctx) -> Outcome:
             f"a paraphrase (cos {_cos(va, vb):.3f}) is not nearer than an unrelated text (cos {_cos(va, vc):.3f})"
         )
     if _cos(va, vb) - _cos(va, vc) < 0.05:
-        bad.append(f"the paraphrase margin over the unrelated text is {_cos(va, vb) - _cos(va, vc):.3f}, under 0.05")
+        bad.append(
+            f"the paraphrase margin over the unrelated text is {_cos(va, vb) - _cos(va, vc):.3f}, under 0.05"
+        )
     if abs(math.sqrt(sum(x * x for x in va)) - 1.0) > 0.02:
-        bad.append(f"the embedding is not unit length (norm {math.sqrt(sum(x * x for x in va)):.3f})")
+        bad.append(
+            f"the embedding is not unit length (norm {math.sqrt(sum(x * x for x in va)):.3f})"
+        )
     single = _embed(ctx, [a])[0]
-    ollama = _post(ctx, "/api/embed", json={"model": ctx.vars["model"], "input": [a]}).json().get("embeddings") or [[]]
+    ollama = _post(
+        ctx, "/api/embed", json={"model": ctx.vars["model"], "input": [a]}
+    ).json().get("embeddings") or [[]]
     if len(ollama[0]) != len(single) or _cos(ollama[0], single) < 0.999:
         bad.append("/api/embed differs from /v1/embeddings for the same text")
     drift = 1 - _cos(single, va)
@@ -144,7 +149,9 @@ def _embeddings(cell: Cell, ctx: Ctx) -> Outcome:
             if len(t) != 64:
                 bad.append(f"dimensions=64 returned {len(t)} floats")
             elif abs(math.sqrt(sum(x * x for x in t)) - 1.0) > 0.02:
-                bad.append(f"the truncated embedding is not L2-normalized (norm {math.sqrt(sum(x * x for x in t)):.3f})")
+                bad.append(
+                    f"the truncated embedding is not L2-normalized (norm {math.sqrt(sum(x * x for x in t)):.3f})"
+                )
             elif _cos(t, va[:64]) < 0.99:
                 bad.append(
                     f"the truncated embedding is not the prefix of the full one (cos {_cos(t, va[:64]):.3f})"
@@ -159,19 +166,25 @@ def _embeddings(cell: Cell, ctx: Ctx) -> Outcome:
     if rb.status_code != 200:
         bad.append(f"encoding_format=base64 -> {rb.status_code}")
     else:
-        raw = base64.b64decode((rb.json()["data"][0]["embedding"]))
+        raw = base64.b64decode(rb.json()["data"][0]["embedding"])
         floats = list(struct.unpack(f"<{len(raw) // 4}f", raw))
         if len(floats) != dim or _cos(floats, va) < 0.999:
-            bad.append(f"the base64 embedding ({len(floats)} floats) is not the float one ({dim})")
+            bad.append(
+                f"the base64 embedding ({len(floats)} floats) is not the float one ({dim})"
+            )
     over = ctx.client.post(
         "/v1/embeddings",
         json={"model": ctx.vars["model"], "input": [a], "dimensions": dim * 4 + 7},
         timeout=600,
     )
     if over.status_code >= 500:
-        bad.append(f"dimensions larger than the model's {dim} -> {over.status_code} (must be a 4xx or clamped)")
+        bad.append(
+            f"dimensions larger than the model's {dim} -> {over.status_code} (must be a 4xx or clamped)"
+        )
     elif over.status_code == 200 and len(over.json()["data"][0]["embedding"]) > dim:
-        bad.append("dimensions larger than the model's returned more floats than the model has")
+        bad.append(
+            "dimensions larger than the model's returned more floats than the model has"
+        )
     if bad:
         raise Fail("; ".join(bad))
     return Outcome(
@@ -196,32 +209,53 @@ def _scoring(cell: Cell, ctx: Ctx) -> Outcome:
     m = ctx.vars["model"]
     sims = []
     for t2 in ("a feline on a rug", "quarterly tax filing deadlines"):
-        j = _post(ctx, "/v1/score", json={"model": m, "text_1": "a cat on a mat", "text_2": t2}).json()
+        j = _post(
+            ctx,
+            "/v1/score",
+            json={"model": m, "text_1": "a cat on a mat", "text_2": t2},
+        ).json()
         sc = (j.get("data") or [{}])[0].get("score")
         if not isinstance(sc, (int, float)) or not math.isfinite(sc):
             raise Fail(f"/v1/score returned no numeric score: {j}")
         sims.append(sc)
     bad = []
     if sims[0] <= sims[1]:
-        bad.append(f"the paraphrase scores {sims[0]:.3f}, not above the unrelated text's {sims[1]:.3f}")
+        bad.append(
+            f"the paraphrase scores {sims[0]:.3f}, not above the unrelated text's {sims[1]:.3f}"
+        )
     labels = ["positive", "negative"]
-    j = _post(ctx, "/v1/classify", json={"model": m, "input": "I loved it, this is wonderful and delightful!", "labels": labels}).json()
+    j = _post(
+        ctx,
+        "/v1/classify",
+        json={
+            "model": m,
+            "input": "I loved it, this is wonderful and delightful!",
+            "labels": labels,
+        },
+    ).json()
     rows = j.get("data") or j.get("results") or []
     top = None
     if rows:
         row = rows[0]
         scores = row.get("scores") or row.get("probs") or row.get("probabilities")
         if isinstance(scores, dict):
-            top = max(scores, key=scores.get)
+            top = max(scores, key=cast("Any", scores.get))
         elif isinstance(scores, list) and len(scores) == len(labels):
             top = labels[max(range(len(labels)), key=lambda i: scores[i])]
         else:
             top = row.get("label")
     if top != "positive":
-        bad.append(f"/v1/classify put {top!r} on top for a clearly positive text: {str(j)[:160]}")
+        bad.append(
+            f"/v1/classify put {top!r} on top for a clearly positive text: {str(j)[:160]}"
+        )
     if bad:
         raise Fail("; ".join(bad))
-    return Outcome(evidence={"paraphrase_score": round(sims[0], 4), "unrelated_score": round(sims[1], 4)})
+    return Outcome(
+        evidence={
+            "paraphrase_score": round(sims[0], 4),
+            "unrelated_score": round(sims[1], 4),
+        }
+    )
 
 
 def _rerank(cell: Cell, ctx: Ctx) -> Outcome:
@@ -251,10 +285,23 @@ def _rerank(cell: Cell, ctx: Ctx) -> Outcome:
         raise Fail(
             f"the passport document is not first: order {[r.get('index') for r in res]}"
         )
-    sc = _post(ctx, "/v1/score", json={"model": ctx.vars["model"], "text_1": "How do I renew my passport?", "text_2": docs}).json()
-    by_score = [r["index"] for r in sorted(sc.get("data") or [], key=lambda r: r["score"], reverse=True)]
+    sc = _post(
+        ctx,
+        "/v1/score",
+        json={
+            "model": ctx.vars["model"],
+            "text_1": "How do I renew my passport?",
+            "text_2": docs,
+        },
+    ).json()
+    by_score = [
+        r["index"]
+        for r in sorted(sc.get("data") or [], key=lambda r: r["score"], reverse=True)
+    ]
     if by_score != [r.get("index") for r in res]:
-        raise Fail(f"/v1/rerank ranks {[r.get('index') for r in res]} but /v1/score orders the same pairs {by_score}")
+        raise Fail(
+            f"/v1/rerank ranks {[r.get('index') for r in res]} but /v1/score orders the same pairs {by_score}"
+        )
     return Outcome(
         evidence={"order": [r.get("index") for r in res], "top_score": scores[0]}
     )
@@ -265,7 +312,7 @@ def _wav_seconds(data: bytes) -> float:
         raise Fail("the speech response is not a RIFF WAV")
     try:
         with wave.open(io.BytesIO(data)) as w:
-            return w.getnframes() / float(w.getframerate())
+            return cast("float", w.getnframes() / float(w.getframerate()))
     except (wave.Error, EOFError) as e:
         raise Fail(f"the speech response is not a readable PCM WAV: {e}") from None
 
@@ -276,7 +323,11 @@ def _first_voice(node) -> str | None:
         vs = node.get("voices")
         if isinstance(vs, list) and vs:
             v = vs[0]
-            return v if isinstance(v, str) else (v.get("id") or v.get("name") if isinstance(v, dict) else None)
+            return (
+                v
+                if isinstance(v, str)
+                else (v.get("id") or v.get("name") if isinstance(v, dict) else None)
+            )
         for x in node.values():
             found = _first_voice(x)
             if found:
@@ -329,7 +380,9 @@ def _words(s: str) -> set[str]:
 
 def _say_voice(locale: str) -> list[str]:
     """``say`` arguments for the first installed voice of a locale (e.g. zh_CN); none installed is INFRA."""
-    out = subprocess.run(["say", "-v", "?"], capture_output=True, text=True, timeout=30).stdout
+    out = subprocess.run(
+        ["say", "-v", "?"], capture_output=True, text=True, timeout=30
+    ).stdout
     for line in out.splitlines():
         m = re.match(r"^(.*?)\s{2,}(\w\w_\w\w)\s", line)
         if m and m.group(2) == locale:
@@ -344,7 +397,9 @@ def _asr(cell: Cell, ctx: Ctx) -> Outcome:
             "the macOS `say` command is missing: no speech fixture can be made"
         )
     phrase = cell.params.get("phrase", PHRASE)
-    expect = cell.params.get("expect")  # content words the transcript must contain (any script)
+    expect = cell.params.get(
+        "expect"
+    )  # content words the transcript must contain (any script)
     voice = _say_voice(cell.params["locale"]) if cell.params.get("locale") else []
     with tempfile.TemporaryDirectory(prefix="verify-asr-") as d:
         wav = Path(d) / "speech.wav"
@@ -367,7 +422,9 @@ def _asr(cell: Cell, ctx: Ctx) -> Outcome:
         hits = [w for w in expect if w in text]
         need = int(cell.params.get("min_hits", len(expect)))
         if len(hits) < need:
-            raise Fail(f"{len(hits)} of {len(expect)} expected words came back (need {need}): {text[:160]!r}")
+            raise Fail(
+                f"{len(hits)} of {len(expect)} expected words came back (need {need}): {text[:160]!r}"
+            )
         return Outcome(evidence={"hits": hits, "text": text[:120]})
     want = _words(phrase)
     overlap = len(want & _words(text)) / len(want)
@@ -401,14 +458,22 @@ def _ocr(cell: Cell, ctx: Ctx) -> Outcome:
     missing = [t for t in ("48213", "1275", "2026-12-31") if t not in squashed]
     if missing:
         raise Fail(f"the OCR text lacks {missing}: {text[:160]!r}")
-    words = [w for ln in lines for w in re.findall(r"[\w-]+", ln.lower().replace(",", ""))]
+    words = [
+        w for ln in lines for w in re.findall(r"[\w-]+", ln.lower().replace(",", ""))
+    ]
     heard = [w for w in words if w in re.sub(r"[,]", "", text.lower())]
     if len(heard) / len(words) < 0.8:
-        raise Fail(f"only {len(heard)} of {len(words)} drawn words were read back: {text[:160]!r}")
+        raise Fail(
+            f"only {len(heard)} of {len(words)} drawn words were read back: {text[:160]!r}"
+        )
     usage = r.json().get("usage") or {}
     if usage.get("prompt_tokens", 1) <= 0:
-        raise Fail(f"an image was read but usage.prompt_tokens is {usage.get('prompt_tokens')}")
-    return Outcome(evidence={"chars": len(text), "words_read": f"{len(heard)}/{len(words)}"})
+        raise Fail(
+            f"an image was read but usage.prompt_tokens is {usage.get('prompt_tokens')}"
+        )
+    return Outcome(
+        evidence={"chars": len(text), "words_read": f"{len(heard)}/{len(words)}"}
+    )
 
 
 def _png_image(ctx: Ctx, prompt: str, size: str, steps: int, seed: int):
@@ -503,10 +568,14 @@ def _image(cell: Cell, ctx: Ctx) -> Outcome:
         for name, prompt in (("red", RED_PROMPT), ("green", GREEN_PROMPT)):
             img = _png_image(ctx, prompt, size, steps, seed)
             if img.size != (w, h):
-                bad.append(f"the {name} prompt's image is {img.size[0]}x{img.size[1]}, not {w}x{h}")
+                bad.append(
+                    f"the {name} prompt's image is {img.size[0]}x{img.size[1]}, not {w}x{h}"
+                )
             var = sum(ImageStat.Stat(img).var) / 3
             if var <= min_var:
-                bad.append(f"the {name} prompt's image is blank or flat (variance {var:.1f})")
+                bad.append(
+                    f"the {name} prompt's image is blank or flat (variance {var:.1f})"
+                )
             pair[name] = ImageStat.Stat(img).mean
         red, green = pair["red"], pair["green"]
         if not (red[0] - red[1]) > (green[0] - green[1]):
@@ -526,7 +595,9 @@ def _image(cell: Cell, ctx: Ctx) -> Outcome:
 
 def _speak(ctx: Ctx, text: str, instruct: str | None = None) -> bytes:
     """One TTS answer as WAV bytes (the served model; a voice from its card when it lists one)."""
-    tts = ctx.vars.get("multi_a") or ctx.vars["model"]  # a multi-model session serves several ids; the primary is the speaker
+    tts = (
+        ctx.vars.get("multi_a") or ctx.vars["model"]
+    )  # a multi-model session serves several ids; the primary is the speaker
     body = {"model": tts, "response_format": "wav", "input": text}
     if instruct:
         body["instruct"] = instruct
@@ -536,22 +607,28 @@ def _speak(ctx: Ctx, text: str, instruct: str | None = None) -> bytes:
         body["voice"] = voice
     wav = _post(ctx, "/v1/audio/speech", json=body).content
     _wav_seconds(wav)  # a RIFF PCM header, or Fail
-    return wav
+    return cast("bytes", wav)
 
 
 def _roundtrip(cell: Cell, ctx: Ctx) -> Outcome:
     if cell.params.get("check", "asr") == "voice_pair":
         return _voice_pair(cell, ctx)
     asr_model = cell.params.get("asr_model")
-    if isinstance(asr_model, str) and asr_model.startswith("${"):  # ${multi_b}: the served id of the first extra model of a VERIFY_MODELS session
+    if isinstance(asr_model, str) and asr_model.startswith(
+        "${"
+    ):  # ${multi_b}: the served id of the first extra model of a VERIFY_MODELS session
         asr_model = ctx.vars.get(asr_model[2:-1]) or asr_model
     if (
         asr_model
     ):  # the transcriber is another checkpoint: load it into this session first
-        for mid in dict.fromkeys([ctx.vars.get("multi_a") or ctx.vars["model"], asr_model]):  # a multi-model server loads on request: the speaker too
+        for mid in dict.fromkeys(
+            [ctx.vars.get("multi_a") or ctx.vars["model"], asr_model]
+        ):  # a multi-model server loads on request: the speaker too
             r = ctx.client.post("/v1/models/load", json={"model": mid}, timeout=900)
             if r.status_code != 200:
-                raise Fail(f"POST /v1/models/load {mid} -> {r.status_code}: {r.text[:200]}")
+                raise Fail(
+                    f"POST /v1/models/load {mid} -> {r.status_code}: {r.text[:200]}"
+                )
     phrases = cell.params.get("phrases", ROUNDTRIP_PHRASES)
     instruct = cell.params.get("instruct", "a clear, neutral voice")
     min_overlap = float(cell.params.get("min_overlap", 0.8))
@@ -606,8 +683,12 @@ def _voice_pair(cell: Cell, ctx: Ctx) -> Outcome:
     if len(pa) <= sra * 0.3 or len(pb) <= sra * 0.3:
         raise Fail("a voice description gave under 0.3 s of audio")
     rms = [(sum(x * x for x in pcm) / len(pcm)) ** 0.5 for pcm in (pa, pb)]
-    if min(rms) < float(cell.params.get("min_rms", 50)):  # silence has a length too: it is not a voice
-        raise Fail(f"a voice description gave silence (RMS {rms[0]:.1f} and {rms[1]:.1f} on int16)")
+    if min(rms) < float(
+        cell.params.get("min_rms", 50)
+    ):  # silence has a length too: it is not a voice
+        raise Fail(
+            f"a voice description gave silence (RMS {rms[0]:.1f} and {rms[1]:.1f} on int16)"
+        )
     n = min(len(pa), len(pb))
     diff = (
         sum(abs(x - y) for x, y in zip(pa[:n], pb[:n], strict=False)) / n if n else 0.0

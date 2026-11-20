@@ -52,7 +52,9 @@ def test_summarize(tmp_path, capsys):
 _AGENTIC_PYTHON_OK = os.path.exists(tasklib.PYTHON)
 
 
-@pytest.mark.skipif(not _AGENTIC_PYTHON_OK, reason=f"agentic pyenv missing: {tasklib.PYTHON}")
+@pytest.mark.skipif(
+    not _AGENTIC_PYTHON_OK, reason=f"agentic pyenv missing: {tasklib.PYTHON}"
+)
 @pytest.mark.parametrize(
     "t",
     tasklib.custom_tasks() if _AGENTIC_PYTHON_OK else [],

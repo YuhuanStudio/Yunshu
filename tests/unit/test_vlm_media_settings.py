@@ -52,7 +52,9 @@ def run(engine, monkeypatch, errors):
     return calls, None, out
 
 
-def test_the_image_byte_cap_setting_is_the_limit_given_to_the_download(engine, monkeypatch):
+def test_the_image_byte_cap_setting_is_the_limit_given_to_the_download(
+    engine, monkeypatch
+):
     calls, err, _ = run(engine, monkeypatch, [None])
     assert err is None and calls[0]["max_bytes"] == 25 * 1024 * 1024  # the default
     settings.set_override("YUNSHU_MEDIA_MAX_IMAGE_BYTES", 1234)
@@ -60,16 +62,26 @@ def test_the_image_byte_cap_setting_is_the_limit_given_to_the_download(engine, m
     assert err is None and calls[0]["max_bytes"] == 1234
 
 
-def test_an_ssl_failure_retries_without_verification_only_when_the_insecure_flag_is_on(engine, monkeypatch):
+def test_an_ssl_failure_retries_without_verification_only_when_the_insecure_flag_is_on(
+    engine, monkeypatch
+):
     ssl = Exception("certificate verify failed")
     calls, err, _ = run(engine, monkeypatch, [ssl, None])
-    assert err is not None and "Cannot download image" in str(err) and [c["verify"] for c in calls] == [True]  # off: one try, refused
+    assert (
+        err is not None
+        and "Cannot download image" in str(err)
+        and [c["verify"] for c in calls] == [True]
+    )  # off: one try, refused
     settings.set_override("YUNSHU_MEDIA_INSECURE_SSL", "true")
     calls, err, path = run(engine, monkeypatch, [ssl, None])
-    assert err is None and path and [c["verify"] for c in calls] == [True, False]  # on: the second try has verification off
+    assert (
+        err is None and path and [c["verify"] for c in calls] == [True, False]
+    )  # on: the second try has verification off
 
 
 def test_a_size_violation_is_final_even_with_the_insecure_flag_on(engine, monkeypatch):
     settings.set_override("YUNSHU_MEDIA_INSECURE_SSL", "true")
-    calls, err, _ = run(engine, monkeypatch, [Exception("download exceeds the size limit")])
+    calls, err, _ = run(
+        engine, monkeypatch, [Exception("download exceeds the size limit")]
+    )
     assert err is not None and len(calls) == 1

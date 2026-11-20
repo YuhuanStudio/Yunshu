@@ -2,6 +2,11 @@ import { useState } from "react";
 import {
   Card,
   EmptyState,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   StatusIndicator,
   Table,
   Tbody,
@@ -368,41 +373,55 @@ function TrendChart({
       <div className="mb-3 flex flex-wrap gap-4 text-xs">
         <label className="flex items-center gap-2">
           <span className="text-muted-foreground">{t("qa.chart.series")}</span>
-          <select
-            className="rounded border border-border bg-background px-2 py-1 font-mono"
+          <Select
             value={String(Math.min(pick, series.length - 1))}
-            onChange={(e) => {
-              setPick(Number(e.target.value));
+            onValueChange={(v) => {
+              setPick(Number(v));
               setCtxPick(null);
             }}
           >
-            {series.map((s, i) => (
-              <option
-                key={`${s.model}.${s.cell}.${s.metric}`}
-                value={String(i)}
-              >
-                {s.cell} / {s.metric}
-                {s.model ? ` · ${s.model}` : ""}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger
+              aria-label={t("qa.chart.series")}
+              className="h-8 font-mono"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {series.map((s, i) => (
+                <SelectItem
+                  key={`${s.model}.${s.cell}.${s.metric}`}
+                  value={String(i)}
+                >
+                  {s.cell} / {s.metric}
+                  {s.model ? ` · ${s.model}` : ""}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </label>
         {contexts.length > 1 && (
           <label className="flex items-center gap-2">
             <span className="text-muted-foreground">
               {t("qa.chart.context")}
             </span>
-            <select
-              className="rounded border border-border bg-background px-2 py-1 tabular-nums"
-              value={ctx ?? ""}
-              onChange={(e) => setCtxPick(Number(e.target.value))}
+            <Select
+              value={String(ctx ?? "")}
+              onValueChange={(v) => setCtxPick(Number(v))}
             >
-              {contexts.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                aria-label={t("qa.chart.context")}
+                className="h-8 tabular-nums"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {contexts.map((c) => (
+                  <SelectItem key={c} value={String(c)}>
+                    {c}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </label>
         )}
       </div>

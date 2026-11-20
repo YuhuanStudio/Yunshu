@@ -13,7 +13,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
 from yunshu_engine import settings  # noqa: E402
 
-BOUNDED = sorted(n for n, s in settings.REGISTRY.items() if s.minimum is not None and s.type in ("int", "float"))
+BOUNDED = sorted(
+    n
+    for n, s in settings.REGISTRY.items()
+    if s.minimum is not None and s.type in ("int", "float")
+)
 
 
 @pytest.fixture(autouse=True)
@@ -24,7 +28,11 @@ def _clean():
 
 
 def test_the_min_coverage_items_are_among_the_bounded_settings():
-    for name in ("YUNSHU_DRAFT_BITS", "YUNSHU_NEXT_TURN_DELAY_S", "YUNSHU_PLE_ROW_CACHE"):
+    for name in (
+        "YUNSHU_DRAFT_BITS",
+        "YUNSHU_NEXT_TURN_DELAY_S",
+        "YUNSHU_PLE_ROW_CACHE",
+    ):
         assert name in BOUNDED, name
 
 

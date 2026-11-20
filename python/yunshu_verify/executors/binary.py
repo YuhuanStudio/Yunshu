@@ -69,7 +69,9 @@ def validate(gen, where: str) -> None:
     elif gen["kind"] == "speech":
         t = gen.get("text")
         if not isinstance(t, str) or not t.strip() or len(t) > 400:
-            raise ValueError(f"{where}: gen.text is a non-empty string of at most 400 characters")
+            raise ValueError(
+                f"{where}: gen.text is a non-empty string of at most 400 characters"
+            )
         if gen.get("rate", 16000) not in RATES:
             raise ValueError(f"{where}: gen.rate must be one of {RATES}")
     elif gen["kind"] == "bytes":
@@ -115,7 +117,15 @@ def _speech(text: str, rate: int, voice: str | None) -> bytes:
         raise RuntimeError("the speech fixture needs the macOS `say` command")
     with tempfile.TemporaryDirectory(prefix="verify-say-") as d:
         out = Path(d) / "s.wav"
-        cmd = [say, *(["-v", voice] if voice else []), "-o", str(out), "--file-format=WAVE", f"--data-format=LEI16@{rate}", text]
+        cmd = [
+            say,
+            *(["-v", voice] if voice else []),
+            "-o",
+            str(out),
+            "--file-format=WAVE",
+            f"--data-format=LEI16@{rate}",
+            text,
+        ]
         subprocess.run(cmd, check=True, capture_output=True, timeout=60)
         return out.read_bytes()
 

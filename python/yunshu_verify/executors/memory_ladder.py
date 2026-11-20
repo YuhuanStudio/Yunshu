@@ -66,7 +66,9 @@ KNOBS = {
 def validate(cell: Cell) -> None:
     p = cell.params
     r = p.get("rungs", DEFAULT_RUNGS)
-    if not (isinstance(r, list) and r and all(isinstance(x, int) and x >= 256 for x in r)):
+    if not (
+        isinstance(r, list) and r and all(isinstance(x, int) and x >= 256 for x in r)
+    ):
         raise ValueError("rungs must be a non-empty list of token counts >= 256")
     if r != sorted(set(r)):
         raise ValueError("rungs must be ascending and unique")
@@ -93,7 +95,9 @@ def model_window(ctx: Ctx) -> int | None:
     return None
 
 
-def plan_rungs(rungs: list[int], window: int | None, total_gib: float | None, max_tokens: int):
+def plan_rungs(
+    rungs: list[int], window: int | None, total_gib: float | None, max_tokens: int
+):
     """(run, skipped): a rung must fit the declared window, and a small machine stops at 32K."""
     run, skipped = [], []
     for r in rungs:
@@ -157,7 +161,6 @@ def classify(status: int | None, text: str, err: dict | None) -> str:
     return "ok"
 
 
-
 def ask(ctx: Ctx, body: dict, stream: bool, timeout: float):
     """(status, reply text, error body); status None when the connection failed."""
     body = {"model": ctx.vars["model"], "temperature": 0, **body}
@@ -173,7 +176,9 @@ def ask(ctx: Ctx, body: dict, stream: bool, timeout: float):
             text = (m.get("content") or "") + (m.get("reasoning_content") or "")
             return 200, text + ("x" if m.get("tool_calls") else ""), None
         text, err = "", None
-        with ctx.client.stream("POST", w.CHAT, json={**body, "stream": True}, timeout=timeout) as r:
+        with ctx.client.stream(
+            "POST", w.CHAT, json={**body, "stream": True}, timeout=timeout
+        ) as r:
             if r.status_code != 200:
                 raw = r.read().decode("utf-8", "replace")
                 try:
@@ -188,7 +193,9 @@ def ask(ctx: Ctx, body: dict, stream: bool, timeout: float):
                     err = ev
                 for ch in ev.get("choices") or []:
                     d = ch.get("delta") or {}
-                    text += (d.get("content") or "") + (d.get("reasoning_content") or "")
+                    text += (d.get("content") or "") + (
+                        d.get("reasoning_content") or ""
+                    )
         return 200, text, err
     except httpx.TransportError:
         return None, "", None
@@ -203,12 +210,31 @@ IDLE_STATE_NOTE = (
 def idle_state_metrics(idle: dict) -> list[dict]:
     """The idle end state, gated arm against arm: Metal active, the unattributed remainder and every owner with bytes."""
     out = [
-        {"name": "mem_idle_active_gib", "value": round(idle["active"] / GIB, 3), "unit": "GiB", "kind": "memory"},
-        {"name": "mem_idle_other_gib", "value": round(idle["other"] / GIB, 3), "unit": "GiB", "kind": "memory"},
+        {
+            "name": "mem_idle_active_gib",
+            "value": round(idle["active"] / GIB, 3),
+            "unit": "GiB",
+            "kind": "memory",
+        },
+        {
+            "name": "mem_idle_other_gib",
+            "value": round(idle["other"] / GIB, 3),
+            "unit": "GiB",
+            "kind": "memory",
+        },
     ]
     for kind, nbytes in sorted(idle["owners"].items()):
-        if kind != "other":  # zeros too: an owner present in one arm only must not read as a missing metric
-            out.append({"name": f"mem_idle_owner_gib:{kind}", "value": round(nbytes / GIB, 3), "unit": "GiB", "kind": "memory"})
+        if (
+            kind != "other"
+        ):  # zeros too: an owner present in one arm only must not read as a missing metric
+            out.append(
+                {
+                    "name": f"mem_idle_owner_gib:{kind}",
+                    "value": round(nbytes / GIB, 3),
+                    "unit": "GiB",
+                    "kind": "memory",
+                }
+            )
     return out
 
 
@@ -230,7 +256,9 @@ def settled_snapshot(ctx: Ctx, idle_s: float, warm: dict | None = None) -> dict:
     on the same server leave different amounts of transient bytes, which measured unsettled read as a change of the idle
     excess (-2.15 vs -0.64 GiB with the same end state)."""
     if warm is not None:
-        ask(ctx, {**warm, "stream": True}, True, 300.0)  # a failure here shows in the ladder's own requests
+        ask(
+            ctx, {**warm, "stream": True}, True, 300.0
+        )  # a failure here shows in the ladder's own requests
     time.sleep(idle_s)
     return snapshot(ctx)
 
@@ -238,24 +266,48 @@ def settled_snapshot(ctx: Ctx, idle_s: float, warm: dict | None = None) -> dict:
 def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     k = {**KNOBS, **{x: cell.params[x] for x in KNOBS if x in cell.params}}
     thinking = w.thinking_off(w.card(ctx))
-    base = settled_snapshot(ctx, idle_wait(k), {"messages": w.messages("Reply with one word: ok."), "max_tokens": 8, **thinking})
+    base = settled_snapshot(
+        ctx,
+        idle_wait(k),
+        {
+            "messages": w.messages("Reply with one word: ok."),
+            "max_tokens": 8,
+            **thinking,
+        },
+    )
     rungs, skipped = plan_rungs(
-        list(cell.params.get("rungs", (ctx.model or {}).get("memory_ladder") or DEFAULT_RUNGS)),
+        list(
+            cell.params.get(
+                "rungs", (ctx.model or {}).get("memory_ladder") or DEFAULT_RUNGS
+            )
+        ),
         model_window(ctx),
         base["total_gib"],
         int(k["max_tokens"]),
     )
     if not rungs:
-        return Outcome("INCONCLUSIVE", [f"no rung fits this model and machine: {skipped}"])
+        return Outcome(
+            "INCONCLUSIVE", [f"no rung fits this model and machine: {skipped}"]
+        )
     bad: list[str] = []
     metrics: list[dict] = []
     evidence: dict = {"rungs": {}, "skipped": [f"{r}: {why}" for r, why in skipped]}
     seen_peak, offset = base["peak"], read_log(ctx)[1]
     for i, rung in enumerate(rungs):
-        prompt = f"Session {ctx.vars.get('nonce', '')}-{rung}. " + facts(rung // TOKENS_PER_FACT) + "\nReply with one word: ok."
+        prompt = (
+            f"Session {ctx.vars.get('nonce', '')}-{rung}. "
+            + facts(rung // TOKENS_PER_FACT)
+            + "\nReply with one word: ok."
+        )
         before = snapshot(ctx)
-        body = {"messages": w.messages(prompt), "max_tokens": int(k["max_tokens"]), **thinking}
-        status, text, err = ask(ctx, body, stream=i % 2 == 1, timeout=float(k["timeout"]))
+        body = {
+            "messages": w.messages(prompt),
+            "max_tokens": int(k["max_tokens"]),
+            **thinking,
+        }
+        status, text, err = ask(
+            ctx, body, stream=i % 2 == 1, timeout=float(k["timeout"])
+        )
         verdict = classify(status, text, err)
         if verdict == "ok" and not text.strip():
             verdict = "HTTP 200 with an empty reply"
@@ -271,17 +323,51 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         if verdict == "ok":
             est = estimate_gib(log)
             peak_gib = after["peak"] / GIB
-            row.update(peak_gib=round(peak_gib, 2), active_gib=round(after["active"] / GIB, 2), footprint_gib=round(after["footprint"] / GIB, 2))
+            row.update(
+                peak_gib=round(peak_gib, 2),
+                active_gib=round(after["active"] / GIB, 2),
+                footprint_gib=round(after["footprint"] / GIB, 2),
+            )
             metrics += [
-                {"name": "mem_peak_gib", "value": row["peak_gib"], "unit": "GiB", "kind": "memory", "ctx": rung},
-                {"name": "mem_footprint_gib", "value": row["footprint_gib"], "unit": "GiB", "kind": "memory", "ctx": rung},
+                {
+                    "name": "mem_peak_gib",
+                    "value": row["peak_gib"],
+                    "unit": "GiB",
+                    "kind": "memory",
+                    "ctx": rung,
+                },
+                {
+                    "name": "mem_footprint_gib",
+                    "value": row["footprint_gib"],
+                    "unit": "GiB",
+                    "kind": "memory",
+                    "ctx": rung,
+                },
             ]
             if after["peak"] > seen_peak and est is not None:
                 measured = (after["peak"] - before["active"]) / GIB
-                row.update(estimate_gib=est, measured_gib=round(measured, 2), error_pct=round(100 * (est - measured) / measured, 1) if measured > 0 else None)
-                metrics.append({"name": "mem_estimate_error_pct", "value": row["error_pct"], "unit": "%", "kind": "memory", "ctx": rung})
-                if measured - est > max(est * float(k["margin"]), float(k["floor_gib"])):
-                    bad.append(f"rung {rung}: admission estimate {est:.2f} GiB is short of the measured {measured:.2f} GiB by more than {100 * float(k['margin']):.0f}% and {float(k['floor_gib']):.1f} GiB")
+                row.update(
+                    estimate_gib=est,
+                    measured_gib=round(measured, 2),
+                    error_pct=round(100 * (est - measured) / measured, 1)
+                    if measured > 0
+                    else None,
+                )
+                metrics.append(
+                    {
+                        "name": "mem_estimate_error_pct",
+                        "value": row["error_pct"],
+                        "unit": "%",
+                        "kind": "memory",
+                        "ctx": rung,
+                    }
+                )
+                if measured - est > max(
+                    est * float(k["margin"]), float(k["floor_gib"])
+                ):
+                    bad.append(
+                        f"rung {rung}: admission estimate {est:.2f} GiB is short of the measured {measured:.2f} GiB by more than {100 * float(k['margin']):.0f}% and {float(k['floor_gib']):.1f} GiB"
+                    )
             elif est is not None:
                 row["estimate_gib"] = est
             seen_peak = max(seen_peak, after["peak"])
@@ -294,22 +380,39 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     excess = (idle["active"] - base["active"] - owned_growth) / GIB
     cache_growth = (idle["cache"] - base["cache"]) / GIB
     if unowned > float(k["unowned_gib"]):
-        bad.append(f"census: {unowned:.2f} GiB of arrays held by no Python owner (limit {k['unowned_gib']}); top {top}")
+        bad.append(
+            f"census: {unowned:.2f} GiB of arrays held by no Python owner (limit {k['unowned_gib']}); top {top}"
+        )
     if other_growth > float(k["unowned_gib"]):
-        bad.append(f"ledger: unowned ('other') memory grew {other_growth:.2f} GiB after idle (limit {k['unowned_gib']})")
+        bad.append(
+            f"ledger: unowned ('other') memory grew {other_growth:.2f} GiB after idle (limit {k['unowned_gib']})"
+        )
     if excess > float(k["idle_slack_gib"]):
-        bad.append(f"idle: Metal active is {excess:.2f} GiB above the post-load baseline beyond owned caches (limit {k['idle_slack_gib']})")
+        bad.append(
+            f"idle: Metal active is {excess:.2f} GiB above the post-load baseline beyond owned caches (limit {k['idle_slack_gib']})"
+        )
     if cache_growth > float(k["cache_slack_gib"]):
-        bad.append(f"idle: the allocator cache holds {cache_growth:.2f} GiB more than at baseline (limit {k['cache_slack_gib']})")
+        bad.append(
+            f"idle: the allocator cache holds {cache_growth:.2f} GiB more than at baseline (limit {k['cache_slack_gib']})"
+        )
     status, text, err = ask(
-        ctx, {"messages": w.messages("Reply with one word: ok."), "max_tokens": 8, **thinking}, False, float(k["timeout"])
+        ctx,
+        {
+            "messages": w.messages("Reply with one word: ok."),
+            "max_tokens": 8,
+            **thinking,
+        },
+        False,
+        float(k["timeout"]),
     )
     if classify(status, text, err) != "ok" or not text.strip():
         bad.append(f"follow-up request after idle: {classify(status, text, err)}")
     follow = snapshot(ctx)
     follow_growth = (follow["footprint"] - idle["footprint"]) / GIB
     if follow_growth > float(k["idle_slack_gib"]):
-        bad.append(f"follow-up request raised the footprint {follow_growth:.2f} GiB over the idle level (limit {k['idle_slack_gib']})")
+        bad.append(
+            f"follow-up request raised the footprint {follow_growth:.2f} GiB over the idle level (limit {k['idle_slack_gib']})"
+        )
     evidence.update(
         baseline_active_gib=round(base["active"] / GIB, 2),
         idle_active_gib=round(idle["active"] / GIB, 2),
@@ -323,9 +426,19 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         followup_footprint_growth_gib=round(follow_growth, 2),
     )
     metrics += [
-        {"name": "mem_idle_excess_gib", "value": round(excess, 3), "unit": "GiB", "kind": "memory"},
+        {
+            "name": "mem_idle_excess_gib",
+            "value": round(excess, 3),
+            "unit": "GiB",
+            "kind": "memory",
+        },
         *idle_state_metrics(idle),
-        {"name": "mem_unowned_gib", "value": round(unowned, 3), "unit": "GiB", "kind": "memory"},
+        {
+            "name": "mem_unowned_gib",
+            "value": round(unowned, 3),
+            "unit": "GiB",
+            "kind": "memory",
+        },
     ]
     if bad:  # a FAIL keeps its numbers: the rungs and the idle fields are the evidence of why
         return Outcome("FAIL", bad, metrics, evidence)

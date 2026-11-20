@@ -21,8 +21,7 @@ ROUND_DRIVER = PY / "yunshu_engine" / "round_driver"
 MOVE_REASON = "family reference moves behind LoadHooks / Traits (REF-GUARD-RD)"
 
 # "yunshu_engine/round_driver/<file>.py" -> (total references, reason). Files with zero references are not listed.
-ALLOW: dict[str, tuple[int, str]] = {
-}
+ALLOW: dict[str, tuple[int, str]] = {}
 
 
 def _actual() -> dict[str, int]:
@@ -60,7 +59,9 @@ def test_driver_and_batch_carry_no_family_reference() -> None:
     assert "yunshu_engine/round_driver/batch.py" not in actual
 
 
-def test_select_picks_the_layer_for_each_fake_family(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_select_picks_the_layer_for_each_fake_family(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     pytest.importorskip("mlx_vlm")
     from types import SimpleNamespace
 
@@ -84,12 +85,16 @@ def test_packed_layer_batch_uses_the_qwen35_verifier() -> None:
     from mlx_vlm.models.qwen3_5 import language as q35
 
     from yunshu_engine.arch.manifest import LoadHooks
-    from yunshu_engine.arch.qwen35.hooks import Qwen35Hooks
     from yunshu_engine.arch.qwen35.decode_batch import DecodeBatch
+    from yunshu_engine.arch.qwen35.hooks import Qwen35Hooks
 
     assert Qwen35Hooks().exact_speculative_verifier() is q35._EXACT_SPECULATIVE_VERIFIER
-    assert LoadHooks().exact_speculative_verifier() is None  # the generic family keeps no verifier
-    lm = SimpleNamespace(model=SimpleNamespace(layers=[SimpleNamespace(is_linear=False)]))
+    assert (
+        LoadHooks().exact_speculative_verifier() is None
+    )  # the generic family keeps no verifier
+    lm = SimpleNamespace(
+        model=SimpleNamespace(layers=[SimpleNamespace(is_linear=False)])
+    )
     sentinel = object()
     assert DecodeBatch(lm, "bf16", sentinel).verifier is sentinel
     with pytest.raises(ValueError, match="exact speculative verifier"):
@@ -132,4 +137,6 @@ def test_flashnext_chain_forward_passes_its_native_class(monkeypatch) -> None:
     lm = SimpleNamespace(model=object())
     got = flashnext.chain_forward(lm, [mx.zeros((1, 2), dtype=mx.int32)], [object()])
     assert got == [("hidden", [], "tx")]
-    assert seen["native"] is qwen4_first_module("language").Qwen4ExpBatchInvariantForward
+    assert (
+        seen["native"] is qwen4_first_module("language").Qwen4ExpBatchInvariantForward
+    )

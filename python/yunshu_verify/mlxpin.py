@@ -29,7 +29,15 @@ def tree_pin(tree: Path) -> str | None:
 def venv_mlx(python: str | None = None) -> tuple[str | None, str | None]:
     """(version, build commit) of the MLX installed for ``python``, read from package metadata without importing MLX (no GPU).
     The commit is the local version suffix of a main build (``0.32.5.dev20261119+14dc9c673``), None for a release."""
-    r = subprocess.run([python or sys.executable, "-c", "import importlib.metadata as m;print(m.version('mlx'))"], capture_output=True, text=True)
+    r = subprocess.run(
+        [
+            python or sys.executable,
+            "-c",
+            "import importlib.metadata as m;print(m.version('mlx'))",
+        ],
+        capture_output=True,
+        text=True,
+    )
     if r.returncode != 0:
         return None, None
     v = r.stdout.strip()
@@ -37,7 +45,13 @@ def venv_mlx(python: str | None = None) -> tuple[str | None, str | None]:
     return v, (m.group(1) if m else None)
 
 
-def mismatch(name: str, commit: str, tree: Path, python: str | None = None, venv: tuple[str | None, str | None] | None = None) -> str | None:
+def mismatch(
+    name: str,
+    commit: str,
+    tree: Path,
+    python: str | None = None,
+    venv: tuple[str | None, str | None] | None = None,
+) -> str | None:
     """A refusal message when the tree's MLX pin differs from the venv's MLX build, else None."""
     pin = tree_pin(tree)
     version, built = venv if venv is not None else venv_mlx(python)

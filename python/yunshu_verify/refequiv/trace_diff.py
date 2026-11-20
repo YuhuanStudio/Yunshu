@@ -9,7 +9,7 @@ from __future__ import annotations
 import random
 import statistics
 from collections import Counter
-from typing import NamedTuple
+from typing import Any, NamedTuple, cast
 
 
 class Dispatch(NamedTuple):
@@ -58,7 +58,7 @@ def diff_traces(base: list[Dispatch], cand: list[Dispatch], context: int = 2) ->
     if first is None and len(base) != len(cand):
         first = n
     cb, cc = Counter(d.name for d in base), Counter(d.name for d in cand)
-    res = {
+    res: dict[str, Any] = {
         "equal": first is None,
         "count_base": len(base),
         "count_cand": len(cand),
@@ -120,7 +120,7 @@ def threshold_from_noise(aa_ci: dict, floor_us: float = 20.0, k: float = 2.0) ->
 
     The base-vs-base run has no real difference, so the width of its CI is exactly this measurement's noise."""
     half = max(abs(aa_ci["hi"] - aa_ci["median"]), abs(aa_ci["median"] - aa_ci["lo"]))
-    return max(floor_us, k * half + abs(aa_ci["median"]))
+    return cast("float", max(floor_us, k * half + abs(aa_ci["median"])))
 
 
 def host_verdict(ci: dict, threshold_us: float) -> str:
@@ -140,14 +140,20 @@ def count_diff(base: dict[str, int], cand: dict[str, int], top: int = 12) -> dic
     ``user_config_path`` / ``_config_path`` pair) landing in one arm's window and not the other's; it is listed in ``one_shot``
     and never decides. A real per-round change is called once per counted round, far above this."""
     keys = set(base) | set(cand)
-    ch, one_shot = {}, {}
+    ch: dict[Any, Any] = {}
+    one_shot: dict[Any, Any] = {}
     for k in keys:
         b, c = base.get(k, 0), cand.get(k, 0)
         if b == c:
             continue
         (one_shot if max(b, c) <= ONE_SHOT_MAX else ch)[k] = (b, c)
     top_items = dict(sorted(ch.items(), key=lambda kv: -abs(kv[1][1] - kv[1][0]))[:top])
-    return {"equal": not ch, "changed": top_items, "n_changed": len(ch), "one_shot": one_shot}
+    return {
+        "equal": not ch,
+        "changed": top_items,
+        "n_changed": len(ch),
+        "one_shot": one_shot,
+    }
 
 
 ONE_SHOT_MAX = 1

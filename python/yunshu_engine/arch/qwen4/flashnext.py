@@ -296,7 +296,9 @@ def forget_mlp_blocks(model: Any) -> None:
     """Drop the MLP-block table entry of a model when its engine stops: the table holds the language model strongly (that keeps its
     id from being reused), so without this a stopped engine's weights stay resident for the life of the process (49 GiB on Flash-Next)."""
     lm = getattr(model, "language_model", model)
-    for key in [k for k, (held, _) in _MLP_BLOCKS.items() if held is lm or held is model]:
+    for key in [
+        k for k, (held, _) in _MLP_BLOCKS.items() if held is lm or held is model
+    ]:
         _MLP_BLOCKS.pop(key, None)
 
 
@@ -641,7 +643,7 @@ def chain_forward(
             _abort_all([transaction for _, _, transaction in rows])
             raise
         return rows
-    native = qwen4_first_module("language").Qwen4ExpBatchInvariantForward
+    native = cast(Any, qwen4_first_module("language")).Qwen4ExpBatchInvariantForward
     return [
         (hidden, [], transaction)
         for hidden, transaction in native_chain_forward(

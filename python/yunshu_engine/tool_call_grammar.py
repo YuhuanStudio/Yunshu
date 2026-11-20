@@ -34,7 +34,7 @@ import json
 import logging
 import threading
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -644,7 +644,9 @@ def compile_tool_grammar(
                 think_end_id=_token_id(tokenizer, "</think>"),
                 forced=True,
                 style=fmt.name,
-                eos_ids=tuple(sorted(set(_eos_ids(tokenizer)) | {int(i) for i in stop_ids})),
+                eos_ids=tuple(
+                    sorted(set(_eos_ids(tokenizer)) | {int(i) for i in stop_ids})
+                ),
             )
         except Exception:
             logger.warning("native tool grammar unavailable", exc_info=True)
@@ -698,7 +700,9 @@ def compile_tool_grammar(
             think_end_id=_token_id(tokenizer, "</think>"),
             forced=forced,
             style=style,
-            eos_ids=tuple(sorted(set(_eos_ids(tokenizer)) | {int(i) for i in stop_ids})),
+            eos_ids=tuple(
+                sorted(set(_eos_ids(tokenizer)) | {int(i) for i in stop_ids})
+            ),
         )
     except Exception:
         logger.warning(
@@ -858,7 +862,7 @@ class ToolCallGuide:
         return self._consume(token)
 
     def _consume(self, token: int) -> bool:
-        m = self.matcher
+        m = cast(Any, self.matcher)
         if m.is_stopped() and token in self.grammar.eos_ids:
             return True  # the reply's end after a finished forced call
         if not m.consume_token(token):

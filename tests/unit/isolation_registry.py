@@ -5,8 +5,7 @@ goes down (a fix per-instance or with an explicit family dispatch moves the site
 A new patch must be added here with a rule, or test_isolation_registry fails.
 """
 
-OPEN: dict[str, str] = {
-}
+OPEN: dict[str, str] = {}
 
 GATED: dict[str, str] = {
     "kernels/batch_invariant.py::install": "A5/A6: every patched entry returns the original unless _STATE['active']; every family load sets it False and nothing in production turns it on (test_batch_invariant_never_activated)",
@@ -74,7 +73,6 @@ GATED: dict[str, str] = {
     "deltanet_inversion.py::register_hooks": "research observer, per-instance",
     "deltanet_inversion.py::unregister_hooks": "restores the observer",
     "kernels/batch_invariant.py::_install_packed": "PackedLinear instances only, latent",
-    "kernels/gdn_qk_eps.py::install_lossless_default": "Qwen3.5-family version-allowlisted lossless default",
     "kernels/hc_rows.py::install": "DeepSeek-V4/GLM hyper-connection class only",
     "kernels/lane_virtual.py::install_qwen4": "Qwen4 subclass-owned attribute",
     "kernels/preempt.py::install": "scheduling wrapper, arithmetic untouched",

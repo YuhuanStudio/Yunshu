@@ -492,8 +492,6 @@ def stack_projections(drafter: Any) -> int:
     return count
 
 
-
-
 NODES = 15  # draft nodes at most per round (window = pending token + nodes <= 16 rows)
 # landing probability of the i-th best node before the round history says otherwise
 PRIOR = [
@@ -513,7 +511,6 @@ PRIOR = [
     0.05,
     0.05,
 ]
-
 
 
 __all__ = [

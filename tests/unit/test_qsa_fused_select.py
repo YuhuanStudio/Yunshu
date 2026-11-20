@@ -66,7 +66,9 @@ def test_equals_upstream_chain(rows, blocks):
     ):
         for name, raw in patterns(rng, rows, blocks):
             want, got = run(raw, complete)
-            assert np.array_equal(want, got), f"{name} rows={rows} blocks={blocks} complete={complete}"
+            assert np.array_equal(want, got), (
+                f"{name} rows={rows} blocks={blocks} complete={complete}"
+            )
 
 
 def test_blocks_fewer_than_top_k_and_empty():
@@ -76,7 +78,9 @@ def test_blocks_fewer_than_top_k_and_empty():
     got = np.array(qfs.select_blocks(raw, complete, TOPK, DIVISOR))
     for r, c in enumerate((300, 299)):
         assert got[0, r].tolist() == [-1] * (TOPK - c) + list(range(c))
-    empty = qfs.select_blocks(mx.zeros((1, HI, 2, 0)), mx.zeros((1, 2), mx.int32), TOPK, DIVISOR)
+    empty = qfs.select_blocks(
+        mx.zeros((1, HI, 2, 0)), mx.zeros((1, 2), mx.int32), TOPK, DIVISOR
+    )
     assert np.array(empty).tolist() == [[[-1] * TOPK] * 2]
 
 
@@ -85,7 +89,10 @@ def test_batched_rows():
     raw_np = rng.integers(-1, 4, size=(3, HI, 2, 2500)).astype(np.float32)
     complete_np = np.array([[2500, 2499], [2000, 2000], [700, 600]], dtype=np.int32)
     raw, complete = mx.array(raw_np), mx.array(complete_np)
-    want, got = reference(raw, complete), qfs.select_blocks(raw, complete, TOPK, DIVISOR)
+    want, got = (
+        reference(raw, complete),
+        qfs.select_blocks(raw, complete, TOPK, DIVISOR),
+    )
     mx.eval(want, got)
     assert np.array_equal(np.array(want), np.array(got))
 
@@ -97,7 +104,10 @@ def test_install_replaces_the_method_and_pins_the_patched_signature():
     qfs.install()
     cls = qfs._language().Qwen4ExpQSAIndexer
     assert cls.select_from_projected._yunshu_fused_select
-    assert tuple(inspect.signature(qfs.select_from_projected).parameters) == qfs.EXPECTED_SIGNATURE
+    assert (
+        tuple(inspect.signature(qfs.select_from_projected).parameters)
+        == qfs.EXPECTED_SIGNATURE
+    )
 
 
 def test_vendor_json_pins_the_upstream_sources():
@@ -107,15 +117,21 @@ def test_vendor_json_pins_the_upstream_sources():
     from pathlib import Path
 
     repo = Path(__file__).resolve().parents[2]
-    spec = importlib.util.spec_from_file_location("check_upstream", repo / "scripts/vendor/check_upstream.py")
+    spec = importlib.util.spec_from_file_location(
+        "check_upstream", repo / "scripts/vendor/check_upstream.py"
+    )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     entries = {
         e["path"]: e
         for e in json.loads((repo / "vendor.json").read_text())["patches"]
-        if e["path"].endswith(("qsa_fused_select.py", "qsa_decode_strided.py", "qwen4_attn_prologue.py"))
+        if e["path"].endswith(
+            ("qsa_fused_select.py", "qsa_decode_strided.py", "qwen4_attn_prologue.py")
+        )
     }
     assert len(entries) == 3
     for e in entries.values():
         digest, _ = mod.symbol_fingerprint(e["module"], e["symbol"])
-        assert digest == e["source_sha256"], f"upstream {e['symbol']} changed: review the patch"
+        assert digest == e["source_sha256"], (
+            f"upstream {e['symbol']} changed: review the patch"
+        )

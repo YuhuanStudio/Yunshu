@@ -9,7 +9,12 @@ from yunshu_engine.kernels import gpu_probe
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     gpu_probe.reset_caps_for_tests()
-    c = gpu_probe.build_caps({"architecture": "applegpu_g17s", "device_name": "Apple M5 Max"}, os_version="26.2", mlx_version="0.32.4", metallib_nax=True)
+    c = gpu_probe.build_caps(
+        {"architecture": "applegpu_g17s", "device_name": "Apple M5 Max"},
+        os_version="26.2",
+        mlx_version="0.32.4",
+        metallib_nax=True,
+    )
     monkeypatch.setattr(gpu_probe, "caps", lambda: c)
     yield tmp_path
     gpu_probe.reset_caps_for_tests()
@@ -47,8 +52,15 @@ def test_another_device_os_or_self_test_version_certifies_again(home, monkeypatc
     run, calls = _counter(True)
     gpu_probe.certified("lane", run)
     gpu_probe._CERTS.clear()
-    assert gpu_probe.certified("lane", run, version="2") and len(calls) == 2  # the self-test changed
-    other = gpu_probe.build_caps({"architecture": "applegpu_g17s", "device_name": "Apple M5 Max"}, os_version="26.3", mlx_version="0.32.4", metallib_nax=True)
+    assert (
+        gpu_probe.certified("lane", run, version="2") and len(calls) == 2
+    )  # the self-test changed
+    other = gpu_probe.build_caps(
+        {"architecture": "applegpu_g17s", "device_name": "Apple M5 Max"},
+        os_version="26.3",
+        mlx_version="0.32.4",
+        metallib_nax=True,
+    )
     monkeypatch.setattr(gpu_probe, "caps", lambda: other)  # a macOS update
     gpu_probe._CERTS.clear()
     assert gpu_probe.certified("lane", run) and len(calls) == 3

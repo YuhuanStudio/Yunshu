@@ -2,9 +2,9 @@
 
 from ..manifest import Feature as F
 from ..manifest import Support, no, yes
+from . import ple_prepare as PREPARE  # noqa: F401, N812  (registry.prepare_module reads it)
 from .hooks import Qwen4Hooks as LOAD_HOOKS  # noqa: F401  (the engine's install hook, see arch/manifest.py)
-from .ple_residency import ple_lookup_stats as RESIDENCY_STATS  # noqa: F401  (weight_residency.ple_lookup_stats reads it)
-from . import ple_prepare as PREPARE  # noqa: F401  (registry.prepare_module reads it)
+from .ple_residency import ple_lookup_stats as RESIDENCY_STATS  # noqa: F401, N812  (weight_residency.ple_lookup_stats reads it)
 
 MANIFEST: dict[F, Support] = {
     F.SPEC_MTP: yes("hyper-state head"),

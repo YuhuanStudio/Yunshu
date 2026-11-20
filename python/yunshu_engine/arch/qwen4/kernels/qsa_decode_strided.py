@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import inspect
 import logging
-from functools import lru_cache
+from functools import cache
 from typing import Any
 
 import mlx.core as mx
@@ -184,7 +184,7 @@ def _upstream() -> Any:
     return module
 
 
-@lru_cache(maxsize=None)
+@cache
 def _kernel(
     dtype: Any,
     d_size: int,
@@ -230,7 +230,9 @@ def attend(
     kv_heads = keys.shape[1]
     topk = block_indices.shape[-1]
     queries = mx.contiguous(queries)
-    if not is_sorted(block_indices):  # the fused selection writes the order the sort would give
+    if not is_sorted(
+        block_indices
+    ):  # the fused selection writes the order the sort would give
         block_indices = mx.sort(block_indices.astype(mx.int32), axis=-1)
     block_indices = mx.contiguous(block_indices)
     query_ends = mx.contiguous(query_ends.astype(mx.int32))
@@ -248,7 +250,9 @@ def attend(
     )
     COUNTS["calls"] += 1
     if COUNTS["calls"] == 1:
-        logger.info("QSA sparse attention reads the KV cache in place (no K / V copies)")
+        logger.info(
+            "QSA sparse attention reads the KV cache in place (no K / V copies)"
+        )
     out: mx.array = kernel(
         inputs=[
             queries,

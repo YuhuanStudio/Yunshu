@@ -30,7 +30,14 @@ MASKS = [
 ]
 
 
-@pytest.mark.parametrize("rep,freq,pres,bias,mask", list(itertools.product([None, 1.3], [0.0, 0.5], [0.0, 1.5], [None, {5: 1.0}], range(len(MASKS)))))
+@pytest.mark.parametrize(
+    "rep,freq,pres,bias,mask",
+    list(
+        itertools.product(
+            [None, 1.3], [0.0, 0.5], [0.0, 1.5], [None, {5: 1.0}], range(len(MASKS))
+        )
+    ),
+)
 def test_every_api_reachable_combination_is_windowable(rep, freq, pres, bias, mask):
     procs = build_penalty_processors(rep, freq, pres, bias)
     if MASKS[mask] is not None:
@@ -46,5 +53,7 @@ def test_the_device_fast_path_takes_one_penalty_over_static_bans_only():
     pen = build_penalty_processors(None, 0.5, 1.5, None)
     assert draft_penalty(pen) is pen[0]
     assert draft_penalty(pen + [TokenMaskProcessor(suppress=[3])]) is pen[0]
-    assert draft_penalty(pen + [TokenMaskProcessor(min_tokens=3, eos_ids=[9])]) is None  # windowed per row instead
+    assert (
+        draft_penalty(pen + [TokenMaskProcessor(min_tokens=3, eos_ids=[9])]) is None
+    )  # windowed per row instead
     assert generic_processors(pen + [TokenMaskProcessor(min_tokens=3, eos_ids=[9])])

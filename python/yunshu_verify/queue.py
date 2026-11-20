@@ -24,6 +24,7 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
 from . import REPO_ROOT, runner
 from .session import cfg_hash, group_by_env, model_dirs, resolve_model_dir
@@ -42,7 +43,9 @@ STALL_MIN = 15
 ATTEMPTS = 2  # first run plus one resume
 
 
-TREE: Path | None = None  # the frozen tree a queued session runs from (set by `snapshot_tree`); None: this checkout
+TREE: Path | None = (
+    None  # the frozen tree a queued session runs from (set by `snapshot_tree`); None: this checkout
+)
 SNAPSHOTS = Path("/Volumes/P5Plus/yunshu-build/snapshots")
 SNAPSHOT_KEEP_S = 3 * 86400
 
@@ -51,22 +54,48 @@ def snapshot_tree(log: Callable[[str], None] = print) -> Path:
     """A detached worktree of HEAD under ``SNAPSHOTS``: a queued session runs from it, so edits to this checkout while the
     job waits (or runs) cannot mix two trees in one server. Uncommitted changes are not in it (said out loud)."""
     git = ["git", "-C", str(REPO_ROOT)]
-    sha = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
-    dirty = subprocess.run([*git, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True).stdout.strip()
+    sha = subprocess.run(
+        [*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    dirty = subprocess.run(
+        [*git, "status", "--porcelain", "--untracked-files=no"],
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
     if dirty:
-        log(f"snapshot {sha[:10]}: uncommitted tracked changes are NOT in the tree the session runs")
+        log(
+            f"snapshot {sha[:10]}: uncommitted tracked changes are NOT in the tree the session runs"
+        )
     d = SNAPSHOTS / sha[:12]
     if not d.exists():
         SNAPSHOTS.mkdir(parents=True, exist_ok=True)
-        r = subprocess.run([*git, "worktree", "add", "--detach", str(d), sha], capture_output=True, text=True)
-        if r.returncode != 0:  # two submits racing on one sha: the other one's tree is the same tree, if it is really at sha
-            at = subprocess.run(["git", "-C", str(d), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        r = subprocess.run(
+            [*git, "worktree", "add", "--detach", str(d), sha],
+            capture_output=True,
+            text=True,
+        )
+        if (
+            r.returncode != 0
+        ):  # two submits racing on one sha: the other one's tree is the same tree, if it is really at sha
+            at = subprocess.run(
+                ["git", "-C", str(d), "rev-parse", "HEAD"],
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
             if at != sha:
-                raise subprocess.CalledProcessError(r.returncode, r.args, r.stdout, r.stderr)
+                raise subprocess.CalledProcessError(
+                    r.returncode, r.args, r.stdout, r.stderr
+                )
     now = time.time()
-    for old in SNAPSHOTS.iterdir():  # keep the recent ones: a queued job may still need an earlier tree
+    for old in (
+        SNAPSHOTS.iterdir()
+    ):  # keep the recent ones: a queued job may still need an earlier tree
         if old != d and now - old.stat().st_mtime > SNAPSHOT_KEEP_S:
-            subprocess.run([*git, "worktree", "remove", "--force", str(old)], capture_output=True, text=True)
+            subprocess.run(
+                [*git, "worktree", "remove", "--force", str(old)],
+                capture_output=True,
+                text=True,
+            )
     os.utime(d)
     return d
 
@@ -89,13 +118,18 @@ SWAP_KINDS = ("memory_ladder", "long_ladder", "speed", "soak", "round_profile")
 def swap_reasons(job: dict) -> list[str]:
     """Why a job's memory / ladder / speed verdicts cannot stand: its own swap (``job_swap_mb``) or the host's swap growth (``swap_mb``) above 1 GB, with the value named; an unreadable value is a reason too (fail closed)."""
     out = []
-    for key, label in (("job_swap_mb", "the job's own swap"), ("swap_mb", "host swap growth during the job")):
+    for key, label in (
+        ("job_swap_mb", "the job's own swap"),
+        ("swap_mb", "host swap growth during the job"),
+    ):
         v = job.get(key)
         if v is None:
             if key == "job_swap_mb" and job.get("state") in ("done", "failed"):
                 out.append(f"{label} was unreadable (job_swap_mb is null)")
         elif v > SWAP_LIMIT_MB:
-            out.append(f"{label} was {v:.0f} MB, above the {SWAP_LIMIT_MB:.0f} MB limit")
+            out.append(
+                f"{label} was {v:.0f} MB, above the {SWAP_LIMIT_MB:.0f} MB limit"
+            )
     return out
 
 
@@ -110,7 +144,7 @@ def job_gpu_s(job: dict) -> float:
         b = job["ended"] if b is None else b
         if a and b > a:
             paused += b - a
-    return max(0.0, job["ended"] - job["started"] - paused)
+    return cast("float", max(0.0, job["ended"] - job["started"] - paused))
 
 
 def session_argv(
@@ -232,7 +266,9 @@ def submit_session(
     """Queue, wait and ingest one model's session. Returns (cell statuses, gpu seconds of all attempts)."""
     gq = gq or gpuq_client()
     groups = group_by_env(plan.run)
-    env = next(iter(groups), ())  # one job runs every restart-class group one after another (`session.run_model`): one load per group
+    env = next(
+        iter(groups), ()
+    )  # one job runs every restart-class group one after another (`session.run_model`): one load per group
     if len(groups) > 1:
         env = tuple(sorted(groups))
     sid = f"{run_id}/{entry['id']}/{cfg_hash(env)}"
@@ -285,10 +321,20 @@ def submit_session(
     final = judge_timing(seen, timing_cells, contended)
     swap_kinds = {c.id for c in plan.run if c.kind in SWAP_KINDS}
     for e in out_events:
-        if swap_bad and e["t"] == "cell" and e["cell_id"] in swap_kinds and final.get(e["cell_id"]) == "PASS":
+        if (
+            swap_bad
+            and e["t"] == "cell"
+            and e["cell_id"] in swap_kinds
+            and final.get(e["cell_id"]) == "PASS"
+        ):
             # machine-wide swap is a diagnostic (user 11-17): other processes' pages may be what swapped. The cell's verdict stays; the server's
             # own compressed memory (process.compressed_bytes) is what memory / ladder / soak cells judge, in runner.run_cell.
-            e["reasons"] = [*(e.get("reasons") or []), "WARN: " + "; ".join(swap_bad) + " (machine-wide: not necessarily this server's pages)"]
+            e["reasons"] = [
+                *(e.get("reasons") or []),
+                "WARN: "
+                + "; ".join(swap_bad)
+                + " (machine-wide: not necessarily this server's pages)",
+            ]
     for e in out_events:
         if e["t"] == "cell" and final.get(e["cell_id"]) != e["status"]:
             e = {**e, "status": final[e["cell_id"]], "reasons": [*(e.get("reasons") or []), f"job {job_id} was CPU-contended: timing not trusted"]}  # fmt: skip
@@ -314,11 +360,15 @@ def submit_session(
         ),
         None,
     )
-    last_status: dict[str, str] = {}
+    last_status: dict[str, Any] = {}
     for e in evs:
         if e.get("t") == "session":
             last_status[e.get("session_id", "")] = e.get("status")
-    inner = "done" if last_status and all(v == "done" for v in last_status.values()) else None
+    inner = (
+        "done"
+        if last_status and all(v == "done" for v in last_status.values())
+        else None
+    )
     done = (
         done and inner == "done"
     )  # the job reached its end, but did the server come up and finish its cells?

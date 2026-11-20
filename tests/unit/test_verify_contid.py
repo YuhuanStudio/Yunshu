@@ -122,7 +122,9 @@ def test_kld_over_bound_is_a_reason_and_names_window():
         max_kld=0.01,
     )
     assert len(reasons) == 1
-    assert reasons[0].startswith("hard:") and "KLD" in reasons[0] and "0.01" in reasons[0]
+    assert (
+        reasons[0].startswith("hard:") and "KLD" in reasons[0] and "0.01" in reasons[0]
+    )
 
 
 def test_worst_is_the_largest_mean_kld():

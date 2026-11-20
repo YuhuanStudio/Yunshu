@@ -194,6 +194,8 @@ def test_a_stray_probe_does_not_become_the_record_of_the_request(rig):
     c.getresponse().read()
     c.close()
     post(px, "/v1/responses", {"model": "fake", "stream": True, "messages": []})
-    assert any(r["method"] == "GET" for r in px.snapshot()), "the probe is listed (the premise of the flake)"
+    assert any(r["method"] == "GET" for r in px.snapshot()), (
+        "the probe is listed (the premise of the flake)"
+    )
     r = posts(px)[0]
     assert r["method"] == "POST" and r["prompt_tokens"] == 100

@@ -15,7 +15,9 @@ from yunshu_engine.arch import formats
 def fake_kind(tmp_path, monkeypatch):
     path = tmp_path / "fake.py"
     path.write_text('import re\nTABLE = {"a": 1}\nHINTS = [(re.compile("x"), "a")]\n')
-    spec = importlib.util.spec_from_file_location("yunshu_engine.arch.formats.fake", path)
+    spec = importlib.util.spec_from_file_location(
+        "yunshu_engine.arch.formats.fake", path
+    )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setitem(sys.modules, "yunshu_engine.arch.formats.fake", module)

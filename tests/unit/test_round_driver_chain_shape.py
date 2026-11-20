@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import mlx.core as mx
 import pytest
 
-from yunshu_engine.arch.qwen35 import tree_verify as tv
 from yunshu_engine.arch.qwen35 import decode_batch as batch
+from yunshu_engine.arch.qwen35 import tree_verify as tv
 
 
 def _stub_gdn(monkeypatch):

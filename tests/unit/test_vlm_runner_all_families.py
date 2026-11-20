@@ -177,7 +177,9 @@ def test_gateway_rejects_lora_for_vlm():
     import re
 
     # a call site only: the def line of _apply_lora_adapter itself takes an `engine` parameter
-    assert not re.search(r"(?<!def )_apply_lora_adapter\(engine", inspect.getsource(chat))
+    assert not re.search(
+        r"(?<!def )_apply_lora_adapter\(engine", inspect.getsource(chat)
+    )
 
 
 def test_restorable_sliding_window_family_gets_checkpoint_apc(monkeypatch):

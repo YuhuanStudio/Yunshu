@@ -50,7 +50,13 @@ def test_memory_plan_without_kv_geometry_counts_the_unknown_plan():
 
 def test_memory_plan_with_kv_geometry_does_not_count():
     fallbacks.reset()
-    config = {"text_config": {"num_hidden_layers": 4, "num_attention_heads": 8, "hidden_size": 1024}}
+    config = {
+        "text_config": {
+            "num_hidden_layers": 4,
+            "num_attention_heads": 8,
+            "hidden_size": 1024,
+        }
+    }
     stub = SimpleNamespace(_memory_total_bytes=lambda: 128 * GIB, _config=config)
     Engine._memory_plan(stub, 16 * GIB, 0.0, None)
     assert "memory_plan_kv_unknown" not in fallbacks.counts()

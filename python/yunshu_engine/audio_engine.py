@@ -462,7 +462,11 @@ class TTSEngine(ActiveRequestMixin):
         packs = _os.path.join(root, "voices")
         if not voice or not root or "," in voice or not _os.path.isdir(packs):
             return voice
-        have = {f[: -len(".safetensors")] for f in _os.listdir(packs) if f.endswith(".safetensors")}
+        have = {
+            f[: -len(".safetensors")]
+            for f in _os.listdir(packs)
+            if f.endswith(".safetensors")
+        }
         if voice in have:
             return voice
         alias = self.OPENAI_VOICE_ALIASES.get(voice.lower())

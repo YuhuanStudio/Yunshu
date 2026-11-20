@@ -21,6 +21,7 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
 from .. import hermetic
 from . import cost
@@ -86,17 +87,17 @@ class Worker:
         )
 
     def _read(self) -> dict:
-        line = self.p.stdout.readline()
+        line = cast("Any", self.p.stdout).readline()
         if not line:
             rc = self.p.wait()
             raise RuntimeError(
                 f"worker exited rc={rc} before answering (see {self.log.name})"
             )
-        return json.loads(line)
+        return cast("dict[str, Any]", json.loads(line))
 
     def timing(self, steps: int) -> dict:
-        self.p.stdin.write(f"timing {steps}\n")
-        self.p.stdin.flush()
+        cast("Any", self.p.stdin).write(f"timing {steps}\n")
+        cast("Any", self.p.stdin).flush()
         return self._read()
 
     def quit(self) -> None:
@@ -106,8 +107,8 @@ class Worker:
             return
         self._quit = True
         try:
-            self.p.stdin.write("quit\n")
-            self.p.stdin.flush()
+            cast("Any", self.p.stdin).write("quit\n")
+            cast("Any", self.p.stdin).flush()
             self.p.wait(timeout=60)
         except Exception:  # noqa: BLE001
             self.p.kill()

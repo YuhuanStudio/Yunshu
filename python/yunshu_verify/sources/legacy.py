@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+from typing import Any, cast
 
 from .. import REPO_ROOT
 from ..items import Item
@@ -19,7 +20,7 @@ RC_FILES = sorted((REPO_ROOT / "scripts/research").glob("route_checks*.py"))
 
 def route_checks() -> tuple[list[tuple[str, bool, tuple[str, ...]]], dict[str, str]]:
     """(name, served, routes) of every `@check(...)` in scripts/research/route_checks*.py, and its EXEMPT table."""
-    out = []
+    out: list[tuple[str, bool, tuple[str, ...]]] = []
     for f in RC_FILES:
         tree = ast.parse(f.read_text(), filename=str(f))
         for node in ast.walk(tree):
@@ -27,9 +28,16 @@ def route_checks() -> tuple[list[tuple[str, bool, tuple[str, ...]]], dict[str, s
                 continue
             for dec in node.decorator_list:
                 if isinstance(dec, ast.Call) and getattr(dec.func, "id", "") == "check":
-                    args = [a.value for a in dec.args if isinstance(a, ast.Constant)]
+                    args: list[Any] = [
+                        a.value for a in dec.args if isinstance(a, ast.Constant)
+                    ]
                     served = next(
-                        (k.value.value for k in dec.keywords if k.arg == "served"), True
+                        (
+                            cast("Any", k.value).value
+                            for k in dec.keywords
+                            if k.arg == "served"
+                        ),
+                        True,
                     )
                     out.append((args[0], bool(served), tuple(args[1:])))
     exempt = assigned_literal(parse("scripts/research/route_checks.py"), "EXEMPT")
@@ -39,6 +47,17 @@ def route_checks() -> tuple[list[tuple[str, bool, tuple[str, ...]]], dict[str, s
 def _dict_keys(tree: ast.Module, name: str) -> list[str]:
     keys: list[str] = []
     for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == name
+            and isinstance(node.value, ast.Dict)
+        ):  # an annotated table (``GATE_STAGES: dict[...] = {...}``) reads like a plain one
+            keys += [
+                cast("str", k.value)
+                for k in node.value.keys
+                if isinstance(k, ast.Constant)
+            ]
         if isinstance(node, ast.Assign):
             for t in node.targets:
                 if (
@@ -47,14 +66,16 @@ def _dict_keys(tree: ast.Module, name: str) -> list[str]:
                     and isinstance(node.value, ast.Dict)
                 ):
                     keys += [
-                        k.value for k in node.value.keys if isinstance(k, ast.Constant)
+                        cast("str", k.value)
+                        for k in node.value.keys
+                        if isinstance(k, ast.Constant)
                     ]
                 if (
                     isinstance(t, ast.Subscript)
                     and getattr(t.value, "id", "") == name
                     and isinstance(t.slice, ast.Constant)
                 ):
-                    keys.append(t.slice.value)
+                    keys.append(cast("str", t.slice.value))
     return keys
 
 

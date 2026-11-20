@@ -23,19 +23,42 @@ def _methods(c: ast.ClassDef) -> set[str]:
 
 
 def test_the_class_relations():
-    assert [ast.unparse(b) for b in _cls("arch/qwen35/dflash.py", "DFlashBatch").bases] == ["DecodeSet"]
-    assert [ast.unparse(b) for b in _cls("arch/qwen4/flashnext_dflash.py", "FlashNextDFlash").bases] == ["DFlashBatch"]
-    assert [ast.unparse(b) for b in _cls("round_driver/dflash_row.py", "DFlashDrafter").bases] == ["NgramDrafter"]
+    assert [
+        ast.unparse(b) for b in _cls("arch/qwen35/dflash.py", "DFlashBatch").bases
+    ] == ["DecodeSet"]
+    assert [
+        ast.unparse(b)
+        for b in _cls("arch/qwen4/flashnext_dflash.py", "FlashNextDFlash").bases
+    ] == ["DFlashBatch"]
+    assert [
+        ast.unparse(b)
+        for b in _cls("round_driver/dflash_row.py", "DFlashDrafter").bases
+    ] == ["NgramDrafter"]
 
 
 def test_flash_next_overrides_only_what_differs():
     over = _methods(_cls("arch/qwen4/flashnext_dflash.py", "FlashNextDFlash"))
     base = _methods(_cls("arch/qwen35/dflash.py", "DFlashBatch"))
-    assert over - base == {"positions", "_copyable", "_chain", "_budget", "_queue_next"}  # new in Flash-Next
-    assert over & base == {"abort_window", "commit_window", "__init__", "join", "step", "_step_rows"}
+    assert over - base == {
+        "positions",
+        "_copyable",
+        "_chain",
+        "_budget",
+        "_queue_next",
+    }  # new in Flash-Next
+    assert over & base == {
+        "abort_window",
+        "commit_window",
+        "__init__",
+        "join",
+        "step",
+        "_step_rows",
+    }
     step = ast.unparse(_cls("arch/qwen4/flashnext_dflash.py", "FlashNextDFlash"))
     assert "chain_forward" in step and "tree_forward" not in step
-    assert "tree_forward" in ast.unparse(_cls("arch/qwen35/dflash.py", "DFlashBatch")) or "forward(" in ast.unparse(_cls("arch/qwen35/dflash.py", "DFlashBatch"))
+    assert "tree_forward" in ast.unparse(
+        _cls("arch/qwen35/dflash.py", "DFlashBatch")
+    ) or "forward(" in ast.unparse(_cls("arch/qwen35/dflash.py", "DFlashBatch"))
 
 
 def test_the_generic_dflash_drafter_is_a_proposer_without_a_verify_or_a_step():

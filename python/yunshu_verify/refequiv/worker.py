@@ -20,6 +20,7 @@ import os
 import sys
 import time
 from collections import Counter
+from typing import Any, cast
 
 TEXT = (
     "The lighthouse stood at the edge of the cliff, its white tower weathered by a hundred winters. "
@@ -87,8 +88,8 @@ def pin_depth_model() -> None:
     from yunshu_engine.round_driver import allocate
     from yunshu_engine.round_driver.driver import RoundDriver
 
-    allocate.CostCurve.observe = lambda self, rows, ms, weight=0.2: None
-    RoundDriver.chain_ms = property(lambda self: 0.0, lambda self, v: None)
+    cast("Any", allocate.CostCurve).observe = lambda self, rows, ms, weight=0.2: None
+    cast("Any", RoundDriver).chain_ms = property(lambda self: 0.0, lambda self, v: None)
 
 
 class Probe:
@@ -180,7 +181,7 @@ def prompt_of(tokenizer, ctx: int) -> str:
     different drafts and different kernels); a changing tag keeps each request off the prefix cache."""
     _SEQ[0] += 1
     ids = tokenizer.encode(TEXT * (ctx // 40 + 1))[:ctx]
-    return f"[request {_SEQ[0]}] " + tokenizer.decode(ids)
+    return cast("str", f"[request {_SEQ[0]}] " + tokenizer.decode(ids))
 
 
 async def run(args) -> int:
@@ -188,10 +189,11 @@ async def run(args) -> int:
 
     from yunshu_engine import settings
     from yunshu_engine.types import EngineConfig
+
     try:  # tool code, not product compatibility: the trees under test span the engine module rename
         from yunshu_engine.engine import Engine as VLMEngine
     except ImportError:
-        from yunshu_engine.vlm_engine import VLMEngine
+        from yunshu_engine.vlm_engine import VLMEngine  # type: ignore[no-redef]  # the trees under test span the module rename
 
     def set_setting(suffix: str, value) -> None:
         # tool code, not product compatibility: it drives trees from before and after the setting rename
@@ -254,7 +256,10 @@ async def run(args) -> int:
         "decode_cbs": probe.captured.get("decode_cbs", ""),
         "decode_counts": dict(probe.counts),
         "pid": os.getpid(),
-        "settings_rows": [{k: r[k] for k in ("name", "value", "source")} for r in settings.effective(("stable", "experimental", "internal"))],
+        "settings_rows": [
+            {k: r[k] for k in ("name", "value", "source")}
+            for r in settings.effective(("stable", "experimental", "internal"))
+        ],
     }
     print(json.dumps({"ready": ready}), flush=True)
     loop = asyncio.get_running_loop()

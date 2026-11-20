@@ -71,6 +71,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from typing import Any, cast
 
 logger = logging.getLogger(__name__)
 
@@ -1180,7 +1181,7 @@ def sg8_group_eligible(linears, x) -> bool:
             and linear.scales.shape[0] % 8 == 0
             # The kernel binds every matrix's parameters to one pointer type.
             and linear.scales.dtype == x.dtype
-            and linear.biases.dtype == x.dtype
+            and cast(Any, linear.biases).dtype == x.dtype
         ):
             return False
     return (
@@ -1264,7 +1265,7 @@ def _patch_verify_grouped_linears() -> None:
             return tuple(out.reshape(batch, length, -1) for out in outs)
         return original(self, linears, x)
 
-    _linears._omlx_sg8_group = True
+    _linears._omlx_sg8_group = True  # type: ignore[attr-defined]  # patch marker
     Qwen3_5BatchInvariantForward._linears = _linears
 
 
@@ -1299,7 +1300,7 @@ def _patch_verify_swiglu() -> None:
             return self._linear(down, hidden)
         return original(self, feed_forward, x)
 
-    _feed_forward._omlx_sg8_swiglu = True
+    _feed_forward._omlx_sg8_swiglu = True  # type: ignore[attr-defined]  # patch marker
     Qwen3_5BatchInvariantForward._feed_forward = _feed_forward
 
 
@@ -1484,8 +1485,8 @@ def _patch_verify_layer_flush() -> None:
             mx.async_eval(hidden)
         return hidden
 
-    _model._omlx_flush = True
-    _layer._omlx_flush = True
+    _model._omlx_flush = True  # type: ignore[attr-defined]  # patch marker
+    _layer._omlx_flush = True  # type: ignore[attr-defined]  # patch marker
     Qwen3_5BatchInvariantForward._layer = _layer
     Qwen3_5BatchInvariantForward._model = _model
 
@@ -1608,8 +1609,8 @@ def apply_verify_qmm_patch() -> bool:
             logger.debug("verify qmm route failed; stock fallback", exc_info=True)
             return orig_call(self, x)
 
-    cls.__call__ = patched_call
-    cls._omlx_verify_qmm_patched = True
+    cls.__call__ = patched_call  # type: ignore[method-assign]  # runtime patch
+    cls._omlx_verify_qmm_patched = True  # type: ignore[attr-defined]  # patch marker
     _patch_verify_swiglu()
     _patch_verify_grouped_linears()
     _patch_verify_layer_flush()

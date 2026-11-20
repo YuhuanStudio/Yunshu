@@ -74,7 +74,8 @@ def _streams(engine, prompts, *, spec, fused, monkeypatch):
                 lambda self: bool(fused and real(self)),
             )
         driver = RoundDriver(
-            SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)),
+            SimpleNamespace(language_model=lm),
+            layer=layer_for(SimpleNamespace(language_model=lm)),
             drafter=drafter,
             plain_verify=not spec,
             stop_tokens=set(),

@@ -17,6 +17,7 @@ from __future__ import annotations
 import ast
 import json
 from pathlib import Path
+from typing import Any
 
 from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
@@ -58,7 +59,8 @@ def evidence(text: str, mode: str) -> dict:
         if not records or any(not r.get("dispatches_per_round") for r in records):
             raise ValueError("missing stage dispatch census")
         return {"synchronized_stage_records": records}
-    idle, host = [], []
+    idle: list[Any] = []
+    host: list[Any] = []
     for line in text.splitlines():
         for marker, dest in ((IDLE, idle), (HOST, host)):
             if marker in line:

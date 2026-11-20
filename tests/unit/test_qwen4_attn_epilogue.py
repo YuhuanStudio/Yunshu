@@ -40,31 +40,42 @@ def _attend(lm, context, width, upstream, monkeypatch):
     index = _attention_index(lm)
     attn = model.layers[index].self_attn
     dims = model.args.hidden_size
-    mixed = (mx.random.normal((1, width, dims), key=mx.random.key(3)) * 0.5).astype(mx.bfloat16)
+    mixed = (mx.random.normal((1, width, dims), key=mx.random.key(3)) * 0.5).astype(
+        mx.bfloat16
+    )
     txn = start_speculative_cache(cache, width)
     try:
         off = int(cache[model.fa_idx].offset)
         position = (off + mx.arange(width, dtype=mx.int64))[None]
         mask = ql._create_qwen3_5_attention_mask(mixed, cache[model.fa_idx])
-        out = ql._QWEN4_BATCH_INVARIANT_FORWARD._qsa_attention(attn, mixed, cache[index], position, mask)
+        out = ql._QWEN4_BATCH_INVARIANT_FORWARD._qsa_attention(
+            attn, mixed, cache[index], position, mask
+        )
         mx.eval(out)
         return out
     finally:
         txn.abort()
 
 
-@pytest.mark.parametrize("context,width", [(5, 1), (5, 2), (5, 5), (20, 1), (20, 2), (90, 1), (90, 2), (90, 4)])
+@pytest.mark.parametrize(
+    "context,width",
+    [(5, 1), (5, 2), (5, 5), (20, 1), (20, 2), (90, 1), (90, 2), (90, 4)],
+)
 def test_both_paths_equal_upstream(lm, context, width, monkeypatch):
     want = _attend(lm, context, width, True, monkeypatch)
     before = dict(epi.COUNTS)
     got = _attend(lm, context, width, False, monkeypatch)
     assert mx.array_equal(want, got).item()
-    assert sum(epi.COUNTS.values()) > sum(before.values()), "the epilogue did not engage"
+    assert sum(epi.COUNTS.values()) > sum(before.values()), (
+        "the epilogue did not engage"
+    )
 
 
 def test_sparse_and_dense_both_engage(lm, monkeypatch):
     epi.COUNTS.update(dense=0, sparse=0)
-    _attend(lm, 5, 2, False, monkeypatch)  # the tiny model's top-k is 2 blocks of 4: short contexts stay dense
+    _attend(
+        lm, 5, 2, False, monkeypatch
+    )  # the tiny model's top-k is 2 blocks of 4: short contexts stay dense
     _attend(lm, 90, 2, False, monkeypatch)
     assert epi.COUNTS["dense"] > 0 and epi.COUNTS["sparse"] > 0
 
@@ -93,7 +104,9 @@ def test_dispatches_drop():
 
     def upstream():
         _, gate = mx.split(qp.reshape(1, length, heads, -1), 2, axis=-1)
-        return out.transpose(0, 2, 1, 3).reshape(1, length, -1) * mx.sigmoid(gate.reshape(1, length, -1))
+        return out.transpose(0, 2, 1, 3).reshape(1, length, -1) * mx.sigmoid(
+            gate.reshape(1, length, -1)
+        )
 
     def count(fn):
         mx.eval(fn())
@@ -120,12 +133,16 @@ def test_long_windows_keep_the_upstream_ops():
     out = mx.random.normal((1, heads, length, dim)).astype(mx.bfloat16)
     qp = mx.random.normal((1, length, heads * 2 * dim)).astype(mx.bfloat16)
     _, gate = mx.split(qp.reshape(1, length, heads, -1), 2, axis=-1)
-    want = out.transpose(0, 2, 1, 3).reshape(1, length, -1) * mx.sigmoid(gate.reshape(1, length, -1))
+    want = out.transpose(0, 2, 1, 3).reshape(1, length, -1) * mx.sigmoid(
+        gate.reshape(1, length, -1)
+    )
     before = dict(epi.COUNTS)
     got = epi.gated(out, qp, At, "dense")
     assert mx.array_equal(want, got).item()
-    assert epi.COUNTS == before
-    fused = epi.gated(out[:, :, :8], qp[:, :8], At, "dense")  # 8 rows: fused, still equal
+    assert before == epi.COUNTS
+    fused = epi.gated(
+        out[:, :, :8], qp[:, :8], At, "dense"
+    )  # 8 rows: fused, still equal
     assert mx.array_equal(want[:, :8], fused).item()
     assert epi.COUNTS["dense"] == before["dense"] + 1
 
@@ -134,7 +151,11 @@ def test_install_sees_through_the_ragged_kv_wrapper():
     """``blocks/kv.install`` wraps the base ``_attention`` (a full test run installs it first): the epilogue still finds upstream's."""
     from mlx_vlm.models.qwen3_5 import speculative_verifier as sv
 
-    original = epi._upstream(sv.Qwen3_5BatchInvariantForward.__dict__["_attention"], sv.__name__, "_attention")
+    original = epi._upstream(
+        sv.Qwen3_5BatchInvariantForward.__dict__["_attention"],
+        sv.__name__,
+        "_attention",
+    )
     assert original.__module__ == sv.__name__
 
     # a closure over the upstream function, as kv.install's wrapper has
