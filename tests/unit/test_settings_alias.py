@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
+import typer
 
 from yunshu_engine import settings
 
@@ -168,3 +169,34 @@ def test_plain_get_has_no_alias_overhead():
     baseline = bench(lambda: (os.environ.get(PLAIN), settings._file().get(PLAIN)))
     plain = bench(lambda: settings.get(PLAIN))
     assert plain < 2 * baseline
+
+
+def test_canonical_maps_alias_and_leaves_other_names():
+    assert settings.canonical(OLD) == NEW
+    assert settings.canonical(NEW) == NEW
+    assert settings.canonical(PLAIN) == PLAIN
+    assert settings.canonical("YUNSHU_NO_SUCH") == "YUNSHU_NO_SUCH"
+
+
+def test_config_command_accepts_an_alias_and_acts_on_the_new_name(capsys):
+    from yunshu_cli import config as cli_config
+
+    assert cli_config._name(OLD) == NEW
+    assert cli_config._name(NEW) == NEW
+    with pytest.raises(typer.Exit):  # fail(): an unknown name still exits
+        cli_config._name("YUNSHU_NO_SUCH_SETTING")
+
+
+def test_config_set_through_an_alias_writes_the_new_name(tmp_path):
+    target = tmp_path / "c.toml"
+    name = settings.canonical(OLD)
+    settings.write_config_value(name, "7", str(target))
+    assert NEW in target.read_text() or NEW.lower() in target.read_text().lower()
+    assert OLD not in target.read_text()
+
+
+def test_serve_set_and_console_write_resolve_aliases_statically():
+    # serve --set and the console settings write call canonical() before the registry check
+    # (an old name must not be rejected as unknown once a setting is renamed)
+    for rel in ("python/yunshu_cli/serve.py", "python/yunshu_gateway/routers/admin_settings.py"):
+        assert "settings.canonical(" in (ROOT / rel).read_text(), rel
