@@ -235,7 +235,6 @@
 1	python/yunshu_engine/spec_prefill.py	arg-type	Argument 1 to "float" has incompatible type "int | float | complex"; expected "str | Buffer | SupportsFloat | SupportsIndex"
 1	python/yunshu_engine/spec_prefill.py	arg-type	Argument 1 to "len" has incompatible type "int | float | complex | list[list_or_scalar] | list[int]"; expected "Sized"
 1	python/yunshu_engine/spec_prefill.py	no-any-return	Returning Any from function declared to return "array"
-1	python/yunshu_engine/spec_prefill_engine.py	assignment	Incompatible types in assignment (expression has type "PrefillEntry | None", variable has type "PrefillEntry")
 3	python/yunshu_engine/spec_schedule.py	no-any-return	Returning Any from function declared to return "float"
 1	python/yunshu_engine/spec_select.py	no-any-return	Returning Any from function declared to return "dict[Any, Any] | None"
 1	python/yunshu_engine/speculative_decoder.py	arg-type	Argument 1 to "append" of "list" has incompatible type "int | float | complex"; expected "int"
