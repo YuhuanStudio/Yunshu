@@ -11,21 +11,27 @@ from yunshu_engine.kernels import ragged_attention as ra
 def _model(head_k=128):
     attn = SimpleNamespace(
         is_linear=False,
-        self_attn=SimpleNamespace(head_dim=256, num_attention_heads=8, num_key_value_heads=1),
+        self_attn=SimpleNamespace(
+            head_dim=256, num_attention_heads=8, num_key_value_heads=1
+        ),
     )
     lin = SimpleNamespace(
         is_linear=True,
-        linear_attn=SimpleNamespace(head_k_dim=head_k, head_v_dim=128, conv_kernel_size=4),
+        linear_attn=SimpleNamespace(
+            head_k_dim=head_k, head_v_dim=128, conv_kernel_size=4
+        ),
     )
     return SimpleNamespace(layers=[attn, lin])
 
 
 def test_shape_constant_is_the_named_tuple():
-    assert tv.TREE_VERIFY_SHAPE == tv.TreeVerifyShape(128, 128, 4, 256, 8)
+    assert tv.TreeVerifyShape(128, 128, 4, 256, 8) == tv.TREE_VERIFY_SHAPE
 
 
 def test_monkeypatched_head_k_is_named_with_its_layer(monkeypatch):
-    monkeypatch.setattr(tv, "TREE_VERIFY_SHAPE", replace(tv.TREE_VERIFY_SHAPE, head_k=64))
+    monkeypatch.setattr(
+        tv, "TREE_VERIFY_SHAPE", replace(tv.TREE_VERIFY_SHAPE, head_k=64)
+    )
     reason = tv._shape_mismatch(_model())
     assert reason is not None
     assert "head_k" in reason and "layer 1" in reason
