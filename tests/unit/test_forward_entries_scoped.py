@@ -131,8 +131,9 @@ def test_every_submit_in_the_forward_files_is_on_the_scoped_executor_or_host_wor
 
 
 def test_the_runner_build_and_warm_up_run_inside_the_load_scope():
-    """``_build_batch_runner`` (it warms the family kernels) is called only from ``_load_impl``, which ``load`` runs in the
-    family scope; the warm-up prefill goes through the runner and so through the scoped executor."""
+    """``_build_batch_runner`` (it warms the family kernels) is called only from ``_finish_vlm_load``, and that only from
+    ``_load_impl``, which ``load`` runs in the family scope; the warm-up prefill goes through the runner and so through
+    the scoped executor."""
     tree = ast.parse(_src("vlm_engine.py"))
     for fn in ast.walk(tree):
         if isinstance(fn, ast.FunctionDef):
@@ -140,6 +141,11 @@ def test_the_runner_build_and_warm_up_run_inside_the_load_scope():
                 if (
                     isinstance(call, ast.Call)
                     and ast.unparse(call.func) == "self._build_batch_runner"
+                ):
+                    assert fn.name == "_finish_vlm_load", f"{fn.name}:{call.lineno}"
+                if (
+                    isinstance(call, ast.Call)
+                    and ast.unparse(call.func) == "self._finish_vlm_load"
                 ):
                     assert fn.name == "_load_impl", f"{fn.name}:{call.lineno}"
     load = next(
@@ -150,6 +156,9 @@ def test_the_runner_build_and_warm_up_run_inside_the_load_scope():
 
 def test_a_b_a_family_switch_gives_each_forward_its_own_switch_values():
     """Jobs A, B, A on one executor thread: each sees its own family's values for every bound switch (B's all differ)."""
+    from yunshu_engine.arch.qwen35.kernels.omlx import (
+        qwen35_verify_sdpa_split as seam,
+    )
     from yunshu_engine.blocks import kv
     from yunshu_engine.kernels import (
         arming,
@@ -175,10 +184,6 @@ def test_a_b_a_family_switch_gives_each_forward_its_own_switch_values():
             arming.configure_sum_policy(on)
 
     def observe():
-        from yunshu_engine.arch.qwen35.kernels.omlx import (
-            qwen35_verify_sdpa_split as seam,
-        )
-
         return (
             kv._STATE["dense_lane"],
             batch_invariant._STATE["active"],
