@@ -5,7 +5,8 @@ m3run_guard.py watch --stall-min M --arm TEXT -- KILL_ARGV...
     copies stdin (the remote job's merged output) to stdout. Once a line contains TEXT, silence for M
     minutes runs KILL_ARGV (m3run's remote kill by pid) and exits 124. M <= 0 disables the guard.
 m3run_guard.py status
-    reads the output of `m3run --status` on stdin and prints the lock holder and the queue.
+    reads the output of `m3run --status` on stdin and prints the lock holder and the queue; a queued job whose
+    client is gone (client_gone) is marked as an orphan.
 """
 
 from __future__ import annotations
@@ -47,17 +48,23 @@ def is_pytest_argv(argv: Sequence[str]) -> bool:
 
 
 def several_paths_in_one_arg(argv: Sequence[str]) -> bool:
-    """Pre-ship check: an argument with a space and a .py in it (a quoted file list)."""
-    return any(" " in a and ".py" in a for a in argv)
+    """Pre-ship check: a direct pytest call with one argument holding a space and a .py (a quoted file list).
+    A shell string (``bash -c "cd x && python -m pytest a.py b.py"``) is split by that shell, so it is not flagged."""
+    return is_pytest_argv(argv) and any(" " in a and ".py" in a for a in argv)
+
+
+def mentions_pytest(argv: Sequence[str]) -> bool:
+    """pytest run directly or inside a shell string: its exit 4/5 still means nothing ran."""
+    return is_pytest_argv(argv) or any("pytest" in a for a in argv)
 
 
 def nothing_ran_error(
     argv: Sequence[str], exit_code: int, output_tail: str
 ) -> str | None:
     """Loud message when a quoted file list was passed or pytest ran nothing (exit 4/5); else None."""
-    if any(" " in a and a.endswith(".py") for a in argv):
+    if several_paths_in_one_arg(argv):
         return ONE_ARG_MESSAGE
-    if exit_code in NOTHING_RAN_CODES and is_pytest_argv(argv):
+    if exit_code in NOTHING_RAN_CODES and mentions_pytest(argv):
         msg = f"m3run: NOTHING RAN (pytest exit {exit_code}) — this is not a pass"
         detail = next(
             (
@@ -179,6 +186,16 @@ def parse_status(text: str) -> tuple[int | None, list[Job]]:
     return now, jobs
 
 
+def client_gone(recorded_ppid: int | None, current_ppid: int | None) -> bool:
+    """True when a queued remote job's client is gone. The job's parent is the sshd session that spawned its
+    remote shell; when that session dies the job is reparented (to pid 1), so its ppid no longer matches the one
+    recorded at queue time. Unknown values are not evidence, so they give False. Mirrored by client_gone() in the
+    remote wrapper of scripts/dev/m3run."""
+    if recorded_ppid is None or current_ppid is None:
+        return False
+    return current_ppid <= 1 or current_ppid != recorded_ppid
+
+
 def _age(seconds: int) -> str:
     seconds = max(0, seconds)
     if seconds < 3600:
@@ -216,7 +233,11 @@ def render_status(text: str) -> str:
     for i, job in enumerate(queued, 1):
         queued_at = job.number("queued")
         waited = _age(now - queued_at) if queued_at is not None else "?"
-        out.append(f"  {i}. waiting {waited}  worktree: {job.fields.get('wt', '?')}")
+        orphan = client_gone(job.number("client"), job.number("ppid"))
+        tag = "  ORPHAN: client gone, it abandons itself on its next lock attempt" if orphan else ""
+        out.append(
+            f"  {i}. waiting {waited}  worktree: {job.fields.get('wt', '?')}{tag}"
+        )
         out.append(f"     command: {_cmd(job)}")
     if nolock:
         out.append(f"no-lock jobs running: {len(nolock)}")
