@@ -1822,13 +1822,22 @@ class Engine(LoadMixin):
             plan_load,
         )
 
+        from . import fallbacks
+
         total = self._memory_total_bytes()
         reserve = settings.get("YUNSHU_MEMORY_RESERVE_GB")
+        config = getattr(self, "_config", {}) or {}
+        kv_per_token = kv_bytes_per_token(config)
+        if kv_per_token == 0:
+            fallbacks.record(
+                "memory_plan_kv_unknown",
+                f"{config.get('model_type') or 'unknown'}: load plan with no readable KV geometry",
+            )
         return plan_load(
             total,
             weights,
             apc_gb,
-            kv_per_token=kv_bytes_per_token(getattr(self, "_config", {}) or {}),
+            kv_per_token=kv_per_token,
             reserve_bytes=(
                 int(float(reserve) * GIB)
                 if reserve is not None
