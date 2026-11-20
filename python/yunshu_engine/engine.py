@@ -703,7 +703,10 @@ class Engine(LoadMixin):
         loop = asyncio.get_running_loop()
         from .mlx_executor import sync_and_clear_cache
 
-        await loop.run_in_executor(cast(Any, self._executor), sync_and_clear_cache)
+        await loop.run_in_executor(
+            self._executor,  # type: ignore[arg-type]  # ScopedExecutor, not a concurrent.futures.Executor subclass
+            sync_and_clear_cache,
+        )
 
     def resolve_model_id(self, model_id: str) -> bool:
         return model_id in {
