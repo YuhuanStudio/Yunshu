@@ -165,6 +165,40 @@ def upcast_attention(ref_calls: list[int]) -> None:
     mx.fast.scaled_dot_product_attention = sdpa
 
 
+GDN_CALLS = [0]
+HYBRID_ARCHS = ("qwen3_5", "qwen4")
+
+
+def load_exactgdn():
+    """The serve process runs this file as a script (no package): fall back to a plain import from its own directory."""
+    try:
+        from . import exactgdn
+    except ImportError:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import exactgdn
+    return exactgdn
+
+
+def exact_gdn(arch: str) -> None:
+    """Reference arm: the GatedDeltaNet recurrence is the independent fp32 per-token one (exactgdn), not the served tree's kernel.
+    Fails closed when the family has GDN layers and no module could be patched."""
+    import importlib
+
+    import mlx.core as mx
+
+    exactgdn = load_exactgdn()
+
+    if arch not in HYBRID_ARCHS:
+        return
+    try:
+        importlib.import_module("mlx_vlm.models.qwen3_5.gated_delta")
+    except ImportError:
+        pass
+    n = exactgdn.install(mx, exactgdn.find_modules(), mx.fast, lambda s: mx.eval(s), GDN_CALLS)
+    if not n:
+        raise RuntimeError(f"kld reference: no gated_delta module to patch for {arch}")
+
+
 def install(arm: str, arch: str = "qwen4") -> None:
     import mlx.core as mx
     from mlx_vlm.generate.ar import PromptProcessingBatch
@@ -211,6 +245,7 @@ def install(arm: str, arch: str = "qwen4") -> None:
 
     if arm == "ref":
         upcast_attention(ref_calls)
+        exact_gdn(arch)
     if arm == "ref" and arch == "qwen4":
         original = l4.dispatch_qsa_attention
 
@@ -303,8 +338,10 @@ def install(arm: str, arch: str = "qwen4") -> None:
             next_lp=np.array(state["next"], dtype=np.float32),
             tokens=np.array(state["tokens"], dtype=np.int32),
             ref_calls=np.int64(ref_calls[0]),
+            **({"gdn_exact_calls": np.int64(GDN_CALLS[0])} if arm == "ref" and arch in HYBRID_ARCHS else {}),
         )
         ref_calls[0] = 0
+        GDN_CALLS[0] = 0
         tmp.rename(outdir / f"{wid}.npz")
         expect_file.unlink()
 
@@ -632,6 +669,27 @@ def serve_argv(arm: str, arch: str, model: str, sets: dict) -> list[str]:
 PYTHON = sys.executable  # replaced by `run` with the arm's interpreter
 
 
+def capture_env(args, steps: int) -> dict:
+    """The server env of a capture arm; --env extras win except the draft mode of a decode capture."""
+    env = {
+        "YUNSHU_VLM_DRAFT": "off",
+        "YUNSHU_VLM_APC_DISK": "0",
+        "YUNSHU_VLM_APC_MEMORY_GB": "0",
+        "YUNSHU_NEXT_TURN_PREFILL": "off",
+        "YUNSHU_CONSOLE": "0",
+        "YUNSHU_AUTH_DISABLED": "1",
+        # the reference must not use Yunshu's tile attention kernel: stock attention is what gets upcast
+        # the engine's tensor-unit sparse prefill wraps dispatch_qsa_attention at model load, outside
+        # the reference hook, and would answer every eligible call itself (ref == base, KLD 0)
+        **({"YUNSHU_PREFILL_ATTENTION": "stock", "YUNSHU_QSA_SPARSE_PREFILL": "0"} if args.arm == "ref" else {}),
+        **dict(kv.split("=", 1) for kv in args.env),
+    }
+    if steps:
+        # the decode hook forces tokens one step at a time; a speculative round never reaches it
+        env["YUNSHU_VLM_DRAFT"] = "off"
+    return env
+
+
 def run(args) -> None:
     """The windows of one shard for one arm. The job process is the harness's own tree; the server it starts is the arm's: its source
     tree (``--tree``) and, for an arm with its own virtual environment, its interpreter (``--python``)."""
@@ -658,19 +716,7 @@ def run(args) -> None:
     out = Path(args.out)
     rows = []
     if todo:
-        env = {
-            "YUNSHU_VLM_DRAFT": "off",
-            "YUNSHU_VLM_APC_DISK": "0",
-            "YUNSHU_VLM_APC_MEMORY_GB": "0",
-            "YUNSHU_NEXT_TURN_PREFILL": "off",
-            "YUNSHU_CONSOLE": "0",
-            "YUNSHU_AUTH_DISABLED": "1",
-            # the reference must not use Yunshu's tile attention kernel: stock attention is what gets upcast
-            # the engine's tensor-unit sparse prefill wraps dispatch_qsa_attention at model load, outside
-            # the reference hook, and would answer every eligible call itself (ref == base, KLD 0)
-            **({"YUNSHU_PREFILL_ATTENTION": "stock", "YUNSHU_QSA_SPARSE_PREFILL": "0"} if args.arm == "ref" else {}),
-            **dict(kv.split("=", 1) for kv in args.env),
-        }
+        env = capture_env(args, steps)
         sets = {kk: v for kk, v in env.items() if kk.startswith("YUNSHU_")}
         proc = {
             "KLD_CACHE_DIR": str(cache),

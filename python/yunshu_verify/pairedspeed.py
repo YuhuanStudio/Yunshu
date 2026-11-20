@@ -19,6 +19,7 @@ import math
 import os
 import random
 import statistics
+import threading
 import time
 import uuid
 from collections.abc import Callable, Iterable
@@ -45,6 +46,19 @@ COUNT_PROMPT = "Count upward from 1, writing each number followed by a space, an
 HEADERS = {"ttft_ms": "x-yunshu-ttft-ms", "decode_tps": "x-yunshu-decode-tps", "cached": "x-yunshu-cached-tokens"}
 DEFAULT_TOKENS = (1024, 8192)  # the TTFT sizes when --ctx is not given (the old 70 and 560 facts at about 14.6 tokens each)
 TTFT_KINDS = ("ttft_cold", "ttft_warm", "ttft_prefix")
+LONG_TOKENS = 32768  # a prompt this long is a long-context workload: a cold prefill is minutes (27B 128K: 189 s), so pair counts and chunks shrink
+LONG_MIN_PAIRS = 4  # the decision floor of a long workload (a prefill is near-deterministic; ten pairs of 128K would be an hour)
+LONG_MAX_PAIRS = 5
+LONG_CHUNK = (
+    2  # blocks per arm residency when only one arm fits (each swap is a model load)
+)
+HEARTBEAT_S = 30.0  # a request in flight emits a heartbeat this often (one mechanism for every long request: gpuq's stall clock, the events file)
+TIMEOUT_BASE_S = 300.0
+TIMEOUT_S_PER_TOKEN = 0.012  # about 8x the measured 27B cold prefill (1.5 ms/token), so a slow machine is not a timeout but a hang is
+PREFILL_S_PER_TOKEN = (
+    0.0015  # measured 27B cold prefill (189 s at 128K): sizes the budget of a long run
+)
+LOAD_S = 300.0  # one server start (a 27B load plus warm-up)
 
 
 # decode speed depends on the text (speculative acceptance differs between prose, code and Chinese): one decode workload per kind
@@ -100,6 +114,89 @@ def agent_bodies(directory: str | os.PathLike | None = None) -> dict[str, dict]:
     return out
 
 
+def is_long(size: int) -> bool:
+    return size >= LONG_TOKENS
+
+
+def request_timeout_s(tokens: int) -> float:
+    """The client timeout of one request, sized from its prompt tokens (a fixed 600 s was too short for a slow 128K prefill and absurd for 1K)."""
+    return TIMEOUT_BASE_S + max(0, tokens) * TIMEOUT_S_PER_TOKEN
+
+
+def ttft_cell_est_s(tokens: Iterable[int], max_reps: int = 5) -> float:
+    """Wall time of the ``ttft`` cell at these token targets: up to ``max_reps`` cold prefills, the warm-up and the warm reps per size. The cell's
+    fixed est_s (600 s) fits 32K only; at 128K a 27B cold prefill alone is 189 s and the job timeout derived from it killed the run."""
+    return sum((max_reps + 2) * t * PREFILL_S_PER_TOKEN + 30.0 for t in tokens)
+
+
+def min_n(w: "Workload", group: int = 1) -> int:
+    """Pairs (or arm swaps, when ``group`` > 1) before a decision."""
+    if is_long(w.size):
+        return LONG_MIN_PAIRS if group == 1 else 2
+    return MIN_PAIRS if group == 1 else MIN_GROUPS
+
+
+def plan_long(sizes: Iterable[int], resident: bool) -> dict:
+    """Budget and chunk of a run whose ``--ctx`` has a long target: enough for ``LONG_MIN_PAIRS`` blocks of every workload on both arms
+    (cold prefill twice per pair: the sample and its warm-up) plus the loads. Empty when no target is long."""
+    big = [s for s in sizes if is_long(s)]
+    if not big:
+        return {}
+    per_block = sum(2 * 2 * s * PREFILL_S_PER_TOKEN for s in big)
+    loads = 2 if resident else 2 * LONG_MIN_PAIRS // LONG_CHUNK
+    return {
+        "budget_s": round(LONG_MIN_PAIRS * per_block * 1.25 + loads * LOAD_S),
+        "chunk": LONG_CHUNK,
+        "block_s": round(per_block),
+    }
+
+
+class _Beat:
+    emit: Callable[[dict], None] | None = None
+
+
+def set_heartbeat(emit: Callable[[dict], None] | None) -> None:
+    _Beat.emit = emit
+
+
+class beating:
+    """Context manager: while a request is in flight, emit ``{"t": "hb", "what", "elapsed_s"}`` every ``HEARTBEAT_S`` (VF-HB1). A worker that
+    prints only per finished pair is silent for the length of a cold 128K prefill and gets stopped as stalled."""
+
+    def __init__(self, what: str, every: float | None = None):
+        self.what, self.every, self._stop, self._t = (
+            what,
+            HEARTBEAT_S if every is None else every,
+            threading.Event(),
+            None,
+        )
+
+    def __enter__(self):
+        emit, t0 = _Beat.emit, time.monotonic()
+        if emit is None:
+            return self
+
+        def loop():
+            while not self._stop.wait(self.every):
+                emit(
+                    {
+                        "t": "hb",
+                        "what": self.what,
+                        "elapsed_s": round(time.monotonic() - t0, 1),
+                    }
+                )
+
+        self._t = threading.Thread(target=loop, daemon=True)
+        self._t.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        if self._t is not None:
+            self._t.join(timeout=2)
+        return False
+
+
 def ctx_sizes(ctx: str | None) -> list[int]:
     """The TTFT token targets of ``--ctx`` (``1024,8192``), or the defaults. ValueError on a non-integer, a target under 64 tokens, or
     two targets with one metric label (``1000,1024`` would share ``1k``)."""
@@ -135,10 +232,10 @@ def fit_targets(workloads: Iterable[Workload], count: Callable[[str], int]) -> d
 def default_workloads(sizes: Iterable[int] = DEFAULT_TOKENS, decode_pairs: int = 60, bodies: Iterable[str] = ()) -> list[Workload]:
     out = [Workload("decode", 0, decode_pairs, tag=t) for t in PROMPTS]
     for n in sizes:
-        out.append(Workload("ttft_warm", n, 80))
+        out.append(Workload("ttft_warm", n, LONG_MAX_PAIRS if is_long(n) else 80))
         if n >= PREFIX_MIN_TOKENS:  # a hybrid model snapshots every 2048 tokens: a shorter prefix is not reusable with a new tail
-            out.append(Workload("ttft_prefix", n, 40))
-        out.append(Workload("ttft_cold", n, 12 if n <= 2048 else 8))
+            out.append(Workload("ttft_prefix", n, LONG_MAX_PAIRS if is_long(n) else 40))
+        out.append(Workload("ttft_cold", n, LONG_MAX_PAIRS if is_long(n) else 12 if n <= 2048 else 8))
     for b in bodies:  # real agent traffic: a recorded request cold (nonce) and its follow-up on a warm prefix
         out += [Workload("agentic_cold", 0, 8, tag=b), Workload("agentic_warm", 0, 30, tag=b)]
     return out
@@ -224,7 +321,7 @@ def summarize(w: Workload, base: list[float], cand: list[float], tol_pct: float 
     worse_lo, worse_hi = (sign * hi, sign * lo) if sign < 0 else (lo, hi)
     worse_med = sign * med
     small = w.metric == "ttft_ms" and abs(statistics.median(cand) - statistics.median(base)) < ABS_FLOOR_MS
-    if n < (MIN_PAIRS if group == 1 else MIN_GROUPS):
+    if n < min_n(w, group):
         verdict = "inconclusive"
     elif worse_lo > tol_pct and not small:
         verdict = "regression"
@@ -266,11 +363,13 @@ def header_float(resp, key: str) -> float | None:
 def ask(client, model: str, text: str, max_tokens: int, timeout: float = 600.0) -> dict:
     """One non-streaming request: the engine's own numbers (response headers) and the client wall time."""
     t0 = time.perf_counter()
-    r = client.post(
-        "/v1/chat/completions",
-        json={"model": model, "messages": [{"role": "user", "content": text}], "max_tokens": max_tokens, "temperature": 0, "enable_thinking": False},
-        timeout=timeout,
-    )
+    timeout = max(timeout, request_timeout_s(len(text) // 3))  # a prompt's tokens are at least a third of its characters
+    with beating(f"{model} {len(text)} chars"):
+        r = client.post(
+            "/v1/chat/completions",
+            json={"model": model, "messages": [{"role": "user", "content": text}], "max_tokens": max_tokens, "temperature": 0, "enable_thinking": False},
+            timeout=timeout,
+        )
     wall = (time.perf_counter() - t0) * 1000.0
     if r.status_code != 200:
         raise RuntimeError(f"POST /v1/chat/completions -> {r.status_code}: {r.text[:200]}")
@@ -332,7 +431,9 @@ class Sampler:
 
     def post(self, body: dict, max_tokens: int) -> dict:
         t0 = time.perf_counter()
-        r = self.client.post("/v1/chat/completions", json={**body, "max_tokens": max_tokens, "temperature": 0, "stream": False}, timeout=900)
+        size = len(json.dumps(body)) // 3
+        with beating(f"{self.model} body {size} tok"):
+            r = self.client.post("/v1/chat/completions", json={**body, "max_tokens": max_tokens, "temperature": 0, "stream": False}, timeout=max(900.0, request_timeout_s(size)))
         wall = (time.perf_counter() - t0) * 1000.0
         if r.status_code != 200:
             raise RuntimeError(f"POST /v1/chat/completions -> {r.status_code}: {r.text[:200]}")
@@ -405,10 +506,11 @@ def ready(w: Workload, row: dict) -> bool:
 
 def decide(run: Run, live: list[Workload], block: int, tol_pct: float, group: int = 1) -> list[Workload]:
     """The workloads still sampling after ``block`` blocks: those whose interval is not narrow enough and whose cap is not reached."""
-    if block < (MIN_PAIRS if group == 1 else MIN_GROUPS * group):
-        return live
     nxt = []
     for w in live:
+        if block < min_n(w, group) * group:
+            nxt.append(w)
+            continue
         p = run.pairs[w.name]
         row = summarize(w, p["base"], p["cand"], tol_pct, group)
         if ready(w, row):
@@ -475,11 +577,14 @@ def run_pairs(
     live = list(workloads)
     t0 = clock()
     block = 0
-    while live and clock() - t0 < budget_s:
+    last = 0.0  # the length of the previous round: a round that cannot finish inside the budget is not started (the job would be killed mid-request, with no result row)
+    while live and clock() - t0 + last < budget_s:
+        t_round = clock()
         if chunk > 1:  # one resident server at a time: ``chunk`` blocks on one arm, then the same blocks on the other
             run_chunk(arms, live, run, block, chunk, emit)
             block += chunk
             live = decide(run, live, block, tol_pct, chunk)
+            last = clock() - t_round
             continue
         for i, w in enumerate(list(live)):
             order = ("base", "cand") if (block + i) % 2 == 0 else ("cand", "base")
@@ -493,8 +598,9 @@ def run_pairs(
                 run.failed[w.name] = str(exc)[:300]
                 live.remove(w)
         block += 1
-        if block % CHECK_EVERY == 0:
+        if block % CHECK_EVERY == 0 or any(is_long(w.size) for w in live):  # a long block is minutes: the cap is checked every block
             live = decide(run, live, block, tol_pct)
+        last = clock() - t_round
     for w in live:
         run.stopped.setdefault(w.name, "time budget")
     rows = []
@@ -560,6 +666,7 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=None) -> 
     from .session import SESSION_ENV
     from .target import Server
 
+    set_heartbeat(emit)
     factory = server_factory or Server
     workloads = [Workload(**w) for w in spec["workloads"]]
     arms_spec = {a["name"]: a for a in spec["arms"]}
@@ -586,12 +693,49 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=None) -> 
             cur: dict = {}
             arms = {n: Lazy(n, lambda n=n: start(n), cur) for n in ("base", "cand")}
             chunk = int(spec.get("chunk", 6))
+        emit({"t": "plan", "chunk": chunk, "budget_s": spec.get("budget_s"), "resident": bool(spec.get("resident", True))})
         run, rows = run_pairs(arms, workloads, tol_pct=float(spec.get("tol_pct", TOL_PCT)), budget_s=float(spec.get("budget_s", 600)), chunk=chunk, emit=emit)
         verdict, why = overall(rows)
         emit({"t": "result", "rows": rows, "verdict": verdict, "why": why, "resident": bool(spec.get("resident", True))})
     finally:
+        set_heartbeat(None)
         for s in servers:
             try:
                 s.stop()
             except Exception:  # a server that is already gone
                 pass
+
+
+def rows_from_events(
+    events: Iterable[dict],
+    workloads: Iterable[Workload],
+    tol_pct: float = TOL_PCT,
+    group: int = 1,
+) -> tuple[list[dict], list[str]]:
+    """Summary rows rebuilt from the ``pair`` events of a worker that ended before its ``result`` row (killed by the budget or a stall):
+    the pairs it measured are a partial measurement, never a verdict. Returns the rows and the INCONCLUSIVE lines."""
+    ws = {w.name: w for w in workloads}
+    pairs: dict[str, dict[str, list[float]]] = {n: {"base": [], "cand": []} for n in ws}
+    for e in events:
+        if e.get("t") == "pair" and e.get("workload") in pairs:
+            pairs[e["workload"]]["base"].append(float(e["base"]))
+            pairs[e["workload"]]["cand"].append(float(e["cand"]))
+    rows = [
+        summarize(w, pairs[n]["base"], pairs[n]["cand"], tol_pct, group)
+        for n, w in ws.items()
+        if pairs[n]["base"]
+    ]
+    rows = [
+        {
+            **r,
+            "verdict": "inconclusive"
+            if r["verdict"] in ("ok", "improvement", "regression")
+            else r["verdict"],
+            "partial": True,
+        }
+        for r in rows
+    ]
+    return rows, [
+        f"{r['metric']}: partial, {r['n_pairs']} pairs before the job ended (delta {r.get('delta_pct')}%, CI {r.get('ci_pct')})"
+        for r in rows
+    ]
