@@ -47,12 +47,14 @@ def install(**fields: int | bool) -> None:
         write_module = scope.put(f"arming_{key}", value) and write_module
     if write_module:
         _state = replace(_state, **fields)
+        scope.refresh()
 
 
 def reset() -> None:
     """Back to nothing armed (tests; a model unload)."""
     global _state
     _state = Arming()
+    scope.refresh()
 
 
 def set_stock_rows(rows: int) -> None:
@@ -85,25 +87,45 @@ def current() -> Arming:
     return replace(base, **over) if over else base
 
 
-def stock_rows() -> int:
+def _stock_rows_slow() -> int:
     over = _scope.get()
     if over is not None and "stock_rows" in over:
         return over["stock_rows"]
     return scope.flag("arming_stock_rows", 0, _state.stock_rows)
 
 
-def sum_policy() -> bool:
+def _sum_policy_slow() -> bool:
     over = _scope.get()
     if over is not None and "sum_policy" in over:
         return over["sum_policy"]
     return scope.flag("arming_sum_policy", False, _state.sum_policy)
 
 
-def sum_reuse() -> bool:
+def _sum_reuse_slow() -> bool:
     over = _scope.get()
     if over is not None and "sum_reuse" in over:
         return over["sum_reuse"]
     return scope.flag("arming_sum_reuse", False, _state.sum_reuse)
+
+
+def stock_rows() -> int:
+    got = scope.frame_value("arming_stock_rows")
+    return _stock_rows_slow() if got is scope.MISS else got
+
+
+def sum_policy() -> bool:
+    got = scope.frame_value("arming_sum_policy")
+    return _sum_policy_slow() if got is scope.MISS else got
+
+
+def sum_reuse() -> bool:
+    got = scope.frame_value("arming_sum_reuse")
+    return _sum_reuse_slow() if got is scope.MISS else got
+
+
+scope.register("arming_stock_rows", _stock_rows_slow)
+scope.register("arming_sum_policy", _sum_policy_slow)
+scope.register("arming_sum_reuse", _sum_reuse_slow)
 
 
 @contextlib.contextmanager
@@ -114,7 +136,9 @@ def scoped(**fields: int | bool) -> Iterator[Arming]:
         raise TypeError(f"unknown arming field(s) {sorted(unknown)}; known: {FIELDS}")
     merged = {**(_scope.get() or {}), **fields}
     token = _scope.set(merged)
+    scope.refresh()
     try:
         yield current()
     finally:
         _scope.reset(token)
+        scope.refresh()

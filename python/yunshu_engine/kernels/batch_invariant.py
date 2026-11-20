@@ -36,7 +36,9 @@ logger = logging.getLogger(__name__)
 
 MAX_ROWS = 8
 MIN_ROWS = 4
-_STATE: dict = {"installed": False, "active": True, "providers": None}
+_STATE: dict = scope.Watched(
+    {"installed": False, "active": True, "providers": None}, switches=("active",)
+)
 
 
 @dataclass(frozen=True)
@@ -61,8 +63,16 @@ def set_active(active: bool) -> None:
         _STATE["active"] = bool(active)
 
 
-def _active() -> bool:
+def _active_slow() -> bool:
     return bool(scope.flag("bi_active", True, _STATE["active"]))
+
+
+def _active() -> bool:
+    got = scope.frame_value("bi_active")
+    return _active_slow() if got is scope.MISS else got
+
+
+scope.register("bi_active", _active_slow)
 
 
 def scaled_linear_types() -> tuple:

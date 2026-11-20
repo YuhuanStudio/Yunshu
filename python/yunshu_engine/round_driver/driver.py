@@ -58,7 +58,7 @@ from ..blocks.speculative import Proposal, accept, commit_rows
 from ..cache_prefill import reserve_prompt_kv
 from ..constrained_spec import forced_tokens
 from ..constraint_eos import GrammarDeadEndError
-from ..kernels import preempt
+from ..kernels import preempt, scope
 from ..keyed_sampling import top_k_filter, top_p_filter
 from ..prompt_ids import ids_array
 from ..serving.work_scheduler import (
@@ -1878,14 +1878,17 @@ class RoundDriver:
                         if pf is not None:
                             pf.begin(len(it.row.req.ids), it.start, it.end)
                         got: list[mx.array] = []
-                        out = self.layer.prefill(
-                            it.row,
-                            it.seg,
-                            it.start,
-                            it.end,
-                            capture_ids=self.dflash.capture_ids if self.dflash else (),
-                            captured=got if self.dflash else None,
-                        )
+                        with scope.frame():  # the family switches are read once per forward (kernels/scope.py)
+                            out = self.layer.prefill(
+                                it.row,
+                                it.seg,
+                                it.start,
+                                it.end,
+                                capture_ids=self.dflash.capture_ids
+                                if self.dflash
+                                else (),
+                                captured=got if self.dflash else None,
+                            )
                         if out is not None:
                             parts.append(out)
                         if (
@@ -2177,7 +2180,8 @@ class RoundDriver:
         for row, n in zip(rows, lens, strict=True):
             self.batch.begin_window(row, int(n))
         try:
-            return self.batch.forward(lens, tokens)
+            with scope.frame():  # the family switches are read once per forward (kernels/scope.py)
+                return self.batch.forward(lens, tokens)
         except BaseException:
             self.batch.abort()
             raise

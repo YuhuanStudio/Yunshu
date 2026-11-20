@@ -118,7 +118,9 @@ def _stock_batch_kv_classes() -> tuple:
     return hit
 
 
-_STATE: dict = {"installed": False, "format": None, "dense_lane": False}
+_STATE: dict = scope.Watched(
+    {"installed": False, "format": None, "dense_lane": False}, switches=("dense_lane",)
+)
 
 
 def supports(language_model: Any) -> bool:
@@ -167,7 +169,15 @@ def set_dense_lane(active: bool) -> None:
 
 def dense_lane_active() -> bool:
     """Whether single-row KVCache attention currently routes through the ragged kernel."""
+    got = scope.frame_value("dense_lane")
+    return _dense_lane_slow() if got is scope.MISS else got
+
+
+def _dense_lane_slow() -> bool:
     return bool(scope.flag("dense_lane", False, _STATE["dense_lane"]))
+
+
+scope.register("dense_lane", _dense_lane_slow)
 
 
 def _lane_length(cache: Any) -> int | None:

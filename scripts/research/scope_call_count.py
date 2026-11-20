@@ -9,6 +9,7 @@ count and the calls per layer. Run through gpuq (it loads a model). ``Counter`` 
 from __future__ import annotations
 
 import collections
+import contextlib
 import json
 import sys
 
@@ -57,24 +58,43 @@ def main(family: str, steps: int = 6) -> int:
     with scope.family_scope(registry.load_hooks(config).family):
         mx.random.seed(3)
         prompt = mx.random.randint(0, 200, (1, 24))
-        if hasattr(lm, "make_cache"):
-            cache = lm.make_cache()
-        else:
+
+        def fresh_cache():
+            if hasattr(lm, "make_cache"):
+                return lm.make_cache()
             from mlx_lm.models.cache import make_prompt_cache
 
-            cache = make_prompt_cache(lm)
-        out = fim._logits(lm(prompt, cache=cache))
-        mx.eval(out)
-        tok = mx.argmax(out[:, -1], axis=-1, keepdims=True)
-        counter = Counter()
-        counter.wrap(scope, ("flag", "lookup", "current"))
-        try:
-            for _ in range(steps):
-                out = fim._logits(lm(tok, cache=cache))
-                mx.eval(out)
-                tok = mx.argmax(out[:, -1], axis=-1, keepdims=True)
-        finally:
-            counter.restore()
+            return make_prompt_cache(lm)
+
+        results, logits_by_mode = {}, {}
+        for mode in ("slow", "frame"):
+            cache = fresh_cache()
+            out = fim._logits(lm(prompt, cache=cache))
+            mx.eval(out)
+            tok = mx.argmax(out[:, -1], axis=-1, keepdims=True)
+            counter = Counter()
+            counter.wrap(scope, ("flag", "lookup", "current"))
+            logits = []
+            try:
+                for _ in range(steps):
+                    # "frame" is how the round driver runs a forward: switches resolved once (kernels/scope.py)
+                    with scope.frame() if mode == "frame" else contextlib.nullcontext():
+                        out = fim._logits(lm(tok, cache=cache))
+                        mx.eval(out)
+                    logits.append(out)
+                    tok = mx.argmax(out[:, -1], axis=-1, keepdims=True)
+            finally:
+                counter.restore()
+            results[mode], logits_by_mode[mode] = counter, logits
+            print(f"MODE {mode}: scope reads per decode forward {counter.total() / steps:.1f}")
+        same = all(
+            bool(mx.array_equal(a, b))
+            for a, b in zip(logits_by_mode["slow"], logits_by_mode["frame"], strict=True)
+        )
+        print(f"LOGITS slow == frame bitwise over {steps} steps: {same}")
+        counter = results["slow"]
+        if not same:
+            return 1
     per_step = counter.total() / steps
     print(
         f"family {family}: layers {layers}, scope reads per decode forward {per_step:.1f}"

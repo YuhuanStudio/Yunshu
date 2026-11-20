@@ -38,13 +38,16 @@ logger = logging.getLogger(__name__)
 BQ, BK, BD, WM, WN = 32, 32, 256, 2, 2
 MIN_ROWS = 1024
 _SCALE = BD**-0.5
-_STATE: dict[str, Any] = {
-    "installed": False,
-    "enabled": False,
-    "dispatches": 0,
-    "stock": 0,
-    "why": {},
-}
+_STATE: dict[str, Any] = scope.Watched(
+    {
+        "installed": False,
+        "enabled": False,
+        "dispatches": 0,
+        "stock": 0,
+        "why": {},
+    },
+    switches=("enabled",),
+)
 
 
 @cache
@@ -268,8 +271,16 @@ def arithmetic_id() -> str:
     )
 
 
-def enabled() -> bool:
+def _enabled_slow() -> bool:
     return bool(scope.flag("attn_enabled", False, _STATE["enabled"]))
+
+
+def enabled() -> bool:
+    got = scope.frame_value("attn_enabled")
+    return _enabled_slow() if got is scope.MISS else got
+
+
+scope.register("attn_enabled", _enabled_slow)
 
 
 def dispatches() -> int:

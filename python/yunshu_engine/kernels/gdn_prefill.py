@@ -25,13 +25,17 @@ from . import gdn_qk_eps, scope
 logger = logging.getLogger(__name__)
 
 MIN_TOKENS = 64
-_STATE = {
-    "installed": False,
-    "enabled": False,
-    "chunked": True,
-    "bypass": 0,
-    "split": False,
-}
+_STATE = scope.Watched(
+    {
+        "installed": False,
+        "enabled": False,
+        "chunked": True,
+        "bypass": 0,
+        "split": False,
+        "apc_aligned": False,
+    },
+    switches=("enabled", "chunked", "split", "apc_aligned"),
+)
 
 
 _PREFILL: ContextVar[bool] = ContextVar("split_invariant_prefill", default=False)
@@ -95,18 +99,38 @@ def configure_split(
         )
 
 
-def apc_aligned() -> bool:
+def _apc_aligned_slow() -> bool:
     scoped = scope.lookup("apc_aligned")
-    return bool((_STATE.get("apc_aligned") if scoped is None else scoped) and split_enabled())
+    return bool((_STATE.get("apc_aligned") if scoped is None else scoped) and _split_enabled_slow())
 
 
-def _enabled() -> bool:
+def _enabled_slow() -> bool:
     return bool(scope.flag("gdn_enabled", False, _STATE["enabled"]))
 
 
-def split_enabled() -> bool:
+def _split_enabled_slow() -> bool:
     scoped = scope.lookup("split")
-    return bool((_STATE["split"] if scoped is None else scoped) and _enabled())
+    return bool((_STATE["split"] if scoped is None else scoped) and _enabled_slow())
+
+
+def apc_aligned() -> bool:
+    got = scope.frame_value("gdn_apc_aligned")
+    return _apc_aligned_slow() if got is scope.MISS else got
+
+
+def _enabled() -> bool:
+    got = scope.frame_value("gdn_enabled")
+    return _enabled_slow() if got is scope.MISS else got
+
+
+def split_enabled() -> bool:
+    got = scope.frame_value("gdn_split_enabled")
+    return _split_enabled_slow() if got is scope.MISS else got
+
+
+scope.register("gdn_apc_aligned", _apc_aligned_slow)
+scope.register("gdn_enabled", _enabled_slow)
+scope.register("gdn_split_enabled", _split_enabled_slow)
 
 
 # Match MLX RMSNorm's four consecutive values per SIMD lane, including the
@@ -404,9 +428,17 @@ def kernel_id() -> str:
     )
 
 
-def _chunked() -> bool:
+def _chunked_slow() -> bool:
     scoped = scope.lookup("chunked")
     return bool(_STATE["chunked"] if scoped is None else scoped)
+
+
+def _chunked() -> bool:
+    got = scope.frame_value("gdn_chunked")
+    return _chunked_slow() if got is scope.MISS else got
+
+
+scope.register("gdn_chunked", _chunked_slow)
 
 
 def install(chunked: bool = True, family: str | None = None) -> bool:

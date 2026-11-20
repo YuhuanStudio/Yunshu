@@ -44,7 +44,7 @@ import struct
 import mlx.core as mx
 
 from yunshu_engine.arch.qwen35.kernels.omlx.qwen35_verify_qmm import is_row_exact_armed
-from yunshu_engine.kernels import gpu_probe
+from yunshu_engine.kernels import gpu_probe, scope
 
 logger = logging.getLogger(__name__)
 
@@ -61,16 +61,22 @@ def set_model_row_exact(flag: bool, family: str | None = None) -> None:
     global _MODEL_ROW_EXACT
     _MODEL_ROW_EXACT = bool(flag)
     if family is not None:
-        from yunshu_engine.kernels import scope
-
         scope.set_state(family, row_exact=bool(flag))
+    else:
+        scope.refresh()
+
+
+def _model_row_exact_slow() -> bool:
+    scoped = scope.lookup("row_exact")
+    return _MODEL_ROW_EXACT if scoped is None else bool(scoped)
 
 
 def _model_row_exact() -> bool:
-    from yunshu_engine.kernels import scope
+    got = scope.frame_value("row_exact")
+    return _model_row_exact_slow() if got is scope.MISS else got
 
-    scoped = scope.lookup("row_exact")
-    return _MODEL_ROW_EXACT if scoped is None else bool(scoped)
+
+scope.register("row_exact", _model_row_exact_slow)
 
 
 # MLX fast::ScaledDotProductAttention routes to the vector kernel only while

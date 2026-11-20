@@ -208,6 +208,7 @@ def enable() -> bool:
     global _enabled, _dispatches
     if scope.put("nax_enabled", False):
         _enabled = False
+        scope.refresh()
     _dispatches = 0
     if not mlx_supported():
         return False
@@ -219,6 +220,7 @@ def enable() -> bool:
         return False
     if scope.put("nax_enabled", True):
         _enabled = True
+        scope.refresh()
     return True
 
 
@@ -234,14 +236,23 @@ def m5_class() -> bool:
     return bool(c.nax and c.m5_fragments)
 
 
-def enabled() -> bool:
+def _enabled_slow() -> bool:
     return bool(scope.flag("nax_enabled", False, _enabled))
+
+
+def enabled() -> bool:
+    got = scope.frame_value("nax_enabled")
+    return _enabled_slow() if got is scope.MISS else got
+
+
+scope.register("nax_enabled", _enabled_slow)
 
 
 def disable() -> None:
     global _enabled, _dispatches
     if scope.put("nax_enabled", False):
         _enabled = False
+        scope.refresh()
     _dispatches = 0
 
 
