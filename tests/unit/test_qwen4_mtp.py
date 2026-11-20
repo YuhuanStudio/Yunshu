@@ -171,7 +171,7 @@ def test_tiny_target_has_multimodal_rope_configuration():
 
 
 def test_common_loader_sanitizes_target_once():
-    from yunshu_engine.vlm_load import _prepare_vlm_weights
+    from yunshu_engine.engine_load import _prepare_vlm_weights
 
     calls = []
     model = SimpleNamespace(sanitize=lambda w: calls.append(w) or {"converted": 1})

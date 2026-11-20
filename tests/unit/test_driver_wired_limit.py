@@ -30,10 +30,10 @@ def wired(monkeypatch):
 def test_a_large_model_holds_the_wired_limit_through_the_slice_and_idle_trim_gives_it_back(
     wired,
 ):
-    from yunshu_engine.vlm_batch_runner import VLMBatchRunner
+    from yunshu_engine.batch_runner import BatchRunner
 
     model = nn.Sequential(nn.Linear(8, 8), nn.Linear(8, 8))  # 576 B > half of 100
-    runner = VLMBatchRunner(model=model, processor=None)
+    runner = BatchRunner(model=model, processor=None)
     runner._drive_slice(resubmit=False)
     runner._drive_slice(resubmit=False)
     assert wired == [
@@ -44,7 +44,7 @@ def test_a_large_model_holds_the_wired_limit_through_the_slice_and_idle_trim_giv
 
 
 def test_a_small_model_leaves_the_wired_limit_alone(wired, monkeypatch):
-    from yunshu_engine.vlm_batch_runner import VLMBatchRunner
+    from yunshu_engine.batch_runner import BatchRunner
 
     monkeypatch.setattr(
         mx,
@@ -52,6 +52,6 @@ def test_a_small_model_leaves_the_wired_limit_alone(wired, monkeypatch):
         lambda: {"max_recommended_working_set_size": 10**12},
         raising=False,
     )
-    runner = VLMBatchRunner(model=nn.Linear(2, 2), processor=None)
+    runner = BatchRunner(model=nn.Linear(2, 2), processor=None)
     runner._drive_slice(resubmit=False)
     assert wired == []

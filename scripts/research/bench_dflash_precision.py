@@ -147,7 +147,7 @@ def main():
         sample_kw = {}
         if seed is not None:
             from yunshu_engine.keyed_sampling import KeyedSampler
-            from yunshu_engine.vlm_batch_runner import RowParams
+            from yunshu_engine.batch_runner import RowParams
 
             sample_kw["sampler"] = KeyedSampler(
                 RowParams(temperature=0.7, top_p=0.9, top_k=40, min_p=0.0), seed

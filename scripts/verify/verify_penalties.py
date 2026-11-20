@@ -38,9 +38,9 @@ async def main() -> int:
     if not os.path.exists(MODEL):
         print("SKIP: model not mounted")
         return 0
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    eng = VLMEngine(MODEL, text_mode=True)
+    eng = Engine(MODEL, text_mode=True)
     await eng.start()
 
     checks: dict[str, bool] = {}

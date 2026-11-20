@@ -24,7 +24,7 @@ def test_gdn_families_on_the_generic_layer_are_the_declared_ones():
 
 
 def test_the_generic_layer_is_defined_as_the_stock_forward():
-    src = (Path(__file__).resolve().parents[2] / "python/yunshu_engine/vlm_engine.py").read_text()
+    src = (Path(__file__).resolve().parents[2] / "python/yunshu_engine/engine.py").read_text()
     assert "its own upstream forward per row, no drafter, no verify" in src
     assert "no lane projections (the stock arithmetic is the contract there)" in src
 

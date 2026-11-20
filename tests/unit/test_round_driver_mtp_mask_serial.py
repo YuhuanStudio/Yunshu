@@ -10,11 +10,12 @@ test_round_driver.py (random weights, so the greedy masked choice is driven by t
 
 from __future__ import annotations
 
-from tests.unit.driver_layers import layer_for
 import json
 
 import numpy as np
 import pytest
+
+from tests.unit.driver_layers import layer_for
 
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("llguidance")
@@ -26,10 +27,10 @@ from tests.unit.test_round_driver import (  # noqa: E402
     one_atom_prefill_segments,  # noqa: F401  (autouse: pins prefill of the tiny model)
     restore_probe_lane_mode,  # noqa: F401  (autouse)
 )
+from yunshu_engine.batch_runner import ConstraintProcessor  # noqa: E402
 from yunshu_engine.constrained_spec import ConstraintGuide  # noqa: E402
 from yunshu_engine.grammar_constraint import ConstraintFactory  # noqa: E402
 from yunshu_engine.round_driver.driver import Request, RoundDriver  # noqa: E402
-from yunshu_engine.vlm_batch_runner import ConstraintProcessor  # noqa: E402
 
 VOCAB = 512
 N = 40

@@ -323,7 +323,7 @@ if TL_OUT:
 
     sys.meta_path.insert(0, _ReplayFinder())
     sys.meta_path.insert(0, _PoolFinder())
-RUNNER = "yunshu_engine.vlm_batch_runner"
+RUNNER = "yunshu_engine.batch_runner"
 _TRACED = (
     "t_submit",
     "t_admit",
@@ -534,9 +534,9 @@ def patch_runner(mod):
             "_finish",
             "_admit_driver",
         ):
-            wrap_tl(mod.VLMBatchRunner, name, f"runner.{name}")
+            wrap_tl(mod.BatchRunner, name, f"runner.{name}")
     if MEM_OUT:
-        wrap_mem(mod.VLMBatchRunner)
+        wrap_mem(mod.BatchRunner)
 
 
 MEM_OUT = os.environ.get("PB2_MEM_OUT")

@@ -204,7 +204,7 @@ def build_qwen35_dir(
     mtp: bool = False,
     repeater: bool = False,
 ) -> Path:
-    """A tiny random hybrid ``qwen3_5`` VLM checkpoint dir (mlx-vlm layout) that VLMEngine loads:
+    """A tiny random hybrid ``qwen3_5`` VLM checkpoint dir (mlx-vlm layout) that Engine loads:
     fp32 by default, because bf16 prefill is span-dependent on the CPU stack. ``mtp=True`` adds
     the native MTP head (``mtp.*`` tensors + an index listing them), as Qwen3.5 checkpoints ship.
     ``repeater=True`` zeroes every block's output projections and ties the head to the embeddings,

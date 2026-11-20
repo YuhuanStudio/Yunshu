@@ -7,7 +7,7 @@ description: 雲樞如何以 DFlash2 或 MTP head 每步起草並驗證多個 to
 
 ## 它做什麼
 
-對於 **VLM runner 上的 Qwen3.5 系列**（`VLMEngine._SPEC_MODEL_TYPES` 中的模型類型：`qwen3_5`、`qwen3_6`、`qwen3_5_moe`、`qwen4_exp`），`spec_select.choose` 依下列順序挑選 drafter：
+對於 **VLM runner 上的 Qwen3.5 系列**（`Engine._SPEC_MODEL_TYPES` 中的模型類型：`qwen3_5`、`qwen3_6`、`qwen3_5_moe`、`qwen4_exp`），`spec_select.choose` 依下列順序挑選 drafter：
 
 1. `YUNSHU_VLM_DRAFT`：drafter 目錄、`mtp`（強制使用 checkpoint 的 MTP head）或 `off`（停用起草）。
 2. 否則，在 models 目錄或 Hugging Face 快取中找到、且 `config.json` 與目標相符（層數與 hidden size 相同）的 **DFlash2 drafter**。這是自動的。

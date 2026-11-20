@@ -94,10 +94,10 @@ def main() -> None:
         )
         return
 
-    from yunshu_engine import vlm_batch_runner as vbr
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine import batch_runner as vbr
+    from yunshu_engine.engine import Engine
 
-    engine = VLMEngine(a.model)
+    engine = Engine(a.model)
     asyncio.new_event_loop().run_until_complete(engine.start())
     runner = engine._batch_runner
     tok = getattr(runner.processor, "tokenizer", runner.processor)

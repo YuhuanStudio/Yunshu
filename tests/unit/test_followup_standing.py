@@ -14,8 +14,8 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
-from yunshu_engine import vlm_batch_runner as vbr  # noqa: E402
-from yunshu_engine.vlm_batch_runner import VLMBatchRunner, _Job  # noqa: E402
+from yunshu_engine import batch_runner as vbr  # noqa: E402
+from yunshu_engine.batch_runner import BatchRunner, _Job  # noqa: E402
 
 
 def _kv(n, spare=0):
@@ -61,7 +61,7 @@ def _job(prompt, generated, salt=7):
 def _runner():
     import threading
 
-    r = VLMBatchRunner.__new__(VLMBatchRunner)
+    r = BatchRunner.__new__(BatchRunner)
     r._lock, r._pending, r._executor = threading.Lock(), [], None
     return r
 
@@ -78,7 +78,7 @@ def _setup(monkeypatch, *, accepts=True, stored=True):
         coord.stores.append(owned)
         return stored
 
-    monkeypatch.setattr(VLMBatchRunner, "_store_decode_cache", staticmethod(store))
+    monkeypatch.setattr(BatchRunner, "_store_decode_cache", staticmethod(store))
     group = SimpleNamespace(gen=SimpleNamespace(apc=coord), jobs={}, driver_salt=5)
     return offered, coord, group
 

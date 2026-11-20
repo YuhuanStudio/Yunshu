@@ -3,9 +3,9 @@
 batched with other rows, joining mid-flight, with MTP drafts or without, and
 with drafts that are all accepted (oracle) or all rejected (random head)."""
 
-from tests.unit.driver_layers import layer_for
 import pytest
 
+from tests.unit.driver_layers import layer_for
 from yunshu_engine.blocks import span as _span
 from yunshu_engine.round_driver.allocate import CostCurve, allocate, chain
 
@@ -426,8 +426,8 @@ def test_prefill_atoms_merge_up_to_checkpoints_and_the_tail():
 def _sampled_run(
     lm, drafter, prompts, seeds, *, stagger=False, oracle=None, wrong=False
 ):
+    from yunshu_engine.batch_runner import RowParams
     from yunshu_engine.round_driver.driver import Request, RoundDriver
-    from yunshu_engine.vlm_batch_runner import RowParams
 
     d = RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set())
     if oracle is not None:
@@ -683,8 +683,8 @@ def test_finished_lone_slot_buffers_go_to_the_restore_pool(tiny):
     pool (a later cache hit overwrites them) instead of just being dropped."""
     from types import SimpleNamespace
 
-    from yunshu_engine.kernels import buffer_cache
     from yunshu_engine.arch.qwen35.decode_batch import DecodeBatch
+    from yunshu_engine.kernels import buffer_cache
     from yunshu_engine.round_driver import batch as rb
 
     buffer_cache.clear_restore_buffers()
@@ -754,7 +754,7 @@ def _row_tokens(lm, drafter, prompt, processors=None, others=()):
 def test_driver_rows_apply_each_processor_type(tiny, draft):
     """Logit bias, token suppression and repetition/frequency penalties act on a driver row
     (one token a round through its processors), the same alone and beside other rows."""
-    from yunshu_engine.vlm_batch_runner import (
+    from yunshu_engine.batch_runner import (
         LogitBiasProcessor,
         TokenMaskProcessor,
         build_penalty_processors,
@@ -791,8 +791,8 @@ def test_driver_rows_publish_spec_counters_and_phase_counts(tiny):
     the runner's phase counts include driver jobs."""
     from types import SimpleNamespace
 
+    from yunshu_engine.batch_runner import BatchRunner, RunStats
     from yunshu_engine.round_driver import driver as drv
-    from yunshu_engine.vlm_batch_runner import RunStats, VLMBatchRunner
 
     lm, drafter = tiny
     stats = RunStats()
@@ -804,7 +804,7 @@ def test_driver_rows_publish_spec_counters_and_phase_counts(tiny):
     assert stats.spec_rounds > 0 and stats.spec_drafted > 0
     assert 0 <= stats.spec_accepted <= stats.spec_drafted
 
-    runner = VLMBatchRunner(object(), object(), apc_manager=None)
+    runner = BatchRunner(object(), object(), apc_manager=None)
     job = SimpleNamespace(stats=RunStats(), terminal=False)
     runner._driver_jobs = {1: job}
     counts = runner.phase_counts()
@@ -1084,10 +1084,10 @@ def test_short_tail_attends_through_the_dense_lane_kernel(tiny, monkeypatch):
 def test_presence_penalty_keeps_the_mtp_row_drafting_and_equal_plain_decode(sampled):
     """presence / frequency penalty on an MTP row: it drafts, each window row is penalized over the tokens
     fed up to it (the serial ``window_row`` counts), and the tokens equal the row decoded without drafting."""
+    from yunshu_engine.batch_runner import RowParams
     from yunshu_engine.kernels.ragged_attention import tile_ready
     from yunshu_engine.round_driver.driver import Request, RoundDriver
     from yunshu_engine.text_logit_processors import GeneratedTokenPenalty
-    from yunshu_engine.vlm_batch_runner import RowParams
 
     if not mx.metal.is_available() or not tile_ready():
         pytest.skip("needs M5-class tensor ops")

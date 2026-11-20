@@ -114,7 +114,7 @@ def check_case(name, kw, dialect, stream, out):
         if out.completion not in (None, 3) and isinstance(out.completion, int):
             if out.completion != 3:
                 bad.append(f"completion {out.completion} != 3")
-    # Stop strings apply to the answer, not inside reasoning (vlm_engine: `not in_think`), so a
+    # Stop strings apply to the answer, not inside reasoning (engine: `not in_think`), so a
     # Qwen3.5 reply that reasoned (usage.reasoning_tokens > 0) is not checked.
     if (
         name == "stop"

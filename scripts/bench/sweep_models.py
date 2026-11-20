@@ -47,9 +47,9 @@ async def _child(model: str) -> int:
     if not os.path.exists(model):
         print(json.dumps({"model": model, "skip": True}))
         return 0
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    eng = VLMEngine(model, text_mode=True)
+    eng = Engine(model, text_mode=True)
     await eng.start()
     try:
 

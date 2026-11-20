@@ -1,4 +1,4 @@
-"""The VLM serving path end to end on CPU: gateway app -> VLMEngine -> VLMBatchRunner (APC prefix
+"""The VLM serving path end to end on CPU: gateway app -> Engine -> BatchRunner (APC prefix
 cache, continuous batching, per-row sampling, constrained JSON) over a tiny RANDOM-weight hybrid
 ``qwen3_5`` (gated-delta-net + attention layers, vision tower) in fp32, with the real Qwen tokenizer
 and the repo's qwen35 chat template.

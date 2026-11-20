@@ -1,7 +1,7 @@
 """Logits processors for the VLM text runner: constraint, fp32 readout, bias, custom and token mask.
 
 Each one follows the runner's per-row protocol (``__call__`` for the first token,
-``process_last_token`` after each sampled token); see ``vlm_batch_runner``.
+``process_last_token`` after each sampled token); see ``batch_runner``.
 """
 
 from __future__ import annotations

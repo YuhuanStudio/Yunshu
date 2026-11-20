@@ -13,9 +13,9 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from yunshu_engine import settings
+from yunshu_engine.batch_runner import RunStats
 from yunshu_engine.model_manager import ModelEntry, ModelManager, ModelType
 from yunshu_engine.request_tracker import get_request_tracker
-from yunshu_engine.vlm_batch_runner import RunStats
 from yunshu_gateway import x_yunshu
 from yunshu_gateway.error_hints import add_hint, hint_for
 from yunshu_gateway.routers import yunshu as yunshu_router

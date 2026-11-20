@@ -16,7 +16,7 @@ def install():
     import mlx.core as mx
     from mlx_vlm.generate.ar import PromptProcessingBatch
 
-    from yunshu_engine import apc_manager, vlm_batch_runner
+    from yunshu_engine import apc_manager, batch_runner
     from yunshu_engine.kernels.buffer_cache import restore_buffer_bytes
 
     def record(event, **extra):
@@ -51,7 +51,7 @@ def install():
 
     apc_manager._restore_kv = restore
 
-    finish = vlm_batch_runner.VLMBatchRunner._finish
+    finish = batch_runner.BatchRunner._finish
 
     def finished(self, group, uid, reason):
         batch = getattr(group.gen, "_generation_batch", None)
@@ -78,7 +78,7 @@ def install():
         record("finish_after")
         return result
 
-    vlm_batch_runner.VLMBatchRunner._finish = finished
+    batch_runner.BatchRunner._finish = finished
 
     def wrap(owner, name):
         fn = getattr(owner, name)
@@ -93,7 +93,7 @@ def install():
 
         setattr(owner, name, call)
 
-    wrap(vlm_batch_runner, "close_generator")
+    wrap(batch_runner, "close_generator")
     wrap(PromptProcessingBatch, "prompt_step")
     # The cloned arrays are evaluated in this function, in 512 MiB groups.
     import mlx_vlm.apc as apc

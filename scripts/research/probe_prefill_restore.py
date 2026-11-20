@@ -96,14 +96,14 @@ def main():
 
     from yunshu_engine import settings
     from yunshu_engine.apc_manager import _Coordinator
-    from yunshu_engine.vlm_batch_runner import RunStats
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.batch_runner import RunStats
+    from yunshu_engine.engine import Engine
 
     if settings.get_bool("YUNSHU_VLM_APC_DISK"):
         raise RuntimeError("restore A/B requires explicit RAM-only APC for every model")
     if "27B" in a.model and settings.get_str("YUNSHU_VLM_DRAFT") != "mtp":
         raise RuntimeError("27B probe requires explicit MTP")
-    engine = VLMEngine(a.model)
+    engine = Engine(a.model)
     asyncio.run(engine.start())
     runner = engine._batch_runner
     import mlx.core as mx
@@ -171,8 +171,8 @@ def main():
         ("yunshu_engine.apc_manager", "_Coordinator.merge_rows"),
         ("mlx_vlm.generate.ar", "PromptProcessingBatch.prompt_step"),
         ("mlx_vlm.generate.ar", "PromptProcessingBatch.generate"),
-        ("yunshu_engine.vlm_batch_runner", "VLMBatchRunner._admit"),
-        ("yunshu_engine.vlm_batch_runner", "VLMBatchRunner._step_generator"),
+        ("yunshu_engine.batch_runner", "BatchRunner._admit"),
+        ("yunshu_engine.batch_runner", "BatchRunner._step_generator"),
     ]:
         if symbol == "LaneLinear.stock" and not a.profile:
             continue

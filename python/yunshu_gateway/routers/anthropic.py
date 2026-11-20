@@ -10,7 +10,7 @@ Supports:
 - Cache control hints (ephemeral)
 - Streaming tool-use deltas (input_json_delta)
 - stop_sequences parameter handling
-- One engine class (VLMEngine) behind every text and vision model
+- One engine class (Engine) behind every text and vision model
 """
 import json
 import logging
@@ -2442,7 +2442,7 @@ async def _non_stream(
             },
         )
 
-    # VLMEngine.generate returns a dict.
+    # Engine.generate returns a dict.
     def _g(name, default=0):
         v = result.get(name)
         return default if v is None else v

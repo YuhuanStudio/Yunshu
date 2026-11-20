@@ -57,7 +57,7 @@ def test_model_larger_than_the_machine_is_zero_not_negative():
 def test_engine_uses_the_auto_budget_and_zero_is_honoured(
     tmp_path, monkeypatch, ram, weights
 ):
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     (tmp_path / "w.safetensors").write_bytes(b"x")
     monkeypatch.setattr(apc_manager, "total_memory_bytes", lambda: ram * GIB)
@@ -66,7 +66,7 @@ def test_engine_uses_the_auto_budget_and_zero_is_honoured(
         "auto_memory_gb",
         lambda total, w: auto_memory_gb(total, int(weights * GIB)),
     )
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._model_path = str(tmp_path)
     monkeypatch.delenv("YUNSHU_VLM_APC_MEMORY_GB", raising=False)
     auto = eng._apc_memory_gb()

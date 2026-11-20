@@ -219,9 +219,9 @@ def main():
     else:
 
         async def run():
-            from yunshu_engine.vlm_engine import VLMEngine
+            from yunshu_engine.engine import Engine
 
-            engine = VLMEngine(args.model)
+            engine = Engine(args.model)
             t = time.perf_counter()
             try:
                 await engine.start()

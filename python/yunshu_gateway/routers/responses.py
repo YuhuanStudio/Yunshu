@@ -1537,13 +1537,13 @@ async def _prewarm_response(req: ResponsesRequest, request: Request):
 
 
 def _engine_templates_itself(engine) -> bool:
-    """VLMEngine (every mlx-vlm model, the 27B included) applies its own chat template,
+    """Engine (every mlx-vlm model, the 27B included) applies its own chat template,
     family adapter and native tool rendering to the message list. Handing it a string that
     this router already templated wraps the whole ChatML transcript in a user message, and
     the model then reads a chat log inside a user turn."""
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    return isinstance(engine, VLMEngine)
+    return isinstance(engine, Engine)
 
 
 def _enforce_tool_choice(req: ResponsesRequest, calls: list[dict]) -> list[dict]:
@@ -1996,12 +1996,12 @@ async def create_response(req: ResponsesRequest, request: Request):
     from .chat import _has_audio, _has_images
 
     has_media = _has_images(messages) or _has_audio(messages)
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     # A streamed media turn on the VLM engine takes the token-streaming path below: the
     # engine reads the media from the message list. The bridge buffers the whole answer
     # (first output only after the last token), so it keeps the rest.
-    if has_media and not (req.stream and isinstance(engine, VLMEngine)):
+    if has_media and not (req.stream and isinstance(engine, Engine)):
         # previously this returned `_handle_vlm_chat(...)` verbatim — a
         # Chat-Completions object (object="chat.completion", choices[].message) for
         # non-stream and chat.completion.chunk SSE events for stream. That breaks

@@ -31,7 +31,7 @@ async def run(args):
     from yunshu_engine.arch.qwen4 import mtp as qwen4_mtp
     from yunshu_engine import settings
     from yunshu_engine.types import EngineConfig
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", 1.0)
     settings.set_override("YUNSHU_VLM_DRAFT", "mtp")
@@ -43,7 +43,7 @@ async def run(args):
         return captured["drafter"]
 
     qwen4_mtp.load_native_head = capture
-    engine = VLMEngine(str(args.model), EngineConfig(prefill_step_size=512))
+    engine = Engine(str(args.model), EngineConfig(prefill_step_size=512))
     await engine.start()
     drafter = captured.get("drafter")
     out = args.out.open("w")

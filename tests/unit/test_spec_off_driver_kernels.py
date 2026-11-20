@@ -2,7 +2,7 @@
 
 import inspect
 
-from yunshu_engine import vlm_engine
+from yunshu_engine import engine
 
 
 def test_kernels_install_for_spec_family_even_without_a_drafter():
@@ -23,7 +23,7 @@ def test_kernels_install_for_spec_family_even_without_a_drafter():
     src = inspect.getsource(serving_kernels.install)
     assert "serving_plan(" in src and "ServingPlan.VERIFY_STACK" in src
     assert "spec_family and not use_driver" not in src
-    build = inspect.getsource(vlm_engine.VLMEngine._build_batch_runner)
+    build = inspect.getsource(engine.Engine._build_batch_runner)
     assert "serving_kernels.install(" in build and "spec_family=spec_family" in build
 
 

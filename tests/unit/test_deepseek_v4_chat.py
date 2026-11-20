@@ -4,7 +4,11 @@ import copy
 import json
 from types import SimpleNamespace
 
-from yunshu_engine.arch.generic.deepseek_v4_chat import TEMPLATE_MARKERS, install, render
+from yunshu_engine.arch.generic.deepseek_v4_chat import (
+    TEMPLATE_MARKERS,
+    install,
+    render,
+)
 from yunshu_engine.tool_format import formats_for_tokenizer, parse_tool_output
 
 
@@ -94,7 +98,7 @@ def test_install_does_not_replace_published_template():
 
 
 def test_vlm_formatting_keeps_interleaved_reasoning():
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     class Tokenizer:
         chat_template = TEMPLATE_MARKERS
@@ -102,7 +106,7 @@ def test_vlm_formatting_keeps_interleaved_reasoning():
         def apply_chat_template(self, messages, **kwargs):
             return render(messages, **kwargs)
 
-    engine = VLMEngine("DeepSeek-V4-Flash-0731")
+    engine = Engine("DeepSeek-V4-Flash-0731")
     engine._config = {"model_type": "deepseek_v4"}
     engine._tokenizer = Tokenizer()
     tools = [

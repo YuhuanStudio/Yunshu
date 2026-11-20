@@ -73,7 +73,7 @@ def test_unindexed_head_warns_in_doctor_and_startup(caplog, monkeypatch, tmp_pat
     import pytest
 
     from yunshu_engine import spec_select
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     class SelectionReachedError(Exception):
         pass
@@ -81,14 +81,14 @@ def test_unindexed_head_warns_in_doctor_and_startup(caplog, monkeypatch, tmp_pat
     def stop_at_selection(*_a, **_kw):
         raise SelectionReachedError
 
-    engine = object.__new__(VLMEngine)
+    engine = object.__new__(Engine)
     engine._config = json.loads((tmp_path / "config.json").read_text())
     engine._model = SimpleNamespace(language_model=object())
     # This test exercises speculative startup selection, not VM admission.
     monkeypatch.setattr(
         "yunshu_engine.utils.hardware.is_paravirtual_metal", lambda: False
     )
-    monkeypatch.setattr(VLMEngine, "_round_driver_wanted", lambda *_: False)
+    monkeypatch.setattr(Engine, "_round_driver_wanted", lambda *_: False)
     monkeypatch.setattr(spec_select, "choose", stop_at_selection)
     with pytest.raises(SelectionReachedError):
         engine._build_batch_runner(str(tmp_path))
@@ -222,7 +222,11 @@ def _standalone_checkpoint(tmp_path, head_keys=("mtp.fc.weight",)):
 
 def test_a_standalone_mtp_weights_file_is_a_head(tmp_path):
     """9B and 0.8B checkpoints ship the head as mtp-weights.safetensors outside the index: the engine reads it, not draft=off."""
-    from yunshu_engine.arch.qwen35.mlxvlm_mtp import _load_mtp_head_tensors, mtp_head_problem, unindexed_mtp_warning
+    from yunshu_engine.arch.qwen35.mlxvlm_mtp import (
+        _load_mtp_head_tensors,
+        mtp_head_problem,
+        unindexed_mtp_warning,
+    )
 
     _standalone_checkpoint(tmp_path)
     assert is_mtp_capable(str(tmp_path)), mtp_head_problem(str(tmp_path))

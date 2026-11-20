@@ -1,4 +1,4 @@
-"""VLMBatchRunner scheduling with a fake round driver: every request is a driver row.
+"""BatchRunner scheduling with a fake round driver: every request is a driver row.
 
 The stock BatchGenerator runner (shared generators, speculative lane groups, promotion) is gone: the
 runner admits requests, applies memory / prefix admission and hands rows to the one round driver.
@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from yunshu_engine import vlm_batch_runner as vbr
+from yunshu_engine import batch_runner as vbr
 
 
 class FakeDriver:
@@ -63,7 +63,7 @@ class FakeDriver:
 
 @pytest.fixture
 def runner():
-    r = vbr.VLMBatchRunner(SimpleNamespace(language_model=object()), processor=None)
+    r = vbr.BatchRunner(SimpleNamespace(language_model=object()), processor=None)
     r.driver = FakeDriver()
     return r
 
@@ -203,7 +203,7 @@ def test_token_mask_processor_min_tokens_ignore_eos_suppress():
 
 
 def test_text_requests_go_to_the_round_driver():
-    runner = vbr.VLMBatchRunner(
+    runner = vbr.BatchRunner(
         SimpleNamespace(language_model=object()), processor=None
     )
     runner.driver = FakeDriver()
@@ -216,7 +216,7 @@ def test_text_requests_go_to_the_round_driver():
 
 
 def test_a_runner_without_a_driver_refuses_instead_of_serving_on_another_path():
-    runner = vbr.VLMBatchRunner(
+    runner = vbr.BatchRunner(
         SimpleNamespace(language_model=object()), processor=None
     )
     with pytest.raises(RuntimeError, match="no round driver"):
@@ -224,7 +224,7 @@ def test_a_runner_without_a_driver_refuses_instead_of_serving_on_another_path():
 
 
 def test_round_driver_drops_cancelled_rows():
-    runner = vbr.VLMBatchRunner(
+    runner = vbr.BatchRunner(
         SimpleNamespace(language_model=object()), processor=None
     )
     runner.driver = FakeDriver()
@@ -250,7 +250,7 @@ def test_driver_rows_set_and_extend_the_draft_vocab_context():
         def add_context(self, ids):
             calls.append(("add", list(ids)))
 
-    runner = vbr.VLMBatchRunner(
+    runner = vbr.BatchRunner(
         SimpleNamespace(language_model=object()), processor=None
     )
     runner.driver = FakeDriver()

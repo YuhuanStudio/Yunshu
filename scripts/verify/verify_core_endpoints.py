@@ -30,11 +30,11 @@ async def main() -> int:
 
     import httpx
 
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
     from yunshu_gateway.engine import set_engine
     from yunshu_gateway.main import create_app
 
-    eng = VLMEngine(MODEL, text_mode=True)
+    eng = Engine(MODEL, text_mode=True)
     await eng.start()
     set_engine(eng)
 

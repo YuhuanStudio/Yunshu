@@ -7,9 +7,9 @@ import mlx.core as mx
 import numpy as np
 import pytest
 
+from yunshu_engine.batch_runner import TokenMaskProcessor, static_masks_only
 from yunshu_engine.constrained_spec import ProcessorWindow, SpecRequest, static_ban
 from yunshu_engine.copy_drafter import CopyDrafter
-from yunshu_engine.vlm_batch_runner import TokenMaskProcessor, static_masks_only
 
 VOCAB = 40
 

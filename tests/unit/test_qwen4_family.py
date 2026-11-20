@@ -86,9 +86,9 @@ def test_preview_type_still_engages(tmp_path, monkeypatch):
 
 
 def test_spec_model_types_follow_registry(renamed):
-    import yunshu_engine.vlm_engine as ve
+    import yunshu_engine.engine as ve
 
-    spec = ve.VLMEngine.is_spec_model_type
+    spec = ve.Engine.is_spec_model_type
     assert spec("qwen4_exp") and spec("qwen4_moe")
     assert spec("qwen3_5") and spec("qwen3_5_moe")
     assert not spec("qwen3_5_text") and not spec("qwen4_exp_text")

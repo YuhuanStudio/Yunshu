@@ -398,11 +398,11 @@ def build(layer, model):
 
 
 def _build_checkpoint(layer, model):
-    """A real checkpoint, loaded and kernel-installed the way VLMEngine serves it.
+    """A real checkpoint, loaded and kernel-installed the way Engine serves it.
 
-    The loader, the drafter and the kernel stack are the served ones: VLMEngine._load_vision_model,
-    the drafter VLMEngine loads for MTP / Qwen4 heads, and serving_kernels.install (the block
-    VLMEngine runs). Returns (wrapper, lm, head, prompts, kernels).
+    The loader, the drafter and the kernel stack are the served ones: Engine._load_vision_model,
+    the drafter Engine loads for MTP / Qwen4 heads, and serving_kernels.install (the block
+    Engine runs). Returns (wrapper, lm, head, prompts, kernels).
     """
     from types import SimpleNamespace
 
@@ -410,10 +410,10 @@ def _build_checkpoint(layer, model):
 
     from yunshu_engine import serving_kernels, settings
     from yunshu_engine.arch.qwen4.family import is_qwen4_family
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     holder = SimpleNamespace()
-    wrapper = VLMEngine._load_vision_model(holder, Path(model))
+    wrapper = Engine._load_vision_model(holder, Path(model))
     lm = wrapper.language_model
     config = json.loads((Path(model) / "config.json").read_text())
     tokenizer = load_tokenizer(Path(model))
@@ -438,13 +438,13 @@ def _build_checkpoint(layer, model):
         config,
         drafter=head,
         draft_kind="mtp",
-        spec_family=VLMEngine.is_spec_model_type(config.get("model_type")),
+        spec_family=Engine.is_spec_model_type(config.get("model_type")),
         model_path=Path(model),
         tokenizer=tokenizer,
         block=settings.get("YUNSHU_MTP_BLOCK_SIZE"),
     )
     if not is_qwen4_family(config):
-        # the runner's KV setup for the qwen3_5 round driver (VLMEngine._build_batch_runner)
+        # the runner's KV setup for the qwen3_5 round driver (Engine._build_batch_runner)
         from yunshu_engine.blocks import kv as ragged_kv
 
         if ragged_kv.supports(lm):
@@ -587,7 +587,7 @@ def _capture(layer, model=None, tokens=8, device="gpu"):
     import mlx.core as mx
 
     from yunshu_engine.round_driver.driver import Request, RoundDriver
-    from yunshu_engine.vlm_batch_runner import RowParams
+    from yunshu_engine.batch_runner import RowParams
 
     mx.set_default_device(mx.cpu if device == "cpu" else mx.gpu)
     wrapper, lm, head, prompts, kernels = build(layer, model)

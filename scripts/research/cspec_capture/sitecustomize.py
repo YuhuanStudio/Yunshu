@@ -8,9 +8,9 @@ import threading
 from pathlib import Path
 
 if os.environ.get("CSPEC_TOKEN_TRACE"):
-    from yunshu_engine.vlm_batch_runner import VLMBatchRunner
+    from yunshu_engine.batch_runner import BatchRunner
 
-    _original = VLMBatchRunner.iter_tokens
+    _original = BatchRunner.iter_tokens
     _trace = Path(os.environ["CSPEC_TOKEN_TRACE"])
     _lock = threading.Lock()
 
@@ -26,7 +26,7 @@ if os.environ.get("CSPEC_TOKEN_TRACE"):
             disabled = True
         if disabled:
             kwargs["allow_draft"] = False
-            logging.getLogger("yunshu_engine.vlm_batch_runner").info(
+            logging.getLogger("yunshu_engine.batch_runner").info(
                 "Speculation disabled for parity: allow_draft=False"
             )
         try:
@@ -44,13 +44,13 @@ if os.environ.get("CSPEC_TOKEN_TRACE"):
             with _lock, _trace.open("a") as out:
                 out.write(json.dumps(record) + "\n")
 
-    VLMBatchRunner.iter_tokens = _capture
+    BatchRunner.iter_tokens = _capture
 
     if os.environ.get("CSPEC_CACHE_STATE_CHECK") == "1":
         import mlx.core as mx
         import numpy as np
 
-        _step = VLMBatchRunner._step_generator
+        _step = BatchRunner._step_generator
 
         def _cache_capture(self, group):
             _step(self, group)
@@ -104,7 +104,7 @@ if os.environ.get("CSPEC_TOKEN_TRACE"):
                         + "\n"
                     )
 
-        VLMBatchRunner._step_generator = _cache_capture
+        BatchRunner._step_generator = _cache_capture
 
         # Low-volume numerical diagnostic: actual prefill cuts and cache masks.
         from mlx_vlm.models.qwen3_5.language import LanguageModel

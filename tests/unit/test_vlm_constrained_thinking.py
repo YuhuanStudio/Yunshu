@@ -7,11 +7,11 @@ The constraint masks output from the first token; with a template that opens
 
 from __future__ import annotations
 
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 
 
 def _engine(model_name="qwen3.5-0.8b"):
-    e = object.__new__(VLMEngine)
+    e = object.__new__(Engine)
     e._config = {"model_type": "qwen3_5"}
     e._model_path = model_name
     return e

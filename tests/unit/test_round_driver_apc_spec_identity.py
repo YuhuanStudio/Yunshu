@@ -29,7 +29,6 @@ from test_round_driver_generic import (  # noqa: E402
 )
 from test_round_driver_ngram import handle, req  # noqa: E402
 from test_round_driver_window_rollback import WINDOW, SlidingLM  # noqa: E402
-
 from test_window_rollback_fuzz import Block, Net, _rms, make_cache, pick_cfg  # noqa: E402
 
 from yunshu_engine.apc_manager import YunshuAPCManager  # noqa: E402
@@ -78,7 +77,7 @@ class Session:
         """The runner's own reply-tail store (what the server runs when a driver row finishes)."""
         import threading
 
-        from yunshu_engine.vlm_batch_runner import VLMBatchRunner
+        from yunshu_engine.batch_runner import BatchRunner
 
         caches = list(row.cache)
         held = {int(c.offset) for c in caches if getattr(c, "keys", None) is not None}
@@ -86,7 +85,7 @@ class Session:
         n = held.pop() if held else len(row.context) - 1  # every reply token but the last is in the cache
         job = row.req.handle
         job.ids, job.generated, job.apc_salt = list(row.req.ids), list(row.context[len(row.req.ids) :]), row.salt
-        runner = VLMBatchRunner.__new__(VLMBatchRunner)
+        runner = BatchRunner.__new__(BatchRunner)
         runner._lock, runner._pending, runner._executor = threading.Lock(), [], None
         runner._driver_store_decode(row)
         runner._flush_decode_cache()

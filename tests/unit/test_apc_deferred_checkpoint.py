@@ -191,9 +191,9 @@ def test_late_capture_keeps_its_groups_generation():
 
 def test_lone_row_arithmetic_revision_is_in_apc_identity():
     from yunshu_engine.blocks import linear as lane_linear
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    engine = VLMEngine.__new__(VLMEngine)
+    engine = Engine.__new__(Engine)
     engine._model = SimpleNamespace(
         language_model=SimpleNamespace(
             named_modules=lambda: [
@@ -205,9 +205,9 @@ def test_lone_row_arithmetic_revision_is_in_apc_identity():
 
 
 def test_sg8_target_also_versions_its_lone_row_arithmetic():
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    engine = VLMEngine.__new__(VLMEngine)
+    engine = Engine.__new__(Engine)
     engine._model = SimpleNamespace(
         language_model=SimpleNamespace(
             named_modules=lambda: [("proj", SimpleNamespace(_yunshu_invariant=True))]

@@ -72,10 +72,10 @@ def install_receipts(runner, *, plain=False):
 def main():
     from yunshu_cli import app
     from yunshu_engine.arch.qwen35.dflash_copy import CopyDraft
-    from yunshu_engine.vlm_batch_runner import VLMBatchRunner
+    from yunshu_engine.batch_runner import BatchRunner
 
     install(CopyDraft)
-    install_receipts(VLMBatchRunner, plain=os.environ.get("SHORTDECODE_PLAIN") == "1")
+    install_receipts(BatchRunner, plain=os.environ.get("SHORTDECODE_PLAIN") == "1")
     app()
 
 

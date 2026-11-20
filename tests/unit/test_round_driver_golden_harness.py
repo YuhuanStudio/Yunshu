@@ -263,18 +263,18 @@ def test_checkpoint_without_long_row_burst_fails_closed():
 
 
 def test_checkpoint_build_runs_the_served_kernel_install(tmp_path, monkeypatch):
-    """build() of a real checkpoint installs the same kernel stack VLMEngine serves."""
+    """build() of a real checkpoint installs the same kernel stack Engine serves."""
     import json
     from types import SimpleNamespace
 
     from scripts.research import round_driver_golden as golden
 
     from yunshu_engine import serving_kernels
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     (tmp_path / "config.json").write_text(json.dumps({"model_type": "qwen3_5"}))
     wrapper = SimpleNamespace(language_model=SimpleNamespace())
-    monkeypatch.setattr(VLMEngine, "_load_vision_model", lambda self, path: wrapper)
+    monkeypatch.setattr(Engine, "_load_vision_model", lambda self, path: wrapper)
     monkeypatch.setattr(
         "mlx_lm.utils.load_tokenizer",
         lambda path: SimpleNamespace(encode=lambda text, **kw: list(range(len(text)))),

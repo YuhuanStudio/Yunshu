@@ -12,7 +12,7 @@ import json
 from unittest.mock import patch
 
 from tests.unit.engine_stub import result
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 from yunshu_gateway.routers.chat import (
     ChatCompletionRequest,
     ChatMessage,
@@ -28,7 +28,7 @@ class _FakeTokenizer:
         raise RuntimeError("no template in test")
 
 
-class _NameMismatchEngine(VLMEngine):
+class _NameMismatchEngine(Engine):
     """Loaded single-model engine whose id does NOT match the requested name
     (resolve_model_id -> False), e.g. the on-disk path vs. model='local'."""
 

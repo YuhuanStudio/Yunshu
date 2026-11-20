@@ -11,7 +11,7 @@ from yunshu_engine.text_utils import StopHoldbackBuffer
 
 mx = pytest.importorskip("mlx.core")
 
-from yunshu_engine.vlm_engine import VLMEngine  # noqa: E402
+from yunshu_engine.engine import Engine  # noqa: E402
 
 EOS = 2
 
@@ -50,7 +50,7 @@ def _run(tokens, max_tokens=50):
     )
     stats = SimpleNamespace(finish_reason=None, stop_string_hit=False)
     events = list(
-        VLMEngine._runner_events_impl(
+        Engine._runner_events_impl(
             eng,
             mx.array([1]),
             max_tokens=max_tokens,

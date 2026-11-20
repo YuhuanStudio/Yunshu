@@ -78,7 +78,7 @@ def run_driver(model, ids, n, chunk=2048, ban=False, dense=False):
         draft=False,
     )
     if ban:
-        from yunshu_engine.vlm_batch_runner import TokenMaskProcessor
+        from yunshu_engine.batch_runner import TokenMaskProcessor
 
         req.processors = [TokenMaskProcessor(suppress=ban_ids(model))]
     d = drv.RoundDriver(

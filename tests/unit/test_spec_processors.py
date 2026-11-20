@@ -4,7 +4,7 @@ import mlx.core as mx
 from mlx_lm.sample_utils import make_logits_processors
 
 from yunshu_engine import constrained_spec as cs
-from yunshu_engine.vlm_batch_runner import TokenMaskProcessor, spec_safe_processors
+from yunshu_engine.batch_runner import TokenMaskProcessor, spec_safe_processors
 
 
 def _penalties():

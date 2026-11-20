@@ -1,7 +1,7 @@
 """VLM checkpoint load: model/tokenizer/processor build, quantization and post-load wiring.
 
-Moved verbatim from vlm_engine.py (q4b, no behaviour change). VLMEngine inherits LoadMixin; module-level
-helpers used only by the load path move here and are re-exported from vlm_engine for existing callers.
+Moved verbatim from engine.py (q4b, no behaviour change). Engine inherits LoadMixin; module-level
+helpers used only by the load path move here and are re-exported from engine for existing callers.
 """
 
 from __future__ import annotations
@@ -15,8 +15,8 @@ from . import engagement, gc_policy, settings
 from .arch import registry
 from .moe_pack import tensor_quantization_override, unsupported_pack_reason
 
-# same logger name as before the split (yunshu_engine.vlm_engine)
-logger = logging.getLogger("yunshu_engine.vlm_engine")
+# same logger name as before the split (yunshu_engine.engine)
+logger = logging.getLogger("yunshu_engine.engine")
 
 
 def _prepare_vlm_weights(model, model_class, model_config, weights):
@@ -168,7 +168,7 @@ def _config_has_audio(config: dict) -> bool:
 
 
 class LoadMixin:
-    """Load path of VLMEngine (checkpoint load, text/vision build, quantization, post-load wiring)."""
+    """Load path of Engine (checkpoint load, text/vision build, quantization, post-load wiring)."""
 
     def load(self) -> None:
         """Load under this checkpoint's family scope (kernels/scope.py), then ``_load_impl``."""

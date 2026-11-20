@@ -70,10 +70,10 @@ def test_idle_fraction_missing_data_is_none():
 
 
 def test_runner_slice_and_driver_step_are_metered():
-    from yunshu_engine.vlm_batch_runner import VLMBatchRunner
+    from yunshu_engine.batch_runner import BatchRunner
 
     c = Clock()
-    runner = VLMBatchRunner(model=None, processor=None)
+    runner = BatchRunner(model=None, processor=None)
     runner.busy_meter = busy_time.BusyMeter(c)
     runner.driver_busy_meter = busy_time.BusyMeter(c)
 

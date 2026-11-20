@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from yunshu_engine import next_turn, settings, vlm_engine
+from yunshu_engine import engine, next_turn, settings
 
 IM = 9
 VOCAB = {
@@ -36,7 +36,7 @@ def _engine(monkeypatch, *, on=True):
 
     monkeypatch.setattr(preempt, "supported", lambda: True)
     pass
-    eng = object.__new__(vlm_engine.VLMEngine)
+    eng = object.__new__(engine.Engine)
     eng._rehearsal_cancel = None
     eng._rehearsal_task = None
     eng._active_count = 1

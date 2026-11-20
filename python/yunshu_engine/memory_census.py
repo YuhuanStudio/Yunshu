@@ -170,7 +170,7 @@ def cyclic_garbage(top: int = 15) -> dict[str, Any]:
                 held = sorted(
                     k
                     for k, v in g.f_locals.items()
-                    if _label(v) in ("BatchGenerator", "list", "VLMBatchRunner", "_Job")
+                    if _label(v) in ("BatchGenerator", "list", "BatchRunner", "_Job")
                 )
                 probe.append(
                     f"{code.co_filename.rsplit('/', 1)[-1]}:{code.co_qualname} {held}"

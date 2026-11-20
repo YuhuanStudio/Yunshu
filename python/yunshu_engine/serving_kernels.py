@@ -1,9 +1,9 @@
 """The served kernel stack for a loaded VLM model.
 
-``install`` is the kernel-setup block VLMEngine._build_batch_runner runs for a loaded model: the
+``install`` is the kernel-setup block Engine._build_batch_runner runs for a loaded model: the
 Qwen4 lane (configure_lane), or the Qwen3.5-family verify kernels (omlx, row-invariant lane
 projections, NAX prefill, BQ32 attention, chunked GDN, split-invariant prefill, the optional ANE FFN
-split) with the drafter kernels that follow them. VLMEngine and the M0 round-driver golden harness
+split) with the drafter kernels that follow them. Engine and the M0 round-driver golden harness
 (scripts/research/round_driver_golden.py) both call it, so the harness exercises the configuration
 that is served. The code moved here unchanged; only its inputs became parameters.
 """
@@ -18,8 +18,8 @@ from typing import Any
 
 from . import settings
 
-# Log records keep the logger name they had inside VLMEngine.
-logger = logging.getLogger("yunshu_engine.vlm_engine")
+# Log records keep the logger name they had inside Engine.
+logger = logging.getLogger("yunshu_engine.engine")
 
 
 class ServingPlan(enum.Enum):
@@ -106,7 +106,7 @@ def install(
     """Install the served kernels on a loaded ``model``; return ``(kernels, block)``.
 
     ``kernels`` is None when this family and drafter combination installs nothing. ``driver_lanes``
-    is the lane count VLMEngine converted before the drafter loaded (a second convert then finds
+    is the lane count Engine converted before the drafter loaded (a second convert then finds
     them in place). ``block`` is the MTP block size; the family's own serving setup and the drafter may change it.
     ``hooks`` are the loaded model's ``LoadHooks`` (an own-forward family configures itself through them).
     """

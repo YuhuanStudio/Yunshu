@@ -119,10 +119,10 @@ def test_clear_releases_tokenizer_and_text():
 async def test_vlm_guard_reuses_exact_counts_without_changing_budget(
     monkeypatch, qualified
 ):
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
     from yunshu_gateway.routers import chat
 
-    engine = VLMEngine.__new__(VLMEngine)
+    engine = Engine.__new__(Engine)
     engine._tokenizer = Tokenizer()
     engine._processor = None
     engine._config = {"max_position_embeddings": 256}
@@ -176,9 +176,9 @@ def test_tool_fields_and_media_are_recounted_with_cached_text():
 @pytest.mark.asyncio
 async def test_engine_owns_and_clears_guard_counts(monkeypatch):
     from yunshu_engine import mlx_executor
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    engine = VLMEngine("not-loaded")
+    engine = Engine("not-loaded")
     tokenizer = Tokenizer()
     assert engine._guard_token_counts.count("abc", tokenizer) == 3
     engine._running = True

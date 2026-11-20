@@ -99,7 +99,7 @@ class TestJSONRPCRequest:
 
 
 @pytest.mark.asyncio
-async def test_generate_tool_reads_the_vlm_engine_dict(monkeypatch):
+async def test_generate_tool_reads_the_engine_dict(monkeypatch):
     from yunshu_gateway import engine as engine_mod
     from yunshu_gateway.routers import mcp
 

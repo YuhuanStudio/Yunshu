@@ -6,12 +6,12 @@ from __future__ import annotations
 import asyncio
 import time
 
+from yunshu_engine.engine import Engine
 from yunshu_engine.request import RequestOutput
-from yunshu_engine.vlm_engine import VLMEngine
 
 
 def _engine():
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._model = object()
     eng._model_path = "local-model"
     eng._num_requests_processed = 0
@@ -35,7 +35,7 @@ def test_nonstream_timeout_is_a_total_deadline(monkeypatch):
             request_id="r", new_text="", finished=True, finish_reason="stop"
         )
 
-    monkeypatch.setattr(VLMEngine, "_generate_stream_impl", impl)
+    monkeypatch.setattr(Engine, "_generate_stream_impl", impl)
     t0 = time.perf_counter()
     out = asyncio.run(
         eng.generate(

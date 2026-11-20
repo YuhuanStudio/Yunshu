@@ -54,10 +54,10 @@ async def main(model: str) -> int:
         print("SKIP: model not mounted")
         return 0
     from yunshu_engine import settings
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     settings.set_override("YUNSHU_VLM_DRAFT", "mtp")
-    engine = VLMEngine(model)
+    engine = Engine(model)
     try:
         await engine.start()
         return 0 if await verify(engine) else 1

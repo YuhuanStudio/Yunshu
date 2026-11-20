@@ -10,8 +10,8 @@ import time
 from types import SimpleNamespace
 
 from yunshu_engine import server_metrics
-from yunshu_engine.vlm_batch_runner import RunStats, VLMBatchRunner
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.batch_runner import BatchRunner, RunStats
+from yunshu_engine.engine import Engine
 
 
 class _Driver:
@@ -44,7 +44,7 @@ def _runner(tokens):
         driver=None,
         terminal=False,
     )
-    r = VLMBatchRunner.__new__(VLMBatchRunner)
+    r = BatchRunner.__new__(BatchRunner)
     r.driver = _Driver([[_token(job, t)] for t in tokens])
     r._aux_driver = None
     r.drafter = None
@@ -89,8 +89,8 @@ def test_first_token_counts_a_prefix_cache_hit_or_miss(monkeypatch):
 
     monkeypatch.setattr(prometheus_exporter, "get_prometheus_metrics", lambda: _Prom())
     engine = SimpleNamespace(model_name="m1")
-    VLMEngine._count_prefix_cache(engine, 12)
-    VLMEngine._count_prefix_cache(engine, 0)
+    Engine._count_prefix_cache(engine, 12)
+    Engine._count_prefix_cache(engine, 0)
     assert counted == [
         ("kv_prefix_cache_hits", {"model_id": "m1"}),
         ("kv_prefix_cache_misses", {"model_id": "m1"}),
@@ -99,7 +99,7 @@ def test_first_token_counts_a_prefix_cache_hit_or_miss(monkeypatch):
 
 def test_first_token_records_the_cache_tier_for_x_yunshu(monkeypatch):
     # row 43: already served by the driver's _note_cache; pinned so it stays so
-    r = VLMBatchRunner.__new__(VLMBatchRunner)
+    r = BatchRunner.__new__(BatchRunner)
     r.apc_manager = SimpleNamespace(
         take_lookup=lambda n, cached, since=None: SimpleNamespace(
             cached=True,
@@ -118,7 +118,7 @@ def test_first_token_records_the_cache_tier_for_x_yunshu(monkeypatch):
 
 def test_driver_prefill_progress_lands_on_the_request_stats():
     # row 69: the live prefill progress comes from RunStats (x_yunshu); pinned
-    r = VLMBatchRunner.__new__(VLMBatchRunner)
+    r = BatchRunner.__new__(BatchRunner)
     stats = RunStats(prefill_total=10)
     row = SimpleNamespace(
         done=4, hit=0, req=SimpleNamespace(handle=SimpleNamespace(stats=stats))
@@ -132,6 +132,6 @@ def test_an_in_flight_request_counts_as_active_for_the_model_manager():
     engine = SimpleNamespace(
         _active_count=1, _active_count_lock=contextlib.nullcontext()
     )
-    assert VLMEngine.has_active_requests(engine) is True
+    assert Engine.has_active_requests(engine) is True
     engine._active_count = 0
-    assert VLMEngine.has_active_requests(engine) is False
+    assert Engine.has_active_requests(engine) is False

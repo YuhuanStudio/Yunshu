@@ -7,7 +7,7 @@ import pytest
 from yunshu_engine.model_manager import ModelType, model_kind
 
 
-class VLMEngine:  # a class name that used to decide the kind
+class Engine:  # a class name that used to decide the kind
     has_vision = False
     _has_audio = False
 
@@ -25,7 +25,7 @@ class Plain:
 @pytest.mark.parametrize(
     ("model_type", "engine", "kind"),
     [
-        (ModelType.LLM, VLMEngine(), "llm"),  # the old class-name rule called this a VLM
+        (ModelType.LLM, Engine(), "llm"),  # the old class-name rule called this a VLM
         (ModelType.VLM, SomethingElse(), "vlm"),
         (ModelType.LLM, SomethingElse(), "vlm"),  # the engine's own flag wins
         (ModelType.VLM, Plain(), "omni"),

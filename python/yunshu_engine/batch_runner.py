@@ -11,7 +11,7 @@ combines, per request:
   Yunshu's grammar / JSON-schema constraints.
 
 The runner only yields token ids. Detokenizing, stop strings, thinking state and
-queue delivery stay in ``VLMEngine`` so every text path reports the same way.
+queue delivery stay in ``Engine`` so every text path reports the same way.
 GPU work runs on the serialized MLX executor thread; consumers read their
 tokens from a queue on any other thread.
 """
@@ -30,8 +30,7 @@ from typing import Any
 
 import mlx.core as mx
 
-from . import hit_stages, settings
-from . import engagement
+from . import engagement, hit_stages, settings
 from .idle_memory import IdleMemory
 from .sampling_defaults import effective_temperature
 from .sampling_processors import (  # noqa: F401
@@ -302,7 +301,7 @@ def _source_image_digest(paths, fingerprint: str, image_token_index) -> int | No
     return int.from_bytes(h.digest(), "little", signed=True)
 
 
-class VLMBatchRunner:
+class BatchRunner:
     """Owns the APC manager, the drafter and the shared batch scheduler."""
 
     singleflight = True
@@ -442,7 +441,7 @@ class VLMBatchRunner:
     ):
         """Preprocess + encode images / audio for one prompt on the MLX thread.
 
-        ``audio`` is the preloaded waveform list from ``VLMEngine._audio_arg``;
+        ``audio`` is the preloaded waveform list from ``Engine._audio_arg``;
         the processor turns it into ``input_features`` (and masks), which ride
         in the prompt kwargs to the model's ``get_input_embeddings``. Returns
         ``(input_ids, prompt_kwargs, apc_semantic_hash)``. The APC salt hashes

@@ -15,7 +15,7 @@ description: 预填如何让分段长度不影响 token（split-invariant 预填
 
 提示分段与 APC checkpoint 都切在**绝对 64 token 边界**，因此一次算完、分段算，或从 checkpoint 接续的提示，都经过相同的算术。Kernel 位于 `python/yunshu_engine/kernels/`（`nax_prefill.py`、`gdn_prefill.py`、`attn_prefill.py`）。
 
-**下一轮预演**（`python/yunshu_engine/next_turn.py`，由 `VLMEngine` 驱动）。聊天的后续请求会重发包含引擎刚解码回复的对话。缓存里存的是上一轮的提示，所以后续请求得预填那段回复。解码期间的 KV 不能复用，因为解码与预填的算术不同。因此，回复送出且引擎空闲后，引擎会把回复放在下一轮的位置来渲染对话，并以 `max_tokens=1` 当作普通请求预填，存储精确的 APC checkpoint。之后到达的请求会还原这些 checkpoint，只预填其余部分与新消息。
+**下一轮预演**（`python/yunshu_engine/next_turn.py`，由 `Engine` 驱动）。聊天的后续请求会重发包含引擎刚解码回复的对话。缓存里存的是上一轮的提示，所以后续请求得预填那段回复。解码期间的 KV 不能复用，因为解码与预填的算术不同。因此，回复送出且引擎空闲后，引擎会把回复放在下一轮的位置来渲染对话，并以 `max_tokens=1` 当作普通请求预填，存储精确的 APC checkpoint。之后到达的请求会还原这些 checkpoint，只预填其余部分与新消息。
 
 - `YUNSHU_NEXT_TURN_PREFILL` 默认为 `stride`：预演停在助手文本结尾处（含）以前、最后一个绝对 64 token 边界。短回复若没有新增完整的 atom，就不会触发重放较旧的前缀。
 - 预演在 `YUNSHU_NEXT_TURN_DELAY_S`（默认 0.3 秒）之后开始，所以立即的后续请求（如 agent 循环）会在任何预演工作开始前到达，只预填一次。预演期间到达的相符请求会接手进行中的工作；不相符的则在下个可抢占边界取消它。

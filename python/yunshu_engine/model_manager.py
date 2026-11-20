@@ -200,7 +200,7 @@ def _detect_model_type(model_path: str) -> ModelType:
     # share model_type=qwen3_vl + Qwen3VLForConditionalGeneration with a normal
     # generation VLM, so structure can't distinguish them — key off the name.
     # They serve POOLED embeddings / cross-encoder scores, NOT generation, so they
-    # need VLEmbeddingEngine (mlx_embeddings), not VLMEngine. Checked before the
+    # need VLEmbeddingEngine (mlx_embeddings), not Engine. Checked before the
     # generic vision_config→VLM path below.
     # Match the FULL path, not just p.name — an HF-cache path ends in a snapshot
     # hash dir (…/models--mlx-community--Qwen3-VL-Embedding-2B-8bit/snapshots/<hash>),
@@ -380,7 +380,7 @@ class ModelEntry:
     model_path: str
     model_type: ModelType = ModelType.LLM
     estimated_bytes: int = 0
-    engine: Any = None  # Engine | TTSEngine | ASREngine | VLMEngine | ImageGenEngine
+    engine: Any = None  # Engine | TTSEngine | ASREngine | Engine | ImageGenEngine
     last_access: float = 0.0
     # Ollama-style keep_alive for this model, seconds after its last use: None = the
     # server default (YUNSHU_MODEL_TTL_SECONDS), inf = keep loaded, 0 = unload when idle.
@@ -424,17 +424,17 @@ def _embedding_engine_class(model_path: str) -> Any:
 
 
 def find_loaded_vlm(entries, model_path: str) -> Any:
-    """The loaded VLMEngine serving ``model_path`` among ``entries``, else None. The OCR
+    """The loaded Engine serving ``model_path`` among ``entries``, else None. The OCR
     engine reuses it instead of loading the same checkpoint a second time."""
     import os
 
-    from .vlm_engine import VLMEngine
+    from .engine import Engine
 
     want = os.path.realpath(str(model_path))
     for entry in entries:
         engine = getattr(entry, "engine", None)
         if (
-            isinstance(engine, VLMEngine)
+            isinstance(engine, Engine)
             and engine.is_loaded
             and os.path.realpath(str(entry.model_path)) == want
         ):
@@ -465,9 +465,9 @@ async def instantiate_engine(
         await engine.start()
         return engine
     if model_type == ModelType.VLM:
-        from .vlm_engine import VLMEngine
+        from .engine import Engine
 
-        engine = VLMEngine(model_path, config)
+        engine = Engine(model_path, config)
         await engine.start()
         return engine
     if model_type == ModelType.DECISION:
@@ -513,9 +513,9 @@ async def instantiate_engine(
             "checkpoints run on the round driver; this one needs a config.json and a text "
             "architecture mlx-lm can load."
         )
-    from .vlm_engine import VLMEngine
+    from .engine import Engine
 
-    engine = VLMEngine(model_path, config, text_mode=True)
+    engine = Engine(model_path, config, text_mode=True)
     await engine.start()
     return engine
 

@@ -35,14 +35,14 @@ from .active_tracking import ActiveRequestMixin, tracks_active
 class OCREngine(ActiveRequestMixin):
     """OCR engine using GLM-OCR models via mlx-vlm.
 
-    Owns a ``VLMEngine`` for the same checkpoint and generates every OCR call
-    through ``VLMEngine.generate`` (the round driver). The OCR-specific pieces
+    Owns an ``Engine`` for the same checkpoint and generates every OCR call
+    through ``Engine.generate`` (the round driver). The OCR-specific pieces
     stay here: task-prompt resolution, the language hint, the GLM-OCR processor
     import, and the image-token estimate.
     """
 
     def __init__(self, model_path: str, shared_vlm: Any = None) -> None:
-        """``shared_vlm``: an already-loaded VLMEngine for the same checkpoint (the
+        """``shared_vlm``: an already-loaded Engine for the same checkpoint (the
         model manager passes one when it serves that checkpoint as a VLM). The OCR
         engine then reuses it and never loads a second copy of the weights."""
         self._model_path = model_path
@@ -94,21 +94,21 @@ class OCREngine(ActiveRequestMixin):
             import mlx_vlm.models.glm_ocr.processing  # noqa: F401
 
     async def start(self) -> None:
-        """Start the OCR engine: load the checkpoint into a VLMEngine."""
+        """Start the OCR engine: load the checkpoint into an Engine."""
+        from .engine import Engine
         from .mlx_executor import get_mlx_executor
-        from .vlm_engine import VLMEngine
 
         self._executor = get_mlx_executor()
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(self._executor, self._import_glm_ocr_processing)
         shared = self._shared_vlm
         if shared is not None and getattr(shared, "is_loaded", False):
-            # the checkpoint is already resident in a VLMEngine: reuse it (one copy of
+            # the checkpoint is already resident in an Engine: reuse it (one copy of
             # the weights in memory). stop() then leaves it running for its owner.
             self._owns_vlm = False
             vlm = shared
         else:
-            vlm = VLMEngine(self._model_path)
+            vlm = Engine(self._model_path)
             try:
                 await vlm.start()
                 self._owns_vlm = True
@@ -117,7 +117,7 @@ class OCREngine(ActiveRequestMixin):
                 vlm = None
         self._vlm = vlm
         if self._vlm is not None:
-            # the engine's model/processor refs point at the VLMEngine's (no second load)
+            # the engine's model/processor refs point at the Engine's (no second load)
             self._model = getattr(vlm, "_model", None)
             self._processor = getattr(vlm, "_processor", None)
             self._tokenizer = getattr(vlm, "_tokenizer", None)
@@ -159,7 +159,7 @@ class OCREngine(ActiveRequestMixin):
 
     def _model_config(self) -> Any:
         """The loaded model's config: the mlx-vlm model object's config, else the
-        config.json dict the VLMEngine read."""
+        config.json dict the Engine read."""
         cfg = getattr(self._model, "config", None)
         if cfg is None and self._vlm is not None:
             cfg = getattr(self._vlm, "_config", None)
@@ -280,7 +280,7 @@ class OCREngine(ActiveRequestMixin):
         """Chat messages for one OCR call: the image, then the task prompt.
 
         The task prompt is the GLM-OCR card prompt for ``task`` (see
-        ``_resolve_task_prompt``); a language hint is appended to it. VLMEngine
+        ``_resolve_task_prompt``); a language hint is appended to it. Engine
         expands the image part through the model's own chat template.
         """
         task_prompt = _resolve_task_prompt(task)
@@ -309,7 +309,7 @@ class OCREngine(ActiveRequestMixin):
     ) -> dict[str, Any]:
         """Extract text from an image file.
 
-        Generation runs through ``VLMEngine.generate`` (the round driver), greedy
+        Generation runs through ``Engine.generate`` (the round driver), greedy
         with the 4096-token cap the native OCR path always used. ``cancel_event``
         is forwarded so a client disconnect stops the decode between steps.
 

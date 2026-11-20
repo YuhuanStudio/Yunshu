@@ -6,8 +6,8 @@ import queue
 
 import pytest
 
+from yunshu_engine.engine import Engine
 from yunshu_engine.request import RequestOutput
-from yunshu_engine.vlm_engine import VLMEngine
 from yunshu_gateway.routers.chat import ChatCompletionRequest, _stream_vlm_response
 
 
@@ -35,7 +35,7 @@ def test_vlm_sse_reports_each_input_once_including_buffered_and_final_tokens(
         else ["", "thinking" if route == "reasoning" else "hello", ""]
     )
 
-    class Engine:
+    class _FakeEngine:
         _tokenizer = None
 
         async def generate_stream(self, **kwargs):
@@ -80,7 +80,7 @@ def test_vlm_sse_reports_each_input_once_including_buffered_and_final_tokens(
     async def collect():
         return [
             chunk
-            async for chunk in _stream_vlm_response(Engine(), [], req, "test", None)
+            async for chunk in _stream_vlm_response(_FakeEngine(), [], req, "test", None)
         ]
 
     chunks = asyncio.run(collect())
@@ -110,7 +110,7 @@ def test_vlm_sse_reports_each_input_once_including_buffered_and_final_tokens(
 
 
 def test_runner_bridge_keeps_logprobs_when_detokenizer_has_no_text():
-    engine = VLMEngine.__new__(VLMEngine)
+    engine = Engine.__new__(Engine)
 
     def events(ids, *, stats, **kwargs):
         for n, text in enumerate(["", "ok", ""]):

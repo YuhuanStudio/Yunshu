@@ -4,8 +4,8 @@ penalties read: logits stay bit-identical to running every row on the full promp
 import mlx.core as mx
 import pytest
 
+from yunshu_engine.batch_runner import TokenMaskProcessor, build_penalty_processors
 from yunshu_engine.constrained_spec import PENALTY_CONTEXT, apply_row_processors
-from yunshu_engine.vlm_batch_runner import TokenMaskProcessor, build_penalty_processors
 
 
 def _reference(processors, logits, context, drafted, calls):

@@ -222,7 +222,7 @@ def test_vlm_tool_plan_injects_without_template_support():
     assert native is None
 
 
-# ── VLMEngine: tools travel in the explicit template extras ──
+# ── Engine: tools travel in the explicit template extras ──
 
 
 class _CapturingTokenizer:
@@ -240,9 +240,9 @@ class _CapturingTokenizer:
 
 
 def _vlm_engine():
-    from yunshu_engine.vlm_engine import VLMEngine, _VLMTextPromptCache
+    from yunshu_engine.engine import Engine, _VLMTextPromptCache
 
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._tokenizer = _CapturingTokenizer()
     eng._processor = SimpleNamespace(chat_template=None)
     eng._text_prompt_cache = _VLMTextPromptCache()

@@ -26,12 +26,12 @@ def test_dir_override_and_opt_out(monkeypatch, tmp_path):
 
 
 def test_namespace_follows_the_weights(tmp_path):
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
     (tmp_path / "config.json").write_text("{}")
     w = tmp_path / "model.safetensors"
     w.write_bytes(b"a" * 10)
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._model_path = str(tmp_path)
     first = eng._apc_disk_namespace()
     assert first == eng._apc_disk_namespace()

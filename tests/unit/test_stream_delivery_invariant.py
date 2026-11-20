@@ -13,8 +13,8 @@ from types import SimpleNamespace
 import mlx.core as mx
 import pytest
 
-from yunshu_engine.vlm_batch_runner import RunStats
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.batch_runner import RunStats
+from yunshu_engine.engine import Engine
 
 EOS = 2
 PIECES = {1: "J", 3: "ADE", 4: " code", 5: "!", 6: "é"}
@@ -43,7 +43,7 @@ class _Tok:
 
 
 def _events(generated, *, max_tokens=32, stop=None):
-    eng = VLMEngine.__new__(VLMEngine)
+    eng = Engine.__new__(Engine)
     eng._tokenizer = _Tok()
     eng._get_eos_ids = lambda: [EOS]
 

@@ -127,9 +127,9 @@ def test_explicit_max_tokens_near_the_window_still_counts_exactly(engine, monkey
 async def test_vlm_non_stream_does_not_re_encode_when_engine_reports_prompt_tokens(
     monkeypatch,
 ):
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    engine = VLMEngine.__new__(VLMEngine)
+    engine = Engine.__new__(Engine)
     engine._tokenizer = _Tok()
     engine._processor = None
     engine._config = {"max_position_embeddings": 100_000}
@@ -164,9 +164,9 @@ async def test_vlm_non_stream_does_not_re_encode_when_engine_reports_prompt_toke
 async def test_vlm_prompt_logprobs_round_trip(monkeypatch):
     import json
 
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
 
-    engine = VLMEngine.__new__(VLMEngine)
+    engine = Engine.__new__(Engine)
     engine._tokenizer = _Tok()
     engine._processor = None
     engine._config = {"max_position_embeddings": 100_000}

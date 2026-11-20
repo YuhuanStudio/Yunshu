@@ -1,4 +1,4 @@
-from yunshu_engine.vlm_batch_runner import VLMBatchRunner, _source_image_digest
+from yunshu_engine.batch_runner import BatchRunner, _source_image_digest
 
 
 def _files(tmp_path, *bodies):
@@ -44,5 +44,5 @@ def test_unreadable_source_falls_back_to_the_tensor_hash(tmp_path):
         def result():
             return None
 
-    assert VLMBatchRunner._image_hash(Apc, object(), Fut) == 99
-    assert VLMBatchRunner._image_hash(Apc, None, Fut) == 0
+    assert BatchRunner._image_hash(Apc, object(), Fut) == 99
+    assert BatchRunner._image_hash(Apc, None, Fut) == 0

@@ -1,6 +1,6 @@
-"""/v1/responses on a VLMEngine hands the engine the message list, not a templated string.
+"""/v1/responses on an Engine hands the engine the message list, not a templated string.
 
-VLMEngine templates its own messages; a string prompt becomes ONE user message. The router
+Engine templates its own messages; a string prompt becomes ONE user message. The router
 used to render the chat template itself for every engine, so on the 27B (Codex)
 the whole ChatML transcript ended up inside a user turn, templated twice.
 """
@@ -21,10 +21,10 @@ class _Tok:
 @pytest.fixture
 def _vlm():
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine
     from yunshu_gateway.engine import set_engine
 
-    engine = VLMEngine("/models/Qwen3.8-27B")
+    engine = Engine("/models/Qwen3.8-27B")
     engine._model = object()
     engine._running = True
     engine._tokenizer = _Tok()
@@ -34,7 +34,7 @@ def _vlm():
 
 
 @pytest.mark.parametrize("stream", [False, True])
-def test_responses_pass_messages_to_a_vlm_engine(_vlm, monkeypatch, stream):
+def test_responses_pass_messages_to_an_engine(_vlm, monkeypatch, stream):
     from yunshu_engine.request import RequestOutput
     from yunshu_gateway.main import create_app
 
@@ -79,7 +79,7 @@ def test_responses_pass_messages_to_a_vlm_engine(_vlm, monkeypatch, stream):
     assert any("SYS" in str(m["content"]) for m in prompt)
 
 
-def test_streamed_image_turn_streams_tokens_from_the_vlm_engine(_vlm, monkeypatch):
+def test_streamed_image_turn_streams_tokens_from_the_engine(_vlm, monkeypatch):
     # A media turn used to run non-streaming and replay one delta after the last token.
     from yunshu_engine.request import RequestOutput
     from yunshu_gateway.main import create_app

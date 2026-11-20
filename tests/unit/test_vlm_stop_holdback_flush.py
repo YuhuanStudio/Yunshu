@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import mlx.core as mx
 
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 
 TEXT = {10: "ok ", 11: "ST", 12: "O"}  # "STO" is a prefix of the stop string "STOP"
 
@@ -45,7 +45,7 @@ def _events(tokens, max_tokens, eos=2):
         _build_text_constraint=lambda schema: None,
     )
     out = list(
-        VLMEngine._runner_events_impl(
+        Engine._runner_events_impl(
             eng,
             mx.array([1]),
             max_tokens=max_tokens,

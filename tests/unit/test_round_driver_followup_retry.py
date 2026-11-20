@@ -73,7 +73,7 @@ def _session(lm, drafter, mode):
         if mode == "stage":
             # the runner's idle store (_flush_decode_cache): the APC keeps the exact cut-out, and a
             # copy with spare keys stands for the follow-up
-            from yunshu_engine.vlm_batch_runner import _standing_copy
+            from yunshu_engine.batch_runner import _standing_copy
 
             assert row.apc.store_decode_tail(
                 tokens, caches, extra_hash=row.salt, owned=True

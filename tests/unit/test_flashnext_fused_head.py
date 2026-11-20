@@ -34,11 +34,11 @@ TOKENS = 40
 @pytest.fixture(scope="module")
 def engine():
     from yunshu_engine import settings
+    from yunshu_engine.engine import Engine
     from yunshu_engine.types import EngineConfig
-    from yunshu_engine.vlm_engine import VLMEngine
 
     settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", 1.0)
-    eng = VLMEngine(str(MODEL), EngineConfig(prefill_step_size=512))
+    eng = Engine(str(MODEL), EngineConfig(prefill_step_size=512))
     asyncio.run(eng.start())
     yield eng
     asyncio.run(eng.stop())

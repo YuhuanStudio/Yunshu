@@ -14,8 +14,8 @@ import threading
 import time
 
 MODULES = [
-    "yunshu_engine.vlm_batch_runner",
-    "yunshu_engine.vlm_engine",
+    "yunshu_engine.batch_runner",
+    "yunshu_engine.engine",
     "yunshu_engine.apc_manager",
     "yunshu_engine.cache_prefill",
     "yunshu_engine.arch.qwen35.dflash_fast",

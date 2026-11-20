@@ -6,11 +6,11 @@ from types import SimpleNamespace
 import mlx.core as mx
 import pytest
 
-from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.engine import Engine
 
 
 def _engine(runner=True, vision=True, processor=True):
-    engine = object.__new__(VLMEngine)
+    engine = object.__new__(Engine)
     engine._batch_runner = object() if runner else None
     engine._has_vision = vision
     engine._processor = object() if processor else None
@@ -53,7 +53,7 @@ def test_media_requirements_fail_loudly():
 
 
 def test_qwen_capacity_gate_avoids_uncacheable_32k_prefill():
-    engine = object.__new__(VLMEngine)
+    engine = object.__new__(Engine)
     engine._config = {
         "text_config": {
             "model_type": "qwen3_5_text",
@@ -77,7 +77,7 @@ def test_qwen_capacity_gate_avoids_uncacheable_32k_prefill():
 
 
 def test_qwen_capacity_gate_preserves_existing_partial_prefix():
-    engine = object.__new__(VLMEngine)
+    engine = object.__new__(Engine)
     engine._config = {
         "text_config": {
             "model_type": "qwen3_5_text",
@@ -99,10 +99,10 @@ def test_qwen_capacity_gate_preserves_existing_partial_prefix():
 
 
 def test_split_prefill_namespace_includes_attention_and_alignment(monkeypatch):
+    from yunshu_engine.engine import Engine
     from yunshu_engine.kernels import attn_prefill, gdn_prefill
-    from yunshu_engine.vlm_engine import VLMEngine
 
-    engine = object.__new__(VLMEngine)
+    engine = object.__new__(Engine)
     engine._model = None
     engine._apc_prefill_stride = 2048
     monkeypatch.setitem(gdn_prefill._STATE, "enabled", True)

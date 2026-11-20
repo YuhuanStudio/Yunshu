@@ -66,8 +66,8 @@ def main():
     import nax_prefill_dispatch as dispatch
 
     from yunshu_engine import settings
-    from yunshu_engine.vlm_batch_runner import RunStats
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.batch_runner import RunStats
+    from yunshu_engine.engine import Engine
 
     if "27B" in a.model and (
         settings.get_str("YUNSHU_VLM_DRAFT") != "mtp"
@@ -78,7 +78,7 @@ def main():
         raise FileExistsError(a.out)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     dispatch.install("base")
-    engine = VLMEngine(a.model)
+    engine = Engine(a.model)
     asyncio.run(engine.start())
     runner = engine._batch_runner
     tok = getattr(runner.processor, "tokenizer", runner.processor)

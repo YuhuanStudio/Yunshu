@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from yunshu_engine import spec_select
-from yunshu_engine.vlm_engine import VLMEngine, generic_draft_mode
+from yunshu_engine.engine import Engine, generic_draft_mode
 
 
 class _StopError(Exception):
@@ -19,7 +19,7 @@ def _build(monkeypatch, model_type, lanes=True):
     )
     # a Qwen3.5 target takes the packed driver layer, any other family the generic one
     monkeypatch.setattr(
-        VLMEngine, "_round_driver_wanted", lambda *_: model_type == "qwen3_5"
+        Engine, "_round_driver_wanted", lambda *_: model_type == "qwen3_5"
     )
     from yunshu_engine.blocks import linear as lane_linear
 
@@ -49,7 +49,7 @@ def _build(monkeypatch, model_type, lanes=True):
 
     monkeypatch.setattr(buffer_cache, "install", stop)
     monkeypatch.setattr(buffer_cache, "auto_limit_gib", lambda *_: 0)
-    eng = object.__new__(VLMEngine)
+    eng = object.__new__(Engine)
     eng._config = {"model_type": model_type}
     eng._model = SimpleNamespace(
         language_model=SimpleNamespace(args=SimpleNamespace(tie_word_embeddings=False))
@@ -81,7 +81,7 @@ def test_flash_next_apc_uses_the_prefill_grid():
     # Flash-Next prefill is not split-invariant, so an APC hit is exact only where a cold run of
     # the same request also has a forward boundary (grid multiples, semantic boundaries). With
     # stride 0 a turn-2 hit restored at the turn-1 prompt end and logprobs drifted (|dlp| 0.05).
-    from yunshu_engine.vlm_engine import apc_prefill_stride
+    from yunshu_engine.engine import apc_prefill_stride
 
     assert apc_prefill_stride(True, False, True, 2048) == 2048
     assert apc_prefill_stride(True, True, False, 2048) == 2048
@@ -111,7 +111,7 @@ def test_unquantized_qwen35_keeps_the_packed_layer_and_needs_no_lane_self_test(
     quantized = SimpleNamespace(
         named_modules=lambda: [("a", nn.QuantizedLinear(64, 64, bits=4))]
     )
-    eng = object.__new__(VLMEngine)
+    eng = object.__new__(Engine)
     assert eng._round_driver_wanted(dense) is True
     assert (
         eng._round_driver_wanted(quantized) is False

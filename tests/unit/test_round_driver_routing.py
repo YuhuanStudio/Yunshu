@@ -4,12 +4,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from yunshu_engine import vlm_batch_runner as vbr
-from yunshu_engine.vlm_batch_runner import VLMBatchRunner
+from yunshu_engine import batch_runner as vbr
+from yunshu_engine.batch_runner import BatchRunner
 
 
 def _runner(driver):
-    r = object.__new__(VLMBatchRunner)
+    r = object.__new__(BatchRunner)
     r.driver = driver
     r.apc_manager = None
     r._decode_follows = lambda job: False

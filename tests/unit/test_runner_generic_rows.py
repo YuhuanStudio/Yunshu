@@ -7,9 +7,9 @@ import inspect
 
 
 def test_runner_reads_the_layer_not_a_driver_flag():
-    from yunshu_engine import vlm_batch_runner
+    from yunshu_engine import batch_runner
 
-    src = inspect.getsource(vlm_batch_runner)
+    src = inspect.getsource(batch_runner)
     assert 'getattr(driver, "generic"' not in src
     assert 'isinstance(getattr(driver, "layer", None), GenericLayer)' in src
 

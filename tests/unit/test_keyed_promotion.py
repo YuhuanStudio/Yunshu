@@ -6,8 +6,8 @@ import mlx.core as mx
 import numpy as np
 import pytest
 
+from yunshu_engine.batch_runner import RowParams
 from yunshu_engine.keyed_sampling import KeyedSampler, coupled_scores
-from yunshu_engine.vlm_batch_runner import RowParams
 
 
 @pytest.mark.parametrize(
