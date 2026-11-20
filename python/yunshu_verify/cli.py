@@ -488,6 +488,9 @@ def cmd_refequiv(a) -> int:
     """Refactor equivalence of two commits on one catalog model: Metal dispatch trace + host overhead per round (one gpuq job)."""
     from .refequiv import runner as rq
 
+    if a.reps < rq.MIN_REPS:  # the job would run and then fail in compare()
+        print(f"refequiv: --reps {a.reps} is below the {rq.MIN_REPS} the host-overhead decision needs", file=sys.stderr)
+        return 2
     entry = session.catalog_entry(a.model)
     if "m5" not in entry["devices"]:
         print(f"{a.model}: not an M5 catalog model", file=sys.stderr)

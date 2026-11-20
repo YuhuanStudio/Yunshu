@@ -26,6 +26,7 @@ from . import trace_diff as td
 
 DYLIB = "/Volumes/P5Plus/yunshu-build/metalrt/libmetalrt_trace3.dylib"
 WORKER = Path(__file__).with_name("worker.py")
+MIN_REPS = 8  # the host-overhead decision floor (compare); cmd_refequiv refuses fewer at submit
 PROCESS_SPREAD = 0.10  # measured: a tree against itself, cand-base median -2.0 ms of 19 ms (slice2 dflash, 11-20)
 
 
@@ -102,8 +103,8 @@ def compare(
     counts = td.count_diff(base_ready["decode_counts"], cand_ready["decode_counts"])
     b, c = rep_medians(base_runs), rep_medians(cand_runs)
     n = min(len(b), len(c))
-    if n < 8:
-        raise ValueError(f"only {n} paired reps: host overhead needs at least 8")
+    if n < MIN_REPS:
+        raise ValueError(f"only {n} paired reps: host overhead needs at least {MIN_REPS}")
     ci = td.median_diff_ci(b[:n], c[:n])
     # noise of the same measurement: consecutive base reps are a base-vs-base pair (no real difference between them)
     be, bo = b[0::2], b[1::2]

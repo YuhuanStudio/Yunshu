@@ -154,6 +154,7 @@ def test_cli_refequiv_submits_one_job_with_both_trees_and_reports(tmp_path, monk
         return type("A", (), {"commit": spec * 8, "path": tmp_path / name})()
 
     monkeypatch.setattr(abrun, "resolve_arm", resolve)
+    monkeypatch.setattr(abrun, "check_mlx_pins", lambda *arms: None)  # the pin check has its own tests (test_verify_mlxpin)
     sub = {}
     res = {"status": "PASS", "mode": "mtp", "dispatch_trace": {}, "call_counts": {"equal": True, "changed": {}, "n_changed": 0},
            "host_us_per_round": {"base_median": 1, "cand_median": 1, "reps": 8, "threshold_us": 20, "verdict": "same",

@@ -60,3 +60,10 @@ def test_refequiv_refusal_is_a_clean_stderr_message_and_exit_2(tmp_path, monkeyp
     rc = cli.main(["refequiv", "--base", "596a3ffb1", "--cand", "HEAD", "--model", "m", "--results", str(tmp_path / "r")])
     cap = capsys.readouterr()
     assert rc == 2 and "Traceback" not in cap.err and "predates" in cap.err and "docs/guides/MLX_PIN.md" in cap.err and "MLXMAIN_DEPLOY" not in cap.err
+
+
+def test_refequiv_refuses_too_few_reps_at_submit(capsys):
+    from yunshu_verify import cli
+
+    assert cli.main(["refequiv", "--base", "a", "--cand", "b", "--model", "m", "--reps", "1"]) == 2
+    assert "below the 8" in capsys.readouterr().err
