@@ -156,8 +156,25 @@ with tarfile.open(glob.glob("dist/*.tar.gz")[0]) as source:
     assert any(name.endswith("python/yunshu_gateway/console_static/index.html") for name in source.getnames())
 PYCODE
 uvx -q twine check dist/*
-UV_TOOL_DIR="$WORK/tools" UV_TOOL_BIN_DIR="$WORK/bin" uv tool install --python 3.14 "$(ls dist/yunshu-*.whl)"
-"$WORK/bin/yunshu" --version
+WHEEL="$(ls dist/yunshu-*.whl)"
+# The pinned MLX main (pyproject [tool.uv.sources]) is not on PyPI, so the wheel cannot install from the index today:
+# the smoke installs it with mlx / mlx-metal overridden to the one wheel every machine uses (YUNSHU_CI_MLX_WHEEL, default
+# the MLXMAIN_DEPLOY.md path). The PyPI gap is reported separately and stays a WARN until MLX publishes >= 0.32.5.dev0.
+MLX_WHEEL="${YUNSHU_CI_MLX_WHEEL:-/Volumes/P5Plus/yunshu-build/mlxmain-wheels/mlx-0.32.5.dev20261119+14dc9c673-cp314-cp314-macosx_27_0_arm64.whl}"
+if uv pip compile -q --python 3.14 --no-header -o /dev/null "$WHEEL" >/dev/null 2>&1; then
+  echo "ci-local: PyPI-resolvable: yes"
+else
+  echo "ci-local: WARN PyPI-resolvable: no (mlx>=0.32.5.dev0)"
+fi
+if [ -f "$MLX_WHEEL" ]; then
+  printf 'mlx @ file://%s\nmlx-metal; sys_platform == "never"\n' "$MLX_WHEEL" > "$WORK/mlx-overrides.txt"
+  UV_TOOL_DIR="$WORK/tools" UV_TOOL_BIN_DIR="$WORK/bin" uv tool install --python 3.14 --overrides "$WORK/mlx-overrides.txt" "$WHEEL"
+  "$WORK/bin/yunshu" --version
+  echo "ci-local: wheel smoke installed with the pinned MLX-main wheel; the PyPI release blocker is still open"
+else
+  echo "ci-local: WARN wheel smoke SKIPPED: pinned MLX wheel not found ($MLX_WHEEL); set YUNSHU_CI_MLX_WHEEL" >&2
+  exit 1
+fi
 # A passing run's ~13 GB checkout + venv is not needed again (a failing one stays for debugging);
 # YUNSHU_CI_KEEP=1 keeps it.
 cd /
