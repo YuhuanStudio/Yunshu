@@ -30,7 +30,7 @@ from typing import Any
 
 import mlx.core as mx
 
-from . import engagement, hit_stages, settings
+from . import engagement, fallbacks, hit_stages, settings
 from .idle_memory import IdleMemory
 from .sampling_defaults import effective_temperature
 from .sampling_processors import (  # noqa: F401
@@ -845,8 +845,13 @@ class BatchRunner:
         if use_apc and self._apc_admit is not None:
             try:
                 use_apc = bool(self._apc_admit(mx.array(job.ids)))
-            except Exception:
-                logger.debug("APC admission check failed; using APC", exc_info=True)
+            except Exception as exc:
+                logger.warning(
+                    "APC admission check failed (%s); using APC",
+                    type(exc).__name__,
+                    exc_info=True,
+                )
+                fallbacks.record("apc_admit_failed", repr(exc))
         self._admit_driver(job, use_apc)
 
     # ── round driver ────────────────────────────────────────────────────
