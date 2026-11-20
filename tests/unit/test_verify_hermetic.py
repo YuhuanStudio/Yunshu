@@ -236,7 +236,7 @@ def test_a_failed_effective_settings_check_ends_wait_ready_at_once(monkeypatch):
         target.httpx,
         "get",
         lambda url, **k: SimpleNamespace(
-            status_code=403 if "/yunshu/config" in url else 200,
+            status_code=403 if "/v1/yunshu/config" in url else 200,
             json=lambda: answers[url.removeprefix("http://x")],
         ),
     )

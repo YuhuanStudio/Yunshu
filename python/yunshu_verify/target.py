@@ -260,15 +260,15 @@ class Server:
         )
 
     def _read_effective(self) -> dict | None:
-        """The server's own effective settings (``/yunshu/config``), read once after ready: ``{name: [value, source]}`` of every non-default.
+        """The server's own effective settings (``/v1/yunshu/config``), read once after ready: ``{name: [value, source]}`` of every non-default.
         A setting that came from the user file or an inherited variable and that the cell/arm did not declare fails the session (None for a
         stand-in server of a test, which has no such route)."""
         if self._argv is not None:
             return None
         headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
-        r = httpx.get(self.url + "/yunshu/config", params={"include": "all"}, timeout=10, trust_env=False, headers=headers)
+        r = httpx.get(self.url + "/v1/yunshu/config", params={"include": "all"}, timeout=10, trust_env=False, headers=headers)
         if r.status_code != 200:
-            raise RuntimeError(f"cannot read the server's effective settings: GET /yunshu/config -> {r.status_code}")
+            raise RuntimeError(f"cannot read the server's effective settings: GET /v1/yunshu/config -> {r.status_code}")
         rows = r.json()["settings"]
         bad = hermetic.undeclared(rows, self._env)
         if bad:
