@@ -6,18 +6,30 @@ line names the test that raised it. ``top(path, n)`` ranks a finished file."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 
 GIB = 2**30
 
 
+_MX: list = []
+
+
 def _mx():
-    try:
-        import mlx.core as mx
-    except ImportError:  # a CPU-only interpreter: the plugin records nothing
-        return None
-    return mx
+    """The real MLX core module, imported once before any test: a test can leave a stub in ``sys.modules`` and every later teardown
+    then died with "no attribute get_peak_memory" (the first M5 unit-peak run: 36711 errors)."""
+    if not _MX:
+        try:
+            import mlx.core as mx
+        except ImportError:  # a CPU-only interpreter: the plugin records nothing
+            mx = None
+        _MX.append(mx)
+    return _MX[0]
+
+
+def pytest_configure(config):  # noqa: ARG001
+    _mx()
 
 
 def _row(mx, nodeid: str) -> dict:
@@ -34,10 +46,14 @@ def pytest_runtest_teardown(item, nextitem):  # noqa: ARG001
     mx = _mx()
     if not out or mx is None:
         return
-    row = _row(mx, item.nodeid)
+    try:
+        row = _row(mx, item.nodeid)
+    except Exception as exc:  # noqa: BLE001 - a measuring plugin never fails a test
+        row = {"nodeid": item.nodeid, "error": f"{type(exc).__name__}: {exc}"}
     with open(out, "a", encoding="utf-8") as f:
         f.write(json.dumps(row) + "\n")
-    mx.reset_peak_memory()
+    with contextlib.suppress(Exception):
+        mx.reset_peak_memory()
 
 
 def top(path: str, n: int = 15) -> list[dict]:

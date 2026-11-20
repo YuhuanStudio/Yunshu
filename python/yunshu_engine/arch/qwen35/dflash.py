@@ -399,6 +399,7 @@ class DFlashBatch(DecodeSet):
             for b in live:
                 r = rows[b]
                 lat = ready[b]
+                engagement.count("tree_drafts")
                 toks, _, _, shape = plan_window_tree(lat, nodes[b], 15)
                 proposals[b] = (
                     mx.concatenate([mx.array([r.pending], dtype=mx.int32), toks])[None],

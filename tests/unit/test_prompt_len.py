@@ -99,6 +99,9 @@ LENGTH_ARG = re.compile(
     r"""["']--[a-z0-9-]*(?:ctx|size|words|chars|pp|prompt-?len|prompt-?tokens|context|lengths?)[a-z0-9-]*["']"""
 )
 ALLOW = {
+    # --words sizes a filler prompt for a memory-peak ladder; each stage records the served usage.prompt_tokens next to
+    # the peak, and no result is labelled with a token length
+    "mlxmain_load_peak.py": "--words sizes the filler of a memory-peak ladder; each stage records served prompt_tokens, no length-labelled result",
     # the flag name contains "prefill-step-size": an engine prefill chunk size, not a prompt length
     "bench_reference_runtime.py": "--prefill-step-size is the engine's prefill chunk size, not a prompt length",
     # --context-file is a path to a prompt file; the served length is checked by validate_long_usage (>= 32768)
