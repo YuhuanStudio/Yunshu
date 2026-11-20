@@ -238,3 +238,15 @@ est_s = 30
 counters = ["lora_adapters"]
 # a request that names a registered adapter (the tiny generic checkpoint ships adapters/tiny-lora) runs a row with the per-row LoRA bank
 request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Name one colour."}], max_tokens = 8, temperature = 0, lora_adapter = "tiny-lora"}}]
+
+[cell.engaged_fast_top_logprobs]
+covers = ["feature:fast_top_logprobs@batch", "feature:fast_top_logprobs@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]
+est_s = 20
+counters = ["fast_top_logprobs"]
+# a request for top_logprobs takes the argpartition path (no full-vocabulary argsort)
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Name one colour."}], max_tokens = 6, temperature = 0, logprobs = true, top_logprobs = 3, enable_thinking = false}}]

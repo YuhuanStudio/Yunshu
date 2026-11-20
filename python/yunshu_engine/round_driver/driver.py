@@ -258,6 +258,7 @@ def _report(req, lp: mx.array, tok: mx.array):
     def one(j: int) -> list:
         extra = [lp[j, tok[j]]]
         if req.top_logprobs > 0:
+            engagement.count("fast_top_logprobs")
             extra += list(top_logprobs_device(lp[j : j + 1], req.top_logprobs))
         return extra
 
