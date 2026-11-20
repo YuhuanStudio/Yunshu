@@ -24,7 +24,7 @@ import logging
 import re
 import struct
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
 
@@ -180,7 +180,9 @@ class MtpHead:
         root = Path(model_path)
         raw: dict[str, mx.array] = {}
         for shard in sorted({v for k, v in weight_map.items() if _KEY.match(k)}):
-            for key, value in mx.load(str(root / shard)).items():
+            for key, value in cast(
+                dict[str, mx.array], mx.load(str(root / shard))
+            ).items():
                 if _KEY.match(key):
                     raw[key] = value
         mapped = model.sanitize(rename(raw, tuple(spec.rules)))
@@ -202,7 +204,9 @@ class MtpHead:
             }
 
         nn.quantize(model, class_predicate=predicate)
-        have = {k for k, _ in tree_flatten(model.parameters())}
+        have = {
+            k for k, _ in cast(list[tuple[str, Any]], tree_flatten(model.parameters()))
+        }
         missing = sorted(have - set(mapped))
         extra = sorted(set(mapped) - have)
         if missing or extra:
@@ -228,10 +232,10 @@ class MtpHead:
             sess.pos = m._next_position
         finally:
             m._cache, m._next_position = [], 0
-        return out[:, -1:, :]
+        return cast(mx.array, out[:, -1:, :])
 
     def logits(self, hidden: mx.array) -> mx.array:
-        return self.model._lm_head_fn(hidden)
+        return cast(mx.array, self.model._lm_head_fn(hidden))
 
 
 def load_head(
@@ -313,7 +317,7 @@ class MtpDrafter(NgramDrafter):
             toks = mx.array(context[n - count + at : n - count + end], dtype=mx.int32)
             h = head.feed(sess, toks[None], rows[None, at:end])
         room = min(room, MAX_BLOCK)
-        tok = mx.argmax(head.logits(h), axis=-1)
+        tok = mx.argmax(head.logits(cast(mx.array, h)), axis=-1)
         toks_out = [tok]
         steps = room - 1
         if steps > 0:
@@ -326,7 +330,7 @@ class MtpDrafter(NgramDrafter):
             )
             try:
                 for _ in range(steps):
-                    h = head.feed(sess, tok.astype(mx.int32), h)
+                    h = head.feed(sess, tok.astype(mx.int32), cast(mx.array, h))
                     tok = mx.argmax(head.logits(h), axis=-1)
                     toks_out.append(tok)
                 out = mx.concatenate(toks_out, axis=1)
@@ -341,4 +345,4 @@ class MtpDrafter(NgramDrafter):
             self._rollback(txn, steps)
         else:
             out = tok
-        return [int(t) for t in out[0].tolist()]
+        return [int(t) for t in cast(list, out[0].tolist())]

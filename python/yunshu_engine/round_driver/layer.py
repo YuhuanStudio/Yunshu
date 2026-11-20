@@ -221,7 +221,7 @@ class GenericLayer(_LayerBase):
             generic.PrefillOnly(
                 tuple(getattr(declared, "slots", ())), prefill_only_room
             )
-            if declared is not None and getattr(declared, "slots", ())
+            if declared is not None and bool(getattr(declared, "slots", ()))
             else None
         )
 

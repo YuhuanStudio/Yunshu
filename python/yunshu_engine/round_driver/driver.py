@@ -44,6 +44,7 @@ import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, cast
 
 import mlx.core as mx
@@ -1970,12 +1971,14 @@ class RoundDriver:
                             and it.seg is not None
                             and it.row.req.cache_store
                         ):
-                            snaps[id(it)] = {"clones": [None] * len(it.row.cache)}
+                            snaps[id(it)] = {
+                                "clones": [None] * len(cast(list, it.row.cache))
+                            }
                             taps[j] = self._snapshot_tap(it, snaps[id(it)])
                     if self._streamed and not why:
                         # streamed experts: the step's spans run layer by layer, each layer's experts read once
                         expert_stream.layer_major(
-                            [lambda it=it: run_item(it) for it in items], taps
+                            [partial(run_item, it) for it in items], taps
                         )
                     else:
                         for j, it in enumerate(items):
@@ -2220,7 +2223,7 @@ class RoundDriver:
         for row, n in zip(rows, lens, strict=True):
             self.batch.begin_window(row, int(n))
         try:
-            return self.batch.forward(lens, tokens)
+            return cast(mx.array, self.batch.forward(lens, tokens))
         except BaseException:
             self.batch.abort()
             raise
@@ -2400,7 +2403,9 @@ class RoundDriver:
         ):
             row = it.row
             window = [row.pending, *draft]
-            keep = len(accept(row.pending, Proposal(tuple(draft)), toks).path)
+            keep = len(
+                accept(cast(int, row.pending), Proposal(tuple(draft)), toks).path
+            )
             if len(window) > 1:
                 self._observe(row, len(window) - 1, keep - 1)
                 if row.ngram is not None:

@@ -35,7 +35,7 @@ import logging
 import threading
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
 import mlx.nn as nn
@@ -56,7 +56,7 @@ class RowLoRALinear(nn.Module):
         object.__setattr__(self, "_path", path)
 
     def __call__(self, x: mx.array) -> mx.array:
-        y = self.base(x)
+        y: mx.array = self.base(x)
         adapter = self._bank.current
         if adapter is None:
             return y
@@ -64,7 +64,7 @@ class RowLoRALinear(nn.Module):
         if hit is None:
             return y
         a, b, scale = hit
-        return y + (scale * ((x @ a) @ b)).astype(x.dtype)
+        return cast(mx.array, y + (scale * ((x @ a) @ b)).astype(x.dtype))
 
     def __getattr__(self, name: str) -> Any:
         # callers that read a projection's weight / scales (shape probes) see the base layer's

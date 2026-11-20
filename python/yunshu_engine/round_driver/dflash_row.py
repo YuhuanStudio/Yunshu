@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
 
@@ -46,7 +46,7 @@ def detect(path: str) -> dict | None:
         return None
     if not (root / "model.safetensors").is_file():
         return None
-    return cfg
+    return cast(dict, cfg)
 
 
 def draft_config_dict(cfg: dict) -> dict:
@@ -119,7 +119,9 @@ class DFlashHead:
         draft_vocab = int(cfg["draft_vocab_size"])
         model.embed_tokens = nn.Embedding(dcfg.vocab_size, dcfg.hidden_size)
         model.lm_head = nn.Linear(dcfg.hidden_size, draft_vocab, bias=False)
-        weights = mx.load(str(Path(path) / "model.safetensors"))
+        weights = cast(
+            dict[str, mx.array], mx.load(str(Path(path) / "model.safetensors"))
+        )
         d2t = weights.pop("d2t")
         weights.pop("t2d", None)
         mapped = {
@@ -128,7 +130,9 @@ class DFlashHead:
         }
         from mlx.utils import tree_flatten
 
-        have = {k for k, _ in tree_flatten(model.parameters())}
+        have = {
+            k for k, _ in cast(list[tuple[str, Any]], tree_flatten(model.parameters()))
+        }
         missing, extra = sorted(have - set(mapped)), sorted(set(mapped) - have)
         if missing or extra:
             raise ValueError(
@@ -188,4 +192,4 @@ class DFlashDrafter(NgramDrafter):
             mx.int32,
         )
         tokens = self.head.target_ids[out[0]]
-        return [int(t) for t in tokens.tolist()]
+        return [int(t) for t in cast(list, tokens.tolist())]

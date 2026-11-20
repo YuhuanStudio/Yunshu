@@ -372,7 +372,7 @@ def tap_rows(out: Any, row: Any = None) -> mx.array:
     if getattr(drafter, "tap_full", False):
         from ..kernels import hc_tap
 
-        rows = hc_tap.take(list(drafter.taps))
+        rows = hc_tap.take(list(cast(Any, drafter).taps))
         if rows is None:
             raise RuntimeError(
                 "the full hyper-connection taps were not recorded by the upstream call"
