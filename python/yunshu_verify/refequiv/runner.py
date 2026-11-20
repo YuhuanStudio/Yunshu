@@ -56,7 +56,7 @@ class Worker:
                 {
                     "PYTHONPATH": f"{tree}/python",
                     "DYLD_INSERT_LIBRARIES": DYLIB,
-                    "YUNSHU_VLM_APC_DISK": "0",  # the measurement is about the engine, not the disk tier
+                    **hermetic.APC_DISK_OFF,  # the measurement is about the engine, not the disk tier (both spellings: the setting is being renamed)
                     "YUNSHU_MODELS_DIR": str(
                         _library_root(model)
                     ),  # the drafter auto-detect searches it; the empty HOME has none

@@ -150,3 +150,25 @@ def test_no_verify_code_names_the_real_user_config_path():
             if pat.search(line) and not line.lstrip().startswith("#"):
                 bad.append(f"{f.relative_to(ROOT)}:{n}: {line.strip()[:100]}")
     assert not bad, "verify code that reads the real user path:\n" + "\n".join(bad)
+
+
+def test_both_spellings_of_the_apc_disk_switch_are_declared_and_a_renamed_registry_passes_the_hidden_setting_check():
+    # a fake post-rename registry: the tier is YUNSHU_APC_DISK (default True), read from the environment the Worker declared
+    post_rename = [
+        {"name": "YUNSHU_APC_DISK", "source": "env", "value": False},
+        {"name": "YUNSHU_APC_DISK_DIR", "source": "default", "value": ""},
+    ]
+    declared = {
+        k
+        for k in hermetic.scrub(hermetic.APC_DISK_OFF, base={})[0]
+        if k.startswith("YUNSHU_")
+    }
+    assert {"YUNSHU_VLM_APC_DISK", "YUNSHU_APC_DISK"} <= declared
+    assert hermetic.undeclared(post_rename, declared) == []
+    leaked = [
+        *post_rename,
+        {"name": "YUNSHU_APC_DISK_DIR", "source": "file", "value": "/leak"},
+    ]  # a user-file key is still caught
+    assert hermetic.undeclared(leaked, declared) == ["YUNSHU_APC_DISK_DIR"]
+    old_tree = [{"name": "YUNSHU_VLM_APC_DISK", "source": "env", "value": False}]
+    assert hermetic.undeclared(old_tree, declared) == []

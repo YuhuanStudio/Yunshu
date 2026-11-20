@@ -14,6 +14,9 @@ import os
 import tempfile
 from collections.abc import Mapping
 
+# The APC disk tier is on by default; a measurement about the engine turns it off. The setting was renamed (YUNSHU_VLM_APC_DISK -> YUNSHU_APC_DISK) and
+# refequiv drives trees from both sides of the rename: declare both spellings (an unregistered YUNSHU_* name is ignored with a warning).
+APC_DISK_OFF = {"YUNSHU_VLM_APC_DISK": "0", "YUNSHU_APC_DISK": "0"}
 DROP_PREFIXES = ("ANTHROPIC_", "OPENAI_", "CLAUDE", "CODEX", "YUNSHU_")
 
 
