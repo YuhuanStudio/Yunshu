@@ -44,6 +44,31 @@ def clone_native_restore(
     return restored
 
 
+def clone_lm_arrays(cache: Any, *, eval_targets: list[Any]) -> Any | None:
+    """A detached copy of an mlx-lm ``ArraysCache`` (a text-mode hybrid's recurrent layer).
+
+    mlx-lm's class has no ``meta_state`` (upstream's ``_state_clone`` reads it and raises, so a text
+    hybrid's reply cache was never stored), and its ``state`` is ``(cache, left_padding, lengths)``."""
+    import mlx.core as mx
+    from mlx_lm.models.cache import ArraysCache as LmArraysCache
+    from mlx_vlm import apc_adapters
+
+    if type(cache) is not LmArraysCache:
+        return None
+
+    def own(tree: Any) -> Any:
+        if isinstance(tree, mx.array):
+            return mx.contiguous(tree.view(tree.dtype))
+        if isinstance(tree, list):
+            return [own(value) for value in tree]
+        return tree
+
+    restored = LmArraysCache(len(cache.cache))
+    restored.state = (own(cache.cache), own(cache.left_padding), own(cache.lengths))
+    apc_adapters._eval_tree(restored.state, eval_targets)
+    return restored
+
+
 def extract_single_row(cache: Any) -> Any | None:
     """``BatchKVCache.extract(0)`` for a one-row cache without a GPU round trip per layer.
 
@@ -85,6 +110,8 @@ def install() -> None:
         restored = clone_native_restore(
             cache, min_capacity_tokens=min_capacity_tokens, eval_targets=eval_targets
         )
+        if restored is None:
+            restored = clone_lm_arrays(cache, eval_targets=eval_targets)
         if restored is not None:
             return restored
         return original(
