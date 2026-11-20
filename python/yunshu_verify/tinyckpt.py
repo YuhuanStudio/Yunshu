@@ -483,6 +483,88 @@ def resolve(alias: str) -> Path:
     return p
 
 
+PLE_SHARD_RE = re.compile(r"^(.*\.ple\.ple_embedding\.ngram_embedding)\.shards\.(\d+)\.weight$")
+
+
+def build_ple_variants(src: Path, ref_out: Path, fp8_out: Path) -> dict:
+    """Two variants of a tiny Flash-Next, identical except for the n-gram (PLE) table, from ``src`` (never modified):
+
+    * ``ref_out``: every PLE shard dequantized to bf16 (``shards.N.weight``, no scales/biases) and the PLE quantization entries dropped.
+    * ``fp8_out``: the same table in the official FP8 layout (``shard_N.weight`` uint8 E4M3 bytes plus one bf16 ``weight_scale`` per table,
+      scale = max |value| / 448 over the layer's shards), so mlx-vlm's FP8 conversion must recover the bf16 table up to FP8 rounding.
+
+    Both keep every other tensor byte-identical. Needs MLX (dequantize, to_fp8): run through gpuq."""
+    import mlx.core as mx
+
+    cfg = json.loads((src / "config.json").read_text())
+    quant = dict(cfg.get("quantization") or cfg.get("quantization_config") or {})
+    weights = mx.load(str(src / "model.safetensors"))
+    shards = sorted(
+        (k for k in weights if PLE_SHARD_RE.match(k)),
+        key=lambda k: (PLE_SHARD_RE.match(k).group(1), int(PLE_SHARD_RE.match(k).group(2))),
+    )
+    if not shards:
+        raise SystemExit(f"{src}: no PLE shards (shards.N.weight)")
+    dequant = {}
+    for key in shards:
+        prefix = key[: -len(".weight")]
+        entry = quant.get(prefix)
+        if not isinstance(entry, dict) or int(entry.get("bits", 0)) != 4:
+            raise SystemExit(f"{prefix}: expected a 4-bit quantization entry, got {entry!r}")
+        table = mx.dequantize(
+            weights[key], weights[f"{prefix}.scales"], weights[f"{prefix}.biases"],
+            group_size=int(entry["group_size"]), bits=4,
+        ).astype(mx.bfloat16)
+        dequant[key] = table
+    table_prefixes = {s[: -len(".weight")] for s in shards}
+    ref = {k: v for k, v in weights.items() if k.rsplit(".", 1)[0] not in table_prefixes}
+    for key in shards:
+        ref[key] = dequant[key]
+    fp8 = {k: v for k, v in ref.items() if k not in shards}
+    # FP8 variant: the bf16 shards become shard_N.weight bytes; one scale per table (layer)
+    layers: dict[str, list[str]] = {}
+    for key in shards:
+        m = PLE_SHARD_RE.match(key)
+        layers.setdefault(m.group(1), []).append(key)
+    for table_prefix, keys in layers.items():
+        peak = max(float(mx.max(mx.abs(dequant[k].astype(mx.float32))).item()) for k in keys)
+        scale = mx.array(peak / 448.0, dtype=mx.float32).astype(mx.bfloat16)
+        s = float(scale.astype(mx.float32).item())
+        for key in keys:
+            m = PLE_SHARD_RE.match(key)
+            bits = mx.to_fp8(dequant[key].astype(mx.float32) / s)
+            fp8[f"{table_prefix}.shard_{m.group(2)}.weight"] = bits.astype(mx.uint8)
+        fp8[f"{table_prefix}.weight_scale"] = scale
+    ple_quant_prefixes = {s[: -len(".weight")] for s in shards}
+
+    def write(out: Path, tensors: dict, scheme: str | None) -> dict:
+        import mlx.core as mx_
+
+        out.mkdir(parents=True, exist_ok=True)
+        mx_.eval(list(tensors.values()))
+        mx_.save_safetensors(str(out / "model.safetensors"), tensors, metadata={"format": "mlx"})
+        (out / "model.safetensors.index.json").write_text(
+            json.dumps({"metadata": {}, "weight_map": {k: "model.safetensors" for k in tensors}})
+        )
+        c = copy.deepcopy(cfg)
+        for holder in (c, _text(c)):
+            for qkey in ("quantization", "quantization_config"):
+                if isinstance(holder.get(qkey), dict):
+                    holder[qkey] = {k: v for k, v in holder[qkey].items() if k not in ple_quant_prefixes}
+        if scheme:
+            _text(c)["ple_quant_scheme"] = scheme
+        (out / "config.json").write_text(json.dumps(c, indent=1))
+        for f in src.iterdir():
+            if f.is_file() and f.suffix != ".safetensors" and f.name not in ("config.json", "model.safetensors.index.json"):
+                if f.stat().st_size < 64 * 2**20:
+                    shutil.copy2(f, out / f.name)
+        return {"tensors": len(tensors), "out": str(out)}
+
+    report = {"ref": write(ref_out, ref, None), "fp8": write(fp8_out, fp8, "fp8")}
+    report["table_layers"] = sorted(layers)
+    return report
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="tinyckpt")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -490,9 +572,16 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("arch")
     b.add_argument("--out", type=Path)
     sub.add_parser("list", help="known architectures")
+    pv = sub.add_parser("ple-variants", help="bf16-table reference and FP8-table variant of the tiny flashnext (MLX: run via gpuq)")
+    pv.add_argument("--src", type=Path, default=TINY_ROOT / "flashnext")
+    pv.add_argument("--ref-out", type=Path, default=TINY_ROOT / "flashnext_pleb16")
+    pv.add_argument("--fp8-out", type=Path, default=TINY_ROOT / "flashnext_pleq8")
     a = ap.parse_args(argv)
     if a.cmd == "list":
         print("\n".join(arch_names()))
+        return 0
+    if a.cmd == "ple-variants":
+        print(json.dumps(build_ple_variants(a.src, a.ref_out, a.fp8_out)), flush=True)
         return 0
     rep = build(a.arch, a.out)
     print(json.dumps({k: rep[k] for k in ("tensors", "bytes")}), flush=True)

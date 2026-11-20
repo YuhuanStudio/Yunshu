@@ -17,8 +17,10 @@ DENSE = "language_model.model.layers.1.mlp.gate_proj.weight"
 def _shard(path, tensors):
     header, offset = {}, 0
     for name, nbytes in tensors.items():
+        # a Q4 PLE shard's packed weight is U32 (mlx_vlm ple_storage._QUANTIZATION_LAYOUTS); U8 is for the scales
+        dtype = "U32" if name.endswith(".ngram_embedding.shards.0.weight") else "U8"
         header[name] = {
-            "dtype": "U8",
+            "dtype": dtype,
             "shape": [nbytes],
             "data_offsets": [offset, offset + nbytes],
         }
