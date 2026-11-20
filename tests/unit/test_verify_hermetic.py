@@ -1,0 +1,152 @@
+"""Verification processes are hermetic: no verify code reads the user's real ~/.yunshu/config.toml or inherits YUNSHU_* settings."""
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "python"))
+
+from yunshu_verify import hermetic  # noqa: E402
+from yunshu_verify.refequiv import runner  # noqa: E402
+
+
+def test_scrub_drops_user_settings_and_uses_a_fresh_home(tmp_path):
+    base = {
+        "HOME": str(tmp_path / "real"),
+        "YUNSHU_VLM_APC_DISK_DIR": "/x",
+        "YUNSHU_CONFIG": "/y",
+        "OPENAI_API_KEY": "k",
+        "PATH": "/bin",
+    }
+    env, home = hermetic.scrub({"YUNSHU_VLM_APC_DISK": "0"}, base=base)
+    assert (
+        env["HOME"] == home != base["HOME"]
+        and Path(home).is_dir()
+        and not list(Path(home).iterdir())
+    )
+    assert (
+        {k for k in env if k.startswith("YUNSHU_")} == {"YUNSHU_VLM_APC_DISK"}
+        and "OPENAI_API_KEY" not in env
+        and env["PATH"] == "/bin"
+    )
+    assert env["HF_HOME"] == str(tmp_path / "real" / ".cache" / "huggingface")
+
+
+def test_a_user_config_file_with_apc_disk_keys_is_invisible_to_a_scrubbed_process(
+    tmp_path,
+):
+    real = tmp_path / "real"
+    (real / ".yunshu").mkdir(parents=True)
+    (real / ".yunshu" / "config.toml").write_text(
+        'YUNSHU_VLM_APC_DISK_GB = "9"\nYUNSHU_VLM_APC_DISK_DIR = "/leak"\n'
+    )
+    env, _ = hermetic.scrub(
+        {"PYTHONPATH": str(ROOT / "python")},
+        base={"HOME": str(real), "PATH": "/usr/bin:/bin"},
+    )
+    code = "from yunshu_engine import settings as s; print(s.raw('YUNSHU_VLM_APC_DISK_DIR')[1], s.user_config_path().is_file())"
+    out = subprocess.run(
+        [sys.executable, "-c", code],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    assert out == ["default", "False"]
+    leaky = {
+        **env,
+        "HOME": str(real),
+    }  # the control: the unscrubbed HOME does read the file
+    out = subprocess.run(
+        [sys.executable, "-c", code],
+        env=leaky,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    assert out == ["file", "True"]
+
+
+def test_undeclared_flags_file_and_env_sources_only():
+    rows = [
+        {"name": "A", "source": "file", "value": 1},
+        {"name": "B", "source": "env", "value": 1},
+        {"name": "C", "source": "cli", "value": 1},
+        {"name": "D", "source": "default", "value": 1},
+    ]
+    assert hermetic.undeclared(rows, {"B"}) == ["A"]
+    assert set(hermetic.non_default(rows)) == {"A", "B", "C"}
+
+
+def test_refequiv_worker_gets_the_scrubbed_environment_and_fails_on_an_undeclared_setting(
+    monkeypatch, tmp_path
+):
+    seen = {}
+    monkeypatch.setenv("YUNSHU_VLM_APC_DISK_DIR", "/leak")
+
+    class P:
+        stdout = None
+
+        def __init__(self, *a, **k):
+            seen["env"] = k["env"]
+            self.stdout = self
+            self.stdin = self
+
+        def readline(self):
+            return (
+                json.dumps(
+                    {
+                        "ready": {
+                            "settings_rows": [
+                                {"name": "YUNSHU_X", "source": "file", "value": 1}
+                            ]
+                        }
+                    }
+                )
+                + "\n"
+            )
+
+        def write(self, *_):
+            pass
+
+        def flush(self):
+            pass
+
+        def wait(self, timeout=None):
+            return 0
+
+    monkeypatch.setattr(runner.subprocess, "Popen", P)
+    with pytest.raises(RuntimeError, match="undeclared settings"):
+        runner.Worker(
+            str(tmp_path), str(tmp_path / "m"), "mtp", 1024, tmp_path / "w.log"
+        )
+    env = seen["env"]
+    assert (
+        "YUNSHU_VLM_APC_DISK_DIR" not in env
+        and env["YUNSHU_VLM_APC_DISK"] == "0"
+        and env["HOME"] != str(Path.home())
+    )
+
+
+def test_no_verify_code_names_the_real_user_config_path():
+    allowed = {
+        "hermetic.py",
+        "settings_contract.py",
+    }  # the first states the rule; the second works on a throwaway HOME
+    pat = re.compile(r"config\.toml|expanduser\(|Path\.home\(\)|\.yunshu/")
+    bad = []
+    for f in [
+        *(ROOT / "python" / "yunshu_verify").rglob("*.py"),
+        *(ROOT / "scripts" / "kldcap").rglob("*.py"),
+    ]:
+        if f.name in allowed or "tinyarch" in f.parts:
+            continue
+        for n, line in enumerate(f.read_text().splitlines(), 1):
+            if pat.search(line) and not line.lstrip().startswith("#"):
+                bad.append(f"{f.relative_to(ROOT)}:{n}: {line.strip()[:100]}")
+    assert not bad, "verify code that reads the real user path:\n" + "\n".join(bad)

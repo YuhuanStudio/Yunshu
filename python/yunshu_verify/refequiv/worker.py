@@ -239,6 +239,7 @@ async def run(args) -> int:
         "decode_cbs": probe.captured.get("decode_cbs", ""),
         "decode_counts": dict(probe.counts),
         "pid": os.getpid(),
+        "settings_rows": [{k: r[k] for k in ("name", "value", "source")} for r in settings.effective(("stable", "experimental", "internal"))],
     }
     print(json.dumps({"ready": ready}), flush=True)
     loop = asyncio.get_running_loop()

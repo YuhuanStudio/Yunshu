@@ -17,7 +17,7 @@ from pathlib import Path
 
 import httpx
 
-from . import REPO_ROOT
+from . import REPO_ROOT, hermetic
 
 POLL_S = 1.0  # readiness poll interval, seconds
 PORTS = range(
@@ -164,7 +164,7 @@ class Server:
         self._proc_env = {
             k: v
             for k, v in os.environ.items()
-            if not k.startswith(("ANTHROPIC_", "OPENAI_", "CLAUDE", "CODEX", "YUNSHU_"))
+            if not k.startswith(hermetic.DROP_PREFIXES)
         }
         self._proc_env.update({"HOME": self._home, "NO_PROXY": "127.0.0.1", "HF_HUB_OFFLINE": "1", **proc_env})
         if argv is None:
