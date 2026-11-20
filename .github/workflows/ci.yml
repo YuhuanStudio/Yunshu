@@ -33,7 +33,7 @@ env:
   PYTHON_VERSION: "3.14"
   # Keep in sync with the ruff pin in pyproject's dev group / uv.lock so Linux CI
   # matches `just lint` / `just format` locally on macOS.
-  RUFF_VERSION: "0.17.0"
+  RUFF_VERSION: "0.17.5"
 
 jobs:
   # Runs on every push/PR — Linux (1× minutes). ruff only parses source (never
