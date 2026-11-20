@@ -43,7 +43,8 @@ def _real_rows():
 
 
 @pytest.mark.skipif(
-    MANIFEST_REASON is not None, reason=f"real fullcmp manifest not readable: {MANIFEST_REASON}"
+    MANIFEST_REASON is not None,
+    reason=f"real fullcmp manifest not readable: {MANIFEST_REASON}",
 )
 def test_real_manifest_prompt_files_and_sha_rows_present():
     if not CORPUS_OK:
@@ -95,7 +96,8 @@ def test_missing_variant_file_or_sha_row_is_refused_and_named(tmp_path):
 
 
 @pytest.mark.skipif(
-    MANIFEST_REASON is not None, reason=f"real fullcmp manifest not readable: {MANIFEST_REASON}"
+    MANIFEST_REASON is not None,
+    reason=f"real fullcmp manifest not readable: {MANIFEST_REASON}",
 )
 def test_real_manifest_one_prompt_per_group_passes_the_narrowed_output_sha_rule():
     """The narrowed output_sha rule (fullcmp_audit.check_output_sha): one planned prompt per (model, ctx, kind) is
