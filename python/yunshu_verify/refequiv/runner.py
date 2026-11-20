@@ -22,10 +22,12 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from . import cost
 from . import trace_diff as td
 
-DYLIB = "/Volumes/P5Plus/yunshu-build/metalrt/libmetalrt_trace3.dylib"
+DYLIB = "/Volumes/P5Plus/yunshu-build/metalrt/libmetalrt_trace4.dylib"
 WORKER = Path(__file__).with_name("worker.py")
+MIN_REPS = 8  # the host-overhead decision floor (compare); cmd_refequiv refuses fewer at submit
 PROCESS_SPREAD = 0.10  # measured: a tree against itself, cand-base median -2.0 ms of 19 ms (slice2 dflash, 11-20)
 
 
@@ -72,6 +74,9 @@ class Worker:
         return self._read()
 
     def quit(self) -> None:
+        if getattr(self, "_quit", False):  # measure() quits the candidate early and again in its finally
+            return
+        self._quit = True
         try:
             self.p.stdin.write("quit\n")
             self.p.stdin.flush()
@@ -85,12 +90,26 @@ def rep_medians(runs: list[dict], key: str = "host_us") -> list[float]:
     return [statistics.median(r[key]) for r in runs if r[key]]
 
 
+def cost_of(traces: dict, base_ready: dict, cand_ready: dict) -> dict | None:
+    """The M25 prediction of the decode round for each tree (None when the interposer build has no bytes dump)."""
+    if not base_ready.get("decode_bytes") or not cand_ready.get("decode_bytes"):
+        return None
+    side = {}
+    for who, ready in (("base", base_ready), ("cand", cand_ready)):
+        names = [d.name for d in td.parse_dump(ready["decode_trace"])]
+        side[who] = cost.round_cost(names, cost.parse_bytes(ready["decode_bytes"]))
+    d = traces["decode"]
+    out = cost.compare_costs(side["base"], side["cand"], bool(d["only_base"] or d["only_cand"]))
+    return {**out, "base": side["base"], "cand": side["cand"]}
+
+
 def compare(
     base_ready: dict,
     cand_ready: dict,
     base_runs: list[dict],
     cand_runs: list[dict],
     floor_us: float = 20.0,
+    proc_runs: tuple[list[dict], list[dict]] | None = None,
 ) -> dict:
     """The whole judgment from the two workers' ready records and their alternating timing runs (pure, unit-tested)."""
     traces = {}
@@ -102,20 +121,30 @@ def compare(
     counts = td.count_diff(base_ready["decode_counts"], cand_ready["decode_counts"])
     b, c = rep_medians(base_runs), rep_medians(cand_runs)
     n = min(len(b), len(c))
-    if n < 8:
-        raise ValueError(f"only {n} paired reps: host overhead needs at least 8")
+    if n < MIN_REPS:
+        raise ValueError(f"only {n} paired reps: host overhead needs at least {MIN_REPS}")
     ci = td.median_diff_ci(b[:n], c[:n])
     # noise of the same measurement: consecutive base reps are a base-vs-base pair (no real difference between them)
     be, bo = b[0::2], b[1::2]
     aa = td.median_diff_ci(be[: len(bo)], bo[: len(be)])
     # two engine processes of the SAME tree differ in host time by a few percent (memory layout, allocator state); the in-process
     # base-vs-base noise cannot see that, so the threshold never goes below PROCESS_SPREAD of the host time (call counts stay exact)
-    thr = td.threshold_from_noise(
-        aa, floor_us=max(floor_us, PROCESS_SPREAD * statistics.median(b))
-    )
+    thr = td.threshold_from_noise(aa, floor_us=max(floor_us, PROCESS_SPREAD * statistics.median(b)))
+    spread = None
+    if proc_runs is not None:  # a second process of the BASE tree timed against the first: what two processes of one tree differ by
+        pa, pb = rep_medians(proc_runs[0]), rep_medians(proc_runs[1])
+        k = min(len(pa), len(pb))
+        if k >= MIN_REPS:
+            spread = td.median_diff_ci(pa[:k], pb[:k])
+            thr = max(thr, abs(spread["lo"]), abs(spread["hi"]))  # two engine processes of one tree differed by 30 % (11-20, 27B), far over PROCESS_SPREAD
     verdict_host = td.host_verdict(ci, thr)
+    costs = cost_of(traces, base_ready, cand_ready)
     equal = all(t["equal"] for t in traces.values())
     run_pairs, why = td.needs_speed_pairs(equal, counts["equal"], verdict_host)
+    if not equal and costs is not None and not costs["wall_pairs"] and verdict_host == "same":
+        # M25: the launch shapes changed but no kernel was added, removed or replaced, the modeled round time does not move and the host
+        # time is the same: wall-clock pairs would measure noise
+        run_pairs, why = False, f"dispatch trace differs; cost model: {costs['why']}; host time within noise"
     status = (
         "PASS"
         if equal and verdict_host == "same"
@@ -134,10 +163,12 @@ def compare(
             "cand_median": statistics.median(c),
             "diff": ci,
             "aa_noise": aa,
+            "process_spread": spread,
             "threshold_us": thr,
             "verdict": verdict_host,
             "reps": n,
         },
+        "cost": costs,
         "speed_pairs": run_pairs,
         "speed_pairs_reason": why,
     }
@@ -170,7 +201,16 @@ def measure(
         ):  # ABAB: one rep each, alternating, so a drifting machine hits both arms alike
             base_runs.append(base.timing(steps))
             cand_runs.append(cand.timing(steps))
-        res = compare(base.ready, cand.ready, base_runs, cand_runs)
+        cand.quit()  # the control process takes its memory: two resident workers at a time, as before
+        base2 = spawn(base_tree, model, mode, ctx, outdir / f"{mode}-base2.log")
+        try:
+            pa, pb = [], []
+            for _ in range(reps):
+                pa.append(base.timing(steps))
+                pb.append(base2.timing(steps))
+        finally:
+            base2.quit()
+        res = compare(base.ready, cand.ready, base_runs, cand_runs, proc_runs=(pa, pb))
     finally:
         base.quit()
         cand.quit()
@@ -189,9 +229,7 @@ def describe(res: dict) -> str:
     h = res["host_us_per_round"]
     lines = [f"[{res['mode']}] {res['status']}"]
     for what, d in res["dispatch_trace"].items():
-        if not isinstance(
-            d, dict
-        ):  # gpuq stamps device / execution_device / remote_host on every dict it returns
+        if not isinstance(d, dict):  # gpuq stamps device / execution_device into every nested dict of a job's output
             continue
         lines.append(td.describe(d, f"  {what} dispatch trace"))
     cc = res["call_counts"]

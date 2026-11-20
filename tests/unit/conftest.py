@@ -72,6 +72,16 @@ def _no_m3_idle_probe(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_mlx_pin_check(request, monkeypatch):
+    """A/B and refequiv tests name historical commits that predate the MLX main pin; the pin check has its own tests."""
+    if request.module.__name__.endswith("test_verify_mlxpin"):
+        return
+    from yunshu_verify import abrun
+
+    monkeypatch.setattr(abrun, "check_mlx_pins", lambda *arms: None)
+
+
+@pytest.fixture(autouse=True)
 def _mcp_connector_loopback(monkeypatch):
     """The fake MCP servers in the tests listen on 127.0.0.1; the product default blocks that."""
     monkeypatch.setenv("YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE", "1")

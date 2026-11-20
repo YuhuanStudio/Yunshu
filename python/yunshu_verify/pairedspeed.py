@@ -153,6 +153,34 @@ def plan_long(sizes: Iterable[int], resident: bool) -> dict:
 
 class _Beat:
     emit: Callable[[dict], None] | None = None
+    deadline: float | None = None  # time.monotonic() at which the queue's job timeout stops the worker (minus DEADLINE_MARGIN_S)
+
+
+DEADLINE_MARGIN_S = 45.0  # the worker ends itself this long before gpuq would (a clean exit with its partial pairs, not a SIGINT on a socket)
+
+
+class DeadlineExceeded(Exception):  # noqa: N818
+    """The job's own deadline passed while a request was in flight or about to start (not a verdict on the product)."""
+
+
+def set_deadline(job_s: float | None) -> None:
+    """The worker's deadline: ``job_s`` seconds from now minus the margin; None clears it."""
+    _Beat.deadline = None if not job_s else time.monotonic() + float(job_s) - DEADLINE_MARGIN_S
+
+
+def deadline_hit() -> bool:
+    return _Beat.deadline is not None and time.monotonic() >= _Beat.deadline - 1.0
+
+
+def capped_timeout(timeout: float) -> float:
+    """``timeout`` limited to the time left before the deadline: a 128K request on a swapping machine (client timeout 1.8e3 s, job 1.68e3 s)
+    otherwise outlives the job and is killed by gpuq mid-recv with no record. DeadlineExceeded when nothing is left."""
+    if _Beat.deadline is None:
+        return timeout
+    left = _Beat.deadline - time.monotonic()
+    if left <= 1.0:
+        raise DeadlineExceeded("the job's deadline passed before the next request")
+    return min(timeout, left)
 
 
 def set_heartbeat(emit: Callable[[dict], None] | None) -> None:
@@ -366,13 +394,18 @@ def header_float(resp, key: str) -> float | None:
 def ask(client, model: str, text: str, max_tokens: int, timeout: float = 600.0) -> dict:
     """One non-streaming request: the engine's own numbers (response headers) and the client wall time."""
     t0 = time.perf_counter()
-    timeout = max(timeout, request_timeout_s(len(text) // 3))  # a prompt's tokens are at least a third of its characters
-    with beating(f"{model} {len(text)} chars"):
-        r = client.post(
-            "/v1/chat/completions",
-            json={"model": model, "messages": [{"role": "user", "content": text}], "max_tokens": max_tokens, "temperature": 0, "enable_thinking": False},
-            timeout=timeout,
-        )
+    timeout = capped_timeout(max(timeout, request_timeout_s(len(text) // 3)))  # a prompt's tokens are at least a third of its characters
+    try:
+        with beating(f"{model} {len(text)} chars"):
+            r = client.post(
+                "/v1/chat/completions",
+                json={"model": model, "messages": [{"role": "user", "content": text}], "max_tokens": max_tokens, "temperature": 0, "enable_thinking": False},
+                timeout=timeout,
+            )
+    except Exception as exc:
+        if deadline_hit():  # the capped timeout fired: end the job cleanly with its partial pairs
+            raise DeadlineExceeded(f"request still running at the job deadline ({type(exc).__name__})") from exc
+        raise
     wall = (time.perf_counter() - t0) * 1000.0
     if r.status_code != 200:
         raise RuntimeError(f"POST /v1/chat/completions -> {r.status_code}: {r.text[:200]}")
@@ -436,7 +469,7 @@ class Sampler:
         t0 = time.perf_counter()
         size = len(json.dumps(body)) // 3
         with beating(f"{self.model} body {size} tok"):
-            r = self.client.post("/v1/chat/completions", json={**body, "max_tokens": max_tokens, "temperature": 0, "stream": False}, timeout=max(900.0, request_timeout_s(size)))
+            r = self.client.post("/v1/chat/completions", json={**body, "max_tokens": max_tokens, "temperature": 0, "stream": False}, timeout=capped_timeout(max(900.0, request_timeout_s(size))))
         wall = (time.perf_counter() - t0) * 1000.0
         if r.status_code != 200:
             raise RuntimeError(f"POST /v1/chat/completions -> {r.status_code}: {r.text[:200]}")
@@ -692,6 +725,7 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=None) -> 
     from .target import Server
 
     set_heartbeat(emit)
+    set_deadline(spec.get("job_timeout_s"))
     factory = server_factory or Server
     workloads = [Workload(**w) for w in spec["workloads"]]
     arms_spec = {a["name"]: a for a in spec["arms"]}
@@ -724,6 +758,7 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=None) -> 
         emit({"t": "result", "rows": rows, "verdict": verdict, "why": why, "resident": bool(spec.get("resident", True))})
     finally:
         set_heartbeat(None)
+        set_deadline(None)
         for s in servers:
             try:
                 s.stop()

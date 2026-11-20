@@ -137,21 +137,13 @@ def test_too_few_reps_is_an_error_not_a_verdict(tmp_path):
         assert "at least 8" in str(e)
 
 
-def test_cli_refequiv_submits_one_job_with_both_trees_and_reports(
-    tmp_path, monkeypatch, capsys
-):
+def test_cli_refequiv_submits_one_job_with_both_trees_and_reports(tmp_path, monkeypatch, capsys):
     import argparse
     import json
 
     from yunshu_verify import abrun, cli, session
 
-    entry = {
-        "id": "m",
-        "devices": ["m5"],
-        "dir": "x",
-        "traits": ["dflash"],
-        "mem_gb": 46,
-    }
+    entry = {"id": "m", "devices": ["m5"], "dir": "x", "traits": ["dflash"], "mem_gb": 46}
     (tmp_path / "models" / "x").mkdir(parents=True)
     monkeypatch.setattr(session, "catalog_entry", lambda m: entry)
     monkeypatch.setattr(session, "model_dirs", lambda e=None: [tmp_path / "models"])
@@ -162,6 +154,7 @@ def test_cli_refequiv_submits_one_job_with_both_trees_and_reports(
         return type("A", (), {"commit": spec * 8, "path": tmp_path / name})()
 
     monkeypatch.setattr(abrun, "resolve_arm", resolve)
+    monkeypatch.setattr(abrun, "check_mlx_pins", lambda *arms: None)  # the pin check has its own tests (test_verify_mlxpin)
     sub = {}
     res = {"status": "PASS", "mode": "mtp", "dispatch_trace": {}, "call_counts": {"equal": True, "changed": {}, "n_changed": 0},
            "host_us_per_round": {"base_median": 1, "cand_median": 1, "reps": 8, "threshold_us": 20, "verdict": "same",
@@ -181,29 +174,11 @@ def test_cli_refequiv_submits_one_job_with_both_trees_and_reports(
             return ""
 
     monkeypatch.setattr(cli, "Gpuq", FakeQ)
-    ns = argparse.Namespace(
-        base="a",
-        cand="b",
-        model="m",
-        mode=None,
-        reps=8,
-        steps=16,
-        priority=2,
-        models_dir=None,
-        results=str(tmp_path),
-    )
+    ns = argparse.Namespace(base="a", cand="b", model="m", mode=None, reps=8, steps=16, priority=2, models_dir=None, results=str(tmp_path))
     assert cli.cmd_refequiv(ns) == 0
     argv = sub["argv"]
-    assert (
-        arms == {"base": "a", "cand": "b"}
-        and argv.count("--mode") == 2
-        and "dflash" in argv
-    )  # mtp + dflash by trait
-    assert (
-        str(tmp_path / "base") in argv
-        and str(tmp_path / "cand") in argv
-        and sub["quiet"] is True
-    )
+    assert arms == {"base": "a", "cand": "b"} and argv.count("--mode") == 2 and "dflash" in argv  # mtp + dflash by trait
+    assert str(tmp_path / "base") in argv and str(tmp_path / "cand") in argv and sub["quiet"] is True
     assert "PASS" in capsys.readouterr().out
     res["status"] = "FAIL"
     assert cli.cmd_refequiv(ns) == 1
@@ -213,21 +188,12 @@ def test_worker_prompt_is_the_same_text_in_every_process_and_new_each_request():
     """A random tag per run made base and cand decode different text (first M5 pilot: 'different' traces that were two prompts)."""
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location(
-        "refequiv_worker_under_test", runner.WORKER
-    )
+    spec = importlib.util.spec_from_file_location("refequiv_worker_under_test", runner.WORKER)
     texts = []
     for _ in range(2):
         w = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(w)
-        tok = type(
-            "T",
-            (),
-            {
-                "encode": staticmethod(lambda s: list(range(len(s)))),
-                "decode": staticmethod(lambda ids: "x" * len(ids)),
-            },
-        )
+        tok = type("T", (), {"encode": staticmethod(lambda s: list(range(len(s)))), "decode": staticmethod(lambda ids: "x" * len(ids))})
         texts.append([w.prompt_of(tok, 64), w.prompt_of(tok, 64)])
     assert texts[0] == texts[1] and texts[0][0] != texts[0][1]
 
@@ -274,24 +240,44 @@ def test_worker_pins_the_depth_model_to_its_priors(monkeypatch):
 def test_a_few_percent_of_process_to_process_host_spread_is_not_unclear(tmp_path):
     """slice2 dflash 11-20: the same tree against itself differed by 2 ms of 19; the in-process noise alone called it unclear."""
     r = run({"base_us": 1060.0}, tmp_path)
-    assert (
-        r["status"] == "PASS"
-        and r["host_us_per_round"]["verdict"] == "same"
-        and not r["speed_pairs"]
-    )
+    assert r["status"] == "PASS" and r["host_us_per_round"]["verdict"] == "same" and not r["speed_pairs"]
 
 
-def test_describe_skips_the_gpuq_annotations_in_dispatch_trace():
-    import json
-    from pathlib import Path
-
+def test_describe_skips_the_gpuq_annotations_inside_dispatch_trace():
+    """gpuq stamps device / execution_device into nested dicts: describe crashed with `string indices must be integers` after a good job."""
     from yunshu_verify.refequiv import runner
 
-    res = json.loads(
-        (
-            Path(__file__).parent / "fixtures" / "refequiv_result_stamped.json"
-        ).read_text()
-    )
-    assert res["dispatch_trace"]["device"]  # a str stamped beside decode / prefill
-    text = runner.describe(res)
-    assert "decode dispatch trace" in text and "prefill dispatch trace" in text
+    res = {"mode": "mtp", "status": "PASS", "device": "m5",
+           "dispatch_trace": {"decode": {"equal": True, "count_base": 3}, "device": "m5", "execution_device": "m5"},
+           "call_counts": {"equal": True, "changed": {}, "n_changed": 0},
+           "host_us_per_round": {"base_median": 1, "cand_median": 1, "reps": 12, "threshold_us": 2, "verdict": "same",
+                                 "diff": {"median": 0, "lo": -1, "hi": 1}}, "speed_pairs": False, "speed_pairs_reason": "ok"}  # fmt: skip
+    assert "decode dispatch trace: identical" in runner.describe(res)
+
+
+def test_a_process_offset_of_the_same_tree_is_not_a_regression(tmp_path):
+    """11-20 27B: base vs the same engine differed by +30 % in one job and -26 % in the next (a per-process offset): that was FAIL."""
+    made = []
+
+    def spawn(tree, model, mode, ctx, log):
+        kw = {"base_us": 1300.0} if (tree == "cand" or len(made) == 2) else {}  # the cand and the base control process sit +30 %
+        w = FakeWorker(tree, model, mode, ctx, log, seed=len(made), **kw)
+        made.append(w)
+        return w
+
+    r = runner.measure("base", "cand", "m", "mtp", outdir=tmp_path, spawn=spawn)
+    assert len(made) == 3 and all(w.quit_called for w in made)
+    assert r["host_us_per_round"]["process_spread"] is not None
+    assert r["status"] == "INCONCLUSIVE" and r["speed_pairs"], r["host_us_per_round"]  # a shift the size of the process spread is unclear, never FAIL
+
+
+def test_changed_launch_shape_with_flat_prediction_skips_speed_pairs():
+    """M25: same kernels, one dispatch's grid differs, the bound bytes do not: the trace differs but nothing is predicted to move."""
+    base_trace = "k\t4,1,1\t32,1,1\tG\t1\t2\t0\n" * 3
+    cand_trace = base_trace.replace("4,1,1", "8,1,1", 1)
+    bytes_dump = "5000000\t0\t1\t0:5000000\n" * 3
+    mk = lambda tr: {"decode_trace": tr, "prefill_trace": tr, "decode_counts": {}, "decode_bytes": bytes_dump, "prefill_bytes": bytes_dump}  # noqa: E731
+    run = {"host_us": [1000.0 + i for i in range(24)], "wall_us": [1.0] * 24}
+    r = runner.compare(mk(base_trace), mk(cand_trace), [run] * 12, [run] * 12)
+    assert not r["dispatch_trace"]["decode"]["equal"] and r["cost"]["wall_pairs"] is False
+    assert r["speed_pairs"] is False and "cost model" in r["speed_pairs_reason"]
