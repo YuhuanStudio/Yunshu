@@ -13,21 +13,47 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-ROUND_DRIVER = Path(__file__).resolve().parents[2] / "python" / "yunshu_engine" / "round_driver"
+ROUND_DRIVER = (
+    Path(__file__).resolve().parents[2] / "python" / "yunshu_engine" / "round_driver"
+)
 PACKAGE = ["yunshu_engine", "round_driver"]
 ARCH = "yunshu_engine.arch"
 ALLOWED_ARCH_MODULES = frozenset({"registry", "manifest", "formats", "interfaces"})
 
-# (file name in round_driver/, resolved module) -> reason. Entries may only be deleted, never added.
-ALLOW: dict[tuple[str, str], str] = {
-    ("batch.py", "yunshu_engine.arch.qwen35"): "tree verify shape and helpers still imported from the 27B family",
-    ("driver.py", "yunshu_engine.arch.qwen35.forward"): "packed Segment type used by the row driver",
-    ("driver.py", "yunshu_engine.arch.qwen35.kernels.omlx"): "verify qmm kernel selected by the family (bf16)",
-    ("driver.py", "yunshu_engine.arch.qwen35.kernels.omlx_q4"): "verify qmm kernel selected by the family (q4)",
-    ("driver.py", "yunshu_engine.arch.qwen35.mtp"): "MTP head class constructed by the driver",
-    ("driver.py", "yunshu_engine.arch.qwen35"): "APC window module for DFlash prefix reuse (3 call sites)",
-    ("probe.py", "yunshu_engine.arch.qwen35.forward"): "probe builds packed Segment rows directly",
-    ("verify.py", "yunshu_engine.arch.qwen35"): "tree verify module imported by the verify helpers",
+# (file name in round_driver/, resolved module) -> (import count, reason). Counts and entries may only shrink.
+ALLOW: dict[tuple[str, str], tuple[int, str]] = {
+    ("batch.py", "yunshu_engine.arch.qwen35"): (
+        1,
+        "tree verify shape and helpers still imported from the 27B family",
+    ),
+    ("driver.py", "yunshu_engine.arch.qwen35.forward"): (
+        1,
+        "packed Segment type used by the row driver",
+    ),
+    ("driver.py", "yunshu_engine.arch.qwen35.kernels.omlx"): (
+        1,
+        "verify qmm kernel selected by the family (bf16)",
+    ),
+    ("driver.py", "yunshu_engine.arch.qwen35.kernels.omlx_q4"): (
+        1,
+        "verify qmm kernel selected by the family (q4)",
+    ),
+    ("driver.py", "yunshu_engine.arch.qwen35.mtp"): (
+        1,
+        "MTP head class constructed by the driver",
+    ),
+    ("driver.py", "yunshu_engine.arch.qwen35"): (
+        3,
+        "APC window module for DFlash prefix reuse (3 call sites)",
+    ),
+    ("probe.py", "yunshu_engine.arch.qwen35.forward"): (
+        1,
+        "probe builds packed Segment rows directly",
+    ),
+    ("verify.py", "yunshu_engine.arch.qwen35"): (
+        1,
+        "tree verify module imported by the verify helpers",
+    ),
 }
 
 
@@ -42,7 +68,11 @@ def _resolve(level: int, module: str | None) -> str:
 
 def _family_module(module: str) -> bool:
     parts = module.split(".")
-    return len(parts) >= 3 and ".".join(parts[:2]) == ARCH and parts[2] not in ALLOWED_ARCH_MODULES
+    return (
+        len(parts) >= 3
+        and ".".join(parts[:2]) == ARCH
+        and parts[2] not in ALLOWED_ARCH_MODULES
+    )
 
 
 def scan(directory: Path = ROUND_DRIVER) -> dict[tuple[str, str], list[int]]:
@@ -74,7 +104,11 @@ def scan(directory: Path = ROUND_DRIVER) -> dict[tuple[str, str], list[int]]:
 
 def test_no_family_import_outside_allow() -> None:
     violations = scan()
-    new = {key: lines for key, lines in violations.items() if key not in ALLOW}
+    new = {
+        key: lines
+        for key, lines in violations.items()
+        if len(lines) > ALLOW.get(key, (0, ""))[0]
+    }
     assert not new, (
         "round_driver imports a model family (use the registry/manifest/formats/interfaces, or add a reason "
         f"to ALLOW only with owner review): {new}"
@@ -83,12 +117,16 @@ def test_no_family_import_outside_allow() -> None:
 
 def test_allow_entries_are_still_violations() -> None:
     violations = scan()
-    stale = sorted(key for key in ALLOW if key not in violations)
-    assert not stale, f"ALLOW entries no longer imported (delete them so the list shrinks): {stale}"
+    stale = sorted(
+        key for key, (n, _) in ALLOW.items() if len(violations.get(key, [])) < n
+    )
+    assert not stale, (
+        f"ALLOW entries no longer imported (delete them so the list shrinks): {stale}"
+    )
 
 
 def test_every_allow_entry_has_a_reason() -> None:
-    assert all(reason.strip() for reason in ALLOW.values())
+    assert all(reason.strip() for _, reason in ALLOW.values())
 
 
 def test_mutant_absolute_family_import_is_flagged(tmp_path: Path) -> None:
