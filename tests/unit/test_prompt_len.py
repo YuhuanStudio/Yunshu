@@ -106,6 +106,12 @@ ALLOW = {
     "fn_prelude_profile.py": "profiling probe: filler prompt cut to --ctx tokens, no length-labelled result",
     # the matched string is the footprint CLI's --swapped flag (a process option), not a length argument
     "swap_probe.py": "the matched string is the footprint CLI's --swapped flag (a process option), not a prompt length",
+    # --user-words sizes the filler of each follow-up turn; no length is labelled. The results are the usage fields per turn
+    # (prompt_tokens, cached_tokens) and their differences (recomputed, extra), so no served length is claimed
+    "multiturn_hit_cost.py": "--user-words sizes the filler of each turn; the results are the response usage per turn (prompt, cached) and their differences, no length label",
+    # --words sizes one fixed filler prompt repeated for warm-cache TTFT; rows record the served prompt_tokens and the
+    # run asserts cached_tokens, so no length label is claimed
+    "warm_repeat_probe.py": "--words sizes a fixed filler prompt repeated for warm-cache TTFT; no length label is claimed, the rows record the served prompt_tokens and cached_tokens are asserted",
 }
 
 
