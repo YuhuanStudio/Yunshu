@@ -145,6 +145,21 @@ def library_root(model_dir: Path) -> Path:
     return model_dir.parent
 
 
+# `VERIFY_PIN_DEPTH=1` (a cell/arm proc_env): serve with the draft depth model pinned to its priors, exactly as the refequiv worker does
+# (CostCurve.observe and RoundDriver.chain_ms are fed wall time, so the round shape, and with it the accepted length per round, varies
+# between processes of the same tree). `python -c` keeps the tool's directory off sys.path: the server imports only its own tree.
+PIN_DEPTH_CODE = (
+    "import runpy, sys\n"
+    "from yunshu_engine.round_driver import allocate\n"
+    "from yunshu_engine.round_driver.driver import RoundDriver\n"
+    "allocate.CostCurve.observe = lambda self, rows, ms, weight=0.2: None\n"
+    "RoundDriver.chain_ms = property(lambda self: 0.0, lambda self, v: None)\n"
+    "print('verify: draft depth pinned (CostCurve.observe no-op)', file=sys.stderr, flush=True)\n"
+    "sys.argv = ['yunshu_cli'] + sys.argv[1:]\n"
+    "runpy.run_module('yunshu_cli', run_name='__main__')\n"
+)
+
+
 class Server:
     """A Yunshu server for one model on an isolated HOME, killed as a process group on stop (never left running)."""
 
@@ -222,10 +237,10 @@ class Server:
     def _command(self) -> list[str]:
         if self._argv is not None:
             return [*self._argv, str(self.port)]
+        pin = getattr(self, "_proc_env", {}).get("VERIFY_PIN_DEPTH") == "1"
         cmd = [
             self._python or sys.executable,
-            "-m",
-            "yunshu_cli",
+            *(["-c", PIN_DEPTH_CODE] if pin else ["-m", "yunshu_cli"]),
             "serve",
             *(
                 ["--models-dir", str(self._models_dir)]

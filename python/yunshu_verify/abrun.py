@@ -763,15 +763,16 @@ class Runner(ExtraStages):
     # -- jobs
     def arm_spec(self, row: dict) -> dict:
         name = row["name"]
-        tree = self.base if name == "base" else self.cand
-        env = dict(self.env, **(self.base_env if name == "base" else self.cand_env))
+        is_base = name in ("base", "basepin")
+        tree = self.base if is_base else self.cand
+        env = dict(self.env, **(self.base_env if is_base else self.cand_env))
         if name == "candoff":
             env = spec_off_env(env)
         spec = {
             **row,
             "tree": str(tree.path),
             "env": env,
-            "proc_env": {},
+            "proc_env": {"VERIFY_PIN_DEPTH": "1"} if name.endswith("pin") else {},
             "python": tree.python,
             "engaged_logs": engaged_specs(list(getattr(self.a, "engaged", []) or []))[0]
             if name == "cand"
