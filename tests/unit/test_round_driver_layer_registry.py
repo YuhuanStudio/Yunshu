@@ -111,12 +111,13 @@ def test_driver_builds_the_layer_its_flags_name(generic_lm, packed_lm, flash_lm)
     assert generic_driver.layer.caps.ngram and not generic_driver.layer.caps.slot_decode
     assert generic_driver.max_draft == 0 and generic_driver.head is None
 
-    packed_driver = drv.RoundDriver(packed_lm)
+    packed_driver = drv.RoundDriver(packed_lm, layer=REGISTRY.select(packed_lm))
     assert type(packed_driver.layer) is PackedLayer
     assert not packed_driver.layer.caps.ngram and packed_driver.layer.caps.slot_decode
     assert packed_driver.max_draft == 7
 
-    flash_driver = drv.RoundDriver(SimpleNamespace(language_model=flash_lm))
+    wrapper = SimpleNamespace(language_model=flash_lm)
+    flash_driver = drv.RoundDriver(wrapper, layer=REGISTRY.select(wrapper))
     assert type(flash_driver.layer) is FlashNextLayer
     assert flash_driver.layer.caps.lazy_head and flash_driver.max_draft == 1
 
@@ -131,6 +132,8 @@ def test_layer_arguments_are_checked(generic_lm, packed_lm):
 
     with pytest.raises(ValueError, match="another language model"):
         drv.RoundDriver(packed_lm, layer=PackedLayer(generic_lm))
+    with pytest.raises(TypeError):  # the layer is a required keyword: no bare driver
+        drv.RoundDriver(packed_lm)
 
 
 def test_drafters_contract_per_layer(generic_lm, packed_lm):
