@@ -183,6 +183,19 @@ def pct(a: float, b: float) -> float:
     return (b / a - 1.0) * 100.0
 
 
+MIN_ROUNDS = 4  # Mann-Whitney with 3 per arm cannot reach p < 0.05 (smallest two-sided p 0.10); 4 per arm can (0.029)
+DEFAULT_ROUNDS = 4
+
+
+def power_problems(rounds: int, stages) -> list[str]:
+    """M30, before submit: a rounds-protocol (timing) stage with fewer than MIN_ROUNDS paired rounds can never reach significance, so it is
+    a configuration error, not an INCONCLUSIVE verdict after the GPU minutes."""
+    timing = [s for s in stages if STAGES[s].get("timing")]
+    if timing and rounds < MIN_ROUNDS:
+        return [f"{rounds} paired rounds cannot reach significance for {timing}: at least {MIN_ROUNDS} (--reps) are needed"]
+    return []
+
+
 def mad(xs: list[float]) -> float:
     m = statistics.median(xs)
     return statistics.median([abs(x - m) for x in xs])
@@ -221,7 +234,11 @@ def compare_metric(
         if worse > limit and agree and not small
         else ("improvement" if -worse > limit and not small else "neutral")
     )
+    # Perfherder-style second gate (M28): significant AND above the magnitude floor. A consistent but small change is
+    # reported, never a regression
+    real_under_floor = verdict == "neutral" and 0 < worse <= limit and agree and n >= MIN_ROUNDS and not small
     return {
+        "real_under_floor": real_under_floor,
         "metric": key,
         "base_median": round(statistics.median(base), 4),
         "cand_median": round(statistics.median(cand), 4),

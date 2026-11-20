@@ -129,6 +129,12 @@ const settingdesc = {
     "SSD 前缀缓存（APC 和文本）：卷上至少保留的剩余空间（GiB，见 `YUNSHU_CACHE_RESERVE_PCT`）。会使剩余空间低于此值的写入将被丢弃，溢写暂停直到空间恢复。",
   YUNSHU_CACHE_STALE_DAYS:
     "SSD 前缀缓存（APC 和文本）：检查点命名空间超过此天数未使用，或其检查点已不存在或已变更，会在淘汰其他内容之前先被移除（0 表示不按时间清除）。",
+  YUNSHU_ESTREAM_RESIDENT:
+    "MoE 专家串流：每层路由专家中常驻在内存（slot arena）的比例；其余专家在路由器选中时从 checkpoint 文件读取。-1（默认）为自动：仅当权重加上 `YUNSHU_ESTREAM_CONTEXT_TOKENS` 对应的 KV 缓存放不进内存预算时才串流。0 表示从不串流；0.05 至 1 表示固定使用该比例（1.0 会预先加载完整 arena）。无损：输出与完全常驻时逐位相同，代价是速度与 TTFT 变慢。需要 checkpoint 以堆叠专家（switch_mlp 张量）存储。",
+  YUNSHU_ESTREAM_CONTEXT_TOKENS:
+    "自动专家串流规划内存时采用的上下文长度：权重加上此 token 数的 KV 缓存放不进时就串流专家。若模型勉强放得下，调高可服务更长的提示（会串流更多专家）。0 表示最小上下文。",
+  YUNSHU_ESTREAM_LAYER_MAJOR:
+    "串流专家（`YUNSHU_ESTREAM_RESIDENT`）时，预填会逐层处理同一提示的各段，而非逐段处理，使每层缺少的专家在每个预填步骤中只从磁盘读一次（最多 16384 个提示 token），而不是每 512 token 段读一次。输出位级相同，只改变顺序。关闭则为逐段处理。",
   YUNSHU_KV_QUANT_BITS:
     "文本引擎 KV 缓存量化（有损，以质量换内存）：`off`（无损）、`auto`（KV 缓存将超过约 2 GiB 时改用 8-bit），或固定 2/3/4/8 bit。",
   YUNSHU_VLM_APC_DRAFT_WINDOW_GB:
@@ -256,6 +262,8 @@ const settingdesc = {
   YUNSHU_TAVILY_API_KEY: "Tavily API 密钥。",
   YUNSHU_EXA_API_KEY: "Exa API 密钥。",
   YUNSHU_WEB_SEARCH_RESULTS: "每次 `web_search` 调用返回的结果数。",
+  YUNSHU_WEB_SEARCH_CACHE_TTL:
+    "同一 `web_search` 查询在内存中直接回应、不再询问后端的秒数。0 表示停用缓存。",
   YUNSHU_WEB_FETCH:
     "提供服务端 `web_fetch` 工具（不需要搜索提供方）。关闭时，`web_fetch` 请求会收到 `unavailable` 错误。",
   YUNSHU_WEB_FETCH_ALLOW_PRIVATE:

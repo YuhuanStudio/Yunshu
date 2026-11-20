@@ -17,6 +17,9 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))  # prompt_len.py sits beside this script; the spec loader in its test does not add it
+import prompt_len as pl  # noqa: E402  (length label == served usage.prompt_tokens, turn 1)
+
 ROOT = HERE.parents[1]
 FACT_TOKENS = 14.4  # measured: 560 facts ~ 11987 prompt tokens on the Qwen3.5 tokenizer
 
@@ -138,7 +141,9 @@ def main(argv=None) -> int:
         srv.wait_ready()
         client = srv.client()
         mid = client.get("/v1/models").json()["data"][0]["id"]
-        text = f"[memg10 {os.getpid()}] " + facts(int(a.ctx / FACT_TOKENS)) + "\nQuestion: write a very long, detailed story."
+        # --ctx is the served prompt length (chat template included), so the text is calibrated with the model's tokenizer
+        head = f"[memg10 {os.getpid()}] " + facts(int(a.ctx / FACT_TOKENS))
+        text = pl.fit_text(pl.load_tokenizer(a.model_dir), head, a.ctx, suffix="\nQuestion: write a very long, detailed story.")
         for name, every in (("base_cold", 0), ("base_warm", 0), ("clear", a.clear_every)):
             if name not in a.runs.split(","):
                 continue
@@ -146,6 +151,7 @@ def main(argv=None) -> int:
             time.sleep(0.2)
             res["runs"][name] = run_once(client, mid, text, a.out)
             r = res["runs"][name]
+            pl.check_served_length(a.ctx, {"prompt_tokens": r["prompt_tokens"]})
             print(f"{name}: {r['completion_tokens']} tok, decode {r['decode_tps']} tok/s, ttft {r['ttft_s']} s, "
                   f"curve end {r['curve'][-1] if r['curve'] else None}", flush=True)
             Path(a.result).write_text(json.dumps(res, indent=1))

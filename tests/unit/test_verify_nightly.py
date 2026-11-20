@@ -60,6 +60,14 @@ def test_nightly_budget_skip_queues_nothing_over_budget(monkeypatch, capsys):
 
 
 def test_every_night_fits_the_budget_and_the_27b_is_under_40_minutes(capsys):
+    from yunshu_verify import session
+
+    # the estimates are each checkpoint's load time: without the 27B copy the plan would only show fallbacks
+    entry = next(e for e in load_catalog() if e["id"] == "qwen3.8-27b-oq4e-mtp")
+    try:
+        session.resolve_model_dir(entry, session.model_dirs(None))
+    except FileNotFoundError as e:
+        pytest.skip(f"no readable 27B checkpoint, so the nightly estimates are fallbacks: {e}")
     assert cli.cmd_nightly(_ns(budget_min=120.0, day="mon")) == 0
     line = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("qwen3.8-27b-oq4e-mtp:"))
     assert int(line.split(":")[1].split()[0]) < 40, line
