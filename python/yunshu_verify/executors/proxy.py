@@ -22,7 +22,7 @@ from . import _wire as w
 from .identity import facts
 
 NEEDLE_TOL = 0.05  # nats: the same engine twice gives the same forward; a lossless change moves the summed gold logprob by bf16 noise at most
-MAL_TOL = 0.05  # tokens per round, absolute
+MAL_TOL = 0.01  # tokens per round, absolute: 27B A/A on pinned arms (and unpinned) gave delta exactly 0 on both prompts
 
 
 def validate(cell: Cell) -> None:
