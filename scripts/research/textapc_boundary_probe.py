@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
 
 async def main(model: str) -> int:
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine as VLMEngine
 
     eng = VLMEngine(model, text_mode=True)
     await eng.start()

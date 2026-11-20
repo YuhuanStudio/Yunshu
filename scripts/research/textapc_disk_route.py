@@ -31,12 +31,12 @@ async def main(a) -> int:
     disk = root / ("disk_cold" if a.phase == "cold" else "disk")
     disk.mkdir(parents=True, exist_ok=True)
     os.environ.update(
-        YUNSHU_VLM_APC_DISK="1",
-        YUNSHU_VLM_APC_DISK_DIR=str(disk),
-        YUNSHU_VLM_APC_PERSIST="store",
+        YUNSHU_APC_DISK="1",
+        YUNSHU_APC_DISK_DIR=str(disk),
+        YUNSHU_APC_PERSIST="store",
     )
     from yunshu_engine.blocks import linear
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine as VLMEngine
 
     counts: collections.Counter = collections.Counter()
     orig = linear.linear_route

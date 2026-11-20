@@ -28,7 +28,7 @@ def conversations() -> list[tuple[str, list[dict]]]:
 async def main(a) -> int:
     from yunshu_engine import apc_manager as am
     from yunshu_engine import prompt_ids
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine as VLMEngine
 
     if a.cut == "off":
         prompt_ids.assistant_turn_starts = lambda arr, header: []

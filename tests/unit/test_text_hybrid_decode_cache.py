@@ -23,7 +23,7 @@ TINY = Path(os.environ.get("YUNSHU_TINY_QWEN35", "/Volumes/Micron/models/tiny/qw
 @pytest.fixture(autouse=True)
 def _no_ssd_tier(monkeypatch):
     """A cold engine must not read the checkpoints another engine wrote; the restart test turns the tier on itself."""
-    monkeypatch.setenv("YUNSHU_VLM_APC_DISK", "0")
+    monkeypatch.setenv("YUNSHU_APC_DISK", "0")
 
 
 @pytest.fixture
@@ -86,7 +86,7 @@ def _text_copy(name: str, strip_history_think: bool = False) -> Path:
 @pytest.mark.skipif(not TINY.is_dir(), reason="tiny qwen35 checkpoint absent (GPU job)")
 def test_text_hybrid_turn_two_reuses_the_reply_cache_and_equals_a_cold_run():
     from yunshu_engine import fallbacks
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine as VLMEngine
 
     path = _text_copy("qwen35-text-hybrid")
 
@@ -132,7 +132,7 @@ def test_text_hybrid_follow_up_that_drops_the_history_think_block_equals_cold():
     import asyncio
 
     from yunshu_engine import fallbacks
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine as VLMEngine
 
     path = _text_copy("qwen35-text-strip", strip_history_think=True)
 
@@ -174,14 +174,14 @@ def test_text_hybrid_checkpoint_survives_a_restart_through_the_ssd_tier(monkeypa
     import asyncio
 
     from yunshu_engine import fallbacks
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine as VLMEngine
 
     path = _text_copy("qwen35-text-ssd")
     disk_dir = session_dir("qwen35-text-ssd-apc")
     disk_dir.mkdir(parents=True)
-    monkeypatch.setenv("YUNSHU_VLM_APC_DISK", "1")
-    monkeypatch.setenv("YUNSHU_VLM_APC_DISK_DIR", str(disk_dir))
-    monkeypatch.setenv("YUNSHU_VLM_APC_PERSIST", "store")
+    monkeypatch.setenv("YUNSHU_APC_DISK", "1")
+    monkeypatch.setenv("YUNSHU_APC_DISK_DIR", str(disk_dir))
+    monkeypatch.setenv("YUNSHU_APC_PERSIST", "store")
 
     def chat(eng, messages):
         return asyncio.run(

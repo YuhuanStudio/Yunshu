@@ -76,7 +76,7 @@ class _Capture(logging.Handler):
 
 async def run(args) -> int:
     from yunshu_engine.types import EngineConfig
-    from yunshu_engine.vlm_engine import VLMEngine
+    from yunshu_engine.engine import Engine as VLMEngine
 
     cap = _Capture()
     logging.getLogger().addHandler(cap)
