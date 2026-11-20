@@ -1612,7 +1612,6 @@
     "python/yunshu_engine/kernels/gpu_probe.py": "GPU capability probes (device, tensor-op support) asked of the GPU, not the caller's default device",
     "python/yunshu_engine/kernels/variants.py": "the per-op hardware variant table {nax, simd | declared fallback}, the plan selected once at load and the APC arithmetic key composition (docs/research/modv2/HW_VARIANTS.md)",
     "python/yunshu_engine/kv_prefix_compression.py": "unwired: to be re-homed on the round driver (T8 APC/prefix-cache migration; plan step T8). Restored from history at T0 correction.",
-    "python/yunshu_engine/encoder_cache.py": "unwired: to be re-homed on the round driver; NOT in the text-engine plan (VLM encoder-output reuse), needs an owner. Restored from history at T0 correction.",
     "python/yunshu_engine/kernels/swiglu_xsum.py": "SwiGLU + down-projection group sums in one launch on the batch verify MLP (dflash_fast.Verifier._feed_forward -> _swiglu_down; the lane_linear down projection's sums); see lane_linear",
     "python/yunshu_engine/arch/qwen35/kernels/_variant.py": "loads one vendored kernel source as a second module with its own state (PU-2 merge of the oMLX and oMLX-q4 trees)"
   },
