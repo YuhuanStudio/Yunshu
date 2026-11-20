@@ -7,6 +7,7 @@ and test_mtp_lane_keyed_tokens_and_logprobs, which drove the single-request MTP 
 
 from __future__ import annotations
 
+from tests.unit.driver_layers import layer_for
 import numpy as np
 import pytest
 
@@ -69,7 +70,7 @@ class MaskGuide:
 
 def run(lm, drafter, *, guide=True, draft=True, sampling=None, propose=None):
     """One request, decoded to its end: ``[(token, logprob report)]`` and the driver."""
-    d = RoundDriver(lm, drafter=drafter, stop_tokens=set())
+    d = RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set())
     if propose is not None:
         d.head.draft = propose
     d.add(
