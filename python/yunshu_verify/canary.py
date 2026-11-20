@@ -15,7 +15,7 @@ import sys
 import time
 from pathlib import Path
 
-BAND_PCT = 5.0  # two canaries of one quiet machine agree within this; the bound is checked on the first real runs (A/A)
+BAND_PCT = 6.0  # two canaries of one quiet machine agree within this: 10 runs on the M5 (reps 15 and 60) spread 2.5-5.5 % max-min (copy_gbps worst)
 METRICS = ("matmul_ms", "copy_gbps")
 N = 4096
 COPY_ELEMS = 256 * 1024 * 1024  # 512 MB of bf16 read and written per pass
