@@ -89,10 +89,27 @@ class ExtraStages:
         evs = [e for e in self.events("cell", timing=False, arm=arm, cell=cell) if e["variant"].startswith(arm + ".")]
         return (evs[-1].get("probes_json") or {}) if evs else None
 
+    def arm_fallbacks(self, arm: str) -> list[str] | None:
+        """Kernel-fallback kinds (``yunshu_engine.fallbacks``) in the arm's round-0 server log; None when the arm recorded none
+        (served from the reference cache, or captured by a tree that predates the record)."""
+        evs = [e for e in (self.rounds_state.get(0, {}).get("capture") or []) if e["t"] == "arm" and e.get("arm") == arm]
+        got = evs[-1].get("kernel_fallbacks") if evs else None
+        return None if got is None else list(got)
+
     # -- smoke
     def stage_smoke(self) -> dict:
         fail, infra = self.hard(["ab_smoke"], ("base", "cand"), timing=False)
         nums: dict = {}
+        if not (fail or infra):
+            kinds = {arm: self.arm_fallbacks(arm) for arm in ("base", "cand")}
+            if kinds["cand"] is not None and kinds["base"] is None:
+                # a base arm served from the reference cache (or an older tree) has no fallback record: nothing to compare against
+                nums["inconclusive"] = "the base arm recorded no kernel fallbacks (reference cache); rerun with --no-ref-cache to compare them"
+            elif kinds["cand"] is not None:
+                new = sorted(set(kinds["cand"]) - set(kinds["base"]))
+                if new:
+                    fail.append(f"engaged: the candidate fell back to the upstream path where the base did not: {', '.join(new)} (Kernel fallback in its server log)")
+            nums["kernel_fallbacks"] = kinds
         logs, modes = engaged_specs(list(getattr(self.a, "engaged", []) or []))
         if not (fail or infra) and (logs or modes):
             arm_evs = [e for e in (self.rounds_state.get(0, {}).get("capture") or []) if e["t"] == "arm" and e.get("arm") == "cand"]
