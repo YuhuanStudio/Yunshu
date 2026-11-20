@@ -58,6 +58,8 @@ EOF
 fi
 
 [ $# -gt 0 ] || { echo "usage: m3run [--model PATH]... [--no-lock] [--committed] [--stall-min M] -- CMD ARGS..." >&2; exit 2; }
+# refuse before shipping: a quoted file list (zsh passes "a.py b.py" as one argument and pytest runs nothing)
+python3 "$guard" check-args -- "$@" || exit 2
 
 top=$(git rev-parse --show-toplevel)
 name=$(basename "$top")
@@ -127,6 +129,17 @@ sleep 5
 kill -KILL \$pids 2>/dev/null || true
 EOF
 )
+tailf=$(mktemp)
+trap 'rm -f -- "$tailf"' EXIT
+set +e
 "${SSH[@]}" "/bin/bash -c $(q "$remote")" 2>&1 \
   | python3 "$guard" watch --stall-min "$stall" --arm "m3run: running" -- \
-      "${SSH[@]}" "/bin/bash -c $(q "$killscript")"
+      "${SSH[@]}" "/bin/bash -c $(q "$killscript")" \
+  | tee "$tailf"
+statuses=("${PIPESTATUS[@]}")
+set -e
+rc=0
+for s in "${statuses[@]}"; do [ "$s" -eq 0 ] || rc=$s; done   # rightmost nonzero, as pipefail gave before
+# statuses[0] is the remote command's exit (ssh passes it through): pytest 4/5 means it ran nothing
+python3 "$guard" nothing-ran --rc "${statuses[0]}" --tail-file "$tailf" -- "$@"
+exit "$rc"

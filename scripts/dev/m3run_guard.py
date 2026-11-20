@@ -18,12 +18,57 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import IO
 
 STALL_EXIT = 124
 DEFAULT_STALL_MIN = 15.0
 POLL_S = 1.0
 CMD_CHARS = 160
+NOTHING_RAN_CODES = (
+    4,
+    5,
+)  # pytest: 4 = usage error / file not found, 5 = no tests collected
+TAIL_SCAN_LINES = 200
+ONE_ARG_MESSAGE = (
+    "m3run: one argument holds several paths (zsh does not word-split); "
+    'pass files as an array: files=(a.py b.py); m3run -- python -m pytest "${files[@]}"'
+)
+
+
+def is_pytest_argv(argv: Sequence[str]) -> bool:
+    if not argv:
+        return False
+    if Path(argv[0]).name in ("pytest", "py.test"):
+        return True
+    return any(
+        a == "-m" and b == "pytest" for a, b in zip(argv, argv[1:], strict=False)
+    )
+
+
+def several_paths_in_one_arg(argv: Sequence[str]) -> bool:
+    """Pre-ship check: an argument with a space and a .py in it (a quoted file list)."""
+    return any(" " in a and ".py" in a for a in argv)
+
+
+def nothing_ran_error(
+    argv: Sequence[str], exit_code: int, output_tail: str
+) -> str | None:
+    """Loud message when a quoted file list was passed or pytest ran nothing (exit 4/5); else None."""
+    if any(" " in a and a.endswith(".py") for a in argv):
+        return ONE_ARG_MESSAGE
+    if exit_code in NOTHING_RAN_CODES and is_pytest_argv(argv):
+        msg = f"m3run: NOTHING RAN (pytest exit {exit_code}) — this is not a pass"
+        detail = next(
+            (
+                line.strip()
+                for line in reversed(output_tail.splitlines())
+                if "not found" in line or "ERROR" in line
+            ),
+            None,
+        )
+        return msg + (f"\n  pytest: {detail}" if detail else "")
+    return None
 
 
 class IdleClock:
@@ -216,6 +261,33 @@ def _watch_main(rest: list[str]) -> int:
     )
 
 
+def _argv_after_dashes(rest: list[str]) -> list[str]:
+    return rest[rest.index("--") + 1 :] if "--" in rest else rest
+
+
+def _check_args_main(rest: list[str]) -> int:
+    if several_paths_in_one_arg(_argv_after_dashes(rest)):
+        print(ONE_ARG_MESSAGE, file=sys.stderr)
+        return 2
+    return 0
+
+
+def _nothing_ran_main(rest: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="m3run_guard.py nothing-ran")
+    parser.add_argument("--rc", type=int, required=True)
+    parser.add_argument("--tail-file", required=True)
+    if "--" not in rest:
+        parser.error("expected: --rc N --tail-file F -- CMD ARGS...")
+    cut = rest.index("--")
+    opts = parser.parse_args(rest[:cut])
+    with open(opts.tail_file, encoding="utf-8", errors="replace") as fh:
+        tail = "".join(fh.readlines()[-TAIL_SCAN_LINES:])
+    msg = nothing_ran_error(rest[cut + 1 :], opts.rc, tail)
+    if msg is not None:
+        print(msg, file=sys.stderr)
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] == "watch":
@@ -224,6 +296,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         text = sys.stdin.read()
         sys.stdout.write(render_status(text) + "\n")
         return 0 if parse_status(text)[0] is not None else 1
+    if args and args[0] == "check-args":
+        return _check_args_main(args[1:])
+    if args and args[0] == "nothing-ran":
+        return _nothing_ran_main(args[1:])
     print(__doc__, file=sys.stderr)
     return 2
 
