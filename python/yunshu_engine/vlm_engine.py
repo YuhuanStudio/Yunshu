@@ -2728,9 +2728,11 @@ class VLMEngine(LoadMixin):
             )
         if use_driver:
             from .round_driver.driver import RoundDriver
+            from .round_driver.layer import REGISTRY
 
             runner.driver = RoundDriver(
                 self._model,
+                layer=REGISTRY.select(self._model),
                 drafter=drafter if draft_kind == "mtp" else None,
                 dflash_drafter=drafter if draft_kind == "dflash" else None,
                 plain_verify=drafter is None,
