@@ -193,6 +193,9 @@ class ConstraintProcessor:
         if fast is not None:
             mask = fast(self._tokenizer, logits.shape[-1])
             if mask is not None:
+                if not getattr(self, "_mask_counted", False):
+                    self._mask_counted = True  # once per request, not per token
+                    engagement.count("grammar_mask_fast")
                 return mx.where(mask, logits, mx.array(float("-inf"), logits.dtype))
         allowed = self._constraint.get_allowed_tokens(self._tokenizer, self._generated)
         if not allowed:
@@ -1641,7 +1644,10 @@ class VLMBatchRunner:
             owned = owned and bool(stored)
             if stored and plan is not None:
                 staged = _stage_standing(group, job, caches, copy=owned)
-        except Exception:  # an optimisation only: the next turn re-prefills
+        except Exception as exc:  # an optimisation only: the next turn re-prefills
+            from . import fallbacks
+
+            fallbacks.record("apc_store_failed", lambda: repr(exc))
             logger.warning("deferred decode-cache store failed", exc_info=True)
         finally:
             from .kernels.buffer_cache import offer_restore_buffers

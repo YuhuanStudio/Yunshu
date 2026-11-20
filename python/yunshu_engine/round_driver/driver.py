@@ -258,6 +258,7 @@ def _report(req, lp: mx.array, tok: mx.array):
     def one(j: int) -> list:
         extra = [lp[j, tok[j]]]
         if req.top_logprobs > 0:
+            engagement.count("fast_top_logprobs")
             extra += list(top_logprobs_device(lp[j : j + 1], req.top_logprobs))
         return extra
 
@@ -652,6 +653,8 @@ class RoundDriver:
                 engagement.count("guided_spec")
             if row.penalty is not None:
                 engagement.count("penalties_in_spec")
+        if keyed is not None:
+            engagement.count("sampled_spec")  # a sampled row drafts with the position-keyed sampler
         if ngram:
             from .. import settings
             from .ngram import NgramDrafter
@@ -1036,7 +1039,10 @@ class RoundDriver:
             apc.store_checkpoint(row.req.ids[:end], caches, extra_hash=row.salt)
             if defer and apc not in self._deferred_apcs:
                 self._deferred_apcs.append(apc)
-        except Exception:
+        except Exception as exc:
+            from .. import fallbacks
+
+            fallbacks.record("apc_store_failed", lambda: repr(exc))
             logger.warning("APC checkpoint store failed", exc_info=True)
         finally:
             if defer:
@@ -2623,6 +2629,7 @@ class RoundDriver:
         for r in ready:
             room = min(self.max_draft, r.req.max_tokens - r.generated - 1)
             probs.append(chain(r.rates, room) if room > 0 else [])
+        engagement.count("cost_aware_depth")  # once per round
         return allocate(fixed, probs, self.cost, LANE_ROWS, self.chain_ms, padded=True)
 
 
