@@ -674,7 +674,7 @@ def _eligible(queries, keys, cache) -> int:
     kv_heads = keys.shape[-3]
     if kv_heads <= 0 or q_heads % kv_heads != 0:
         return 0
-    limit = _VECTOR_ROW_BUDGET // (q_heads // kv_heads)
+    limit: int = _VECTOR_ROW_BUDGET // (q_heads // kv_heads)
     if limit <= 0:
         return 0
     q_len = queries.shape[-2]

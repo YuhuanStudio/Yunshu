@@ -16,7 +16,7 @@ composed upstream layer (identity-checked against it).
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
 
@@ -192,7 +192,7 @@ def gated_delta_rows(
     Rows the plan does not admit, or a pack wider than the projection tile, take ``gated_delta`` per row.
     """
     from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_prework as prework
-    from yunshu_engine.arch.qwen35.kernels.omlx_q4.row_exact_qmv import (
+    from yunshu_engine.arch.qwen35.kernels.omlx_q4.row_exact_qmv import (  # type: ignore[attr-defined]  # variant module is loaded at runtime
         MAX_ROWS as QMV_ROWS,
     )
 
@@ -227,4 +227,4 @@ def install_cache_patch() -> bool:
     """Teach ArraysCache transactions the ``deferred`` recurrent-state record (idempotent)."""
     from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_verify_fused
 
-    return bool(qwen35_gdn_verify_fused.apply_arrays_cache_replay_patch())
+    return bool(cast(Any, qwen35_gdn_verify_fused).apply_arrays_cache_replay_patch())

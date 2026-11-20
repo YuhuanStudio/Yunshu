@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+from typing import Any, cast
 
 import mlx.core as mx
 
@@ -35,7 +36,7 @@ from yunshu_engine.kernels import gpu_probe
 
 logger = logging.getLogger(__name__)
 
-_STATE = {"applied": None, "row_exact": False}
+_STATE: dict[str, Any] = {"applied": None, "row_exact": False}
 
 
 def invariant_providers():
@@ -85,7 +86,7 @@ def apply() -> dict:
     verify turns ``_STATE["row_exact"]`` on around a round.
     """
     if _STATE["applied"] is not None:
-        return _STATE["applied"]
+        return cast(dict, _STATE["applied"])
     import mlx_vlm.speculative.mtp as mtp
 
     from . import (

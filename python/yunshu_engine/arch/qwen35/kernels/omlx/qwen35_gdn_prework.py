@@ -1327,11 +1327,13 @@ def _qwen4_decode_static_check(module) -> bool:
     # checks remain. Its input is the concatenated value stream, not the
     # residual stream.
     out_signatures = None if wide else {(5, 128)}
-    return _canonical_projection(
-        out,
-        _QWEN4_HIDDEN_SIZE,
-        out_signatures,
-        in_dim=module.num_v_heads * module.head_v_dim,
+    return bool(
+        _canonical_projection(
+            out,
+            _QWEN4_HIDDEN_SIZE,
+            out_signatures,
+            in_dim=module.num_v_heads * module.head_v_dim,
+        )
     )
 
 

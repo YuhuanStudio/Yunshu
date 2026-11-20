@@ -643,7 +643,7 @@ def chain_forward(
             _abort_all([transaction for _, _, transaction in rows])
             raise
         return rows
-    native = qwen4_first_module("language").Qwen4ExpBatchInvariantForward
+    native = cast(Any, qwen4_first_module("language")).Qwen4ExpBatchInvariantForward
     return [
         (hidden, [], transaction)
         for hidden, transaction in native_chain_forward(

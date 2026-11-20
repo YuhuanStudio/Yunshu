@@ -24,6 +24,7 @@ the weights; it replaces ``quantized_matmul`` bit for bit.
 from __future__ import annotations
 
 import logging
+from typing import Any, cast
 from functools import cache
 
 import mlx.core as mx
@@ -566,7 +567,7 @@ def _plan(linear: nn.QuantizedLinear, x: mx.array, rows: int) -> _Plan | None:
     if key not in plans:
         supported = rows <= MAX_ROWS and _kernel_supported(linear, x)
         plans[key] = _Plan(linear, x, rows) if supported else None
-    return plans[key]
+    return cast("_Plan | None", plans[key])
 
 
 def _note_per_row(linear: nn.QuantizedLinear, x: mx.array, rows: int) -> None:
@@ -593,7 +594,7 @@ def quantized_linear(linear: nn.QuantizedLinear, x: mx.array) -> mx.array:
     for size in lead:
         rows *= size
     if rows <= 1:
-        return linear(x)
+        return cast(mx.array, linear(x))
     flat = x.reshape(rows, x.shape[-1])
     plan = _plan(linear, x, rows)
     if plan is None:
@@ -610,7 +611,7 @@ def quantized_linear(linear: nn.QuantizedLinear, x: mx.array) -> mx.array:
     )[0]
     if plan.bias:
         y = y + linear["bias"]
-    return y.reshape(*lead, -1)
+    return cast(mx.array, y.reshape(*lead, -1))
 
 
 class _GroupPlan:
@@ -642,14 +643,14 @@ class _GroupPlan:
         inputs = [x]
         for linear in linears:
             inputs += [linear.weight, linear.scales, linear.biases]
-        return self.kernel(
+        return cast(list, self.kernel(
             inputs=inputs,
             template=self.template,
             grid=self.grid,
             threadgroup=(32, 2, 1),
             output_shapes=self.output_shapes,
             output_dtypes=self.output_dtypes,
-        )
+        ))
 
 
 def _group_plan(linears, x: mx.array, rows: int, geometry=None) -> _GroupPlan | None:
@@ -697,7 +698,7 @@ def _group_plan(linears, x: mx.array, rows: int, geometry=None) -> _GroupPlan | 
             ):
                 plan = _GroupPlan(linears, x, rows, (geometry[0], geometry[1], False))
         plans[key] = plan
-    return plans[key]
+    return cast("_GroupPlan | None", plans[key])
 
 
 def quantized_linears(linears, x: mx.array) -> tuple:
@@ -767,14 +768,14 @@ class OneRowQmv:
 
     def __call__(self, x: mx.array) -> mx.array:
         """``x`` is one row ``[..., K]`` of the planned dtype."""
-        return self._kernel(
+        return cast(mx.array, self._kernel(
             inputs=[x, *self._weights],
             template=self._template,
             grid=self._grid,
             threadgroup=(32, 2, 1),
             output_shapes=[(*x.shape[:-1], self._n)],
             output_dtypes=[self._dtype],
-        )[0]
+        )[0])
 
 
 def _qmv_fast_layout(weight, scales, biases, bits, group_size, mode, dtype, rps) -> bool:
@@ -811,7 +812,7 @@ def one_row_qmv(weight, scales, biases, bits, group_size, mode, dtype, rps):
     return OneRowQmv(weight, scales, biases, bits, group_size, dtype, rps)
 
 
-def _init_rows_qmv(self, weight, scales, biases, bits, group_size, dtype, geometry, unrolled):
+def _init_rows_qmv(self: Any, weight, scales, biases, bits, group_size, dtype, geometry, unrolled):
     self._kernel = _kernel(bits, group_size, True, False)
     self._weights = (weight, scales, biases)
     self._k = int(scales.shape[-1]) * group_size
@@ -835,6 +836,18 @@ class RowsQmv:
 
     __slots__ = ("_kernel", "_weights", "_k", "_n", "_dtype", "_geometry", "_launch", "_bits", "_group_size", "_unrolled")
 
+    # slot types (the slots are set by ``_init_rows_qmv``)
+    _kernel: Any
+    _weights: tuple
+    _k: int
+    _n: int
+    _dtype: Any
+    _geometry: Any
+    _launch: dict
+    _bits: int
+    _group_size: int
+    _unrolled: bool
+
     if VARIANT == "q4":
 
         def __init__(self, weight, scales, biases, bits, group_size, dtype, geometry, unrolled=False):
@@ -842,7 +855,7 @@ class RowsQmv:
 
     else:
 
-        def __init__(self, weight, scales, biases, bits, group_size, dtype, geometry):
+        def __init__(self, weight, scales, biases, bits, group_size, dtype, geometry):  # type: ignore[misc]  # variant signature
             _init_rows_qmv(self, weight, scales, biases, bits, group_size, dtype, geometry, False)
 
     def __call__(self, x: mx.array) -> mx.array:
@@ -886,14 +899,14 @@ class RowsQmv:
                     kernel = unrolled
             launch = self._launch[rows] = (kernel, template, grid)
         kernel, template, grid = launch
-        return kernel(
+        return cast(mx.array, kernel(
             inputs=[x, *self._weights],
             template=template,
             grid=grid,
             threadgroup=(32, 2, 1),
             output_shapes=[(*x.shape[:-1], self._n)],
             output_dtypes=[self._dtype],
-        )[0]
+        )[0])
 
 
 def _rows_qmv(weight, scales, biases, bits, group_size, mode, dtype, geometry, unrolled):
@@ -913,7 +926,7 @@ if VARIANT == "q4":
 
 else:
 
-    def rows_qmv(weight, scales, biases, bits, group_size, mode, dtype, geometry):
+    def rows_qmv(weight, scales, biases, bits, group_size, mode, dtype, geometry):  # type: ignore[misc]  # variant signature
         """A ``RowsQmv`` on a ``_qmv_fast_layout`` (checked at one column per
     simdgroup; ``__call__`` checks the tile ``geometry`` picks), else None."""
         return _rows_qmv(weight, scales, biases, bits, group_size, mode, dtype, geometry, False)

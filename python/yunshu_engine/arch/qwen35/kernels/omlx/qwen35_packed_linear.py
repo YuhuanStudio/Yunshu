@@ -30,7 +30,7 @@ import logging
 import os
 import re
 import time
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
 import mlx.nn as nn
@@ -427,7 +427,7 @@ def packed_matmul(x2: mx.array, w, sc, bi, K: int, N: int) -> mx.array:
             output_shapes=[(M, N)],
             output_dtypes=[mx.bfloat16],
         )
-        return y
+        return cast(mx.array, y)
     if M == 1:
         return _matvec(x2, w, sc, bi, K, N)
     ksplit, parts = _small_geometry(K, N)
@@ -484,13 +484,19 @@ def _reduce(y: mx.array, ksplit: int, M: int, N: int) -> mx.array:
         output_shapes=[(M, N)],
         output_dtypes=[mx.bfloat16],
     )
-    return out
+    return cast(mx.array, out)
 
 
 class _PackedStore:
     """Packed buffers shared by projections that read the same input."""
 
     __slots__ = ("K", "N", "w", "sc", "bi")
+
+    K: int
+    N: int
+    w: Any
+    sc: Any
+    bi: Any
 
 
 class PackedLinear(nn.Module):
@@ -691,12 +697,12 @@ def _pack_layer(layer: Any) -> int:
             from yunshu_engine.kernels.int_code_linear import eligible as int_eligible
 
             for name in names:
-                module = getattr(parent, name, None)
-                if int_eligible(module):
+                current = getattr(parent, name, None)
+                if int_eligible(current):
                     setattr(
                         parent,
                         name,
-                        IntCodeLinear(module),
+                        IntCodeLinear(cast(Any, current)),
                     )
                     count += 1
     return count
@@ -763,7 +769,7 @@ def warmup(model: Any) -> None:
     Covers each projection alone (decode, prefill) and each multi-projection
     store (verify dispatches through ``project``).
     """
-    shapes: dict = {}
+    shapes: dict[tuple[int, int], tuple[Any, Any, Any]] = {}
     for _, module in model.named_modules():
         if not isinstance(module, PackedLinear):
             continue

@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import logging
 from functools import cache
+from typing import Any, cast
 
 import mlx.core as mx
 
@@ -424,7 +425,7 @@ def fused_eligible(layer, q, cache, length) -> bool:
         and transaction is not None
         and transaction["length"] == length
         and 1 not in transaction["records"]
-        and isinstance(layer.norm, _NORM_CLASS)
+        and isinstance(layer.norm, cast(Any, _NORM_CLASS))
         and q.dtype in (mx.bfloat16, mx.float16)
         and layer.head_k_dim == 128
         and layer.head_v_dim == 128
