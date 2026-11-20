@@ -10,6 +10,9 @@
 # `python -m pytest ...`, not `uv run`), HOME and UV_CACHE_DIR inside the checkout (git-excluded), and
 # M3_MODELS pointing at the synced small models. --model rsyncs a model directory once (kept for later runs);
 # a model path in CMD must use $M3_MODELS/<basename>. Runs are serialized with a lock unless --no-lock (CPU-only).
+# A job queued behind that lock abandons itself when its local client is gone (the helper's sshd session for it
+# died, so the job was reparented): it re-checks between short timed lock attempts (lockf -t) and exits. See
+# client_gone below and m3run_guard.client_gone (the rule the --status view uses to flag such orphans).
 # --committed ships HEAD only (no uncommitted tracked edits); use it for reproducible runs such as m3sweep's.
 # Stall guard: once the job starts, if it prints nothing for M minutes (default 15, --stall-min 0 disables) the
 # guard kills that job's process tree on the helper by pid (never pkill) and exits 124. Pure logic lives in
@@ -49,6 +52,7 @@ for f in .m3-home/m3run-jobs/*; do
   p=\$(sed -n 's/^pid=//p' "\$f" | head -n 1)
   if [ -n "\$p" ] && [ "\$p" -eq "\$p" ] 2>/dev/null; then
     if kill -0 "\$p" 2>/dev/null; then echo alive=1; else echo alive=0; fi
+    echo "ppid=\$(ps -o ppid= -p "\$p" 2>/dev/null | tr -d ' ')"
   fi
 done
 EOF
@@ -77,6 +81,7 @@ done
 # one record per job under .m3-home/m3run-jobs: queued (pid = this remote shell), then running (pid = run shell)
 job="$(date +%s)-$$-$RANDOM"
 recq=$(q1 "$REPO/.m3-home/m3run-jobs/$job")
+acqq=$(q1 "$REPO/.m3-home/tmp/$job.acq")   # marker the remote child creates only once it holds the lock
 wtq=$(q1 "$REPO/.m3-wt/$name")
 cmdq=$(q1 "$(q "$@")")
 remote=$(cat <<EOF
@@ -84,9 +89,17 @@ set -e
 cd $(q1 "$REPO")
 grep -qx '.m3-wt/' .git/info/exclude || printf '.m3-wt/\n' >> .git/info/exclude
 mkdir -p .m3-home/models .m3-home/tmp .uv-cache .m3-wt .m3-home/m3run-jobs
+client=\$PPID   # the sshd session that spawned this shell; if it dies this shell is reparented (see client_gone)
 export M3RUN_REC=$recq
-printf 'id=%s\nstate=queued\nlock=%s\npid=%s\nqueued=%s\nwt=%s\ncmd=%s\n' $job $lock "\$\$" "\$(date +%s)" $wtq $cmdq > "\$M3RUN_REC"
-trap 'rm -f -- "\$M3RUN_REC"' EXIT
+printf 'id=%s\nstate=queued\nlock=%s\npid=%s\nclient=%s\nqueued=%s\nwt=%s\ncmd=%s\n' $job $lock "\$\$" "\$client" "\$(date +%s)" $wtq $cmdq > "\$M3RUN_REC"
+trap 'rm -f -- "\$M3RUN_REC" $acqq' EXIT
+# mirror of m3run_guard.client_gone: the ppid changed (reparented, pid 1 when the session died) or is no longer the
+# recorded client
+client_gone() {
+  local cur
+  cur=\$(ps -o ppid= -p \$\$ 2>/dev/null | tr -d ' ')
+  [ -n "\$cur" ] && { [ "\$cur" -le 1 ] || [ "\$cur" != "\$client" ]; }
+}
 run() {
   printf 'id=%s\nstate=running\nlock=%s\npid=%s\nstarted=%s\nwt=%s\ncmd=%s\n' $job $lock "\$\$" "\$(date +%s)" $wtq $cmdq > "\$M3RUN_REC"
   trap 'rm -f -- "\$M3RUN_REC"' EXIT
@@ -112,7 +125,13 @@ run() {
 }
 if [ $lock = 1 ]; then
   export -f run 2>/dev/null || true
-  /usr/bin/lockf -k .m3-home/m3run.lock /bin/bash -c "\$(declare -f run); run"
+  # lockf -t exits 75 without running the command on timeout, so the marker tells a run from a timeout
+  while :; do
+    if client_gone; then echo "m3run: client gone while queued (job $job); abandoning it" >&2; exit 75; fi
+    rc=0
+    /usr/bin/lockf -k -t 5 .m3-home/m3run.lock /bin/bash -c "\$(declare -f run); : > $acqq; run" || rc=\$?
+    if [ -e $acqq ] || [ "\$rc" -ne 75 ]; then exit "\$rc"; fi   # 75 = timed out; anything else is not a wait
+  done
 else
   run
 fi
