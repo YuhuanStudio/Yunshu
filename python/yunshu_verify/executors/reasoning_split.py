@@ -23,6 +23,7 @@ Independent evidence, none of it the server's reasoning parser:
 from __future__ import annotations
 
 import re
+from typing import Any, cast
 
 from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
@@ -126,8 +127,8 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         )
 
     def template(kw: dict) -> str:
-        return w.post(ctx, "/v1/apply-template", {"model": ctx.vars["model"], "messages": msgs,
-                      **({"chat_template_kwargs": kw} if kw else {})})["prompt"]  # fmt: skip
+        return cast("str", w.post(ctx, "/v1/apply-template", {"model": ctx.vars["model"], "messages": msgs,
+                      **({"chat_template_kwargs": kw} if kw else {})})["prompt"])  # fmt: skip
 
     def raw(kw: dict, **extra) -> tuple[str, str | None]:
         j = w.post(
@@ -144,7 +145,7 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         ch = j["choices"][0]
         return ch.get("text") or "", ch.get("finish_reason")
 
-    cases: dict[str, dict] = {}
+    cases: dict[str, Any] = {}
     if claimed:
         # thinking is asked for explicitly: a model whose engine default differs from its template's (gemma-4 is off) must
         # still be judged on the prompt it was actually given
@@ -181,7 +182,7 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         bad += check_conservation(g, text, label)
         if claimed and g.reasoning.strip():
             bad += check_boundary(g, tokenize(g.reasoning), label)
-        info = {"reasoning_chars": len(g.reasoning), "content_chars": len(g.content), "reasoning_tokens": g.reasoning_tokens,
+        info: dict[str, Any] = {"reasoning_chars": len(g.reasoning), "content_chars": len(g.content), "reasoning_tokens": g.reasoning_tokens,
                 "finish": g.finish, "oracle": "conservation+boundary"}  # fmt: skip
         if claimed and name != "off":
             stop_text, _ = raw(kw, max_tokens=req["max_tokens"], stop=["</think>"])

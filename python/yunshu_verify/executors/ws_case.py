@@ -32,7 +32,7 @@ import json
 import queue
 import threading
 import time
-from typing import Any
+from typing import Any, cast
 
 from .. import expect as ex
 from ..spec import Cell
@@ -182,7 +182,7 @@ class _Sock:
 
     def recv(self, timeout: float) -> str:
         if self.kind != "test":
-            return self.raw.recv(timeout=timeout)
+            return cast("str", self.raw.recv(timeout=timeout))
         # Starlette's receive has no timeout: a daemon thread waits for the frame (a daemon, so a receive that never
         # returns cannot hold the process at exit); a timed-out wait keeps its pending receive for the next call
         if self._pending is None:
@@ -203,7 +203,7 @@ class _Sock:
         self._pending = None
         if kind == "error":
             raise value
-        return value
+        return cast("str", value)
 
     def close(self) -> None:
         if not self.open:
@@ -389,17 +389,20 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
                 }
                 status = r.status_code
             elif action == "send":
-                sock.send(json.dumps(_sub(st["send"], saved)))
+                cast("_Sock", sock).send(json.dumps(_sub(st["send"], saved)))
                 rec = {"sent": True}
             elif action == "send_raw":
-                sock.send(_sub(st["send_raw"], saved))
+                cast("_Sock", sock).send(_sub(st["send_raw"], saved))
                 rec = {"sent": True}
             elif action == "recv":
                 rec = _recv(
-                    sock, st["recv"], float(st.get("within", DEFAULT_WITHIN)), label
+                    cast("_Sock", sock),
+                    st["recv"],
+                    float(st.get("within", DEFAULT_WITHIN)),
+                    label,
                 )
             else:
-                sock.close()
+                cast("_Sock", sock).close()
                 rec = {"closed": True}
                 sock = None
             text = json.dumps(rec, default=str)

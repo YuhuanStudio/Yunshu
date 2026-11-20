@@ -17,6 +17,8 @@ makes the measurement "does not work" (a toggle only exists if the model thinks 
 
 from __future__ import annotations
 
+from typing import Any
+
 from .. import expect as ex
 from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
@@ -69,7 +71,7 @@ def claimed(card: dict, probe: dict) -> bool:
 def measured(ctx: Ctx, probe: dict) -> tuple[bool, str]:
     """Run the probe's requests; (worked, why not). A server error is never read as "not supported"."""
     saved: dict = dict(ctx.vars)
-    last = (0, {}, ex.MISSING, "")
+    last: tuple[Any, ...] = (0, {}, ex.MISSING, "")
     for st in probe["step"]:
         last = hc._send(ctx.client, st, saved)
         if last[0] >= 500:

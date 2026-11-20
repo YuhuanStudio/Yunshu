@@ -27,6 +27,7 @@ import subprocess
 import tempfile
 import wave
 from pathlib import Path
+from typing import Any, cast
 
 from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
@@ -238,7 +239,7 @@ def _scoring(cell: Cell, ctx: Ctx) -> Outcome:
         row = rows[0]
         scores = row.get("scores") or row.get("probs") or row.get("probabilities")
         if isinstance(scores, dict):
-            top = max(scores, key=scores.get)
+            top = max(scores, key=cast("Any", scores.get))
         elif isinstance(scores, list) and len(scores) == len(labels):
             top = labels[max(range(len(labels)), key=lambda i: scores[i])]
         else:
@@ -311,7 +312,7 @@ def _wav_seconds(data: bytes) -> float:
         raise Fail("the speech response is not a RIFF WAV")
     try:
         with wave.open(io.BytesIO(data)) as w:
-            return w.getnframes() / float(w.getframerate())
+            return cast("float", w.getnframes() / float(w.getframerate()))
     except (wave.Error, EOFError) as e:
         raise Fail(f"the speech response is not a readable PCM WAV: {e}") from None
 
@@ -606,7 +607,7 @@ def _speak(ctx: Ctx, text: str, instruct: str | None = None) -> bytes:
         body["voice"] = voice
     wav = _post(ctx, "/v1/audio/speech", json=body).content
     _wav_seconds(wav)  # a RIFF PCM header, or Fail
-    return wav
+    return cast("bytes", wav)
 
 
 def _roundtrip(cell: Cell, ctx: Ctx) -> Outcome:

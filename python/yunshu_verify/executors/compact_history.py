@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from typing import Any, cast
 
 from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
@@ -82,7 +83,7 @@ def compact(ctx: Ctx, msgs: list[dict]) -> dict:
     )
     if r.status_code != 200:
         raise Fail(f"POST /v1/responses/compact -> {r.status_code}: {r.text[:200]}")
-    return r.json()
+    return cast("dict[str, Any]", r.json())
 
 
 def run(cell: Cell, ctx: Ctx) -> Outcome | None:

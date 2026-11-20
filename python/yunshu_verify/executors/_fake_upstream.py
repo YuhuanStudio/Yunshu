@@ -28,6 +28,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass, field
+from typing import Any
 
 PORTS = range(18990, 19000)  # 18990-18999, nothing else
 NAME = re.compile(r"^\w+$")
@@ -114,7 +115,7 @@ class Upstream:
     port: int
     routes: list
     requests: list = field(default_factory=list)
-    server: object = None
+    server: Any = None
 
     @property
     def url(self) -> str:
@@ -132,7 +133,7 @@ class Upstream:
         )
 
 
-def _bind(name: str, wanted: int | None, handler) -> tuple[int, object]:
+def _bind(name: str, wanted: int | None, handler) -> tuple[int, Any]:
     ports = [wanted] if wanted is not None else list(PORTS)
     for port in ports:
         try:

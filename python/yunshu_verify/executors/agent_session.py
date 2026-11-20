@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import random
 import time
+from typing import Any
 
 from ..spec import Cell
 from . import Ctx, Outcome, register
@@ -192,7 +193,7 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     )
     files = int(k["files"])
     extra = w.thinking_off(card)
-    messages = [
+    messages: list[dict[str, Any]] = [
         {"role": "system", "content": system_prompt(int(k["rules"]))},
         {
             "role": "user",

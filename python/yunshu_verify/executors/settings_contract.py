@@ -13,6 +13,7 @@ import importlib.util
 import os
 import tempfile
 from pathlib import Path
+from typing import Any, cast
 
 from .. import REPO_ROOT
 from ..spec import Cell
@@ -42,10 +43,11 @@ def _sample(s) -> str:
     if s.type == "bool":
         return "0" if s.default else "1"
     if s.type == "enum":
-        return (
+        return cast(
+            "str",
             next(c for c in s.choices if c != s.default)
             if len(s.choices) > 1
-            else s.choices[0]
+            else s.choices[0],
         )
     if s.type == "int":
         return str(int(s.minimum or 0) + 7)
@@ -66,7 +68,7 @@ def _default_text(st, s) -> str | None:
         return None
     if s.type == "gb" and not d:
         return "disabled"
-    return st._to_text(d)
+    return cast("str | None", st._to_text(d))
 
 
 def check_setting(st, s, wanted: set[str], home: Path) -> list[str]:
@@ -142,7 +144,7 @@ def check_setting(st, s, wanted: set[str], home: Path) -> list[str]:
 
 
 def docs_in_sync() -> str | None:
-    spec = importlib.util.spec_from_file_location(
+    spec: Any = importlib.util.spec_from_file_location(
         "_gen_config_docs", REPO_ROOT / "scripts/gen_config_docs.py"
     )
     mod = importlib.util.module_from_spec(spec)

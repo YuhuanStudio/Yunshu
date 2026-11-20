@@ -31,6 +31,7 @@ import concurrent.futures as cf
 import statistics
 import time
 import uuid
+from typing import cast
 
 from ..spec import Cell
 from ..tokensize import fit, fmt_tokens
@@ -75,13 +76,13 @@ def sized_notes(count, p: dict) -> list[tuple[str, int, str]]:
 def _decode_text(ctx: Ctx, k: dict) -> str:
     """The prompt of one decode prompt: its text, or its notes (``tokens``: fitted to the target with the served count) plus its ask."""
     if "text" in k:
-        return k["text"]
+        return cast("str", k["text"])
     notes = (
         fit(int(k["tokens"]), _counter(ctx), facts)[1]
         if "tokens" in k
         else facts(k["facts"])
     )
-    return notes + "\n" + k.get("ask", COUNT_PROMPT)
+    return cast("str", notes + "\n" + k.get("ask", COUNT_PROMPT))
 
 
 def _counter(ctx: Ctx):
@@ -170,7 +171,7 @@ def metric(
     nz: float,
     ctx: int | None = None,
     kind: str = "timing",
-    size: int | None = None,
+    size: int | str | None = None,
 ) -> dict:
     row = {
         "name": name,

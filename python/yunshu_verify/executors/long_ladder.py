@@ -31,6 +31,7 @@ import json
 import re
 import time
 import uuid
+from typing import Any
 
 import httpx
 
@@ -136,7 +137,7 @@ def size_prompt(ctx: Ctx, nonce: str, budget: int) -> tuple[str, int, int]:
 def stream(ctx: Ctx, body: dict, timeout: float) -> dict:
     """One streamed request: status, reply text, error body, TTFT and decode timing. A transport failure is a status of None;
     a client timeout is ``timeout = True``."""
-    out = {
+    out: dict[str, Any] = {
         "status": None,
         "text": "",
         "err": None,
@@ -155,7 +156,8 @@ def stream(ctx: Ctx, body: dict, timeout: float) -> dict:
         "stream_options": {"include_usage": True},
     }
     t0 = time.monotonic()
-    first = last = None
+    first: Any = None
+    last: Any = None
     try:
         with ctx.client.stream("POST", w.CHAT, json=body, timeout=timeout) as r:
             out["status"] = r.status_code

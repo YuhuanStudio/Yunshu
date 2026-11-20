@@ -17,13 +17,14 @@ from __future__ import annotations
 
 import json
 import re
+from typing import Any
 
 from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
 from . import _wire as w
 
 MARKUP = re.compile(r"</?tool_call>|<function=|<parameter=|\[TOOL_CALLS\]|<\|tool_call")
-_TYPES = {
+_TYPES: dict[str, Any] = {
     "string": str,
     "integer": int,
     "number": (int, float),

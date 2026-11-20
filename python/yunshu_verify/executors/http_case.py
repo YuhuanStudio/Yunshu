@@ -35,6 +35,7 @@ import json
 import re
 import time
 from pathlib import Path
+from typing import Any, cast
 
 from .. import expect as ex
 from ..spec import Cell
@@ -277,7 +278,7 @@ def _gen(m) -> str:
             _GEN_CACHE[key] = (
                 b64 if kind == "speech_b64" else "data:audio/wav;base64," + b64
             )
-    return _GEN_CACHE[key]
+    return cast("str", _GEN_CACHE[key])
 
 
 def _sub(value, saved: dict):
@@ -384,7 +385,8 @@ def _frames(text: str) -> list[dict]:
     """Named SSE frames of ``text``: ``{event, id, data}`` with ``data`` parsed as JSON when it is."""
     out = []
     for block in text.split("\n\n"):
-        name = fid = None
+        name: str | None = None
+        fid: Any = None
         data = []
         for line in block.splitlines():
             if line.startswith("event:"):
@@ -555,8 +557,8 @@ def _send_raw(client, st: dict, saved: dict):
 def run(cell: Cell, ctx: Ctx, saved: dict | None = None) -> Outcome | None:
     """``saved`` (optional): the variable dict to run against and update, so a caller (restart_case) keeps saved values across phases."""
     saved = dict(ctx.vars) if saved is None else saved
-    seen = []
-    polls = {}
+    seen: list[Any] = []
+    polls: dict[Any, Any] = {}
     with fake.serving(cell.params.get("upstream", [])) as ups:
         for name, up in ups.items():
             saved[f"upstream.{name}"] = up.url

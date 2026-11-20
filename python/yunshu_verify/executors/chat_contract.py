@@ -10,6 +10,7 @@ prose around it, and a plain request is unaffected).
 from __future__ import annotations
 
 import json
+from typing import Any, cast
 
 from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
@@ -29,7 +30,7 @@ def _post(ctx: Ctx, body: dict) -> dict:
     )
     if r.status_code != 200:
         raise Fail(f"POST {w.CHAT} -> {r.status_code}: {r.text[:200]}")
-    return r.json()
+    return cast("dict[str, Any]", r.json())
 
 
 def _usage(cell: Cell, ctx: Ctx) -> Outcome:
