@@ -180,8 +180,6 @@
 2	python/yunshu_engine/lora_manager.py	attr-defined	"None" has no attribute "named_modules"
 2	python/yunshu_engine/lora_manager.py	attr-defined	"None" has no attribute "update_modules"
 2	python/yunshu_engine/lora_manager.py	misc	Cannot assign to a type
-1	python/yunshu_engine/mamba_cache.py	attr-defined	"object" has no attribute "itemsize"
-1	python/yunshu_engine/mamba_cache.py	no-any-return	Returning Any from function declared to return "bool"
 2	python/yunshu_engine/media_tokens.py	no-any-return	Returning Any from function declared to return "tuple[int, int] | None"
 1	python/yunshu_engine/memory_guard.py	no-any-return	Returning Any from function declared to return "bool"
 1	python/yunshu_engine/mlx_executor.py	attr-defined	Module has no attribute "generation_stream"
