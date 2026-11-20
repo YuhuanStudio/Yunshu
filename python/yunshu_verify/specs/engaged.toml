@@ -263,3 +263,16 @@ est_s = 60
 counters = ["cost_aware_depth"]
 # a drafting round allocates its depth by expected tokens per ms
 request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Count from one to thirty in words."}], max_tokens = 96, temperature = 0, enable_thinking = false}}]
+
+[cell.engaged_sampled_spec]
+covers = ["feature:sampled_spec@batch", "feature:sampled_spec@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["mtp_head"]
+tiers = ["release", "bringup"]
+env = {YUNSHU_VLM_DRAFT = "mtp"}
+est_s = 60
+counters = ["sampled_spec"]
+# a temperature > 0 request drafts with the position-keyed sampler (it equals serial sampling)
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Count from one to thirty in words."}], max_tokens = 96, temperature = 0.7, seed = 7, enable_thinking = false}}]

@@ -653,6 +653,8 @@ class RoundDriver:
                 engagement.count("guided_spec")
             if row.penalty is not None:
                 engagement.count("penalties_in_spec")
+        if keyed is not None:
+            engagement.count("sampled_spec")  # a sampled row drafts with the position-keyed sampler
         if ngram:
             from .. import settings
             from .ngram import NgramDrafter
