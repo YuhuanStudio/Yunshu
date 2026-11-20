@@ -2622,5 +2622,6 @@ class RoundDriver:
             probs.append(chain(r.rates, room) if room > 0 else [])
         return allocate(fixed, probs, self.cost, LANE_ROWS, self.chain_ms, padded=True)
 
+        engagement.count("cost_aware_depth")  # once per round
 
 __all__ = ["CHUNK", "Event", "Request", "RoundDriver", "cache_buffers"]

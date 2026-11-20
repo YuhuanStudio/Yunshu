@@ -250,3 +250,16 @@ est_s = 20
 counters = ["fast_top_logprobs"]
 # a request for top_logprobs takes the argpartition path (no full-vocabulary argsort)
 request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Name one colour."}], max_tokens = 6, temperature = 0, logprobs = true, top_logprobs = 3, enable_thinking = false}}]
+
+[cell.engaged_cost_aware_depth]
+covers = ["feature:cost_aware_depth@batch"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["mtp_head"]
+tiers = ["release", "bringup"]
+env = {YUNSHU_VLM_DRAFT = "mtp"}
+est_s = 60
+counters = ["cost_aware_depth"]
+# a drafting round allocates its depth by expected tokens per ms
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Count from one to thirty in words."}], max_tokens = 96, temperature = 0, enable_thinking = false}}]
