@@ -34,6 +34,7 @@ patch release collects them.
 
 ### Upgrade notes / breaking changes
 
+- **Breaking (no alias):** settings renamed: `YUNSHU_VLM_APC_*` -> `YUNSHU_APC_*` (DISK, DISK_DIR, DISK_ENCODING, DISK_GB, DISK_TIERS, DRAFT_WINDOW_GB, MEMORY_GB, PERSIST, RESERVE_GB, WARM, WARM_SHARE), `YUNSHU_VLM_DRAFT` -> `YUNSHU_DRAFT`, `YUNSHU_VLM_MAX_IMAGE_BYTES` / `YUNSHU_VLM_MAX_VIDEO_BYTES` / `YUNSHU_VLM_INSECURE_SSL` -> `YUNSHU_MEDIA_MAX_IMAGE_BYTES` / `YUNSHU_MEDIA_MAX_VIDEO_BYTES` / `YUNSHU_MEDIA_INSECURE_SSL`. The old names are ordinary unknown settings now (ignored, with a did-you-mean hint); rename them in your env and config files.
 - New dependency floor: mlx 0.32.4, mlx-vlm 0.7.12, mlx-audio 0.6.4, transformers 5.22.2. Outputs can
   differ numerically from 0.1.7 (teacher-forced KL divergence 0.00020 on Qwen3.8-27B); greedy reference
   outputs on 24 recorded cells are unchanged.

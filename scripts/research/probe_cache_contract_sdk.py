@@ -20,7 +20,7 @@ def main():
     records = []
     server = t.Srv(
         "yunshu",
-        {"YUNSHU_VLM_APC_DISK": "0", "YUNSHU_VLM_DRAFT": t.D},
+        {"YUNSHU_APC_DISK": "0", "YUNSHU_DRAFT": t.D},
         "cachesf-contract-" + str(time.time_ns()),
     )
     try:

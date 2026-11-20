@@ -95,7 +95,7 @@ def main() -> int:
     )
     env.pop("YUNSHU_AUTH_TOKEN", None)
     if a.draft:
-        env["YUNSHU_VLM_DRAFT"] = a.draft
+        env["YUNSHU_DRAFT"] = a.draft
     for kv in filter(None, a.extra_env.split(",")):
         k, v = kv.split("=", 1)
         env[k] = v

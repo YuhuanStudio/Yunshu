@@ -403,7 +403,7 @@ def test_hooked_server_argv_is_what_the_yunshu_cli_accepts():
 
     from yunshu_cli import app
 
-    argv = capture.serve_argv("base", "qwen4", "/m", {"YUNSHU_VLM_DRAFT": "off"})
+    argv = capture.serve_argv("base", "qwen4", "/m", {"YUNSHU_DRAFT": "off"})
     assert argv[argv.index("serve") + 1 : argv.index("serve") + 3] == ["base", "qwen4"]
     cli_args = argv[argv.index("serve") + 3 :]
     assert cli_args[0] == "serve" and cli_args[-1] == "--port" and "--set" in cli_args

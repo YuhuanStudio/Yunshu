@@ -131,7 +131,7 @@ def main():
                 "--set",
                 "YUNSHU_AUTH_DISABLED=true",
                 "--set",
-                f"YUNSHU_VLM_APC_MEMORY_GB={a.apc_gb:g}",
+                f"YUNSHU_APC_MEMORY_GB={a.apc_gb:g}",
                 "--set",
                 "YUNSHU_CACHE_RESERVE_GB=100",
                 *(

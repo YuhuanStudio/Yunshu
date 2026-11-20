@@ -192,7 +192,7 @@ def main():
     # the label is the served turn-1 length of the prompt file P (prime); Q adds a one-line instruction on top
     prompt_len.check_served_length(a.ctx, {"prompt_tokens": res["prime"]["pt"]})
     if a.compare_spec_off:
-        s = t.Srv("yunshu", {**env, "YUNSHU_VLM_DRAFT": "off"}, f"apcid-off-{a.ctx}")
+        s = t.Srv("yunshu", {**env, "YUNSHU_DRAFT": "off"}, f"apcid-off-{a.ctx}")
         try:
             t.send(s.url, t.req(s.model, "Say hi.", 8))
             res["spec_off"] = ask(s.url, s.model, Q, a.tokens, sampling, capture)

@@ -457,11 +457,11 @@ def check_prefix_disk() -> Check:
         return Check(
             "prefix cache disk",
             "ok",
-            "off (YUNSHU_VLM_APC_DISK=0): evicted prefixes are re-prefilled",
+            "off (YUNSHU_APC_DISK=0): evicted prefixes are re-prefilled",
         )
     from yunshu_kv.disk_budget import resolve_cap_gb
 
-    cap = resolve_cap_gb(settings.get("YUNSHU_VLM_APC_DISK_GB"), d)
+    cap = resolve_cap_gb(settings.get("YUNSHU_APC_DISK_GB"), d)
     probe = d
     while not probe.exists() and probe != probe.parent:
         probe = probe.parent
@@ -472,7 +472,7 @@ def check_prefix_disk() -> Check:
             "prefix cache disk",
             "warn",
             f"{d}: cannot read free space ({exc})",
-            "Set YUNSHU_VLM_APC_DISK_DIR to a writable volume, or YUNSHU_VLM_APC_DISK=0.",
+            "Set YUNSHU_APC_DISK_DIR to a writable volume, or YUNSHU_APC_DISK=0.",
         )
     used = _dir_bytes(d) / 1024**3 if d.exists() else 0.0
     msg = f"{d} ({used:.1f} GiB used, cap {cap:.0f} GiB, {free:.0f} GiB free)"
@@ -493,8 +493,8 @@ def check_prefix_disk() -> Check:
             "prefix cache disk",
             "warn",
             msg,
-            "Little free space: lower YUNSHU_VLM_APC_DISK_GB, point "
-            "YUNSHU_VLM_APC_DISK_DIR at another volume, or set YUNSHU_VLM_APC_DISK=0.",
+            "Little free space: lower YUNSHU_APC_DISK_GB, point "
+            "YUNSHU_APC_DISK_DIR at another volume, or set YUNSHU_APC_DISK=0.",
         )
     return Check("prefix cache disk", "ok", msg)
 
@@ -534,9 +534,9 @@ def min_versions() -> dict[str, str]:
 
 
 def check_prefix_tiers() -> Check | None:
-    """The lower APC storage tiers (YUNSHU_VLM_APC_DISK_TIERS): mounted or not, free space, and
+    """The lower APC storage tiers (YUNSHU_APC_DISK_TIERS): mounted or not, free space, and
     the bandwidth measured at the last startup (never probed here)."""
-    raw = settings.get("YUNSHU_VLM_APC_DISK_TIERS")
+    raw = settings.get("YUNSHU_APC_DISK_TIERS")
     if not raw or paths.apc_dir() is None:
         return None
     from yunshu_engine.apc_storage import (
@@ -574,7 +574,7 @@ def check_prefix_tiers() -> Check | None:
         "prefix cache tiers",
         "warn" if warn else "ok",
         "; ".join(parts),
-        "Plug in or mount the volume, or remove it from YUNSHU_VLM_APC_DISK_TIERS."
+        "Plug in or mount the volume, or remove it from YUNSHU_APC_DISK_TIERS."
         if warn
         else "",
     )
@@ -778,8 +778,8 @@ def check_disk_budget(models_base: Path, free=None) -> list[Check]:
                     f"disk {label} cache",
                     "warn",
                     f"cap {_gib(cap)} > {_gib(avail)} free on {probe}",
-                    "Lower the cap (YUNSHU_VLM_APC_DISK_GB / YUNSHU_SSD_CACHE_MAX_GB)"
-                    " or move the cache with YUNSHU_VLM_APC_DISK_DIR.",
+                    "Lower the cap (YUNSHU_APC_DISK_GB / YUNSHU_SSD_CACHE_MAX_GB)"
+                    " or move the cache with YUNSHU_APC_DISK_DIR.",
                 )
             )
         else:

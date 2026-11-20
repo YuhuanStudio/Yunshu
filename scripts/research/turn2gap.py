@@ -74,9 +74,9 @@ def main():
     t.YUNSHU_SRC = a.tree + "/python"
     t.OUT = OUT / "work"
     env = {
-        "YUNSHU_VLM_DRAFT": t.D,
-        "YUNSHU_VLM_APC_DISK": "0",
-        "YUNSHU_VLM_APC_DISK_DIR": f"/Volumes/Micron/yunshu-apc/turn2gap-{a.arm}",
+        "YUNSHU_DRAFT": t.D,
+        "YUNSHU_APC_DISK": "0",
+        "YUNSHU_APC_DISK_DIR": f"/Volumes/Micron/yunshu-apc/turn2gap-{a.arm}",
         "YUNSHU_LOG_LEVEL": "DEBUG",
         **dict(e.split("=", 1) for e in a.env),
     }

@@ -614,12 +614,12 @@ def test_spec_off_env_clears_every_drafter_the_generic_layer_reads():
         "YUNSHU_GEMMA4_ASSISTANT": "/a",
         "YUNSHU_NGRAM_DEFAULT": "1",
         "YUNSHU_GENERIC_HEAD": "default",
-        "YUNSHU_VLM_DRAFT": "mtp",
+        "YUNSHU_DRAFT": "mtp",
         "YUNSHU_KV_PRECISION": "int8",
     }
     out = abrun.spec_off_env(env)
     assert "YUNSHU_DRAFT_MODEL" not in out and "YUNSHU_GEMMA4_ASSISTANT" not in out
-    assert out["YUNSHU_VLM_DRAFT"] == "off" and out["YUNSHU_GENERIC_HEAD"] == "off"
+    assert out["YUNSHU_DRAFT"] == "off" and out["YUNSHU_GENERIC_HEAD"] == "off"
     assert out["YUNSHU_NGRAM_DEFAULT"] == "0" and out["YUNSHU_KV_PRECISION"] == "int8"
 
 
@@ -634,7 +634,7 @@ def test_candoff_arm_is_built_with_the_spec_off_env():
     spec = abrun.Runner.arm_spec(fake, {"name": "candoff", "cells": []})
     assert "YUNSHU_DRAFT_MODEL" not in spec["env"]
     assert spec["env"]["YUNSHU_NGRAM_DEFAULT"] == "0"
-    assert spec["env"]["YUNSHU_VLM_DRAFT"] == "off"
+    assert spec["env"]["YUNSHU_DRAFT"] == "off"
 
 
 def test_declared_drafter_that_never_engages_fails_identity(tmp_path, repo, monkeypatch):

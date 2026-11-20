@@ -59,11 +59,11 @@ def main():
             t.YUNSHU_SRC = str(tree / "python")
             env = {
                 "YUNSHU_NEXT_TURN_PREFILL": mode,
-                "YUNSHU_VLM_DRAFT": draft,
-                "YUNSHU_VLM_APC_DISK": "0",
+                "YUNSHU_DRAFT": draft,
+                "YUNSHU_APC_DISK": "0",
             }
             if memory is not None:
-                env["YUNSHU_VLM_APC_MEMORY_GB"] = memory
+                env["YUNSHU_APC_MEMORY_GB"] = memory
             server = t.start_server("yunshu", env, f"gate015-cold-{name}")
             try:
                 result = t.send(server.url, body)

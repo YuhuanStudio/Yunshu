@@ -76,7 +76,7 @@ def main():
     rows, results = [], {}
     for mode, draft in (("dflash", tfbench.D), ("mtp", "mtp"), ("off", "off")):
         env = {
-            "YUNSHU_VLM_DRAFT": draft,
+            "YUNSHU_DRAFT": draft,
             "YUNSHU_AUTH_DISABLED": "1",
             "YUNSHU_TOOL_GRAMMAR": "1",
         }

@@ -238,7 +238,7 @@ def main():
             burners.append(subprocess.Popen([sys.executable, "-c", "while True: pass"]))
         server = t.Srv(
             "yunshu",
-            {"YUNSHU_VLM_DRAFT": "mtp", "YUNSHU_VLM_APC_DISK": "0", "HP_CFG": cfg},
+            {"YUNSHU_DRAFT": "mtp", "YUNSHU_APC_DISK": "0", "HP_CFG": cfg},
             a.out.stem,
         )
         short_text = "Explain in two sentences why the sky is blue."

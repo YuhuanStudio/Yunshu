@@ -139,7 +139,7 @@ def main(argv=None) -> int:
         a.src,
         Path(f"/Volumes/P5Plus/yunshu-build/covaudit/home-{out.stem}"),
         out.with_suffix(".server.log"),
-        ["YUNSHU_VLM_APC_MEMORY_GB=0", "YUNSHU_VLM_APC_DISK=0"],
+        ["YUNSHU_APC_MEMORY_GB=0", "YUNSHU_APC_DISK=0"],
     )
     try:
         srv.wait_ready()

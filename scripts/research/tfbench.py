@@ -271,7 +271,7 @@ def spec_request(engine, extra_env, model=None):
     env = dict(extra_env)
     # Benchmarks own only their API port; never auto-start the console on8100.
     env.setdefault("YUNSHU_CONSOLE", "0")
-    override = env.setdefault("YUNSHU_VLM_DRAFT", default_drafter(model))
+    override = env.setdefault("YUNSHU_DRAFT", default_drafter(model))
     mode = {"mtp": "mtp", "force-mtp": "mtp", "off": "off", "none": "off"}.get(
         override.lower(), "dflash"
     )

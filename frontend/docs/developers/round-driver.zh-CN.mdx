@@ -3,7 +3,7 @@ title: Round driver
 description: "服务所有 mlx-vlm 模型的 packed-row 引擎：每一步对所有解码中的 row 做一次 forward、row 不变的运算，以及同时为多个 row 做成本感知的 MTP 或 DFlash 草稿。"
 ---
 
-Round driver（`python/yunshu_engine/round_driver/`）是所有经由 `mlx-vlm` 载入的模型的服务路径。每个请求都是一个 row，driver 通过三种模型层服务这些 row：packed Qwen3.5 层（dense 与 MoE 的 Qwen3.5 系列模型）、packed Flash-Next 层（Qwen4），以及 generic 层（每个 row 直接使用模型自己的 upstream forward，默认不做草稿），供其他所有模型家族与 Apple Paravirtual Metal 使用。推测解码跑在 packed 层上：并行请求也能做草稿（MTP 链，或共享公平 32 节点验证预算的 DFlash2 草稿）。设置 `YUNSHU_VLM_DRAFT=off` 时，driver 仍服务所有请求，只是不做草稿；推测开启与关闭的输出逐 token 相同。本页是维护者参考；其他服务路径请见[架构](/docs/developers/architecture)。
+Round driver（`python/yunshu_engine/round_driver/`）是所有经由 `mlx-vlm` 载入的模型的服务路径。每个请求都是一个 row，driver 通过三种模型层服务这些 row：packed Qwen3.5 层（dense 与 MoE 的 Qwen3.5 系列模型）、packed Flash-Next 层（Qwen4），以及 generic 层（每个 row 直接使用模型自己的 upstream forward，默认不做草稿），供其他所有模型家族与 Apple Paravirtual Metal 使用。推测解码跑在 packed 层上：并行请求也能做草稿（MTP 链，或共享公平 32 节点验证预算的 DFlash2 草稿）。设置 `YUNSHU_DRAFT=off` 时，driver 仍服务所有请求，只是不做草稿；推测开启与关闭的输出逐 token 相同。本页是维护者参考；其他服务路径请见[架构](/docs/developers/architecture)。
 
 ## 它做什么
 
@@ -41,7 +41,7 @@ flowchart LR
 - **Qwen3.5 系列或 Qwen4 模型**（`_SPEC_MODEL_TYPES`），且 packed 层支持其语言模型（`_round_driver_wanted`）：使用 packed Qwen3.5 层，Qwen4 则使用 Flash-Next 层。量化的 Qwen3.5 checkpoint 若 lane 运算自我测试失败，则改用 generic 层。
 - **其他所有模型**：generic 层，每个 row 一次 upstream 调用，一般解码。只有请求带 `spec_decode: true`，或设置 `YUNSHU_NGRAM_DEFAULT=1` 开启 n-gram，generic row 才会做草稿。设置了草稿 LM（`YUNSHU_DRAFT_MODEL`）或 Gemma-4 assistant（`YUNSHU_GEMMA4_ASSISTANT`）时使用它们，否则使用 n-gram。
 
-草稿另外选择（`spec_select.choose`）。`YUNSHU_VLM_DRAFT=off` 不做草稿；指定 DFlash 草稿模型目录或 `mtp` 则选用该路径；未设置时，若找到相符的 DFlash2 草稿模型就使用它，否则使用 checkpoint 的 MTP head。`YUNSHU_MTP=0` 会关闭 MTP head。
+草稿另外选择（`spec_select.choose`）。`YUNSHU_DRAFT=off` 不做草稿；指定 DFlash 草稿模型目录或 `mtp` 则选用该路径；未设置时，若找到相符的 DFlash2 草稿模型就使用它，否则使用 checkpoint 的 MTP head。`YUNSHU_MTP=0` 会关闭 MTP head。
 
 所有请求（文本或多媒体）都是同一个 driver 的 row。多媒体 prompt 携带自己的 prompt features（packed 层为 `BatchRunner._media_request`，generic 层为 `_generic_request`）。row 只有在其 processor 允许时才会做草稿（见下文）。
 
@@ -77,7 +77,7 @@ row 的运算不取决于哪些 row 共用该步、其他 row 验证多少草稿
 |---|---|---|
 | `YUNSHU_KV_PRECISION` | `bf16` | `int8` 作用于 packed Qwen3.5 层的 row；Flash-Next 与 generic 层维持 bf16 |
 | `YUNSHU_MTP` | `true` | 使用 checkpoint 的 MTP head 做草稿；`false` 会关闭该草稿 |
-| `YUNSHU_VLM_DRAFT` | 未设置 | `off` 关闭草稿；指定草稿模型目录或 `mtp` 则选用该草稿（见路由） |
+| `YUNSHU_DRAFT` | 未设置 | `off` 关闭草稿；指定草稿模型目录或 `mtp` 则选用该草稿（见路由） |
 
 ## 限制
 

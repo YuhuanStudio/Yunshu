@@ -146,8 +146,8 @@ def main():
     os.environ["TMPDIR"] = str(a.scratch / "tmp")
     env = {
         "YUNSHU_CONSOLE": "0",
-        "YUNSHU_VLM_APC_DISK": "0",
-        "YUNSHU_VLM_DRAFT": tb.D,
+        "YUNSHU_APC_DISK": "0",
+        "YUNSHU_DRAFT": tb.D,
         "YUNSHU_ANE_FFN_SPLIT": a.arm,
         "YUNSHU_ANE_FFN_CACHE": str(a.cache),
     }

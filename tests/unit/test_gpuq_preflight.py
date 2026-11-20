@@ -193,3 +193,29 @@ def test_precheck_runs_before_queueing_and_refuses(tmp_path, monkeypatch):
     assert not list(q.JOBS.glob("*.json"))
     jid = q.submit(["true"], "pc-ok", 1, 0, precheck="exit 0")
     assert (q.JOBS / (jid + ".json")).exists()
+
+
+def test_pytest_missing_path_is_refused_at_submit(tmp_path):
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "dev"))
+    import gpuq_preflight as gp
+
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "ok.py").write_text("")
+    cmd = ["python", "-m", "pytest", "-q", "tests/ok.py::test_a", "tests/missing.py"]
+    probs = gp.pytest_problems(cmd, str(tmp_path))
+    assert len(probs) == 1 and "missing.py" in probs[0]
+    assert gp.pytest_problems(["python", "x.py", "tests/missing.py"], str(tmp_path)) == []
+
+
+def test_pytest_exit_4_and_5_are_nothing_ran():
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "dev"))
+    import gpuq_preflight as gp
+
+    assert gp.nothing_ran(["python", "-m", "pytest", "a.py"], 4)
+    assert gp.nothing_ran(["bash", "-c", "cd x && pytest a.py"], 5)
+    assert not gp.nothing_ran(["python", "-m", "pytest", "a.py"], 1)
+    assert not gp.nothing_ran(["python", "x.py"], 4)

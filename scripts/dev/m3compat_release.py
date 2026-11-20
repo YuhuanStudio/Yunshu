@@ -150,9 +150,9 @@ def arm(args):
     tf.subprocess.Popen = popen
     env = {
         "YUNSHU_AUTH_DISABLED": "1",
-        "YUNSHU_VLM_DRAFT": DRAFT if args.mode == "dflash" else "mtp",
-        "YUNSHU_VLM_APC_MEMORY_GB": "0",
-        "YUNSHU_VLM_APC_DISK": "0",
+        "YUNSHU_DRAFT": DRAFT if args.mode == "dflash" else "mtp",
+        "YUNSHU_APC_MEMORY_GB": "0",
+        "YUNSHU_APC_DISK": "0",
     }
     s = tf.Srv(
         "yunshu",

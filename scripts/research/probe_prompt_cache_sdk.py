@@ -19,7 +19,7 @@ def main():
 
     source = freeze(a.out, t)
     s = t.Srv(
-        "yunshu", {"YUNSHU_VLM_APC_DISK": "0"}, "cachesf-sdk-" + str(time.time_ns())
+        "yunshu", {"YUNSHU_APC_DISK": "0"}, "cachesf-sdk-" + str(time.time_ns())
     )
     records = []
     try:

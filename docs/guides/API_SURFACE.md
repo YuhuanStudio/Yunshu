@@ -603,7 +603,7 @@ is opt-in, and text-editor `max_characters` is tool configuration. The newer
 
 Chat and text completions support `stream_options.continuous_usage_stats` together with `include_usage`.
 HTTP(S) video fetches use DNS-pinned redirects, TLS verification, and
-`YUNSHU_VLM_MAX_VIDEO_BYTES` (100 MiB by default). `POST /apply-template` renders the
+`YUNSHU_MEDIA_MAX_VIDEO_BYTES` (100 MiB by default). `POST /apply-template` renders the
 loaded tokenizer's template; `GET /props` exposes minimal loaded-model properties.
 Both have `/v1` aliases.
 

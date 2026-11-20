@@ -218,7 +218,7 @@ def run(a):
         for key, value in {
             "YUNSHU_RESEARCH_ACTIVITY_FILE": str(activity),
             "YUNSHU_REPLAY_TOKEN_IDS": "1",
-            "YUNSHU_VLM_APC_DISK_DIR": str(directory / "apc"),
+            "YUNSHU_APC_DISK_DIR": str(directory / "apc"),
             "YUNSHU_SERVE_LOG": "1",
             "YUNSHU_SERVE_LOG_DIR": str(directory),
             "YUNSHU_MEDIA_DIR": str(directory / "media"),

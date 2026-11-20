@@ -2,7 +2,7 @@
 """N-level storage for the APC checkpoints: internal SSD -> external SSD -> HDD -> NAS -> recompute.
 
 The first directory is the primary store (``SpillDiskStore``: upstream safetensors files, the async
-writer, the root-wide ``DiskBudget``). Further directories (``YUNSHU_VLM_APC_DISK_TIERS``) are lower
+writer, the root-wide ``DiskBudget``). Further directories (``YUNSHU_APC_DISK_TIERS``) are lower
 tiers, each on its own volume with its own budget and free-space reserve. What the module adds:
 
 - **Device profiling** (:func:`probe_device`): sequential read / write bandwidth and small-read

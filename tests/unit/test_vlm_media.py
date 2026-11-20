@@ -8,7 +8,7 @@
 (MEDIUM): _download_image had SSRF/redirect/timeout guards but NO size cap →
   shutil.copyfileobj streamed a multi-GB remote image_url to disk (then PIL into memory),
   bypassing the body-size middleware (out-of-band bytes). Added a Content-Length check +
-  byte-count cap (YUNSHU_VLM_MAX_IMAGE_BYTES, default 25MB), and a size violation skips the
+  byte-count cap (YUNSHU_MEDIA_MAX_IMAGE_BYTES, default 25MB), and a size violation skips the
   insecure-SSL retry.
 """
 
@@ -35,7 +35,7 @@ def test_download_has_size_cap_and_skips_insecure_retry_on_oversize():
     src = inspect.getsource(engine.Engine._download_image)
     code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
     # a configurable cap is read and enforced
-    assert "YUNSHU_VLM_MAX_IMAGE_BYTES" in code
+    assert "YUNSHU_MEDIA_MAX_IMAGE_BYTES" in code
     # Content-Length pre-check AND streaming byte-count enforcement
     # (Content-Length pre-check and the streaming byte count live in netguard.download_to_file)
     assert "download_to_file" in code

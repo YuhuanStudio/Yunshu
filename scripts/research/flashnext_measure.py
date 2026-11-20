@@ -63,16 +63,16 @@ async def measure(args):
     from yunshu_engine import settings
 
     apc_gib = getattr(args, "apc_gib", 1.0)
-    settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", apc_gib)
+    settings.set_override("YUNSHU_APC_MEMORY_GB", apc_gib)
     settings.set_override(
-        "YUNSHU_VLM_APC_DISK_DIR",
+        "YUNSHU_APC_DISK_DIR",
         str(
             Path.home()
             / "Library/Caches/yunshu-flashnext/apc"
             / (args.model.name + "-" + getattr(args, "cache_tag", args.out.stem))
         ),
     )
-    settings.set_override("YUNSHU_VLM_APC_DISK_GB", 8.0)
+    settings.set_override("YUNSHU_APC_DISK_GB", 8.0)
     engine = Engine(str(args.model), EngineConfig(prefill_step_size=512))
     processes = model_processes()
     if "Flash" in str(args.model) or "flashnext" in str(args.model):

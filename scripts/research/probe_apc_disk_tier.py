@@ -2,7 +2,7 @@
 
 Sends documents A, B, C (each ~--lines long, distinct content) and then A again
 to a running Yunshu server. With a RAM APC budget smaller than three documents,
-A is evicted before the revisit; with ``YUNSHU_VLM_APC_DISK_DIR`` set it should
+A is evicted before the revisit; with ``YUNSHU_APC_DISK_DIR`` set it should
 come back from disk instead of a full prefill. Records first-token time,
 cached tokens and answer correctness for every request.
 

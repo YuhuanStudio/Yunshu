@@ -176,7 +176,7 @@ kind = "engagement_case"
 target = ["server"]
 requires = ["mtp_head"]
 tiers = ["release", "bringup"]
-env = {YUNSHU_VLM_DRAFT = "mtp"}
+env = {YUNSHU_DRAFT = "mtp"}
 est_s = 90
 counters = ["penalties_in_spec", "guided_spec"]
 # the same two requests with the checkpoint's MTP head forced: separates "the default does not draft" from "drafting does not engage"

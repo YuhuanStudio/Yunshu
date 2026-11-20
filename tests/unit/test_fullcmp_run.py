@@ -1440,3 +1440,42 @@ def test_supersede_never_overwrites_and_cells_rerun_moves_existing_records(
         d / "B2.restart.yunshu.32K-r0.superseded-fix1.jsonl"
     ).read_text() == "again\n"
     assert run.supersede_selected(P()) == 0
+
+
+# --- M27-1: what used to fail after the run fails before any model load ------
+
+
+def test_bad_provenance_refuses_before_any_job(pin_file, tmp_path, monkeypatch, capsys):
+    import fullcmp_provenance as fp
+
+    monkeypatch.setattr(
+        fp, "dry_run_problems", lambda *a, **k: ["yunshu: no release date"]
+    )
+    manifest = tmp_path / "m.jsonl"
+    manifest.write_text(json.dumps(row("yunshu", "B1.ok")) + "\n")
+    monkeypatch.setattr(run, "gpuq_status_text", lambda: "")
+    import fullcmp_engine_tables as fet
+
+    monkeypatch.setattr(fet, "check_all", lambda ids, ctx=None: [])
+    assert run.main(["--batch", "B1", "--manifest", str(manifest)]) == 2
+    assert "provenance: yunshu: no release date" in capsys.readouterr().err
+
+
+def test_missing_evidence_entry_and_leftover_raw_file_refuse_before_load(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(run, "RAW_ROOT", tmp_path)
+    monkeypatch.setattr(run, "_expected_spec_mode", lambda e: "mtp")
+    cell = {"id": "c1"}
+    job = SimpleNamespace(engine="omlx-0.7.3", label="fullcmp-B1-x", cells=[cell], rep=0)
+    probs = run.evidence_problems([job], {"engines": {}})
+    assert len(probs) == 1 and "no evidence-table entry" in probs[0]
+    (tmp_path / "omlx-0.7.3").mkdir()
+    (tmp_path / "omlx-0.7.3" / "c1-r0.jsonl").write_text("{}")
+    assert "exists; a fullcmp cell writes a fresh file" in run.output_problems([job])[0]
+    prof = SimpleNamespace(engine="omlx-0.7.3", label="fullcmp-B1-x-prof", cells=[cell], rep=0)
+    assert run.output_problems([prof]) == []
+    monkeypatch.setattr(run, "_expected_spec_mode", lambda e: "ar")
+    assert run.evidence_problems([job], {"engines": {}}) == []

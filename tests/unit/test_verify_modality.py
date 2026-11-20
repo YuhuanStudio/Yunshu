@@ -246,11 +246,13 @@ def test_n_choices_needs_distinct_samples_and_summed_usage():
         cc.run(cell("n_choices"), chat_client(lambda b, i: f"w{i}", usage={"prompt_tokens": 11, "completion_tokens": 5, "total_tokens": 99}))
 
 
-def test_nightly_plan_skips_models_over_the_budget(capsys):
+def test_nightly_plan_skips_models_over_the_budget(capsys, monkeypatch):
     import argparse
 
-    from yunshu_verify import cli
+    from yunshu_verify import cli, queue
 
+    # the load estimate is injected: the real one reads each checkpoint, and this test is about the budget rule
+    monkeypatch.setattr(queue, "_load_estimate", lambda entry, models_dir: 600.0)
     ns = argparse.Namespace(budget_min=50.0, priority=-1, dry_run=True, models_dir=None, results=None, day="all", report=False)
     assert cli.cmd_nightly(ns) == 0
     out = capsys.readouterr().out

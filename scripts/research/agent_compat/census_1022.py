@@ -189,9 +189,9 @@ def main(argv=None):
     os.environ.update(
         YUNSHU_SEARXNG_URL=sx_url,
         YUNSHU_WEB_FETCH_ALLOW_PRIVATE="1",
-        YUNSHU_VLM_APC_DISK="0",
-        YUNSHU_VLM_APC_DISK_DIR=f"/Volumes/Micron/yunshu-apc/{a.out.name}",
-        YUNSHU_VLM_DRAFT="/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2",
+        YUNSHU_APC_DISK="0",
+        YUNSHU_APC_DISK_DIR=f"/Volumes/Micron/yunshu-apc/{a.out.name}",
+        YUNSHU_DRAFT="/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2",
     )
     # Every helper listener stays inside the reserved port pool as well.
     original_make = e.fake_searxng.make_server

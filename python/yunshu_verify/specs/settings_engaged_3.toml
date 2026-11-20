@@ -57,14 +57,14 @@ step = [
 # the same call queues a write-behind and logs "APC write-behind: store queued" (apc_manager.py:2101). With "evict" that line is
 # absent: checkpoints are written only when RAM evicts them or at shutdown. The cell needs the store line and the absence.
 [cell.setting_yunshu_vlm_apc_persist]
-covers = ["setting:YUNSHU_VLM_APC_PERSIST=*"]
+covers = ["setting:YUNSHU_APC_PERSIST=*"]
 level = "L1"
 kind = "http_case"
 target = ["server"]
 requires = ["settings_host"]
 tiers = ["release"]
 est_s = 12
-env = {YUNSHU_VLM_APC_PERSIST = "evict"}
+env = {YUNSHU_APC_PERSIST = "evict"}
 step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 16, enable_thinking = false, temperature = 0}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", temperature = 0, max_tokens = 4, enable_thinking = false, messages = [{role = "user", content = "[${nonce}] Reference notes for the probe. Fact 1: the archive shelf one holds ledger volume ten. Fact 2: the archive shelf two holds ledger volume seventeen. Fact 3: the archive shelf three holds ledger volume twenty four. Fact 4: the archive shelf four holds ledger volume thirty one. Fact 5: the archive shelf five holds ledger volume thirty eight. Fact 6: the archive shelf six holds ledger volume forty five. Fact 7: the archive shelf seven holds ledger volume fifty two. Fact 8: the archive shelf eight holds ledger volume fifty nine. Fact 9: the archive shelf nine holds ledger volume sixty six. Fact 10: the archive shelf ten holds ledger volume seventy three. Question: how many shelves are listed?"}]}, expect = [{status = 200}]},

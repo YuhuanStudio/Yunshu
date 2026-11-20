@@ -221,7 +221,7 @@ def check_settings_env(tree: Path, env: dict, python: str | None = None) -> None
 
 # every setting the generic layer or the packed runner reads to draft; the spec-off arm must clear all of them
 DRAFTER_ENV = (
-    "YUNSHU_VLM_DRAFT",
+    "YUNSHU_DRAFT",
     "YUNSHU_DRAFT_MODEL",
     "YUNSHU_GEMMA4_ASSISTANT",
     "YUNSHU_GENERIC_HEAD",
@@ -238,7 +238,7 @@ def spec_off_env(env: dict) -> dict:
         if k not in ("YUNSHU_DRAFT_MODEL", "YUNSHU_GEMMA4_ASSISTANT")
     }
     out.update(
-        YUNSHU_VLM_DRAFT="off", YUNSHU_GENERIC_HEAD="off", YUNSHU_NGRAM_DEFAULT="0"
+        YUNSHU_DRAFT="off", YUNSHU_GENERIC_HEAD="off", YUNSHU_NGRAM_DEFAULT="0"
     )
     return out
 
@@ -567,7 +567,7 @@ class Runner(ExtraStages):
             print(f"yunshu-verify ab: {e}", file=sys.stderr)
             return 2
         self.long_ctx = any(s in ("speed_long", "speed_ttft_long", "memory_long", "longqa", "conc") for s in self.stages)  # 32K-128K sessions reserve more memory
-        self.rounds = int(a.reps or 3)
+        self.rounds = int(a.reps or ab.DEFAULT_ROUNDS)
         if self.rounds < 2 and any(ab.STAGES[s].get("timing") for s in self.stages):
             print("yunshu-verify ab: speed needs at least 2 paired rounds (--reps)")
             return 2

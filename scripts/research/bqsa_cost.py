@@ -201,8 +201,8 @@ def main(argv=None):
         server = t.Srv(
             "yunshu",
             {
-                "YUNSHU_VLM_DRAFT": "off",
-                "YUNSHU_VLM_APC_DISK": "0",
+                "YUNSHU_DRAFT": "off",
+                "YUNSHU_APC_DISK": "0",
                 "YUNSHU_NEXT_TURN_PREFILL": "off",
                 "YUNSHU_CONSOLE": "0",
             },

@@ -48,7 +48,7 @@ def _cache_tiers(card: Any) -> list[dict]:
         return []
     tiers: list[dict] = [{"tier": "ram", "kind": pc.get("kind")}]
     if card.kind in ("vlm", "omni"):
-        if settings.get_bool("YUNSHU_VLM_APC_DISK"):
+        if settings.get_bool("YUNSHU_APC_DISK"):
             tiers.append({"tier": "ssd", "kind": "apc"})
     elif settings.get_bool("YUNSHU_SSD_CACHE"):
         tiers.append({"tier": "ssd", "kind": "kv_prefix"})

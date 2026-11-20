@@ -37,7 +37,7 @@ Yunshu 的規則很單純：**無損**最佳化（與一般路徑產生相同的
 | `YUNSHU_KV_QUANT_BITS` | `off` | `auto`、`2`、`3`、`4`、`8` | 文字引擎的量化 KV 快取 |
 | `YUNSHU_PREFIX_HOT_LIMIT` | `0`（全部完整精度） | 一個數量 | 只讓該數量的前綴 KV 項目維持完整精度，較舊的以 4-bit 存放在 RAM；重用時有損 |
 | `YUNSHU_SSD_CACHE_PRECISION` | `native` | `int8` | 文字 SSD 前綴快取以逐 tensor int8 儲存；重用時有損 |
-| `YUNSHU_VLM_APC_WARM` | `off` | `int8`、`int4` | 壓縮的 WARM 前綴層；命中時還原的是反量化的 K/V，輸出可能與冷 prefill 不同。`lossless` 則是精確的 |
+| `YUNSHU_APC_WARM` | `off` | `int8`、`int4` | 壓縮的 WARM 前綴層；命中時還原的是反量化的 K/V，輸出可能與冷 prefill 不同。`lossless` 則是精確的 |
 | `YUNSHU_QUANT_MODE` | `''`（沿用檢查點） | `mxfp4`、`nvfp4`、`mxfp8`、`affine` | 載入時在記憶體中量化權重 |
 
 `YUNSHU_QUANT_CONFIG` 設定 `affine` 的位元數與群組大小。記憶體管理請見[記憶體管理](/docs/internals/memory)。

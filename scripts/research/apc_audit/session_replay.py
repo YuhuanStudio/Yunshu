@@ -15,7 +15,7 @@ Scenarios
   identity  the `tiers` requests only, for output comparison across server configurations.
 
     session_replay.py --checkpoint M --template body.json --scenario multi --sessions 3 \
-        --target 30000 --step 3000 --env YUNSHU_VLM_APC_DISK_DIR=/Volumes/P5Plus/tmp/apc \
+        --target 30000 --step 3000 --env YUNSHU_APC_DISK_DIR=/Volumes/P5Plus/tmp/apc \
         --out results.jsonl
 """
 

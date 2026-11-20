@@ -47,7 +47,7 @@ async def run(args):
     from yunshu_engine.types import EngineConfig
     from yunshu_engine.engine import Engine
 
-    settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", 1.0)
+    settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
     engine = Engine(str(args.model), EngineConfig(prefill_step_size=512))
     await engine.start()
     lm = engine._model.language_model

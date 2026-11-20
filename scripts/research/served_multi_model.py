@@ -139,7 +139,7 @@ def run_diff(a) -> int:
     request, snapshot, qwen35 request (compared with the first one's digest)."""
     if not (os.environ.get("GPUQ_RC") and os.environ.get("GPUQ_DEVICE")):
         raise RuntimeError("GPU work requires gpuq")
-    os.environ.update({"YUNSHU_VLM_APC_DISK": "0", "YUNSHU_SERVE_LOG": "0", "YUNSHU_VLM_APC_MEMORY_GB": "0"})
+    os.environ.update({"YUNSHU_APC_DISK": "0", "YUNSHU_SERVE_LOG": "0", "YUNSHU_APC_MEMORY_GB": "0"})
     fams = a.families.split(",")
     snap_dir = Path(tempfile.mkdtemp(prefix="snap-", dir="/Volumes/P5Plus/yunshu-build/modv2e"))
     os.environ["SNAP_DIR"] = str(snap_dir)
@@ -165,7 +165,7 @@ def run(a) -> int:
     if not (os.environ.get("GPUQ_RC") and os.environ.get("GPUQ_DEVICE")):
         raise RuntimeError("GPU work requires gpuq")
     families = a.families.split(",")
-    os.environ.update({"YUNSHU_VLM_APC_DISK": "0", "YUNSHU_SERVE_LOG": "0"})
+    os.environ.update({"YUNSHU_APC_DISK": "0", "YUNSHU_SERVE_LOG": "0"})
     os.environ.update(dict(kv.split("=", 1) for kv in a.env))
     base = a.out.with_suffix("")
     multi: dict[str, list[dict]] = {f: [None] * len(PROMPTS) for f in families}

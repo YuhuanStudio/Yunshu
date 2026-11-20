@@ -1,4 +1,4 @@
-"""A verify cell that asserts the checkpoint MTP head drafts (log matches draft=mtp) must pin YUNSHU_VLM_DRAFT=mtp in every phase;
+"""A verify cell that asserts the checkpoint MTP head drafts (log matches draft=mtp) must pin YUNSHU_DRAFT=mtp in every phase;
 apc_restore_p6 instead serves the default drafter (DFlash2 where one sits next to the model, as for users) and accepts either.
 
 Since the verify server sees the models directory (135d068b0) a DFlash2 drafter next to the model is auto-selected, so a cell that relied on
@@ -25,7 +25,7 @@ def test_cells_that_expect_draft_mtp_pin_it_in_every_phase():
             for i, ph in enumerate(_phases(cell)):
                 if "draft=off" in repr(ph):
                     continue
-                assert ph.get("env", {}).get("YUNSHU_VLM_DRAFT") == "mtp", f"{name}::{cid} phase {i} does not pin YUNSHU_VLM_DRAFT=mtp"
+                assert ph.get("env", {}).get("YUNSHU_DRAFT") == "mtp", f"{name}::{cid} phase {i} does not pin YUNSHU_DRAFT=mtp"
                 checked += 1
     assert checked >= 1
 
@@ -33,4 +33,4 @@ def test_cells_that_expect_draft_mtp_pin_it_in_every_phase():
 def test_apc_restore_p6_runs_the_default_drafter():
     cell = tomllib.loads((SPECS / "tiny.toml").read_text())["cell"]["apc_restore_p6"]
     assert "draft=(mtp|dflash)" in repr(cell)
-    assert all("YUNSHU_VLM_DRAFT" not in ph.get("env", {}) for ph in _phases(cell))
+    assert all("YUNSHU_DRAFT" not in ph.get("env", {}) for ph in _phases(cell))

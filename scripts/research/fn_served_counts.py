@@ -49,7 +49,7 @@ async def main_async(a) -> None:
     from yunshu_engine.kernels import gdn_prefill, nax_raw
     from yunshu_engine.engine import Engine
 
-    settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", 1.0)
+    settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
     original_prefill = flashnext.prefill
 
     def prefill(language_model, seg, *args, **kwargs):

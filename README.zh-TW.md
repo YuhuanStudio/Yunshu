@@ -263,7 +263,7 @@ Qwen3.5 家族與 Flash-Next 的每個請求都是 round driver 的一個 row，
 
 所有解碼與驗證的矩陣乘法都走**不隨批次改變的 kernel**：一個 token 不論單獨驗證或和其他列一起驗證，
 算術都相同。這讓開關推測解碼時的貪婪輸出完全一致，取樣輸出在依位置決定的取樣下也精確一致。
-用 `YUNSHU_VLM_DRAFT` 選擇草稿（`mtp`、`off` 或草稿模型路徑）。
+用 `YUNSHU_DRAFT` 選擇草稿（`mtp`、`off` 或草稿模型路徑）。
 
 ### 前綴快取（APC）
 
@@ -273,10 +273,10 @@ token，所以一般的前綴快取無法使用。Yunshu 在前綴邊界保存**
 
 | 層 | 位置 | 預設 |
 |---|---|---|
-| HOT | RAM 中可直接使用的陣列 | 開啟，依可用記憶體決定大小（`YUNSHU_VLM_APC_MEMORY_GB`） |
-| WARM | RAM 中壓縮存放（無損 zstd，或有損 int8 / int4） | 關閉（`YUNSHU_VLM_APC_WARM`） |
-| SSD | `~/.yunshu/cache/apc`，一個全域磁碟預算並保留剩餘空間，重開後仍在（每個 checkpoint 存入時即寫入，`YUNSHU_VLM_APC_PERSIST=store`，預設） | 開啟（`YUNSHU_VLM_APC_DISK`、`_DIR`、`_GB`） |
-| 儲存層 | 外接 SSD、HDD、NAS（`YUNSHU_VLM_APC_DISK_TIERS`） | 關閉；會量測每個磁碟的速度，只有還原比重算快時才使用 |
+| HOT | RAM 中可直接使用的陣列 | 開啟，依可用記憶體決定大小（`YUNSHU_APC_MEMORY_GB`） |
+| WARM | RAM 中壓縮存放（無損 zstd，或有損 int8 / int4） | 關閉（`YUNSHU_APC_WARM`） |
+| SSD | `~/.yunshu/cache/apc`，一個全域磁碟預算並保留剩餘空間，重開後仍在（每個 checkpoint 存入時即寫入，`YUNSHU_APC_PERSIST=store`，預設） | 開啟（`YUNSHU_APC_DISK`、`_DIR`、`_GB`） |
+| 儲存層 | 外接 SSD、HDD、NAS（`YUNSHU_APC_DISK_TIERS`） | 關閉；會量測每個磁碟的速度，只有還原比重算快時才使用 |
 
 重複或修改過的長 prompt、多輪對話與 agent 迴圈，會從最近的 checkpoint 還原，不必重新預填。後續輪次會重用它所接續的那則回覆的 decode 快取（`YUNSHU_NEXT_TURN_PREFILL`，預設 `decode`）。
 對話變長時，同一段對話較舊的 checkpoint 會被取代，不會越堆越多。`yunshu cache status` 與
@@ -284,7 +284,7 @@ token，所以一般的前綴快取無法使用。Yunshu 在前綴邊界保存**
 （32K 命中的 TTFT 由 440 ms 降到 272 ms）。在通過驗證的 27B / M5 Max 路徑上，預填預設為 split-invariant：
 checkpoint 位於絕對 64-token 邊界，所以快取命中或下一輪預填過的前綴，產生的 token 與冷預填相同
 （[詳情](docs/guides/INFERENCE.md#split-invariant-prefill-and-idle-keep-warm)）。記憶體吃緊的主機：設定
-`YUNSHU_VLM_APC_MEMORY_GB=4` 與 `YUNSHU_PREFILL_BUFFER_CACHE_GB=1`（27B 峰值 37.2 -> 31.5 GiB）；128 GB 主機維持預設值。
+`YUNSHU_APC_MEMORY_GB=4` 與 `YUNSHU_PREFILL_BUFFER_CACHE_GB=1`（27B 峰值 37.2 -> 31.5 GiB）；128 GB 主機維持預設值。
 
 ### 結構化輸出
 
@@ -402,12 +402,12 @@ TensorFold 在所有深度的 27B 解碼領先（雲樞 −12 至 −20 %；一�
 
 | 設定 | 用途 |
 |---|---|
-| `YUNSHU_VLM_DRAFT` | 草稿選擇：`mtp`、`off` 或草稿模型路徑 |
+| `YUNSHU_DRAFT` | 草稿選擇：`mtp`、`off` 或草稿模型路徑 |
 | `YUNSHU_SPEC_COPY_ROWS` | prompt-copy 草稿寬度（`0` = 關閉） |
-| `YUNSHU_VLM_APC_MEMORY_GB`、`YUNSHU_VLM_APC_DISK_GB`、`YUNSHU_VLM_APC_DISK_DIR` | 前綴快取的 RAM、SSD 預算與位置 |
-| `YUNSHU_VLM_APC_DISK_TIERS` | 額外的儲存層，例如 `/Volumes/Ext/apc@200,/Volumes/NAS/apc` |
+| `YUNSHU_APC_MEMORY_GB`、`YUNSHU_APC_DISK_GB`、`YUNSHU_APC_DISK_DIR` | 前綴快取的 RAM、SSD 預算與位置 |
+| `YUNSHU_APC_DISK_TIERS` | 額外的儲存層，例如 `/Volumes/Ext/apc@200,/Volumes/NAS/apc` |
 | `YUNSHU_NEXT_TURN_PREFILL` | 後續輪次重用：`decode`（預設，重用回覆的 decode 快取）或 `exact`（逐位元相同的重新預填） |
-| `YUNSHU_VLM_APC_WARM`、`YUNSHU_KV_PRECISION` | 有損的省記憶體選項（預設關閉） |
+| `YUNSHU_APC_WARM`、`YUNSHU_KV_PRECISION` | 有損的省記憶體選項（預設關閉） |
 | `YUNSHU_AUTH_TOKEN`、`YUNSHU_QUEUE_LIMIT` | API key 與請求佇列上限 |
 
 所有設定見 [設定](docs/CONFIGURATION.md)。

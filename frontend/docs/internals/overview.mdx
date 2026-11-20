@@ -44,8 +44,8 @@ The map above shows where each internals page sits on the path of a request.
 
 | Setting | Default | Effect |
 |---|---|---|
-| `YUNSHU_VLM_DRAFT` | unset | Override the speculative drafter for the Qwen3.5 family |
-| `YUNSHU_VLM_APC_MEMORY_GB` | derived from free memory | RAM budget of the prefix cache; `0` disables it |
+| `YUNSHU_DRAFT` | unset | Override the speculative drafter for the Qwen3.5 family |
+| `YUNSHU_APC_MEMORY_GB` | derived from free memory | RAM budget of the prefix cache; `0` disables it |
 
 Every setting is registered in `python/yunshu_engine/settings.py`; `yunshu config` prints the effective values and their sources.
 

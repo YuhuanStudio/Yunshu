@@ -627,7 +627,7 @@ class LoadMixin:
         total = self._memory_total_bytes()
         reserve = settings.get("YUNSHU_MEMORY_RESERVE_GB")
         weights = weights_bytes_on_disk(model_path)
-        apc = settings.get("YUNSHU_VLM_APC_MEMORY_GB")
+        apc = settings.get("YUNSHU_APC_MEMORY_GB")
         apc_gb = float(apc) if apc is not None else auto_memory_gb(total, weights)
         experts = experts_total(model_path)
         plan = plan_resident(

@@ -44,8 +44,8 @@ flowchart TD
 
 | 設定 | 預設 | 作用 |
 |---|---|---|
-| `YUNSHU_VLM_DRAFT` | 未設定 | 覆寫 Qwen3.5 系列使用的推測 drafter |
-| `YUNSHU_VLM_APC_MEMORY_GB` | 依剩餘記憶體推算 | 前綴快取的 RAM 預算；`0` 表示停用 |
+| `YUNSHU_DRAFT` | 未設定 | 覆寫 Qwen3.5 系列使用的推測 drafter |
+| `YUNSHU_APC_MEMORY_GB` | 依剩餘記憶體推算 | 前綴快取的 RAM 預算；`0` 表示停用 |
 
 所有設定都登錄在 `python/yunshu_engine/settings.py`；`yunshu config` 會列出實際生效的值與來源。
 

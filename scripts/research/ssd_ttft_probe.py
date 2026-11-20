@@ -129,7 +129,7 @@ def run(
             references[ctx], replies[ctx] = reference, reply
             warm, _ = request(ctx, "ram_before_restart", body, "ram", reference)
             expected[ctx] = warm["cached"]
-        root = env.get("YUNSHU_VLM_APC_DISK_DIR")
+        root = env.get("YUNSHU_APC_DISK_DIR")
         if root:
             emit(
                 dict(
@@ -250,7 +250,7 @@ def main():
     parser.add_argument("--env", action="append", default=[])
     args = parser.parse_args()
     env = dict(item.split("=", 1) for item in args.env)
-    if not env.get("YUNSHU_VLM_APC_DISK_DIR"):
+    if not env.get("YUNSHU_APC_DISK_DIR"):
         parser.error("each arm requires its own explicit APC disk dir")
     os.environ["TFB_YUNSHU_SRC"] = args.src
     os.environ["TFB_OUT"] = str(args.out.parent / args.tag)
@@ -286,7 +286,7 @@ def main():
             )
         finally:
             if args.cleanup_apc:
-                cleanup_scratch(env["YUNSHU_VLM_APC_DISK_DIR"])
+                cleanup_scratch(env["YUNSHU_APC_DISK_DIR"])
 
 
 if __name__ == "__main__":

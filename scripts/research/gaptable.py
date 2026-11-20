@@ -146,9 +146,9 @@ def run(a):
             "--env",
             "YUNSHU_CONSOLE=0",
             "--env",
-            "YUNSHU_VLM_APC_DISK=0",
+            "YUNSHU_APC_DISK=0",
             "--env",
-            "YUNSHU_VLM_DRAFT=" + tb.D,
+            "YUNSHU_DRAFT=" + tb.D,
         ]
         for extra in filter(None, os.environ.get("GAPTABLE_EXTRA_ENV", "").split(",")):
             args += ["--env", extra]

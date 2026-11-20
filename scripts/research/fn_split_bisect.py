@@ -168,7 +168,7 @@ def load_served(path):
     from yunshu_engine.types import EngineConfig
     from yunshu_engine.engine import Engine
 
-    settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", 1.0)
+    settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
     engine = Engine(str(path), EngineConfig(prefill_step_size=2048))
     asyncio.run(engine.start())
     return engine._model.language_model

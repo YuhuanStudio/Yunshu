@@ -68,12 +68,12 @@ def test_engine_uses_the_auto_budget_and_zero_is_honoured(
     )
     eng = Engine.__new__(Engine)
     eng._model_path = str(tmp_path)
-    monkeypatch.delenv("YUNSHU_VLM_APC_MEMORY_GB", raising=False)
+    monkeypatch.delenv("YUNSHU_APC_MEMORY_GB", raising=False)
     auto = eng._apc_memory_gb()
     assert auto == auto_memory_gb(ram * GIB, int(weights * GIB))
-    monkeypatch.setenv("YUNSHU_VLM_APC_MEMORY_GB", "0")
+    monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "0")
     assert eng._apc_memory_gb() == 0.0
-    assert settings.get("YUNSHU_VLM_APC_MEMORY_GB") == 0.0
+    assert settings.get("YUNSHU_APC_MEMORY_GB") == 0.0
 
 
 def _usage(total_gb, free_gb):
@@ -98,7 +98,7 @@ def test_ssd_cap_is_a_quarter_of_the_volume_up_to_64_gib(
 
 
 def test_apc_disk_default_is_auto_not_a_fixed_64(monkeypatch):
-    assert settings.get("YUNSHU_VLM_APC_DISK_GB") is None
+    assert settings.get("YUNSHU_APC_DISK_GB") is None
 
 
 @pytest.mark.parametrize("disk_gb", [128, 256, 512, 2048])

@@ -1920,12 +1920,12 @@ class Engine(LoadMixin):
         return gate
 
     def _apc_memory_gb(self) -> float:
-        """APC RAM budget in GiB: ``YUNSHU_VLM_APC_MEMORY_GB``, else sized from the
+        """APC RAM budget in GiB: ``YUNSHU_APC_MEMORY_GB``, else sized from the
         machine's memory and the model's weights (0 disables the cache). Either way it
         shrinks to what the resident weights, the OS reserve and a minimum KV leave."""
         from .apc_manager import auto_memory_gb
 
-        budget = settings.get("YUNSHU_VLM_APC_MEMORY_GB")
+        budget = settings.get("YUNSHU_APC_MEMORY_GB")
         weights = 0
         with contextlib.suppress(OSError):
             weights = sum(
@@ -2073,12 +2073,12 @@ class Engine(LoadMixin):
         )
 
     def _apc_disk_tier(self):
-        """The APC SSD tier (on by default; ``YUNSHU_VLM_APC_DISK=0`` switches it off).
+        """The APC SSD tier (on by default; ``YUNSHU_APC_DISK=0`` switches it off).
 
         Holds evicted prefix checkpoints (incl. hybrid recurrent state) so a
         long document or agent session revisited after RAM eviction (or a restart) is
         read back instead of re-prefilled. Namespaced by checkpoint; capped by
-        ``YUNSHU_VLM_APC_DISK_GB``. Directory: ``YUNSHU_VLM_APC_DISK_DIR``, else
+        ``YUNSHU_APC_DISK_GB``. Directory: ``YUNSHU_APC_DISK_DIR``, else
         ``~/.yunshu/cache/apc``.
         """
         from . import paths
@@ -2090,10 +2090,10 @@ class Engine(LoadMixin):
 
         from .apc_manager import SpillDiskStore
 
-        max_gb = resolve_cap_gb(settings.get("YUNSHU_VLM_APC_DISK_GB"), path)
+        max_gb = resolve_cap_gb(settings.get("YUNSHU_APC_DISK_GB"), path)
         from .apc_storage import parse_tiers
 
-        lower_specs = parse_tiers(settings.get("YUNSHU_VLM_APC_DISK_TIERS"))
+        lower_specs = parse_tiers(settings.get("YUNSHU_APC_DISK_TIERS"))
         # with lower tiers the budget hands what it would delete to the background mover (it
         # deletes only when no lower tier can take the file, or the mover is far behind)
         hard_gb = max_gb
@@ -2164,7 +2164,7 @@ class Engine(LoadMixin):
 
         store = ProfileStore(paths.home() / "cache" / "apc-device-profiles.json")
         disk.profile = profile_for(TierSpec(primary_path), store)
-        encoding = str(settings.get("YUNSHU_VLM_APC_DISK_ENCODING"))
+        encoding = str(settings.get("YUNSHU_APC_DISK_ENCODING"))
         ns = disk.dir.name
         for spec in specs:
             prof = profile_for(spec, store)
@@ -2229,7 +2229,7 @@ class Engine(LoadMixin):
         """The multi-row round driver serves a dense Qwen3.5-family text decoder with
         bf16 or int8 KV (``YUNSHU_KV_PRECISION``) when the lane arithmetic is ready, and every
         model of a family with its own packed forward (its install hook decides; no lane self-test). With
-        speculation off (``YUNSHU_VLM_DRAFT=off``) the same driver decodes without drafting, so speculation
+        speculation off (``YUNSHU_DRAFT=off``) the same driver decodes without drafting, so speculation
         on equals speculation off bit for bit (one arithmetic, rows never draft)."""
         from yunshu_engine.arch.qwen35 import forward as rd_forward
 
@@ -2257,9 +2257,9 @@ class Engine(LoadMixin):
     def _build_batch_runner(self, model_path: str):
         """Build the runner that serves every request of this model.
 
-        APC (prefix cache, ``YUNSHU_VLM_APC_MEMORY_GB``; 0 disables it) for every
+        APC (prefix cache, ``YUNSHU_APC_MEMORY_GB``; 0 disables it) for every
         family whose cache has no sliding window. Speculative decoding
-        (checkpoint MTP head, or ``YUNSHU_VLM_DRAFT``) and its verify kernels are
+        (checkpoint MTP head, or ``YUNSHU_DRAFT``) and its verify kernels are
         Qwen3.5-family only (an arch manifest with SPEC_MTP / SPEC_DFLASH); ``YUNSHU_MTP=0`` disables the
         MTP draft.
         """
@@ -2502,8 +2502,8 @@ class Engine(LoadMixin):
             from .apc_manager import YunshuAPCManager, prefix_cache_admitted
 
             if prefix_cache_admitted(lm):
-                warm_mode = str(settings.get("YUNSHU_VLM_APC_WARM"))
-                share = float(settings.get("YUNSHU_VLM_APC_WARM_SHARE"))
+                warm_mode = str(settings.get("YUNSHU_APC_WARM"))
+                share = float(settings.get("YUNSHU_APC_WARM_SHARE"))
                 warm_gb = budget * share if warm_mode != "off" else 0.0
                 boundary_tokens: list[int] = []
                 assistant_header = None
@@ -2536,10 +2536,10 @@ class Engine(LoadMixin):
                         **(
                             {
                                 "memory_reserve_gb": settings.get(
-                                    "YUNSHU_VLM_APC_RESERVE_GB"
+                                    "YUNSHU_APC_RESERVE_GB"
                                 )
                             }
-                            if settings.get("YUNSHU_VLM_APC_RESERVE_GB") is not None
+                            if settings.get("YUNSHU_APC_RESERVE_GB") is not None
                             else {}
                         ),
                     },
@@ -2551,7 +2551,7 @@ class Engine(LoadMixin):
                     prefill_boundary_tokens=tuple(boundary_tokens),
                     prefill_assistant_header=assistant_header,
                     prefill_message_end=message_end,
-                    persist_on_store=settings.get("YUNSHU_VLM_APC_PERSIST") == "store",
+                    persist_on_store=settings.get("YUNSHU_APC_PERSIST") == "store",
                     prefill_turn_boundary=(
                         settings.get("YUNSHU_NEXT_TURN_PREFILL")
                         in ("boundary", "exact")
@@ -2641,7 +2641,7 @@ class Engine(LoadMixin):
             # APC RAM entries are evictable before a prefill, so admission counts them as free room;
             # and (unless the user fixed it) a store keeps what the next turn of that conversation needs.
             gate.apc_resident = apc.resident_bytes
-            if settings.get("YUNSHU_VLM_APC_RESERVE_GB") is None and hasattr(
+            if settings.get("YUNSHU_APC_RESERVE_GB") is None and hasattr(
                 apc, "reserve_policy"
             ):
                 apc.reserve_policy = gate.apc_reserve_bytes
@@ -4540,7 +4540,7 @@ class Engine(LoadMixin):
             await netguard.download_to_file(
                 url,
                 tmp.name,
-                max_bytes=settings.get("YUNSHU_VLM_MAX_VIDEO_BYTES"),
+                max_bytes=settings.get("YUNSHU_MEDIA_MAX_VIDEO_BYTES"),
                 timeout=60,
                 allow_private=False,
                 verify=True,
@@ -4574,7 +4574,7 @@ class Engine(LoadMixin):
             await netguard.download_to_file(
                 url,
                 tmp.name,
-                max_bytes=settings.get("YUNSHU_VLM_MAX_IMAGE_BYTES"),
+                max_bytes=settings.get("YUNSHU_MEDIA_MAX_IMAGE_BYTES"),
                 timeout=30,
                 allow_private=False,
                 verify=verify,
@@ -4593,14 +4593,14 @@ class Engine(LoadMixin):
             if "SSRF blocked" in str(e):
                 raise ValueError(str(e)) from e
             # Insecure SSL fallback is a MITM vector — only enable when the
-            # operator explicitly opts in via YUNSHU_VLM_INSECURE_SSL=true.
-            _insecure_ok = settings.get_bool("YUNSHU_VLM_INSECURE_SSL")
+            # operator explicitly opts in via YUNSHU_MEDIA_INSECURE_SSL=true.
+            _insecure_ok = settings.get_bool("YUNSHU_MEDIA_INSECURE_SSL")
             if not _insecure_ok:
                 logger.warning(f"Failed to download image from {url}: {e}")
                 raise ValueError(f"Cannot download image: {e}") from e
             logger.warning(
                 "image download SSL verification failed; retrying with verification "
-                "disabled because YUNSHU_VLM_INSECURE_SSL is set (insecure)"
+                "disabled because YUNSHU_MEDIA_INSECURE_SSL is set (insecure)"
             )
             try:
                 await _download(False)

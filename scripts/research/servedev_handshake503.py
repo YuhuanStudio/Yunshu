@@ -79,7 +79,7 @@ def main(argv=None) -> int:
         YUNSHU_RESEARCH_ACTIVITY_FILE=str(activity),
         YUNSHU_RESEARCH_PAUSE_TIMEOUT_S="0.5",
         AGENTIC_YUNSHU_SRC=str(ROOT / "python"),
-        YUNSHU_VLM_APC_DISK="0",
+        YUNSHU_APC_DISK="0",
     )
     spec = importlib.util.spec_from_file_location("gq", ROOT / "scripts/dev/gpuq.py")
     g = importlib.util.module_from_spec(spec)

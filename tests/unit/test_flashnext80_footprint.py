@@ -46,7 +46,7 @@ def test_gpu_command_lines_parse():
             "--max-tokens",
             "160",
             "--env",
-            "YUNSHU_VLM_DRAFT=mtp",
+            "YUNSHU_DRAFT=mtp",
             "--env",
             "YUNSHU_MTP_BLOCK_SIZE=4",
             "--require-ple",
@@ -56,5 +56,5 @@ def test_gpu_command_lines_parse():
         ]
     )
     assert (
-        a.env == ["YUNSHU_VLM_DRAFT=mtp", "YUNSHU_MTP_BLOCK_SIZE=4"] and a.require_spec
+        a.env == ["YUNSHU_DRAFT=mtp", "YUNSHU_MTP_BLOCK_SIZE=4"] and a.require_spec
     )

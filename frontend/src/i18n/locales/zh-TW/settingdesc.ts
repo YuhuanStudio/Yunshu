@@ -129,23 +129,29 @@ const settingdesc = {
     "SSD 前綴快取（APC 與文字）：磁碟區上至少保留的剩餘空間（GiB，見 `YUNSHU_CACHE_RESERVE_PCT`）。會使剩餘空間低於此值的寫入將被捨棄，溢寫暫停直到空間恢復。",
   YUNSHU_CACHE_STALE_DAYS:
     "SSD 前綴快取（APC 與文字）：檢查點命名空間超過此天數未使用，或其檢查點已不存在或已變更，會在淘汰其他內容之前先被移除（0 表示不依時間清除）。",
+  YUNSHU_ESTREAM_RESIDENT:
+    "MoE 專家串流：每層路由專家中常駐在記憶體（slot arena）的比例；其餘專家在路由器選中時從 checkpoint 檔案讀取。-1（預設）為自動：僅當權重加上 `YUNSHU_ESTREAM_CONTEXT_TOKENS` 對應的 KV 快取放不進記憶體預算時才串流。0 表示從不串流；0.05 至 1 表示固定使用該比例（1.0 會預先載入完整 arena）。無損：輸出與完全常駐時逐位元相同，代價是速度與 TTFT 變慢。需要 checkpoint 以堆疊專家（switch_mlp 張量）儲存。",
+  YUNSHU_ESTREAM_CONTEXT_TOKENS:
+    "自動專家串流規劃記憶體時採用的上下文長度：權重加上此 token 數的 KV 快取放不進時就串流專家。若模型勉強放得下，調高可服務更長的提示（會串流更多專家）。0 表示最小上下文。",
+  YUNSHU_ESTREAM_LAYER_MAJOR:
+    "串流專家（`YUNSHU_ESTREAM_RESIDENT`）時，預填會逐層處理同一提示的各段，而非逐段處理，使每層缺少的專家在每個預填步驟中只從磁碟讀一次（最多 16384 個提示 token），而不是每 512 token 段讀一次。輸出位元級相同，只改變順序。關閉則為逐段處理。",
   YUNSHU_KV_QUANT_BITS:
     "文字引擎 KV 快取量化（有損，以品質換記憶體）：`off`（無損）、`auto`（KV 快取將超過約 2 GiB 時改用 8-bit），或固定 2/3/4/8 bit。",
-  YUNSHU_VLM_APC_DRAFT_WINDOW_GB:
+  YUNSHU_APC_DRAFT_WINDOW_GB:
     "在 APC 檢查點旁保留 DFlash 草稿模型上下文視窗的記憶體預算（GiB，每份約 0.1 GiB）。前綴命中時草稿模型直接使用保存的視窗，恢復接受率。無損：每個草稿都由主模型驗證。0 表示關閉。",
-  YUNSHU_VLM_APC_MEMORY_GB:
+  YUNSHU_APC_MEMORY_GB:
     "VLM 執行器前綴快取（APC）的記憶體預算（GiB）；0 表示停用。未設定時取扣除權重與系統／啟動值保留後剩餘記憶體的一半，上限為機器的四分之一與 32 GiB，剩餘不足 1 GiB 時關閉。27B 檢查點每個快取 token 約需 130 KiB。",
-  YUNSHU_VLM_APC_DISK:
+  YUNSHU_APC_DISK:
     "APC 的 SSD 層：被記憶體淘汰的前綴檢查點（以及關閉時仍在記憶體中的）會寫入磁碟，之後讀回而非重新預填（位元精確、無損；27B 檢查點載回比預填快約 20 倍）。設為 0 則前綴快取只放記憶體。",
-  YUNSHU_VLM_APC_DISK_DIR:
+  YUNSHU_APC_DISK_DIR:
     "APC SSD 層的目錄；未設定時為 `~/.yunshu/cache/apc`（內建磁碟）。可放到高速磁碟區以保持內建磁碟乾淨。",
   YUNSHU_KV_PRECISION:
     "Qwen3.5 系列執行器解碼列的 KV 快取精度：`bf16`（無損）或 `int8`（KV 記憶體與讀取頻寬約為 0.53 倍，注意力有小幅誤差，以品質換記憶體）。選 int8 時每個解碼列的 KV 都是 int8，單一請求與併發請求一樣，推測解碼的草稿與驗證也讀取 int8 KV，所以回覆不會因為有沒有其他請求重疊而不同。預填與前綴快取維持 bf16。",
-  YUNSHU_VLM_APC_RESERVE_GB:
+  YUNSHU_APC_RESERVE_GB:
     "前綴快取（APC）在判斷是否把檢查點存入 RAM 時，要在 Metal 工作集之外保留的空閒記憶體（GiB）。會讓剩餘空間低於此值的檢查點會被跳過（`memory_skips`）。未設定時：若模型的預填工作區於載入時已量測（通用層），則依下一個請求在該檢查點的上下文所需（KV、展開與量測的預填工作區）估算，只要對話的下一輪仍放得下就會存入；其餘情況為工作集的十分之一（上游預設）。無損，僅影響排程。",
-  YUNSHU_VLM_APC_PERSIST:
+  YUNSHU_APC_PERSIST:
     "前綴檢查點何時寫入 APC SSD 層。'store'（預設）：存入後立即交給磁碟寫入執行緒（不在請求路徑上，以暫存檔加 rename 原子寫入，受磁碟上限與剩餘空間保留限制；同一對話較新的檢查點會取代舊的），所以伺服器被強制結束或當掉後重啟仍保有快取。'evict'：只在 RAM 淘汰它時以及正常關閉時寫入（SSD 寫入最少；強制結束會遺失仍在 RAM 中的部分）。",
-  YUNSHU_VLM_APC_DISK_GB:
+  YUNSHU_APC_DISK_GB:
     "APC SSD 層的大小上限（GiB），整個目錄共用一份預算（跨命名空間先淘汰最久未使用的檔案；0 表示不設上限，仍受剩餘空間保留限制）。未設定時為磁碟區的四分之一，最多 64 GiB。27B 檢查點每個 token 約 130 KiB，因此 64 GiB 約可容納 500K token。",
   YUNSHU_PREFILL_MATMUL:
     "VLM prefill 矩陣乘法。通過資格的 27B／M5 Max／MLX 0.32.3 路徑在 stock 下，每段都使用 NAX；短段補至 64 列再裁切，窄閘與詞彙 head 保留逐列不變的 lane 算術。lane 使用全 lane 路徑。decode／verify 保留原 kernel，APC 以獨立算術 namespace 隔離。",
@@ -165,19 +171,19 @@ const settingdesc = {
     "VLM prefill 遞迴。chunked 在通過資格的 27B 路徑，對每段都使用 chunked GDN，短尾以 identity updates 補至 64 列且保留 fp32 state；可續算切點只允許絕對 64 對齊。step 停用 split-invariant 模式；decode／verify 不變。",
   YUNSHU_PREFILL_ATTENTION:
     "VLM prefill attention。通過資格的 27B／M5 Max／MLX 0.32.3 路徑，tile 對所有 query 長度使用 BQ32，包含非對齊短尾；其他設定保留 1024 列門檻。stock 停用 split-invariant 模式。APC namespace 納入此算術；decode／verify 不變。",
-  YUNSHU_VLM_APC_DISK_TIERS:
+  YUNSHU_APC_DISK_TIERS:
     "SSD 目錄之下的其他 APC 儲存層，以逗號分隔的 `PATH[@GiB]`（外接 SSD、HDD、NAS）。啟動時會量測各磁碟區並依讀取速度排序；被淘汰的檢查點會下移而非刪除，且僅在還原比重新預填更快時才由該層服務命中。未掛載的層會略過。無損；未設定則只用 SSD。",
-  YUNSHU_VLM_APC_DISK_ENCODING:
-    "較低層 APC 儲存（`YUNSHU_VLM_APC_DISK_TIERS`）保存檢查點的方式：`raw`（SSD 檔案的副本）、`zstd`（無損的位元組平面重排加 zstd），或 `auto`（僅在實測能提升有效讀取頻寬時使用 zstd，例如慢速磁碟與網路共享）。絕不有損。",
-  YUNSHU_VLM_APC_WARM:
-    "APC WARM 層：前綴檢查點離開記憶體（HOT）層、進入 SSD 之前的處理方式。`off`：直接寫入 SSD；`lossless`：壓縮後留在記憶體（位元精確，耗用 CPU）；`int8`／`int4`：注意力 K/V 以量化碼保存（有損；SSD 層仍保留精確狀態）。WARM 層占用 APC 記憶體預算中 `YUNSHU_VLM_APC_WARM_SHARE` 的比例。",
-  YUNSHU_VLM_APC_WARM_SHARE:
-    "啟用 `YUNSHU_VLM_APC_WARM` 時，WARM 層占 APC 記憶體預算（`YUNSHU_VLM_APC_MEMORY_GB`）的比例，其餘由 HOT 層使用；APC 記憶體總量不會增加。",
-  YUNSHU_VLM_MAX_IMAGE_BYTES: "請求可透過 URL 引用的圖片大小上限（位元組）。",
-  YUNSHU_VLM_INSECURE_SSL: "TLS 驗證失敗時，改用不驗證的方式重試圖片下載。",
+  YUNSHU_APC_DISK_ENCODING:
+    "較低層 APC 儲存（`YUNSHU_APC_DISK_TIERS`）保存檢查點的方式：`raw`（SSD 檔案的副本）、`zstd`（無損的位元組平面重排加 zstd），或 `auto`（僅在實測能提升有效讀取頻寬時使用 zstd，例如慢速磁碟與網路共享）。絕不有損。",
+  YUNSHU_APC_WARM:
+    "APC WARM 層：前綴檢查點離開記憶體（HOT）層、進入 SSD 之前的處理方式。`off`：直接寫入 SSD；`lossless`：壓縮後留在記憶體（位元精確，耗用 CPU）；`int8`／`int4`：注意力 K/V 以量化碼保存（有損；SSD 層仍保留精確狀態）。WARM 層占用 APC 記憶體預算中 `YUNSHU_APC_WARM_SHARE` 的比例。",
+  YUNSHU_APC_WARM_SHARE:
+    "啟用 `YUNSHU_APC_WARM` 時，WARM 層占 APC 記憶體預算（`YUNSHU_APC_MEMORY_GB`）的比例，其餘由 HOT 層使用；APC 記憶體總量不會增加。",
+  YUNSHU_MEDIA_MAX_IMAGE_BYTES: "請求可透過 URL 引用的圖片大小上限（位元組）。",
+  YUNSHU_MEDIA_INSECURE_SSL: "TLS 驗證失敗時，改用不驗證的方式重試圖片下載。",
   YUNSHU_MTP:
     "Qwen3.5 系列 VLM：使用檢查點的 MTP 頭進行草稿（批次不變；開啟與關閉推測解碼結果相同）。",
-  YUNSHU_VLM_DRAFT:
+  YUNSHU_DRAFT:
     "Qwen3.5 系列 VLM：推測解碼草稿覆寫。可填 DFlash 草稿模型目錄；`mtp` 強制使用檢查點的 MTP 頭；`off` 停用草稿。未設定時，若模型目錄或 Hugging Face 快取中有相符的 DFlash2 草稿模型則自動使用，否則使用 MTP 頭。",
   YUNSHU_MTP_BLOCK_SIZE:
     "草稿區塊大小（對 DFlash 而言是其依接受率調整的深度上限）。未設定時，Flash-Next（qwen4）的 MTP 為 2，其他 MTP 為 6，DFlash 為草稿模型訓練時的區塊大小。",
@@ -256,6 +262,8 @@ const settingdesc = {
   YUNSHU_TAVILY_API_KEY: "Tavily API 金鑰。",
   YUNSHU_EXA_API_KEY: "Exa API 金鑰。",
   YUNSHU_WEB_SEARCH_RESULTS: "每次 `web_search` 呼叫回傳的結果數。",
+  YUNSHU_WEB_SEARCH_CACHE_TTL:
+    "同一 `web_search` 查詢在記憶體中直接回應、不再詢問後端的秒數。0 表示停用快取。",
   YUNSHU_WEB_FETCH:
     "提供伺服器端 `web_fetch` 工具（不需要搜尋供應商）。關閉時，`web_fetch` 請求會收到 `unavailable` 錯誤。",
   YUNSHU_WEB_FETCH_ALLOW_PRIVATE:
@@ -317,7 +325,7 @@ const settingdesc = {
     "主控台歷史：歷史環保留的小時數（容量 = 小時數 × 3600 ÷ 取樣間隔，啟動時一次配置；5 秒間隔下 12 小時約 0.4 MiB）。",
   YUNSHU_EVALS_DIR:
     "Evals API 本機 JSON 儲存的資料夾；未設定時為 `~/.yunshu/evals`。",
-  YUNSHU_VLM_MAX_VIDEO_BYTES: "請求以網址引用的影片大小上限（位元組）。",
+  YUNSHU_MEDIA_MAX_VIDEO_BYTES: "請求以網址引用的影片大小上限（位元組）。",
   YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT:
     "聯合搜尋每個來源的期限（秒）；慢的來源不會拖住整個查詢。",
   YUNSHU_WEB_SEARCH_HEALTH_FILE:

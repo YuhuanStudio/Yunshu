@@ -129,12 +129,12 @@ Chat Completions 與 Responses 都接受 OpenAI 風格的欄位。
 
 | 設定 | 預設 | 說明 |
 |---|---|---|
-| `YUNSHU_VLM_APC_MEMORY_GB` | 自動 | RAM 預算（GiB）；`0` 停用前綴快取。未設定時：取權重與系統保留量之後剩餘記憶體的一半，上限為機器記憶體的四分之一與 32 GiB，剩餘不到 1 GiB 時關閉 |
-| `YUNSHU_VLM_APC_DISK` | 開 | SSD 層：被 RAM 淘汰的檢查點（以及關機時仍在 RAM 的檢查點）會寫到磁碟，下次直接讀回而不重新計算。位元精確、無損；快取可跨重啟保留。設為 `0` 則只用 RAM |
-| `YUNSHU_VLM_APC_DISK_DIR` | `~/.yunshu/cache/apc` | SSD 層的位置；可指向快速的外接磁碟以保持內建磁碟乾淨 |
-| `YUNSHU_VLM_APC_DISK_GB` | 自動 | 整個目錄的 SSD 層容量上限（未設定：磁碟區的四分之一，最多 64 GiB） |
-| `YUNSHU_VLM_APC_DISK_TIERS` | 未設定 | SSD 目錄之下的更多儲存層（外接 SSD、HDD、NAS 掛載），格式為 `PATH[@GiB]`；啟動時會量測各磁碟區並依實測讀取速度排序 |
-| `YUNSHU_VLM_APC_WARM` | `off` | 為被淘汰的檢查點多加一層 RAM：`lossless`（壓縮、位元精確）或有損的 `int8` / `int4` |
+| `YUNSHU_APC_MEMORY_GB` | 自動 | RAM 預算（GiB）；`0` 停用前綴快取。未設定時：取權重與系統保留量之後剩餘記憶體的一半，上限為機器記憶體的四分之一與 32 GiB，剩餘不到 1 GiB 時關閉 |
+| `YUNSHU_APC_DISK` | 開 | SSD 層：被 RAM 淘汰的檢查點（以及關機時仍在 RAM 的檢查點）會寫到磁碟，下次直接讀回而不重新計算。位元精確、無損；快取可跨重啟保留。設為 `0` 則只用 RAM |
+| `YUNSHU_APC_DISK_DIR` | `~/.yunshu/cache/apc` | SSD 層的位置；可指向快速的外接磁碟以保持內建磁碟乾淨 |
+| `YUNSHU_APC_DISK_GB` | 自動 | 整個目錄的 SSD 層容量上限（未設定：磁碟區的四分之一，最多 64 GiB） |
+| `YUNSHU_APC_DISK_TIERS` | 未設定 | SSD 目錄之下的更多儲存層（外接 SSD、HDD、NAS 掛載），格式為 `PATH[@GiB]`；啟動時會量測各磁碟區並依實測讀取速度排序 |
+| `YUNSHU_APC_WARM` | `off` | 為被淘汰的檢查點多加一層 RAM：`lossless`（壓縮、位元精確）或有損的 `int8` / `int4` |
 | `YUNSHU_CACHE_RESERVE_PCT`、`YUNSHU_CACHE_RESERVE_GB` | `10`、`20` | 磁碟區上任何快取寫入都不得動用的剩餘空間 |
 | `YUNSHU_CACHE_STALE_DAYS` | `7` | 超過此天數未使用、或模型已改變的命名空間會優先被清除 |
 
@@ -168,7 +168,7 @@ yunshu cache gc --apply    # 刪除它們並修剪到容量上限
 |---|---|
 | `YUNSHU_KV_QUANT_BITS` | 文字引擎：把 KV 快取量化為 2、3、4 或 8 位元（`auto` 會在快取超過約 2 GiB 時改用 8 位元）。預設 `off` |
 | `YUNSHU_KV_PRECISION` | Qwen3.5 家族 packed 層的 row：`int8` 以 int8 編碼加每組縮放值儲存 KV，記憶體與讀取頻寬約減半。預設 `bf16`。Flash-Next 與 generic 層模型維持 bf16 |
-| `YUNSHU_VLM_APC_WARM` = `int8` 或 `int4` | 被淘汰的檢查點以量化形式留在 RAM；命中時還原的是反量化的 K/V，輸出可能與冷啟動預填不同。SSD 層仍保存精確狀態 |
+| `YUNSHU_APC_WARM` = `int8` 或 `int4` | 被淘汰的檢查點以量化形式留在 RAM；命中時還原的是反量化的 K/V，輸出可能與冷啟動預填不同。SSD 層仍保存精確狀態 |
 | `YUNSHU_PREFIX_HOT_LIMIT` | 文字引擎：只有這麼多項目保持全精度，較舊的以 4 位元儲存（預設 `0`：全部全精度） |
 | `YUNSHU_SSD_CACHE_PRECISION` = `int8` | 文字引擎：以 int8 儲存 SSD 項目，位元組數約減半。預設 `native`（位元精確） |
 

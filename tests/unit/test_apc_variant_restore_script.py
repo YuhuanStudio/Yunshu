@@ -50,8 +50,8 @@ def test_every_phase_runs_and_a_clean_run_passes(tmp_path):
     r = mod.run_phases(_runner(calls=calls), "m", str(tmp_path), 18994, "A", "B")
     assert [c[0] for c in calls] == ["p1", "p2", "p3", "p4", "p5", "p6"]
     assert calls[0][4] is True and all(not c[4] for c in calls[1:])
-    assert calls[2][2] == {"YUNSHU_VLM_DRAFT": "off"} and calls[5][2] == {
-        "YUNSHU_VLM_APC_MEMORY_GB": "0"
+    assert calls[2][2] == {"YUNSHU_DRAFT": "off"} and calls[5][2] == {
+        "YUNSHU_APC_MEMORY_GB": "0"
     }
     assert (
         len({c[1] for c in calls if c[0] in ("p1", "p4", "p5", "p6")}) == 4

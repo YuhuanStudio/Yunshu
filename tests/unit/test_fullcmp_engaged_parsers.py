@@ -41,6 +41,6 @@ def test_generic_row_drafters_are_recognised_and_requested_from_the_env():
         log = f"VLM batch runner: model=m apc=off draft={mode} block=default\n"
         assert tfbench.engaged_spec_mode_line("yunshu", log)[0] == mode
     for key, mode in tfbench.GENERIC_ROW_DRAFTERS:
-        req, _ = tfbench.spec_request("yunshu", {"YUNSHU_VLM_DRAFT": "off", key: "1"})
+        req, _ = tfbench.spec_request("yunshu", {"YUNSHU_DRAFT": "off", key: "1"})
         assert req == mode
-    assert tfbench.spec_request("yunshu", {"YUNSHU_VLM_DRAFT": "off"})[0] == "off"
+    assert tfbench.spec_request("yunshu", {"YUNSHU_DRAFT": "off"})[0] == "off"

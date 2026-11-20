@@ -245,8 +245,8 @@ def test_text_runner_builds_the_prefix_cache_for_a_plain_kv_model(
     from tests.unit.test_round_driver_textlm import tiny_model
     from yunshu_engine.engine import Engine
 
-    monkeypatch.setenv("YUNSHU_VLM_APC_MEMORY_GB", "1")
-    monkeypatch.setenv("YUNSHU_VLM_APC_DISK", "0")
+    monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "1")
+    monkeypatch.setenv("YUNSHU_APC_DISK", "0")
     eng = Engine.__new__(Engine)
     eng._text_mode = True
     eng._config = {"model_type": "llama"}

@@ -198,14 +198,14 @@ _add("YUNSHU_CACHE_STALE_DAYS", "float", 7.0, "SSD prefix caches (APC and text):
 _add("YUNSHU_KV_QUANT_BITS", "enum", "off", "Text engine KV cache quantization (lossy; memory vs quality): 'off' (lossless, the default on every hardware tier; an explicit 'off' also beats model_settings.json), 'auto' (8-bit once the KV cache would exceed ~2 GiB), or 2/3/4/8 bits always.", "cache", choices=("auto", "off", "2", "3", "4", "8"))
 
 # ── VLM runner ─────────────────────────────────────────────────────────
-_add("YUNSHU_VLM_APC_DRAFT_WINDOW_GB", "float", 0.25, "RAM budget in GiB for the DFlash drafter context windows kept beside APC checkpoints (about 0.1 GiB each at 2047 positions). On a prefix hit the drafter starts with the stored window instead of only the uncached suffix, which restores its acceptance (lossless: the target verifies every draft). 0 disables.", "vlm-runner", minimum=0.0)
-_add("YUNSHU_VLM_APC_MEMORY_GB", "float", None, "VLM runner prefix cache (APC) RAM budget in GiB; 0 disables the prefix cache. Unset: half of the memory left after the model weights and an OS / activation reserve (a quarter of the machine, 4 to 16 GiB), at most a quarter of the machine and 32 GiB, and 0 (off) when under 1 GiB would be left (128 GB machine, 27B model: 32; 8 GB machine, 4B model: 0). A 27B checkpoint costs about 130 KiB per cached token.", "vlm-runner", minimum=0.0)
-_add("YUNSHU_VLM_APC_DISK", "bool", True, "APC SSD tier: prefix checkpoints that RAM evicts (and, at shutdown, those still resident) are written to disk and read back instead of re-prefilling (bit-exact states, lossless; a 27B checkpoint reloads about 20x faster than it prefills). Set 0 to keep the prefix cache in RAM only.", "vlm-runner")
-_add("YUNSHU_VLM_APC_RESERVE_GB", "float", None, "Memory in GiB the prefix cache (APC) keeps free under the Metal working set when it decides whether to store a checkpoint in RAM (a checkpoint that would leave less is skipped, `memory_skips`). Unset: where the model's prefill workspace was measured at load (the generic layer), what the gate estimates the next request at the checkpoint's own context needs (its KV, expansion and measured prefill workspace), so a checkpoint is stored whenever the conversation's next turn still fits; elsewhere the upstream default of a tenth of the working set. Lossless; scheduling only.", "vlm-runner", minimum=0.0)
-_add("YUNSHU_VLM_APC_PERSIST", "enum", "store", "When a prefix checkpoint reaches the APC SSD tier. 'store' (default): it is queued to the disk writer thread as soon as it is stored (off the request path, atomic temp file + rename, the disk cap and free-space reserve apply; a newer checkpoint of the same conversation replaces it), so a killed or crashed server restarts with its cache. 'evict': written only when RAM evicts it and at a clean shutdown (fewest SSD writes; a kill loses what was still in RAM).", "vlm-runner", choices=("store", "evict"))
-_add("YUNSHU_VLM_APC_DISK_DIR", "path", None, "Directory of the APC SSD tier. Unset: ~/.yunshu/cache/apc (internal disk). Put it on a fast volume to keep the internal disk clean.", "vlm-runner")
+_add("YUNSHU_APC_DRAFT_WINDOW_GB", "float", 0.25, "RAM budget in GiB for the DFlash drafter context windows kept beside APC checkpoints (about 0.1 GiB each at 2047 positions). On a prefix hit the drafter starts with the stored window instead of only the uncached suffix, which restores its acceptance (lossless: the target verifies every draft). 0 disables.", "vlm-runner", minimum=0.0)
+_add("YUNSHU_APC_MEMORY_GB", "float", None, "VLM runner prefix cache (APC) RAM budget in GiB; 0 disables the prefix cache. Unset: half of the memory left after the model weights and an OS / activation reserve (a quarter of the machine, 4 to 16 GiB), at most a quarter of the machine and 32 GiB, and 0 (off) when under 1 GiB would be left (128 GB machine, 27B model: 32; 8 GB machine, 4B model: 0). A 27B checkpoint costs about 130 KiB per cached token.", "vlm-runner", minimum=0.0)
+_add("YUNSHU_APC_DISK", "bool", True, "APC SSD tier: prefix checkpoints that RAM evicts (and, at shutdown, those still resident) are written to disk and read back instead of re-prefilling (bit-exact states, lossless; a 27B checkpoint reloads about 20x faster than it prefills). Set 0 to keep the prefix cache in RAM only.", "vlm-runner")
+_add("YUNSHU_APC_RESERVE_GB", "float", None, "Memory in GiB the prefix cache (APC) keeps free under the Metal working set when it decides whether to store a checkpoint in RAM (a checkpoint that would leave less is skipped, `memory_skips`). Unset: where the model's prefill workspace was measured at load (the generic layer), what the gate estimates the next request at the checkpoint's own context needs (its KV, expansion and measured prefill workspace), so a checkpoint is stored whenever the conversation's next turn still fits; elsewhere the upstream default of a tenth of the working set. Lossless; scheduling only.", "vlm-runner", minimum=0.0)
+_add("YUNSHU_APC_PERSIST", "enum", "store", "When a prefix checkpoint reaches the APC SSD tier. 'store' (default): it is queued to the disk writer thread as soon as it is stored (off the request path, atomic temp file + rename, the disk cap and free-space reserve apply; a newer checkpoint of the same conversation replaces it), so a killed or crashed server restarts with its cache. 'evict': written only when RAM evicts it and at a clean shutdown (fewest SSD writes; a kill loses what was still in RAM).", "vlm-runner", choices=("store", "evict"))
+_add("YUNSHU_APC_DISK_DIR", "path", None, "Directory of the APC SSD tier. Unset: ~/.yunshu/cache/apc (internal disk). Put it on a fast volume to keep the internal disk clean.", "vlm-runner")
 _add("YUNSHU_KV_PRECISION", "enum", "bf16", "KV cache precision of the Qwen3.5-family runner's decode rows: 'bf16' (lossless) or 'int8' (int8 codes + one fp16 scale per 32-dim group: ~0.53x the KV memory and read bandwidth for a small attention error; memory vs quality). With int8 every decode row's target KV is int8, a lone request and concurrent rows alike, and speculative drafting and verification read the int8 KV, so a reply never depends on whether other requests overlapped it. Prefill and the prefix cache stay bf16; a row is quantized once when it joins the decode batch. Applies to the packed Qwen3.5 layer (dense and MoE Qwen3.5-family attention); Flash-Next and generic VLM layers stay bf16.", "vlm-runner", choices=("bf16", "int8"))
-_add("YUNSHU_VLM_APC_DISK_GB", "float", None, "Size cap of the APC SSD tier in GiB, one budget for the whole directory (every checkpoint namespace together; least recently used files go first across namespaces; 0 = no configured cap, the free-space reserve still applies). Unset: a quarter of the volume, at most 64 GiB (a 128 GB disk: 32). A 27B checkpoint costs about 130 KiB per token, so 64 GiB holds about 500K tokens.", "vlm-runner", minimum=0.0)
+_add("YUNSHU_APC_DISK_GB", "float", None, "Size cap of the APC SSD tier in GiB, one budget for the whole directory (every checkpoint namespace together; least recently used files go first across namespaces; 0 = no configured cap, the free-space reserve still applies). Unset: a quarter of the volume, at most 64 GiB (a 128 GB disk: 32). A 27B checkpoint costs about 130 KiB per token, so 64 GiB holds about 500K tokens.", "vlm-runner", minimum=0.0)
 _add("YUNSHU_PREFILL_MATMUL", "enum", "stock", "Qwen3.5-family VLM prefill matmul. On the qualified Qwen3.8-27B / M5 Max / MLX 0.32.3 path, stock selects native NAX for every prompt piece (short pieces pad input rows to 64 and crop output); narrow gates and the vocabulary head keep their row-invariant lane arithmetic. Decode and speculative verify keep their existing kernels. Other configurations retain the legacy stock dispatch above 512 rows. lane keeps lane matmul throughout. Prefill arithmetic is isolated by APC kernel_id and SSD namespace.", "vlm-runner", choices=("stock", "lane"))
 _add("YUNSHU_PREFILL_BUFFER_CACHE_GB", "float", None, "VLM runner: GiB of MLX's freed-buffer cache kept across prefill steps. Unset: 5% of physical RAM, at most 6 GiB (128 GiB: 6; 8 GiB: 0.4), but 0.5 GiB when the resident weights leave little headroom (above 80% of YUNSHU_MAX_MEMORY_GB when set, else above 45% of RAM): lossless, it cuts the long-prefill peak of a 74 GB model by 5-10 GB. Uses MLX's cache limit to reclaim excess freed memory on the next allocation without clearing every reusable bucket; freed buffers may transiently exceed the limit until that allocation. Keeps long-prefix restore buffers warm across requests. 0 = upstream clear after every chunk. Allocator only; output unchanged.", "vlm-runner", minimum=0.0)
 _add("YUNSHU_PREFILL_GDN", "enum", "step", "Qwen3.5-family VLM prefill recurrence of the split-invariant path. step (default) runs mlx-vlm's per-token kernel on every prompt piece: it is the fp32 sequential recurrence (state error 2e-7), cut independent by construction, and costs 0.7-0.9% of cold TTFT at 32K / 128K on Qwen3.8-27B against chunked. chunked runs MLX's mx.fast.gated_delta_update (identity-padded to 64 for short tails): faster per layer, but MLX 0.32.4 reads the decay as bf16, a 2-23% state error against the fp32 recurrence (27B kld_ref 0.61 vs 0.0001 for step; fixed upstream after 0.32.4, ml-explore/mlx #4760). off keeps the plain prefill and disables split-invariant mode. Checkpoints and resumable cuts are absolute 64-token boundaries. Decode and speculative verify retain their existing kernels. Part of the APC arithmetic namespace.", "vlm-runner", choices=("step", "chunked", "off"))
@@ -215,17 +215,17 @@ _add("YUNSHU_ANE_FFN_SHARE", "float", None, "With YUNSHU_ANE_FFN_SPLIT=splash: f
 _add("YUNSHU_ANE_FFN_TRACE", "bool", False, "With YUNSHU_ANE_FFN_SPLIT=splash: log, for each split prompt step, the Neural Engine's milliseconds per layer and the GPU-side gap between layers (diagnostics).", "vlm-runner")
 _add("YUNSHU_ANE_FFN_CACHE", "path", None, "With YUNSHU_ANE_FFN_SPLIT=splash: directory of the compiled Neural Engine programs' sources and the remembered calibration. Unset: ~/.yunshu/ane_cache/ffn.", "vlm-runner")
 _add("YUNSHU_ANE_FFN_MIN_ROWS", "int", None, "With YUNSHU_ANE_FFN_SHARE: least prompt-step rows that take the split (512-2048, steps of 128). Unset: 512.", "vlm-runner", minimum=512)
-_add("YUNSHU_VLM_APC_DISK_TIERS", "str", None, "Further APC storage tiers below the SSD directory, comma-separated, each 'PATH[@GiB]' (an external SSD, an HDD, a NAS mount). Each volume is profiled at startup (sequential read / write bandwidth and latency, cached per mount for a day) and the tiers are ordered by measured read speed. Checkpoints the SSD tier evicts move down in the background instead of being deleted; a tier is used for a hit only when restoring from it beats re-prefilling (measured bandwidth against the observed prefill speed). A tier that is not mounted is skipped; when it returns its files are validated again. Each tier has its own cap (default: a quarter of its volume, at most 64 GiB) and free-space reserve. Lossless; unset: SSD only.", "vlm-runner")
-_add("YUNSHU_VLM_APC_DISK_ENCODING", "enum", "auto", "How the lower APC storage tiers (YUNSHU_VLM_APC_DISK_TIERS) hold a checkpoint: 'raw' (a copy of the SSD file), 'zstd' (lossless: byte-plane shuffle of bf16 tensors + zstd; decoded on restore), 'auto' (zstd only when the measured gain in effective read bandwidth, ratio against decode cost, beats raw on that device: slow disks and network shares, not fast SSDs). Never lossy.", "vlm-runner", choices=("auto", "raw", "zstd"))
-_add("YUNSHU_VLM_APC_WARM", "enum", "off", "APC WARM tier: what happens to a prefix checkpoint that leaves the RAM tier (HOT, ready-to-use arrays) before it goes to SSD. 'off': straight to SSD. 'lossless': kept in RAM compressed (zstd after a byte-plane shuffle; bit-exact, a WARM hit equals a HOT hit token for token; costs CPU for compression and a decode on hit). 'int8' / 'int4': attention K/V kept in RAM as affine group-quantized codes (LOSSY: a hit restores dequantized K/V, so output can differ from a cold prefill; the SSD tier keeps exact states in these modes). The WARM tier takes YUNSHU_VLM_APC_WARM_SHARE of the APC RAM budget.", "vlm-runner", choices=("off", "lossless", "int8", "int4"))
-_add("YUNSHU_VLM_APC_WARM_SHARE", "float", 0.4, "Share of the APC RAM budget (YUNSHU_VLM_APC_MEMORY_GB) that the WARM tier takes when YUNSHU_VLM_APC_WARM is on; the HOT tier keeps the rest. One budget, split: total APC RAM does not grow.", "vlm-runner", minimum=0.05)
-_add("YUNSHU_VLM_MAX_IMAGE_BYTES", "int", 25 * 1024 * 1024, "Largest image a request may reference by URL, in bytes.", "vlm-runner", minimum=1)
-_add("YUNSHU_VLM_MAX_VIDEO_BYTES", "int", 100 * 1024 * 1024, "Largest video a request may reference by URL, in bytes.", "vlm-runner", minimum=1)
-_add("YUNSHU_VLM_INSECURE_SSL", "bool", False, "Retry image downloads without TLS verification when verification fails.", "vlm-runner")
+_add("YUNSHU_APC_DISK_TIERS", "str", None, "Further APC storage tiers below the SSD directory, comma-separated, each 'PATH[@GiB]' (an external SSD, an HDD, a NAS mount). Each volume is profiled at startup (sequential read / write bandwidth and latency, cached per mount for a day) and the tiers are ordered by measured read speed. Checkpoints the SSD tier evicts move down in the background instead of being deleted; a tier is used for a hit only when restoring from it beats re-prefilling (measured bandwidth against the observed prefill speed). A tier that is not mounted is skipped; when it returns its files are validated again. Each tier has its own cap (default: a quarter of its volume, at most 64 GiB) and free-space reserve. Lossless; unset: SSD only.", "vlm-runner")
+_add("YUNSHU_APC_DISK_ENCODING", "enum", "auto", "How the lower APC storage tiers (YUNSHU_APC_DISK_TIERS) hold a checkpoint: 'raw' (a copy of the SSD file), 'zstd' (lossless: byte-plane shuffle of bf16 tensors + zstd; decoded on restore), 'auto' (zstd only when the measured gain in effective read bandwidth, ratio against decode cost, beats raw on that device: slow disks and network shares, not fast SSDs). Never lossy.", "vlm-runner", choices=("auto", "raw", "zstd"))
+_add("YUNSHU_APC_WARM", "enum", "off", "APC WARM tier: what happens to a prefix checkpoint that leaves the RAM tier (HOT, ready-to-use arrays) before it goes to SSD. 'off': straight to SSD. 'lossless': kept in RAM compressed (zstd after a byte-plane shuffle; bit-exact, a WARM hit equals a HOT hit token for token; costs CPU for compression and a decode on hit). 'int8' / 'int4': attention K/V kept in RAM as affine group-quantized codes (LOSSY: a hit restores dequantized K/V, so output can differ from a cold prefill; the SSD tier keeps exact states in these modes). The WARM tier takes YUNSHU_APC_WARM_SHARE of the APC RAM budget.", "vlm-runner", choices=("off", "lossless", "int8", "int4"))
+_add("YUNSHU_APC_WARM_SHARE", "float", 0.4, "Share of the APC RAM budget (YUNSHU_APC_MEMORY_GB) that the WARM tier takes when YUNSHU_APC_WARM is on; the HOT tier keeps the rest. One budget, split: total APC RAM does not grow.", "vlm-runner", minimum=0.05)
+_add("YUNSHU_MEDIA_MAX_IMAGE_BYTES", "int", 25 * 1024 * 1024, "Largest image a request may reference by URL, in bytes.", "vlm-runner", minimum=1)
+_add("YUNSHU_MEDIA_MAX_VIDEO_BYTES", "int", 100 * 1024 * 1024, "Largest video a request may reference by URL, in bytes.", "vlm-runner", minimum=1)
+_add("YUNSHU_MEDIA_INSECURE_SSL", "bool", False, "Retry image downloads without TLS verification when verification fails.", "vlm-runner")
 
 # ── speculative decoding ───────────────────────────────────────────────
 _add("YUNSHU_MTP", "bool", True, "Qwen3.5-family VLMs: draft with the checkpoint's MTP head (batch-invariant, spec on == spec off).", "speculative")
-_add("YUNSHU_VLM_DRAFT", "path", None, "Qwen3.5-family VLMs: speculative draft override. A DFlash drafter directory; 'mtp' forces the checkpoint MTP head; 'off' disables drafting. Unset: a DFlash2 drafter matching the model is used automatically when it is in the models dir or the Hugging Face cache, else the MTP head (batch-invariant verify, spec on == spec off).", "speculative")
+_add("YUNSHU_DRAFT", "path", None, "Qwen3.5-family VLMs: speculative draft override. A DFlash drafter directory; 'mtp' forces the checkpoint MTP head; 'off' disables drafting. Unset: a DFlash2 drafter matching the model is used automatically when it is in the models dir or the Hugging Face cache, else the MTP head (batch-invariant verify, spec on == spec off).", "speculative")
 _add("YUNSHU_MTP_BLOCK_SIZE", "int", None, "Draft block size (DFlash: the ceiling its acceptance-driven depth stays under). Unset: 2 for Flash-Next (qwen4) MTP, 6 for other MTP, the drafter's trained block for DFlash, 5 (4 drafts) for the generic-layer DSpark head, 3 (2 drafts) for the generic-layer MTP head.", "speculative", minimum=2)
 _add("YUNSHU_SPEC_COPY_ROWS", "int", 32, "Dense and MoE Qwen3.5-family DFlash drafts on the round driver (Flash-Next DFlash rows have no copy drafter): verify rows a prompt-copy round may use (copy drafts = rows - 1; values below 3 turn copy rounds off). A copy round proposes the continuation of the longest earlier occurrence of the current tail in the request's prompt plus its generated text; the copied drafts are checked by the same verify, so output is unchanged (greedy: identical to plain decode; sampled: keyed-sampler exact). Agent, code-editing and multi-turn traffic that quotes its context commits several times more tokens per round. Rows under a plain guide or a forced token do not copy. The width is capped to the backend's certified verify width (32 for dense lane projections with compatible tile attention, 8 otherwise) and to the driver's 32-row pack. Default 32 rows (2026-10-20 32K screen, DFlash code +14.5%, identical output). MTP-drafted rows on the round driver have no prompt-copy drafter, so this value does not change them.", "speculative", minimum=0)
 _add("YUNSHU_GIL_SWITCH_MS", "float", 0.5, "Serving process: how long (ms) a Python thread may hold the GIL before another thread that wants it gets it. CPython's 5 ms made the event loop wake up to 5 ms late while the generation thread was running Python (Qwen3.8-27B decode: loop wake-up lag p99 5.3 ms, 0.5 ms gives 2.0 ms; short-prompt TTFT -1.4 ms; tokens/s unchanged). Scheduling only, output unchanged. 0 = CPython default.", "server", minimum=0.0, stability="stable")
@@ -420,8 +420,8 @@ _LIVE = frozenset(
         "YUNSHU_CACHE_RESERVE_PCT",
         "YUNSHU_CACHE_RESERVE_GB",
         "YUNSHU_CACHE_STALE_DAYS",
-        "YUNSHU_VLM_MAX_IMAGE_BYTES",
-        "YUNSHU_VLM_INSECURE_SSL",
+        "YUNSHU_MEDIA_MAX_IMAGE_BYTES",
+        "YUNSHU_MEDIA_INSECURE_SSL",
         "YUNSHU_JUMP_FORWARD",
         "YUNSHU_JSON_SCHEMA_ENGINE",
         "YUNSHU_GRAMMAR_PREWARM",
@@ -503,23 +503,23 @@ _RELOAD = frozenset(
         "YUNSHU_SSD_CACHE_DIR",
         "YUNSHU_SSD_CACHE_MAX_GB",
         "YUNSHU_KV_QUANT_BITS",
-        "YUNSHU_VLM_APC_MEMORY_GB",
-        "YUNSHU_VLM_APC_RESERVE_GB",
-        "YUNSHU_VLM_APC_DISK",
-        "YUNSHU_VLM_APC_DISK_DIR",
-        "YUNSHU_VLM_APC_PERSIST",
+        "YUNSHU_APC_MEMORY_GB",
+        "YUNSHU_APC_RESERVE_GB",
+        "YUNSHU_APC_DISK",
+        "YUNSHU_APC_DISK_DIR",
+        "YUNSHU_APC_PERSIST",
         "YUNSHU_KV_PRECISION",
-        "YUNSHU_VLM_APC_DISK_GB",
+        "YUNSHU_APC_DISK_GB",
         "YUNSHU_PREFILL_MATMUL",
         "YUNSHU_PREFILL_BUFFER_CACHE_GB",
         "YUNSHU_PREFILL_GDN",
         "YUNSHU_PREFILL_ATTENTION",
-        "YUNSHU_VLM_APC_DISK_TIERS",
-        "YUNSHU_VLM_APC_DISK_ENCODING",
-        "YUNSHU_VLM_APC_WARM",
-        "YUNSHU_VLM_APC_WARM_SHARE",
+        "YUNSHU_APC_DISK_TIERS",
+        "YUNSHU_APC_DISK_ENCODING",
+        "YUNSHU_APC_WARM",
+        "YUNSHU_APC_WARM_SHARE",
         "YUNSHU_MTP",
-        "YUNSHU_VLM_DRAFT",
+        "YUNSHU_DRAFT",
         "YUNSHU_MTP_BLOCK_SIZE",
         "YUNSHU_SPEC_COPY_ROWS",
         "YUNSHU_DRAFT_BITS",
@@ -545,7 +545,7 @@ _RESTART = frozenset(
         "YUNSHU_ANE_FFN_MIN_ROWS",
         "YUNSHU_ANE_FFN_CACHE",
         "YUNSHU_ANE_FFN_TRACE",
-        "YUNSHU_VLM_APC_DRAFT_WINDOW_GB",
+        "YUNSHU_APC_DRAFT_WINDOW_GB",
         "YUNSHU_MODEL",
         "YUNSHU_MULTI_MODEL",
         "YUNSHU_MODELS_DIR",
@@ -596,7 +596,7 @@ _RESTART = frozenset(
         "YUNSHU_EVALS_DIR",
         "YUNSHU_CHAT_COMPLETIONS_DIR",
         "YUNSHU_CHAT_COMPLETIONS_MAX",
-        "YUNSHU_VLM_MAX_VIDEO_BYTES",
+        "YUNSHU_MEDIA_MAX_VIDEO_BYTES",
         "YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT",
         "YUNSHU_WEB_SEARCH_HEALTH_FILE",
         "YUNSHU_WEB_MWMBL",

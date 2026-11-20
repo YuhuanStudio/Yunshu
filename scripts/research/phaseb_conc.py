@@ -46,7 +46,7 @@ def parser():
     p.add_argument(
         "--draft",
         default=None,
-        help="YUNSHU_VLM_DRAFT value: a drafter directory, or mtp (checkpoint MTP head)",
+        help="YUNSHU_DRAFT value: a drafter directory, or mtp (checkpoint MTP head)",
     )
     p.add_argument(
         "--cand-env",
@@ -420,10 +420,10 @@ def main():
             t.YUNSHU_SRC = str(a.base_src if arm == "base" else a.cand_src)
             home = t.OUT / "apc" / arm
             env = dict(
-                YUNSHU_VLM_APC_DISK="0",
-                YUNSHU_VLM_APC_MEMORY_GB="0",
-                YUNSHU_VLM_APC_DISK_DIR=str(home),
-                YUNSHU_VLM_DRAFT="off" if arm == "off" else a.draft,
+                YUNSHU_APC_DISK="0",
+                YUNSHU_APC_MEMORY_GB="0",
+                YUNSHU_APC_DISK_DIR=str(home),
+                YUNSHU_DRAFT="off" if arm == "off" else a.draft,
                 YUNSHU_NEXT_TURN_PREFILL="off",
                 YUNSHU_CONSOLE="0",
             )

@@ -27,7 +27,7 @@ def test_non_qwen_family_gets_runner_without_speculative_decode(monkeypatch):
     monkeypatch.setattr(
         "mlx_vlm.apc.model_apc_plan", lambda lm: SimpleNamespace(restorable=False)
     )
-    monkeypatch.setenv("YUNSHU_VLM_DRAFT", "/nonexistent/drafter")
+    monkeypatch.setenv("YUNSHU_DRAFT", "/nonexistent/drafter")
 
     def _no_spec(*a, **k):
         raise AssertionError("speculative decoding set up for a non-Qwen family")
@@ -189,8 +189,8 @@ def test_restorable_sliding_window_family_gets_checkpoint_apc(monkeypatch):
     eng._model = SimpleNamespace(language_model=lm)
     eng._processor = object()
     eng._mx_large_model = False
-    monkeypatch.setenv("YUNSHU_VLM_APC_MEMORY_GB", "1")
-    monkeypatch.setenv("YUNSHU_VLM_APC_DISK", "0")
+    monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "1")
+    monkeypatch.setenv("YUNSHU_APC_DISK", "0")
     monkeypatch.setattr(eng, "_install_apc_identity", lambda lm: None)
     # Real Apple GPU path: a paravirtual-Metal VM (the CI runner) deliberately serves
     # the stock runner without APC, which tests/unit/test_paravirtual_metal.py covers.

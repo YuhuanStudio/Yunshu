@@ -1,0 +1,102 @@
+"""Measure the measurer (METHOD_CHANGES M24): how often an A/B run reaches a decisive verdict, what it costs, how small a speed
+change it can see, and how often an A/A run raises a false alarm.
+
+Reads ``<results>/ab/*/verdict.json`` (CPU only). ``python -m yunshu_verify.scoreboard [--since-days N] [--json]``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import statistics
+import time
+from collections import Counter, defaultdict
+from pathlib import Path
+
+DEFAULT_RESULTS = Path("/Volumes/P5Plus/yunshu-build/verify-results")
+DECISIVE = ("PASS", "FAIL")
+
+
+def load_runs(results: Path, since: float = 0.0) -> list[dict]:
+    runs = []
+    for f in sorted((results / "ab").glob("*/verdict.json")):
+        try:
+            v = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(v, dict) and float(v.get("started") or 0) >= since:
+            runs.append(v)
+    return runs
+
+
+def is_aa(run: dict) -> bool:
+    label = str(run.get("label", "")).lower()
+    return label.startswith("aa") or "-aa-" in label or label.startswith("ab-aa")
+
+
+def _norm(status: str | None) -> str:
+    s = (status or "?").upper()
+    return "INFRA" if s.startswith("INFRA") else s
+
+
+def scoreboard(runs: list[dict]) -> dict:
+    overall = Counter(_norm(r.get("overall")) for r in runs)
+    n = len(runs)
+    decisive = sum(overall[k] for k in DECISIVE)
+    gpu_min = sum(float(r.get("gpu_minutes") or 0) for r in runs)
+    stages: dict[str, Counter] = defaultdict(Counter)
+    mde: dict[str, list[float]] = defaultdict(list)
+    for r in runs:
+        for s in r.get("stages", []):
+            stages[s.get("name", "?")][_norm(s.get("status"))] += 1
+            if s.get("name") == "speed":
+                for c in (s.get("numbers") or {}).get("cells", []):
+                    if isinstance(c.get("limit_pct"), (int, float)):
+                        mde[c.get("metric", "?")].append(float(c["limit_pct"]))
+    aa = [r for r in runs if is_aa(r)]
+    aa_bad = [r for r in aa if _norm(r.get("overall")) in ("FAIL", "INCONCLUSIVE")]
+    return {
+        "runs": n,
+        "overall": dict(overall),
+        "decisive_rate": decisive / n if n else None,
+        "infra_rate": overall["INFRA"] / n if n else None,
+        "gpu_min_total": round(gpu_min, 1),
+        "gpu_min_per_decisive": round(gpu_min / decisive, 2) if decisive else None,
+        "stages": {k: dict(v) for k, v in sorted(stages.items())},
+        "speed_mde_pct_median": {k: round(statistics.median(v), 2) for k, v in sorted(mde.items())},
+        "aa_runs": len(aa),
+        "aa_false_alarm_rate": len(aa_bad) / len(aa) if aa else None,
+    }
+
+
+def render(sb: dict) -> str:
+    pct = lambda x: "n/a" if x is None else f"{100 * x:.0f}%"  # noqa: E731
+    o = sb["overall"]
+    lines = [
+        f"A/B runs {sb['runs']}: " + " ".join(f"{k} {v}" for k, v in sorted(o.items())),
+        f"decisive (PASS+FAIL) {pct(sb['decisive_rate'])}, INFRA {pct(sb['infra_rate'])}, "
+        f"GPU-min per decisive verdict {sb['gpu_min_per_decisive']} (total {sb['gpu_min_total']} min)",
+        f"A/A false alarms {pct(sb['aa_false_alarm_rate'])} of {sb['aa_runs']} A/A runs",
+    ]
+    sp = sb["stages"].get("speed")
+    if sp:
+        lines.append("speed cells: " + " ".join(f"{k} {v}" for k, v in sorted(sp.items())))
+    if sb["speed_mde_pct_median"]:
+        lines.append("speed MDE (median limit %): " + ", ".join(f"{k} {v}" for k, v in sb["speed_mde_pct_median"].items()))
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--results", type=Path, default=DEFAULT_RESULTS)
+    ap.add_argument("--since-days", type=float, default=0.0)
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    since = time.time() - a.since_days * 86400 if a.since_days else 0.0
+    sb = scoreboard(load_runs(a.results, since))
+    print(json.dumps(sb, indent=1) if a.json else render(sb))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

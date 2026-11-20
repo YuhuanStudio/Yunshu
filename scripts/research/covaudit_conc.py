@@ -213,7 +213,7 @@ def main(argv=None) -> int:
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     home = Path(a.home or f"/Volumes/P5Plus/yunshu-build/covaudit/home-{out.stem}")
-    sets = ["YUNSHU_VLM_APC_MEMORY_GB=0", "YUNSHU_VLM_APC_DISK=0", *a.set]
+    sets = ["YUNSHU_APC_MEMORY_GB=0", "YUNSHU_APC_DISK=0", *a.set]
     srv = Srv(a.model, a.src, home, out.with_suffix(".server.log"), sets)
     rc = 2
     try:

@@ -21,7 +21,7 @@ def _model(root, hidden, nested=False):
 
 
 def test_anenative_gate1_drafter_is_model_matched(tmp_path, monkeypatch):
-    """anenative_gate1 set YUNSHU_VLM_DRAFT to the 27B drafter for every target (g)."""
+    """anenative_gate1 set YUNSHU_DRAFT to the 27B drafter for every target (g)."""
     spec = importlib.util.spec_from_file_location(
         "tfbench_gate1", ROOT / "scripts/research/tfbench.py"
     )

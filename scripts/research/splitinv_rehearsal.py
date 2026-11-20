@@ -87,10 +87,10 @@ def main():
 
     prompt = t.decode_prompt(a.kind, a.ctx, True)
     env = {
-        "YUNSHU_VLM_APC_DISK": "0",
-        "YUNSHU_VLM_DRAFT": t.D,
+        "YUNSHU_APC_DISK": "0",
+        "YUNSHU_DRAFT": t.D,
         "YUNSHU_NEXT_TURN_DELAY_S": "0",
-        "YUNSHU_VLM_APC_DISK_DIR": str(
+        "YUNSHU_APC_DISK_DIR": str(
             a.apc_dir or "/Volumes/Micron/yunshu-apc/splitinv-rehearsal"
         ),
     }
@@ -196,7 +196,7 @@ def main():
     # follow-up bodies from scratch. Cross-version outputs are not compared here.
     server = t.start_server(
         "yunshu",
-        {**env, "YUNSHU_NEXT_TURN_PREFILL": "off", "YUNSHU_VLM_APC_MEMORY_GB": "0"},
+        {**env, "YUNSHU_NEXT_TURN_PREFILL": "off", "YUNSHU_APC_MEMORY_GB": "0"},
         f"splitinv-plain-{a.ctx}-{a.kind}",
     )
     try:

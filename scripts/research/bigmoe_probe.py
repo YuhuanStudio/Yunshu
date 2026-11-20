@@ -131,8 +131,8 @@ def run(args):
         "0",
     ]
     for setting in [
-        "YUNSHU_VLM_DRAFT=off",
-        "YUNSHU_VLM_APC_MEMORY_GB=0",
+        "YUNSHU_DRAFT=off",
+        "YUNSHU_APC_MEMORY_GB=0",
         "YUNSHU_PREFILL_BUFFER_CACHE_GB=0",
         "YUNSHU_FOOTPRINT_SAMPLE_MS=20",
     ]:

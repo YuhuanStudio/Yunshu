@@ -42,19 +42,19 @@ flowchart LR
 
 - **命中等於未命中。** 命中會精確還原儲存的 checkpoint，而在 split-invariant 路徑上冷預填使用的分段相同，所以 token 一致。`tests/unit/test_apc_identity_probe.py` 與 `tests/unit/test_apc_canonical_prefill.py` 涵蓋此項，快取工作的輸出一致性檢查也比較了 HOT、WARM-lossless、SSD 與冷請求的 greedy 文字。
 - **WARM lossless 與 SSD 位元精確。** SSD 層永遠儲存精確狀態，即使 WARM 是有損的。損毀或檢查碼驗證失敗的條目會被丟棄，查詢會落到下一層或重算。
-- **有損需明確啟用。** `YUNSHU_VLM_APC_WARM=int8` 或 `int4` 會量化 WARM 層的 K/V，且永遠不會成為預設。
+- **有損需明確啟用。** `YUNSHU_APC_WARM=int8` 或 `int4` 會量化 WARM 層的 K/V，且永遠不會成為預設。
 - **磁碟安全。** 一個預算涵蓋整個快取根目錄；過期的命名空間優先清除；保留剩餘空間下限；寫入錯誤只丟棄該 checkpoint，不影響進行中的請求。
 
 ## 設定
 
 | 設定 | 預設 | 作用 |
 |---|---|---|
-| `YUNSHU_VLM_APC_MEMORY_GB` | 推算（見上） | RAM 預算（GiB）；`0` 停用快取 |
-| `YUNSHU_VLM_APC_DISK` | 開啟 | SSD 層；`0` 表示僅用 RAM |
-| `YUNSHU_VLM_APC_DISK_GB` | 磁碟區的四分之一，最多 64 GiB | 整個快取目錄的容量上限 |
-| `YUNSHU_VLM_APC_WARM` | `off` | `lossless`、`int8` 或 `int4` 緊湊 RAM 層 |
-| `YUNSHU_VLM_APC_WARM_SHARE` | `0.4` | WARM 層佔 APC RAM 預算的比例 |
-| `YUNSHU_VLM_APC_DISK_TIERS` | 未設定 | 較低的儲存層，`PATH[@GiB],...` |
+| `YUNSHU_APC_MEMORY_GB` | 推算（見上） | RAM 預算（GiB）；`0` 停用快取 |
+| `YUNSHU_APC_DISK` | 開啟 | SSD 層；`0` 表示僅用 RAM |
+| `YUNSHU_APC_DISK_GB` | 磁碟區的四分之一，最多 64 GiB | 整個快取目錄的容量上限 |
+| `YUNSHU_APC_WARM` | `off` | `lossless`、`int8` 或 `int4` 緊湊 RAM 層 |
+| `YUNSHU_APC_WARM_SHARE` | `0.4` | WARM 層佔 APC RAM 預算的比例 |
+| `YUNSHU_APC_DISK_TIERS` | 未設定 | 較低的儲存層，`PATH[@GiB],...` |
 | `YUNSHU_PREFIX_MAX_ENTRIES` | `64` | 文字快速路徑 `KVPrefixCache` 的條目數 |
 
 文字快速路徑有自己的快取（`KVPrefixCache`），其 SSD 層需明確啟用（`YUNSHU_SSD_CACHE`）。

@@ -75,7 +75,7 @@ curl -i http://127.0.0.1:8000/health/ready
 </Accordion>
 <Accordion title="目前使用哪一條推測路徑？">
 
-`yunshu doctor -m <model>` 會印出 `speculative` 列，啟動記錄中也有 `Speculative decoding:` 一行。在模型目錄或 Hugging Face 快取中找到相符的 DFlash2 drafter 時，會自動採用。`YUNSHU_VLM_DRAFT=mtp` 強制使用檢查點的 MTP 頭，`YUNSHU_VLM_DRAFT=off` 關閉草稿生成，給目錄路徑則指定特定的 drafter。若自動選到的 drafter 無法載入，伺服器會記錄警告並退回 MTP。
+`yunshu doctor -m <model>` 會印出 `speculative` 列，啟動記錄中也有 `Speculative decoding:` 一行。在模型目錄或 Hugging Face 快取中找到相符的 DFlash2 drafter 時，會自動採用。`YUNSHU_DRAFT=mtp` 強制使用檢查點的 MTP 頭，`YUNSHU_DRAFT=off` 關閉草稿生成，給目錄路徑則指定特定的 drafter。若自動選到的 drafter 無法載入，伺服器會記錄警告並退回 MTP。
 
 </Accordion>
 <Accordion title="錯誤的設定使啟動中止">
@@ -140,7 +140,7 @@ yunshu cache gc            # 回報可以移除的內容
 yunshu cache gc --apply    # 移除被截斷、損毀與舊格式的項目，並修剪到上限
 ```
 
-`YUNSHU_VLM_APC_DISK=0` 會讓前綴快取只留在 RAM。請見[提示快取](/docs/guides/prompt-caching)。
+`YUNSHU_APC_DISK=0` 會讓前綴快取只留在 RAM。請見[提示快取](/docs/guides/prompt-caching)。
 
 ## 回報錯誤
 

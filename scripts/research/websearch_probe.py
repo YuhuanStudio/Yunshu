@@ -67,7 +67,7 @@ def main(argv=None):
         opts = [
             f"YUNSHU_SEARXNG_URL={fake.url}",
             "YUNSHU_WEB_SEARCH_PROVIDER=searxng",
-            "YUNSHU_VLM_APC_DISK=0",
+            "YUNSHU_APC_DISK=0",
             "YUNSHU_WEB_FETCH_ALLOW_PRIVATE=1",
         ]
         if not a.baseline:

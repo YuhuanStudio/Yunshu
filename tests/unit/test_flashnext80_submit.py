@@ -22,7 +22,7 @@ def test_accepts_valid_and_rejects_bad_arguments():
     )
     assert fs.check_command(cmd("--no-such-flag")) is not None
     # the zsh word-splitting bug: one argument holding two words
-    assert fs.check_command(cmd("--env YUNSHU_VLM_DRAFT=off")) is not None
+    assert fs.check_command(cmd("--env YUNSHU_DRAFT=off")) is not None
 
 
 def test_split_and_refusal(monkeypatch, capsys):

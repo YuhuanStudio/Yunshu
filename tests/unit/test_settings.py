@@ -334,3 +334,60 @@ def test_config_source_change_rechecks_at_once(tmp_path, monkeypatch):
     assert settings.get("YUNSHU_DEFAULT_MAX_TOKENS") == 1
     monkeypatch.setenv("YUNSHU_CONFIG", str(b))
     assert settings.get("YUNSHU_DEFAULT_MAX_TOKENS") == 2
+
+
+# ── renamed settings (no alias, no compatibility layer) ─────────────────
+
+# Old -> new names of the q5c rename. The old spelling is built from parts so this file
+# is the one place it is written out; the static scan below skips this file.
+_OLD_PREFIX = "YUNSHU_" + "VLM_"
+RENAMED = {
+    _OLD_PREFIX + "APC_DISK": "YUNSHU_APC_DISK",
+    _OLD_PREFIX + "APC_DISK_DIR": "YUNSHU_APC_DISK_DIR",
+    _OLD_PREFIX + "APC_DISK_ENCODING": "YUNSHU_APC_DISK_ENCODING",
+    _OLD_PREFIX + "APC_DISK_GB": "YUNSHU_APC_DISK_GB",
+    _OLD_PREFIX + "APC_DISK_TIERS": "YUNSHU_APC_DISK_TIERS",
+    _OLD_PREFIX + "APC_DRAFT_WINDOW_GB": "YUNSHU_APC_DRAFT_WINDOW_GB",
+    _OLD_PREFIX + "APC_MEMORY_GB": "YUNSHU_APC_MEMORY_GB",
+    _OLD_PREFIX + "APC_PERSIST": "YUNSHU_APC_PERSIST",
+    _OLD_PREFIX + "APC_RESERVE_GB": "YUNSHU_APC_RESERVE_GB",
+    _OLD_PREFIX + "APC_WARM": "YUNSHU_APC_WARM",
+    _OLD_PREFIX + "APC_WARM_SHARE": "YUNSHU_APC_WARM_SHARE",
+    _OLD_PREFIX + "DRAFT": "YUNSHU_DRAFT",
+    _OLD_PREFIX + "MAX_IMAGE_BYTES": "YUNSHU_MEDIA_MAX_IMAGE_BYTES",
+    _OLD_PREFIX + "MAX_VIDEO_BYTES": "YUNSHU_MEDIA_MAX_VIDEO_BYTES",
+    _OLD_PREFIX + "INSECURE_SSL": "YUNSHU_MEDIA_INSECURE_SSL",
+}
+
+
+def test_renamed_settings_registered_under_new_names_only():
+    assert len(RENAMED) == 15
+    assert not set(RENAMED) & set(settings.REGISTRY)
+    assert set(RENAMED.values()) <= set(settings.REGISTRY)
+
+
+def test_old_renamed_name_is_an_unknown_setting(monkeypatch):
+    old = _OLD_PREFIX + "DRAFT"
+    names = dict(settings.unknown_names({old: "mtp"}))
+    assert old in names
+    assert "YUNSHU_DRAFT" in names[old]
+
+
+def test_no_old_vlm_setting_spelling_in_code_or_tests():
+    scanned = 0
+    hits = []
+    for root in ("python", "tests", "scripts"):
+        for path in (ROOT / root).rglob("*"):
+            if not path.is_file() or "__pycache__" in path.parts:
+                continue
+            if path.resolve() == Path(__file__).resolve():
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            scanned += 1
+            if _OLD_PREFIX in text:
+                hits.append(str(path.relative_to(ROOT)))
+    assert scanned > 100
+    assert hits == []

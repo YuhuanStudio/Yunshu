@@ -331,6 +331,8 @@ def summarize(w: Workload, base: list[float], cand: list[float], tol_pct: float 
         verdict = "ok"
     else:
         verdict = "inconclusive"
+    # M28: significantly worse but under the magnitude floor (the tolerance) is real, reported, and not a regression
+    real_under_floor = verdict == "ok" and worse_lo > 0 and not small
     drift = {a: f for a, f in ((a, drift_of(x, group)) for a, x in (("base", base), ("cand", cand))) if f}
     if drift:  # fails closed: a number that moves with the repeat index is not a measurement of either arm
         verdict = "drift"
@@ -347,6 +349,7 @@ def summarize(w: Workload, base: list[float], cand: list[float], tol_pct: float 
         "mde_pct": round((hi - lo) / 2.0, 2) if math.isfinite(hi - lo) else None,
         "tol_pct": tol_pct,
         "worse_pct": round(worse_med, 2),
+        "real_under_floor": real_under_floor,
         "verdict": verdict,
     }
 
@@ -504,6 +507,25 @@ def ready(w: Workload, row: dict) -> bool:
     return mde is not None and mde <= WIDTH_PCT["decode" if w.higher_is_better else "ttft"]
 
 
+EARLY_CONF = 0.99  # peeking at every block spends alpha: an early stop on a decisive three-valued verdict needs this wider interval
+
+
+def decisive_early(w: Workload, base: list[float], cand: list[float], tol_pct: float, group: int = 1) -> str | None:
+    """M29 (Pinpoint-style): the verdict a cell already has at EARLY_CONF, or None while it is undecided. Only undecided cells keep
+    sampling; the final verdict is still read from the 95 % interval."""
+    d = grouped(deltas_pct(base, cand), group)
+    if len(d) < min_n(w, group):
+        return None
+    lo, hi = bootstrap_ci(d, conf=EARLY_CONF)
+    sign = -1.0 if w.higher_is_better else 1.0
+    worse_lo, worse_hi = (sign * hi, sign * lo) if sign < 0 else (lo, hi)
+    if worse_lo > tol_pct:
+        return "regression"
+    if worse_hi < tol_pct:
+        return "ok"
+    return None
+
+
 def decide(run: Run, live: list[Workload], block: int, tol_pct: float, group: int = 1) -> list[Workload]:
     """The workloads still sampling after ``block`` blocks: those whose interval is not narrow enough and whose cap is not reached."""
     nxt = []
@@ -513,8 +535,11 @@ def decide(run: Run, live: list[Workload], block: int, tol_pct: float, group: in
             continue
         p = run.pairs[w.name]
         row = summarize(w, p["base"], p["cand"], tol_pct, group)
+        early = decisive_early(w, p["base"], p["cand"], tol_pct, group)
         if ready(w, row):
             run.stopped[w.name] = f"interval narrow enough after {row['n_pairs']} {'pairs' if group == 1 else 'arm swaps'}"
+        elif early is not None:
+            run.stopped[w.name] = f"decisive ({early}) at {EARLY_CONF:.0%} after {row['n_pairs']} {'pairs' if group == 1 else 'arm swaps'}"
         elif row["n_pairs"] * group >= w.max_pairs:
             run.stopped[w.name] = f"pair cap {w.max_pairs}"
         else:
