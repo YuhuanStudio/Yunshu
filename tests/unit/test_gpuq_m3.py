@@ -32,7 +32,11 @@ def _scrub_inherited_env(monkeypatch):
     path in BASH_FUNC_run%%, so every helper-run test saw a second checkout, 2026-11-20), and a
     PYTHONPATH into either. Each test names its own checkouts, so these are removed."""
     for key, value in list(os.environ.items()):
-        if key.startswith("BASH_FUNC_") or "/verify/trees/" in value or "/.m3-wt/" in value:
+        if (
+            key.startswith("BASH_FUNC_")
+            or "/verify/trees/" in value
+            or "/.m3-wt/" in value
+        ):
             monkeypatch.delenv(key)
     monkeypatch.delenv("PYTHONPATH", raising=False)
 
