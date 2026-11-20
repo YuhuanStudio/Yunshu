@@ -15,6 +15,7 @@ from . import (
     abrun,
     coldab,
     executors,
+    housekeeping,
     m3,
     manifest,
     nightly,
@@ -24,6 +25,7 @@ from . import (
     session,
 )
 from . import coverage as cov
+from .gpuq import Gpuq
 from .sources.models import load_catalog
 from .store import ResultStore
 
@@ -447,6 +449,7 @@ def cmd_nightly(a) -> int:
     work (priority -1: preempted by it, started only when serving is idle). `--report` compares the stored nightly runs instead."""
     if a.report:
         return nightly.report(ResultStore(a.results))
+    housekeeping.run(apply=not a.dry_run)  # old verify trees and merged branches (R-6)
     rows = [
         e for e in load_catalog() if e.get("nightly") and "m5" in e["devices"]
     ]
@@ -473,6 +476,45 @@ def cmd_nightly(a) -> int:
                                 models_dir=a.models_dir, results=a.results, record_golden=False)  # fmt: skip
         failed += 1 if cmd_gpu(ns) else 0
     return 1 if failed else 0
+
+
+def cmd_refequiv(a) -> int:
+    """Refactor equivalence of two commits on one catalog model: Metal dispatch trace + host overhead per round (one gpuq job)."""
+    from .refequiv import runner as rq
+
+    entry = session.catalog_entry(a.model)
+    if "m5" not in entry["devices"]:
+        print(f"{a.model}: not an M5 catalog model", file=sys.stderr)
+        return 2
+    model_dir = next((d / entry["dir"] for d in session.model_dirs(a.models_dir) if (d / entry["dir"]).exists()), None)
+    if model_dir is None:
+        print(f"{a.model}: checkpoint {entry['dir']} not found in {[str(d) for d in session.model_dirs(a.models_dir)]}", file=sys.stderr)
+        return 2
+    base, cand = abrun.resolve_arm("base", a.base), abrun.resolve_arm("cand", a.cand, pin=True)
+    if queue.TREE is None:  # PM-SNAPSHOT-RULE: the queued job runs the tool from a frozen copy, not the live worktree
+        queue.TREE = queue.snapshot_tree()
+        print(f"refequiv tool tree: {queue.TREE}")
+    tool_tree = queue.TREE
+    modes = a.mode or ["mtp"] + (["dflash"] if "dflash" in entry.get("traits", ()) else [])
+    out = Path(a.results or os.environ.get("YUNSHU_VERIFY_RESULTS", "/Volumes/P5Plus/yunshu-build/verify-results")) / "refequiv" / f"{base.commit[:8]}-{cand.commit[:8]}-{entry['id']}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    argv = [sys.executable, "-m", "yunshu_verify.refequiv.runner", "--base-tree", str(base.path), "--cand-tree", str(cand.path),
+            "--model", str(model_dir), "--reps", str(a.reps), "--steps", str(a.steps), "--out", str(out)]  # fmt: skip
+    for m in modes:
+        argv += ["--mode", m]
+    g = Gpuq()
+    jid = g.submit(f"verify2-refequiv-{entry['id']}", ["env", f"PYTHONPATH={tool_tree}/python", *argv], timeout_min=10 + 6 * len(modes),
+                   mem_gb=float(entry.get("mem_gb", 60)) * 2, priority=a.priority, quiet=True)  # fmt: skip
+    print(f"refequiv {base.commit[:8]} -> {cand.commit[:8]} on {entry['id']} ({','.join(modes)}): gpuq job {jid}")
+    job = g.wait(jid)
+    print(g.log_tail(jid, 30))
+    if not out.exists():
+        print(f"no result written ({job.state} rc={job.rc})", file=sys.stderr)
+        return 2
+    results = json.loads(out.read_text())
+    a.refequiv_results = results
+    print("\n".join(rq.describe(r) for r in results))
+    return 1 if any(r["status"] == "FAIL" for r in results) else 0
 
 
 def cmd_cold_ab_worker(a) -> int:
@@ -582,6 +624,38 @@ def a_root() -> Path:
     return default_root()
 
 
+def _refactor_gate(a) -> int | None:
+    """Refactor equivalence first for a candidate that declares itself lossless / a refactor (``refactorgate``). None: go on with the
+    (possibly shortened) suite; an int: the gate decided (a FAIL or an error ends the run)."""
+    from . import refactorgate
+
+    if getattr(a, "no_refequiv", False) or a.cand is None or a.base is None:
+        return None
+    try:
+        cand = abrun.resolve_arm("cand", a.cand, pin=True)
+        message = abrun.git("log", "-1", "--format=%B", cand.commit)
+    except (ValueError, abrun.InfraError):
+        return None
+    if not (getattr(a, "refactor", False) or refactorgate.declares_lossless(message)):
+        return None
+    if a.env or a.cand_env or a.base_env:
+        print("yunshu-verify ab: refequiv gate skipped (the arms differ by environment, not only by code)")
+        return None
+    ns = argparse.Namespace(base=a.base, cand=a.cand, model=a.model, mode=None, reps=12, steps=24, priority=2, models_dir=a.models_dir, results=None)
+    rc = cmd_refequiv(ns)
+    if rc:
+        print("yunshu-verify ab: refequiv FAILED: not equivalent (or no result); the suite does not run", file=sys.stderr)
+        return rc
+    suite, stages = ab.parse_suite(a.suite)
+    kept, why = refactorgate.stages_after_gate(stages, ns.refequiv_results)
+    print(f"yunshu-verify ab: {why}")
+    if kept != stages:
+        if not kept:
+            return 0
+        a.suite = ",".join(kept)
+    return None
+
+
 def cmd_ab(a) -> int:
     """Base against candidate: paired interleaved rounds, one server load per arm per round, one verdict (docs/guides/VERIFICATION.md)."""
     import subprocess
@@ -624,6 +698,9 @@ def cmd_ab(a) -> int:
                              env=dict(os.environ, PYTHONPATH=f"{REPO_ROOT / 'python'}:{REPO_ROOT}"), cwd=str(REPO_ROOT))
         print(f"detached pid {p.pid}; run dir {rd}\nfollow: yunshu-verify ab-status {rd}   yunshu-verify ab-wait {rd}")
         return 0
+    rc = _refactor_gate(a)  # in the run itself (a detached submission runs it in its child), never before validation
+    if rc is not None:
+        return rc
     if queue.TREE is None and not a.no_snapshot:
         queue.TREE = queue.snapshot_tree()
         print(f"harness tree: {queue.TREE}")
@@ -962,6 +1039,17 @@ def main(argv: list[str] | None = None) -> int:
         help="run the session from this checkout instead of a frozen copy of HEAD",
     )
     g.set_defaults(fn=cmd_gpu)
+    re_ = sub.add_parser("refequiv", help="refactor equivalence: Metal dispatch trace + host overhead per round, base vs cand (decides whether speed pairs are needed)")
+    re_.add_argument("--base", required=True, help="git ref or checkout")
+    re_.add_argument("--cand", required=True, help="git ref or checkout (pinned to its commit)")
+    re_.add_argument("--model", required=True, help="catalog model id")
+    re_.add_argument("--mode", action="append", choices=("mtp", "dflash", "plain"), help="default: mtp, plus dflash when the model has the trait")
+    re_.add_argument("--reps", type=int, default=12)
+    re_.add_argument("--steps", type=int, default=24)
+    re_.add_argument("--priority", type=int, default=2)
+    re_.add_argument("--models-dir")
+    re_.add_argument("--results")
+    re_.set_defaults(fn=cmd_refequiv)
     ni = sub.add_parser(
         "nightly",
         help="the nightly tier over the catalog's nightly models, idle-gated, inside a GPU budget",
@@ -1030,6 +1118,8 @@ def main(argv: list[str] | None = None) -> int:
     ab_.add_argument("--mmlu-n", type=int, dest="mmlu_n", help="quality: paired MMLU-Pro items (default 200; 300 for quality-think)")
     ab_.add_argument("--quality-thinking", action="store_true", help="quality: thinking-mode MMLU-Pro with 16K-token replies")
     ab_.add_argument("--probe-ms-tol", type=float, dest="probe_ms_tol", help="probe: ms/round tolerance in percent (default 3)")
+    ab_.add_argument("--refactor", action="store_true", help="run refactor equivalence first (automatic for a candidate commit whose subject starts 'refactor' or that carries 'Lossless: yes')")
+    ab_.add_argument("--no-refequiv", action="store_true", help="skip the refactor equivalence gate")
     ab_.add_argument("--no-spec-off", action="store_true", help="skip the candidate spec-off arm (spec on == off)")
     ab_.add_argument("--base-not-ancestor-ok", action="store_true", help="run although the base has commits the candidate lacks")
     ab_.add_argument("--priority", type=int, default=3)

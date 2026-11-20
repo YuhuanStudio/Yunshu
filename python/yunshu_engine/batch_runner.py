@@ -1449,7 +1449,10 @@ class BatchRunner:
             owned = owned and bool(stored)
             if stored and plan is not None:
                 staged = _stage_standing(group, job, caches, copy=owned)
-        except Exception:  # an optimisation only: the next turn re-prefills
+        except Exception as exc:  # an optimisation only: the next turn re-prefills
+            from . import fallbacks
+
+            fallbacks.record("apc_store_failed", repr(exc))
             logger.warning("deferred decode-cache store failed", exc_info=True)
         finally:
             from .kernels.buffer_cache import offer_restore_buffers

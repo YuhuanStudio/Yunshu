@@ -10,6 +10,7 @@ from typing import Any, cast
 
 import mlx.core as mx
 
+from . import engagement
 from .constraint_eos import GrammarDeadEndError
 
 
@@ -47,6 +48,9 @@ class ConstraintProcessor:
         if fast is not None:
             mask = fast(self._tokenizer, logits.shape[-1])
             if mask is not None:
+                if not getattr(self, "_mask_counted", False):
+                    self._mask_counted = True  # once per request, not per token
+                    engagement.count("grammar_mask_fast")
                 return mx.where(mask, logits, mx.array(float("-inf"), logits.dtype))
         allowed = self._constraint.get_allowed_tokens(self._tokenizer, self._generated)
         if not allowed:

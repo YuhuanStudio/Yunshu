@@ -238,3 +238,65 @@ est_s = 30
 counters = ["lora_adapters"]
 # a request that names a registered adapter (the tiny generic checkpoint ships adapters/tiny-lora) runs a row with the per-row LoRA bank
 request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Name one colour."}], max_tokens = 8, temperature = 0, lora_adapter = "tiny-lora"}}]
+
+[cell.engaged_fast_top_logprobs]
+covers = ["feature:fast_top_logprobs@batch", "feature:fast_top_logprobs@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]
+est_s = 20
+counters = ["fast_top_logprobs"]
+# a request for top_logprobs takes the argpartition path (no full-vocabulary argsort)
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Name one colour."}], max_tokens = 6, temperature = 0, logprobs = true, top_logprobs = 3, enable_thinking = false}}]
+
+[cell.engaged_grammar_mask_fast]
+covers = ["feature:grammar_mask_fast@batch", "feature:grammar_mask_fast@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]
+est_s = 30
+counters = ["grammar_mask_fast"]
+# a JSON-schema request masks logits from the constraint's allowed_mask, not a per-token allowlist
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Give the capital of France as JSON."}], max_tokens = 48, temperature = 0, enable_thinking = false, response_format = {type = "json_schema", json_schema = {name = "capital", strict = true, schema = {type = "object", properties = {city = {type = "string"}}, required = ["city"], additionalProperties = false}}}}}]
+
+[cell.engaged_sampled_spec]
+covers = ["feature:sampled_spec@batch", "feature:sampled_spec@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["mtp_head"]
+tiers = ["release", "bringup"]
+env = {YUNSHU_VLM_DRAFT = "mtp"}
+est_s = 60
+counters = ["sampled_spec"]
+# a temperature > 0 request drafts with the position-keyed sampler (it equals serial sampling)
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Count from one to thirty in words."}], max_tokens = 96, temperature = 0.7, seed = 7, enable_thinking = false}}]
+
+[cell.engaged_cost_aware_depth]
+covers = ["feature:cost_aware_depth@batch"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["mtp_head"]
+tiers = ["release", "bringup"]
+env = {YUNSHU_VLM_DRAFT = "mtp"}
+est_s = 60
+counters = ["cost_aware_depth"]
+# a drafting round allocates its depth by expected tokens per ms
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Count from one to thirty in words."}], max_tokens = 96, temperature = 0, enable_thinking = false}}]
+
+[cell.engaged_tree_drafts]
+covers = ["feature:tree_drafts@batch"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["dflash"]
+tiers = ["release", "bringup"]
+est_s = 60
+counters = ["tree_drafts"]
+# a DFlash row verifies a tree-shaped draft window
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Count from one to thirty in words."}], max_tokens = 96, temperature = 0, enable_thinking = false}}]

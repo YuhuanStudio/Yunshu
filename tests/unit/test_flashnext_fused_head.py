@@ -8,6 +8,7 @@ streams must be equal."""
 from __future__ import annotations
 
 import asyncio
+import gc
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -42,6 +43,12 @@ def engine():
     asyncio.run(eng.start())
     yield eng
     asyncio.run(eng.stop())
+    del eng
+    gc.collect()
+    mx.clear_cache()
+    held = mx.get_active_memory() / 2**30
+    # HWV-4: a module-level table (flashnext._MLP_BLOCKS) kept the language model alive after stop(): 49 GiB for the rest of the suite
+    assert held < 8.0, f"engine.stop() left {held:.1f} GiB of MLX memory active"
 
 
 def _prompts():
