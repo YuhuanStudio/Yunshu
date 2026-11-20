@@ -21,7 +21,7 @@ import mlx.core as mx
 import mlx.nn as nn
 
 from yunshu_engine.blocks.mlp import _cat, _project
-from yunshu_engine.blocks.span import ATTN_BLOCK, LANE_TAIL, Segment  # noqa: F401 (re-export)
+from yunshu_engine.blocks.span import Segment
 
 EVAL_EVERY = 4  # layers between evaluations of a prefill forward
 PROFILE: dict[str, float] | None = None  # research: stage name -> synchronized seconds
@@ -316,4 +316,4 @@ def _float_head(module: Any) -> bool:
     return type(module) in (nn.Linear, nn.Embedding)
 
 
-__all__ = ["Segment", "forward", "lane_forward", "logits", "supports"]
+__all__ = ["forward", "lane_forward", "logits", "supports"]

@@ -865,7 +865,8 @@ def test_media_prompt_embeds_and_positions_match_the_token_path(tiny):
     features are scattered in) prefills and generates exactly what the same prompt does as tokens
     when the embeddings are the token embeddings and the positions the plain sequence; positions
     with a gap (an image grid's jump) are consumed: the hidden states differ."""
-    from yunshu_engine.arch.qwen35.forward import Segment, lane_forward
+    from yunshu_engine.arch.qwen35.forward import lane_forward
+    from yunshu_engine.blocks.span import Segment
     from yunshu_engine.round_driver import driver as drv
 
     lm, drafter = tiny
@@ -1038,8 +1039,9 @@ def test_short_tail_attends_through_the_dense_lane_kernel(tiny, monkeypatch):
     """A 1..8-row tail forward turns main's dense lane on for its duration (single-row KVCache
     attention of <= 8 query rows on the ragged token-tile kernel) and restores the previous state;
     9 rows and more keep the prefill attention untouched."""
-    from yunshu_engine.arch.qwen35.forward import Segment, lane_forward
+    from yunshu_engine.arch.qwen35.forward import lane_forward
     from yunshu_engine.blocks import kv as ragged_kv
+    from yunshu_engine.blocks.span import Segment
 
     lm, _ = tiny
     cache = lm.make_cache()
@@ -1117,7 +1119,8 @@ def test_presence_penalty_keeps_the_mtp_row_drafting_and_equal_plain_decode(samp
 
 
 def test_packed_prompt_logprobs(tiny):
-    from yunshu_engine.arch.qwen35.forward import Segment, lane_forward, logits
+    from yunshu_engine.arch.qwen35.forward import lane_forward, logits
+    from yunshu_engine.blocks.span import Segment
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     lm, _ = tiny

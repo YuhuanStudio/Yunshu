@@ -1209,13 +1209,13 @@ class VLMBatchRunner:
                 return False
             from mlx_vlm.apc import snapshot_prompt_cache_row
 
-            from yunshu_engine.arch.qwen35 import dflash_apc_window
+            from yunshu_engine.blocks import window_store
 
             rows = snapshot_prompt_cache_row(caches, 0, clone=False)
             if rows is None:
                 return False
             offer(tokens[:held], rows, extra_hash=salt)
-            window = dflash_apc_window.store_decode_window(
+            window = window_store.store_decode_window(
                 tokens[:held], salt, tail=window_tail
             )
             logger.info(
@@ -1237,10 +1237,10 @@ class VLMBatchRunner:
         t1 = time.perf_counter()
         window = False
         if stored:
-            from yunshu_engine.arch.qwen35 import dflash_apc_window
+            from yunshu_engine.blocks import window_store
 
             # the drafter's context window that ends at this cache (DFlash lane)
-            window = dflash_apc_window.store_decode_window(
+            window = window_store.store_decode_window(
                 tokens[:held], salt, tail=window_tail
             )
         t2 = time.perf_counter()
@@ -1366,7 +1366,7 @@ class VLMBatchRunner:
         (~45 ms at 8K) ran ahead of whatever request came next, so the same prompt sent again
         waited for it (8K warm TTFT 20 -> 58 ms). It is stored when the next request is this
         conversation's follow-up (before its lookup) or when the runner goes idle."""
-        from yunshu_engine.arch.qwen35 import dflash_apc_window
+        from yunshu_engine.blocks import window_store
 
         if self.__dict__.get("_decode_pending") is not None:
             # A newer reply finished before the runner went idle: the older one is stored
@@ -1385,7 +1385,7 @@ class VLMBatchRunner:
 
                 with contextlib.suppress(Exception):
                     offer_restore_buffers(unclaimed[1])
-        pending = (group, job, list(caches), dflash_apc_window.take_decode_tail())
+        pending = (group, job, list(caches), window_store.take_decode_tail())
         self._decode_pending = pending
         executor = getattr(self, "_executor", None)
         if executor is None:

@@ -2782,11 +2782,11 @@ class VLMEngine:
             self._attach_lower_tiers(disk, path, lower_specs)
         logger.info("APC disk tier at %s (cap %.0f GiB, root-wide)", disk.dir, max_gb)
         try:
-            from yunshu_engine.arch.qwen35 import dflash_apc_window
+            from yunshu_engine.blocks import window_store
 
             # beside the APC root, not inside it: the root-wide budget owns that tree
             root = disk.dir.parent
-            dflash_apc_window.set_disk(
+            window_store.set_disk(
                 root.with_name(root.name + ".dflash-window") / disk.dir.name,
                 getattr(disk, "budget", None),
             )
@@ -3058,9 +3058,9 @@ class VLMEngine:
 
                 install_context_projection(drafter)
                 # stored drafter windows are this drafter's captured target layers
-                from yunshu_engine.arch.qwen35 import dflash_apc_window
+                from yunshu_engine.blocks import window_store
 
-                dflash_apc_window.set_tag(
+                window_store.set_tag(
                     tuple(
                         getattr(
                             getattr(drafter, "config", None), "target_layer_ids", ()

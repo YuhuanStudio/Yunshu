@@ -315,7 +315,7 @@ def test_registered_state_names_exist_in_their_module():
         for name in state_globals(ENGINE / rel)
     }
     # the state label keeps its name across M3 (receipts compare by it); the module now lives at blocks/kv.py
-    moved = {"ragged_kv": "kv"}
+    moved = {"ragged_kv": "kv", "dflash_apc_window": "window_store"}
     for key in GLOBAL_STATES:
         stem = key.split(".")[0]
         if moved.get(stem, stem) in stems and key.endswith(("._STATE", "._STATS")):

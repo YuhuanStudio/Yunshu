@@ -36,7 +36,7 @@ GLOBAL_STATES = (
     "omlx_q4.qwen35_verify_qmm.group_sums",
 )
 # module stems that moved (M3): the registry label of a moved module stays the old name (receipts compare by it)
-STATE_LABEL_OF_STEM = {"kv": "ragged_kv"}
+STATE_LABEL_OF_STEM = {"kv": "ragged_kv", "window_store": "dflash_apc_window"}
 # module files whose module-level _STATE / _STATS must each appear in GLOBAL_STATES
 STATE_SOURCES = (
     "blocks/kv.py",
@@ -45,7 +45,7 @@ STATE_SOURCES = (
     "blocks/linear.py",
     "arch/qwen35/mtp_lane.py",
     "arch/qwen4/kernels/tf_hc_forward.py",
-    "arch/qwen35/dflash_apc_window.py",
+    "blocks/window_store.py",
     "round_driver/replay.py",
     "kernels/attn_prefill.py",
     "arch/qwen4/ple_parallel.py",
@@ -72,10 +72,11 @@ def digest(payload):
 def global_state():
     from yunshu_engine.arch.qwen4 import ple_parallel
     from yunshu_engine.arch.qwen4.kernels import qwen4_gdn, tf_hc_forward
-    from yunshu_engine.arch.qwen35 import dflash_apc_window, mtp_lane
+    from yunshu_engine.arch.qwen35 import mtp_lane
     from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm as omlx_q35
     from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_verify_qmm as omlx_q4
     from yunshu_engine.blocks import kv as ragged_kv
+    from yunshu_engine.blocks import window_store
     from yunshu_engine.kernels import arming, attn_prefill, batch_invariant, gdn_prefill
     from yunshu_engine.round_driver import replay
 
@@ -109,10 +110,10 @@ def global_state():
             "gdn_original_set": tf_hc_forward._STATE["gdn_original"] is not None,
         },
         "dflash_apc_window._STATE": {
-            "budget": dflash_apc_window._STATE["budget"],
-            "decode_tail_set": "decode_tail" in dflash_apc_window._STATE,
+            "budget": window_store._STATE["budget"],
+            "decode_tail_set": "decode_tail" in window_store._STATE,
         },
-        "dflash_apc_window._STATS": sorted(dflash_apc_window._STATS),
+        "dflash_apc_window._STATS": sorted(window_store._STATS),
         "replay._STATS": sorted(replay._STATS),
         "attn_prefill._STATE": {
             "installed": attn_prefill._STATE["installed"],

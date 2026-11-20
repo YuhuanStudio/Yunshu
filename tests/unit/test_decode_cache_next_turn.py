@@ -114,12 +114,12 @@ def test_the_store_waits_for_the_follow_up_not_for_a_resend(monkeypatch):
     """The copy into the APC (~45 ms at 8K) ran right after the reply, so the same prompt
     sent again waited for it (8K warm TTFT 20 -> 58 ms). Held until the follow-up's
     admission or an idle runner; a resend of the same prompt does not trigger it."""
-    from yunshu_engine.arch.qwen35 import dflash_apc_window
+    from yunshu_engine.blocks import window_store
     from yunshu_engine.kernels import buffer_cache
 
     offered = []
     monkeypatch.setattr(buffer_cache, "offer_restore_buffers", offered.append)
-    monkeypatch.setattr(dflash_apc_window, "take_decode_tail", lambda: None)
+    monkeypatch.setattr(window_store, "take_decode_tail", lambda: None)
     stored = []
     monkeypatch.setattr(
         VLMBatchRunner,
@@ -198,7 +198,7 @@ def test_round_driver_last_finished_row_defers_its_reply_cache():
 def test_driver_standing_handoff_preserves_row_salt_and_cache_ownership(monkeypatch):
     from mlx_vlm import apc
 
-    from yunshu_engine.arch.qwen35 import dflash_apc_window
+    from yunshu_engine.blocks import window_store
     from yunshu_engine.kernels import buffer_cache
 
     group, coord, _caches = _group(6)
@@ -209,7 +209,7 @@ def test_driver_standing_handoff_preserves_row_salt_and_cache_ownership(monkeypa
     )
     rows = [object()]
     monkeypatch.setattr(apc, "snapshot_prompt_cache_row", lambda *a, **kw: rows)
-    monkeypatch.setattr(dflash_apc_window, "store_decode_window", lambda *a, **kw: True)
+    monkeypatch.setattr(window_store, "store_decode_window", lambda *a, **kw: True)
     offered = []
     monkeypatch.setattr(buffer_cache, "offer_restore_buffers", offered.append)
     runner = _runner()

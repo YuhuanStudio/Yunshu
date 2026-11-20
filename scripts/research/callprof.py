@@ -19,7 +19,7 @@ MODULES = [
     "yunshu_engine.apc_manager",
     "yunshu_engine.cache_prefill",
     "yunshu_engine.arch.qwen35.dflash_fast",
-    "yunshu_engine.arch.qwen35.dflash_apc_window",
+    "yunshu_engine.blocks.window_store",
     "yunshu_engine.arch.qwen35.dflash_context",
     "yunshu_engine.arch.qwen35.dflash_copy",
     "yunshu_engine.arch.qwen35.dflash_ring",

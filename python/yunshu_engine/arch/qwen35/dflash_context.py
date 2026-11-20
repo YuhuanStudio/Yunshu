@@ -242,9 +242,9 @@ def install(language_model: Any = None) -> bool:
     _install_context_window()
     try:
         from yunshu_engine import settings
-        from yunshu_engine.arch.qwen35 import dflash_apc_window
+        from yunshu_engine.blocks import window_store
 
-        dflash_apc_window.set_budget(
+        window_store.set_budget(
             int(float(settings.get("YUNSHU_VLM_APC_DRAFT_WINDOW_GB") or 0) * (1 << 30))
         )
     except Exception:  # lossless fallback: suffix-only drafter context after a hit

@@ -578,9 +578,9 @@ def holders(runner) -> dict:
     from yunshu_engine.kernels import buffer_cache
 
     put("restore_pool", buffer_cache.restore_buffer_bytes)
-    from yunshu_engine.arch.qwen35 import dflash_apc_window
+    from yunshu_engine.blocks import window_store
 
-    put("dflash_windows", dflash_apc_window.resident_bytes)
+    put("dflash_windows", window_store.resident_bytes)
     try:
         from yunshu_engine.round_driver import replay as driver_replay
 

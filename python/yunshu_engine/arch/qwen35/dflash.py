@@ -14,9 +14,8 @@ from typing import TYPE_CHECKING, Any
 
 import mlx.core as mx
 
-from yunshu_engine import keyed_sampling, settings
+from yunshu_engine import engagement, keyed_sampling, settings
 from yunshu_engine.arch.qwen35 import (
-    dflash_apc_window,
     dflash_ring,
     dflash_tree,
     tree_verify,
@@ -31,10 +30,10 @@ from yunshu_engine.arch.qwen35.dflash_fast import (
 from yunshu_engine.arch.qwen35.dflash_plan import FastShape, remap_landed
 from yunshu_engine.arch.qwen35.dflash_plan import plan_tree as plan_window_tree
 from yunshu_engine.arch.qwen35.forward import logits
+from yunshu_engine.blocks import window_store
 from yunshu_engine.blocks.head import top_logprobs_device
 from yunshu_engine.blocks.speculative import Proposal, accept
 from yunshu_engine.constrained_spec import masks_every_row
-from yunshu_engine import engagement
 from yunshu_engine.copy_drafter import CopyDrafter
 from yunshu_engine.round_driver.allocate import dflash_room, fair_nodes
 from yunshu_engine.round_driver.decode_set import DecodeSet
@@ -168,7 +167,7 @@ class DFlashBatch(DecodeSet):
                 hidden is not None
                 and settings.get("YUNSHU_NEXT_TURN_PREFILL") == "decode"
             ):
-                self.tails[id(row)] = dflash_apc_window.DecodeTail(
+                self.tails[id(row)] = window_store.DecodeTail(
                     hidden, row.n, self.keep, len(self.capture_ids)
                 )
             ring = dflash_ring.Ring(self.draft, self.keep + 64, self.keep)
@@ -216,7 +215,7 @@ class DFlashBatch(DecodeSet):
 
     def finish_tail(self, row) -> None:
         """A finished row's drafter window, held for ``store_decode_window`` (None: no window)."""
-        dflash_apc_window.finish_decode(self.tails.get(id(row)))
+        window_store.finish_decode(self.tails.get(id(row)))
 
     def _tail_add(self, r, res, kept, used: int) -> None:
         tail = self.tails.get(id(r))

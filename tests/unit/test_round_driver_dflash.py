@@ -246,7 +246,7 @@ def test_dflash_apc_hit_matches_cold_and_uses_target_layout_salt(target):
 def test_apc_hit_restores_the_drafters_context_window(target):
     """A prefix hit seeds the drafter with the window stored beside the checkpoint (the lane
     does this; without it a follow-up turn drafts from the uncached suffix only)."""
-    from yunshu_engine.arch.qwen35 import dflash_apc_window as win
+    from yunshu_engine.blocks import window_store as win
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     from .test_round_driver_apc import _manager
