@@ -137,13 +137,21 @@ def test_too_few_reps_is_an_error_not_a_verdict(tmp_path):
         assert "at least 8" in str(e)
 
 
-def test_cli_refequiv_submits_one_job_with_both_trees_and_reports(tmp_path, monkeypatch, capsys):
+def test_cli_refequiv_submits_one_job_with_both_trees_and_reports(
+    tmp_path, monkeypatch, capsys
+):
     import argparse
     import json
 
     from yunshu_verify import abrun, cli, session
 
-    entry = {"id": "m", "devices": ["m5"], "dir": "x", "traits": ["dflash"], "mem_gb": 46}
+    entry = {
+        "id": "m",
+        "devices": ["m5"],
+        "dir": "x",
+        "traits": ["dflash"],
+        "mem_gb": 46,
+    }
     (tmp_path / "models" / "x").mkdir(parents=True)
     monkeypatch.setattr(session, "catalog_entry", lambda m: entry)
     monkeypatch.setattr(session, "model_dirs", lambda e=None: [tmp_path / "models"])
@@ -173,11 +181,29 @@ def test_cli_refequiv_submits_one_job_with_both_trees_and_reports(tmp_path, monk
             return ""
 
     monkeypatch.setattr(cli, "Gpuq", FakeQ)
-    ns = argparse.Namespace(base="a", cand="b", model="m", mode=None, reps=8, steps=16, priority=2, models_dir=None, results=str(tmp_path))
+    ns = argparse.Namespace(
+        base="a",
+        cand="b",
+        model="m",
+        mode=None,
+        reps=8,
+        steps=16,
+        priority=2,
+        models_dir=None,
+        results=str(tmp_path),
+    )
     assert cli.cmd_refequiv(ns) == 0
     argv = sub["argv"]
-    assert arms == {"base": "a", "cand": "b"} and argv.count("--mode") == 2 and "dflash" in argv  # mtp + dflash by trait
-    assert str(tmp_path / "base") in argv and str(tmp_path / "cand") in argv and sub["quiet"] is True
+    assert (
+        arms == {"base": "a", "cand": "b"}
+        and argv.count("--mode") == 2
+        and "dflash" in argv
+    )  # mtp + dflash by trait
+    assert (
+        str(tmp_path / "base") in argv
+        and str(tmp_path / "cand") in argv
+        and sub["quiet"] is True
+    )
     assert "PASS" in capsys.readouterr().out
     res["status"] = "FAIL"
     assert cli.cmd_refequiv(ns) == 1
@@ -187,12 +213,21 @@ def test_worker_prompt_is_the_same_text_in_every_process_and_new_each_request():
     """A random tag per run made base and cand decode different text (first M5 pilot: 'different' traces that were two prompts)."""
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("refequiv_worker_under_test", runner.WORKER)
+    spec = importlib.util.spec_from_file_location(
+        "refequiv_worker_under_test", runner.WORKER
+    )
     texts = []
     for _ in range(2):
         w = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(w)
-        tok = type("T", (), {"encode": staticmethod(lambda s: list(range(len(s)))), "decode": staticmethod(lambda ids: "x" * len(ids))})
+        tok = type(
+            "T",
+            (),
+            {
+                "encode": staticmethod(lambda s: list(range(len(s)))),
+                "decode": staticmethod(lambda ids: "x" * len(ids)),
+            },
+        )
         texts.append([w.prompt_of(tok, 64), w.prompt_of(tok, 64)])
     assert texts[0] == texts[1] and texts[0][0] != texts[0][1]
 
@@ -239,4 +274,24 @@ def test_worker_pins_the_depth_model_to_its_priors(monkeypatch):
 def test_a_few_percent_of_process_to_process_host_spread_is_not_unclear(tmp_path):
     """slice2 dflash 11-20: the same tree against itself differed by 2 ms of 19; the in-process noise alone called it unclear."""
     r = run({"base_us": 1060.0}, tmp_path)
-    assert r["status"] == "PASS" and r["host_us_per_round"]["verdict"] == "same" and not r["speed_pairs"]
+    assert (
+        r["status"] == "PASS"
+        and r["host_us_per_round"]["verdict"] == "same"
+        and not r["speed_pairs"]
+    )
+
+
+def test_describe_skips_the_gpuq_annotations_in_dispatch_trace():
+    import json
+    from pathlib import Path
+
+    from yunshu_verify.refequiv import runner
+
+    res = json.loads(
+        (
+            Path(__file__).parent / "fixtures" / "refequiv_result_stamped.json"
+        ).read_text()
+    )
+    assert res["dispatch_trace"]["device"]  # a str stamped beside decode / prefill
+    text = runner.describe(res)
+    assert "decode dispatch trace" in text and "prefill dispatch trace" in text

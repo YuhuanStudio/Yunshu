@@ -110,7 +110,9 @@ def compare(
     aa = td.median_diff_ci(be[: len(bo)], bo[: len(be)])
     # two engine processes of the SAME tree differ in host time by a few percent (memory layout, allocator state); the in-process
     # base-vs-base noise cannot see that, so the threshold never goes below PROCESS_SPREAD of the host time (call counts stay exact)
-    thr = td.threshold_from_noise(aa, floor_us=max(floor_us, PROCESS_SPREAD * statistics.median(b)))
+    thr = td.threshold_from_noise(
+        aa, floor_us=max(floor_us, PROCESS_SPREAD * statistics.median(b))
+    )
     verdict_host = td.host_verdict(ci, thr)
     equal = all(t["equal"] for t in traces.values())
     run_pairs, why = td.needs_speed_pairs(equal, counts["equal"], verdict_host)
@@ -187,6 +189,10 @@ def describe(res: dict) -> str:
     h = res["host_us_per_round"]
     lines = [f"[{res['mode']}] {res['status']}"]
     for what, d in res["dispatch_trace"].items():
+        if not isinstance(
+            d, dict
+        ):  # gpuq stamps device / execution_device / remote_host on every dict it returns
+            continue
         lines.append(td.describe(d, f"  {what} dispatch trace"))
     cc = res["call_counts"]
     lines.append(
