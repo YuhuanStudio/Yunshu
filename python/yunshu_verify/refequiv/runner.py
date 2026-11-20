@@ -92,6 +92,7 @@ def compare(
     base_runs: list[dict],
     cand_runs: list[dict],
     floor_us: float = 20.0,
+    proc_runs: tuple[list[dict], list[dict]] | None = None,
 ) -> dict:
     """The whole judgment from the two workers' ready records and their alternating timing runs (pure, unit-tested)."""
     traces = {}
@@ -112,6 +113,13 @@ def compare(
     # two engine processes of the SAME tree differ in host time by a few percent (memory layout, allocator state); the in-process
     # base-vs-base noise cannot see that, so the threshold never goes below PROCESS_SPREAD of the host time (call counts stay exact)
     thr = td.threshold_from_noise(aa, floor_us=max(floor_us, PROCESS_SPREAD * statistics.median(b)))
+    spread = None
+    if proc_runs is not None:  # a second process of the BASE tree timed against the first: what two processes of one tree differ by
+        pa, pb = rep_medians(proc_runs[0]), rep_medians(proc_runs[1])
+        k = min(len(pa), len(pb))
+        if k >= MIN_REPS:
+            spread = td.median_diff_ci(pa[:k], pb[:k])
+            thr = max(thr, abs(spread["lo"]), abs(spread["hi"]))  # two engine processes of one tree differed by 30 % (11-20, 27B), far over PROCESS_SPREAD
     verdict_host = td.host_verdict(ci, thr)
     equal = all(t["equal"] for t in traces.values())
     run_pairs, why = td.needs_speed_pairs(equal, counts["equal"], verdict_host)
@@ -133,6 +141,7 @@ def compare(
             "cand_median": statistics.median(c),
             "diff": ci,
             "aa_noise": aa,
+            "process_spread": spread,
             "threshold_us": thr,
             "verdict": verdict_host,
             "reps": n,
@@ -169,7 +178,16 @@ def measure(
         ):  # ABAB: one rep each, alternating, so a drifting machine hits both arms alike
             base_runs.append(base.timing(steps))
             cand_runs.append(cand.timing(steps))
-        res = compare(base.ready, cand.ready, base_runs, cand_runs)
+        cand.quit()  # the control process takes its memory: two resident workers at a time, as before
+        base2 = spawn(base_tree, model, mode, ctx, outdir / f"{mode}-base2.log")
+        try:
+            pa, pb = [], []
+            for _ in range(reps):
+                pa.append(base.timing(steps))
+                pb.append(base2.timing(steps))
+        finally:
+            base2.quit()
+        res = compare(base.ready, cand.ready, base_runs, cand_runs, proc_runs=(pa, pb))
     finally:
         base.quit()
         cand.quit()
@@ -188,6 +206,8 @@ def describe(res: dict) -> str:
     h = res["host_us_per_round"]
     lines = [f"[{res['mode']}] {res['status']}"]
     for what, d in res["dispatch_trace"].items():
+        if not isinstance(d, dict):  # gpuq stamps device / execution_device into every nested dict of a job's output
+            continue
         lines.append(td.describe(d, f"  {what} dispatch trace"))
     cc = res["call_counts"]
     lines.append(

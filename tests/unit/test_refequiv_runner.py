@@ -241,3 +241,31 @@ def test_a_few_percent_of_process_to_process_host_spread_is_not_unclear(tmp_path
     """slice2 dflash 11-20: the same tree against itself differed by 2 ms of 19; the in-process noise alone called it unclear."""
     r = run({"base_us": 1060.0}, tmp_path)
     assert r["status"] == "PASS" and r["host_us_per_round"]["verdict"] == "same" and not r["speed_pairs"]
+
+
+def test_describe_skips_the_gpuq_annotations_inside_dispatch_trace():
+    """gpuq stamps device / execution_device into nested dicts: describe crashed with `string indices must be integers` after a good job."""
+    from yunshu_verify.refequiv import runner
+
+    res = {"mode": "mtp", "status": "PASS", "device": "m5",
+           "dispatch_trace": {"decode": {"equal": True, "count_base": 3}, "device": "m5", "execution_device": "m5"},
+           "call_counts": {"equal": True, "changed": {}, "n_changed": 0},
+           "host_us_per_round": {"base_median": 1, "cand_median": 1, "reps": 12, "threshold_us": 2, "verdict": "same",
+                                 "diff": {"median": 0, "lo": -1, "hi": 1}}, "speed_pairs": False, "speed_pairs_reason": "ok"}  # fmt: skip
+    assert "decode dispatch trace: identical" in runner.describe(res)
+
+
+def test_a_process_offset_of_the_same_tree_is_not_a_regression(tmp_path):
+    """11-20 27B: base vs the same engine differed by +30 % in one job and -26 % in the next (a per-process offset): that was FAIL."""
+    made = []
+
+    def spawn(tree, model, mode, ctx, log):
+        kw = {"base_us": 1300.0} if (tree == "cand" or len(made) == 2) else {}  # the cand and the base control process sit +30 %
+        w = FakeWorker(tree, model, mode, ctx, log, seed=len(made), **kw)
+        made.append(w)
+        return w
+
+    r = runner.measure("base", "cand", "m", "mtp", outdir=tmp_path, spawn=spawn)
+    assert len(made) == 3 and all(w.quit_called for w in made)
+    assert r["host_us_per_round"]["process_spread"] is not None
+    assert r["status"] == "INCONCLUSIVE" and r["speed_pairs"], r["host_us_per_round"]  # a shift the size of the process spread is unclear, never FAIL
