@@ -1,9 +1,8 @@
 """PU-4 I-3: the one int8 KV codec (ragged_attention.quantize_kv_pair) against its MLX-ops definition on edge inputs, and the
 dequantize -> quantize round trip the standing-cache follow-up relies on (to_bf16_cache -> from_kv returns the same codes and scales)."""
 
-import pytest
-
 import mlx.core as mx
+import pytest
 
 pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs Metal")
 

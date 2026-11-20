@@ -357,7 +357,7 @@ METAL_OOM_MARKS = (
 )
 
 
-def metal_oom_refusal(exc: BaseException) -> "MemoryAdmissionError | None":
+def metal_oom_refusal(exc: BaseException) -> MemoryAdmissionError | None:
     """A Metal out-of-memory failure of a step, as the refusal its request earns.
 
     The admission estimate is a prediction; when the real run still exhausts the working set, the

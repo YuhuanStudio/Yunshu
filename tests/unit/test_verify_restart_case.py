@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
 from yunshu_verify import runner, session, target  # noqa: E402
 from yunshu_verify.executors import Ctx, restart_case  # noqa: E402
-from yunshu_verify.spec import Cell, parse_cell  # noqa: E402
+from yunshu_verify.spec import parse_cell  # noqa: E402
 
 SERVER = textwrap.dedent(
     """

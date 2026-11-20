@@ -1809,14 +1809,13 @@ class Engine(LoadMixin):
         )
 
     def _memory_plan(self, weights: int, apc_gb: float, model_path):
+        from . import fallbacks
         from .memory_admission import (
             GIB,
             default_reserve_bytes,
             kv_bytes_per_token,
             plan_load,
         )
-
-        from . import fallbacks
 
         total = self._memory_total_bytes()
         reserve = settings.get("YUNSHU_MEMORY_RESERVE_GB")

@@ -3,8 +3,8 @@
 from types import SimpleNamespace
 
 from yunshu_engine import fallbacks
-from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_prework as prework
 from yunshu_engine.arch.qwen4.kernels import qwen4_gdn
+from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_prework as prework
 
 
 def test_missing_plan_is_named_in_the_counter(monkeypatch):

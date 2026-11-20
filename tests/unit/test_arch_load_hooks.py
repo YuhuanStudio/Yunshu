@@ -5,8 +5,8 @@ import json
 from yunshu_engine.arch import registry
 from yunshu_engine.arch.manifest import LoadHooks
 from yunshu_engine.arch.qwen4 import ple_parallel, ple_prepare, ple_ssd
-from yunshu_engine.arch.qwen4.hooks import Qwen4Hooks
 from yunshu_engine.arch.qwen4.family import QWEN4_MODEL_TYPES
+from yunshu_engine.arch.qwen4.hooks import Qwen4Hooks
 
 
 def test_qwen4_config_gets_its_hooks_top_level_or_text_config():

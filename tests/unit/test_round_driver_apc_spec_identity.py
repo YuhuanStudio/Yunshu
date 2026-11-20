@@ -226,7 +226,7 @@ def test_follow_up_hitting_the_reply_cache_equals_a_cold_run(ngram):
         "no hit on the reply cache"
     )
     assert got == want == reference(lm, follow, 40)
-    assert WINDOW < len(ids) + len(reply)
+    assert len(ids) + len(reply) > WINDOW
 
 
 def test_canonical_ring_is_idempotent_and_keeps_what_decode_attends():

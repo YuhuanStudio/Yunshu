@@ -4,9 +4,8 @@ Every KVCache entry is replaced by an Int8KVCache whose codes and scales are bit
 ragged_attention.quantize_kv_pair of the same bf16 K/V; non-KVCache entries (e.g. GDN state) are
 left as the same object."""
 
-import pytest
-
 import mlx.core as mx
+import pytest
 
 pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs Metal")
 

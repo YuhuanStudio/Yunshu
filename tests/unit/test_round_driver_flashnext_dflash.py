@@ -2,10 +2,11 @@
 
 # ruff: noqa: F811  (imported fixtures are used as test arguments)
 
-from tests.unit.driver_layers import layer_for
 from types import SimpleNamespace
 
 import pytest
+
+from tests.unit.driver_layers import layer_for
 
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm.models.qwen4_exp.language")

@@ -165,7 +165,7 @@ def _embeddings(cell: Cell, ctx: Ctx) -> Outcome:
     if rb.status_code != 200:
         bad.append(f"encoding_format=base64 -> {rb.status_code}")
     else:
-        raw = base64.b64decode((rb.json()["data"][0]["embedding"]))
+        raw = base64.b64decode(rb.json()["data"][0]["embedding"])
         floats = list(struct.unpack(f"<{len(raw) // 4}f", raw))
         if len(floats) != dim or _cos(floats, va) < 0.999:
             bad.append(

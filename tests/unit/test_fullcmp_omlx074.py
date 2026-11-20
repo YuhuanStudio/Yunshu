@@ -16,9 +16,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "research"))
 import bench_engines as be  # noqa: E402
-import fullcmp_audit_manifest as fam  # noqa: E402
-
 import bench_guard  # noqa: E402
+import fullcmp_audit_manifest as fam  # noqa: E402
 import fullcmp_engaged as fe  # noqa: E402
 import fullcmp_manifest as fm  # noqa: E402
 import fullcmp_provenance as fp  # noqa: E402

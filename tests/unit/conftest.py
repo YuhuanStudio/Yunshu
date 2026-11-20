@@ -28,8 +28,8 @@ import pytest
 
 # helper modules next to the tests (fullcmp_pin_io) import by bare name, whichever file runs first
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from m5_gpu_gate import inside_gpuq, m5_gpu_run_here  # noqa: E402
 from bench_guard import bench_missing  # noqa: E402
+from m5_gpu_gate import inside_gpuq, m5_gpu_run_here  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

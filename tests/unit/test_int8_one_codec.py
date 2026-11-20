@@ -4,10 +4,9 @@ The int8 layouts (Int8KVCache rows, Slots slot pools, the window write in blocks
 one quantizer: the same bf16 K/V gives bit-equal codes and scales whichever path writes them, and
 dequantize_kv reproduces bf16(code * scale)."""
 
+import mlx.core as mx
 import numpy as np
 import pytest
-
-import mlx.core as mx
 
 pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs Metal")
 

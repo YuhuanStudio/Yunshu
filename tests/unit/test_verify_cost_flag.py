@@ -44,8 +44,8 @@ def test_the_flag_reaches_the_queue_job_and_the_helper_command(tmp_path):
 
 def test_run_session_and_gpu_accept_the_flag():
     parser_help = []
-    import io
     import contextlib
+    import io
 
     for sub in ("run", "session", "gpu"):
         buf = io.StringIO()

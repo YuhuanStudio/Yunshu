@@ -85,8 +85,8 @@ def test_packed_layer_batch_uses_the_qwen35_verifier() -> None:
     from mlx_vlm.models.qwen3_5 import language as q35
 
     from yunshu_engine.arch.manifest import LoadHooks
-    from yunshu_engine.arch.qwen35.hooks import Qwen35Hooks
     from yunshu_engine.arch.qwen35.decode_batch import DecodeBatch
+    from yunshu_engine.arch.qwen35.hooks import Qwen35Hooks
 
     assert Qwen35Hooks().exact_speculative_verifier() is q35._EXACT_SPECULATIVE_VERIFIER
     assert (

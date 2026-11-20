@@ -1,6 +1,7 @@
 """M28 magnitude floor, M29 early stop on a decisive three-valued verdict, M30 power gate (pure, no GPU)."""
 
-from yunshu_verify import ab, pairedspeed as ps
+from yunshu_verify import ab
+from yunshu_verify import pairedspeed as ps
 
 
 def test_m30_too_few_rounds_is_a_config_error_not_inconclusive():

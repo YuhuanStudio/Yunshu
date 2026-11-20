@@ -311,8 +311,8 @@ def test_text_fast_path_decode_capture_records_teacher_forced_logprobs(
 
     import mlx.core as mx
     import numpy as np
-    from mlx_lm.models import llama
     from kldcap import capture
+    from mlx_lm.models import llama
 
     from yunshu_engine.round_driver import driver as rd
 

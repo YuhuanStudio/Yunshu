@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import inspect
 import logging
-from functools import lru_cache
+from functools import cache
 from typing import Any
 
 import mlx.core as mx
@@ -184,7 +184,7 @@ def _upstream() -> Any:
     return module
 
 
-@lru_cache(maxsize=None)
+@cache
 def _kernel(
     dtype: Any,
     d_size: int,

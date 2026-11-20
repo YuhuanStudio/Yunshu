@@ -145,7 +145,7 @@ def ttft_cell_est_s(tokens: Iterable[int], max_reps: int = 5) -> float:
     return sum((max_reps + 2) * t * PREFILL_S_PER_TOKEN + 30.0 for t in tokens)
 
 
-def min_n(w: "Workload", group: int = 1) -> int:
+def min_n(w: Workload, group: int = 1) -> int:
     """Pairs (or arm swaps, when ``group`` > 1) before a decision."""
     if is_long(w.size):
         return LONG_MIN_PAIRS if group == 1 else 2

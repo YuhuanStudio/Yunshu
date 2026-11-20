@@ -139,7 +139,7 @@ def test_long_windows_keep_the_upstream_ops():
     before = dict(epi.COUNTS)
     got = epi.gated(out, qp, At, "dense")
     assert mx.array_equal(want, got).item()
-    assert epi.COUNTS == before
+    assert before == epi.COUNTS
     fused = epi.gated(
         out[:, :, :8], qp[:, :8], At, "dense"
     )  # 8 rows: fused, still equal

@@ -9,9 +9,8 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from tests.unit.test_round_driver import _tiny  # noqa: E402
 from tests.unit.driver_layers import layer_for
-
+from tests.unit.test_round_driver import _tiny  # noqa: E402
 
 _GENERATE_STEP_AT_IMPORT = __import__(
     "mlx_lm.generate", fromlist=["generate_step"]
@@ -20,12 +19,12 @@ _GENERATE_STEP_AT_IMPORT = __import__(
 
 @pytest.fixture
 def capture(monkeypatch, tmp_path):
+    import importlib
+
     from scripts.kldcap import capture as cap
 
     from yunshu_engine.kernels import ragged_attention as ra
     from yunshu_engine.round_driver import driver as rd
-
-    import importlib
 
     for obj, name in (
         (rd.RoundDriver, "_logits"),

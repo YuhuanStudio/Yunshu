@@ -5,8 +5,8 @@ import mlx.core as mx
 import numpy as np
 import pytest
 
-from yunshu_engine.arch.qwen4.kernels import qwen4_attn_prologue as pro
 from yunshu_engine.arch.qwen4.family import qwen4_first_module
+from yunshu_engine.arch.qwen4.kernels import qwen4_attn_prologue as pro
 
 language = qwen4_first_module("language")
 config = qwen4_first_module("config")

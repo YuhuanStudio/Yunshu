@@ -14,12 +14,11 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "research"))
 
 import bench_engines as be  # noqa: E402
+import bench_guard  # noqa: E402
 import fullcmp_engaged as fe  # noqa: E402
 import fullcmp_manifest as fm  # noqa: E402
 import fullcmp_provenance as fp  # noqa: E402
 import fullcmp_run as frun  # noqa: E402
-
-import bench_guard  # noqa: E402
 
 NEXT = "yunshu-next"
 # the pin file, its tree and its venv python must all exist (a pin whose tree or venv was swept is not runnable)

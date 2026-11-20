@@ -16,8 +16,9 @@ import logging
 from pathlib import Path
 from typing import Any, cast
 
-from yunshu_engine import engagement
 import mlx.core as mx
+
+from yunshu_engine import engagement
 
 logger = logging.getLogger(__name__)
 
