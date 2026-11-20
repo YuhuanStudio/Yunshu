@@ -194,13 +194,9 @@ class _LayerBase:
         return cache  # what an APC snapshot sees of a row's cache
 
 
-
-
 def language_model(model: Any) -> Any:
     """The language model a round driver binds its layer to (the wrapper's ``language_model`` when present)."""
     return model.language_model if hasattr(model, "language_model") else model
-
-
 
 
 class GenericLayer(_LayerBase):
@@ -347,4 +343,3 @@ def _layer_classes(key: str) -> tuple[type[Any], ...]:
         getattr(importlib.import_module(module), name)
         for module, name in formats.table("layers")[key]
     )
-
