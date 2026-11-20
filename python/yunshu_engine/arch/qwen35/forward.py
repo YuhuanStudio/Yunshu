@@ -110,6 +110,7 @@ def _gdn_mix(layer, qkv, z, b, a, cache) -> mx.array:
         conv_state = mx.zeros(
             (1, layer.conv_kernel_size - 1, layer.conv_dim), dtype=qkv.dtype
         )
+    # fused window conv+GDN kernel is built for conv_kernel_size 4 (TREE_VERIFY_SHAPE.conv)
     fused = (
         S >= 3
         and qkv.dtype == mx.bfloat16

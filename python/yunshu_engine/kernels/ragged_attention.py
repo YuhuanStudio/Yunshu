@@ -867,6 +867,7 @@ def _attend(
         raise ValueError(
             "ragged_decode_attention: float16 needs impl='per_head' (D != 256)"
         )
+    # tile kernel is bf16 head_dim 256 with at most 8 query heads per KV head (TREE_VERIFY_SHAPE)
     tile = impl == "tile"
     if tile and (D != 256 or G > 8 or CAP < 64 or T > 8 or not tile_ready()):
         raise ValueError("ragged_decode_attention: tile needs D=256, G<=8")
