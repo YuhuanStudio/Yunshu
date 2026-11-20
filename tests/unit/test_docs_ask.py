@@ -318,17 +318,17 @@ def test_real_built_index_known_questions():
 
 
 @pytest.mark.parametrize(
-    "model_type",
-    ["LLM", "VLM", "VLMEngine", "BatchedEngine", "SpecPrefillEngine", "OmniEngine"],
+    "kind",
+    ["llm", "vlm", "omni"],
 )
-def test_loaded_single_and_multi_model_types(tmp_path, model_type):
+def test_loaded_single_and_multi_model_types(tmp_path, kind):
     base = engine([])
 
     def handler(request):
         if request.url.path == "/v1/yunshu/status":
             return httpx.Response(
                 200,
-                json={"models": [{"id": "local", "type": model_type, "loaded": True}]},
+                json={"models": [{"id": "local", "kind": kind, "loaded": True}]},
             )
         return base(request)
 
