@@ -2322,6 +2322,13 @@ class Engine(LoadMixin):
                     "layer for it yet); it decodes plain on the model's own forward",
                     self._config.get("model_type"),
                 )
+                from . import fallbacks
+
+                fallbacks.record(
+                    "spec_unsupported",
+                    f"model_type {self._config.get('model_type')!r}: spec family refused by the round "
+                    "driver; plain decode on the generic layer",
+                )
             spec_family = False
         driver_lanes = 0
         if use_driver and not own_forward:

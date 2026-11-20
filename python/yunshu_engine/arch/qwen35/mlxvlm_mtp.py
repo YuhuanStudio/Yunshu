@@ -58,8 +58,6 @@ def _mlxvlm_has_mtp() -> bool:
 
 
 MTP_TENSOR_PREFIXES = ("mtp.", "language_model.mtp.", "model.mtp.")
-# Qwen3.5 dense and MoE share the MTP layout; the MoE head adds per-expert tensors.
-MTP_MODEL_TYPES = ("qwen3_5", "qwen3_6", "qwen3_5_moe")
 
 
 def standalone_mtp_map(model_path: str) -> dict[str, str]:
@@ -116,9 +114,11 @@ def mtp_head_problem(model_path: str) -> str | None:
     tc = cfg.get("text_config") or cfg
     if int(tc.get("mtp_num_hidden_layers", 0) or 0) <= 0:
         return f"mtp_num_hidden_layers is 0 or missing ({looked})"
+    from yunshu_engine.arch import registry
     from yunshu_engine.arch.qwen4.family import is_qwen4_family
 
-    if cfg.get("model_type") not in MTP_MODEL_TYPES and not is_qwen4_family(cfg):
+    spec = registry.is_spec_model_type(cfg.get("model_type"))
+    if not spec and not is_qwen4_family(cfg):
         return (
             f"model_type {cfg.get('model_type')!r} has no native MTP loader ({looked})"
         )
