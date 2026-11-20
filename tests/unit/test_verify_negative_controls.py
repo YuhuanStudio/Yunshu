@@ -16,10 +16,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import executors  # noqa: E402
 
 TESTS = Path(__file__).parent
-NEGATIVE_CONTROL_BASELINE: set[str] = {  # 16 of 28 kinds had no control at the first run (11-20)
-    "agent_session", "card_probe", "chat_contract", "engagement_case", "error_sweep", "golden", "long_ladder", "memory_ladder",
-    "modality", "quality_eval", "reasoning_split", "round_profile", "sdk_case", "soak", "tool_parse", "ws_case",
-}  # fmt: skip
+NEGATIVE_CONTROL_BASELINE: set[str] = (
+    set()
+)  # 16 of 28 kinds had no control at the first run (11-20); all 16 have one now
 FAIL_MARKS = ('"FAIL"', "'FAIL'", "Fail", "pytest.raises")
 
 
@@ -51,7 +50,13 @@ def test_every_executor_kind_has_a_negative_control_or_is_on_the_shrinking_basel
     kinds = set(executors._RUN)
     covered = covered_kinds(kinds)
     missing = kinds - covered - NEGATIVE_CONTROL_BASELINE
-    assert not missing, f"executor kinds with no negative control (a test that makes them FAIL): {sorted(missing)}"
+    assert not missing, (
+        f"executor kinds with no negative control (a test that makes them FAIL): {sorted(missing)}"
+    )
     stale = NEGATIVE_CONTROL_BASELINE & covered
-    assert not stale, f"baseline kinds that now have a control: remove them from NEGATIVE_CONTROL_BASELINE: {sorted(stale)}"
-    assert kinds >= NEGATIVE_CONTROL_BASELINE, "baseline names a kind that no longer exists"
+    assert not stale, (
+        f"baseline kinds that now have a control: remove them from NEGATIVE_CONTROL_BASELINE: {sorted(stale)}"
+    )
+    assert kinds >= NEGATIVE_CONTROL_BASELINE, (
+        "baseline names a kind that no longer exists"
+    )
