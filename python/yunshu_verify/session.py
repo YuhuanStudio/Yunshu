@@ -81,7 +81,12 @@ def resolve_model_dir(entry: dict, dirs: list[Path]) -> Path:
         )
     skipped = []
     for d in dirs:
-        if (d / name / "config.json").exists():
+        try:
+            present = (d / name / "config.json").exists()
+        except OSError as e:  # a volume that refuses the read (EINVAL on the M3 helper, 2026-11-20) holds no usable copy
+            skipped.append(f"{d / name}: unreadable ({e.strerror or e})")
+            continue
+        if present:
             why = incomplete_reason(d / name)
             if why is None:
                 return d / name
