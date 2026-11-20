@@ -31,7 +31,7 @@ from typing import Any, cast
 
 import mlx.core as mx
 
-from . import gdn_prefill
+from . import gdn_prefill, scope
 
 logger = logging.getLogger(__name__)
 
@@ -289,13 +289,21 @@ def enabled() -> bool:
     return bool(_STATE["enabled"])
 
 
+def _set_enabled(value: bool) -> None:
+    _STATE["enabled"] = bool(value)
+
+
+scope.bind("attn_enabled", enabled, _set_enabled, False)
+
+
 def dispatches() -> int:
     return int(_STATE["dispatches"])
 
 
 def enable() -> bool:
     """Turn the replacement on for the measured MLX/device pair and patch the mlx-vlm call (idempotent)."""
-    _STATE["enabled"] = False
+    if scope.put("attn_enabled", False):
+        _STATE["enabled"] = False
     _STATE["dispatches"] = 0
     if not supported_device():
         return False
@@ -309,12 +317,14 @@ def enable() -> bool:
         fallbacks.record("attn_prefill_header", f"installed MLX header refused: {exc}")
         return False
     _install()
-    _STATE["enabled"] = True
+    if scope.put("attn_enabled", True):
+        _STATE["enabled"] = True
     return True
 
 
 def disable() -> None:
-    _STATE["enabled"] = False
+    if scope.put("attn_enabled", False):
+        _STATE["enabled"] = False
 
 
 def _install() -> None:

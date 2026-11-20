@@ -18,7 +18,7 @@ from typing import Any, cast
 import mlx.core as mx
 
 from .. import engagement
-from . import gpu_probe
+from . import gpu_probe, scope
 
 
 @cache
@@ -206,7 +206,8 @@ logger = logging.getLogger(__name__)
 def enable() -> bool:
     """Enable only the measured MLX/device pair; failed ABI checks keep stock."""
     global _enabled, _dispatches
-    _enabled = False
+    if scope.put("nax_enabled", False):
+        _enabled = False
     _dispatches = 0
     if not mlx_supported():
         return False
@@ -216,7 +217,8 @@ def enable() -> bool:
         lane_header()
     except (OSError, ValueError, RuntimeError):
         return False
-    _enabled = True
+    if scope.put("nax_enabled", True):
+        _enabled = True
     return True
 
 
@@ -236,9 +238,18 @@ def enabled() -> bool:
     return _enabled
 
 
+def _set_enabled(value: bool) -> None:
+    global _enabled
+    _enabled = bool(value)
+
+
+scope.bind("nax_enabled", enabled, _set_enabled, False)
+
+
 def disable() -> None:
     global _enabled, _dispatches
-    _enabled = False
+    if scope.put("nax_enabled", False):
+        _enabled = False
     _dispatches = 0
 
 

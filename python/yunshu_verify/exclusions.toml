@@ -1859,6 +1859,14 @@ expires = 2027-01-31
 tests = ["tests/unit/test_arming.py::test_a_scope_overrides_only_its_fields_and_restores_on_exit"]
 
 [[exclude]]
+id = "kernel:scope"
+kind = "unit-tested"
+reason = "family scope: each family reads its own switches, a forward outside the scope with several families raises, every executor entry is scoped"
+owner = "line-modv2"
+expires = 2027-01-31
+tests = ["tests/unit/test_family_scope.py::test_two_families_keep_their_own_split_switch", "tests/unit/test_forward_entries_scoped.py::test_run_in_executor_targets_are_scoped_or_model_free"]
+
+[[exclude]]
 id = "kernel:buffer_cache"
 kind = "unit-tested"
 reason = "reused restore storage returns the exact prefix of the finished cache with a zero tail, compared against the source arrays"

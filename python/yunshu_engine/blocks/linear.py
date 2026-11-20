@@ -419,22 +419,23 @@ class LaneLinear(nn.Module):
         return y.reshape(*lead, self.output_dims).astype(dtype)
 
 
+def embedding_as_linear(emb: Any) -> Any:
+    """A QuantizedLinear that reads a QuantizedEmbedding's table (tied head); one builder for the lane and row-exact heads."""
+    lin = nn.QuantizedLinear.__new__(nn.QuantizedLinear)
+    nn.Module.__init__(lin)
+    lin.weight, lin.scales, lin.biases = emb.weight, emb.scales, emb.biases
+    lin.group_size, lin.bits = emb.group_size, emb.bits
+    lin.mode = getattr(emb, "mode", "affine")
+    return lin
+
+
 def lane_head(embedding: Any) -> LaneLinear | None:
     """A lane projection with a quantized embedding's table (tied LM head)."""
     if not isinstance(embedding, nn.QuantizedEmbedding):
         return None
     if getattr(embedding, "mode", "affine") != "affine":
         return None
-    probe = nn.QuantizedLinear.__new__(nn.QuantizedLinear)
-    nn.Module.__init__(probe)
-    probe.weight, probe.scales = embedding.weight, embedding.scales
-    probe.biases = embedding.biases
-    probe.bits, probe.group_size, probe.mode = (
-        embedding.bits,
-        embedding.group_size,
-        "affine",
-    )
-    if not eligible(probe):
+    if not eligible(embedding_as_linear(embedding)):
         return None
     return LaneLinear(
         embedding.weight,
@@ -554,12 +555,7 @@ def head_linear(body: Any, top: Any) -> Any:
         return head
     emb = body.embed_tokens
     if isinstance(emb, nn.QuantizedEmbedding):
-        lin = nn.QuantizedLinear.__new__(nn.QuantizedLinear)
-        nn.Module.__init__(lin)
-        lin.weight, lin.scales, lin.biases = emb.weight, emb.scales, emb.biases
-        lin.group_size, lin.bits = emb.group_size, emb.bits
-        lin.mode = getattr(emb, "mode", "affine")
-        return lin
+        return embedding_as_linear(emb)
     return None
 
 

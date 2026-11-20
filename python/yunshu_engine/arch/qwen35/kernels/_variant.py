@@ -15,6 +15,29 @@ from pathlib import Path
 _KERNELS_DIR = Path(__file__).resolve().parent
 
 
+class _FastProxy:
+    """``mx.fast`` whose ``metal_kernel`` appends ``_<variant>`` to the kernel name (MLX caches kernels by name)."""
+
+    def __init__(self, fast, variant: str):
+        self._fast = fast
+        self._variant = variant
+
+    def metal_kernel(self, name, *args, **kwargs):
+        return self._fast.metal_kernel(f"{name}_{self._variant}", *args, **kwargs)
+
+    def __getattr__(self, attr):
+        return getattr(self._fast, attr)
+
+
+class _MxProxy:
+    def __init__(self, mx, variant: str):
+        self._mx = mx
+        self.fast = _FastProxy(mx.fast, variant)
+
+    def __getattr__(self, attr):
+        return getattr(self._mx, attr)
+
+
 def load_variant(
     name: str,
     source_package: str,
@@ -51,6 +74,9 @@ def load_variant(
     try:
         code = compile(path.read_text(), str(path), "exec")
         exec(code, module.__dict__)  # noqa: S102  (trusted in-tree kernel source)
+        mx = module.__dict__.get("mx")
+        if mx is not None and variant != "q8" and hasattr(mx, "fast"):
+            module.__dict__["mx"] = _MxProxy(mx, variant)
     except BaseException:
         if caller is not None:
             sys.modules[name] = caller

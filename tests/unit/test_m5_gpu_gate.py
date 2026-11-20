@@ -26,3 +26,15 @@ def test_m5_architectures_run_m5_tests(architecture):
 def test_the_env_override_wins_over_the_architecture():
     assert m5_gpu_allowed("applegpu_g15p", override="1") is True
     assert m5_gpu_allowed("applegpu_g17p", override="0") is False
+
+
+def test_gpu_tests_need_a_gpuq_job(monkeypatch):
+    from m5_gpu_gate import inside_gpuq, m5_gpu_run_here
+
+    assert inside_gpuq({"GPUQ_JOB_ID": "7"}) is True
+    assert inside_gpuq({}) is False
+    monkeypatch.delenv("GPUQ_JOB_ID", raising=False)
+    monkeypatch.setenv("YUNSHU_TEST_M5_GPU", "1")
+    assert m5_gpu_run_here() is False
+    monkeypatch.setenv("GPUQ_JOB_ID", "7")
+    assert m5_gpu_run_here() is True

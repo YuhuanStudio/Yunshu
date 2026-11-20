@@ -30,6 +30,8 @@ from typing import Any
 import mlx.core as mx
 import mlx.nn as nn
 
+from . import scope
+
 logger = logging.getLogger(__name__)
 
 MAX_ROWS = 8
@@ -55,7 +57,15 @@ def set_active(active: bool) -> None:
     sampled requests never draft, so they take the faster stock kernels. Set
     per request on the single MLX thread, before its graphs are built.
     """
-    _STATE["active"] = bool(active)
+    if not scope.set_flag("bi_active", bool(active)):
+        _STATE["active"] = bool(active)
+
+
+def _set_active(value: bool) -> None:
+    _STATE["active"] = bool(value)
+
+
+scope.bind("bi_active", lambda: _STATE["active"], _set_active, True)
 
 
 def scaled_linear_types() -> tuple:
@@ -171,9 +181,7 @@ def _zero_row(x: mx.array) -> mx.array:
     return z
 
 
-def _install_packed(
-    model: Any, providers: Providers, mtp_engaged: bool = False
-) -> int:
+def _install_packed(model: Any, providers: Providers, mtp_engaged: bool = False) -> int:
     """Repack eligible 4-bit target projections for the M5 tensor unit and pad
     single-row calls to 2 rows: the packed tensor-unit kernel is row-invariant
     for 2..8 rows (docs/.../nax-packed-invariance.jsonl) but 1 row takes a

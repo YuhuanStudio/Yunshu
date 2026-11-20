@@ -28,7 +28,7 @@ import pytest
 
 # helper modules next to the tests (fullcmp_pin_io) import by bare name, whichever file runs first
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from m5_gpu_gate import m5_gpu_run_here  # noqa: E402
+from m5_gpu_gate import inside_gpuq, m5_gpu_run_here  # noqa: E402
 from bench_guard import bench_missing  # noqa: E402
 
 
@@ -317,6 +317,20 @@ def _restore_prefill_kernel_switches():
 
 
 @pytest.fixture(autouse=True)
+def _family_scope_state_is_per_test():
+    """Per-family kernel state (kernels/scope.py) written by one test (a load path inside a family scope) must not make the
+    next test look like a multi-family process: with several families a switch is written to the family only, so a test
+    reading the module value would see a stale one."""
+    scope = _sys.modules.get("yunshu_engine.kernels.scope")
+    if scope is not None:
+        scope.reset()
+    yield
+    scope = _sys.modules.get("yunshu_engine.kernels.scope")
+    if scope is not None:
+        scope.reset()
+
+
+@pytest.fixture(autouse=True)
 def _yunshu_loggers_inherit_levels():
     """Each test starts with the yunshu_* package loggers at NOTSET, so ``caplog.at_level(DEBUG)`` reaches them: an earlier
     import or test that configured them (the gateway sets yunshu_engine to INFO) made caplog miss DEBUG lines in
@@ -414,7 +428,9 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(
                 pytest.mark.skip(
                     reason="needs an M5-class GPU (MetalPerformancePrimitives tensor ops, M5 kernel numerics); "
-                    "set YUNSHU_TEST_M5_GPU=1 to force"
+                    "set YUNSHU_TEST_M5_GPU=1 to force; GPU tests run only inside a gpuq job"
+                    if inside_gpuq()
+                    else "m5_gpu tests run only inside a gpuq job (gpuq submit/run -- pytest ...)"
                 )
             )
     for item in items:
@@ -643,10 +659,9 @@ def family_providers():
     from yunshu_engine.arch.qwen35 import tree_verify
     from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
     from yunshu_engine.blocks import linear as shared_linear
-    from yunshu_engine.kernels import int8_tile, lane_virtual, window_rows
+    from yunshu_engine.kernels import int8_tile, lane_virtual
 
     shared_linear.register_quantized_linear(row_exact_qmv.quantized_linear)
-    window_rows.register_quantized_linear(row_exact_qmv.quantized_linear)
     int8_tile.register_tree_verify(tree_verify)
     lane_virtual.register_qwen4_first_module(qwen4_first_module)
     yield

@@ -88,3 +88,32 @@ def test_failing_source_restores_the_caller_module(tree: Path) -> None:
         assert sys.modules["vlpkg_d.body"] is caller
     finally:
         sys.modules.pop("vlpkg_d.body", None)
+
+
+def test_variant_kernels_get_a_distinct_name(tree: Path) -> None:
+    """MLX caches metal kernels by name, so a non-q8 variant must not reuse the q8 names."""
+    _write(tree / "vlpkg_a" / "__init__.py", "")
+    _write(
+        tree / "vlpkg_a" / "kern.py",
+        "import mlx.core as mx\n"
+        "def build():\n"
+        '    return mx.fast.metal_kernel(name="k_one", input_names=["a"], output_names=["o"], source="o[0]=a[0];")\n',
+    )
+    _write(tree / "vlpkg_b" / "__init__.py", "")
+    _write(
+        tree / "vlpkg_b" / "kern.py",
+        "from yunshu_engine.arch.qwen35.kernels._variant import load_variant\n"
+        f"load_variant(__name__, 'vlpkg_a', 'kern', variant='q4', base_dir={str(tree)!r})\n",
+    )
+    importlib.invalidate_caches()
+    seen: list[str] = []
+    import mlx.core as mx
+
+    real = mx.fast.metal_kernel
+    mx.fast.metal_kernel = lambda name, *a, **k: seen.append(name)  # type: ignore[assignment]
+    try:
+        importlib.import_module("vlpkg_a.kern").build()
+        importlib.import_module("vlpkg_b.kern").build()
+    finally:
+        mx.fast.metal_kernel = real  # type: ignore[assignment]
+    assert seen == ["k_one", "k_one_q4"]

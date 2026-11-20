@@ -33,7 +33,14 @@ def probe_architecture() -> str:
         return ""
 
 
+def inside_gpuq(environ=None) -> bool:
+    """True only inside a gpuq job (the daemon sets GPUQ_JOB_ID); GPU tests never run outside the queue."""
+    return bool((os.environ if environ is None else environ).get("GPUQ_JOB_ID"))
+
+
 def m5_gpu_run_here() -> bool:
+    if not inside_gpuq():
+        return False
     override = os.environ.get(M5_GPU_ENV)
     if override in ("0", "1"):
         return m5_gpu_allowed("", override)

@@ -85,24 +85,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-3",
         "replaces gated_delta_kernel (monkeypatch) with a split-aware copy",
     ),
-    "yunshu_engine/arch/qwen35/tree_verify.py::_gdn_layer": (
-        "2 gdn",
-        "b",
-        "PU-3",
-        "per-row window GDN for verify windows and DecodeBatch rows",
-    ),
-    "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py::gated_delta": (
-        "2 gdn",
-        "b",
-        "PU-3",
-        "Flash-Next GDN recurrence, same kernel as the Qwen3.5 path",
-    ),
-    "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py::gated_delta_rows": (
-        "2 gdn",
-        "b",
-        "PU-3",
-        "Flash-Next per-row GDN, same recurrence as tree_verify._gdn_layer",
-    ),
     "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py::install_cache_patch": (
         "2 gdn",
         "b",
@@ -128,78 +110,18 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "GDN prework fused, omlx_q4 copy (2346 lines)",
     ),
     # 3 moe
-    "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::router": (
-        "3 moe",
-        "b",
-        "PU-8",
-        "Flash-Next grouped-expert router, separate from the Qwen3.5 gather",
-    ),
-    "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::picks": (
-        "3 moe",
-        "b",
-        "PU-8",
-        "Flash-Next expert picks, same routing as router",
-    ),
-    "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::expert_gateup": (
-        "3 moe",
-        "b",
-        "PU-8",
-        "Flash-Next gate-up expert matmul, parallel to the Qwen3.5 gather",
-    ),
-    "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::expert_down_y": (
-        "3 moe",
-        "b",
-        "PU-8",
-        "Flash-Next down expert matmul, parallel to the Qwen3.5 gather",
-    ),
     # 4 linear
-    "yunshu_engine/blocks/linear.py::row_exact": (
-        "4 linear",
-        "b",
-        "PU-6",
-        "row-exact linear (per-row reduction) for decode and verify rows",
-    ),
     "yunshu_engine/blocks/linear.py::head_linear": (
         "4 linear",
         "b",
         "PU-6",
         "row-exact head linear, one of five row-exact routes",
     ),
-    "yunshu_engine/blocks/linear.py::lane_head": (
-        "4 linear",
-        "b",
-        "PU-6",
-        "lane head linear, parallel row-exact route",
-    ),
-    "yunshu_engine/kernels/batch_invariant.py::invariant_linear": (
-        "4 linear",
-        "b",
-        "PU-6",
-        "batch-invariant linear closures installed on Qwen3.5",
-    ),
     "yunshu_engine/kernels/window_rows.py::install": (
         "4 linear",
         "b",
         "PU-6",
         "window row-exact call sites for generic windows (closures nested)",
-    ),
-    "yunshu_engine/kernels/lane_virtual.py::grouped_linears": (
-        "4 linear",
-        "b",
-        "PU-6",
-        "grouped QKV/gate lanes for verify; same contract as row-exact linear",
-    ),
-    "yunshu_engine/blocks/mlp.py::DenseMLP.rows": (
-        "4 linear",
-        "b",
-        "PU-6",
-        "dense SwiGLU on decode rows via row-exact linear",
-    ),
-    "yunshu_engine/blocks/mlp.py::DenseMLP.packed": (
-        "4 linear",
-        "b",
-        "PU-6",
-        "dense SwiGLU on prefill via the lane linear, same math as rows",
     ),
     # 5 kv
     # 6 prefill
@@ -254,6 +176,71 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
 # Class (a) of PATHS.md: entries that were counted as duplicates and are real, reasoned differences. They leave DUPLICATES (and the budget)
 # when a pin test proves the stated difference and fails if the code converges or the difference disappears. key -> (mechanism, reason, pin test file).
 REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
+    "yunshu_engine/blocks/linear.py::row_exact": (
+        "4 linear",
+        "the row-exact quantized projection: each row equals the stock one-row matmul bit for bit (decode and verify rows) (test_quantized_row_kernels_contracts)",
+        "tests/unit/test_quantized_row_kernels_contracts.py",
+    ),
+    "yunshu_engine/blocks/linear.py::lane_head": (
+        "4 linear",
+        "the lane head: lane_qmm bits, row-invariant, not the stock one-row bits, faster than row_exact from 4 rows (test_quantized_row_kernels_contracts)",
+        "tests/unit/test_quantized_row_kernels_contracts.py",
+    ),
+    "yunshu_engine/kernels/batch_invariant.py::invariant_linear": (
+        "4 linear",
+        "the sg8 row-invariant projection: its own bits (differs from stock and from lane), the non-NAX fallback of the lane kernel (test_quantized_row_kernels_contracts)",
+        "tests/unit/test_quantized_row_kernels_contracts.py",
+    ),
+    "yunshu_engine/kernels/lane_virtual.py::grouped_linears": (
+        "4 linear",
+        "grouped QKV/gate lanes on lane_qmm: row-invariant, not stock bits, fastest from 4 rows (test_quantized_row_kernels_contracts)",
+        "tests/unit/test_quantized_row_kernels_contracts.py",
+    ),
+    "yunshu_engine/blocks/mlp.py::DenseMLP.rows": (
+        "4 linear",
+        "the decode-batch SwiGLU form: [rows, D] through one row-exact linear (test_dense_mlp_forms_differ)",
+        "tests/unit/test_dense_mlp_forms_differ.py",
+    ),
+    "yunshu_engine/blocks/mlp.py::DenseMLP.packed": (
+        "4 linear",
+        "the packed-segment SwiGLU form: each projection per segment, lane projections as their own kernel (test_dense_mlp_forms_differ)",
+        "tests/unit/test_dense_mlp_forms_differ.py",
+    ),
+    "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::router": (
+        "3 moe",
+        "the grouped-expert router logits kernel feeding the in-kernel top-k (test_moe_expert_plans_differ)",
+        "tests/unit/test_moe_expert_plans_differ.py",
+    ),
+    "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::picks": (
+        "3 moe",
+        "the top-k ids the fused gate-up kernel picks in-kernel (simd_topk), not indices handed in (test_moe_expert_plans_differ)",
+        "tests/unit/test_moe_expert_plans_differ.py",
+    ),
+    "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::expert_gateup": (
+        "3 moe",
+        "gate-up with the expert top-k selected inside the kernel (simd_topk) from router logits; the Qwen3.5 gather reads given indices (test_moe_expert_plans_differ)",
+        "tests/unit/test_moe_expert_plans_differ.py",
+    ),
+    "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::expert_down_y": (
+        "3 moe",
+        "down projection indexed by the in-kernel picks; the Qwen3.5 gather reads given indices (test_moe_expert_plans_differ)",
+        "tests/unit/test_moe_expert_plans_differ.py",
+    ),
+    "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py::gated_delta": (
+        "2 gdn",
+        "the Flash-Next verify window runs the fused _qwen4_verify plan (q4 prework), not gdn_replay.window (test_gdn_verify_plans_differ)",
+        "tests/unit/test_gdn_verify_plans_differ.py",
+    ),
+    "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py::gated_delta_rows": (
+        "2 gdn",
+        "the packed rows run _qwen4_verify_step per row on the fused plan, not gdn_replay.window (test_gdn_verify_plans_differ)",
+        "tests/unit/test_gdn_verify_plans_differ.py",
+    ),
+    "yunshu_engine/arch/qwen35/tree_verify.py::_gdn_layer": (
+        "2 gdn",
+        "the Qwen3.5 window GDN runs gdn_replay.window (replay records for tree commit), not the fused _qwen4_verify plan (test_gdn_verify_plans_differ)",
+        "tests/unit/test_gdn_verify_plans_differ.py",
+    ),
     "yunshu_engine/blocks/attn_chain.py::qk_norm_rope": (
         "1 attention",
         "the Qwen3.5 fused QK-norm + RoPE prologue: RMS reduced inside the kernel (simd_sum, threadgroup reduce, precise::rsqrt(acc / D + eps)); a different arithmetic plan from Flash-Next's, sharing only the rope tail (test_prologue_kernels_differ)",
@@ -467,11 +454,10 @@ VARIANT_PAIRS: dict[str, tuple[str, str]] = {
     ),
 }
 
-BUDGET = 30
+BUDGET = 17
 BUDGET_BY_MECHANISM: dict[str, int] = {
-    "2 gdn": 11,
-    "3 moe": 4,
-    "4 linear": 8,
+    "2 gdn": 8,
+    "4 linear": 2,
     "6 prefill": 7,
 }
 
@@ -517,6 +503,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/attn_prefill.py": "1 attention",
     "yunshu_engine/kernels/batch_invariant.py": "4 linear",
     "yunshu_engine/kernels/arming.py": "other",
+    "yunshu_engine/kernels/scope.py": "other",
     "yunshu_engine/kernels/buffer_cache.py": "other",
     "yunshu_engine/kernels/cache_restore.py": "5 kv",
     "yunshu_engine/kernels/gdn_prefill.py": "2 gdn",

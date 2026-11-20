@@ -156,3 +156,24 @@ def test_nothing_outside_the_probe_reads_the_gpu_identity():
         f"new device readers {sorted(set(found) - set(ALLOW))}: read gpu_probe.caps() instead; "
         f"allowlist entries that no longer read {sorted(set(ALLOW) - set(found))}: delete them"
     )
+
+
+def test_sg8_fallback_is_declared_and_counted_when_lane_is_not_ready():
+    import ast
+    from pathlib import Path
+
+    from yunshu_engine.kernels import variants
+
+    assert "linear_rows_sg8" in variants.OPS["linear.rows"].contract
+    src = Path(variants.__file__).parents[1].joinpath("serving_kernels.py").read_text()
+    tree = ast.parse(src)
+    hits = [
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.If)
+        and isinstance(n.test, ast.UnaryOp)
+        and isinstance(n.test.op, ast.Not)
+        and ast.unparse(n.test.operand) == "ready()"
+        and "linear_rows_sg8" in ast.unparse(n)
+    ]
+    assert hits, "serving_kernels must record linear_rows_sg8 when lane_qmm is not ready"

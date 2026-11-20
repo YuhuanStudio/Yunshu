@@ -16,6 +16,8 @@ import contextvars
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
+from . import scope
+
 FIELDS = ("stock_rows", "sum_policy", "sum_reuse")
 
 
@@ -40,7 +42,16 @@ def install(**fields: int | bool) -> None:
     unknown = set(fields) - set(FIELDS)
     if unknown:
         raise TypeError(f"unknown arming field(s) {sorted(unknown)}; known: {FIELDS}")
-    _state = replace(_state, **fields)
+    write_module = True
+    for (
+        key,
+        value,
+    ) in (
+        fields.items()
+    ):  # inside a family scope the value is that family's (kernels/scope.py)
+        write_module = scope.put(f"arming_{key}", value) and write_module
+    if write_module:
+        _state = replace(_state, **fields)
 
 
 def reset() -> None:
@@ -56,6 +67,23 @@ def set_stock_rows(rows: int) -> None:
 def configure_sum_policy(qualified: bool) -> None:
     """The loaded model qualifies (or not) for group-sum reuse; reuse itself is decided per request."""
     install(sum_policy=bool(qualified), sum_reuse=False)
+
+
+def _bind(field: str) -> None:
+    def put(value, _f=field):
+        global _state
+        _state = replace(_state, **{_f: value})
+
+    scope.bind(
+        f"arming_{field}",
+        lambda _f=field: getattr(_state, _f),
+        put,
+        getattr(Arming(), field),
+    )
+
+
+for _field in FIELDS:
+    _bind(_field)
 
 
 def set_sum_context(ids) -> None:

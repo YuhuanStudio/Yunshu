@@ -87,6 +87,10 @@ class Qwen4Hooks(LoadHooks):
         from yunshu_engine.arch.qwen4.mtp import configure_lane
 
         kernels, block = configure_lane(lm, drafter, block)
+        # the omlx_q4 fused GDN decode / prefill / batch-decode plans (verify helpers are used by qwen4_gdn already)
+        from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_prework as _q4
+
+        kernels["gdn_q4_prework"] = bool(_q4.apply_qwen35_gdn_prework_patch())
         # split-invariant prefill (the partial chain): NAX prefill kernels, chunked GDN, the fixed-tile NAX matmul on
         # the raw-layout projections; decode keeps its kernels. Without NAX the prompt spans keep the stock prefill.
         label = self.engage_split_prefill(lm) if ENGAGE_SPLIT_PREFILL else None
@@ -108,11 +112,11 @@ class Qwen4Hooks(LoadHooks):
         if not nax_prefill.enable():
             return None
         gdn_prefill.install(
-            chunked=False
+            chunked=False, family=self.family
         )  # the recurrence stays on the per-token step kernel (chunked is 2-6% off fp32 here)
         gdn_prefill.install_split_hooks(lm, Qwen3_5GatedDeltaNet)
         gdn_prefill.configure_split(
-            True, apc_aligned=False
+            True, apc_aligned=False, family=self.family
         )  # checkpoints stay as on main until p6 passes
         from yunshu_engine.kernels import nax_raw
 
