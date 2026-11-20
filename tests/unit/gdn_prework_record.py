@@ -58,6 +58,10 @@ def record(module_name: str) -> dict:
             else:
                 setattr(module, attr, None)
     mx.fast.metal_kernel = spy
+    for name in (*BUILDERS, "_qwen4_verify_step_kernel"):  # functools-cached builders keep what an earlier test built
+        clear = getattr(getattr(module, name, None), "cache_clear", None)
+        if clear is not None:
+            clear()
     try:
         for name in BUILDERS:
             if hasattr(module, name):
