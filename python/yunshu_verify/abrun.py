@@ -695,7 +695,7 @@ class Runner(ExtraStages):
                 str(events),
             ]
             est = sum(
-                self.cells[c].est_s for r in arms for c in r["cells"]
+                self.cell_est_s(c, spec["cells"]) for r in arms for c in r["cells"]
             ) + 300 * len(arms)
             jid = self.gq.submit(
                 f"ab-{self.a.label[:30]}-{key}",
@@ -1498,6 +1498,16 @@ class Runner(ExtraStages):
                 else []
             )
         return self.stage_result(name, fail, infra if not fail else [], nums, inc)
+
+    def cell_est_s(self, cell_id: str, overrides: dict) -> float:
+        """A cell's declared est_s, raised to the token-sized estimate for a ttft cell (its sizes come from ``--ctx`` or the spec)."""
+        from . import pairedspeed as ps
+
+        cell = self.cells[cell_id]
+        if cell.params.get("mode") != "ttft":
+            return cell.est_s
+        toks = (overrides.get(cell_id) or {}).get("tokens") or cell.params.get("tokens") or []
+        return max(cell.est_s, ps.ttft_cell_est_s(toks, int(cell.params.get("max_reps", 5))))
 
     def stage_speed(self) -> dict:
         """TTFT and decode speed of base and candidate: both servers resident, interleaved single requests, engine-side numbers, an

@@ -123,6 +123,12 @@ def request_timeout_s(tokens: int) -> float:
     return TIMEOUT_BASE_S + max(0, tokens) * TIMEOUT_S_PER_TOKEN
 
 
+def ttft_cell_est_s(tokens: Iterable[int], max_reps: int = 5) -> float:
+    """Wall time of the ``ttft`` cell at these token targets: up to ``max_reps`` cold prefills, the warm-up and the warm reps per size. The cell's
+    fixed est_s (600 s) fits 32K only; at 128K a 27B cold prefill alone is 189 s and the job timeout derived from it killed the run."""
+    return sum((max_reps + 2) * t * PREFILL_S_PER_TOKEN + 30.0 for t in tokens)
+
+
 def min_n(w: "Workload", group: int = 1) -> int:
     """Pairs (or arm swaps, when ``group`` > 1) before a decision."""
     if is_long(w.size):

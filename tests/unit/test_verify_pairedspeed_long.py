@@ -95,3 +95,20 @@ def test_decided_long_workload_stops_at_the_long_floor():
     w = ps.Workload("ttft_cold", 131072, 5)
     run, rows = ps.run_pairs(arms, [w], budget_s=1e9, clock=lambda: clock[0])
     assert rows[0]["n_pairs"] <= 5 and rows[0]["verdict"] in ("ok", "inconclusive")
+
+
+def test_ttft_cell_estimate_scales_with_the_sizes():
+    assert ps.ttft_cell_est_s([1024]) < 100
+    assert ps.ttft_cell_est_s([32768, 131072]) > 1500  # the fixed 600 s of the cell spec was below one 128K run
+
+
+def test_ab_job_timeout_sees_the_ttft_sizes():
+    from types import SimpleNamespace
+
+    from yunshu_verify.abrun import Runner as ABRun
+
+    cell = SimpleNamespace(est_s=600, params={"mode": "ttft", "tokens": [32768, 131072], "max_reps": 5})
+    stub = SimpleNamespace(cells={"c": cell})
+    assert ABRun.cell_est_s(stub, "c", {}) > 1500
+    assert ABRun.cell_est_s(stub, "c", {"c": {"tokens": [1024]}}) == 600
+    assert ABRun.cell_est_s(SimpleNamespace(cells={"d": SimpleNamespace(est_s=77, params={"mode": "decode"})}), "d", {}) == 77
