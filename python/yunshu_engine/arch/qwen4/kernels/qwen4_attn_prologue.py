@@ -177,10 +177,16 @@ def qk_norm_rope(
     return q_out, k_out
 
 
-def usable(at: Any, q_proj_output: Any, keys: Any, position_ids: Any, position_embeddings: Any) -> bool:
+def usable(
+    at: Any, q_proj_output: Any, keys: Any, position_ids: Any, position_embeddings: Any
+) -> bool:
     """The attention has the shape this kernel takes: default-type MRoPE (``fused_apply``), 2-D or 3-D position ids, bf16."""
     rope = getattr(at, "rotary_emb", None)
-    if rope is None or not getattr(rope, "fused_apply", False) or position_embeddings is not None:
+    if (
+        rope is None
+        or not getattr(rope, "fused_apply", False)
+        or position_embeddings is not None
+    ):
         return False
     if not isinstance(position_ids, mx.array) or position_ids.ndim not in (2, 3):
         return False
@@ -200,8 +206,12 @@ def usable(at: Any, q_proj_output: Any, keys: Any, position_ids: Any, position_e
     )
 
 
-_CACHE_POSITIONS = mx.zeros((3, 1, 1), dtype=mx.int32)  # stands for the 3-D ids built from the cache offset
-_BASE: list[Any] = [None]  # upstream's method, kept for calls this kernel does not take (counted)
+_CACHE_POSITIONS = mx.zeros(
+    (3, 1, 1), dtype=mx.int32
+)  # stands for the 3-D ids built from the cache offset
+_BASE: list[Any] = [
+    None
+]  # upstream's method, kept for calls this kernel does not take (counted)
 
 
 def prepare_projected_qkv(
@@ -229,7 +239,14 @@ def prepare_projected_qkv(
             ),
         )
         return _BASE[0](
-            self, q_proj_output, keys, values, cache, position_ids, position_embeddings, mask
+            self,
+            q_proj_output,
+            keys,
+            values,
+            cache,
+            position_ids,
+            position_embeddings,
+            mask,
         )
     kv_seq_len = L
     if not explicit_positions:
@@ -252,14 +269,22 @@ def prepare_projected_qkv(
 
     COUNTS["calls"] += 1
     if COUNTS["calls"] == 1:
-        logger.info("Qwen4 attention prologue fused (q / k norm + MRoPE, one kernel after the mean)")
+        logger.info(
+            "Qwen4 attention prologue fused (q / k norm + MRoPE, one kernel after the mean)"
+        )
     queries, keys = qk_norm_rope(self, q_proj_output, keys, position_ids)
-    _, gate = mx.split(q_proj_output.reshape(B, L, self.num_attention_heads, -1), 2, axis=-1)
+    _, gate = mx.split(
+        q_proj_output.reshape(B, L, self.num_attention_heads, -1), 2, axis=-1
+    )
     gate = gate.reshape(B, L, -1)
     values = values.reshape(B, L, self.num_key_value_heads, -1).transpose(0, 2, 1, 3)
 
     if mask is not None and isinstance(mask, mx.array):
-        if cache is not None and hasattr(cache, "_idx") and hasattr(cache, "left_padding"):
+        if (
+            cache is not None
+            and hasattr(cache, "_idx")
+            and hasattr(cache, "left_padding")
+        ):
             kv_seq_len = int(cache._idx) + L
         elif isinstance(kv_seq_len, mx.array):
             kv_seq_len = kv_seq_len.max().item()

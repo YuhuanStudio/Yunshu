@@ -665,7 +665,9 @@ class Engine(LoadMixin):
                 if saved is not None:
                     logger.info("expert streaming: routing profile updated: %s", saved)
             except OSError:
-                logger.warning("expert streaming: routing profile not saved", exc_info=True)
+                logger.warning(
+                    "expert streaming: routing profile not saved", exc_info=True
+                )
         self._cleanup_temp_files()
         apc = self._apc_backend
         if apc is not None:
@@ -1879,7 +1881,9 @@ class Engine(LoadMixin):
                 layer = REGISTRY.select(self._model)
                 long_from = LONG_FROM if chunk == CHUNK else 1 << 60
                 try:
-                    measured = probe.measure_cache_cost(layer, chunk, long_from, LONG_CHUNK)
+                    measured = probe.measure_cache_cost(
+                        layer, chunk, long_from, LONG_CHUNK
+                    )
                 except Exception:
                     logger.warning("cache cost probe failed", exc_info=True)
                 try:
@@ -1903,12 +1907,21 @@ class Engine(LoadMixin):
             reserve_gb=settings.get("YUNSHU_MEMORY_RESERVE_GB"),
         )
         arenas = getattr(self, "_estream_arenas", None)
-        if gate is not None and arenas and measure and settings.get("YUNSHU_ESTREAM_LAYER_MAJOR"):
+        if (
+            gate is not None
+            and arenas
+            and measure
+            and settings.get("YUNSHU_ESTREAM_LAYER_MAJOR")
+        ):
             # the generic layer's layer-major prefill snapshots the cache at every checkpoint inside a step
             gate.ckpt_per_token = gate.kv_per_token
             gate.ckpt_fixed = int(getattr(measured, "fixed", 0) or 0)
-            gate.ckpt_spans = max(0, expert_stream.STEP_TOKENS // expert_stream.APC_GRID - 1)
-            gate.prefill_span = expert_stream.STEP_TOKENS  # a layer-major step expands the slots of 16384 tokens at once
+            gate.ckpt_spans = max(
+                0, expert_stream.STEP_TOKENS // expert_stream.APC_GRID - 1
+            )
+            gate.prefill_span = (
+                expert_stream.STEP_TOKENS
+            )  # a layer-major step expands the slots of 16384 tokens at once
         if gate is not None and getattr(self, "_apc_backend", None) is not None:
             # what the checkpoint flush copies, as a multiple of the KV bytes (memory_admission.APC_FLUSH_KV_FACTOR)
             gate.flush_per_token = int(gate.kv_per_token * APC_FLUSH_KV_FACTOR)
@@ -2289,9 +2302,7 @@ class Engine(LoadMixin):
             )
             self._prefix_invariant_dispatch = False
             self._apc_prefill_stride = 0
-            runner = BatchRunner(
-                self._model, self._processor, executor=self._executor
-            )
+            runner = BatchRunner(self._model, self._processor, executor=self._executor)
             runner.clear_on_idle = bool(getattr(self, "_mx_large_model", False))
             runner.stop_tokens = set(self._get_eos_ids())
             runner.inflight = lambda: self._active_count
@@ -2542,11 +2553,7 @@ class Engine(LoadMixin):
                     overrides={
                         "memory_max_gb": budget - warm_gb,
                         **(
-                            {
-                                "memory_reserve_gb": settings.get(
-                                    "YUNSHU_APC_RESERVE_GB"
-                                )
-                            }
+                            {"memory_reserve_gb": settings.get("YUNSHU_APC_RESERVE_GB")}
                             if settings.get("YUNSHU_APC_RESERVE_GB") is not None
                             else {}
                         ),
@@ -2675,7 +2682,9 @@ class Engine(LoadMixin):
         ):
             ragged_kv.install()
             runner.ragged_kv = precision
-            logger.info("KV precision: %s (decode rows of the packed attention)", precision)
+            logger.info(
+                "KV precision: %s (decode rows of the packed attention)", precision
+            )
         elif precision != "bf16" and not generic_layer:
             logger.warning(
                 "YUNSHU_KV_PRECISION=%s applies to Qwen3.5-family attention "

@@ -63,7 +63,9 @@ def scoreboard(runs: list[dict]) -> dict:
         "gpu_min_total": round(gpu_min, 1),
         "gpu_min_per_decisive": round(gpu_min / decisive, 2) if decisive else None,
         "stages": {k: dict(v) for k, v in sorted(stages.items())},
-        "speed_mde_pct_median": {k: round(statistics.median(v), 2) for k, v in sorted(mde.items())},
+        "speed_mde_pct_median": {
+            k: round(statistics.median(v), 2) for k, v in sorted(mde.items())
+        },
         "aa_runs": len(aa),
         "aa_false_alarm_rate": len(aa_bad) / len(aa) if aa else None,
     }
@@ -80,9 +82,14 @@ def render(sb: dict) -> str:
     ]
     sp = sb["stages"].get("speed")
     if sp:
-        lines.append("speed cells: " + " ".join(f"{k} {v}" for k, v in sorted(sp.items())))
+        lines.append(
+            "speed cells: " + " ".join(f"{k} {v}" for k, v in sorted(sp.items()))
+        )
     if sb["speed_mde_pct_median"]:
-        lines.append("speed MDE (median limit %): " + ", ".join(f"{k} {v}" for k, v in sb["speed_mde_pct_median"].items()))
+        lines.append(
+            "speed MDE (median limit %): "
+            + ", ".join(f"{k} {v}" for k, v in sb["speed_mde_pct_median"].items())
+        )
     return "\n".join(lines)
 
 

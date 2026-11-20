@@ -68,8 +68,24 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         if ENGINE not in row["applies"] or miss:
             status[row["id"]] = "na"
             continue
-        if w.always_thinks(card) and "max_tokens" not in row["id"] and not any(a.get("value") == "length" for a in row.get("asserts", [])):  # the matrix's budgets assume an answer-first model: leave room after the thinking
-            row = {**row, "body": {**row["body"], "max_tokens": w.budget(card, int(row["body"].get("max_tokens", 0)))}} if row.get("body", {}).get("max_tokens") else row
+        if (
+            w.always_thinks(card)
+            and "max_tokens" not in row["id"]
+            and not any(a.get("value") == "length" for a in row.get("asserts", []))
+        ):  # the matrix's budgets assume an answer-first model: leave room after the thinking
+            row = (
+                {
+                    **row,
+                    "body": {
+                        **row["body"],
+                        "max_tokens": w.budget(
+                            card, int(row["body"].get("max_tokens", 0))
+                        ),
+                    },
+                }
+                if row.get("body", {}).get("max_tokens")
+                else row
+            )
         res = mod.run_row(cl, row)
         status[row["id"]] = res["status"]
         if res["status"] != "pass":

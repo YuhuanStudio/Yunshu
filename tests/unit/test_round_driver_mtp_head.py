@@ -35,24 +35,37 @@ from yunshu_engine.round_driver import generic, mtp_head  # noqa: E402
 
 
 def _ckpt(tmp_path, depth=1, dspark=False, keys=None):
-    cfg = {"model_type": "glm5_next", "text_config": {"num_nextn_predict_layers": depth}}
+    cfg = {
+        "model_type": "glm5_next",
+        "text_config": {"num_nextn_predict_layers": depth},
+    }
     if dspark:
         cfg["dspark_target_layer_ids"] = [1, 2]
     (tmp_path / "config.json").write_text(json.dumps(cfg))
     wm = {"language_model.model.layers.0.input_layernorm.weight": "a.safetensors"}
-    for k in keys if keys is not None else (
-        "language_model.mtp.0.eh_proj.weight",
-        "language_model.mtp.0.block.self_attn.q_a_proj.weight",
+    for k in (
+        keys
+        if keys is not None
+        else (
+            "language_model.mtp.0.eh_proj.weight",
+            "language_model.mtp.0.block.self_attn.q_a_proj.weight",
+        )
     ):
         wm[k] = "b.safetensors"
-    (tmp_path / "model.safetensors.index.json").write_text(json.dumps({"weight_map": wm}))
+    (tmp_path / "model.safetensors.index.json").write_text(
+        json.dumps({"weight_map": wm})
+    )
     return str(tmp_path)
 
 
 def test_detects_a_head_by_config_depth_and_mtp_tensors(tmp_path):
     found = mtp_head.detect(_ckpt(tmp_path))
     assert found is not None and found["stages"] == [0] and found["depth"] == 1
-    for sub, kw in (("d0", {"depth": 0}), ("ds", {"dspark": True}), ("no", {"keys": ()})):
+    for sub, kw in (
+        ("d0", {"depth": 0}),
+        ("ds", {"dspark": True}),
+        ("no", {"keys": ()}),
+    ):
         d = tmp_path / sub
         d.mkdir()
         assert mtp_head.detect(_ckpt(d, **kw)) is None
@@ -104,7 +117,11 @@ def test_a_head_without_a_declared_drafter_or_that_fails_to_load_is_an_error(tmp
         build_row_drafters(object(), root, None, None, checkpoint_head=True)
     with pytest.raises(RuntimeError, match="MTP head requested"):
         build_row_drafters(
-            object(), root, None, None, checkpoint_head=True,
+            object(),
+            root,
+            None,
+            None,
+            checkpoint_head=True,
             mtp_head=MtpHead("glm5_next_mtp"),
         )
 
@@ -113,9 +130,17 @@ def test_a_head_that_does_not_fit_is_refused_and_a_deeper_head_is_unsupported(tm
     import struct
 
     root = _ckpt(tmp_path)
-    header = {"language_model.mtp.0.eh_proj.weight": {"dtype": "U8", "shape": [1000], "data_offsets": [0, 1000]}}
+    header = {
+        "language_model.mtp.0.eh_proj.weight": {
+            "dtype": "U8",
+            "shape": [1000],
+            "data_offsets": [0, 1000],
+        }
+    }
     raw = json.dumps(header).encode()
-    (tmp_path / "b.safetensors").write_bytes(struct.pack("<Q", len(raw)) + raw + bytes(1000))
+    (tmp_path / "b.safetensors").write_bytes(
+        struct.pack("<Q", len(raw)) + raw + bytes(1000)
+    )
     found = mtp_head.detect(root)
     assert mtp_head.head_bytes(root, found["index"]) == 1000
     spec = registry.traits("glm5_next").mtp_head
@@ -164,7 +189,9 @@ class FakeMtp:
 
     def _forward_tokens(self, toks, hidden, dtype, **kw):
         t = int(toks.shape[1])
-        self.feeds.append((self._next_position, [int(v) for v in toks[0].tolist()], hidden))
+        self.feeds.append(
+            (self._next_position, [int(v) for v in toks[0].tolist()], hidden)
+        )
         zeros = mx.zeros((1, 1, t, 2))
         self._cache[0].update_and_fetch(zeros, zeros)
         self._next_position += t
@@ -201,7 +228,9 @@ def test_drafts_land_and_tokens_equal_plain_decode():
     # first feed: positions 0..13, each hidden row j paired with the token at j + 1 (the pending token last)
     pos, toks, hid = fake.feeds[0]
     assert pos == 0 and toks[: len(ids)] == list(ids[1:]) + [ref[0]]
-    full = lm(mx.array(ids, dtype=mx.int32)[None], cache=lm_cache(lm), return_hidden=True).hidden_states[0]
+    full = lm(
+        mx.array(ids, dtype=mx.int32)[None], cache=lm_cache(lm), return_hidden=True
+    ).hidden_states[0]
     assert mx.allclose(hid[0, : len(ids)], full[0], atol=1e-4).item()
     # rolled back chain: the head's cache holds committed positions only (never more than the context)
     cache = fake.sessions[0][0]
@@ -265,15 +294,39 @@ def _tiny_upstream_head():
     from mlx_vlm.speculative.drafters import glm5_next_mtp as pkg
 
     text = {
-        "model_type": "glm5_next_text", "hidden_size": 64, "intermediate_size": 128,
-        "moe_intermediate_size": 32, "num_hidden_layers": 3, "num_attention_heads": 4,
-        "num_key_value_heads": 4, "kv_lora_rank": 16, "q_lora_rank": 24, "qk_nope_head_dim": 16,
-        "qk_rope_head_dim": 0, "v_head_dim": 16, "qk_head_dim": 16, "n_routed_experts": 8,
-        "num_experts_per_tok": 2, "n_shared_experts": 1, "vocab_size": 100, "index_n_heads": 4,
-        "index_head_dim": 16, "index_topk": 8, "index_kpool": 4, "num_nextn_predict_layers": 1,
-        "first_k_dense_replace": 1, "rms_norm_eps": 1e-5, "hc_mult": 2, "max_position_embeddings": 256,
+        "model_type": "glm5_next_text",
+        "hidden_size": 64,
+        "intermediate_size": 128,
+        "moe_intermediate_size": 32,
+        "num_hidden_layers": 3,
+        "num_attention_heads": 4,
+        "num_key_value_heads": 4,
+        "kv_lora_rank": 16,
+        "q_lora_rank": 24,
+        "qk_nope_head_dim": 16,
+        "qk_rope_head_dim": 0,
+        "v_head_dim": 16,
+        "qk_head_dim": 16,
+        "n_routed_experts": 8,
+        "num_experts_per_tok": 2,
+        "n_shared_experts": 1,
+        "vocab_size": 100,
+        "index_n_heads": 4,
+        "index_head_dim": 16,
+        "index_topk": 8,
+        "index_kpool": 4,
+        "num_nextn_predict_layers": 1,
+        "first_k_dense_replace": 1,
+        "rms_norm_eps": 1e-5,
+        "hc_mult": 2,
+        "max_position_embeddings": 256,
     }
-    cfg = pkg.ModelConfig.from_dict({"model_type": "glm5_next_mtp", "text_config": mtp_head.drafter_text_config({"text_config": text})})
+    cfg = pkg.ModelConfig.from_dict(
+        {
+            "model_type": "glm5_next_mtp",
+            "text_config": mtp_head.drafter_text_config({"text_config": text}),
+        }
+    )
     return pkg.Model(cfg), text
 
 

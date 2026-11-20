@@ -14,7 +14,13 @@ from yunshu_verify.specaccept import judge, mean_accepted_length  # noqa: E402
 
 
 def _spec(drafted=8, accepted=6, rounds=2):
-    return {"mode": "mtp", "drafted": drafted, "accepted": accepted, "acceptance_rate": 0.75, "rounds": rounds}
+    return {
+        "mode": "mtp",
+        "drafted": drafted,
+        "accepted": accepted,
+        "acceptance_rate": 0.75,
+        "rounds": rounds,
+    }
 
 
 def test_mean_accepted_length_counts_bonus_token():
@@ -29,8 +35,15 @@ def test_mean_accepted_length_zero_accepts_is_one_token_per_round():
 def test_mean_accepted_length_none_when_row_did_not_draft():
     assert mean_accepted_length(None) is None
     assert mean_accepted_length({}) is None
-    assert mean_accepted_length({"mode": "mtp", "drafted": None, "accepted": None}) is None
-    assert mean_accepted_length({"mode": "mtp", "drafted": 0, "accepted": None, "rounds": None}) is None
+    assert (
+        mean_accepted_length({"mode": "mtp", "drafted": None, "accepted": None}) is None
+    )
+    assert (
+        mean_accepted_length(
+            {"mode": "mtp", "drafted": 0, "accepted": None, "rounds": None}
+        )
+        is None
+    )
 
 
 def test_mean_accepted_length_none_without_rounds():
@@ -59,7 +72,9 @@ def test_judge_just_inside_tolerance_passes():
 def test_judge_below_bound_fails():
     reasons = judge({"code": 2.9}, {"code": 3.0}, tol_rel=0.02)
     assert len(reasons) == 1
-    assert reasons[0].startswith("code: mean accepted length 2.9000 below reference 3.0000")
+    assert reasons[0].startswith(
+        "code: mean accepted length 2.9000 below reference 3.0000"
+    )
 
 
 def test_judge_custom_tolerance():

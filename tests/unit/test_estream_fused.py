@@ -25,15 +25,22 @@ def test_slot_read_equals_resident(bits, group):
     mx.eval(sw.parameters(), se.parameters())
     x = mx.random.normal((ROWS, D)).astype(mx.bfloat16)
     logits = mx.random.normal((ROWS, E)).astype(mx.float32)
+
     # shared expert projections are [1, ...] stacks in a SwitchGLU: the kernel wants plain 2-D linears
     class Lin:
         def __init__(self, m):
-            self.weight, self.scales, self.biases = m.weight[0], m.scales[0], m.biases[0]
+            self.weight, self.scales, self.biases = (
+                m.weight[0],
+                m.scales[0],
+                m.biases[0],
+            )
             self.bits, self.group_size = m.bits, m.group_size
 
     shared = (Lin(se.gate_proj), Lin(se.up_proj))
     sdown = Lin(se.down_proj)
-    want_act, want_pick, want_w = ex.expert_gateup(x, logits, K, E, sw.gate_proj, sw.up_proj, shared=shared)
+    want_act, want_pick, want_w = ex.expert_gateup(
+        x, logits, K, E, sw.gate_proj, sw.up_proj, shared=shared
+    )
     ids = np.asarray(ex.picks(logits, K))
     assert np.array_equal(ids, np.asarray(want_pick))
     # an arena holding the picked experts (plus others) in a scrambled slot order
@@ -57,7 +64,9 @@ def test_slot_read_equals_resident(bits, group):
         return type("A", (), {**out, "bits": mod.bits, "group_size": mod.group_size})()
 
     ag, au, ad = arena(sw.gate_proj), arena(sw.up_proj), arena(sw.down_proj)
-    got_act, got_pick, got_w = ex.expert_gateup(x, logits, K, E, ag, au, shared=shared, slots=mx.array(table))
+    got_act, got_pick, got_w = ex.expert_gateup(
+        x, logits, K, E, ag, au, shared=shared, slots=mx.array(table)
+    )
     assert np.array_equal(np.asarray(got_pick), table[ids])
     assert mx.array_equal(want_act, got_act) and mx.array_equal(want_w, got_w)
     want_y = ex.expert_down_y(want_act, want_pick, sw.down_proj, sdown)
@@ -70,7 +79,12 @@ class _Mlp(nn.Module):
 
     def __init__(self, switch, gate, sgate, shared, top_k, num_experts):
         super().__init__()
-        self.switch_mlp, self.gate, self.shared_expert_gate, self.shared_expert = switch, gate, sgate, shared
+        self.switch_mlp, self.gate, self.shared_expert_gate, self.shared_expert = (
+            switch,
+            gate,
+            sgate,
+            shared,
+        )
         self.top_k, self.num_experts = top_k, num_experts
 
 
@@ -80,7 +94,11 @@ def _block(seed=5):
     sw.set_dtype(mx.bfloat16)
     nn.quantize(sw, group_size=32, bits=4)
     se = nn.Module()
-    for name, (i, o) in {"gate_proj": (D, H), "up_proj": (D, H), "down_proj": (H, D)}.items():
+    for name, (i, o) in {
+        "gate_proj": (D, H),
+        "up_proj": (D, H),
+        "down_proj": (H, D),
+    }.items():
         lin = nn.Linear(i, o, bias=False)
         lin.set_dtype(mx.bfloat16)
         setattr(se, name, nn.QuantizedLinear.from_linear(lin, group_size=32, bits=4))
@@ -101,14 +119,18 @@ def test_streamed_moe_chunks_rows_and_equals_resident(tmp_path):
     flat = {}
     for proj in ("gate_proj", "up_proj", "down_proj"):
         for kind in ("weight", "scales", "biases"):
-            flat[f"model.layers.0.mlp.switch_mlp.{proj}.{kind}"] = getattr(getattr(sw, proj), kind)
+            flat[f"model.layers.0.mlp.switch_mlp.{proj}.{kind}"] = getattr(
+                getattr(sw, proj), kind
+            )
     mx.save_safetensors(str(tmp_path / "model.safetensors"), flat)
     _, streamed = _block()
     wrapper = nn.Module()
     layer = nn.Module()
     layer.mlp = streamed
     wrapper.layers = [layer]
-    arenas = es.attach(wrapper, tmp_path, K + 2)  # 6 slots: 8 rows x 4 picks cannot fit at once
+    arenas = es.attach(
+        wrapper, tmp_path, K + 2
+    )  # 6 slots: 8 rows x 4 picks cannot fit at once
     x = mx.random.normal((rows, D)).astype(mx.bfloat16)
     want = hc._moe(resident, x)
     got = hc._moe(streamed, x)
@@ -125,7 +147,9 @@ def test_chunks_never_exceed_the_slots_and_cover_every_row(tmp_path):
     flat = {}
     for proj in ("gate_proj", "up_proj", "down_proj"):
         for kind in ("weight", "scales", "biases"):
-            flat[f"model.layers.0.mlp.switch_mlp.{proj}.{kind}"] = getattr(getattr(sw, proj), kind)
+            flat[f"model.layers.0.mlp.switch_mlp.{proj}.{kind}"] = getattr(
+                getattr(sw, proj), kind
+            )
     mx.save_safetensors(str(tmp_path / "model.safetensors"), flat)
     _, streamed = _block()
     wrapper = nn.Module()
@@ -134,11 +158,19 @@ def test_chunks_never_exceed_the_slots_and_cover_every_row(tmp_path):
     wrapper.layers = [layer]
     arena = es.attach(wrapper, tmp_path, K)[0]
     r = np.random.RandomState(2)
-    picks = mx.array(np.stack([r.permutation(E)[:K] for _ in range(9)]).astype(np.uint32))
+    picks = mx.array(
+        np.stack([r.permutation(E)[:K] for _ in range(9)]).astype(np.uint32)
+    )
     seen = []
     for lo, hi in arena.chunks(picks):
         union = {int(e) for e in np.asarray(picks)[lo:hi].reshape(-1)}
         assert len(union) <= arena.slots and all(e in arena.slot_of for e in union)
         seen.append((lo, hi))
-        arena.reads(mx.zeros((1,)))  # the consumer's contract: register each chunk's result
-    assert seen[0][0] == 0 and seen[-1][1] == 9 and all(a[1] == b[0] for a, b in zip(seen, seen[1:]))
+        arena.reads(
+            mx.zeros((1,))
+        )  # the consumer's contract: register each chunk's result
+    assert (
+        seen[0][0] == 0
+        and seen[-1][1] == 9
+        and all(a[1] == b[0] for a, b in zip(seen, seen[1:]))
+    )

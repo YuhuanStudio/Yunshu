@@ -44,7 +44,9 @@ def _samples(seed, round_extra_ms=0.0, ttft_extra_s=0.0):
         rng = random.Random(f"{seed}-{i}")
         for _ in range(PHASES):
             ttft.append(1.0 * rng.lognormvariate(0, TTFT_SIGMA) + ttft_extra_s)
-            round_s = (50.0 + round_extra_ms) / 1000.0 * rng.lognormvariate(0, DECODE_SIGMA)
+            round_s = (
+                (50.0 + round_extra_ms) / 1000.0 * rng.lognormvariate(0, DECODE_SIGMA)
+            )
             tps.append(CT / (ROUNDS * round_s))
     return ttft, tps
 
@@ -151,7 +153,9 @@ def test_single_flipped_token_fails_identity_and_names_its_cell():
     r = ab.compare_digests(base, cand, strict=False)
     assert not r["ok"]
     bad = [m for m in r["mismatches"] if "tokens differ" in m]
-    assert len(bad) == 1 and "@cold" in bad[0] and "position 20" in bad[0], r["mismatches"]
+    assert len(bad) == 1 and "@cold" in bad[0] and "position 20" in bad[0], r[
+        "mismatches"
+    ]
 
 
 def test_spec_on_off_logprob_difference_of_1e4_fails_strict():

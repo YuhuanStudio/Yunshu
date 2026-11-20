@@ -23,12 +23,17 @@ def test_identical_arms_are_ok_with_a_narrow_interval():
     rng = random.Random(3)
     b, c = noisy(rng, 80.0, 0.01), noisy(rng, 80.0, 0.01)
     row = ps.summarize(DEC, b, c)
-    assert row["verdict"] == "ok" and abs(row["delta_pct"]) < 1.0 and row["mde_pct"] < 1.0
+    assert (
+        row["verdict"] == "ok" and abs(row["delta_pct"]) < 1.0 and row["mde_pct"] < 1.0
+    )
 
 
 def test_a_decode_slowdown_beyond_tolerance_is_a_regression():
     rng = random.Random(4)
-    b, c = noisy(rng, 80.0, 0.01), noisy(rng, 80.0, 0.01, shift=-0.06)  # 6 % fewer tokens per second
+    b, c = (
+        noisy(rng, 80.0, 0.01),
+        noisy(rng, 80.0, 0.01, shift=-0.06),
+    )  # 6 % fewer tokens per second
     row = ps.summarize(DEC, b, c)
     assert row["verdict"] == "regression" and row["worse_pct"] > 4
 
@@ -36,8 +41,14 @@ def test_a_decode_slowdown_beyond_tolerance_is_a_regression():
 def test_a_ttft_increase_is_a_regression_and_a_decrease_an_improvement():
     rng = random.Random(5)
     base = noisy(rng, 40.0, 0.01)
-    assert ps.summarize(WARM, base, noisy(rng, 40.0, 0.01, shift=0.08))["verdict"] == "regression"
-    assert ps.summarize(WARM, base, noisy(rng, 40.0, 0.01, shift=-0.08))["verdict"] == "improvement"
+    assert (
+        ps.summarize(WARM, base, noisy(rng, 40.0, 0.01, shift=0.08))["verdict"]
+        == "regression"
+    )
+    assert (
+        ps.summarize(WARM, base, noisy(rng, 40.0, 0.01, shift=-0.08))["verdict"]
+        == "improvement"
+    )
 
 
 def test_a_change_under_the_timer_granularity_is_never_a_regression():
@@ -65,7 +76,14 @@ class Scripted:
     """An arm whose samples are drawn from a distribution; counts its requests."""
 
     def __init__(self, rng, tps=80.0, ttft=40.0, sd=0.01):
-        self.rng, self.tps, self.ttft, self.sd, self.calls, self.entered = rng, tps, ttft, sd, 0, 0
+        self.rng, self.tps, self.ttft, self.sd, self.calls, self.entered = (
+            rng,
+            tps,
+            ttft,
+            sd,
+            0,
+            0,
+        )
 
     def enter(self):
         self.entered += 1
@@ -73,7 +91,12 @@ class Scripted:
     def sample(self, w, nonce):
         self.calls += 1
         z = 1 + self.rng.gauss(0, self.sd)
-        return {"decode_tps": self.tps * z, "ttft_ms": self.ttft * z, "wall_ms": 5.0 * z, "cached": 1}
+        return {
+            "decode_tps": self.tps * z,
+            "ttft_ms": self.ttft * z,
+            "wall_ms": 5.0 * z,
+            "cached": 1,
+        }
 
 
 def test_the_loop_stops_each_workload_as_soon_as_the_interval_decides():
@@ -81,7 +104,9 @@ def test_the_loop_stops_each_workload_as_soon_as_the_interval_decides():
     arms = {"base": Scripted(rng), "cand": Scripted(rng)}
     run, rows = ps.run_pairs(arms, [DEC, WARM], budget_s=60)
     assert all(r["verdict"] == "ok" for r in rows)
-    assert all(r["n_pairs"] < 60 for r in rows), "an identical pair decides long before its cap"
+    assert all(r["n_pairs"] < 60 for r in rows), (
+        "an identical pair decides long before its cap"
+    )
     assert ps.overall(rows)[0] == "PASS"
     assert all("client_wall_delta_pct" in r for r in rows)
 
@@ -106,7 +131,12 @@ def test_the_arm_order_alternates_between_blocks():
     rng = random.Random(10)
     seen = []
     arms = {"base": Scripted(rng), "cand": Scripted(rng)}
-    ps.run_pairs(arms, [DEC], budget_s=60, emit=lambda ev: seen.append(ev["order"]) if ev["t"] == "pair" else None)
+    ps.run_pairs(
+        arms,
+        [DEC],
+        budget_s=60,
+        emit=lambda ev: seen.append(ev["order"]) if ev["t"] == "pair" else None,
+    )
     assert seen[:4] == ["bc", "cb", "bc", "cb"]
 
 
@@ -114,7 +144,12 @@ def test_the_time_budget_is_a_hard_cap():
     rng = random.Random(11)
     t = iter(range(0, 10_000, 100))
     arms = {"base": Scripted(rng, sd=0.2), "cand": Scripted(rng, sd=0.2)}
-    _, rows = ps.run_pairs(arms, [ps.Workload("decode", 0, 500)], budget_s=250, clock=lambda: float(next(t)))
+    _, rows = ps.run_pairs(
+        arms,
+        [ps.Workload("decode", 0, 500)],
+        budget_s=250,
+        clock=lambda: float(next(t)),
+    )
     assert rows[0]["n_pairs"] <= 3 and rows[0]["stopped"] == "time budget"
 
 
@@ -130,13 +165,23 @@ def test_a_missing_engine_header_makes_that_workload_invalid_not_the_run():
     class NoHeader(Scripted):
         def sample(self, w, nonce):
             if w.kind == "decode":
-                return {"decode_tps": None, "ttft_ms": None, "wall_ms": 1.0, "cached": 1}
+                return {
+                    "decode_tps": None,
+                    "ttft_ms": None,
+                    "wall_ms": 1.0,
+                    "cached": 1,
+                }
             return super().sample(w, nonce)
 
     rng = random.Random(13)
-    _, rows = ps.run_pairs({"base": NoHeader(rng), "cand": NoHeader(rng)}, [DEC, WARM], budget_s=60)
+    _, rows = ps.run_pairs(
+        {"base": NoHeader(rng), "cand": NoHeader(rng)}, [DEC, WARM], budget_s=60
+    )
     by = {r["metric"]: r for r in rows}
-    assert by["decode"]["verdict"] == "invalid" and "X-Yunshu-Decode-Tps" in by["decode"]["why"]
+    assert (
+        by["decode"]["verdict"] == "invalid"
+        and "X-Yunshu-Decode-Tps" in by["decode"]["why"]
+    )
     assert by[WARM.name]["verdict"] == "ok"
     verdict, why = ps.overall(rows)
     assert verdict == "INCONCLUSIVE" and "not measurable" in why[0]
@@ -145,9 +190,13 @@ def test_a_missing_engine_header_makes_that_workload_invalid_not_the_run():
 def test_chunk_mode_counts_arm_swaps_not_requests():
     rng = random.Random(14)
     d = [1.0, 1.1, 0.9, 1.0, 1.2, 1.1, 0.8, 1.0] * 3
-    assert ps.grouped(d, 6) == [statistics_median(d[i:i + 6]) for i in range(0, 18, 6)] + ([statistics_median(d[18:24])] if len(d) >= 24 else [])
+    assert ps.grouped(d, 6) == [
+        statistics_median(d[i : i + 6]) for i in range(0, 18, 6)
+    ] + ([statistics_median(d[18:24])] if len(d) >= 24 else [])
     row = ps.summarize(DEC, [80.0] * 12, [80.0] * 12, group=6)
-    assert row["n_pairs"] == 2 and row["verdict"] == "inconclusive", "two swaps are too few to decide"
+    assert row["n_pairs"] == 2 and row["verdict"] == "inconclusive", (
+        "two swaps are too few to decide"
+    )
 
 
 def statistics_median(xs):
@@ -158,11 +207,29 @@ def statistics_median(xs):
 
 def test_default_workloads_name_each_metric_once():
     names = [w.name for w in ps.default_workloads((70, 560))]
-    assert len(names) == len(set(names)) and "decode:prose" in names and "decode:zh" in names and "ttft_cold@560" in names
+    assert (
+        len(names) == len(set(names))
+        and "decode:prose" in names
+        and "decode:zh" in names
+        and "ttft_cold@560" in names
+    )
 
 
-def test_agentic_workloads_exist_only_for_recorded_bodies_and_replay_cold_and_followup(tmp_path):
-    (tmp_path / "cc1.json").write_text(json.dumps({"model": "x", "stream": True, "messages": [{"role": "system", "content": "You are an agent."}, {"role": "user", "content": "Fix the bug."}]}))
+def test_agentic_workloads_exist_only_for_recorded_bodies_and_replay_cold_and_followup(
+    tmp_path,
+):
+    (tmp_path / "cc1.json").write_text(
+        json.dumps(
+            {
+                "model": "x",
+                "stream": True,
+                "messages": [
+                    {"role": "system", "content": "You are an agent."},
+                    {"role": "user", "content": "Fix the bug."},
+                ],
+            }
+        )
+    )
     (tmp_path / "notes.txt").write_text("not a body")
     bodies = ps.agent_bodies(tmp_path)
     assert list(bodies) == ["cc1"]
@@ -177,30 +244,57 @@ def test_agentic_workloads_exist_only_for_recorded_bodies_and_replay_cold_and_fo
         def post(self, path, json=None, timeout=None):
             self.sent.append(json)
             cached = 0 if "[cold" in json["messages"][0]["content"] else 40
-            return type("R", (), {"status_code": 200, "text": "", "headers": {"x-yunshu-ttft-ms": "12.5", "x-yunshu-cached-tokens": str(cached), "x-yunshu-decode-tps": "50"}, "json": lambda self: {"usage": {"completion_tokens": 1}}})()
+            return type(
+                "R",
+                (),
+                {
+                    "status_code": 200,
+                    "text": "",
+                    "headers": {
+                        "x-yunshu-ttft-ms": "12.5",
+                        "x-yunshu-cached-tokens": str(cached),
+                        "x-yunshu-decode-tps": "50",
+                    },
+                    "json": lambda self: {"usage": {"completion_tokens": 1}},
+                },
+            )()
 
     c = Client()
     s = ps.Sampler.__new__(ps.Sampler)
     s.client, s.model, s.decode_tokens, s.bodies, s.warm = c, "m", 128, bodies, {}
     cold = s.sample(ps.Workload("agentic_cold", 0, 8, tag="cc1"), "abc")
-    assert cold["cached"] == 0 and c.sent[-1]["messages"][0]["content"].startswith("[cold abc] ") and c.sent[-1]["stream"] is False
+    assert (
+        cold["cached"] == 0
+        and c.sent[-1]["messages"][0]["content"].startswith("[cold abc] ")
+        and c.sent[-1]["stream"] is False
+    )
     s.sample(ps.Workload("agentic_warm", 0, 30, tag="cc1"), "abc")
-    assert c.sent[-1]["messages"][-1]["content"] == "Continue. abc" and "[cold" not in c.sent[-1]["messages"][0]["content"]
+    assert (
+        c.sent[-1]["messages"][-1]["content"] == "Continue. abc"
+        and "[cold" not in c.sent[-1]["messages"][0]["content"]
+    )
 
 
 def test_spearman_and_drift_detection():
-    assert ps.spearman([1, 2, 3, 4, 5, 6]) == 1.0 and ps.spearman([6, 5, 4, 3, 2, 1]) == -1.0
+    assert (
+        ps.spearman([1, 2, 3, 4, 5, 6]) == 1.0
+        and ps.spearman([6, 5, 4, 3, 2, 1]) == -1.0
+    )
     rng = random.Random(8)
     flat = [60 * (1 + rng.gauss(0, 0.05)) for _ in range(30)]
     assert ps.drift_of(flat) is None
-    rising = [120 + 14 * i + rng.gauss(0, 8) for i in range(30)]  # warm TTFT 120 -> 530 ms over 30 repeats
+    rising = [
+        120 + 14 * i + rng.gauss(0, 8) for i in range(30)
+    ]  # warm TTFT 120 -> 530 ms over 30 repeats
     f = ps.drift_of(rising)
     assert f and f["rho"] > 0.9 and f["growth_pct"] > 100
 
 
 def test_drift_is_judged_per_residency_when_servers_restart():
     rng = random.Random(9)
-    saw = [x for _ in range(6) for x in (120 + 30 * i + rng.gauss(0, 3) for i in range(6))]  # six restarts, each climbing
+    saw = [
+        x for _ in range(6) for x in (120 + 30 * i + rng.gauss(0, 3) for i in range(6))
+    ]  # six restarts, each climbing
     assert ps.drift_of(saw) is None  # whole-series view of a sawtooth is not a trend
     assert ps.drift_of(saw, group=6)["segments"] == "6/6"
 
@@ -208,20 +302,31 @@ def test_drift_is_judged_per_residency_when_servers_restart():
 def test_summarize_fails_closed_on_drift_even_when_arms_drift_in_lockstep():
     rng = random.Random(10)
     b = [120 + 14 * i + rng.gauss(0, 5) for i in range(30)]
-    c = [x * (1 + rng.gauss(0, 0.01)) for x in b]  # identical arms: the paired delta is tiny, the numbers are not stable
+    c = [
+        x * (1 + rng.gauss(0, 0.01)) for x in b
+    ]  # identical arms: the paired delta is tiny, the numbers are not stable
     row = ps.summarize(WARM, b, c)
     assert row["verdict"] == "drift" and set(row["drift"]) == {"base", "cand"}
     verdict, why = ps.overall([row])
     assert verdict == "FAIL" and why[0].startswith("DRIFT ")
 
 
-def test_a_warm_sample_is_preceded_by_an_unmeasured_repeat_so_the_replay_entry_is_fresh(monkeypatch):
+def test_a_warm_sample_is_preceded_by_an_unmeasured_repeat_so_the_replay_entry_is_fresh(
+    monkeypatch,
+):
     """Other workloads' prompts evict the engine's 3 exact-repeat replays; the warm TTFT then depended on how many workloads were live (a false drift)."""
     sent = []
 
     def fake_ask(client, model, text, max_tokens, timeout=600.0):
         sent.append(text)
-        return {"ttft_ms": 30.0, "decode_tps": 0.0, "cached": 11968, "wall_ms": 31.0, "completion_tokens": 1, "prompt_tokens": 12000}
+        return {
+            "ttft_ms": 30.0,
+            "decode_tps": 0.0,
+            "cached": 11968,
+            "wall_ms": 31.0,
+            "completion_tokens": 1,
+            "prompt_tokens": 12000,
+        }
 
     monkeypatch.setattr(ps, "ask", fake_ask)
     s = ps.Sampler.__new__(ps.Sampler)

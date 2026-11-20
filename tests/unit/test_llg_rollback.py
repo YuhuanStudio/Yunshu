@@ -25,7 +25,9 @@ def tok():
     t.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
     t.decoder = decoders.ByteLevel()
     corpus = [
-        json.dumps({"name": "Ada Lovelace", "age": 36, "tags": ["math", "poetry"], "x": 12.5}),
+        json.dumps(
+            {"name": "Ada Lovelace", "age": 36, "tags": ["math", "poetry"], "x": 12.5}
+        ),
         json.dumps({"city": "Taipei", "ok": True, "n": [1, 2, 3], "p": 0.25}),
         "The quick brown fox jumps over the lazy dog 0123456789 3.14159",
     ] * 20
@@ -53,11 +55,16 @@ SCHEMA = {
 
 
 def _make(tok, kind):
-    from yunshu_engine.grammar_constraint import CfgGrammarConstraint, LlgJsonSchemaConstraint
+    from yunshu_engine.grammar_constraint import (
+        CfgGrammarConstraint,
+        LlgJsonSchemaConstraint,
+    )
 
     if kind == "json":
         return LlgJsonSchemaConstraint(SCHEMA, tokenizer=tok)
-    return CfgGrammarConstraint('start: ("ab" | "a" "c") ("ab" | "ac" | "b")+ "!"', tokenizer=tok)
+    return CfgGrammarConstraint(
+        'start: ("ab" | "a" "c") ("ab" | "ac" | "b")+ "!"', tokenizer=tok
+    )
 
 
 def _feed(c, tok, tid):
@@ -117,7 +124,13 @@ def test_rollback_then_another_branch_matches_a_fresh_replay(tok, kind):
 def _merged_piece(tok):
     """A two-letter vocabulary entry: advance(piece) is one token, advance(c0) + advance(c1) are two."""
     for t in tok.get_vocab():
-        if len(t) == 2 and t.isalpha() and t.isascii() and "a" not in t and len(tok.encode(t)) == 1:
+        if (
+            len(t) == 2
+            and t.isalpha()
+            and t.isascii()
+            and "a" not in t
+            and len(tok.encode(t)) == 1
+        ):
             return t
     pytest.skip("the test vocabulary has no two-letter merge")
 
@@ -135,11 +148,15 @@ def test_allowed_cache_is_keyed_by_the_whole_prefix_not_the_token_count(tok):
     c.advance("a")  # 1 token
     first = set(c.get_allowed_tokens(tok, []))  # cache[1], stamped "a"
     c.rollback(cp)
-    for ch in piece:  # the same text as the piece but 2 tokens: cache[2], stamped with the piece
+    for ch in (
+        piece
+    ):  # the same text as the piece but 2 tokens: cache[2], stamped with the piece
         c.advance(ch)
     assert set(c.get_allowed_tokens(tok, [])) != first
     c.rollback(cp)
-    c.advance(piece)  # the piece as ONE token: count 1 again, text equal to the last stamp
+    c.advance(
+        piece
+    )  # the piece as ONE token: count 1 again, text equal to the last stamp
     fresh = CfgGrammarConstraint(grammar, tokenizer=tok)
     fresh.advance(piece)
     assert set(c.get_allowed_tokens(tok, [])) == set(fresh.get_allowed_tokens(tok, []))

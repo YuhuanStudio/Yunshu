@@ -59,12 +59,16 @@ def attention(rope_parameters):
 
 def rotate(at, positions):
     rng = np.random.default_rng(0)
-    x = mx.array(rng.normal(size=(1, 4, len(positions), 128)).astype(np.float32)).astype(mx.bfloat16)
+    x = mx.array(
+        rng.normal(size=(1, 4, len(positions), 128)).astype(np.float32)
+    ).astype(mx.bfloat16)
     pos = mx.array(np.tile(np.array(positions, dtype=np.int32)[None, None], (3, 1, 1)))
     via_indexer = at.indexer._apply_rope(x, pos)
     via_attention = at.rotary_emb.apply_rotary(x, x, pos, unsqueeze_dim=1)[0]
     mx.eval(via_indexer, via_attention)
-    return np.array(via_indexer.astype(mx.float32)), np.array(via_attention.astype(mx.float32))
+    return np.array(via_indexer.astype(mx.float32)), np.array(
+        via_attention.astype(mx.float32)
+    )
 
 
 @pytest.mark.parametrize("rope", [DEFAULT, YARN], ids=["default", "yarn"])

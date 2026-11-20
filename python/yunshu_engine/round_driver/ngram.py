@@ -25,7 +25,9 @@ LAST_HIDDEN = -1  # a ``taps`` entry: the target's last-layer output after its f
 MAX_DRAFT = 5  # drafts per window (the text engine's k)
 MAX_COOL = 8
 WARM_STEPS = 3  # plain steps first: they measure what one token costs on this row
-SLOW_COOL = 24  # steps a row decodes plain after no window depth paid, before one depth-1 probe
+SLOW_COOL = (
+    24  # steps a row decodes plain after no window depth paid, before one depth-1 probe
+)
 RATE_PRIOR = 0.6  # per-depth hit rate before any window was observed
 EMA = 0.3
 MAX_MODEL_LEN = (
@@ -62,7 +64,9 @@ class NgramDrafter:
     needs_hidden = False  # True: the driver hands this drafter the target's hidden state (``carry``)
     needs_target_cache = False
     lone_only = False  # True: drafts only while its row decodes alone (reads the whole batch's state)
-    taps: tuple[int, ...] = ()  # target layers whose hiddens the drafter reads (``absorb`` of kept positions); ``(LAST_HIDDEN,)``: the final normed hidden
+    taps: tuple[
+        int, ...
+    ] = ()  # target layers whose hiddens the drafter reads (``absorb`` of kept positions); ``(LAST_HIDDEN,)``: the final normed hidden
     window = 128  # prompt positions of context a block drafter keeps (its ring size)
 
     def absorb(self, hidden: Any) -> None:
@@ -78,7 +82,9 @@ class NgramDrafter:
         self.windows = self.drafted = self.landed = 0
         self.steps = 0
         self.cost = WindowCost()  # this row's measured ms of a step by window length
-        self.rates = [RATE_PRIOR] * 16  # chance a draft at depth j lands given every earlier one did
+        self.rates = [
+            RATE_PRIOR
+        ] * 16  # chance a draft at depth j lands given every earlier one did
         self.depth: int | None = None  # drafts of the last window (hysteresis anchor)
         self.probe = False  # the last verdict was "no depth pays": one depth-1 window after the cool-down
 
@@ -110,7 +116,9 @@ class NgramDrafter:
         if self.steps > 1:  # the first step after a prompt carries one-off costs
             ms = seconds * 1e3
             if length not in self.cost.points and self.cost.points:
-                ms = min(ms, 2.0 * self.cost(length))  # a new length's first sample carries kernel compiles
+                ms = min(
+                    ms, 2.0 * self.cost(length)
+                )  # a new length's first sample carries kernel compiles
             self.cost.observe(length, ms)
 
     def observe(self, drafted: int, landed: int) -> None:

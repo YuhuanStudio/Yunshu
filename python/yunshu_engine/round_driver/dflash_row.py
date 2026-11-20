@@ -26,7 +26,9 @@ from .ngram import NgramDrafter
 logger = logging.getLogger(__name__)
 
 _NO_PROPOSER = object()
-MAX_BLOCK = 7  # drafts per window (the block is 8 positions: the anchor and up to 7 masks)
+MAX_BLOCK = (
+    7  # drafts per window (the block is 8 positions: the anchor and up to 7 masks)
+)
 PROMPT_TAIL = 256  # prompt positions whose taps reach the draft's context (older ones are dropped)
 
 
@@ -37,7 +39,10 @@ def detect(path: str) -> dict | None:
         cfg = json.loads((root / "config.json").read_text())
     except (OSError, ValueError):
         return None
-    if cfg.get("speculators_model_type") != "dflash" or "transformer_layer_config" not in cfg:
+    if (
+        cfg.get("speculators_model_type") != "dflash"
+        or "transformer_layer_config" not in cfg
+    ):
         return None
     if not (root / "model.safetensors").is_file():
         return None
@@ -77,11 +82,15 @@ class DFlashHead:
 
     label = "draftlm"  # engaged mode name: a separate draft model selected by YUNSHU_DRAFT_MODEL
 
-    def __init__(self, model: Any, taps: tuple[int, ...], block: int, target_ids: mx.array) -> None:
+    def __init__(
+        self, model: Any, taps: tuple[int, ...], block: int, target_ids: mx.array
+    ) -> None:
         self.model = model
         self.taps = taps
         self.block = block  # proposal positions the speculator was trained for (incl. the anchor)
-        self.target_ids = target_ids  # [draft vocab]: target token id of every draft token
+        self.target_ids = (
+            target_ids  # [draft vocab]: target token id of every draft token
+        )
 
     def drafter(self) -> DFlashDrafter:
         return DFlashDrafter(self)
@@ -89,7 +98,10 @@ class DFlashHead:
     @classmethod
     def load(cls, path: str, language_model: Any) -> DFlashHead:
         import mlx.nn as nn
-        from mlx_vlm.speculative.drafters.qwen3_dflash import DFlashDraftModel, ModelConfig
+        from mlx_vlm.speculative.drafters.qwen3_dflash import (
+            DFlashDraftModel,
+            ModelConfig,
+        )
 
         from ..kernels import hc_tap
 
@@ -101,24 +113,33 @@ class DFlashHead:
         hc = int(cfg["transformer_layer_config"].get("hc_mult", 1))
         taps = tuple(int(i) for i in dcfg.target_layer_ids)
         # fc reads the whole stream of every tapped layer, not hidden_size per layer
-        model.fc = nn.Linear(len(taps) * hc * dcfg.hidden_size, dcfg.hidden_size, bias=False)
+        model.fc = nn.Linear(
+            len(taps) * hc * dcfg.hidden_size, dcfg.hidden_size, bias=False
+        )
         draft_vocab = int(cfg["draft_vocab_size"])
         model.embed_tokens = nn.Embedding(dcfg.vocab_size, dcfg.hidden_size)
         model.lm_head = nn.Linear(dcfg.hidden_size, draft_vocab, bias=False)
         weights = mx.load(str(Path(path) / "model.safetensors"))
         d2t = weights.pop("d2t")
         weights.pop("t2d", None)
-        mapped = {("lm_head.weight" if k == "lm_head.weight" else k): v for k, v in weights.items()}
+        mapped = {
+            ("lm_head.weight" if k == "lm_head.weight" else k): v
+            for k, v in weights.items()
+        }
         from mlx.utils import tree_flatten
 
         have = {k for k, _ in tree_flatten(model.parameters())}
         missing, extra = sorted(have - set(mapped)), sorted(set(mapped) - have)
         if missing or extra:
-            raise ValueError(f"DFlash speculator does not match its checkpoint: missing {missing[:6]}, unexpected {extra[:6]}")
+            raise ValueError(
+                f"DFlash speculator does not match its checkpoint: missing {missing[:6]}, unexpected {extra[:6]}"
+            )
         model.load_weights(list(mapped.items()))
         model.eval()
         mx.eval(model.parameters())
-        target_ids = (mx.arange(draft_vocab, dtype=mx.int32) + d2t.astype(mx.int32)).astype(mx.int32)
+        target_ids = (
+            mx.arange(draft_vocab, dtype=mx.int32) + d2t.astype(mx.int32)
+        ).astype(mx.int32)
         mx.eval(target_ids)
         hc_tap.install(language_model, list(taps))
         return cls(model, taps, int(dcfg.block_size), target_ids)
@@ -127,7 +148,9 @@ class DFlashHead:
 class DFlashDrafter(NgramDrafter):
     name = mode = "dflash-row"
     lone_only = False  # the ring is the row's own: rows draft side by side
-    tap_full = True  # the tap rows are the whole hyper-connection streams (kernels.hc_tap)
+    tap_full = (
+        True  # the tap rows are the whole hyper-connection streams (kernels.hc_tap)
+    )
     window = PROMPT_TAIL
 
     def __init__(self, head: DFlashHead) -> None:
@@ -136,7 +159,9 @@ class DFlashDrafter(NgramDrafter):
         self.taps = head.taps
         from yunshu_engine import settings
 
-        want = settings.get("YUNSHU_MTP_BLOCK_SIZE")  # window length incl. the pending token
+        want = settings.get(
+            "YUNSHU_MTP_BLOCK_SIZE"
+        )  # window length incl. the pending token
         self.k = min(head.block - 1, MAX_BLOCK, (want - 1) if want else MAX_BLOCK)
         self.cache: list = head.model.make_cache()
         self.pending: list[mx.array] = []
@@ -148,7 +173,9 @@ class DFlashDrafter(NgramDrafter):
     def _propose(self, context: list[int], room: int) -> list[int]:
         if not self.pending:
             return []
-        rows = self.pending[0] if len(self.pending) == 1 else mx.concatenate(self.pending)
+        rows = (
+            self.pending[0] if len(self.pending) == 1 else mx.concatenate(self.pending)
+        )
         self.pending = []
         room = min(room, self.head.block - 1)
         anchor = mx.array([context[-1]], dtype=mx.int32)

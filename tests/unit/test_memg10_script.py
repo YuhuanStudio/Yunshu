@@ -18,13 +18,26 @@ def load(name):
 
 def test_pick_and_flatten():
     m = load("memg10")
-    flat = m.flatten({"mlx": {"active_bytes": 5, "cache_bytes": 7, "peak_bytes": 9, "active_gb": 1.0}, "process": {"footprint_bytes": 11, "footprint_peak_bytes": 13}})
+    flat = m.flatten(
+        {
+            "mlx": {
+                "active_bytes": 5,
+                "cache_bytes": 7,
+                "peak_bytes": 9,
+                "active_gb": 1.0,
+            },
+            "process": {"footprint_bytes": 11, "footprint_peak_bytes": 13},
+        }
+    )
     assert m.pick(flat) == {"active": 5, "cache": 7, "peak": 9, "footprint": 11}
 
 
 def test_summarize_one_row_per_mark():
     m = load("memg10")
-    s = [{"tokens": t, "active": 2**20 * t, "cache": 0, "peak": 0} for t in (0, 100, 256, 300, 600)]
+    s = [
+        {"tokens": t, "active": 2**20 * t, "cache": 0, "peak": 0}
+        for t in (0, 100, 256, 300, 600)
+    ]
     rows = m.summarize(s)
     assert [r["tokens"] for r in rows] == [0, 256, 512]
 
@@ -38,7 +51,12 @@ def test_step_wrapper_clears_every_n_tokens():
     for _ in range(7):
         w(None)
     assert c["tokens"] == 7 and len(cleared) == 2
-    off = s.wrap_step(step, lambda: cleared.append(1), lambda: 0, {"tokens": 0, "last": 0, "clears": 0})
+    off = s.wrap_step(
+        step,
+        lambda: cleared.append(1),
+        lambda: 0,
+        {"tokens": 0, "last": 0, "clears": 0},
+    )
     for _ in range(7):
         off(None)
     assert len(cleared) == 2

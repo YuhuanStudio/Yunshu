@@ -41,8 +41,12 @@ def attention(seed=0):
     )
     at = language.Qwen4ExpAttention(cfg)
     rng = np.random.default_rng(seed)
-    at.q_norm.weight = mx.array(rng.normal(scale=0.3, size=(D,)).astype(np.float32)).astype(mx.bfloat16)
-    at.k_norm.weight = mx.array(rng.normal(scale=0.3, size=(D,)).astype(np.float32)).astype(mx.bfloat16)
+    at.q_norm.weight = mx.array(
+        rng.normal(scale=0.3, size=(D,)).astype(np.float32)
+    ).astype(mx.bfloat16)
+    at.k_norm.weight = mx.array(
+        rng.normal(scale=0.3, size=(D,)).astype(np.float32)
+    ).astype(mx.bfloat16)
     return at
 
 
@@ -52,9 +56,15 @@ def upstream(at):
 
 def inputs(length, start, seed, three_axes=True):
     rng = np.random.default_rng(seed)
-    q = mx.array(rng.normal(scale=2.0, size=(1, length, H * 2 * D)).astype(np.float32)).astype(mx.bfloat16)
-    k = mx.array(rng.normal(scale=2.0, size=(1, length, KV * D)).astype(np.float32)).astype(mx.bfloat16)
-    v = mx.array(rng.normal(size=(1, length, KV * D)).astype(np.float32)).astype(mx.bfloat16)
+    q = mx.array(
+        rng.normal(scale=2.0, size=(1, length, H * 2 * D)).astype(np.float32)
+    ).astype(mx.bfloat16)
+    k = mx.array(
+        rng.normal(scale=2.0, size=(1, length, KV * D)).astype(np.float32)
+    ).astype(mx.bfloat16)
+    v = mx.array(rng.normal(size=(1, length, KV * D)).astype(np.float32)).astype(
+        mx.bfloat16
+    )
     ids = (start + np.arange(length, dtype=np.int64))[None]
     pos = mx.array(np.tile(ids[None], (3, 1, 1))) if three_axes else mx.array(ids)
     return q, k, v, pos
@@ -69,8 +79,12 @@ def test_equals_upstream(length, start, three_axes):
     want = upstream(at)(at, q, k, v, None, pos, None, None)
     got = pro.prepare_projected_qkv(at, q, k, v, None, pos, None, None)
     mx.eval(*[a for a in want if a is not None], *[a for a in got if a is not None])
-    for name, a, b in zip(("queries", "keys", "values", "gate"), want[:4], got[:4], strict=True):
-        assert mx.array_equal(a, b).item(), f"{name} differs at length={length} start={start}"
+    for name, a, b in zip(
+        ("queries", "keys", "values", "gate"), want[:4], got[:4], strict=True
+    ):
+        assert mx.array_equal(a, b).item(), (
+            f"{name} differs at length={length} start={start}"
+        )
 
 
 def test_install_pins_the_patched_signature():
@@ -80,7 +94,10 @@ def test_install_pins_the_patched_signature():
     pro.install()
     cls = language.Qwen4ExpAttention
     assert cls._prepare_projected_qkv._yunshu_prologue
-    assert tuple(inspect.signature(pro.prepare_projected_qkv).parameters) == pro.EXPECTED_SIGNATURE
+    assert (
+        tuple(inspect.signature(pro.prepare_projected_qkv).parameters)
+        == pro.EXPECTED_SIGNATURE
+    )
 
 
 def test_dispatches_drop():
@@ -90,7 +107,9 @@ def test_dispatches_drop():
     if gpu_window._lib() is None:
         pytest.skip("metalrt interposer not loaded")
     at = attention()
-    q, k, v, pos = inputs(2, 5000, 1, three_axes=False)  # the verifier passes [1, L] ids
+    q, k, v, pos = inputs(
+        2, 5000, 1, three_axes=False
+    )  # the verifier passes [1, L] ids
     mx.eval(q, k, v, pos)
 
     def count(fn):

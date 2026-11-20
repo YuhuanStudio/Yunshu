@@ -38,7 +38,9 @@ def checkpoint_identity(model: str | Path) -> str:
         if n == "config.json":
             h.update(n.encode())
             h.update(f.read_bytes())
-        elif n.endswith((".safetensors", ".safetensors.index.json")) or n.startswith("tokenizer"):
+        elif n.endswith((".safetensors", ".safetensors.index.json")) or n.startswith(
+            "tokenizer"
+        ):
             st = f.stat()
             h.update(f"{n}:{st.st_size}:{st.st_mtime_ns}".encode())
     return h.hexdigest()[:16]
@@ -78,16 +80,30 @@ def arms_of(runner, decode: bool) -> tuple[dict, dict, str, int]:
         "base": (runner.base, base_env, base_env),
         "cand": (runner.cand, cand_env, cand_env),
         # the reference runs the base tree's model code with fp32 attention and an independent exact fp32 per-token GDN (scripts/kldcap/exactgdn.py)
-        "ref": (runner.base, base_env, {**base_env, "KLD_MODE": "ref-fp32-exact-gdn-1"}),
+        "ref": (
+            runner.base,
+            base_env,
+            {**base_env, "KLD_MODE": "ref-fp32-exact-gdn-1"},
+        ),
     }
     out = {}
     for name, (arm, env, keyed) in spec.items():
-        key = kstage.cache_key(name, arm.key, ident, keyed, manifest["corpus_sha"], f"decode{steps}" if steps else "prefill", refcache.runtime_id(arm.python))
+        key = kstage.cache_key(
+            name,
+            arm.key,
+            ident,
+            keyed,
+            manifest["corpus_sha"],
+            f"decode{steps}" if steps else "prefill",
+            refcache.runtime_id(arm.python),
+        )
         out[name] = (arm, env, kstage.cache_dir(key))
     return out, manifest, ident, steps
 
 
-def capture_argv(runner, name: str, arm, env: dict, directory: Path, shard: str, steps: int) -> list[str]:
+def capture_argv(
+    runner, name: str, arm, env: dict, directory: Path, shard: str, steps: int
+) -> list[str]:
     """One capture job: the harness's own interpreter and tree run the driver; it serves the arm's tree (and its interpreter)."""
     tree = runner.queue_tree()
     argv = [
@@ -117,18 +133,33 @@ def capture_argv(runner, name: str, arm, env: dict, directory: Path, shard: str,
     return [*argv, "--out", "{out}"]
 
 
-def analyze(dirs: dict[str, Path], steps: int, eps: float | None = None, top1_noise: float | None = None) -> dict:
+def analyze(
+    dirs: dict[str, Path],
+    steps: int,
+    eps: float | None = None,
+    top1_noise: float | None = None,
+) -> dict:
     """The verdict of the three arms' caches, computed under the engine interpreter (numpy): the parsed JSON of kldcap.analyze."""
-    argv = [sys.executable, "-m", "kldcap.analyze"] + [x for n in ("ref", "base", "cand") for x in (f"--{n}", str(dirs[n]))]
+    argv = [sys.executable, "-m", "kldcap.analyze"] + [
+        x for n in ("ref", "base", "cand") for x in (f"--{n}", str(dirs[n]))
+    ]
     if steps:
         argv += ["--decode-steps", str(steps)]
     if eps is not None:
         argv += ["--eps", str(eps)]
     if top1_noise is not None:
         argv += ["--top1-noise", str(top1_noise)]
-    proc = subprocess.run(argv, cwd=str(REPO_ROOT), env={**__import__("os").environ, "PYTHONPATH": str(SCRIPTS)}, capture_output=True, text=True)
+    proc = subprocess.run(
+        argv,
+        cwd=str(REPO_ROOT),
+        env={**__import__("os").environ, "PYTHONPATH": str(SCRIPTS)},
+        capture_output=True,
+        text=True,
+    )
     if proc.returncode != 0:  # incomplete or malformed windows fail closed
-        raise RuntimeError("kld analysis failed: " + (proc.stderr.strip().splitlines() or ["?"])[-1])
+        raise RuntimeError(
+            "kld analysis failed: " + (proc.stderr.strip().splitlines() or ["?"])[-1]
+        )
     return json.loads(proc.stdout.strip().splitlines()[-1])
 
 

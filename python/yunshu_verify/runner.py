@@ -44,14 +44,23 @@ def select(
     """Cells for one target (``inproc`` or ``server``), a tier and optional id globs; trait mismatches become N/A."""
     run, na = [], []
     for c in cells:
-        if target not in c.target or (tier and tier not in c.tiers) or (cost is not None and c.cost > cost):
+        if (
+            target not in c.target
+            or (tier and tier not in c.tiers)
+            or (cost is not None and c.cost > cost)
+        ):
             continue
         if tier is None and c.tiers == ("ab",):
             continue  # an A/B-only cell needs the arm harness (`yunshu-verify ab`); a plain run must not pick it up
         if only and not any(fnmatch.fnmatchcase(c.id, g) for g in only):
             continue
         if "tiny" in traits and c.cost > 1 and "server" in c.target:
-            na.append((c, "tier:t2 (a tiny checkpoint runs the cost 0 and 1 cells; this one needs the real model)"))
+            na.append(
+                (
+                    c,
+                    "tier:t2 (a tiny checkpoint runs the cost 0 and 1 cells; this one needs the real model)",
+                )
+            )
             continue
         # `!speech` = the model must not have that trait (a chat model refuses audio, a speech model serves it)
         missing = [
@@ -77,7 +86,11 @@ def verdict(statuses: list[str], sessions: list[str] = ()) -> str:
     return "PASS" if all(s in GREEN for s in statuses) else "INCONCLUSIVE"
 
 
-PROCESS_SWAP_KINDS = ("memory_ladder", "long_ladder", "soak")  # cells whose claim includes "the server did not push its own pages to swap"
+PROCESS_SWAP_KINDS = (
+    "memory_ladder",
+    "long_ladder",
+    "soak",
+)  # cells whose claim includes "the server did not push its own pages to swap"
 PROCESS_SWAP_LIMIT_MIB = 256.0
 
 
@@ -86,7 +99,11 @@ def process_compressed(client) -> int | None:
     server does not report it."""
     try:
         r = client.get("/v1/yunshu/memory", timeout=30)
-        v = ((r.json() or {}).get("process") or {}).get("compressed_bytes") if r.status_code == 200 else None
+        v = (
+            ((r.json() or {}).get("process") or {}).get("compressed_bytes")
+            if r.status_code == 200
+            else None
+        )
         return int(v) if v is not None else None
     except Exception:  # an unreachable or older server: not measurable
         return None
@@ -95,11 +112,34 @@ def process_compressed(client) -> int | None:
 def judge_process_swap(out: Outcome, before: int | None, after: int | None) -> Outcome:
     """Fail closed: growth over the limit is a FAIL naming the MiB; a value that cannot be read is INCONCLUSIVE, never a pass."""
     if before is None or after is None:
-        return Outcome("INCONCLUSIVE", ["per-process swap not measurable: GET /v1/yunshu/memory has no process.compressed_bytes (older server or non-macOS)", *out.reasons], out.metrics, out.evidence)
+        return Outcome(
+            "INCONCLUSIVE",
+            [
+                "per-process swap not measurable: GET /v1/yunshu/memory has no process.compressed_bytes (older server or non-macOS)",
+                *out.reasons,
+            ],
+            out.metrics,
+            out.evidence,
+        )
     grew = (after - before) / 2**20
-    out.metrics.append({"name": "process_compressed_growth_mib", "value": round(grew, 1), "unit": "MiB", "kind": "memory"})
+    out.metrics.append(
+        {
+            "name": "process_compressed_growth_mib",
+            "value": round(grew, 1),
+            "unit": "MiB",
+            "kind": "memory",
+        }
+    )
     if grew > PROCESS_SWAP_LIMIT_MIB:
-        return Outcome("FAIL", [f"the server's own compressed memory grew {grew:.0f} MiB (limit {PROCESS_SWAP_LIMIT_MIB:.0f} MiB): its pages went to the compressor / swap", *out.reasons], out.metrics, out.evidence)
+        return Outcome(
+            "FAIL",
+            [
+                f"the server's own compressed memory grew {grew:.0f} MiB (limit {PROCESS_SWAP_LIMIT_MIB:.0f} MiB): its pages went to the compressor / swap",
+                *out.reasons,
+            ],
+            out.metrics,
+            out.evidence,
+        )
     return out
 
 
@@ -110,15 +150,34 @@ def judge_known_gap(cell: Cell, ctx: Ctx, out: Outcome) -> Outcome:
     if key not in ((getattr(ctx, "model", None) or {}).get("known_gaps") or ()):
         return out
     if out.status == "FAIL":
-        return Outcome("INCONCLUSIVE", [f"known gap ({key} in the model's known_gaps): " + "; ".join(out.reasons)[:500]], out.metrics, out.evidence)
+        return Outcome(
+            "INCONCLUSIVE",
+            [
+                f"known gap ({key} in the model's known_gaps): "
+                + "; ".join(out.reasons)[:500]
+            ],
+            out.metrics,
+            out.evidence,
+        )
     if out.status == "PASS":
-        return Outcome("FAIL", [f"XPASS: {key} is listed as a known gap but passed: remove it from the model's known_gaps in the catalog so the cell is required"], out.metrics, out.evidence)
+        return Outcome(
+            "FAIL",
+            [
+                f"XPASS: {key} is listed as a known gap but passed: remove it from the model's known_gaps in the catalog so the cell is required"
+            ],
+            out.metrics,
+            out.evidence,
+        )
     return out
 
 
 def run_cell(cell: Cell, ctx: Ctx) -> tuple[Outcome, float]:
     t0 = time.monotonic()
-    before = process_compressed(ctx.client) if cell.kind in PROCESS_SWAP_KINDS and ctx.client is not None else None
+    before = (
+        process_compressed(ctx.client)
+        if cell.kind in PROCESS_SWAP_KINDS and ctx.client is not None
+        else None
+    )
     try:
         with heartbeat(ctx, cell.id):
             out = executors.executor(cell.kind)(cell, ctx) or Outcome()
@@ -140,8 +199,17 @@ def run_cell(cell: Cell, ctx: Ctx) -> tuple[Outcome, float]:
         after = process_compressed(ctx.client)
         if out.status == "PASS":
             out = judge_process_swap(out, before, after)
-        elif before is not None and after is not None:  # a cell that failed for another reason still reports what the server's own pages did
-            out.metrics.append({"name": "process_compressed_growth_mib", "value": round((after - before) / 2**20, 1), "unit": "MiB", "kind": "memory"})
+        elif (
+            before is not None and after is not None
+        ):  # a cell that failed for another reason still reports what the server's own pages did
+            out.metrics.append(
+                {
+                    "name": "process_compressed_growth_mib",
+                    "value": round((after - before) / 2**20, 1),
+                    "unit": "MiB",
+                    "kind": "memory",
+                }
+            )
     if out.status == "PASS" and wall > cell.est_s * DRIFT + SLACK_S:
         out.metrics.append(
             {
@@ -155,7 +223,13 @@ def run_cell(cell: Cell, ctx: Ctx) -> tuple[Outcome, float]:
 
 
 def cell_events(
-    run_id: str, session_id: str, model: str, cell: Cell, out: Outcome, wall: float, variant: str = "default"
+    run_id: str,
+    session_id: str,
+    model: str,
+    cell: Cell,
+    out: Outcome,
+    wall: float,
+    variant: str = "default",
 ) -> list[dict]:
     ev = [
         {
@@ -170,7 +244,14 @@ def cell_events(
 
 
 def execute(
-    plan: Plan, ctx: Ctx, emit: Emit, *, run_id: str, session_id: str, model: str, variant: str = "default"
+    plan: Plan,
+    ctx: Ctx,
+    emit: Emit,
+    *,
+    run_id: str,
+    session_id: str,
+    model: str,
+    variant: str = "default",
 ) -> list[str]:
     """Run every planned cell in order and emit its events; returns the statuses (N/A cells included)."""
     statuses = []

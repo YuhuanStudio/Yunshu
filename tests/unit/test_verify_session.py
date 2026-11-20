@@ -259,8 +259,13 @@ def test_cells_that_need_different_settings_get_separate_servers(
         models_dir=str(tmp_path),
         log_root=tmp_path,
     )
-    diag = {"YUNSHU_DEBUG_ROUTES": "1", "YUNSHU_AUTH_DISABLED": "1"}  # the diagnostics every session mounts
-    assert all("YUNSHU_OBSERVE" not in e for e in envs)  # it would change timing, logprobs and capture files
+    diag = {
+        "YUNSHU_DEBUG_ROUTES": "1",
+        "YUNSHU_AUTH_DISABLED": "1",
+    }  # the diagnostics every session mounts
+    assert all(
+        "YUNSHU_OBSERVE" not in e for e in envs
+    )  # it would change timing, logprobs and capture files
     assert envs == [diag, {**diag, "YUNSHU_X": "1"}]
 
 
@@ -296,22 +301,49 @@ def test_inproc_cells_do_not_run_in_a_server_session():
     assert runner.select([inproc], target="server").run == []
 
 
-def test_a_session_whose_cell_never_ran_exits_nonzero_and_names_it(tmp_path, monkeypatch, capsys):
+def test_a_session_whose_cell_never_ran_exits_nonzero_and_names_it(
+    tmp_path, monkeypatch, capsys
+):
     """A job that finished with a NOT_RUN / INFRA cell must not look done (rc 0): the log ends with one FAILED line and the exit is 3."""
     import types
 
     from yunshu_verify import cli, session
 
     def fake_run_model(entry, plan, items, emit, **kw):
-        emit({"t": "cell", "cell_id": "memory_ladder", "status": "NOT_RUN", "reasons": ["session did not run: model load failed: NameError"]})
+        emit(
+            {
+                "t": "cell",
+                "cell_id": "memory_ladder",
+                "status": "NOT_RUN",
+                "reasons": ["session did not run: model load failed: NameError"],
+            }
+        )
         emit({"t": "cell", "cell_id": "other", "status": "PASS", "reasons": []})
 
     monkeypatch.setattr(session, "run_model", fake_run_model)
-    monkeypatch.setattr(session, "catalog_entry", lambda m: {"id": "m", "traits": ["chat"]})
-    monkeypatch.setattr(cli, "_items_provider", lambda: (lambda cell: []))
-    a = types.SimpleNamespace(model="m", record_golden=False, tier=None, only=["nothing_matches_*"], skip_done=False, events=str(tmp_path / "ev.jsonl"), run_id="r", models_dir=None)
+    monkeypatch.setattr(
+        session, "catalog_entry", lambda m: {"id": "m", "traits": ["chat"]}
+    )
+    monkeypatch.setattr(cli, "_items_provider", lambda: lambda cell: [])
+    a = types.SimpleNamespace(
+        model="m",
+        record_golden=False,
+        tier=None,
+        only=["nothing_matches_*"],
+        skip_done=False,
+        events=str(tmp_path / "ev.jsonl"),
+        run_id="r",
+        models_dir=None,
+    )
     assert cli.cmd_session(a) == 3
     out = capsys.readouterr().out
-    assert "FAILED: memory_ladder NOT_RUN: session did not run: model load failed: NameError" in out
-    rows = [json.loads(line) for line in (tmp_path / "ev.jsonl").read_text().splitlines()]
-    assert rows[-1].get("complete") is True, "the closing record is still written, so the queue does not rerun the job"
+    assert (
+        "FAILED: memory_ladder NOT_RUN: session did not run: model load failed: NameError"
+        in out
+    )
+    rows = [
+        json.loads(line) for line in (tmp_path / "ev.jsonl").read_text().splitlines()
+    ]
+    assert rows[-1].get("complete") is True, (
+        "the closing record is still written, so the queue does not rerun the job"
+    )

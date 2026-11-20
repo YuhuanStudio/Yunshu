@@ -85,7 +85,8 @@ def dflash(tiny):
 
 def run_dflash(model, draft, ids_list, *, join_after=None, max_tokens=10):
     driver = RoundDriver(
-        SimpleNamespace(language_model=model), layer=layer_for(SimpleNamespace(language_model=model)),
+        SimpleNamespace(language_model=model),
+        layer=layer_for(SimpleNamespace(language_model=model)),
         dflash_drafter=draft,
         stop_tokens=set(),
         chunk=CHUNK,
@@ -110,7 +111,10 @@ def test_dflash_flash_next_driver_wiring(tiny, dflash):
 
     lm, _ = tiny
     driver = RoundDriver(
-        SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)), dflash_drafter=dflash, chunk=CHUNK
+        SimpleNamespace(language_model=lm),
+        layer=layer_for(SimpleNamespace(language_model=lm)),
+        dflash_drafter=dflash,
+        chunk=CHUNK,
     )
     assert isinstance(driver.dflash, FlashNextDFlash) and driver.batch is driver.dflash
     assert driver.head is None and driver.can_draft
@@ -176,7 +180,10 @@ def test_dflash_chain_depth_follows_the_cost_aware_budget(tiny, dflash):
 
     lm, _ = tiny
     driver = RoundDriver(
-        SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)), dflash_drafter=dflash, chunk=CHUNK
+        SimpleNamespace(language_model=lm),
+        layer=layer_for(SimpleNamespace(language_model=lm)),
+        dflash_drafter=dflash,
+        chunk=CHUNK,
     )
     batch = driver.dflash
     row = SimpleNamespace()
@@ -196,7 +203,8 @@ def test_tail_replay_on_dflash_rows(tiny, dflash):
 
     def go():
         driver = RoundDriver(
-            SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)),
+            SimpleNamespace(language_model=lm),
+            layer=layer_for(SimpleNamespace(language_model=lm)),
             dflash_drafter=dflash,
             stop_tokens=set(),
             chunk=CHUNK,
@@ -218,11 +226,14 @@ def test_tail_replay_on_dflash_rows(tiny, dflash):
 
 @pytest.mark.parametrize("lone", [True, False])
 @pytest.mark.parametrize("corrupt_at", [None, 1])
-def test_flash_dflash_rows_verify_copy_chains_and_keep_the_plain_stream(tiny, dflash, monkeypatch, lone, corrupt_at):
+def test_flash_dflash_rows_verify_copy_chains_and_keep_the_plain_stream(
+    tiny, dflash, monkeypatch, lone, corrupt_at
+):
     """Copy rounds on Flash-Next DFlash rows (O23-7): a row whose context repeats proposes a copy chain, the exact chain verify checks it,
     and the stream equals the plain one. The copier is made to propose what plain decode produces next (a chain wrong at one depth commits the
     prefix); a round that took the copy chain is counted in the row's stats."""
     from yunshu_engine import copy_drafter
+
     lm, _ = tiny
     prompts = [PROMPTS[0], PROMPTS[1]]
     truths = {tuple(ids): run(lm, [ids], max_tokens=10)[0][0] for ids in prompts}
@@ -243,7 +254,11 @@ def test_flash_dflash_rows_verify_copy_chains_and_keep_the_plain_stream(tiny, df
 
     monkeypatch.setattr(copy_drafter.CopyDrafter, "draft", oracle)
     judged = []
-    monkeypatch.setattr(copy_drafter.CopyDrafter, "observe_copy", lambda self, n, accepted, *a, **k: judged.append((n, accepted)))
+    monkeypatch.setattr(
+        copy_drafter.CopyDrafter,
+        "observe_copy",
+        lambda self, n, accepted, *a, **k: judged.append((n, accepted)),
+    )
     got, driver = run_dflash(lm, dflash, [prompts[0]] if lone else prompts)
     for i, ids in enumerate(prompts[: 1 if lone else 2]):
         assert got[i] == truths[tuple(ids)]
@@ -259,6 +274,12 @@ def test_a_sampled_or_guided_row_never_takes_a_copy_chain():
 
     ok = NS(keyed=None, req=NS(guide=None), generic=False)
     assert FlashNextDFlash._copyable(ok)
-    assert not FlashNextDFlash._copyable(NS(keyed=object(), req=NS(guide=None), generic=False))
-    assert not FlashNextDFlash._copyable(NS(keyed=None, req=NS(guide=object()), generic=False))
-    assert not FlashNextDFlash._copyable(NS(keyed=None, req=NS(guide=None), generic=True))
+    assert not FlashNextDFlash._copyable(
+        NS(keyed=object(), req=NS(guide=None), generic=False)
+    )
+    assert not FlashNextDFlash._copyable(
+        NS(keyed=None, req=NS(guide=object()), generic=False)
+    )
+    assert not FlashNextDFlash._copyable(
+        NS(keyed=None, req=NS(guide=None), generic=True)
+    )

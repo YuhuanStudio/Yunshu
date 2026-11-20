@@ -149,10 +149,14 @@ def _apc(cell: Cell, ctx: Ctx) -> Outcome:
     if restored:
         cold2 = None  # the persistent tier gave this request a hit: it is no cold reference (the clear left a tier that still served it)
     gap = "partial_prefix_hit" in ((ctx.model or {}).get("known_gaps") or ())
-    gaps: list[str] = []  # a declared engine gap is INCONCLUSIVE (never green), not a new FAIL
+    gaps: list[
+        str
+    ] = []  # a declared engine gap is INCONCLUSIVE (never green), not a new FAIL
     for label, g in (("repeat", hit1), ("partial", part2)):
         if claims and g.cached < 1 and gap and label == "partial":
-            gaps.append(f"partial: no hit (cached_tokens {g.cached}), a known gap of this model")
+            gaps.append(
+                f"partial: no hit (cached_tokens {g.cached}), a known gap of this model"
+            )
         elif claims and g.cached < 1:
             bad.append(
                 f"{label}: the card claims a prefix cache but cached_tokens is {g.cached} (the cache never hit; cached_tokens cold1 {cold1.cached}, repeat {hit1.cached}, partial {part2.cached})"

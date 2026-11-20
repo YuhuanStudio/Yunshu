@@ -116,7 +116,9 @@ def test_gdn_prefill_norm_scale_width_is_counted(monkeypatch):
 def test_row_exact_qmv_per_row_fallback_is_counted(variant):
     import importlib
 
-    mod = importlib.import_module(f"yunshu_engine.arch.qwen35.kernels.{variant}.row_exact_qmv")
+    mod = importlib.import_module(
+        f"yunshu_engine.arch.qwen35.kernels.{variant}.row_exact_qmv"
+    )
     n, k = 16, 64
 
     class FakeLinear:
@@ -136,7 +138,9 @@ def test_row_exact_qmv_per_row_fallback_is_counted(variant):
 def test_verify_qmm_no_route_is_counted(monkeypatch, variant):
     import importlib
 
-    mod = importlib.import_module(f"yunshu_engine.arch.qwen35.kernels.{variant}.qwen35_verify_qmm")
+    mod = importlib.import_module(
+        f"yunshu_engine.arch.qwen35.kernels.{variant}.qwen35_verify_qmm"
+    )
     monkeypatch.setattr(nn.QuantizedLinear, "__call__", _STOCK_QL_CALL)
     monkeypatch.setattr(
         nn.QuantizedLinear, "_omlx_verify_qmm_patched", False, raising=False
@@ -183,7 +187,9 @@ def test_qwen4_gdn_verify_fallback_is_counted():
 def test_moe_verify_gather_unsupported_is_counted(variant):
     import importlib
 
-    mod = importlib.import_module(f"yunshu_engine.arch.qwen35.kernels.{variant}.moe_verify_gather")
+    mod = importlib.import_module(
+        f"yunshu_engine.arch.qwen35.kernels.{variant}.moe_verify_gather"
+    )
     switch = SimpleNamespace(
         gate_up_proj=SimpleNamespace(bits=3, group_size=64),
         down_proj=SimpleNamespace(bits=3, group_size=64),
@@ -232,7 +238,9 @@ def test_batch_invariant_sg8_miss_is_counted(monkeypatch):
         batch_invariant._STATE,
         "providers",
         batch_invariant.Providers(
-            qmm=qwen35_verify_qmm, pack_projections=lambda *a, **k: 0, packed_linear=None
+            qmm=qwen35_verify_qmm,
+            pack_projections=lambda *a, **k: 0,
+            packed_linear=None,
         ),
     )
     monkeypatch.setattr(qwen35_verify_qmm, "sg8_eligible", lambda *a, **k: False)

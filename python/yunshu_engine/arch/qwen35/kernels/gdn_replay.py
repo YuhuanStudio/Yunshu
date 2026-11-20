@@ -108,7 +108,9 @@ def _source(pre: bool, tail: bool) -> str:
     source = _REPLAY + (_TAIL_COPY if tail else "")
     if not pre:
         return source
-    source = source.replace("gdn_decay(pa[gi], dtb, neg_a)", "G[gi]").replace("gdn_beta(pb[gi])", "BETA[gi]")
+    source = source.replace("gdn_decay(pa[gi], dtb, neg_a)", "G[gi]").replace(
+        "gdn_beta(pb[gi])", "BETA[gi]"
+    )
     for old, new in (
         ("float gt = simd_shuffle(lane_g, ushort(t));", WIDE_G.format(ROW_GATE)),
         ("float bt = simd_shuffle(lane_b, ushort(t));", WIDE_B.format(ROW_GATE)),
@@ -126,10 +128,23 @@ def _kernel(pre: bool, tail: bool) -> Any:
         gates = ["G", "BETA"] if pre else ["pa", "pb"]
         base = "yunshu_tree_gate_replay" if pre else "yunshu_gdn_replay_path"
         base += "_tail" if tail else ""
-        logger.info("GDN replay kernel built (%s gates, %s)", "precomputed" if pre else "in-kernel", "with conv tail" if tail else "state only")
+        logger.info(
+            "GDN replay kernel built (%s gates, %s)",
+            "precomputed" if pre else "in-kernel",
+            "with conv tail" if tail else "state only",
+        )
         kernel = _KERNELS[(pre, tail)] = mx.fast.metal_kernel(
             name=name_of(base, source) if pre else base,
-            input_names=["state_in", "A_log", "dt_bias", "pk", "pv", *gates, "path", "count"]
+            input_names=[
+                "state_in",
+                "A_log",
+                "dt_bias",
+                "pk",
+                "pv",
+                *gates,
+                "path",
+                "count",
+            ]
             + (TAIL_INPUTS if tail else []),
             output_names=["state_out", "tail_out"] if tail else ["state_out"],
             source=source,
@@ -175,7 +190,17 @@ class GdnRows(tuple):
             dtypes.append(conv_prev.dtype)
             extra = list(tail)
         out = _kernel(self.gates is not None, tail is not None)(
-            inputs=[state, layer.A_log, layer.dt_bias, k, v, *gates, path, count, *extra],
+            inputs=[
+                state,
+                layer.A_log,
+                layer.dt_bias,
+                k,
+                v,
+                *gates,
+                path,
+                count,
+                *extra,
+            ],
             template=template,
             grid=geo["grid"],
             threadgroup=(32, 4, 1),
@@ -280,7 +305,17 @@ def _window_kernel(pre: bool) -> Any:
     if not pre:
         kernel = mx.fast.metal_kernel(
             name="yunshu_gdn_tree",
-            input_names=["state_in", "A_log", "dt_bias", "q", "k", "v", "a", "b", "parents"],
+            input_names=[
+                "state_in",
+                "A_log",
+                "dt_bias",
+                "q",
+                "k",
+                "v",
+                "a",
+                "b",
+                "parents",
+            ],
             output_names=["y"],
             source=source,
             header=gv._HELPERS,
@@ -304,14 +339,28 @@ def _window_kernel(pre: bool) -> Any:
         kernel = mx.fast.metal_kernel(
             name=name_of("yunshu_tree_last_use", source),
             input_names=[
-                "state_in", "A_log", "dt_bias", "q", "k", "v", "a", "b", "parents", "G", "BETA", "read_slots", "write_slots",
+                "state_in",
+                "A_log",
+                "dt_bias",
+                "q",
+                "k",
+                "v",
+                "a",
+                "b",
+                "parents",
+                "G",
+                "BETA",
+                "read_slots",
+                "write_slots",
             ],
             output_names=["y"],
             source=source,
             header=gv._HELPERS,
         )
     _WINDOW_KERNELS[pre] = kernel
-    logger.info("GDN window kernel built (%s gates)", "precomputed" if pre else "in-kernel")
+    logger.info(
+        "GDN window kernel built (%s gates)", "precomputed" if pre else "in-kernel"
+    )
     return kernel
 
 
@@ -324,7 +373,14 @@ def window(layer, state, q, k, v, a, b, parents, *, gates=None, slots=None, live
     hk, hv = layer.num_k_heads, layer.num_v_heads
     dk, dv = layer.head_k_dim, layer.head_v_dim
     w = int(q.shape[1])
-    template = [("InT", q.dtype), ("Hk", hk), ("Hv", hv), ("Dk", dk), ("Dv", dv), ("T", w)]
+    template = [
+        ("InT", q.dtype),
+        ("Hk", hk),
+        ("Hv", hv),
+        ("Dk", dk),
+        ("Dv", dv),
+        ("T", w),
+    ]
     inputs = [state, layer.A_log, layer.dt_bias, q, k, v, a, b, parents]
     if gates is not None:
         inputs += [*gates, *slots]

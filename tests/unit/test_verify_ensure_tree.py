@@ -41,4 +41,6 @@ def test_refequiv_labels_of_two_pairs_differ():
     from yunshu_verify import cli
 
     a = cli.refequiv_label("m", "aaaaaaa1", "bbbbbbb1")
-    assert a != cli.refequiv_label("m", "aaaaaaa1", "ccccccc1") and a.startswith("verify2-refequiv-m-")
+    assert a != cli.refequiv_label("m", "aaaaaaa1", "ccccccc1") and a.startswith(
+        "verify2-refequiv-m-"
+    )

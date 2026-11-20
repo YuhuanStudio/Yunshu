@@ -14,7 +14,10 @@ from .sources.models import NIGHTLY_DAYS
 from .store import ResultStore
 
 DAY_CHOICES = ("all", "auto", *NIGHTLY_DAYS)
-REGRESSED = ("FAIL", "INFRA")  # a PASS cell that now reads one of these is a new regression
+REGRESSED = (
+    "FAIL",
+    "INFRA",
+)  # a PASS cell that now reads one of these is a new regression
 GREEN_NOW = ("PASS", "N/A", "EXCLUDED")
 
 
@@ -29,10 +32,16 @@ def day_tag(day: str, today: datetime.date | None = None) -> str | None:
     return day
 
 
-def select_models(rows: list[dict], day: str, today: datetime.date | None = None) -> list[dict]:
+def select_models(
+    rows: list[dict], day: str, today: datetime.date | None = None
+) -> list[dict]:
     """The catalog rows a night runs: those tagged for the day, plus every row with no `nightly_days`."""
     tag = day_tag(day, today)
-    return [r for r in rows if tag is None or "nightly_days" not in r or tag in r["nightly_days"]]
+    return [
+        r
+        for r in rows
+        if tag is None or "nightly_days" not in r or tag in r["nightly_days"]
+    ]
 
 
 def _runs_by_model(store: ResultStore) -> dict[str, list[dict]]:
@@ -43,14 +52,20 @@ def _runs_by_model(store: ResultStore) -> dict[str, list[dict]]:
     by_model: dict[str, list[dict]] = {}
     for run_id, sha, started in runs:
         cells = store.db.execute(
-            "SELECT model, cell_id, variant, status FROM cells WHERE run_id = ?", (run_id,)
+            "SELECT model, cell_id, variant, status FROM cells WHERE run_id = ?",
+            (run_id,),
         ).fetchall()
         per_model: dict[str, dict] = {}
         for model, cell_id, variant, status in cells:
             per_model.setdefault(model, {})[(cell_id, variant)] = status
         for model, statuses in per_model.items():
             by_model.setdefault(model, []).append(
-                {"run_id": run_id, "sha": sha or "unknown", "started": started, "cells": statuses}
+                {
+                    "run_id": run_id,
+                    "sha": sha or "unknown",
+                    "started": started,
+                    "cells": statuses,
+                }
             )
     return by_model
 
@@ -59,10 +74,15 @@ def _commits(old: str, new: str) -> list[str]:
     if old == new or "unknown" in (old, new):
         return []
     out = subprocess.run(
-        ["git", "log", "--oneline", f"{old}..{new}"], cwd=REPO_ROOT, capture_output=True, text=True
+        ["git", "log", "--oneline", f"{old}..{new}"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
     )
     if out.returncode != 0:
-        return [f"(git cannot list {old[:8]}..{new[:8]}: {out.stderr.strip() or 'no such commit'})"]
+        return [
+            f"(git cannot list {old[:8]}..{new[:8]}: {out.stderr.strip() or 'no such commit'})"
+        ]
     return out.stdout.splitlines()[:40]
 
 
@@ -96,6 +116,8 @@ def report(store: ResultStore) -> int:
                 regressions += 1
                 print(f"  REGRESSION {key[0]}[{key[1]}]: PASS -> {now}")
             elif now not in GREEN_NOW:
-                print(f"  weakened {key[0]}[{key[1]}]: PASS -> {now} (not a regression; reported)")
+                print(
+                    f"  weakened {key[0]}[{key[1]}]: PASS -> {now} (not a regression; reported)"
+                )
     print(f"{regressions} regression(s) across {len(by_model)} model(s)")
     return 1 if regressions else 0

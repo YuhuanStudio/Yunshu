@@ -41,13 +41,32 @@ def old_qsa_ready(arch):  # qsa_sparse_prefill.ready, lane_qmm._resolve_variant 
     return _gen(arch) in (17, 18)
 
 
-ARCHS = ["applegpu_g13g", "applegpu_g14s", "applegpu_g15s", "applegpu_g16s", "applegpu_g17s", "applegpu_g17p", "applegpu_g17g", "applegpu_g18p", "applegpu_g18s", "applegpu_g19s"]
+ARCHS = [
+    "applegpu_g13g",
+    "applegpu_g14s",
+    "applegpu_g15s",
+    "applegpu_g16s",
+    "applegpu_g17s",
+    "applegpu_g17p",
+    "applegpu_g17g",
+    "applegpu_g18p",
+    "applegpu_g18s",
+    "applegpu_g19s",
+]
 OSES = ["15.1", "26.1", "26.2", "27.0"]
-GRID = [(a, "Apple M5 Max" if _gen(a) >= 17 else "Apple M3 Max", o, l) for a, o, l in itertools.product(ARCHS, OSES, [True, False])]  # a physical device has its own name
+GRID = [
+    (a, "Apple M5 Max" if _gen(a) >= 17 else "Apple M3 Max", o, l)
+    for a, o, l in itertools.product(ARCHS, OSES, [True, False])
+]  # a physical device has its own name
 
 
 def _caps(arch, name, os, lib):
-    return gpu_probe.build_caps({"architecture": arch, "device_name": name}, os_version=os, mlx_version="0.32.4", metallib_nax=lib)
+    return gpu_probe.build_caps(
+        {"architecture": arch, "device_name": name},
+        os_version=os,
+        mlx_version="0.32.4",
+        metallib_nax=lib,
+    )
 
 
 def _os(text):
@@ -67,7 +86,11 @@ def test_omlx_is_nax_available_equals_the_old_rule_everywhere(with_caps):
 
     for arch, name, os, lib in GRID:
         with_caps(_caps(arch, name, os, lib))
-        assert is_nax_available() == old_is_nax_available(arch, _os(os), lib), (arch, os, lib)
+        assert is_nax_available() == old_is_nax_available(arch, _os(os), lib), (
+            arch,
+            os,
+            lib,
+        )
 
 
 def test_nax_prefill_gate_changes_only_where_the_one_definition_says_so(with_caps):
@@ -77,8 +100,17 @@ def test_nax_prefill_gate_changes_only_where_the_one_definition_says_so(with_cap
         new, old = nax_prefill.m5_class(), old_m5_class(name, arch)
         if new != old:
             diverged.add((arch, name, os, lib))
-            assert old and not new, (arch, name, os, lib)  # the new rule only ever takes NAX AWAY from a device that cannot use it
-            assert _os(os) < (26, 2) or not lib or arch == "applegpu_g17p", (arch, os, lib)
+            assert old and not new, (
+                arch,
+                name,
+                os,
+                lib,
+            )  # the new rule only ever takes NAX AWAY from a device that cannot use it
+            assert _os(os) < (26, 2) or not lib or arch == "applegpu_g17p", (
+                arch,
+                os,
+                lib,
+            )
     # every old-true row on a too-old OS / without the kernels / p-suffix g17 diverges, nothing else
     expected = {
         (a, n, o, l)
@@ -92,10 +124,17 @@ def test_sdpa_chunk_gate_changes_only_for_gpus_the_old_rule_called_nax(with_caps
     for arch, name, os, lib in GRID:
         with_caps(_caps(arch, name, os, lib))
         new, old = sdpa_chunk.pre_nax_device(), old_pre_nax_device(arch)
-        assert new == (_gen(arch) is not None and not old_is_nax_available(arch, _os(os), lib)), (arch, os, lib)  # the one definition, exactly
+        assert new == (
+            _gen(arch) is not None and not old_is_nax_available(arch, _os(os), lib)
+        ), (arch, os, lib)  # the one definition, exactly
         if new != old:
             # M1-M4 stay pre-NAX; only a generation >= 17 device that cannot use NAX becomes pre-NAX (it runs MLX's unfused fallback)
-            assert new and not old and _gen(arch) >= 17 and not old_is_nax_available(arch, _os(os), lib), (arch, os, lib)
+            assert (
+                new
+                and not old
+                and _gen(arch) >= 17
+                and not old_is_nax_available(arch, _os(os), lib)
+            ), (arch, os, lib)
         if _gen(arch) < 17:
             assert new and old
 
@@ -125,6 +164,13 @@ def old_base_generation(arch):  # base._generation
 
 @pytest.mark.parametrize("arch", ARCHS + ["", "air64_v26", "applegpu_g17", "weird"])
 def test_flash_next_kernel_generation_reads_equal_the_old_rules(arch):
-    g = gpu_probe.build_caps({"architecture": arch, "device_name": "x"}, os_version="26.2", mlx_version="0.32.4", metallib_nax=True).generation
+    g = gpu_probe.build_caps(
+        {"architecture": arch, "device_name": "x"},
+        os_version="26.2",
+        mlx_version="0.32.4",
+        metallib_nax=True,
+    ).generation
     assert (g is None or g < 15) == old_probes(arch)
-    assert (g or 0) == old_base_generation(arch) or arch == "air64_v26"  # air64_v26 has digits the old digit scan picked up (26); no physical Mac reports it
+    assert (
+        (g or 0) == old_base_generation(arch) or arch == "air64_v26"
+    )  # air64_v26 has digits the old digit scan picked up (26); no physical Mac reports it

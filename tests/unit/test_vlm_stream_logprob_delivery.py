@@ -80,7 +80,9 @@ def test_vlm_sse_reports_each_input_once_including_buffered_and_final_tokens(
     async def collect():
         return [
             chunk
-            async for chunk in _stream_vlm_response(_FakeEngine(), [], req, "test", None)
+            async for chunk in _stream_vlm_response(
+                _FakeEngine(), [], req, "test", None
+            )
         ]
 
     chunks = asyncio.run(collect())

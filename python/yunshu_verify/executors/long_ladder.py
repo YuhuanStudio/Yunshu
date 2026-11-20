@@ -241,7 +241,13 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     )
     window, window_src = declared_window(ctx, card)
     base = ml.settled_snapshot(
-        ctx, ml.idle_wait(k), {"messages": w.messages("Reply with one word: ok."), "max_tokens": 8, **w.thinking_off(card)}
+        ctx,
+        ml.idle_wait(k),
+        {
+            "messages": w.messages("Reply with one word: ok."),
+            "max_tokens": 8,
+            **w.thinking_off(card),
+        },
     )  # measured like the idle snapshot: see ml.settled_snapshot
     rungs, skipped = plan(
         list(cell.params.get("rungs", DEFAULT_RUNGS)), window, base["total_gib"]

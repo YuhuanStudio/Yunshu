@@ -564,7 +564,9 @@ def test_roundtrip_loads_both_models_and_stops_on_refusal():
             "/v1/audio/transcriptions": s.transcribe,
         }
     )
-    with pytest.raises(Fail, match="/v1/models/load"):  # the speaker is loaded before the transcriber; either refusal stops the cell
+    with pytest.raises(
+        Fail, match="/v1/models/load"
+    ):  # the speaker is loaded before the transcriber; either refusal stops the cell
         modality.run(roundtrip_cell(asr_model="qwen3-asr"), ctx)
     ok = ictx(
         {

@@ -22,7 +22,10 @@ def _load():
 
 
 def _write(dirpath: Path, tensors: dict, cfg: dict):
-    head = {n: {"dtype": dt, "shape": list(sh), "data_offsets": [0, 0]} for n, (dt, sh) in tensors.items()}
+    head = {
+        n: {"dtype": dt, "shape": list(sh), "data_offsets": [0, 0]}
+        for n, (dt, sh) in tensors.items()
+    }
     raw = json.dumps(head).encode()
     (dirpath / "model.safetensors").write_bytes(struct.pack("<Q", len(raw)) + raw)
     (dirpath / "config.json").write_text(json.dumps(cfg))
@@ -54,13 +57,24 @@ def test_census_groups_regions_roles_and_formats(tmp_path):
     t = {}
     t.update(_quant("language_model.model.layers.0.self_attn.q_proj", 8192, 5120))
     t.update(_quant("language_model.model.layers.0.mlp.down_proj", 5120, 17408))
-    t["language_model.model.layers.0.mlp.switch_mlp.up_proj.weight"] = ("U32", (8, 512, 128))
-    t["language_model.model.layers.0.mlp.switch_mlp.up_proj.scales"] = ("BF16", (8, 512, 32))
-    t["language_model.model.layers.0.mlp.switch_mlp.up_proj.biases"] = ("BF16", (8, 512, 32))
+    t["language_model.model.layers.0.mlp.switch_mlp.up_proj.weight"] = (
+        "U32",
+        (8, 512, 128),
+    )
+    t["language_model.model.layers.0.mlp.switch_mlp.up_proj.scales"] = (
+        "BF16",
+        (8, 512, 32),
+    )
+    t["language_model.model.layers.0.mlp.switch_mlp.up_proj.biases"] = (
+        "BF16",
+        (8, 512, 32),
+    )
     t["vision_tower.blocks.0.attn.qkv.weight"] = ("BF16", (3456, 1152))
     t.update(_quant("language_model.lm_head", 248320, 5120))
     t["language_model.model.embed_tokens.weight"] = ("BF16", (248320, 5120))
-    _write(tmp_path, t, {"quantization": {"bits": 4, "group_size": 64, "mode": "affine"}})
+    _write(
+        tmp_path, t, {"quantization": {"bits": 4, "group_size": 64, "mode": "affine"}}
+    )
     rows = {(r["region"], r["role"], r["kind"]): r for r in m.census("toy", tmp_path)}
     assert rows[("decoder", "q_proj", "quantized linear")]["eligible"] == 1
     assert rows[("decoder", "expert up_proj", "quantized 3-D experts")]["eligible"] == 0
@@ -74,6 +88,21 @@ def test_census_groups_regions_roles_and_formats(tmp_path):
 def test_per_layer_bits_override_the_default(tmp_path):
     m = _load()
     t = _quant("language_model.model.layers.0.linear_attn.in_proj_a", 48, 5120, bits=5)
-    _write(tmp_path, t, {"quantization": {"bits": 4, "group_size": 64, "mode": "affine", "language_model.model.layers.0.linear_attn.in_proj_a": {"bits": 5, "group_size": 64, "mode": "affine"}}})
+    _write(
+        tmp_path,
+        t,
+        {
+            "quantization": {
+                "bits": 4,
+                "group_size": 64,
+                "mode": "affine",
+                "language_model.model.layers.0.linear_attn.in_proj_a": {
+                    "bits": 5,
+                    "group_size": 64,
+                    "mode": "affine",
+                },
+            }
+        },
+    )
     (row,) = m.census("toy", tmp_path)
     assert row["bits"] == [5] and row["eligible"] == 1

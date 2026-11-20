@@ -37,7 +37,9 @@ def test_a_moe_window_needs_more_acceptance_than_a_cheap_one():
 
 def test_break_even_is_sum_p_over_cost_ratio():
     c = curve(moe)
-    ratio = c(2) / c(1) - 1  # 0.4 of a one-token step per extra position: depth 1 pays above this
+    ratio = (
+        c(2) / c(1) - 1
+    )  # 0.4 of a one-token step per extra position: depth 1 pays above this
     assert window_depth([ratio - 0.02] * 8, c, 1) == 0
     assert window_depth([ratio + 0.02] * 8, c, 1) == 1
 

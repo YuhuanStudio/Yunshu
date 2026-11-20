@@ -37,5 +37,3 @@ def test_unknown_family_still_raises_the_template_error(tmp_path):
         assert "no template" in str(e)
     else:
         raise AssertionError("expected the template error")
-
-

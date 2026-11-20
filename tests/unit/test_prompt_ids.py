@@ -114,9 +114,7 @@ def test_key_for_view_equals_list():
         ).digest(),
     )
     assert window_store.key_for(3, arr[:32704]) == old
-    assert (
-        window_store.key_for(3, ids[:32704]) == old
-    )  # list input, slot untouched
+    assert window_store.key_for(3, ids[:32704]) == old  # list input, slot untouched
     assert ids_array(ids) is arr
 
 

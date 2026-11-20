@@ -7,7 +7,10 @@ import pytest
 
 from yunshu_engine import estream_io
 
-pytestmark = pytest.mark.skipif(not estream_io.available(), reason="Metal fast resource loading is not available here")
+pytestmark = pytest.mark.skipif(
+    not estream_io.available(),
+    reason="Metal fast resource loading is not available here",
+)
 
 
 def _file(tmp_path, n=8 << 20):
@@ -33,10 +36,14 @@ def test_reads_into_one_arena_like_allocation_in_place(tmp_path):
     arena = np.zeros(4 * (256 << 10), np.uint8)
     base = arena.ctypes.data
     slot = 256 << 10
-    estream_io.read([h, h], [5 << 20, 1 << 20], [slot, slot], [base + 2 * slot, base + 0 * slot])
+    estream_io.read(
+        [h, h], [5 << 20, 1 << 20], [slot, slot], [base + 2 * slot, base + 0 * slot]
+    )
     assert np.array_equal(arena[2 * slot : 3 * slot], data[5 << 20 : (5 << 20) + slot])
     assert np.array_equal(arena[0:slot], data[1 << 20 : (1 << 20) + slot])
-    assert not arena[slot : 2 * slot].any() and not arena[3 * slot :].any()  # neighbours untouched
+    assert (
+        not arena[slot : 2 * slot].any() and not arena[3 * slot :].any()
+    )  # neighbours untouched
 
 
 def test_unaligned_offsets_and_sizes(tmp_path):

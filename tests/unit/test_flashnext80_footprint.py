@@ -55,6 +55,4 @@ def test_gpu_command_lines_parse():
             "/o",
         ]
     )
-    assert (
-        a.env == ["YUNSHU_DRAFT=mtp", "YUNSHU_MTP_BLOCK_SIZE=4"] and a.require_spec
-    )
+    assert a.env == ["YUNSHU_DRAFT=mtp", "YUNSHU_MTP_BLOCK_SIZE=4"] and a.require_spec

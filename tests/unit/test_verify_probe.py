@@ -237,7 +237,11 @@ def test_client_routes_validator_fails_closed(tmp_path):
     )
     path = tmp_path / "routes.json"
     assert not probes.client_routes_valid(path)[0]
-    data = {"complete": True, "pass": True, "checks": {n: {"status": "pass"} for n in names}}
+    data = {
+        "complete": True,
+        "pass": True,
+        "checks": {n: {"status": "pass"} for n in names},
+    }
     path.write_text(json.dumps(data))
     assert probes.client_routes_valid(path)[0]
     data["checks"]["agent-custom-tools"]["status"] = "fail"
@@ -249,7 +253,13 @@ def test_qwen4_mtp_validator_rejects_incomplete_or_unengaged_evidence(tmp_path):
     evidence = tmp_path / "native.jsonl"
     checks = [{"check": f"spec-depth-{d}", "passed": True} for d in (2, 3, 4)]
     checks += [{"check": f"rollback-{k}", "passed": True} for k in (1, 2, 3, 4)]
-    good = {"complete": True, "passed": True, "device": "m5", "engaged": "qwen4-native", "checks": checks}
+    good = {
+        "complete": True,
+        "passed": True,
+        "device": "m5",
+        "engaged": "qwen4-native",
+        "checks": checks,
+    }
     evidence.write_text(json.dumps(good) + "\n")
     assert probes.qwen4_mtp_valid(evidence)[0]
     for bad in (

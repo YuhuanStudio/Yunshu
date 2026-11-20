@@ -223,7 +223,9 @@ def install(
         # the family declares how it satisfies the rule (LoadHooks.install_split_prefill): the shared kernels
         # split only when it does
         split_label = hooks.install_split_prefill(lm) if split_ready else None
-        gdn_prefill.configure_split(bool(split_label), family=getattr(hooks, "family", None))
+        gdn_prefill.configure_split(
+            bool(split_label), family=getattr(hooks, "family", None)
+        )
         if split_label:
             kernels["split_prefill"] = split_label
             logger.info("Split-invariant prefill engaged: NAX/BQ32/GDN, alignment=64")

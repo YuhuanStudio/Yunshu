@@ -257,7 +257,9 @@ def register_qwen4_first_module(fn: Callable[[str], Any]) -> None:
 
 def _qwen4_first_module(sub: str) -> Any:
     if _QWEN4_FIRST_MODULE is None:
-        raise RuntimeError("lane_virtual: no Qwen4 module provider registered (Qwen4Hooks.install_kernels)")
+        raise RuntimeError(
+            "lane_virtual: no Qwen4 module provider registered (Qwen4Hooks.install_kernels)"
+        )
     return _QWEN4_FIRST_MODULE(sub)
 
 

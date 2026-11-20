@@ -178,7 +178,9 @@ class LoadMixin:
 
         try:
             family = registry.load_hooks(load_config(Path(self._model_path))).family
-        except Exception:  # not a local checkpoint yet (downloaded in _load_impl): unscoped load
+        except (
+            Exception
+        ):  # not a local checkpoint yet (downloaded in _load_impl): unscoped load
             family = None
         with scope.family_scope(family):
             self._load_impl()
@@ -587,9 +589,7 @@ class LoadMixin:
         except Exception:
             logger.debug("VLM model-size probe failed", exc_info=True)
 
-        logger.info(
-            f"Engine loaded: {self._model_path} (vision={self._has_vision})"
-        )
+        logger.info(f"Engine loaded: {self._model_path} (vision={self._has_vision})")
         # Every request goes through the runner; a model it cannot serve fails
         # at load instead of silently taking another path.
         runner = self._build_batch_runner(str(model_path))
@@ -636,13 +636,23 @@ class LoadMixin:
             apc_bytes=int(apc_gb * GIB),
             experts_bytes=experts,
             total_bytes=total,
-            working_set=int(mx.device_info().get("max_recommended_working_set_size") or 0) or None,
+            working_set=int(
+                mx.device_info().get("max_recommended_working_set_size") or 0
+            )
+            or None,
             ceiling_gb=settings.get("YUNSHU_MAX_MEMORY_GB"),
-            reserve_bytes=int(float(reserve) * GIB) if reserve is not None else default_reserve_bytes(total),
-            context_tokens=int(settings.get("YUNSHU_ESTREAM_CONTEXT_TOKENS")) or MIN_CONTEXT_TOKENS,
-            outside_bytes=outside_metal_bytes(weights, experts, layer_expert_bytes(model_path)),
+            reserve_bytes=int(float(reserve) * GIB)
+            if reserve is not None
+            else default_reserve_bytes(total),
+            context_tokens=int(settings.get("YUNSHU_ESTREAM_CONTEXT_TOKENS"))
+            or MIN_CONTEXT_TOKENS,
+            outside_bytes=outside_metal_bytes(
+                weights, experts, layer_expert_bytes(model_path)
+            ),
             snapshot_ckpts=bool(settings.get("YUNSHU_ESTREAM_LAYER_MAJOR"))
-            and not self.is_spec_model_type(getattr(self, "_config", {}).get("model_type")),
+            and not self.is_spec_model_type(
+                getattr(self, "_config", {}).get("model_type")
+            ),
         )
         if plan.share > 0:
             logger.warning("Expert streaming (automatic): %s", plan.describe())

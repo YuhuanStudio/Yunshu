@@ -16,7 +16,9 @@ _SENTENCE_END = re.compile(r"(?<=\.) ")
 _QUESTION = "\nQuestion: what is the vault code?\nAnswer: "
 
 
-def document(n_facts: int, depth: float, needle: str = "The vault code is 7391.") -> tuple[str, str]:
+def document(
+    n_facts: int, depth: float, needle: str = "The vault code is 7391."
+) -> tuple[str, str]:
     if not 0.0 <= depth <= 1.0:
         raise ValueError("depth must be in [0, 1]")
     sentences = _SENTENCE_END.split(facts(n_facts))
@@ -25,7 +27,9 @@ def document(n_facts: int, depth: float, needle: str = "The vault code is 7391."
     return body + _QUESTION, GOLD
 
 
-def gold_logprob(prompt_logprobs: list[dict | None], gold_token_ids: list[int]) -> float:
+def gold_logprob(
+    prompt_logprobs: list[dict | None], gold_token_ids: list[int]
+) -> float:
     m = len(gold_token_ids)
     if m == 0:
         raise ValueError("gold_token_ids is empty")

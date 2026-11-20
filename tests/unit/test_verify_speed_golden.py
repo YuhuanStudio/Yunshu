@@ -134,8 +134,24 @@ def run(c, fake):
 
 # TTFT/DEC/CONC test pass / stop-early; the noise bar has its own test, so it is off here (CPU load made 2 ms sleeps jitter: VF-SG1)
 TTFT = cell("speed", mode="ttft", facts=[10], reps=3, timing=True, max_noise=5.0)
-DEC = cell("speed", mode="decode", reps=2, timing=True, max_tokens=40, min_tokens=30, max_noise=5.0)
-CONC = cell("speed", mode="concurrent", n=3, timing=True, max_tokens=40, min_tokens=30, max_noise=5.0)
+DEC = cell(
+    "speed",
+    mode="decode",
+    reps=2,
+    timing=True,
+    max_tokens=40,
+    min_tokens=30,
+    max_noise=5.0,
+)
+CONC = cell(
+    "speed",
+    mode="concurrent",
+    n=3,
+    timing=True,
+    max_tokens=40,
+    min_tokens=30,
+    max_noise=5.0,
+)
 
 
 def test_ttft_reports_cold_and_warm_numbers():

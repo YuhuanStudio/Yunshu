@@ -94,12 +94,18 @@ def validate(cell: Cell) -> None:
             _validate_saw(saw, where)
         if "join" in st:
             if set(st) != {"join"} or not isinstance(st["join"], str):
-                raise ValueError(f"{where}: a join step is only {{join = \"name\"}}; the expectations are the background step's")
+                raise ValueError(
+                    f'{where}: a join step is only {{join = "name"}}; the expectations are the background step\'s'
+                )
             if st["join"] not in {b.get("background") for b in steps[:n]}:
-                raise ValueError(f"{where}: join {st['join']!r} names no earlier background step")
+                raise ValueError(
+                    f"{where}: join {st['join']!r} names no earlier background step"
+                )
             continue
         if "background" in st and (st.get("poll") or st.get("stream")):
-            raise ValueError(f"{where}: a background step is a plain request (no poll or stream)")
+            raise ValueError(
+                f"{where}: a background step is a plain request (no poll or stream)"
+            )
         if st.get("method") not in METHODS or not str(st.get("path", "")).startswith(
             "/"
         ):
@@ -111,8 +117,20 @@ def validate(cell: Cell) -> None:
         for e in st["expect"]:
             ex.validate(e, where)
         for name, sv in st.get("save", {}).items():
-            if not (isinstance(sv, str) or (isinstance(sv, dict) and set(sv) == {"path", "sub"} and isinstance(sv["path"], str) and isinstance(sv["sub"], list) and len(sv["sub"]) == 2 and all(isinstance(x, str) for x in sv["sub"]))):
-                raise ValueError(f"{where}: save {name} is a json path or {{path, sub = [pattern, replacement]}}")
+            if not (
+                isinstance(sv, str)
+                or (
+                    isinstance(sv, dict)
+                    and set(sv) == {"path", "sub"}
+                    and isinstance(sv["path"], str)
+                    and isinstance(sv["sub"], list)
+                    and len(sv["sub"]) == 2
+                    and all(isinstance(x, str) for x in sv["sub"])
+                )
+            ):
+                raise ValueError(
+                    f"{where}: save {name} is a json path or {{path, sub = [pattern, replacement]}}"
+                )
         if "json" in st and "files" in st:
             raise ValueError(f"{where}: json and files cannot be combined")
         if st.get("auth", "none") not in AUTH:
@@ -124,7 +142,9 @@ def validate(cell: Cell) -> None:
             if st.get("stream"):
                 raise ValueError(f"{where}: poll and stream cannot be combined")
         if isinstance(st.get("stream"), dict) and not (
-            set(st["stream"]) <= {"events", "within"} and isinstance(st["stream"].get("events"), int) and st["stream"]["events"] >= 1
+            set(st["stream"]) <= {"events", "within"}
+            and isinstance(st["stream"].get("events"), int)
+            and st["stream"]["events"] >= 1
         ):
             raise ValueError(f"{where}: stream = {{events = N >= 1, within = seconds}}")
         if "over_context" in st:
@@ -135,7 +155,9 @@ def _validate_part(part, where: str) -> None:
     if not isinstance(part, dict) or not isinstance(part.get("filename"), str):
         raise ValueError(f"{where}: a file part is {{filename, content | gen, type}}")
     if ("content" in part) == ("gen" in part):
-        raise ValueError(f"{where}: a file part has exactly one of content (text) and gen (binary fixture)")
+        raise ValueError(
+            f"{where}: a file part has exactly one of content (text) and gen (binary fixture)"
+        )
     if "gen" in part:
         binary.validate(part["gen"], where)
     extra = set(part) - {"filename", "content", "gen", "type"}
@@ -177,7 +199,9 @@ def _validate_poll(p, where: str) -> None:
         raise ValueError(f"{where}: poll takes {sorted(POLL_KEYS)}")
     until = p.get("until")
     if not (
-        isinstance(until, list) and until and all(isinstance(x, (str, bool)) for x in until)
+        isinstance(until, list)
+        and until
+        and all(isinstance(x, (str, bool)) for x in until)
     ):
         raise ValueError(f"{where}: poll.until is a non-empty list of states")
     if "within" not in p:
@@ -195,9 +219,17 @@ def _validate_over(o, where: str) -> None:
         or not isinstance(o.get("var"), str)
     ):
         raise ValueError(f"{where}: over_context takes var (a name) and ratio")
-    if "words" in o:  # an absolute prompt of that many words (about one token each), not tied to the window
-        if "ratio" in o or not (isinstance(o["words"], int) and not isinstance(o["words"], bool) and 100 <= o["words"] <= 200000):
-            raise ValueError(f"{where}: over_context.words is an integer in [100, 200000] and excludes ratio")
+    if (
+        "words" in o
+    ):  # an absolute prompt of that many words (about one token each), not tied to the window
+        if "ratio" in o or not (
+            isinstance(o["words"], int)
+            and not isinstance(o["words"], bool)
+            and 100 <= o["words"] <= 200000
+        ):
+            raise ValueError(
+                f"{where}: over_context.words is an integer in [100, 200000] and excludes ratio"
+            )
         return
     ratio = o.get("ratio", 1.2)
     if not isinstance(ratio, (int, float)) or isinstance(ratio, bool) or ratio <= 1:
@@ -206,7 +238,9 @@ def _validate_over(o, where: str) -> None:
         )
 
 
-_GEN = re.compile(r"\$\{(speech_b64|speech_uri|speech_pcm_b64|png_uri|png_b64):([^}]*)\}")
+_GEN = re.compile(
+    r"\$\{(speech_b64|speech_uri|speech_pcm_b64|png_uri|png_b64):([^}]*)\}"
+)
 _GEN_CACHE: dict = {}
 
 
@@ -219,18 +253,30 @@ def _gen(m) -> str:
     key = (kind, arg)
     if key not in _GEN_CACHE:
         if kind in ("png_uri", "png_b64"):
-            *rgb, size = [int(x) for x in arg.split(",")] if arg.count(",") >= 3 else [*(int(x) for x in arg.split(",")), 16]
-            raw = binary.build({"kind": "png", "width": size, "height": size, "rgb": rgb})
+            *rgb, size = (
+                [int(x) for x in arg.split(",")]
+                if arg.count(",") >= 3
+                else [*(int(x) for x in arg.split(",")), 16]
+            )
+            raw = binary.build(
+                {"kind": "png", "width": size, "height": size, "rgb": rgb}
+            )
             b64 = base64.b64encode(raw).decode()
-            _GEN_CACHE[key] = "data:image/png;base64," + b64 if kind == "png_uri" else b64
-        elif kind == "speech_pcm_b64":  # raw mono int16 PCM at 24 kHz: the Realtime input format
+            _GEN_CACHE[key] = (
+                "data:image/png;base64," + b64 if kind == "png_uri" else b64
+            )
+        elif (
+            kind == "speech_pcm_b64"
+        ):  # raw mono int16 PCM at 24 kHz: the Realtime input format
             wav = binary.build({"kind": "speech", "text": arg, "rate": 24000})
             at = wav.index(b"data") + 8
             _GEN_CACHE[key] = base64.b64encode(wav[at:]).decode()
         else:
             raw = binary.build({"kind": "speech", "text": arg, "rate": 16000})
             b64 = base64.b64encode(raw).decode()
-            _GEN_CACHE[key] = b64 if kind == "speech_b64" else "data:audio/wav;base64," + b64
+            _GEN_CACHE[key] = (
+                b64 if kind == "speech_b64" else "data:audio/wav;base64," + b64
+            )
     return _GEN_CACHE[key]
 
 
@@ -255,16 +301,23 @@ def _sub(value, saved: dict):
     if isinstance(value, list):
         return [_sub(v, saved) for v in value]
     if isinstance(value, dict):
-        return {(str(_sub(k, saved)) if isinstance(k, str) and "${" in k else k): _sub(v, saved) for k, v in value.items()}
+        return {
+            (str(_sub(k, saved)) if isinstance(k, str) and "${" in k else k): _sub(
+                v, saved
+            )
+            for k, v in value.items()
+        }
     return value
 
 
 def _sse(lines) -> dict:
     events, done, progress = [], False, []
     for line in lines:
-        if line.startswith(": yunshu-progress "):  # a comment line a strict client ignores: queue / prefill progress
+        if line.startswith(
+            ": yunshu-progress "
+        ):  # a comment line a strict client ignores: queue / prefill progress
             try:
-                progress.append(json.loads(line[len(": yunshu-progress "):]))
+                progress.append(json.loads(line[len(": yunshu-progress ") :]))
             except json.JSONDecodeError:
                 progress.append({"unparsed": line})
             continue
@@ -310,7 +363,11 @@ def _server_log(ctx, since: int = 0) -> str:
     """The session server's log from byte ``since`` on (engagement lines such as 'expert streaming: 48 layers'); empty when the server has no log."""
     path = ctx.vars.get("server_log")
     try:
-        return Path(path).read_bytes()[since:].decode("utf-8", errors="replace") if path else ""
+        return (
+            Path(path).read_bytes()[since:].decode("utf-8", errors="replace")
+            if path
+            else ""
+        )
     except OSError:
         return ""
 
@@ -364,13 +421,26 @@ def _read_events(client, st: dict, path: str, kw: dict):
         try:
             for chunk in r.iter_raw():
                 raw += chunk
-                if len(_complete(raw.decode("utf-8", errors="replace"))) >= want or time.monotonic() >= deadline:
+                if (
+                    len(_complete(raw.decode("utf-8", errors="replace"))) >= want
+                    or time.monotonic() >= deadline
+                ):
                     break
         except httpx.ReadTimeout:
             pass
         text = raw.decode("utf-8", errors="replace")
         frames = _complete(text)
-        return r.status_code, dict(r.headers), {"events": frames, "names": [f["event"] for f in frames], "count": len(frames)}, text, raw
+        return (
+            r.status_code,
+            dict(r.headers),
+            {
+                "events": frames,
+                "names": [f["event"] for f in frames],
+                "count": len(frames),
+            },
+            text,
+            raw,
+        )
 
 
 def _poll(client, st: dict, saved: dict, label: str):
@@ -387,7 +457,11 @@ def _poll(client, st: dict, saved: dict, label: str):
         got = ex.lookup(body, field)
         if got is ex.MISSING:
             raise Fail(f"{label}: poll {polls}: json {field} is absent")
-        if (any(x in spec["until"] for x in got) if spec.get("any") and isinstance(got, list) else got in spec["until"]):
+        if (
+            any(x in spec["until"] for x in got)
+            if spec.get("any") and isinstance(got, list)
+            else got in spec["until"]
+        ):
             return status, headers, body, text, raw, polls
         if time.monotonic() >= deadline:
             raise Fail(
@@ -397,8 +471,14 @@ def _poll(client, st: dict, saved: dict, label: str):
 
 
 def _file_part(v: dict, saved: dict) -> tuple:
-    content = binary.build(v["gen"]) if "gen" in v else _sub(v["content"], saved).encode()
-    return (_sub(v["filename"], saved), content, v.get("type", "application/octet-stream"))
+    content = (
+        binary.build(v["gen"]) if "gen" in v else _sub(v["content"], saved).encode()
+    )
+    return (
+        _sub(v["filename"], saved),
+        content,
+        v.get("type", "application/octet-stream"),
+    )
 
 
 def _send(client, st: dict, saved: dict):
@@ -412,7 +492,9 @@ def _send_raw(client, st: dict, saved: dict):
     if st.get("auth") == "token":
         token = saved.get("auth_token")
         if not token:
-            raise Fail("auth = token, but the session serves no YUNSHU_AUTH_TOKEN (the cell needs env = {YUNSHU_AUTH_TOKEN = ...})")
+            raise Fail(
+                "auth = token, but the session serves no YUNSHU_AUTH_TOKEN (the cell needs env = {YUNSHU_AUTH_TOKEN = ...})"
+            )
         headers = {**headers, "Authorization": f"Bearer {token}"}
     kw: dict = {"headers": headers}
     if "params" in st:
@@ -426,9 +508,13 @@ def _send_raw(client, st: dict, saved: dict):
     if "timeout" in st:
         kw["timeout"] = st["timeout"]
     path = _sub(st["path"], saved)
-    if isinstance(st.get("stream"), dict):  # {events = N, within = S}: read a named-event stream until N events (frames with an `event:` line) or S seconds, then close
+    if isinstance(
+        st.get("stream"), dict
+    ):  # {events = N, within = S}: read a named-event stream until N events (frames with an `event:` line) or S seconds, then close
         return _read_events(client, st, path, kw)
-    if st.get("stream") == "open":  # an endless event stream (logs/stream): the status and headers prove it opened; read what arrives within 3 s, then close
+    if (
+        st.get("stream") == "open"
+    ):  # an endless event stream (logs/stream): the status and headers prove it opened; read what arrives within 3 s, then close
         import httpx
 
         kw["timeout"] = httpx.Timeout(10.0, read=3.0)
@@ -440,7 +526,13 @@ def _send_raw(client, st: dict, saved: dict):
                     break
             except httpx.ReadTimeout:
                 pass
-            return r.status_code, dict(r.headers), {"opened": True, "first_bytes": len(first)}, first.decode("utf-8", errors="replace"), first
+            return (
+                r.status_code,
+                dict(r.headers),
+                {"opened": True, "first_bytes": len(first)},
+                first.decode("utf-8", errors="replace"),
+                first,
+            )
     if st.get("stream"):
         with client.stream(st["method"], path, **kw) as r:
             raw = b"".join(r.iter_bytes())
@@ -451,7 +543,13 @@ def _send_raw(client, st: dict, saved: dict):
         body = r.json()
     except ValueError:
         body = ex.MISSING
-    return r.status_code, dict(r.headers), body, r.text, getattr(r, "content", b"")  # fakes without a body buffer still work (bytes expectations need the real one)
+    return (
+        r.status_code,
+        dict(r.headers),
+        body,
+        r.text,
+        getattr(r, "content", b""),
+    )  # fakes without a body buffer still work (bytes expectations need the real one)
 
 
 def run(cell: Cell, ctx: Ctx, saved: dict | None = None) -> Outcome | None:
@@ -483,22 +581,37 @@ def _run_steps(cell, ctx, saved, seen, polls, ups, background, pool) -> Outcome 
             st, fut = background.pop(st0["join"])
             label = f"step {n} join {st['method']} {_sub(st['path'], saved)}"
             try:
-                status, headers, body, text, raw = fut.result(timeout=float(st.get("timeout", 300)))
+                status, headers, body, text, raw = fut.result(
+                    timeout=float(st.get("timeout", 300))
+                )
             except concurrent.futures.TimeoutError:
                 raise Fail(f"{label}: the background request did not finish") from None
-            if not (bad := [m for e in st["expect"] if (m := ex.check(_sub(e, saved), status, headers, body, text, raw))]):
+            if not (
+                bad := [
+                    m
+                    for e in st["expect"]
+                    if (m := ex.check(_sub(e, saved), status, headers, body, text, raw))
+                ]
+            ):
                 seen.append([st["method"], _sub(st["path"], saved), status])
                 continue
             raise Fail(f"{label}: " + "; ".join(bad))
         label = f"step {n} {st['method']} {_sub(st['path'], saved)}"
         if "background" in st:
-            background[st["background"]] = (st, pool.submit(_send_raw, ctx.client, st, saved))
+            background[st["background"]] = (
+                st,
+                pool.submit(_send_raw, ctx.client, st, saved),
+            )
             continue
         if "over_context" in st:
             _over_context(ctx, st["over_context"], saved)
-        log_from = _log_size(ctx)  # `{log = "step"}` judges only what the server logged from this step on
+        log_from = _log_size(
+            ctx
+        )  # `{log = "step"}` judges only what the server logged from this step on
         if "poll" in st:
-            status, headers, body, text, raw, count = _poll(ctx.client, st, saved, label)
+            status, headers, body, text, raw, count = _poll(
+                ctx.client, st, saved, label
+            )
             polls[n] = count
         else:
             status, headers, body, text, raw = _send_raw(ctx.client, st, saved)
@@ -506,14 +619,29 @@ def _run_steps(cell, ctx, saved, seen, polls, ups, background, pool) -> Outcome 
         bad = [
             m
             for e in st["expect"]
-            if (m := ex.check(_sub(e, saved), status, headers, body, (_server_log(ctx, log_from if e["log"] == "step" else 0) if "log" in e else text), raw))
+            if (
+                m := ex.check(
+                    _sub(e, saved),
+                    status,
+                    headers,
+                    body,
+                    (
+                        _server_log(ctx, log_from if e["log"] == "step" else 0)
+                        if "log" in e
+                        else text
+                    ),
+                    raw,
+                )
+            )
         ]
         bad += [m for s in st.get("upstream_saw", []) if (m := fake.check_saw(s, ups))]
         if bad:
             raise Fail(f"{label}: " + "; ".join(bad))
         for name, path in st.get("save", {}).items():
             sub = None
-            if isinstance(path, dict):  # {path = "id", sub = ["^voice_", "file_"]}: the saved string with a regex substitution (a file id derived from a voice id)
+            if isinstance(
+                path, dict
+            ):  # {path = "id", sub = ["^voice_", "file_"]}: the saved string with a regex substitution (a file id derived from a voice id)
                 path, sub = path["path"], path["sub"]
             got = ex.lookup(body, path)
             if got is ex.MISSING:

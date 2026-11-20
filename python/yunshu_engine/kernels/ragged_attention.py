@@ -584,9 +584,7 @@ def tile_ready() -> bool:
 def _tile_selftest() -> bool:
     """The tile attention certification, once per device + OS + MLX (``gpu_probe.certified``)."""
     try:
-        q = ((mx.arange(1024).reshape(1, 2, 2, 256) % 19 - 9) / 16).astype(
-            mx.bfloat16
-        )
+        q = ((mx.arange(1024).reshape(1, 2, 2, 256) % 19 - 9) / 16).astype(mx.bfloat16)
         k = ((mx.arange(16384).reshape(1, 1, 64, 256) % 23 - 11) / 16).astype(
             mx.bfloat16
         )

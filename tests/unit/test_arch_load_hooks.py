@@ -96,4 +96,3 @@ def test_prepare_module_is_the_qwen4_repack_job_for_qwen4_only(tmp_path):
     assert registry.prepare_module(tmp_path) is ple_prepare
     _write_config(tmp_path, {"model_type": "glm5_next"})
     assert registry.prepare_module(tmp_path) is None
-

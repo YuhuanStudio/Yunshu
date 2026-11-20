@@ -27,9 +27,17 @@ from .identity import facts
 def validate(cell: Cell) -> None:
     p = cell.params
     items = p.get("prompts")
-    if not (isinstance(items, list) and items and all(k.get("name") and (("text" in k) != ("facts" in k)) for k in items)):
-        raise ValueError("probe needs `prompts`: a non-empty list of {name, text | facts}")
-    if "max_tokens" in p and not (isinstance(p["max_tokens"], int) and p["max_tokens"] >= 32):
+    if not (
+        isinstance(items, list)
+        and items
+        and all(k.get("name") and (("text" in k) != ("facts" in k)) for k in items)
+    ):
+        raise ValueError(
+            "probe needs `prompts`: a non-empty list of {name, text | facts}"
+        )
+    if "max_tokens" in p and not (
+        isinstance(p["max_tokens"], int) and p["max_tokens"] >= 32
+    ):
         raise ValueError("max_tokens must be an integer >= 32")
 
 
@@ -38,14 +46,24 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     mx = int(p.get("max_tokens", 256))
     client, model = ctx.client, ctx.vars["model"]
     log = Path(ctx.vars["server_log"])
-    w.timed_stream(client, model, "Say hello in one short sentence.", 8)  # warm-up: its counter line is dropped by the join
+    w.timed_stream(
+        client, model, "Say hello in one short sentence.", 8
+    )  # warm-up: its counter line is dropped by the join
     start = log.stat().st_size if log.exists() else 0
     rows = []
     for k in p["prompts"]:
-        body = k["text"] if "text" in k else facts(k["facts"]) + "\nQuestion: which ledger volume is on shelf 12?"
-        r = w.timed_stream(client, model, f"[session {uuid.uuid4().hex[:12]}] {body}", mx)
+        body = (
+            k["text"]
+            if "text" in k
+            else facts(k["facts"]) + "\nQuestion: which ledger volume is on shelf 12?"
+        )
+        r = w.timed_stream(
+            client, model, f"[session {uuid.uuid4().hex[:12]}] {body}", mx
+        )
         if len(r["tokens"]) < min(mx, 64):
-            raise Fail(f"{k['name']}: the generation stopped after {len(r['tokens'])} tokens: no counters can be compared")
+            raise Fail(
+                f"{k['name']}: the generation stopped after {len(r['tokens'])} tokens: no counters can be compared"
+            )
         rows.append(
             {
                 "part": "decode",

@@ -41,15 +41,24 @@ def record(module_name: str) -> dict:
         return record_in_process(module_name)
     here = os.path.dirname(os.path.abspath(__file__))
     src = os.path.abspath(os.path.join(here, "..", "..", "python"))
-    env = {**os.environ, "PYTHONPATH": os.pathsep.join([src, here, os.environ.get("PYTHONPATH", "")])}
+    env = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join([src, here, os.environ.get("PYTHONPATH", "")]),
+    }
     code = (
         "import json, sys, gdn_prework_record as r; "
         "print('RECORD ' + json.dumps(r.record_in_process(sys.argv[1])))"
     )
     out = subprocess.run(
-        [sys.executable, "-c", code, module_name], capture_output=True, text=True, env=env, check=True
+        [sys.executable, "-c", code, module_name],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=True,
     ).stdout
-    return json.loads(next(ln for ln in out.splitlines() if ln.startswith("RECORD "))[7:])
+    return json.loads(
+        next(ln for ln in out.splitlines() if ln.startswith("RECORD "))[7:]
+    )
 
 
 def record_in_process(module_name: str) -> dict:
@@ -81,7 +90,10 @@ def record_in_process(module_name: str) -> dict:
             else:
                 setattr(module, attr, None)
     mx.fast.metal_kernel = spy
-    for name in (*BUILDERS, "_qwen4_verify_step_kernel"):  # functools-cached builders keep what an earlier test built
+    for name in (
+        *BUILDERS,
+        "_qwen4_verify_step_kernel",
+    ):  # functools-cached builders keep what an earlier test built
         clear = getattr(getattr(module, name, None), "cache_clear", None)
         if clear is not None:
             clear()

@@ -10,7 +10,9 @@ def test_render_and_kind_leave_normalize_qk_alone(monkeypatch):
 
     from yunshu_engine.kernels import gdn_qk_eps
 
-    def upstream(self, q, k):  # stands in for the stock method: always start from "not installed"
+    def upstream(
+        self, q, k
+    ):  # stands in for the stock method: always start from "not installed"
         return q, k
 
     monkeypatch.setattr(cls, "_normalize_qk", upstream)

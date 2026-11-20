@@ -103,7 +103,10 @@ def spec_hash(cell: Cell) -> str:
             cell.params["mode"],
             cell.params.get("k"),
             cell.params.get("max_tokens"),
-            [(i["name"], text_of(i), *([i["followup"]] if i.get("followup") else [])) for i in cell.params[key]],
+            [
+                (i["name"], text_of(i), *([i["followup"]] if i.get("followup") else []))
+                for i in cell.params[key]
+            ],
         ]
     )
     return hashlib.sha256(blob.encode()).hexdigest()[:16]
@@ -160,7 +163,14 @@ def _score(ctx: Ctx, text: str, k: int) -> list[dict]:
 
 
 def _record(g) -> dict:
-    return {"digest": digest(g.tokens), "n": len(g.tokens), "prompt_tokens": int(g.usage.get("prompt_tokens") or 0), "tokens": g.tokens, "logprobs": g.logprobs, "spec": g.spec}  # spec: x_yunshu speculation counters (ab gspec stages)
+    return {
+        "digest": digest(g.tokens),
+        "n": len(g.tokens),
+        "prompt_tokens": int(g.usage.get("prompt_tokens") or 0),
+        "tokens": g.tokens,
+        "logprobs": g.logprobs,
+        "spec": g.spec,
+    }  # spec: x_yunshu speculation counters (ab gspec stages)
 
 
 def _digest_one(ctx: Ctx, it: dict, p: dict, extra: dict) -> dict:
@@ -182,9 +192,24 @@ def _digest_prompt(ctx: Ctx, it: dict, p: dict, extra: dict) -> dict:
     first = _digest_one(ctx, it, p, extra)
     reply = first.pop("_reply", "")
     out = {it["name"]: first}
-    if it.get("followup"):  # the next turn: the reply and a new question (it resumes the cache the reply left)
-        msgs = [*w.messages(text_of(it)), {"role": "assistant", "content": reply}, {"role": "user", "content": it["followup"]}]
-        g2 = w.chat(ctx, {"messages": msgs, "max_tokens": int(p.get("max_tokens", 48)), "logprobs": True, "top_logprobs": 0, **extra})
+    if it.get(
+        "followup"
+    ):  # the next turn: the reply and a new question (it resumes the cache the reply left)
+        msgs = [
+            *w.messages(text_of(it)),
+            {"role": "assistant", "content": reply},
+            {"role": "user", "content": it["followup"]},
+        ]
+        g2 = w.chat(
+            ctx,
+            {
+                "messages": msgs,
+                "max_tokens": int(p.get("max_tokens", 48)),
+                "logprobs": True,
+                "top_logprobs": 0,
+                **extra,
+            },
+        )
         out[it["name"] + "@turn2"] = _record(g2)
     return out
 
@@ -196,7 +221,9 @@ def _capture(cell: Cell, ctx: Ctx) -> dict:
         out: dict = {}
         for it in p["prompt"]:
             out.update(_digest_prompt(ctx, it, p, extra))
-        if p.get("concurrent"):  # every prompt at once: each answer must equal its solo answer above
+        if p.get(
+            "concurrent"
+        ):  # every prompt at once: each answer must equal its solo answer above
             with cf.ThreadPoolExecutor(max_workers=len(p["prompt"])) as pool:
                 both = list(
                     pool.map(lambda it: _digest_one(ctx, it, p, extra), p["prompt"])

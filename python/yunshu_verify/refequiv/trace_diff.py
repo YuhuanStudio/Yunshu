@@ -147,7 +147,12 @@ def count_diff(base: dict[str, int], cand: dict[str, int], top: int = 12) -> dic
             continue
         (one_shot if max(b, c) <= ONE_SHOT_MAX else ch)[k] = (b, c)
     top_items = dict(sorted(ch.items(), key=lambda kv: -abs(kv[1][1] - kv[1][0]))[:top])
-    return {"equal": not ch, "changed": top_items, "n_changed": len(ch), "one_shot": one_shot}
+    return {
+        "equal": not ch,
+        "changed": top_items,
+        "n_changed": len(ch),
+        "one_shot": one_shot,
+    }
 
 
 ONE_SHOT_MAX = 1

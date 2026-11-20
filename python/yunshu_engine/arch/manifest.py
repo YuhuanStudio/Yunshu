@@ -158,7 +158,11 @@ class LoadHooks:
     def family(self) -> str:
         """The arch package name (``qwen35``, ``qwen4``, ...): the key of this family's per-family kernel state (kernels/scope.py)."""
         parts = type(self).__module__.split(".")
-        return parts[2] if parts[:2] == ["yunshu_engine", "arch"] and parts[2] != "manifest" else "generic"
+        return (
+            parts[2]
+            if parts[:2] == ["yunshu_engine", "arch"] and parts[2] != "manifest"
+            else "generic"
+        )
 
     def before_load(self, config: dict) -> None:
         """Before any weight is read and before the first Metal command."""

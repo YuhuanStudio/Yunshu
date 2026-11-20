@@ -223,7 +223,9 @@ def _fake_lane(monkeypatch, root, fail=(), no_record=(), infra=()):
 
     monkeypatch.setattr(m, "run_m3run", run_m3run)
     monkeypatch.setattr(m, "BUILD", tmp_path / "build")
-    monkeypatch.setattr(m, "clean_worktree", lambda top, sha, path: str(tmp_path / "tree"))
+    monkeypatch.setattr(
+        m, "clean_worktree", lambda top, sha, path: str(tmp_path / "tree")
+    )
     monkeypatch.setattr(m, "route_coverage", lambda outputs, selected: [])
     return sessions
 

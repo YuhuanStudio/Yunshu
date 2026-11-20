@@ -21,7 +21,9 @@ def _cat(parts: list) -> mx.array:
     return parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=1)
 
 
-def _project(lin, x: mx.array, spans: list[tuple[int, int]], lane: list[bool]) -> mx.array:
+def _project(
+    lin, x: mx.array, spans: list[tuple[int, int]], lane: list[bool]
+) -> mx.array:
     """``lin`` over the packed tokens, one matmul per segment: a segment's
     result is what it would be as the only segment of a step. Lane projections
     run MLX's quantized matmul on a transient stock-layout weight

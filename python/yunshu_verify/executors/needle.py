@@ -24,7 +24,11 @@ from .identity import facts
 
 def validate(cell: Cell) -> None:
     p = cell.params
-    if not (isinstance(p.get("facts"), list) and p["facts"] and all(isinstance(x, int) and x >= 50 for x in p["facts"])):
+    if not (
+        isinstance(p.get("facts"), list)
+        and p["facts"]
+        and all(isinstance(x, int) and x >= 50 for x in p["facts"])
+    ):
         raise ValueError("needle needs `facts`: a non-empty list of integers >= 50")
     if "items" in p and not (isinstance(p["items"], int) and 1 <= p["items"] <= 32):
         raise ValueError("items must be an integer between 1 and 32")
@@ -53,7 +57,12 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     sink = ctx.notes.get("ab_sink")
     if sink:
         sink(cell.id, got)
-        return Outcome(evidence={"items": sum(len(v) for v in got.values()), "correct": sum(sum(v.values()) for v in got.values())})
+        return Outcome(
+            evidence={
+                "items": sum(len(v) for v in got.values()),
+                "correct": sum(sum(v.values()) for v in got.values()),
+            }
+        )
     wrong = [f"{c}/{i}" for c, v in got.items() for i, ok in v.items() if not ok]
     if wrong:
         raise Fail(f"the reply lacked the ledger volume for {wrong}")

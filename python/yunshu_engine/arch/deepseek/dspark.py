@@ -201,7 +201,9 @@ class DSparkDrafter(NgramDrafter):
         self.taps = head.taps
         from yunshu_engine import settings
 
-        want = settings.get("YUNSHU_MTP_BLOCK_SIZE")  # window length incl. the pending token
+        want = settings.get(
+            "YUNSHU_MTP_BLOCK_SIZE"
+        )  # window length incl. the pending token
         self.k = min(head.block, MAX_BLOCK, (want - 1) if want else MAX_BLOCK)
         self.cache: list = head.model.make_cache()
         self.pending: list[

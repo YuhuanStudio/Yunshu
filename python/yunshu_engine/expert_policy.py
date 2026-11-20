@@ -50,10 +50,14 @@ def _read(path: Path) -> dict[int, np.ndarray] | None:
     if not path.exists():
         return None
     with np.load(path) as z:
-        return {int(k[2:]): z[k].astype(np.float64) for k in z.files if k.startswith("c/")}
+        return {
+            int(k[2:]): z[k].astype(np.float64) for k in z.files if k.startswith("c/")
+        }
 
 
-def load_profile(model_dir: str | Path, home: str | Path | None = None) -> dict[int, np.ndarray] | None:
+def load_profile(
+    model_dir: str | Path, home: str | Path | None = None
+) -> dict[int, np.ndarray] | None:
     """Per-layer use counts ``{layer: float64 [E]}``: this engine's learned profile when it has one, else the one
     shipped beside the checkpoint, else None."""
     if home is not None:
@@ -66,28 +70,40 @@ def load_profile(model_dir: str | Path, home: str | Path | None = None) -> dict[
 def _write(path: Path, counts: dict[int, np.ndarray], source: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp.npz")
-    np.savez(tmp, meta=np.array(json.dumps({"version": 1, "source": source})), **{f"c/{k}": v for k, v in counts.items()})
+    np.savez(
+        tmp,
+        meta=np.array(json.dumps({"version": 1, "source": source})),
+        **{f"c/{k}": v for k, v in counts.items()},
+    )
     tmp.replace(path)
     return path
 
 
-def write_shipped_profile(model_dir: str | Path, counts: dict[int, np.ndarray], source: str = "") -> Path:
+def write_shipped_profile(
+    model_dir: str | Path, counts: dict[int, np.ndarray], source: str = ""
+) -> Path:
     """The prepare step's output beside the checkpoint (never called by a serving engine)."""
     return _write(profile_path(model_dir), counts, source)
 
 
-def save_learned_profile(model_dir: str | Path, counts: dict[int, np.ndarray], home: str | Path) -> Path:
+def save_learned_profile(
+    model_dir: str | Path, counts: dict[int, np.ndarray], home: str | Path
+) -> Path:
     return _write(learned_profile_path(model_dir, home), counts, "online")
 
 
-def merge_counts(old: dict[int, np.ndarray] | None, new: dict[int, np.ndarray], keep: float = 0.5) -> dict[int, np.ndarray]:
+def merge_counts(
+    old: dict[int, np.ndarray] | None, new: dict[int, np.ndarray], keep: float = 0.5
+) -> dict[int, np.ndarray]:
     """The profile after a session: each layer's old counts and the session's, both normalised to the same total, then
     mixed ``keep : 1 - keep`` (traffic drifts, the older use fades). A layer with no old counts takes the session's."""
     out = {}
     for layer, cur in new.items():
         prev = None if old is None else old.get(layer)
         if prev is None or prev.sum() <= 0 or cur.sum() <= 0:
-            out[layer] = cur.astype(np.float64) if cur.sum() > 0 or prev is None else prev
+            out[layer] = (
+                cur.astype(np.float64) if cur.sum() > 0 or prev is None else prev
+            )
             continue
         out[layer] = keep * prev * (cur.sum() / prev.sum()) + (1.0 - keep) * cur
     for layer, prev in (old or {}).items():
@@ -107,7 +123,9 @@ def profile_from_trace(path: str | Path) -> dict[int, np.ndarray]:
                 continue
             _, _, layer = k.split("/", 2)
             layer = int(layer)
-            c = np.bincount(z[k].reshape(-1), minlength=experts[layer])[: experts[layer]].astype(np.float64)
+            c = np.bincount(z[k].reshape(-1), minlength=experts[layer])[
+                : experts[layer]
+            ].astype(np.float64)
             counts[layer] = counts.get(layer, 0) + c
     return counts
 
@@ -122,7 +140,9 @@ def cover_k(counts: np.ndarray, lo: int, hi: int) -> int:
     return min(max(k, lo), hi)
 
 
-def allocate(total: int, weights: list[float], lo: list[int], hi: list[int]) -> list[int]:
+def allocate(
+    total: int, weights: list[float], lo: list[int], hi: list[int]
+) -> list[int]:
     """Integer slots per layer summing to ``total``, proportional to ``weights``, within [lo, hi]."""
     n = len(weights)
     lo = [min(a, b) for a, b in zip(lo, hi)]
@@ -159,13 +179,20 @@ def allocate(total: int, weights: list[float], lo: list[int], hi: list[int]) -> 
     return out
 
 
-def layer_slots(counts: dict[int, np.ndarray], layers: list[int], experts: dict[int, int], floors: dict[int, int], total: int) -> dict[int, int]:
+def layer_slots(
+    counts: dict[int, np.ndarray],
+    layers: list[int],
+    experts: dict[int, int],
+    floors: dict[int, int],
+    total: int,
+) -> dict[int, int]:
     """Slots per layer for ``total`` slots across ``layers``, from each layer's traffic concentration (a layer without a
     profile entry is weighted as if it needed every expert)."""
     lo = [min(floors[layer], experts[layer]) for layer in layers]
     hi = [experts[layer] for layer in layers]
     need = [
-        max(1, cover_k(counts[layer], lo[i], hi[i])) if layer in counts else hi[i] for i, layer in enumerate(layers)
+        max(1, cover_k(counts[layer], lo[i], hi[i])) if layer in counts else hi[i]
+        for i, layer in enumerate(layers)
     ]
     return dict(zip(layers, allocate(total, need, lo, hi)))
 

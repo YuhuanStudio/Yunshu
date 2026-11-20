@@ -63,4 +63,3 @@ def test_plain_decode_timeline_is_host_gap_evidence():
     )
     r = round_profile_evidence(text, "gaps")
     assert r["idle_ms_per_round"] == [{"plain.readback": 0.1}]
-

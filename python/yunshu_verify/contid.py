@@ -62,9 +62,7 @@ def compare_windows(ref: dict, cand: dict) -> dict:
             f"window sets differ: only in ref {sorted(set(ref) - set(cand))}, only in cand {sorted(set(cand) - set(ref))}"
         )
     out = {name: compare(ref[name], cand[name]) for name in ref}
-    out["worst"] = (
-        max(out, key=lambda k: out[k]["kld_mean"]) if out else None
-    )
+    out["worst"] = max(out, key=lambda k: out[k]["kld_mean"]) if out else None
     return out
 
 

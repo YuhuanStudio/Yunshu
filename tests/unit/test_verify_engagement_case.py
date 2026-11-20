@@ -26,7 +26,14 @@ class Server:
         self.counts, self.bumps, self.calls = {"old": 5}, bumps, []
 
     def get(self, path, **kw):
-        return Resp(200, {"optimizations": {k: {"count": v, "last_ms": None} for k, v in self.counts.items()}})
+        return Resp(
+            200,
+            {
+                "optimizations": {
+                    k: {"count": v, "last_ms": None} for k, v in self.counts.items()
+                }
+            },
+        )
 
     def request(self, method, path, **kw):
         self.calls.append((path, kw.get("headers")))
@@ -36,11 +43,22 @@ class Server:
 
 
 def cell(**p):
-    return Cell(id="c", covers=("x",), level="L1", kind="engagement_case", params={"request": [{"method": "POST", "path": "/v1/chat/completions", "json": {}}], **p})
+    return Cell(
+        id="c",
+        covers=("x",),
+        level="L1",
+        kind="engagement_case",
+        params={
+            "request": [{"method": "POST", "path": "/v1/chat/completions", "json": {}}],
+            **p,
+        },
+    )
 
 
 def run(server, **p):
-    return engagement_case.run(cell(**p), Ctx(client=server, vars={"model": "m", "nonce": "n"}))
+    return engagement_case.run(
+        cell(**p), Ctx(client=server, vars={"model": "m", "nonce": "n"})
+    )
 
 
 def test_a_counter_that_rose_passes_with_before_and_after():
@@ -58,15 +76,31 @@ def test_unchanged_and_min_and_absolute():
         run(Server(["old", "x"]), counters=["x"], unchanged=["old"])
     with pytest.raises(Fail, match="at least 3"):
         run(Server(["x"]), counters=["x"], min=3)
-    assert run(Server([]), counters=["old"], absolute=True).evidence["counters"]["old"]["after"] == 5  # counted at load
+    assert (
+        run(Server([]), counters=["old"], absolute=True).evidence["counters"]["old"][
+            "after"
+        ]
+        == 5
+    )  # counted at load
 
 
 def test_concurrent_sends_every_request_and_headers_reach_the_server():
     s = Server(["x"])
     c = cell(counters=["x"], concurrent=True)
-    c.params["request"] = [{"method": "POST", "path": "/a", "json": {}, "headers": {"X-Yunshu-Cache-Store": "off"}}, {"method": "POST", "path": "/b", "json": {}}]
+    c.params["request"] = [
+        {
+            "method": "POST",
+            "path": "/a",
+            "json": {},
+            "headers": {"X-Yunshu-Cache-Store": "off"},
+        },
+        {"method": "POST", "path": "/b", "json": {}},
+    ]
     engagement_case.run(c, Ctx(client=s, vars={"model": "m"}))
-    assert sorted(p for p, _ in s.calls) == ["/a", "/b"] and ("/a", {"X-Yunshu-Cache-Store": "off"}) in s.calls
+    assert (
+        sorted(p for p, _ in s.calls) == ["/a", "/b"]
+        and ("/a", {"X-Yunshu-Cache-Store": "off"}) in s.calls
+    )
 
 
 def test_an_engine_without_counters_is_a_failure():
@@ -87,8 +121,16 @@ def test_chips_gate_the_cell_to_the_hardware_class(monkeypatch):
     srv = Server(["x"])
     monkeypatch.setattr(engagement_case, "chip_generation", lambda: "M5")
     out = engagement_case.run(cell(counters=["x"], chips=["M3"]), Ctx(client=srv))
-    assert out.status == "N/A" and "M3" in out.reasons[0] and "M5" in out.reasons[0] and not srv.calls
+    assert (
+        out.status == "N/A"
+        and "M3" in out.reasons[0]
+        and "M5" in out.reasons[0]
+        and not srv.calls
+    )
     monkeypatch.setattr(engagement_case, "chip_generation", lambda: "M3")
-    assert engagement_case.run(cell(counters=["x"], chips=["M3"]), Ctx(client=srv)).status == "PASS"
+    assert (
+        engagement_case.run(cell(counters=["x"], chips=["M3"]), Ctx(client=srv)).status
+        == "PASS"
+    )
     with pytest.raises(ValueError, match="chips"):
         engagement_case.validate(cell(counters=["x"], chips=["m3x"]))

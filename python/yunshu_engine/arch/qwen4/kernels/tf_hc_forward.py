@@ -70,7 +70,10 @@ def _note_fallback(kind: str, module: Any, exc: BaseException) -> None:
 
 def _plan(module: Any) -> Any:
     """Cached kernel inputs of one HyperConnection module, or None when its weights are not affine."""
-    from yunshu_engine.arch.qwen4.kernels.tf_flash_next.base import AFFINE_BITS, QWeights
+    from yunshu_engine.arch.qwen4.kernels.tf_flash_next.base import (
+        AFFINE_BITS,
+        QWeights,
+    )
     from yunshu_engine.arch.qwen4.kernels.tf_flash_next.inputs import floats
 
     key = id(module)
@@ -142,7 +145,10 @@ def _moe_plan(mlp: Any) -> Any:
     try:
         from yunshu_engine.arch.qwen4.kernels.tf_flash_next.experts import _format
 
-        sw, se = getattr(mlp.switch_mlp, "inner", mlp.switch_mlp), mlp.shared_expert  # a streamed switch: its arena projections
+        sw, se = (
+            getattr(mlp.switch_mlp, "inner", mlp.switch_mlp),
+            mlp.shared_expert,
+        )  # a streamed switch: its arena projections
         _format(sw.gate_proj, sw.up_proj)
         _format(sw.down_proj)
         _format(se.gate_proj, se.up_proj)
@@ -195,14 +201,28 @@ def _moe(mlp: Any, x2d: Any) -> Any:
     host = experts.picks(logits, plan["top_k"], plan["experts"])
     parts = []
     for lo, hi in arena.chunks(host):
-        parts.append(_grouped(experts, plan, sw, se, x2d[lo:hi], logits[lo:hi], arena.map))
-        arena.reads(parts[-1][0], parts[-1][1])  # the next chunk's experts load in place over slots this one still reads
-    y = parts[0][0] if len(parts) == 1 else mx.concatenate([p[0] for p in parts], axis=0)
-    weights = parts[0][1] if len(parts) == 1 else mx.concatenate([p[1] for p in parts], axis=0)
+        parts.append(
+            _grouped(experts, plan, sw, se, x2d[lo:hi], logits[lo:hi], arena.map)
+        )
+        arena.reads(
+            parts[-1][0], parts[-1][1]
+        )  # the next chunk's experts load in place over slots this one still reads
+    y = (
+        parts[0][0]
+        if len(parts) == 1
+        else mx.concatenate([p[0] for p in parts], axis=0)
+    )
+    weights = (
+        parts[0][1]
+        if len(parts) == 1
+        else mx.concatenate([p[1] for p in parts], axis=0)
+    )
     return "grouped", (y, weights, logits)
 
 
-def _grouped(experts: Any, plan: Any, sw: Any, se: Any, x2d: Any, logits: Any, slots: Any) -> Any:
+def _grouped(
+    experts: Any, plan: Any, sw: Any, se: Any, x2d: Any, logits: Any, slots: Any
+) -> Any:
     act, picks, weights = experts.expert_gateup(
         x2d,
         logits,

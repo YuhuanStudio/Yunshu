@@ -113,7 +113,9 @@ class Block(nn.Module):
         qs, ks, vs = [], [], []
         for t in range(T):
             q, k, v = mx.split(self.qkv(_rms(x[:, t : t + 1])), 3, axis=-1)
-            q, k, v = (u.reshape(1, 1, HEADS, HD).transpose(0, 2, 1, 3) for u in (q, k, v))
+            q, k, v = (
+                u.reshape(1, 1, HEADS, HD).transpose(0, 2, 1, 3) for u in (q, k, v)
+            )
             q, k = self.rope(q, offset=before + t), self.rope(k, offset=before + t)
             # the absolute position rides along as one extra key channel, so the mask does not depend on the
             # physical layout the cache returns
@@ -243,7 +245,9 @@ def _maxdiff(a, b) -> str:
     return f"{float(mx.max(mx.abs(a.astype(mx.float32) - b.astype(mx.float32)))):.3g}"
 
 
-def assert_same(win: list, ref: list, logits_w, logits_r, where: str, kind: str, cfg: dict) -> None:
+def assert_same(
+    win: list, ref: list, logits_w, logits_r, where: str, kind: str, cfg: dict
+) -> None:
     if _bits(logits_w) != _bits(logits_r):
         raise AssertionError(
             f"{where}: next forward logits differ (max abs {_maxdiff(logits_w, logits_r)})"
@@ -252,9 +256,17 @@ def assert_same(win: list, ref: list, logits_w, logits_r, where: str, kind: str,
         bw, br = cache_bits(w, kind, cfg), cache_bits(r, kind, cfg)
         if bw == br:
             continue
-        fields = ["visible entries"] if kind == "rot" else [
-            n for n, x, y in zip(("state", "meta", "offset", "remainder"), bw[1:], br[1:]) if x != y
-        ]
+        fields = (
+            ["visible entries"]
+            if kind == "rot"
+            else [
+                n
+                for n, x, y in zip(
+                    ("state", "meta", "offset", "remainder"), bw[1:], br[1:]
+                )
+                if x != y
+            ]
+        )
         st = w.state if isinstance(w.state, (list, tuple)) else [w.state]
         rt = r.state if isinstance(r.state, (list, tuple)) else [r.state]
         diffs = [
@@ -275,7 +287,15 @@ def run_case(kind: str, seed: int, *, sabotage: bool = False) -> dict:
     stats = {"txn": 0, "trim": 0, "abort": 0, "windows": 0}
 
     prompt = [rng.randrange(VOCAB) for _ in range(rng.randint(1, 10))]
-    assert_same(win, ref, net(prompt, win), net(prompt, ref), f"{kind} {seed} prefill", kind, cfg)
+    assert_same(
+        win,
+        ref,
+        net(prompt, win),
+        net(prompt, ref),
+        f"{kind} {seed} prefill",
+        kind,
+        cfg,
+    )
 
     for w in range(rng.randint(6, 12)):
         T = rng.randint(2, 8)

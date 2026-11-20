@@ -99,17 +99,23 @@ def _guide(hf, kind):
 
 
 def _legal(hf, tokens, kind):
-    text = hf.decode([t for t in tokens if t != hf.eos_token_id], skip_special_tokens=True)
+    text = hf.decode(
+        [t for t in tokens if t != hf.eos_token_id], skip_special_tokens=True
+    )
     if kind == "json_schema":
         return json.loads(text)["k"] in WORDS
     return text in WORDS
 
 
-def _run(lm, drafter, hf, make_guide, *, oracle=None, accuracy=1.0, logprobs=False, top=0):
+def _run(
+    lm, drafter, hf, make_guide, *, oracle=None, accuracy=1.0, logprobs=False, top=0
+):
     """Drain one guided row. ``oracle`` (the spec-off tokens) drives the drafts: position ``j`` of a
     window is right when ``(generated + j) % 10 < accuracy * 10``, else wrong. ``accuracy=None``
     with no oracle keeps the untrained MTP head's own (mostly wrong) drafts."""
-    d = RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens={hf.eos_token_id})
+    d = RoundDriver(
+        lm, layer=layer_for(lm), drafter=drafter, stop_tokens={hf.eos_token_id}
+    )
     if oracle is not None:
 
         def draft(rows, heads, depths, first=None):
@@ -117,7 +123,9 @@ def _run(lm, drafter, hf, make_guide, *, oracle=None, accuracy=1.0, logprobs=Fal
             for row, depth in zip(rows, depths, strict=True):
                 start = row.generated
                 got = list(oracle[start : start + depth])
-                got += [0] * (depth - len(got))  # a head always drafts the full depth (the tree shape is that wide)
+                got += [0] * (
+                    depth - len(got)
+                )  # a head always drafts the full depth (the tree shape is that wide)
                 for j in range(len(got)):
                     if (start + j) % 10 >= round(accuracy * 10):
                         got[j] = (got[j] + 1) % VOCAB
@@ -133,7 +141,8 @@ def _run(lm, drafter, hf, make_guide, *, oracle=None, accuracy=1.0, logprobs=Fal
             guide=make_guide(),
             logprobs=logprobs,
             top_logprobs=top,
-            draft=drafter is not None,  # Request.draft defaults to off: without it no row ever drafts
+            draft=drafter
+            is not None,  # Request.draft defaults to off: without it no row ever drafts
         )
     )
     events = []

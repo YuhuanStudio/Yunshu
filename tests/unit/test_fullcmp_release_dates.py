@@ -99,7 +99,9 @@ def test_release_date_source_is_recorded_for_every_engine_version():
     census = _census_or_skip()
     missing = []
     for engine in MEASURED_IDS:
-        if _pin_missing(engine):  # named by the per-engine test's skip; the others must still all resolve
+        if _pin_missing(
+            engine
+        ):  # named by the per-engine test's skip; the others must still all resolve
             continue
         harness = bench_engines.tfbench_engine(engine)
         version, _sha = bench_engines.engine_version(harness, _tree_src(engine))

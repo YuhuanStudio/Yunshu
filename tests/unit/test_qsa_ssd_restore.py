@@ -59,13 +59,17 @@ def _run(runner, ids):
 
 def _cold_runner(model):
     runner = BatchRunner(model, _processor())
-    runner.driver = RoundDriver(model, layer=layer_for(model), chunk=2048, stop_tokens=set())
+    runner.driver = RoundDriver(
+        model, layer=layer_for(model), chunk=2048, stop_tokens=set()
+    )
     return runner
 
 
 def _cached_runner(model, mgr):
     runner = BatchRunner(model, _processor(), apc_manager=mgr, apc_semantic_hash=0)
-    runner.driver = RoundDriver(model, layer=layer_for(model), apc=mgr, chunk=2048, stop_tokens=set())
+    runner.driver = RoundDriver(
+        model, layer=layer_for(model), apc=mgr, chunk=2048, stop_tokens=set()
+    )
     return runner
 
 

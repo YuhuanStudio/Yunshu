@@ -56,7 +56,9 @@ def _session(lm, drafter, mode):
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     mgr = _manager()
-    d = RoundDriver(lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set(), chunk=128, apc=mgr)
+    d = RoundDriver(
+        lm, layer=layer_for(lm), drafter=drafter, stop_tokens=set(), chunk=128, apc=mgr
+    )
 
     def hook(row):
         caches = list(row.cache)

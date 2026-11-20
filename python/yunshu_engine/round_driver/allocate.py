@@ -197,7 +197,9 @@ class WindowCost:
         above = [x for x in xs if x > length]
         if below and above:
             a, b = below[-1], above[0]
-            return self.points[a] + (self.points[b] - self.points[a]) * (length - a) / (b - a)
+            return self.points[a] + (self.points[b] - self.points[a]) * (length - a) / (
+                b - a
+            )
         if above:
             return self.points[above[0]]
         if len(xs) >= 2:
@@ -229,6 +231,10 @@ def window_depth(
         expected += reach
         scores.append(expected / max(cost(k + 1), 1e-9))
     best = max(range(room + 1), key=lambda k: (scores[k], -k))
-    if current is not None and 0 <= current <= room and scores[current] * (1 + hysteresis) >= scores[best]:
+    if (
+        current is not None
+        and 0 <= current <= room
+        and scores[current] * (1 + hysteresis) >= scores[best]
+    ):
         return current
     return best

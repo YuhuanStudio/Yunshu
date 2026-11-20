@@ -472,6 +472,8 @@ def test_shipped_quality_eval_cells_lint_and_run_only_on_release_and_bringup():
     }
     for c in cells:
         assert lint(c) == [], c.id
-        assert set(c.tiers) == {"release", "bringup"}, c.id  # not nightly: the 27B nightly estimate must stay inside its budget
+        assert set(c.tiers) == {"release", "bringup"}, (
+            c.id
+        )  # not nightly: the 27B nightly estimate must stay inside its budget
         assert "chat" in c.requires and c.est_s > 0
     assert (SPEC_DIR / "quality_eval.toml").is_file()

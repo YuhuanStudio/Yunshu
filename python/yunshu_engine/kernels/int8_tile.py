@@ -34,8 +34,11 @@ def register_tree_verify(module: Any) -> None:
 
 def _tree_verify() -> Any:
     if _TREE_VERIFY is None:
-        raise RuntimeError("int8 tile: no tree_verify provider registered (import arch.qwen35.tree_verify)")
+        raise RuntimeError(
+            "int8 tile: no tree_verify provider registered (import arch.qwen35.tree_verify)"
+        )
     return _TREE_VERIFY
+
 
 # Replace the two device-memory views of the step's K / V rows with views of the scratch the
 # threadgroup just filled from the int8 codes.

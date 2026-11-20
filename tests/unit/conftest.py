@@ -206,7 +206,13 @@ def _restore_expert_stream_state():
         for n in names:
             if hasattr(es, n):
                 v = getattr(es, n)
-                out[n] = list(v) if isinstance(v, list) else dict(v) if isinstance(v, dict) else v
+                out[n] = (
+                    list(v)
+                    if isinstance(v, list)
+                    else dict(v)
+                    if isinstance(v, dict)
+                    else v
+                )
         return out
 
     es = _sys.modules.get("yunshu_engine.expert_stream")
@@ -219,7 +225,11 @@ def _restore_expert_stream_state():
         if not hasattr(es, n):
             continue
         cur = getattr(es, n)
-        want = saved[n] if saved is not None and n in saved else ([0] if n == "_ATTACHED" else None)
+        want = (
+            saved[n]
+            if saved is not None and n in saved
+            else ([0] if n == "_ATTACHED" else None)
+        )
         if isinstance(cur, list) and isinstance(want, list):
             cur[:] = want
         elif isinstance(cur, dict) and isinstance(want, dict):

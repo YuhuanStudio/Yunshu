@@ -196,7 +196,9 @@ def judge(
         }
         if len(a) >= int(p["min_class"]) and len(b) >= int(p["min_class"]):
             judged += 1
-            if pct99(b) > float(p["ttft_factor"]) * max(pct99(a), TTFT_FLOOR_S):  # a first minute of microseconds is noise, not a base
+            if pct99(b) > float(p["ttft_factor"]) * max(
+                pct99(a), TTFT_FLOOR_S
+            ):  # a first minute of microseconds is noise, not a base
                 bad.append(
                     f"{size} p99 TTFT {pct99(b):.2f} s after the first minute is over {p['ttft_factor']}x the first minute's {pct99(a):.2f} s"
                 )
@@ -352,7 +354,13 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     card = w.card(ctx)
     ctx.notes["card"] = card
     start = ml.settled_snapshot(
-        ctx, ml.idle_wait(k), {"messages": w.messages("Reply with one word: ok."), "max_tokens": 8, **w.thinking_off(card)}
+        ctx,
+        ml.idle_wait(k),
+        {
+            "messages": w.messages("Reply with one word: ok."),
+            "max_tokens": 8,
+            **w.thinking_off(card),
+        },
     )  # measured like the idle snapshot below
     start_census = ml.census_unowned_gib(ctx)[0]
     requested = float(k["minutes"]) * 60

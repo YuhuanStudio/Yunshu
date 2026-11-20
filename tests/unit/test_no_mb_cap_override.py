@@ -10,4 +10,6 @@ def test_nothing_in_arch_or_kernels_sets_the_mb_cap():
         for p in (ROOT / d).rglob("*.py")
         if "MLX_MAX_MB_PER_BUFFER" in p.read_text()
     ]
-    assert hits == [], "MLX main holds command-buffer temporaries up to this cap; keep the stock 50 MB"
+    assert hits == [], (
+        "MLX main holds command-buffer temporaries up to this cap; keep the stock 50 MB"
+    )

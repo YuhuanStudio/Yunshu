@@ -16,11 +16,20 @@ async def _run(monkeypatch, ttl: str | None) -> int:
 
     def handler(req):
         hits.append(1)
-        return httpx.Response(200, json={"results": [{"url": "https://example.org/a", "title": "t", "content": "c"}]})
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {"url": "https://example.org/a", "title": "t", "content": "c"}
+                ]
+            },
+        )
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         for _ in range(2):
-            await search.run_search("weather in Paris", client=client, enrich_results=False)
+            await search.run_search(
+                "weather in Paris", client=client, enrich_results=False
+            )
     search._search_cache.clear()
     return len(hits)
 

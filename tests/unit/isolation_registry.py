@@ -5,8 +5,7 @@ goes down (a fix per-instance or with an explicit family dispatch moves the site
 A new patch must be added here with a rule, or test_isolation_registry fails.
 """
 
-OPEN: dict[str, str] = {
-}
+OPEN: dict[str, str] = {}
 
 GATED: dict[str, str] = {
     "kernels/batch_invariant.py::install": "A5/A6: every patched entry returns the original unless _STATE['active']; every family load sets it False and nothing in production turns it on (test_batch_invariant_never_activated)",

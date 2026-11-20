@@ -4,17 +4,30 @@ from yunshu_verify import ab, pairedspeed as ps
 
 
 def test_m30_too_few_rounds_is_a_config_error_not_inconclusive():
-    assert ab.power_problems(3, ["speed_long"]) and "at least 4" in ab.power_problems(3, ["conc"])[0]
+    assert (
+        ab.power_problems(3, ["speed_long"])
+        and "at least 4" in ab.power_problems(3, ["conc"])[0]
+    )
     assert ab.power_problems(4, ["speed_long", "conc"]) == []
-    assert ab.power_problems(1, ["smoke", "speed"]) == []  # no rounds-protocol stage selected
+    assert (
+        ab.power_problems(1, ["smoke", "speed"]) == []
+    )  # no rounds-protocol stage selected
 
 
 def test_m28_consistent_small_change_is_real_under_floor_not_a_regression():
     base = [100.0, 100.0, 100.0, 100.0, 100.0]
-    cand = [99.0, 99.2, 99.1, 99.0, 99.3]  # about 0.9 % worse, consistent, under the 2 % tolerance
+    cand = [
+        99.0,
+        99.2,
+        99.1,
+        99.0,
+        99.3,
+    ]  # about 0.9 % worse, consistent, under the 2 % tolerance
     r = ab.compare_metric("decode_tps", base, cand, higher=True, time_metric=False)
     assert r["verdict"] == "neutral" and r["real_under_floor"] is True
-    big = ab.compare_metric("decode_tps", base, [90.0] * 5, higher=True, time_metric=False)
+    big = ab.compare_metric(
+        "decode_tps", base, [90.0] * 5, higher=True, time_metric=False
+    )
     assert big["verdict"] == "regression" and big["real_under_floor"] is False
 
 
@@ -31,11 +44,16 @@ def test_m29_decisive_cells_stop_early_and_undecided_ones_keep_sampling():
     fast_cand = [100.0 * (1 + (0.2 if w.higher_is_better else -0.2))] * n
     worse = [90.0] * n if w.higher_is_better else [110.0] * n
     assert ps.decisive_early(w, slow, worse, 2.0) == "regression"
-    assert ps.decisive_early(w, slow, fast_cand, 2.0) in (None, "ok")  # an improvement is not a regression
+    assert ps.decisive_early(w, slow, fast_cand, 2.0) in (
+        None,
+        "ok",
+    )  # an improvement is not a regression
     noisy_b = [100.0] * n
     noisy_c = [100.0 + (6.0 if i % 2 else -6.0) for i in range(n)]
     assert ps.decisive_early(w, noisy_b, noisy_c, 2.0) is None
-    assert ps.decisive_early(w, same[:2], same[:2], 2.0) is None  # below the minimum pairs
+    assert (
+        ps.decisive_early(w, same[:2], same[:2], 2.0) is None
+    )  # below the minimum pairs
 
 
 def test_m28_summarize_reports_real_under_floor():

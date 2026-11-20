@@ -149,7 +149,6 @@ class QwenOmniAudioPreprocessor(ModelPreprocessor):
         )
 
 
-
 class CosyVoicePhonemePreprocessor(ModelPreprocessor):
     """Handles CosyVoice phoneme-based TTS preprocessing.
 
@@ -178,7 +177,6 @@ class CosyVoicePhonemePreprocessor(ModelPreprocessor):
             features={"phoneme_count": estimated_phonemes},
             warnings=["CosyVoice phoneme encoder not yet integrated"],
         )
-
 
 
 class Qwen3TTSPreprocessor(ModelPreprocessor):
@@ -266,7 +264,6 @@ class Qwen3TTSPreprocessor(ModelPreprocessor):
             },
             warnings=warnings,
         )
-
 
 
 class Qwen3ASRPreprocessor(ModelPreprocessor):
@@ -358,7 +355,6 @@ class Qwen3ASRPreprocessor(ModelPreprocessor):
         )
 
 
-
 class LLaVAImagePreprocessor(ModelPreprocessor):
     """Handles LLaVA-family image preprocessing.
 
@@ -393,7 +389,6 @@ class LLaVAImagePreprocessor(ModelPreprocessor):
                 "LLaVA vision encoder not yet integrated — VLM engine uses mlx_vlm directly"
             ],
         )
-
 
 
 class QwenVLImagePreprocessor(ModelPreprocessor):
@@ -435,7 +430,6 @@ class QwenVLImagePreprocessor(ModelPreprocessor):
         )
 
 
-
 class WanVideoPreprocessor(ModelPreprocessor):
     """Handles Wan2.2 video frame preprocessing.
 
@@ -471,13 +465,6 @@ class WanVideoPreprocessor(ModelPreprocessor):
             },
             warnings=["Wan video encoder not yet integrated"],
         )
-
-
-
-
-
-
-
 
 
 class WhisperSpeechPreprocessor(ModelPreprocessor):
@@ -526,7 +513,6 @@ class WhisperSpeechPreprocessor(ModelPreprocessor):
         )
 
 
-
 class PhiVisionPreprocessor(ModelPreprocessor):
     """Handles Phi-3/4 vision preprocessing.
 
@@ -559,13 +545,6 @@ class PhiVisionPreprocessor(ModelPreprocessor):
             },
             warnings=["Phi vision encoder not yet integrated"],
         )
-
-
-
-
-
-
-
 
 
 class LTXVideoPreprocessor(ModelPreprocessor):
@@ -602,10 +581,6 @@ class LTXVideoPreprocessor(ModelPreprocessor):
             },
             warnings=["LTX video encoder not yet integrated"],
         )
-
-
-
-
 
 
 class PreprocessorRegistry:

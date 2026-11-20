@@ -23,14 +23,18 @@ def test_a_new_cell_without_tiers_is_not_in_nightly():
 
 
 def test_a_cell_names_nightly_to_join_it():
-    c = parse_cell("c", {**BASE, "target": ["server"], "tiers": ["merge", "nightly"]}, "t.toml")
+    c = parse_cell(
+        "c", {**BASE, "target": ["server"], "tiers": ["merge", "nightly"]}, "t.toml"
+    )
     assert c.tiers == ("merge", "nightly")
 
 
 def test_every_shipped_cell_in_nightly_states_tiers_itself():
     implicit = []
     for f in sorted(spec.SPEC_DIR.glob("*.toml")):
-        for name, raw in tomllib.loads(f.read_text(encoding="utf-8")).get("cell", {}).items():
+        for name, raw in (
+            tomllib.loads(f.read_text(encoding="utf-8")).get("cell", {}).items()
+        ):
             if "tiers" not in raw and "nightly" in parse_cell(name, raw, f.name).tiers:
                 implicit.append(f"{f.name}:{name}")
     assert not implicit, implicit

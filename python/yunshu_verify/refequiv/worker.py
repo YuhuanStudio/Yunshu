@@ -188,6 +188,7 @@ async def run(args) -> int:
 
     from yunshu_engine import settings
     from yunshu_engine.types import EngineConfig
+
     try:  # tool code, not product compatibility: the trees under test span the engine module rename
         from yunshu_engine.engine import Engine as VLMEngine
     except ImportError:
@@ -254,7 +255,10 @@ async def run(args) -> int:
         "decode_cbs": probe.captured.get("decode_cbs", ""),
         "decode_counts": dict(probe.counts),
         "pid": os.getpid(),
-        "settings_rows": [{k: r[k] for k in ("name", "value", "source")} for r in settings.effective(("stable", "experimental", "internal"))],
+        "settings_rows": [
+            {k: r[k] for k in ("name", "value", "source")}
+            for r in settings.effective(("stable", "experimental", "internal"))
+        ],
     }
     print(json.dumps({"ready": ready}), flush=True)
     loop = asyncio.get_running_loop()

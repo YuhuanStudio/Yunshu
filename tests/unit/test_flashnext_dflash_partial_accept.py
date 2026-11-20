@@ -23,7 +23,14 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm.models.qwen4_exp.language")
 
-from tests.unit.test_round_driver_flashnext import CHUNK, PROMPTS, cpu, fresh_replay_store, run, tiny  # noqa: E402,F401
+from tests.unit.test_round_driver_flashnext import (
+    CHUNK,
+    PROMPTS,
+    cpu,
+    fresh_replay_store,
+    run,
+    tiny,
+)  # noqa: E402,F401
 from tests.unit.test_round_driver_flashnext_dflash import dflash  # noqa: E402,F401
 from yunshu_engine.round_driver.driver import Request, RoundDriver  # noqa: E402
 from tests.unit.driver_layers import layer_for
@@ -41,12 +48,19 @@ def _live(cache):
     arrays = []
     state = cache.state
     if type(cache).__name__ == "QSAKVCache":
-        state = state[:4]  # keys, values, indexer keys, indexer positions; the index-block memo is derived and cleared by trim
+        state = state[
+            :4
+        ]  # keys, values, indexer keys, indexer positions; the index-block memo is derived and cleared by trim
     for a in state:
         if a is None:
             continue
         a = mx.array(a)
-        if type(cache).__name__ == "QSAKVCache" and a.ndim >= 3 and offset is not None and a.shape[2] > int(offset):
+        if (
+            type(cache).__name__ == "QSAKVCache"
+            and a.ndim >= 3
+            and offset is not None
+            and a.shape[2] > int(offset)
+        ):
             a = a[:, :, : int(offset)]
         arrays.append(a)
     return type(cache).__name__, arrays, None if offset is None else int(offset)
@@ -54,7 +68,9 @@ def _live(cache):
 
 def _fed(row) -> int:
     """Positions the row's cache holds (a QSA cache's offset): the key two decodes are comparable at."""
-    return max(int(c.offset) for c in row.cache if getattr(c, "offset", None) is not None)
+    return max(
+        int(c.offset) for c in row.cache if getattr(c, "offset", None) is not None
+    )
 
 
 def _snapshot(row):
@@ -63,21 +79,48 @@ def _snapshot(row):
 
 def _same(got, want, where):
     assert len(got["cache"]) == len(want["cache"]), where
-    for i, ((kind, ga, goff), (_, wa, woff)) in enumerate(zip(got["cache"], want["cache"], strict=True)):
+    for i, ((kind, ga, goff), (_, wa, woff)) in enumerate(
+        zip(got["cache"], want["cache"], strict=True)
+    ):
         assert goff == woff, (where, kind, i, "offset", goff, woff)
-        assert len(ga) == len(wa), (where, kind, i, "state arrays", [a.shape for a in ga], [a.shape for a in wa])
+        assert len(ga) == len(wa), (
+            where,
+            kind,
+            i,
+            "state arrays",
+            [a.shape for a in ga],
+            [a.shape for a in wa],
+        )
         for j, (x, y) in enumerate(zip(ga, wa, strict=True)):
             diff = None
             if x.shape == y.shape and mx.issubdtype(x.dtype, mx.floating):
-                diff = float(mx.max(mx.abs(x.astype(mx.float32) - y.astype(mx.float32))).item())
-            assert _eq(x, y), (where, kind, "cache", i, "array", j, str(x.dtype), "max abs diff", diff)
+                diff = float(
+                    mx.max(mx.abs(x.astype(mx.float32) - y.astype(mx.float32))).item()
+                )
+            assert _eq(x, y), (
+                where,
+                kind,
+                "cache",
+                i,
+                "array",
+                j,
+                str(x.dtype),
+                "max abs diff",
+                diff,
+            )
 
 
 def _plain_states(lm, ids):
     """positions fed to the cache -> snapshot of ``ids`` decoded by the real spec-off driver (``FlashNextBatch``, one token a step):
     the path the identity gate compares spec on against."""
     driver = RoundDriver(
-        SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)), drafter=None, plain_verify=True, stop_tokens=set(), chunk=CHUNK, max_draft=1
+        SimpleNamespace(language_model=lm),
+        layer=layer_for(SimpleNamespace(language_model=lm)),
+        drafter=None,
+        plain_verify=True,
+        stop_tokens=set(),
+        chunk=CHUNK,
+        max_draft=1,
     )
     driver.add(Request(ids, TOKENS, handle=0))
     states, tokens = {}, []
@@ -114,7 +157,11 @@ def _drive(lm, dflash, prompts, accepts, monkeypatch):
     truths = {i: refs[i][1] for i in range(len(prompts))}
     _script_chain(monkeypatch, truths, accepts)
     driver = RoundDriver(
-        SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)), dflash_drafter=dflash, stop_tokens=set(), chunk=CHUNK
+        SimpleNamespace(language_model=lm),
+        layer=layer_for(SimpleNamespace(language_model=lm)),
+        dflash_drafter=dflash,
+        stop_tokens=set(),
+        chunk=CHUNK,
     )
     for i, ids in enumerate(prompts):
         driver.add(Request(ids, TOKENS, handle=i))
@@ -133,27 +180,40 @@ def _drive(lm, dflash, prompts, accepts, monkeypatch):
             ref = refs[h][0]
             fed = _fed(row)
             if fed in ref:
-                _same(_snapshot(row), ref[fed], (h, "fed", fed, "generated", g, "step", step))
+                _same(
+                    _snapshot(row),
+                    ref[fed],
+                    (h, "fed", fed, "generated", g, "step", step),
+                )
                 compared[h] += 1
             ring = driver.dflash.rings[id(row)]
             pos = int(ring.pos.item())
             # (b) the drafter context holds only committed positions: its position is the committed count plus a constant
             ring_gap.setdefault(h, pos - g)
             assert pos - g == ring_gap[h], (h, "ring", pos, g)
-            assert max(int(p) for p in ring.slot_pos.tolist()) < pos, (h, "a draft position entered the ring")
+            assert max(int(p) for p in ring.slot_pos.tolist()) < pos, (
+                h,
+                "a draft position entered the ring",
+            )
     for i in range(len(prompts)):
         assert out[i] == truths[i], (i, "tokens")
         assert compared[i] >= 1, (i, "no step landed on a plain generated count")
     return compared
 
 
-@pytest.mark.parametrize("accept", [0, 1, 3, None], ids=["zero", "one", "three", "full"])
+@pytest.mark.parametrize(
+    "accept", [0, 1, 3, None], ids=["zero", "one", "three", "full"]
+)
 def test_lone_row_partial_accept_equals_plain_decode(tiny, dflash, monkeypatch, accept):
     lm, _ = tiny
     _drive(lm, dflash, [PROMPTS[0]], {0: accept}, monkeypatch)
 
 
-@pytest.mark.parametrize("pair", [(0, 3), (3, 0), (1, None), (None, 2)], ids=["0-3", "3-0", "1-full", "full-2"])
+@pytest.mark.parametrize(
+    "pair",
+    [(0, 3), (3, 0), (1, None), (None, 2)],
+    ids=["0-3", "3-0", "1-full", "full-2"],
+)
 def test_packed_neighbours_do_not_leak_into_each_other(tiny, dflash, monkeypatch, pair):
     lm, _ = tiny
     _drive(lm, dflash, [PROMPTS[0], PROMPTS[1]], {0: pair[0], 1: pair[1]}, monkeypatch)
@@ -173,7 +233,9 @@ def test_a_commit_that_keeps_the_rejected_tail_is_caught(tiny, dflash, monkeypat
     original = SpeculativeCacheTransaction.commit
 
     def keep_everything(self, lengths):
-        return original(self, [self.length] * len(lengths if not isinstance(lengths, int) else [0]))
+        return original(
+            self, [self.length] * len(lengths if not isinstance(lengths, int) else [0])
+        )
 
     monkeypatch.setattr(SpeculativeCacheTransaction, "commit", keep_everything)
     lm, _ = tiny

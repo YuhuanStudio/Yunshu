@@ -56,7 +56,8 @@ def test_a_flash_next_dflash_setup_on_the_cpu_leaves_the_gpu_probes_alone():
             lm, _ = make_tiny()
             draft, restore = make_dflash(lm)
             driver = RoundDriver(
-                SimpleNamespace(language_model=lm), layer=layer_for(SimpleNamespace(language_model=lm)),
+                SimpleNamespace(language_model=lm),
+                layer=layer_for(SimpleNamespace(language_model=lm)),
                 dflash_drafter=draft,
                 stop_tokens=set(),
                 chunk=CHUNK,

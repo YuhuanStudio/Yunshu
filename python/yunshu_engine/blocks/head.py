@@ -40,7 +40,10 @@ def row_logprobs(x: mx.array) -> mx.array:
     if n == 1:
         return x - mx.logsumexp(x, axis=-1, keepdims=True)
     return mx.concatenate(
-        [x[j : j + 1] - mx.logsumexp(x[j : j + 1], axis=-1, keepdims=True) for j in range(n)],
+        [
+            x[j : j + 1] - mx.logsumexp(x[j : j + 1], axis=-1, keepdims=True)
+            for j in range(n)
+        ],
         axis=0,
     )
 

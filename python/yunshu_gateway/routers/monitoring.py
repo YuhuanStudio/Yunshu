@@ -657,9 +657,7 @@ async def kv_cache_stats(request: Request) -> dict[str, Any]:
     manager = get_model_manager()
     if manager is not None:
         for entry in manager.list_entries():
-            if entry.is_loaded and isinstance(
-                getattr(entry, "engine", None), Engine
-            ):
+            if entry.is_loaded and isinstance(getattr(entry, "engine", None), Engine):
                 try:
                     stats = entry.engine.get_kv_cache_stats()
                     caches.append({"model_id": entry.model_id, **stats})
@@ -703,9 +701,7 @@ async def spec_decode_stats(request: Request) -> dict[str, Any]:
     manager = get_model_manager()
     if manager is not None:
         for entry in manager.list_entries():
-            if entry.is_loaded and isinstance(
-                getattr(entry, "engine", None), Engine
-            ):
+            if entry.is_loaded and isinstance(getattr(entry, "engine", None), Engine):
                 results.append(_spec_info(entry.model_id, entry.engine))
     else:
         # Single-model mode: no manager; fall back to the lone engine.

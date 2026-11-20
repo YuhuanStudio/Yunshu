@@ -75,4 +75,3 @@ def test_jump_probe_fails_closed(fault):
     else:
         rows[-1]["complete"] = False
     assert not validate_records(rows, 3)[0]
-

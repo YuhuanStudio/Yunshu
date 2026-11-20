@@ -36,6 +36,8 @@ import mlx.nn as nn
 MAX_ROWS = 8
 _STATE: dict[str, Any] = {"installed": False, "depth": 0, "replay": 0, "rows": {}}
 _MARK = "_yunshu_window_rows"
+
+
 def get_quantized_linear() -> Callable[[Any, mx.array], mx.array]:
     """The registered row-exact quantized projection (the one ``blocks.linear`` holds); imported late: blocks import kernels."""
     from ..blocks.linear import get_quantized_linear as registered
@@ -182,12 +184,18 @@ def install() -> bool:
                 setattr(self, n, before[n])
             ks, vs = [], []
             for i in range(s_new):
-                k_i, v_i = stock_rotating(self, keys[:, :, i : i + 1], values[:, :, i : i + 1])
+                k_i, v_i = stock_rotating(
+                    self, keys[:, :, i : i + 1], values[:, :, i : i + 1]
+                )
                 # the buffer is written in place: keep the value row i read, not the object later rows overwrite
                 ks.append(mx.array(k_i))
                 vs.append(mx.array(v_i))
             if _STATE["depth"]:
-                _STATE["rows"][id(k_all)] = (ks, vs, k_all)  # the cache is left as T decodes leave it
+                _STATE["rows"][id(k_all)] = (
+                    ks,
+                    vs,
+                    k_all,
+                )  # the cache is left as T decodes leave it
             return k_all, v_all
         return stock_rotating(self, keys, values)
 
@@ -224,7 +232,10 @@ def install() -> bool:
         if rows is not None and rows[2] is k and len(rows[0]) == t:
             # a wrapped sliding window: row i reads the buffer as one-token decode i left it (the decode mask is none)
             ks, vs, _ = rows
-            outs = [stock_sdpa(q[:, :, i : i + 1], ks[i], vs[i], *args, mask=None, **kwargs) for i in range(t)]
+            outs = [
+                stock_sdpa(q[:, :, i : i + 1], ks[i], vs[i], *args, mask=None, **kwargs)
+                for i in range(t)
+            ]
             return mx.concatenate(outs, axis=2)
         s = k.shape[2]
         # a causal window: position i sees the keys up to itself; a maskless call is not causal, keep all keys
@@ -251,7 +262,14 @@ def install() -> bool:
     nn.Embedding.as_linear = head_as_linear  # type: ignore[method-assign]
     mx.fast.scaled_dot_product_attention = sdpa
     _STATE["installed"] = True
-    _STATE["stock"] = (stock_qlinear, stock_linear, stock_qhead, stock_head, stock_sdpa, stock_rotating)
+    _STATE["stock"] = (
+        stock_qlinear,
+        stock_linear,
+        stock_qhead,
+        stock_head,
+        stock_sdpa,
+        stock_rotating,
+    )
     return True
 
 

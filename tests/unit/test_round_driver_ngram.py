@@ -136,7 +136,10 @@ def test_a_logprobs_row_drafts_and_reports_the_bits_of_the_plain_row(top):
     on = run(make(lm), [req(lm, ids, 48, h, logprobs=True, top_logprobs=top)])
     assert windows(), "a logprobs row never drafted"
     assert h.stats.spec_drafted > 0 and h.stats.spec_accepted > 0
-    off = run(make(lm), [req(lm, ids, 48, off_h, ngram=False, logprobs=True, top_logprobs=top)])
+    off = run(
+        make(lm),
+        [req(lm, ids, 48, off_h, ngram=False, logprobs=True, top_logprobs=top)],
+    )
     assert tokens(on, h) == tokens(off, off_h) == reference(lm, ids, 48)
     assert [e.logprob for e in on[h]] == [e.logprob for e in off[off_h]]
 
@@ -153,7 +156,9 @@ def test_concurrent_rows_draft_side_by_side_and_equal_solo_and_spec_off():
         off_h = handle()
         off = run(make(lm), [req(lm, p, 48, off_h, ngram=False)])
         assert tokens(out, h) == tokens(off, off_h)
-        assert h.stats.spec_drafted > 0 and h.stats.spec_accepted > 0, "a concurrent row never drafted"
+        assert h.stats.spec_drafted > 0 and h.stats.spec_accepted > 0, (
+            "a concurrent row never drafted"
+        )
 
 
 def test_each_concurrent_row_is_timed_on_its_own_forward(monkeypatch):
@@ -181,15 +186,22 @@ def test_a_greedy_drafting_row_equals_solo_beside_a_seeded_sampled_row():
     # the sampled row outlives the greedy one: every window the greedy row drafts ran beside it
     out = run(
         make(lm),
-        [req(lm, ids, 40, h), req(lm, other, 120, hs, ngram=False, sampling=_params(seed=5))],
+        [
+            req(lm, ids, 40, h),
+            req(lm, other, 120, hs, ngram=False, sampling=_params(seed=5)),
+        ],
     )
     solo_h = handle()
     solo = run(make(lm), [req(lm, ids, 40, solo_h)])
     assert tokens(out, h) == tokens(solo, solo_h) == reference(lm, ids, 40)
     samp_h = handle()
-    samp = run(make(lm), [req(lm, other, 120, samp_h, ngram=False, sampling=_params(seed=5))])
+    samp = run(
+        make(lm), [req(lm, other, 120, samp_h, ngram=False, sampling=_params(seed=5))]
+    )
     assert tokens(out, hs) == tokens(samp, samp_h)
-    assert h.stats.spec_accepted > 0, "the greedy row never drafted beside the sampled row"
+    assert h.stats.spec_accepted > 0, (
+        "the greedy row never drafted beside the sampled row"
+    )
 
 
 def test_a_cache_that_cannot_trim_decodes_plain(monkeypatch):
@@ -279,7 +291,9 @@ def test_the_first_window_runs_at_full_depth_and_measures_its_cost():
 
 
 def test_a_row_whose_windows_cost_more_than_they_land_decodes_plain_then_reprobes():
-    n = warmed(20.0, {4: 80.0}, [0.3] * 5)  # 4 positions cost 4x a plain step, drafts land 30%
+    n = warmed(
+        20.0, {4: 80.0}, [0.3] * 5
+    )  # 4 positions cost 4x a plain step, drafts land 30%
     assert n.propose(CTX, 5) == [] and n.cool > 0 and n.probe
     n.cool = 0
     assert n.propose(CTX, 5) == [3]  # one depth-1 window re-measures

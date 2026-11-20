@@ -27,7 +27,9 @@ from . import REPO_ROOT
 
 BATCHES = ("B1", "B2", "B4")
 DRIVER = REPO_ROOT / "scripts" / "research" / "fullcmp_run.py"
-MARGIN = 1.5  # the batch's rep 3 and end-of-batch rerun add jobs beyond the planned slots
+MARGIN = (
+    1.5  # the batch's rep 3 and end-of-batch rerun add jobs beyond the planned slots
+)
 SLACK_MIN = 60.0
 
 
@@ -49,20 +51,34 @@ def load_driver():
 
 
 def head_sha() -> str:
-    r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(REPO_ROOT), capture_output=True, text=True)
+    r = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=str(REPO_ROOT), capture_output=True, text=True
+    )
     return r.stdout.strip() if r.returncode == 0 else ""
 
 
 def driver_argv(batch: str, manifest: Path) -> list[str]:
-    return [sys.executable, str(DRIVER), "--batch", batch, "--manifest", str(manifest), "--inline"]
+    return [
+        sys.executable,
+        str(DRIVER),
+        "--batch",
+        batch,
+        "--manifest",
+        str(manifest),
+        "--inline",
+    ]
 
 
 def job_budget(drv, batch: str, manifest: Path) -> tuple[float, float]:
     """(timeout, stall) minutes of the one job: the planned slots' own gpuq timeouts, plus room for rep 3 and the
     rerun, and the largest slot stall watch. Planning only: reads the manifest and the pin, runs nothing."""
-    plan = drv.plan_batch(drv.load_rows(manifest), batch, json.loads(drv.PIN_PATH.read_text()))
+    plan = drv.plan_batch(
+        drv.load_rows(manifest), batch, json.loads(drv.PIN_PATH.read_text())
+    )
     if not plan.jobs:
-        raise NoPlanError(f"{batch}: the manifest plans no job (every row skipped or no {batch} rows)")
+        raise NoPlanError(
+            f"{batch}: the manifest plans no job (every row skipped or no {batch} rows)"
+        )
     total = sum(j.timeout_min for j in plan.jobs)
     stall = max(j.stall_min for j in plan.jobs)
     return total * MARGIN + SLACK_MIN, stall
@@ -91,17 +107,23 @@ def judge(
     raw record finished; ``audit_rc()`` runs the driver's audit and returns its exit status (called only when every
     record is present)."""
     if state != "done" or rc != 0:
-        return "INFRA", [f"batch job state {state!r} rc {rc}: the driver did not finish cleanly"]
+        return "INFRA", [
+            f"batch job state {state!r} rc {rc}: the driver did not finish cleanly"
+        ]
     if not re.search(rf"^{re.escape(batch)}: \d+ jobs done, audit clean$", log, re.M):
         return "INFRA", [f"{batch}: no completion line in the job log"]
     if not expected:
         return "INFRA", [f"{batch}: the audit manifest expects no record"]
     missing = [f"{e}/{c} r{r}" for e, c, r in expected if not complete(e, c, r)]
     if missing:
-        return "FAIL", [f"missing record: {m}" for m in missing[:20]] + [f"{len(missing)} missing in total"]
+        return "FAIL", [f"missing record: {m}" for m in missing[:20]] + [
+            f"{len(missing)} missing in total"
+        ]
     code = audit_rc()
     if code != 0:
-        return "FAIL", [f"fullcmp_audit exit {code}: see the job log for the violations"]
+        return "FAIL", [
+            f"fullcmp_audit exit {code}: see the job log for the violations"
+        ]
     return "PASS", [f"{len(expected)} records present, audit clean"]
 
 
@@ -135,18 +157,29 @@ def run(
     try:
         timeout, stall = job_budget(drv, batch, manifest)
     except NoPlanError as exc:  # nothing planned (the driver gave no harness part): nothing queued, INFRA
-        return _record(store, run_id, batch, commit, started, "INFRA", [str(exc)], [], log)
+        return _record(
+            store, run_id, batch, commit, started, "INFRA", [str(exc)], [], log
+        )
     label = f"verify-compare-{batch.lower()}-{uuid.uuid4().hex[:6]}"  # not fullcmp-: the driver's foreign-job check ignores it
     jid = gq.submit(label, driver_argv(batch, manifest), timeout_min=timeout, stall_min=stall, mem_gb=24.0,
                     priority=priority, quiet=True, cwd=REPO_ROOT)  # fmt: skip
-    log(f"compare {batch}: job {jid} ({timeout:.0f} min timeout, {stall:.0f} min stall)")
+    log(
+        f"compare {batch}: job {jid} ({timeout:.0f} min timeout, {stall:.0f} min stall)"
+    )
     job = gq.wait(jid)
     text = gq.log_text(job.id)
     audit_manifest = drv.AUDIT_DIR / f"{batch}_audit_manifest.json"
     if job.state == "done" and job.rc == 0 and not audit_manifest.is_file():
-        status, reasons = "INFRA", [f"{batch}: the driver wrote no audit manifest at {audit_manifest}"]
+        status, reasons = (
+            "INFRA",
+            [f"{batch}: the driver wrote no audit manifest at {audit_manifest}"],
+        )
     else:
-        obj = json.loads(audit_manifest.read_text()) if audit_manifest.is_file() else {"cells": []}
+        obj = (
+            json.loads(audit_manifest.read_text())
+            if audit_manifest.is_file()
+            else {"cells": []}
+        )
         status, reasons = judge(
             batch,
             state=job.state,
@@ -164,11 +197,23 @@ def _record(store, run_id, batch, commit, started, status, reasons, jobs, log):
     from . import runner
 
     wall = round(time.time() - started, 1)
-    store.append(run_id, runner.run_event(run_id, "compare", "m5", started, commit_sha=commit, branch=f"compare:{batch}"))
+    store.append(
+        run_id,
+        runner.run_event(
+            run_id,
+            "compare",
+            "m5",
+            started,
+            commit_sha=commit,
+            branch=f"compare:{batch}",
+        ),
+    )
     store.append(run_id, {"t": "cell", "run_id": run_id, "cell_id": f"compare:{batch}", "session_id": f"{run_id}/compare",
                           "model": f"fullcmp-{batch}", "variant": "compare", "status": status, "wall_s": wall,
                           "probes_json": {"jobs": jobs}, "reasons": reasons})  # fmt: skip
     store.append(run_id, runner.run_event(run_id, "compare", "m5", started, commit_sha=commit, branch=f"compare:{batch}",
                                           ended=time.time(), verdict=status, wall_s=wall))  # fmt: skip
-    log(f"compare {batch}: {status} {'; '.join(reasons)[:300]}  job {', '.join(jobs) or '-'}  run {run_id}")
+    log(
+        f"compare {batch}: {status} {'; '.join(reasons)[:300]}  job {', '.join(jobs) or '-'}  run {run_id}"
+    )
     return status, reasons, jobs

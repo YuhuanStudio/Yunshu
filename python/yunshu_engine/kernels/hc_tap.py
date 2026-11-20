@@ -36,7 +36,9 @@ def install(language_model: Any, ids: list[int]) -> list[int]:
         if not issubclass(cls, _TapMixin):
             tapped = _CLASSES.get(cls)
             if tapped is None:
-                tapped = _CLASSES[cls] = type(f"Tap{cls.__name__}", (_TapMixin, cls), {})
+                tapped = _CLASSES[cls] = type(
+                    f"Tap{cls.__name__}", (_TapMixin, cls), {}
+                )
             layer.__class__ = tapped
         layer._yunshu_tap = i
     return list(ids)

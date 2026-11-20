@@ -74,12 +74,21 @@ def test_pipelined_plain_rows_match_the_transaction_path(monkeypatch):
     from .test_round_driver_generic import TinyLM, make, request, run
 
     lm = TinyLM()
-    reqs = lambda: [request(lm, [1, 2, 3], n=5, handle="a"), request(lm, [4, 5, 6], n=5, handle="b")]  # noqa: E731
+    reqs = lambda: [
+        request(lm, [1, 2, 3], n=5, handle="a"),
+        request(lm, [4, 5, 6], n=5, handle="b"),
+    ]  # noqa: E731
     seen = []
     real = driver.RoundDriver._pipeline_ok
-    monkeypatch.setattr(driver.RoundDriver, "_pipeline_ok", lambda self: seen.append(ok := real(self)) or ok)
+    monkeypatch.setattr(
+        driver.RoundDriver,
+        "_pipeline_ok",
+        lambda self: seen.append(ok := real(self)) or ok,
+    )
     piped = run(make(lm), reqs())
     assert any(seen)  # the plain rows really queued their next step
     monkeypatch.setattr(driver.RoundDriver, "_pipeline_ok", lambda self: False)
     plain = run(make(lm), reqs())
-    assert {h: [e.token for e in piped[h]] for h in "ab"} == {h: [e.token for e in plain[h]] for h in "ab"}
+    assert {h: [e.token for e in piped[h]] for h in "ab"} == {
+        h: [e.token for e in plain[h]] for h in "ab"
+    }

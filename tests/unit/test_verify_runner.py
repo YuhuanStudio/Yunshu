@@ -39,13 +39,22 @@ def chk(exp, status=200, headers=None, body=BODY, text="hello", raw=None):
 
 from yunshu_verify.executors import binary as _binary  # noqa: E402
 
-_TONE = _binary.build({"kind": "wav", "seconds": 2, "rate": 16000, "freq": 440, "amp": 0.3})
+_TONE = _binary.build(
+    {"kind": "wav", "seconds": 2, "rate": 16000, "freq": 440, "amp": 0.3}
+)
 
 GOOD_BAD = [  # (expectation, holds, fails)
     ({"json": "object", "eq": "list"}, {}, {"body": {"object": "x"}}),
     ({"bytes": True, "len_gt": 2}, {"raw": b"abc"}, {"raw": b"a"}),
     ({"bytes": True, "starts_with": "RI"}, {"raw": b"RIFF"}, {"raw": b"WAVE"}),
-    ({"bytes": True, "wav": {"rate_gte": 16000, "seconds_between": [1, 3], "peak_gte": 0.01}}, {"raw": _TONE}, {"raw": b"not a wav"}),
+    (
+        {
+            "bytes": True,
+            "wav": {"rate_gte": 16000, "seconds_between": [1, 3], "peak_gte": 0.01},
+        },
+        {"raw": _TONE},
+        {"raw": b"not a wav"},
+    ),
     ({"json": "name", "ne": "other"}, {}, {"body": {"name": "other"}}),
     ({"json": "data", "type": "list"}, {}, {"body": {"data": "no"}}),
     (
@@ -124,7 +133,11 @@ GOOD_BAD = [  # (expectation, holds, fails)
         {"body": {"n": [1, 2, 3]}},
         {"body": {"n": [1, 2, 2]}},
     ),
-    ({"json": "n", "nondecreasing": True}, {"body": {"n": [1, 2, 2]}}, {"body": {"n": [1, 3, 2]}}),
+    (
+        {"json": "n", "nondecreasing": True},
+        {"body": {"n": [1, 2, 2]}},
+        {"body": {"n": [1, 3, 2]}},
+    ),
     ({"json": "data.0.n", "gt": 2}, {}, {"body": {"data": [{"n": 2}]}}),
     ({"json": "missing", "absent": True}, {}, {"body": {"missing": 1}}),
     ({"json": "name"}, {}, {"body": {}}),  # a path with no operator must exist
@@ -134,14 +147,46 @@ GOOD_BAD = [  # (expectation, holds, fails)
         {"headers": {"Content-Type": "text/html"}},
     ),
     ({"text": True, "contains": "ell"}, {}, {"text": "xyz"}),
-    ({"text": True, "distinct_words_gte": 3}, {"text": "one two three"}, {"text": "one one one two"}),
-    ({"jsonl": "*.id", "unique": True}, {"text": '{"id": "a"}\n{"id": "b"}\n'}, {"text": '{"id": "a"}\n{"id": "a"}\n'}),
-    ({"jsonl": "*.out", "all_nonempty": True}, {"text": '{"out": "x"}\n{"out": "y"}\n'}, {"text": '{"out": "x"}\n{"out": ""}\n'}),
-    ({"json": "v", "same_len": True}, {"body": {"v": [[1, 2], [3, 4]]}}, {"body": {"v": [[1, 2], [3]]}}),
-    ({"json": "d", "keys_eq": ["a", "b"]}, {"body": {"d": {"b": 1, "a": 2}}}, {"body": {"d": {"a": 1}}}),
-    ({"jsonl": "", "len_eq": 2}, {"text": '{"a": 1}\n{"a": 2}\n'}, {"text": "not json\n"}),
-    ({"text": True, "distinct_ratio_gte": 0.12}, {"text": "the sea is wide and the sky is blue"}, {"text": "go " * 30}),
-    ({"text": True, "distinct_ratio_gte": 0.12}, {"text": "too short"}, {"body": {}, "text": "x " * 3 + "y " * 40}),
+    (
+        {"text": True, "distinct_words_gte": 3},
+        {"text": "one two three"},
+        {"text": "one one one two"},
+    ),
+    (
+        {"jsonl": "*.id", "unique": True},
+        {"text": '{"id": "a"}\n{"id": "b"}\n'},
+        {"text": '{"id": "a"}\n{"id": "a"}\n'},
+    ),
+    (
+        {"jsonl": "*.out", "all_nonempty": True},
+        {"text": '{"out": "x"}\n{"out": "y"}\n'},
+        {"text": '{"out": "x"}\n{"out": ""}\n'},
+    ),
+    (
+        {"json": "v", "same_len": True},
+        {"body": {"v": [[1, 2], [3, 4]]}},
+        {"body": {"v": [[1, 2], [3]]}},
+    ),
+    (
+        {"json": "d", "keys_eq": ["a", "b"]},
+        {"body": {"d": {"b": 1, "a": 2}}},
+        {"body": {"d": {"a": 1}}},
+    ),
+    (
+        {"jsonl": "", "len_eq": 2},
+        {"text": '{"a": 1}\n{"a": 2}\n'},
+        {"text": "not json\n"},
+    ),
+    (
+        {"text": True, "distinct_ratio_gte": 0.12},
+        {"text": "the sea is wide and the sky is blue"},
+        {"text": "go " * 30},
+    ),
+    (
+        {"text": True, "distinct_ratio_gte": 0.12},
+        {"text": "too short"},
+        {"body": {}, "text": "x " * 3 + "y " * 40},
+    ),
     ({"status": 200}, {}, {"status": 500}),
     ({"status": [200, 201]}, {}, {"status": 404}),
 ]
@@ -424,15 +469,41 @@ def test_http_case_threads_saved_values_into_later_steps():
 
 def test_a_saved_value_can_be_derived_by_a_regex_substitution():
     steps = [
-        {"method": "POST", "path": "/v", "json": {}, "expect": [{"status": 200}], "save": {"fid": {"path": "id", "sub": ["^voice_", "file_"]}}},
+        {
+            "method": "POST",
+            "path": "/v",
+            "json": {},
+            "expect": [{"status": 200}],
+            "save": {"fid": {"path": "id", "sub": ["^voice_", "file_"]}},
+        },
         {"method": "GET", "path": "/files/${fid}", "expect": [{"status": 200}]},
     ]
-    out, client = run_http(steps, {("POST", "/v"): Resp(body={"id": "voice_ab12"}), ("GET", "/files/file_ab12"): Resp(body={})})
-    assert [c[1] for c in client.calls] == ["/v", "/files/file_ab12"] and out.status == "PASS"
+    out, client = run_http(
+        steps,
+        {
+            ("POST", "/v"): Resp(body={"id": "voice_ab12"}),
+            ("GET", "/files/file_ab12"): Resp(body={}),
+        },
+    )
+    assert [c[1] for c in client.calls] == [
+        "/v",
+        "/files/file_ab12",
+    ] and out.status == "PASS"
     with pytest.raises(ValueError, match="save fid"):
         from yunshu_verify.executors import http_case
 
-        http_case.validate(cell(step=[{"method": "GET", "path": "/x", "expect": [{"status": 200}], "save": {"fid": {"path": "id"}}}]))
+        http_case.validate(
+            cell(
+                step=[
+                    {
+                        "method": "GET",
+                        "path": "/x",
+                        "expect": [{"status": 200}],
+                        "save": {"fid": {"path": "id"}},
+                    }
+                ]
+            )
+        )
 
 
 def test_a_step_log_expectation_judges_only_what_this_step_logged(tmp_path):
@@ -448,13 +519,25 @@ def test_a_step_log_expectation_judges_only_what_this_step_logged(tmp_path):
     def run(line, exp):
         c = Logging({("GET", "/x"): Resp(body={})})
         c.line = line
-        return executors.executor("http_case")(cell(step=[{"method": "GET", "path": "/x", "expect": [{"status": 200}, exp]}]), Ctx(client=c, vars={"server_log": str(log)}))
+        return executors.executor("http_case")(
+            cell(
+                step=[{"method": "GET", "path": "/x", "expect": [{"status": 200}, exp]}]
+            ),
+            Ctx(client=c, vars={"server_log": str(log)}),
+        )
 
-    run("drafted\n", {"log": "step", "not_contains": "without drafting"})  # the older line is not this step's
+    run(
+        "drafted\n", {"log": "step", "not_contains": "without drafting"}
+    )  # the older line is not this step's
     with pytest.raises(Fail, match="server log"):
-        run("Round driver engaged without drafting (plain row #2)\n", {"log": "step", "not_contains": "without drafting"})
+        run(
+            "Round driver engaged without drafting (plain row #2)\n",
+            {"log": "step", "not_contains": "without drafting"},
+        )
     with pytest.raises(Fail, match="server log"):
-        run("fine\n", {"log": True, "not_contains": "without drafting"})  # the whole log still holds the old line
+        run(
+            "fine\n", {"log": True, "not_contains": "without drafting"}
+        )  # the whole log still holds the old line
 
 
 class Chunked:
@@ -483,12 +566,38 @@ class Chunked:
 
 
 def test_a_named_event_stream_is_read_until_n_complete_frames():
-    chunks = [b'event: hello\nid: 1\ndata: {"boot_id":"b"}\n\n', b'event: status\nid: 2\ndata: {"v":1,', b'"d":{}}\n\nevent: host\nid: 3\ndata: {"v":1}\n\n']
-    step = {"method": "GET", "path": "/e", "stream": {"events": 2, "within": 5}, "expect": [{"status": 200}, {"json": "names.0", "eq": "hello"}, {"json": "names", "contains": "status"}, {"json": "events.1.data.v", "eq": 1}, {"json": "events.0.data.boot_id", "eq": "b"}]}
-    assert executors.executor("http_case")(cell(step=[step]), Ctx(client=Chunked(chunks))).status == "PASS"
-    short = {**step, "stream": {"events": 4, "within": 5}, "expect": [{"json": "count", "gte": 4}]}
+    chunks = [
+        b'event: hello\nid: 1\ndata: {"boot_id":"b"}\n\n',
+        b'event: status\nid: 2\ndata: {"v":1,',
+        b'"d":{}}\n\nevent: host\nid: 3\ndata: {"v":1}\n\n',
+    ]
+    step = {
+        "method": "GET",
+        "path": "/e",
+        "stream": {"events": 2, "within": 5},
+        "expect": [
+            {"status": 200},
+            {"json": "names.0", "eq": "hello"},
+            {"json": "names", "contains": "status"},
+            {"json": "events.1.data.v", "eq": 1},
+            {"json": "events.0.data.boot_id", "eq": "b"},
+        ],
+    }
+    assert (
+        executors.executor("http_case")(
+            cell(step=[step]), Ctx(client=Chunked(chunks))
+        ).status
+        == "PASS"
+    )
+    short = {
+        **step,
+        "stream": {"events": 4, "within": 5},
+        "expect": [{"json": "count", "gte": 4}],
+    }
     with pytest.raises(Fail, match="count"):
-        executors.executor("http_case")(cell(step=[short]), Ctx(client=Chunked(chunks)))  # the stream ended with three frames
+        executors.executor("http_case")(
+            cell(step=[short]), Ctx(client=Chunked(chunks))
+        )  # the stream ended with three frames
     with pytest.raises(ValueError, match="events"):
         from yunshu_verify.executors import http_case
 
@@ -498,16 +607,49 @@ def test_a_named_event_stream_is_read_until_n_complete_frames():
 def test_sse_progress_comments_are_collected_apart_from_the_events():
     from yunshu_verify.executors.http_case import _sse
 
-    body = _sse([': yunshu-progress {"phase":"prefill","elapsed_s":1.0}', 'data: {"a": 1}', ": keepalive", "data: [DONE]"])
-    assert body == {"events": [{"a": 1}], "done": True, "progress": [{"phase": "prefill", "elapsed_s": 1.0}]}
+    body = _sse(
+        [
+            ': yunshu-progress {"phase":"prefill","elapsed_s":1.0}',
+            'data: {"a": 1}',
+            ": keepalive",
+            "data: [DONE]",
+        ]
+    )
+    assert body == {
+        "events": [{"a": 1}],
+        "done": True,
+        "progress": [{"phase": "prefill", "elapsed_s": 1.0}],
+    }
 
 
 def test_over_context_words_sizes_an_absolute_prompt():
     from yunshu_verify.executors import http_case
 
-    http_case.validate(cell(step=[{"method": "GET", "path": "/x", "over_context": {"var": "p", "words": 500}, "expect": [{"status": 200}]}]))
+    http_case.validate(
+        cell(
+            step=[
+                {
+                    "method": "GET",
+                    "path": "/x",
+                    "over_context": {"var": "p", "words": 500},
+                    "expect": [{"status": 200}],
+                }
+            ]
+        )
+    )
     with pytest.raises(ValueError, match="words"):
-        http_case.validate(cell(step=[{"method": "GET", "path": "/x", "over_context": {"var": "p", "words": 5, "ratio": 2}, "expect": [{"status": 200}]}]))
+        http_case.validate(
+            cell(
+                step=[
+                    {
+                        "method": "GET",
+                        "path": "/x",
+                        "over_context": {"var": "p", "words": 5, "ratio": 2},
+                        "expect": [{"status": 200}],
+                    }
+                ]
+            )
+        )
 
 
 def test_http_case_stops_at_the_first_failing_step():
@@ -780,8 +922,14 @@ def test_an_absent_field_fails_its_expectation_instead_of_crashing_the_report():
     """`eq` / `eq_sum` / `matches` on a field the answer lacks used to raise TypeError from the failure message (cell INFRA, not FAIL)."""
     from yunshu_verify import expect
 
-    for exp in ({"json": "usage.total_tokens", "eq": 7}, {"json": "usage.total_tokens", "eq_sum": ["usage.a", "usage.b"]}, {"json": "usage.x", "matches": "^a"}):
-        msg = expect.check(exp, status=200, body={"usage": {"a": 1}}, headers={}, text="")
+    for exp in (
+        {"json": "usage.total_tokens", "eq": 7},
+        {"json": "usage.total_tokens", "eq_sum": ["usage.a", "usage.b"]},
+        {"json": "usage.x", "matches": "^a"},
+    ):
+        msg = expect.check(
+            exp, status=200, body={"usage": {"a": 1}}, headers={}, text=""
+        )
         assert msg is not None, exp  # a FAIL sentence, never an exception
 
 
@@ -800,9 +948,17 @@ def test_known_gap_cell_is_a_strict_expected_failure(monkeypatch):
         return runner.run_cell(cell(), ctx)[0]
 
     failed = run(gap, "fail")
-    assert failed.status == "INCONCLUSIVE" and "known gap" in failed.reasons[0] and "hit differs" in failed.reasons[0]
+    assert (
+        failed.status == "INCONCLUSIVE"
+        and "known gap" in failed.reasons[0]
+        and "hit differs" in failed.reasons[0]
+    )
     passed = run(gap, "pass")
-    assert passed.status == "FAIL" and "XPASS" in passed.reasons[0] and "remove it" in passed.reasons[0]
+    assert (
+        passed.status == "FAIL"
+        and "XPASS" in passed.reasons[0]
+        and "remove it" in passed.reasons[0]
+    )
     assert run(gap, "infra").status == "INFRA"
     other = Ctx(model={"known_gaps": ["cell:other"]})
     assert run(other, "fail").status == "FAIL" and run(other, "pass").status == "PASS"

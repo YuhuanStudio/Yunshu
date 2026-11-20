@@ -644,7 +644,9 @@ def compile_tool_grammar(
                 think_end_id=_token_id(tokenizer, "</think>"),
                 forced=True,
                 style=fmt.name,
-                eos_ids=tuple(sorted(set(_eos_ids(tokenizer)) | {int(i) for i in stop_ids})),
+                eos_ids=tuple(
+                    sorted(set(_eos_ids(tokenizer)) | {int(i) for i in stop_ids})
+                ),
             )
         except Exception:
             logger.warning("native tool grammar unavailable", exc_info=True)
@@ -698,7 +700,9 @@ def compile_tool_grammar(
             think_end_id=_token_id(tokenizer, "</think>"),
             forced=forced,
             style=style,
-            eos_ids=tuple(sorted(set(_eos_ids(tokenizer)) | {int(i) for i in stop_ids})),
+            eos_ids=tuple(
+                sorted(set(_eos_ids(tokenizer)) | {int(i) for i in stop_ids})
+            ),
         )
     except Exception:
         logger.warning(

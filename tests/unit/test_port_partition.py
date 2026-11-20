@@ -17,7 +17,9 @@ def _load(rel, name):
 
 def test_agentcompat_forwards_stay_outside_the_m5_range():
     ac = _load("scripts/research/agent_compat/agentcompat.py", "agentcompat_ports")
-    m5 = set(range(18990, 18997))  # the verification servers and the paired-eval ports (18990-18996)
+    m5 = set(
+        range(18990, 18997)
+    )  # the verification servers and the paired-eval ports (18990-18996)
     local = {ac.LOCAL_SERVER_PORT, ac.LOCAL_CONTROL_PORT, ac.MCP_PORT}
     assert not local & m5
     assert all(18990 <= p <= 18999 for p in local)

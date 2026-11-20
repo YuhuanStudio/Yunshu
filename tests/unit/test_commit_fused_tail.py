@@ -113,5 +113,7 @@ def test_precomputed_gates_replay_equals_in_kernel_gates(path):
     path_arr = mx.array(path + [0] * (W - m), dtype=mx.int32)
     count_arr = mx.array([m], dtype=mx.int32)
     raw = gdn_replay.GdnRows(pk, pv, pa, pb).replay(layer, state, path_arr, count_arr)
-    pre = gdn_replay.GdnRows(pk, pv, pa, pb, g, beta).replay(layer, state, path_arr, count_arr)
+    pre = gdn_replay.GdnRows(pk, pv, pa, pb, g, beta).replay(
+        layer, state, path_arr, count_arr
+    )
     assert mx.array_equal(raw, pre).item()

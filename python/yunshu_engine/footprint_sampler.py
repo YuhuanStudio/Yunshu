@@ -55,7 +55,9 @@ def self_footprint_bytes() -> int:
         return 0
 
 
-_TASK_VM_INFO = 22  # task_info flavor; byte offsets of task_vm_info_data_t (mach/task_info.h)
+_TASK_VM_INFO = (
+    22  # task_info flavor; byte offsets of task_vm_info_data_t (mach/task_info.h)
+)
 _VM_FIELDS = {"resident": 16, "internal": 48, "compressed": 120, "phys_footprint": 144}
 
 
@@ -69,7 +71,12 @@ def self_task_vm_info() -> dict[str, int]:
         buf = (ctypes.c_uint8 * 512)()
         count = ctypes.c_uint(len(buf) // 4)
         fn = lib.task_info
-        fn.argtypes = [ctypes.c_uint, ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint)]
+        fn.argtypes = [
+            ctypes.c_uint,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_uint),
+        ]
         fn.restype = ctypes.c_int
         if fn(task, _TASK_VM_INFO, ctypes.byref(buf), ctypes.byref(count)) != 0:
             return {}

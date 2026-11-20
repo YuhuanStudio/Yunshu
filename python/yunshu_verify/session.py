@@ -28,7 +28,9 @@ DEFAULT_MODEL_DIRS = ("/Volumes/P5Plus/models", "/Volumes/Micron/models")
 
 
 def catalog_entry(model_id: str) -> dict:
-    if model_id.startswith("tiny://"):  # a tiny random-weight checkpoint of an architecture (tinyckpt.py): catalog row tiny-<arch>
+    if model_id.startswith(
+        "tiny://"
+    ):  # a tiny random-weight checkpoint of an architecture (tinyckpt.py): catalog row tiny-<arch>
         model_id = "tiny-" + model_id[len("tiny://") :]
     for row in load_catalog():
         if row["id"] == model_id:
@@ -65,7 +67,9 @@ def incomplete_reason(d: Path) -> str | None:
     shards = set((data.get("weight_map") or {}).values())
     missing = sorted(f for f in shards if not (d / f).exists())
     if missing:
-        return f"{len(missing)} shard(s) named by the index are absent ({missing[0]}...)"
+        return (
+            f"{len(missing)} shard(s) named by the index are absent ({missing[0]}...)"
+        )
     total = (data.get("metadata") or {}).get("total_size")
     have = sum((d / f).stat().st_size for f in shards)
     if total and have < 0.98 * float(total):
@@ -91,7 +95,9 @@ def resolve_model_dir(entry: dict, dirs: list[Path]) -> Path:
             if why is None:
                 return d / name
             skipped.append(f"{d / name}: {why}")
-    extra = f"; skipped streamed-only or incomplete copies: {skipped}" if skipped else ""
+    extra = (
+        f"; skipped streamed-only or incomplete copies: {skipped}" if skipped else ""
+    )
     raise FileNotFoundError(f"{name} not found in {[str(d) for d in dirs]}{extra}")
 
 
@@ -123,12 +129,22 @@ def expand_env(env: dict) -> dict:
     """``${repo}`` (the checkout root) and ``${python}`` (this interpreter) inside an env value, so a cell can name a fixture script in the checkout."""
     from . import REPO_ROOT
 
-    return {k: v.replace("${repo}", str(REPO_ROOT)).replace("${python}", sys.executable) if isinstance(v, str) else v for k, v in env.items()}
+    return {
+        k: v.replace("${repo}", str(REPO_ROOT)).replace("${python}", sys.executable)
+        if isinstance(v, str)
+        else v
+        for k, v in env.items()
+    }
 
 
 def hub_snapshot(src: Path, root: Path) -> str:
     """A Hugging Face hub-cache layout (``models--verify--snapshot/snapshots/<rev>/``) whose files are symlinks to ``src``'s: the path of the snapshot directory."""
-    snap = root / "models--verify--snapshot" / "snapshots" / "0123456789abcdef0123456789abcdef01234567"
+    snap = (
+        root
+        / "models--verify--snapshot"
+        / "snapshots"
+        / "0123456789abcdef0123456789abcdef01234567"
+    )
     snap.mkdir(parents=True)
     for f in src.iterdir():
         (snap / f.name).symlink_to(f.resolve())
@@ -137,7 +153,9 @@ def hub_snapshot(src: Path, root: Path) -> str:
     return str(snap)
 
 
-def build_models_dir(entry: dict, extra: list[str], dirs: list[Path], root: Path) -> tuple[Path, dict[str, Path]]:
+def build_models_dir(
+    entry: dict, extra: list[str], dirs: list[Path], root: Path
+) -> tuple[Path, dict[str, Path]]:
     """A directory of symlinks to the primary and the extra checkpoints (by checkpoint directory name); returns it and name -> path."""
     root.mkdir(parents=True, exist_ok=True)
     links: dict[str, Path] = {}
@@ -196,7 +214,18 @@ def run_model(
         emit({**base, "status": "running"})
         srv = multi_root = None
         if dict(env).get(OWN_KEY):
-            statuses += _run_own_server_cells(entry, cells, env, sid, base, items, emit, run_id=run_id, models_dir=models_dir, log_root=log_root)
+            statuses += _run_own_server_cells(
+                entry,
+                cells,
+                env,
+                sid,
+                base,
+                items,
+                emit,
+                run_id=run_id,
+                models_dir=models_dir,
+                log_root=log_root,
+            )
             continue
         try:
             plain_env, extra = split_multi(env)
@@ -204,7 +233,9 @@ def run_model(
             primary = resolve_model_dir(entry, dirs)
             links = None
             if extra:
-                multi_root = Path(tempfile.mkdtemp(prefix="verify-models-", dir=log_root or None))
+                multi_root = Path(
+                    tempfile.mkdtemp(prefix="verify-models-", dir=log_root or None)
+                )
                 multi_root, links = build_models_dir(entry, extra, dirs, multi_root)
             srv = Server(
                 primary,
@@ -216,13 +247,43 @@ def run_model(
             load_s = srv.wait_ready()
             multi_vars: dict = {}
             if links is not None:
-                ids = [m["id"] for m in srv.client().get("/v1/models", headers={"Authorization": f"Bearer {srv.token}"} if srv.token else {}).json()["data"]]
-                pick = lambda n: next((i for i in ids if i == n or i.endswith("/" + n)), n)  # noqa: E731
-                multi_vars = {"multi_models": ",".join(ids), "multi_a": pick(primary.name),
-                              "multi_b": pick(next((n for n in links if n != primary.name), "")),
-                              "multi_c": pick(list(n for n in links if n != primary.name)[1] if len(links) > 2 else ""),
-                              "multi_b_path": str(next((p for n, p in links.items() if n != primary.name), ""))}
-                multi_vars["multi_b_hf_snapshot"] = hub_snapshot(Path(multi_vars["multi_b_path"]), Path(tempfile.mkdtemp(prefix="verify-hub-", dir=log_root or None))) if multi_vars["multi_b_path"] else ""
+                ids = [
+                    m["id"]
+                    for m in srv.client()
+                    .get(
+                        "/v1/models",
+                        headers={"Authorization": f"Bearer {srv.token}"}
+                        if srv.token
+                        else {},
+                    )
+                    .json()["data"]
+                ]
+                pick = lambda n: next(
+                    (i for i in ids if i == n or i.endswith("/" + n)), n
+                )  # noqa: E731
+                multi_vars = {
+                    "multi_models": ",".join(ids),
+                    "multi_a": pick(primary.name),
+                    "multi_b": pick(next((n for n in links if n != primary.name), "")),
+                    "multi_c": pick(
+                        list(n for n in links if n != primary.name)[1]
+                        if len(links) > 2
+                        else ""
+                    ),
+                    "multi_b_path": str(
+                        next((p for n, p in links.items() if n != primary.name), "")
+                    ),
+                }
+                multi_vars["multi_b_hf_snapshot"] = (
+                    hub_snapshot(
+                        Path(multi_vars["multi_b_path"]),
+                        Path(
+                            tempfile.mkdtemp(prefix="verify-hub-", dir=log_root or None)
+                        ),
+                    )
+                    if multi_vars["multi_b_path"]
+                    else ""
+                )
             emit({**base, "status": "running", "load_s": round(load_s, 2)})
             ctx = Ctx(
                 client=srv.client(),
@@ -267,14 +328,34 @@ def run_model(
     return statuses
 
 
-def _run_own_server_cells(entry, cells, env, sid, base, items, emit, *, run_id, models_dir, log_root, arm: dict | None = None) -> list[str]:
+def _run_own_server_cells(
+    entry,
+    cells,
+    env,
+    sid,
+    base,
+    items,
+    emit,
+    *,
+    run_id,
+    models_dir,
+    log_root,
+    arm: dict | None = None,
+) -> list[str]:
     """The cells of an OWN_KEY group: no session server; each cell starts its own (restart_case) from the model directory and the session
     environment given here. A checkpoint that is not on disk is INFRA for the group, like a server that does not come up."""
     try:
         primary = resolve_model_dir(entry, model_dirs(models_dir))
     except Exception as exc:
         for c in cells:
-            for e in runner.cell_events(run_id, sid, entry["id"], c, Outcome("NOT_RUN", [f"session did not run: {exc}"[:400]]), 0.0):
+            for e in runner.cell_events(
+                run_id,
+                sid,
+                entry["id"],
+                c,
+                Outcome("NOT_RUN", [f"session did not run: {exc}"[:400]]),
+                0.0,
+            ):
                 emit(e)
         emit({**base, "status": "INFRA"})
         return ["NOT_RUN"] * len(cells)
@@ -282,10 +363,29 @@ def _run_own_server_cells(entry, cells, env, sid, base, items, emit, *, run_id, 
     ctx = Ctx(
         model=entry,
         items=items,
-        vars={"model_dir": str(primary), "server_env": SESSION_ENV | expand_env(plain), "log_root": str(log_root or tempfile.gettempdir()), "nonce": uuid.uuid4().hex[:12],
-              **({"arm_tree": arm["tree"], **({"arm_python": arm["python"]} if arm.get("python") else {})} if arm and arm.get("tree") else {})},
+        vars={
+            "model_dir": str(primary),
+            "server_env": SESSION_ENV | expand_env(plain),
+            "log_root": str(log_root or tempfile.gettempdir()),
+            "nonce": uuid.uuid4().hex[:12],
+            **(
+                {
+                    "arm_tree": arm["tree"],
+                    **({"arm_python": arm["python"]} if arm.get("python") else {}),
+                }
+                if arm and arm.get("tree")
+                else {}
+            ),
+        },
     )
-    out = runner.execute(runner.Plan(cells, []), ctx, emit, run_id=run_id, session_id=sid, model=entry["id"])
+    out = runner.execute(
+        runner.Plan(cells, []),
+        ctx,
+        emit,
+        run_id=run_id,
+        session_id=sid,
+        model=entry["id"],
+    )
     emit({**base, "status": "done", "load_s": 0.0})
     return out
 

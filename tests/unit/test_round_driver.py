@@ -627,7 +627,9 @@ def test_atoms_grow_with_the_absolute_position():
     assert _span.cut(row, 0, d.atom, tail=True) == 512
     assert _span.cut(row, 1536, d.atom, tail=True) == 2048
     assert _span.cut(row, 2048, d.atom, tail=True) == 3072
-    assert _span.cut(row, 2500, d.atom, tail=True) == 3072  # restored off the grid: alone
+    assert (
+        _span.cut(row, 2500, d.atom, tail=True) == 3072
+    )  # restored off the grid: alone
     assert (
         layer.span_end(row, 0, 8192, atom=d.atom) == 2048
     )  # 512-atoms merge up to the switch
@@ -1095,7 +1097,12 @@ def test_presence_penalty_keeps_the_mtp_row_drafting_and_equal_plain_decode(samp
     params = RowParams(0.7, 0.95, 20, 0.0, seed=1234) if sampled else None
 
     def run(draft, penalty=True, head=True):
-        d = RoundDriver(lm, layer=layer_for(lm), drafter=drafter if head else None, stop_tokens=set())
+        d = RoundDriver(
+            lm,
+            layer=layer_for(lm),
+            drafter=drafter if head else None,
+            stop_tokens=set(),
+        )
         # this tiny decode never repeats a token: a negative presence penalty (generated tokens
         # favored) is what makes the penalty change it
         procs = [GeneratedTokenPenalty(0.0, -8.0)] if penalty else []
@@ -1164,7 +1171,12 @@ def test_forced_windows_on_packed_mtp_layer_equal_serial(tiny, monkeypatch, draf
                 enabled if key == "YUNSHU_JUMP_FORWARD" else original(key, *a, **kw)
             ),
         )
-        d = RoundDriver(lm, layer=layer_for(lm), drafter=head if drafting else None, stop_tokens=set())
+        d = RoundDriver(
+            lm,
+            layer=layer_for(lm),
+            drafter=head if drafting else None,
+            stop_tokens=set(),
+        )
         scripts = [list(range(7, 25)), list(range(11, 22))]
         out = {0: [], 1: []}
         for i, script in enumerate(scripts):

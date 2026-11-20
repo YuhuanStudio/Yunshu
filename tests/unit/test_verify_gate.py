@@ -162,8 +162,12 @@ def test_server_path_judge_noise_vs_real_gap():
     assert m.judge([0.95, 0.95, 0.95, 0.95], True, True, 0.90, 0.965) == "FAIL"
     # one gross regression fails on the floor
     assert m.judge([1.0, 1.0, 1.0, 0.85], True, True, 0.90, 0.965) == "FAIL"
-    assert m.judge([1.0], False, True, 0.90, 0.965) == "FAIL"  # text mismatch always fails
-    assert m.judge([1.0], True, False, 0.90, 0.965) == "FAIL"  # spec mismatch always fails
+    assert (
+        m.judge([1.0], False, True, 0.90, 0.965) == "FAIL"
+    )  # text mismatch always fails
+    assert (
+        m.judge([1.0], True, False, 0.90, 0.965) == "FAIL"
+    )  # spec mismatch always fails
     assert m.judge([], True, True, 0.90, 0.965) == "ERROR"
 
 
@@ -173,7 +177,23 @@ def test_gate_install_root_is_external_and_infra_is_exit_2(monkeypatch, capsys):
     from yunshu_verify import cli, gate
     from yunshu_verify.gpuq import InfraError
 
-    assert not str(gate.default_root().parent / "gate-root").startswith(str(__import__("pathlib").Path.home()))
-    monkeypatch.setattr(gate, "run_gate", lambda *a, **k: (_ for _ in ()).throw(InfraError("queue down")))
-    ns = types.SimpleNamespace(stages="install", fresh=False, priority=0, ref=None, label_prefix=None, root=None, cell_timeout_min=None)
-    assert cli.cmd_gate(ns) == 2 and "infra error: queue down" in capsys.readouterr().out
+    assert not str(gate.default_root().parent / "gate-root").startswith(
+        str(__import__("pathlib").Path.home())
+    )
+    monkeypatch.setattr(
+        gate,
+        "run_gate",
+        lambda *a, **k: (_ for _ in ()).throw(InfraError("queue down")),
+    )
+    ns = types.SimpleNamespace(
+        stages="install",
+        fresh=False,
+        priority=0,
+        ref=None,
+        label_prefix=None,
+        root=None,
+        cell_timeout_min=None,
+    )
+    assert (
+        cli.cmd_gate(ns) == 2 and "infra error: queue down" in capsys.readouterr().out
+    )

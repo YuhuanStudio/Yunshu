@@ -23,23 +23,43 @@ class Fake:
     def __init__(self, tmp, **bugs):
         self.served = 0
         self.idled = False
-        self.bugs, self.active, self.peak, self.log = bugs, 20 * GIB, 20 * GIB, tmp / "server.log"
+        self.bugs, self.active, self.peak, self.log = (
+            bugs,
+            20 * GIB,
+            20 * GIB,
+            tmp / "server.log",
+        )
         self.log.write_text("")
 
     def ledger(self):
         other = 0 if not self.bugs.get("unowned") else 3 * GIB
         retained = 0 if not self.bugs.get("leak") else 0
-        active = self.active + (3 * GIB if self.bugs.get("leak") and self.served > 1 else 0) + other
-        active += int(0.2 * GIB) if self.bugs.get("lazy_alloc") and self.served else 0  # built by the first request, kept
-        active += 2 * GIB if self.bugs.get("transient_baseline") and not self.idled else 0  # transient bytes: released by an idle wait
-        active += int(self.bugs.get("held_gib", 0) * GIB) if self.idled and self.served > 1 else 0  # a real retention, only after the ladder's requests (the baseline warm-up is the first)
+        active = (
+            self.active
+            + (3 * GIB if self.bugs.get("leak") and self.served > 1 else 0)
+            + other
+        )
+        active += (
+            int(0.2 * GIB) if self.bugs.get("lazy_alloc") and self.served else 0
+        )  # built by the first request, kept
+        active += (
+            2 * GIB if self.bugs.get("transient_baseline") and not self.idled else 0
+        )  # transient bytes: released by an idle wait
+        active += (
+            int(self.bugs.get("held_gib", 0) * GIB)
+            if self.idled and self.served > 1
+            else 0
+        )  # a real retention, only after the ladder's requests (the baseline warm-up is the first)
         return {
             "total_gb": 128,
             "mlx": {"active_bytes": active, "peak_bytes": self.peak, "cache_bytes": 0},
             "process": {"footprint_bytes": active},
             "owners": [
                 {"kind": "apc_ram", "bytes": retained},
-                {"kind": "other", "bytes": active - self.active},  # the unattributed remainder, as the real ledger computes it
+                {
+                    "kind": "other",
+                    "bytes": active - self.active,
+                },  # the unattributed remainder, as the real ledger computes it
             ],
         }
 
@@ -50,7 +70,14 @@ class Fake:
         if p == "/v1/yunshu/memory":
             return httpx.Response(200, json=self.ledger())
         if p == "/debug/memory-census":
-            h = [{"holder": "(no python holder)" if self.bugs.get("unowned") else "Engine.weights", "mib": 3072.0}]
+            h = [
+                {
+                    "holder": "(no python holder)"
+                    if self.bugs.get("unowned")
+                    else "Engine.weights",
+                    "mib": 3072.0,
+                }
+            ]
             return httpx.Response(200, json={"holders": h})
         body = json.loads(req.content)
         n = len(body["messages"][0]["content"]) // 4
@@ -59,27 +86,59 @@ class Fake:
         if self.bugs.get("http500") and n > 5000:
             return httpx.Response(500, json={"error": {"message": "Out of GPU memory"}})
         if self.bugs.get("refuse") and n > 5000:
-            return httpx.Response(400, json={"error": {"message": "Request refused, it cannot fit in memory", "code": "memory_limit"}})
+            return httpx.Response(
+                400,
+                json={
+                    "error": {
+                        "message": "Request refused, it cannot fit in memory",
+                        "code": "memory_limit",
+                    }
+                },
+            )
         self.served += 1
         rise = self.bugs.get("peak_rise", 1) * n / 8192
         self.peak = max(self.peak, int(self.active + rise * GIB))
         if n > 5000:
-            self.log.write_text(self.log.read_text() + f"Memory admission: {n}-token prompt (+32 max) estimated {self.bugs.get('est', rise * 1.1):.2f} GiB, free under the working set n/a\n")
+            self.log.write_text(
+                self.log.read_text()
+                + f"Memory admission: {n}-token prompt (+32 max) estimated {self.bugs.get('est', rise * 1.1):.2f} GiB, free under the working set n/a\n"
+            )
         text = "" if self.bugs.get("empty") else "ok"
         if body.get("stream"):
             ev = {"choices": [{"delta": {"content": text}}]}
-            return httpx.Response(200, text=f"data: {json.dumps(ev)}\n\ndata: [DONE]\n\n")
-        return httpx.Response(200, json={"choices": [{"message": {"content": text}}], "usage": {}})
+            return httpx.Response(
+                200, text=f"data: {json.dumps(ev)}\n\ndata: [DONE]\n\n"
+            )
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": text}}], "usage": {}}
+        )
 
 
 def cell(**kw):
-    return parse_cell("m", {"covers": ["x"], "level": "L1", "kind": "memory_ladder", "target": ["server"], "est_s": 1, "rungs": [1024, 8192, 32768], "idle_s": 0, **kw}, "t.toml")
+    return parse_cell(
+        "m",
+        {
+            "covers": ["x"],
+            "level": "L1",
+            "kind": "memory_ladder",
+            "target": ["server"],
+            "est_s": 1,
+            "rungs": [1024, 8192, 32768],
+            "idle_s": 0,
+            **kw,
+        },
+        "t.toml",
+    )
 
 
 def go(tmp_path, bugs=None, **kw):
     f = Fake(tmp_path, **(bugs or {}))
     client = httpx.Client(transport=httpx.MockTransport(f.handle), base_url="http://t")
-    ctx = Ctx(client=client, model={"id": "m"}, vars={"model": "m", "server_log": str(f.log), "nonce": "n"})
+    ctx = Ctx(
+        client=client,
+        model={"id": "m"},
+        vars={"model": "m", "server_log": str(f.log), "nonce": "n"},
+    )
     return executors.executor("memory_ladder")(cell(**kw), ctx)
 
 
@@ -101,12 +160,20 @@ def expect_fail(tmp_path, bugs, text, **kw):
     return out
 
 
-def test_an_undercounting_fail_keeps_its_rungs_and_idle_evidence(tmp_path):  # the 11-16 27B lost-evidence case
+def test_an_undercounting_fail_keeps_its_rungs_and_idle_evidence(
+    tmp_path,
+):  # the 11-16 27B lost-evidence case
     out = expect_fail(tmp_path, {"est": 0.2, "peak_rise": 4}, "admission estimate")
     row = out.evidence["rungs"][8192]
     assert {"peak_gib", "estimate_gib", "error_pct", "measured_gib"} <= set(row)
     assert row["estimate_gib"] < row["measured_gib"]
-    assert {"baseline_active_gib", "idle_active_gib", "idle_excess_gib", "unowned_census_gib", "followup_footprint_growth_gib"} <= set(out.evidence)
+    assert {
+        "baseline_active_gib",
+        "idle_active_gib",
+        "idle_excess_gib",
+        "unowned_census_gib",
+        "followup_footprint_growth_gib",
+    } <= set(out.evidence)
 
 
 def test_500_at_a_rung_fails(tmp_path):  # the GLM 32K OOM -> 500
@@ -145,13 +212,21 @@ def test_retained_memory_after_idle_fails(tmp_path):
 
 def _go_with_idle(tmp_path, monkeypatch, bugs):
     f = Fake(tmp_path, **bugs)
-    monkeypatch.setattr(ml.time, "sleep", lambda _s: setattr(f, "idled", True))  # the engine's idle trim ran
+    monkeypatch.setattr(
+        ml.time, "sleep", lambda _s: setattr(f, "idled", True)
+    )  # the engine's idle trim ran
     client = httpx.Client(transport=httpx.MockTransport(f.handle), base_url="http://t")
-    ctx = Ctx(client=client, model={"id": "m"}, vars={"model": "m", "server_log": str(f.log), "nonce": "n"})
+    ctx = Ctx(
+        client=client,
+        model={"id": "m"},
+        vars={"model": "m", "server_log": str(f.log), "nonce": "n"},
+    )
     return executors.executor("memory_ladder")(cell(), ctx)
 
 
-def test_a_baseline_with_releasable_bytes_reads_zero_excess_after_settling(tmp_path, monkeypatch):
+def test_a_baseline_with_releasable_bytes_reads_zero_excess_after_settling(
+    tmp_path, monkeypatch
+):
     """11-18 27B health gate: the cells before memory_long left transient bytes that the idle trim releases. The baseline is
     taken after the same settle as the idle snapshot, so both ends are measured alike and the excess is about 0."""
     out = _go_with_idle(tmp_path, monkeypatch, {"transient_baseline": 1})
@@ -160,27 +235,45 @@ def test_a_baseline_with_releasable_bytes_reads_zero_excess_after_settling(tmp_p
     assert abs(metric["value"]) < 0.05
 
 
-def test_a_one_time_lazy_allocation_of_the_first_request_is_in_the_baseline(tmp_path, monkeypatch):
+def test_a_one_time_lazy_allocation_of_the_first_request_is_in_the_baseline(
+    tmp_path, monkeypatch
+):
     out = _go_with_idle(tmp_path, monkeypatch, {"lazy_alloc": 1})
     assert out.status == "PASS"
     metric = next(m for m in out.metrics if m["name"] == "mem_idle_excess_gib")
-    assert abs(metric["value"]) < 0.05  # the warm-up request builds it before the baseline, as in the idle snapshot
+    assert (
+        abs(metric["value"]) < 0.05
+    )  # the warm-up request builds it before the baseline, as in the idle snapshot
 
 
-def test_a_retained_half_gib_fails_the_idle_state_gate_but_a_baseline_transient_does_not(tmp_path, monkeypatch):
+def test_a_retained_half_gib_fails_the_idle_state_gate_but_a_baseline_transient_does_not(
+    tmp_path, monkeypatch
+):
     from yunshu_verify import ab
 
     def idle_state(bugs):
         out = _go_with_idle(tmp_path, monkeypatch, bugs)
-        return {m["name"]: m["value"] for m in out.metrics if m["name"].startswith("mem_idle_")}
+        return {
+            m["name"]: m["value"]
+            for m in out.metrics
+            if m["name"].startswith("mem_idle_")
+        }
 
     clean = idle_state({})
-    transient = idle_state({"transient_baseline": 1, "lazy_alloc": 1})  # a transient at the baseline, a lazy buffer of the first request
+    transient = idle_state(
+        {"transient_baseline": 1, "lazy_alloc": 1}
+    )  # a transient at the baseline, a lazy buffer of the first request
     held = idle_state({"held_gib": 0.5})
-    assert held["mem_idle_other_gib"] - clean["mem_idle_other_gib"] > 0.45  # nothing masks it: the end state is compared directly
-    assert ab.memory_compare(clean, held)["regressions"], "a retained 0.5 GiB must fail the A/B comparison"
+    assert (
+        held["mem_idle_other_gib"] - clean["mem_idle_other_gib"] > 0.45
+    )  # nothing masks it: the end state is compared directly
+    assert ab.memory_compare(clean, held)["regressions"], (
+        "a retained 0.5 GiB must fail the A/B comparison"
+    )
     gated = {k: v for k, v in transient.items() if k != "mem_idle_excess_gib"}
-    assert not ab.memory_compare({k: clean[k] for k in gated}, gated)["regressions"]  # excess is evidence only, the end state equal-ish
+    assert not ab.memory_compare({k: clean[k] for k in gated}, gated)[
+        "regressions"
+    ]  # excess is evidence only, the end state equal-ish
     assert "mem_idle_excess_gib" not in ab.MEM_GATED
 
 
@@ -191,7 +284,9 @@ def test_the_default_settle_is_longer_than_the_engines_idle_trim_in_every_idle_m
     for knobs in (ml.KNOBS, long_ladder.KNOBS, soak.KNOBS):
         assert knobs["idle_s"] is None  # derived, not hard-coded
         assert ml.idle_wait(knobs) >= IDLE_TRIM_S + 5.0
-    assert ml.idle_wait({"idle_s": 0}) == 0.0  # an explicit knob still wins (the unit cells use 0)
+    assert (
+        ml.idle_wait({"idle_s": 0}) == 0.0
+    )  # an explicit knob still wins (the unit cells use 0)
 
 
 def test_rungs_above_the_window_are_skipped_not_run():
@@ -205,7 +300,9 @@ def test_error_classification():
     assert ml.classify(None, "", None).startswith("no answer")
     assert ml.classify(500, "boom", None).startswith("HTTP 500")
     assert ml.classify(400, "bad", {"error": {"message": "bad"}}).startswith("HTTP 400")
-    assert ml.classify(200, "", {"error": {"message": "Out of GPU memory"}}) == "refusal"
+    assert (
+        ml.classify(200, "", {"error": {"message": "Out of GPU memory"}}) == "refusal"
+    )
 
 
 def test_the_shipped_cell_lints_clean():

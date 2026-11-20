@@ -15,7 +15,14 @@ from yunshu_verify import refcache  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "scripts"))
 
-BASE = dict(model_identity="qwen3.5-27b", main_sha="abc123", device="m5", prompt_set_sha="p" * 64, settings={"kv": "bf16", "spec": "off"}, runtime='{"mlx":"0.32.4"}')
+BASE = dict(
+    model_identity="qwen3.5-27b",
+    main_sha="abc123",
+    device="m5",
+    prompt_set_sha="p" * 64,
+    settings={"kv": "bf16", "spec": "off"},
+    runtime='{"mlx":"0.32.4"}',
+)
 
 
 def test_key_changes_with_each_input():
@@ -75,7 +82,9 @@ def test_get_absent_is_none(tmp_path):
 def test_torn_file_gives_none(tmp_path):
     k = refcache.key(**BASE)
     refcache.path(tmp_path, k).mkdir(parents=True)
-    (refcache.path(tmp_path, k) / "record.json").write_text("{not json", encoding="utf-8")
+    (refcache.path(tmp_path, k) / "record.json").write_text(
+        "{not json", encoding="utf-8"
+    )
     assert refcache.get(tmp_path, k) is None
 
 
@@ -102,7 +111,9 @@ def test_device_class_unknown_and_never_raises(monkeypatch):
     monkeypatch.setattr(
         refcache.subprocess,
         "run",
-        lambda args, **kw: subprocess.CompletedProcess(args, 0, stdout="Intel Xeon", stderr=""),
+        lambda args, **kw: subprocess.CompletedProcess(
+            args, 0, stdout="Intel Xeon", stderr=""
+        ),
     )
     assert refcache.device_class() == "unknown"
 
@@ -113,7 +124,9 @@ def test_import_does_not_touch_micron_or_mlx():
         "import sys; sys.path.insert(0, sys.argv[1]); import yunshu_verify.refcache; "
         "assert 'mlx' not in sys.modules, 'mlx imported'"
     )
-    subprocess.run([sys.executable, "-c", code, str(ROOT / "python")], check=True, timeout=60)
+    subprocess.run(
+        [sys.executable, "-c", code, str(ROOT / "python")], check=True, timeout=60
+    )
 
 
 def test_two_mlx_versions_make_two_keys(tmp_path):
@@ -122,7 +135,9 @@ def test_two_mlx_versions_make_two_keys(tmp_path):
     other = {**BASE, "runtime": '{"mlx":"0.32.5.dev1@abc"}'}
     assert refcache.key(**other) != refcache.key(**BASE)
     a = stage.cache_key("base", "s", "m", {}, "c", "prefill", '{"mlx":"0.32.4"}')
-    assert a != stage.cache_key("base", "s", "m", {}, "c", "prefill", '{"mlx":"0.33.0"}')
+    assert a != stage.cache_key(
+        "base", "s", "m", {}, "c", "prefill", '{"mlx":"0.33.0"}'
+    )
 
 
 def test_runtime_id_reads_metadata_without_importing_mlx_and_fails_closed():

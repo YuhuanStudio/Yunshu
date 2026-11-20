@@ -123,7 +123,9 @@ class MtpSession:
 
     def __init__(self, cache: list) -> None:
         self.cache = cache
-        self.pos: int | None = None  # absolute position of the next fed row (set at the first feed)
+        self.pos: int | None = (
+            None  # absolute position of the next fed row (set at the first feed)
+        )
 
 
 class MtpHead:
@@ -166,9 +168,7 @@ class MtpHead:
                 f"the MTP head needs {need / 2**30:.1f} GiB resident but only {max(room_bytes, 0) / 2**30:.1f} GiB "
                 "is free under the memory reserve (it would swap): set YUNSHU_GENERIC_HEAD=off"
             )
-        pkg = importlib.import_module(
-            f"mlx_vlm.speculative.drafters.{spec.drafter}"
-        )
+        pkg = importlib.import_module(f"mlx_vlm.speculative.drafters.{spec.drafter}")
         draft_cfg = pkg.ModelConfig.from_dict(
             {"model_type": spec.drafter, "text_config": drafter_text_config(cfg)}
         )
@@ -218,9 +218,7 @@ class MtpHead:
     def new_session(self) -> MtpSession:
         return MtpSession(self.model.make_cache())
 
-    def feed(
-        self, sess: MtpSession, tokens: mx.array, hidden: mx.array
-    ) -> mx.array:
+    def feed(self, sess: MtpSession, tokens: mx.array, hidden: mx.array) -> mx.array:
         """The head over positions ``tokens`` [1, T] with the target hiddens ``hidden`` [1, T, D] at the
         row's next positions; returns the head's output at the last one, [1, 1, D]."""
         m = self.model
@@ -268,10 +266,14 @@ class MtpDrafter(NgramDrafter):
         self.head = head
         from yunshu_engine import settings
 
-        want = settings.get("YUNSHU_MTP_BLOCK_SIZE")  # window length incl. the pending token
+        want = settings.get(
+            "YUNSHU_MTP_BLOCK_SIZE"
+        )  # window length incl. the pending token
         self.k = min(MAX_BLOCK, (want - 1) if want else DEFAULT_DRAFTS)
         self.sess = head.new_session()
-        self.pending: list[mx.array] = []  # hidden rows absorbed since the last proposal
+        self.pending: list[
+            mx.array
+        ] = []  # hidden rows absorbed since the last proposal
 
     def absorb(self, hidden: Any) -> None:
         if hidden is not None and hidden.shape[0]:
@@ -288,12 +290,16 @@ class MtpDrafter(NgramDrafter):
     def _propose(self, context: list[int], room: int) -> list[int]:
         if not self.pending:
             return []
-        rows = self.pending[0] if len(self.pending) == 1 else mx.concatenate(self.pending)
+        rows = (
+            self.pending[0] if len(self.pending) == 1 else mx.concatenate(self.pending)
+        )
         self.pending = []
         n, count = len(context), int(rows.shape[0])
         if count > n - 1:
             return []
-        first = n - 1 - count  # position of the first absorbed row; context[j + 1] is the token paired with row j
+        first = (
+            n - 1 - count
+        )  # position of the first absorbed row; context[j + 1] is the token paired with row j
         sess = self.sess
         if sess.pos is not None and sess.pos != first:
             # the absorbed rows are not contiguous with the cache (a cut window): start over from these rows
@@ -328,7 +334,9 @@ class MtpDrafter(NgramDrafter):
             except BaseException:
                 if txn is not None:
                     txn.abort()
-                self.sess = head.new_session()  # a half-run chain leaves the row's cache unusable
+                self.sess = (
+                    head.new_session()
+                )  # a half-run chain leaves the row's cache unusable
                 raise
             self._rollback(txn, steps)
         else:

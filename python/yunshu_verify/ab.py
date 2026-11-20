@@ -32,7 +32,14 @@ STAGES = {
         "capture": True,
     },
     # the candidate only: a hit equals cold, and the restore / variant claims on servers that run on the candidate's tree
-    "apc": {"arms": ("cand",), "cells": ("apc_hit_equals_cold", "apc_restore_p6", "apc_restore_variant_refusal")},
+    "apc": {
+        "arms": ("cand",),
+        "cells": (
+            "apc_hit_equals_cold",
+            "apc_restore_p6",
+            "apc_restore_variant_refusal",
+        ),
+    },
     "kld": {"arms": ("base", "cand"), "cells": ("ab_kld",), "capture": True},
     # fp32-reference KLD: capture jobs of scripts/kldcap (see abkld.py), not arm sessions
     "kld_ref": {"arms": (), "cells": (), "reference": True},
@@ -41,7 +48,11 @@ STAGES = {
     "speed": {"arms": (), "cells": (), "reference": True},
     "speed_long": {
         "arms": ("base", "cand"),
-        "cells": ("ab_speed_ttft_long", "ab_speed_decode_long", "ab_speed_followup_long"),
+        "cells": (
+            "ab_speed_ttft_long",
+            "ab_speed_decode_long",
+            "ab_speed_followup_long",
+        ),
         "timing": True,
     },
     # one cell of speed_long: the cold TTFT at the --ctx sizes (the other two long cells are ~25 min a side)
@@ -63,10 +74,19 @@ STAGES = {
     "smoke": {"arms": ("base", "cand"), "cells": ("ab_smoke",), "capture": True},
     "probe": {"arms": ("base", "cand"), "cells": ("ab_probe",), "capture": True},
     "memory": {"arms": ("base", "cand"), "cells": ("ab_memory",), "capture": True},
-    "memory_long": {"arms": ("base", "cand"), "cells": ("ab_memory_long",), "capture": True},
+    "memory_long": {
+        "arms": ("base", "cand"),
+        "cells": ("ab_memory_long",),
+        "capture": True,
+    },
     "longqa": {"arms": ("base", "cand"), "cells": ("ab_needle",), "capture": True},
     # sub-agents with long contexts: two concurrent 32K streams (yv conc, tolerance 10 %)
-    "conc": {"arms": ("base", "cand"), "cells": ("ab_speed_conc",), "timing": True, "tol": 10.0},
+    "conc": {
+        "arms": ("base", "cand"),
+        "cells": ("ab_speed_conc",),
+        "timing": True,
+        "tol": 10.0,
+    },
     # paired accuracy through scripts/research/accuracy/paired_eval.py, one gpuq job per arm (see abquality.py)
     "quality": {"arms": (), "cells": (), "reference": True},
     "round_profile": {
@@ -75,7 +95,26 @@ STAGES = {
         "diagnostic": True,
     },
 }
-ORDER = ["smoke", "probe", "identity", "apc", "quality", "kld", "kld_ref", "kld_ref_decode", "speed", "speed_long", "speed_ttft_long", "conc", "memory", "memory_long", "longqa", "gspec_identity", "gspec_speed", "round_profile"]
+ORDER = [
+    "smoke",
+    "probe",
+    "identity",
+    "apc",
+    "quality",
+    "kld",
+    "kld_ref",
+    "kld_ref_decode",
+    "speed",
+    "speed_long",
+    "speed_ttft_long",
+    "conc",
+    "memory",
+    "memory_long",
+    "longqa",
+    "gspec_identity",
+    "gspec_speed",
+    "round_profile",
+]
 STAGES = {k: STAGES[k] for k in ORDER}
 # yv suite names, restricted to what `ab` runs today. A name that is a yv stage `ab` does not port is refused (exit 2), never skipped.
 SUITES = {
@@ -101,7 +140,10 @@ SUITES = {
     "round_profile": ("round_profile",),
     "spec": ("gspec_identity", "gspec_speed"),
 }
-GSPEC_STAGES = ("gspec_identity", "gspec_speed")  # generic-layer speculation: the candidate's drafter hints apply
+GSPEC_STAGES = (
+    "gspec_identity",
+    "gspec_speed",
+)  # generic-layer speculation: the candidate's drafter hints apply
 STAGE_ALIASES = {"speed-long": "speed_long"}
 OLD_STAGES = (
     "preflight",
@@ -192,7 +234,9 @@ def power_problems(rounds: int, stages) -> list[str]:
     a configuration error, not an INCONCLUSIVE verdict after the GPU minutes."""
     timing = [s for s in stages if STAGES[s].get("timing")]
     if timing and rounds < MIN_ROUNDS:
-        return [f"{rounds} paired rounds cannot reach significance for {timing}: at least {MIN_ROUNDS} (--reps) are needed"]
+        return [
+            f"{rounds} paired rounds cannot reach significance for {timing}: at least {MIN_ROUNDS} (--reps) are needed"
+        ]
     return []
 
 
@@ -236,7 +280,13 @@ def compare_metric(
     )
     # Perfherder-style second gate (M28): significant AND above the magnitude floor. A consistent but small change is
     # reported, never a regression
-    real_under_floor = verdict == "neutral" and 0 < worse <= limit and agree and n >= MIN_ROUNDS and not small
+    real_under_floor = (
+        verdict == "neutral"
+        and 0 < worse <= limit
+        and agree
+        and n >= MIN_ROUNDS
+        and not small
+    )
     return {
         "real_under_floor": real_under_floor,
         "metric": key,
@@ -379,12 +429,20 @@ def compare_digests(
         if a.get("prompt_tokens") != b.get("prompt_tokens"):
             row = f"{name}: prompt tokens differ ({a.get('prompt_tokens')} vs {b.get('prompt_tokens')})"
             if input_change_ok and not strict:
-                changed.append(row)  # a deliberate tokenization change: listed, and the item leaves the comparison
+                changed.append(
+                    row
+                )  # a deliberate tokenization change: listed, and the item leaves the comparison
                 n -= 1
             else:
                 bad.append(row)
             continue
-        if followup_drift_ok and not strict and name.endswith("@turn2") and a["n"] == b["n"] and a["digest"] != b["digest"]:
+        if (
+            followup_drift_ok
+            and not strict
+            and name.endswith("@turn2")
+            and a["n"] == b["n"]
+            and a["digest"] != b["digest"]
+        ):
             # the follow-up resumes from the reply's decode KV, which may differ numerically from a re-prefill (user decision 2026-11-02)
             followup.append(name)
             continue
@@ -404,7 +462,9 @@ def compare_digests(
             )
             continue
         if not a.get("logprobs") or not b.get("logprobs"):
-            if strict:  # spec on vs off needs bit-equal logprobs: no logprobs is no evidence
+            if (
+                strict
+            ):  # spec on vs off needs bit-equal logprobs: no logprobs is no evidence
                 bad.append(f"{name}: logprobs missing")
             continue
         d = max(
@@ -500,20 +560,36 @@ def spec_gate(
     return fail, nums
 
 
-def spec_cell_gate(items: dict[str, dict | None], *, spec_on: bool) -> tuple[list[str], dict]:
+def spec_cell_gate(
+    items: dict[str, dict | None], *, spec_on: bool
+) -> tuple[list[str], dict]:
     """The speculation counters of one identity cell over all its items (``items``: item -> its response's counters, None when
     absent). A candidate that engaged a drafter must have drafted and accepted somewhere in the cell, else base == cand compared plain
     rows with plain rows; the spec-off arm must have drafted nothing. A response without counters fails closed."""
-    missing = [n for n, c in items.items() if c is None or c.get("missing") or not c.get("responses")]
+    missing = [
+        n
+        for n, c in items.items()
+        if c is None or c.get("missing") or not c.get("responses")
+    ]
     if missing or not items:
-        return [f"no speculation counters in the response (x_yunshu.speculative) of {missing[:4] or 'any item'}, so speculation cannot be shown"], {}
+        return [
+            f"no speculation counters in the response (x_yunshu.speculative) of {missing[:4] or 'any item'}, so speculation cannot be shown"
+        ], {}
     drafted = sum(int(c.get("drafted") or 0) for c in items.values())
     accepted = sum(int(c.get("accepted") or 0) for c in items.values())
-    nums = {"drafted": drafted, "accepted": accepted, "accept_rate": round(accepted / drafted, 3) if drafted else None}
+    nums = {
+        "drafted": drafted,
+        "accepted": accepted,
+        "accept_rate": round(accepted / drafted, 3) if drafted else None,
+    }
     if not spec_on:
-        return ([f"spec-off arm drafted {drafted} tokens (must be 0)"] if drafted else []), nums
+        return (
+            [f"spec-off arm drafted {drafted} tokens (must be 0)"] if drafted else []
+        ), nums
     if not drafted or not accepted:
-        return [f"the drafter was engaged but never drafted/accepted in this cell (drafted {drafted}, accepted {accepted}): spec on == spec off compared plain rows"], nums
+        return [
+            f"the drafter was engaged but never drafted/accepted in this cell (drafted {drafted}, accepted {accepted}): spec on == spec off compared plain rows"
+        ], nums
     return [], nums
 
 
@@ -528,7 +604,7 @@ def spec_en(spec: dict) -> str:
 
 
 # -- verdict -----------------------------------------------------------------------------------------------------------------
-EXIT ={"PASS": 0, "FAIL": 1, "INFRA_ERROR": 2, "INCOMPLETE": 2, "INCONCLUSIVE": 3}
+EXIT = {"PASS": 0, "FAIL": 1, "INFRA_ERROR": 2, "INCOMPLETE": 2, "INCONCLUSIVE": 3}
 
 
 def overall(stages: list[dict], planned: list[str], infra: str = "") -> tuple[str, int]:
@@ -557,7 +633,9 @@ def numbers_en(s: dict) -> str:
 
 def _numbers_text(s: dict) -> str:
     n = s.get("numbers") or {}
-    if s["name"] in ("speed", "speed_long", "speed_ttft_long", "gspec_speed") and n.get("cells"):
+    if s["name"] in ("speed", "speed_long", "speed_ttft_long", "gspec_speed") and n.get(
+        "cells"
+    ):
         parts = [
             f"{c['metric']} {c['base_median']}->{c['cand_median']} ({c['delta_pct']:+.1f}%, noise +-{c['noise_pct']:.1f}%, rounds {c['round_deltas_pct']})"
             for c in n["cells"]
@@ -575,7 +653,9 @@ def _numbers_text(s: dict) -> str:
             for r in n["pairs"]
             if r.get("n_pairs")
         ]
-        return "; ".join(parts) + ("; one arm resident at a time" if n.get("resident") is False else "")
+        return "; ".join(parts) + (
+            "; one arm resident at a time" if n.get("resident") is False else ""
+        )
     if s["name"] in ("identity", "gspec_identity"):
         return "; ".join(
             f"{k} {n[k]['compared']} items, {len(n[k]['mismatches'])} mismatches"
@@ -659,7 +739,12 @@ MEM_TOL_PCT = 3.0
 MEM_ABS_GIB = 0.25
 
 
-MEM_GATED = ("mem_peak_gib", "mem_footprint_gib", "mem_idle_active_gib", "mem_idle_other_gib")  # mem_idle_excess_gib is evidence only
+MEM_GATED = (
+    "mem_peak_gib",
+    "mem_footprint_gib",
+    "mem_idle_active_gib",
+    "mem_idle_other_gib",
+)  # mem_idle_excess_gib is evidence only
 MEM_OWNER_PREFIX = "mem_idle_owner_gib:"
 MEM_IDLE_ABS_GIB = 0.21  # the idle end states of two arms differ by no more than this (flat: they are not percentages of the model)
 
@@ -668,12 +753,19 @@ def _memory_limit(name: str, base: float, tol_pct: float, abs_gib: float) -> flo
     key = name.split("@")[0]
     if key in ("mem_idle_active_gib", "mem_idle_other_gib"):
         return MEM_IDLE_ABS_GIB
-    if key.startswith(MEM_OWNER_PREFIX):  # an owner may grow with its own size (a cache holds what it stored), 1% of it
+    if key.startswith(
+        MEM_OWNER_PREFIX
+    ):  # an owner may grow with its own size (a cache holds what it stored), 1% of it
         return max(MEM_IDLE_ABS_GIB, base * 0.01)
     return base * tol_pct / 100.0 + abs_gib
 
 
-def memory_compare(base: dict[str, float], cand: dict[str, float], tol_pct: float = MEM_TOL_PCT, abs_gib: float = MEM_ABS_GIB) -> dict:
+def memory_compare(
+    base: dict[str, float],
+    cand: dict[str, float],
+    tol_pct: float = MEM_TOL_PCT,
+    abs_gib: float = MEM_ABS_GIB,
+) -> dict:
     """Per memory metric: peak / footprint per rung may grow ``tol_pct`` + ``abs_gib``; the idle end states (Metal active,
     unattributed bytes, each owner) are compared directly with a flat limit. A metric missing in either arm is reported missing,
     never dropped."""
@@ -684,11 +776,22 @@ def memory_compare(base: dict[str, float], cand: dict[str, float], tol_pct: floa
             continue
         limit = _memory_limit(k, base[k], tol_pct, abs_gib)
         d = cand[k] - base[k]
-        row = {"metric": k, "base_gib": round(base[k], 3), "cand_gib": round(cand[k], 3), "delta_gib": round(d, 3), "limit_gib": round(limit, 3)}
+        row = {
+            "metric": k,
+            "base_gib": round(base[k], 3),
+            "cand_gib": round(cand[k], 3),
+            "delta_gib": round(d, 3),
+            "limit_gib": round(limit, 3),
+        }
         rows.append(row)
         if d > limit:
             regress.append(row)
-    return {"ok": bool(rows) and not regress and not missing, "cells": rows, "regressions": regress, "missing": missing}
+    return {
+        "ok": bool(rows) and not regress and not missing,
+        "cells": rows,
+        "regressions": regress,
+        "missing": missing,
+    }
 
 
 def needle_compare(base: dict, cand: dict, allowed: int = 1) -> dict:
@@ -711,13 +814,19 @@ def needle_compare(base: dict, cand: dict, allowed: int = 1) -> dict:
             "ok": items > 0 and not missing and abs(net) <= allowed, "allowed": allowed}  # fmt: skip
 
 
-def quality_compare(base_rows: list[dict], cand_rows: list[dict], target_n: int, allowed: int = 1) -> dict:
+def quality_compare(
+    base_rows: list[dict], cand_rows: list[dict], target_n: int, allowed: int = 1
+) -> dict:
     """Paired accuracy: the net difference in correct answers is at most ``allowed`` and every item is scored in both arms."""
 
     def last(rows):
         d = {}
         for r in rows:
-            if r.get("kind") == "q" and not r.get("error") and r.get("correct") is not None:
+            if (
+                r.get("kind") == "q"
+                and not r.get("error")
+                and r.get("correct") is not None
+            ):
                 d[r["id"]] = bool(r["correct"])
         return d
 

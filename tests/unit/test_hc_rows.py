@@ -12,7 +12,9 @@ def test_window_matches_single_token_rows():
     from yunshu_engine.kernels import hc_rows
 
     stock = hc.HyperConnection.apply_branch
-    cfg = SimpleNamespace(hc_mult=4, hc_sinkhorn_iters=3, hc_eps=1e-6, rms_norm_eps=1e-6, hidden_size=4096)
+    cfg = SimpleNamespace(
+        hc_mult=4, hc_sinkhorn_iters=3, hc_eps=1e-6, rms_norm_eps=1e-6, hidden_size=4096
+    )
     conn = hc.HyperConnection(cfg)
     conn.eval()
     conn.fn = mx.random.normal(conn.fn.shape) * 0.05
@@ -26,7 +28,9 @@ def test_window_matches_single_token_rows():
     def branch(v):
         return v * w + 1
 
-    rows = mx.concatenate([stock(conn, x[:, i : i + 1], norm, branch) for i in range(4)], axis=1)
+    rows = mx.concatenate(
+        [stock(conn, x[:, i : i + 1], norm, branch) for i in range(4)], axis=1
+    )
     try:
         assert hc_rows.install()
         got = conn.apply_branch(x, norm, branch)

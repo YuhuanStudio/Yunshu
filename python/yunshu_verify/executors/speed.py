@@ -45,8 +45,16 @@ COUNT_PROMPT = "Count upward from 1, writing each number followed by a space, an
 
 def _sizes_ok(p: dict) -> bool:
     if "tokens" in p:
-        return isinstance(p["tokens"], list) and bool(p["tokens"]) and all(isinstance(x, int) and x >= 64 for x in p["tokens"])
-    return isinstance(p.get("facts"), list) and bool(p.get("facts")) and all(isinstance(x, int) and x >= 10 for x in p["facts"])
+        return (
+            isinstance(p["tokens"], list)
+            and bool(p["tokens"])
+            and all(isinstance(x, int) and x >= 64 for x in p["tokens"])
+        )
+    return (
+        isinstance(p.get("facts"), list)
+        and bool(p.get("facts"))
+        and all(isinstance(x, int) and x >= 10 for x in p["facts"])
+    )
 
 
 def sized_notes(count, p: dict) -> list[tuple[str, int, str]]:
@@ -57,7 +65,9 @@ def sized_notes(count, p: dict) -> list[tuple[str, int, str]]:
         out = []
         for t in p["tokens"]:
             n, text, _toks = fit(int(t), count, notes_text)
-            out.append((fmt_tokens(int(t)), n, text))  # the target labels the metric, as in pairedspeed
+            out.append(
+                (fmt_tokens(int(t)), n, text)
+            )  # the target labels the metric, as in pairedspeed
         return out
     return [(str(n), n, notes_text(n)) for n in p["facts"]]
 
@@ -66,16 +76,27 @@ def _decode_text(ctx: Ctx, k: dict) -> str:
     """The prompt of one decode prompt: its text, or its notes (``tokens``: fitted to the target with the served count) plus its ask."""
     if "text" in k:
         return k["text"]
-    notes = fit(int(k["tokens"]), _counter(ctx), facts)[1] if "tokens" in k else facts(k["facts"])
+    notes = (
+        fit(int(k["tokens"]), _counter(ctx), facts)[1]
+        if "tokens" in k
+        else facts(k["facts"])
+    )
     return notes + "\n" + k.get("ask", COUNT_PROMPT)
 
 
 def _counter(ctx: Ctx):
     def count(text: str) -> int:
-        body = {"model": ctx.vars["model"], "messages": [{"role": "user", "content": text}]}
-        r = ctx.client.post("/v1/messages/count_tokens", json=body, timeout=600)  # a 128K prompt is counted in one request
+        body = {
+            "model": ctx.vars["model"],
+            "messages": [{"role": "user", "content": text}],
+        }
+        r = ctx.client.post(
+            "/v1/messages/count_tokens", json=body, timeout=600
+        )  # a 128K prompt is counted in one request
         if r.status_code != 200:
-            raise Fail(f"POST /v1/messages/count_tokens -> {r.status_code}: {r.text[:120]}")
+            raise Fail(
+                f"POST /v1/messages/count_tokens -> {r.status_code}: {r.text[:120]}"
+            )
         return int(r.json()["input_tokens"])
 
     return count
@@ -90,19 +111,38 @@ def validate(cell: Cell) -> None:
             "a speed cell must be timing = true (a contended job must not pass it)"
         )
     if p["mode"] == "ttft" and not _sizes_ok(p):
-        raise ValueError("ttft needs `tokens` (a non-empty list of token targets >= 64) or `facts` (integers >= 10)")
+        raise ValueError(
+            "ttft needs `tokens` (a non-empty list of token targets >= 64) or `facts` (integers >= 10)"
+        )
     if p["mode"] == "followup" and not _sizes_ok(p):
-        raise ValueError("followup needs `tokens` (a non-empty list of token targets >= 64) or `facts` (integers >= 10)")
-    if p["mode"] == "decode" and "prompts" in p and not (
-        isinstance(p["prompts"], list)
-        and p["prompts"]
-        and all(k.get("name") and sum(x in k for x in ("text", "facts", "tokens")) == 1 for k in p["prompts"])
+        raise ValueError(
+            "followup needs `tokens` (a non-empty list of token targets >= 64) or `facts` (integers >= 10)"
+        )
+    if (
+        p["mode"] == "decode"
+        and "prompts" in p
+        and not (
+            isinstance(p["prompts"], list)
+            and p["prompts"]
+            and all(
+                k.get("name") and sum(x in k for x in ("text", "facts", "tokens")) == 1
+                for k in p["prompts"]
+            )
+        )
     ):
-        raise ValueError("decode `prompts` is a non-empty list of {name, text | facts | tokens (+ ask)}")
+        raise ValueError(
+            "decode `prompts` is a non-empty list of {name, text | facts | tokens (+ ask)}"
+        )
     if "reps" in p and not (isinstance(p["reps"], int) and 2 <= p["reps"] <= 10):
         raise ValueError("reps must be an integer between 2 and 10")
-    if p["mode"] == "concurrent" and "facts" in p and not (isinstance(p["facts"], int) and p["facts"] >= 10):
-        raise ValueError("concurrent `facts` is an integer >= 10 (the context of every stream)")
+    if (
+        p["mode"] == "concurrent"
+        and "facts" in p
+        and not (isinstance(p["facts"], int) and p["facts"] >= 10)
+    ):
+        raise ValueError(
+            "concurrent `facts` is an integer >= 10 (the context of every stream)"
+        )
     if p["mode"] == "concurrent" and not (
         isinstance(p.get("n"), int) and 2 <= p["n"] <= 16
     ):
@@ -223,12 +263,12 @@ def _decode(cell: Cell, ctx: Ctx) -> Outcome:
         for k in (p.get("prompts") or [{"name": "", "text": COUNT_PROMPT}])
     ]
     w.timed_stream(client, m, COUNT_PROMPT, 16)  # warm-up, discarded
-    spec: dict[str, dict] = {}  # speculation counters per prompt, summed over every measured response
+    spec: dict[
+        str, dict
+    ] = {}  # speculation counters per prompt, summed over every measured response
 
     def one(pname: str, text: str):
-        r = w.timed_stream(
-            client, m, f"[session {uuid.uuid4().hex[:12]}] {text}", mx
-        )
+        r = w.timed_stream(client, m, f"[session {uuid.uuid4().hex[:12]}] {text}", mx)
         if len(r["tokens"]) < floor:
             raise Fail(
                 f"the generation stopped after {len(r['tokens'])} tokens (< {floor}): no decode rate can be measured"
@@ -242,7 +282,13 @@ def _decode(cell: Cell, ctx: Ctx) -> Outcome:
 
     metrics, noisy = [], []
     for kd in kinds:
-        res, nz = repeat(lambda k=kd: one(k["name"], k["text"]), reps, max_reps, mx_noise, "decode_tps")
+        res, nz = repeat(
+            lambda k=kd: one(k["name"], k["text"]),
+            reps,
+            max_reps,
+            mx_noise,
+            "decode_tps",
+        )
         name = f"decode_tps_{kd['name']}" if kd["name"] else "decode_tps"
         metrics.append(metric(name, [r["decode_tps"] for r in res], "tok/s", nz))
         if nz > mx_noise:
@@ -258,12 +304,24 @@ def _followup(cell: Cell, ctx: Ctx) -> Outcome:
     (``cached_tokens > 0`` when the card claims a prefix cache); its TTFT and decode rate are the metrics. ``think_s`` waits between the turns
     (the next-turn rehearsal needs idle time)."""
     p = cell.params
-    reps, max_reps, mx_noise = int(p.get("reps", 3)), int(p.get("max_reps", 5)), float(p.get("max_noise", DEFAULT_NOISE))
-    mx1, mx2, floor = int(p.get("turn1_tokens", 64)), int(p.get("max_tokens", 160)), int(p.get("min_tokens", 100))
+    reps, max_reps, mx_noise = (
+        int(p.get("reps", 3)),
+        int(p.get("max_reps", 5)),
+        float(p.get("max_noise", DEFAULT_NOISE)),
+    )
+    mx1, mx2, floor = (
+        int(p.get("turn1_tokens", 64)),
+        int(p.get("max_tokens", 160)),
+        int(p.get("min_tokens", 100)),
+    )
     think = float(p.get("think_s", 0))
-    claims = bool(((w.card(ctx).get("yunshu") or {}).get("prefix_cache") or {}).get("supported"))
+    claims = bool(
+        ((w.card(ctx).get("yunshu") or {}).get("prefix_cache") or {}).get("supported")
+    )
     m, client = ctx.vars["model"], ctx.client
-    w.timed_stream(client, m, "Say hello in one short sentence.", 8)  # warm-up, discarded
+    w.timed_stream(
+        client, m, "Say hello in one short sentence.", 8
+    )  # warm-up, discarded
     metrics, noisy, bad = [], [], []
     for label, _n, text in sized_notes(_counter(ctx), p):
 
@@ -272,20 +330,51 @@ def _followup(cell: Cell, ctx: Ctx) -> Outcome:
             t1 = w.timed_stream(client, m, first, mx1)
             if think:
                 time.sleep(think)
-            msgs = [{"role": "user", "content": first}, {"role": "assistant", "content": t1["text"]}, {"role": "user", "content": FOLLOWUP_ASK}]
+            msgs = [
+                {"role": "user", "content": first},
+                {"role": "assistant", "content": t1["text"]},
+                {"role": "user", "content": FOLLOWUP_ASK},
+            ]
             t2 = w.timed_stream(client, m, "", mx2, messages=msgs)
             if len(t2["tokens"]) < floor:
-                raise Fail(f"the follow-up stopped after {len(t2['tokens'])} tokens (< {floor}): no decode rate can be measured")
-            return {"ttft_s": t2["ttft_s"], "decode_tps": t2["decode_tps"], "cached": t2["cached"], "prompt_tokens": t2["prompt_tokens"]}
+                raise Fail(
+                    f"the follow-up stopped after {len(t2['tokens'])} tokens (< {floor}): no decode rate can be measured"
+                )
+            return {
+                "ttft_s": t2["ttft_s"],
+                "decode_tps": t2["decode_tps"],
+                "cached": t2["cached"],
+                "prompt_tokens": t2["prompt_tokens"],
+            }
 
         res, nz = repeat(one, reps, max_reps, mx_noise, "ttft_s")
         if claims and not all(r["cached"] > 0 for r in res):
-            bad.append(f"{label}: the card claims a prefix cache but a follow-up reported cached_tokens 0")
+            bad.append(
+                f"{label}: the card claims a prefix cache but a follow-up reported cached_tokens 0"
+            )
         dn = noise([r["decode_tps"] for r in res])
-        noisy += [f"{label} {k}" for k, v in (("followup ttft", nz), ("followup decode", dn)) if v > mx_noise]
+        noisy += [
+            f"{label} {k}"
+            for k, v in (("followup ttft", nz), ("followup decode", dn))
+            if v > mx_noise
+        ]
         metrics += [
-            metric("ttft_followup_s", [r["ttft_s"] for r in res], "s", nz, res[0]["prompt_tokens"], size=label),
-            metric("decode_followup_tps", [r["decode_tps"] for r in res], "tok/s", dn, res[0]["prompt_tokens"], size=label),
+            metric(
+                "ttft_followup_s",
+                [r["ttft_s"] for r in res],
+                "s",
+                nz,
+                res[0]["prompt_tokens"],
+                size=label,
+            ),
+            metric(
+                "decode_followup_tps",
+                [r["decode_tps"] for r in res],
+                "tok/s",
+                dn,
+                res[0]["prompt_tokens"],
+                size=label,
+            ),
         ]
     return _verdict(bad, noisy, metrics, mx_noise)
 
@@ -299,16 +388,25 @@ def _concurrent(cell: Cell, ctx: Ctx) -> Outcome:
     )
     m, client = ctx.vars["model"], ctx.client
     w.timed_stream(client, m, COUNT_PROMPT, 16)  # warm-up, discarded
-    if p.get("facts"):  # sub-agents with long contexts: every stream has its own cold prefix
+    if p.get(
+        "facts"
+    ):  # sub-agents with long contexts: every stream has its own cold prefix
         ask = "Write a very long, detailed story that uses as many of the ledger volumes above as you can. Do not stop early."
 
         def body() -> str:
-            return f"[session {uuid.uuid4().hex[:12]}] " + facts(int(p["facts"])) + "\n" + ask
+            return (
+                f"[session {uuid.uuid4().hex[:12]}] "
+                + facts(int(p["facts"]))
+                + "\n"
+                + ask
+            )
 
         prompts = [body() for _ in range(n)]
         solo = w.timed_stream(client, m, body(), mx)
     else:
-        prompts = [f"[session {uuid.uuid4().hex[:12]}] {COUNT_PROMPT}" for _ in range(n)]
+        prompts = [
+            f"[session {uuid.uuid4().hex[:12]}] {COUNT_PROMPT}" for _ in range(n)
+        ]
         solo = w.timed_stream(client, m, prompts[0], mx)
     t0 = time.monotonic()
     with cf.ThreadPoolExecutor(max_workers=n) as pool:
@@ -354,9 +452,12 @@ def _verdict(
 
 
 def run(cell: Cell, ctx: Ctx) -> Outcome | None:
-    return {"ttft": _ttft, "decode": _decode, "concurrent": _concurrent, "followup": _followup}[
-        cell.params["mode"]
-    ](cell, ctx)
+    return {
+        "ttft": _ttft,
+        "decode": _decode,
+        "concurrent": _concurrent,
+        "followup": _followup,
+    }[cell.params["mode"]](cell, ctx)
 
 
 register("speed", run, validate)

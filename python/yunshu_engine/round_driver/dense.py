@@ -369,7 +369,9 @@ class DenseBatch(DecodeSet):
         u = len(path)
         n = self._lens[next(i for i, r in enumerate(self.rows) if r is row)]
         row.n += u
-        self._len[id(row)] -= n - u  # a rejected window tail: the next step overwrites its keys
+        self._len[id(row)] -= (
+            n - u
+        )  # a rejected window tail: the next step overwrites its keys
 
 
 __all__ = ["DenseBatch", "rows_exact", "supports", "unsupported", "why_not"]

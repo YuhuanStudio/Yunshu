@@ -13,9 +13,21 @@ import test_verify_ab as tv  # noqa: E402
 from test_verify_ab import repo  # noqa: E402,F401
 
 
-def test_the_kld_stage_carries_first_divergence_max_dlogprob_and_kld_per_window(tmp_path, repo, monkeypatch):
-    _, v, _, _ = tv.run_ab(tmp_path, repo, monkeypatch, {**tv.BASE_SCRIPT, "metrics": tv.metrics()}, suite="kld")
+def test_the_kld_stage_carries_first_divergence_max_dlogprob_and_kld_per_window(
+    tmp_path, repo, monkeypatch
+):
+    _, v, _, _ = tv.run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**tv.BASE_SCRIPT, "metrics": tv.metrics()},
+        suite="kld",
+    )
     cont = tv.stage(v, "kld")["numbers"]["continuous"]
     assert cont, "the continuous measures are present"
     window = next(k for k in cont if k != "worst")
-    assert cont[window]["first_divergence"] is None and cont[window]["max_abs_dlogprob"] == 0.0 and cont[window]["kld_mean"] == 0.0
+    assert (
+        cont[window]["first_divergence"] is None
+        and cont[window]["max_abs_dlogprob"] == 0.0
+        and cont[window]["kld_mean"] == 0.0
+    )

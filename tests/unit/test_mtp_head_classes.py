@@ -27,11 +27,17 @@ def _find(rel: str, name: str):
 
 def test_packed_head_runs_many_rows_the_generic_head_one_session():
     packed = _find("arch/qwen35/mtp.py", "MTPHead")
-    fwd = next(m for m in packed.body if isinstance(m, ast.FunctionDef) and m.name == "_forward")
+    fwd = next(
+        m
+        for m in packed.body
+        if isinstance(m, ast.FunctionDef) and m.name == "_forward"
+    )
     assert [a.arg for a in fwd.args.args][:3] == ["self", "caches", "tokens"]
     assert "Slots(" in ast.unparse(packed)
     generic = _find("round_driver/mtp_head.py", "MtpHead")
-    feed = next(m for m in generic.body if isinstance(m, ast.FunctionDef) and m.name == "feed")
+    feed = next(
+        m for m in generic.body if isinstance(m, ast.FunctionDef) and m.name == "feed"
+    )
     assert [a.arg for a in feed.args.args][:2] == ["self", "sess"]
     assert "Slots(" not in ast.unparse(generic)
     drafter = _find("round_driver/mtp_head.py", "MtpDrafter")
@@ -40,16 +46,30 @@ def test_packed_head_runs_many_rows_the_generic_head_one_session():
 
 def test_the_three_loaders_have_their_own_rules():
     qwen35 = ast.unparse(_find("arch/qwen35/mlxvlm_mtp.py", "_load_drafter_in_memory"))
-    assert "Qwen3_5MTPDraftModel" in qwen35 and "Quantized MTP head has no quantization config" in qwen35
+    assert (
+        "Qwen3_5MTPDraftModel" in qwen35
+        and "Quantized MTP head has no quantization config" in qwen35
+    )
     qwen4 = ast.unparse(_find("arch/qwen4/mtp.py", "load_native_head"))
-    assert "qwen4_drafter_classes" in qwen4 and "Unsupported Qwen4 MTP quantization geometry" in qwen4 and "normalize(" in qwen4
+    assert (
+        "qwen4_drafter_classes" in qwen4
+        and "Unsupported Qwen4 MTP quantization geometry" in qwen4
+        and "normalize(" in qwen4
+    )
     generic = ast.unparse(_find("round_driver/mtp_head.py", "MtpHead"))
     assert "only a one-layer head" in generic and "room_bytes" in generic
 
 
 def test_no_loader_calls_another():
     names = {"_load_drafter_in_memory", "load_native_head", "load_head"}
-    for rel, own in (("arch/qwen35/mlxvlm_mtp.py", "_load_drafter_in_memory"), ("arch/qwen4/mtp.py", "load_native_head")):
+    for rel, own in (
+        ("arch/qwen35/mlxvlm_mtp.py", "_load_drafter_in_memory"),
+        ("arch/qwen4/mtp.py", "load_native_head"),
+    ):
         fn = _find(rel, own)
-        called = {c.func.id if isinstance(c.func, ast.Name) else getattr(c.func, "attr", "") for c in ast.walk(fn) if isinstance(c, ast.Call)}
+        called = {
+            c.func.id if isinstance(c.func, ast.Name) else getattr(c.func, "attr", "")
+            for c in ast.walk(fn)
+            if isinstance(c, ast.Call)
+        }
         assert not (called & (names - {own})), (own, called & names)

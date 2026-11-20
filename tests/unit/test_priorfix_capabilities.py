@@ -93,4 +93,3 @@ def test_cpu_admission_rejects_missing_reference_and_model(tmp_path):
     ):
         (tmp_path / name).mkdir()
     module.admission(args)
-

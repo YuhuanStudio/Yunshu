@@ -106,7 +106,10 @@ def _windows_after_wrap():
     return [
         c
         for c in LOG
-        if 1 < c["T"] <= 6 and c["keep"] is None and c["n"] is None and c["offset"] >= WINDOW
+        if 1 < c["T"] <= 6
+        and c["keep"] is None
+        and c["n"] is None
+        and c["offset"] >= WINDOW
     ]
 
 
@@ -117,7 +120,9 @@ def test_windows_keep_running_after_the_sliding_window_wrapped():
     out = run(make(lm), [req(lm, ids, 90, h)])
     assert tokens(out, h) == reference(lm, ids, 90)
     assert h.stats.spec_accepted > 0
-    assert _windows_after_wrap(), "no verify window ran once the sliding window had wrapped"
+    assert _windows_after_wrap(), (
+        "no verify window ran once the sliding window had wrapped"
+    )
 
 
 def test_rejected_windows_leave_the_rotating_cache_as_plain_decode_does():

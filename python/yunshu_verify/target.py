@@ -96,19 +96,44 @@ class LoadFailedError(RuntimeError):
     """The server is up but reports that its model failed to load."""
 
 
-TREE_PACKAGES = ("yunshu_engine", "yunshu_gateway", "yunshu_cli", "yunshu_kv", "yunshu_verify")
+TREE_PACKAGES = (
+    "yunshu_engine",
+    "yunshu_gateway",
+    "yunshu_cli",
+    "yunshu_kv",
+    "yunshu_verify",
+)
 
 
 def assert_one_tree(
-    env: dict[str, str], tree: Path | None = None, packages: tuple[str, ...] = TREE_PACKAGES, python: str | None = None
+    env: dict[str, str],
+    tree: Path | None = None,
+    packages: tuple[str, ...] = TREE_PACKAGES,
+    python: str | None = None,
 ) -> None:
     """Raise RuntimeError unless every yunshu package resolves, under ``env``, inside ``tree`` (default: this runner's own tree)."""
-    code = "import importlib.util as u;[print(n,(u.find_spec(n).origin or '') if u.find_spec(n) else '') for n in %r]" % (packages,)
-    out = subprocess.run([python or sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60, cwd=tempfile.gettempdir())
+    code = (
+        "import importlib.util as u;[print(n,(u.find_spec(n).origin or '') if u.find_spec(n) else '') for n in %r]"
+        % (packages,)
+    )
+    out = subprocess.run(
+        [python or sys.executable, "-c", code],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        cwd=tempfile.gettempdir(),
+    )
     root = str((tree or REPO_ROOT).resolve())
-    bad = [ln for ln in out.stdout.splitlines() if not ln.split(" ", 1)[-1].startswith(root)]
+    bad = [
+        ln
+        for ln in out.stdout.splitlines()
+        if not ln.split(" ", 1)[-1].startswith(root)
+    ]
     if out.returncode or bad:
-        raise RuntimeError(f"the server would not import one tree ({root}): {bad or out.stderr[-200:]}")
+        raise RuntimeError(
+            f"the server would not import one tree ({root}): {bad or out.stderr[-200:]}"
+        )
 
 
 def library_root(model_dir: Path) -> Path:
@@ -147,7 +172,9 @@ class Server:
         self._models_dir = models_dir
         self.model_dir, self.log = model_dir, log
         self.model_id = ""
-        self.effective: dict | None = None  # non-default settings the running server reports (set by wait_ready)
+        self.effective: dict | None = (
+            None  # non-default settings the running server reports (set by wait_ready)
+        )
         self._lost: set[int] = (
             set()
         )  # ports another server bound between our probe and our bind
@@ -159,21 +186,38 @@ class Server:
             # the drafter auto-detect searches the models dir: on the isolated HOME it would be empty, so a single-model server
             # would never see the DFlash2 drafter a user's server finds next to the model (YUNSHU_DRAFT still wins)
             self._env["YUNSHU_MODELS_DIR"] = str(library_root(Path(model_dir)))
-        proc_env = {**{k: str(v) for k, v in env.items() if not k.startswith("YUNSHU_")}, **(proc_env or {})}
+        proc_env = {
+            **{k: str(v) for k, v in env.items() if not k.startswith("YUNSHU_")},
+            **(proc_env or {}),
+        }
         self._own_home = home is None
-        self._home = home if home is not None else tempfile.mkdtemp(prefix="verify-server-")
+        self._home = (
+            home if home is not None else tempfile.mkdtemp(prefix="verify-server-")
+        )
         self._proc_env = {
             k: v
             for k, v in os.environ.items()
             if not k.startswith(hermetic.DROP_PREFIXES)
         }
-        self._proc_env.update({"HOME": self._home, "NO_PROXY": "127.0.0.1", "HF_HUB_OFFLINE": "1", **proc_env})
+        self._proc_env.update(
+            {
+                "HOME": self._home,
+                "NO_PROXY": "127.0.0.1",
+                "HF_HUB_OFFLINE": "1",
+                **proc_env,
+            }
+        )
         if argv is None:
             # one tree only: the server imports exactly the tree this runner was started from, and fails closed otherwise
             root = Path(tree) if tree else REPO_ROOT
             self._proc_env["PYTHONPATH"] = f"{root / 'python'}:{root}"
             # an arm's tree may predate yunshu_verify: only the packages the server imports are checked
-            assert_one_tree(self._proc_env, root, TREE_PACKAGES if tree is None else TREE_PACKAGES[:4], python)
+            assert_one_tree(
+                self._proc_env,
+                root,
+                TREE_PACKAGES if tree is None else TREE_PACKAGES[:4],
+                python,
+            )
         self.log.parent.mkdir(parents=True, exist_ok=True)
         self._launch()
 
@@ -185,7 +229,11 @@ class Server:
             "-m",
             "yunshu_cli",
             "serve",
-            *(["--models-dir", str(self._models_dir)] if self._models_dir else ["-m", str(self.model_dir)]),
+            *(
+                ["--models-dir", str(self._models_dir)]
+                if self._models_dir
+                else ["-m", str(self.model_dir)]
+            ),
             "--host",
             "127.0.0.1",
             "--port",
@@ -241,14 +289,19 @@ class Server:
                     raise LoadFailedError(f"model load failed: {ready['reason']}")
                 if ready.get("ready"):
                     data = httpx.get(
-                        self.url + "/v1/models", timeout=3, trust_env=False, headers=headers
+                        self.url + "/v1/models",
+                        timeout=3,
+                        trust_env=False,
+                        headers=headers,
                     ).json()["data"]
                     if data:
                         self.model_id = data[0]["id"]
                         try:
                             self.effective = self._read_effective()
                         except Exception as exc:  # noqa: BLE001 - a failed hygiene check ends the wait at once (the generic handler below would retry it to the timeout)
-                            raise LoadFailedError(f"effective settings check failed: {exc}") from exc
+                            raise LoadFailedError(
+                                f"effective settings check failed: {exc}"
+                            ) from exc
                         return time.monotonic() - t0
             except LoadFailedError:
                 raise
@@ -266,13 +319,23 @@ class Server:
         if self._argv is not None:
             return None
         headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
-        r = httpx.get(self.url + "/v1/yunshu/config", params={"include": "all"}, timeout=10, trust_env=False, headers=headers)
+        r = httpx.get(
+            self.url + "/v1/yunshu/config",
+            params={"include": "all"},
+            timeout=10,
+            trust_env=False,
+            headers=headers,
+        )
         if r.status_code != 200:
-            raise RuntimeError(f"cannot read the server's effective settings: GET /v1/yunshu/config -> {r.status_code}")
+            raise RuntimeError(
+                f"cannot read the server's effective settings: GET /v1/yunshu/config -> {r.status_code}"
+            )
         rows = r.json()["settings"]
         bad = hermetic.undeclared(rows, self._env)
         if bad:
-            raise RuntimeError(f"server runs with undeclared settings from the user file or environment: {bad}")
+            raise RuntimeError(
+                f"server runs with undeclared settings from the user file or environment: {bad}"
+            )
         return hermetic.non_default(rows)
 
     @property

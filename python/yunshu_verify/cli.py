@@ -255,7 +255,13 @@ def cmd_run(a) -> int:
     store.append(run_id, runner.run_event(run_id, a.tier or "all", device, started))
     failed = False
     if not a.model:
-        plan = runner.select(cells, target="inproc", tier=a.tier, only=a.only, cost=getattr(a, "cost", None))
+        plan = runner.select(
+            cells,
+            target="inproc",
+            tier=a.tier,
+            only=a.only,
+            cost=getattr(a, "cost", None),
+        )
         session.run_inproc(plan, _items_provider(items), emit, run_id=run_id)
     else:
         entry = session.catalog_entry(a.model)
@@ -268,7 +274,14 @@ def cmd_run(a) -> int:
             return 2
         failed = (
             m3.run_on_m3(
-                entry, run_id, a.tier, a.only or [], emit, a.models_dir, a.no_lock, getattr(a, "cost", None)
+                entry,
+                run_id,
+                a.tier,
+                a.only or [],
+                emit,
+                a.models_dir,
+                a.no_lock,
+                getattr(a, "cost", None),
             )
             != 0
             or not complete[
@@ -320,11 +333,15 @@ def cmd_session(a) -> int:
             [(c, t) for c, t in plan.na if c.id not in done],
         )
 
-    not_run: list[str] = []  # a requested cell that never ran, or a session that did not finish, is never a successful job
+    not_run: list[
+        str
+    ] = []  # a requested cell that never ran, or a session that did not finish, is never a successful job
 
     def emit(ev: dict) -> None:
         if ev["t"] == "cell" and ev.get("status") in ("NOT_RUN", "INFRA"):
-            not_run.append(f"{ev['cell_id']} {ev['status']}: {'; '.join(ev.get('reasons') or ['no reason'])[:200]}")
+            not_run.append(
+                f"{ev['cell_id']} {ev['status']}: {'; '.join(ev.get('reasons') or ['no reason'])[:200]}"
+            )
         elif ev["t"] == "session" and ev.get("status") == "INFRA":
             not_run.append(f"session {ev.get('session_id', '?')} INFRA")
         if events:
@@ -350,7 +367,11 @@ def cmd_session(a) -> int:
         {"t": "complete", "complete": True, "run_id": a.run_id}
     )  # the verdict is the ingester's, not the exit code's: only a cell that never ran fails the job (the closing record is written first)
     if not_run:
-        print(f"FAILED: {not_run[0]}" + (f" (+{len(not_run) - 1} more)" if len(not_run) > 1 else ""), flush=True)
+        print(
+            f"FAILED: {not_run[0]}"
+            + (f" (+{len(not_run) - 1} more)" if len(not_run) > 1 else ""),
+            flush=True,
+        )
         return 3
     return 0
 
@@ -450,23 +471,32 @@ def cmd_nightly(a) -> int:
     if a.report:
         return nightly.report(ResultStore(a.results))
     housekeeping.run(apply=not a.dry_run)  # old verify trees and merged branches (R-6)
-    rows = [
-        e for e in load_catalog() if e.get("nightly") and "m5" in e["devices"]
-    ]
+    rows = [e for e in load_catalog() if e.get("nightly") and "m5" in e["devices"]]
     rows = nightly.select_models(rows, a.day)
-    print(f"nightly for {a.day if a.day != 'auto' else nightly.day_tag('auto')}: {len(rows)} model(s)")
+    print(
+        f"nightly for {a.day if a.day != 'auto' else nightly.day_tag('auto')}: {len(rows)} model(s)"
+    )
     plans = []
     for entry in rows:
         plan = runner.select(
-            cov.load_specs(), target="server", traits=frozenset(entry.get("traits", ())), tier="nightly", only=[]
+            cov.load_specs(),
+            target="server",
+            traits=frozenset(entry.get("traits", ())),
+            tier="nightly",
+            only=[],
         )
         if plan.run:
-            est = queue.estimate_s(plan.run, queue._load_estimate(entry, a.models_dir)) / 60
+            est = (
+                queue.estimate_s(plan.run, queue._load_estimate(entry, a.models_dir))
+                / 60
+            )
             plans.append((entry, est))
     used, failed = 0.0, 0
     for entry, est in plans:
         over = used + est > a.budget_min
-        print(f"{entry['id']}: {est:.0f} min estimated, {used:.0f}/{a.budget_min:.0f} used -> {'skipped (budget)' if over else 'run'}")
+        print(
+            f"{entry['id']}: {est:.0f} min estimated, {used:.0f}/{a.budget_min:.0f} used -> {'skipped (budget)' if over else 'run'}"
+        )
         if over:
             continue
         used += est
@@ -489,28 +519,54 @@ def cmd_refequiv(a) -> int:
     from .refequiv import runner as rq
 
     if a.reps < rq.MIN_REPS:  # the job would run and then fail in compare()
-        print(f"refequiv: --reps {a.reps} is below the {rq.MIN_REPS} the host-overhead decision needs", file=sys.stderr)
+        print(
+            f"refequiv: --reps {a.reps} is below the {rq.MIN_REPS} the host-overhead decision needs",
+            file=sys.stderr,
+        )
         return 2
     entry = session.catalog_entry(a.model)
     if "m5" not in entry["devices"]:
         print(f"{a.model}: not an M5 catalog model", file=sys.stderr)
         return 2
-    model_dir = next((d / entry["dir"] for d in session.model_dirs(a.models_dir) if (d / entry["dir"]).exists()), None)
+    model_dir = next(
+        (
+            d / entry["dir"]
+            for d in session.model_dirs(a.models_dir)
+            if (d / entry["dir"]).exists()
+        ),
+        None,
+    )
     if model_dir is None:
-        print(f"{a.model}: checkpoint {entry['dir']} not found in {[str(d) for d in session.model_dirs(a.models_dir)]}", file=sys.stderr)
+        print(
+            f"{a.model}: checkpoint {entry['dir']} not found in {[str(d) for d in session.model_dirs(a.models_dir)]}",
+            file=sys.stderr,
+        )
         return 2
     try:
-        base, cand = abrun.resolve_arm("base", a.base), abrun.resolve_arm("cand", a.cand, pin=True)
+        base, cand = (
+            abrun.resolve_arm("base", a.base),
+            abrun.resolve_arm("cand", a.cand, pin=True),
+        )
         abrun.check_mlx_pins(base, cand)
-    except abrun.InfraError as exc:  # a refusal at submit: a clean message and exit 2, like `ab`
+    except (
+        abrun.InfraError
+    ) as exc:  # a refusal at submit: a clean message and exit 2, like `ab`
         print(f"refequiv: {exc}", file=sys.stderr)
         return 2
-    if queue.TREE is None:  # PM-SNAPSHOT-RULE: the queued job runs the tool from a frozen copy, not the live worktree
+    if (
+        queue.TREE is None
+    ):  # PM-SNAPSHOT-RULE: the queued job runs the tool from a frozen copy, not the live worktree
         queue.TREE = queue.snapshot_tree()
         print(f"refequiv tool tree: {queue.TREE}")
     tool_tree = queue.TREE
-    modes = a.mode or ["mtp"] + (["dflash"] if "dflash" in entry.get("traits", ()) else [])
-    out = Path(a.results or default_root()) / "refequiv" / f"{base.commit[:8]}-{cand.commit[:8]}-{entry['id']}.json"
+    modes = a.mode or ["mtp"] + (
+        ["dflash"] if "dflash" in entry.get("traits", ()) else []
+    )
+    out = (
+        Path(a.results or default_root())
+        / "refequiv"
+        / f"{base.commit[:8]}-{cand.commit[:8]}-{entry['id']}.json"
+    )
     out.parent.mkdir(parents=True, exist_ok=True)
     argv = [sys.executable, "-m", "yunshu_verify.refequiv.runner", "--base-tree", str(base.path), "--cand-tree", str(cand.path),
             "--model", str(model_dir), "--reps", str(a.reps), "--steps", str(a.steps), "--out", str(out)]  # fmt: skip
@@ -519,7 +575,9 @@ def cmd_refequiv(a) -> int:
     g = Gpuq()
     jid = g.submit(refequiv_label(entry["id"], base.commit, cand.commit), ["env", f"PYTHONPATH={tool_tree}/python", *argv], timeout_min=10 + 6 * len(modes),
                    mem_gb=float(entry.get("mem_gb", 60)) * 2, priority=a.priority, quiet=True)  # fmt: skip
-    print(f"refequiv {base.commit[:8]} -> {cand.commit[:8]} on {entry['id']} ({','.join(modes)}): gpuq job {jid}")
+    print(
+        f"refequiv {base.commit[:8]} -> {cand.commit[:8]} on {entry['id']} ({','.join(modes)}): gpuq job {jid}"
+    )
     job = g.wait(jid)
     print(g.log_tail(jid, 30))
     if not out.exists():
@@ -653,12 +711,27 @@ def _refactor_gate(a) -> int | None:
     if not (getattr(a, "refactor", False) or refactorgate.declares_lossless(message)):
         return None
     if a.env or a.cand_env or a.base_env:
-        print("yunshu-verify ab: refequiv gate skipped (the arms differ by environment, not only by code)")
+        print(
+            "yunshu-verify ab: refequiv gate skipped (the arms differ by environment, not only by code)"
+        )
         return None
-    ns = argparse.Namespace(base=a.base, cand=a.cand, model=a.model, mode=None, reps=12, steps=24, priority=2, models_dir=a.models_dir, results=None)
+    ns = argparse.Namespace(
+        base=a.base,
+        cand=a.cand,
+        model=a.model,
+        mode=None,
+        reps=12,
+        steps=24,
+        priority=2,
+        models_dir=a.models_dir,
+        results=None,
+    )
     rc = cmd_refequiv(ns)
     if rc:
-        print("yunshu-verify ab: refequiv FAILED: not equivalent (or no result); the suite does not run", file=sys.stderr)
+        print(
+            "yunshu-verify ab: refequiv FAILED: not equivalent (or no result); the suite does not run",
+            file=sys.stderr,
+        )
         return rc
     suite, stages = ab.parse_suite(a.suite)
     kept, why = refactorgate.stages_after_gate(stages, ns.refequiv_results)
@@ -679,7 +752,10 @@ def cmd_ab(a) -> int:
         print("yunshu-verify ab: --suite or --quick is required", file=sys.stderr)
         return 2
     try:  # M30 power gate: a configuration that cannot reach significance is refused before anything is queued
-        power = ab.power_problems(int(getattr(a, "reps", None) or ab.DEFAULT_ROUNDS), ab.parse_suite(a.suite)[1])
+        power = ab.power_problems(
+            int(getattr(a, "reps", None) or ab.DEFAULT_ROUNDS),
+            ab.parse_suite(a.suite)[1],
+        )
     except ValueError:
         power = []  # an unknown suite is reported by the run itself
     if power:
@@ -691,14 +767,26 @@ def cmd_ab(a) -> int:
             session.catalog_entry(a.model)
             for kv in (a.env, a.cand_env, a.base_env):
                 abrun.parse_kv(kv)
-            base, cand = abrun.resolve_arm("base", a.base), abrun.resolve_arm("cand", a.cand)
+            base, cand = (
+                abrun.resolve_arm("base", a.base),
+                abrun.resolve_arm("cand", a.cand),
+            )
         except (ValueError, KeyError, abrun.InfraError) as e:
             print(f"yunshu-verify ab: {e}", file=sys.stderr)
             return 2
         rd = abrun.store_dir_for(a.label, cand, a.results)
         rd.mkdir(parents=True, exist_ok=True)
-        pins = {"--base": base.commit if not Path(a.base).is_dir() else str(base.path), "--cand": cand.commit if not Path(a.cand).is_dir() else str(cand.path)}
-        args, i, argv = [], 0, [x for x in sys.argv[2:] if x != "--detach"] if sys.argv[1:2] == ["ab"] else a.raw_argv
+        pins = {
+            "--base": base.commit if not Path(a.base).is_dir() else str(base.path),
+            "--cand": cand.commit if not Path(a.cand).is_dir() else str(cand.path),
+        }
+        args, i, argv = (
+            [],
+            0,
+            [x for x in sys.argv[2:] if x != "--detach"]
+            if sys.argv[1:2] == ["ab"]
+            else a.raw_argv,
+        )
         while i < len(argv):
             flag = argv[i].split("=", 1)[0]
             if flag in pins:
@@ -708,11 +796,21 @@ def cmd_ab(a) -> int:
             args.append(argv[i])
             i += 1
         log = open(rd / "ab.log", "a")  # noqa: SIM115
-        p = subprocess.Popen([sys.executable, "-m", "yunshu_verify", "ab", *args], stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
-                             env=dict(os.environ, PYTHONPATH=f"{REPO_ROOT / 'python'}:{REPO_ROOT}"), cwd=str(REPO_ROOT))
-        print(f"detached pid {p.pid}; run dir {rd}\nfollow: yunshu-verify ab-status {rd}   yunshu-verify ab-wait {rd}")
+        p = subprocess.Popen(
+            [sys.executable, "-m", "yunshu_verify", "ab", *args],
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+            env=dict(os.environ, PYTHONPATH=f"{REPO_ROOT / 'python'}:{REPO_ROOT}"),
+            cwd=str(REPO_ROOT),
+        )
+        print(
+            f"detached pid {p.pid}; run dir {rd}\nfollow: yunshu-verify ab-status {rd}   yunshu-verify ab-wait {rd}"
+        )
         return 0
-    rc = _refactor_gate(a)  # in the run itself (a detached submission runs it in its child), never before validation
+    rc = _refactor_gate(
+        a
+    )  # in the run itself (a detached submission runs it in its child), never before validation
     if rc is not None:
         return rc
     if queue.TREE is None and not a.no_snapshot:
@@ -724,11 +822,15 @@ def cmd_ab(a) -> int:
 def cmd_ab_worker(a) -> int:
     """What the queue job of one A/B round runs: the arm sessions in order, events appended to --events, a closing complete record."""
     events = Path(a.events)
-    not_run: list[str] = []  # a cell that never ran (a broken venv, a model that did not load) must not leave a job that looks done
+    not_run: list[
+        str
+    ] = []  # a cell that never ran (a broken venv, a model that did not load) must not leave a job that looks done
 
     def emit(ev: dict) -> None:
         if ev["t"] == "cell" and ev.get("status") in ("NOT_RUN", "INFRA"):
-            not_run.append(f"{ev['cell_id']} {ev.get('variant', '')} {ev['status']}: {'; '.join(ev.get('reasons') or ['no reason'])[:200]}")
+            not_run.append(
+                f"{ev['cell_id']} {ev.get('variant', '')} {ev['status']}: {'; '.join(ev.get('reasons') or ['no reason'])[:200]}"
+            )
         elif ev["t"] == "session" and ev.get("status") == "INFRA":
             not_run.append(f"session {ev.get('session_id', '?')} INFRA")
         with events.open("a", encoding="utf-8") as f:
@@ -738,9 +840,15 @@ def cmd_ab_worker(a) -> int:
 
     spec = json.loads(Path(a.spec).read_text())
     abrun.worker(spec, emit)
-    emit({"t": "complete", "complete": True, "run_id": spec["run_id"]})  # written first: the queue keys its retries on this record, not on the exit code
+    emit(
+        {"t": "complete", "complete": True, "run_id": spec["run_id"]}
+    )  # written first: the queue keys its retries on this record, not on the exit code
     if not_run:
-        print(f"FAILED: {not_run[0]}" + (f" (+{len(not_run) - 1} more)" if len(not_run) > 1 else ""), flush=True)
+        print(
+            f"FAILED: {not_run[0]}"
+            + (f" (+{len(not_run) - 1} more)" if len(not_run) > 1 else ""),
+            flush=True,
+        )
         return 3
     return 0
 
@@ -756,13 +864,19 @@ def cmd_speed_pairs_worker(a) -> int:
             f.write(json.dumps(ev, sort_keys=True, default=str) + "\n")
         if ev["t"] == "pair" and ev["block"] % 10 == 0:
             print(f"pair {ev['workload']} block {ev['block']}", flush=True)
-        elif ev["t"] in ("hb", "plan", "arm"):  # a heartbeat is the proof of life gpuq's stall clock reads
+        elif ev["t"] in (
+            "hb",
+            "plan",
+            "arm",
+        ):  # a heartbeat is the proof of life gpuq's stall clock reads
             print(json.dumps(ev, sort_keys=True), flush=True)
 
     spec = json.loads(Path(a.spec).read_text())
     try:
         pairedspeed.worker(spec, emit)
-    except pairedspeed.DeadlineExceeded as exc:  # not "complete": the parent rebuilds partial rows from the pair events
+    except (
+        pairedspeed.DeadlineExceeded
+    ) as exc:  # not "complete": the parent rebuilds partial rows from the pair events
         emit({"t": "deadline", "why": str(exc)})
         print(f"FAILED: deadline: {exc}", flush=True)
         return 3
@@ -772,11 +886,17 @@ def cmd_speed_pairs_worker(a) -> int:
 
 def cmd_ab_status(a) -> int:
     d = _ab_dir(a.run)
-    st = json.loads((d / "state.json").read_text()) if (d / "state.json").exists() else {}
+    st = (
+        json.loads((d / "state.json").read_text())
+        if (d / "state.json").exists()
+        else {}
+    )
     v = d / "verdict.json"
     if v.exists():
         vv = json.loads(v.read_text())
-        print(f"{st.get('label')} base {vv['base']['key']} cand {vv['cand']['key']} suite {vv['suite']}\nverdict {vv['overall']} (exit {vv['exit_code']})\n{d / 'verdict.md'}")
+        print(
+            f"{st.get('label')} base {vv['base']['key']} cand {vv['cand']['key']} suite {vv['suite']}\nverdict {vv['overall']} (exit {vv['exit_code']})\n{d / 'verdict.md'}"
+        )
         return 0
     alive = False
     try:
@@ -785,7 +905,9 @@ def cmd_ab_status(a) -> int:
     except (OSError, ValueError):
         pass
     jobs = st.get("jobs", {})
-    print(f"{st.get('label')} {'running' if alive else 'NOT RUNNING (rerun the same command to resume)'}; jobs {len(jobs)} ({sum(1 for j in jobs.values() if j.get('final'))} finished)")
+    print(
+        f"{st.get('label')} {'running' if alive else 'NOT RUNNING (rerun the same command to resume)'}; jobs {len(jobs)} ({sum(1 for j in jobs.values() if j.get('final'))} finished)"
+    )
     return 0
 
 
@@ -796,12 +918,18 @@ def cmd_ab_wait(a) -> int:
         v = d / "verdict.json"
         if v.exists():
             return int(json.loads(v.read_text())["exit_code"])
-        st = json.loads((d / "state.json").read_text()) if (d / "state.json").exists() else {}
+        st = (
+            json.loads((d / "state.json").read_text())
+            if (d / "state.json").exists()
+            else {}
+        )
         try:
             os.kill(int(st.get("pid") or 0), 0)
         except (OSError, ValueError):
             if st or time.monotonic() - t0 > 120:
-                print("yunshu-verify ab-wait: the run process is gone without a verdict; rerun the same command to resume")
+                print(
+                    "yunshu-verify ab-wait: the run process is gone without a verdict; rerun the same command to resume"
+                )
                 return 2
         time.sleep(10)
 
@@ -810,10 +938,13 @@ def cmd_ab_reprioritize(a) -> int:
     d = _ab_dir(a.run)
     st = json.loads((d / "state.json").read_text())
     gq = queue.gpuq_client()
-    moved = [j["job"] for j in st.get("jobs", {}).values() if not j.get("final") and gq.reprioritize(j["job"], a.priority)]
+    moved = [
+        j["job"]
+        for j in st.get("jobs", {}).values()
+        if not j.get("final") and gq.reprioritize(j["job"], a.priority)
+    ]
     print(f"priority {a.priority}; moved {len(moved)} queued job(s): {' '.join(moved)}")
     return 0
-
 
 
 def cmd_preflight(a) -> int:
@@ -823,7 +954,6 @@ def cmd_preflight(a) -> int:
     code, lines = preflight.run(a.base, a.cand)
     print("\n".join(lines))
     return code
-
 
 
 def cmd_gate(a) -> int:
@@ -847,7 +977,6 @@ def cmd_gate(a) -> int:
         return 2
 
 
-
 def cmd_probe(a) -> int:
     """One candidate-only probe script as a gpuq job with the old harness's judgement; recorded as a run of tier `probe`."""
     from . import probes
@@ -858,23 +987,64 @@ def cmd_probe(a) -> int:
         model = a.model
         if not model or not Path(model).is_dir():
             if a.name != "qwen4_mtp":
-                print(f"yunshu-verify probe: --model {model!r} is not a checkpoint directory")
+                print(
+                    f"yunshu-verify probe: --model {model!r} is not a checkpoint directory"
+                )
                 return 2
             model = ""
         store = ResultStore(a.results)
         started = time.time()
         run_id = runner.new_run_id(cand.commit, f"probe-{a.name}")
         work = store.root / "probe" / run_id
-        status, reasons, ids = probes.run(a.name, cand.path, model, work, queue.gpuq_client(), priority=a.priority)
+        status, reasons, ids = probes.run(
+            a.name, cand.path, model, work, queue.gpuq_client(), priority=a.priority
+        )
     except (InfraError, ValueError, KeyError) as exc:
         print(f"yunshu-verify probe: {exc}")
         return 2
-    store.append(run_id, runner.run_event(run_id, "probe", "m5", started, commit_sha=cand.commit, branch=f"probe:{a.name}"))
-    store.append(run_id, {"t": "cell", "run_id": run_id, "cell_id": f"probe:{a.name}", "session_id": f"{run_id}/probe", "model": Path(model).name or "tiny", "variant": "cand",
-                          "status": status, "wall_s": round(time.time() - started, 1), "probes_json": {"jobs": ids}, "reasons": reasons})
-    store.append(run_id, runner.run_event(run_id, "probe", "m5", started, commit_sha=cand.commit, branch=f"probe:{a.name}", ended=time.time(), verdict=status,
-                                          wall_s=round(time.time() - started, 1)))
-    print(f"probe {a.name}: {status} {'; '.join(reasons)[:300]}  jobs {' '.join(ids)}  run {run_id}")
+    store.append(
+        run_id,
+        runner.run_event(
+            run_id,
+            "probe",
+            "m5",
+            started,
+            commit_sha=cand.commit,
+            branch=f"probe:{a.name}",
+        ),
+    )
+    store.append(
+        run_id,
+        {
+            "t": "cell",
+            "run_id": run_id,
+            "cell_id": f"probe:{a.name}",
+            "session_id": f"{run_id}/probe",
+            "model": Path(model).name or "tiny",
+            "variant": "cand",
+            "status": status,
+            "wall_s": round(time.time() - started, 1),
+            "probes_json": {"jobs": ids},
+            "reasons": reasons,
+        },
+    )
+    store.append(
+        run_id,
+        runner.run_event(
+            run_id,
+            "probe",
+            "m5",
+            started,
+            commit_sha=cand.commit,
+            branch=f"probe:{a.name}",
+            ended=time.time(),
+            verdict=status,
+            wall_s=round(time.time() - started, 1),
+        ),
+    )
+    print(
+        f"probe {a.name}: {status} {'; '.join(reasons)[:300]}  jobs {' '.join(ids)}  run {run_id}"
+    )
     return {"PASS": 0, "FAIL": 1}.get(status, 2)
 
 
@@ -885,7 +1055,10 @@ def cmd_compare(a) -> int:
 
     try:
         status, _reasons, _ids = compare.run(
-            a.batch, manifest=Path(a.manifest) if a.manifest else None, priority=a.priority, results=a.results
+            a.batch,
+            manifest=Path(a.manifest) if a.manifest else None,
+            priority=a.priority,
+            results=a.results,
         )
     except (InfraError, ValueError, OSError, SystemExit) as exc:
         print(f"yunshu-verify compare: {exc}")
@@ -947,11 +1120,21 @@ def main(argv: list[str] | None = None) -> int:
         help="drop baseline entries that are mapped or gone",
     )
     c.set_defaults(fn=cmd_coverage)
-    om = sub.add_parser("optmatrix", help="the optimization engagement matrix: each path_matrix optimization on each path with its proof (served cell, unit test, or nothing)")
-    om.add_argument("--gaps", action="store_true", help="only the engaged optimizations no served cell proves")
+    om = sub.add_parser(
+        "optmatrix",
+        help="the optimization engagement matrix: each path_matrix optimization on each path with its proof (served cell, unit test, or nothing)",
+    )
+    om.add_argument(
+        "--gaps",
+        action="store_true",
+        help="only the engaged optimizations no served cell proves",
+    )
     om.add_argument("--strict", action="store_true", help="exit 1 when there is a gap")
     om.set_defaults(fn=cmd_optmatrix)
-    tr = sub.add_parser("tiers", help="cells per verification cost tier and the models that can run them")
+    tr = sub.add_parser(
+        "tiers",
+        help="cells per verification cost tier and the models that can run them",
+    )
     tr.set_defaults(fn=cmd_tiers)
     m = sub.add_parser(
         "manifest", help="print every manifest item (id, source, detail)"
@@ -975,7 +1158,12 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument(
         "--only", action="append", metavar="GLOB", help="cell id glob (repeatable)"
     )
-    r.add_argument("--cost", type=int, choices=(0, 1, 2), help="verification cost tier: only the cells whose declared cost is at most this (0 CPU in-process, 1 tiny checkpoint, 2 real model); a tiny:// model runs cost 1 at most anyway")
+    r.add_argument(
+        "--cost",
+        type=int,
+        choices=(0, 1, 2),
+        help="verification cost tier: only the cells whose declared cost is at most this (0 CPU in-process, 1 tiny checkpoint, 2 real model); a tiny:// model runs cost 1 at most anyway",
+    )
     r.add_argument(
         "--model",
         metavar="ID",
@@ -1011,7 +1199,12 @@ def main(argv: list[str] | None = None) -> int:
         "--tier", choices=("quick", "merge", "release", "nightly", "bringup")
     )
     se.add_argument("--only", action="append", metavar="GLOB")
-    se.add_argument("--cost", type=int, choices=(0, 1, 2), help="verification cost tier: only the cells whose declared cost is at most this (0 CPU in-process, 1 tiny checkpoint, 2 real model); a tiny:// model runs cost 1 at most anyway")
+    se.add_argument(
+        "--cost",
+        type=int,
+        choices=(0, 1, 2),
+        help="verification cost tier: only the cells whose declared cost is at most this (0 CPU in-process, 1 tiny checkpoint, 2 real model); a tiny:// model runs cost 1 at most anyway",
+    )
     se.add_argument("--models-dir")
     se.add_argument(
         "--events",
@@ -1038,7 +1231,12 @@ def main(argv: list[str] | None = None) -> int:
         "--tier", choices=("quick", "merge", "release", "nightly", "bringup")
     )
     g.add_argument("--only", action="append", metavar="GLOB")
-    g.add_argument("--cost", type=int, choices=(0, 1, 2), help="verification cost tier: only the cells whose declared cost is at most this (0 CPU in-process, 1 tiny checkpoint, 2 real model); a tiny:// model runs cost 1 at most anyway")
+    g.add_argument(
+        "--cost",
+        type=int,
+        choices=(0, 1, 2),
+        help="verification cost tier: only the cells whose declared cost is at most this (0 CPU in-process, 1 tiny checkpoint, 2 real model); a tiny:// model runs cost 1 at most anyway",
+    )
     g.add_argument("--priority", type=int, default=3)
     g.add_argument(
         "--timing",
@@ -1058,11 +1256,21 @@ def main(argv: list[str] | None = None) -> int:
         help="run the session from this checkout instead of a frozen copy of HEAD",
     )
     g.set_defaults(fn=cmd_gpu)
-    re_ = sub.add_parser("refequiv", help="refactor equivalence: Metal dispatch trace + host overhead per round, base vs cand (decides whether speed pairs are needed)")
+    re_ = sub.add_parser(
+        "refequiv",
+        help="refactor equivalence: Metal dispatch trace + host overhead per round, base vs cand (decides whether speed pairs are needed)",
+    )
     re_.add_argument("--base", required=True, help="git ref or checkout")
-    re_.add_argument("--cand", required=True, help="git ref or checkout (pinned to its commit)")
+    re_.add_argument(
+        "--cand", required=True, help="git ref or checkout (pinned to its commit)"
+    )
     re_.add_argument("--model", required=True, help="catalog model id")
-    re_.add_argument("--mode", action="append", choices=("mtp", "dflash", "plain"), help="default: mtp, plus dflash when the model has the trait")
+    re_.add_argument(
+        "--mode",
+        action="append",
+        choices=("mtp", "dflash", "plain"),
+        help="default: mtp, plus dflash when the model has the trait",
+    )
     re_.add_argument("--reps", type=int, default=12)
     re_.add_argument("--steps", type=int, default=24)
     re_.add_argument("--priority", type=int, default=2)
@@ -1108,19 +1316,54 @@ def main(argv: list[str] | None = None) -> int:
     cw.add_argument("--reps", type=int, default=3)
     cw.add_argument("--models-dir")
     cw.set_defaults(fn=cmd_cold_ab_worker)
-    ab_ = sub.add_parser("ab", help="candidate against base: paired rounds, one load per arm per round, one verdict (replaces `yv ab`)")
+    ab_ = sub.add_parser(
+        "ab",
+        help="candidate against base: paired rounds, one load per arm per round, one verdict (replaces `yv ab`)",
+    )
     ab_.add_argument("--base", required=True, help="git ref or checkout directory")
     ab_.add_argument("--cand", required=True, help="git ref or checkout directory")
-    ab_.add_argument("--model", required=True, help="catalog model id or checkpoint directory")
-    ab_.add_argument("--suite", help=f"{sorted(ab.SUITES)} or a comma list of {sorted(ab.STAGES)}")
+    ab_.add_argument(
+        "--model", required=True, help="catalog model id or checkpoint directory"
+    )
+    ab_.add_argument(
+        "--suite", help=f"{sorted(ab.SUITES)} or a comma list of {sorted(ab.STAGES)}"
+    )
     ab_.add_argument("--quick", action="store_true", help="suite quick")
-    ab_.add_argument("--no-ref-cache", action="store_true", help="always run the base arm (default: its deterministic captures come from the reference cache when one exists for this checkpoint, base commit and device class)")
+    ab_.add_argument(
+        "--no-ref-cache",
+        action="store_true",
+        help="always run the base arm (default: its deterministic captures come from the reference cache when one exists for this checkpoint, base commit and device class)",
+    )
     ab_.add_argument("--label", required=True, help="names the run directory")
-    ab_.add_argument("--env", action="append", default=[], metavar="K=V", help="server setting, both arms")
-    ab_.add_argument("--cand-env", action="append", default=[], metavar="K=V", help="server setting, candidate only")
-    ab_.add_argument("--base-env", action="append", default=[], metavar="K=V", help="server setting, base only")
-    ab_.add_argument("--reps", type=int, help="paired rounds of the timing stages (default 4, minimum 4: fewer cannot reach significance)")
-    ab_.add_argument("--speed-tol", type=float, help="percent regression tolerance (default 2)")
+    ab_.add_argument(
+        "--env",
+        action="append",
+        default=[],
+        metavar="K=V",
+        help="server setting, both arms",
+    )
+    ab_.add_argument(
+        "--cand-env",
+        action="append",
+        default=[],
+        metavar="K=V",
+        help="server setting, candidate only",
+    )
+    ab_.add_argument(
+        "--base-env",
+        action="append",
+        default=[],
+        metavar="K=V",
+        help="server setting, base only",
+    )
+    ab_.add_argument(
+        "--reps",
+        type=int,
+        help="paired rounds of the timing stages (default 4, minimum 4: fewer cannot reach significance)",
+    )
+    ab_.add_argument(
+        "--speed-tol", type=float, help="percent regression tolerance (default 2)"
+    )
     ab_.add_argument("--ctx", help="TTFT sizes in tokens, e.g. 1024,8192")
     ab_.add_argument(
         "--followup-drift-ok",
@@ -1128,72 +1371,195 @@ def main(argv: list[str] | None = None) -> int:
         help="turn-2 digests may differ between base and cand when the token counts are equal (the follow-up resumes from the reply's decode KV); spec on/off stays strict",
     )
     for flag, doc in (
-        ("--input-change-ok", "items whose prompt token count differs between base and cand (a deliberate tokenization change) are listed instead of failing identity"),
-        ("--arith-change-ok", "base != cand digests (a kernel change that alters arithmetic) are listed, and the run then REQUIRES kld_ref and kld_ref_decode to pass"),
-        ("--spec-mode-change-ok", "base and cand engage different speculative modes on purpose: cand spec on == off is checked strictly, base vs cand digests are skipped"),
+        (
+            "--input-change-ok",
+            "items whose prompt token count differs between base and cand (a deliberate tokenization change) are listed instead of failing identity",
+        ),
+        (
+            "--arith-change-ok",
+            "base != cand digests (a kernel change that alters arithmetic) are listed, and the run then REQUIRES kld_ref and kld_ref_decode to pass",
+        ),
+        (
+            "--spec-mode-change-ok",
+            "base and cand engage different speculative modes on purpose: cand spec on == off is checked strictly, base vs cand digests are skipped",
+        ),
     ):
         ab_.add_argument(flag, action="store_true", help=doc)
-    ab_.add_argument("--engaged", action="append", default=[], metavar="SPEC", help="smoke must see the candidate path: log:REGEX | spec:MODE")
-    ab_.add_argument("--mmlu-n", type=int, dest="mmlu_n", help="quality: paired MMLU-Pro items (default 200; 300 for quality-think)")
-    ab_.add_argument("--quality-thinking", action="store_true", help="quality: thinking-mode MMLU-Pro with 16K-token replies")
-    ab_.add_argument("--probe-ms-tol", type=float, dest="probe_ms_tol", help="probe: ms/round tolerance in percent (default 3)")
-    ab_.add_argument("--refactor", action="store_true", help="run refactor equivalence first (automatic for a candidate commit whose subject starts 'refactor' or that carries 'Lossless: yes')")
-    ab_.add_argument("--no-refequiv", action="store_true", help="skip the refactor equivalence gate")
-    ab_.add_argument("--no-spec-off", action="store_true", help="skip the candidate spec-off arm (spec on == off)")
-    ab_.add_argument("--base-not-ancestor-ok", action="store_true", help="run although the base has commits the candidate lacks")
+    ab_.add_argument(
+        "--engaged",
+        action="append",
+        default=[],
+        metavar="SPEC",
+        help="smoke must see the candidate path: log:REGEX | spec:MODE",
+    )
+    ab_.add_argument(
+        "--mmlu-n",
+        type=int,
+        dest="mmlu_n",
+        help="quality: paired MMLU-Pro items (default 200; 300 for quality-think)",
+    )
+    ab_.add_argument(
+        "--quality-thinking",
+        action="store_true",
+        help="quality: thinking-mode MMLU-Pro with 16K-token replies",
+    )
+    ab_.add_argument(
+        "--probe-ms-tol",
+        type=float,
+        dest="probe_ms_tol",
+        help="probe: ms/round tolerance in percent (default 3)",
+    )
+    ab_.add_argument(
+        "--refactor",
+        action="store_true",
+        help="run refactor equivalence first (automatic for a candidate commit whose subject starts 'refactor' or that carries 'Lossless: yes')",
+    )
+    ab_.add_argument(
+        "--no-refequiv", action="store_true", help="skip the refactor equivalence gate"
+    )
+    ab_.add_argument(
+        "--no-spec-off",
+        action="store_true",
+        help="skip the candidate spec-off arm (spec on == off)",
+    )
+    ab_.add_argument(
+        "--base-not-ancestor-ok",
+        action="store_true",
+        help="run although the base has commits the candidate lacks",
+    )
     ab_.add_argument("--priority", type=int, default=3)
-    ab_.add_argument("--budget-min", type=float, help="stop queueing rounds after this many GPU minutes (the verdict is then INCONCLUSIVE)")
-    ab_.add_argument("--detach", action="store_true", help="return at once; follow with ab-status / ab-wait")
+    ab_.add_argument(
+        "--budget-min",
+        type=float,
+        help="stop queueing rounds after this many GPU minutes (the verdict is then INCONCLUSIVE)",
+    )
+    ab_.add_argument(
+        "--detach",
+        action="store_true",
+        help="return at once; follow with ab-status / ab-wait",
+    )
     ab_.add_argument("--models-dir")
     ab_.add_argument("--results", metavar="DIR")
-    ab_.add_argument("--no-snapshot", action="store_true", help="run the harness from this checkout instead of a frozen copy of HEAD")
+    ab_.add_argument(
+        "--no-snapshot",
+        action="store_true",
+        help="run the harness from this checkout instead of a frozen copy of HEAD",
+    )
     ab_.set_defaults(fn=cmd_ab)
     aw = sub.add_parser("ab-worker", help="the queue job of one A/B round")
     aw.add_argument("--spec", required=True)
     aw.add_argument("--events", required=True)
     aw.set_defaults(fn=cmd_ab_worker)
-    pw = sub.add_parser("speed-pairs-worker", help="the queue job of the paired speed stage of ab")
+    pw = sub.add_parser(
+        "speed-pairs-worker", help="the queue job of the paired speed stage of ab"
+    )
     pw.add_argument("--spec", required=True)
     pw.add_argument("--events", required=True)
     pw.set_defaults(fn=cmd_speed_pairs_worker)
-    for name, fn_, doc in (("ab-status", cmd_ab_status, "state of an A/B run"), ("ab-wait", cmd_ab_wait, "block until an A/B run has a verdict (exit code = the verdict's)")):
+    for name, fn_, doc in (
+        ("ab-status", cmd_ab_status, "state of an A/B run"),
+        (
+            "ab-wait",
+            cmd_ab_wait,
+            "block until an A/B run has a verdict (exit code = the verdict's)",
+        ),
+    ):
         q = sub.add_parser(name, help=doc)
         q.add_argument("run", help="run directory or name")
         q.set_defaults(fn=fn_)
-    rp = sub.add_parser("ab-reprioritize", help="move a live A/B run's queued jobs to another priority")
+    rp = sub.add_parser(
+        "ab-reprioritize", help="move a live A/B run's queued jobs to another priority"
+    )
     rp.add_argument("run")
     rp.add_argument("priority", type=int)
     rp.set_defaults(fn=cmd_ab_reprioritize)
-    pf = sub.add_parser("preflight", help="changed python modules without a unit test between two commits (CPU only; runs no tests)")
+    pf = sub.add_parser(
+        "preflight",
+        help="changed python modules without a unit test between two commits (CPU only; runs no tests)",
+    )
     pf.add_argument("--base", required=True)
     pf.add_argument("--cand", required=True)
     pf.set_defaults(fn=cmd_preflight)
-    gt = sub.add_parser("gate", help="release gate through gpuq with per-stage persistence (rerun skips stages that passed on this commit)")
+    gt = sub.add_parser(
+        "gate",
+        help="release gate through gpuq with per-stage persistence (rerun skips stages that passed on this commit)",
+    )
     gt.add_argument("--fresh", action="store_true", help="rerun every stage")
-    gt.add_argument("--stages", default="install,serve-27b,families,agent-sessions,long,soak-mmlu,soak-realistic")
+    gt.add_argument(
+        "--stages",
+        default="install,serve-27b,families,agent-sessions,long,soak-mmlu,soak-realistic",
+    )
     gt.add_argument("--priority", type=int, default=0)
-    gt.add_argument("--ref", help="verify this pinned commit instead of the current tree")
-    gt.add_argument("--label-prefix", default=None, help="gpuq job owner prefix (default: VERIFY_LABEL_PREFIX, GPUQ_OWNER, then infra)")
+    gt.add_argument(
+        "--ref", help="verify this pinned commit instead of the current tree"
+    )
+    gt.add_argument(
+        "--label-prefix",
+        default=None,
+        help="gpuq job owner prefix (default: VERIFY_LABEL_PREFIX, GPUQ_OWNER, then infra)",
+    )
     gt.add_argument("--root", help="isolated gate install/cache root")
-    gt.add_argument("--cell-timeout-min", type=float, help="hard timeout for gate.sh jobs (not the long suite); use measured runtimes")
+    gt.add_argument(
+        "--cell-timeout-min",
+        type=float,
+        help="hard timeout for gate.sh jobs (not the long suite); use measured runtimes",
+    )
     gt.set_defaults(fn=cmd_gate)
-    pr = sub.add_parser("probe", help="a candidate-only probe script as one gpuq job (console, toolparse, lane_bandwidth, qwen4_mtp, searchrank, telemetry, telemetry-tiny, client_compat)")
-    pr.add_argument("name", choices=("console", "toolparse", "lane_bandwidth", "qwen4_mtp", "searchrank", "telemetry", "telemetry-tiny", "client_compat"))
+    pr = sub.add_parser(
+        "probe",
+        help="a candidate-only probe script as one gpuq job (console, toolparse, lane_bandwidth, qwen4_mtp, searchrank, telemetry, telemetry-tiny, client_compat)",
+    )
+    pr.add_argument(
+        "name",
+        choices=(
+            "console",
+            "toolparse",
+            "lane_bandwidth",
+            "qwen4_mtp",
+            "searchrank",
+            "telemetry",
+            "telemetry-tiny",
+            "client_compat",
+        ),
+    )
     pr.add_argument("--cand", default="HEAD", help="git ref or checkout directory")
-    pr.add_argument("--model", help="checkpoint directory (not needed for qwen4_mtp, telemetry-tiny, client_compat)")
+    pr.add_argument(
+        "--model",
+        help="checkpoint directory (not needed for qwen4_mtp, telemetry-tiny, client_compat)",
+    )
     pr.add_argument("--priority", type=int, default=3)
     pr.add_argument("--results", metavar="DIR")
     pr.set_defaults(fn=cmd_probe)
-    cp = sub.add_parser("compare", help="one fullcmp competitor batch (B1, B2, B4) as ONE gpuq job running fullcmp_run.py --inline; PASS only when the audit and every planned record hold")
+    cp = sub.add_parser(
+        "compare",
+        help="one fullcmp competitor batch (B1, B2, B4) as ONE gpuq job running fullcmp_run.py --inline; PASS only when the audit and every planned record hold",
+    )
     cp.add_argument("--batch", required=True, choices=("B1", "B2", "B4"))
-    cp.add_argument("--manifest", help="expected-cell manifest (default: the fullcmp-1103 manifest)")
+    cp.add_argument(
+        "--manifest", help="expected-cell manifest (default: the fullcmp-1103 manifest)"
+    )
     cp.add_argument("--priority", type=int, default=1)
     cp.add_argument("--results", metavar="DIR")
     cp.set_defaults(fn=cmd_compare)
-    ms = sub.add_parser("m3sweep", help="correctness sweep on the helper Mac: one m3run session per key of the committed ref (replaces scripts/dev/m3sweep)")
-    ms.add_argument("--commit", default="HEAD", help="the commit to sweep (a clean worktree of it runs on the helper)")
-    ms.add_argument("--only", action="append", help="plan key(s), comma list or repeated (default: all 14)")
-    ms.add_argument("--dry-run", action="store_true", help="print each key's local argv and checkpoints; run nothing")
+    ms = sub.add_parser(
+        "m3sweep",
+        help="correctness sweep on the helper Mac: one m3run session per key of the committed ref (replaces scripts/dev/m3sweep)",
+    )
+    ms.add_argument(
+        "--commit",
+        default="HEAD",
+        help="the commit to sweep (a clean worktree of it runs on the helper)",
+    )
+    ms.add_argument(
+        "--only",
+        action="append",
+        help="plan key(s), comma list or repeated (default: all 14)",
+    )
+    ms.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print each key's local argv and checkpoints; run nothing",
+    )
     ms.add_argument("--results", metavar="DIR")
     ms.set_defaults(fn=cmd_m3sweep)
     ru = sub.add_parser("runs", help="recent runs and their verdicts")

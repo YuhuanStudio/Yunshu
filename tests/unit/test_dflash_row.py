@@ -13,7 +13,18 @@ pytest.importorskip("mlx_vlm")
 from yunshu_engine.kernels import hc_tap  # noqa: E402
 from yunshu_engine.round_driver import dflash_row  # noqa: E402
 
-HID, INTER, LAYERS, HEADS, KV, HD, VOCAB, DVOCAB, HC, BLOCK = 16, 32, 2, 2, 1, 8, 50, 20, 2, 4
+HID, INTER, LAYERS, HEADS, KV, HD, VOCAB, DVOCAB, HC, BLOCK = (
+    16,
+    32,
+    2,
+    2,
+    1,
+    8,
+    50,
+    20,
+    2,
+    4,
+)
 TAPS = [0, 2]
 
 
@@ -96,8 +107,16 @@ def test_detects_only_a_speculators_dflash_checkpoint(tmp_path):
 
 def test_config_conversion_reads_the_nested_layer_config():
     flat = dflash_row.draft_config_dict(_cfg())
-    assert flat["hidden_size"] == HID and flat["target_layer_ids"] == TAPS and flat["mask_token_id"] == 1
-    assert flat["is_causal"] is True and flat["sliding_window"] == 64 and flat["block_size"] == BLOCK
+    assert (
+        flat["hidden_size"] == HID
+        and flat["target_layer_ids"] == TAPS
+        and flat["mask_token_id"] == 1
+    )
+    assert (
+        flat["is_causal"] is True
+        and flat["sliding_window"] == 64
+        and flat["block_size"] == BLOCK
+    )
 
 
 def test_hc_tap_records_the_whole_stream_of_the_tapped_layers_only():
@@ -107,7 +126,9 @@ def test_hc_tap_records_the_whole_stream_of_the_tapped_layers_only():
     out = lm(h)
     rows = hc_tap.take([0, 2])
     assert rows is not None and rows.shape == (1, 3, 2 * HC * HID)
-    assert mx.allclose(rows[..., : HC * HID], mx.full((1, 3, HC * HID), 1.0))  # layer 0 output = 1 * h
+    assert mx.allclose(
+        rows[..., : HC * HID], mx.full((1, 3, HC * HID), 1.0)
+    )  # layer 0 output = 1 * h
     assert mx.allclose(out, mx.full(out.shape, 6.0))  # 1 * 2 * 3
     assert hc_tap.take([0, 2]) is None  # consumed
     hc_tap.install(lm, [0, 2])  # idempotent
@@ -129,7 +150,9 @@ def test_head_loads_and_proposes_target_tokens_through_the_draft_vocab_map(tmp_p
     allowed = set(head.target_ids.tolist())
     assert all(t in allowed for t in drafts)
     drafter.absorb(mx.random.normal((2, len(TAPS) * HC * HID)))
-    assert len(drafter._propose([5, 6, 7, 9], 2)) == 2  # the ring carries across proposals
+    assert (
+        len(drafter._propose([5, 6, 7, 9], 2)) == 2
+    )  # the ring carries across proposals
 
 
 def test_a_mismatched_checkpoint_is_refused(tmp_path):

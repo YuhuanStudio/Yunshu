@@ -49,7 +49,11 @@ def _wav_ok(got, want) -> bool:
     """A 16-bit PCM WAV body judged by its header and samples: ``rate_gte``, ``seconds_between = [lo, hi]``, ``peak_gte`` (0..1 of full scale)."""
     import struct
 
-    if not isinstance(got, (bytes, bytearray)) or got[:4] != b"RIFF" or got[8:12] != b"WAVE":
+    if (
+        not isinstance(got, (bytes, bytearray))
+        or got[:4] != b"RIFF"
+        or got[8:12] != b"WAVE"
+    ):
         return False
     pos, rate, ch, bits, data = 12, 0, 1, 16, b""
     while pos + 8 <= len(got):
@@ -68,7 +72,11 @@ def _wav_ok(got, want) -> bool:
     seconds = n / ch / rate
     lo, hi = want.get("seconds_between", [0, float("inf")])
     peak = max(abs(x) for x in samples) / 32768.0
-    return rate >= want.get("rate_gte", 0) and lo <= seconds <= hi and peak >= want.get("peak_gte", 0.0)
+    return (
+        rate >= want.get("rate_gte", 0)
+        and lo <= seconds <= hi
+        and peak >= want.get("peak_gte", 0.0)
+    )
 
 
 OPS = {
@@ -111,7 +119,15 @@ OPS = {
     "distinct_ratio_gte": lambda got, want: isinstance(got, str) and (lambda w: len(w) < 8 or len(set(w)) / len(w) >= want)(re.findall(r"\w+", got.casefold())),
     "distinct_words_gte": lambda got, want: isinstance(got, str) and len(set(re.findall(r"\w+", got.casefold()))) >= want,
 }  # fmt: skip
-SUBJECTS = ("status", "json", "header", "text", "bytes", "log", "jsonl")  # log: the server log file of the session (engagement lines); jsonl: a path into the body read as one JSON document per line (a Batch output file)
+SUBJECTS = (
+    "status",
+    "json",
+    "header",
+    "text",
+    "bytes",
+    "log",
+    "jsonl",
+)  # log: the server log file of the session (engagement lines); jsonl: a path into the body read as one JSON document per line (a Batch output file)
 # field arithmetic: a value against another path of the same body (two json paths, a difference, a ratio)
 PATH_OPS = ("gte_path", "lte_path", "eq_path")
 ARITH = (*PATH_OPS, "eq_diff", "ratio_between")
@@ -128,11 +144,17 @@ def lookup(doc: Any, path: str) -> Any:
                 star = True
                 if isinstance(node, list):
                     nxt.extend(node)
-            elif part.startswith("?") and "=" in part:  # `?type=text`: the list items whose key equals the value (events of one type)
+            elif (
+                part.startswith("?") and "=" in part
+            ):  # `?type=text`: the list items whose key equals the value (events of one type)
                 star = True
                 key, _, val = part[1:].partition("=")
                 if isinstance(node, list):
-                    nxt.extend(x for x in node if isinstance(x, dict) and str(x.get(key)) == val)
+                    nxt.extend(
+                        x
+                        for x in node
+                        if isinstance(x, dict) and str(x.get(key)) == val
+                    )
             elif isinstance(node, dict) and part in node:
                 nxt.append(node[part])
             elif (
@@ -260,7 +282,12 @@ def _arith(exp: dict, got: Any, body: Any, label: str) -> str | None:
 
 
 def check(
-    exp: dict, status: int, headers: dict[str, str], body: Any, text: str, raw: bytes | None = None
+    exp: dict,
+    status: int,
+    headers: dict[str, str],
+    body: Any,
+    text: str,
+    raw: bytes | None = None,
 ) -> str | None:
     """None when the expectation holds, else one sentence saying what was found."""
     if (
@@ -282,11 +309,16 @@ def check(
     elif "bytes" in exp:
         got, label = (MISSING if raw is None else raw), "body bytes"
     elif "log" in exp:
-        got, label = text, "server log"  # the caller passes the log file's text for a log expectation
+        got, label = (
+            text,
+            "server log",
+        )  # the caller passes the log file's text for a log expectation
     elif "jsonl" in exp:
         label = f"jsonl {exp['jsonl']}"
         try:
-            rows = [json.loads(line) for line in (text or "").splitlines() if line.strip()]
+            rows = [
+                json.loads(line) for line in (text or "").splitlines() if line.strip()
+            ]
         except ValueError:
             return f"{label}: the body is not one JSON document per line"
         got = lookup(rows, exp["jsonl"])
@@ -330,9 +362,15 @@ def check(
             )
         elif not OPS[op](got, exp[op]):
             shown = _text(got)[:120]
-            if "log" in exp and isinstance(got, str):  # the head of a server log is a banner: show the lines the expectation is about
+            if (
+                "log" in exp and isinstance(got, str)
+            ):  # the head of a server log is a banner: show the lines the expectation is about
                 words = re.findall(r"[A-Za-z]{4,}", str(exp[op]))
-                lines = [ln.strip()[:200] for ln in got.splitlines() if any(w.lower() in ln.lower() for w in words)][:4]
+                lines = [
+                    ln.strip()[:200]
+                    for ln in got.splitlines()
+                    if any(w.lower() in ln.lower() for w in words)
+                ][:4]
                 shown = " | ".join(lines) if lines else shown
             return f"{label} = {shown!r} fails {op} {exp[op]!r}"
     return None

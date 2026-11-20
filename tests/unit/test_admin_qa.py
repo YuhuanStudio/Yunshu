@@ -137,8 +137,20 @@ def test_admin_permission_is_required(client, store, monkeypatch):
 
 def test_trends_series_are_oldest_first_per_cell_metric_model(client, store):
     data = client.get("/v1/yunshu/qa/trends").json()["data"]
-    assert [(s["cell_id"], s["metric"], s["model"]) for s in data] == [("ok", "decode_tps", "m")]
+    assert [(s["cell_id"], s["metric"], s["model"]) for s in data] == [
+        ("ok", "decode_tps", "m")
+    ]
     assert [p["value"] for p in data[0]["points"]] == [10.0, 12.5]
     assert data[0]["points"][-1]["commit"] == "abc123def"
-    assert client.get("/v1/yunshu/qa/trends", params={"model": "other"}).json()["data"] == []
-    assert len(client.get("/v1/yunshu/qa/trends", params={"limit": 2}).json()["data"][0]["points"]) == 2
+    assert (
+        client.get("/v1/yunshu/qa/trends", params={"model": "other"}).json()["data"]
+        == []
+    )
+    assert (
+        len(
+            client.get("/v1/yunshu/qa/trends", params={"limit": 2}).json()["data"][0][
+                "points"
+            ]
+        )
+        == 2
+    )

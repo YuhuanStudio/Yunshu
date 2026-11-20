@@ -33,21 +33,32 @@ def parse_bytes(text: str) -> list[Line]:
         f = line.split("\t")
         if len(f) != 4:
             raise ValueError(f"bytes line {n}: {len(f)} fields, want 4: {line[:80]!r}")
-        ids = tuple((int(a), int(b)) for a, b in (p.split(":") for p in f[3].split(",") if p))
+        ids = tuple(
+            (int(a), int(b)) for a, b in (p.split(":") for p in f[3].split(",") if p)
+        )
         out.append(Line(int(f[0]), int(f[1]), int(f[2]), ids))
     return out
 
 
-def round_cost(names: list[str], lines: list[Line], bw_gbps: float = BW_GBPS, floor_us: float = FLOOR_US) -> dict:
+def round_cost(
+    names: list[str],
+    lines: list[Line],
+    bw_gbps: float = BW_GBPS,
+    floor_us: float = FLOOR_US,
+) -> dict:
     """{dispatches, bytes, bytes_unique, predicted_us, by_kernel}: bytes are summed per dispatch (traffic), ``bytes_unique`` counts each
     allocation once (the working set); ``by_kernel`` lists the 8 kernels with the most predicted time."""
     if len(names) != len(lines):
-        raise ValueError(f"{len(names)} dispatches but {len(lines)} byte lines: the two dumps are not of the same capture")
+        raise ValueError(
+            f"{len(names)} dispatches but {len(lines)} byte lines: the two dumps are not of the same capture"
+        )
     per: dict[str, float] = {}
     total_us = 0.0
     seen: dict[int, int] = {}
     for nm, ln in zip(names, lines, strict=True):
-        us = max(ln.bound / (bw_gbps * 1e3), floor_us)  # bytes / (GB/s * 1e3) = microseconds
+        us = max(
+            ln.bound / (bw_gbps * 1e3), floor_us
+        )  # bytes / (GB/s * 1e3) = microseconds
         per[nm] = per.get(nm, 0.0) + us
         total_us += us
         for i, sz in ln.ids:
@@ -73,4 +84,11 @@ def compare_costs(base: dict, cand: dict, names_changed: bool) -> dict:
         why = f"predicted round time moves {delta:+.2f} % (>= {MOVES_PCT:g} %)"
     else:
         why = f"predicted round time moves {delta:+.2f} % (< {MOVES_PCT:g} %)"
-    return {"base_us": b, "cand_us": c, "delta_pct": round(delta, 3), "bytes_delta": cand["bytes"] - base["bytes"], "wall_pairs": moves, "why": why}
+    return {
+        "base_us": b,
+        "cand_us": c,
+        "delta_pct": round(delta, 3),
+        "bytes_delta": cand["bytes"] - base["bytes"],
+        "wall_pairs": moves,
+        "why": why,
+    }

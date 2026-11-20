@@ -21,7 +21,9 @@ def spec_counts(x_yunshu: dict | None) -> dict:
     """One response's speculation counters from its ``x_yunshu`` object (``missing`` 1 when the response carried none)."""
     if not isinstance(x_yunshu, dict) or "speculative" not in x_yunshu:
         return {**SPEC_ZERO, "responses": 1, "missing": 1}
-    spec = x_yunshu["speculative"] or {}  # spec off is null; the engine reports drafted None for zero
+    spec = (
+        x_yunshu["speculative"] or {}
+    )  # spec off is null; the engine reports drafted None for zero
     return {
         **SPEC_ZERO,
         "responses": 1,
@@ -163,7 +165,13 @@ def thinking_off(c: dict) -> dict:
     )
 
 
-def timed_stream(client, model: str, prompt: str, max_tokens: int = 48, messages: list[dict] | None = None) -> dict:
+def timed_stream(
+    client,
+    model: str,
+    prompt: str,
+    max_tokens: int = 48,
+    messages: list[dict] | None = None,
+) -> dict:
     """One greedy streamed completion: TTFT (s), decode tokens/s after the first token, the token strings and the reply text.
     ``messages`` replaces the single user turn (a follow-up turn carries the conversation so far)."""
     body = {

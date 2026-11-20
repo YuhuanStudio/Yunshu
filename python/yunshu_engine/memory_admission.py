@@ -715,11 +715,19 @@ class ResidentPlan:
     context_bytes: int  # the gate's estimate (with its margin) for one prompt of the planned context
     working: int
     weights_resident: int  # weight bytes held at this share
-    outside: int = 0  # process footprint outside the Metal working set (see outside_metal_bytes)
+    outside: int = (
+        0  # process footprint outside the Metal working set (see outside_metal_bytes)
+    )
 
     @property
     def used(self) -> int:
-        return self.weights_resident + self.context_bytes + self.working + self.reserve + self.outside
+        return (
+            self.weights_resident
+            + self.context_bytes
+            + self.working
+            + self.reserve
+            + self.outside
+        )
 
     def describe(self) -> str:
         g = GIB
@@ -735,12 +743,16 @@ class ResidentPlan:
 HOST_READ_COPIES = 2  # a streamed layer's missing experts exist twice on the host: the read buffer and its packed-slice copy
 
 
-def outside_metal_bytes(weights_bytes: int, experts_bytes: int, layer_expert_bytes: int) -> int:
+def outside_metal_bytes(
+    weights_bytes: int, experts_bytes: int, layer_expert_bytes: int
+) -> int:
     """Process footprint a streamed model holds beyond what Metal reports (MLX active): the checkpoint's non-expert
     weights (the checkpoint's memory-mapped files and their bookkeeping) and the host buffers of one layer's expert reads
     (``HOST_READ_COPIES`` x the layer's expert bytes). GLM-5.3 oQ2e: 15.0 + 2 x 2.09 = 19.2 GiB, against the footprint
     minus MLX-active recorded in estream-diag-fu2..6 (8.8 to 19.3 GiB, 11 to 15.5 steady)."""
-    return max(0, weights_bytes - experts_bytes) + HOST_READ_COPIES * max(0, layer_expert_bytes)
+    return max(0, weights_bytes - experts_bytes) + HOST_READ_COPIES * max(
+        0, layer_expert_bytes
+    )
 
 
 def recurrent_state_bytes(config: dict) -> int:
@@ -750,7 +762,9 @@ def recurrent_state_bytes(config: dict) -> int:
     lin = tc.get("linear_attn_config") or {}
     if not lin:
         return 0
-    layers = len(lin.get("kda_layers") or []) or sum(1 for t in (tc.get("layer_types") or []) if "linear" in str(t))
+    layers = len(lin.get("kda_layers") or []) or sum(
+        1 for t in (tc.get("layer_types") or []) if "linear" in str(t)
+    )
     heads = int(lin.get("num_heads") or 0)
     hd = int(lin.get("head_dim") or 0)
     return layers * heads * hd * hd * 4
@@ -781,7 +795,9 @@ def plan_resident(
     gate = MemoryGate(
         kv_per_token=kv_bytes_per_token(config),
         act_per_token=activation_bytes_per_token(config),
-        attn_heads=int((config.get("text_config") or config).get("num_attention_heads") or 0),
+        attn_heads=int(
+            (config.get("text_config") or config).get("num_attention_heads") or 0
+        ),
     )
     if snapshot_ckpts:  # the generic layer's layer-major prefill: checkpoint snapshots held during a step
         from .expert_stream import APC_GRID, STEP_TOKENS
@@ -792,7 +808,9 @@ def plan_resident(
     context_bytes = int(gate.estimate(context_tokens, 0) * (1 + ESTIMATE_MARGIN))
     working = int(MIN_WORKING_GIB * GIB) + max(0, apc_bytes)
     room = limit - reserve_bytes - working - context_bytes
-    plan = ResidentPlan(0.0, limit, reserve_bytes, context_bytes, working, weights_bytes)
+    plan = ResidentPlan(
+        0.0, limit, reserve_bytes, context_bytes, working, weights_bytes
+    )
     if weights_bytes <= room or experts_bytes <= 0:
         return plan  # fits resident: unchanged by the outside-Metal term (not measured for resident loads)
     fixed = weights_bytes - experts_bytes
@@ -851,10 +869,15 @@ def build_gate(
         the load-time plan reserves that allowance). The freed-buffer cache is reclaimable (counted by ``available``)."""
         import mlx.core as mx
 
-        limit = gate_limit(ceiling_gb, mx.device_info().get("max_recommended_working_set_size"))
+        limit = gate_limit(
+            ceiling_gb, mx.device_info().get("max_recommended_working_set_size")
+        )
         if limit is None:
             return None
-        return limit - max(int(mx.get_active_memory()), process_footprint() - int(mx.get_cache_memory()))
+        return limit - max(
+            int(mx.get_active_memory()),
+            process_footprint() - int(mx.get_cache_memory()),
+        )
 
     gate = MemoryGate(
         kv_per_token=kv,
