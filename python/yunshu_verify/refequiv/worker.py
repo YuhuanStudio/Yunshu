@@ -164,10 +164,20 @@ async def run(args) -> int:
     from yunshu_engine.types import EngineConfig
     from yunshu_engine.vlm_engine import VLMEngine
 
+    def set_setting(suffix: str, value) -> None:
+        # the trees under test span the setting rename: current spelling first, then the pre-rename one
+        for prefix in ("YUNSHU_", "YUNSHU_" + "VLM_"):
+            try:
+                settings.set_override(prefix + suffix, value)
+                return
+            except KeyError:
+                continue
+        raise KeyError(suffix)
+
     cdll = load_lib()
     if args.mode == "mtp":
-        settings.set_override("YUNSHU_VLM_DRAFT", "mtp")
-    settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", 1.0)
+        set_setting("DRAFT", "mtp")
+    set_setting("APC_MEMORY_GB", 1.0)
     engine = VLMEngine(args.model, EngineConfig(prefill_step_size=2048))
     await engine.start()
     tok = engine._processor.tokenizer

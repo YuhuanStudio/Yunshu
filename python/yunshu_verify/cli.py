@@ -27,7 +27,7 @@ from . import (
 from . import coverage as cov
 from .gpuq import Gpuq
 from .sources.models import load_catalog
-from .store import ResultStore
+from .store import ResultStore, default_root
 
 STATUS_ORDER = ("mapped", "excluded", "legacy", "baseline", "unmapped")
 
@@ -496,7 +496,7 @@ def cmd_refequiv(a) -> int:
         print(f"refequiv tool tree: {queue.TREE}")
     tool_tree = queue.TREE
     modes = a.mode or ["mtp"] + (["dflash"] if "dflash" in entry.get("traits", ()) else [])
-    out = Path(a.results or os.environ.get("YUNSHU_VERIFY_RESULTS", "/Volumes/P5Plus/yunshu-build/verify-results")) / "refequiv" / f"{base.commit[:8]}-{cand.commit[:8]}-{entry['id']}.json"
+    out = Path(a.results or default_root()) / "refequiv" / f"{base.commit[:8]}-{cand.commit[:8]}-{entry['id']}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     argv = [sys.executable, "-m", "yunshu_verify.refequiv.runner", "--base-tree", str(base.path), "--cand-tree", str(cand.path),
             "--model", str(model_dir), "--reps", str(a.reps), "--steps", str(a.steps), "--out", str(out)]  # fmt: skip
