@@ -186,6 +186,22 @@ prompts = [
   {name = "prose", text = "Write a long, detailed essay about the history of the printing press and its effect on science. Do not stop early."},
 ]
 
+[cell.ab_proxy]
+covers = ["route:POST /v1/completions", "route:POST /v1/chat/completions"]
+level = "L2"
+kind = "proxy"
+target = ["server"]
+requires = ["chat"]
+tiers = ["ab"]
+est_s = 120
+needle_depths = [0.1, 0.5, 0.9]
+needle_facts = 2300
+max_tokens = 128
+spec_prompts = [
+  {name = "code", text = "Write a complete Python module that implements a thread-safe LRU cache with type hints, docstrings and unit tests. Do not stop early."},
+  {name = "prose", text = "Write a long, detailed essay about the history of the printing press and its effect on science. Do not stop early."},
+]
+
 [cell.ab_memory]
 covers = ["route:POST /v1/chat/completions"]
 level = "L2"

@@ -190,6 +190,20 @@ class ExtraStages:
         return self.memory_stage("memory_long", "ab_memory_long")
 
     # -- longqa
+    def stage_proxy(self) -> dict:
+        """M9 + M10: teacher-forced needle logprob at fixed depths and mean accepted length per round on fixed greedy prompts, base vs cand."""
+        from .executors import proxy
+
+        cell = "ab_proxy"
+        fail, infra = self.hard([cell], ("base", "cand"), timing=False)
+        if fail or infra:
+            return self.stage_result("proxy", fail, infra, {})
+        b, c = self.capture("base", cell), self.capture("cand", cell)
+        if b is None or c is None:
+            return self.stage_result("proxy", [], ["the base or candidate proxy capture is missing"], {})
+        r = proxy.compare(b, c)
+        return self.stage_result("proxy", r["moved"], [], r["numbers"])
+
     def stage_longqa(self) -> dict:
         cell = "ab_needle"
         fail, infra = self.hard([cell], ("base", "cand"), timing=False)

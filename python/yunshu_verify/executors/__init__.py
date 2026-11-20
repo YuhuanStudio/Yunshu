@@ -77,6 +77,7 @@ MODULES = (
     "restart_case",
     "compact_history",
     "engagement_case",
+    "proxy",
 )
 _RUN: dict[str, Callable] = {}
 _VALIDATE: dict[str, Callable] = {}

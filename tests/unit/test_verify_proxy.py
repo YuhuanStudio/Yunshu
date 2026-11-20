@@ -1,0 +1,115 @@
+"""M9 + M10: the proxy executor (needle logprob, mean accepted length) and its A/B comparison."""
+
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+
+from yunshu_verify import executors  # noqa: E402
+from yunshu_verify.executors import Ctx, Fail, proxy  # noqa: E402
+from yunshu_verify.spec import Cell  # noqa: E402
+
+GOLD_IDS = [22, 23, 24, 25]
+
+
+def _resp(j, status=200):
+    return SimpleNamespace(status_code=status, text=str(j), json=lambda: j)
+
+
+class Client:
+    def __init__(self, lp=-0.5, spec=None, ids=GOLD_IDS, rows_ids=None):
+        self.lp, self.spec, self.ids, self.rows_ids = lp, spec, ids, rows_ids or ids
+        self.paths = []
+
+    def get(self, path, **k):
+        return _resp({})
+
+    def post(self, path, json=None, **k):
+        self.paths.append(path)
+        if path == "/v1/tokenize":
+            return _resp({"tokens": self.ids})
+        if path == "/v1/completions":
+            rows = [
+                None,
+                *({"token_id": 1, "logprob": -9.0} for _ in range(5)),
+                *({"token_id": i, "logprob": self.lp} for i in self.rows_ids),
+            ]
+            return _resp({"choices": [{"prompt_logprobs": rows}]})
+        return _resp(
+            {
+                "choices": [{"message": {"content": "x"}}],
+                "x_yunshu": {"speculative": self.spec},
+            }
+        )
+
+
+def _cell(**p):
+    return Cell(id="ab_proxy", covers=("x",), level="L2", kind="proxy", params=p)
+
+
+def _ctx(client, sink=None):
+    return Ctx(
+        client=client, vars={"model": "m"}, notes={"ab_sink": sink} if sink else {}
+    )
+
+
+def test_needle_logprob_is_the_sum_over_the_gold_tokens_and_goes_to_the_sink():
+    got = {}
+    out = proxy.run(
+        _cell(needle_depths=[0.5], needle_facts=60),
+        _ctx(Client(lp=-0.5), lambda cid, d: got.update({cid: d})),
+    )
+    assert (
+        out.evidence["needle_lp"] == {"0.5": -2.0} and got["ab_proxy"] == out.evidence
+    )
+
+
+def test_mean_accepted_length_counts_the_bonus_token_and_is_none_without_drafting():
+    spec = {"drafted": 30, "accepted": 20, "rounds": 10}
+    out = proxy.run(
+        _cell(spec_prompts=[{"name": "a", "text": "hi"}]), _ctx(Client(spec=spec))
+    )
+    assert out.evidence["mal"] == {"a": 3.0}
+    out = proxy.run(
+        _cell(spec_prompts=[{"name": "a", "text": "hi"}]), _ctx(Client(spec=None))
+    )
+    assert out.evidence["mal"] == {"a": None}
+
+
+def test_gold_tokens_that_do_not_match_the_prompt_tokens_fail_closed():
+    with pytest.raises(Fail, match="gold token"):
+        proxy.run(
+            _cell(needle_depths=[0.5], needle_facts=60),
+            _ctx(Client(rows_ids=[1, 2, 3, 4])),
+        )
+
+
+def test_compare_flags_a_moved_needle_a_moved_length_and_a_one_sided_drafter():
+    base = {"needle_lp": {"0.5": -2.0}, "mal": {"a": 3.0, "b": 2.0}}
+    assert proxy.compare(
+        base, {"needle_lp": {"0.5": -2.01}, "mal": {"a": 3.02, "b": 2.0}}
+    )["ok"]
+    r = proxy.compare(base, {"needle_lp": {"0.5": -2.5}, "mal": {"a": 3.0, "b": None}})
+    assert (
+        not r["ok"]
+        and len(r["moved"]) == 2
+        and "needle_lp 0.5" in r["moved"][0]
+        and "one arm" in r["moved"][1]
+    )
+
+
+def test_validate_refuses_an_empty_or_malformed_proxy_spec():
+    executors._load()
+    v = executors._VALIDATE["proxy"]
+    for bad in (
+        {},
+        {"needle_depths": [2]},
+        {"spec_prompts": [{"name": "a"}]},
+        {"needle_depths": [0.5], "needle_facts": 5},
+    ):
+        with pytest.raises(ValueError):
+            v(_cell(**bad))
+    v(_cell(needle_depths=[0.5]))
