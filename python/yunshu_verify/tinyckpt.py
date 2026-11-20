@@ -640,12 +640,12 @@ def build_ple_variants(src: Path, ref_out: Path, fp8_out: Path) -> dict:
 
     cfg = json.loads((src / "config.json").read_text())
     quant = dict(cfg.get("quantization") or cfg.get("quantization_config") or {})
-    weights = mx.load(str(src / "model.safetensors"))
-    shards = sorted(
+    weights = cast("dict[str, Any]", mx.load(str(src / "model.safetensors")))
+    shards: list[str] = sorted(
         (k for k in weights if PLE_SHARD_RE.match(k)),
         key=lambda k: (
-            PLE_SHARD_RE.match(k).group(1),
-            int(PLE_SHARD_RE.match(k).group(2)),
+            cast(re.Match[str], PLE_SHARD_RE.match(k)).group(1),
+            int(cast(re.Match[str], PLE_SHARD_RE.match(k)).group(2)),
         ),
     )
     if not shards:
@@ -676,16 +676,17 @@ def build_ple_variants(src: Path, ref_out: Path, fp8_out: Path) -> dict:
     # FP8 variant: the bf16 shards become shard_N.weight bytes; one scale per table (layer)
     layers: dict[str, list[str]] = {}
     for key in shards:
-        m = PLE_SHARD_RE.match(key)
+        m = cast(re.Match[str], PLE_SHARD_RE.match(key))
         layers.setdefault(m.group(1), []).append(key)
     for table_prefix, keys in layers.items():
         peak = max(
-            float(mx.max(mx.abs(dequant[k].astype(mx.float32))).item()) for k in keys
+            float(cast(float, mx.max(mx.abs(dequant[k].astype(mx.float32))).item()))
+            for k in keys
         )
         scale = mx.array(peak / 448.0, dtype=mx.float32).astype(mx.bfloat16)
-        s = float(scale.astype(mx.float32).item())
+        s = float(cast(float, scale.astype(mx.float32).item()))
         for key in keys:
-            m = PLE_SHARD_RE.match(key)
+            m = cast(re.Match[str], PLE_SHARD_RE.match(key))
             bits = mx.to_fp8(dequant[key].astype(mx.float32) / s)
             fp8[f"{table_prefix}.shard_{m.group(2)}.weight"] = bits.astype(mx.uint8)
         fp8[f"{table_prefix}.weight_scale"] = scale
@@ -729,7 +730,10 @@ def build_ple_variants(src: Path, ref_out: Path, fp8_out: Path) -> dict:
                     shutil.copy2(f, out / f.name)
         return {"tensors": len(tensors), "out": str(out)}
 
-    report = {"ref": write(ref_out, ref, None), "fp8": write(fp8_out, fp8, "fp8")}
+    report: dict[str, Any] = {
+        "ref": write(ref_out, ref, None),
+        "fp8": write(fp8_out, fp8, "fp8"),
+    }
     report["table_layers"] = sorted(layers)
     return report
 

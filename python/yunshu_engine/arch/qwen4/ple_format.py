@@ -23,7 +23,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, cast
 
 NONE, BF16, AFFINE, FP8 = "none", "bf16", "affine", "fp8"
 
@@ -88,7 +88,7 @@ def fp8_table_layers(keys) -> set[str]:
     out = set()
     for key in keys:
         if _FP8_SHARD.search(key):
-            out.add(_LAYER_PREFIX.match(key).group(1))
+            out.add(cast(re.Match[str], _LAYER_PREFIX.match(key)).group(1))
     return out
 
 
