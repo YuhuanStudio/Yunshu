@@ -26,6 +26,7 @@ from . import trace_diff as td
 
 DYLIB = "/Volumes/P5Plus/yunshu-build/metalrt/libmetalrt_trace3.dylib"
 WORKER = Path(__file__).with_name("worker.py")
+PROCESS_SPREAD = 0.10  # measured: a tree against itself, cand-base median -2.0 ms of 19 ms (slice2 dflash, 11-20)
 
 
 class Worker:
@@ -107,7 +108,9 @@ def compare(
     # noise of the same measurement: consecutive base reps are a base-vs-base pair (no real difference between them)
     be, bo = b[0::2], b[1::2]
     aa = td.median_diff_ci(be[: len(bo)], bo[: len(be)])
-    thr = td.threshold_from_noise(aa, floor_us=floor_us)
+    # two engine processes of the SAME tree differ in host time by a few percent (memory layout, allocator state); the in-process
+    # base-vs-base noise cannot see that, so the threshold never goes below PROCESS_SPREAD of the host time (call counts stay exact)
+    thr = td.threshold_from_noise(aa, floor_us=max(floor_us, PROCESS_SPREAD * statistics.median(b)))
     verdict_host = td.host_verdict(ci, thr)
     equal = all(t["equal"] for t in traces.values())
     run_pairs, why = td.needs_speed_pairs(equal, counts["equal"], verdict_host)

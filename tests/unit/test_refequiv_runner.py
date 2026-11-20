@@ -234,3 +234,9 @@ def test_worker_pins_the_depth_model_to_its_priors(monkeypatch):
     d = RoundDriver()
     d.chain_ms = 7.0
     assert c.points == {} and d.chain_ms == 0.0
+
+
+def test_a_few_percent_of_process_to_process_host_spread_is_not_unclear(tmp_path):
+    """slice2 dflash 11-20: the same tree against itself differed by 2 ms of 19; the in-process noise alone called it unclear."""
+    r = run({"base_us": 1060.0}, tmp_path)
+    assert r["status"] == "PASS" and r["host_us_per_round"]["verdict"] == "same" and not r["speed_pairs"]
