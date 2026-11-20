@@ -194,6 +194,8 @@ async def run(args) -> int:
     if args.mode == "mtp":
         set_setting("DRAFT", "mtp")
     set_setting("APC_MEMORY_GB", 1.0)
+    # the probe prompt is the same text in every process: a persistent SSD tier (the user config) would serve a later process from the earlier one's checkpoints
+    set_setting("APC_DISK", False)
     engine = VLMEngine(args.model, EngineConfig(prefill_step_size=2048))
     await engine.start()
     tok = engine._processor.tokenizer
