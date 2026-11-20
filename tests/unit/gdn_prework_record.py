@@ -30,6 +30,29 @@ def _digest(text) -> str:
 
 
 def record(module_name: str) -> dict:
+    """``record_in_process`` in a fresh interpreter when the module is already imported: importing it builds kernels
+    of its own and of upstream modules, which an earlier test in this process would have done before the spy."""
+    import json
+    import os
+    import subprocess
+    import sys
+
+    if module_name not in sys.modules:
+        return record_in_process(module_name)
+    here = os.path.dirname(os.path.abspath(__file__))
+    src = os.path.abspath(os.path.join(here, "..", "..", "python"))
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([src, here, os.environ.get("PYTHONPATH", "")])}
+    code = (
+        "import json, sys, gdn_prework_record as r; "
+        "print('RECORD ' + json.dumps(r.record_in_process(sys.argv[1])))"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code, module_name], capture_output=True, text=True, env=env, check=True
+    ).stdout
+    return json.loads(next(ln for ln in out.splitlines() if ln.startswith("RECORD "))[7:])
+
+
+def record_in_process(module_name: str) -> dict:
     module = importlib.import_module(module_name)
     made: list[dict] = []
     real = mx.fast.metal_kernel
