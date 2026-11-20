@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from yunshu_engine.vlm_engine import VLMEngine, _config_has_audio
+from yunshu_engine.vlm_engine import VLMEngine
+from yunshu_engine.vlm_load import _config_has_audio
 
 MODELS = Path("/Volumes/P5Plus/models")
 

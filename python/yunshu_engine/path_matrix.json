@@ -404,7 +404,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/vlm_load.py",
               "def _quantize_language_model"
             ]
           ],
@@ -414,7 +414,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/vlm_load.py",
               "def _quantize_language_model"
             ],
             [
@@ -693,7 +693,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/vlm_load.py",
               "install_parallel_reads("
             ]
           ],
@@ -703,7 +703,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/vlm_load.py",
               "install_parallel_reads("
             ]
           ]
@@ -771,7 +771,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/vlm_load.py",
               "gc_policy.install("
             ]
           ]
@@ -780,7 +780,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/vlm_load.py",
               "gc_policy.install("
             ]
           ]
@@ -795,7 +795,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/vlm_load.py",
               "prewarm_for_engine(self)"
             ]
           ]
@@ -804,7 +804,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/vlm_load.py",
               "prewarm_for_engine(self)"
             ]
           ]
@@ -1043,7 +1043,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/vlm_load.py",
               "install_image_fixes"
             ]
           ]
@@ -1233,7 +1233,7 @@
               "text_mode=True"
             ],
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/vlm_load.py",
               "_load_text_checkpoint"
             ]
           ]
@@ -1271,7 +1271,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/vlm_load.py",
               "expert_stream.attach("
             ],
             [
@@ -1284,7 +1284,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/vlm_engine.py",
+              "python/yunshu_engine/vlm_load.py",
               "expert_stream.attach("
             ],
             [
@@ -1930,7 +1930,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/vlm_load.py",
             "install_parallel_reads("
           ]
         ]
@@ -1961,7 +1961,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/vlm_load.py",
             "gc_policy.install("
           ]
         ]
@@ -2062,7 +2062,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/vlm_load.py",
             "prewarm_for_engine(self)"
           ]
         ],
@@ -2082,7 +2082,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/vlm_load.py",
             "install_image_fixes"
           ]
         ],
@@ -2169,7 +2169,7 @@
             "arena.chunks("
           ],
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/vlm_load.py",
             "expert_stream.attach("
           ]
         ]
@@ -2551,7 +2551,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/vlm_load.py",
             "gc_policy.install("
           ]
         ],
@@ -2561,7 +2561,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/vlm_load.py",
             "prewarm_for_engine(self)"
           ]
         ],
@@ -3155,7 +3155,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/vlm_load.py",
             "gc_policy.install("
           ]
         ],
@@ -3165,7 +3165,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/vlm_engine.py",
+            "python/yunshu_engine/vlm_load.py",
             "prewarm_for_engine(self)"
           ]
         ],

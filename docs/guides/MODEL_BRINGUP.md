@@ -184,7 +184,7 @@ Tests: `tests/unit/test_prefill_only_caches.py`, `tests/unit/test_round_driver_g
 
 ### (f) Drafters through the generic layer
 
-Generic drafters are per row and optional, built by `vlm_engine._generic_row_drafters` (`vlm_engine.py:3208`) through
+Generic drafters are per row and optional, built by `vlm_engine._generic_row_drafters` (`vlm_engine.py`) through
 `round_driver/draftlm.build_row_drafters` (`draftlm.py:166`):
 
 - the model-free n-gram / suffix drafter (`round_driver/ngram.py`), enabled by `YUNSHU_NGRAM_DEFAULT` or a per-request

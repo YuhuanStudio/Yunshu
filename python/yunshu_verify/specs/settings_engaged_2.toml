@@ -20,7 +20,7 @@ step = [
   ]},
 ]
 
-# python/yunshu_engine/vlm_engine.py:3022 (warm_gb = budget * share) and vlm_engine.py:3050 (RAM cap = budget - warm_gb),
+# python/yunshu_engine/vlm_engine.py (warm_gb = budget * share) and vlm_engine.py (RAM cap = budget - warm_gb),
 # via GET /v1/yunshu/cache/tiers (apc_manager.py:3460 warm cap_bytes). int8 is used only to create the warm tier (the lossy
 # modes need no zstd); no output is checked. Share 0.2 of 2 GiB gives a 0.4 GiB warm tier (the default 0.4 would give 0.8 GiB).
 [cell.setting_vlm_apc_warm_share]

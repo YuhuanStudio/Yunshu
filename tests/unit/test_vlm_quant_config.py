@@ -11,7 +11,7 @@ from __future__ import annotations
 import inspect
 
 from yunshu_engine import vlm_engine
-from yunshu_engine.vlm_engine import _derive_vlm_quantization
+from yunshu_engine.vlm_load import _derive_vlm_quantization
 
 
 def test_top_level_quantization_passthrough():

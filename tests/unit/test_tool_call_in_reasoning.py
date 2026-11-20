@@ -106,7 +106,7 @@ def test_tools_declared_without_grammar_spec_also_ends_reasoning():
 
 
 def test_external_ple_manifest_resolved_against_model_dir(tmp_path):
-    from yunshu_engine.vlm_engine import resolve_external_ple_manifest
+    from yunshu_engine.vlm_load import resolve_external_ple_manifest
 
     cfg = {"text_config": {"ple_storage": {"manifest": "ple-store.json"}}}
     resolve_external_ple_manifest(cfg, tmp_path)
