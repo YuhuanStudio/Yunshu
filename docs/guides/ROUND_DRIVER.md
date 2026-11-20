@@ -6,7 +6,7 @@ Status: the round driver serves every request of every mlx-vlm model, through th
 Qwen3.5 layer (dense and MoE Qwen3.5-family, `forward.py`), the packed Flash-Next layer (Qwen4, `flashnext.py`),
 and the generic layer (`generic.py`, the model's own upstream forward, one call per decoding row; no drafter unless opted in, see below) for every other family
 and for Apple Paravirtual Metal. Speculation (checkpoint MTP head or DFlash2 drafter) runs on the packed layers;
-with `YUNSHU_VLM_DRAFT=off` the driver still serves every request, without drafting, and that is the identity
+with `YUNSHU_DRAFT=off` the driver still serves every request, without drafting, and that is the identity
 reference (spec on == spec off, token for token). DFlash rows share a fair 32-node verify budget
 (`allocate.fair_nodes`) and verify through `verify.py` (packed windows; every matmul through `lane_linear`);
 scheduling uses `serving.work_scheduler.decode_quantum`.

@@ -245,7 +245,7 @@ def install(language_model: Any = None) -> bool:
         from yunshu_engine.blocks import window_store
 
         window_store.set_budget(
-            int(float(settings.get("YUNSHU_VLM_APC_DRAFT_WINDOW_GB") or 0) * (1 << 30))
+            int(float(settings.get("YUNSHU_APC_DRAFT_WINDOW_GB") or 0) * (1 << 30))
         )
     except Exception:  # lossless fallback: suffix-only drafter context after a hit
         import logging

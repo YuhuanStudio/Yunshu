@@ -70,7 +70,7 @@ Both paths reuse the KV cache of an earlier prompt that shares a prefix with the
 For the Qwen3.5 family on the VLM runner (model types `qwen3_5`, `qwen3_6` and `qwen3_5_moe`), decoding can draft several tokens and verify them in one forward pass:
 
 - **MTP**: draft with the checkpoint's own multi-token-prediction head. This is the default (`YUNSHU_MTP`), with a default block of 6 tokens (`YUNSHU_MTP_BLOCK_SIZE`).
-- **DFlash**: draft with an external block-diffusion drafter. `YUNSHU_VLM_DRAFT` points at a drafter directory, forces `mtp`, or turns drafting `off`; when unset, a matching drafter found in the models directory or the Hugging Face cache is used.
+- **DFlash**: draft with an external block-diffusion drafter. `YUNSHU_DRAFT` points at a drafter directory, forces `mtp`, or turns drafting `off`; when unset, a matching drafter found in the models directory or the Hugging Face cache is used.
 
 Speculative decoding runs on the round driver's packed rows, so concurrent requests draft too. Other model families use the generic paths without speculation.
 

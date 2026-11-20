@@ -274,7 +274,7 @@ def run_flash(a, mx, tracer):
     from yunshu_engine.engine import Engine
 
     async def go():
-        settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", 1.0)
+        settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
         engine = Engine(str(a.model), EngineConfig(prefill_step_size=512))
         await engine.start()
         lm = engine._model.language_model
@@ -335,7 +335,7 @@ def run_flashverify(a, mx, tracer):
     from yunshu_engine.engine import Engine
 
     async def go():
-        settings.set_override("YUNSHU_VLM_DRAFT", "off")
+        settings.set_override("YUNSHU_DRAFT", "off")
         # the oQ3e pack's 6-bit head makes configure_lane refuse the load; this probe times the verify forward only
         from yunshu_engine.arch.qwen4 import mtp as qwen4_mtp
 
@@ -351,7 +351,7 @@ def run_flashverify(a, mx, tracer):
                 )  # the 95 GB load is silent for minutes (gpuq stall rule)
 
         threading.Thread(target=heartbeat, daemon=True).start()
-        settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", 1.0)
+        settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
         engine = Engine(str(a.model), EngineConfig(prefill_step_size=512))
         await engine.start()
         alive.set()

@@ -70,7 +70,7 @@ Runner 只產出 token id。解碼成文字、stop 字串、思考狀態與交�
 對 VLM runner 上的 Qwen3.5 家族（model type 為 `qwen3_5`、`qwen3_6` 與 `qwen3_5_moe`），解碼可以先草擬數個 token，再用一次前向傳遞驗證：
 
 - **MTP**：使用檢查點自帶的 multi-token-prediction head 草擬。這是預設（`YUNSHU_MTP`），預設區塊大小為 6 個 token（`YUNSHU_MTP_BLOCK_SIZE`）。
-- **DFlash**：使用外部的 block-diffusion 草擬器。`YUNSHU_VLM_DRAFT` 可指向草擬器目錄、強制使用 `mtp`，或設為 `off` 關閉草擬；未設定時，會使用在模型目錄或 Hugging Face 快取中找到的相符草擬器。
+- **DFlash**：使用外部的 block-diffusion 草擬器。`YUNSHU_DRAFT` 可指向草擬器目錄、強制使用 `mtp`，或設為 `off` 關閉草擬；未設定時，會使用在模型目錄或 Hugging Face 快取中找到的相符草擬器。
 
 推測解碼在 round driver 的封裝 row 上執行，因此並行請求也會起草。其他模型家族使用 generic 層，不做推測。
 

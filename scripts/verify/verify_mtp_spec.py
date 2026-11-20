@@ -56,7 +56,7 @@ async def main(model: str) -> int:
     from yunshu_engine import settings
     from yunshu_engine.engine import Engine
 
-    settings.set_override("YUNSHU_VLM_DRAFT", "mtp")
+    settings.set_override("YUNSHU_DRAFT", "mtp")
     engine = Engine(model)
     try:
         await engine.start()

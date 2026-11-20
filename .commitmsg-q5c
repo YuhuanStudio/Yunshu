@@ -1,0 +1,31 @@
+settings: rename the 15 YUNSHU_VLM_* settings to their shared names (no alias)
+
+Q-5 settings half. The engine is not VLM-only, so the settings that every model
+uses leave the VLM prefix:
+
+- YUNSHU_VLM_APC_* (11 names) -> YUNSHU_APC_*
+- YUNSHU_VLM_DRAFT -> YUNSHU_DRAFT
+- YUNSHU_VLM_MAX_IMAGE_BYTES / _MAX_VIDEO_BYTES / _INSECURE_SSL -> YUNSHU_MEDIA_*
+
+No alias, no compatibility layer, no deprecation period (0.1.x). An old name is an
+ordinary unknown setting: settings.unknown_names reports it with close matches.
+
+Every reference is rewritten in this one commit, token-exact (word-bounded, so
+YUNSHU_VLM_APC_DISK does not touch _DIR / _GB / _TIERS): 215 tracked files, code,
+tests, scripts, specs, registries (path_matrix.json, exclusions.toml manifest ids,
+parity.toml), verify harness env passthrough and default, frontend i18n settingdesc
+keys in en / zh-CN / zh-TW, frontend docs, and docs/ guides. Not rewritten, by
+policy: docs/research (not tracked), docs/archive/legacy_vlm_loop, the historical
+release-notes patch, and the existing CHANGELOG entries. The 14 other YUNSHU_VLM_*
+names appear only in those history files; they were never settings.
+
+Adds: CHANGELOG [Unreleased] one breaking line listing old -> new; static scan test
+(no old spelling under python/, tests/, scripts/); registry test that no old name is
+registered and an old name in the environment is an unknown setting.
+docs/CONFIGURATION.md regenerated with scripts/gen_config_docs.py (--check clean).
+
+Not in this commit: log / metric / group labels that still say "vlm" (the vlm-runner
+group, VLM runner wording in descriptions). They are external consumers and are listed
+for a separate change.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>

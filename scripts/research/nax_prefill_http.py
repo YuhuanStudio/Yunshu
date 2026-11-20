@@ -120,7 +120,7 @@ atexit.register(lambda: print('NAX_DISPATCH_RECEIPT ' + json.dumps(dict(arm={a.a
     try:
         server = t.Srv(
             "yunshu",
-            {"YUNSHU_VLM_DRAFT": "mtp", "YUNSHU_VLM_APC_DISK": "0"},
+            {"YUNSHU_DRAFT": "mtp", "YUNSHU_APC_DISK": "0"},
             a.out.stem,
         )
         t.send(server.url, t.req(server.model, "Say hi.", 24, seed=1234))

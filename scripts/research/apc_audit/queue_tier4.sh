@@ -32,30 +32,30 @@ submit() { # label timeout -- args...
 
 case $JOB in
   smoke) submit smoke 15 -- --scenario multi --sessions 2 --target 12000 --step 2000 --gap-s 5 --deadline-min 12 \
-           --env YUNSHU_VLM_APC_MEMORY_GB=1.5 --env YUNSHU_VLM_APC_DISK_DIR=$SCRATCH/smoke-t0 --env YUNSHU_VLM_APC_DISK_GB=1.2 \
-           --env "YUNSHU_VLM_APC_DISK_TIERS=$SCRATCH/smoke-t1@4,$SCRATCH/smoke-t2@8!sim=150/12" ;;
+           --env YUNSHU_APC_MEMORY_GB=1.5 --env YUNSHU_APC_DISK_DIR=$SCRATCH/smoke-t0 --env YUNSHU_APC_DISK_GB=1.2 \
+           --env "YUNSHU_APC_DISK_TIERS=$SCRATCH/smoke-t1@4,$SCRATCH/smoke-t2@8!sim=150/12" ;;
   smoke-base) submit smoke-base 15 -- --scenario multi --sessions 2 --target 12000 --step 2000 --gap-s 5 --deadline-min 12 \
-           --env YUNSHU_VLM_APC_MEMORY_GB=1.5 --env YUNSHU_VLM_APC_DISK_DIR=$SCRATCH/smoke-b0 ;;
-  small-base)     submit small-base 55 -- $MULTI --env YUNSHU_VLM_APC_MEMORY_GB=$SMALL --env YUNSHU_VLM_APC_DISK_DIR=$SCRATCH/small-base ;;
-  small-nodisk)   submit small-nodisk 55 -- $MULTI --env YUNSHU_VLM_APC_MEMORY_GB=$SMALL --env YUNSHU_VLM_APC_DISK=0 ;;
-  small-warm)     submit small-warm 55 -- $MULTI --env YUNSHU_VLM_APC_MEMORY_GB=$SMALL --env YUNSHU_VLM_APC_DISK_DIR=$SCRATCH/small-warm \
-                    --env YUNSHU_VLM_APC_WARM=lossless ;;
-  small-warm-int8) submit small-warm-int8 55 -- $MULTI --env YUNSHU_VLM_APC_MEMORY_GB=$SMALL --env YUNSHU_VLM_APC_DISK_DIR=$SCRATCH/small-warm8 \
-                    --env YUNSHU_VLM_APC_WARM=int8 ;;
-  large-base)     submit large-base 55 -- $MULTI --env YUNSHU_VLM_APC_MEMORY_GB=32 --env YUNSHU_VLM_APC_DISK_DIR=$SCRATCH/large-base ;;
-  small-tiers)    submit small-tiers 55 -- $MULTI --env YUNSHU_VLM_APC_MEMORY_GB=$SMALL --env YUNSHU_VLM_APC_DISK_DIR=$INTERNAL \
-                    --env YUNSHU_VLM_APC_DISK_GB=3 \
-                    --env "YUNSHU_VLM_APC_DISK_TIERS=$SCRATCH/tb4-tier@6,$SCRATCH/hdd-tier@40!sim=150/12" ;;
-  small-tiers-warm) submit small-tiers-warm 55 -- $MULTI --env YUNSHU_VLM_APC_MEMORY_GB=$SMALL --env YUNSHU_VLM_APC_DISK_DIR=$INTERNAL \
-                    --env YUNSHU_VLM_APC_DISK_GB=3 --env YUNSHU_VLM_APC_WARM=lossless \
-                    --env "YUNSHU_VLM_APC_DISK_TIERS=$SCRATCH/tb4-tier@6,$SCRATCH/hdd-tier@40!sim=150/12" ;;
-  hdd-only)       submit hdd-only 55 -- $MULTI --env YUNSHU_VLM_APC_MEMORY_GB=$SMALL --env YUNSHU_VLM_APC_DISK_DIR=$SCRATCH/hdd-t0 \
-                    --env YUNSHU_VLM_APC_DISK_GB=3 --env "YUNSHU_VLM_APC_DISK_TIERS=$SCRATCH/hdd-only-tier@40!sim=150/12" ;;
+           --env YUNSHU_APC_MEMORY_GB=1.5 --env YUNSHU_APC_DISK_DIR=$SCRATCH/smoke-b0 ;;
+  small-base)     submit small-base 55 -- $MULTI --env YUNSHU_APC_MEMORY_GB=$SMALL --env YUNSHU_APC_DISK_DIR=$SCRATCH/small-base ;;
+  small-nodisk)   submit small-nodisk 55 -- $MULTI --env YUNSHU_APC_MEMORY_GB=$SMALL --env YUNSHU_APC_DISK=0 ;;
+  small-warm)     submit small-warm 55 -- $MULTI --env YUNSHU_APC_MEMORY_GB=$SMALL --env YUNSHU_APC_DISK_DIR=$SCRATCH/small-warm \
+                    --env YUNSHU_APC_WARM=lossless ;;
+  small-warm-int8) submit small-warm-int8 55 -- $MULTI --env YUNSHU_APC_MEMORY_GB=$SMALL --env YUNSHU_APC_DISK_DIR=$SCRATCH/small-warm8 \
+                    --env YUNSHU_APC_WARM=int8 ;;
+  large-base)     submit large-base 55 -- $MULTI --env YUNSHU_APC_MEMORY_GB=32 --env YUNSHU_APC_DISK_DIR=$SCRATCH/large-base ;;
+  small-tiers)    submit small-tiers 55 -- $MULTI --env YUNSHU_APC_MEMORY_GB=$SMALL --env YUNSHU_APC_DISK_DIR=$INTERNAL \
+                    --env YUNSHU_APC_DISK_GB=3 \
+                    --env "YUNSHU_APC_DISK_TIERS=$SCRATCH/tb4-tier@6,$SCRATCH/hdd-tier@40!sim=150/12" ;;
+  small-tiers-warm) submit small-tiers-warm 55 -- $MULTI --env YUNSHU_APC_MEMORY_GB=$SMALL --env YUNSHU_APC_DISK_DIR=$INTERNAL \
+                    --env YUNSHU_APC_DISK_GB=3 --env YUNSHU_APC_WARM=lossless \
+                    --env "YUNSHU_APC_DISK_TIERS=$SCRATCH/tb4-tier@6,$SCRATCH/hdd-tier@40!sim=150/12" ;;
+  hdd-only)       submit hdd-only 55 -- $MULTI --env YUNSHU_APC_MEMORY_GB=$SMALL --env YUNSHU_APC_DISK_DIR=$SCRATCH/hdd-t0 \
+                    --env YUNSHU_APC_DISK_GB=3 --env "YUNSHU_APC_DISK_TIERS=$SCRATCH/hdd-only-tier@40!sim=150/12" ;;
   # 6 GiB: the three sessions' newest checkpoints (6.6 GB at 30K) are about HOT + WARM, where WARM can matter
-  mid-base)       submit mid-base 55 -- $MULTI --env YUNSHU_VLM_APC_MEMORY_GB=6 --env YUNSHU_VLM_APC_DISK_DIR=$SCRATCH/mid-base ;;
-  mid-warm)       submit mid-warm 55 -- $MULTI --env YUNSHU_VLM_APC_MEMORY_GB=6 --env YUNSHU_VLM_APC_DISK_DIR=$SCRATCH/mid-warm \
-                    --env YUNSHU_VLM_APC_WARM=lossless ;;
-  mid-warm-int8)  submit mid-warm-int8 55 -- $MULTI --env YUNSHU_VLM_APC_MEMORY_GB=6 --env YUNSHU_VLM_APC_DISK_DIR=$SCRATCH/mid-warm8 \
-                    --env YUNSHU_VLM_APC_WARM=int8 ;;
+  mid-base)       submit mid-base 55 -- $MULTI --env YUNSHU_APC_MEMORY_GB=6 --env YUNSHU_APC_DISK_DIR=$SCRATCH/mid-base ;;
+  mid-warm)       submit mid-warm 55 -- $MULTI --env YUNSHU_APC_MEMORY_GB=6 --env YUNSHU_APC_DISK_DIR=$SCRATCH/mid-warm \
+                    --env YUNSHU_APC_WARM=lossless ;;
+  mid-warm-int8)  submit mid-warm-int8 55 -- $MULTI --env YUNSHU_APC_MEMORY_GB=6 --env YUNSHU_APC_DISK_DIR=$SCRATCH/mid-warm8 \
+                    --env YUNSHU_APC_WARM=int8 ;;
   *) echo "unknown job $JOB"; exit 1 ;;
 esac

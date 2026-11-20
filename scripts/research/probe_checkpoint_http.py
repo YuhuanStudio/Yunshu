@@ -231,7 +231,7 @@ def main():
     launcher.chmod(0o700)
     t.YUNSHU_BIN = str(launcher)
     t.YUNSHU_SRC = str(Path(__file__).resolve().parents[2] / "python")
-    env = {"YUNSHU_VLM_DRAFT": a.draft, "YUNSHU_VLM_APC_DISK": "0"}
+    env = {"YUNSHU_DRAFT": a.draft, "YUNSHU_APC_DISK": "0"}
     if a.mode == "legacy":
         env["YUNSHU_PREFILL_BUFFER_CACHE_GB"] = "0"
     server = None

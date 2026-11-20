@@ -224,7 +224,7 @@ The generic layer's memory numbers are measured on the real model, not read only
 - **Decision.** `MemoryGate.decide` (`:549`): with no active row, refuse when the estimate exceeds the free Metal working
   set; otherwise hold while headroom is short, pressure is critical, or swap grew by more than `SWAP_GROWTH_BYTES`
   (`:43`, 512 MiB). An idle server always admits its first request. Refusals carry `memory_limit` / `prompt_too_long`.
-- **APC reserve from the same numbers.** Unless `YUNSHU_VLM_APC_RESERVE_GB` is set (`settings.py:204`), the gate's
+- **APC reserve from the same numbers.** Unless `YUNSHU_APC_RESERVE_GB` is set (`settings.py:204`), the gate's
   `apc_reserve_bytes` (`:468`) sets the store reserve: the next request's estimate at the checkpoint's context, less the
   checkpoint's own KV. It is None when the workspace was not measured, and the static reserve applies.
 - **Fail-open.** An exception inside the gate logs and admits the request. The memory receipt in section 3 must show

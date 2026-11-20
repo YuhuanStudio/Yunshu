@@ -192,6 +192,6 @@ def test_decode_capture_ignores_draft_env():
 
     from scripts.kldcap import capture
 
-    a = types.SimpleNamespace(arm="base", env=["YUNSHU_VLM_DRAFT=mtp"])
-    assert capture.capture_env(a, 8)["YUNSHU_VLM_DRAFT"] == "off"
-    assert capture.capture_env(a, 0)["YUNSHU_VLM_DRAFT"] == "mtp"
+    a = types.SimpleNamespace(arm="base", env=["YUNSHU_DRAFT=mtp"])
+    assert capture.capture_env(a, 8)["YUNSHU_DRAFT"] == "off"
+    assert capture.capture_env(a, 0)["YUNSHU_DRAFT"] == "mtp"

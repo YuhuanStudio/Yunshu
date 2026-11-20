@@ -269,7 +269,7 @@ def build_qwen35_dir(
 
 
 def build_dflash2_dir(dst: Path, target: dict | None = None, seed: int = 5) -> Path:
-    """A random DFlash2 drafter directory matching ``qwen35_config()`` (YUNSHU_VLM_DRAFT=<dir>)."""
+    """A random DFlash2 drafter directory matching ``qwen35_config()`` (YUNSHU_DRAFT=<dir>)."""
     import mlx.core as mx
     from mlx_vlm.speculative.drafters.dflash2.config import DFlash2Config
     from mlx_vlm.speculative.drafters.dflash2.dflash2 import DFlash2DraftModel

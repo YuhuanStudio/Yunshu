@@ -253,7 +253,7 @@ def cmd_wire(a):
     }
     srv = None
     try:
-        sets = ["YUNSHU_VLM_APC_DISK=0"] + (
+        sets = ["YUNSHU_APC_DISK=0"] + (
             ["YUNSHU_TOOL_GRAMMAR=1"] if a.grammar else []
         )
         srv = start_server(a.model, "wire-g" if a.grammar else "wire", sets)
@@ -822,7 +822,7 @@ def cmd_routes(a):
             srv = start_server(
                 model,
                 "routes",
-                ["YUNSHU_VLM_APC_DISK=0"],
+                ["YUNSHU_APC_DISK=0"],
                 online=routes_online(),
                 token=ROUTES_MAIN_TOKEN,
             )
@@ -910,7 +910,7 @@ def cmd_routes(a):
                 home / "server.log",
                 [
                     f"YUNSHU_AUTH_TOKEN={token}",
-                    "YUNSHU_VLM_APC_DISK=0",
+                    "YUNSHU_APC_DISK=0",
                     # console_backend_gaps reads the opt-in persisted request history
                     "YUNSHU_SERVE_LOG=1",
                     f"YUNSHU_SERVE_LOG_DIR={home / 'history'}",
@@ -1008,7 +1008,7 @@ def make_speech_fixture(tts_model, res):
     import httpx
     from route_checks_omni import PHRASE
 
-    srv = start_server(tts_model, "omni-tts", ["YUNSHU_VLM_APC_DISK=0"])
+    srv = start_server(tts_model, "omni-tts", ["YUNSHU_APC_DISK=0"])
     try:
         r = httpx.post(
             srv.url + "/v1/audio/speech",
@@ -1067,7 +1067,7 @@ def cmd_omni(a):
     srv = None
     name = Path(target).name
     try:
-        sets = ["YUNSHU_VLM_APC_DISK=0"]
+        sets = ["YUNSHU_APC_DISK=0"]
         if a.mode == "native":
             sets.append("YUNSHU_REALTIME_OMNI=on")
         srv = start_server(target, "omni", sets)
@@ -1104,7 +1104,7 @@ def cmd_omni(a):
                 str(ROOT / "python"),
                 home,
                 home / "server.log",
-                ["YUNSHU_VLM_APC_DISK=0", f"YUNSHU_AUTH_TOKEN={token}"],
+                ["YUNSHU_APC_DISK=0", f"YUNSHU_AUTH_TOKEN={token}"],
                 models_dir=str(mdir),
                 token=token,
             )

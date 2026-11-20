@@ -1,6 +1,6 @@
 """Which speculative path a Qwen3.5-family model will use.
 
-Order: ``YUNSHU_VLM_DRAFT`` (a drafter directory, or ``mtp`` to force the
+Order: ``YUNSHU_DRAFT`` (a drafter directory, or ``mtp`` to force the
 checkpoint's MTP head, or ``off``), else a DFlash2 drafter found on disk that
 matches the target's shape (models dir or Hugging Face cache; measured faster
 than MTP on Qwen3.8-27B and lossless), else the checkpoint's MTP head when it
@@ -107,19 +107,19 @@ def choose(
 ) -> SpecChoice:
     if not spec_family:
         return SpecChoice("none", None, "model family has no speculative path")
-    override = settings.get("YUNSHU_VLM_DRAFT")
+    override = settings.get("YUNSHU_DRAFT")
     if override:
         low = str(override).lower()
         if low in FORCE_OFF:
-            return SpecChoice("none", None, "YUNSHU_VLM_DRAFT=off")
+            return SpecChoice("none", None, "YUNSHU_DRAFT=off")
         if low in FORCE_MTP:
             if mtp_capable and settings.get_bool("YUNSHU_MTP"):
-                return SpecChoice("mtp", None, "YUNSHU_VLM_DRAFT=mtp")
+                return SpecChoice("mtp", None, "YUNSHU_DRAFT=mtp")
             return SpecChoice("none", None, "MTP forced but the checkpoint has no head")
         mismatch = forced_mismatch(Path(str(override)).expanduser(), target_config)
         if mismatch:
-            raise ValueError(f"YUNSHU_VLM_DRAFT={override} {mismatch}")
-        return SpecChoice("dflash", str(override), "YUNSHU_VLM_DRAFT")
+            raise ValueError(f"YUNSHU_DRAFT={override} {mismatch}")
+        return SpecChoice("dflash", str(override), "YUNSHU_DRAFT")
     found = find_dflash_drafter(target_config, models_dir)
     if found:
         return SpecChoice("dflash", found, "DFlash2 drafter found on disk", True)

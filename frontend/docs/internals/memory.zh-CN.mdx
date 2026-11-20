@@ -48,16 +48,16 @@ stateDiagram-v2
 
 | 占用者 | 预算 | 默认行为 |
 |---|---|---|
-| APC RAM（VLM runner） | `YUNSHU_VLM_APC_MEMORY_GB` | 扣除权重与保留量后剩余内存的一半，上限为机器内存的四分之一与 32 GiB；剩余不足 1 GiB 时关闭 |
-| APC SSD 层 | `YUNSHU_VLM_APC_DISK_GB` | 卷容量的四分之一，最多 64 GiB；整个目录共用一份预算，最久未使用的文件先被淘汰 |
-| 其他 APC 层 | `YUNSHU_VLM_APC_DISK_TIERS` | 未设置：仅 SSD |
+| APC RAM（VLM runner） | `YUNSHU_APC_MEMORY_GB` | 扣除权重与保留量后剩余内存的一半，上限为机器内存的四分之一与 32 GiB；剩余不足 1 GiB 时关闭 |
+| APC SSD 层 | `YUNSHU_APC_DISK_GB` | 卷容量的四分之一，最多 64 GiB；整个目录共用一份预算，最久未使用的文件先被淘汰 |
+| 其他 APC 层 | `YUNSHU_APC_DISK_TIERS` | 未设置：仅 SSD |
 | MLX 已释放缓冲池 | `YUNSHU_PREFILL_BUFFER_CACHE_GB` | RAM 的 5%，最多 6 GiB；权重留下的余量很小时为 0.5 GiB |
-| APC 旁的 drafter 窗口 | `YUNSHU_VLM_APC_DRAFT_WINDOW_GB` | 0.25 GiB |
+| APC 旁的 drafter 窗口 | `YUNSHU_APC_DRAFT_WINDOW_GB` | 0.25 GiB |
 | 文本前缀缓存淘汰 | `YUNSHU_MEM_PRESSURE_THRESHOLD` | 内存使用率超过 85% 时淘汰项目 |
 | 文本 SSD 缓存 | `YUNSHU_SSD_CACHE_MAX_GB` | 10 GiB |
 | 预填 activation 峰值 | `YUNSHU_PREFILL_STEP_SIZE` | 每次前向传播处理 2048 个提示词 token |
 
-RAM 与 SSD 预算都是单一预算：选用的 WARM 层占用 APC RAM 预算的 `YUNSHU_VLM_APC_WARM_SHARE`（默认 0.4），因此 APC 的 RAM 总量不会增加。各层本身请见[提示词缓存](/docs/guides/prompt-caching)。
+RAM 与 SSD 预算都是单一预算：选用的 WARM 层占用 APC RAM 预算的 `YUNSHU_APC_WARM_SHARE`（默认 0.4），因此 APC 的 RAM 总量不会增加。各层本身请见[提示词缓存](/docs/guides/prompt-caching)。
 
 ## 压力控制与模型淘汰
 
@@ -86,7 +86,7 @@ RAM 与 SSD 预算都是单一预算：选用的 WARM 层占用 APC RAM 预算�
 
 - 闲置归还、缓冲池大小与预热心跳都不会改变输出。心跳的矩阵乘法不触碰任何模型数组，而缓冲池设置在注册表中的描述是“allocator only; output unchanged”。
 - 账本只读取计数器。它不执行 GPU 工作，不遍历垃圾回收器，也不启动子进程。所有 `*_gb` 字段都是二进制 GiB，旁边附有精确的 `*_bytes`。
-- 有损的省内存选项是默认为无损的用户选项，基准测试绝不会把它们打开：`YUNSHU_KV_PRECISION=int8`、`YUNSHU_VLM_APC_WARM=int8|int4`、`YUNSHU_KV_QUANT_BITS`、`YUNSHU_PREFIX_HOT_LIMIT`、`YUNSHU_SSD_CACHE_PRECISION=int8` 与 `YUNSHU_QUANT_MODE`。
+- 有损的省内存选项是默认为无损的用户选项，基准测试绝不会把它们打开：`YUNSHU_KV_PRECISION=int8`、`YUNSHU_APC_WARM=int8|int4`、`YUNSHU_KV_QUANT_BITS`、`YUNSHU_PREFIX_HOT_LIMIT`、`YUNSHU_SSD_CACHE_PRECISION=int8` 与 `YUNSHU_QUANT_MODE`。
 
 ## 设置
 
@@ -97,12 +97,12 @@ RAM 与 SSD 预算都是单一预算：选用的 WARM 层占用 APC RAM 预算�
 | `YUNSHU_MEMORY_PRESSURE_REJECT` | 0.95 | 忙碌时，超过 Metal 工作集的这个比例就拒绝新请求 |
 | `YUNSHU_MEMORY_ADMISSION` | 开 | 没有内存余量的请求留在队列、压力下释放 APC RAM、加载时调整 APC 预算 |
 | `YUNSHU_MEMORY_RESERVE_GB` | RAM 的 5%，至少 4 | 为 macOS 保留的内存 |
-| `YUNSHU_VLM_APC_MEMORY_GB` | 自动计算 | APC RAM 预算；0 表示关闭缓存 |
+| `YUNSHU_APC_MEMORY_GB` | 自动计算 | APC RAM 预算；0 表示关闭缓存 |
 | `YUNSHU_PREFILL_BUFFER_CACHE_GB` | 自动计算 | 预填步骤之间保留的已释放缓冲池 |
 | `YUNSHU_PREFILL_STEP_SIZE` | 2048 | 文本引擎的预填分块；调低可限制 activation 峰值 |
 | `YUNSHU_FOOTPRINT_SAMPLE_MS` | 0（关闭） | 采样 `phys_footprint` 并在 `/metrics` 导出峰值 |
 
-在内存紧张的主机上，INFERENCE 指南的 soak 测试使用了 `YUNSHU_VLM_APC_MEMORY_GB=4` 与 `YUNSHU_PREFILL_BUFFER_CACHE_GB=1`（27B；峰值因此降低，数字未记录在基准测试日志中）。`YUNSHU_MAX_MEMORY_GB` 只有多模型主机才需要。
+在内存紧张的主机上，INFERENCE 指南的 soak 测试使用了 `YUNSHU_APC_MEMORY_GB=4` 与 `YUNSHU_PREFILL_BUFFER_CACHE_GB=1`（27B；峰值因此降低，数字未记录在基准测试日志中）。`YUNSHU_MAX_MEMORY_GB` 只有多模型主机才需要。
 
 ## 限制
 

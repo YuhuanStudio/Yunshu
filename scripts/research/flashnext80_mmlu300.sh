@@ -18,6 +18,6 @@ for r in $(seq ${FIRST:-0} $((ROUNDS - 1))); do
   "$G" submit --label "flashnext80-mmlu300-r$r" --timeout 20 --stall 12 --priority 0 --mem-gb 95 --quiet -- \
     "$PY" "$ROOT/scripts/research/accuracy/paired_eval.py" run --bench mmlu_pro --arm fn80 --model "$V" \
     --model-name Qwen3.8-Flash-Next --mmlu-n 300 --budget-min 15 --concurrency 4 \
-    --env YUNSHU_VLM_DRAFT=mtp --env YUNSHU_VLM_APC_MEMORY_GB=1 --env YUNSHU_VLM_APC_DISK=0 \
+    --env YUNSHU_DRAFT=mtp --env YUNSHU_APC_MEMORY_GB=1 --env YUNSHU_APC_DISK=0 \
     --env YUNSHU_MAX_MEMORY_GB=74.5
 done

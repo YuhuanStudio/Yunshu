@@ -33,7 +33,7 @@ def replay(args, bodies, attempt):
         args.checkpoint,
         free_ports(1)[0],
         log,
-        extra=("--set", f"YUNSHU_VLM_APC_DISK_DIR={cache}"),
+        extra=("--set", f"YUNSHU_APC_DISK_DIR={cache}"),
     )
     records = []
     load_start = os.getloadavg()[0]

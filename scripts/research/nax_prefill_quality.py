@@ -70,8 +70,8 @@ def main():
     from yunshu_engine.engine import Engine
 
     if "27B" in a.model and (
-        settings.get_str("YUNSHU_VLM_DRAFT") != "mtp"
-        or settings.get_bool("YUNSHU_VLM_APC_DISK")
+        settings.get_str("YUNSHU_DRAFT") != "mtp"
+        or settings.get_bool("YUNSHU_APC_DISK")
     ):
         raise RuntimeError("27B gate requires explicit MTP and RAM-only APC")
     if a.out.exists():

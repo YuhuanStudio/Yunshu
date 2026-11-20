@@ -209,8 +209,8 @@ def main():
     tfbench.YUNSHU_SRC = str(a.src.resolve())
     tfbench.OUT = a.out.parent / (a.out.stem + "-servers")
     env = {
-        "YUNSHU_VLM_DRAFT": a.draft,
-        "YUNSHU_VLM_APC_DISK": "0",
+        "YUNSHU_DRAFT": a.draft,
+        "YUNSHU_APC_DISK": "0",
         "YUNSHU_NEXT_TURN_PREFILL": "off",
         "YUNSHU_CONSOLE": "0",
     }

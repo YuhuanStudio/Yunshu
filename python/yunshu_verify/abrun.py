@@ -221,7 +221,7 @@ def check_settings_env(tree: Path, env: dict, python: str | None = None) -> None
 
 # every setting the generic layer or the packed runner reads to draft; the spec-off arm must clear all of them
 DRAFTER_ENV = (
-    "YUNSHU_VLM_DRAFT",
+    "YUNSHU_DRAFT",
     "YUNSHU_DRAFT_MODEL",
     "YUNSHU_GEMMA4_ASSISTANT",
     "YUNSHU_GENERIC_HEAD",
@@ -238,7 +238,7 @@ def spec_off_env(env: dict) -> dict:
         if k not in ("YUNSHU_DRAFT_MODEL", "YUNSHU_GEMMA4_ASSISTANT")
     }
     out.update(
-        YUNSHU_VLM_DRAFT="off", YUNSHU_GENERIC_HEAD="off", YUNSHU_NGRAM_DEFAULT="0"
+        YUNSHU_DRAFT="off", YUNSHU_GENERIC_HEAD="off", YUNSHU_NGRAM_DEFAULT="0"
     )
     return out
 

@@ -263,15 +263,15 @@ def main():
         server = t.Srv(
             "yunshu",
             {
-                "YUNSHU_VLM_APC_DISK": "0",
-                "YUNSHU_VLM_APC_MEMORY_GB": "0",
-                "YUNSHU_VLM_APC_DISK_DIR": str(apc),
+                "YUNSHU_APC_DISK": "0",
+                "YUNSHU_APC_MEMORY_GB": "0",
+                "YUNSHU_APC_DISK_DIR": str(apc),
                 **(
-                    {"YUNSHU_VLM_DRAFT": "off"}
+                    {"YUNSHU_DRAFT": "off"}
                     if arm == "off"
-                    else {"YUNSHU_VLM_DRAFT": "mtp"}
+                    else {"YUNSHU_DRAFT": "mtp"}
                     if a.auto_draft
-                    else {"YUNSHU_VLM_DRAFT": t.D}
+                    else {"YUNSHU_DRAFT": t.D}
                 ),
                 "YUNSHU_NEXT_TURN_PREFILL": "off",
                 "YUNSHU_CONSOLE": "0",

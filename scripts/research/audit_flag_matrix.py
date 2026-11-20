@@ -259,7 +259,7 @@ def server(checkpoint, settings, path):
                 r"VLM batch runner: [^\n]*draft=(dflash|mtp|off)\b", log_text
             )
             expected = (
-                "mtp" if settings.get("YUNSHU_VLM_DRAFT", "mtp") == "mtp" else "dflash"
+                "mtp" if settings.get("YUNSHU_DRAFT", "mtp") == "mtp" else "dflash"
             )
             if not mode or mode[-1] != expected:
                 raise RuntimeError(f"engaged mode {mode} != {expected}")
@@ -370,14 +370,14 @@ def serving_arm(args, area, arm, rep, prepared, captured, drafter=None):
     setting = {
         "YUNSHU_TOOL_GRAMMAR": "0",
         "YUNSHU_SPEC_TREE": "off",
-        "YUNSHU_VLM_DRAFT": "mtp" if smoke else drafter_for(checkpoint),
+        "YUNSHU_DRAFT": "mtp" if smoke else drafter_for(checkpoint),
     }
     flag = {
         "tree": "YUNSHU_SPEC_TREE",
         "tools": "YUNSHU_TOOL_GRAMMAR",
     }[area]
     if drafter is not None:
-        setting["YUNSHU_VLM_DRAFT"] = drafter
+        setting["YUNSHU_DRAFT"] = drafter
     setting[flag] = (
         ("tree" if area == "tree" else "1")
         if arm

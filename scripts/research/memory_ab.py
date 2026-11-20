@@ -151,7 +151,7 @@ def run_arm(name, tree, model, port, rep, emit, extra_env=None):
         PYTHONPATH=os.path.join(tree, "python"),
         YUNSHU_AUTH_DISABLED="1",
         YUNSHU_DEBUG_ROUTES="1",
-        YUNSHU_VLM_APC_DISK="0",
+        YUNSHU_APC_DISK="0",
         YUNSHU_FOOTPRINT_SAMPLE_MS="20",
     )
     env.update(extra_env or {})

@@ -94,7 +94,7 @@ def compare(on: dict, off: dict) -> tuple[bool, list[str]]:
 def run(args) -> dict:
     import tfbench as t
 
-    env = {"YUNSHU_VLM_DRAFT": "mtp" if args.arm == "on" else "off"}
+    env = {"YUNSHU_DRAFT": "mtp" if args.arm == "on" else "off"}
     s = t.Srv("yunshu", env, f"fnspec-{args.arm}", model=args.model)
     out = dict(
         arm=args.arm,

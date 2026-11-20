@@ -43,7 +43,7 @@ def main(argv=None):
             f"YUNSHU_EVALS_DIR={home / 'evals'}",
             f"YUNSHU_FILES_DIR={home / 'files'}",
             f"YUNSHU_CHAT_COMPLETIONS_DIR={home / 'chats'}",
-            f"YUNSHU_VLM_APC_DISK_DIR={home / 'apc'}",
+            f"YUNSHU_APC_DISK_DIR={home / 'apc'}",
         ],
     )
     result = dict(complete=False, passed=False, routes=12, device="M5")

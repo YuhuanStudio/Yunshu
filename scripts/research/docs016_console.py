@@ -164,12 +164,12 @@ def main() -> int:
         "PYTHONPATH": str(ROOT / "python") + ":" + str(ROOT),
         "YUNSHU_CONSOLE_DB": str(work / "history.sqlite"),
         "YUNSHU_CONSOLE_PORT": str(cp),
-        "YUNSHU_VLM_APC_DISK_DIR": str(work / "apc"),
+        "YUNSHU_APC_DISK_DIR": str(work / "apc"),
         "YUNSHU_SSD_CACHE_DIR": str(work / "text-cache"),
         "HF_HOME": "/Volumes/P5Plus/hf-cache",
     }
     if args.context_file:
-        env["YUNSHU_VLM_DRAFT"] = "mtp"
+        env["YUNSHU_DRAFT"] = "mtp"
     expected = inventory()
     primed = threading.Event()
     usage_rows = []

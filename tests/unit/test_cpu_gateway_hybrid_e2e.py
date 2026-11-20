@@ -43,8 +43,8 @@ pytestmark = [
 ]
 
 # the APC disk tier is a separate feature with its own e2e tests; keep RAM-only here
-WARM = {"YUNSHU_VLM_APC_DISK": 0}
-COLD = {"YUNSHU_VLM_APC_DISK": 0, "YUNSHU_VLM_APC_MEMORY_GB": 0}  # prefix cache off
+WARM = {"YUNSHU_APC_DISK": 0}
+COLD = {"YUNSHU_APC_DISK": 0, "YUNSHU_APC_MEMORY_GB": 0}  # prefix cache off
 
 
 @pytest.fixture(scope="module")
@@ -381,7 +381,7 @@ def _spec_on_off(on_dir, on_env, off_env, prompt=None, max_tokens=40):
     msgs = prompt or user("hello there " * 12)
     out = []
     for env in (on_env, off_env):
-        with serve(on_dir, YUNSHU_VLM_APC_DISK=0, **env) as (client, _):
+        with serve(on_dir, YUNSHU_APC_DISK=0, **env) as (client, _):
             r = chat(client, msgs, logprobs=True, top_logprobs=2, max_tokens=max_tokens)
             assert r.status_code == 200, r.text
             out.append(r)
@@ -412,8 +412,8 @@ def test_dflash_lane_runs_on_cpu_and_spec_on_equals_off(model_dir):
     drafter = build_dflash2_dir(session_dir("dflash2"))
     on, off = _spec_on_off(
         model_dir,
-        {"YUNSHU_VLM_DRAFT": str(drafter), "YUNSHU_DRAFT_BITS": 0},
-        {"YUNSHU_VLM_DRAFT": "off"},
+        {"YUNSHU_DRAFT": str(drafter), "YUNSHU_DRAFT_BITS": 0},
+        {"YUNSHU_DRAFT": "off"},
     )
     spec = _speculative(on)
     assert spec["mode"] == "dflash" and spec["drafted"] > 0

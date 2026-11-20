@@ -51,9 +51,9 @@ def test_the_27b_drafter_only_for_a_target_it_fits(tmp_path, monkeypatch):
     (plain / "config.json").write_text(json.dumps({"hidden_size": 2048}))
     assert tfbench.default_drafter(str(plain)) == "off"  # no MTP head, no drafter
     mode, env = tfbench.spec_request("yunshu", {}, str(plain))
-    assert mode == "off" and env["YUNSHU_VLM_DRAFT"] == "off"
+    assert mode == "off" and env["YUNSHU_DRAFT"] == "off"
     _mtp(fn)
     assert tfbench.default_drafter(str(big)) == str(drafter)
     assert tfbench.default_drafter(str(fn)) == "mtp"
     mode, env = tfbench.spec_request("yunshu", {}, str(fn))
-    assert mode == "mtp" and env["YUNSHU_VLM_DRAFT"] == "mtp"
+    assert mode == "mtp" and env["YUNSHU_DRAFT"] == "mtp"

@@ -24,7 +24,7 @@ Lossy options (KV int8, weight quantization, anything that changes output qualit
 ```bash
 scripts/dev/yunshu-verify ab --base <base-sha> --cand <candidate-sha> --model <model-id> --suite decode --label my-change
 scripts/dev/yunshu-verify ab --base <base-sha> --cand <candidate-sha> --model <model-id> --suite prefill \
-  --cand-env YUNSHU_VLM_DRAFT=mtp --label my-change-mtp --detach
+  --cand-env YUNSHU_DRAFT=mtp --label my-change-mtp --detach
 scripts/dev/yunshu-verify ab-status <run>      # state of a run
 scripts/dev/yunshu-verify ab-wait <run>        # block until the verdict
 scripts/dev/yunshu-verify ab --help            # suites and flags

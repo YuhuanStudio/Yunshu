@@ -7,7 +7,7 @@ the metadata row every JSONL record carries. Unit tests: tests/unit/test_bench_s
 Engines (ids are what ``tfbench.py --engine`` takes):
   yunshu-new / yunshu-base  Yunshu served from a pinned tree (TFB_YUNSHU_SRC = <tree>/python) under an
                             isolated HOME that holds a ``yunshu pull`` style models dir, so the DFlash2 drafter
-                            is AUTO-DISCOVERED exactly as for a real user (no YUNSHU_VLM_DRAFT override)
+                            is AUTO-DISCOVERED exactly as for a real user (no YUNSHU_DRAFT override)
   tf-new                    TensorFold 0.6.1, explicit --drafter (its only mode)  [legacy path in tfbench.py]
   mlxlm                     stock mlx-lm server, autoregressive
   omlx                      oMLX 0.7.0 in its own venv + own --base-path, DFlash2 on

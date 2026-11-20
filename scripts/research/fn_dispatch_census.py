@@ -212,8 +212,8 @@ async def run(args) -> int:
     lib = gpu_window._lib()
     if lib is None or not hasattr(lib, "metalrt_profile"):
         raise SystemExit("start with DYLD_INSERT_LIBRARIES=libmetalrt_trace2.dylib")
-    settings.set_override("YUNSHU_VLM_DRAFT", "mtp")
-    settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", 1.0)
+    settings.set_override("YUNSHU_DRAFT", "mtp")
+    settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
     engine = Engine(str(args.model), EngineConfig(prefill_step_size=2048))
     await engine.start()
     census = Census(engine._model.language_model, lib, args.rounds)

@@ -300,7 +300,7 @@ def controller(manifest: dict, path: Path) -> int:
                 "--env",
                 "YUNSHU_CONSOLE=0",
                 "--env",
-                f"YUNSHU_VLM_APC_DISK_DIR={build}/apc",
+                f"YUNSHU_APC_DISK_DIR={build}/apc",
             ]
             old = state.get(name, {})
             jid = old.get("id")

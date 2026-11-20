@@ -24,7 +24,7 @@ Yunshu 只接受有證據的最佳化：輸出必須相同（或在明確說明�
 ```bash
 scripts/dev/yunshu-verify ab --base <base-sha> --cand <candidate-sha> --model <model-id> --suite decode --label my-change
 scripts/dev/yunshu-verify ab --base <base-sha> --cand <candidate-sha> --model <model-id> --suite prefill \
-  --cand-env YUNSHU_VLM_DRAFT=mtp --label my-change-mtp --detach
+  --cand-env YUNSHU_DRAFT=mtp --label my-change-mtp --detach
 scripts/dev/yunshu-verify ab-status <run>      # 執行的狀態
 scripts/dev/yunshu-verify ab-wait <run>        # 阻塞直到結論出爐
 scripts/dev/yunshu-verify ab --help            # suite 與旗標

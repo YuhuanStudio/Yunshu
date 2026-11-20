@@ -61,8 +61,8 @@ def main():
     import tfbench
 
     env = {
-        "YUNSHU_VLM_APC_DISK": "0",
-        "YUNSHU_VLM_DRAFT": "/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2",
+        "YUNSHU_APC_DISK": "0",
+        "YUNSHU_DRAFT": "/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2",
     }
     srv = tfbench.start_server("yunshu", env, f"convfuse-id-{a.tag}")
     result = {"tag": a.tag, "runs": []}

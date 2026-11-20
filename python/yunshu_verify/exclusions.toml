@@ -156,7 +156,7 @@ expires = 2027-01-31
 tests = ["tests/unit/test_ple_ssd.py::test_rows_mode_uses_the_repacked_table"]
 
 [[exclude]]
-id = "setting:YUNSHU_VLM_APC_DISK=true"
+id = "setting:YUNSHU_APC_DISK=true"
 kind = "unit-tested"
 reason = "the APC disk tier is on by default under the Yunshu home"
 owner = "line-verify2"
@@ -164,7 +164,7 @@ expires = 2027-01-31
 tests = ["tests/unit/test_apc_disk_default.py::test_explicit_true_keeps_the_disk_tier_under_the_home"]
 
 [[exclude]]
-id = "setting:YUNSHU_VLM_APC_DISK=false"
+id = "setting:YUNSHU_APC_DISK=false"
 kind = "unit-tested"
 reason = "setting the APC disk tier to 0 opts out and returns no directory"
 owner = "line-verify2"
@@ -172,7 +172,7 @@ expires = 2027-01-31
 tests = ["tests/unit/test_apc_disk_default.py::test_explicit_false_switches_the_disk_tier_off"]
 
 [[exclude]]
-id = "setting:YUNSHU_VLM_APC_DISK_DIR=default"
+id = "setting:YUNSHU_APC_DISK_DIR=default"
 kind = "unit-tested"
 reason = "unset, the APC disk directory is under the Yunshu home; an override replaces it"
 owner = "line-verify2"
@@ -180,7 +180,7 @@ expires = 2027-01-31
 tests = ["tests/unit/test_apc_disk_default.py::test_default_dir_is_under_the_yunshu_home", "tests/unit/test_apc_disk_default.py::test_dir_override_and_opt_out"]
 
 [[exclude]]
-id = "setting:YUNSHU_VLM_APC_DISK_TIERS=default"
+id = "setting:YUNSHU_APC_DISK_TIERS=default"
 kind = "unit-tested"
 reason = "the doctor lists the configured storage tiers and flags an unmounted one"
 owner = "line-verify2"
@@ -188,7 +188,7 @@ expires = 2027-01-31
 tests = ["tests/unit/test_apc_disk_default.py::test_doctor_lists_the_storage_tiers_and_flags_an_unmounted_one"]
 
 [[exclude]]
-id = "setting:YUNSHU_VLM_APC_DISK_GB=default"
+id = "setting:YUNSHU_APC_DISK_GB=default"
 kind = "unit-tested"
 reason = "the server start passes the disk-tier cap through the environment"
 owner = "line-verify2"
@@ -266,7 +266,7 @@ expires = 2027-01-31
 tests = ["tests/unit/test_json_engine_choice.py::test_engine_setting_selects_inhouse"]
 
 [[exclude]]
-id = "setting:YUNSHU_VLM_DRAFT=default"
+id = "setting:YUNSHU_DRAFT=default"
 kind = "unit-tested"
 reason = "unset, a drafter matching the target is picked automatically and a mismatched one is ignored"
 owner = "line-verify2"
@@ -481,28 +481,28 @@ owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
-id = "setting:YUNSHU_VLM_APC_DISK_ENCODING=*"
+id = "setting:YUNSHU_APC_DISK_ENCODING=*"
 kind = "unimplemented-gap"
-reason = "no test sets the APC disk encoding. A cell attempt 11-17 (clear the RAM tier, ask again) failed its premise: clearing RAM drops entries, it does not demote them (apc_manager.clear_tier), and the lower tiers only receive what RAM evicts or what is resident at shutdown; the encoding also applies to the YUNSHU_VLM_APC_DISK_TIERS volumes. It needs a two-session cell (serve, shut down so resident checkpoints persist, restart on the same disk dir with a lower tier, ask again: cached tokens and identical output) that the session runner does not have"
+reason = "no test sets the APC disk encoding. A cell attempt 11-17 (clear the RAM tier, ask again) failed its premise: clearing RAM drops entries, it does not demote them (apc_manager.clear_tier), and the lower tiers only receive what RAM evicts or what is resident at shutdown; the encoding also applies to the YUNSHU_APC_DISK_TIERS volumes. It needs a two-session cell (serve, shut down so resident checkpoints persist, restart on the same disk dir with a lower tier, ask again: cached tokens and identical output) that the session runner does not have"
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
-id = "setting:YUNSHU_VLM_APC_DRAFT_WINDOW_GB=*"
+id = "setting:YUNSHU_APC_DRAFT_WINDOW_GB=*"
 kind = "unimplemented-gap"
 reason = "no test sets the APC draft window; needs a drafter identity cell with the window bounded"
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
-id = "setting:YUNSHU_VLM_APC_RESERVE_GB=*"
+id = "setting:YUNSHU_APC_RESERVE_GB=*"
 kind = "unimplemented-gap"
 reason = "no test sets the APC reserve; it changes eviction under pressure and needs a memory cell"
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
-id = "setting:YUNSHU_VLM_INSECURE_SSL=*"
+id = "setting:YUNSHU_MEDIA_INSECURE_SSL=*"
 kind = "unit-tested"
 reason = "the verification-off retry happens only with the flag on and never after a size violation; a loopback TLS fixture is refused by the SSRF guard first"
 tests = ["tests/unit/test_vlm_media_settings.py::test_an_ssl_failure_retries_without_verification_only_when_the_insecure_flag_is_on", "tests/unit/test_vlm_media_settings.py::test_a_size_violation_is_final_even_with_the_insecure_flag_on"]
@@ -510,7 +510,7 @@ owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
-id = "setting:YUNSHU_VLM_MAX_IMAGE_BYTES=*"
+id = "setting:YUNSHU_MEDIA_MAX_IMAGE_BYTES=*"
 kind = "unit-tested"
 reason = "the cap is the byte limit handed to the guarded image download; a loopback server cannot show it end to end because the SSRF guard refuses the address first"
 tests = ["tests/unit/test_vlm_media_settings.py::test_the_image_byte_cap_setting_is_the_limit_given_to_the_download"]
@@ -518,7 +518,7 @@ owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
-id = "setting:YUNSHU_VLM_MAX_VIDEO_BYTES=*"
+id = "setting:YUNSHU_MEDIA_MAX_VIDEO_BYTES=*"
 kind = "unimplemented-gap"
 reason = "no test sets the video byte cap; needs a cell that sends a video over the cap"
 owner = "line-verify2"

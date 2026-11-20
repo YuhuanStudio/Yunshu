@@ -169,9 +169,9 @@ def test_server_env_caps_apc_disk_tier(servers, monkeypatch, tmp_path):
         seen.update(kwargs["env"])
         raise OSError("stop here")
 
-    monkeypatch.delenv("YUNSHU_VLM_APC_DISK_GB", raising=False)
+    monkeypatch.delenv("YUNSHU_APC_DISK_GB", raising=False)
     monkeypatch.setattr(servers.subprocess, "Popen", launch)
     server = servers.Server("yunshu", "existing-model", 18999, tmp_path / "s.log")
     with pytest.raises((OSError, RuntimeError)):
         server.start(ready_timeout=1)
-    assert seen["YUNSHU_VLM_APC_DISK_GB"] == "16"
+    assert seen["YUNSHU_APC_DISK_GB"] == "16"

@@ -99,9 +99,9 @@ def main():
     from yunshu_engine.batch_runner import RunStats
     from yunshu_engine.engine import Engine
 
-    if settings.get_bool("YUNSHU_VLM_APC_DISK"):
+    if settings.get_bool("YUNSHU_APC_DISK"):
         raise RuntimeError("restore A/B requires explicit RAM-only APC for every model")
-    if "27B" in a.model and settings.get_str("YUNSHU_VLM_DRAFT") != "mtp":
+    if "27B" in a.model and settings.get_str("YUNSHU_DRAFT") != "mtp":
         raise RuntimeError("27B probe requires explicit MTP")
     engine = Engine(a.model)
     asyncio.run(engine.start())

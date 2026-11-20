@@ -337,8 +337,8 @@ async def run(a):
                         k: settings.get(k)
                         for k in (
                             "YUNSHU_KV_PRECISION",
-                            "YUNSHU_VLM_APC_WARM",
-                            "YUNSHU_VLM_DRAFT",
+                            "YUNSHU_APC_WARM",
+                            "YUNSHU_DRAFT",
                         )
                     },
                     "versions": {

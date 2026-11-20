@@ -29,8 +29,8 @@ async def run(args) -> int:
     from yunshu_engine.types import EngineConfig
     from yunshu_engine.engine import Engine
 
-    settings.set_override("YUNSHU_VLM_DRAFT", "mtp")
-    settings.set_override("YUNSHU_VLM_APC_MEMORY_GB", 1.0)
+    settings.set_override("YUNSHU_DRAFT", "mtp")
+    settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
     engine = Engine(str(args.model), EngineConfig(prefill_step_size=2048))
     await engine.start()
     pc = time.perf_counter

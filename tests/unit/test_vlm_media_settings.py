@@ -1,4 +1,4 @@
-"""YUNSHU_VLM_MAX_IMAGE_BYTES and YUNSHU_VLM_INSECURE_SSL reach the image download: the cap is the byte limit given to the guarded download, and the
+"""YUNSHU_MEDIA_MAX_IMAGE_BYTES and YUNSHU_MEDIA_INSECURE_SSL reach the image download: the cap is the byte limit given to the guarded download, and the
 verification-off retry happens only when the insecure flag is on and the failure is not a size violation (a loopback server cannot show this end to end:
 the SSRF guard refuses it first, so these are the tests the two `setting:` coverage items point at)."""
 
@@ -55,7 +55,7 @@ def run(engine, monkeypatch, errors):
 def test_the_image_byte_cap_setting_is_the_limit_given_to_the_download(engine, monkeypatch):
     calls, err, _ = run(engine, monkeypatch, [None])
     assert err is None and calls[0]["max_bytes"] == 25 * 1024 * 1024  # the default
-    settings.set_override("YUNSHU_VLM_MAX_IMAGE_BYTES", 1234)
+    settings.set_override("YUNSHU_MEDIA_MAX_IMAGE_BYTES", 1234)
     calls, err, _ = run(engine, monkeypatch, [None])
     assert err is None and calls[0]["max_bytes"] == 1234
 
@@ -64,12 +64,12 @@ def test_an_ssl_failure_retries_without_verification_only_when_the_insecure_flag
     ssl = Exception("certificate verify failed")
     calls, err, _ = run(engine, monkeypatch, [ssl, None])
     assert err is not None and "Cannot download image" in str(err) and [c["verify"] for c in calls] == [True]  # off: one try, refused
-    settings.set_override("YUNSHU_VLM_INSECURE_SSL", "true")
+    settings.set_override("YUNSHU_MEDIA_INSECURE_SSL", "true")
     calls, err, path = run(engine, monkeypatch, [ssl, None])
     assert err is None and path and [c["verify"] for c in calls] == [True, False]  # on: the second try has verification off
 
 
 def test_a_size_violation_is_final_even_with_the_insecure_flag_on(engine, monkeypatch):
-    settings.set_override("YUNSHU_VLM_INSECURE_SSL", "true")
+    settings.set_override("YUNSHU_MEDIA_INSECURE_SSL", "true")
     calls, err, _ = run(engine, monkeypatch, [Exception("download exceeds the size limit")])
     assert err is not None and len(calls) == 1

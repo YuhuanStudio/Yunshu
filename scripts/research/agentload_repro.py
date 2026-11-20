@@ -411,7 +411,7 @@ def main() -> int:
     ap.add_argument("--home", default="/Volumes/P5Plus/yunshu-build/agentload-home")
     ap.add_argument("--out", required=True)
     ap.add_argument("--grace", type=float, default=120.0)
-    ap.add_argument("--draft", default=os.environ.get("YUNSHU_VLM_DRAFT", ""))
+    ap.add_argument("--draft", default=os.environ.get("YUNSHU_DRAFT", ""))
     ap.add_argument("--max-tokens", type=int, default=7000)
     ap.add_argument("--r2-at", type=float, default=25.0)
     ap.add_argument("--cut-at", type=float, default=60.0)
@@ -442,7 +442,7 @@ def main() -> int:
     )
     env.pop("YUNSHU_AUTH_TOKEN", None)
     if a.draft:
-        env["YUNSHU_VLM_DRAFT"] = a.draft
+        env["YUNSHU_DRAFT"] = a.draft
     for kv in filter(None, a.extra_env.split(",")):
         k, v = kv.split("=", 1)
         env[k] = v

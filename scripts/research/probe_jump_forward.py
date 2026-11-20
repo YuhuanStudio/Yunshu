@@ -103,13 +103,13 @@ def main():
                 t.YUNSHU_SRC = str(a.base_src if arm == "base" else a.cand_src)
                 env = dict(
                     YUNSHU_JUMP_FORWARD="1" if arm == "cand" else "0",
-                    YUNSHU_VLM_APC_DISK="0",
-                    YUNSHU_VLM_APC_MEMORY_GB="0",
+                    YUNSHU_APC_DISK="0",
+                    YUNSHU_APC_MEMORY_GB="0",
                     YUNSHU_NEXT_TURN_PREFILL="off",
                     YUNSHU_CONSOLE="0",
                 )
                 if a.draft is not None:
-                    env["YUNSHU_VLM_DRAFT"] = a.draft
+                    env["YUNSHU_DRAFT"] = a.draft
                 server = t.Srv(
                     "yunshu", env, f"jump-{a.out.stem}-{arm}-{rep}", model=a.model
                 )

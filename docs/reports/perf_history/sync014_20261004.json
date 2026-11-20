@@ -1863,7 +1863,7 @@
     }
   ],
   "limitations": [
-    "Global YUNSHU_VLM_DRAFT=off selects unqualified stock kernels; the initial comparison was rejected, equally on both locks.",
+    "Global YUNSHU_DRAFT=off selects unqualified stock kernels; the initial comparison was rejected, equally on both locks.",
     "The 4GiB APC pilot missed 32K and is excluded; published timings use product auto APC.",
     "No unchanged-kernel timing fluctuation is claimed as an optimization.",
     "huggingface-hub 2.1.1 is excluded by transitive <2.0 constraints; vendor-check rc1 only for this package notice."

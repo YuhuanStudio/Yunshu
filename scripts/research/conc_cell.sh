@@ -10,8 +10,8 @@ PORT=${PORT:-18995}
 PY=/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python
 export TMPDIR=/Volumes/P5Plus/yunshu-build/tmp/concfix
 EXTRA=()
-[ "$ARM" = off ] && EXTRA=(YUNSHU_VLM_DRAFT=off)
-env ${ENVX:-} HOME=$H YUNSHU_HOME=$H/.yunshu YUNSHU_VLM_APC_DISK=0 YUNSHU_CONSOLE=0 YUNSHU_OBSERVE=1 YUNSHU_LOG_LEVEL=$LVL \
+[ "$ARM" = off ] && EXTRA=(YUNSHU_DRAFT=off)
+env ${ENVX:-} HOME=$H YUNSHU_HOME=$H/.yunshu YUNSHU_APC_DISK=0 YUNSHU_CONSOLE=0 YUNSHU_OBSERVE=1 YUNSHU_LOG_LEVEL=$LVL \
   ${EXTRA[@]+"${EXTRA[@]}"} PYTHONPATH=$WT/python \
   "$PY" -m yunshu_cli serve -m ${MODEL_DIR:-/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp} --port $PORT > "$OUT/server-$TAG.log" 2>&1 &
 SRV=$!
