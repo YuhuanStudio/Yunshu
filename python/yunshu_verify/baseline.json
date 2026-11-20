@@ -49,7 +49,6 @@
   "exclusion:sliding-window-off-apc",
   "exclusion:tree-opt-in-mtp",
   "exclusion:xtc-off-spec",
-  "legacy:realmodel.smoke_api_extensions",
   "legacy:realmodel.smoke_api_gaps",
   "legacy:realmodel.smoke_jump_forward",
   "legacy:realmodel.test_all_modalities",
@@ -57,20 +56,14 @@
   "legacy:realmodel.test_image_engine",
   "legacy:realmodel.verify_ane_embeddings",
   "legacy:regression.validate_gemma4_spec_decode",
-  "legacy:route_checks.console_backend_gaps",
-  "legacy:route_checks.console_prepare",
-  "legacy:route_checks.console_registration_cancel",
   "legacy:route_checks.containers",
-  "legacy:route_checks.embed_gemma2_served",
   "legacy:route_checks.embeddings",
   "legacy:route_checks.image_served",
   "legacy:route_checks.images_absent",
   "legacy:route_checks.omni_media_cache",
   "legacy:route_checks.omni_video_in",
-  "legacy:route_checks.realtime_transcription_only",
   "legacy:route_checks.realtime_voice_native",
   "legacy:route_checks.respfeat-webrtc",
-  "legacy:route_checks.vision_media_cache",
   "legacy:verify.verify_controlnet",
   "legacy:verify.verify_image_lora",
   "legacy:verify.verify_image_lora_remap",
@@ -83,7 +76,6 @@
   "legacy:verify.verify_reasoning_parser",
   "legacy:verify.verify_responses_api",
   "legacy:verify.verify_sampling_constraints",
-  "legacy:verify.verify_tool_calls",
-  "legacy:verify.verify_tts_asr_roundtrip"
+  "legacy:verify.verify_tool_calls"
  ]
 }

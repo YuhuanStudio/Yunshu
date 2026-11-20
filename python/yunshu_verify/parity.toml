@@ -474,15 +474,15 @@ legacy = "bench.sweep_models"
 cells = ["greedy_repeat_identical", "sampled_top_p_contract", "capmatrix_core"]
 note = "greedy determinism, the sampled answer not degenerate (at least 12 percent distinct words once it has 8 or more), and multi-turn history"
 
-[[partial]]
+[[map]]
 legacy = "realmodel.smoke_api_extensions"
-cells = ["operations_requests", "sdk_openai_wire", "anthropic_messages_wire", "ollama_wire", "request_id_echo", "x_yunshu_headers_values", "cancel_live_request"]
-gap = "X-Request-Id echo, the x_yunshu timing objects, the X-Yunshu-* header values and cancel of a live request are cells; not written: the prefill progress comments (`: yunshu-progress` SSE comments, which the stream reader drops)"
+cells = ["operations_requests", "sdk_openai_wire", "anthropic_messages_wire", "ollama_wire", "request_id_echo", "x_yunshu_headers_values", "cancel_live_request", "stream_prefill_progress_comments"]
+note = "X-Request-Id echo, the x_yunshu timing objects, the X-Yunshu-* header values, cancel of a live request, and the prefill progress comments on a long streamed prompt"
 
 [[partial]]
 legacy = "realmodel.smoke_api_gaps"
-cells = ["capmatrix_structured", "capmatrix_tools", "capmatrix_media", "ollama_wire", "anthropic_tool_round_trip"]
-gap = "the Anthropic tool round trip is a cell (anthropic_tool_round_trip); not written: Anthropic and Ollama image round trips, Ollama tool round trips, the Ollama embed error hints and image generation (parked)"
+cells = ["capmatrix_structured", "capmatrix_tools", "capmatrix_media", "ollama_wire", "anthropic_tool_round_trip", "vision_ollama_and_messages_image_round_trip", "sdk_vision_image_blocks", "ollama_tool_round_trip", "ollama_chat_refused_on_embedding_model", "ollama_image_refused_on_text_model"]
+gap = "all text, tool, image and embedding-hint round trips are cells; left: image generation, which is parked (PHASE, image generation second wave)"
 
 [[phase]]
 legacy = "realmodel.test_all_modalities"
@@ -553,10 +553,10 @@ legacy = "route_checks.console_admin_config"
 cells = ["admin_config_and_cors", "admin_status_views", "console_admin_config_writes"]
 note = "settings reads and writes, the CORS origin list and its preflight (OPTIONS answered for a listed origin, refused for another); the config file on disk is covered by the unit test"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.console_backend_gaps"
-cells = ["admin_cache_clear", "admin_model_management_views", "admin_status_views", "console_cache_entries_after_request", "console_backend_gaps_routes"]
-gap = "GET /v1/yunshu/models/impact is not called (it needs a multi-model server); manifest.included is not compared with the bundle's keys (no set-equality operator); the cache event's request link is checked as text only, not per event"
+cells = ["admin_cache_clear", "admin_model_management_views", "admin_status_views", "console_cache_entries_after_request", "console_backend_gaps_routes", "console_models_impact_multi", "console_bundle_matches_manifest"]
+note = "the load/unload impact preview on the multi-model session and the bundle holding exactly the manifest's sections"
 
 [[map]]
 legacy = "route_checks.console_data"
@@ -583,15 +583,15 @@ legacy = "route_checks.console_fit"
 cells = ["console_fit_multi"]
 note = "fit verdict and positive needed/weights bytes on a registered model (passed on m3, multi-model session)"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.console_prepare"
-cells = ["console_prepare_status"]
-gap = "the POST on an already prepared model (idempotent prepared = true, storage ssd-rows) is not sent: on an unprepared model it would start a ~32 GB repack"
+cells = ["console_prepare_status", "console_prepare_idempotent"]
+note = "the prepare status and, on the Flash-Next checkpoint (trait ple_prepare), a prepare that runs, is idempotent and is refused for removal while loaded"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.console_registration_cancel"
-cells = ["console_registration_cancel_multi"]
-gap = "the HF snapshot registration (register a snapshot path, loaded false, unregister) needs a hub snapshot fixture"
+cells = ["console_registration_cancel_multi", "console_registration_hf_snapshot"]
+note = "registration of a local path, of a hub-cache snapshot directory (generated fixture), unregistering, and cancel of a load"
 
 [[map]]
 legacy = "route_checks.console_reload"
@@ -747,9 +747,10 @@ legacy = "route_checks.classify_head_served"
 cells = ["classify_trained_head"]
 note = "the trained SST-2 head on a batch (probabilities, positive and negative lean, ranked results for a string); the Transformers reference oracle is dropped"
 
-[[keep]]
+[[map]]
 legacy = "route_checks.embed_gemma2_served"
-reason = "KEEP (embeddings are first wave): cell `embed_gemma2_multimodal`: EmbeddingGemma 2 text, image, audio, video and interleaved inputs; needs a catalog trait `multimodal_embedding` on embeddinggemma and the generated media fixtures"
+cells = ["embed_gemma2_multimodal"]
+note = "EmbeddingGemma 2 text, image, audio, video and interleaved inputs in one request (one dimension), distinct pictures give distinct vectors"
 
 [[map]]
 legacy = "route_checks.embed_served"
@@ -818,9 +819,10 @@ note = "chat + ASR + TTS loaded in one --models-dir session; a spoken 24 kHz PCM
 legacy = "route_checks.realtime_voice_native"
 reason = "cell `realtime_voice_native`: ws_case, spoken PCM turn on Qwen3-Omni (YUNSHU_REALTIME_OMNI=on) (needs: M5 gpuq job; spoken PCM fixture exists (speech_pcm_b64))"
 
-[[keep]]
+[[map]]
 legacy = "route_checks.realtime_transcription_only"
-reason = "cell `realtime_transcription_only`: ws_case with ?intent=transcription (GA and beta updates), ASR in a multi-model session (needs: multi-model session (exists) + speech_pcm_b64 (exists))"
+cells = ["realtime_transcription_only"]
+note = "a transcription-only Realtime session (GA intent and beta update) transcribes the committed spoken turn and creates no response, chat plus ASR on one server"
 
 [[map]]
 legacy = "route_checks.respfeat-citations"
@@ -836,10 +838,10 @@ note = "enrollment over multipart (consent, voice, listing, and removal of both 
 legacy = "route_checks.respfeat-webrtc"
 reason = "KEEP, K3 (family devices will use browser voice): a WebRTC client (aiortc offer/answer + data channel) and the SDK realtime.calls.create; needs an executor that speaks WebRTC"
 
-[[partial]]
+[[map]]
 legacy = "route_checks.vision_media_cache"
 cells = ["vision_image_prefix_cache"]
-gap = "a different image is bounded by cached_tokens < the repeat's hit, not < prompt_tokens - 8 (no field arithmetic); the cell needs trait image_apc, which no catalog model declares yet (Gemma 4 cannot checkpoint its cache)"
+note = "the same image twice hits the prefix cache with the same answer and a different image reuses less (cached tokens below the repeat's hit); the Qwen3.5 catalog rows declare the trait image_apc"
 
 [[map]]
 legacy = "route_checks.mcp"
@@ -959,9 +961,10 @@ note = "200 with data[0].b64_json; a PNG of the requested 512x512 size with vari
 legacy = "verify.verify_prompt_weighting"
 reason = "image generation, second wave"
 
-[[keep]]
+[[map]]
 legacy = "verify.verify_tts_asr_roundtrip"
-reason = "cell `tts_asr_roundtrip`: TTS speech into ASR in one multi-model session, the words come back (needs: multi-model session (exists))"
+cells = ["tts_asr_roundtrip"]
+note = "the TTS model speaks two phrases and the ASR model (extra checkpoint of the session) transcribes the words back"
 
 [[map]]
 legacy = "verify.verify_voicedesign"
