@@ -50,3 +50,25 @@ def test_without_an_output_file_or_mlx_nothing_is_written(tmp_path, monkeypatch)
     monkeypatch.setattr(pm, "_mx", lambda: None)
     pm.pytest_runtest_teardown(types.SimpleNamespace(nodeid="t::a"), None)
     assert not (tmp_path / "x.jsonl").exists()
+
+
+def test_a_stub_left_in_sys_modules_does_not_replace_the_real_module(tmp_path, monkeypatch):
+    """The first M5 run: a test left a stub core module behind and every later teardown raised AttributeError."""
+    fake = FakeMx()
+    monkeypatch.setattr(pm, "_MX", [fake])
+    monkeypatch.setitem(sys.modules, "mlx.core", types.ModuleType("mlx.core"))
+    assert pm._mx() is fake
+    monkeypatch.setenv("MXPEAK_OUT", str(tmp_path / "s.jsonl"))
+    pm.pytest_runtest_teardown(types.SimpleNamespace(nodeid="t::a"), None)
+    assert json.loads((tmp_path / "s.jsonl").read_text())["peak_gib"] == 3.0
+
+
+def test_a_failing_read_is_a_row_with_the_error_not_a_test_failure(tmp_path, monkeypatch):
+    class Broken(FakeMx):
+        def get_peak_memory(self):
+            raise AttributeError("no get_peak_memory")
+
+    monkeypatch.setattr(pm, "_mx", lambda: Broken())
+    monkeypatch.setenv("MXPEAK_OUT", str(tmp_path / "e.jsonl"))
+    pm.pytest_runtest_teardown(types.SimpleNamespace(nodeid="t::a"), None)
+    assert "AttributeError" in json.loads((tmp_path / "e.jsonl").read_text())["error"]
