@@ -175,7 +175,10 @@ async def run(args) -> int:
 
     from yunshu_engine import settings
     from yunshu_engine.types import EngineConfig
-    from yunshu_engine.vlm_engine import VLMEngine
+    try:  # tool code, not product compatibility: the trees under test span the engine module rename
+        from yunshu_engine.engine import Engine as VLMEngine
+    except ImportError:
+        from yunshu_engine.vlm_engine import VLMEngine
 
     def set_setting(suffix: str, value) -> None:
         # tool code, not product compatibility: it drives trees from before and after the setting rename
