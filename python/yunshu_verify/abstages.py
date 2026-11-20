@@ -190,6 +190,26 @@ class ExtraStages:
         return self.memory_stage("memory_long", "ab_memory_long")
 
     # -- longqa
+    def stage_proxy(self) -> dict:
+        """M9 + M10: teacher-forced needle logprob at fixed depths and mean accepted length per round on fixed greedy prompts, base vs cand."""
+        from .executors import proxy
+
+        cell = "ab_proxy"
+        fail, infra = self.hard([cell], ("basepin", "candpin"), timing=False)
+        if fail or infra:
+            return self.stage_result("proxy", fail, infra, {})
+        b, c = self.capture("basepin", cell), self.capture("candpin", cell)
+        if b is None or c is None:
+            return self.stage_result("proxy", [], ["the base or candidate proxy capture is missing"], {})
+        unpinned = [a for a, d in (("basepin", b), ("candpin", c)) if not d.get("depth_pinned")]
+        if unpinned:  # no proof the pin engaged means it did not: the numbers could vary with wall time
+            return self.stage_result("proxy", [f"the draft-depth pin did not engage on {', '.join(unpinned)} (no pin line in the server log)"], [], {})
+        r = proxy.compare(b, c)
+        nums = {**r["numbers"], "na": r["na"]}  # prompts neither arm drafted on (no indexed MTP head, GS-9B-NODRAFT): M10 is N/A there, not a failure
+        if r["one_sided"] and self.base.commit == self.cand.commit:  # the same tree drafted on one side only: the tool or the machine, not the change
+            return self.stage_result("proxy", [], [f"same tree, drafter on one arm only: {'; '.join(r['one_sided'])}"], nums)
+        return self.stage_result("proxy", [*r["moved"], *r["one_sided"]], [], nums)
+
     def stage_longqa(self) -> dict:
         cell = "ab_needle"
         fail, infra = self.hard([cell], ("base", "cand"), timing=False)

@@ -62,6 +62,8 @@ STAGES = {
     },
     "smoke": {"arms": ("base", "cand"), "cells": ("ab_smoke",), "capture": True},
     "probe": {"arms": ("base", "cand"), "cells": ("ab_probe",), "capture": True},
+    # own arms (basepin / candpin): the server runs with the draft depth pinned (VERIFY_PIN_DEPTH), so the accepted length is deterministic
+    "proxy": {"arms": ("basepin", "candpin"), "cells": ("ab_proxy",), "capture": True},
     "memory": {"arms": ("base", "cand"), "cells": ("ab_memory",), "capture": True},
     "memory_long": {"arms": ("base", "cand"), "cells": ("ab_memory_long",), "capture": True},
     "longqa": {"arms": ("base", "cand"), "cells": ("ab_needle",), "capture": True},
@@ -75,7 +77,7 @@ STAGES = {
         "diagnostic": True,
     },
 }
-ORDER = ["smoke", "probe", "identity", "apc", "quality", "kld", "kld_ref", "kld_ref_decode", "speed", "speed_long", "speed_ttft_long", "conc", "memory", "memory_long", "longqa", "gspec_identity", "gspec_speed", "round_profile"]
+ORDER = ["smoke", "probe", "proxy", "identity", "apc", "quality", "kld", "kld_ref", "kld_ref_decode", "speed", "speed_long", "speed_ttft_long", "conc", "memory", "memory_long", "longqa", "gspec_identity", "gspec_speed", "round_profile"]
 STAGES = {k: STAGES[k] for k in ORDER}
 # yv suite names, restricted to what `ab` runs today. A name that is a yv stage `ab` does not port is refused (exit 2), never skipped.
 SUITES = {
@@ -86,6 +88,7 @@ SUITES = {
     "long-gate": ("identity", "apc", "conc"),
     "memory": ("smoke", "identity", "memory"),
     "probe": ("probe",),
+    "proxy": ("proxy",),
     "quality": ("quality",),
     "quality-think": ("quality",),
     "console-identity": ("identity", "apc"),
