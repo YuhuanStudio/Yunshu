@@ -360,6 +360,9 @@ class LoadMixin:
         )
 
         config = mlx_vlm_load_config(model_path)
+        from .arch.qwen4.family import note_unregistered_qwen4
+
+        note_unregistered_qwen4(config)
         hooks = registry.load_hooks(config)
         self._hooks = hooks
         hooks.before_load(config)

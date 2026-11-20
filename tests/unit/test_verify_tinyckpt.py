@@ -242,3 +242,26 @@ def test_tiny_shape_shrinks_only_the_expert_axis():
     # a packed width equal to the real expert count (256) must keep its size (dsv4 2-bit experts: (E, 2048, 256))
     assert tiny_shape("model.layers.0.ffn.switch_mlp.gate_proj.weight", [256, 2048, 256], 256, 16) == [16, 2048, 256]
     assert tiny_shape("model.layers.0.ffn.gate.weight", [256, 4096], 256, 16) == [16, 4096]
+
+
+def test_flashnext_idx8_profile_changes_only_the_indexer_head_count():
+    real = {
+        "model_type": "qwen4_exp",
+        "text_config": {
+            "model_type": "qwen4_exp_text",
+            "num_hidden_layers": 40,
+            "layer_types": ["linear_attention"] * 3 + ["full_attention"] * 37,
+            "indexer_n_heads": 4,
+            "indexer_kv_heads": 1,
+            "indexer_head_dim": 128,
+            "indexer_budget": 2048,
+            "indexer_compress_ratio": 4,
+        },
+    }
+    base = t.tiny_config(real, t.PROFILES["flashnext"])["text_config"]
+    idx8 = t.tiny_config(real, t.PROFILES["flashnext_idx8"])["text_config"]
+    assert (base["indexer_n_heads"], idx8["indexer_n_heads"]) == (4, 8)
+    for key in ("indexer_kv_heads", "indexer_head_dim", "indexer_budget", "indexer_compress_ratio", "num_attention_heads"):
+        assert base[key] == idx8[key] if key in base else key not in idx8
+    assert idx8["num_hidden_layers"] == 8 and idx8["layer_types"] == real["text_config"]["layer_types"][:8]
+    assert "indexer_n_heads" not in t.PROFILES["flashnext"]["text"]

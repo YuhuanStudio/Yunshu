@@ -1,0 +1,13 @@
+# Tiny Flash-Next with the official 8-head QSA indexer (indexer_n_heads=8, vllm-sail#362), built by `python -m yunshu_verify.tinyckpt build flashnext_idx8`
+# onto /Volumes/Micron/models/tiny/flashnext_idx8; `--model tiny://flashnext_idx8` names the row. T1 cost 0 and 1 cells only.
+[[model]]
+id = "tiny-flashnext-idx8"
+name = "tiny Flash-Next, 8-head QSA indexer (random weights, 8 layers)"
+engine = "VLM"
+family = "qwen4_exp"
+devices = ["m3", "m5"]
+dir = "tiny/flashnext_idx8"
+known_gaps = ["cell:prefix_hit_equals_cold"]  # owner: MODV2 slice P: MA-FN-SPLIT, split-invariant prefill for Flash-Next; strict (an unexpected pass fails the cell)
+traits = ["chat", "tiny", "flash_next", "apc_host", "mtp_head", "apc_prefix"]
+mem_gb = 6
+note = "T1: the real Qwen4-Exp classes, layer types, MTP head and quantization layout (tinyckpt.py); structural identity checks, never quality or speed"

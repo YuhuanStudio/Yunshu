@@ -90,6 +90,14 @@ PROFILES: dict[str, dict] = {
 }
 
 
+# The QSA indexer with the official Qwen4-Exp head count (vllm-sail#362: 8 heads; the local checkpoint has 4). Same source and layout as
+# ``flashnext``; only ``indexer_n_heads`` changes, so the indexer's q projection is (8 + 1) * 128 rows instead of (4 + 1) * 128.
+PROFILES["flashnext_idx8"] = {
+    **PROFILES["flashnext"],
+    "text": {**PROFILES["flashnext"]["text"], "indexer_n_heads": 8},
+}
+
+
 def discovered() -> dict:
     """Architectures with a builder module under ``yunshu_verify.tinyarch`` (``ARCH``, ``PROFILE``, ``build``)."""
     import importlib
