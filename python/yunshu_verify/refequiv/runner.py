@@ -74,6 +74,9 @@ class Worker:
         return self._read()
 
     def quit(self) -> None:
+        if getattr(self, "_quit", False):  # measure() quits the candidate early and again in its finally
+            return
+        self._quit = True
         try:
             self.p.stdin.write("quit\n")
             self.p.stdin.flush()
