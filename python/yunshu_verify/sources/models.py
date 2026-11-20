@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tomllib
+from typing import Any, cast
 
 from .. import PACKAGE_DIR
 from ..items import Item
@@ -41,7 +42,7 @@ def load_catalog() -> list[dict]:
             raise ValueError(
                 f"catalog entry {r['id']}: nightly_days needs nightly = true and tags from {NIGHTLY_DAYS}"
             )
-    return rows
+    return cast("list[dict[str, Any]]", rows)
 
 
 def extract() -> list[Item]:
