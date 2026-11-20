@@ -39,9 +39,7 @@ def parse_stage_line(text: str) -> dict | None:
     )
     if not m:
         return None
-    names = (
-        "ids hit standing vocab add lookup plan boundaries hash window wait_first emit other total"
-    ).split()
+    names = ["ids", "hit", "standing", "vocab", "add", "lookup", "plan", "boundaries", "hash", "window", "wait_first", "emit", "other", "total"]
     return {
         k: (int(v) if k in ("ids", "hit") else float(v))
         for k, v in zip(names, m.groups(), strict=True)
