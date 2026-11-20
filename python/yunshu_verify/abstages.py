@@ -195,14 +195,17 @@ class ExtraStages:
         from .executors import proxy
 
         cell = "ab_proxy"
-        fail, infra = self.hard([cell], ("base", "cand"), timing=False)
+        fail, infra = self.hard([cell], ("basepin", "candpin"), timing=False)
         if fail or infra:
             return self.stage_result("proxy", fail, infra, {})
-        b, c = self.capture("base", cell), self.capture("cand", cell)
+        b, c = self.capture("basepin", cell), self.capture("candpin", cell)
         if b is None or c is None:
             return self.stage_result("proxy", [], ["the base or candidate proxy capture is missing"], {})
         r = proxy.compare(b, c)
-        return self.stage_result("proxy", r["moved"], [], r["numbers"])
+        nums = {**r["numbers"], "na": r["na"]}  # prompts neither arm drafted on (no indexed MTP head, GS-9B-NODRAFT): M10 is N/A there, not a failure
+        if r["one_sided"] and self.base.commit == self.cand.commit:  # the same tree drafted on one side only: the tool or the machine, not the change
+            return self.stage_result("proxy", [], [f"same tree, drafter on one arm only: {'; '.join(r['one_sided'])}"], nums)
+        return self.stage_result("proxy", [*r["moved"], *r["one_sided"]], [], nums)
 
     def stage_longqa(self) -> dict:
         cell = "ab_needle"

@@ -118,27 +118,37 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
 def compare(
     base: dict, cand: dict, needle_tol: float = NEEDLE_TOL, mal_tol: float = MAL_TOL
 ) -> dict:
-    """``{ok, moved, numbers}``: a needle logprob or a mean accepted length that moved more than its tolerance, or that exists on one arm only."""
-    moved = []
+    """``{ok, moved, one_sided, na, numbers}``: a needle logprob or a mean accepted length that moved more than its tolerance (``moved``); a
+    length one arm has and the other has not (``one_sided``); lengths neither arm has (``na``: no drafter, a reason, not a failure)."""
+    moved, one_sided, na = [], [], []
     nums: dict = {"needle_lp": {}, "mal": {}}
     for key, tol in (("needle_lp", needle_tol), ("mal", mal_tol)):
-        names = sorted(set(base.get(key, {})) | set(cand.get(key, {})))
-        for n in names:
+        for n in sorted(set(base.get(key, {})) | set(cand.get(key, {}))):
             b, c = base.get(key, {}).get(n), cand.get(key, {}).get(n)
             nums[key][n] = {
                 "base": b,
                 "cand": c,
                 "delta": None if b is None or c is None else round(c - b, 6),
             }
-            if (b is None) != (c is None):
-                moved.append(
-                    f"{key} {n}: base {b} cand {c} (one arm has no number: the drafter engaged on one side only)"
+            if b is None and c is None:
+                na.append(
+                    f"{key} {n}: neither arm drafted (no drafter on this checkpoint)"
                 )
-            elif b is not None and abs(c - b) > tol:
+            elif b is None or c is None:
+                one_sided.append(
+                    f"{key} {n}: base {b} cand {c}: the drafter engaged on one arm only"
+                )
+            elif abs(c - b) > tol:
                 moved.append(
                     f"{key} {n}: {b:.4f} -> {c:.4f} (|delta| {abs(c - b):.4f} > {tol})"
                 )
-    return {"ok": not moved, "moved": moved, "numbers": nums}
+    return {
+        "ok": not moved and not one_sided,
+        "moved": moved,
+        "one_sided": one_sided,
+        "na": na,
+        "numbers": nums,
+    }
 
 
 register("proxy", run, validate)

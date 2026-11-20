@@ -87,17 +87,20 @@ def test_gold_tokens_that_do_not_match_the_prompt_tokens_fail_closed():
         )
 
 
-def test_compare_flags_a_moved_needle_a_moved_length_and_a_one_sided_drafter():
-    base = {"needle_lp": {"0.5": -2.0}, "mal": {"a": 3.0, "b": 2.0}}
+def test_compare_flags_moved_values_one_sided_drafters_and_reports_na_for_no_drafter():
+    base = {"needle_lp": {"0.5": -2.0}, "mal": {"a": 3.0, "b": 2.0, "c": None}}
     assert proxy.compare(
-        base, {"needle_lp": {"0.5": -2.01}, "mal": {"a": 3.02, "b": 2.0}}
+        base, {"needle_lp": {"0.5": -2.01}, "mal": {"a": 3.02, "b": 2.0, "c": None}}
     )["ok"]
-    r = proxy.compare(base, {"needle_lp": {"0.5": -2.5}, "mal": {"a": 3.0, "b": None}})
+    r = proxy.compare(
+        base, {"needle_lp": {"0.5": -2.5}, "mal": {"a": 3.0, "b": None, "c": None}}
+    )
+    assert not r["ok"] and len(r["moved"]) == 1 and "needle_lp 0.5" in r["moved"][0]
     assert (
-        not r["ok"]
-        and len(r["moved"]) == 2
-        and "needle_lp 0.5" in r["moved"][0]
-        and "one arm" in r["moved"][1]
+        len(r["one_sided"]) == 1
+        and "mal b" in r["one_sided"][0]
+        and len(r["na"]) == 1
+        and "mal c" in r["na"][0]
     )
 
 
@@ -113,3 +116,42 @@ def test_validate_refuses_an_empty_or_malformed_proxy_spec():
         with pytest.raises(ValueError):
             v(_cell(**bad))
     v(_cell(needle_depths=[0.5]))
+
+
+def test_a_pinned_server_runs_python_dash_c_with_the_depth_model_patched_and_a_plain_one_runs_the_module():
+    from pathlib import Path
+
+    from yunshu_verify import target
+
+    def server(pin):
+        s = object.__new__(target.Server)
+        s._argv, s._python, s._models_dir, s.model_dir, s.port, s._env = (
+            None,
+            "py",
+            None,
+            Path("/m"),
+            1,
+            {},
+        )
+        s._proc_env = {"VERIFY_PIN_DEPTH": "1"} if pin else {}
+        return s._command()
+
+    plain, pinned = server(False), server(True)
+    assert (
+        plain[:3] == ["py", "-m", "yunshu_cli"]
+        and pinned[:2] == ["py", "-c"]
+        and pinned[3] == "serve"
+    )
+    code = pinned[2]
+    assert (
+        "CostCurve.observe = lambda" in code
+        and "chain_ms = property" in code
+        and "run_module('yunshu_cli'" in code
+    )
+    compile(code, "<pin>", "exec")
+
+
+def test_the_proxy_stage_runs_on_pinned_arms_of_its_own_and_arm_spec_pins_them():
+    from yunshu_verify import ab
+
+    assert ab.STAGES["proxy"]["arms"] == ("basepin", "candpin")
