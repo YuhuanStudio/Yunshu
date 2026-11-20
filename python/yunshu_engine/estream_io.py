@@ -14,6 +14,7 @@ import logging
 import subprocess
 import threading
 from pathlib import Path
+from typing import cast
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +95,7 @@ def open_file(path: str) -> int:
     h = lib.eio_open(path.encode())
     if h < 0:
         raise OSError(f"cannot open {path} for fast resource loading")
-    return h
+    return cast(int, h)
 
 
 def close_file(handle: int) -> None:

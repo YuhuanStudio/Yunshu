@@ -295,7 +295,7 @@ class LayerArena:
         self.files, self.layer = files, layer
         self.num_experts = files.num_experts[layer]
         self.slots = max(1, min(slots, self.num_experts))
-        self.slot_of: dict[int, int] = OrderedDict()  # expert -> slot, LRU first
+        self.slot_of: OrderedDict[int, int] = OrderedDict()  # expert -> slot, LRU first
         self.free = list(range(self.slots))
         self.arrays: dict[tuple[str, str], mx.array] = {}
         for (proj, kind), sl in files.layers[layer].items():
@@ -439,7 +439,8 @@ class LayerArena:
         host = np.asarray(picks)
         if self.recorder is not None:
             self.recorder(self.layer, host)
-        lo, cur = 0, set()
+        lo = 0
+        cur: set[int] = set()
         try:
             for r in range(host.shape[0]):
                 row = {int(e) for e in host[r]}
@@ -506,7 +507,7 @@ class StreamedSwitch:
     """Drop-in for a ``SwitchGLU``: same call, experts served from a ``LayerArena``."""
 
     def __init__(self, inner: Any, arena: LayerArena) -> None:
-        self.inner = inner
+        self.inner: Callable[..., mx.array] = inner
         self.arena = arena
 
     # No attribute delegation on purpose: code that finds ``up_proj`` / ``gate_proj`` / ``down_proj`` on a switch

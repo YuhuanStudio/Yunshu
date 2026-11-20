@@ -568,7 +568,7 @@ class Engine(LoadMixin):
         # whose weights must share the same GPU stream as compute
         loop = asyncio.get_running_loop()
         try:
-            await loop.run_in_executor(self._executor, self.load)
+            await loop.run_in_executor(cast(Any, self._executor), self.load)
         except Exception:
             # load() failed — do NOT set _running=True.  The engine has no
             # model and must not be used.  Re-raise so the caller knows.
@@ -703,7 +703,7 @@ class Engine(LoadMixin):
         loop = asyncio.get_running_loop()
         from .mlx_executor import sync_and_clear_cache
 
-        await loop.run_in_executor(self._executor, sync_and_clear_cache)
+        await loop.run_in_executor(cast(Any, self._executor), sync_and_clear_cache)
 
     def resolve_model_id(self, model_id: str) -> bool:
         return model_id in {
@@ -1731,7 +1731,7 @@ class Engine(LoadMixin):
             if ev.is_set():
                 next_turn.record("cancelled")
                 return
-            call = await loop.run_in_executor(self._executor, _prepare)
+            call = await loop.run_in_executor(cast(Any, self._executor), _prepare)
             if call is None:
                 logger.debug("next-turn rehearsal skipped (no clean cut)")
                 return
@@ -3064,7 +3064,7 @@ class Engine(LoadMixin):
             backend_name(constraint),
             enforced=constraint is not None,
         )
-        constraint_guide = None
+        constraint_guide: Any = None
         if constraint is not None:
             from .constrained_spec import ConstraintGuide
 
@@ -4103,7 +4103,7 @@ class Engine(LoadMixin):
                     else:
                         raise
                 if text:
-                    return text
+                    return cast(str, text)
             except Exception as exc:
                 # A model that has a chat template must be prompted with it; a
                 # silent plaintext prompt gives the model a format it was never
@@ -4275,7 +4275,7 @@ class Engine(LoadMixin):
         logger.debug(
             "VLM template cache miss: applied template (%d chars)", len(template_text)
         )
-        return template_text
+        return cast(str, template_text)
 
     @staticmethod
     def _extract_text(content) -> str:

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from fastapi import APIRouter, HTTPException, Request
 
@@ -72,8 +72,8 @@ async def prepare_start(model_id: str, request: Request) -> dict[str, Any]:
     if info["prepared"]:
         return await asyncio.to_thread(_view, path)
     try:
-        await asyncio.to_thread(mod.start_job, path)
-    except mod.InsufficientDiskError as exc:
+        await asyncio.to_thread(cast(Any, mod).start_job, path)
+    except cast(Any, mod).InsufficientDiskError as exc:
         raise HTTPException(
             507,
             {

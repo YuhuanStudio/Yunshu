@@ -37,6 +37,9 @@ def _pad(a: mx.array, n: int) -> mx.array:
 class QuantRowCache(KVCache):
     """Single-row KV cache stored as affine-quantized codes (see the module docstring)."""
 
+    offset: int
+    keys: mx.array | None
+
     def __init__(self, bits: int = 8) -> None:
         super().__init__()
         if bits not in BITS:

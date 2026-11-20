@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -70,10 +71,11 @@ def load_profile(
 def _write(path: Path, counts: dict[int, np.ndarray], source: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp.npz")
+    arrays: dict[str, Any] = {f"c/{k}": v for k, v in counts.items()}
     np.savez(
         tmp,
         meta=np.array(json.dumps({"version": 1, "source": source})),
-        **{f"c/{k}": v for k, v in counts.items()},
+        **arrays,
     )
     tmp.replace(path)
     return path
@@ -190,7 +192,7 @@ def layer_slots(
     profile entry is weighted as if it needed every expert)."""
     lo = [min(floors[layer], experts[layer]) for layer in layers]
     hi = [experts[layer] for layer in layers]
-    need = [
+    need: list[float] = [
         max(1, cover_k(counts[layer], lo[i], hi[i])) if layer in counts else hi[i]
         for i, layer in enumerate(layers)
     ]

@@ -291,7 +291,7 @@ def install(
         from .kernels import gpu_probe, ragged_attention, variants
 
         caps = gpu_probe.caps()
-        plan = variants.select(
+        vplan = variants.select(
             caps,
             {
                 "linear.prefill": bool(kernels.get("nax_prefill")),
@@ -300,12 +300,12 @@ def install(
             },
         )
         kernels["device"] = caps.fingerprint()
-        kernels["variants"] = plan.describe()
-        variants.count(plan)
+        kernels["variants"] = vplan.describe()
+        variants.count(vplan)
         logger.info(
             "Variants (%s) [plan %s]: %s",
             caps.fingerprint(),
-            plan.id(),
-            plan.describe(),
+            vplan.id(),
+            vplan.describe(),
         )
     return kernels, block

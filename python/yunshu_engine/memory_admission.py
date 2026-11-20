@@ -23,6 +23,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import cast
 
 from . import fallbacks
 
@@ -870,7 +871,10 @@ def build_gate(
         import mlx.core as mx
 
         limit = gate_limit(
-            ceiling_gb, mx.device_info().get("max_recommended_working_set_size")
+            ceiling_gb,
+            cast(
+                "int | None", mx.device_info().get("max_recommended_working_set_size")
+            ),
         )
         if limit is None:
             return None

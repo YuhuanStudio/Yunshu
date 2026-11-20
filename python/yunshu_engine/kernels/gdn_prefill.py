@@ -110,7 +110,10 @@ def _bind(key: str, switch: str, unset=scope.BASE) -> None:
     def put(value, _k=switch):
         _STATE[_k] = value
 
-    scope.bind(key, lambda _k=switch: _STATE[_k], put, unset)
+    def get(_k: str = switch) -> Any:
+        return _STATE[_k]
+
+    scope.bind(key, get, put, unset)
 
 
 _bind("gdn_enabled", "enabled", False)

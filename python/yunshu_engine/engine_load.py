@@ -9,7 +9,9 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from . import engagement, gc_policy, settings
 from .arch import registry
@@ -169,6 +171,14 @@ def _config_has_audio(config: dict) -> bool:
 
 class LoadMixin:
     """Load path of Engine (checkpoint load, text/vision build, quantization, post-load wiring)."""
+
+    # Provided by Engine (declared for the type checker only; no attribute is created here).
+    _model_path: str
+    _text_mode: bool
+    _build_batch_runner: Callable[..., Any]
+    _memory_total_bytes: Callable[[], int]
+    _memory_plan: Callable[..., Any]
+    is_spec_model_type: Callable[[object], bool]
 
     def load(self) -> None:
         """Load under this checkpoint's family scope (kernels/scope.py), then ``_load_impl``."""

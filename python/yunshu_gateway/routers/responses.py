@@ -2267,7 +2267,7 @@ async def create_response(req: ResponsesRequest, request: Request):
                     finish_reason = "tool_calls"
 
             # Build output item for this choice
-            text_part = {
+            text_part: dict[str, Any] = {
                 "type": "output_text",
                 "text": text
                 if getattr(req, "_custom_raw_input", False)

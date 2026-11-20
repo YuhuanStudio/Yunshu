@@ -1689,7 +1689,7 @@ async def _create_chat_completion(req: ChatCompletionRequest, request: Request):
     from yunshu_engine.engine import Engine as _Engine
 
     if isinstance(get_engine(), _Engine):
-        if not get_engine().is_loaded:
+        if not cast(Any, get_engine()).is_loaded:
             raise HTTPException(
                 status_code=503, detail="No model loaded (set YUNSHU_MODEL)"
             )

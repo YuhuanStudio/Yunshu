@@ -5,7 +5,7 @@ the scoring routes served by a chat checkpoint). The model runs unmodified; the 
 (MEAN | CLS | LAST) comes from the checkpoint's sentence-transformers config."""
 
 import logging
-from typing import Any
+from typing import Any, cast
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +32,7 @@ class TextEmbedder:
         """
         cached = getattr(self, "_embed_pooling", None)
         if cached is not None:
-            return cached
+            return cast(str, cached)
         pooling = "MEAN"
         try:
             import json as _json
@@ -243,7 +243,7 @@ class TextEmbedder:
             for attr in ("hidden_size", "d_model", "n_embd", "embed_dim"):
                 val = getattr(cfg, attr, None)
                 if val is not None:
-                    return val
+                    return cast(int, val)
         # Check args (MLX models store config in .args)
         args = getattr(self._model, "args", None)
         if args is not None:
@@ -254,12 +254,12 @@ class TextEmbedder:
                     for attr in ("hidden_size", "d_model", "n_embd", "embed_dim"):
                         val = getattr(obj, attr, None)
                         if val is not None:
-                            return val
+                            return cast(int, val)
         # Heuristic: check model layers
         if hasattr(self._model, "layers") and len(self._model.layers) > 0:
             layer = self._model.layers[0]
             if hasattr(layer, "mlp") and hasattr(layer.mlp, "fc1"):
-                return layer.mlp.fc1.weight.shape[1]
+                return cast(int, layer.mlp.fc1.weight.shape[1])
         # Default fallback for common models
         return 768
 

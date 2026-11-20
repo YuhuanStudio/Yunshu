@@ -445,7 +445,7 @@ def check_loaded_cache(
     )
 
 
-check_loaded_cache.last_reason = None
+check_loaded_cache.last_reason = None  # type: ignore[attr-defined]  # function attribute
 
 
 def _compact(tokens) -> np.ndarray:
@@ -466,7 +466,7 @@ def _match_len(prompt, stored, max_len, block_size, trimmable) -> int:
     m = min(max_len, n)
     diff = np.flatnonzero(prompt[:m] != stored[:m])
     first = int(diff[0]) if diff.size else m
-    return (first // block_size) * block_size
+    return int((first // block_size) * block_size)
 
 
 class SpillDiskStore(DiskBlockStore):

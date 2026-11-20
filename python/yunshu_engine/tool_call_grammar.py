@@ -34,7 +34,7 @@ import json
 import logging
 import threading
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -862,7 +862,7 @@ class ToolCallGuide:
         return self._consume(token)
 
     def _consume(self, token: int) -> bool:
-        m = self.matcher
+        m = cast(Any, self.matcher)
         if m.is_stopped() and token in self.grammar.eos_ids:
             return True  # the reply's end after a finished forced call
         if not m.consume_token(token):

@@ -15,6 +15,7 @@ import contextlib
 import contextvars
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
+from typing import Any, cast
 
 from . import scope
 
@@ -51,7 +52,7 @@ def install(**fields: int | bool) -> None:
     ):  # inside a family scope the value is that family's (kernels/scope.py)
         write_module = scope.put(f"arming_{key}", value) and write_module
     if write_module:
-        _state = replace(_state, **fields)
+        _state = replace(_state, **cast(dict[str, Any], fields))
 
 
 def reset() -> None:
@@ -74,9 +75,12 @@ def _bind(field: str) -> None:
         global _state
         _state = replace(_state, **{_f: value})
 
+    def get(_f: str = field) -> Any:
+        return getattr(_state, _f)
+
     scope.bind(
         f"arming_{field}",
-        lambda _f=field: getattr(_state, _f),
+        get,
         put,
         getattr(Arming(), field),
     )
@@ -104,21 +108,21 @@ def current() -> Arming:
 def stock_rows() -> int:
     over = _scope.get()
     if over is not None and "stock_rows" in over:
-        return over["stock_rows"]
+        return cast(int, over["stock_rows"])
     return _state.stock_rows
 
 
 def sum_policy() -> bool:
     over = _scope.get()
     if over is not None and "sum_policy" in over:
-        return over["sum_policy"]
+        return cast(bool, over["sum_policy"])
     return _state.sum_policy
 
 
 def sum_reuse() -> bool:
     over = _scope.get()
     if over is not None and "sum_reuse" in over:
-        return over["sum_reuse"]
+        return cast(bool, over["sum_reuse"])
     return _state.sum_reuse
 
 
