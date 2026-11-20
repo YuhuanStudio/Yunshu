@@ -1,5 +1,6 @@
 """Queue CLI contracts use an isolated queue; never touch the live daemon."""
 
+import contextlib
 import importlib.util
 import os
 import shutil
@@ -868,3 +869,41 @@ def test_pause_stops_a_server_the_job_started_in_its_own_session(q, tmp_path):
             raise AssertionError("the job's own-session server survived the kill")
     finally:
         root.kill()
+
+
+def test_job_end_sweeps_a_background_child_that_ignored_sigint(q, tmp_path):
+    # ci-local runs `pytest ... &` in a non-interactive sh: the background child ignores SIGINT, so a cancel
+    # killed the shell and left pytest running with PPID 1 (2026-11-20: twice overlapped a Flash-Next load)
+    import signal
+    import time
+
+    pidfile = tmp_path / "child.pid"
+    root = subprocess.Popen(
+        ["/bin/sh", "-c", f"sleep 60 & echo $! > {pidfile}; wait"], start_new_session=True
+    )
+    for _ in range(100):
+        if pidfile.exists() and pidfile.read_text().strip():
+            break
+        time.sleep(0.05)
+    child = int(pidfile.read_text())
+    try:
+        os.killpg(root.pid, signal.SIGINT)  # what a cancel sends
+        root.wait(timeout=10)
+        os.kill(child, 0)  # the background child survived the SIGINT: the bug
+        assert child in q._sweep_group(root.pid, grace_s=5)
+        for _ in range(100):
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError("the job's background child survived the sweep")
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(child, 9)
+
+
+def test_sweep_group_never_signals_the_daemons_own_group(q):
+    assert q._sweep_group(os.getpgid(0)) == []
+    assert q._sweep_group(1) == []

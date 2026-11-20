@@ -548,6 +548,42 @@ def _tree_pgids(root_pid: int) -> set[int]:
     return {g for g in groups if g > 1 and g != own}
 
 
+def _group_pids(pgid: int) -> list[int]:
+    try:
+        out = subprocess.check_output(["ps", "-axo", "pid=,pgid="], text=True, timeout=5)
+    except Exception:  # noqa: BLE001
+        return []
+    me = os.getpid()
+    return [
+        pid
+        for pid, g in (tuple(map(int, line.split())) for line in out.splitlines() if line.strip())
+        if g == pgid and pid != me
+    ]
+
+
+def _sweep_group(pgid: int, grace_s: float = 10.0) -> list[int]:
+    """SIGTERM, then SIGKILL, whatever is left in a finished job's process group.
+
+    A shell's background children ignore SIGINT (non-interactive sh), so cancelling `ci-local` killed the shell and
+    left its `pytest -n 12` running with PPID 1; the GPUQ_RC reaper missed it (sandboxed env). 2026-11-20: twice
+    a cancelled job's pytest overlapped the next Flash-Next load (swap 13 -> 51 GB, one watchdog reset)."""
+    if pgid <= 1 or pgid == os.getpgid(0):
+        return []
+    pids = _group_pids(pgid)
+    if not pids:
+        return []
+    for sig in (signal.SIGCONT, signal.SIGTERM):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(pgid, sig)
+    end = time.time() + grace_s
+    while time.time() < end and _group_pids(pgid):
+        time.sleep(0.2)
+    if _group_pids(pgid):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(pgid, signal.SIGKILL)
+    return pids
+
+
 def _signal_tree(root_pid: int, sig: int, groups: set[int] | None = None) -> set[int]:
     """Signal every process group of the job's tree; returns the groups signalled."""
     groups = _tree_pgids(root_pid) if groups is None else groups
@@ -1607,7 +1643,7 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
         pauser.pauses[-1][1] = ended
         pauser.job["pauses"], pauser.job["paused"] = pauser.pauses, False
     job.update(state=state, rc=rc, ended=ended, paused=False, pause_reason=None)
-    reaped = gpuq_preflight.reap(str(rc_file))
+    reaped = sorted(set(gpuq_preflight.reap(str(rc_file))) | set(_sweep_group(proc.pid)))
     if reaped:
         job["reaped_pids"] = reaped
         log.write(f"\ngpuq: reaped {len(reaped)} leftover process(es): {reaped}")
@@ -1786,7 +1822,7 @@ def _adopt(job: dict, path: Path, gate: ServingGate | None = None) -> None:
         state = why or ("done" if rc == 0 else "failed")
     if pauser.paused:
         pauser.pauses[-1][1] = _now()
-    reaped = gpuq_preflight.reap(str(rc_file))
+    reaped = sorted(set(gpuq_preflight.reap(str(rc_file))) | set(_sweep_group(pid)))
     if reaped:
         job["reaped_pids"] = reaped
     job.update(
