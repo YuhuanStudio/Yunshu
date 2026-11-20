@@ -598,7 +598,7 @@ def run_pairs(
                 run.failed[w.name] = str(exc)[:300]
                 live.remove(w)
         block += 1
-        if block % CHECK_EVERY == 0:
+        if block % CHECK_EVERY == 0 or any(is_long(w.size) for w in live):  # a long block is minutes: the cap is checked every block
             live = decide(run, live, block, tol_pct)
         last = clock() - t_round
     for w in live:
