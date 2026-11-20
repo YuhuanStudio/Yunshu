@@ -237,7 +237,7 @@ class LoadMixin:
         self._resolve_reasoning_channel_ids()
         self._is_vlm = True
         logger.info("Loaded model via mlx_vlm (vision=%s)", self._has_vision)
-        self._finish_vlm_load(model_path)
+        self._finish_engine_load(model_path)
 
     @staticmethod
     def _text_kv_format(model_path: Path) -> str:
@@ -339,7 +339,7 @@ class LoadMixin:
         self.embed = embedder.embed  # type: ignore[method-assign]
         self.pool = embedder.pool  # type: ignore[method-assign]
         logger.info("Loaded text model via mlx_lm on the round driver")
-        self._finish_vlm_load(model_path)
+        self._finish_engine_load(model_path)
 
     def _load_vision_model(self, model_path):
         """Load a vision model using mlx_vlm with proper nested config handling."""
@@ -356,10 +356,10 @@ class LoadMixin:
             update_module_configs,
         )
         from mlx_vlm.utils import (
-            load_config as vlm_load_config,
+            load_config as mlx_vlm_load_config,
         )
 
-        config = vlm_load_config(model_path)
+        config = mlx_vlm_load_config(model_path)
         hooks = registry.load_hooks(config)
         self._hooks = hooks
         hooks.before_load(config)
@@ -542,7 +542,7 @@ class LoadMixin:
         logger.info("On-the-fly quantization applied: mode=%s", quant_mode)
         return True
 
-    def _finish_vlm_load(self, model_path) -> None:
+    def _finish_engine_load(self, model_path) -> None:
         """Common post-load initialization."""
 
         self._quantize_language_model()

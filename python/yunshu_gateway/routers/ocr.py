@@ -183,7 +183,7 @@ async def extract_text_from_image(
         from yunshu_engine.engine import Engine
         from yunshu_engine.model_manager import ModelType
 
-        vlm_engine = None
+        ocr_vlm = None
         vlm_model_id = None
         # single-model mode has no manager: the served engine answers when it is a VLM
         _fallback_entries = manager.list_entries() if manager is not None else ()
@@ -192,9 +192,9 @@ async def extract_text_from_image(
 
             _served = _get_engine()
             if isinstance(_served, Engine):
-                vlm_engine = _served
+                ocr_vlm = _served
                 vlm_model_id = model or getattr(_served, "model_name", "") or "vlm"
-        if model and vlm_engine is None:
+        if model and ocr_vlm is None:
             # Prefer the explicitly requested model when it is a loaded VLM.
             for entry in _fallback_entries:
                 if (
@@ -203,10 +203,10 @@ async def extract_text_from_image(
                     and entry.model_type == ModelType.VLM
                     and isinstance(getattr(entry, "engine", None), Engine)
                 ):
-                    vlm_engine = entry.engine
+                    ocr_vlm = entry.engine
                     vlm_model_id = entry.model_id
                     break
-        if vlm_engine is None:
+        if ocr_vlm is None:
             # Any loaded VLM model can serve as an OCR fallback.
             for entry in _fallback_entries:
                 if (
@@ -214,11 +214,11 @@ async def extract_text_from_image(
                     and entry.model_type == ModelType.VLM
                     and isinstance(getattr(entry, "engine", None), Engine)
                 ):
-                    vlm_engine = entry.engine
+                    ocr_vlm = entry.engine
                     vlm_model_id = entry.model_id
                     break
 
-        if vlm_engine is None:
+        if ocr_vlm is None:
             # 503 rather than 404 for parity with /v1/audio/voice-pipeline: the
             # endpoint exists in the OpenAPI surface, it just has no backing
             # engine loaded. 404 (`model_not_found`) would imply the resource
@@ -267,7 +267,7 @@ async def extract_text_from_image(
             # disconnect guard delivers REAL mid-generation cancellation on this path.
             result = await run_with_disconnect_guard(
                 request,
-                vlm_engine.generate(
+                ocr_vlm.generate(
                     messages=messages,
                     max_tokens=2048,
                     temperature=0.0,
@@ -312,9 +312,9 @@ async def extract_text_from_image(
 
                 with _Image.open(tmp_path) as _im:
                     w, h = _im.size
-                getattr(getattr(vlm_engine, "_config", None), "get", lambda *_: {})
+                getattr(getattr(ocr_vlm, "_config", None), "get", lambda *_: {})
                 vision_cfg: dict = {}
-                cfg = getattr(vlm_engine, "_config", None)
+                cfg = getattr(ocr_vlm, "_config", None)
                 if isinstance(cfg, dict):
                     vision_cfg = cfg.get("vision_config", {}) or {}
                     if not vision_cfg:

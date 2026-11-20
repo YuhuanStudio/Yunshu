@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const model = (id: string, type: string) => ({
+const model = (id: string, kind: string) => ({
   id,
-  type,
+  kind,
   loaded: true,
   loading: false,
   pinned: false,
@@ -58,7 +58,7 @@ async function install(
 test("image to text: preview beside the text, no boxes and no confidence claimed", async ({
   page,
 }) => {
-  await install(page, [model("glm-ocr", "OCREngine")], {
+  await install(page, [model("glm-ocr", "ocr")], {
     code: 200,
     body: {
       text: "INVOICE 0042\nTotal 128.00",
@@ -89,7 +89,7 @@ test("image to text: preview beside the text, no boxes and no confidence claimed
 test("image to text: an engine error is shown, not swallowed", async ({
   page,
 }) => {
-  await install(page, [model("Qwen-VL", "Engine")], {
+  await install(page, [model("Qwen-VL", "vlm")], {
     code: 400,
     body: { detail: "not an image" },
   });
@@ -106,7 +106,7 @@ test("image to text: an engine error is shown, not swallowed", async ({
 test("image to text: disabled with the reason when no OCR or vision model is loaded", async ({
   page,
 }) => {
-  await install(page, [model("Qwen3.8-27B", "LLM")], { code: 404, body: {} });
+  await install(page, [model("Qwen3.8-27B", "llm")], { code: 404, body: {} });
   await page.goto("/console/#/playground", { waitUntil: "domcontentloaded" });
   const button = page.getByRole("button", { name: "圖片辨識" });
   await expect(button).toBeDisabled();

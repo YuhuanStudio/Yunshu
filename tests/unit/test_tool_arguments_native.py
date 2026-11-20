@@ -239,7 +239,7 @@ class _CapturingTokenizer:
         return [len(text)]
 
 
-def _vlm_engine():
+def _engine():
     from yunshu_engine.engine import Engine, _VLMTextPromptCache
 
     eng = Engine.__new__(Engine)
@@ -251,7 +251,7 @@ def _vlm_engine():
 
 
 def test_request_template_extra_collects_tools_and_effort():
-    eng = _vlm_engine()
+    eng = _engine()
     kwargs = {"tools": [WEATHER], "reasoning_effort": "low"}
     extra = eng._request_template_extra(kwargs)
     assert extra == {"tools": [WEATHER], "reasoning_effort": "low"}
@@ -260,7 +260,7 @@ def test_request_template_extra_collects_tools_and_effort():
 
 
 def test_tools_reach_chat_template_and_cache_key():
-    eng = _vlm_engine()
+    eng = _engine()
     msgs = [{"role": "user", "content": "hi"}]
     extra = eng._request_template_extra({"tools": [WEATHER]})
     with_tools = eng._tokenize_with_cache(msgs, template_extra=extra)

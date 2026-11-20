@@ -41,4 +41,4 @@ def test_engine_load_applies_the_setting():
 
     from yunshu_engine.engine import Engine
 
-    assert "gil_switch.apply()" in inspect.getsource(Engine._finish_vlm_load)
+    assert "gil_switch.apply()" in inspect.getsource(Engine._finish_engine_load)

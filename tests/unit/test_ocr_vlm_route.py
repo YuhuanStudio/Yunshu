@@ -246,7 +246,7 @@ def test_glm_ocr_processing_is_imported_before_the_processor_loads():
     assert "mlx_vlm.models.glm_ocr.processing" in sys.modules
 
 
-def _count_vlm_engines(monkeypatch, fake_cls):
+def _count_engines(monkeypatch, fake_cls):
     from yunshu_engine import engine as vlm_mod
 
     monkeypatch.setattr(vlm_mod, "Engine", fake_cls)
@@ -266,7 +266,7 @@ def test_start_builds_and_starts_exactly_one_engine(monkeypatch):
         async def start(self):
             counts["start"] += 1
 
-    _count_vlm_engines(monkeypatch, _Counting)
+    _count_engines(monkeypatch, _Counting)
     monkeypatch.setattr(
         OCREngine, "_import_glm_ocr_processing", staticmethod(lambda: None)
     )
@@ -285,7 +285,7 @@ def test_start_reuses_a_loaded_vlm_without_a_second_load(monkeypatch, tmp_path):
                 "a second Engine must not be built for a shared checkpoint"
             )
 
-    _count_vlm_engines(monkeypatch, _MustNotBuild)
+    _count_engines(monkeypatch, _MustNotBuild)
     monkeypatch.setattr(
         OCREngine, "_import_glm_ocr_processing", staticmethod(lambda: None)
     )
