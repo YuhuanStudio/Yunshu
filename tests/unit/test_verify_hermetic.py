@@ -243,3 +243,55 @@ def test_a_failed_effective_settings_check_ends_wait_ready_at_once(monkeypatch):
     monkeypatch.setattr(target, "POLL_S", 0.01)
     with pytest.raises(target.LoadFailedError, match="effective settings"):
         s.wait_ready(timeout=5)
+
+
+def test_effective_settings_route_exists_in_the_real_gateway_router_and_the_server_reader_parses_it(
+    monkeypatch,
+):
+    """T0 against the real router (not a fake that agrees with the code): the path the verify Server reads is served by the gateway's own yunshu
+    router mounted the way main.py mounts it, answers an admin token, and ``Server._read_effective`` parses what it really returns. (main.py itself is
+    not imported: it pulls in MLX, which a local pytest must not.)"""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from yunshu_gateway.routers import yunshu as yunshu_router
+    from yunshu_verify import target
+
+    main_src = (ROOT / "python" / "yunshu_gateway" / "main.py").read_text()
+    assert (
+        'app.include_router(yunshu_mod.router, prefix="/v1")' in main_src
+    )  # the mounting this test copies
+    import os
+
+    for k in [
+        k for k in os.environ if k.startswith("YUNSHU_")
+    ]:  # this pytest process is the "server": give it a hermetic environment
+        monkeypatch.delenv(k)
+    monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "t0-admin-token")
+    app = FastAPI()
+    app.include_router(yunshu_router.router, prefix="/v1")
+    client = TestClient(app)
+    path = "/v1/yunshu/config"
+    r = client.get(
+        path,
+        params={"include": "all"},
+        headers={"Authorization": "Bearer t0-admin-token"},
+    )
+    assert r.status_code == 200 and r.json()["settings"], r.text[:200]
+    assert client.get(path).status_code in (
+        401,
+        403,
+    )  # the token matters: Server sends its own
+    assert (
+        client.get("/yunshu/config").status_code == 404
+    )  # the wrong path of the first live run
+
+    seen = {}
+
+    def get(url, params=None, headers=None, **k):
+        seen["path"] = url.removeprefix("http://x")
+        return client.get(seen["path"], params=params, headers=headers)
+
+    monkeypatch.setattr(target.httpx, "get", get)
+    got = _server({"YUNSHU_AUTH_TOKEN": "t0-admin-token"}, argv=None)._read_effective()
+    assert seen["path"] == path and isinstance(got, dict)
