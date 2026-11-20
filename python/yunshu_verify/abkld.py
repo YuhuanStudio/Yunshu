@@ -19,7 +19,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import REPO_ROOT
+from . import REPO_ROOT, refcache
 
 SCRIPTS = REPO_ROOT / "scripts"
 STEPS = 128  # teacher-forced decode steps per window of kld_ref_decode
@@ -82,7 +82,7 @@ def arms_of(runner, decode: bool) -> tuple[dict, dict, str, int]:
     }
     out = {}
     for name, (arm, env, keyed) in spec.items():
-        key = kstage.cache_key(name, arm.key, ident, keyed, manifest["corpus_sha"], f"decode{steps}" if steps else "prefill")
+        key = kstage.cache_key(name, arm.key, ident, keyed, manifest["corpus_sha"], f"decode{steps}" if steps else "prefill", refcache.runtime_id(arm.python))
         out[name] = (arm, env, kstage.cache_dir(key))
     return out, manifest, ident, steps
 

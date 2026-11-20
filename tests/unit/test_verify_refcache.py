@@ -13,7 +13,9 @@ sys.path.insert(0, str(ROOT / "python"))
 
 from yunshu_verify import refcache  # noqa: E402
 
-BASE = dict(model_identity="qwen3.5-27b", main_sha="abc123", device="m5", prompt_set_sha="p" * 64, settings={"kv": "bf16", "spec": "off"})
+sys.path.insert(0, str(ROOT / "scripts"))
+
+BASE = dict(model_identity="qwen3.5-27b", main_sha="abc123", device="m5", prompt_set_sha="p" * 64, settings={"kv": "bf16", "spec": "off"}, runtime='{"mlx":"0.32.4"}')
 
 
 def test_key_changes_with_each_input():
@@ -112,3 +114,18 @@ def test_import_does_not_touch_micron_or_mlx():
         "assert 'mlx' not in sys.modules, 'mlx imported'"
     )
     subprocess.run([sys.executable, "-c", code, str(ROOT / "python")], check=True, timeout=60)
+
+
+def test_two_mlx_versions_make_two_keys(tmp_path):
+    from kldcap import stage
+
+    other = {**BASE, "runtime": '{"mlx":"0.32.5.dev1@abc"}'}
+    assert refcache.key(**other) != refcache.key(**BASE)
+    a = stage.cache_key("base", "s", "m", {}, "c", "prefill", '{"mlx":"0.32.4"}')
+    assert a != stage.cache_key("base", "s", "m", {}, "c", "prefill", '{"mlx":"0.33.0"}')
+
+
+def test_runtime_id_reads_metadata_without_importing_mlx_and_fails_closed():
+    rid = refcache.runtime_id()
+    assert rid.startswith("{") or rid.startswith("unknown:")
+    assert refcache.runtime_id("/nonexistent/python").startswith("unknown:")
