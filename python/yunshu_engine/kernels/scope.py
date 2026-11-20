@@ -65,7 +65,8 @@ def flag(key: str, default: Any, unscoped: Any) -> Any:
     name = _FAMILY.get()
     if name is None:
         return unscoped
-    return _STATE.get(name, {}).get(key, default)
+    entry = _STATE.get(name)  # no throwaway empty dict per call: this runs per projection per decode step
+    return default if entry is None else entry.get(key, default)
 
 
 def set_flag(key: str, value: Any) -> bool:

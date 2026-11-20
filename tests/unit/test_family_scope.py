@@ -124,3 +124,16 @@ def test_prefill_enable_switches_and_arming_are_per_family(monkeypatch):
             assert arming.stock_rows() == 512 and arming.sum_policy() is True
     finally:
         arming.reset()
+
+
+def test_flag_reads_default_and_value_without_allocating_state():
+    from yunshu_engine.kernels import scope
+
+    scope.reset()
+    with scope.family_scope("qwen35"):
+        assert scope.flag("k", "d", "u") == "d"  # a family with no state reads the default
+        assert "qwen35" not in scope._STATE  # and the read does not create an entry
+        scope.set_state("qwen35", k="v")
+        assert scope.flag("k", "d", "u") == "v"
+        assert scope.flag("other", "d", "u") == "d"
+    assert scope.flag("k", "d", "u") == "u"
