@@ -131,10 +131,10 @@ def test_every_submit_in_the_forward_files_is_on_the_scoped_executor_or_host_wor
 
 
 def test_the_runner_build_and_warm_up_run_inside_the_load_scope():
-    """``_build_batch_runner`` (it warms the family kernels) is called only from ``_finish_vlm_load``, and that only from
+    """``_build_batch_runner`` (it warms the family kernels) is called only from ``_finish_engine_load``, and that only from
     ``_load_impl`` or ``_load_text_checkpoint`` (itself called only from ``_load_impl``), which ``load`` runs in the family scope; the warm-up prefill goes through the runner and so through
     the scoped executor."""
-    tree = ast.parse(_src("vlm_engine.py"))
+    tree = ast.parse(_src("engine_load.py"))
     for fn in ast.walk(tree):
         if isinstance(fn, ast.FunctionDef):
             for call in ast.walk(fn):
@@ -142,10 +142,10 @@ def test_the_runner_build_and_warm_up_run_inside_the_load_scope():
                     isinstance(call, ast.Call)
                     and ast.unparse(call.func) == "self._build_batch_runner"
                 ):
-                    assert fn.name == "_finish_vlm_load", f"{fn.name}:{call.lineno}"
+                    assert fn.name == "_finish_engine_load", f"{fn.name}:{call.lineno}"
                 if (
                     isinstance(call, ast.Call)
-                    and ast.unparse(call.func) == "self._finish_vlm_load"
+                    and ast.unparse(call.func) == "self._finish_engine_load"
                 ):
                     assert fn.name in ("_load_impl", "_load_text_checkpoint"), (
                         f"{fn.name}:{call.lineno}"
