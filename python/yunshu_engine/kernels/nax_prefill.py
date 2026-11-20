@@ -235,7 +235,15 @@ def m5_class() -> bool:
 
 
 def enabled() -> bool:
-    return bool(scope.flag("nax_enabled", False, _enabled))
+    return _enabled
+
+
+def _set_enabled(value: bool) -> None:
+    global _enabled
+    _enabled = bool(value)
+
+
+scope.bind("nax_enabled", enabled, _set_enabled, False)
 
 
 def disable() -> None:
@@ -264,7 +272,7 @@ def arithmetic_id() -> str:
 
 def eligible(m: int, k: int, n: int, bits: int, group: int, tiled: bool) -> bool:
     return bool(
-        enabled()
+        _enabled
         and 512 < m <= 8192
         and m % 128 == 0
         and k % 64 == 0
@@ -328,7 +336,7 @@ def split_matmul(
 
 def narrow_eligible(m: int, k: int, n: int, bits: int, group: int) -> bool:
     return bool(
-        enabled()
+        _enabled
         and 512 < m <= 8192
         and m % 128 == 0
         and k % 64 == 0
@@ -356,7 +364,7 @@ def matmul(x: mx.array, weight: mx.array, sbt: mx.array, *, bits: int) -> mx.arr
 
 def warmup(bits_used: set[int]) -> None:
     """Compile measured tile variants during model setup, before request TTFT."""
-    if not enabled():
+    if not _enabled:
         return
     x = mx.zeros((128, 64), dtype=mx.bfloat16)
     sbt = mx.zeros((1, 64, 2), dtype=mx.bfloat16)

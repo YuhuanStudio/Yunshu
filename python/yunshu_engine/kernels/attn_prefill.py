@@ -286,7 +286,14 @@ def arithmetic_id() -> str:
 
 
 def enabled() -> bool:
-    return bool(scope.flag("attn_enabled", False, _STATE["enabled"]))
+    return bool(_STATE["enabled"])
+
+
+def _set_enabled(value: bool) -> None:
+    _STATE["enabled"] = bool(value)
+
+
+scope.bind("attn_enabled", enabled, _set_enabled, False)
 
 
 def dispatches() -> int:
@@ -330,7 +337,7 @@ def _install() -> None:
     def scaled_dot_product_attention(
         queries, keys, values, cache, scale, mask, sinks=None
     ):
-        if enabled():
+        if _STATE["enabled"]:
             why = skip_reason(queries, keys, values, cache, scale, mask, sinks)
             if why is None:
                 return attend(queries, keys, values)

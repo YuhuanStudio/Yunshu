@@ -161,7 +161,7 @@ def gated_delta(
 
 
 def _row_ok(inputs: Any, mask: Any, cache: Any) -> bool:
-    """The window of one row may take the fused verify plan (``gated_delta``'s gate)."""
+    """The window of one row may take the fused verify plan (``gated_delta``'s gate); per call: it reads the row count, mask and cache state."""
     from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_prework as prework
 
     length = int(inputs.shape[1]) if getattr(inputs, "ndim", 0) == 3 else 0

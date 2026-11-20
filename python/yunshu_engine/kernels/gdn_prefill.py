@@ -31,6 +31,7 @@ _STATE = {
     "chunked": True,
     "bypass": 0,
     "split": False,
+    "apc_aligned": False,
 }
 
 
@@ -89,24 +90,33 @@ def configure_split(
     64-aligned checkpoints; a family whose cut independence is not proven (p6) keeps its own checkpoint placement."""
     _STATE["split"] = bool(enabled)
     _STATE["apc_aligned"] = bool(enabled and apc_aligned)
-    if family is not None:  # per-family switches: the forward reads its own family's (kernels/scope.py)
+    if (
+        family is not None
+    ):  # per-family switches: the forward reads its own family's (kernels/scope.py)
         scope.set_state(
             family, split=bool(enabled), apc_aligned=bool(enabled and apc_aligned)
         )
 
 
 def apc_aligned() -> bool:
-    scoped = scope.lookup("apc_aligned")
-    return bool((_STATE.get("apc_aligned") if scoped is None else scoped) and split_enabled())
-
-
-def _enabled() -> bool:
-    return bool(scope.flag("gdn_enabled", False, _STATE["enabled"]))
+    return bool(_STATE.get("apc_aligned") and split_enabled())
 
 
 def split_enabled() -> bool:
-    scoped = scope.lookup("split")
-    return bool((_STATE["split"] if scoped is None else scoped) and _enabled())
+    return bool(_STATE["split"] and _STATE["enabled"])
+
+
+def _bind(key: str, switch: str, unset=scope.BASE) -> None:
+    def put(value, _k=switch):
+        _STATE[_k] = value
+
+    scope.bind(key, lambda _k=switch: _STATE[_k], put, unset)
+
+
+_bind("gdn_enabled", "enabled", False)
+_bind("split", "split")
+_bind("apc_aligned", "apc_aligned")
+_bind("chunked", "chunked")
 
 
 # Match MLX RMSNorm's four consecutive values per SIMD lane, including the
@@ -397,17 +407,12 @@ def step_kernel():
 
 def kernel_id() -> str:
     if split_enabled():
-        return "gdn-chunked-pad64-v1" if _chunked() else "gdn-step-split-v1"
+        return "gdn-chunked-pad64-v1" if _STATE["chunked"] else "gdn-step-split-v1"
     return (
         f"gdn-chunked-ge{MIN_TOKENS}"
-        if _enabled() and _chunked()
+        if _STATE["enabled"] and _STATE["chunked"]
         else "gdn-step"
     )
-
-
-def _chunked() -> bool:
-    scoped = scope.lookup("chunked")
-    return bool(_STATE["chunked"] if scoped is None else scoped)
 
 
 def install(chunked: bool = True, family: str | None = None) -> bool:
@@ -434,7 +439,7 @@ def install(chunked: bool = True, family: str | None = None) -> bool:
 
         def gated_delta_kernel(q, k, v, g, beta, state, mask=None):
             if (
-                _chunked()
+                _STATE["chunked"]
                 and split_enabled()
                 and in_prefill_math()
                 and not _STATE["bypass"]
@@ -445,8 +450,8 @@ def install(chunked: bool = True, family: str | None = None) -> bool:
                     )
                 return chunked_padded(q, k, v, g, beta, state, mask)
             if (
-                _enabled()
-                and _chunked()
+                _STATE["enabled"]
+                and _STATE["chunked"]
                 and not _STATE["bypass"]
                 and q.shape[1] >= MIN_TOKENS
                 and g.ndim == 3
