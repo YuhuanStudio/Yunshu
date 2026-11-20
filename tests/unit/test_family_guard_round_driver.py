@@ -100,9 +100,13 @@ def test_packed_layer_batch_uses_the_qwen35_verifier() -> None:
 def test_verify_hooks_have_no_family_default() -> None:
     import inspect
 
-    from yunshu_engine.round_driver import verify
+    from yunshu_engine.arch.qwen4 import native_chain
+    from yunshu_engine.arch.qwen35 import packed_verify
 
-    for fn, name in ((verify.forward, "verifier"), (verify.native_chain_forward, "native")):
+    for fn, name in (
+        (packed_verify.forward, "verifier"),
+        (native_chain.native_chain_forward, "native"),
+    ):
         p = inspect.signature(fn).parameters[name]
         assert p.kind is inspect.Parameter.KEYWORD_ONLY
         assert p.default is inspect.Parameter.empty
@@ -113,9 +117,8 @@ def test_flashnext_chain_forward_passes_its_native_class(monkeypatch) -> None:
 
     import mlx.core as mx
 
-    from yunshu_engine.arch.qwen4 import flashnext
+    from yunshu_engine.arch.qwen4 import flashnext, native_chain
     from yunshu_engine.arch.qwen4.family import qwen4_first_module
-    from yunshu_engine.round_driver import verify
 
     seen: dict = {}
 
@@ -126,7 +129,7 @@ def test_flashnext_chain_forward_passes_its_native_class(monkeypatch) -> None:
     monkeypatch.setattr(flashnext, "_fused_ready", lambda lm, dtype: False)
     monkeypatch.setattr(flashnext, "_compute_dtype", lambda lm: mx.bfloat16)
     monkeypatch.setattr(flashnext, "_note_unfused", lambda lm, dtype: None)
-    monkeypatch.setattr(verify, "native_chain_forward", fake)
+    monkeypatch.setattr(native_chain, "native_chain_forward", fake)
     lm = SimpleNamespace(model=object())
     got = flashnext.chain_forward(lm, [mx.zeros((1, 2), dtype=mx.int32)], [object()])
     assert got == [("hidden", [], "tx")]

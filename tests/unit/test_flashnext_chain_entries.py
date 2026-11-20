@@ -79,7 +79,7 @@ def test_capture_aborts_every_opened_transaction_when_a_later_row_fails() -> Non
 
 
 def test_plain_mode_refuses_more_positions_than_the_shared_node_budget() -> None:
-    from yunshu_engine.round_driver.verify import DRIVER_MAX_ROWS
+    from yunshu_engine.blocks.speculative import DRIVER_MAX_ROWS
 
     lm = SimpleNamespace(model=object())
     width = flashnext.PACK_ROWS
