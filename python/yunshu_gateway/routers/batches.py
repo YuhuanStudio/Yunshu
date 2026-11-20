@@ -72,7 +72,7 @@ def _default_client(base_url: str, headers: dict[str, str]) -> httpx.AsyncClient
     )
 
 
-class BatchRunner:
+class BatchJobRunner:
     def __init__(self) -> None:
         self.client_factory = _default_client
         self.app: Any = None
@@ -321,7 +321,7 @@ class BatchRunner:
         )
 
 
-runner = BatchRunner()
+runner = BatchJobRunner()
 
 
 def start_runner(app: Any = None) -> None:
@@ -329,7 +329,7 @@ def start_runner(app: Any = None) -> None:
     if app is not None:
         runner.app = app
     try:
-        if BatchRunner.next_batch(get_store()) is not None:
+        if BatchJobRunner.next_batch(get_store()) is not None:
             runner.ensure_started()
     except Exception:
         logger.warning("could not resume batches", exc_info=True)
