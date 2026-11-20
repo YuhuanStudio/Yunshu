@@ -29,7 +29,9 @@ def cache_key(
     env: dict,
     corpus_sha: str,
     mode: str = "prefill",
+    runtime: str = "",
 ) -> str:
+    """``runtime``: the MLX stack of the arm's interpreter (``yunshu_verify.refcache.runtime_id``); required by the harness caller."""
     payload = json.dumps(
         [
             TOOL_VERSION,
@@ -39,6 +41,7 @@ def cache_key(
             sorted(env.items()),
             corpus_sha,
             mode,
+            runtime,
         ],
         sort_keys=True,
     )

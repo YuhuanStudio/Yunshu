@@ -42,8 +42,46 @@ def device_class() -> str:
     return m.group(1).lower() if m else "unknown"
 
 
-def key(*, model_identity: str, main_sha: str, device: str, prompt_set_sha: str, settings: dict) -> str:
-    """Return the first 24 hex chars of sha256 over the canonical JSON of the five inputs."""
+_RUNTIME_PROBE = (
+    "import importlib.metadata as m, json\n"
+    "out = {}\n"
+    "for n in ('mlx', 'mlx-metal', 'mlx-lm', 'mlx-vlm'):\n"
+    "    try:\n"
+    "        d = m.distribution(n)\n"
+    "    except m.PackageNotFoundError:\n"
+    "        continue\n"
+    "    v = d.version\n"
+    "    u = d.read_text('direct_url.json')\n"
+    "    if u:\n"
+    "        try:\n"
+    "            v += '@' + (json.loads(u).get('vcs_info') or {}).get('commit_id', '')\n"
+    "        except ValueError:\n"
+    "            pass\n"
+    "    out[n] = v\n"
+    "print(json.dumps(out, sort_keys=True))\n"
+)
+_RUNTIME_CACHE: dict[str, str] = {}
+
+
+def runtime_id(python: str | None = None) -> str:
+    """The MLX stack an interpreter would run (mlx, mlx-metal, mlx-lm, mlx-vlm versions, plus the git commit of a source install),
+    read from the package metadata WITHOUT importing MLX. Part of every reference/base cache key: a result computed on MLX 0.32.4 must
+    not stand in for a run on MLX main. An unreadable stack is 'unknown:<reason>', which never matches a real one."""
+    import subprocess
+    import sys
+
+    py = python or sys.executable
+    if py not in _RUNTIME_CACHE:
+        try:
+            r = subprocess.run([py, "-I", "-c", _RUNTIME_PROBE], capture_output=True, text=True, timeout=60)
+            _RUNTIME_CACHE[py] = r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else f"unknown:rc{r.returncode}"
+        except (OSError, subprocess.TimeoutExpired) as e:
+            _RUNTIME_CACHE[py] = f"unknown:{type(e).__name__}"
+    return _RUNTIME_CACHE[py]
+
+
+def key(*, model_identity: str, main_sha: str, device: str, prompt_set_sha: str, settings: dict, runtime: str) -> str:
+    """Return the first 24 hex chars of sha256 over the canonical JSON of the six inputs (``runtime``: ``runtime_id`` of the base arm)."""
     if not all(isinstance(v, str) for v in settings.values()):
         raise ValueError("settings values must be strings")
     canon = json.dumps(
@@ -53,6 +91,7 @@ def key(*, model_identity: str, main_sha: str, device: str, prompt_set_sha: str,
             "device": device,
             "prompt_set_sha": prompt_set_sha,
             "settings": settings,
+            "runtime": runtime,
         },
         sort_keys=True,
         separators=(",", ":"),

@@ -850,6 +850,7 @@ class Runner(ExtraStages):
             device=refcache.device_class(),
             prompt_set_sha=hashlib.sha256(params.encode()).hexdigest(),
             settings=settings,
+            runtime=refcache.runtime_id(self.base.python),
         )
 
     def ref_root(self) -> Path:
