@@ -591,7 +591,7 @@ def cmd_ab(a) -> int:
         print("yunshu-verify ab: --suite or --quick is required", file=sys.stderr)
         return 2
     try:  # M30 power gate: a configuration that cannot reach significance is refused before anything is queued
-        power = ab.power_problems(int(a.reps or ab.DEFAULT_ROUNDS), ab.parse_suite(a.suite)[1])
+        power = ab.power_problems(int(getattr(a, "reps", None) or ab.DEFAULT_ROUNDS), ab.parse_suite(a.suite)[1])
     except ValueError:
         power = []  # an unknown suite is reported by the run itself
     if power:
