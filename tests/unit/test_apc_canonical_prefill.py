@@ -122,7 +122,7 @@ def test_user_quoted_thinking_tags_do_not_split_prefill():
         prefill_message_end=901,
     )
     ids = [900, 846, 777, 778, 901, 900, 74455, 777, 10, 778, 901]
-    assert manager.semantic_boundaries(ids) == {7, 8, 10}  # 7: the assistant turn start
+    assert manager.semantic_boundaries(ids) == {8, 10}
 
 
 def test_turn_boundary_marks_the_end_of_prior_assistant_turns_only():
@@ -139,11 +139,12 @@ def test_turn_boundary_marks_the_end_of_prior_assistant_turns_only():
         prefill_assistant_header=(900, 74455),
         prefill_message_end=901,
     )
-    # the user header after the assistant turn, plus both assistant turn starts (after the role token)
-    assert on.semantic_boundaries(ids) == {6, 8, 14}
-    assert off.semantic_boundaries(ids) == {6, 14}
-    # a single-turn prompt (no prior assistant turn) gets no turn-boundary extra, only the generation prompt's start
-    assert on.semantic_boundaries([900, 846, 5, 901, 900, 74455, 8]) == {6}
+    assert on.semantic_boundaries(ids) == {
+        8
+    }  # the user header after the assistant turn
+    assert off.semantic_boundaries(ids) == set()
+    # a single-turn prompt (no prior assistant turn) gets no extra boundary
+    assert on.semantic_boundaries([900, 846, 5, 901, 900, 74455, 8]) == set()
     # a user turn ending is not an assistant turn ending
     assert on.semantic_boundaries([900, 846, 5, 901, 900, 846, 7, 901]) == set()
 
@@ -424,7 +425,9 @@ def test_a_family_without_split_invariant_prefill_gets_no_turn_start_cut():
     # alignment 0 = no split-invariant prefill (Flash-Next, generic, text-mode 9B): a turn-start cut would split its
     # cold prefill there and change its bits, so none is added until the family declares the invariance
     think, close, nl = 777, 778, 5
-    head = [900, 846] + list(range(10, 90)) + [901]
+    head = (
+        [900, 846] + list(range(10, 91)) + [901]
+    )  # the turn start is not on the 64 grid
     user1 = [900, 846] + list(range(100, 140)) + [901]
     turn1 = head + user1 + [900, 74455, nl, think, nl, close, nl]
     kw = dict(

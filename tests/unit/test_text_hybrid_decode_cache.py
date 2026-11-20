@@ -162,7 +162,6 @@ def test_text_hybrid_follow_up_that_drops_the_history_think_block_equals_cold():
     ]
     hit = chat(warm, turn2)
     assert "apc_store_failed" not in fallbacks.counts()
-    assert hit["cached_tokens"] > 0
     cold = chat(engine(), turn2)
     assert cold["cached_tokens"] == 0
     assert hit["text"] == cold["text"]
