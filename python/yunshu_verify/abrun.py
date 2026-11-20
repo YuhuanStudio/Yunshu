@@ -146,6 +146,19 @@ def _dirty_hash(path: Path) -> str:
     return "" if parts == [""] else sha(parts, n=8)
 
 
+def ensure_tree(path: Path, commit: str, cwd: Path | str | None = None) -> None:
+    """A pinned detached worktree of ``commit`` at ``path``, created once under a per-path file lock: two runs (two refequiv submits) that
+    need the same sha at the same time both end with the one tree, instead of one failing on ``git worktree add``."""
+    import fcntl
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.parent / f".{path.name}.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not (path / ".git").exists():
+            subprocess.run(["git", "worktree", "prune"], cwd=str(cwd or REPO_ROOT), capture_output=True)  # a half-made tree of a killed run
+            git("worktree", "add", "--detach", str(path), commit, cwd=cwd)
+
+
 GATE_SUITES = ("full", "long-gate", "long")  # a verdict that gates a merge: its candidate is a pinned snapshot
 
 
@@ -160,9 +173,7 @@ def resolve_arm(name: str, spec: str, trees: Path | None = None, pin: bool = Fal
             raise InfraError(f"{name} {spec} has uncommitted changes: a gate's candidate must be a pinned snapshot (commit first, or pass the commit)")
         commit = git("rev-parse", "HEAD", cwd=p)
         path = trees / commit[:12]
-        if not (path / ".git").exists():
-            trees.mkdir(parents=True, exist_ok=True)
-            git("worktree", "add", "--detach", str(path), commit, cwd=p)
+        ensure_tree(path, commit, cwd=p)
         return Arm(name, spec, commit, path, "")
     if p.is_dir() and (p / ".git").exists():
         return Arm(
@@ -170,12 +181,20 @@ def resolve_arm(name: str, spec: str, trees: Path | None = None, pin: bool = Fal
         )
     commit = git("rev-parse", "--verify", spec + "^{commit}")
     path = trees / commit[:12]
-    if not (path / ".git").exists():
-        trees.mkdir(parents=True, exist_ok=True)
-        git("worktree", "add", "--detach", str(path), commit)
+    ensure_tree(path, commit)
     if git("rev-parse", "HEAD", cwd=path) != commit:
         raise InfraError(f"{path} is not at {commit[:12]}")
     return Arm(name, spec, commit, path, _dirty_hash(path))
+
+
+def check_mlx_pins(*arms: Arm) -> None:
+    """Refuse at submit an arm whose tree targets another MLX build than the venv it runs in (yunshu_verify.mlxpin)."""
+    from . import mlxpin
+
+    for arm in arms:
+        msg = mlxpin.mismatch(arm.name, arm.commit, arm.path, arm.python)
+        if msg:
+            raise InfraError(msg)
 
 
 def check_base_ancestor(base: Arm, cand: Arm) -> None:
@@ -552,6 +571,7 @@ class Runner(ExtraStages):
             self.cand = resolve_arm("cand", a.cand, self.trees, pin=a.suite in GATE_SUITES)
             if not a.base_not_ancestor_ok:
                 check_base_ancestor(self.base, self.cand)
+            check_mlx_pins(self.base, self.cand)
             for arm, extra in ((self.base, self.base_env), (self.cand, self.cand_env)):
                 check_settings_env(arm.path, {**self.env, **extra}, arm.python)
             self.entry = catalog_entry(a.model)
@@ -1551,6 +1571,8 @@ class Runner(ExtraStages):
         }
         if plan:
             spec["chunk"] = plan["chunk"]
+        job_timeout_min = (budget + ps.LOAD_S * loads + 2 * plan.get("block_s", 0)) / 60 + 10
+        spec["job_timeout_s"] = job_timeout_min * 60  # the worker ends itself before the queue's timeout (pairedspeed.set_deadline)
         spec_file = self.dir / f"{key}.spec.json"
         spec_file.write_text(json.dumps(spec, indent=1))
         tree = self.queue_tree()
@@ -1558,7 +1580,7 @@ class Runner(ExtraStages):
         mem = self.speed_mem_gb() * (2 if self.resident() else 1)
         for attempt in range(1 + ab.TIMING_RETRIES):  # a contended or paused job is not a timing measurement: rerun it
             akey = key if attempt == 0 else f"{key}.r{attempt}"
-            rec = self.submit_raw(akey, argv, timeout_min=(budget + ps.LOAD_S * loads + 2 * plan.get("block_s", 0)) / 60 + 10, mem_gb=mem, out_name=f"{akey}.events.jsonl", quiet=True, stall_min=SPEED_STALL_MIN)
+            rec = self.submit_raw(akey, argv, timeout_min=job_timeout_min, mem_gb=mem, out_name=f"{akey}.events.jsonl", quiet=True, stall_min=SPEED_STALL_MIN)
             self.gpu_s += float(rec.get("gpu_s") or 0)
             if not (rec.get("contended") or rec.get("paused")) or self.over_budget():
                 break
