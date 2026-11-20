@@ -16,9 +16,10 @@ import threading
 import time
 from pathlib import Path
 
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))  # prompt_len.py sits beside this script; the spec loader in its test does not add it
 import prompt_len as pl  # noqa: E402  (length label == served usage.prompt_tokens, turn 1)
 
-HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 FACT_TOKENS = 14.4  # measured: 560 facts ~ 11987 prompt tokens on the Qwen3.5 tokenizer
 
