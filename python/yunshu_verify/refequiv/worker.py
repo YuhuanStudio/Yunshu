@@ -1,6 +1,6 @@
 """One engine under the Metal dispatch interposer: capture a decode round and a prefill span, count hot calls, time host steps.
 
-Run as a script (``python worker.py ...``) with ``PYTHONPATH=<tree>/python`` and ``DYLD_INSERT_LIBRARIES=libmetalrt_trace3.dylib``;
+Run as a script (``python worker.py ...``) with ``PYTHONPATH=<tree>/python`` and ``DYLD_INSERT_LIBRARIES=libmetalrt_trace4.dylib``;
 it imports only the standard library and the tree's ``yunshu_engine`` (never ``yunshu_verify``: the base tree's copy of it is a
 different version). The refactor equivalence runner starts one worker per tree and drives both over stdin/stdout.
 
@@ -38,7 +38,7 @@ COUNT_STEPS = 4  # steps CAP_STEP.. whose Python calls are counted
 def load_lib():
     path = os.environ.get("DYLD_INSERT_LIBRARIES", "")
     if "metalrt_trace" not in path:
-        raise SystemExit("start with DYLD_INSERT_LIBRARIES=libmetalrt_trace3.dylib")
+        raise SystemExit("start with DYLD_INSERT_LIBRARIES=libmetalrt_trace4.dylib")
     cdll = ctypes.CDLL(path)
     if not hasattr(cdll, "metalrt_cap_dump"):
         raise SystemExit(
@@ -48,6 +48,18 @@ def load_lib():
     cdll.metalrt_cap_dump.argtypes = [ctypes.c_char_p, ctypes.c_long]
     cdll.metalrt_cap_dump.restype = ctypes.c_long
     return cdll
+
+
+def dump_bytes(cdll) -> str:
+    """The bound bytes per dispatch (cost model); "" for an interposer build without ``metalrt_cap_dump_bytes``."""
+    if not hasattr(cdll, "metalrt_cap_dump_bytes"):
+        return ""
+    cdll.metalrt_cap_dump_bytes.argtypes = [ctypes.c_char_p, ctypes.c_long]
+    cdll.metalrt_cap_dump_bytes.restype = ctypes.c_long
+    n = cdll.metalrt_cap_dump_bytes(None, 0)
+    buf = ctypes.create_string_buffer(n + 1)
+    cdll.metalrt_cap_dump_bytes(buf, n + 1)
+    return buf.value.decode()
 
 
 def dump(cdll) -> str:
@@ -125,6 +137,7 @@ class Probe:
         finally:
             n = self.cdll.metalrt_cap_end()
         self.captured[name] = dump(self.cdll)
+        self.captured[f"{name}_bytes"] = dump_bytes(self.cdll)
         self.cdll.metalrt_cap_free()
         if not n:
             raise RuntimeError(
@@ -207,6 +220,8 @@ async def run(args) -> int:
         "ctx": args.ctx,
         "prefill_trace": probe.captured["prefill"],
         "decode_trace": probe.captured["decode"],
+        "prefill_bytes": probe.captured.get("prefill_bytes", ""),
+        "decode_bytes": probe.captured.get("decode_bytes", ""),
         "decode_counts": dict(probe.counts),
         "pid": os.getpid(),
     }

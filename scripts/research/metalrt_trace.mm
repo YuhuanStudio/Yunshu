@@ -12,6 +12,7 @@
 #include <atomic>
 #include <algorithm>
 #include <mutex>
+#include <unordered_map>
 #include <vector>
 #include <cstdio>
 
@@ -181,6 +182,35 @@ extern "C" long metalrt_cap_dump(char* out, long n) {
         (unsigned long)c.grid.width, (unsigned long)c.grid.height, (unsigned long)c.grid.depth,
         (unsigned long)c.tpg.width, (unsigned long)c.tpg.height, (unsigned long)c.tpg.depth,
         c.threads ? 'T' : 'G', c.barrier ? 1 : 0, c.binds.size(), (unsigned long)tgb];
+    }
+    const char* u = s.UTF8String; long len = (long)strlen(u);
+    if (out && n > 0) { long k = len < n - 1 ? len : n - 1; memcpy(out, u, k); out[k] = 0; }
+    return len;
+  }
+}
+
+// Bytes bound by each captured dispatch (cost model, yunshu_verify/refequiv/cost.py): one line per dispatch in the order of metalrt_cap_dump,
+// "bound buffer bytes<TAB>setBytes bytes<TAB>distinct buffers<TAB>b1:size1,b2:size2,...", where size is MTLBuffer.length minus the bound offset
+// (an upper bound of what the kernel reads or writes: the whole bound range, e.g. the full allocated KV buffer) and bN is the buffer's
+// allocation id (the same buffer bound by two dispatches has the same id). Same return and truncation contract as metalrt_cap_dump.
+extern "C" long metalrt_cap_dump_bytes(char* out, long n) {
+  @autoreleasepool {
+    std::vector<Cmd> cmds; { std::lock_guard<std::mutex> l(g_cap_mu); cmds = g_cmds; }
+    NSMutableString* s = [NSMutableString new];
+    std::unordered_map<void*, int> ids;
+    for (auto& c : cmds) {
+      unsigned long long bound = 0, consts = 0; int distinct = 0; NSMutableString* lst = [NSMutableString new];
+      std::unordered_map<void*, bool> seen;
+      for (auto& b : c.binds) {
+        if (!b.buf) { consts += b.bytes.size(); continue; }
+        void* key = (__bridge void*)b.buf;
+        if (seen.count(key)) continue;
+        seen[key] = true; distinct++;
+        unsigned long long sz = b.buf.length > b.off ? b.buf.length - b.off : 0; bound += sz;
+        int id = ids.emplace(key, (int)ids.size()).first->second;
+        [lst appendFormat:@"%s%d:%llu", lst.length ? "," : "", id, sz];
+      }
+      [s appendFormat:@"%llu\t%llu\t%d\t%@\n", bound, consts, distinct, lst];
     }
     const char* u = s.UTF8String; long len = (long)strlen(u);
     if (out && n > 0) { long k = len < n - 1 ? len : n - 1; memcpy(out, u, k); out[k] = 0; }

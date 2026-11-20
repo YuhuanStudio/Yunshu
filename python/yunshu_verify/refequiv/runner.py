@@ -22,9 +22,10 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from . import cost
 from . import trace_diff as td
 
-DYLIB = "/Volumes/P5Plus/yunshu-build/metalrt/libmetalrt_trace3.dylib"
+DYLIB = "/Volumes/P5Plus/yunshu-build/metalrt/libmetalrt_trace4.dylib"
 WORKER = Path(__file__).with_name("worker.py")
 MIN_REPS = 8  # the host-overhead decision floor (compare); cmd_refequiv refuses fewer at submit
 PROCESS_SPREAD = 0.10  # measured: a tree against itself, cand-base median -2.0 ms of 19 ms (slice2 dflash, 11-20)
@@ -86,6 +87,19 @@ def rep_medians(runs: list[dict], key: str = "host_us") -> list[float]:
     return [statistics.median(r[key]) for r in runs if r[key]]
 
 
+def cost_of(traces: dict, base_ready: dict, cand_ready: dict) -> dict | None:
+    """The M25 prediction of the decode round for each tree (None when the interposer build has no bytes dump)."""
+    if not base_ready.get("decode_bytes") or not cand_ready.get("decode_bytes"):
+        return None
+    side = {}
+    for who, ready in (("base", base_ready), ("cand", cand_ready)):
+        names = [d.name for d in td.parse_dump(ready["decode_trace"])]
+        side[who] = cost.round_cost(names, cost.parse_bytes(ready["decode_bytes"]))
+    d = traces["decode"]
+    out = cost.compare_costs(side["base"], side["cand"], bool(d["only_base"] or d["only_cand"]))
+    return {**out, "base": side["base"], "cand": side["cand"]}
+
+
 def compare(
     base_ready: dict,
     cand_ready: dict,
@@ -121,8 +135,13 @@ def compare(
             spread = td.median_diff_ci(pa[:k], pb[:k])
             thr = max(thr, abs(spread["lo"]), abs(spread["hi"]))  # two engine processes of one tree differed by 30 % (11-20, 27B), far over PROCESS_SPREAD
     verdict_host = td.host_verdict(ci, thr)
+    costs = cost_of(traces, base_ready, cand_ready)
     equal = all(t["equal"] for t in traces.values())
     run_pairs, why = td.needs_speed_pairs(equal, counts["equal"], verdict_host)
+    if not equal and costs is not None and not costs["wall_pairs"] and verdict_host == "same":
+        # M25: the launch shapes changed but no kernel was added, removed or replaced, the modeled round time does not move and the host
+        # time is the same: wall-clock pairs would measure noise
+        run_pairs, why = False, f"dispatch trace differs; cost model: {costs['why']}; host time within noise"
     status = (
         "PASS"
         if equal and verdict_host == "same"
@@ -146,6 +165,7 @@ def compare(
             "verdict": verdict_host,
             "reps": n,
         },
+        "cost": costs,
         "speed_pairs": run_pairs,
         "speed_pairs_reason": why,
     }

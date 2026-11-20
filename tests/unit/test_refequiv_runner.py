@@ -269,3 +269,15 @@ def test_a_process_offset_of_the_same_tree_is_not_a_regression(tmp_path):
     assert len(made) == 3 and all(w.quit_called for w in made)
     assert r["host_us_per_round"]["process_spread"] is not None
     assert r["status"] == "INCONCLUSIVE" and r["speed_pairs"], r["host_us_per_round"]  # a shift the size of the process spread is unclear, never FAIL
+
+
+def test_changed_launch_shape_with_flat_prediction_skips_speed_pairs():
+    """M25: same kernels, one dispatch's grid differs, the bound bytes do not: the trace differs but nothing is predicted to move."""
+    base_trace = "k\t4,1,1\t32,1,1\tG\t1\t2\t0\n" * 3
+    cand_trace = base_trace.replace("4,1,1", "8,1,1", 1)
+    bytes_dump = "5000000\t0\t1\t0:5000000\n" * 3
+    mk = lambda tr: {"decode_trace": tr, "prefill_trace": tr, "decode_counts": {}, "decode_bytes": bytes_dump, "prefill_bytes": bytes_dump}  # noqa: E731
+    run = {"host_us": [1000.0 + i for i in range(24)], "wall_us": [1.0] * 24}
+    r = runner.compare(mk(base_trace), mk(cand_trace), [run] * 12, [run] * 12)
+    assert not r["dispatch_trace"]["decode"]["equal"] and r["cost"]["wall_pairs"] is False
+    assert r["speed_pairs"] is False and "cost model" in r["speed_pairs_reason"]
