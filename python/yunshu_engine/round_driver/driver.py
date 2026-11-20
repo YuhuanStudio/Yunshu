@@ -973,7 +973,7 @@ class RoundDriver:
         if self.dflash is None or not self.dflash.can_draft:
             return
         try:
-            from yunshu_engine.arch.qwen35 import dflash_apc_window as win
+            from yunshu_engine.blocks import window_store as win
 
             layers = self.dflash.window(row)
             if layers is None:
@@ -989,7 +989,7 @@ class RoundDriver:
     def _seed_window(self, row: _Row) -> None:
         if self.dflash is None or not self.dflash.can_draft or row.hit <= 0:
             return
-        from yunshu_engine.arch.qwen35 import dflash_apc_window as win
+        from yunshu_engine.blocks import window_store as win
 
         layers = win.get(win.key_for(row.salt, _prefix(row.req.ids, row.hit)))
         if layers is None:
@@ -1576,12 +1576,12 @@ class RoundDriver:
             or not replay.eligible(it.start, it.end, len(ids))
         ):
             return None
-        from yunshu_engine.arch.qwen35 import dflash_apc_window
+        from yunshu_engine.blocks import window_store as win
 
         return (
             id(self.lm),
             self.dflash is not None,
-            dflash_apc_window.key_for(row.salt, ids),
+            win.key_for(row.salt, ids),
         )
 
     def _head_lazy(self, row: _Row, advanced: dict, hidden, items: list) -> bool:
