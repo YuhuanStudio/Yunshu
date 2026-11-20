@@ -25,10 +25,27 @@ def _isolated_env(tmp_path):
     }
 
 
+def _scrub_inherited_env(monkeypatch):
+    """submit() scans the whole environment for absolute paths, so an inherited value that names
+    another checkout reads as this job's source. Three kinds come from outside the test: a yv verify
+    tree (yv runs this file inside one), an m3run worktree (m3run exports run() with its worktree
+    path in BASH_FUNC_run%%, so every helper-run test saw a second checkout, 2026-11-20), and a
+    PYTHONPATH into either. Each test names its own checkouts, so these are removed."""
+    for key, value in list(os.environ.items()):
+        if (
+            key.startswith("BASH_FUNC_")
+            or "/verify/trees/" in value
+            or "/.m3-wt/" in value
+        ):
+            monkeypatch.delenv(key)
+    monkeypatch.delenv("PYTHONPATH", raising=False)
+
+
 @pytest.fixture
 def queue(tmp_path, monkeypatch):
     import gpuq
 
+    _scrub_inherited_env(monkeypatch)
     monkeypatch.setenv("GPUQ_DIR", str(tmp_path))
     q = importlib.reload(gpuq)
     q.JOBS.mkdir()
@@ -729,12 +746,6 @@ def test_two_verify_trees_refuse_m3(queue, monkeypatch):
     from gpuq_remote import paths
 
     monkeypatch.setenv("GPUQ_NO_PREFLIGHT", "1")
-    # submit scans the whole environment: a run inside a yv verify tree inherits its PYTHONPATH
-    for key, value in list(os.environ.items()):
-        if "/verify/trees/" in value:
-            monkeypatch.delenv(key)
-    # the gpuq job running this test exports its own worktree's PYTHONPATH: not the verify tree's
-    monkeypatch.delenv("PYTHONPATH", raising=False)
     monkeypatch.setattr("subprocess.check_output", _toplevel_of)
     cmd = ["true", VERIFY_TREE + "/a.py", OTHER_TREE + "/b.py"]
     with pytest.raises(ValueError, match="verify tree"):
@@ -889,11 +900,6 @@ def checkouts(tmp_path, monkeypatch):
     wt = (tmp_path / "wt").resolve()
     _git(main, "worktree", "add", "-q", "--detach", str(wt))
     monkeypatch.setenv("GPUQ_NO_PREFLIGHT", "1")
-    # a yv preflight runs this file inside a verify tree: its env names that tree, which would make
-    # every submitted job a verify-tree job; the tests model a plain checkout
-    for key, value in list(os.environ.items()):
-        if "/verify/trees/" in value:
-            monkeypatch.delenv(key)
     return main, wt
 
 
