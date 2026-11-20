@@ -26,10 +26,6 @@ ALLOW: dict[tuple[str, str], tuple[int, str]] = {
         1,
         "tree verify shape and helpers still imported from the 27B family",
     ),
-    ("driver.py", "yunshu_engine.arch.qwen35.forward"): (
-        1,
-        "packed Segment type used by the row driver",
-    ),
     ("driver.py", "yunshu_engine.arch.qwen35.kernels.omlx"): (
         1,
         "verify qmm kernel selected by the family (bf16)",
@@ -45,10 +41,6 @@ ALLOW: dict[tuple[str, str], tuple[int, str]] = {
     ("driver.py", "yunshu_engine.arch.qwen35"): (
         3,
         "APC window module for DFlash prefix reuse (3 call sites)",
-    ),
-    ("probe.py", "yunshu_engine.arch.qwen35.forward"): (
-        1,
-        "probe builds packed Segment rows directly",
     ),
     ("verify.py", "yunshu_engine.arch.qwen35"): (
         1,
