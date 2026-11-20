@@ -85,6 +85,7 @@ def _record_itl(gap: float) -> None:
 
         get_server_metrics().record_itl(gap)
     except Exception:
+        # harmless: a metrics sample is lost, no request is affected
         logger.debug("ITL recording failed", exc_info=True)
 
 
@@ -393,7 +394,12 @@ class BatchRunner:
                 fp = type(proc).__name__ + json.dumps(
                     parts, sort_keys=True, default=str
                 )
-        except Exception:
+        except Exception as exc:
+            logger.warning(
+                "processor fingerprint failed (%s); image keys use pixel hashes",
+                type(exc).__name__,
+            )
+            fallbacks.record("apc_proc_fingerprint_failed", repr(exc))
             fp = None
         self._proc_fp = fp
         return fp
@@ -427,7 +433,11 @@ class BatchRunner:
         if source_key is not None:
             try:
                 digest = source_key.result()
-            except Exception:
+            except Exception as exc:
+                logger.warning(
+                    "source image key failed (%s); hashing pixels", type(exc).__name__
+                )
+                fallbacks.record("apc_source_key_failed", repr(exc))
                 digest = None
             if digest is not None:
                 return int(digest)
@@ -591,7 +601,9 @@ class BatchRunner:
         temperature = effective_temperature(temperature, top_k, min_p, xtc_probability)
         greedy = temperature is None or temperature < 1e-6
         if sampled and greedy:
-            engagement.count("one_token_greedy")  # the filters keep one token: decoded greedily (fused argmax, spec lane)
+            engagement.count(
+                "one_token_greedy"
+            )  # the filters keep one token: decoded greedily (fused argmax, spec lane)
         processors = list(logits_processors or [])
         # A row may draft when the engine built a drafter; the driver decides per row (``driver_allow_draft``
         # below, then ``RoundDriver.add``) which request kinds draft: sampled rows draw from a position-keyed
@@ -1540,6 +1552,7 @@ class BatchRunner:
                     if st.prefill_done >= st.prefill_total and not st.t_prefill_end:
                         st.t_prefill_end = time.perf_counter()
         except Exception:
+            # harmless: prefill progress telemetry only
             logger.debug("driver prefill progress unavailable", exc_info=True)
 
     def memory_held(self) -> int:
@@ -1603,8 +1616,13 @@ class BatchRunner:
             decision = gate.decide(
                 job.mem_est, self._committed_bytes(running), any_active=bool(running)
             )
-        except Exception:
-            logger.debug("memory gate failed; admitting", exc_info=True)
+        except Exception as exc:
+            logger.warning(
+                "memory gate failed (%s); admitting without it",
+                type(exc).__name__,
+                exc_info=True,
+            )
+            fallbacks.record("memory_gate_failed", repr(exc))
             return False
         if decision.refuse:
             from .memory_admission import MemoryAdmissionError, PromptTooLongError
@@ -1752,8 +1770,11 @@ class BatchRunner:
             try:
                 hold_wired_for_generation()
                 engagement.count("wired_limit_generation")
-            except Exception:  # noqa: BLE001
-                logger.debug("wired limit hold failed", exc_info=True)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "wired limit hold failed (%s)", type(exc).__name__, exc_info=True
+                )
+                fallbacks.record("wired_hold_failed", repr(exc))
 
     def _busy_for_decode_store(self) -> bool:
         with self._lock:
@@ -1853,8 +1874,11 @@ class BatchRunner:
             pending = []
             try:
                 self._shed_under_pressure()
-            except Exception:
-                logger.debug("pressure shedding failed", exc_info=True)
+            except Exception as exc:
+                logger.warning(
+                    "pressure shedding failed (%s)", type(exc).__name__, exc_info=True
+                )
+                fallbacks.record("pressure_shed_failed", repr(exc))
             if self._driver_jobs:
                 self._step_driver(primary)
         except Exception as exc:
