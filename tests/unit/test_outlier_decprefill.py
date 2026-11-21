@@ -61,9 +61,18 @@ def test_chunk_info():
 
 def test_first_excess_uses_neighbour_noise():
     stages = ["in0", "mid0", "in1"]
-    t = {s: {"rel_l2": v, "max_abs": 0.0} for s, v in zip(stages, [0.0, 1e-3, 5e-2])}
-    n1 = {s: {"rel_l2": v, "max_abs": 0.0} for s, v in zip(stages, [0.0, 9e-4, 1e-3])}
-    n2 = {s: {"rel_l2": v, "max_abs": 0.0} for s, v in zip(stages, [0.0, 8e-4, 2e-3])}
+    t = {
+        s: {"rel_l2": v, "max_abs": 0.0}
+        for s, v in zip(stages, [0.0, 1e-3, 5e-2], strict=False)
+    }
+    n1 = {
+        s: {"rel_l2": v, "max_abs": 0.0}
+        for s, v in zip(stages, [0.0, 9e-4, 1e-3], strict=False)
+    }
+    n2 = {
+        s: {"rel_l2": v, "max_abs": 0.0}
+        for s, v in zip(stages, [0.0, 8e-4, 2e-3], strict=False)
+    }
     fe = m.first_excess(t, [n1, n2], stages)
     assert fe is not None and fe["stage"] == "in1" and fe["noise_max"] == 2e-3
     assert m.first_excess(n1, [n2], stages) is None

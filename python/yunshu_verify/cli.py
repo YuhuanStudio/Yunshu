@@ -837,7 +837,7 @@ def _underpowered_cells(a) -> int | None:
 
     try:
         if "speed" not in ab.parse_suite(a.suite)[1]:
-            return
+            return None
         entry = session.catalog_entry(a.model)
         sizes = ps.ctx_sizes(a.ctx)
         skipped = tuple(getattr(a, "skip_ttft_prefill", None) or ())
@@ -852,9 +852,9 @@ def _underpowered_cells(a) -> int | None:
             scoreboard.cell_mde_history(runs, entry["id"]), names, tol
         )
     except (ValueError, KeyError, OSError):
-        return
+        return None
     if not under:
-        return
+        return None
     print(
         "yunshu-verify ab: underpowered cells (median recorded MDE above the "
         + f"{tol:g}% tolerance, this model): "

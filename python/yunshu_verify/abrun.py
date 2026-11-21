@@ -829,10 +829,13 @@ class Runner(ExtraStages):
             est = sum(
                 self.cell_est_s(c, spec["cells"]) for r in arms for c in r["cells"]
             ) + 300 * len(arms)
+            fixed_min = min(240.0, max(10.0, est * 1.5 / 60))
+            timeout_min, why = self.job_timeout_min(arms, timing, fixed_min)
+            self.log(f"{key}: timeout {timeout_min:.1f} min ({why})")
             jid = self.gq.submit(
                 f"ab-{self.a.label[:30]}-{key}",
                 argv,
-                timeout_min=min(240.0, max(10.0, est * 1.5 / 60)),
+                timeout_min=timeout_min,
                 mem_gb=queue.mem_gb(self.entry, self.a.models_dir, self.long_ctx),
                 stall_min=queue.STALL_MIN,
                 priority=self.a.priority,
@@ -880,6 +883,21 @@ class Runner(ExtraStages):
             raise InfraError(
                 f"job {j.id} was cancelled by the operator (gpuq cancel); the run stops and does not resubmit it"
             )
+
+    def job_timeout_min(
+        self, arms: list[dict], timing: bool, fixed_min: float
+    ) -> tuple[float, str]:
+        """A correctness job (no timing cell) declares what its cells really took before (jobest), so a 2 min identity job lands in the
+        queue's short lane instead of waiting behind the long speed jobs; a timing job and a cell without history keep the fixed estimate."""
+        if timing:
+            return fixed_min, "timing job: fixed estimate"
+        from . import jobest
+
+        try:
+            hist = jobest.history(self.dir.parent.parent, str(self.entry["id"]))
+        except Exception:  # an unreadable store is no history
+            return fixed_min, "history unreadable: fixed estimate"
+        return jobest.timeout_min([list(r["cells"]) for r in arms], hist, fixed_min)
 
     def over_budget(self) -> bool:
         return bool(self.a.budget_min) and self.gpu_s / 60 > float(self.a.budget_min)

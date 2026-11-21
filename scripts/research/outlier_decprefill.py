@@ -214,8 +214,8 @@ def install(
     lm, st: Store, targets: set[int], gen_ids: list[int], n_prompt: int
 ) -> dict:
     from yunshu_engine.arch.qwen35.decode_batch import DecodeBatch
-    from yunshu_engine.round_driver.decode_set import DecodeSet
     from yunshu_engine.arch.qwen35.layer import PackedLayer
+    from yunshu_engine.round_driver.decode_set import DecodeSet
 
     mx = st.mx
     model = lm.model
@@ -275,6 +275,63 @@ def install(
             cls.forward = make_fwd(cls.forward)  # type: ignore[method-assign]
             patched.append(cls.__name__)
     state["patched_batches"] = patched
+
+    # Draft off still decodes on the DFlash batch (plain-verify windows through packed_verify.forward), not DecodeBatch.forward:
+    # tap that call (one window: the row's cache offset is the window's first absolute position).
+    from yunshu_engine.arch.qwen35 import dflash as dflash_mod
+
+    orig_pv = dflash_mod.forward
+
+    def pv_forward(lm_, windows, capture_ids=(), *, verifier):
+        if state["armed"] != "dec" or len(windows) != 1:
+            return orig_pv(lm_, windows, capture_ids, verifier=verifier)
+        w = windows[0]
+        n0 = max(int(getattr(c, "offset", 0) or 0) for c in w.cache)
+        width = int(w.tokens.shape[1])
+        cand = window_positions(n0, width, targets)
+        st.dec_calls.append({"n0": n0, "width": width, "hit": len(cand)})
+        toks = w.tokens[0].tolist() if cand else []
+        keep = [(j, a) for j, a in cand if window_valid(n0, toks, gen_ids, n_prompt, j)]
+        if not keep:
+            if cand:
+                st.dec_calls[-1]["invalid"] = True
+            return orig_pv(lm_, windows, capture_ids, verifier=verifier)
+        st.mode, st.idx, st.abs, st.cur = (
+            "dec",
+            [j for j, _ in keep],
+            [a for _, a in keep],
+            {},
+        )
+        try:
+            out = orig_pv(lm_, windows, capture_ids, verifier=verifier)
+            mx.eval([r.hidden for r in out])
+            st.commit()
+        finally:
+            st.mode, st.idx = None, []
+        return out
+
+    dflash_mod.forward = pv_forward  # type: ignore[assignment]
+
+    from yunshu_engine.round_driver.driver import RoundDriver
+
+    seen: dict[str, int] = {}
+    orig_driver_forward = RoundDriver._forward
+
+    def driver_forward(self, rows, lens, tokens):
+        key = f"{type(self.batch).__module__}.{type(self.batch).__name__}.forward@{getattr(type(self.batch).forward, '__module__', '?')}:{state['armed']}"
+        seen[key] = seen.get(key, 0) + 1
+        return orig_driver_forward(self, rows, lens, tokens)
+
+    RoundDriver._forward = driver_forward  # type: ignore[method-assign]
+    orig_decode_step = RoundDriver._decode_step
+
+    def decode_step(self):
+        key = f"decode_step:{state['armed']}:batch={type(self.batch).__name__}:dflash={type(self.dflash).__name__}:layer={type(self.layer).__name__}:plain={self._pipeline_ok()}"
+        seen[key] = seen.get(key, 0) + 1
+        return orig_decode_step(self)
+
+    RoundDriver._decode_step = decode_step  # type: ignore[method-assign]
+    state["driver_forward_seen"] = seen
 
     orig_pre = PackedLayer.prefill
 
@@ -460,6 +517,7 @@ async def run(args) -> int:
     res["capture_decode_ids_equal"] = ids_c == ids_b
     res["capture_decode_lps_equal"] = lp_c == lp_b
     res["patched_batches"] = state.get("patched_batches")
+    res["driver_forward_seen"] = state.get("driver_forward_seen")
     res["dec_calls_summary"] = summarize_calls(st.dec_calls)
     res["dec_hit_calls"] = [c for c in st.dec_calls if c["hit"]]
     res["captured_dec"] = sorted(st.dec)
