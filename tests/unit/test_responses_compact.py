@@ -349,6 +349,11 @@ async def _fake_chat(request):
     assert request.url.path == "/v1/chat/completions"
     assert body["stream"] is False and body["model"] == "m"
     assert body["max_tokens"] == 321
+    # the template's system message follows enable_thinking: forcing it off breaks the history's prefix cache
+    assert body["enable_thinking"] is False
+    assert body["chat_template_kwargs"] == {
+        "yunshu_answer_now": {"prefill": ctx.SUMMARY_PREFILL}
+    }
     assert body["messages"][0] == {"role": "system", "content": "sys"}
     assert body["messages"][1] == {"role": "user", "content": "hello"}
     assert body["messages"][-1]["content"].startswith(ctx.COMPACT_PROMPT)

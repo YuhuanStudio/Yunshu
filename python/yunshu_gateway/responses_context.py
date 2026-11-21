@@ -347,6 +347,9 @@ def _summary_request_messages(
     return [*head, *history, {"role": "user", "content": ask}]
 
 
+SUMMARY_PREFILL = "Summary of the conversation so far:\n"
+
+
 async def summarize(
     request: Request,
     model: str,
@@ -363,6 +366,8 @@ async def summarize(
         "temperature": 0.2,
         "max_tokens": int(settings.get("YUNSHU_COMPACT_MAX_TOKENS")),
         "enable_thinking": False,
+        # no thinking, but the prompt prefix of the thinking conversation, so its cache is reused
+        "chat_template_kwargs": {"yunshu_answer_now": {"prefill": SUMMARY_PREFILL}},
         "messages": messages,
     }
     if tools:
@@ -376,10 +381,17 @@ async def summarize(
             msg = r.json()["error"]["message"]
         raise ContextError(r.status_code, msg, "compaction_failed")
     data = r.json()
-    text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+    choice = (data.get("choices") or [{}])[0]
+    text = (choice.get("message") or {}).get("content") or ""
     if not text.strip():
+        reasoning = (choice.get("message") or {}).get("reasoning_content") or ""
         raise ContextError(
-            502, "compaction produced an empty summary", "compaction_failed"
+            502,
+            "compaction produced an empty summary "
+            f"(finish_reason {choice.get('finish_reason')}, {len(reasoning)} characters of reasoning"
+            + (f": {reasoning[:400]!r} ... {reasoning[-300:]!r}" if reasoning else "")
+            + ")",
+            "compaction_failed",
         )
     u = data.get("usage") or {}
     pt = int(u.get("prompt_tokens", u.get("input_tokens", 0)) or 0)

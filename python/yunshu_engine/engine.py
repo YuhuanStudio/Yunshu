@@ -46,7 +46,7 @@ from typing import Any, cast
 
 import mlx.core as mx
 
-from . import gc_policy, netguard, next_turn, settings
+from . import answer_now, gc_policy, netguard, next_turn, settings
 from .arch import registry
 from .engine_load import LoadMixin
 from .memory_admission import (
@@ -852,6 +852,9 @@ class Engine(LoadMixin):
                 enable_thinking,
                 constrained=constrains_initial_output(kwargs.get("json_schema")),
             )
+            tpl_extra, _enable_thinking = answer_now.resolve(
+                tpl_extra, _enable_thinking
+            )
             self._track_pipeline(kwargs, messages, image_paths, audio_paths)
             self._check_request_supported(image_paths, audio_paths, kwargs)
             _raw_text = self._raw_prompt_text(messages, kwargs)
@@ -1216,6 +1219,14 @@ class Engine(LoadMixin):
             enable_thinking = self._default_enable_thinking(
                 enable_thinking,
                 constrained=constrains_initial_output(kwargs.get("json_schema")),
+            )
+            tpl_extra, enable_thinking = answer_now.resolve(
+                tpl_extra,
+                enable_thinking,
+                self._default_enable_thinking(
+                    None,
+                    constrained=constrains_initial_output(kwargs.get("json_schema")),
+                ),
             )
             self._track_pipeline(kwargs, messages, image_paths, audio_paths)
             self._check_request_supported(image_paths, audio_paths, kwargs)
@@ -3935,6 +3946,16 @@ class Engine(LoadMixin):
         the result is passed explicitly to every template helper and is part
         of their cache keys."""
         extra = dict(self._template_effort_extra(kwargs) or {})
+        ctk = kwargs.get("chat_template_kwargs")
+        if isinstance(ctk, dict) and ctk.get(answer_now.KEY):
+            extra[answer_now.KEY] = ctk[answer_now.KEY]
+            # a model trained to always open <think> (Qwen3.5-2B, Flash-Next) opens a second block after the
+            # empty one and reasons for the whole budget: the opener is not allowed
+            opener = self._reasoning_markers()[0]
+            if opener is not None:
+                kwargs["suppress_tokens"] = sorted(
+                    {*(kwargs.get("suppress_tokens") or []), opener}
+                )
         tools = kwargs.pop("tools", None)
         choice = kwargs.pop("tool_choice", None)
         parallel = kwargs.pop("parallel_tool_calls", True)
@@ -4105,8 +4126,19 @@ class Engine(LoadMixin):
                     tpl_kwargs["add_generation_prompt"] = True
                 if enable_thinking is not None:
                     tpl_kwargs["enable_thinking"] = enable_thinking
-                tpl_kwargs.update(template_extra or {})
+                _extra, _now = answer_now.split(template_extra)
+                tpl_kwargs.update(_extra or {})
                 try:
+                    if _now and not _is_prefill:
+                        tok = self._tokenizer
+                        return cast(
+                            str,
+                            answer_now.render(
+                                lambda **kw: tok.apply_chat_template(clean, **kw),
+                                tpl_kwargs,
+                                _now,
+                            ),
+                        )
                     text = self._tokenizer.apply_chat_template(clean, **tpl_kwargs)
                 except (TypeError, ValueError) as e:
                     _es = str(e)
@@ -4255,10 +4287,20 @@ class Engine(LoadMixin):
             tpl_kwargs["enable_thinking"] = enable_thinking
         if num_audios > 0:
             tpl_kwargs["num_audios"] = num_audios
-        tpl_kwargs.update(extra)
+        extra, now = answer_now.split(extra)
+        tpl_kwargs.update(extra or {})
 
         try:
             try:
+                if now:
+                    proc: Any = self._processor
+                    template_text = answer_now.render(
+                        lambda **kw: proc.apply_chat_template(vlm_messages, **kw),
+                        tpl_kwargs,
+                        now,
+                    )
+                    self._text_prompt_cache.put_template_text(cache_key, template_text)
+                    return cast(str, template_text)
                 template_text = self._processor.apply_chat_template(
                     vlm_messages,
                     **tpl_kwargs,
@@ -4293,7 +4335,7 @@ class Engine(LoadMixin):
             tok_kwargs = {"tokenize": False, "add_generation_prompt": True}
             if enable_thinking is not None:
                 tok_kwargs["enable_thinking"] = enable_thinking
-            tok_kwargs.update(extra)
+            tok_kwargs.update(extra or {})
             template_text = self._tokenizer.apply_chat_template(
                 vlm_messages,
                 **tok_kwargs,
