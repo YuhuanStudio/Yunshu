@@ -23,5 +23,5 @@ TABLE: dict[str, dict[str, Any]] = {
     "deepseek_v4": {"call": "dsml_call", "args": "dsml", "start": "sum"},
     "llama3_pythonic": {"call": "python_call", "args": "python", "start": "bracket"},
     "pythonic": {"call": "python_call", "args": "python", "start": "bracket"},
-    "gemma4": {"call": "gemma_call", "start": "call"},
+    "gemma4": {"call": "quoted_call", "start": "call"},
 }
