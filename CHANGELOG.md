@@ -158,6 +158,9 @@ patch release collects them.
   transcribing it; a chat request on an embedding-only checkpoint is a 400 (the guard never matched).
 - `yunshu` CLI on a Mac with a system HTTP proxy: requests to localhost no longer go through the proxy, so an
   unreachable local gateway is a connection error (exit 2) instead of "unhealthy" (exit 0).
+- Gemma 4: a forced `tool_choice` works (it was always a 400); MCP connector requests pass.
+- Mixed-length load on Qwen3.8-27B: an 8K prompt no longer waits out a 32K prefill (soak p99 TTFT 56.5 -> 9.0 s),
+  and a short prompt does not share a prefill step with a much longer one.
 - Flash-Next prefill is split-invariant at any cut, not only 64-aligned ones: a cached restore equals a cold
   prefill bit for bit (the MoE router runs in 2048-row blocks, short tails use a fixed-tile expert gather; cold
   TTFT +0.3%). Decode agreement with an fp32 reference moves by 5 near-tie top-1 flips of 1920.
