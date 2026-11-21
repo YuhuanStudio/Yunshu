@@ -37,7 +37,8 @@ def is_embedding_only(engine) -> bool:
     cached = getattr(engine, "_embedding_only", None)
     if isinstance(cached, bool):
         return cached
-    name = getattr(engine, "model_name", None)
+    # Engine.model_name is the path's basename, which names no directory; the full path does.
+    name = getattr(engine, "_model_path", None) or getattr(engine, "model_name", None)
     result = False
     if isinstance(name, str) and name:
         base = _local_model_dir(name)

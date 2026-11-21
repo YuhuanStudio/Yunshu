@@ -47,3 +47,32 @@ def test_not_audio_is_400(client):
 
 def test_real_audio_failure_stays_500(client):
     assert post(client, b"RIFF....WAVEfmt ").status_code == 500
+
+
+class Ok(Boom):
+    async def transcribe(self, **kw):
+        return {"text": "hello", "language": "en"}
+
+
+def _wav(n_declared, n_actual):
+    import struct
+
+    fmt = struct.pack("<HHIIHH", 1, 1, 16000, 32000, 2, 16)
+    return (
+        b"RIFF"
+        + struct.pack("<I", (36 + n_declared) & 0xFFFFFFFF)
+        + b"WAVEfmt "
+        + struct.pack("<I", 16)
+        + fmt
+        + b"data"
+        + struct.pack("<I", n_declared)
+        + b"\0" * n_actual
+    )
+
+
+def test_truncated_wav_is_400(client, monkeypatch):
+    monkeypatch.setattr(A, "_select_audio_engine", lambda m, model, t: Ok())
+    r = post(client, _wav(32000, 16000))
+    assert r.status_code == 400 and "truncated" in r.json()["error"]["message"]
+    assert post(client, _wav(32000, 32000)).status_code == 200
+    assert post(client, _wav(0xFFFFFFFF, 100)).status_code == 200

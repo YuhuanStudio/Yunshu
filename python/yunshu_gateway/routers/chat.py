@@ -1822,8 +1822,9 @@ async def _handle_vlm_chat(
             ),
         )
 
-    from ..model_guards import validate_forced_tools
+    from ..model_guards import reject_embedding_only, validate_forced_tools
 
+    reject_embedding_only(engine, req.model)
     validate_forced_tools(engine, req.tools, req.tool_choice, req.parallel_tool_calls)
 
     # An engine without an adapter bank (every vision model) cannot serve a LoRA adapter; say so

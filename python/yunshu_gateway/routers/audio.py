@@ -72,6 +72,27 @@ def _looks_like_audio(data: bytes) -> bool:
     )
 
 
+def _wav_truncation(data: bytes) -> str | None:
+    """A reason when a RIFF/WAVE upload's data chunk declares more bytes than the file holds.
+
+    Size 0 and 0xFFFFFFFF are the streaming-writer placeholders and pass; a file with no data chunk
+    found is left to the decoder."""
+    if not (len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WAVE"):
+        return None
+    off = 12
+    while off + 8 <= len(data):
+        size = int.from_bytes(data[off + 4 : off + 8], "little")
+        if data[off : off + 4] == b"data":
+            if size not in (0, 0xFFFFFFFF) and off + 8 + size > len(data):
+                return (
+                    f"The WAV is truncated: its data chunk declares {size} bytes "
+                    f"but only {len(data) - off - 8} follow."
+                )
+            return None
+        off += 8 + size + (size & 1)
+    return None
+
+
 def _strip_leading_wav_header(data: bytes) -> bytes:
     """Return raw PCM, stripping a leading RIFF/WAVE header if present.
 
@@ -893,6 +914,9 @@ async def create_transcription(
             status_code=413,
             detail=f"Audio file too large: {len(content)} bytes (max {MAX_AUDIO_UPLOAD_BYTES})",
         )
+
+    if (why := _wav_truncation(content)) is not None:
+        raise HTTPException(status_code=400, detail=why)
 
     # Whitelist safe audio + video extensions
     _SAFE_AUDIO = {".wav", ".mp3", ".ogg", ".flac", ".m4a", ".webm", ".aac"}

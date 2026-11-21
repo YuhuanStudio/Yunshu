@@ -148,3 +148,20 @@ def test_responses_on_embedding_model_is_400(monkeypatch, tmp_path):
             "/v1/responses", json={"model": "m", "input": "hi", "stream": stream}
         )
         assert r.status_code == 400 and "/v1/embeddings" in r.text
+
+
+def test_chat_on_embedding_checkpoint_served_by_engine_is_400(monkeypatch, tmp_path):
+    """A text-mode Engine over a sentence-transformers checkpoint took the VLM chat path and answered 200."""
+    from yunshu_engine.engine import Engine
+
+    (tmp_path / "1_Pooling").mkdir()
+    (tmp_path / "1_Pooling" / "config.json").write_text("{}")
+    eng = object.__new__(Engine)
+    eng._model_path = str(tmp_path)
+    monkeypatch.setattr(Engine, "is_loaded", property(lambda self: True))
+    c = _client(monkeypatch, eng)
+    r = c.post(
+        "/v1/chat/completions",
+        json={"model": "m", "messages": [{"role": "user", "content": "hi"}]},
+    )
+    assert r.status_code == 400 and "/v1/embeddings" in r.text
