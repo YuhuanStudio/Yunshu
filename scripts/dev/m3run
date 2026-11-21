@@ -27,10 +27,11 @@ KEY=${M3_KEY:-$HOME/.ssh/yunshu_m3}
 REPO=${M3_REPO:-/Users/yuhuan/Documents/YuhuanStudio/Yunshu}
 SSH=(ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=10 "$HOST")
 guard="$(dirname "$0")/m3run_guard.py"
-models=() lock=1 committed=0 stall=15 status=0
+models=() rels=() lock=1 committed=0 stall=15 status=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --model) models+=("$2"); shift 2 ;;
+    --model) models+=("$2"); rels+=("$(basename "${2%/}")"); shift 2 ;;
+    --model-at) rels+=("$2"); models+=("$3"); shift 3 ;;   # REL PATH: sync PATH to $M3_MODELS/REL (a catalog dir such as tiny/flashnext keeps its subdirectory)
     --no-lock) lock=0; shift ;;
     --committed) committed=1; shift ;;
     --stall-min) stall=$2; shift 2 ;;
@@ -72,16 +73,20 @@ name=$(basename "$top")
 sha=$(git -C "$top" stash create 2>/dev/null || true)   # HEAD + uncommitted tracked changes, stash list untouched
 [ -n "$sha" ] || sha=$(git -C "$top" rev-parse HEAD)
 [ $committed = 0 ] || sha=$(git -C "$top" rev-parse HEAD)
-GIT_SSH_COMMAND="ssh -i $KEY -o BatchMode=yes" git -C "$top" push -q -f \
-  "ssh://$HOST$REPO" "$sha:refs/m5/$name" >/dev/null
+job="$(date +%s)-$$-$RANDOM"
+ref="refs/m5/$name-$job"   # one ref per job: concurrent runs of one worktree shared refs/m5/<name>, so pushes collided on its lock and a finishing job deleted the ref of a queued one
+. "$(dirname "$0")/m3run_push.sh"
+GIT_SSH_COMMAND="ssh -i $KEY -o BatchMode=yes" m3_push "$top" "$sha" "$ref" "ssh://$HOST$REPO"
 
+i=0
 for m in "${models[@]+"${models[@]}"}"; do
   m=${m%/}
-  rsync -a --delete -e "ssh -i $KEY -o BatchMode=yes" "$m/" "$HOST:$REPO/.m3-home/models/$(basename "$m")/"
+  rel=${rels[$i]}; i=$((i + 1))
+  "${SSH[@]}" "mkdir -p $(q1 "$REPO/.m3-home/models/$(dirname "$rel")")"
+  rsync -a --delete -e "ssh -i $KEY -o BatchMode=yes" "$m/" "$HOST:$REPO/.m3-home/models/$rel/"
 done
 
 # one record per job under .m3-home/m3run-jobs: queued (pid = this remote shell), then running (pid = run shell)
-job="$(date +%s)-$$-$RANDOM"
 recq=$(q1 "$REPO/.m3-home/m3run-jobs/$job")
 acqq=$(q1 "$REPO/.m3-home/tmp/$job.acq")   # marker the remote child creates only once it holds the lock
 wtq=$(q1 "$REPO/.m3-wt/$name")
@@ -113,7 +118,7 @@ run() {
   jtmp=\$PWD/.m3-home/tmp/$job
   top=\$PWD
   gonemark=\$top/.m3-home/tmp/$job.gone
-  trap 'kill "\$wpid" 2>/dev/null; cd "\$top"; git worktree remove --force "\$wt" >/dev/null 2>&1 || rm -rf -- "\$wt"; git worktree prune; rm -rf -- "\$jtmp" "\$gonemark"; git update-ref -d refs/m5/$(q1 "$name") 2>/dev/null; rm -f -- "\$M3RUN_REC"' EXIT
+  trap 'kill "\$wpid" 2>/dev/null; cd "\$top"; git worktree remove --force "\$wt" >/dev/null 2>&1 || rm -rf -- "\$wt"; git worktree prune; rm -rf -- "\$jtmp" "\$gonemark"; git update-ref -d $(q1 "$ref") 2>/dev/null; rm -f -- "\$M3RUN_REC"' EXIT
   mkdir -p "\$jtmp"
   # running-job client watch (mirror of the queued check above; the rule is m3run_guard.client_gone): every 2 s ask
   # the guard whether the queued shell's client is gone; if so mark the job and kill its tree (not this shell, not

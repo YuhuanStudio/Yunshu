@@ -843,8 +843,9 @@ def test_m3_command_syncs_the_model_and_runs_the_session_from_this_tree(tmp_path
     assert "--no-lock" in m3.session_command(
         {"id": "mid", "dir": "M"}, "rid", None, [], str(tmp_path), no_lock=True
     )
-    assert cmd[0].endswith("scripts/dev/m3run") and cmd[1:3] == [
-        "--model",
+    assert cmd[0].endswith("scripts/dev/m3run") and cmd[1:4] == [
+        "--model-at",
+        "M",
         str(tmp_path / "M"),
     ]
     assert cmd[cmd.index("--") + 1 :][:4] == [

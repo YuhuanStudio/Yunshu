@@ -13,6 +13,7 @@ import hashlib
 import json
 import sys
 from pathlib import Path
+from typing import cast
 
 
 def first_divergence(base: list[dict], cand: list[dict], rtol: float = 1e-3) -> dict:
@@ -95,8 +96,107 @@ class LayerRecorder:
         cls.__call__ = call
 
 
+def wants_layerdiff(
+    stages: list[dict],
+    base_commit: str,
+    cand_commit: str,
+    base_env: dict,
+    cand_env: dict,
+) -> str | None:
+    """None, or why: an identity stage FAILED between two arms that differ in code or environment. An A/A pair (same tree, same env) failing
+    is nondeterminism, which a layer diff cannot localize (it would report digests of two runs of one tree)."""
+    failed = [
+        s["name"]
+        for s in stages
+        if s.get("name") in ("identity", "gspec_identity") and s.get("status") == "FAIL"
+    ]
+    if not failed:
+        return None
+    if base_commit == cand_commit and base_env == cand_env:
+        return None
+    return f"{','.join(failed)} FAILED"
+
+
+def capture(tree: str, model: str, env: dict, out: Path, spawn=None) -> list[dict]:
+    """The recording of one tree: the refequiv worker (interposer-free hermetic env) with ``--layers-out``; exits nonzero -> RuntimeError."""
+    import subprocess
+
+    from . import hermetic
+    from .refequiv import runner
+
+    scrubbed, home = hermetic.scrub(
+        {
+            "PYTHONPATH": f"{tree}/python",
+            "DYLD_INSERT_LIBRARIES": runner.DYLIB,
+            **hermetic.APC_DISK_OFF,
+            "YUNSHU_MODELS_DIR": str(runner._library_root(model)),
+            **env,
+        }
+    )
+    argv = [
+        sys.executable,
+        str(runner.WORKER),
+        "--model",
+        model,
+        "--mode",
+        "plain",
+        "--layers-out",
+        str(out),
+    ]
+    try:
+        r = (spawn or subprocess.run)(
+            argv, env=scrubbed, capture_output=True, text=True
+        )
+    finally:
+        import shutil
+
+        shutil.rmtree(home, ignore_errors=True)
+    if r.returncode != 0 or not out.exists():
+        raise RuntimeError(
+            f"layer capture of {tree} failed rc={r.returncode}: {(r.stderr or '')[-400:]}"
+        )
+    return cast("list[dict]", json.loads(out.read_text()))
+
+
+def pair(
+    base_tree, cand_tree, model, base_env, cand_env, workdir: Path, cap=capture
+) -> dict:
+    """Capture both trees and report the first diverging layer (prefill path: the layer modules the worker's one-token request runs)."""
+    workdir.mkdir(parents=True, exist_ok=True)
+    b = cap(base_tree, model, base_env, workdir / "base.layers.json")
+    c = cap(cand_tree, model, cand_env, workdir / "cand.layers.json")
+    return {**first_divergence(b, c), "scope": "prefill path, one request, plain rows"}
+
+
 def main(argv: list[str] | None = None) -> int:
     a = sys.argv[1:] if argv is None else argv
+    if (
+        a and a[0] == "pair"
+    ):  # the queue job of an identity failure: appends the result and a complete row to --out
+        import argparse
+
+        ap = argparse.ArgumentParser(prog="layerdiff pair")
+        ap.add_argument("--base-tree", required=True)
+        ap.add_argument("--cand-tree", required=True)
+        ap.add_argument("--model", required=True)
+        ap.add_argument("--base-env", action="append", default=[])
+        ap.add_argument("--cand-env", action="append", default=[])
+        ap.add_argument("--out", type=Path, required=True)
+        n = ap.parse_args(a[1:])
+        env = lambda kvs: dict(kv.split("=", 1) for kv in kvs)  # noqa: E731
+        res = pair(
+            n.base_tree,
+            n.cand_tree,
+            n.model,
+            env(n.base_env),
+            env(n.cand_env),
+            n.out.parent / (n.out.stem + "-layers"),
+        )
+        with n.out.open("a") as f:
+            f.write(json.dumps({"t": "layerdiff", **res}) + "\n")
+            f.write(json.dumps({"complete": True}) + "\n")
+        print(json.dumps(res))
+        return 0
     r = first_divergence(
         json.loads(Path(a[0]).read_text()), json.loads(Path(a[1]).read_text())
     )

@@ -1052,6 +1052,7 @@ class Runner(ExtraStages):
         except Exception as e:  # noqa: BLE001 - the tool's own bug is an infra error, never a pass
             infra = f"{type(e).__name__}: {e}\n{traceback.format_exc()[-800:]}"
         verdict, code = ab.overall(stages, self.stages, infra)
+        ld = self.layerdiff_on_failure(stages) if not infra else None
         v = {
             "label": self.a.label,
             "overall": verdict,
@@ -1066,7 +1067,12 @@ class Runner(ExtraStages):
             "infra_error": infra,
             "stages": stages,
             "unported": self.unported,
-            "gpu_minutes": round(self.gpu_s / 60, 2),
+            "gpu_minutes": round(
+                (self.gpu_s + float(getattr(self.a, "proxy_gpu_s", 0) or 0)) / 60, 2
+            ),  # the proxy gate's refequiv probe is paid GPU time of this verdict
+            "layerdiff": ld,
+            "dropped_underpowered": list(getattr(self.a, "drop_cells", None) or ()),
+            "proxy_skipped": list(getattr(self.a, "skip_ttft_prefill", None) or ()),
             "loads": self.loads,
             "jobs": self.jobs,
             "rounds": sum(
@@ -1085,6 +1091,55 @@ class Runner(ExtraStages):
         save_state(self.dir, self.state)
         self.log(f"verdict {verdict} (exit {code}): {self.dir / 'verdict.md'}")
         return code
+
+    def layerdiff_on_failure(self, stages: list[dict]) -> dict | None:
+        """M33: an identity FAIL between two different arms runs one more job that records every decoder layer of both trees and names the
+        first layer where they part. Zero cost on a pass; a failure of this job is recorded, never the verdict."""
+        from . import layerdiff
+
+        why = layerdiff.wants_layerdiff(
+            stages,
+            self.base.commit,
+            self.cand.commit,
+            self.env | self.base_env,
+            self.env | self.cand_env,
+        )
+        if not why or getattr(self.a, "no_layerdiff", False):
+            return None
+        argv = ["env", f"PYTHONPATH={self.queue_tree() / 'python'}:{self.queue_tree()}", sys.executable, "-m", "yunshu_verify.layerdiff", "pair", "--base-tree", str(self.base.path), "--cand-tree", str(self.cand.path), "--model", str(self.model_dir), "--out", "{out}"]  # fmt: skip
+        for flag, d in (
+            ("--base-env", self.env | self.base_env),
+            ("--cand-env", self.env | self.cand_env),
+        ):
+            for k, val in d.items():
+                argv += [flag, f"{k}={val}"]
+        try:
+            rec = self.submit_raw(
+                "layerdiff",
+                argv,
+                timeout_min=25,
+                mem_gb=queue.mem_gb(self.entry, self.a.models_dir, False),
+                out_name="layerdiff.events.jsonl",
+                quiet=False,
+            )
+            self.gpu_s += float(rec.get("gpu_s") or 0)
+            rows = [
+                e
+                for e in queue.read_events_any(Path(rec["events"]))
+                if e.get("t") == "layerdiff"
+            ]
+        except Exception as exc:  # noqa: BLE001 - diagnostics must not change the verdict
+            return {"trigger": why, "error": f"{type(exc).__name__}: {exc}"}
+        if not rows:
+            return {
+                "trigger": why,
+                "error": f"the layerdiff job gave no result ({rec.get('tail') or rec.get('state')})",
+            }
+        out = {k: v for k, v in rows[-1].items() if k != "t"}
+        self.log(
+            f"layerdiff ({why}): first divergence {out.get('first')} {out.get('cls') or out.get('reason') or ''}"
+        )
+        return {"trigger": why, **out}
 
     def execute(self) -> list[dict]:
         diag = [s for s in self.stages if ab.STAGES[s].get("diagnostic")]
@@ -1106,7 +1161,16 @@ class Runner(ExtraStages):
         for s in diag:
             self.diagnostic(s)
         self.next_round = max(self.next_round, n_rounds)
-        return [getattr(self, "stage_" + s)() for s in self.stages]
+        out = []
+        for s in self.stages:  # M24: what each stage cost (wall seconds and the queue's GPU seconds), so a verdict's minutes can be attributed
+            t0, g0 = time.time(), self.gpu_s
+            r = getattr(self, "stage_" + s)()
+            r["wall_s"], r["gpu_s"] = (
+                round(time.time() - t0, 1),
+                round(self.gpu_s - g0, 1),
+            )
+            out.append(r)
+        return out
 
     # -- stages
     def events(
@@ -1863,6 +1927,8 @@ class Runner(ExtraStages):
             "workloads": [
                 w.__dict__ | {}
                 for w in ps.default_workloads(sizes, bodies=sorted(ps.agent_bodies()))
+                if w.kind not in (getattr(self.a, "skip_ttft_prefill", None) or ())
+                and w.name not in (getattr(self.a, "drop_cells", None) or ())
             ],
             "bodies_dir": os.environ.get(ps.AGENT_BODIES_ENV) or None,
             "tol_pct": self.tol,

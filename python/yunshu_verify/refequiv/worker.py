@@ -100,6 +100,8 @@ class Probe:
         self.mx, self.cdll = mx, cdll
         self.mode = "idle"  # idle | capture | timing | count
         self.decode_i = 0
+        self.prefill_i = 0
+        self.prefill_nth = 1  # the prefill step (counted from the capture request's first) whose dispatches are captured
         self.captured: dict[str, str] = {}
         self.counts: Counter = Counter()
         self.host_us: list[float] = []
@@ -135,6 +137,9 @@ class Probe:
 
         def prefill(driver, *a, **k):
             if probe.mode == "capture" and "prefill" not in probe.captured:
+                probe.prefill_i += 1
+                if probe.prefill_i < probe.prefill_nth:
+                    return pre(driver, *a, **k)
                 return probe._capture("prefill", lambda d: pre(d, *a, **k), driver)
             return pre(driver, *a, **k)
 
@@ -216,6 +221,7 @@ async def run(args) -> int:
     await engine.start()
     tok = engine._processor.tokenizer
     probe = Probe(mx, cdll)
+    probe.prefill_nth = args.prefill_nth
     probe.install()
 
     async def go(max_tokens: int, ctx: int) -> int:
@@ -253,7 +259,7 @@ async def run(args) -> int:
             )
         return 0
     for mode in ("capture", "count"):
-        probe.mode, probe.decode_i = mode, 0
+        probe.mode, probe.decode_i, probe.prefill_i = mode, 0, 0
         await go(
             160, args.ctx
         )  # MTP/DFlash commit several tokens per step: enough tokens for CAP_STEP+COUNT_STEPS steps
@@ -302,6 +308,12 @@ def main(argv=None) -> int:
     ap.add_argument("--model", required=True)
     ap.add_argument("--mode", choices=("mtp", "dflash", "plain"), required=True)
     ap.add_argument("--ctx", type=int, default=1024)
+    ap.add_argument(
+        "--prefill-nth",
+        type=int,
+        default=1,
+        help="capture the n-th prefill step of the request (2+ sees a chunk with a non-empty KV: the long-prompt path); needs --ctx above one step",
+    )
     ap.add_argument(
         "--layers-out",
         help="write per-decoder-layer output statistics of one prefill to this JSON file and exit (M33)",

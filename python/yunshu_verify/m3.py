@@ -8,12 +8,46 @@ from __future__ import annotations
 
 import json
 import subprocess
+from pathlib import Path
 
 from . import REPO_ROOT
 from .runner import Emit
 from .session import model_dirs, resolve_model_dir
 
 PREFIX = "VERIFY-EVENT "
+
+
+MAX_SYNC_GB = 8.0  # an unlisted checkpoint (a tiny architecture checkpoint) may be synced to the helper only up to this size
+
+
+def dir_gb(path: Path) -> float:
+    return sum(f.stat().st_size for f in path.rglob("*") if f.is_file()) / 1e9
+
+
+def preflight(entry: dict, local_models_dir: str | None) -> Path:
+    """The local checkpoint directory the helper run will sync, or ``ValueError`` saying why the run cannot start (a clear error at submit, never
+    INFRA after queueing): not an m3 catalog row (the catalog's ``devices`` is the helper allowlist, the lead adds to it), the checkpoint is not
+    on this machine, or a tiny checkpoint over the sync size cap."""
+    if "m3" not in entry.get("devices", ()):
+        raise ValueError(
+            f"{entry['id']}: not on the helper allowlist (catalog devices {entry.get('devices')})"
+        )
+    try:
+        path = resolve_model_dir(entry, model_dirs(local_models_dir))
+    except FileNotFoundError as exc:
+        hint = (
+            f"; build it with `python -m yunshu_verify.tinyckpt build {Path(entry['dir']).name}`"
+            if "tiny" in entry.get("traits", ())
+            else ""
+        )
+        raise ValueError(
+            f"{entry['id']}: checkpoint not available to sync to the helper: {exc}{hint}"
+        ) from exc
+    if "tiny" in entry.get("traits", ()) and (gb := dir_gb(path)) > MAX_SYNC_GB:
+        raise ValueError(
+            f"{entry['id']}: {path} is {gb:.1f} GB, over the {MAX_SYNC_GB:g} GB cap for syncing an unlisted tiny checkpoint"
+        )
+    return path
 
 
 def session_command(
@@ -27,7 +61,7 @@ def session_command(
 ) -> list[str]:
     """The m3run command line: the model directory is synced once and the session runs from this exact tree."""
     cmd = [str(REPO_ROOT / "scripts/dev/m3run"), *(["--no-lock"] if no_lock else []),
-           "--model", str(resolve_model_dir(entry, model_dirs(local_models_dir))), "--",
+           "--model-at", entry["dir"], str(resolve_model_dir(entry, model_dirs(local_models_dir))), "--",
            "python", "-m", "yunshu_verify", "session", "--model", entry["id"], "--run-id", run_id]  # fmt: skip
     if tier:
         cmd += ["--tier", tier]

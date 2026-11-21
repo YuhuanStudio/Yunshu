@@ -51,6 +51,7 @@ class Worker:
         log: Path,
         python: str = sys.executable,
         extra_env: dict[str, str] | None = None,
+        prefill_nth: int = 1,
     ):
         env, self.home = (
             hermetic.scrub(  # never the caller's HOME / YUNSHU_* (a stale APC disk key made workers hit each other's checkpoints)
@@ -68,7 +69,18 @@ class Worker:
         self.declared = {k for k in env if k.startswith("YUNSHU_")}
         self.log = open(log, "wb")  # noqa: SIM115 - closed in quit()
         self.p = subprocess.Popen(
-            [python, str(WORKER), "--model", model, "--mode", mode, "--ctx", str(ctx)],
+            [
+                python,
+                str(WORKER),
+                "--model",
+                model,
+                "--mode",
+                mode,
+                "--ctx",
+                str(ctx),
+                "--prefill-nth",
+                str(prefill_nth),
+            ],
             env=env,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -233,12 +245,30 @@ def measure(
     steps: int = 24,
     outdir: Path,
     spawn: Callable[..., Worker] = Worker,
+    base_env: dict[str, str] | None = None,
+    cand_env: dict[str, str] | None = None,
+    prefill_nth: int = 1,
 ) -> dict:
     outdir.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
-    base = spawn(base_tree, model, mode, ctx, outdir / f"{mode}-base.log")
+
+    def kw(
+        env: dict[str, str] | None,
+    ) -> (
+        dict
+    ):  # only what was asked for: a test's fake spawn keeps the five-argument form
+        return {
+            **({"extra_env": env} if env else {}),
+            **({"prefill_nth": prefill_nth} if prefill_nth != 1 else {}),
+        }
+
+    base = spawn(
+        base_tree, model, mode, ctx, outdir / f"{mode}-base.log", **kw(base_env)
+    )
     try:
-        cand = spawn(cand_tree, model, mode, ctx, outdir / f"{mode}-cand.log")
+        cand = spawn(
+            cand_tree, model, mode, ctx, outdir / f"{mode}-cand.log", **kw(cand_env)
+        )
     except Exception:
         base.quit()
         raise
@@ -250,7 +280,9 @@ def measure(
             base_runs.append(base.timing(steps))
             cand_runs.append(cand.timing(steps))
         cand.quit()  # the control process takes its memory: two resident workers at a time, as before
-        base2 = spawn(base_tree, model, mode, ctx, outdir / f"{mode}-base2.log")
+        base2 = spawn(
+            base_tree, model, mode, ctx, outdir / f"{mode}-base2.log", **kw(base_env)
+        )
         try:
             pa, pb = [], []
             for _ in range(reps):
@@ -266,6 +298,9 @@ def measure(
         mode=mode,
         model=model,
         ctx=ctx,
+        prefill_nth=prefill_nth,
+        base_env=base_env or {},
+        cand_env=cand_env or {},
         base_tree=base_tree,
         cand_tree=cand_tree,
         wall_s=round(time.time() - t0, 1),
@@ -318,7 +353,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--reps", type=int, default=12)
     ap.add_argument("--steps", type=int, default=24)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--prefill-nth", type=int, default=1)
+    ap.add_argument("--base-env", action="append", default=[], metavar="K=V")
+    ap.add_argument("--cand-env", action="append", default=[], metavar="K=V")
     a = ap.parse_args(argv)
+    envs = {
+        n: dict(kv.split("=", 1) for kv in getattr(a, f"{n}_env"))
+        for n in ("base", "cand")
+    }
     results, failed = [], False
     for mode in a.mode:
         r = measure(
@@ -330,6 +372,9 @@ def main(argv: list[str] | None = None) -> int:
             reps=a.reps,
             steps=a.steps,
             outdir=a.out.parent / (a.out.stem + "-logs"),
+            base_env=envs["base"],
+            cand_env=envs["cand"],
+            prefill_nth=a.prefill_nth,
         )
         print(describe(r), flush=True)
         results.append(r)

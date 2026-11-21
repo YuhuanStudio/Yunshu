@@ -253,6 +253,14 @@ def cmd_run(a) -> int:
         elif ev["t"] == "session":
             sessions[ev["session_id"]] = ev["status"]
 
+    if (
+        a.model and a.device == "m3"
+    ):  # refuse before a run record exists: nothing queued, nothing INFRA
+        try:
+            m3.preflight(session.catalog_entry(a.model), a.models_dir)
+        except ValueError as exc:
+            print(f"yunshu-verify run: {exc}", file=sys.stderr)
+            return 2
     store.append(run_id, runner.run_event(run_id, a.tier or "all", device, started))
     failed = False
     if not a.model:
@@ -509,10 +517,20 @@ def cmd_nightly(a) -> int:
     return 1 if failed else 0
 
 
-def refequiv_label(model_id: str, base: str, cand: str) -> str:
+def refequiv_tag(base_env: dict, cand_env: dict, ctx: int, nth: int) -> str:
+    """ "" for the default probe (so existing file names stay), else a short hash: the same commit pair with another environment or prefill probe is another measurement."""
+    if not (base_env or cand_env) and ctx == 1024 and nth == 1:
+        return ""
+    import hashlib
+
+    key = json.dumps([sorted(base_env.items()), sorted(cand_env.items()), ctx, nth])
+    return "-" + hashlib.sha1(key.encode()).hexdigest()[:6]
+
+
+def refequiv_label(model_id: str, base: str, cand: str, tag: str = "") -> str:
     """One label per (pair, model): gpuq refuses a duplicate active label, so a label of the model alone made a second refequiv (another pair)
     fail at submit while the first ran."""
-    return f"verify2-refequiv-{model_id}-{base[:7]}-{cand[:7]}"
+    return f"verify2-refequiv-{model_id}-{base[:7]}-{cand[:7]}{tag}"
 
 
 def cmd_refequiv(a) -> int:
@@ -563,18 +581,28 @@ def cmd_refequiv(a) -> int:
     modes = a.mode or ["mtp"] + (
         ["dflash"] if "dflash" in entry.get("traits", ()) else []
     )
+    base_env = abrun.parse_kv(getattr(a, "base_env", None) or [])
+    cand_env = abrun.parse_kv(getattr(a, "cand_env", None) or [])
+    ctx, nth = (
+        int(getattr(a, "ctx", 1024) or 1024),
+        int(getattr(a, "prefill_nth", 1) or 1),
+    )
+    tag = refequiv_tag(base_env, cand_env, ctx, nth)
     out = (
         Path(a.results or default_root())
         / "refequiv"
-        / f"{base.commit[:8]}-{cand.commit[:8]}-{entry['id']}.json"
+        / f"{base.commit[:8]}-{cand.commit[:8]}-{entry['id']}{tag}.json"
     )
     out.parent.mkdir(parents=True, exist_ok=True)
     argv = [sys.executable, "-m", "yunshu_verify.refequiv.runner", "--base-tree", str(base.path), "--cand-tree", str(cand.path),
-            "--model", str(model_dir), "--reps", str(a.reps), "--steps", str(a.steps), "--out", str(out)]  # fmt: skip
+            "--model", str(model_dir), "--reps", str(a.reps), "--steps", str(a.steps), "--out", str(out), "--ctx", str(ctx), "--prefill-nth", str(nth)]  # fmt: skip
     for m in modes:
         argv += ["--mode", m]
+    for flag, env in (("--base-env", base_env), ("--cand-env", cand_env)):
+        for k, v in env.items():
+            argv += [flag, f"{k}={v}"]
     g = Gpuq()
-    jid = g.submit(refequiv_label(entry["id"], base.commit, cand.commit), ["env", f"PYTHONPATH={tool_tree}/python", *argv], timeout_min=10 + 6 * len(modes),
+    jid = g.submit(refequiv_label(entry["id"], base.commit, cand.commit, tag), ["env", f"PYTHONPATH={tool_tree}/python", *argv], timeout_min=10 + 6 * len(modes),
                    mem_gb=float(entry.get("mem_gb", 60)) * 2, priority=a.priority, quiet=True)  # fmt: skip
     print(
         f"refequiv {base.commit[:8]} -> {cand.commit[:8]} on {entry['id']} ({','.join(modes)}): gpuq job {jid}"
@@ -744,6 +772,98 @@ def _refactor_gate(a) -> int | None:
     return None
 
 
+PROXY_CTX = 8192  # the prefill probe: several 2048-token steps, the second one runs on a non-empty KV (the long-prompt path)
+
+
+def _prefill_proxy_gate(a) -> None:
+    """M3/M25: before the paired speed stage, one refequiv probe (dispatch traces, env arms allowed). A prefill trace identical at a chunk with a
+    non-empty KV means the TTFT cells that are pure prefill (cold, cached-prefix + fresh tail) cannot move: they are dropped (``a.skip_ttft_prefill``).
+    Anything else (no catalog model, an error, a differing trace) leaves the suite unchanged: it fails closed to the wall-clock pairs."""
+    from . import refactorgate
+
+    if getattr(a, "no_refequiv", False) or a.cand is None or a.base is None:
+        return
+    if getattr(a, "refequiv_results", None) is not None:
+        return  # the refactor gate already measured this pair
+    try:
+        stages = ab.parse_suite(a.suite)[1]
+    except ValueError:
+        return
+    if not refactorgate.has_prefill_speed(stages):
+        return
+    shared = list(a.env or [])
+    ns = argparse.Namespace(
+        base=a.base,
+        cand=a.cand,
+        model=a.model,
+        mode=None,
+        reps=8,
+        steps=12,
+        ctx=PROXY_CTX,
+        prefill_nth=2,
+        base_env=shared + list(a.base_env or []),
+        cand_env=shared + list(a.cand_env or []),
+        priority=2,
+        models_dir=a.models_dir,
+        results=None,
+    )
+    try:
+        rc = cmd_refequiv(ns)
+    except (SystemExit, KeyError, ValueError, abrun.InfraError) as exc:
+        print(
+            f"yunshu-verify ab: prefill proxy not available ({exc}): full speed stages"
+        )
+        return
+    results = getattr(ns, "refequiv_results", None)
+    if rc == 2 or not results:
+        print("yunshu-verify ab: prefill proxy gave no result: full speed stages")
+        return
+    a.proxy_gpu_s = sum(float(r.get("wall_s") or 0) for r in results)
+    kinds, skip_stages, why = refactorgate.prefill_skips(
+        stages,
+        results,
+        refactorgate.decode_only_env_change(a.base, a.cand, ns.base_env, ns.cand_env),
+    )
+    print(f"yunshu-verify ab: {why}")
+    a.skip_ttft_prefill = tuple(kinds)
+    a.skip_stages = tuple(skip_stages)
+
+
+def _underpowered_cells(a) -> None:
+    """M30 at submit: name the paired-speed cells this model's history says the protocol cannot decide (median MDE above the tolerance), and drop
+    them with ``--drop-underpowered`` (a dropped cell is listed in verdict.json, never silently absent)."""
+    from . import pairedspeed as ps
+    from . import scoreboard
+
+    try:
+        if "speed" not in ab.parse_suite(a.suite)[1]:
+            return
+        entry = session.catalog_entry(a.model)
+        sizes = ps.ctx_sizes(a.ctx)
+        names = [w.name for w in ps.default_workloads(sizes, bodies=[])]
+        tol = float(a.speed_tol) if a.speed_tol else ps.TOL_PCT
+        runs = scoreboard.load_runs(scoreboard.DEFAULT_RESULTS)
+        under = scoreboard.underpowered(
+            scoreboard.cell_mde_history(runs, entry["id"]), names, tol
+        )
+    except (ValueError, KeyError, OSError):
+        return
+    if not under:
+        return
+    print(
+        "yunshu-verify ab: underpowered cells (median recorded MDE above the "
+        + f"{tol:g}% tolerance, this model): "
+        + ", ".join(f"{m} +-{v}%" for m, v in under.items())
+        + (
+            " -> dropped (--drop-underpowered)"
+            if getattr(a, "drop_underpowered", False)
+            else " (expect INCONCLUSIVE; --drop-underpowered skips them)"
+        )
+    )
+    if getattr(a, "drop_underpowered", False):
+        a.drop_cells = tuple(under)
+
+
 def cmd_ab(a) -> int:
     """Base against candidate: paired interleaved rounds, one server load per arm per round, one verdict (docs/guides/VERIFICATION.md)."""
     import subprocess
@@ -834,6 +954,14 @@ def cmd_ab(a) -> int:
     )  # in the run itself (a detached submission runs it in its child), never before validation
     if rc is not None:
         return rc
+    _underpowered_cells(a)
+    _prefill_proxy_gate(a)
+    if getattr(a, "skip_stages", ()):
+        a.suite = ",".join(
+            s for s in ab.parse_suite(a.suite)[1] if s not in a.skip_stages
+        )
+        if not a.suite:
+            return 0
     if queue.TREE is None and not a.no_snapshot:
         queue.TREE = queue.snapshot_tree()
         print(f"harness tree: {queue.TREE}")
@@ -1321,6 +1449,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     re_.add_argument("--reps", type=int, default=12)
     re_.add_argument("--steps", type=int, default=24)
+    re_.add_argument("--ctx", type=int, default=1024)
+    re_.add_argument(
+        "--prefill-nth",
+        type=int,
+        default=1,
+        help="capture the n-th prefill step (2+ with --ctx above one step: a chunk with a non-empty KV)",
+    )
+    re_.add_argument("--base-env", action="append", default=[], metavar="K=V")
+    re_.add_argument("--cand-env", action="append", default=[], metavar="K=V")
     re_.add_argument("--priority", type=int, default=2)
     re_.add_argument("--models-dir")
     re_.add_argument("--results")
@@ -1468,6 +1605,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     ab_.add_argument(
         "--no-refequiv", action="store_true", help="skip the refactor equivalence gate"
+    )
+    ab_.add_argument(
+        "--drop-underpowered",
+        action="store_true",
+        help="skip the paired-speed cells whose recorded MDE for this model is above the tolerance (M30)",
+    )
+    ab_.add_argument(
+        "--no-layerdiff",
+        action="store_true",
+        help="do not localize the first diverging layer after an identity FAIL (M33)",
     )
     ab_.add_argument(
         "--no-spec-off",

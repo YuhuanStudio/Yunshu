@@ -46,9 +46,11 @@ def scoreboard(runs: list[dict]) -> dict:
     gpu_min = sum(float(r.get("gpu_minutes") or 0) for r in runs)
     stages: dict[str, Counter] = defaultdict(Counter)
     mde: dict[str, list[float]] = defaultdict(list)
+    stage_min: dict[str, float] = defaultdict(float)
     for r in runs:
         for s in r.get("stages", []):
             stages[s.get("name", "?")][_norm(s.get("status"))] += 1
+            stage_min[s.get("name", "?")] += float(s.get("gpu_s") or 0) / 60
             if s.get("name") == "speed":
                 for c in (s.get("numbers") or {}).get("cells", []):
                     if isinstance(c.get("limit_pct"), (int, float)):
@@ -63,11 +65,39 @@ def scoreboard(runs: list[dict]) -> dict:
         "gpu_min_total": round(gpu_min, 1),
         "gpu_min_per_decisive": round(gpu_min / decisive, 2) if decisive else None,
         "stages": {k: dict(v) for k, v in sorted(stages.items())},
+        "stage_gpu_min": {k: round(v, 1) for k, v in sorted(stage_min.items()) if v},
         "speed_mde_pct_median": {
             k: round(statistics.median(v), 2) for k, v in sorted(mde.items())
         },
         "aa_runs": len(aa),
         "aa_false_alarm_rate": len(aa_bad) / len(aa) if aa else None,
+    }
+
+
+def cell_mde_history(
+    runs: list[dict], model: str | None = None
+) -> dict[str, list[float]]:
+    """metric -> the MDE (half-width of its interval, percent) each recorded paired-speed cell stopped with, newest last."""
+    out: dict[str, list[float]] = defaultdict(list)
+    for r in sorted(runs, key=lambda r: float(r.get("started") or 0)):
+        if model and r.get("model") != model:
+            continue
+        for s in r.get("stages", []):
+            if s.get("name") in ("speed", "speed_long"):
+                for c in (s.get("numbers") or {}).get("pairs", []) or []:
+                    if isinstance(c.get("mde_pct"), (int, float)) and c.get("n_pairs"):
+                        out[c["metric"]].append(float(c["mde_pct"]))
+    return out
+
+
+def underpowered(
+    hist: dict[str, list[float]], metrics: list[str], tol_pct: float, min_runs: int = 3
+) -> dict[str, float]:
+    """M30 at submit: the cells whose median recorded MDE is above the tolerance (at least ``min_runs`` records): the protocol cannot decide them."""
+    return {
+        m: round(statistics.median(hist[m]), 2)
+        for m in metrics
+        if len(hist.get(m, ())) >= min_runs and statistics.median(hist[m]) > tol_pct
     }
 
 
@@ -80,6 +110,11 @@ def render(sb: dict) -> str:
         f"GPU-min per decisive verdict {sb['gpu_min_per_decisive']} (total {sb['gpu_min_total']} min)",
         f"A/A false alarms {pct(sb['aa_false_alarm_rate'])} of {sb['aa_runs']} A/A runs",
     ]
+    if sb["stage_gpu_min"]:
+        lines.append(
+            "GPU-min by stage (runs since stage minutes were recorded): "
+            + ", ".join(f"{k} {v}" for k, v in sb["stage_gpu_min"].items())
+        )
     sp = sb["stages"].get("speed")
     if sp:
         lines.append(

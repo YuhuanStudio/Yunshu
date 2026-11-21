@@ -33,3 +33,73 @@ def stages_after_gate(stages: list[str], results: list[dict]) -> tuple[list[str]
             )
         return kept, "refequiv PASS"
     return list(stages), "refequiv asks for the speed pairs: suite unchanged"
+
+
+PREFILL_KINDS = (
+    "ttft_cold",
+    "ttft_prefix",
+)  # paired-speed workloads that are prefill kernels on a fresh prompt or a fresh tail
+# Settings read only while the drafter is built or sized (engine.py -> serving_kernels / mtp_head / dflash_row / dspark): they cannot move a
+# prompt-processing step or the first token (that comes from the prefill logits, before any draft), so an env-only A/B of one of them
+# (same code on both arms) cannot move a warm TTFT either. Anything not listed keeps its warm cell.
+DECODE_ONLY_ENV = ("YUNSHU_MTP_BLOCK_SIZE",)
+
+
+def decode_only_env_change(
+    base: str | None, cand: str | None, base_env, cand_env
+) -> bool:
+    """True when both arms run the same code and every setting that differs between the arms is in DECODE_ONLY_ENV (fails closed otherwise)."""
+    if not base or base != cand:
+        return False
+
+    def keys(envs) -> dict[str, str]:
+        return dict(e.split("=", 1) for e in envs or () if "=" in e)
+
+    b, c = keys(base_env), keys(cand_env)
+    diff = {k for k in b.keys() | c.keys() if b.get(k) != c.get(k)}
+    return bool(diff) and diff <= set(DECODE_ONLY_ENV)
+
+
+PREFILL_STAGES = ("speed_ttft_long",)  # a gpuq cell stage that is only cold TTFT
+
+
+def has_prefill_speed(stages: list[str]) -> bool:
+    return any(s in ("speed", *PREFILL_STAGES) for s in stages)
+
+
+def prefill_skips(
+    stages: list[str], results: list[dict], decode_only: bool = False
+) -> tuple[list[str], list[str], str]:
+    """(workload kinds to drop, stages to drop, why). Only when EVERY probed mode captured a prefill step with a non-empty KV
+    (``prefill_nth`` >= 2) and its dispatch trace (kernel, grid, threadgroup) is identical: otherwise nothing is dropped (fails closed)."""
+    bad = [
+        r.get("mode", "?")
+        for r in results
+        if not (
+            int(r.get("prefill_nth") or 1) >= 2
+            and isinstance(r.get("dispatch_trace", {}).get("prefill"), dict)
+            and r["dispatch_trace"]["prefill"].get("equal") is True
+        )
+    ]
+    if not results or bad:
+        return (
+            [],
+            [],
+            (
+                "prefill dispatch trace differs or was not probed on a non-empty KV"
+                + (f" ({','.join(bad)})" if bad else "")
+                + ": every TTFT cell runs"
+            ),
+        )
+    drop = [s for s in stages if s in PREFILL_STAGES]
+    if decode_only:
+        return (
+            [*PREFILL_KINDS, "ttft_warm"],
+            drop,
+            "identical code, only decode-only settings differ and the prefill trace is identical: every TTFT cell skipped (none can move)",
+        )
+    return (
+        list(PREFILL_KINDS),
+        drop,
+        "prefill dispatch trace identical at a chunk with a non-empty KV: cold and cached-prefix TTFT cells skipped (the change cannot reach them)",
+    )
