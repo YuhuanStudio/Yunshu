@@ -305,10 +305,10 @@ target = ["server"]
 requires = ["chat"]
 tiers = ["merge", "release", "bringup"]
 est_s = 60
-# a Responses socket closed in the middle of a long generation stops it: the request shows in flight first, then the active count falls back to 0
+# thinking off, so the first output_text delta comes at once (a thinking-default model spent the whole 120 s reasoning about the count); a Responses socket closed in the middle of a long generation stops it: the request shows in flight first, then the active count falls back to 0
 step = [
   {connect = "/v1/responses", expect = [{json = "accepted", eq = true}]},
-  {send = {type = "response.create", model = "${model}", input = "Count from 1 to 3000, one number per line.", max_output_tokens = 3000, store = false}, expect = [{json = "sent", eq = true}]},
+  {send = {type = "response.create", model = "${model}", input = "Count from 1 to 3000, one number per line.", max_output_tokens = 3000, store = false, enable_thinking = false}, expect = [{json = "sent", eq = true}]},
   {recv = {until = ["response.output_text.delta", "error"]}, within = 120, expect = [{json = "last_type", eq = "response.output_text.delta"}]},
   {http = {method = "GET", path = "/v1/active-generations"}, wait = {field = "count", op = "gte", value = 1, within = 20}, expect = [{status = 200}]},
   {close = true, expect = [{json = "closed", eq = true}]},
