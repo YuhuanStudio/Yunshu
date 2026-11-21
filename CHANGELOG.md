@@ -153,6 +153,8 @@ patch release collects them.
   `fp8_pertensor`) load correctly: the table scale was applied twice (tiny FP8 pack: max logit error 57 → 1.3,
   argmax restored). Under `auto` an FP8 table loads to memory; an explicit `ssd`/`ssd-rows` refuses it by name, and
   an unknown `ple_quant_scheme` raises naming the value.
+- `/v1/audio/transcriptions` refuses a truncated WAV (data chunk longer than the file) with 400 instead of
+  transcribing it; a chat request on an embedding-only checkpoint is a 400 (the guard never matched).
 - `yunshu` CLI on a Mac with a system HTTP proxy: requests to localhost no longer go through the proxy, so an
   unreachable local gateway is a connection error (exit 2) instead of "unhealthy" (exit 0).
 - Flash-Next / Qwen4: a prompt now prefills on the same span plan whether the prefix cache is on, off or missing,
