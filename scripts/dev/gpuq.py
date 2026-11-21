@@ -94,6 +94,9 @@ HOLD_WAIT_MAX_S = float(os.environ.get("GPUQ_HOLD_WAIT_MAX_S", 60 * 60))
 # Filler: while the head job waits only for a quiet CPU, an idle GPU runs one job that needs no quiet CPU.
 FILLER_WAIT_S = float(os.environ.get("GPUQ_FILLER_WAIT_S", 30))
 FILLER_MAX_MIN = float(os.environ.get("GPUQ_FILLER_MAX_MIN", 30))
+# A p<0 backlog job starts only after the M5 lane has been idle this long: a chain (an A/B run's stages)
+# submits its next job seconds after the last ended, and a backlog job that took the gap blocked it for an hour.
+BACKLOG_GRACE_S = float(os.environ.get("GPUQ_BACKLOG_GRACE_S", 90))
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gpuq_preflight  # noqa: E402
@@ -457,6 +460,19 @@ def _hold_for_memory(jobs: list[dict], blockers: dict, winner, now: float):
     return winner
 
 
+def _backlog_grace_hold(jobs: list[dict], job: dict, now: float) -> bool:
+    """True while a p<0 job must wait: the M5 lane was released less than BACKLOG_GRACE_S ago.
+    Short jobs (bounded by the short timeout) are exempt: the short interleave runs them right after a release."""
+    if job.get("priority", 0) >= 0 or _lane(job) != "m5" or not _long(job):
+        return False
+    ended = [
+        j["ended"]
+        for j in jobs
+        if j.get("ended") and j.get("started") and _lane(j) == "m5"
+    ]
+    return bool(ended) and now - max(ended) < BACKLOG_GRACE_S
+
+
 def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
     """Pick by priority/fairness before CPU admission; a quiet winner owns the slot."""
     pending = [
@@ -468,12 +484,16 @@ def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
     ]
     blocker = _preempt_blocker if preempt else _blocker
     blockers = {j["id"]: blocker(j, gate, cpu=False) for j in pending}
+    now = _now()
     winner = _pick(
         jobs,
-        lambda j: j["id"] in blockers and blockers[j["id"]] is None,
+        lambda j: (
+            j["id"] in blockers
+            and blockers[j["id"]] is None
+            and (preempt or not _backlog_grace_hold(jobs, j, now))
+        ),
         interleave=not preempt,
     )
-    now = _now()
     if not preempt:
         winner = _hold_for_memory(jobs, blockers, winner, now)
     for job in pending:
@@ -550,13 +570,17 @@ def _tree_pgids(root_pid: int) -> set[int]:
 
 def _group_pids(pgid: int) -> list[int]:
     try:
-        out = subprocess.check_output(["ps", "-axo", "pid=,pgid="], text=True, timeout=5)
+        out = subprocess.check_output(
+            ["ps", "-axo", "pid=,pgid="], text=True, timeout=5
+        )
     except Exception:  # noqa: BLE001
         return []
     me = os.getpid()
     return [
         pid
-        for pid, g in (tuple(map(int, line.split())) for line in out.splitlines() if line.strip())
+        for pid, g in (
+            tuple(map(int, line.split())) for line in out.splitlines() if line.strip()
+        )
         if g == pgid and pid != me
     ]
 
@@ -1643,7 +1667,9 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
         pauser.pauses[-1][1] = ended
         pauser.job["pauses"], pauser.job["paused"] = pauser.pauses, False
     job.update(state=state, rc=rc, ended=ended, paused=False, pause_reason=None)
-    reaped = sorted(set(gpuq_preflight.reap(str(rc_file))) | set(_sweep_group(proc.pid)))
+    reaped = sorted(
+        set(gpuq_preflight.reap(str(rc_file))) | set(_sweep_group(proc.pid))
+    )
     if reaped:
         job["reaped_pids"] = reaped
         log.write(f"\ngpuq: reaped {len(reaped)} leftover process(es): {reaped}")
@@ -1652,7 +1678,9 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
         f"({len(pauser.pauses)} pauses, {pauser.total(ended):.0f}s paused)\n"
     )
     if gpuq_preflight.nothing_ran(list(job.get("cmd") or []), rc):
-        log.write(f"gpuq: NOTHING RAN (pytest exit {rc}): this is a failure, not a pass\n")
+        log.write(
+            f"gpuq: NOTHING RAN (pytest exit {rc}): this is a failure, not a pass\n"
+        )
     monitor.record("end", ended)
     log.write(monitor.summary() + "\n")
     log.close()
