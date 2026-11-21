@@ -92,8 +92,9 @@ CHUNK = 512  # default prefill chunk: fixed spans from the prompt start
 SHORT_FIRST = 512  # a prompt with at most this many rows left runs before longer ones
 # A prompt this much shorter than the longest waiting one also goes first (up to SHORT_JUMP_MAX
 # rows): 1K prompts no longer wait out a whole 128K prefill (real-1104 mixed cell: 207-243 s).
-SHORT_JUMP_RATIO = 8
-SHORT_JUMP_MAX = 8192
+SHORT_JUMP_RATIO = 3
+SHORT_JUMP_MAX = 16384
+SHORT_TIER_RATIO = 3  # a jumping step holds prompts within this factor of its shortest
 SHORT_STREAK_MAX = (
     16  # after this many prefill steps of jumping prompts the oldest gets one
 )
@@ -1540,6 +1541,11 @@ class RoundDriver:
         longest = max((left(r) for r in waiting), default=0)
         limit = max(SHORT_FIRST, min(SHORT_JUMP_MAX, longest // SHORT_JUMP_RATIO))
         short = sorted((r for r in waiting if left(r) <= limit), key=left)
+        if short:
+            # One prefill step serves every row in it, so an 8K prompt beside a 2K one slows the 2K
+            # prompt's first token (27B soak: 2K p99 4.7 -> 12.1 s): only the shortest tier goes.
+            tier = max(SHORT_FIRST, SHORT_TIER_RATIO * left(short[0]))
+            short = [r for r in short if left(r) <= tier]
         if not short or len(short) == len(waiting):
             self._short_streak = 0
             return short or waiting
