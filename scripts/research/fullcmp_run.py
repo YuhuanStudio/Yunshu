@@ -630,6 +630,21 @@ def prompt_corpus_problems(
     return problems
 
 
+def record_refusal(batch: str, kind: str, problems: list[str]) -> None:
+    """A submit-time refusal leaves a trace next to stderr (RUN_DIR/refusals.jsonl), so its live use can be read later, not only seen in a terminal."""
+    try:
+        RUN_DIR.mkdir(parents=True, exist_ok=True)
+        with (RUN_DIR / "refusals.jsonl").open("a") as f:
+            f.write(
+                json.dumps(
+                    {"t": time.time(), "batch": batch, "kind": kind, "problems": problems}
+                )
+                + "\n"
+            )
+    except OSError:
+        pass  # the refusal itself (exit 2 + stderr) is the gate; the trace is best effort
+
+
 def evidence_problems(jobs: list[Job], table) -> list[str]:
     """Before any model load: every engine's expected spec mode needs an evidence-table entry (else the cell's engagement
     check can only fail at the END of the run: 'engaged None' / 'no per-request acceptance item'). AR modes and
@@ -2180,6 +2195,7 @@ def main(argv=None) -> int:
     if prov:
         for p in prov:
             print(f"refusing: provenance: {p}", file=sys.stderr)
+        record_refusal(a.batch, "provenance", prov)
         return 2
     import fullcmp_engaged as fe
 
@@ -2187,6 +2203,7 @@ def main(argv=None) -> int:
     if pre:  # M27-1: what used to fail after the whole run fails here, before any model load
         for p in pre:
             print(f"refusing: preflight: {p}", file=sys.stderr)
+        record_refusal(a.batch, "preflight", pre)
         return 2
 
     if a.dry_run or a.self_check:

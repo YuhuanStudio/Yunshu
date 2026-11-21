@@ -4,6 +4,7 @@ and the global --json contract (machine-readable stdout + exit codes)."""
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -192,6 +193,49 @@ class TestCLIJson:
         # Connection failures are exit 2 (distinct from server errors = 1).
         r = self._run("status", "--url", "http://localhost:9/x")
         assert r.returncode == 2
+        assert "error" in json.loads(r.stdout)
+
+    def test_a_local_proxy_never_turns_a_down_gateway_into_unhealthy(self):
+        # Root cause of the M3 flake: a system/env HTTP proxy answers 503 for a closed localhost port; httpx used it for loopback and `status`
+        # exited 0 with healthy=false. Loopback bypasses the proxy, so it is a connect failure, exit 2.
+        import http.server
+        import socket
+        import threading
+
+        class Proxy(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(503)
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        srv = http.server.HTTPServer(("127.0.0.1", 0), Proxy)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        with socket.socket() as sk:  # a port that is closed: bound once, then released
+            sk.bind(("127.0.0.1", 0))
+            closed = sk.getsockname()[1]
+        env = {k: v for k, v in os.environ.items() if "proxy" not in k.lower()} | {
+            "HTTP_PROXY": f"http://127.0.0.1:{srv.server_address[1]}"
+        }
+        try:
+            r = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "yunshu_cli",
+                    "--json",
+                    "status",
+                    "--url",
+                    f"http://localhost:{closed}",
+                ],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+        finally:
+            srv.shutdown()
+        assert r.returncode == 2, r.stdout
         assert "error" in json.loads(r.stdout)
 
     def test_json_bad_dtype_is_error_exit_1(self):

@@ -33,6 +33,20 @@ def _print_version(value: bool) -> None:
         raise typer.Exit()
 
 
+def _bypass_proxy_for_loopback() -> None:
+    """httpx honours the system / HTTP(S)_PROXY proxy even for localhost (it ignores the macOS exceptions list): a local proxy app then answers
+    503 for a gateway that is simply down and ``status`` reported "unhealthy" with exit 0 instead of a connect failure. Loopback never goes through a proxy."""
+    have = [
+        h
+        for h in os.environ.get("NO_PROXY", os.environ.get("no_proxy", "")).split(",")
+        if h
+    ]
+    for h in ("localhost", "127.0.0.1", "::1"):
+        if h not in have:
+            have.append(h)
+    os.environ["NO_PROXY"] = os.environ["no_proxy"] = ",".join(have)
+
+
 @app.callback()
 def _global_options(
     ctx: typer.Context,
@@ -62,6 +76,7 @@ def _global_options(
     from ._output import set_json_mode
 
     ctx.ensure_object(dict)
+    _bypass_proxy_for_loopback()
     ctx.obj["url"] = url
     ctx.obj["json"] = json_out
     import sys

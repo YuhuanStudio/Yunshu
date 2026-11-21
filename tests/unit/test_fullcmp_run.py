@@ -1491,3 +1491,34 @@ def test_missing_evidence_entry_and_leftover_raw_file_refuse_before_load(
     assert run.output_problems([prof]) == []
     monkeypatch.setattr(run, "_expected_spec_mode", lambda e: "ar")
     assert run.evidence_problems([job], {"engines": {}}) == []
+
+
+def test_a_preflight_refusal_leaves_a_trace_file(
+    pin_file, tmp_path, monkeypatch, capsys
+):
+    """M27-1 live use must be readable later: the refusal is also appended to RUN_DIR/refusals.jsonl."""
+    manifest = tmp_path / "m.jsonl"
+    manifest.write_text(
+        "\n".join(json.dumps(r) for r in [row("yunshu", "B1.ok")]) + "\n"
+    )
+    import fullcmp_engine_tables as fet
+
+    monkeypatch.setattr(fet, "check_all", lambda ids, ctx=None: [])
+    monkeypatch.setattr(run, "RUN_DIR", tmp_path / "rundir")
+    monkeypatch.setattr(run, "prompt_corpus_problems", lambda jobs: [])
+    monkeypatch.setattr(
+        run.fp, "load_json", lambda path: {}
+    )  # no census on this machine
+    monkeypatch.setattr(
+        run, "evidence_problems", lambda jobs, table: ["x: no evidence-table entry"]
+    )
+    rc = run.main(["--batch", "B1", "--manifest", str(manifest), "--dry-run"])
+    assert rc == 2 and "refusing: preflight: x: no evidence-table entry" in (
+        capsys.readouterr().err
+    )
+    rows = [
+        json.loads(ln)
+        for ln in (tmp_path / "rundir" / "refusals.jsonl").read_text().splitlines()
+    ]
+    assert rows[-1]["kind"] == "preflight" and rows[-1]["batch"] == "B1"
+    assert rows[-1]["problems"] == ["x: no evidence-table entry"]
