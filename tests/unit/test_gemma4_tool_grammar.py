@@ -134,7 +134,7 @@ def test_named_choice_compiles_for_that_tool_only(tok):
     assert g is not None and "get_weather" not in g.lark
 
 
-def test_union_parameter_stays_a_400(tok):
+def test_union_parameter_compiles(tok):
     bad = [
         {
             "type": "function",
@@ -149,5 +149,6 @@ def test_union_parameter_stays_a_400(tok):
             },
         }
     ]
-    assert tcg.compile_tool_grammar(bad, tok, len(tok), tool_choice="required") is None
+    g = tcg.compile_tool_grammar(bad, tok, len(tok), tool_choice="required")
+    assert g is not None and "|" in g.lark  # both alternatives, no longer a 400
     assert np  # numpy is the mask carrier

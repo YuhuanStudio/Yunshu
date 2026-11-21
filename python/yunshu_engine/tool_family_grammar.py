@@ -100,6 +100,15 @@ def build_native_grammar(
     def quoted_value(schema: dict, path: str) -> str:
         """One value in Gemma's call syntax: <|"|>strings<|"|>, bare numbers / true / false / null,
         {key:value,...} objects with sorted keys (the chat template's order) and [a,b] arrays."""
+        union = schema.get("anyOf") or schema.get("oneOf")
+        if union:
+            return (
+                "("
+                + " | ".join(
+                    quoted_value(v, f"{path}u{u}") for u, v in enumerate(union)
+                )
+                + ")"
+            )
         kind = _schema_type(schema)
         if kind in ("string", "enum"):
             return f"{quote_tok} {value(schema, QUOTE_TOKEN)}"
