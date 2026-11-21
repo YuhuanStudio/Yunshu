@@ -2227,3 +2227,36 @@ def test_smoke_does_not_blame_the_candidate_when_the_base_recorded_no_fallbacks(
         [base, _arm_event("cand", ["verify_max_rows_narrow"])]
     ).stage_smoke()
     assert out["fail"] == [] and "reference cache" in out["nums"]["inconclusive"]
+
+
+def test_a_short_lane_overrun_is_resubmitted_once_on_the_long_lane_not_a_failed_verdict(
+    tmp_path, repo, monkeypatch
+):
+    """gpuq kills a short-lane job at its declared timeout (state "timeout", no complete record): ab resubmits it once, long lane, and logs it."""
+
+    orig_wait = FakeGq.wait
+
+    def killed_wait(self, jid):
+        j = orig_wait(self, jid)
+        if jid == "job0":
+            j.d.update(state="timeout", rc=-2, timeout_s=300.0)
+            j.state, j.rc = "timeout", -2
+        return j
+
+    monkeypatch.setattr(FakeGq, "wait", killed_wait)
+    monkeypatch.setattr(
+        abrun.Runner, "job_timeout_min", lambda self, *a, **k: (5.0, "test")
+    )
+    code, v, gq, rn = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "metrics": metrics(80, 80.5, (0.01, -0.01, 0.0))},
+        gq_kw={"incomplete": (0,)},
+    )
+    assert code == 0 and v["overall"] == "PASS", v
+    assert (
+        len(gq.submits) == 4
+    )  # job0 killed, resubmitted once as job1, then rounds 2 and 3
+    assert gq.submits[0]["kw"]["timeout_min"] == 5.0
+    assert gq.submits[1]["kw"]["timeout_min"] >= 20.0

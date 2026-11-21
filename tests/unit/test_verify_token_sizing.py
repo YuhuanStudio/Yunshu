@@ -361,7 +361,7 @@ def test_the_round_spec_written_for_the_worker_carries_the_ctx_overrides(
         a=SimpleNamespace(label="x", priority=1, models_dir=tmp_path, ctx="1024,8192"),
         long_ctx=False,
         gq=GQ(),
-        job_timeout_min=lambda arms, timing, fixed: (fixed, "fixed"),
+        job_timeout_min=lambda arms, timing, fixed, spec_cells=None: (fixed, "fixed"),
         log=lambda *a: None,
     )
     with pytest.raises(SubmitStopError):

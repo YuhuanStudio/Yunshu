@@ -791,7 +791,14 @@ class Runner(ExtraStages):
             spec["tree"] = str(self.cand.path)
         return spec
 
-    def submit(self, key: str, arms: list[dict], rnd: int, timing: bool) -> dict:
+    def submit(
+        self,
+        key: str,
+        arms: list[dict],
+        rnd: int,
+        timing: bool,
+        force_long: bool = False,
+    ) -> dict:
         """Submit (or re-attach to) one job; return its final record (events path, complete, contended, paused, gpu seconds)."""
         d = self.dir
         rec = self.state["jobs"].get(key, {})
@@ -830,7 +837,12 @@ class Runner(ExtraStages):
                 self.cell_est_s(c, spec["cells"]) for r in arms for c in r["cells"]
             ) + 300 * len(arms)
             fixed_min = min(240.0, max(10.0, est * 1.5 / 60))
-            timeout_min, why = self.job_timeout_min(arms, timing, fixed_min)
+            timeout_min, why = self.job_timeout_min(
+                arms, timing, fixed_min, spec["cells"]
+            )
+            if force_long:
+                timeout_min = max(fixed_min, 20.0)
+                why = "resubmitted on the long lane after a short-lane overrun"
             self.log(f"{key}: timeout {timeout_min:.1f} min ({why})")
             jid = self.gq.submit(
                 f"ab-{self.a.label[:30]}-{key}",
@@ -859,6 +871,24 @@ class Runner(ExtraStages):
         j = self.gq.wait(rec["job"])
         self.refuse_cancelled(j)
         evs = queue.read_events(Path(rec["events"]))
+        if (
+            j.state == "timeout"
+            and not force_long
+            and not queue.complete(evs)
+            and float(j.d.get("timeout_s") or 1e9) <= 600
+        ):
+            # the queue killed a short-lane job at its declared timeout: that is the estimate being wrong, not a failed verdict
+            self.log(
+                f"{key}: OVERRAN its {j.d.get('timeout_s', 0) / 60:.1f} min short-lane timeout "
+                f"({queue.job_gpu_s(j.d):.0f} s run); resubmitting once on the long lane"
+            )
+            self.state["jobs"].pop(key, None)
+            save_state(d, self.state)
+            r2 = self.submit(key, arms, rnd, timing, force_long=True)
+            r2 = {**r2, "overran": [j.id]}
+            self.state["jobs"][key] = r2
+            save_state(d, self.state)
+            return r2
         rec = {
             **rec,
             "final": True,
@@ -885,7 +915,7 @@ class Runner(ExtraStages):
             )
 
     def job_timeout_min(
-        self, arms: list[dict], timing: bool, fixed_min: float
+        self, arms: list[dict], timing: bool, fixed_min: float, spec_cells=None
     ) -> tuple[float, str]:
         """A correctness job (no timing cell) declares what its cells really took before (jobest), so a 2 min identity job lands in the
         queue's short lane instead of waiting behind the long speed jobs; a timing job and a cell without history keep the fixed estimate."""
@@ -894,10 +924,23 @@ class Runner(ExtraStages):
         from . import jobest
 
         try:
+            whole = jobest.whole_job_timeout_min(
+                [list(r["cells"]) for r in arms],
+                jobest.job_history(self.dir.parent.parent, str(self.entry["id"])),
+                fixed_min,
+            )
+        except Exception:  # an unreadable store is no history
+            whole = None
+        if whole is not None:
+            return whole
+        try:
             hist = jobest.history(self.dir.parent.parent, str(self.entry["id"]))
         except Exception:  # an unreadable store is no history
             return fixed_min, "history unreadable: fixed estimate"
-        return jobest.timeout_min([list(r["cells"]) for r in arms], hist, fixed_min)
+        declared = {c: self.cell_est_s(c, spec_cells) for r in arms for c in r["cells"]}
+        return jobest.timeout_min(
+            [list(r["cells"]) for r in arms], hist, fixed_min, declared
+        )
 
     def over_budget(self) -> bool:
         return bool(self.a.budget_min) and self.gpu_s / 60 > float(self.a.budget_min)

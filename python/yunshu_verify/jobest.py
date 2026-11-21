@@ -8,6 +8,7 @@ at 31 min, so it waited 61 min behind long speed jobs. This reads what the same 
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 MIN_SAMPLES = 3
@@ -57,8 +58,11 @@ def history(results: Path, model: str, limit: int = 400) -> dict:
     return {"cells": cells, "loads": loads}
 
 
-def estimate_s(arm_cells: list[list[str]], hist: dict) -> float | None:
-    """p90 seconds of the whole job (one load per arm plus its cells, measured), or None when any cell or the load lacks ``MIN_SAMPLES``."""
+def estimate_s(
+    arm_cells: list[list[str]], hist: dict, declared: dict[str, float] | None = None
+) -> float | None:
+    """p90 seconds of the whole job (one load per arm plus its cells, measured). A cell without ``MIN_SAMPLES`` uses its declared estimate
+    (``declared``), so one new cell does not send the whole job back to the fixed 60 min; None when the load or an undeclared cell lacks samples."""
     loads = hist.get("loads") or []
     if len(loads) < MIN_SAMPLES:
         return None
@@ -68,18 +72,87 @@ def estimate_s(arm_cells: list[list[str]], hist: dict) -> float | None:
         total += load
         for c in cells:
             xs = hist.get("cells", {}).get(c) or []
-            if len(xs) < MIN_SAMPLES:
+            if len(xs) >= MIN_SAMPLES:
+                total += p90(xs)
+            elif declared and c in declared:
+                total += declared[c]
+            else:
                 return None
-            total += p90(xs)
     return total
 
 
 def timeout_min(
-    arm_cells: list[list[str]], hist: dict, fallback_min: float
+    arm_cells: list[list[str]],
+    hist: dict,
+    fallback_min: float,
+    declared: dict[str, float] | None = None,
 ) -> tuple[float, str]:
     """(minutes to declare, why). The measured p90 x 1.5 (floor 3 min) when there is history, else the caller's fallback."""
-    est = estimate_s(arm_cells, hist)
+    est = estimate_s(arm_cells, hist, declared)
     if est is None:
         return fallback_min, "no history for every cell: fixed estimate"
     t = max(FLOOR_MIN, est * SAFETY / 60)
     return min(t, fallback_min), f"measured p90 {est:.0f} s x {SAFETY}"
+
+
+WHOLE_SAFETY = 1.3  # over the p95 of the whole-job wall time of the same (model, cell set, arm count)
+
+
+def p95(xs: list[float]) -> float:
+    s = sorted(xs)
+    return s[min(len(s) - 1, math.ceil(0.95 * len(s)) - 1)]
+
+
+def signature(arm_cells: list[list[str]]) -> str:
+    """The job's shape: arm count and each arm's cell list (a base/cand/candoff identity job differs from a two-arm one)."""
+    return json.dumps([list(c) for c in arm_cells])
+
+
+def job_history(results: Path, model: str, limit: int = 600) -> dict[str, list[float]]:
+    """``{signature: [gpu_s]}`` of the finished, complete, non-timing jobs of ``model`` in the stored runs' state.json (a job that overran its
+    short timeout was resubmitted, and its final record is the resubmit's real time: the estimator learns from the overrun)."""
+    out: dict[str, list[float]] = {}
+    states = sorted(
+        (results / "ab").glob("*/state.json"),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )[:limit]
+    for f in states:
+        try:
+            jobs = json.loads(f.read_text()).get("jobs") or {}
+        except (OSError, ValueError):
+            continue
+        for key, rec in jobs.items():
+            if (
+                not isinstance(rec, dict)
+                or not rec.get("final")
+                or not rec.get("complete")
+                or rec.get("timing")
+                or not isinstance(rec.get("gpu_s"), (int, float))
+                or rec["gpu_s"] <= 0
+            ):
+                continue
+            try:
+                spec = json.loads((f.parent / f"{key}.spec.json").read_text())
+            except (OSError, ValueError):
+                continue
+            if spec.get("model") != model:
+                continue
+            sig = signature([a.get("cells") or [] for a in spec.get("arms", [])])
+            out.setdefault(sig, []).append(float(rec["gpu_s"]))
+    return out
+
+
+def whole_job_timeout_min(
+    arm_cells: list[list[str]],
+    jobs: dict[str, list[float]],
+    fallback_min: float,
+) -> tuple[float, str] | None:
+    """p95 of the same job shape x 1.3 (floor 3 min, never above ``fallback_min``), or None with fewer than ``MIN_SAMPLES`` samples."""
+    xs = jobs.get(signature(arm_cells)) or []
+    if len(xs) < MIN_SAMPLES:
+        return None
+    t = max(FLOOR_MIN, p95(xs) * WHOLE_SAFETY / 60)
+    return min(
+        t, fallback_min
+    ), f"whole-job p95 {p95(xs):.0f} s x {WHOLE_SAFETY} over {len(xs)} runs"

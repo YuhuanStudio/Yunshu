@@ -82,3 +82,48 @@ def test_the_declared_timeout_never_exceeds_the_fixed_estimate(tmp_path):
         )[0]
         == 20.0
     )
+
+
+def test_a_new_cell_uses_its_declared_estimate_not_the_whole_fixed_fallback(tmp_path):
+    write_events(tmp_path, 4)
+    h = jobest.history(tmp_path, MODEL)
+    cells = [["ab_identity", "brand_new_cell"]] * 2
+    t, why = jobest.timeout_min(
+        cells, h, fallback_min=60.0, declared={"brand_new_cell": 40.0}
+    )
+    assert t <= 10.0 and "measured" in why
+    t2, _ = jobest.timeout_min(cells, h, fallback_min=60.0)
+    assert t2 == 60.0  # undeclared and unmeasured: still fail to the fixed estimate
+
+
+def write_job(root: Path, name: str, gpu_s: float, cells=("ab_identity",), arms=3):
+    d = root / "ab" / name
+    d.mkdir(parents=True, exist_ok=True)
+    spec = {"model": MODEL, "arms": [{"cells": list(cells)} for _ in range(arms)]}
+    (d / "a0.a1.spec.json").write_text(json.dumps(spec))
+    (d / "state.json").write_text(
+        json.dumps(
+            {
+                "jobs": {
+                    "a0.a1": {
+                        "final": True,
+                        "complete": True,
+                        "timing": False,
+                        "gpu_s": gpu_s,
+                    }
+                }
+            }
+        )
+    )
+
+
+def test_whole_job_p95_estimate_lands_in_the_short_lane(tmp_path):
+    for i, s in enumerate((230.0, 245.0, 250.0, 240.0)):
+        write_job(tmp_path, f"r{i}", s)
+    jobs = jobest.job_history(tmp_path, MODEL)
+    t, why = jobest.whole_job_timeout_min(
+        [["ab_identity"]] * 3, jobs, fallback_min=60.0
+    ) or (None, "")
+    assert t is not None and 3.0 <= t <= 6.0 and "whole-job" in why  # 250 s x 1.3
+    # another shape (arm count) has no samples: no whole-job estimate
+    assert jobest.whole_job_timeout_min([["ab_identity"]] * 2, jobs, 60.0) is None
