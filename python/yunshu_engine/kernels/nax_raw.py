@@ -179,12 +179,57 @@ class NaxRawLinear(nn.QuantizedLinear):
         return y.reshape(*lead, n).astype(dtype)
 
 
+ROUTER_BLOCK = 2048  # the prefill step: the stock matmul's kernel for a full chunk, which every run length is padded to
+
+
+class DenseBlockLinear(nn.Linear):
+    """A plain (unquantized) projection, the MoE router, whose calls inside split-invariant PREFILL math multiply
+    ``ROUTER_BLOCK``-row blocks (the last block zero padded). The stock matmul picks its kernel by the row count, so a
+    short run (a tail, a cut) takes another kernel than a full chunk; one fixed height gives every row the bits it
+    gets in a full chunk, which is also what the unchanged stock call computes for a full prompt chunk (a 64-row block
+    is a different, less accurate router: kld_ref_decode top-1 0.9406 against 0.9464). Everything else is the stock call."""
+
+    def __call__(self, x: mx.array) -> mx.array:
+        if not (
+            gdn_prefill.split_enabled() and gdn_prefill.in_prefill() and x.ndim >= 2
+        ):
+            return cast(mx.array, super().__call__(x))
+        k = int(x.shape[-1])
+        lead = x.shape[:-1]
+        x2 = x.reshape(-1, k)
+        rows = int(x2.shape[0])
+        pad = -rows % ROUTER_BLOCK
+        if pad:
+            x2 = mx.concatenate([x2, mx.zeros((pad, k), dtype=x2.dtype)], axis=0)
+        wt = self.weight.T
+        y = mx.concatenate(
+            [
+                mx.matmul(x2[lo : lo + ROUTER_BLOCK], wt)
+                for lo in range(0, rows + pad, ROUTER_BLOCK)
+            ],
+            axis=0,
+        )[:rows]
+        if "bias" in self:
+            y = y + self["bias"]
+        return y.reshape(*lead, y.shape[-1])
+
+
+def _is_router(name: str) -> bool:
+    """The MoE router (``mlp.gate``): the one unquantized projection whose row-count dependence moves routing; the
+    other plain linears (indexer, PLE) were bit-equal without the block treatment and keep their stock call."""
+    return name == "mlp.gate" or name.endswith(".mlp.gate")
+
+
 def install(modules: Any) -> dict:
     """Swap every stock ``nn.QuantizedLinear`` among ``modules`` (an iterable of (name, module), e.g. a model's
-    ``named_modules()``) to ``NaxRawLinear``; lane linears and any subclass are left alone. Idempotent."""
-    swapped = 0
-    for _, module in modules:
+    ``named_modules()``) to ``NaxRawLinear`` and the plain ``nn.Linear`` router (``mlp.gate``) to ``DenseBlockLinear``; lane linears and
+    any subclass are left alone. Idempotent."""
+    swapped = dense = 0
+    for name, module in modules:
         if type(module) is nn.QuantizedLinear:
             module.__class__ = NaxRawLinear
             swapped += 1
-    return {"nax_raw": swapped}
+        elif type(module) is nn.Linear and _is_router(name):
+            module.__class__ = DenseBlockLinear
+            dense += 1
+    return {"nax_raw": swapped, "dense_block": dense}

@@ -528,6 +528,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/lane_layers.py": "other",
     "yunshu_engine/kernels/lane_virtual.py": "4 linear",
     "yunshu_engine/kernels/nax_prefill.py": "6 prefill",
+    "yunshu_engine/kernels/nax_gather.py": "6 prefill",
     "yunshu_engine/kernels/nax_raw.py": "6 prefill",
     "yunshu_engine/kernels/preempt.py": "other",
     "yunshu_engine/kernels/qmv_compat.py": "4 linear",

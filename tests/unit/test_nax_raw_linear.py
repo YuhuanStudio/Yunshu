@@ -103,11 +103,18 @@ def test_the_input_dtype_is_kept(monkeypatch) -> None:
     assert y.dtype == mx.float32 and calls["nax"][0][0] == (70, 128)
 
 
-def test_install_swaps_only_plain_quantized_linears() -> None:
+def test_install_swaps_quantized_linears_and_only_the_router() -> None:
     plain = nn.QuantizedLinear(128, 64, bias=False, group_size=64, bits=8)
     other = nn.Linear(128, 64)
+    router = nn.Linear(128, 64)
     already = _layer()
-    got = nax_raw.install([("a", plain), ("b", other), ("c", already)])
-    assert got == {"nax_raw": 1}
-    assert type(plain) is nax_raw.NaxRawLinear and type(other) is nn.Linear
-    assert nax_raw.install([("a", plain)]) == {"nax_raw": 0}  # idempotent
+    got = nax_raw.install(
+        [("a", plain), ("b", other), ("c", already), ("mlp.gate", router)]
+    )
+    assert got == {"nax_raw": 1, "dense_block": 1}
+    assert type(plain) is nax_raw.NaxRawLinear
+    assert type(router) is nax_raw.DenseBlockLinear and type(other) is nn.Linear
+    assert nax_raw.install([("a", plain)]) == {
+        "nax_raw": 0,
+        "dense_block": 0,
+    }  # idempotent

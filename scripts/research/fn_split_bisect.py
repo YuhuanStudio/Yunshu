@@ -257,6 +257,11 @@ def main():
     cold_spans = schedule(driver, a.n, [])
     cache1, one = prefill(lm, ids, cold_spans, log, ctl)
     print(f"cold spans {cold_spans}", flush=True)
+    if a.serving:
+        from yunshu_engine.kernels import nax_gather
+
+        banks = sum(type(m).__name__.startswith("NaxGather") for _, m in lm.named_modules())
+        print(f"expert banks swapped {banks}; nax_gather calls after cold {nax_gather.CALLS}", flush=True)
     missing = ops.missing_ops([n for n, _ in one[0][2]])
     if missing:
         print(

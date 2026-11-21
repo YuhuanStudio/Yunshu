@@ -131,9 +131,15 @@ class Qwen4Hooks(LoadHooks):
         swapped = nax_raw.install(
             item for layer in lm.model.layers for item in layer.named_modules()
         )
+        from yunshu_engine.kernels import nax_gather
+
+        gathered = nax_gather.install(
+            item for layer in lm.model.layers for item in layer.named_modules()
+        )
         logger.info(
-            "Flash-Next split prefill (partial): fixed-tile NAX matmul on %d projections, chunked GDN, alignment=64",
+            "Flash-Next split prefill (partial): fixed-tile NAX matmul on %d projections, %d expert banks, chunked GDN, alignment=64",
             swapped["nax_raw"],
+            gathered["nax_gather"],
         )
         return "split64-fn-v1-partial"
 

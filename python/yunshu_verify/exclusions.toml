@@ -1947,6 +1947,14 @@ expires = 2027-01-31
 tests = ["tests/unit/test_nax_raw_linear.py::test_a_body_span_runs_the_fixed_tile_matmul", "tests/unit/test_nax_raw_check.py::test_the_tile_follows_the_shape_and_never_the_row_count"]
 
 [[exclude]]
+id = "kernel:nax_gather"
+kind = "unit-tested"
+reason = "the fixed-tile NAX expert gather for the routed experts in split prefill math: routing and engagement-counter tests run on CPU; its agreement with stock gather_qmm and its row-count independence need the M5 (nax_gather_check, bisect --serving): nax_gather_check 2026-11-21 err 0 and m_indep on the real 2/3-bit banks"
+owner = "line-modv2-slice-p"
+expires = 2027-01-31
+tests = ["tests/unit/test_nax_gather.py::test_tile_is_independent_of_rows"]
+
+[[exclude]]
 id = "kernel:preempt"
 kind = "unit-tested"
 reason = "the preemption wrapper leaves the layer outputs unchanged on toy layers while evaluating at the configured cadence"

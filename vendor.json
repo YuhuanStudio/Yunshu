@@ -664,6 +664,21 @@
     },
     {
       "kind": "derived",
+      "path": "python/yunshu_engine/kernels/nax_gather.py",
+      "repo": "https://github.com/ml-explore/mlx",
+      "clone": "reference/mlx",
+      "upstream_paths": [
+        "mlx/backend/metal/kernels/quantized_nax.h"
+      ],
+      "commit": "64ea011cb65f14d9ce2737e60db9a4ae91ed7441",
+      "license": "MIT",
+      "why": "MLX affine_gather_qmm_rhs_nax body (expert-sorted rows, per-expert offsets) instantiated through a custom Metal kernel with one fixed tile per bank shape, so a routed-expert row's bits do not depend on the row count (split-invariant prefill; decode keeps gather_qmv). Installed headers are version-guarded through nax_prefill.header().",
+      "reviewed_commit": "43f5eaae97a342ab34216c79ee981ccc77f3d66f",
+      "reviewed_date": "2026-11-21",
+      "review_reason": "Same upstream header as nax_raw.py; MLX main constant-address-space schedule_row_tile fix applied (51e422c59)."
+    },
+    {
+      "kind": "derived",
       "path": "python/yunshu_engine/kernels/nax_prefill.py",
       "repo": "https://github.com/ml-explore/mlx",
       "clone": "reference/mlx",

@@ -157,6 +157,9 @@ patch release collects them.
   transcribing it; a chat request on an embedding-only checkpoint is a 400 (the guard never matched).
 - `yunshu` CLI on a Mac with a system HTTP proxy: requests to localhost no longer go through the proxy, so an
   unreachable local gateway is a connection error (exit 2) instead of "unhealthy" (exit 0).
+- Flash-Next prefill is split-invariant at any cut, not only 64-aligned ones: a cached restore equals a cold
+  prefill bit for bit (the MoE router runs in 2048-row blocks, short tails use a fixed-tile expert gather; cold
+  TTFT +0.3%). Decode agreement with an fp32 reference moves by 5 near-tie top-1 flips of 1920.
 - Flash-Next / Qwen4: a prompt now prefills on the same span plan whether the prefix cache is on, off or missing,
   and checkpoints sit on 64-aligned cuts. A cache-off cold prompt used other prefill spans than a cached one and
   gave different greedy output (`apc_restore_p6` on Flash-Next oQ2.5e now passes; Qwen3.8-27B traces unchanged).
