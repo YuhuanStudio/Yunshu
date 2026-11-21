@@ -369,6 +369,27 @@ class ExtraStages:
             "proxy", [*r["moved"], *r["one_sided"], *d["moved"]], [], nums
         )
 
+    def stage_agentic(self) -> dict:
+        """M12: per-turn gold logprob and top-k KLD on the fixed agent transcripts, and the grammar validity rate, base vs cand."""
+        from . import agentic
+
+        cell = "ab_agentic"
+        fail, infra = self.hard([cell], ("base", "cand"), timing=False)
+        if fail or infra:
+            return self.stage_result("agentic", fail, infra, {})
+        b, c = self.capture("base", cell), self.capture("cand", cell)
+        if b is None or c is None:
+            return self.stage_result(
+                "agentic", [], ["the base or candidate agentic capture is missing"], {}
+            )
+        r = agentic.compare(b, c)
+        return self.stage_result(
+            "agentic",
+            [*r["moved"], *[f"missing {m}" for m in r["missing"]]],
+            [],
+            r["numbers"],
+        )
+
     def stage_longqa(self) -> dict:
         cell = "ab_needle"
         fail, infra = self.hard([cell], ("base", "cand"), timing=False)

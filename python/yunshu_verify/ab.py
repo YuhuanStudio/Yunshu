@@ -80,6 +80,8 @@ STAGES: dict[str, dict[str, Any]] = {
         "cells": ("ab_proxy", "ab_declp"),
         "capture": True,
     },
+    # M12: teacher-forced agent transcripts (per-turn gold logprob + top-k KLD) and the grammar validity rate; no pin needed, nothing is sampled
+    "agentic": {"arms": ("base", "cand"), "cells": ("ab_agentic",), "capture": True},
     "memory": {"arms": ("base", "cand"), "cells": ("ab_memory",), "capture": True},
     "memory_long": {
         "arms": ("base", "cand"),
@@ -106,6 +108,7 @@ ORDER = [
     "smoke",
     "probe",
     "proxy",
+    "agentic",
     "identity",
     "apc",
     "quality",
@@ -134,6 +137,7 @@ SUITES = {
     "memory": ("smoke", "identity", "memory"),
     "probe": ("probe",),
     "proxy": ("proxy",),
+    "agentic": ("agentic",),
     "quality": ("quality",),
     "quality-think": ("quality",),
     "console-identity": ("identity", "apc"),

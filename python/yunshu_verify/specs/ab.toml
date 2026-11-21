@@ -202,6 +202,17 @@ spec_prompts = [
   {name = "prose", text = "Write a long, detailed essay about the history of the printing press and its effect on science. Do not stop early."},
 ]
 
+[cell.ab_agentic]
+covers = ["route:POST /v1/chat/completions", "route:POST /v1/tokenize"]
+level = "L2"
+kind = "agentic"
+cost = 1
+target = ["server"]
+requires = ["chat"]
+tiers = ["ab"]
+est_s = 120
+topk = 10
+
 [cell.ab_declp]
 covers = ["route:POST /v1/completions"]
 level = "L2"

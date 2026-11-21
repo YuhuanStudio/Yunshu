@@ -1,0 +1,295 @@
+{
+ "tools": [
+  {
+   "type": "function",
+   "function": {
+    "name": "read_file",
+    "description": "Read a text file.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      },
+      "max_lines": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "path"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "edit_file",
+    "description": "Replace a string in a file.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      },
+      "old": {
+       "type": "string"
+      },
+      "new": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "path",
+      "old",
+      "new"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "bash",
+    "description": "Run a shell command.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "command": {
+       "type": "string"
+      },
+      "timeout_s": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "command"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "grep",
+    "description": "Search files for a pattern.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "pattern": {
+       "type": "string"
+      },
+      "path": {
+       "type": "string"
+      },
+      "ignore_case": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "pattern"
+     ]
+    }
+   }
+  }
+ ],
+ "transcripts": [
+  {
+   "name": "fix_parse_port",
+   "messages": [
+    {
+     "role": "system",
+     "content": "You are a coding agent working in a repository. Use the tools to inspect and change files, then answer briefly."
+    },
+    {
+     "role": "user",
+     "content": "The function parse_port in src/net.py crashes on an empty string. Fix it."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call_1",
+       "type": "function",
+       "function": {
+        "name": "read_file",
+        "arguments": "{\"path\": \"src/net.py\"}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "call_1",
+     "content": "def parse_port(s):\n    return int(s)\n\ndef host_of(url):\n    return url.split('/')[2]\n"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call_2",
+       "type": "function",
+       "function": {
+        "name": "edit_file",
+        "arguments": "{\"path\": \"src/net.py\", \"old\": \"    return int(s)\", \"new\": \"    if not s:\\n        return None\\n    return int(s)\"}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "call_2",
+     "content": "ok: 1 replacement"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call_3",
+       "type": "function",
+       "function": {
+        "name": "bash",
+        "arguments": "{\"command\": \"python -m pytest tests/test_net.py -q\", \"timeout_s\": 120}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "call_3",
+     "content": "3 passed in 0.04s"
+    },
+    {
+     "role": "assistant",
+     "content": "Fixed: parse_port now returns None for an empty string; the net tests pass (3 passed)."
+    }
+   ]
+  },
+  {
+   "name": "find_retry_limit",
+   "messages": [
+    {
+     "role": "system",
+     "content": "You are a coding agent working in a repository. Use the tools to inspect and change files, then answer briefly."
+    },
+    {
+     "role": "user",
+     "content": "Where is the retry limit configured, and what is its value?"
+    },
+    {
+     "role": "assistant",
+     "content": "I will search for it.",
+     "tool_calls": [
+      {
+       "id": "call_1",
+       "type": "function",
+       "function": {
+        "name": "grep",
+        "arguments": "{\"pattern\": \"retry_limit\", \"ignore_case\": true}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "call_1",
+     "content": "config/defaults.toml:12:retry_limit = 5\nsrc/client.py:40:    for _ in range(cfg.retry_limit):"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call_2",
+       "type": "function",
+       "function": {
+        "name": "read_file",
+        "arguments": "{\"path\": \"config/defaults.toml\", \"max_lines\": 30}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "call_2",
+     "content": "[client]\ntimeout_s = 30\nretry_limit = 5\n"
+    },
+    {
+     "role": "assistant",
+     "content": "The retry limit is set in config/defaults.toml under [client] as retry_limit = 5, and src/client.py reads it."
+    }
+   ]
+  },
+  {
+   "name": "lint_count",
+   "messages": [
+    {
+     "role": "system",
+     "content": "You are a coding agent working in a repository. Use the tools to inspect and change files, then answer briefly."
+    },
+    {
+     "role": "user",
+     "content": "Run the linter and tell me how many warnings there are."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call_1",
+       "type": "function",
+       "function": {
+        "name": "bash",
+        "arguments": "{\"command\": \"ruff check . --statistics\"}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "call_1",
+     "content": "7 E501 line-too-long\n2 F401 unused-import"
+    },
+    {
+     "role": "assistant",
+     "content": "There are 9 warnings: 7 E501 (line too long) and 2 F401 (unused import)."
+    }
+   ]
+  }
+ ],
+ "grammar": [
+  {
+   "name": "read_forced",
+   "prompt": "Open the file docs/README.md and show me its first 20 lines.",
+   "tool_choice": {
+    "type": "function",
+    "function": {
+     "name": "read_file"
+    }
+   }
+  },
+  {
+   "name": "bash_forced",
+   "prompt": "List the files in the current directory sorted by size.",
+   "tool_choice": {
+    "type": "function",
+    "function": {
+     "name": "bash"
+    }
+   }
+  },
+  {
+   "name": "grep_required",
+   "prompt": "Find every TODO comment under src, ignoring case.",
+   "tool_choice": "required"
+  },
+  {
+   "name": "edit_required",
+   "prompt": "In config.py replace the string DEBUG = True with DEBUG = False.",
+   "tool_choice": "required"
+  }
+ ]
+}

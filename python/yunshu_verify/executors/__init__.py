@@ -79,6 +79,7 @@ MODULES = (
     "engagement_case",
     "proxy",
     "declp",
+    "agentic",
 )
 _RUN: dict[str, Callable] = {}
 _VALIDATE: dict[str, Callable] = {}
