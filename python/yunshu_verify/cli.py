@@ -823,6 +823,7 @@ def _prefill_proxy_gate(a) -> None:
         stages,
         results,
         refactorgate.decode_only_env_change(a.base, a.cand, ns.base_env, ns.cand_env),
+        refactorgate.runtime_may_differ(a.base, a.cand),
     )
     print(f"yunshu-verify ab: {why}")
     a.skip_ttft_prefill = tuple(kinds)
@@ -836,7 +837,8 @@ def _underpowered_cells(a) -> int | None:
     from . import scoreboard
 
     try:
-        if "speed" not in ab.parse_suite(a.suite)[1]:
+        stages = ab.parse_suite(a.suite)[1]
+        if not {"speed", *scoreboard.LONG_STAGES} & set(stages):
             return None
         entry = session.catalog_entry(a.model)
         sizes = ps.ctx_sizes(a.ctx)
@@ -848,11 +850,26 @@ def _underpowered_cells(a) -> int | None:
         ]
         tol = float(a.speed_tol) if a.speed_tol else ps.TOL_PCT
         runs = scoreboard.load_runs(scoreboard.DEFAULT_RESULTS)
-        under = scoreboard.underpowered(
-            scoreboard.cell_mde_history(runs, entry["id"]), names, tol
-        )
+        hist = scoreboard.cell_mde_history(runs, entry["id"])
+        under = scoreboard.underpowered(hist, names, tol) if "speed" in stages else {}
+        long_under = {
+            st: u
+            for st in scoreboard.LONG_STAGES
+            if st in stages and (u := scoreboard.undecidable_long_stage(hist, st, tol))
+        }
     except (ValueError, KeyError, OSError):
         return None
+    if long_under:  # a whole round-based long stage whose every recorded metric is noisier than the tolerance
+        for st, u in long_under.items():
+            under.update({f"{st}:{m}": v for m, v in u.items()})
+        if getattr(a, "drop_underpowered", False):
+            left = [st for st in stages if st not in long_under]
+            a.suite = ",".join(left)
+            if not left:
+                print(
+                    "yunshu-verify ab: every stage dropped as underpowered: nothing to run"
+                )
+                return 0
     if not under:
         return None
     print(
@@ -867,7 +884,7 @@ def _underpowered_cells(a) -> int | None:
         file=sys.stderr if not getattr(a, "drop_underpowered", False) else sys.stdout,
     )
     if getattr(a, "drop_underpowered", False):
-        a.drop_cells = tuple(under)
+        a.drop_cells = tuple(m for m in under if ":" not in m)
         return None
     return None if getattr(a, "allow_underpowered", False) else 2
 

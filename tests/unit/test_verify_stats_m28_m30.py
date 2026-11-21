@@ -117,3 +117,59 @@ def test_m30_ignores_a_cell_the_proxy_already_skipped(monkeypatch):
     assert (
         cli._underpowered_cells(_under_args(skip_ttft_prefill=("ttft_warm",))) is None
     )
+
+
+def _long_history(monkeypatch, noises):
+    from yunshu_verify import cli, scoreboard, session
+
+    monkeypatch.setattr(session, "catalog_entry", lambda m: {"id": "m"})
+    monkeypatch.setattr(scoreboard, "load_runs", lambda *_: [])
+    hist = {f"speed_long:{m}": v for m, v in noises.items()}
+    monkeypatch.setattr(scoreboard, "cell_mde_history", lambda runs, mid: hist)
+    return cli
+
+
+def test_m30_learns_the_long_round_cells_from_the_stored_verdicts():
+    from yunshu_verify import scoreboard
+
+    run = {
+        "model": "m",
+        "started": 1,
+        "stages": [
+            {
+                "name": "speed_long",
+                "numbers": {
+                    "cells": [
+                        {"metric": "decode_tps_c128k", "noise_pct": 6.0, "n": 2},
+                        {"metric": "ttft_cold_s@128k", "noise_pct": 0.7, "n": 2},
+                    ]
+                },
+            }
+        ],
+    }
+    h = scoreboard.cell_mde_history([run, run, run], "m")
+    assert h["speed_long:decode_tps_c128k"] == [6.0, 6.0, 6.0]
+    assert (
+        scoreboard.undecidable_long_stage(h, "speed_long", 2.0) == {}
+    )  # ttft_cold is decidable: the stage runs
+    h.pop("speed_long:ttft_cold_s@128k")
+    assert scoreboard.undecidable_long_stage(h, "speed_long", 2.0) == {
+        "decode_tps_c128k": 6.0
+    }
+    assert scoreboard.undecidable_long_stage(h, "speed_long", 2.0, min_runs=4) == {}
+
+
+def test_m30_refuses_a_long_stage_when_every_recorded_metric_is_undecidable(
+    monkeypatch, capsys
+):
+    cli = _long_history(monkeypatch, {"decode_tps_c128k": [6.0, 7.0, 8.0]})
+    a = _under_args(suite="speed_long")
+    assert cli._underpowered_cells(a) == 2
+    assert "speed_long:decode_tps_c128k" in capsys.readouterr().err
+    d = _under_args(suite="speed_long", drop_underpowered=True)
+    assert cli._underpowered_cells(d) == 0  # the only stage was dropped: nothing to run
+    cli2 = _long_history(
+        monkeypatch,
+        {"decode_tps_c128k": [6.0, 7.0, 8.0], "ttft_cold_s@128k": [0.5] * 3},
+    )
+    assert cli2._underpowered_cells(_under_args(suite="speed_long")) is None

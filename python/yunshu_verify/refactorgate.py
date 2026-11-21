@@ -60,6 +60,51 @@ def decode_only_env_change(
     return bool(diff) and diff <= set(DECODE_ONLY_ENV)
 
 
+# A dispatch trace names kernels, grids and shapes, not their bodies or the MLX build under them: an arm pair that differs in any of these
+# can move a prefill with an identical trace, so the proxy must never skip a wall pair for it.
+RUNTIME_PATHS = ("python/yunshu_engine/kernels/", "uv.lock", "pyproject.toml")
+RUNTIME_SUFFIXES = (".metal", ".mm", ".cpp", ".h")
+
+
+def runtime_may_differ(base: str | None, cand: str | None, git_names=None) -> bool:
+    """True unless the two arms provably share the runtime: the same spec, or two commits whose diff touches no kernel source, dependency lock
+    or native source. An arm that is not a commit (a checkout path), an own-venv marker, or a failed git call all count as different (fail closed)."""
+    if not base or not cand:
+        return True
+    if base == cand:
+        return False
+    if git_names is None:
+        git_names = _git_diff_names
+    try:
+        names = git_names(base, cand)
+    except Exception:
+        return True
+    if names is None:
+        return True
+    return any(
+        n.startswith(RUNTIME_PATHS) or n.endswith(RUNTIME_SUFFIXES) for n in names
+    )
+
+
+def _git_diff_names(base: str, cand: str) -> list[str] | None:
+    import subprocess
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[2]
+    for spec in (base, cand):
+        if (Path(spec).exists() and Path(spec).is_dir()) or (
+            Path(spec) / ".verify-own-venv"
+        ).exists():
+            return None
+    r = subprocess.run(
+        ["git", "diff", "--name-only", base, cand],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+    )
+    return r.stdout.split() if r.returncode == 0 else None
+
+
 PREFILL_STAGES = ("speed_ttft_long",)  # a gpuq cell stage that is only cold TTFT
 
 
@@ -68,10 +113,19 @@ def has_prefill_speed(stages: list[str]) -> bool:
 
 
 def prefill_skips(
-    stages: list[str], results: list[dict], decode_only: bool = False
+    stages: list[str],
+    results: list[dict],
+    decode_only: bool = False,
+    runtime_differs: bool = False,
 ) -> tuple[list[str], list[str], str]:
     """(workload kinds to drop, stages to drop, why). Only when EVERY probed mode captured a prefill step with a non-empty KV
     (``prefill_nth`` >= 2) and its dispatch trace (kernel, grid, threadgroup) is identical: otherwise nothing is dropped (fails closed)."""
+    if runtime_differs:
+        return (
+            [],
+            [],
+            "the arms differ in kernel source, dependency lock or runtime: a kernel body or MLX build can move a prefill with an identical dispatch trace, every TTFT cell runs",
+        )
     bad = [
         r.get("mode", "?")
         for r in results

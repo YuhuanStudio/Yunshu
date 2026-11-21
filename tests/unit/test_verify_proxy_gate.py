@@ -101,3 +101,36 @@ def test_decode_only_env_change_fails_closed():
     assert not f("a", "a", [], [])  # nothing differs
     assert not f("a", "a", [], ["YUNSHU_MTP_BLOCK_SIZE=3", "YUNSHU_APC_WARM=0"])
     assert not f("a", "a", ["YUNSHU_X=1"], ["YUNSHU_X=1"])
+
+
+def test_a_kernel_source_or_runtime_difference_never_lets_the_proxy_skip():
+    kinds, stages, why = refactorgate.prefill_skips(
+        ["speed", "speed_ttft_long"], [res()], runtime_differs=True
+    )
+    assert (kinds, stages) == ([], []) and "kernel source" in why
+    assert refactorgate.prefill_skips(["speed"], [res()])[
+        0
+    ]  # same trace, same runtime: skipped as before
+
+
+def test_runtime_may_differ_fails_closed():
+    names = lambda b, c: ["python/yunshu_engine/kernels/swiglu_xsum.py"]  # noqa: E731
+    assert refactorgate.runtime_may_differ("a", "b", names) is True
+    assert (
+        refactorgate.runtime_may_differ("a", "b", lambda b, c: ["docs/x.md"]) is False
+    )
+    assert refactorgate.runtime_may_differ("a", "b", lambda b, c: ["k.metal"]) is True
+    assert refactorgate.runtime_may_differ("a", "b", lambda b, c: ["uv.lock"]) is True
+    assert (
+        refactorgate.runtime_may_differ("a", "a", names) is False
+    )  # env-only A/B: same code
+    assert (
+        refactorgate.runtime_may_differ("a", "/some/checkout", lambda b, c: None)
+        is True
+    )
+    assert refactorgate.runtime_may_differ(None, "b") is True
+
+    def boom(b, c):
+        raise OSError
+
+    assert refactorgate.runtime_may_differ("a", "b", boom) is True

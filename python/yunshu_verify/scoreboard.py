@@ -87,7 +87,29 @@ def cell_mde_history(
                 for c in (s.get("numbers") or {}).get("pairs", []) or []:
                     if isinstance(c.get("mde_pct"), (int, float)) and c.get("n_pairs"):
                         out[c["metric"]].append(float(c["mde_pct"]))
+            if (
+                s.get("name") in LONG_STAGES
+            ):  # the round cells: their noise (same-arm round spread) is the MDE analog
+                for c in (s.get("numbers") or {}).get("cells", []) or []:
+                    if isinstance(c.get("noise_pct"), (int, float)) and c.get("metric"):
+                        out[f"{s['name']}:{c['metric']}"].append(float(c["noise_pct"]))
     return out
+
+
+LONG_STAGES = ("speed_long", "speed_ttft_long")
+
+
+def undecidable_long_stage(
+    hist: dict[str, list[float]], stage: str, tol_pct: float, min_runs: int = 3
+) -> dict[str, float]:
+    """M30 for a round-based long stage: ``{metric: median noise}`` when EVERY metric recorded for the stage has at least ``min_runs``
+    records and a median noise above the tolerance (the stage cannot decide anything), else empty (a stage with one decidable metric runs)."""
+    pre = f"{stage}:"
+    mets = {k: v for k, v in hist.items() if k.startswith(pre)}
+    if not mets or any(len(v) < min_runs for v in mets.values()):
+        return {}
+    med = {k[len(pre) :]: round(statistics.median(v), 2) for k, v in mets.items()}
+    return med if all(m > tol_pct for m in med.values()) else {}
 
 
 def underpowered(
