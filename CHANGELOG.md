@@ -115,6 +115,8 @@ patch release collects them.
 
 ### Changed
 
+- Concurrent requests on generic-layer models (Gemma 4 first) share each projection's weight read: 8 concurrent
+  gemma-4-e4b streams decode 53 -> 173 tok/s in total, with every stream bit-identical to running alone.
 - internal: the serving engine modules are renamed `engine.py` / `batch_runner.py` / `engine_load.py` (classes `Engine` / `BatchRunner`); import paths change for embedders. No alias is kept.
 - Generic-layer verify windows match one-token decode bit for bit where measured (teacher-forced, k=2 and k=4): DeepSeek-V4-Flash code 0/96 to 96/96; Gemma-4 E2B 0/48 to 48/48 and Qwen2.5-7B 0/48 to 48/48 (M3); a tiny random-weight Nemotron-H-style model 0/48 to 48/48 (M3, real checkpoint pending).
 - `yv ab` identity counts generic-layer row drafters: the engaged line names `ngram`, `head`, `draftlm` or `assistant`, and the spec-off arm turns off `YUNSHU_VLM_DRAFT`, `YUNSHU_GENERIC_HEAD` and `YUNSHU_NGRAM_DEFAULT` and drops the draft-model and assistant paths.

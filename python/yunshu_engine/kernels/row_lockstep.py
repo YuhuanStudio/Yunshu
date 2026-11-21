@@ -81,7 +81,7 @@ def rows_matmul(w: mx.array, x: mx.array) -> mx.array:
     r, k = x.shape
     n = int(w.shape[0])
     key = (r, n, k)
-    kern = _KERNELS.get(key)
+    kern: Any = _KERNELS.get(key)
     if kern is None:
         kern = _KERNELS[key] = mx.fast.metal_kernel(
             name=f"rows_matmul_r{r}_n{n}_k{k}",
