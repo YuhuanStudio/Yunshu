@@ -160,6 +160,8 @@ patch release collects them.
   an unknown `ple_quant_scheme` raises naming the value.
 - `/v1/audio/transcriptions` refuses a truncated WAV (data chunk longer than the file) with 400 instead of
   transcribing it; a chat request on an embedding-only checkpoint is a 400 (the guard never matched).
+- `/v1/responses`: a reply that only calls a tool no longer starts with an empty `message` item, so `output[0]` is
+  the call (`local_shell_call`, `computer_call`, `tool_search_call` clients read it there).
 - `yunshu` CLI on a Mac with a system HTTP proxy: requests to localhost no longer go through the proxy, so an
   unreachable local gateway is a connection error (exit 2) instead of "unhealthy" (exit 0).
 - Gemma 4: a forced `tool_choice` works (it was always a 400); MCP connector requests pass.

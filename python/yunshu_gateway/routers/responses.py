@@ -2314,7 +2314,8 @@ async def create_response(req: ResponsesRequest, request: Request):
             if req.n > 1:
                 choice_item["index"] = choice_idx
 
-            all_output_items.append(choice_item)
+            if not (tool_calls and not choice_item["content"][0]["text"]):
+                all_output_items.append(choice_item)
 
             if tool_calls:
                 for tc in tool_calls:
@@ -2572,6 +2573,7 @@ async def _stream_response(
     _stream_last_finish_reason = None
     _content_part_added = False
     _output_item_added = False
+    _lead_ws: list[str] = []
     # reasoning is a SEPARATE output item (OpenAI Responses spec: type=reasoning,
     # rs_ id, output_index 0) PRECEDING the message (output_index 1 when reasoning present).
     # The message's output_item.added/content_part.added are therefore emitted LAZILY (once
@@ -2750,24 +2752,33 @@ async def _stream_response(
                 else:
                     for _ev in _close_reasoning_part():
                         yield _ev
-                    for _ev in _ensure_msg_item():
-                        yield _ev
                     if _resp_tool_streamer is not None:
                         # feed through the streamer; emit ONLY the clean-text chunks as
                         # deltas, holding back any tool-call markup (surfaced as function_call
                         # items at end-of-stream). logprobs are dropped on this path since the
-                        # emitted text no longer aligns 1:1 with the source token.
+                        # emitted text no longer aligns 1:1 with the source token. The message
+                        # item opens with the first visible text: leading whitespace waits, so
+                        # a reply that is only a call never opens one.
                         for _so in _resp_tool_streamer.process_token(token_text):
-                            if _so.text:
-                                yield format_responses_text_delta(
-                                    delta=_so.text,
-                                    item_id=msg_id,
-                                    output_index=_msg_idx,
-                                    content_index=0,
-                                    logprobs=None,
-                                    seq=_next_seq(),
-                                )
+                            if not _so.text:
+                                continue
+                            if not _output_item_added and not _so.text.strip():
+                                _lead_ws.append(_so.text)
+                                continue
+                            for _ev in _ensure_msg_item():
+                                yield _ev
+                            yield format_responses_text_delta(
+                                delta="".join(_lead_ws) + _so.text,
+                                item_id=msg_id,
+                                output_index=_msg_idx,
+                                content_index=0,
+                                logprobs=None,
+                                seq=_next_seq(),
+                            )
+                            _lead_ws.clear()
                     else:
+                        for _ev in _ensure_msg_item():
+                            yield _ev
                         yield format_responses_text_delta(
                             delta=token_text,
                             item_id=msg_id,
@@ -2860,21 +2871,20 @@ async def _stream_response(
                         for _ev in _ensure_msg_item():
                             yield _ev
                         yield format_responses_text_delta(
-                            delta=_so.text,
+                            delta="".join(_lead_ws) + _so.text,
                             item_id=msg_id,
                             output_index=_msg_idx,
                             content_index=0,
                             logprobs=None,
                             seq=_next_seq(),
                         )
+                        _lead_ws.clear()
 
             # Close the reasoning item if it never saw a following text token (all-reasoning
             # response, or the stream ended mid-reasoning) — otherwise it's unterminated. Then
             # ensure the message item exists (an all-reasoning response still emits an empty
             # message at output_index 1).
             for _ev in _close_reasoning_part():
-                yield _ev
-            for _ev in _ensure_msg_item():
                 yield _ev
 
             # ── Stop-sequence overcount correction ──
@@ -2912,32 +2922,49 @@ async def _stream_response(
                     clean_text = _clean
                     tool_calls = _enforce_tool_choice(req, tool_calls)
 
-            # ── Lifecycle: response.output_text.done (use cleaned text). output_index is
-            # _msg_idx (1 when a reasoning item precedes the message, else 0) —. ──
-            yield format_responses_text_done(
-                text=clean_text,
-                item_id=msg_id,
-                output_index=_msg_idx,
-                content_index=0,
-                seq=_next_seq(),
+            # A call with no text before it carries no message item (OpenAI's own shape); every
+            # other response, an all-reasoning one included, keeps its (possibly empty) message.
+            _drop_msg = (
+                bool(tool_calls) and not clean_text.strip() and not _output_item_added
             )
+            if not _drop_msg:
+                for _ev in _ensure_msg_item():
+                    yield _ev
+                if _lead_ws:
+                    yield format_responses_text_delta(
+                        delta="".join(_lead_ws),
+                        item_id=msg_id,
+                        output_index=_msg_idx,
+                        content_index=0,
+                        logprobs=None,
+                        seq=_next_seq(),
+                    )
+                # ── Lifecycle: response.output_text.done (use cleaned text). output_index is
+                # _msg_idx (1 when a reasoning item precedes the message, else 0) —. ──
+                yield format_responses_text_done(
+                    text=clean_text,
+                    item_id=msg_id,
+                    output_index=_msg_idx,
+                    content_index=0,
+                    seq=_next_seq(),
+                )
 
-            # ── Lifecycle: response.content_part.done (use cleaned text) ──
-            yield format_responses_content_part_done(
-                item_id=msg_id,
-                text=clean_text,
-                output_index=_msg_idx,
-                content_index=0,
-                seq=_next_seq(),
-            )
+                # ── Lifecycle: response.content_part.done (use cleaned text) ──
+                yield format_responses_content_part_done(
+                    item_id=msg_id,
+                    text=clean_text,
+                    output_index=_msg_idx,
+                    content_index=0,
+                    seq=_next_seq(),
+                )
 
-            # ── Lifecycle: response.output_item.done (use cleaned text) ──
-            yield format_responses_output_item_done(
-                item_id=msg_id,
-                text=clean_text,
-                output_index=_msg_idx,
-                seq=_next_seq(),
-            )
+                # ── Lifecycle: response.output_item.done (use cleaned text) ──
+                yield format_responses_output_item_done(
+                    item_id=msg_id,
+                    text=clean_text,
+                    output_index=_msg_idx,
+                    seq=_next_seq(),
+                )
 
             # ── Build final output for response.completed ── (: reasoning is a
             # SEPARATE output item preceding the message, matching the streamed events.)
@@ -2954,17 +2981,22 @@ async def _stream_response(
                         "status": "completed",
                     }
                 )
-            final_output.append(
-                {
-                    "type": "message",
-                    "id": msg_id,
-                    "role": "assistant",
-                    "content": [
-                        {"type": "output_text", "text": clean_text, "annotations": []}
-                    ],
-                    "status": "completed",
-                }
-            )
+            if not _drop_msg:
+                final_output.append(
+                    {
+                        "type": "message",
+                        "id": msg_id,
+                        "role": "assistant",
+                        "content": [
+                            {
+                                "type": "output_text",
+                                "text": clean_text,
+                                "annotations": [],
+                            }
+                        ],
+                        "status": "completed",
+                    }
+                )
 
             # Append function_call items for detected tool calls
             if tool_calls:
