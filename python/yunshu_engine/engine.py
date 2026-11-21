@@ -4287,8 +4287,8 @@ class Engine(LoadMixin):
             tpl_kwargs["enable_thinking"] = enable_thinking
         if num_audios > 0:
             tpl_kwargs["num_audios"] = num_audios
-        extra, now = answer_now.split(extra)
-        tpl_kwargs.update(extra or {})
+        rest, now = answer_now.split(extra)
+        tpl_kwargs.update(rest or {})
 
         try:
             try:

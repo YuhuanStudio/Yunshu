@@ -198,7 +198,7 @@ def model_parameter_bytes(model) -> int:
     """Bytes of a model's parameters (the parameters() tree is nested: flatten it first)."""
     from mlx.utils import tree_flatten
 
-    total = sum(
+    total: int = sum(
         p.nbytes
         for _, p in cast(list[tuple[str, Any]], tree_flatten(model.parameters()))
     )
@@ -206,7 +206,7 @@ def model_parameter_bytes(model) -> int:
     # does not see them (Flash-Next sized 5.6 GiB beside 60+ GiB of arenas).
     for _, mod in model.named_modules():
         arena = getattr(getattr(mod, "switch_mlp", None), "arena", None)
-        total += sum(a.nbytes for a in getattr(arena, "arrays", {}).values())
+        total += int(sum(a.nbytes for a in getattr(arena, "arrays", {}).values()))
     return total
 
 
