@@ -33,6 +33,8 @@ from typing import Any
 import mlx.core as mx
 import mlx.nn as nn
 
+from . import row_lockstep
+
 MAX_ROWS = 8
 _STATE: dict[str, Any] = {"installed": False, "depth": 0, "replay": 0, "rows": {}}
 _MARK = "_yunshu_window_rows"
@@ -205,6 +207,9 @@ def install() -> bool:
         return stock_qlinear(self, x)  # type: ignore[no-any-return]
 
     def linear_call(self: Any, x: mx.array) -> mx.array:
+        shared = row_lockstep.intercept(self, self.weight, x)
+        if shared is not None:
+            return shared
         if _STATE["depth"] and _live(self, x):
             _note("dense", self, x)
             return _per_row(lambda r: stock_linear(self, r), x)
@@ -216,6 +221,9 @@ def install() -> bool:
         return stock_qhead(self, x)  # type: ignore[no-any-return]
 
     def head_as_linear(self: Any, x: mx.array) -> mx.array:
+        shared = row_lockstep.intercept(self, self.weight, x)
+        if shared is not None:
+            return shared
         if _STATE["depth"] and _live(self, x):
             _note("dense", self, x)
             return _per_row(lambda r: stock_head(self, r), x)

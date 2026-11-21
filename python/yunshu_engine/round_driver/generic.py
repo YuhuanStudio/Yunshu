@@ -627,6 +627,8 @@ class GenericBatch(DecodeSet):
     ) -> mx.array:
         from ..kernels.window_rows import window_if
 
+        if self._lockstep_ok(lens, hidden):
+            return self._forward_lockstep(lens, tokens)
         outs, at = [], 0
         for i, (row, n) in enumerate(zip(self.rows, lens, strict=True)):
             began = time.perf_counter()
@@ -664,6 +666,41 @@ class GenericBatch(DecodeSet):
                 self.row_s[i] = time.perf_counter() - began
             at += n
         return outs[0] if len(outs) == 1 else mx.concatenate(outs)
+
+    def _lockstep_ok(self, lens: list[int], hidden: bool) -> bool:
+        """Plain one-token decode rows (no hidden / tap drafter, no per-row adapters or model state, no row timing) can run in
+        lockstep through shared dense projections (``kernels.row_lockstep``)."""
+        if len(lens) < 2 or hidden or any(int(n) != 1 for n in lens):
+            return False
+        # row timing only applies to rows with a drafter (their forward is evaluated on its own)
+        if self.time_rows and any(
+            getattr(r, "ngram", None) is not None for r in self.rows
+        ):
+            return False
+        if getattr(self.lm, "row_adapters", None) is not None:
+            return False
+        if any(hasattr(self.lm, a) for a in STATE_ATTRS):
+            return False
+        return not any(tap_kwargs(r) for r in self.rows)
+
+    def _forward_lockstep(self, lens: list[int], tokens: mx.array) -> mx.array:
+        """The plain branch of ``_forward_rows`` with the rows as coroutines: each row's own upstream forward, its eligible
+        projections read the weight once for every row parked at it (bits equal the one-row call)."""
+        from ..kernels import row_lockstep
+
+        def one(i: int, row: Any):
+            def run():
+                self.begin_window(row, 1)
+                kwargs = {}
+                if row.state.rope_deltas is not None:
+                    kwargs["rope_deltas"] = row.state.rope_deltas
+                out = self.lm(tokens[None, i : i + 1], cache=row.cache, **kwargs)
+                return _logits_of(out)[:, -1, :]
+
+            return run
+
+        outs = row_lockstep.run_rows([one(i, r) for i, r in enumerate(self.rows)])
+        return mx.concatenate(outs)
 
     def can_trim(self, extra: int = 0, row: Any = None) -> bool:
         """Every cache of ``row`` (default: of the whole decode batch) can cut ``extra`` more window positions

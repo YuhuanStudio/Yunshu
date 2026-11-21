@@ -1,0 +1,197 @@
+# Upstream (inspired): ml-explore/mlx mlx/backend/metal/kernels/gemv.h (MIT), the one-row GEMV accumulation order (see vendor.json)
+"""Decode rows in lockstep through shared dense projections (generic layer).
+
+``GenericBatch`` runs each row's own upstream forward (its own cache, attention, norms), so a projection's weights are read
+once per row. Here the rows run as greenlets on the one MLX thread; a row that reaches an eligible dense projection parks,
+and when every live row has parked at the same module one multi-row GEMV reads the weight once for all of them.
+
+Row invariance and identity with the one-row call: stock ``x(1,K) @ W.T`` is MLX's ``GEMVKernel`` (bn=1, sn=32, tn=4): lane l of
+a simdgroup accumulates k = i*128 + 4*l + {0..3} in float, in that order, then ``simd_shuffle_down`` halves (16..1), lane 0 rounds
+to bf16. ``rows_matmul`` repeats that arithmetic per row beside one weight read, so each row's bits equal the one-row stock call
+for any row count (measured bit-equal on gemma-4 e4b's real shapes, scripts/research/rowgemv_probe.py). A row alone in the call takes
+the stock path. Projections it cannot take (quantized, biased, K not a multiple of 128, more than one position) stay stock.
+"""
+
+from __future__ import annotations
+
+import contextvars
+import logging
+from collections.abc import Callable
+from typing import Any
+
+import mlx.core as mx
+
+try:
+    import greenlet
+except ImportError:  # pragma: no cover - a declared dependency
+    greenlet = None
+
+logger = logging.getLogger(__name__)
+MAX_ROWS = 8
+BM = 4  # simdgroups per threadgroup (the arithmetic does not depend on it)
+TM = 4  # output columns per simdgroup
+STATS = {"shared_calls": 0, "rows_shared": 0, "stock_calls": 0}
+_RUN: _Lockstep | None = None
+_KERNELS: dict[tuple[int, int, int], Any] = {}
+
+
+def kernel_source(rows: int) -> str:
+    return f"""
+    constexpr int R = {rows};
+    constexpr int TM_ = {TM};
+    uint tg = threadgroup_position_in_grid.x;
+    uint sg = simdgroup_index_in_threadgroup;
+    uint lane = thread_index_in_simdgroup;
+    int n_out = N_;
+    int k_in = K_;
+    int out_row = (int(tg) * {BM} + int(sg)) * TM_;
+    if (out_row >= n_out) return;
+    out_row = out_row + TM_ <= n_out ? out_row : n_out - TM_;
+    float acc[R][TM_];
+    for (int r = 0; r < R; r++) for (int t = 0; t < TM_; t++) acc[r][t] = 0.0f;
+    int n_iter = k_in / 128;
+    int bn = int(lane) * 4;
+    for (int i = 0; i < n_iter; i++) {{
+        float v[R][4];
+        for (int r = 0; r < R; r++)
+            for (int j = 0; j < 4; j++) v[r][j] = static_cast<float>(x[r * k_in + bn + j]);
+        for (int t = 0; t < TM_; t++) {{
+            bfloat16_t inter[4];
+            for (int j = 0; j < 4; j++) inter[j] = w[(out_row + t) * k_in + bn + j];
+            for (int r = 0; r < R; r++)
+                for (int j = 0; j < 4; j++) acc[r][t] += inter[j] * v[r][j];
+        }}
+        bn += 128;
+    }}
+    for (int r = 0; r < R; r++)
+        for (int t = 0; t < TM_; t++)
+            for (ushort s = 16; s >= 1; s >>= 1) acc[r][t] += simd_shuffle_down(acc[r][t], s);
+    if (lane == 0)
+        for (int r = 0; r < R; r++)
+            for (int t = 0; t < TM_; t++) out[r * n_out + out_row + t] = static_cast<bfloat16_t>(acc[r][t]);
+    """
+
+
+def supported(n: int, k: int) -> bool:
+    return k % 128 == 0 and n % TM == 0 and n >= TM
+
+
+def rows_matmul(w: mx.array, x: mx.array) -> mx.array:
+    """``x [R, K] @ w [N, K].T`` -> [R, N] bf16; row i has the bits of the one-row stock matmul of x[i]."""
+    r, k = x.shape
+    n = int(w.shape[0])
+    key = (r, n, k)
+    kern = _KERNELS.get(key)
+    if kern is None:
+        kern = _KERNELS[key] = mx.fast.metal_kernel(
+            name=f"rows_matmul_r{r}_n{n}_k{k}",
+            input_names=["w", "x"],
+            output_names=["out"],
+            source=kernel_source(r),
+            header=f"constant int N_ = {n}; constant int K_ = {k};",
+        )
+    tgs = -(-n // (BM * TM))
+    (out,) = kern(
+        inputs=[w, x],
+        grid=(tgs * 32 * BM, 1, 1),
+        threadgroup=(32 * BM, 1, 1),
+        output_shapes=[(r, n)],
+        output_dtypes=[mx.bfloat16],
+    )
+    return out  # type: ignore[no-any-return]
+
+
+def eligible(module: Any, weight: Any, x: mx.array) -> bool:
+    """A bf16 bias-free dense projection of exactly one position that the row GEMV reads."""
+    if x.dtype != mx.bfloat16 or weight.dtype != mx.bfloat16 or weight.ndim != 2:
+        return False
+    if "bias" in module:
+        return False
+    k = int(weight.shape[1])
+    return x.size == k and x.shape[-1] == k and supported(int(weight.shape[0]), k)
+
+
+class _Lockstep:
+    def __init__(self, fns: list[Callable[[], Any]]) -> None:
+        self.main = greenlet.getcurrent()
+        self.results: list[Any] = [None] * len(fns)
+        self.glets = []
+        for i, fn in enumerate(fns):
+            g = greenlet.greenlet(self._body(i, fn))
+            g.gr_context = contextvars.copy_context()
+            self.glets.append(g)
+        self.owners = {id(g) for g in self.glets}
+        self.parked: dict[int, tuple[int, Any, mx.array]] = {}
+
+    def _body(self, i: int, fn: Callable[[], Any]) -> Callable[..., None]:
+        def run(*_first: Any) -> None:
+            self.results[i] = fn()
+
+        return run
+
+    def owns(self) -> bool:
+        return id(greenlet.getcurrent()) in self.owners
+
+    def park(self, weight: Any, x: mx.array) -> mx.array:
+        return self.main.switch((id(weight), weight, x))  # type: ignore[no-any-return]
+
+    def _advance(self, k: int, payload: Any = None) -> None:
+        got = self.glets[k].switch(payload)
+        if not self.glets[k].dead:
+            self.parked[k] = got
+
+    def run(self) -> list[Any]:
+        try:
+            for k in range(len(self.glets)):
+                self._advance(k)
+            while self.parked:
+                first = min(self.parked)
+                key = self.parked[first][0]
+                group = sorted(k for k, (kk, _, _) in self.parked.items() if kk == key)
+                w = self.parked[first][1]
+                for lo in range(0, len(group), MAX_ROWS):
+                    part = group[lo : lo + MAX_ROWS]
+                    if len(part) == 1:
+                        x = self.parked[part[0]][2]
+                        y = x.reshape(1, -1) @ w.T
+                        STATS["stock_calls"] += 1
+                    else:
+                        xs = mx.concatenate(
+                            [self.parked[k][2].reshape(1, -1) for k in part], axis=0
+                        )
+                        y = rows_matmul(w, xs)
+                        if not STATS["shared_calls"]:
+                            logger.info(
+                                "row lockstep engaged: %d rows share a projection",
+                                len(part),
+                            )
+                        STATS["shared_calls"] += 1
+                        STATS["rows_shared"] += len(part)
+                    for j, k in enumerate(part):
+                        x = self.parked.pop(k)[2]
+                        self._advance(k, y[j : j + 1].reshape(*x.shape[:-1], -1))
+        finally:
+            for g in self.glets:
+                if not g.dead:
+                    g.throw()
+        return self.results
+
+
+def run_rows(fns: list[Callable[[], Any]]) -> list[Any]:
+    """Run the row callables in lockstep (their eligible projections shared); a single row or a nested call just runs."""
+    global _RUN
+    if len(fns) < 2 or _RUN is not None or greenlet is None:
+        return [fn() for fn in fns]
+    run = _RUN = _Lockstep(fns)
+    try:
+        return run.run()
+    finally:
+        _RUN = None
+
+
+def intercept(module: Any, weight: Any, x: mx.array) -> mx.array | None:
+    """Called by the patched projection calls: park at the shared GEMV when inside a lockstep row, else None (stock)."""
+    run = _RUN
+    if run is None or not run.owns() or not eligible(module, weight, x):
+        return None
+    return run.park(weight, x)

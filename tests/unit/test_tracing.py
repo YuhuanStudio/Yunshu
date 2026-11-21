@@ -1,5 +1,5 @@
 """Tests for yunshu_engine.tracing — InferenceTracer, StructuredLogger,
-MetricsAggregatorV2, HealthDashboard."""
+HealthDashboard."""
 
 import io
 import json
@@ -13,15 +13,12 @@ from yunshu_engine.tracing import (
     HealthDashboard,
     InferenceTracer,
     LogLevel,
-    MetricsAggregatorV2,
-    MetricType,
     Span,
     SpanKind,
     StructuredLogger,
     Trace,
     get_health_dashboard,
     get_inference_tracer,
-    get_metrics_v2,
     get_structured_logger,
     reset_tracing,
 )
@@ -310,132 +307,6 @@ class TestStructuredLogger:
 
 
 # ===========================================================================
-# MetricsAggregatorV2 tests
-# ===========================================================================
-
-
-class TestMetricsAggregatorV2:
-    """Test MetricsAggregatorV2 counter, gauge, histogram, Prometheus output."""
-
-    def test_counter_increments(self):
-        m = MetricsAggregatorV2()
-        m.counter("requests", {"method": "POST"})
-        m.counter("requests", {"method": "POST"})
-        m.counter("requests", {"method": "GET"})
-        output = m.get_prometheus_output()
-        assert 'requests{method="POST"} 2.0' in output
-        assert 'requests{method="GET"} 1.0' in output
-
-    def test_counter_with_value(self):
-        m = MetricsAggregatorV2()
-        m.counter("bytes", {"dir": "out"}, value=1024)
-        m.counter("bytes", {"dir": "out"}, value=512)
-        output = m.get_prometheus_output()
-        assert "1536.0" in output
-
-    def test_gauge_sets_value(self):
-        m = MetricsAggregatorV2()
-        m.gauge("temperature", {"model": "a"}, value=0.7)
-        m.gauge("temperature", {"model": "a"}, value=0.9)
-        output = m.get_prometheus_output()
-        assert 'temperature{model="a"} 0.9' in output
-
-    def test_gauge_no_labels(self):
-        m = MetricsAggregatorV2()
-        m.gauge("uptime", value=42.0)
-        output = m.get_prometheus_output()
-        assert "uptime 42.0" in output
-
-    def test_histogram_records(self):
-        m = MetricsAggregatorV2()
-        m.register_metric("latency", MetricType.HISTOGRAM, "Latency in seconds")
-        for v in [0.01, 0.05, 0.1, 0.5, 1.0, 2.0]:
-            m.histogram("latency", {"endpoint": "/chat"}, value=v)
-        output = m.get_prometheus_output()
-        assert "# TYPE latency histogram" in output
-        assert "# HELP latency Latency in seconds" in output
-        assert "latency_count" in output
-        assert "latency_sum" in output
-        assert 'latency_bucket{le="+Inf"' in output
-
-    def test_histogram_default_buckets(self):
-        m = MetricsAggregatorV2()
-        m.histogram("latency", value=0.1)
-        output = m.get_prometheus_output()
-        # Should contain bucket boundaries from DEFAULT_LATENCY_BUCKETS
-        assert 'le="0.001"' in output
-        assert 'le="60.0"' in output
-
-    def test_histogram_custom_buckets(self):
-        m = MetricsAggregatorV2()
-        m.register_metric("custom_h", MetricType.HISTOGRAM, buckets=(0.1, 1.0, 10.0))
-        m.histogram("custom_h", value=5.0)
-        output = m.get_prometheus_output()
-        assert 'le="0.1"' in output
-        assert 'le="10.0"' in output
-        assert 'le="+Inf"' in output
-
-    def test_get_stats(self):
-        m = MetricsAggregatorV2()
-        m.counter("c1")
-        m.gauge("g1", value=1)
-        m.histogram("h1", value=0.1)
-        stats = m.get_stats()
-        assert stats["total_metrics"] == 3
-        assert stats["counters"] == 1
-        assert stats["gauges"] == 1
-        assert stats["histograms"] == 1
-        assert stats["scrape_count"] == 0
-
-    def test_scrape_count_increments(self):
-        m = MetricsAggregatorV2()
-        m.counter("c")
-        m.get_prometheus_output()
-        m.get_prometheus_output()
-        assert m.get_stats()["scrape_count"] == 2
-
-    def test_prometheus_format_has_type_annotations(self):
-        m = MetricsAggregatorV2()
-        m.counter("reqs")
-        m.gauge("temp")
-        m.histogram("lat")
-        output = m.get_prometheus_output()
-        assert "# TYPE reqs counter" in output
-        assert "# TYPE temp gauge" in output
-        assert "# TYPE lat histogram" in output
-
-    def test_concurrent_metrics(self):
-        m = MetricsAggregatorV2()
-        errors = []
-
-        def worker(i):
-            try:
-                m.counter("reqs", {"worker": str(i)})
-                m.gauge("temp", {"worker": str(i)}, value=float(i))
-                m.histogram("lat", {"worker": str(i)}, value=0.01 * i)
-            except Exception as e:
-                errors.append(e)
-
-        threads = [threading.Thread(target=worker, args=(i,)) for i in range(20)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-
-        assert not errors
-        stats = m.get_stats()
-        assert stats["total_series"] >= 60  # 20 * 3
-
-    def test_histogram_capping(self):
-        m = MetricsAggregatorV2()
-        for _ in range(100_001):
-            m.histogram("big_h", value=0.01)
-        # Should not raise or OOM
-        output = m.get_prometheus_output()
-        assert "big_h_count" in output
-
-
-# ===========================================================================
 # HealthDashboard tests
 # ===========================================================================
 
@@ -637,11 +508,6 @@ class TestSingletons:
         slog = get_structured_logger()
         assert isinstance(slog, StructuredLogger)
         assert get_structured_logger() is slog
-
-    def test_get_metrics_v2(self):
-        m = get_metrics_v2()
-        assert isinstance(m, MetricsAggregatorV2)
-        assert get_metrics_v2() is m
 
     def test_get_health_dashboard(self):
         hd = get_health_dashboard()

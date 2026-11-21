@@ -1,6 +1,6 @@
 """P-1 fix B: which part of a Flash-Next MoE block still depends on the row count under the split prefill chain?
 
-Loads a served checkpoint, engages the split prefill chain (`Qwen4Hooks.engage_split_prefill`), and runs one MoE layer's
+Loads a served checkpoint, engages the split prefill chain (`Qwen4Hooks.install_split_prefill`), and runs one MoE layer's
 parts inside the prefill scope on the same rows packed at two run lengths (--short, --long). For each part it prints how
 many of the shared rows differ bit-for-bit. Exit 1 when any part differs.
 
@@ -48,7 +48,7 @@ def main() -> None:
     from yunshu_engine.kernels import gdn_prefill
 
     lm = load_served(a.model)
-    print("engage", Qwen4Hooks().engage_split_prefill(lm), flush=True)
+    print("engage", Qwen4Hooks().install_split_prefill(lm), flush=True)
     mlp = lm.model.layers[a.layer].mlp
     print("gate type", type(mlp.gate).__name__, flush=True)
     dim = int(lm.model.args.hidden_size)

@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-"""Deep observability: structured tracing, logging, enhanced metrics, health dashboard.
+"""Deep observability: structured tracing, logging, health dashboard.
 
 Components:
 - InferenceTracer: per-request trace spans with OpenTelemetry-compatible export
 - StructuredLogger: JSON-formatted structured log entries with context binding
-- MetricsAggregatorV2: enhanced metrics with histogram support and Prometheus output
 - HealthDashboard: aggregated system health with 0-100 scoring
 
 Thread-safe throughout. No external dependencies beyond stdlib.
@@ -410,202 +409,6 @@ class StructuredLogger:
 
 
 # ---------------------------------------------------------------------------
-# MetricsAggregatorV2 — enhanced metrics with histogram support
-# ---------------------------------------------------------------------------
-
-
-class MetricType(StrEnum):
-    COUNTER = "counter"
-    GAUGE = "gauge"
-    HISTOGRAM = "histogram"
-
-
-# Pre-allocated bucket boundaries for latency histograms
-DEFAULT_LATENCY_BUCKETS = (
-    0.001,
-    0.005,
-    0.01,
-    0.025,
-    0.05,
-    0.1,
-    0.25,
-    0.5,
-    1.0,
-    2.5,
-    5.0,
-    10.0,
-    30.0,
-    60.0,
-)
-
-
-class MetricsAggregatorV2:
-    """Enhanced metrics aggregator with counter, gauge, and histogram support.
-
-    Outputs in Prometheus exposition format. Thread-safe throughout.
-    """
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        # Metric storage: name -> {labels_key -> value}
-        self._counters: dict[str, dict[frozenset, float]] = defaultdict(
-            lambda: defaultdict(float)
-        )
-        self._gauges: dict[str, dict[frozenset, float]] = defaultdict(
-            lambda: defaultdict(float)
-        )
-        # Histogram: name -> {labels_key -> (bucket_def, observations)}
-        self._histograms: dict[str, dict[frozenset, list[float]]] = defaultdict(
-            lambda: defaultdict(list)
-        )
-        self._histogram_buckets: dict[str, tuple[float, ...]] = {}
-        # Help text registry
-        self._help: dict[str, str] = {}
-        # Scrape tracking
-        self._scrape_count = 0
-        self._last_scrape_duration_ms = 0.0
-
-    def register_metric(
-        self,
-        name: str,
-        metric_type: MetricType,
-        help_text: str = "",
-        buckets: tuple[float, ...] | None = None,
-    ) -> None:
-        """Pre-register a metric with help text and optional histogram buckets."""
-        with self._lock:
-            self._help[name] = help_text
-            if metric_type == MetricType.HISTOGRAM and buckets:
-                self._histogram_buckets[name] = buckets
-
-    def counter(
-        self, name: str, labels: dict[str, str] | None = None, value: float = 1.0
-    ) -> None:
-        """Increment a counter metric."""
-        key = frozenset((labels or {}).items())
-        with self._lock:
-            self._counters[name][key] += value
-
-    def gauge(
-        self, name: str, labels: dict[str, str] | None = None, value: float = 0.0
-    ) -> None:
-        """Set a gauge metric."""
-        key = frozenset((labels or {}).items())
-        with self._lock:
-            self._gauges[name][key] = value
-
-    def histogram(
-        self, name: str, labels: dict[str, str] | None = None, value: float = 0.0
-    ) -> None:
-        """Record a histogram observation."""
-        key = frozenset((labels or {}).items())
-        with self._lock:
-            self._histograms[name][key].append(value)
-            # Cap observations per label set
-            lst = self._histograms[name][key]
-            if len(lst) > 100_000:
-                self._histograms[name][key] = lst[-50_000:]
-
-    def _format_labels(self, key: frozenset) -> str:
-        if not key:
-            return ""
-
-        def _esc(v: str) -> str:
-            return v.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
-
-        pairs = ",".join(f'{k}="{_esc(v)}"' for k, v in sorted(key))
-        return f"{{{pairs}}}"
-
-    def get_prometheus_output(self) -> str:
-        """Generate Prometheus exposition format output."""
-        t0 = time.monotonic()
-        lines: list[str] = []
-
-        with self._lock:
-            # Counters
-            for name in sorted(self._counters):
-                help_text = self._help.get(name, "")
-                if help_text:
-                    lines.append(f"# HELP {name} {help_text}")
-                lines.append(f"# TYPE {name} counter")
-                for key in sorted(self._counters[name], key=lambda k: sorted(k)):
-                    val = self._counters[name][key]
-                    label_str = self._format_labels(key)
-                    lines.append(f"{name}{label_str} {val}")
-                lines.append("")
-
-            # Gauges
-            for name in sorted(self._gauges):
-                help_text = self._help.get(name, "")
-                if help_text:
-                    lines.append(f"# HELP {name} {help_text}")
-                lines.append(f"# TYPE {name} gauge")
-                for key in sorted(self._gauges[name], key=lambda k: sorted(k)):
-                    val = self._gauges[name][key]
-                    label_str = self._format_labels(key)
-                    lines.append(f"{name}{label_str} {val}")
-                lines.append("")
-
-            # Histograms
-            for name in sorted(self._histograms):
-                help_text = self._help.get(name, "")
-                buckets = self._histogram_buckets.get(name, DEFAULT_LATENCY_BUCKETS)
-                if help_text:
-                    lines.append(f"# HELP {name} {help_text}")
-                lines.append(f"# TYPE {name} histogram")
-                for key in sorted(self._histograms[name], key=lambda k: sorted(k)):
-                    values = self._histograms[name][key]
-                    if not values:
-                        continue
-                    label_str = self._format_labels(key)
-                    count = len(values)
-                    total = sum(values)
-                    # Inject le= into existing labels
-                    extra = label_str[1:-1] if label_str else ""
-                    for upper in buckets:
-                        in_bucket = sum(1 for v in values if v <= upper)
-                        if extra:
-                            lines.append(
-                                f'{name}_bucket{{le="{upper}",{extra}}} {in_bucket}'
-                            )
-                        else:
-                            lines.append(f'{name}_bucket{{le="{upper}"}} {in_bucket}')
-                    if extra:
-                        lines.append(f'{name}_bucket{{le="+Inf",{extra}}} {count}')
-                    else:
-                        lines.append(f'{name}_bucket{{le="+Inf"}} {count}')
-                    lines.append(f"{name}_sum{label_str} {total}")
-                    lines.append(f"{name}_count{label_str} {count}")
-                lines.append("")
-
-            self._scrape_count += 1
-            self._last_scrape_duration_ms = (time.monotonic() - t0) * 1000.0
-
-        return "\n".join(lines)
-
-    def get_stats(self) -> dict[str, Any]:
-        """Return aggregator statistics."""
-        with self._lock:
-            total_metrics = (
-                len(self._counters) + len(self._gauges) + len(self._histograms)
-            )
-            total_series = (
-                sum(len(v) for v in self._counters.values())
-                + sum(len(v) for v in self._gauges.values())
-                + sum(len(v) for v in self._histograms.values())
-            )
-        return {
-            "total_metrics": total_metrics,
-            "total_series": total_series,
-            "counters": len(self._counters),
-            "gauges": len(self._gauges),
-            "histograms": len(self._histograms),
-            "scrape_count": self._scrape_count,
-            "last_scrape_duration_ms": round(self._last_scrape_duration_ms, 3),
-        }
-
-
-# ---------------------------------------------------------------------------
 # HealthDashboard — aggregated system health with 0-100 scoring
 # ---------------------------------------------------------------------------
 
@@ -918,7 +721,6 @@ class HealthDashboard:
 
 _tracer: InferenceTracer | None = None
 _structured_logger: StructuredLogger | None = None
-_metrics_v2: MetricsAggregatorV2 | None = None
 _health_dashboard: HealthDashboard | None = None
 _singleton_lock = threading.Lock()
 
@@ -941,15 +743,6 @@ def get_structured_logger() -> StructuredLogger:
     return _structured_logger
 
 
-def get_metrics_v2() -> MetricsAggregatorV2:
-    global _metrics_v2
-    if _metrics_v2 is None:
-        with _singleton_lock:
-            if _metrics_v2 is None:
-                _metrics_v2 = MetricsAggregatorV2()
-    return _metrics_v2
-
-
 def get_health_dashboard() -> HealthDashboard:
     global _health_dashboard
     if _health_dashboard is None:
@@ -961,9 +754,8 @@ def get_health_dashboard() -> HealthDashboard:
 
 def reset_tracing() -> None:
     """Reset all singletons (for testing)."""
-    global _tracer, _structured_logger, _metrics_v2, _health_dashboard
+    global _tracer, _structured_logger, _health_dashboard
     with _singleton_lock:
         _tracer = None
         _structured_logger = None
-        _metrics_v2 = None
         _health_dashboard = None

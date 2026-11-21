@@ -64,7 +64,7 @@ def main() -> None:
 
         # configure_serving's two steps without its decode-head requirement (the tiny research model has none)
         kernels = lane_projections(lm, head=False) if a.lane else {}
-        kernels["split_prefill"] = Qwen4Hooks().engage_split_prefill(lm)
+        kernels["split_prefill"] = Qwen4Hooks().install_split_prefill(lm)
         print(f"serving kernels: {kernels}", flush=True)
     ql = qwen4_first_module("language")
 

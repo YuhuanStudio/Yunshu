@@ -240,7 +240,7 @@ def main():
         from yunshu_engine.arch.qwen4.mtp import lane_projections
 
         report = lane_projections(lm, head=False) if a.lane else {}
-        report["split_prefill"] = Qwen4Hooks().engage_split_prefill(lm)
+        report["split_prefill"] = Qwen4Hooks().install_split_prefill(lm)
         print(f"serving kernels: {report}", flush=True)
     if a.blocked_skip:
         print(f"blocked modules: {block_skipped(lm)}", flush=True)

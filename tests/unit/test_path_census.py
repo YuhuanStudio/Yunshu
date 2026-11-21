@@ -542,6 +542,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/tensorfold/lane_qmm.py": "4 linear",
     "yunshu_engine/kernels/tensorfold/lane_widen.py": "4 linear",
     "yunshu_engine/kernels/tensorfold/lane_widen_m5.py": "4 linear",
+    "yunshu_engine/kernels/row_lockstep.py": "4 linear",
     "yunshu_engine/kernels/window_rows.py": "4 linear",
     "yunshu_engine/kernels/window_ssm.py": "2 gdn",
 }

@@ -124,7 +124,7 @@ def _normalize_prompts(prompt, tokenizer) -> list[str]:
 
 
 def _record_metrics(prompt_tokens: int, completion_tokens: int) -> None:
-    """Record token counts to metrics middleware + tracing counters for completions.
+    """Record token counts to metrics middleware for completions.
 
     Does NOT call ServerMetrics.record_request_complete — the engine
     already records that with full detail; the old duplicate here doubled the
@@ -135,17 +135,6 @@ def _record_metrics(prompt_tokens: int, completion_tokens: int) -> None:
 
         get_metrics().record_tokens(prompt_tokens, completion_tokens)
         get_metrics().record_inference()
-    except Exception:
-        logger.debug("metrics recording failed", exc_info=True)
-    try:
-        from yunshu_engine.tracing import get_metrics_v2
-
-        get_metrics_v2().counter(
-            "yunshu_tokens_total", {"type": "prompt"}, prompt_tokens
-        )
-        get_metrics_v2().counter(
-            "yunshu_tokens_total", {"type": "completion"}, completion_tokens
-        )
     except Exception:
         logger.debug("metrics recording failed", exc_info=True)
 

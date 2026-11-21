@@ -12,7 +12,6 @@ logger = logging.getLogger(__name__)
 
 # The split-invariant prefill chain (chunked GDN, fixed-tile NAX projections) stays off on Flash-Next until its chunked
 # recurrence is within the fp32-reference KLD of the stock step kernel (kld_ref must equal base). The one switch point.
-ENGAGE_SPLIT_PREFILL = True
 
 
 class Qwen4Hooks(LoadHooks):
@@ -99,19 +98,13 @@ class Qwen4Hooks(LoadHooks):
         from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_prework as _q4
 
         kernels["gdn_q4_prework"] = bool(_q4.apply_qwen35_gdn_prework_patch())
-        # split-invariant prefill (the partial chain): NAX prefill kernels, chunked GDN, the fixed-tile NAX matmul on
-        # the raw-layout projections; decode keeps its kernels. Without NAX the prompt spans keep the stock prefill.
-        label = self.engage_split_prefill(lm) if ENGAGE_SPLIT_PREFILL else None
-        if label:
-            kernels["split_prefill"] = label
         return kernels, block
 
-    def engage_split_prefill(self, lm) -> str | None:
-        """Turn the PARTIAL split-invariant prefill chain on for a Flash-Next target: the NAX prefill kernels, the
-        the plain-prefill hooks (the Qwen3.5 GatedDeltaNet install, shared) and the fixed-tile NAX matmul
-        on the stock raw-layout projections (``kernels.nax_raw``; lane linears keep their own split route). It is not
-        the family's ``install_split_prefill`` (the manifest feature stays declared off): a cold run and a hit run
-        are not yet the same arithmetic until the MoE / hyper-connection / shared-expert lane readers land (K-4).
+    def install_split_prefill(self, lm) -> str | None:
+        """Split-invariant prefill for a Flash-Next target (the engine calls it after ``configure_serving``): the NAX
+        prefill kernels, the step-kernel GDN with the Qwen3.5 GatedDeltaNet split hooks, the fixed-tile NAX matmul on
+        the raw-layout projections (``kernels.nax_raw``), the fixed-tile expert gather and the 2048-row router, with
+        64-aligned checkpoints: a cold run and a cache hit are the same arithmetic at every cut (P-1 fix A/B).
         None (stock prefill) when the device or build has no NAX."""
         from mlx_vlm.models.qwen3_5.language import Qwen3_5GatedDeltaNet
 
@@ -137,11 +130,11 @@ class Qwen4Hooks(LoadHooks):
             item for layer in lm.model.layers for item in layer.named_modules()
         )
         logger.info(
-            "Flash-Next split prefill (partial): fixed-tile NAX matmul on %d projections, %d expert banks, chunked GDN, alignment=64",
+            "Flash-Next split prefill: fixed-tile NAX matmul on %d projections, %d expert banks, chunked GDN, alignment=64",
             swapped["nax_raw"],
             gathered["nax_gather"],
         )
-        return "split64-fn-v1-partial"
+        return "split64-fn-v1"
 
     def prepare_weights(self, model, weights: dict, prepare) -> dict:
         from yunshu_engine.arch.formats.model_patches import sanitize_qwen4_checkpoint

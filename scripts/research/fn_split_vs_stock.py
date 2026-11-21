@@ -1,7 +1,7 @@
 """Where does the Flash-Next split chain move the real checkpoint's arithmetic away from the stock path?
 
 One real prompt (--tokens tokens of text), prefilled twice in one process on the served model: the stock configuration
-(split mode off: every hook inert) and the split configuration (``Qwen4Hooks.engage_split_prefill``, every span in its
+(split mode off: every hook inert) and the split configuration (``Qwen4Hooks.install_split_prefill``, every span in its
 prefill scope). Per decoder-layer sub-module the output rows are compared (relative L2 error, max abs) and the logits
 give KL(stock || split) and top-1 agreement. Two controls calibrate what bf16 noise looks like on this model:
   stock-chunked  the stock path prefilled in two pieces against whole (the engine's own chunking noise),
@@ -136,7 +136,7 @@ def main() -> None:
     main_plan = [e for e in (2048, n) if e <= n]
     split_plan = sorted({e for e in (2048, limit, n) if 0 < e <= n})
     stock = run(lm, ids, [n], split=False)
-    Qwen4Hooks().engage_split_prefill(lm)
+    Qwen4Hooks().install_split_prefill(lm)
     split = run(lm, ids, [n], split=True)
     report("split whole vs stock whole", stock, split)
     stock2 = run(lm, ids, main_plan, split=False)

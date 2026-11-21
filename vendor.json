@@ -1902,6 +1902,20 @@
       "local_changes": [
         "own kernel: SwiGLU and the lane down projection's group sums in one launch (the idea of TensorFold's q27_mlp_xs); sums keep lane_qmm's xsum order, activation arithmetic probed bit-equal against mlx-vlm swiglu"
       ]
+    },
+    {
+      "kind": "inspired",
+      "path": "python/yunshu_engine/kernels/row_lockstep.py",
+      "repo": "https://github.com/ml-explore/mlx",
+      "clone": "reference/mlx",
+      "upstream_paths": [
+        "mlx/backend/metal/kernels/gemv.h"
+      ],
+      "commit": "v0.32.3",
+      "license": "MIT",
+      "local_changes": [
+        "multi-row variant of GEMVKernel (bn=1, sn=32, tn=4): same per-row accumulation order and simd_shuffle_down tree, R rows beside one weight read, so each row's bits equal the one-row stock matmul"
+      ]
     }
   ],
   "patches": [

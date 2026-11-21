@@ -31,7 +31,6 @@ def _wire(monkeypatch, *, lane: bool, nax: bool):
     from yunshu_engine.kernels import nax_raw
 
     calls: list = []
-    monkeypatch.setattr(q4hooks, "ENGAGE_SPLIT_PREFILL", True)
     monkeypatch.setattr(
         q4mtp,
         "configure_lane",
@@ -61,7 +60,10 @@ def test_nax_engages_split_prefill_with_or_without_lane_projections(
     monkeypatch, lane
 ) -> None:
     calls = _wire(monkeypatch, lane=lane, nax=True)
-    kernels, block = q4hooks.Qwen4Hooks().configure_serving(_lm(), None, None)
+    hooks = q4hooks.Qwen4Hooks()
+    kernels, block = hooks.configure_serving(_lm(), None, None)
+    assert calls == [] and "split_prefill" not in kernels and block == 2
+    assert hooks.install_split_prefill(_lm()) == "split64-fn-v1"
     assert calls == [
         "nax",
         ("gdn_install", {"chunked": False, "family": "qwen4"}),
@@ -69,7 +71,6 @@ def test_nax_engages_split_prefill_with_or_without_lane_projections(
         ("split", True, {"apc_aligned": True, "family": "qwen4"}),
         "nax_raw",
     ]
-    assert kernels["split_prefill"] == "split64-fn-v1-partial" and block == 2
 
 
 def test_flash_next_installs_the_q4_gdn_prework_patch(monkeypatch) -> None:
@@ -80,8 +81,8 @@ def test_flash_next_installs_the_q4_gdn_prework_patch(monkeypatch) -> None:
 
 def test_without_nax_prefill_stays_stock(monkeypatch) -> None:
     calls = _wire(monkeypatch, lane=False, nax=False)
-    kernels, _ = q4hooks.Qwen4Hooks().configure_serving(_lm(), None, None)
-    assert calls == ["nax"] and "split_prefill" not in kernels
+    assert q4hooks.Qwen4Hooks().install_split_prefill(_lm()) is None
+    assert calls == ["nax"]
 
 
 def test_span_scope_is_a_noop_until_split_is_engaged() -> None:
@@ -175,15 +176,46 @@ def test_without_split_a_one_token_media_span_keeps_the_decode_forward() -> None
     assert lm.calls == ["decode_forward"]
 
 
-def test_the_partial_chain_is_not_the_manifest_split_install() -> None:
-    """Declared off until hit == cold: the hooks do not override install_split_prefill and the manifest says no."""
+def test_the_manifest_declares_the_split_install() -> None:
+    """The manifest says yes exactly because the hooks override install_split_prefill (interfaces rule)."""
     from yunshu_engine.arch import registry
     from yunshu_engine.arch.manifest import Feature, LoadHooks
 
     arch = registry.load("qwen4")
-    assert arch.LOAD_HOOKS.install_split_prefill is LoadHooks.install_split_prefill
-    support = arch.MANIFEST[Feature.SPLIT_INVARIANT_PREFILL]
-    assert not support.supported and "not yet" in support.reason
+    assert arch.LOAD_HOOKS.install_split_prefill is not LoadHooks.install_split_prefill
+    assert arch.MANIFEST[Feature.SPLIT_INVARIANT_PREFILL].supported
+
+
+def test_the_engine_installs_an_own_forward_family_split_prefill(monkeypatch) -> None:
+    """serving_kernels.install calls the family's install_split_prefill after configure_serving and reports its label."""
+    from yunshu_engine import serving_kernels
+
+    seen: list = []
+
+    class _Hooks:
+        own_forward = True
+
+        def configure_serving(self, lm, drafter, block):
+            seen.append("configure")
+            return {"a": 1}, block
+
+        def install_split_prefill(self, lm):
+            seen.append("split")
+            return "lbl"
+
+    model = SimpleNamespace(language_model=_lm())
+    kernels, _ = serving_kernels.install(
+        model,
+        {},
+        drafter=None,
+        draft_kind="",
+        spec_family=False,
+        model_path="",
+        tokenizer=None,
+        hooks=_Hooks(),
+    )
+    assert seen == ["configure", "split"]
+    assert kernels["a"] == 1 and kernels["split_prefill"] == "lbl"
 
 
 def test_split_state_keeps_apc_checkpoints_unaligned_for_flashnext(monkeypatch) -> None:
@@ -196,8 +228,26 @@ def test_split_state_keeps_apc_checkpoints_unaligned_for_flashnext(monkeypatch) 
     assert not gdn_prefill.apc_aligned()
 
 
-def test_split_prefill_is_off_by_default_on_flashnext(monkeypatch) -> None:
+def test_a_family_without_the_hook_gets_no_split_chain(monkeypatch) -> None:
+    """A family on the default LoadHooks reports no split_prefill and never reaches the shared split installers."""
+    from yunshu_engine import serving_kernels
+    from yunshu_engine.arch.manifest import LoadHooks
+
     calls = _wire(monkeypatch, lane=False, nax=True)
-    monkeypatch.setattr(q4hooks, "ENGAGE_SPLIT_PREFILL", False)
-    kernels, _ = q4hooks.Qwen4Hooks().configure_serving(_lm(), None, None)
-    assert calls == [] and "split_prefill" not in kernels
+
+    class _Plain(LoadHooks):
+        own_forward = True
+
+    kernels, _ = serving_kernels.install(
+        SimpleNamespace(language_model=_lm()),
+        {},
+        drafter=None,
+        draft_kind="",
+        spec_family=False,
+        model_path="",
+        tokenizer=None,
+        hooks=_Plain(),
+    )
+    assert "split_prefill" not in (kernels or {})
+    assert not any(c in ("hooks", "nax_raw") for c in calls)
+    assert not any(isinstance(c, tuple) and c[0] == "split" for c in calls)
