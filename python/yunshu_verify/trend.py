@@ -162,6 +162,19 @@ def ab_probe(
 TOL_PCT = 2.0  # the history check's floor (the paired speed tolerance); 3 MAD of a noisy series raises it
 
 
+# Runtime eras: a series never spans one (an MLX bump moves every tok/s). Runs before the first start are "pre-pin" (b5 read a 27B decode
+# "regression" that sat across the MLX main pin, 2026-11-19 19:10 +0800, commit ebcccb1bf). Add a row here for each later runtime move.
+ERAS = ((1795086621.0, "mlx-pin-14dc9c673"),)
+
+
+def era_of(ts: float) -> str:
+    name = "pre-pin"
+    for start, label in ERAS:
+        if ts >= start:
+            name = label
+    return name
+
+
 def collect(results: Path) -> list[dict]:
     """M18: one row per (run, arm, speed metric) from every A/B verdict of the store: ``{ts, run, model, metric, unit, commit, arm, env, value}``.
     Only the median of a paired speed cell; a cand arm with an environment of its own is its own series (``env``). Sorted by time."""
@@ -197,6 +210,7 @@ def collect(results: Path) -> list[dict]:
                         "arm": arm,
                         "env": env,
                         "value": float(val),
+                        "era": era_of(float(v.get("started") or 0)),
                     }
                     k = (row["run"], arm, row["metric"])
                     if k not in seen:
@@ -207,10 +221,12 @@ def collect(results: Path) -> list[dict]:
 
 
 def series(rows: list[dict]) -> dict[tuple, list[dict]]:
-    """Series by (model, metric, env): comparable values only (the same model and the same environment)."""
+    """Series by (model, metric, env, era): comparable values only (the same model, environment and runtime era)."""
     out: dict[tuple, list[dict]] = {}
     for r in rows:
-        out.setdefault((r["model"], r["metric"], r["env"]), []).append(r)
+        out.setdefault(
+            (r["model"], r["metric"], r["env"], r.get("era", "")), []
+        ).append(r)
     return out
 
 

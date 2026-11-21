@@ -829,7 +829,7 @@ def _prefill_proxy_gate(a) -> None:
     a.skip_stages = tuple(skip_stages)
 
 
-def _underpowered_cells(a) -> None:
+def _underpowered_cells(a) -> int | None:
     """M30 at submit: name the paired-speed cells this model's history says the protocol cannot decide (median MDE above the tolerance), and drop
     them with ``--drop-underpowered`` (a dropped cell is listed in verdict.json, never silently absent)."""
     from . import pairedspeed as ps
@@ -840,7 +840,12 @@ def _underpowered_cells(a) -> None:
             return
         entry = session.catalog_entry(a.model)
         sizes = ps.ctx_sizes(a.ctx)
-        names = [w.name for w in ps.default_workloads(sizes, bodies=[])]
+        skipped = tuple(getattr(a, "skip_ttft_prefill", None) or ())
+        names = [
+            w.name
+            for w in ps.default_workloads(sizes, bodies=[])
+            if w.kind not in skipped
+        ]
         tol = float(a.speed_tol) if a.speed_tol else ps.TOL_PCT
         runs = scoreboard.load_runs(scoreboard.DEFAULT_RESULTS)
         under = scoreboard.underpowered(
@@ -857,11 +862,14 @@ def _underpowered_cells(a) -> None:
         + (
             " -> dropped (--drop-underpowered)"
             if getattr(a, "drop_underpowered", False)
-            else " (expect INCONCLUSIVE; --drop-underpowered skips them)"
-        )
+            else " -> REFUSED: they would end INCONCLUSIVE after the full GPU cost; --drop-underpowered skips them, --allow-underpowered runs them anyway"
+        ),
+        file=sys.stderr if not getattr(a, "drop_underpowered", False) else sys.stdout,
     )
     if getattr(a, "drop_underpowered", False):
         a.drop_cells = tuple(under)
+        return None
+    return None if getattr(a, "allow_underpowered", False) else 2
 
 
 def cmd_ab(a) -> int:
@@ -954,7 +962,6 @@ def cmd_ab(a) -> int:
     )  # in the run itself (a detached submission runs it in its child), never before validation
     if rc is not None:
         return rc
-    _underpowered_cells(a)
     _prefill_proxy_gate(a)
     if getattr(a, "skip_stages", ()):
         a.suite = ",".join(
@@ -962,6 +969,10 @@ def cmd_ab(a) -> int:
         )
         if not a.suite:
             return 0
+    if (
+        (rc := _underpowered_cells(a)) is not None
+    ):  # after the proxy gate: a cell it already skipped cannot be underpowered
+        return rc
     if queue.TREE is None and not a.no_snapshot:
         queue.TREE = queue.snapshot_tree()
         print(f"harness tree: {queue.TREE}")
@@ -1605,6 +1616,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     ab_.add_argument(
         "--no-refequiv", action="store_true", help="skip the refactor equivalence gate"
+    )
+    ab_.add_argument(
+        "--allow-underpowered",
+        action="store_true",
+        help="run paired-speed cells the history says cannot reach significance instead of refusing the submit (M30)",
     )
     ab_.add_argument(
         "--drop-underpowered",

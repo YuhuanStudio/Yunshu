@@ -122,3 +122,17 @@ def test_ab_probe_without_a_verdict_names_the_reason_from_ab_log(tmp_path, monke
     (tmp_path / "ab.log").write_text("REFUSED: base predates the MLX main pin")
     with pytest.raises(RuntimeError, match="REFUSED: base predates"):
         trend.ab_probe("g", "m", "speed", "l")("c0ffee00")
+
+
+def test_a_series_never_spans_the_mlx_pin_era(tmp_path):
+    pin = trend.ERAS[0][0]
+    vs = [
+        verdict("r1", pin - 100, "a", "b", 60, 60),
+        verdict("r2", pin + 100, "b", "c", 50, 50),
+    ]
+    rows = trend.collect(store(tmp_path, vs))
+    assert {r["era"] for r in rows} == {"pre-pin", trend.ERAS[0][1]}
+    assert (
+        all(len(rs) <= 2 for rs in trend.series(rows).values())
+        and len(trend.series(rows)) == 2
+    )

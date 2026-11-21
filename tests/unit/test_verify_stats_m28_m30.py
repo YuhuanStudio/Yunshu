@@ -74,3 +74,46 @@ def test_m30_cli_refuses_before_queueing(capsys):
     a = argparse.Namespace(suite="speed_long", quick=False, reps=3, detach=False)
     assert cli.cmd_ab(a) == 2
     assert "cannot reach significance" in capsys.readouterr().err
+
+
+def _under_args(**kw):
+    import argparse
+
+    base = dict(
+        suite="speed",
+        model="m",
+        ctx=None,
+        speed_tol=None,
+        drop_underpowered=False,
+        allow_underpowered=False,
+        skip_ttft_prefill=(),
+    )
+    return argparse.Namespace(**(base | kw))
+
+
+def _history(monkeypatch, cell="ttft_warm@1k"):
+    from yunshu_verify import cli, scoreboard, session
+
+    monkeypatch.setattr(session, "catalog_entry", lambda m: {"id": "m"})
+    monkeypatch.setattr(scoreboard, "load_runs", lambda *_: [])
+    monkeypatch.setattr(
+        scoreboard, "cell_mde_history", lambda runs, mid: {cell: [5.0, 6.0, 7.0]}
+    )
+    return cli
+
+
+def test_m30_refuses_a_cell_its_history_says_cannot_decide(monkeypatch, capsys):
+    cli = _history(monkeypatch)
+    a = _under_args()
+    assert cli._underpowered_cells(a) == 2
+    assert "REFUSED" in capsys.readouterr().err
+    assert cli._underpowered_cells(_under_args(allow_underpowered=True)) is None
+    d = _under_args(drop_underpowered=True)
+    assert cli._underpowered_cells(d) is None and d.drop_cells == ("ttft_warm@1k",)
+
+
+def test_m30_ignores_a_cell_the_proxy_already_skipped(monkeypatch):
+    cli = _history(monkeypatch)
+    assert (
+        cli._underpowered_cells(_under_args(skip_ttft_prefill=("ttft_warm",))) is None
+    )
