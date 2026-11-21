@@ -103,7 +103,7 @@ est_s = 25
 # the legacy completions parameters: echo returns the prompt first (also at max_tokens 0), n gives n choices, best_of keeps n of
 # the candidates but bills them all, suffix is accepted, and best_of with a stream is refused
 step = [
-  {method = "POST", path = "/v1/completions", timeout = 300, json = {model = "${model}", prompt = "The capital of France is", max_tokens = 6, temperature = 0, echo = true}, expect = [{status = 200}, {json = "choices.0.text", matches = "^The capital of France is."}]},
+  {method = "POST", path = "/v1/completions", timeout = 300, json = {model = "${model}", prompt = "The capital of France is", max_tokens = 6, temperature = 0, echo = true}, expect = [{status = 200}, {json = "choices.0.text", matches = "^The capital of France is[\\s\\S]"}]},
   {method = "POST", path = "/v1/completions", timeout = 300, json = {model = "${model}", prompt = "The capital of France is", max_tokens = 0, echo = true}, expect = [{status = 200}, {json = "choices.0.text", eq = "The capital of France is"}, {json = "usage.completion_tokens", eq = 0}]},
   {method = "POST", path = "/v1/completions", timeout = 300, json = {model = "${model}", prompt = "Name a fruit:", max_tokens = 6, temperature = 0.8, n = 2}, expect = [{status = 200}, {json = "choices", len_eq = 2}, {json = "choices.*.index", joined_eq = "01"}]},
   {method = "POST", path = "/v1/completions", timeout = 300, json = {model = "${model}", prompt = "Name a fruit:", max_tokens = 6, temperature = 0.8, n = 1, best_of = 3}, expect = [{status = 200}, {json = "choices", len_eq = 1}, {json = "usage.completion_tokens", gte = 3}]},
