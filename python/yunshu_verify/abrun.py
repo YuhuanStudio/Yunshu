@@ -2193,7 +2193,8 @@ class Runner(ExtraStages):
                 "model": self.entry["id"],
                 "variant": "base-vs-cand",
                 "status": s["status"]
-                if s["status"] in ("PASS", "FAIL", "INFRA", "INCONCLUSIVE", "NOT_RUN")
+                if s["status"]
+                in ("PASS", "FAIL", "INFRA", "INCONCLUSIVE", "NOT_RUN", "N/A")
                 else "NOT_RUN",
                 "wall_s": 0.0,
                 "probes_json": {
@@ -2284,6 +2285,7 @@ class Runner(ExtraStages):
             "FAIL": "FAIL",
             "INFRA_ERROR": "INFRA",
             "INCONCLUSIVE": "INCONCLUSIVE",
+            "N/A": "N/A",
         }.get(v["overall"], "NOT_RUN")
         store.append(
             rid,

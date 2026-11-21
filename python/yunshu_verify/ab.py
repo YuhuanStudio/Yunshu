@@ -621,7 +621,14 @@ def spec_en(spec: dict) -> str:
 
 
 # -- verdict -----------------------------------------------------------------------------------------------------------------
-EXIT = {"PASS": 0, "FAIL": 1, "INFRA_ERROR": 2, "INCOMPLETE": 2, "INCONCLUSIVE": 3}
+EXIT = {
+    "PASS": 0,
+    "FAIL": 1,
+    "INFRA_ERROR": 2,
+    "INCOMPLETE": 2,
+    "INCONCLUSIVE": 3,
+    "N/A": 0,
+}
 
 
 def overall(stages: list[dict], planned: list[str], infra: str = "") -> tuple[str, int]:
@@ -638,7 +645,12 @@ def overall(stages: list[dict], planned: list[str], infra: str = "") -> tuple[st
         )  # an arm that did not run is the tool's or the environment's problem, not a verdict
     if any(r["status"] == "INCONCLUSIVE" for r in rows):
         return "INCONCLUSIVE", 3  # untrusted evidence: neither a pass nor a regression
-    if all(r["status"] == "PASS" for r in rows):
+    live = [
+        r for r in rows if r["status"] != "N/A"
+    ]  # a stage that does not apply (no tools on the card) proves nothing either way
+    if not live:
+        return "N/A", 0
+    if all(r["status"] == "PASS" for r in live):
         return "PASS", 0
     return "INCOMPLETE", 2
 
@@ -695,6 +707,7 @@ def render_md(v: dict) -> str:
         "INCONCLUSIVE": "無法判定（量測不可信，不是通過也不是回歸）",
         "INFRA_ERROR": "基礎設施錯誤",
         "INCOMPLETE": "未完成",
+        "N/A": "不適用",
     }[v["overall"]]
     mark = {
         "PASS": "通過",
@@ -702,6 +715,7 @@ def render_md(v: dict) -> str:
         "INCONCLUSIVE": "無法判定",
         "NOT_RUN": "未執行",
         "INFRA": "基礎設施錯誤",
+        "N/A": "不適用",
     }
     lines = [
         f"# 驗證結論：{v['label']}",

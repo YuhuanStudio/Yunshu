@@ -431,3 +431,58 @@ def test_snapshot_tree_tolerates_a_racing_submit(tmp_path, monkeypatch):
         Path, "exists", lambda p: False if p == snaps / sha[:12] else real_exists(p)
     )
     assert queue.snapshot_tree(log=lambda m: None) == snaps / sha[:12]
+
+
+def long_cell(cid, kind, rungs):
+    return parse_cell(
+        cid,
+        {
+            "covers": ["x"],
+            "level": "L2",
+            "kind": kind,
+            "target": ["server"],
+            "est_s": 10,
+            "rungs": rungs,
+        },
+        "t.toml",
+    )
+
+
+def test_session_with_a_long_context_ladder_reserves_the_long_headroom(tmp_path):
+    # 11-21: a 2B session declared 14 GiB, its 64K-256K ladder peaked at 59 GiB and held p1/p0 jobs in wait-mem behind it
+    entry = {"id": "m", "devices": ["m5"], "traits": ["chat"], "mem_gb": 14}
+    for kind, rungs, floor in (
+        ("long_ladder", [65536, 131072, 262144], 14 + 2 * queue.LONG_HEADROOM_GB),
+        ("memory_ladder", [1024, 8192, 32768, 65536], 14 + queue.LONG_HEADROOM_GB),
+    ):
+        gq = FakeGq([[SESSION, cell_ev("r1", "l"), OK, DONE]])
+        events: list[dict] = []
+        queue.submit_session(
+            entry,
+            runner.Plan([long_cell("l", kind, rungs)], []),
+            events.append,
+            run_id="r1",
+            spool=tmp_path,
+            tier="merge",
+            only=[],
+            gq=gq,
+            log=lambda m: None,
+        )
+        assert gq.submits[0]["mem_gb"] >= floor, (kind, gq.submits[0]["mem_gb"])
+
+
+def test_session_without_long_cells_keeps_the_plain_reservation(tmp_path):
+    entry = {"id": "m", "devices": ["m5"], "traits": ["chat"], "mem_gb": 14}
+    gq = FakeGq([[SESSION, cell_ev("r1", "a"), OK, DONE]])
+    queue.submit_session(
+        entry,
+        runner.Plan([cell("a"), long_cell("l", "memory_ladder", [1024, 8192])], []),
+        lambda e: None,
+        run_id="r1",
+        spool=tmp_path,
+        tier="merge",
+        only=[],
+        gq=gq,
+        log=lambda m: None,
+    )
+    assert gq.submits[0]["mem_gb"] == 14

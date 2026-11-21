@@ -374,6 +374,17 @@ class ExtraStages:
         from . import agentic
 
         cell = "ab_agentic"
+        evs = [
+            e
+            for a in ("base", "cand")
+            for e in self.events("cell", timing=False, arm=a, cell=cell)
+            if e["variant"].startswith(a + ".")
+        ]
+        if evs and all(
+            e["status"] == "N/A" for e in evs
+        ):  # the card declares no tools: nothing to replay, not a tool problem
+            why = "; ".join(sorted({r for e in evs for r in e.get("reasons") or []}))
+            return {"name": "agentic", "status": "N/A", "reasons": [why], "numbers": {}}
         fail, infra = self.hard([cell], ("base", "cand"), timing=False)
         if fail or infra:
             return self.stage_result("agentic", fail, infra, {})

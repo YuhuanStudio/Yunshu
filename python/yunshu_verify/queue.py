@@ -247,14 +247,31 @@ def _load_estimate(entry: dict, models_dir: str | None) -> float:
         return 120.0
 
 
+LONG_WINDOW_CAP = 262144  # rungs above the model window are N/A by the card; no catalog model here serves more
 LONG_HEADROOM_GB = 24.0  # KV cache and prefill workspace of a 128K context on top of the weights, when the catalog has no measurement
 
 
-def mem_gb(entry: dict, models_dir: str | None, long: bool = False) -> float:
+LONG_RUNG = 32768  # a ladder rung at or above this is a long-context session
+BASE_RUNG = 131072  # the context LONG_HEADROOM_GB covers
+
+
+def max_rung(cells) -> int:
+    """The largest context a session's ladder cells (``rungs``) can reach; 0 when none is a long-context cell."""
+    top = 0
+    for c in cells:
+        if c.kind in ("long_ladder", "memory_ladder"):
+            top = max(top, *[int(r) for r in c.params.get("rungs", [])], 0)
+    return top if top >= LONG_RUNG else 0
+
+
+def mem_gb(
+    entry: dict, models_dir: str | None, long: bool = False, rung: int = 0
+) -> float:
     """The gpuq memory reservation of a session: the catalog's measured ``mem_gb``, else weights x 1.2 + 8 GiB. A long-context session
     (``long``: 32K-128K rungs) reserves the catalog's measured ``mem_gb_long`` (the peak at 128K), else the plain reservation plus
     ``LONG_HEADROOM_GB``: a 0.8B model measured 30.7 GB at 128K against a 10 GB reservation."""
-    if long and entry.get("mem_gb_long"):
+    long = long or rung >= LONG_RUNG
+    if long and entry.get("mem_gb_long") and rung <= BASE_RUNG:
         return float(entry["mem_gb_long"])
     if entry.get("mem_gb"):
         base = float(entry["mem_gb"])
@@ -262,7 +279,13 @@ def mem_gb(entry: dict, models_dir: str | None, long: bool = False) -> float:
         d = resolve_model_dir(entry, model_dirs(models_dir))
         gib = sum(f.stat().st_size for f in d.glob("*.safetensors")) / 2**30
         base = float(math.ceil(gib * 1.2 + 8))
-    return base + LONG_HEADROOM_GB if long else base
+    if not long:
+        return base
+    # headroom grows with the deepest rung (a 2B ladder to 256K peaked at 59 GiB against a 14 GiB reservation); capped by the gpuq budget
+    return min(
+        100.0,
+        base + LONG_HEADROOM_GB * max(1.0, min(rung, LONG_WINDOW_CAP) / BASE_RUNG),
+    )
 
 
 def submit_session(
@@ -308,7 +331,7 @@ def submit_session(
         attempts += 1
         jid = gq.submit(
             f"verify-{entry['id']}-{run_id[-24:]}", session_argv(entry, run_id, events_file, tier, only, models_dir, attempts > 1, record_golden, cost),
-            timeout_min=timeout_min, mem_gb=mem_gb(entry, models_dir), stall_min=STALL_MIN, priority=priority, quiet=timing,
+            timeout_min=timeout_min, mem_gb=mem_gb(entry, models_dir, rung=max_rung(plan.run)), stall_min=STALL_MIN, priority=priority, quiet=timing,
             out=events_file, expect_complete=True, cwd=TREE or REPO_ROOT,
         )  # fmt: skip
         log(

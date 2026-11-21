@@ -199,8 +199,13 @@ def test_compare_negative_controls_moved_logprob_and_grammar_and_missing_turn():
 
 
 class _Stub(ExtraStages):
-    def __init__(self, caps, fail=(), infra=()):
-        self.caps, self._r = caps, (list(fail), list(infra))
+    def __init__(self, caps, fail=(), infra=(), na=None):
+        self.caps, self._r, self.na = caps, (list(fail), list(infra)), na
+
+    def events(self, kind, *, timing, arm=None, cell=None, rounds=None):
+        if self.na is None:
+            return [{"variant": f"{arm}.r0", "status": "PASS", "reasons": []}]
+        return [{"variant": f"{arm}.r0", "status": "N/A", "reasons": [self.na]}]
 
     def hard(self, cells, arms, *, timing):
         return self._r
@@ -224,3 +229,21 @@ def test_stage_is_registered_in_ab():
     from yunshu_verify import ab
 
     assert ab.STAGES["agentic"]["cells"] == ("ab_agentic",) and "agentic" in ab.SUITES
+
+
+def test_stage_is_not_applicable_when_the_card_has_no_tools():
+    r = _Stub({}, na="card declares no tool support").stage_agentic()
+    assert r["status"] == "N/A" and "no tool support" in r["reasons"][0]
+
+
+def test_overall_treats_a_not_applicable_stage_as_neutral_and_all_na_as_na():
+    from yunshu_verify import ab
+
+    ok = {"name": "smoke", "status": "PASS"}
+    na = {"name": "agentic", "status": "N/A"}
+    assert ab.overall([ok, na], ["smoke", "agentic"]) == ("PASS", 0)
+    assert ab.overall([na], ["agentic"]) == ("N/A", 0)
+    assert (
+        ab.overall([{"name": "smoke", "status": "FAIL"}, na], ["smoke", "agentic"])[0]
+        == "FAIL"
+    )
