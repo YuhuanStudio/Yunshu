@@ -144,7 +144,7 @@ counters = ["qwen4_fused_hc", "qwen4_gdn_fused"]
 request = [{method = "POST", path = "/v1/chat/completions", timeout = 900, json = {model = "${model}", messages = [{role = "user", content = "Say hi in three words."}], max_tokens = 16, temperature = 0, enable_thinking = false}}]
 
 [cell.engaged_flash_next_wired_and_stream]
-covers = ["feature:wired_limit_generation@batch", "feature:wired_limit_generation@generic", "feature:expert_stream@batch", "feature:expert_stream@generic"]
+covers = ["feature:expert_stream@batch", "feature:expert_stream@generic"]
 level = "L1"
 kind = "engagement_case"
 target = ["server"]
@@ -152,9 +152,9 @@ requires = ["expert_stream"]
 tiers = ["release", "bringup"]
 env = {YUNSHU_ESTREAM_RESIDENT = "0.5"}
 est_s = 300
-counters = ["wired_limit_generation", "expert_stream"]
+counters = ["expert_stream"]
 absolute = true
-# a model above half the working set generates under a raised wired limit, and half of each layer's experts are streamed from the checkpoint
+# half of each layer's experts are streamed from the checkpoint. The wired-limit hold is not asserted here: this checkpoint's resident bytes (parameters plus arenas, 42 GiB even at 0.9 resident) stay under half of the 107.5 GiB working set, so no hold is correct (feature:wired_limit_generation stays excluded)
 request = [{method = "POST", path = "/v1/chat/completions", timeout = 900, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0, enable_thinking = false}}]
 
 [cell.engaged_generic_draft_rows]

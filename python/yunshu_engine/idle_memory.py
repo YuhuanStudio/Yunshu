@@ -198,18 +198,30 @@ def model_parameter_bytes(model) -> int:
     """Bytes of a model's parameters (the parameters() tree is nested: flatten it first)."""
     from mlx.utils import tree_flatten
 
-    return sum(
+    total = sum(
         p.nbytes
         for _, p in cast(list[tuple[str, Any]], tree_flatten(model.parameters()))
     )
+    # Streamed experts live in arena arrays held by a StreamedSwitch, which is not a Module: parameters()
+    # does not see them (Flash-Next sized 5.6 GiB beside 60+ GiB of arenas).
+    for _, mod in model.named_modules():
+        arena = getattr(getattr(mod, "switch_mlp", None), "arena", None)
+        total += sum(a.nbytes for a in getattr(arena, "arrays", {}).values())
+    return total
 
 
 def wired_wanted(model) -> bool:
     """Whether generating with ``model`` needs the raised wired limit (model > half the working set)."""
     try:
-        return wants_wired_limit(
-            model_parameter_bytes(model), recommended_wired_limit()
+        size, limit = model_parameter_bytes(model), recommended_wired_limit()
+        wanted = wants_wired_limit(size, limit)
+        logger.info(
+            "wired limit sizing: resident %.1f GiB, working set %.1f GiB, wanted %s",
+            size / 2**30,
+            limit / 2**30,
+            wanted,
         )
+        return wanted
     except Exception:  # noqa: BLE001
         logger.debug("wired limit sizing failed", exc_info=True)
         return False
