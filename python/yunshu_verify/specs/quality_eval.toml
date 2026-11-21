@@ -40,7 +40,7 @@ scoring = "json_schema"
 thinking = "off"
 max_tokens = 256
 dataset = {name = "json_schema_probe", items = [
-  {id = "book", prompt = "Describe the book 'Dune' by Frank Herbert.", schema = {type = "object", properties = {title = {type = "string"}, year = {type = "integer"}, genres = {type = "array", items = {type = "string"}}}, required = ["title", "year", "genres"], additionalProperties = false}},
+  {id = "book", prompt = "Describe the book 'Dune' by Frank Herbert.", schema = {type = "object", properties = {title = {type = "string"}, year = {type = "integer"}, genres = {type = "array", items = {type = "string"}, maxItems = 6}}, required = ["title", "year", "genres"], additionalProperties = false}},
   {id = "colour", prompt = "What colour do you get by mixing blue and yellow?", schema = {type = "object", properties = {answer = {type = "string"}, confidence = {type = "number"}}, required = ["answer", "confidence"], additionalProperties = false}},
   {id = "planet", prompt = "Give the third planet from the Sun and whether it has moons.", schema = {type = "object", properties = {name = {type = "string"}, has_moons = {type = "boolean"}}, required = ["name", "has_moons"], additionalProperties = false}},
   {id = "sizes", prompt = "List three common shoe sizes as numbers.", schema = {type = "object", properties = {sizes = {type = "array", items = {type = "integer"}}}, required = ["sizes"], additionalProperties = false}},
