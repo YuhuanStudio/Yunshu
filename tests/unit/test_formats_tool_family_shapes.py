@@ -143,7 +143,9 @@ def _mismatches(family: str, base: Any) -> list[tuple]:
 
 
 def test_table_keys_are_the_twelve_families():
-    assert set(formats.table("tool_family_shapes")) == set(FAMILIES) - {"nope"}
+    assert set(formats.table("tool_family_shapes")) == (set(FAMILIES) - {"nope"}) | {
+        "gemma4"
+    }
 
 
 @pytest.mark.parametrize("base", BASES, ids=lambda b: b.name)

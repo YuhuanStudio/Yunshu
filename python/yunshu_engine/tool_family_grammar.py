@@ -12,6 +12,8 @@ from typing import Any, cast
 
 from yunshu_engine.arch import formats
 
+GEMMA_Q = '<|"|>'  # Gemma's string delimiter (a single special token)
+
 
 def _row(family: str) -> dict[str, str]:
     """The grammar shape of a tool family (arch/formats/tool_family_shapes.py TABLE)."""
@@ -90,7 +92,50 @@ def build_native_grammar(
             return key
         return js(schema) + ("" if python else " " + lit(close))
 
-    rules = []
+    rules: list[str] = []
+    gemma_q = lit(GEMMA_Q)
+
+    def gemma_value(schema: dict, path: str) -> str:
+        """One value in Gemma's call syntax: <|"|>strings<|"|>, bare numbers / true / false / null,
+        {key:value,...} objects with sorted keys (the chat template's order) and [a,b] arrays."""
+        kind = _schema_type(schema)
+        if kind in ("string", "enum"):
+            return f"{gemma_q} {value(schema, GEMMA_Q)}"
+        if kind == "integer":
+            return "/-?[0-9]+/"
+        if kind == "number":
+            return "/-?[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?/"
+        if kind == "boolean":
+            return '("true" | "false")'
+        if kind == "null":
+            return '"null"'
+        if kind == "object":
+            return gemma_object(schema, path)
+        if kind == "array" and isinstance(schema.get("items"), dict):
+            item = gemma_value(schema["items"], path + "i")
+            rules.append(f"{path}_item: {item}")
+            return f'"[" ({path}_item ("," {path}_item)*)? "]"'
+        raise ValueError(f"Gemma tool parameter type is not supported: {kind}")
+
+    def gemma_object(schema: dict, path: str) -> str:
+        props = schema.get("properties") or {}
+        required = set(schema.get("required", []))
+        keys = sorted(props)
+        if not keys:
+            return '"{" "}"'
+        n = len(keys)
+        # a linear DAG over the sorted keys: optional keys can be left out with no dangling comma
+        rules.extend([f"{path}_{n}_first:", f"{path}_{n}_after:"])
+        for j, k in enumerate(keys):
+            part = f"{_q(k + ':')} {gemma_value(props[k], f'{path}_{j}')}"
+            first = f"{part} {path}_{j + 1}_after"
+            after = f'"," {part} {path}_{j + 1}_after'
+            if k not in required:
+                first += f" | {path}_{j + 1}_first"
+                after += f" | {path}_{j + 1}_after"
+            rules.extend([f"{path}_{j}_first: {first}", f"{path}_{j}_after: {after}"])
+        return f'"{{" {path}_0_first "}}"'
+
     branches = []
     for i, spec in enumerate(specs):
         if only is not None and spec.name != only:
@@ -130,6 +175,16 @@ def build_native_grammar(
             envelope = f"{lit('<|tool_call_begin|>')} {_q('functions.' + name + ':0')} {lit('<|tool_call_argument_begin|>')} {js(schema)} {lit('<|tool_call_end|>')}"
         elif row["call"] == "fence_call":
             envelope = f"{lit('<｜tool▁call▁begin｜>')} {_q(name)} {lit('<｜tool▁sep｜>')} {js(schema)} {lit('<｜tool▁call▁end｜>')}"
+        elif row["call"] == "gemma_call":
+            envelope = (
+                lit(fmt.start)
+                + " "
+                + _q("call:" + name)
+                + " "
+                + gemma_object(schema, f"g{i}")
+                + " "
+                + lit(fmt.end)
+            )
         elif row["call"] in ("xml_call", "dsml_call", "python_call"):
             fields = []
             required = schema.get("required", [])
