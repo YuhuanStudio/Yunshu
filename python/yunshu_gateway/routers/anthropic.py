@@ -3427,16 +3427,24 @@ async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
 
             # the thinking switch generation renders with (no ``thinking`` = off since 0.1.6: a
             # Qwen template then adds an empty think block, which the count left out)
+            from .tokenize import default_thinking_kwargs, prepared_messages
+
             _enable_thinking, _ = _thinking_switches(req)
+            # the engine's own default and family adapter when the request names no switch
+            # (Gemma-4's template thinks, the engine defaults it off): the count is the
+            # prompt_tokens a messages request reports
             prompt = tokenizer.apply_chat_template(
-                neutralize_special_text(messages, tokenizer),
+                prepared_messages(
+                    req.model, neutralize_special_text(messages, tokenizer)
+                ),
                 tokenize=False,
                 add_generation_prompt=True,
                 **({"tools": _native_tools} if _native_tools else {}),
-                **(
+                **default_thinking_kwargs(
+                    req.model,
                     {"enable_thinking": _enable_thinking}
                     if _enable_thinking is not None
-                    else {}
+                    else None,
                 ),
             )
         except Exception:
