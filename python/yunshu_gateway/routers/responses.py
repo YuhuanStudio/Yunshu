@@ -2314,7 +2314,7 @@ async def create_response(req: ResponsesRequest, request: Request):
             if req.n > 1:
                 choice_item["index"] = choice_idx
 
-            if not (tool_calls and not choice_item["content"][0]["text"]):
+            if not (tool_calls and not content_parts[0]["text"]):
                 all_output_items.append(choice_item)
 
             if tool_calls:
