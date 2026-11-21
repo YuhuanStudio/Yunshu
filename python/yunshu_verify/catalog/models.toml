@@ -122,7 +122,7 @@ engine = "VLM"
 family = "gemma4"
 devices = ["m5"]
 dir = "gemma-4-e4b-it-bf16"
-traits = ["chat", "gemma4_assistant"]
+traits = ["chat", "vision", "gemma4_assistant"]  # config.json carries a vision_config (Gemma4ForConditionalGeneration): images are served, so the !vision cells do not apply
 
 [[model]]
 id = "gemma-4-e2b-it-4bit"
