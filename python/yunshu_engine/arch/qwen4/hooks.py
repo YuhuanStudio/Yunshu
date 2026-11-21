@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 # The split-invariant prefill chain (chunked GDN, fixed-tile NAX projections) stays off on Flash-Next until its chunked
 # recurrence is within the fp32-reference KLD of the stock step kernel (kld_ref must equal base). The one switch point.
-ENGAGE_SPLIT_PREFILL = False
+ENGAGE_SPLIT_PREFILL = True
 
 
 class Qwen4Hooks(LoadHooks):
@@ -116,8 +116,8 @@ class Qwen4Hooks(LoadHooks):
         )  # the recurrence stays on the per-token step kernel (chunked is 2-6% off fp32 here)
         gdn_prefill.install_split_hooks(lm, Qwen3_5GatedDeltaNet)
         gdn_prefill.configure_split(
-            True, apc_aligned=False, family=self.family
-        )  # checkpoints stay as on main until p6 passes
+            True, apc_aligned=True, family=self.family
+        )  # 64-aligned checkpoints and spans: the quantized tiny bisect is bit-equal only under the aligned plan
         from yunshu_engine.kernels import nax_raw
 
         swapped = nax_raw.install(

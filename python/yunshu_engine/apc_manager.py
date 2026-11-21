@@ -1987,7 +1987,11 @@ class _Coordinator(APCCoordinator):
         if head and mgr.exact_cache_min_tokens <= head < final:
             lengths.add(head)
             mgr.note_head(token_ids[:head])
-        div = mgr.divergence_point(token_ids) if mgr.prefill_alignment else 0
+        div = (
+            mgr.divergence_point(token_ids)
+            if mgr.prefill_alignment and mgr.divergence_cuts
+            else 0
+        )
         if div:
             from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
 
@@ -2092,6 +2096,8 @@ class YunshuAPCManager(APCManager):
         self.keep_interval_checkpoint = keep_interval_checkpoint
         self.prefill_stride = int(prefill_stride)
         self.prefill_alignment = int(prefill_alignment)
+        # A divergence cut follows the recent prompts: a plan that must not depend on history turns it off.
+        self.divergence_cuts = True
         if self.prefill_alignment not in (0, 64):
             raise ValueError("prefill alignment must be 0 or 64")
         self.prefill_boundary_tokens = frozenset(prefill_boundary_tokens)

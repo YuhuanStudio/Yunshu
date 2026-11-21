@@ -439,6 +439,9 @@ class Engine(LoadMixin):
         self._model: Any = None
         self._tokenizer = None
         self._apc_backend: Any = None
+        self._apc_plan_manager: Any = (
+            None  # cache off: the same checkpoint plan, nothing stored
+        )
         self._apc_semantic_hash = None
         self._batch_runner = None
         self._processor = None
@@ -688,6 +691,7 @@ class Engine(LoadMixin):
         self._model = None
         self._tokenizer = None
         self._apc_backend = None
+        self._apc_plan_manager = None
         self._apc_semantic_hash = None
         self._batch_runner = None
         self._processor = None
@@ -2519,7 +2523,12 @@ class Engine(LoadMixin):
             )
         buffer_cache.install(float(cache_gib))
         budget = self._apc_memory_gb()
-        if self._apc_backend is None and budget > 0:
+        # cache off (budget 0) still builds a plan-only manager: a prompt's span plan must not depend on the cache
+        plan_only = budget <= 0
+        if (
+            self._apc_backend is None
+            and getattr(self, "_apc_plan_manager", None) is None
+        ):
             # A rotating cache cannot be assembled from dense KV blocks, but
             # its native snapshot includes the window, absolute offset and
             # ring index. Upstream's grouped plan checks that every component
@@ -2529,7 +2538,7 @@ class Engine(LoadMixin):
             from .apc_manager import YunshuAPCManager, prefix_cache_admitted
 
             if prefix_cache_admitted(lm):
-                warm_mode = str(settings.get("YUNSHU_APC_WARM"))
+                warm_mode = "off" if plan_only else str(settings.get("YUNSHU_APC_WARM"))
                 share = float(settings.get("YUNSHU_APC_WARM_SHARE"))
                 warm_gb = budget * share if warm_mode != "off" else 0.0
                 boundary_tokens: list[int] = []
@@ -2554,12 +2563,12 @@ class Engine(LoadMixin):
                     if len(start_ids) == len(role_ids) == len(end_ids) == 1:
                         assistant_header = (int(start_ids[0]), int(role_ids[0]))
                         message_end = int(end_ids[0])
-                self._apc_backend = YunshuAPCManager(
+                manager = YunshuAPCManager(
                     num_blocks=512,
                     block_size=16,
-                    disk=self._apc_disk_tier(),
+                    disk=None if plan_only else self._apc_disk_tier(),
                     overrides={
-                        "memory_max_gb": budget - warm_gb,
+                        "memory_max_gb": 0.01 if plan_only else budget - warm_gb,
                         **(
                             {"memory_reserve_gb": settings.get("YUNSHU_APC_RESERVE_GB")}
                             if settings.get("YUNSHU_APC_RESERVE_GB") is not None
@@ -2574,35 +2583,41 @@ class Engine(LoadMixin):
                     prefill_boundary_tokens=tuple(boundary_tokens),
                     prefill_assistant_header=assistant_header,
                     prefill_message_end=message_end,
-                    persist_on_store=settings.get("YUNSHU_APC_PERSIST") == "store",
+                    persist_on_store=(
+                        not plan_only and settings.get("YUNSHU_APC_PERSIST") == "store"
+                    ),
                     prefill_turn_boundary=(
                         settings.get("YUNSHU_NEXT_TURN_PREFILL")
                         in ("boundary", "exact")
                     ),
                 )
-                if registry.apc_capacity(self._config) is None:
-                    from . import fallbacks
-
-                    text = self._config.get("text_config") or {}
-                    fallbacks.record(
-                        "apc_capacity_unmeasured",
-                        f"{text.get('model_type') or self._config.get('model_type')}: APC admits every prompt, "
-                        "no resident-size calibration for this family/shape",
-                    )
-                self._apc_backend.checkpoint_dense = bool(self._text_mode)
+                manager.checkpoint_dense = bool(self._text_mode)
                 if self._text_mode:
                     # the text fast path reuses no prefix shorter than 32 tokens (min_prefix_length): a tiny shared
                     # head (a warm-up's 21 tokens) would otherwise split a cold prompt's prefill and change its bits
-                    self._apc_backend.exact_cache_min_tokens = max(
-                        self._apc_backend.exact_cache_min_tokens, 32
+                    manager.exact_cache_min_tokens = max(
+                        manager.exact_cache_min_tokens, 32
                     )
-                self._install_apc_identity(lm)
-                self._apc_semantic_hash = semantic_extra_hash(
-                    image_hash=0,
-                    media={"audio": None, "video": None},
-                    model=lm,
-                    processor=self._processor,
-                )
+                if plan_only:
+                    self._apc_plan_manager = manager
+                else:
+                    self._apc_backend = manager
+                    if registry.apc_capacity(self._config) is None:
+                        from . import fallbacks
+
+                        text = self._config.get("text_config") or {}
+                        fallbacks.record(
+                            "apc_capacity_unmeasured",
+                            f"{text.get('model_type') or self._config.get('model_type')}: APC admits every prompt, "
+                            "no resident-size calibration for this family/shape",
+                        )
+                    self._install_apc_identity(lm)
+                    self._apc_semantic_hash = semantic_extra_hash(
+                        image_hash=0,
+                        media={"audio": None, "video": None},
+                        model=lm,
+                        processor=self._processor,
+                    )
         if drafter is not None and draft_kind == "dflash":
             if kernels is not None:
                 from yunshu_engine.arch.qwen35.dflash_copy import (
@@ -2775,6 +2790,7 @@ class Engine(LoadMixin):
                 # (apc_prefill_stride), so a hit runs the spans a cold prompt did
                 chunk=hooks.prefill_step(0) if own_forward else _round_prefill_chunk(),
                 apc=self._apc_backend,
+                apc_plan=getattr(self, "_apc_plan_manager", None),
                 kv_format=hooks.kv_format or precision,
                 max_draft=hooks.max_draft(block) if own_forward else None,
             )

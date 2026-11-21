@@ -465,6 +465,7 @@ class RoundDriver:
         stop_tokens=None,
         chunk: int | None = None,
         apc: Any = None,
+        apc_plan: Any = None,
         kv_format: str = "bf16",
         max_draft: int | None = None,
         row_drafters: Any = None,
@@ -556,6 +557,15 @@ class RoundDriver:
             if coordinator.enabled and coordinator.is_checkpoint:
                 self.apc = coordinator
                 self._apc_manager = apc
+        # The checkpoint plan is a function of the prompt: the manager that stores, or (cache off) one that only plans.
+        self._plan_manager = self._apc_manager
+        if self._plan_manager is None and apc_plan is not None:
+            coordinator = self._new_coordinator(apc_plan)
+            if coordinator.enabled and coordinator.is_checkpoint:
+                self._plan_manager = apc_plan
+        if self._plan_manager is not None:
+            # a divergence cut depends on the recent prompts (history), so only a split-invariant plan may take it
+            self._plan_manager.divergence_cuts = bool(layer.aligned_spans)
         self.rows: list[_Row] = []
         self._pending_join: list = []  # rows with their first token out, not yet in the decode batch
         self._pending_heads: dict = {}
@@ -806,6 +816,28 @@ class RoundDriver:
             >> 1
         )
 
+    def _plan_only(self, row: _Row) -> None:
+        """A row that neither looks up nor stores (cache off, no cache for it) still prefills on the span plan its
+        prompt has with the cache on: cuts at the checkpoints a store could use, so cold == cache miss."""
+        if self._plan_manager is None or row.req.cache_plan is not None:
+            return
+        ids = row.req.ids
+        media = self._media_ids if not self._media_ids.isdisjoint(ids) else frozenset()
+        try:
+            planner = self._new_coordinator(self._plan_manager)
+            planner.media_checkpoint = row.req.embeds is not None or row.req.media
+            floor = self._plan_manager.exact_cache_min_tokens
+            row.ckpts = [
+                c
+                for c in planner.checkpoint_lengths(ids, media, begin=False)
+                if 0 < c < len(ids) and c >= floor
+            ]
+        except Exception:
+            logger.warning(
+                "checkpoint plan failed; prefilling unplanned", exc_info=True
+            )
+            row.ckpts = []
+
     def _restore(self, row: _Row) -> None:
         """Start ``row`` from the longest stored checkpoint of its prompt and
         plan the checkpoints it stores on the way."""
@@ -814,6 +846,7 @@ class RoundDriver:
             or not row.req.use_apc
             or row.req.prompt_logprobs is not None
         ):
+            self._plan_only(row)
             return
         ids = row.req.ids
         # one coordinator per row: its checkpoint plan is request state
@@ -1012,8 +1045,8 @@ class RoundDriver:
     ) -> None:
         """Store the APC checkpoint at ``end``: from the row's cache, or from ``snap`` = (per-layer clones, their
         arrays) taken while a layer-major prefill passed ``end`` (the row's cache has moved on by then)."""
-        if not row.req.cache_store:
-            return  # X-Yunshu-Cache-Store: off: the plan and lookup stay an ordinary request's
+        if not row.req.cache_store or row.apc is None:
+            return  # X-Yunshu-Cache-Store: off, or no cache for this row (its checkpoints are plan cuts only): the plan and lookup stay an ordinary request's
         self._store_window(row, end)
         assert row.cache is not None
         caches = list(self.layer.apc_view(row.cache)) if snap is None else list(snap[0])
@@ -1970,6 +2003,7 @@ class RoundDriver:
                             it.end in it.row.ckpts
                             and it.seg is not None
                             and it.row.req.cache_store
+                            and it.row.apc is not None
                         ):
                             snaps[id(it)] = {
                                 "clones": [None] * len(cast(list, it.row.cache))

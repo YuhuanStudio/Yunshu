@@ -58,6 +58,14 @@ def eligible(m: int, k: int, n: int, bits: int, group: int) -> bool:
     )
 
 
+def _tgp_impl_has_k_end(header: str) -> bool:
+    """Whether the installed header's ``qmm_t_nax_tgp_impl`` takes ``k_end`` (MLX main) or not (0.32.3)."""
+    at = header.find("METAL_FUNC void qmm_t_nax_tgp_impl(")
+    if at < 0:
+        raise RuntimeError("qmm_t_nax_tgp_impl not found in the NAX header")
+    return "const int k_end" in header[at : at + 700]
+
+
 @cache
 def compiled(
     bits: int,
@@ -69,9 +77,14 @@ def compiled(
     wn: int = WN,
 ) -> Any:
     header = nax_prefill.header()
+    # MLX main added a ``typename U = T`` template parameter after ``aligned_N`` and a ``k_end`` argument after M
+    # (the K the loop runs to: all of K here, as the stock kernel passes); 0.32.3 has neither
+    out_t, k_end = (
+        ("bfloat, ", " dims[0],") if _tgp_impl_has_k_end(header) else ("", "")
+    )
     source = f"""    threadgroup bfloat Ws[{bn} * ({BK} + 8)];
-    qmm_t_nax_tgp_impl<bfloat, {group}, {bits}, {str(aligned_n).lower()}, {bm}, {BK}, {bn}, {wm}, {wn}>(
-        W, S, B, X, Y, Ws, dims[0], dims[1], dims[2],
+    qmm_t_nax_tgp_impl<bfloat, {group}, {bits}, {str(aligned_n).lower()}, {out_t}{bm}, {BK}, {bn}, {wm}, {wn}>(
+        W, S, B, X, Y, Ws, dims[0], dims[1], dims[2],{k_end}
         threadgroup_position_in_grid, thread_index_in_threadgroup,
         simdgroup_index_in_threadgroup, thread_index_in_simdgroup);
     """
