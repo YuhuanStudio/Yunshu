@@ -431,3 +431,35 @@ def test_flashnext_idx8_profile_changes_only_the_indexer_head_count():
         and idx8["layer_types"] == real["text_config"]["layer_types"][:8]
     )
     assert "indexer_n_heads" not in t.PROFILES["flashnext"]["text"]
+
+
+def test_flashnext_nople_profile_drops_every_ple_layer():
+    from yunshu_verify import tinyckpt
+
+    real = {
+        "model_type": "qwen4_exp",
+        "text_config": {
+            "num_hidden_layers": 48,
+            "layer_types": ["linear_attention"] * 48,
+            "ple_layer_ids": [2, 5, 9],
+        },
+    }
+    prof = tinyckpt.PROFILES["flashnext_nople"]
+    assert "flashnext_nople" in tinyckpt.arch_names()
+    assert tinyckpt.tiny_config(real, prof)["text_config"]["ple_layer_ids"] == []
+    assert tinyckpt.tiny_config(real, tinyckpt.PROFILES["flashnext"])["text_config"][
+        "ple_layer_ids"
+    ] == [2, 5]
+
+
+def test_a_star_ignore_entry_is_a_substring_and_the_nople_profile_uses_it():
+    from yunshu_verify import tinyckpt
+
+    real = {
+        "language_model.model.layers.1.ple.value_proj.weight": ("U32", [4, 4]),
+        "language_model.model.layers.0.mlp.gate.weight": ("BF16", [4, 4]),
+    }
+    tiny = {"language_model.model.layers.0.mlp.gate.weight": ("BF16", [4, 4])}
+    assert tinyckpt.check_against_real(tiny, real, 8) != []
+    assert tinyckpt.check_against_real(tiny, real, 8, ignore=("*.ple.",)) == []
+    assert tinyckpt.PROFILES["flashnext_nople"]["ignore"] == ("*.ple.",)

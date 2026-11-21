@@ -30,6 +30,14 @@ class Qwen4Hooks(LoadHooks):
         # made a 48-layer prompt span hold 20-25 GiB of command-buffer temporaries (main reads the cap per
         # commit); the stock 50 MB keeps the prefill workspace at the 0.32.4 level. A user-set value wins.
         os.environ.setdefault("MLX_MAX_OPS_PER_BUFFER", "200")
+        from yunshu_engine.arch.qwen4.config_gate import normalize_config
+
+        normalize_config(config)
+
+    def check_weights(self, config: dict, weights: dict) -> None:
+        from yunshu_engine.arch.qwen4.config_gate import check_ple_weights
+
+        check_ple_weights(config, weights)
 
     def collect_weights(self, weights: dict, external_ple: bool) -> dict:
         from yunshu_engine.arch.qwen4.ple_scale import collect_table_scales

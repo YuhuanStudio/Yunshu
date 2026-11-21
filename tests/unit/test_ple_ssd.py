@@ -192,3 +192,25 @@ def test_default_rows_dir_is_under_the_yunshu_home(pack, monkeypatch, tmp_path):
     )
     monkeypatch.setenv("YUNSHU_PLE_ROWS_DIR", str(tmp_path / "elsewhere"))  # control
     assert ple_ssd.rows_dir_for(path) == tmp_path / "elsewhere" / key
+
+
+def test_bf16_table_loads_to_memory_and_refuses_explicit_ssd(tmp_path, monkeypatch):
+    import pytest
+
+    from yunshu_engine import settings
+    from yunshu_engine.arch.qwen4 import ple_ssd
+
+    monkeypatch.setattr(ple_ssd, "is_qwen4_family", lambda c: True)
+    monkeypatch.setattr(ple_ssd, "ple_layout", lambda c, p: "bf16")
+
+    def boom(_p):
+        raise AssertionError("a bf16 table must not build a row manifest")
+
+    monkeypatch.setattr(ple_ssd, "manifest_for", boom)
+    config = {"text_config": {}}
+    monkeypatch.setattr(settings, "get", lambda k, *a: "auto")
+    assert ple_ssd.external_ple(config, tmp_path) is False
+    assert "ple_storage" not in config["text_config"]
+    monkeypatch.setattr(settings, "get", lambda k, *a: "ssd")
+    with pytest.raises(ValueError, match="bf16"):
+        ple_ssd.external_ple(config, tmp_path)

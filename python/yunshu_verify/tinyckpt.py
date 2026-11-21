@@ -44,6 +44,22 @@ PROFILES: dict[str, dict] = {
             "split_ngram_parts": 16,
         },
     },
+    # the same Flash-Next architecture with no PLE layer (an empty ``ple_layer_ids``, a Qwen4 that dropped the n-gram embedding)
+    "flashnext_nople": {
+        "source": "/Volumes/Micron/models/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp",
+        "drafter": "qwen4",
+        "mtp_prefix": "mtp.",
+        "logit_gain": 40.0,
+        "vision": {"depth": 2},
+        "text": {
+            "num_hidden_layers": 8,
+            "num_experts": 32,
+            "ngram_vocab_size_base": 40000,
+            "split_ngram_parts": 16,
+            "ple_layer_ids": [],
+        },
+        "ignore": ("*.ple.",),
+    },
     # Qwen3.8-27B: dense, 3 GDN : 1 full attention, real hidden width 5120 (the packed kernels gate on the real head dims). 8 layers keep two
     # full-attention layers; the MTP head is one decoder layer stored as ``language_model.mtp.*``.
     "generic": {  # the generic dense text path (mlx-lm Qwen2 class, tied head); 4 layers are enough, the head is the final norm's gain
@@ -177,10 +193,14 @@ def check_against_real(
     ignore: tuple[str, ...] = (),
 ) -> list[str]:
     """Differences between a tiny header and the real one: a key the real checkpoint lacks or the tiny lacks, a dtype or rank that differs.
-    ``ignore``: key prefixes of real tensors the tiny deliberately does not have (reported by the profile, e.g. an MTP head with no class)."""
+    ``ignore``: key prefixes of real tensors the tiny deliberately does not have (reported by the profile, e.g. an MTP head with no class);
+    an entry starting with ``*`` is a substring instead (``*.ple.`` is every layer's PLE block)."""
     want: dict[str, tuple[str, int]] = {}
     for k, (dt, sh) in real.items():
-        if ignore and k.startswith(ignore):
+        if ignore and (
+            k.startswith(ignore)
+            or any(i.startswith("*") and i[1:] in k for i in ignore)
+        ):
             continue
         nk = normalize_key(k, layers, blocks)
         if nk is not None:
@@ -628,6 +648,11 @@ PLE_SHARD_RE = re.compile(
 )
 
 
+def is_ple_shard_entry(key: str) -> bool:
+    """A per-shard PLE quantization entry (``...ngram_embedding.shards.N``); the source config carries one per real shard."""
+    return ".ple.ple_embedding.ngram_embedding.shard" in key
+
+
 def build_ple_variants(src: Path, ref_out: Path, fp8_out: Path) -> dict:
     """Two variants of a tiny Flash-Next, identical except for the n-gram (PLE) table, from ``src`` (never modified):
 
@@ -715,7 +740,7 @@ def build_ple_variants(src: Path, ref_out: Path, fp8_out: Path) -> dict:
                     holder[qkey] = {
                         k: v
                         for k, v in holder[qkey].items()
-                        if k not in ple_quant_prefixes
+                        if k not in ple_quant_prefixes and not is_ple_shard_entry(k)
                     }
         if scheme:
             _text(c)["ple_quant_scheme"] = scheme

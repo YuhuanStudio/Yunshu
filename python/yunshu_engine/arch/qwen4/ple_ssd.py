@@ -25,7 +25,7 @@ from pathlib import Path
 
 from yunshu_engine import paths, settings
 from yunshu_engine.arch.qwen4.family import is_qwen4_family, qwen4_first_module
-from yunshu_engine.arch.qwen4.ple_format import FP8, NONE, detect
+from yunshu_engine.arch.qwen4.ple_format import BF16, FP8, NONE, detect
 
 logger = logging.getLogger(__name__)
 
@@ -192,6 +192,20 @@ def external_ple(config: dict, model_path) -> bool:
         logger.info(
             "Qwen4 PLE: n-gram table is FP8 (shard_N uint8 + weight_scale): loaded to memory and dequantized to bf16 "
             "at load, because row-wise FP8 reads are not implemented (YUNSHU_PLE_STORAGE=%s)",
+            setting,
+        )
+        return False
+    quant_cfg = config.get("quantization") or config.get("quantization_config") or {}
+    if layout == BF16 and not any(PLE_MARKER in str(k) for k in quant_cfg):
+        # a bf16 table is an ordinary weight: the row-wise reader only knows the quantized layouts, so it loads to memory
+        setting = settings.get("YUNSHU_PLE_STORAGE")
+        if setting in ("ssd", "ssd-rows"):
+            raise ValueError(
+                f"Qwen4 PLE: the n-gram table is bf16; YUNSHU_PLE_STORAGE={setting} reads only the quantized (4-bit) "
+                "layouts. Use YUNSHU_PLE_STORAGE=auto or memory."
+            )
+        logger.info(
+            "Qwen4 PLE: n-gram table is bf16: loaded to memory (YUNSHU_PLE_STORAGE=%s)",
             setting,
         )
         return False

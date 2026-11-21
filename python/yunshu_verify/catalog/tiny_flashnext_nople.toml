@@ -1,0 +1,12 @@
+# Tiny Flash-Next, no PLE layer (empty ple_layer_ids, Q4R-16), built by `python -m yunshu_verify.tinyckpt build flashnext_nople` onto /Volumes/Micron/models/tiny/flashnext_nople. T1 cost 0 and 1 cells only.
+[[model]]
+id = "tiny-flashnext_nople"
+name = "tiny Flash-Next, no PLE layer (empty ple_layer_ids, Q4R-16) (random weights, 8 layers)"
+engine = "VLM"
+family = "qwen4_exp"
+devices = ["m3", "m5"]
+dir = "tiny/flashnext_nople"
+known_gaps = ["cell:prefix_hit_equals_cold"]  # owner: MODV2 slice P: MA-FN-SPLIT, split-invariant prefill for Flash-Next; strict (an unexpected pass fails the cell)
+traits = ["chat", "tiny", "flash_next", "apc_host", "mtp_head", "apc_prefix"]
+mem_gb = 6
+note = "T1: the real Qwen4-Exp classes, layer types, MTP head and quantization layout (tinyckpt.py); structural identity checks, never quality or speed"

@@ -51,6 +51,7 @@ def dtype_name(value: Any) -> str:
     name = str(value).lower().replace("mlx.core.", "").strip()
     return {
         "u8": "uint8",
+        "u32": "uint32",
         "bf16": "bfloat16",
         "f8_e4m3": "float8_e4m3",
         "f8_e4m3fn": "float8_e4m3",

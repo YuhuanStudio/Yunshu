@@ -388,6 +388,7 @@ class LoadMixin:
         weights = {}
         for wf in weight_files:
             weights.update(mx.load(wf))
+        hooks.check_weights(config, weights)
         if ple_from_files:
             # the n-gram table is read row by row from these files (ple_ssd); mx.load is lazy, so
             # dropping the entries here means the table is never read into memory

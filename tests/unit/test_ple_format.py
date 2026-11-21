@@ -204,3 +204,10 @@ def test_external_ple_refuses_a_mismatched_declared_scheme(tmp_path, monkeypatch
     _write_pack(tmp_path, {FP8_SHARD: "U8", FP8_SCALE: "BF16"}, config)
     with pytest.raises(ValueError, match="ple_quant_scheme"):
         ple_ssd.external_ple(config, tmp_path)
+
+
+def test_packed_u32_shard_without_scales_is_affine_not_bf16():
+    from yunshu_engine.arch.qwen4.ple_format import AFFINE, detect
+
+    key = "language_model.model.layers.1.ple.ple_embedding.ngram_embedding.shards.0.weight"
+    assert detect({key: "U32"}) == AFFINE

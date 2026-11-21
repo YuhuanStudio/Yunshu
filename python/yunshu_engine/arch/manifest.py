@@ -168,6 +168,9 @@ class LoadHooks:
     def before_load(self, config: dict) -> None:
         """Before any weight is read and before the first Metal command."""
 
+    def check_weights(self, config: dict, weights: dict) -> None:
+        """After the files are read, before any tensor is dropped: refuse a checkpoint that disagrees with its config."""
+
     def collect_weights(self, weights: dict, external_ple: bool) -> dict:
         """After the files are read: record or drop checkpoint tensors; returns the weights to continue with."""
         return weights
