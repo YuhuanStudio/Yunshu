@@ -619,6 +619,7 @@ from .chat import (
     _record_metrics,
 )
 from .models import _check_permission
+from .tokenize import default_thinking_kwargs, prepared_messages
 
 router = APIRouter(tags=["responses"])
 
@@ -3710,7 +3711,9 @@ async def cancel_response(response_id: str, request: Request):
     )
 
 
-def _count_prompt_tokens(tok, messages: list[dict], tools=None) -> int:
+def _count_prompt_tokens(
+    tok, messages: list[dict], tools=None, template_kwargs: dict | None = None
+) -> int:
     """Tokens of the prompt the chat template renders for ``messages`` (+ native ``tools``), the way
     the engines render it: template, generation prompt, no double BOS; images at the engine's
     conservative per-image estimate."""
@@ -3718,6 +3721,7 @@ def _count_prompt_tokens(tok, messages: list[dict], tools=None) -> int:
     from yunshu_engine.special_tokens import neutralize_special_text
 
     kw = {"tools": tools} if tools else {}
+    kw.update(template_kwargs or {})
     messages = neutralize_special_text(messages, tok)
     try:
         prompt = tok.apply_chat_template(
@@ -3832,5 +3836,10 @@ async def count_input_tokens(request: Request):
             )
     return {
         "object": "response.input_tokens",
-        "input_tokens": _count_prompt_tokens(tok, messages, native),
+        "input_tokens": _count_prompt_tokens(
+            tok,
+            prepared_messages(req.model or "", messages),
+            native,
+            default_thinking_kwargs(req.model or "", None),
+        ),
     }

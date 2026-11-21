@@ -162,8 +162,8 @@ async def tokenize(req: TokenizeRequest, request: Request):
         _check_model_access(request, model)
     tokenizer = _resolve_tokenizer(model)
     if req.messages is not None:
-        kwargs = dict(req.chat_template_kwargs or {})
-        msgs = _template_input(tokenizer, req.messages)
+        kwargs = default_thinking_kwargs(model, req.chat_template_kwargs)
+        msgs = prepared_messages(model, _template_input(tokenizer, req.messages))
         try:
             text = tokenizer.apply_chat_template(
                 msgs,
@@ -294,6 +294,46 @@ def _resolve_context_limit(model_id: str) -> int:
     return 0
 
 
+def _engine_for(model_id: str):
+    manager = get_model_manager()
+    if manager is not None and model_id:
+        lower = model_id.lower()
+        for e in manager.list_entries():
+            if e.model_id.lower() == lower and e.is_loaded and e.engine:
+                return e.engine
+    return get_engine()
+
+
+def default_thinking_kwargs(model_id: str, supplied: dict | None) -> dict:
+    """``chat_template_kwargs`` plus the thinking switch generation would render with when the caller gave
+    none (Gemma-4's template enables thinking but the engine defaults it off): a count or a rendered
+    prompt must be the one a chat request sends."""
+    kwargs = dict(supplied or {})
+    if "enable_thinking" in kwargs:
+        return kwargs
+    default = getattr(_engine_for(model_id), "_default_enable_thinking", None)
+    if default is not None:
+        try:
+            value = default(None)
+        except Exception:  # noqa: BLE001
+            value = None
+        if value is not None:
+            kwargs["enable_thinking"] = value
+    return kwargs
+
+
+def prepared_messages(model_id: str, messages: list[dict]) -> list[dict]:
+    """``messages`` as generation hands them to the chat template (role remap, the family adapter that folds
+    or moves system messages, special-token neutralizing), so a count equals the usage a request reports."""
+    prepare = getattr(_engine_for(model_id), "_prepare_template_messages", None)
+    if prepare is None:
+        return messages
+    try:
+        return cast(list[dict], prepare(messages))
+    except Exception:  # noqa: BLE001
+        return messages
+
+
 def _resolve_tokenizer(model_id: str):
     """Resolve tokenizer by model ID with case-insensitive and prefix-stripping fallbacks."""
     manager = get_model_manager()
@@ -372,11 +412,13 @@ async def apply_template(req: ApplyTemplateRequest, request: Request):
     tokenizer = _resolve_tokenizer(req.model or "")
     try:
         prompt = tokenizer.apply_chat_template(
-            _template_input(tokenizer, req.messages),
+            prepared_messages(
+                req.model or "", _template_input(tokenizer, req.messages)
+            ),
             tools=req.tools,
             tokenize=False,
             add_generation_prompt=req.add_generation_prompt,
-            **(req.chat_template_kwargs or {}),
+            **default_thinking_kwargs(req.model or "", req.chat_template_kwargs),
         )
     except Exception as exc:
         raise HTTPException(400, f"chat template failed: {exc}") from exc

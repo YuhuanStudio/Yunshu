@@ -254,3 +254,60 @@ class TestResolveTokenizer:
         with pytest.raises(HTTPException) as ei:
             tok_mod._resolve_tokenizer("no-model")
         assert ei.value.status_code == 404
+
+
+class ThinkingTokenizer(FakeTokenizer):
+    """A template that renders extra tokens when thinking is on (Gemma-4's system turn)."""
+
+    def apply_chat_template(
+        self, messages, tokenize=False, add_generation_prompt=True, **kw
+    ):
+        text = " ".join(m["content"] for m in messages)
+        return ("think " * 7 if kw.get("enable_thinking", True) else "") + text
+
+
+class DefaultOffEngine:
+    is_loaded = True
+
+    def __init__(self):
+        self._tokenizer = ThinkingTokenizer()
+
+    def _default_enable_thinking(self, enable_thinking=None, constrained=False):
+        return False if enable_thinking is None else enable_thinking
+
+    def _prepare_template_messages(self, messages):
+        # the family adapter: system text moves into the first user turn
+        sys_ = " ".join(m["content"] for m in messages if m["role"] == "system")
+        rest = [dict(m) for m in messages if m["role"] != "system"]
+        if sys_ and rest:
+            rest[0]["content"] = sys_ + " " + rest[0]["content"]
+        return rest
+
+
+class TestTokenizeUsesGenerationThinkingDefault:
+    def test_messages_count_matches_the_engine_default(self, monkeypatch):
+        app, mgr = _make_app(monkeypatch)
+        mgr.register("gemma-test", DefaultOffEngine())
+        body = {
+            "model": "gemma-test",
+            "messages": [{"role": "user", "content": "Say hi."}],
+        }
+        r = TestClient(app).post("/v1/tokenize", json=body)
+        assert r.status_code == 200, r.text
+        assert r.json()["count"] == 2  # "Say hi.": thinking off by the engine default
+        on = dict(body, chat_template_kwargs={"enable_thinking": True})
+        assert TestClient(app).post("/v1/tokenize", json=on).json()["count"] == 9
+        t = TestClient(app).post("/v1/apply-template", json=body)
+        assert t.json()["prompt"] == "Say hi."
+
+    def test_system_message_goes_through_the_family_adapter(self, monkeypatch):
+        app, mgr = _make_app(monkeypatch)
+        mgr.register("gemma-test", DefaultOffEngine())
+        msgs = [
+            {"role": "system", "content": "Be terse."},
+            {"role": "user", "content": "Say hi."},
+        ]
+        t = TestClient(app).post(
+            "/v1/apply-template", json={"model": "gemma-test", "messages": msgs}
+        )
+        assert t.json()["prompt"] == "Be terse. Say hi."
