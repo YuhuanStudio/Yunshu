@@ -282,6 +282,64 @@ def test_runner_raises_a_memory_error_for_a_refusal():
     assert isinstance(e.value, MemoryError) and "Metal" in str(e.value)
 
 
+def _pending_reply(r, nbytes):
+    cache = SimpleNamespace(nbytes=nbytes)
+    r._decode_pending = (
+        SimpleNamespace(),
+        SimpleNamespace(ids=[7], generated=[8]),
+        [cache],
+        None,
+    )
+    return cache
+
+
+def test_a_held_reply_cache_is_released_for_a_request_that_needs_its_room():
+    total = 3 * GIB
+    gate = ma.MemoryGate(
+        kv_per_token=1000,
+        act_per_token=0,
+        reserve_bytes=0,
+        read=lambda: host(100.0),
+        ceiling_free=lambda: (
+            total - r.held_decode_bytes()
+        ),  # the held cache occupies its bytes until released
+        ttl_s=0.0,
+    )
+    r = _runner(gate)
+    gate.held_release = r.held_decode_bytes
+    _pending_reply(r, 2 * GIB)
+    job = _job(
+        2_000_000, 0
+    )  # about 2 GB of KV: refused while the finished reply holds 2 GiB of the 3
+    assert gate.hard_free() == total  # the held bytes count as room
+    assert r._memory_wait(job, []) is False  # admitted, no refusal and no wait
+    assert r.held_decode_bytes() == 0 and "_decode_pending" not in r.__dict__
+    assert gate.hard_free() == total
+
+
+def test_a_held_reply_cache_stays_when_the_request_fits_without_it_or_follows_it():
+    total = 8 * GIB
+    gate = ma.MemoryGate(
+        kv_per_token=1000,
+        act_per_token=0,
+        reserve_bytes=0,
+        read=lambda: host(100.0),
+        ceiling_free=lambda: total - r.held_decode_bytes(),
+        ttl_s=0.0,
+    )
+    r = _runner(gate)
+    gate.held_release = r.held_decode_bytes
+    _pending_reply(r, 2 * GIB)
+    assert r._memory_wait(_job(1000, 0), []) is False
+    assert (
+        r.held_decode_bytes() == 2 * GIB
+    )  # a small request leaves the follow-up's cache alone
+    gate.ceiling_free = lambda: GIB - r.held_decode_bytes() + GIB  # tight
+    r._decode_follows = lambda job: True
+    r._memory_wait(_job(2_000_000, 0), [])
+    assert r.held_decode_bytes() == 2 * GIB  # the follow-up claims it instead
+
+
 def test_chat_reports_the_refusal_reason():
     from yunshu_gateway.routers import chat
 

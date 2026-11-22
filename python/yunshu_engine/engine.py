@@ -2711,6 +2711,8 @@ class Engine(LoadMixin):
                 else None
             ),
         )
+        if runner.memory_gate is not None:
+            runner.memory_gate.held_release = runner.held_decode_bytes
         apc = self._apc_backend
         if (
             runner.memory_gate is not None

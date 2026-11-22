@@ -858,6 +858,11 @@ async def clear_cache(request: Request) -> dict:
         # A finished request releases its lease when its worker exits, a few loop ticks after the
         # response is sent, so a clear sent right after it must wait for that, not answer 409.
         loop = asyncio.get_running_loop()
+        # a generation parked for a retry to adopt (up to its 120 s window) has no client: a clear is the owner's
+        # decision to wipe state, so stop those instead of answering 409 for as long as they decode
+        from yunshu_engine.orphan_adoption import get_registry
+
+        get_registry().cancel_all()
         deadline = loop.time() + _CLEAR_SETTLE_S
         while any(busy(engine) for _, engine in engines) and loop.time() < deadline:
             await asyncio.sleep(0.05)

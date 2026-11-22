@@ -191,12 +191,14 @@ def ladder_cell(**kw):
     return parse_cell("ll", params, "t.toml")
 
 
-def ladder(tmp_path, bugs=None, window=WINDOW, **kw):
+def ladder(tmp_path, bugs=None, window=WINDOW, served_name="m", **kw):
     srv = LadderServer(bugs, window)
     client = httpx.Client(
         transport=httpx.MockTransport(srv.handle), base_url="http://t"
     )
-    ctx = Ctx(client=client, model={"id": "m"}, vars={"model": "m", "nonce": "n"})
+    ctx = Ctx(
+        client=client, model={"id": "m"}, vars={"model": served_name, "nonce": "n"}
+    )
     return executors.executor("long_ladder")(ladder_cell(**kw), ctx)
 
 
@@ -277,6 +279,14 @@ def test_wrong_recall_beyond_the_models_measured_ceiling_is_noted_not_failed(tmp
     expect_fail(
         ladder(tmp_path, {"wrong": 1}, recall_ceiling={"m": 99999}), "recall wrong"
     )
+
+
+def test_the_ceiling_is_keyed_on_the_catalog_id_not_the_served_name(tmp_path):
+    # the session serves "Qwen3.8-27B-oQ4e-mtp" for the catalog id "qwen3.8-27b-oq4e-mtp" (release run 20261122-202406)
+    out = ladder(
+        tmp_path, {"wrong": 1}, recall_ceiling={"m": 0}, served_name="Served-M"
+    )
+    assert out.status == "PASS", out.reasons
 
 
 def test_empty_reply_fails(tmp_path):

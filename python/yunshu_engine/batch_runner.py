@@ -1416,6 +1416,24 @@ class BatchRunner:
         timer.daemon = True
         timer.start()
 
+    def held_decode_bytes(self) -> int:
+        """Bytes of the finished reply's cache held for its follow-up (0 when none)."""
+        pending = self.__dict__.get("_decode_pending")
+        if pending is None:
+            return 0
+        return sum(int(getattr(c, "nbytes", 0) or 0) for c in pending[2])
+
+    def release_held_decode(self) -> int:
+        """Drop the held reply cache so its memory is free now (no store, no buffer pooling); returns its bytes."""
+        freed = self.held_decode_bytes()
+        pending = self.__dict__.pop("_decode_pending", None)
+        if pending is not None:
+            del pending
+            import mlx.core as mx
+
+            mx.clear_cache()
+        return freed
+
     def discard_held_decode(self) -> bool:
         """Drop the finished reply's cache held for its follow-up (the idle timer would store it into the APC ~1 s
         after the request, repopulating a cache the console just cleared); True when one was held. On the MLX
@@ -1616,6 +1634,15 @@ class BatchRunner:
                 if apc is not None and hasattr(apc, "reserve_context"):
                     # the checkpoint this request leaves must keep room for the conversation's next turn
                     apc.reserve_context = len(job.ids)
+            if not self._decode_follows(job) and gate.needs_held_release(job.mem_est):
+                # the finished reply's cache is held for a follow-up this request is not: its bytes are known, so release
+                # them now and judge the request on the room it really has
+                freed = self.release_held_decode()
+                logger.info(
+                    "Memory admission: released the held reply cache (%.2f GiB) for a %d-token prompt",
+                    freed / (1 << 30),
+                    len(job.ids),
+                )
             decision = gate.decide(
                 job.mem_est, self._committed_bytes(running), any_active=bool(running)
             )

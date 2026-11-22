@@ -322,7 +322,9 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         if not got or int(got.group(1)) != want:
             msg = f"rung {rung}: recall wrong: shelf {shelf} volume {want}, reply {cold['text'][:40]!r}"
             if recall_unjudged(
-                cell.params.get("recall_ceiling"), ctx.vars["model"], rung
+                cell.params.get("recall_ceiling"),
+                (ctx.model or {}).get("id") or ctx.vars["model"],
+                rung,
             ):
                 row["recall_beyond_ceiling"] = (
                     True  # a model limit measured on stock mlx-vlm: noted, not a defect

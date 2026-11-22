@@ -450,6 +450,8 @@ class MemoryGate:
         self.reserve = reserve_bytes
         # bytes of APC RAM entries: evictable before a prefill, so they are free room for admission
         self.apc_resident: Callable[[], int] = lambda: 0
+        # bytes of a finished reply's cache the runner holds for its follow-up: dropped on demand, so free room for admission
+        self.held_release: Callable[[], int] = lambda: 0
         self._reclaimable = reclaimable
         self._ceiling_free = ceiling_free
         self._read = read
@@ -534,7 +536,21 @@ class MemoryGate:
     def hard_free(self) -> int | None:
         """Bytes left under the hard limit, counting the APC RAM entries the prefill evicts first."""
         hard = self._ceiling_free()
-        return None if hard is None else hard + max(0, int(self.apc_resident()))
+        return (
+            None
+            if hard is None
+            else hard + max(0, int(self.apc_resident())) + self.held_bytes()
+        )
+
+    def held_bytes(self) -> int:
+        return max(0, int(self.held_release()))
+
+    def needs_held_release(self, estimate: int) -> bool:
+        """True when ``estimate`` (with the margin) fits only if the held reply cache is released."""
+        hard = self.hard_free()
+        held = self.held_bytes()
+        need = int(estimate * (1 + ESTIMATE_MARGIN))
+        return hard is not None and held > 0 and need > hard - held
 
     def apc_reserve_bytes(
         self, context_tokens: int, storing: bool = True
