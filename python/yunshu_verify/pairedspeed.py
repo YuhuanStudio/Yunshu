@@ -502,6 +502,8 @@ def summarize(
         verdict = "ok"
     else:
         verdict = "inconclusive"
+    if est and abs(est["bias"]) > tol_pct and verdict != "inconclusive":
+        verdict = "inconclusive"  # the two server processes differ by more than the tolerance: two residencies cannot tell process variance from an effect
     # M28: significantly worse but under the magnitude floor (the tolerance) is real, reported, and not a regression
     real_under_floor = verdict == "ok" and worse_lo > 0 and not small
     segs = (  # a reload restarts the engine: each residency is judged on its own
@@ -970,10 +972,8 @@ def run_pairs(
             and not residency
             and (
                 clock() - t0 >= budget_s / 2.0
-                or all(
-                    len(run.pairs[w.name]["base"]) >= max(min_n(w), HALF_MIN)
-                    for w in live
-                )
+                or block  # half of the pairs the longest live cell may take: the two halves are about as long
+                >= max(max(min_n(w), HALF_MIN, w.max_pairs // 2) for w in live)
             )
         ):  # half-way: both servers restart in reversed order, so the load-order bias of one arm cancels between the halves
             reload()

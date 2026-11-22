@@ -461,3 +461,27 @@ def test_rows_rebuilt_from_events_keep_the_residency_halves():
     )
     rows, _ = ps.rows_from_events(events, [wl], 0.5)
     assert rows[0]["halves"][1] >= ps.HALF_MIN
+
+
+def test_the_reload_comes_at_half_the_pairs_so_the_two_halves_balance():
+    owner, arms = biased_pair(33)
+    ticks = iter(range(0, 1_000_000, 1))
+    wl = ps.Workload("decode", 0, 60)
+    _, rows = ps.run_pairs(
+        arms,
+        [wl],
+        budget_s=10**9,
+        tol_pct=0.1,
+        clock=lambda: float(next(ticks)),
+        reload=lambda: owner.update(late="base"),
+    )
+    h1, h2 = rows[0]["halves"]
+    assert abs(h1 - h2) <= 2 and h1 >= 25, rows[0]
+
+
+def test_halves_that_disagree_by_more_than_the_tolerance_are_inconclusive_not_an_effect():
+    """A/A 27B (aap9): warm TTFT halves at +1 % and -19 % gave a -9 % 'improvement': two processes per arm cannot separate process variance from an effect."""
+    base = [100.0] * 20
+    cand = [101.0] * 10 + [81.0] * 10
+    row = ps.summarize(WARM, base, cand, 2.0, residency=[0] * 10 + [1] * 10)
+    assert row["verdict"] == "inconclusive" and abs(row["bias_pct"]) > 2.0
