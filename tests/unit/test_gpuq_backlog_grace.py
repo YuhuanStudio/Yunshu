@@ -69,3 +69,17 @@ def test_p0_and_above_unaffected(q):
 def test_short_backlog_job_is_exempt(q):
     jobs = [released(5), mk("bk-tiny", -1)]
     assert q._admit(jobs, q.ServingGate())["id"] == "bk-tiny"
+
+
+def line_job(ago):
+    return mk("line", 0, state="done", submitted=NOW - ago, started=NOW - ago, ended=NOW - ago + 1)
+
+
+def test_long_backlog_waits_while_lines_are_active(q):
+    jobs = [line_job(600), mk("bk", -1)]
+    assert q._admit(jobs, q.ServingGate()) is None
+
+
+def test_long_backlog_starts_once_lines_are_quiet(q):
+    jobs = [line_job(q.BACKLOG_ACTIVE_S + 60), mk("bk", -1)]
+    assert q._admit(jobs, q.ServingGate())["id"] == "bk"

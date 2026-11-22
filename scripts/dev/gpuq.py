@@ -97,6 +97,8 @@ FILLER_MAX_MIN = float(os.environ.get("GPUQ_FILLER_MAX_MIN", 30))
 # A p<0 backlog job starts only after the M5 lane has been idle this long: a chain (an A/B run's stages)
 # submits its next job seconds after the last ended, and a backlog job that took the gap blocked it for an hour.
 BACKLOG_GRACE_S = float(os.environ.get("GPUQ_BACKLOG_GRACE_S", 90))
+# a long p<0 job also waits while any p>=0 M5 job was submitted within this window (owners active)
+BACKLOG_ACTIVE_S = float(os.environ.get("GPUQ_BACKLOG_ACTIVE_S", 1800))
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gpuq_preflight  # noqa: E402
@@ -470,7 +472,15 @@ def _backlog_grace_hold(jobs: list[dict], job: dict, now: float) -> bool:
         for j in jobs
         if j.get("ended") and j.get("started") and _lane(j) == "m5"
     ]
-    return bool(ended) and now - max(ended) < BACKLOG_GRACE_S
+    if ended and now - max(ended) < BACKLOG_GRACE_S:
+        return True
+    # lines are active (a p>=0 job was submitted lately): a long backlog job would block their next jobs
+    return any(
+        j.get("priority", 0) >= 0
+        and _lane(j) == "m5"
+        and now - float(j.get("submitted") or 0) < BACKLOG_ACTIVE_S
+        for j in jobs
+    )
 
 
 def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
