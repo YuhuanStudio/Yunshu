@@ -91,7 +91,7 @@ FULLCMP_SCHEMA = {
         "contended": "bool, machine contention flag",
         "device": "str, machine id",
         "observe": "bool, Yunshu only: observe mode the server ran with (timed false, profile true)",
-        "yunshu_observe": "str|null, the YUNSHU_OBSERVE value passed to the server env (\"1\" or null)",
+        "yunshu_observe": 'str|null, the YUNSHU_OBSERVE value passed to the server env ("1" or null)',
         "profile": "bool, true only in a profile rep (TFB_PROFILE=1)",
     },
     "request": {
@@ -233,9 +233,15 @@ class Run:
     missing: list  # (cell, rep, path) for expected files that do not exist
     extra: list  # Path of jsonl files on disk that the manifest does not plan
     parse_errors: list  # str, one per unparseable line (truncated stream = error)
-    profile_root: object = None  # <profile_root>/<engine>/<cell>-prof.jsonl: layer-2 rows
-    full: bool = False  # full mode: every cell needs a profile rep (missing = violation)
-    behaviour: dict = field(default_factory=dict)  # engine -> rows of <root>/behaviour/<engine>.jsonl
+    profile_root: object = (
+        None  # <profile_root>/<engine>/<cell>-prof.jsonl: layer-2 rows
+    )
+    full: bool = (
+        False  # full mode: every cell needs a profile rep (missing = violation)
+    )
+    behaviour: dict = field(
+        default_factory=dict
+    )  # engine -> rows of <root>/behaviour/<engine>.jsonl
     # cells the engine itself refused (tfbench part=unsupported): (cell, rep, reason). They are not measurements:
     # they leave run.files and every guard, and are listed in manifest_completeness notes (the table shows them)
     unsupported: list = field(default_factory=list)
@@ -246,7 +252,9 @@ class GuardResult:
     name: str
     checked: int = 0
     violations: list = field(default_factory=list)
-    notes: list = field(default_factory=list)  # printed under the guard (evidence lines, not failures)
+    notes: list = field(
+        default_factory=list
+    )  # printed under the guard (evidence lines, not failures)
 
     def fail(self, cell, msg):
         self.violations.append(f"{self.name}: {cell}: {msg}")
@@ -323,7 +331,9 @@ def conc_request_rows(rec: dict, part: str = CONC_PART) -> list[dict]:
             {
                 "part": part,
                 "phase": part,
-                "role": roles[i] if isinstance(roles, list) and i < len(roles) else None,
+                "role": roles[i]
+                if isinstance(roles, list) and i < len(roles)
+                else None,
                 "same_prompt": rec.get("same_prompt"),
                 "attr": attr,
                 "attr_unavailable": unavailable,
@@ -352,7 +362,9 @@ def conc_request_rows(rec: dict, part: str = CONC_PART) -> list[dict]:
     agg = {k: rec.get(k) for k in ("wall_s", "total_tokens", "agg_tps")}
     decs = rec.get("per_req_dec")
     if part == MIXED_PART and isinstance(decs, list):
-        decs = decs[1:]  # the mixed aggregates summarise the short requests (request 0 is the long one)
+        decs = decs[
+            1:
+        ]  # the mixed aggregates summarise the short requests (request 0 is the long one)
     for row in rows:
         row["agg"] = agg
         row["per_req_dec_all"] = decs
@@ -398,7 +410,9 @@ def planned_batches(manifest: dict) -> set:
     """The batches this audit manifest selects (build_manifest --batches), from its cell names. A file of
     another batch in the results root (a B1 rep-3 file in a B2-only audit) is out of scope, not unplanned."""
     names = [c["cell"] for c in manifest.get("cells", [])]
-    names += [u["cell"] for u in manifest.get("unsupported", []) if u.get("cell") is not None]
+    names += [
+        u["cell"] for u in manifest.get("unsupported", []) if u.get("cell") is not None
+    ]
     return {_batch_of(n) for n in names if BATCH_ID.match(_batch_of(n))}
 
 
@@ -425,7 +439,9 @@ def load_run(root, manifest: dict) -> Run:
         # a skipped cell that still has rep files: labelled with the manifest's reason, not guarded
         for path in sorted((root / str(eng)).glob(f"{cid}-r[0-9].jsonl")):
             if path.is_file():
-                unsupported.append(({"engine": eng, "cell": cid}, int(path.stem[-1]), reason))
+                unsupported.append(
+                    ({"engine": eng, "cell": cid}, int(path.stem[-1]), reason)
+                )
     for path, (cell, rep) in expected.items():
         if not path.is_file():
             missing.append((cell, rep, path))
@@ -446,8 +462,16 @@ def load_run(root, manifest: dict) -> Run:
                 body += conc_request_rows(r, MIXED_PART)
         # tfbench writes part_done after each part finishes; a part with request rows but no
         # part_done was cut short (gpuq timeout or kill), so its cell is incomplete
-        started = {r.get("part") for r in rows if r.get("part") in (DECODE_PART, CONC_PART, MIXED_PART)}
-        done = {r.get("which") for r in rows if r.get("part") == "part_done" and r.get("complete") is True}
+        started = {
+            r.get("part")
+            for r in rows
+            if r.get("part") in (DECODE_PART, CONC_PART, MIXED_PART)
+        }
+        done = {
+            r.get("which")
+            for r in rows
+            if r.get("part") == "part_done" and r.get("complete") is True
+        }
         files.append(
             CellFile(
                 cell,
@@ -468,14 +492,26 @@ def load_run(root, manifest: dict) -> Run:
         and SUPERSEDED_TAG not in p.name
         and p.parent.name != BEHAVIOUR_DIR
         and _cell_key(p) not in skipped
-        and (not batches or not BATCH_ID.match(_batch_of(p.name)) or _batch_of(p.name) in batches)
+        and (
+            not batches
+            or not BATCH_ID.match(_batch_of(p.name))
+            or _batch_of(p.name) in batches
+        )
     ]
     behaviour = {}
     for p in sorted((root / BEHAVIOUR_DIR).glob("*.jsonl")):
         rows, errs = _read_jsonl(p)
         parse_errors += errs
         behaviour[p.stem] = rows
-    return Run(manifest, files, missing, extra, parse_errors, behaviour=behaviour, unsupported=unsupported)
+    return Run(
+        manifest,
+        files,
+        missing,
+        extra,
+        parse_errors,
+        behaviour=behaviour,
+        unsupported=unsupported,
+    )
 
 
 def is_num(x) -> bool:
@@ -508,9 +544,14 @@ def load_prompt_file_table() -> dict:
         if line.strip():
             sha, name = line.split(maxsplit=1)
             table[name.strip()] = sha
-    variant_manifest = Path(
-        os.environ.get("TFB_PROMPT_VARIANT_DIR", "/Volumes/Micron/yunshu-fullcmp/smoke-prompts")
-    ) / "manifest.json"
+    variant_manifest = (
+        Path(
+            os.environ.get(
+                "TFB_PROMPT_VARIANT_DIR", "/Volumes/Micron/yunshu-fullcmp/smoke-prompts"
+            )
+        )
+        / "manifest.json"
+    )
     if variant_manifest.is_file():
         for entry in json.loads(variant_manifest.read_text()).get("files", []):
             table[str(entry["file"])] = str(entry["sha256"])
@@ -531,7 +572,10 @@ def check_prompt_identity(run: Run) -> GuardResult:
     except (OSError, ValueError, KeyError, TypeError) as exc:
         res.checked += 1
         for cf in run.files:
-            res.fail(cf.cell["cell"], f"prompt sha table unreadable ({PROMPT_SHA_FILE}): {exc}")
+            res.fail(
+                cf.cell["cell"],
+                f"prompt sha table unreadable ({PROMPT_SHA_FILE}): {exc}",
+            )
         table = None
     for cf in run.files:
         if table is None:
@@ -548,7 +592,9 @@ def check_prompt_identity(run: Run) -> GuardResult:
             elif not isinstance(got, str) or not got:
                 problems.append(f"prompt_file_sha256 not recorded for {name!r}")
             elif got != want:
-                problems.append(f"prompt file {name!r} sha {got[:12]} != table {want[:12]}")
+                problems.append(
+                    f"prompt file {name!r} sha {got[:12]} != table {want[:12]}"
+                )
         for msg in sorted(set(problems)):
             res.fail(cf.cell["cell"], msg)
     groups = defaultdict(list)  # group -> [(cell id, engine, row)]
@@ -562,8 +608,12 @@ def check_prompt_identity(run: Run) -> GuardResult:
     for group, items in groups.items():
         res.checked += 1
         seen = set()
-        pts = defaultdict(set)  # engine -> engine-reported prompt token counts (informational)
-        image_ids = defaultdict(set)  # piece name -> distinct values across the group's image rows
+        pts = defaultdict(
+            set
+        )  # engine -> engine-reported prompt token counts (informational)
+        image_ids = defaultdict(
+            set
+        )  # piece name -> distinct values across the group's image rows
         for cell, eng, r in items:
             sha, pt = r.get("prompt_ids_sha"), r.get("pt")
             if not isinstance(sha, str) or not sha or not isinstance(pt, int):
@@ -578,8 +628,13 @@ def check_prompt_identity(run: Run) -> GuardResult:
                     image_ids["image"].add(r.get("image_sha256"))
                 if r.get("text_tokens") is not None:
                     image_ids["text_tokens"].add(r.get("text_tokens"))
-                if not isinstance(r.get("image_parts"), int) or r.get("image_parts") < 1:
-                    res.fail(cell, f"[{eng}] image cell without a recorded image part count")
+                if (
+                    not isinstance(r.get("image_parts"), int)
+                    or r.get("image_parts") < 1
+                ):
+                    res.fail(
+                        cell, f"[{eng}] image cell without a recorded image part count"
+                    )
                 continue
             # the request is what must match: engines render the chat template themselves, so
             # their prompt token count (pt) legitimately differs by a few special tokens
@@ -597,12 +652,16 @@ def check_prompt_identity(run: Run) -> GuardResult:
             base = min((v[0] for v in counts.values() if v), default=0)
             res.notes.append(
                 f"template delta {group}: "
-                + ", ".join(f"{e} {v}({v[0] - base:+d})" for e, v in sorted(counts.items()))
+                + ", ".join(
+                    f"{e} {v}({v[0] - base:+d})" for e, v in sorted(counts.items())
+                )
             )
         bad = {k: sorted(map(str, v)) for k, v in image_ids.items() if len(v) > 1}
         if bad:
             for cell in sorted(cells_of[group]):
-                res.fail(cell, f"group {group}: engines disagree on the image prompt: {bad}")
+                res.fail(
+                    cell, f"group {group}: engines disagree on the image prompt: {bad}"
+                )
     return res
 
 
@@ -637,7 +696,8 @@ def check_provenance_identity(run: Run) -> GuardResult:
             # conc requests are a fixed prose/code mix by design (tfbench concurrent_prompt): their
             # kind is "mixed", so only ctx is compared for them.
             kind_ok = (
-                r.get("part") in (CONC_PART, MIXED_PART) or r.get("kind") == cf.cell["kind"]
+                r.get("part") in (CONC_PART, MIXED_PART)
+                or r.get("kind") == cf.cell["kind"]
             )
             if r.get("ctx") != cf.cell["ctx"] or not kind_ok:
                 res.fail(cf.cell["cell"], "ctx/kind differs from the planned cell")
@@ -819,7 +879,10 @@ def check_record_count(run: Run) -> GuardResult:
             reqs = rec.get("requests")
             if not isinstance(reqs, list) or len(reqs) != rec.get("n"):
                 got = len(reqs) if isinstance(reqs, list) else "no"
-                res.fail(cell, f"r{cf.rep}: {rec.get('part')} record has {got} requests, n={rec.get('n')}")
+                res.fail(
+                    cell,
+                    f"r{cf.rep}: {rec.get('part')} record has {got} requests, n={rec.get('n')}",
+                )
         exp = cf.cell["expected_records"]  # per rep file (fullcmp_run.expected_records)
         if len(cf.rows) != exp:
             res.fail(cell, f"r{cf.rep}: {len(cf.rows)} request rows, expected {exp}")
@@ -830,9 +893,15 @@ def check_record_count(run: Run) -> GuardResult:
             )
         # a request-family reply ends where its shape ends (a tool call, a JSON object): its
         # validity is check_family_validity's job, so only the stream's completeness is checked here
-        family = fm.is_family_cell(cf.cell.get("kind"), cf.cell.get("thinking"), cf.cell.get("media"))
+        family = fm.is_family_cell(
+            cf.cell.get("kind"), cf.cell.get("thinking"), cf.cell.get("media")
+        )
         for r in cf.rows:
-            if r.get("finish") not in ("stop", "length", "tool_calls") if family else r.get("finish") not in ("stop", "length"):
+            if (
+                r.get("finish") not in ("stop", "length", "tool_calls")
+                if family
+                else r.get("finish") not in ("stop", "length")
+            ):
                 res.fail(
                     cell,
                     f"r{cf.rep} {r.get('phase')}: incomplete stream (finish={r.get('finish')!r})",
@@ -853,7 +922,11 @@ def _concurrent_probe_responses(path) -> list | None:
     """The concurrent probe's responses of a cell (part=probe_conc rows, in rid order), or None when the
     cell has none (fail closed: a probe-only engine without its probe cannot be verified)."""
     rows = []
-    for line in (Path(path).read_text(errors="replace").splitlines() if Path(path).is_file() else []):
+    for line in (
+        Path(path).read_text(errors="replace").splitlines()
+        if Path(path).is_file()
+        else []
+    ):
         try:
             r = json.loads(line)
         except ValueError:
@@ -882,7 +955,9 @@ def check_engaged_mode(run: Run) -> GuardResult:
         want, cell = cf.cell["spec_mode"], cf.cell["cell"]
         if not want:
             # no expected mode in the manifest: a violation, never a crash (fail closed)
-            res.fail(cell, f"r{cf.rep}: manifest has no expected spec mode for this cell")
+            res.fail(
+                cell, f"r{cf.rep}: manifest has no expected spec mode for this cell"
+            )
             continue
         engine = cf.cell.get("engine")
         concurrent_records = fe.read_concurrent_records(cf.path)
@@ -891,29 +966,47 @@ def check_engaged_mode(run: Run) -> GuardResult:
             log = slice_path.read_text(errors="replace") if slice_path.is_file() else ""
             if bool(concurrent_records):
                 # a Yunshu concurrent cell: its requests' counters or the rounds in the slice decide
-                ev, _ = fe.concurrent_check(table, engine, want, log, concurrent_records,
-                                            h.get("server_log_ready_offset"),
-                                            probe_responses=_concurrent_probe_responses(cf.path))
+                ev, _ = fe.concurrent_check(
+                    table,
+                    engine,
+                    want,
+                    log,
+                    concurrent_records,
+                    h.get("server_log_ready_offset"),
+                    probe_responses=_concurrent_probe_responses(cf.path),
+                )
             else:
                 ev = fe.yunshu_runner_evidence(log, h.get("server_log_ready_offset"))
             m = None
         else:
             if table is None:
-                res.fail(cell, f"r{cf.rep}: engaged evidence table missing or malformed (fail closed)")
+                res.fail(
+                    cell,
+                    f"r{cf.rep}: engaged evidence table missing or malformed (fail closed)",
+                )
                 continue
             m = fe.mode_entry(table, engine, want)
             if m is None:
-                res.fail(cell, f"r{cf.rep}: no evidence entry for {engine}/{want} (fail closed)")
+                res.fail(
+                    cell,
+                    f"r{cf.rep}: no evidence entry for {engine}/{want} (fail closed)",
+                )
                 continue
             slice_path = server_log_slice_path(cf.path)
             log = slice_path.read_text(errors="replace") if slice_path.is_file() else ""
             ready = h.get("server_log_ready_offset")
             if not isinstance(ready, int):
-                res.fail(cell, f"r{cf.rep}: server_log_ready_offset missing (fail closed)")
+                res.fail(
+                    cell, f"r{cf.rep}: server_log_ready_offset missing (fail closed)"
+                )
                 continue
             # the probe's response (mlx-vlm): the audit re-evaluates from the recorded part=probe row
             probe_row = None
-            for x in (cf.path.read_text(errors="replace").splitlines() if cf.path.is_file() else []):
+            for x in (
+                cf.path.read_text(errors="replace").splitlines()
+                if cf.path.is_file()
+                else []
+            ):
                 try:
                     r = json.loads(x)
                 except ValueError:
@@ -921,22 +1014,46 @@ def check_engaged_mode(run: Run) -> GuardResult:
                 if r.get("part") == "probe":
                     probe_row = r
                     break
-            probe_response = {"timings": probe_row.get("timings")} if probe_row else None
+            probe_response = (
+                {"timings": probe_row.get("timings")} if probe_row else None
+            )
             if bool(concurrent_records):
                 # concurrent cell: the shared verdict (fe.concurrent_check), the same one tfbench ran in-job
-                ev, _ = fe.concurrent_check(table, engine, want, log, concurrent_records, ready,
-                                            probe_responses=_concurrent_probe_responses(cf.path))
+                ev, _ = fe.concurrent_check(
+                    table,
+                    engine,
+                    want,
+                    log,
+                    concurrent_records,
+                    ready,
+                    probe_responses=_concurrent_probe_responses(cf.path),
+                )
             else:
-                ev = fe.evaluate(engine, want, log, cf.rows, table,
-                                 probe_text=h.get("engine_probe"), ready_offset=ready,
-                                 probe_response=probe_response)
+                ev = fe.evaluate(
+                    engine,
+                    want,
+                    log,
+                    cf.rows,
+                    table,
+                    probe_text=h.get("engine_probe"),
+                    ready_offset=ready,
+                    probe_response=probe_response,
+                )
         got = ev["engaged_mode"]
         if got == fe.UNVERIFIED:
             kind = ev.get("evidence_kind")
-            why = "loaded only (startup line, no per-request evidence)" if kind == "startup_only" else "no evidence"
+            why = (
+                "loaded only (startup line, no per-request evidence)"
+                if kind == "startup_only"
+                else "no evidence"
+            )
             res.fail(cell, f"r{cf.rep}: engaged mode unverified: {why}")
         elif got != want and not (
-            (bool(concurrent_records) and got == "ar" and str(ev.get("label") or "").startswith("ar ("))
+            (
+                bool(concurrent_records)
+                and got == "ar"
+                and str(ev.get("label") or "").startswith("ar (")
+            )
             # a constrained kind cell (json-schema / tool-chat grammar) the engine decodes without drafting: the
             # evidence is its own feature line + no per-request spec line (fullcmp_engaged._constrained_ar)
             or (got == "ar" and ev.get("evidence_kind") == "constrained_ar")
@@ -945,38 +1062,63 @@ def check_engaged_mode(run: Run) -> GuardResult:
             # concurrent path does not draft ('ar (...)') passes with that label carried into the table
 
             # a Yunshu concurrent cell's derived mode is the evidence's (ar when its requests do not draft)
-            res.fail(cell, f"r{cf.rep}: engaged evidence says {got!r}, configured {want!r}")
+            res.fail(
+                cell, f"r{cf.rep}: engaged evidence says {got!r}, configured {want!r}"
+            )
         for key in ("requested_spec_mode", "spec_mode_expected"):
             if h.get(key) != want:
                 res.fail(cell, f"r{cf.rep}: {key}={h.get(key)!r}, configured {want!r}")
         if not bool(concurrent_records) and h.get("engaged_spec_mode") != got:
-            res.fail(cell, f"r{cf.rep}: header engaged_spec_mode={h.get('engaged_spec_mode')!r}, evidence says {got!r}")
+            res.fail(
+                cell,
+                f"r{cf.rep}: header engaged_spec_mode={h.get('engaged_spec_mode')!r}, evidence says {got!r}",
+            )
         if not (bool(concurrent_records)):
             # single-request cells: the header's evidence line and source must be the evidence's. Concurrent cells
             # take their evidence only from fe.concurrent_check (the header carries the single-request evidence)
             if h.get("engaged_log_line") != ev["matched_line"]:
                 res.fail(cell, f"r{cf.rep}: engaged_log_line is not the evidence line")
-            if not fe.is_yunshu(engine) and h.get("engaged_evidence_source") != ev.get("source"):
-                res.fail(cell, f"r{cf.rep}: engaged_evidence_source={h.get('engaged_evidence_source')!r}, evidence says {ev.get('source')!r}")
+            if not fe.is_yunshu(engine) and h.get("engaged_evidence_source") != ev.get(
+                "source"
+            ):
+                res.fail(
+                    cell,
+                    f"r{cf.rep}: engaged_evidence_source={h.get('engaged_evidence_source')!r}, evidence says {ev.get('source')!r}",
+                )
         if fe.is_yunshu(engine):
             # Yunshu's runner line is its own evidence and its records carry attr.accepted (layer-1)
             # conc / mixed rows keep their acceptance in the record's per-request spec, not attr: the
             # concurrent verdict's per-row values are the evidence for them (positive = drafted)
             row_values = [row.get("value") for row in ev["stats"].get("per_row", [])]
-            if not any(isinstance(v, (int, float)) and v > 0 for v in row_values) and (
-                problem := fe.acceptance_problem(got, {}, cf.rows)
-            ) is not None:
+            if (
+                not any(isinstance(v, (int, float)) and v > 0 for v in row_values)
+                and (problem := fe.acceptance_problem(got, {}, cf.rows)) is not None
+            ):
                 res.fail(cell, f"r{cf.rep}: {problem}")
-        elif (got not in fe.AR_MODES and got != fe.UNVERIFIED and not fe.acceptance_proven(ev)
-              and not str(ev.get("label") or "").startswith(f"{got} (0% drafted")):
+        elif (
+            got not in fe.AR_MODES
+            and got != fe.UNVERIFIED
+            and not fe.acceptance_proven(ev)
+            and not str(ev.get("label") or "").startswith(f"{got} (0% drafted")
+        ):
             # one verdict: the evidence evaluation (per measured row / probe); the attr record fields
             # are not populated for these engines and are not read here
-            res.fail(cell, f"r{cf.rep}: speculative mode {got!r} without per-request acceptance in the evidence")
+            res.fail(
+                cell,
+                f"r{cf.rep}: speculative mode {got!r} without per-request acceptance in the evidence",
+            )
         if not fe.is_yunshu(engine) and got not in fe.AR_MODES and got != fe.UNVERIFIED:
             # concurrent records (part conc / mixed): the shared verdict, fail closed per request
             concurrent = fe.read_concurrent_records(cf.path)
-            _cev, cproblems = fe.concurrent_check(table, engine, want, log, concurrent, ready,
-                                                  probe_responses=_concurrent_probe_responses(cf.path))
+            _cev, cproblems = fe.concurrent_check(
+                table,
+                engine,
+                want,
+                log,
+                concurrent,
+                ready,
+                probe_responses=_concurrent_probe_responses(cf.path),
+            )
             for problem in cproblems:
                 res.fail(cell, f"r{cf.rep}: {problem}")
         for row in ev["stats"].get("per_row", []):
@@ -1000,10 +1142,14 @@ def _observe_problems(header: dict) -> list[str]:
         out.append("profile field missing or not bool")
     if isinstance(obs, bool) and isinstance(prof, bool):
         if obs != prof:
-            out.append(f"observe={obs} but profile={prof} (timed rows observe false, profile rows true)")
+            out.append(
+                f"observe={obs} but profile={prof} (timed rows observe false, profile rows true)"
+            )
         want_env = "1" if obs else None
         if header.get("yunshu_observe") != want_env:
-            out.append(f"yunshu_observe={header.get('yunshu_observe')!r}, observe={obs}")
+            out.append(
+                f"yunshu_observe={header.get('yunshu_observe')!r}, observe={obs}"
+            )
     return out
 
 
@@ -1060,12 +1206,17 @@ def check_weight_identity(run: Run) -> GuardResult:
             continue
         entries = [e for e in w if isinstance(e, dict)]
         for e in entries:
-            has_bits = isinstance(e.get("bits"), int) and isinstance(e.get("group_size"), int)
+            has_bits = isinstance(e.get("bits"), int) and isinstance(
+                e.get("group_size"), int
+            )
             if not (
                 re.fullmatch(r"[0-9a-f]{64}", str(e.get("sha256")))
                 and (has_bits or isinstance(e.get("quant"), str))
             ):
-                res.fail(cell, f"r{cf.rep}: weight entry lacks sha256 and bits/group_size (or a GGUF quant)")
+                res.fail(
+                    cell,
+                    f"r{cf.rep}: weight entry lacks sha256 and bits/group_size (or a GGUF quant)",
+                )
         # the files the launch loads (bench_engines is the one source): a GGUF engine whose header
         # lists safetensors ran with the wrong provenance; its note must say so, never 'same weights'
         try:
@@ -1076,10 +1227,16 @@ def check_weight_identity(run: Run) -> GuardResult:
         if want:
             names = sorted(str(e.get("file")) for e in entries)
             if names != sorted(os.path.basename(p) for p in want):
-                res.fail(cell, f"r{cf.rep}: header weights {names} are not the files the launch loads")
+                res.fail(
+                    cell,
+                    f"r{cf.rep}: header weights {names} are not the files the launch loads",
+                )
             note = bench_engines.weights_note(hid)
             if h.get("weights_note") != note:
-                res.fail(cell, f"r{cf.rep}: weights_note {h.get('weights_note')!r} must be {note!r}")
+                res.fail(
+                    cell,
+                    f"r{cf.rep}: weights_note {h.get('weights_note')!r} must be {note!r}",
+                )
         canon = json.dumps(
             sorted(
                 json.dumps([e.get("sha256"), e.get("bits"), e.get("group_size")])
@@ -1143,18 +1300,33 @@ def check_cold_cache(run: Run) -> GuardResult:
                 # (min cached == 0 over the trial); every request's cached stays within its prompt tokens.
                 pt = r.get("pt")
                 if isinstance(cached, bool) or not isinstance(cached, int):
-                    res.fail(cell, f"r{cf.rep} conc-same: cached count not recorded (fail closed)")
+                    res.fail(
+                        cell,
+                        f"r{cf.rep} conc-same: cached count not recorded (fail closed)",
+                    )
                 elif isinstance(pt, int) and cached > pt:
-                    res.fail(cell, f"r{cf.rep} conc-same: cached={cached} > prompt tokens {pt}")
+                    res.fail(
+                        cell,
+                        f"r{cf.rep} conc-same: cached={cached} > prompt tokens {pt}",
+                    )
                 else:
-                    same_groups.setdefault((cf.rep, cf.cell["cell"], r.get("trial")), []).append(cached)
+                    same_groups.setdefault(
+                        (cf.rep, cf.cell["cell"], r.get("trial")), []
+                    ).append(cached)
             elif phase in ("conc", "mixed"):
                 # concurrent and mixed requests: every trial's prompts are new to the server (the
                 # trial salt), so no request may hit the prefix cache (2026-11-04: trial 1 of a mixed
                 # cell was cached 8192 tokens on yunshu).
                 if cached is None:
-                    res.fail(cell, f"r{cf.rep} {phase}: cached count not recorded (fail closed)")
-                elif isinstance(cached, bool) or not isinstance(cached, int) or cached > allowed:
+                    res.fail(
+                        cell,
+                        f"r{cf.rep} {phase}: cached count not recorded (fail closed)",
+                    )
+                elif (
+                    isinstance(cached, bool)
+                    or not isinstance(cached, int)
+                    or cached > allowed
+                ):
                     res.fail(
                         cell,
                         f"r{cf.rep} {phase}: cached={cached!r}, must be server-reported 0 "
@@ -1169,14 +1341,24 @@ def check_cold_cache(run: Run) -> GuardResult:
                 if no_tier is not None:
                     # evidence says this engine has no disk tier as launched: a miss is the expected outcome,
                     # labelled; a hit would contradict the evidence (classification wrong), so it fails
-                    if cached == 0 and isinstance(cached, int) and not isinstance(cached, bool):
-                        res.notes.append(f"UNSUPPORTED {cell} r{cf.rep} restart: cached=0 ({no_tier})")
+                    if (
+                        cached == 0
+                        and isinstance(cached, int)
+                        and not isinstance(cached, bool)
+                    ):
+                        res.notes.append(
+                            f"UNSUPPORTED {cell} r{cf.rep} restart: cached=0 ({no_tier})"
+                        )
                     else:
                         res.fail(
                             cell,
                             f"r{cf.rep} restart: cached={cached!r} but the evidence says no disk tier ({no_tier})",
                         )
-                elif isinstance(cached, bool) or not isinstance(cached, int) or cached <= 0:
+                elif (
+                    isinstance(cached, bool)
+                    or not isinstance(cached, int)
+                    or cached <= 0
+                ):
                     res.fail(
                         cell,
                         f"r{cf.rep} restart: cached={cached!r}, the restarted server must hit "
@@ -1201,7 +1383,9 @@ def check_gpu_exclusive_rotation(run: Run) -> GuardResult:
     """Guard 9: each job ran alone on the GPU; engines interleave in rotated order per rep."""
     res = GuardResult("gpu_exclusive_rotation")
     slots = defaultdict(list)  # (group, rep) -> [(start, end, engine, cell)]
-    untimed = defaultdict(set)  # (group, rep) -> engines whose cells have no timestamps (failed jobs)
+    untimed = defaultdict(
+        set
+    )  # (group, rep) -> engines whose cells have no timestamps (failed jobs)
     for cf in run.files:
         h = cf.header
         if h is None:
@@ -1222,8 +1406,12 @@ def check_gpu_exclusive_rotation(run: Run) -> GuardResult:
             res.fail(cell, f"r{cf.rep}: job timestamps missing or not start < end")
             continue
         slot = getattr(cf, "slot", None)
-        order_t = slot[0] if slot else s  # a quiet-flagged rerun keeps its original slot
-        slots[(cf.cell["group"], cf.rep)].append((s, e, cf.cell["engine"], cell, order_t))
+        order_t = (
+            slot[0] if slot else s
+        )  # a quiet-flagged rerun keeps its original slot
+        slots[(cf.cell["group"], cf.rep)].append(
+            (s, e, cf.cell["engine"], cell, order_t)
+        )
     for (group, rep), items in sorted(slots.items()):
         res.checked += 1
         items.sort()
@@ -1249,10 +1437,15 @@ def check_gpu_exclusive_rotation(run: Run) -> GuardResult:
         if [x for x in observed if x not in planned]:
             res.fail(anchor, f"rep {rep}: observed engines not in the plan: {observed}")
         elif observed != expected:
-            res.fail(anchor, f"rep {rep}: interleave {observed} != planned order of the completed engines {expected}")
+            res.fail(
+                anchor,
+                f"rep {rep}: interleave {observed} != planned order of the completed engines {expected}",
+            )
     for (group, rep), engines in sorted(untimed.items()):
         for eng in sorted(engines):
-            res.notes.append(f"rep {rep} group {group}: engine {eng} has no job timestamps (failed job; reported once)")
+            res.notes.append(
+                f"rep {rep} group {group}: engine {eng} has no job timestamps (failed job; reported once)"
+            )
     return res
 
 
@@ -1278,16 +1471,26 @@ def check_output_sha(run: Run) -> GuardResult:
         prompts[key].add(c["prompt_id"])
         cells_of[key].append(c["cell"])
         if re.search(r"\.v[1-9]\d*$", str(c.get("id", ""))):
-            variant_planned[key] = True  # the manifest plans a second prompt variant for this group
+            variant_planned[key] = (
+                True  # the manifest plans a second prompt variant for this group
+            )
     for key, ids in prompts.items():
         res.checked += 1
         if variant_planned[key] and len(ids) < 2:
             for cid in cells_of[key]:
-                res.fail(cid, f"variants planned for {key} but only {len(ids)} prompt id; need >= 2")
+                res.fail(
+                    cid,
+                    f"variants planned for {key} but only {len(ids)} prompt id; need >= 2",
+                )
     # cross-engine fairness: one prompt file sha per (model, ctx, kind) group across the engines that ran it
     shas = defaultdict(lambda: defaultdict(set))
     for cf in run.files:
-        key = (cf.cell.get("model"), cf.cell.get("ctx"), cf.cell.get("kind"), cf.cell.get("prompt_id"))
+        key = (
+            cf.cell.get("model"),
+            cf.cell.get("ctx"),
+            cf.cell.get("kind"),
+            cf.cell.get("prompt_id"),
+        )
         for r in cf.rows:
             if r.get("prompt_file_sha256"):
                 shas[key][cf.cell.get("engine")].add(r["prompt_file_sha256"])
@@ -1295,8 +1498,10 @@ def check_output_sha(run: Run) -> GuardResult:
         res.checked += 1
         all_shas = set().union(*by_engine.values()) if by_engine else set()
         if len(all_shas) > 1:
-            res.fail(next(iter(cells_of.get(key, ["?"]))),
-                     f"prompt file sha differs across engines for {key}: {sorted(x[:12] for x in all_shas)}")
+            res.fail(
+                next(iter(cells_of.get(key, ["?"]))),
+                f"prompt file sha differs across engines for {key}: {sorted(x[:12] for x in all_shas)}",
+            )
     return res
 
 
@@ -1315,7 +1520,10 @@ def check_family_validity(run: Run) -> GuardResult:
             res.checked += 1
             if r.get("valid") is not True:
                 why = r.get("invalid_reason") or "validity not recorded"
-                res.fail(c["cell"], f"r{cf.rep} {r.get('phase')}: family reply invalid: {why}")
+                res.fail(
+                    c["cell"],
+                    f"r{cf.rep} {r.get('phase')}: family reply invalid: {why}",
+                )
     # zero checked rows pass vacuously only when the manifest has no family cell; a family cell in
     # the manifest with no audited rows means its replies were never validated, which fails closed
     family_cells = [
@@ -1381,12 +1589,22 @@ def check_launch_concurrency(run: Run, res: GuardResult) -> None:
         except ValueError:
             ok = False
         if not ok:
-            res.fail(cell, f"r{cf.rep}: concurrent cell N={n} launched with {flag} {got!r} (needs >= {n})")
+            res.fail(
+                cell,
+                f"r{cf.rep}: concurrent cell N={n} launched with {flag} {got!r} (needs >= {n})",
+            )
         if str(cf.cell.get("engine")).startswith("tf-"):
             log = Path(str(cf.path)[: -len(".jsonl")] + ".server.log")
-            streams = [int(m[0]) for m in STREAMS_RE.findall(log.read_text(errors="replace"))] if log.is_file() else []
+            streams = (
+                [int(m[0]) for m in STREAMS_RE.findall(log.read_text(errors="replace"))]
+                if log.is_file()
+                else []
+            )
             if streams and max(streams) < n:
-                res.fail(cell, f"r{cf.rep}: the server started {max(streams)} streams for N={n}")
+                res.fail(
+                    cell,
+                    f"r{cf.rep}: the server started {max(streams)} streams for N={n}",
+                )
 
 
 def check_fairness_controls(run: Run) -> GuardResult:
@@ -1420,7 +1638,10 @@ def check_fairness_controls(run: Run) -> GuardResult:
                 # genconfig cells run the model's own generation config (temperature/top_p from its
                 # generation_config.json, not greedy): only the greedy requirement is waived
                 if not is_num(t) or r.get("sampling") not in (None, "genconfig"):
-                    res.fail(cf.cell["cell"], f"genconfig cell: temperature {t!r}, sampling {r.get('sampling')!r}; the model's generation config required")
+                    res.fail(
+                        cf.cell["cell"],
+                        f"genconfig cell: temperature {t!r}, sampling {r.get('sampling')!r}; the model's generation config required",
+                    )
                 continue
             if not (is_num(t) and t == 0):
                 res.fail(cf.cell["cell"], f"temperature {t!r}; greedy (0) required")
@@ -1546,10 +1767,13 @@ def check_quiet_machine(run: Run) -> GuardResult:
                 and h.get("name") not in noise
             ]
             if total >= limit or violators:
-                holders = ", ".join(
-                    f"{h.get('name')} (pid {h.get('pid')}, {h.get('pct')}%)"
-                    for h in violators
-                ) or "no single holder"
+                holders = (
+                    ", ".join(
+                        f"{h.get('name')} (pid {h.get('pid')}, {h.get('pct')}%)"
+                        for h in violators
+                    )
+                    or "no single holder"
+                )
                 res.fail(
                     cell,
                     f"r{cf.rep}: {key} foreign CPU {total}% (limit {limit}%), "
@@ -1712,7 +1936,9 @@ def check_attribution_fields(run: Run) -> GuardResult:
     return res
 
 
-BEHAVIOUR_DIR = "behaviour"  # <root>/behaviour/<engine>.jsonl: B4 checks (fullcmp_behaviour.py)
+BEHAVIOUR_DIR = (
+    "behaviour"  # <root>/behaviour/<engine>.jsonl: B4 checks (fullcmp_behaviour.py)
+)
 
 
 def check_behaviour(run: Run) -> GuardResult:
@@ -1736,7 +1962,9 @@ def check_behaviour(run: Run) -> GuardResult:
             if row is None:
                 res.fail(f"{eng}.{check}", "behaviour check not recorded")
             elif row.get("status") != status:
-                reason = row.get("reason") or json.dumps(row.get("detail"), sort_keys=True)
+                reason = row.get("reason") or json.dumps(
+                    row.get("detail"), sort_keys=True
+                )
                 res.fail(
                     f"{eng}.{check}",
                     f"status {row.get('status')!r}, expected {status!r}: {reason}",
@@ -1766,27 +1994,52 @@ def check_usage_fields(run: Run) -> GuardResult:
                 if isinstance(v, bool) or not isinstance(v, int) or v < 0:
                     res.fail(cell, f"r{cf.rep}: {key}={v!r} is not a recorded count")
             cached = r.get("cached")
-            if isinstance(cached, bool) or (cached is not None and not isinstance(cached, int)):
+            if isinstance(cached, bool) or (
+                cached is not None and not isinstance(cached, int)
+            ):
                 res.fail(cell, f"r{cf.rep}: cached={cached!r} is not a count")
             if cached is None and not str(r.get("cached_unavailable") or "").strip():
-                res.fail(cell, f"r{cf.rep}: cached is None with no cached_unavailable reason")
+                res.fail(
+                    cell, f"r{cf.rep}: cached is None with no cached_unavailable reason"
+                )
             if r.get("part") in (CONC_PART, MIXED_PART):
                 for key in ("dec_min", "dec_max", "dec_median", "fair_max_min", "agg"):
                     if r.get(key) is None:
-                        res.fail(cell, f"r{cf.rep}: conc aggregate {key} is missing or None")
+                        res.fail(
+                            cell, f"r{cf.rep}: conc aggregate {key} is missing or None"
+                        )
                 decs = r.get("per_req_dec_all")
-                if isinstance(decs, list) and decs and all(isinstance(d, (int, float)) for d in decs):
+                if (
+                    isinstance(decs, list)
+                    and decs
+                    and all(isinstance(d, (int, float)) for d in decs)
+                ):
                     if r.get("dec_min") != min(decs) or r.get("dec_max") != max(decs):
-                        res.fail(cell, f"r{cf.rep}: conc dec_min/dec_max differ from per-request decode")
+                        res.fail(
+                            cell,
+                            f"r{cf.rep}: conc dec_min/dec_max differ from per-request decode",
+                        )
                     if r.get("dec_median") != statistics.median(decs):
-                        res.fail(cell, f"r{cf.rep}: conc dec_median differs from per-request decode")
+                        res.fail(
+                            cell,
+                            f"r{cf.rep}: conc dec_median differs from per-request decode",
+                        )
                     if r.get("fair_max_min") != round(max(decs) / min(decs), 3):
-                        res.fail(cell, f"r{cf.rep}: conc fair_max_min differs from max/min")
+                        res.fail(
+                            cell, f"r{cf.rep}: conc fair_max_min differs from max/min"
+                        )
                 agg = r.get("agg") or {}
-                if agg.get("wall_s") and agg.get("total_tokens") is not None and agg.get("agg_tps") is not None:
+                if (
+                    agg.get("wall_s")
+                    and agg.get("total_tokens") is not None
+                    and agg.get("agg_tps") is not None
+                ):
                     want = agg["total_tokens"] / agg["wall_s"]
                     if abs(agg["agg_tps"] - want) > 0.01 * max(want, 1e-9) + 0.05:
-                        res.fail(cell, f"r{cf.rep}: conc agg_tps {agg['agg_tps']} != total/wall {want:.1f}")
+                        res.fail(
+                            cell,
+                            f"r{cf.rep}: conc agg_tps {agg['agg_tps']} != total/wall {want:.1f}",
+                        )
     return res
 
 
@@ -1802,7 +2055,9 @@ def check_mixed_same_prompt(run: Run) -> GuardResult:
         for r in mixed:
             res.checked += 1
             if r.get("role") not in MIXED_ROLES:
-                res.fail(cell, f"r{cf.rep} mixed: role {r.get('role')!r} is not long/short")
+                res.fail(
+                    cell, f"r{cf.rep} mixed: role {r.get('role')!r} is not long/short"
+                )
             groups[r.get("trial")].append(r)
         for trial, rows in groups.items():
             longs = [r for r in rows if r.get("role") == "long"]
@@ -1816,14 +2071,19 @@ def check_mixed_same_prompt(run: Run) -> GuardResult:
             if r.get("part") == CONC_PART and r.get("same_prompt") is True:
                 res.checked += 1
                 if r.get("prompt_ids_sha") is None:
-                    res.fail(cell, f"r{cf.rep} same-prompt conc: prompt_ids_sha missing")
+                    res.fail(
+                        cell, f"r{cf.rep} same-prompt conc: prompt_ids_sha missing"
+                    )
         same = defaultdict(set)
         for r in cf.rows:
             if r.get("part") == CONC_PART and r.get("same_prompt") is True:
                 same[r.get("trial")].add(r.get("prompt_ids_sha"))
         for trial, shas in same.items():
             if len(shas) != 1:
-                res.fail(cell, f"r{cf.rep} same-prompt conc trial {trial}: {len(shas)} prompts")
+                res.fail(
+                    cell,
+                    f"r{cf.rep} same-prompt conc trial {trial}: {len(shas)} prompts",
+                )
     return res
 
 
@@ -1843,16 +2103,24 @@ def check_harness_identity(run: Run) -> GuardResult:
         head = cf.header or {}
         cell = cf.cell["cell"]
         if head.get("harness_dirty") is not False:
-            res.fail(cell, f"r{cf.rep}: harness_dirty is {head.get('harness_dirty')!r}, must be false")
+            res.fail(
+                cell,
+                f"r{cf.rep}: harness_dirty is {head.get('harness_dirty')!r}, must be false",
+            )
         commit = head.get("harness_commit")
         if not commit:
-            res.fail(cell, f"r{cf.rep}: header has no harness_commit (not run from a snapshot)")
+            res.fail(
+                cell,
+                f"r{cf.rep}: header has no harness_commit (not run from a snapshot)",
+            )
         by_batch[_batch_of(cell)].append((cell, commit))
     for batch, items in sorted(by_batch.items()):
         commits = sorted({c for _, c in items if c})
         if len(commits) > 1:
             cells = ", ".join(f"{c} -> {m}" for c, m in items)
-            res.fail(batch, f"batch has {len(commits)} harness commits {commits}: {cells}")
+            res.fail(
+                batch, f"batch has {len(commits)} harness commits {commits}: {cells}"
+            )
     return res
 
 

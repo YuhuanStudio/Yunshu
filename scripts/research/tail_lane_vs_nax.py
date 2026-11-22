@@ -35,9 +35,15 @@ def summarize(times: list[float]) -> float:
 def model_total_ms(per_shape_ms: dict[str, float]) -> dict[str, float]:
     """Sum of ms x layers; the down projection counted once (min/max over its bit width)."""
     lay = {n: L for n, _, _, _, L in SHAPES}
-    base = sum(per_shape_ms[n] * lay[n] for n in per_shape_ms if not n.startswith("mlp.down"))
+    base = sum(
+        per_shape_ms[n] * lay[n] for n in per_shape_ms if not n.startswith("mlp.down")
+    )
     d = [per_shape_ms[n] * lay[n] for n in per_shape_ms if n.startswith("mlp.down")]
-    return {"low": base + min(d), "high": base + max(d)} if d else {"low": base, "high": base}
+    return (
+        {"low": base + min(d), "high": base + max(d)}
+        if d
+        else {"low": base, "high": base}
+    )
 
 
 def main() -> None:

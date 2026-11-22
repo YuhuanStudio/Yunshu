@@ -36,8 +36,17 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
     ap.add_argument("--layer", type=int, default=0)
-    ap.add_argument("--short", default="64,100,896,960,1984", help="comma list of run lengths compared with --long")
-    ap.add_argument("--scale", type=float, default=1.0, help="multiplier of the unit-variance inputs; row 0 channel 0 gets an outlier")
+    ap.add_argument(
+        "--short",
+        default="64,100,896,960,1984",
+        help="comma list of run lengths compared with --long",
+    )
+    ap.add_argument(
+        "--scale",
+        type=float,
+        default=1.0,
+        help="multiplier of the unit-variance inputs; row 0 channel 0 gets an outlier",
+    )
     ap.add_argument("--long", type=int, default=2048)
     a = ap.parse_args()
     import mlx.core as mx
@@ -53,7 +62,9 @@ def main() -> None:
     print("gate type", type(mlp.gate).__name__, flush=True)
     dim = int(lm.model.args.hidden_size)
     x = (mx.array(make_inputs(a.long, dim)) * (2 * a.scale)).astype(mx.bfloat16)
-    x = x * (1.0 + 30.0 * (mx.arange(dim) % 97 == 0).astype(mx.bfloat16))  # a few outlier channels like real hidden states
+    x = x * (
+        1.0 + 30.0 * (mx.arange(dim) % 97 == 0).astype(mx.bfloat16)
+    )  # a few outlier channels like real hidden states
 
     def parts(block):
         gates = mlp.gate(block)

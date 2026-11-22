@@ -28,9 +28,11 @@ def run_case(d: int, g: int, n: int, t: int, seed: int) -> dict:
     q = mx.random.normal((1, KV_HEADS * g, t, d)).astype(mx.bfloat16)
     k = mx.random.normal((1, KV_HEADS, n, d)).astype(mx.bfloat16)
     v = mx.random.normal((1, KV_HEADS, n, d)).astype(mx.bfloat16)
-    scale = d ** -0.5
+    scale = d**-0.5
 
-    stock = mx.fast.scaled_dot_product_attention(q, k[:, :, :n], v[:, :, :n], scale=scale, mask="causal")
+    stock = mx.fast.scaled_dot_product_attention(
+        q, k[:, :, :n], v[:, :, :n], scale=scale, mask="causal"
+    )
     rows = []
     for i in range(t):
         kv_len = n - (t - 1 - i)
@@ -48,7 +50,9 @@ def run_case(d: int, g: int, n: int, t: int, seed: int) -> dict:
     equal = bool(mx.array_equal(stock, split).item())
     diff = mx.abs(stock.astype(mx.float32) - split.astype(mx.float32))
     max_abs = float(mx.max(diff).item())
-    rows_equal = [bool(mx.array_equal(stock[:, :, i : i + 1], rows[i]).item()) for i in range(t)]
+    rows_equal = [
+        bool(mx.array_equal(stock[:, :, i : i + 1], rows[i]).item()) for i in range(t)
+    ]
     return {"equal": equal, "rows_equal": rows_equal, "max_abs": max_abs}
 
 
@@ -62,9 +66,13 @@ def cases():
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--out", help="append JSON lines to this file as well as stdout")
-    ap.add_argument("--device-note", default=None, help="copied into every JSON line as 'device'")
+    ap.add_argument(
+        "--device-note", default=None, help="copied into every JSON line as 'device'"
+    )
     args = ap.parse_args()
 
     out_fh = open(args.out, "a") if args.out else None
@@ -99,7 +107,9 @@ def main() -> None:
         if out_fh:
             out_fh.close()
 
-    print("# smallest n at which any T first fails (rows: D, cols: g); '-' = never fails")
+    print(
+        "# smallest n at which any T first fails (rows: D, cols: g); '-' = never fails"
+    )
     print("D\\g " + "".join(f"{g:>8}" for g in GQA))
     for d in HEAD_DIMS:
         cells = []

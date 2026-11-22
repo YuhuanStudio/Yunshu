@@ -126,7 +126,9 @@ def _hid(engine: str) -> str:
     try:
         return be.tfbench_engine(engine)
     except KeyError as exc:
-        raise TableMiss(engine, f"bench_engines.MANIFEST_ENGINES has no harness id: {exc}") from exc
+        raise TableMiss(
+            engine, f"bench_engines.MANIFEST_ENGINES has no harness id: {exc}"
+        ) from exc
 
 
 def _is_yunshu(hid: str) -> bool:
@@ -154,7 +156,9 @@ def a_bench_engine(e, c):
 
 def a_launch_recipe(e, c):
     hid = _hid(e)
-    return be.build_launch(hid, 1, "/nonexistent-fullcmp-home", {})  # pure: no filesystem
+    return be.build_launch(
+        hid, 1, "/nonexistent-fullcmp-home", {}
+    )  # pure: no filesystem
 
 
 def a_required_paths(e, c):
@@ -166,7 +170,10 @@ def a_static_version(e, c):
     if _is_yunshu(hid):
         return ("pin", None)  # the Yunshu version comes from yunshu_pin.json
     if hid not in be.STATIC_VERSIONS:
-        raise TableMiss(hid, "bench_engines.STATIC_VERSIONS has no entry (version reported as unknown)")
+        raise TableMiss(
+            hid,
+            "bench_engines.STATIC_VERSIONS has no entry (version reported as unknown)",
+        )
     version = be.STATIC_VERSIONS[hid][0]
     if not version or version == "unknown":
         raise TableMiss(hid, f"STATIC_VERSIONS version is {version!r}")
@@ -185,7 +192,9 @@ def a_census_key(e, c):
     if _is_yunshu(hid):
         return "yunshu"
     if hid not in tb.FULLCMP_CENSUS_KEY:
-        raise TableMiss(hid, "tfbench.FULLCMP_CENSUS_KEY has no entry (no release date)")
+        raise TableMiss(
+            hid, "tfbench.FULLCMP_CENSUS_KEY has no entry (no release date)"
+        )
     return tb.FULLCMP_CENSUS_KEY[hid]
 
 
@@ -205,13 +214,21 @@ def a_release_date(e, c):
 
 def a_audit_pin(e, c):
     if c.pins is None:
-        raise TableMiss("census.json", f"build_pins failed: {c.pins_error or 'no census or pin'}")
+        raise TableMiss(
+            "census.json", f"build_pins failed: {c.pins_error or 'no census or pin'}"
+        )
     if e not in c.pins:
         raise TableMiss(e, "fullcmp_audit_manifest.build_pins has no entry")
     pin = c.pins[e]
-    missing = [k for k in ("version", "release_date", "binary_sha256", "install_path") if not pin.get(k)]
+    missing = [
+        k
+        for k in ("version", "release_date", "binary_sha256", "install_path")
+        if not pin.get(k)
+    ]
     if missing:
-        raise TableMiss(e, f"pin lacks {missing} (the launched file is not on disk or not recorded)")
+        raise TableMiss(
+            e, f"pin lacks {missing} (the launched file is not on disk or not recorded)"
+        )
     return pin
 
 
@@ -221,7 +238,10 @@ def a_audit_pin_version(e, c):
         return pin["version"]
     want = a_static_version(e, c)[0]
     if pin["version"] != want:
-        raise TableMiss(e, f"audit pin version {pin['version']!r} != runtime version {want!r} (header would fail)")
+        raise TableMiss(
+            e,
+            f"audit pin version {pin['version']!r} != runtime version {want!r} (header would fail)",
+        )
     return pin["version"]
 
 
@@ -235,7 +255,9 @@ def a_weights_group(e, c):
             raise TableMiss(e, "WEIGHT_GROUP is None with no WEIGHT_UNRESOLVED reason")
         raise Unresolved(f"weights unresolved: {reason}")
     if not fam.census_weights(c.census).get(group):
-        raise TableMiss(group, "census _meta.models has no sha256 for this weights group")
+        raise TableMiss(
+            group, "census _meta.models has no sha256 for this weights group"
+        )
     return group
 
 
@@ -243,11 +265,17 @@ def a_expected_mode(e, c):
     if fe.is_yunshu(e):
         mode = fam.YUNSHU_EXPECTED_MODE
     elif e not in fam.EXPECTED_MODE_PROBE:
-        raise TableMiss(e, "fullcmp_audit_manifest.EXPECTED_MODE_PROBE has no entry (the audit defaults to 'unverified')")
+        raise TableMiss(
+            e,
+            "fullcmp_audit_manifest.EXPECTED_MODE_PROBE has no entry (the audit defaults to 'unverified')",
+        )
     else:
         mode = fam.EXPECTED_MODE_PROBE[e]["expected_mode"]
     if mode == "unverified":
-        raise TableMiss(e, "expected spec mode is 'unverified': the engaged-mode guard fails every cell")
+        raise TableMiss(
+            e,
+            "expected spec mode is 'unverified': the engaged-mode guard fails every cell",
+        )
     return mode
 
 
@@ -255,7 +283,10 @@ def a_expected_mode_matches_bench(e, c):
     mode = a_expected_mode(e, c)
     bench_mode = be.ENGINES[_hid(e)].expected_mode
     if mode != bench_mode:
-        raise TableMiss(_hid(e), f"audit probe mode {mode!r} != bench_engines expected_mode {bench_mode!r}")
+        raise TableMiss(
+            _hid(e),
+            f"audit probe mode {mode!r} != bench_engines expected_mode {bench_mode!r}",
+        )
     return mode
 
 
@@ -269,10 +300,13 @@ def a_engaged_regex(e, c):
     patterns = [
         p["regex"]
         for p in fam.EXPECTED_MODE_PROBE[e].get("log_patterns", [])
-        if "regex" in p and "refus" not in str(p.get("meaning", "")) + str(p.get("note", "")).lower()
+        if "regex" in p
+        and "refus" not in str(p.get("meaning", "")) + str(p.get("note", "")).lower()
     ]
     if not patterns:
-        raise TableMiss(e, f"no engaged log pattern for mode {mode!r} (EXPECTED_MODE_PROBE)")
+        raise TableMiss(
+            e, f"no engaged log pattern for mode {mode!r} (EXPECTED_MODE_PROBE)"
+        )
     return patterns[0]
 
 
@@ -282,25 +316,44 @@ def a_engaged_evidence(e, c):
         raise TableMiss(EVIDENCE_NAME, "missing or malformed engaged evidence table")
     entry = fe.mode_entry(c.evidence, e, mode)
     if entry is None:
-        raise TableMiss(f"{e}/{mode}", "no engaged evidence entry for the expected mode")
-    if _is_yunshu(_hid(e)):  # Yunshu is judged by fullcmp_engaged.yunshu_runner_evidence (its runner line)
+        raise TableMiss(
+            f"{e}/{mode}", "no engaged evidence entry for the expected mode"
+        )
+    if _is_yunshu(
+        _hid(e)
+    ):  # Yunshu is judged by fullcmp_engaged.yunshu_runner_evidence (its runner line)
         return entry
     # the guard evaluates per measured row: a per-request item, or a startup-sufficient item (stock AR)
-    if not any(ev.get("per_request") or ev.get("startup_sufficient") for ev in entry.get("evidence", [])):
-        raise TableMiss(f"{e}/{mode}", "no per-request or startup-sufficient evidence item")
+    if not any(
+        ev.get("per_request") or ev.get("startup_sufficient")
+        for ev in entry.get("evidence", [])
+    ):
+        raise TableMiss(
+            f"{e}/{mode}", "no per-request or startup-sufficient evidence item"
+        )
     return entry
 
 
 def a_merge_mode(e, c):
     expected = a_expected_mode(e, c)
-    if fe.is_yunshu(e):  # the merge writes Yunshu's entry explicitly (fem.YUNSHU_ENTRY), not from ENGINE_MODE
+    if fe.is_yunshu(
+        e
+    ):  # the merge writes Yunshu's entry explicitly (fem.YUNSHU_ENTRY), not from ENGINE_MODE
         if expected not in fem.YUNSHU_ENTRY["modes"]:
-            raise TableMiss(e, f"fullcmp_engaged_merge.YUNSHU_ENTRY has no {expected!r} mode")
+            raise TableMiss(
+                e, f"fullcmp_engaged_merge.YUNSHU_ENTRY has no {expected!r} mode"
+            )
         return expected
     if e not in fem.ENGINE_MODE:
-        raise TableMiss(e, "fullcmp_engaged_merge.ENGINE_MODE has no entry (a rebuild drops this engine's evidence)")
+        raise TableMiss(
+            e,
+            "fullcmp_engaged_merge.ENGINE_MODE has no entry (a rebuild drops this engine's evidence)",
+        )
     if fem.ENGINE_MODE[e] != expected:
-        raise TableMiss(e, f"fullcmp_engaged_merge.ENGINE_MODE {fem.ENGINE_MODE[e]!r} != probe {expected!r}")
+        raise TableMiss(
+            e,
+            f"fullcmp_engaged_merge.ENGINE_MODE {fem.ENGINE_MODE[e]!r} != probe {expected!r}",
+        )
     return fem.ENGINE_MODE[e]
 
 
@@ -318,7 +371,10 @@ def a_attribution_from_harness(e, c):
     hid = _hid(e)
     got = be.manifest_id(hid)
     if got != e:
-        raise TableMiss(hid, f"manifest_id({hid!r}) is {got!r}: the attribution lookup would use the wrong schema")
+        raise TableMiss(
+            hid,
+            f"manifest_id({hid!r}) is {got!r}: the attribution lookup would use the wrong schema",
+        )
     return fa.engine_attr(got)
 
 
@@ -329,33 +385,138 @@ def a_perf_curve(e, c):
 def a_disk_cache(e, c):
     caps = fm.ENGINES[e].get("caps", {})
     if "disk_cache" not in caps:
-        raise Unresolved("caps.disk_cache not declared: restart cells run (silent default)")
+        raise Unresolved(
+            "caps.disk_cache not declared: restart cells run (silent default)"
+        )
     return caps["disk_cache"]
 
 
 TABLES: list[tuple[Table, object]] = [
     (Table("manifest entry", "fullcmp_manifest.ENGINES", "manifest id"), a_manifest),
-    (Table("harness id", "bench_engines.MANIFEST_ENGINES", "manifest id"), a_harness_id),
-    (Table("bench engine (expected_mode, kind)", "bench_engines.ENGINES", "bench id"), a_bench_engine),
+    (
+        Table("harness id", "bench_engines.MANIFEST_ENGINES", "manifest id"),
+        a_harness_id,
+    ),
+    (
+        Table(
+            "bench engine (expected_mode, kind)", "bench_engines.ENGINES", "bench id"
+        ),
+        a_bench_engine,
+    ),
     (Table("launch recipe", "bench_engines.build_launch", "bench id"), a_launch_recipe),
-    (Table("required paths", "bench_engines.required_paths", "bench id"), a_required_paths),
-    (Table("static version", "bench_engines.STATIC_VERSIONS", "bench id"), a_static_version),
-    (Table("census key (release date)", "tfbench.FULLCMP_CENSUS_KEY", "bench id"), a_census_key),
+    (
+        Table("required paths", "bench_engines.required_paths", "bench id"),
+        a_required_paths,
+    ),
+    (
+        Table("static version", "bench_engines.STATIC_VERSIONS", "bench id"),
+        a_static_version,
+    ),
+    (
+        Table("census key (release date)", "tfbench.FULLCMP_CENSUS_KEY", "bench id"),
+        a_census_key,
+    ),
     (Table("census entry", "census.json[key]", "census key"), a_census_entry),
-    (Table("release date (runtime)", "fullcmp_provenance.release_date", "census key + version"), a_release_date),
-    (Table("audit pin (version, date, sha, install)", "fullcmp_audit_manifest.build_pins", "manifest id"), a_audit_pin),
-    (Table("audit pin version = runtime version", "fullcmp_audit_manifest.build_pins", "manifest id"), a_audit_pin_version),
-    (Table("weights group (+ census sha)", "fullcmp_audit_manifest.WEIGHT_GROUP", "manifest id"), a_weights_group),
-    (Table("expected spec mode", "fullcmp_audit_manifest.EXPECTED_MODE_PROBE", "manifest id"), a_expected_mode),
-    (Table("expected mode = bench expected_mode", "fullcmp_audit_manifest.EXPECTED_MODE_PROBE", "manifest id"), a_expected_mode_matches_bench),
-    (Table("engaged regex (header)", "fullcmp_audit_manifest._expected", "manifest id"), a_engaged_regex),
-    (Table("engaged evidence (mode entry)", "fullcmp_engaged_evidence.json", "manifest id + mode"), a_engaged_evidence),
-    (Table("evidence builder mode", "fullcmp_engaged_merge.ENGINE_MODE", "manifest id"), a_merge_mode),
-    (Table("attribution schema (layer 1+2)", "fullcmp_attribution.ENGINE_OVERRIDES", "manifest id"), a_attribution),
-    (Table("attribution layers", "fullcmp_attribution.required_layer1/2", "manifest id"), a_attribution_layers),
-    (Table("attribution lookup from tfbench", "bench_engines.manifest_id", "bench id"), a_attribution_from_harness),
-    (Table("perf curve (planning)", "fullcmp_manifest.ENGINE_PERF", "manifest id"), a_perf_curve),
-    (Table("disk-tier flag (restart cells)", "fullcmp_manifest.ENGINES[caps].disk_cache", "manifest id"), a_disk_cache),
+    (
+        Table(
+            "release date (runtime)",
+            "fullcmp_provenance.release_date",
+            "census key + version",
+        ),
+        a_release_date,
+    ),
+    (
+        Table(
+            "audit pin (version, date, sha, install)",
+            "fullcmp_audit_manifest.build_pins",
+            "manifest id",
+        ),
+        a_audit_pin,
+    ),
+    (
+        Table(
+            "audit pin version = runtime version",
+            "fullcmp_audit_manifest.build_pins",
+            "manifest id",
+        ),
+        a_audit_pin_version,
+    ),
+    (
+        Table(
+            "weights group (+ census sha)",
+            "fullcmp_audit_manifest.WEIGHT_GROUP",
+            "manifest id",
+        ),
+        a_weights_group,
+    ),
+    (
+        Table(
+            "expected spec mode",
+            "fullcmp_audit_manifest.EXPECTED_MODE_PROBE",
+            "manifest id",
+        ),
+        a_expected_mode,
+    ),
+    (
+        Table(
+            "expected mode = bench expected_mode",
+            "fullcmp_audit_manifest.EXPECTED_MODE_PROBE",
+            "manifest id",
+        ),
+        a_expected_mode_matches_bench,
+    ),
+    (
+        Table(
+            "engaged regex (header)", "fullcmp_audit_manifest._expected", "manifest id"
+        ),
+        a_engaged_regex,
+    ),
+    (
+        Table(
+            "engaged evidence (mode entry)",
+            "fullcmp_engaged_evidence.json",
+            "manifest id + mode",
+        ),
+        a_engaged_evidence,
+    ),
+    (
+        Table(
+            "evidence builder mode", "fullcmp_engaged_merge.ENGINE_MODE", "manifest id"
+        ),
+        a_merge_mode,
+    ),
+    (
+        Table(
+            "attribution schema (layer 1+2)",
+            "fullcmp_attribution.ENGINE_OVERRIDES",
+            "manifest id",
+        ),
+        a_attribution,
+    ),
+    (
+        Table(
+            "attribution layers", "fullcmp_attribution.required_layer1/2", "manifest id"
+        ),
+        a_attribution_layers,
+    ),
+    (
+        Table(
+            "attribution lookup from tfbench", "bench_engines.manifest_id", "bench id"
+        ),
+        a_attribution_from_harness,
+    ),
+    (
+        Table("perf curve (planning)", "fullcmp_manifest.ENGINE_PERF", "manifest id"),
+        a_perf_curve,
+    ),
+    (
+        Table(
+            "disk-tier flag (restart cells)",
+            "fullcmp_manifest.ENGINES[caps].disk_cache",
+            "manifest id",
+        ),
+        a_disk_cache,
+    ),
 ]
 
 # Per-engine tables the harness reads that are not resolved here, with the reason.
@@ -403,7 +564,10 @@ def check_all(engine_ids=None, ctx: Ctx | None = None) -> list[Miss]:
 
 
 def format_misses(misses) -> str:
-    return "\n".join(["table misses (the runner refuses; nothing is submitted):"] + [f"  {m.line()}" for m in misses])
+    return "\n".join(
+        ["table misses (the runner refuses; nothing is submitted):"]
+        + [f"  {m.line()}" for m in misses]
+    )
 
 
 def main(argv=None) -> int:

@@ -39,6 +39,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from .arch import registry
 from .tool_arguments import coerce_tool_calls, parser_tools
 
 logger = logging.getLogger(__name__)
@@ -503,6 +504,8 @@ GLM = ToolFormat(
     close_required=True,
     observation_token="<|observation|>",
 )
+# formats a model-name Traits hint (Traits.tool_format) can select when the template carries the generic marker
+_HINTED = {GLM.name: GLM}
 MISTRAL = ToolFormat("mistral", "[TOOL_CALLS]", "", _families.mistral)
 KIMI = ToolFormat(
     "kimi_k2",
@@ -590,8 +593,9 @@ def native_format(tokenizer: Any) -> ToolFormat | None:
         ):
             return LLAMA_JSON
     model_hint = str(getattr(tokenizer, "name_or_path", "")).lower()
-    if "glm" in model_hint and "<tool_call>" in text:
-        return GLM
+    hinted = _HINTED.get(registry.traits("", model_hint).tool_format)
+    if hinted is not None and "<tool_call>" in text:
+        return hinted
     if "<|python_tag|>" in text and (
         "pythonic" in text.lower() or "[" in text and "parameters" not in text
     ):

@@ -35,9 +35,15 @@ def main() -> None:
     for keys in (2200, 8200, 33000, 131072):
         for rows in (1, 2):
             cap = keys + 128
-            q = mx.array(rng.normal(size=(1, H, rows, D)).astype(np.float32)).astype(mx.bfloat16)
-            k = mx.array(rng.normal(size=(1, KV, cap, D)).astype(np.float32)).astype(mx.bfloat16)
-            v = mx.array(rng.normal(size=(1, KV, cap, D)).astype(np.float32)).astype(mx.bfloat16)
+            q = mx.array(rng.normal(size=(1, H, rows, D)).astype(np.float32)).astype(
+                mx.bfloat16
+            )
+            k = mx.array(rng.normal(size=(1, KV, cap, D)).astype(np.float32)).astype(
+                mx.bfloat16
+            )
+            v = mx.array(rng.normal(size=(1, KV, cap, D)).astype(np.float32)).astype(
+                mx.bfloat16
+            )
             kv, vv = k[:, :, :keys, :], v[:, :, :keys, :]
             kc, vc = mx.contiguous(kv), mx.contiguous(vv)
             ends = np.arange(keys - rows + 1, keys + 1, dtype=np.int32)
@@ -51,10 +57,20 @@ def main() -> None:
             out = {
                 "keys": keys,
                 "rows": rows,
-                "upstream_views_ms": timeit(lambda: up.qsa_sparse_attention(q, kv, vv, bi, qe, allow_sparse_decode=True, **kw)),
+                "upstream_views_ms": timeit(
+                    lambda: up.qsa_sparse_attention(
+                        q, kv, vv, bi, qe, allow_sparse_decode=True, **kw
+                    )
+                ),
                 "strided_views_ms": timeit(lambda: qds.attend(q, kv, vv, bi, qe, **kw)),
-                "upstream_contig_ms": timeit(lambda: up.qsa_sparse_attention(q, kc, vc, bi, qe, allow_sparse_decode=True, **kw)),
-                "strided_contig_ms": timeit(lambda: qds.attend(q, kc, vc, bi, qe, **kw)),
+                "upstream_contig_ms": timeit(
+                    lambda: up.qsa_sparse_attention(
+                        q, kc, vc, bi, qe, allow_sparse_decode=True, **kw
+                    )
+                ),
+                "strided_contig_ms": timeit(
+                    lambda: qds.attend(q, kc, vc, bi, qe, **kw)
+                ),
             }
             print(json.dumps(out), flush=True)
     print("complete")

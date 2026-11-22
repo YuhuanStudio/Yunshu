@@ -47,7 +47,10 @@ ENGINE_MODE = {
     "llama-cpp-b12061": "mtp",  # launch spec: --spec-type draft-mtp with the MTP GGUF (-md)
 }
 # the label reported with the base mode (the guard compares the base mode only)
-ENGAGED_LABEL = {"kapitsa-0.2.26": "dflash (kflash tree)", "kapitsa-0.2.31": "dflash (kflash tree)"}
+ENGAGED_LABEL = {
+    "kapitsa-0.2.26": "dflash (kflash tree)",
+    "kapitsa-0.2.31": "dflash (kflash tree)",
+}
 # research patterns corrected to the line the real logs print (the research regex did not match)
 PATTERN_FIX = {
     "tf-1.1.8": {"DFlash2 drafts for": r"DFlash2 drafts for one of them"},
@@ -55,7 +58,9 @@ PATTERN_FIX = {
 # research items that do not prove drafting by themselves (matched on every request or
 # not a line at all): dropped, with the reason printed
 DROP = {
-    "splash-1.5.0": (r"^Done · input",),  # the line exists on every request, the count is what matters
+    "splash-1.5.0": (
+        r"^Done · input",
+    ),  # the line exists on every request, the count is what matters
     "llama-cpp-b12061": (r"draft acceptance", r"^llamacpp:spec_decode"),
 }
 # evidence the research wrote as prose, now as evaluable items (acceptance_regex: a numeric
@@ -69,7 +74,7 @@ ACCEPT_TF = {
     "per_request": True,
     "startup_sufficient": False,
     "source_ref": "engaged_evidence_tf_splash.json tf-1.2.1 acceptance_stat; real line "
-                  "'[tensorfold] done ... rounds=1 accepted=9/15' in wire-1103 logs",
+    "'[tensorfold] done ... rounds=1 accepted=9/15' in wire-1103 logs",
     "real_example": "[tensorfold] done chatcmpl-… prompt=15 … rounds=1 accepted=9/15 …",
     "negative_example": "[tensorfold] done … rounds=1 accepted=0/15 …",
 }
@@ -91,7 +96,6 @@ OMLX_MTP_LINE = {
     # coverage: observed gap (record ct - merged sum) on the real oMLX logs: wire-1106c conc 64-58 = 6,
     # 64-59 = 5, mixed 64-64 = 0 (rc1, wire-1106d), short 10-10 = 0; max observed gap 6 -> tolerance 6 + 2 = 8.
     # Mixed-log sums of 29..49 (wire-1106d rc1) come from segments of other cells in that log: not used.
-
     "per_request": True,
     "startup_sufficient": False,
     "source_ref": "serving_path_vlm_omlx.json omlx_0.7.3_and_rc1.per_request_line; batch_generator.py:3950-3995",
@@ -101,72 +105,82 @@ OMLX_MTP_LINE = {
 ADD = {
     "tf-1.2.1": [ACCEPT_TF],
     "tf-1.1.8": [ACCEPT_TF],
-    "splash-1.5.0": [{
-        "kind": "acceptance_regex",
-        "pattern_or_path": r"Done · input (?P<prompt>[\d,]+)(?: · (?:(?! · )[^\n])+)*? · output [\d,]+(?: · (?:(?! · )[^\n])+)*? · (?P<tpc>[\d.]+) tok/cycle",
-        "group": "tpc",
-        "min": 1.0,
-        "per_request": True,
-        "startup_sufficient": False,
-        "source_ref": "engaged_evidence_tf_splash.json splash-1.5.0 'tok/cycle' line; real line "
-                      "'Done · input 15 · cached 0 · output 10 · TTFT 0.2s · 118.5 tok/s · 4.5 tok/cycle'",
-        "real_example": "Done · input 15 · cached 0 · output 10 · TTFT 0.2s · 118.5 tok/s · 4.5 tok/cycle",
-        "negative_example": "… · 1.0 tok/cycle",
-    }],
-    "mlx-vlm-server": [{
-        # serving_path_vlm_omlx.json (mlx_vlm_server_0.7.11, openai.py:2759): per-request draft stats only
-        # in a non-streaming response, so the harness's one probe request carries them (tfbench PROBE_ENGINES)
-        "kind": "response_field_probe",
-        "pattern_or_path": "timings.draft_rounds",
-        "paths": ["timings.draft_rounds", "timings.draft_n_accepted"],
-        "per_request": True,
-        "startup_sufficient": False,
-        "source_ref": "serving_path_vlm_omlx.json mlx_vlm_server_0.7.11.required_evidence_per_request",
-        "real_example": "(probe-based: applied on the serving path; timings.draft_rounds > 0)",
-        "negative_example": "timings.draft_rounds null or 0 (drafter did not run for the probe)",
-    }],
+    "splash-1.5.0": [
+        {
+            "kind": "acceptance_regex",
+            "pattern_or_path": r"Done · input (?P<prompt>[\d,]+)(?: · (?:(?! · )[^\n])+)*? · output [\d,]+(?: · (?:(?! · )[^\n])+)*? · (?P<tpc>[\d.]+) tok/cycle",
+            "group": "tpc",
+            "min": 1.0,
+            "per_request": True,
+            "startup_sufficient": False,
+            "source_ref": "engaged_evidence_tf_splash.json splash-1.5.0 'tok/cycle' line; real line "
+            "'Done · input 15 · cached 0 · output 10 · TTFT 0.2s · 118.5 tok/s · 4.5 tok/cycle'",
+            "real_example": "Done · input 15 · cached 0 · output 10 · TTFT 0.2s · 118.5 tok/s · 4.5 tok/cycle",
+            "negative_example": "… · 1.0 tok/cycle",
+        }
+    ],
+    "mlx-vlm-server": [
+        {
+            # serving_path_vlm_omlx.json (mlx_vlm_server_0.7.11, openai.py:2759): per-request draft stats only
+            # in a non-streaming response, so the harness's one probe request carries them (tfbench PROBE_ENGINES)
+            "kind": "response_field_probe",
+            "pattern_or_path": "timings.draft_rounds",
+            "paths": ["timings.draft_rounds", "timings.draft_n_accepted"],
+            "per_request": True,
+            "startup_sufficient": False,
+            "source_ref": "serving_path_vlm_omlx.json mlx_vlm_server_0.7.11.required_evidence_per_request",
+            "real_example": "(probe-based: applied on the serving path; timings.draft_rounds > 0)",
+            "negative_example": "timings.draft_rounds null or 0 (drafter did not run for the probe)",
+        }
+    ],
     # kapitsa: per-request chat line with the tokens-per-cycle and the KFlash cycle count (real lines in
     # wire-1105-work/all/tfout/out/server-kapitsa-0.2.26-decode-0.log; 4 lines, prompts 15,15,1024,1024)
-    "kapitsa-0.2.26": [{
-        "kind": "acceptance_regex",
-        "pattern_or_path": r"\[kapitsa\] chat: prompt (?P<prompt>[\d,]+) \(cached [\d,]+\) in [^\n]*?, [\d,]+ tokens in [^\n]*?, \S+, (?:[^\n]*?, )?(?P<tpc>[\d.]+) tok/cycle, (?:[^\n]*?, )?KFlash \(DFlash2\): [\d,]+ cycles",
-        "group": "tpc",
-        "min": 1.0,
-        "per_request": True,
-        "startup_sufficient": False,
-        "source_ref": "wire-1105 kapitsa server log (chat line, KFlash tree drafting on the DFlash2 lattice)",
-        "real_example": "[kapitsa] chat: prompt 1024 (cached 0) in 995 ms (...), 64 tokens in 856 ms (73.6 tok/s), length, 2.86 tok/cycle, KFlash (DFlash2): 22 cycles",
-        "negative_example": "... 1.00 tok/cycle, KFlash (DFlash2): 2 cycles",
-    }],
-    "kapitsa-0.2.31": [{
-        "kind": "acceptance_regex",
-        "pattern_or_path": r"\[kapitsa\] chat: prompt (?P<prompt>[\d,]+) \(cached [\d,]+\) in [^\n]*?, [\d,]+ tokens in [^\n]*?, \S+, (?:[^\n]*?, )?(?P<tpc>[\d.]+) tok/cycle, (?:[^\n]*?, )?KFlash \(DFlash2\): [\d,]+ cycles",
-        "group": "tpc",
-        "min": 1.0,
-        "per_request": True,
-        "startup_sufficient": False,
-        "source_ref": "wire-1105 kapitsa server log (chat line, KFlash tree drafting on the DFlash2 lattice)",
-        "real_example": "[kapitsa] chat: prompt 1024 (cached 0) in 995 ms (...), 64 tokens in 856 ms (73.6 tok/s), length, 2.86 tok/cycle, KFlash (DFlash2): 22 cycles",
-        "negative_example": "... 1.00 tok/cycle, KFlash (DFlash2): 2 cycles",
-    }],
+    "kapitsa-0.2.26": [
+        {
+            "kind": "acceptance_regex",
+            "pattern_or_path": r"\[kapitsa\] chat: prompt (?P<prompt>[\d,]+) \(cached [\d,]+\) in [^\n]*?, [\d,]+ tokens in [^\n]*?, \S+, (?:[^\n]*?, )?(?P<tpc>[\d.]+) tok/cycle, (?:[^\n]*?, )?KFlash \(DFlash2\): [\d,]+ cycles",
+            "group": "tpc",
+            "min": 1.0,
+            "per_request": True,
+            "startup_sufficient": False,
+            "source_ref": "wire-1105 kapitsa server log (chat line, KFlash tree drafting on the DFlash2 lattice)",
+            "real_example": "[kapitsa] chat: prompt 1024 (cached 0) in 995 ms (...), 64 tokens in 856 ms (73.6 tok/s), length, 2.86 tok/cycle, KFlash (DFlash2): 22 cycles",
+            "negative_example": "... 1.00 tok/cycle, KFlash (DFlash2): 2 cycles",
+        }
+    ],
+    "kapitsa-0.2.31": [
+        {
+            "kind": "acceptance_regex",
+            "pattern_or_path": r"\[kapitsa\] chat: prompt (?P<prompt>[\d,]+) \(cached [\d,]+\) in [^\n]*?, [\d,]+ tokens in [^\n]*?, \S+, (?:[^\n]*?, )?(?P<tpc>[\d.]+) tok/cycle, (?:[^\n]*?, )?KFlash \(DFlash2\): [\d,]+ cycles",
+            "group": "tpc",
+            "min": 1.0,
+            "per_request": True,
+            "startup_sufficient": False,
+            "source_ref": "wire-1105 kapitsa server log (chat line, KFlash tree drafting on the DFlash2 lattice)",
+            "real_example": "[kapitsa] chat: prompt 1024 (cached 0) in 995 ms (...), 64 tokens in 856 ms (73.6 tok/s), length, 2.86 tok/cycle, KFlash (DFlash2): 22 cycles",
+            "negative_example": "... 1.00 tok/cycle, KFlash (DFlash2): 2 cycles",
+        }
+    ],
     "omlx-0.7.3": [OMLX_MTP_LINE],
     "omlx-0.7.3rc1": [OMLX_MTP_LINE],
     "omlx-0.7.4.dev1": [OMLX_MTP_LINE],
-    "llama-cpp-b12061": [{
-        "kind": "acceptance_regex",
-        # one block per request (slot print_timing): the prompt-eval line then the draft acceptance line.
-        # No prompt group: a cached request's prompt eval counts only its new tokens, so the rows are
-        # matched by order after the readiness requests (the window keeps the two lines in one block).
-        "pattern_or_path": r"prompt eval time =[^\n]*?/\s*[\d,]+ tokens[\s\S]{0,700}?draft acceptance = [\d.]+ \(\s*(?P<accepted>\d+) accepted\s*/\s*\d+ generated\)",
-        "group": "accepted",
-        "min": 0,
-        "per_request": True,
-        "startup_sufficient": False,
-        "source_ref": "engaged_evidence_vlm_llama.json llama-cpp 'draft acceptance' line; the same "
-                      "format tfbench.detect_mode reads (b12061 prints it per request)",
-        "real_example": "(format from source; no real llama log on disk) draft acceptance = 0.75 (3 accepted / 4 generated)",
-        "negative_example": "draft acceptance = 0.00 (0 accepted / 4 generated)",
-    }],
+    "llama-cpp-b12061": [
+        {
+            "kind": "acceptance_regex",
+            # one block per request (slot print_timing): the prompt-eval line then the draft acceptance line.
+            # No prompt group: a cached request's prompt eval counts only its new tokens, so the rows are
+            # matched by order after the readiness requests (the window keeps the two lines in one block).
+            "pattern_or_path": r"prompt eval time =[^\n]*?/\s*[\d,]+ tokens[\s\S]{0,700}?draft acceptance = [\d.]+ \(\s*(?P<accepted>\d+) accepted\s*/\s*\d+ generated\)",
+            "group": "accepted",
+            "min": 0,
+            "per_request": True,
+            "startup_sufficient": False,
+            "source_ref": "engaged_evidence_vlm_llama.json llama-cpp 'draft acceptance' line; the same "
+            "format tfbench.detect_mode reads (b12061 prints it per request)",
+            "real_example": "(format from source; no real llama log on disk) draft acceptance = 0.75 (3 accepted / 4 generated)",
+            "negative_example": "draft acceptance = 0.00 (0 accepted / 4 generated)",
+        }
+    ],
 }
 # evidence that does not prove drafting (checked per engine, dropped with the reason printed)
 DENY = {
@@ -178,8 +192,16 @@ DENY = {
     ),
 }
 # engines with no real spec-run log on disk (research: source or binary strings only)
-SOURCE_ONLY = {"kapitsa-0.2.26", "kapitsa-0.2.31", "mlx-serve-26.11.1", "omlx-0.7.3", "omlx-0.7.3rc1", "omlx-0.7.4.dev1",
-               "llama-cpp-b12061", "mlx-lm-server"}
+SOURCE_ONLY = {
+    "kapitsa-0.2.26",
+    "kapitsa-0.2.31",
+    "mlx-serve-26.11.1",
+    "omlx-0.7.3",
+    "omlx-0.7.3rc1",
+    "omlx-0.7.4.dev1",
+    "llama-cpp-b12061",
+    "mlx-lm-server",
+}
 FAILURE_MARK = re.compile(r"could not|falls back|incompatible", re.I)
 PLACEHOLDER = re.compile(r"^(none|no |_load\(\)|n/a)", re.I)
 MTP_ONLY = re.compile(r"MTP|mtp", re.I)
@@ -212,7 +234,7 @@ def _numeric_group(pattern: str):
     'accept' name; None when the line carries no number that can prove drafting."""
     names = []
     for m in re.finditer(r"\(\?P<(\w+)>", pattern):
-        tail = pattern[m.end():]
+        tail = pattern[m.end() :]
         if tail.startswith("[\\d") or tail.startswith("\\d"):
             names.append(m.group(1))
     accept = [n for n in names if "accept" in n or n == "acc"]
@@ -234,7 +256,9 @@ def _evaluable(ev):
     pat = str(ev.get("pattern_or_path", ""))
     if PLACEHOLDER.match(pat.strip()) or " found" in pat or "none for" in pat:
         return False, "placeholder, not a pattern"
-    if ev.get("kind") in ("acceptance_stat", "response_field") and not fe._DOTTED.match(pat):
+    if ev.get("kind") in ("acceptance_stat", "response_field") and not fe._DOTTED.match(
+        pat
+    ):
         return False, "prose or regex in a dotted-path kind"
     if ev.get("kind") in ("log_regex", "metrics"):
         try:
@@ -284,7 +308,9 @@ def fill_real_examples(table: dict, globs=REAL_LOG_GLOBS) -> list[str]:
                 if not logs:
                     report.append(f"{engine}/{mode}: no real log on disk")
                 elif ev["real_example"] is None:
-                    report.append(f"{engine}/{mode}: NO MATCH in {len(logs)} real log(s): {ev['pattern_or_path'][:50]!r}")
+                    report.append(
+                        f"{engine}/{mode}: NO MATCH in {len(logs)} real log(s): {ev['pattern_or_path'][:50]!r}"
+                    )
     return report
 
 
@@ -305,8 +331,12 @@ def build(sources: dict):
     for engine in sorted(ENGINE_MODE):
         if engine not in found:
             report.append(f"{engine}: no research entry (fail closed, empty modes)")
-            out[engine] = {"modes": {}, "log_source": "", "notes": "no research entry",
-                           "confidence": "source-only"}
+            out[engine] = {
+                "modes": {},
+                "log_source": "",
+                "notes": "no research entry",
+                "confidence": "source-only",
+            }
             continue
         name, entry = found[engine]
         mode = ENGINE_MODE[engine]
@@ -315,13 +345,23 @@ def build(sources: dict):
             evidence, fallback = [], []
             for ev in entry.get("evidence", []):
                 pat = str(ev.get("pattern_or_path"))
-                if mode == "dflash" and engine.startswith("omlx") and MTP_ONLY.search(pat):
-                    report.append(f"{engine}: MTP evidence dropped from the dflash mode")
+                if (
+                    mode == "dflash"
+                    and engine.startswith("omlx")
+                    and MTP_ONLY.search(pat)
+                ):
+                    report.append(
+                        f"{engine}: MTP evidence dropped from the dflash mode"
+                    )
                     continue
                 if any(re.search(d, pat) for d in DROP.get(engine, ())):
-                    report.append(f"{engine}: dropped {pat[:60]!r}: replaced by an evaluable item")
+                    report.append(
+                        f"{engine}: dropped {pat[:60]!r}: replaced by an evaluable item"
+                    )
                     continue
-                deny = next((why for rx, why in DENY.get(engine, ()) if rx.search(pat)), None)
+                deny = next(
+                    (why for rx, why in DENY.get(engine, ()) if rx.search(pat)), None
+                )
                 if deny:
                     report.append(f"{engine}: dropped {pat[:60]!r}: {deny}")
                     continue
@@ -329,7 +369,9 @@ def build(sources: dict):
                     if pat.startswith(old):
                         ev = dict(ev, pattern_or_path=new)
                         pat = new
-                        report.append(f"{engine}: pattern corrected to the real line {new!r}")
+                        report.append(
+                            f"{engine}: pattern corrected to the real line {new!r}"
+                        )
                 if FAILURE_MARK.search(pat) and ev.get("kind") == "log_regex":
                     # a line that names a failure (the drafter could not start) is never evidence
                     fallback.append(pat)
@@ -339,11 +381,15 @@ def build(sources: dict):
                 if not ok:
                     if FAILURE_MARK.search(pat) and ev.get("kind") == "log_regex":
                         fallback.append(pat)
-                    report.append(f"{engine}: dropped {ev.get('kind')} {pat[:60]!r}: {why}")
+                    report.append(
+                        f"{engine}: dropped {ev.get('kind')} {pat[:60]!r}: {why}"
+                    )
                     continue
                 converted = _per_request_as_correlated(ev)
                 if converted is None:
-                    report.append(f"{engine}: dropped per-request log line {pat[:60]!r}: no numeric accepted group")
+                    report.append(
+                        f"{engine}: dropped per-request log line {pat[:60]!r}: no numeric accepted group"
+                    )
                     continue
                 ev = converted
                 item = {k: ev.get(k, "") for k in fe.REQUIRED}
@@ -351,26 +397,39 @@ def build(sources: dict):
                     item["group"], item["min"] = ev["group"], ev["min"]
                 item["per_request"] = bool(ev.get("per_request", False))
                 item["startup_sufficient"] = bool(
-                    ev.get("startup_sufficient", engine == "mlx-lm-server" and ev.get("kind") == "log_regex")
+                    ev.get(
+                        "startup_sufficient",
+                        engine == "mlx-lm-server" and ev.get("kind") == "log_regex",
+                    )
                 )
                 evidence.append(item)
             evidence.extend(dict(item) for item in ADD.get(engine, []))
             if evidence:
                 modes[mode] = {"evidence": evidence, "fallback": fallback}
             else:
-                report.append(f"{engine}: no evaluable evidence for {mode}; mode entry omitted (fail closed)")
+                report.append(
+                    f"{engine}: no evaluable evidence for {mode}; mode entry omitted (fail closed)"
+                )
         confidence = entry.get("confidence", "")
         if engine in SOURCE_ONLY:  # no real spec-run log on disk for this engine
             confidence = "source-only: " + str(confidence)[:200]
         out[engine] = {
             "modes": modes,
-            **({"engaged_label": ENGAGED_LABEL[engine]} if engine in ENGAGED_LABEL else {}),
+            **(
+                {"engaged_label": ENGAGED_LABEL[engine]}
+                if engine in ENGAGED_LABEL
+                else {}
+            ),
             "log_source": entry.get("log_source", ""),
-            "notes": f"from {name}; configured mode {mode}; " + str(entry.get("notes", ""))[:400],
+            "notes": f"from {name}; configured mode {mode}; "
+            + str(entry.get("notes", ""))[:400],
             "confidence": confidence,
         }
     out["yunshu"] = YUNSHU_ENTRY
-    table = {"_meta": {"built_by": "fullcmp_engaged_merge.py", "sources": meta}, "engines": out}
+    table = {
+        "_meta": {"built_by": "fullcmp_engaged_merge.py", "sources": meta},
+        "engines": out,
+    }
     report.extend(fill_real_examples(table))
     problems = fe.validate_table(table)
     report.extend(f"SCHEMA: {p}" for p in problems)

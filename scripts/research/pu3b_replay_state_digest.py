@@ -47,7 +47,9 @@ def main() -> None:
                 out_b = b.replay_state(layer, base, rows, keep)
                 mx.eval(out_a, out_b)
                 equal = bool(mx.array_equal(out_a, out_b).item())
-                print(f"{name} W={width} m={m} shape={tuple(out_a.shape)} a_vs_b array_equal={equal}")
+                print(
+                    f"{name} W={width} m={m} shape={tuple(out_a.shape)} a_vs_b array_equal={equal}"
+                )
 
 
 if __name__ == "__main__":

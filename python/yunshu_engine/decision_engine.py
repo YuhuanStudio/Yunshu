@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
+from yunshu_engine.arch import registry
+
 SYSTEM_PROMPT = (
     "Read the complete state and schema. Decide every field jointly. Each answer "
     "must be exactly one of that field's allowed options."
@@ -599,7 +601,7 @@ class DecisionEngine:
     def _validate_checkpoint(self) -> dict[str, int]:
         cfg = json.loads((self._dir / "config.json").read_text())
         text_cfg = cfg.get("text_config", cfg)
-        if cfg.get("model_type") != "qwen3_5":
+        if not registry.traits(cfg.get("model_type")).joint_head:
             raise ValueError(
                 f"{self.model_name}: the Clef joint schema head is only defined on a qwen3_5 "
                 f"backbone, this checkpoint is {cfg.get('model_type')!r}"

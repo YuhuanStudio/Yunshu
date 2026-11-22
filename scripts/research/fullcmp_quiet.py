@@ -334,7 +334,15 @@ def main(argv=None) -> int:
         if a.log:
             a.log.parent.mkdir(parents=True, exist_ok=True)
             with open(a.log, "a") as fh:
-                fh.write(json.dumps({"stub_exempt": True, "reason": "TFB_STUB_SERVER set (test run)"}) + "\n")
+                fh.write(
+                    json.dumps(
+                        {
+                            "stub_exempt": True,
+                            "reason": "TFB_STUB_SERVER set (test run)",
+                        }
+                    )
+                    + "\n"
+                )
         print("quiet gate: exempt (TFB_STUB_SERVER test run)")
         return 0
     try:

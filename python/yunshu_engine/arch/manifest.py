@@ -125,7 +125,9 @@ class Traits:
     ``thinking_default`` is the reasoning default when the request does not set one (None: the template's own);
     ``name_hints`` are model-name substrings that also select these traits; ``assistant_setting`` names the setting
     that selects the family's assistant drafter; ``mtp_head`` declares the checkpoint's own MTP head drafter
-    (``YUNSHU_GENERIC_HEAD``).
+    (``YUNSHU_GENERIC_HEAD``); ``joint_head`` marks a backbone the Clef joint schema head is defined on;
+    ``embedding_instruction`` is the instruction prefix an embedding family's queries take ("" = none);
+    ``tool_format`` names the tool-call format a family's template emits when the template alone does not say.
     """
 
     chat_encoder: str = ""
@@ -136,6 +138,9 @@ class Traits:
         ""  # the setting that names this family's assistant drafter ("" = none)
     )
     mtp_head: MtpHead | None = None
+    joint_head: bool = False
+    embedding_instruction: str = ""
+    tool_format: str = ""
 
 
 class LoadHooks:

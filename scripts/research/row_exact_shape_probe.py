@@ -40,7 +40,9 @@ def enumerate_layouts(model: Path) -> Counter:
         base = name[: -len(".scales")]
         over = q.get(base)
         mode, bits, group = (
-            (over.get("mode", "affine"), over["bits"], over["group_size"]) if isinstance(over, dict) else default
+            (over.get("mode", "affine"), over["bits"], over["group_size"])
+            if isinstance(over, dict)
+            else default
         )
         out[(mode, int(bits), int(group), int(shp[0]), int(shp[1]) * int(group))] += 1
     return out
@@ -76,7 +78,10 @@ def probe(layouts: Counter, rows_max: int) -> int:
                     break
             if verdict != "equal":
                 bad += 1
-        print(f"{mode:6s} bits={bits} g={group} N={n} K={k} x{count}: {verdict}", flush=True)
+        print(
+            f"{mode:6s} bits={bits} g={group} N={n} K={k} x{count}: {verdict}",
+            flush=True,
+        )
     print(f"probe done: {len(layouts)} layouts, {bad} differing", flush=True)
     return bad
 

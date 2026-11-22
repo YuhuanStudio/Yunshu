@@ -62,10 +62,19 @@ def main() -> int:
         lo, hi = rule(sc, True), rule(sc, False)
         ok_lo = all(g == r for g, r in zip(got, lo, strict=True))
         ok_hi = all(g == r for g, r in zip(got, hi, strict=True))
-        rows.append({"case": name, "lower_index_wins": ok_lo, "higher_index_wins": ok_hi})
+        rows.append(
+            {"case": name, "lower_index_wins": ok_lo, "higher_index_wins": ok_hi}
+        )
         print(json.dumps(rows[-1]), flush=True)
-    print("complete", json.dumps({"all_lower": all(r["lower_index_wins"] for r in rows),
-                                  "all_higher": all(r["higher_index_wins"] for r in rows)}))
+    print(
+        "complete",
+        json.dumps(
+            {
+                "all_lower": all(r["lower_index_wins"] for r in rows),
+                "all_higher": all(r["higher_index_wins"] for r in rows),
+            }
+        ),
+    )
     return 0
 
 

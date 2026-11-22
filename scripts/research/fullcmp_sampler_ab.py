@@ -77,7 +77,9 @@ def port_open(port: int) -> bool:
 
 def wait_ready(proc, url: str, log: Path, timeout: float = 900.0) -> str:
     deadline = time.monotonic() + timeout
-    req = urllib.request.Request(url + "/v1/models", headers={"Authorization": "Bearer k"})
+    req = urllib.request.Request(
+        url + "/v1/models", headers={"Authorization": "Bearer k"}
+    )
     while time.monotonic() < deadline:
         if proc.poll() is not None:
             raise RuntimeError(f"server exited during startup; see {log}")
@@ -101,7 +103,9 @@ def run_one(letter: str, idx: int, tag: str, out_path: Path) -> dict:
     home.mkdir(parents=True)
     url = f"http://127.0.0.1:{PORT}"
     if port_open(PORT):
-        raise RuntimeError(f"port {PORT} already in use before launch; refusing to continue")
+        raise RuntimeError(
+            f"port {PORT} already in use before launch; refusing to continue"
+        )
 
     environ = dict(
         os.environ,
@@ -122,17 +126,29 @@ def run_one(letter: str, idx: int, tag: str, out_path: Path) -> dict:
     log = run_dir / f"server-{idx}-{letter}.log"
     proc = None
     sampler = None
-    rec: dict = {"config": letter, "idx": idx, "tag": tag, "wall_start": wall_start, "top5_cpu": top}
+    rec: dict = {
+        "config": letter,
+        "idx": idx,
+        "tag": tag,
+        "wall_start": wall_start,
+        "top5_cpu": top,
+    }
     try:
         with open(log, "wb") as fh:
             proc = subprocess.Popen(
-                launch.cmd, stdout=fh, stderr=subprocess.STDOUT, env=launch.env, cwd=TREE
+                launch.cmd,
+                stdout=fh,
+                stderr=subprocess.STDOUT,
+                env=launch.env,
+                cwd=TREE,
             )
         model = wait_ready(proc, url, log)
         rec["model_id"] = model
         if CONFIGS[letter] is not None:
             sampler = tm.Sampler(
-                proc.pid, PORT, str(run_dir / f"telemetry-{idx}-{letter}.jsonl"),
+                proc.pid,
+                PORT,
+                str(run_dir / f"telemetry-{idx}-{letter}.jsonl"),
                 probes=CONFIGS[letter],
             )
             sampler.start()
@@ -150,13 +166,19 @@ def run_one(letter: str, idx: int, tag: str, out_path: Path) -> dict:
         turn2_body["ignore_eos"] = True
         turn2_body["messages"] += [
             {"role": "assistant", "content": cold["_text"]},
-            {"role": "user", "content": "Continue with the next part, at the same length."},
+            {
+                "role": "user",
+                "content": "Continue with the next part, at the same length.",
+            },
         ]
         turn2 = tb.send(url, turn2_body)
         tb.check_decode_len(turn2, OUT_TOKENS, f"turn2 {letter}{idx}")
         rec.update(
-            cold_dec_tps=cold.get("dec_tps"), cold_ttft_s=cold.get("ttft_s"), cold_ct=cold.get("ct"),
-            turn2_dec_tps=turn2.get("dec_tps"), turn2_ttft_s=turn2.get("ttft_s"),
+            cold_dec_tps=cold.get("dec_tps"),
+            cold_ttft_s=cold.get("ttft_s"),
+            cold_ct=cold.get("ct"),
+            turn2_dec_tps=turn2.get("dec_tps"),
+            turn2_ttft_s=turn2.get("ttft_s"),
             turn2_ct=turn2.get("ct"),
         )
     finally:
@@ -186,14 +208,30 @@ def run_one(letter: str, idx: int, tag: str, out_path: Path) -> dict:
     shutil.rmtree(home, ignore_errors=True)
     with open(out_path, "a") as fh:
         fh.write(json.dumps(rec) + "\n")
-    print(json.dumps({k: rec[k] for k in ("config", "idx", "wall_start", "cold_dec_tps",
-                                          "turn2_dec_tps", "server_rc")}), flush=True)
+    print(
+        json.dumps(
+            {
+                k: rec[k]
+                for k in (
+                    "config",
+                    "idx",
+                    "wall_start",
+                    "cold_dec_tps",
+                    "turn2_dec_tps",
+                    "server_rc",
+                )
+            }
+        ),
+        flush=True,
+    )
     return rec
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
-    ap.add_argument("--seq", required=True, help="config letters in order, e.g. AB or CA")
+    ap.add_argument(
+        "--seq", required=True, help="config letters in order, e.g. AB or CA"
+    )
     ap.add_argument("--tag", required=True)
     args = ap.parse_args()
     bad = [c for c in args.seq if c not in CONFIGS]

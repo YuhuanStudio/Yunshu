@@ -18,9 +18,7 @@ def main():
     from cache_probe_source import freeze
 
     source = freeze(a.out, t)
-    s = t.Srv(
-        "yunshu", {"YUNSHU_APC_DISK": "0"}, "cachesf-sdk-" + str(time.time_ns())
-    )
+    s = t.Srv("yunshu", {"YUNSHU_APC_DISK": "0"}, "cachesf-sdk-" + str(time.time_ns()))
     records = []
     try:
         oc = openai.OpenAI(base_url=s.url + "/v1", api_key="k", timeout=900)

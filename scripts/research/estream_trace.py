@@ -74,10 +74,14 @@ def main() -> int:
         tok = getattr(processor, "tokenizer", processor)
         if getattr(tok, "chat_template", None):
             text = tok.apply_chat_template(
-                [{"role": "user", "content": prompt}], tokenize=False, add_generation_prompt=True
+                [{"role": "user", "content": prompt}],
+                tokenize=False,
+                add_generation_prompt=True,
             )
         n = 0
-        for _ in stream_generate(model, processor, text, max_tokens=a.tokens, temperature=0.0):
+        for _ in stream_generate(
+            model, processor, text, max_tokens=a.tokens, temperature=0.0
+        ):
             n += 1
         # calls: first call per layer is the prefill chunk (T>1), later calls are decode (T=1)
         per: dict = {}
@@ -91,9 +95,13 @@ def main() -> int:
             if pre:
                 allp = np.concatenate(pre)
                 e = int(allp.max()) + 1
-                out[f"p/{pname}/{lid}"] = np.bincount(allp.reshape(-1), minlength=e).astype(np.int32)
+                out[f"p/{pname}/{lid}"] = np.bincount(
+                    allp.reshape(-1), minlength=e
+                ).astype(np.int32)
         print(f"{pname}: {n} generated, {len(per)} layers traced", flush=True)
-    meta = dict(model=a.model, tokens=a.tokens, layers=sorted(layers), prompts=list(PROMPTS))
+    meta = dict(
+        model=a.model, tokens=a.tokens, layers=sorted(layers), prompts=list(PROMPTS)
+    )
     np.savez_compressed(a.out, meta=np.array(json.dumps(meta)), **out)
     print("complete", a.out, flush=True)
     return 0

@@ -55,7 +55,11 @@ def main():
     model, _, drafter, _ = load(a.ckpt, False)
     apc = APCManager(num_blocks=512, block_size=16, overrides={"memory_max_gb": 16})
     d = drv.RoundDriver(
-        model, layer=REGISTRY.select(model), drafter=None if a.no_mtp else drafter, stop_tokens=set(), apc=apc
+        model,
+        layer=REGISTRY.select(model),
+        drafter=None if a.no_mtp else drafter,
+        stop_tokens=set(),
+        apc=apc,
     )
     wrap(d, "_restore", "restore(lookup)")
     wrap(d.apc, "lookup", "  apc.lookup")

@@ -67,7 +67,9 @@ LLAMA_BIN = str(ENVS / "llamacpp/build/bin/llama-server")
 SPLASH_BIN = "/opt/homebrew/bin/splash"
 # refsync (2026-10-12): latest engines in their own envs under ENVS (the ids above stay for the 0.1.4 snapshot)
 FN_CHECKPOINT = "/Volumes/Micron/models/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp"
-FN_CHECKPOINT_PLE = "/Volumes/Micron/models/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp-ple-ssd"
+FN_CHECKPOINT_PLE = (
+    "/Volumes/Micron/models/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp-ple-ssd"
+)
 FN_GGUF = "/Volumes/Micron/yunshu-refsync/gguf-flashnext/UD-IQ4_XS/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf"
 FN_GGUF_MTP = (
     "/Volumes/Micron/yunshu-refsync/gguf-flashnext/MTP/mtp-Qwen3.8-Flash-Next-Q8_0.gguf"
@@ -606,7 +608,10 @@ GGUF_SHA256 = {
     "Qwen3.8-27B-UD-Q4_K_M.gguf": "322e194ff79741c7baa497c240f677f54b201b0efab44ca8e50f122b39123482",
     "mtp-Qwen3.8-27B-Q4_0.gguf": "50d9ce5a6da381bbcfb31061cf73df94a90e6faf8efeddee379a9cb8f1501c6e",
 }
-GGUF_QUANT = {"Qwen3.8-27B-UD-Q4_K_M.gguf": "UD-Q4_K_M", "mtp-Qwen3.8-27B-Q4_0.gguf": "MTP Q4_0"}
+GGUF_QUANT = {
+    "Qwen3.8-27B-UD-Q4_K_M.gguf": "UD-Q4_K_M",
+    "mtp-Qwen3.8-27B-Q4_0.gguf": "MTP Q4_0",
+}
 # census weights key of the checkpoint each engine's launch serves (bench id)
 WEIGHTS_CENSUS_KEY = {
     "llama-cpp-b12061": "qwen3.8-27b-gguf-unsloth",
@@ -616,7 +621,9 @@ WEIGHTS_CENSUS_KEY = {
     "tf-1.1.8": "qwen3.8-27b-4bit-tensorfold",
     "splash-1.5.0": "qwen3.8-27b-4bit-tensorfold",
 }
-DEFAULT_WEIGHTS_KEY = "qwen3.8-27b-4bit-jundot"  # CHECKPOINT: Yunshu, oMLX, mlx-lm, mlx-vlm, mlx-serve
+DEFAULT_WEIGHTS_KEY = (
+    "qwen3.8-27b-4bit-jundot"  # CHECKPOINT: Yunshu, oMLX, mlx-lm, mlx-vlm, mlx-serve
+)
 
 
 def launched_gguf_files(engine: str) -> list[str]:
@@ -720,7 +727,11 @@ def omlx_model_settings(model_id: str, a8_off: bool = False) -> dict:
     # a8_off (0.7.4.dev1): INT8-activation prefill is on by default there (None = on); the lossless measured
     # configuration saves it off. The file is version 2: a version-1 file's saved False is dropped on load where the
     # kernels cannot run (model_settings.py:871-876), which is not the case on this M5, but version 2 states it.
-    settings = {"dflash_enabled": True, "dflash_draft_model": DRAFTER, "mtp_enabled": False}
+    settings = {
+        "dflash_enabled": True,
+        "dflash_draft_model": DRAFTER,
+        "mtp_enabled": False,
+    }
     if a8_off:
         settings["a8_prefill_enabled"] = False
     return {"version": 2 if a8_off else 1, "models": {model_id: settings}}
@@ -971,7 +982,9 @@ def build_launch(
                 if path.endswith("model_settings.json"):
                     text = json.dumps(omlx_model_settings(mid, a8_off=True))
                     launch.files[path] = text
-                    launch.flags["model_settings_sha256"] = hashlib.sha256(text.encode()).hexdigest()
+                    launch.flags["model_settings_sha256"] = hashlib.sha256(
+                        text.encode()
+                    ).hexdigest()
             launch.flags["a8_prefill_enabled"] = False
         elif engine == "mtplx-latest":
             launch.cmd[0] = MTPLX_BIN_LATEST
@@ -1080,7 +1093,11 @@ def build_launch(
             scrubbed_env(environ, base_env),
             # --parallel N streams, each of --context tokens (its own startup line: 'Qwen3.8-27B: 1 streams of 140000
             # tokens'), so a concurrent cell passes N and a context sized to the cell, not 140000
-            {"drafter": "DFlash2 (explicit --drafter)", "thinking": "off", "parallel": parallel},
+            {
+                "drafter": "DFlash2 (explicit --drafter)",
+                "thinking": "off",
+                "parallel": parallel,
+            },
             {},
             {},
         )
@@ -1255,7 +1272,11 @@ def build_launch(
             # serves long conversations turns it on; disk persistence is then on by default (:78-91, :322, files
             # under ~/.cache/mlx-vlm/apc, apc.py:84-89, inside the isolated HOME)
             scrubbed_env(environ, {**base_env, "APC_ENABLED": "1"}),
-            {"speculative": "dflash", "draft_kind": "dflash", "apc": "APC_ENABLED=1 (prefix cache on, disk persistence default)"},
+            {
+                "speculative": "dflash",
+                "draft_kind": "dflash",
+                "apc": "APC_ENABLED=1 (prefix cache on, disk persistence default)",
+            },
             {},
             {},
         )
@@ -1322,19 +1343,38 @@ def build_launch(
         # serving N clients would: --slots N (requests that run at once; default up to 4) and --context sized to the
         # cell (context per conversation; default 256K x slots)
         conc_args = (
-            ["--slots", str(parallel), "--context", str(int(ctx_tokens))] if parallel > 1 else []
+            ["--slots", str(parallel), "--context", str(int(ctx_tokens))]
+            if parallel > 1
+            else []
         )
         return Launch(
             [
                 KAPITSA_BIN_0231 if pinned else KAPITSA_BIN_0226,
-                "serve", "--model", "27b", "--dflash", "auto", "--port", p, "--private", *conc_args,
+                "serve",
+                "--model",
+                "27b",
+                "--dflash",
+                "auto",
+                "--port",
+                p,
+                "--private",
+                *conc_args,
             ],
             # the pinned run launches with self-update off: 0.2.26 replaced its own binary mid-run
             scrubbed_env(
                 environ,
-                {**base_env, "KAPITSA_HOME": kh, **({"KAPITSA_NO_AUTO_UPDATE": "1", "CI": "true"} if pinned else {})},
+                {
+                    **base_env,
+                    "KAPITSA_HOME": kh,
+                    **({"KAPITSA_NO_AUTO_UPDATE": "1", "CI": "true"} if pinned else {}),
+                },
             ),
-            {"model": "27b", "spec_mode": "dflash", "private": True, "parallel": parallel},
+            {
+                "model": "27b",
+                "spec_mode": "dflash",
+                "private": True,
+                "parallel": parallel,
+            },
             {},
             {str(Path(kh) / "models" / "qwen3.8-27b-4bit"): KAPITSA_MODEL_DIR},
         )

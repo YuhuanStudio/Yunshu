@@ -36,7 +36,11 @@ def load(path):
 
             eng = Engine.__new__(Engine)
             model = eng._load_vision_model(path)
-            return getattr(model, "language_model", model), AutoTokenizer.from_pretrained(path), "engine"
+            return (
+                getattr(model, "language_model", model),
+                AutoTokenizer.from_pretrained(path),
+                "engine",
+            )
         except Exception as e2:  # noqa: BLE001
             print("engine load failed:", repr(e2)[:300], flush=True)
         from mlx_lm.utils import load as lload
@@ -61,7 +65,13 @@ def main(path, out, fix=False):
 
         hc_rows.install()
         window_rows.install()
-        print("window_rows marked", window_rows.mark(lm), "window_ssm", window_ssm.mark(lm), flush=True)
+        print(
+            "window_rows marked",
+            window_rows.mark(lm),
+            "window_ssm",
+            window_ssm.mark(lm),
+            flush=True,
+        )
         scope = window_rows.window
     lg = lambda o: o.logits if hasattr(o, "logits") else o  # noqa: E731
     ids = tok.encode(TEXT)[:300]

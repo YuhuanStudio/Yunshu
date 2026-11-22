@@ -21,7 +21,11 @@ def test_kernels_install_for_spec_family_even_without_a_drafter():
         is serving_kernels.ServingPlan.NONE
     )
     src = inspect.getsource(serving_kernels.install)
-    assert "serving_plan(" in src and "ServingPlan.VERIFY_STACK" in src
+    assert "serving_plan(" in src and "ROUTES[plan]" in src
+    assert (
+        serving_kernels.ROUTES[serving_kernels.ServingPlan.VERIFY_STACK].__name__
+        == "_route_verify_stack"
+    )
     assert "spec_family and not use_driver" not in src
     build = inspect.getsource(engine.Engine._build_batch_runner)
     assert "serving_kernels.install(" in build and "spec_family=spec_family" in build

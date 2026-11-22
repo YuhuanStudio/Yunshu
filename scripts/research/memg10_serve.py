@@ -51,7 +51,9 @@ def install() -> dict:
     counter = {"tokens": 0, "last": 0, "clears": 0}
     flag = os.environ.get("MEMG10_FLAG")
     if flag:
-        driver.RoundDriver.step = wrap_step(driver.RoundDriver.step, mx.clear_cache, flag_reader(flag), counter)
+        driver.RoundDriver.step = wrap_step(
+            driver.RoundDriver.step, mx.clear_cache, flag_reader(flag), counter
+        )
     return counter
 
 

@@ -26,7 +26,11 @@ def row_diffs(call, x, rows: int) -> int:
     solos = list(solo) if isinstance(solo, (tuple, list)) else [solo]
     manys = list(many) if isinstance(many, (tuple, list)) else [many]
     mx.eval(solos, manys)
-    pairs = [(a, b) for a, b in zip(solos, manys, strict=True) if isinstance(a, mx.array) and a.ndim and a.shape[0] == 1]
+    pairs = [
+        (a, b)
+        for a, b in zip(solos, manys, strict=True)
+        if isinstance(a, mx.array) and a.ndim and a.shape[0] == 1
+    ]
     return sum(
         any(not bool(mx.array_equal(b[i : i + 1], a)) for a, b in pairs)
         for i in range(rows)
@@ -85,7 +89,9 @@ def main() -> int:
         if args is None or args[0].shape[0] != 1:
             row[4] += 1
             continue
-        d = row_diffs(lambda t, mod=mod, base=base: base.__call__(mod, t), args[0], a.rows)
+        d = row_diffs(
+            lambda t, mod=mod, base=base: base.__call__(mod, t), args[0], a.rows
+        )
         row[1 if d == 0 else 2] += 1
         if d and row[3] is None:
             row[3] = name

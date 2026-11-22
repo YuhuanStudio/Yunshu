@@ -55,7 +55,17 @@ def main(argv: list[str] | None = None) -> int:
         ms = (time.perf_counter() - t0) / 3 * 1000
         peak = mx.get_peak_memory() - before
         bad = bad or not (ms == ms and peak >= 0)
-        print(json.dumps({"mask": name, "mlx": mx.__version__, "ms": round(ms, 2), "temp_gib": round(peak / 2**30, 2)}), flush=True)
+        print(
+            json.dumps(
+                {
+                    "mask": name,
+                    "mlx": mx.__version__,
+                    "ms": round(ms, 2),
+                    "temp_gib": round(peak / 2**30, 2),
+                }
+            ),
+            flush=True,
+        )
     return 1 if bad else 0
 
 

@@ -48,7 +48,9 @@ def trace_path(
     return Path(root) / engine / f"{cell}.trace"
 
 
-def record_cmd(pid: int, trace: Path, time_limit_s: int = 120, template: str = TEMPLATE) -> list[str]:
+def record_cmd(
+    pid: int, trace: Path, time_limit_s: int = 120, template: str = TEMPLATE
+) -> list[str]:
     """xctrace attach-mode recording of Metal System Trace for one pid. `template` is the stock template
     name or the path of a saved .tracetemplate (the shader-profiling variant)."""
     return [
@@ -232,14 +234,18 @@ SHADER_LIST_TABLE = "metal-shader-profiler-shader-list"
 SHADER_INTERVALS_TABLE = "metal-shader-profiler-intervals"
 
 
-def trace_census(trace: Path, pid: int | None, server_log: str, cell: str | None) -> dict:
+def trace_census(
+    trace: Path, pid: int | None, server_log: str, cell: str | None
+) -> dict:
     """Export the two tables of a finished trace and compute the census fields (fullcmp_xctrace_census).
     The decode step count of the traced request comes from the engine log; without a pid or a step count
     the per-step numbers stay None (and the row says so)."""
     import fullcmp_xctrace_census as cen
 
     if pid is None:
-        raise RuntimeError("no server pid recorded: the census needs the process to filter the trace")
+        raise RuntimeError(
+            "no server pid recorded: the census needs the process to filter the trace"
+        )
     xml = {}
     for schema in CENSUS_TABLES:
         exp = _run(export_table_cmd(trace, schema), 900)
@@ -264,12 +270,21 @@ def trace_census(trace: Path, pid: int | None, server_log: str, cell: str | None
     return out
 
 
-def append_census_row(profile_file: Path, engine: str, census: dict, capture: dict | None = None) -> dict:
+def append_census_row(
+    profile_file: Path, engine: str, census: dict, capture: dict | None = None
+) -> dict:
     """Append one part=xctrace row to the profile cell file; the audit reads host_sync_count / op_census
     from it (fullcmp_profile.merge_xctrace). An error census is appended as an error row (fail closed)."""
-    row = {"part": "xctrace", "engine": engine, "template": TEMPLATE, "cell_traced": CELL}
+    row = {
+        "part": "xctrace",
+        "engine": engine,
+        "template": TEMPLATE,
+        "cell_traced": CELL,
+    }
     if capture:
-        row["capture"] = capture  # variant, template, traced vs untraced decode tok/s, overhead, trace bytes
+        row["capture"] = (
+            capture  # variant, template, traced vs untraced decode tok/s, overhead, trace bytes
+        )
     if "error" in census:
         row["error"] = census["error"]
     else:
@@ -297,7 +312,9 @@ def main() -> int:
         default=None,
         help="validate an existing .trace (no server, no GPU work)",
     )
-    ap.add_argument("--pid", type=int, default=None, help="server pid for --validate-only")
+    ap.add_argument(
+        "--pid", type=int, default=None, help="server pid for --validate-only"
+    )
     ap.add_argument(
         "--engine",
         choices=("yunshu-main", "yunshu-pb2"),
@@ -482,7 +499,12 @@ def main() -> int:
     if GPU_TABLE in schemas:
         rec.update(validate_gpu(trace, rec.get("server_pid")))
     try:
-        census = trace_census(trace, rec.get("server_pid"), log.read_text(errors="replace"), cold_cell_stem(a))
+        census = trace_census(
+            trace,
+            rec.get("server_pid"),
+            log.read_text(errors="replace"),
+            cold_cell_stem(a),
+        )
     except Exception as exc:  # noqa: BLE001 - recorded, never silent: the profile row then says why
         census = {"error": f"{type(exc).__name__}: {exc}"}
     rec["census"] = census
@@ -494,7 +516,9 @@ def main() -> int:
             "template": template,
             "traced_dec_tps": t_,
             "untraced_dec_tps": b_,
-            "decode_overhead_pct": round(100.0 * (b_ - t_) / b_, 2) if t_ and b_ else None,
+            "decode_overhead_pct": round(100.0 * (b_ - t_) / b_, 2)
+            if t_ and b_
+            else None,
             "trace_bytes": rec.get("trace_bytes"),
             "traced_ttft_s": rec.get("traced_ttft_s"),
         }
@@ -506,7 +530,11 @@ def main() -> int:
     out = run_dir / "result.json"
     out.write_text(json.dumps(rec, indent=1) + "\n")
     print(json.dumps(rec, indent=1))
-    ok = toc.returncode == 0 and GPU_TABLE in schemas and rec.get("gpu_rows_server", 0) > 0
+    ok = (
+        toc.returncode == 0
+        and GPU_TABLE in schemas
+        and rec.get("gpu_rows_server", 0) > 0
+    )
     return 0 if ok else 1
 
 

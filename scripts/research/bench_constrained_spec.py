@@ -440,9 +440,7 @@ def main():
                 try:
                     drafter = mode.removesuffix("-ar")
                     env = {
-                        "YUNSHU_DRAFT": tfbench.D
-                        if drafter == "dflash"
-                        else drafter,
+                        "YUNSHU_DRAFT": tfbench.D if drafter == "dflash" else drafter,
                         "CSPEC_DISABLE_DRAFT": "1" if mode.endswith("-ar") else "0",
                         "YUNSHU_AUTH_DISABLED": "1",
                         "YUNSHU_TOOL_GRAMMAR": "0" if a.tool_grammar_off else "1",

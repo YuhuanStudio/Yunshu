@@ -152,7 +152,9 @@ UNAVAILABLE_REASONS = {
 
 
 # Required layer-2 fields the "DFlash round profile" line does emit: absent means the log lacked the line.
-EMITTED_BY_THE_ROUND_LINES = frozenset({"stages.decode_round.drafter", "stages.decode_round.commit"})
+EMITTED_BY_THE_ROUND_LINES = frozenset(
+    {"stages.decode_round.drafter", "stages.decode_round.commit"}
+)
 
 
 def unavailable_layer2(row: dict) -> dict:
@@ -180,8 +182,12 @@ def unavailable_layer2(row: dict) -> dict:
         # the dev0 round line carries drafter and commit: absent there is a real gap. The Phase B driver logs
         # whole-round and between-step times instead (step_ms in its stage dict), so those two are unavailable
         round_line_tree = "step_ms" not in (stages.get("decode_round") or {})
-        if not present and not (round_line_tree and field in EMITTED_BY_THE_ROUND_LINES):
-            out[field] = UNAVAILABLE_REASONS.get(key, "unavailable: not emitted by this engine")
+        if not present and not (
+            round_line_tree and field in EMITTED_BY_THE_ROUND_LINES
+        ):
+            out[field] = UNAVAILABLE_REASONS.get(
+                key, "unavailable: not emitted by this engine"
+            )
     return out
 
 
@@ -229,7 +235,9 @@ def _engine_log_path(cell: Path) -> str | None:
         if row.get("part") == "session" and row.get("engine_log_path"):
             return row["engine_log_path"]
     for row in rows:
-        path = (row.get("attr") or {}).get("engine_log_path") or row.get("engine_log_path")
+        path = (row.get("attr") or {}).get("engine_log_path") or row.get(
+            "engine_log_path"
+        )
         if path:
             return path
     return None
@@ -246,11 +254,15 @@ def append_profile_row(cell: Path, engine: str) -> dict:
     }
     log_path = _engine_log_path(cell)
     concurrent = any(
-        json.loads(line).get("part") in ("conc", "mixed") for line in cell.read_text().splitlines() if line.strip()
+        json.loads(line).get("part") in ("conc", "mixed")
+        for line in cell.read_text().splitlines()
+        if line.strip()
     )
     if not log_path and concurrent:
         # a concurrent cell with no recorded log: a labelled result, not an error (the stages need the log)
-        row["stages_unavailable"] = "stages unavailable for concurrent path (no engine_log_path recorded)"
+        row["stages_unavailable"] = (
+            "stages unavailable for concurrent path (no engine_log_path recorded)"
+        )
     elif not log_path:
         row["error"] = "no engine_log_path in cell file"
     else:
@@ -275,7 +287,9 @@ def append_profile_row(cell: Path, engine: str) -> dict:
                 lines = competitor_stat_lines(text)
                 row["competitor_stats"] = lines or None
     if concurrent and log_path and "error" not in row:
-        row["concurrent"] = True  # stages parsed from the engine log of the whole concurrent cell
+        row["concurrent"] = (
+            True  # stages parsed from the engine log of the whole concurrent cell
+        )
     with cell.open("a") as fh:
         fh.write(json.dumps(row, ensure_ascii=False) + "\n")
     return row

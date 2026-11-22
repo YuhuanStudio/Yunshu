@@ -48,7 +48,17 @@ def main() -> None:
             mx.eval(raw, complete)
             a = timeit(lambda: chain(raw, complete))
             b = timeit(lambda: qfs.select_blocks(raw, complete, TOPK, math.sqrt(128)))
-            print(json.dumps({"rows": rows, "blocks": blocks, "chain_ms": round(a, 3), "fused_ms": round(b, 3)}), flush=True)
+            print(
+                json.dumps(
+                    {
+                        "rows": rows,
+                        "blocks": blocks,
+                        "chain_ms": round(a, 3),
+                        "fused_ms": round(b, 3),
+                    }
+                ),
+                flush=True,
+            )
     print("complete")
 
 

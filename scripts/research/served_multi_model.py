@@ -37,7 +37,11 @@ def compare_family(multi: list[dict], alone: list[dict]) -> dict:
         return {"ok": False, "reason": "missing or different row count", "rows": []}
     rows = []
     for i, (m, a) in enumerate(zip(multi, alone, strict=True)):
-        ok = bool(m.get("ids")) and m.get("ids") == a.get("ids") and m.get("logprobs") == a.get("logprobs")
+        ok = (
+            bool(m.get("ids"))
+            and m.get("ids") == a.get("ids")
+            and m.get("logprobs") == a.get("logprobs")
+        )
         ok = ok and m.get("finish") == a.get("finish") and bool(m.get("finish"))
         rows.append({"prompt": i, "ok": ok, "n": len(m.get("ids") or [])})
     return {"ok": all(r["ok"] for r in rows), "rows": rows}
@@ -45,7 +49,12 @@ def compare_family(multi: list[dict], alone: list[dict]) -> dict:
 
 def judge(multi: dict[str, list[dict]], alone: dict[str, list[dict]]) -> dict:
     per = {f: compare_family(multi.get(f, []), alone.get(f, [])) for f in alone}
-    return {"families": per, "ok": bool(per) and set(multi) == set(alone) and all(v["ok"] for v in per.values())}
+    return {
+        "families": per,
+        "ok": bool(per)
+        and set(multi) == set(alone)
+        and all(v["ok"] for v in per.values()),
+    }
 
 
 def request(url: str, model: str, prompt: str) -> dict:
@@ -99,13 +108,17 @@ def _snap(snap_dir: Path, name: str) -> dict:
 
 
 def diff_snapshots(a: dict, b: dict) -> dict:
-    return {k: [a.get(k), b.get(k)] for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k)}
+    return {
+        k: [a.get(k), b.get(k)] for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k)
+    }
 
 
 def _server(families: list[str], log: Path, snap_dir: Path | None = None):
     from research.agentic.servers import Server, start_server
 
-    models = Path(tempfile.mkdtemp(prefix="multi-", dir="/Volumes/P5Plus/yunshu-build/modv2e"))
+    models = Path(
+        tempfile.mkdtemp(prefix="multi-", dir="/Volumes/P5Plus/yunshu-build/modv2e")
+    )
     for f in families:
         (models / f).symlink_to(TINY / f)
 
@@ -114,7 +127,14 @@ def _server(families: list[str], log: Path, snap_dir: Path | None = None):
             from research.agentic.servers import YUNSHU_BIN
 
             if snap_dir is None:
-                return [str(YUNSHU_BIN), "serve", "--models-dir", str(models), "--port", str(self.port)]
+                return [
+                    str(YUNSHU_BIN),
+                    "serve",
+                    "--models-dir",
+                    str(models),
+                    "--port",
+                    str(self.port),
+                ]
             return [
                 sys.executable,
                 str(Path(__file__).with_name("state_diff_serve.py")),
@@ -126,7 +146,9 @@ def _server(families: list[str], log: Path, snap_dir: Path | None = None):
             ]
 
     os.environ["AGENTIC_YUNSHU_SRC"] = str(ROOT / "python")
-    server, _ = start_server(1, lambda p: Multi("yunshu", str(models), p, log), wait_s=180.0)
+    server, _ = start_server(
+        1, lambda p: Multi("yunshu", str(models), p, log), wait_s=180.0
+    )
     return server
 
 
@@ -139,9 +161,13 @@ def run_diff(a) -> int:
     request, snapshot, qwen35 request (compared with the first one's digest)."""
     if not (os.environ.get("GPUQ_RC") and os.environ.get("GPUQ_DEVICE")):
         raise RuntimeError("GPU work requires gpuq")
-    os.environ.update({"YUNSHU_APC_DISK": "0", "YUNSHU_SERVE_LOG": "0", "YUNSHU_APC_MEMORY_GB": "0"})
+    os.environ.update(
+        {"YUNSHU_APC_DISK": "0", "YUNSHU_SERVE_LOG": "0", "YUNSHU_APC_MEMORY_GB": "0"}
+    )
     fams = a.families.split(",")
-    snap_dir = Path(tempfile.mkdtemp(prefix="snap-", dir="/Volumes/P5Plus/yunshu-build/modv2e"))
+    snap_dir = Path(
+        tempfile.mkdtemp(prefix="snap-", dir="/Volumes/P5Plus/yunshu-build/modv2e")
+    )
     os.environ["SNAP_DIR"] = str(snap_dir)
     server = None
     try:
@@ -185,7 +211,9 @@ def run(a) -> int:
                 errors.append(exc)
 
         threads = [
-            threading.Thread(target=one, args=(f, i, p)) for i, p in enumerate(PROMPTS) for f in families
+            threading.Thread(target=one, args=(f, i, p))
+            for i, p in enumerate(PROMPTS)
+            for f in families
         ]
         [t.start() for t in threads]
         [t.join() for t in threads]
@@ -206,7 +234,10 @@ def run(a) -> int:
     alone: dict[str, list[dict]] = {}
     alone2: dict[str, list[dict]] = {}
     for f in families:
-        for store, tag in ((alone, "a"), (alone2, "b")):  # a second alone run: the determinism control
+        for store, tag in (
+            (alone, "a"),
+            (alone2, "b"),
+        ):  # a second alone run: the determinism control
             s = None
             try:
                 s = _server([f], Path(str(base) + f".{f}.{tag}.log"))
@@ -219,14 +250,32 @@ def run(a) -> int:
         "concurrent_burst": judge(burst, alone),
         "alone_repeat": judge(alone2, alone),
         "loaded_unused": judge(unused, {families[0]: alone[families[0]]}),
-        "raw": {"unused": unused, "multi": multi, "burst": burst, "alone": alone, "alone2": alone2},
+        "raw": {
+            "unused": unused,
+            "multi": multi,
+            "burst": burst,
+            "alone": alone,
+            "alone2": alone2,
+        },
         "complete": True,
     }
     result["ok"] = (
-        result["interleaved"]["ok"] and result["concurrent_burst"]["ok"] and result["alone_repeat"]["ok"]
+        result["interleaved"]["ok"]
+        and result["concurrent_burst"]["ok"]
+        and result["alone_repeat"]["ok"]
     )
     a.out.write_text(json.dumps(result, indent=1))
-    print(json.dumps({k: result[k]["ok"] if isinstance(result[k], dict) and "ok" in result[k] else result[k] for k in result if k != "raw"}))
+    print(
+        json.dumps(
+            {
+                k: result[k]["ok"]
+                if isinstance(result[k], dict) and "ok" in result[k]
+                else result[k]
+                for k in result
+                if k != "raw"
+            }
+        )
+    )
     return 0 if result["ok"] else 1
 
 
@@ -235,7 +284,9 @@ def main(argv=None) -> int:
     ap.add_argument("cmd", choices=["run", "diff"])
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--families", default="qwen35,flashnext")
-    ap.add_argument("--env", action="append", default=[], help="K=V server setting (all servers)")
+    ap.add_argument(
+        "--env", action="append", default=[], help="K=V server setting (all servers)"
+    )
     a = ap.parse_args(argv)
     return run_diff(a) if a.cmd == "diff" else run(a)
 

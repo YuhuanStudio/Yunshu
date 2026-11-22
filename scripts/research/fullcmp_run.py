@@ -83,8 +83,10 @@ PROFILE_SCRIPT = SCRIPTS / "fullcmp_profile.py"
 # main checkout's .venv. gpuq itself is invoked by its literal path (user rule).
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAIN_CHECKOUT = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/"  # the shared checkout other agents commit in
-HARNESS_PY =str(REPO_ROOT / ".venv" / "bin" / "python")
-if not Path(HARNESS_PY).exists():  # a worktree without its own venv (verify trees, extra worktrees): this interpreter
+HARNESS_PY = str(REPO_ROOT / ".venv" / "bin" / "python")
+if (
+    not Path(HARNESS_PY).exists()
+):  # a worktree without its own venv (verify trees, extra worktrees): this interpreter
     HARNESS_PY = sys.executable
 GPUQ = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/scripts/dev/gpuq"
 WRAP_ROOT = Path("/Volumes/Micron/yunshu-fullcmp/wrap")
@@ -106,24 +108,34 @@ HOME_ROOT = Path("/Volumes/Micron/yunshu-fullcmp/home")
 MODEL_PATH = "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
 
 BATCH_ORDER = ("B1", "B2", "B4")
-SMOKE_BATCH = "SMOKE"  # pre-flight matrix (fullcmp_manifest --smoke); audits only its own rows
+SMOKE_BATCH = (
+    "SMOKE"  # pre-flight matrix (fullcmp_manifest --smoke); audits only its own rows
+)
 BATCH_CHOICES = BATCH_ORDER + (SMOKE_BATCH,)
 JOB_CAP_MIN = 20.0  # gpuq job cap (default --timeout); a job above it is killed
 SINGLE_CELL_CAP_MIN = 45.0  # a single unsplittable cell may run this long (its own 1.3 x budget as timeout)
-JOB_MARGIN = 0.7  # planned chunks stay <= 70% of the cap (>= 30% margin for estimate error)
+JOB_MARGIN = (
+    0.7  # planned chunks stay <= 70% of the cap (>= 30% margin for estimate error)
+)
 JOB_LIMIT_MIN = JOB_CAP_MIN * JOB_MARGIN  # 14 min: the chunk packing limit
 JB = fm.TIMING["job_budget"]  # itemized per-job budget terms (fullcmp_cell_timing.json)
-TIMEOUT_FACTOR = float(JB["margin_factor"]["value"])  # timeout = 1.3 x itemized total (>= 30% margin)
+TIMEOUT_FACTOR = float(
+    JB["margin_factor"]["value"]
+)  # timeout = 1.3 x itemized total (>= 30% margin)
 GATE_PRE_MIN = (
     float(JB["gate_retries"]["value"])
     * (float(JB["gate_wait_s"]["value"]) + float(JB["window_s"]["value"]))
     / 60.0
 )  # quiet pre-gate, worst case: every attempt waits and checks
 POST_MIN = float(JB["window_s"]["value"]) / 60.0  # one quiet_post snapshot per cell
-FINALIZE_MIN = float(JB["finalize_s"]["value"]) / 60.0  # telemetry/sampler/macmon stop per cell
+FINALIZE_MIN = (
+    float(JB["finalize_s"]["value"]) / 60.0
+)  # telemetry/sampler/macmon stop per cell
 SHUTDOWN_MIN = fm.OVERHEAD_S / 60.0  # memory idle + shutdown per cell (measured)
 STALL_FLOOR_MIN = float(JB["stall_floor_min"]["value"])
-SHORT_LANE_MIN = float(JB["short_lane_min"]["value"])  # gpuq: timeout <= this is the short lane
+SHORT_LANE_MIN = float(
+    JB["short_lane_min"]["value"]
+)  # gpuq: timeout <= this is the short lane
 REP3_INDEX = 2  # same as fullcmp_reps.REP3_INDEX
 # seconds between the cold reply and the follow-up of an idle cell (manifest: 5 s idle)
 IDLE_THINK_S = fm.IDLE_S
@@ -285,10 +297,17 @@ def _base_harness_part(row: dict):
         # phases (lead 2026-11-03: the audit expects the manifest phases, so the run must match)
         planned = set(row.get("phases") or ())
         if planned and planned <= {"cold", "warm", "turn2"}:
-            args += ["--phases", ",".join(p for p in ("cold", "warm", "turn2") if p in planned)]
+            args += [
+                "--phases",
+                ",".join(p for p in ("cold", "warm", "turn2") if p in planned),
+            ]
         return ("decode", args, None)
     # both names: the real matrix's conc-same sweep and the --smoke-conc same-prompt sweep
-    same = [] if row.get("sweep") not in ("conc-same", "smoke-conc-same") else ["--conc-same"]
+    same = (
+        []
+        if row.get("sweep") not in ("conc-same", "smoke-conc-same")
+        else ["--conc-same"]
+    )
     return (
         "conc",
         [
@@ -310,7 +329,14 @@ def _base_harness_part(row: dict):
 # Engines whose context option is per stream / per slot / per conversation (TensorFold --context, Kapitsa --context,
 # mlx-serve --ctx-size, llama.cpp -c / -np): a concurrent cell is launched with a context sized to the cell
 # (longest request + output + margin), not the 140000 of a decode cell. The other engines keep their context.
-CONC_CTX_ENGINES = ("tf-1.2.1", "tf-1.1.8", "mlx-serve-26.11.1", "kapitsa-0.2.26", "kapitsa-0.2.31", "llama-cpp-b12061")
+CONC_CTX_ENGINES = (
+    "tf-1.2.1",
+    "tf-1.1.8",
+    "mlx-serve-26.11.1",
+    "kapitsa-0.2.26",
+    "kapitsa-0.2.31",
+    "llama-cpp-b12061",
+)
 CTX_MARGIN = 1024  # template, system text and the warm-up requests
 
 
@@ -363,7 +389,9 @@ def startup_s(engine: str) -> float:
 # MIXED_SLOW_STALL_MIN applies to their mixed jobs even with heartbeats (defense in depth).
 MIXED_SLOW_ENGINES = ("mlx-vlm-server", "splash-1.5.0", "tf-1.1.8")
 MIXED_SLOW_STALL_MIN = 10.0
-MIXED_PROBE_MIN = float(JB["mixed_probe_s"]["value"]) / 60.0  # the concurrent probe of a mixed cell
+MIXED_PROBE_MIN = (
+    float(JB["mixed_probe_s"]["value"]) / 60.0
+)  # the concurrent probe of a mixed cell
 
 
 def is_slow_mixed(row: dict) -> bool:
@@ -411,9 +439,14 @@ def job_budget(rows: list[dict], prior_min: float = 0.0) -> dict:
     the short lane only when gpuq would classify the timeout as short (<= 10 min), which by
     construction means total with the 30% margin is under 10 min."""
     parts = [cell_budget(r) for r in rows]
-    out = {k: sum(p[k] for p in parts) for k in ("startup", "cells", "shutdown", "post", "finalize")}
+    out = {
+        k: sum(p[k] for p in parts)
+        for k in ("startup", "cells", "shutdown", "post", "finalize")
+    }
     out["gate_pre"] = GATE_PRE_MIN
-    out["total"] = GATE_PRE_MIN + sum(out[k] for k in ("startup", "cells", "shutdown", "post", "finalize"))
+    out["total"] = GATE_PRE_MIN + sum(
+        out[k] for k in ("startup", "cells", "shutdown", "post", "finalize")
+    )
     want = TIMEOUT_FACTOR * max(out["total"], prior_min)
     # one cell that cannot be split (a mixed 128K c8 cell on a slow-prefill engine) may exceed the 20 min cap:
     # its timeout is its own 1.3 x budget, up to SINGLE_CELL_CAP_MIN; a multi-cell job stays at the cap
@@ -424,7 +457,10 @@ def job_budget(rows: list[dict], prior_min: float = 0.0) -> dict:
         2.0 * startup_s(rows[0]["engine"]) / 60.0,
         2.0 * GATE_PRE_MIN,
     )
-    if any(r.get("turns") == "mixed" for r in rows) and rows[0]["engine"] in MIXED_SLOW_ENGINES:
+    if (
+        any(r.get("turns") == "mixed" for r in rows)
+        and rows[0]["engine"] in MIXED_SLOW_ENGINES
+    ):
         out["stall"] = max(out["stall"], MIXED_SLOW_STALL_MIN)
     out["lane"] = "short" if out["timeout"] <= SHORT_LANE_MIN else "normal"
     out["n_cells"] = len(rows)
@@ -478,7 +514,9 @@ class Job:
     est_min: float
     cmd: list[str]  # argv after `gpuq submit ... --`
     over_cap: bool = False  # est above the 20 min cap: refused
-    over_margin: bool = False  # est above the 70% planning limit: a single cell, run alone
+    over_margin: bool = (
+        False  # est above the 70% planning limit: a single cell, run alone
+    )
     timeout_min: float = JOB_CAP_MIN
     stall_min: float = STALL_FLOOR_MIN
     lane: str = "normal"
@@ -572,7 +610,9 @@ def cell_env(
     return env + list(extra)
 
 
-PROMPT_VARIANT_DIR = Path("/Volumes/Micron/yunshu-fullcmp/smoke-prompts")  # smoke variants (N > 0)
+PROMPT_VARIANT_DIR = Path(
+    "/Volumes/Micron/yunshu-fullcmp/smoke-prompts"
+)  # smoke variants (N > 0)
 PROMPT_SHA_TABLE = Path(
     "/Volumes/P5Plus/yunshu-build/competitors/compsync/fullcmp-1103/prompt_files.sha256.txt"
 )
@@ -626,7 +666,9 @@ def prompt_corpus_problems(
 
         got = hashlib.sha256(path.read_bytes()).hexdigest()
         if got != table[name]:
-            problems.append(f"sha256 mismatch for {path}: table {table[name]} file {got}{where}")
+            problems.append(
+                f"sha256 mismatch for {path}: table {table[name]} file {got}{where}"
+            )
     return problems
 
 
@@ -637,7 +679,12 @@ def record_refusal(batch: str, kind: str, problems: list[str]) -> None:
         with (RUN_DIR / "refusals.jsonl").open("a") as f:
             f.write(
                 json.dumps(
-                    {"t": time.time(), "batch": batch, "kind": kind, "problems": problems}
+                    {
+                        "t": time.time(),
+                        "batch": batch,
+                        "kind": kind,
+                        "problems": problems,
+                    }
                 )
                 + "\n"
             )
@@ -654,10 +701,16 @@ def evidence_problems(jobs: list[Job], table) -> list[str]:
     problems = []
     for engine in dict.fromkeys(j.engine for j in jobs):
         mode = _expected_spec_mode(engine)
-        if mode is None or mode in fe.AR_MODES or fe.manifest_key(engine) in fe.PROBE_ONLY_ENGINES:
+        if (
+            mode is None
+            or mode in fe.AR_MODES
+            or fe.manifest_key(engine) in fe.PROBE_ONLY_ENGINES
+        ):
             continue
         if fe.mode_entry(table, engine, mode) is None:
-            problems.append(f"{engine}: no evidence-table entry for expected mode {mode!r} (the engagement check would fail after the run)")
+            problems.append(
+                f"{engine}: no evidence-table entry for expected mode {mode!r} (the engagement check would fail after the run)"
+            )
     return problems
 
 
@@ -684,7 +737,9 @@ def profile_path(engine: str, cell_id: str) -> Path:
     return RAW_ROOT / "profile" / engine / f"{cell_id}-prof.jsonl"
 
 
-LOG_USAGE_SAMPLE = False  # --log-usage-sample: tfbench keeps the first raw usage chunk (smokes)
+LOG_USAGE_SAMPLE = (
+    False  # --log-usage-sample: tfbench keeps the first raw usage chunk (smokes)
+)
 
 
 def cell_command(
@@ -959,11 +1014,15 @@ def one_lane(jobs: list[Job]) -> list[Job]:
             j.timeout_min = max(j.timeout_min, SHORT_LANE_MIN + 0.5)
     lanes = {j.lane for j in jobs}
     if len(lanes) > 1:
-        raise ValueError(f"batch mixes gpuq lanes {sorted(lanes)}: submission order would not hold")
+        raise ValueError(
+            f"batch mixes gpuq lanes {sorted(lanes)}: submission order would not hold"
+        )
     # gpuq also treats a label with a tiny/smoke/dry word as short (gpuq.py _SHORT, _is_short)
     label_short = {bool(_GPUQ_SHORT_LABEL.search(j.label)) for j in jobs}
     if len(label_short) > 1:
-        raise ValueError("batch mixes short-named and normal-named labels: gpuq would reorder it")
+        raise ValueError(
+            "batch mixes short-named and normal-named labels: gpuq would reorder it"
+        )
     return jobs
 
 
@@ -1007,7 +1066,9 @@ def plan_batch(
     if profile_rep and runnable:
         # One extra profile job per (engine, group, chunk), after the timed jobs; its rows never
         # reach the table. --profile-engines limits them to the listed engines (default: all).
-        prof_rows = [r for r in runnable if not profile_engines or r["engine"] in profile_engines]
+        prof_rows = [
+            r for r in runnable if not profile_engines or r["engine"] in profile_engines
+        ]
         if prof_rows:
             jobs += plan_jobs({0: prof_rows}, engine_order, pin, batch, profile=True)
     jobs = one_lane(jobs)
@@ -1207,7 +1268,9 @@ def audit_manifest(
     return {
         "run_id": RUN_ID,
         # engines whose cells must carry a profile rep under --full (None: every engine)
-        "profile_required_engines": sorted(profile_engines) if profile_engines else None,
+        "profile_required_engines": sorted(profile_engines)
+        if profile_engines
+        else None,
         # A smoke manifest is a harness check, not a table: the audit then skips the A/A and
         # injected-delay controls (fullcmp_audit.check_fairness_controls). Real batches never set it.
         "smoke": any(b == "SMOKE" for b in batches),
@@ -1269,13 +1332,17 @@ def refuse_real_queue(env: dict | None = None) -> None:
     env = dict(os.environ) if env is None else env
     gdir = env.get("GPUQ_DIR", GPUQ_DIR_DEFAULT)
     if "PYTEST_CURRENT_TEST" in env and os.path.realpath(gdir) == REAL_GPUQ_DIR:
-        raise RealQueueRefused(f"refusing: a test would submit to the real GPU queue ({gdir})")
+        raise RealQueueRefused(
+            f"refusing: a test would submit to the real GPU queue ({gdir})"
+        )
     fake = sorted(k for k, v in env.items() if str(v).startswith(FAKE_PREFIX))
     if fake:
         raise RealQueueRefused(f"refusing: fake path in the environment: {fake}")
     if "TFB_STUB_SERVER" in env:
         # the stub exemption (tfbench skips the per-cell quiet refusal) must never reach a real batch
-        raise RealQueueRefused("refusing: TFB_STUB_SERVER is set: a stub run may not submit a real batch")
+        raise RealQueueRefused(
+            "refusing: TFB_STUB_SERVER is set: a stub run may not submit a real batch"
+        )
 
 
 def gpuq_env() -> dict:
@@ -1306,7 +1373,9 @@ def swap_gate(batch: str) -> int:
     if INLINE:  # already inside a gpuq job: run the preflight here (no nested queue)
         print(f"preflight swap_stable (inline): {shlex.join(inner)}", flush=True)
         try:
-            return subprocess.run(inner, env=gpuq_env(), timeout=float(PREFLIGHT_TIMEOUT_MIN) * 60).returncode
+            return subprocess.run(
+                inner, env=gpuq_env(), timeout=float(PREFLIGHT_TIMEOUT_MIN) * 60
+            ).returncode
         except subprocess.TimeoutExpired:
             return 1
     argv = [
@@ -1345,8 +1414,12 @@ def self_check(jobs: list[Job]) -> dict[str, list[str]]:
 
 
 def submit_all(jobs: list[Job]) -> tuple[list[str], int]:
-    if INLINE:  # submits one gpuq job per slot: a nested queue, which inline mode never creates
-        raise RuntimeError("submit_all nests gpuq; inline mode runs jobs with submit_sequential")
+    if (
+        INLINE
+    ):  # submits one gpuq job per slot: a nested queue, which inline mode never creates
+        raise RuntimeError(
+            "submit_all nests gpuq; inline mode runs jobs with submit_sequential"
+        )
     ids, bad = [], 0
     for job in jobs:
         refuse_real_queue(gpuq_env())
@@ -1376,7 +1449,9 @@ def submit_all(jobs: list[Job]) -> tuple[list[str], int]:
     return ids, bad
 
 
-JOB_OF_ID: dict[str, Job] = {}  # submitted job id -> its Job (engine, label) for the summary
+JOB_OF_ID: dict[
+    str, Job
+] = {}  # submitted job id -> its Job (engine, label) for the summary
 
 
 def job_record(jid: str, env: dict | None = None) -> dict:
@@ -1388,7 +1463,9 @@ def job_record(jid: str, env: dict | None = None) -> dict:
         return {}
 
 
-def job_summary(ids: list[str], env: dict | None = None) -> list[tuple[str, str, object, str, bool]]:
+def job_summary(
+    ids: list[str], env: dict | None = None
+) -> list[tuple[str, str, object, str, bool]]:
     """(job id, engine, rc, state, ok) per job. ok only for state done with rc 0; no record = failed."""
     rows = []
     for jid in ids:
@@ -1485,16 +1562,30 @@ def requeue_quiet_flagged(plan: Plan, pin: dict, raw_root: Path, manifest: dict)
     for cf, violations in quiet_flagged(raw_root, manifest):
         engine, cell_id, rep = cf.cell["engine"], cf.cell["cell"], cf.rep
         if any(cf.path.parent.glob(f"{cf.path.stem}{SUPERSEDED_TAG}[0-9]*")):
-            print(f"QUIET FLAGGED TWICE {cell_id} r{rep}: {violations}; the batch fails", flush=True)
+            print(
+                f"QUIET FLAGGED TWICE {cell_id} r{rep}: {violations}; the batch fails",
+                flush=True,
+            )
             failures += 1
             continue
         target = cf.path.with_name(f"{cf.path.stem}{SUPERSEDED_TAG}1.jsonl")
         cf.path.rename(target)
         tel = fa.telemetry_path(cf.path)
         if tel.exists():
-            tel.rename(tel.with_name(tel.name.replace(".telemetry.jsonl", f"{SUPERSEDED_TAG}1.telemetry.jsonl")))
-        print(f"QUIET FLAGGED {cell_id} r{rep}: {violations}; requeued as -qretry1", flush=True)
-        row = next(r for r in plan.runnable if r["engine"] == engine and r["id"] == cell_id)
+            tel.rename(
+                tel.with_name(
+                    tel.name.replace(
+                        ".telemetry.jsonl", f"{SUPERSEDED_TAG}1.telemetry.jsonl"
+                    )
+                )
+            )
+        print(
+            f"QUIET FLAGGED {cell_id} r{rep}: {violations}; requeued as -qretry1",
+            flush=True,
+        )
+        row = next(
+            r for r in plan.runnable if r["engine"] == engine and r["id"] == cell_id
+        )
         base = plan_jobs({rep: [row]}, [engine], pin, plan.batch)[0]
         jobs.append(retry_job(base, 1, pin, tag="qretry"))
     if jobs:
@@ -1514,7 +1605,10 @@ def supersede_cell_files(path: Path, tag: str) -> list[Path]:
     superseded files). Returns the new paths."""
     stem = path.name[: -len(".jsonl")]
     n = 1
-    while any(path.with_name(f"{stem}{SUPERSEDED_TAG}{tag}{n}{sfx}").exists() for sfx in CELL_FILE_SUFFIXES):
+    while any(
+        path.with_name(f"{stem}{SUPERSEDED_TAG}{tag}{n}{sfx}").exists()
+        for sfx in CELL_FILE_SUFFIXES
+    ):
         n += 1
     moved = []
     for sfx in CELL_FILE_SUFFIXES:
@@ -1535,7 +1629,10 @@ def supersede_selected(plan: Plan) -> int:
             continue
         for c in job.cells:
             path = raw_path(c["engine"], c["id"], job.rep)
-            if any(path.with_name(path.name[: -len(".jsonl")] + sfx).exists() for sfx in CELL_FILE_SUFFIXES):
+            if any(
+                path.with_name(path.name[: -len(".jsonl")] + sfx).exists()
+                for sfx in CELL_FILE_SUFFIXES
+            ):
                 supersede_cell_files(path, "fix")
                 moved += 1
     return moved
@@ -1556,13 +1653,20 @@ def rerun_failed_cells(plan: Plan, pin: dict, submit=None) -> tuple[list[str], i
         if not todo:
             continue
         for c in todo:
-            supersede_cell_files(raw_path(c["engine"], c["id"], job.rep), "fail")  # fail1, fail2, ...: never overwrites
-        print(f"RERUN {job.label}: {len(todo)} cell(s) without a complete record: {[c['id'] for c in todo]}", flush=True)
+            supersede_cell_files(
+                raw_path(c["engine"], c["id"], job.rep), "fail"
+            )  # fail1, fail2, ...: never overwrites
+        print(
+            f"RERUN {job.label}: {len(todo)} cell(s) without a complete record: {[c['id'] for c in todo]}",
+            flush=True,
+        )
         jobs.append(retry_job(job, 1, pin, cells=todo, tag="rerun"))
     ids = []
     if jobs:
         ids, _failed = submit(jobs, pin, retry_log=RETRY_LOG)
-    still = sum(len(remaining_cells(job)) for job in plan.jobs if "profile" not in job.flags)
+    still = sum(
+        len(remaining_cells(job)) for job in plan.jobs if "profile" not in job.flags
+    )
     return ids, still
 
 
@@ -1589,20 +1693,34 @@ def submit_sequential(
                 break
             if rc != QUIET_REFUSED_RC or attempt + 1 == MAX_TRIES:
                 failed += 1
-                print(f"slot {job.label}: failed rc={rc} state={state} (attempt {attempt})", flush=True)
+                print(
+                    f"slot {job.label}: failed rc={rc} state={state} (attempt {attempt})",
+                    flush=True,
+                )
                 break
             todo = remaining_cells(current)
             if not todo:
                 failed += 1
-                print(f"slot {job.label}: quiet refusal with no cell left to run", flush=True)
+                print(
+                    f"slot {job.label}: quiet refusal with no cell left to run",
+                    flush=True,
+                )
                 break
             holders = quiet_holders(current.label)
             wait_min = RETRY_BACKOFF_MIN[min(attempt, len(RETRY_BACKOFF_MIN) - 1)]
             record = {
-                "slot": job.label, "attempt": attempt, "label": current.label,
-                "rc": rc, "state": state, "holders": holders, "backoff_min": wait_min,
+                "slot": job.label,
+                "attempt": attempt,
+                "label": current.label,
+                "rc": rc,
+                "state": state,
+                "holders": holders,
+                "backoff_min": wait_min,
             }
-            print(f"QUIET REFUSED {current.label}: holders {holders}; retry in {wait_min} min", flush=True)
+            print(
+                f"QUIET REFUSED {current.label}: holders {holders}; retry in {wait_min} min",
+                flush=True,
+            )
             if retry_log is not None:
                 retry_log.parent.mkdir(parents=True, exist_ok=True)
                 with open(retry_log, "a") as fh:
@@ -1646,14 +1764,23 @@ def _submit_and_wait(job: Job) -> tuple[str, object, str]:
     refuse_real_queue(gpuq_env())
     write_wrapper(job)
     res = subprocess.run(
-        job.submit_argv(), capture_output=True, text=True, env=gpuq_env(), cwd=str(REPO_ROOT)
+        job.submit_argv(),
+        capture_output=True,
+        text=True,
+        env=gpuq_env(),
+        cwd=str(REPO_ROOT),
     )
     if res.returncode != 0 or not res.stdout.strip():
-        print(f"SUBMIT REFUSED label={job.label} rc={res.returncode}: {res.stderr.strip()}", file=sys.stderr)
+        print(
+            f"SUBMIT REFUSED label={job.label} rc={res.returncode}: {res.stderr.strip()}",
+            file=sys.stderr,
+        )
         return "", "submit", "refused"
     jid = res.stdout.strip().splitlines()[-1]
     JOB_OF_ID[jid] = job
-    print(f"submitted {jid} ({job.est_min:.1f} min, {len(job.cells)} cells)", flush=True)
+    print(
+        f"submitted {jid} ({job.est_min:.1f} min, {len(job.cells)} cells)", flush=True
+    )
     wait_all([jid])
     _, _, rc, state, _ = job_summary([jid])[0]
     return jid, rc, state
@@ -1737,7 +1864,9 @@ def print_plan(plan: Plan) -> None:
         print(f"SKIP {row['id']}: {reason}")
     for job in plan.jobs:
         flags = " [over-cap: above 20 min, refused]" if job.over_cap else ""
-        flags += " [over-margin: above the 70% limit, run alone]" if job.over_margin else ""
+        flags += (
+            " [over-margin: above the 70% limit, run alone]" if job.over_margin else ""
+        )
         print(f"JOB {job.label}{flags}")
         print(f"  group: {job.engine}/{job.group} rep {job.rep}")
         print(f"  cells: {' '.join(job.cell_ids)}")
@@ -1747,8 +1876,10 @@ def print_plan(plan: Plan) -> None:
             f"cells {b['cells']:.2f} post {b['post']:.2f} finalize {b['finalize']:.2f} "
             f"shutdown {b['shutdown']:.2f} total {b['total']:.2f}"
         )
-        print(f"  est_min: {job.est_min:.2f} timeout_min: {job.timeout_min:g} "
-              f"stall_min: {job.stall_min:g} lane: {job.lane}")
+        print(
+            f"  est_min: {job.est_min:.2f} timeout_min: {job.timeout_min:g} "
+            f"stall_min: {job.stall_min:g} lane: {job.lane}"
+        )
         print(f"  command: {shlex.join(job.submit_argv())}")
     total = sum(j.est_min for j in plan.jobs)
     print(
@@ -1762,8 +1893,12 @@ def print_plan(plan: Plan) -> None:
 # ---------------------------------------------------------------------------
 
 
-HARNESS_WORK = Path("/Volumes/Micron/yunshu-fullcmp/harness")  # snapshots: harness-<HEAD7>/
-HARNESS_COMMIT = ""  # set by use_harness(): the snapshot's commit (tfbench header: harness_commit)
+HARNESS_WORK = Path(
+    "/Volumes/Micron/yunshu-fullcmp/harness"
+)  # snapshots: harness-<HEAD7>/
+HARNESS_COMMIT = (
+    ""  # set by use_harness(): the snapshot's commit (tfbench header: harness_commit)
+)
 HARNESS_TREE = ""  # the snapshot's HEAD^{tree} (tfbench header: harness_tree_sha)
 HARNESS_ARCHIVE = ("scripts/research", "scripts/dev", "python", "tests/unit")
 HARNESS_DIRTY_PATHS = ("scripts/research", "scripts/dev", "python", "tests/unit")
@@ -1823,13 +1958,16 @@ def snapshot_harness(work: Path, repo: Path = REPO_ROOT) -> Path:
         tree = _git(["rev-parse", "HEAD^{tree}"], repo).decode().strip()
         (tmp / ".snapshot_tree").write_text(tree + "\n")
         manifest, excluded = _tree_blobs(head, repo)
-        for name in excluded:  # the tar extract wrote them: drop before the set is fixed
+        for (
+            name
+        ) in excluded:  # the tar extract wrote them: drop before the set is fixed
             victim = tmp / name
             if victim.is_file() or victim.is_symlink():
                 victim.unlink()
         (tmp / ".snapshot_manifest").write_bytes(
             b"".join(
-                os.fsencode(f"{blob}\t{path}\n") for path, blob in sorted(manifest.items())
+                os.fsencode(f"{blob}\t{path}\n")
+                for path, blob in sorted(manifest.items())
             )
         )
         (tmp / ".snapshot_excluded").write_bytes(
@@ -1839,10 +1977,14 @@ def snapshot_harness(work: Path, repo: Path = REPO_ROOT) -> Path:
             for name in dirnames + filenames:
                 p = Path(dirpath) / name
                 os.chmod(p, p.stat().st_mode & ~0o222)
-        os.rename(tmp, dest)  # before the chmod: some macOS hosts refuse to rename a read-only dir
+        os.rename(
+            tmp, dest
+        )  # before the chmod: some macOS hosts refuse to rename a read-only dir
         os.chmod(dest, dest.stat().st_mode & ~0o222)
     if marker.read_text().strip() != head:
-        raise HarnessDirty(f"snapshot {dest} records {marker.read_text().strip()}, HEAD is {head}")
+        raise HarnessDirty(
+            f"snapshot {dest} records {marker.read_text().strip()}, HEAD is {head}"
+        )
     verify_snapshot(dest, repo)
     return dest
 
@@ -1876,7 +2018,10 @@ def _file_blobs(root: Path, paths: list[str], repo: Path) -> dict[str, str]:
     feed = b"".join(os.fsencode(str(root / p)) + b"\n" for p in paths)
     res = subprocess.run(
         ["git", "hash-object", "--stdin-paths"],
-        cwd=str(root), input=feed, capture_output=True, check=True,
+        cwd=str(root),
+        input=feed,
+        capture_output=True,
+        check=True,
     )
     return dict(zip(paths, res.stdout.decode().split()))
 
@@ -1893,9 +2038,13 @@ def verify_snapshot(dest: Path, repo: Path = REPO_ROOT) -> None:
             recorded[path] = blob
         head = (dest / ".snapshot_commit").read_text().strip()
     except OSError as exc:
-        raise HarnessDirty(f"snapshot {dest} has no readable manifest/commit: {exc}") from exc
+        raise HarnessDirty(
+            f"snapshot {dest} has no readable manifest/commit: {exc}"
+        ) from exc
     if _tree_blobs(head, repo)[0] != recorded:
-        raise HarnessDirty(f"snapshot manifest {manifest_path} does not match git's tree at {head[:7]}")
+        raise HarnessDirty(
+            f"snapshot manifest {manifest_path} does not match git's tree at {head[:7]}"
+        )
     present = []
     for dirpath, _dirs, files in os.walk(dest):
         for name in files:
@@ -1907,7 +2056,9 @@ def verify_snapshot(dest: Path, repo: Path = REPO_ROOT) -> None:
     if present != sorted(recorded):
         extra = sorted(set(present) - set(recorded))
         missing = sorted(set(recorded) - set(present))
-        raise HarnessDirty(f"snapshot file set differs: extra {extra[:5]} missing {missing[:5]}")
+        raise HarnessDirty(
+            f"snapshot file set differs: extra {extra[:5]} missing {missing[:5]}"
+        )
     actual = _file_blobs(dest, present, repo)  # hashed by git from raw bytes
     bad = [p for p in present if actual[p] != recorded[p]]
     if bad:
@@ -1921,7 +2072,16 @@ def snapshot_tree(root: Path) -> str:
 def use_harness(root: Path) -> None:
     """Point every job-building path at the snapshot. HARNESS_PY (the venv) and the pinned Yunshu
     tree are not harness code and stay as they are."""
-    global SCRIPTS, TFBENCH, AUDIT, REPS, PREFLIGHT, QUIET, PROFILE_SCRIPT, HARNESS_COMMIT, HARNESS_TREE
+    global \
+        SCRIPTS, \
+        TFBENCH, \
+        AUDIT, \
+        REPS, \
+        PREFLIGHT, \
+        QUIET, \
+        PROFILE_SCRIPT, \
+        HARNESS_COMMIT, \
+        HARNESS_TREE
     SCRIPTS = Path(root) / "scripts" / "research"
     TFBENCH = SCRIPTS / "tfbench.py"
     AUDIT = SCRIPTS / "fullcmp_audit.py"
@@ -1964,16 +2124,39 @@ def pre_submit_checks(root: Path, repo: Path = REPO_ROOT) -> str:
     if os.environ.get("TFB_PRESUBMIT_ACTIVE") == "1":
         # a pre-submit's own pytest reached here (through a driver test): refuse, never recurse
         return "nested pre-submit refused (TFB_PRESUBMIT_ACTIVE=1)"
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", TFB_PRESUBMIT_ACTIVE="1", TFB_PRESUBMIT_SKIP="1")
-    static = [HARNESS_PY, "-m", "pytest", "-q", "-p", "no:cacheprovider",
-              str(Path(root) / "tests" / "unit" / "test_fullcmp_static.py")]
-    quick = [HARNESS_PY, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-m", "fullcmp_quick",
-             *quick_test_paths(Path(repo))]
+    env = dict(
+        os.environ,
+        PYTHONDONTWRITEBYTECODE="1",
+        TFB_PRESUBMIT_ACTIVE="1",
+        TFB_PRESUBMIT_SKIP="1",
+    )
+    static = [
+        HARNESS_PY,
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        str(Path(root) / "tests" / "unit" / "test_fullcmp_static.py"),
+    ]
+    quick = [
+        HARNESS_PY,
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "-m",
+        "fullcmp_quick",
+        *quick_test_paths(Path(repo)),
+    ]
     for cmd, cwd, env_ in (
         (static, Path(root), dict(env, PYTHONPATH=str(Path(root) / "python"))),
         (quick, Path(repo), dict(env, PYTHONPATH=str(Path(repo) / "python"))),
     ):
-        res = subprocess.run(cmd, cwd=str(cwd), env=env_, capture_output=True, text=True)
+        res = subprocess.run(
+            cmd, cwd=str(cwd), env=env_, capture_output=True, text=True
+        )
         if res.returncode != 0:
             return f"{' '.join(cmd[-3:])} rc={res.returncode}\n{res.stdout[-2000:]}{res.stderr[-1000:]}"
     return ""
@@ -2097,7 +2280,10 @@ def main(argv=None) -> int:
     configure(a.raw_root, a.work_dir)
     # Every job of this invocation runs from one frozen snapshot of the harness at HEAD, never the
     # live worktree (2026-11-04: a harness edit landed mid-batch and a NameError killed a job).
-    test_run = os.environ.get("TFB_PRESUBMIT_SKIP") == "1" or os.environ.get("TFB_PRESUBMIT_ACTIVE") == "1"
+    test_run = (
+        os.environ.get("TFB_PRESUBMIT_SKIP") == "1"
+        or os.environ.get("TFB_PRESUBMIT_ACTIVE") == "1"
+    )
     if test_run:
         # a unit-test run calls main() on the live tree: no git reads, no snapshot (the snapshot
         # code is tested by test_fullcmp_snapshot.py)
@@ -2116,7 +2302,10 @@ def main(argv=None) -> int:
         use_harness(snap)
     if test_run:
         # inside a test run or a pre-submit's own pytest: never a second pre-submit (that recursed)
-        print("pre-submit skipped: TFB_PRESUBMIT_SKIP/ACTIVE set (test or nested run)", flush=True)
+        print(
+            "pre-submit skipped: TFB_PRESUBMIT_SKIP/ACTIVE set (test or nested run)",
+            flush=True,
+        )
         quick = ""
     else:
         quick = pre_submit_checks(snap, REPO_ROOT)
@@ -2131,9 +2320,16 @@ def main(argv=None) -> int:
     rows = load_rows(a.manifest)
     if a.cells:
         rx = re.compile(a.cells)
-        rows = [r for r in rows if r.get("batch") != a.batch or rx.search(str(r.get("id", "")))]
+        rows = [
+            r
+            for r in rows
+            if r.get("batch") != a.batch or rx.search(str(r.get("id", "")))
+        ]
         if not any(r.get("batch") == a.batch for r in rows):
-            print(f"refusing: --cells {a.cells!r} matches no {a.batch} cell", file=sys.stderr)
+            print(
+                f"refusing: --cells {a.cells!r} matches no {a.batch} cell",
+                file=sys.stderr,
+            )
             return 2
     engines = [e for e in a.engines.split(",") if e] or None
     if engines:
@@ -2161,13 +2357,19 @@ def main(argv=None) -> int:
         print("refusing: --profile-engines needs --profile-rep", file=sys.stderr)
         return 2
     if a.profile_only and not (a.profile_rep and profile_engines):
-        print("refusing: --profile-only needs --profile-rep and --profile-engines", file=sys.stderr)
+        print(
+            "refusing: --profile-only needs --profile-rep and --profile-engines",
+            file=sys.stderr,
+        )
         return 2
     if profile_engines:
         known = {r.get("engine") for r in rows if r.get("batch") == a.batch}
         unknown = sorted(set(profile_engines) - known)
         if unknown:
-            print(f"refusing: --profile-engines names no {a.batch} row: {unknown}", file=sys.stderr)
+            print(
+                f"refusing: --profile-engines names no {a.batch} row: {unknown}",
+                file=sys.stderr,
+            )
             return 2
     plan = plan_batch(
         rows,
@@ -2200,7 +2402,9 @@ def main(argv=None) -> int:
     import fullcmp_engaged as fe
 
     pre = evidence_problems(plan.jobs, fe.load_table()) + output_problems(plan.jobs)
-    if pre:  # M27-1: what used to fail after the whole run fails here, before any model load
+    if (
+        pre
+    ):  # M27-1: what used to fail after the whole run fails here, before any model load
         for p in pre:
             print(f"refusing: preflight: {p}", file=sys.stderr)
         record_refusal(a.batch, "preflight", pre)
@@ -2222,7 +2426,9 @@ def main(argv=None) -> int:
         for job in plan.jobs:  # the corpus each generated job body exports (every cell)
             works = sorted(set(re.findall(r"TFB_WORK=(\S+)", job.script)))
             print(f"  job body {job.label}: TFB_WORK={','.join(works) or 'MISSING'}")
-        for job in plan.jobs:  # the observe state each job body exports (timed 0, -prof 1)
+        for (
+            job
+        ) in plan.jobs:  # the observe state each job body exports (timed 0, -prof 1)
             obs = sorted(set(re.findall(r"TFB_OBSERVE=(\S+)", job.script)))
             print(f"  job body {job.label}: TFB_OBSERVE={','.join(obs) or 'MISSING'}")
         return 0
@@ -2260,7 +2466,10 @@ def main(argv=None) -> int:
 
     if a.cells and not a.resume_reps:
         n = supersede_selected(plan)
-        print(f"{a.batch}: --cells: {n} existing cell record(s) superseded before the re-run", flush=True)
+        print(
+            f"{a.batch}: --cells: {n} existing cell record(s) superseded before the re-run",
+            flush=True,
+        )
     if a.resume_reps:
         # real-1104 B2 (2026-11-07): the driver died with its Claude Code parent during rep 3; reps 1-2 and the
         # end-of-batch rerun are on disk. Skip them; the rep-3 selection below skips cells that already have rep 3.
@@ -2276,7 +2485,10 @@ def main(argv=None) -> int:
     if a.profile_only:
         # the timed record is not touched: no audit, rep-3 or quiet requeue here. The profile rows are audited in place
         # afterwards (fullcmp_audit --profile-root <raw root>/profile --full) once the xctrace rows are appended
-        print(f"{a.batch}: profile-only batch, {len(ids)} jobs done, {failed} failed", flush=True)
+        print(
+            f"{a.batch}: profile-only batch, {len(ids)} jobs done, {failed} failed",
+            flush=True,
+        )
         return 1 if failed else 0
     # a failed (non-quiet) cell is rerun once at the end, from this snapshot; what is still incomplete fails the batch
     if a.resume_reps:
@@ -2291,12 +2503,19 @@ def main(argv=None) -> int:
     batches = audited_batches(a.batch)
     manifest_path = AUDIT_DIR / f"{a.batch}_audit_manifest.json"
     AUDIT_DIR.mkdir(parents=True, exist_ok=True)
-    manifest_obj = audit_manifest(audit_scope_rows(rows, a.batch, plan), batches, pin, plan.engine_order, profile_engines)
-    # quiet-flagged cells are rerun in their slot; the second pass catches a cell flagged twice
-    for _pass in range(0 if a.resume_reps else 2):  # a resume keeps the flags the first driver already acted on
-        failed += requeue_quiet_flagged(plan, pin, RAW_ROOT, manifest_obj)
-    manifest_path.write_text(json.dumps(manifest_obj, indent=2) + "\n"
+    manifest_obj = audit_manifest(
+        audit_scope_rows(rows, a.batch, plan),
+        batches,
+        pin,
+        plan.engine_order,
+        profile_engines,
     )
+    # quiet-flagged cells are rerun in their slot; the second pass catches a cell flagged twice
+    for _pass in range(
+        0 if a.resume_reps else 2
+    ):  # a resume keeps the flags the first driver already acted on
+        failed += requeue_quiet_flagged(plan, pin, RAW_ROOT, manifest_obj)
+    manifest_path.write_text(json.dumps(manifest_obj, indent=2) + "\n")
     audit_rc = run_audit(RAW_ROOT, manifest_path)
 
     need = run_reps(RAW_ROOT, manifest_path)
@@ -2308,7 +2527,10 @@ def main(argv=None) -> int:
         if a.resume_reps:  # rep-3 results already on disk are not measured again
             have = [r for r in subset if rep3_present(RAW_ROOT, r)]
             subset = [r for r in subset if r not in have]
-            print(f"resume: {len(have)} cells already have rep 3; {len(subset)} to run", flush=True)
+            print(
+                f"resume: {len(have)} cells already have rep 3; {len(subset)} to run",
+                flush=True,
+            )
         rep3_jobs = plan_jobs(
             {REP3_INDEX: subset}, plan.engine_order, pin, a.batch, label_suffix="-rep3"
         )

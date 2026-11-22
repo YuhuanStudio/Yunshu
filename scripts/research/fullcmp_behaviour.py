@@ -89,7 +89,9 @@ class Client:
         except urllib.error.HTTPError as exc:
             if exc.code in (404, 405):
                 raise RouteMissing(f"{path} answered {exc.code}") from exc
-            raise RuntimeError(f"{path} answered {exc.code}: {exc.read()[:200]!r}") from exc
+            raise RuntimeError(
+                f"{path} answered {exc.code}: {exc.read()[:200]!r}"
+            ) from exc
 
     def chat(self, **extra) -> dict:
         body = {
@@ -130,7 +132,9 @@ def check_cancel_latency(c: Client) -> dict:
                 break
             seen += chunk
         if seen.count(b"data:") < 3:
-            return _fail("stream ended before 3 chunks", {"chunks": seen.count(b"data:")})
+            return _fail(
+                "stream ended before 3 chunks", {"chunks": seen.count(b"data:")}
+            )
     finally:
         t_cancel = time.monotonic()
         sock.close()
@@ -165,14 +169,22 @@ def check_tool_validity(c: Client) -> dict:
     msg = data["choices"][0]["message"]
     calls = msg.get("tool_calls") or []
     if not calls:
-        return _fail("no tool call returned", {"finish_reason": data["choices"][0].get("finish_reason")})
+        return _fail(
+            "no tool call returned",
+            {"finish_reason": data["choices"][0].get("finish_reason")},
+        )
     fn = calls[0].get("function") or {}
     try:
         args = json.loads(fn.get("arguments") or "")
     except ValueError:
-        return _fail("tool arguments are not JSON", {"arguments": str(fn.get("arguments"))[:120]})
+        return _fail(
+            "tool arguments are not JSON", {"arguments": str(fn.get("arguments"))[:120]}
+        )
     if fn.get("name") != TOOL["function"]["name"] or not isinstance(args, dict):
-        return _fail("tool call names an undeclared tool or non-object arguments", {"name": fn.get("name")})
+        return _fail(
+            "tool call names an undeclared tool or non-object arguments",
+            {"name": fn.get("name")},
+        )
     missing = [k for k in TOOL["function"]["parameters"]["required"] if k not in args]
     if missing:
         return _fail(f"tool arguments miss required keys {missing}", {"args": args})
@@ -191,7 +203,9 @@ def check_json_validity(c: Client) -> dict:
         obj = json.loads(content)
     except ValueError:
         return _fail("content is not JSON", {"head": content[:80]})
-    missing = [k for k in JSON_SCHEMA["required"] if not isinstance(obj, dict) or k not in obj]
+    missing = [
+        k for k in JSON_SCHEMA["required"] if not isinstance(obj, dict) or k not in obj
+    ]
     if missing:
         return _fail(f"JSON misses required keys {missing}", {"head": content[:80]})
     return _pass({"keys": sorted(obj)})
@@ -210,7 +224,9 @@ def check_logprobs(c: Client) -> dict:
     for e in entries:
         lp = e.get("logprob")
         if not isinstance(lp, (int, float)) or not math.isfinite(lp) or lp > 1e-6:
-            return _fail("a logprob is not a finite value <= 0", {**detail, "bad": str(lp)})
+            return _fail(
+                "a logprob is not a finite value <= 0", {**detail, "bad": str(lp)}
+            )
     return _pass(detail)
 
 
@@ -239,7 +255,11 @@ def check_anthropic_api(c: Client) -> dict:
     return _route_check(
         c,
         "/v1/messages",
-        {"model": c.model, "max_tokens": 16, "messages": [{"role": "user", "content": PROMPT}]},
+        {
+            "model": c.model,
+            "max_tokens": 16,
+            "messages": [{"role": "user", "content": PROMPT}],
+        },
         shape,
     )
 
@@ -288,7 +308,9 @@ def run_check(c: Client, name: str) -> dict:
     return {"part": "behaviour", "check": name, **res}
 
 
-def run(engine: str, url: str, model: str, out: Path, run_id: str, checks=CHECKS) -> int:
+def run(
+    engine: str, url: str, model: str, out: Path, run_id: str, checks=CHECKS
+) -> int:
     c = Client(url, model)
     out.parent.mkdir(parents=True, exist_ok=True)
     rows = [
@@ -306,14 +328,20 @@ def run(engine: str, url: str, model: str, out: Path, run_id: str, checks=CHECKS
     with out.open("w") as fh:
         for r in rows:
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
-    failed = [r["check"] for r in rows if r.get("part") == "behaviour" and r["status"] == "fail"]
+    failed = [
+        r["check"]
+        for r in rows
+        if r.get("part") == "behaviour" and r["status"] == "fail"
+    ]
     for r in rows[1:]:
         print(f"{r['check']:<15} {r['status']:<11} {r.get('reason') or ''}", flush=True)
     return 1 if failed else 0
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--engine", required=True)
     ap.add_argument("--url", required=True)
     ap.add_argument("--model", required=True)

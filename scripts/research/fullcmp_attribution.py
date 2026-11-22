@@ -280,7 +280,7 @@ def check_profile(engine: str, row: dict | None) -> dict:
                 # an explicit per-field reason the engine cannot emit it (fullcmp_profile.unavailable_layer2)
                 why = (row.get("layer2_unavailable") or {}).get(field)
                 if isinstance(why, str) and why.startswith("unavailable"):
-                    cov[field] = f"unavailable ({why[len('unavailable: '):]})"
+                    cov[field] = f"unavailable ({why[len('unavailable: ') :]})"
     else:
         cov["competitor_stats"] = (
             "present" if row.get("competitor_stats") else "MISSING"

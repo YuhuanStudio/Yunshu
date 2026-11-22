@@ -41,6 +41,12 @@ FAMILY_OWNED: dict[str, str] = {
     "yunshu_engine/embedding_gemma2": "Gemma-2 embedding model",
     "yunshu_engine/arch/qwen35/mlxvlm_mtp.py": "mlx-vlm Qwen3.5 MTP head loader",
     "yunshu_engine/arch/qwen35/tree_verify.py": "Qwen3.5 tree verify",
+    "yunshu_engine/decision_engine.py": "family names are registry data / spec names; the branches moved to arch Traits (S2)",
+    "yunshu_engine/tool_format.py": "family names are registry data / spec names; the branches moved to arch Traits (S2)",
+    "yunshu_gateway/server_tools/research/rank.py": "family names are registry data / spec names; the branches moved to arch Traits (S2)",
+    "yunshu_engine/engine_load.py": "the quantization_config method name 'bitnet' in the unsupported-quantization check: a quant method, not a model branch",
+    "yunshu_engine/settings.py": "setting names YUNSHU_GEMMA4_ASSISTANT / YUNSHU_QWEN4_*: the settings registry names its flags",
+    "yunshu_engine/model_optimizations.py": "the Hugging Face rope_type name 'llama3' and its config keys on RopeScalingConfig: spec names, not family branches",
 }
 STEMS = re.compile(
     r"(?<![a-z0-9])(is_flash_next|is_qwen4|qwen4|qwen3_5|flashnext|flash_next|gemma|deepseek|llama|mistral|glm)",
@@ -49,29 +55,7 @@ STEMS = re.compile(
 
 # file under python/ -> (total references, reason). Totals may only go down: lower or delete the entry when code
 # moves behind the registry. A new reference in a file raises its total and fails the test.
-ALLOW: dict[str, tuple[int, str]] = {
-    "yunshu_engine/decision_engine.py": (1, "Qwen3.5 decision-engine example name"),
-    "yunshu_engine/model_optimizations.py": (
-        9,
-        "the Hugging Face rope_type name 'llama3' (RopeScalingType.LLAMA3) and its three config keys (llama3_low_freq_factor, llama3_high_freq_factor, llama3_original_max_position) on RopeScalingConfig: spec names, not family branches",
-    ),
-    "yunshu_engine/settings.py": (
-        6,
-        "setting names YUNSHU_GEMMA4_ASSISTANT / YUNSHU_QWEN4_*",
-    ),
-    "yunshu_engine/tool_format.py": (
-        31,
-        "tool-format registry names (the format table and its span-rule table); no name-keyed branches left in the parser code",
-    ),
-    "yunshu_engine/engine_load.py": (
-        1,
-        'the quantization_config method name "bitnet" in the unsupported-quantization check (a quant method, not a model branch)',
-    ),
-    "yunshu_gateway/server_tools/research/rank.py": (
-        1,
-        "Qwen3-embedding reranker default model name",
-    ),
-}
+ALLOW: dict[str, tuple[int, str]] = {}
 
 
 def _known_stems() -> set[str]:
@@ -138,6 +122,43 @@ def _scan(path: Path, stems: set[str]) -> Counter[str]:
     return found
 
 
+def _is_family_name(text: str, stems: set[str]) -> bool:
+    if text in QUANT_METHOD_NAMES:
+        return False
+    low = text.lower().replace("-", "_").replace(".", "_")
+    return bool(STEMS.search(text)) or any(
+        re.search(rf"(?<![a-z0-9]){re.escape(s)}", low) for s in stems
+    )
+
+
+def _family_branches(source: str, stems: set[str]) -> list[int]:
+    """Line numbers where a family name is compared or matched: ``==`` / ``!=`` / ``in`` / ``is`` against a family-name
+    string, ``startswith`` / ``endswith`` / ``find`` with one, or a ``match`` case on one. Names used as data (a dict key,
+    a registry row, a setting name) are not branches."""
+    hits: list[int] = []
+
+    def strings(node: ast.AST):
+        for n in ast.walk(node):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str):
+                yield n.value
+
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Compare):
+            if any(_is_family_name(t, stems) for t in strings(node)):
+                hits.append(node.lineno)
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in ("startswith", "endswith", "find", "index", "count")
+        ):
+            if any(_is_family_name(t, stems) for a in node.args for t in strings(a)):
+                hits.append(node.lineno)
+        elif isinstance(node, ast.MatchValue):
+            if any(_is_family_name(t, stems) for t in strings(node.value)):
+                hits.append(node.lineno)
+    return sorted(set(hits))
+
+
 def _actual() -> dict[str, int]:
     stems = _known_stems()
     actual: dict[str, int] = {}
@@ -169,3 +190,42 @@ def test_family_references_outside_the_registry_only_shrink() -> None:
 
 def test_every_allow_entry_has_a_reason() -> None:
     assert all(r.strip() for _, r in ALLOW.values())
+
+
+# FAMILY_OWNED entries that came out of ALLOW: their references must be names or data, never branches.
+MOVED_FROM_ALLOW = (
+    "yunshu_engine/decision_engine.py",
+    "yunshu_engine/tool_format.py",
+    "yunshu_gateway/server_tools/research/rank.py",
+    "yunshu_engine/model_optimizations.py",
+    "yunshu_engine/settings.py",
+    "yunshu_engine/engine_load.py",
+)
+QUANT_METHOD_NAMES = {"bitnet"}  # a quantization_config method, not a model family
+
+
+def test_moved_family_owned_files_hold_names_and_data_not_branches() -> None:
+    pytest.importorskip("mlx_vlm")
+    stems = _known_stems()
+    bad = {
+        f: lines
+        for f in MOVED_FROM_ALLOW
+        if (lines := _family_branches((PY / f).read_text(), stems))
+    }
+    assert not bad, (
+        f"family-name branch in a FAMILY_OWNED file (move it behind the registry/Traits): {bad}"
+    )
+
+
+def test_branch_check_mutants_are_caught() -> None:
+    stems = {"gemma4"}
+    for code in (
+        'if model_type == "gemma4":\n    pass\n',
+        'x = name.startswith("deepseek")\n',
+        'ok = "llama" in name\n',
+        'match t:\n    case "glm5":\n        pass\n',
+    ):
+        assert _family_branches(code, stems), code
+    assert not _family_branches(
+        'TABLE = {"gemma4": 1}\nNAME = "YUNSHU_GEMMA4_ASSISTANT"\n', stems
+    )

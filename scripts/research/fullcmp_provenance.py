@@ -312,7 +312,9 @@ def engine_release_date(census: dict, engine: str, version: str, environ) -> str
     return release_date(census, census_key_for(engine), version, environ)
 
 
-def dry_run_problems(engines, census: dict, pin: dict, model_dir: str, environ=None) -> list:
+def dry_run_problems(
+    engines, census: dict, pin: dict, model_dir: str, environ=None
+) -> list:
     """CPU-only provenance gate for the runner's dry-run, self-check and submit paths.
 
     Per engine id: the version must be known, its release date must resolve from census.json
@@ -343,7 +345,9 @@ def dry_run_problems(engines, census: dict, pin: dict, model_dir: str, environ=N
             problems.append(f"{manifest_id}: {exc}")
             continue
         except Exception as exc:  # an unknown id or a broken registry entry refuses too
-            problems.append(f"{manifest_id}: version or release date not resolvable: {exc}")
+            problems.append(
+                f"{manifest_id}: version or release date not resolvable: {exc}"
+            )
             continue
         try:
             if is_yunshu_engine(engine):
@@ -380,9 +384,13 @@ def pinned_package_versions(python: str) -> dict:
         "        out[n] = None\n"
         "print(json.dumps(out))\n"
     )
-    res = subprocess.run([python, "-c", code], capture_output=True, text=True, timeout=60)
+    res = subprocess.run(
+        [python, "-c", code], capture_output=True, text=True, timeout=60
+    )
     if res.returncode != 0:
-        raise ProvenanceError(f"cannot read package versions of {python}: {res.stderr.strip()[-200:]}")
+        raise ProvenanceError(
+            f"cannot read package versions of {python}: {res.stderr.strip()[-200:]}"
+        )
     versions = json.loads(res.stdout.strip().splitlines()[-1])
     _PKG_CACHE[python] = versions
     return dict(versions)
@@ -465,7 +473,9 @@ def observe_state(environ, is_yunshu: bool) -> bool | None:
     raw = environ.get("TFB_OBSERVE")
     if environ.get("TFB_PROFILE") == "1":
         if raw != "1":
-            raise ProvenanceError(f"profile Yunshu cell requires TFB_OBSERVE=1 (got {raw!r})")
+            raise ProvenanceError(
+                f"profile Yunshu cell requires TFB_OBSERVE=1 (got {raw!r})"
+            )
         return True
     if raw != "0":
         raise ProvenanceError(

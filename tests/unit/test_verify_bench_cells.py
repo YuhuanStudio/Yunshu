@@ -59,9 +59,32 @@ def sse(chunks: list[dict]) -> httpx.Response:
 # ── speed_ttft_long: cold requests must be cold, warm repeats must hit (the same engagement proof as speed_ttft) ──────
 
 
+class VirtualClock:
+    """Stands in for ``time`` inside the wire layer: the fake server advances it instead of sleeping, so a loaded
+    machine cannot move a measured TTFT."""
+
+    def __init__(self):
+        self.now = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    from yunshu_verify.executors import _wire
+
+    c = VirtualClock()
+    monkeypatch.setattr(_wire, "time", c)
+    return c
+
+
 class TTFTFake:
-    def __init__(self, **bugs):
-        self.bugs, self.seen = bugs, set()
+    def __init__(self, clock=None, **bugs):
+        self.bugs, self.seen, self.clock = bugs, set(), clock
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         if req.url.path.startswith("/v1/models/"):
@@ -70,7 +93,9 @@ class TTFTFake:
         prompt = body["messages"][0]["content"]
         hit = prompt in self.seen and not self.bugs.get("never_hits")
         self.seen.add(prompt)
-        time.sleep(0.1 if hit else 0.3)  # keeps the timing noise under the 10 % bar
+        self.clock.now += (
+            0.1 if hit else 0.3
+        )  # virtual time: a hit is 3x faster, whatever the machine load
         cached = 64 if (hit or self.bugs.get("cold_cached")) else 0
         n = min(int(body.get("max_tokens", 8)), 8)
         usage = {
@@ -92,8 +117,8 @@ class TTFTFake:
         return sse(chunks + [{"choices": [], "usage": usage}])
 
 
-def test_speed_ttft_long_passes_a_cache_that_behaves():
-    out = run("speed_ttft_long", TTFTFake())
+def test_speed_ttft_long_passes_a_cache_that_behaves(clock):
+    out = run("speed_ttft_long", TTFTFake(clock))
     assert out.status == "PASS", out.reasons
 
 
@@ -102,9 +127,9 @@ def test_speed_ttft_long_passes_a_cache_that_behaves():
     [("never_hits", "reported cached_tokens 0"), ("cold_cached", "was not cold")],
 )
 def test_speed_ttft_long_catches_cache_engagement_defects(
-    bug, needle
+    bug, needle, clock
 ):  # negative control
-    out = run("speed_ttft_long", TTFTFake(**{bug: True}))
+    out = run("speed_ttft_long", TTFTFake(clock, **{bug: True}))
     assert out.status == "FAIL" and needle in " ".join(out.reasons), out.reasons
 
 

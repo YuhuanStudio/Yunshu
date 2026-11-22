@@ -41,7 +41,11 @@ def digest(*arrays) -> str:
     h = hashlib.sha256()
     for a in arrays:
         mx.eval(a)
-        h.update(str(a.shape).encode() + str(a.dtype).encode() + np.array(a.astype(mx.float32) if a.dtype == mx.bfloat16 else a).tobytes())
+        h.update(
+            str(a.shape).encode()
+            + str(a.dtype).encode()
+            + np.array(a.astype(mx.float32) if a.dtype == mx.bfloat16 else a).tobytes()
+        )
     return h.hexdigest()[:20]
 
 
@@ -53,10 +57,23 @@ def raw_window(layer, state, q, k, v, a, b, parents):
     """The tree verify's window recurrence (gates computed in the kernel)."""
     if hasattr(gdn_replay, "window"):
         return gdn_replay.window(layer, state, q, k, v, a, b, parents)[0]
-    hk, hv, dk, dv, w = layer.num_k_heads, layer.num_v_heads, layer.head_k_dim, layer.head_v_dim, int(q.shape[1])
+    hk, hv, dk, dv, w = (
+        layer.num_k_heads,
+        layer.num_v_heads,
+        layer.head_k_dim,
+        layer.head_v_dim,
+        int(q.shape[1]),
+    )
     (y,) = tv._gdn_kernel()(
         inputs=[state, layer.A_log, layer.dt_bias, q, k, v, a, b, parents],
-        template=[("InT", q.dtype), ("Hk", hk), ("Hv", hv), ("Dk", dk), ("Dv", dv), ("T", w)],
+        template=[
+            ("InT", q.dtype),
+            ("Hk", hk),
+            ("Hv", hv),
+            ("Dk", dk),
+            ("Dv", dv),
+            ("T", w),
+        ],
         grid=(32, dv, hv),
         threadgroup=(32, 4, 1),
         output_shapes=[(1, w, hv, dv)],
@@ -93,16 +110,23 @@ def main() -> None:
                 m = len(path)
                 path_arr = mx.array(path + [0] * (width - m), dtype=mx.int32)
                 count_arr = mx.array([m], dtype=mx.int32)
-                conv_idx = mx.array(([0, 1, 2] + [3 + r for r in path])[-3:], dtype=mx.int32)
+                conv_idx = mx.array(
+                    ([0, 1, 2] + [3 + r for r in path])[-3:], dtype=mx.int32
+                )
                 tag = f"{name} W{width} m{m}"
                 for kind, rows in (
-                    ("raw", gdn_replay.GdnRows(pk, pv, pa, pb) if width <= 32 else None),
+                    (
+                        "raw",
+                        gdn_replay.GdnRows(pk, pv, pa, pb) if width <= 32 else None,
+                    ),
                     ("pre", gdn_replay.GdnRows(pk, pv, pa, pb, g, beta)),
                 ):
                     if rows is None:
                         continue
                     s = rows.replay(layer, state, path_arr, count_arr)
-                    s2, t2 = rows.replay_tail(layer, state, path_arr, count_arr, conv_prev, mixed, conv_idx)
+                    s2, t2 = rows.replay_tail(
+                        layer, state, path_arr, count_arr, conv_prev, mixed, conv_idx
+                    )
                     print(tag, "replay", kind, digest(s), digest(s2, t2))
         for pname, parents_list in PARENTS.items():
             w = len(parents_list)
@@ -115,11 +139,22 @@ def main() -> None:
             state = mx.random.normal((1, hv, dv, dk)).astype(mx.float32)
             parents = mx.array(parents_list, dtype=mx.int32)
             if w <= 32:
-                print(name, pname, "window raw", digest(raw_window(layer, state, q, k, v, a, b, parents)))
+                print(
+                    name,
+                    pname,
+                    "window raw",
+                    digest(raw_window(layer, state, q, k, v, a, b, parents)),
+                )
             depth = max(1, w - 1) if pname.startswith("chain") else 5
             shape = FastShape(parents, depth, is_chain=pname.startswith("chain"))
             y, rows = shape.gdn_forward(layer, state, q, k, v, a, b)
-            print(name, pname, "window pre", digest(y), digest(rows.gates[0], rows.gates[1]))
+            print(
+                name,
+                pname,
+                "window pre",
+                digest(y),
+                digest(rows.gates[0], rows.gates[1]),
+            )
 
 
 if __name__ == "__main__":

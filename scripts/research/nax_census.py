@@ -47,7 +47,13 @@ def group_modules(tensors: dict) -> dict[str, dict[str, tuple]]:
 
 def region_of(path: str) -> str:
     low = path.lower()
-    if "vision" in low or "visual" in low or "image_encoder" in low or "audio_tower" in low or "audio_encoder" in low:
+    if (
+        "vision" in low
+        or "visual" in low
+        or "image_encoder" in low
+        or "audio_tower" in low
+        or "audio_encoder" in low
+    ):
         return "vision/audio tower"
     if low.startswith(("mtp", "language_model.mtp", "model.mtp")) or ".mtp." in low:
         return "mtp head"
@@ -75,14 +81,30 @@ def role_of(path: str) -> str:
 
 
 def bits_group(path: str, cfg: dict, default: tuple[int, int]) -> tuple[int, int, str]:
-    q = cfg.get("quantization") or (cfg.get("text_config") or {}).get("quantization") or {}
+    q = (
+        cfg.get("quantization")
+        or (cfg.get("text_config") or {}).get("quantization")
+        or {}
+    )
     spec = q.get(path)
     if isinstance(spec, dict):
-        return int(spec.get("bits", default[0])), int(spec.get("group_size", default[1])), str(spec.get("mode", q.get("mode", "affine")))
+        return (
+            int(spec.get("bits", default[0])),
+            int(spec.get("group_size", default[1])),
+            str(spec.get("mode", q.get("mode", "affine"))),
+        )
     return default[0], default[1], str(q.get("mode", "affine"))
 
 
-def lane_eligible(bits: int, group: int, mode: str, n: int, k: int, has_biases: bool, scales_dtype: str) -> tuple[bool, str]:
+def lane_eligible(
+    bits: int,
+    group: int,
+    mode: str,
+    n: int,
+    k: int,
+    has_biases: bool,
+    scales_dtype: str,
+) -> tuple[bool, str]:
     """``blocks.linear.eligible`` on shapes. The kernel readiness (``lane_qmm.ready``) is the M5's."""
     from yunshu_engine.kernels.tensorfold import lane_qmm
 
@@ -114,7 +136,11 @@ def prefill_kernel(bits: int, group: int, n: int, k: int, m: int) -> str:
 
 def census(name: str, model_dir: Path) -> list[dict]:
     cfg = json.loads((model_dir / "config.json").read_text())
-    q = cfg.get("quantization") or (cfg.get("text_config") or {}).get("quantization") or {}
+    q = (
+        cfg.get("quantization")
+        or (cfg.get("text_config") or {}).get("quantization")
+        or {}
+    )
     default = (int(q.get("bits", 0)), int(q.get("group_size", 64)))
     mods = group_modules(read_headers(model_dir))
     rows: dict[tuple, dict] = {}
@@ -128,12 +154,17 @@ def census(name: str, model_dir: Path) -> list[dict]:
             shape = w[1]
             if len(shape) == 3:
                 kind, n, k = "quantized 3-D experts", shape[1], shape[2] * 32 // bits
-                ok, why = False, "3-D expert tensor (QuantizedSwitchLinear, not nn.QuantizedLinear)"
+                ok, why = (
+                    False,
+                    "3-D expert tensor (QuantizedSwitchLinear, not nn.QuantizedLinear)",
+                )
             else:
                 kind, n, k = "quantized linear", shape[0], shape[1] * 32 // bits
                 if region == "embedding":
                     kind = "quantized embedding"
-                ok, why = lane_eligible(bits, group, mode, n, k, "biases" in leaves, leaves["scales"][0])
+                ok, why = lane_eligible(
+                    bits, group, mode, n, k, "biases" in leaves, leaves["scales"][0]
+                )
             key = (region, role, kind)
         else:
             dt = w[0]
@@ -143,7 +174,21 @@ def census(name: str, model_dir: Path) -> list[dict]:
             if region == "embedding":
                 kind = f"float {dt} embedding"
             key = (region, role, kind)
-        r = rows.setdefault(key, {"model": name, "region": region, "role": role, "kind": kind, "count": 0, "bits": set(), "shapes": defaultdict(int), "eligible": 0, "why": defaultdict(int), "prefill2048": defaultdict(int)})
+        r = rows.setdefault(
+            key,
+            {
+                "model": name,
+                "region": region,
+                "role": role,
+                "kind": kind,
+                "count": 0,
+                "bits": set(),
+                "shapes": defaultdict(int),
+                "eligible": 0,
+                "why": defaultdict(int),
+                "prefill2048": defaultdict(int),
+            },
+        )
         r["count"] += 1
         r["bits"].add(bits)
         r["shapes"][(n, k)] += 1
@@ -154,7 +199,10 @@ def census(name: str, model_dir: Path) -> list[dict]:
     out = []
     for r in rows.values():
         r["bits"] = sorted(r["bits"])
-        r["shapes"] = [[list(s), c] for s, c in sorted(r["shapes"].items(), key=lambda x: -x[1])[:6]]
+        r["shapes"] = [
+            [list(s), c]
+            for s, c in sorted(r["shapes"].items(), key=lambda x: -x[1])[:6]
+        ]
         r["why"] = dict(r["why"])
         r["prefill2048"] = dict(r["prefill2048"])
         out.append(r)
@@ -171,12 +219,18 @@ def main(argv=None) -> int:
     for spec in a.specs:
         name, _, d = spec.partition("=")
         doc["models"][name] = census(name, Path(d))
-        print(f"{name}: {sum(r['count'] for r in doc['models'][name])} weight modules", flush=True)
+        print(
+            f"{name}: {sum(r['count'] for r in doc['models'][name])} weight modules",
+            flush=True,
+        )
     try:
         from yunshu_engine.kernels import nax_prefill
         from yunshu_engine.kernels.tensorfold import lane_qmm
 
-        doc["device"] = {"lane_qmm_ready": bool(lane_qmm.ready()), "nax_prefill_enable": bool(nax_prefill.enable())}
+        doc["device"] = {
+            "lane_qmm_ready": bool(lane_qmm.ready()),
+            "nax_prefill_enable": bool(nax_prefill.enable()),
+        }
     except Exception as exc:  # noqa: BLE001
         doc["device"] = {"error": str(exc)}
     Path(a.out).write_text(json.dumps(doc, indent=1))

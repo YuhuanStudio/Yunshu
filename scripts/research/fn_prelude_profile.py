@@ -15,9 +15,11 @@ import statistics
 import time
 from pathlib import Path
 
-TEXT = ("The lighthouse stood at the edge of the cliff, its white tower weathered by a hundred winters. "
-        "Every evening the keeper climbed the spiral stairs, trimmed the wick, and watched the ships pass "
-        "far below. In the morning he wrote the weather in a worn ledger. ")
+TEXT = (
+    "The lighthouse stood at the edge of the cliff, its white tower weathered by a hundred winters. "
+    "Every evening the keeper climbed the spiral stairs, trimmed the wick, and watched the ships pass "
+    "far below. In the morning he wrote the weather in a worn ledger. "
+)
 
 
 async def run(args) -> int:
@@ -35,7 +37,12 @@ async def run(args) -> int:
     await engine.start()
     pc = time.perf_counter
     S = {"on": False, "rows": [], "cur": None}
-    ostep, ofwd, oprep, oae = drv.RoundDriver._decode_step, fn.FlashNextBatch.forward, fn._prepare, mx.async_eval
+    ostep, ofwd, oprep, oae = (
+        drv.RoundDriver._decode_step,
+        fn.FlashNextBatch.forward,
+        fn._prepare,
+        mx.async_eval,
+    )
 
     def step(self):
         if not S["on"]:
@@ -66,7 +73,12 @@ async def run(args) -> int:
 
     def ae(*a, **k):
         cur = S["cur"]
-        if cur is None or "fwd" not in cur or cur["first_ae"] is not None or "prep_end" not in cur:
+        if (
+            cur is None
+            or "fwd" not in cur
+            or cur["first_ae"] is not None
+            or "prep_end" not in cur
+        ):
             return oae(*a, **k)
         t = pc()
         out = oae(*a, **k)
@@ -75,15 +87,25 @@ async def run(args) -> int:
         cur["first_ae_end"] = pc()
         return out
 
-    drv.RoundDriver._decode_step, fn.FlashNextBatch.forward, fn._prepare, mx.async_eval = step, fwd, prep, ae
+    (
+        drv.RoundDriver._decode_step,
+        fn.FlashNextBatch.forward,
+        fn._prepare,
+        mx.async_eval,
+    ) = step, fwd, prep, ae
     tok = engine._processor.tokenizer
     prompt = tok.decode(tok.encode(TEXT * (args.ctx // 36 + 1))[: args.ctx])
 
     async def go(max_tokens, on_at):
         n = 0
         async for _ in engine.generate_stream(
-            messages=[{"role": "user", "content": prompt + "\nContinue the story at length."}],
-            max_tokens=max_tokens, temperature=0, enable_thinking=False):
+            messages=[
+                {"role": "user", "content": prompt + "\nContinue the story at length."}
+            ],
+            max_tokens=max_tokens,
+            temperature=0,
+            enable_thinking=False,
+        ):
             n += 1
             if n == on_at:
                 S["on"], S["rows"] = True, []
@@ -103,9 +125,13 @@ async def run(args) -> int:
         "step_to_forward_ms": med(lambda r: (r["fwd"] - r["t0"]) * 1e3),
         "prepare_ms": med(lambda r: r["prep_ms"]),
         "forward_to_prepare_end_ms": med(lambda r: (r["prep_end"] - r["fwd"]) * 1e3),
-        "prepare_end_to_first_async_eval_ms": med(lambda r: (r["first_ae"] - r["prep_end"]) * 1e3),
+        "prepare_end_to_first_async_eval_ms": med(
+            lambda r: (r["first_ae"] - r["prep_end"]) * 1e3
+        ),
         "first_async_eval_call_ms": med(lambda r: r["first_ae_ms"]),
-        "step_entry_to_first_work_submitted_ms": med(lambda r: (r["first_ae_end"] - r["t0"]) * 1e3),
+        "step_entry_to_first_work_submitted_ms": med(
+            lambda r: (r["first_ae_end"] - r["t0"]) * 1e3
+        ),
     }
     args.out.write_text(json.dumps(out, indent=1))
     print(json.dumps(out), "complete")

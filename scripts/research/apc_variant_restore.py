@@ -41,7 +41,10 @@ def ask(port, text):
         body,
         {"Content-Type": "application/json"},
     )
-    with probe.heartbeat(f"request {port}"), urllib.request.urlopen(req, timeout=1800) as r:
+    with (
+        probe.heartbeat(f"request {port}"),
+        urllib.request.urlopen(req, timeout=1800) as r,
+    ):
         j = json.load(r)
     ch = j["choices"][0]
     lp = [

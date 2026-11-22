@@ -28,7 +28,9 @@ RES = collections.defaultdict(
 )  # (k, group, label) -> [calls, equal, max_abs]
 ERR = collections.defaultdict(str)
 NAMES = {}
-COMPOSITE = re.compile(r"Attention|MLP|Mlp|DecoderLayer|TransformerBlock|Block$|Mixer|MoE|Gate")
+COMPOSITE = re.compile(
+    r"Attention|MLP|Mlp|DecoderLayer|TransformerBlock|Block$|Mixer|MoE|Gate"
+)
 SHRINK = {"conv": 3}  # conv1d windows carry kernel-1 extra input rows
 
 
@@ -101,11 +103,15 @@ def hook(group, label_of, fn, axis=1, shrink=0):
             return fn(obj, *args, **kw)
         PTR[key] = p + k
         new_args = list(args)
-        if group == "conv":  # the window's padded input: the first recorded row, then each next row's newest
+        if (
+            group == "conv"
+        ):  # the window's padded input: the first recorded row, then each next row's newest
             new_args[0] = mx.concatenate(
                 [recs[0][0][0]] + [r[0][0][:, -1:] for r in recs[1:]], axis=1
             )
-        elif group == "ssm":  # token arrays (hidden, B, C, dt) of every recorded position; state of the first
+        elif (
+            group == "ssm"
+        ):  # token arrays (hidden, B, C, dt) of every recorded position; state of the first
             for i in (0, 2, 3, 5):
                 new_args[i] = mx.concatenate([r[0][i] for r in recs], axis=1)
         elif (
@@ -175,10 +181,14 @@ def install(lm):
     nn.Embedding.as_linear = hook("as_linear", lab, nn.Embedding.as_linear)
     nn.RMSNorm.__call__ = hook("rmsnorm", lab, nn.RMSNorm.__call__)
     nn.Conv1d.__call__ = hook("conv", lab, nn.Conv1d.__call__, shrink=SHRINK["conv"])
-    for mod in list(sys.modules.values()):  # every import site of the shared mamba-style ssm update
+    for mod in list(
+        sys.modules.values()
+    ):  # every import site of the shared mamba-style ssm update
         fn = getattr(mod, "ssm_update", None)
         if callable(fn) and getattr(mod, "__name__", "").endswith(("ssm", "language")):
-            h = hook("ssm", lambda o: "ssm_update", lambda _o, *a, _fn=fn, **k: _fn(*a, **k))
+            h = hook(
+                "ssm", lambda o: "ssm_update", lambda _o, *a, _fn=fn, **k: _fn(*a, **k)
+            )
             mod.ssm_update = lambda *a, _h=h, **k: _h(None, *a, **k)
     stock = mx.fast.scaled_dot_product_attention
     sdpa = hook("sdpa", lambda o: "sdpa", lambda _o, *a, **k: stock(*a, **k), axis=2)
@@ -217,7 +227,13 @@ def main(path, out_path, fix):
         from yunshu_engine.kernels import window_rows, window_ssm
 
         window_rows.install()
-        print("window_rows marked", window_rows.mark(lm), "window_ssm", window_ssm.mark(lm), flush=True)
+        print(
+            "window_rows marked",
+            window_rows.mark(lm),
+            "window_ssm",
+            window_ssm.mark(lm),
+            flush=True,
+        )
     lg = lambda o: o.logits if hasattr(o, "logits") else o  # noqa: E731
     for n, m in lm.named_modules():
         NAMES[id(m)] = n

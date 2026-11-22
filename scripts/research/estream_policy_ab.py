@@ -73,21 +73,43 @@ def main() -> int:
     prev = es.stats(arenas)
     for name, text in TEST_PROMPTS.items():
         if getattr(tok, "chat_template", None):
-            text = tok.apply_chat_template([{"role": "user", "content": text}], tokenize=False, add_generation_prompt=True)
+            text = tok.apply_chat_template(
+                [{"role": "user", "content": text}],
+                tokenize=False,
+                add_generation_prompt=True,
+            )
         t0 = time.perf_counter()
         n = 0
-        for _ in stream_generate(model, processor, text, max_tokens=a.tokens, temperature=0.0):
+        for _ in stream_generate(
+            model, processor, text, max_tokens=a.tokens, temperature=0.0
+        ):
             n += 1
         dt = time.perf_counter() - t0
         cur = es.stats(arenas)
         dh, dm = cur["hits"] - prev["hits"], cur["misses"] - prev["misses"]
-        rows.append(dict(prompt=name, tokens=n, seconds=round(dt, 2), tok_s=round(n / dt, 2),
-                         hit_rate=round(dh / (dh + dm), 4) if dh + dm else None, hits=dh, misses=dm))
+        rows.append(
+            dict(
+                prompt=name,
+                tokens=n,
+                seconds=round(dt, 2),
+                tok_s=round(n / dt, 2),
+                hit_rate=round(dh / (dh + dm), 4) if dh + dm else None,
+                hits=dh,
+                misses=dm,
+            )
+        )
         print(rows[-1], flush=True)
         prev = cur
     total = es.stats(arenas)
-    out = dict(model=a.model, fraction=a.fraction, profile=a.profile, rows=rows, hit_rate=total["hit_rate"],
-               bytes_read=total["bytes_read"], slots=sum(x.slots for x in arenas))
+    out = dict(
+        model=a.model,
+        fraction=a.fraction,
+        profile=a.profile,
+        rows=rows,
+        hit_rate=total["hit_rate"],
+        bytes_read=total["bytes_read"],
+        slots=sum(x.slots for x in arenas),
+    )
     Path(a.out).write_text(json.dumps(out, indent=1))
     print("wrote", a.out, flush=True)
     return 0

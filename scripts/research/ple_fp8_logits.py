@@ -14,7 +14,9 @@ import os
 import sys
 from pathlib import Path
 
-os.environ.setdefault("YUNSHU_PLE_STORAGE", "memory")  # the bf16 and FP8 tables are compared in RAM (external reads are a separate path)
+os.environ.setdefault(
+    "YUNSHU_PLE_STORAGE", "memory"
+)  # the bf16 and FP8 tables are compared in RAM (external reads are a separate path)
 
 import mlx.core as mx  # noqa: E402
 import numpy as np  # noqa: E402
@@ -55,7 +57,10 @@ def main(argv: list[str] | None = None) -> int:
         out[f"p{i}"] = np.asarray(logits[0, -1].astype(mx.float32))
     np.savez(a.out, **out)
     for k, v in out.items():
-        print(f"{k}: shape={v.shape} max|logit|={float(np.abs(v).max()):.4f} argmax={int(v.argmax())}", flush=True)
+        print(
+            f"{k}: shape={v.shape} max|logit|={float(np.abs(v).max()):.4f} argmax={int(v.argmax())}",
+            flush=True,
+        )
     return 0
 
 

@@ -39,7 +39,10 @@ def samples(text: str) -> dict:
     out = {}
     for fam in parse(text):
         for s in fam.samples:
-            if s.name.endswith("_created") or s.name == "yunshu_exporter_uptime_seconds":
+            if (
+                s.name.endswith("_created")
+                or s.name == "yunshu_exporter_uptime_seconds"
+            ):
                 continue
             out[(s.name, tuple(sorted(s.labels.items())))] = s.value
     return out
@@ -60,7 +63,9 @@ def collector_text(pm) -> str:
                 for key, v in c._values.items():
                     fam.add_metric([], v) if False else None
                 names = sorted({k for key in c._values for k, _ in key})
-                fam = CounterMetricFamily(c._name.removesuffix("_total"), c._help, labels=names)
+                fam = CounterMetricFamily(
+                    c._name.removesuffix("_total"), c._help, labels=names
+                )
                 for key, v in c._values.items():
                     d = dict(key)
                     fam.add_metric([d.get(n, "") for n in names], v)
@@ -98,7 +103,11 @@ def main() -> int:
     theirs = samples(collector_text(pm))
     missing = {k: v for k, v in ours.items() if k not in theirs}
     extra = {k: v for k, v in theirs.items() if k not in ours}
-    changed = {k: (v, theirs[k]) for k, v in ours.items() if k in theirs and str(v) != str(theirs[k]) and v == v}
+    changed = {
+        k: (v, theirs[k])
+        for k, v in ours.items()
+        if k in theirs and str(v) != str(theirs[k]) and v == v
+    }
     print(f"ours {len(ours)} samples, collector {len(theirs)} samples")
     for name, d in (("missing", missing), ("extra", extra), ("changed", changed)):
         print(f"{name}: {len(d)}", list(d.items())[:4])
@@ -116,9 +125,17 @@ def main() -> int:
 
     src = inspect.getsource(pe)
     lines = src.count("\n")
-    fmt = sum(inspect.getsource(o).count("\n") for o in (pe._fmt_value, pe._format_labels, pe._label_sort_key))
-    fmt += sum(inspect.getsource(k.format).count("\n") for k in (pe._Counter, pe._Gauge, pe._Histogram))
-    print(f"module {lines} lines; exposition code a collector wrap removes: {fmt} lines; store (caps, offsets, labels) stays")
+    fmt = sum(
+        inspect.getsource(o).count("\n")
+        for o in (pe._fmt_value, pe._format_labels, pe._label_sort_key)
+    )
+    fmt += sum(
+        inspect.getsource(k.format).count("\n")
+        for k in (pe._Counter, pe._Gauge, pe._Histogram)
+    )
+    print(
+        f"module {lines} lines; exposition code a collector wrap removes: {fmt} lines; store (caps, offsets, labels) stays"
+    )
     return 1 if (missing or extra or changed) else 0
 
 

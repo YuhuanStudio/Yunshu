@@ -36,7 +36,9 @@ def main(argv: list[str] | None = None) -> int:
         mx.eval(wq, s, b, x)
         del w
         mx.clear_cache()
-        out = mx.quantized_matmul(x, wq, s, b, transpose=True, group_size=group, bits=bits)
+        out = mx.quantized_matmul(
+            x, wq, s, b, transpose=True, group_size=group, bits=bits
+        )
         mx.eval(out)
         del out
         mx.clear_cache()
@@ -44,13 +46,29 @@ def main(argv: list[str] | None = None) -> int:
         mx.reset_peak_memory()
         t0 = time.perf_counter()
         for _ in range(3):
-            out = mx.quantized_matmul(x, wq, s, b, transpose=True, group_size=group, bits=bits)
+            out = mx.quantized_matmul(
+                x, wq, s, b, transpose=True, group_size=group, bits=bits
+            )
             mx.eval(out)
         ms = (time.perf_counter() - t0) / 3 * 1000
         peak = mx.get_peak_memory() - before
         out_gib = a.m * n * 2 / 2**30
         bad = bad or not (ms == ms and peak >= 0)
-        print(json.dumps({"mlx": mx.__version__, "K": k, "N": n, "bits": bits, "group": group, "ms": round(ms, 2), "peak_gib": round(peak / 2**30, 2), "out_gib": round(out_gib, 2)}), flush=True)
+        print(
+            json.dumps(
+                {
+                    "mlx": mx.__version__,
+                    "K": k,
+                    "N": n,
+                    "bits": bits,
+                    "group": group,
+                    "ms": round(ms, 2),
+                    "peak_gib": round(peak / 2**30, 2),
+                    "out_gib": round(out_gib, 2),
+                }
+            ),
+            flush=True,
+        )
         del out, wq, s, b, x
         mx.clear_cache()
     return 1 if bad else 0

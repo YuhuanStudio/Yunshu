@@ -7,6 +7,7 @@ import re
 from collections import Counter
 
 from yunshu_engine import settings
+from yunshu_engine.arch import registry
 
 from ..search import Passage
 
@@ -45,11 +46,9 @@ def fuse(sparse: list[int], dense: list[int]) -> list[int]:
 
 def embedding_inputs(model: str, texts: list[str]) -> list[str]:
     texts = list(texts)
-    if texts and "qwen3-embedding" in model.lower():
-        texts[0] = (
-            "Instruct: Retrieve web excerpts relevant to this question.\nQuery: "
-            + texts[0]
-        )
+    prefix = registry.traits("", model).embedding_instruction
+    if texts and prefix:
+        texts[0] = prefix + texts[0]
     return texts
 
 

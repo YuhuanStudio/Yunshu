@@ -184,9 +184,17 @@ def install(C: Census) -> None:
 
     # exit-only boundaries: a tag is everything evaluated since the previous boundary up to that op's output
     subs = [
-        (q4.Qwen4ExpQSAIndexer, "select_from_projected", "attn.upto_indexer_select(proj,norm,rope,scores,topk)"),
+        (
+            q4.Qwen4ExpQSAIndexer,
+            "select_from_projected",
+            "attn.upto_indexer_select(proj,norm,rope,scores,topk)",
+        ),
         (q4.Qwen4ExpRMSNorm, "__call__", "attn.rmsnorm"),
-        (q35.Qwen3_5Attention, "_prepare_projected_qkv", "attn.upto_prepare_qkv(split,norms,rope,cache)"),
+        (
+            q35.Qwen3_5Attention,
+            "_prepare_projected_qkv",
+            "attn.upto_prepare_qkv(split,norms,rope,cache)",
+        ),
         (q4.QSAKVCache, "update_and_fetch", "attn.cache_update_and_fetch"),
         (q4.QSAKVCache, "update_indexer", "attn.cache_update_indexer"),
         (q4, "dispatch_qsa_attention", "attn.sparse_dispatch(sort,kernel)"),
@@ -263,7 +271,11 @@ async def run(args) -> int:
     args.out.write_text(json.dumps(out, indent=1))
     print(
         json.dumps(
-            {"total_per_round": out["total_per_round"], "done": census.done, "complete": census.done}
+            {
+                "total_per_round": out["total_per_round"],
+                "done": census.done,
+                "complete": census.done,
+            }
         )
     )
     return 0 if census.done else 1

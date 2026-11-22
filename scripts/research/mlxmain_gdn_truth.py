@@ -14,7 +14,9 @@ def rel(a, b):
 
     a = a.astype(mx.float32)
     b = b.astype(mx.float32)
-    return float((mx.linalg.norm((a - b).reshape(-1)) / mx.linalg.norm(b.reshape(-1))).item())
+    return float(
+        (mx.linalg.norm((a - b).reshape(-1)) / mx.linalg.norm(b.reshape(-1))).item()
+    )
 
 
 def run(T: int, seed: int) -> dict:

@@ -45,7 +45,9 @@ def mask_kind(mask) -> str:
     shape = getattr(mask, "shape", None)
     if shape is None:
         return "array"
-    rows, cols = (int(x) for x in shape[-2:]) if len(shape) >= 2 else (1, int(shape[-1]))
+    rows, cols = (
+        (int(x) for x in shape[-2:]) if len(shape) >= 2 else (1, int(shape[-1]))
+    )
     return f"array/{mask.dtype}/{len(shape)}d/{rows // 512 * 512}x{cols // 8192 * 8}K"
 
 
@@ -161,7 +163,9 @@ def client(
             peak = mx.get_peak_memory()
             est = cap.estimates[n0] if len(cap.estimates) > n0 else None
             if stats is not None:
-                calls = {k: [n, round(b / GIB, 3)] for k, (n, b) in sorted(stats.items())}
+                calls = {
+                    k: [n, round(b / GIB, 3)] for k, (n, b) in sorted(stats.items())
+                }
                 print(json.dumps({"sdpa_rung": rung, "calls": calls}), flush=True)
                 stats.clear()
             print(

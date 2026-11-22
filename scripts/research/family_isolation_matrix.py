@@ -146,7 +146,9 @@ def _scoped_digest(name: str, model) -> str:
     from yunshu_engine.kernels import scope
 
     config = json.loads((TINY / name / "config.json").read_text())
-    with scope.family_scope(registry.load_hooks(config).family):  # the engine's forwards run in its scope
+    with scope.family_scope(
+        registry.load_hooks(config).family
+    ):  # the engine's forwards run in its scope
         return _digest(model)
 
 
@@ -172,7 +174,8 @@ def _run_cell(b: str, a: str | None, mode: str = "early") -> str | None:
     )
     digest = line.split()[1] if proc.returncode == 0 and line else None
     print(
-        f"{b} after {a} [{mode}]: {digest}" + ("" if digest else " :: " + proc.stderr[-300:]),
+        f"{b} after {a} [{mode}]: {digest}"
+        + ("" if digest else " :: " + proc.stderr[-300:]),
         flush=True,
     )
     return digest
@@ -187,12 +190,16 @@ def matrix(out_path: str) -> int:
             return 1  # the first cell is the pilot: fail at once
     loadable = [f for f in present if digests[(f, None)] is not None]
     skipped = [f for f in present if f not in loadable]
-    modes = [m for m in os.environ.get("ISOLATION_MODES", "early,late,fwd").split(",") if m]
+    modes = [
+        m for m in os.environ.get("ISOLATION_MODES", "early,late,fwd").split(",") if m
+    ]
     for b, a in cells(loadable):
         if a is not None:
             ds = {m: _run_cell(b, a, m) for m in modes}
             # a cell is clean only when every order equals B alone; the first differing order is the one reported
-            digests[(b, a)] = next((d for d in ds.values() if d != digests[(b, None)]), digests[(b, None)])
+            digests[(b, a)] = next(
+                (d for d in ds.values() if d != digests[(b, None)]), digests[(b, None)]
+            )
     result = judge({k: v for k, v in digests.items() if k[0] in loadable}, REQUIRED)
     result["skipped_unloadable"] = skipped
     Path(out_path).write_text(json.dumps(result, indent=1))
@@ -203,4 +210,10 @@ def matrix(out_path: str) -> int:
 if __name__ == "__main__":
     if sys.argv[1] == "matrix":
         sys.exit(matrix(sys.argv[2].removeprefix("--out=")))
-    sys.exit(child(sys.argv[2], sys.argv[4] if len(sys.argv) > 4 else None, sys.argv[5] if len(sys.argv) > 5 else 'early'))
+    sys.exit(
+        child(
+            sys.argv[2],
+            sys.argv[4] if len(sys.argv) > 4 else None,
+            sys.argv[5] if len(sys.argv) > 5 else "early",
+        )
+    )

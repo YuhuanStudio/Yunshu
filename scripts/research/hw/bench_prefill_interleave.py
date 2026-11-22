@@ -28,7 +28,11 @@ def one(model, drafter, stop, a_ids, b_ids, tokens, drafts, chunk=None):
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     d = RoundDriver(
-        model, layer=REGISTRY.select(model), drafter=drafter if drafts else None, stop_tokens=stop, chunk=chunk
+        model,
+        layer=REGISTRY.select(model),
+        drafter=drafter if drafts else None,
+        stop_tokens=stop,
+        chunk=chunk,
     )
     d.add(Request(a_ids, tokens, handle="a"))
     a_times, a_tokens, b_first, b_added = [], [], None, None
@@ -78,7 +82,13 @@ def main():
         # prompt alone (same chunk), for the prefill cost of sharing the GPU
         from yunshu_engine.round_driver.driver import Request, RoundDriver
 
-        solo = RoundDriver(model, layer=REGISTRY.select(model), drafter=None, stop_tokens=stop, chunk=chunk)
+        solo = RoundDriver(
+            model,
+            layer=REGISTRY.select(model),
+            drafter=None,
+            stop_tokens=stop,
+            chunk=chunk,
+        )
         solo.add(Request(b_ids, 16, handle="b"))
         ts = time.perf_counter()
         solo_first = None

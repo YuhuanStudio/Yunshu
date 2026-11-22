@@ -42,15 +42,28 @@ def load_trace(path: str):
         if k.startswith("d/"):
             _, p, layer = k.split("/", 2)
             traces[(p, int(layer))] = z[k].astype(np.int64)
-    prompts = [p for p in meta.get("prompts", []) if any(q == p for q, _ in traces)] or sorted({p for p, _ in traces})
+    prompts = [
+        p for p in meta.get("prompts", []) if any(q == p for q, _ in traces)
+    ] or sorted({p for p, _ in traces})
     layers = sorted({layer for _, layer in traces})
     num_experts = {int(k): int(v) for k, v in meta.get("num_experts", {}).items()}
-    E = {l: max(num_experts.get(l, 0), int(max(traces[(p, l)].max() for p in prompts if (p, l) in traces)) + 1) for l in layers}
-    K = {l: max(traces[(p, l)].shape[1] for p in prompts if (p, l) in traces) for l in layers}
+    E = {
+        l: max(
+            num_experts.get(l, 0),
+            int(max(traces[(p, l)].max() for p in prompts if (p, l) in traces)) + 1,
+        )
+        for l in layers
+    }
+    K = {
+        l: max(traces[(p, l)].shape[1] for p in prompts if (p, l) in traces)
+        for l in layers
+    }
     return meta, traces, prompts, layers, E, K
 
 
-def synthetic_trace(layers: int = 6, experts: int = 128, top_k: int = 8, steps: int = 600):
+def synthetic_trace(
+    layers: int = 6, experts: int = 128, top_k: int = 8, steps: int = 600
+):
     """A deterministic Zipf routing trace for four prompts: a per-layer popularity shared by all prompts plus a
     prompt-specific tilt, so a profile from the other prompts helps without being perfect. For testing the harness."""
     rng = np.random.RandomState(7)
@@ -62,16 +75,34 @@ def synthetic_trace(layers: int = 6, experts: int = 128, top_k: int = 8, steps: 
         for p in prompts:
             w = base * np.exp(rng.normal(0, 0.5, experts))
             w /= w.sum()
-            traces[(p, layer)] = np.stack([rng.choice(experts, top_k, replace=False, p=w) for _ in range(steps)]).astype(np.int64)
+            traces[(p, layer)] = np.stack(
+                [rng.choice(experts, top_k, replace=False, p=w) for _ in range(steps)]
+            ).astype(np.int64)
     ls = list(range(layers))
-    return {"model": "synthetic"}, traces, prompts, ls, {l: experts for l in ls}, {l: top_k for l in ls}
+    return (
+        {"model": "synthetic"},
+        traces,
+        prompts,
+        ls,
+        {l: experts for l in ls},
+        {l: top_k for l in ls},
+    )
 
 
-def simulate(rows: np.ndarray, E: int, slots: int, policy: str, init=(), state: dict | None = None) -> tuple[int, int]:
+def simulate(
+    rows: np.ndarray,
+    E: int,
+    slots: int,
+    policy: str,
+    init=(),
+    state: dict | None = None,
+) -> tuple[int, int]:
     """One layer, one prompt. ``rows`` [steps, K]. Returns (hits, misses) over distinct-expert lookups."""
     res: dict[int, int] = {}  # resident expert -> last use step (lru ordering)
     heat = np.zeros(E)
-    if state is not None and "res" in state:  # warm: the arena (and its heat) carries over from the previous prompt
+    if (
+        state is not None and "res" in state
+    ):  # warm: the arena (and its heat) carries over from the previous prompt
         res, heat = state["res"], state["heat"]
     else:
         for e in list(init)[:slots]:
@@ -118,12 +149,16 @@ def profile_counts(traces, prompts, p: str, layer: int, E: int) -> np.ndarray:
     return counts
 
 
-def replay(traces, prompts, layers, E, K, f: float, policy: str, warm: bool = False) -> dict:
+def replay(
+    traces, prompts, layers, E, K, f: float, policy: str, warm: bool = False
+) -> dict:
     uniform = {l: max(1, round(f * E[l])) for l in layers}
     budget = sum(uniform.values())
     hits = misses = tokens = 0
     per_prompt = {}
-    states: dict[int, dict] = {l: {} for l in layers}  # warm mode: one arena per layer across the prompts in order
+    states: dict[int, dict] = {
+        l: {} for l in layers
+    }  # warm mode: one arena per layer across the prompts in order
     for p in prompts:
         if not any((p, l) in traces for l in layers):
             continue
@@ -135,8 +170,17 @@ def replay(traces, prompts, layers, E, K, f: float, policy: str, warm: bool = Fa
                 lo = [min(K[l], E[l]) for l in layers]
                 hi = [E[l] for l in layers]
                 ks = [cover_k(counts[l], lo[i], hi[i]) for i, l in enumerate(layers)]
-                slots = dict(zip(layers, allocate(budget, [max(1, k) for k in ks], lo, hi)))
-            init = {l: [int(e) for e in np.argsort(-counts[l], kind="stable") if counts[l][e] > 0] for l in layers}
+                slots = dict(
+                    zip(layers, allocate(budget, [max(1, k) for k in ks], lo, hi))
+                )
+            init = {
+                l: [
+                    int(e)
+                    for e in np.argsort(-counts[l], kind="stable")
+                    if counts[l][e] > 0
+                ]
+                for l in layers
+            }
         ph = pm = 0
         steps = 0
         for l in layers:
@@ -144,14 +188,23 @@ def replay(traces, prompts, layers, E, K, f: float, policy: str, warm: bool = Fa
                 continue
             rows = traces[(p, l)]
             steps = max(steps, len(rows))
-            h, m = simulate(rows, E[l], slots[l], "lru" if policy in ("lru", "alloc+lru") else "heat", init[l], states[l] if warm else None)
+            h, m = simulate(
+                rows,
+                E[l],
+                slots[l],
+                "lru" if policy in ("lru", "alloc+lru") else "heat",
+                init[l],
+                states[l] if warm else None,
+            )
             ph += h
             pm += m
         hits += ph
         misses += pm
         tokens += steps
         per_prompt[p] = (ph, pm, steps)
-    return dict(hits=hits, misses=misses, tokens=tokens, per_prompt=per_prompt, budget=budget)
+    return dict(
+        hits=hits, misses=misses, tokens=tokens, per_prompt=per_prompt, budget=budget
+    )
 
 
 def fmt_rate(h: int, m: int) -> str:
@@ -161,14 +214,28 @@ def fmt_rate(h: int, m: int) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("trace", nargs="?")
-    ap.add_argument("--synthetic", action="store_true", help="replay a built-in Zipf trace (harness test)")
+    ap.add_argument(
+        "--synthetic",
+        action="store_true",
+        help="replay a built-in Zipf trace (harness test)",
+    )
     ap.add_argument("--fractions", type=float, nargs="+", default=[0.25, 0.5, 0.75])
-    ap.add_argument("--warm", action="store_true", help="one arena per layer carried across the prompts in order (a server), not cold per prompt")
-    ap.add_argument("--policies", nargs="+", default=list(POLICIES), choices=list(POLICIES))
+    ap.add_argument(
+        "--warm",
+        action="store_true",
+        help="one arena per layer carried across the prompts in order (a server), not cold per prompt",
+    )
+    ap.add_argument(
+        "--policies", nargs="+", default=list(POLICIES), choices=list(POLICIES)
+    )
     a = ap.parse_args()
-    meta, traces, prompts, layers, E, K = synthetic_trace() if a.synthetic else load_trace(a.trace)
-    print(f"{meta.get('model', '?')}: {len(layers)} layers, prompts {prompts}, E {min(E.values())}..{max(E.values())}, "
-          f"top_k {min(K.values())}..{max(K.values())}")
+    meta, traces, prompts, layers, E, K = (
+        synthetic_trace() if a.synthetic else load_trace(a.trace)
+    )
+    print(
+        f"{meta.get('model', '?')}: {len(layers)} layers, prompts {prompts}, E {min(E.values())}..{max(E.values())}, "
+        f"top_k {min(K.values())}..{max(K.values())}"
+    )
     for p in prompts:
         steps = [len(traces[(p, l)]) for l in layers if (p, l) in traces]
         print(f"  {p}: decode steps {min(steps)}..{max(steps)} per layer")
@@ -177,14 +244,20 @@ def main() -> int:
         print("  single prompt: profile policies need at least two prompts; skipped")
     for f in a.fractions:
         print(f"\nresident fraction {f:.2f}")
-        print(f"  {'policy':<14}{'hit_rate':>10}{'miss_rec/tok':>14}   per-prompt hit rate")
+        print(
+            f"  {'policy':<14}{'hit_rate':>10}{'miss_rec/tok':>14}   per-prompt hit rate"
+        )
         for policy in a.policies:
             if policy in ("heat+profile", "alloc", "alloc+lru") and not profile_ok:
                 continue
             r = replay(traces, prompts, layers, E, K, f, policy, a.warm)
-            per = " ".join(f"{p}={fmt_rate(h, m)}" for p, (h, m, _) in r["per_prompt"].items())
+            per = " ".join(
+                f"{p}={fmt_rate(h, m)}" for p, (h, m, _) in r["per_prompt"].items()
+            )
             mpt = r["misses"] / max(1, r["tokens"])
-            print(f"  {policy:<14}{fmt_rate(r['hits'], r['misses']):>10}{mpt:>14.2f}   {per}")
+            print(
+                f"  {policy:<14}{fmt_rate(r['hits'], r['misses']):>10}{mpt:>14.2f}   {per}"
+            )
     return 0
 
 

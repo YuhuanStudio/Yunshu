@@ -433,8 +433,12 @@ def _yunshu_pin(census: dict, pin: dict, sha_of, git_head) -> dict:
     python = pin["python_executable"]
     digest = sha_of(python)
     if not digest:
-        raise ValueError(f"pinned python {python} is not on disk: no launched-binary digest")
-    entry = os.path.join(pin.get("venv", ""), "bin", "yunshu") if pin.get("venv") else None
+        raise ValueError(
+            f"pinned python {python} is not on disk: no launched-binary digest"
+        )
+    entry = (
+        os.path.join(pin.get("venv", ""), "bin", "yunshu") if pin.get("venv") else None
+    )
     return {
         "version": pin["version"],
         "release_date": _date(census["yunshu"]["latest_date"]),
@@ -460,8 +464,12 @@ def build_pins(census: dict, pin: dict, sha_of=file_sha256, git_head=None) -> di
         "yunshu": _yunshu_pin(census, pin, sha_of, git_head),
         # the Phase B preview: its own pin (own tree, venv and digest), same census entry as dev0
         # its tree is read from its own worktree (git_head is the dev0 test seam only)
-        "yunshu-pb2": _yunshu_pin(census, frun.engine_pin("yunshu-pb2", pin), sha_of, None),
-        "yunshu-next": _yunshu_pin(census, frun.engine_pin("yunshu-next", pin), sha_of, None),
+        "yunshu-pb2": _yunshu_pin(
+            census, frun.engine_pin("yunshu-pb2", pin), sha_of, None
+        ),
+        "yunshu-next": _yunshu_pin(
+            census, frun.engine_pin("yunshu-next", pin), sha_of, None
+        ),
         "tf-1.2.1": _pin(
             "tf-1.2.1",
             "1.2.1",

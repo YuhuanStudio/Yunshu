@@ -50,7 +50,12 @@ def main():
 
     tok = processor.tokenizer
     prompts = [encode(tok, p, a.context) for p in PROMPTS]
-    d = RoundDriver(model, layer=REGISTRY.select(model), drafter=None if a.no_mtp else drafter, stop_tokens=set())
+    d = RoundDriver(
+        model,
+        layer=REGISTRY.select(model),
+        drafter=None if a.no_mtp else drafter,
+        stop_tokens=set(),
+    )
     for i in range(a.rows):
         d.add(Request(prompts[i % len(prompts)], 10_000, handle=i))
     while any(r.pending is None for r in d.rows):

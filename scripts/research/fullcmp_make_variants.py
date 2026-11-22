@@ -39,7 +39,11 @@ DEFAULT_TOKENIZER = Path(
     "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp/tokenizer.json"
 )
 KINDS = ("code", "prose")
-CTXS = ("1024", "8192", "32768")  # 8192: the smoke-mixed 8K long request (code is what it uses)
+CTXS = (
+    "1024",
+    "8192",
+    "32768",
+)  # 8192: the smoke-mixed 8K long request (code is what it uses)
 VARIANTS = (1,)
 TOL = 0.01
 BASE_SEED = 20261103
@@ -114,9 +118,7 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def run(
-    src: Path, out: Path, tokenizer: Path | None, ctxs=CTXS, kinds=KINDS
-) -> dict:
+def run(src: Path, out: Path, tokenizer: Path | None, ctxs=CTXS, kinds=KINDS) -> dict:
     tok = None
     if tokenizer is not None and tokenizer.exists():
         from tokenizers import Tokenizer  # noqa: PLC0415 (optional, CPU)
@@ -189,7 +191,9 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--tokenizer", type=Path, default=DEFAULT_TOKENIZER)
     ap.add_argument("--ctx", default=",".join(CTXS), help="comma list of ctx to write")
-    ap.add_argument("--kind", default=",".join(KINDS), help="comma list of kinds to write")
+    ap.add_argument(
+        "--kind", default=",".join(KINDS), help="comma list of kinds to write"
+    )
     args = ap.parse_args(argv)
     m = run(
         args.src,

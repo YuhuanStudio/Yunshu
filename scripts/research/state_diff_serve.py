@@ -14,10 +14,15 @@ SNAP = os.environ["SNAP_DIR"]
 def snapshot() -> dict:
     out = {}
     for mod_name, mod in list(sys.modules.items()):
-        if not mod_name.startswith(("yunshu_engine", "mlx_lm", "mlx_vlm")) or mod is None:
+        if (
+            not mod_name.startswith(("yunshu_engine", "mlx_lm", "mlx_vlm"))
+            or mod is None
+        ):
             continue
         for k, v in list(vars(mod).items()):
-            if k.startswith("__") or isinstance(v, (types.ModuleType, type, types.FunctionType)):
+            if k.startswith("__") or isinstance(
+                v, (types.ModuleType, type, types.FunctionType)
+            ):
                 continue
             key = f"{mod_name}.{k}"
             try:

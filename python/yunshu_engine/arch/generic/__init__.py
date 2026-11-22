@@ -61,6 +61,15 @@ PREFILL_ONLY_CACHES: dict[str, PrefillOnlyCaches] = {
 
 # Families that run the generic layer but differ by declared data (prefix match on the config model_type).
 TRAITS: dict[str, Traits] = {
+    # Qwen3 embedding checkpoints: queries take an instruction prefix (selected by model name)
+    "qwen3-embedding": Traits(
+        name_hints=("qwen3-embedding",),
+        embedding_instruction="Instruct: Retrieve web excerpts relevant to this question.\nQuery: ",
+    ),
+    # GLM chat templates share the generic <tool_call> marker; the model name picks the GLM format
+    "glm": Traits(name_hints=("glm",), tool_format="glm47"),
+    # Qwen3.5: the backbone the Clef joint schema head is defined on
+    "qwen3_5": Traits(joint_head=True),
     # DeepSeek V4: the official 0731 chat encoder replaces the template and owns message shaping
     "deepseek_v4": Traits(chat_encoder="deepseek_v4_chat", adapt_messages=False),
     # Gemma 4: thinking off unless asked (its template opens a thought channel otherwise); assistant drafter

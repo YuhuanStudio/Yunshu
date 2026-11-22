@@ -25,7 +25,18 @@ def measure(name: str, fn, extra: dict | None = None) -> bool:
         mx.eval(out)
     ms = (time.perf_counter() - t0) / 3 * 1000
     peak = mx.get_peak_memory() - before
-    print(json.dumps({"op": name, "mlx": mx.__version__, "ms": round(ms, 2), "peak_gib": round(peak / 2**30, 2), **(extra or {})}), flush=True)
+    print(
+        json.dumps(
+            {
+                "op": name,
+                "mlx": mx.__version__,
+                "ms": round(ms, 2),
+                "peak_gib": round(peak / 2**30, 2),
+                **(extra or {}),
+            }
+        ),
+        flush=True,
+    )
     return ms == ms and peak >= 0
 
 
@@ -41,11 +52,23 @@ def main() -> int:
             mx.eval(wq, s, b)
             del w
             x = mx.random.normal((TOKENS * TOPK, 1, k)).astype(mx.bfloat16)
-            idx = mx.sort(mx.random.randint(0, EXPERTS, (TOKENS * TOPK,)).astype(mx.uint32))
+            idx = mx.sort(
+                mx.random.randint(0, EXPERTS, (TOKENS * TOPK,)).astype(mx.uint32)
+            )
             mx.eval(x, idx)
             ok &= measure(
                 f"gather_qmm_{tag}_{bits}bit",
-                lambda: mx.gather_qmm(x, wq, s, b, rhs_indices=idx, transpose=True, group_size=64, bits=bits, sorted_indices=True),
+                lambda: mx.gather_qmm(
+                    x,
+                    wq,
+                    s,
+                    b,
+                    rhs_indices=idx,
+                    transpose=True,
+                    group_size=64,
+                    bits=bits,
+                    sorted_indices=True,
+                ),
             )
             del wq, s, b, x, idx
             mx.clear_cache()
@@ -57,7 +80,10 @@ def main() -> int:
     beta = mx.sigmoid(mx.random.normal((1, TOKENS, hv))).astype(mx.bfloat16)
     s0 = mx.zeros((1, hv, d, d), dtype=mx.float32)
     mx.eval(q, k_, v, g, beta, s0)
-    ok &= measure("gated_delta_update", lambda: mx.fast.gated_delta_update(q, k_, v, g, beta, s0, None))
+    ok &= measure(
+        "gated_delta_update",
+        lambda: mx.fast.gated_delta_update(q, k_, v, g, beta, s0, None),
+    )
     return 0 if ok else 1
 
 

@@ -56,7 +56,9 @@ AGENTIC = (
 )  # agentbench: tasks.py + tasks/ (the task set)
 
 TARGET_GPU_H = 48.0
-REPS = 2  # 2 reps per cell; fullcmp_reps.py adds rep 3 only where the rule says need_rep3
+REPS = (
+    2  # 2 reps per cell; fullcmp_reps.py adds rep 3 only where the rule says need_rep3
+)
 BEHAVIOUR_REPS = 1
 BEHAVIOUR_MIN = 3.0  # per engine: the 7 checks plus one boot (ASSUMED budget)
 _TIMING_PATH = Path(__file__).with_name("fullcmp_cell_timing.json")
@@ -103,14 +105,25 @@ def is_family_cell(kind, thinking, media) -> bool:
     """True for a cell whose reply is validated: a request family, thinking on, or image input."""
     return kind in FAMILY_KINDS or thinking == "on" or (media or "none") != "none"
 
+
 # ---------------------------------------------------------------- measured constants
 # Yunshu curve (27B 4-bit, cold prefill tok/s and decode tok/s per ctx). Measured by the B1 cells of
 # job 1103-220358 (0f2960047, 2026-11-03; replaced the 0.1.4 snapshot014 curve). The record and its
 # per-number provenance are scripts/research/fullcmp_cell_timing.json (planning = worst kind per ctx).
-OVERHEAD_S = float(TIMING["overhead_s"]["value"])  # memory idle 30 s + shutdown, per cell
+OVERHEAD_S = float(
+    TIMING["overhead_s"]["value"]
+)  # memory idle 30 s + shutdown, per cell
 YUNSHU_CURVE = {
-    "prefill": {int(k): float(v["value"]) for k, v in _PLAN["prefill_tps"].items() if k[0].isdigit()},
-    "decode": {int(k): float(v["value"]) for k, v in _PLAN["decode_tps"].items() if k[0].isdigit()},
+    "prefill": {
+        int(k): float(v["value"])
+        for k, v in _PLAN["prefill_tps"].items()
+        if k[0].isdigit()
+    },
+    "decode": {
+        int(k): float(v["value"])
+        for k, v in _PLAN["decode_tps"].items()
+        if k[0].isdigit()
+    },
 }
 
 # Concurrency slowdown: per-request decode time multiplier at conc N vs single request.
@@ -179,7 +192,9 @@ ENGINE_PERF = {
         prefill=YUNSHU_CURVE["prefill"],
         decode=YUNSHU_CURVE["decode"],
         slow=YUNSHU_SLOW_POINTS,
-        ready_s=float(_PLAN["ready_s_max"]["value"]),  # max measured ready in the B1 cells
+        ready_s=float(
+            _PLAN["ready_s_max"]["value"]
+        ),  # max measured ready in the B1 cells
         source="B1 cells, job 1103-220358 (0f2960047; fullcmp_cell_timing.json); "
         "concurrency from PERF_TREND 2026-10-01/05 (default path)",
         assumed=[
@@ -245,7 +260,10 @@ ENGINE_PERF = {
         slow=OMLX_SLOW_POINTS,
         ready_s=3.3,
         source="cmp-1102 omlx v0.7.3rc1 constants (0.7.4.dev1 not measured); slowdown snapshot014 0.7.0",
-        assumed=["0.7.4.dev1 not measured: rc1 constants", "slowdown from oMLX 0.7.0 (snapshot014)"],
+        assumed=[
+            "0.7.4.dev1 not measured: rc1 constants",
+            "slowdown from oMLX 0.7.0 (snapshot014)",
+        ],
     ),
     "mlx-serve-26.11.1": dict(
         full=False,
@@ -448,7 +466,13 @@ ENGINES = {
         label="TensorFold 1.1.8 (tf-native, best release row; lone loop)",
         version="1.1.8",
         supported=True,
-        caps=dict(anthropic=True, responses=True, concurrency=False, images=False, disk_cache=False),
+        caps=dict(
+            anthropic=True,
+            responses=True,
+            concurrency=False,
+            images=False,
+            disk_cache=False,
+        ),
         disk_reason=(
             "no disk tier: the pinned binary's serve --help lists only a RAM prompt cache (--prompt-cache-gib, "
             "--prompt-cache-over-cap), no disk option; same as 1.2.1, whose restart was measured (hits 0, misses 1)"
@@ -605,15 +629,22 @@ def cell_status(eng, sp):
         return UNS, e["reason"]
     caps = e["caps"]
     if sp["media"] != "none" and caps.get("images") is False:
-        return UNS, e.get("images_reason") or "text-only server: no image input path (census images false)"
+        return UNS, e.get(
+            "images_reason"
+        ) or "text-only server: no image input path (census images false)"
     if sp["kind"] == "json-schema" and caps.get("json_schema") is False:
         return UNS, "no JSON-schema constrained output (census json_schema false)"
     if sp["thinking"] == "on" and caps.get("reasoning_split") is False:
         # the engine returns the reasoning inside content (reasoning_content empty): no reasoning split to
         # validate or measure, so the thinking cell is an engine limitation label
-        return UNS, "no reasoning split (census reasoning_split false: reasoning_content empty)"
+        return (
+            UNS,
+            "no reasoning split (census reasoning_split false: reasoning_content empty)",
+        )
     if sp["turns"] == "restart" and caps.get("disk_cache") is False:
-        return UNS, e.get("disk_reason") or "no disk prefix-cache tier (census disk_prefix_cache false)"
+        return UNS, e.get(
+            "disk_reason"
+        ) or "no disk prefix-cache tier (census disk_prefix_cache false)"
     if sp["conc"] > 1 and caps.get("concurrency") is False:
         return (
             UNV,
@@ -792,10 +823,6 @@ def _behaviour_row(eng, check):
     }
 
 
-
-
-
-
 def build_rows(engines=None):
     """Return (rows, meta). Deterministic: same inputs -> same rows in the same order."""
     engines = list(engines or ENGINE_IDS)
@@ -870,7 +897,13 @@ def build_smoke_rows():
 
 
 SMOKE_CONC_OUT = Path("/Volumes/Micron/yunshu-fullcmp/smoke-conc-manifest.jsonl")
-SMOKE_CONC_SKIP = ("ollama", "lmstudio", "omlx-0.7.4.dev1", "kapitsa-0.2.31", "yunshu-next")  # no concurrent path (census) / extra engine: own smoke
+SMOKE_CONC_SKIP = (
+    "ollama",
+    "lmstudio",
+    "omlx-0.7.4.dev1",
+    "kapitsa-0.2.31",
+    "yunshu-next",
+)  # no concurrent path (census) / extra engine: own smoke
 
 
 def smoke_conc_specs():
@@ -878,9 +911,26 @@ def smoke_conc_specs():
     shared prompt (the cell runs tfbench --conc-same), and one mixed cell (1 request of 8K, 3 of 1K).
     Serialized engines (tf-1.1.8 lone loop, tf-1.2.1 queue) keep their rows: the 'queued' evidence
     shows the serialization (per-request queued_s), it is not a plan error."""
-    yield spec(sweep="smoke-conc-distinct", ctx="1K", kind="code", out=64, conc=2, phases=("conc",))
-    yield spec(sweep="smoke-conc-same", ctx="1K", kind="code", out=64, conc=2, phases=("conc",))
-    yield spec(sweep="smoke-mixed", ctx="8K", kind="code", out=64, conc=4, turns="mixed", phases=("mixed",))
+    yield spec(
+        sweep="smoke-conc-distinct",
+        ctx="1K",
+        kind="code",
+        out=64,
+        conc=2,
+        phases=("conc",),
+    )
+    yield spec(
+        sweep="smoke-conc-same", ctx="1K", kind="code", out=64, conc=2, phases=("conc",)
+    )
+    yield spec(
+        sweep="smoke-mixed",
+        ctx="8K",
+        kind="code",
+        out=64,
+        conc=4,
+        turns="mixed",
+        phases=("mixed",),
+    )
 
 
 def build_smoke_conc_rows():
@@ -921,7 +971,14 @@ def _meta():
 # ---------------------------------------------------------------- totals, cuts, summary
 def planned_h(rows):
     """GPU hours of rows still planned (unverified), i.e. not unsupported and not cut."""
-    return sum(r["est_gpu_min"] for r in rows if r["status"] == UNV and r["engine"] not in EXTRA_ENGINES) / 60.0
+    return (
+        sum(
+            r["est_gpu_min"]
+            for r in rows
+            if r["status"] == UNV and r["engine"] not in EXTRA_ENGINES
+        )
+        / 60.0
+    )
 
 
 def _h(rows, batch=None, engine=None):
@@ -931,7 +988,11 @@ def _h(rows, batch=None, engine=None):
             for r in rows
             if r["status"] == UNV
             and (batch is None or r["batch"] == batch)
-            and (r["engine"] == engine if engine is not None else r["engine"] not in EXTRA_ENGINES)
+            and (
+                r["engine"] == engine
+                if engine is not None
+                else r["engine"] not in EXTRA_ENGINES
+            )
         )
         / 60.0
     )
@@ -966,7 +1027,12 @@ CUT_ORDER = [
 
 # A cut decision is made once per cell: yunshu-pb2 is the same configuration as yunshu-main, so its row
 # takes the cut decision of the yunshu row (mirror by cell id). The two Yunshu engines run identical cells.
-CUT_MIRROR = {"yunshu-pb2": "yunshu", "yunshu-next": "yunshu", "omlx-0.7.4.dev1": "omlx-0.7.3", "kapitsa-0.2.31": "kapitsa-0.2.26"}
+CUT_MIRROR = {
+    "yunshu-pb2": "yunshu",
+    "yunshu-next": "yunshu",
+    "omlx-0.7.4.dev1": "omlx-0.7.3",
+    "kapitsa-0.2.31": "kapitsa-0.2.26",
+}
 # Engines added after the plan was sized: their rows mirror another engine's cells and cut decisions, and their hours
 # are NOT part of the planned total (the cut step is decided by the original engine set, so adding an engine never
 # changes which cells the other engines run). Their cost is reported separately.
@@ -991,7 +1057,9 @@ def apply_cuts(rows, out=sys.stdout):
         h = 0.0
         for r in rows:
             # the predicate sees the mirrored engine (pb2 -> yunshu), so pb2 is cut exactly where yunshu is
-            if r["status"] == UNV and pred({**r, "engine": CUT_MIRROR.get(r["engine"], r["engine"])}):
+            if r["status"] == UNV and pred(
+                {**r, "engine": CUT_MIRROR.get(r["engine"], r["engine"])}
+            ):
                 h += r["est_gpu_min"] / 60.0
                 r["reason"] = f"cut to fit {TARGET_GPU_H:.0f} h: {label}"
                 r["status"] = CUT
@@ -1089,20 +1157,60 @@ WIRE_1108_OUT = Path(
 )
 WIRE_1108_SHAPES = (
     # (family slot, batch, spec overrides)            mechanism exercised
-    ("core", "B1", dict(sweep="core", ctx="1K", kind="code")),  # decode, warm, follow-up
-    ("conc", "B2", dict(sweep="conc", ctx="1K", conc=2, phases=("cold",))),  # 2 distinct streams
-    ("conc-same", "B2", dict(sweep="conc-same", ctx="1K", conc=2, phases=("cold",))),  # one shared prompt
-    ("mixed", "B2", dict(sweep="mixed", ctx="8K", conc=4, turns="mixed", phases=("mixed",))),  # 1x8K + short mix
+    (
+        "core",
+        "B1",
+        dict(sweep="core", ctx="1K", kind="code"),
+    ),  # decode, warm, follow-up
+    (
+        "conc",
+        "B2",
+        dict(sweep="conc", ctx="1K", conc=2, phases=("cold",)),
+    ),  # 2 distinct streams
+    (
+        "conc-same",
+        "B2",
+        dict(sweep="conc-same", ctx="1K", conc=2, phases=("cold",)),
+    ),  # one shared prompt
+    (
+        "mixed",
+        "B2",
+        dict(sweep="mixed", ctx="8K", conc=4, turns="mixed", phases=("mixed",)),
+    ),  # 1x8K + short mix
     ("ctx", "B2", dict(sweep="ctx", ctx="4K")),  # context sweep point
-    ("idle5", "B2", dict(sweep="idle5", ctx="1K", turns="idle5", phases=("cold", "fu_idle"))),  # 5 s idle
-    ("restart", "B2", dict(sweep="restart", ctx="1K", turns="restart", phases=("cold", "restart"))),  # disk tier
-    ("kind:tool-chat", "B2", dict(sweep="kind", ctx="8K", kind="tool-chat", phases=("cold",))),
+    (
+        "idle5",
+        "B2",
+        dict(sweep="idle5", ctx="1K", turns="idle5", phases=("cold", "fu_idle")),
+    ),  # 5 s idle
+    (
+        "restart",
+        "B2",
+        dict(sweep="restart", ctx="1K", turns="restart", phases=("cold", "restart")),
+    ),  # disk tier
+    (
+        "kind:tool-chat",
+        "B2",
+        dict(sweep="kind", ctx="8K", kind="tool-chat", phases=("cold",)),
+    ),
     ("kind:cjk", "B2", dict(sweep="kind", ctx="8K", kind="cjk", phases=("cold",))),
-    ("kind:json-schema", "B2", dict(sweep="kind", ctx="8K", kind="json-schema", phases=("cold",))),
-    ("thinking", "B2", dict(sweep="thinking", ctx="8K", thinking="on", phases=("cold",))),  # no 1K thinking prompt
+    (
+        "kind:json-schema",
+        "B2",
+        dict(sweep="kind", ctx="8K", kind="json-schema", phases=("cold",)),
+    ),
+    (
+        "thinking",
+        "B2",
+        dict(sweep="thinking", ctx="8K", thinking="on", phases=("cold",)),
+    ),  # no 1K thinking prompt
     ("out:128", "B2", dict(sweep="out", ctx="1K", out=128)),
     ("out:2048", "B2", dict(sweep="out", ctx="1K", out=2048)),
-    ("sampling", "B2", dict(sweep="sampling", ctx="1K", sampling="genconfig", phases=("cold",))),
+    (
+        "sampling",
+        "B2",
+        dict(sweep="sampling", ctx="1K", sampling="genconfig", phases=("cold",)),
+    ),
     ("image", "B2", dict(sweep="image", ctx="1K", media="img1", phases=("cold",))),
 )
 
@@ -1138,10 +1246,20 @@ def wire_1108_rows():
 # Validation of the concurrent launch configuration (--parallel / --max-concurrent / --slots / -np, context per
 # stream sized to the cell): conc c8 at 1K and mixed 8K c4 for the engines that have such a flag and could not start
 # or fit at N (TensorFold, mlx-serve, Kapitsa, llama.cpp).
-WIRE_1108C8_ENGINES = ("tf-1.2.1", "tf-1.1.8", "mlx-serve-26.11.1", "kapitsa-0.2.26", "llama-cpp-b12061")
+WIRE_1108C8_ENGINES = (
+    "tf-1.2.1",
+    "tf-1.1.8",
+    "mlx-serve-26.11.1",
+    "kapitsa-0.2.26",
+    "llama-cpp-b12061",
+)
 WIRE_1108C8_SHAPES = (
     ("conc-c8", "B2", dict(sweep="conc", ctx="1K", conc=8, phases=("cold",))),
-    ("mixed-c4", "B2", dict(sweep="mixed", ctx="8K", conc=4, turns="mixed", phases=("mixed",))),
+    (
+        "mixed-c4",
+        "B2",
+        dict(sweep="mixed", ctx="8K", conc=4, turns="mixed", phases=("mixed",)),
+    ),
 )
 WIRE_1108C8_OUT = WIRE_1108_OUT.with_name("wire_1108c8_manifest.jsonl")
 
@@ -1151,7 +1269,11 @@ WIRE_OMLX074_ENGINE = "omlx-0.7.4.dev1"
 WIRE_OMLX074_SHAPES = (
     ("core", "B1", dict(sweep="core", ctx="1K", kind="code")),
     ("conc", "B2", dict(sweep="conc", ctx="1K", conc=2, phases=("cold",))),
-    ("mixed", "B2", dict(sweep="mixed", ctx="8K", conc=4, turns="mixed", phases=("mixed",))),
+    (
+        "mixed",
+        "B2",
+        dict(sweep="mixed", ctx="8K", conc=4, turns="mixed", phases=("mixed",)),
+    ),
 )
 WIRE_OMLX074_OUT = WIRE_1108_OUT.with_name("wire_omlx074_manifest.jsonl")
 
@@ -1191,12 +1313,22 @@ NEXT_CELLS = tuple(
         for c in ("1K", "8K", "32K", "128K")
         for k in ("prose", "code")
     ]
-    + [f"B2.kind.@.8K.c1.{k}.o512.single.th-off.none.greedy" for k in ("json-schema", "tool-chat")]
+    + [
+        f"B2.kind.@.8K.c1.{k}.o512.single.th-off.none.greedy"
+        for k in ("json-schema", "tool-chat")
+    ]
     + ["B2.restart.@.32K.c1.code.o512.restart.th-off.none.greedy"]
-    + [f"B2.conc.@.{c}.c{n}.code.o512.single.th-off.none.greedy" for c in ("8K", "32K") for n in (2, 4, 8)]
+    + [
+        f"B2.conc.@.{c}.c{n}.code.o512.single.th-off.none.greedy"
+        for c in ("8K", "32K")
+        for n in (2, 4, 8)
+    ]
     + [f"B2.conc-same.@.8K.c{n}.code.o512.single.th-off.none.greedy" for n in (2, 4, 8)]
     + ["B2.mixed.@.128K.c8.code.o512.mixed.th-off.none.greedy"]
-    + [f"B2.sampling.@.{c}.c1.code.o512.single.th-off.none.genconfig" for c in ("1K", "32K")]
+    + [
+        f"B2.sampling.@.{c}.c1.code.o512.single.th-off.none.genconfig"
+        for c in ("1K", "32K")
+    ]
     + ["B2.thinking.@.8K.c1.code.o512.single.th-on.none.greedy"]
 )
 NEXT_ENGINE = "yunshu-next"
@@ -1211,7 +1343,9 @@ def next_cell_rows():
         cid = tmpl.replace("@", NEXT_ENGINE)
         r = by_id.get(cid)
         if r is None or r["status"] != UNV:
-            raise SystemExit(f"next cell {cid}: {'missing' if r is None else r['status']}")
+            raise SystemExit(
+                f"next cell {cid}: {'missing' if r is None else r['status']}"
+            )
         out.append(r)
     return out
 
@@ -1300,7 +1434,11 @@ def main(argv=None):
         sys.stdout.write(f"wrote {out} ({len(rows)} family rows)\n")
         return 0
     if args.out is None:
-        args.out = SMOKE_CONC_OUT if args.smoke_conc else (SMOKE_OUT if args.smoke else DEFAULT_OUT)
+        args.out = (
+            SMOKE_CONC_OUT
+            if args.smoke_conc
+            else (SMOKE_OUT if args.smoke else DEFAULT_OUT)
+        )
     if args.smoke_conc:
         rows = build_smoke_conc_rows()
         args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -1323,9 +1461,13 @@ def main(argv=None):
 
         apply_cuts(rows, out=io.StringIO())
         keep = set(args.batches.split(","))
-        rows = [r for r in rows if r["engine"] == args.only_engine and r["batch"] in keep]
+        rows = [
+            r for r in rows if r["engine"] == args.only_engine and r["batch"] in keep
+        ]
         if not rows:
-            raise SystemExit(f"no rows for engine {args.only_engine!r} in batches {sorted(keep)}")
+            raise SystemExit(
+                f"no rows for engine {args.only_engine!r} in batches {sorted(keep)}"
+            )
         args.out.parent.mkdir(parents=True, exist_ok=True)
         with args.out.open("w") as fh:
             for r in rows:

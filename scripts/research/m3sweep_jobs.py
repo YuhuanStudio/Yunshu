@@ -253,9 +253,7 @@ def cmd_wire(a):
     }
     srv = None
     try:
-        sets = ["YUNSHU_APC_DISK=0"] + (
-            ["YUNSHU_TOOL_GRAMMAR=1"] if a.grammar else []
-        )
+        sets = ["YUNSHU_APC_DISK=0"] + (["YUNSHU_TOOL_GRAMMAR=1"] if a.grammar else [])
         srv = start_server(a.model, "wire-g" if a.grammar else "wire", sets)
         wc.MODEL = srv.model_id
         http = httpx.Client(base_url=srv.url, timeout=300)

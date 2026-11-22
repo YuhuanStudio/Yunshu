@@ -40,7 +40,12 @@ def main():
 
     tok = processor.tokenizer
     prompts = [encode(tok, PROMPTS[i % len(PROMPTS)], a.context) for i in range(a.rows)]
-    d = RoundDriver(model, layer=REGISTRY.select(model), drafter=None if a.no_mtp else drafter, stop_tokens=set())
+    d = RoundDriver(
+        model,
+        layer=REGISTRY.select(model),
+        drafter=None if a.no_mtp else drafter,
+        stop_tokens=set(),
+    )
     for i, p in enumerate(prompts):
         d.add(Request(p, a.tokens, handle=i))
     first, kinds = {}, {"prefill": [], "decode": []}

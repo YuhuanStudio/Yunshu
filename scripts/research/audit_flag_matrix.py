@@ -255,9 +255,7 @@ def server(checkpoint, settings, path):
             else:
                 raise TimeoutError("server readiness timeout")
             log_text = path.read_text()
-            mode = re.findall(
-                r"Batch runner: [^\n]*draft=(dflash|mtp|off)\b", log_text
-            )
+            mode = re.findall(r"Batch runner: [^\n]*draft=(dflash|mtp|off)\b", log_text)
             expected = (
                 "mtp" if settings.get("YUNSHU_DRAFT", "mtp") == "mtp" else "dflash"
             )

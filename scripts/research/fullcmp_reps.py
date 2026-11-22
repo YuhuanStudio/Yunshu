@@ -331,7 +331,9 @@ def scan(results_dir, thresholds: dict, manifest: dict | None = None):
             and round_time_outlier([entry["reps"][k] for k in reps])
         ):
             # Per-round time disagrees between the two reps: the rep-3 rule applies too.
-            verdict = dict(verdict, status="need_rep3", exceeding=["round_time"], value=None)
+            verdict = dict(
+                verdict, status="need_rep3", exceeding=["round_time"], value=None
+            )
         record = {
             "engine": engine,
             "cell": cell,

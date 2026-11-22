@@ -81,7 +81,9 @@ def arm_env(launch_env: dict, arm: str) -> dict:
 
 
 def debug_status(url: str) -> int:
-    req = urllib.request.Request(url + "/debug/engine", headers={"Authorization": "Bearer k"})
+    req = urllib.request.Request(
+        url + "/debug/engine", headers={"Authorization": "Bearer k"}
+    )
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return r.status
@@ -97,8 +99,14 @@ def parse_profiles(log_text: str) -> list[dict]:
     out = []
     for m in ab.PROFILE_RE.finditer(log_text):
         rounds, nodes, draft, verify = m.groups()
-        out.append({"rounds": int(rounds), "nodes_per_round": float(nodes),
-                    "draft_ms": float(draft), "verify_ms": float(verify)})
+        out.append(
+            {
+                "rounds": int(rounds),
+                "nodes_per_round": float(nodes),
+                "draft_ms": float(draft),
+                "verify_ms": float(verify),
+            }
+        )
     return out
 
 
@@ -107,7 +115,9 @@ def quiet_record() -> dict:
     return {
         "ok": bool(rec.get("ok")),
         "total_foreign_pct": rec.get("total_foreign_pct"),
-        "holders": [{"name": h.get("name"), "pct": h.get("pct")} for h in rec.get("holders", [])],
+        "holders": [
+            {"name": h.get("name"), "pct": h.get("pct")} for h in rec.get("holders", [])
+        ],
     }
 
 
@@ -122,7 +132,9 @@ def run_one(prompt: str, letter: str, idx: int, tag: str) -> dict:
     home.mkdir(parents=True)
     url = f"http://127.0.0.1:{PORT}"
     if ab.port_open(PORT):
-        raise RuntimeError(f"port {PORT} already in use before launch; refusing to continue")
+        raise RuntimeError(
+            f"port {PORT} already in use before launch; refusing to continue"
+        )
 
     quiet = quiet_record()
     environ = dict(
@@ -143,14 +155,27 @@ def run_one(prompt: str, letter: str, idx: int, tag: str) -> dict:
     top = ab.top5_cpu()
     wall_start = time.strftime("%Y-%m-%d %H:%M:%S")
     log = run_dir / f"server-{idx}-{letter}.log"
-    rec: dict = {"prompt": prompt, "arm": ARMS[arm], "letter": letter, "idx": idx, "tag": tag,
-                 "wall_start": wall_start, "top5_cpu": top, "quiet": quiet,
-                 "quiet_flag": not quiet["ok"], "out_tokens": OUT_TOKENS}
+    rec: dict = {
+        "prompt": prompt,
+        "arm": ARMS[arm],
+        "letter": letter,
+        "idx": idx,
+        "tag": tag,
+        "wall_start": wall_start,
+        "top5_cpu": top,
+        "quiet": quiet,
+        "quiet_flag": not quiet["ok"],
+        "out_tokens": OUT_TOKENS,
+    }
     proc = None
     try:
         with open(log, "wb") as fh:
             proc = subprocess.Popen(
-                launch.cmd, stdout=fh, stderr=subprocess.STDOUT, env=launch.env, cwd=ab.TREE
+                launch.cmd,
+                stdout=fh,
+                stderr=subprocess.STDOUT,
+                env=launch.env,
+                cwd=ab.TREE,
             )
         rec["model_id"] = ab.wait_ready(proc, url, log)
         status = debug_status(url)
@@ -168,13 +193,19 @@ def run_one(prompt: str, letter: str, idx: int, tag: str) -> dict:
         turn2_body["ignore_eos"] = True
         turn2_body["messages"] += [
             {"role": "assistant", "content": cold["_text"]},
-            {"role": "user", "content": "Continue with the next part, at the same length."},
+            {
+                "role": "user",
+                "content": "Continue with the next part, at the same length.",
+            },
         ]
         turn2 = tb.send(url, turn2_body)
         tb.check_decode_len(turn2, OUT_TOKENS, f"turn2 {letter}{idx} {prompt}")
         rec.update(
-            cold_dec_tps=cold.get("dec_tps"), cold_ttft_s=cold.get("ttft_s"), cold_ct=cold.get("ct"),
-            turn2_dec_tps=turn2.get("dec_tps"), turn2_ttft_s=turn2.get("ttft_s"),
+            cold_dec_tps=cold.get("dec_tps"),
+            cold_ttft_s=cold.get("ttft_s"),
+            cold_ct=cold.get("ct"),
+            turn2_dec_tps=turn2.get("dec_tps"),
+            turn2_ttft_s=turn2.get("ttft_s"),
             turn2_ct=turn2.get("ct"),
         )
     finally:
@@ -191,15 +222,34 @@ def run_one(prompt: str, letter: str, idx: int, tag: str) -> dict:
     profiles = parse_profiles(text_log)
     rec["profiles"] = profiles
     if not profiles:
-        raise RuntimeError(f"no DFlash round profile line for {letter}{idx} {prompt}; see {log}")
-    rec["verify_ms_round"] = round(statistics.fmean(p["verify_ms"] for p in profiles), 3)
+        raise RuntimeError(
+            f"no DFlash round profile line for {letter}{idx} {prompt}; see {log}"
+        )
+    rec["verify_ms_round"] = round(
+        statistics.fmean(p["verify_ms"] for p in profiles), 3
+    )
     rec["draft_ms_round"] = round(statistics.fmean(p["draft_ms"] for p in profiles), 3)
     shutil.rmtree(home, ignore_errors=True)
     out_path = RAW / tag / "results.jsonl"
     with open(out_path, "a") as fh:
         fh.write(json.dumps(rec) + "\n")
-    print(json.dumps({k: rec[k] for k in ("prompt", "arm", "idx", "cold_dec_tps", "turn2_dec_tps",
-                                          "verify_ms_round", "quiet_flag")}), flush=True)
+    print(
+        json.dumps(
+            {
+                k: rec[k]
+                for k in (
+                    "prompt",
+                    "arm",
+                    "idx",
+                    "cold_dec_tps",
+                    "turn2_dec_tps",
+                    "verify_ms_round",
+                    "quiet_flag",
+                )
+            }
+        ),
+        flush=True,
+    )
     return rec
 
 
@@ -208,14 +258,20 @@ def run_cmd(prompt: str, seq: str, idx0: int, tag: str) -> int:
         print(f"unknown prompt {prompt!r}", file=sys.stderr)
         return 2
     if not seq or any(c not in ARMS for c in seq) or len(seq) % 2 or seq[0] != "A":
-        print("seq must be an even-length AB pair starting with A (global order ABAB...)",
-              file=sys.stderr)
+        print(
+            "seq must be an even-length AB pair starting with A (global order ABAB...)",
+            file=sys.stderr,
+        )
         return 2
     for i, letter in enumerate(seq):
         try:
             run_one(prompt, letter, idx0 + i, tag)
         except Exception as exc:  # noqa: BLE001 - fail fast on the first invalid rep
-            print(f"INVALID REP {letter}{idx0 + i} {prompt}: {exc!r}", file=sys.stderr, flush=True)
+            print(
+                f"INVALID REP {letter}{idx0 + i} {prompt}: {exc!r}",
+                file=sys.stderr,
+                flush=True,
+            )
             return 1
     return 0
 
@@ -239,9 +295,13 @@ def load_records() -> list[dict]:
 def _stats(values: list[float]) -> dict:
     if not values:
         return {"n": 0}
-    return {"n": len(values), "mean": round(statistics.fmean(values), 3),
-            "median": round(statistics.median(values), 3),
-            "min": round(min(values), 3), "max": round(max(values), 3)}
+    return {
+        "n": len(values),
+        "mean": round(statistics.fmean(values), 3),
+        "median": round(statistics.median(values), 3),
+        "min": round(min(values), 3),
+        "max": round(max(values), 3),
+    }
 
 
 def _pct_gap(off: float, on: float, *, higher_is_better: bool) -> float:
@@ -264,7 +324,9 @@ def summarize_prompt(prompt: str, recs: list[dict], thr: dict) -> dict:
             "servers": len([r for r in rows if r["arm"] == arm]),
             "included": len(a),
             "outliers": len([r for r in rows if r["arm"] == arm and r["outlier"]]),
-            "quiet_flags": len([r for r in rows if r["arm"] == arm and r["quiet_flag"]]),
+            "quiet_flags": len(
+                [r for r in rows if r["arm"] == arm and r["quiet_flag"]]
+            ),
             "decode_cold_tps": _stats([r["cold_dec_tps"] for r in a]),
             "decode_turn2_tps": _stats([r["turn2_dec_tps"] for r in a]),
             "ttft_cold_s": _stats([r["cold_ttft_s"] for r in a]),
@@ -282,39 +344,63 @@ def summarize_prompt(prompt: str, recs: list[dict], thr: dict) -> dict:
     within = True
     for name, key, hib, thr_key in checks:
         if off[key].get("n", 0) == 0 or on[key].get("n", 0) == 0:
-            overhead[name] = {"pct": None, "threshold_pct": thr[thr_key], "within": False}
+            overhead[name] = {
+                "pct": None,
+                "threshold_pct": thr[thr_key],
+                "within": False,
+            }
             within = False
             continue
         pct = _pct_gap(off[key]["mean"], on[key]["mean"], higher_is_better=hib)
         ok = abs(pct) <= thr[thr_key]
         within = within and ok
         overhead[name] = {"pct": pct, "threshold_pct": thr[thr_key], "within": ok}
-    return {"per_arm": per_arm, "overhead": overhead, "within_noise": within,
-            "verify_median_all_servers_ms": round(med, 3),
-            "outlier_servers": [{"idx": r["idx"], "arm": r["arm"], "tag": r["tag"],
-                                 "verify_ms_round": r["verify_ms_round"]}
-                                for r in rows if r["outlier"]]}
+    return {
+        "per_arm": per_arm,
+        "overhead": overhead,
+        "within_noise": within,
+        "verify_median_all_servers_ms": round(med, 3),
+        "outlier_servers": [
+            {
+                "idx": r["idx"],
+                "arm": r["arm"],
+                "tag": r["tag"],
+                "verify_ms_round": r["verify_ms_round"],
+            }
+            for r in rows
+            if r["outlier"]
+        ],
+    }
 
 
 def summarize_cmd() -> int:
     recs = load_records()
     raw = json.loads(THRESHOLDS_FILE.read_text())["thresholds_pct"]
-    thr = {k: raw[k] for k in ("decode_tps", "turn2_decode_tps", "cold_ttft", "turn2_ttft")}
+    thr = {
+        k: raw[k] for k in ("decode_tps", "turn2_decode_tps", "cold_ttft", "turn2_ttft")
+    }
     prompts = {}
     for p in PROMPTS:
         if any(r["prompt"] == p for r in recs):
             prompts[p] = summarize_prompt(p, recs, thr)
-    complete = bool(prompts) and all(
-        prompts[p]["per_arm"]["off"]["included"] >= 3 and prompts[p]["per_arm"]["on"]["included"] >= 3
-        for p in prompts
-    ) and set(prompts) == set(PROMPTS)
+    complete = (
+        bool(prompts)
+        and all(
+            prompts[p]["per_arm"]["off"]["included"] >= 3
+            and prompts[p]["per_arm"]["on"]["included"] >= 3
+            for p in prompts
+        )
+        and set(prompts) == set(PROMPTS)
+    )
     if not complete:
         verdict = "insufficient: fewer than 3 included servers per arm for a prompt"
     elif all(v["within_noise"] for v in prompts.values()):
         verdict = "observe-on overhead is inside the noise thresholds for every prompt"
     else:
         bad = [p for p, v in prompts.items() if not v["within_noise"]]
-        verdict = f"observe-on overhead exceeds the noise thresholds for {', '.join(bad)}"
+        verdict = (
+            f"observe-on overhead exceeds the noise thresholds for {', '.join(bad)}"
+        )
     doc = {
         "experiment": "YUNSHU_OBSERVE=1 (B, on) vs unset (A, off), pinned yunshu-main, DFlash decode",
         "observe_on_in_timed_reps": True,
@@ -323,9 +409,12 @@ def summarize_cmd() -> int:
             "TFB_OBSERVE=0; no script in scripts/ sets TFB_OBSERVE=0"
         ),
         "what_observe_adds": OBSERVE_ADDS,
-        "design": {"prompts": {p: {"kind": k, "ctx": c} for p, (k, c) in PROMPTS.items()},
-                   "out_tokens": OUT_TOKENS, "order": "ABAB per prompt, fresh server per rep",
-                   "outlier_rule": f"mean verify ms/round > {OUTLIER_FACTOR} x median of all servers"},
+        "design": {
+            "prompts": {p: {"kind": k, "ctx": c} for p, (k, c) in PROMPTS.items()},
+            "out_tokens": OUT_TOKENS,
+            "order": "ABAB per prompt, fresh server per rep",
+            "outlier_rule": f"mean verify ms/round > {OUTLIER_FACTOR} x median of all servers",
+        },
         "thresholds_pct": thr,
         "prompts": prompts,
         "verdict": verdict,

@@ -245,7 +245,10 @@ def main():
     if a.blocked_skip:
         print(f"blocked modules: {block_skipped(lm)}", flush=True)
     driver = RoundDriver(
-        SimpleNamespace(language_model=lm), layer=REGISTRY.select(SimpleNamespace(language_model=lm)), chunk=a.chunk, plain_verify=True
+        SimpleNamespace(language_model=lm),
+        layer=REGISTRY.select(SimpleNamespace(language_model=lm)),
+        chunk=a.chunk,
+        plain_verify=True,
     )
     if a.aligned:
         driver.layer.aligned_spans = True
@@ -260,8 +263,13 @@ def main():
     if a.serving:
         from yunshu_engine.kernels import nax_gather
 
-        banks = sum(type(m).__name__.startswith("NaxGather") for _, m in lm.named_modules())
-        print(f"expert banks swapped {banks}; nax_gather calls after cold {nax_gather.CALLS}", flush=True)
+        banks = sum(
+            type(m).__name__.startswith("NaxGather") for _, m in lm.named_modules()
+        )
+        print(
+            f"expert banks swapped {banks}; nax_gather calls after cold {nax_gather.CALLS}",
+            flush=True,
+        )
     missing = ops.missing_ops([n for n, _ in one[0][2]])
     if missing:
         print(

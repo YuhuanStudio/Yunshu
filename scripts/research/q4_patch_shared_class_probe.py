@@ -122,8 +122,15 @@ def q8_state(ckpt: str) -> int:
     sc = mx.array(0.1, dtype=dt)
     mx.eval(
         q8.gdn_prework_fused(
-            qkv, cs, layer.conv1d.weight, sc, sc, layer.num_k_heads,
-            layer.num_v_heads, layer.head_k_dim, layer.head_v_dim,
+            qkv,
+            cs,
+            layer.conv1d.weight,
+            sc,
+            sc,
+            layer.num_k_heads,
+            layer.num_v_heads,
+            layer.head_k_dim,
+            layer.head_v_dim,
         )
     )
     out["P_after_kernel_alone"] = diff(a, prefill())

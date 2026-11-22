@@ -26,7 +26,17 @@ def measure(name, fn):
         mx.eval(out)
     ms = (time.perf_counter() - t0) / 3 * 1000
     peak = mx.get_peak_memory() - before
-    print(json.dumps({"variant": name, "mlx": mx.__version__, "ms": round(ms, 2), "temp_gib": round(peak / 2**30, 3)}), flush=True)
+    print(
+        json.dumps(
+            {
+                "variant": name,
+                "mlx": mx.__version__,
+                "ms": round(ms, 2),
+                "temp_gib": round(peak / 2**30, 3),
+            }
+        ),
+        flush=True,
+    )
     return ms == ms and peak >= 0
 
 
@@ -42,11 +52,35 @@ def main() -> int:
     idx = mx.sort(mx.random.randint(0, EXPERTS, (TOKENS * TOPK,)).astype(mx.uint32))
     mx.eval(x, idx)
     ok = True
-    run = lambda W, S, B: mx.gather_qmm(x, W, S, B, rhs_indices=idx, transpose=True, group_size=64, bits=BITS, sorted_indices=True)  # noqa: E731
+    run = lambda W, S, B: mx.gather_qmm(
+        x,
+        W,
+        S,
+        B,
+        rhs_indices=idx,
+        transpose=True,
+        group_size=64,
+        bits=BITS,
+        sorted_indices=True,
+    )  # noqa: E731
     gate = (wq[:, :INTER], s[:, :INTER], b[:, :INTER])
-    ok &= measure("contiguous_bank", lambda: run(wq[:, :INTER] + 0 if False else mx.contiguous(wq[:, :INTER]), mx.contiguous(s[:, :INTER]), mx.contiguous(b[:, :INTER])))
+    ok &= measure(
+        "contiguous_bank",
+        lambda: run(
+            wq[:, :INTER] + 0 if False else mx.contiguous(wq[:, :INTER]),
+            mx.contiguous(s[:, :INTER]),
+            mx.contiguous(b[:, :INTER]),
+        ),
+    )
     ok &= measure("sliced_view_bank", lambda: run(*gate))
-    ok &= measure("swapaxes_roundtrip_view", lambda: run(mx.swapaxes(mx.swapaxes(wq[:, :INTER], 1, 2), 1, 2), s[:, :INTER], b[:, :INTER]))
+    ok &= measure(
+        "swapaxes_roundtrip_view",
+        lambda: run(
+            mx.swapaxes(mx.swapaxes(wq[:, :INTER], 1, 2), 1, 2),
+            s[:, :INTER],
+            b[:, :INTER],
+        ),
+    )
     return 0 if ok else 1
 
 

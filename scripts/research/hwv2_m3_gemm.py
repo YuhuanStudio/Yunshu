@@ -45,7 +45,12 @@ def accept(per_op: list[dict], e2e: list[dict]) -> dict:
     """The acceptance rule on measured rows: each ``per_op`` row has ``rows`` and ``ratio``; each ``e2e`` row ``rows`` and ``ratio``."""
     worst_op = min((r["ratio"] for r in per_op if r["rows"] >= 512), default=None)
     e2e_ok = [r["ratio"] for r in e2e if r["rows"] >= 2048]
-    ok = bool(e2e_ok) and min(e2e_ok) >= E2E_RATIO_MIN and worst_op is not None and worst_op >= OP_RATIO_MIN
+    ok = (
+        bool(e2e_ok)
+        and min(e2e_ok) >= E2E_RATIO_MIN
+        and worst_op is not None
+        and worst_op >= OP_RATIO_MIN
+    )
     return {
         "adopt_invariant_simd_variant": ok,
         "worst_op_ratio_at_512_plus": worst_op,
@@ -84,7 +89,16 @@ def main() -> int:
     from yunshu_engine.kernels.tensorfold import lane_qmm
 
     info = gpu_probe.device_info()
-    out: dict = {"device": {"name": info.get("device_name"), "architecture": info.get("architecture")}, "lane_ready": bool(lane_qmm.ready()), "per_op": [], "e2e": [], "invariance": []}
+    out: dict = {
+        "device": {
+            "name": info.get("device_name"),
+            "architecture": info.get("architecture"),
+        },
+        "lane_ready": bool(lane_qmm.ready()),
+        "per_op": [],
+        "e2e": [],
+        "invariance": [],
+    }
     if not out["lane_ready"]:
         print(json.dumps(out))
         return 1
@@ -104,7 +118,15 @@ def main() -> int:
             a(), b()  # warm (kernel compile)
             ta, tb = median_pairs(a, b, PAIRS)
             flops = 2.0 * m * n * k
-            row = {"op": label, "rows": m, "stock_ms": round(ta * 1e3, 3), "lane_ms": round(tb * 1e3, 3), "stock_tflops": round(flops / ta / 1e12, 2), "lane_tflops": round(flops / tb / 1e12, 2), "ratio": round(ratio(ta, tb), 3)}
+            row = {
+                "op": label,
+                "rows": m,
+                "stock_ms": round(ta * 1e3, 3),
+                "lane_ms": round(tb * 1e3, 3),
+                "stock_tflops": round(flops / ta / 1e12, 2),
+                "lane_tflops": round(flops / tb / 1e12, 2),
+                "ratio": round(ratio(ta, tb), 3),
+            }
             per_op.append(row)
             print(json.dumps(row), file=sys.stderr, flush=True)
         # invariance: a cut at half the rows against the single pass
@@ -113,20 +135,28 @@ def main() -> int:
         full_s, full_l = q(x), lane.lane_only(x)
         cut_s = mx.concatenate([q(x[:1024]), q(x[1024:])])
         cut_l = mx.concatenate([lane.lane_only(x[:1024]), lane.lane_only(x[1024:])])
-        out["invariance"].append({"op": label, "stock_cut_equal": bool(mx.array_equal(full_s, cut_s).item()), "lane_cut_equal": bool(mx.array_equal(full_l, cut_l).item())})
+        out["invariance"].append(
+            {
+                "op": label,
+                "stock_cut_equal": bool(mx.array_equal(full_s, cut_s).item()),
+                "lane_cut_equal": bool(mx.array_equal(full_l, cut_l).item()),
+            }
+        )
         del q, lane
         mx.clear_cache()
     out["per_op"] = per_op
 
     layers = []
     for _ in range(LAYERS):
-        layers.append({
-            "z": build(mx, nn, linear, 6144, 5120, 4),
-            "o": build(mx, nn, linear, 5120, 6144, 5),
-            "g": build(mx, nn, linear, 17408, 5120, 4),
-            "u": build(mx, nn, linear, 17408, 5120, 4),
-            "d": build(mx, nn, linear, 5120, 17408, 4),
-        })
+        layers.append(
+            {
+                "z": build(mx, nn, linear, 6144, 5120, 4),
+                "o": build(mx, nn, linear, 5120, 6144, 5),
+                "g": build(mx, nn, linear, 17408, 5120, 4),
+                "u": build(mx, nn, linear, 17408, 5120, 4),
+                "d": build(mx, nn, linear, 5120, 17408, 4),
+            }
+        )
     for m in E2E_ROWS:
         x0 = mx.random.normal((m, 5120)).astype(mx.bfloat16)
         mx.eval(x0)
@@ -134,14 +164,24 @@ def main() -> int:
         def stack(use_lane: bool):
             h = x0
             for L in layers:
-                f = (lambda p, v: p[1].lane_only(v)) if use_lane else (lambda p, v: p[0](v))
+                f = (
+                    (lambda p, v: p[1].lane_only(v))
+                    if use_lane
+                    else (lambda p, v: p[0](v))
+                )
                 h = h + f(L["o"], f(L["z"], h))
                 h = h + f(L["d"], nn.silu(f(L["g"], h)) * f(L["u"], h))
             mx.eval(h)
 
         stack(False), stack(True)
         ta, tb = median_pairs(lambda: stack(False), lambda: stack(True), 5)
-        row = {"rows": m, "layers": LAYERS, "stock_ms": round(ta * 1e3, 1), "lane_ms": round(tb * 1e3, 1), "ratio": round(ratio(ta, tb), 3)}
+        row = {
+            "rows": m,
+            "layers": LAYERS,
+            "stock_ms": round(ta * 1e3, 1),
+            "lane_ms": round(tb * 1e3, 1),
+            "ratio": round(ratio(ta, tb), 3),
+        }
         out["e2e"].append(row)
         print(json.dumps(row), file=sys.stderr, flush=True)
     out["verdict"] = accept(out["per_op"], out["e2e"])

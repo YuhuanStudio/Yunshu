@@ -40,7 +40,12 @@ class Sampler(threading.Thread):
     def run(self) -> None:
         while not self.stop_ev.is_set():
             try:
-                out = subprocess.run(["footprint", "-p", str(self.pid)], capture_output=True, text=True, timeout=30).stdout
+                out = subprocess.run(
+                    ["footprint", "-p", str(self.pid)],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                ).stdout
                 v = footprint_gib(out)
                 if v:
                     self.max = max(self.max, v)
@@ -55,7 +60,9 @@ def peaks(text: str) -> list[int]:
 
 def call(url: str, body: dict | None = None, timeout: float = 900) -> dict:
     data = None if body is None else json.dumps(body).encode()
-    req = urllib.request.Request(url, data=data, headers={"content-type": "application/json"})
+    req = urllib.request.Request(
+        url, data=data, headers={"content-type": "application/json"}
+    )
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read())
 
@@ -69,17 +76,40 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--port", type=int, default=18991)
     p.add_argument("--words", default="300,1500,4000,12000")
     p.add_argument("--set", action="append", default=[])
-    p.add_argument("--pypath-first", default="", help="directory put first on PYTHONPATH (a sitecustomize hook)")
+    p.add_argument(
+        "--pypath-first",
+        default="",
+        help="directory put first on PYTHONPATH (a sitecustomize hook)",
+    )
     a = p.parse_args(argv)
     if not 18990 <= a.port <= 18999:
         raise SystemExit("port must be in 18990-18999")
-    env = dict(os.environ, PYTHONPATH=":".join(x for x in (a.pypath_first, f"{a.tree / 'python'}", f"{a.tree}") if x), PYTHONDONTWRITEBYTECODE="1")
-    cmd = [a.python, "-m", "yunshu_cli", "serve", "-m", str(a.model), "--host", "127.0.0.1", "--port", str(a.port)]
+    env = dict(
+        os.environ,
+        PYTHONPATH=":".join(
+            x for x in (a.pypath_first, f"{a.tree / 'python'}", f"{a.tree}") if x
+        ),
+        PYTHONDONTWRITEBYTECODE="1",
+    )
+    cmd = [
+        a.python,
+        "-m",
+        "yunshu_cli",
+        "serve",
+        "-m",
+        str(a.model),
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(a.port),
+    ]
     for s in a.set:
         cmd += ["--set", s]
     a.log.parent.mkdir(parents=True, exist_ok=True)
     with a.log.open("wb") as lf:
-        proc = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+        proc = subprocess.Popen(
+            cmd, stdout=lf, stderr=subprocess.STDOUT, env=env, start_new_session=True
+        )
     base = f"http://127.0.0.1:{a.port}"
     seen = False
     sampler = Sampler(proc.pid)
@@ -100,17 +130,43 @@ def main(argv: list[str] | None = None) -> int:
                 time.sleep(3)
         model = call(base + "/v1/models")["data"][0]["id"]
         mem = lambda: (call(base + "/v1/yunshu/status") or {}).get("memory")  # noqa: E731
-        print(json.dumps({"stage": "ready", "foot_max_gib": round(sampler.max, 2), "mem": mem(), "peaks": peaks(a.log.read_text(errors="replace"))}), flush=True)
+        print(
+            json.dumps(
+                {
+                    "stage": "ready",
+                    "foot_max_gib": round(sampler.max, 2),
+                    "mem": mem(),
+                    "peaks": peaks(a.log.read_text(errors="replace")),
+                }
+            ),
+            flush=True,
+        )
         for n in [int(x) for x in a.words.split(",")]:
             text = " ".join(f"w{i % 997}" for i in range(n))
             r = call(
                 base + "/v1/chat/completions",
-                {"model": model, "messages": [{"role": "user", "content": f"[{n}] {text}\nSay hi."}], "max_tokens": 4, "temperature": 0},
+                {
+                    "model": model,
+                    "messages": [{"role": "user", "content": f"[{n}] {text}\nSay hi."}],
+                    "max_tokens": 4,
+                    "temperature": 0,
+                },
             )
             time.sleep(2)
             pk = peaks(a.log.read_text(errors="replace"))
             seen = seen or bool(pk)
-            print(json.dumps({"stage": f"words{n}", "prompt_tokens": (r.get("usage") or {}).get("prompt_tokens"), "foot_max_gib": round(sampler.max, 2), "mem": mem(), "peaks": pk[-6:]}), flush=True)
+            print(
+                json.dumps(
+                    {
+                        "stage": f"words{n}",
+                        "prompt_tokens": (r.get("usage") or {}).get("prompt_tokens"),
+                        "foot_max_gib": round(sampler.max, 2),
+                        "mem": mem(),
+                        "peaks": pk[-6:],
+                    }
+                ),
+                flush=True,
+            )
     finally:
         sampler.stop_ev.set()
         try:

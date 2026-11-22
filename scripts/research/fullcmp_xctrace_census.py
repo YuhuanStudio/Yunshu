@@ -64,7 +64,11 @@ def read_table(xml_text: str) -> list[dict]:
     root = ET.fromstring(xml_text)
     pool = _pool(root)
     schema = root.find(".//schema")
-    mnemonics = [c.findtext("mnemonic") for c in schema.findall("col")] if schema is not None else []
+    mnemonics = (
+        [c.findtext("mnemonic") for c in schema.findall("col")]
+        if schema is not None
+        else []
+    )
     out = []
     for row in root.iter("row"):
         cells = list(row)
@@ -160,7 +164,9 @@ def idle_gaps_us(encoders: list[tuple[int, int, str]]) -> list[float]:
     return gaps
 
 
-def host_syncs(encoders: list[tuple[int, int, str]], threshold_us: float = IDLE_GAP_US) -> int:
+def host_syncs(
+    encoders: list[tuple[int, int, str]], threshold_us: float = IDLE_GAP_US
+) -> int:
     """Host syncs, read from the timeline: a GPU idle gap of at least threshold_us means the GPU ran dry and
     waited for the host (read-back, scheduling, the next eval) before more work arrived. The trace has no wait
     event, so this is a measured proxy, reported with its threshold."""
@@ -210,7 +216,10 @@ def census_from_tables(
         kt = kernel_time(shader_intervals_xml, pid)
         extra["kernel_time"] = kt  # None: the capture did not enable shader profiling
     gaps = idle_gaps_us(enc)
-    hist = {f"ge_{int(t)}us": sum(1 for g in gaps if g >= t) for t in (50, 200, 500, 1000, 5000)}
+    hist = {
+        f"ge_{int(t)}us": sum(1 for g in gaps if g >= t)
+        for t in (50, 200, 500, 1000, 5000)
+    }
     syncs = host_syncs(enc)
     return {
         "op_census": op_census(enc, steps),
@@ -249,7 +258,10 @@ def kernel_inventory(shader_list_xml: str, pid: int) -> dict:
     the table that links a pipeline to each encoder execution is empty unless shader profiling is enabled."""
     rows = [r for r in read_table(shader_list_xml) if _num(r.get("process.pid")) == pid]
     fam = Counter(kernel_family(r.get("name") or r.get("pso-name") or "") for r in rows)
-    return {"pipelines": len(rows), "families": dict(sorted(fam.items(), key=lambda kv: (-kv[1], kv[0])))}
+    return {
+        "pipelines": len(rows),
+        "families": dict(sorted(fam.items(), key=lambda kv: (-kv[1], kv[0]))),
+    }
 
 
 def kernel_time(intervals_xml: str, pid: int | None = None) -> dict | None:
@@ -258,7 +270,11 @@ def kernel_time(intervals_xml: str, pid: int | None = None) -> dict | None:
     UNVALIDATED until a shader-profiling capture has been taken (schema read from an empty export)."""
     rows = read_table(intervals_xml)
     if pid is not None:
-        rows = [r for r in rows if r.get("process.pid") is None or _num(r.get("process.pid")) == pid]
+        rows = [
+            r
+            for r in rows
+            if r.get("process.pid") is None or _num(r.get("process.pid")) == pid
+        ]
     if not rows:
         return None
     n, ns = Counter(), Counter()
@@ -266,7 +282,10 @@ def kernel_time(intervals_xml: str, pid: int | None = None) -> dict | None:
         fam = kernel_family(r.get("name") or r.get("pso-label") or "")
         n[fam] += 1
         ns[fam] += _num(r.get("duration")) or 0
-    return {f: {"samples": n[f], "gpu_ms": round(ns[f] / 1e6, 3)} for f, _ in ns.most_common()}
+    return {
+        f: {"samples": n[f], "gpu_ms": round(ns[f] / 1e6, 3)}
+        for f, _ in ns.most_common()
+    }
 
 
 def steps_from_log(text: str) -> int | None:
@@ -278,8 +297,13 @@ def steps_from_log(text: str) -> int | None:
     return max(found) if found else None
 
 
-if __name__ == "__main__":  # pragma: no cover - library; the capture driver calls census_from_tables
+if (
+    __name__ == "__main__"
+):  # pragma: no cover - library; the capture driver calls census_from_tables
     import sys
 
-    print(json.dumps({"usage": "import fullcmp_xctrace_census; census_from_tables(...)"}), file=sys.stderr)
+    print(
+        json.dumps({"usage": "import fullcmp_xctrace_census; census_from_tables(...)"}),
+        file=sys.stderr,
+    )
     sys.exit(2)

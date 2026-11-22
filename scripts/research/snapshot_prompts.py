@@ -84,7 +84,10 @@ def template_prefix_tokens(tok=None):
 
     def ids(text):
         encoded = t.apply_chat_template(
-            [{"role": "user", "content": text}], tokenize=True, add_generation_prompt=True, enable_thinking=False
+            [{"role": "user", "content": text}],
+            tokenize=True,
+            add_generation_prompt=True,
+            enable_thinking=False,
         )
         out = encoded["input_ids"] if hasattr(encoded, "keys") else encoded
         return out[0] if out and isinstance(out[0], list) else out
