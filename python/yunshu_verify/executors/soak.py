@@ -51,6 +51,7 @@ SIZES = {
     "8k": 560,
     "32k": 2300,
 }  # facts (about 1K, 2K, 8K and 32K tokens)
+SLOWEST_N = 8
 SIZE_ORDER = ["1k", "2k", "8k", "32k"]  # the first four jobs take each class once
 WEIGHTS = {"1k": 4, "2k": 3, "8k": 2, "32k": 1}
 TTFT_FLOOR_S = 0.05  # the first-minute p99 TTFT the growth ratio is taken from is never below this (timer noise on fast fakes)
@@ -61,6 +62,7 @@ KNOBS = {
     "ttft_factor": 3.0,
     "min_first": 5,
     "min_class": 3,
+    "min_first_class": 30,  # first-minute samples a class needs to be a baseline: 7-11 gave flaky FAILs in 6 27B runs, census flat (no leak)
     "cancel_p": 0.15,
     "followup_p": 0.3,
     "max_tokens": 64,
@@ -195,6 +197,9 @@ def judge(
             "first_p99_s": _r(pct99(a)),
             "later_p99_s": _r(pct99(b)),
         }
+        if len(a) < int(p["min_first_class"]) and len(b) >= int(p["min_class"]):
+            ttft[size]["verdict"] = "insufficient baseline"
+            continue
         if len(a) >= int(p["min_class"]) and len(b) >= int(p["min_class"]):
             judged += 1
             if cast("float", pct99(b)) > float(p["ttft_factor"]) * max(
@@ -204,6 +209,14 @@ def judge(
                     f"{size} p99 TTFT {pct99(b):.2f} s after the first minute is over {p['ttft_factor']}x the first minute's {pct99(a):.2f} s"
                 )
     ev["ttft_p99"] = ttft
+    # the slowest first tokens with their start time, size, kind and cache hit: a tail is read from these rows, not guessed
+    ev["slowest_ttft"] = [
+        {k: r.get(k) for k in ("t", "size", "kind", "ttft", "wall", "cached")}
+        for r in sorted(
+            (r for r in records if r.get("ttft") is not None),
+            key=lambda r: -r["ttft"],
+        )[:SLOWEST_N]
+    ]
     if len(first) < int(p["min_first"]):
         notes.append(f"only {len(first)} first-minute samples (need {p['min_first']})")
     if not judged:

@@ -866,7 +866,15 @@ async def clear_cache(request: Request) -> dict:
         # Recheck on the same executor as generation before touching the pool.
         for model, engine in engines:
             if busy(engine):
-                raise HTTPException(409, f"Model {model} cannot be proven idle")
+                holders = getattr(engine, "active_lease_holders", lambda: [])()
+                logger.warning(
+                    "cache clear refused: %s not idle, held by %s", model, holders
+                )
+                raise HTTPException(
+                    409,
+                    f"Model {model} cannot be proven idle"
+                    + (f" (held by: {'; '.join(holders)})" if holders else ""),
+                )
         cleared = []
         for model, engine in engines:
             apc = getattr(engine, "_apc_backend", None)

@@ -19,6 +19,8 @@ def _engine(release: threading.Event, executor):
     eng._total_reasoning_tokens = 0
     eng._active_count = 0
     eng._active_count_lock = threading.Lock()
+    eng._lease_seq = 0
+    eng._lease_holders = {}
     eng._temp_files = None
     eng._temp_files_lock = threading.Lock()
     eng._executor = executor

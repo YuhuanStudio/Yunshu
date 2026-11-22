@@ -299,7 +299,11 @@ def check(
         exp = {k: v for k, v in exp.items() if k != "when"}
     if "status" in exp:
         want = exp["status"] if isinstance(exp["status"], list) else [exp["status"]]
-        return None if status in want else f"status {status}, expected {want}"
+        if status in want:
+            return None
+        return f"status {status}, expected {want}" + (
+            f" (body: {text[:160]})" if text else ""
+        )
     if "header" in exp:
         got = {k.lower(): v for k, v in headers.items()}.get(
             exp["header"].lower(), MISSING

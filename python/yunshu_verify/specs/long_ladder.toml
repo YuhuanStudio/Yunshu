@@ -12,3 +12,8 @@ tiers = ["release", "bringup"]
 timing = true
 est_s = 1500
 rungs = [65536, 131072, 262144, 524288, 1048576]
+# Measured recall ceilings (the largest rung whose recall is a pass/fail rule); above it a wrong number is noted in the evidence, not a FAIL.
+# Source: stock mlx-vlm greedy (scripts/research/stock_long_recall.py, no Yunshu code), 2026-11-22, gpuq jobs 1122-045923-00-rel4-stock-recall-fn,
+# 1122-045928-00-rel4-stock-recall-27b, 1122-061935-00-rel4-stock-recall-fn65k: Flash-Next passed 1 of 5 prompts at 60-65K and failed at 131K
+# (0 = no rung is judged); the 27B failed at 262144 (it recalls at 131072 on every run). Yunshu answers the same wrong family as stock.
+recall_ceiling = {"qwen3.8-flash-next-oq2.5e-mtp" = 0, "qwen3.8-27b-oq4e-mtp" = 131072}

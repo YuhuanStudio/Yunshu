@@ -1316,6 +1316,17 @@ def _register_bg_stream(response_id: str, bg: _BgStream) -> None:
         _BG_STREAMS.popitem(last=False)
 
 
+def _honor_stored_cancel(response_id: str, tracked) -> None:
+    """A cancel that landed after the background runner's check but before this request registered
+    with the tracker found no entry and only stored status=cancelled: signal the new event, or the
+    generation runs to its end holding the model's request lease (cache/clear then answers 409).
+    ``cancelled`` (not a bare event.set) marks it a requested cancel, so orphan adoption does not keep the row decoding."""
+    cur = _get_stored_response(response_id)
+    if tracked is not None and cur is not None and cur.get("status") == "cancelled":
+        tracked.cancelled = True
+        tracked.cancel_event.set()
+
+
 async def _start_background_response(req: ResponsesRequest, request: Request):
     """OpenAI background mode: store a `queued` response, kick off the full
     non-stream generation in a task under the same id, and return immediately.
@@ -2119,6 +2130,7 @@ async def create_response(req: ResponsesRequest, request: Request):
         _ns_tracker = get_request_tracker()
         _ns_gen = _ns_tracker.register(response_id, req.model)
         _ns_cancel_event = _ns_gen.cancel_event
+        _honor_stored_cancel(response_id, _ns_gen)
     except Exception:
         _ns_tracker = None
 
@@ -2534,6 +2546,7 @@ async def _stream_response(
         _tracker = None
 
     _cancel_evt = _tracker_gen.cancel_event if _tracker_gen is not None else None
+    _honor_stored_cancel(response_id, _tracker_gen)
 
     # IDs for the output message and sequence numbering
     msg_id = f"msg-{uuid.uuid4().hex[:24]}"

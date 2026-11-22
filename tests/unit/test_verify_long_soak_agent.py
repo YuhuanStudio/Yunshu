@@ -264,6 +264,21 @@ def test_wrong_recall_fails(tmp_path):
     expect_fail(ladder(tmp_path, {"wrong": 1}), "recall wrong")
 
 
+def test_wrong_recall_beyond_the_models_measured_ceiling_is_noted_not_failed(tmp_path):
+    out = ladder(tmp_path, {"wrong": 1}, recall_ceiling={"m": 0})
+    assert out.status == "PASS", out.reasons
+    assert out.evidence["recall_notes"] and any(
+        r.get("recall_beyond_ceiling") for r in out.evidence["rungs"].values()
+    )
+    # a ceiling of another model, or a rung at or below the ceiling, still judges recall
+    expect_fail(
+        ladder(tmp_path, {"wrong": 1}, recall_ceiling={"other": 0}), "recall wrong"
+    )
+    expect_fail(
+        ladder(tmp_path, {"wrong": 1}, recall_ceiling={"m": 99999}), "recall wrong"
+    )
+
+
 def test_empty_reply_fails(tmp_path):
     expect_fail(ladder(tmp_path, {"empty": 1}), "empty reply")
 
@@ -345,6 +360,7 @@ P = {
     **sk.KNOBS,
     "first_s": 60.0,
     "min_class": 3,
+    "min_first_class": 3,
     "min_first": 5,
     "ttft_factor": 3.0,
     "idle_slack_gib": 1.5,
@@ -455,6 +471,15 @@ def test_a_p99_ttft_blowup_after_the_first_minute_fails():
     status, reasons, ev = judge(mixed(ttft_late=5.0))
     assert status == "FAIL" and any("p99 TTFT" in r for r in reasons)
     assert ev["ttft_p99"]["1k"]["later_n"] >= 3
+
+
+def test_a_class_with_a_thin_first_minute_is_insufficient_baseline_not_fail():
+    assert sk.KNOBS["min_first_class"] == 30
+    status, reasons, ev = judge(
+        mixed(first=40, ttft_late=5.0), min_first_class=sk.KNOBS["min_first_class"]
+    )
+    assert not any("p99 TTFT" in r for r in reasons)
+    assert ev["ttft_p99"]["1k"]["verdict"] == "insufficient baseline"
 
 
 def test_the_server_must_answer_after_the_soak():
@@ -572,6 +597,7 @@ def soak_cell(**kw):
             "concurrency": 2,
             "first_s": 0.3,
             "min_class": 1,
+            "min_first_class": 1,
             "min_first": 1,
             "ttft_factor": 1000.0,
             "cancel_p": 0.5,
@@ -800,3 +826,14 @@ def test_agent_cell_lints_clean_and_the_real_specs_lint():
     for c in load_cells():
         if c.id in ("long_ladder_64k_1m", "soak_mixed", "agent_session_read"):
             assert executors.lint(c) == [], c.id
+
+
+def test_the_slowest_first_tokens_are_kept_as_evidence():
+    recs = mixed(ttft_late=0.1)
+    recs.append(rec(300.0, "8k", ttft=59.0, kind="followup"))
+    ev = judge(recs)[2]
+    top = ev["slowest_ttft"]
+    assert (
+        top[0]["ttft"] == 59.0 and top[0]["t"] == 300.0 and top[0]["kind"] == "followup"
+    )
+    assert len(top) == sk.SLOWEST_N

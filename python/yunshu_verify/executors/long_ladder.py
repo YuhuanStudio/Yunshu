@@ -227,6 +227,12 @@ def verdict(res: dict) -> str:
     return "ok"
 
 
+def recall_unjudged(ceilings: dict | None, model: str, rung: int) -> bool:
+    """True when the spec's measured recall ceiling for this model is below the rung (recall there is not a pass/fail rule)."""
+    known = ceilings or {}
+    return model in known and rung > int(known[model])
+
+
 def noise_pct(a: float | None, b: float | None) -> float | None:
     """Half the range over the median of two same-regime samples, in percent."""
     if a is None or b is None or (a + b) == 0:
@@ -314,9 +320,16 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         got = NUMBER.match(cold["text"])
         row.update(recall_expected=want, recall_got=int(got.group(1)) if got else None)
         if not got or int(got.group(1)) != want:
-            bad.append(
-                f"rung {rung}: recall wrong: shelf {shelf} volume {want}, reply {cold['text'][:40]!r}"
-            )
+            msg = f"rung {rung}: recall wrong: shelf {shelf} volume {want}, reply {cold['text'][:40]!r}"
+            if recall_unjudged(
+                cell.params.get("recall_ceiling"), ctx.vars["model"], rung
+            ):
+                row["recall_beyond_ceiling"] = (
+                    True  # a model limit measured on stock mlx-vlm: noted, not a defect
+                )
+                evidence.setdefault("recall_notes", []).append(msg)
+            else:
+                bad.append(msg)
         warm = stream(ctx, body, timeout)
         verdict_warm = verdict(warm)
         if verdict_warm != "ok":

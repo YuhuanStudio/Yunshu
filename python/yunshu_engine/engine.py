@@ -452,6 +452,10 @@ class Engine(LoadMixin):
         self._rehearsal_state: next_turn.RehearsalState | None = None
         self._rehearsal_task: asyncio.Future | None = None
         self._active_count_lock = threading.Lock()
+        self._lease_holders: dict[
+            int, tuple[str, float]
+        ] = {}  # token -> (what, taken at): who holds _active_count
+        self._lease_seq = 0
         self._num_requests_processed = 0
         self._total_reasoning_tokens = 0
         self._start_time = 0.0
@@ -774,11 +778,30 @@ class Engine(LoadMixin):
             logger.debug("APC capacity prefix check unavailable", exc_info=True)
             return False
 
-    def _release_active_lease(self, _future=None) -> None:
+    def _take_active_lease(self, kind: str) -> int:
+        from .request_tracker import current_request_id
+
+        with self._active_count_lock:
+            self._active_count += 1
+            self._lease_seq += 1
+            self._lease_holders[self._lease_seq] = (
+                f"{kind} {current_request_id.get() or '-'}",
+                time.monotonic(),
+            )
+            return self._lease_seq
+
+    def active_lease_holders(self) -> list[str]:
+        """The requests holding the idle gate (what, seconds held), oldest first."""
+        now = time.monotonic()
+        with self._active_count_lock:
+            return [f"{w} {now - t:.1f}s" for w, t in self._lease_holders.values()]
+
+    def _release_active_lease(self, _future=None, token: int | None = None) -> None:
         if _future is not None and not _future.cancelled():
             _future.exception()  # mark a worker failure retrieved (the request already timed out)
         with self._active_count_lock:
             self._active_count = max(0, self._active_count - 1)
+            self._lease_holders.pop(token, None) if token else None
 
     async def generate(
         self,
@@ -833,8 +856,7 @@ class Engine(LoadMixin):
         if kwargs.get("cancel_event") is None:
             kwargs["cancel_event"] = threading.Event()
 
-        with self._active_count_lock:
-            self._active_count += 1
+        _lease = self._take_active_lease("generate")
         # Per-request temp-file tracking (identity-based, race-free). _register_temp_file
         # appends every file this request creates into this list; cleanup deletes exactly
         # those — not a positional slice that collides with concurrent/n>1 requests.
@@ -960,7 +982,9 @@ class Engine(LoadMixin):
                     # (runner.inflight reads this count), so release when it exits, as the
                     # stream path does, not now.
                     _lease_deferred = True
-                    _consumer_fut.add_done_callback(self._release_active_lease)
+                    _consumer_fut.add_done_callback(
+                        functools.partial(self._release_active_lease, token=_lease)
+                    )
                 logger.warning(
                     f"VLM non-streaming generate timed out after {_timeout_seconds}s"
                 )
@@ -1025,7 +1049,7 @@ class Engine(LoadMixin):
             }
         finally:
             if not _lease_deferred:
-                self._release_active_lease()
+                self._release_active_lease(token=_lease)
             _request_temp_files.reset(_temp_token)
             # Our files are exactly those THIS request registered (identity-based).
             _mine = list(_req_temp_files)
@@ -1324,8 +1348,7 @@ class Engine(LoadMixin):
                 **runner_params,
             )
 
-        with self._active_count_lock:
-            self._active_count += 1
+        _lease = self._take_active_lease("stream")
         loop = asyncio.get_running_loop()
 
         async def _stream_job():
@@ -1368,8 +1391,7 @@ class Engine(LoadMixin):
         # finally block cannot be the sole owner of this counter. Release only
         # after the Metal worker actually exits.
         def _release_worker_lease(_future):
-            with self._active_count_lock:
-                self._active_count = max(0, self._active_count - 1)
+            self._release_active_lease(token=_lease)
 
         stream_task.add_done_callback(_release_worker_lease)
 
