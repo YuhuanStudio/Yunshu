@@ -15,8 +15,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
 
 
-def prompt_for(body: str, shelf: int) -> str:
-    return f"[session stock] {body}\nQuestion: which ledger volume is on shelf {shelf}? Answer with just the number."
+def prompt_for(body: str, shelf: int, nonce: str = "stock") -> str:
+    return f"[session {nonce}] {body}\nQuestion: which ledger volume is on shelf {shelf}? Answer with just the number."
 
 
 def correct(shelf: int, reply: str) -> bool:
@@ -28,6 +28,11 @@ def main(argv: list[str]) -> int:
     ap.add_argument("model")
     ap.add_argument("--facts", type=int, default=2300)
     ap.add_argument("--items", type=int, default=4)
+    ap.add_argument(
+        "--nonces",
+        default="stock",
+        help="comma list: every shelf is asked once per nonce",
+    )
     a = ap.parse_args(argv)
     import mlx.core as mx
     import numpy as np
@@ -46,9 +51,11 @@ def main(argv: list[str]) -> int:
     }
     body = facts(a.facts)
     ok_all = True
-    for s in shelves(a.facts, a.items):
+    for nonce, s in [
+        (nn, sh) for nn in a.nonces.split(",") for sh in shelves(a.facts, a.items)
+    ]:
         ids = tok.apply_chat_template(
-            [{"role": "user", "content": prompt_for(body, s)}],
+            [{"role": "user", "content": prompt_for(body, s, nonce)}],
             add_generation_prompt=True,
             tokenize=True,
             enable_thinking=False,
@@ -73,7 +80,13 @@ def main(argv: list[str]) -> int:
         ok_all = ok_all and ok
         print(
             json.dumps(
-                {"shelf": s, "prompt_tokens": len(ids), "ok": ok, "reply": reply}
+                {
+                    "nonce": nonce,
+                    "shelf": s,
+                    "prompt_tokens": len(ids),
+                    "ok": ok,
+                    "reply": reply,
+                }
             ),
             flush=True,
         )

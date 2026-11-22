@@ -52,7 +52,7 @@ class FakeModel:
         self.answer, self.card, self.bodies = answer, card, []
 
     def get(self, path, **kw):
-        return Resp(200, self.card) if path == "/v1/models/fake" else Resp(404, {})
+        return Resp(200, self.card) if path.startswith("/v1/models/") else Resp(404, {})
 
     def post(self, path, json=None, **kw):
         assert path == "/v1/chat/completions"
@@ -522,5 +522,33 @@ def test_a_per_model_threshold_without_a_dated_source_is_rejected():
 def test_the_shipped_needle_cell_carries_the_measured_2b_threshold():
     cell = next(c for c in load_cells(SPEC_DIR) if c.id == "quality_needle")
     own = cell.params["threshold"]["per_model"]["qwen3.5-2b-mlx-bf16"]
-    assert own["min_accuracy"] == 0.75 and "1122-092317" in own["source"]
+    assert (
+        own["min_accuracy"] == 0.5
+    )  # stock itself scores 3, 2, 2 of 4 over three prompt nonces
+    assert "1122-092317" in own["source"] and "1123-053730" in own["source"]
+    fn = cell.params["threshold"]["per_model"]["qwen3.8-flash-next-oq2.5e-mtp"]
+    assert fn["min_accuracy"] == 0.75 and "1123-062727" in fn["source"]
+    quality_eval.validate(cell)
+
+
+def test_a_per_model_threshold_is_keyed_on_the_catalog_id_not_the_served_name():
+    own = {"min_accuracy": 0.6, "source": "measurement 2026-11-22, gpuq 1122-092317"}
+    cell = per_model_needle_cell(own)
+    ctx = Ctx(
+        client=FakeModel(one_miss), vars={"model": "served-name"}, model={"id": "fake"}
+    )
+    out = runner.run_cell(cell, ctx)[0]
+    assert out.status == "PASS", out.reasons
+
+
+def test_the_shipped_mmlu_cell_carries_a_measured_floor_per_model():
+    cell = next(c for c in load_cells(SPEC_DIR) if c.id == "quality_mmlu_pro")
+    per = cell.params["threshold"]["per_model"]
+    assert set(per) == {
+        "qwen3.8-27b-oq4e-mtp",
+        "qwen3.8-flash-next-oq2.5e-mtp",
+        "qwen3.5-2b-mlx-bf16",
+        "gemma-4-e4b-it-bf16",
+    }
+    assert all("1123-0027" in v["source"] for v in per.values())
     quality_eval.validate(cell)

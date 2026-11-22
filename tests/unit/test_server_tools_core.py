@@ -485,3 +485,24 @@ async def test_mcp_connector_blocks_private_by_default(monkeypatch):
         assert srv.requests == []
     finally:
         srv.stop()
+
+
+def test_a_failed_server_tool_is_logged_with_its_error_and_arguments(caplog):
+    import asyncio
+
+    from yunshu_gateway.server_tools.runtime import ServerToolDef, ServerToolRuntime
+
+    d = ServerToolDef(
+        fname="web_search",
+        kind="web_search",
+        description="",
+        schema={},
+        spec={"max_uses": 1},
+    )
+    rt = ServerToolRuntime([d])
+    rt.uses["web_search"] = 1  # already used once: the second call is refused
+    with caplog.at_level("WARNING", logger="yunshu_gateway.server_tools.runtime"):
+        out = asyncio.run(rt.execute("web_search", {"query": "paris weather"}))
+    assert out.is_error
+    assert "web_search failed" in caplog.text
+    assert "max_uses_exceeded" in caplog.text and "paris weather" in caplog.text

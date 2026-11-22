@@ -161,3 +161,12 @@ def test_an_empty_answer_is_the_models_when_stock_never_closes_its_think_block()
     assert ex.unclosed_think(stock, "other", "reasoning_split", detail) is None
     assert ex.unclosed_think(stock, "m", "reasoning_split", "status 500") is None
     assert ex.unclosed_think(stock, "m", "core_basic", detail) is None
+
+
+def test_stock_never_closes_is_keyed_on_the_catalog_id_not_the_served_name():
+    from yunshu_verify.executors import Ctx
+    from yunshu_verify.executors import capmatrix as ex
+
+    ctx = Ctx(client=None, vars={"model": "served-name"}, model={"id": "m"})
+    assert ex.model_key(ctx) == "m"
+    assert ex.model_key(Ctx(client=None, vars={"model": "x"})) == "x"

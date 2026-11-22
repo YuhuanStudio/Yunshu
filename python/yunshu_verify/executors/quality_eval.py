@@ -401,7 +401,7 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     acc = correct / n
     th = {
         **p["threshold"],
-        **(p["threshold"].get("per_model") or {}).get(ctx.vars["model"], {}),
+        **(p["threshold"].get("per_model") or {}).get(w.model_key(ctx), {}),
     }
     reasons = []
     if empties > int(p.get("max_empty", 0)):

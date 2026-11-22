@@ -282,6 +282,22 @@ def _arith(exp: dict, got: Any, body: Any, label: str) -> str | None:
     return None
 
 
+def _streamed_text(body: Any, got: Any) -> str:
+    """For a streamed step whose path matched nothing, the text the model did stream (the reason a citation / tool path is empty)."""
+    if (
+        got != []
+        or not isinstance(body, dict)
+        or not isinstance(body.get("events"), list)
+    ):
+        return ""
+    parts = []
+    for ev in body["events"]:
+        d = ev.get("delta") if isinstance(ev, dict) else None
+        if isinstance(d, dict) and isinstance(d.get("text"), str):
+            parts.append(d["text"])
+    return f"; streamed text: {''.join(parts)[:160]!r}" if parts else ""
+
+
 def check(
     exp: dict,
     status: int,
@@ -377,5 +393,7 @@ def check(
                     if any(w.lower() in ln.lower() for w in words)
                 ][:4]
                 shown = " | ".join(lines) if lines else shown
-            return f"{label} = {shown!r} fails {op} {exp[op]!r}"
+            return f"{label} = {shown!r} fails {op} {exp[op]!r}" + _streamed_text(
+                body, got
+            )
     return None

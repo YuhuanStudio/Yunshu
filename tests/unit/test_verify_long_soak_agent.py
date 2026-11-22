@@ -847,3 +847,16 @@ def test_the_slowest_first_tokens_are_kept_as_evidence():
         top[0]["ttft"] == 59.0 and top[0]["t"] == 300.0 and top[0]["kind"] == "followup"
     )
     assert len(top) == sk.SLOWEST_N
+
+
+def test_the_shipped_ladder_carries_a_recall_ceiling_for_every_catalog_model_stock_fails():
+    import tomllib
+    from pathlib import Path
+
+    spec = tomllib.loads(
+        (
+            Path(__file__).parents[2] / "python/yunshu_verify/specs/long_ladder.toml"
+        ).read_text()
+    )
+    ceil = spec["cell"]["long_ladder_64k_1m"]["recall_ceiling"]
+    assert ceil["qwen3.5-2b-mlx-bf16"] == 0  # stock wrong at every rung (1123-023823)

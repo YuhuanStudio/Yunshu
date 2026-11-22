@@ -13,11 +13,12 @@ import base64
 import contextlib
 import html
 import json
+import logging
 import re
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
@@ -26,6 +27,8 @@ from yunshu_engine import settings
 from .mcp_connector import McpConnection, McpError, McpTool
 from .search import MAX_QUERY_LEN, SETUP_HINT, SearchError, SearchResult, run_search
 from .webfetch import FetchError, FetchResult, fetch_url
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from ..sandbox import Container, ExecResult
@@ -302,6 +305,17 @@ def extract_fetch_url(args) -> tuple[str | None, str]:
     return url, ""
 
 
+def _log_failure(fname: str, args: Any, out: ToolOutcome) -> None:
+    if out.is_error:
+        logger.warning(
+            "server tool %s failed (%s): %s; arguments %s",
+            fname,
+            out.error_code,
+            out.error_message or out.text,
+            json.dumps(args, ensure_ascii=False, default=str)[:300],
+        )
+
+
 @dataclass
 class ServerToolDef:
     fname: str  # the function name the model sees
@@ -496,6 +510,7 @@ class ServerToolRuntime:
                 "max_uses exceeded",
             )
             out.elapsed = time.monotonic() - t0
+            _log_failure(fname, args, out)
             return out
         self.uses[fname] = used + 1
         try:
@@ -516,6 +531,7 @@ class ServerToolRuntime:
                 d.kind, f"Error: {type(e).__name__}: {e}", True, "unavailable", str(e)
             )
         out.elapsed = time.monotonic() - t0
+        _log_failure(fname, args, out)
         if out.kind in self.counts:
             self.counts[out.kind] += 1
         return out

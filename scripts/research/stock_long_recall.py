@@ -9,6 +9,7 @@ Exit code 1 if any rung is wrong (the verdict is the finding; the caller reads t
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import time
@@ -37,12 +38,14 @@ def first_line_number(reply: str) -> int | None:
     return int(line) if line.isdigit() else None
 
 
-def size_to_budget(count_tokens, budget: int, passes: int = 8) -> tuple[str, int, int]:
+def size_to_budget(
+    count_tokens, budget: int, passes: int = 8, nonce: str = "stock"
+) -> tuple[str, int, int]:
     """(prompt, tokens, shelf): scale the fact count until the templated prompt fills 97-100% of the budget."""
     n = max(50, budget // 16)
     prompt, shelf, count = "", 1, 0
     for _ in range(passes):
-        prompt, shelf = build_prompt(n)
+        prompt, shelf = build_prompt(n, nonce)
         count = count_tokens(prompt)
         if budget * 0.97 <= count <= budget:
             break
@@ -50,13 +53,25 @@ def size_to_budget(count_tokens, budget: int, passes: int = 8) -> tuple[str, int
     return prompt, count, shelf
 
 
-def main(argv: list[str]) -> int:
+def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
     ap.add_argument("model")
     ap.add_argument("rungs", type=int, nargs="+")
     ap.add_argument("--decode", type=int, default=24)
     ap.add_argument("--step", type=int, default=2048)
-    a = ap.parse_args(argv)
+    ap.add_argument(
+        "--nonces",
+        default="stock",
+        help="comma list: one prompt per nonce at every rung",
+    )
+    ap.add_argument(
+        "--facts", type=int, default=0, help="fixed fact count (skips the sizing pass)"
+    )
+    return ap
+
+
+def main(argv: list[str]) -> int:
+    a = parser().parse_args(argv)
     import mlx.core as mx
     import numpy as np
     from mlx_vlm import load
@@ -81,9 +96,15 @@ def main(argv: list[str]) -> int:
         if isinstance(i, int)
     }
     bad = 0
-    for rung in a.rungs:
+    for rung, nonce in [(r, nn) for r in a.rungs for nn in a.nonces.split(",")]:
         budget = rung - 64 - 64  # the cell's prompt_budget(rung, decode=64)
-        prompt, count, shelf = size_to_budget(lambda p: len(templ(p)), budget)
+        if a.facts:
+            prompt, shelf = build_prompt(a.facts, nonce)
+            count = len(templ(prompt))
+        else:
+            prompt, count, shelf = size_to_budget(
+                lambda p: len(templ(p)), budget, nonce=nonce
+            )
         ids = templ(prompt)
         cache = vcache.make_prompt_cache(lm)
         x = np.asarray(ids)[None]
@@ -108,6 +129,8 @@ def main(argv: list[str]) -> int:
             json.dumps(
                 {
                     "rung": rung,
+                    "nonce": nonce,
+                    "prompt_sha": hashlib.sha1(prompt.encode()).hexdigest()[:10],
                     "prompt_tokens": len(ids),
                     "shelf": shelf,
                     "expected": want,

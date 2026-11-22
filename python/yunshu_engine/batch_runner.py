@@ -302,6 +302,90 @@ def _source_image_digest(paths, fingerprint: str, image_token_index) -> int | No
     return int.from_bytes(h.digest(), "little", signed=True)
 
 
+def _gib(n: int | None) -> str:
+    return "n/a" if n is None else f"{n / (1 << 30):.2f} GiB"
+
+
+def _weak_refs(objs) -> list:
+    import weakref
+
+    out = []
+    for o in objs:
+        with contextlib.suppress(TypeError):  # a slotted object takes no weak reference
+            out.append(weakref.ref(o))
+    return out
+
+
+def _holders_of(refs: list) -> tuple[int, list[str]] | None:
+    """(alive count, holder names) for the weak references that still resolve, None when all are gone."""
+    alive = [o for r in refs if (o := r()) is not None]
+    if not alive:
+        return None
+    try:
+        return len(alive), _holders(alive)
+    finally:
+        del alive
+
+
+def _holders(objs: list) -> list[str]:
+    """Type names of what references ``objs``; plain containers (list, tuple, dict) are looked through, up to four levels."""
+    import gc
+    import types
+
+    plain = (list, tuple, dict)
+    skip = (types.FrameType, types.CellType)
+    own = {"_holders", "up", "_holders_of", "release_held_decode"}
+    names: set[str] = set()
+    seen = {id(objs)}
+
+    def up(o, depth: int) -> None:
+        for h in gc.get_referrers(o):
+            if isinstance(h, skip) or id(h) in seen:
+                continue
+            seen.add(id(h))
+            if isinstance(h, plain):
+                if depth < 4:
+                    up(h, depth + 1)
+            else:
+                names.add(type(h).__qualname__)
+                if (
+                    depth > 0 and depth < 4
+                ):  # an iterator or a bound object: what holds it (a suspended frame names its function)
+                    for g in gc.get_referrers(h):
+                        if isinstance(g, types.FrameType):
+                            if g.f_code.co_name not in own:
+                                names.add(
+                                    f"{type(h).__qualname__} in {g.f_code.co_name}()"
+                                )
+                        elif isinstance(g, types.GeneratorType):
+                            names.add(
+                                f"{type(h).__qualname__} in {g.gi_code.co_name}()"
+                            )
+                        elif id(g) not in seen and not isinstance(g, plain):
+                            names.add(
+                                f"{type(h).__qualname__} in {type(g).__qualname__}"
+                            )
+
+    for o in objs:
+        up(o, 0)
+    return sorted(names)
+
+
+def _mem_state() -> str:
+    """MLX active / cache and the process footprint, the three numbers the admission room is read from."""
+    try:
+        import mlx.core as mx
+
+        from .footprint_sampler import self_footprint_bytes
+
+        return (
+            f"active {_gib(int(mx.get_active_memory()))} cache {_gib(int(mx.get_cache_memory()))} "
+            f"footprint {_gib(self_footprint_bytes())}"
+        )
+    except Exception:
+        return "memory state n/a"
+
+
 class BatchRunner:
     """Owns the APC manager, the drafter and the shared batch scheduler."""
 
@@ -1428,10 +1512,25 @@ class BatchRunner:
         freed = self.held_decode_bytes()
         pending = self.__dict__.pop("_decode_pending", None)
         if pending is not None:
-            del pending
+            import gc
+
             import mlx.core as mx
 
+            refs = _weak_refs(pending[2])
+            del pending
+            gc.collect()  # a cache held by a reference cycle is freed only by the cyclic collector
             mx.clear_cache()
+            names = _holders_of(
+                refs
+            )  # a census of what still references the reply's cache after the runner let go
+            if names is not None:
+                logger.warning(
+                    "held reply cache still referenced after the release: %d of %d cache(s) alive (%.2f GiB); holders: %s",
+                    names[0],
+                    len(refs),
+                    freed / (1 << 30),
+                    ", ".join(names[1]) or "containers only",
+                )
         return freed
 
     def discard_held_decode(self) -> bool:
@@ -1637,11 +1736,17 @@ class BatchRunner:
             if not self._decode_follows(job) and gate.needs_held_release(job.mem_est):
                 # the finished reply's cache is held for a follow-up this request is not: its bytes are known, so release
                 # them now and judge the request on the room it really has
+                before, state = gate.hard_free(), _mem_state()
                 freed = self.release_held_decode()
+                after = gate.hard_free()
                 logger.info(
-                    "Memory admission: released the held reply cache (%.2f GiB) for a %d-token prompt",
+                    "Memory admission: released the held reply cache (%.2f GiB) for a %d-token prompt; room %s -> %s (%s -> %s)",
                     freed / (1 << 30),
                     len(job.ids),
+                    _gib(before),
+                    _gib(after),
+                    state,
+                    _mem_state(),
                 )
             decision = gate.decide(
                 job.mem_est, self._committed_bytes(running), any_active=bool(running)

@@ -61,6 +61,7 @@ STEP_KEYS = {
     "upstream_saw",
     "background",
     "join",
+    "model_exceptions",
 }
 AUTH = ("none", "token")
 SAW_KEYS = {"name", "path", "method", "rpc", "count", "min", "max"}
@@ -115,6 +116,11 @@ def validate(cell: Cell) -> None:
             )
         if not st.get("expect"):
             raise ValueError(f"{where}: a step without an expectation proves nothing")
+        for mid, why in (st.get("model_exceptions") or {}).items():
+            if not (isinstance(why, str) and len(why.strip()) >= 10):
+                raise ValueError(
+                    f"{where}: model_exceptions[{mid}] needs a source (the measured job and what it showed)"
+                )
         for e in st["expect"]:
             ex.validate(e, where)
         for name, sv in st.get("save", {}).items():
@@ -577,6 +583,7 @@ def _steps(
 
 
 def _run_steps(cell, ctx, saved, seen, polls, ups, background, pool) -> Outcome | None:
+    exceptions: list[dict] = []
     for n, st0 in enumerate(cell.params["step"]):
         st = st0
         if "join" in st0:
@@ -637,7 +644,23 @@ def _run_steps(cell, ctx, saved, seen, polls, ups, background, pool) -> Outcome 
             )
         ]
         bad += [m for s in st.get("upstream_saw", []) if (m := fake.check_saw(s, ups))]
-        if bad:
+        excused = (
+            st["model_exceptions"].get(_wire.model_key(ctx))
+            if st.get("model_exceptions")
+            else None
+        )
+        if (
+            bad and excused
+        ):  # a sourced per-model exception: noted in the evidence, not a FAIL
+            exceptions.append(
+                {
+                    "step": n,
+                    "model": _wire.model_key(ctx),
+                    "source": excused,
+                    "failed": bad,
+                }
+            )
+        elif bad:
             raise Fail(f"{label}: " + "; ".join(bad))
         for name, path in st.get("save", {}).items():
             sub = None
@@ -646,10 +669,14 @@ def _run_steps(cell, ctx, saved, seen, polls, ups, background, pool) -> Outcome 
             ):  # {path = "id", sub = ["^voice_", "file_"]}: the saved string with a regex substitution (a file id derived from a voice id)
                 path, sub = path["path"], path["sub"]
             got = ex.lookup(body, path)
-            if got is ex.MISSING:
+            if got is ex.MISSING and excused:
+                got = []  # the excused reply has nothing to save; later steps send an empty list
+            elif got is ex.MISSING:
                 raise Fail(f"{label}: cannot save {name}: json {path} is absent")
             saved[name] = re.sub(sub[0], sub[1], got) if sub else got
     evidence = {"requests": seen}
+    if exceptions:
+        evidence["model_exceptions"] = exceptions
     if ups:
         evidence["upstream_requests"] = {k: len(u.requests) for k, u in ups.items()}
     if polls:

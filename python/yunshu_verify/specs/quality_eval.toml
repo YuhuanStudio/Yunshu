@@ -2,6 +2,11 @@
 # (the lint requires one). Item counts are small so the 27B nightly estimate stays inside its budget; the paired gate
 # (`yunshu-verify ab --suite quality`) is the comparison, this is the floor of one build.
 
+# Per-model MMLU-Pro floors = the stock mlx-vlm score on the same 100 items minus 0.08. On 100 items the binomial SE is about 0.05
+# (sqrt(0.25/100)), so 0.08 is about 1.6 SE below stock: a build equal to stock fails by chance only about 5% of the time, a real drop does not hide.
+# Stock jobs (thinking off, greedy): 27B 1123-002705-00-rel10-stockmmlu-27b 0.49, FN 1123-002709-00-rel10-stockmmlu-fn 0.54,
+# 2B 1123-002721-00-rel10-stockmmlu-2b 0.23, gemma 1123-002725-00-rel10-stockmmlu-gemma 0.38 (Yunshu 0.50 / 0.54 / 0.22 / 0.38).
+
 [cell.quality_mmlu_pro]
 covers = ["route:POST /v1/chat/completions"]
 level = "L2"
@@ -13,7 +18,7 @@ est_s = 120
 scoring = "letter"
 thinking = "off"
 dataset = {name = "mmlu_pro", paths = ["/Volumes/P5Plus/datasets/mmlu_pro/mmlu_pro_test.jsonl", "reference/omlx/omlx/eval/data/mmlu_pro_test.jsonl"], items = 100}
-threshold = {min_accuracy = 0.75, source = "measurement 2026-10-03 (docs/guides/ACCURACY.md, MMLU-Pro row, thinking on): reference 84.02%, Yunshu 83.80% on 2000 items; 0.75 is a floor for thinking off, which is not yet measured (calibrate from the first nightly record)"}
+threshold = {min_accuracy = 0.75, source = "measurement 2026-10-03 (docs/guides/ACCURACY.md, MMLU-Pro row, thinking on): reference 84.02%, Yunshu 83.80% on 2000 items; 0.75 is a floor for thinking off, which is not yet measured (calibrate from the first nightly record)", per_model = {"qwen3.8-27b-oq4e-mtp" = {min_accuracy = 0.41, source = "stock mlx-vlm greedy, thinking off, the same 100 items (scripts/research/stock_mmlu_pro.py, no Yunshu code), measurement 2026-11-23, gpuq 1123-002705-00-rel10-stockmmlu-27b: stock 0.49, Yunshu 0.50; floor = stock minus 0.08 (two binomial sd at n=100)"}, "qwen3.8-flash-next-oq2.5e-mtp" = {min_accuracy = 0.46, source = "stock mlx-vlm greedy, thinking off, the same 100 items (scripts/research/stock_mmlu_pro.py, no Yunshu code), measurement 2026-11-23, gpuq 1123-002709-00-rel10-stockmmlu-fn: stock 0.54, Yunshu 0.54; floor = stock minus 0.08 (two binomial sd at n=100)"}, "qwen3.5-2b-mlx-bf16" = {min_accuracy = 0.15, source = "stock mlx-vlm greedy, thinking off, the same 100 items (scripts/research/stock_mmlu_pro.py, no Yunshu code), measurement 2026-11-23, gpuq 1123-002721-00-rel10-stockmmlu-2b: stock 0.23, Yunshu 0.22; floor = stock minus 0.08 (two binomial sd at n=100)"}, "gemma-4-e4b-it-bf16" = {min_accuracy = 0.3, source = "stock mlx-vlm greedy, thinking off, the same 100 items (scripts/research/stock_mmlu_pro.py, no Yunshu code), measurement 2026-11-23, gpuq 1123-002725-00-rel10-stockmmlu-gemma: stock 0.38, Yunshu 0.38; floor = stock minus 0.08 (two binomial sd at n=100)"}}}
 
 [cell.quality_needle]
 covers = ["route:POST /v1/chat/completions"]
@@ -26,7 +31,7 @@ est_s = 40
 scoring = "contains"
 thinking = "off"
 dataset = {name = "needle", generator = "needle", facts = [2300], items = 4}
-threshold = {min_accuracy = 1.0, source = "spec: executors/needle.py, every item correct outside an A/B run (32K context, 2300 reference notes)", per_model = {"qwen3.5-2b-mlx-bf16" = {min_accuracy = 0.75, source = "measurement 2026-11-22, gpuq 1122-092317: stock mlx-vlm greedy at 32K also gets 3 of 4 (the same shelf-767 miss), so the 2B model's own recall is the ceiling"}}}
+threshold = {min_accuracy = 1.0, source = "spec: executors/needle.py, every item correct outside an A/B run (32K context, 2300 reference notes)", per_model = {"qwen3.8-flash-next-oq2.5e-mtp" = {min_accuracy = 0.75, source = "measurement 2026-11-23, gpuq 1123-062727-00-rel11-needle-stock-fn2 (stock mlx-vlm greedy) vs 1123-062731-00-rel11-needle-served-fn2 (Yunshu), the same 12 prompts (3 nonces x 4 shelves): identical answers, 9 of 12 right, shelf 1534 wrong in every nonce (12141), so 3 of 4 is the Flash-Next model's own recall at 32K"}, "qwen3.5-2b-mlx-bf16" = {min_accuracy = 0.5, source = "measurement 2026-11-22, gpuq 1122-092317: stock mlx-vlm greedy at 32K gets 3 of 4 (shelf-767 miss); measurement 2026-11-23, gpuq 1123-053730-00-rel11-needle-stock-2b vs 1123-053734-00-rel11-needle-served-2b, the same 12 prompts (3 nonces x 4 shelves): stock and Yunshu answer all 12 identically (7 of 12 right: 3, 2, 2 of 4 per nonce; shelf 767 always wrong, shelf 1534 wrong in 2 of 3), so the verify cell's uuid nonce makes 2 or 3 of 4 the 2B model's own range and the floor is 2 of 4"}}}
 
 [cell.quality_json_schema]
 covers = ["route:POST /v1/chat/completions"]

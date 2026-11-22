@@ -282,8 +282,13 @@ def test_runner_raises_a_memory_error_for_a_refusal():
     assert isinstance(e.value, MemoryError) and "Metal" in str(e.value)
 
 
+class _Cache:  # a plain class takes weak references (a SimpleNamespace does not)
+    def __init__(self, nbytes):
+        self.nbytes = nbytes
+
+
 def _pending_reply(r, nbytes):
-    cache = SimpleNamespace(nbytes=nbytes)
+    cache = _Cache(nbytes)
     r._decode_pending = (
         SimpleNamespace(),
         SimpleNamespace(ids=[7], generated=[8]),
@@ -315,6 +320,44 @@ def test_a_held_reply_cache_is_released_for_a_request_that_needs_its_room():
     assert r._memory_wait(job, []) is False  # admitted, no refusal and no wait
     assert r.held_decode_bytes() == 0 and "_decode_pending" not in r.__dict__
     assert gate.hard_free() == total
+
+
+def test_the_release_drops_a_reply_cache_that_sits_in_a_reference_cycle():
+    import weakref
+
+    gate = ma.MemoryGate(
+        kv_per_token=1000,
+        act_per_token=0,
+        reserve_bytes=0,
+        read=lambda: host(100.0),
+        ceiling_free=lambda: 3 * GIB,
+        ttl_s=0.0,
+    )
+    r = _runner(gate)
+    cache = _pending_reply(r, 2 * GIB)
+    cache.me = cache  # a cycle: only the cyclic collector can free it
+    ref = weakref.ref(cache)
+    del cache
+    r.release_held_decode()
+    assert ref() is None
+
+
+def test_the_release_log_shows_the_room_before_and_after(caplog):
+    total = 3 * GIB
+    gate = ma.MemoryGate(
+        kv_per_token=1000,
+        act_per_token=0,
+        reserve_bytes=0,
+        read=lambda: host(100.0),
+        ceiling_free=lambda: total - r.held_decode_bytes(),
+        ttl_s=0.0,
+    )
+    r = _runner(gate)
+    gate.held_release = r.held_decode_bytes
+    _pending_reply(r, 2 * GIB)
+    with caplog.at_level("INFO", logger="yunshu_engine.batch_runner"):
+        r._memory_wait(_job(2_000_000, 0), [])
+    assert "room 3.00 GiB -> 3.00 GiB" in caplog.text
 
 
 def test_a_held_reply_cache_stays_when_the_request_fits_without_it_or_follows_it():
@@ -637,3 +680,66 @@ def test_free_room_and_prefill_room_count_the_process_footprint(monkeypatch):
     )  # 25 GiB outside MLX (cache 2 GiB reclaimable)
     assert gate.hard_free() == 100 * GIB - 83 * GIB
     assert gate.prefill_room(10_000) == room_active_only - 23 * GIB
+
+
+def test_a_reply_cache_something_else_still_references_is_named_after_the_release(
+    caplog,
+):
+    gate = ma.MemoryGate(
+        kv_per_token=1000,
+        act_per_token=0,
+        reserve_bytes=0,
+        read=lambda: host(100.0),
+        ceiling_free=lambda: 3 * GIB,
+        ttl_s=0.0,
+    )
+    r = _runner(gate)
+    cache = _pending_reply(r, 2 * GIB)
+    row = SimpleNamespace(cache=[cache])  # the finished row still holds the cache
+    with caplog.at_level("WARNING", logger="yunshu_engine.batch_runner"):
+        r.release_held_decode()
+    assert "still referenced after the release" in caplog.text
+    assert "1 of 1" in caplog.text and "SimpleNamespace" in caplog.text
+    del row
+
+
+def test_a_fully_released_reply_cache_logs_no_holder(caplog):
+    gate = ma.MemoryGate(
+        kv_per_token=1000,
+        act_per_token=0,
+        reserve_bytes=0,
+        read=lambda: host(100.0),
+        ceiling_free=lambda: 3 * GIB,
+        ttl_s=0.0,
+    )
+    r = _runner(gate)
+    _pending_reply(r, 2 * GIB)
+    with caplog.at_level("WARNING", logger="yunshu_engine.batch_runner"):
+        r.release_held_decode()
+    assert "still referenced" not in caplog.text
+
+
+def test_a_suspended_generator_iterating_the_cache_list_is_named(caplog):
+    gate = ma.MemoryGate(
+        kv_per_token=1000,
+        act_per_token=0,
+        reserve_bytes=0,
+        read=lambda: host(100.0),
+        ceiling_free=lambda: 3 * GIB,
+        ttl_s=0.0,
+    )
+    r = _runner(gate)
+    cache = _pending_reply(r, 2 * GIB)
+    rows = [cache]
+
+    def walk_the_caches():
+        for c in rows:
+            yield c, len(rows)
+
+    gen = walk_the_caches()
+    next(gen)  # suspended inside the loop: its frame holds a list_iterator over `rows`
+    del cache
+    with caplog.at_level("WARNING", logger="yunshu_engine.batch_runner"):
+        r.release_held_decode()
+    assert "walk_the_caches()" in caplog.text
+    del gen

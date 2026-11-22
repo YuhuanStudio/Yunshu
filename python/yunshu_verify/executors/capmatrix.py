@@ -58,6 +58,10 @@ def unclosed_think(
     return None
 
 
+def model_key(ctx: Ctx) -> str:
+    return w.model_key(ctx)
+
+
 def features(ctx: Ctx) -> set[str]:
     have = {t for t in (ctx.model or {}).get("traits", ()) if t in FEATURE_TRAITS}
     if ((w.card(ctx).get("yunshu") or {}).get("reasoning") or {}).get("supported"):
@@ -106,7 +110,7 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         note = (
             unclosed_think(
                 cell.params.get("stock_never_closes"),
-                ctx.vars["model"],
+                model_key(ctx),
                 row["id"],
                 str(res["detail"]),
             )

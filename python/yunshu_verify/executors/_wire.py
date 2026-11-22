@@ -71,6 +71,11 @@ class Gen:
         )
 
 
+def model_key(ctx: Ctx) -> str:
+    """The catalog id a spec table (per_model, stock_never_closes, recall_ceiling) is keyed on; the served name is only the fallback."""
+    return str((ctx.model or {}).get("id") or ctx.vars["model"])
+
+
 def card(ctx: Ctx) -> dict:
     """The served model's card (``/v1/models/{id}``); every flag a cell compares against is read from it."""
     r = ctx.client.get(f"/v1/models/{ctx.vars['model']}")

@@ -343,3 +343,66 @@ def test_png_fixture_takes_an_optional_size():
     big = hc._sub("${png_b64:1,2,3,64}", {})
     assert len(base64.b64decode(big)) > len(base64.b64decode(small))
     assert hc._sub("${png_uri:1,2,3,32}", {}).startswith("data:image/png;base64,")
+
+
+# ── model_exceptions: a sourced per-model exception on one step ─────────────────────────────────────
+
+
+class Fixed:
+    def __init__(self, bodies):
+        self.bodies = list(bodies)
+
+    def request(self, method, path, **kw):
+        return Resp(body=self.bodies.pop(0))
+
+
+def _exception_cell(model_exceptions):
+    cited = {
+        "method": "POST",
+        "path": "/x",
+        "expect": [{"status": 200}, {"json": "cite", "eq": "yes"}],
+        "save": {"cits": "cits"},
+    }
+    if model_exceptions is not None:
+        cited["model_exceptions"] = model_exceptions
+    follow = {
+        "method": "POST",
+        "path": "/y",
+        "json": {"c": "${cits}"},
+        "expect": [{"status": 200}],
+    }
+    return cell([cited, follow])
+
+
+def test_a_step_that_misses_for_a_model_with_a_sourced_exception_is_noted_not_failed():
+    out = executors.executor("http_case")(
+        _exception_cell({"fn": "job rel10-doccite-fn: the reply has no cite marker"}),
+        Ctx(
+            client=Fixed([{"cite": "no"}, {}]),
+            vars={"model": "served"},
+            model={"id": "fn"},
+        ),
+    )
+    assert out.status == "PASS"
+    (note,) = out.evidence["model_exceptions"]
+    assert note["model"] == "fn" and "rel10-doccite-fn" in note["source"]
+    assert "cite" in " ".join(note["failed"])
+
+
+def test_the_same_miss_for_another_model_still_fails():  # negative control
+    with pytest.raises(executors.Fail, match="step 0"):
+        executors.executor("http_case")(
+            _exception_cell({"fn": "job rel10-doccite-fn"}),
+            Ctx(
+                client=Fixed([{"cite": "no"}, {}]),
+                vars={"model": "s"},
+                model={"id": "27b"},
+            ),
+        )
+
+
+def test_an_exception_without_a_source_is_refused():
+    with pytest.raises(ValueError, match="source"):
+        __import__("yunshu_verify.executors.http_case", fromlist=["x"]).validate(
+            _exception_cell({"fn": ""})
+        )

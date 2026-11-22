@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -126,12 +127,23 @@ def split_multi(env: tuple) -> tuple[dict, list[str]]:
     return d, extra
 
 
-def expand_env(env: dict) -> dict:
-    """``${repo}`` (the checkout root) and ``${python}`` (this interpreter) inside an env value, so a cell can name a fixture script in the checkout."""
+def expand_env(env: dict, models_dir: str | None = None) -> dict:
+    """``${repo}`` (the checkout root) and ``${python}`` (this interpreter) inside an env value, so a cell can name a fixture script
+    in the checkout; ``${models:NAME}`` is the checkpoint directory NAME in the session's model directories (an assistant drafter)."""
     from . import REPO_ROOT
 
+    def models(m: re.Match) -> str:
+        for d in model_dirs(models_dir):
+            if (d / m.group(1)).is_dir():
+                return str(d / m.group(1))
+        raise FileNotFoundError(
+            f"${{models:{m.group(1)}}} not found in {[str(d) for d in model_dirs(models_dir)]}"
+        )
+
     return {
-        k: v.replace("${repo}", str(REPO_ROOT)).replace("${python}", sys.executable)
+        k: re.sub(r"\$\{models:([^}]+)\}", models, v)
+        .replace("${repo}", str(REPO_ROOT))
+        .replace("${python}", sys.executable)
         if isinstance(v, str)
         else v
         for k, v in env.items()
@@ -241,7 +253,7 @@ def run_model(
             server_kw: dict[str, Any] = {"models_dir": multi_root} if multi_root else {}
             srv = Server(
                 primary,
-                SESSION_ENV | expand_env(plain_env),
+                SESSION_ENV | expand_env(plain_env, models_dir),
                 (log_root or Path(tempfile.gettempdir()))
                 / f"{sid.replace('/', '_')}.log",
                 **server_kw,
@@ -368,7 +380,7 @@ def _run_own_server_cells(
         items=items,
         vars={
             "model_dir": str(primary),
-            "server_env": SESSION_ENV | expand_env(plain),
+            "server_env": SESSION_ENV | expand_env(plain, models_dir),
             "log_root": str(log_root or tempfile.gettempdir()),
             "nonce": uuid.uuid4().hex[:12],
             **(

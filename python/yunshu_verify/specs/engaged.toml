@@ -165,9 +165,10 @@ target = ["server"]
 requires = ["gemma4_assistant"]
 tiers = ["release", "bringup"]
 est_s = 90
+env = {YUNSHU_GEMMA4_ASSISTANT = "${models:gemma-4-E4B-it-assistant-bf16}"}  # the session server drafts only when it is given the assistant directory (the plain session ran draft=off)
 counters = ["draft_family_coverage"]
 # a generic-layer family drafts through its assistant (Gemma-4): a row a drafter was built for counts; a plain row does not
-request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Count from one to twenty in words."}], max_tokens = 64, temperature = 0}}]
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Count from one to twenty in words."}], max_tokens = 64, temperature = 0, spec_decode = true}}]
 
 [cell.engaged_mtp_forced_penalties_and_guide]
 covers = ["feature:penalties_in_spec@batch", "feature:guided_spec@batch"]
