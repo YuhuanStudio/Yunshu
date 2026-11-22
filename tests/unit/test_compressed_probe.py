@@ -18,7 +18,12 @@ def test_extracts_integer_field():
 
 
 def test_zero_is_a_valid_reading():
-    assert m.extract_process_bytes({"process": {"compressed_bytes": 0}}, "compressed_bytes") == 0
+    assert (
+        m.extract_process_bytes(
+            {"process": {"compressed_bytes": 0}}, "compressed_bytes"
+        )
+        == 0
+    )
 
 
 @pytest.mark.parametrize(

@@ -49,7 +49,9 @@ def _build_streamed(tmp_path):
 
 def _routes(t, seed):
     r = np.random.RandomState(seed)
-    return mx.array(np.stack([r.permutation(E)[:K] for _ in range(t)]).astype(np.uint32))
+    return mx.array(
+        np.stack([r.permutation(E)[:K] for _ in range(t)]).astype(np.uint32)
+    )
 
 
 def _streamed(tmp_path, slots):
@@ -71,12 +73,18 @@ def test_rows_together_equal_rows_alone_and_resident(tmp_path, slots, rows):
         got = together(x, inds)
         solo = []
         for r in range(rows):
-            alone, _ = _streamed(tmp_path, slots)  # fresh arena state for every solo row
+            alone, _ = _streamed(
+                tmp_path, slots
+            )  # fresh arena state for every solo row
             solo.append(alone(x[:, r : r + 1], inds[:, r : r + 1]))
         solo = mx.concatenate(solo, axis=1)
         mx.eval(want, got, solo)
-        assert mx.array_equal(want, got), f"resident vs together: slots={slots} rows={rows} step={step}"
-        assert mx.array_equal(solo, got), f"solo vs together: slots={slots} rows={rows} step={step}"
+        assert mx.array_equal(want, got), (
+            f"resident vs together: slots={slots} rows={rows} step={step}"
+        )
+        assert mx.array_equal(solo, got), (
+            f"solo vs together: slots={slots} rows={rows} step={step}"
+        )
 
 
 def test_union_larger_than_arena_takes_staged_path_and_matches(tmp_path, monkeypatch):
@@ -85,7 +93,9 @@ def test_union_larger_than_arena_takes_staged_path_and_matches(tmp_path, monkeyp
     staged = []
     real = es.StreamedSwitch._staged
     monkeypatch.setattr(
-        es.StreamedSwitch, "_staged", lambda self, x, inds, d: staged.append(len(d)) or real(self, x, inds, d)
+        es.StreamedSwitch,
+        "_staged",
+        lambda self, x, inds, d: staged.append(len(d)) or real(self, x, inds, d),
     )
     for step in range(3):
         x = mx.random.normal((1, 4, D)).astype(mx.bfloat16)
@@ -121,6 +131,9 @@ def test_hits_plus_misses_equal_distinct_experts_per_call(tmp_path, monkeypatch)
         mx.eval(want, got)
         assert mx.array_equal(want, got), f"step={step} rows={rows}"
     assert len(per_call) == 8
-    assert {kind for kind, _ in per_call} == {"ensure", "stack"}  # both paths were exercised
+    assert {kind for kind, _ in per_call} == {
+        "ensure",
+        "stack",
+    }  # both paths were exercised
     assert arena.hits + arena.misses == sum(n for _, n in per_call)
     assert arena.misses > 0 and arena.hits > 0
