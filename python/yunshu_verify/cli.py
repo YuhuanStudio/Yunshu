@@ -729,6 +729,19 @@ def a_root() -> Path:
     return default_root()
 
 
+def _is_aa(a) -> bool:
+    """The same commit on both arms with the same settings: an A/A measures the tool, so no equivalence gate may shorten it."""
+    if list(a.base_env or []) != list(a.cand_env or []):
+        return False
+    try:
+        return bool(
+            abrun.resolve_arm("cand", a.cand, pin=True).commit
+            == abrun.resolve_arm("base", a.base, pin=True).commit
+        )
+    except (ValueError, abrun.InfraError):
+        return False
+
+
 def _refactor_gate(a) -> int | None:
     """Refactor equivalence first for a candidate that declares itself lossless / a refactor (``refactorgate``). None: go on with the
     (possibly shortened) suite; an int: the gate decided (a FAIL or an error ends the run)."""
@@ -738,6 +751,8 @@ def _refactor_gate(a) -> int | None:
         return None
     try:
         cand = abrun.resolve_arm("cand", a.cand, pin=True)
+        if _is_aa(a):
+            return None  # an A/A: the same tree on both arms, nothing to compare
         message = abrun.git("log", "-1", "--format=%B", cand.commit)
     except (ValueError, abrun.InfraError):
         return None
@@ -789,6 +804,8 @@ def _prefill_proxy_gate(a) -> None:
         return
     if getattr(a, "refequiv_results", None) is not None:
         return  # the refactor gate already measured this pair
+    if _is_aa(a):
+        return
     try:
         stages = ab.parse_suite(a.suite)[1]
     except ValueError:

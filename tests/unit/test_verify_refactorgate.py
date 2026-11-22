@@ -47,7 +47,11 @@ def _fake(monkeypatch, message, results, rc=0):
     from yunshu_verify import cli
 
     monkeypatch.setattr(
-        cli.abrun, "resolve_arm", lambda *a, **k: SimpleNamespace(commit="c" * 40)
+        cli.abrun,
+        "resolve_arm",
+        lambda name, *a, **k: SimpleNamespace(
+            commit=("b" if name == "base" else "c") * 40
+        ),
     )
     monkeypatch.setattr(cli.abrun, "git", lambda *a, **k: message)
     calls = []
@@ -138,3 +142,34 @@ def test_a_named_gpu_session_gets_the_owners_label_prefix():
         queue.session_label("verify2-nightly", "m1", "run-abc") == "verify2-nightly-m1"
     )
     assert queue.session_label(None, "m1", "20261122-1-x" * 4).startswith("verify-m1-")
+
+
+def test_an_identical_base_and_candidate_commit_skips_the_gate(monkeypatch):
+    """An A/A (same commit both arms) has nothing for refequiv to compare: it only queued a 27B job ahead of the A/A itself."""
+    from types import SimpleNamespace
+
+    cli, calls = _fake(monkeypatch, "refactor: split", [{"status": "PASS"}])
+    monkeypatch.setattr(
+        cli.abrun, "resolve_arm", lambda *a, **k: SimpleNamespace(commit="c" * 40)
+    )
+    a = _ns()
+    assert cli._refactor_gate(a) is None and calls == []
+    assert a.suite == "smoke,identity,speed"
+
+
+def test_the_proxy_gate_skips_an_aa_so_its_speed_stages_still_run(monkeypatch):
+    """An A/A measures the tool: refequiv of one tree against itself is always identical and would drop the very stages the A/A is for."""
+    from types import SimpleNamespace
+
+    cli, calls = _fake(monkeypatch, "perf: touch up", [_res(), _res()])
+    monkeypatch.setattr(rg, "runtime_may_differ", lambda *a, **k: False)
+    monkeypatch.setattr(
+        cli.abrun, "resolve_arm", lambda *a, **k: SimpleNamespace(commit="c" * 40)
+    )
+    a = _ns(suite="smoke,identity,speed,conc")
+    cli._prefill_proxy_gate(a)
+    assert calls == [] and not getattr(a, "skip_stages", ())
+    # the same commit with an environment difference is an experiment, not an A/A
+    b = _ns(suite="smoke,identity,speed,conc", cand_env=["A=1"])
+    cli._prefill_proxy_gate(b)
+    assert len(calls) == 1

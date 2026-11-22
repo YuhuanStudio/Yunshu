@@ -38,6 +38,9 @@ CHECK_EVERY = 4  # blocks between interval checks
 BOOT = 2000  # bootstrap resamples
 CONF = 0.95
 DRIFT_MIN_N = 5  # samples of one residency needed to judge a trend
+HALF_MIN = (
+    4  # pairs each half-way residency needs before the halves replace the whole series
+)
 DRIFT_RHO = 0.7  # |Spearman rho| of sample vs repeat index
 DRIFT_GROWTH_PCT = (
     25.0  # and the later half's median differs from the earlier half's by this much
@@ -438,12 +441,27 @@ def grouped(d: list[float], group: int) -> list[float]:
     ]
 
 
+def split_halves(
+    base: list[float], cand: list[float], residency: list[int] | None
+) -> tuple[list[int], list[int]] | None:
+    """The sample indices of the two residencies (the servers were reloaded in reversed order between them), or None when the
+    series is one residency or either half is too short to stand alone."""
+    if not residency or len(residency) != len(base) or len(base) != len(cand):
+        return None
+    first = [i for i, r in enumerate(residency) if r == 0]
+    second = [i for i, r in enumerate(residency) if r != 0]
+    if min(len(first), len(second)) < HALF_MIN:
+        return None
+    return first, second
+
+
 def summarize(
     w: Workload,
     base: list[float],
     cand: list[float],
     tol_pct: float = TOL_PCT,
     group: int = 1,
+    residency: list[int] | None = None,
 ) -> dict:
     """The row of one workload: medians, the median paired delta with its interval, and the verdict
     (regression / ok / improvement / inconclusive). ``worse`` is the delta signed so that positive = the candidate is worse."""
@@ -456,8 +474,17 @@ def summarize(
             "verdict": "inconclusive",
             "why": "no pairs",
         }
-    med = statistics.median(d)
-    lo, hi = bootstrap_ci(d)
+    halves = split_halves(base, cand, residency) if group <= 1 else None
+    if halves:  # the process bias of the arm that loaded first flips sign between the halves and cancels
+        parts = [
+            deltas_pct([base[i] for i in ix], [cand[i] for i in ix]) for ix in halves
+        ]
+        est = halved_estimate(parts[0], parts[1])
+        med, (lo, hi) = est["effect"], est["ci"]
+    else:
+        est = None
+        med = statistics.median(d)
+        lo, hi = bootstrap_ci(d)
     sign = -1.0 if w.higher_is_better else 1.0
     worse_lo, worse_hi = (sign * hi, sign * lo) if sign < 0 else (lo, hi)
     worse_med = sign * med
@@ -477,13 +504,20 @@ def summarize(
         verdict = "inconclusive"
     # M28: significantly worse but under the magnitude floor (the tolerance) is real, reported, and not a regression
     real_under_floor = verdict == "ok" and worse_lo > 0 and not small
-    drift = {
-        a: f
-        for a, f in (
-            (a, drift_of(x, group)) for a, x in (("base", base), ("cand", cand))
-        )
-        if f
-    }
+    segs = (  # a reload restarts the engine: each residency is judged on its own
+        [
+            [(a, [x[i] for i in ix]) for a, x in (("base", base), ("cand", cand))]
+            for ix in halves
+        ]
+        if halves
+        else [[("base", base), ("cand", cand)]]
+    )
+    drift = {}
+    for seg in segs:
+        for a, x in seg:
+            f = drift_of(x, group)
+            if f and a not in drift:
+                drift[a] = f
     if drift:  # fails closed: a number that moves with the repeat index is not a measurement of either arm
         verdict = "drift"
     return {
@@ -507,6 +541,14 @@ def summarize(
         "worse_pct": round(worse_med, 2),
         "real_under_floor": real_under_floor,
         "verdict": verdict,
+        **(
+            {
+                "bias_pct": round(est["bias"], 2),
+                "halves": [len(halves[0]), len(halves[1])],
+            }
+            if est and halves
+            else {}
+        ),
     }
 
 
@@ -741,6 +783,9 @@ class Run:
     prompt_tokens: dict[str, list[int]] = field(
         default_factory=dict
     )  # the server's own prompt count of each sampled request (the measured size)
+    res: dict[str, list[int]] = field(
+        default_factory=dict
+    )  # the residency index (0 before the half-way reload, 1 after) of each pair
 
 
 def ready(w: Workload, row: dict, tol_pct: float = TOL_PCT) -> bool:
@@ -758,14 +803,26 @@ EARLY_CONF = 0.99  # peeking at every block spends alpha: an early stop on a dec
 
 
 def decisive_early(
-    w: Workload, base: list[float], cand: list[float], tol_pct: float, group: int = 1
+    w: Workload,
+    base: list[float],
+    cand: list[float],
+    tol_pct: float,
+    group: int = 1,
+    residency: list[int] | None = None,
 ) -> str | None:
     """M29 (Pinpoint-style): the verdict a cell already has at EARLY_CONF, or None while it is undecided. Only undecided cells keep
     sampling; the final verdict is still read from the 95 % interval."""
     d = grouped(deltas_pct(base, cand), group)
     if len(d) < min_n(w, group):
         return None
-    lo, hi = bootstrap_ci(d, conf=EARLY_CONF)
+    halves = split_halves(base, cand, residency) if group <= 1 else None
+    if halves:
+        first, second = (
+            deltas_pct([base[i] for i in ix], [cand[i] for i in ix]) for ix in halves
+        )
+        lo, hi = halved_estimate(first, second, conf=EARLY_CONF)["ci"]
+    else:
+        lo, hi = bootstrap_ci(d, conf=EARLY_CONF)
     sign = -1.0 if w.higher_is_better else 1.0
     worse_lo, worse_hi = (sign * hi, sign * lo) if sign < 0 else (lo, hi)
     if worse_lo > tol_pct:
@@ -776,7 +833,12 @@ def decisive_early(
 
 
 def decide(
-    run: Run, live: list[Workload], block: int, tol_pct: float, group: int = 1
+    run: Run,
+    live: list[Workload],
+    block: int,
+    tol_pct: float,
+    group: int = 1,
+    halved: bool = False,
 ) -> list[Workload]:
     """The workloads still sampling after ``block`` blocks: those whose interval is not narrow enough and whose cap is not reached."""
     nxt = []
@@ -785,8 +847,15 @@ def decide(
             nxt.append(w)
             continue
         p = run.pairs[w.name]
-        row = summarize(w, p["base"], p["cand"], tol_pct, group)
-        early = decisive_early(w, p["base"], p["cand"], tol_pct, group)
+        row = summarize(w, p["base"], p["cand"], tol_pct, group, run.res.get(w.name))
+        early = decisive_early(
+            w, p["base"], p["cand"], tol_pct, group, run.res.get(w.name)
+        )
+        if (
+            halved and "halves" not in row
+        ):  # a reload is planned: no stop on a single residency's biased number
+            early = None
+            row = {**row, "mde_pct": None} if row["verdict"] != "drift" else row
         if row["verdict"] == "drift":
             run.stopped[w.name] = (
                 f"drift after {row['n_pairs']} {'pairs' if group == 1 else 'arm swaps'}: the number moves with the repeat index, more samples cannot fix it"
@@ -813,6 +882,7 @@ def record(
     block: int,
     order: str,
     emit: Callable[[dict], None],
+    residency: int = 0,
 ) -> None:
     vals = {a: got[a][w.metric] for a in got}
     if any(v is None for v in vals.values()):
@@ -822,6 +892,8 @@ def record(
     for arm in got:
         run.pairs[w.name][arm].append(float(vals[arm]))
         run.wall[w.name][arm].append(got[arm]["wall_ms"])
+    run.res.setdefault(w.name, []).append(residency)
+    for arm in got:
         if got[arm].get("prompt_tokens"):
             run.prompt_tokens.setdefault(w.name, []).append(
                 int(got[arm]["prompt_tokens"])
@@ -834,6 +906,7 @@ def record(
             "base": vals["base"],
             "cand": vals["cand"],
             "order": order,
+            "residency": residency,
             "wall_base_ms": round(got["base"]["wall_ms"], 3),
             "wall_cand_ms": round(got["cand"]["wall_ms"], 3),
         }
@@ -876,6 +949,7 @@ def run_pairs(
     chunk: int = 1,
     emit: Callable[[dict], None] = lambda ev: None,
     clock: Callable[[], float] = time.monotonic,
+    reload: Callable[[], None] | None = None,
 ) -> tuple[Run, list[dict]]:
     """Blocks of one sample per workload per arm, the arm order alternating; every ``CHECK_EVERY`` blocks the workloads the interval has
     decided stop; the rest continue to their pair cap or the time budget. Returns the samples and one summary row per workload."""
@@ -887,8 +961,23 @@ def run_pairs(
     t0 = clock()
     block = 0
     last = 0.0  # the length of the previous round: a round that cannot finish inside the budget is not started (the job would be killed mid-request, with no result row)
+    residency = 0
     while live and clock() - t0 + last < budget_s:
         t_round = clock()
+        if (
+            reload is not None
+            and chunk <= 1
+            and not residency
+            and (
+                clock() - t0 >= budget_s / 2.0
+                or all(
+                    len(run.pairs[w.name]["base"]) >= max(min_n(w), HALF_MIN)
+                    for w in live
+                )
+            )
+        ):  # half-way: both servers restart in reversed order, so the load-order bias of one arm cancels between the halves
+            reload()
+            residency = 1
         if (
             chunk > 1
         ):  # one resident server at a time: ``chunk`` blocks on one arm, then the same blocks on the other
@@ -904,7 +993,9 @@ def run_pairs(
             try:
                 for arm in order:
                     got[arm] = arms[arm].sample(w, nonce)
-                record(run, w, got, block, "".join(a[0] for a in order), emit)
+                record(
+                    run, w, got, block, "".join(a[0] for a in order), emit, residency
+                )
             except (
                 RuntimeError
             ) as exc:  # this workload cannot be measured; the others go on
@@ -914,14 +1005,16 @@ def run_pairs(
         if block % CHECK_EVERY == 0 or any(
             is_long(w.size) for w in live
         ):  # a long block is minutes: the cap is checked every block
-            live = decide(run, live, block, tol_pct)
+            live = decide(
+                run, live, block, tol_pct, halved=reload is not None and chunk <= 1
+            )
         last = clock() - t_round
     for w in live:
         run.stopped.setdefault(w.name, "time budget")
     rows = []
     for w in workloads:
         p = run.pairs[w.name]
-        row = summarize(w, p["base"], p["cand"], tol_pct, chunk)
+        row = summarize(w, p["base"], p["cand"], tol_pct, chunk, run.res.get(w.name))
         if w.name in run.failed:
             row = {**row, "verdict": "invalid", "why": run.failed[w.name]}
         row["stopped"] = run.stopped.get(w.name, "")
@@ -1029,10 +1122,12 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=None) -> 
     workloads = [Workload(**w) for w in spec["workloads"]]
     arms_spec = {a["name"]: a for a in spec["arms"]}
     servers: list = []
+    started = [0]  # server starts so far: every start has its own log file
 
     def start(name: str):
         a = arms_spec[name]
-        log = Path(spec["log_dir"]) / f"{spec['run_id']}_{name}_{len(servers)}.log"
+        started[0] += 1
+        log = Path(spec["log_dir"]) / f"{spec['run_id']}_{name}_{started[0]}.log"
         srv = factory(
             Path(spec["model_dir"]),
             SESSION_ENV | dict(a.get("env") or {}),
@@ -1067,7 +1162,22 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=None) -> 
             for name in ("base", "cand"):
                 arms[name] = start(name)[1]
             chunk = 1
+            order = ["base", "cand"]
+
+            def reload_both() -> None:
+                """Stop both servers and start them again in the reverse of the previous order."""
+                for srv in list(servers):
+                    with contextlib.suppress(Exception):
+                        srv.stop()
+                servers.clear()
+                order.reverse()
+                for name in order:
+                    arms[name] = start(name)[1]
+                emit({"t": "reload", "order": list(order)})
+
+            reload = reload_both if spec.get("reload_half", True) else None
         else:
+            reload = None
             cur: dict = {}
             arms = {
                 n: Lazy(
@@ -1093,6 +1203,7 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=None) -> 
             budget_s=float(spec.get("budget_s", 600)),
             chunk=chunk,
             emit=emit,
+            reload=reload,
         )
         verdict, why = overall(rows)
         emit(
@@ -1122,12 +1233,14 @@ def rows_from_events(
     the pairs it measured are a partial measurement, never a verdict. Returns the rows and the INCONCLUSIVE lines."""
     ws = {w.name: w for w in workloads}
     pairs: dict[str, dict[str, list[float]]] = {n: {"base": [], "cand": []} for n in ws}
+    res: dict[str, list[int]] = {n: [] for n in ws}
     for e in events:
         if e.get("t") == "pair" and e.get("workload") in pairs:
             pairs[e["workload"]]["base"].append(float(e["base"]))
             pairs[e["workload"]]["cand"].append(float(e["cand"]))
+            res[e["workload"]].append(int(e.get("residency") or 0))
     rows = [
-        summarize(w, pairs[n]["base"], pairs[n]["cand"], tol_pct, group)
+        summarize(w, pairs[n]["base"], pairs[n]["cand"], tol_pct, group, res[n])
         for n, w in ws.items()
         if pairs[n]["base"]
     ]

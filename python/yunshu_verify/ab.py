@@ -82,6 +82,8 @@ STAGES: dict[str, dict[str, Any]] = {
     },
     # M12: teacher-forced agent transcripts (per-turn gold logprob + top-k KLD) and the grammar validity rate; no pin needed, nothing is sampled
     "agentic": {"arms": ("base", "cand"), "cells": ("ab_agentic",), "capture": True},
+    # M13: the fixed text corpus embedded by each arm, compared by cosine (embedding models only; a chat model is N/A)
+    "modal": {"arms": ("base", "cand"), "cells": ("ab_embed",), "capture": True},
     "memory": {"arms": ("base", "cand"), "cells": ("ab_memory",), "capture": True},
     "memory_long": {
         "arms": ("base", "cand"),
@@ -109,6 +111,7 @@ ORDER = [
     "probe",
     "proxy",
     "agentic",
+    "modal",
     "identity",
     "apc",
     "quality",
@@ -138,6 +141,7 @@ SUITES = {
     "probe": ("probe",),
     "proxy": ("proxy",),
     "agentic": ("agentic",),
+    "modal": ("modal",),
     "quality": ("quality",),
     "quality-think": ("quality",),
     "console-identity": ("identity", "apc"),

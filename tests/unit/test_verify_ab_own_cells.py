@@ -84,3 +84,30 @@ def test_an_arm_of_own_server_cells_starts_no_session_server_and_tags_the_events
     assert [(e["cell_id"], e["variant"], e["arm"]) for e in cells] == [
         ("own_cell", "cand.r0", "cand")
     ], "the stage reads an arm's cells by variant"
+
+
+def test_an_own_server_only_arm_still_reports_the_cells_the_model_cannot_run_as_na(
+    tmp_path, monkeypatch
+):
+    """A tiny checkpoint plans one own-server cell and N/A for the rest; the N/A cells must reach the events or the apc stage calls them missing (INFRA)."""
+    events = []
+    na_cell = Cell(
+        id="na_cell",
+        covers=("x",),
+        level="L1",
+        kind="restart_case",
+        target=("server",),
+    )
+    monkeypatch.setattr(
+        abrun,
+        "pick_cells",
+        lambda ids, traits, overrides=None: abrun.runner.Plan(
+            [own_cell()], [(na_cell, "tier:t2")]
+        ),
+    )
+    monkeypatch.setattr(session, "_run_own_server_cells", lambda *a, **k: ["PASS"])
+    abrun.worker(
+        spec(tmp_path), events.append, server_factory=lambda *a, **k: FakeServer()
+    )
+    got = {(e["cell_id"], e["status"]) for e in events if e.get("t") == "cell"}
+    assert ("na_cell", "N/A") in got

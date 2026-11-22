@@ -387,3 +387,77 @@ def test_reversed_reload_halves_cancel_the_load_order_bias_of_an_identical_pair(
     assert abs(est["effect"]) < 1.0 and 0.5 < est["bias"] < 2.5
     # one residency only (today's resident run): the bias is read as the effect
     assert abs(statistics.median(h1)) > abs(est["effect"])
+
+
+class BiasedArm(Scripted):
+    """The arm that loaded first runs ``bias`` slower (the process bias an A/A showed); the reload hands it to the other arm."""
+
+    def __init__(self, rng, owner, name, bias):
+        super().__init__(rng, sd=0.02)
+        self.owner, self.name, self.bias = owner, name, bias
+
+    def sample(self, w, nonce):
+        got = super().sample(w, nonce)
+        k = 1 + (self.bias if self.owner["late"] == self.name else 0.0)
+        return {**got, "decode_tps": got["decode_tps"] / k}
+
+
+def biased_pair(seed, bias=0.03):
+    rng = random.Random(seed)
+    owner = {"late": "cand"}
+    return owner, {n: BiasedArm(rng, owner, n, bias) for n in ("base", "cand")}
+
+
+def test_the_half_way_reload_tags_pairs_and_cancels_the_load_order_bias():
+    owner, arms = biased_pair(31)
+    events, ticks = [], iter(range(0, 100_000, 10))
+
+    def reload():
+        owner["late"] = "base"  # the servers restart in reversed order
+
+    wl = ps.Workload("decode", 0, 400)
+    run, rows = ps.run_pairs(
+        arms,
+        [wl],
+        budget_s=2000,
+        tol_pct=0.5,
+        emit=events.append,
+        clock=lambda: float(next(ticks)),
+        reload=reload,
+    )
+    res = [e["residency"] for e in events if e["t"] == "pair"]
+    assert res[0] == 0 and res[-1] == 1 and res == sorted(res)
+    row = rows[0]
+    assert row["halves"][0] >= ps.HALF_MIN and row["halves"][1] >= ps.HALF_MIN
+    assert abs(row["delta_pct"]) < 1.0 < abs(row["bias_pct"]), row
+
+
+def test_without_the_reload_the_load_order_bias_reads_as_an_effect():
+    _, arms = biased_pair(31)
+    ticks = iter(range(0, 100_000, 10))
+    _, rows = ps.run_pairs(
+        arms,
+        [ps.Workload("decode", 0, 400)],
+        budget_s=2000,
+        tol_pct=0.5,
+        clock=lambda: float(next(ticks)),
+    )
+    assert abs(rows[0]["delta_pct"]) > 2.0 and "halves" not in rows[0]
+
+
+def test_rows_rebuilt_from_events_keep_the_residency_halves():
+    owner, arms = biased_pair(32)
+    events = []
+    ticks = iter(range(0, 100_000, 10))
+    wl = ps.Workload("decode", 0, 400)
+    ps.run_pairs(
+        arms,
+        [wl],
+        budget_s=2000,
+        tol_pct=0.5,
+        emit=events.append,
+        clock=lambda: float(next(ticks)),
+        reload=lambda: owner.update(late="base"),
+    )
+    rows, _ = ps.rows_from_events(events, [wl], 0.5)
+    assert rows[0]["halves"][1] >= ps.HALF_MIN

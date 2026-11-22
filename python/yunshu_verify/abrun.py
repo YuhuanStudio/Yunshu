@@ -455,6 +455,20 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=Server) -
             )
             out({**base, "status": "done", "load_s": round(load_s, 2)})
         except _OwnServerOnlyError:
+            for (
+                c,
+                trait,
+            ) in plain.na:  # the cells this model cannot run are N/A, not missing
+                for e in runner.cell_events(
+                    run_id,
+                    sid,
+                    entry["id"],
+                    c,
+                    Outcome("N/A", [trait]),
+                    0.0,
+                    f"{name}.r{rnd}",
+                ):
+                    out(e)
             out({**base, "status": "done", "load_s": 0.0})
         except (
             Exception

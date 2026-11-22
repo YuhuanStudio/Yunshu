@@ -80,6 +80,7 @@ MODULES = (
     "proxy",
     "declp",
     "agentic",
+    "modal",
 )
 _RUN: dict[str, Callable] = {}
 _VALIDATE: dict[str, Callable] = {}

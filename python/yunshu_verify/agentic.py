@@ -101,8 +101,8 @@ def summarize(turn: dict) -> dict:
     }
 
 
-LP_TOL = 0.02  # nats per gold token (mean): a lossless change moves the forward by bf16 noise; first-guess, calibrate on the first real A/A
-KLD_TOL = 0.005  # nats per gold token (mean truncated KL)
+LP_TOL = 0.005  # nats per gold token (mean): bf16 ulp at lp~0.4 is 0.002; the M12 kernel A/B (Flash-Next, 26 turn cells) measured max |dlp| 0.0 and kld 0.0, so the noise floor is exactly zero
+KLD_TOL = 0.001  # nats per gold token (mean truncated KL); same measurement (0.0)
 
 
 def compare(

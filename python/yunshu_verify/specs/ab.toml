@@ -213,6 +213,16 @@ tiers = ["ab"]
 est_s = 120
 topk = 10
 
+[cell.ab_embed]
+covers = ["route:POST /v1/embeddings"]
+level = "L2"
+kind = "modal_embed"
+cost = 2  # needs the embedding checkpoint: no tiny row has the trait
+target = ["server"]
+requires = ["embedding"]
+tiers = ["ab"]
+est_s = 20
+
 [cell.ab_declp]
 covers = ["route:POST /v1/completions"]
 level = "L2"

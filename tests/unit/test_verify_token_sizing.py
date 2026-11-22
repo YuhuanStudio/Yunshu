@@ -369,3 +369,40 @@ def test_the_round_spec_written_for_the_worker_carries_the_ctx_overrides(
     spec = json.loads((d / "k.spec.json").read_text())
     assert spec["cells"]["ab_speed_ttft_long"] == {"tokens": [1024, 8192]}
     assert spec["cells"]["ab_speed_followup_long"] == {"tokens": [1024, 8192]}
+
+
+def test_a_resident_worker_reloads_both_servers_in_reversed_order_and_tags_the_pairs(
+    tmp_path,
+):
+    """The half-way reload: base then cand load first, cand then base after; the pair events carry the residency index."""
+    started: list[str] = []
+    events: list[dict] = []
+
+    def factory(model_dir, env, log, **kwargs):
+        s = FakeServer()
+        s.log = log
+        started.append(str(log))
+        return s
+
+    spec = {
+        "run_id": "t",
+        "model_dir": str(tmp_path),
+        "arms": [{"name": "base", "tree": None}, {"name": "cand", "tree": None}],
+        "workloads": [{"kind": "ttft_cold", "size": 1024, "max_pairs": 40, "tag": ""}],
+        "tol_pct": 2.0,
+        "budget_s": 60,
+        "resident": True,
+        "log_dir": str(tmp_path),
+    }
+    ps.worker(spec, events.append, server_factory=factory)
+    reloads = [e for e in events if e["t"] == "reload"]
+    assert [e["order"] for e in reloads] == [["cand", "base"]]
+    assert len(started) == 4 and len(set(started)) == 4, "every start has its own log"
+    assert [e["arm"] for e in events if e["t"] == "arm"] == [
+        "base",
+        "cand",
+        "cand",
+        "base",
+    ]
+    res = [e["residency"] for e in events if e["t"] == "pair"]
+    assert res and res[0] == 0 and res[-1] == 1

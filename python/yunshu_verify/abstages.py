@@ -401,6 +401,38 @@ class ExtraStages:
             r["numbers"],
         )
 
+    def stage_modal(self) -> dict:
+        """M13: the fixed corpus embedded by each arm, cosine of every text's vector base vs cand."""
+        from . import modal
+
+        cell = "ab_embed"
+        evs = [
+            e
+            for a in ("base", "cand")
+            for e in self.events("cell", timing=False, arm=a, cell=cell)
+            if e["variant"].startswith(a + ".")
+        ]
+        if evs and all(
+            e["status"] == "N/A" for e in evs
+        ):  # a chat model: nothing to embed, not a tool problem
+            why = "; ".join(sorted({r for e in evs for r in e.get("reasons") or []}))
+            return {"name": "modal", "status": "N/A", "reasons": [why], "numbers": {}}
+        fail, infra = self.hard([cell], ("base", "cand"), timing=False)
+        if fail or infra:
+            return self.stage_result("modal", fail, infra, {})
+        b, c = self.capture("base", cell), self.capture("cand", cell)
+        if b is None or c is None:
+            return self.stage_result(
+                "modal", [], ["the base or candidate embedding capture is missing"], {}
+            )
+        r = modal.compare(b, c)
+        return self.stage_result(
+            "modal",
+            [*r["moved"], *[f"missing {m}" for m in r["missing"]]],
+            [],
+            r["numbers"],
+        )
+
     def stage_longqa(self) -> dict:
         cell = "ab_needle"
         fail, infra = self.hard([cell], ("base", "cand"), timing=False)
