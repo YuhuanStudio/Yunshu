@@ -31,6 +31,12 @@ MANIFEST = "wheels.json"
 # macOS deployment targets one mlx pin is built for: NAX kernels exist only at >= 26.2, so the generic
 # wheel (macosx_14_0) and the NAX wheel (macosx_26_0) share one version; pip takes the newest tag it can.
 MLX_VARIANTS = (("14.0", "macosx_14_0_arm64"), ("26.2", "macosx_26_0_arm64"))
+# The NAX wheel's binaries carry minos 26.2 (dyld refuses them on 26.0/26.1) and pip/uv cannot express a
+# macosx_26_2 tag, so the tag alone would let 26.0/26.1 install a wheel that cannot import. The NAX wheel gets
+# its own local version (+<sha>.nax) and the release requirement selects it with a Darwin-release marker
+# (macOS 26.2 = Darwin 25.2); every other Mac gets the generic wheel.
+NAX_SUFFIX = ".nax"
+NAX_DARWIN_MIN = "25.2"
 
 
 def norm(name: str) -> str:
@@ -72,23 +78,85 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def release_pyproject(text: str, built: dict[str, str]) -> str:
-    """pyproject.toml text whose requirements for ``built`` (name -> version) are ``==version``.
+Alternatives = dict[str, list[tuple[str, str | None]]]
 
-    The git uv sources are removed: the sdist must carry plain index-resolvable metadata."""
-    for name, version in built.items():
+
+def manifest_pins(manifest: dict) -> Alternatives:
+    """name -> [(version, marker)] the release requirement must offer for each built pin."""
+    out: Alternatives = {}
+    for name, e in manifest.get("wheels", {}).items():
+        nax = e.get("nax")
+        if nax:
+            out[name] = [
+                (e["version"], f"platform_release < '{nax['darwin_min']}'"),
+                (nax["version"], f"platform_release >= '{nax['darwin_min']}'"),
+            ]
+        else:
+            out[name] = [(e["version"], None)]
+    return out
+
+
+def lock_versions(lock_text: str) -> dict[str, str]:
+    """name -> version of every package in uv.lock."""
+    return {
+        norm(p["name"]): p["version"]
+        for p in tomllib.loads(lock_text)["package"]
+        if "version" in p
+    }
+
+
+def tested_pins(
+    vendor: dict, lock_text: str, built: set[str]
+) -> dict[str, list[tuple[str, str | None]]]:
+    """Exact versions the gate tested for every package vendor.json patches (the built pins excepted)."""
+    names = {norm(e["package"]) for e in vendor["patches"]} - built
+    lock = lock_versions(lock_text)
+    missing = sorted(names - lock.keys())
+    if missing:
+        raise ValueError(f"uv.lock has no version for {missing}")
+    return {n: [(lock[n], None)] for n in sorted(names)}
+
+
+def release_pyproject(
+    text: str, pins: Alternatives, drop_sources: set[str] | None = None
+) -> str:
+    """pyproject.toml text whose requirements for each name read ``==version`` (one string per alternative).
+
+    A marker already on the requirement is kept (anded with the alternative's). The git uv sources of
+    ``drop_sources`` are removed: the sdist must carry plain index-resolvable metadata."""
+    for name, alts in pins.items():
         pat = re.compile(
-            rf'"({re.escape(name)})((?:\[[^\]]*\])?)\s*(?:[<>=!~][^";]*)?(;[^"]*)?"',
+            rf'"({re.escape(name)})((?:\[[^\]]*\])?)\s*(?:[<>=!~][^";]*)?(?:;\s*([^"]*))?"',
             re.I,
         )
 
-        def sub(m: re.Match[str], version: str = version) -> str:
-            return f'"{m[1]}{m[2]}=={version}{m[3] or ""}"'
+        def sub(m: re.Match[str], alts: list[tuple[str, str | None]] = alts) -> str:
+            parts = []
+            for version, marker in alts:
+                old = (m[3] or "").strip()
+                conds = [
+                    c for c in (f"({old})" if old and marker else old, marker) if c
+                ]
+                tail = f"; {' and '.join(conds)}" if conds else ""
+                parts.append(f'"{m[1]}{m[2]}=={version}{tail}"')
+            return ", ".join(parts)
 
-        # Only inside dependency lists: a TOML string that is exactly a requirement for this name.
         text = pat.sub(sub, text)
-    for name in built:
+    for name in drop_sources if drop_sources is not None else set(pins):
         text = re.sub(rf"(?m)^{re.escape(name)}\s*=\s*\{{ git = [^\n]*\}}\n", "", text)
+    return text
+
+
+def pin_transitive(text: str, anchor: str, pins: Alternatives, names: list[str]) -> str:
+    """Add ``name==version`` beside every ``anchor`` requirement of an extra, for packages ``anchor`` pulls in
+    (mlx-vlm requires mlx-audio, so an unpinned install of the vision extra would resolve a newer one)."""
+    for name in names:
+        version = pins[name][0][0]
+        text = re.sub(
+            rf'(?m)^(\s+)("{re.escape(anchor)}==[^"\n]*",)\n(?!\s+"{re.escape(name)}==)',
+            rf'\1\2\n\1"{name}=={version}",\n',
+            text,
+        )
     return text
 
 
@@ -122,23 +190,37 @@ def check(pyproject_text: str, manifest: dict, files_present: set[str]) -> list[
             if f["name"] not in files_present:
                 problems.append(f"{name}: {f['name']} is listed but missing")
             n, v, _ = wheel_parts(f["name"])
-            if n != name or v != entry["version"]:
+            allowed = {entry["version"]} | {
+                x["version"] for x in [entry.get("nax") or {}] if x
+            }
+            if n != name or v not in allowed:
                 problems.append(
                     f"{f['name']}: file name disagrees with version {entry['version']}"
                 )
+        nax = entry.get("nax")
+        if nax:
+            if nax["version"] != entry["version"] + NAX_SUFFIX:
+                problems.append(
+                    f"{name}: nax version is not {entry['version']}{NAX_SUFFIX}"
+                )
+            if not any(
+                wheel_parts(f["name"])[1] == nax["version"] for f in entry["files"]
+            ):
+                problems.append(f"{name}: no wheel carries the nax version")
         local = entry["version"].partition("+")[2]
         if local and not pin["rev"].startswith(local):
             problems.append(
                 f"{name}: version suffix +{local} is not a prefix of the pinned rev"
             )
-    released = release_pyproject(
-        pyproject_text, {n: e["version"] for n, e in built.items()}
-    )
-    for name, e in built.items():
-        for r in requirements_for(released, name):
-            if f"=={e['version']}" not in r:
+    released = release_pyproject(pyproject_text, manifest_pins(manifest))
+    for name, alts in manifest_pins(manifest).items():
+        reqs = requirements_for(released, name)
+        for version, marker in alts:
+            if not any(
+                f"=={version}" in r and (not marker or marker in r) for r in reqs
+            ):
                 problems.append(
-                    f"{name}: release requirement {r!r} does not pin {e['version']}"
+                    f"{name}: release requirements {reqs!r} do not pin {version} ({marker})"
                 )
     return problems
 
@@ -206,13 +288,22 @@ def build_pins(
                 wanted = whl.name
                 if tag and not wparts_tag_ok(whl.name, tag):
                     wanted = retag(whl, tag, tmp_out, venv_env)
+                if target and float(target) >= 26.2:
+                    wanted = relabel_version(
+                        tmp_out / wanted, NAX_SUFFIX, tmp_out, venv_env
+                    )
                 shutil.copy2(tmp_out / wanted, out / wanted)
                 n, v, _ = wheel_parts(wanted)
+                is_nax = v.endswith(NAX_SUFFIX)
+                base = v[: -len(NAX_SUFFIX)] if is_nax else v
                 entry = manifest["wheels"].setdefault(
-                    n, {"rev": pin["rev"], "version": v, "files": []}
+                    n, {"rev": pin["rev"], "version": base, "files": []}
                 )
-                if entry["rev"] != pin["rev"] or entry["version"] != v:
-                    entry.update(rev=pin["rev"], version=v, files=[])
+                if entry["rev"] != pin["rev"] or entry["version"] != base:
+                    entry.clear()
+                    entry.update(rev=pin["rev"], version=base, files=[])
+                if is_nax:
+                    entry["nax"] = {"version": v, "darwin_min": NAX_DARWIN_MIN}
                 entry["files"] = [f for f in entry["files"] if f["name"] != wanted]
                 entry["files"].append(
                     {
@@ -242,6 +333,32 @@ def retag(whl: Path, tag: str, directory: Path, env: dict[str, str]) -> str:
     )
 
 
+def relabel_version(
+    whl: Path, suffix: str, directory: Path, env: dict[str, str]
+) -> str:
+    """Append ``suffix`` to the wheel's version (file name, dist-info directory, METADATA); returns the new name."""
+    name, version, _ = wheel_parts(whl.name)
+    unpacked = directory / "relabel"
+    shutil.rmtree(unpacked, ignore_errors=True)
+    run(["uvx", "wheel", "unpack", "-d", str(unpacked), str(whl)], directory, env)
+    root = next(p for p in unpacked.iterdir() if p.is_dir())
+    old = next(root.glob("*.dist-info"))
+    new = root / old.name.replace(version, version + suffix)
+    old.rename(new)
+    meta = new / "METADATA"
+    meta.write_text(
+        re.sub(
+            r"(?m)^Version: .*$",
+            f"Version: {version}{suffix}",
+            meta.read_text(),
+            count=1,
+        )
+    )
+    whl.unlink()
+    run(["uvx", "wheel", "pack", "-d", str(directory), str(root)], directory, env)
+    return next(p.name for p in directory.glob("*.whl") if version + suffix in p.name)
+
+
 def build_yunshu(out: Path, work: Path) -> None:
     manifest = json.loads((out / MANIFEST).read_text())
     text = (ROOT / "pyproject.toml").read_text()
@@ -261,8 +378,12 @@ def build_yunshu(out: Path, work: Path) -> None:
         shutil.copytree(
             static, stage / "python/yunshu_gateway/console_static", dirs_exist_ok=True
         )
-    built = {n: e["version"] for n, e in manifest["wheels"].items()}
-    (stage / "pyproject.toml").write_text(release_pyproject(text, built))
+    pins = manifest_pins(manifest)
+    vendor = json.loads((ROOT / "vendor.json").read_text())
+    pins.update(tested_pins(vendor, (ROOT / "uv.lock").read_text(), set(pins)))
+    released = release_pyproject(text, pins, set(manifest["wheels"]))
+    released = pin_transitive(released, "mlx-vlm", pins, ["mlx-audio"])
+    (stage / "pyproject.toml").write_text(released)
     (stage / "uv.lock").unlink(missing_ok=True)
     run(["uv", "build", "--python", "3.13", "-o", str(out)], stage, build_env(work))
 
