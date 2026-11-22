@@ -26,7 +26,7 @@ est_s = 40
 scoring = "contains"
 thinking = "off"
 dataset = {name = "needle", generator = "needle", facts = [2300], items = 4}
-threshold = {min_accuracy = 1.0, source = "spec: executors/needle.py, every item correct outside an A/B run (32K context, 2300 reference notes)"}
+threshold = {min_accuracy = 1.0, source = "spec: executors/needle.py, every item correct outside an A/B run (32K context, 2300 reference notes)", per_model = {"qwen3.5-2b-mlx-bf16" = {min_accuracy = 0.75, source = "measurement 2026-11-22, gpuq 1122-092317: stock mlx-vlm greedy at 32K also gets 3 of 4 (the same shelf-767 miss), so the 2B model's own recall is the ceiling"}}}
 
 [cell.quality_json_schema]
 covers = ["route:POST /v1/chat/completions"]

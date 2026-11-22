@@ -144,6 +144,7 @@ patch release collects them.
 
 ### Fixed
 
+- Long prompts on Qwen3.5 / Flash-Next with an MTP head no longer hold a quadratic amount of memory while the head's prompt prefill is queued behind the first token: the queue bound now counts the head KV versions its graph retains, not only the hidden states (Qwen3.5-2B, 104K-token prompt: peak memory growth 15.2 → 5.8 GiB; 52K: 5.2 → 4.0 GiB; request time unchanged). Output is bit-identical.
 - `/v1/responses/compact` and Messages compaction reuse the conversation's prefix cache on Qwen3.8 (27B: 0 of 23.5K tokens cached before; the Qwen3.8 template writes its reasoning-effort system message only when thinking is on, so the thinking-off summary request shared no prefix). The summary request now renders as the default mode and swaps only the generation prompt (`chat_template_kwargs.yunshu_answer_now`, internal), and an empty summary's error names the finish reason.
 - `/v1/tokenize`, `/v1/apply-template` and `/v1/responses/input_tokens` render the prompt the way a chat request does: the engine's thinking default (Gemma-4's template enables thinking, the engine defaults it off: a 12-token chat prompt counted 19) and the family message adapter (system text moved by the adapter). Counts now equal `usage.prompt_tokens` / `usage.input_tokens`.
 - `/v1/messages/count_tokens` renders the prompt through the model's family adapter and thinking default, so its count matches the messages request (Gemma 4: 38 vs 34 before).

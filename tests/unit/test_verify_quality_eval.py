@@ -477,3 +477,50 @@ def test_shipped_quality_eval_cells_lint_and_run_only_on_release_and_bringup():
         )  # not nightly: the 27B nightly estimate must stay inside its budget
         assert "chat" in c.requires and c.est_s > 0
     assert (SPEC_DIR / "quality_eval.toml").is_file()
+
+
+# -- a measured per-model threshold -------------------------------------------------------------------------------
+
+
+def per_model_needle_cell(own):
+    cell = needle_cell()
+    cell.params["threshold"] = {
+        "min_accuracy": 1.0,
+        "source": "spec: executors/needle.py (unit fixture)",
+        "per_model": {"fake": own},
+    }
+    return cell
+
+
+def one_miss(body):
+    s = int(body["messages"][-1]["content"].rsplit("shelf ", 1)[1].split("?")[0])
+    return text(str(s * 7 + 4) if s == 1 else str(s * 7 + 3))
+
+
+def test_a_per_model_threshold_replaces_the_cell_threshold_for_that_model():
+    own = {"min_accuracy": 0.6, "source": "measurement 2026-11-22, gpuq 1122-092317"}
+    out = run(per_model_needle_cell(own), FakeModel(one_miss))
+    assert out.status == "PASS", out.reasons
+    assert out.evidence["min_accuracy"] == 0.6
+    assert "1122-092317" in out.evidence["threshold_source"]
+
+
+def test_a_model_without_its_own_threshold_keeps_the_cells():
+    own = {"min_accuracy": 0.6, "source": "measurement 2026-11-22, gpuq 1122-092317"}
+    cell = per_model_needle_cell(own)
+    cell.params["threshold"]["per_model"] = {"other": own}
+    assert run(cell, FakeModel(one_miss)).status == "FAIL"
+
+
+def test_a_per_model_threshold_without_a_dated_source_is_rejected():
+    with pytest.raises(ValueError, match="per_model"):
+        quality_eval.validate(
+            per_model_needle_cell({"min_accuracy": 0.6, "source": "trust me"})
+        )
+
+
+def test_the_shipped_needle_cell_carries_the_measured_2b_threshold():
+    cell = next(c for c in load_cells(SPEC_DIR) if c.id == "quality_needle")
+    own = cell.params["threshold"]["per_model"]["qwen3.5-2b-mlx-bf16"]
+    assert own["min_accuracy"] == 0.75 and "1122-092317" in own["source"]
+    quality_eval.validate(cell)

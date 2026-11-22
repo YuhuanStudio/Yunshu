@@ -113,6 +113,16 @@ CACHE_LIMIT = 8 * 2**30
 HEAD_LAZY_MAX = 512 << 20  # prompt hidden bytes a row's queued head prefill may retain
 
 
+def _head_kv_token_bytes(row: Any) -> int:
+    """K and V bytes one position adds across the layers of a row's MTP-head cache (0 before it holds buffers)."""
+    total = 0
+    for c in row.mtp_cache or ():
+        k = getattr(c, "keys", None)
+        if k is not None and len(k.shape) == 4:
+            total += 2 * int(k.shape[1]) * int(k.shape[-1]) * int(k.dtype.size)
+    return total
+
+
 def cache_buffers(cache: list) -> list:
     """A row's cache arrays (KV buffers, GDN conv / recurrent state)."""
     out = []
@@ -1640,8 +1650,10 @@ class RoundDriver:
         rows, bounded by HEAD_LAZY_MAX of retained prompt hidden states); False evaluates it now."""
         if not self.layer.caps.lazy_head or hidden is None or id(row) not in advanced:
             return False
+        # every queued span also keeps a new version of the head's KV buffers (all positions so far) alive until the graph runs
+        kv_token = _head_kv_token_bytes(row)
         row.head_lazy += sum(
-            it.count * int(hidden.shape[-1]) * hidden.dtype.size
+            it.count * int(hidden.shape[-1]) * hidden.dtype.size + it.end * kv_token
             for it in items
             if it.row is row
         )

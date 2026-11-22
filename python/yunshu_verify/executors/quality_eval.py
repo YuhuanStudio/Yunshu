@@ -77,6 +77,18 @@ def validate(cell: Cell) -> None:
             "threshold.source must name the number's source: a model card (card:...), a spec (spec:...) or a "
             "measurement with its date (YYYY-MM-DD)"
         )
+    for name, own in (th.get("per_model") or {}).items():
+        if not (
+            isinstance(own, dict)
+            and isinstance(own.get("min_accuracy"), (int, float))
+            and not isinstance(own["min_accuracy"], bool)
+            and 0 < own["min_accuracy"] <= th["min_accuracy"]
+            and isinstance(own.get("source"), str)
+            and SOURCE_RE.search(own["source"])
+        ):
+            raise ValueError(
+                f"threshold.per_model[{name!r}] needs min_accuracy in (0, the cell's] and a dated source"
+            )
     if p.get("thinking", "off") not in THINKING:
         raise ValueError(f"thinking must be one of {THINKING}")
     if "max_empty" in p and not (
@@ -387,7 +399,10 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         rows.append(row)
     n, correct = len(rows), sum(r["ok"] for r in rows)
     acc = correct / n
-    th = p["threshold"]
+    th = {
+        **p["threshold"],
+        **(p["threshold"].get("per_model") or {}).get(ctx.vars["model"], {}),
+    }
     reasons = []
     if empties > int(p.get("max_empty", 0)):
         reasons.append(
