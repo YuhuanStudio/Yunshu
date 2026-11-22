@@ -65,6 +65,11 @@ def main() -> None:
     ap.add_argument("--ctx", default="48,1500")
     ap.add_argument("--rows", type=int, default=8)
     ap.add_argument("--tokens", type=int, default=48)
+    ap.add_argument(
+        "--hit-check",
+        action="store_true",
+        help="also run each prompt solo a second time (an APC hit) and compare it with the cold solo run",
+    )
     a = ap.parse_args()
     tok = prompt_len.load_tokenizer(a.tokenizer)
     report: dict = {"cells": []}
@@ -79,6 +84,14 @@ def main() -> None:
             n: run_group(a.url, {n: b}, {}, ctx)[n]["text_sha"]
             for n, b in bodies.items()
         }
+        rehit = (
+            {
+                n: run_group(a.url, {n: b}, {}, ctx)[n]["text_sha"]
+                for n, b in bodies.items()
+            }
+            if a.hit_check
+            else {}
+        )
         rnd = random.Random(7)
         bursts = [
             {n: r["text_sha"] for n, r in run_group(a.url, bodies, {}, ctx).items()},
@@ -90,6 +103,8 @@ def main() -> None:
             },
         ]
         bad = compare(solo, bursts)
+        if rehit:
+            bad += [f"rehit {b}" for b in compare(solo, [rehit])]
         bad_all += [f"ctx{ctx} {b}" for b in bad]
         report["cells"].append(
             {
@@ -97,6 +112,7 @@ def main() -> None:
                 "solo": solo,
                 "bursts": bursts,
                 "bad": bad,
+                "rehit": rehit,
                 "warm": warm["w"]["text_sha"],
             }
         )
