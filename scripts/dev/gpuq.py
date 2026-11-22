@@ -98,7 +98,7 @@ FILLER_MAX_MIN = float(os.environ.get("GPUQ_FILLER_MAX_MIN", 30))
 # submits its next job seconds after the last ended, and a backlog job that took the gap blocked it for an hour.
 BACKLOG_GRACE_S = float(os.environ.get("GPUQ_BACKLOG_GRACE_S", 90))
 # a long p<0 job also waits while any p>=0 M5 job was submitted within this window (owners active)
-BACKLOG_ACTIVE_S = float(os.environ.get("GPUQ_BACKLOG_ACTIVE_S", 1800))
+BACKLOG_ACTIVE_S = float(os.environ.get("GPUQ_BACKLOG_ACTIVE_S", 900))
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gpuq_preflight  # noqa: E402
