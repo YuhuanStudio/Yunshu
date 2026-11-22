@@ -22,6 +22,8 @@ comment. Summary of upstreams and licenses:
 | incoai/splash | Apache-2.0 | inspired lossless (batch-invariant) speculative decoding; credited inside the vendored oMLX kernels |
 | bstnxbt/dflash-mlx, youssofal/MTPLX | Apache-2.0 | credited inside the vendored oMLX kernels |
 
+Release builds also distribute `mlx` wheels (MIT, Apple copyright; the wheel carries mlx's own LICENSE) built unmodified from the upstream commit pyproject.toml pins, by `scripts/release/pinned_wheels.py`; no source patch is applied by the build.
+
 `nax_prefill.py`, `nax_raw.py` and `nax_gather.py` reuse installed MLX 0.32.3 Metal headers (Apple copyright, MIT) at tag `v0.32.3`, including `quantized_nax.h` and `steel/gemm/nax.h`. It preserves their dequantizer, NAX MAC and K accumulation, replacing only the global input loader for the lane layout and choosing measured M tiles. Runtime expansion preserves the original header copyright notices; source provenance is recorded in `vendor.json`.
 
 ## oMLX — `python/yunshu_engine/arch/qwen35/kernels/omlx/`

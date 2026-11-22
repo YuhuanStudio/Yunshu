@@ -71,6 +71,23 @@ git push --delete origin v0.1.5 && git tag -d v0.1.5
 
 A version that reached PyPI cannot be re-uploaded. Fix forward with the next patch version.
 
+## Pinned upstream wheels (every release that moves a `[tool.uv.sources]` pin, and the first after a long gap)
+
+PyPI has no wheel for a pinned upstream commit and refuses direct-URL requirements, so the release ships its own
+(user decision 2026-11-22, design in `scripts/release/pinned_wheels.py`):
+
+```bash
+OUT=/Volumes/P5Plus/yunshu-build/pkg/wheels
+python scripts/release/pinned_wheels.py build  --out $OUT     # one wheel per pin (mlx: macosx_14_0 and NAX macosx_26_0)
+python scripts/release/pinned_wheels.py yunshu --out $OUT     # sdist + wheel whose requirements read mlx==<built version>
+python scripts/release/pinned_wheels.py check  --out $OUT     # pins, wheel versions and requirements agree
+```
+
+The wheels go up as assets of a GitHub release tagged `deps-mlx-<sha8>` (they belong to the pin, not to a Yunshu
+version); users install with `--find-links https://github.com/YuhuanStudio/Yunshu/releases/expanded_assets/deps-mlx-<sha8>`
+and the Homebrew formula passes the same URL to its pip call. The exact `==X+sha` pin makes a missing find-links fail
+loudly instead of installing a different mlx. Uploading assets and publishing the Yunshu sdist need the maintainer's OK.
+
 ## After the release
 
 - Check that the install works: `uv tool install "yunshu[vision]"` in a clean shell, then
