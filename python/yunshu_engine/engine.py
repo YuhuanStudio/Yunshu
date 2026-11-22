@@ -3377,7 +3377,21 @@ class Engine(LoadMixin):
         if constrained:
             return False
         t = registry.traits(self._config.get("model_type"), self.model_name)
-        return t.thinking_default
+        if t.thinking_default is not None:
+            return t.thinking_default
+        return self._template_thinking_default()
+
+    def _template_thinking_default(self) -> bool | None:
+        """What the chat template does with no ``enable_thinking`` (None: it has no such switch). mlx-lm's tokenizer
+        wrapper would fill the gap with True for every template that mentions <think>, which opens the block on the
+        0.8B / 2B templates that stay closed unless asked."""
+        from .model_card import thinking_default_on
+
+        for name in ("_tokenizer", "_processor"):
+            text = getattr(getattr(self, name, None), "chat_template", None)
+            if isinstance(text, str) and "enable_thinking" in text:
+                return thinking_default_on(text)
+        return None
 
     def _track_pipeline(self, kwargs, messages, image_paths, audio_paths) -> None:
         try:

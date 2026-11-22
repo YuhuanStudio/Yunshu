@@ -44,6 +44,20 @@ def validate(cell: Cell) -> None:
         raise ValueError(f"group must be one of {groups()}")
 
 
+UNCLOSED_ROWS = ("reasoning_split", "reasoning_stream")
+
+
+def unclosed_think(
+    stock: dict | None, model: str, row_id: str, detail: str
+) -> str | None:
+    """The source naming why this row cannot answer for this model: stock mlx-vlm, thinking on, greedy, never closed its
+    think block in the row's budget, so the empty answer is the model's (spec ``stock_never_closes``), not the engine's."""
+    known = stock or {}
+    if row_id in UNCLOSED_ROWS and model in known and "nonempty : got " in detail:
+        return str(known[model])
+    return None
+
+
 def features(ctx: Ctx) -> set[str]:
     have = {t for t in (ctx.model or {}).get("traits", ()) if t in FEATURE_TRAITS}
     if ((w.card(ctx).get("yunshu") or {}).get("reasoning") or {}).get("supported"):
@@ -63,6 +77,7 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     card = w.card(ctx)
     status: dict[str, str] = {}
     bad: list[str] = []
+    notes: dict[str, str] = {}
     for row in rows:
         miss = [f for f in row.get("requires", []) if f not in have]
         if ENGINE not in row["applies"] or miss:
@@ -88,7 +103,20 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
             )
         res = mod.run_row(cl, row)
         status[row["id"]] = res["status"]
-        if res["status"] != "pass":
+        note = (
+            unclosed_think(
+                cell.params.get("stock_never_closes"),
+                ctx.vars["model"],
+                row["id"],
+                str(res["detail"]),
+            )
+            if res["status"] != "pass"
+            else None
+        )
+        if note:
+            status[row["id"]] = "noted"
+            notes[row["id"]] = note
+        elif res["status"] != "pass":
             bad.append(f"{row['id']}: {str(res['detail'])[:240]}")
     ran = [i for i, s in status.items() if s != "na"]
     if bad:
@@ -100,7 +128,7 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
                 f"every row of group {cell.params['group']} is N/A for this model (features {sorted(have)})"
             ],
         )
-    return Outcome(evidence={"rows": status})
+    return Outcome(evidence={"rows": status, "stock_never_closes": notes})
 
 
 register("capmatrix", run, validate)

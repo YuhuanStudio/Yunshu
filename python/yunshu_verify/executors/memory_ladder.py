@@ -424,6 +424,10 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         unowned_census_gib=round(unowned, 2),
         unowned_ledger_growth_gib=round(other_growth, 2),
         followup_footprint_growth_gib=round(follow_growth, 2),
+        idle_footprint_gib=round(idle["footprint"] / GIB, 2),
+        follow_footprint_gib=round(follow["footprint"] / GIB, 2),
+        follow_active_gib=round(follow["active"] / GIB, 2),
+        follow_cache_gib=round(follow["cache"] / GIB, 2),
     )
     metrics += [
         {

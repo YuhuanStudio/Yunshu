@@ -80,6 +80,7 @@ target = ["server"]
 requires = ["chat"]
 est_s = 5
 group = "reasoning"
+stock_never_closes = {"qwen3.5-2b-mlx-bf16" = "gpuq 1122-083354-00: stock mlx-vlm greedy, thinking on, 3000 tokens, no </think> (loops on 'Wait, I will write 42')"}
 
 [cell.capmatrix_responses]
 tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)

@@ -1,0 +1,4 @@
+[
+ {"_path": "/v1/apply-template", "chat_template_kwargs": {"enable_thinking": false}, "messages": [{"role": "user", "content": "What is 17 plus 25?"}]},
+ {"_path": "/v1/apply-template", "chat_template_kwargs": {"foo": 1}, "messages": [{"role": "user", "content": "What is 17 plus 25?"}]}
+]

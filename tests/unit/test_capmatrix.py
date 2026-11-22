@@ -150,3 +150,14 @@ def test_assert_ops():
     assert cm.check_assert({"path": "s", "op": "json_has_keys", "value": ["k"]}, r)[0]
     assert not cm.check_assert({"path": "zz", "op": "eq", "value": 1}, r)[0]
     assert cm.check_assert({"path": "zz", "op": "absent"}, r)[0]
+
+
+def test_an_empty_answer_is_the_models_when_stock_never_closes_its_think_block():
+    from yunshu_verify.executors import capmatrix as ex
+
+    stock = {"m": "gpuq job X"}
+    detail = "choices.0.message.content nonempty : got "
+    assert ex.unclosed_think(stock, "m", "reasoning_split", detail) == "gpuq job X"
+    assert ex.unclosed_think(stock, "other", "reasoning_split", detail) is None
+    assert ex.unclosed_think(stock, "m", "reasoning_split", "status 500") is None
+    assert ex.unclosed_think(stock, "m", "core_basic", detail) is None

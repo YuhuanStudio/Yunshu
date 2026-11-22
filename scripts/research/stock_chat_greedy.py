@@ -16,11 +16,26 @@ def count_calls(text: str) -> int:
     return text.count("<tool_call>")
 
 
+def top2_margin(logprobs: list[float]) -> tuple[int, float]:
+    """The argmax index and its log-probability lead over the runner-up (0.0 = a tie)."""
+    order = sorted(range(len(logprobs)), key=lambda i: -logprobs[i])
+    return order[0], logprobs[order[0]] - logprobs[order[1]]
+
+
+def thinking_closed(text: str) -> bool:
+    """The reply left its thinking block (a `</think>` follows): the answer exists."""
+    return "</think>" in text
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("model")
     ap.add_argument("request")
     ap.add_argument("--max-tokens", type=int, default=300)
+    ap.add_argument(
+        "--margins", action="store_true", help="print the top-1 lead of every step"
+    )
+    ap.add_argument("--thinking", action="store_true", help="chat template thinking on")
     a = ap.parse_args(argv)
     import mlx.core as mx
     import numpy as np
@@ -35,7 +50,7 @@ def main(argv: list[str]) -> int:
         tools=req.get("tools"),
         add_generation_prompt=True,
         tokenize=True,
-        enable_thinking=False,
+        enable_thinking=a.thinking,
     )
     ids = [int(i) for i in (ids["input_ids"] if hasattr(ids, "keys") else ids)]
     lm = model.language_model
@@ -51,8 +66,20 @@ def main(argv: list[str]) -> int:
         lg = lm(mx.array(x[:, c : c + 2048]), cache=cache).logits[:, -1]
         mx.eval(lg)
     out: list[int] = []
+    margins: list[dict] = []
     for _ in range(a.max_tokens):
         t = int(mx.argmax(lg, axis=-1).item())
+        if a.margins:
+            top = mx.argsort(lg[0])[-2:]
+            lp = lg[0] - mx.logsumexp(lg[0])
+            second = int(top[0].item())
+            margins.append(
+                {
+                    "tok": tok.decode([t]),
+                    "margin": round(float(lp[t].item() - lp[second].item()), 4),
+                    "runner_up": tok.decode([second]),
+                }
+            )
         if t in eos:
             break
         out.append(t)
@@ -61,10 +88,19 @@ def main(argv: list[str]) -> int:
     text = tok.decode(out)
     print(
         json.dumps(
-            {"prompt_tokens": len(ids), "calls": count_calls(text), "reply": text}
+            {
+                "prompt_tokens": len(ids),
+                "calls": count_calls(text),
+                "tokens": len(out),
+                "think_closed": thinking_closed(text),
+                "margins": margins,
+                "reply": text,
+            }
         ),
         flush=True,
     )
+    if a.thinking:
+        return 0 if thinking_closed(text) else 1
     return 0 if count_calls(text) >= 2 else 1
 
 
