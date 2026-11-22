@@ -288,6 +288,12 @@ def mem_gb(
     )
 
 
+def session_label(label: str | None, model_id: str, run_id: str) -> str:
+    """The gpuq label of a session job: ``<label>-<model>`` when the owner named the run (``--label``, e.g. ``verify2-...`` so the queue shows whose job
+    it is), else the model and the tail of the run id."""
+    return f"{label}-{model_id}" if label else f"verify-{model_id}-{run_id[-24:]}"
+
+
 def submit_session(
     entry: dict,
     plan: runner.Plan,
@@ -302,6 +308,7 @@ def submit_session(
     timing: bool = False,
     record_golden: bool = False,
     cost: int | None = None,
+    label: str | None = None,
     gq=None,
     log: Callable[[str], None] = print,
 ) -> tuple[list[str], float]:
@@ -330,7 +337,7 @@ def submit_session(
     while attempts < ATTEMPTS:
         attempts += 1
         jid = gq.submit(
-            f"verify-{entry['id']}-{run_id[-24:]}", session_argv(entry, run_id, events_file, tier, only, models_dir, attempts > 1, record_golden, cost),
+            session_label(label, entry["id"], run_id), session_argv(entry, run_id, events_file, tier, only, models_dir, attempts > 1, record_golden, cost),
             timeout_min=timeout_min, mem_gb=mem_gb(entry, models_dir, rung=max_rung(plan.run)), stall_min=STALL_MIN, priority=priority, quiet=timing,
             out=events_file, expect_complete=True, cwd=TREE or REPO_ROOT,
         )  # fmt: skip

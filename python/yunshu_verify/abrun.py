@@ -1987,7 +1987,11 @@ class Runner(ExtraStages):
             "arms": [self.arm_spec({"name": n}) for n in ("base", "cand")],
             "workloads": [
                 w.__dict__ | {}
-                for w in ps.default_workloads(sizes, bodies=sorted(ps.agent_bodies()))
+                for w in ps.default_workloads(
+                    sizes,
+                    bodies=sorted(ps.agent_bodies()),
+                    resident=self.resident(),
+                )
                 if w.kind not in (getattr(self.a, "skip_ttft_prefill", None) or ())
                 and w.name not in (getattr(self.a, "drop_cells", None) or ())
             ],
@@ -2071,6 +2075,10 @@ class Runner(ExtraStages):
             "tol_pct": self.tol,
             "client_wall_is_secondary": True,
         }
+        if not self.resident():
+            nums["excluded_cells"] = [
+                f"{k}: {ps.SWAP_EXCLUDED_WHY}" for k in ps.SWAP_EXCLUDED
+            ]
         arm_settings = {
             e["arm"]: e["settings"]
             for e in queue.read_events_any(Path(rec["events"]))

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import math
 import random
+import statistics
 import sys
 from pathlib import Path
 
@@ -298,16 +300,48 @@ def test_drift_is_judged_per_residency_when_servers_restart():
     assert ps.drift_of(saw, group=6)["segments"] == "6/6"
 
 
-def test_summarize_fails_closed_on_drift_even_when_arms_drift_in_lockstep():
+def test_drift_in_both_arms_is_a_void_cell_not_a_regression_and_in_the_candidate_alone_a_fail():
+    """A/A (same commit, Flash-Next warm TTFT, 11-17/11-19): both arms climbed 60 -> 270 ms per residency and the run FAILED. Both arms
+    moving is the machine or the protocol; the cell is void (INCONCLUSIVE). Only a candidate that drifts alone is the change's fault."""
     rng = random.Random(10)
     b = [120 + 14 * i + rng.gauss(0, 5) for i in range(30)]
-    c = [
-        x * (1 + rng.gauss(0, 0.01)) for x in b
-    ]  # identical arms: the paired delta is tiny, the numbers are not stable
+    c = [x * (1 + rng.gauss(0, 0.01)) for x in b]
     row = ps.summarize(WARM, b, c)
     assert row["verdict"] == "drift" and set(row["drift"]) == {"base", "cand"}
     verdict, why = ps.overall([row])
-    assert verdict == "FAIL" and why[0].startswith("DRIFT ")
+    assert verdict == "INCONCLUSIVE" and why[0].startswith("DRIFT ")
+    flat = [60 * (1 + rng.gauss(0, 0.01)) for _ in range(30)]
+    row = ps.summarize(WARM, flat, [120 + 14 * i for i in range(30)])
+    assert set(row["drift"]) == {"cand"}
+    assert ps.overall([row])[0] == "FAIL"
+
+
+def test_a_drifting_cell_stops_sampling_at_once():
+    rng = random.Random(11)
+    run = ps.Run()
+    b = [120 + 14 * i + rng.gauss(0, 5) for i in range(12)]
+    run.pairs[WARM.name] = {"base": b, "cand": [x * 1.01 for x in b]}
+    live = ps.decide(run, [WARM], 12, 2.0)
+    assert live == [] and run.stopped[WARM.name].startswith("drift")
+
+
+def test_a_cell_wider_than_half_the_tolerance_keeps_sampling_until_decided():
+    """27B A/A: warm TTFT stopped 'narrow enough' at 2.83 % (old width target 3 % over a 2 % tolerance) with CI [-3.2, 2.47]: undecided."""
+    w = ps.Workload("ttft_warm", 560, 80)
+    assert not ps.ready(w, {"mde_pct": 2.83, "verdict": "inconclusive"}, 2.0)
+    assert not ps.ready(w, {"mde_pct": 1.5, "verdict": "inconclusive"}, 2.0)
+    assert ps.ready(w, {"mde_pct": 0.9, "verdict": "inconclusive"}, 2.0)
+    assert ps.ready(w, {"mde_pct": 9.0, "verdict": "drift"}, 2.0)
+
+
+def test_a_handful_of_samples_never_yields_a_95_percent_interval_from_a_bootstrap():
+    """Flash-Next A/A (swap mode, 4 arm swaps): the bootstrap of 4 group medians reported CI [2.63, 147] and FAILED an identical pair."""
+    assert ps.exact_median_ci([3.0, 5.0, 9.0, 40.0]) == (-math.inf, math.inf)
+    assert ps.bootstrap_ci([3.0, 5.0, 9.0, 40.0]) == (-math.inf, math.inf)
+    lo, hi = ps.exact_median_ci([1.0, 2, 3, 4, 5, 6])
+    assert (lo, hi) == (1.0, 6.0)
+    row = ps.summarize(WARM, [100.0] * 4, [140.0, 150.0, 160.0, 170.0], group=1)
+    assert row["verdict"] != "regression"
 
 
 def test_a_warm_sample_is_preceded_by_an_unmeasured_repeat_so_the_replay_entry_is_fresh(
@@ -333,3 +367,23 @@ def test_a_warm_sample_is_preceded_by_an_unmeasured_repeat_so_the_replay_entry_i
     w = ps.Workload("ttft_warm", 560, 80)
     s.sample(w, "n1")
     assert sent == ["warm prompt", "warm prompt"]
+
+
+def test_swap_mode_leaves_out_the_short_warm_ttft_cell_and_keeps_a_long_one():
+    names = [w.name for w in ps.default_workloads([1024, 65536], resident=False)]
+    assert "ttft_warm@1k" not in names and "ttft_cold@1k" in names
+    assert any(n.startswith("ttft_warm@64k") for n in names)
+    assert "ttft_warm@1k" in [w.name for w in ps.default_workloads([1024])]
+
+
+def test_reversed_reload_halves_cancel_the_load_order_bias_of_an_identical_pair():
+    """A/A 27B recorded pairs (aap3): decode medians sit +1 % off zero for an identical pair. Injecting that bias with opposite sign in the two
+    residencies, the plain pooled median is biased by nothing but the halves' mean recovers the effect and half the difference the bias."""
+    rng = random.Random(21)
+    true_effect, bias = 0.0, 1.5
+    h1 = [true_effect + bias + rng.gauss(0, 3) for _ in range(20)]
+    h2 = [true_effect - bias + rng.gauss(0, 3) for _ in range(20)]
+    est = ps.halved_estimate(h1, h2)
+    assert abs(est["effect"]) < 1.0 and 0.5 < est["bias"] < 2.5
+    # one residency only (today's resident run): the bias is read as the effect
+    assert abs(statistics.median(h1)) > abs(est["effect"])

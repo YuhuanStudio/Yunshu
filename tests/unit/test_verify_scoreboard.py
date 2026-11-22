@@ -53,3 +53,33 @@ def test_since_filters_and_empty_is_safe(tmp_path):
     _run(tmp_path, "old", "PASS", started=1.0)
     assert sb.load_runs(tmp_path, since=10.0) == []
     assert sb.scoreboard([])["decisive_rate"] is None
+
+
+def test_paired_speed_aa_runs_and_same_commit_runs_count_as_aa():
+    """The paired-speed A/A runs (verify2-aap*) and any same-commit same-settings run were not counted, so the A/A rate described the retired protocol."""
+    same = {"commit": "abc"}
+    assert sb.is_aa({"label": "verify2-aap3-27b", "base": same, "cand": same})
+    assert sb.is_aa({"label": "q4r-x", "base": same, "cand": same, "stages": []})
+    assert not sb.is_aa(
+        {
+            "label": "gspec-spec",
+            "base": same,
+            "cand": same,
+            "stages": [{"name": "gspec_speed"}],
+        }
+    )
+    assert not sb.is_aa(
+        {"label": "x", "base": {"commit": "a"}, "cand": {"commit": "b"}}
+    )
+    s = sb.scoreboard(
+        [
+            {
+                "label": "verify2-aap-fn",
+                "overall": "FAIL",
+                "stages": [{"name": "speed", "status": "FAIL"}],
+                "base": same,
+                "cand": same,
+            }
+        ]
+    )
+    assert s["aa_fail_runs"] == 1 and s["aa_by_stage"] == {"speed:FAIL": 1}

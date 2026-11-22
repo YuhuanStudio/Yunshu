@@ -105,6 +105,26 @@ def _git_diff_names(base: str, cand: str) -> list[str] | None:
     return r.stdout.split() if r.returncode == 0 else None
 
 
+def equivalent_everywhere(results: list[dict], runtime_differs: bool) -> bool:
+    """True when EVERY probed mode passed refequiv with no request for speed pairs (decode and prefill dispatch traces identical, host
+    time within noise) and the arms share the runtime (no kernel source, lock or native diff): then no speed cell can move, declared or
+    not. A commit that forgot to declare itself a refactor gets the same cheap gate; anything else keeps its pairs (fails closed)."""
+    return (
+        bool(results)
+        and not runtime_differs
+        and all(
+            r.get("status") == "PASS"
+            and not r.get("speed_pairs")
+            and all(
+                isinstance(t, dict) and t.get("equal") is True
+                for t in (r.get("dispatch_trace") or {}).values()
+            )
+            and len(r.get("dispatch_trace") or {}) >= 2
+            for r in results
+        )
+    )
+
+
 PREFILL_STAGES = ("speed_ttft_long",)  # a gpuq cell stage that is only cold TTFT
 
 

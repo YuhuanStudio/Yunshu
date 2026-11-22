@@ -84,3 +84,57 @@ def test_a_failed_refequiv_ends_the_run_and_an_ordinary_commit_skips_the_gate(
     )
     cli, calls = _fake(monkeypatch, "refactor: x", [])
     assert cli._refactor_gate(_ns(cand_env=["A=1"])) is None and calls == []
+
+
+def _res(status="PASS", pairs=False, decode=True, prefill=True):
+    return {
+        "status": status,
+        "speed_pairs": pairs,
+        "dispatch_trace": {"decode": {"equal": decode}, "prefill": {"equal": prefill}},
+    }
+
+
+def test_equivalent_everywhere_skips_pairs_for_an_undeclared_commit_only_when_all_proofs_hold():
+    assert rg.equivalent_everywhere([_res(), _res()], runtime_differs=False)
+    assert not rg.equivalent_everywhere([], runtime_differs=False)
+    assert not rg.equivalent_everywhere(
+        [_res()], runtime_differs=True
+    )  # kernel body / lock may differ under an identical trace
+    assert not rg.equivalent_everywhere([_res(), _res(decode=False)], False)
+    assert not rg.equivalent_everywhere([_res(prefill=False)], False)
+    assert not rg.equivalent_everywhere([_res(pairs=True)], False)
+    assert not rg.equivalent_everywhere([_res(status="INCONCLUSIVE")], False)
+    assert not rg.equivalent_everywhere(
+        [
+            {
+                "status": "PASS",
+                "speed_pairs": False,
+                "dispatch_trace": {"prefill": {"equal": True}},
+            }
+        ],
+        False,
+    )  # a missing decode trace proves nothing
+
+
+def test_the_proxy_gate_skips_every_speed_stage_of_an_undeclared_commit_with_identical_traces(
+    monkeypatch,
+):
+    cli, calls = _fake(monkeypatch, "perf: touch up", [_res(), _res()])
+    monkeypatch.setattr(rg, "runtime_may_differ", lambda *a, **k: False)
+    a = _ns(suite="smoke,identity,speed,conc")
+    cli._prefill_proxy_gate(a)
+    assert a.skip_stages == ("speed", "conc")
+    # a differing runtime (kernel source) keeps the pairs
+    monkeypatch.setattr(rg, "runtime_may_differ", lambda *a, **k: True)
+    b = _ns(suite="smoke,identity,speed,conc")
+    cli._prefill_proxy_gate(b)
+    assert not getattr(b, "skip_stages", ()) or "speed" not in b.skip_stages
+
+
+def test_a_named_gpu_session_gets_the_owners_label_prefix():
+    from yunshu_verify import queue
+
+    assert (
+        queue.session_label("verify2-nightly", "m1", "run-abc") == "verify2-nightly-m1"
+    )
+    assert queue.session_label(None, "m1", "20261122-1-x" * 4).startswith("verify-m1-")

@@ -415,7 +415,10 @@ def cmd_gpu(a) -> int:
     items = manifest.build()
     store = ResultStore(a.results)
     started = time.time()
-    run_id = runner.new_run_id(runner.git_state()[0], entry["id"])
+    run_id = runner.new_run_id(
+        runner.git_state()[0],
+        f"{a.label}-{entry['id']}" if getattr(a, "label", None) else entry["id"],
+    )
     done_cells: list[dict] = []
     sessions: dict[str, str] = {}
 
@@ -455,6 +458,7 @@ def cmd_gpu(a) -> int:
         timing=a.timing,
         record_golden=a.record_golden,
         cost=getattr(a, "cost", None),
+        label=getattr(a, "label", None),
     )
     return _finish(
         store,
@@ -819,6 +823,14 @@ def _prefill_proxy_gate(a) -> None:
         print("yunshu-verify ab: prefill proxy gave no result: full speed stages")
         return
     a.proxy_gpu_s = sum(float(r.get("wall_s") or 0) for r in results)
+    if refactorgate.equivalent_everywhere(
+        results, refactorgate.runtime_may_differ(a.base, a.cand)
+    ) and not (a.env or a.base_env or a.cand_env):
+        a.skip_stages = tuple(s for s in stages if s in refactorgate.SPEED_STAGES)
+        print(
+            "yunshu-verify ab: dispatch traces (decode and prefill) identical, host time within noise, same runtime: every speed stage skipped (use --no-refequiv to force the wall pairs)"
+        )
+        return
     kinds, skip_stages, why = refactorgate.prefill_skips(
         stages,
         results,
@@ -1442,6 +1454,10 @@ def main(argv: list[str] | None = None) -> int:
         help="verification cost tier: only the cells whose declared cost is at most this (0 CPU in-process, 1 tiny checkpoint, 2 real model); a tiny:// model runs cost 1 at most anyway",
     )
     g.add_argument("--priority", type=int, default=3)
+    g.add_argument(
+        "--label",
+        help="gpuq job label prefix (the job is named <label>-<model>; gpuq refuses a duplicate active label), e.g. verify2-nightly",
+    )
     g.add_argument(
         "--timing",
         action="store_true",

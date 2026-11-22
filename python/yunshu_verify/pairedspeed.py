@@ -34,10 +34,6 @@ from .executors.identity import notes_text
 TOL_PCT = 2.0  # a candidate may be this much worse (percent) and still pass
 MIN_PAIRS = 10  # no decision before this many paired blocks
 MIN_GROUPS = 4  # ... or, with one arm resident at a time, this many arm swaps
-WIDTH_PCT = {
-    "decode": 1.5,
-    "ttft": 3.0,
-}  # sampling stops when the CI half-width is this narrow (percent)
 CHECK_EVERY = 4  # blocks between interval checks
 BOOT = 2000  # bootstrap resamples
 CONF = 0.95
@@ -292,14 +288,25 @@ def fit_targets(
     return fitted
 
 
+# One arm resident at a time (a model that cannot be held twice): a short warm-cache TTFT (25 to 150 ms) is a request right after a load, and its
+# time climbs with the repeat index in BOTH arms (Flash-Next A/A: 60 -> 270 ms inside one residency, 35 ms flat once the machine settles), so
+# the per-residency delta is 100 to 250 % IQR (median MDE 6 %, drift verdict in 4 of 62 cells). No sample count fixes a non-stationary
+# level that differs between the arms' residencies. The cell is excluded (listed in verdict.json); the engine counters in the probe stage
+# and the dispatch-trace gate carry the warm-path signal for such models. A long warm cell (a prefill-sized request) is kept.
+SWAP_EXCLUDED = ("ttft_warm",)
+SWAP_EXCLUDED_WHY = "non-stationary after a load (rises with the repeat index in both arms), not measurable with one arm resident"
+
+
 def default_workloads(
     sizes: Iterable[int] = DEFAULT_TOKENS,
     decode_pairs: int = 60,
     bodies: Iterable[str] = (),
+    resident: bool = True,
 ) -> list[Workload]:
     out = [Workload("decode", 0, decode_pairs, tag=t) for t in PROMPTS]
     for n in sizes:
-        out.append(Workload("ttft_warm", n, LONG_MAX_PAIRS if is_long(n) else 80))
+        if resident or is_long(n):  # see SWAP_EXCLUDED
+            out.append(Workload("ttft_warm", n, LONG_MAX_PAIRS if is_long(n) else 80))
         if (
             n >= PREFIX_MIN_TOKENS
         ):  # a hybrid model snapshots every 2048 tokens: a shorter prefix is not reusable with a new tail
@@ -322,13 +329,48 @@ def deltas_pct(base: list[float], cand: list[float]) -> list[float]:
     return [(c / b - 1.0) * 100.0 for b, c in zip(base, cand, strict=True) if b > 0]
 
 
+EXACT_BELOW = 8  # a percentile bootstrap of the median under-covers at a handful of samples (n=4 spans about 87 %): below this the order-statistic interval is used
+
+
+def exact_median_ci(xs: list[float], conf: float = CONF) -> tuple[float, float]:
+    """Distribution-free interval of the median from order statistics: [x_(k), x_(n+1-k)] with the largest k whose coverage is at least
+    ``conf``. Unbounded when even [min, max] covers less (n < 6 at 95 %): too few samples cannot decide anything."""
+    n = len(xs)
+    alpha = (1 - conf) / 2
+    k, tail = 0, 0.0
+    for j in range(n):
+        tail += math.comb(n, j) / 2**n
+        if tail > alpha:
+            break
+        k = j + 1
+    if k < 1:
+        return (-math.inf, math.inf)
+    ordered = sorted(xs)
+    return (ordered[k - 1], ordered[n - k])
+
+
+def halved_estimate(
+    first: list[float], second: list[float], conf: float = CONF
+) -> dict:
+    """The effect of a candidate when both servers were reloaded in REVERSED order half-way: the process bias of whichever arm loaded first
+    adds to the delta in one half and subtracts in the other, so the mean of the halves' medians is the effect and half their difference is
+    the bias (A/A 27B: a steady +1 % decode delta of the second-loaded arm). The interval is the mean of the halves' bootstrap bounds."""
+    m1, m2 = statistics.median(first), statistics.median(second)
+    (l1, h1), (l2, h2) = bootstrap_ci(first, conf), bootstrap_ci(second, conf)
+    return {
+        "effect": (m1 + m2) / 2.0,
+        "bias": (m1 - m2) / 2.0,
+        "ci": ((l1 + l2) / 2.0, (h1 + h2) / 2.0),
+    }
+
+
 def bootstrap_ci(
     xs: list[float], conf: float = CONF, boot: int = BOOT, seed: int = 1
 ) -> tuple[float, float]:
     """Percentile bootstrap interval of the median (deterministic for a given input)."""
     n = len(xs)
-    if n < 3:
-        return (-math.inf, math.inf)
+    if n < EXACT_BELOW:
+        return exact_median_ci(xs, conf)
     rng = random.Random(seed)
     meds = sorted(statistics.median(rng.choices(xs, k=n)) for _ in range(boot))
     lo = meds[int((1 - conf) / 2 * boot)]
@@ -701,13 +743,15 @@ class Run:
     )  # the server's own prompt count of each sampled request (the measured size)
 
 
-def ready(w: Workload, row: dict) -> bool:
-    """The interval is as narrow as the decision needs. The verdict is read once, from the final interval: stopping on the first interval
-    that happens to clear the tolerance would inflate the 95 %."""
+def ready(w: Workload, row: dict, tol_pct: float = TOL_PCT) -> bool:
+    """Sampling can stop: the interval is already narrower than half the tolerance, so more samples would only confirm that the effect
+    sits on the tolerance itself (a decided cell stops through the 99 % early rule). A cell that drifts is void and stops at once. A fixed width target above the tolerance
+    (ttft 3 % against 2 %) stopped cells that could not yet decide and reported them as 'narrow enough' (A/A: 27B warm TTFT, 2.83 %).
+    The verdict is read once, from the final interval: stopping on the first interval that happens to clear the tolerance would inflate the 95 %."""
     mde = row.get("mde_pct")
-    return (
-        mde is not None and mde <= WIDTH_PCT["decode" if w.higher_is_better else "ttft"]
-    )
+    if row.get("verdict") == "drift":
+        return True
+    return mde is not None and mde <= tol_pct / 2.0
 
 
 EARLY_CONF = 0.99  # peeking at every block spends alpha: an early stop on a decisive three-valued verdict needs this wider interval
@@ -743,7 +787,11 @@ def decide(
         p = run.pairs[w.name]
         row = summarize(w, p["base"], p["cand"], tol_pct, group)
         early = decisive_early(w, p["base"], p["cand"], tol_pct, group)
-        if ready(w, row):
+        if row["verdict"] == "drift":
+            run.stopped[w.name] = (
+                f"drift after {row['n_pairs']} {'pairs' if group == 1 else 'arm swaps'}: the number moves with the repeat index, more samples cannot fix it"
+            )
+        elif ready(w, row, tol_pct):
             run.stopped[w.name] = (
                 f"interval narrow enough after {row['n_pairs']} {'pairs' if group == 1 else 'arm swaps'}"
             )
@@ -889,14 +937,22 @@ def run_pairs(
 
 
 def overall(rows: list[dict]) -> tuple[str, list[str]]:
-    """PASS / FAIL / INCONCLUSIVE and the lines that say why."""
-    drifting = [
-        f"DRIFT {r['metric']}: {a} arm {f['growth_pct']:+.0f}% from the earlier to the later repeats (Spearman {f['rho']:+.2f}, segments {f['segments']}): state accumulates per repeat in the engine; the verdict is void"
-        for r in rows
-        if r["verdict"] == "drift"
-        for a, f in (r.get("drift") or {}).items()
-    ]
-    bad = drifting + [
+    """PASS / FAIL / INCONCLUSIVE and the lines that say why. A drift in the candidate arm alone is the candidate's state growing per
+    repeat (FAIL); a drift in both arms (an A/A shows it) or in the base alone is the machine or the protocol, not the change: the cell is
+    void (INCONCLUSIVE), never a regression."""
+    cand_drift: list[str] = []
+    void_drift: list[str] = []
+    for r in rows:
+        if r["verdict"] != "drift":
+            continue
+        d = r.get("drift") or {}
+        for a, f in d.items():
+            line = (
+                f"DRIFT {r['metric']}: {a} arm {f['growth_pct']:+.0f}% from the earlier to the later repeats (Spearman {f['rho']:+.2f}, segments {f['segments']}): "
+                "state accumulates per repeat in the engine; the verdict is void"
+            )
+            (cand_drift if set(d) == {"cand"} else void_drift).append(line)
+    bad = cand_drift + [
         f"{r['metric']}: {r['worse_pct']:+.1f}% worse (CI of worseness {r['worse_ci_pct']}, {r['n_pairs']} pairs, tolerance {r['tol_pct']}%)"
         for r in rows
         if r["verdict"] == "regression"
@@ -908,11 +964,15 @@ def overall(rows: list[dict]) -> tuple[str, list[str]]:
         for r in rows
         if r["verdict"] == "invalid"
     ]
-    inc = inv + [
-        f"{r['metric']}: not decided after {r['n_pairs']} pairs (delta {r.get('delta_pct')}% CI {r.get('ci_pct')}, minimum detectable effect +-{r.get('mde_pct')}%; stopped: {r.get('stopped')})"
-        for r in rows
-        if r["verdict"] == "inconclusive"
-    ]
+    inc = (
+        void_drift
+        + inv
+        + [
+            f"{r['metric']}: not decided after {r['n_pairs']} pairs (delta {r.get('delta_pct')}% CI {r.get('ci_pct')}, minimum detectable effect +-{r.get('mde_pct')}%; stopped: {r.get('stopped')})"
+            for r in rows
+            if r["verdict"] == "inconclusive"
+        ]
+    )
     return ("INCONCLUSIVE", inc) if inc else ("PASS", [])
 
 

@@ -450,6 +450,17 @@ them. FLOPs are not modeled.
 Default gate: `yunshu-verify ab` runs `refequiv` first for a candidate commit whose subject starts `refactor` (or `refactor(scope):`) or
 that carries a `Lossless: yes` line (`--refactor` forces it, `--no-refequiv` skips it; skipped when the arms differ by environment). A
 FAIL ends the run; a PASS that needs no speed pairs drops the speed stages from the suite (`python/yunshu_verify/refactorgate.py`).
+**The one command for a mechanical refactor or any change meant to be lossless** (no end-to-end speed pairs unless a difference is found):
+
+```bash
+scripts/dev/yunshu-verify ab --base <merge-base> --cand <commit> --model qwen3.8-27b-oq4e-mtp --suite identity,apc --refactor
+```
+
+`--refactor` (or the `refactor:` subject / `Lossless: yes` trailer) runs the dispatch-trace and host-time gate first. Without any
+declaration, a suite that contains a speed stage still runs one refequiv probe first: when the decode and prefill dispatch traces are
+identical, host time is within noise and the arms differ in no kernel source, lock or native file, every speed stage is skipped
+(`--no-refequiv` forces the wall pairs); a differing trace, an unclear host time or a kernel-source diff runs the pairs as given.
+
 Both arms run in the harness interpreter, so base and candidate must run on the same MLX (a tree older than an MLX swap may not even
 compile its Metal kernels against the new MLX: compare commits from the same side of the swap). Draft depth is pinned in the worker
 (`CostCurve.observe` and `chain_ms` neutralised), and a function called at most once per window (a lazy cache refresh) never decides the
