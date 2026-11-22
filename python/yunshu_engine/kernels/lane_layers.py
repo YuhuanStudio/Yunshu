@@ -25,6 +25,10 @@ from typing import Any
 
 import mlx.core as mx
 
+from .patching import PatchSet
+
+_PATCHES = PatchSet()
+
 logger = logging.getLogger(__name__)
 
 FLUSH_LAYERS = 8
@@ -107,11 +111,19 @@ def install(qmm: Any) -> bool:
             mx.async_eval(hidden)
         return hidden
 
-    verifier._model = _model
-    verifier._layer = _layer
+    _PATCHES.setattr(verifier, "_model", _model)
+    _PATCHES.setattr(verifier, "_layer", _layer)
     _STATE["installed"] = True
     logger.info("lane layers: fused add+norm, flush every %d layers", FLUSH_LAYERS)
     return True
 
 
 __all__ = ["install"]
+
+
+def uninstall() -> None:
+    """Put back the verifier's own ``_model`` / ``_layer``."""
+    _PATCHES.restore()
+    _STATE["installed"] = False
+    _STATE["next_norm"] = None
+    _STATE["normed"] = None

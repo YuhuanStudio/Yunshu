@@ -34,7 +34,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from yunshu_engine.kernels.patching import PatchSet
+
 _STATE: dict = {"installed": False}
+_PATCHES = PatchSet()
 
 
 def context_window(drafter: Any) -> int | None:
@@ -174,7 +177,7 @@ def _install_context_window() -> None:
             return original_attention(self, *args, **kwargs)
         return _masked_attention(self, *args, **kwargs)
 
-    DFlashAttention.__call__ = attention
+    _PATCHES.setattr(DFlashAttention, "__call__", attention)
     orig_hidden = DFlashDraftModel._hidden
 
     def _hidden(self, inputs, target_hidden, cache):
@@ -193,7 +196,7 @@ def _install_context_window() -> None:
                 c.offset += skip
         return orig_hidden(self, inputs, target_hidden, cache)
 
-    DFlashDraftModel._hidden = _hidden
+    _PATCHES.setattr(DFlashDraftModel, "_hidden", _hidden)
 
     prefill_cls = spec_utils.SpeculativePrefill
     orig_init = prefill_cls.__init__
@@ -222,8 +225,8 @@ def _install_context_window() -> None:
                     del self.chunks[:index]
                 break
 
-    prefill_cls.__init__ = __init__
-    prefill_cls.append = append
+    _PATCHES.setattr(prefill_cls, "__init__", __init__)
+    _PATCHES.setattr(prefill_cls, "append", append)
 
 
 def install(language_model: Any = None) -> bool:
@@ -236,7 +239,11 @@ def install(language_model: Any = None) -> bool:
         and callable(getattr(cls, "speculative_argmax_from_hidden", None))
         and not hasattr(cls, "speculative_verify_dflash_hidden")
     ):
-        cls.speculative_verify_dflash_hidden = _speculative_verify_dflash_hidden
+        _PATCHES.setattr(
+            cls,
+            "speculative_verify_dflash_hidden",
+            _speculative_verify_dflash_hidden,
+        )
     if _STATE["installed"]:
         return True
     _install_context_window()
@@ -257,4 +264,10 @@ def install(language_model: Any = None) -> bool:
     return True
 
 
-__all__ = ["context_window", "install"]
+def uninstall() -> None:
+    """Put back the DFlash drafter classes and any verify hook ``install`` added."""
+    _PATCHES.restore()
+    _STATE["installed"] = False
+
+
+__all__ = ["context_window", "install", "uninstall"]

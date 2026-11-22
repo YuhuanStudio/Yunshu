@@ -23,7 +23,10 @@ import mlx.core as mx
 
 from ..blocks.linear import LaneLinear
 from . import arming, gdn_prefill
+from .patching import PatchSet
 from .tensorfold import lane_qmm as q
+
+_PATCHES = PatchSet()
 
 logger = logging.getLogger(__name__)
 MAX_MEMBERS = 4
@@ -284,7 +287,12 @@ def install_qwen4() -> bool:
         out = grouped_linears(linears, x)
         return out if out is not None else original(self, linears, x)
 
-    cls._linears = _linears
-    cls._yunshu_grouped_linears = True
+    _PATCHES.setattr(cls, "_linears", _linears)
+    _PATCHES.setattr(cls, "_yunshu_grouped_linears", True)
     logger.info("lane columns: Qwen4 mixers' projections grouped per launch")
     return True
+
+
+def uninstall_qwen4() -> None:
+    """Put back the Qwen4 verifier's own ``_linears``."""
+    _PATCHES.restore()

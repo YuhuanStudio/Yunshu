@@ -21,6 +21,9 @@ from typing import Any
 import mlx.core as mx
 
 from yunshu_engine.blocks import attn_chain
+from yunshu_engine.kernels.patching import PatchSet
+
+_PATCHES = PatchSet()
 
 logger = logging.getLogger(__name__)
 COUNTS = {"dense": 0, "sparse": 0}
@@ -114,5 +117,11 @@ def install() -> None:
     new_dense = rebuilt(dense, "q_proj_output", "dense")
     new_sparse = rebuilt(sparse, "q_proj", "sparse")
     ORIGINAL.update(dense=dense, sparse=sparse)
-    cls._attention = new_dense
-    cls._qsa_attention = new_sparse
+    _PATCHES.setattr(cls, "_attention", new_dense)
+    _PATCHES.setattr(cls, "_qsa_attention", new_sparse)
+
+
+def uninstall() -> None:
+    """Put back the forward class's own attention methods."""
+    _PATCHES.restore()
+    ORIGINAL.clear()

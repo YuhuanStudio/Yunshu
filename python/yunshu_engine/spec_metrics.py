@@ -9,9 +9,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from .kernels.patching import PatchSet
+
 _active: Any = None
 _totals: dict[str, Any] = {}
 _original: Any = None
+_PATCHES = PatchSet()
 
 
 def bind(stats: Any) -> None:
@@ -121,5 +124,12 @@ def install():
             name.startswith("mlx_vlm.speculative")
             and getattr(module, "_record_speculative_round", None) is _original
         ):
-            module._record_speculative_round = record
-    common._record_speculative_round = record
+            _PATCHES.setattr(module, "_record_speculative_round", record)
+    _PATCHES.setattr(common, "_record_speculative_round", record)
+
+
+def uninstall() -> None:
+    """Put back every upstream ``_record_speculative_round`` binding."""
+    global _original
+    _PATCHES.restore()
+    _original = None

@@ -785,6 +785,119 @@ def _note_per_row(linear: nn.QuantizedLinear, x: mx.array, rows: int) -> None:
     )
 
 
+# MLX's small-K one-row path (``qmv_quad``): K in {64, 128}, power-of-two bits, no global scale. A quadgroup of 4 lanes
+# owns one output column, each lane takes K / 4 inputs, the 8 columns a quadgroup owns share one input load, and the
+# lanes combine with ``quad_sum``. The tile is row independent (the grid's x axis is the row), so running it over
+# ``rows`` rows gives row r the bits of ``quantized_matmul(x[r:r+1])``; no other transcribed traversal does.
+_QUAD_BITS = (4, 8)
+_QUAD_COLS = 64  # 8 quadgroups x 8 results
+QUAD_STATS = {"calls": 0}
+
+_QUAD_SOURCE = r"""
+    const int row = int(threadgroup_position_in_grid.x);
+    const uint lane = thread_index_in_simdgroup;
+    const int quad_gid = int(lane) / 4;
+    const int quad_lid = int(lane) % 4;
+    constexpr int D = K_SIZE;
+    constexpr int PPT = VALUES_PER_THREAD / PACK_FACTOR;
+    constexpr int IN_W = D / PACK_FACTOR;
+    constexpr int IN_G = D / GS;
+    const int out_row = int(threadgroup_position_in_grid.y) * 64 + quad_gid;
+    const device uint32_t* wp = w + out_row * IN_W + quad_lid * PPT;
+    const device T* sp = scales + out_row * IN_G + quad_lid / SCALE_STEP_PER_THREAD;
+    const device T* bp = biases + out_row * IN_G + quad_lid / SCALE_STEP_PER_THREAD;
+    const device T* xp = x + row * D + quad_lid * VALUES_PER_THREAD;
+    float x_thread[VALUES_PER_THREAD];
+    float result[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    float sum = load_vector<T>(xp, x_thread);
+    for (int r = 0; r < 8; r++) {
+      auto wl = (const device uint8_t*)(wp + r * IN_W * 8);
+      float s = sp[r * IN_G * 8];
+      float b = bp[r * IN_G * 8];
+      if (r * 8 + out_row < N_SIZE) {
+        result[r] += qdot_n(wl, x_thread, s, b, sum, VALUES_PER_THREAD);
+      }
+    }
+    for (int r = 0; r < 8; r++) {
+      result[r] = quad_sum(result[r]);
+      if (quad_lid == 0 && r * 8 + out_row < N_SIZE) {
+        y[row * N_SIZE + out_row + r * 8] = static_cast<T>(result[r]);
+      }
+    }
+"""
+
+
+def _quad_header(bits: int, group_size: int, k: int) -> str:
+    text = _HEADER.replace(
+        "constant constexpr int VALUES_PER_THREAD = PACK_FACTOR * PACKS_PER_THREAD;",
+        f"constant constexpr int VALUES_PER_THREAD = {k // 4};",
+    )
+    assert f"VALUES_PER_THREAD = {k // 4};" in text
+    return text.replace("__BITS__", str(bits)).replace("__GS__", str(group_size)).replace("__FAST__", "0")
+
+
+@cache
+def _quad_kernel(bits: int, group_size: int, k: int):
+    return mx.fast.metal_kernel(
+        name=f"omlx_row_exact_quad_b{bits}_gs{group_size}_k{k}",
+        input_names=["x", "w", "scales", "biases"],
+        output_names=["y"],
+        header=_quad_header(bits, group_size, k),
+        source=_QUAD_SOURCE,
+    )
+
+
+def quad_supported(bits: int, group_size: int, k: int, mode: str, has_biases: bool, dtype, scale_dtype) -> bool:
+    """Whether the quad tile reproduces MLX's one-row call for this projection (admission only; no GPU)."""
+    return (
+        VARIANT != "q4"
+        and k in STOCK_QUAD_K
+        and mode == "affine"
+        and bits in _QUAD_BITS
+        and group_size in _GROUP_SIZES
+        and has_biases
+        and dtype in (mx.bfloat16, mx.float16)
+        and scale_dtype == dtype
+        and group_size % (k // 4) == 0
+    )
+
+
+def quad_linear(linear: nn.QuantizedLinear, flat: mx.array) -> mx.array:
+    """``linear`` over ``flat`` [rows, K] on the quad tile (call only after ``quad_supported``)."""
+    QUAD_STATS["calls"] += 1
+    rows, k = int(flat.shape[0]), int(flat.shape[1])
+    n = int(linear.weight.shape[0])
+    kernel = _quad_kernel(int(linear.bits), int(linear.group_size), k)
+    return cast(
+        mx.array,
+        kernel(
+            inputs=[flat, linear.weight, linear.scales, linear.biases],
+            template=[("T", flat.dtype), ("K_SIZE", k), ("N_SIZE", n)],
+            grid=(32 * rows, (n + _QUAD_COLS - 1) // _QUAD_COLS, 1),
+            threadgroup=(32, 1, 1),
+            output_shapes=[(rows, n)],
+            output_dtypes=[flat.dtype],
+        )[0],
+    )
+
+
+def _quad_ok(linear: nn.QuantizedLinear, x: mx.array) -> bool:
+    return (
+        getattr(linear, "biases", None) is not None
+        and x.shape[-1] in STOCK_QUAD_K
+        and quad_supported(
+            int(linear.bits),
+            int(linear.group_size),
+            int(x.shape[-1]),
+            getattr(linear, "mode", "affine"),
+            True,
+            x.dtype,
+            linear.scales.dtype,
+        )
+        and int(linear.scales.shape[-1]) * int(linear.group_size) == int(x.shape[-1])
+    )
+
+
 def quantized_linear(linear: nn.QuantizedLinear, x: mx.array) -> mx.array:
     """``linear(x)`` for ``x`` of shape [..., K], each row with one-row arithmetic.
 
@@ -799,6 +912,11 @@ def quantized_linear(linear: nn.QuantizedLinear, x: mx.array) -> mx.array:
     if rows <= 1:
         return cast(mx.array, linear(x))
     flat = x.reshape(rows, x.shape[-1])
+    if VARIANT != "q4" and _quad_ok(linear, x):
+        y = quad_linear(linear, flat)
+        if "bias" in linear:
+            y = y + linear["bias"]
+        return cast(mx.array, y.reshape(*lead, -1))
     plan = _plan(linear, x, rows)
     if plan is None:
         _note_per_row(linear, x, rows)

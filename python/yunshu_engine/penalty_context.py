@@ -9,7 +9,10 @@ context is the whole prompt either way: hit == miss.
 
 from __future__ import annotations
 
+from .kernels.patching import PatchSet
+
 _STATE = {"installed": False}
+_PATCHES = PatchSet()
 
 
 def full_context(batch) -> None:
@@ -39,7 +42,13 @@ def install(cls=None) -> bool:
         original(self, *args, **kwargs)
         full_context(self)
 
-    cls.__init__ = __init__
+    _PATCHES.setattr(cls, "__init__", __init__)
     if cls.__module__.startswith("mlx_vlm"):
         _STATE["installed"] = True
     return True
+
+
+def uninstall() -> None:
+    """Put back the prefill batch's own ``__init__``."""
+    _PATCHES.restore()
+    _STATE["installed"] = False

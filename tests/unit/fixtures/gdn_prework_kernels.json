@@ -70,7 +70,8 @@
    "qwen4_decode_norm_gate_fused",
    "qwen4_decode_prework_fused",
    "qwen4_decode_step_fused",
-   "qwen4_verify_step_fused"
+   "qwen4_verify_step_fused",
+   "uninstall_qwen35_gdn_prework_patch"
   ],
   "kernels": [
    {
@@ -301,7 +302,8 @@
    "qwen4_decode_norm_gate_fused",
    "qwen4_decode_prework_fused",
    "qwen4_decode_step_fused",
-   "qwen4_verify_step_fused"
+   "qwen4_verify_step_fused",
+   "uninstall_qwen35_gdn_prework_patch"
   ],
   "kernels": [
    {

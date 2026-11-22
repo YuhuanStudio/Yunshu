@@ -18,7 +18,10 @@ from __future__ import annotations
 
 import logging
 
+from .kernels.patching import PatchSet
+
 logger = logging.getLogger(__name__)
+_PATCHES = PatchSet()
 
 _MODULES = (
     "mlx_vlm.models.gemma4.processing_gemma4",
@@ -79,8 +82,13 @@ def install() -> list[str]:
                 return channels_last_if_pil(image, _orig)
             return _orig(image, *args, **kwargs)
 
-        setattr(module, "to_numpy_array", _to_numpy)  # noqa: B010 - a module attribute, not typed
-        setattr(module, "infer_channel_dimension_format", _infer)  # noqa: B010
-        setattr(module, "_yunshu_pil_channels_last", True)  # noqa: B010
+        _PATCHES.setattr(module, "to_numpy_array", _to_numpy)
+        _PATCHES.setattr(module, "infer_channel_dimension_format", _infer)
+        _PATCHES.setattr(module, "_yunshu_pil_channels_last", True)
         patched.append(name)
     return patched
+
+
+def uninstall() -> None:
+    """Put back both processor modules' own helpers."""
+    _PATCHES.restore()

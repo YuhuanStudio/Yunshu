@@ -121,15 +121,18 @@ def test_tied_quantized_head_window_equals_one_token_calls():
         assert mx.array_equal(emb.as_linear(x), want)
 
 
-def test_unsupported_layout_runs_per_row_and_is_counted():
+def test_quad_k_layout_takes_the_quad_tile_not_a_per_row_fallback():
+    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
+
     lin, x = (
         _qlinear(k=64, n=256),
         _x(4, k=64),
-    )  # K=64: stock one-row dispatch the kernel does not transcribe
+    )  # K=64: MLX's qmv_quad one-row dispatch, served by the quad tile
     want = _rows(lin, x)
     window_rows.mark(lin)
+    before = row_exact_qmv.QUAD_STATS["calls"]
     assert mx.array_equal(_window(lin, x), want)
-    assert fallbacks.counts().get("row_exact_qmv_layout", {}).get("count", 0) >= 1
+    assert row_exact_qmv.QUAD_STATS["calls"] > before
 
 
 def test_dense_linear_runs_per_row_and_is_counted():

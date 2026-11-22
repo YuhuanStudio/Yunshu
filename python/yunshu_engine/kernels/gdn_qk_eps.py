@@ -16,6 +16,10 @@ from functools import cache
 
 import mlx.core as mx
 
+from .patching import PatchSet
+
+_PATCHES = PatchSet()
+
 logger = logging.getLogger(__name__)
 
 BASE_EPS = 1e-6  # lossless pre-upgrade arithmetic
@@ -58,8 +62,8 @@ def install_lossless_default() -> bool:
             k, None, BASE_EPS
         )
 
-    cls._normalize_qk = normalize
-    cls._yunshu_lossless_qk_default = True
+    _PATCHES.setattr(cls, "_normalize_qk", normalize)
+    _PATCHES.setattr(cls, "_yunshu_lossless_qk_default", True)
     qk_norm_kind.cache_clear()
     return True
 
@@ -137,3 +141,9 @@ def expression(head_dim: str | int = HEAD_DIM, kind: str | None = None) -> str:
 def render(source: str, head_dim: str | int = HEAD_DIM) -> str:
     """``source`` with the epsilon marker replaced by the installed upstream's expression."""
     return source.replace(MARKER, expression(head_dim))
+
+
+def uninstall_lossless_default() -> None:
+    """Put back the upstream q/k normalization."""
+    _PATCHES.restore()
+    qk_norm_kind.cache_clear()

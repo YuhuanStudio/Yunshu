@@ -35,6 +35,8 @@ from typing import Any, cast
 import mlx.core as mx
 import mlx.nn as nn
 
+from yunshu_engine.kernels.patching import PatchSet
+
 logger = logging.getLogger(__name__)
 
 TILE_N = 128
@@ -815,6 +817,9 @@ def enabled(model: Any, mtp_engaged: bool = False) -> bool:
         return False
 
 
+_PATCHES = PatchSet()
+
+
 def apply(verifier_cls) -> bool:
     """Serve same-store projection tuples of the verifier in one dispatch."""
     if getattr(verifier_cls, "_omlx_packed_linear", False):
@@ -834,6 +839,11 @@ def apply(verifier_cls) -> bool:
             return original_linears(self, linears, x)
         return head + tuple(original_linears(self, linears[len(packed) :], x))
 
-    verifier_cls._linears = _linears
-    verifier_cls._omlx_packed_linear = True
+    _PATCHES.setattr(verifier_cls, "_linears", _linears)
+    _PATCHES.setattr(verifier_cls, "_omlx_packed_linear", True)
     return True
+
+
+def uninstall() -> None:
+    """Put back the verifier's own ``_linears``."""
+    _PATCHES.restore()

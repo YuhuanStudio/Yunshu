@@ -50,3 +50,21 @@ def test_group_and_one_row_paths_decline():
         is None
     )
     assert frozenset({64, 128}) == rq.STOCK_QUAD_K
+
+
+@pytest.mark.parametrize(
+    ("k", "bits", "gs", "n"),
+    [(128, 8, 64, 200), (128, 4, 32, 64), (64, 8, 64, 130), (64, 4, 64, 8)],
+)
+@pytest.mark.parametrize("rows", [2, 5, 8, 11])
+def test_quad_tile_equals_the_one_row_stock_call(k, bits, gs, n, rows):
+    lin = nn.Linear(k, n, bias=False)
+    lin.weight = (mx.random.normal((n, k)) * 0.05).astype(mx.bfloat16)
+    q = nn.QuantizedLinear.from_linear(lin, group_size=gs, bits=bits)
+    q.set_dtype(mx.bfloat16)
+    x = (mx.random.normal((1, rows, k)) * 0.7).astype(mx.bfloat16)
+    before = rq.QUAD_STATS["calls"]
+    out = rq.quantized_linear(q, x)
+    assert rq.QUAD_STATS["calls"] == before + 1  # the quad tile engaged
+    for r in range(rows):
+        assert mx.array_equal(out[:, r : r + 1], q(x[:, r : r + 1])).item()

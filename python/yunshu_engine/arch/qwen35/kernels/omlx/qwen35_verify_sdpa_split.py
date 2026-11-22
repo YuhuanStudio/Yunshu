@@ -45,10 +45,12 @@ import mlx.core as mx
 
 from yunshu_engine.arch.qwen35.kernels.omlx.qwen35_verify_qmm import is_row_exact_armed
 from yunshu_engine.kernels import gpu_probe, scope
+from yunshu_engine.kernels.patching import PatchSet
 
 logger = logging.getLogger(__name__)
 
 _PATCHED = False
+_PATCHES = PatchSet()
 _ENGAGED_LOGGED: set[int] = set()
 # Set per loaded model: Flash-Next / Qwen4 verify reaches this seam through mlx-vlm's batch-invariant
 # verifier for its dense (pre-QSA) positions, and only the row-exact plan equals its serial decode.
@@ -767,7 +769,16 @@ def apply_qwen35_verify_sdpa_split_patch() -> bool:
                 _note_split_miss(queries, keys)
         return original(queries, keys, values, cache=cache, scale=scale, mask=mask)
 
-    q35_lang._qwen3_5_left_padded_attention = patched_target_verify_attention
+    _PATCHES.setattr(
+        q35_lang, "_qwen3_5_left_padded_attention", patched_target_verify_attention
+    )
     _PATCHED = True
     logger.info("Qwen3.5/3.6 verify-width causal vector attention patch applied")
     return True
+
+
+def uninstall_qwen35_verify_sdpa_split_patch() -> None:
+    """Put back the module's own left-padded attention."""
+    global _PATCHED
+    _PATCHES.restore()
+    _PATCHED = False

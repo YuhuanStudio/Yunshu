@@ -73,6 +73,8 @@ import logging
 import threading
 from typing import Any, cast
 
+from yunshu_engine.kernels.patching import PatchSet
+
 logger = logging.getLogger(__name__)
 
 _KERNEL_CACHE: dict = {}
@@ -1041,6 +1043,7 @@ def vk_eligible(M: int, K: int, N: int, bits: int, group_size: int, dtype) -> bo
 # ---------------------------------------------------------------------------
 
 _QL_PATCHED = False
+_PATCHES = PatchSet()
 
 
 def _sg8_group_source(ns: tuple, bits: tuple, half: bool = False) -> str:
@@ -1266,7 +1269,7 @@ def _patch_verify_grouped_linears() -> None:
         return original(self, linears, x)
 
     _linears._omlx_sg8_group = True  # type: ignore[attr-defined]  # patch marker
-    Qwen3_5BatchInvariantForward._linears = _linears
+    _PATCHES.setattr(Qwen3_5BatchInvariantForward, "_linears", _linears)
 
 
 def _patch_verify_swiglu() -> None:
@@ -1301,7 +1304,7 @@ def _patch_verify_swiglu() -> None:
         return original(self, feed_forward, x)
 
     _feed_forward._omlx_sg8_swiglu = True  # type: ignore[attr-defined]  # patch marker
-    Qwen3_5BatchInvariantForward._feed_forward = _feed_forward
+    _PATCHES.setattr(Qwen3_5BatchInvariantForward, "_feed_forward", _feed_forward)
 
 
 _FLUSH_LAYERS = 8
@@ -1487,8 +1490,8 @@ def _patch_verify_layer_flush() -> None:
 
     _model._omlx_flush = True  # type: ignore[attr-defined]  # patch marker
     _layer._omlx_flush = True  # type: ignore[attr-defined]  # patch marker
-    Qwen3_5BatchInvariantForward._layer = _layer
-    Qwen3_5BatchInvariantForward._model = _model
+    _PATCHES.setattr(Qwen3_5BatchInvariantForward, "_layer", _layer)
+    _PATCHES.setattr(Qwen3_5BatchInvariantForward, "_model", _model)
 
 
 def _verify_route(rows: int, K: int, N: int, bits: int, group_size: int, dtype):
@@ -1609,11 +1612,18 @@ def apply_verify_qmm_patch() -> bool:
             logger.debug("verify qmm route failed; stock fallback", exc_info=True)
             return orig_call(self, x)
 
-    cls.__call__ = patched_call  # type: ignore[method-assign]  # runtime patch
-    cls._omlx_verify_qmm_patched = True  # type: ignore[attr-defined]  # patch marker
+    _PATCHES.setattr(cls, "__call__", patched_call)
+    _PATCHES.setattr(cls, "_omlx_verify_qmm_patched", True)
     _patch_verify_swiglu()
     _patch_verify_grouped_linears()
     _patch_verify_layer_flush()
     _QL_PATCHED = True
     logger.info("MTP verify qmm patch applied (rows 2..6 split-K, 7..8 sg8, 9..24 mma)")
     return True
+
+
+def uninstall_verify_qmm_patch() -> None:
+    """Put back every Qwen3.5 verify attribute ``apply_verify_qmm_patch`` replaced."""
+    global _QL_PATCHED
+    _PATCHES.restore()
+    _QL_PATCHED = False

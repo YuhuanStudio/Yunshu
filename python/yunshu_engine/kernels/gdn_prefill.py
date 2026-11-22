@@ -21,6 +21,9 @@ from typing import Any
 import mlx.core as mx
 
 from . import gdn_qk_eps, scope
+from .patching import PatchSet
+
+_PATCHES = PatchSet()
 
 logger = logging.getLogger(__name__)
 
@@ -204,7 +207,7 @@ def install_norm_scale(cls) -> None:
         return original(self, q, k)
 
     normalize._yunshu_norm_scale = True  # type: ignore[attr-defined]
-    cls._normalize_qk = normalize
+    _PATCHES.setattr(cls, "_normalize_qk", normalize)
 
 
 _CONV_SRC = """
@@ -347,8 +350,8 @@ def install_fused_conv(cls) -> None:
         out = self.norm(out, z)
         return self.out_proj(out.reshape(B, S, -1))
 
-    cls.__call__ = call
-    cls._yunshu_fused_conv = True
+    _PATCHES.setattr(cls, "__call__", call)
+    _PATCHES.setattr(cls, "_yunshu_fused_conv", True)
 
 
 def install_split_hooks(lm: Any, gdn_cls: Any) -> None:
@@ -364,7 +367,7 @@ def install_split_hooks(lm: Any, gdn_cls: Any) -> None:
             )
 
         supported._yunshu_split_prefill = True  # type: ignore[attr-defined]
-        lm._supports_batch_invariant_decode = supported
+        _PATCHES.setattr(lm, "_supports_batch_invariant_decode", supported)
     install_fused_conv(gdn_cls)
     install_norm_scale(gdn_cls)
     original = gdn_cls._causal_conv1d_decode
@@ -376,7 +379,7 @@ def install_split_hooks(lm: Any, gdn_cls: Any) -> None:
             return original(layer, inputs)
 
         conv._yunshu_split_prefill = True  # type: ignore[attr-defined]
-        gdn_cls._causal_conv1d_decode = conv
+        _PATCHES.setattr(gdn_cls, "_causal_conv1d_decode", conv)
 
 
 def chunked_padded(q, k, v, g, beta, state, mask=None):
@@ -470,7 +473,7 @@ def install(chunked: bool = True, family: str | None = None) -> bool:
                 return mx.fast.gated_delta_update(q, k, v, g, beta, state, mask)
             return step(q, k, v, g, beta, state, mask)
 
-        gd.gated_delta_kernel = gated_delta_kernel
+        _PATCHES.setattr(gd, "gated_delta_kernel", gated_delta_kernel)
         _STATE["installed"] = True
         logger.info(
             "GDN prefill: mx.fast.gated_delta_update for chunks >= %d", MIN_TOKENS
@@ -485,3 +488,9 @@ def disable() -> None:
         _STATE["enabled"] = False
     if scope.put("split", False):
         _STATE["split"] = False
+
+
+def uninstall() -> None:
+    """Put back the GatedDeltaNet class, its module kernel and the model hook that ``install*`` replaced."""
+    _PATCHES.restore()
+    _STATE["installed"] = False

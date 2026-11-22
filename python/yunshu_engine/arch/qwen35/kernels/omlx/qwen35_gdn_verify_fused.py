@@ -29,6 +29,8 @@ so the decay of such rows can differ by one ulp.
 from __future__ import annotations
 
 import logging
+
+from yunshu_engine.kernels.patching import PatchSet
 from functools import cache
 from typing import Any, cast
 
@@ -43,6 +45,7 @@ logger = logging.getLogger(__name__)
 
 _KERNELS: dict = {}
 _PATCHED = False
+_PATCHES = PatchSet()
 _NORM_CLASS: type | None = None
 
 _HELPERS_OMLX = """
@@ -655,9 +658,16 @@ def apply_arrays_cache_replay_patch() -> bool:
             else:
                 _commit_window(self, index, record, resolved)
 
-    ArraysCache._recorded_length = _recorded_length
-    ArraysCache.commit_speculation = commit_speculation
+    _PATCHES.setattr(ArraysCache, "_recorded_length", _recorded_length)
+    _PATCHES.setattr(ArraysCache, "commit_speculation", commit_speculation)
     _NORM_CLASS = Qwen3_5RMSNormGated
     _PATCHED = True
     logger.info("GDN verify replay commit patch applied")
     return True
+
+
+def uninstall_arrays_cache_replay_patch() -> None:
+    """Put back ArraysCache's own speculation methods."""
+    global _PATCHED
+    _PATCHES.restore()
+    _PATCHED = False

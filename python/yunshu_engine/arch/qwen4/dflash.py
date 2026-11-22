@@ -6,6 +6,10 @@ from __future__ import annotations
 from contextvars import ContextVar
 from typing import Any
 
+from yunshu_engine.kernels.patching import PatchSet
+
+_PATCHES = PatchSet()
+
 _PREFILL_CAPTURE: ContextVar[Any] = ContextVar("qwen4_dflash_capture", default=None)
 
 
@@ -88,7 +92,7 @@ def install(lm: Any) -> None:
                 captured.append(stream_mean(hidden, streams, width))
         return hidden
 
-    Qwen4ExpDecoderLayer.__call__ = completed_layer
+    _PATCHES.setattr(Qwen4ExpDecoderLayer, "__call__", completed_layer)
 
     def call(self, inputs, inputs_embeds=None, mask=None, cache=None, **kwargs):
         layers = kwargs.get("capture_layer_ids")
@@ -150,6 +154,11 @@ def install(lm: Any) -> None:
             transaction.abort()
             raise
 
-    cls.__call__ = call
-    cls.speculative_verify_dflash_hidden = verify
-    cls._yunshu_dflash_capture = True
+    _PATCHES.setattr(cls, "__call__", call)
+    _PATCHES.setattr(cls, "speculative_verify_dflash_hidden", verify)
+    _PATCHES.setattr(cls, "_yunshu_dflash_capture", True)
+
+
+def uninstall() -> None:
+    """Put back the Qwen4 decoder layer and language model call paths."""
+    _PATCHES.restore()

@@ -32,6 +32,9 @@ from typing import Any, cast
 import mlx.core as mx
 
 from . import gdn_prefill, scope
+from .patching import PatchSet
+
+_PATCHES = PatchSet()
 
 logger = logging.getLogger(__name__)
 
@@ -349,5 +352,11 @@ def _install() -> None:
         _STATE["stock"] += 1
         return stock(queries, keys, values, cache, scale, mask, sinks)
 
-    lang.scaled_dot_product_attention = scaled_dot_product_attention
+    _PATCHES.setattr(lang, "scaled_dot_product_attention", scaled_dot_product_attention)
     _STATE["installed"] = True
+
+
+def uninstall() -> None:
+    """Put back the Qwen3.5 module's own attention function."""
+    _PATCHES.restore()
+    _STATE["installed"] = False

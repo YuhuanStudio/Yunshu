@@ -8,6 +8,10 @@ upstream's detached snapshot contract.
 
 from typing import Any
 
+from .patching import PatchSet
+
+_PATCHES = PatchSet()
+
 
 def clone_native_restore(
     cache: Any, *, min_capacity_tokens: int | None, eval_targets: list[Any]
@@ -120,4 +124,9 @@ def install() -> None:
 
     clone._yunshu_restore_views = True  # type: ignore[attr-defined]
     clone._yunshu_restore_original = original  # type: ignore[attr-defined]
-    apc_adapters.clone_cache_entry = clone
+    _PATCHES.setattr(apc_adapters, "clone_cache_entry", clone)
+
+
+def uninstall() -> None:
+    """Put back mlx-vlm's own ``clone_cache_entry``."""
+    _PATCHES.restore()

@@ -25,6 +25,9 @@ from typing import Any
 import mlx.core as mx
 
 from .gdn_prefill import in_prefill
+from .patching import PatchSet
+
+_PATCHES = PatchSet()
 
 logger = logging.getLogger(__name__)
 
@@ -132,7 +135,12 @@ def install_tiles() -> int:
         if not name.startswith("mlx_vlm.models.") or module is None:
             continue
         if getattr(module, "tiled_linear", None) is original:
-            module.tiled_linear = wrapper  # type: ignore[attr-defined]
+            _PATCHES.setattr(module, "tiled_linear", wrapper)
             replaced += 1
-    upstream.tiled_linear = wrapper
+    _PATCHES.setattr(upstream, "tiled_linear", wrapper)
     return replaced
+
+
+def uninstall_tiles() -> None:
+    """Put back every ``tiled_linear`` binding ``install_tiles`` replaced."""
+    _PATCHES.restore()

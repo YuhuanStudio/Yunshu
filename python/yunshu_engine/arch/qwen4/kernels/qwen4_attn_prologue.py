@@ -304,6 +304,11 @@ def _language() -> Any:
     return language
 
 
+from yunshu_engine.kernels.patching import PatchSet
+
+_PATCHES = PatchSet()
+
+
 def install() -> None:
     """Swap the method onto the Qwen4 attention class (idempotent); raises if upstream's is not the one patched."""
     cls = _language().Qwen4ExpAttention
@@ -318,4 +323,9 @@ def install() -> None:
         )
     _BASE[0] = current
     prepare_projected_qkv._yunshu_prologue = True  # type: ignore[attr-defined]
-    cls._prepare_projected_qkv = prepare_projected_qkv
+    _PATCHES.setattr(cls, "_prepare_projected_qkv", prepare_projected_qkv)
+
+
+def uninstall() -> None:
+    """Put back the attention class's own ``_prepare_projected_qkv``."""
+    _PATCHES.restore()

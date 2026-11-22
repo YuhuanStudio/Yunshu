@@ -33,10 +33,12 @@ from typing import Any, cast
 import mlx.core as mx
 
 from yunshu_engine.kernels import gpu_probe
+from yunshu_engine.kernels.patching import PatchSet
 
 logger = logging.getLogger(__name__)
 
 _STATE: dict[str, Any] = {"applied": None, "row_exact": False}
+_PATCHES = PatchSet()
 
 
 def invariant_providers():
@@ -129,7 +131,7 @@ def apply() -> dict:
                 qwen35_verify_qmm.set_verify_qmm_armed(False)
 
         armed._yunshu_armed = True
-        setattr(module, name, armed)
+        _PATCHES.setattr(module, name, armed)
 
     # MTP and DFlash each call their verify entry by module-level name.
     arm(mtp, "_mtp_verify_target")
@@ -143,3 +145,9 @@ def apply() -> dict:
         _STATE["row_exact"],
     )
     return applied
+
+
+def uninstall() -> None:
+    """Put back the speculative verify entry points ``apply`` armed."""
+    _PATCHES.restore()
+    _STATE["applied"] = {}

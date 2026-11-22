@@ -7,11 +7,15 @@ from functools import wraps
 import mlx.nn as nn
 from mlx_vlm.speculative.ops import linear as verify_linear
 
+from yunshu_engine.kernels.patching import PatchSet
 from yunshu_engine.arch.qwen35.kernels.omlx import (
     qwen35_packed_linear,
     qwen35_verify_qmm,
     row_exact_qmv,
 )
+
+
+_PATCHES = PatchSet()
 
 
 def _routes_quantized_linear() -> bool:
@@ -65,16 +69,26 @@ def apply():
     ):
         language = sys.modules.get(name)
         if language is not None:
-            language._target_verify_linears = target_verify_linears
+            _PATCHES.setattr(language, "_target_verify_linears", target_verify_linears)
             if hasattr(language, "_target_verify_quantized_linear"):
-                language._target_verify_quantized_linear = target_verify_quantized
-    verify_linear._target_verify_linears = target_verify_linears
-    verify_linear._target_verify_quantized_linear = target_verify_quantized
+                _PATCHES.setattr(
+                    language, "_target_verify_quantized_linear", target_verify_quantized
+                )
+    _PATCHES.setattr(verify_linear, "_target_verify_linears", target_verify_linears)
+    _PATCHES.setattr(
+        verify_linear, "_target_verify_quantized_linear", target_verify_quantized
+    )
     use_verify_dense._omlx_mtp_batch_linear = True
-    verify_linear._use_target_verify_dense = use_verify_dense
+    _PATCHES.setattr(verify_linear, "_use_target_verify_dense", use_verify_dense)
 
     from mlx_vlm.models.qwen3_5.speculative_verifier import (
         Qwen3_5BatchInvariantForward,
     )
 
     qwen35_packed_linear.apply(Qwen3_5BatchInvariantForward)
+
+
+def uninstall() -> None:
+    """Put back the verify helpers (and the packed-linear verifier method) ``apply`` replaced."""
+    qwen35_packed_linear.uninstall()
+    _PATCHES.restore()

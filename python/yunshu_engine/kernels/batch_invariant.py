@@ -31,6 +31,9 @@ import mlx.core as mx
 import mlx.nn as nn
 
 from . import scope
+from .patching import PatchSet
+
+_PATCHES = PatchSet()
 
 logger = logging.getLogger(__name__)
 
@@ -197,8 +200,8 @@ def _install_packed(model: Any, providers: Providers, mtp_engaged: bool = False)
                 return orig(self, pad)[:, :1]
             return orig(self, x)
 
-        cls.__call__ = call
-        cls._yunshu_invariant_pad = True
+        _PATCHES.setattr(cls, "__call__", call)
+        _PATCHES.setattr(cls, "_yunshu_invariant_pad", True)
     return packed
 
 
@@ -278,9 +281,9 @@ def install(
                 return orig_quantized(linear, x)
             return inv_linear(linear, x)
 
-        ops._target_verify_linear = inv_linear
-        ops._target_verify_linears = inv_linears
-        ops._target_verify_quantized_linear = inv_quantized
+        _PATCHES.setattr(ops, "_target_verify_linear", inv_linear)
+        _PATCHES.setattr(ops, "_target_verify_linears", inv_linears)
+        _PATCHES.setattr(ops, "_target_verify_quantized_linear", inv_quantized)
         for mod in (sv, q35):
             for name, fn in (
                 ("_target_verify_linear", inv_linear),
@@ -288,7 +291,7 @@ def install(
                 ("_target_verify_quantized_linear", inv_quantized),
             ):
                 if hasattr(mod, name):
-                    setattr(mod, name, fn)
+                    _PATCHES.setattr(mod, name, fn)
 
         def call(self, x):
             if (
@@ -310,7 +313,7 @@ def install(
                     )
             return stock_call(self, x)
 
-        nn.QuantizedLinear.__call__ = call
+        _PATCHES.setattr(nn.QuantizedLinear, "__call__", call)
 
         verifier_cls = sv.Qwen3_5BatchInvariantForward
         orig_v = {
@@ -340,10 +343,10 @@ def install(
                 return None
             return mx.argmax(inv_linear(linear, x), axis=-1)
 
-        verifier_cls._linear = v_linear
-        verifier_cls._linears = v_linears
-        verifier_cls.quantized_linear = v_quantized_linear
-        verifier_cls.quantized_argmax = v_quantized_argmax
+        _PATCHES.setattr(verifier_cls, "_linear", v_linear)
+        _PATCHES.setattr(verifier_cls, "_linears", v_linears)
+        _PATCHES.setattr(verifier_cls, "quantized_linear", v_quantized_linear)
+        _PATCHES.setattr(verifier_cls, "quantized_argmax", v_quantized_argmax)
         _STATE["installed"] = True
 
     # Decode must take the same forward as verify: no fused greedy shortcut.
@@ -354,3 +357,9 @@ def install(
         n_packed,
     )
     return {"marked": marked, "packed": n_packed}
+
+
+def uninstall() -> None:
+    """Put back every upstream attribute ``install`` replaced (the next install re-wraps)."""
+    _PATCHES.restore()
+    _STATE["installed"] = False

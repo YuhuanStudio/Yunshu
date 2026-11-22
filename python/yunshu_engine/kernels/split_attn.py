@@ -25,6 +25,9 @@ from typing import Any
 import mlx.core as mx
 
 from .gdn_prefill import in_prefill
+from .patching import PatchSet
+
+_PATCHES = PatchSet()
 
 logger = logging.getLogger(__name__)
 
@@ -140,6 +143,11 @@ def install() -> int:
         if not name.startswith("mlx_vlm.models.") or module is None:
             continue
         if getattr(module, "scaled_dot_product_attention", None) is original:
-            module.scaled_dot_product_attention = wrapper  # type: ignore[attr-defined]
+            _PATCHES.setattr(module, "scaled_dot_product_attention", wrapper)
             replaced += 1
     return replaced
+
+
+def uninstall() -> None:
+    """Put back every ``scaled_dot_product_attention`` binding ``install`` replaced."""
+    _PATCHES.restore()

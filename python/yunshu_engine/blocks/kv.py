@@ -22,6 +22,7 @@ from typing import Any
 import mlx.core as mx
 
 from ..kernels import scope
+from ..kernels.patching import PatchSet
 from ..kernels.ragged_attention import (
     ragged_decode_attention,
     tile_ready,
@@ -119,6 +120,7 @@ def _stock_batch_kv_classes() -> tuple:
 
 
 _STATE: dict = {"installed": False, "format": None, "dense_lane": False}
+_PATCHES = PatchSet()
 
 
 def supports(language_model: Any) -> bool:
@@ -335,7 +337,7 @@ def install() -> bool:
         out, gate = res
         return self.o_proj(out * mx.sigmoid(gate))
 
-    cls.__call__ = __call__
+    _PATCHES.setattr(cls, "__call__", __call__)
 
     try:
         from mlx_vlm.models.qwen3_5 import speculative_verifier as sv
@@ -364,7 +366,7 @@ def install() -> bool:
             out, gate = res
             return self._linear(attention.o_proj, out * mx.sigmoid(gate))
 
-        vcls._attention = _v_attention
+        _PATCHES.setattr(vcls, "_attention", _v_attention)
     _STATE["installed"] = True
     return True
 
@@ -474,3 +476,9 @@ def slot_attention(
     out = out.transpose(0, 2, 1, 3).reshape(B * T, H * D)
     result: mx.array = linear(attn.o_proj, out)
     return result
+
+
+def uninstall() -> None:
+    """Put back the Qwen3.5 attention classes' own call paths."""
+    _PATCHES.restore()
+    _STATE["installed"] = False

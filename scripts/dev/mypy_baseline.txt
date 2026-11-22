@@ -68,7 +68,6 @@
 1	python/yunshu_engine/image_engine.py	union-attr	Item "None" of "ZImageTransformer | None" has no attribute "load_weights"
 1	python/yunshu_engine/image_engine.py	union-attr	Item "None" of "ZImageTransformer | None" has no attribute "named_modules"
 3	python/yunshu_engine/image_engine.py	union-attr	Item "None" of "ZImageTransformer | None" has no attribute "parameters"
-1	python/yunshu_engine/kernels/batch_invariant.py	method-assign	Cannot assign to a method
 2	python/yunshu_engine/kernels/batch_invariant.py	no-any-return	Returning Any from function declared to return "array"
 1	python/yunshu_engine/kernels/int_code_linear.py	arg-type	Argument 1 to "take" has incompatible type "array | None"; expected "array"
 1	python/yunshu_engine/kernels/int_code_linear.py	arg-type	Argument 2 to "pack_scales" has incompatible type "array | None"; expected "array"

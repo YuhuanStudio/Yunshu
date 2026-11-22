@@ -41,6 +41,7 @@ import mlx.nn as nn
 from mlx_lm.models.gated_delta import normalize_qk
 
 from yunshu_engine.arch.qwen4.family import is_qwen4_module_name, loaded_qwen4_modules
+from yunshu_engine.kernels.patching import PatchSet
 from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_verify_fused
 from yunshu_engine.arch.qwen35.kernels.omlx_q4.module_cache import cached_per_module
 from yunshu_engine.arch.qwen35.kernels.omlx_q4.qwen35_verify_qmm import (
@@ -54,6 +55,7 @@ from yunshu_engine.arch.qwen35.kernels.omlx_q4.row_exact_qmv import (
 logger = logging.getLogger(__name__)
 
 _PATCHED = False
+_PATCHES = PatchSet()
 _ENGAGED_LOGGED = False
 _KERNEL = None
 _QWEN4_DECODE_KERNEL = None
@@ -2320,10 +2322,17 @@ def apply_qwen35_gdn_prework_patch() -> bool:
             )
         return result
 
-    cls.__call__ = decode
-    cls._omlx_gdn_prework_patched = True
-    Qwen3_5BatchInvariantForward._gated_delta = verify
+    _PATCHES.setattr(cls, "__call__", decode)
+    _PATCHES.setattr(cls, "_omlx_gdn_prework_patched", True)
+    _PATCHES.setattr(Qwen3_5BatchInvariantForward, "_gated_delta", verify)
     qwen35_gdn_verify_fused.apply_arrays_cache_replay_patch()
     _PATCHED = True
     logger.info("Qwen fused GDN prework patch applied")
     return True
+
+
+def uninstall_qwen35_gdn_prework_patch() -> None:
+    """Put back the GatedDeltaNet call and the verifier's ``_gated_delta``."""
+    global _PATCHED
+    _PATCHES.restore()
+    _PATCHED = False

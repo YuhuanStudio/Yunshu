@@ -15,6 +15,9 @@ from typing import Any
 
 import mlx.core as mx
 
+from .patching import PatchSet
+
+_PATCHES = PatchSet()
 _DONE: dict = {"installed": False}
 
 
@@ -57,6 +60,12 @@ def install() -> bool:
         )
         return (expanded, *extra) if extra else expanded
 
-    cls.apply_branch = apply_branch
+    _PATCHES.setattr(cls, "apply_branch", apply_branch)
     _DONE["installed"] = True
     return True
+
+
+def uninstall() -> None:
+    """Put back ``HyperConnection.apply_branch``."""
+    _PATCHES.restore()
+    _DONE["installed"] = False

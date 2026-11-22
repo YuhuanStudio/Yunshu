@@ -21,6 +21,10 @@ import functools
 from dataclasses import dataclass
 from typing import Any
 
+from .patching import PatchSet
+
+_PATCHES = PatchSet()
+
 import mlx.core as mx
 
 EVERY_LAYERS = 4
@@ -90,8 +94,13 @@ def install() -> bool:
         return False
     original = Qwen3_5DecoderLayer.__call__
     if not getattr(original, "_yunshu_preempt", False):
-        Qwen3_5DecoderLayer.__call__ = wrap(original)
+        _PATCHES.setattr(Qwen3_5DecoderLayer, "__call__", wrap(original))
     return True
+
+
+def uninstall() -> None:
+    """Put back the decoder layer's own ``__call__``."""
+    _PATCHES.restore()
 
 
 def supported() -> bool:

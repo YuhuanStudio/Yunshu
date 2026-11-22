@@ -372,6 +372,11 @@ def select_from_projected(self, qk, cache, position_ids):
     )
 
 
+from yunshu_engine.kernels.patching import PatchSet
+
+_PATCHES = PatchSet()
+
+
 def install() -> None:
     """Replace ``Qwen4ExpQSAIndexer.select_from_projected`` (idempotent); raises if upstream's class is not the one
     this method was written against."""
@@ -386,4 +391,9 @@ def install() -> None:
             "review kernels/qsa_fused_select.py against the new upstream source (just vendor-check)"
         )
     select_from_projected._yunshu_fused_select = True  # type: ignore[attr-defined]
-    cls.select_from_projected = select_from_projected
+    _PATCHES.setattr(cls, "select_from_projected", select_from_projected)
+
+
+def uninstall() -> None:
+    """Put back the indexer's own ``select_from_projected``."""
+    _PATCHES.restore()

@@ -29,7 +29,10 @@ import textwrap
 from pathlib import Path
 from typing import Any
 
+from .kernels.patching import PatchSet
+
 logger = logging.getLogger(__name__)
+_PATCHES = PatchSet()
 
 _QWEN3_REWRITES = (
     (
@@ -109,7 +112,7 @@ def patch_qwen3_asr_chunk_language() -> bool:
     )
     patched = namespace["_generate_one"]
     patched._yunshu_chunk_language = True  # type: ignore[attr-defined]
-    cls._generate_one = patched
+    _PATCHES.setattr(cls, "_generate_one", patched)
     return True
 
 
@@ -133,7 +136,7 @@ def patch_whisper_no_speech() -> bool:
                 return vocab[name]
         return None
 
-    cls.no_speech = property(no_speech)
+    _PATCHES.setattr(cls, "no_speech", property(no_speech))
     return True
 
 
@@ -170,8 +173,8 @@ def patch_kokoro_local_voices() -> bool:
                 return self.voices[voice]
         return stock(self, voice)
 
-    model_cls.post_load_hook = staticmethod(post_load_hook)
-    pipeline_cls.load_single_voice = load_single_voice
+    _PATCHES.setattr(model_cls, "post_load_hook", staticmethod(post_load_hook))
+    _PATCHES.setattr(pipeline_cls, "load_single_voice", load_single_voice)
     return True
 
 
@@ -184,3 +187,8 @@ def install_stt() -> dict[str, bool]:
 
 def install_tts() -> dict[str, bool]:
     return {"kokoro_local_voices": patch_kokoro_local_voices()}
+
+
+def uninstall() -> None:
+    """Put back every mlx-audio symbol the patches replaced."""
+    _PATCHES.restore()
