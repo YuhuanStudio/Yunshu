@@ -432,6 +432,12 @@ class MemoryGate:
         # (all layers; GLM-5.3: 11 DSA layers x 64 KiB): kept slots are real memory, not the one-layer transient of expand_per_token
         self.retained_per_token = 0
         self.prefill_span = PREFILL_STEP
+        # a float (unquantized) vocabulary head costs a transient copy of its matrix in the logits step (measured on the
+        # 2B bf16: ~1 GiB over the estimate at 8K/16K); 0 for a quantized head (27B / Flash-Next stayed covered)
+        self.head_bytes = 0
+        # bytes per prompt token of the MTP head's KV with its growth copies (3 x one head layer's KV: the retained buffer
+        # plus the concatenated versions a lazy prefill keeps; fitted on the 2B 34K-104K peaks); 0 without an MTP head
+        self.draft_kv_per_token = 0
         # layer-major streamed prefill snapshots the caches at every checkpoint inside a step (expert_stream):
         # per checkpoint a copy of the prefix's cache (``ckpt_per_token`` per token plus the recurrent state
         # ``ckpt_fixed``), up to ``ckpt_spans`` of them held at once (one step's worth, flushed at the step's end)
@@ -492,6 +498,8 @@ class MemoryGate:
             + self.prompt_inputs(prompt_tokens)
             + self.flush_bytes(prompt_tokens)
             + self.snapshot_bytes(prompt_tokens)
+            + self.head_bytes
+            + max(0, prompt_tokens) * self.draft_kv_per_token
         )
 
     def snapshot_bytes(self, prompt_tokens: int) -> int:
@@ -545,7 +553,9 @@ class MemoryGate:
                 0,
                 self.estimate(context_tokens, 0)
                 - context_tokens * self.kv_per_token
-                - self.flush_bytes(context_tokens),
+                - self.flush_bytes(context_tokens)
+                - self.head_bytes
+                - context_tokens * self.draft_kv_per_token,
             )
         return self.chunk_workspace(PREFILL_STEP, context_tokens) + self.prompt_inputs(
             context_tokens
@@ -822,6 +832,30 @@ def plan_resident(
     return plan
 
 
+def draft_kv_bytes_per_token(config: dict, kv_bytes: int = 2) -> int:
+    """3 x the KV one token adds across the MTP head's attention layers (0 without a head)."""
+    tc = config.get("text_config") or config
+    layers = int(
+        tc.get("mtp_num_hidden_layers") or config.get("mtp_num_hidden_layers") or 0
+    )
+    heads = int(tc.get("num_attention_heads") or 0)
+    kvh = int(tc.get("num_key_value_heads") or heads or 0)
+    hd = int(
+        tc.get("head_dim") or ((tc.get("hidden_size") or 0) // heads if heads else 0)
+    )
+    return 3 * layers * 2 * kv_bytes * kvh * hd
+
+
+def float_head_bytes(config: dict) -> int:
+    """bf16 bytes of the vocabulary head matrix (x1.10 for its logits rows, fitted on the 2B 8K peak) when the checkpoint is not quantized, else 0."""
+    text = config.get("text_config") or config
+    if config.get("quantization") or text.get("quantization"):
+        return 0
+    vocab = int(text.get("vocab_size") or 0)
+    hidden = int(text.get("hidden_size") or 0)
+    return int(vocab * hidden * 2 * 1.10)
+
+
 def build_gate(
     config: dict,
     *,
@@ -896,4 +930,6 @@ def build_gate(
         ceiling_free=ceiling_free,
     )
     gate.retained_per_token = retained
+    gate.head_bytes = float_head_bytes(config)
+    gate.draft_kv_per_token = draft_kv_bytes_per_token(config, kv_bytes)
     return gate

@@ -638,7 +638,7 @@
     "messages": [
      {
       "role": "user",
-      "content": "Get the weather in Paris and the time in Tokyo. Call both tools now."
+      "content": "Tell me the time in New York and the weather in Chicago."
      }
     ],
     "tools": [
