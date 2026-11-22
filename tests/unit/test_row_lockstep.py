@@ -13,6 +13,15 @@ from yunshu_engine.kernels import row_lockstep, window_rows  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def _installed(monkeypatch):
+    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
+    from yunshu_engine.blocks import linear as shared_linear
+
+    monkeypatch.setattr(
+        shared_linear, "_QUANTIZED_LINEAR", row_exact_qmv.quantized_linear
+    )
+    monkeypatch.setattr(
+        shared_linear, "_QUANTIZED_SUPPORTED", row_exact_qmv._kernel_supported
+    )
     window_rows.install()
     calls: list[int] = []
 
@@ -90,3 +99,93 @@ def test_the_round_driver_flag_time_rows_alone_does_not_block_lockstep():
     assert b._lockstep_ok([1, 1], False)
     b.rows[0].ngram = object()  # a drafter row is timed on its own: per-row path
     assert not b._lockstep_ok([1, 1], False)
+
+
+def test_quantized_rows_park_and_share_one_call(_installed, monkeypatch):
+    shared: list[int] = []
+
+    def fake_q(
+        module, xs
+    ):  # the GPU row-exact qmv is stood in for by the stock call per row
+        shared.append(int(xs.shape[0]))
+        return mx.concatenate([module(xs[i : i + 1]) for i in range(xs.shape[0])])
+
+    monkeypatch.setattr(row_lockstep, "_quantized_rows", fake_q)
+    q = nn.QuantizedLinear(256, 64, bias=False, group_size=64, bits=4)
+    q.scales = q.scales.astype(mx.bfloat16)
+    q.biases = q.biases.astype(mx.bfloat16)
+    xs = [mx.random.normal((1, 1, 256)).astype(mx.bfloat16) for _ in range(3)]
+    ref = [q(x) for x in xs]
+    out = row_lockstep.run_rows([lambda x=x: q(x) for x in xs])
+    assert shared == [3]
+    assert (
+        row_lockstep.STATS["q_shared_calls"] == 1
+        and row_lockstep.STATS["q_rows_shared"] == 3
+    )
+    for a, b in zip(out, ref, strict=True):
+        assert a.shape == b.shape and bool(mx.array_equal(a, b))
+
+
+def test_a_layout_the_row_exact_kernel_cannot_take_is_declined_and_counted(
+    _installed, monkeypatch
+):
+    from yunshu_engine import fallbacks
+
+    monkeypatch.setattr(
+        row_lockstep, "_quantized_rows", lambda m, xs: pytest.fail("shared")
+    )
+    q = nn.QuantizedLinear(
+        256, 64, bias=False, group_size=64, bits=2
+    )  # 2-bit: not in the kernel's bit widths
+    q.scales = q.scales.astype(mx.bfloat16)
+    q.biases = q.biases.astype(mx.bfloat16)
+    xs = [mx.random.normal((1, 1, 256)).astype(mx.bfloat16) for _ in range(2)]
+    before = fallbacks.counts().get("row_lockstep_quantized_layout", {}).get("count", 0)
+    out = row_lockstep.run_rows([lambda x=x: q(x) for x in xs])
+    assert all(bool(mx.array_equal(a, q(x))) for a, x in zip(out, xs, strict=True))
+    assert fallbacks.counts()["row_lockstep_quantized_layout"]["count"] > before
+    assert row_lockstep.STATS["q_declined"] >= 2
+
+
+@pytest.mark.parametrize("bits", [2, 3, 4, 5, 6, 8])
+@pytest.mark.parametrize("group", [32, 64, 128])
+@pytest.mark.parametrize("k", [256, 512, 1024, 4096])
+def test_guard_no_decline_on_a_supported_layout(bits, group, k):
+    """CI guard: every layout the row-exact kernel claims (affine 4/5/6/8 bit, group 32/64/128, K not 64/128) is eligible and
+    never counted as declined; a change to either side that opens a gap fails here."""
+    q = nn.QuantizedLinear(k, 64, bias=False, group_size=group, bits=bits)
+    q.scales = q.scales.astype(mx.bfloat16)
+    q.biases = q.biases.astype(mx.bfloat16)
+    x = mx.zeros((1, 1, k), dtype=mx.bfloat16)
+    if bits in (2, 3) and k % 512:
+        pytest.skip("2/3-bit transcribe qmv_fast only (K % 512)")
+    before = row_lockstep.STATS["q_declined"]
+    assert row_lockstep.quantized_eligible(q, x)
+    assert row_lockstep.STATS["q_declined"] == before
+
+
+@pytest.mark.parametrize(
+    "model_type", ["qwen3_5", "gemma4", "glm5_next", "deepseek_v4", None]
+)
+def test_load_hooks_register_the_real_quantized_providers(model_type, monkeypatch):
+    """register_shared_providers (the engine load's registration) is what makes row lockstep share quantized layers:
+    if it silently did not register, every quantized layer would decline (correct, but no sharing)."""
+    from yunshu_engine.arch import registry
+    from yunshu_engine.blocks import linear as shared_linear
+
+    monkeypatch.setattr(shared_linear, "_QUANTIZED_LINEAR", None)
+    monkeypatch.setattr(shared_linear, "_QUANTIZED_SUPPORTED", None)
+    q = nn.QuantizedLinear(512, 64, bias=False, group_size=64, bits=4)
+    q.scales = q.scales.astype(mx.bfloat16)
+    q.biases = q.biases.astype(mx.bfloat16)
+    x = mx.zeros((1, 1, 512), dtype=mx.bfloat16)
+    with pytest.raises(
+        RuntimeError
+    ):  # nothing registered: fail loud, never a silent decline
+        row_lockstep.quantized_eligible(q, x)
+    registry.load_hooks(
+        {"model_type": model_type} if model_type else None
+    ).register_shared_providers()
+    before = row_lockstep.STATS["q_declined"]
+    assert row_lockstep.quantized_eligible(q, x)
+    assert row_lockstep.STATS["q_declined"] == before

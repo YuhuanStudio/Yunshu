@@ -53,17 +53,44 @@ def test_row_exact_projection_off_512_blocks(k, bits):
         assert mx.array_equal(out[:, r : r + 1, :], lin(x[:, r : r + 1, :])).item()
 
 
-@pytest.mark.parametrize("bits", [4, 5])
+@pytest.mark.parametrize("bits", [2, 3, 4, 5])
 @pytest.mark.parametrize("rows", [2, 5, 8])
 def test_row_exact_projection_matches_one_row_decode(bits, rows):
     from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
 
     lin = _qlinear(1024, 512, bits, seed=bits * 10 + rows)
     x = (mx.random.normal((1, rows, 1024)) * 0.5).astype(mx.bfloat16)
+    # the shared kernel must take the layout (a per-row fallback is trivially exact)
+    assert row_exact_qmv._kernel_supported(lin, x), bits
     out = row_exact_qmv.quantized_linear(lin, x)
     for r in range(rows):
         ref = lin(x[:, r : r + 1, :])
         assert mx.array_equal(out[:, r : r + 1, :], ref).item(), f"row {r}"
+
+
+@pytest.mark.parametrize(
+    "mode, bits, k",
+    [("mxfp8", 8, 256), ("mxfp8", 8, 1024), ("mxfp4", 4, 512), ("mxfp4", 4, 2048)],
+)
+@pytest.mark.parametrize("n", [512, 12])
+@pytest.mark.parametrize("rows", [2, 3, 5, 8])
+def test_row_exact_fp_projection_matches_one_row_decode(mode, bits, k, n, rows):
+    """mxfp4 / mxfp8 (fp_qmv_fast): every row of the shared call equals the stock one-row call, bit for bit."""
+    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
+
+    mx.random.seed(k + rows + n)
+    lin = nn.Linear(k, n, bias=False)
+    lin.weight = (mx.random.normal((n, k)) * 0.05).astype(mx.bfloat16)
+    q = nn.QuantizedLinear.from_linear(lin, group_size=32, bits=bits, mode=mode)
+    x = (mx.random.normal((1, rows, k)) * 0.5).astype(mx.bfloat16)
+    if n % 8 and not row_exact_qmv.qmv_fast_layout(k, n, bits):
+        pytest.skip("partial rows need the float-sums MLX build")
+    assert row_exact_qmv._kernel_supported(q, x), mode
+    out = row_exact_qmv.quantized_linear(q, x)
+    for r in range(rows):
+        assert mx.array_equal(out[:, r : r + 1, :], q(x[:, r : r + 1, :])).item(), (
+            f"row {r}"
+        )
 
 
 def _one_row_reference(q, k, v, scale, r):

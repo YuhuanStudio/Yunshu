@@ -32,6 +32,7 @@ import mlx.nn as nn
 
 from .moe_verify_gather import (
     _BITS,
+    ROW_BITS,
     _GROUP_SIZES,
     _HEADER,
     qmv_fast_layout,
@@ -305,10 +306,33 @@ def _group_source(count: int) -> str:
 # pointer steps are the 8i/5i and 4i/3i offsets used here).
 _DECODED_DOT = r"""
 constant constexpr int W_TERMS = (BITS == 5) ? 12 * VALUES_PER_THREAD / 8
-    : ((BITS == 6) ? 6 * VALUES_PER_THREAD / 4 : VALUES_PER_THREAD);
+    : ((BITS == 3) ? 10 * VALUES_PER_THREAD / 8
+    : ((BITS == 6) ? 6 * VALUES_PER_THREAD / 4 : VALUES_PER_THREAD));
 
 inline void decode_w(const device uint8_t* w, thread float* wq) {
-  if (BITS == 4) {
+  if (BITS == 2) {
+    for (int i = 0; i < VALUES_PER_THREAD / 4; i++) {
+      wq[4 * i] = w[i] & 0x03;
+      wq[4 * i + 1] = w[i] & 0x0c;
+      wq[4 * i + 2] = w[i] & 0x30;
+      wq[4 * i + 3] = w[i] & 0xc0;
+    }
+  } else if (BITS == 3) {
+    for (int i = 0; i < VALUES_PER_THREAD / 8; i++) {
+      const device uint8_t* wb = w + 3 * i;
+      thread float* wv = wq + 10 * i;
+      wv[0] = wb[0] & 0x07;
+      wv[1] = wb[0] & 0x38;
+      wv[2] = wb[0] & 0xc0;
+      wv[3] = wb[1] & 0x01;
+      wv[4] = wb[1] & 0x0e;
+      wv[5] = wb[1] & 0x70;
+      wv[6] = wb[1] & 0x80;
+      wv[7] = wb[2] & 0x03;
+      wv[8] = wb[2] & 0x1c;
+      wv[9] = wb[2] & 0xe0;
+    }
+  } else if (BITS == 4) {
     const device uint16_t* ws = (const device uint16_t*)w;
     for (int i = 0; i < VALUES_PER_THREAD / 4; i++) {
       wq[4 * i] = ws[i] & 0x000f;
@@ -353,7 +377,28 @@ inline void decode_w(const device uint8_t* w, thread float* wq) {
 
 inline float wdot(const thread float* wq, const thread float* x) {
   float accum = 0;
-  if (BITS == 4) {
+  if (BITS == 2) {
+    for (int i = 0; i < VALUES_PER_THREAD / 4; i++) {
+      accum +=
+          (x[4 * i] * wq[4 * i] + x[4 * i + 1] * wq[4 * i + 1] +
+           x[4 * i + 2] * wq[4 * i + 2] + x[4 * i + 3] * wq[4 * i + 3]);
+    }
+  } else if (BITS == 3) {
+    for (int i = 0; i < VALUES_PER_THREAD / 8; i++) {
+      const thread float* xv = x + 8 * i;
+      const thread float* wv = wq + 10 * i;
+      accum += wv[0] * xv[0];
+      accum += wv[1] * xv[1];
+      accum += wv[2] * xv[2];
+      accum += wv[3] * (xv[2] * 256.0f);
+      accum += wv[4] * xv[3];
+      accum += wv[5] * xv[4];
+      accum += wv[6] * xv[5];
+      accum += wv[7] * (xv[5] * 256.0f);
+      accum += wv[8] * xv[6];
+      accum += wv[9] * xv[7];
+    }
+  } else if (BITS == 4) {
     for (int i = 0; i < VALUES_PER_THREAD / 4; i++) {
       accum +=
           (x[4 * i] * wq[4 * i] + x[4 * i + 1] * wq[4 * i + 1] +
@@ -395,6 +440,125 @@ inline float wdot(const thread float* wq, const thread float* x) {
   return accum;
 }
 """
+
+
+# mxfp4 / mxfp8 (MLX fp_quantized.h ``fp_qmv_fast``): per pack the weights are
+# dequantized by the same fp4 / fp8 conversions, each K block adds
+# ``scale * qdot`` (e8m0 scale, no bias term). Only the fast layout (K a multiple
+# of the 256 / 512 block) is transcribed; other K decline to the per-row form.
+_FP_HEADER = r"""
+using namespace metal;
+
+constant constexpr int SIMD_SIZE = 32;
+constant constexpr int BITS = __BITS__;
+constant constexpr int GS = __GS__;
+constant constexpr int FAST = 1;
+constant constexpr int PACK_FACTOR = 32 / BITS;
+constant constexpr int BYTES_PER_PACK = 4;
+constant constexpr int PACKS_PER_THREAD = 2;
+constant constexpr int VALUES_PER_THREAD = PACK_FACTOR * PACKS_PER_THREAD;
+constant constexpr int BLOCK_SIZE = VALUES_PER_THREAD * SIMD_SIZE;
+constant constexpr int SCALE_STEP_PER_THREAD = GS / VALUES_PER_THREAD;
+constant constexpr int W_TERMS = VALUES_PER_THREAD;
+
+struct fp8_e4m3 {
+  operator half() thread {
+    uint16_t v = bits & 127;
+    uint16_t sign_bit = ((uint16_t)((bits >> 7) & 1)) << 15;
+    uint16_t u = (v << 7) | (((v + 1) >> 7) << 14) | sign_bit;
+    half converted = as_type<half>(u);
+    return converted * 256.0;
+  }
+  operator float() thread {
+    return static_cast<float>(this->operator half());
+  }
+  uint8_t bits;
+};
+
+struct fp8_e8m0 {
+  operator float() thread {
+    uint32_t out = (bits == 0)
+        ? 0x400000
+        : (bits == 0xFF ? 0x7FC00000 : (static_cast<uint16_t>(bits) << 23));
+    return as_type<float>(out);
+  }
+  uint8_t bits;
+};
+
+struct fp4_e2m1 {
+  operator half() thread {
+    half converted = as_type<half>(ushort((bits & 7) << 9));
+    converted *= 16384.0;
+    return bits & 8 ? -converted : converted;
+  }
+  operator float() thread {
+    return static_cast<float>(this->operator half());
+  }
+  uint8_t bits;
+};
+
+inline float dq8(uint8_t x) { return float(*(thread fp8_e4m3*)(&x)); }
+inline float dq4(uint8_t x) { return float(*(thread fp4_e2m1*)(&x)); }
+inline float scale_f(uint8_t s) { return float(*(thread fp8_e8m0*)(&s)); }
+
+template <typename T>
+inline float load_vector(const device T* x, thread float* x_thread) {
+  for (int i = 0; i < VALUES_PER_THREAD; i++) {
+    x_thread[i] = x[i];
+  }
+  return 0;
+}
+
+// The tile's non-FAST tail is dead code here (FAST == 1).
+template <typename T>
+inline float load_vector_safe(const device T* x, thread float* x_thread, int N) {
+  return 0;
+}
+inline float qdot_n(const device uint8_t* w, const thread float* x_thread,
+    float scale, float bias, float sum, int N) {
+  return 0;
+}
+
+inline void decode_w(const device uint8_t* w, thread float* wq) {
+  if (BITS == 4) {
+    const device uint16_t* ws = (const device uint16_t*)w;
+    for (int i = 0; i < VALUES_PER_THREAD / 4; i++) {
+      wq[4 * i] = dq4(ws[i]);
+      wq[4 * i + 1] = dq4(ws[i] >> 4);
+      wq[4 * i + 2] = dq4(ws[i] >> 8);
+      wq[4 * i + 3] = dq4(ws[i] >> 12);
+    }
+  } else {
+    for (int i = 0; i < VALUES_PER_THREAD; i++) {
+      wq[i] = dq8(w[i]);
+    }
+  }
+}
+
+inline float wdot(const thread float* wq, const thread float* x) {
+  float accum = 0;
+  if (BITS == 4) {
+    for (int i = 0; i < VALUES_PER_THREAD / 4; i++) {
+      accum +=
+          (x[4 * i] * wq[4 * i] + x[4 * i + 1] * wq[4 * i + 1] +
+           x[4 * i + 2] * wq[4 * i + 2] + x[4 * i + 3] * wq[4 * i + 3]);
+    }
+  } else {
+    for (int i = 0; i < VALUES_PER_THREAD; i++) {
+      accum += x[i] * wq[i];
+    }
+  }
+  return accum;
+}
+"""
+_FP_TILE = (
+    _TILE_OMLX.replace(
+        "result[i][r] += s * wdot(wq, xs[i]) + sums[i] * b;",
+        "result[i][r] += s * wdot(wq, xs[i]);",
+    )
+    .replace("float s = sc[r * in_vec_size_g];\n      float b", "float s = scale_f(sc[r * in_vec_size_g]);\n      float b", 1)
+)
+assert "scale_f" in _FP_TILE and "sums[i] * b" not in _FP_TILE
 
 
 # Fully unrolled tiles hold every (row, column) accumulator and every row's
@@ -471,6 +635,21 @@ def _header(bits: int, group_size: int, fast: bool, unrolled: bool = False) -> s
 
 
 @cache
+def _fp_kernel(bits: int, group_size: int):
+    header = _FP_HEADER.replace("__BITS__", str(bits)).replace("__GS__", str(group_size)) + _FP_TILE
+    return mx.fast.metal_kernel(
+        name=f"omlx_row_exact_qmv_fp{bits}_gs{group_size}",
+        input_names=["x", "w", "scales", "biases"],
+        output_names=["y"],
+        header=header,
+        source=_SOURCE,
+    )
+
+
+_FP_MODES = {"mxfp4": 4, "mxfp8": 8}
+
+
+@cache
 def _kernel(bits: int, group_size: int, fast: bool, unrolled: bool = False):
     return mx.fast.metal_kernel(
         name=f"omlx_row_exact_qmv_b{bits}_gs{group_size}_{int(fast)}" + ("_u" if unrolled else ""),
@@ -497,14 +676,36 @@ def _group_kernel(bits: int, group_size: int, fast: bool, count: int, unrolled: 
 
 
 def _values_per_thread(bits: int, fast: bool) -> int:
-    return (8 if bits == 5 else (4 if bits == 6 else 32 // bits)) * (2 if fast else 1)
+    pack = 8 if bits in (3, 5) else (4 if bits == 6 else 32 // bits)
+    return pack * (2 if fast and bits > 2 else 1)
+
+
+def _fp_supported(linear: nn.QuantizedLinear, x: mx.array) -> bool:
+    bits, group_size = linear.bits, linear.group_size
+    if (
+        _FP_MODES.get(getattr(linear, "mode", "")) != bits
+        or group_size != 32
+        or linear.biases is not None
+        or x.dtype not in (mx.bfloat16, mx.float16)
+        or linear.scales.dtype != mx.uint8
+    ):
+        return False
+    n = int(linear.weight.shape[0])
+    k = int(linear.scales.shape[-1]) * group_size
+    return (
+        qmv_fast_layout(k, n, bits)  # K % 256 (mxfp8) / 512 (mxfp4), the fast layout fp_qmv_fast transcribes
+        and x.shape[-1] == k
+        and (VARIANT == "q4" or k not in STOCK_QUAD_K)
+    )
 
 
 def _kernel_supported(linear: nn.QuantizedLinear, x: mx.array) -> bool:
     bits, group_size = linear.bits, linear.group_size
+    if getattr(linear, "mode", "affine") in _FP_MODES:
+        return _fp_supported(linear, x)
     if (
         getattr(linear, "mode", "affine") != "affine"
-        or bits not in _BITS
+        or bits not in ROW_BITS
         or group_size not in _GROUP_SIZES
         or linear.biases is None
         or x.dtype not in (mx.bfloat16, mx.float16)
@@ -516,7 +717,8 @@ def _kernel_supported(linear: nn.QuantizedLinear, x: mx.array) -> bool:
     k = int(linear.scales.shape[-1]) * group_size
     fast = qmv_fast_layout(k, n, bits)
     return (
-        x.shape[-1] == k
+        (fast or bits not in (2, 3))  # 2/3-bit transcribe qmv_fast only
+        and x.shape[-1] == k
         and k % 8 == 0
         and (VARIANT == "q4" or k not in STOCK_QUAD_K)
         and group_size % _values_per_thread(bits, fast) == 0
@@ -543,7 +745,8 @@ class _Plan:
         bits = int(linear.bits)
         fast = qmv_fast_layout(k, n, bits)
         rows_per_group, rps = _launch_geometry(bits, fast, n, rows)
-        self.kernel = _kernel(bits, int(linear.group_size), fast)
+        fp = getattr(linear, "mode", "affine") in _FP_MODES
+        self.kernel = _fp_kernel(bits, int(linear.group_size)) if fp else _kernel(bits, int(linear.group_size), fast)
         self.template = [
             ("T", x.dtype),
             ("K_SIZE", k),
@@ -602,7 +805,7 @@ def quantized_linear(linear: nn.QuantizedLinear, x: mx.array) -> mx.array:
         y = mx.concatenate([linear(flat[r : r + 1][None])[0] for r in range(rows)], axis=0)
         return y.reshape(*lead, -1)
     y = plan.kernel(
-        inputs=[flat, linear.weight, linear.scales, linear.biases],
+        inputs=[flat, linear.weight, linear.scales, linear.scales if linear.biases is None else linear.biases],
         template=plan.template,
         grid=plan.grid,
         threadgroup=(32, 2, 1),

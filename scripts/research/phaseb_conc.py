@@ -64,6 +64,22 @@ def parser():
     return p
 
 
+REQUEST_SUFFIX = "\nReview this design carefully and propose concrete improvements. Reason step by step."
+
+
+def request_text(tok, ctx_tokens, salt):
+    """The filler prompt of one row at the labelled served length."""
+    try:
+        from . import conc_probe, prompt_len
+    except ImportError:
+        import conc_probe
+        import prompt_len
+
+    return prompt_len.fit_text(
+        tok, conc_probe.filler(ctx_tokens * 6, salt), ctx_tokens, suffix=REQUEST_SUFFIX
+    )
+
+
 def plans(scenario, tokens, join):
     if scenario in ("solo", "burst2", "burst4", "burst8"):
         n = {"solo": 1, "burst2": 2, "burst4": 4, "burst8": 8}[scenario]
@@ -198,12 +214,7 @@ def run_cell(server, a, scenario, shape, strict=True):
         return row
 
     def request(salt, ntok):
-        prompt = prompt_len.build_text(
-            tok,
-            conc_probe.filler(a.ctx_tokens * 6, salt),
-            a.ctx_tokens,
-            suffix="\nReview this design carefully and propose concrete improvements. Reason step by step.",
-        )
+        prompt = request_text(tok, a.ctx_tokens, salt)
         body = sampled.body(
             server.model, prompt, ntok, "seeded" if shape == "seeded" else "agent"
         )

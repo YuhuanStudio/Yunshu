@@ -282,3 +282,23 @@ def test_decode_prompt_is_calibrated_to_the_served_template(tmp_path, monkeypatc
     assert (
         tfbench.decode_prompt("prose", 1024, False, 0) == body + ASK
     )  # no tokenizer: file as before
+
+
+def test_phaseb_conc_request_survives_an_unreachable_exact_length(monkeypatch):
+    """2026-11-22 r13-conc-glm5/dsv4: some (context, salt) pairs have no exact served length (BPE join); the cell died."""
+    from scripts.research import phaseb_conc
+
+    tok = _TemplateTok(129)
+    real = pl.build_text
+
+    def exact_unreachable(tok, source, target, **kw):
+        if target == 256:
+            raise ValueError("cannot construct served length 256")
+        return real(tok, source, target, **kw)
+
+    monkeypatch.setattr(pl, "build_text", exact_unreachable)
+    monkeypatch.setattr(
+        conc_probe, "filler", lambda n, salt: " ".join(f"w{salt}x{i}" for i in range(n))
+    )
+    text = phaseb_conc.request_text(tok, 256, 102)
+    assert abs(pl.served_tokens(tok, text) - 256) <= pl.default_tol(256)

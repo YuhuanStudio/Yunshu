@@ -526,6 +526,24 @@ def get_quantized_linear() -> Callable[[Any, mx.array], mx.array]:
     return _QUANTIZED_LINEAR
 
 
+# Whether the registered projection runs one shared kernel on this layout (else the stock per-row call).
+_QUANTIZED_SUPPORTED: Callable[[Any, mx.array], bool] | None = None
+
+
+def register_quantized_supported(fn: Callable[[Any, mx.array], bool]) -> None:
+    """Install ``fn(linear, x)``: True when the registered row-exact projection takes this layout in one kernel."""
+    global _QUANTIZED_SUPPORTED
+    _QUANTIZED_SUPPORTED = fn
+
+
+def get_quantized_supported() -> Callable[[Any, mx.array], bool]:
+    if _QUANTIZED_SUPPORTED is None:
+        raise RuntimeError(
+            "no row-exact quantized layout check registered (LoadHooks.register_shared_providers did not run)"
+        )
+    return _QUANTIZED_SUPPORTED
+
+
 def row_exact(lin: Any, x: mx.array) -> mx.array:
     """``lin`` over ``x`` [rows, K]: row-exact for a quantized layer (groups of ROWS_PER_CALL rows), else the layer.
 

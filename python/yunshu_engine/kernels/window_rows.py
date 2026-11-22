@@ -202,6 +202,9 @@ def install() -> bool:
         return stock_rotating(self, keys, values)
 
     def qlinear_call(self: Any, x: mx.array) -> mx.array:
+        shared = row_lockstep.intercept(self, self.weight, x)
+        if shared is not None:
+            return shared
         if _STATE["depth"] and _live(self, x):
             return get_quantized_linear()(self, x)
         return stock_qlinear(self, x)  # type: ignore[no-any-return]

@@ -7,7 +7,9 @@ repeat and the partial hit must equal the cold runs token for token. Engagement 
 claims none), so a cache that silently never hits cannot pass.
 
 ``mode = "concurrent"``: ``n`` different requests run one after another, then all at once; every answer must be
-identical to its solo answer (the cache is cleared before each pass so both start cold).
+identical to its solo answer (the cache is cleared before each pass so both start cold). ``stagger_s`` starts request i
+after i * stagger_s seconds (a row joins a decode already running); ``ramp`` gives request i ``max_tokens + i * ramp`` tokens (rows
+leave at different steps); ``span`` is the characters of context added per request (default 300, so contexts differ).
 
 The shared prefix is longer than a hybrid model's 2048-token checkpoint grid, so a partial hit is expected to engage.
 Tokens are compared as the token strings the server reports with ``logprobs``; the largest logprob difference is
@@ -58,6 +60,9 @@ def validate(cell: Cell) -> None:
         raise ValueError(f"mode must be one of {MODES}")
     if "n" in p and not (isinstance(p["n"], int) and 2 <= p["n"] <= 16):
         raise ValueError("n must be an integer between 2 and 16")
+    for key, kind in (("stagger_s", (int, float)), ("ramp", int), ("span", int)):
+        if key in p and (not isinstance(p[key], kind) or p[key] < 0):
+            raise ValueError(f"{key} must be a non-negative number")
 
 
 def clear_cache(ctx: Ctx) -> bool:
@@ -206,14 +211,22 @@ def _concurrent(cell: Cell, ctx: Ctx) -> Outcome:
     c = w.card(ctx)
     n, mx = int(cell.params.get("n", 4)), int(cell.params.get("max_tokens", 32))
     extra = w.thinking_off(c)
-    prompts = [f"[session {ctx.vars.get('nonce', 'x')} request {i}] " + FILLER[: 400 + 300 * i] + f"\nQuestion: what is {i + 3} times {i + 7}?"
+    stagger = float(cell.params.get("stagger_s", 0))
+    ramp, span = int(cell.params.get("ramp", 0)), int(cell.params.get("span", 300))
+    prompts = [f"[session {ctx.vars.get('nonce', 'x')} request {i}] " + LONG_PREFIX[: 400 + span * i] + f"\nQuestion: what is {i + 3} times {i + 7}?"
                for i in range(n)]  # fmt: skip
+    lens = [mx + ramp * i for i in range(n)]
     clear_all_tiers(ctx)
-    solo = [gen(ctx, q, mx, extra) for q in prompts]
+    solo = [gen(ctx, q, m, extra) for q, m in zip(prompts, lens, strict=True)]
     clear_all_tiers(ctx)
     t0 = time.monotonic()
     with cf.ThreadPoolExecutor(max_workers=n) as pool:
-        both = list(pool.map(lambda q: gen(ctx, q, mx, extra), prompts))
+
+        def one(i: int) -> w.Gen:
+            time.sleep(stagger * i)
+            return gen(ctx, prompts[i], lens[i], extra)
+
+        both = list(pool.map(one, range(n)))
     wall = time.monotonic() - t0
     bad, delta = [], 0.0
     for i, (a, b) in enumerate(zip(solo, both, strict=True)):

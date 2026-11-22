@@ -30,6 +30,8 @@ if VARIANT != "q4":
 
 MAX_ROWS = 8
 _BITS = (4, 5, 6, 8)
+# Widths the row-exact projection kernel transcribes (the MoE gather still takes _BITS only).
+ROW_BITS = (2, 3, 4, 5, 6, 8)
 _GROUP_SIZES = (32, 64, 128)
 
 _BASE_HEADER = r"""
@@ -40,10 +42,10 @@ constant constexpr int BITS = __BITS__;
 constant constexpr int GS = __GS__;
 constant constexpr int FAST = __FAST__;
 constant constexpr int PACK_FACTOR =
-    (BITS == 5) ? 8 : (BITS == 6 ? 4 : 32 / BITS);
+    (BITS == 5 || BITS == 3) ? 8 : (BITS == 6 ? 4 : 32 / BITS);
 constant constexpr int BYTES_PER_PACK =
     ((BITS & (BITS - 1)) == 0) ? 4 : (BITS == 5 ? 5 : 3);
-constant constexpr int PACKS_PER_THREAD = FAST ? 2 : 1;
+constant constexpr int PACKS_PER_THREAD = (FAST && BITS > 2) ? 2 : 1;
 constant constexpr int VALUES_PER_THREAD = PACK_FACTOR * PACKS_PER_THREAD;
 constant constexpr int BLOCK_SIZE = VALUES_PER_THREAD * SIMD_SIZE;
 constant constexpr int SCALE_STEP_PER_THREAD = GS / VALUES_PER_THREAD;
@@ -53,7 +55,28 @@ constant constexpr int BN = 8;
 template <typename T>
 inline float load_vector(const device T* x, thread float* x_thread) {
   float sum = 0;
-  if (BITS == 4) {
+  if (BITS == 2) {
+    for (int i = 0; i < VALUES_PER_THREAD; i += 4) {
+      sum += x[i] + x[i + 1] + x[i + 2] + x[i + 3];
+      x_thread[i] = x[i];
+      x_thread[i + 1] = x[i + 1] / 4.0f;
+      x_thread[i + 2] = x[i + 2] / 16.0f;
+      x_thread[i + 3] = x[i + 3] / 64.0f;
+    }
+  } else if (BITS == 3) {
+    for (int i = 0; i < VALUES_PER_THREAD; i += 8) {
+      sum += x[i] + x[i + 1] + x[i + 2] + x[i + 3] + x[i + 4] + x[i + 5] +
+          x[i + 6] + x[i + 7];
+      x_thread[i] = x[i];
+      x_thread[i + 1] = x[i + 1] / 8.0f;
+      x_thread[i + 2] = x[i + 2] / 64.0f;
+      x_thread[i + 3] = x[i + 3] / 2.0f;
+      x_thread[i + 4] = x[i + 4] / 16.0f;
+      x_thread[i + 5] = x[i + 5] / 128.0f;
+      x_thread[i + 6] = x[i + 6] / 4.0f;
+      x_thread[i + 7] = x[i + 7] / 32.0f;
+    }
+  } else if (BITS == 4) {
     for (int i = 0; i < VALUES_PER_THREAD; i += 4) {
       sum += x[i] + x[i + 1] + x[i + 2] + x[i + 3];
       x_thread[i] = x[i];
@@ -94,7 +117,28 @@ inline float load_vector(const device T* x, thread float* x_thread) {
 template <typename T>
 inline float load_vector_safe(const device T* x, thread float* x_thread, int N) {
   float sum = 0;
-  if (BITS == 4) {
+  if (BITS == 2) {
+    for (int i = 0; i < N; i += 4) {
+      sum += x[i] + x[i + 1] + x[i + 2] + x[i + 3];
+      x_thread[i] = x[i];
+      x_thread[i + 1] = x[i + 1] / 4.0f;
+      x_thread[i + 2] = x[i + 2] / 16.0f;
+      x_thread[i + 3] = x[i + 3] / 64.0f;
+    }
+  } else if (BITS == 3) {
+    for (int i = 0; i < N; i += 8) {
+      sum += x[i] + x[i + 1] + x[i + 2] + x[i + 3] + x[i + 4] + x[i + 5] +
+          x[i + 6] + x[i + 7];
+      x_thread[i] = x[i];
+      x_thread[i + 1] = x[i + 1] / 8.0f;
+      x_thread[i + 2] = x[i + 2] / 64.0f;
+      x_thread[i + 3] = x[i + 3] / 2.0f;
+      x_thread[i + 4] = x[i + 4] / 16.0f;
+      x_thread[i + 5] = x[i + 5] / 128.0f;
+      x_thread[i + 6] = x[i + 6] / 4.0f;
+      x_thread[i + 7] = x[i + 7] / 32.0f;
+    }
+  } else if (BITS == 4) {
     for (int i = 0; i < N; i += 4) {
       sum += x[i] + x[i + 1] + x[i + 2] + x[i + 3];
       x_thread[i] = x[i];

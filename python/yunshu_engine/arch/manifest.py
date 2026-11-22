@@ -196,6 +196,7 @@ class LoadHooks:
         # blocks/linear.py (REF-GUARD-ARCH; kernels/window_rows reads the same registration): the row-exact projection is a family kernel;
         # registered here so every family's hooks reach it through super() before any shared call
         shared_linear.register_quantized_linear(row_exact_qmv.quantized_linear)
+        shared_linear.register_quantized_supported(row_exact_qmv._kernel_supported)
 
     def configure_serving(
         self, lm, drafter, block: int | None

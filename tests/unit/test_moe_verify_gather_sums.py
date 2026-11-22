@@ -20,9 +20,9 @@ def _sums(header):
 
 def test_promoted_sums_match_the_upstream_transcription():
     sums = _sums(stock_load_vector(gather._BASE_HEADER, True))
-    # load_vector and load_vector_safe: 4-bit, 5-bit, 6-bit multi-term sums, 8-bit single term
-    assert sums.count(FOUR) == 4  # 4-bit and 6-bit, in both functions
-    assert sums.count(EIGHT) == 2  # 5-bit, in both functions
+    # load_vector and load_vector_safe: 2/4/6-bit four-term sums, 3/5-bit eight-term sums, 8-bit single term
+    assert sums.count(FOUR) == 6  # 2-bit, 4-bit and 6-bit, in both functions
+    assert sums.count(EIGHT) == 4  # 3-bit and 5-bit, in both functions
     assert [s for s in sums if s not in (FOUR, EIGHT)] == ["sum += float(x[i]);"] * 2
 
 

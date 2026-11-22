@@ -25,3 +25,20 @@ est_s = 20
 count_only = true  # a random-weight checkpoint's token strings do not re-tokenize to themselves: only entries == usage.completion_tokens is checked
 lengths = [24]  # logprob entries == usage.completion_tokens with the checkpoint's own speculation (MTP on the tiny qwen35)
 prompt = "Write a long story about a lighthouse keeper. Do not stop early."
+
+# R-1.2/R-1.3: rows of different context lengths that leave at different steps and a row that joins a decode already running.
+[cell.tiny_mixed_staggered_8]
+tiers = ["merge", "release", "bringup"]
+covers = ["feature:batch_invariant_kernels@batch"]
+level = "L1"
+kind = "identity"
+target = ["server"]
+requires = ["tiny"]
+cost = 1
+est_s = 40
+mode = "concurrent"
+n = 8
+max_tokens = 24
+ramp = 12
+span = 1200
+stagger_s = 0.25

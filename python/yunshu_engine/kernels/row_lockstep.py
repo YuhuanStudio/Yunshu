@@ -30,7 +30,15 @@ logger = logging.getLogger(__name__)
 MAX_ROWS = 8
 BM = 4  # simdgroups per threadgroup (the arithmetic does not depend on it)
 TM = 4  # output columns per simdgroup
-STATS = {"shared_calls": 0, "rows_shared": 0, "stock_calls": 0}
+STATS = {
+    "shared_calls": 0,
+    "rows_shared": 0,
+    "stock_calls": 0,
+    "q_shared_calls": 0,
+    "q_rows_shared": 0,
+    "q_declined": 0,
+}
+LOG_EVERY = 20000  # shared calls between counter lines
 _RUN: _Lockstep | None = None
 _KERNELS: dict[tuple[int, int, int], Any] = {}
 
@@ -101,6 +109,43 @@ def rows_matmul(w: mx.array, x: mx.array) -> mx.array:
     return out  # type: ignore[no-any-return]
 
 
+def is_quantized(module: Any) -> bool:
+    import mlx.nn as nn
+
+    return isinstance(module, nn.QuantizedLinear)
+
+
+def quantized_eligible(module: Any, x: mx.array) -> bool:
+    """A quantized linear of one bf16 position that the row-exact qmv kernel takes (affine bits 2/3/4/5/6/8, group 32/64/128;
+    mxfp4/mxfp8 group 32; 2/3-bit and the fp modes on the qmv_fast layout only; K not 64/128).
+
+    Anything else (nvfp4, non-fast 2/3-bit or fp layouts, K 64/128) is declined and counted as ``row_lockstep_quantized_layout`` (a fallback
+    the ``/monitoring/kernel-fallbacks`` route shows): it runs the stock one-row call inside its own row, so it never shares."""
+    if not (is_quantized(module) and x.dtype == mx.bfloat16 and x.size == x.shape[-1]):
+        return False
+    from ..blocks import linear as shared_linear
+
+    if shared_linear.get_quantized_supported()(module, x):
+        return True
+    STATS["q_declined"] += 1
+    from yunshu_engine import fallbacks
+
+    fallbacks.record(
+        "row_lockstep_quantized_layout",
+        lambda: (
+            f"bits={getattr(module, 'bits', None)} group={getattr(module, 'group_size', None)} "
+            f"mode={getattr(module, 'mode', 'affine')} K={x.shape[-1]}: no row-exact multi-row kernel, one stock call per row"
+        ),
+    )
+    return False
+
+
+def _quantized_rows(module: Any, xs: mx.array) -> mx.array:
+    from ..blocks import linear as shared_linear
+
+    return shared_linear.get_quantized_linear()(module, xs)  # type: ignore[no-any-return]
+
+
 def eligible(module: Any, weight: Any, x: mx.array) -> bool:
     """A bf16 bias-free dense projection of exactly one position that the row GEMV reads."""
     if x.dtype != mx.bfloat16 or weight.dtype != mx.bfloat16 or weight.ndim != 2:
@@ -121,7 +166,9 @@ class _Lockstep:
             g.gr_context = contextvars.copy_context()
             self.glets.append(g)
         self.owners = {id(g) for g in self.glets}
-        self.parked: dict[int, tuple[int, Any, mx.array]] = {}
+        self.parked: dict[
+            int, tuple[int, Any, mx.array]
+        ] = {}  # row -> (weight id, module, x)
 
     def _body(self, i: int, fn: Callable[[], Any]) -> Callable[..., None]:
         def run(*_first: Any) -> None:
@@ -132,8 +179,8 @@ class _Lockstep:
     def owns(self) -> bool:
         return id(greenlet.getcurrent()) in self.owners
 
-    def park(self, weight: Any, x: mx.array) -> mx.array:
-        return self.main.switch((id(weight), weight, x))  # type: ignore[no-any-return]
+    def park(self, module: Any, weight: Any, x: mx.array) -> mx.array:
+        return self.main.switch((id(weight), module, x))  # type: ignore[no-any-return]
 
     def _advance(self, k: int, payload: Any = None) -> None:
         got = self.glets[k].switch(payload)
@@ -153,13 +200,18 @@ class _Lockstep:
                     part = group[lo : lo + MAX_ROWS]
                     if len(part) == 1:
                         x = self.parked[part[0]][2]
-                        y = x.reshape(1, -1) @ w.T
+                        y = w(x) if is_quantized(w) else x.reshape(1, -1) @ w.weight.T
                         STATS["stock_calls"] += 1
                     else:
                         xs = mx.concatenate(
                             [self.parked[k][2].reshape(1, -1) for k in part], axis=0
                         )
-                        y = rows_matmul(w, xs)
+                        y = (
+                            _quantized_rows(w, xs)
+                            if is_quantized(w)
+                            else rows_matmul(w.weight, xs)
+                        )
+                        quant = is_quantized(w)
                         if not STATS["shared_calls"]:
                             logger.info(
                                 "row lockstep engaged: %d rows share a projection",
@@ -167,6 +219,11 @@ class _Lockstep:
                             )
                         STATS["shared_calls"] += 1
                         STATS["rows_shared"] += len(part)
+                        if quant:
+                            STATS["q_shared_calls"] += 1
+                            STATS["q_rows_shared"] += len(part)
+                        if STATS["shared_calls"] % LOG_EVERY == 1:
+                            logger.info("row lockstep counters: %s", STATS)
                     for j, k in enumerate(part):
                         x = self.parked.pop(k)[2]
                         self._advance(k, y[j : j + 1].reshape(*x.shape[:-1], -1))
@@ -192,6 +249,10 @@ def run_rows(fns: list[Callable[[], Any]]) -> list[Any]:
 def intercept(module: Any, weight: Any, x: mx.array) -> mx.array | None:
     """Called by the patched projection calls: park at the shared GEMV when inside a lockstep row, else None (stock)."""
     run = _RUN
-    if run is None or not run.owns() or not eligible(module, weight, x):
+    if (
+        run is None
+        or not run.owns()
+        or not (quantized_eligible(module, x) or eligible(module, weight, x))
+    ):
         return None
-    return run.park(weight, x)
+    return run.park(module, weight, x)
