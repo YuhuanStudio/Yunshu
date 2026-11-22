@@ -72,7 +72,14 @@ def test_short_backlog_job_is_exempt(q):
 
 
 def line_job(ago):
-    return mk("line", 0, state="done", submitted=NOW - ago, started=NOW - ago, ended=NOW - ago + 1)
+    return mk(
+        "line",
+        0,
+        state="done",
+        submitted=NOW - ago,
+        started=NOW - ago,
+        ended=NOW - ago + 1,
+    )
 
 
 def test_long_backlog_waits_while_lines_are_active(q):
