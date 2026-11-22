@@ -78,8 +78,8 @@ PyPI has no wheel for a pinned upstream commit and refuses direct-URL requiremen
 
 ```bash
 OUT=/Volumes/P5Plus/yunshu-build/pkg/wheels
-python scripts/release/pinned_wheels.py build  --out $OUT     # one wheel per pin (mlx: macosx_14_0 and NAX macosx_26_0)
-python scripts/release/pinned_wheels.py yunshu --out $OUT     # sdist + wheel whose requirements read mlx==<built version>
+python scripts/release/pinned_wheels.py build  --out $OUT     # one wheel per pin (mlx: universal macosx_14_0 and NAX macosx_26_0)
+python scripts/release/pinned_wheels.py yunshu --out $OUT     # sdist + wheel with exact pins (see below)
 python scripts/release/pinned_wheels.py check  --out $OUT     # pins, wheel versions and requirements agree
 ```
 
@@ -87,6 +87,19 @@ The wheels go up as assets of a GitHub release tagged `deps-mlx-<sha8>` (they be
 version); users install with `--find-links https://github.com/YuhuanStudio/Yunshu/releases/expanded_assets/deps-mlx-<sha8>`
 and the Homebrew formula passes the same URL to its pip call. The exact `==X+sha` pin makes a missing find-links fail
 loudly instead of installing a different mlx. Uploading assets and publishing the Yunshu sdist need the maintainer's OK.
+
+Two mlx versions per pin: the universal wheel `X+<sha>` (macosx_14_0, no NAX) and the NAX wheel `X+<sha>.nax`
+(macosx_26_0 tag, deployment target 26.2). The NAX binaries carry minos 26.2, which dyld refuses on 26.0/26.1, and
+pip/uv cannot express a `macosx_26_2` tag, so the released requirement picks by marker:
+`mlx==X+<sha>.nax; platform_release >= '25.2'` and `mlx==X+<sha>; platform_release < '25.2'`.
+
+Released metadata also pins, from `uv.lock`, the exact version of every package `vendor.json` patches (mlx-lm,
+mlx-vlm, mlx-audio) and mlx-audio beside mlx-vlm in the vision/omni extras (mlx-vlm pulls it in): a release installs
+what the gate tested. `pyproject.toml` keeps ranges for development.
+
+Known risk: the marker assumes macOS 26.2 is Darwin 25.2 (Apple's macOS N = Darwin N-1 convention). It was checked
+only against the source and on a macOS 27 host, not on 26.x hardware. Before the first release, confirm on a 26.1 and
+a 26.2 Mac that the installer picks the universal and the NAX wheel respectively and that the mlx core module loads.
 
 ## After the release
 
