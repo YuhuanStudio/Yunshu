@@ -27,6 +27,7 @@ Outside ``window()`` or on one row nothing changes (decode and prefill keep the 
 from __future__ import annotations
 
 import contextlib
+import importlib
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -266,6 +267,26 @@ def install() -> bool:
             )
         return mx.concatenate(outs, axis=2)
 
+    switch_stock: list[tuple[type, Any]] = []
+
+    def patch_switch(cls: type) -> None:
+        stock = cls.__call__
+
+        def switch_call(
+            self: Any, x: mx.array, indices: mx.array, sorted_indices: bool = False
+        ) -> mx.array:
+            shared = row_lockstep.intercept_switch(self, x, indices, sorted_indices)
+            if shared is not None:
+                return shared
+            return stock(self, x, indices, sorted_indices)  # type: ignore[no-any-return]
+
+        switch_stock.append((cls, stock))
+        cls.__call__ = switch_call  # type: ignore[method-assign]
+
+    for mod in ("mlx_vlm.models.switch_layers", "mlx_lm.models.switch_layers"):
+        with contextlib.suppress(ImportError):  # one of the two packages may be absent
+            patch_switch(importlib.import_module(mod).QuantizedSwitchLinear)
+    _STATE["switch_stock"] = switch_stock
     RotatingKVCache.update_and_fetch = rotating_update  # type: ignore[method-assign]
     QuantizedLinear.__call__ = qlinear_call  # type: ignore[method-assign]
     nn.Linear.__call__ = linear_call  # type: ignore[method-assign]
@@ -293,6 +314,8 @@ def uninstall() -> None:
     qlinear, linear, qhead, head, sdpa, rotating = _STATE.pop("stock")
     from mlx_vlm.models.cache import RotatingKVCache
 
+    for cls, stock in _STATE.pop("switch_stock", []):
+        cls.__call__ = stock  # type: ignore[method-assign]
     RotatingKVCache.update_and_fetch = rotating  # type: ignore[method-assign]
     QuantizedLinear.__call__ = qlinear  # type: ignore[method-assign]
     nn.Linear.__call__ = linear  # type: ignore[method-assign]

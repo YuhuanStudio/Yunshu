@@ -37,6 +37,9 @@ STATS = {
     "q_shared_calls": 0,
     "q_rows_shared": 0,
     "q_declined": 0,
+    "switch_shared_calls": 0,
+    "switch_rows_shared": 0,
+    "switch_stock_calls": 0,
 }
 LOG_EVERY = 20000  # shared calls between counter lines
 _RUN: _Lockstep | None = None
@@ -146,6 +149,39 @@ def _quantized_rows(module: Any, xs: mx.array) -> mx.array:
     return shared_linear.get_quantized_linear()(module, xs)  # type: ignore[no-any-return]
 
 
+def switch_eligible(module: Any, x: mx.array, indices: mx.array) -> bool:
+    """A routed-expert ``QuantizedSwitchLinear`` call of one decode position (indices [1, 1, k], x [1, 1, (k,) 1, K] bf16, unsorted,
+    biasless): the unsorted ``gather_qmm`` over R such rows is bit-equal to the R one-row calls (moe_gather_rows_probe)."""
+    return bool(
+        x.dtype == mx.bfloat16
+        and indices.ndim == 3
+        and indices.shape[0] == 1
+        and indices.shape[1] == 1
+        and x.ndim == 5
+        and x.shape[0] == 1
+        and x.shape[1] == 1
+        and x.shape[3] == 1
+        and "bias" not in module
+        and module.get("biases") is not None
+        and getattr(module, "mode", "affine") == "affine"
+    )
+
+
+def _switch_gather(module: Any, x: mx.array, indices: mx.array) -> mx.array:
+    return mx.gather_qmm(  # type: ignore[no-any-return]
+        x,
+        module["weight"],
+        module["scales"],
+        module.get("biases"),
+        rhs_indices=indices,
+        transpose=True,
+        group_size=module.group_size,
+        bits=module.bits,
+        mode=module.mode,
+        sorted_indices=False,
+    )
+
+
 def eligible(module: Any, weight: Any, x: mx.array) -> bool:
     """A bf16 bias-free dense projection of exactly one position that the row GEMV reads."""
     if x.dtype != mx.bfloat16 or weight.dtype != mx.bfloat16 or weight.ndim != 2:
@@ -179,13 +215,31 @@ class _Lockstep:
     def owns(self) -> bool:
         return id(greenlet.getcurrent()) in self.owners
 
-    def park(self, module: Any, weight: Any, x: mx.array) -> mx.array:
+    def park(self, module: Any, weight: Any, x: Any) -> mx.array:
         return self.main.switch((id(weight), module, x))  # type: ignore[no-any-return]
 
     def _advance(self, k: int, payload: Any = None) -> None:
         got = self.glets[k].switch(payload)
         if not self.glets[k].dead:
             self.parked[k] = got
+
+    def _switch_part(self, w: Any, part: list[int]) -> mx.array:
+        if len(part) == 1:
+            x, idx = self.parked[part[0]][2]
+            STATS["switch_stock_calls"] += 1
+            return _switch_gather(w, x, idx)
+        xs = mx.concatenate([self.parked[k][2][0] for k in part], axis=0)
+        idx = mx.concatenate([self.parked[k][2][1] for k in part], axis=0)
+        if not STATS["switch_shared_calls"]:
+            logger.info(
+                "row lockstep engaged: %d rows share one routed-expert gather",
+                len(part),
+            )
+        STATS["switch_shared_calls"] += 1
+        STATS["switch_rows_shared"] += len(part)
+        if STATS["switch_shared_calls"] % LOG_EVERY == 1:
+            logger.info("row lockstep counters: %s", STATS)
+        return _switch_gather(w, xs, idx)
 
     def run(self) -> list[Any]:
         try:
@@ -198,6 +252,12 @@ class _Lockstep:
                 w = self.parked[first][1]
                 for lo in range(0, len(group), MAX_ROWS):
                     part = group[lo : lo + MAX_ROWS]
+                    if isinstance(self.parked[part[0]][2], tuple):
+                        ys = self._switch_part(w, part)
+                        for j, k in enumerate(part):
+                            self.parked.pop(k)
+                            self._advance(k, ys[j : j + 1])
+                        continue
                     if len(part) == 1:
                         x = self.parked[part[0]][2]
                         y = w(x) if is_quantized(w) else x.reshape(1, -1) @ w.weight.T
@@ -256,3 +316,18 @@ def intercept(module: Any, weight: Any, x: mx.array) -> mx.array | None:
     ):
         return None
     return run.park(module, weight, x)
+
+
+def intercept_switch(
+    module: Any, x: mx.array, indices: mx.array, sorted_indices: bool
+) -> mx.array | None:
+    """Called by the patched ``QuantizedSwitchLinear``: park at the shared routed-expert gather inside a lockstep row, else None."""
+    run = _RUN
+    if (
+        run is None
+        or sorted_indices
+        or not run.owns()
+        or not switch_eligible(module, x, indices)
+    ):
+        return None
+    return run.park(module, module["weight"], (x, indices))

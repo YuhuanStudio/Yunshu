@@ -2,6 +2,7 @@
 
 from ..manifest import CheckpointAliases, MtpHead, PrefillOnlyCaches, Support, no, yes
 from ..manifest import Feature as F
+from .hooks import GenericHooks as LOAD_HOOKS  # noqa: F401  (the engine's install hook, see arch/manifest.py)
 
 MANIFEST: dict[F, Support] = {
     F.SPEC_MTP: no("the generic layer takes no drafter"),
@@ -12,7 +13,9 @@ MANIFEST: dict[F, Support] = {
     F.KV_INT8: yes(
         "int8 rows dequantize through DequantKVCache for the upstream forward"
     ),
-    F.SPLIT_INVARIANT_PREFILL: no("upstream prefill: grid spans only"),
+    F.SPLIT_INVARIANT_PREFILL: yes(
+        "gemma4 / glm5_next / deepseek_v4: projections at the full-chunk stock arithmetic (kernels/split_stock.py); other model_types stay on the upstream prefill"
+    ),
     F.REPLAY_SLOTS: no("no replay capture for upstream caches"),
     F.SLOT_DECODE: no(
         "rows keep their caches until a second row merges into a batch cache"

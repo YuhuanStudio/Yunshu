@@ -84,6 +84,36 @@ phases = [
   ]},
 ]
 
+# P-2.1 cut independence: three prompts whose shared head ends at three different offsets from the 64-row checkpoint grid (190 / 203 / 217 facts).
+# For each, B after A hits the cache (cached_tokens > 0) and must equal, bit for bit, B alone with the prefix cache off: a prompt row computed in a cut
+# at any 64-aligned point is the row a cold prefill computes (text and logprobs).
+[cell.split_cuts_equal_cold]
+covers = ["feature:apc_prefix_cache@batch"]
+level = "L1"
+kind = "restart_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]
+cost = 1
+est_s = 240
+env = {VERIFY_OWN_SERVER = "1"}
+facts_vars = {head1 = [1, 190], head2 = [1, 203], head3 = [1, 217], tail_a = [1001, 12], tail_b = [2001, 40]}
+phases = [
+  {stop = "kill", step = [
+    {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "system", content = "${head1}"}, {role = "user", content = "${tail_a} Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}]},
+    {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "system", content = "${head1}"}, {role = "user", content = "${tail_b} Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {json = "usage.prompt_tokens_details.cached_tokens", gt = 0}], save = {b1_text = "choices.0.message.content", b1_lp = "choices.0.logprobs.content"}},
+    {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "system", content = "${head2}"}, {role = "user", content = "${tail_a} Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}]},
+    {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "system", content = "${head2}"}, {role = "user", content = "${tail_b} Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {json = "usage.prompt_tokens_details.cached_tokens", gt = 0}], save = {b2_text = "choices.0.message.content", b2_lp = "choices.0.logprobs.content"}},
+    {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "system", content = "${head3}"}, {role = "user", content = "${tail_a} Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}]},
+    {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "system", content = "${head3}"}, {role = "user", content = "${tail_b} Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {json = "usage.prompt_tokens_details.cached_tokens", gt = 0}], save = {b3_text = "choices.0.message.content", b3_lp = "choices.0.logprobs.content"}},
+  ]},
+  {home = "cold", env = {YUNSHU_APC_MEMORY_GB = "0"}, stop = "kill", step = [
+    {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "system", content = "${head1}"}, {role = "user", content = "${tail_b} Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${b1_text}"}, {json = "choices.0.logprobs.content", eq = "${b1_lp}"}, {json = "usage.prompt_tokens_details.cached_tokens", eq = 0}]},
+    {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "system", content = "${head2}"}, {role = "user", content = "${tail_b} Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${b2_text}"}, {json = "choices.0.logprobs.content", eq = "${b2_lp}"}, {json = "usage.prompt_tokens_details.cached_tokens", eq = 0}]},
+    {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "system", content = "${head3}"}, {role = "user", content = "${tail_b} Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${b3_text}"}, {json = "choices.0.logprobs.content", eq = "${b3_lp}"}, {json = "usage.prompt_tokens_details.cached_tokens", eq = 0}]},
+  ]},
+]
+
 [cell.prefix_hit_engaged]
 covers = ["feature:apc_prefix_cache@batch"]
 level = "L1"

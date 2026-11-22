@@ -189,3 +189,42 @@ def test_load_hooks_register_the_real_quantized_providers(model_type, monkeypatc
     before = row_lockstep.STATS["q_declined"]
     assert row_lockstep.quantized_eligible(q, x)
     assert row_lockstep.STATS["q_declined"] == before
+
+
+def _switch_bank(module_path):
+    sl = pytest.importorskip(module_path)
+    lin = sl.SwitchLinear(256, 64, 8, bias=False)
+    q = lin.to_quantized(group_size=64, bits=4)
+    q.scales = q.scales.astype(mx.bfloat16)
+    q.biases = q.biases.astype(mx.bfloat16)
+    return q
+
+
+@pytest.mark.parametrize(
+    "module_path", ["mlx_lm.models.switch_layers", "mlx_vlm.models.switch_layers"]
+)
+def test_routed_expert_gathers_of_rows_share_one_call(_installed, module_path):
+    q = _switch_bank(module_path)
+    xs = [mx.random.normal((1, 1, 1, 1, 256)).astype(mx.bfloat16) for _ in range(3)]
+    idx = [
+        mx.array([[[i, 3, 5]]], dtype=mx.uint32) for i in range(3)
+    ]  # shared expert 3, 5
+    ref = [q(x, i) for x, i in zip(xs, idx, strict=True)]
+    out = row_lockstep.run_rows(
+        [lambda x=x, i=i: q(x, i) for x, i in zip(xs, idx, strict=True)]
+    )
+    assert row_lockstep.STATS["switch_shared_calls"] == 1
+    assert row_lockstep.STATS["switch_rows_shared"] == 3
+    for a, b in zip(out, ref, strict=True):
+        assert a.shape == b.shape and bool(mx.array_equal(a, b))
+
+
+def test_a_sorted_or_multi_position_gather_is_not_shared(_installed):
+    q = _switch_bank("mlx_lm.models.switch_layers")
+    x = mx.random.normal((1, 1, 1, 1, 256)).astype(mx.bfloat16)
+    i = mx.array([[[1, 2]]], dtype=mx.uint32)
+    row_lockstep.run_rows([lambda: q(x, i, True), lambda: q(x, i, True)])
+    x4 = mx.random.normal((2, 1, 1, 1, 256)).astype(mx.bfloat16)
+    i4 = mx.array([[[1, 2]], [[3, 4]]], dtype=mx.uint32)
+    row_lockstep.run_rows([lambda: q(x4, i4), lambda: q(x4, i4)])
+    assert row_lockstep.STATS["switch_shared_calls"] == 0

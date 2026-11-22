@@ -126,6 +126,12 @@ def build_text(tok, source, target, suffix="", media_tokens=0, system=None, **kw
             if served_tokens(tok, text, media_tokens, system, **kw) > target:
                 budget += 1
                 text = tok.decode(ids[:budget]) + suffix
+    # a cut can jump the count past target (BPE re-merge): scan nearby cuts and single-token pads for an exact hit
+    for cut in range(max(1, budget - 8), budget + 9):
+        for pad in ("", " ", "\n", ".", " a", " a a"):
+            text = tok.decode(ids[:cut]) + pad + suffix
+            if served_tokens(tok, text, media_tokens, system, **kw) == target:
+                return text
     raise ValueError(f"cannot construct served length {target}")
 
 

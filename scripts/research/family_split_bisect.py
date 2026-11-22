@@ -110,16 +110,27 @@ def instrument(lm, log: list, state: dict):
 
 
 def prefill(lm, ids, spans, log, state):
+    import contextlib
+
     import mlx.core as mx
     from mlx_vlm.models.cache import make_prompt_cache
 
+    from yunshu_engine.kernels import gdn_prefill
+
+    # a family that installed split-invariant prefill runs its prompt spans inside the prefill scope (round_driver/generic.py)
+    scope = (
+        gdn_prefill.prefill_scope
+        if getattr(lm, "_yunshu_split_generic", None)
+        else contextlib.nullcontext
+    )
     cache = make_prompt_cache(lm)
     per_span, at = [], 0
     for end in spans:
         state["t"] = end - at
         log.clear()
-        out = lm(ids[:, at:end], cache=cache)
-        mx.eval(out.logits if hasattr(out, "logits") else out)
+        with scope():
+            out = lm(ids[:, at:end], cache=cache)
+            mx.eval(out.logits if hasattr(out, "logits") else out)
         mx.eval([a for _, _, a, _ in log])
         per_span.append(list(log))
         at = end
@@ -141,6 +152,10 @@ def main() -> int:
     engine = VLMEngine(a.model)
     engine.load()
     lm = engine._model.language_model
+    print(
+        "split generic installed: " + str(getattr(lm, "_yunshu_split_generic", None)),
+        flush=True,
+    )
     log: list = []
     state = {"on": True, "t": 0}
     instrument(lm, log, state)

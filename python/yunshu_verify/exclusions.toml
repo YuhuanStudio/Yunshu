@@ -1947,6 +1947,14 @@ expires = 2027-01-31
 tests = ["tests/unit/test_nax_raw_linear.py::test_a_body_span_runs_the_fixed_tile_matmul", "tests/unit/test_nax_raw_check.py::test_the_tile_follows_the_shape_and_never_the_row_count"]
 
 [[exclude]]
+id = "kernel:nax_dense"
+kind = "unit-tested"
+reason = "the fixed-tile NAX dense bf16 matmul for split prefill (P-2.1): routing, fallback and engagement-counter tests run on CPU (test_split_stock); its bit equality with the stock full-chunk matmul at M=64..4096 needs the M5: nax_dense_check 2026-11-22 on the real gemma4 shapes, 7 of 8 shapes bit-equal at every M (down_proj K=10240 differs from stock-2048, tile is M independent)"
+owner = "line-modv2-p2"
+expires = 2027-01-31
+tests = ["tests/unit/test_split_stock.py::test_dense_bf16_runs_the_fixed_tile_without_padding"]
+
+[[exclude]]
 id = "kernel:nax_gather"
 kind = "unit-tested"
 reason = "the fixed-tile NAX expert gather for the routed experts in split prefill math: routing and engagement-counter tests run on CPU; its agreement with stock gather_qmm and its row-count independence need the M5 (nax_gather_check, bisect --serving): nax_gather_check 2026-11-21 err 0 and m_indep on the real 2/3-bit banks"
@@ -4709,3 +4717,27 @@ reason = "the per-op hardware variant table: every op has both sides or a declar
 owner = "line-hwv"
 expires = 2027-01-31
 tests = ["tests/unit/test_hw_variants.py::test_every_op_has_both_sides_and_a_fallback_states_its_cost", "tests/unit/test_hw_variants.py::test_the_arithmetic_key_keeps_its_bytes"]
+
+[[exclude]]
+id = "kernel:split_stock"
+kind = "unit-tested"
+reason = "projections of the generic layer computed at the full-chunk stock arithmetic (floor padding): the calibration, padding and engagement counters run on CPU with a row-count dependent fake kernel; row independence on the real shapes needs the M5 (dense_m_probe, family_split_bisect 2026-11-22)"
+owner = "line-modv2-p2"
+expires = 2027-01-31
+tests = ["tests/unit/test_split_stock.py::test_a_row_has_the_same_bits_in_every_span"]
+
+[[exclude]]
+id = "kernel:split_ops"
+kind = "unit-tested"
+reason = "expert-gather token repetition and tile padding of the generic MoE families: padding logic and counters run on CPU with fakes; bit equality with the full-chunk call needs the real banks on the M5 (family_split_bisect glm5 / dsv4)"
+owner = "line-modv2-p2"
+expires = 2027-01-31
+tests = ["tests/unit/test_split_ops.py::test_a_short_span_is_padded_to_the_tiled_regime_and_equals_the_long_call"]
+
+[[exclude]]
+id = "kernel:split_attn"
+kind = "unit-tested"
+reason = "aligns a sliding-window span's first key to an absolute 64 boundary: the padding and mask logic run on CPU; bit equality of the fused attention needs the M5 (sdpa_split_probe, family_split_bisect)"
+owner = "line-modv2-p2"
+expires = 2027-01-31
+tests = ["tests/unit/test_split_attn.py::test_the_added_columns_are_masked_and_the_rest_is_untouched"]

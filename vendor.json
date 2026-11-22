@@ -664,6 +664,22 @@
     },
     {
       "kind": "derived",
+      "path": "python/yunshu_engine/kernels/nax_dense.py",
+      "repo": "https://github.com/ml-explore/mlx",
+      "clone": "reference/mlx",
+      "upstream_paths": [
+        "mlx/backend/metal/kernels/steel/gemm/gemm_nax.h",
+        "mlx/backend/metal/kernels/steel/gemm/kernels/steel_gemm_fused_nax.h"
+      ],
+      "commit": "14dc9c673bce9a51dca4e58f5b2ccae80736431d",
+      "license": "MIT",
+      "why": "MLX steel_gemm_fused_nax body (gemm_loop) instantiated through a custom Metal kernel with the stock full-chunk dense tile for every M, so a dense bf16 prompt row's bits do not depend on the span row count (P-2.1 split prefill without padding to the stock floor). Installed headers are version-guarded through nax_prefill.header().",
+      "reviewed_commit": "14dc9c673bce9a51dca4e58f5b2ccae80736431d",
+      "reviewed_date": "2026-11-22",
+      "review_reason": "Written against MLX main 14dc9c673."
+    },
+    {
+      "kind": "derived",
       "path": "python/yunshu_engine/kernels/nax_gather.py",
       "repo": "https://github.com/ml-explore/mlx",
       "clone": "reference/mlx",
@@ -3138,6 +3154,51 @@
       "commit": "v0.7.12",
       "why": "a decode window on a wrapped sliding-window cache writes its rows one token at a time (the layout and the SDPA row buffers of T one-token decodes) and returns the stock multi-token result, so spec on == spec off at long context",
       "source_sha256": "de508cb58210a448bf296903022f5c4f2cacc05e78aa46482dffffbd61c9af1c",
+      "installed_version": "0.7.12"
+    },
+    {
+      "kind": "patches",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "license": "MIT",
+      "commit": "v0.7.3",
+      "path": "python/yunshu_engine/kernels/split_attn.py",
+      "module": "mlx_vlm.models.base",
+      "symbol": "scaled_dot_product_attention",
+      "signature": "(queries, keys, values, cache, scale: float, mask: Optional[mx.array], sinks: Optional[mx.array]=None)",
+      "why": "split-invariant prefill: sliding-window keys start on an absolute 64 boundary (every model module's bound name is replaced inside a prefill scope)",
+      "source_sha256": "d2d4b71f188c6d82709dc11085af5907185c5360355c34e02f373ab8e5134531",
+      "installed_version": "0.7.12"
+    },
+    {
+      "kind": "patches",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "license": "MIT",
+      "commit": "v0.7.3",
+      "path": "python/yunshu_engine/kernels/split_ops.py",
+      "module": "mlx_vlm.models.linear",
+      "symbol": "tiled_linear",
+      "signature": "(module, x)",
+      "why": "split-invariant prefill: a 64..255-row span takes the 256-row tile a longer span takes (MoE gate, hyper-connection mix)",
+      "source_sha256": "cf720dda65c06565c13c196402f2a06a75be86825891ac0fd9dd8ac53379ba84",
+      "installed_version": "0.7.12"
+    },
+    {
+      "kind": "patches",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "license": "MIT",
+      "commit": "v0.7.3",
+      "path": "python/yunshu_engine/kernels/split_ops.py",
+      "module": "mlx_vlm.models.switch_layers",
+      "symbol": "SwitchGLU.__call__",
+      "signature": "(self, x, indices, weights=None, shared=None, residual=None) -> mx.array",
+      "why": "split-invariant prefill: a short span repeats tokens up to 4 routed pairs per expert so the gather takes the tiled kernel",
+      "source_sha256": "f8e09613655516aa44971618040d0437db6c96c99dfb1e3c43cfc49c88272f6d",
       "installed_version": "0.7.12"
     }
   ],

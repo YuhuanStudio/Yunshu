@@ -130,6 +130,9 @@ def install(
         label = hooks.install_split_prefill(lm)
         if label:
             kernels = {**(kernels or {}), "split_prefill": label}
+    if plan is ServingPlan.NONE:
+        # the generic layer: a family that declares split-invariant prefill installs it here (None: upstream prefill)
+        hooks.install_split_prefill(lm)
     if plan is ServingPlan.VERIFY_STACK:
         from yunshu_engine.arch.qwen35.kernels.omlx import apply as apply_verify_kernels
 

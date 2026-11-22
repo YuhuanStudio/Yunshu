@@ -302,3 +302,30 @@ def test_phaseb_conc_request_survives_an_unreachable_exact_length(monkeypatch):
     )
     text = phaseb_conc.request_text(tok, 256, 102)
     assert abs(pl.served_tokens(tok, text) - 256) <= pl.default_tol(256)
+
+
+class _SkipTok:
+    """'X' encodes to two tokens, so a cut inside one jumps the length by 2 and a plain budget walk skips a target."""
+
+    chat_template = "x"
+
+    def encode(self, text, add_special_tokens=False):
+        out = []
+        for ch in text:
+            out += [ord(ch), -1] if ch == "X" else [ord(ch)]
+        return out
+
+    def decode(self, ids):
+        return "".join(chr(i) for i in ids if i >= 0)
+
+    def apply_chat_template(
+        self, msgs, tokenize=True, add_generation_prompt=True, **kw
+    ):
+        return self.encode("".join(m["content"] for m in msgs))
+
+
+@pytest.mark.parametrize("target", range(200, 212))
+def test_build_text_hits_a_length_a_cut_skips(target):
+    tk = _SkipTok()
+    text = pl.build_text(tk, "aXbXcXdX", target, suffix="!")
+    assert pl.served_tokens(tk, text) == target

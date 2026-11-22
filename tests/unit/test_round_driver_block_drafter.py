@@ -70,6 +70,12 @@ class Oracle(NgramDrafter):
         self.rows = []
         self.calls = 0
 
+    def observe_step(self, length, seconds):
+        """A fixed step cost per window length: the real one is wall time, which moves the window depth with machine load."""
+        self.steps += 1
+        if self.steps > 1:
+            self.cost.observe(length, 10.0 + 0.5 * length)
+
     def absorb(self, hidden):
         self.absorbed.append(int(hidden.shape[0]))
         self.rows.append(hidden)

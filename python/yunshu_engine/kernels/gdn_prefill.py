@@ -98,6 +98,13 @@ def configure_split(
         )
 
 
+def enable_split(family: str | None = None) -> None:
+    """Split mode for a family with no GDN recurrence (the generic layer): the master switch on, 64-aligned checkpoints."""
+    if scope.put("gdn_enabled", True):
+        _STATE["enabled"] = True
+    configure_split(True, apc_aligned=True, family=family)
+
+
 def apc_aligned() -> bool:
     return bool(_STATE.get("apc_aligned") and split_enabled())
 

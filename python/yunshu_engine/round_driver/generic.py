@@ -121,19 +121,31 @@ def row_adapter(lm: Any, row: Any):
     return bank.use(adapter)
 
 
-def _call(lm: Any, row: Any, *args, **kwargs):
-    """The upstream call with this row's model state swapped in and saved back after."""
+def _call(lm: Any, row: Any, *args, prefill: bool = False, **kwargs):
+    """The upstream call with this row's model state swapped in and saved back after. ``prefill``: a prompt span, run
+    inside the split-invariant prefill scope when the family installed it (kernels/split_stock.py)."""
     state: RowState = row.state
     for name in STATE_ATTRS:
         if hasattr(lm, name):
             setattr(lm, name, state.saved.get(name))
     try:
-        with row_adapter(lm, row):
+        with (
+            row_adapter(lm, row),
+            _prefill_scope(lm) if prefill else contextlib.nullcontext(),
+        ):
             return lm(*args, **kwargs)
     finally:
         for name in STATE_ATTRS:
             if hasattr(lm, name):
                 state.saved[name] = getattr(lm, name)
+
+
+def _prefill_scope(lm: Any):
+    if not getattr(lm, "_yunshu_split_generic", None):
+        return contextlib.nullcontext()
+    from yunshu_engine.kernels import gdn_prefill
+
+    return gdn_prefill.prefill_scope()
 
 
 @dataclass
@@ -420,6 +432,7 @@ def prefill(
             row,
             mx.array(row.req.ids[start:stop], dtype=mx.int32)[None],
             cache=row.cache,
+            prefill=True,
             inputs_embeds=feats.embeds[:, start:stop],
             n_to_process=stop - start,
             **extra,
@@ -441,6 +454,7 @@ def prefill(
         row,
         mx.array(row.req.ids[n - 1 : n], dtype=mx.int32)[None],
         cache=row.cache,
+        prefill=True,
         inputs_embeds=feats.embeds[:, n - 1 : n],
         logits_to_keep=1,
         **extra,

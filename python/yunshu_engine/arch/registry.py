@@ -210,7 +210,10 @@ def load_hooks(config: dict | None) -> LoadHooks:
     from .qwen4.family import note_unregistered_qwen4
 
     note_unregistered_qwen4(cfg)
-    return LoadHooks()
+    factory = getattr(load(FALLBACK), "LOAD_HOOKS", None)
+    hooks = factory() if factory is not None else LoadHooks()
+    hooks.before_load(cfg)
+    return cast(LoadHooks, hooks)
 
 
 @functools.lru_cache(maxsize=1)

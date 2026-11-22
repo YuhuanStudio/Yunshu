@@ -23,7 +23,7 @@ drift from the code. An unsupported entry always carries its reason.
 | `spec_dflash` | yes | yes | no | no |
 | `spec_ngram` | no | no | yes | yes |
 | `kv_int8` | yes | no | yes | yes |
-| `split_invariant_prefill` | yes | yes | no | no |
+| `split_invariant_prefill` | yes | yes | yes | no |
 | `replay_slots` | yes | yes | no | no |
 | `slot_decode` | yes | no | no | no |
 | `lazy_head` | yes | yes | no | no |
@@ -62,7 +62,7 @@ drift from the code. An unsupported entry always carries its reason.
 - `spec_dflash`: no, the generic layer takes no drafter
 - `spec_ngram`: yes, n-gram / suffix, draft LM, Gemma-4 assistant, checkpoint head (DSpark, MTP) row drafters
 - `kv_int8`: yes, int8 rows dequantize through DequantKVCache for the upstream forward
-- `split_invariant_prefill`: no, upstream prefill: grid spans only
+- `split_invariant_prefill`: yes, gemma4 / glm5_next / deepseek_v4: projections at the full-chunk stock arithmetic (kernels/split_stock.py); other model_types stay on the upstream prefill
 - `replay_slots`: no, no replay capture for upstream caches
 - `slot_decode`: no, rows keep their caches until a second row merges into a batch cache
 - `lazy_head`: no, the model's forward returns logits

@@ -3,6 +3,7 @@
 import json
 
 from yunshu_engine.arch import registry
+from yunshu_engine.arch.generic.hooks import GenericHooks
 from yunshu_engine.arch.manifest import LoadHooks
 from yunshu_engine.arch.qwen4 import ple_parallel, ple_prepare, ple_ssd
 from yunshu_engine.arch.qwen4.family import QWEN4_MODEL_TYPES
@@ -24,7 +25,7 @@ def test_other_families_get_the_noop_defaults():
     for cfg in ({}, None, {"model_type": "qwen3_5"}, {"model_type": "gemma4"}):
         h = registry.load_hooks(cfg)
         # Qwen3.5 adds only the split-prefill declaration; every other hook is the no-op default
-        assert type(h) is LoadHooks or cfg == {"model_type": "qwen3_5"}
+        assert type(h) in (LoadHooks, GenericHooks) or cfg == {"model_type": "qwen3_5"}
         assert isinstance(h, LoadHooks)
         assert not h.own_forward and h.kv_format is None
         w = {"a": 1}

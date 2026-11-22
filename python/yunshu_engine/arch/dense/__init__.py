@@ -14,6 +14,7 @@ MANIFEST: dict[F, Support] = {
     F.SPEC_NGRAM: yes(
         "windows run in the slot buffers; a rejected tail is dropped by the row's key count"
     ),
+    F.SPLIT_INVARIANT_PREFILL: no("upstream prefill: grid spans only"),
 }
 
 _NOT = "dense decode runs the model's own ops around the shared blocks"
