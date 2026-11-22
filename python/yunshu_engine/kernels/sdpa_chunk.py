@@ -32,6 +32,7 @@ import mlx.core as mx
 
 from .. import engagement
 from . import gpu_probe
+from .patching import PatchSet
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +42,7 @@ MIN_Q_LEN = 9  # MLX: queries <= 8 take the vector kernel
 SCORE_BUDGET = 1 << 30  # bytes of one score tensor per dispatch; the fallback holds ~3
 MIN_ROWS = 16
 _STATE: dict[str, Any] = {"installed": False, "chunked_calls": 0, "force_device": None}
+_PATCHES = PatchSet()
 
 
 def pre_nax_device() -> bool:
@@ -214,13 +216,19 @@ def install() -> bool:
         if original is None or getattr(original, "_yunshu_sdpa_chunk", False):
             continue
         wrapped = wrap(original)
-        setattr(base, "scaled_dot_product_attention", wrapped)  # noqa: B010
+        _PATCHES.setattr(base, "scaled_dot_product_attention", wrapped)
         for name, mod in list(sys.modules.items()):
             if (
                 mod is not None
                 and name.startswith(prefix)
                 and getattr(mod, "scaled_dot_product_attention", None) is original
             ):
-                setattr(mod, "scaled_dot_product_attention", wrapped)  # noqa: B010
+                _PATCHES.setattr(mod, "scaled_dot_product_attention", wrapped)
     _STATE["installed"] = True
     return True
+
+
+def uninstall() -> None:
+    """Put back every SDPA binding ``install`` replaced (the stock functions run again)."""
+    _PATCHES.restore()
+    _STATE["installed"] = False

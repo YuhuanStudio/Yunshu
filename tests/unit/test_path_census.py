@@ -97,18 +97,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-3",
         "patches Flash-Next GDN with qwen4_gdn kernels",
     ),
-    "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::gdn_prework_fused": (
-        "2 gdn",
-        "b",
-        "PU-2",
-        "GDN prework fused, oMLX copy (2084 lines)",
-    ),
-    "yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_gdn_prework.py::gdn_prework_fused": (
-        "2 gdn",
-        "b",
-        "PU-2",
-        "GDN prework fused, omlx_q4 copy (2346 lines)",
-    ),
     # 3 moe
     # 4 linear
     "yunshu_engine/blocks/linear.py::head_linear": (
@@ -176,6 +164,16 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
 # Class (a) of PATHS.md: entries that were counted as duplicates and are real, reasoned differences. They leave DUPLICATES (and the budget)
 # when a pin test proves the stated difference and fails if the code converges or the difference disappears. key -> (mechanism, reason, pin test file).
 REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
+    "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_gdn_prework.py::gdn_prework_fused": (
+        "2 gdn",
+        "the launcher of the Qwen3.5 snapshot's own Metal kernel: its source is rendered with the project's gdn_qk_eps (the omlx_q4 launcher, textually identical, dispatches a kernel with the unrendered stock eps), so the two launchers run different arithmetic (test_gdn_prework_trees::test_the_fused_prework_launchers_dispatch_different_kernel_sources)",
+        "tests/unit/test_gdn_prework_trees.py",
+    ),
+    "yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_gdn_prework.py::gdn_prework_fused": (
+        "2 gdn",
+        "the launcher of the Flash-Next snapshot's own Metal kernel (stock eps, no gdn_qk_eps render); same pin as the omlx launcher (test_gdn_prework_trees::test_the_fused_prework_launchers_dispatch_different_kernel_sources)",
+        "tests/unit/test_gdn_prework_trees.py",
+    ),
     "yunshu_engine/blocks/linear.py::row_exact": (
         "4 linear",
         "the row-exact quantized projection: each row equals the stock one-row matmul bit for bit (decode and verify rows) (test_quantized_row_kernels_contracts)",
@@ -463,9 +461,9 @@ VARIANT_PAIRS: dict[str, tuple[str, str]] = {
     ),
 }
 
-BUDGET = 17
+BUDGET = 15
 BUDGET_BY_MECHANISM: dict[str, int] = {
-    "2 gdn": 8,
+    "2 gdn": 6,
     "4 linear": 2,
     "6 prefill": 7,
 }
@@ -473,6 +471,7 @@ BUDGET_BY_MECHANISM: dict[str, int] = {
 # Every kernel module under yunshu_engine/kernels/, yunshu_engine/blocks/ and yunshu_engine/arch/*/kernels/,
 # with the mechanism it implements ("other" = not a census mechanism: infrastructure, probes, vendored caches).
 KNOWN_KERNEL_MODULES: dict[str, str] = {
+    "yunshu_engine/kernels/patching.py": "other",  # PatchSet: scoped monkeypatching with restore (infrastructure)
     "yunshu_engine/blocks/window_store.py": "other",  # DFlash drafter-window LRU + disk store (infrastructure; moved from arch/qwen35)
     "yunshu_engine/arch/qwen35/kernels/_variant.py": "other",
     "yunshu_engine/arch/qwen35/kernels/gdn_replay.py": "2 gdn",

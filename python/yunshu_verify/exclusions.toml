@@ -1931,6 +1931,14 @@ expires = 2027-01-31
 tests = ["tests/unit/test_qwen4_lane_model.py::test_lane_projections_keep_speculative_output_equal_to_plain_decode", "tests/unit/test_qwen4_lane_model.py::test_verify_rows_are_invariant_to_the_window_width_and_close_to_stock"]
 
 [[exclude]]
+id = "kernel:patching"
+kind = "unit-tested"
+reason = "PatchSet records and restores what a load-time patch replaces; it holds no arithmetic, so a restore test covers it"
+owner = "line-modv2"
+expires = 2027-01-31
+tests = ["tests/unit/test_patch_set.py::test_patch_set_restores_values_and_removes_added_attributes", "tests/unit/test_patch_set.py::test_sdpa_chunk_uninstall_restores_every_rebound_module"]
+
+[[exclude]]
 id = "kernel:nax_prefill"
 kind = "unit-tested"
 reason = "the NAX lane matmul equals the stock quantized matmul bit for bit; skips when NAX is unavailable, so it needs an M5-class GPU"

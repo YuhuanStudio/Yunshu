@@ -54,3 +54,19 @@ def test_both_trees_are_registered_upstream_tracked_code():
     text = (ROOT / "vendor.json").read_text()
     assert "arch/qwen35/kernels/omlx" in text and "omlx_q4" in text
     json.loads(text)
+
+
+def _kernel_source_expr(text: str) -> str:
+    import ast
+
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.FunctionDef) and node.name == "_kernel":
+            for call in ast.walk(node):
+                if isinstance(call, ast.keyword) and call.arg == "source":
+                    return ast.unparse(call.value)
+    raise AssertionError("no source= in _kernel")
+
+
+def test_the_fused_prework_launchers_dispatch_different_kernel_sources():
+    assert "gdn_qk_eps.render" in _kernel_source_expr(A)
+    assert _kernel_source_expr(B) == "_SOURCE"

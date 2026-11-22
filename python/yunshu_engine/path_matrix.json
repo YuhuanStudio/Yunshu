@@ -1520,6 +1520,7 @@
     "python/yunshu_engine/spec_prefill.py": "unwired: to be re-homed on the round driver; NOT in the text-engine plan, needs an owner and a decision (plan T4 is the closest step). Restored from history at T0 correction."
   },
   "modules_other": {
+    "python/yunshu_engine/kernels/patching.py": "PatchSet: scoped monkeypatching that records and restores what a load-time patch replaces (infrastructure, no arithmetic)",
     "python/yunshu_engine/kernels/hc_rows.py": "DeepSeek-V4 / GLM-5.3 hyper-connection per position in decode windows so a window row equals one-token decode (correctness for generic-layer speculation, installed by GenericBatch; no fast/slow alternative to route)",
     "python/yunshu_engine/kernels/hc_tap.py": "full hyper-connection stream taps of tapped decoder layers (class swap of the layer instances) for DFlash speculators that read the whole stream; correctness plumbing of the dflash_row drafter, no fast/slow alternative to route",
     "python/yunshu_engine/round_driver/dflash_row.py": "DFlash speculator row drafter of the generic layer (speculators checkpoint, draft-vocab map, full-stream taps); selected by YUNSHU_DRAFT_MODEL pointing at such a checkpoint, a drafter kind of the existing generic speculation path",

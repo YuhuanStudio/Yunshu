@@ -144,10 +144,18 @@ def main() -> int:
     ap.add_argument("--n", type=int, default=300)
     ap.add_argument("--cuts", default="64,100,205")
     ap.add_argument("--json")
+    ap.add_argument(
+        "--routed-split",
+        action="store_true",
+        help="engage the routed-expert split prefill in this process (off by default: SCOPE P-2.1-glm5-burst)",
+    )
     a = ap.parse_args()
     import mlx.core as mx
 
+    from yunshu_engine.arch.generic import hooks
     from yunshu_engine.engine import Engine as VLMEngine
+
+    hooks.ENGAGE_ROUTED_SPLIT = bool(a.routed_split)
 
     engine = VLMEngine(a.model)
     engine.load()

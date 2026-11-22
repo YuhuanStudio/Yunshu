@@ -84,8 +84,14 @@ class _Visitor(ast.NodeVisitor):
 
     def visit_Call(self, node: ast.Call) -> None:
         if (
-            isinstance(node.func, ast.Name)
-            and node.func.id == "setattr"
+            (
+                (isinstance(node.func, ast.Name) and node.func.id == "setattr")
+                or (  # PatchSet.setattr(obj, "attr", value): the scoped form of the same patch (kernels/patching.py)
+                    isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "setattr"
+                    and len(node.args) >= 3
+                )
+            )
             and len(node.args) >= 2
         ):
             attr = node.args[1]
