@@ -120,9 +120,9 @@ def is_quantized(module: Any) -> bool:
 
 def quantized_eligible(module: Any, x: mx.array) -> bool:
     """A quantized linear of one bf16 position that the row-exact qmv kernel takes (affine bits 2/3/4/5/6/8, group 32/64/128;
-    mxfp4/mxfp8 group 32; 2/3-bit and the fp modes on the qmv_fast layout only; K not 64/128).
+    mxfp4/mxfp8 group 32; 2/3-bit and the fp modes on the qmv_fast layout only; K 64/128 on the quad tile, 4/8-bit).
 
-    Anything else (nvfp4, non-fast 2/3-bit or fp layouts, K 64/128) is declined and counted as ``row_lockstep_quantized_layout`` (a fallback
+    Anything else (nvfp4, non-fast 2/3-bit or fp layouts, K 64/128 off 4/8-bit) is declined and counted as ``row_lockstep_quantized_layout`` (a fallback
     the ``/monitoring/kernel-fallbacks`` route shows): it runs the stock one-row call inside its own row, so it never shares."""
     if not (is_quantized(module) and x.dtype == mx.bfloat16 and x.size == x.shape[-1]):
         return False

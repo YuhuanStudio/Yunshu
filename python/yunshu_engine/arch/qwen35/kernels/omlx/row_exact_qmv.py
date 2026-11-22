@@ -898,6 +898,14 @@ def _quad_ok(linear: nn.QuantizedLinear, x: mx.array) -> bool:
     )
 
 
+def row_supported(linear: nn.QuantizedLinear, x: mx.array) -> bool:
+    """Whether ``quantized_linear`` runs one shared kernel for this layer: the qmv traversal, or the quad tile at K 64/128.
+
+    The group and one-row kernels (and ``_plan``) transcribe qmv only, so they still decline K in STOCK_QUAD_K; a
+    quad-K layer reaches the quad tile through ``quantized_linear`` (per projection; no fused group, no gain to fuse)."""
+    return _kernel_supported(linear, x) or (VARIANT != "q4" and _quad_ok(linear, x))
+
+
 def quantized_linear(linear: nn.QuantizedLinear, x: mx.array) -> mx.array:
     """``linear(x)`` for ``x`` of shape [..., K], each row with one-row arithmetic.
 

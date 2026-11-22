@@ -20,7 +20,7 @@ def _installed(monkeypatch):
         shared_linear, "_QUANTIZED_LINEAR", row_exact_qmv.quantized_linear
     )
     monkeypatch.setattr(
-        shared_linear, "_QUANTIZED_SUPPORTED", row_exact_qmv._kernel_supported
+        shared_linear, "_QUANTIZED_SUPPORTED", row_exact_qmv.row_supported
     )
     window_rows.install()
     calls: list[int] = []
@@ -228,3 +228,30 @@ def test_a_sorted_or_multi_position_gather_is_not_shared(_installed):
     i4 = mx.array([[[1, 2]], [[3, 4]]], dtype=mx.uint32)
     row_lockstep.run_rows([lambda: q(x4, i4), lambda: q(x4, i4)])
     assert row_lockstep.STATS["switch_shared_calls"] == 0
+
+
+@pytest.mark.parametrize(
+    ("k", "bits", "group"), [(128, 8, 64), (128, 4, 32), (64, 8, 64)]
+)
+def test_quad_k_rows_share_through_the_registered_hooks(k, bits, group, monkeypatch):
+    """STOCK_QUAD_K lifted for row lockstep: a K 64/128 layer (glm5 8-bit g64 K=128) is eligible through the real load-hook
+    registration, runs the quad tile (engagement counter), is not counted as declined, and each row equals the one-row call."""
+    from yunshu_engine.arch import registry
+    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv as rq
+    from yunshu_engine.blocks import linear as shared_linear
+
+    monkeypatch.setattr(shared_linear, "_QUANTIZED_LINEAR", None)
+    monkeypatch.setattr(shared_linear, "_QUANTIZED_SUPPORTED", None)
+    registry.load_hooks(None).register_shared_providers()
+    lin = nn.Linear(k, 96, bias=False)
+    q = nn.QuantizedLinear.from_linear(lin, group_size=group, bits=bits)
+    q.set_dtype(mx.bfloat16)
+    xs = [mx.random.normal((1, 1, k)).astype(mx.bfloat16) for _ in range(3)]
+    ref = [q(x) for x in xs]
+    calls = rq.QUAD_STATS["calls"]
+    out = row_lockstep.run_rows([lambda x=x: q(x) for x in xs])
+    assert rq.QUAD_STATS["calls"] == calls + 1
+    assert row_lockstep.STATS["q_declined"] == 0
+    assert row_lockstep.STATS["q_rows_shared"] == 3
+    for a, b in zip(out, ref, strict=True):
+        assert bool(mx.array_equal(a, b))
