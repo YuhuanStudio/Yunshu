@@ -58,11 +58,23 @@ def _no_leaked_children():
     me = os.getpid()
     before = target.process_tree(me)
     yield
-    leaked = [p for p in target.process_tree(me) - before - {me} if alive(p)]
+    leaked = settled_leaks(me, before)
     for p in leaked:
         with contextlib.suppress(ProcessLookupError):
             os.kill(p, signal.SIGKILL)  # only this test's own children
     assert not leaked, f"the test left live child processes: {leaked}"
+
+
+def settled_leaks(me: int, before: set[int], grace_s: float = 3.0) -> list[int]:
+    """Children of this process that are new since ``before`` and still alive after ``grace_s`` of polling. A child that is mid-exit at the moment
+    of the check (a `ps` / `git` another thread of the run spawned, the stand-in's last instants after SIGKILL) is not a leak: the 11-22 full suite
+    failed this test's teardown on pid 67726 with the stand-in already killed and reaped (``assert not alive(srv.proc.pid)`` had passed)."""
+    deadline = time.monotonic() + grace_s
+    while True:
+        leaked = [p for p in target.process_tree(me) - before - {me} if alive(p)]
+        if not leaked or time.monotonic() >= deadline:
+            return leaked
+        time.sleep(0.05)
 
 
 @pytest.fixture
@@ -83,11 +95,20 @@ def make_server(script, delay=0.0, log=None, **kw):
 
 
 def alive(pid: int) -> bool:
+    """Running, not merely present: a child that exited and is not yet reaped is a zombie, and ``kill(pid, 0)`` succeeds on it."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    return True
+    import subprocess
+
+    stat = subprocess.run(
+        ["ps", "-o", "stat=", "-p", str(pid)],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    ).stdout.strip()
+    return bool(stat) and not stat.startswith("Z")
 
 
 def test_server_becomes_ready_serves_requests_and_is_killed_on_stop(script):
@@ -404,3 +425,24 @@ def test_ready_answer_of_another_servers_port_is_not_our_readiness(
             loser.stop()
     finally:
         winner.stop()
+
+
+def test_an_exited_unreaped_child_is_not_a_leak_but_a_running_one_is():
+    """The 11-22 full-suite teardown failure (pid 67726, server already killed and reaped): a child that has exited but not been waited on is a
+    zombie, ``os.kill(pid, 0)`` succeeds on it and the check called it live."""
+    import subprocess
+
+    me = os.getpid()
+    before = target.process_tree(me)
+    done = subprocess.Popen(["true"])
+    time.sleep(0.5)  # exited, not reaped: a zombie
+    try:
+        assert settled_leaks(me, before, grace_s=0.0) == []
+    finally:
+        done.wait()
+    long_ = subprocess.Popen(["sleep", "30"])
+    try:
+        assert settled_leaks(me, before, grace_s=0.3) == [long_.pid]
+    finally:
+        long_.kill()
+        long_.wait()
