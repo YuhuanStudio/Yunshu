@@ -571,5 +571,9 @@
  "yunshu_verify/publicdata.py:MAX_MDE_PCT": "verify tool: public bar, widest interval a published number may have",
  "yunshu_verify/publicdata.py:LOAD_MAX": "verify tool: public bar, highest load average of a clean environment",
  "yunshu_verify/publicdata.py:METHOD": "verify tool: the method text printed with every published number",
- "yunshu_verify/store/runs.py:GPUQ_DIR_DEFAULT": "verify tool: the queue directory the job records are read from (the GPUQ_DIR default)"
+ "yunshu_verify/store/runs.py:GPUQ_DIR_DEFAULT": "verify tool: the queue directory the job records are read from (the GPUQ_DIR default)",
+ "yunshu_verify/publicdata.py:MIN_REPS": "verify tool: public bar for cross-engine rows, minimum reps",
+ "yunshu_verify/publicdata.py:MAX_SWAP_GROWTH_GB": "verify tool: public bar, swap growth allowed during a cross-engine run",
+ "yunshu_verify/publicdata.py:LATEST_MAX_AGE_DAYS": "verify tool: public bar, how old the latest-release check may be",
+ "yunshu_verify/publicdata.py:FULLCMP_METHOD": "verify tool: the method text printed with every cross-engine number"
 }
