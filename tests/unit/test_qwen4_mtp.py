@@ -55,7 +55,7 @@ def test_sanitize_preserves_head_and_calls_target_without_it():
 
 
 def test_qwen4_checkpoint_detection(tmp_path):
-    from yunshu_engine.arch.qwen35.mlxvlm_mtp import is_mtp_capable
+    from yunshu_engine.mtp_checkpoint import is_mtp_capable
 
     (tmp_path / "config.json").write_text(
         json.dumps(

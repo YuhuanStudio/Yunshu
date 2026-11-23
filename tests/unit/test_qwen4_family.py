@@ -66,8 +66,8 @@ def _pack(tmp_path, model_type):
 
 
 def test_renamed_engages_mtp_and_ple_gates(renamed, tmp_path, monkeypatch):
+    from yunshu_engine import mtp_checkpoint as mlxvlm_mtp
     from yunshu_engine.arch.qwen4 import ple_ssd
-    from yunshu_engine.arch.qwen35 import mlxvlm_mtp
 
     monkeypatch.setattr(ple_ssd, "manifest_for", lambda p: tmp_path / "m.json")
     config = _pack(tmp_path, "qwen4_moe")
@@ -78,8 +78,8 @@ def test_renamed_engages_mtp_and_ple_gates(renamed, tmp_path, monkeypatch):
 
 
 def test_unknown_type_engages_no_gate(tmp_path, monkeypatch):
+    from yunshu_engine import mtp_checkpoint as mlxvlm_mtp
     from yunshu_engine.arch.qwen4 import ple_ssd
-    from yunshu_engine.arch.qwen35 import mlxvlm_mtp
 
     monkeypatch.setattr(ple_ssd, "manifest_for", lambda p: tmp_path / "m.json")
     config = _pack(tmp_path, "qwen4_moe")
@@ -88,7 +88,7 @@ def test_unknown_type_engages_no_gate(tmp_path, monkeypatch):
 
 
 def test_preview_type_still_engages(tmp_path, monkeypatch):
-    from yunshu_engine.arch.qwen35 import mlxvlm_mtp
+    from yunshu_engine import mtp_checkpoint as mlxvlm_mtp
 
     _pack(tmp_path, "qwen4_exp")
     assert mlxvlm_mtp.is_mtp_capable(str(tmp_path))
@@ -105,7 +105,7 @@ def test_spec_model_types_follow_registry(renamed):
 
 
 def test_renamed_type_engages_mtp_head_check(renamed, tmp_path):
-    from yunshu_engine.arch.qwen35 import mlxvlm_mtp
+    from yunshu_engine import mtp_checkpoint as mlxvlm_mtp
 
     _pack(tmp_path, "qwen4_moe")
     assert mlxvlm_mtp.mtp_head_problem(str(tmp_path)) is None

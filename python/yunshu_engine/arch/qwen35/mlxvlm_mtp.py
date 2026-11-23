@@ -26,6 +26,8 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
 
+from yunshu_engine.mtp_checkpoint import standalone_mtp_map
+
 logger = logging.getLogger(__name__)
 
 
@@ -56,117 +58,6 @@ def _mlxvlm_has_mtp() -> bool:
         return u.find_spec("mlx_vlm.speculative.mtp") is not None
     except ModuleNotFoundError:
         return False
-
-
-MTP_TENSOR_PREFIXES = ("mtp.", "language_model.mtp.", "model.mtp.")
-
-
-def standalone_mtp_map(model_path: str) -> dict[str, str]:
-    """Tensor name -> file of the head a checkpoint ships beside its index (``mtp-weights*.safetensors``).
-
-    Qwen3.5-9B-MLX-4bit and the 0.8B checkpoint keep the head in its own file and leave it out of
-    ``model.safetensors.index.json``. The names come from the safetensors headers (no tensor is read); a file
-    that is not a safetensors file, or lists no MTP-prefixed tensor, contributes nothing."""
-    import struct
-
-    out: dict[str, str] = {}
-    for file in sorted(Path(model_path).glob("mtp-weights*.safetensors")):
-        try:
-            with file.open("rb") as f:
-                (size,) = struct.unpack("<Q", f.read(8))
-                header = json.loads(f.read(size))
-        except (OSError, ValueError, struct.error):
-            continue
-        if not isinstance(header, dict):
-            continue
-        for key in header:
-            if key.startswith(MTP_TENSOR_PREFIXES):
-                out[key] = file.name
-    return out
-
-
-def mtp_head_layers(model_path: str) -> int:
-    """The checkpoint's MTP head layer count (``mtp_num_hidden_layers``), 0 when it has none or
-    the config is unreadable."""
-    try:
-        cfg = json.loads((Path(model_path) / "config.json").read_text())
-    except Exception:
-        return 0
-    tc = cfg.get("text_config") or cfg
-    try:
-        return max(0, int(tc.get("mtp_num_hidden_layers", 0) or 0))
-    except (TypeError, ValueError):
-        return 0
-
-
-def mtp_head_problem(model_path: str) -> str | None:
-    """None when a supported checkpoint has indexed native MTP weights, else why it has none."""
-    cfg_path = Path(model_path) / "config.json"
-    looked = (
-        f"looked for config mtp_num_hidden_layers > 0 and index tensors prefixed "
-        f"{', '.join(MTP_TENSOR_PREFIXES)} in {model_path}"
-    )
-    if not cfg_path.exists():
-        return f"no config.json ({looked})"
-    try:
-        cfg = json.loads(cfg_path.read_text())
-    except Exception:
-        return f"unreadable config.json ({looked})"
-    tc = cfg.get("text_config") or cfg
-    if int(tc.get("mtp_num_hidden_layers", 0) or 0) <= 0:
-        return f"mtp_num_hidden_layers is 0 or missing ({looked})"
-    from yunshu_engine.arch import registry
-    from yunshu_engine.arch.qwen4.family import is_qwen4_family
-
-    spec = registry.is_spec_model_type(cfg.get("model_type"))
-    if not spec and not is_qwen4_family(cfg):
-        return (
-            f"model_type {cfg.get('model_type')!r} has no native MTP loader ({looked})"
-        )
-    # A config can advertise MTP even when the downloaded checkpoint omits
-    # the head. Do not turn an unreadable/missing index into a positive match.
-    try:
-        idx = json.loads(
-            (Path(model_path) / "model.safetensors.index.json").read_text()
-        )
-        wm = idx.get("weight_map", idx)
-        if not isinstance(wm, dict):
-            return f"index weight_map is not a mapping ({looked})"
-        shards = {
-            shard for key, shard in wm.items() if key.startswith(MTP_TENSOR_PREFIXES)
-        }
-        if not shards:
-            if standalone_mtp_map(model_path):
-                return (
-                    None  # the head ships as mtp-weights*.safetensors beside the index
-                )
-            return f"no indexed tensor with an MTP prefix ({looked})"
-        if not all(
-            isinstance(shard, str) and (Path(model_path) / shard).is_file()
-            for shard in shards
-        ):
-            return f"an MTP shard listed in the index is missing on disk ({looked})"
-        return None
-    except (OSError, ValueError, TypeError, AttributeError):
-        return f"model.safetensors.index.json missing or unreadable ({looked})"
-
-
-def is_mtp_capable(model_path: str) -> bool:
-    """True only when a supported checkpoint has indexed native MTP weights."""
-    return mtp_head_problem(model_path) is None
-
-
-def unindexed_mtp_warning(model_path: str) -> str | None:
-    """Explain an ignored standalone head without claiming it is loadable."""
-    heads = sorted(Path(model_path).glob("mtp-weights*.safetensors"))
-    if not heads or is_mtp_capable(model_path):
-        return None
-    return (
-        "MTP weights found outside a usable model.safetensors.index.json: "
-        + ", ".join(p.name for p in heads)
-        + "; native MTP is unavailable and may start with draft=off. "
-        "Use a checkpoint whose index lists its mtp.* tensors."
-    )
 
 
 @contextlib.contextmanager

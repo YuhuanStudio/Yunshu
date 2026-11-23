@@ -1436,7 +1436,7 @@
       "kind": "unimplemented",
       "ev": [
         [
-          "python/yunshu_engine/engine.py",
+          "python/yunshu_engine/arch/qwen35/hooks.py",
           "not a dense Qwen3.5-family model"
         ]
       ],
@@ -1520,6 +1520,8 @@
     "python/yunshu_engine/spec_prefill.py": "unwired: to be re-homed on the round driver; NOT in the text-engine plan, needs an owner and a decision (plan T4 is the closest step). Restored from history at T0 correction."
   },
   "modules_other": {
+    "python/yunshu_engine/mtp_checkpoint.py": "native-MTP checkpoint detection (reads config and the safetensors index; no arithmetic, no fast/slow alternative)",
+    "python/yunshu_engine/arch/qwen35/spec_install.py": "load-time DFlash drafter preparation and copy / fast-tree plan choice moved out of engine.py behind LoadHooks (the code is the former engine branches, same call order; no new optimization)",
     "python/yunshu_engine/kernels/patching.py": "PatchSet: scoped monkeypatching that records and restores what a load-time patch replaces (infrastructure, no arithmetic)",
     "python/yunshu_engine/kernels/hc_rows.py": "DeepSeek-V4 / GLM-5.3 hyper-connection per position in decode windows so a window row equals one-token decode (correctness for generic-layer speculation, installed by GenericBatch; no fast/slow alternative to route)",
     "python/yunshu_engine/kernels/hc_tap.py": "full hyper-connection stream taps of tapped decoder layers (class swap of the layer instances) for DFlash speculators that read the whole stream; correctness plumbing of the dflash_row drafter, no fast/slow alternative to route",

@@ -7,6 +7,7 @@ import os
 
 from ... import settings
 from ..manifest import LoadHooks
+from ..qwen35.spec_install import SpecInstall
 
 logger = logging.getLogger(__name__)
 
@@ -14,7 +15,7 @@ logger = logging.getLogger(__name__)
 # recurrence is within the fp32-reference KLD of the stock step kernel (kld_ref must equal base). The one switch point.
 
 
-class Qwen4Hooks(LoadHooks):
+class Qwen4Hooks(SpecInstall, LoadHooks):
     own_forward = True
     row_exact_verify = True
     kv_format = "bf16"
@@ -179,7 +180,7 @@ class Qwen4Hooks(LoadHooks):
 
         return flashnext.is_flash_next(lm)
 
-    def load_draft_head(self, config: dict):
+    def load_draft_head(self, config: dict, model_path):
         from yunshu_engine.arch.qwen4.mtp import load_native_head
 
         head = load_native_head(

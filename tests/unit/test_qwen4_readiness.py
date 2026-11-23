@@ -8,7 +8,7 @@ import pytest
 
 from yunshu_engine import fallbacks
 from yunshu_engine.arch.qwen4.norms import infer_direct_gamma
-from yunshu_engine.arch.qwen35.mlxvlm_mtp import is_mtp_capable, mtp_head_problem
+from yunshu_engine.mtp_checkpoint import is_mtp_capable, mtp_head_problem
 
 
 @pytest.fixture(autouse=True)

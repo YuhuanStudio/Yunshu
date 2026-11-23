@@ -8,8 +8,8 @@ import pytest
 from yunshu_engine.arch.qwen35.mlxvlm_mtp import (
     _load_drafter_in_memory,
     _load_mtp_head_tensors,
-    is_mtp_capable,
 )
+from yunshu_engine.mtp_checkpoint import is_mtp_capable
 
 
 def test_mtp_detection_requires_indexed_existing_head(tmp_path):
@@ -51,7 +51,7 @@ def test_mtp_detection_rejects_unreadable_index(tmp_path):
 
 def test_unindexed_head_warns_in_doctor_and_startup(caplog, monkeypatch, tmp_path):
     from yunshu_cli.doctor import check_speculative
-    from yunshu_engine.arch.qwen35.mlxvlm_mtp import unindexed_mtp_warning
+    from yunshu_engine.mtp_checkpoint import unindexed_mtp_warning
 
     (tmp_path / "config.json").write_text(
         json.dumps(
@@ -101,8 +101,8 @@ def test_doctor_reports_speculation_for_every_engine_spec_family(
 ):
     # doctor must use the engine's own family list: Flash-Next (qwen4_exp) was reported as "none"
     from yunshu_cli.doctor import check_speculative
+    from yunshu_engine import mtp_checkpoint as mlxvlm_mtp
     from yunshu_engine import spec_select
-    from yunshu_engine.arch.qwen35 import mlxvlm_mtp
 
     (tmp_path / "config.json").write_text(
         json.dumps(
@@ -228,11 +228,8 @@ def _standalone_checkpoint(tmp_path, head_keys=("mtp.fc.weight",)):
 
 def test_a_standalone_mtp_weights_file_is_a_head(tmp_path):
     """9B and 0.8B checkpoints ship the head as mtp-weights.safetensors outside the index: the engine reads it, not draft=off."""
-    from yunshu_engine.arch.qwen35.mlxvlm_mtp import (
-        _load_mtp_head_tensors,
-        mtp_head_problem,
-        unindexed_mtp_warning,
-    )
+    from yunshu_engine.arch.qwen35.mlxvlm_mtp import _load_mtp_head_tensors
+    from yunshu_engine.mtp_checkpoint import mtp_head_problem, unindexed_mtp_warning
 
     _standalone_checkpoint(tmp_path)
     assert is_mtp_capable(str(tmp_path)), mtp_head_problem(str(tmp_path))

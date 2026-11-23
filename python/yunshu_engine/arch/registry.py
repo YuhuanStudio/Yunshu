@@ -127,6 +127,14 @@ def is_spec_model_type(model_type: object) -> bool:
     return bool(m[Feature.SPEC_MTP].supported or m[Feature.SPEC_DFLASH].supported)
 
 
+def has_native_mtp(config: dict) -> bool:
+    """True when the arch serving this checkpoint config has a native MTP loader: its ``model_type`` declares a
+    speculative drafter in the manifest, or the config is an unregistered Qwen4-family release."""
+    from .qwen4.family import is_qwen4_family
+
+    return is_spec_model_type(config.get("model_type")) or is_qwen4_family(config)
+
+
 @functools.lru_cache(maxsize=1)
 def _trait_tables() -> tuple[tuple[str, dict[str, Traits]], ...]:
     return tuple((e.name, getattr(load(e.name), "TRAITS", {})) for e in ENTRIES)

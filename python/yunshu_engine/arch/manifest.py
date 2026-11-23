@@ -238,9 +238,16 @@ class LoadHooks:
         None when the family has none."""
         return None
 
-    def load_draft_head(self, config: dict):
-        """The family's retained native draft head (None: not this family's mechanism)."""
+    def load_draft_head(self, config: dict, model_path):
+        """The family's native MTP draft head loaded from ``model_path`` (None: not this family's mechanism)."""
         return None
+
+    def prepare_dflash_drafter(self, drafter, lm, bits: int) -> None:
+        """Make an external DFlash drafter ready to serve this target (quantize, stack projections, install the
+        context window); a family with no DFlash drafter does nothing."""
+
+    def configure_dflash_serving(self, lm, drafter, kernels: dict) -> None:
+        """After the kernels are installed: choose the DFlash copy / fast-tree plan and record it in ``kernels``."""
 
     def warm(self, model) -> int:
         """Build, at load, state the family's kernels would otherwise build on the first request (so the

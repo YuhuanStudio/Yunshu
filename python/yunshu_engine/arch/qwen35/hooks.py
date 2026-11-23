@@ -2,14 +2,40 @@
 
 from __future__ import annotations
 
+import logging
+
 from ..manifest import LoadHooks
+from .spec_install import SpecInstall
+
+logger = logging.getLogger(__name__)
 
 
-class Qwen35Hooks(LoadHooks):
+class Qwen35Hooks(SpecInstall, LoadHooks):
     def exact_speculative_verifier(self) -> object:
         from mlx_vlm.models.qwen3_5 import language as q35
 
         return q35._EXACT_SPECULATIVE_VERIFIER
+
+    def wants_round_driver(self, lm) -> bool:
+        """A dense / MoE Qwen3.5-family decoder, when the lane arithmetic is ready (an unquantized checkpoint needs
+        no self-test: the lane matmul reads quantized weights only)."""
+        import mlx.nn as nn
+
+        from yunshu_engine.arch.qwen35 import forward
+        from yunshu_engine.kernels.tensorfold.lane_qmm import ready
+
+        if not forward.supports(lm):
+            logger.info("Round driver: not a dense Qwen3.5-family model")
+            return False
+        quantized = any(
+            isinstance(m, nn.QuantizedLinear) for _, m in lm.named_modules()
+        )
+        if quantized and not ready():
+            logger.warning(
+                "Round driver: lane arithmetic self-test failed; serving on the generic layer"
+            )
+            return False
+        return True
 
     def install_kernels(self) -> None:
         super().install_kernels()

@@ -2108,9 +2108,8 @@ class Engine(LoadMixin):
         disk = getattr(self._apc_backend, "disk", None)
         if disk is None or not hasattr(disk, "validator"):
             return
-        from yunshu_engine.arch.qwen35.mlxvlm_mtp import mtp_head_layers
-
         from .apc_manager import check_loaded_cache
+        from .mtp_checkpoint import mtp_head_layers
 
         try:
             template = lm.make_cache()
@@ -2285,33 +2284,15 @@ class Engine(LoadMixin):
         return hooks
 
     def _round_driver_wanted(self, lm) -> bool:
-        """The multi-row round driver serves a dense Qwen3.5-family text decoder with
-        bf16 or int8 KV (``YUNSHU_KV_PRECISION``) when the lane arithmetic is ready, and every
-        model of a family with its own packed forward (its install hook decides; no lane self-test). With
+        """The multi-row round driver serves the models whose family hooks claim a packed layer for them
+        (``LoadHooks.wants_round_driver``: Qwen3.5 dense / MoE with bf16 or int8 KV when the lane arithmetic is
+        ready; Flash-Next unconditionally). With
         speculation off (``YUNSHU_DRAFT=off``) the same driver decodes without drafting, so speculation
         on equals speculation off bit for bit (one arithmetic, rows never draft)."""
-        from yunshu_engine.arch.qwen35 import forward as rd_forward
-
         if self._family_hooks().wants_round_driver(lm):
             return True
-
-        if not rd_forward.supports(lm):
-            logger.info("Round driver: not a dense Qwen3.5-family model")
-            return False
-        import mlx.nn as nn
-
-        from .kernels.tensorfold.lane_qmm import ready
-
-        quantized = any(
-            isinstance(m, nn.QuantizedLinear) for _, m in lm.named_modules()
-        )
-        # the lane matmul reads quantized weights only: an unquantized checkpoint needs no self-test
-        if quantized and not ready():
-            logger.warning(
-                "Round driver: lane arithmetic self-test failed; serving on the generic layer"
-            )
-            return False
-        return True
+        logger.info("Round driver: no packed model layer serves this model")
+        return False
 
     def _build_batch_runner(self, model_path: str):
         """Build the runner that serves every request of this model.
@@ -2405,12 +2386,12 @@ class Engine(LoadMixin):
             )
         drafter = None
         draft_kind = "mtp"
-        from yunshu_engine.arch.qwen35.mlxvlm_mtp import (
+        from . import spec_select
+        from .mtp_checkpoint import (
             is_mtp_capable,
+            mtp_head_problem,
             unindexed_mtp_warning,
         )
-
-        from . import spec_select
 
         warning = unindexed_mtp_warning(model_path)
         if warning:
@@ -2424,8 +2405,6 @@ class Engine(LoadMixin):
         if choice.kind != "none":
             logger.info("Speculative decoding: %s (%s)", choice.kind, choice.reason)
         elif own_forward or spec_family:
-            from yunshu_engine.arch.qwen35.mlxvlm_mtp import mtp_head_problem
-
             problem = mtp_head_problem(model_path)
             if problem is not None:
                 logger.warning(
@@ -2456,58 +2435,15 @@ class Engine(LoadMixin):
                 )
                 drafter, draft_kind = None, "mtp"
             if draft_kind == "dflash":
-                # Quantized drafter (YUNSHU_DRAFT_BITS, default 8): drafts are
-                # verified, so this only trades acceptance for drafter bytes per
-                # cycle (27B server, 8-bit: faster than the shipped weights at
-                # 1K-32K; 4-bit: +3-8% at 1K-8K, -7% on 32K code).
-                from yunshu_engine.arch.qwen35.dflash_tree import quantize_drafter
-
-                draft_bits = int(settings.get("YUNSHU_DRAFT_BITS"))
-                if draft_bits:
-                    quantize_drafter(drafter, draft_bits)
-                from yunshu_engine.arch.qwen35.dflash_tree import (
-                    share_masks,
-                    stack_projections,
+                hooks.prepare_dflash_drafter(
+                    drafter, lm, int(settings.get("YUNSHU_DRAFT_BITS"))
                 )
-
-                share_masks()
-
-                # K|V and gate|up as one matmul each (TensorFold lane_fuse): fewer dispatches.
-                stack_projections(drafter)
-                # every layer's context K|V from one (lane) matmul, as the ring reads them
-                from yunshu_engine.arch.qwen35.dflash_ring import (
-                    install_context_projection,
-                )
-
-                install_context_projection(drafter)
-                # stored drafter windows are this drafter's captured target layers
-                from yunshu_engine.blocks import window_store
-
-                window_store.set_tag(
-                    tuple(
-                        getattr(
-                            getattr(drafter, "config", None), "target_layer_ids", ()
-                        )
-                        or ()
-                    )
-                )
-                # Project only the context window the drafter attends to.
-                from yunshu_engine.arch.qwen35.dflash_context import (
-                    install as install_dflash_context,
-                )
-
-                install_dflash_context(self._model.language_model)
         if drafter is None and choice.kind in ("mtp", "dflash"):
             # "dflash" here means the automatic drafter failed to load.
             from mlx_vlm.speculative.drafters import validate_drafter_compatibility
 
-            from yunshu_engine.arch.qwen35.mlxvlm_mtp import _load_drafter_in_memory
-
             if is_mtp_capable(model_path):
-                if own_forward:
-                    drafter = hooks.load_draft_head(self._config)
-                else:
-                    drafter = _load_drafter_in_memory(model_path)
+                drafter = hooks.load_draft_head(self._config, model_path)
                 validate_drafter_compatibility(self._model, drafter, "mtp")
         block = settings.get("YUNSHU_MTP_BLOCK_SIZE")
         from . import serving_kernels
@@ -2653,37 +2589,7 @@ class Engine(LoadMixin):
                     )
         if drafter is not None and draft_kind == "dflash":
             if kernels is not None:
-                from yunshu_engine.arch.qwen35.dflash_copy import (
-                    configure as configure_dflash_copy,
-                )
-
-                kernels["copy_rows"], kernels["dflash_copy"] = configure_dflash_copy(
-                    lm,
-                    settings.get("YUNSHU_SPEC_COPY_ROWS"),
-                    invariant=bool(kernels.get("invariant")),
-                    lane_projections=bool(kernels.get("lane_linear")),
-                )
-                if kernels["dflash_copy"] and kernels["copy_rows"] in (16, 32):
-                    from yunshu_engine.arch.qwen35 import dflash_fast
-
-                    if dflash_fast.supported(lm, drafter):
-                        lane_sum_policy.configure_sum_policy(True)
-                        kernels["lane_sum_identity"] = "long-context"
-                if (
-                    settings.get("YUNSHU_SPEC_TREE") == "auto"
-                    and kernels["dflash_copy"]
-                ):
-                    from yunshu_engine.arch.qwen35 import dflash_fast
-
-                    if dflash_fast.supported(lm, drafter):
-                        dflash_fast.prepare(drafter)
-                        kernels["dflash_fast"] = "short-context"
-                        try:
-                            kernels["dflash_warm_rows"] = dflash_fast.warm_verify(lm)
-                        except Exception:  # a failed warm-up costs the first compiles
-                            logger.warning(
-                                "fast-tree verify warm-up failed", exc_info=True
-                            )
+                hooks.configure_dflash_serving(lm, drafter, kernels)
         runner = BatchRunner(
             self._model,
             self._processor,

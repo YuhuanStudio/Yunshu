@@ -91,38 +91,20 @@ def test_unqualified_contexts_and_cleared_requests_disable_reuse(monkeypatch):
 
 
 def test_copy_graft_retains_long_context_sum_policy(monkeypatch):
-    """Execute the real engine configuration branch with a stubbed target."""
-    import ast
-    from pathlib import Path
+    """Run the real DFlash serving configuration (``SpecInstall.configure_dflash_serving``) with a stubbed target."""
+    from yunshu_engine.arch.qwen35 import dflash_copy, dflash_fast
+    from yunshu_engine.arch.qwen35.spec_install import SpecInstall
 
-    from yunshu_engine.arch.qwen35 import dflash_fast
-
-    source = Path(__file__).parents[2] / "python/yunshu_engine/engine.py"
-    tree = ast.parse(source.read_text())
-    branch = next(
-        n
-        for n in ast.walk(tree)
-        if isinstance(n, ast.If)
-        and any(
-            isinstance(c, ast.Constant) and c.value == "lane_sum_identity"
-            for c in ast.walk(n)
-        )
-        and "copy_rows" in ast.unparse(n.test)
-    )
     monkeypatch.setattr(dflash_fast, "supported", lambda *_: True)
+    monkeypatch.setattr(dflash_fast, "prepare", lambda *_: None)
+    monkeypatch.setattr(dflash_fast, "warm_verify", lambda *_: 0)
     calls = []
+    monkeypatch.setattr(arming, "configure_sum_policy", calls.append)
     for rows in (16, 32):
-        kernels = {"dflash_copy": True, "copy_rows": rows}
-        namespace = dict(
-            __package__="yunshu_engine",
-            kernels=kernels,
-            lm=None,
-            drafter=None,
-            lane_sum_policy=SimpleNamespace(configure_sum_policy=calls.append),
+        monkeypatch.setattr(
+            dflash_copy, "configure", lambda *a, _r=rows, **k: (_r, True)
         )
-        exec(
-            compile(ast.Module(body=[branch], type_ignores=[]), str(source), "exec"),
-            namespace,
-        )
+        kernels = {"invariant": True}
+        SpecInstall().configure_dflash_serving(None, None, kernels)
         assert kernels.get("lane_sum_identity") == "long-context"
     assert calls == [True, True]

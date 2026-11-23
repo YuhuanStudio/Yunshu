@@ -48,7 +48,7 @@ class _Verifier(mf.LoadHooks):
 
 
 class _Head(mf.LoadHooks):
-    def load_draft_head(self, config):
+    def load_draft_head(self, config, model_path):
         return object()
 
 

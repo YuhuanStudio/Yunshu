@@ -49,13 +49,26 @@ FAMILY_OWNED: dict[str, str] = {
     "yunshu_engine/model_optimizations.py": "the Hugging Face rope_type name 'llama3' and its config keys on RopeScalingConfig: spec names, not family branches",
 }
 STEMS = re.compile(
-    r"(?<![a-z0-9])(is_flash_next|is_qwen4|qwen4|qwen3_5|flashnext|flash_next|gemma|deepseek|llama|mistral|glm)",
+    r"(?<![a-z0-9])(is_flash_next|is_qwen4|qwen4|qwen35|qwen3_5|flashnext|flash_next|gemma|deepseek|llama|mistral|glm)",
     re.IGNORECASE,
 )
 
 # file under python/ -> (total references, reason). Totals may only go down: lower or delete the entry when code
 # moves behind the registry. A new reference in a file raises its total and fails the test.
-ALLOW: dict[str, tuple[int, str]] = {}
+ALLOW: dict[str, tuple[int, str]] = {
+    "yunshu_engine/serving_kernels.py": (
+        5,
+        "MODM M-2: qwen35 verify-kernel install; moves behind the arch hook",
+    ),
+    "yunshu_engine/tree_glue.py": (
+        4,
+        "MODM M-2: qwen35 tree verify glue; moves behind the arch hook",
+    ),
+    "yunshu_engine/constrained_spec.py": (
+        3,
+        "MODM M-2: qwen35 tree verify import; moves behind the arch hook",
+    ),
+}
 
 
 def _known_stems() -> set[str]:

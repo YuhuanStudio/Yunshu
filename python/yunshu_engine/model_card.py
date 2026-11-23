@@ -639,10 +639,9 @@ def _speculative(kind: str, model_path: Path, config: dict) -> dict:
     if kind not in ("chat", "vlm", "omni"):
         return {"available": False}
     try:
-        from yunshu_engine.arch.qwen35.mlxvlm_mtp import is_mtp_capable
-
         from . import spec_select
         from .arch import registry
+        from .mtp_checkpoint import is_mtp_capable
 
         text = config.get("text_config")
         family = registry.is_spec_model_type(config.get("model_type")) or (

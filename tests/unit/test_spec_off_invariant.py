@@ -111,10 +111,12 @@ def test_unquantized_qwen35_keeps_the_packed_layer_and_needs_no_lane_self_test(
     quantized = SimpleNamespace(
         named_modules=lambda: [("a", nn.QuantizedLinear(64, 64, bits=4))]
     )
-    eng = object.__new__(Engine)
-    assert eng._round_driver_wanted(dense) is True
+    from yunshu_engine.arch.qwen35.hooks import Qwen35Hooks
+
+    hooks = Qwen35Hooks()
+    assert hooks.wants_round_driver(dense) is True
     assert (
-        eng._round_driver_wanted(quantized) is False
+        hooks.wants_round_driver(quantized) is False
     )  # quantized needs the lane matmul
 
 

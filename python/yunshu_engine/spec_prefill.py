@@ -80,7 +80,7 @@ class _AttentionCapture:
 # ---------------------------------------------------------------------------
 
 
-def _qwen35_extract_queries(attn, x, cache=None):
+def _gated_extract_queries(attn, x, cache=None):
     """Qwen3.5: gate split + q_norm + RoPE."""
     B, L, D = x.shape
     q_out = attn.q_proj(x)
@@ -116,7 +116,7 @@ def _detect_query_extractor(attn):
     """Auto-detect the right query extractor for an attention module."""
     if hasattr(attn, "q_norm") and hasattr(attn, "num_attention_heads"):
         # Qwen3.5 pattern: gated attention with q_norm
-        return _qwen35_extract_queries
+        return _gated_extract_queries
     if hasattr(attn, "q_proj"):
         # Standard LLaMA pattern
         return _plain_extract_queries
