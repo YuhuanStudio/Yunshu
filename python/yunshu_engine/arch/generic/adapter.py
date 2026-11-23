@@ -113,6 +113,7 @@ def supports(lm: Any) -> bool:
 ADAPTER = FamilyAdapter(
     name="generic",
     arch="generic",
+    binds=frozenset({("attention", "plain_gqa")}),
     probe=supports,
     stages=Stages(
         decode_set=decode_set,

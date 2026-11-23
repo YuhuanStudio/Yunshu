@@ -123,6 +123,11 @@ def test_composed_layer_binds_what_its_adapter_lists(monkeypatch):
     from yunshu_engine.arch import plan_build
 
     monkeypatch.setattr(plan_build, "build_plan", lambda lm, cfg=None: _plan())
+    from yunshu_engine.blocks import native
+
+    monkeypatch.setattr(
+        native, "install", lambda layers, bound: None
+    )  # fake layers are not nn.Modules
     base = FamilyAdapter(
         "bindtest",
         "generic",

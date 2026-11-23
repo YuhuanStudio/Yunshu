@@ -33,6 +33,7 @@ STAGES = dataclasses.replace(generic_adapter.ADAPTER.stages, decode_set=decode_s
 ADAPTER = FamilyAdapter(
     name="dense",
     arch="dense",
+    binds=frozenset({("attention", "plain_gqa")}),
     probe=supports,
     stages=STAGES,
     init=generic_adapter.ADAPTER.init,

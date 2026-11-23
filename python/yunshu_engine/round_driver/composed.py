@@ -23,6 +23,7 @@ class ComposedLayer(_LayerBase):
         self.aligned_spans = adapter.aligned_spans  # type: ignore[misc]
         self.scoring_span = adapter.scoring_span  # type: ignore[misc]
         self.state = types.SimpleNamespace()
+        self.native = None
         self.bound = (
             BoundBlocks()
         )  # the plan's blocks this adapter runs (adapter.binds)
@@ -38,9 +39,21 @@ class ComposedLayer(_LayerBase):
         from ..blocks.decoder import decoder_layers
 
         cfg = plan_build.text_config(self.lm)
-        if plan is None:
-            plan = plan_build.build_plan(self.lm, cfg)
-        self.bound = bind_plan(decoder_layers(self.lm), plan, cfg, self.adapter.binds)
+        layers = decoder_layers(self.lm)
+        try:
+            if plan is None:
+                plan = plan_build.build_plan(self.lm, cfg)
+            self.bound = bind_plan(layers, plan, cfg, self.adapter.binds)
+        except Exception as exc:  # a model the probes cannot walk keeps its own forward
+            from .. import fallbacks
+
+            fallbacks.record("plan_bind_failed", f"{type(exc).__name__}: {exc}")
+            return self.bound
+        from ..blocks import native
+
+        self.native = native.install(
+            layers, self.bound
+        )  # the model's own calls reach the bound blocks
         return self.bound
 
     def new_cache(self) -> list:

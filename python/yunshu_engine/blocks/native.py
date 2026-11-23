@@ -1,0 +1,67 @@
+"""Generic-layer wrapper (MODM A1): a bound attention block called where the layer calls ``self_attn``.
+
+``BlockedAttention`` replaces a decoder layer's ``self_attn`` by a module that runs ``bound.attention(i).native(x, mask,
+cache)`` (the model's own per-row call convention) and falls back to the wrapped module when no block is bound. It shares
+the wrapped module's children (same parameter names, no weight copies) and forwards every other attribute read to it, so
+anything that inspects the layer (``n_heads``, ``scale``, ``rope`` ...) still works. ``install`` swaps the bound layers
+and returns a handle whose ``restore`` puts the original modules back.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import mlx.nn as nn
+
+
+class BlockedAttention(nn.Module):
+    def __init__(self, module: Any, bound: Any, index: int):
+        super().__init__()
+        object.__setattr__(self, "_wrapped", module)
+        object.__setattr__(self, "_bound", bound)
+        object.__setattr__(self, "_index", int(index))
+        for key, value in module.items():  # shared references: same parameter tree
+            self[key] = value
+
+    def __getattr__(self, name: str) -> Any:
+        try:
+            return super().__getattr__(name)
+        except AttributeError:
+            wrapped = self.__dict__.get("_wrapped")
+            if wrapped is None:
+                raise
+            return getattr(wrapped, name)
+
+    def __call__(self, x: Any, mask: Any = None, cache: Any = None) -> Any:
+        block = self._bound.attention(self._index)
+        if block is None:
+            return self._wrapped(x, mask, cache)
+        return block.native(x, mask, cache)
+
+
+class Installed:
+    """What ``install`` swapped; ``restore`` puts every original ``self_attn`` back (idempotent)."""
+
+    def __init__(self) -> None:
+        self.swaps: list[tuple[Any, Any]] = []
+
+    @property
+    def count(self) -> int:
+        return len(self.swaps)
+
+    def restore(self) -> None:
+        for layer, original in self.swaps:
+            layer.self_attn = original
+        self.swaps = []
+
+
+def install(layers: list, bound: Any) -> Installed:
+    """Swap ``self_attn`` of every layer whose attention is bound for a ``BlockedAttention``."""
+    handle = Installed()
+    for i, layer in enumerate(layers):
+        if bound.attention(i) is None:
+            continue
+        original = layer.self_attn
+        layer.self_attn = BlockedAttention(original, bound, i)
+        handle.swaps.append((layer, original))
+    return handle

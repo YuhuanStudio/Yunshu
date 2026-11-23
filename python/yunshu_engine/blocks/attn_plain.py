@@ -35,6 +35,30 @@ class PlainGQA:
     def __call__(self, x: Any, spans: Any, lane: Any, cache: Any) -> Any:
         return slot_attention(self.module, x, self.index, spans, cache, lane, False)
 
+    def native(self, x: Any, mask: Any = None, cache: Any = None) -> Any:
+        """The model's own per-row call convention (``module(x, mask, cache)``), same arithmetic as the module's forward
+        (mlx-lm ``Attention.__call__``) over the module's own projections, rope and native cache."""
+        from mlx_lm.models.base import scaled_dot_product_attention
+
+        m = self.module
+        b, n, _ = x.shape
+        q, k, v = m.q_proj(x), m.k_proj(x), m.v_proj(x)
+        h, hkv = head_counts(m)
+        q = q.reshape(b, n, h, -1).transpose(0, 2, 1, 3)
+        k = k.reshape(b, n, hkv, -1).transpose(0, 2, 1, 3)
+        v = v.reshape(b, n, hkv, -1).transpose(0, 2, 1, 3)
+        if cache is not None:
+            q = m.rope(q, offset=cache.offset)
+            k = m.rope(k, offset=cache.offset)
+            k, v = cache.update_and_fetch(k, v)
+        else:
+            q = m.rope(q)
+            k = m.rope(k)
+        out = scaled_dot_product_attention(
+            q, k, v, cache=cache, scale=m.scale, mask=mask
+        )
+        return m.o_proj(out.transpose(0, 2, 1, 3).reshape(b, n, -1))
+
     def kv_spec(self) -> KVSpec:
         _, hkv = head_counts(self.module)
         h, _ = head_counts(self.module)

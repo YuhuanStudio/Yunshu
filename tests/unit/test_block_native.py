@@ -1,0 +1,123 @@
+"""PlainGQA.native / BlockedAttention: bit-equal to the model's own attention forward (CPU float32, real mlx-lm classes)."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+mx = pytest.importorskip("mlx.core")
+pytest.importorskip("mlx_lm")
+
+from mlx.utils import tree_flatten  # noqa: E402
+from mlx_lm.models import llama, qwen2  # noqa: E402
+from mlx_lm.models.cache import KVCache  # noqa: E402
+
+from yunshu_engine.blocks import native  # noqa: E402
+from yunshu_engine.blocks.attn_plain import PlainGQA  # noqa: E402
+from yunshu_engine.blocks.bind import BoundBlocks, BoundLayer  # noqa: E402
+
+COMMON = dict(
+    hidden_size=64,
+    num_hidden_layers=1,
+    intermediate_size=128,
+    num_attention_heads=2,
+    num_key_value_heads=1,
+    rms_norm_eps=1e-5,
+    vocab_size=64,
+    max_position_embeddings=512,
+)
+BUILDERS = {
+    "llama": lambda: llama.Model(llama.ModelArgs(model_type="llama", **COMMON)),
+    "qwen2": lambda: qwen2.Model(qwen2.ModelArgs(model_type="qwen2", **COMMON)),
+}
+
+
+@pytest.fixture(autouse=True)
+def cpu_device():
+    previous = mx.default_device()
+    mx.set_default_device(mx.cpu)
+    yield
+    mx.set_default_device(previous)
+
+
+def tiny(name: str):
+    mx.random.seed(1)
+    model = BUILDERS[name]()
+    mx.eval(model.parameters())
+    return model.model.layers[0].self_attn
+
+
+def rand(n: int, seed: int):
+    mx.random.seed(seed)
+    return mx.random.normal((1, n, 64))
+
+
+def both(attn, prefix_n: int, n: int):
+    """Run the module and the block on separate caches with the same history."""
+    ca, cb = KVCache(), KVCache()
+    if prefix_n:
+        p = rand(prefix_n, 5)
+        attn(p, mask="causal", cache=ca)
+        attn(p, mask="causal", cache=cb)
+    x = rand(n, 9)
+    mask = None if n == 1 else "causal"
+    block = PlainGQA.bind(attn, None, 0)
+    own = attn(x, mask=mask, cache=ca)
+    got = block.native(x, mask, cb)
+    mx.eval(own, got, ca.keys, cb.keys)
+    return own, got, ca, cb
+
+
+@pytest.mark.parametrize("name", ["llama", "qwen2"])
+@pytest.mark.parametrize("prefix_n,n", [(0, 1), (0, 7), (5, 7), (5, 1)])
+def test_native_is_bit_equal_to_the_module(name, prefix_n, n):
+    own, got, ca, cb = both(tiny(name), prefix_n, n)
+    assert own.shape == got.shape
+    assert mx.array_equal(own, got).item()
+    assert ca.offset == cb.offset
+    m = ca.offset
+    assert mx.array_equal(ca.keys[..., :m, :], cb.keys[..., :m, :]).item()
+    assert mx.array_equal(ca.values[..., :m, :], cb.values[..., :m, :]).item()
+
+
+def test_blocked_attention_delegates_and_forwards_attributes():
+    attn = tiny("llama")
+    bound = BoundBlocks((BoundLayer(0, PlainGQA.bind(attn, None, 0)),))
+    wrapper = native.BlockedAttention(attn, bound, 0)
+    assert wrapper.n_heads == attn.n_heads and wrapper.scale == attn.scale
+    ca, cb = KVCache(), KVCache()
+    x = rand(7, 3)
+    own = attn(x, mask="causal", cache=ca)
+    got = wrapper(x, "causal", cb)
+    mx.eval(own, got)
+    assert mx.array_equal(own, got).item()
+    # same parameter names as the original (no weight copies, no renamed children)
+    assert {k for k, _ in tree_flatten(wrapper.parameters())} == {
+        k for k, _ in tree_flatten(attn.parameters())
+    }
+
+
+def test_blocked_attention_without_a_block_runs_the_module():
+    attn = tiny("qwen2")
+    wrapper = native.BlockedAttention(attn, BoundBlocks(), 0)
+    x = rand(3, 4)
+    own = attn(x, mask="causal", cache=KVCache())
+    got = wrapper(x, "causal", KVCache())
+    assert mx.array_equal(own, got).item()
+
+
+def test_install_swaps_bound_layers_and_restore_undoes_it():
+    attns = [tiny("llama"), tiny("llama")]
+    layers = [SimpleNamespace(self_attn=a) for a in attns]
+    bound = BoundBlocks(
+        (BoundLayer(0, PlainGQA.bind(attns[0], None, 0)), BoundLayer(1, None))
+    )
+    handle = native.install(layers, bound)
+    assert isinstance(layers[0].self_attn, native.BlockedAttention)
+    assert layers[1].self_attn is attns[1]  # unbound layer untouched
+    assert handle.count == 1
+    handle.restore()
+    assert layers[0].self_attn is attns[0]
+    handle.restore()  # idempotent
+    assert layers[0].self_attn is attns[0]
