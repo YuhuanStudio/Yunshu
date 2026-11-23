@@ -79,24 +79,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-7",
         "norm-scale replacement, same math as the stock q/k norm",
     ),
-    "yunshu_engine/kernels/gdn_prefill.py::install": (
-        "2 gdn",
-        "b",
-        "PU-3",
-        "replaces gated_delta_kernel (monkeypatch) with a split-aware copy",
-    ),
-    "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py::install_cache_patch": (
-        "2 gdn",
-        "b",
-        "PU-3",
-        "Flash-Next GDN cache patch, parallel to the Qwen3.5 replay patch",
-    ),
-    "yunshu_engine/arch/qwen4/kernels/tf_hc_forward.py::install_qwen4_gdn": (
-        "2 gdn",
-        "b",
-        "PU-3",
-        "patches Flash-Next GDN with qwen4_gdn kernels",
-    ),
     # 3 moe
     # 4 linear
     "yunshu_engine/blocks/linear.py::head_linear": (
@@ -445,9 +427,9 @@ VARIANT_PAIRS: dict[str, tuple[str, str]] = {
     ),
 }
 
-BUDGET = 14
+BUDGET = 11
 BUDGET_BY_MECHANISM: dict[str, int] = {
-    "2 gdn": 6,
+    "2 gdn": 3,
     "4 linear": 2,
     "6 prefill": 6,
 }

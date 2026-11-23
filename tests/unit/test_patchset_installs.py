@@ -170,7 +170,7 @@ def _fresh_state(mod):
         ),
         (
             "gdn_prefill",
-            "install",
+            "_patch_kernel",
             "uninstall",
             "mlx_vlm.models.qwen3_5.gated_delta",
             "gated_delta_kernel",

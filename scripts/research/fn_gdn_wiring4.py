@@ -41,10 +41,11 @@ def main() -> None:
     lm = fsb.load_served(a.model)
     from mlx_vlm.models.qwen3_5.language import Qwen3_5GatedDeltaNet
 
+    from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
     from yunshu_engine.kernels import gdn_prefill
 
     print("gdn_prefill state at load:", dict(gdn_prefill._STATE), flush=True)
-    gdn_prefill.install()  # idempotent: the wrapper plain chunked needs
+    GDNWindowRecurrence.install()  # idempotent: the wrapper plain chunked needs
     layer = lm.model.layers[a.layer].linear_attn
     captured: dict = {}
     cls = type(layer)

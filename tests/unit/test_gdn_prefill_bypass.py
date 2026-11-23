@@ -11,6 +11,7 @@ mx = pytest.importorskip("mlx.core")
 def test_step_kernel_bypasses_the_chunked_kernel(monkeypatch):
     from mlx_vlm.models.qwen3_5 import gated_delta as gd
 
+    from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
     from yunshu_engine.kernels import gdn_prefill
 
     calls = []
@@ -20,7 +21,7 @@ def test_step_kernel_bypasses_the_chunked_kernel(monkeypatch):
     )
     monkeypatch.setitem(gdn_prefill._STATE, "installed", False)
     monkeypatch.setitem(gdn_prefill._STATE, "enabled", False)
-    assert gdn_prefill.install()
+    assert GDNWindowRecurrence.install()
     q = SimpleNamespace(shape=(1, 128))
     g = SimpleNamespace(ndim=3)
     args = (q, None, None, g, None, object())

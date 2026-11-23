@@ -353,7 +353,8 @@ def build(layer, model):
 
         from yunshu_engine.blocks import kv as ragged_kv
         from yunshu_engine.blocks import linear as lane_linear
-        from yunshu_engine.kernels import batch_invariant, gdn_prefill, omlx
+        from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
+        from yunshu_engine.kernels import batch_invariant, omlx
         from yunshu_engine.kernels import omlx as qwen35_omlx
 
         cfg = asdict(tiny_config())
@@ -375,7 +376,7 @@ def build(layer, model):
             lm, packed=False, providers=qwen35_omlx.invariant_providers()
         )
         batch_invariant.set_active(True)
-        gdn_prefill.install()
+        GDNWindowRecurrence.install()
         from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
 
         ragged_kv.register_attention_patcher(

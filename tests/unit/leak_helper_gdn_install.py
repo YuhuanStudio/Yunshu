@@ -6,6 +6,6 @@ def test_install():
 
     if not hasattr(mx.fast, "gated_delta_update"):
         return
-    from yunshu_engine.kernels import gdn_prefill
+    from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
 
-    assert gdn_prefill.install()
+    assert GDNWindowRecurrence.install()

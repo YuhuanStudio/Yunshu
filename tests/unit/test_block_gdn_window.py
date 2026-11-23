@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -191,3 +192,56 @@ def test_three_rows_are_row_invariant_and_each_equals_its_own_forward():
     )
     mx.eval(again)
     assert mx.array_equal(again, got[T : 2 * T])
+
+
+# ── the one install entry point (PU-3) ───────────────────────────────────────
+
+
+def test_install_is_the_one_entry_point_and_idempotent(monkeypatch):
+    from mlx_vlm.models.qwen3_5 import gated_delta as gd
+
+    from yunshu_engine.kernels import gdn_prefill
+
+    monkeypatch.setitem(gdn_prefill._STATE, "installed", False)
+    monkeypatch.setitem(gdn_prefill._STATE, "enabled", False)
+    original = gd.gated_delta_kernel
+    try:
+        assert GDNWindowRecurrence.install(chunked=False, family=None)
+        patched = gd.gated_delta_kernel
+        assert patched is not original
+        assert GDNWindowRecurrence.install(chunked=False, family=None)
+        assert gd.gated_delta_kernel is patched  # idempotent
+    finally:
+        gdn_prefill.uninstall()
+
+
+def test_the_three_installer_names_are_gone():
+    from yunshu_engine.arch.qwen4.kernels import qwen4_gdn, tf_hc_forward
+    from yunshu_engine.kernels import gdn_prefill
+
+    assert not hasattr(gdn_prefill, "install")
+    assert not hasattr(qwen4_gdn, "install_cache_patch")
+    assert not hasattr(tf_hc_forward, "install_qwen4_gdn")
+
+
+def test_no_source_names_the_old_installers():
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2] / "python"
+    pattern = re.compile(
+        r"install_cache_patch|install_qwen4_gdn|gdn_prefill\.install\("
+    )
+    hits = []
+    for path in root.rglob("*.py"):
+        for n, line in enumerate(path.read_text().splitlines(), 1):
+            if pattern.search(line) and not line.lstrip().startswith("#"):
+                hits.append(f"{path.relative_to(root)}:{n}")
+    assert not hits, hits
+
+
+def test_geometry_rule_has_one_definition():
+    from yunshu_engine.arch.qwen4.kernels import qwen4_gdn
+
+    src = Path(qwen4_gdn.__file__).read_text()
+    assert "16 * 128" not in src and "48 * 128" not in src

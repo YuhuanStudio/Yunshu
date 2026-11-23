@@ -1,7 +1,7 @@
 """mlx-vlm 0.7.8's packed Dk=128 GDN kernel against the step kernel the engine keeps (device probe).
 
 Upstream states the two are bitwise equal on the Apple GPUs it tested; the engine keeps the packed kernel
-(``gdn_prefill.install``) only while this passes on the target device (the M5): a token's bits must not
+(``GDNWindowRecurrence.install``) only while this passes on the target device (the M5): a token's bits must not
 depend on how the prompt was cut into spans or on the verify window size."""
 
 import pytest
@@ -23,6 +23,7 @@ def _inputs(T, seed):
 
 
 def test_engine_install_keeps_the_packed_kernel(monkeypatch):
+    from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
     from yunshu_engine.kernels import gdn_prefill
 
     monkeypatch.setattr(
@@ -33,7 +34,7 @@ def test_engine_install_keeps_the_packed_kernel(monkeypatch):
     try:
         if not hasattr(mx.fast, "gated_delta_update") or packed is None:
             pytest.skip("no mx.fast.gated_delta_update / packed kernel")
-        gdn_prefill.install()
+        GDNWindowRecurrence.install()
         assert gd._gated_delta_kernel_packed is packed
     finally:
         gd.gated_delta_kernel = original

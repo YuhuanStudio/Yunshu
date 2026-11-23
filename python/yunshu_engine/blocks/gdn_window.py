@@ -1,7 +1,7 @@
 """Gated DeltaNet window recurrence as an attention block (MODM, MODV2 PU-3): kind ``gated_delta``.
 
-One class stands for the three same-geometry installers (``kernels/gdn_prefill.install``, ``arch/qwen4``
-``qwen4_gdn.install_cache_patch`` and ``tf_hc_forward.install_qwen4_gdn``). The geometry the fused plans admit lives in
+One class owns the GDN recurrence kernels and their install (``GDNWindowRecurrence.install``: the ``gated_delta_kernel``
+patch of ``kernels/gdn_prefill`` and, for the Flash-Next geometry, the cache-replay / fused-verify wiring). The geometry the fused plans admit lives in
 ``GDNWindowRecurrence.GEOMETRIES`` and nowhere else; the arithmetic is the module's own forward (stacked projections on
 the row-exact ``lane``, causal conv + SiLU over ``[conv state | window]``, q/k normalisation, the delta-rule recurrence
 through ``gated_delta_update`` so an installed kernel applies, gated norm, out projection), run per row on that row's
@@ -20,6 +20,15 @@ import mlx.nn as nn
 
 from .protocol import Invariance, KVSpec
 from .registry import register
+
+# The families that run the fused verify plan register how their layer loops are pointed at it (no arch import here).
+_REPLAY_PROVIDERS: list = []
+
+
+def register_cache_replay(point: Any) -> None:
+    """``point() -> bool`` points one family's layer loops at the fused verify plan; registered once per callable."""
+    if point not in _REPLAY_PROVIDERS:
+        _REPLAY_PROVIDERS.append(point)
 
 
 class GDNWindowRecurrence:
@@ -42,6 +51,34 @@ class GDNWindowRecurrence:
             int(n_v_heads),
             int(head_dim),
         ) in GDNWindowRecurrence.GEOMETRIES
+
+    # ── install: the one entry point for the GDN recurrence kernels ──────────────────
+
+    @staticmethod
+    def install_cache_replay() -> bool:
+        """Flash-Next geometry: the ArraysCache ``deferred`` recurrent-state record, then both qwen4_exp layer loops'
+        ``_gated_delta`` / ``_gated_delta_rows`` pointed at the fused verify plan (``qwen4_gdn.gated_delta*``).
+        Idempotent; False when mlx-vlm has no Qwen4 module."""
+        from yunshu_engine.kernels.omlx_q4 import gdn_verify_fused
+
+        if not _REPLAY_PROVIDERS or not all(point() for point in _REPLAY_PROVIDERS):
+            return False
+        gdn_verify_fused.apply_arrays_cache_replay_patch()
+        return True
+
+    @staticmethod
+    def install(
+        chunked: bool = True, family: str | None = None, *, cache_replay: bool = False
+    ) -> bool:
+        """Patch ``gated_delta_kernel`` with the split-aware dispatch of ``kernels/gdn_prefill`` (idempotent,
+        family-scoped state through ``kernels/scope``); with ``cache_replay`` also the Flash-Next cache/verify install.
+        True when the kernel patch is active (and, with ``cache_replay``, the verify install took)."""
+        from yunshu_engine.kernels import gdn_prefill
+
+        ok = gdn_prefill._patch_kernel(chunked, family)
+        if cache_replay:
+            ok = GDNWindowRecurrence.install_cache_replay() and ok
+        return ok
 
     @classmethod
     def bind(cls, module: Any, cfg: Any = None, index: int = 0) -> Self:

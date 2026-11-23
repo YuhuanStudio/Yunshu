@@ -43,7 +43,7 @@ def serving_plan(
 
 
 def gdn_prefill_chunked(mode: str) -> bool | None:
-    """The ``YUNSHU_PREFILL_GDN`` mode as ``gdn_prefill.install``'s ``chunked`` argument: False for the per-token step
+    """The ``YUNSHU_PREFILL_GDN`` mode as ``GDNWindowRecurrence.install``'s ``chunked`` argument: False for the per-token step
     recurrence (default), True for MLX's chunked one, None when GDN prefill is off (no install, no split mode)."""
     return {"step": False, "chunked": True}.get(mode)
 
@@ -184,9 +184,11 @@ def _route_verify_stack(c: _Setup) -> None:
         )
     gdn_chunked = gdn_prefill_chunked(settings.get("YUNSHU_PREFILL_GDN"))
     if gdn_chunked is not None:
-        from .kernels import gdn_prefill
+        from .blocks.gdn_window import GDNWindowRecurrence
 
-        gdn_prefill.install(chunked=gdn_chunked, family=getattr(hooks, "family", None))
+        GDNWindowRecurrence.install(
+            chunked=gdn_chunked, family=getattr(hooks, "family", None)
+        )
     if settings.get("YUNSHU_PREFILL_ATTENTION") == "tile":
         # Bit-identical to stock MLX attention, so no APC key change.
         kernels["attn_prefill"] = (

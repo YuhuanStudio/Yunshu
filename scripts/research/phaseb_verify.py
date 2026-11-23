@@ -83,7 +83,8 @@ def tiny():
 
     from yunshu_engine.blocks import kv as ragged_kv
     from yunshu_engine.blocks import linear as lane_linear
-    from yunshu_engine.kernels import arming, gdn_prefill, omlx
+    from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
+    from yunshu_engine.kernels import arming, omlx
     from yunshu_engine.kernels import omlx as qwen35_omlx
     from yunshu_engine.kernels.batch_invariant import install, set_active
 
@@ -96,7 +97,7 @@ def tiny():
     arming.set_stock_rows(lane_linear.PIECE)
     install(lm, packed=False, providers=qwen35_omlx.invariant_providers())
     set_active(True)
-    gdn_prefill.install()
+    GDNWindowRecurrence.install()
     from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
 
     ragged_kv.register_attention_patcher(

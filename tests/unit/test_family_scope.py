@@ -4,6 +4,7 @@ import concurrent.futures
 
 import pytest
 
+from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
 from yunshu_engine.kernels import gdn_prefill, scope
 
 
@@ -98,8 +99,8 @@ def test_chunked_recurrence_is_per_family(monkeypatch):
         gdn_prefill._STATE, "installed", True
     )  # skip the module patch itself
     monkeypatch.setitem(gdn_prefill._STATE, "chunked", True)
-    gdn_prefill.install(chunked=True, family="qwen35")
-    gdn_prefill.install(chunked=False, family="qwen4")  # installed last
+    GDNWindowRecurrence.install(chunked=True, family="qwen35")
+    GDNWindowRecurrence.install(chunked=False, family="qwen4")  # installed last
     with scope.family_scope("qwen35"):
         assert gdn_prefill._STATE["chunked"] is True
     with scope.family_scope("qwen4"):

@@ -75,12 +75,11 @@ def main() -> None:
         report = lane_projections(lm, head=False)
         print(f"lane conversion: {report}", flush=True)
     if a.mode == "split":
-        from yunshu_engine.kernels import gdn_prefill
-
-        from yunshu_engine.kernels import nax_prefill
+        from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
+        from yunshu_engine.kernels import gdn_prefill, nax_prefill
 
         print(f"nax_prefill.enable(): {nax_prefill.enable()}", flush=True)
-        gdn_prefill.install()
+        GDNWindowRecurrence.install()
         gdn_prefill.configure_split(True)
         scope = gdn_prefill.prefill_scope
     rows = [int(r) for r in a.rows.split(",")]

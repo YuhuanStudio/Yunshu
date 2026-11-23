@@ -312,7 +312,7 @@ def _restore_dense_lane_route():
 
 @pytest.fixture(autouse=True, scope="module")
 def _restore_prefill_kernel_switches():
-    """``gdn_prefill.install()`` (test_kld_capture_driver, test_round_driver, test_packed_tree_verify, ...) leaves the GDN
+    """``GDNWindowRecurrence.install()`` (test_kld_capture_driver, test_round_driver, test_packed_tree_verify, ...) leaves the GDN
     prefill kernel switch ``enabled`` on for the rest of the process, so a later module's long prefill chunks went through
     ``mx.fast.gated_delta_update`` by span while its cold run took another cut: test_apc_manager_e2e's cold != cached tokens
     depended on which files shared its xdist worker. The switches are restored to their pre-module values."""

@@ -16,9 +16,11 @@ composed upstream layer (identity-checked against it).
 from __future__ import annotations
 
 import logging
-from typing import Any, cast
+from typing import Any
 
 import mlx.core as mx
+
+from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
 
 logger = logging.getLogger(__name__)
 
@@ -73,14 +75,15 @@ def _build_plan(module: Any) -> Any:
         module.in_proj_b,
         module.in_proj_a,
     )
-    sizes = (2 * 16 * 128 + 48 * 128, 48 * 128, 48, 48)
+    nk, nv, dk = GDNWindowRecurrence.GEOMETRIES[0]
+    sizes = (2 * nk * dk + nv * dk, nv * dk, nv, nv)
     out = module.out_proj
     if not (
         all(
             prework._canonical_projection(lin, n, None)
             for lin, n in zip(projections, sizes, strict=True)
         )
-        and prework._canonical_projection(out, 2560, None, in_dim=48 * 128)
+        and prework._canonical_projection(out, 2560, None, in_dim=nv * dk)
     ):
         return None
     in_rows = _split_in_rows(prework, projections)
@@ -221,10 +224,3 @@ def gated_delta_rows(
     _STATE["engaged"] += len(spans)
     _STATE["packed"] += 1
     return out_rows(mx.concatenate(gated, axis=1))
-
-
-def install_cache_patch() -> bool:
-    """Teach ArraysCache transactions the ``deferred`` recurrent-state record (idempotent)."""
-    from yunshu_engine.kernels.omlx_q4 import gdn_verify_fused
-
-    return bool(cast(Any, gdn_verify_fused).apply_arrays_cache_replay_patch())

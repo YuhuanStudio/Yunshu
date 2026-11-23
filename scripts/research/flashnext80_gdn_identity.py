@@ -34,8 +34,9 @@ async def run(args):
 
     from yunshu_engine import settings
     from yunshu_engine.arch.qwen4.kernels import qwen4_gdn
-    from yunshu_engine.types import EngineConfig
+    from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
     from yunshu_engine.engine import Engine
+    from yunshu_engine.types import EngineConfig
 
     settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
     engine = Engine(str(args.model), EngineConfig(prefill_step_size=512))
@@ -43,7 +44,7 @@ async def run(args):
     lm = engine._model.language_model
     fwd = ql._QWEN4_BATCH_INVARIANT_FORWARD
     original = type(fwd)._gated_delta
-    qwen4_gdn.install_cache_patch()
+    GDNWindowRecurrence.install_cache_replay()
     out = args.out.open("w")
 
     def emit(row):

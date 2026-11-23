@@ -6,6 +6,7 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 gd = pytest.importorskip("mlx_vlm.models.qwen3_5.gated_delta")
 
+from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence  # noqa: E402
 from yunshu_engine.kernels import gdn_prefill  # noqa: E402
 
 
@@ -28,7 +29,7 @@ def patched(monkeypatch):
 
 def test_dispatch_by_chunk_length_and_enable(patched):
     assert gdn_prefill.kernel_id() == "gdn-step"
-    assert gdn_prefill.install()
+    assert GDNWindowRecurrence.install()
     assert gdn_prefill.kernel_id() == f"gdn-chunked-ge{gdn_prefill.MIN_TOKENS}"
     kernel = gd.gated_delta_kernel
     long = mx.zeros((1, gdn_prefill.MIN_TOKENS, 1, 1))
@@ -84,7 +85,7 @@ def test_chunked_padding_is_an_identity_suffix(monkeypatch, rows):
 
 
 def test_split_gdn_dispatch_is_confined_to_prompt_scope(patched, monkeypatch):
-    gdn_prefill.install()
+    GDNWindowRecurrence.install()
     monkeypatch.setitem(gdn_prefill._STATE, "split", True)
     calls = []
     monkeypatch.setattr(

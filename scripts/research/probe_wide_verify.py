@@ -73,7 +73,8 @@ def setup(model_dir: str, lane_linear: bool = True):
     from mlx_vlm import load
 
     from yunshu_engine.blocks import kv as ragged_kv
-    from yunshu_engine.kernels import gdn_prefill, omlx
+    from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
+    from yunshu_engine.kernels import omlx
     from yunshu_engine.kernels import omlx as qwen35_omlx
     from yunshu_engine.kernels.batch_invariant import install as install_invariant
     from yunshu_engine.kernels.batch_invariant import set_active
@@ -90,7 +91,7 @@ def setup(model_dir: str, lane_linear: bool = True):
     install_invariant(
         lm, model=model, packed=False, providers=qwen35_omlx.invariant_providers()
     )
-    gdn_prefill.install()
+    GDNWindowRecurrence.install()
     set_active(True)
     from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
 

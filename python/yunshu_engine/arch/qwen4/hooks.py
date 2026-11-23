@@ -93,7 +93,14 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
         from yunshu_engine.arch.qwen4.kernels import qwen4_attn_epilogue
 
         qwen4_attn_epilogue.install()
-        installed["qwen4_gdn"] = tf_hc_forward.install_qwen4_gdn()
+        from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
+        from yunshu_engine.blocks.gdn_window import (
+            GDNWindowRecurrence,
+            register_cache_replay,
+        )
+
+        register_cache_replay(tf_hc_forward._point_gated_delta)
+        installed["qwen4_gdn"] = GDNWindowRecurrence.install_cache_replay()
         # kernels/lane_virtual.py (REF-GUARD-ARCH): the Qwen4 language-module provider for install_qwen4
         from yunshu_engine.arch.qwen4.family import qwen4_first_module
         from yunshu_engine.kernels import lane_virtual
@@ -121,11 +128,12 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
         None (stock prefill) when the device or build has no NAX."""
         from mlx_vlm.models.qwen3_5.language import Qwen3_5GatedDeltaNet
 
+        from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
         from yunshu_engine.kernels import gdn_prefill, nax_prefill
 
         if not nax_prefill.enable():
             return None
-        gdn_prefill.install(
+        GDNWindowRecurrence.install(
             chunked=False, family=self.family
         )  # the recurrence stays on the per-token step kernel (chunked is 2-6% off fp32 here)
         gdn_prefill.install_split_hooks(lm, Qwen3_5GatedDeltaNet)

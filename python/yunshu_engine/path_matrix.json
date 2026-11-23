@@ -1709,7 +1709,7 @@
         "ev": [
           [
             "python/yunshu_engine/arch/qwen4/hooks.py",
-            "tf_hc_forward.install_qwen4_gdn()"
+            "GDNWindowRecurrence.install_cache_replay()"
           ]
         ]
       },

@@ -28,9 +28,7 @@ import mlx.core as mx
 from yunshu_engine import engagement
 from yunshu_engine.arch.qwen4.kernels.tf_flash_next.base import MAX_ROWS
 
-_INHERITED = (
-    object()
-)  # qwen4_exp had no _gated_delta of its own before install_qwen4_gdn
+_INHERITED = object()  # qwen4_exp had no _gated_delta of its own before GDNWindowRecurrence.install(cache_replay=True)
 
 _STATE: dict[str, Any] = {
     "original": None,
@@ -237,10 +235,10 @@ def _grouped(
     return y, weights, logits
 
 
-def install_qwen4_gdn() -> bool:
-    """Gated DeltaNet verify rows run on the oMLX Qwen4 fused plan (see kernels/qwen4_gdn.py) on
+def _point_gated_delta() -> bool:
+    """The verify half of ``blocks.gdn_window.GDNWindowRecurrence.install(cache_replay=True)``: Gated DeltaNet verify rows run on the oMLX Qwen4 fused plan (see kernels/qwen4_gdn.py) on
     both qwen4_exp layer loops: the fused-HC one above and the upstream one a pack whose HC weights
-    are not affine keeps (TensorFold 2-bit). The ArraysCache patch adds the deferred-rollback record.
+    are not affine keeps (TensorFold 2-bit). The block adds the ArraysCache deferred-rollback record.
     Lossless, so always on (fngdn-1029c/1030long: 0 identity mismatches at 1K-128K, decode +2-8%).
     Idempotent; only the qwen4_exp class is patched (Qwen3.5 keeps its own)."""
     try:
@@ -253,7 +251,6 @@ def install_qwen4_gdn() -> bool:
         return False
     from yunshu_engine.arch.qwen4.kernels import qwen4_gdn
 
-    qwen4_gdn.install_cache_patch()
     cls = language.Qwen4ExpBatchInvariantForward
     if _STATE["gdn_original"] is None:
         # The composed layer is resolved per call through the MRO, as before: the oMLX prework later

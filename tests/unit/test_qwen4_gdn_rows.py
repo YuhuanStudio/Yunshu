@@ -13,6 +13,7 @@ from mlx_vlm.models.qwen4_exp.config import TextConfig  # noqa: E402
 from mlx_vlm.speculative.cache_state import start_speculative_cache  # noqa: E402
 
 from yunshu_engine.arch.qwen4.kernels import qwen4_gdn  # noqa: E402
+from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence  # noqa: E402
 
 
 def _layer(in_bits: int, out_bits: int, out_group: int):
@@ -76,6 +77,14 @@ def _never(*_a, **_k):
 
 
 # Flash-Next oQ2.5e: in-projections 8-bit g64, out-projection 5-bit g128
+@pytest.fixture(autouse=True)
+def _uninstall_replay():
+    yield
+    from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
+
+    tf_hc_forward.uninstall()
+
+
 @pytest.mark.parametrize(
     ("widths", "keeps", "bits"),
     [
@@ -86,7 +95,11 @@ def _never(*_a, **_k):
     ],
 )
 def test_packed_rows_equal_each_row_alone(widths, keeps, bits):
-    assert qwen4_gdn.install_cache_patch()
+    from yunshu_engine.arch.qwen4.kernels import tf_hc_forward as _tf
+    from yunshu_engine.blocks.gdn_window import register_cache_replay
+
+    register_cache_replay(_tf._point_gated_delta)
+    assert GDNWindowRecurrence.install_cache_replay()
     layer = _layer(*bits)
     if qwen4_gdn.plan_for(layer) is None:
         pytest.skip("no fused verify plan on this device")

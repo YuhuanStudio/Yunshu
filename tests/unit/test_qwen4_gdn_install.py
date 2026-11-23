@@ -6,6 +6,8 @@ loop; the GDN hook used to live only in the fused-HC loop, so that pack never re
 import pytest
 
 from yunshu_engine.arch.qwen4.kernels import qwen4_gdn, tf_hc_forward
+from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
+from yunshu_engine.kernels.omlx_q4 import gdn_verify_fused
 
 language = pytest.importorskip("mlx_vlm.models.qwen4_exp.language")
 
@@ -15,7 +17,9 @@ def test_both_loops_reach_the_plan_and_the_fallback_is_the_parent(monkeypatch):
     parent = cls.__mro__[1]
     assert "_gated_delta" not in cls.__dict__
     calls = []
-    monkeypatch.setattr(qwen4_gdn, "install_cache_patch", lambda: True)
+    monkeypatch.setattr(
+        gdn_verify_fused, "apply_arrays_cache_replay_patch", lambda: True
+    )
 
     def fused(verifier, layer, inputs, mask, cache, original):
         calls.append(layer)
@@ -26,8 +30,12 @@ def test_both_loops_reach_the_plan_and_the_fallback_is_the_parent(monkeypatch):
     monkeypatch.setattr(parent, "_gated_delta", lambda self, *a: ("parent", a))
     monkeypatch.setitem(tf_hc_forward._STATE, "gdn_original", None)
     try:
-        assert tf_hc_forward.install_qwen4_gdn()
-        assert tf_hc_forward.install_qwen4_gdn()  # idempotent
+        from yunshu_engine.arch.qwen4.kernels import tf_hc_forward as _tf
+        from yunshu_engine.blocks.gdn_window import register_cache_replay
+
+        register_cache_replay(_tf._point_gated_delta)
+        assert GDNWindowRecurrence.install_cache_replay()
+        assert GDNWindowRecurrence.install_cache_replay()  # idempotent
         verifier = object.__new__(cls)
         assert verifier._gated_delta("L", "x", None, "c") == (
             "parent",

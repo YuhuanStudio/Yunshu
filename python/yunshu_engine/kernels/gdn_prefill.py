@@ -432,8 +432,8 @@ def kernel_id(split: bool | None = None) -> str:
     )
 
 
-def install(chunked: bool = True, family: str | None = None) -> bool:
-    """Patch ``mlx_vlm.models.qwen3_5.gated_delta.gated_delta_kernel`` (idempotent); True when active.
+def _patch_kernel(chunked: bool = True, family: str | None = None) -> bool:
+    """The kernel half of ``blocks.gdn_window.GDNWindowRecurrence.install``: patch ``mlx_vlm.models.qwen3_5.gated_delta.gated_delta_kernel`` (idempotent); True when active.
 
     ``chunked=False`` (Flash-Next): split mode is enabled but the recurrence stays on the upstream per-token step
     kernel: ``mx.fast.gated_delta_update`` is 1.8-5.7% off the fp32 recurrence on this model's gates (step: 2e-7), so a

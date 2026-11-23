@@ -1238,14 +1238,16 @@ _QWEN4_HIDDEN_SIZE = 2560
 def _qwen4_gdn_geometry_ok(module) -> bool:
     """Require the supported Qwen4 GDN geometry, convolution and gate weights."""
 
+    from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
+
     conv_dim = 2 * 16 * 128 + 48 * 128
     if (
         not gdn_flavor.is_flavor_class("qwen4", type(module))
         or module.training
-        or module.num_k_heads != 16
-        or module.num_v_heads != 48
-        or module.head_k_dim != 128
-        or module.head_v_dim != 128
+        or not GDNWindowRecurrence.geometry_ok(
+            module.num_k_heads, module.num_v_heads, module.head_k_dim
+        )
+        or module.head_v_dim != module.head_k_dim
         or module.conv_kernel_size != 4
     ):
         return False

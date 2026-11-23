@@ -13,7 +13,7 @@ GATED: dict[str, str] = {
     "kernels/gdn_prefill.py::install_split_hooks": "A3: gated by the per-family split switch read through the family scope (test_family_scope)",
     "kernels/gdn_prefill.py::install_norm_scale": "A1: gated by the per-family split switch read through the family scope (test_family_scope)",
     "kernels/gdn_prefill.py::install_fused_conv": "A2: gated by the per-family split switch read through the family scope (test_family_scope)",
-    "kernels/gdn_prefill.py::install": "A4: split / chunked are per-family state read through the family scope (a family's install no longer rewrites another's); ScopedExecutor puts every engine job in its scope; test_family_scope",
+    "kernels/gdn_prefill.py::_patch_kernel": "A4: split / chunked are per-family state read through the family scope (a family's install no longer rewrites another's); ScopedExecutor puts every engine job in its scope; test_family_scope",
     "kernels/omlx/verify_sdpa_split.py::apply_qwen35_verify_sdpa_split_patch": "A11: the row-exact flag is per family (kernels/scope.py: set_model_row_exact(family=) at load, read through the engine's family scope); test_family_scope",
     "kernels/omlx/verify_qmm.py::apply_verify_qmm_patch": "A7: acts only inside the armed window (is_row_exact_armed / _is_armed) the qwen35 / qwen4 speculative verify wrappers open around their own "
     "target forward; single MLX thread, so no other family forward runs inside it; outside the window orig_call (test_spec_verify_families)",
@@ -67,7 +67,7 @@ GATED: dict[str, str] = {
     "arch/qwen4/kernels/qwen4_attn_epilogue.py::install": "Qwen4-only class",
     "arch/qwen4/kernels/qwen4_attn_prologue.py::install": "Qwen4-only class",
     "arch/qwen4/kernels/tf_hc_forward.py::install": "Qwen4-only class",
-    "arch/qwen4/kernels/tf_hc_forward.py::install_qwen4_gdn": "Qwen4-only class, falls through via super()",
+    "arch/qwen4/kernels/tf_hc_forward.py::_point_gated_delta": "Qwen4-only class, falls through via super()",
     "arch/qwen4/kernels/tf_hc_forward.py::uninstall": "restores the Qwen4-only class",
     "arch/qwen4/ple_parallel.py::install": "Qwen4 storage class only",
     "audio_patches.py::patch_kokoro_local_voices": "audio only",

@@ -27,6 +27,7 @@ SINGLE_FAMILY: dict[str, str] = {
     "kv": "qwen35",
     "span": "qwen35",
     "window_store": "qwen35",
+    "gdn_window": "qwen4",  # qwen35 reaches its install through shared serving_kernels; shrinks when GDN is plan-bound (endgame G2)
 }
 
 

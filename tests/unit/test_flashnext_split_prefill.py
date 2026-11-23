@@ -40,8 +40,12 @@ def _wire(monkeypatch, *, lane: bool, nax: bool):
 
     monkeypatch.setattr(q4gdn, "apply_qwen35_gdn_prework_patch", lambda: True)
     monkeypatch.setattr(nax_prefill, "enable", lambda: calls.append("nax") or nax)
+    from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
+
     monkeypatch.setattr(
-        gdn_prefill, "install", lambda **kw: calls.append(("gdn_install", kw)) or True
+        GDNWindowRecurrence,
+        "install",
+        staticmethod(lambda **kw: calls.append(("gdn_install", kw)) or True),
     )
     monkeypatch.setattr(
         gdn_prefill, "install_split_hooks", lambda lm, cls: calls.append("hooks")
