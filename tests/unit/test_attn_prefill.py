@@ -77,9 +77,10 @@ def test_short_attention_is_only_enabled_inside_prompt_scope(monkeypatch):
     monkeypatch.setitem(gdn_prefill._STATE, "enabled", True)
     args = ((1, 24, 1, 256), (1, 4, 32769, 256), mx.bfloat16, 0.0625)
     assert not ap.eligible(*args)
+    assert ap.eligible(*args, split=True)  # the entry passes the plan's split bit; the predicate reads no scope
     with gdn_prefill.prefill_scope(True):
-        assert ap.eligible(*args)
-    assert not ap.eligible(*args)
+        assert not ap.eligible(*args)
+    assert not ap.eligible(*args, split=False)
 
 
 @pytest.mark.parametrize(
@@ -109,10 +110,9 @@ def test_short_tail_schedule_matches_kernel_geometry(
         return launch
 
     monkeypatch.setattr(ap, "kernel", kernel)
-    monkeypatch.setattr(ap.gdn_prefill, "in_tail", lambda: tail)
     q = SimpleNamespace(shape=(1, 24, rows, 256))
     k = SimpleNamespace(shape=(1, 4, 32768 + rows, 256))
-    assert ap.attend(q, k, k) == "output"
+    assert ap.attend(q, k, k, tail) == "output"
     tile = 16 if short else 32
     assert calls == [(rows % tile == 0, (32768 + rows) % 32 == 0, 24, 4, short)]
     assert launches[0]["grid"] == ((rows + tile - 1) // tile * 32, 24 * warps, 1)

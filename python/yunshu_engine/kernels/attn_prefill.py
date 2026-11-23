@@ -175,9 +175,14 @@ def kernel(
 
 
 def eligible(
-    q_shape: tuple[int, ...], k_shape: tuple[int, ...], dtype: Any, scale: float
+    q_shape: tuple[int, ...],
+    k_shape: tuple[int, ...],
+    dtype: Any,
+    scale: float,
+    split: bool = False,
 ) -> bool:
-    """Pure shape/dtype test; the caller has already checked mask/sinks/cache kind."""
+    """Pure shape/dtype test; the caller has already checked mask/sinks/cache kind. ``split``: the call is a split-invariant
+    prompt segment (the entry reads ``gdn_prefill.split_math()`` once and passes it down): even one query row takes the kernel."""
     if len(q_shape) != 4 or len(k_shape) != 4:
         return False
     b, h, rows, d = q_shape
@@ -189,7 +194,7 @@ def eligible(
         and dk == BD
         and hk > 0
         and h % hk == 0
-        and rows >= (1 if gdn_prefill.split_math() else MIN_ROWS)
+        and rows >= (1 if split else MIN_ROWS)
         and keys >= rows
         and dtype == mx.bfloat16
         and abs(scale - _SCALE) < 1e-12
@@ -211,13 +216,13 @@ def _note_skip(why: str, queries, keys, values) -> None:
     )
 
 
-def skip_reason(queries, keys, values, cache, scale, mask, sinks) -> str | None:
-    """Why a call keeps the stock function (None: the replacement takes it)."""
+def skip_reason(
+    queries, keys, values, cache, scale, mask, sinks, split: bool = False
+) -> str | None:
+    """Why a call keeps the stock function (None: the replacement takes it). ``split``: see ``eligible``."""
     if sinks is not None:
         return "sinks"
-    singleton_prefill = (
-        gdn_prefill.split_math() and queries.shape[-2] == 1 and mask is None
-    )
+    singleton_prefill = split and queries.shape[-2] == 1 and mask is None
     if not singleton_prefill and not (isinstance(mask, str) and mask == "causal"):
         return f"mask:{type(mask).__name__}"
     if type(cache).__name__ not in ("KVCache", "BatchKVCache"):
@@ -226,7 +231,9 @@ def skip_reason(queries, keys, values, cache, scale, mask, sinks) -> str | None:
         return "quantized-cache"
     if keys.dtype != mx.bfloat16 or values.shape != keys.shape:
         return "kv-dtype-shape"
-    if not eligible(tuple(queries.shape), tuple(keys.shape), queries.dtype, scale):
+    if not eligible(
+        tuple(queries.shape), tuple(keys.shape), queries.dtype, scale, split
+    ):
         return "shape"
     return None
 
@@ -239,12 +246,13 @@ def stats() -> dict[str, Any]:
     }
 
 
-def attend(q: mx.array, k: mx.array, v: mx.array) -> mx.array:
+def attend(q: mx.array, k: mx.array, v: mx.array, tail: bool = False) -> mx.array:
+    """``tail``: the short prompt tail after the last aligned boundary (the entry reads ``gdn_prefill.in_tail()`` once)."""
     _, h, rows, _ = q.shape
     _, hk, keys, _ = k.shape
     # A short restored tail has no work for the second query simdgroup.
     # Keep BK32 and the two D partials in their canonical reduction order.
-    short = gdn_prefill.in_tail() and 1 <= rows <= 16
+    short = tail and 1 <= rows <= 16
     bq, wm = (16, 1) if short else (BQ, WM)
     fn = kernel(rows % bq == 0, keys % BK == 0, h, hk, short)
     _STATE["dispatches"] += 1
@@ -333,9 +341,10 @@ def _install() -> None:
         queries, keys, values, cache, scale, mask, sinks=None
     ):
         if _STATE["enabled"]:
-            why = skip_reason(queries, keys, values, cache, scale, mask, sinks)
+            split = gdn_prefill.split_math()  # the one read of the plan's split bit for this call
+            why = skip_reason(queries, keys, values, cache, scale, mask, sinks, split)
             if why is None:
-                return attend(queries, keys, values)
+                return attend(queries, keys, values, gdn_prefill.in_tail())
             if queries.shape[-2] >= MIN_ROWS:
                 _STATE["why"][why] = _STATE["why"].get(why, 0) + 1
                 # designed skips (sinks, masks, cache kinds) are not counted

@@ -101,18 +101,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-7",
         "split-invariant guard in the lane linear call",
     ),
-    "yunshu_engine/kernels/attn_prefill.py::eligible": (
-        "6 prefill",
-        "b",
-        "PU-7",
-        "split-invariant guard in the D=256 prefill kernel gate",
-    ),
-    "yunshu_engine/kernels/attn_prefill.py::skip_reason": (
-        "6 prefill",
-        "b",
-        "PU-7",
-        "split-invariant guard, returns the stock path on split",
-    ),
     # 7 speculative
     # 8 sampling
     # 9 hooks
@@ -409,11 +397,11 @@ VARIANT_PAIRS: dict[str, tuple[str, str]] = {
     ),
 }
 
-BUDGET = 8
+BUDGET = 6
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "2 gdn": 3,
     "4 linear": 2,
-    "6 prefill": 3,
+    "6 prefill": 1,
 }
 
 # Every kernel module under yunshu_engine/kernels/, yunshu_engine/blocks/ and yunshu_engine/arch/*/kernels/,
