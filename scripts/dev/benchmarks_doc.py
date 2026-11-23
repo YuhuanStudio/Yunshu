@@ -178,6 +178,34 @@ def render_public(public):
     return "\n".join(lines + [""])
 
 
+def render_comparisons(public):
+    """Cross-engine rows from the fullcmp harness that met the bar (>= 3 reps, interleaved, clean machine, latest release recorded)."""
+    comps = (public.get("fullcmp") or {}).get("comparisons") or []
+    lines = ["## Cross-engine measurements (fullcmp harness, store)", ""]
+    if not comps:
+        n = sum(((public.get("fullcmp") or {}).get("excluded") or {}).values())
+        return "\n".join(
+            lines
+            + [
+                f"No comparison meets the bar yet ({n} engine-cells are internal diagnostics).",
+                "",
+            ]
+        )
+    lines += [
+        f"Method: {comps[0]['method']}",
+        "",
+        "| context | kind | concurrency | metric | engine | median ±MAD (reps) | version | released | repeat it |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for c in comps:
+        for eng, e in sorted(c["engines"].items(), key=lambda kv: -kv[1]["median"]):
+            lines.append(
+                f"| {c['context_tokens']} | {c['kind']} | {c['concurrency']} | {c['metric']} ({c['unit']}) | {eng} | {e['median']:.4g} ±{e['mad']:.2g} ({e['reps']}) "
+                f"| {e['version']} | {e['release_date']} | `{c['repro']}` |"
+            )
+    return "\n".join(lines + [""])
+
+
 def render(board, intro, public=None):
     engines = list(ENGINE_ORDER)
     out = [intro.rstrip(), "", "## Engine versions and configurations", ""]
@@ -213,7 +241,7 @@ def render(board, intro, public=None):
         render_head_to_head(board),
     ]
     if public is not None:
-        out += ["", render_public(public)]
+        out += ["", render_public(public), render_comparisons(public)]
     out += [
         "",
         "## Board verdict",
