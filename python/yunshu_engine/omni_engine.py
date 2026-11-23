@@ -328,6 +328,7 @@ class OmniEngine:
         speaker: SpeakerName | None = None,
         thinker_max_new_tokens: int | None = None,
         cancel: threading.Event | None = None,
+        video_path: str | None = None,
     ) -> AsyncIterator[OmniChunk]:
         """Stream Thinker text + Talker audio for one turn (concurrent turns are concurrent driver rows).
         Setting ``cancel`` stops the generation before its next step.
@@ -348,7 +349,7 @@ class OmniEngine:
         conv = [
             {
                 "role": "user",
-                "content": _build_content(text, image_path, audio_path),
+                "content": _build_content(text, image_path, audio_path, video_path),
             }
         ]
         start = loop.time()
@@ -620,19 +621,45 @@ class _ThinkerText:
         return out + str(self._detok.last_segment)
 
 
+def _load_videos(conv: list[dict]) -> list[dict]:
+    """The conversation with every ``video`` path read into the (T, C, H, W) frame array the video processor takes."""
+    from mlx_vlm.utils import load_video
+
+    out = []
+    for msg in conv:
+        parts = msg.get("content")
+        if isinstance(parts, list) and any(
+            p.get("type") == "video" and isinstance(p.get("video"), str) for p in parts
+        ):
+            parts = [
+                {**p, "video": load_video(p["video"])[0]}
+                if p.get("type") == "video" and isinstance(p.get("video"), str)
+                else p
+                for p in parts
+            ]
+            msg = {**msg, "content": parts}
+        out.append(msg)
+    return out
+
+
 def _prepare_inputs(processor: Any, conv: list[dict]) -> Any:
     from mlx_vlm.models.qwen3_omni_moe.omni_utils import prepare_omni_inputs
 
-    return prepare_omni_inputs(processor, conv)
+    return prepare_omni_inputs(processor, _load_videos(conv))
 
 
 def _build_content(
-    text: str, image_path: str | None, audio_path: str | None
+    text: str,
+    image_path: str | None,
+    audio_path: str | None,
+    video_path: str | None = None,
 ) -> list[dict]:
     c: list[dict] = []
     if audio_path:
         c.append({"type": "audio", "audio": audio_path})
     if image_path:
         c.append({"type": "image", "image": image_path})
+    if video_path:
+        c.append({"type": "video", "video": video_path})
     c.append({"type": "text", "text": text})
     return c

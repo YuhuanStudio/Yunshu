@@ -1702,8 +1702,8 @@
   },
   "gap_budget": 1,
   "gap_budget_reason": "2 -> 1 (MODV2 2026-11-24):  3 -> 2 (O23-6): draft_vocab@batch engaged with the measured exclusion draft-vocab-multi-row-mtp (multi-row use is neutral). Left: draft_family_coverage@generic (blocked on memory), split_invariant_prefill@generic (blocked on SPLIT). 2 -> 4 (NAX census 2026-11-19, lead request): nax_linear@batch and @generic are recorded gaps (Flash-Next dense conversion belongs to slice K; drafters, MTP head, vision tower and generic stock paths need a kernel trace or a conversion). 4 -> 2 (NAX trace 2026-11-19): nax_linear@batch and @generic are measured exclusions (stock MLX dispatches NAX at every prefill-size op); the Flash-Next column keeps one gap (narrow-N tails, slice K).",
-  "gap_budget_all": 101,
-  "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR). 130 -> 103 (OMNI-4): the omni_speech column re-judged against the driver-row code: 43 -> 16 gap cells (9 engaged, 18 moved to na, 13 missing and 3 partial stay with updated reasons) 103 -> 111 (no code-only engaged claims): 8 omni_speech cells with no run evidence are partial until an Omni run shows their counter. 111 -> 110 (MODV2 2026-11-24): split_invariant_prefill@generic closed by deleting the generic split stack (measured warm TTFT cost). 110 -> 101 (MODV2 2026-11-24): the omni_speech partial cells proven by real Qwen3-Omni runs (7 engaged, 2 na by host); see the cells for the job labels.",
+  "gap_budget_all": 100,
+  "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR). 130 -> 103 (OMNI-4): the omni_speech column re-judged against the driver-row code: 43 -> 16 gap cells (9 engaged, 18 moved to na, 13 missing and 3 partial stay with updated reasons) 103 -> 111 (no code-only engaged claims): 8 omni_speech cells with no run evidence are partial until an Omni run shows their counter. 111 -> 110 (MODV2 2026-11-24): split_invariant_prefill@generic closed by deleting the generic split stack (measured warm TTFT cost). 110 -> 101 (MODV2 2026-11-24): the omni_speech partial cells proven by real Qwen3-Omni runs (7 engaged, 2 na by host); see the cells for the job labels. 101 -> 100 (MODV2 2026-11-24): Omni video input implemented and run on the real checkpoint (omni_speech media_input engaged).",
   "settings_categories": [
     "speculative",
     "engine",
@@ -3771,7 +3771,7 @@
       },
       "apc_prefix_cache": {
         "s": "partial",
-        "why": "text turns hit the prefix cache: the same 1205-token turn twice cached 0 then 1212 tokens, texts equal and omni_golden unchanged vs the cold baseline (gpuq modv2-omni5-apc4, modv2-omni5-golden; before the checkpoint_dense fix both turns were cold: modv2-omni5-apc3); a prompt with image or audio rows carries a speech tap that needs the whole prompt prefilled, so it bypasses the cache (counter speech_tap_apc_bypass)",
+        "why": "text turns hit the prefix cache: the same 1205-token turn twice cached 0 then 1212 tokens, texts equal and omni_golden unchanged vs the cold baseline (gpuq modv2-omni5-apc4, modv2-omni5-golden; before the checkpoint_dense fix both turns were cold: modv2-omni5-apc3); a prompt with image or audio rows carries a speech tap that needs the whole prompt prefilled, so it bypasses the cache (counter speech_tap_apc_bypass); running the tap off a restored prefix would only pay when a prefix before the first media token is reusable, and OmniEngine puts audio, image and video BEFORE the text (_build_content), so that prefix is the system header (a few tokens, under the checkpoint floor); reusing a prefix that contains media would need the tap rows (accept-layer hidden states at the media positions, ~2048 bf16 per token) stored beside the checkpoint, a side store with its own budget: not built. The chat / responses routes (no tap) do hit on repeated audio / image (server run modv2-omni6-native: audio_cached [0, 113, 114], image_cached [107, 108], image+audio [94, 95])",
         "owner": "line-modv2",
         "impact": "low",
         "ev": [
@@ -3797,10 +3797,19 @@
         "why": "text turns checkpoint under the generic stride rule"
       },
       "media_input": {
-        "s": "partial",
-        "why": "image and audio ride the driver row as prompt_kwargs built in _prepare_driver (no prepare_media); no video input: _build_content has no video part",
-        "owner": "refactor",
-        "impact": "medium"
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/omni_engine.py",
+            "_load_videos"
+          ],
+          [
+            "python/yunshu_engine/omni_engine.py",
+            "pixel_values_videos"
+          ]
+        ],
+        "real_check": "gpuq modv2-omni6-video2 (omni_video_probe: a 16-frame synthetic clip, 196 video tokens in the prompt, text 'A red rectangle moves across a white background.', 37 audio chunks); image and audio: omni_golden turns",
+        "why": "image, audio and video ride the driver row as prompt_kwargs built in _prepare_driver (no prepare_media); a video path is read into frames by _load_videos"
       },
       "draft_family_coverage": {
         "s": "na",

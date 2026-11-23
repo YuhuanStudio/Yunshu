@@ -56,11 +56,16 @@ _MEDIA_EXT = {
     "audio/ogg": ".ogg",
     "audio/flac": ".flac",
     "audio/webm": ".webm",
+    "video/mp4": ".mp4",
+    "video/quicktime": ".mov",
+    "video/webm": ".webm",
+    "video/x-matroska": ".mkv",
 }
 
 
 def _media_ext(mime: str, kind: str) -> str:
-    return _MEDIA_EXT.get((mime or "").lower(), ".png" if kind == "image" else ".wav")
+    default = {"image": ".png", "video": ".mp4"}.get(kind, ".wav")
+    return _MEDIA_EXT.get((mime or "").lower(), default)
 
 
 def _write_temp_media(raw: bytes, ext: str, tmp: list[str]) -> str:
@@ -223,6 +228,7 @@ class OmniSpeechRequest(BaseModel):
     # Multimodal INPUT: a local file path, a data: URI (base64), or an http(s) URL.
     image_path: str | None = None
     audio_path: str | None = None
+    video_path: str | None = None
 
 
 def _pcm16_b64(wav_f32: np.ndarray) -> str:
@@ -261,6 +267,7 @@ async def omni_speech_stream(req: OmniSpeechRequest) -> StreamingResponse:
     try:
         image_path = await _resolve_media(req.image_path, "image", _tmp)
         audio_path = await _resolve_media(req.audio_path, "audio", _tmp)
+        video_path = await _resolve_media(req.video_path, "video", _tmp)
     except HTTPException:
         _cleanup_media(_tmp)
         raise
@@ -278,6 +285,7 @@ async def omni_speech_stream(req: OmniSpeechRequest) -> StreamingResponse:
                 req.text,
                 image_path=image_path,
                 audio_path=audio_path,
+                video_path=video_path,
                 speaker=req.speaker,
                 thinker_max_new_tokens=req.thinker_max_new_tokens,
                 cancel=cancel,

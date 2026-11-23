@@ -91,7 +91,7 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "4 linear",
         "b",
         "PU-6",
-        "window row-exact call sites for generic windows (closures nested)",
+        "window row-exact call sites for generic windows (closures nested); stays after MODM A3: the patched entries are the projection calls (QuantizedLinear / Linear __call__, the tied head, QuantizedSwitchLinear) that row_lockstep parks at for every decode row and that window rows route through row_exact, plus sdpa and RotatingKVCache for S>1 windows on layers no block owns; blocks call module(x) for their projections, so the patch is still the only seam until a block projection seam exists (MODV2 2026-11-24)",
     ),
     # 5 kv
     # 6 prefill
