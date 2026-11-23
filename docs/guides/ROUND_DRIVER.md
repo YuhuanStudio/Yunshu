@@ -78,7 +78,7 @@ token's bits: stock quantized matmul rows do not depend on a multiple-of-512 row
 attention runs in `chunk`-token query blocks on the absolute grid, and the narrow GDN
 `in_proj_a/b` take the lane kernel (their stock kernel follows the row count). Measured on 27B: the
 same prompt as 512 / 1024 / 2048 / 4096-token spans gives identical hidden states and caches over all
-64 layers (`scripts/research/probe_span_bits.py`).
+64 layers (a probe over the retired packed forward; the invariant is now held by `tests/unit/test_round_driver_apc.py` and the split-prefill identity gates).
 
 ### Memory admission, checkpoint flush and restart restore
 

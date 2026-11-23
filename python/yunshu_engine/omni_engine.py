@@ -229,6 +229,15 @@ class OmniEngine:
             self._get_executor(), self.load
         )
 
+    async def aclose(self) -> None:
+        """Stop the served Engine this OmniEngine started (a reused model is not ours and is left alone)."""
+        served, self._served = self._served, None
+        if served is not None:
+            await served.stop()
+            self.model = self.processor = self._runner = None
+            self._shared = False
+            self._setup_done = False
+
     async def warmup(self, rounds: int = 2) -> float:
         """Load + run throwaway generations so the user's FIRST real request is
         warm (~2.4s), not cold (~30s). Returns seconds taken.
@@ -448,11 +457,15 @@ class OmniEngine:
                 return self._prepare_driver(conv)
 
         input_ids, ids, pkw, tap = await loop.run_in_executor(ex, _prep)
-        event = cancel if cancel is not None else threading.Event()
+        event = (
+            threading.Event()
+        )  # private: set on every exit so the row never decodes on for a gone consumer
+        queue: asyncio.Queue = asyncio.Queue()
 
         def _think() -> list[int]:
-            return list(
-                self._runner.iter_tokens(
+            out: list[int] = []
+            try:
+                for t in self._runner.iter_tokens(
                     ids,
                     max_tokens=tmax,
                     temperature=0.0,
@@ -460,67 +473,111 @@ class OmniEngine:
                     cancel_event=event,
                     speech_tap=tap,
                     allow_draft=False,
-                )
-            )
+                ):
+                    out.append(int(t))
+                    loop.call_soon_threadsafe(queue.put_nowait, int(t))
+            finally:
+                loop.call_soon_threadsafe(queue.put_nowait, None)
+            return out
 
-        generated = await asyncio.to_thread(_think)
-        if event.is_set():
-            return
-        eos = 151645
-        generated = thinker_ids(
-            generated, tmax, eos, set(self._runner.stop_tokens or {eos})
-        )
-        engagement.count("omni_thinker_on_driver")
-        yield ("text", self._decode_fragment(generated))
-
-        def _start():
-            with mx.stream(generation_stream):
-                seq = mx.concatenate(
-                    [input_ids, mx.array(generated, dtype=input_ids.dtype)[None]],
-                    axis=1,
-                )
-                embed_all = self.model.thinker.language_model.model.embed_tokens(seq)
-                hidden = scatter_hidden(
-                    tap.rows(), tap.positions, int(seq.shape[1]), embed_all.dtype
-                )
-                return talker_audio_stream(
-                    self.model,
-                    input_ids,
-                    seq,
-                    hidden,
-                    embed_all,
-                    speaker=spk,
-                    talker_max_new_tokens=self.talker_max,
-                    talker_temperature=self.talker_temp,
-                    chunk_size=self.chunk_size,
-                )
-
-        gen = await loop.run_in_executor(ex, _start)
-        done = object()
-
-        def _step():
-            with mx.stream(generation_stream):
+        gen = None
+        gen_open = False
+        think = asyncio.ensure_future(asyncio.to_thread(_think))
+        try:
+            streamed: list[int] = []
+            sent = ""
+            while True:
+                if cancel is not None and cancel.is_set():
+                    event.set()
                 try:
-                    wav = next(gen)
-                except StopIteration:
-                    return done
-                return ("audio", np.asarray(wav, dtype=np.float32).reshape(-1))
+                    tok = await asyncio.wait_for(queue.get(), 0.05)
+                except TimeoutError:
+                    continue
+                if tok is None:
+                    break
+                if cancel is not None and cancel.is_set():
+                    event.set()
+                    continue
+                streamed.append(tok)
+                text = self._text_of(streamed)
+                if text.startswith(sent) and not text.endswith("\ufffd"):
+                    if len(text) > len(sent):
+                        yield ("text", text[len(sent) :])
+                    sent = text
+            generated = await think
+            if event.is_set() or (cancel is not None and cancel.is_set()):
+                return
+            eos = int(self.model.config.im_end_token_id)
+            generated = thinker_ids(
+                generated, tmax, eos, set(self._runner.stop_tokens or {eos})
+            )
+            engagement.count("omni_thinker_on_driver")
+            self._prev_text_ids = list(generated)
+            tail = self._decode_fragment(generated)
+            if tail.startswith(sent) and len(tail) > len(sent):
+                yield ("text", tail[len(sent) :])
 
-        while True:
-            if cancel is not None and cancel.is_set():
-                await loop.run_in_executor(ex, gen.close)
-                return
-            item = await loop.run_in_executor(ex, _step)
-            if item is done:
-                return
-            yield item
+            def _start():
+                with mx.stream(generation_stream):
+                    seq = mx.concatenate(
+                        [input_ids, mx.array(generated, dtype=input_ids.dtype)[None]],
+                        axis=1,
+                    )
+                    embed_all = self.model.thinker.language_model.model.embed_tokens(
+                        seq
+                    )
+                    hidden = scatter_hidden(
+                        tap.rows(), tap.positions, int(seq.shape[1]), embed_all.dtype
+                    )
+                    return talker_audio_stream(
+                        self.model,
+                        input_ids,
+                        seq,
+                        hidden,
+                        embed_all,
+                        speaker=spk,
+                        talker_max_new_tokens=self.talker_max,
+                        talker_temperature=self.talker_temp,
+                        chunk_size=self.chunk_size,
+                    )
+
+            gen = await loop.run_in_executor(ex, _start)
+            gen_open = True
+            done = object()
+
+            def _step():
+                with mx.stream(generation_stream):
+                    try:
+                        wav = next(gen)
+                    except StopIteration:
+                        return done
+                    return ("audio", np.asarray(wav, dtype=np.float32).reshape(-1))
+
+            while True:
+                if cancel is not None and cancel.is_set():
+                    return
+                item = await loop.run_in_executor(ex, _step)
+                if item is done:
+                    gen_open = False
+                    return
+                yield item
+        finally:
+            # a cancelled or disconnected consumer: stop the Thinker row, close the Talker on the MLX thread
+            event.set()
+            if gen_open and gen is not None:
+                ex.submit(gen.close)
+
+    def _text_of(self, ids: list[int]) -> str:
+        try:
+            return str(self.processor.decode(ids, skip_special_tokens=True))
+        except TypeError:
+            return str(self.processor.decode(ids))
 
     def _decode_fragment(self, payload) -> str:
-        """Decode one turn's Thinker ids (the whole reply arrives at once). ``_prev_text_ids`` keeps the last
-        turn's ids for the golden script; nothing reads it back."""
+        """Decode a turn's Thinker ids to text. ``_prev_text_ids`` (the last turn's ids, for the golden script)
+        is set by the caller."""
         ids = list(payload.tolist()) if hasattr(payload, "tolist") else list(payload)
         new_ids = ids
-        self._prev_text_ids = ids
         if not new_ids:
             return ""
         try:

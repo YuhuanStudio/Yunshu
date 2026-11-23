@@ -7,6 +7,9 @@ A ``PatchSet`` is the one way an ``install`` rebinds upstream code: ``setattr`` 
 
 from __future__ import annotations
 
+import inspect
+import types
+import weakref
 from typing import Any
 
 _MISSING = object()
@@ -14,12 +17,22 @@ _MISSING = object()
 
 class PatchSet:
     def __init__(self) -> None:
+        # the target is held by a weakref when it is an instance (a loaded model): a model swap must free the weights
         self._saved: list[tuple[Any, str, Any]] = []
+
+    @staticmethod
+    def _hold(obj: Any) -> Any:
+        if inspect.isclass(obj) or isinstance(obj, types.ModuleType):
+            return obj
+        try:
+            return weakref.ref(obj)
+        except TypeError:
+            return obj
 
     def setattr(self, obj: Any, name: str, value: Any) -> None:
         self._saved.append(
             (
-                obj,
+                self._hold(obj),
                 name,
                 obj.__dict__.get(name, _MISSING)
                 if hasattr(obj, "__dict__")
@@ -31,6 +44,10 @@ class PatchSet:
     def restore(self) -> None:
         while self._saved:
             obj, name, old = self._saved.pop()
+            if isinstance(obj, weakref.ref):
+                obj = obj()
+                if obj is None:
+                    continue
             if old is _MISSING:
                 if hasattr(obj, name):
                     delattr(obj, name)

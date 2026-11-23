@@ -113,12 +113,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
     # 5 kv
     # 6 prefill
-    "yunshu_engine/arch/qwen35/forward.py::lane_forward": (
-        "6 prefill",
-        "b",
-        "PU-7",
-        "single-row lane prefill duplicates the packed prefill math",
-    ),
     "yunshu_engine/blocks/linear.py::prefill_kernel_id": (
         "6 prefill",
         "b",
@@ -456,11 +450,11 @@ VARIANT_PAIRS: dict[str, tuple[str, str]] = {
     ),
 }
 
-BUDGET = 15
+BUDGET = 14
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "2 gdn": 6,
     "4 linear": 2,
-    "6 prefill": 7,
+    "6 prefill": 6,
 }
 
 # Every kernel module under yunshu_engine/kernels/, yunshu_engine/blocks/ and yunshu_engine/arch/*/kernels/,

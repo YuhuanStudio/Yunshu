@@ -1,15 +1,10 @@
 # Upstream (inspired): ashhart/TensorFold (MIT) src/tensorfold/kernels/qwen/dense/v1/lane_multi.py, src/tensorfold/kernels/qwen/dense/v1/lane_glue.py @ 34bae79a
-"""Prefill: one packed forward over prompt chunks of several rows.
+"""Qwen3.5 prefill and logits entry points for the round driver.
 
-A segment is one row's chunk (a fixed span of its prompt) with that row's own
-caches (a ``KVCache`` per attention layer, an ``ArraysCache`` per GDN layer).
-Every weight-bearing op runs once over the packed tokens of all segments
-(norms, GDN / attention in and out projections, MLP): with the target's
-projections converted to ``LaneLinear`` those are row-invariant, so a chunk's
-hidden states have the bits it would get in a forward of its own. Only the
-sequence mixers run per segment, on the row's caches: attention is causal SDPA
-over the row's keys, the GDN conv + recurrence run on the chunk. Decoding rows
-run in ``batch.DecodeBatch``, not here.
+``lane_forward`` runs one segment (one row's chunk of its prompt, with the row's own caches) through the model's own
+decoder under the prefill kernel scope; ``logits`` is the LM head over hidden rows (a lane projection once converted);
+``_gdn_mix`` is the GDN conv + recurrence unit with its certified fused-kernel guards. Decoding rows run in
+``batch.DecodeBatch``, not here.
 """
 
 from __future__ import annotations
@@ -93,13 +88,6 @@ def _gdn_mix(layer, qkv, z, b, a, cache) -> mx.array:
     if hasattr(cache, "advance"):
         cache.advance(S)
     return cast(mx.array, layer.norm(out, z).reshape(1, S, -1))
-
-
-def _mlp(mlp, x: mx.array, spans: list[tuple[int, int]], lane: list[bool]) -> mx.array:
-    # the layer's MLP block (blocks/mlp.py): routed experts run per segment, dense SwiGLU per projection
-    from yunshu_engine.blocks.mlp import block_for
-
-    return block_for(mlp).packed(x, spans, lane)
 
 
 DENSE_LANE_ROWS = (

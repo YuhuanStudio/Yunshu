@@ -57,7 +57,9 @@ def test_moe_mlp_runs_each_segment_on_its_own_rows():
         mlp = _Moe()
         x = mx.arange(1 * 9 * 4, dtype=mx.float32).reshape(1, 9, 4) / 10
         spans = [(0, 3), (3, 4), (4, 9)]
-        out = fwd._mlp(mlp, x, spans, [False, True, False])
+        from yunshu_engine.blocks.mlp import block_for
+
+        out = block_for(mlp).packed(x, spans, [False, True, False])
         assert mlp.calls == [(1, 3, 4), (1, 1, 4), (1, 5, 4)]
         want = mx.concatenate(
             [mlp.switch_mlp(x[:, s:e]) * 2.0 for s, e in spans], axis=1

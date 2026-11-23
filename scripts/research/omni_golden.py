@@ -220,6 +220,52 @@ async def _check_concurrent(engine: Any, golden_turn: dict[str, Any], n: int) ->
         sys.exit(4)
 
 
+def cancel_verdict(
+    total_audio: int, before: int, after: int, cancel_after: int, rows_left: int
+) -> str | None:
+    """Why a cancel mid-Talker is wrong, or None. ``total_audio`` is the uncancelled run's audio chunk count,
+    ``before`` / ``after`` the chunks seen up to and past the cancel, ``rows_left`` the driver rows afterwards."""
+    if total_audio <= cancel_after:
+        return f"the uncancelled run has only {total_audio} audio chunk(s); cannot cancel after {cancel_after}"
+    if before != cancel_after:
+        return f"cancel fired after {before} audio chunk(s), wanted {cancel_after}"
+    if after > 1:
+        return f"{after} audio chunk(s) arrived after the cancel (allowed: 1)"
+    if rows_left:
+        return f"{rows_left} driver row(s) still held after the cancel"
+    return None
+
+
+async def _check_cancel(engine: Any, cancel_after: int) -> None:
+    """Cancel mid-Talker: set the event after ``cancel_after`` audio chunks; the stream ends within one chunk."""
+    import threading
+
+    text = PROMPTS[0]["turns"][0]
+    total = sum([1 async for c in engine.stream(text) if c.kind == "audio"])
+    event = threading.Event()
+    before = after = 0
+    async for c in engine.stream(text, cancel=event):
+        if c.kind != "audio":
+            continue
+        if event.is_set():
+            after += 1
+        else:
+            before += 1
+            if before == cancel_after:
+                event.set()
+    await asyncio.sleep(0.2)
+    driver = engine._runner.driver
+    rows = len(driver.rows) if driver is not None else 0
+    bad = cancel_verdict(total, before, after, cancel_after, rows)
+    print(
+        f"cancel after {cancel_after}/{total} chunks: {bad or 'ok'} "
+        f"(after={after}, rows_left={rows}, busy={engine._runner.busy()})",
+        file=sys.stderr,
+    )
+    if bad is not None:
+        sys.exit(5)
+
+
 async def _capture_all(args: argparse.Namespace) -> list[dict[str, Any]]:
     """The engine starts a served Engine for the model path (the round driver hosts the Thinker)."""
     from yunshu_engine import engagement
@@ -230,14 +276,15 @@ async def _capture_all(args: argparse.Namespace) -> list[dict[str, Any]]:
         out = await _capture_async(engine, args)
         if args.concurrent:
             await _check_concurrent(engine, out[0]["turns"][0], args.concurrent)
+        if args.cancel_after_chunks:
+            await _check_cancel(engine, args.cancel_after_chunks)
         print(
             f"engagement: {json.dumps(engagement.snapshot(), default=str)}",
             file=sys.stderr,
         )
         return out
     finally:
-        if engine._served is not None:
-            await engine._served.stop()
+        await engine.aclose()
 
 
 def capture(args: argparse.Namespace) -> dict[str, Any]:
@@ -255,6 +302,12 @@ def main(argv: list[str] | None = None) -> int:
         type=int,
         default=0,
         help="also run N copies of prompt 0 at once",
+    )
+    parser.add_argument(
+        "--cancel-after-chunks",
+        type=int,
+        default=0,
+        help="also cancel prompt 0 after N audio chunks (mid-Talker) and check the stream and driver end",
     )
     parser.add_argument("--out", required=True, help="output golden JSON path")
     args = parser.parse_args(argv)

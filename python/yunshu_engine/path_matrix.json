@@ -1503,15 +1503,6 @@
       ],
       "note": "Two budget implementations: thinking_budget.py (text), mlx_vlm ThinkingBudgetCriteria (runner).",
       "unify": "One state machine in thinking_budget.py with a 'forced next token' query."
-    },
-    {
-      "id": "omni-loop",
-      "impls": [
-        "python/yunshu_engine/omni_engine.py",
-        "python/yunshu_engine/engine.py"
-      ],
-      "note": "omni_engine drives mlx-lm generate_step directly (own loop), outside the runner's APC / spec / cancel handling.",
-      "unify": "Route the Omni thinker through the runner (apcomni owns the APC restore)."
     }
   ],
   "orphans": {
@@ -1699,8 +1690,8 @@
   },
   "gap_budget": 2,
   "gap_budget_reason": " 3 -> 2 (O23-6): draft_vocab@batch engaged with the measured exclusion draft-vocab-multi-row-mtp (multi-row use is neutral). Left: draft_family_coverage@generic (blocked on memory), split_invariant_prefill@generic (blocked on SPLIT). 2 -> 4 (NAX census 2026-11-19, lead request): nax_linear@batch and @generic are recorded gaps (Flash-Next dense conversion belongs to slice K; drafters, MTP head, vision tower and generic stock paths need a kernel trace or a conversion). 4 -> 2 (NAX trace 2026-11-19): nax_linear@batch and @generic are measured exclusions (stock MLX dispatches NAX at every prefill-size op); the Flash-Next column keeps one gap (narrow-N tails, slice K).",
-  "gap_budget_all": 130,
-  "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR)",
+  "gap_budget_all": 111,
+  "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR). 130 -> 103 (OMNI-4): the omni_speech column re-judged against the driver-row code: 43 -> 16 gap cells (9 engaged, 18 moved to na, 13 missing and 3 partial stay with updated reasons) 103 -> 111 (no code-only engaged claims): 8 omni_speech cells with no run evidence are partial until an Omni run shows their counter.",
   "settings_categories": [
     "speculative",
     "engine",
@@ -2204,7 +2195,7 @@
     }
   },
   "modality_columns": {
-    "_doc": "Feature x modality audit (phase E0). Columns: image / video (Qwen3.5-family dense VLM, Engine -> round driver packed layer via prepare_media; video frames ride the image path), audio_in (same family; no audio encoder upstream, so every cell but media_input is na), omni_speech (Qwen3-Omni Thinker + Talker through omni_engine.py, bypasses the driver), ocr (OCREngine, ocr_engine.py, stock mlx-vlm generate). Every feature has a cell in every column. engaged needs ev (file + grep string that occurs in the file) and real_check (TODO until the lead's real-server run). missing / partial need owner and impact and why. na needs a physical reason. Unverified means missing. Source: lead/phaseE_plan.md E0, lead/bypass_census_1109.md.",
+    "_doc": "Feature x modality audit (phase E0). Columns: image / video (Qwen3.5-family dense VLM, Engine -> round driver packed layer via prepare_media; video frames ride the image path), audio_in (same family; no audio encoder upstream, so every cell but media_input is na), omni_speech (Qwen3-Omni: the Thinker is a round-driver row on a served Engine with a speech tap; the Talker and code2wav run on the MLX thread in omni_talker.py), ocr (OCREngine, ocr_engine.py, stock mlx-vlm generate). Every feature has a cell in every column. engaged needs ev (file + grep string that occurs in the file) and real_check (TODO until the lead's real-server run). missing / partial need owner and impact and why. na needs a physical reason. Unverified means missing. Source: lead/phaseE_plan.md E0, lead/bypass_census_1109.md.",
     "image": {
       "draft_vocab": {
         "s": "partial",
@@ -3669,76 +3660,56 @@
     },
     "omni_speech": {
       "draft_vocab": {
-        "s": "missing",
-        "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no drafter on the Omni path",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "Qwen3-Omni is not a speculative family and the Thinker row runs with allow_draft=False (omni_engine._iter_driver), so no drafter is reachable"
       },
       "draft_topk_tree": {
-        "s": "missing",
-        "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no drafter on the Omni path",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "Qwen3-Omni is not a speculative family and the Thinker row runs with allow_draft=False (omni_engine._iter_driver), so no drafter is reachable"
       },
       "copy_rounds": {
-        "s": "missing",
-        "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no copy drafting",
-        "owner": "refactor",
-        "impact": "medium"
+        "s": "na",
+        "why": "Qwen3-Omni is not a speculative family and the Thinker row runs with allow_draft=False (omni_engine._iter_driver), so no drafter is reachable"
       },
       "tree_drafts": {
-        "s": "missing",
-        "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no tree drafts",
-        "owner": "refactor",
-        "impact": "medium"
+        "s": "na",
+        "why": "Qwen3-Omni is not a speculative family and the Thinker row runs with allow_draft=False (omni_engine._iter_driver), so no drafter is reachable"
       },
       "cost_aware_depth": {
-        "s": "missing",
-        "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no drafter depth control",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "Qwen3-Omni is not a speculative family and the Thinker row runs with allow_draft=False (omni_engine._iter_driver), so no drafter is reachable"
       },
       "sampled_spec": {
-        "s": "missing",
-        "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no speculative sampling",
-        "owner": "refactor",
-        "impact": "medium"
+        "s": "na",
+        "why": "Qwen3-Omni is not a speculative family and the Thinker row runs with allow_draft=False (omni_engine._iter_driver), so no drafter is reachable"
       },
       "guided_spec": {
-        "s": "missing",
-        "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no guide in the Omni path",
-        "owner": "refactor",
-        "impact": "medium"
+        "s": "na",
+        "why": "Qwen3-Omni is not a speculative family and the Thinker row runs with allow_draft=False (omni_engine._iter_driver), so no drafter is reachable"
       },
       "logprobs": {
         "s": "missing",
-        "why": "OmniEngine.stream returns text and audio chunks only; no logprobs",
+        "why": "the omni stream passes only a prompt, a speaker and a token budget to iter_tokens (temperature 0): no logprobs request reaches the row",
         "owner": "refactor",
-        "impact": "medium"
+        "impact": "low"
       },
       "penalties_in_spec": {
-        "s": "missing",
-        "why": "no repetition / presence / frequency penalty or logit_bias on OmniEngine.stream",
-        "owner": "refactor",
-        "impact": "medium"
+        "s": "na",
+        "why": "Qwen3-Omni is not a speculative family and the Thinker row runs with allow_draft=False (omni_engine._iter_driver), so no drafter is reachable"
       },
       "thinking_budget": {
         "s": "missing",
-        "why": "thinker_max_new_tokens is a total budget; no thinking-close forcing",
+        "why": "the omni stream passes only a prompt, a speaker and a token budget to iter_tokens (temperature 0): the budget is a plain max_tokens, no thinking-close forcing",
         "owner": "refactor",
-        "impact": "medium"
+        "impact": "low"
       },
       "spec_under_concurrency": {
-        "s": "missing",
-        "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); OmniEngine is single-flight (self._busy)",
-        "owner": "refactor",
-        "impact": "high"
+        "s": "na",
+        "why": "Qwen3-Omni is not a speculative family and the Thinker row runs with allow_draft=False (omni_engine._iter_driver), so no drafter is reachable; concurrent Omni turns are concurrent driver rows (golden --concurrent 2 equal)"
       },
       "batch_invariant_kernels": {
-        "s": "missing",
-        "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no spec-on == spec-off check for Omni",
-        "owner": "refactor",
-        "impact": "medium"
+        "s": "na",
+        "why": "Qwen3-Omni is not a speculative family and the Thinker row runs with allow_draft=False (omni_engine._iter_driver), so no drafter is reachable"
       },
       "lane_linear": {
         "s": "na",
@@ -3749,76 +3720,113 @@
         "why": "Qwen3.5 verifier patch; the Qwen3-Omni Thinker has no Qwen3.5 layers"
       },
       "ragged_kv": {
-        "s": "missing",
-        "why": "single-flight generation, no per-row KV batch (OmniEngine._busy)",
-        "owner": "refactor",
-        "impact": "medium"
+        "s": "na",
+        "why": "the Thinker row runs the generic layer: each row owns its cache and takes one upstream call, so there is no shared batched KV to lay out ragged"
       },
       "kv_precision": {
-        "s": "missing",
-        "why": "no YUNSHU_KV_PRECISION read on the Omni path",
-        "owner": "refactor",
-        "impact": "medium"
+        "s": "partial",
+        "why": "the Thinker row is a generic-layer row, so the user KV setting applies to it as to other generic rows; code path is shared with the served Engine and read, not yet observed on an Omni run (no engagement counter or test with the Qwen3-Omni checkpoint)",
+        "owner": "line-modv2",
+        "impact": "low",
+        "ev": [
+          [
+            "python/yunshu_engine/omni_engine.py",
+            "iter_tokens("
+          ],
+          [
+            "python/yunshu_engine/round_driver/generic.py",
+            "self.kv_format == \"int8\""
+          ]
+        ]
       },
       "weight_quant_on_load": {
-        "s": "missing",
-        "why": "OmniEngine loads through mlx_vlm.load with no YUNSHU_QUANT_* applied",
-        "owner": "refactor",
-        "impact": "medium"
+        "s": "partial",
+        "why": "the served Engine's load quantizes model.language_model (the Thinker) under YUNSHU_QUANT_MODE; the Talker keeps its checkpoint precision; code path is shared with the served Engine and read, not yet observed on an Omni run (no engagement counter or test with the Qwen3-Omni checkpoint)",
+        "owner": "line-modv2",
+        "impact": "low",
+        "ev": [
+          [
+            "python/yunshu_engine/omni_engine.py",
+            "Engine(self.model_path)"
+          ],
+          [
+            "python/yunshu_engine/engine_load.py",
+            "_quantize_language_model"
+          ]
+        ]
       },
       "prefill_kernels": {
-        "s": "missing",
-        "why": "Qwen3.5 GDN prompt kernels are not on Qwen3-Omni; attention prefill kernels not verified",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "by contract the generic layer's arithmetic is the model's own stock forward; the Qwen3.5 GDN / NAX prefill kernels define a different arithmetic and do not exist for the Qwen3-Omni MoE"
       },
       "apc_prefix_cache": {
-        "s": "missing",
-        "why": "no prefix cache: each turn re-prefills the transcript (_messages_to_omni_prompt)",
-        "owner": "refactor",
-        "impact": "high"
-      },
-      "prefill_stride_rule": {
-        "s": "missing",
-        "why": "no checkpoints, so no stride rule",
+        "s": "partial",
+        "why": "text-only turns use the prefix cache like any driver row; a prompt with image or audio rows carries a speech tap that needs the whole prompt prefilled, so it bypasses the cache (counter speech_tap_apc_bypass, round_driver/driver.py _restore)",
         "owner": "refactor",
         "impact": "low"
+      },
+      "prefill_stride_rule": {
+        "s": "partial",
+        "why": "text-only turns checkpoint under the generic stride rule; media prompts take no checkpoints (see apc_prefix_cache); code path is shared with the served Engine and read, not yet observed on an Omni run (no engagement counter or test with the Qwen3-Omni checkpoint)",
+        "owner": "line-modv2",
+        "impact": "low",
+        "ev": [
+          [
+            "python/yunshu_engine/engine.py",
+            "return step if generic or"
+          ]
+        ]
       },
       "media_input": {
         "s": "partial",
-        "why": "image and audio go to mlx-vlm generate_stream as pixel_values / input_features (one each per turn); no video, no prepare_media, not a driver row",
+        "why": "image and audio ride the driver row as prompt_kwargs built in _prepare_driver (no prepare_media); no video input: _build_content has no video part",
         "owner": "refactor",
-        "impact": "high"
+        "impact": "medium"
       },
       "draft_family_coverage": {
-        "s": "missing",
-        "why": "no drafter family is reachable from OmniEngine",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "Qwen3-Omni is not a speculative family and the Thinker row runs with allow_draft=False (omni_engine._iter_driver), so no drafter is reachable"
       },
       "jump_forward": {
         "s": "missing",
-        "why": "no constrained decoding on OmniEngine.stream",
+        "why": "the omni stream passes only a prompt, a speaker and a token budget to iter_tokens (temperature 0): no constrained decoding on the speech route",
         "owner": "refactor",
         "impact": "low"
       },
       "lora_adapters": {
-        "s": "missing",
-        "why": "no LoRA on OmniEngine.stream",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "LoRA is rejected for VLM rows (the Omni Thinker is a served VLM row); the speech route has no adapter field"
       },
       "idle_memory_return": {
-        "s": "missing",
-        "why": "IdleMemory is wired on the batch runner only",
-        "owner": "refactor",
-        "impact": "medium"
+        "s": "partial",
+        "why": "the Thinker is a row on the served runner, which owns the idle trim; code path is shared with the served Engine and read, not yet observed on an Omni run (no engagement counter or test with the Qwen3-Omni checkpoint)",
+        "owner": "line-modv2",
+        "impact": "low",
+        "ev": [
+          [
+            "python/yunshu_engine/omni_engine.py",
+            "iter_tokens("
+          ],
+          [
+            "python/yunshu_engine/batch_runner.py",
+            "IdleMemory"
+          ]
+        ]
       },
       "cancel": {
-        "s": "partial",
-        "why": "no cancel event on OmniEngine.stream; a consumer that stops reading stops the generator from being advanced, but the in-flight executor step completes and the suspended generator is not closed",
-        "owner": "refactor",
-        "impact": "high"
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/omni_engine.py",
+            "cancel_event=event"
+          ],
+          [
+            "python/yunshu_engine/omni_engine.py",
+            "gen.close"
+          ]
+        ],
+        "real_check": "gpuq modv2-omni-cancel2 (omni_golden --cancel-after-chunks 2)",
+        "why": "cancel mid-Thinker goes to iter_tokens' cancel_event (the driver drops the row); between Talker chunks the generator is closed; tests/unit/test_omni_talker.py and omni_golden.py --cancel-after-chunks"
       },
       "ple_ssd_rows": {
         "s": "na",
@@ -3834,75 +3842,103 @@
       },
       "next_turn_rehearsal": {
         "s": "missing",
-        "why": "rehearsal is an Engine feature; not on the Omni path",
+        "why": "rehearsal is an Engine request feature and the speech route does not call it; the Qwen3.5-only preempt layer does not apply to the Qwen3-Omni Thinker",
         "owner": "refactor",
         "impact": "low"
       },
       "gc_policy": {
-        "s": "missing",
-        "why": "GC policy is installed for the batch runner only (engine gc_policy.install)",
-        "owner": "refactor",
-        "impact": "medium"
+        "s": "partial",
+        "why": "code path is shared with the served Engine and read, not yet observed on an Omni run (no engagement counter or test with the Qwen3-Omni checkpoint)",
+        "owner": "line-modv2",
+        "impact": "low",
+        "ev": [
+          [
+            "python/yunshu_engine/omni_engine.py",
+            "Engine(self.model_path)"
+          ],
+          [
+            "python/yunshu_engine/engine_load.py",
+            "gc_policy.install("
+          ]
+        ]
       },
       "grammar_prewarm": {
         "s": "missing",
-        "why": "grammar prewarm is run by Engine only",
+        "why": "the omni stream passes only a prompt, a speaker and a token budget to iter_tokens (temperature 0): no grammar, so nothing to prewarm",
         "owner": "refactor",
         "impact": "low"
       },
       "fast_top_logprobs": {
         "s": "missing",
-        "why": "no top_logprobs on OmniEngine.stream",
+        "why": "the omni stream passes only a prompt, a speaker and a token budget to iter_tokens (temperature 0): no top_logprobs",
         "owner": "refactor",
         "impact": "low"
       },
       "special_token_text": {
         "s": "missing",
-        "why": "user text is passed to the processor without neutralize_special_text",
+        "why": "OmniEngine builds its prompt itself (_build_content, processor chat template), so user text is not passed through neutralize_special_text",
         "owner": "refactor",
-        "impact": "medium"
+        "impact": "low"
       },
       "empty_prompt_refusal": {
-        "s": "missing",
-        "why": "no empty-prompt refusal on OmniEngine.stream",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "partial",
+        "why": "code path is shared with the served Engine and read, not yet observed on an Omni run (no engagement counter or test with the Qwen3-Omni checkpoint)",
+        "owner": "line-modv2",
+        "impact": "low",
+        "ev": [
+          [
+            "python/yunshu_engine/omni_engine.py",
+            "iter_tokens("
+          ],
+          [
+            "python/yunshu_engine/batch_runner.py",
+            "require_non_empty_prompt"
+          ]
+        ]
       },
       "finite_state_publish": {
-        "s": "missing",
-        "why": "no prefix cache, so nothing to publish",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the Qwen3-Omni Thinker is attention-only: no recurrent state to publish"
       },
       "grammar_mask_fast": {
         "s": "missing",
-        "why": "no grammar on OmniEngine.stream",
+        "why": "the omni stream passes only a prompt, a speaker and a token budget to iter_tokens (temperature 0): no grammar",
         "owner": "refactor",
         "impact": "low"
       },
       "generation_suppress_default": {
         "s": "missing",
-        "why": "generation_config suppress_tokens is not applied on the Omni path",
+        "why": "the Thinker row does not receive the checkpoint's generation_config suppress ids (omni_engine passes no processors)",
         "owner": "refactor",
         "impact": "low"
       },
       "grammar_dead_end_isolation": {
         "s": "missing",
-        "why": "no grammar on OmniEngine.stream",
+        "why": "the omni stream passes only a prompt, a speaker and a token budget to iter_tokens (temperature 0): no grammar",
         "owner": "refactor",
         "impact": "low"
       },
       "cache_store_opt_out": {
         "s": "missing",
-        "why": "no cache store on the Omni path",
+        "why": "the omni stream passes only a prompt, a speaker and a token budget to iter_tokens (temperature 0): iter_tokens cache_store keeps its default; the speech route has no opt-out",
         "owner": "refactor",
         "impact": "low"
       },
       "sdpa_chunk_pre_nax": {
-        "s": "missing",
-        "why": "installed by Engine for its runner; not verified on the Omni generate_stream",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "partial",
+        "why": "code path is shared with the served Engine and read, not yet observed on an Omni run (no engagement counter or test with the Qwen3-Omni checkpoint)",
+        "owner": "line-modv2",
+        "impact": "low",
+        "ev": [
+          [
+            "python/yunshu_engine/omni_engine.py",
+            "Engine(self.model_path)"
+          ],
+          [
+            "python/yunshu_engine/engine.py",
+            "serving_kernels.install("
+          ]
+        ]
       },
       "pil_channels_last": {
         "s": "na",
@@ -3910,13 +3946,13 @@
       },
       "one_token_greedy": {
         "s": "missing",
-        "why": "no sampling filters or greedy routing on OmniEngine.stream",
+        "why": "the omni stream passes only a prompt, a speaker and a token budget to iter_tokens (temperature 0): the row is greedy by temperature 0 but takes no filters; the one-token greedy route is not exercised",
         "owner": "refactor",
         "impact": "low"
       },
       "budget_marker_strip": {
         "s": "missing",
-        "why": "prompt is built by _build_content with no adapt_messages",
+        "why": "the prompt is built by _build_content with no adapt_messages",
         "owner": "refactor",
         "impact": "low"
       },
@@ -3933,38 +3969,42 @@
         "why": "Flash-Next (qwen4_exp) GDN verify plan only"
       },
       "ngram_spec": {
-        "s": "missing",
-        "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no n-gram speculation",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "Qwen3-Omni is not a speculative family and the Thinker row runs with allow_draft=False (omni_engine._iter_driver), so no drafter is reachable"
       },
       "draftlm_spec": {
-        "s": "missing",
-        "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no draft-LM speculation",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "Qwen3-Omni is not a speculative family and the Thinker row runs with allow_draft=False (omni_engine._iter_driver), so no drafter is reachable"
       },
       "gemma4_assistant_spec": {
-        "s": "missing",
-        "why": "driver-only feature: the Thinker bypasses the round driver (bypass census A8); no Gemma-4 assistant speculation",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "Qwen3-Omni is not a speculative family and the Thinker row runs with allow_draft=False (omni_engine._iter_driver), so no drafter is reachable"
       },
       "wired_limit_generation": {
-        "s": "missing",
-        "why": "the raised wired limit is held by the batch runner's slice only; this engine does not hold it while generating",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "partial",
+        "why": "code path is shared with the served Engine and read, not yet observed on an Omni run (no engagement counter or test with the Qwen3-Omni checkpoint)",
+        "owner": "line-modv2",
+        "impact": "low",
+        "ev": [
+          [
+            "python/yunshu_engine/omni_engine.py",
+            "iter_tokens("
+          ],
+          [
+            "python/yunshu_engine/batch_runner.py",
+            "hold_wired_for_generation"
+          ]
+        ]
       },
       "dense_layer": {
         "s": "na",
         "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
       },
       "expert_stream": {
-        "s": "missing",
+        "s": "partial",
+        "why": "the Thinker loads through the served Engine, so expert_stream.attach() is reached when expert residency is configured; no Omni checkpoint has been run with it",
         "owner": "estream",
-        "impact": "low",
-        "why": "omni_engine loads the Qwen3-Omni MoE with mlx_vlm.load directly instead of Engine.load_weights, so attach() never runs and its routed experts stay resident"
+        "impact": "low"
       },
       "text_on_driver": {
         "s": "na",

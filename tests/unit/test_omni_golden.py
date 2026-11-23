@@ -144,3 +144,12 @@ def test_concurrent_mismatch_names_the_first_differing_run():
     assert (
         og.concurrent_mismatch(golden, [{"wav_sha256": "a"}, {"wav_sha256": "b"}]) == 1
     )
+
+
+def test_cancel_verdict_accepts_a_prompt_stop_and_names_each_failure():
+    assert og.cancel_verdict(6, 2, 1, 2, 0) is None
+    assert og.cancel_verdict(6, 2, 0, 2, 0) is None
+    assert "only 2" in og.cancel_verdict(2, 2, 0, 2, 0)
+    assert "wanted 2" in og.cancel_verdict(6, 1, 0, 2, 0)
+    assert "3 audio chunk(s) arrived" in og.cancel_verdict(6, 2, 3, 2, 0)
+    assert "driver row" in og.cancel_verdict(6, 2, 0, 2, 1)

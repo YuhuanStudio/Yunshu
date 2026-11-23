@@ -671,10 +671,11 @@ tests = ["tests/unit/test_vlm_runner_batching.py::test_cancel_event_finishes_wit
 
 [[exclude]]
 id = "feature:cancel@omni_speech"
-kind = "unimplemented-gap"
-reason = "OmniEngine.stream has no cancel event (matrix partial): an abandoned consumer leaves the in-flight step running, so there is no cancel path to test"
-owner = "line-verify2"
+kind = "unit-tested"
+reason = "OmniEngine.stream takes a cancel event: the Thinker row honours it through iter_tokens, the Talker stops between chunks; the unit tests run that code with a fake model and runner (the real-model mid-Talker check is scripts/research/omni_golden.py --cancel-after-chunks)"
+owner = "line-modv2"
 expires = 2027-01-31
+tests = ["tests/unit/test_omni_talker.py::test_a_cancelled_turn_stops_after_the_thinker_and_runs_no_talker", "tests/unit/test_omni_talker.py::test_a_cancel_between_talker_chunks_closes_the_generator"]
 
 [[exclude]]
 id = "feature:cancel@video"
@@ -1202,14 +1203,14 @@ expires = 2027-01-31
 [[exclude]]
 id = "feature:kv_precision@image"
 kind = "unimplemented-gap"
-reason = "the int8 KV identity is tested on text rows only; no media-row int8 test exists"
+reason = "the int8 KV identity is tested on text rows only; no Omni row runs with int8 KV in a test"
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "feature:kv_precision@video"
 kind = "unimplemented-gap"
-reason = "the int8 KV identity is tested on text rows only; no media-row int8 test exists"
+reason = "the int8 KV identity is tested on text rows only; no Omni row runs with int8 KV in a test"
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -4773,3 +4774,56 @@ reason = "aligns a sliding-window span's first key to an absolute 64 boundary: t
 owner = "line-modv2-p2"
 expires = 2027-01-31
 tests = ["tests/unit/test_split_attn.py::test_the_added_columns_are_masked_and_the_rest_is_untouched"]
+
+[[exclude]]
+id = "feature:empty_prompt_refusal@omni_speech"
+kind = "unit-tested"
+reason = "The named unit tests run this feature's shared code with a fake or tiny model and assert its behaviour; this column reaches that code through the same call site."
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_vlm_empty_prompt.py::test_runner_refuses_an_empty_prompt_before_queueing"]
+
+[[exclude]]
+id = "feature:gc_policy@omni_speech"
+kind = "unit-tested"
+reason = "The named unit tests run this feature's shared code with a fake or tiny model and assert its behaviour; this column reaches that code through the same call site."
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_gc_policy.py::test_freeze_collects_first_then_freezes_only"]
+
+[[exclude]]
+id = "feature:idle_memory_return@omni_speech"
+kind = "unit-tested"
+reason = "The named unit tests run this feature's shared code with a fake or tiny model and assert its behaviour; this column reaches that code through the same call site."
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_idle_memory.py::test_drain_collects_then_trims_in_order", "tests/unit/test_idle_memory.py::test_runner_drain_runs_collect_then_trim"]
+
+[[exclude]]
+id = "feature:kv_precision@omni_speech"
+kind = "unimplemented-gap"
+reason = "the int8 KV identity is tested on text rows only; no Omni row runs with int8 KV in a test"
+owner = "line-verify2"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:prefill_stride_rule@omni_speech"
+kind = "unit-tested"
+reason = "The named unit tests run this feature's shared code with a fake or tiny model and assert its behaviour; this column reaches that code through the same call site."
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_round_driver_apc.py::test_media_prompt_checkpoints_avoid_media_spans_and_hits_match_cold"]
+
+[[exclude]]
+id = "feature:sdpa_chunk_pre_nax@omni_speech"
+kind = "unimplemented-gap"
+reason = "audit 2026-11-16: test_sdpa_chunk.py::test_causal_chunks_equal_stock skips on the M3 helper (needs an M5-class GPU; 6 of 6 skipped in m3run 2026-11-16)"
+owner = "line-verify2"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:apc_prefix_cache@omni_speech"
+kind = "unimplemented-gap"
+reason = "text-only Omni turns use the prefix cache like any driver row; no test checks cold == hit on the Omni Thinker, and a prompt with image or audio rows bypasses the cache (speech_tap_apc_bypass)"
+owner = "line-modv2"
+expires = 2027-01-31

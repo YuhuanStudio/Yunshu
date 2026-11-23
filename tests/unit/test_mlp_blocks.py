@@ -10,7 +10,6 @@ mx = pytest.importorskip("mlx.core")
 nn = pytest.importorskip("mlx.nn")
 pytest.importorskip("mlx_vlm")
 
-from yunshu_engine.arch.qwen35 import forward as fwd  # noqa: E402
 from yunshu_engine.blocks import mlp as blocks  # noqa: E402
 
 
@@ -83,7 +82,7 @@ def test_routed_packed_runs_each_segment_on_its_own_rows():
     spans = [(0, 3), (3, 4), (4, 9)]
     out = blocks.RoutedMoE(m).packed(x, spans, [False, True, False])
     assert m.calls == [(1, 3, 4), (1, 1, 4), (1, 5, 4)]
-    assert mx.array_equal(out, fwd._mlp(m, x, spans, [False, True, False]))
+    assert mx.array_equal(out, mx.concatenate([m(x[:, s:e]) for s, e in spans], axis=1))
 
 
 def test_routed_single_span_is_the_flat_call():

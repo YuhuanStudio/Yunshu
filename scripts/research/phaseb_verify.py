@@ -123,12 +123,14 @@ def run(a, write):
     # Reuse immutable prefix arrays; each copy owns the cache wrappers and any
     # mutable KV storage, matching the normal cache transaction's ownership.
     if a.tiny:
-        from yunshu_engine.arch.qwen35.forward import Segment, lane_forward
+        from yunshu_engine.arch.qwen35.forward import lane_forward
+        from yunshu_engine.blocks.span import Segment
 
         def prefix(i):
             cache = lm.make_cache()
             lane_forward(
-                lm, Segment(cache, mx.array(ids[i : i + a.context + i], dtype=mx.int32))
+                lm,
+                Segment(cache, mx.array(ids[i : i + a.context + i], dtype=mx.int32)),
             )
             mx.eval(*state(cache))
             return cache

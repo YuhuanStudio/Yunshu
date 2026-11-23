@@ -20,6 +20,7 @@ D = 4
 def _config():
     return SimpleNamespace(
         im_start_token_id=IM_START,
+        im_end_token_id=151645,
         user_token_id=USER,
         assistant_token_id=ASSIST,
         system_token_id=SYSTEM,
@@ -196,8 +197,13 @@ def test_engine_runs_the_thinker_on_the_runner(monkeypatch):
     got = asyncio.new_event_loop().run_until_complete(run())
     assert seen["kw"]["speech_tap"] is tap and seen["kw"]["temperature"] == 0.0
     assert got[0][0] == "text" and eng._prev_text_ids == [40, 41, 151645]
-    assert [k for k, _ in got[1:]] == ["audio"] * (len(got) - 1) and len(got) > 1
-    assert all(isinstance(d, np.ndarray) and d.dtype == np.float32 for _, d in got[1:])
+    audio = [x for x in got if x[0] == "audio"]
+    assert [k for k, _ in got[: len(got) - len(audio)]] == ["text"] * (
+        len(got) - len(audio)
+    )
+    assert audio and all(
+        isinstance(d, np.ndarray) and d.dtype == np.float32 for _, d in audio
+    )
 
 
 def test_a_cancelled_turn_stops_after_the_thinker_and_runs_no_talker(monkeypatch):
@@ -246,3 +252,182 @@ def test_the_engine_holds_no_stream_path_and_no_single_flight_lock():
     assert "generate_stream" not in src
     assert "_busy" not in src and "_make_gen" not in src
     assert not hasattr(OmniEngine(model=_FakeModel(), processor=None), "_busy")
+
+
+def test_a_cancel_between_talker_chunks_closes_the_generator(monkeypatch):
+    model = _FakeModel(codes=6)
+    event = threading.Event()
+    closed = []
+    real = omni_talker.talker_audio_stream
+
+    def watched(*a, **k):
+        inner = real(*a, **k)
+        try:
+            yield from inner
+        finally:
+            closed.append(True)
+            inner.close()
+
+    monkeypatch.setattr(omni_talker, "talker_audio_stream", watched)
+
+    class _Runner:
+        stop_tokens = {151645}
+        _executor = None
+
+        def busy(self):
+            return False
+
+        def iter_tokens(self, ids, **kw):
+            yield 40
+
+    proc = SimpleNamespace(decode=lambda ids, **k: "x")
+    eng = OmniEngine(
+        model=model, processor=proc, runner=_Runner(), talker_temperature=0.0
+    )
+    ids = [IM_START, USER, 9, IM_START, ASSIST]
+    prompt = mx.array([ids])
+    tap = omni_talker.speech_tap_for(model, ids)
+    tap.absorb(mx.ones((1, 5, D)), 0)
+    monkeypatch.setattr(eng, "_prepare_driver", lambda conv: (prompt, ids, None, tap))
+
+    class _Inline:
+        def submit(self, fn, *a):
+            from concurrent.futures import Future
+
+            f = Future()
+            f.set_result(fn(*a))
+            return f
+
+    monkeypatch.setattr(eng, "_get_executor", lambda: _Inline())
+
+    async def run():
+        audio = 0
+        async for kind, _ in eng._iter_materialized([], "Ethan", 8, event):
+            if kind == "audio":
+                audio += 1
+                event.set()
+        return audio
+
+    assert asyncio.new_event_loop().run_until_complete(run()) == 1
+    assert closed == [True]
+
+
+class _Inline:
+    def submit(self, fn, *a):
+        from concurrent.futures import Future
+
+        f = Future()
+        f.set_result(fn(*a))
+        return f
+
+
+def _engine(model, runner, monkeypatch, proc=None):
+    proc = proc or SimpleNamespace(
+        decode=lambda ids, **k: "".join(chr(65 + i % 26) for i in ids)
+    )
+    eng = OmniEngine(model=model, processor=proc, runner=runner, talker_temperature=0.0)
+    ids = [IM_START, USER, 9, IM_START, ASSIST]
+    tap = omni_talker.speech_tap_for(model, ids)
+    tap.absorb(mx.ones((1, 5, D)), 0)
+    monkeypatch.setattr(
+        eng, "_prepare_driver", lambda conv: (mx.array([ids]), ids, None, tap)
+    )
+    monkeypatch.setattr(eng, "_get_executor", lambda: _Inline())
+    return eng
+
+
+def _run(coro):
+    return asyncio.new_event_loop().run_until_complete(coro)
+
+
+def test_the_thinker_text_streams_one_fragment_per_token(monkeypatch):
+    class _Runner:
+        stop_tokens = {151645}
+        _executor = None
+
+        def busy(self):
+            return False
+
+        def iter_tokens(self, ids, **kw):
+            yield from [40, 41, 42]
+
+    eng = _engine(_FakeModel(codes=2), _Runner(), monkeypatch)
+
+    async def run():
+        return [x async for x in eng._iter_materialized([], "Ethan", 8)]
+
+    texts = [d for k, d in _run(run()) if k == "text"]
+    assert len(texts) >= 3 and "".join(texts).startswith("OPQ")
+
+
+def test_a_gone_consumer_stops_the_thinker_row_and_closes_the_talker(monkeypatch):
+    seen = {}
+
+    class _Runner:
+        stop_tokens = {151645}
+        _executor = None
+
+        def busy(self):
+            return False
+
+        def iter_tokens(self, ids, **kw):
+            import time
+
+            ev = kw["cancel_event"]
+            n = 0
+            while not ev.is_set() and n < 400:
+                n += 1
+                time.sleep(0.01)
+                yield 40
+            seen["stopped_after"] = n
+
+    eng = _engine(_FakeModel(codes=2), _Runner(), monkeypatch)
+
+    async def run():
+        agen = eng._iter_materialized([], "Ethan", 400)
+        async for kind, _ in agen:
+            if kind == "text":
+                break
+        await agen.aclose()
+        await asyncio.sleep(0.3)
+
+    _run(run())
+    assert seen.get("stopped_after", 400) < 100
+
+
+def test_the_end_token_comes_from_the_model_config(monkeypatch):
+    model = _FakeModel(codes=2)
+    model.config.im_end_token_id = 77
+
+    class _Runner:
+        stop_tokens = {77}
+        _executor = None
+
+        def busy(self):
+            return False
+
+        def iter_tokens(self, ids, **kw):
+            yield from [40, 77]
+
+    eng = _engine(model, _Runner(), monkeypatch)
+
+    async def run():
+        return [x async for x in eng._iter_materialized([], "Ethan", 8)]
+
+    _run(run())
+    assert eng._prev_text_ids == [40, 77]
+
+
+def test_aclose_stops_the_engine_it_started():
+    stopped = []
+
+    class _Served:
+        async def stop(self):
+            stopped.append(True)
+
+    eng = OmniEngine(model=_FakeModel(), processor=object(), runner=object())
+    eng._served = _Served()
+    _run(eng.aclose())
+    assert stopped == [True] and eng.model is None and eng._served is None
+    _run(eng.aclose())  # idempotent
+    assert stopped == [True]
