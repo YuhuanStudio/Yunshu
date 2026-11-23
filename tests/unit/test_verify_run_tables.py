@@ -84,3 +84,14 @@ def test_the_fingerprint_names_the_host_and_the_pins_of_a_commit(tmp_path, monke
         fp["mlx"] == "0.99.1"
         and {"macos", "chip", "mem_gb", "load1", "power", "thermal"} <= fp.keys()
     )
+
+
+def test_retro_records_keep_their_validity_views(tmp_path):
+    f = tmp_path / "results.jsonl"
+    f.write_text(json.dumps({"id": "a|e|cold_dec", "batch": "B1", "engine": "e", "cell": "c", "context_tokens": 1024, "conc": 1, "kind": "code", "metric": "cold_dec",
+                             "unit": "tok/s", "value": 90.0, "reps": 3, "noise_pct": 0.5, "date": "2026-11-04", "validity": {"strict": False, "ref": True, "strict_failures": ["pinned_versions: x"]}}) + "\n")  # fmt: skip
+    st = ResultStore(tmp_path)
+    assert runs.ingest_retro(st.db, f) == 1
+    assert st.db.execute(
+        "select value, strict, ref, failures from retro_records"
+    ).fetchone() == (90.0, 0, 1, '["pinned_versions: x"]')

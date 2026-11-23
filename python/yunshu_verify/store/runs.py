@@ -155,6 +155,28 @@ def ingest_refequiv(db, run_id: str, r: dict, *, source: str = "live") -> None:
     )  # fmt: skip
 
 
+def ingest_retro(db, jsonl: Path) -> int:
+    """The early-month comparison records (``results.jsonl`` of the fullcmp archive: one record per engine, cell and metric) as ``retro_records``;
+    ``strict`` / ``ref`` are the audit's validity views, kept so a number is never read without its verdict."""
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS retro_records (id TEXT PRIMARY KEY, batch TEXT, engine TEXT, cell TEXT, context_tokens INTEGER, conc INTEGER, "
+        "kind TEXT, metric TEXT, unit TEXT, value REAL, reps INTEGER, noise_pct REAL, date TEXT, strict INTEGER, ref INTEGER, failures TEXT)"
+    )
+    n = 0
+    for line in jsonl.read_text(encoding="utf-8").splitlines():
+        r = json.loads(line)
+        v = r.get("validity") or {}
+        db.execute(
+            "INSERT OR REPLACE INTO retro_records VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (r["id"], r.get("batch"), r.get("engine"), r.get("cell"), r.get("context_tokens"), r.get("conc"), r.get("kind"), r.get("metric"),
+             r.get("unit"), r.get("value"), r.get("reps"), r.get("noise_pct"), r.get("date"), int(bool(v.get("strict"))), int(bool(v.get("ref"))),
+             _j((v.get("strict_failures") or []) + (v.get("ref_failures") or []))),
+        )  # fmt: skip
+        n += 1
+    db.commit()
+    return n
+
+
 def backfill(db, root: Path, repo: Path | None = None) -> dict[str, int]:
     """Every ``ab/*/verdict.json`` and ``refequiv/*.json`` under the store root. The environment of an old run is the lock-file pins of
     its candidate commit plus what the host reports now (source ``backfill``: power / thermal / load of that day are not recoverable)."""
