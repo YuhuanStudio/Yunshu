@@ -1287,6 +1287,19 @@ class TieredDiskStore(SpillDiskStore):
             return True
         return bool(super()._evict_path(path))
 
+    def _enqueue_shard(self, shard_id, block_hashes, payload, **kw):
+        path = self._shard_path(shard_id)
+        with self._lease_lock:
+            revived = path in self._deferred and path.exists()
+            if revived:
+                # the same tokens are stored again while a reader still holds the old file: the
+                # base dedupes onto it, so it is live again and the reader must not unlink it
+                self._deferred.discard(path)
+        if revived:
+            with contextlib.suppress(OSError):
+                self._disk_bytes += path.stat().st_size
+        return super()._enqueue_shard(shard_id, block_hashes, payload, **kw)
+
     def _write_payload(self, shard_id, block_hashes, payload) -> bool:
         ok = super()._write_payload(shard_id, block_hashes, payload)
         if ok:

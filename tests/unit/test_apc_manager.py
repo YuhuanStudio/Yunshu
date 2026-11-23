@@ -392,6 +392,19 @@ def test_expired_async_spill_cannot_resurrect_a_breakpoint(monkeypatch):
     assert m.lookup_exact_cache(ids)[1] == 0
 
 
+def test_prefix_restored_after_ttl_expiry_is_usable_again(monkeypatch):
+    m = _mgr()
+    ids = list(range(2000, 2200))
+    now = [100.0]
+    monkeypatch.setattr("yunshu_engine.apc_manager.time.monotonic", lambda: now[0])
+    m.protect_boundary(ids[:96], 0, 300)
+    now[0] = 401.0
+    m.lookup_exact_cache(ids)  # expires the boundary: tombstone
+    assert m.store_exact_cache(ids[:96], _cache(96), _any_length=True)
+    cache, n = m.lookup_exact_cache(ids)
+    assert n == 96 and cache is not None
+
+
 def test_rejected_span_plan_does_not_refresh_retention(monkeypatch):
     from mlx_vlm.apc import _sequence_hash
 

@@ -2721,6 +2721,11 @@ class YunshuAPCManager(APCManager):
                 n,
             )
             return False
+        # A fresh publication of these tokens supersedes an earlier TTL expiry: the tombstone only
+        # vetoes stale async spills, it must not make the prefix cold for good.
+        self._expired_boundaries.discard(
+            _sequence_hash(tuple(token_ids), extra_hash, self.block_size)
+        )
         if _generation is not None:
             self.observation.request_id = self.__dict__.get(
                 "_console_generations", {}

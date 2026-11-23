@@ -727,3 +727,16 @@ def prompt_checkpoints_only(monkeypatch):
     # These tests compare prompt checkpoints with cold prefill. Reply-cache
     # reuse has its own tests and can supersede those checkpoints at finish.
     monkeypatch.setenv("YUNSHU_NEXT_TURN_PREFILL", "off")
+
+
+def test_rewrite_of_a_deferred_path_survives_the_old_readers_release(tmp_path):
+    s = _store(tmp_path, soft_mb=0.2, lower=[(1e9, "raw")])
+    toks = _toks(1500, 5)
+    k = _put(s, toks, 5)
+    path = s._exact_index[k]
+    s._lease(path)  # a reader holds the file
+    assert s.drop_exact(k) and path.exists()  # deferred unlink
+    k2 = _put(s, toks, 5)  # the same tokens are stored again: same path
+    assert k2 == k and s._exact_index.get(k) == path and path.exists()
+    s._release(path)  # the old reader leaves
+    assert path.exists(), "the fresh file must not be unlinked by the old reader"
