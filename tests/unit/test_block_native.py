@@ -166,12 +166,12 @@ def tiny_mlp(name: str):
 @pytest.fixture
 def swiglu_provider(monkeypatch):
     """A registered SwiGLU that is NOT the module's arithmetic: native must never call it."""
-    from yunshu_engine import blocks
+    from yunshu_engine.blocks import mlp as mlp_blocks
 
     def other(gate, up):
         return gate * up
 
-    monkeypatch.setitem(blocks._PROVIDERS, "swiglu", other)
+    monkeypatch.setitem(mlp_blocks._PROVIDERS, "swiglu", other)
 
 
 @pytest.mark.parametrize("name", ["llama", "qwen2"])
