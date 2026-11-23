@@ -242,6 +242,22 @@ expires = 2027-01-31
 tests = ["tests/unit/test_sdpa_chunk.py::test_install_wraps_and_rebinds", "tests/unit/test_sdpa_chunk.py::test_install_is_off_by_default_even_on_pre_nax"]
 
 [[exclude]]
+id = "setting:YUNSHU_SPLIT_WINDOWED=*"
+kind = "unit-tested"
+reason = "off by default: a sliding-window checkpoint keeps the stock prefill and logs the flag; on, the structure qualifies for the generic split prefill"
+owner = "line-modm"
+expires = 2027-01-31
+tests = ["tests/unit/test_generic_split_types.py::test_windowed_families_wait_for_the_warm_ttft_decision"]
+
+[[exclude]]
+id = "setting:YUNSHU_SPLIT_ROUTED=*"
+kind = "unit-tested"
+reason = "off by default: a routed-expert checkpoint keeps the stock prefill until the burst identity defect is fixed; on, the structure qualifies"
+owner = "line-modm"
+expires = 2027-01-31
+tests = ["tests/unit/test_generic_split_types.py::test_routed_expert_moe_with_full_attention_qualifies_when_engaged"]
+
+[[exclude]]
 id = "setting:YUNSHU_QWEN4_LANE=*"
 kind = "unit-tested"
 reason = "the lane flag converts dense layers only when on and keeps upstream arithmetic by default"
@@ -1929,6 +1945,14 @@ reason = "speculative decode with the lane projections yields the same token ids
 owner = "line-verify2"
 expires = 2027-01-31
 tests = ["tests/unit/test_qwen4_lane_model.py::test_lane_projections_keep_speculative_output_equal_to_plain_decode", "tests/unit/test_qwen4_lane_model.py::test_verify_rows_are_invariant_to_the_window_width_and_close_to_stock"]
+
+[[exclude]]
+id = "kernel:gdn_flavor"
+kind = "unit-tested"
+reason = "a name registry (flavor -> GDN / verifier class names, module names); it holds no arithmetic, so the registry API test and the install-path test cover it"
+owner = "line-modm"
+expires = 2027-01-31
+tests = ["tests/unit/test_gdn_flavor.py::test_qwen4_install_kernels_registers_the_flavor"]
 
 [[exclude]]
 id = "kernel:patching"

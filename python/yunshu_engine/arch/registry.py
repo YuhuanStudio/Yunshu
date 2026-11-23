@@ -165,6 +165,16 @@ def traits(model_type: object, model_name: str = "") -> Traits:
     return found[1] if found else Traits()
 
 
+def traits_exact(model_type: object) -> Traits:
+    """``Traits`` declared under exactly this ``model_type`` (no prefix match); the all-default ``Traits()`` when none.
+    For a trait that holds on one backbone only, where a family variant sharing the prefix is a different head."""
+    mt = str(model_type or "").lower()
+    for _, table in _trait_tables():
+        if mt in table:
+            return table[mt]
+    return Traits()
+
+
 def assistant_settings() -> tuple[str, ...]:
     """Every setting name some family's Traits declares for its assistant drafter."""
     return tuple(

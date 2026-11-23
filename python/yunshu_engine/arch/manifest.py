@@ -202,6 +202,16 @@ class LoadHooks:
         # registered here so every family's hooks reach it through super() before any shared call
         shared_linear.register_quantized_linear(row_exact_qmv.quantized_linear)
         shared_linear.register_quantized_supported(row_exact_qmv.row_supported)
+        # blocks/mlp.py: the SwiGLU the shared dense MLP block calls (the same function it imported before)
+        from mlx_vlm.models.qwen3_5.language import swiglu
+
+        from yunshu_engine.blocks import mlp as shared_mlp
+
+        shared_mlp.register_swiglu(swiglu)
+
+    def configure_mtp_lane(self, lm, drafter, kernels: dict, tokenizer) -> None:
+        """The MTP drafter's lane setup (copy-row budget, fused residual+norm layers, reduced draft vocabulary); default: none."""
+        return None
 
     def configure_serving(
         self, lm, drafter, block: int | None

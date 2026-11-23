@@ -184,7 +184,13 @@ def test_probe_tiny_config_satisfies_installed_model_schema():
     assert cfg.head_dim == 256
 
 
-def test_probe_tiny_end_to_end_small_arrays():
+def test_probe_tiny_end_to_end_small_arrays(monkeypatch):
+    from mlx_vlm.models.qwen3_5.language import swiglu
+
+    from yunshu_engine.blocks import mlp as shared_mlp
+
+    # the family install hook registers the SwiGLU the dense block calls; this probe runs without the hook
+    monkeypatch.setitem(shared_mlp._PROVIDERS, "swiglu", swiglu)
     from scripts.research.phaseb_verify import parser, run
 
     from yunshu_engine.kernels.ragged_attention import tile_ready

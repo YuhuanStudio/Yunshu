@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 
+from yunshu_engine import settings
+
 from ..manifest import LoadHooks
 
 logger = logging.getLogger(__name__)
@@ -11,11 +13,9 @@ logger = logging.getLogger(__name__)
 # Split-invariant prefill is decided by the checkpoint's structure, not its name. Structures whose real-checkpoint bisect is
 # clean (leaf modules bit-equal at every cut): routed-expert MoE with full attention (glm5) and sliding-window attention
 # (gemma4). A KV compressor is not span invariant (SCOPE P-2.1-dsv4-compress); dense full-attention families were never
-# bisected and keep the stock prefill. Windowed families wait until gemma4's warm-TTFT cost is accepted.
-ENGAGE_WINDOWED_SPLIT = False
-# Routed-expert families (glm5) stay on the stock prefill until the solo != burst defect is fixed: with the split on, rows
-# 4-7 of an 8-row burst differ from solo at ctx 1500 (SCOPE P-2.1-glm5-burst); the same with row lockstep or shared gather off.
-ENGAGE_ROUTED_SPLIT = False
+# bisected and keep the stock prefill. Windowed families (YUNSHU_SPLIT_WINDOWED) wait until gemma4's warm-TTFT cost is
+# accepted; routed-expert families (YUNSHU_SPLIT_ROUTED) wait for the solo != burst defect (SCOPE P-2.1-glm5-burst:
+# with the split on, rows 4-7 of an 8-row burst differ from solo at ctx 1500).
 
 
 def has_kv_compressor(cfg: dict) -> bool:
@@ -35,9 +35,17 @@ def split_capable(
     if has_kv_compressor(cfg):
         return False
     if is_windowed(cfg):
-        return ENGAGE_WINDOWED_SPLIT if windowed_ok is None else windowed_ok
+        return (
+            bool(settings.get("YUNSHU_SPLIT_WINDOWED"))
+            if windowed_ok is None
+            else windowed_ok
+        )
     if int(cfg.get("n_routed_experts") or 0) > 0:
-        return ENGAGE_ROUTED_SPLIT if routed_ok is None else routed_ok
+        return (
+            bool(settings.get("YUNSHU_SPLIT_ROUTED"))
+            if routed_ok is None
+            else routed_ok
+        )
     return False
 
 
@@ -54,6 +62,19 @@ class GenericHooks(LoadHooks):
         text = config.get("text_config")
         cfg = text if isinstance(text, dict) else config
         self._capable = split_capable(cfg)
+        if not self._capable and not has_kv_compressor(cfg):
+            flag = (
+                "YUNSHU_SPLIT_WINDOWED"
+                if is_windowed(cfg)
+                else "YUNSHU_SPLIT_ROUTED"
+                if int(cfg.get("n_routed_experts") or 0) > 0
+                else None
+            )
+            if flag:
+                logger.info(
+                    "Split-invariant prefill (generic) is off for this structure: %s=0",
+                    flag,
+                )
         self._experts = int(cfg.get("n_routed_experts") or 0)
 
     def install_split_prefill(self, lm) -> str | None:

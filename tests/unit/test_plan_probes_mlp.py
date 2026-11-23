@@ -1,0 +1,97 @@
+"""MLP probe table (MODM DESIGN section 2, M-5/M-6). Pure python: SimpleNamespace fakes, no mlx."""
+
+import ast
+import inspect
+from types import SimpleNamespace
+
+from yunshu_engine.arch.plan import BlockChoice
+from yunshu_engine.arch.plan_probes import mlp as mlp_probe
+from yunshu_engine.arch.plan_probes.mlp import mlp_kind
+
+
+def _dense():
+    return SimpleNamespace(gate_proj=object(), up_proj=object(), down_proj=object())
+
+
+def _moe():
+    return SimpleNamespace(switch_mlp=object(), gate=object())
+
+
+def _moe_cfg(**extra):
+    return {"n_routed_experts": 8, **extra}
+
+
+def test_routed_moe_when_experts_and_switch_mlp():
+    got = mlp_kind(_moe(), _moe_cfg(), 0)
+    assert got == BlockChoice("routed_moe", split_invariant=False)
+
+
+def test_num_experts_key_also_selects_routed_moe():
+    got = mlp_kind(_moe(), {"num_experts": 4}, 3)
+    assert got.kind == "routed_moe"
+
+
+def test_moe_config_without_switch_mlp_is_other():
+    module = SimpleNamespace(gate_proj=object(), up_proj=object(), down_proj=object())
+    got = mlp_kind(module, _moe_cfg(), 0)
+    assert got == BlockChoice(
+        "other", split_invariant=False, unsupported="routed experts without switch_mlp"
+    )
+
+
+def test_dense_swiglu_without_moe_config():
+    got = mlp_kind(_dense(), {}, 0)
+    assert got == BlockChoice("swiglu_dense", split_invariant=False)
+
+
+def test_dense_layers_below_first_k_dense_replace_are_swiglu_dense():
+    cfg = _moe_cfg(first_k_dense_replace=2)
+    assert mlp_kind(_dense(), cfg, 0).kind == "swiglu_dense"
+    assert mlp_kind(_dense(), cfg, 1).kind == "swiglu_dense"
+    assert mlp_kind(_moe(), cfg, 2).kind == "routed_moe"
+
+
+def test_mlp_only_layers_are_never_routed():
+    cfg = _moe_cfg(mlp_only_layers=(1,))
+    assert mlp_kind(_dense(), cfg, 1).kind == "swiglu_dense"
+    assert mlp_kind(_moe(), cfg, 1) == BlockChoice(
+        "other", split_invariant=False, unsupported="MLP is not gate / up / down SwiGLU"
+    )
+    assert mlp_kind(_moe(), cfg, 0).kind == "routed_moe"
+
+
+def test_partial_swiglu_is_other_with_dense_wording():
+    module = SimpleNamespace(gate_proj=object(), up_proj=object())
+    got = mlp_kind(module, {}, 0)
+    assert got == BlockChoice(
+        "other", split_invariant=False, unsupported="MLP is not gate / up / down SwiGLU"
+    )
+
+
+def test_missing_module_is_other():
+    got = mlp_kind(None, {}, 0)
+    assert got == BlockChoice(
+        "other", split_invariant=False, unsupported="no MLP module"
+    )
+
+
+def test_split_invariant_is_false_everywhere():
+    cases = [
+        (_moe(), _moe_cfg(), 0),
+        (_dense(), {}, 0),
+        (None, {}, 0),
+        (SimpleNamespace(), {}, 0),
+    ]
+    for module, cfg, index in cases:
+        assert mlp_kind(module, cfg, index).split_invariant is False
+
+
+def test_source_has_no_model_type_or_class_name_dispatch():
+    tree = ast.parse(inspect.getsource(mlp_probe))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant):
+            assert node.value != "model_type", "probe must not read model_type"
+        if isinstance(node, ast.Attribute):
+            assert node.attr not in ("__class__", "__name__"), (
+                "probe must not compare class names"
+            )

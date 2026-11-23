@@ -601,7 +601,7 @@ class DecisionEngine:
     def _validate_checkpoint(self) -> dict[str, int]:
         cfg = json.loads((self._dir / "config.json").read_text())
         text_cfg = cfg.get("text_config", cfg)
-        if not registry.traits(cfg.get("model_type")).joint_head:
+        if not registry.traits_exact(cfg.get("model_type")).joint_head:
             raise ValueError(
                 f"{self.model_name}: the Clef joint schema head is only defined on a qwen3_5 "
                 f"backbone, this checkpoint is {cfg.get('model_type')!r}"

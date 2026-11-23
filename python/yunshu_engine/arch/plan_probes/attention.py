@@ -1,0 +1,51 @@
+"""Attention probe table (MODM DESIGN section 2): one structure test per layer, first match wins.
+
+Inputs are text-config keys and module attributes only. No model identity is read here: a family is recognised
+by what its layers contain, never by its name. Every BlockChoice made here has split_invariant=False.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from yunshu_engine.arch.plan import BlockChoice
+
+_PROJ_ROPE = ("q_proj", "k_proj", "v_proj", "o_proj", "rope")
+
+
+def _layer_type(cfg: dict[str, Any], index: int) -> str | None:
+    types = cfg.get("layer_types") or []
+    if 0 <= index < len(types):
+        return str(types[index])
+    return None
+
+
+def attention_kind(module: Any, cfg: dict[str, Any], index: int) -> BlockChoice:
+    # (a) cfg kv_lora_rank > 0 -> MLA. Sparse-indexer keys (index_topk, a module `indexer`) keep the same kind;
+    # the kv probe reports the indexer, so the attention choice stays usable.
+    if int(cfg.get("kv_lora_rank") or 0) > 0:
+        return BlockChoice("mla_attention", unsupported="")
+    # (b) GDN recurrence: cfg layer_types[index] == "linear_attention", or module conv1d + A_log.
+    if _layer_type(cfg, index) == "linear_attention" or (
+        hasattr(module, "conv1d") and hasattr(module, "A_log")
+    ):
+        return BlockChoice("gated_delta", unsupported="")
+    # (c) sliding window: per-layer layer_types, else the config window when no layer_types, else a module window.
+    if (
+        _layer_type(cfg, index) == "sliding_attention"
+        or (not cfg.get("layer_types") and int(cfg.get("sliding_window") or 0) > 0)
+        or hasattr(module, "window_size")
+    ):
+        return BlockChoice("sliding_window_attention", unsupported="")
+    # (d) no attention module at all, or one missing a projection / rope (names as dense.unsupported spells them).
+    if module is None:
+        return BlockChoice("other", unsupported="no attention module")
+    missing = [name for name in _PROJ_ROPE if not hasattr(module, name)]
+    if missing:
+        return BlockChoice("other", unsupported=f"attention lacks {', '.join(missing)}")
+    # (e) attention sinks are not served by the plain or QK-norm GQA blocks.
+    if hasattr(module, "sinks"):
+        return BlockChoice("other", unsupported="attention has sinks")
+    if hasattr(module, "q_norm") and hasattr(module, "k_norm"):
+        return BlockChoice("qk_norm_gqa", unsupported="")
+    return BlockChoice("plain_gqa", unsupported="")

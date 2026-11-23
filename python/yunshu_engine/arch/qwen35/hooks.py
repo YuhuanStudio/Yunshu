@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+from ... import settings
 from ..manifest import LoadHooks
 from .spec_install import SpecInstall
 
@@ -44,6 +45,22 @@ class Qwen35Hooks(SpecInstall, LoadHooks):
         from yunshu_engine.kernels import int8_tile
 
         int8_tile.register_tree_verify(tree_verify)
+
+    def configure_mtp_lane(self, lm, drafter, kernels: dict, tokenizer) -> None:
+        """Copy-row budget for the driver's MTP verify, fused residual+norm layers and a reduced draft vocabulary."""
+        from yunshu_engine.arch.qwen35 import mtp_lane
+        from yunshu_engine.arch.qwen35.kernels import omlx
+        from yunshu_engine.draft_vocab import DRAFT_VOCAB
+        from yunshu_engine.draft_vocab import install as install_draft_vocab
+        from yunshu_engine.kernels import lane_layers
+
+        kernels["copy_rows"] = mtp_lane.set_copy_rows(
+            settings.get("YUNSHU_SPEC_COPY_ROWS"),
+            mtp_lane.verify_max_rows(bool(kernels.get("lane_linear")), lm),
+        )
+        kernels["lane_layers"] = lane_layers.install(omlx.invariant_providers().qmm)
+        found = install_draft_vocab(drafter, lm, DRAFT_VOCAB, tokenizer)
+        kernels["draft_vocab"] = DRAFT_VOCAB if found else None
 
     def install_split_prefill(self, lm) -> str | None:
         """Keep the last prompt row on the ordinary prefill forward and convolution."""

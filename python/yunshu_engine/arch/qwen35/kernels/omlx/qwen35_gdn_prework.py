@@ -39,13 +39,16 @@ import os
 import mlx.core as mx
 import mlx.nn as nn
 
-from yunshu_engine.arch.qwen4.family import is_qwen4_module_name, loaded_qwen4_modules
+from yunshu_engine.kernels import gdn_flavor
 from yunshu_engine.kernels.patching import PatchSet
 from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_gdn_verify_fused
 from yunshu_engine.arch.qwen35.kernels.omlx.module_cache import cached_per_module
 from yunshu_engine.arch.qwen35.kernels.omlx.qwen35_verify_qmm import is_row_exact_armed
 from yunshu_engine.arch.qwen35.kernels.omlx.row_exact_qmv import one_row_qmv, rows_qmv
 from yunshu_engine.kernels import gdn_qk_eps
+
+is_qwen4_module_name = functools.partial(gdn_flavor.is_flavor_module_name, "qwen4")
+loaded_qwen4_modules = functools.partial(gdn_flavor.loaded_modules, "qwen4")
 
 logger = logging.getLogger(__name__)
 
@@ -1222,8 +1225,7 @@ def configure_qwen4_decode(model, *, wide_projections: bool) -> None:
     """Capture the decode setting per layer when the model is loaded."""
     for module in model.modules():
         if (
-            type(module).__name__ == "Qwen4ExpGatedDeltaNet"
-            and is_qwen4_module_name(type(module).__module__)
+            gdn_flavor.is_flavor_class("qwen4", type(module))
         ):
             module._omlx_qwen4_wide_projections = wide_projections
 
@@ -1238,8 +1240,7 @@ def _qwen4_gdn_geometry_ok(module) -> bool:
 
     conv_dim = 2 * 16 * 128 + 48 * 128
     if (
-        type(module).__name__ != "Qwen4ExpGatedDeltaNet"
-        or not is_qwen4_module_name(type(module).__module__)
+        not gdn_flavor.is_flavor_class("qwen4", type(module))
         or module.training
         or module.num_k_heads != 16
         or module.num_v_heads != 48
@@ -1453,8 +1454,7 @@ def _is_qwen4_gdn(module) -> bool:
     if qwen4 is None:
         qwen4 = _QWEN4_GDN_CLASSES[cls] = (
             issubclass(cls, nn.Module)
-            and cls.__name__ == "Qwen4ExpGatedDeltaNet"
-            and is_qwen4_module_name(cls.__module__)
+            and gdn_flavor.is_flavor_class("qwen4", cls)
         )
     return qwen4
 
@@ -1701,10 +1701,15 @@ def _qwen4_l2_norm_sites():
     if not loaded:
         return None
     q4_lang = loaded[0]
-    verifier_cls = getattr(q4_lang, "_Qwen4Verifier", None) or getattr(
-        q4_lang, "Qwen4ExpBatchInvariantForward", None
+    verifier_cls = next(
+        (
+            c
+            for n in gdn_flavor.verifier_class_names("qwen4")
+            if (c := getattr(q4_lang, n, None)) is not None
+        ),
+        None,
     )
-    gdn_cls = getattr(q4_lang, "Qwen4ExpGatedDeltaNet", None)
+    gdn_cls = getattr(q4_lang, gdn_flavor.gdn_class_name("qwen4"), None)
     if verifier_cls is None or gdn_cls is None:
         return None
     return (
@@ -1866,7 +1871,7 @@ def apply_qwen35_gdn_prework_patch() -> bool:
         if not _qwen4_decode_dynamic_eligible(self, inputs, mask, cache, None, False):
             # masked (padded) and speculative-cache calls are other paths by design
             if (
-                type(self).__name__ == "Qwen4ExpGatedDeltaNet"
+                gdn_flavor.is_flavor_class("qwen4", type(self))
                 and mask is None
                 and cache is not None
                 and not getattr(cache, "is_speculating", False)

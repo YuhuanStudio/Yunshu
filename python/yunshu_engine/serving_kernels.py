@@ -259,22 +259,7 @@ def _route_verify_stack(c: _Setup) -> None:
         found = _install_dflash_vocab(drafter, lm, DFLASH_KEEP, tokenizer)
         kernels["draft_vocab"] = DFLASH_KEEP if found else None
     if draft_kind == "mtp" and drafter is not None:
-        # Copy-row budget for the driver's MTP verify, fused
-        # residual+norm layers and a reduced draft vocabulary.
-        from yunshu_engine.arch.qwen35 import mtp_lane
-        from yunshu_engine.arch.qwen35.kernels import omlx
-
-        from .draft_vocab import DRAFT_VOCAB
-        from .draft_vocab import install as install_draft_vocab
-        from .kernels import lane_layers
-
-        kernels["copy_rows"] = mtp_lane.set_copy_rows(
-            settings.get("YUNSHU_SPEC_COPY_ROWS"),
-            mtp_lane.verify_max_rows(bool(kernels.get("lane_linear")), lm),
-        )
-        kernels["lane_layers"] = lane_layers.install(omlx.invariant_providers().qmm)
-        found = install_draft_vocab(drafter, lm, DRAFT_VOCAB, tokenizer)
-        kernels["draft_vocab"] = DRAFT_VOCAB if found else None
+        hooks.configure_mtp_lane(lm, drafter, kernels, tokenizer)
     # Invariant kernels cost little per extra verify row and peak at 6
     # for MTP. A DFlash drafter proposes a whole block in one forward
     # and upstream adapts the depth to acceptance under this ceiling,

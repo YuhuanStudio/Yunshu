@@ -1,0 +1,34 @@
+"""MLP probe table (MODM DESIGN section 2, M-5/M-6).
+
+Classifies one layer's MLP block from config keys and module attributes only: no model_type and no class-name
+dispatch. Stdlib only; no mlx import.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from yunshu_engine.arch.plan import BlockChoice
+
+
+def _moe_config(cfg: dict) -> bool:
+    return int(cfg.get("n_routed_experts") or cfg.get("num_experts") or 0) > 0
+
+
+def _routed_layer(cfg: dict, index: int) -> bool:
+    return index >= int(cfg.get("first_k_dense_replace") or 0) and index not in (
+        cfg.get("mlp_only_layers") or ()
+    )
+
+
+def mlp_kind(module: Any, cfg: dict, index: int) -> BlockChoice:
+    """The MLP block of layer ``index``: routed_moe, swiglu_dense, or other with the reason it is unsupported."""
+    if module is None:
+        return BlockChoice("other", unsupported="no MLP module")
+    if _moe_config(cfg) and _routed_layer(cfg, index):
+        if hasattr(module, "switch_mlp"):
+            return BlockChoice("routed_moe")
+        return BlockChoice("other", unsupported="routed experts without switch_mlp")
+    if all(hasattr(module, name) for name in ("gate_proj", "up_proj", "down_proj")):
+        return BlockChoice("swiglu_dense")
+    return BlockChoice("other", unsupported="MLP is not gate / up / down SwiGLU")

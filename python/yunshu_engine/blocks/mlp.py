@@ -61,6 +61,21 @@ def get_fused_moe() -> Callable[[Any, mx.array], Any]:
         ) from None
 
 
+def register_swiglu(fn: Callable[[mx.array, mx.array], mx.array]) -> None:
+    """The family's SwiGLU ``fn(gate, up)`` the packed dense MLP calls; the shared install hook registers it."""
+    _PROVIDERS["swiglu"] = fn
+
+
+def get_swiglu() -> Callable[[mx.array, mx.array], mx.array]:
+    """The registered SwiGLU. Raises when none is registered (no silent fallback)."""
+    try:
+        return _PROVIDERS["swiglu"]
+    except KeyError:
+        raise RuntimeError(
+            "no swiglu provider registered: the family's install_kernels must run first"
+        ) from None
+
+
 def routed(mlp: Any) -> bool:
     """True for a module with routed experts (the structure ``forward._mlp`` always split on)."""
     return hasattr(mlp, "switch_mlp")
@@ -90,8 +105,7 @@ class DenseMLP:
 
     def packed(self, x: mx.array, spans: list, lane: list) -> mx.array:
         """The packed segment form: each projection per segment (lane projections as their own kernel)."""
-        from mlx_vlm.models.qwen3_5.language import swiglu
-
+        swiglu = get_swiglu()
         mlp = self.mlp
         h = swiglu(
             _project(mlp.gate_proj, x, spans, lane),

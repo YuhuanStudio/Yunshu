@@ -61,11 +61,11 @@ def apply():
             return tuple(verify_linear._target_verify_linear(linear, x) for linear in linears)
         return original_linears(linears, x)
 
-    from yunshu_engine.arch.qwen4.family import qwen4_module_names
+    from yunshu_engine.kernels import gdn_flavor
 
     for name in (
         "mlx_vlm.models.qwen3_5.speculative_verifier",
-        *qwen4_module_names("language"),
+        *gdn_flavor.module_names("qwen4", "language"),
     ):
         language = sys.modules.get(name)
         if language is not None:

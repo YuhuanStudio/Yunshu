@@ -27,6 +27,24 @@ EVIDENCE = {
         ],
         "No Metal receipt: exactness on Apple GPUs rests on batched matmul without split-K, which CPU cannot show; needs the M1-M4 bitwise A/B and peak-memory measurement.",
     ),
+    "YUNSHU_SPLIT_WINDOWED": (
+        "split_prefill",
+        "pending",
+        [
+            "tests/unit/test_generic_split_types.py (structure gate, flag read, load-time log)",
+            "settings.py decide: gemma4 warm TTFT with the split on vs off",
+        ],
+        "The flag only gates a built path; the warm-TTFT cost on gemma4 is the open measurement.",
+    ),
+    "YUNSHU_SPLIT_ROUTED": (
+        "split_prefill",
+        "pending",
+        [
+            "tests/unit/test_generic_split_types.py (structure gate, flag read, load-time log)",
+            "settings.py decide: glm5 8-row burst vs solo identity",
+        ],
+        "Open: rows 4-7 of an 8-row burst differ from solo at ctx 1500 with the split on (SCOPE P-2.1-glm5-burst).",
+    ),
     "YUNSHU_QWEN4_LANE": (
         "lane",
         "partial",

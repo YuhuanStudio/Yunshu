@@ -59,7 +59,15 @@ def test_block_for_picks_by_structure_not_by_name():
     assert blocks.routed(SimpleNamespace(switch_mlp=1)) and not blocks.routed(Dense())
 
 
-def test_dense_packed_is_the_swiglu_of_the_projections():
+@pytest.fixture
+def swiglu_provider(monkeypatch):
+    """The family's install hook registers the SwiGLU the dense block calls (no silent fallback)."""
+    from mlx_vlm.models.qwen3_5.language import swiglu
+
+    monkeypatch.setitem(blocks._PROVIDERS, "swiglu", swiglu)
+
+
+def test_dense_packed_is_the_swiglu_of_the_projections(swiglu_provider):
     m = Dense()
     x = mx.arange(1 * 9 * 8, dtype=mx.float32).reshape(1, 9, 8) / 40
     spans = [(0, 3), (3, 4), (4, 9)]

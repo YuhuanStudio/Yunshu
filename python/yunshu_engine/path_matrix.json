@@ -1515,11 +1515,13 @@
     }
   ],
   "orphans": {
+    "python/yunshu_engine/round_driver/composed.py": "ComposedLayer (MODM M-1): no caller until adapter-cutover wires the engine to the adapters; removed from orphans by that commit.",
     "python/yunshu_engine/arch/qwen35/dflash_draft.py": "Quantized DFlash context-KV fusion and the trained-selector greedy readout; unit tested, never installed (quantize_drafter does not call it). Wire or delete after an A/B; only scripts/research/{bench_dflash_precision,profile_dflash_draft}.py and its unit test use it, so it stays until that A/B is recorded.",
     "python/yunshu_engine/kv_optimizations.py": "unwired: to be re-homed on the round driver (T5 KV quantization rows; plan step T5). Restored from history at T0 correction; no driver caller yet.",
     "python/yunshu_engine/spec_prefill.py": "unwired: to be re-homed on the round driver; NOT in the text-engine plan, needs an owner and a decision (plan T4 is the closest step). Restored from history at T0 correction."
   },
   "modules_other": {
+    "python/yunshu_engine/kernels/gdn_flavor.py": "Registry the arch fills with its GDN / verifier class names so the shared omlx kernels name no family class and import no arch; no arithmetic.",
     "python/yunshu_engine/mtp_checkpoint.py": "native-MTP checkpoint detection (reads config and the safetensors index; no arithmetic, no fast/slow alternative)",
     "python/yunshu_engine/arch/qwen35/spec_install.py": "load-time DFlash drafter preparation and copy / fast-tree plan choice moved out of engine.py behind LoadHooks (the code is the former engine branches, same call order; no new optimization)",
     "python/yunshu_engine/kernels/patching.py": "PatchSet: scoped monkeypatching that records and restores what a load-time patch replaces (infrastructure, no arithmetic)",
@@ -1686,6 +1688,8 @@
     "YUNSHU_ANE_FFN_TRACE": "ane_ffn_split",
     "YUNSHU_GRAMMAR_PREWARM": "grammar_prewarm",
     "YUNSHU_SDPA_CHUNK": "sdpa_chunk_pre_nax",
+    "YUNSHU_SPLIT_WINDOWED": "split_invariant_prefill",
+    "YUNSHU_SPLIT_ROUTED": "split_invariant_prefill",
     "YUNSHU_PLE_STORAGE": "ple_ssd_rows",
     "YUNSHU_PLE_ROWS_DIR": "ple_ssd_rows",
     "YUNSHU_GENERIC_HEAD": "draft_family_coverage",

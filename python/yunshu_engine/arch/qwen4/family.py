@@ -16,6 +16,8 @@ from collections.abc import Mapping
 from types import ModuleType
 from typing import Any
 
+from yunshu_engine.kernels import gdn_flavor
+
 # Add the official release's model_type here (e.g. "qwen4", "qwen4_moe").
 QWEN4_MODEL_TYPES: tuple[str, ...] = ("qwen4_exp",)
 
@@ -157,3 +159,16 @@ def qwen4_drafter_classes() -> tuple[Any, Any]:
     raise ImportError(
         "no native Qwen4 MTP drafter module in mlx-vlm; tried " + ", ".join(tried)
     )
+
+
+def register_gdn_flavor() -> None:
+    """Tell the shared omlx kernels which GDN / verifier classes are Flash-Next's (idempotent)."""
+    gdn_flavor.register_flavor(
+        "qwen4",
+        gdn_class="Qwen4ExpGatedDeltaNet",
+        verifier_classes=("_Qwen4Verifier", "Qwen4ExpBatchInvariantForward"),
+        module_names=qwen4_module_names,
+    )
+
+
+register_gdn_flavor()  # also called by Qwen4Hooks.install_kernels, so the kernels never see it unregistered

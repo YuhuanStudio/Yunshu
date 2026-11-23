@@ -52,8 +52,20 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
             weights = {k: v for k, v in weights.items() if not is_ple_scale(k)}
         return weights
 
+    def register_gdn_flavor(self) -> None:
+        """The shared GDN kernels patch Flash-Next classes only after this ran (logged: engagement evidence)."""
+        from yunshu_engine.arch.qwen4 import family
+        from yunshu_engine.kernels import gdn_flavor
+
+        family.register_gdn_flavor()
+        logger.info(
+            "Qwen4 GDN flavor registered for the shared kernels (%s)",
+            gdn_flavor.gdn_class_name("qwen4"),
+        )
+
     def install_kernels(self) -> None:
         super().install_kernels()
+        self.register_gdn_flavor()
         from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
 
         # blocks/mlp.py reaches the fused router + experts through this provider (REF-GUARD-ARCH)
