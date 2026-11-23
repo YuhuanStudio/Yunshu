@@ -8,6 +8,7 @@ shrink-only baseline), ``unmapped`` (new and uncovered: a violation).
 from __future__ import annotations
 
 import datetime
+import functools
 import json
 import tomllib
 from dataclasses import dataclass, field
@@ -147,23 +148,34 @@ def load_parity(path: Path = PARITY) -> list[Parity]:
     return out
 
 
-def unit_test_problem(ref: str) -> str | None:
-    """None when ``tests/unit/test_x.py::test_name`` (or ``::Class::test_name``) names a test function that exists in the repo."""
+@functools.lru_cache(maxsize=4096)
+def _function_names(path: str, mtime_ns: int) -> frozenset[str] | str:
+    """The function names defined in a test file (or its SyntaxError text), parsed once per file version: the coverage evaluation asks
+    about every referenced test and parsed the same file again for each (1227 parses = 6 s of every verify test that evaluates coverage)."""
     import ast
 
+    try:
+        tree = ast.parse(Path(path).read_text(encoding="utf-8"))
+    except SyntaxError as exc:
+        return str(exc)
+    return frozenset(
+        n.name
+        for n in ast.walk(tree)
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+    )
+
+
+def unit_test_problem(ref: str) -> str | None:
+    """None when ``tests/unit/test_x.py::test_name`` (or ``::Class::test_name``) names a test function that exists in the repo."""
     path, _, name = ref.partition("::")
     f = REPO_ROOT / path
     if not path.startswith("tests/") or not f.is_file() or not name:
         return f"{ref}: not an existing tests/ file with a ::test name"
     wanted = name.split("::")[-1]
-    try:
-        tree = ast.parse(f.read_text(encoding="utf-8"))
-    except SyntaxError as exc:
-        return f"{ref}: {exc}"
-    if not any(
-        isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == wanted
-        for n in ast.walk(tree)
-    ):
+    names = _function_names(str(f), f.stat().st_mtime_ns)
+    if isinstance(names, str):
+        return f"{ref}: {names}"
+    if wanted not in names:
         return f"{ref}: no function {wanted} in {path}"
     return None
 
