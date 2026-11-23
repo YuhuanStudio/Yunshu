@@ -20,6 +20,8 @@ from typing import Any
 
 import mlx.core as mx
 
+from yunshu_engine.blocks import span
+
 from . import gdn_qk_eps, scope
 from .patching import PatchSet
 
@@ -34,7 +36,6 @@ _STATE = {
     "chunked": True,
     "bypass": 0,
     "split": False,
-    "apc_aligned": False,
 }
 
 
@@ -50,13 +51,27 @@ def prefill_scope():
     """
     token = _PREFILL.set(True)
     try:
-        yield
+        with span.split_scope(
+            split_enabled()
+        ):  # transition: the plan's bit (LayerPlan.split_invariant) joins this OR
+            yield
     finally:
         _PREFILL.reset(token)
 
 
 def in_prefill() -> bool:
     return _PREFILL.get()
+
+
+def split_math() -> bool:
+    """Inside a prompt segment that runs split-invariant (attention, recurrence, convolution, projections of its body and its
+    tail): the plan-derived bit (``blocks.span.split_active``), set by the prefill / tail scopes below."""
+    return span.split_active()
+
+
+def split_projection() -> bool:
+    """Split-invariant projections: the segment's body, not its short tail (the tail keeps the row-invariant lane kernels)."""
+    return span.split_active() and not _TAIL.get()
 
 
 _TAIL: ContextVar[bool] = ContextVar("split_invariant_prompt_tail", default=False)
@@ -69,7 +84,8 @@ def tail_scope():
     query rows over a long cache was ~8 ms per layer at 32K)."""
     token = _TAIL.set(True)
     try:
-        yield
+        with span.split_scope(split_enabled()):
+            yield
     finally:
         _TAIL.reset(token)
 
@@ -86,30 +102,21 @@ def in_prefill_math() -> bool:
     return _PREFILL.get() or _TAIL.get()
 
 
-def configure_split(
-    enabled: bool, apc_aligned: bool = True, family: str | None = None
-) -> None:
-    """Enable only after all three prefill families have qualified together. ``apc_aligned``: the prefix cache places
-    64-aligned checkpoints; a family whose cut independence is not proven (p6) keeps its own checkpoint placement."""
+def configure_split(enabled: bool, family: str | None = None) -> None:
+    """Enable only after all three prefill families have qualified together. The prefix cache's 64-aligned checkpoints
+    follow the same decision (the engine reads the family's install label, ``LoadHooks.split_label``)."""
     _STATE["split"] = bool(enabled)
-    _STATE["apc_aligned"] = bool(enabled and apc_aligned)
     if (
         family is not None
     ):  # per-family switches: the forward reads its own family's (kernels/scope.py)
-        scope.set_state(
-            family, split=bool(enabled), apc_aligned=bool(enabled and apc_aligned)
-        )
+        scope.set_state(family, split=bool(enabled))
 
 
 def enable_split(family: str | None = None) -> None:
     """Split mode for a family with no GDN recurrence (the generic layer): the master switch on, 64-aligned checkpoints."""
     if scope.put("gdn_enabled", True):
         _STATE["enabled"] = True
-    configure_split(True, apc_aligned=True, family=family)
-
-
-def apc_aligned() -> bool:
-    return bool(_STATE.get("apc_aligned") and split_enabled())
+    configure_split(True, family=family)
 
 
 def split_enabled() -> bool:
@@ -128,7 +135,6 @@ def _bind(key: str, switch: str, unset=scope.BASE) -> None:
 
 _bind("gdn_enabled", "enabled", False)
 _bind("split", "split")
-_bind("apc_aligned", "apc_aligned")
 _bind("chunked", "chunked")
 
 
@@ -188,15 +194,14 @@ def install_norm_scale(cls) -> None:
 
     def normalize(self, q, k):
         if (
-            split_enabled()
-            and in_prefill_math()
+            split_math()
             and q.ndim == k.ndim == 4
             and q.dtype == k.dtype == mx.bfloat16
             and q.shape[-1] == k.shape[-1] == 128
             and mx.default_device() == mx.gpu
         ):
             return fused_norm_scale(q, inverse=True), fused_norm_scale(k, inverse=False)
-        if split_enabled() and in_prefill_math() and q.ndim == 4 and q.shape[-1] != 128:
+        if split_math() and q.ndim == 4 and q.shape[-1] != 128:
             # the fused norm-scale is the 128-wide GDN head only
             from .. import fallbacks
 
@@ -282,8 +287,7 @@ def install_fused_conv(cls) -> None:
         B, S, _ = inputs.shape
         # fused conv+GDN prefill kernel is built for conv_kernel_size 4 (TREE_VERIFY_SHAPE.conv)
         if not (
-            split_enabled()
-            and in_prefill_math()
+            split_math()
             and not kwargs
             and B == 1
             and S >= 3
@@ -362,9 +366,7 @@ def install_split_hooks(lm: Any, gdn_cls: Any) -> None:
     if not getattr(supports, "_yunshu_split_prefill", False):
 
         def supported():
-            return not (split_enabled() and in_prefill_math()) and (
-                supports() if callable(supports) else True
-            )
+            return not (split_math()) and (supports() if callable(supports) else True)
 
         supported._yunshu_split_prefill = True  # type: ignore[attr-defined]
         _PATCHES.setattr(lm, "_supports_batch_invariant_decode", supported)
@@ -374,7 +376,7 @@ def install_split_hooks(lm: Any, gdn_cls: Any) -> None:
     if not getattr(original, "_yunshu_split_prefill", False):
 
         def conv(layer, inputs):
-            if split_enabled() and in_prefill_math():
+            if split_math():
                 return layer.conv1d(inputs)
             return original(layer, inputs)
 
@@ -418,8 +420,10 @@ def step_kernel():
         _STATE["bypass"] -= 1
 
 
-def kernel_id() -> str:
-    if split_enabled():
+def kernel_id(split: bool | None = None) -> str:
+    """The prefill GDN arithmetic key. ``split``: the load's split-invariant decision the caller holds (None: the
+    family-scoped switch)."""
+    if split_enabled() if split is None else split:
         return "gdn-chunked-pad64-v1" if _STATE["chunked"] else "gdn-step-split-v1"
     return (
         f"gdn-chunked-ge{MIN_TOKENS}"
@@ -451,12 +455,7 @@ def install(chunked: bool = True, family: str | None = None) -> bool:
         # tests/unit/test_gdn_packed_probe.py pins the equality on the target device.
 
         def gated_delta_kernel(q, k, v, g, beta, state, mask=None):
-            if (
-                _STATE["chunked"]
-                and split_enabled()
-                and in_prefill_math()
-                and not _STATE["bypass"]
-            ):
+            if _STATE["chunked"] and split_math() and not _STATE["bypass"]:
                 if g.ndim != 3 or state is None:
                     raise ValueError(
                         "split-invariant prefill needs scalar gates and fp32 state"

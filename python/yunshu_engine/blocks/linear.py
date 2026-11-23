@@ -40,10 +40,11 @@ WIDE_GROUP = 128  # checkpoint groups of 128 are read as two 64-groups with the 
 STOCK_MIN_ROWS = 512  # what the runner turns it on at (untiling the weight costs ~0.16 s a call; lane costs ~0.3 ms/token more)
 
 
-def prefill_kernel_id() -> str:
+def prefill_kernel_id(split: bool | None = None) -> str:
     """Names the prefill arithmetic; part of every APC key and SSD namespace, so states written
-    by one prefill kernel are never read back as another's."""
-    if gdn_prefill.split_enabled():
+    by one prefill kernel are never read back as another's. ``split``: the load's split-invariant decision the
+    caller holds (None: the family-scoped switch)."""
+    if gdn_prefill.split_enabled() if split is None else split:
         return "split64-v1+" + nax_prefill.arithmetic_id()
     rows = arming.stock_rows()
     base = f"stock-qmm-gt{rows}" if rows else "lane-qmm"
@@ -385,7 +386,7 @@ class LaneLinear(nn.Module):
             self.bits,
             self.group_size,
             self.tiled,
-            split=gdn_prefill.split_enabled() and gdn_prefill.in_prefill(),
+            split=gdn_prefill.split_projection(),
             stock_rows=arming.stock_rows(),
         )
         R = LinearRoute

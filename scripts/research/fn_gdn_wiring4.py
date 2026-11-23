@@ -77,7 +77,7 @@ def main() -> None:
     )
 
     def run(label, split, bypass, scope):
-        gdn_prefill.configure_split(split, apc_aligned=False)
+        gdn_prefill.configure_split(split)
         cache = lm.make_cache()
         with (
             gdn_prefill.step_kernel() if bypass else contextlib.nullcontext(),

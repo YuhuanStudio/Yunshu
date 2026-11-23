@@ -13,7 +13,7 @@ GATED: dict[str, str] = {
     "kernels/gdn_prefill.py::install_split_hooks": "A3: gated by the per-family split switch read through the family scope (test_family_scope)",
     "kernels/gdn_prefill.py::install_norm_scale": "A1: gated by the per-family split switch read through the family scope (test_family_scope)",
     "kernels/gdn_prefill.py::install_fused_conv": "A2: gated by the per-family split switch read through the family scope (test_family_scope)",
-    "kernels/gdn_prefill.py::install": "A4: split / apc_aligned / chunked are per-family state read through the family scope (a family's install no longer rewrites another's); ScopedExecutor puts every engine job in its scope; test_family_scope",
+    "kernels/gdn_prefill.py::install": "A4: split / chunked are per-family state read through the family scope (a family's install no longer rewrites another's); ScopedExecutor puts every engine job in its scope; test_family_scope",
     "kernels/omlx/qwen35_verify_sdpa_split.py::apply_qwen35_verify_sdpa_split_patch": "A11: the row-exact flag is per family (kernels/scope.py: set_model_row_exact(family=) at load, read through the engine's family scope); test_family_scope",
     "kernels/omlx/qwen35_verify_qmm.py::apply_verify_qmm_patch": "A7: acts only inside the armed window (is_row_exact_armed / _is_armed) the qwen35 / qwen4 speculative verify wrappers open around their own "
     "target forward; single MLX thread, so no other family forward runs inside it; outside the window orig_call (test_spec_verify_families)",

@@ -203,8 +203,7 @@ def _swapped_class(base: type) -> type:
 
             if not (
                 sorted_indices
-                and gdn_prefill.split_enabled()
-                and gdn_prefill.in_prefill()
+                and gdn_prefill.split_projection()
                 and getattr(self, "mode", "affine") == "affine"
                 and self.get("biases") is not None
             ):

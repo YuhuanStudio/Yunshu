@@ -2070,6 +2070,10 @@ class Engine(LoadMixin):
         lm = getattr(model, "language_model", None)
         from .kernels import gdn_prefill
 
+        # the load's decision (the family's install label); an engine that has not installed kernels yet reads the switch
+        split = getattr(self, "_split_prefill", None)
+        if split is None:
+            split = gdn_prefill.split_enabled()
         matmul = "stock"
         single_row = ""
         if lm is not None:
@@ -2079,14 +2083,14 @@ class Engine(LoadMixin):
                 getattr(m, "_yunshu_invariant", False) for m in modules
             )
             if lanes:
-                matmul = lane_linear.prefill_kernel_id()
+                matmul = lane_linear.prefill_kernel_id(split)
             # Old AR requests used stock attention for short prefill tails;
             # do not restore those checkpoints into the invariant lone-row path.
             if invariant:
                 single_row = "+single-row-invariant-v1"
         stride = getattr(self, "_apc_prefill_stride", 0)
         grid = f"+apc-grid{stride}-v2" if stride else ""
-        if gdn_prefill.split_enabled():
+        if split:
             from .kernels import attn_prefill
 
             grid = f"+split64-v1+{attn_prefill.arithmetic_id()}"
@@ -2095,7 +2099,7 @@ class Engine(LoadMixin):
 
         return variants.compose_kernel_id(
             matmul=matmul,
-            gdn=gdn_prefill.kernel_id(),
+            gdn=gdn_prefill.kernel_id(split),
             single_row=single_row,
             grid=grid,
             ane=ane_ffn_runtime.kernel_suffix(),
@@ -2470,6 +2474,7 @@ class Engine(LoadMixin):
             driver_lanes=driver_lanes,
             hooks=hooks,
         )
+        self._split_prefill = bool(getattr(hooks, "split_label", None))
         hooks.release()
         self._prefix_invariant_dispatch = bool(kernels and kernels.get("invariant"))
         # After the kernels: the identity names the prefill matmul they installed.
@@ -2558,7 +2563,7 @@ class Engine(LoadMixin):
                     warm_mode=warm_mode,
                     warm_bytes=int(warm_gb * (1 << 30)),
                     prefill_stride=self._apc_prefill_stride,
-                    prefill_alignment=64 if gdn_prefill.apc_aligned() else 0,
+                    prefill_alignment=64 if self._split_prefill else 0,
                     prefill_boundary_tokens=tuple(boundary_tokens),
                     prefill_assistant_header=assistant_header,
                     prefill_message_end=message_end,
@@ -2728,6 +2733,7 @@ class Engine(LoadMixin):
                     else None,
                 ),
                 kv_format=kv_format,
+                split_prefill=self._split_prefill,
                 stop_tokens=runner.stop_tokens,
                 chunk=PREFILL_STEP,
                 apc=self._apc_backend,
@@ -2740,6 +2746,7 @@ class Engine(LoadMixin):
             runner.driver = RoundDriver(
                 self._model,
                 layer=build_layer(self._model),
+                split_prefill=self._split_prefill,
                 drafter=drafter if draft_kind == "mtp" else None,
                 dflash_drafter=drafter if draft_kind == "dflash" else None,
                 plain_verify=drafter is None,

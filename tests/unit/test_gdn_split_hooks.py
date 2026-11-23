@@ -108,7 +108,7 @@ def test_step_mode_keeps_the_per_token_kernel_in_split_prefill(monkeypatch) -> N
         gdn_prefill, "chunked_padded", lambda *a: calls.append("chunked")
     )
     assert gdn_prefill.install(chunked=False)
-    gdn_prefill.configure_split(True, apc_aligned=False)
+    gdn_prefill.configure_split(True)
     assert gdn_prefill.split_enabled()
     assert gdn_prefill.kernel_id() == "gdn-step-split-v1"
     import mlx.core as mx

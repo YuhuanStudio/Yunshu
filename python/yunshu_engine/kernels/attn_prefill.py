@@ -189,12 +189,7 @@ def eligible(
         and dk == BD
         and hk > 0
         and h % hk == 0
-        and rows
-        >= (
-            1
-            if gdn_prefill.split_enabled() and gdn_prefill.in_prefill_math()
-            else MIN_ROWS
-        )
+        and rows >= (1 if gdn_prefill.split_math() else MIN_ROWS)
         and keys >= rows
         and dtype == mx.bfloat16
         and abs(scale - _SCALE) < 1e-12
@@ -221,10 +216,7 @@ def skip_reason(queries, keys, values, cache, scale, mask, sinks) -> str | None:
     if sinks is not None:
         return "sinks"
     singleton_prefill = (
-        gdn_prefill.split_enabled()
-        and gdn_prefill.in_prefill_math()
-        and queries.shape[-2] == 1
-        and mask is None
+        gdn_prefill.split_math() and queries.shape[-2] == 1 and mask is None
     )
     if not singleton_prefill and not (isinstance(mask, str) and mask == "causal"):
         return f"mask:{type(mask).__name__}"

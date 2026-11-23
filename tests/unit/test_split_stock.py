@@ -6,6 +6,13 @@ import pytest
 
 from yunshu_engine.kernels import gdn_prefill, split_stock
 
+
+@pytest.fixture(autouse=True)
+def _generic_split_engaged(monkeypatch):
+    """The generic layer enters the prefill scope only after its split install enabled split mode."""
+    monkeypatch.setattr(gdn_prefill, "split_enabled", lambda: True)
+
+
 THRESHOLD = 100  # the fake kernel is "different" below this many rows, like a stock kernel choice by M
 
 

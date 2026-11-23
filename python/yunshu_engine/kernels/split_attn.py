@@ -24,7 +24,7 @@ from typing import Any
 
 import mlx.core as mx
 
-from .gdn_prefill import in_prefill
+from .gdn_prefill import split_projection
 from .patching import PatchSet
 
 _PATCHES = PatchSet()
@@ -98,7 +98,9 @@ def aligned_sdpa(original: Any) -> Any:
         queries, keys, values, cache, scale, mask, sinks=None
     ):
         if not (
-            in_prefill() and queries.ndim == 4 and int(queries.shape[2]) >= MIN_ROWS
+            split_projection()
+            and queries.ndim == 4
+            and int(queries.shape[2]) >= MIN_ROWS
         ):
             return original(queries, keys, values, cache, scale, mask, sinks)
         if not isinstance(mask, mx.array):

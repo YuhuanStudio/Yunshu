@@ -144,9 +144,7 @@ class NaxRawLinear(nn.QuantizedLinear):
     fixed height has the same bits wherever it sits."""
 
     def __call__(self, x: mx.array) -> mx.array:
-        if not (
-            gdn_prefill.split_enabled() and gdn_prefill.in_prefill() and x.ndim >= 2
-        ):
+        if not (gdn_prefill.split_projection() and x.ndim >= 2):
             return cast(mx.array, super().__call__(x))
         group, bits = int(self.group_size), int(self.bits)
         k = int(self.scales.shape[1]) * group
@@ -190,9 +188,7 @@ class DenseBlockLinear(nn.Linear):
     is a different, less accurate router: kld_ref_decode top-1 0.9406 against 0.9464). Everything else is the stock call."""
 
     def __call__(self, x: mx.array) -> mx.array:
-        if not (
-            gdn_prefill.split_enabled() and gdn_prefill.in_prefill() and x.ndim >= 2
-        ):
+        if not (gdn_prefill.split_projection() and x.ndim >= 2):
             return cast(mx.array, super().__call__(x))
         k = int(x.shape[-1])
         lead = x.shape[:-1]

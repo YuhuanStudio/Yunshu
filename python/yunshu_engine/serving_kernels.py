@@ -105,19 +105,23 @@ class _Setup:
     driver_lanes: int
     block: int | None
     kernels: dict | None = None
+    split_label: str | None = (
+        None  # the family's split-invariant prefill install label (None: not engaged)
+    )
 
 
 def _route_own_forward(c: _Setup) -> None:
     c.kernels, c.block = c.hooks.configure_serving(c.lm, c.drafter, c.block)
     # the family declares its split-invariant prefill; a family without one keeps its own prefill
     label = c.hooks.install_split_prefill(c.lm)
+    c.split_label = label
     if label:
         c.kernels = {**(c.kernels or {}), "split_prefill": label}
 
 
 def _route_none(c: _Setup) -> None:
     # the generic layer: a family that declares split-invariant prefill installs it here (None: upstream prefill)
-    c.hooks.install_split_prefill(c.lm)
+    c.split_label = c.hooks.install_split_prefill(c.lm)
 
 
 def _route_verify_stack(c: _Setup) -> None:
@@ -224,6 +228,7 @@ def _route_verify_stack(c: _Setup) -> None:
     # the family declares how it satisfies the rule (LoadHooks.install_split_prefill): the shared kernels
     # split only when it does
     split_label = hooks.install_split_prefill(lm) if split_ready else None
+    c.split_label = split_label
     gdn_prefill.configure_split(
         bool(split_label), family=getattr(hooks, "family", None)
     )
@@ -326,6 +331,7 @@ def install(
     # (invariant kernels), so spec on == spec off token-for-token.
     ROUTES[plan](setup)
     kernels, block = setup.kernels, setup.block
+    hooks.split_label = setup.split_label
 
     if kernels is not None:
         from .kernels import gpu_probe, ragged_attention, variants

@@ -8,6 +8,12 @@ from yunshu_engine.kernels import gdn_prefill, split_ops
 EXPERTS, TOPK = 8, 2  # tokens needed: ceil(4 * 8 / 2) = 16
 
 
+@pytest.fixture(autouse=True)
+def _generic_split_engaged(monkeypatch):
+    """The generic layer enters the prefill scope only after its split install enabled split mode."""
+    monkeypatch.setattr(gdn_prefill, "split_enabled", lambda: True)
+
+
 def test_tokens_needed_reaches_four_pairs_per_expert():
     assert split_ops.tokens_needed(288, 8) == 144
     assert split_ops.tokens_needed(256, 6) == 171

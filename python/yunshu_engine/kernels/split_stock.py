@@ -20,7 +20,7 @@ import mlx.nn as nn
 
 from .. import fallbacks
 from . import nax_dense
-from .gdn_prefill import in_prefill
+from .gdn_prefill import split_projection
 
 logger = logging.getLogger(__name__)
 
@@ -143,7 +143,7 @@ def _nax_dense_ok(module: Any, x: mx.array) -> bool:
 def _swapped(base: type) -> type:
     def __call__(self, x: mx.array) -> mx.array:  # noqa: N807
         if not (
-            in_prefill() and x.ndim >= 2
+            split_projection() and x.ndim >= 2
         ):  # decode, verify and every other call: the stock one
             return cast(mx.array, base.__call__(self, x))
         if base is nn.Linear and _nax_dense_ok(self, x):

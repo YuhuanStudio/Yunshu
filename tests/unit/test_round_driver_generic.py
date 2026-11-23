@@ -1088,7 +1088,9 @@ def test_generic_jump_forward_caches_do_not_enter_default_namespace(monkeypatch)
 
     lm = TinyLM()
     d = make(lm)
-    packed = SimpleNamespace(layer=layer("qwen3_5", lm), dflash=None)
+    packed = SimpleNamespace(
+        layer=layer("qwen3_5", lm), dflash=None, split_prefill=None
+    )
     original = settings.get
     salts = []
     for enabled in (False, True, False):

@@ -47,7 +47,7 @@ def run(lm, ids, spans, split: bool):
     from yunshu_engine.arch.qwen4.flashnext import _span_scope
     from yunshu_engine.kernels import gdn_prefill
 
-    gdn_prefill.configure_split(split, apc_aligned=False)
+    gdn_prefill.configure_split(split)
     log: list = []
     ctl: dict = {"record": None, "feed": None}
     fsb.instrument(lm, log, ctl)

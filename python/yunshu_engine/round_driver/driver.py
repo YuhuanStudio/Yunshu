@@ -487,8 +487,12 @@ class RoundDriver:
         kv_format: str = "bf16",
         max_draft: int | None = None,
         row_drafters: Any = None,
+        split_prefill: bool | None = None,
     ):
         from ..kernels.gdn_qk_eps import install_lossless_default
+
+        # the load's split-invariant decision (None: the family-scoped switch); names the APC arithmetic key
+        self.split_prefill = split_prefill
 
         install_lossless_default()
         # Fixed prefill span per prompt (ROUND_PREFILL_CHUNK in engine.py). While rows
@@ -824,7 +828,7 @@ class RoundDriver:
         if self.dflash is not None:
             # DFlash rings are request-local proposal state, not target APC KV.
             drafting = False
-        arith = gdn_prefill.kernel_id() + (
+        arith = gdn_prefill.kernel_id(self.split_prefill) + (
             nax_prefill.arithmetic_id() if nax_prefill.enabled() else "lane"
         )
         arith += self.layer.apc_suffix()

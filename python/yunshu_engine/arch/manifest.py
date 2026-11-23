@@ -153,6 +153,8 @@ class LoadHooks:
     """
 
     own_forward: bool = False
+    # set by serving_kernels.install: the label ``install_split_prefill`` returned (None: split-invariant prefill not engaged)
+    split_label: str | None = None
     row_exact_verify: bool = (
         False  # dense positions verify row-exact through the shared seam
     )

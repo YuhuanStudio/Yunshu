@@ -1805,7 +1805,7 @@ def apply_qwen35_gdn_prework_patch() -> bool:
     def decode(self, inputs, mask=None, cache=None, **kwargs):
         from yunshu_engine.kernels import gdn_prefill
 
-        if gdn_prefill.split_enabled() and gdn_prefill.in_prefill():
+        if gdn_prefill.split_projection():
             return original(self, inputs, mask=mask, cache=cache, **kwargs)
         # Runtime extensions (for example capture/verification keywords)
         # must keep their original implementation and cache semantics.

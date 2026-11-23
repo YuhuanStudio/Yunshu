@@ -541,7 +541,7 @@
         },
         "generic": {
           "s": "partial",
-          "why": "DeepSeek-V4-Flash checkpoint DSpark head loads on the generic layer through upstream mlx_vlm's deepseek_v4_dspark drafter module (YUNSHU_GENERIC_HEAD, experimental, off until the identity table is measured); GLM-5.3 MTP / DFlash2 wait for the checkpoints; upstream eagle3 is not wired. BLOCKED on memory (O23-10, 2026-11-19): the identity table the flag needs cannot be measured on this 128 GB M5 (catalog blocked_env YUNSHU_GENERIC_HEAD, ESTREAM F3: the DSpark head arm swaps; the DeepSeek-V4-Flash and GLM-5.3 checkpoints are ~100 GiB each against the 101 GiB gpuq budget)",
+          "why": "DeepSeek-V4-Flash checkpoint DSpark head loads on the generic layer through upstream mlx_vlm's deepseek_v4_dspark drafter module (YUNSHU_GENERIC_HEAD, experimental, off until the identity table is measured); GLM-5.3 MTP / DFlash2 wait for the checkpoints; upstream eagle3 is not wired. BLOCKED on memory, decision 2026-11-23 (measured with du -L on the real directories): DeepSeek-V4-Flash-0731-oQ2e-mtp is 98.0 GiB (102,770,032 KiB) and GLM-5.3-Flash-oQ2e-mtp is 102.8 GiB (107,736,272 KiB) against the 101 GiB gpuq budget, so GLM-5.3 cannot load under the budget and DeepSeek leaves ~3 GiB for the DSpark head, KV and activations (ESTREAM F3: the head arm swaps). Decision: the flag stays experimental and off, blocked_env YUNSHU_GENERIC_HEAD stays, and the identity table is measured only on a smaller quant of the same family or a larger-memory host; no drafter work on these two checkpoints before that",
           "owner": "gspec",
           "impact": "high",
           "ev": [
@@ -1562,7 +1562,7 @@
     "python/yunshu_engine/kernels/lane_virtual.py": "virtual-GPU lane variants",
     "python/yunshu_engine/kernels/int_code_linear.py": "packed integer-code linear",
     "python/yunshu_engine/kernels/qmv_compat.py": "qmv compatibility shim",
-    "python/yunshu_engine/kernels/scope.py": "family scope: per-family kernel switches (split, apc_aligned, chunked, row_exact, dense_lane, batch-invariant active) read through one ContextVar; infrastructure, no arithmetic of its own",
+    "python/yunshu_engine/kernels/scope.py": "family scope: per-family kernel switches (split, chunked, row_exact, dense_lane, batch-invariant active) read through one ContextVar; infrastructure, no arithmetic of its own",
     "python/yunshu_engine/kernels/arming.py": "armed lane state (stock rows, group-sum policy and reuse) read through one scoped accessor (route table R4)",
     "python/yunshu_engine/kernels/buffer_cache.py": "prefill buffer cache (batch runner)",
     "python/yunshu_engine/kernels/cache_restore.py": "APC restore kernels",

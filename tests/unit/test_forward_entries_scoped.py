@@ -183,7 +183,7 @@ def test_a_b_a_family_switch_gives_each_forward_its_own_switch_values():
             scope.put("gdn_enabled", on)
             scope.put("nax_enabled", on)
             scope.put("attn_enabled", on)
-            gdn_prefill.configure_split(on, apc_aligned=on, family=fam)
+            gdn_prefill.configure_split(on, family=fam)
             scope.set_state(fam, chunked=on, row_exact=on)
             arming.set_stock_rows(512 if on else 32)
             arming.configure_sum_policy(on)
@@ -194,7 +194,6 @@ def test_a_b_a_family_switch_gives_each_forward_its_own_switch_values():
             batch_invariant._STATE["active"],
             gdn_prefill._STATE["enabled"],
             gdn_prefill.split_enabled(),
-            gdn_prefill.apc_aligned(),
             gdn_prefill._STATE["chunked"],
             nax_prefill._enabled,
             attn_prefill._STATE["enabled"],
@@ -217,9 +216,9 @@ def test_a_b_a_family_switch_gives_each_forward_its_own_switch_values():
         finally:
             inner.shutdown()
         assert first == third
-        assert first[:5] == (True,) * 5 and first[9] == 512
-        assert second[0] is False and second[1] is False and second[9] == 32
-        assert all(x != y for x, y in zip(first[:9], second[:9], strict=True)), (
+        assert first[:4] == (True,) * 4 and first[8] == 512
+        assert second[0] is False and second[1] is False and second[8] == 32
+        assert all(x != y for x, y in zip(first[:8], second[:8], strict=True)), (
             first,
             second,
         )

@@ -8,6 +8,12 @@ import pytest
 from yunshu_engine.kernels import gdn_prefill, split_attn
 
 
+@pytest.fixture(autouse=True)
+def _generic_split_engaged(monkeypatch):
+    """The generic layer enters the prefill scope only after its split install enabled split mode."""
+    monkeypatch.setattr(gdn_prefill, "split_enabled", lambda: True)
+
+
 def _call(wrapper, rows, window, offset_before, seen):
     """One span of ``rows`` queries after ``offset_before`` positions, over a rotating cache of ``window`` keys."""
     offset = offset_before + rows

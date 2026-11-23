@@ -169,7 +169,7 @@ class Verifier:
             return None
         from yunshu_engine.kernels import gdn_prefill
 
-        if gdn_prefill.split_enabled() and gdn_prefill.in_prefill():
+        if gdn_prefill.split_projection():
             return None
         gate, up = self._linears((gate_proj, up_proj), x)
         rows = int(gate.shape[0] * gate.shape[1])

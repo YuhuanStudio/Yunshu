@@ -24,7 +24,7 @@ from typing import Any
 
 import mlx.core as mx
 
-from .gdn_prefill import in_prefill
+from .gdn_prefill import split_projection
 from .patching import PatchSet
 
 _PATCHES = PatchSet()
@@ -58,7 +58,7 @@ def _take(value: Any, idx: mx.array) -> Any:
 def _switch_class(base: type) -> type:
     def __call__(self, x, indices, weights=None, shared=None, residual=None):  # noqa: N807
         if not (
-            in_prefill()
+            split_projection()
             and x.ndim == 3
             and int(x.shape[0]) == 1
             and int(x.shape[1]) >= MIN_ROWS
@@ -107,7 +107,7 @@ def install_switch(modules: Any, experts: int = 0) -> int:
 
 def _padded_tiled_linear(original: Any) -> Any:
     def tiled_linear(module, x):
-        if not (in_prefill() and x.ndim == 3 and int(x.shape[1]) >= MIN_ROWS):
+        if not (split_projection() and x.ndim == 3 and int(x.shape[1]) >= MIN_ROWS):
             return original(module, x)
         rows = int(x.shape[1])
         if rows >= TILE:

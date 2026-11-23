@@ -30,7 +30,9 @@ BLOCK = 16
 
 def _driver(dflash=None, suffix=""):
     return SimpleNamespace(
-        dflash=dflash, layer=SimpleNamespace(apc_suffix=lambda: suffix)
+        dflash=dflash,
+        split_prefill=None,
+        layer=SimpleNamespace(apc_suffix=lambda: suffix),
     )
 
 

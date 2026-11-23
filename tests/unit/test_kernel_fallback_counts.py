@@ -99,8 +99,7 @@ def test_gdn_prefill_norm_scale_width_is_counted(monkeypatch):
     from yunshu_engine.kernels import gdn_prefill, gdn_qk_eps
 
     monkeypatch.setattr(gdn_qk_eps, "install_lossless_default", lambda: None)
-    monkeypatch.setattr(gdn_prefill, "split_enabled", lambda: True)
-    monkeypatch.setattr(gdn_prefill, "in_prefill_math", lambda: True)
+    monkeypatch.setattr(gdn_prefill, "split_math", lambda: True)
 
     class Cls:
         def _normalize_qk(self, q, k):

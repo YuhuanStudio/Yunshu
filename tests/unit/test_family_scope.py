@@ -12,7 +12,6 @@ def _clean(monkeypatch):
     scope.reset()
     monkeypatch.setitem(gdn_prefill._STATE, "enabled", True)
     monkeypatch.setitem(gdn_prefill._STATE, "split", False)
-    monkeypatch.setitem(gdn_prefill._STATE, "apc_aligned", False)
     yield
     scope.reset()
 
@@ -24,12 +23,12 @@ def test_two_families_keep_their_own_split_switch():
     ):  # each family's own install() enabled the shared GDN kernel inside its scope
         with scope.family_scope(fam):
             scope.put("gdn_enabled", True)
-    gdn_prefill.configure_split(True, apc_aligned=True, family="qwen35")
-    gdn_prefill.configure_split(True, apc_aligned=False, family="qwen4")  # loaded last
+    gdn_prefill.configure_split(True, family="qwen35")
+    gdn_prefill.configure_split(False, family="qwen4")  # loaded last
     with scope.family_scope("qwen35"):
-        assert gdn_prefill.split_enabled() and gdn_prefill.apc_aligned()
+        assert gdn_prefill.split_enabled()
     with scope.family_scope("qwen4"):
-        assert gdn_prefill.split_enabled() and not gdn_prefill.apc_aligned()
+        assert not gdn_prefill.split_enabled()
     gdn_prefill.configure_split(False, family="gemma4")
     with scope.family_scope("gemma4"):
         assert not gdn_prefill.split_enabled()
@@ -48,7 +47,7 @@ def test_a_saved_read_outside_the_scope_fails_when_several_families_are_loaded()
 def test_switching_family_changes_the_live_values_and_the_same_family_costs_nothing(
     monkeypatch,
 ):
-    gdn_prefill.configure_split(True, apc_aligned=True, family="qwen35")
+    gdn_prefill.configure_split(True, family="qwen35")
     gdn_prefill.configure_split(False, family="qwen4")
     applied = []
     real = scope._apply

@@ -198,7 +198,7 @@ def grouped_linears(members, x):
     rows = x.size // a.input_dims
     if not 0 < rows <= 128 or any(m.input_dims != a.input_dims for m in members):
         return None
-    if gdn_prefill.split_enabled() and gdn_prefill.in_prefill():
+    if gdn_prefill.split_projection():
         return None
     if arming.stock_rows() and rows > arming.stock_rows():
         return None
