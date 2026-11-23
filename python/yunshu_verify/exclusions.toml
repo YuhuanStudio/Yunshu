@@ -4801,7 +4801,8 @@ expires = 2027-01-31
 
 [[exclude]]
 id = "exclusion:generic-rows-serial-windows"
-kind = "unimplemented-gap"
-reason = "S>1 window rows are not yet shared in lockstep (needs the row-exact window contract and a gemma4 / glm5 GPU identity run); counted as generic_rows_serial_window_rows"
+kind = "unit-tested"
+tests = ["tests/unit/test_window_lockstep_gain.py::test_lockstep_windows_save_at_most_a_quarter_of_a_projection"]
+reason = "lockstep for S>1 windows saves at most ~24% of a projection (row-exact cost is linear in rows); measured from the frozen contract table, one upstream call per row stays"
 owner = "line-modv2"
-expires = 2026-12-31
+expires = 2027-01-31

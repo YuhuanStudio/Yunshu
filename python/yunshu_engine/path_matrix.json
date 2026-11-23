@@ -1352,14 +1352,14 @@
       "id": "generic-rows-serial-windows",
       "a": "generic-layer decode rows in lockstep (shared projections)",
       "b": "windows longer than one token (drafter / grammar rows)",
-      "kind": "unimplemented",
+      "kind": "fundamental",
       "ev": [
         [
           "python/yunshu_engine/round_driver/generic.py",
           "\"window_rows\""
         ]
       ],
-      "why": "row_lockstep parks one-position projections only (x.size == K); a window row needs the shared call at sum(S) rows through row_exact plus a GPU identity run on gemma4 / glm5 first (MODV2 R-1.4 follow-up); counted as generic_rows_serial_window_rows"
+      "why": "measured 2026-11-24 from the frozen row-exact table (test_window_lockstep_gain): the window projections run the row-exact kernel, whose cost is ~linear in rows (gate-up 0.072 ms at 1 row, 0.265 ms at 8) and exact only to 8 rows per call, so sharing R rows' S-row windows saves at most ~24% of a projection (typically 6-15%) and would also have to lift row timing and interleave the global window scope; windows stay one upstream call per row, counted as generic_rows_serial_window_rows. A larger lever is a lane-contract window projection (flat ~0.08 ms to 16 rows), which changes the generic stock-bits contract: tracked, not part of this row"
     },
     {
       "id": "xtc-off-spec",
