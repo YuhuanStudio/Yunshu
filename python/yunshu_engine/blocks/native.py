@@ -16,6 +16,12 @@ import mlx.nn as nn
 from .. import engagement
 
 
+def unwrap(module: Any) -> Any:
+    """The module a ``BlockedAttention`` / ``BlockedMLP`` wraps, else ``module`` itself: a decode loop that reads the module's
+    attributes every round takes the original, so the wrapper costs it nothing."""
+    return module.__dict__.get("_wrapped", module)
+
+
 def _adopt(wrapper: Any, module: Any) -> None:
     """Copy the wrapped module's plain attributes (``n_heads``, ``scale``, ``rope`` ...) into the wrapper's own dict: a read
     is then one dict hit, not a Python ``__getattr__`` call (the refequiv host-time diff of the first version was exactly

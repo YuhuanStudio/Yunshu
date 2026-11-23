@@ -77,5 +77,11 @@ class ResultStore:
         self.db.commit()
         return n
 
+    def backfill(self, repo: Path | None = None) -> dict[str, int]:
+        """Fill the normalized A/B and refequiv tables from the verdict files already on disk (idempotent)."""
+        from . import runs
+
+        return runs.backfill(self.db, self.root, repo)
+
     def close(self) -> None:
         self.db.close()

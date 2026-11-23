@@ -32,6 +32,7 @@ from ..blocks.decoder import decoder_parts
 from ..blocks.kv import slot_attention
 from ..blocks.linear import head_linear, head_rows, row_exact
 from ..blocks.mlp import DenseMLP
+from ..blocks.native import unwrap
 from .batch import MAX_WINDOW, KVPlan, Slots
 from .decode_set import DecodeSet
 from .lora import RowLoRALinear
@@ -220,13 +221,16 @@ class DenseBatch(DecodeSet):
             module = getattr(layer, "self_attn", None)
             if module is None:
                 module = getattr(layer, "linear_attn", None)
+            module = unwrap(
+                module
+            )  # the decode blocks read the original, never the prefill wrapper
             self._attn.append(
                 registry.bind("attention", spec.attention.kind, module, cfg, i)
                 if registry.get("attention", spec.attention.kind) is not None
                 else None
             )
             self._mlp.append(
-                registry.bind("mlp", spec.mlp.kind, layer.mlp, cfg, i)
+                registry.bind("mlp", spec.mlp.kind, unwrap(layer.mlp), cfg, i)
                 if registry.get("mlp", spec.mlp.kind) is not None
                 else None
             )
@@ -381,7 +385,13 @@ class DenseBatch(DecodeSet):
                 block(h, plan, linear, self.slots)
                 if block is not None
                 else slot_attention(
-                    layer.self_attn, h, i, plan, self.slots, linear, self.kernel
+                    unwrap(layer.self_attn),
+                    h,
+                    i,
+                    plan,
+                    self.slots,
+                    linear,
+                    self.kernel,
                 )
             )
             self._tap(f"{i}.attn", a)
@@ -391,7 +401,7 @@ class DenseBatch(DecodeSet):
             f = (
                 mlp(h, plan, linear)
                 if mlp is not None
-                else DenseMLP(layer.mlp).rows(h, linear)
+                else DenseMLP(unwrap(layer.mlp)).rows(h, linear)
             )
             self._tap(f"{i}.mlp", f)
             x = x + f
