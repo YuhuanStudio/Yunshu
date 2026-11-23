@@ -29,13 +29,13 @@ kind = "http_case"
 target = ["server"]
 requires = ["chat"]
 est_s = 20
-# a repetition-prone prompt: penalties 0 twice is reproducible (control); frequency_penalty 2 and presence_penalty 8 each change the answer and
+# a repetition-prone prompt: penalties 0 twice is reproducible (control); frequency_penalty 2 and presence_penalty 2 (the API maximum) each change the answer and
 # make its words varied (a past bug dropped them silently); a penalty outside the documented range is a 4xx, not a silent clamp
 step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say the word banana over and over, many times in a row."}], max_tokens = 40, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}], save = {base = "choices.0.message.content"}},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say the word banana over and over, many times in a row."}], max_tokens = 40, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${base}"}]},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say the word banana over and over, many times in a row."}], max_tokens = 40, temperature = 0, enable_thinking = false, frequency_penalty = 2.0}, expect = [{status = 200}, {json = "choices.0.message.content", ne = "${base}"}, {json = "choices.0.message.content", distinct_ratio_gte = 0.3}]},
-  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say the word banana over and over, many times in a row."}], max_tokens = 40, temperature = 0, enable_thinking = false, presence_penalty = 8.0}, expect = [{status = 200}, {json = "choices.0.message.content", ne = "${base}"}, {json = "choices.0.message.content", distinct_ratio_gte = 0.3}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say the word banana over and over, many times in a row."}], max_tokens = 40, temperature = 0, enable_thinking = false, presence_penalty = 2.0}, expect = [{status = 200}, {json = "choices.0.message.content", ne = "${base}"}, {json = "choices.0.message.content", distinct_ratio_gte = 0.3}]},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, frequency_penalty = 5.0}, expect = [{status = [400, 422]}]},
 ]
 

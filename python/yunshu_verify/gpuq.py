@@ -18,10 +18,16 @@ MAIN_CHECKOUT = Path(
         "VERIFY_MAIN_CHECKOUT", "/Users/yuhuan/Documents/YuhuanStudio/Yunshu"
     )
 )
+
+
+def default_gpuq_bin(repo_root: Path = REPO_ROOT, main: Path = MAIN_CHECKOUT) -> str:
+    """The queue client of this tree; when the tree is gone (a merged worktree removed under a running session) the main checkout's."""
+    own = repo_root / "scripts/dev/gpuq"
+    return str(own if own.exists() else main / "scripts/dev/gpuq")
+
+
 GPUQ_BIN = (
-    os.environ.get("VERIFY_GPUQ")
-    or os.environ.get("YV_GPUQ")
-    or str(REPO_ROOT / "scripts/dev/gpuq")
+    os.environ.get("VERIFY_GPUQ") or os.environ.get("YV_GPUQ") or default_gpuq_bin()
 )
 TERMINAL = {"done", "failed", "timeout", "stalled", "cancelled", "lost"}
 

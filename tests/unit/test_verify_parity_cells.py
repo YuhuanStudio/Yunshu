@@ -86,7 +86,9 @@ class Toy:
         fields = {} if self.broken else body
         bias = {int(k): v for k, v in (fields.get("logit_bias") or {}).items()}
         fp, pp = fields.get("frequency_penalty", 0), fields.get("presence_penalty", 0)
-        if not self.broken and not -2 <= fp <= 2:
+        if not self.broken and not (
+            -2 <= fp <= 2 and -2 <= pp <= 2
+        ):  # the real API schema bounds both
             return 422, None
         user = body["messages"][-1]["content"]
         if "banana" in user:
