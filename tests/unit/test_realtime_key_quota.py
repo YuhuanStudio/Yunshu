@@ -85,3 +85,29 @@ def test_response_create_past_the_quota_starts_no_generation(store):
     asyncio.run(s._handle_response_create({"type": "response.create"}))
     assert not started and s._active_response is None
     assert sent and sent[-1]["error"]["code"] == "requests_per_day_exceeded"
+
+
+def test_invalid_response_input_releases_the_keys_slot(store):
+    rec, _ = store.create("rt", quotas={"max_concurrent": 1})
+    s, sent = _session(rec.id)
+    for _ in range(3):
+        asyncio.run(
+            s._handle_response_create(
+                {"type": "response.create", "response": {"input": "not a list"}}
+            )
+        )
+        assert sent[-1]["error"]["code"] == "invalid_type"
+    assert store._state[rec.id].inflight == 0
+
+
+def test_failed_response_created_send_releases_the_keys_slot(store):
+    rec, _ = store.create("rt", quotas={"max_concurrent": 1})
+    s, sent = _session(rec.id)
+
+    async def boom(ev):
+        raise ConnectionError("socket closed")
+
+    s.send_event = boom
+    with pytest.raises(ConnectionError):
+        asyncio.run(s._handle_response_create({"type": "response.create"}))
+    assert store._state[rec.id].inflight == 0

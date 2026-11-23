@@ -2141,14 +2141,7 @@ async def _handle_vlm_chat(
         _res = await asyncio.gather(
             *[_vlm_gen_one(i) for i in range(n)], return_exceptions=True
         )
-        _valid = []
-        for r in _res:
-            if isinstance(r, BaseException):
-                logger.error(f"VLM choice generation failed: {r}", exc_info=r)
-            else:
-                _valid.append(r)
-        _valid.sort(key=lambda x: x[0])
-        return _valid
+        return _collect_vlm_choices(_res)
 
     try:
         from ..streaming import run_with_disconnect_guard
@@ -3087,3 +3080,13 @@ def _format_chat_logprobs(
             }
         )
     return {"content": content} if content else None
+
+
+def _collect_vlm_choices(results: list) -> list:
+    """Sort the ``n`` choice results; a failed choice fails the whole request (OpenAI
+    returns ``n`` choices or an error, never fewer choices billed as a success)."""
+    for r in results:
+        if isinstance(r, BaseException):
+            logger.error(f"VLM choice generation failed: {r}", exc_info=r)
+            raise r
+    return sorted(results, key=lambda x: x[0])

@@ -1720,12 +1720,6 @@ class RealtimeSession:
             )
             return
 
-        if not await self._admit_key():
-            return
-        response_id = f"resp_{uuid.uuid4().hex[:16]}"
-        item_id = f"item_{uuid.uuid4().hex[:24]}"
-        self._cancel_idle_timer()
-
         response_config = event.get("response", {})
         if "input" in response_config and not isinstance(
             response_config["input"], list
@@ -1742,6 +1736,12 @@ class RealtimeSession:
                 )
             )
             return
+        if not await self._admit_key():
+            return
+        response_id = f"resp_{uuid.uuid4().hex[:16]}"
+        item_id = f"item_{uuid.uuid4().hex[:24]}"
+        self._cancel_idle_timer()
+
         modalities = response_config.get("modalities", self.session.modalities)
 
         # Validate modalities
@@ -1752,17 +1752,23 @@ class RealtimeSession:
         if not modalities:
             modalities = ["text"]
 
-        await self.send_event(
-            _event(
-                RealtimeEvent.RESPONSE_CREATED,
-                response={
-                    "id": response_id,
-                    "object": "realtime.response",
-                    "status": "in_progress",
-                    "modalities": modalities,
-                },
+        try:
+            await self.send_event(
+                _event(
+                    RealtimeEvent.RESPONSE_CREATED,
+                    response={
+                        "id": response_id,
+                        "object": "realtime.response",
+                        "status": "in_progress",
+                        "modalities": modalities,
+                    },
+                )
             )
-        )
+        except BaseException:
+            # the done-callback that settles the slot does not exist yet
+            if self._key_id:
+                self._settle_key()
+            raise
 
         self._last_usage = (0, 0)
         # fresh response -> no terminal response.done yet. Reset here, not only in the
