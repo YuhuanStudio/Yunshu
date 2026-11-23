@@ -85,7 +85,7 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "4 linear",
         "b",
         "PU-6",
-        "row-exact head linear, one of five row-exact routes",
+        "row-exact head linear (stock-bits head of a tied quantized embedding): the lane head is row-invariant but needs its own tiled embedding copy (+175 MB on qwen2.5-3b, 0 decode gain, measured 2026-11-24 b30i-3b), so the tied head keeps row_exact over embedding_as_linear",
     ),
     "yunshu_engine/kernels/window_rows.py::install": (
         "4 linear",

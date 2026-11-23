@@ -1336,6 +1336,32 @@
   },
   "exclusions": [
     {
+      "id": "generic-rows-serial-by-state",
+      "a": "generic-layer decode rows in lockstep (shared projections)",
+      "b": "rows with per-forward global state: row adapters, rope state, hyper-connection taps, a hidden-state drafter, row timing",
+      "kind": "fundamental",
+      "ev": [
+        [
+          "python/yunshu_engine/round_driver/generic.py",
+          "def _lockstep_refusal"
+        ]
+      ],
+      "why": "lockstep interleaves the rows as coroutines inside one upstream forward each; a row whose forward reads or writes global state (the adapter selected around its call, the model's rope deltas, hc tap buffers, a drafter that needs this row's hidden states, a timer around its own eval) would see another row's state at a park point, so it runs its own call to the end; each such multi-row round is counted as generic_rows_serial_<reason>"
+    },
+    {
+      "id": "generic-rows-serial-windows",
+      "a": "generic-layer decode rows in lockstep (shared projections)",
+      "b": "windows longer than one token (drafter / grammar rows)",
+      "kind": "unimplemented",
+      "ev": [
+        [
+          "python/yunshu_engine/round_driver/generic.py",
+          "\"window_rows\""
+        ]
+      ],
+      "why": "row_lockstep parks one-position projections only (x.size == K); a window row needs the shared call at sum(S) rows through row_exact plus a GPU identity run on gemma4 / glm5 first (MODV2 R-1.4 follow-up); counted as generic_rows_serial_window_rows"
+    },
+    {
       "id": "xtc-off-spec",
       "a": "XTC sampling",
       "b": "speculative lane",

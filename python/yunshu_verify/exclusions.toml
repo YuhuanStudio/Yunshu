@@ -4790,3 +4790,18 @@ reason = "clear_group_sums resets verify-kernel scratch (moved verbatim from the
 owner = "line-modm"
 expires = 2027-01-31
 tests = ["tests/unit/test_composed_layer.py::test_every_stage_is_called_with_the_layer_first"]
+
+[[exclude]]
+id = "exclusion:generic-rows-serial-by-state"
+kind = "unit-tested"
+tests = ["tests/unit/test_row_lockstep.py::test_a_multi_row_round_that_runs_serially_is_counted_with_its_reason"]
+reason = "rows with per-forward global state (row adapters, rope state, taps, hidden drafter, row timing) run their own call by design; the refusal reason is counted"
+owner = "line-modv2"
+expires = 2027-01-31
+
+[[exclude]]
+id = "exclusion:generic-rows-serial-windows"
+kind = "unimplemented-gap"
+reason = "S>1 window rows are not yet shared in lockstep (needs the row-exact window contract and a gemma4 / glm5 GPU identity run); counted as generic_rows_serial_window_rows"
+owner = "line-modv2"
+expires = 2026-12-31
