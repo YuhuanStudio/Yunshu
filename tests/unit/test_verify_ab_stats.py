@@ -177,13 +177,17 @@ def test_base_vs_cand_logprob_difference_is_drift_not_failure():
 
 # -- applicability and capture job ------------------------------------------------------------------------------------------
 def _gemma_dir(tmp_path):
-    (tmp_path / "config.json").write_text(json.dumps({"model_type": "gemma4"}))
+    """A config the capture cannot place: no model_type (every named family, gemma4 and dense qwen2 included, is the generic layer's)."""
+    (tmp_path / "config.json").write_text(json.dumps({"architectures": ["Gemma4ForConditionalGeneration"]}))
     return tmp_path
 
 
 def test_kld_is_not_applicable_to_a_family_without_prefill_hooks(tmp_path):
     reason = abkld.applicable(str(_gemma_dir(tmp_path)), decode=False)
-    assert reason and "gemma4" in reason
+    assert reason and "no hooks" in reason
+    (tmp_path / "config.json").write_text(json.dumps({"model_type": "qwen2"}))
+    assert abkld.applicable(str(tmp_path), decode=False) is None  # a dense text model has prefill hooks (generic layer)
+    _gemma_dir(tmp_path)
     # decode capture is architecture-free (teacher-forced steps through the decode taps)
     assert abkld.applicable(str(tmp_path), decode=True) is None
 
@@ -200,7 +204,7 @@ def test_kld_applicability_runs_on_a_plain_interpreter(tmp_path):
         [sys.executable, "-S", "-c", code], capture_output=True, text=True, timeout=120
     )
     assert out.returncode == 0, out.stderr[-2000:]
-    assert "gemma4" in out.stdout
+    assert "no hooks" in out.stdout
 
 
 def test_kld_capture_job_serves_the_candidate_interpreter(tmp_path):

@@ -197,7 +197,11 @@ def test_capture_detects_the_architecture_and_fails_closed(tmp_path):
     ):
         (tmp_path / "config.json").write_text(json.dumps({"model_type": kind}))
         assert capture.detect_arch(str(tmp_path)) == arch
-    (tmp_path / "config.json").write_text(json.dumps({"model_type": "llama"}))
+    # every other model_type is the generic layer's (prefill capture included: 11-24, a dense qwen2 slice had no reference check)
+    for kind in ("llama", "qwen2", "qwen3", "gemma3_text"):
+        (tmp_path / "config.json").write_text(json.dumps({"model_type": kind}))
+        assert capture.detect_arch(str(tmp_path)) == "generic"
+    (tmp_path / "config.json").write_text(json.dumps({}))
     with pytest.raises(RuntimeError, match="no hooks"):
         capture.detect_arch(str(tmp_path))
 
@@ -298,8 +302,7 @@ def test_detect_arch_is_generic_for_decode_capture_only(tmp_path):
 
     (tmp_path / "config.json").write_text(json.dumps({"model_type": "llama"}))
     assert capture.detect_arch(str(tmp_path), decode=True) == "generic"
-    with pytest.raises(RuntimeError, match="no hooks"):
-        capture.detect_arch(str(tmp_path))
+    assert capture.detect_arch(str(tmp_path)) == "generic"  # prefill capture is generic too (install_generic_prefill)
 
 
 def test_text_fast_path_decode_capture_records_teacher_forced_logprobs(
@@ -391,8 +394,8 @@ def test_capture_run_entry_point_takes_generic_arch_for_decode_only(
     assert json.loads((tmp_path / "out128.jsonl").read_text().splitlines()[-1])[
         "complete"
     ]
-    with pytest.raises(RuntimeError, match="no hooks"):
-        capture.run(args(0))
+    capture.run(args(0))  # prefill capture takes the generic arch as well
+    assert json.loads((tmp_path / "out0.jsonl").read_text().splitlines()[-1])["complete"]
 
 
 def test_hooked_server_argv_is_what_the_yunshu_cli_accepts():
@@ -410,3 +413,63 @@ def test_hooked_server_argv_is_what_the_yunshu_cli_accepts():
     out = CliRunner().invoke(app, ["serve", "--help"]).output
     for flag in ("-m", "--host", "--port", "--set"):
         assert flag in out
+
+
+def test_generic_prefill_capture_records_every_position_of_a_dense_text_model(tmp_path, monkeypatch):
+    """11-24: kld_ref had no hooks for qwen2 / any dense model. The generic layer's own model calls (the prompt chunk, then the last
+    prompt token) are tapped: the window holds the top-K log-probs of EVERY position, equal to one full forward of the model."""
+    from types import SimpleNamespace
+
+    import mlx.core as mx
+    import numpy as np
+    from kldcap import capture
+    from mlx_lm.models import llama
+    from mlx_lm.models.cache import make_prompt_cache
+
+    from yunshu_engine.round_driver import driver as rd
+    from yunshu_engine.round_driver import generic as gen
+
+    previous = mx.default_device()
+    mx.set_default_device(mx.cpu)
+    try:
+        mx.random.seed(0)
+        model = llama.Model(
+            llama.ModelArgs(
+                model_type="llama", hidden_size=32, num_hidden_layers=2, intermediate_size=64,
+                num_attention_heads=2, num_key_value_heads=2, rms_norm_eps=1e-5, vocab_size=64,
+                max_position_embeddings=512,
+            )
+        )  # fmt: skip
+        mx.eval(model.parameters())
+        ids = [5 + (7 * i) % 50 for i in range(40)]
+        row = SimpleNamespace(cache=make_prompt_cache(model))
+
+        def fake_call(lm, row, tokens, **kw):
+            return model(tokens, cache=row.cache)
+
+        events = []
+        monkeypatch.setattr(gen, "_call", fake_call)
+        monkeypatch.setattr(rd.RoundDriver, "_prefill_step", lambda self, *a, **k: list(events))
+        expect = tmp_path / "_current.json"
+        expect.write_text(json.dumps(dict(wid="w0")))
+        capture.install_generic_prefill("base", expect, tmp_path, [0])
+        mx.eval(gen._call(None, row, mx.array(ids[:-1], dtype=mx.int32)[None]))  # the chunk
+        mx.eval(gen._call(None, row, mx.array(ids[-1:], dtype=mx.int32)[None]))  # the last prompt token
+        events.append(1)  # the first token left: the prompt phase is over
+        rd.RoundDriver._prefill_step(None)
+        full = model(mx.array(ids, dtype=mx.int32)[None])[0].astype(mx.float32)
+        lp = full - mx.logsumexp(full, axis=-1, keepdims=True)
+        win = np.load(tmp_path / "w0.npz")
+        assert win["tokens"].tolist() == ids and win["lp"].shape == (len(ids), capture.K)
+        top = mx.sort(lp, axis=-1)[:, -capture.K :][:, ::-1]
+        np.testing.assert_allclose(win["lp"], np.array(top), atol=1e-4)
+        assert not expect.exists()
+        # a span that does not continue the recorded prompt (a restored prefix) writes nothing
+        expect.write_text(json.dumps(dict(wid="w1")))
+        events.clear()
+        gen._call(None, row, mx.array(ids[:4], dtype=mx.int32)[None])
+        events.append(1)
+        rd.RoundDriver._prefill_step(None)
+        assert not (tmp_path / "w1.npz").exists()
+    finally:
+        mx.set_default_device(previous)

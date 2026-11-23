@@ -126,9 +126,10 @@ def _eligible(queries, keys, values, block_indices, kw) -> bool:
 
 
 def detect_arch(model_dir: str, decode: bool = False) -> str:
-    """The architecture family the capture hooks know. Anything else fails closed, except that decode capture
-    (teacher-forced T=1 steps) is architecture-free: it taps the round driver's draw and the text fast path's
-    sampler, so it serves every other mlx-lm / mlx-vlm model as ``generic``."""
+    """The architecture family the capture hooks know. Every other mlx-lm / mlx-vlm model is ``generic``: decode capture
+    (teacher-forced T=1 steps) taps the round driver's draw and the text fast path's sampler, and prefill capture taps the
+    generic layer's own model call (``install_generic_prefill``), so a dense text model (qwen2, llama, ...) gets its
+    reference check too. A config with no model_type at all fails closed."""
     config = json.loads((Path(model_dir) / "config.json").read_text())
     kind = config.get("model_type") or config.get("text_config", {}).get("model_type")
     from yunshu_engine.arch.qwen4.family import is_qwen4_type
@@ -137,7 +138,7 @@ def detect_arch(model_dir: str, decode: bool = False) -> str:
         return "qwen4"
     if kind in ("qwen3_5", "qwen3_5_moe", "qwen3_5_text", "qwen3_5_moe_text"):
         return "qwen3_5"
-    if decode:
+    if kind or decode:  # decode capture is architecture-free; prefill capture needs a model_type to name the family
         return "generic"
     raise RuntimeError(f"kld capture has no hooks for model_type {kind!r}")
 
@@ -199,35 +200,11 @@ def exact_gdn(arch: str) -> None:
         raise RuntimeError(f"kld reference: no gated_delta module to patch for {arch}")
 
 
-def install(arm: str, arch: str = "qwen4") -> None:
+def make_recorder(arm: str, arch: str, outdir: Path, expect_file: Path, ref_calls: list):
+    """``(state, record, write_window, reset)`` of one capture arm: ``record(inputs, hidden, head)`` accumulates the top-k log-probs of a
+    prompt segment (``head`` maps the hidden states to logits), ``write_window`` saves the finished window as ``<wid>.npz``."""
     import mlx.core as mx
-    from mlx_vlm.generate.ar import PromptProcessingBatch
 
-    if arch == "generic":
-        if not os.environ.get("KLD_DECODE"):
-            raise RuntimeError("generic arch supports decode capture only")
-        outdir = Path(os.environ["KLD_CACHE_DIR"])
-        ref_calls = [0]
-        if arm == "ref":
-            upcast_attention(ref_calls)
-        install_decode(arm, outdir / "_current.json", outdir, ref_calls)
-        return
-    if arch == "qwen4":
-        from yunshu_engine.arch.qwen4.family import qwen4_first_module
-
-        l4 = qwen4_first_module("language")
-        if l4 is None:
-            raise RuntimeError("no mlx-vlm language module for the Qwen4 family")
-    elif arch == "qwen3_5":
-        from mlx_vlm.models.qwen3_5 import (
-            language as l4,
-        )  # same hook names: LanguageModel and the *Model body
-    else:
-        raise RuntimeError(f"no capture hooks for {arch}")
-    body_class = l4.Qwen4ExpModel if arch == "qwen4" else l4.Qwen3_5Model
-
-    outdir = Path(os.environ["KLD_CACHE_DIR"])
-    expect_file = outdir / "_current.json"
     state: dict = {
         "lm": None,
         "tokens": [],
@@ -239,40 +216,6 @@ def install(arm: str, arch: str = "qwen4") -> None:
         "bad": False,
     }
 
-    ref_calls = [
-        0
-    ]  # forwards the reference attention replaced (saved with each window)
-
-    if arm == "ref":
-        upcast_attention(ref_calls)
-        exact_gdn(arch)
-    if arm == "ref" and arch == "qwen4":
-        original = l4.dispatch_qsa_attention
-
-        def dispatch(queries, keys, values, block_indices, query_ends, **kw):
-            if _eligible(queries, keys, values, block_indices, kw):
-                ref_calls[0] += 1
-                return reference_attend(
-                    queries, keys, values, block_indices, query_ends, float(kw["scale"])
-                )
-            return original(queries, keys, values, block_indices, query_ends, **kw)
-
-        l4.dispatch_qsa_attention = dispatch
-    elif arm == "cand":
-        pass  # the candidate's own flags arrive through the environment
-
-    if os.environ.get("KLD_DECODE"):
-        install_decode(arm, expect_file, outdir, ref_calls)
-        return  # decode capture replaces the prefill hooks: the prompt phase is not recorded
-
-    lm_call = l4.LanguageModel.__call__
-
-    def language_model_call(self, *args, **kwargs):
-        state["lm"] = self
-        return lm_call(self, *args, **kwargs)
-
-    l4.LanguageModel.__call__ = language_model_call
-    model_call = body_class.__call__
 
     def record(inputs, hidden, head=None):
         if head is None:
@@ -306,22 +249,6 @@ def install(arm: str, arch: str = "qwen4") -> None:
             state["carry"] = (logits[-1], lse[-1, 0])
         state["tokens"].extend(tok_np)
 
-    def qwen4_model_call(self, inputs, *args, **kwargs):
-        out = model_call(self, inputs, *args, **kwargs)
-        if (
-            state["lm"] is not None
-            and not state.get(
-                "in_driver"
-            )  # the driver hook records this forward itself
-            and inputs.shape[0] == 1
-            and expect_file.exists()
-        ):
-            state["active"] = True
-            record(inputs, out)
-        return out
-
-    body_class.__call__ = qwen4_model_call
-
     def write_window() -> None:
         import numpy as np
 
@@ -350,6 +277,93 @@ def install(arm: str, arch: str = "qwen4") -> None:
             tokens=[], ids=[], lp=[], next=[], carry=None, active=False, bad=False
         )
 
+    return state, record, write_window, reset
+
+
+def install(arm: str, arch: str = "qwen4") -> None:
+    import mlx.core as mx
+    from mlx_vlm.generate.ar import PromptProcessingBatch
+
+    if arch == "generic":
+        outdir = Path(os.environ["KLD_CACHE_DIR"])
+        ref_calls = [0]
+        if arm == "ref":
+            upcast_attention(ref_calls)
+        if os.environ.get("KLD_DECODE"):
+            install_decode(arm, outdir / "_current.json", outdir, ref_calls)
+        else:
+            install_generic_prefill(arm, outdir / "_current.json", outdir, ref_calls)
+        return
+    if arch == "qwen4":
+        from yunshu_engine.arch.qwen4.family import qwen4_first_module
+
+        l4 = qwen4_first_module("language")
+        if l4 is None:
+            raise RuntimeError("no mlx-vlm language module for the Qwen4 family")
+    elif arch == "qwen3_5":
+        from mlx_vlm.models.qwen3_5 import (
+            language as l4,
+        )  # same hook names: LanguageModel and the *Model body
+    else:
+        raise RuntimeError(f"no capture hooks for {arch}")
+    body_class = l4.Qwen4ExpModel if arch == "qwen4" else l4.Qwen3_5Model
+
+    outdir = Path(os.environ["KLD_CACHE_DIR"])
+    expect_file = outdir / "_current.json"
+    ref_calls = [
+        0
+    ]  # forwards the reference attention replaced (saved with each window)
+    state, record, write_window, reset = make_recorder(
+        arm, arch, outdir, expect_file, ref_calls
+    )
+
+    if arm == "ref":
+        upcast_attention(ref_calls)
+        exact_gdn(arch)
+    if arm == "ref" and arch == "qwen4":
+        original = l4.dispatch_qsa_attention
+
+        def dispatch(queries, keys, values, block_indices, query_ends, **kw):
+            if _eligible(queries, keys, values, block_indices, kw):
+                ref_calls[0] += 1
+                return reference_attend(
+                    queries, keys, values, block_indices, query_ends, float(kw["scale"])
+                )
+            return original(queries, keys, values, block_indices, query_ends, **kw)
+
+        l4.dispatch_qsa_attention = dispatch
+    elif arm == "cand":
+        pass  # the candidate's own flags arrive through the environment
+
+    if os.environ.get("KLD_DECODE"):
+        install_decode(arm, expect_file, outdir, ref_calls)
+        return  # decode capture replaces the prefill hooks: the prompt phase is not recorded
+
+    lm_call = l4.LanguageModel.__call__
+
+    def language_model_call(self, *args, **kwargs):
+        state["lm"] = self
+        return lm_call(self, *args, **kwargs)
+
+    l4.LanguageModel.__call__ = language_model_call
+    model_call = body_class.__call__
+
+    def qwen4_model_call(self, inputs, *args, **kwargs):
+        out = model_call(self, inputs, *args, **kwargs)
+        if (
+            state["lm"] is not None
+            and not state.get(
+                "in_driver"
+            )  # the driver hook records this forward itself
+            and inputs.shape[0] == 1
+            and expect_file.exists()
+        ):
+            state["active"] = True
+            record(inputs, out)
+        return out
+
+    body_class.__call__ = qwen4_model_call
+
     generate = PromptProcessingBatch.generate
 
     def finish(self, *args, **kwargs):
@@ -361,6 +375,44 @@ def install(arm: str, arch: str = "qwen4") -> None:
 
     PromptProcessingBatch.generate = finish
     install_driver(state, record, write_window, reset, expect_file)
+
+
+def install_generic_prefill(arm: str, expect_file: Path, outdir: Path, ref_calls: list) -> None:
+    """Prefill capture for every model the round driver's generic layer serves (dense qwen2 / llama / gemma text, ...): each span the
+    layer pushes through the model (``generic._call``: the prompt chunk, then the last prompt token) hands its full logits ``[1, T, V]``
+    to the shared recorder, in prompt order; the window is written when ``_prefill_step`` emits the row's first token. A span that does
+    not continue the recorded prompt (an APC-restored prefix, an interleaved row) marks the window bad: nothing is written, so the run
+    fails closed (the same rule as the Qwen hooks)."""
+    from yunshu_engine.round_driver import driver as rd
+    from yunshu_engine.round_driver import generic as gen
+
+    state, record, write_window, reset = make_recorder(arm, "generic", outdir, expect_file, ref_calls)
+    original = gen._call
+
+    def hooked_call(lm, row, *args, **kwargs):
+        offset = _cache_offset(row.cache) if expect_file.exists() else None
+        out = original(lm, row, *args, **kwargs)
+        if expect_file.exists() and args:
+            if offset != len(state["tokens"]):
+                state["bad"] = True
+            elif not state["bad"]:
+                state["active"] = True
+                record(args[0], gen._logits_of(out), head=lambda h: h)
+        return out
+
+    gen._call = hooked_call
+    prefill_step = rd.RoundDriver._prefill_step
+
+    def hooked_prefill_step(self, *a, **kw):
+        events = prefill_step(self, *a, **kw)
+        if state["active"] or state["bad"]:
+            if events:  # the first token left: the prompt phase is over
+                if state["active"] and not state["bad"]:
+                    write_window()
+                reset()
+        return events
+
+    rd.RoundDriver._prefill_step = hooked_prefill_step
 
 
 def topk_record(logits, forced_next: int | None = None):

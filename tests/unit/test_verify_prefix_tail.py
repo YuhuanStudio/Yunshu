@@ -60,3 +60,28 @@ def test_fit_targets_leaves_room_for_the_tail_of_a_prefix_cell():
     ws = [ps.Workload("ttft_prefix", 8192, 40), ps.Workload("ttft_cold", 1024, 8)]
     fitted = ps.fit_targets(ws, count, tail_margin=32)
     assert fitted[8192][1] <= 8192 - 32 and fitted[1024][1] > 1024 - 32 - 40
+
+
+def test_a_tail_over_one_piece_is_not_applicable_not_a_failure(monkeypatch):
+    """11-24: on families whose prefix cache restores at coarse checkpoints the fresh tail is thousands of tokens; that is a property of the
+    model, so the cell is listed as not applicable and no longer makes every speed suite INCONCLUSIVE."""
+    s, _ = sampler(monkeypatch, prompt_tokens=8128 + 2017)
+    with pytest.raises(ps.NotApplicable, match="not applicable"):
+        s.sample(ps.Workload("ttft_prefix", 8192, 40), "n1")
+
+    class Arm:
+        def sample(self, w, nonce):
+            if w.kind == "ttft_prefix":
+                raise ps.NotApplicable("ttft_prefix@8k: the fresh tail was 2017 tokens")
+            return {"ttft_ms": 100.0, "decode_tps": 50.0, "cached": 0, "wall_ms": 101.0, "completion_tokens": 1, "prompt_tokens": 100}
+
+        def enter(self):
+            pass
+
+    ws = [ps.Workload("ttft_prefix", 8192, 40)]
+    run, rows = ps.run_pairs({"base": Arm(), "cand": Arm()}, ws, budget_s=5.0)
+    assert rows[0]["verdict"] == "invalid" and rows[0]["na"] is True
+    assert ps.overall(rows) == ("PASS", [])
+    # a genuine failure of the same cell still makes the run INCONCLUSIVE
+    rows[0].pop("na")
+    assert ps.overall(rows)[0] == "INCONCLUSIVE"

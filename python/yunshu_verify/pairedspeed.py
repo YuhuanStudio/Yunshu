@@ -291,6 +291,12 @@ def count_tokens(client, model: str, text: str) -> int:
     return int(r.json()["input_tokens"])
 
 
+class NotApplicable(RuntimeError):
+    """A cell the model cannot measure by its own design, not a failed measurement (a prefix cell on a family whose prefix cache restores only
+    at coarse checkpoints: the fresh tail is thousands of tokens, never one 64-token piece). The cell is listed in the verdict as not applicable
+    and does not make the run INCONCLUSIVE."""
+
+
 PIECE_TOKENS = 64  # the engine prefills a tail in 64-token pieces: each piece is one pass over the weights (27B: +50 ms)
 PREFIX_TAIL_MARGIN = 32  # tokens left under a prefix cell's target for the warm prompt's own header and the tail
 TAIL_WORDS = ("alpha", "bravo", "cedar", "delta", "ember", "frost", "grove", "haven", "ivory", "jolly", "karma", "lemon", "mango", "noble", "ocean", "piano")  # fmt: skip
@@ -983,8 +989,9 @@ class Sampler:
                     f"{w.name}: a cached prefix plus a fresh tail reported cached_tokens=0"
                 )
             if r["prompt_tokens"] - r["cached"] > PIECE_TOKENS:
-                raise RuntimeError(
-                    f"{w.name}: the fresh tail was {r['prompt_tokens'] - r['cached']} tokens, over one {PIECE_TOKENS}-token piece (a second weight pass would be timed)"
+                raise NotApplicable(
+                    f"{w.name}: the fresh tail was {r['prompt_tokens'] - r['cached']} tokens, over one {PIECE_TOKENS}-token piece (a second weight pass would be timed): "
+                    "this family's prefix cache restores only at coarse checkpoints, so the cell is not applicable"
                 )
             return r
         raise ValueError(w.kind)
@@ -999,6 +1006,9 @@ class Run:
         default_factory=dict
     )  # the client wall time next to it
     stopped: dict[str, str] = field(default_factory=dict)
+    na: set[str] = field(
+        default_factory=set
+    )  # workloads that cannot be measured on this model by design (NotApplicable): a subset of ``failed``
     failed: dict[str, str] = field(
         default_factory=dict
     )  # a workload whose sample was not what its name says (cached 0, a short generation, no header)
@@ -1154,6 +1164,8 @@ def run_chunk(
                     )
                 except RuntimeError as exc:
                     run.failed[w.name] = str(exc)[:300]
+                    if isinstance(exc, NotApplicable):
+                        run.na.add(w.name)
     for w in list(live):
         if w.name in run.failed:
             live.remove(w)
@@ -1232,6 +1244,8 @@ def run_pairs(
                 RuntimeError
             ) as exc:  # this workload cannot be measured; the others go on
                 run.failed[w.name] = str(exc)[:300]
+                if isinstance(exc, NotApplicable):
+                    run.na.add(w.name)
                 live.remove(w)
         block += 1
         if block % CHECK_EVERY == 0 or any(
@@ -1253,6 +1267,8 @@ def run_pairs(
         row = summarize(w, p["base"], p["cand"], tol_pct, chunk, run.res.get(w.name))
         if w.name in run.failed:
             row = {**row, "verdict": "invalid", "why": run.failed[w.name]}
+            if w.name in run.na:
+                row["na"] = True  # not applicable to this model: listed, never INCONCLUSIVE
         row["stopped"] = run.stopped.get(w.name, "")
         wb, wc = run.wall[w.name]["base"], run.wall[w.name]["cand"]
         if wb and wc:
@@ -1291,7 +1307,7 @@ def overall(rows: list[dict]) -> tuple[str, list[str]]:
     inv = [
         f"{r['metric']}: not measurable: {r['why']}"
         for r in rows
-        if r["verdict"] == "invalid"
+        if r["verdict"] == "invalid" and not r.get("na")
     ]
     inc = (
         void_drift
