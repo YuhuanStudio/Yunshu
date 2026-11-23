@@ -196,12 +196,12 @@ def test_identity_negative_control_repeat_differs_from_cold():
     assert any("repeat vs cold: tokens differ at position 2" in r for r in out.reasons)
 
 
-def test_long_ladder_negative_control_wrong_recall():
+def _ladder_routes(reply):
     # a 64K rung whose reply names volume 1 where the asked shelf's volume is 19050: recall is wrong, the rung FAILs
     budget = 65536 - 160 - 64
     mem = {
         "mlx": {"active_bytes": 1 << 30, "peak_bytes": 1 << 30, "cache_bytes": 0},
-        "process": {"footprint_bytes": 1 << 30},
+        "process": {"footprint_bytes": 1 << 30, "compressed_bytes": 0},
         "owners": [],
         "total_gb": 64,
     }
@@ -210,12 +210,26 @@ def test_long_ladder_negative_control_wrong_recall():
             body={"yunshu": {"context": {"effective": 131072}}}
         ),
         ("POST", "/v1/messages/count_tokens"): Resp(body={"input_tokens": budget}),
-        ("POST", "/v1/chat/completions"): chat(["1", "\n", "2"]),
+        ("POST", "/v1/chat/completions"): chat(reply),
         ("GET", "/v1/yunshu/memory"): Resp(body=mem),
         ("GET", "/debug/memory-census"): Resp(body={"holders": []}),
     }
+    return routes
+
+
+def test_long_ladder_negative_control_wrong_recall():
+    routes = _ladder_routes(["1", "\n", "2"])
     out = run({"kind": "long_ladder", "rungs": [65536], "idle_s": 0}, routes)
     assert out.status == "FAIL"
     assert any(
         "rung 65536: recall wrong: shelf 2721 volume 19050" in r for r in out.reasons
     )
+
+
+def test_long_ladder_wrong_recall_fixture_is_decidable_with_a_right_answer():
+    # the twin of the control above: same fixture, right recall; without process.compressed_bytes the fixture could only end INCONCLUSIVE
+    out = run(
+        {"kind": "long_ladder", "rungs": [65536], "idle_s": 0},
+        _ladder_routes(["19050"]),
+    )
+    assert out.status == "PASS", (out.status, out.reasons)
