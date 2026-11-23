@@ -389,6 +389,24 @@ def _keep_tail(row: Any, rows: mx.array) -> None:
     row.state.tail = tail[-keep:]
 
 
+def seed_media_rope(lm: Any, row: Any, feats: PromptFeatures) -> None:
+    """The mRoPE state of a media prompt restored from the prefix cache, for a model that keeps it on itself.
+
+    A model whose ``get_input_embeddings`` stores ``_position_ids`` / ``_rope_deltas`` on the language model (the
+    Qwen3-VL style, an OCR checkpoint among them) and returns no ``rope_deltas`` kwarg would number a restored prompt's suffix from zero and lose the
+    image's position shift: the whole prompt's index is rebuilt here from its ids and grids, as the cold prefill's first
+    chunk does, so the suffix runs at its true positions (hit == cold)."""
+    get_index = getattr(lm, "get_rope_index", None)
+    if get_index is None or not hasattr(lm, "_position_ids"):
+        return
+    ids = mx.array(row.req.ids, dtype=mx.int32)[None]
+    position_ids, deltas = get_index(
+        ids, feats.kwargs.get("image_grid_thw"), feats.kwargs.get("video_grid_thw"), None
+    )
+    row.state.saved["_position_ids"] = position_ids
+    row.state.saved["_rope_deltas"] = deltas
+
+
 def prefill(
     lm: Any, row: Any, start: int, end: int, only: PrefillOnly | None = None
 ) -> mx.array | None:
@@ -408,6 +426,8 @@ def prefill(
             row.state.saved["_rope_deltas"] = delta
         elif not getattr(row.req, "media", False):
             row.state.saved["_rope_deltas"] = mx.zeros((1, 1), dtype=mx.int32)
+        else:
+            seed_media_rope(lm, row, feats)
     n = len(row.req.ids)
     final = end == n
     stop = end - 1 if final else end

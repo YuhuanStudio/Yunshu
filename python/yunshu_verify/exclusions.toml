@@ -4806,3 +4806,45 @@ tests = ["tests/unit/test_window_lockstep_gain.py::test_lockstep_windows_save_at
 reason = "lockstep for S>1 windows saves at most ~24% of a projection (row-exact cost is linear in rows); measured from the frozen contract table, one upstream call per row stays"
 owner = "line-modv2"
 expires = 2027-01-31
+
+[[exclude]]
+id = "feature:apc_prefix_cache@ocr"
+kind = "unimplemented-gap"
+reason = "proven by a real-checkpoint research probe (scripts/research/ocr_probe.py, modv2-gap-ocr5; Flash-Next: the modm-g2c / modm-g1 apc_hit_equals_cold runs); no verify cell runs it yet"
+owner = "line-verify2"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:cancel@ocr"
+kind = "unimplemented-gap"
+reason = "proven by a real-checkpoint research probe (scripts/research/ocr_probe.py, modv2-gap-ocr5; Flash-Next: the modm-g2c / modm-g1 apc_hit_equals_cold runs); no verify cell runs it yet"
+owner = "line-verify2"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:gc_policy@ocr"
+kind = "unimplemented-gap"
+reason = "proven by a real-checkpoint research probe (scripts/research/ocr_probe.py, modv2-gap-ocr5; Flash-Next: the modm-g2c / modm-g1 apc_hit_equals_cold runs); no verify cell runs it yet"
+owner = "line-verify2"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:kv_precision@ocr"
+kind = "unimplemented-gap"
+reason = "proven by a real-checkpoint research probe (scripts/research/ocr_probe.py, modv2-gap-ocr5; Flash-Next: the modm-g2c / modm-g1 apc_hit_equals_cold runs); no verify cell runs it yet"
+owner = "line-verify2"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:prefill_stride_rule@ocr"
+kind = "unimplemented-gap"
+reason = "proven by a real-checkpoint research probe (scripts/research/ocr_probe.py, modv2-gap-ocr5; Flash-Next: the modm-g2c / modm-g1 apc_hit_equals_cold runs); no verify cell runs it yet"
+owner = "line-verify2"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:split_invariant_prefill@arch:flashnext"
+kind = "unimplemented-gap"
+reason = "proven by a real-checkpoint research probe (scripts/research/ocr_probe.py, modv2-gap-ocr5; Flash-Next: the modm-g2c / modm-g1 apc_hit_equals_cold runs); no verify cell runs it yet"
+owner = "line-verify2"
+expires = 2027-01-31

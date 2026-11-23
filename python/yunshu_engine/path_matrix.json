@@ -1702,8 +1702,8 @@
   },
   "gap_budget": 1,
   "gap_budget_reason": "2 -> 1 (MODV2 2026-11-24):  3 -> 2 (O23-6): draft_vocab@batch engaged with the measured exclusion draft-vocab-multi-row-mtp (multi-row use is neutral). Left: draft_family_coverage@generic (blocked on memory), split_invariant_prefill@generic (blocked on SPLIT). 2 -> 4 (NAX census 2026-11-19, lead request): nax_linear@batch and @generic are recorded gaps (Flash-Next dense conversion belongs to slice K; drafters, MTP head, vision tower and generic stock paths need a kernel trace or a conversion). 4 -> 2 (NAX trace 2026-11-19): nax_linear@batch and @generic are measured exclusions (stock MLX dispatches NAX at every prefill-size op); the Flash-Next column keeps one gap (narrow-N tails, slice K).",
-  "gap_budget_all": 100,
-  "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR). 130 -> 103 (OMNI-4): the omni_speech column re-judged against the driver-row code: 43 -> 16 gap cells (9 engaged, 18 moved to na, 13 missing and 3 partial stay with updated reasons) 103 -> 111 (no code-only engaged claims): 8 omni_speech cells with no run evidence are partial until an Omni run shows their counter. 111 -> 110 (MODV2 2026-11-24): split_invariant_prefill@generic closed by deleting the generic split stack (measured warm TTFT cost). 110 -> 101 (MODV2 2026-11-24): the omni_speech partial cells proven by real Qwen3-Omni runs (7 engaged, 2 na by host); see the cells for the job labels. 101 -> 100 (MODV2 2026-11-24): Omni video input implemented and run on the real checkpoint (omni_speech media_input engaged).",
+  "gap_budget_all": 89,
+  "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR). 130 -> 103 (OMNI-4): the omni_speech column re-judged against the driver-row code: 43 -> 16 gap cells (9 engaged, 18 moved to na, 13 missing and 3 partial stay with updated reasons) 103 -> 111 (no code-only engaged claims): 8 omni_speech cells with no run evidence are partial until an Omni run shows their counter. 111 -> 110 (MODV2 2026-11-24): split_invariant_prefill@generic closed by deleting the generic split stack (measured warm TTFT cost). 110 -> 101 (MODV2 2026-11-24): the omni_speech partial cells proven by real Qwen3-Omni runs (7 engaged, 2 na by host); see the cells for the job labels. 101 -> 100 (MODV2 2026-11-24): Omni video input implemented and run on the real checkpoint (omni_speech media_input engaged). 100 -> 89 (MODV2 2026-11-24, re-checked against current-main runs): OCR cancel / prefix cache / gc / stride / kv engaged on the real GLM-OCR checkpoint (the OCR column wrongly said OCREngine bypasses the driver: it is a served Engine), image / video / Flash-Next weight_quant_on_load engaged, Flash-Next split_invariant_prefill engaged (hit == cold, max_logprob_delta 0.0), Flash-Next kv_precision refused at load and ragged_kv na.",
   "settings_categories": [
     "speculative",
     "engine",
@@ -1839,22 +1839,23 @@
         "why": "Qwen3.5 layer layout lacks Qwen4 hyper-connections, PLE and QSA; applying that class patch would be incorrect."
       },
       "ragged_kv": {
-        "s": "missing",
-        "why": "ragged_kv.supports() is true only for qwen3_5 attention; Gemma/Qwen4 keep the stock batched KV (only a warning when YUNSHU_KV_PRECISION != bf16)",
-        "owner": "flashnext80",
-        "impact": "medium"
+        "s": "na",
+        "why": "the ragged decode attention family reads Qwen3.5-style attention; Flash-Next's QSA attention has its own KV layout and no user setting selects the ragged kernels (the KV precision setting that would is refused at load, see kv_precision)"
       },
       "kv_precision": {
-        "s": "missing",
-        "why": "YUNSHU_KV_PRECISION is silently a warning on non-Qwen3.5 attention; no KV quantization for Gemma/Qwen4",
-        "owner": "flashnext80",
-        "impact": "medium"
+        "s": "na",
+        "why": "refused at load by design: Flash-Next keeps a bf16 KV (its QSA attention has no quantized layout), and YUNSHU_KV_PRECISION other than bf16 raises a RuntimeError naming the setting instead of a quiet bf16 (gpuq modv2-gap-fnkv3, tiny Flash-Next)"
       },
       "weight_quant_on_load": {
-        "s": "missing",
-        "why": "same (bf16 Gemma/Qwen4 checkpoints are the case it was made for)",
-        "owner": "fnfuse",
-        "impact": "medium"
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/engine_load.py",
+            "engagement.count(\"weight_quant_on_load\")"
+          ]
+        ],
+        "real_check": "gpuq modv2-gap-fnq2 (tiny Flash-Next, YUNSHU_QUANT_MODE=mxfp8: counter 2; the already-quantized checkpoints are left alone)",
+        "why": "the served Engine's load quantizes the language model's projections on every family"
       },
       "prefill_kernels": {
         "s": "na",
@@ -2193,10 +2194,15 @@
         "why": "text-checkpoint layers (mlx-lm models); Flash-Next is served by its own layer"
       },
       "split_invariant_prefill": {
-        "s": "missing",
-        "owner": "modv2",
-        "impact": "high",
-        "why": "Flash-Next's 1-token tail span takes the decode forward and a mid-prompt checkpoint cut changes the span arithmetic (restored vs cold logprobs differ 0.12-0.15, MEMAPC MA-FN-SPLIT, apc_variant_restore p5/p6); a cache hit (or a mid-prompt checkpoint cut) does not equal the plain prefill: the layer's prefill arithmetic depends on where the prompt was cut; closes when MODV2-SPLIT lands the shared prefill-schedule rule (64-aligned checkpoints, no unit tail span, declared through LoadHooks.install_split_prefill) on FN / generic"
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/arch/qwen4/hooks.py",
+            "def install_split_prefill"
+          ]
+        ],
+        "real_check": "ab modm-g2c-qwen3.8-flas-0ad62b5fa74b and modm-g1-qwen3.8-flas-12e7b26bc42f (real Flash-Next apc_hit_equals_cold PASS, max_logprob_delta 0.0); tiny modm-fnapc-aa-393d40e70ea2",
+        "why": "Flash-Next installs the split-invariant prefill (NAX prefill kernels, step-kernel GDN, fixed-tile projections and expert gather, 64-aligned checkpoints); the 0.12-0.15 hit-vs-cold difference measured before fix B (8a3a22ead) is gone on current main"
       },
       "nax_linear": {
         "s": "missing",
@@ -2207,7 +2213,7 @@
     }
   },
   "modality_columns": {
-    "_doc": "Feature x modality audit (phase E0). Columns: image / video (Qwen3.5-family dense VLM, Engine -> round driver packed layer via prepare_media; video frames ride the image path), audio_in (same family; no audio encoder upstream, so every cell but media_input is na), omni_speech (Qwen3-Omni: the Thinker is a round-driver row on a served Engine with a speech tap; the Talker and code2wav run on the MLX thread in omni_talker.py), ocr (OCREngine, ocr_engine.py, stock mlx-vlm generate). Every feature has a cell in every column. engaged needs ev (file + grep string that occurs in the file) and real_check (TODO until the lead's real-server run). missing / partial need owner and impact and why. na needs a physical reason. Unverified means missing. Source: lead/phaseE_plan.md E0, lead/bypass_census_1109.md.",
+    "_doc": "Feature x modality audit (phase E0). Columns: image / video (Qwen3.5-family dense VLM, Engine -> round driver packed layer via prepare_media; video frames ride the image path), audio_in (same family; no audio encoder upstream, so every cell but media_input is na), omni_speech (Qwen3-Omni: the Thinker is a round-driver row on a served Engine with a speech tap; the Talker and code2wav run on the MLX thread in omni_talker.py), ocr (OCREngine, ocr_engine.py: a served Engine, so a round-driver row on the generic layer). Every feature has a cell in every column. engaged needs ev (file + grep string that occurs in the file) and real_check (TODO until the lead's real-server run). missing / partial need owner and impact and why. na needs a physical reason. Unverified means missing. Source: lead/phaseE_plan.md E0, lead/bypass_census_1109.md.",
     "image": {
       "draft_vocab": {
         "s": "partial",
@@ -2418,10 +2424,15 @@
         "real_check": "TODO"
       },
       "weight_quant_on_load": {
-        "s": "missing",
-        "why": "in-memory weight quantization is not applied on the driver load path (same as batch)",
-        "owner": "modal",
-        "impact": "medium"
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/engine_load.py",
+            "engagement.count(\"weight_quant_on_load\")"
+          ]
+        ],
+        "real_check": "gpuq modv2-gap-vlmq2 (Qwen3.5-0.8B VLM, YUNSHU_QUANT_MODE=mxfp8: counter 2, image turn answered 'red')",
+        "why": "the served Engine's load quantizes the language model's projections; the vision tower is left alone"
       },
       "prefill_kernels": {
         "s": "engaged",
@@ -3038,10 +3049,15 @@
         "real_check": "TODO"
       },
       "weight_quant_on_load": {
-        "s": "missing",
-        "why": "in-memory weight quantization is not applied on the driver load path (same as batch)",
-        "owner": "modal",
-        "impact": "medium"
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/engine_load.py",
+            "engagement.count(\"weight_quant_on_load\")"
+          ]
+        ],
+        "real_check": "gpuq modv2-gap-vlmq2 (Qwen3.5-0.8B VLM, YUNSHU_QUANT_MODE=mxfp8: counter 2, image turn answered 'red')",
+        "why": "the served Engine's load quantizes the language model's projections; the vision tower is left alone"
       },
       "prefill_kernels": {
         "s": "engaged",
@@ -4032,43 +4048,43 @@
     "ocr": {
       "draft_vocab": {
         "s": "missing",
-        "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no drafter",
+        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
         "owner": "refactor",
         "impact": "low"
       },
       "draft_topk_tree": {
         "s": "missing",
-        "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no drafter",
+        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
         "owner": "refactor",
         "impact": "low"
       },
       "copy_rounds": {
         "s": "missing",
-        "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no copy drafting",
+        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
         "owner": "refactor",
-        "impact": "medium"
+        "impact": "low"
       },
       "tree_drafts": {
         "s": "missing",
-        "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no tree drafts",
+        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
         "owner": "refactor",
         "impact": "low"
       },
       "cost_aware_depth": {
         "s": "missing",
-        "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no drafter depth control",
+        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
         "owner": "refactor",
         "impact": "low"
       },
       "sampled_spec": {
         "s": "missing",
-        "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no speculative sampling",
+        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
         "owner": "refactor",
         "impact": "low"
       },
       "guided_spec": {
         "s": "missing",
-        "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no guide on the OCR path",
+        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
         "owner": "refactor",
         "impact": "low"
       },
@@ -4092,13 +4108,13 @@
       },
       "spec_under_concurrency": {
         "s": "missing",
-        "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); OCREngine has no concurrency control",
+        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
         "owner": "refactor",
-        "impact": "medium"
+        "impact": "low"
       },
       "batch_invariant_kernels": {
         "s": "missing",
-        "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no spec path to make identical",
+        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
         "owner": "refactor",
         "impact": "low"
       },
@@ -4112,15 +4128,20 @@
       },
       "ragged_kv": {
         "s": "missing",
-        "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); single request per call",
+        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
         "owner": "refactor",
         "impact": "low"
       },
       "kv_precision": {
-        "s": "missing",
-        "why": "YUNSHU_KV_PRECISION is not read on OCREngine",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/ocr_engine.py",
+            "self._vlm.generate"
+          ]
+        ],
+        "real_check": "gpuq modv2-gap-ocr3 (YUNSHU_KV_PRECISION=int8: counter 6)",
+        "why": "OCREngine's Engine reads the KV setting like any generic-layer row"
       },
       "weight_quant_on_load": {
         "s": "missing",
@@ -4135,16 +4156,26 @@
         "impact": "low"
       },
       "apc_prefix_cache": {
-        "s": "missing",
-        "why": "no prefix cache: every call prefills its image",
-        "owner": "refactor",
-        "impact": "medium"
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/ocr_engine.py",
+            "self._vlm.generate"
+          ]
+        ],
+        "real_check": "gpuq modv2-gap-ocr5 (the repeated page equals the first call, text and 1219 tokens; before the mRoPE seed fix the hit answered 687 tokens, jobs ocr3 / ocr4 control)",
+        "why": "OCREngine is a served Engine, so its image prompts take the prefix cache; a restored media prompt rebuilds its mRoPE index (generic.seed_media_rope)"
       },
       "prefill_stride_rule": {
-        "s": "missing",
-        "why": "no checkpoints, so no stride rule",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/ocr_engine.py",
+            "self._vlm.generate"
+          ]
+        ],
+        "real_check": "gpuq modv2-gap-ocr5 (counter 1)",
+        "why": "image prompts checkpoint under the generic stride rule"
       },
       "media_input": {
         "s": "partial",
@@ -4177,10 +4208,19 @@
         "impact": "low"
       },
       "cancel": {
-        "s": "missing",
-        "why": "router disconnect guard returns early but no cancel event reaches the generate call; generation runs to max_tokens=4096",
-        "owner": "refactor",
-        "impact": "high"
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/ocr_engine.py",
+            "cancel_event=cancel_event"
+          ],
+          [
+            "python/yunshu_gateway/routers/ocr.py",
+            "run_with_disconnect_guard"
+          ]
+        ],
+        "real_check": "gpuq modv2-gap-ocr5 (GLM-OCR, a 1816-token page: cancelled 1.5 s into the call returned at 1.51 s with 418 tokens against 1219 for the full call; the next call equals the full one)",
+        "why": "OCREngine forwards cancel_event to Engine.generate (a round-driver row); the route's disconnect guard sets it"
       },
       "ple_ssd_rows": {
         "s": "na",
@@ -4201,10 +4241,15 @@
         "impact": "low"
       },
       "gc_policy": {
-        "s": "missing",
-        "why": "GC policy is installed for the batch runner only",
-        "owner": "refactor",
-        "impact": "medium"
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/ocr_engine.py",
+            "self._vlm.generate"
+          ]
+        ],
+        "real_check": "gpuq modv2-gap-ocr5 (counter 1)",
+        "why": "the served Engine's collector policy"
       },
       "grammar_prewarm": {
         "s": "missing",
@@ -4296,19 +4341,19 @@
       },
       "ngram_spec": {
         "s": "missing",
-        "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no n-gram speculation",
+        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
         "owner": "refactor",
         "impact": "low"
       },
       "draftlm_spec": {
         "s": "missing",
-        "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no draft-LM speculation",
+        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
         "owner": "refactor",
         "impact": "low"
       },
       "gemma4_assistant_spec": {
         "s": "missing",
-        "why": "driver-only feature: OCREngine calls mlx-vlm generate directly, not the round driver (bypass census B1); no Gemma-4 assistant speculation",
+        "why": "OCREngine generates through Engine.generate (a round-driver row on the generic layer, gpuq modv2-gap-ocr5); the OCR route takes an image, a task and a language and exposes no parameter for this feature, and OCR is a parked modality: a detail row, not a missing path",
         "owner": "refactor",
         "impact": "low"
       },

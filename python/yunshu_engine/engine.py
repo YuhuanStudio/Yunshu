@@ -2728,10 +2728,10 @@ class Engine(LoadMixin):
                 "KV precision: %s (decode rows of the packed attention)", precision
             )
         elif precision != "bf16" and not generic_layer:
-            logger.warning(
-                "YUNSHU_KV_PRECISION=%s applies to Qwen3.5-family attention "
-                "only; this model's KV stays bf16",
-                precision,
+            # a setting the packed layer cannot honour fails the load, naming it (never a quiet bf16 KV)
+            raise RuntimeError(
+                f"YUNSHU_KV_PRECISION={precision} is not available for this model on the round driver "
+                "(its attention is not Qwen3.5-family: Flash-Next keeps a bf16 KV); unset it"
             )
         row_mode = None  # the generic layer's row drafter, for the engaged log line
         if generic_layer:
