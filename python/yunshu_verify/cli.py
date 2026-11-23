@@ -611,7 +611,7 @@ def cmd_refequiv(a) -> int:
     if serial:  # two resident copies do not fit the job: one worker at a time, and the reservation is one copy
         argv.append("--serial")
     g = Gpuq()
-    jid = g.submit(refequiv_label(entry["id"], base.commit, cand.commit, tag), ["env", f"PYTHONPATH={tool_tree}/python", *argv], timeout_min=10 + 6 * len(modes),
+    jid = g.submit(refequiv_label(entry["id"], base.commit, cand.commit, tag), ["env", f"PYTHONPATH={tool_tree}/python", *argv], timeout_min=10 + 6 * len(modes) + (20 if serial else 0),
                    mem_gb=float(entry.get("mem_gb", 60)) * (1 if serial else 2), priority=a.priority, quiet=True)  # fmt: skip
     print(
         f"refequiv {base.commit[:8]} -> {cand.commit[:8]} on {entry['id']} ({','.join(modes)}): gpuq job {jid}"
