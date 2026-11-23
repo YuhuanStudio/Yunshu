@@ -55,11 +55,22 @@ class BoundBlocks:
         return out
 
 
+def unwrapped(module: Any) -> Any:
+    """The module under any ``BlockedAttention`` / ``BlockedMLP`` wrappers (a layer bound twice carries wrappers of
+    wrappers), else ``module`` itself: a block binds to the model's own module, never to a swapped-in wrapper."""
+    while module is not None:
+        inner = getattr(module, "__dict__", {}).get("_wrapped")
+        if inner is None:
+            return module
+        module = inner
+    return module
+
+
 def _modules(layer: Any) -> dict[str, Any]:
     attention = getattr(layer, "self_attn", None)
     if attention is None:
         attention = getattr(layer, "linear_attn", None)
-    return {"attention": attention, "mlp": getattr(layer, "mlp", None)}
+    return {"attention": unwrapped(attention), "mlp": unwrapped(getattr(layer, "mlp", None))}
 
 
 def bind_plan(

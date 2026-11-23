@@ -120,6 +120,17 @@ _ROWS: tuple[BlockSpec, ...] = (
     ),
     BlockSpec(
         "mlp",
+        "geglu_dense",
+        "gate_proj,up_proj,down_proj with a gate activation other than SiLU (cfg hidden_activation / hidden_act); declared: "
+        "the model's own MLP forward runs it (SwiGLU arithmetic would change its output)",
+        False,
+        (),
+        ("gemma4",),
+        _ENGAGED,
+        "",
+    ),
+    BlockSpec(
+        "mlp",
         "swiglu_fused_dense",
         "gate_up_proj (gate and up in one projection) and down_proj; declared: the model's own MLP forward runs it "
         "(the dense decode layer has no block for it and keeps it off)",

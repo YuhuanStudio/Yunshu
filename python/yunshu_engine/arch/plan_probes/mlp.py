@@ -24,8 +24,16 @@ def _routed_layer(cfg: dict, index: int) -> bool:
     )
 
 
+_SILU = ("silu", "swish")
+
+
+def _gate_activation(cfg: dict) -> str:
+    """The gated MLP's activation as the config names it (``hidden_activation`` or ``hidden_act``); SiLU when it names none."""
+    return str(cfg.get("hidden_activation") or cfg.get("hidden_act") or "silu").lower()
+
+
 def mlp_kind(module: Any, cfg: dict, index: int) -> BlockChoice:
-    """The MLP block of layer ``index``: routed_moe, swiglu_dense, swiglu_fused_dense (one gate_up_proj), or other with the reason it is unsupported."""
+    """The MLP block of layer ``index``: routed_moe, swiglu_dense, geglu_dense (a non-SiLU gate activation), swiglu_fused_dense (one gate_up_proj), or other with the reason it is unsupported."""
     if module is None:
         return BlockChoice("other", unsupported="no MLP module")
     if _moe_config(cfg) and _routed_layer(cfg, index):
@@ -33,6 +41,8 @@ def mlp_kind(module: Any, cfg: dict, index: int) -> BlockChoice:
             return BlockChoice("routed_moe")
         return BlockChoice("other", unsupported="routed experts without switch_mlp")
     if all(hasattr(module, name) for name in ("gate_proj", "up_proj", "down_proj")):
+        if _gate_activation(cfg) not in _SILU:  # GeGLU etc.: SwiGLU arithmetic would change the output
+            return BlockChoice("geglu_dense")
         return BlockChoice("swiglu_dense")
     if all(hasattr(module, name) for name in ("gate_up_proj", "down_proj")):
         return BlockChoice("swiglu_fused_dense")

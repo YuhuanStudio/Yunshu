@@ -257,3 +257,22 @@ def test_unwrap_returns_the_original_module():
     own = Own()
     assert unwrap(BlockedAttention(own, None, 0)) is own
     assert unwrap(own) is own
+
+
+def test_a_layer_bound_twice_wraps_the_model_module_not_the_first_wrapper():
+    """batch_runner builds a second ComposedLayer on the same model: the second install must not wrap the first wrapper (the
+    decode loop unwraps one level, so a wrapper of a wrapper left every projection read on a Python __getattr__)."""
+    from yunshu_engine.blocks.bind import _modules, unwrapped
+
+    attn = tiny("llama")
+    layers = [SimpleNamespace(self_attn=attn, mlp=None)]
+    bound = BoundBlocks((BoundLayer(0, PlainGQA.bind(attn, None, 0)),))
+    native.install(layers, bound)
+    second = native.install(layers, bound)
+    outer = layers[0].self_attn
+    assert isinstance(outer, native.BlockedAttention)
+    assert outer.__dict__["_wrapped"] is attn
+    assert native.unwrap(outer) is attn and unwrapped(outer) is attn
+    assert _modules(layers[0])["attention"] is attn  # a bind reads the model's module
+    second.restore()
+    assert isinstance(layers[0].self_attn, native.BlockedAttention)

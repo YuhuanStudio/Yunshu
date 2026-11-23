@@ -14,12 +14,13 @@ from typing import Any
 import mlx.nn as nn
 
 from .. import engagement
+from . import bind
 
 
 def unwrap(module: Any) -> Any:
     """The module a ``BlockedAttention`` / ``BlockedMLP`` wraps, else ``module`` itself: a decode loop that reads the module's
     attributes every round takes the original, so the wrapper costs it nothing."""
-    return module.__dict__.get("_wrapped", module)
+    return bind.unwrapped(module)
 
 
 def _adopt(wrapper: Any, module: Any) -> None:
@@ -81,8 +82,8 @@ def install(layers: list, bound: Any) -> Installed:
     for i, layer in enumerate(layers):
         if bound.attention(i) is None:
             continue
-        original = layer.self_attn
-        layer.self_attn = BlockedAttention(original, bound, i)
+        original = layer.self_attn  # restore puts back what was there; a layer bound again wraps the model's module, not a wrapper
+        layer.self_attn = BlockedAttention(bind.unwrapped(original), bound, i)
         handle.swaps.append((layer, original))
     return handle
 
@@ -130,6 +131,6 @@ def install_mlp(layers: list, bound: Any) -> InstalledMLP:
         if bound.mlp(i) is None:
             continue
         original = layer.mlp
-        layer.mlp = BlockedMLP(original, bound, i)
+        layer.mlp = BlockedMLP(bind.unwrapped(original), bound, i)
         handle.swaps.append((layer, original))
     return handle

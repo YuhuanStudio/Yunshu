@@ -130,3 +130,12 @@ def test_kv_shared_attention_is_a_plan_kind_not_other():
     assert kv_kind(choice, module, {}, 5).kind == "kv_shared"
     other = attention_kind(module, {}, 5)
     assert other.kind == "other"
+
+
+def test_a_gated_mlp_with_a_gelu_activation_is_geglu_not_swiglu():
+    # a gemma-style MLP (gelu gate): the SwiGLU block would compute silu and change the output
+    for key in ("hidden_activation", "hidden_act"):
+        got = mlp_kind(_dense(), {key: "gelu_pytorch_tanh"}, 0)
+        assert got == BlockChoice("geglu_dense", split_invariant=False)
+    assert mlp_kind(_dense(), {"hidden_act": "silu"}, 0).kind == "swiglu_dense"
+    assert mlp_kind(_dense(), {"hidden_act": "swish"}, 0).kind == "swiglu_dense"

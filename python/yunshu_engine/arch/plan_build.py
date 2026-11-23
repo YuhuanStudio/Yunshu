@@ -77,6 +77,7 @@ SPLIT_COVERED: frozenset[tuple[str, str]] = frozenset(
         ("attention", "sliding_window_attention"),
         ("attention", "mla_attention"),
         ("mlp", "swiglu_dense"),
+        ("mlp", "geglu_dense"),
         ("mlp", "swiglu_fused_dense"),
         ("mlp", "routed_moe"),
         ("kv", "recurrent_state"),
