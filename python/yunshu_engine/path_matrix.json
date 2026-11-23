@@ -541,7 +541,7 @@
         },
         "generic": {
           "s": "partial",
-          "why": "DeepSeek-V4-Flash checkpoint DSpark head loads on the generic layer through upstream mlx_vlm's deepseek_v4_dspark drafter module (YUNSHU_GENERIC_HEAD, experimental, off until the identity table is measured); GLM-5.3 MTP / DFlash2 wait for the checkpoints; upstream eagle3 is not wired. BLOCKED on memory, decision 2026-11-23 (measured with du -L on the real directories): DeepSeek-V4-Flash-0731-oQ2e-mtp is 98.0 GiB (102,770,032 KiB) and GLM-5.3-Flash-oQ2e-mtp is 102.8 GiB (107,736,272 KiB) against the 101 GiB gpuq budget, so GLM-5.3 cannot load under the budget and DeepSeek leaves ~3 GiB for the DSpark head, KV and activations (ESTREAM F3: the head arm swaps). Decision: the flag stays experimental and off, blocked_env YUNSHU_GENERIC_HEAD stays, and the identity table is measured only on a smaller quant of the same family or a larger-memory host; no drafter work on these two checkpoints before that",
+          "why": "DeepSeek-V4-Flash checkpoint DSpark head loads on the generic layer through upstream mlx_vlm's deepseek_v4_dspark drafter module (YUNSHU_GENERIC_HEAD, experimental, off until the identity table is measured); GLM-5.3 MTP / DFlash2 wait for the checkpoints; upstream eagle3 is not wired. BLOCKED on memory, decision 2026-11-23 (measured with du -L on the real directories): DeepSeek-V4-Flash-0731-oQ2e-mtp is 98.0 GiB (102,770,032 KiB) and GLM-5.3-Flash-oQ2e-mtp is 102.8 GiB (107,736,272 KiB) against the 101 GiB gpuq budget, GLM-5.3 loads only with streamed experts (MODM's M-6g jobs ran it under a 24 GB reservation), and DeepSeek leaves ~3 GiB for the DSpark head, KV and activations (ESTREAM F3: the head arm swaps); the swap is the blocker, not the checkpoint size alone. Decision: the flag stays experimental and off, blocked_env YUNSHU_GENERIC_HEAD stays, and the identity table is measured only on a smaller quant of the same family or a larger-memory host; no drafter work on these two checkpoints before that",
           "owner": "gspec",
           "impact": "high",
           "ev": [
@@ -1315,7 +1315,7 @@
         },
         "generic": {
           "s": "missing",
-          "why": "a cache hit (or a mid-prompt checkpoint cut) does not equal the plain prefill on the generic families. Decision 2026-11-23: sliding-window families (gemma4) keep the stock prefill for good (the split costs +36% warm TTFT at 8K and +27% at 32K, paired A/B modv2-b29-split-windowed; the windowed branch and YUNSHU_SPLIT_WINDOWED are deleted); routed-expert MoE (glm5) has the split behind YUNSHU_SPLIT_ROUTED, undecided because its 8-row burst identity and warm TTFT cannot be measured on the real checkpoint (GLM-5.3-Flash 102.8 GiB against the 101 GiB budget); closes when that flag is decided",
+          "why": "a cache hit (or a mid-prompt checkpoint cut) does not equal the plain prefill on the generic families. Decision 2026-11-23: sliding-window families (gemma4) keep the stock prefill for good (the split costs +36% warm TTFT at 8K and +27% at 32K, paired A/B modv2-b29-split-windowed; the windowed branch and YUNSHU_SPLIT_WINDOWED are deleted); routed-expert MoE (glm5) has the split behind YUNSHU_SPLIT_ROUTED; the decide measurement (identity, concurrent vs solo, warm TTFT at ctx 1500 / 8K, flag on vs off) runs on the real streamed checkpoint as modv2-glm5-routed; closes when that flag is decided",
           "owner": "modv2",
           "impact": "high",
           "absent": [
