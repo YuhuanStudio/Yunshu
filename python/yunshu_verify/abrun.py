@@ -2229,6 +2229,12 @@ class Runner(ExtraStages):
                 {**v, "run_id": rid},
                 env=run_tables.fingerprint(REPO_ROOT, self.cand.commit),
             )
+            from . import digest
+
+            d = digest.build(store.db, rid)
+            if d:
+                store.db.commit()
+                digest.publish(store.root, d)  # nothing lands unread
         except (OSError, ValueError, KeyError) as exc:
             self.log(f"results store: the normalized record was not written ({exc})")
         extra = {
