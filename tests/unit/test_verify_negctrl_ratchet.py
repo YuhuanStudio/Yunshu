@@ -19,28 +19,7 @@ UNIT = ROOT / "tests" / "unit"
 THIS_FILE = Path(__file__).resolve()
 
 # Kinds still without a negative control: the VF-NEGCTRL work queue. Shrink only: a kind that gains a control must leave this list.
-BASELINE: list[str] = [
-    "agentic",
-    "card_probe",
-    "chat_contract",
-    "cli_help",
-    "compact_history",
-    "engagement_case",
-    "identity",
-    "long_ladder",
-    "modal_embed",
-    "modality",
-    "needle",
-    "probe",
-    "proxy",
-    "reasoning_split",
-    "round_profile",
-    "sdk_case",
-    "settings_contract",
-    "speed",
-    "tool_parse",
-    "ws_case",
-]
+BASELINE: list[str] = []
 
 
 def _module_names(tree: ast.AST) -> dict[str, str]:
