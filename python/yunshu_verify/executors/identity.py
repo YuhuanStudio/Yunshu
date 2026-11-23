@@ -30,7 +30,7 @@ from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
 from . import _wire as w
 
-MODES = ("apc", "concurrent")
+MODES = ("apc", "apc_split", "concurrent")
 
 
 def facts(n: int) -> str:
@@ -207,6 +207,78 @@ def _apc(cell: Cell, ctx: Ctx) -> Outcome:
     return Outcome(evidence=ev, metrics=m)
 
 
+def _apc_split(cell: Cell, ctx: Ctx) -> Outcome:
+    """Where does a partial prefix hit stop equalling a cold prefill? For each shared-prefix length: store the prefix (question A), answer
+    question B from the partial hit, clear every tier, answer B cold, and compare the two greedy traces. The table says which prefix lengths
+    (so which checkpoint counts and remaining-tail sizes) differ and by how much; the cell fails when any row differs."""
+    c = w.card(ctx)
+    mx = int(cell.params.get("max_tokens", 24))
+    extra = w.thinking_off(c)
+    rows: list[dict] = []
+    for n in cell.params.get("prefix_facts", (60, 120, 180, 240)):
+        prefix = f"[session {ctx.vars.get('nonce', 'x')} split {n}] {facts(int(n))}\n"
+        qa, qb = (
+            prefix + "Question: which ledger volume is on shelf 12?",
+            prefix + "Question: which ledger volume is on shelf 40?",
+        )
+        clear_all_tiers(ctx)
+        gen(ctx, qa, mx, extra)  # stores the prefix checkpoints
+        part = gen(ctx, qb, mx, extra)
+        clear_all_tiers(ctx)
+        cold = gen(ctx, qb, mx, extra)
+        if cold.cached:
+            rows.append(
+                {
+                    "prefix_facts": n,
+                    "skipped": f"the clear left a tier that restored {cold.cached} tokens",
+                }
+            )
+            continue
+        bad, delta = same(part, cold, "partial vs cold")
+        rows.append(
+            {
+                "prefix_facts": n,
+                "restored_tokens": part.cached,
+                "max_logprob_delta": delta,
+                "tokens_equal": not bad,
+            }
+        )
+    run_rows = [r for r in rows if "skipped" not in r]
+    if not run_rows:
+        return Outcome(
+            "INCONCLUSIVE",
+            [
+                "no prefix length had a cold reference (every clear left a restoring tier)"
+            ],
+            [],
+            {"rows": rows},
+        )
+    differ = [
+        r
+        for r in run_rows
+        if not r["tokens_equal"]
+        or r["max_logprob_delta"] > 0.0
+        or not r["restored_tokens"]
+    ]
+    if differ:
+        raise Fail(
+            "partial hit != cold at "
+            + "; ".join(f"{r['prefix_facts']} facts (restored {r['restored_tokens']}, logprob delta {r['max_logprob_delta']:.3g}, tokens {'equal' if r['tokens_equal'] else 'differ'})" for r in differ)
+            + f" of {len(run_rows)} lengths"
+        )  # fmt: skip
+    return Outcome(
+        evidence={"rows": rows},
+        metrics=[
+            {
+                "name": "max_logprob_delta",
+                "value": 0.0,
+                "unit": "nat",
+                "kind": "identity",
+            }
+        ],
+    )
+
+
 def _concurrent(cell: Cell, ctx: Ctx) -> Outcome:
     c = w.card(ctx)
     n, mx = int(cell.params.get("n", 4)), int(cell.params.get("max_tokens", 32))
@@ -255,7 +327,9 @@ def _concurrent(cell: Cell, ctx: Ctx) -> Outcome:
 
 
 def run(cell: Cell, ctx: Ctx) -> Outcome | None:
-    return (_apc if cell.params["mode"] == "apc" else _concurrent)(cell, ctx)
+    return {"apc": _apc, "apc_split": _apc_split, "concurrent": _concurrent}[
+        cell.params["mode"]
+    ](cell, ctx)
 
 
 register("identity", run, validate)

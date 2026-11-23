@@ -153,6 +153,19 @@ est_s = 16
 mode = "apc"
 max_tokens = 24
 
+[cell.apc_split_sweep]
+tiers = ["merge", "release", "bringup"]
+covers = ["feature:apc_prefix_cache@batch", "feature:apc_prefix_cache@generic", "feature:apc_prefix_cache@text"]
+level = "L1"
+kind = "identity"
+target = ["server"]
+requires = ["chat"]
+cost = 1  # structural: a partial prefix hit equals a cold prefill, at four prefix lengths (the 11-23 QK-norm dense layer failed it at position 0)
+est_s = 60
+mode = "apc_split"
+max_tokens = 24
+prefix_facts = [60, 120, 180, 240]
+
 [cell.solo_equals_concurrent]
 tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["feature:batch_invariant_kernels@batch", "feature:dense_layer@generic"]
