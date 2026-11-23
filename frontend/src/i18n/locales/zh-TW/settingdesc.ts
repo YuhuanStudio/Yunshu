@@ -200,6 +200,10 @@ const settingdesc = {
     "通用層（round driver）：所服務模型附帶的草稿頭（DeepSeek-V4-Flash DSpark）。`off`（預設）不載入；`request` 對帶 spec_decode 的請求進行草擬；`default` 另對每個貪婪列進行草擬。",
   YUNSHU_GEMMA4_ASSISTANT:
     "文字 Gemma-4 模型：輔助草稿模型目錄（共用 KV 的推測解碼草稿模型）。",
+  YUNSHU_BG_STREAM_MAX_FRAMES:
+    "Responses 背景串流：每條串流保留在記憶體中、供重新連線的 SSE frame 數（預設可涵蓋 64K token 的回覆）。超過上限時丟掉最舊的 frame，比它更早的重新連線會收到 410 錯誤。",
+  YUNSHU_BG_STREAMS_MAX_LIVE:
+    "可同時執行的 Responses 背景串流數；達到上限時新的背景串流會收到 429 錯誤。",
   YUNSHU_SDPA_CHUNK:
     "M1–M4、head_dim 256：將原生長 prefill 注意力的後備路徑依查詢列分塊，讓分數張量維持在 1 GiB 以下（選用：與原生路徑不完全逐位相同，因果遮罩約差 1 個 bf16 ulp）。",
   YUNSHU_JUMP_FORWARD:

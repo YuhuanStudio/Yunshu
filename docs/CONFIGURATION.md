@@ -117,6 +117,8 @@ still wins at runtime (reported as `overridden`).
 | `YUNSHU_CHAT_COMPLETIONS_MAX` | int | 5000 | restart | Stored chat completions kept; the oldest are evicted past this count. |
 | `YUNSHU_CONVERSATION_MAX_ITEMS` | int | 10000 | live | Conversations API: maximum number of items one conversation may hold. |
 | `YUNSHU_COMPACT_MAX_TOKENS` | int | 2048 | live | Responses compaction: maximum tokens of the model-written summary. |
+| `YUNSHU_BG_STREAM_MAX_FRAMES` | int | 65536 | live | Responses background streams (background=true, stream=true): SSE frames kept in memory per stream for a reconnect. The default covers a 64K-token reply (about one frame per token; ~13 MB per stream at ~200 bytes a frame) so a long agentic reply can always be resumed. Past the cap the oldest frames are dropped; a reconnect whose starting_after is older than the oldest kept frame is refused with a 410 error instead of replaying with a gap. |
+| `YUNSHU_BG_STREAMS_MAX_LIVE` | int | 64 | live | Responses background streams that may run at once (unfinished streams keep their frames in memory). A new background stream at the cap is refused with a 429 rate_limit_exceeded error. |
 | `YUNSHU_GIL_SWITCH_MS` | float | 0.5 | reload | Serving process: how long (ms) a Python thread may hold the GIL before another thread that wants it gets it. CPython's 5 ms made the event loop wake up to 5 ms late while the generation thread was running Python (Qwen3.8-27B decode: loop wake-up lag p99 5.3 ms, 0.5 ms gives 2.0 ms; short-prompt TTFT -1.4 ms; tokens/s unchanged). Scheduling only, output unchanged. 0 = CPython default. |
 
 ### auth

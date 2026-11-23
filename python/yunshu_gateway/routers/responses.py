@@ -1255,6 +1255,8 @@ class _BgStream:
     def __init__(self, owner: str):
         self.owner = owner
         self.frames: list[tuple[int | None, bytes]] = []
+        self.dropped = 0  # frames dropped from the front (the per-stream cap)
+        self.dropped_max_seq: int | None = None  # highest sequence number among them
         self.done = False
         self._cond: asyncio.Condition | None = None
         self._pending = b""
@@ -1277,8 +1279,20 @@ class _BgStream:
                         seq = v if isinstance(v, int) else None
             new.append((seq, raw + b"\n\n"))
         if new:
+            cap = settings.get_int("YUNSHU_BG_STREAM_MAX_FRAMES") or 4096
             async with self._c():
                 self.frames.extend(new)
+                over = len(self.frames) - cap
+                if over > 0:
+                    for seq, _ in self.frames[:over]:
+                        if seq is not None:
+                            self.dropped_max_seq = (
+                                seq
+                                if self.dropped_max_seq is None
+                                else max(self.dropped_max_seq, seq)
+                            )
+                    del self.frames[:over]
+                    self.dropped += over
                 self._c().notify_all()
 
     async def finish(self) -> None:
@@ -1289,25 +1303,52 @@ class _BgStream:
             self.done = True
             self._c().notify_all()
 
+    def gap_after(self, after: int | None) -> bool:
+        """True when a replay from ``after`` would miss frames the cap dropped."""
+        if self.dropped_max_seq is None:
+            return False
+        return after is None or after < self.dropped_max_seq
+
     async def follow(self, after: int | None = None):
-        i = 0
+        i = 0  # absolute frame index (dropped frames count)
         while True:
             async with self._c():
-                while i >= len(self.frames) and not self.done:
+                while i >= self.dropped + len(self.frames) and not self.done:
                     await self._c().wait()
-                batch = self.frames[i:]
-                i = len(self.frames)
+                if i < self.dropped and self.gap_after(after):
+                    lost = True
+                    batch = []
+                else:
+                    lost = False
+                    batch = self.frames[max(i - self.dropped, 0) :]
+                i = self.dropped + len(self.frames)
                 finished = self.done
+            if lost:
+                yield _bg_gap_frame()
+                return
             for seq, raw in batch:
                 if after is None or seq is None or seq > after:
                     yield raw
-            if finished and i >= len(self.frames):
+            if finished and i >= self.dropped + len(self.frames):
                 return
 
 
 _BG_STREAMS: OrderedDict[str, _BgStream] = OrderedDict()
 _BG_STREAMS_MAX = 64
 _bg_tasks: set = set()
+
+
+def _bg_gap_frame() -> bytes:
+    err = {
+        "type": "error",
+        "code": "stream_frames_dropped",
+        "message": "Frames this stream still owed were dropped by the per-stream cap; start over.",
+    }
+    return f"event: error\ndata: {json.dumps(err)}\n\n".encode()
+
+
+def _bg_live_count() -> int:
+    return sum(1 for b in _BG_STREAMS.values() if not b.done)
 
 
 def _register_bg_stream(response_id: str, bg: _BgStream) -> None:
@@ -1357,6 +1398,19 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
     """
     import asyncio
 
+    if req.stream and _bg_live_count() >= (
+        settings.get_int("YUNSHU_BG_STREAMS_MAX_LIVE") or 64
+    ):
+        return JSONResponse(
+            status_code=429,
+            content={
+                "error": {
+                    "message": "Too many background streams are running; retry when one finishes.",
+                    "type": "rate_limit_error",
+                    "code": "rate_limit_exceeded",
+                }
+            },
+        )
     response_id = f"resp-{uuid.uuid4().hex[:24]}"
     owner = _resolve_owner(request)
     queued_payload = {
@@ -3521,6 +3575,19 @@ async def get_response(
                         "type": "invalid_request_error",
                         "param": "stream",
                         "code": "response_not_streamable",
+                    }
+                },
+            )
+        if bg.gap_after(starting_after):
+            return JSONResponse(
+                status_code=410,
+                content={
+                    "error": {
+                        "message": "Older frames of this stream were dropped by the per-stream "
+                        "cap; starting_after is older than the oldest kept frame.",
+                        "type": "invalid_request_error",
+                        "param": "starting_after",
+                        "code": "stream_frames_dropped",
                     }
                 },
             )

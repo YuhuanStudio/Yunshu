@@ -18,6 +18,7 @@ native speech-out.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import threading
 from collections.abc import AsyncIterator
@@ -483,9 +484,13 @@ class OmniEngine:
         gen = None
         gen_open = False
         think = asyncio.ensure_future(asyncio.to_thread(_think))
+        # every exit path (cancel, break, error) retrieves the Thinker's outcome, so a
+        # failure after a disconnect is never an "exception was never retrieved"
+        think.add_done_callback(lambda f: f.cancelled() or f.exception())
         try:
-            streamed: list[int] = []
-            sent = ""
+            eos = int(self.model.config.im_end_token_id)
+            stops = set(self._runner.stop_tokens or {eos})
+            text_stream = _ThinkerText(self.processor, stops)
             while True:
                 if cancel is not None and cancel.is_set():
                     event.set()
@@ -498,24 +503,18 @@ class OmniEngine:
                 if cancel is not None and cancel.is_set():
                     event.set()
                     continue
-                streamed.append(tok)
-                text = self._text_of(streamed)
-                if text.startswith(sent) and not text.endswith("\ufffd"):
-                    if len(text) > len(sent):
-                        yield ("text", text[len(sent) :])
-                    sent = text
+                delta = text_stream.feed(tok)
+                if delta:
+                    yield ("text", delta)
             generated = await think
             if event.is_set() or (cancel is not None and cancel.is_set()):
                 return
-            eos = int(self.model.config.im_end_token_id)
-            generated = thinker_ids(
-                generated, tmax, eos, set(self._runner.stop_tokens or {eos})
-            )
+            generated = thinker_ids(generated, tmax, eos, stops)
             engagement.count("omni_thinker_on_driver")
             self._prev_text_ids = list(generated)
-            tail = self._decode_fragment(generated)
-            if tail.startswith(sent) and len(tail) > len(sent):
-                yield ("text", tail[len(sent) :])
+            tail = text_stream.finish()
+            if tail:
+                yield ("text", tail)
 
             def _start():
                 with mx.stream(generation_stream):
@@ -567,31 +566,58 @@ class OmniEngine:
             if gen_open and gen is not None:
                 ex.submit(gen.close)
 
-    def _text_of(self, ids: list[int]) -> str:
-        try:
-            return str(self.processor.decode(ids, skip_special_tokens=True))
-        except TypeError:
-            return str(self.processor.decode(ids))
 
-    def _decode_fragment(self, payload) -> str:
-        """Decode a turn's Thinker ids to text. ``_prev_text_ids`` (the last turn's ids, for the golden script)
-        is set by the caller."""
-        ids = list(payload.tolist()) if hasattr(payload, "tolist") else list(payload)
-        new_ids = ids
-        if not new_ids:
+def _fresh_detokenizer(tok: Any) -> Any:
+    """A new streaming detokenizer for ONE request (never pooled, never reset and reused).
+
+    An mlx-lm ``TokenizerWrapper`` returns a fresh copy from ``.detokenizer``. The Omni processor carries a raw
+    Hugging Face tokenizer instead, so it is wrapped in mlx-lm's ``TokenizerWrapper`` (once per tokenizer, the
+    wrapper builds its detokenizer template up front) and each request takes a fresh copy from that."""
+    if hasattr(tok, "detokenizer"):
+        return tok.detokenizer
+    wrapper = getattr(tok, "_yunshu_tokenizer_wrapper", None)
+    if wrapper is None:
+        from mlx_lm.tokenizer_utils import TokenizerWrapper
+
+        wrapper = TokenizerWrapper(tok)
+        with contextlib.suppress(AttributeError):
+            tok._yunshu_tokenizer_wrapper = wrapper
+    return wrapper.detokenizer
+
+
+class _ThinkerText:
+    """The Thinker's reply text from ONE per-request streaming detokenizer (never pooled, never reset and reused).
+
+    Work is O(n) in the reply length. The streamed text and the final tail come from the same detokenizer, so
+    their concatenation is the final text. The newest token is held back one step: when the row ends on a stop
+    token, that token is trimmed (``thinker_ids`` replaces it with the end token) and so is never streamed."""
+
+    def __init__(self, processor: Any, stops: set[int]):
+        tok = getattr(processor, "tokenizer", processor)
+        self._detok = _fresh_detokenizer(tok)
+        self._detok.reset()  # a fresh object per request; reset() only clears the new one
+        self._stops = stops
+        self._special = set(getattr(tok, "all_special_ids", None) or ())
+        self._held: int | None = None
+
+    def _push(self, tok: int) -> str:
+        if tok in self._special:
             return ""
-        try:
-            # skip_special_tokens so control tokens (<|im_end|>, etc.) don't leak
-            # into the transcript / text stream.
-            return str(self.processor.decode(new_ids, skip_special_tokens=True))
-        except TypeError:
-            # Some processors don't accept the kwarg — fall back to plain decode.
-            try:
-                return str(self.processor.decode(new_ids))
-            except Exception:  # noqa: BLE001
-                return ""
-        except Exception:  # noqa: BLE001
-            return ""
+        self._detok.add_token(tok)
+        return str(self._detok.last_segment)
+
+    def feed(self, tok: int) -> str:
+        out = self._push(self._held) if self._held is not None else ""
+        self._held = tok
+        return out
+
+    def finish(self) -> str:
+        out = ""
+        if self._held is not None and self._held not in self._stops:
+            out = self._push(self._held)
+        self._held = None
+        self._detok.finalize()
+        return out + str(self._detok.last_segment)
 
 
 def _prepare_inputs(processor: Any, conv: list[dict]) -> Any:

@@ -210,6 +210,10 @@ const settingdesc = {
     "Round-driver generic layer: the draft head the served checkpoint ships (DeepSeek-V4-Flash DSpark). `off` (default) does not load it; `request` drafts for requests with spec_decode; `default` also drafts for every greedy row.",
   YUNSHU_GEMMA4_ASSISTANT:
     "Text Gemma-4 models: assistant drafter directory (KV-shared speculative drafter).",
+  YUNSHU_BG_STREAM_MAX_FRAMES:
+    "Responses background streams: SSE frames kept per stream for a reconnect (default covers a 64K-token reply). Past the cap the oldest frames go and a reconnect older than them gets a 410 error.",
+  YUNSHU_BG_STREAMS_MAX_LIVE:
+    "Responses background streams that may run at once; a new one at the cap is refused with a 429 error.",
   YUNSHU_SDPA_CHUNK:
     "M1-M4, head_dim 256: chunk the stock long-prefill attention fallback by query rows so its score tensor stays under 1 GiB (opt-in: not bit-identical on causal masks, about 1 bf16 ulp).",
   YUNSHU_JUMP_FORWARD:

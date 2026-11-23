@@ -34,6 +34,35 @@ def _config():
     )
 
 
+class _AppendDetok:
+    """Append-only streaming detokenizer like mlx-lm's: add_token / last_segment / finalize."""
+
+    def __init__(self, decode):
+        self._decode, self.ids, self.off = decode, [], 0
+
+    def reset(self):
+        self.ids, self.off = [], 0
+
+    def add_token(self, t):
+        self.ids.append(t)
+
+    def finalize(self):
+        pass
+
+    @property
+    def last_segment(self):
+        t = self._decode(self.ids)
+        seg, self.off = t[self.off :], len(t)
+        return seg
+
+
+def _fake_proc(decode=lambda ids, **k: "".join(chr(65 + i % 26) for i in ids)):
+    return SimpleNamespace(
+        decode=decode,
+        tokenizer=SimpleNamespace(detokenizer=_AppendDetok(decode), all_special_ids=[]),
+    )
+
+
 class _FakeModel:
     def __init__(self, codes=5):
         self.config = _config()
@@ -164,9 +193,7 @@ def test_engine_runs_the_thinker_on_the_runner(monkeypatch):
             yield from [40, 41]
 
     runner = _Runner()
-    proc = SimpleNamespace(
-        decode=lambda ids, **k: "".join(chr(65 + i % 26) for i in ids)
-    )
+    proc = _fake_proc()
     eng = OmniEngine(model=model, processor=proc, runner=runner, talker_temperature=0.0)
     eng._executor = SimpleNamespace(submit=None)
     prompt = mx.array([[IM_START, USER, AUDIO, IM_START, ASSIST]])
@@ -221,7 +248,7 @@ def test_a_cancelled_turn_stops_after_the_thinker_and_runs_no_talker(monkeypatch
             event.set()  # the client goes away while the Thinker row runs
             yield 40
 
-    eng = OmniEngine(model=model, processor=object(), runner=_Runner())
+    eng = OmniEngine(model=model, processor=_fake_proc(), runner=_Runner())
     prompt = mx.array([[IM_START, USER, 9, IM_START, ASSIST]])
     tap = omni_talker.speech_tap_for(model, [IM_START, USER, 9, IM_START, ASSIST])
     monkeypatch.setattr(eng, "_prepare_driver", lambda conv: (prompt, [1], None, tap))
@@ -280,7 +307,7 @@ def test_a_cancel_between_talker_chunks_closes_the_generator(monkeypatch):
         def iter_tokens(self, ids, **kw):
             yield 40
 
-    proc = SimpleNamespace(decode=lambda ids, **k: "x")
+    proc = _fake_proc(lambda ids, **k: "x")
     eng = OmniEngine(
         model=model, processor=proc, runner=_Runner(), talker_temperature=0.0
     )
@@ -322,9 +349,7 @@ class _Inline:
 
 
 def _engine(model, runner, monkeypatch, proc=None):
-    proc = proc or SimpleNamespace(
-        decode=lambda ids, **k: "".join(chr(65 + i % 26) for i in ids)
-    )
+    proc = proc or _fake_proc()
     eng = OmniEngine(model=model, processor=proc, runner=runner, talker_temperature=0.0)
     ids = [IM_START, USER, 9, IM_START, ASSIST]
     tap = omni_talker.speech_tap_for(model, ids)
