@@ -1,7 +1,7 @@
 # Cells that take over the checks of the legacy bench / realmodel / regression scripts (their rows are in parity.toml).
 # Every cell reads the served model's card; server cells need a loaded chat model and run in a session (gpu / run --model).
 
-# bench_comprehensive: the long-context rungs of the TTFT ladder (about 16K and 32K tokens of reference facts, cold and warm).
+# bench_comprehensive: the long-context rungs of the TTFT ladder (16K and 32K tokens of reference notes, cold and warm).
 [cell.speed_ttft_long]
 covers = ["route:POST /v1/chat/completions"]
 level = "L2"
@@ -12,7 +12,7 @@ tiers = ["release", "bringup"]  # not nightly: the 27B nightly estimate must sta
 est_s = 240
 timing = true
 mode = "ttft"
-facts = [1200, 2300]
+tokens = [16384, 32768]  # token targets (exact, fitted with the served tokenizer)
 reps = 2
 
 # smoke_api_extensions: X-Request-Id is echoed, and a non-streamed answer carries the x_yunshu timing objects.

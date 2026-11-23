@@ -13,7 +13,7 @@ tiers = ["merge", "release", "nightly", "bringup"]
 est_s = 100
 timing = true
 mode = "ttft"
-facts = [60, 240, 600]
+tokens = [1024, 4096, 8192]  # token targets (fitted with the served tokenizer; about the old sizes at 14.6 tokens per fact)
 reps = 3
 
 [cell.speed_decode]

@@ -14,6 +14,8 @@ set -eu
 # stand-in engine), the build and the wheel smoke - no GPU, allowed outside gpuq; `gpu` = the unit suite, inside gpuq. 2026-11-10: the ~50 min browser suite held the GPU lane while 25 jobs waited.
 STAGE="${YUNSHU_CI_STAGE:-all}"
 case "$STAGE" in all|cpu|gpu) ;; *) echo "ci-local: YUNSHU_CI_STAGE must be all, cpu or gpu" >&2; exit 2;; esac
+# The M5 probe line (is a gpuq job running there) before the stages and again in the summary: a reader sees why a stage ran or was refused.
+python3 "$(dirname "$0")/ci_guard.py" --describe || true
 if [ "$STAGE" != cpu ] && [ -z "${GPUQ_RC:-}" ] && [ "${YUNSHU_CI_OUTSIDE_GPUQ:-0}" != 1 ]; then
   echo "ci-local: run it through gpuq (scripts/dev/gpuq submit --label ci-local -- scripts/dev/ci-local [REF]);" >&2
   echo "          its unit suite uses the GPU. YUNSHU_CI_OUTSIDE_GPUQ=1 runs it here anyway." >&2
@@ -148,6 +150,7 @@ fi
 if [ "$STAGE" = gpu ]; then
   cd /
   [ "${YUNSHU_CI_KEEP:-0}" = 1 ] || { chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"; }
+  python3 "$SRC/scripts/dev/ci_guard.py" --describe || true
   echo "ci-local: GPU stage PASS $SHA"
   exit 0
 fi
@@ -181,6 +184,7 @@ else
 fi
 # A passing run's ~13 GB checkout + venv is not needed again (a failing one stays for debugging);
 # YUNSHU_CI_KEEP=1 keeps it.
+python3 "$SRC/scripts/dev/ci_guard.py" --describe || true
 cd /
 [ "${YUNSHU_CI_KEEP:-0}" = 1 ] || { chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"; }
 echo "ci-local: PASS $SHA ($WORK$([ "${YUNSHU_CI_KEEP:-0}" = 1 ] || echo ', removed'))"

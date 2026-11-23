@@ -13,6 +13,45 @@ mode = "concurrent"
 n = 8
 max_tokens = 32
 
+[cell.tiny_solo_equals_concurrent_2]
+tiers = ["merge", "release", "bringup"]
+covers = ["feature:batch_invariant_kernels@batch"]
+level = "L1"
+kind = "identity"
+target = ["server"]
+requires = ["tiny"]
+cost = 1
+est_s = 20
+mode = "concurrent"
+n = 2
+max_tokens = 32
+
+[cell.tiny_solo_equals_concurrent_16]
+tiers = ["merge", "release", "bringup"]
+covers = ["feature:batch_invariant_kernels@batch"]
+level = "L1"
+kind = "identity"
+target = ["server"]
+requires = ["tiny"]
+cost = 1
+est_s = 40
+mode = "concurrent"
+n = 16
+max_tokens = 32
+
+[cell.tiny_solo_equals_concurrent_32]
+tiers = ["merge", "release", "bringup"]
+covers = ["feature:batch_invariant_kernels@batch"]
+level = "L1"
+kind = "identity"
+target = ["server"]
+requires = ["tiny"]
+cost = 1
+est_s = 80
+mode = "concurrent"
+n = 32
+max_tokens = 24
+
 [cell.tiny_logprobs_one_per_token]
 tiers = ["merge", "release", "bringup"]
 covers = ["route:POST /v1/completions"]

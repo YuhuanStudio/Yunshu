@@ -58,8 +58,8 @@ def validate(cell: Cell) -> None:
     p = cell.params
     if p.get("mode") not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
-    if "n" in p and not (isinstance(p["n"], int) and 2 <= p["n"] <= 16):
-        raise ValueError("n must be an integer between 2 and 16")
+    if "n" in p and not (isinstance(p["n"], int) and 2 <= p["n"] <= 32):
+        raise ValueError("n must be an integer between 2 and 32")
     for key, kind in (("stagger_s", (int, float)), ("ramp", int), ("span", int)):
         if key in p and (not isinstance(p[key], kind) or p[key] < 0):
             raise ValueError(f"{key} must be a non-negative number")
