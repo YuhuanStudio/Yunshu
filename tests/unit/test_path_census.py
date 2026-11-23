@@ -411,6 +411,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/gdn_flavor.py": "other",  # registry the arch fills with its GDN class names (infrastructure; kernels name no family class)
     "yunshu_engine/blocks/protocol.py": "other",  # block protocol types (data, no arithmetic)
     "yunshu_engine/blocks/catalog.py": "other",  # block catalog data (structure, invariance, status)
+    "yunshu_engine/blocks/owned.py": "other",  # in-place owned-module class swap (infrastructure, no arithmetic)
     "yunshu_engine/kernels/patching.py": "other",  # PatchSet: scoped monkeypatching with restore (infrastructure)
     "yunshu_engine/blocks/window_store.py": "other",  # DFlash drafter-window LRU + disk store (infrastructure; moved from arch/qwen35)
     "yunshu_engine/kernels/_variant.py": "other",

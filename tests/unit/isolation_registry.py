@@ -49,6 +49,8 @@ GATED: dict[str, str] = {
     "kernels/lane_layers.py::install": "Qwen3.5 verifier methods only; Qwen4 overrides both",
     "kernels/nax_raw.py::install": "per-instance class swap on the lm passed",
     "kernels/nax_gather.py::install": "per-instance class swap on the lm passed",
+    "blocks/owned.py::own": "per-instance class swap on the module passed (same name and module; disown restores)",
+    "blocks/owned.py::disown": "per-instance class restore on the module passed",
     "kernels/window_rows.py::mark": "per-instance mark",
     "kernels/window_ssm.py::mark": "per-instance mark",
     "moe_optimization.py::apply_moe_top_k": "per-instance top_k, a lossy user option",

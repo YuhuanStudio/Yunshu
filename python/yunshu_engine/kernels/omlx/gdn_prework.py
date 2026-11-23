@@ -1662,8 +1662,10 @@ def _qwen35_decode_eligible(module, inputs, mask, cache) -> bool:
     from mlx_vlm.models.cache import ArraysCache
     from mlx_vlm.models.qwen3_5.language import Qwen3_5GatedDeltaNet
 
+    from yunshu_engine.blocks.owned import base_class
+
     if (
-        type(module) is not Qwen3_5GatedDeltaNet
+        base_class(type(module)) is not Qwen3_5GatedDeltaNet  # an owned subclass counts as the model's own class
         or module.training
         or not isinstance(inputs, mx.array)
         or inputs.shape != (1, 1, module.hidden_size)

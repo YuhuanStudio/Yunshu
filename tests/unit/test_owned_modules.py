@@ -1,0 +1,100 @@
+"""Owned modules (blocks/owned.py): an in-place class swap that keeps the module's name, identity and registries intact.
+
+Post-release row 1 (a block owning the Qwen3.5 / Flash-Next prefill forward) swaps the class of attention / GDN modules in
+place instead of wrapping them. The census guard fails when a strict ``type(x) is <model class>`` gate appears that would
+not see an owned subclass.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+mx = pytest.importorskip("mlx.core")
+nn = pytest.importorskip("mlx.nn")
+
+from mlx.utils import tree_flatten  # noqa: E402
+
+from yunshu_engine.blocks import kv, owned  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2] / "python" / "yunshu_engine"
+
+
+class Attention(nn.Module):
+    """Stands for a model attention class (a name matcher keys on ``Attention`` + its module)."""
+
+    def __init__(self):
+        super().__init__()
+        self.q_proj = nn.Linear(4, 4)
+        self.scale = 0.5
+
+    def __call__(self, x):
+        return self.q_proj(x)
+
+
+class Mixin:
+    def __call__(self, x):
+        return super().__call__(x) * 2
+
+
+def test_an_owned_module_keeps_its_name_identity_and_parameters():
+    m = Attention()
+    before = dict(tree_flatten(m.parameters()))
+    q = m.q_proj
+    ident = id(m)
+    assert owned.own(m, Mixin) is True
+    cls = type(m)
+    assert id(m) == ident and m.q_proj is q  # the instance, not a wrapper
+    assert cls.__name__ == "Attention" and cls.__module__ == Attention.__module__
+    assert isinstance(m, Attention) and isinstance(m, Mixin)
+    assert owned.is_owned(m) and owned.base_class(cls) is Attention
+    after = dict(tree_flatten(m.parameters()))
+    assert before.keys() == after.keys()
+    x = mx.ones((1, 4))
+    assert mx.array_equal(m(x), Attention.__call__(m, x) * 2).item()  # the mixin owns the call, super() is the model's
+    assert m.scale == 0.5  # plain attributes are the instance's own
+
+
+def test_owning_is_idempotent_and_disown_restores_the_model_class():
+    m = Attention()
+    assert owned.own(m, Mixin) is True
+    first = type(m)
+    assert owned.own(m, Mixin) is False and type(m) is first  # never wrapped twice
+    assert owned.owned_class(Attention, Mixin) is first  # one cached class per (base, mixin)
+    assert owned.disown(m) is True
+    assert type(m) is Attention and not owned.is_owned(m)
+    assert owned.disown(m) is False
+
+
+def test_the_class_registry_sees_the_model_class_once(monkeypatch):
+    a, b = Attention(), Attention()
+    owned.own(a, Mixin)
+    monkeypatch.setattr(kv, "_attention_modules", lambda lm: [a, b])
+    assert kv._attention_classes(object()) == [Attention]
+
+
+# every strict `type(x) is <model class>` gate must go through owned.base_class: an owned subclass is not that class
+MODEL_CLASS = re.compile(
+    r"type\([^()]*\)\s+is\s+(?:not\s+)?"
+    r"(?:\w+\.)*(Qwen\w*(?:Attention|GatedDeltaNet|MLP|DecoderLayer|SparseMoeBlock)|GatedDeltaNet)\b"
+)
+
+
+def test_no_strict_type_gate_on_a_model_class_remains():
+    offenders = []
+    for path in ROOT.rglob("*.py"):
+        for n, line in enumerate(path.read_text().splitlines(), 1):
+            if MODEL_CLASS.search(line):
+                offenders.append(f"{path.relative_to(ROOT)}:{n}: {line.strip()}")
+    assert not offenders, (
+        "a strict type() gate on a model class does not see an owned subclass; use blocks.owned.base_class(type(x)):\n"
+        + "\n".join(offenders)
+    )
+
+
+def test_the_two_gdn_prework_gates_ask_for_the_base_class():
+    for rel in ("kernels/omlx/gdn_prework.py", "kernels/omlx_q4/gdn_prework.py"):
+        text = (ROOT / rel).read_text()
+        assert "base_class(type(module)) is not Qwen3_5GatedDeltaNet" in text, rel

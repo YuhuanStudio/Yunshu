@@ -150,10 +150,13 @@ def _attention_modules(language_model: Any) -> list:
 
 
 def _attention_classes(language_model: Any) -> list:
+    from .owned import base_class
+
     classes: list = []
     for module in _attention_modules(language_model):
-        if type(module) not in classes:
-            classes.append(type(module))
+        cls = base_class(type(module))  # an owned subclass is patched through the model's own class, once
+        if cls not in classes:
+            classes.append(cls)
     return classes
 
 
