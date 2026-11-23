@@ -624,7 +624,7 @@
     },
     "llama-cpp-b12651": {
       "modes": {
-        "mtp": {
+        "dflash": {
           "evidence": [
             {
               "kind": "acceptance_regex",

@@ -145,7 +145,9 @@ FULLCMP_METHOD = (
     "Each engine is launched fresh (one server per cell) on an otherwise idle machine after a quiet-machine gate, with its release date and binary hash "
     "recorded. The engines run in rotated order across reps, so no engine always goes first or last; the number is the median over at least three "
     "reps with the median absolute deviation. Decode speed excludes the first token; the spec mode each engine engaged is checked against the one "
-    "requested."
+    "requested. Every engine runs its lossless configuration (exact KV and recurrent-state caches, no INT8-activation prefill, spec/DFlash/MTP and "
+    "prefix caches on); a lossy option such as Splash's int8 cached states (--cached-states int8, its default) can differ at near ties, is not "
+    "measured here, and would be reported as a separate row."
 )
 
 

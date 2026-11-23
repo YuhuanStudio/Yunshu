@@ -39,7 +39,7 @@ ENGINE_MODE = {
     "splash-1.5.0": "dflash",
     "splash-1.7.1": "dflash",
     "omlx-0.8.3": "dflash",
-    "llama-cpp-b12651": "mtp",  # launch spec: --spec-type draft-mtp with the MTP GGUF (-md)
+    "llama-cpp-b12651": "dflash",  # launch spec: --spec-type draft-dflash2 with the DFlash2 GGUF (-md)
     "mlx-vlm-server": "dflash",
     "omlx-0.7.3": "dflash",
     "omlx-0.7.3rc1": "dflash",

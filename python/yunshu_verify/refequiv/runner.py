@@ -237,6 +237,17 @@ def compare(
 RESIDENT_PAIR_MAX_GB = 96.0  # two resident workers must fit the M5's gpuq budget (about 101 GiB); a model above half of it runs serially
 
 
+def streamed_footprint(entry: dict) -> tuple[float, dict]:
+    """(gpuq reservation in GB, env both trees get) of a refequiv session. A model whose checkpoint does not fit the machine
+    serves with streamed experts, and the engine's automatic plan then takes the whole memory budget (GLM-5.3: planned 107 GiB,
+    the worker was OOM-killed under the trace interposer, job peak 224 GB, 97 GB of swap): the catalog pins a modest resident
+    share (``refequiv_estream``) and a reservation sized to that plan (``mem_gb_refequiv``), the same on both trees. Other models:
+    the catalog's ``mem_gb`` and no env."""
+    mem = float(entry.get("mem_gb_refequiv") or entry.get("mem_gb", 60))
+    share = entry.get("refequiv_estream")
+    return mem, ({"YUNSHU_ESTREAM_RESIDENT": str(share)} if share else {})
+
+
 def serial_needed(mem_gb: float) -> bool:
     return 2 * mem_gb > RESIDENT_PAIR_MAX_GB
 

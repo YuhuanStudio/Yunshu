@@ -220,6 +220,8 @@ family = "glm5_next"
 devices = ["m5"]
 dir = "GLM-5.3-Flash-oQ2e-mtp"
 mem_gb = 115  # ~100 GiB checkpoint: big-model job reservation (--mem-gb 115)
+refequiv_estream = 0.3  # PROVISIONAL until the glm-5.3 refequiv A/A (job 1124-025016) lands. refequiv: pinned resident expert share on both trees (the automatic plan takes the whole budget: 107 GiB planned, OOM-killed under the trace interposer, 11-24)
+mem_gb_refequiv = 85  # refequiv reservation for that plan (about 38 GiB of weights + KV + 18 GiB outside Metal); serial: one worker resident at a time
 traits = ["chat", "vision", "parallel_tools"]
 nightly = true
 cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]

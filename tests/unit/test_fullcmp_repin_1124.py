@@ -75,10 +75,16 @@ def test_omlx_083_writes_the_version_3_settings_with_a8_off_and_dflash_on():
     assert json.loads(old.files[p2])["version"] == 2
 
 
-def test_llama_b12651_is_the_b12061_launch_on_the_new_binary():
+def test_llama_b12651_runs_the_dflash2_graph_with_the_dflash2_gguf_and_b12061_keeps_mtp():
     new, old = _launch("llama-cpp-b12651", 4).cmd, _launch("llama-cpp-b12061", 4).cmd
-    assert new[0] == be.LLAMA_BIN_B12651 and new[1:] == old[1:]
-    assert _arg(new, "--spec-type") == "draft-mtp" and _arg(new, "-np") == "4"
+    assert new[0] == be.LLAMA_BIN_B12651 and _arg(new, "-np") == "4"
+    assert _arg(new, "--spec-type") == "draft-dflash2" and _arg(new, "-md") == be.DFLASH_GGUF
+    assert _arg(new, "--spec-draft-n-max") == "7"  # GGUF dflash.block_size 8
+    assert _arg(old, "--spec-type") == "draft-mtp" and _arg(old, "-md") == be.GGUF_MTP
+    assert _launch("llama-cpp-b12651").probe == "/props"
+    assert be.launched_gguf_files("llama-cpp-b12651") == [be.GGUF, be.DFLASH_GGUF]
+    assert Path(be.DFLASH_GGUF).name in be.GGUF_SHA256 and Path(be.DFLASH_GGUF).name in be.GGUF_QUANT
+    assert be.ENGINES["llama-cpp-b12651"].expected_mode == "dflash"
 
 
 def test_mlx_vlm_is_the_080_venv_with_dflash_and_apc():
@@ -98,19 +104,23 @@ def test_every_repinned_engine_is_wired_in_the_harness_tables():
         assert fam.WEIGHT_GROUP[new] == fam.WEIGHT_GROUP[PRED[new]]
         # a launched file exists check is by path only: the paths are on the Micron install root
         assert fam.INSTALL[new].startswith(fam.COMP2)
-        assert be.ENGINES[new].expected_mode == be.ENGINES[PRED[new]].expected_mode
+        if new != "llama-cpp-b12651":  # b12651 runs DFlash2, its predecessor MTP
+            assert be.ENGINES[new].expected_mode == be.ENGINES[PRED[new]].expected_mode
     assert fam.EXPECTED_MODE_PROBE["tf-1.3.4"]["expected_mode"] == "dflash"
-    assert fam.EXPECTED_MODE_PROBE["llama-cpp-b12651"]["expected_mode"] == "mtp"
+    assert fam.EXPECTED_MODE_PROBE["llama-cpp-b12651"]["expected_mode"] == "dflash"
 
 
 def test_the_detect_mode_of_each_repinned_engine_matches_its_predecessor():
     logs = {
         "tf-1.3.4": "[tensorfold] serving X at http://127.0.0.1:1/v1 (sampling: a; drafts: DFlash2 (/d); context: 1)",
         "omlx-0.8.3": "omlx.engine_pool - INFO - DFlash enabled for M as a batched drafter, draft=/d",
-        "llama-cpp-b12651": "loading draft model /m/MTP/mtp-Qwen3.8-27B-Q4_0.gguf\nslot 0 | task 1 | draft acceptance = 0.75 (    3 accepted /     4 generated)",
     }
     for eng, log in logs.items():
         assert be.detect_mode(eng, log) == be.ENGINES[eng].expected_mode, eng
+    ll = "slot 0 | task 1 | draft acceptance = 0.75 (    3 accepted /     4 generated)"
+    assert be.detect_mode("llama-cpp-b12651", ll, '{"speculative.types":"draft-dflash2"}') == "dflash"
+    assert be.detect_mode("llama-cpp-b12651", ll, '{"speculative.types":"draft-mtp"}') is None
+    assert be.detect_mode("llama-cpp-b12651", "nothing drafted", '{"x":"draft-dflash2"}') is None
 
 
 def test_the_new_rows_equal_the_predecessor_rows_but_for_engine_and_version():

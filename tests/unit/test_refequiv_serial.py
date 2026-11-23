@@ -48,3 +48,15 @@ def test_a_serial_run_never_has_two_workers_resident(tmp_path):
 
 def test_serial_is_chosen_when_two_copies_exceed_the_resident_budget():
     assert runner.serial_needed(115.0) and not runner.serial_needed(46.0)
+
+
+def test_a_streamed_model_is_sized_by_its_pinned_plan_and_runs_serial():
+    """11-24: refequiv on GLM-5.3 was OOM-killed (the automatic streaming plan took 107 GiB, job peak 224 GB, 97 GB swap): the catalog row pins a
+    resident share and a reservation, the same env goes to both trees, and the reservation is above the resident-pair budget so the run is serial."""
+    from yunshu_verify.session import catalog_entry
+
+    mem, env = runner.streamed_footprint(catalog_entry("glm-5.3"))
+    assert env == {"YUNSHU_ESTREAM_RESIDENT": "0.3"} and mem == 85.0
+    assert mem < catalog_entry("glm-5.3")["mem_gb"] and runner.serial_needed(mem)
+    # a model with no pinned plan keeps its catalog reservation and gets no env
+    assert runner.streamed_footprint({"mem_gb": 46}) == (46.0, {})

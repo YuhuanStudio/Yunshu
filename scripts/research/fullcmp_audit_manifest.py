@@ -147,16 +147,17 @@ EXPECTED_MODE_PROBE = {
         ],
     },
     "llama-cpp-b12651": {
-        "expected_mode": "mtp",
+        "expected_mode": "dflash",
         "probe": (
-            "llama-server b12651 -md <MTP head> --spec-type draft-mtp. Engaged = a per-request 'draft "
-            "acceptance' line with generated > 0 (the format string is in libllama-server-impl of b12651)."
+            "llama-server b12651 -md <DFlash2 GGUF> --spec-type draft-dflash2 --spec-draft-n-max 7. Engaged = a "
+            "per-request 'draft acceptance' line with generated > 0 (the format string is in libllama-server-impl "
+            "of b12651) and /props naming draft-dflash2."
         ),
         "log_patterns": [
             {
                 "regex": r"draft acceptance\s*=\s*[0-9.]+\s*\(\s*\d+ accepted /\s*[1-9]\d* generated",
                 "confidence": "high",
-                "note": "b12651 per-request speculative stats with at least one drafted token",
+                "note": "b12651 per-request speculative stats with at least one drafted token (dflash2 drafts 7 per round)",
             },
         ],
     },

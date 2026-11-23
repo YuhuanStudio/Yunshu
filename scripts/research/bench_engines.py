@@ -583,12 +583,12 @@ ENGINES: dict[str, Engine] = {
         Engine(
             "llama-cpp-b12651",
             "llama.cpp b12651 llama-server (Metal)",
-            "mtp",
+            "dflash",
             "different",
             GGUF,
-            GGUF_MTP,
+            DFLASH_GGUF,
             "external",
-            "llama-server b12651 (newest macOS arm64 build 2026-11-23, prerelease tag), Unsloth UD-Q4_K_M GGUF + MTP head (--spec-type draft-mtp); not the same bits as the MLX checkpoint",
+            "llama-server b12651 (newest macOS arm64 build 2026-11-23, prerelease tag), Unsloth UD-Q4_K_M GGUF + the z-lab Qwen3.8-27B-DFlash2 Q8_0 GGUF (--spec-type draft-dflash2, the build's DFlash2 graph; the same drafter model the other DFlash engines load); not the same bits as the MLX checkpoint",
             1.0,
             60.0,
         ),
@@ -673,10 +673,12 @@ def stub_reason(manifest_id: str) -> str | None:
 # sha256 of the GGUF files llama-server loads: the census (meta/model_sha256_gguf.txt) has the main
 # file; the MTP head was hashed 2026-11-04 (shasum -a 256 on the file).
 GGUF_SHA256 = {
+    "Qwen3.8-27B-DFlash2-Q8_0.gguf": "c18e800daedc59ca68fd13b6a856d795746af6d399a9279ac6a277d1d422f87e",
     "Qwen3.8-27B-UD-Q4_K_M.gguf": "322e194ff79741c7baa497c240f677f54b201b0efab44ca8e50f122b39123482",
     "mtp-Qwen3.8-27B-Q4_0.gguf": "50d9ce5a6da381bbcfb31061cf73df94a90e6faf8efeddee379a9cb8f1501c6e",
 }
 GGUF_QUANT = {
+    "Qwen3.8-27B-DFlash2-Q8_0.gguf": "DFlash2 Q8_0",
     "Qwen3.8-27B-UD-Q4_K_M.gguf": "UD-Q4_K_M",
     "mtp-Qwen3.8-27B-Q4_0.gguf": "MTP Q4_0",
 }
@@ -699,6 +701,8 @@ DEFAULT_WEIGHTS_KEY = (
 
 def launched_gguf_files(engine: str) -> list[str]:
     """GGUF files the launch loads (-m, -md); [] for MLX engines."""
+    if engine == "llama-cpp-b12651":
+        return [GGUF, DFLASH_GGUF]  # --spec-type draft-dflash2 (-md the DFlash2 GGUF), no MTP head
     if engine in LLAMA_ENGINES:
         return [GGUF, GGUF_MTP]
     return []
@@ -733,6 +737,8 @@ def gguf_weights_record(engine: str) -> list[dict]:
 
 def weights_note(engine: str) -> str:
     """Footnote for the audit and the table: 'same weights' only when the launch serves Yunshu's checkpoint."""
+    if engine == "llama-cpp-b12651":
+        return "different weights (GGUF UD-Q4_K_M + DFlash2 Q8_0)"
     if launched_gguf_files(engine):
         return "different weights (GGUF UD-Q4_K_M + MTP Q4_0)"
     key = WEIGHTS_CENSUS_KEY.get(engine, DEFAULT_WEIGHTS_KEY)
@@ -1394,6 +1400,9 @@ def build_launch(
             {},
         )
     if engine in LLAMA_ENGINES:
+        # b12651: the DFlash2 graph (draft-dflash2) with the z-lab DFlash2 GGUF is the best config of this build
+        # (user 2026-11-24: use it when the checkpoint pair exists; both files are on disk); b12061 keeps MTP
+        dflash2 = engine == "llama-cpp-b12651"
         return Launch(
             [
                 LLAMA_BIN_BY_ENGINE[engine],
@@ -1413,15 +1422,23 @@ def build_launch(
                 "--reasoning",
                 "off",
                 "--spec-type",
-                "draft-mtp",
+                *(["draft-dflash2"] if dflash2 else ["draft-mtp"]),
                 "-md",
-                GGUF_MTP,
+                DFLASH_GGUF if dflash2 else GGUF_MTP,
+                # the drafter's block is 8 tokens (GGUF dflash.block_size): 7 drafted per round, the recipe
+                # of the b11565 llamacpp-dflash row; the default (3) is the MTP depth
+                *(["--spec-draft-n-max", "7"] if dflash2 else []),
                 "--metrics",
             ],
             scrubbed_env(environ, base_env),
-            {"spec_type": "draft-mtp", "reasoning": "off", "parallel": parallel},
+            {
+                "spec_type": "draft-dflash2" if dflash2 else "draft-mtp",
+                "reasoning": "off",
+                "parallel": parallel,
+            },
             {},
             {},
+            probe="/props" if dflash2 else None,
         )
     if engine == "mlx-lm-server":
         return Launch(
@@ -1566,6 +1583,14 @@ def detect_mode(engine: str, log: str, probe_text: str | None = None) -> str | N
             and re.search(r"drafts: on", log)
             else None
         )
+    if engine == "llama-cpp-b12651":
+        # --spec-type draft-dflash2: engaged = the /props probe names the type AND a reply drafted tokens (the
+        # per-request 'draft acceptance' line, generated > 0); a loaded drafter alone is not evidence
+        drafted = re.search(
+            r"draft acceptance\s*=\s*[0-9.]+\s*\(\s*\d+ accepted /\s*([1-9]\d*) generated", log
+        )
+        configured = re.search(r"draft-dflash2", probe_text or "")
+        return "dflash" if drafted and (configured or probe_text is None) else None
     if engine == "llamacpp-dflash":
         # b11565 logs "adding speculative implementation 'draft-dflash'" when the drafter is wired
         wired = re.search(r"adding speculative implementation 'draft-dflash'", log)
@@ -1808,7 +1833,7 @@ def required_paths(engine: str) -> list[str]:
             DRAFTER + "/config.json",
         ],
         "omlx-0.8.3": common + [DRAFTER + "/config.json", OMLX_BIN_083],
-        "llama-cpp-b12651": [GGUF, GGUF_MTP, LLAMA_BIN_B12651],
+        "llama-cpp-b12651": [GGUF, DFLASH_GGUF, LLAMA_BIN_B12651],
         "splash-1.5.0": [
             SPLASH_PY_150,
             SPLASH_LAUNCHER_150,

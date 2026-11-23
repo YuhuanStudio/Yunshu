@@ -585,8 +585,12 @@ def cmd_refequiv(a) -> int:
     modes = a.mode or ["mtp"] + (
         ["dflash"] if "dflash" in entry.get("traits", ()) else []
     )
-    base_env = abrun.parse_kv(getattr(a, "base_env", None) or [])
-    cand_env = abrun.parse_kv(getattr(a, "cand_env", None) or [])
+    from .refequiv.runner import serial_needed, streamed_footprint
+
+    entry_mem, entry_env = streamed_footprint(entry)
+    # a streamed model: the same pinned resident share on both trees (an explicit --base-env / --cand-env wins)
+    base_env = {**entry_env, **abrun.parse_kv(getattr(a, "base_env", None) or [])}
+    cand_env = {**entry_env, **abrun.parse_kv(getattr(a, "cand_env", None) or [])}
     ctx, nth = (
         int(getattr(a, "ctx", 1024) or 1024),
         int(getattr(a, "prefill_nth", 1) or 1),
@@ -605,14 +609,12 @@ def cmd_refequiv(a) -> int:
     for flag, env in (("--base-env", base_env), ("--cand-env", cand_env)):
         for k, v in env.items():
             argv += [flag, f"{k}={v}"]
-    from .refequiv.runner import serial_needed
-
-    serial = serial_needed(float(entry.get("mem_gb", 60)))
+    serial = serial_needed(entry_mem)
     if serial:  # two resident copies do not fit the job: one worker at a time, and the reservation is one copy
         argv.append("--serial")
     g = Gpuq()
     jid = g.submit(refequiv_label(entry["id"], base.commit, cand.commit, tag), ["env", f"PYTHONPATH={tool_tree}/python", *argv], timeout_min=10 + 6 * len(modes) + (20 if serial else 0),
-                   mem_gb=float(entry.get("mem_gb", 60)) * (1 if serial else 2), priority=a.priority, quiet=True)  # fmt: skip
+                   mem_gb=entry_mem * (1 if serial else 2), priority=a.priority, quiet=True)  # fmt: skip
     print(
         f"refequiv {base.commit[:8]} -> {cand.commit[:8]} on {entry['id']} ({','.join(modes)}): gpuq job {jid}"
     )
