@@ -597,6 +597,21 @@ def ab_args(**kw):
     return SimpleNamespace(**d)
 
 
+def conc_streams(a) -> tuple[int, ...]:
+    """The stream counts of the conc stage: ``--conc-streams 1,2,4,8`` or the gate's default (1 and 2)."""
+    from . import pairedspeed as ps
+
+    raw = getattr(a, "conc_streams", None)
+    if not raw:
+        return ps.CONC_STREAMS
+    got = tuple(int(x) for x in str(raw).split(",") if x.strip())
+    if not got or any(n < 1 or n > 16 for n in got):
+        raise ValueError(
+            "--conc-streams is a comma list of stream counts between 1 and 16"
+        )
+    return got
+
+
 class Runner(ExtraStages):
     """One A/B run: submits the rounds, keeps the state, judges the stages, writes the verdict and the store rows."""
 
@@ -2047,7 +2062,7 @@ class Runner(ExtraStages):
             "workloads": [
                 w.__dict__ | {}
                 for w in (
-                    ps.conc_workloads()
+                    ps.conc_workloads(streams=conc_streams(self.a))
                     if conc
                     else ps.default_workloads(
                         sizes,
