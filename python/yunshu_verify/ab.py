@@ -91,13 +91,8 @@ STAGES: dict[str, dict[str, Any]] = {
         "capture": True,
     },
     "longqa": {"arms": ("base", "cand"), "cells": ("ab_needle",), "capture": True},
-    # sub-agents with long contexts: two concurrent 32K streams (yv conc, tolerance 10 %)
-    "conc": {
-        "arms": ("base", "cand"),
-        "cells": ("ab_speed_conc",),
-        "timing": True,
-        "tol": 10.0,
-    },
+    # decode speed under concurrency: one and two simultaneous warm streams on paired resident servers (pairedspeed.conc_workloads), tolerance 5 %
+    "conc": {"arms": (), "cells": (), "reference": True, "tol": 5.0},
     # paired accuracy through scripts/research/accuracy/paired_eval.py, one gpuq job per arm (see abquality.py)
     "quality": {"arms": (), "cells": (), "reference": True},
     "round_profile": {
@@ -680,7 +675,7 @@ def _numbers_text(s: dict) -> str:
                 f"{cf['extra_rounds']} confirmation rounds (median of paired deltas, MAD noise); confirmed: {cf['confirmed_verdict']}"
             )
         return "; ".join(parts)
-    if s["name"] == "speed" and n.get("pairs"):
+    if s["name"] in ("speed", "conc") and n.get("pairs"):
         parts = [
             f"{r['metric']} {r.get('base_median')}->{r.get('cand_median')} ({r.get('delta_pct', 0):+.1f}%, 95% CI {r.get('ci_pct')}, {r['n_pairs']} pairs, {r['verdict']})"
             for r in n["pairs"]

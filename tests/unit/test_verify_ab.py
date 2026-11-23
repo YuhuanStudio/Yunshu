@@ -1795,44 +1795,39 @@ def test_quality_refuses_an_interpreter_that_lacks_a_dependency(
     )  # refused before any GPU work
 
 
-def conc_metrics(cand_scale):
-    def m(name, cid, rnd, n):
-        if cid != "ab_speed_conc":
-            return []
-        v = 60.0 * (cand_scale if name == "cand" else 1.0) * (1 + 0.004 * rnd)
-        return [
-            {
-                "name": "conc2_per_stream_tps",
-                "value": v,
-                "unit": "tok/s",
-                "n": 2,
-                "noise": 0.0,
-            }
-        ]
+def test_conc_is_one_paired_job_of_warm_streams_with_a_five_percent_tolerance(
+    tmp_path, repo, monkeypatch
+):
+    # 11-23: the rounds protocol (one cold 32K sample per arm per round, a fresh prompt each) swung +-9..14 % between identical arms
+    script = {
+        "capture": digest_capture(),
+        "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]},
+    }
+    code, v, gq, _ = run_ab(tmp_path, repo, monkeypatch, script, suite="conc")
+    assert code == 0 and stage(v, "conc")["status"] == "PASS", v
+    assert len(gq.submits) == 1 and gq.submits[0]["kw"]["quiet"] is True
+    spec = gq.submits[0]["spec"]
+    assert [w["kind"] for w in spec["workloads"]] == ["conc_decode", "conc_decode"]
+    assert [w["tag"] for w in spec["workloads"]] == ["1", "2"]
+    assert spec["tol_pct"] == 5.0 and spec["resident"] is True
+    assert stage(v, "conc")["numbers"]["pairs"] == [ROW]
 
-    return m
 
-
-def test_conc_tolerance_is_ten_percent_unless_overridden(tmp_path, repo, monkeypatch):
-    code, v, _, _ = run_ab(
-        tmp_path,
-        repo,
-        monkeypatch,
-        {"capture": digest_capture(), "metrics": conc_metrics(0.93)},
-        suite="long-gate",
-    )
-    assert (
-        stage(v, "conc")["status"] == "PASS"
-    )  # -7 % is inside the 10 % tolerance of concurrent sub-agents
-    code, v, _, _ = run_ab(
-        tmp_path,
-        repo,
-        monkeypatch,
-        {"capture": digest_capture(), "metrics": conc_metrics(0.85)},
-        suite="long-gate",
-        label="t2",
-    )
+def test_conc_regression_fails_and_speed_tol_overrides(tmp_path, repo, monkeypatch):
+    script = {
+        "capture": digest_capture(),
+        "pairs": {
+            "verdict": "FAIL",
+            "why": ["conc_decode:2: +9.0% worse"],
+            "rows": [ROW],
+        },
+    }
+    code, v, gq, _ = run_ab(tmp_path, repo, monkeypatch, script, suite="conc")
     assert stage(v, "conc")["status"] == "FAIL"
+    code, v, gq, _ = run_ab(
+        tmp_path, repo, monkeypatch, script, suite="conc", label="t2", speed_tol=3.0
+    )
+    assert gq.submits[0]["spec"]["tol_pct"] == 3.0
 
 
 def test_the_gate_and_the_probes_build_their_jobs(tmp_path):
@@ -2001,7 +1996,7 @@ def test_long_context_sessions_reserve_the_measured_memory(tmp_path, repo, monke
         repo,
         monkeypatch,
         {**BASE_SCRIPT, "metrics": metrics()},
-        suite="long-gate",
+        suite="identity,longqa",
     )
     assert gq.submits and all(s["kw"]["mem_gb"] >= 31 for s in gq.submits)
     code, v, gq, _ = run_ab(
