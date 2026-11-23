@@ -12,57 +12,18 @@ from yunshu_engine.kernels import gdn_prefill, scope
 def _clean(monkeypatch):
     scope.reset()
     monkeypatch.setitem(gdn_prefill._STATE, "enabled", True)
-    monkeypatch.setitem(gdn_prefill._STATE, "split", False)
     yield
     scope.reset()
 
 
-def test_two_families_keep_their_own_split_switch():
-    for fam in (
-        "qwen35",
-        "qwen4",
-    ):  # each family's own install() enabled the shared GDN kernel inside its scope
-        with scope.family_scope(fam):
-            scope.put("gdn_enabled", True)
-    gdn_prefill.configure_split(True, family="qwen35")
-    gdn_prefill.configure_split(False, family="qwen4")  # loaded last
-    with scope.family_scope("qwen35"):
-        assert gdn_prefill.split_enabled()
-    with scope.family_scope("qwen4"):
-        assert not gdn_prefill.split_enabled()
-    gdn_prefill.configure_split(False, family="gemma4")
-    with scope.family_scope("gemma4"):
-        assert not gdn_prefill.split_enabled()
-
-
 def test_a_saved_read_outside_the_scope_fails_when_several_families_are_loaded():
-    gdn_prefill.configure_split(True, family="qwen35")
+    scope.set_state("qwen35", chunked=True)
     assert (
-        scope.lookup("split") is True
+        scope.lookup("chunked") is True
     )  # one family: unscoped reads still work (single-model server)
-    gdn_prefill.configure_split(True, family="qwen4")
+    scope.set_state("qwen4", chunked=True)
     with pytest.raises(scope.ScopeError):
-        scope.lookup("split")
-
-
-def test_switching_family_changes_the_live_values_and_the_same_family_costs_nothing(
-    monkeypatch,
-):
-    gdn_prefill.configure_split(True, family="qwen35")
-    gdn_prefill.configure_split(False, family="qwen4")
-    applied = []
-    real = scope._apply
-    monkeypatch.setattr(
-        scope, "_apply", lambda *a, **k: (applied.append(a), real(*a, **k))[1]
-    )
-    with scope.family_scope("qwen35"):
-        assert gdn_prefill._STATE["split"] is True
-    n = len(applied)
-    with scope.family_scope("qwen35"):  # same family again: no re-apply
-        pass
-    assert len(applied) == n
-    with scope.family_scope("qwen4"):
-        assert gdn_prefill._STATE["split"] is False
+        scope.lookup("chunked")
 
 
 def test_row_exact_is_per_family():

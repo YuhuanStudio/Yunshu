@@ -105,7 +105,7 @@ class GenericHooks(LoadHooks):
                 ),
             )
             return None
-        gdn_prefill.enable_split(self.family)
+        gdn_prefill.enable_for_family()
         lm._yunshu_split_generic = SPLIT_LABEL
         logger.info(
             "Split-invariant prefill engaged (generic): %d projections on %d layouts, %d expert switches, "

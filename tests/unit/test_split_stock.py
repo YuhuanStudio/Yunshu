@@ -10,7 +10,6 @@ from yunshu_engine.kernels import gdn_prefill, split_stock
 @pytest.fixture(autouse=True)
 def _generic_split_engaged(monkeypatch):
     """The generic layer enters the prefill scope only after its split install enabled split mode."""
-    monkeypatch.setattr(gdn_prefill, "split_enabled", lambda: True)
 
 
 THRESHOLD = 100  # the fake kernel is "different" below this many rows, like a stock kernel choice by M
@@ -58,7 +57,7 @@ def test_a_row_has_the_same_bits_in_every_span(m_dependent):
     lin = _model()
     split_stock.install([("proj", lin)])
     x = (mx.random.normal((300, 64)) * 0.5).astype(mx.bfloat16)
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         whole = lin(x[None])[0]
         parts = mx.concatenate(
             [lin(x[a:b][None])[0] for a, b in ((0, 64), (64, 130), (130, 300))]
@@ -83,7 +82,7 @@ def test_rows_above_the_chunk_run_in_blocks(m_dependent):
     split_stock.install([("proj", lin)])
     x = (mx.random.normal((600, 64)) * 0.5).astype(mx.bfloat16)
     floor = next(iter(split_stock.FLOORS.values()))
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         got = split_stock.run_rows(lambda r: nn.Linear.__call__(lin, r), x, floor, 256)
     assert (
         split_stock.CALLS["blocked"] >= 1 and split_stock.CALLS["padded"] >= 1
@@ -118,7 +117,7 @@ def test_a_tail_below_the_minimum_rows_stays_on_the_stock_call(m_dependent):
     lin = _model()
     split_stock.install([("proj", lin)])
     x = (mx.random.normal((10, 64)) * 0.5).astype(mx.bfloat16)
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         y = lin(x[None])
     assert bool(mx.array_equal(y, nn.Linear.__call__(lin, x[None])))
     assert sum(split_stock.CALLS.values()) == 0
@@ -143,7 +142,7 @@ def test_dense_bf16_runs_the_fixed_tile_without_padding(m_dependent, monkeypatch
         info["no_floor"] == [] and not split_stock.FLOORS
     )  # no calibration for a NAX layout
     x = (mx.random.normal((300, 64)) * 0.5).astype(mx.bfloat16)
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         whole = lin(x[None])[0]
         parts = mx.concatenate([lin(x[a:b][None])[0] for a, b in ((0, 64), (64, 300))])
     mx.eval(whole, parts)
@@ -165,11 +164,11 @@ def test_a_nax_dense_launch_failure_falls_back_to_the_floors(m_dependent, monkey
     lin = _model()
     split_stock.install([("proj", lin)])
     x = (mx.random.normal((80, 64)) * 0.5).astype(mx.bfloat16)
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         y = lin(x[None])[0]
     mx.eval(y)
     assert split_stock.NAX_DENSE["on"] is False and split_stock.CALLS["padded"] == 0
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         y2 = lin(x[None])[0]  # the second call is the floor path
     mx.eval(y2)
     assert split_stock.CALLS["padded"] == 1

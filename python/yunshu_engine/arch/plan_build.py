@@ -65,7 +65,7 @@ def plan_alignment(lm: Any, cfg: Any = None) -> int:
 
 
 # The block kinds the installed split-invariant prefill kernels cover (DESIGN section 2): a family's split install
-# (``LoadHooks.install_split_prefill`` / ``gdn_prefill.enable_split``) pads every projection to its calibrated floor, runs
+# (``LoadHooks.install_split_prefill`` / ``gdn_prefill.enable_for_family``) pads every projection to its calibrated floor, runs
 # the recurrence / attention at the long kernels' arithmetic and cuts prompts on 64-aligned checkpoints, whatever block
 # runs. A KV compressor is not span invariant (SCOPE P-2.1-dsv4-compress) and an unsupported block is never covered.
 SPLIT_COVERED: frozenset[tuple[str, str]] = frozenset(

@@ -21,9 +21,9 @@ def test_prefill_scopes_restore_after_nested_exception():
 
     baseline = global_state()
     with pytest.raises(RuntimeError, match="scope probe"):
-        with gdn_prefill.prefill_scope():
+        with gdn_prefill.prefill_scope(True):
             assert gdn_prefill.in_prefill()
-            with gdn_prefill.tail_scope():
+            with gdn_prefill.tail_scope(True):
                 assert gdn_prefill.in_tail() and gdn_prefill.in_prefill_math()
                 raise RuntimeError("scope probe")
     assert_globals(baseline)

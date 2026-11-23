@@ -126,7 +126,7 @@ def _route_none(c: _Setup) -> None:
 
 def _route_verify_stack(c: _Setup) -> None:
     from .blocks import linear as lane_linear
-    from .kernels import arming, attn_prefill, gdn_prefill, nax_prefill
+    from .kernels import arming, attn_prefill, nax_prefill
 
     model, lm, hooks, drafter = c.model, c.lm, c.hooks, c.drafter
     draft_kind, driver_lanes, tokenizer, model_path = (
@@ -174,7 +174,7 @@ def _route_verify_stack(c: _Setup) -> None:
                     }
                 )
                 kernels["nax_prefill"] = nax_prefill.arithmetic_id()
-        kernels["prefill_matmul"] = lane_linear.prefill_kernel_id()
+        kernels["prefill_matmul"] = lane_linear.prefill_kernel_id(False)
     if not ready():
         from . import fallbacks
 
@@ -231,9 +231,6 @@ def _route_verify_stack(c: _Setup) -> None:
     # split only when it does
     split_label = hooks.install_split_prefill(lm) if split_ready else None
     c.split_label = split_label
-    gdn_prefill.configure_split(
-        bool(split_label), family=getattr(hooks, "family", None)
-    )
     if split_label:
         kernels["split_prefill"] = split_label
         logger.info("Split-invariant prefill engaged: NAX/BQ32/GDN, alignment=64")

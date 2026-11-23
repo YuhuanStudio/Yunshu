@@ -165,9 +165,9 @@ def test_lane_arithmetic_id_includes_native_source_only_when_stock_enabled(monke
     monkeypatch.setattr(nax_prefill, "_enabled", True)
     monkeypatch.setattr(nax_prefill, "arithmetic_id", lambda: "native-source-A")
     arm(monkeypatch, stock_rows=512)
-    assert lane_linear.prefill_kernel_id() == "stock-qmm-gt512+native-source-A"
+    assert lane_linear.prefill_kernel_id(False) == "stock-qmm-gt512+native-source-A"
     arm(monkeypatch, stock_rows=0)
-    assert lane_linear.prefill_kernel_id() == "lane-qmm"
+    assert lane_linear.prefill_kernel_id(False) == "lane-qmm"
 
 
 @pytest.mark.parametrize(
@@ -273,7 +273,6 @@ def test_split_nax_dispatch_does_not_change_decode(monkeypatch):
         64,
     )
     monkeypatch.setitem(gdn_prefill._STATE, "enabled", True)
-    monkeypatch.setitem(gdn_prefill._STATE, "split", True)
     monkeypatch.setattr(nax_prefill, "_enabled", True)
     calls = []
 
@@ -292,7 +291,7 @@ def test_split_nax_dispatch_does_not_change_decode(monkeypatch):
     monkeypatch.setattr(nax_prefill, "split_matmul", prefill)
     x = mx.zeros((1, 1, 64), dtype=mx.bfloat16)
     assert layer(x).shape == (1, 1, 256)
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         assert layer(x).shape == (1, 1, 256)
     assert layer(x).shape == (1, 1, 256)
     assert calls == ["decode", "prefill", "decode"]
@@ -313,7 +312,6 @@ def test_split_prefill_preserves_narrow_gate_launch_and_sum_reuse(monkeypatch, r
         64,
     )
     monkeypatch.setitem(gdn_prefill._STATE, "enabled", True)
-    monkeypatch.setitem(gdn_prefill._STATE, "split", True)
     arm(monkeypatch, sum_reuse=True)
     monkeypatch.setattr(nax_prefill, "_enabled", True)
     calls = []
@@ -324,7 +322,7 @@ def test_split_prefill_preserves_narrow_gate_launch_and_sum_reuse(monkeypatch, r
 
     monkeypatch.setattr(layer, "_rows", narrow)
     x = mx.zeros((1, rows, 64), dtype=mx.bfloat16)
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         assert layer(x).shape == (1, rows, 48)
     assert len(calls) == 1
     assert calls[0][:2] == (rows, rows > 512)

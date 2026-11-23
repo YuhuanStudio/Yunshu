@@ -31,9 +31,8 @@ def _count(kind: str) -> int:
 
 def test_lane_linear_nax_prefill_shape_is_counted(monkeypatch):
     from yunshu_engine.blocks import linear as lane_linear
-    from yunshu_engine.kernels import gdn_prefill, nax_prefill
+    from yunshu_engine.kernels import nax_prefill
 
-    monkeypatch.setattr(gdn_prefill, "split_enabled", lambda: False)
     monkeypatch.setattr(nax_prefill, "_enabled", True)
     arm(monkeypatch, stock_rows=512)
     layer = lane_linear.LaneLinear.__new__(lane_linear.LaneLinear)

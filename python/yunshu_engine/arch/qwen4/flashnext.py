@@ -29,6 +29,7 @@ from typing import Any, cast
 import mlx.core as mx
 
 from yunshu_engine.arch.qwen4.family import is_qwen4_type, qwen4_first_module
+from yunshu_engine.blocks import span
 from yunshu_engine.blocks.mlp import block_for
 from yunshu_engine.blocks.speculative import DRIVER_MAX_ROWS
 from yunshu_engine.round_driver.decode_set import DecodeSet
@@ -92,10 +93,10 @@ def prefill(
 
     The model's own call: a 1-token span takes the batch-invariant decode forward, longer spans the
     prefill forward (the sparse QSA prefill kernels, chunked GDN), exactly as the speculative lane
-    and the batch generator prefilled it. With split-invariant prefill engaged (``gdn_prefill.split_enabled``:
-    lane projections and the NAX atoms) a span runs inside the prefill scope (a short tail inside the tail scope)
+    and the batch generator prefilled it. With split-invariant prefill engaged (``Segment.split``: lane
+    projections and the NAX atoms) a span runs inside the prefill scope (a short tail inside the tail scope)
     and no prompt row takes the decode forward. ``skip_logits``: only the last prompt row's logits are read."""
-    with _span_scope(int(seg.tokens.shape[0])):
+    with _span_scope(int(seg.tokens.shape[0]), seg.split):
         return _prefill(language_model, seg, capture_ids, captured)
 
 
@@ -103,16 +104,18 @@ def prefill(
 TAIL_ROWS = 48
 
 
-def _span_scope(rows: int):
+def _span_scope(rows: int, split: bool):
     """The split-invariant prefill scope of a span of ``rows`` rows (a no-op until split mode is engaged)."""
     import contextlib
 
     from yunshu_engine.kernels import gdn_prefill
 
-    if not gdn_prefill.split_enabled():
+    if not split:
         return contextlib.nullcontext()
     return (
-        gdn_prefill.tail_scope() if rows <= TAIL_ROWS else gdn_prefill.prefill_scope()
+        gdn_prefill.tail_scope(True)
+        if rows <= TAIL_ROWS
+        else gdn_prefill.prefill_scope(True)
     )
 
 
@@ -132,7 +135,7 @@ def _prefill(language_model: Any, seg: Any, capture_ids, captured) -> mx.array:
         from yunshu_engine.arch.qwen4 import dflash as qwen4_dflash
 
         ids = list(capture_ids)
-        if inputs.shape[1] == 1 and not _split_engaged():
+        if inputs.shape[1] == 1 and not seg.split:
             out, hidden = qwen4_dflash.capture_forward(
                 language_model, inputs, seg.cache, ids, skip_logits=True
             )
@@ -162,12 +165,6 @@ def _prefill(language_model: Any, seg: Any, capture_ids, captured) -> mx.array:
     return cast(mx.array, out.hidden_states[0][0])
 
 
-def _split_engaged() -> bool:
-    from yunshu_engine.kernels import gdn_prefill
-
-    return gdn_prefill.split_enabled()
-
-
 def _prefill_media(
     lm: Any, inputs, cache, media: dict, capture_ids, captured
 ) -> mx.array:
@@ -175,7 +172,9 @@ def _prefill_media(
     call, not ``lm(...)``: that one reads the process-global rope state of the last media prompt, while
     these positions belong to this row."""
     ids = list(capture_ids) if captured is not None else []
-    one = inputs.shape[1] == 1 and not _split_engaged()
+    one = (
+        inputs.shape[1] == 1 and not span.split_active()
+    )  # inside the segment's split scope
     if one and ids:
         from yunshu_engine.arch.qwen4 import dflash as qwen4_dflash
 

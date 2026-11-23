@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_gdn_prefill_switch_is_off_for_a_new_module():
     gp = sys.modules.get("yunshu_engine.kernels.gdn_prefill")
-    assert gp is None or (gp._STATE["enabled"] is False and gp._STATE["split"] is False)
+    assert gp is None or (gp._STATE["enabled"] is False)
 
 
 def test_installing_module_does_not_leak_the_switch_into_the_next_file():

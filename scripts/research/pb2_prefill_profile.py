@@ -83,7 +83,7 @@ def main():
     def plain():
         cache = lm.make_cache()
         for s in range(0, len(ids), a.span):
-            with gdn_prefill.prefill_scope():
+            with gdn_prefill.prefill_scope(True):
                 h = lm.model(
                     mx.array(ids[s : s + a.span], dtype=mx.int32)[None], cache=cache
                 )

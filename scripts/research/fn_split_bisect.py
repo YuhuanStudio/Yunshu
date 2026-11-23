@@ -77,12 +77,7 @@ def block_skipped(lm, block=64):
 
     class Blocked(nn.QuantizedLinear):
         def __call__(self, x):
-            if (
-                gdn_prefill.split_enabled()
-                and gdn_prefill.in_prefill()
-                and x.ndim >= 2
-                and x.shape[-2] > block
-            ):
+            if gdn_prefill.split_projection() and x.ndim >= 2 and x.shape[-2] > block:
                 rows = x.shape[-2]
                 parts = [
                     nn.QuantizedLinear.__call__(self, x[..., lo : lo + block, :])

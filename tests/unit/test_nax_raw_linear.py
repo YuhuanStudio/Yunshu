@@ -43,11 +43,11 @@ def _spy(monkeypatch):
 
 
 def _split(on: bool, prefill: bool, tail: bool = False):
-    gdn_prefill._STATE.update(enabled=True, split=on)
+    gdn_prefill._STATE.update(enabled=True)
     return (
-        gdn_prefill.prefill_scope()
+        gdn_prefill.prefill_scope(on)
         if prefill
-        else (gdn_prefill.tail_scope() if tail else _Null())
+        else (gdn_prefill.tail_scope(on) if tail else _Null())
     )
 
 

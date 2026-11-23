@@ -174,7 +174,7 @@ def test_prefill_dispatches_to_each_family_forward(
     monkeypatch.setattr(
         generic,
         "prefill",
-        lambda lm, row, s, e, only=None: calls.append("generic") or None,
+        lambda lm, row, s, e, only=None, split=False: calls.append("generic") or None,
     )
     seg = SimpleNamespace()
     row = SimpleNamespace()

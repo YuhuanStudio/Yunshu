@@ -106,9 +106,9 @@ def test_split_prefill_namespace_includes_attention_and_alignment(monkeypatch):
     engine._model = None
     engine._apc_prefill_stride = 2048
     monkeypatch.setitem(gdn_prefill._STATE, "enabled", True)
-    monkeypatch.setitem(gdn_prefill._STATE, "split", False)
+    engine._split_prefill = False
     legacy = engine._prefill_kernel_id()
-    monkeypatch.setitem(gdn_prefill._STATE, "split", True)
+    engine._split_prefill = True
     monkeypatch.setattr(attn_prefill, "arithmetic_id", lambda: "attention-source-A")
     split = engine._prefill_kernel_id()
     assert split != legacy

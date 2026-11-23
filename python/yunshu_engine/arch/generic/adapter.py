@@ -63,7 +63,14 @@ def prefill(
     captured: list | None = None,
 ) -> Any:
     # the model's own call: logits only for the span that ends the prompt
-    return generic.prefill(layer.lm, row, start, end, layer.state.prefill_only)
+    return generic.prefill(
+        layer.lm,
+        row,
+        start,
+        end,
+        layer.state.prefill_only,
+        split=bool(getattr(seg, "split", False)),
+    )
 
 
 def apc_view(layer: Any, cache: list) -> list:

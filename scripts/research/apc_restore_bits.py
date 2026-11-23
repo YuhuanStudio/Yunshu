@@ -153,7 +153,7 @@ def main() -> int:
     def prefill(cache, ids, spans, at=0):
         logits = None
         for end in spans:
-            with gdn_prefill.prefill_scope():
+            with gdn_prefill.prefill_scope(True):
                 out = lm(mx.array(ids[at:end])[None], cache=cache)
                 logits = out.logits if hasattr(out, "logits") else out
                 mx.eval(logits)

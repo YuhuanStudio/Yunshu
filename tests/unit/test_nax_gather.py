@@ -81,7 +81,6 @@ def test_outside_prefill_or_unsorted_is_the_stock_call(monkeypatch):
     cls = _fake_switch()
     m = cls()
     nax_gather.install([("a", m)])
-    monkeypatch.setattr(gdn_prefill, "split_enabled", lambda: True)
     monkeypatch.setattr(gdn_prefill, "in_prefill", lambda: False)
     assert m(mx.zeros((4, 1, 64)), mx.zeros((4,), dtype=mx.uint32), True) == "stock"
     monkeypatch.setattr(gdn_prefill, "in_prefill", lambda: True)

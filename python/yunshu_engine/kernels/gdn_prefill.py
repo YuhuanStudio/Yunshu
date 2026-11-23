@@ -35,7 +35,6 @@ _STATE = {
     "enabled": False,
     "chunked": True,
     "bypass": 0,
-    "split": False,
 }
 
 
@@ -43,17 +42,16 @@ _PREFILL: ContextVar[bool] = ContextVar("split_invariant_prefill", default=False
 
 
 @contextlib.contextmanager
-def prefill_scope():
-    """Mark prompt graph construction, including its final logits, never decode/verify.
+def prefill_scope(split: bool):
+    """Mark prompt graph construction, including its final logits, never decode/verify. ``split``: the segment's
+    split-invariant bit (``Segment.split``, stamped by the driver from the load decision).
 
     Context-local and nestable: exceptions must not leak prefill arithmetic into
     the next request on the single MLX executor.
     """
     token = _PREFILL.set(True)
     try:
-        with span.split_scope(
-            split_enabled()
-        ):  # transition: the plan's bit (LayerPlan.split_invariant) joins this OR
+        with span.split_scope(split):
             yield
     finally:
         _PREFILL.reset(token)
@@ -78,13 +76,13 @@ _TAIL: ContextVar[bool] = ContextVar("split_invariant_prompt_tail", default=Fals
 
 
 @contextlib.contextmanager
-def tail_scope():
+def tail_scope(split: bool):
     """The short prompt tail after the last aligned boundary: projections and the recurrence take
     the decode/verify kernels, attention keeps the prefill kernel (the stock fallback for a few
     query rows over a long cache was ~8 ms per layer at 32K)."""
     token = _TAIL.set(True)
     try:
-        with span.split_scope(split_enabled()):
+        with span.split_scope(split):
             yield
     finally:
         _TAIL.reset(token)
@@ -102,25 +100,11 @@ def in_prefill_math() -> bool:
     return _PREFILL.get() or _TAIL.get()
 
 
-def configure_split(enabled: bool, family: str | None = None) -> None:
-    """Enable only after all three prefill families have qualified together. The prefix cache's 64-aligned checkpoints
-    follow the same decision (the engine reads the family's install label, ``LoadHooks.split_label``)."""
-    _STATE["split"] = bool(enabled)
-    if (
-        family is not None
-    ):  # per-family switches: the forward reads its own family's (kernels/scope.py)
-        scope.set_state(family, split=bool(enabled))
-
-
-def enable_split(family: str | None = None) -> None:
-    """Split mode for a family with no GDN recurrence (the generic layer): the master switch on, 64-aligned checkpoints."""
+def enable_for_family() -> None:
+    """The master GDN switch on for the family being loaded (the generic layer's split install has no GDN install of
+    its own). Whether prompt segments run split-invariant is the segment bit, not a switch here."""
     if scope.put("gdn_enabled", True):
         _STATE["enabled"] = True
-    configure_split(True, family=family)
-
-
-def split_enabled() -> bool:
-    return bool(_STATE["split"] and _STATE["enabled"])
 
 
 def _bind(key: str, switch: str, unset=scope.BASE) -> None:
@@ -134,7 +118,6 @@ def _bind(key: str, switch: str, unset=scope.BASE) -> None:
 
 
 _bind("gdn_enabled", "enabled", False)
-_bind("split", "split")
 _bind("chunked", "chunked")
 
 
@@ -420,10 +403,9 @@ def step_kernel():
         _STATE["bypass"] -= 1
 
 
-def kernel_id(split: bool | None = None) -> str:
-    """The prefill GDN arithmetic key. ``split``: the load's split-invariant decision the caller holds (None: the
-    family-scoped switch)."""
-    if split_enabled() if split is None else split:
+def kernel_id(split: bool) -> str:
+    """The prefill GDN arithmetic key. ``split``: the load's split-invariant decision the caller holds."""
+    if split:
         return "gdn-chunked-pad64-v1" if _STATE["chunked"] else "gdn-step-split-v1"
     return (
         f"gdn-chunked-ge{MIN_TOKENS}"

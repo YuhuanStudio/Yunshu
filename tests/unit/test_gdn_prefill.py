@@ -28,9 +28,9 @@ def patched(monkeypatch):
 
 
 def test_dispatch_by_chunk_length_and_enable(patched):
-    assert gdn_prefill.kernel_id() == "gdn-step"
+    assert gdn_prefill.kernel_id(False) == "gdn-step"
     assert GDNWindowRecurrence.install()
-    assert gdn_prefill.kernel_id() == f"gdn-chunked-ge{gdn_prefill.MIN_TOKENS}"
+    assert gdn_prefill.kernel_id(False) == f"gdn-chunked-ge{gdn_prefill.MIN_TOKENS}"
     kernel = gd.gated_delta_kernel
     long = mx.zeros((1, gdn_prefill.MIN_TOKENS, 1, 1))
     short = mx.zeros((1, gdn_prefill.MIN_TOKENS - 1, 1, 1))
@@ -40,15 +40,15 @@ def test_dispatch_by_chunk_length_and_enable(patched):
     assert kernel(short, short, short, g3, g3, state) == "step"
     assert kernel(long, long, long, mx.zeros((1, 1, 1, 1)), g3, state) == "step"
     gdn_prefill.disable()
-    assert gdn_prefill.kernel_id() == "gdn-step"
+    assert gdn_prefill.kernel_id(False) == "gdn-step"
     assert kernel(long, long, long, g3, g3, state) == "step"
 
 
 def test_prefill_scope_is_nested_and_exception_safe():
     assert not gdn_prefill.in_prefill()
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         assert gdn_prefill.in_prefill()
-        with pytest.raises(RuntimeError), gdn_prefill.prefill_scope():
+        with pytest.raises(RuntimeError), gdn_prefill.prefill_scope(True):
             assert gdn_prefill.in_prefill()
             raise RuntimeError("cancelled prompt")
         assert gdn_prefill.in_prefill()
@@ -86,7 +86,6 @@ def test_chunked_padding_is_an_identity_suffix(monkeypatch, rows):
 
 def test_split_gdn_dispatch_is_confined_to_prompt_scope(patched, monkeypatch):
     GDNWindowRecurrence.install()
-    monkeypatch.setitem(gdn_prefill._STATE, "split", True)
     calls = []
     monkeypatch.setattr(
         gdn_prefill, "chunked_padded", lambda *args: calls.append("padded") or "padded"
@@ -96,7 +95,7 @@ def test_split_gdn_dispatch_is_confined_to_prompt_scope(patched, monkeypatch):
     state = mx.zeros((1,))
     kernel = gd.gated_delta_kernel
     assert kernel(q, q, q, gates, gates, state) == "step"
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         assert kernel(q, q, q, gates, gates, state) == "padded"
     assert kernel(q, q, q, gates, gates, state) == "step"
     assert calls == ["padded"]
@@ -108,7 +107,6 @@ def test_singleton_prompt_keeps_prefill_forward_and_convolution(monkeypatch):
     from mlx_vlm.models.qwen3_5.language import Qwen3_5GatedDeltaNet
 
     monkeypatch.setitem(gdn_prefill._STATE, "enabled", True)
-    monkeypatch.setitem(gdn_prefill._STATE, "split", True)
     monkeypatch.setattr(
         Qwen3_5GatedDeltaNet, "_causal_conv1d_decode", lambda *args: "decode-conv"
     )
@@ -119,7 +117,7 @@ def test_singleton_prompt_keeps_prefill_forward_and_convolution(monkeypatch):
     layer = SimpleNamespace(conv1d=lambda x: "prefill-conv")
     assert lm._supports_batch_invariant_decode()
     assert Qwen3_5GatedDeltaNet._causal_conv1d_decode(layer, None) == "decode-conv"
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         assert not lm._supports_batch_invariant_decode()
         assert Qwen3_5GatedDeltaNet._causal_conv1d_decode(layer, None) == "prefill-conv"
     assert lm._supports_batch_invariant_decode()

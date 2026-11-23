@@ -66,9 +66,9 @@ def serve(args):
             )
             mode = reference_prefill_mode(layer, len(req.ids))
             scope = (
-                gdn_prefill.tail_scope()
+                gdn_prefill.tail_scope(True)
                 if mode == "tail"
-                else gdn_prefill.prefill_scope()
+                else gdn_prefill.prefill_scope(True)
                 if mode == "prefill"
                 else contextlib.nullcontext()
             )

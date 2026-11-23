@@ -46,7 +46,7 @@ def test_the_decode_forward_is_refused_inside_prefill_math_only(monkeypatch) -> 
     assert (
         lm._supports_batch_invariant_decode() is True
     )  # outside prefill math: the model's own answer
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         assert lm._supports_batch_invariant_decode() is False
     assert FakeLM(False)._supports_batch_invariant_decode() is False
 
@@ -57,7 +57,7 @@ def test_the_conv_takes_the_plain_prefill_conv_inside_prefill_math() -> None:
     gdn_prefill._STATE.update(enabled=True, split=True)
     layer = FakeGDN()
     assert layer._causal_conv1d_decode(1) == "decode-conv"
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         assert layer._causal_conv1d_decode(1) == "prefill-conv"
 
 
@@ -102,20 +102,17 @@ def test_step_mode_keeps_the_per_token_kernel_in_split_prefill(monkeypatch) -> N
         "enabled": False,
         "chunked": True,
         "bypass": 0,
-        "split": False,
     }.items():
         monkeypatch.setitem(gdn_prefill._STATE, key, value)
     monkeypatch.setattr(
         gdn_prefill, "chunked_padded", lambda *a: calls.append("chunked")
     )
     assert GDNWindowRecurrence.install(chunked=False)
-    gdn_prefill.configure_split(True)
-    assert gdn_prefill.split_enabled()
-    assert gdn_prefill.kernel_id() == "gdn-step-split-v1"
+    assert gdn_prefill.kernel_id(True) == "gdn-step-split-v1"
     import mlx.core as mx
 
     q = mx.zeros((1, 128, 2, 4))
     g = mx.zeros((1, 128, 2))
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         gd.gated_delta_kernel(q, q, q, g, g, mx.zeros((1, 2, 4, 4)))
     assert calls == ["step"]

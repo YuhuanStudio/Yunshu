@@ -488,11 +488,14 @@ class RoundDriver:
         max_draft: int | None = None,
         row_drafters: Any = None,
         split_prefill: bool | None = None,
+        plan_split: bool = False,
     ):
         from ..kernels.gdn_qk_eps import install_lossless_default
 
         # the load's split-invariant decision (None: the family-scoped switch); names the APC arithmetic key
         self.split_prefill = split_prefill
+        # the layer plan says every block runs split invariant: stamped on each prompt Segment
+        self.plan_split = bool(plan_split)
 
         install_lossless_default()
         # Fixed prefill span per prompt (ROUND_PREFILL_CHUNK in engine.py). While rows
@@ -1933,6 +1936,7 @@ class RoundDriver:
                             position_ids=None
                             if r.req.position_ids is None
                             else r.req.position_ids[:, start:end],
+                            split=self.plan_split,
                         ),
                         start,
                         end,

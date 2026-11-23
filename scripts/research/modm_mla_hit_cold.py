@@ -69,7 +69,7 @@ def main() -> int:
     def scope():
         import contextlib
 
-        return gdn_prefill.prefill_scope() if split else contextlib.nullcontext()
+        return gdn_prefill.prefill_scope(True) if split else contextlib.nullcontext()
 
     def logits(ids, cache):
         with scope():

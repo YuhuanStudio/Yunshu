@@ -80,7 +80,6 @@ def main() -> None:
 
         print(f"nax_prefill.enable(): {nax_prefill.enable()}", flush=True)
         GDNWindowRecurrence.install()
-        gdn_prefill.configure_split(True)
         scope = gdn_prefill.prefill_scope
     rows = [int(r) for r in a.rows.split(",")]
     picked = []

@@ -11,7 +11,6 @@ from yunshu_engine.kernels import gdn_prefill, split_attn
 @pytest.fixture(autouse=True)
 def _generic_split_engaged(monkeypatch):
     """The generic layer enters the prefill scope only after its split install enabled split mode."""
-    monkeypatch.setattr(gdn_prefill, "split_enabled", lambda: True)
 
 
 def _call(wrapper, rows, window, offset_before, seen):
@@ -52,14 +51,14 @@ def wrapper():
 @pytest.mark.parametrize("offset_before", [0, 64, 192, 1024, 1536, 2048])
 @pytest.mark.parametrize("rows", [64, 128, 320])
 def test_the_first_key_sits_on_a_64_boundary(wrapper, window, offset_before, rows):
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         offset, got = _call(wrapper, rows, window, offset_before, wrapper.seen)
     assert (offset - got["keys"]) % 64 == 0 and got["values"] == got["keys"]
     assert tuple(got["mask"]) == (rows, got["keys"])
 
 
 def test_the_added_columns_are_masked_and_the_rest_is_untouched(wrapper):
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         _call(
             wrapper, 64, 512, 1024, wrapper.seen
         )  # held = 511 + 64 = 575 -> 1088 - 575 = 513 -> pad 1
@@ -70,7 +69,7 @@ def test_the_added_columns_are_masked_and_the_rest_is_untouched(wrapper):
 
 def test_outside_a_prefill_scope_and_for_short_spans_the_call_is_untouched(wrapper):
     _call(wrapper, 64, 512, 1024, wrapper.seen)
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         _call(wrapper, 8, 512, 1024, wrapper.seen)
     assert [s["keys"] for s in wrapper.seen] == [575, 519]
     assert sum(split_attn.CALLS.values()) == 0
@@ -80,7 +79,7 @@ def test_a_layer_without_its_own_cache_assumes_a_boundary_start(wrapper):
     q = mx.zeros((1, 2, 64, 4))
     k = mx.zeros((1, 2, 64 + 511, 4))
     mask = mx.ones((64, 575), dtype=mx.bool_)
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         wrapper(q, k, k, None, 1.0, mask, None)
     assert wrapper.seen[-1]["keys"] == 576
 
@@ -89,7 +88,7 @@ def test_a_full_cache_and_a_string_mask_need_no_padding(wrapper):
     full = SimpleNamespace(offset=1088)
     q = mx.zeros((1, 2, 64, 4))
     k = mx.zeros((1, 2, 1088, 4))
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         wrapper(q, k, k, full, 1.0, mx.ones((64, 1088), dtype=mx.bool_), None)
         wrapper(q, k, k, None, 1.0, "causal", None)
     assert [s["keys"] for s in wrapper.seen] == [
@@ -137,7 +136,7 @@ def test_a_prefill_span_goes_through_forced_fused(monkeypatch):
     w = split_attn.aligned_sdpa(original)
     q = mx.zeros((1, 2, 64, 4))
     mask = mx.ones((64, 64), dtype=mx.bool_)
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         w(q, mx.zeros((1, 2, 64, 4)), mx.zeros((1, 2, 64, 4)), None, 1.0, mask)
     w(
         q, mx.zeros((1, 2, 64, 4)), mx.zeros((1, 2, 64, 4)), None, 1.0, mask
@@ -159,7 +158,7 @@ def test_a_causal_string_span_also_runs_fused(monkeypatch):
 
     w = split_attn.aligned_sdpa(original)
     x = mx.zeros((1, 2, 64, 4))
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         w(x, x, x, None, 1.0, "causal")
         w(mx.zeros((1, 2, 8, 4)), x, x, None, 1.0, "causal")  # a tail: stock
     assert flags == [True, None]

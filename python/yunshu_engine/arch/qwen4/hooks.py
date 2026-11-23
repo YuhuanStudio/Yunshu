@@ -137,9 +137,6 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
             chunked=False, family=self.family
         )  # the recurrence stays on the per-token step kernel (chunked is 2-6% off fp32 here)
         gdn_prefill.install_split_hooks(lm, Qwen3_5GatedDeltaNet)
-        gdn_prefill.configure_split(
-            True, family=self.family
-        )  # 64-aligned checkpoints and spans: the quantized tiny bisect is bit-equal only under the aligned plan
         from yunshu_engine.kernels import nax_raw
 
         swapped = nax_raw.install(

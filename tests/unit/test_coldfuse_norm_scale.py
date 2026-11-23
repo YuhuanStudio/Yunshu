@@ -41,13 +41,11 @@ def test_dispatch_requires_split_prefill(monkeypatch):
         lambda x, *, inverse: calls.append(inverse) or x,
     )
     monkeypatch.setitem(gdn_prefill._STATE, "enabled", True)
-    monkeypatch.setitem(gdn_prefill._STATE, "split", True)
     gdn_prefill.install_norm_scale(Layer)
     x = SimpleNamespace(dtype=mx.bfloat16, shape=(1, 64, 16, 128), ndim=4)
     assert Layer()._normalize_qk(x, x) == "upstream"
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         assert Layer()._normalize_qk(x, x) == (x, x)
     assert calls == [True, False]
-    monkeypatch.setitem(gdn_prefill._STATE, "split", False)
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(False):
         assert Layer()._normalize_qk(x, x) == "upstream"

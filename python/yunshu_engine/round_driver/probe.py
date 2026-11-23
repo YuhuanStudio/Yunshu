@@ -24,9 +24,15 @@ def _bytes(cache: list) -> int:
 
 
 def _segment(
-    layer: Any, cache: list, ids: mx.array, block: int, long_from: int, long_block: int
+    layer: Any,
+    cache: list,
+    ids: mx.array,
+    block: int,
+    long_from: int,
+    long_block: int,
+    split: bool = False,
 ) -> Segment:
-    return Segment(cache, ids, block, long_from, long_block)
+    return Segment(cache, ids, block, long_from, long_block, split=split)
 
 
 def _span(layer: Any, seg: Segment, start: int) -> Any:
@@ -42,6 +48,7 @@ def measure_cache_cost(
     long_block: int,
     n1: int = 256,
     n2: int = 512,
+    split: bool = False,
 ) -> tuple[int, int, int]:
     """Bytes one more prompt token adds to a row's cache (``persistent``), measured on the layer's own cache
     after two short spans of ``n1`` / ``n2`` tokens; ``(persistent, 0, 0)``: the packed layers keep no
@@ -51,7 +58,9 @@ def measure_cache_cost(
     for n in (n1, n2):
         cache = layer.new_cache()
         ids = (mx.arange(n, dtype=mx.int32) % span) + 1
-        _span(layer, _segment(layer, cache, ids, block, long_from, long_block), 0)
+        _span(
+            layer, _segment(layer, cache, ids, block, long_from, long_block, split), 0
+        )
         sizes.append(_bytes(cache))
         del cache
         mx.clear_cache()
@@ -92,6 +101,7 @@ def measure_prefill_workspace(
     long_block: int,
     step: int = 2048,
     deep: int = 32768,
+    split: bool = False,
 ) -> tuple[int, int] | None:
     """Peak bytes one ``step``-token prefill span needs beyond the cache it grows, through ``layer.prefill``,
     as ``(fixed, per_context_token)`` bytes (see ``generic.measure_prefill_workspace``). Two spans: one at
@@ -105,7 +115,7 @@ def measure_prefill_workspace(
 
     def run(i: int, at: int) -> None:
         ids = (mx.arange(step, dtype=mx.int32) + i * step) % span + 1
-        seg = _segment(layer, cache, ids, block, long_from, long_block)
+        seg = _segment(layer, cache, ids, block, long_from, long_block, split)
         before_cache = _bytes(cache)
         mx.clear_cache()
         before = mx.get_active_memory()

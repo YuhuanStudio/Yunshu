@@ -71,9 +71,9 @@ def lane_forward(language_model: Any, seg: Segment, *, capture_ids=(), captured=
     sink: list[Any] | None = [] if captured is not None else None
     # short tails take the tail scope, as the lane does (gdn_prefill.tail_scope)
     scope = (
-        gdn_prefill.tail_scope()
+        gdn_prefill.tail_scope(seg.split)
         if seg.tokens.shape[0] <= 48
-        else gdn_prefill.prefill_scope()
+        else gdn_prefill.prefill_scope(seg.split)
     )
     with scope, _dense_lane_tail(seg):
         media = {}

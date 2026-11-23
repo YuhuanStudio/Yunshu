@@ -88,7 +88,7 @@ def main() -> None:
         }
 
     bad = 0
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         long_ = parts(x[None, : a.long])
         for n in (int(v) for v in a.short.split(",")):
             short = parts(x[None, :n])

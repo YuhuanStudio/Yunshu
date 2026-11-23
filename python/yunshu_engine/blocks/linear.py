@@ -41,11 +41,11 @@ STOCK_MIN_ROWS = 512  # what the runner turns it on at (untiling the weight cost
 WINDOW_MAX_ROWS = 8  # == kernels.window_rows.MAX_ROWS (the row-exact qmv contract's widest window); callers pass their own
 
 
-def prefill_kernel_id(split: bool | None = None) -> str:
+def prefill_kernel_id(split: bool) -> str:
     """Names the prefill arithmetic; part of every APC key and SSD namespace, so states written
     by one prefill kernel are never read back as another's. ``split``: the load's split-invariant decision the
     caller holds (None: the family-scoped switch)."""
-    if gdn_prefill.split_enabled() if split is None else split:
+    if split:
         return "split64-v1+" + nax_prefill.arithmetic_id()
     rows = arming.stock_rows()
     base = f"stock-qmm-gt{rows}" if rows else "lane-qmm"
@@ -131,7 +131,7 @@ def linear_route(
     stock_rows: int,
 ) -> LinearRoute:
     """The kernel for an ``m``-row call of a ``k`` x ``n`` projection. ``split`` is split-invariant prefill running
-    (``gdn_prefill.split_enabled() and in_prefill()``); ``stock_rows`` is the armed stock-rows threshold (0: off).
+    (``span.split_active()`` in a prompt body); ``stock_rows`` is the armed stock-rows threshold (0: off).
     Each envelope is the owning kernel's own predicate (``nax_prefill``); this function only orders them."""
     R = LinearRoute
     if split:

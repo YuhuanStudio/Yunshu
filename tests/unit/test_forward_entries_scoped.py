@@ -94,16 +94,16 @@ def test_the_runner_thread_pools_do_no_model_work():
 def test_two_families_each_see_their_own_scope_on_the_engine_executor():
     scope.reset()
     try:
-        scope.set_state("qwen35", split=True)
-        scope.set_state("qwen4", split=False)
+        scope.set_state("qwen35", chunked=True)
+        scope.set_state("qwen4", chunked=False)
         inner = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         try:
             a = scope.ScopedExecutor(inner, "qwen35")
             b = scope.ScopedExecutor(inner, "qwen4")
-            assert a.submit(scope.lookup, "split").result() is True
-            assert b.submit(scope.lookup, "split").result() is False
+            assert a.submit(scope.lookup, "chunked").result() is True
+            assert b.submit(scope.lookup, "chunked").result() is False
             with pytest.raises(scope.ScopeError):
-                inner.submit(scope.lookup, "split").result()
+                inner.submit(scope.lookup, "chunked").result()
         finally:
             inner.shutdown()
     finally:
@@ -183,7 +183,6 @@ def test_a_b_a_family_switch_gives_each_forward_its_own_switch_values():
             scope.put("gdn_enabled", on)
             scope.put("nax_enabled", on)
             scope.put("attn_enabled", on)
-            gdn_prefill.configure_split(on, family=fam)
             scope.set_state(fam, chunked=on, row_exact=on)
             arming.set_stock_rows(512 if on else 32)
             arming.configure_sum_policy(on)
@@ -193,7 +192,6 @@ def test_a_b_a_family_switch_gives_each_forward_its_own_switch_values():
             kv._STATE["dense_lane"],
             batch_invariant._STATE["active"],
             gdn_prefill._STATE["enabled"],
-            gdn_prefill.split_enabled(),
             gdn_prefill._STATE["chunked"],
             nax_prefill._enabled,
             attn_prefill._STATE["enabled"],
@@ -216,9 +214,9 @@ def test_a_b_a_family_switch_gives_each_forward_its_own_switch_values():
         finally:
             inner.shutdown()
         assert first == third
-        assert first[:4] == (True,) * 4 and first[8] == 512
-        assert second[0] is False and second[1] is False and second[8] == 32
-        assert all(x != y for x, y in zip(first[:8], second[:8], strict=True)), (
+        assert first[:4] == (True,) * 4 and first[7] == 512
+        assert second[0] is False and second[1] is False and second[7] == 32
+        assert all(x != y for x, y in zip(first[:7], second[:7], strict=True)), (
             first,
             second,
         )

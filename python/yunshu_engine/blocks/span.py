@@ -56,9 +56,7 @@ class Segment:
     # already scattered in) and its mRoPE positions [3, T]; None for a plain token span.
     embeds: mx.array | None = None
     position_ids: mx.array | None = None
-    split: bool = (
-        False  # stamped by the driver from the plan: this segment runs split-invariant
-    )
+    split: bool = False  # stamped by the driver from the load decision: this segment runs split-invariant
 
     @property
     def length(self) -> int:

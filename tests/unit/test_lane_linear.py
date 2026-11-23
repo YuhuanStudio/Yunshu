@@ -115,10 +115,10 @@ def test_prefill_chunks_run_stock_matmul_only_when_enabled():
     x = mx.random.normal((300, 512)).astype(mx.bfloat16)
     lane_out = lane(x)
     assert arming.stock_rows() == 0
-    assert lane_linear.prefill_kernel_id() == "lane-qmm"
+    assert lane_linear.prefill_kernel_id(False) == "lane-qmm"
     arming.set_stock_rows(128)
     try:
-        assert lane_linear.prefill_kernel_id() == "stock-qmm-gt128"
+        assert lane_linear.prefill_kernel_id(False) == "stock-qmm-gt128"
         stock_out = lane(x)
         # above the threshold: MLX's own matmul on the same rows
         assert mx.array_equal(stock_out, q(x)).item()

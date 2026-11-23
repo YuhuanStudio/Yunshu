@@ -51,9 +51,6 @@ def _wire(monkeypatch, *, lane: bool, nax: bool):
         gdn_prefill, "install_split_hooks", lambda lm, cls: calls.append("hooks")
     )
     monkeypatch.setattr(
-        gdn_prefill, "configure_split", lambda on, **kw: calls.append(("split", on, kw))
-    )
-    monkeypatch.setattr(
         nax_raw, "install", lambda modules: calls.append("nax_raw") or {"nax_raw": 7}
     )
     return calls
@@ -72,7 +69,6 @@ def test_nax_engages_split_prefill_with_or_without_lane_projections(
         "nax",
         ("gdn_install", {"chunked": False, "family": "qwen4"}),
         "hooks",
-        ("split", True, {"family": "qwen4"}),
         "nax_raw",
     ]
 
@@ -90,22 +86,21 @@ def test_without_nax_prefill_stays_stock(monkeypatch) -> None:
 
 
 def test_span_scope_is_a_noop_until_split_is_engaged() -> None:
-    gdn_prefill._STATE.update(enabled=True, split=False)
-    with flashnext._span_scope(5):
+    with flashnext._span_scope(5, False):
         assert not gdn_prefill.in_prefill_math()
 
 
 def test_span_scope_picks_the_tail_or_the_prefill_scope_by_rows() -> None:
-    gdn_prefill._STATE.update(enabled=True, split=True)
-    with flashnext._span_scope(flashnext.TAIL_ROWS):
+    with flashnext._span_scope(flashnext.TAIL_ROWS, True):
         assert gdn_prefill.in_tail() and not gdn_prefill.in_prefill()
-    with flashnext._span_scope(flashnext.TAIL_ROWS + 1):
+    with flashnext._span_scope(flashnext.TAIL_ROWS + 1, True):
         assert gdn_prefill.in_prefill() and not gdn_prefill.in_tail()
     assert not gdn_prefill.in_prefill_math()
 
 
-def _seg(n, embeds=False):
+def _seg(n, embeds=False, split=True):
     return SimpleNamespace(
+        split=split,
         tokens=mx.arange(n, dtype=mx.int32),
         embeds=mx.zeros((n, 4)) if embeds else None,
         position_ids=mx.zeros((3, n), dtype=mx.int64) if embeds else None,
@@ -156,7 +151,6 @@ class _LM:
 
 
 def test_a_one_token_span_never_takes_the_decode_forward_in_split_mode() -> None:
-    gdn_prefill._STATE.update(enabled=True, split=True)
     lm = _LM()
     flashnext.prefill(lm, _seg(1, embeds=True))
     assert "decode_forward" not in lm.calls
@@ -166,7 +160,6 @@ def test_a_one_token_span_never_takes_the_decode_forward_in_split_mode() -> None
 
 
 def test_a_plain_span_runs_inside_its_scope() -> None:
-    gdn_prefill._STATE.update(enabled=True, split=True)
     lm = _LM()
     flashnext.prefill(lm, _seg(3))
     flashnext.prefill(lm, _seg(60))
@@ -174,9 +167,8 @@ def test_a_plain_span_runs_inside_its_scope() -> None:
 
 
 def test_without_split_a_one_token_media_span_keeps_the_decode_forward() -> None:
-    gdn_prefill._STATE.update(enabled=True, split=False)
     lm = _LM()
-    flashnext.prefill(lm, _seg(1, embeds=True))
+    flashnext.prefill(lm, _seg(1, embeds=True, split=False))
     assert lm.calls == ["decode_forward"]
 
 
@@ -248,7 +240,6 @@ def test_a_family_without_the_hook_gets_no_split_chain(monkeypatch) -> None:
     )
     assert "split_prefill" not in (kernels or {})
     assert not any(c in ("hooks", "nax_raw") for c in calls)
-    assert not any(isinstance(c, tuple) and c[0] == "split" for c in calls)
 
 
 def test_the_generic_route_reports_its_split_label_to_the_engine() -> None:

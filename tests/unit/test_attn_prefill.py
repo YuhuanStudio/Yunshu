@@ -75,10 +75,9 @@ def test_short_attention_is_only_enabled_inside_prompt_scope(monkeypatch):
     from yunshu_engine.kernels import gdn_prefill
 
     monkeypatch.setitem(gdn_prefill._STATE, "enabled", True)
-    monkeypatch.setitem(gdn_prefill._STATE, "split", True)
     args = ((1, 24, 1, 256), (1, 4, 32769, 256), mx.bfloat16, 0.0625)
     assert not ap.eligible(*args)
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         assert ap.eligible(*args)
     assert not ap.eligible(*args)
 

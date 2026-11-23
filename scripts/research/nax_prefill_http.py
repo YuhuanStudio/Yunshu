@@ -87,7 +87,7 @@ import nax_prefill_dispatch as dispatch
 dispatch.install({a.arm!r})
 from yunshu_engine.blocks import linear as lane_linear
 kernel_id = lane_linear.prefill_kernel_id
-lane_linear.prefill_kernel_id = lambda: kernel_id() + '+research-{a.arm}'
+lane_linear.prefill_kernel_id = lambda split=False: kernel_id(split) + '+research-{a.arm}'
 atexit.register(lambda: print('NAX_DISPATCH_RECEIPT ' + json.dumps(dict(arm={a.arm!r}, calls=sum(dispatch.calls.values()))), flush=True))
 """
     launcher.write_text(

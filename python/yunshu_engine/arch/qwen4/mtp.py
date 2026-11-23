@@ -97,7 +97,7 @@ def lane_projections(lm: Any, *, head: bool, group: bool = True) -> dict:
     return {
         "lane_linear": report["converted"],
         "lane_skipped": len(report["skipped"]),
-        "prefill_matmul": lane_linear.prefill_kernel_id(),
+        "prefill_matmul": lane_linear.prefill_kernel_id(False),
     }
 
 

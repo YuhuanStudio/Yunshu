@@ -11,7 +11,6 @@ EXPERTS, TOPK = 8, 2  # tokens needed: ceil(4 * 8 / 2) = 16
 @pytest.fixture(autouse=True)
 def _generic_split_engaged(monkeypatch):
     """The generic layer enters the prefill scope only after its split install enabled split mode."""
-    monkeypatch.setattr(gdn_prefill, "split_enabled", lambda: True)
 
 
 def test_tokens_needed_reaches_four_pairs_per_expert():
@@ -55,7 +54,7 @@ def switch():
 def test_a_short_span_is_padded_to_the_tiled_regime_and_equals_the_long_call(switch):
     x = mx.random.normal((1, 40, 4))
     idx = mx.zeros((1, 40, TOPK), dtype=mx.int32)
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         whole = switch(x, idx)
         part = switch(x[:, :5], idx[:, :5])
     assert bool(mx.array_equal(whole[:, :5], part))
@@ -69,7 +68,7 @@ def test_outside_a_prefill_scope_and_below_the_minimum_the_call_is_untouched(swi
     x = mx.random.normal((1, 5, 4))
     idx = mx.zeros((1, 5, TOPK), dtype=mx.int32)
     switch(x, idx)
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         switch(x[:, :2], idx[:, :2])
     assert switch.calls == [5, 2] and sum(split_ops.CALLS.values()) == 0
 
@@ -83,7 +82,7 @@ def test_tiled_linear_pads_a_short_span_to_one_tile(monkeypatch):
 
     wrapped = split_ops._padded_tiled_linear(original)
     x = mx.random.normal((1, 100, 6))
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         y = wrapped(None, x)
         wrapped(None, mx.random.normal((1, 300, 6)))
     wrapped(None, x)

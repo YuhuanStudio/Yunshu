@@ -97,7 +97,6 @@ def test_layer_engages_only_in_split_prefill_and_matches_upstream(monkeypatch):
         pass
 
     monkeypatch.setitem(gdn_prefill._STATE, "enabled", True)
-    monkeypatch.setitem(gdn_prefill._STATE, "split", True)
     gdn_prefill.install_fused_conv(Layer)
     layer = _layer()
     layer.__class__ = Layer
@@ -117,7 +116,7 @@ def test_layer_engages_only_in_split_prefill_and_matches_upstream(monkeypatch):
     ref = Qwen3_5GatedDeltaNet.__call__(layer, x, cache=ref_cache)
     cache = ArraysCache(2)
     cache.cache = list(base.cache)
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         out = layer(x, cache=cache)
     mx.eval(ref, out, *ref_cache.cache, *cache.cache)
     assert gdn_prefill.fused_conv_calls() == before + 1
@@ -125,6 +124,6 @@ def test_layer_engages_only_in_split_prefill_and_matches_upstream(monkeypatch):
     assert mx.array_equal(cache.cache[0], ref_cache.cache[0]).item()
     assert mx.array_equal(cache.cache[1], ref_cache.cache[1]).item()
     # S < 3 never routes
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         layer(x[:, :2], cache=_cache())
     assert gdn_prefill.fused_conv_calls() == before + 1

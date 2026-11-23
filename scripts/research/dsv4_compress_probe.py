@@ -113,7 +113,7 @@ def main() -> int:
         cache = make_prompt_cache(lm)
         at = 0
         for end in spans:
-            with gdn_prefill.prefill_scope():
+            with gdn_prefill.prefill_scope(True):
                 out = lm(ids[:, at:end], cache=cache)
                 mx.eval(out.logits if hasattr(out, "logits") else out)
             at = end

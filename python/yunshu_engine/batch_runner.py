@@ -1078,6 +1078,7 @@ class BatchRunner:
                     split_prefill=None
                     if self.driver is None
                     else self.driver.split_prefill,
+                    plan_split=False if self.driver is None else self.driver.plan_split,
                     drafter=self.drafter if self.draft_kind == "mtp" else None,
                     dflash_drafter=self.drafter
                     if self.draft_kind == "dflash"

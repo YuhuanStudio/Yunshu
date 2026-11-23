@@ -5,33 +5,26 @@ from yunshu_engine.blocks import span
 from yunshu_engine.kernels import gdn_prefill
 
 
-def _split(monkeypatch, on: bool):
-    monkeypatch.setattr(gdn_prefill, "split_enabled", lambda: on)
-
-
-def test_the_body_of_a_split_segment_sees_math_and_projection_bits(monkeypatch):
-    _split(monkeypatch, True)
+def test_the_body_of_a_split_segment_sees_math_and_projection_bits():
     assert not gdn_prefill.split_math() and not gdn_prefill.split_projection()
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         assert gdn_prefill.split_math() and gdn_prefill.split_projection()
     assert not gdn_prefill.split_math()
 
 
-def test_the_tail_keeps_the_math_bit_but_not_the_projection_bit(monkeypatch):
-    _split(monkeypatch, True)
-    with gdn_prefill.tail_scope():
+def test_the_tail_keeps_the_math_bit_but_not_the_projection_bit():
+    with gdn_prefill.tail_scope(True):
         assert gdn_prefill.split_math() and not gdn_prefill.split_projection()
 
 
-def test_without_split_mode_no_scope_sets_the_bit(monkeypatch):
-    _split(monkeypatch, False)
-    with gdn_prefill.prefill_scope():
-        assert not span.split_active()
-    with gdn_prefill.tail_scope():
-        assert not span.split_active()
+def test_a_segment_that_is_not_split_sets_no_bit():
+    with gdn_prefill.prefill_scope(False):
+        assert gdn_prefill.in_prefill() and not span.split_active()
+    with gdn_prefill.tail_scope(False):
+        assert gdn_prefill.in_tail() and not span.split_active()
 
 
-def test_no_kernel_site_asks_the_global_switch_together_with_a_scope_bit():
+def test_the_global_split_switch_is_gone():
     import pathlib
     import re
 
@@ -39,10 +32,7 @@ def test_no_kernel_site_asks_the_global_switch_together_with_a_scope_bit():
     bad = [
         str(p.relative_to(root))
         for p in root.rglob("*.py")
-        if p.name != "gdn_prefill.py"
-        and re.search(
-            r"split_enabled\(\)\s+and\s+gdn_prefill\.in_prefill", p.read_text()
-        )
+        if re.search(r"\b(split_enabled|configure_split|enable_split)\b", p.read_text())
     ]
     assert not bad, bad
 
@@ -61,7 +51,6 @@ def test_the_fused_gdn_gates_follow_the_segment_bit_alone(monkeypatch):
         dtype = "float16"
         shape = (1, 4, 2, 64)
 
-    monkeypatch.setattr(gdn_prefill, "split_enabled", lambda: False)
     patched = {}
     monkeypatch.setattr(
         gdn_prefill._PATCHES,
@@ -78,18 +67,14 @@ def test_the_fused_gdn_gates_follow_the_segment_bit_alone(monkeypatch):
     assert "gdn_norm_scale_head_dim" in fallbacks.counts()
 
 
-def test_the_generic_split_installs_follow_the_segment_bit_in_the_prefill_body(
-    monkeypatch,
-):
+def test_the_generic_split_installs_follow_the_segment_bit_in_the_prefill_body():
     """split_attn / split_ops / split_stock gate on split_projection(): the same truth table as the old in_prefill() in
-    every state the generic layer enters (switch on; no scope, prefill body, tail), and the plan-stamped body too."""
-    monkeypatch.setattr(gdn_prefill, "split_enabled", lambda: True)
+    every state the generic layer enters (no scope, prefill body, tail), and the plan-stamped body too."""
     assert not gdn_prefill.split_projection()
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         assert gdn_prefill.in_prefill() and gdn_prefill.split_projection()
-    with gdn_prefill.tail_scope():
+    with gdn_prefill.tail_scope(True):
         assert not gdn_prefill.in_prefill() and not gdn_prefill.split_projection()
-    monkeypatch.setattr(gdn_prefill, "split_enabled", lambda: False)
     with span.split_scope(
         True
     ):  # a segment the plan stamps: no global switch, no prefill scope

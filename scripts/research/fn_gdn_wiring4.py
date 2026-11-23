@@ -60,7 +60,6 @@ def main() -> None:
 
     cls.__call__ = grab
     ids = fvs.prompt_ids(a.model, a.tokens, a.text_file)
-    gdn_prefill.configure_split(False)
     with gdn_prefill.step_kernel():
         lm(mx.array(ids, dtype=mx.int32)[None], cache=lm.make_cache())
     cls.__call__ = original
@@ -78,11 +77,10 @@ def main() -> None:
     )
 
     def run(label, split, bypass, scope):
-        gdn_prefill.configure_split(split)
         cache = lm.make_cache()
         with (
             gdn_prefill.step_kernel() if bypass else contextlib.nullcontext(),
-            gdn_prefill.prefill_scope() if scope else contextlib.nullcontext(),
+            gdn_prefill.prefill_scope(split) if scope else contextlib.nullcontext(),
         ):
             y = layer(
                 x, *captured["args"], cache=cache[a.layer], **captured["kwargs"]

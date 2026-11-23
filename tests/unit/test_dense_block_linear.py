@@ -39,7 +39,7 @@ def test_a_span_runs_padded_full_chunk_matmuls_and_returns_the_real_rows(
     gdn_prefill._STATE.update(enabled=True, split=True)
     lin = _lin()
     x = mx.random.normal((1, 100, 16)).astype(mx.bfloat16)
-    with gdn_prefill.prefill_scope():
+    with gdn_prefill.prefill_scope(True):
         y = lin(x)
     assert y.shape == (1, 100, 8)
     assert shapes == [

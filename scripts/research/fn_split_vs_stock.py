@@ -47,7 +47,6 @@ def run(lm, ids, spans, split: bool):
     from yunshu_engine.arch.qwen4.flashnext import _span_scope
     from yunshu_engine.kernels import gdn_prefill
 
-    gdn_prefill.configure_split(split)
     log: list = []
     ctl: dict = {"record": None, "feed": None}
     fsb.instrument(lm, log, ctl)
@@ -58,7 +57,7 @@ def run(lm, ids, spans, split: bool):
     for end in spans:
         inputs = mx.array(ids[start:end], dtype=mx.int32)[None]
         with (
-            _span_scope(end - start),
+            _span_scope(end - start, split),
             contextlib.nullcontext() if split else gdn_prefill.step_kernel(),
         ):
             out = lm(inputs, cache=cache)

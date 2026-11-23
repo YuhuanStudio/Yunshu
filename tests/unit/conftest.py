@@ -317,7 +317,7 @@ def _restore_prefill_kernel_switches():
     ``mx.fast.gated_delta_update`` by span while its cold run took another cut: test_apc_manager_e2e's cold != cached tokens
     depended on which files shared its xdist worker. The switches are restored to their pre-module values."""
     gp = _sys.modules.get("yunshu_engine.kernels.gdn_prefill")
-    keys = ("enabled", "split")
+    keys = ("enabled",)
     previous = {k: gp._STATE[k] for k in keys} if gp is not None else None
     yield
     gp = _sys.modules.get("yunshu_engine.kernels.gdn_prefill")
