@@ -679,7 +679,7 @@ class Runner(ExtraStages):
             print(f"yunshu-verify ab: {e}", file=sys.stderr)
             return 2
         self.long_ctx = any(
-            s in ("speed_long", "speed_ttft_long", "memory_long", "longqa", "conc")
+            s in ("speed_long", "speed_ttft_long", "memory_long", "longqa")
             for s in self.stages
         )  # 32K-128K sessions reserve more memory
         self.rounds = int(a.reps or ab.DEFAULT_ROUNDS)
@@ -1239,13 +1239,48 @@ class Runner(ExtraStages):
         out = []
         for s in self.stages:  # M24: what each stage cost (wall seconds and the queue's GPU seconds), so a verdict's minutes can be attributed
             t0, g0 = time.time(), self.gpu_s
-            r = getattr(self, "stage_" + s)()
+            r = self.not_run_is_inconclusive(s, getattr(self, "stage_" + s)())
             r["wall_s"], r["gpu_s"] = (
                 round(time.time() - t0, 1),
                 round(self.gpu_s - g0, 1),
             )
             out.append(r)
         return out
+
+    def not_run_is_inconclusive(self, stage: str, result: dict) -> dict:
+        """A stage none of whose cells ran in an arm (every one N/A: a tiny checkpoint, a missing trait) proved nothing: never a PASS, and
+        never an INFRA about a capture that was never going to exist (11-23: tiny-qwen3dense smoke / apc 'passed' with every cell N/A)."""
+        if result["status"] not in ("PASS", "INFRA"):
+            return result
+        cells = set(ab.STAGES[stage]["cells"])
+        if stage == "apc":
+            cells = set(ab.STAGES["apc"]["cells"])
+        evs = [
+            e
+            for timing in (False, True)
+            for e in self.events("cell", timing=timing)
+            if e["cell_id"] in cells
+        ]
+        if not evs or any(e["status"] == "PASS" for e in evs):
+            return result
+        na = sorted(
+            {
+                f"{e['cell_id']}: {'; '.join(e.get('reasons') or [])[:120]}"
+                for e in evs
+                if e["status"] == "N/A"
+            }
+        )
+        if not na:
+            return result
+        return self.stage_result(
+            stage,
+            [],
+            [],
+            result.get("numbers") or {},
+            [
+                f"no cell of this stage ran (all N/A, nothing was proven): {'; '.join(na)}"
+            ],
+        )
 
     # -- stages
     def events(
@@ -1974,14 +2009,22 @@ class Runner(ExtraStages):
             )
         return out
 
-    def stage_speed_pairs(self) -> dict:
+    def stage_speed_pairs(self, stage: str = "speed") -> dict:
         """TTFT and decode speed of base and candidate: both servers resident, interleaved single requests, engine-side numbers, an
         adaptive stop on the bootstrap interval (``pairedspeed``). One gpuq job, at the idle-gated (quiet) timing priority."""
         from . import pairedspeed as ps
 
-        key = "speed.pairs"
-        sizes = ps.ctx_sizes(
-            self.a.ctx
+        conc = (
+            stage == "conc"
+        )  # the conc stage: warm simultaneous streams, not TTFT sizes
+        key = "conc.pairs" if conc else "speed.pairs"
+        tol = (
+            float(ab.STAGES[stage].get("tol", self.tol))
+            if self.a.speed_tol is None
+            else self.tol
+        )
+        sizes = (
+            [ps.CONC_SIZE] if conc else ps.ctx_sizes(self.a.ctx)
         )  # token targets, fitted to the served tokenizer by the worker
         loads = (
             1 + 2 * (ps.RESIDENCIES - 1) if self.resident() else 4
@@ -2003,16 +2046,20 @@ class Runner(ExtraStages):
             "arms": [self.arm_spec({"name": n}) for n in ("base", "cand")],
             "workloads": [
                 w.__dict__ | {}
-                for w in ps.default_workloads(
-                    sizes,
-                    bodies=sorted(ps.agent_bodies()),
-                    resident=self.resident(),
+                for w in (
+                    ps.conc_workloads()
+                    if conc
+                    else ps.default_workloads(
+                        sizes,
+                        bodies=sorted(ps.agent_bodies()),
+                        resident=self.resident(),
+                    )
                 )
                 if w.kind not in (getattr(self.a, "skip_ttft_prefill", None) or ())
                 and w.name not in (getattr(self.a, "drop_cells", None) or ())
             ],
             "bodies_dir": os.environ.get(ps.AGENT_BODIES_ENV) or None,
-            "tol_pct": self.tol,
+            "tol_pct": tol,
             "budget_s": budget,
             "resident": self.resident(),
             "log_dir": str(self.dir / "logs"),
@@ -2067,28 +2114,28 @@ class Runner(ExtraStages):
             part, lines = ps.rows_from_events(
                 queue.read_events_any(Path(rec["events"])),
                 [ps.Workload(**w) for w in spec["workloads"]],
-                self.tol,
+                tol,
                 spec.get("chunk", 1) if not self.resident() else 1,
             )
             if part:  # pairs were measured: report them (INCONCLUSIVE, never a verdict) instead of a bare INFRA
                 return self.stage_result(
-                    "speed",
+                    stage,
                     [],
                     [],
                     {
                         "pairs": part,
                         "partial": True,
                         "resident": self.resident(),
-                        "tol_pct": self.tol,
+                        "tol_pct": tol,
                     },
                     [why, *lines],
                 )
-            return self.stage_result("speed", [], [why], {})
+            return self.stage_result(stage, [], [why], {})
         res = rows[-1]
         nums = {
             "pairs": res["rows"],
             "resident": res["resident"],
-            "tol_pct": self.tol,
+            "tol_pct": tol,
             "client_wall_is_secondary": True,
         }
         if not self.resident():
@@ -2105,11 +2152,11 @@ class Runner(ExtraStages):
                 arm_settings  # the non-default settings each arm's server reported running with
             )
         if res["verdict"] == "FAIL":
-            return self.stage_result("speed", res["why"], [], nums)
+            return self.stage_result(stage, res["why"], [], nums)
         inc = list(res["why"])
         if rec.get("contended") or rec.get("paused"):
             inc.append("the job was CPU-contended or paused: timing not trusted")
-        return self.stage_result("speed", [], [], nums, inc)
+        return self.stage_result(stage, [], [], nums, inc)
 
     def resident(self) -> bool:
         """Both arms fit on the GPU together (twice the model's measured peak within the resident ceiling)."""
@@ -2137,7 +2184,7 @@ class Runner(ExtraStages):
         return self.speed_stage("speed_ttft_long")
 
     def stage_conc(self) -> dict:
-        return self.speed_stage("conc")
+        return self.stage_speed_pairs("conc")
 
     def diagnostic(self, stage: str) -> None:
         cell = ab.STAGES[stage]["cells"][0]

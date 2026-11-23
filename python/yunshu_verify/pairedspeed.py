@@ -14,6 +14,7 @@ minimum detectable effect). Nothing about the pure part does I/O; ``worker`` is 
 
 from __future__ import annotations
 
+import concurrent.futures as cf
 import contextlib
 import json
 import math
@@ -66,6 +67,11 @@ DEFAULT_TOKENS = (
     8192,
 )  # the TTFT sizes when --ctx is not given (the old 70 and 560 facts at about 14.6 tokens each)
 TTFT_KINDS = ("ttft_cold", "ttft_warm", "ttft_prefix")
+CONC_KIND = "conc_decode"  # tag = the number of simultaneous streams: warm prompts of ``size`` tokens decoding together, per-stream tokens/s
+CONC_SIZE = 8192  # decode under concurrency does not need a cold 32K prefill per sample (190 s, ten pairs would be an hour): the prompts are warm, the streams really overlap
+CONC_STREAMS = (1, 2)
+CONC_ASK = "\nWrite a very long, detailed story that uses as many of the notes above as you can. Do not stop early."  # a bare notes prompt is answered in ~28 tokens: the stream must run the whole decode window
+CONC_MIN_OVERLAP = 0.5  # of the shorter stream's wall time the streams must have run together (else the sample measured two solo runs)
 LONG_TOKENS = 32768  # a prompt this long is a long-context workload: a cold prefill is minutes (27B 128K: 189 s), so pair counts and chunks shrink
 LONG_MIN_PAIRS = 4  # the decision floor of a long workload (a prefill is near-deterministic; ten pairs of 128K would be an hour)
 LONG_MAX_PAIRS = 5
@@ -114,11 +120,11 @@ class Workload:
 
     @property
     def metric(self) -> str:
-        return "decode_tps" if self.kind == "decode" else "ttft_ms"
+        return "decode_tps" if self.kind in ("decode", CONC_KIND) else "ttft_ms"
 
     @property
     def higher_is_better(self) -> bool:
-        return self.kind == "decode"
+        return self.kind in ("decode", CONC_KIND)
 
 
 AGENT_BODIES_ENV = "VERIFY_AGENT_BODIES"  # a directory of recorded agent request bodies (Chat Completions JSON), e.g. from agentbench
@@ -307,7 +313,7 @@ def fit_targets(
     prefix_sizes = {w.size for w in workloads if w.kind == "ttft_prefix"}
     fitted: dict[int, tuple[int, int]] = {}
     for w in workloads:
-        if w.kind in TTFT_KINDS and w.size and w.size not in fitted:
+        if w.kind in (*TTFT_KINDS, CONC_KIND) and w.size and w.size not in fitted:
             margin = tail_margin if w.size in prefix_sizes else 0
             n, _, toks = tokensize.fit(w.size - margin, count, notes_text)
             fitted[w.size] = (n, toks)
@@ -321,6 +327,18 @@ def fit_targets(
 # and the dispatch-trace gate carry the warm-path signal for such models. A long warm cell (a prefill-sized request) is kept.
 SWAP_EXCLUDED = ("ttft_warm",)
 SWAP_EXCLUDED_WHY = "non-stationary after a load (rises with the repeat index in both arms), not measurable with one arm resident"
+
+
+def conc_workloads(size: int = CONC_SIZE, max_pairs: int = 40) -> list[Workload]:
+    """The conc stage: one stream (the reference) and N simultaneous streams, each decoding from a warm ``size``-token prompt."""
+    return [Workload(CONC_KIND, size, max_pairs, tag=str(n)) for n in CONC_STREAMS]
+
+
+def overlap_fraction(spans: list[tuple[float, float]]) -> float:
+    """How much of the shortest span all spans share (1 = all ran together, 0 = one after the other)."""
+    start, end = max(a for a, _ in spans), min(b for _, b in spans)
+    shortest = min(b - a for a, b in spans)
+    return max(0.0, end - start) / shortest if shortest > 0 else 0.0
 
 
 def default_workloads(
@@ -760,6 +778,7 @@ class Sampler:
         self.client, self.model, self.decode_tokens = client, model, decode_tokens
         self.bodies = bodies or {}
         self.warm: dict[int, str] = {}
+        self.conc: dict[tuple[int, int], str] = {}
         self.nonce = uuid.uuid4().hex[:8]
         self.n = 0
         ask(client, model, "Say hello in one short sentence.", 8)  # warm-up, discarded
@@ -776,6 +795,15 @@ class Sampler:
                 ask(
                     client, model, self.warm[w.size], 1
                 )  # fills the prefix cache, not measured
+        for w in workloads:
+            if w.kind == CONC_KIND:
+                for i in range(int(w.tag)):
+                    if (w.size, i) not in self.conc:
+                        # no per-arm nonce: both arms decode the same text, so the draft acceptance is the same
+                        self.conc[(w.size, i)] = (
+                            f"[conc {i}] " + notes_text(self.n_facts(w.size)) + CONC_ASK
+                        )
+                        ask(client, model, self.conc[(w.size, i)], 1)
         for w in workloads:
             if w.kind == "agentic_warm" and w.tag in self.bodies:
                 self.post(
@@ -846,6 +874,45 @@ class Sampler:
             raise RuntimeError(f"no fitted prompt for {target} tokens")
         return self.notes[target][0]
 
+    def _conc_sample(self, w: Workload) -> dict:
+        """``int(w.tag)`` simultaneous streams from warm prompts: the engine's own per-stream decode tokens/s, averaged. A sample whose streams did
+        not run together, or whose prompt was not served from the cache, is not what its name says."""
+        texts = [self.conc[(w.size, i)] for i in range(int(w.tag))]
+        for t in texts:  # an unmeasured repeat: the prompt is the newest in the cache (the same reason as ttft_warm) and a hit is checked
+            if not ask(self.client, self.model, t, 1)["cached"]:
+                raise RuntimeError(f"{w.name}: a warm prompt reported cached_tokens=0")
+        spans: list[tuple[float, float]] = []
+
+        def one(t: str) -> dict:
+            t0 = time.perf_counter()
+            r = ask(self.client, self.model, t, self.decode_tokens)
+            spans.append(
+                (t0 + (r["ttft_ms"] or 0.0) / 1000.0, time.perf_counter())
+            )  # the decode window: from the first token to the end
+            return r
+
+        with cf.ThreadPoolExecutor(max_workers=len(texts)) as pool:
+            rs = list(pool.map(one, texts))
+        for r in rs:
+            if r["completion_tokens"] < self.decode_tokens * 0.8:
+                raise RuntimeError(
+                    f"{w.name}: a stream stopped after {r['completion_tokens']} tokens"
+                )
+            if r["decode_tps"] is None:
+                raise RuntimeError(f"{w.name}: the response carried no decode header")
+        if len(spans) > 1 and overlap_fraction(spans) < CONC_MIN_OVERLAP:
+            raise RuntimeError(
+                f"{w.name}: the streams ran {overlap_fraction(spans):.0%} together (under {CONC_MIN_OVERLAP:.0%}): not a concurrent sample"
+            )
+        return {
+            "ttft_ms": max(r["ttft_ms"] or 0.0 for r in rs),
+            "decode_tps": statistics.fmean(r["decode_tps"] for r in rs),
+            "cached": min(r["cached"] for r in rs),
+            "wall_ms": max(r["wall_ms"] for r in rs),
+            "completion_tokens": sum(r["completion_tokens"] for r in rs),
+            "prompt_tokens": rs[0]["prompt_tokens"],
+        }
+
     def sample(self, w: Workload, shared_nonce: str) -> dict:
         """``shared_nonce`` is the same for both arms of a pair (the same prompt text); each arm's cache is its own."""
         if w.is_agentic:
@@ -878,6 +945,8 @@ class Sampler:
                     f"decode sample stopped after {r['completion_tokens']} tokens"
                 )
             return r
+        if w.kind == CONC_KIND:
+            return self._conc_sample(w)
         if w.kind == "ttft_cold":
             r = ask(
                 self.client,

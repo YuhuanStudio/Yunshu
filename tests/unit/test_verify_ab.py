@@ -1795,44 +1795,39 @@ def test_quality_refuses_an_interpreter_that_lacks_a_dependency(
     )  # refused before any GPU work
 
 
-def conc_metrics(cand_scale):
-    def m(name, cid, rnd, n):
-        if cid != "ab_speed_conc":
-            return []
-        v = 60.0 * (cand_scale if name == "cand" else 1.0) * (1 + 0.004 * rnd)
-        return [
-            {
-                "name": "conc2_per_stream_tps",
-                "value": v,
-                "unit": "tok/s",
-                "n": 2,
-                "noise": 0.0,
-            }
-        ]
+def test_conc_is_one_paired_job_of_warm_streams_with_a_five_percent_tolerance(
+    tmp_path, repo, monkeypatch
+):
+    # 11-23: the rounds protocol (one cold 32K sample per arm per round, a fresh prompt each) swung +-9..14 % between identical arms
+    script = {
+        "capture": digest_capture(),
+        "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]},
+    }
+    code, v, gq, _ = run_ab(tmp_path, repo, monkeypatch, script, suite="conc")
+    assert code == 0 and stage(v, "conc")["status"] == "PASS", v
+    assert len(gq.submits) == 1 and gq.submits[0]["kw"]["quiet"] is True
+    spec = gq.submits[0]["spec"]
+    assert [w["kind"] for w in spec["workloads"]] == ["conc_decode", "conc_decode"]
+    assert [w["tag"] for w in spec["workloads"]] == ["1", "2"]
+    assert spec["tol_pct"] == 5.0 and spec["resident"] is True
+    assert stage(v, "conc")["numbers"]["pairs"] == [ROW]
 
-    return m
 
-
-def test_conc_tolerance_is_ten_percent_unless_overridden(tmp_path, repo, monkeypatch):
-    code, v, _, _ = run_ab(
-        tmp_path,
-        repo,
-        monkeypatch,
-        {"capture": digest_capture(), "metrics": conc_metrics(0.93)},
-        suite="long-gate",
-    )
-    assert (
-        stage(v, "conc")["status"] == "PASS"
-    )  # -7 % is inside the 10 % tolerance of concurrent sub-agents
-    code, v, _, _ = run_ab(
-        tmp_path,
-        repo,
-        monkeypatch,
-        {"capture": digest_capture(), "metrics": conc_metrics(0.85)},
-        suite="long-gate",
-        label="t2",
-    )
+def test_conc_regression_fails_and_speed_tol_overrides(tmp_path, repo, monkeypatch):
+    script = {
+        "capture": digest_capture(),
+        "pairs": {
+            "verdict": "FAIL",
+            "why": ["conc_decode:2: +9.0% worse"],
+            "rows": [ROW],
+        },
+    }
+    code, v, gq, _ = run_ab(tmp_path, repo, monkeypatch, script, suite="conc")
     assert stage(v, "conc")["status"] == "FAIL"
+    code, v, gq, _ = run_ab(
+        tmp_path, repo, monkeypatch, script, suite="conc", label="t2", speed_tol=3.0
+    )
+    assert gq.submits[0]["spec"]["tol_pct"] == 3.0
 
 
 def test_the_gate_and_the_probes_build_their_jobs(tmp_path):
@@ -2001,7 +1996,7 @@ def test_long_context_sessions_reserve_the_measured_memory(tmp_path, repo, monke
         repo,
         monkeypatch,
         {**BASE_SCRIPT, "metrics": metrics()},
-        suite="long-gate",
+        suite="identity,longqa",
     )
     assert gq.submits and all(s["kw"]["mem_gb"] >= 31 for s in gq.submits)
     code, v, gq, _ = run_ab(
@@ -2260,3 +2255,34 @@ def test_a_short_lane_overrun_is_resubmitted_once_on_the_long_lane_not_a_failed_
     )  # job0 killed, resubmitted once as job1, then rounds 2 and 3
     assert gq.submits[0]["kw"]["timeout_min"] == 5.0
     assert gq.submits[1]["kw"]["timeout_min"] >= 20.0
+
+
+def test_a_stage_whose_cells_were_all_not_applicable_is_inconclusive_never_pass_or_infra(
+    tmp_path, repo, monkeypatch
+):
+    # 11-23 tiny-qwen3dense: every ab cell was N/A (tier:t2), smoke and apc read PASS and identity INFRA "capture file is missing"
+    code, v, gq, rn = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {"capture": digest_capture()},
+        suite="smoke,identity",
+    )
+    for st in rn.rounds_state.values():
+        for e in st["capture"] or []:
+            if e["t"] == "cell":
+                e["status"], e["reasons"] = "N/A", ["tier:t2 (tiny)"]
+    for name in ("smoke", "identity"):
+        for status in ("PASS", "INFRA"):
+            r = rn.not_run_is_inconclusive(
+                name, {"name": name, "status": status, "reasons": [], "numbers": {}}
+            )
+            assert r["status"] == "INCONCLUSIVE" and "all N/A" in r["reasons"][0]
+
+
+def test_ab_smoke_and_identity_run_on_a_tiny_checkpoint():
+    from yunshu_verify import coverage as cov
+
+    by = {c.id: c for c in cov.load_specs()}
+    assert by["ab_smoke"].cost == 1 and by["ab_identity"].cost == 1
+    assert by["apc_hit_equals_cold"].cost == 1

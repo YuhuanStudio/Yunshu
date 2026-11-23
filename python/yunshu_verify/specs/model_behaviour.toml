@@ -148,6 +148,7 @@ level = "L1"
 kind = "identity"
 target = ["server"]
 requires = ["chat"]
+cost = 1  # structural (a cached prefix equals a cold one): a tiny checkpoint with the apc_prefix trait runs it
 est_s = 16
 mode = "apc"
 max_tokens = 24

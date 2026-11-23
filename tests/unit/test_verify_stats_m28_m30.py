@@ -7,9 +7,10 @@ from yunshu_verify import pairedspeed as ps
 def test_m30_too_few_rounds_is_a_config_error_not_inconclusive():
     assert (
         ab.power_problems(3, ["speed_long"])
-        and "at least 4" in ab.power_problems(3, ["conc"])[0]
+        and "at least 4" in ab.power_problems(3, ["speed_long"])[0]
     )
-    assert ab.power_problems(4, ["speed_long", "conc"]) == []
+    assert ab.power_problems(4, ["speed_long"]) == []
+    assert ab.power_problems(1, ["conc"]) == []  # a paired-job stage, no rounds
     assert (
         ab.power_problems(1, ["smoke", "speed"]) == []
     )  # no rounds-protocol stage selected

@@ -21,8 +21,8 @@ why = "the probe script and its validator are unchanged"
 [[retired]]
 name = "stage.conc"
 kind = "ported"
-where = "ab_speed_conc"
-why = "two concurrent 32K sub-agents, 10 % tolerance (the 32-way conc_pair run is not ported)"
+where = "stage.conc (pairedspeed conc_decode workloads, paired resident warm streams; the old cell is gone)"
+why = "one and two simultaneous warm 8K streams, 5 % tolerance on the paired estimator; the cold 32K two-sub-agent sample (own prefix each, TTFT and throughput) is not gated (the rounds protocol swung +-9..14 % between identical builds); the 32-way conc_pair run is not ported"
 
 [[retired]]
 name = "stage.console"

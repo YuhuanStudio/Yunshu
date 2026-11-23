@@ -78,6 +78,19 @@ PROFILES: dict[str, dict] = {
             "init": 0.05,
         },
     },
+    "qwen3dense": {  # the generic dense text path with QK-norm (mlx-lm Qwen3 class: q_norm / k_norm, no qkv bias): the Qwen2.5-3B shapes under the qwen3 model type
+        "source": "/Volumes/P5Plus/models/Qwen2.5-3B-Instruct-4bit",
+        "builder": "text",
+        "logit_gain": 40.0,
+        "gain_via": "final_norm",
+        "final_norm_key": "model.norm.weight",
+        "text": {
+            "num_hidden_layers": 4,
+            "model_type": "qwen3",
+            "architectures": ["Qwen3ForCausalLM"],
+            "head_dim": 128,
+        },
+    },
     "gemma4": {  # Gemma-4 E4B bf16: per-layer-input embeddings, sliding/full layers, shared-KV tail, vision and audio towers shrunk
         "source": "/Volumes/P5Plus/models/gemma-4-e4b-it-bf16",
         "vision": {"num_hidden_layers": 2},
