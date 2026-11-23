@@ -1,7 +1,6 @@
-"""The generic family as a FamilyAdapter (MODM M-1, DESIGN section 1): the stages of ``GenericLayer`` moved into functions.
+"""The generic family as a FamilyAdapter (MODM M-1, DESIGN section 1): the layer stages as functions.
 
-Same code as ``round_driver/layer.py::GenericLayer``, which stays untouched until the cutover. Each stage takes the
-layer first and reads the bound model as ``layer.lm`` and the per-layer state as ``layer.state``.
+Each stage takes the layer first and reads the bound model as ``layer.lm`` and the per-layer state as ``layer.state``.
 
 ``probe`` returns a bool until plan-assemble lands (DESIGN section 1 expects a LayerPlan or None).
 """
@@ -12,8 +11,9 @@ from typing import Any
 
 from yunshu_engine.arch.adapter import FamilyAdapter, Stages
 from yunshu_engine.round_driver import generic
-from yunshu_engine.round_driver.layer import SCORING_SPAN, Drafters, _layer_classes
+from yunshu_engine.round_driver.layer import SCORING_SPAN, Drafters
 
+from .. import registry
 from ..registry import declaration
 
 
@@ -30,11 +30,10 @@ def drafters(
     plain_verify: bool,
     kv_format: str,
 ) -> Drafters:
-    # cutover: replace by registry.adapters()
     if (
         drafter is not None
         or dflash_drafter is not None
-        or any(cls.supports(layer.lm) for cls in _layer_classes("exclusive"))
+        or any(a.probe(layer.lm) for a in registry.adapters() if a.exclusive)
     ):
         raise ValueError(
             "round driver: the generic layer takes no drafter and no Flash-Next model"

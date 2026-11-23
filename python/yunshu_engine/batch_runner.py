@@ -1063,13 +1063,14 @@ class BatchRunner:
         driver = self.driver
         if job.priority < 0:
             if self._aux_driver is None:
+                from .round_driver.composed import ComposedLayer
                 from .round_driver.driver import RoundDriver
 
                 # the same layer family as the main driver, bound to the same language model
                 aux_layer = (
                     None
                     if self.driver is None
-                    else type(self.driver.layer)(self.driver.lm)
+                    else ComposedLayer(self.driver.layer.adapter, self.driver.lm)
                 )
                 self._aux_driver = RoundDriver(
                     self.model,
@@ -1107,10 +1108,11 @@ class BatchRunner:
                     else vocab.set_context(job.ids)
                 )
             logger.info("Round driver: draft vocabulary context +%s ids", extra)
-        # the generic layer's rows always carry the model's prompt inputs (GenericLayer.admit requires them)
-        from .round_driver.layer import GenericLayer
-
-        generic_rows = isinstance(getattr(driver, "layer", None), GenericLayer)
+        # the generic layer's rows always carry the model's prompt inputs (the generic admit stage requires them)
+        layer = getattr(driver, "layer", None)
+        generic_rows = bool(
+            getattr(getattr(layer, "caps", None), "identity_logits", False)
+        )
         media = self._generic_request(job) if generic_rows else self._media_request(job)
         if media and not generic_rows:
             logger.info(

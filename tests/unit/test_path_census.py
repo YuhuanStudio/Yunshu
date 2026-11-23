@@ -455,6 +455,7 @@ BUDGET_BY_MECHANISM: dict[str, int] = {
 # Every kernel module under yunshu_engine/kernels/, yunshu_engine/blocks/ and yunshu_engine/arch/*/kernels/,
 # with the mechanism it implements ("other" = not a census mechanism: infrastructure, probes, vendored caches).
 KNOWN_KERNEL_MODULES: dict[str, str] = {
+    "yunshu_engine/kernels/group_sums.py": "other",  # clear_group_sums: verify-kernel scratch reset (no arithmetic)
     "yunshu_engine/kernels/gdn_flavor.py": "other",  # registry the arch fills with its GDN class names (infrastructure; kernels name no family class)
     "yunshu_engine/blocks/protocol.py": "other",  # block protocol types (data, no arithmetic)
     "yunshu_engine/blocks/catalog.py": "other",  # block catalog data (structure, invariance, status)
@@ -490,6 +491,13 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/arch/qwen4/kernels/tf_flash_next/threads.py": "other",
     "yunshu_engine/arch/qwen4/kernels/tf_hc_forward.py": "other",
     "yunshu_engine/blocks/attn_chain.py": "1 attention",
+    "yunshu_engine/blocks/attn_plain.py": "1 attention",  # PlainGQA over slot_attention (MODM M-6, not yet wired)
+    "yunshu_engine/blocks/attn_qk_norm.py": "1 attention",  # QKNormGQA (MODM M-6, not yet wired)
+    "yunshu_engine/blocks/gdn_window.py": "2 gdn",  # GDNWindowRecurrence (MODM PU-3, not yet wired)
+    "yunshu_engine/blocks/kv_compressed.py": "1 attention",  # KVCompressor (MODM M-6, not yet wired)
+    "yunshu_engine/blocks/kv_indexed.py": "1 attention",  # LatentIndexer (MODM M-6, not yet wired)
+    "yunshu_engine/blocks/mlp_routed.py": "3 moe",  # RoutedMoEBlock (MODM M-6, not yet wired)
+    "yunshu_engine/blocks/registry.py": "other",  # executable block registry (infrastructure, no arithmetic)
     "yunshu_engine/blocks/head.py": "8 sampling",
     "yunshu_engine/blocks/kv.py": "1 attention",
     "yunshu_engine/blocks/linear.py": "4 linear",

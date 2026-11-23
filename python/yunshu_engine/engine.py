@@ -1909,11 +1909,15 @@ class Engine(LoadMixin):
         with expert_stream.dry_run(getattr(self, "_estream_arenas", None)):
             if measure:
                 from .round_driver import generic
-                from .round_driver.layer import GenericLayer, language_model
+                from .round_driver.layer import build_layer, language_model
 
                 lm = language_model(self._model)
-                slots = GenericLayer(lm, self._config.get("model_type"))
-                only = slots.prefill_only.slots if slots.prefill_only else ()
+                slots = build_layer(
+                    self._model, "generic", model_type=self._config.get("model_type")
+                )
+                only = (
+                    slots.state.prefill_only.slots if slots.state.prefill_only else ()
+                )
                 try:
                     measured = generic.measure_cache_cost(lm, only)
                 except Exception:
@@ -1925,10 +1929,10 @@ class Engine(LoadMixin):
             elif packed_chunk is not None:
                 from .round_driver import probe
                 from .round_driver.driver import CHUNK, LONG_CHUNK, LONG_FROM
-                from .round_driver.layer import REGISTRY
+                from .round_driver.layer import build_layer
 
                 chunk = packed_chunk
-                layer = REGISTRY.select(self._model)
+                layer = build_layer(self._model)
                 long_from = LONG_FROM if chunk == CHUNK else 1 << 60
                 try:
                     measured = probe.measure_cache_cost(
@@ -2339,12 +2343,12 @@ class Engine(LoadMixin):
             runner.stop_tokens = set(self._get_eos_ids())
             runner.inflight = lambda: self._active_count
             from .round_driver.driver import RoundDriver
-            from .round_driver.layer import GenericLayer, language_model
+            from .round_driver.layer import build_layer
 
             # the model's own forward per row, no APC: the stock cold forwards, on the one driver
             runner.driver = RoundDriver(
                 self._model,
-                layer=GenericLayer(language_model(self._model)),
+                layer=build_layer(self._model, "generic"),
                 stop_tokens=runner.stop_tokens,
                 chunk=PREFILL_STEP,
                 apc=None,
@@ -2663,8 +2667,10 @@ class Engine(LoadMixin):
             )
         row_mode = None  # the generic layer's row drafter, for the engaged log line
         if generic_layer:
+            from .arch import registry as arch_registry
+            from .round_driver.composed import ComposedLayer
             from .round_driver.driver import RoundDriver
-            from .round_driver.layer import DenseLayer, GenericLayer, language_model
+            from .round_driver.layer import language_model
 
             lm_generic = language_model(self._model)
             row_drafters = self._generic_row_drafters(model_path)
@@ -2681,20 +2687,22 @@ class Engine(LoadMixin):
                 "q4",
             )
             dense_ok = (
-                self._text_mode and not quant_kv and DenseLayer.supports(lm_generic)
+                self._text_mode
+                and not quant_kv
+                and arch_registry.adapter("dense").probe(lm_generic)
             )
-            layer_cls = DenseLayer if dense_ok else GenericLayer
+            adapter = arch_registry.adapter("dense" if dense_ok else "generic")
             kv_format = (
                 getattr(self, "_text_kv_precision", "bf16")
                 if self._text_mode
                 else precision
             )
-            if kv_format == "int8" and not layer_cls.caps.kv_int8:
+            if kv_format == "int8" and not adapter.caps.kv_int8:
                 raise RuntimeError(
                     "int8 KV cache (YUNSHU_KV_PRECISION / YUNSHU_KV_QUANT_BITS / kv_cache_quant_bits) is "
-                    f"not available for this model on the round driver ({layer_cls.name} layer); unset it"
+                    f"not available for this model on the round driver ({adapter.name} layer); unset it"
                 )
-            if layer_cls is DenseLayer:
+            if adapter.name == "dense":
                 logger.info("Dense layer: engaged")
             else:
                 from . import fallbacks
@@ -2711,10 +2719,13 @@ class Engine(LoadMixin):
                 fallbacks.record("dense_layer_unsupported", reason)
             runner.driver = RoundDriver(
                 self._model,
-                layer=layer_cls(
+                layer=ComposedLayer(
+                    adapter,
                     lm_generic,
-                    self._config.get("model_type"),
-                    runner.memory_gate.prefill_room if runner.memory_gate else None,
+                    model_type=self._config.get("model_type"),
+                    prefill_only_room=runner.memory_gate.prefill_room
+                    if runner.memory_gate
+                    else None,
                 ),
                 kv_format=kv_format,
                 stop_tokens=runner.stop_tokens,
@@ -2724,11 +2735,11 @@ class Engine(LoadMixin):
             )
         if use_driver:
             from .round_driver.driver import RoundDriver
-            from .round_driver.layer import REGISTRY
+            from .round_driver.layer import build_layer
 
             runner.driver = RoundDriver(
                 self._model,
-                layer=REGISTRY.select(self._model),
+                layer=build_layer(self._model),
                 drafter=drafter if draft_kind == "mtp" else None,
                 dflash_drafter=drafter if draft_kind == "dflash" else None,
                 plain_verify=drafter is None,

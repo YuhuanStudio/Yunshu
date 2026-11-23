@@ -17,10 +17,9 @@ mx = pytest.importorskip("mlx.core")
 nn = pytest.importorskip("mlx.nn")
 pytest.importorskip("mlx_vlm")
 
-from yunshu_engine.arch.qwen35.layer import PackedLayer  # noqa: E402
+from tests.unit.driver_layers import layer  # noqa: E402
 from yunshu_engine.round_driver import driver as drv  # noqa: E402
 from yunshu_engine.round_driver import generic  # noqa: E402
-from yunshu_engine.round_driver.layer import GenericLayer  # noqa: E402
 
 VOCAB, DIM, HEADS, DEPTH = 64, 32, 2, 2
 LOG: list[dict] = []
@@ -177,7 +176,7 @@ def request(lm, ids, n=8, handle=None, **kw):
 
 def make(lm, chunk=8, **kw):
     kw.setdefault("stop_tokens", set())
-    return drv.RoundDriver(lm, layer=GenericLayer(lm), chunk=chunk, **kw)
+    return drv.RoundDriver(lm, layer=layer("generic", lm), chunk=chunk, **kw)
 
 
 def run(d, reqs, *, join_at=None, drop=None):
@@ -426,13 +425,13 @@ def test_every_step_evaluates_the_caches_it_advanced():
 def test_a_generic_driver_takes_no_drafter_and_only_known_kv_formats():
     lm = TinyLM()
     with pytest.raises(ValueError, match="no drafter"):
-        drv.RoundDriver(lm, layer=GenericLayer(lm), drafter=object())
+        drv.RoundDriver(lm, layer=layer("generic", lm), drafter=object())
     assert (
-        drv.RoundDriver(lm, layer=GenericLayer(lm), kv_format="int8").kv_format
+        drv.RoundDriver(lm, layer=layer("generic", lm), kv_format="int8").kv_format
         == "int8"
     )
     with pytest.raises(ValueError, match="KV format"):
-        drv.RoundDriver(lm, layer=GenericLayer(lm), kv_format="fp4")
+        drv.RoundDriver(lm, layer=layer("generic", lm), kv_format="fp4")
 
 
 def test_a_generic_row_needs_its_prompt_features():
@@ -499,10 +498,9 @@ def test_the_engine_builds_a_generic_driver_for_every_family_without_a_packed_la
 
     src = inspect.getsource(engine.Engine._build_batch_runner)
     # one driver for every model: the packed layers when wanted, else the generic one (paravirtual too)
-    assert src.count("layer=GenericLayer(") == 1  # paravirtual
-    assert (
-        "layer=layer_cls(" in src and "DenseLayer if dense_ok else GenericLayer" in src
-    )  # the APC arm
+    assert src.count('build_layer(self._model, "generic")') == 1  # paravirtual
+    assert "layer=ComposedLayer(" in src
+    assert 'adapter("dense" if dense_ok else "generic")' in src  # the APC arm
     assert "generic_layer = not use_driver" in src
 
 
@@ -1090,7 +1088,7 @@ def test_generic_jump_forward_caches_do_not_enter_default_namespace(monkeypatch)
 
     lm = TinyLM()
     d = make(lm)
-    packed = SimpleNamespace(layer=PackedLayer(lm), dflash=None)
+    packed = SimpleNamespace(layer=layer("qwen3_5", lm), dflash=None)
     original = settings.get
     salts = []
     for enabled in (False, True, False):
@@ -1113,8 +1111,8 @@ def test_generic_resume_cache_namespace_excludes_old_packed_namespace():
     lm = TinyLM()
     d = make(lm)
     generic_salt = d.apc_salt(19, False)
-    d.layer = PackedLayer(
-        lm
+    d.layer = layer(
+        "qwen3_5", lm
     )  # the previous shared namespace, with identical arithmetic ids
     assert d.apc_salt(19, False) != generic_salt
 

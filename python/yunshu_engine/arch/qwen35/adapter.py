@@ -1,7 +1,6 @@
 """The Qwen3.5 family as a ``FamilyAdapter`` (MODM M-1, DESIGN section 1).
 
-Same code as ``layer.PackedLayer``, moved into stage functions that take the layer first. ``PackedLayer``
-stays untouched until the cutover; these stages run inside ``round_driver/composed.py::ComposedLayer``.
+Stage functions that take the layer first; they run inside ``round_driver/composed.py::ComposedLayer``.
 """
 
 from __future__ import annotations
@@ -14,7 +13,7 @@ from yunshu_engine.arch import registry as arch_registry
 from yunshu_engine.arch.adapter import FamilyAdapter, Stages
 from yunshu_engine.arch.qwen35 import forward
 from yunshu_engine.arch.qwen35.decode_batch import DecodeBatch
-from yunshu_engine.arch.qwen35.layer import clear_group_sums  # cutover: moves here
+from yunshu_engine.kernels.group_sums import clear_group_sums
 from yunshu_engine.round_driver.batch import MAX_WINDOW
 from yunshu_engine.round_driver.layer import Drafters
 

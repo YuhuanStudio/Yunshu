@@ -1,6 +1,6 @@
-"""The dense family as a FamilyAdapter (MODM M-1, DESIGN section 1): ``round_driver/layer.py::DenseLayer`` moved into functions.
+"""The dense family as a FamilyAdapter (MODM M-1, DESIGN section 1): the layer stages as functions.
 
-Same code as ``DenseLayer``, which stays untouched until the cutover. Every stage but ``decode_set`` is the generic
+Every stage but ``decode_set`` is the generic
 family's (the dense layer is the generic layer's prefill / APC / row state); the decoding rows run one forward on
 ragged slot KV through ``dense.DenseBatch``. Each stage takes the layer first and reads the bound model as
 ``layer.lm``.

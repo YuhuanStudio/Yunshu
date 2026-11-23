@@ -5,8 +5,9 @@ stored under prompt + the tokens it holds, so the follow-up prefills only its ne
 from types import SimpleNamespace
 
 from yunshu_engine import settings
-from yunshu_engine.arch.qwen35.layer import PackedLayer
+from yunshu_engine.arch import registry
 from yunshu_engine.batch_runner import BatchRunner, _Job
+from yunshu_engine.round_driver.composed import ComposedLayer
 
 
 class _KV:
@@ -174,7 +175,9 @@ def test_round_driver_last_finished_row_defers_its_reply_cache():
     )
     runner = _runner()
     drv = RoundDriver.__new__(RoundDriver)
-    drv.layer = PackedLayer(None)  # the packed slot layer: no generic cut-out arm
+    drv.layer = ComposedLayer(
+        registry.adapter("qwen3_5"), None
+    )  # the packed slot layer: no generic cut-out arm
     drv.batch = SimpleNamespace(packed_slot_rows=False)  # not the packed slot set
     drv.rows, drv.head, drv.dflash = [], None, None
     drv.finish_hook = runner._driver_store_decode

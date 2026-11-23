@@ -1,0 +1,76 @@
+"""GQA attention with per-head q_norm / k_norm before rotary (MODM M-6 ``qk_norm_gqa``).
+
+Qwen3, Gemma-3 text, GLM4-MoE style attention on ragged slot KV. The module's own ``q_norm`` / ``k_norm`` objects
+are called (never re-implemented: Gemma's ``1 + w`` convention stays inside them). RMSNorm reduces over the head
+dim only, so norming the projection output viewed as ``[..., heads, D]`` is the same arithmetic as norming the
+``[B, T, H, D]`` heads before the transpose; the rest is ``slot_attention`` unchanged (bf16 per-position stock sdpa,
+int8 ragged kernel), reached through a row-exact linear wrapper that norms the q and k projections.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any, ClassVar, Self
+
+from .attn_plain import head_counts
+from .kv import slot_attention
+from .protocol import Invariance, KVSpec
+from .registry import register
+
+
+class QKNormGQA:
+    kind: ClassVar[str] = "qk_norm_gqa"
+    invariance: ClassVar[Invariance] = Invariance(False)
+
+    def __init__(self, module: Any, index: int = 0):
+        # nn.Module is a dict: a parameterless RoPE is falsy, so test for None, never truthiness
+        rope = getattr(module, "rope", None)
+        if rope is None:
+            rope = getattr(module, "rotary_emb", None)
+        if rope is None:
+            raise ValueError(
+                "qk_norm_gqa: the attention has neither rope nor rotary_emb"
+            )
+        for name in ("q_norm", "k_norm"):
+            if getattr(module, name, None) is None:
+                raise ValueError(f"qk_norm_gqa: the attention has no {name}")
+        h, hkv = head_counts(module)
+        self.module = module
+        self.index = int(index)
+        self.head_dim = int(module.q_proj.weight.shape[0]) // h
+        self._hkv = hkv
+        # the attribute surface slot_attention reads, spelled the one way
+        self._attn = SimpleNamespace(
+            n_heads=h,
+            n_kv_heads=hkv,
+            q_proj=module.q_proj,
+            k_proj=module.k_proj,
+            v_proj=module.v_proj,
+            o_proj=module.o_proj,
+            rope=rope,
+            scale=module.scale,
+        )
+
+    @classmethod
+    def bind(cls, module: Any, cfg: Any = None, index: int = 0) -> Self:
+        return cls(module, index)
+
+    def __call__(self, x: Any, spans: Any, lane: Any, cache: Any) -> Any:
+        q_proj, k_proj = self.module.q_proj, self.module.k_proj
+        q_norm, k_norm = self.module.q_norm, self.module.k_norm
+        d = self.head_dim
+
+        def linear(lin: Any, h: Any) -> Any:
+            out = lane(lin, h)
+            norm = q_norm if lin is q_proj else k_norm if lin is k_proj else None
+            if norm is None:
+                return out
+            return norm(out.reshape(*out.shape[:-1], -1, d)).reshape(out.shape)
+
+        return slot_attention(self._attn, x, self.index, spans, cache, linear, False)
+
+    def kv_spec(self) -> KVSpec:
+        return KVSpec("slot_ragged", self._hkv, self.head_dim)
+
+
+register("attention", QKNormGQA)

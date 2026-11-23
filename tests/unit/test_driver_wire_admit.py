@@ -8,7 +8,7 @@ from yunshu_engine.batch_runner import BatchRunner, RunStats
 
 
 class _Driver:
-    layer = object()  # not a GenericLayer, so the media request is used
+    layer = object()  # not a generic layer, so the media request is used
     can_draft = False
     apc = None
     finish_hook = None

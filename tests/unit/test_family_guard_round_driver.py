@@ -13,7 +13,6 @@ from pathlib import Path
 import pytest
 
 from tests.unit.test_family_branch_guard import _known_stems, _scan
-from yunshu_engine.arch.qwen4 import layer as _fn_layer  # noqa: E402
 
 PY = Path(__file__).resolve().parents[2] / "python"
 ROUND_DRIVER = PY / "yunshu_engine" / "round_driver"
@@ -63,19 +62,28 @@ def test_select_picks_the_layer_for_each_fake_family(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pytest.importorskip("mlx_vlm")
+    import dataclasses
     from types import SimpleNamespace
 
-    from yunshu_engine.arch.qwen4 import flashnext
+    from yunshu_engine.arch import registry
     from yunshu_engine.round_driver import layer as layer_mod
 
     flash = SimpleNamespace(args=SimpleNamespace(model_type="qwen4"))
-    monkeypatch.setattr(flashnext, "is_flash_next", lambda m: m is flash)
-    assert type(layer_mod.REGISTRY.select(flash)) is _fn_layer.FlashNextLayer
+    # the adapter binds its probe at import, so the fake family is declared by swapping the adapter tuple
+    real = registry.adapters()
+    swapped = tuple(
+        dataclasses.replace(a, probe=lambda m: m is flash)
+        if a.name == "flash_next"
+        else a
+        for a in real
+    )
+    monkeypatch.setattr(registry, "adapters", lambda: swapped)
+    assert layer_mod.build_layer(flash).name == "flash_next"
     # bare fakes have no weights, so the structural predicates decline them: the generic layer serves them
     # (the old bare-driver default was packed; real Qwen3.5 models are covered by test_round_driver_layer_registry)
     for model_type in ("qwen3_5", "llama"):
         fake = SimpleNamespace(args=SimpleNamespace(model_type=model_type))
-        assert type(layer_mod.REGISTRY.select(fake)) is layer_mod.GenericLayer
+        assert layer_mod.build_layer(fake).name == "generic"
 
 
 def test_packed_layer_batch_uses_the_qwen35_verifier() -> None:

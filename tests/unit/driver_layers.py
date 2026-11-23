@@ -8,12 +8,19 @@ A test that means another layer passes that layer explicitly.
 from typing import Any
 
 
+def layer(name: str, lm: Any, **kw: Any) -> Any:
+    """A ComposedLayer of the registry adapter called ``name`` ("qwen3_5", "flash_next", "generic", "dense")."""
+    from yunshu_engine.arch import registry
+    from yunshu_engine.round_driver.composed import ComposedLayer
+
+    return ComposedLayer(registry.adapter(name), lm, **kw)
+
+
 def layer_for(model: Any) -> Any:
-    from yunshu_engine.arch.qwen4.layer import FlashNextLayer
-    from yunshu_engine.arch.qwen35.layer import PackedLayer
+    from yunshu_engine.arch import registry
     from yunshu_engine.round_driver.layer import language_model
 
     lm = language_model(model)
-    if FlashNextLayer.supports(lm):
-        return FlashNextLayer(lm)
-    return PackedLayer(lm)
+    if registry.adapter("flash_next").probe(lm):
+        return layer("flash_next", lm)
+    return layer("qwen3_5", lm)

@@ -89,17 +89,18 @@ def one_atom_prefill_segments(monkeypatch, request):
     """The tiny model's prefill is not split-invariant (the 27B's NAX / BQ32 / chunked-GDN prefill is):
     a segment that merges atoms only while no row decodes would make a row's solo and beside-others
     prefills differ. One atom per segment pins prefill, so these tests isolate the decode forwards."""
-    from yunshu_engine.arch.qwen35.layer import PackedLayer
+    from yunshu_engine.round_driver.composed import ComposedLayer
 
     if any(k in request.node.name for k in ("atoms", "prompt_tail")):
         return  # these tests are about how segments merge
-    monkeypatch.setattr(
-        PackedLayer,
-        "span_end",
-        lambda self, row, start, budget, *, atom, scoring=False: _span.cut(
-            row, start, atom, tail=True
-        ),
-    )
+    original = ComposedLayer.span_end
+
+    def span_end(self, row, start, budget, *, atom, scoring=False):
+        if self.name != "qwen3_5":  # only the packed layer's plan is pinned
+            return original(self, row, start, budget, atom=atom, scoring=scoring)
+        return _span.cut(row, start, atom, tail=True)
+
+    monkeypatch.setattr(ComposedLayer, "span_end", span_end)
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -391,9 +392,9 @@ def test_prefill_atoms_merge_up_to_checkpoints_and_the_tail():
     from yunshu_engine.round_driver import driver as drv
 
     d = drv.RoundDriver.__new__(drv.RoundDriver)
-    from yunshu_engine.arch.qwen35.layer import PackedLayer
+    from tests.unit.driver_layers import layer as make_layer
 
-    layer = PackedLayer.__new__(PackedLayer)  # the packed prefill plan (layer.py)
+    layer = make_layer("qwen3_5", SimpleNamespace())  # the packed prefill plan
     d.chunk = 512
     d.long_from, d.long_chunk = 1 << 60, 2048
     ids = list(range(512 * 6 + 40))
@@ -616,9 +617,9 @@ def test_atoms_grow_with_the_absolute_position():
     from yunshu_engine.round_driver import driver as drv
 
     d = drv.RoundDriver.__new__(drv.RoundDriver)
-    from yunshu_engine.arch.qwen35.layer import PackedLayer
+    from tests.unit.driver_layers import layer as make_layer
 
-    layer = PackedLayer.__new__(PackedLayer)  # the packed prefill plan (layer.py)
+    layer = make_layer("qwen3_5", SimpleNamespace())  # the packed prefill plan
     d.chunk = 512
     d.long_from, d.long_chunk = 2048, 1024
     ids = list(range(2048 + 1024 * 3 + 40))
@@ -995,9 +996,9 @@ def test_prompt_tail_runs_apart_even_without_a_checkpoint(tiny, monkeypatch):
     from yunshu_engine.round_driver import driver as drv
 
     d = drv.RoundDriver.__new__(drv.RoundDriver)
-    from yunshu_engine.arch.qwen35.layer import PackedLayer
+    from tests.unit.driver_layers import layer as make_layer
 
-    layer = PackedLayer.__new__(PackedLayer)  # the packed prefill plan (layer.py)
+    layer = make_layer("qwen3_5", SimpleNamespace())  # the packed prefill plan
     d.chunk = 512
     d.long_from, d.long_chunk = 1 << 60, 2048
 

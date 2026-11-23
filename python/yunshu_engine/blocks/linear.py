@@ -150,6 +150,25 @@ def linear_route(
     return R.LANE_PIECE if m <= PIECE else R.LANE_PIECES
 
 
+class WindowRoute(enum.Enum):
+    """Which row-exact entry a decode-window call takes (``window_route``): the route-table form of the
+    ``kernels.window_rows.install`` patches."""
+
+    HEAD_ROWS = "head_rows"  # the vocabulary projection (quantized embedding read as a linear) over the window rows
+    WINDOW_ROWS = "window_rows"  # any other marked projection over the window rows
+
+
+def window_route(m: int, *, depth: int, marked: bool, head: bool) -> WindowRoute | None:
+    """The window entry for an ``m``-row call, or None (the stock layer). ``depth`` is the open decode-window scope
+    count, ``marked`` that the module was flagged by ``window_rows.mark``, ``head`` that it is the vocabulary head.
+    The row bound is the kernels' own (``window_rows.MAX_ROWS``); chosen by shape and armed scope, never by family."""
+    from ..kernels import window_rows
+
+    if depth and marked and 1 < m <= window_rows.MAX_ROWS:
+        return WindowRoute.HEAD_ROWS if head else WindowRoute.WINDOW_ROWS
+    return None
+
+
 class PrefillRoute(enum.Enum):
     """Which kernel one prompt span of ``LaneLinear.prefill`` takes (``prefill_route``)."""
 

@@ -47,6 +47,16 @@ _ROWS: tuple[BlockSpec, ...] = (
     ),
     BlockSpec(
         "attention",
+        "gated_qk_norm_gqa",
+        "qk_norm_gqa structure and q_proj rows == 2 * heads * head_dim (output gate)",
+        False,
+        (),
+        ("qwen35", "qwen4"),
+        _PLANNED,
+        "served by the packed layer's own attention; no shared decode block yet",
+    ),
+    BlockSpec(
+        "attention",
         "gated_delta",
         "layer has linear_attn or conv1d + A_log (GDN recurrence); cfg layer_types[i] == linear_attention",
         False,

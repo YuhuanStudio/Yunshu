@@ -14,7 +14,7 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
-from yunshu_engine.round_driver.layer import REGISTRY
+from yunshu_engine.round_driver.layer import build_layer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
@@ -90,7 +90,7 @@ def main():
             mx.eval(h[:, -1], [c.state for c in cache])
 
     def driver():
-        d = RoundDriver(model, layer=REGISTRY.select(model))
+        d = RoundDriver(model, layer=build_layer(model))
         d.add(Request(ids, 1, handle=0))
         while d.busy():
             d.step()

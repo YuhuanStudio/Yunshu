@@ -24,6 +24,20 @@ def _layer_type(cfg: dict[str, Any], index: int) -> str | None:
     return None
 
 
+def _gated_query(module: Any) -> bool:
+    """q_proj emits the query and an output gate (2 * heads * head_dim rows): structure, not a name."""
+    heads = getattr(module, "num_attention_heads", None) or getattr(
+        module, "n_heads", None
+    )
+    dim = getattr(module, "head_dim", None)
+    rows = getattr(
+        getattr(getattr(module, "q_proj", None), "weight", None), "shape", None
+    )
+    if not (heads and dim and rows):
+        return False
+    return int(rows[0]) == 2 * int(heads) * int(dim)
+
+
 def attention_kind(module: Any, cfg: dict[str, Any], index: int) -> BlockChoice:
     # (a) cfg kv_lora_rank > 0 -> MLA. Sparse-indexer keys (index_topk, a module `indexer`) keep the same kind;
     # the kv probe reports the indexer, so the attention choice stays usable.
@@ -53,5 +67,7 @@ def attention_kind(module: Any, cfg: dict[str, Any], index: int) -> BlockChoice:
     if hasattr(module, "sinks"):
         return BlockChoice("other", unsupported="attention has sinks")
     if hasattr(module, "q_norm") and hasattr(module, "k_norm"):
+        if _gated_query(module):
+            return BlockChoice("gated_qk_norm_gqa", unsupported="")
         return BlockChoice("qk_norm_gqa", unsupported="")
     return BlockChoice("plain_gqa", unsupported="")

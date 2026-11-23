@@ -5,24 +5,22 @@ width) and its decode set (the batch rows join). The layer objects delegate to t
 before, so the arithmetic and the construction order are unchanged.
 
 The driver takes its layer as a required keyword (``layer=``); the engine passes one (``engine``,
-``batch_runner``). ``LayerRegistry.select`` reads the formats table ``layers`` ``order``; its callers choose
-the layer, and the engine's own rule is wider (``engine._round_driver_wanted``: spec family, lane self-test).
+``batch_runner``) built by ``build_layer`` (``arch/registry.py`` adapter order); its callers choose the layer,
+and the engine's own rule is wider (``engine._round_driver_wanted``: spec family, lane self-test).
 """
 
 from __future__ import annotations
 
-import importlib
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, ClassVar, Protocol, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, cast
 
 import mlx.core as mx
 
-from yunshu_engine.round_driver import generic
-
-from ..arch import registry as arch_registry
-from ..arch.manifest import caps_view
 from ..blocks import span
+
+if TYPE_CHECKING:
+    from .composed import ComposedLayer
 
 SCORING_SPAN = (
     32  # prompt_logprobs (generic): one prompt span scores at most this many rows
@@ -58,15 +56,8 @@ class Drafters:
 class ModelLayer(Protocol):
     """A model family's forward on the round driver; an instance is bound to one language model."""
 
-    name: ClassVar[str]
-    caps: ClassVar[LayerCaps]
-
-    @classmethod
-    def supports(cls, lm: Any) -> bool:
-        """True when this layer serves the language model ``lm``."""
-        ...
-
-    def __init__(self, lm: Any) -> None: ...
+    name: str
+    caps: LayerCaps
 
     def new_cache(self) -> list:
         """One row's own prompt cache."""
@@ -199,147 +190,12 @@ def language_model(model: Any) -> Any:
     return model.language_model if hasattr(model, "language_model") else model
 
 
-class GenericLayer(_LayerBase):
-    """Every other mlx-vlm family: the model's own upstream forward per row, no drafter (``generic.py``)."""
+def build_layer(model: Any, name: str | None = None, **kw: Any) -> ComposedLayer:
+    """A ``ComposedLayer`` bound to ``model``'s language model: the adapter called ``name``, else the first
+    adapter (selection order) whose probe claims it. ``kw`` goes to the adapter's ``init``."""
+    from ..arch import registry
+    from .composed import ComposedLayer  # lazy: composed imports this module
 
-    name = "generic"
-    caps = LayerCaps(**caps_view(arch_registry.load("generic").MANIFEST))
-    scoring_span = SCORING_SPAN
-
-    def __init__(
-        self,
-        lm: Any,
-        model_type: str | None = None,
-        prefill_only_room: Callable[[int], int | None] | None = None,
-    ) -> None:
-        super().__init__(lm)
-        if model_type is None:
-            cfg = getattr(lm, "config", None) or getattr(lm, "args", None)
-            model_type = getattr(cfg, "model_type", None)
-        declared = arch_registry.declaration("PREFILL_ONLY_CACHES", model_type)
-        self.prefill_only: generic.PrefillOnly | None = (
-            generic.PrefillOnly(
-                tuple(getattr(declared, "slots", ())), prefill_only_room
-            )
-            if declared is not None and bool(getattr(declared, "slots", ()))
-            else None
-        )
-
-    @classmethod
-    def supports(cls, lm: Any) -> bool:
-        # the fallback: the driver's generic arm is "neither Flash-Next nor packed" (engine: engine.py:2570)
-        return True
-
-    def new_cache(self) -> list:
-        return generic.new_cache(self.lm)  # driver.py:585 (_new_cache)
-
-    def logits(self, hidden: mx.array) -> mx.array:
-        return hidden  # driver.py:576-581 (identity)
-
-    def drafters(
-        self,
-        model: Any,
-        *,
-        drafter: Any,
-        dflash_drafter: Any,
-        plain_verify: bool,
-        kv_format: str,
-    ) -> Drafters:
-        if (
-            drafter is not None
-            or dflash_drafter is not None
-            or any(cls.supports(self.lm) for cls in _layer_classes("exclusive"))
-        ):
-            raise ValueError(
-                "round driver: the generic layer takes no drafter and no Flash-Next model"
-            )
-        return Drafters(None, None, 0)
-
-    def decode_set(self, kv_format: str, dflash: Any = None) -> Any:
-        return generic.GenericBatch(self.lm, kv_format)
-
-    def admit(self, row: Any, req: Any) -> None:
-        if req.prompt_kwargs is None:
-            raise ValueError("generic round driver row: prompt_kwargs are required")
-        row.features = generic.PromptFeatures(req.prompt_kwargs, len(req.ids))
-        row.state = generic.RowState()
-
-    def prefill(
-        self,
-        row: Any,
-        seg: Any,
-        start: int,
-        end: int,
-        *,
-        capture_ids: Any = (),
-        captured: list | None = None,
-    ) -> mx.array | None:
-        # the model's own call: logits only for the span that ends the prompt
-        return generic.prefill(self.lm, row, start, end, self.prefill_only)
-
-    def apc_view(self, cache: list) -> list:
-        # the prefill-only slots stay out of snapshots (a restore re-expands from the compact cache)
-        only = self.prefill_only
-        return generic.apc_view(cache, only.slots) if only is not None else cache
-
-    def apc_suffix(self) -> str:
-        # Older generic reply checkpoints may contain suffix K rotated from zero after APC restore; never
-        # reuse them after the fix. Upstream T>1 decode rounds differently: jump-forward gets its own key.
-        from .. import settings
-
-        suffix = ":resume-rope-v2"
-        if settings.get("YUNSHU_JUMP_FORWARD"):
-            suffix += ":jump-forward"
-        return suffix
-
-
-class DenseLayer(GenericLayer):
-    """Dense attention + SwiGLU families with quantized projections (Qwen2.5, Llama; ``dense.supports``): the generic
-    layer's prefill, APC and row state, but the decoding rows run ONE forward on ragged slot KV with row-exact
-    projections (``dense.DenseBatch``) instead of one model call per row."""
-
-    name = "dense"
-    # rows leave their own caches in the slot buffers: n-gram windows run there (a rejected tail is cut by the key count)
-    caps = LayerCaps(**caps_view(arch_registry.load("dense").MANIFEST))
-
-    @classmethod
-    def supports(cls, lm: Any) -> bool:
-        from . import dense
-
-        return dense.supports(lm) and dense.rows_exact(lm)
-
-    def decode_set(self, kv_format: str, dflash: Any = None) -> Any:
-        from . import dense
-
-        return dense.DenseBatch(self.lm, kv_format)
-
-
-class LayerRegistry:
-    """Layers in selection order: the first whose ``supports`` holds serves the model."""
-
-    @property
-    def layers(self) -> tuple[type[Any], ...]:
-        return _layer_classes("order")
-
-    def select(self, model: Any) -> Any:
-        # the driver's own rule for the language model (driver.py: ``model.language_model`` if present)
-        lm = model.language_model if hasattr(model, "language_model") else model
-        for cls in self.layers:
-            if cls.supports(lm):
-                return cls(lm)
-        raise RuntimeError(
-            "no round-driver layer supports this model"
-        )  # unreachable: GenericLayer
-
-
-REGISTRY = LayerRegistry()
-
-
-def _layer_classes(key: str) -> tuple[type[Any], ...]:
-    """The layer classes the formats table ``layers`` lists under ``key`` ((module, class) pairs), in order."""
-    from ..arch import formats
-
-    return tuple(
-        getattr(importlib.import_module(module), name)
-        for module, name in formats.table("layers")[key]
-    )
+    lm = language_model(model)
+    adapter = registry.adapter(name) if name else registry.select_adapter(lm)
+    return ComposedLayer(adapter, lm, **kw)

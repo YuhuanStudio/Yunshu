@@ -104,30 +104,31 @@ def test_span_end_equals_the_old_grid_and_run_plans(n, ckpts, atom_item) -> None
 
 def test_each_layer_declares_the_plan_it_had() -> None:
     pytest.importorskip("mlx_vlm")
-    from yunshu_engine.arch.qwen4.layer import FlashNextLayer
-    from yunshu_engine.arch.qwen35.layer import PackedLayer
-    from yunshu_engine.round_driver.layer import DenseLayer, GenericLayer
+    from yunshu_engine.arch import registry
 
-    assert PackedLayer.aligned_spans is True
-    assert FlashNextLayer.aligned_spans is False
-    assert GenericLayer.aligned_spans is False and DenseLayer.aligned_spans is False
-    assert GenericLayer.scoring_span == 32  # the old SCORING_SPAN
-    assert PackedLayer.scoring_span is None and FlashNextLayer.scoring_span is None
+    packed, fn = registry.adapter("qwen3_5"), registry.adapter("flash_next")
+    gen, dense = registry.adapter("generic"), registry.adapter("dense")
+    assert packed.aligned_spans is True
+    assert fn.aligned_spans is False
+    assert gen.aligned_spans is False and dense.aligned_spans is False
+    assert gen.scoring_span == 32  # the old SCORING_SPAN
+    assert packed.scoring_span is None and fn.scoring_span is None
 
 
 @pytest.mark.parametrize("scoring", [False, True])
 def test_layer_span_end_equals_the_old_layer_rules(scoring: bool) -> None:
     pytest.importorskip("mlx_vlm")
-    from yunshu_engine.arch.qwen4.layer import FlashNextLayer
-    from yunshu_engine.arch.qwen35.layer import PackedLayer
-    from yunshu_engine.round_driver.layer import GenericLayer
+    from types import SimpleNamespace
+
+    from tests.unit.driver_layers import layer
 
     atom = _atoms()["flat64"]
     row = _row(700, [128])
     for start in (0, 64, 128, 640):
-        packed = PackedLayer.__new__(PackedLayer)
-        fn = FlashNextLayer.__new__(FlashNextLayer)
-        gen = GenericLayer.__new__(GenericLayer)
+        lm = SimpleNamespace()
+        packed = layer("qwen3_5", lm)
+        fn = layer("flash_next", lm)
+        gen = layer("generic", lm)
         assert packed.span_end(
             row, start, 4096, atom=atom, scoring=scoring
         ) == aligned_run(row, start, 4096, atom)

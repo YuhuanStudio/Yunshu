@@ -7,7 +7,7 @@ anything runs), sampling / evaluation, and the MTP head's absorb and draft.
     python scripts/research/probe_driver_decode.py <ckpt> --rows 8 --steps 40
 """
 
-from yunshu_engine.round_driver.layer import REGISTRY
+from yunshu_engine.round_driver.layer import build_layer
 import argparse
 import json
 import statistics
@@ -52,7 +52,7 @@ def main():
     prompts = [encode(tok, p, a.context) for p in PROMPTS]
     d = RoundDriver(
         model,
-        layer=REGISTRY.select(model),
+        layer=build_layer(model),
         drafter=None if a.no_mtp else drafter,
         stop_tokens=set(),
     )

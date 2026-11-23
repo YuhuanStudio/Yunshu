@@ -1,7 +1,6 @@
-"""The Flash-Next (Qwen4) family adapter: the ``FlashNextLayer`` methods as stage functions (MODM M-1 A2b).
+"""The Flash-Next (Qwen4) family adapter: the layer methods as stage functions (MODM M-1 A2b).
 
-Same code as ``layer.py::FlashNextLayer``, moved into functions that take the layer first (``self`` becomes
-``layer``). The old class stays until the cutover. ``round_driver/composed.py::ComposedLayer`` runs these stages.
+Functions that take the layer first. ``round_driver/composed.py::ComposedLayer`` runs these stages.
 """
 
 from __future__ import annotations
@@ -12,6 +11,7 @@ import mlx.core as mx
 
 from yunshu_engine.arch.adapter import FamilyAdapter, Stages
 from yunshu_engine.arch.qwen4 import flashnext
+from yunshu_engine.kernels.group_sums import clear_group_sums
 from yunshu_engine.round_driver.layer import Drafters
 
 
@@ -67,9 +67,6 @@ def decode_caches(layer: Any, driver: Any, row: Any) -> list | None:
 
 
 def clear_verify_state(layer: Any) -> None:
-    # cutover: moves to kernels
-    from yunshu_engine.arch.qwen35.layer import clear_group_sums
-
     clear_group_sums()
 
 

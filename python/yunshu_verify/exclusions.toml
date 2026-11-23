@@ -1167,14 +1167,14 @@ tests = ["tests/unit/test_idle_memory.py::test_drain_collects_then_trims_in_orde
 [[exclude]]
 id = "feature:jump_forward@arch:flashnext"
 kind = "unimplemented-gap"
-reason = "audit 2026-11-16: named tests run the generic layer (test_round_driver_generic.py make(lm) = GenericLayer); no Flash-Next forced run is tested"
+reason = "audit 2026-11-16: named tests run the generic layer (test_round_driver_generic.py make(lm) builds the generic ComposedLayer); no Flash-Next forced run is tested"
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "feature:jump_forward@batch"
 kind = "unimplemented-gap"
-reason = "audit 2026-11-16: named tests run the generic layer only (test_round_driver_generic.py make(lm) = GenericLayer); the packed Qwen3.5 _forced_window path is not exercised"
+reason = "audit 2026-11-16: named tests run the generic layer only (test_round_driver_generic.py make(lm) builds the generic ComposedLayer); the packed Qwen3.5 _forced_window path is not exercised"
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -4830,3 +4830,11 @@ reason = "the omlx variant picker (moved to kernels/ in MODM M-2c); it reproduce
 owner = "line-modm"
 expires = 2027-01-31
 tests = ["tests/unit/test_device_caps_parity.py::test_omlx_is_nax_available_equals_the_old_rule_everywhere"]
+
+[[exclude]]
+id = "kernel:group_sums"
+kind = "unit-tested"
+reason = "clear_group_sums resets verify-kernel scratch (moved verbatim from the deleted layer classes); the stage that calls it is covered by the adapter tests and the cutover refequiv"
+owner = "line-modm"
+expires = 2027-01-31
+tests = ["tests/unit/test_composed_layer.py::test_every_stage_is_called_with_the_layer_first"]

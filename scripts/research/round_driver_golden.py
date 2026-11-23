@@ -56,9 +56,15 @@ STATE_SUFFIXES = ("_STATE", "_STATS")
 
 def _layer_for(name, model):
     """The explicit layer of the generic arm; None keeps the driver's own packed / Flash-Next choice."""
-    from yunshu_engine.round_driver.layer import GenericLayer, language_model
+    from yunshu_engine.arch import registry
+    from yunshu_engine.round_driver.composed import ComposedLayer
+    from yunshu_engine.round_driver.layer import language_model
 
-    return GenericLayer(language_model(model)) if name == "generic" else None
+    return (
+        ComposedLayer(registry.adapter("generic"), language_model(model))
+        if name == "generic"
+        else None
+    )
 
 
 def digest(payload):

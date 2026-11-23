@@ -1,7 +1,7 @@
 """Keyed sampling on MTP rows: with a seed, spec on draws the same tokens and reports the same logprob
 values as spec off (exact equality, tolerance 0.0), on the packed layer (Qwen3.5 family, ``DecodeBatch``).
 
-The generic layer takes no drafter (``GenericLayer`` refuses one), so MTP rows exist only on the packed layer
+The generic layer takes no drafter (the generic adapter refuses one), so MTP rows exist only on the packed layer
 with the tiny model. Re-creates deleted coverage 3 (``tests/unit/test_constrained_spec.py::
 test_mtp_lane_keyed_tokens_and_logprobs`` at 251483464^) on the round driver.
 """

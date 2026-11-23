@@ -10,7 +10,6 @@ mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
 from tests.unit.test_round_driver_generic import TinyLM  # noqa: E402
-from yunshu_engine.round_driver.layer import REGISTRY  # noqa: E402
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -35,7 +34,7 @@ def test_exactly_one_adapter_is_exclusive():
     assert exclusive == ["flash_next"]
 
 
-def test_select_adapter_agrees_with_the_layer_registry():
+def test_select_adapter_is_the_first_matching_probe_in_order():
     from mlx_vlm.models.qwen3_5.language import LanguageModel
     from scripts.research.phaseb_verify import tiny_config
 
@@ -43,7 +42,10 @@ def test_select_adapter_agrees_with_the_layer_registry():
 
     flash_lm, _head = make_tiny()
     for lm in (TinyLM(), LanguageModel(tiny_config()), flash_lm):
-        assert registry.select_adapter(lm).name == REGISTRY.select(lm).name
+        first = next(a for a in registry.adapters() if a.probe(lm))
+        assert registry.select_adapter(lm) is first
+    assert registry.select_adapter(LanguageModel(tiny_config())).name == "qwen3_5"
+    assert registry.select_adapter(flash_lm).name == "flash_next"
 
 
 def test_adapter_by_name_and_unknown_name_raises():

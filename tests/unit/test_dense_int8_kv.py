@@ -103,9 +103,11 @@ def test_the_generic_layer_holds_int8_kv_and_rows_stay_independent():
     a row's tokens do not depend on the rows beside it, and the first token (prefill, bf16) equals the bf16 run."""
     from tests.unit.test_round_driver_textlm import make as make_generic
     from tests.unit.test_round_driver_textlm import request, run
+    from yunshu_engine.arch import registry
     from yunshu_engine.kernels.int8_kv import DequantKVCache
     from yunshu_engine.round_driver import driver as drv
-    from yunshu_engine.round_driver.layer import GenericLayer, language_model
+    from yunshu_engine.round_driver.composed import ComposedLayer
+    from yunshu_engine.round_driver.layer import language_model
 
     model = _bf16_model()
     adapter = textlm.TextModelAdapter(model)
@@ -113,7 +115,7 @@ def test_the_generic_layer_holds_int8_kv_and_rows_stay_independent():
     def make_int8():
         return drv.RoundDriver(
             adapter,
-            layer=GenericLayer(language_model(adapter)),
+            layer=ComposedLayer(registry.adapter("generic"), language_model(adapter)),
             stop_tokens=set(),
             chunk=8,
             apc=None,

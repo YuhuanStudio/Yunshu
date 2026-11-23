@@ -15,11 +15,12 @@ def driver_runner(
         apc_semantic_hash=apc_semantic_hash,
         **kw,
     )
-    from yunshu_engine.round_driver.layer import GenericLayer, language_model
+    from tests.unit.driver_layers import layer
+    from yunshu_engine.round_driver.layer import language_model
 
     runner.driver = RoundDriver(
         model,
-        layer=GenericLayer(language_model(model)),
+        layer=layer("generic", language_model(model)),
         apc=apc_manager,
         chunk=2048,
         stop_tokens=set(),

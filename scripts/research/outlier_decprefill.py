@@ -214,7 +214,7 @@ def install(
     lm, st: Store, targets: set[int], gen_ids: list[int], n_prompt: int
 ) -> dict:
     from yunshu_engine.arch.qwen35.decode_batch import DecodeBatch
-    from yunshu_engine.arch.qwen35.layer import PackedLayer
+    from yunshu_engine.round_driver.composed import ComposedLayer
     from yunshu_engine.round_driver.decode_set import DecodeSet
 
     mx = st.mx
@@ -333,7 +333,7 @@ def install(
     RoundDriver._decode_step = decode_step  # type: ignore[method-assign]
     state["driver_forward_seen"] = seen
 
-    orig_pre = PackedLayer.prefill
+    orig_pre = ComposedLayer.prefill
 
     def pre(self, row, seg, start, end, **kw):
         if state["armed"] != "pre":
@@ -351,7 +351,7 @@ def install(
             st.mode, st.idx = None, []
         return out
 
-    PackedLayer.prefill = pre  # type: ignore[method-assign]
+    ComposedLayer.prefill = pre  # type: ignore[method-assign]
     return state
 
 

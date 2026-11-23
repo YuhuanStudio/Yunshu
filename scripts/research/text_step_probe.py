@@ -58,12 +58,10 @@ def run_stock(model, ids, n, vlm_cache=False, ban=False):
 def run_driver(model, ids, n, chunk=2048, ban=False, dense=False):
     import mlx.core as mx
 
+    from yunshu_engine.arch import registry
     from yunshu_engine.round_driver import driver as drv
-    from yunshu_engine.round_driver.layer import (
-        DenseLayer,
-        GenericLayer,
-        language_model,
-    )
+    from yunshu_engine.round_driver.composed import ComposedLayer
+    from yunshu_engine.round_driver.layer import language_model
     from yunshu_engine.round_driver.textlm import TextModelAdapter
 
     adapter = TextModelAdapter(model)
@@ -83,7 +81,9 @@ def run_driver(model, ids, n, chunk=2048, ban=False, dense=False):
         req.processors = [TokenMaskProcessor(suppress=ban_ids(model))]
     d = drv.RoundDriver(
         adapter,
-        layer=(DenseLayer if dense else GenericLayer)(language_model(adapter)),
+        layer=ComposedLayer(
+            registry.adapter("dense" if dense else "generic"), language_model(adapter)
+        ),
         stop_tokens=set(),
         chunk=chunk,
         apc=None,

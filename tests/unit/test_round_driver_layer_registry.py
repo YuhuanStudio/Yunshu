@@ -11,11 +11,16 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
+from yunshu_engine.arch import registry  # noqa: E402
 from yunshu_engine.arch.qwen4 import flashnext  # noqa: E402
-from yunshu_engine.arch.qwen4.layer import FlashNextLayer
 from yunshu_engine.arch.qwen35 import forward  # noqa: E402
-from yunshu_engine.arch.qwen35.layer import PackedLayer
-from yunshu_engine.round_driver.layer import REGISTRY, GenericLayer  # noqa: E402
+from yunshu_engine.round_driver.composed import ComposedLayer  # noqa: E402
+from yunshu_engine.round_driver.layer import build_layer  # noqa: E402
+
+FLASH = registry.adapter("flash_next")
+PACKED = registry.adapter("qwen3_5")
+GENERIC = registry.adapter("generic")
+DENSE = registry.adapter("dense")
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -51,53 +56,55 @@ def flash_lm():
 
 
 def test_select_picks_the_layer_for_each_fixture(generic_lm, packed_lm, flash_lm):
-    assert type(REGISTRY.select(generic_lm)) is GenericLayer
-    assert type(REGISTRY.select(packed_lm)) is PackedLayer
-    assert type(REGISTRY.select(flash_lm)) is FlashNextLayer
+    assert type(build_layer(generic_lm)) is ComposedLayer
+    assert build_layer(generic_lm).name in ("generic", "dense")
+    assert build_layer(packed_lm).name == PACKED.name
+    assert build_layer(flash_lm).name == FLASH.name
 
 
 def test_select_unwraps_a_model_with_a_language_model(packed_lm):
     wrapper = SimpleNamespace(language_model=packed_lm)
-    assert type(REGISTRY.select(wrapper)) is PackedLayer
-    assert REGISTRY.select(wrapper).lm is packed_lm
+    assert build_layer(wrapper).name == PACKED.name
+    assert build_layer(wrapper).lm is packed_lm
 
 
 def test_supports_agrees_with_the_existing_predicates(generic_lm, packed_lm, flash_lm):
     for lm in (generic_lm, packed_lm, flash_lm):
-        assert PackedLayer.supports(lm) is forward.supports(lm)
-        assert FlashNextLayer.supports(lm) is flashnext.is_flash_next(lm)
+        assert PACKED.probe(lm) is forward.supports(lm)
+        assert FLASH.probe(lm) is flashnext.is_flash_next(lm)
     # Flash-Next and packed claim disjoint models; generic is the fallback behind them in select order
-    assert [cls.supports(flash_lm) for cls in REGISTRY.layers[:2]] == [True, False]
-    assert [cls.supports(packed_lm) for cls in REGISTRY.layers[:2]] == [False, True]
-    assert [cls.supports(generic_lm) for cls in REGISTRY.layers[:2]] == [False, False]
+    first_two = registry.adapters()[:2]
+    assert [a.probe(flash_lm) for a in first_two] == [True, False]
+    assert [a.probe(packed_lm) for a in first_two] == [False, True]
+    assert [a.probe(generic_lm) for a in first_two] == [False, False]
 
 
 def test_flash_next_text_sub_config_is_flash_next():
     # the engine's Flash-Next checkpoint names its text config qwen4_exp_text (driver.py:466 same predicate)
     lm = SimpleNamespace(args=SimpleNamespace(model_type="qwen4_exp_text"))
-    assert FlashNextLayer.supports(lm) is flashnext.is_flash_next(lm) is True
-    assert PackedLayer.supports(lm) is False
+    assert FLASH.probe(lm) is flashnext.is_flash_next(lm) is True
+    assert PACKED.probe(lm) is False
 
 
 def test_generic_is_the_fallback_for_any_model(generic_lm):
-    assert GenericLayer.supports(generic_lm) is True
-    assert GenericLayer.supports(SimpleNamespace()) is True
+    assert GENERIC.probe(generic_lm) is True
+    assert GENERIC.probe(SimpleNamespace()) is True
 
 
 def test_adapters_return_the_drivers_cache_and_logits(generic_lm, packed_lm, flash_lm):
-    assert isinstance(REGISTRY.select(generic_lm).new_cache(), list)
-    assert len(REGISTRY.select(packed_lm).new_cache()) == len(packed_lm.model.layers)
+    assert isinstance(build_layer(generic_lm).new_cache(), list)
+    assert len(build_layer(packed_lm).new_cache()) == len(packed_lm.model.layers)
     # generic: the rows already are logits, so the adapter is the identity (driver.py _logits)
     rows = mx.zeros((2, 8))
-    assert REGISTRY.select(generic_lm).logits(rows) is rows
-    assert REGISTRY.select(flash_lm).lm is flash_lm
+    assert build_layer(generic_lm).logits(rows) is rows
+    assert build_layer(flash_lm).lm is flash_lm
 
 
 def test_declared_caps_match_the_census():
-    assert PackedLayer.caps.slot_decode and not PackedLayer.caps.identity_logits
-    assert FlashNextLayer.caps.lazy_head and not FlashNextLayer.caps.slot_decode
-    assert GenericLayer.caps.identity_logits and GenericLayer.caps.ngram
-    assert not GenericLayer.caps.per_token_rows
+    assert PACKED.caps.slot_decode and not PACKED.caps.identity_logits
+    assert FLASH.caps.lazy_head and not FLASH.caps.slot_decode
+    assert GENERIC.caps.identity_logits and GENERIC.caps.ngram
+    assert not GENERIC.caps.per_token_rows
 
 
 def test_driver_builds_the_layer_its_flags_name(generic_lm, packed_lm, flash_lm):
@@ -105,33 +112,33 @@ def test_driver_builds_the_layer_its_flags_name(generic_lm, packed_lm, flash_lm)
     from yunshu_engine.round_driver import driver as drv
     from yunshu_engine.round_driver.generic import GenericBatch
 
-    generic_driver = drv.RoundDriver(generic_lm, layer=GenericLayer(generic_lm))
-    assert type(generic_driver.layer) is GenericLayer
+    generic_driver = drv.RoundDriver(
+        generic_lm, layer=ComposedLayer(GENERIC, generic_lm)
+    )
+    assert generic_driver.layer.name == "generic"
     assert isinstance(generic_driver.batch, GenericBatch)
     assert generic_driver.layer.caps.ngram and not generic_driver.layer.caps.slot_decode
     assert generic_driver.max_draft == 0 and generic_driver.head is None
 
-    packed_driver = drv.RoundDriver(packed_lm, layer=REGISTRY.select(packed_lm))
-    assert type(packed_driver.layer) is PackedLayer
+    packed_driver = drv.RoundDriver(packed_lm, layer=build_layer(packed_lm))
+    assert packed_driver.layer.name == PACKED.name
     assert not packed_driver.layer.caps.ngram and packed_driver.layer.caps.slot_decode
     assert packed_driver.max_draft == 7
 
     wrapper = SimpleNamespace(language_model=flash_lm)
-    flash_driver = drv.RoundDriver(wrapper, layer=REGISTRY.select(wrapper))
-    assert type(flash_driver.layer) is FlashNextLayer
+    flash_driver = drv.RoundDriver(wrapper, layer=build_layer(wrapper))
+    assert flash_driver.layer.name == FLASH.name
     assert flash_driver.layer.caps.lazy_head and flash_driver.max_draft == 1
 
-    explicit = drv.RoundDriver(generic_lm, layer=GenericLayer(generic_lm))
-    assert type(explicit.layer) is GenericLayer and isinstance(
-        explicit.batch, GenericBatch
-    )
+    explicit = drv.RoundDriver(generic_lm, layer=ComposedLayer(GENERIC, generic_lm))
+    assert explicit.layer.name == "generic" and isinstance(explicit.batch, GenericBatch)
 
 
 def test_layer_arguments_are_checked(generic_lm, packed_lm):
     from yunshu_engine.round_driver import driver as drv
 
     with pytest.raises(ValueError, match="another language model"):
-        drv.RoundDriver(packed_lm, layer=PackedLayer(generic_lm))
+        drv.RoundDriver(packed_lm, layer=ComposedLayer(PACKED, generic_lm))
     with pytest.raises(TypeError):  # the layer is a required keyword: no bare driver
         drv.RoundDriver(packed_lm)
 
@@ -140,10 +147,14 @@ def test_drafters_contract_per_layer(generic_lm, packed_lm):
     plain = dict(
         drafter=None, dflash_drafter=None, plain_verify=False, kv_format="bf16"
     )
-    assert GenericLayer(generic_lm).drafters(generic_lm, **plain).max_draft == 0
+    assert (
+        ComposedLayer(GENERIC, generic_lm).drafters(generic_lm, **plain).max_draft == 0
+    )
     with pytest.raises(ValueError, match="generic layer"):
-        GenericLayer(generic_lm).drafters(generic_lm, **{**plain, "drafter": object()})
-    packed = PackedLayer(packed_lm).drafters(packed_lm, **plain)
+        ComposedLayer(GENERIC, generic_lm).drafters(
+            generic_lm, **{**plain, "drafter": object()}
+        )
+    packed = ComposedLayer(PACKED, packed_lm).drafters(packed_lm, **plain)
     assert packed.head is None and packed.dflash is None and packed.max_draft == 7
 
 
@@ -167,9 +178,9 @@ def test_prefill_dispatches_to_each_family_forward(
     )
     seg = SimpleNamespace()
     row = SimpleNamespace()
-    assert PackedLayer(packed_lm).prefill(row, seg, 0, 4) == "h"
-    assert FlashNextLayer(flash_lm).prefill(row, seg, 0, 4) == "h"
-    assert GenericLayer(generic_lm).prefill(row, seg, 0, 4) is None
+    assert ComposedLayer(PACKED, packed_lm).prefill(row, seg, 0, 4) == "h"
+    assert ComposedLayer(FLASH, flash_lm).prefill(row, seg, 0, 4) == "h"
+    assert ComposedLayer(GENERIC, generic_lm).prefill(row, seg, 0, 4) is None
     assert calls == ["lane", "flash", "generic"]
 
 
@@ -178,17 +189,20 @@ def test_c6_caps_and_hooks_match_the_census(
 ):
     """C6: replay / lazy head / fn_trace caps, and the APC suffix and step hooks per layer."""
     monkeypatch.delenv("YUNSHU_JUMP_FORWARD", raising=False)
-    assert PackedLayer.caps.replay and FlashNextLayer.caps.replay
-    assert not GenericLayer.caps.replay
-    assert PackedLayer.caps.lazy_head and FlashNextLayer.caps.lazy_head
-    assert not GenericLayer.caps.lazy_head
-    assert FlashNextLayer.caps.fn_trace and not PackedLayer.caps.fn_trace
-    assert not GenericLayer.caps.fn_trace
-    assert PackedLayer(packed_lm).apc_suffix() == ""
-    assert FlashNextLayer(flash_lm).apc_suffix() == ""
-    assert GenericLayer(generic_lm).apc_suffix() == ":resume-rope-v2"
+    assert PACKED.caps.replay and FLASH.caps.replay
+    assert not GENERIC.caps.replay
+    assert PACKED.caps.lazy_head and FLASH.caps.lazy_head
+    assert not GENERIC.caps.lazy_head
+    assert FLASH.caps.fn_trace and not PACKED.caps.fn_trace
+    assert not GENERIC.caps.fn_trace
+    assert ComposedLayer(PACKED, packed_lm).apc_suffix() == ""
+    assert ComposedLayer(FLASH, flash_lm).apc_suffix() == ""
+    assert ComposedLayer(GENERIC, generic_lm).apc_suffix() == ":resume-rope-v2"
     monkeypatch.setenv("YUNSHU_JUMP_FORWARD", "1")
-    assert GenericLayer(generic_lm).apc_suffix() == ":resume-rope-v2:jump-forward"
+    assert (
+        ComposedLayer(GENERIC, generic_lm).apc_suffix()
+        == ":resume-rope-v2:jump-forward"
+    )
 
 
 def test_c7_release_cut_out_is_the_decode_set_method():
@@ -198,8 +212,8 @@ def test_c7_release_cut_out_is_the_decode_set_method():
     # M1 C7: the release path calls cut_out on the decode set; only packed layers take the slot cut-out
     assert callable(DecodeBatch.cut_out) and callable(GenericBatch.cut_out)
     assert not hasattr(DecodeBatch, "restore") and not hasattr(GenericBatch, "restore")
-    assert PackedLayer.caps.slot_decode and not GenericLayer.caps.slot_decode
-    assert not FlashNextLayer.caps.slot_decode
+    assert PACKED.caps.slot_decode and not GENERIC.caps.slot_decode
+    assert not FLASH.caps.slot_decode
 
 
 def test_c8_driver_reads_only_layer_caps_and_hooks():

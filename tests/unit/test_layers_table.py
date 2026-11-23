@@ -1,4 +1,4 @@
-"""The round driver's layers come from the formats table ``layers`` (family layers live in their arch packages)."""
+"""The round driver's layers are the adapter registry's adapters (family adapters live in their arch packages)."""
 
 from __future__ import annotations
 
@@ -8,49 +8,46 @@ import pytest
 
 pytest.importorskip("mlx_vlm")
 
-from yunshu_engine.arch import formats  # noqa: E402
+from yunshu_engine.arch import registry  # noqa: E402
 from yunshu_engine.round_driver import layer as layer_mod  # noqa: E402
+from yunshu_engine.round_driver.composed import ComposedLayer  # noqa: E402
 
 
-def test_the_table_keeps_the_old_selection_order() -> None:
-    names = [name for _, name in formats.table("layers")["order"]]
-    assert names == ["FlashNextLayer", "PackedLayer", "DenseLayer", "GenericLayer"]
-    assert [n for _, n in formats.table("layers")["exclusive"]] == ["FlashNextLayer"]
-    assert set(formats.table("layers")) == {"order", "exclusive"}
+def test_the_registry_keeps_the_old_selection_order() -> None:
+    names = [a.name for a in registry.adapters()]
+    assert names == ["flash_next", "qwen3_5", "dense", "generic"]
+    assert [a.name for a in registry.adapters() if a.exclusive] == ["flash_next"]
 
 
-def test_every_entry_resolves_and_the_registry_lists_them_in_order() -> None:
-    table = formats.table("layers")
-    resolved = tuple(getattr(importlib.import_module(m), n) for m, n in table["order"])
-    assert layer_mod.REGISTRY.layers == resolved
-    assert [c.__name__ for c in resolved] == [
-        "FlashNextLayer",
-        "PackedLayer",
-        "DenseLayer",
-        "GenericLayer",
-    ]
+def test_every_adapter_resolves_and_the_registry_lists_them_in_order() -> None:
+    adapters = registry.adapters()
+    resolved = tuple(
+        importlib.import_module(f"yunshu_engine.arch.{n}.adapter").ADAPTER
+        for n in registry.ADAPTER_ORDER
+    )
+    assert adapters == resolved
+    assert [a.name for a in resolved] == ["flash_next", "qwen3_5", "dense", "generic"]
+    assert all(registry.adapter(a.name) is a for a in resolved)
 
 
-def test_the_family_layers_live_in_their_arch_packages() -> None:
-    from yunshu_engine.arch.qwen4.layer import FlashNextLayer
-    from yunshu_engine.arch.qwen35.layer import PackedLayer
-
-    assert FlashNextLayer.__module__ == "yunshu_engine.arch.qwen4.layer"
-    assert PackedLayer.__module__ == "yunshu_engine.arch.qwen35.layer"
+def test_the_family_adapters_live_in_their_arch_packages() -> None:
+    assert registry.adapter("flash_next").arch == "qwen4"
+    assert registry.adapter("qwen3_5").arch == "qwen35"
+    for name in ("flash_next", "qwen3_5"):
+        a = registry.adapter(name)
+        mod = importlib.import_module(f"yunshu_engine.arch.{a.arch}.adapter")
+        assert mod.ADAPTER is a
     assert not hasattr(layer_mod, "FlashNextLayer")
     assert not hasattr(layer_mod, "PackedLayer")
 
 
-def test_the_generic_layer_refuses_a_model_an_exclusive_layer_serves(
-    monkeypatch,
-) -> None:
+def test_the_generic_layer_refuses_a_model_an_exclusive_layer_serves() -> None:
     from types import SimpleNamespace
 
-    from yunshu_engine.arch.qwen4 import flashnext
-
-    flash = SimpleNamespace(args=SimpleNamespace(model_type="qwen4"))
-    monkeypatch.setattr(flashnext, "is_flash_next", lambda m: m is flash)
-    layer = layer_mod.GenericLayer(flash)
+    # the exclusive adapter's own probe claims this one (the engine's Flash-Next text config)
+    flash = SimpleNamespace(args=SimpleNamespace(model_type="qwen4_exp_text"))
+    assert registry.adapter("flash_next").probe(flash)
+    layer = ComposedLayer(registry.adapter("generic"), flash)
     with pytest.raises(ValueError, match="takes no drafter and no Flash-Next model"):
         layer.drafters(
             flash,
@@ -67,7 +64,7 @@ def test_the_moved_layers_import_by_absolute_path() -> None:
     from pathlib import Path
 
     root = Path(layer_mod.__file__).resolve().parents[1] / "arch"
-    for rel in ("qwen35/layer.py", "qwen4/layer.py"):
+    for rel in ("qwen35/adapter.py", "qwen4/adapter.py"):
         tree = ast.parse((root / rel).read_text())
         relative = [
             n.lineno
@@ -82,7 +79,7 @@ def test_every_lazy_import_of_the_moved_layers_resolves() -> None:
     from pathlib import Path
 
     root = Path(layer_mod.__file__).resolve().parents[1] / "arch"
-    for rel in ("qwen35/layer.py", "qwen4/layer.py"):
+    for rel in ("qwen35/adapter.py", "qwen4/adapter.py"):
         tree = ast.parse((root / rel).read_text())
         for n in ast.walk(tree):
             if (

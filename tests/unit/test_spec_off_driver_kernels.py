@@ -41,7 +41,7 @@ def test_spec_off_driver_decodes_through_the_verify_forward_without_a_drafter():
     batch.rows, batch.hidden = [], {}
     assert batch.absorb([], []) is None
     # M1 C2 moved the drafter choice from RoundDriver.__init__ onto the layer's drafters()
-    from yunshu_engine.arch.qwen35 import layer
+    from yunshu_engine.arch.qwen35 import adapter
 
-    src = inspect.getsource(layer)
+    src = inspect.getsource(adapter)
     assert "plain_verify and drafter is None" in src

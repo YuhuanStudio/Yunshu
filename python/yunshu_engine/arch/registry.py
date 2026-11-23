@@ -91,7 +91,7 @@ def declaration(attr: str, model_type: str | None) -> object | None:
     return table.get(mt) or table.get(mt.removesuffix("_text"))
 
 
-# the selection order of the round driver's layers (the same order as arch/formats/layers.py "order")
+# the selection order of the round driver's layers: Flash-Next, packed Qwen3.5, dense, generic
 ADAPTER_ORDER = ("qwen4", "qwen35", "dense", "generic")
 
 

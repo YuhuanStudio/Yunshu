@@ -145,3 +145,31 @@ def test_rotary_emb_counts_as_the_rope_module():
 def test_a_module_with_neither_rope_name_is_still_other():
     bare = SimpleNamespace(q_proj=1, k_proj=1, v_proj=1, o_proj=1)
     assert "rope" in attention_kind(bare, {}, 0).unsupported
+
+
+def _gated_qwen35(**extra):
+    # mlx_vlm Qwen3_5Attention: q_proj emits query and gate (2 * heads * head_dim rows)
+    weight = SimpleNamespace(shape=(2 * 8 * 64, 512))
+    return SimpleNamespace(
+        q_proj=SimpleNamespace(weight=weight),
+        k_proj=1,
+        v_proj=1,
+        o_proj=1,
+        q_norm=1,
+        k_norm=1,
+        rotary_emb=1,
+        num_attention_heads=8,
+        head_dim=64,
+        **extra,
+    )
+
+
+def test_a_gated_query_projection_is_its_own_kind():
+    got = attention_kind(_gated_qwen35(), {"layer_types": ["full_attention"]}, 0)
+    assert got.kind == "gated_qk_norm_gqa" and not got.unsupported
+
+
+def test_a_plain_qk_norm_module_is_not_gated():
+    plain = _gated_qwen35()
+    plain.q_proj.weight.shape = (8 * 64, 512)
+    assert attention_kind(plain, {}, 0).kind == "qk_norm_gqa"

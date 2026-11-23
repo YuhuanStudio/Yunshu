@@ -20,7 +20,7 @@ mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
 from yunshu_engine.round_driver import generic  # noqa: E402
-from yunshu_engine.round_driver.layer import GenericLayer
+from yunshu_engine.round_driver.composed import ComposedLayer
 
 GIB = 1 << 30
 SRC = Path(__file__).resolve().parents[2] / "python/yunshu_engine"
@@ -59,8 +59,15 @@ def test_declaration_is_data_on_the_arch():
 
 def test_generic_layer_picks_up_the_declaration():
     lm = SimpleNamespace(config=SimpleNamespace(model_type="glm5_next_text"))
-    assert GenericLayer(lm).prefill_only.slots == (-1,)
-    assert GenericLayer(SimpleNamespace(), "qwen3_5").prefill_only is None
+    assert ComposedLayer(registry.adapter("generic"), lm).state.prefill_only.slots == (
+        -1,
+    )
+    assert (
+        ComposedLayer(
+            registry.adapter("generic"), SimpleNamespace(), model_type="qwen3_5"
+        ).state.prefill_only
+        is None
+    )
 
 
 def test_release_empties_only_the_declared_slots():

@@ -3,7 +3,7 @@ decode emits: tokens, and the reported logprobs, whatever the drafts are.
 
 Re-creates the deleted single-request MTP lane coverage (test_constrained_spec.py guide + mtp tests,
 PU-1) on the packed layer, the layer that serves Qwen3.5 MTP rows. The generic layer takes no drafter
-(``GenericLayer`` refuses one), so it cannot host MTP rows and is not tested here. The grammars are real
+(the generic adapter refuses one), so it cannot host MTP rows and is not tested here. The grammars are real
 llguidance constraints over a byte-level toy tokenizer; the model is the tiny Qwen3.5 of
 test_round_driver.py (random weights, so the greedy masked choice is driven by the grammar).
 """

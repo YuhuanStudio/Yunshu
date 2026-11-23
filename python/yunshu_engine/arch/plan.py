@@ -56,6 +56,11 @@ class LayerPlan:
     def prefill_alignment(self) -> int:
         return 64 if self.split_invariant else 0
 
+    def atom_grid(self, default: int) -> int:
+        """The prefill span atom the layer's own forward uses when the plan is not split invariant. Hook point:
+        today every layer runs the driver's atom, so this returns ``default``."""
+        return default
+
     def counts(self) -> dict[str, int]:
         out: dict[str, int] = {}
         for layer in self.layers:

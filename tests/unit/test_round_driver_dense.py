@@ -12,15 +12,15 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_lm")
 
+from tests.unit.driver_layers import layer  # noqa: E402
 from tests.unit.test_round_driver_textlm import prompt, request  # noqa: E402
+from yunshu_engine.arch import registry  # noqa: E402
 from yunshu_engine.round_driver import (
     dense,  # noqa: E402
     textlm,  # noqa: E402
 )
 from yunshu_engine.round_driver import driver as drv  # noqa: E402
 from yunshu_engine.round_driver.layer import (  # noqa: E402
-    DenseLayer,
-    GenericLayer,
     language_model,
 )
 
@@ -60,7 +60,7 @@ def make(adapter, dense_layer: bool, chunk: int = 8, kv_format: str = "bf16"):
     lm = language_model(adapter)
     return drv.RoundDriver(
         adapter,
-        layer=(DenseLayer if dense_layer else GenericLayer)(lm),
+        layer=layer("dense" if dense_layer else "generic", lm),
         stop_tokens=set(),
         chunk=chunk,
         apc=None,
@@ -198,11 +198,11 @@ def test_a_row_in_the_batch_hands_its_cache_back_with_every_position():
 
 def test_the_dense_layer_needs_quantized_projections():
     """A float model (batched GEMM, not row-invariant) stays on the generic layer."""
-    from yunshu_engine.round_driver.layer import REGISTRY
+    from yunshu_engine.round_driver.layer import build_layer
 
     lm = textlm.TextLM(tiny_dense())
-    assert REGISTRY.select(textlm.TextModelAdapter(tiny_dense())).name == "generic"
-    assert DenseLayer.supports(lm) is False  # float projections
+    assert build_layer(textlm.TextModelAdapter(tiny_dense())).name == "generic"
+    assert registry.adapter("dense").probe(lm) is False  # float projections
 
 
 def test_unsupported_names_the_first_mismatch():
@@ -281,9 +281,7 @@ def _dense_run(model, ids, n, ngram, kv_format="bf16", **kw):
 
 
 def test_the_dense_manifest_declares_ngram_windows():
-    from yunshu_engine.arch import registry
-
-    caps = DenseLayer.caps
+    caps = registry.adapter("dense").caps
     assert caps.ngram is True, "the dense layer must declare n-gram speculation"
     assert registry.load("dense").MANIFEST
 
@@ -368,7 +366,7 @@ def test_quantized_dense_windows_equal_one_token_decode_bit_for_bit():
     model.set_dtype(mx.bfloat16)  # the ragged attention kernel reads bf16 queries
     nn.quantize(model, group_size=64, bits=4)
     mx.eval(model.parameters())
-    assert DenseLayer.supports(textlm.TextLM(model)), dense.why_not(
+    assert registry.adapter("dense").probe(textlm.TextLM(model)), dense.why_not(
         textlm.TextLM(model)
     )
     for seed_ids in (prompt(12), prompt(20, 3)):

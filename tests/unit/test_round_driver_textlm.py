@@ -15,9 +15,11 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_lm")
 
+from yunshu_engine.arch import registry
 from yunshu_engine.round_driver import driver as drv  # noqa: E402
 from yunshu_engine.round_driver import textlm  # noqa: E402
-from yunshu_engine.round_driver.layer import GenericLayer, language_model
+from yunshu_engine.round_driver.composed import ComposedLayer
+from yunshu_engine.round_driver.layer import language_model
 
 VOCAB = 64
 ARGS = dict(
@@ -70,7 +72,7 @@ def request(adapter, ids, n=8, handle=None):
 def make(adapter, chunk=8):
     return drv.RoundDriver(
         adapter,
-        layer=GenericLayer(language_model(adapter)),
+        layer=ComposedLayer(registry.adapter("generic"), language_model(adapter)),
         stop_tokens=set(),
         chunk=chunk,
         apc=None,

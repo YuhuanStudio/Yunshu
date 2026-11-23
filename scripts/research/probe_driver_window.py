@@ -19,7 +19,7 @@ from pathlib import Path
 import mlx.core as mx
 import mlx.nn as nn
 
-from yunshu_engine.round_driver.layer import REGISTRY
+from yunshu_engine.round_driver.layer import build_layer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -48,9 +48,7 @@ def main():
 
     tok = processor.tokenizer
     prompts = [encode(tok, p, a.context) for p in PROMPTS]
-    d = RoundDriver(
-        model, layer=REGISTRY.select(model), drafter=None, stop_tokens=set()
-    )
+    d = RoundDriver(model, layer=build_layer(model), drafter=None, stop_tokens=set())
     for i in range(a.rows):
         d.add(Request(prompts[i % len(prompts)], 10_000, handle=i))
     while any(r.pending is None for r in d.rows):

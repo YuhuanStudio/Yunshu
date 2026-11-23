@@ -55,6 +55,17 @@ def build_plan(lm: Any, cfg: Any = None) -> LayerPlan:
     return LayerPlan(layers=tuple(specs))
 
 
+def plan_alignment(lm: Any, cfg: Any = None) -> int:
+    """Prefill alignment the plan allows: 64 iff every block is split invariant and supported, else 0."""
+    return build_plan(lm, cfg).prefill_alignment
+
+
+def plan_for_engine(lm: Any, cfg: Any = None) -> tuple[LayerPlan, int]:
+    """(plan, prefill alignment) from one build, for the engine to hold."""
+    plan = build_plan(lm, cfg)
+    return plan, plan.prefill_alignment
+
+
 def log_plan(plan: LayerPlan, logger: Any) -> None:
     """Log the plan summary once, and count one ``plan_unsupported`` fallback per distinct unsupported reason."""
     logger.info(plan.summary())

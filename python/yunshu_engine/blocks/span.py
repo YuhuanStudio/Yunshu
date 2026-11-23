@@ -9,7 +9,9 @@ Pure functions of the row's prompt length and checkpoints; no MLX.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import contextlib
+from collections.abc import Callable, Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -19,6 +21,26 @@ if TYPE_CHECKING:
 TAIL_ALIGN = 64  # split-invariant prefill boundaries
 ATTN_BLOCK = 512  # default prefill attention query block (absolute grid)
 LANE_TAIL = 256  # partial atoms up to this many tokens use lane projections
+
+
+# The one "this prompt segment runs split-invariant" bit (MODM M-9). The plan says whether a model can
+# (``LayerPlan.split_invariant``); the driver stamps ``Segment.split`` from it; the layer's prefill runs the forward
+# inside ``split_scope(segment.split)``; kernels ask ``split_active()``. Context-local like ``gdn_prefill.prefill_scope``.
+_SPLIT: ContextVar[bool] = ContextVar("segment_split_invariant", default=False)
+
+
+@contextlib.contextmanager
+def split_scope(active: bool) -> Iterator[None]:
+    token = _SPLIT.set(bool(active))
+    try:
+        yield
+    finally:
+        _SPLIT.reset(token)
+
+
+def split_active() -> bool:
+    """True inside the forward of a prompt segment that must be split-invariant (never during decode / verify)."""
+    return _SPLIT.get()
 
 
 @dataclass
@@ -34,6 +56,9 @@ class Segment:
     # already scattered in) and its mRoPE positions [3, T]; None for a plain token span.
     embeds: mx.array | None = None
     position_ids: mx.array | None = None
+    split: bool = (
+        False  # stamped by the driver from the plan: this segment runs split-invariant
+    )
 
     @property
     def length(self) -> int:
@@ -47,6 +72,17 @@ class Segment:
         weights (a stock call of 1..256 rows costs ~100 ms of untiling on a
         27B target). A function of the atom alone, so hit == miss."""
         return self.length < self.block and self.length <= LANE_TAIL
+
+
+def grid_checkpoints(
+    ckpts: list, atom_grid: Callable[[int], int], split_invariant: bool
+) -> list:
+    """The checkpoints a prompt may be cut at. A layer whose prefill is not split-invariant gives different bits
+    when a span is cut where the plain (cache-off) plan has no cut, so its checkpoints sit only on the atom grid:
+    a cache hit and a cold prefill then run the same spans. A split-invariant layer keeps every checkpoint."""
+    if split_invariant:
+        return list(ckpts)
+    return [c for c in ckpts if c % atom_grid(c - 1) == 0]
 
 
 def cut(row: Any, start: int, atom: Callable[[int], int], *, tail: bool) -> int:
