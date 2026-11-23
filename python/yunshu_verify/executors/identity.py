@@ -215,6 +215,14 @@ def _apc_split(cell: Cell, ctx: Ctx) -> Outcome:
     mx = int(cell.params.get("max_tokens", 24))
     extra = w.thinking_off(c)
     rows: list[dict] = []
+    for i in range(int(cell.params.get("prior_requests", 0))):
+        # earlier traffic on the same server (ab ran smoke and ab_identity, ten 128-token prompts, before apc): state a clear must not keep
+        gen(
+            ctx,
+            f"[session {ctx.vars.get('nonce', 'x')} prior {i}] Explain in three sentences why topic number {i} matters.",
+            int(cell.params.get("prior_tokens", 128)),
+            extra,
+        )
     for n in cell.params.get("prefix_facts", (60, 120, 180, 240)):
         prefix = f"[session {ctx.vars.get('nonce', 'x')} split {n}] {facts(int(n))}\n"
         qa, qb = (

@@ -112,3 +112,29 @@ def test_a_prefix_below_the_checkpoint_grid_restores_nothing_and_is_not_judged(
         and out.evidence["rows"][0]["restored_tokens"] == 0
         and out.evidence["rows"][1]["restored_tokens"] == 3040
     )
+
+
+def test_prior_requests_run_before_the_sweep(monkeypatch):
+    server = Server()
+    seen = []
+    orig = server.gen
+    monkeypatch.setattr(
+        server,
+        "gen",
+        lambda ctx, prompt, mx, extra: (
+            seen.append((prompt.split("]")[0], mx)) or orig(ctx, prompt, mx, extra)
+        ),
+    )
+    monkeypatch.setattr(identity, "gen", server.gen)
+    monkeypatch.setattr(identity, "clear_all_tiers", server.clear)
+    monkeypatch.setattr(identity.w, "card", lambda ctx: {})
+    monkeypatch.setattr(identity.w, "thinking_off", lambda c: {})
+
+    class Ctx:
+        vars = {"nonce": "n"}
+
+    identity._apc_split(_cell(prior_requests=3, prior_tokens=128), Ctx())
+    prior = [s for s in seen if "prior" in s[0]]
+    assert (
+        len(prior) == 3 and all(mx == 128 for _, mx in prior) and seen[:3] == prior
+    )  # first, before any prefix is stored
