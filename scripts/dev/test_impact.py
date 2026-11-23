@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 import json
 import os
 import re
@@ -38,7 +39,10 @@ FULL_TRIGGERS = (
 )
 DOC_SUFFIXES = (".md", ".txt", ".rst")
 SCAN_RE = re.compile(r"\.rglob\(|os\.walk\(|glob\.glob\(|\.glob\(")
-CACHE_NAME = "yunshu-test-impact.json"
+CACHE_NAME = "yunshu-test-impact"
+PATH_RE = re.compile(
+    r"[A-Za-z0-9_./-]+\.py\b"
+)  # a source named by path in a string: importlib / subprocess / Path(...).read_text
 PYTEST = (
     "python -m pytest -q " + "-n 8"
 )  # the command m3run runs (the M5 never runs xdist: scripts/dev/m3run)
@@ -132,6 +136,14 @@ class Graph:
         for rel in self.files:
             for name in module_names(rel):
                 self.by_module.setdefault(name, rel)
+        self.by_path: dict[str, str] = {}
+        for rel in self.files:
+            self.by_path.setdefault(rel, rel)
+            parts = rel.split("/")
+            for i in range(1, len(parts)):
+                self.by_path.setdefault(
+                    "/".join(parts[i:]), rel
+                )  # `scripts/research/x.py`, `research/x.py`, `x.py` all name the file
         self.cache_path = cache_path
         self.cache: dict[str, dict] = {}
         if cache_path and cache_path.exists():
@@ -152,6 +164,7 @@ class Graph:
                     "key": key,
                     "imports": raw_imports(root / rel, rel),
                     "scan": bool(SCAN_RE.search(text)),
+                    "paths": sorted(set(PATH_RE.findall(text)) - {Path(rel).name}),
                 }
                 self.cache[rel] = ent
                 self.parsed += 1
@@ -159,6 +172,11 @@ class Graph:
             self.deps[rel] = {
                 self.by_module[m] for m in ent["imports"] if m in self.by_module
             } - {rel}
+            if rel.startswith(TEST_DIR + "/"):
+                for tok in ent.get("paths", ()):
+                    hit = self.by_path.get(tok)
+                    if hit:
+                        self.deps[rel].add(hit)
         if cache_path and dirty:
             cache_path.write_text(
                 json.dumps({k: v for k, v in self.cache.items() if k in self.deps})
@@ -238,9 +256,55 @@ def changed_files(root: Path, base: str | None) -> list[str]:
     return sorted(out)
 
 
+def retro(root: Path, n: int, ref: str = "main") -> dict:
+    """Replay the last ``n`` commits that changed both source and tests: was each changed test file selected from the source changes alone?
+    A commit whose test was not selected is a bug the fast lane would have let through (the commit's own test is the oracle)."""
+    g = Graph(root, cache_file(root))
+    shas = git(root, "log", "--no-merges", "--format=%h", f"-n{n * 6}", ref).split()
+    rows, missed = [], []
+    for sha in shas:
+        files = git(
+            root, "diff-tree", "--no-commit-id", "--name-only", "-r", sha
+        ).split()
+        tests = [
+            f
+            for f in files
+            if f.startswith(TEST_DIR + "/")
+            and Path(f).name.startswith("test_")
+            and (root / f).exists()
+        ]
+        src = [
+            f
+            for f in files
+            if f not in tests and (f.startswith(("python/", "scripts/")))
+        ]
+        if not tests or not src:
+            continue
+        sel, _ = impacted(g, src)
+        hit = sel is None or all(t in sel for t in tests)
+        rows.append(
+            {"sha": sha, "tests": len(tests), "selected_all": hit, "full": sel is None}
+        )
+        if not hit:
+            missed.append(
+                {"sha": sha, "missing": [t for t in tests if t not in (sel or [])][:5]}
+            )
+        if len(rows) >= n:
+            break
+    return {
+        "commits": len(rows),
+        "selected": sum(r["selected_all"] for r in rows),
+        "full_suite": sum(r["full"] for r in rows),
+        "missed": missed,
+    }
+
+
 def cache_file(root: Path) -> Path:
     gd = Path(git(root, "rev-parse", "--git-common-dir").strip())
-    return (gd if gd.is_absolute() else root / gd) / CACHE_NAME
+    return (
+        (gd if gd.is_absolute() else root / gd)
+        / f"{CACHE_NAME}-{hashlib.sha1(str(root.resolve()).encode()).hexdigest()[:8]}.json"
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -254,7 +318,16 @@ def main(argv: list[str] | None = None) -> int:
         help="print the pytest command (full suite when the change cannot be bounded)",
     )
     ap.add_argument("--root", type=Path, default=ROOT)
+    ap.add_argument(
+        "--retro",
+        type=int,
+        metavar="N",
+        help="replay the last N source+test commits and list the ones whose test was not selected",
+    )
     a = ap.parse_args(argv)
+    if a.retro:
+        print(json.dumps(retro(a.root, a.retro), indent=1))
+        return 0
     g = Graph(a.root, cache_file(a.root))
     changed = a.files if a.files is not None else changed_files(a.root, a.base)
     sel, why = impacted(g, changed)
