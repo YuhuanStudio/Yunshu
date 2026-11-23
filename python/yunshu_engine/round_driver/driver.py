@@ -78,6 +78,7 @@ from ..serving.work_scheduler import (
 from .allocate import CostCurve, allocate, chain
 from .batch import MAX_WINDOW
 from .layer import language_model
+from .speech_tap import SpeechTap
 from .stage_profile import RoundProfile
 
 logger = logging.getLogger(__name__)
@@ -330,6 +331,9 @@ class Request:
     # n-gram / suffix speculation (generic layer, greedy rows; opt-in: per-request spec_decode or
     # YUNSHU_NGRAM_DEFAULT). Ignored where the row cannot take it (``RoundDriver.ngram_ok``).
     ngram: bool = False
+    # Speech row (generic layer): a ``speech_tap.SpeechTap`` collecting the Thinker accept-layer hidden rows the Talker
+    # reads at the prompt's media positions; a tap that needs them skips the prefix-cache lookup (rows are not cached).
+    speech_tap: SpeechTap | None = None
 
 
 @dataclass
@@ -391,6 +395,9 @@ class _Row:
     generic: bool = False  # processors applied per window row by ``window_processed``
     features: Any = None  # generic layer: ``generic.PromptFeatures`` of the prompt
     state: Any = None  # generic layer: ``generic.RowState`` (the model's per-row state)
+    speech_tap: Any = (
+        None  # the request's SpeechTap (generic.prefill reads it from the row)
+    )
     ahead_logged: bool = False
     ahead: Any = None  # plain row: the next step's token, already queued on the device
     # (prefix, per-cache recurrent snapshots) of a row that resumed a standing reply cache no
@@ -651,6 +658,7 @@ class RoundDriver:
             else None,
             rates=[ACCEPT_PRIOR] * (MAX_DECODE_TOKENS - 1),
             context=list(req.ids),
+            speech_tap=req.speech_tap,
             drafting=draft,
             keyed=keyed,
             # a keyed row draws in the window branch (no ``_processed``) whether or not it drafts
@@ -667,6 +675,8 @@ class RoundDriver:
             engagement.count("cache_store_opt_out")
         if req.budget is not None:
             engagement.count("thinking_budget")
+        if req.speech_tap is not None:
+            engagement.count("speech_rows")
         if req.adapter:
             engagement.count("lora_adapters")
         if draft or keyed is not None or ngram:
@@ -852,10 +862,16 @@ class RoundDriver:
     def _restore(self, row: _Row) -> None:
         """Start ``row`` from the longest stored checkpoint of its prompt and
         plan the checkpoints it stores on the way."""
+        tap = row.req.speech_tap
+        if tap is not None and tap.needs_full_prefill:
+            engagement.count(
+                "speech_tap_apc_bypass"
+            )  # the tap rows are not in the cache: prefill the whole prompt
         if (
             self.apc is None
             or not row.req.use_apc
             or row.req.prompt_logprobs is not None
+            or (tap is not None and tap.needs_full_prefill)
         ):
             self._plan_only(row)
             return

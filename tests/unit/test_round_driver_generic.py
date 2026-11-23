@@ -1183,3 +1183,94 @@ def test_a_decode_window_runs_in_the_window_scope_and_the_model_is_marked():
     batch.commit([3])
     batch.forward([1], mx.array([4]))
     assert seen == [1, 0]
+
+
+class _TapLM(TinyLM):
+    """Upstream's ``output_hidden_state_idx``: the layer's hidden as ``out.hidden_states`` ([1, T, D])."""
+
+    def __call__(self, *args, **kwargs):
+        idx = kwargs.pop("output_hidden_state_idx", None)
+        out = super().__call__(*args, return_hidden=idx is not None, **kwargs)
+        if idx is not None:
+            assert idx == DEPTH  # the stand-in exposes the last block's output
+            out.hidden_states = out.hidden_states[0]
+        return out
+
+
+def _tap_row(lm, ids, positions):
+    from types import SimpleNamespace
+
+    from yunshu_engine.round_driver.speech_tap import SpeechTap
+
+    row = SimpleNamespace(
+        req=SimpleNamespace(ids=ids),
+        features=generic.PromptFeatures(prompt_kwargs(lm, ids), len(ids)),
+        state=generic.RowState(),
+        cache=generic.new_cache(lm),
+        slot=None,
+        n=len(ids),
+        speech_tap=SpeechTap(DEPTH, positions),
+    )
+    return row
+
+
+@pytest.mark.parametrize("chunks", [[(0, 20)], [(0, 8), (8, 16), (16, 20)]])
+def test_speech_tap_collects_the_hidden_rows_of_the_asked_positions(chunks):
+    lm = _TapLM()
+    ids = prompt(20)
+    positions = [2, 7, 8, 15, 19]
+    row = _tap_row(lm, ids, positions)
+    for a, b in chunks:
+        generic.prefill(lm, row, a, b)
+    got = row.speech_tap.rows()
+    ref_row = _tap_row(lm, ids, positions)
+    generic.prefill(lm, ref_row, 0, 20)
+    assert got.shape == (5, DIM) and row.speech_tap.complete()
+    # chunked and one-shot prefill differ only by float summation order
+    assert mx.allclose(got, ref_row.speech_tap.rows(), atol=1e-5).item()
+
+
+def test_speech_tap_refuses_a_prefix_cache_hit_it_cannot_serve():
+    lm = _TapLM()
+    ids = prompt(20)
+    row = _tap_row(lm, ids, [2, 15])
+    generic.prefill(lm, row, 8, 20)  # the first 8 positions came from the cache
+    assert row.speech_tap.needs_full_prefill and not row.speech_tap.complete()
+    with pytest.raises(RuntimeError, match="incomplete"):
+        row.speech_tap.rows()
+
+
+class _NoCache:
+    """An APC stand-in that records every use: the prefix-cache lookup must not run for a speech row."""
+
+    def __init__(self):
+        self.touched = []
+
+    def __getattr__(self, name):
+        if name == "touched":
+            raise AttributeError(name)
+        self.touched.append(name)
+        raise AssertionError(f"APC touched: {name}")
+
+
+def test_a_speech_row_prefills_the_whole_prompt_and_skips_the_prefix_cache(caplog):
+    from yunshu_engine import engagement
+    from yunshu_engine.round_driver.speech_tap import SpeechTap
+
+    lm = _TapLM()
+    ids = prompt(20)
+    tap = SpeechTap(DEPTH, [3, 12, 19])
+    d = make(lm, chunk=8)
+    d.apc = _NoCache()
+    before = engagement.snapshot().get("speech_tap_apc_bypass", {}).get("count", 0)
+    out = run(d, [request(lm, ids, n=2, speech_tap=tap)])
+    assert tap.complete() and tap.rows().shape == (3, DIM)
+    assert (
+        engagement.snapshot().get("speech_tap_apc_bypass", {}).get("count", 0)
+        == before + 1
+    )
+    assert len(out[tuple(ids[:2])]) == 2
+    assert "APC lookup failed" not in caplog.text  # the lookup never ran
+    # control: the same driver without a tap does reach the prefix cache (the lookup failure is logged, not raised)
+    run(d, [request(lm, ids, n=2)])
+    assert "APC lookup failed" in caplog.text

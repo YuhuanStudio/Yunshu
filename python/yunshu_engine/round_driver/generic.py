@@ -424,6 +424,9 @@ def prefill(
     stop = end - 1 if final else end
     taps = tap_ids(row)
     extra = tap_kwargs(row)
+    speech = getattr(row, "speech_tap", None)
+    if speech is not None:
+        extra = {**extra, **speech.kwargs()}
     if only is not None and stop > start:
         fit_prefill_only(row.cache, only, n, stop - start)
     if stop > start:
@@ -440,6 +443,8 @@ def prefill(
         )
         if taps:
             _keep_tail(row, tap_rows(out, row))
+        if speech is not None:
+            speech.absorb(out.hidden_states, start)
         if getattr(row.req, "prompt_logprobs", None) is not None:
             from .prompt_logprobs import score_span
 
@@ -460,6 +465,8 @@ def prefill(
         **extra,
         **feats.span(n - 1, n),
     )
+    if speech is not None:
+        speech.absorb(out.hidden_states, n - 1)
     if taps:
         _keep_tail(row, tap_rows(out, row))
         row.ngram.absorb(row.state.tail)
