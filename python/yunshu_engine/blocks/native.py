@@ -68,3 +68,49 @@ def install(layers: list, bound: Any) -> Installed:
         layer.self_attn = BlockedAttention(original, bound, i)
         handle.swaps.append((layer, original))
     return handle
+
+
+class BlockedMLP(nn.Module):
+    """``BlockedAttention`` for the layer's ``mlp``: runs ``bound.mlp(i).native(x)``, or the wrapped module if none."""
+
+    def __init__(self, module: Any, bound: Any, index: int):
+        super().__init__()
+        object.__setattr__(self, "_wrapped", module)
+        object.__setattr__(self, "_bound", bound)
+        object.__setattr__(self, "_index", int(index))
+        for key, value in module.items():
+            self[key] = value
+
+    def __getattr__(self, name: str) -> Any:
+        try:
+            return super().__getattr__(name)
+        except AttributeError:
+            wrapped = self.__dict__.get("_wrapped")
+            if wrapped is None:
+                raise
+            return getattr(wrapped, name)
+
+    def __call__(self, x: Any) -> Any:
+        block = self._bound.mlp(self._index)
+        if block is None:
+            return self._wrapped(x)
+        return block.native(x)
+
+
+class InstalledMLP(Installed):
+    def restore(self) -> None:
+        for layer, original in self.swaps:
+            layer.mlp = original
+        self.swaps = []
+
+
+def install_mlp(layers: list, bound: Any) -> InstalledMLP:
+    """Swap ``mlp`` of every layer whose MLP is bound for a ``BlockedMLP``."""
+    handle = InstalledMLP()
+    for i, layer in enumerate(layers):
+        if bound.mlp(i) is None:
+            continue
+        original = layer.mlp
+        layer.mlp = BlockedMLP(original, bound, i)
+        handle.swaps.append((layer, original))
+    return handle
