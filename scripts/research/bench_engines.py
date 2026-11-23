@@ -1112,6 +1112,17 @@ def build_launch(
                 # lossless configuration, the one the 1.5.0 measurements used (it had no int8 option)
                 *(
                     [
+                        # 1.7.1 exits at start in this harness with 'ane_ffn_set_up threw: cannot retain a KV page of an unallocated extent'
+                        # (wiring smoke 2026-11-24: 1K cell and an 8192 context alike, fresh HOME or a calibrated one). The Neural Engine FFN split
+                        # is worth 3.6% of a prefill layer by the engine's own start line, so it is off (--disable-ane: prefill on the GPU alone)
+                        "--disable-ane",
+                        # lossless configuration (like oMLX A8 off): --activations auto rounds activations to 8 bits on M5 (its help: bf16 is "for
+                        # evaluations and bf16 parity"), and --verify-rows auto lets greedy outputs differ from run to run; all verifies every row
+                        # of the draft's block, so outputs repeat (the 1.5.0 behaviour and its startup line)
+                        "--activations",
+                        "bf16",
+                        "--verify-rows",
+                        "all",
                         "--max-concurrent-requests",
                         str(min(8, max(1, parallel))),
                         "--cached-states",
@@ -1135,6 +1146,9 @@ def build_launch(
                         "max_concurrent_requests": min(8, max(1, parallel)),
                         "parallel": parallel,
                         "cached_states": "exact (lossless; default int8)",
+                        "activations": "bf16 (lossless; default auto = 8-bit on M5)",
+                        "verify_rows": "all (repeatable outputs; default auto)",
+                        "ane_ffn_split": "off (--disable-ane: 1.7.1 exits at start in ane_ffn_set_up)",
                     }
                     if new
                     else {}

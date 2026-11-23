@@ -104,6 +104,9 @@ AUDIT_DIR = RUN_DIR / "audit"
 PREFLIGHT_DIR = RUN_DIR / "preflight"
 QUIET_DIR = RUN_DIR / "quiet"
 RAW_ROOT = Path("/Volumes/Micron/yunshu-fullcmp/raw")
+# --wiring-only: a wiring check (does the engine start, does its engaged-mode line show) bypasses the quiet-machine gates. Every cell record carries
+# wiring_only=true, the audit refuses such a cell and the results store never ingests it: it is no timing evidence, never a timed cell.
+WIRING_ONLY = False
 HOME_ROOT = Path("/Volumes/Micron/yunshu-fullcmp/home")
 MODEL_PATH = "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
 
@@ -598,6 +601,7 @@ def cell_env(
         f"TFB_OUT={TFOUT_ROOT}",
         f"TFB_OBSERVE={'1' if profile else '0'}",
         f"TFB_HARNESS_COMMIT={HARNESS_COMMIT}",
+        *(["TFB_WIRING_ONLY=1"] if WIRING_ONLY else []),
         f"TFB_HARNESS_TREE={HARNESS_TREE}",
     ]
     if profile:
@@ -829,7 +833,7 @@ def job_script(
         dirs = sorted({str(profile_path(c["engine"], c["id"]).parent) for c in cells})
     else:
         dirs = sorted({str(raw_path(c["engine"], c["id"], rep).parent) for c in cells})
-    steps = [shlex.join(quiet_gate_argv(label or "unlabelled"))]
+    steps = [] if WIRING_ONLY else [shlex.join(quiet_gate_argv(label or "unlabelled"))]
     steps.append("mkdir -p " + " ".join(shlex.quote(d) for d in dirs))
     for c in cells:
         steps.append(shlex.join(cell_command(c, rep, pin, label, profile=profile)))
@@ -2192,6 +2196,12 @@ def main(argv=None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("--batch", required=True, choices=BATCH_CHOICES)
+    ap.add_argument(
+        "--wiring-only",
+        action="store_true",
+        help="wiring check only (engine starts, engaged-mode line shows): bypass the quiet-machine gates; every cell record carries "
+        "wiring_only=true, the audit and the results store reject it. Needs --raw-root (never the production raw root)",
+    )
     ap.add_argument("--manifest", required=True, type=Path)
     ap.add_argument("--engines", default="", help="comma list of manifest engine ids")
     ap.add_argument(
@@ -2287,6 +2297,11 @@ def main(argv=None) -> int:
         PRIORITY = str(a.priority)
     LOG_USAGE_SAMPLE = a.log_usage_sample
     INLINE = a.inline
+    if a.wiring_only and a.raw_root is None:
+        print("refusing: --wiring-only needs its own --raw-root (never the production raw root)", file=sys.stderr)
+        return 2
+    global WIRING_ONLY
+    WIRING_ONLY = bool(a.wiring_only)
     configure(a.raw_root, a.work_dir)
     # Every job of this invocation runs from one frozen snapshot of the harness at HEAD, never the
     # live worktree (2026-11-04: a harness edit landed mid-batch and a NameError killed a job).
@@ -2462,7 +2477,13 @@ def main(argv=None) -> int:
         return 2
     # Quiet machine before the batch (each job gates again before its cells).
     QUIET_DIR.mkdir(parents=True, exist_ok=True)
-    quiet = fullcmp_quiet.gate(log=QUIET_DIR / f"{a.batch}_batch.jsonl")
+    quiet = (
+        {"passed": True, "total_foreign_pct": 0.0, "wiring_only": True}
+        if WIRING_ONLY
+        else fullcmp_quiet.gate(log=QUIET_DIR / f"{a.batch}_batch.jsonl")
+    )
+    if WIRING_ONLY:
+        print("WIRING ONLY: the quiet-machine gates are bypassed; the cells are marked wiring_only and are no timing evidence", flush=True)
     if not quiet["passed"]:
         print(
             f"refusing: host busy before batch {a.batch}: foreign CPU "

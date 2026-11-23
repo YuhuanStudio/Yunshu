@@ -1484,6 +1484,7 @@ class Runner(ExtraStages):
                         for k, it in cast("dict[str, Any]", caps[c][1]).items()
                     },
                     spec_on=True,
+                    tiny=self.is_tiny(),
                 )
                 nums.setdefault("spec", {}).setdefault("cand", {})[c] = (
                     {"all items": n} if n else {}
@@ -1553,6 +1554,10 @@ class Runner(ExtraStages):
             )
         return self.stage_result(name, fail, infra, nums, inc)
 
+    def is_tiny(self) -> bool:
+        """A random-weight tiny tier (catalog trait ``tiny``): its speculative head accepts nothing."""
+        return "tiny" in (self.entry.get("traits") or ())
+
     def spec_check(self, cells, spec_on: bool, counts_of, fail: list[str]) -> dict:
         """The speculation counters of one arm, gated per cell (a failure names its cell when there are several)."""
         out = {}
@@ -1561,6 +1566,7 @@ class Runner(ExtraStages):
                 counts_of(c),
                 spec_on=spec_on,
                 expect=ab.prompt_names(self.cells[c].params),
+                tiny=self.is_tiny(),
             )
             fail += [f"{c}: {x}" if len(cells) > 1 else x for x in f]
         return out

@@ -43,6 +43,35 @@ def test_splash_171_runs_every_stream_of_the_cell_with_exact_cached_states():
     assert old[0] == be.SPLASH_PY_150
 
 
+def test_splash_171_runs_with_the_neural_engine_ffn_split_off_and_150_does_not():
+    """wiring smoke 2026-11-24: 1.7.1 exits at start in ane_ffn_set_up ('cannot retain a KV page of an unallocated extent'); the split is worth
+    3.6% of a prefill layer, so --disable-ane is the launch. 1.5.0 keeps its launch."""
+    assert "--disable-ane" in be.build_launch("splash-1.7.1", 18990, "/tmp/h", {}, ctx_tokens=1024).cmd
+    assert "--disable-ane" not in be.build_launch("splash-1.5.0", 18990, "/tmp/h", {}, ctx_tokens=1024).cmd
+    assert _arg(be.build_launch("splash-1.7.1", 18990, "/tmp/h", {}, ctx_tokens=1024).cmd, "--max-context") == "1024"
+
+
+def test_splash_171_runs_its_lossless_configuration():
+    """--activations auto rounds activations to 8 bits on M5 and --verify-rows auto lets greedy outputs differ run to run (the engine's own help):
+    the compared configuration is bf16 activations and every row verified, like oMLX with A8 off."""
+    cmd = be.build_launch("splash-1.7.1", 18990, "/tmp/h", {}).cmd
+    assert _arg(cmd, "--activations") == "bf16" and _arg(cmd, "--verify-rows") == "all"
+    old = be.build_launch("splash-1.5.0", 18990, "/tmp/h", {}).cmd
+    assert "--activations" not in old and "--verify-rows" not in old
+
+
+def test_the_splash_171_per_request_line_is_matched_by_its_acceptance_evidence():
+    import re
+
+    import fullcmp_engaged_merge as fem
+
+    pat = fem.ADD["splash-1.7.1"][0]["pattern_or_path"]
+    line = "05:45:39 Done \u00b7 request 1 \u00b7 input 15 \u00b7 cached 0 \u00b7 output 10 \u00b7 TTFT 0.0s \u00b7 119.8 tok/s \u00b7 4.5 tok/cycle"
+    m = re.search(pat, line)
+    assert m and m.group("tpc") == "4.5" and m.group("prompt") == "15"
+    assert re.search(fem.ADD["splash-1.5.0"][0]["pattern_or_path"], line.replace("request 1 \u00b7 ", "")) 
+
+
 def test_the_concurrency_flag_of_every_repinned_engine_is_declared():
     for eng in ("splash-1.7.1", "tf-1.3.4", "omlx-0.8.3", "llama-cpp-b12651"):
         assert eng in be.PARALLEL_FLAG, eng

@@ -568,13 +568,13 @@
             },
             {
               "kind": "acceptance_regex",
-              "pattern_or_path": "Done · input (?P<prompt>[\\d,]+)(?: · (?:(?! · )[^\\n])+)*? · output [\\d,]+(?: · (?:(?! · )[^\\n])+)*? · (?P<tpc>[\\d.]+) tok/cycle",
+              "pattern_or_path": "Done · (?:request \\d+ · )?input (?P<prompt>[\\d,]+)(?: · (?:(?! · )[^\\n])+)*? · output [\\d,]+(?: · (?:(?! · )[^\\n])+)*? · (?P<tpc>[\\d.]+) tok/cycle",
               "group": "tpc",
               "min": 1.0,
               "per_request": true,
               "startup_sufficient": false,
               "source_ref": "engaged_evidence_tf_splash.json splash-1.5.0 'tok/cycle' line; real line 'Done · input 15 · cached 0 · output 10 · TTFT 0.2s · 118.5 tok/s · 4.5 tok/cycle' [re-pin 2026-11-24: copied from the predecessor; the format strings were re-checked in the new release (see HANDOFF), no live log of this version yet, the wiring smoke supplies the real lines]",
-              "real_example": "00:06:09 Done · input 15 · cached 0 · output 10 · TTFT 0.2s · 118.5 tok/s · 4.5 tok/cycle",
+              "real_example": "05:45:39 Done · request 1 · input 15 · cached 0 · output 10 · TTFT 0.0s · 119.8 tok/s · 4.5 tok/cycle (1.7.1 wiring smoke 2026-11-24)",
               "negative_example": "… · 1.0 tok/cycle",
               "real_log": "/Volumes/Micron/yunshu-fullcmp/wire-1103-work/splash-1.5.0/tfout/out/server-splash-1.5.0-decode-0.log"
             }

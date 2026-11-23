@@ -1744,6 +1744,9 @@ def check_quiet_machine(run: Run) -> GuardResult:
         cell = cf.cell["cell"]
         res.checked += 1
         head = cf.header or {}
+        if head.get("wiring_only"):
+            res.fail(cell, "wiring_only cell: the quiet-machine gates were bypassed, it is no timing evidence and never a result")
+            continue
         for key in ("quiet_pre", "quiet_post"):
             rec = head.get(key)
             total = rec.get("total_foreign_pct") if isinstance(rec, dict) else None

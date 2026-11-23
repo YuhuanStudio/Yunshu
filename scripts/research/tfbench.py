@@ -2897,6 +2897,11 @@ def cell_name(out_path, rep):
     return stem[: -len(suffix)] if stem.endswith(suffix) else stem
 
 
+def wiring_only() -> bool:
+    """A wiring check (engine starts, engaged-mode line shows) under fullcmp_run --wiring-only: no timing evidence, quiet gates bypassed."""
+    return os.environ.get("TFB_WIRING_ONLY") == "1"
+
+
 def fullcmp_header(
     s,
     a,
@@ -2951,6 +2956,8 @@ def fullcmp_header(
         harness_commit=environ.get("TFB_HARNESS_COMMIT") or None,
         harness_tree_sha=environ.get("TFB_HARNESS_TREE") or None,
         harness_dirty=False,
+        # fullcmp_run --wiring-only: the quiet-machine and contention gates were bypassed; the audit and the results store reject the cell
+        wiring_only=wiring_only(),
         home=str(s.home),
         job_id=job_id or fp.resolve_job_id(environ),
         job_start_s=job_start_s,
@@ -3218,7 +3225,7 @@ def main():
     if fullcmp:
         # Fail closed before anything runs: identifiers, the gpuq job, a quiet GPU, a fresh file.
         job_id = fp.check_required_env(os.environ)
-        if was_contended():
+        if was_contended() and not wiring_only():
             raise fp.ProvenanceError("GPU contended before the cell started (fullcmp)")
         if os.path.exists(a.out) and os.path.getsize(a.out) > 0:
             raise fp.ProvenanceError(
@@ -3229,7 +3236,11 @@ def main():
     quiet_pre = fq.snapshot() if fullcmp else None
     # A stub run (TFB_STUB_SERVER: the tests) has no engine whose CPU use a host check could judge; the
     # audit already exempts a stub engine from the quiet rule. The real engine never sets it.
-    if quiet_refused(quiet_pre) and not os.environ.get("TFB_STUB_SERVER"):
+    if (
+        quiet_refused(quiet_pre)
+        and not os.environ.get("TFB_STUB_SERVER")
+        and not wiring_only()
+    ):
         # The host is busy before this cell: refuse BEFORE the server starts and before the raw file is
         # created, so the driver can rerun this cell in the same slot (exit 3 = quiet refusal).
         print(
@@ -3497,7 +3508,7 @@ def main():
             )
             if fullcmp:
                 # The GPU must have stayed exclusive to this cell until its last request.
-                if was_contended():
+                if was_contended() and not wiring_only():
                     raise fp.ProvenanceError("GPU contended during the cell (fullcmp)")
                 end_fields = {
                     "server_log_end": log_end,

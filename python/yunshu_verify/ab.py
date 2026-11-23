@@ -542,13 +542,24 @@ def prompt_names(params: dict) -> list[str]:
     return [p["name"] for p in (params.get("prompt") or params.get("prompts") or [])]
 
 
+tiny_no_accept_reason = (
+    "tiny checkpoint: its MTP head is random (nothing is accepted), so spec on == spec off compares plain rows; "
+    "not applicable on this tier, the acceptance proof is the real-model cell"
+)
+
+
 def spec_gate(
-    counts: dict[str, dict | None], *, spec_on: bool, expect: list[str]
+    counts: dict[str, dict | None],
+    *,
+    spec_on: bool,
+    expect: list[str],
+    tiny: bool = False,
 ) -> tuple[list[str], dict]:
     """The speculation counters of one arm (``counts``: prompt -> summed ``spec_sum``, None when the response carried none).
 
     spec on (``cand``): every copy prompt drafted and accepted; spec off (``candoff``): nothing drafted. Every expected prompt must
-    carry counters (fails closed). Returns (failures, numbers per prompt)."""
+    carry counters (fails closed). ``tiny``: a random-weight tier whose head never accepts reports not applicable instead of failing the
+    acceptance check (the off-arm and the counter checks stay). Returns (failures, numbers per prompt)."""
     fail, nums = [], {}
     for name in expect:
         c = counts.get(name)
@@ -566,6 +577,8 @@ def spec_gate(
         if not spec_on:
             if d:
                 fail.append(f"{name}: spec-off arm drafted {d} tokens (must be 0)")
+        elif name.startswith(COPY_PREFIX) and (d == 0 or a == 0) and tiny:
+            nums[name]["not_applicable"] = tiny_no_accept_reason
         elif name.startswith(COPY_PREFIX) and (d == 0 or a == 0):
             fail.append(
                 f"{name}: drafter engaged by label but never drafted/accepted (drafted {d}, accepted {a})"
@@ -576,7 +589,7 @@ def spec_gate(
 
 
 def spec_cell_gate(
-    items: dict[str, dict | None], *, spec_on: bool
+    items: dict[str, dict | None], *, spec_on: bool, tiny: bool = False
 ) -> tuple[list[str], dict]:
     """The speculation counters of one identity cell over all its items (``items``: item -> its response's counters, None when
     absent). A candidate that engaged a drafter must have drafted and accepted somewhere in the cell, else base == cand compared plain
@@ -603,6 +616,8 @@ def spec_cell_gate(
             [f"spec-off arm drafted {drafted} tokens (must be 0)"] if drafted else []
         ), nums
     if not drafted or not accepted:
+        if tiny:  # a random head accepts nothing: reported, never a failure of the tiny tier
+            return [], {**nums, "not_applicable": tiny_no_accept_reason}
         return [
             f"the drafter was engaged but never drafted/accepted in this cell (drafted {drafted}, accepted {accepted}): spec on == spec off compared plain rows"
         ], nums

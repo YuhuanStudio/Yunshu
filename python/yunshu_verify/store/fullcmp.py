@@ -52,14 +52,16 @@ def _samples(part: dict) -> list[tuple[str, str, int | None, float]]:
     return []
 
 
-def ingest_file(db, path: Path) -> int | None:
-    """One raw cell file; the number of samples written, or None when the file is incomplete (no ``part_done`` with ``complete``)."""
+def ingest_file(db, path: Path) -> int | str | None:
+    """One raw cell file; the number of samples written, "wiring_only" for a wiring check (rejected), or None when the file is incomplete (no ``part_done`` with ``complete``)."""
     rows = [
         json.loads(ln)
         for ln in path.read_text(encoding="utf-8").splitlines()
         if ln.strip()
     ]
     sess = next((r for r in rows if r.get("part") == "session"), None)
+    if sess and sess.get("wiring_only"):
+        return "wiring_only"  # a wiring check (quiet gates bypassed) is no timing evidence: never stored, so never public
     if not sess or not any(
         r.get("part") == "part_done" and r.get("complete") for r in rows
     ):
@@ -99,6 +101,9 @@ def ingest_root(db, raw_root: Path, gpuq_dir: Path | None = None) -> dict[str, i
         if f.name.endswith((".telemetry.jsonl",)) or ".superseded" in f.name:
             continue
         got = ingest_file(db, f)
+        if got == "wiring_only":
+            counts["wiring_only"] = counts.get("wiring_only", 0) + 1
+            continue
         if got is None:
             counts["incomplete"] += 1
             continue

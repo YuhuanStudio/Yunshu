@@ -696,3 +696,29 @@ def _verify_server_ports_per_worker(request, monkeypatch):
     n = int("".join(c for c in worker if c.isdigit()) or 0)
     base = 47000 + 100 * n
     monkeypatch.setattr(target, "PORTS", range(base, base + 100))
+
+
+@pytest.fixture(autouse=True)
+def _restore_gdn_prefill_state():
+    """``gdn_prefill._patch_kernel(chunked=False)`` (a Flash-Next install) writes the process-global ``_STATE["chunked"]`` and nothing put it back: a
+    later test read the plan's kernel id as ``gdn-step-split-v1`` instead of ``gdn-chunked-pad64-v1`` (test_vlm_apc_gate's split-prefill namespace
+    test failed only in -n 8 suite order). The module's state and the family scope's base are restored after each test."""
+    import sys
+
+    gp = sys.modules.get("yunshu_engine.kernels.gdn_prefill")
+    sc = sys.modules.get("yunshu_engine.kernels.scope")
+    saved = dict(gp._STATE) if gp is not None else None
+    base = dict(sc._BASE) if sc is not None else None
+    yield
+    gp = sys.modules.get("yunshu_engine.kernels.gdn_prefill")
+    if gp is not None:
+        gp._STATE.clear()
+        gp._STATE.update(
+            saved
+            if saved is not None
+            else {"installed": False, "enabled": False, "chunked": True, "bypass": 0}
+        )
+    sc = sys.modules.get("yunshu_engine.kernels.scope")
+    if sc is not None and base is not None:
+        sc._BASE.clear()
+        sc._BASE.update(base)

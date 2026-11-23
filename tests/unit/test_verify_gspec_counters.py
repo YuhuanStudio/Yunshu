@@ -335,3 +335,24 @@ def test_spec_line_for_the_verdict():
         }
     )
     assert line == "cand c/copy_code drafted 3 accepted 2 (rate 0.667)"
+
+
+def test_a_tiny_tier_with_a_random_head_reports_not_applicable_instead_of_failing():
+    """11-24: ab identity on tiny-flashnext failed even main-vs-main (the tiny MTP head is random, accepted 0: spec on == spec off compared plain
+    rows). On the tiny tier the acceptance check is not applicable, with the reason in the numbers; real models still fail closed, and the
+    off-arm check (nothing drafted) and the counters-present check stay."""
+    zero = counts(12, 0)
+    fail, _ = ab.spec_gate({"copy_code": zero}, spec_on=True, expect=["copy_code"])
+    assert fail and "never drafted/accepted" in fail[0]
+    fail, nums = ab.spec_gate({"copy_code": zero}, spec_on=True, expect=["copy_code"], tiny=True)
+    assert fail == [] and nums["copy_code"]["not_applicable"] == ab.tiny_no_accept_reason
+    # a cell over its items (identity)
+    items = {"a": zero, "b": counts(0, 0)}
+    assert ab.spec_cell_gate(items, spec_on=True)[0]
+    f, n = ab.spec_cell_gate(items, spec_on=True, tiny=True)
+    assert f == [] and n["not_applicable"] == ab.tiny_no_accept_reason and n["accepted"] == 0
+    # fail-closed parts stay on the tiny tier: a spec-off arm that drafted, and a response without counters
+    assert ab.spec_cell_gate({"a": counts(5, 0)}, spec_on=False, tiny=True)[0]
+    assert ab.spec_cell_gate({"a": None}, spec_on=True, tiny=True)[0]
+    # a tiny arm that DID accept is reported normally
+    assert "not_applicable" not in ab.spec_cell_gate({"a": counts(12, 8)}, spec_on=True, tiny=True)[1]
