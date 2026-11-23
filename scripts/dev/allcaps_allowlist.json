@@ -495,6 +495,7 @@
  "yunshu_verify/pairedspeed.py:HALF_MIN": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_verify/pairedspeed.py:HEARTBEAT_S": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_verify/pairedspeed.py:LOAD_S": "unreviewed: PM-SWEEP-411 baseline",
+ "yunshu_verify/refequiv/runner.py:RESIDENT_PAIR_MAX_GB": "verify tool: two resident refequiv workers must fit the M5 gpuq budget (same 96 GB as abrun.RESIDENT_MAX_GB)",
  "yunshu_verify/pairedspeed.py:CONC_ASK": "verify tool: the instruction that makes a conc stream run its whole decode window, not an engine constant",
  "yunshu_verify/pairedspeed.py:CONC_KIND": "verify tool: the workload kind name of the conc stage, not an engine tuning constant",
  "yunshu_verify/pairedspeed.py:CONC_MIN_OVERLAP": "verify tool: share of the shorter stream's decode window the streams must run together for a sample to count as concurrent",
