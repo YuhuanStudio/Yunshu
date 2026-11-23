@@ -85,7 +85,7 @@ covers = ["feature:batch_invariant_kernels@batch"]
 level = "L1"
 kind = "restart_case"
 target = ["server"]
-requires = ["mtp_head"]
+requires = ["mtp_weights"]
 env = {VERIFY_OWN_SERVER = "1"}
 est_s = 240
 # the model's own MTP head drafts (the log says draft=mtp) and the same greedy requests with drafting off give the same text and logprobs
