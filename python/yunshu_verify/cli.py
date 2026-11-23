@@ -605,9 +605,14 @@ def cmd_refequiv(a) -> int:
     for flag, env in (("--base-env", base_env), ("--cand-env", cand_env)):
         for k, v in env.items():
             argv += [flag, f"{k}={v}"]
+    from .refequiv.runner import serial_needed
+
+    serial = serial_needed(float(entry.get("mem_gb", 60)))
+    if serial:  # two resident copies do not fit the job: one worker at a time, and the reservation is one copy
+        argv.append("--serial")
     g = Gpuq()
     jid = g.submit(refequiv_label(entry["id"], base.commit, cand.commit, tag), ["env", f"PYTHONPATH={tool_tree}/python", *argv], timeout_min=10 + 6 * len(modes),
-                   mem_gb=float(entry.get("mem_gb", 60)) * 2, priority=a.priority, quiet=True)  # fmt: skip
+                   mem_gb=float(entry.get("mem_gb", 60)) * (1 if serial else 2), priority=a.priority, quiet=True)  # fmt: skip
     print(
         f"refequiv {base.commit[:8]} -> {cand.commit[:8]} on {entry['id']} ({','.join(modes)}): gpuq job {jid}"
     )

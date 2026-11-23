@@ -303,6 +303,7 @@ async def run(args) -> int:
         "decode_cbs": probe.captured.get("decode_cbs", ""),
         "decode_counts": dict(probe.counts),
         "pid": os.getpid(),
+        "peak_gb": round(mx.get_peak_memory() / 2**30, 2),
         "settings_rows": [
             {k: r[k] for k in ("name", "value", "source")}
             for r in settings.effective(("stable", "experimental", "internal"))

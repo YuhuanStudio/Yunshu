@@ -234,6 +234,13 @@ def compare(
     }
 
 
+RESIDENT_PAIR_MAX_GB = 96.0  # two resident workers must fit the M5's gpuq budget (about 101 GiB); a model above half of it runs serially
+
+
+def serial_needed(mem_gb: float) -> bool:
+    return 2 * mem_gb > RESIDENT_PAIR_MAX_GB
+
+
 def measure(
     base_tree: str,
     cand_tree: str,
@@ -248,7 +255,10 @@ def measure(
     base_env: dict[str, str] | None = None,
     cand_env: dict[str, str] | None = None,
     prefill_nth: int = 1,
+    serial: bool = False,
 ) -> dict:
+    """``serial``: one worker resident at a time (base, then candidate, then the control copy of base), for a model whose footprint twice does
+    not fit the job's memory (Flash-Next: 11-23 the two resident workers swapped 190 GB and the job was stopped)."""
     outdir.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
 
@@ -262,6 +272,11 @@ def measure(
             **({"prefill_nth": prefill_nth} if prefill_nth != 1 else {}),
         }
 
+    if serial:
+        return _measure_serial(
+            spawn, kw, base_tree, cand_tree, model, mode, ctx, reps, steps, outdir, t0,
+            base_env, cand_env, prefill_nth,
+        )  # fmt: skip
     base = spawn(
         base_tree, model, mode, ctx, outdir / f"{mode}-base.log", **kw(base_env)
     )
@@ -312,6 +327,41 @@ def measure(
     return res
 
 
+def _measure_serial(
+    spawn, kw, base_tree, cand_tree, model, mode, ctx, reps, steps, outdir, t0, base_env, cand_env, prefill_nth
+) -> dict:  # fmt: skip
+    """The same measurement with one resident worker at a time. The arms are not interleaved, so a drifting machine is read through the
+    control: base run twice (before and after the candidate) gives the process spread the comparison already subtracts."""
+    runs: dict[str, list] = {}
+    ready: dict[str, dict] = {}
+    for name, tree, env in (
+        ("base", base_tree, base_env),
+        ("cand", cand_tree, cand_env),
+        ("base2", base_tree, base_env),
+    ):
+        w = spawn(tree, model, mode, ctx, outdir / f"{mode}-{name}.log", **kw(env))
+        try:
+            runs[name] = [w.timing(steps) for _ in range(reps)]
+            ready[name] = w.ready
+        finally:
+            w.quit()
+    res = compare(
+        ready["base"],
+        ready["cand"],
+        runs["base"],
+        runs["cand"],
+        proc_runs=(runs["base"], runs["base2"]),
+    )
+    res.update(
+        mode=mode, model=model, ctx=ctx, prefill_nth=prefill_nth, serial=True,
+        base_env=base_env or {}, cand_env=cand_env or {}, base_tree=base_tree, cand_tree=cand_tree,
+        wall_s=round(time.time() - t0, 1),
+        settings={"base": ready["base"].get("settings", {}), "cand": ready["cand"].get("settings", {})},
+        peak_gb={n: r.get("peak_gb") for n, r in ready.items()},
+    )  # fmt: skip
+    return res
+
+
 def describe(res: dict) -> str:
     h = res["host_us_per_round"]
     lines = [f"[{res['mode']}] {res['status']}"]
@@ -354,6 +404,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--steps", type=int, default=24)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--prefill-nth", type=int, default=1)
+    ap.add_argument(
+        "--serial", action="store_true", help="one worker resident at a time"
+    )
     ap.add_argument("--base-env", action="append", default=[], metavar="K=V")
     ap.add_argument("--cand-env", action="append", default=[], metavar="K=V")
     a = ap.parse_args(argv)
@@ -375,6 +428,7 @@ def main(argv: list[str] | None = None) -> int:
             base_env=envs["base"],
             cand_env=envs["cand"],
             prefill_nth=a.prefill_nth,
+            **({"serial": True} if a.serial else {}),
         )
         print(describe(r), flush=True)
         results.append(r)
