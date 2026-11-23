@@ -91,6 +91,10 @@ class TTFTFake:
             return httpx.Response(200, json=CARD)
         body = json.loads(req.content)
         prompt = body["messages"][0]["content"]
+        if (
+            req.url.path == "/v1/messages/count_tokens"
+        ):  # the cell sizes its prompts by served tokens
+            return httpx.Response(200, json={"input_tokens": len(prompt) // 4})
         hit = prompt in self.seen and not self.bugs.get("never_hits")
         self.seen.add(prompt)
         self.clock.now += (
@@ -135,7 +139,7 @@ def test_speed_ttft_long_catches_cache_engagement_defects(
 
 def test_speed_ttft_long_is_a_timed_long_context_cell():
     c = shipped("speed_ttft_long")
-    assert c.timing and c.params["facts"] == [1200, 2300] and c.est_s >= 120
+    assert c.timing and c.params["tokens"] == [16384, 32768] and c.est_s >= 120
 
 
 # ── request_id_echo: X-Request-Id echoed and the x_yunshu timing objects on a non-streamed answer ─────────────────────
