@@ -80,13 +80,24 @@ class Toy:
             return httpx.Response(413, json={"detail": "prefill limit"})
         if self.draft_on and self.drafting_changes_output:
             text += " (drafted)"
-        return httpx.Response(200, json=_chat_body(text, first))
+        out = _chat_body(text, first)
+        if body.get("logprobs") and "banana" in body["messages"][-1]["content"]:
+            # the reported logprob of the 2nd token is the one drawn from the penalised logits (a presence penalty lowers it)
+            pp = 0 if self.broken else body.get("presence_penalty", 0)
+            out["choices"][0]["logprobs"] = {
+                "content": [{"token": "banana", "logprob": -0.1}] * 2
+                + [{"token": "banana", "logprob": -0.1 - pp}]
+            }
+            out["choices"][0]["logprobs"]["content"][1]["logprob"] = -0.1 - pp
+        return httpx.Response(200, json=out)
 
     def _answer(self, body: dict):
         fields = {} if self.broken else body
         bias = {int(k): v for k, v in (fields.get("logit_bias") or {}).items()}
         fp, pp = fields.get("frequency_penalty", 0), fields.get("presence_penalty", 0)
-        if not self.broken and not -2 <= fp <= 2:
+        if not self.broken and not (
+            -2 <= fp <= 2 and -2 <= pp <= 2
+        ):  # the real API schema bounds both
             return 422, None
         user = body["messages"][-1]["content"]
         if "banana" in user:
