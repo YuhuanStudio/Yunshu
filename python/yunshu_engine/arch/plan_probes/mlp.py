@@ -16,8 +16,11 @@ def _moe_config(cfg: dict) -> bool:
 
 
 def _routed_layer(cfg: dict, index: int) -> bool:
-    return index >= int(cfg.get("first_k_dense_replace") or 0) and index not in (
-        cfg.get("mlp_only_layers") or ()
+    step = int(cfg.get("decoder_sparse_step") or 1)
+    return (
+        index >= int(cfg.get("first_k_dense_replace") or 0)
+        and index not in (cfg.get("mlp_only_layers") or ())
+        and (index + 1) % max(step, 1) == 0
     )
 
 

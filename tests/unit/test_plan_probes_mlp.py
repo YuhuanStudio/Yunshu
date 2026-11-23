@@ -95,3 +95,16 @@ def test_source_has_no_model_type_or_class_name_dispatch():
             assert node.attr not in ("__class__", "__name__"), (
                 "probe must not compare class names"
             )
+
+
+def test_decoder_sparse_step_makes_every_nth_layer_routed():
+    cfg = _moe_cfg(decoder_sparse_step=2)
+    assert mlp_kind(_dense(), cfg, 0).kind == "swiglu_dense"
+    assert mlp_kind(_moe(), cfg, 1).kind == "routed_moe"
+    assert mlp_kind(_dense(), cfg, 2).kind == "swiglu_dense"
+    assert mlp_kind(_moe(), cfg, 3).kind == "routed_moe"
+
+
+def test_sparse_step_one_or_absent_keeps_every_layer_routed():
+    assert mlp_kind(_moe(), _moe_cfg(decoder_sparse_step=1), 0).kind == "routed_moe"
+    assert mlp_kind(_moe(), _moe_cfg(), 0).kind == "routed_moe"

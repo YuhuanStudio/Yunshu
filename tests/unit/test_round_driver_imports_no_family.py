@@ -19,7 +19,7 @@ ROUND_DRIVER = (
 PACKAGE = ["yunshu_engine", "round_driver"]
 ARCH = "yunshu_engine.arch"
 ALLOWED_ARCH_MODULES = frozenset(
-    {"registry", "manifest", "formats", "interfaces", "adapter"}
+    {"registry", "manifest", "formats", "interfaces", "adapter", "plan_build"}
 )
 
 # (file name in round_driver/, resolved module) -> (import count, reason). Counts and entries may only shrink.

@@ -26,6 +26,7 @@ from typing import Any, cast
 import mlx.core as mx
 import mlx.nn as nn
 
+from ..arch.plan_build import decoder_parts
 from ..blocks.kv import slot_attention
 from ..blocks.linear import head_linear, head_rows, row_exact
 from ..blocks.mlp import DenseMLP
@@ -80,11 +81,7 @@ def _parts(lm: Any) -> tuple[Any, Any]:
 
     ``lm`` is the driver's language model: an mlx-lm ``Model`` (body in ``.model``), possibly wrapped by
     ``TextLM`` (whose ``.model`` is that ``Model``)."""
-    top = lm
-    if hasattr(top, "model") and hasattr(top.model, "model"):
-        top = top.model
-    body = getattr(top, "model", top)
-    return body, top
+    return decoder_parts(lm)
 
 
 def unsupported(lm: Any) -> str | None:
