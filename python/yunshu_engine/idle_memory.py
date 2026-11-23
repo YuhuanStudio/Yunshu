@@ -50,6 +50,7 @@ class IdleMemory:
         heartbeat_s: float = HEARTBEAT_S,
         beat: Callable[[], None] | None = None,
         release: Callable[[], None] | None = None,
+        held: Callable[[], bool] | None = None,
     ) -> None:
         self._submit = submit
         self._busy = busy
@@ -66,6 +67,8 @@ class IdleMemory:
         )
         self._beat = beat or _beat
         self._release = release or _release_wired
+        # generation raises the limit too (hold_wired_for_generation): the idle trim returns it even when no beat ran
+        self._held = held or wired_held
         self._holding = False
         # a beat queued before the trim must not re-wire after the release
         self._beats_open = False
@@ -159,7 +162,7 @@ class IdleMemory:
         if stage == len(self._stages) - 1:
             with self._lock:
                 self._beats_open = False
-        if stage == len(self._stages) - 1 and self._holding:
+        if stage == len(self._stages) - 1 and (self._holding or self._held()):
             with self._lock:
                 if self._beat_timer is not None:
                     self._beat_timer.cancel()
@@ -225,6 +228,11 @@ def wired_wanted(model) -> bool:
     except Exception:  # noqa: BLE001
         logger.debug("wired limit sizing failed", exc_info=True)
         return False
+
+
+def wired_held() -> bool:
+    """Whether this process holds the raised wired limit."""
+    return _WIRED_BEFORE is not None
 
 
 def hold_wired_for_generation() -> None:

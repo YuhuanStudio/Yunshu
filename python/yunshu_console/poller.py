@@ -191,6 +191,7 @@ class Poller:
         self.boot_id: str | None = None
         self.seq: int | None = None
         self.requests_recorded = 0
+        self.requests_missed = 0  # finished requests the engine's ring dropped before this poller read them
         self._window: collections.deque[dict] = collections.deque()
         self._host: dict[str, float | None] = dict.fromkeys(FIELDS[-5:])
         self._host_at = 0.0
@@ -373,6 +374,9 @@ class Poller:
                 return
             latest = page.get("latest_seq")
         self.boot_id = boot
+        missed = page.get("missed")
+        if isinstance(missed, int) and missed > 0:
+            self.requests_missed += missed
         for entry in reversed(page.get("data") or []):  # oldest first
             if self.store is not None:
                 self.store.add_request(
@@ -438,6 +442,7 @@ class Poller:
             "engine": self.engine,
             "poll_s": self.interval_s,
             "requests_recorded": self.requests_recorded,
+            "requests_missed": self.requests_missed,
             "cursor": {"boot_id": self.boot_id, "seq": self.seq},
         }
 

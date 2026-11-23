@@ -122,3 +122,13 @@ def test_a_burst_larger_than_one_page_is_paged_not_skipped():
             break
         seen.extend(r["request_id"] for r in reversed(rows))
     assert seen == [f"r{i}" for i in range(500)]
+
+
+def test_a_reader_that_falls_behind_the_ring_is_told_how_many_it_missed():
+    reg = x_yunshu._Registry()
+    for i in range(512 + 40):
+        reg.record_done(entry(i))
+    assert reg.missed_since(None) == 0
+    assert reg.missed_since(0) == 40  # seq 1..40 were pushed out
+    assert reg.missed_since(40) == 0
+    assert reg.missed_since(552) == 0

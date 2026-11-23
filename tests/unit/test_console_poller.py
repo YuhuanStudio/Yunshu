@@ -102,6 +102,7 @@ class FakeEngine:
                     "data": list(reversed(rows)),
                     "boot_id": self.boot_id,
                     "latest_seq": self.seq,
+                    "missed": getattr(self, "missed", 0) if after is not None else 0,
                 },
             )
         if path == "/v1/yunshu/host":
@@ -399,3 +400,17 @@ def test_deployment_error_alert_persists_and_logs_once(tmp_path, caplog):
     assert len(alerts) == 1
     assert sum("deployment alert:" in r.message for r in caplog.records) == 1
     store.close()
+
+
+def test_requests_the_ring_dropped_before_the_poller_read_them_are_counted(tmp_path):
+    engine, clock = FakeEngine(), Clock()
+    poller, _store = make(tmp_path, engine, clock)
+    run(poller.tick())
+    engine.finish("req_0", T0)
+    clock.t += 1
+    run(poller.tick())
+    engine.missed = 7
+    engine.finish("req_1", T0 + 1)
+    clock.t += 1
+    run(poller.tick())
+    assert poller.requests_missed == 7

@@ -318,7 +318,18 @@ def main():
         )
         first = None
         for name in [n for n, _ in one[0][2]]:
-            d = mx.abs(whole(one, name) - whole(two, name))
+            a_rows, b_rows = whole(one, name), whole(two, name)
+            if a_rows.shape != b_rows.shape:
+                # a span did not go through this module's __call__ (a 1-token span takes the decode forward): that is a different
+                # path, not a rounding difference, and it cannot be compared row by row
+                worst[name] = float("inf")
+                first = first or name
+                print(
+                    f"  {name:<28} PATH DIFFERS: rows {tuple(a_rows.shape)} vs {tuple(b_rows.shape)} (a span ran outside the module)",
+                    flush=True,
+                )
+                continue
+            d = mx.abs(a_rows - b_rows)
             mx.eval(d)
             m, eq = float(d.max()), bool(mx.all(d == 0))
             worst[name] = max(worst.get(name, 0.0), m)

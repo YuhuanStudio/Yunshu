@@ -252,3 +252,22 @@ def test_heartbeat_disabled_with_zero_period():
     assert _wait(lambda: idle.trims == 1)
     time.sleep(0.05)
     assert beats == []  # nothing held, so nothing released
+
+
+def test_trim_releases_a_wired_limit_that_generation_raised_without_a_beat():
+    """E8: heartbeat off (or no beat ran) and generation held the limit: the idle trim still gives it back."""
+    beats, busy = [], {"busy": False}
+    idle = IdleMemory(
+        lambda fn: fn(),
+        lambda: busy["busy"],
+        collect_after_s=0.01,
+        trim_after_s=0.05,
+        collect=lambda: None,
+        trim=lambda: None,
+        heartbeat_s=0.0,
+        release=lambda: beats.append("release"),
+        held=lambda: True,
+    )
+    idle.drained()
+    assert _wait(lambda: idle.trims == 1)
+    assert _wait(lambda: beats == ["release"])

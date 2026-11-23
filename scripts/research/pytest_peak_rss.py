@@ -18,15 +18,15 @@ def _maxrss_mb() -> int:
     return r // (1024 * 1024) if sys.platform == "darwin" else r // 1024
 
 
-def pytest_runtest_protocol(item, nextitem):
-    return None
+def note(now_mb: int, nodeid: str) -> None:
+    """Record a test that raised the peak (the peak only grows)."""
+    if now_mb > _LAST[0]:
+        _PEAK.append((now_mb - _LAST[0], nodeid))
+        _LAST[0] = now_mb
 
 
-def pytest_runtest_teardown(item):
-    now = _maxrss_mb()
-    if now > _LAST[0]:
-        _PEAK.append((now - _LAST[0], item.nodeid))
-        _LAST[0] = now
+def pytest_runtest_teardown(item, nextitem=None):
+    note(_maxrss_mb(), item.nodeid)
 
 
 def pytest_terminal_summary(terminalreporter):

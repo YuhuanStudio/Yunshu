@@ -288,6 +288,14 @@ class _Registry:
         with self._lock:
             return self._dropped
 
+    def missed_since(self, after_seq: int | None) -> int:
+        """Finished requests a reader at ``after_seq`` can no longer get: the ring dropped them before it read."""
+        if after_seq is None:
+            return 0
+        with self._lock:
+            oldest = self._recent[0].get("seq", 0) if self._recent else self._seq + 1
+        return max(0, oldest - after_seq - 1)
+
     @property
     def latest_seq(self) -> int:
         with self._lock:

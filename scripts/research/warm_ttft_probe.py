@@ -34,11 +34,17 @@ def summarize(rows: list[dict]) -> dict:
     }
 
 
+def check(r) -> None:
+    """Raise with the server's error body (a bare HTTPStatusError hides why the request was refused)."""
+    if r.status_code >= 400:
+        raise RuntimeError(f"HTTP {r.status_code}: {r.text[:800]}")
+
+
 def one(url: str, b: dict) -> dict:
     t0 = time.perf_counter()
     r = httpx.post(url + "/v1/chat/completions", json=b, timeout=600)
     wall = (time.perf_counter() - t0) * 1000
-    r.raise_for_status()
+    check(r)
     d = r.json()
     lat = (d.get("x_yunshu") or {}).get("latency") or {}
     det = (d.get("usage") or {}).get("prompt_tokens_details") or {}
