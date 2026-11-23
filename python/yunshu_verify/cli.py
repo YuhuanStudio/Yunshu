@@ -623,6 +623,17 @@ def cmd_refequiv(a) -> int:
         return 2
     results = json.loads(out.read_text())
     a.refequiv_results = results
+    try:
+        from .store import ResultStore
+        from .store import runs as run_tables
+
+        st = ResultStore(a.results or None)
+        for r in results:
+            run_tables.ingest_refequiv(st.db, f"{out.stem}:{r.get('mode')}", r)
+        st.db.commit()
+        st.close()
+    except Exception as exc:  # noqa: BLE001  the verdict does not depend on the store
+        print(f"results store: refequiv not recorded ({exc})", file=sys.stderr)
     print("\n".join(rq.describe(r) for r in results))
     return 1 if any(r["status"] == "FAIL" for r in results) else 0
 

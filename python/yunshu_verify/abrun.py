@@ -2221,6 +2221,16 @@ class Runner(ExtraStages):
     def ingest(self, v: dict, started: float) -> None:
         store = ResultStore(self.results or None)
         rid = self.run_id
+        from .store import runs as run_tables
+
+        try:  # the normalized record (run, stages, every metric with its interval, the environment it ran in)
+            run_tables.ingest_ab(
+                store.db,
+                {**v, "run_id": rid},
+                env=run_tables.fingerprint(REPO_ROOT, self.cand.commit),
+            )
+        except (OSError, ValueError, KeyError) as exc:
+            self.log(f"results store: the normalized record was not written ({exc})")
         extra = {
             "label": self.a.label,
             "base_sha": self.base.commit,
