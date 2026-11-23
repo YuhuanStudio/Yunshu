@@ -495,6 +495,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/blocks/attn_plain.py": "1 attention",  # PlainGQA over slot_attention (MODM M-6, not yet wired)
     "yunshu_engine/blocks/attn_qk_norm.py": "1 attention",  # QKNormGQA (MODM M-6, not yet wired)
     "yunshu_engine/blocks/attn_window.py": "1 attention",  # SlidingWindowAttention (MODM M-8, not yet wired)
+    "yunshu_engine/blocks/bind.py": "other",  # the per-layer bind point: infrastructure, no arithmetic (MODM A0)
     "yunshu_engine/blocks/gdn_window.py": "2 gdn",  # GDNWindowRecurrence (MODM PU-3, not yet wired)
     "yunshu_engine/blocks/kv_compressed.py": "1 attention",  # KVCompressor (MODM M-6, not yet wired)
     "yunshu_engine/blocks/kv_indexed.py": "1 attention",  # LatentIndexer (MODM M-6, not yet wired)

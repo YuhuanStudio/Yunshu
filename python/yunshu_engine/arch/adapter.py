@@ -43,6 +43,9 @@ class FamilyAdapter:
     )
     aligned_spans: bool = False
     scoring_span: int | None = None
+    binds: frozenset[tuple[str, str]] = (
+        frozenset()
+    )  # (block, kind) pairs this family's forward runs as plan-bound blocks
     exclusive: bool = (
         False  # refuses a model another adapter claims (today: Flash-Next)
     )

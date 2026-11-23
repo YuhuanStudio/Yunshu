@@ -10,6 +10,7 @@ import types
 from typing import Any
 
 from ..arch.adapter import FamilyAdapter
+from ..blocks.bind import BoundBlocks, bind_plan
 from .layer import Drafters, _LayerBase
 
 
@@ -22,8 +23,26 @@ class ComposedLayer(_LayerBase):
         self.aligned_spans = adapter.aligned_spans  # type: ignore[misc]
         self.scoring_span = adapter.scoring_span  # type: ignore[misc]
         self.state = types.SimpleNamespace()
+        self.bound = (
+            BoundBlocks()
+        )  # the plan's blocks this adapter runs (adapter.binds)
+        if adapter.binds:
+            self.bind_blocks()
         if adapter.init is not None:
             adapter.init(self, kw)
+
+    def bind_blocks(self, plan: Any = None) -> BoundBlocks:
+        """Bind the adapter's listed blocks from the layer plan (built from the model when not given). Runs in the
+        constructor for an adapter with ``binds``, after the adapter's ``init``."""
+        from ..arch import plan_build
+
+        cfg = plan_build.text_config(self.lm)
+        if plan is None:
+            plan = plan_build.build_plan(self.lm, cfg)
+        self.bound = bind_plan(
+            plan_build.decoder_layers(self.lm), plan, cfg, self.adapter.binds
+        )
+        return self.bound
 
     def new_cache(self) -> list:
         stage = self.adapter.stages.new_cache
