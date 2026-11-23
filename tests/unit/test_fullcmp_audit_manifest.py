@@ -609,3 +609,22 @@ def test_expected_mode_probe_covers_the_unverified_and_omlx_engines():
     mtp_regex = probe["mlx-serve-26.11.1"]["log_patterns"][0]["regex"]
     assert re.search(mtp_regex, "[mtp-round] off0=1 drafts=4 accepted=3")
     assert not re.search(mtp_regex, "[mtp-round] drafts=4 accepted=0")
+
+
+def test_a_preview_engine_whose_tree_is_gone_closes_only_itself(tmp_path):
+    """11-24: pb2's venv was deleted after Phase B merged, and build_pins failed every engine of the run (table misses on all)."""
+    import fullcmp_audit_manifest as am
+
+    census = {"yunshu": {"latest_date": "2026-11-24 (x)"}}
+    pin = {
+        "worktree": str(tmp_path / "gone"),
+        "python_executable": str(tmp_path / "gone/bin/python"),
+        "sha": "a",
+        "version": "0.1",
+    }
+    got = am._preview_pin("yunshu-pb2", census, pin, lambda p: None)
+    assert (
+        got["version"] is None
+        and got["binary_sha256"] is None
+        and "yunshu-pb2" in got["closed"]
+    )
