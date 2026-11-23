@@ -1,0 +1,27 @@
+{
+  "_doc": "The latest release of each competitor family (the engine id without its version: tf-1.2.1 is `tf`), as checked by a person against the project's release page. A fullcmp number is publishable only when the engine's recorded version equals `latest` here and `checked` is no older than MAX_AGE_DAYS (publicdata). Fill `checked` (YYYY-MM-DD) and each `latest` when you verify; null means not verified, and nothing from that engine is published.",
+  "checked": null,
+  "engines": {
+    "splash": {
+      "latest": null
+    },
+    "tf": {
+      "latest": null
+    },
+    "omlx": {
+      "latest": null
+    },
+    "mlx-vlm-server": {
+      "latest": null
+    },
+    "llama-cpp": {
+      "latest": null
+    },
+    "mlx-serve": {
+      "latest": null
+    },
+    "kapitsa": {
+      "latest": null
+    }
+  }
+}

@@ -54,3 +54,55 @@ def test_empty_metric_says_unknown_and_doc_has_no_private_paths():
     out = doc.render(b, "# Intro")
     assert "/Volumes" not in out and "/Users" not in out
     assert "| Yunshu | 1 | dflash | same |" in out
+
+
+def public_number():
+    return {
+        "model": "qwen3.8-27b",
+        "metric": "decode:prose",
+        "unit": "tok/s",
+        "base": {"commit": "b" * 40, "median": 78.0},
+        "candidate": {"commit": "c" * 40, "median": 78.2},
+        "delta_pct": 0.26,
+        "ci_pct": [-0.5, 1.0],
+        "pairs": 20,
+        "method": "Interleaved pairs on resident servers.",
+        "environment": {"chip": "Apple M5 Max", "macos": "27", "mlx": "0.3"},
+        "repro": "yunshu-verify ab --base bbbbbbbbbbbb --cand cccccccccccc --model qwen3.8-27b --suite speed --label repro",
+    }
+
+
+def test_the_paired_section_lists_numbers_with_method_ci_and_repro_and_stays_off_without_data():
+    pub = {
+        "bar": {"min_pairs": 10, "max_mde_pct": 3.0, "env": "live, AC"},
+        "numbers": [public_number()],
+        "excluded": {"x": 3},
+    }
+    text = doc.render(board(), "intro", pub)
+    assert (
+        "## Yunshu paired measurements" in text
+        and "Interleaved pairs on resident servers." in text
+    )
+    assert (
+        "+0.26 % [-0.50, +1.00]" in text
+        and "`yunshu-verify ab --base bbbbbbbbbbbb" in text
+    )
+    assert (
+        "## Head to head" in text and "## Board verdict" in text
+    )  # the parity-board sections stay
+    empty = doc.render(
+        board(),
+        "intro",
+        {
+            "bar": {"min_pairs": 10, "max_mde_pct": 3.0, "env": "live"},
+            "numbers": [],
+            "excluded": {"a": 5, "b": 2},
+        },
+    )
+    assert (
+        "No stored measurement meets the bar yet (7 rows are internal diagnostics)."
+        in empty
+    )
+    assert "paired measurements" not in doc.render(
+        board(), "intro"
+    )  # no --public: the page is unchanged

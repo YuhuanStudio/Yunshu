@@ -121,3 +121,62 @@ def test_install_swaps_bound_layers_and_restore_undoes_it():
     assert layers[0].self_attn is attns[0]
     handle.restore()  # idempotent
     assert layers[0].self_attn is attns[0]
+
+
+def test_a_bound_call_is_counted_and_an_unbound_one_is_not():
+    from types import SimpleNamespace
+
+    from yunshu_engine import engagement
+    from yunshu_engine.blocks.native import BlockedAttention
+
+    class Plain:
+        kind = "plain_gqa"
+
+        def native(self, x, mask=None, cache=None):
+            return x
+
+    import mlx.nn as nn
+
+    module = nn.Module()
+    bound = SimpleNamespace(attention=lambda i: Plain())
+    engagement.reset()
+    assert BlockedAttention(module, bound, 0)("x") == "x"
+    assert engagement.snapshot()["plain_gqa_native"]["count"] == 1
+    engagement.reset()
+
+    class Own(nn.Module):
+        def __call__(self, x, mask=None, cache=None):
+            return "own"
+
+    unbound = SimpleNamespace(attention=lambda i: None)
+    assert BlockedAttention(Own(), unbound, 0)("x") == "own"
+    assert "plain_gqa_native" not in engagement.snapshot()
+
+
+def test_the_wrapper_reads_the_modules_plain_attributes_without_a_getattr_call():
+    import mlx.nn as nn
+
+    from yunshu_engine.blocks.native import BlockedAttention
+
+    class Own(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.n_heads = 4
+            self.scale = 0.5
+
+    wrapper = BlockedAttention(Own(), None, 0)
+    assert wrapper.__dict__["n_heads"] == 4 and wrapper.__dict__["scale"] == 0.5
+
+
+def test_unwrap_returns_the_original_module():
+    import mlx.nn as nn
+
+    from yunshu_engine.blocks.native import BlockedAttention, unwrap
+
+    class Own(nn.Module):
+        def __call__(self, x, mask=None, cache=None):
+            return x
+
+    own = Own()
+    assert unwrap(BlockedAttention(own, None, 0)) is own
+    assert unwrap(own) is own

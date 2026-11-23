@@ -597,6 +597,21 @@ def ab_args(**kw):
     return SimpleNamespace(**d)
 
 
+def conc_streams(a) -> tuple[int, ...]:
+    """The stream counts of the conc stage: ``--conc-streams 1,2,4,8`` or the gate's default (1 and 2)."""
+    from . import pairedspeed as ps
+
+    raw = getattr(a, "conc_streams", None)
+    if not raw:
+        return ps.CONC_STREAMS
+    got = tuple(int(x) for x in str(raw).split(",") if x.strip())
+    if not got or any(n < 1 or n > 16 for n in got):
+        raise ValueError(
+            "--conc-streams is a comma list of stream counts between 1 and 16"
+        )
+    return got
+
+
 class Runner(ExtraStages):
     """One A/B run: submits the rounds, keeps the state, judges the stages, writes the verdict and the store rows."""
 
@@ -2047,7 +2062,7 @@ class Runner(ExtraStages):
             "workloads": [
                 w.__dict__ | {}
                 for w in (
-                    ps.conc_workloads()
+                    ps.conc_workloads(streams=conc_streams(self.a))
                     if conc
                     else ps.default_workloads(
                         sizes,
@@ -2221,6 +2236,22 @@ class Runner(ExtraStages):
     def ingest(self, v: dict, started: float) -> None:
         store = ResultStore(self.results or None)
         rid = self.run_id
+        from .store import runs as run_tables
+
+        try:  # the normalized record (run, stages, every metric with its interval, the environment it ran in)
+            run_tables.ingest_ab(
+                store.db,
+                {**v, "run_id": rid},
+                env=run_tables.fingerprint(REPO_ROOT, self.cand.commit),
+            )
+            from . import digest
+
+            d = digest.build(store.db, rid)
+            if d:
+                store.db.commit()
+                digest.publish(store.root, d)  # nothing lands unread
+        except (OSError, ValueError, KeyError) as exc:
+            self.log(f"results store: the normalized record was not written ({exc})")
         extra = {
             "label": self.a.label,
             "base_sha": self.base.commit,

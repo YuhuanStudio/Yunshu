@@ -623,6 +623,17 @@ def cmd_refequiv(a) -> int:
         return 2
     results = json.loads(out.read_text())
     a.refequiv_results = results
+    try:
+        from .store import ResultStore
+        from .store import runs as run_tables
+
+        st = ResultStore(a.results or None)
+        for r in results:
+            run_tables.ingest_refequiv(st.db, f"{out.stem}:{r.get('mode')}", r)
+        st.db.commit()
+        st.close()
+    except Exception as exc:  # noqa: BLE001  the verdict does not depend on the store
+        print(f"results store: refequiv not recorded ({exc})", file=sys.stderr)
     print("\n".join(rq.describe(r) for r in results))
     return 1 if any(r["status"] == "FAIL" for r in results) else 0
 
@@ -1645,6 +1656,10 @@ def main(argv: list[str] | None = None) -> int:
         "--speed-tol", type=float, help="percent regression tolerance (default 2)"
     )
     ab_.add_argument("--ctx", help="TTFT sizes in tokens, e.g. 1024,8192")
+    ab_.add_argument(
+        "--conc-streams",
+        help="conc stage: simultaneous stream counts, e.g. 1,2,4,8 (default 1,2)",
+    )
     ab_.add_argument(
         "--followup-drift-ok",
         action="store_true",
