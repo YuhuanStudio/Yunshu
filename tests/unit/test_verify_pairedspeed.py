@@ -389,6 +389,10 @@ def test_reversed_reload_halves_cancel_the_load_order_bias_of_an_identical_pair(
     assert abs(statistics.median(h1)) > abs(est["effect"])
 
 
+def flip(owner):
+    owner["late"] = "base" if owner["late"] == "cand" else "cand"
+
+
 class BiasedArm(Scripted):
     """The arm that loaded first runs ``bias`` slower (the process bias an A/A showed); the reload hands it to the other arm."""
 
@@ -413,7 +417,9 @@ def test_the_half_way_reload_tags_pairs_and_cancels_the_load_order_bias():
     events, ticks = [], iter(range(0, 100_000, 10))
 
     def reload():
-        owner["late"] = "base"  # the servers restart in reversed order
+        owner["late"] = (
+            "base" if owner["late"] == "cand" else "cand"
+        )  # the servers restart in reversed order
 
     wl = ps.Workload("decode", 0, 400)
     run, rows = ps.run_pairs(
@@ -426,9 +432,11 @@ def test_the_half_way_reload_tags_pairs_and_cancels_the_load_order_bias():
         reload=reload,
     )
     res = [e["residency"] for e in events if e["t"] == "pair"]
-    assert res[0] == 0 and res[-1] == 1 and res == sorted(res)
+    assert res[0] == 0 and res[-1] == 3 and res == sorted(res)
     row = rows[0]
-    assert row["halves"][0] >= ps.HALF_MIN and row["halves"][1] >= ps.HALF_MIN
+    assert (
+        len(row["residency_pairs"]) == 4 and min(row["residency_pairs"]) >= ps.RES_MIN
+    )
     assert abs(row["delta_pct"]) < 1.0 < abs(row["bias_pct"]), row
 
 
@@ -442,7 +450,7 @@ def test_without_the_reload_the_load_order_bias_reads_as_an_effect():
         tol_pct=0.5,
         clock=lambda: float(next(ticks)),
     )
-    assert abs(rows[0]["delta_pct"]) > 2.0 and "halves" not in rows[0]
+    assert abs(rows[0]["delta_pct"]) > 2.0 and "residency_pairs" not in rows[0]
 
 
 def test_rows_rebuilt_from_events_keep_the_residency_halves():
@@ -457,13 +465,13 @@ def test_rows_rebuilt_from_events_keep_the_residency_halves():
         tol_pct=0.5,
         emit=events.append,
         clock=lambda: float(next(ticks)),
-        reload=lambda: owner.update(late="base"),
+        reload=lambda: flip(owner),
     )
     rows, _ = ps.rows_from_events(events, [wl], 0.5)
-    assert rows[0]["halves"][1] >= ps.HALF_MIN
+    assert min(rows[0]["residency_pairs"]) >= ps.RES_MIN
 
 
-def test_the_reload_comes_at_half_the_pairs_so_the_two_halves_balance():
+def test_the_reloads_split_the_pairs_into_balanced_residencies():
     owner, arms = biased_pair(33)
     ticks = iter(range(0, 1_000_000, 1))
     wl = ps.Workload("decode", 0, 60)
@@ -473,10 +481,10 @@ def test_the_reload_comes_at_half_the_pairs_so_the_two_halves_balance():
         budget_s=10**9,
         tol_pct=0.1,
         clock=lambda: float(next(ticks)),
-        reload=lambda: owner.update(late="base"),
+        reload=lambda: flip(owner),
     )
-    h1, h2 = rows[0]["halves"]
-    assert abs(h1 - h2) <= 2 and h1 >= 25, rows[0]
+    rp = rows[0]["residency_pairs"]
+    assert len(rp) == 4 and max(rp) - min(rp) <= 2 and min(rp) >= 13, rows[0]
 
 
 def test_halves_that_disagree_by_more_than_the_tolerance_are_inconclusive_not_an_effect():
@@ -485,3 +493,72 @@ def test_halves_that_disagree_by_more_than_the_tolerance_are_inconclusive_not_an
     cand = [101.0] * 10 + [81.0] * 10
     row = ps.summarize(WARM, base, cand, 2.0, residency=[0] * 10 + [1] * 10)
     assert row["verdict"] == "inconclusive" and abs(row["bias_pct"]) > 2.0
+
+
+def test_four_residencies_estimate_between_process_variance_and_decide_an_identical_pair():
+    """The cluster interval counts processes: residency medians at +-1.5 % (load-order bias) plus 0.4 % process noise give a PASS-able interval
+    at a 2 % tolerance with between_sd reported; the two-residency path could only say inconclusive."""
+    rng = random.Random(5)
+    parts = [
+        [
+            (1.5 if r % 2 == 0 else -1.5) + rng.gauss(0, 0.4) + rng.gauss(0, 2)
+            for _ in range(15)
+        ]
+        for r in range(4)
+    ]
+    est = ps.cluster_estimate(parts)
+    assert abs(est["effect"]) < 1.0 and est["between_sd"] > 1.0
+    lo, hi = est["ci"]
+    assert hi - lo < 6.0 and lo < 0 < hi
+
+
+def test_cluster_interval_is_wide_when_residencies_disagree():
+    parts = [[0.0] * 6, [10.0] * 6, [0.0] * 6, [10.0] * 6]
+    est = ps.cluster_estimate(parts)
+    lo, hi = est["ci"]
+    assert est["effect"] == 5.0 and hi - lo > 10.0
+
+
+def test_split_residencies_keeps_an_even_count_and_needs_pairs_per_residency():
+    r = [0] * 3 + [1] * 3 + [2] * 3 + [3] * 3 + [4] * 1
+    ix = ps.split_residencies([1.0] * 13, [1.0] * 13, r)
+    assert ix is not None and len(ix) == 4
+    assert ps.split_residencies([1.0] * 3, [1.0] * 3, [0, 0, 1]) is None
+
+
+def test_server_reload_seconds_do_not_spend_the_sampling_budget():
+    """aap10-27b: three reloads of ~100 s each ate the 780 s budget (12 pairs, MDE 2.7 %); the budget and the residency timing count sampling time only."""
+    owner, arms = biased_pair(41)
+    t = {"now": 0.0}
+
+    def clock():
+        t["now"] += 1.0
+        return t["now"]
+
+    def slow_reload():
+        t["now"] += 500.0
+        flip(owner)
+
+    wl = ps.Workload("decode", 0, 40)
+    _, rows = ps.run_pairs(
+        arms, [wl], budget_s=200, tol_pct=0.1, clock=clock, reload=slow_reload
+    )
+    assert len(rows[0]["residency_pairs"]) == 4 and rows[0]["n_pairs"] >= 20, rows[0]
+
+
+def test_four_arm_swaps_of_a_cold_cell_get_a_bounded_interval():
+    """aap12-fn: ttft_cold@8k had 4 arm swaps and an unbounded order-statistic CI (INCONCLUSIVE); the swaps are clusters, a t interval bounds them."""
+    wl = ps.Workload("ttft_cold", 8192, 8)
+    base = [1000.0] * 24
+    cand = [1000.0 + (i // 6) * 0.2 for i in range(24)]
+    row = ps.summarize(wl, base, cand, 2.0, group=6)
+    assert row["n_pairs"] == 4 and row["ci_pct"][0] is not None and row["mde_pct"] < 1.0
+    assert row["verdict"] == "ok", row
+
+
+def test_two_short_residencies_of_a_cold_cell_get_a_bounded_interval():
+    """aap12-27b: ttft_cold@1k had residencies of 7 and 5 pairs and an unbounded interval (None)."""
+    wl = ps.Workload("ttft_cold", 1024, 12)
+    cand = [1000.0 + 0.1 * (i % 3) for i in range(12)]
+    row = ps.summarize(wl, [1000.0] * 12, cand, 2.0, residency=[0] * 7 + [1] * 5)
+    assert row["ci_pct"][0] is not None and row["verdict"] == "ok", row

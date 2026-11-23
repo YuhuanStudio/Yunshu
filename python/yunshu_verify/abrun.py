@@ -1983,7 +1983,9 @@ class Runner(ExtraStages):
         sizes = ps.ctx_sizes(
             self.a.ctx
         )  # token targets, fitted to the served tokenizer by the worker
-        loads = 1 if self.resident() else 4
+        loads = (
+            1 + 2 * (ps.RESIDENCIES - 1) if self.resident() else 4
+        )  # every residency restart loads both arms
         plan = ps.plan_long(
             sizes, self.resident()
         )  # a 32K+ target: budget, chunk and timeout from the prefill cost, not the short-prompt constants

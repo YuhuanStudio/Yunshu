@@ -396,13 +396,21 @@ def test_a_resident_worker_reloads_both_servers_in_reversed_order_and_tags_the_p
     }
     ps.worker(spec, events.append, server_factory=factory)
     reloads = [e for e in events if e["t"] == "reload"]
-    assert [e["order"] for e in reloads] == [["cand", "base"]]
-    assert len(started) == 4 and len(set(started)) == 4, "every start has its own log"
+    assert [e["order"] for e in reloads] == [
+        ["cand", "base"],
+        ["base", "cand"],
+        ["cand", "base"],
+    ]
+    assert len(started) == 8 and len(set(started)) == 8, "every start has its own log"
     assert [e["arm"] for e in events if e["t"] == "arm"] == [
+        "base",
+        "cand",
+        "cand",
+        "base",
         "base",
         "cand",
         "cand",
         "base",
     ]
     res = [e["residency"] for e in events if e["t"] == "pair"]
-    assert res and res[0] == 0 and res[-1] == 1
+    assert res and res[0] == 0 and res[-1] == 3

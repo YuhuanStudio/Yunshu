@@ -41,6 +41,12 @@ DRIFT_MIN_N = 5  # samples of one residency needed to judge a trend
 HALF_MIN = (
     4  # pairs each half-way residency needs before the halves replace the whole series
 )
+RESIDENCIES = 4  # server residencies per arm in a resident run: the load order alternates, and their medians are the clusters of the interval
+RES_MIN = 2  # pairs a residency needs to count as one cluster (4 or more residencies)
+T_CRIT = {  # two-sided Student t, df 1..9 (a cluster-robust interval over K residencies has K-1 df)
+    0.95: (12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262),
+    0.99: (63.657, 9.925, 5.841, 4.604, 4.032, 3.707, 3.499, 3.355, 3.250),
+}
 DRIFT_RHO = 0.7  # |Spearman rho| of sample vs repeat index
 DRIFT_GROWTH_PCT = (
     25.0  # and the later half's median differs from the earlier half's by this much
@@ -352,6 +358,11 @@ def exact_median_ci(xs: list[float], conf: float = CONF) -> tuple[float, float]:
     return (ordered[k - 1], ordered[n - k])
 
 
+def half_ci(xs: list[float], conf: float = CONF) -> tuple[float, float]:
+    """One residency's interval: bootstrap from 8 samples, a t interval from 3 (the order-statistic interval is unbounded below 6)."""
+    return bootstrap_ci(xs, conf) if len(xs) >= EXACT_BELOW else t_interval(xs, conf)
+
+
 def halved_estimate(
     first: list[float], second: list[float], conf: float = CONF
 ) -> dict:
@@ -359,12 +370,50 @@ def halved_estimate(
     adds to the delta in one half and subtracts in the other, so the mean of the halves' medians is the effect and half their difference is
     the bias (A/A 27B: a steady +1 % decode delta of the second-loaded arm). The interval is the mean of the halves' bootstrap bounds."""
     m1, m2 = statistics.median(first), statistics.median(second)
-    (l1, h1), (l2, h2) = bootstrap_ci(first, conf), bootstrap_ci(second, conf)
+    (l1, h1), (l2, h2) = half_ci(first, conf), half_ci(second, conf)
     return {
         "effect": (m1 + m2) / 2.0,
         "bias": (m1 - m2) / 2.0,
         "ci": ((l1 + l2) / 2.0, (h1 + h2) / 2.0),
     }
+
+
+def t_crit(conf: float, df: int) -> float:
+    table = T_CRIT.get(conf)
+    if table is None:
+        table = T_CRIT[CONF if conf < 0.97 else EARLY_CONF]
+    return (
+        table[df - 1]
+        if df <= len(table)
+        else (1.96 if table is T_CRIT[CONF] else 2.576)
+    )
+
+
+def cluster_estimate(parts: list[list[float]], conf: float = CONF) -> dict:
+    """The effect over K server residencies whose load order alternates (even index: base first). Each residency's median delta is one
+    cluster, so the interval counts PROCESSES (mean of the K medians +- t(K-1) * sd / sqrt(K)): between-process variance is estimated, not
+    assumed away, and the load-order bias cancels in the mean. ``bias`` is half the gap between the two orders, ``between_sd`` the sd of the
+    residency medians (what a single residency's own interval cannot see). ``parts`` has an even count of at least 4."""
+    meds = [statistics.median(x) for x in parts]
+    k = len(meds)
+    mean = sum(meds) / k
+    sd = statistics.stdev(meds)
+    half = t_crit(conf, k - 1) * sd / math.sqrt(k)
+    even, odd = meds[0::2], meds[1::2]
+    return {
+        "effect": mean,
+        "bias": (sum(even) / len(even) - sum(odd) / len(odd)) / 2.0,
+        "ci": (mean - half, mean + half),
+        "between_sd": sd,
+    }
+
+
+def t_interval(xs: list[float], conf: float = CONF) -> tuple[float, float]:
+    """Student t interval of the mean of ``len(xs)`` >= 3 cluster values (arm swaps): the order-statistic interval is unbounded below 6."""
+    k = len(xs)
+    mean = sum(xs) / k
+    half = t_crit(conf, k - 1) * statistics.stdev(xs) / math.sqrt(k)
+    return (mean - half, mean + half)
 
 
 def bootstrap_ci(
@@ -441,18 +490,33 @@ def grouped(d: list[float], group: int) -> list[float]:
     ]
 
 
-def split_halves(
+def split_residencies(
     base: list[float], cand: list[float], residency: list[int] | None
-) -> tuple[list[int], list[int]] | None:
-    """The sample indices of the two residencies (the servers were reloaded in reversed order between them), or None when the
-    series is one residency or either half is too short to stand alone."""
+) -> list[list[int]] | None:
+    """The sample indices of each server residency (consecutive restarts alternate the load order), or None when the series is one
+    residency or too short per residency to stand alone. Four or more residencies with ``RES_MIN`` pairs each are clusters; otherwise
+    two halves of ``HALF_MIN`` pairs; an odd count keeps the first even number (the load orders must balance)."""
     if not residency or len(residency) != len(base) or len(base) != len(cand):
         return None
-    first = [i for i, r in enumerate(residency) if r == 0]
-    second = [i for i, r in enumerate(residency) if r != 0]
-    if min(len(first), len(second)) < HALF_MIN:
-        return None
-    return first, second
+    groups: dict[int, list[int]] = {}
+    for i, r in enumerate(residency):
+        groups.setdefault(r, []).append(i)
+    ordered = [groups[r] for r in sorted(groups)]
+    full = [g for g in ordered if len(g) >= RES_MIN]
+    full = full[: len(full) // 2 * 2]
+    if len(full) >= 4:
+        return full
+    if len(ordered) >= 2 and min(len(ordered[0]), len(ordered[1])) >= HALF_MIN:
+        return ordered[:2]
+    return None
+
+
+def estimate_of(parts: list[list[float]], conf: float = CONF) -> dict:
+    return (
+        cluster_estimate(parts, conf)
+        if len(parts) >= 4
+        else halved_estimate(parts[0], parts[1], conf)
+    )
 
 
 def summarize(
@@ -474,17 +538,22 @@ def summarize(
             "verdict": "inconclusive",
             "why": "no pairs",
         }
-    halves = split_halves(base, cand, residency) if group <= 1 else None
+    halves = split_residencies(base, cand, residency) if group <= 1 else None
     if halves:  # the process bias of the arm that loaded first flips sign between the halves and cancels
         parts = [
             deltas_pct([base[i] for i in ix], [cand[i] for i in ix]) for ix in halves
         ]
-        est = halved_estimate(parts[0], parts[1])
+        est = estimate_of(parts)
         med, (lo, hi) = est["effect"], est["ci"]
     else:
         est = None
         med = statistics.median(d)
         lo, hi = bootstrap_ci(d)
+        if (
+            group > 1 and 3 <= n < 6
+        ):  # a few arm swaps: each is one process pair, so a t interval over them, not the unbounded order statistics
+            med = sum(d) / n
+            lo, hi = t_interval(d)
     sign = -1.0 if w.higher_is_better else 1.0
     worse_lo, worse_hi = (sign * hi, sign * lo) if sign < 0 else (lo, hi)
     worse_med = sign * med
@@ -502,7 +571,12 @@ def summarize(
         verdict = "ok"
     else:
         verdict = "inconclusive"
-    if est and abs(est["bias"]) > tol_pct and verdict != "inconclusive":
+    if (
+        est
+        and len(halves or ()) == 2
+        and abs(est["bias"]) > tol_pct
+        and verdict != "inconclusive"
+    ):
         verdict = "inconclusive"  # the two server processes differ by more than the tolerance: two residencies cannot tell process variance from an effect
     # M28: significantly worse but under the magnitude floor (the tolerance) is real, reported, and not a regression
     real_under_floor = verdict == "ok" and worse_lo > 0 and not small
@@ -546,7 +620,12 @@ def summarize(
         **(
             {
                 "bias_pct": round(est["bias"], 2),
-                "halves": [len(halves[0]), len(halves[1])],
+                "residency_pairs": [len(g) for g in halves],
+                **(
+                    {"between_sd_pct": round(est["between_sd"], 2)}
+                    if "between_sd" in est
+                    else {}
+                ),
             }
             if est and halves
             else {}
@@ -817,12 +896,12 @@ def decisive_early(
     d = grouped(deltas_pct(base, cand), group)
     if len(d) < min_n(w, group):
         return None
-    halves = split_halves(base, cand, residency) if group <= 1 else None
+    halves = split_residencies(base, cand, residency) if group <= 1 else None
     if halves:
-        first, second = (
+        parts = [
             deltas_pct([base[i] for i in ix], [cand[i] for i in ix]) for ix in halves
-        )
-        lo, hi = halved_estimate(first, second, conf=EARLY_CONF)["ci"]
+        ]
+        lo, hi = estimate_of(parts, EARLY_CONF)["ci"]
     else:
         lo, hi = bootstrap_ci(d, conf=EARLY_CONF)
     sign = -1.0 if w.higher_is_better else 1.0
@@ -840,7 +919,7 @@ def decide(
     block: int,
     tol_pct: float,
     group: int = 1,
-    halved: bool = False,
+    halved: int = 0,
 ) -> list[Workload]:
     """The workloads still sampling after ``block`` blocks: those whose interval is not narrow enough and whose cap is not reached."""
     nxt = []
@@ -854,7 +933,7 @@ def decide(
             w, p["base"], p["cand"], tol_pct, group, run.res.get(w.name)
         )
         if (
-            halved and "halves" not in row
+            halved and len(row.get("residency_pairs", ())) < halved
         ):  # a reload is planned: no stop on a single residency's biased number
             early = None
             row = {**row, "mde_pct": None} if row["verdict"] != "drift" else row
@@ -952,6 +1031,7 @@ def run_pairs(
     emit: Callable[[dict], None] = lambda ev: None,
     clock: Callable[[], float] = time.monotonic,
     reload: Callable[[], None] | None = None,
+    residencies: int = RESIDENCIES,
 ) -> tuple[Run, list[dict]]:
     """Blocks of one sample per workload per arm, the arm order alternating; every ``CHECK_EVERY`` blocks the workloads the interval has
     decided stop; the rest continue to their pair cap or the time budget. Returns the samples and one summary row per workload."""
@@ -963,21 +1043,32 @@ def run_pairs(
     t0 = clock()
     block = 0
     last = 0.0  # the length of the previous round: a round that cannot finish inside the budget is not started (the job would be killed mid-request, with no result row)
-    residency = 0
-    while live and clock() - t0 + last < budget_s:
+    residency, reloaded_at, loading = (
+        0,
+        0,
+        0.0,
+    )  # loading: seconds spent restarting servers (not sampling time, not budget)
+    while live and clock() - t0 - loading + last < budget_s:
         t_round = clock()
+        cap = max(max(RES_MIN, w.max_pairs) for w in live)
+        seg = max(
+            RES_MIN, -(-cap // residencies)
+        )  # blocks one residency lasts: the longest live cell's cap split evenly
         if (
             reload is not None
             and chunk <= 1
-            and not residency
+            and residency < residencies - 1
             and (
-                clock() - t0 >= budget_s / 2.0
-                or block  # half of the pairs the longest live cell may take: the two halves are about as long
-                >= max(max(min_n(w), HALF_MIN, w.max_pairs // 2) for w in live)
+                block - reloaded_at >= seg
+                or clock() - t0 - loading >= budget_s * (residency + 1) / residencies
             )
-        ):  # half-way: both servers restart in reversed order, so the load-order bias of one arm cancels between the halves
+        ):  # the servers restart in reversed order: the load-order bias of one arm alternates, and each residency is one cluster of the interval
+            t_load = clock()
             reload()
-            residency = 1
+            loading += clock() - t_load
+            t_round = clock()  # the round's length is its sampling, not the restart
+            residency += 1
+            reloaded_at = block
         if (
             chunk > 1
         ):  # one resident server at a time: ``chunk`` blocks on one arm, then the same blocks on the other
@@ -1006,7 +1097,11 @@ def run_pairs(
             is_long(w.size) for w in live
         ):  # a long block is minutes: the cap is checked every block
             live = decide(
-                run, live, block, tol_pct, halved=reload is not None and chunk <= 1
+                run,
+                live,
+                block,
+                tol_pct,
+                halved=residencies if reload is not None and chunk <= 1 else 0,
             )
         last = clock() - t_round
     for w in live:
