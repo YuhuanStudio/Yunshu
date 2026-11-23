@@ -51,7 +51,7 @@ def world(tmp_path, monkeypatch):
     _git(up, "config", "user.email", "t@t")
     _git(up, "config", "user.name", "t")
     pin = _commit(up, BASE, "base")
-    monkeypatch.setenv("YUNSHU_UPSTREAM_SCAN", str(scan))
+    monkeypatch.setenv("VENDOR_SCAN_DIR", str(scan))
 
     root = tmp_path / "co"
     (root / "python/pkg").mkdir(parents=True)
@@ -223,7 +223,7 @@ def test_repo_manifest_passes_the_tracking_self_check():
 def test_clone_dir_prefers_the_scan_dir(tmp_path, monkeypatch):
     scan = tmp_path / "scan"
     (scan / "omlx/.git").mkdir(parents=True)
-    monkeypatch.setenv("YUNSHU_UPSTREAM_SCAN", str(scan))
+    monkeypatch.setenv("VENDOR_SCAN_DIR", str(scan))
     assert cu.clone_dir("reference/omlx") == scan / "omlx"
-    monkeypatch.setenv("YUNSHU_UPSTREAM_SCAN", str(tmp_path / "empty"))
+    monkeypatch.setenv("VENDOR_SCAN_DIR", str(tmp_path / "empty"))
     assert cu.clone_dir("reference/omlx") != scan / "omlx"

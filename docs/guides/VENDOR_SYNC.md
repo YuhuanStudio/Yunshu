@@ -18,7 +18,7 @@
 
 ## Where the clones are
 
-`$YUNSHU_UPSTREAM_SCAN` (default `/Volumes/P5Plus/yunshu-build/upstream-scan`) holds one clone per upstream
+`$VENDOR_SCAN_DIR` (default `/Volumes/P5Plus/yunshu-build/upstream-scan`) holds one clone per upstream
 (`omlx`, `TensorFold`, `mlx`, `mlx-vlm`, ...). Both tools look there first and fall back to `reference/`.
 
 ## Workflow

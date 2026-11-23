@@ -5,7 +5,7 @@
 ``<entry>`` is a ``vendored`` / ``derived`` path in vendor.json, or an unambiguous suffix of one
 (``omlx/verify_qmm``, ``verify_qmm.py``; ``omlx_q4/verify_qmm`` for the second copy).
 
-Always: fetch the entry's upstream clone (``$YUNSHU_UPSTREAM_SCAN/<name>``, default
+Always: fetch the entry's upstream clone (``$VENDOR_SCAN_DIR/<name>``, default
 /Volumes/P5Plus/yunshu-build/upstream-scan), print the upstream log and the diff ``pin -> REV`` for the entry's
 upstream file(s), plus a 3-way preview (conflicts a real sync would hit). Without ``--dry-run`` and only for
 ``status: active`` entries with one upstream file:
