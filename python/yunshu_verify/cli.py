@@ -1328,6 +1328,31 @@ def cmd_reindex(a) -> int:
     return 0
 
 
+def cmd_recalibrate_est(a) -> int:
+    """Print each cell's declared est_s against the value recalibrated from the model's stored runs; writes nothing."""
+    from .jobest import history, recalibrate
+    from .spec import load_cells
+
+    results = Path(a.results) if a.results else a_root()
+    walls = history(results, a.model)["cells"]
+    if not walls:
+        print(f"no stored runs for {a.model}")
+        return 1
+    est = {c.id: c.est_s for c in load_cells()}
+    new = recalibrate(est, walls)
+    changed = 0
+    for cell, old in est.items():
+        if new[cell] == old:
+            continue
+        changed += 1
+        ratio = new[cell] / old if old else 0.0
+        print(
+            f"{cell}  {old:g}  {new[cell]:g}  x{ratio:.2f}  n={len(walls.get(cell, []))}"
+        )
+    print(f"{changed} of {len(est)} cells change")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="yunshu-verify", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1834,6 +1859,13 @@ def main(argv: list[str] | None = None) -> int:
     ri = sub.add_parser("reindex", help="rebuild the sqlite index from the event files")
     ri.add_argument("--results", metavar="DIR")
     ri.set_defaults(fn=cmd_reindex)
+    rc = sub.add_parser(
+        "recalibrate-est",
+        help="print each cell's declared est_s against the value recalibrated from stored runs; writes nothing",
+    )
+    rc.add_argument("--model", required=True)
+    rc.add_argument("--results", metavar="DIR")
+    rc.set_defaults(fn=cmd_recalibrate_est)
     a = ap.parse_args(argv)
     a.raw_argv = list(sys.argv[2:] if argv is None else argv[1:])
     return cast("int", a.fn(a))
