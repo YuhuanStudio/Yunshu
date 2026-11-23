@@ -147,7 +147,9 @@ FULLCMP_METHOD = (
     "reps with the median absolute deviation. Decode speed excludes the first token; the spec mode each engine engaged is checked against the one "
     "requested. Every engine runs its lossless configuration (exact KV and recurrent-state caches, no INT8-activation prefill, spec/DFlash/MTP and "
     "prefix caches on); a lossy option such as Splash's int8 cached states (--cached-states int8, its default) can differ at near ties, is not "
-    "measured here, and would be reported as a separate row."
+    "measured here, and would be reported as a separate row. Splash 1.7.1 additionally runs with bf16 activations (its default rounds them to 8 bits on "
+    "M5) and every draft row verified (its default lets greedy outputs differ from run to run), and with its Neural Engine FFN split off "
+    "(--disable-ane): the 1.7.1 server exits at start with the split in this harness, and Splash's own start line puts the split at 3.6% of a prefill layer."
 )
 
 

@@ -162,3 +162,11 @@ def test_the_new_rows_equal_the_predecessor_rows_but_for_engine_and_version():
             assert {k: v for k, v in r.items() if k not in drop} == {
                 k: v for k, v in pr.items() if k not in drop
             }, r["id"]
+
+
+def test_the_method_text_states_every_splash_deviation_from_its_defaults():
+    from yunshu_verify import publicdata
+
+    m = publicdata.FULLCMP_METHOD
+    for need in ("--disable-ane", "3.6%", "bf16 activations", "every draft row verified", "int8 cached states"):
+        assert need in m, need
