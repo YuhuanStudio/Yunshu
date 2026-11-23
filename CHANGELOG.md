@@ -114,6 +114,7 @@ patch release collects them.
 - Generic-layer decode windows take row-invariant kernels (`kernels/hc_rows.py`, `kernels/window_rows.py`, `kernels/window_ssm.py`), installed whenever the generic layer runs, with no setting.
 
 ### Changed
+- Qwen3-Omni speech now runs its Thinker as a row on the round driver: concurrent voice turns run as concurrent rows (the old single-flight lock and the separate generate_stream path are deleted), and the omni engine reuses the served engine's weights instead of loading its own copy. Text and audio match the old path except one exact bf16 logit tie.
 
 - Concurrent requests on generic-layer models (Gemma 4 first) share each projection's weight read: 8 concurrent
   gemma-4-e4b streams decode 53 -> 173 tok/s in total, with every stream bit-identical to running alone.

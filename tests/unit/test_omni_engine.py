@@ -53,7 +53,7 @@ async def test_warmup_primes_the_audio_in_path():
     eng = OmniEngine("/fake/model/path")
     seen_audio_paths: list[str | None] = []
 
-    def _fake_load() -> None:
+    async def _fake_aload() -> None:
         pass
 
     async def _fake_stream(text, *, audio_path=None, **kwargs):
@@ -61,7 +61,7 @@ async def test_warmup_primes_the_audio_in_path():
         return
         yield  # make this an async generator
 
-    eng.load = _fake_load  # type: ignore[method-assign]
+    eng.aload = _fake_aload  # type: ignore[method-assign]
     eng.stream = _fake_stream  # type: ignore[method-assign]
 
     await eng.warmup(rounds=1)

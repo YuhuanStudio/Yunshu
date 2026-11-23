@@ -3,15 +3,13 @@ Thinker + Talker streaming.
 
 A unified omni model handles text + vision + speech-in and produces text +
 speech-out (Talker) in ONE model with a shared context — not an ASR→LLM→TTS
-cascade. mlx-vlm's ``qwen3_omni_moe.generate_stream`` yields ``("text", tokens)``
-then ``("audio", wav_chunk @24kHz)`` incrementally.
+cascade.
 
-This engine exposes that as an async stream with a minimal-thinker default
-(validated: ~1.4s first-audio on M3 Max / 36GB) and single-flight generation
-(one turn at a time — correct for a single-consumer voice server). A self-loaded
-model runs on the calling thread's default Metal stream; a model *reused* from the
-gateway (one omni model, two endpoints, no second copy) runs on the shared MLX
-executor thread that owns it, inside generation_stream.
+A turn is a row of the round driver: the Thinker prefills and decodes there (prefix cache for text-only
+prompts, a speech tap collecting the hidden rows the Talker reads), then ``omni_talker`` runs the Talker and
+code2wav on the MLX thread between decode rounds and the audio arrives as chunks. Concurrent turns are
+concurrent rows. A model_path engine starts a served Engine for the model; a reused model (one omni model,
+two endpoints, no second copy) runs on the shared MLX executor thread that owns it, inside generation_stream.
 
 This is the forward differentiation: the only MLX server exposing Qwen3-Omni's
 native speech-out.
@@ -95,7 +93,7 @@ class OmniChunk:
 
 class OmniEngine:
     """Loads ONE unified omni model (e.g. Qwen3-Omni) resident and streams
-    Thinker text + Talker audio. Single-consumer, single-flight."""
+    Thinker text + Talker audio. Turns run as round-driver rows."""
 
     def __init__(
         self,
@@ -115,6 +113,7 @@ class OmniEngine:
         *,
         model: Any = None,
         processor: Any = None,
+        runner: Any = None,
     ) -> None:
         # Either load from ``model_path`` OR adopt an already-loaded
         # ``(model, processor)`` — the latter lets the voice path reuse the model
@@ -135,6 +134,8 @@ class OmniEngine:
         self.sample_rate = sample_rate
         self.model: Any = model  # mlx-vlm omni model (dynamic; may be injected)
         self.processor: Any = processor
+        # The served engine's BatchRunner (round driver): every Thinker row runs there.
+        self._runner: Any = runner
         self._shared = model is not None  # reusing a model we don't own
         self._setup_done = False  # talker check + speakers + kernel prime ran
         self._prev_text_ids: list[int] = []
@@ -145,7 +146,7 @@ class OmniEngine:
         # Valid Talker speakers — defaults to the Qwen3-Omni set, replaced at
         # load() with the loaded model's own speaker map (model-agnostic).
         self._valid_speakers: set[str] = set(_OMNI_SPEAKERS)
-        self._busy = asyncio.Lock()
+        self._served: Any = None  # the Engine an OmniEngine(path) started
 
     def is_loaded(self) -> bool:
         return self.model is not None
@@ -174,11 +175,9 @@ class OmniEngine:
         return None
 
     def load(self) -> None:
-        """Load on the calling thread (owns the default Metal stream). Idempotent.
+        """One-time setup (Talker check, speaker map) on the model this engine holds. Idempotent.
 
-        When a model was injected (reuse of the already-served model) we skip the
-        load and just run the one-time setup (talker check, speaker map, kernel
-        prime) on it — no second copy of the weights."""
+        The model is the served engine's: injected, or built by ``aload`` from ``model_path``."""
         if self._setup_done:
             return
         if self.model is None:
@@ -186,14 +185,7 @@ class OmniEngine:
                 raise ValueError(
                     "OmniEngine needs a model_path or an injected model+processor."
                 )
-            from mlx_vlm import load as vlmload
-
-            logger.info("OmniEngine loading %s …", self.model_path)
-            self.model, self.processor = vlmload(
-                self.model_path, trust_remote_code=True
-            )
-        else:
-            logger.info("OmniEngine reusing the already-loaded served model (no copy).")
+            raise RuntimeError("OmniEngine has no model yet: await aload() first.")
         if not getattr(self.model, "has_talker", False):
             raise ValueError(
                 f"{self.model_path} has no Talker — not a unified-omni model. "
@@ -207,44 +199,35 @@ class OmniEngine:
         if speaker_map:
             self._valid_speakers = {str(s).lower() for s in speaker_map}
             logger.info("OmniEngine speakers: %s", sorted(self._valid_speakers))
-        # Self-loaded: prime the Thinker MoE kernels here (cold-start hang guard).
-        # Shared: the gateway already warmed the Thinker for text, and this would
-        # touch the GPU off the executor thread that owns the model — so skip it;
-        # the Talker primes on the first stream (which runs on the executor).
-        if not self._shared:
-            self._compile_kernels()
         self._setup_done = True
-        logger.info(
-            "OmniEngine ready (talker present%s).", ", reused" if self._shared else ""
-        )
+        logger.info("OmniEngine ready (talker present, round-driver Thinker).")
 
-    def _compile_kernels(self) -> None:
-        """Pre-compile the Thinker's MoE kernels with a throwaway forward BEFORE
-        any ``generate_stream``.
+    async def aload(self) -> None:
+        """Make the engine ready: a model_path engine starts a served Engine for it (the round driver hosts the
+        Thinker), a reused model only runs the setup, on the thread that owns the model."""
+        if self._setup_done:
+            return
+        if self.model is None:
+            if not self.model_path:
+                raise ValueError(
+                    "OmniEngine needs a model_path or an injected model+processor."
+                )
+            from .engine import Engine
 
-        On the 30B-A3B MoE, ``generate_step``'s *first* command buffer otherwise
-        JITs every kernel inline and overruns Metal's GPU watchdog
-        (``kIOGPUCommandBufferCallbackErrorHang``) — the cold generation simply
-        hangs. A plain parallel forward (one bounded command buffer) compiles
-        those kernels safely; subsequent generation buffers then stay under the
-        watchdog. Verified on M3 Max: cold ``generate_stream`` hangs; a single
-        forward first → full Thinker+Talker audio. Best-effort; ``load`` only
-        reaches here once."""
-        import mlx.core as mx
-
-        try:
-            conv = [{"role": "user", "content": _build_content("Hi.", None, None)}]
-            mi, _ = _prepare_inputs(self.processor, conv)
-            for _ in range(2):
-                out = self.model.thinker.language_model(mi["input_ids"])
-                mx.eval(out.logits)
-            logger.info("OmniEngine kernels pre-compiled (cold-start hang avoided).")
-        except Exception as exc:  # noqa: BLE001 — priming is best-effort
-            logger.warning(
-                "OmniEngine kernel pre-compile failed (%s); the first generation "
-                "may hang on large MoE models (Metal GPU watchdog).",
-                exc,
+            logger.info("OmniEngine serving %s on the round driver …", self.model_path)
+            served = Engine(self.model_path)
+            await served.start()
+            self._served = served
+            self.model, self.processor = served._model, served._processor
+            self._runner = served._batch_runner
+            self._shared = True
+        if self._runner is None:
+            raise RuntimeError(
+                "OmniEngine needs the served engine's runner (round driver) for the Thinker."
             )
+        await asyncio.get_running_loop().run_in_executor(
+            self._get_executor(), self.load
+        )
 
     async def warmup(self, rounds: int = 2) -> float:
         """Load + run throwaway generations so the user's FIRST real request is
@@ -269,7 +252,7 @@ class OmniEngine:
         # made boot needlessly slow (a 256-token reply is ~1000 Talker steps).
         warmup_thinker_max = 8
         start = asyncio.get_running_loop().time()
-        self.load()
+        await self.aload()
         for _ in range(max(1, rounds)):
             async for _chunk in self.stream(
                 "Hello, please say a short greeting out loud.",
@@ -336,57 +319,50 @@ class OmniEngine:
         thinker_max_new_tokens: int | None = None,
         cancel: threading.Event | None = None,
     ) -> AsyncIterator[OmniChunk]:
-        """Stream Thinker text + Talker audio for one turn (single-flight).
+        """Stream Thinker text + Talker audio for one turn (concurrent turns are concurrent driver rows).
         Setting ``cancel`` stops the generation before its next step.
 
         Yields OmniChunks: text fragments, then audio chunks, then a final
         ``done`` chunk with latency stats.
         """
-        # Load on the thread that owns the model: the shared executor for a reused
-        # model, the calling thread for a self-loaded one.
         loop = asyncio.get_running_loop()
-        if self._shared:
-            await loop.run_in_executor(self._get_executor(), self.load)
-        else:
-            self.load()
-        async with self._busy:  # one generation at a time
-            spk = _resolve_speaker(
-                speaker or self.speaker, self.speaker, self._valid_speakers
-            )
-            tmax = (
-                thinker_max_new_tokens
-                if thinker_max_new_tokens is not None
-                else self.thinker_max
-            )
-            conv = [
-                {
-                    "role": "user",
-                    "content": _build_content(text, image_path, audio_path),
-                }
-            ]
-            self._prev_text_ids = []
-            start = loop.time()
-            first_audio: float | None = None
-            audio_samples = 0
-            async for kind, data in self._iter_materialized(conv, spk, tmax, cancel):
-                now = loop.time() - start
-                if kind == "text":
-                    if data:
-                        yield OmniChunk("text", data, now)
-                elif kind == "audio":
-                    if first_audio is None:
-                        first_audio = now
-                    audio_samples += len(data)
-                    yield OmniChunk("audio", data, now)
-            yield OmniChunk(
-                "done",
-                {
-                    "first_audio_s": first_audio,
-                    "audio_seconds": audio_samples / self.sample_rate,
-                    "total_s": loop.time() - start,
-                },
-                loop.time() - start,
-            )
+        await self.aload()
+        spk = _resolve_speaker(
+            speaker or self.speaker, self.speaker, self._valid_speakers
+        )
+        tmax = (
+            thinker_max_new_tokens
+            if thinker_max_new_tokens is not None
+            else self.thinker_max
+        )
+        conv = [
+            {
+                "role": "user",
+                "content": _build_content(text, image_path, audio_path),
+            }
+        ]
+        start = loop.time()
+        first_audio: float | None = None
+        audio_samples = 0
+        async for kind, data in self._iter_materialized(conv, spk, tmax, cancel):
+            now = loop.time() - start
+            if kind == "text":
+                if data:
+                    yield OmniChunk("text", data, now)
+            elif kind == "audio":
+                if first_audio is None:
+                    first_audio = now
+                audio_samples += len(data)
+                yield OmniChunk("audio", data, now)
+        yield OmniChunk(
+            "done",
+            {
+                "first_audio_s": first_audio,
+                "audio_seconds": audio_samples / self.sample_rate,
+                "total_s": loop.time() - start,
+            },
+            loop.time() - start,
+        )
 
     def _get_executor(self):
         """The shared single-thread MLX executor (owns generation_stream). Lazily
@@ -397,31 +373,6 @@ class OmniEngine:
             self._executor = get_mlx_executor()
         return self._executor
 
-    def _make_gen(self, conv: list[dict], spk: str, tmax: int):
-        """Build the mlx_vlm Thinker→Talker generator for one turn."""
-        mi, _ = _prepare_inputs(self.processor, conv)
-        return self.model.generate_stream(
-            mi["input_ids"],
-            speaker=spk,
-            thinker_max_new_tokens=tmax,
-            talker_max_new_tokens=self.talker_max,
-            talker_temperature=self.talker_temp,
-            chunk_size=self.chunk_size,
-            **{
-                k: v
-                for k, v in {
-                    "input_features": mi.get("input_features"),
-                    "feature_attention_mask": mi.get("feature_attention_mask"),
-                    "audio_feature_lengths": mi.get("audio_feature_lengths"),
-                    "pixel_values": mi.get("pixel_values"),
-                    "pixel_values_videos": mi.get("pixel_values_videos"),
-                    "image_grid_thw": mi.get("image_grid_thw"),
-                    "video_grid_thw": mi.get("video_grid_thw"),
-                }.items()
-                if v is not None
-            },
-        )
-
     async def _iter_materialized(
         self,
         conv: list[dict],
@@ -429,59 +380,146 @@ class OmniEngine:
         tmax: int,
         cancel: threading.Event | None = None,
     ):
-        """Yield (kind, cpu_data) with mx arrays materialized to CPU (str for text,
-        numpy for audio). A reused model lives on the shared executor thread (which
-        owns generation_stream / Stream(gpu,1)), so its generation AND its
-        materialization run there; a self-loaded model runs inline on this thread."""
-        if not self._shared:
-            for kind, payload in self._make_gen(conv, spk, tmax):
-                if cancel is not None and cancel.is_set():
-                    return
-                if kind == "text":
-                    yield ("text", self._decode_fragment(payload))
-                elif kind == "audio":
-                    yield ("audio", np.asarray(payload, dtype=np.float32).reshape(-1))
-            return
+        """Yield (kind, cpu_data): str text, float32 numpy audio. The Thinker is a round-driver row; the Talker and
+        code2wav run on the MLX thread between decode rounds."""
+        async for item in self._iter_driver(conv, spk, tmax, cancel):
+            yield item
 
+    def _prepare_driver(self, conv: list[dict]):
+        """On the MLX thread: the Thinker row's inputs (prompt ids, prompt kwargs, speech tap) for one turn."""
+        import mlx.core as mx
+
+        from .mrope import clear_rope_state
+        from .omni_talker import speech_tap_for
+
+        mi, _ = _prepare_inputs(self.processor, conv)
+        input_ids = mi["input_ids"]
+        ids = [int(t) for t in input_ids[0].tolist()]
+        mm = {
+            k: mi[k]
+            for k in (
+                "input_features",
+                "feature_attention_mask",
+                "audio_feature_lengths",
+                "pixel_values",
+                "pixel_values_videos",
+                "image_grid_thw",
+                "video_grid_thw",
+            )
+            if mi.get(k) is not None
+        }
+        tap = speech_tap_for(self.model, ids)
+        pkw = None
+        if mm:
+            if not self._runner.busy():
+                clear_rope_state(self.model)
+            embed = self.model.thinker.get_input_embeddings(input_ids, **mm)
+            data = {
+                k: v
+                for k, v in mi.items()
+                if k not in ("input_ids", "pixel_values", "attention_mask")
+            }
+            pkw = {
+                **data,
+                **{k: v for k, v in embed.to_dict().items() if v is not None},
+            }
+            mx.eval(list(pkw.values()))
+        return input_ids, ids, pkw, tap
+
+    async def _iter_driver(
+        self,
+        conv: list[dict],
+        spk: str,
+        tmax: int,
+        cancel: threading.Event | None = None,
+    ):
+        """The Thinker as a round-driver row, then the Talker + code2wav on the MLX thread (``omni_talker``)."""
         import mlx.core as mx
         from mlx_lm.generate import generation_stream
 
+        from . import engagement
+        from .omni_talker import scatter_hidden, talker_audio_stream, thinker_ids
+
         loop = asyncio.get_running_loop()
-        ex = self._get_executor()
+        ex = getattr(self._runner, "_executor", None) or self._get_executor()
+
+        def _prep():
+            with mx.stream(generation_stream):
+                return self._prepare_driver(conv)
+
+        input_ids, ids, pkw, tap = await loop.run_in_executor(ex, _prep)
+        event = cancel if cancel is not None else threading.Event()
+
+        def _think() -> list[int]:
+            return list(
+                self._runner.iter_tokens(
+                    ids,
+                    max_tokens=tmax,
+                    temperature=0.0,
+                    prompt_kwargs=pkw,
+                    cancel_event=event,
+                    speech_tap=tap,
+                    allow_draft=False,
+                )
+            )
+
+        generated = await asyncio.to_thread(_think)
+        if event.is_set():
+            return
+        eos = 151645
+        generated = thinker_ids(
+            generated, tmax, eos, set(self._runner.stop_tokens or {eos})
+        )
+        engagement.count("omni_thinker_on_driver")
+        yield ("text", self._decode_fragment(generated))
 
         def _start():
             with mx.stream(generation_stream):
-                return self._make_gen(conv, spk, tmax)
+                seq = mx.concatenate(
+                    [input_ids, mx.array(generated, dtype=input_ids.dtype)[None]],
+                    axis=1,
+                )
+                embed_all = self.model.thinker.language_model.model.embed_tokens(seq)
+                hidden = scatter_hidden(
+                    tap.rows(), tap.positions, int(seq.shape[1]), embed_all.dtype
+                )
+                return talker_audio_stream(
+                    self.model,
+                    input_ids,
+                    seq,
+                    hidden,
+                    embed_all,
+                    speaker=spk,
+                    talker_max_new_tokens=self.talker_max,
+                    talker_temperature=self.talker_temp,
+                    chunk_size=self.chunk_size,
+                )
 
         gen = await loop.run_in_executor(ex, _start)
-        _DONE = object()
+        done = object()
 
         def _step():
             with mx.stream(generation_stream):
                 try:
-                    kind, payload = next(gen)
+                    wav = next(gen)
                 except StopIteration:
-                    return _DONE
-                if kind == "text":
-                    return ("text", self._decode_fragment(payload))
-                if kind == "audio":
-                    return ("audio", np.asarray(payload, dtype=np.float32).reshape(-1))
-                return (kind, None)
+                    return done
+                return ("audio", np.asarray(wav, dtype=np.float32).reshape(-1))
 
         while True:
             if cancel is not None and cancel.is_set():
                 await loop.run_in_executor(ex, gen.close)
                 return
             item = await loop.run_in_executor(ex, _step)
-            if item is _DONE:
+            if item is done:
                 return
             yield item
 
     def _decode_fragment(self, payload) -> str:
-        """generate_stream yields the accumulated token-id sequence on each
-        'text' event; emit only the newly-added tail as decoded text."""
+        """Decode one turn's Thinker ids (the whole reply arrives at once). ``_prev_text_ids`` keeps the last
+        turn's ids for the golden script; nothing reads it back."""
         ids = list(payload.tolist()) if hasattr(payload, "tolist") else list(payload)
-        new_ids = ids[len(self._prev_text_ids) :]
+        new_ids = ids
         self._prev_text_ids = ids
         if not new_ids:
             return ""

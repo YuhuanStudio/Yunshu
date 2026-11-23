@@ -1,0 +1,248 @@
+"""The omni Thinker-on-driver path: Talker back end helper and OmniEngine's driver route, on CPU fakes."""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+from types import SimpleNamespace
+
+import mlx.core as mx
+import numpy as np
+import pytest
+
+from yunshu_engine import omni_talker
+from yunshu_engine.omni_engine import OmniEngine
+
+AUDIO, IMAGE, VIDEO, IM_START, USER, ASSIST, SYSTEM = 90, 91, 92, 5, 6, 7, 8
+D = 4
+
+
+def _config():
+    return SimpleNamespace(
+        im_start_token_id=IM_START,
+        user_token_id=USER,
+        assistant_token_id=ASSIST,
+        system_token_id=SYSTEM,
+        tts_bos_token_id=1,
+        tts_eos_token_id=2,
+        tts_pad_token_id=3,
+        thinker_config=SimpleNamespace(
+            audio_token_id=AUDIO, image_token_id=IMAGE, video_token_id=VIDEO
+        ),
+        talker_config=SimpleNamespace(accept_hidden_layer=24, speaker_id={"ethan": 7}),
+    )
+
+
+class _FakeModel:
+    def __init__(self, codes=5):
+        self.config = _config()
+        self.calls = []
+        self.codes = codes
+        embed = lambda ids: mx.ones((*ids.shape, D)) * ids[..., None].astype(mx.float32)  # noqa: E731
+        self.thinker = SimpleNamespace(
+            language_model=SimpleNamespace(model=SimpleNamespace(embed_tokens=embed))
+        )
+        model = self
+
+        class _Talker:
+            text_projection = staticmethod(lambda x: x)
+
+            @staticmethod
+            def generate_stream(**kw):
+                model.calls.append(("talker", kw["talker_input_ids"].shape))
+                for i in range(model.codes):
+                    yield mx.full((1, 2), float(i))
+
+        class _C2W:
+            @staticmethod
+            def stream_decode(buf, chunk, left, decoded):
+                return mx.ones((1, 3)), decoded + 1
+
+            @staticmethod
+            def flush_decode(buf, left, decoded):
+                return mx.ones((1, 2)) * 2
+
+        self.talker = _Talker()
+        self.code2wav = _C2W()
+
+    def _get_talker_user_parts(self, start, end, mm_mask, hidden, embed):
+        self.calls.append(("user", start, end, mm_mask[0, start:end].tolist()))
+        return mx.zeros((1, end - start, D))
+
+    def _get_talker_assistant_parts(self, start, end, spk, embed, pad, bos, eos):
+        self.calls.append(("assistant", start, end, spk))
+        return (
+            mx.zeros((1, 9, D)),
+            mx.zeros((1, 9), dtype=mx.int32),
+            mx.zeros((1, 2, D)),
+        )
+
+
+def test_thinker_ids_keep_the_end_token_generate_stream_reports():
+    stops = {151645, 151643}
+    assert omni_talker.thinker_ids([1, 2, 151643], 8, 151645, stops) == [1, 2, 151645]
+    assert omni_talker.thinker_ids([1, 2], 8, 151645, stops) == [1, 2, 151645]
+    assert omni_talker.thinker_ids([1, 2, 3], 3, 151645, stops) == [1, 2, 3]
+
+
+def test_speech_tap_asks_the_accept_layer_at_multimodal_positions():
+    tap = omni_talker.speech_tap_for(_FakeModel(), [5, 6, AUDIO, AUDIO, 9, IMAGE])
+    assert tap.layer_idx == 25 and tap.positions == [2, 3, 5]
+
+
+def test_scatter_hidden_places_rows_and_zeros_elsewhere():
+    rows = mx.arange(8, dtype=mx.float32).reshape(2, 4) + 1
+    full = omni_talker.scatter_hidden(rows, [1, 4], 6, mx.float32)
+    assert full.shape == (1, 6, 4)
+    assert (
+        full[0, 1].tolist() == rows[0].tolist()
+        and full[0, 4].tolist() == rows[1].tolist()
+    )
+    assert float(mx.abs(full[0, 0]).sum()) == 0.0
+
+
+def test_talker_stream_builds_user_and_last_assistant_segments_only():
+    m = _FakeModel(codes=5)
+    prompt = mx.array(
+        [[IM_START, SYSTEM, 10, IM_START, USER, AUDIO, 11, IM_START, ASSIST]]
+    )
+    seq = mx.concatenate([prompt, mx.array([[12, 13]])], axis=1)
+    hidden = mx.zeros((1, 11, D))
+    out = list(
+        omni_talker.talker_audio_stream(
+            m,
+            prompt,
+            seq,
+            hidden,
+            mx.ones((1, 11, D)),
+            speaker="Ethan",
+            talker_max_new_tokens=9,
+            talker_temperature=0.0,
+            chunk_size=2,
+        )
+    )
+    kinds = [c[0] for c in m.calls]
+    assert kinds == ["user", "assistant", "talker"]
+    assert m.calls[0][1:3] == (3, 7) and m.calls[0][3] == [False, False, True, False]
+    assert m.calls[1][1:3] == (7, 11) and m.calls[1][3] == 7
+    # codes 2..5 each trigger a chunk decode (>= chunk_size), then the flush
+    assert len(out) == 5 and all(o.dtype == mx.float32 for o in out)
+
+
+def test_talker_stream_rejects_an_unknown_speaker():
+    m = _FakeModel()
+    p = mx.array([[IM_START, USER]])
+    with pytest.raises(NotImplementedError):
+        next(
+            omni_talker.talker_audio_stream(
+                m,
+                p,
+                p,
+                mx.zeros((1, 2, D)),
+                mx.zeros((1, 2, D)),
+                speaker="nobody",
+                talker_max_new_tokens=1,
+                talker_temperature=0.0,
+            )
+        )
+
+
+def test_engine_runs_the_thinker_on_the_runner(monkeypatch):
+    model = _FakeModel(codes=3)
+    seen = {}
+
+    class _Runner:
+        stop_tokens = {151645}
+        _executor = None
+
+        def busy(self):
+            return False
+
+        def iter_tokens(self, ids, **kw):
+            seen["ids"], seen["kw"] = list(ids), kw
+            yield from [40, 41]
+
+    runner = _Runner()
+    proc = SimpleNamespace(
+        decode=lambda ids, **k: "".join(chr(65 + i % 26) for i in ids)
+    )
+    eng = OmniEngine(model=model, processor=proc, runner=runner, talker_temperature=0.0)
+    eng._executor = SimpleNamespace(submit=None)
+    prompt = mx.array([[IM_START, USER, AUDIO, IM_START, ASSIST]])
+    tap = omni_talker.speech_tap_for(model, [IM_START, USER, AUDIO, IM_START, ASSIST])
+    tap.absorb(mx.ones((1, 5, D)), 0)
+    monkeypatch.setattr(
+        eng,
+        "_prepare_driver",
+        lambda conv: (prompt, [IM_START, USER, AUDIO, IM_START, ASSIST], None, tap),
+    )
+
+    class _Inline:
+        def submit(self, fn, *a):
+            from concurrent.futures import Future
+
+            f = Future()
+            f.set_result(fn(*a))
+            return f
+
+    monkeypatch.setattr(eng, "_get_executor", lambda: _Inline())
+
+    async def run():
+        out = []
+        async for kind, data in eng._iter_materialized([], "Ethan", 8):
+            out.append((kind, data))
+        return out
+
+    got = asyncio.new_event_loop().run_until_complete(run())
+    assert seen["kw"]["speech_tap"] is tap and seen["kw"]["temperature"] == 0.0
+    assert got[0][0] == "text" and eng._prev_text_ids == [40, 41, 151645]
+    assert [k for k, _ in got[1:]] == ["audio"] * (len(got) - 1) and len(got) > 1
+    assert all(isinstance(d, np.ndarray) and d.dtype == np.float32 for _, d in got[1:])
+
+
+def test_a_cancelled_turn_stops_after_the_thinker_and_runs_no_talker(monkeypatch):
+    model = _FakeModel()
+    event = threading.Event()
+
+    class _Runner:
+        stop_tokens = {151645}
+        _executor = None
+
+        def busy(self):
+            return False
+
+        def iter_tokens(self, ids, **kw):
+            event.set()  # the client goes away while the Thinker row runs
+            yield 40
+
+    eng = OmniEngine(model=model, processor=object(), runner=_Runner())
+    prompt = mx.array([[IM_START, USER, 9, IM_START, ASSIST]])
+    tap = omni_talker.speech_tap_for(model, [IM_START, USER, 9, IM_START, ASSIST])
+    monkeypatch.setattr(eng, "_prepare_driver", lambda conv: (prompt, [1], None, tap))
+
+    class _Inline:
+        def submit(self, fn, *a):
+            from concurrent.futures import Future
+
+            f = Future()
+            f.set_result(fn(*a))
+            return f
+
+    monkeypatch.setattr(eng, "_get_executor", lambda: _Inline())
+
+    async def run():
+        return [x async for x in eng._iter_materialized([], "Ethan", 8, event)]
+
+    assert asyncio.new_event_loop().run_until_complete(run()) == []
+    assert model.calls == []
+
+
+def test_the_engine_holds_no_stream_path_and_no_single_flight_lock():
+    import inspect
+
+    from yunshu_engine import omni_engine
+
+    src = inspect.getsource(omni_engine)
+    assert "generate_stream" not in src
+    assert "_busy" not in src and "_make_gen" not in src
+    assert not hasattr(OmniEngine(model=_FakeModel(), processor=None), "_busy")

@@ -160,6 +160,16 @@ def _shared_speakable_model():
     return None
 
 
+def _shared_runner():
+    """The served engine's round-driver runner (the omni Thinker row runs there), or None."""
+    try:
+        from ..engine import get_engine
+
+        return getattr(get_engine(), "_batch_runner", None)
+    except Exception:  # noqa: BLE001 - no engine: the stream path
+        return None
+
+
 def _get_omni_engine():
     global _omni_engine
     if _omni_engine is None:
@@ -172,7 +182,9 @@ def _get_omni_engine():
         path = settings.get("YUNSHU_OMNI_MODEL")
         if shared is not None:
             model, processor = shared
-            _omni_engine = OmniEngine(model=model, processor=processor)
+            _omni_engine = OmniEngine(
+                model=model, processor=processor, runner=_shared_runner()
+            )
         elif path:
             _omni_engine = OmniEngine(path)
         else:

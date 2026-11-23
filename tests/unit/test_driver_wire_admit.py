@@ -35,6 +35,7 @@ def test_admission_marks_the_apc_lookup_span(monkeypatch):
         processors=[],
         prompt_logprobs=None,
         adapter=None,
+        speech_tap=None,
         logprobs=False,
         top_logprobs=0,
         allow_draft=False,

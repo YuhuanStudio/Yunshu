@@ -662,6 +662,7 @@ class BatchRunner:
         prompt_cache_plan: dict | None = None,
         first_delivery: threading.Event | None = None,
         adapter: str | None = None,
+        speech_tap: Any = None,
     ) -> Iterator[int]:
         """Yield generated token ids; ``stats`` is filled in as generation runs.
 
@@ -748,6 +749,7 @@ class BatchRunner:
             budget=budget,
             first_delivery=first_delivery,
             adapter=adapter or None,
+            speech_tap=speech_tap,
         )
         job.allow_draft = driver_allow_draft(
             allow_draft,
@@ -1121,6 +1123,7 @@ class BatchRunner:
                     ],
                     prompt_logprobs=job.prompt_logprobs,
                     adapter=job.adapter,
+                    speech_tap=job.speech_tap,
                     logprobs=job.logprobs,
                     top_logprobs=job.top_logprobs,
                     draft=job.allow_draft,
@@ -2220,6 +2223,7 @@ class _Job:
     client_echoes_reasoning: bool | None = None
     apc_salt: int | None = None
     adapter: str | None = None  # LoRA adapter id of the request
+    speech_tap: Any = None  # round_driver.speech_tap.SpeechTap of a speech (Talker) row
     out: queue.Queue = field(default_factory=queue.Queue)
     start: float = 0.0
     abandoned: bool = False
