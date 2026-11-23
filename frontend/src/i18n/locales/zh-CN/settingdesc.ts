@@ -201,7 +201,7 @@ const settingdesc = {
   YUNSHU_GEMMA4_ASSISTANT:
     "文本 Gemma-4 模型：辅助草稿模型目录（共享 KV 的推测解码草稿模型）。",
   YUNSHU_SDPA_CHUNK:
-    "M1–M4、head_dim 256：将原生长 prefill 注意力的后备路径按查询行分块，使分数张量保持在 1 GiB 以下（实验性）。",
+    "M1–M4、head_dim 256：将原生长 prefill 注意力的后备路径按查询行分块，使分数张量保持在 1 GiB 以下（选用：与原生路径不完全逐位相同，因果遮罩约差 1 个 bf16 ulp）。",
   YUNSHU_JUMP_FORWARD:
     "文本模型：JSON schema 输出中由语法强制决定的结构性 token 直接输出，不经过前向传递。",
   YUNSHU_JSON_SCHEMA_ENGINE:

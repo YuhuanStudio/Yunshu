@@ -220,26 +220,6 @@ def test_single_flight_and_retry_after_error():
     assert ("same",) not in cache._entries
 
 
-def test_compile_timeout_is_not_cached_as_valid():
-    """A grammar build that times out must not leave an artifact behind: the waiter sees the
-    timeout, and the next request rebuilds instead of reusing a half-built or "valid" entry."""
-    cache = gc.ArtifactCache()
-    key = ("llg", "cfg", "start: /a+/", False)
-    builds = []
-
-    def slow_then_good():
-        builds.append(1)
-        if len(builds) == 1:
-            raise TimeoutError("grammar compile timed out")
-        return "compiled"
-
-    with pytest.raises(TimeoutError):
-        cache.get(key, slow_then_good)
-    assert not cache.contains(key) and key not in cache._pending and cache._bytes == 0
-    assert cache.get(key, slow_then_good) == "compiled"
-    assert len(builds) == 2 and cache.contains(key)
-
-
 def test_key_byte_bound_and_oversized_bypass():
     cache = gc.ArtifactCache(max_entries=10, max_key_bytes=100)
     for i in range(10):

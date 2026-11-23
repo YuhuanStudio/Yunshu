@@ -139,7 +139,7 @@ def test_install_is_noop_off_pre_nax():
 
 
 def test_install_is_off_by_default_even_on_pre_nax(monkeypatch):
-    # experimental until the M1-M4 bitwise A/B (YUNSHU_SDPA_CHUNK decide=)
+    # opt-in lossy-class option (not bit-identical on causal masks), off by default
     monkeypatch.delenv("YUNSHU_SDPA_CHUNK", raising=False)
     sc._STATE["installed"] = False
     assert sc.install() is False

@@ -203,7 +203,7 @@ def install() -> bool:
     if _STATE["installed"] or not pre_nax_device():
         return False
     if not settings.get_bool("YUNSHU_SDPA_CHUNK"):
-        return False  # experimental until the M1-M4 bitwise A/B (see the setting's decide=)
+        return False  # opt-in: not bit-identical on causal masks (see the setting description)
     for base_name, prefix in (
         ("mlx_vlm.models.base", "mlx_vlm.models."),
         ("mlx_lm.models.base", "mlx_lm.models."),

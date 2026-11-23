@@ -211,7 +211,7 @@ const settingdesc = {
   YUNSHU_GEMMA4_ASSISTANT:
     "Text Gemma-4 models: assistant drafter directory (KV-shared speculative drafter).",
   YUNSHU_SDPA_CHUNK:
-    "M1-M4, head_dim 256: chunk the stock long-prefill attention fallback by query rows so its score tensor stays under 1 GiB (experimental).",
+    "M1-M4, head_dim 256: chunk the stock long-prefill attention fallback by query rows so its score tensor stays under 1 GiB (opt-in: not bit-identical on causal masks, about 1 bf16 ulp).",
   YUNSHU_JUMP_FORWARD:
     "Text models: emit grammar-forced structural tokens of JSON-schema output without a forward pass.",
   YUNSHU_JSON_SCHEMA_ENGINE:
