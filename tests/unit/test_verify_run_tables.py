@@ -95,3 +95,33 @@ def test_retro_records_keep_their_validity_views(tmp_path):
     assert st.db.execute(
         "select value, strict, ref, failures from retro_records"
     ).fetchone() == (90.0, 0, 1, '["pinned_versions: x"]')
+
+
+def test_job_peak_memory_and_contention_come_from_the_gpuq_record(
+    tmp_path, monkeypatch
+):
+    (tmp_path / "jobs").mkdir()
+    (tmp_path / "jobs" / "j1.json").write_text(json.dumps({"id": "j1", "priority": 3, "state": "done", "rc": 0, "started": 10.0, "ended": 70.0, "peak_gb": 58.5, "mem_gb": 70.0, "contended": True, "paused": False, "host_swap_mb": 12.0, "job_swap_mb": 0.0, "available_min_mb": 5000.0, "foreign_cpu_mean_pct": 133.0}))  # fmt: skip
+    monkeypatch.setenv("GPUQ_DIR", str(tmp_path))
+    st = ResultStore(tmp_path / "store")
+    assert (
+        runs.ingest_jobs(st.db, "r1", ["j1", "gone"]) == 1
+    )  # a pruned record is skipped
+    assert st.db.execute(
+        "select wall_s, peak_gb, mem_gb, contended, foreign_cpu_mean_pct from job_stats"
+    ).fetchone() == (60.0, 58.5, 70.0, 1, 133.0)
+    v = dict(VERDICT, jobs=["j1"])
+    runs.ingest_ab(st.db, v)
+    assert st.db.execute(
+        "select count(*) from job_stats where run_id='r1'"
+    ).fetchone() == (1,)
+
+
+def test_per_kernel_gpu_time_of_a_perop_result_lands_per_tree_and_phase(tmp_path):
+    st = ResultStore(tmp_path)
+    res = {"trees": ["/t/base", "/t/cand"], "profiles": [{"decode": {"by_kernel": {"qmv": {"ops": 10, "gpu_us": 55.5}}}, "prefill": {"by_kernel": {}}},
+                                                       {"decode": {"by_kernel": {"qmv": {"ops": 10, "gpu_us": 50.0}, "rms": {"ops": 2, "gpu_us": 1.0}}}, "prefill": {"by_kernel": {}}}]}  # fmt: skip
+    assert runs.ingest_perop(st.db, "p1", res) == 3
+    assert st.db.execute(
+        "select gpu_us from kernel_timing where tree='/t/cand' and kernel='qmv'"
+    ).fetchone() == (50.0,)
