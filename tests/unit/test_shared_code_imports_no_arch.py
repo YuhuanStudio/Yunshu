@@ -149,8 +149,8 @@ def test_row_exact_without_a_registered_provider_fails_loudly() -> None:
 
 def test_base_load_hooks_register_the_row_exact_projection() -> None:
     from yunshu_engine.arch.manifest import LoadHooks
-    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
     from yunshu_engine.blocks import linear as shared_linear
+    from yunshu_engine.kernels.omlx import row_exact_qmv
 
     previous = shared_linear._QUANTIZED_LINEAR
     try:

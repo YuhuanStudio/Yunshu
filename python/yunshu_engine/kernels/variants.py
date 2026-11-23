@@ -141,12 +141,12 @@ OPS: dict[str, Op] = {
             "row-exact packed 4-bit projections for verify windows",
             Variant(
                 "packed-nax",
-                "yunshu_engine/arch/qwen35/kernels/omlx/qwen35_packed_linear.py::PackedLinear",
+                "yunshu_engine/kernels/omlx/qwen35_packed_linear.py::PackedLinear",
                 _nax,
             ),
             Variant(
                 "row-exact-qmv",
-                "yunshu_engine/arch/qwen35/kernels/omlx/row_exact_qmv.py::rows_qmv",
+                "yunshu_engine/kernels/omlx/row_exact_qmv.py::rows_qmv",
                 _physical,
             ),
         ),

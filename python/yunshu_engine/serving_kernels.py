@@ -132,7 +132,7 @@ def _route_verify_stack(c: _Setup) -> None:
         c.model_path,
     )
     block = c.block
-    from yunshu_engine.arch.qwen35.kernels.omlx import apply as apply_verify_kernels
+    from yunshu_engine.kernels.omlx import apply as apply_verify_kernels
 
     kernels = c.kernels = apply_verify_kernels()
     # Lossless MTP decode: decode and verify share row-invariant kernels,
@@ -188,7 +188,7 @@ def _route_verify_stack(c: _Setup) -> None:
         kernels["attn_prefill"] = (
             attn_prefill.arithmetic_id() if attn_prefill.enable() else None
         )
-    from yunshu_engine.arch.qwen35.kernels import omlx as qwen35_omlx
+    from yunshu_engine.kernels import omlx as qwen35_omlx
 
     kernels["invariant"] = install_invariant(
         lm,

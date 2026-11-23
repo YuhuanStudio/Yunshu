@@ -33,8 +33,8 @@ def test_lane_layers_take_the_qmm_module_from_install(monkeypatch) -> None:
 
 
 def test_the_qwen35_family_supplies_its_omlx_kernels() -> None:
-    from yunshu_engine.arch.qwen35.kernels import omlx
-    from yunshu_engine.arch.qwen35.kernels.omlx import (
+    from yunshu_engine.kernels import omlx
+    from yunshu_engine.kernels.omlx import (
         qwen35_packed_linear,
         qwen35_verify_qmm,
     )

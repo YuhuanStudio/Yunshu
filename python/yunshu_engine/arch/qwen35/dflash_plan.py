@@ -143,7 +143,7 @@ class FastShape:
         return self._slots
 
     def gdn_forward(self, layer, state, q, k, v, a, b):
-        from yunshu_engine.arch.qwen35.kernels import gdn_replay
+        from yunshu_engine.kernels import gdn_replay
 
         g, beta = gdn_replay.gate_values(a, b, layer.A_log, layer.dt_bias)
         return gdn_replay.window(

@@ -1490,7 +1490,7 @@
       "id": "verify-forwards",
       "impls": [
         "python/yunshu_engine/arch/qwen35/tree_verify.py",
-        "python/yunshu_engine/arch/qwen35/kernels/omlx/qwen35_verify_qmm.py"
+        "python/yunshu_engine/kernels/omlx/qwen35_verify_qmm.py"
       ],
       "note": "Four verify/decode forwards for the same Qwen3.5 layers with their own GDN and attention handling.",
       "unify": "One packed row forward parameterized by window shape (chain, tree, ragged rows)."
@@ -1566,7 +1566,7 @@
     "python/yunshu_engine/kernels/arming.py": "armed lane state (stock rows, group-sum policy and reuse) read through one scoped accessor (route table R4)",
     "python/yunshu_engine/kernels/buffer_cache.py": "prefill buffer cache (batch runner)",
     "python/yunshu_engine/kernels/cache_restore.py": "APC restore kernels",
-    "python/yunshu_engine/arch/qwen35/kernels/omlx": "oMLX verify kernel package (omlx.apply; spec family)",
+    "python/yunshu_engine/kernels/omlx": "oMLX verify kernel package (omlx.apply; spec family)",
     "python/yunshu_engine/kernels/tensorfold": "TensorFold lane kernels (lane_linear)",
     "python/yunshu_engine/cache_prefill.py": "prefill cache install",
     "python/yunshu_engine/cache_observation.py": "cache observation",
@@ -1591,7 +1591,7 @@
     "python/yunshu_engine/kernels/attn_prefill.py": "prefill_kernels",
     "python/yunshu_engine/arch/qwen4/kernels/qsa_sparse_prefill.py": "prefill_kernels",
     "python/yunshu_engine/arch/qwen4/kernels/qsa_decode_strided.py": "Flash-Next QSA sparse attention for decode, verify and prefill rows reading the KV cache through its strides (no K / V copies); installed for every Flash-Next model by arch/qwen4/hooks.py as an explicit replacement of the upstream function (vendor.json patches); not a family-optional feature.",
-    "python/yunshu_engine/arch/qwen35/kernels/gdn_replay.py": "The one partial-accept GDN replay kernel (state and conv tail) shared by the tree verify and the DFlash fast tree; bit-identical to the two copies it replaced (pu3_replay_digest.py); not a family-optional feature.",
+    "python/yunshu_engine/kernels/gdn_replay.py": "The one partial-accept GDN replay kernel (state and conv tail) shared by the tree verify and the DFlash fast tree; bit-identical to the two copies it replaced (pu3_replay_digest.py); not a family-optional feature.",
     "python/yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py": "Flash-Next attention prologue (q / k RMSNorm + MRoPE in one kernel after the mean-of-squares, bit-identical to upstream); installed for every Flash-Next model by arch/qwen4/hooks.py as an explicit replacement of the upstream method (vendor.json patches); not a family-optional feature.",
     "python/yunshu_engine/arch/qwen4/kernels/qwen4_attn_epilogue.py": "Flash-Next attention output gate (transpose + sigmoid + multiply in one launch for decode / verify windows, bit-identical to upstream): upstream's dense and sparse attention methods rebuilt from their own source with that line replaced, installed on the Qwen4 forward class by arch/qwen4/hooks.py (vendor.json patches); not a family-optional feature.",
     "python/yunshu_engine/arch/qwen4/kernels/qsa_fused_select.py": "Flash-Next QSA indexer block selection as one kernel after the score matmul (same picks as the upstream argpartition chain, ties to the higher index); installed for every Flash-Next model by arch/qwen4/hooks.py as an explicit replacement of the upstream method (vendor.json patches); not a family-optional feature.",
@@ -1603,17 +1603,17 @@
     "python/yunshu_engine/arch/qwen4/dflash.py": "Flash-Next mixed layer capture adapter on its existing invariant forward; qwen4 native MTP retains full hyper-state.",
     "python/yunshu_engine/arch/qwen4/norms.py": "Read legacy direct-gamma and residual Qwen4 norm formats; ordinary GDN/vision RMSNorm tensors are unchanged; MTP inherits base convention.",
     "python/yunshu_engine/round_driver": "RoundDriver package (driver cells); arch/qwen4/native_chain.py::native_chain_forward (moved out of round_driver, no longer a round_driver file) is an unadmitted Flash-Next HC/QSA/PLE/MoE primitive pending native MTP lifecycle gates",
-    "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/module_cache.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
-    "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/moe_verify_gather.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
-    "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_gdn_prework.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
-    "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_gdn_verify_fused.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
-    "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/qwen35_verify_qmm.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
-    "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/row_exact_qmv.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
-    "python/yunshu_engine/arch/qwen35/kernels/omlx_q4/__init__.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
+    "python/yunshu_engine/kernels/omlx_q4/module_cache.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
+    "python/yunshu_engine/kernels/omlx_q4/moe_verify_gather.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
+    "python/yunshu_engine/kernels/omlx_q4/qwen35_gdn_prework.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
+    "python/yunshu_engine/kernels/omlx_q4/qwen35_gdn_verify_fused.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
+    "python/yunshu_engine/kernels/omlx_q4/qwen35_verify_qmm.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
+    "python/yunshu_engine/kernels/omlx_q4/row_exact_qmv.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
+    "python/yunshu_engine/kernels/omlx_q4/__init__.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
     "python/yunshu_engine/kernels/gpu_probe.py": "GPU capability probes (device, tensor-op support) asked of the GPU, not the caller's default device",
     "python/yunshu_engine/kernels/variants.py": "the per-op hardware variant table {nax, simd | declared fallback}, the plan selected once at load and the APC arithmetic key composition (docs/research/modv2/HW_VARIANTS.md)",
     "python/yunshu_engine/kernels/swiglu_xsum.py": "SwiGLU + down-projection group sums in one launch on the batch verify MLP (dflash_fast.Verifier._feed_forward -> _swiglu_down; the lane_linear down projection's sums); see lane_linear",
-    "python/yunshu_engine/arch/qwen35/kernels/_variant.py": "loads one vendored kernel source as a second module with its own state (PU-2 merge of the oMLX and oMLX-q4 trees)"
+    "python/yunshu_engine/kernels/_variant.py": "loads one vendored kernel source as a second module with its own state (PU-2 merge of the oMLX and oMLX-q4 trees)"
   },
   "settings": {
     "YUNSHU_QWEN4_PREFILL_STEP": "prefill_stride_rule",

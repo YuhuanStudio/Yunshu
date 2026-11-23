@@ -10,7 +10,7 @@ import sys
 import mlx.core as mx
 import mlx.nn as nn
 
-from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv as rq
+from yunshu_engine.kernels.omlx import row_exact_qmv as rq
 
 SHAPES = [(128, 8, 64, n) for n in (64, 192, 2048, 6144, 12288)] + [
     (128, 4, 64, 4096),

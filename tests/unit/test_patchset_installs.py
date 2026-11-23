@@ -231,7 +231,7 @@ def test_blocks_kv_uninstall_restores_attention_call():
     assert lang.Qwen3_5Attention.__dict__["__call__"] is stock
 
 
-_OMLX = "yunshu_engine.arch.qwen35.kernels.omlx"
+_OMLX = "yunshu_engine.kernels.omlx"
 _VERIFIER = "mlx_vlm.models.qwen3_5.speculative_verifier:Qwen3_5BatchInvariantForward"
 
 

@@ -60,9 +60,9 @@ def run(out_path: str) -> int:
     import mlx.core as mx
     import mlx.nn as nn
 
-    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm as qmm
-    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
     from yunshu_engine.blocks.linear import LaneLinear, eligible
+    from yunshu_engine.kernels.omlx import qwen35_verify_qmm as qmm
+    from yunshu_engine.kernels.omlx import row_exact_qmv
 
     results = []
     for name, k, n, bits, group in SHAPES:

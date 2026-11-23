@@ -116,9 +116,7 @@ def test_gdn_prefill_norm_scale_width_is_counted(monkeypatch):
 def test_row_exact_qmv_per_row_fallback_is_counted(variant):
     import importlib
 
-    mod = importlib.import_module(
-        f"yunshu_engine.arch.qwen35.kernels.{variant}.row_exact_qmv"
-    )
+    mod = importlib.import_module(f"yunshu_engine.kernels.{variant}.row_exact_qmv")
     n, k = 16, 64
 
     class FakeLinear:
@@ -138,9 +136,7 @@ def test_row_exact_qmv_per_row_fallback_is_counted(variant):
 def test_verify_qmm_no_route_is_counted(monkeypatch, variant):
     import importlib
 
-    mod = importlib.import_module(
-        f"yunshu_engine.arch.qwen35.kernels.{variant}.qwen35_verify_qmm"
-    )
+    mod = importlib.import_module(f"yunshu_engine.kernels.{variant}.qwen35_verify_qmm")
     monkeypatch.setattr(nn.QuantizedLinear, "__call__", _STOCK_QL_CALL)
     monkeypatch.setattr(
         nn.QuantizedLinear, "_omlx_verify_qmm_patched", False, raising=False
@@ -160,7 +156,7 @@ def test_verify_qmm_no_route_is_counted(monkeypatch, variant):
 
 
 def test_qwen4_gdn_prework_fallback_is_counted():
-    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_gdn_prework as prework
+    from yunshu_engine.kernels.omlx import qwen35_gdn_prework as prework
 
     prework._note_qwen4_fallback(
         SimpleNamespace(), mx.zeros((1, 1, 2560), dtype=mx.bfloat16)
@@ -187,9 +183,7 @@ def test_qwen4_gdn_verify_fallback_is_counted():
 def test_moe_verify_gather_unsupported_is_counted(variant):
     import importlib
 
-    mod = importlib.import_module(
-        f"yunshu_engine.arch.qwen35.kernels.{variant}.moe_verify_gather"
-    )
+    mod = importlib.import_module(f"yunshu_engine.kernels.{variant}.moe_verify_gather")
     switch = SimpleNamespace(
         gate_up_proj=SimpleNamespace(bits=3, group_size=64),
         down_proj=SimpleNamespace(bits=3, group_size=64),
@@ -205,7 +199,7 @@ def test_moe_verify_gather_unsupported_is_counted(variant):
 def test_verify_sdpa_split_unsupported_is_counted(monkeypatch):
     from mlx_vlm.models.qwen3_5 import language as q35_lang
 
-    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_sdpa_split as split
+    from yunshu_engine.kernels.omlx import qwen35_verify_sdpa_split as split
 
     def stock(*args, **kwargs):
         return "stock"
@@ -230,8 +224,8 @@ def test_verify_sdpa_split_unsupported_is_counted(monkeypatch):
 
 
 def test_batch_invariant_sg8_miss_is_counted(monkeypatch):
-    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm
     from yunshu_engine.kernels import batch_invariant
+    from yunshu_engine.kernels.omlx import qwen35_verify_qmm
 
     monkeypatch.setitem(batch_invariant._STATE, "active", True)
     monkeypatch.setitem(

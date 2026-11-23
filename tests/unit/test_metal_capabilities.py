@@ -61,14 +61,14 @@ def test_lane_probe_rejects_wrong_row_invariant_arithmetic(monkeypatch, fresh_ce
     ["applegpu_g13g", "applegpu_g14g", "applegpu_g15s", "applegpu_g16s", "unknown"],
 )
 def test_pre_nax_architectures_decline_packed_kernels(monkeypatch, arch):
-    from yunshu_engine.arch.qwen35.kernels import omlx
+    from yunshu_engine.kernels import omlx
 
     _device(monkeypatch, arch, name="Apple M3 Max")
     assert not omlx.is_nax_available()
 
 
 def test_nax_requires_the_installed_metallib(monkeypatch):
-    from yunshu_engine.arch.qwen35.kernels import omlx
+    from yunshu_engine.kernels import omlx
 
     _device(monkeypatch, "applegpu_g17s", lib=False)
     assert not omlx.is_nax_available()
@@ -98,7 +98,7 @@ def test_floating_verify_projection_equals_serial_decode(monkeypatch):
         monkeypatch.setattr(cls, name, getattr(cls, name))
     monkeypatch.setattr(nn.QuantizedLinear, "__call__", nn.QuantizedLinear.__call__)
     monkeypatch.setattr(batch_invariant, "_STATE", {"installed": False, "active": True})
-    from yunshu_engine.arch.qwen35.kernels import omlx
+    from yunshu_engine.kernels import omlx
 
     batch_invariant.install(
         SimpleNamespace(named_modules=lambda: []),

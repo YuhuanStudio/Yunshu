@@ -731,7 +731,7 @@ def pack_model(model: Any) -> int:
     Returns the number of replaced layers. Must run on the MLX executor
     thread after the weights are materialized.
     """
-    from yunshu_engine.arch.qwen35.kernels.omlx import _sync_and_clear_cache
+    from yunshu_engine.kernels.omlx import _sync_and_clear_cache
 
     language = getattr(model, "language_model", model)
     inner = getattr(language, "model", None)
@@ -810,7 +810,7 @@ def enabled(model: Any, mtp_engaged: bool = False) -> bool:
     if "moe" in module and not mtp_engaged:
         return False
     try:
-        from yunshu_engine.arch.qwen35.kernels.omlx import is_nax_available
+        from yunshu_engine.kernels.omlx import is_nax_available
 
         return bool(is_nax_available())
     except Exception:

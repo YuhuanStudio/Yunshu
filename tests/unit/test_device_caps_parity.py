@@ -82,7 +82,7 @@ def with_caps(monkeypatch):
 
 
 def test_omlx_is_nax_available_equals_the_old_rule_everywhere(with_caps):
-    from yunshu_engine.arch.qwen35.kernels.omlx import is_nax_available
+    from yunshu_engine.kernels.omlx import is_nax_available
 
     for arch, name, os, lib in GRID:
         with_caps(_caps(arch, name, os, lib))

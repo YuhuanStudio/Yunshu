@@ -11,7 +11,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-REL = "python/yunshu_engine/arch/qwen35/kernels/omlx/qwen35_verify_qmm.py"
+REL = "python/yunshu_engine/kernels/omlx/qwen35_verify_qmm.py"
 ANCHOR = "    def patched_call(self, x):\n"
 EDITS = {
     "noop_kernel": ANCHOR

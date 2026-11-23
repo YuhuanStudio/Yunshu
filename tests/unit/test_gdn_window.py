@@ -5,7 +5,7 @@ import mlx.core as mx
 import pytest
 
 from yunshu_engine.arch.qwen35.dflash_plan import FastShape
-from yunshu_engine.arch.qwen35.kernels import gdn_replay
+from yunshu_engine.kernels import gdn_replay
 
 HK, HV, DK, DV = 2, 4, 128, 64
 

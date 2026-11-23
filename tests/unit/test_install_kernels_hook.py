@@ -2,7 +2,7 @@
 
 from yunshu_engine.arch import registry
 from yunshu_engine.arch.manifest import LoadHooks
-from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_sdpa_split as seam
+from yunshu_engine.kernels.omlx import qwen35_verify_sdpa_split as seam
 
 
 def test_default_hooks_reset_the_seam_flag(monkeypatch):

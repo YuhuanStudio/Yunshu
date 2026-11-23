@@ -26,7 +26,7 @@ Release builds also distribute `mlx` wheels (MIT, Apple copyright; the wheel car
 
 `nax_prefill.py`, `nax_raw.py` and `nax_gather.py` reuse installed MLX 0.32.3 Metal headers (Apple copyright, MIT) at tag `v0.32.3`, including `quantized_nax.h` and `steel/gemm/nax.h`. It preserves their dequantizer, NAX MAC and K accumulation, replacing only the global input loader for the lane layout and choosing measured M tiles. Runtime expansion preserves the original header copyright notices; source provenance is recorded in `vendor.json`.
 
-## oMLX — `python/yunshu_engine/arch/qwen35/kernels/omlx/`
+## oMLX — `python/yunshu_engine/kernels/omlx/`
 
 Qwen3.5-family MTP verify kernels (`qwen35_verify_qmm.py`, `qwen35_gdn_prework.py`,
 `qwen35_gdn_verify_fused.py`, `qwen35_verify_sdpa_split.py`, `qwen35_packed_linear.py`,
@@ -225,7 +225,7 @@ Modified for Yunshu: MLX custom kernels over MLX affine and Yunshu tiled quantiz
 MLX-stream shared-event bridge, calibration kept in a file. Enabled only by
 `YUNSHU_ANE_FFN_SPLIT=splash` (off by default; lossy). The Apache-2.0 license is reproduced in
 this repository's LICENSE.
-## oMLX Qwen4 kernels — `python/yunshu_engine/arch/qwen35/kernels/omlx_q4/`
+## oMLX Qwen4 kernels — `python/yunshu_engine/kernels/omlx_q4/`
 
 `module_cache.py`, `moe_verify_gather.py`, `qwen35_gdn_prework.py`, `qwen35_gdn_verify_fused.py`, `qwen35_verify_qmm.py`
 and `row_exact_qmv.py` are copied verbatim from https://github.com/jundot/omlx at commit `125ca6819ed78212cacdf70fbbbfb25c25dd5f3f`

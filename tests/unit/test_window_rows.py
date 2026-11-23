@@ -15,7 +15,7 @@ K, N = 1024, 1024
 
 @pytest.fixture(autouse=True)
 def installed(monkeypatch):
-    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
+    from yunshu_engine.kernels.omlx import row_exact_qmv
 
     monkeypatch.setattr(
         shared_linear, "_QUANTIZED_LINEAR", row_exact_qmv.quantized_linear
@@ -122,7 +122,7 @@ def test_tied_quantized_head_window_equals_one_token_calls():
 
 
 def test_quad_k_layout_takes_the_quad_tile_not_a_per_row_fallback():
-    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
+    from yunshu_engine.kernels.omlx import row_exact_qmv
 
     lin, x = (
         _qlinear(k=64, n=256),

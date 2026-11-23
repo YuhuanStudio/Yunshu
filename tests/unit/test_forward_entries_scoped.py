@@ -161,9 +161,6 @@ def test_the_runner_build_and_warm_up_run_inside_the_load_scope():
 
 def test_a_b_a_family_switch_gives_each_forward_its_own_switch_values():
     """Jobs A, B, A on one executor thread: each sees its own family's values for every bound switch (B's all differ)."""
-    from yunshu_engine.arch.qwen35.kernels.omlx import (
-        qwen35_verify_sdpa_split as seam,
-    )
     from yunshu_engine.blocks import kv
     from yunshu_engine.kernels import (
         arming,
@@ -171,6 +168,9 @@ def test_a_b_a_family_switch_gives_each_forward_its_own_switch_values():
         batch_invariant,
         gdn_prefill,
         nax_prefill,
+    )
+    from yunshu_engine.kernels.omlx import (
+        qwen35_verify_sdpa_split as seam,
     )
 
     scope.reset()

@@ -131,3 +131,17 @@ def test_probe_source_does_not_read_model_type_or_module_name():
     assert "model_type" not in strings
     assert "model_type" not in source
     assert "__name__ ==" not in source
+
+
+def test_rotary_emb_counts_as_the_rope_module():
+    # mlx_vlm Qwen3_5Attention (the 27B): q/k/v/o_proj, q_norm, k_norm and ``rotary_emb`` (no ``rope``)
+    qwen35 = SimpleNamespace(
+        q_proj=1, k_proj=1, v_proj=1, o_proj=1, q_norm=1, k_norm=1, rotary_emb=1
+    )
+    got = attention_kind(qwen35, {"layer_types": ["full_attention"]}, 0)
+    assert got.kind == "qk_norm_gqa" and not got.unsupported
+
+
+def test_a_module_with_neither_rope_name_is_still_other():
+    bare = SimpleNamespace(q_proj=1, k_proj=1, v_proj=1, o_proj=1)
+    assert "rope" in attention_kind(bare, {}, 0).unsupported

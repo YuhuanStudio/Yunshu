@@ -52,7 +52,7 @@ def probe(layouts: Counter, rows_max: int) -> int:
     import mlx.core as mx
     import mlx.nn as nn
 
-    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
+    from yunshu_engine.kernels.omlx import row_exact_qmv
 
     bad = 0
     for (mode, bits, group, n, k), count in sorted(layouts.items()):

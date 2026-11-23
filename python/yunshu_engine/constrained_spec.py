@@ -235,8 +235,8 @@ def exact_verify(request=None, guide=None):
     ):
         yield
         return
-    from yunshu_engine.arch.qwen35.kernels import omlx
-    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm as qmm
+    from yunshu_engine.kernels import omlx
+    from yunshu_engine.kernels.omlx import qwen35_verify_qmm as qmm
 
     active = batch_invariant._STATE["active"]
     serial = _SERIAL_VERIFY

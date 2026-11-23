@@ -10,7 +10,11 @@ from typing import Any
 
 from yunshu_engine.arch.plan import BlockChoice
 
-_PROJ_ROPE = ("q_proj", "k_proj", "v_proj", "o_proj", "rope")
+_PROJECTIONS = ("q_proj", "k_proj", "v_proj", "o_proj")
+_ROPE_NAMES = (
+    "rope",
+    "rotary_emb",
+)  # mlx-lm spells it rope, mlx-vlm Qwen3_5Attention rotary_emb
 
 
 def _layer_type(cfg: dict[str, Any], index: int) -> str | None:
@@ -40,7 +44,9 @@ def attention_kind(module: Any, cfg: dict[str, Any], index: int) -> BlockChoice:
     # (d) no attention module at all, or one missing a projection / rope (names as dense.unsupported spells them).
     if module is None:
         return BlockChoice("other", unsupported="no attention module")
-    missing = [name for name in _PROJ_ROPE if not hasattr(module, name)]
+    missing = [name for name in _PROJECTIONS if not hasattr(module, name)]
+    if not any(hasattr(module, name) for name in _ROPE_NAMES):
+        missing.append("rope")
     if missing:
         return BlockChoice("other", unsupported=f"attention lacks {', '.join(missing)}")
     # (e) attention sinks are not served by the plain or QK-norm GQA blocks.

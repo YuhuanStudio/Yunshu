@@ -66,7 +66,7 @@ def test_switching_family_changes_the_live_values_and_the_same_family_costs_noth
 
 
 def test_row_exact_is_per_family():
-    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_sdpa_split as seam
+    from yunshu_engine.kernels.omlx import qwen35_verify_sdpa_split as seam
 
     seam.set_model_row_exact(False, family="qwen35")
     seam.set_model_row_exact(True, family="qwen4")

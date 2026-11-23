@@ -67,12 +67,11 @@ def main():
         install_selector_readout,
     )
     from yunshu_engine.arch.qwen35.dflash_tree import quantize_drafter
-    from yunshu_engine.arch.qwen35.kernels import omlx
-    from yunshu_engine.blocks import linear as lane_linear
     from yunshu_engine.blocks import kv as ragged_kv
-    from yunshu_engine.kernels import arming, gdn_prefill
+    from yunshu_engine.blocks import linear as lane_linear
+    from yunshu_engine.kernels import arming, gdn_prefill, omlx
+    from yunshu_engine.kernels import omlx as qwen35_omlx
     from yunshu_engine.kernels.batch_invariant import install, set_active
-    from yunshu_engine.arch.qwen35.kernels import omlx as qwen35_omlx
     from yunshu_engine.mrope import clear_rope_state
 
     raw_conv = d2._grouped_dynamic_convolve
@@ -146,8 +145,8 @@ def main():
     def run(ids, draft, tokens, seed=None):
         sample_kw = {}
         if seed is not None:
-            from yunshu_engine.keyed_sampling import KeyedSampler
             from yunshu_engine.batch_runner import RowParams
+            from yunshu_engine.keyed_sampling import KeyedSampler
 
             sample_kw["sampler"] = KeyedSampler(
                 RowParams(temperature=0.7, top_p=0.9, top_k=40, min_p=0.0), seed

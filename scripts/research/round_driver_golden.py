@@ -73,11 +73,11 @@ def global_state():
     from yunshu_engine.arch.qwen4 import ple_parallel
     from yunshu_engine.arch.qwen4.kernels import qwen4_gdn, tf_hc_forward
     from yunshu_engine.arch.qwen35 import mtp_lane
-    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm as omlx_q35
-    from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_verify_qmm as omlx_q4
     from yunshu_engine.blocks import kv as ragged_kv
     from yunshu_engine.blocks import window_store
     from yunshu_engine.kernels import arming, attn_prefill, batch_invariant, gdn_prefill
+    from yunshu_engine.kernels.omlx import qwen35_verify_qmm as omlx_q35
+    from yunshu_engine.kernels.omlx_q4 import qwen35_verify_qmm as omlx_q4
     from yunshu_engine.round_driver import replay
 
     # counters and cache contents move by design; only mode flags and key sets are pinned
@@ -342,11 +342,10 @@ def build(layer, model):
         from mlx_vlm.models.qwen3_5_moe.language import LanguageModel
         from scripts.research.phaseb_verify import tiny_config
 
-        from yunshu_engine.arch.qwen35.kernels import omlx
-        from yunshu_engine.arch.qwen35.kernels import omlx as qwen35_omlx
         from yunshu_engine.blocks import kv as ragged_kv
         from yunshu_engine.blocks import linear as lane_linear
-        from yunshu_engine.kernels import batch_invariant, gdn_prefill
+        from yunshu_engine.kernels import batch_invariant, gdn_prefill, omlx
+        from yunshu_engine.kernels import omlx as qwen35_omlx
 
         cfg = asdict(tiny_config())
         cfg.pop("intermediate_size")
@@ -585,8 +584,8 @@ def cache_prompt_index(prompts):
 def _capture(layer, model=None, tokens=8, device="gpu"):
     import mlx.core as mx
 
-    from yunshu_engine.round_driver.driver import Request, RoundDriver
     from yunshu_engine.batch_runner import RowParams
+    from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     mx.set_default_device(mx.cpu if device == "cpu" else mx.gpu)
     wrapper, lm, head, prompts, kernels = build(layer, model)

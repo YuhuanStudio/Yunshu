@@ -49,10 +49,9 @@ class Qwen35Hooks(SpecInstall, LoadHooks):
     def configure_mtp_lane(self, lm, drafter, kernels: dict, tokenizer) -> None:
         """Copy-row budget for the driver's MTP verify, fused residual+norm layers and a reduced draft vocabulary."""
         from yunshu_engine.arch.qwen35 import mtp_lane
-        from yunshu_engine.arch.qwen35.kernels import omlx
         from yunshu_engine.draft_vocab import DRAFT_VOCAB
         from yunshu_engine.draft_vocab import install as install_draft_vocab
-        from yunshu_engine.kernels import lane_layers
+        from yunshu_engine.kernels import lane_layers, omlx
 
         kernels["copy_rows"] = mtp_lane.set_copy_rows(
             settings.get("YUNSHU_SPEC_COPY_ROWS"),

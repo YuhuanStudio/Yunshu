@@ -47,7 +47,7 @@ def q4_only(ckpt: str) -> int:
     import mlx.core as mx
     from mlx_vlm.utils import load
 
-    from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_prework as q4
+    from yunshu_engine.kernels.omlx_q4 import qwen35_gdn_prework as q4
 
     production_start()
     model, _ = load(ckpt)
@@ -82,7 +82,7 @@ def q8_state(ckpt: str) -> int:
     from mlx.utils import tree_flatten
     from mlx_vlm.utils import load
 
-    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_gdn_prework as q8
+    from yunshu_engine.kernels.omlx import qwen35_gdn_prework as q8
 
     production_start()
     model, _ = load(ckpt)
@@ -160,8 +160,8 @@ def main(ckpt: str) -> int:
     import mlx.core as mx
     from mlx_vlm.utils import load
 
-    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_gdn_prework as q8
-    from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_prework as q4
+    from yunshu_engine.kernels.omlx import qwen35_gdn_prework as q8
+    from yunshu_engine.kernels.omlx_q4 import qwen35_gdn_prework as q4
 
     production_start()
     model, _ = load(ckpt)

@@ -23,8 +23,8 @@ def clear_group_sums() -> None:
     The packed / Flash-Next layers register every GDN block output there; only the tree-verify
     paths used to clear it, so each decode step of a driver row left its 48 layers' outputs (and
     the Metal buffers behind them) alive: ~1600 arrays per second for the life of the server."""
-    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm as q35
-    from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_verify_qmm as q4
+    from yunshu_engine.kernels.omlx import qwen35_verify_qmm as q35
+    from yunshu_engine.kernels.omlx_q4 import qwen35_verify_qmm as q4
 
     q35.clear_group_sums()
     q4.clear_group_sums()  # type: ignore[attr-defined]  # variant module is loaded at runtime

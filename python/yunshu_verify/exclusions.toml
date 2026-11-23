@@ -4798,3 +4798,35 @@ kind = "unimplemented-gap"
 reason = "text-only Omni turns use the prefix cache like any driver row; no test checks cold == hit on the Omni Thinker, and a prompt with image or audio rows bypasses the cache (speech_tap_apc_bypass)"
 owner = "line-modv2"
 expires = 2027-01-31
+
+[[exclude]]
+id = "kernel:omlx"
+kind = "unit-tested"
+reason = "the shared omlx verify / row-exact kernel library (moved from arch/qwen35/kernels in MODM M-2c); its parity and layout rules run on CPU and the engaged path is covered by the family cells that install it"
+owner = "line-modm"
+expires = 2027-01-31
+tests = ["tests/unit/test_omlx_row_exact.py::test_qmv_fast_layout_rule", "tests/unit/test_omlx_verify_kernels.py::test_apply_installs_and_is_idempotent"]
+
+[[exclude]]
+id = "kernel:omlx_q4"
+kind = "unit-tested"
+reason = "the vendored oQ4 verify kernels (moved from arch/qwen35/kernels in MODM M-2c); every module imports and the entry points exist"
+owner = "line-modm"
+expires = 2027-01-31
+tests = ["tests/unit/test_omlx_q4_import.py::test_qwen4_entry_points_exist"]
+
+[[exclude]]
+id = "kernel:gdn_replay"
+kind = "unit-tested"
+reason = "the GDN replay tail used by the fused commit (moved to kernels/ in MODM M-2c); bit-identity to the separate ops is tested"
+owner = "line-modm"
+expires = 2027-01-31
+tests = ["tests/unit/test_commit_fused_tail.py::test_fused_commit_is_bit_identical_to_the_separate_ops"]
+
+[[exclude]]
+id = "kernel:_variant"
+kind = "unit-tested"
+reason = "the omlx variant picker (moved to kernels/ in MODM M-2c); it reproduces the old NAX-availability rule on every device"
+owner = "line-modm"
+expires = 2027-01-31
+tests = ["tests/unit/test_device_caps_parity.py::test_omlx_is_nax_available_equals_the_old_rule_everywhere"]

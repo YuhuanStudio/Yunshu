@@ -65,8 +65,8 @@ def prework_source():
     values straight from the cached conv tail and the window rows leaves every
     product and sum untouched. The conv-state output is unused here, so its
     writes are dropped. Derived from omlx's qwen35_gdn_prework (Apache-2.0)."""
-    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_gdn_prework as gp
     from yunshu_engine.kernels import gdn_qk_eps
+    from yunshu_engine.kernels.omlx import qwen35_gdn_prework as gp
 
     # the q/k RMS epsilon marker is filled exactly as for the omlx kernel itself
     source = gdn_qk_eps.render(gp._SOURCE, "float(DK)")

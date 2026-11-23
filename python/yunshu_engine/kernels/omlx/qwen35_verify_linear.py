@@ -8,7 +8,7 @@ import mlx.nn as nn
 from mlx_vlm.speculative.ops import linear as verify_linear
 
 from yunshu_engine.kernels.patching import PatchSet
-from yunshu_engine.arch.qwen35.kernels.omlx import (
+from yunshu_engine.kernels.omlx import (
     qwen35_packed_linear,
     qwen35_verify_qmm,
     row_exact_qmv,

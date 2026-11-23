@@ -20,7 +20,7 @@ import numpy as np
 from yunshu_engine.arch.qwen35 import dflash_fast
 from yunshu_engine.arch.qwen35 import tree_verify as tv
 from yunshu_engine.arch.qwen35.dflash_plan import FastShape
-from yunshu_engine.arch.qwen35.kernels import gdn_replay
+from yunshu_engine.kernels import gdn_replay
 
 SHAPES = {"27b": (16, 48, 128, 128), "small": (2, 4, 128, 64)}
 PATHS = {

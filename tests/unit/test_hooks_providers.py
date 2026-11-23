@@ -9,9 +9,8 @@ from yunshu_engine.arch.manifest import LoadHooks
 from yunshu_engine.blocks import mlp as shared_mlp
 
 ROOT = Path(__file__).resolve().parents[2] / "python" / "yunshu_engine"
-# serving_kernels still imports the shared omlx kernels through arch.qwen35.kernels until the omlx move; its MTP lane is the seam here
 GUARDED = {
-    ROOT / "serving_kernels.py": ("yunshu_engine.arch.qwen35.mtp_lane",),
+    ROOT / "serving_kernels.py": ("yunshu_engine.arch.qwen35",),
     ROOT / "blocks" / "mlp.py": ("yunshu_engine.arch.qwen35", "mlx_vlm.models.qwen3_5"),
 }
 

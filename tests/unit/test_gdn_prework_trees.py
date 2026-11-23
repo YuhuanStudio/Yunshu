@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-K = ROOT / "python/yunshu_engine/arch/qwen35/kernels"
+K = ROOT / "python/yunshu_engine/kernels"
 A = (K / "omlx/qwen35_gdn_prework.py").read_text()
 B = (K / "omlx_q4/qwen35_gdn_prework.py").read_text()
 
@@ -52,7 +52,7 @@ def test_the_trees_are_not_near_copies():
 
 def test_both_trees_are_registered_upstream_tracked_code():
     text = (ROOT / "vendor.json").read_text()
-    assert "arch/qwen35/kernels/omlx" in text and "omlx_q4" in text
+    assert "kernels/omlx" in text and "omlx_q4" in text
     json.loads(text)
 
 

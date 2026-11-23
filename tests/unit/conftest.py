@@ -667,9 +667,9 @@ def family_providers():
         yield
         return
     from yunshu_engine.arch.qwen35 import tree_verify
-    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
     from yunshu_engine.blocks import linear as shared_linear
     from yunshu_engine.kernels import int8_tile, lane_virtual
+    from yunshu_engine.kernels.omlx import row_exact_qmv
 
     shared_linear.register_quantized_linear(row_exact_qmv.quantized_linear)
     int8_tile.register_tree_verify(tree_verify)

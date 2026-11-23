@@ -72,11 +72,9 @@ def test_moe_mlp_runs_each_segment_on_its_own_rows():
 
 def test_packed_projection_gate_admits_moe_only_with_engaged_mtp(monkeypatch):
     # Stock MoE stays off the packed path (measured -5% decode); an engaged MTP drafter admits it.
-    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_packed_linear as pl
+    from yunshu_engine.kernels.omlx import qwen35_packed_linear as pl
 
-    monkeypatch.setattr(
-        "yunshu_engine.arch.qwen35.kernels.omlx.is_nax_available", lambda: True
-    )
+    monkeypatch.setattr("yunshu_engine.kernels.omlx.is_nax_available", lambda: True)
 
     class Lang:
         pass

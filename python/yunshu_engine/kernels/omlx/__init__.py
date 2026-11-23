@@ -73,7 +73,7 @@ def pack_projections(model, mtp_engaged: bool = False) -> int:
     Returns the number of packed layers (0 when unsupported). Must run on the
     MLX executor thread after weights are loaded.
     """
-    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_packed_linear
+    from yunshu_engine.kernels.omlx import qwen35_packed_linear
 
     if not qwen35_packed_linear.enabled(model, mtp_engaged=mtp_engaged):
         return 0

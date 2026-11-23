@@ -1,0 +1,52 @@
+"""The adapter registry: the four FamilyAdapter objects, selected in the same order as the layer registry."""
+
+from __future__ import annotations
+
+import pytest
+
+from yunshu_engine.arch import registry
+
+mx = pytest.importorskip("mlx.core")
+pytest.importorskip("mlx_vlm")
+
+from tests.unit.test_round_driver_generic import TinyLM  # noqa: E402
+from yunshu_engine.round_driver.layer import REGISTRY  # noqa: E402
+
+
+@pytest.fixture(scope="module", autouse=True)
+def cpu():
+    previous = mx.default_device()
+    mx.set_default_device(mx.cpu)
+    yield
+    mx.set_default_device(previous)
+
+
+def test_adapters_are_the_four_families_in_selection_order():
+    assert [a.name for a in registry.adapters()] == [
+        "flash_next",
+        "qwen3_5",
+        "dense",
+        "generic",
+    ]
+
+
+def test_exactly_one_adapter_is_exclusive():
+    exclusive = [a.name for a in registry.adapters() if a.exclusive]
+    assert exclusive == ["flash_next"]
+
+
+def test_select_adapter_agrees_with_the_layer_registry():
+    from mlx_vlm.models.qwen3_5.language import LanguageModel
+    from scripts.research.phaseb_verify import tiny_config
+
+    from tests.unit.test_round_driver_flashnext import make_tiny
+
+    flash_lm, _head = make_tiny()
+    for lm in (TinyLM(), LanguageModel(tiny_config()), flash_lm):
+        assert registry.select_adapter(lm).name == REGISTRY.select(lm).name
+
+
+def test_adapter_by_name_and_unknown_name_raises():
+    assert registry.adapter("qwen3_5").name == "qwen3_5"
+    with pytest.raises(KeyError):
+        registry.adapter("nope")

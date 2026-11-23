@@ -57,16 +57,16 @@ STEMS = re.compile(
 # moves behind the registry. A new reference in a file raises its total and fails the test.
 ALLOW: dict[str, tuple[int, str]] = {
     "yunshu_engine/serving_kernels.py": (
-        3,
-        "MODM M-2c: the shared omlx verify kernels still live under arch.qwen35.kernels; the omlx move removes these",
+        1,
+        "MODM M-2c: omlx-rename drops the qwen35_ prefix of the kernel module names",
     ),
     "yunshu_engine/tree_glue.py": (
-        4,
-        "MODM M-2: qwen35 tree verify glue; moves behind the arch hook",
+        2,
+        "MODM M-2c: omlx-rename drops the qwen35_ prefix of the kernel module names",
     ),
     "yunshu_engine/constrained_spec.py": (
-        3,
-        "MODM M-2: qwen35 tree verify import; moves behind the arch hook",
+        1,
+        "MODM M-2c: omlx-rename drops the qwen35_ prefix of the kernel module names",
     ),
 }
 

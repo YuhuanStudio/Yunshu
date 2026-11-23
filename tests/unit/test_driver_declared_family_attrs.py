@@ -45,8 +45,8 @@ def test_clear_verify_state_is_a_noop_by_default_and_clears_both_tables_for_pack
 
 
 def test_clear_group_sums_clears_the_q8_and_q4_tables(monkeypatch):
-    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_qmm as q8
-    from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_verify_qmm as q4
+    from yunshu_engine.kernels.omlx import qwen35_verify_qmm as q8
+    from yunshu_engine.kernels.omlx_q4 import qwen35_verify_qmm as q4
 
     hit = []
     monkeypatch.setattr(q8, "clear_group_sums", lambda: hit.append("q8"))

@@ -185,7 +185,7 @@ class LoadHooks:
 
         Subclasses call ``super().install_kernels()`` first: the shared Qwen3.5 verify seam learns whether this
         family's dense positions verify row-exact (spec on == spec off)."""
-        from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_verify_sdpa_split
+        from yunshu_engine.kernels.omlx import qwen35_verify_sdpa_split
 
         qwen35_verify_sdpa_split.set_model_row_exact(
             self.row_exact_verify, family=self.family
@@ -195,8 +195,8 @@ class LoadHooks:
     def register_shared_providers(self) -> None:
         """The row-exact quantized projection the shared blocks call. Also reached by the text-only load, which
         never runs install_kernels: a quantized dense model would otherwise hit the fail-loud getter."""
-        from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
         from yunshu_engine.blocks import linear as shared_linear
+        from yunshu_engine.kernels.omlx import row_exact_qmv
 
         # blocks/linear.py (REF-GUARD-ARCH; kernels/window_rows reads the same registration): the row-exact projection is a family kernel;
         # registered here so every family's hooks reach it through super() before any shared call

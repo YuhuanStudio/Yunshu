@@ -31,7 +31,7 @@ _SCRIPT = textwrap.dedent(
             super().__init__()
             self.proj = q
 
-    from yunshu_engine.arch.qwen35.kernels import omlx
+    from yunshu_engine.kernels import omlx
 
     bi.install(LM(), providers=omlx.invariant_providers())
     bi.set_active(True)

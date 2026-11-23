@@ -4,7 +4,7 @@ from pathlib import Path
 
 PY = Path(__file__).resolve().parents[2] / "python" / "yunshu_engine" / "arch"
 FN = PY / "qwen4/kernels/tf_flash_next/experts.py"
-GATHERS = [PY / "qwen35/kernels/omlx/moe_verify_gather.py"]  # omlx_q4 is a stub over it
+GATHERS = [PY.parent / "kernels/omlx/moe_verify_gather.py"]  # omlx_q4 is a stub over it
 
 
 def test_flash_next_picks_experts_in_kernel():

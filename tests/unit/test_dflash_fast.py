@@ -178,7 +178,7 @@ def test_gathered_prework_reads_the_window_in_kernel():
     assert "conv_idx[" in source and "conv_prev[" in source
     assert "conv_state" not in source and "conv_out" not in source
     # the conv taps, sums and activation lines are the omlx kernel's own
-    from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_gdn_prework as gp
+    from yunshu_engine.kernels.omlx import qwen35_gdn_prework as gp
 
     for line in (
         "acc += float(xv) * float(conv_w[channel * 4 + tap]);",

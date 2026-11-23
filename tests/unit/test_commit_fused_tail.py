@@ -6,7 +6,7 @@ import mlx.core as mx
 import pytest
 
 from yunshu_engine.arch.qwen35 import tree_verify as tv
-from yunshu_engine.arch.qwen35.kernels import gdn_replay
+from yunshu_engine.kernels import gdn_replay
 
 HK, HV, DK, DV, W = 2, 4, 128, 64, 16
 

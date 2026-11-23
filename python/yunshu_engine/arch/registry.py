@@ -14,9 +14,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from .manifest import ApcCapacity, Feature, LoadHooks, Traits
+
+if TYPE_CHECKING:
+    from .adapter import FamilyAdapter
 
 
 def _qwen4_types() -> tuple[str, ...]:
@@ -86,6 +89,35 @@ def declaration(attr: str, model_type: str | None) -> object | None:
         return None
     table = getattr(load(name), attr, {})
     return table.get(mt) or table.get(mt.removesuffix("_text"))
+
+
+# the selection order of the round driver's layers (the same order as arch/formats/layers.py "order")
+ADAPTER_ORDER = ("qwen4", "qwen35", "dense", "generic")
+
+
+def adapters() -> tuple[FamilyAdapter, ...]:
+    """The four family adapters, in selection order (imported lazily, one arch package at a time)."""
+    return tuple(
+        importlib.import_module(f"{__package__}.{n}.adapter").ADAPTER
+        for n in ADAPTER_ORDER
+    )
+
+
+def adapter(name: str) -> FamilyAdapter:
+    """The adapter whose ``name`` is ``name`` (for example ``"qwen3_5"`` or ``"flash_next"``)."""
+    for a in adapters():
+        if a.name == name:
+            return a
+    known = ", ".join(a.name for a in adapters())
+    raise KeyError(f"unknown adapter {name!r}; known: {known}")
+
+
+def select_adapter(lm) -> FamilyAdapter:
+    """The first adapter (in ``ADAPTER_ORDER``) whose probe claims ``lm``."""
+    for a in adapters():
+        if a.probe(lm):
+            return a
+    raise RuntimeError("no round-driver layer supports this model")
 
 
 def apc_capacity(config: dict | None) -> ApcCapacity | None:

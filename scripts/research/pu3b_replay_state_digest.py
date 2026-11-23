@@ -15,8 +15,8 @@ from types import SimpleNamespace
 
 import mlx.core as mx
 
-from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_gdn_verify_fused as a
-from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_verify_fused as b
+from yunshu_engine.kernels.omlx import qwen35_gdn_verify_fused as a
+from yunshu_engine.kernels.omlx_q4 import qwen35_gdn_verify_fused as b
 
 SHAPES = {"27b": (16, 48, 128, 128), "small": (2, 4, 128, 64)}
 WIDTHS = (2, 5, 8, 16)

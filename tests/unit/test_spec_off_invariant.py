@@ -34,8 +34,8 @@ def _build(monkeypatch, model_type, lanes=True):
         "choose",
         lambda *a, **k: spec_select.SpecChoice("none", None, "off"),
     )
-    import yunshu_engine.arch.qwen35.kernels.omlx as omlx
     import yunshu_engine.kernels.batch_invariant as bi
+    import yunshu_engine.kernels.omlx as omlx
     import yunshu_engine.kernels.tensorfold.lane_qmm as qmm
     from yunshu_engine.kernels import buffer_cache
 

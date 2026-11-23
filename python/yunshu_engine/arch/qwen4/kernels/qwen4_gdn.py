@@ -60,7 +60,7 @@ def _split_in_rows(prework: Any, projections: Any) -> Any:
 
 
 def _build_plan(module: Any) -> Any:
-    from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_prework as prework
+    from yunshu_engine.kernels.omlx_q4 import qwen35_gdn_prework as prework
 
     plan = prework._build_qwen4_verify_plan(module)
     if plan is not None:
@@ -115,7 +115,7 @@ def _build_plan(module: Any) -> Any:
 
 def plan_for(layer: Any) -> Any:
     """Cached verify plan of one GDN layer (uniform-format layers use oMLX's stacked plan)."""
-    from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_prework as prework
+    from yunshu_engine.kernels.omlx_q4 import qwen35_gdn_prework as prework
 
     if not prework._is_qwen4_gdn(layer):
         return None
@@ -125,7 +125,7 @@ def plan_for(layer: Any) -> Any:
 def gated_delta(
     verifier: Any, layer: Any, inputs: Any, mask: Any, cache: Any, original: Any
 ) -> Any:
-    from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_prework as prework
+    from yunshu_engine.kernels.omlx_q4 import qwen35_gdn_prework as prework
 
     length = int(inputs.shape[1]) if getattr(inputs, "ndim", 0) == 3 else 0
     row_ok = _row_ok(inputs, mask, cache)
@@ -162,7 +162,7 @@ def gated_delta(
 
 def _row_ok(inputs: Any, mask: Any, cache: Any) -> bool:
     """The window of one row may take the fused verify plan (``gated_delta``'s gate); per call: it reads the row count, mask and cache state."""
-    from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_prework as prework
+    from yunshu_engine.kernels.omlx_q4 import qwen35_gdn_prework as prework
 
     length = int(inputs.shape[1]) if getattr(inputs, "ndim", 0) == 3 else 0
     return (
@@ -191,8 +191,8 @@ def gated_delta_rows(
     weights are read once per step instead of once per row; the fused step runs per row on its state.
     Rows the plan does not admit, or a pack wider than the projection tile, take ``gated_delta`` per row.
     """
-    from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_prework as prework
-    from yunshu_engine.arch.qwen35.kernels.omlx_q4.row_exact_qmv import (  # type: ignore[attr-defined]  # variant module is loaded at runtime
+    from yunshu_engine.kernels.omlx_q4 import qwen35_gdn_prework as prework
+    from yunshu_engine.kernels.omlx_q4.row_exact_qmv import (  # type: ignore[attr-defined]  # variant module is loaded at runtime
         MAX_ROWS as QMV_ROWS,
     )
 
@@ -225,6 +225,6 @@ def gated_delta_rows(
 
 def install_cache_patch() -> bool:
     """Teach ArraysCache transactions the ``deferred`` recurrent-state record (idempotent)."""
-    from yunshu_engine.arch.qwen35.kernels.omlx_q4 import qwen35_gdn_verify_fused
+    from yunshu_engine.kernels.omlx_q4 import qwen35_gdn_verify_fused
 
     return bool(cast(Any, qwen35_gdn_verify_fused).apply_arrays_cache_replay_patch())

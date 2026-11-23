@@ -10,7 +10,7 @@ from types import ModuleType
 
 import pytest
 
-from yunshu_engine.arch.qwen35.kernels._variant import load_variant
+from yunshu_engine.kernels._variant import load_variant
 
 PREFIX = "vlpkg_"
 
@@ -41,7 +41,7 @@ def _build(root: Path) -> None:
     )
     _write(
         root / "vlpkg_b" / "body.py",
-        "from yunshu_engine.arch.qwen35.kernels._variant import load_variant\n"
+        "from yunshu_engine.kernels._variant import load_variant\n"
         f"load_variant(__name__, 'vlpkg_a', 'body', variant='q4', base_dir={str(root)!r})\n",
     )
 
@@ -102,7 +102,7 @@ def test_variant_kernels_get_a_distinct_name(tree: Path) -> None:
     _write(tree / "vlpkg_b" / "__init__.py", "")
     _write(
         tree / "vlpkg_b" / "kern.py",
-        "from yunshu_engine.arch.qwen35.kernels._variant import load_variant\n"
+        "from yunshu_engine.kernels._variant import load_variant\n"
         f"load_variant(__name__, 'vlpkg_a', 'kern', variant='q4', base_dir={str(tree)!r})\n",
     )
     importlib.invalidate_caches()

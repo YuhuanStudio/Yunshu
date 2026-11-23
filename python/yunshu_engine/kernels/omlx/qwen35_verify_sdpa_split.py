@@ -43,7 +43,7 @@ import struct
 
 import mlx.core as mx
 
-from yunshu_engine.arch.qwen35.kernels.omlx.qwen35_verify_qmm import is_row_exact_armed
+from yunshu_engine.kernels.omlx.qwen35_verify_qmm import is_row_exact_armed
 from yunshu_engine.kernels import gpu_probe, scope
 from yunshu_engine.kernels.patching import PatchSet
 

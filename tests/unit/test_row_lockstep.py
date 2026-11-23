@@ -13,8 +13,8 @@ from yunshu_engine.kernels import row_lockstep, window_rows  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def _installed(monkeypatch):
-    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv
     from yunshu_engine.blocks import linear as shared_linear
+    from yunshu_engine.kernels.omlx import row_exact_qmv
 
     monkeypatch.setattr(
         shared_linear, "_QUANTIZED_LINEAR", row_exact_qmv.quantized_linear
@@ -237,8 +237,8 @@ def test_quad_k_rows_share_through_the_registered_hooks(k, bits, group, monkeypa
     """STOCK_QUAD_K lifted for row lockstep: a K 64/128 layer (glm5 8-bit g64 K=128) is eligible through the real load-hook
     registration, runs the quad tile (engagement counter), is not counted as declined, and each row equals the one-row call."""
     from yunshu_engine.arch import registry
-    from yunshu_engine.arch.qwen35.kernels.omlx import row_exact_qmv as rq
     from yunshu_engine.blocks import linear as shared_linear
+    from yunshu_engine.kernels.omlx import row_exact_qmv as rq
 
     monkeypatch.setattr(shared_linear, "_QUANTIZED_LINEAR", None)
     monkeypatch.setattr(shared_linear, "_QUANTIZED_SUPPORTED", None)

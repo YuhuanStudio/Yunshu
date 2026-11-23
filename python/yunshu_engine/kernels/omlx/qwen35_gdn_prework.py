@@ -41,10 +41,10 @@ import mlx.nn as nn
 
 from yunshu_engine.kernels import gdn_flavor
 from yunshu_engine.kernels.patching import PatchSet
-from yunshu_engine.arch.qwen35.kernels.omlx import qwen35_gdn_verify_fused
-from yunshu_engine.arch.qwen35.kernels.omlx.module_cache import cached_per_module
-from yunshu_engine.arch.qwen35.kernels.omlx.qwen35_verify_qmm import is_row_exact_armed
-from yunshu_engine.arch.qwen35.kernels.omlx.row_exact_qmv import one_row_qmv, rows_qmv
+from yunshu_engine.kernels.omlx import qwen35_gdn_verify_fused
+from yunshu_engine.kernels.omlx.module_cache import cached_per_module
+from yunshu_engine.kernels.omlx.qwen35_verify_qmm import is_row_exact_armed
+from yunshu_engine.kernels.omlx.row_exact_qmv import one_row_qmv, rows_qmv
 from yunshu_engine.kernels import gdn_qk_eps
 
 is_qwen4_module_name = functools.partial(gdn_flavor.is_flavor_module_name, "qwen4")
