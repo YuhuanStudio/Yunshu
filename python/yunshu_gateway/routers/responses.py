@@ -1312,8 +1312,12 @@ _bg_tasks: set = set()
 
 def _register_bg_stream(response_id: str, bg: _BgStream) -> None:
     _BG_STREAMS[response_id] = bg
-    while len(_BG_STREAMS) > _BG_STREAMS_MAX:
-        _BG_STREAMS.popitem(last=False)
+    # Evict the oldest FINISHED streams only: dropping a live one makes a reconnect 404.
+    for rid in list(_BG_STREAMS):
+        if len(_BG_STREAMS) <= _BG_STREAMS_MAX:
+            break
+        if _BG_STREAMS[rid].done and rid != response_id:
+            del _BG_STREAMS[rid]
 
 
 def _honor_stored_cancel(response_id: str, tracked) -> None:
@@ -1325,6 +1329,21 @@ def _honor_stored_cancel(response_id: str, tracked) -> None:
     if tracked is not None and cur is not None and cur.get("status") == "cancelled":
         tracked.cancelled = True
         tracked.cancel_event.set()
+
+
+def _error_from_body(body: bytes) -> dict:
+    """The real error of an error JSONResponse, as ``_mark_failed`` kwargs ({} if unparseable)."""
+    try:
+        err = json.loads(body).get("error")
+    except (ValueError, AttributeError):
+        return {}
+    if not isinstance(err, dict) or not err.get("message"):
+        return {}
+    return {
+        "message": str(err["message"]),
+        "code": str(err.get("code") or "invalid_request_error"),
+        "etype": str(err.get("type") or "invalid_request_error"),
+    }
 
 
 async def _start_background_response(req: ResponsesRequest, request: Request):
@@ -1357,7 +1376,11 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
         _register_bg_stream(response_id, bg)
     detached = _DetachedRequest(request)
 
-    def _mark_failed():
+    def _mark_failed(
+        message: str = "background generation failed",
+        code: str = "internal_error",
+        etype: str = "server_error",
+    ):
         cur = _get_stored_response(response_id)
         if cur is not None and cur.get("status") == "cancelled":
             return  # a cancel already ended it; the engine's cancel exception is not a failure
@@ -1368,9 +1391,9 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
                 "status": "failed",
                 "completed_at": int(time.time()),
                 "error": {
-                    "message": "background generation failed",
-                    "type": "server_error",
-                    "code": "internal_error",
+                    "message": message,
+                    "type": etype,
+                    "code": code,
                 },
             },
         )
@@ -1417,6 +1440,7 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
             _in = dict(cur)
             _in["status"] = "in_progress"
             _store_response(response_id, _in)
+        err_info: dict = {}
         try:
             request.state._forced_response_id = response_id
             req2 = req.model_copy(update={"background": False, "store": True})
@@ -1429,21 +1453,24 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
                 finally:
                     with contextlib.suppress(Exception):
                         await res.body_iterator.aclose()
-            elif bg is not None and res is not None:
-                await bg.push(
-                    b"event: error\ndata: "
-                    + bytes(getattr(res, "body", b"{}"))
-                    + b"\n\n"
-                )
+            elif res is not None:
+                body = bytes(getattr(res, "body", b"{}"))
+                if bg is not None:
+                    await bg.push(b"event: error\ndata: " + body + b"\n\n")
+                err_info = _error_from_body(body)
             # create_response stores the terminal payload under response_id (store=True).
             # If it returned an error JSONResponse without storing, the entry is still
             # queued/in_progress → surface a failed status instead of hanging.
             final = _get_stored_response(response_id)
             if final is None or final.get("status") in ("queued", "in_progress"):
-                _mark_failed()
+                _mark_failed(**err_info)
         except Exception:
             logger.error("background response generation failed", exc_info=True)
             _mark_failed()
+        except asyncio.CancelledError:
+            # shutdown / task cancel: pollers must not wait on in_progress forever
+            _mark_failed()
+            raise
         finally:
             with contextlib.suppress(Exception):
                 request.state._forced_response_id = None

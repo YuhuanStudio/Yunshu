@@ -760,6 +760,17 @@ def _parse_response_format_unchecked(
     return None
 
 
+def _append_streamed_text(buf: str, piece: str, *, keep_all: bool) -> str:
+    """Append to the streamed-text buffer. Past 1 MB the buffer keeps only its tail, except when
+    the whole text is needed for final json_schema validation (a tail is not valid JSON; output
+    length is bounded by max_tokens anyway)."""
+    buf += piece
+    if not keep_all and len(buf) > _MAX_STREAMING_TEXT_BUFFER:
+        logger.error("VLM streaming text buffer exceeded 1MB — truncating")
+        buf = buf[-_TRUNCATE_KEEP:]
+    return buf
+
+
 def _vlm_json_output_error(content: str, schema: dict | str | None) -> str | None:
     """Reject a completed VLM JSON response that did not meet its contract.
 
@@ -2647,12 +2658,11 @@ async def _stream_vlm_response(
                     _vlm_token_text
                     and getattr(output, "current_state", None) != "reasoning"
                 ):
-                    _vlm_streamed_text += _vlm_token_text
-                    if len(_vlm_streamed_text) > _MAX_STREAMING_TEXT_BUFFER:
-                        logger.error(
-                            "VLM streaming text buffer exceeded 1MB — truncating"
-                        )
-                        _vlm_streamed_text = _vlm_streamed_text[-_TRUNCATE_KEEP:]
+                    _vlm_streamed_text = _append_streamed_text(
+                        _vlm_streamed_text,
+                        _vlm_token_text,
+                        keep_all=json_schema is not None,
+                    )
                 # Detect stop-sequence overcount on final output
                 if (
                     req.stop
