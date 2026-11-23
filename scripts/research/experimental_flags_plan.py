@@ -18,15 +18,6 @@ from pathlib import Path
 from yunshu_engine import settings
 
 EVIDENCE = {
-    "YUNSHU_SDPA_CHUNK": (
-        "sdpa_chunk",
-        "pending",
-        [
-            "tests/unit/test_sdpa_chunk.py (chunked == stock bit for bit on CPU, gate and install logic)",
-            "omlx sdpa256_attention (their fused route; Yunshu keeps the stock fallback per chunk)",
-        ],
-        "No Metal receipt: exactness on Apple GPUs rests on batched matmul without split-K, which CPU cannot show; needs the M1-M4 bitwise A/B and peak-memory measurement.",
-    ),
     "YUNSHU_SPLIT_WINDOWED": (
         "split_prefill",
         "pending",

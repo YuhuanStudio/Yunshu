@@ -70,7 +70,6 @@ The descriptions below come straight from the settings registry and are in Engli
 
 | Setting | Type | Default | Applies | Description |
 |---|---|---|---|---|
-| `YUNSHU_SDPA_CHUNK` | bool | off | reload | M1-M4 (pre-NAX GPUs), head_dim 256 or 512 (Gemma 4 global layers): run MLX's unfused long-prefill attention fallback on query-row chunks so its score tensor stays under 1 GiB instead of growing with context squared (adopted from omlx sdpa256_attention). Not bit-identical to the stock fallback: about one bf16 ulp on causal masks (NMSE 2e-8; array masks are bit-exact), so it is an opt-in lossy-class option, never the default; peak score memory 252 -> 75 MB in the M3 Max op test. No effect on M5 or CPU. |
 | `YUNSHU_MODEL` | path | unset | restart | Model path or Hugging Face id served in single-model mode; every requested model name maps to it. |
 | `YUNSHU_MULTI_MODEL` | bool | off | restart | Multi-model mode: discover models under YUNSHU_MODELS_DIR and load them on demand. Ignored when YUNSHU_MODEL is set. |
 | `YUNSHU_MODELS_DIR` | path | unset | restart | Directory of model folders for multi-model mode (each folder name is a model id). Unset: ~/.yunshu/models (also where `yunshu pull` downloads to). |
@@ -224,6 +223,7 @@ The descriptions below come straight from the settings registry and are in Engli
 
 | Setting | Type | Default | Applies | Description |
 |---|---|---|---|---|
+| `YUNSHU_SDPA_CHUNK` | bool | off | reload | M1-M4 (pre-NAX GPUs), head_dim 256 or 512 (Gemma 4 global layers): run MLX's unfused long-prefill attention fallback on query-row chunks so its score tensor stays under 1 GiB instead of growing with context squared (adopted from omlx sdpa256_attention). Not bit-identical to the stock fallback: about one bf16 ulp on causal masks (NMSE 2e-8; array masks are bit-exact), so it is an opt-in lossy-class option, never the default; peak score memory 252 -&gt; 75 MB in the M3 Max op test. No effect on M5 or CPU. |
 | `YUNSHU_QSA_SPARSE_PREFILL` | bool | on | reload | Qwen3.8-Flash-Next (qwen4_exp), M5-class GPUs: run the prompt rows' indexed-sparse QSA attention on the tensor units, one threadgroup per (row, key head) with the 12 query heads that share a key head as one matmul operand and the selected keys read once, instead of upstream's scalar kernel that re-reads the selected keys for every query head. Each row's result depends on that row alone, so prefill stays independent of chunking; the arithmetic differs from upstream's (fp32 accumulate in a different order, not a quality change). Decode and speculative verify are untouched. On by default: cold TTFT 8K/32K/128K -25/-24/-20% on Flash-Next oQ2.5e; within-version identity holds (spec on == off, APC hit == miss) and the kld gate has the output closer to an fp32-attention reference than the stock kernel (KLD 0.0685 vs 0.0731). Off: upstream's scalar kernel. |
 
 ### voice
