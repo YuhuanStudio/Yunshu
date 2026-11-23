@@ -151,3 +151,80 @@ def test_a_bound_call_is_counted_and_an_unbound_one_is_not():
     unbound = SimpleNamespace(attention=lambda i: None)
     assert BlockedAttention(Own(), unbound, 0)("x") == "own"
     assert "plain_gqa_native" not in engagement.snapshot()
+
+
+# ---- DenseMLP.native / BlockedMLP (MODM M1) ----
+
+
+def tiny_mlp(name: str):
+    mx.random.seed(2)
+    model = BUILDERS[name]()
+    mx.eval(model.parameters())
+    return model.model.layers[0].mlp
+
+
+@pytest.fixture
+def swiglu_provider(monkeypatch):
+    """A registered SwiGLU that is NOT the module's arithmetic: native must never call it."""
+    from yunshu_engine import blocks
+
+    def other(gate, up):
+        return gate * up
+
+    monkeypatch.setitem(blocks._PROVIDERS, "swiglu", other)
+
+
+@pytest.mark.parametrize("name", ["llama", "qwen2"])
+@pytest.mark.parametrize("n", [1, 7, 64])
+def test_mlp_native_is_bit_equal_to_the_module(name, n, swiglu_provider):
+    from yunshu_engine.blocks.mlp import DenseMLP
+
+    mlp = tiny_mlp(name)
+    x = rand(n, 11)
+    own = mlp(x)
+    got = DenseMLP.bind(mlp, None, 0).native(x)
+    mx.eval(own, got)
+    assert own.shape == got.shape
+    assert mx.array_equal(own, got).item()
+
+
+def test_blocked_mlp_delegates_forwards_attributes_and_keeps_names():
+    from yunshu_engine.blocks.mlp import DenseMLP
+
+    mlp = tiny_mlp("llama")
+    bound = BoundBlocks((BoundLayer(0, None, DenseMLP.bind(mlp, None, 0)),))
+    wrapper = native.BlockedMLP(mlp, bound, 0)
+    x = rand(7, 3)
+    own = mlp(x)
+    got = wrapper(x)
+    mx.eval(own, got)
+    assert mx.array_equal(own, got).item()
+    assert wrapper.gate_proj is mlp.gate_proj
+    assert {k for k, _ in tree_flatten(wrapper.parameters())} == {
+        k for k, _ in tree_flatten(mlp.parameters())
+    }
+
+
+def test_blocked_mlp_without_a_block_runs_the_module():
+    mlp = tiny_mlp("qwen2")
+    wrapper = native.BlockedMLP(mlp, BoundBlocks(), 0)
+    x = rand(3, 4)
+    assert mx.array_equal(mlp(x), wrapper(x)).item()
+
+
+def test_install_mlp_swaps_bound_layers_and_restore_undoes_it():
+    from yunshu_engine.blocks.mlp import DenseMLP
+
+    mlps = [tiny_mlp("llama"), tiny_mlp("llama")]
+    layers = [SimpleNamespace(mlp=m) for m in mlps]
+    bound = BoundBlocks(
+        (BoundLayer(0, None, DenseMLP.bind(mlps[0], None, 0)), BoundLayer(1, None))
+    )
+    handle = native.install_mlp(layers, bound)
+    assert isinstance(layers[0].mlp, native.BlockedMLP)
+    assert layers[1].mlp is mlps[1]
+    assert handle.count == 1
+    handle.restore()
+    assert layers[0].mlp is mlps[0]
+    handle.restore()
+    assert layers[0].mlp is mlps[0]
