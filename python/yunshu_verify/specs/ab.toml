@@ -10,6 +10,7 @@ kind = "golden"
 target = ["server"]
 requires = ["chat"]
 tiers = ["ab"]
+cost = 1  # structural identity / liveness: a tiny checkpoint runs it (the tiny suite's purpose)
 est_s = 150
 mode = "digest"
 max_tokens = 128
@@ -165,6 +166,7 @@ kind = "http_case"
 target = ["server"]
 requires = ["chat"]
 tiers = ["ab"]
+cost = 1  # structural identity / liveness: a tiny checkpoint runs it (the tiny suite's purpose)
 est_s = 15
 step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hello in one short sentence."}], max_tokens = 24, temperature = 0}, expect = [

@@ -1239,13 +1239,48 @@ class Runner(ExtraStages):
         out = []
         for s in self.stages:  # M24: what each stage cost (wall seconds and the queue's GPU seconds), so a verdict's minutes can be attributed
             t0, g0 = time.time(), self.gpu_s
-            r = getattr(self, "stage_" + s)()
+            r = self.not_run_is_inconclusive(s, getattr(self, "stage_" + s)())
             r["wall_s"], r["gpu_s"] = (
                 round(time.time() - t0, 1),
                 round(self.gpu_s - g0, 1),
             )
             out.append(r)
         return out
+
+    def not_run_is_inconclusive(self, stage: str, result: dict) -> dict:
+        """A stage none of whose cells ran in an arm (every one N/A: a tiny checkpoint, a missing trait) proved nothing: never a PASS, and
+        never an INFRA about a capture that was never going to exist (11-23: tiny-qwen3dense smoke / apc 'passed' with every cell N/A)."""
+        if result["status"] not in ("PASS", "INFRA"):
+            return result
+        cells = set(ab.STAGES[stage]["cells"])
+        if stage == "apc":
+            cells = set(ab.STAGES["apc"]["cells"])
+        evs = [
+            e
+            for timing in (False, True)
+            for e in self.events("cell", timing=timing)
+            if e["cell_id"] in cells
+        ]
+        if not evs or any(e["status"] == "PASS" for e in evs):
+            return result
+        na = sorted(
+            {
+                f"{e['cell_id']}: {'; '.join(e.get('reasons') or [])[:120]}"
+                for e in evs
+                if e["status"] == "N/A"
+            }
+        )
+        if not na:
+            return result
+        return self.stage_result(
+            stage,
+            [],
+            [],
+            result.get("numbers") or {},
+            [
+                f"no cell of this stage ran (all N/A, nothing was proven): {'; '.join(na)}"
+            ],
+        )
 
     # -- stages
     def events(

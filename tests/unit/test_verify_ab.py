@@ -2255,3 +2255,34 @@ def test_a_short_lane_overrun_is_resubmitted_once_on_the_long_lane_not_a_failed_
     )  # job0 killed, resubmitted once as job1, then rounds 2 and 3
     assert gq.submits[0]["kw"]["timeout_min"] == 5.0
     assert gq.submits[1]["kw"]["timeout_min"] >= 20.0
+
+
+def test_a_stage_whose_cells_were_all_not_applicable_is_inconclusive_never_pass_or_infra(
+    tmp_path, repo, monkeypatch
+):
+    # 11-23 tiny-qwen3dense: every ab cell was N/A (tier:t2), smoke and apc read PASS and identity INFRA "capture file is missing"
+    code, v, gq, rn = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {"capture": digest_capture()},
+        suite="smoke,identity",
+    )
+    for st in rn.rounds_state.values():
+        for e in st["capture"] or []:
+            if e["t"] == "cell":
+                e["status"], e["reasons"] = "N/A", ["tier:t2 (tiny)"]
+    for name in ("smoke", "identity"):
+        for status in ("PASS", "INFRA"):
+            r = rn.not_run_is_inconclusive(
+                name, {"name": name, "status": status, "reasons": [], "numbers": {}}
+            )
+            assert r["status"] == "INCONCLUSIVE" and "all N/A" in r["reasons"][0]
+
+
+def test_ab_smoke_and_identity_run_on_a_tiny_checkpoint():
+    from yunshu_verify import coverage as cov
+
+    by = {c.id: c for c in cov.load_specs()}
+    assert by["ab_smoke"].cost == 1 and by["ab_identity"].cost == 1
+    assert by["apc_hit_equals_cold"].cost == 1
