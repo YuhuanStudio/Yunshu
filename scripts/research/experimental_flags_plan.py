@@ -55,15 +55,6 @@ EVIDENCE = {
         ],
         "Identity and APC equivalence hold on GLM-5.3; the cold TTFT table at 8K/32K/64K (6953-token prompt 133 s -> 38 s) and a Flash-Next packed-layer path are the open items before the flag is deleted.",
     ),
-    "YUNSHU_GENERIC_HEAD": (
-        "generic_head",
-        "pending",
-        [
-            "tests/unit/test_round_driver_dspark.py (DSpark head on the generic layer, CPU)",
-            "python/yunshu_engine/arch/deepseek/dspark.py (upstream mlx-vlm deepseek_v4_dspark drafter)",
-        ],
-        "gspec identity table (spec on vs off, teacher-forced T=1 vs window) and ms/round on DeepSeek-V4-Flash are the open items: windows are not bitwise T=1 on stock kernels, so request/default stay opt-in.",
-    ),
 }
 
 

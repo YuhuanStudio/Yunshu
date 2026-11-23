@@ -46,13 +46,6 @@ owner = "line-verify2"
 expires = 2026-12-31
 
 [[exclude]]
-id = "setting:YUNSHU_GENERIC_HEAD=*"
-kind = "unimplemented-gap"
-reason = "memory: ESTREAM F3 (the DSpark head arm swaps on 128 GB, so the spec stages refuse it via the catalog blocked_env); the identity table (spec on vs off, window vs T=1) gates request/default"
-owner = "gspec"
-expires = 2026-12-31
-
-[[exclude]]
 id = "setting:YUNSHU_KV_QUANT_BITS=*"
 kind = "unit-tested"
 reason = "every documented KV quantization width selects its decode format; the test runs each of the six values"
