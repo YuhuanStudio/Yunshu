@@ -22,6 +22,10 @@ docs/guides/UPSTREAM_TRACKING.md) and, using the local clones under ``reference/
     python scripts/vendor/check_upstream.py --no-fetch  # offline, current clones
     python scripts/vendor/check_upstream.py --update-hashes  # re-record patch hashes after review
 
+Clones: ``$YUNSHU_UPSTREAM_SCAN/<name>`` (default /Volumes/P5Plus/yunshu-build/upstream-scan) wins over
+``reference/<name>``, which stays as a fallback. ``status: frozen`` entries are skipped; an active or
+vendored entry without ``tests`` fails the self-checks. See docs/guides/VENDOR_SYNC.md.
+
 Exit code 1 when anything is behind, so it can gate a periodic job.
 """
 
@@ -33,6 +37,7 @@ import importlib.metadata
 import importlib.util
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -45,8 +50,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
+DEFAULT_SCAN = "/Volumes/P5Plus/yunshu-build/upstream-scan"
+STATUSES = ("active", "frozen", "rewritten")
+
+
+def scan_dir() -> Path:
+    return Path(os.environ.get("YUNSHU_UPSTREAM_SCAN") or DEFAULT_SCAN)
+
+
 def clone_dir(rel: str) -> Path:
-    """``reference/<x>`` in this checkout, else in the main checkout (worktrees)."""
+    """``<scan dir>/<name>`` when that clone exists, else ``reference/<x>`` here or in the main checkout."""
+    scanned = scan_dir() / Path(rel).name
+    if (scanned / ".git").exists():
+        return scanned
     here = ROOT / rel
     if here.exists():
         return here
@@ -110,6 +126,31 @@ def unregistered_headers(root: Path, manifest: dict) -> list:
     return bad
 
 
+def tracking_problems(manifest: dict, root: Path) -> list:
+    """vendored/derived entries with a missing/invalid status, or an active/vendored one with no tests."""
+    bad = []
+    for kind in ("vendored", "derived"):
+        for e in manifest.get(kind, []):
+            status = e.get("status")
+            if status not in STATUSES:
+                bad.append(
+                    f"{e['path']}: status must be one of {STATUSES}, got {status!r}"
+                )
+                continue
+            if status == "frozen":
+                continue
+            if status == "active" or kind == "vendored":
+                tests = e.get("tests") or []
+                if not tests:
+                    bad.append(f"{e['path']}: {status} {kind} entry has no tests")
+                bad += [
+                    f"{e['path']}: test {t} does not exist"
+                    for t in tests
+                    if not (root / t).exists()
+                ]
+    return bad
+
+
 def pyproject_packages(pyproject: Path) -> dict:
     """Every dependency declared in pyproject.toml (base, extras, dependency groups).
 
@@ -167,6 +208,9 @@ def added_files(clone: Path, since: str, ref: str, globs: list, skip: set) -> li
 def check_vendored(entries, fetched: set) -> int:
     behind = 0
     for e in entries:
+        if e.get("status") == "frozen":
+            print(f"- {e['path']}  [frozen: {e.get('status_reason', 'skipped')}]")
+            continue
         clone = clone_dir(e["clone"])
         ref = upstream_ref(clone)
         src = e["upstream_path"]
@@ -202,6 +246,9 @@ def check_history(entries) -> int:
     """derived / inspired: upstream commits on the upstream paths since our base."""
     behind = 0
     for e in entries:
+        if e.get("status") == "frozen":
+            print(f"- {e['path']}  [frozen: {e.get('status_reason', 'skipped')}]")
+            continue
         clone = clone_dir(e["clone"])
         if not clone.exists():
             print(f"- {e['path']}  [no clone at {e['clone']}]")
@@ -521,9 +568,17 @@ def main():
     loose = unclassified_clones(clone_dir("reference"), manifest)
     for c in loose:
         print(f"!! {c} is neither in watch nor in watch_excluded")
-    if not (bad or loose):
-        print("- every credited file is registered; every clone is watched or excluded")
-    sys.exit(2 if (broken or bad or loose) else 1 if (behind or pkgs) else 0)
+    untested = tracking_problems(manifest, ROOT)
+    for msg in untested:
+        print(f"!! {msg}")
+    if not (bad or loose or untested):
+        print(
+            "- every credited file is registered; every clone is watched or excluded; "
+            "every active/vendored entry has tests"
+        )
+    sys.exit(
+        2 if (broken or bad or loose or untested) else 1 if (behind or pkgs) else 0
+    )
 
 
 if __name__ == "__main__":

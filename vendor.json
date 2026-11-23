@@ -1,5 +1,5 @@
 {
-  "_doc": "Everything Yunshu took from another project. kind: vendored = copied file; derived = rewritten from specific upstream files; inspired = same algorithm, independent code; patches = we monkeypatch an upstream symbol (source_sha256 pins the code we depend on). scripts/vendor/check_upstream.py reports upstream changes since 'commit'. 'local_changes' lists deliberate edits to keep on a sync. watch = every reference clone we follow for ideas or fixes (commit = reviewed up to). watch_excluded = every other clone with the reason it is not followed; scripts/vendor/check_upstream.py fails when a clone is in neither list. packages = extra pins on top of everything declared in pyproject.toml, which is read automatically. reviewed_commit/reviewed_date/review_reason record a deliberate retention after upstream review without rewriting the copied commit provenance. prior_art = discovery-only candidates with separate licenses/revisions/owners and pending actions; these are NOT adopted code, qualified loaders or parity passes.",
+  "_doc": "Everything Yunshu took from another project. kind: vendored = copied file; derived = rewritten from specific upstream files; inspired = same algorithm, independent code; patches = we monkeypatch an upstream symbol (source_sha256 pins the code we depend on). scripts/vendor/check_upstream.py reports upstream changes since 'commit'. 'local_changes' lists deliberate edits to keep on a sync. watch = every reference clone we follow for ideas or fixes (commit = reviewed up to). watch_excluded = every other clone with the reason it is not followed; scripts/vendor/check_upstream.py fails when a clone is in neither list. packages = extra pins on top of everything declared in pyproject.toml, which is read automatically. reviewed_commit/reviewed_date/review_reason record a deliberate retention after upstream review without rewriting the copied commit provenance. prior_art = discovery-only candidates with separate licenses/revisions/owners and pending actions; these are NOT adopted code, qualified loaders or parity passes. status = active (vendor-sync applies it) | frozen (check_upstream skips it) | rewritten (dry-run review only); tests = the unit tests that pin the entry (an active/vendored entry without tests fails check_upstream self-checks); import_rewrites = [regex, replacement] applied by scripts/vendor/vendor_sync.py; patch files live in vendor/patches/<entry>.diff.",
   "vendored": [
     {
       "path": "python/yunshu_engine/kernels/omlx/verify_qmm.py",
@@ -15,7 +15,13 @@
       "kind": "vendored",
       "reviewed_commit": "25aebb3ee0bb052a264241953bef6820f102dd0b",
       "reviewed_date": "2026-10-08",
-      "review_reason": "Retain the independently qualified local serving routes. 0eb8df1f adds verify-route introspection and changes sigmoid rounding; local GDN admission already probes its arithmetic. c82ab6dd/3f585300 widen Qwen4/MoE batching, not the 27B default. Cache/memory changes use upstream scheduler/SSD contracts. No unmeasured shape or numerical admission is broadened."
+      "review_reason": "Retain the independently qualified local serving routes. 0eb8df1f adds verify-route introspection and changes sigmoid rounding; local GDN admission already probes its arithmetic. c82ab6dd/3f585300 widen Qwen4/MoE batching, not the 27B default. Cache/memory changes use upstream scheduler/SSD contracts. No unmeasured shape or numerical admission is broadened.",
+      "status": "active",
+      "tests": [
+        "tests/unit/test_quantized_row_kernels_contracts.py",
+        "tests/unit/test_group_sums_bounded.py",
+        "tests/unit/test_omlx_row_exact.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/kernels/omlx/gdn_prework.py",
@@ -31,7 +37,13 @@
       "kind": "vendored",
       "reviewed_commit": "6feea9f95de86c772235af765914e4abb82b236f",
       "reviewed_date": "2026-10-15",
-      "review_reason": "sync016 source diff review: KEEP: upstream removes oMLX debug environment switches and fixes fused plans on; Yunshu uses its own registered settings and qualified dispatch, no kernel arithmetic change."
+      "review_reason": "sync016 source diff review: KEEP: upstream removes oMLX debug environment switches and fixes fused plans on; Yunshu uses its own registered settings and qualified dispatch, no kernel arithmetic change.",
+      "status": "active",
+      "tests": [
+        "tests/unit/test_gdn_prework_source_parity.py",
+        "tests/unit/test_gdn_prework_trees.py",
+        "tests/unit/test_gdn_decay_precision.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/kernels/omlx/gdn_verify_fused.py",
@@ -47,7 +59,11 @@
       "kind": "vendored",
       "reviewed_commit": "25aebb3ee0bb052a264241953bef6820f102dd0b",
       "reviewed_date": "2026-10-08",
-      "review_reason": "Retain the independently qualified local serving routes. 0eb8df1f adds verify-route introspection and changes sigmoid rounding; local GDN admission already probes its arithmetic. c82ab6dd/3f585300 widen Qwen4/MoE batching, not the 27B default. Cache/memory changes use upstream scheduler/SSD contracts. No unmeasured shape or numerical admission is broadened."
+      "review_reason": "Retain the independently qualified local serving routes. 0eb8df1f adds verify-route introspection and changes sigmoid rounding; local GDN admission already probes its arithmetic. c82ab6dd/3f585300 widen Qwen4/MoE batching, not the 27B default. Cache/memory changes use upstream scheduler/SSD contracts. No unmeasured shape or numerical admission is broadened.",
+      "status": "active",
+      "tests": [
+        "tests/unit/test_gdn_norm_gate_fused.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/kernels/omlx/verify_sdpa_split.py",
@@ -62,7 +78,12 @@
       "kind": "vendored",
       "reviewed_commit": "78fa08bc1aef7290c93c83bb70811547763ebf33",
       "reviewed_date": "2026-10-26",
-      "review_reason": "KEEP. Upstream changed after the copied commit: 277aad04 makes row_exact_causal_sdpa public with an array keep-mask (MiniMax), and a68b6d1a / 6f243abb size the M1 key splits by real GPU core count. Neither is adopted: Yunshu serves the Qwen3.5 family on M5/NAX, has no M1 route and no MiniMax path, and the local copy is unchanged."
+      "review_reason": "KEEP. Upstream changed after the copied commit: 277aad04 makes row_exact_causal_sdpa public with an array keep-mask (MiniMax), and a68b6d1a / 6f243abb size the M1 key splits by real GPU core count. Neither is adopted: Yunshu serves the Qwen3.5 family on M5/NAX, has no M1 route and no MiniMax path, and the local copy is unchanged.",
+      "status": "active",
+      "tests": [
+        "tests/unit/test_omlx_row_exact.py",
+        "tests/unit/test_patchset_installs.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/kernels/omlx/packed_linear.py",
@@ -75,7 +96,12 @@
         "imports point at yunshu_engine.kernels.omlx",
         "YUNSHU_PACKED_5BIT=int|int_tiled: _pack_layer/warmup hand 5/6/8-bit layers to kernels/int_code_linear.IntCodeLinear"
       ],
-      "kind": "vendored"
+      "kind": "vendored",
+      "status": "active",
+      "tests": [
+        "tests/unit/test_packed_linear.py",
+        "tests/unit/test_int_code_linear.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/kernels/omlx/verify_linear.py",
@@ -87,7 +113,13 @@
       "local_changes": [
         "imports point at yunshu_engine.kernels.omlx"
       ],
-      "kind": "vendored"
+      "kind": "vendored",
+      "status": "active",
+      "tests": [
+        "tests/unit/test_patchset_installs.py",
+        "tests/unit/test_kernel_fallback_counts.py",
+        "tests/unit/test_path_census.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/kernels/omlx/row_exact_qmv.py",
@@ -104,7 +136,14 @@
       "kind": "vendored",
       "reviewed_commit": "6feea9f95de86c772235af765914e4abb82b236f",
       "reviewed_date": "2026-10-15",
-      "review_reason": "sync016 source diff review: KEEP; BACKLOG wide: padding partial row tiles shares >=128MiB 8-bit projections. Main checkpoint is mixed oQ4e, and no same-checkpoint long A/B establishes a win here; do not port an unmeasured geometry."
+      "review_reason": "sync016 source diff review: KEEP; BACKLOG wide: padding partial row tiles shares >=128MiB 8-bit projections. Main checkpoint is mixed oQ4e, and no same-checkpoint long A/B establishes a win here; do not port an unmeasured geometry.",
+      "status": "rewritten",
+      "status_reason": "local diff vs the pinned upstream file is over 500 changed lines; keep as derived code, review upstream by dry-run only",
+      "tests": [
+        "tests/unit/test_omlx_row_exact.py",
+        "tests/unit/test_row_exact_admission.py",
+        "tests/unit/test_quantized_row_kernels_contracts.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/kernels/omlx/module_cache.py",
@@ -115,7 +154,12 @@
       "license": "Apache-2.0",
       "local_changes": [],
       "why": "per-module plan cache used by qwen35_gdn_prework",
-      "kind": "vendored"
+      "kind": "vendored",
+      "status": "active",
+      "tests": [
+        "tests/unit/test_omlx_q4_import.py",
+        "tests/unit/test_path_census.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/kernels/omlx/moe_verify_gather.py",
@@ -131,7 +175,12 @@
       "kind": "vendored",
       "reviewed_commit": "68c8c09f6f6a54fe36181f9aabba9525797d1b58",
       "reviewed_date": "2026-10-04",
-      "review_reason": "26375259 qmv_fast_layout is already present locally. Remaining upstream eligibility/call routing follows oMLX plans; retain the local qualified row-exact path."
+      "review_reason": "26375259 qmv_fast_layout is already present locally. Remaining upstream eligibility/call routing follows oMLX plans; retain the local qualified row-exact path.",
+      "status": "active",
+      "tests": [
+        "tests/unit/test_moe_verify_gather_sums.py",
+        "tests/unit/test_moe_expert_plans_differ.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/kernels/tensorfold/lane_qmm.py",
@@ -150,7 +199,13 @@
       "kind": "vendored",
       "reviewed_commit": "f8fe17d24629aedabf90bbf78279dd776e6d62e7",
       "reviewed_date": "2026-10-08",
-      "review_reason": "Upstream 394d566 removes the Python engine in favor of native Zig. Preserve the qualified local Python arithmetic, M1-M4 coordinates, M5 sources and request-local state contracts; upstream file deletion is not a correctness reason to remove supported local decoding. New native projection/cache ideas require separate lossless A/B."
+      "review_reason": "Upstream 394d566 removes the Python engine in favor of native Zig. Preserve the qualified local Python arithmetic, M1-M4 coordinates, M5 sources and request-local state contracts; upstream file deletion is not a correctness reason to remove supported local decoding. New native projection/cache ideas require separate lossless A/B.",
+      "status": "frozen",
+      "status_reason": "TensorFold Python kernel: frozen by the 11-23 update scan (check_upstream skips it; reference only, no sync)",
+      "tests": [
+        "tests/unit/test_lane_virtual_source.py",
+        "tests/unit/test_lane_native_schedule.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/kernels/tensorfold/lane_widen.py",
@@ -165,7 +220,13 @@
       "kind": "vendored",
       "reviewed_commit": "f8fe17d24629aedabf90bbf78279dd776e6d62e7",
       "reviewed_date": "2026-10-08",
-      "review_reason": "Upstream 394d566 removes the Python engine in favor of native Zig. Preserve the qualified local Python arithmetic, M1-M4 coordinates, M5 sources and request-local state contracts; upstream file deletion is not a correctness reason to remove supported local decoding. New native projection/cache ideas require separate lossless A/B."
+      "review_reason": "Upstream 394d566 removes the Python engine in favor of native Zig. Preserve the qualified local Python arithmetic, M1-M4 coordinates, M5 sources and request-local state contracts; upstream file deletion is not a correctness reason to remove supported local decoding. New native projection/cache ideas require separate lossless A/B.",
+      "status": "frozen",
+      "status_reason": "TensorFold Python kernel: frozen by the 11-23 update scan (check_upstream skips it; reference only, no sync)",
+      "tests": [
+        "tests/unit/test_lane_virtual_source.py",
+        "tests/unit/test_lane_native_schedule.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/kernels/tensorfold/lane_m5.py",
@@ -180,7 +241,13 @@
       "kind": "vendored",
       "reviewed_commit": "f8fe17d24629aedabf90bbf78279dd776e6d62e7",
       "reviewed_date": "2026-10-08",
-      "review_reason": "Upstream 394d566 removes the Python engine in favor of native Zig. Preserve the qualified local Python arithmetic, M1-M4 coordinates, M5 sources and request-local state contracts; upstream file deletion is not a correctness reason to remove supported local decoding. New native projection/cache ideas require separate lossless A/B."
+      "review_reason": "Upstream 394d566 removes the Python engine in favor of native Zig. Preserve the qualified local Python arithmetic, M1-M4 coordinates, M5 sources and request-local state contracts; upstream file deletion is not a correctness reason to remove supported local decoding. New native projection/cache ideas require separate lossless A/B.",
+      "status": "frozen",
+      "status_reason": "TensorFold Python kernel: frozen by the 11-23 update scan (check_upstream skips it; reference only, no sync)",
+      "tests": [
+        "tests/unit/test_lane_virtual_source.py",
+        "tests/unit/test_lane_native_schedule.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/kernels/tensorfold/lane_widen_m5.py",
@@ -195,7 +262,13 @@
       "kind": "vendored",
       "reviewed_commit": "f8fe17d24629aedabf90bbf78279dd776e6d62e7",
       "reviewed_date": "2026-10-08",
-      "review_reason": "Upstream 394d566 removes the Python engine in favor of native Zig. Preserve the qualified local Python arithmetic, M1-M4 coordinates, M5 sources and request-local state contracts; upstream file deletion is not a correctness reason to remove supported local decoding. New native projection/cache ideas require separate lossless A/B."
+      "review_reason": "Upstream 394d566 removes the Python engine in favor of native Zig. Preserve the qualified local Python arithmetic, M1-M4 coordinates, M5 sources and request-local state contracts; upstream file deletion is not a correctness reason to remove supported local decoding. New native projection/cache ideas require separate lossless A/B.",
+      "status": "frozen",
+      "status_reason": "TensorFold Python kernel: frozen by the 11-23 update scan (check_upstream skips it; reference only, no sync)",
+      "tests": [
+        "tests/unit/test_lane_virtual_source.py",
+        "tests/unit/test_lane_native_schedule.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/kernels/tensorfold/inputs.py",
@@ -208,7 +281,13 @@
       "kind": "vendored",
       "reviewed_commit": "f8fe17d24629aedabf90bbf78279dd776e6d62e7",
       "reviewed_date": "2026-10-08",
-      "review_reason": "Upstream 394d566 removes the Python engine in favor of native Zig. Preserve the qualified local Python arithmetic, M1-M4 coordinates, M5 sources and request-local state contracts; upstream file deletion is not a correctness reason to remove supported local decoding. New native projection/cache ideas require separate lossless A/B."
+      "review_reason": "Upstream 394d566 removes the Python engine in favor of native Zig. Preserve the qualified local Python arithmetic, M1-M4 coordinates, M5 sources and request-local state contracts; upstream file deletion is not a correctness reason to remove supported local decoding. New native projection/cache ideas require separate lossless A/B.",
+      "status": "frozen",
+      "status_reason": "TensorFold Python kernel: frozen by the 11-23 update scan (check_upstream skips it; reference only, no sync)",
+      "tests": [
+        "tests/unit/test_lane_virtual_source.py",
+        "tests/unit/test_lane_layout_addressing.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/_vendor/deepseek_v4/encoding.py",
@@ -220,7 +299,11 @@
       "local_changes": [
         "Added provenance, lint/format/type-check pragmas; encoding implementation unchanged"
       ],
-      "kind": "vendored"
+      "kind": "vendored",
+      "status": "active",
+      "tests": [
+        "tests/unit/test_deepseek_v4_chat.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/_vendor/embedding_gemma2/config.py",
@@ -235,7 +318,11 @@
       ],
       "reviewed_commit": "4623cf9d2633c5ee2b1ac125eeae51423447c41f",
       "reviewed_date": "2026-10-15",
-      "review_reason": "sync016 source diff review: KEEP: upstream history contains a merge of EmbeddingGemma2, but endpoint blob diff is empty. Local import namespace and multimodal wrapper remain required."
+      "review_reason": "sync016 source diff review: KEEP: upstream history contains a merge of EmbeddingGemma2, but endpoint blob diff is empty. Local import namespace and multimodal wrapper remain required.",
+      "status": "active",
+      "tests": [
+        "tests/unit/test_embedding_gemma2.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/_vendor/embedding_gemma2/language.py",
@@ -251,7 +338,11 @@
       ],
       "reviewed_commit": "4623cf9d2633c5ee2b1ac125eeae51423447c41f",
       "reviewed_date": "2026-10-15",
-      "review_reason": "sync016 source diff review: KEEP: upstream history contains a merge of EmbeddingGemma2, but endpoint blob diff is empty. Local import namespace and multimodal wrapper remain required."
+      "review_reason": "sync016 source diff review: KEEP: upstream history contains a merge of EmbeddingGemma2, but endpoint blob diff is empty. Local import namespace and multimodal wrapper remain required.",
+      "status": "active",
+      "tests": [
+        "tests/unit/test_embedding_gemma2.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/_vendor/embedding_gemma2/model.py",
@@ -266,7 +357,11 @@
       ],
       "reviewed_commit": "4623cf9d2633c5ee2b1ac125eeae51423447c41f",
       "reviewed_date": "2026-10-15",
-      "review_reason": "sync016 source diff review: KEEP: upstream history contains a merge of EmbeddingGemma2, but endpoint blob diff is empty. Local import namespace and multimodal wrapper remain required."
+      "review_reason": "sync016 source diff review: KEEP: upstream history contains a merge of EmbeddingGemma2, but endpoint blob diff is empty. Local import namespace and multimodal wrapper remain required.",
+      "status": "active",
+      "tests": [
+        "tests/unit/test_embedding_gemma2.py"
+      ]
     },
     {
       "path": "tests/fixtures/priorfix/qwen3_reranker.jinja",
@@ -276,7 +371,11 @@
       "commit": "5f324548f1d20c2b5a450f126fc6ef2fb1126524",
       "license": "Apache-2.0",
       "kind": "vendored",
-      "local_changes": []
+      "local_changes": [],
+      "status": "active",
+      "tests": [
+        "tests/unit/test_priorfix_probes.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/arch/qwen4/kernels/tf_flash_next/base.py",
@@ -291,7 +390,10 @@
       "kind": "vendored",
       "reviewed_commit": "c7137bb31a7dad924fb541a7068422127b9a94b2",
       "reviewed_date": "2026-10-15",
-      "review_reason": "sync016 source diff review: KEEP: TensorFold 1.0 removes the Python engine/files in favor of Zig. Yunshu needs the retained Apache-2.0 MLX kernels; deletion is not a compatible replacement. BACKLOG flashnext: port explicit Metal-device detection for VM/CPU-default safety; current helper still concatenates architecture digits, so this is not fixed by a dependency bump. No physical-M5 fast path is changed in this sync."
+      "review_reason": "sync016 source diff review: KEEP: TensorFold 1.0 removes the Python engine/files in favor of Zig. Yunshu needs the retained Apache-2.0 MLX kernels; deletion is not a compatible replacement. BACKLOG flashnext: port explicit Metal-device detection for VM/CPU-default safety; current helper still concatenates architecture digits, so this is not fixed by a dependency bump. No physical-M5 fast path is changed in this sync.",
+      "status": "frozen",
+      "status_reason": "TensorFold Python kernel: frozen by the 11-23 update scan (check_upstream skips it; reference only, no sync)",
+      "tests": []
     },
     {
       "path": "python/yunshu_engine/arch/qwen4/kernels/tf_flash_next/hc.py",
@@ -306,7 +408,13 @@
       "kind": "vendored",
       "reviewed_commit": "c7137bb31a7dad924fb541a7068422127b9a94b2",
       "reviewed_date": "2026-10-15",
-      "review_reason": "sync016 source diff review: KEEP: TensorFold 1.0 removes the Python engine/files in favor of Zig. Yunshu needs the retained Apache-2.0 MLX kernels; deletion is not a compatible replacement. BACKLOG flashnext: port explicit Metal-device detection for VM/CPU-default safety; current helper still concatenates architecture digits, so this is not fixed by a dependency bump. No physical-M5 fast path is changed in this sync."
+      "review_reason": "sync016 source diff review: KEEP: TensorFold 1.0 removes the Python engine/files in favor of Zig. Yunshu needs the retained Apache-2.0 MLX kernels; deletion is not a compatible replacement. BACKLOG flashnext: port explicit Metal-device detection for VM/CPU-default safety; current helper still concatenates architecture digits, so this is not fixed by a dependency bump. No physical-M5 fast path is changed in this sync.",
+      "status": "frozen",
+      "status_reason": "TensorFold Python kernel: frozen by the 11-23 update scan (check_upstream skips it; reference only, no sync)",
+      "tests": [
+        "tests/unit/test_flashnext80_hc_bench.py",
+        "tests/unit/test_profile_decode_qwen4.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/arch/qwen4/kernels/tf_flash_next/threads.py",
@@ -321,7 +429,10 @@
       "kind": "vendored",
       "reviewed_commit": "c7137bb31a7dad924fb541a7068422127b9a94b2",
       "reviewed_date": "2026-10-15",
-      "review_reason": "sync016 source diff review: KEEP: TensorFold 1.0 removes the Python engine/files in favor of Zig. Yunshu needs the retained Apache-2.0 MLX kernels; deletion is not a compatible replacement. BACKLOG flashnext: port explicit Metal-device detection for VM/CPU-default safety; current helper still concatenates architecture digits, so this is not fixed by a dependency bump. No physical-M5 fast path is changed in this sync."
+      "review_reason": "sync016 source diff review: KEEP: TensorFold 1.0 removes the Python engine/files in favor of Zig. Yunshu needs the retained Apache-2.0 MLX kernels; deletion is not a compatible replacement. BACKLOG flashnext: port explicit Metal-device detection for VM/CPU-default safety; current helper still concatenates architecture digits, so this is not fixed by a dependency bump. No physical-M5 fast path is changed in this sync.",
+      "status": "frozen",
+      "status_reason": "TensorFold Python kernel: frozen by the 11-23 update scan (check_upstream skips it; reference only, no sync)",
+      "tests": []
     },
     {
       "path": "python/yunshu_engine/arch/qwen4/kernels/tf_flash_next/inputs.py",
@@ -336,7 +447,10 @@
       "kind": "vendored",
       "reviewed_commit": "c7137bb31a7dad924fb541a7068422127b9a94b2",
       "reviewed_date": "2026-10-15",
-      "review_reason": "sync016 source diff review: KEEP: TensorFold 1.0 removes the Python engine/files in favor of Zig. Yunshu needs the retained Apache-2.0 MLX kernels; deletion is not a compatible replacement. BACKLOG flashnext: port explicit Metal-device detection for VM/CPU-default safety; current helper still concatenates architecture digits, so this is not fixed by a dependency bump. No physical-M5 fast path is changed in this sync."
+      "review_reason": "sync016 source diff review: KEEP: TensorFold 1.0 removes the Python engine/files in favor of Zig. Yunshu needs the retained Apache-2.0 MLX kernels; deletion is not a compatible replacement. BACKLOG flashnext: port explicit Metal-device detection for VM/CPU-default safety; current helper still concatenates architecture digits, so this is not fixed by a dependency bump. No physical-M5 fast path is changed in this sync.",
+      "status": "frozen",
+      "status_reason": "TensorFold Python kernel: frozen by the 11-23 update scan (check_upstream skips it; reference only, no sync)",
+      "tests": []
     },
     {
       "path": "python/yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py",
@@ -351,7 +465,13 @@
       "kind": "vendored",
       "reviewed_commit": "c7137bb31a7dad924fb541a7068422127b9a94b2",
       "reviewed_date": "2026-10-15",
-      "review_reason": "sync016 source diff review: KEEP: TensorFold 1.0 removes the Python engine/files in favor of Zig. Yunshu needs the retained Apache-2.0 MLX kernels; deletion is not a compatible replacement. BACKLOG flashnext: port explicit Metal-device detection for VM/CPU-default safety; current helper still concatenates architecture digits, so this is not fixed by a dependency bump. No physical-M5 fast path is changed in this sync."
+      "review_reason": "sync016 source diff review: KEEP: TensorFold 1.0 removes the Python engine/files in favor of Zig. Yunshu needs the retained Apache-2.0 MLX kernels; deletion is not a compatible replacement. BACKLOG flashnext: port explicit Metal-device detection for VM/CPU-default safety; current helper still concatenates architecture digits, so this is not fixed by a dependency bump. No physical-M5 fast path is changed in this sync.",
+      "status": "frozen",
+      "status_reason": "TensorFold Python kernel: frozen by the 11-23 update scan (check_upstream skips it; reference only, no sync)",
+      "tests": [
+        "tests/unit/test_estream_fused.py",
+        "tests/unit/test_profile_decode_qwen4.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/kernels/omlx_q4/module_cache.py",
@@ -363,7 +483,12 @@
       "local_changes": [
         "none (verbatim); used only by kernels/qwen4_gdn.py for the Qwen4 fused GDN verify plan and deferred rollback"
       ],
-      "kind": "vendored"
+      "kind": "vendored",
+      "status": "active",
+      "tests": [
+        "tests/unit/test_omlx_q4_import.py",
+        "tests/unit/test_path_census.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/kernels/omlx_q4/moe_verify_gather.py",
@@ -375,7 +500,12 @@
       "local_changes": [
         "none (verbatim); used only by kernels/qwen4_gdn.py for the Qwen4 fused GDN verify plan and deferred rollback"
       ],
-      "kind": "vendored"
+      "kind": "vendored",
+      "status": "active",
+      "tests": [
+        "tests/unit/test_moe_verify_gather_sums.py",
+        "tests/unit/test_moe_expert_plans_differ.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/kernels/omlx_q4/gdn_prework.py",
@@ -387,7 +517,13 @@
       "local_changes": [
         "none (verbatim); used only by kernels/qwen4_gdn.py for the Qwen4 fused GDN verify plan and deferred rollback"
       ],
-      "kind": "vendored"
+      "kind": "vendored",
+      "status": "active",
+      "tests": [
+        "tests/unit/test_gdn_prework_source_parity.py",
+        "tests/unit/test_gdn_prework_trees.py",
+        "tests/unit/test_gdn_decay_precision.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/kernels/omlx_q4/gdn_verify_fused.py",
@@ -399,7 +535,12 @@
       "local_changes": [
         "replay_state is imported from the oMLX copy (kernels/omlx/gdn_verify_fused.py): the function was line-identical and a digest of 62 random cases (27B and small shapes, widths 2-16, every kept prefix) is bit-equal; the rest of the file is verbatim; used only by kernels/qwen4_gdn.py for the Qwen4 fused GDN verify plan and deferred rollback"
       ],
-      "kind": "vendored"
+      "kind": "vendored",
+      "status": "rewritten",
+      "status_reason": "local diff vs the pinned upstream file is over 500 changed lines; keep as derived code, review upstream by dry-run only",
+      "tests": [
+        "tests/unit/test_gdn_norm_gate_fused.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/kernels/omlx_q4/verify_qmm.py",
@@ -412,7 +553,14 @@
         "register_group_sums keeps at most GROUP_SUMS_MAX entries (a path that never clears the table pinned every layer output)",
         "none (verbatim); used only by kernels/qwen4_gdn.py for the Qwen4 fused GDN verify plan and deferred rollback"
       ],
-      "kind": "vendored"
+      "kind": "vendored",
+      "status": "rewritten",
+      "status_reason": "local diff vs the pinned upstream file is over 500 changed lines; keep as derived code, review upstream by dry-run only",
+      "tests": [
+        "tests/unit/test_quantized_row_kernels_contracts.py",
+        "tests/unit/test_group_sums_bounded.py",
+        "tests/unit/test_omlx_row_exact.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/kernels/omlx_q4/row_exact_qmv.py",
@@ -424,7 +572,14 @@
       "local_changes": [
         "none (verbatim); used only by kernels/qwen4_gdn.py for the Qwen4 fused GDN verify plan and deferred rollback"
       ],
-      "kind": "vendored"
+      "kind": "vendored",
+      "status": "rewritten",
+      "status_reason": "local diff vs the pinned upstream file is over 500 changed lines; keep as derived code, review upstream by dry-run only",
+      "tests": [
+        "tests/unit/test_omlx_row_exact.py",
+        "tests/unit/test_row_exact_admission.py",
+        "tests/unit/test_quantized_row_kernels_contracts.py"
+      ]
     }
   ],
   "derived": [
@@ -444,7 +599,13 @@
       "why": "fast-tree GDN prework without the per-layer concatenate + gather",
       "reviewed_commit": "6feea9f95de86c772235af765914e4abb82b236f",
       "reviewed_date": "2026-10-15",
-      "review_reason": "sync016 source diff review: KEEP: upstream debug-switch removal does not replace Yunshu request-local DFlash policy or row-exact verifier."
+      "review_reason": "sync016 source diff review: KEEP: upstream debug-switch removal does not replace Yunshu request-local DFlash policy or row-exact verifier.",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_dflash_fast.py",
+        "tests/unit/test_dflash_partial_accept.py"
+      ]
     },
     {
       "kind": "derived",
@@ -459,7 +620,13 @@
       "why": "prompt-copy / lookup drafting (SuffixLookupProposer: n-gram index, longest backward match, silence after misses), rewritten with a full-prompt index, a windowed benefit estimate and a verify-window parameter; Rapid-MLX's copy drafts inform the idea",
       "reviewed_commit": "f8fe17d24629aedabf90bbf78279dd776e6d62e7",
       "reviewed_date": "2026-10-08",
-      "review_reason": "Upstream 394d566 removes the Python engine in favor of native Zig. Preserve the qualified local Python arithmetic, M1-M4 coordinates, M5 sources and request-local state contracts; upstream file deletion is not a correctness reason to remove supported local decoding. New native projection/cache ideas require separate lossless A/B."
+      "review_reason": "Upstream 394d566 removes the Python engine in favor of native Zig. Preserve the qualified local Python arithmetic, M1-M4 coordinates, M5 sources and request-local state contracts; upstream file deletion is not a correctness reason to remove supported local decoding. New native projection/cache ideas require separate lossless A/B.",
+      "status": "frozen",
+      "status_reason": "TensorFold Python kernel: frozen by the 11-23 update scan (check_upstream skips it; reference only, no sync)",
+      "tests": [
+        "tests/unit/test_copy_drafter.py",
+        "tests/unit/test_copy_drafter_index.py"
+      ]
     },
     {
       "kind": "derived",
@@ -477,7 +644,13 @@
       ],
       "reviewed_commit": "f8fe17d24629aedabf90bbf78279dd776e6d62e7",
       "reviewed_date": "2026-10-08",
-      "review_reason": "Upstream 394d566 removes the Python engine in favor of native Zig. Preserve the qualified local Python arithmetic, M1-M4 coordinates, M5 sources and request-local state contracts; upstream file deletion is not a correctness reason to remove supported local decoding. New native projection/cache ideas require separate lossless A/B."
+      "review_reason": "Upstream 394d566 removes the Python engine in favor of native Zig. Preserve the qualified local Python arithmetic, M1-M4 coordinates, M5 sources and request-local state contracts; upstream file deletion is not a correctness reason to remove supported local decoding. New native projection/cache ideas require separate lossless A/B.",
+      "status": "frozen",
+      "status_reason": "TensorFold Python kernel: frozen by the 11-23 update scan (check_upstream skips it; reference only, no sync)",
+      "tests": [
+        "tests/unit/test_lane_virtual_source.py",
+        "tests/unit/test_dflash_fast.py"
+      ]
     },
     {
       "kind": "derived",
@@ -492,7 +665,12 @@
       "why": "row-invariant quantized projections on the tensor units",
       "reviewed_commit": "f8fe17d24629aedabf90bbf78279dd776e6d62e7",
       "reviewed_date": "2026-10-08",
-      "review_reason": "Upstream 394d566 removes the Python engine in favor of native Zig. Preserve the qualified local Python arithmetic, M1-M4 coordinates, M5 sources and request-local state contracts; upstream file deletion is not a correctness reason to remove supported local decoding. New native projection/cache ideas require separate lossless A/B."
+      "review_reason": "Upstream 394d566 removes the Python engine in favor of native Zig. Preserve the qualified local Python arithmetic, M1-M4 coordinates, M5 sources and request-local state contracts; upstream file deletion is not a correctness reason to remove supported local decoding. New native projection/cache ideas require separate lossless A/B.",
+      "status": "frozen",
+      "status_reason": "TensorFold Python kernel: frozen by the 11-23 update scan (check_upstream skips it; reference only, no sync)",
+      "tests": [
+        "tests/unit/test_dense_block_linear.py"
+      ]
     },
     {
       "kind": "derived",
@@ -508,7 +686,13 @@
       "why": "5/6/8-bit integer-code matmul wrapper",
       "reviewed_commit": "f8fe17d24629aedabf90bbf78279dd776e6d62e7",
       "reviewed_date": "2026-10-08",
-      "review_reason": "Upstream 394d566 removes the Python engine in favor of native Zig. Preserve the qualified local Python arithmetic, M1-M4 coordinates, M5 sources and request-local state contracts; upstream file deletion is not a correctness reason to remove supported local decoding. New native projection/cache ideas require separate lossless A/B."
+      "review_reason": "Upstream 394d566 removes the Python engine in favor of native Zig. Preserve the qualified local Python arithmetic, M1-M4 coordinates, M5 sources and request-local state contracts; upstream file deletion is not a correctness reason to remove supported local decoding. New native projection/cache ideas require separate lossless A/B.",
+      "status": "frozen",
+      "status_reason": "TensorFold Python kernel: frozen by the 11-23 update scan (check_upstream skips it; reference only, no sync)",
+      "tests": [
+        "tests/unit/test_int_code_linear.py",
+        "tests/unit/test_lane_slice_offset_guard.py"
+      ]
     },
     {
       "kind": "derived",
@@ -523,7 +707,13 @@
       "why": "cost-aware draft allocation across rows",
       "reviewed_commit": "f8fe17d24629aedabf90bbf78279dd776e6d62e7",
       "reviewed_date": "2026-10-08",
-      "review_reason": "Upstream 394d566 removes the Python engine in favor of native Zig. Preserve the qualified local Python arithmetic, M1-M4 coordinates, M5 sources and request-local state contracts; upstream file deletion is not a correctness reason to remove supported local decoding. New native projection/cache ideas require separate lossless A/B."
+      "review_reason": "Upstream 394d566 removes the Python engine in favor of native Zig. Preserve the qualified local Python arithmetic, M1-M4 coordinates, M5 sources and request-local state contracts; upstream file deletion is not a correctness reason to remove supported local decoding. New native projection/cache ideas require separate lossless A/B.",
+      "status": "frozen",
+      "status_reason": "TensorFold Python kernel: frozen by the 11-23 update scan (check_upstream skips it; reference only, no sync)",
+      "tests": [
+        "tests/unit/test_round_driver.py",
+        "tests/unit/test_window_depth.py"
+      ]
     },
     {
       "kind": "derived",
@@ -535,7 +725,13 @@
       ],
       "commit": "a98d8c8c",
       "license": "Apache-2.0",
-      "why": "token-tile partial kernel (_TILE) from _GQA_PARTIAL"
+      "why": "token-tile partial kernel (_TILE) from _GQA_PARTIAL",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_ragged_kv.py",
+        "tests/unit/test_ragged_tile_masked_nan.py"
+      ]
     },
     {
       "kind": "derived",
@@ -550,7 +746,14 @@
       "why": "port of Gemma4MTPMaskedEmbedder to MLX",
       "reviewed_commit": "2c99ee9333821030daf84718b2a76ea28d94ba3c",
       "reviewed_date": "2026-10-09",
-      "review_reason": "Reviewed upstream subjects: [Chore] Remove vendored code made redundant by Transformers 5.16.1 (#60623). Candidate logged for the backlog: d8fa463e hybrid Mamba prefix-cache boundary fix, compare with the local exact hybrid checkpoint boundaries. Other commits are server-scale frontend work."
+      "review_reason": "Reviewed upstream subjects: [Chore] Remove vendored code made redundant by Transformers 5.16.1 (#60623). Candidate logged for the backlog: d8fa463e hybrid Mamba prefix-cache boundary fix, compare with the local exact hybrid checkpoint boundaries. Other commits are server-scale frontend work.",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_family_branch_guard.py",
+        "tests/unit/test_formats_engine_kind.py",
+        "tests/unit/test_gemma4_assistant.py"
+      ]
     },
     {
       "kind": "derived",
@@ -567,7 +770,12 @@
       "why": "mirrors DFlash internals: row capture, drafter window, greedy verify head",
       "reviewed_commit": "4623cf9d2633c5ee2b1ac125eeae51423447c41f",
       "reviewed_date": "2026-10-15",
-      "review_reason": "sync016 source diff review: KEEP + TAKE via mlx-vlm: padded singleton routing/cancellation and strided K/V decode fixes belong to upstream language.py; local hidden-sink capture is still absent upstream. Existing local wrappers delegate non-owned paths."
+      "review_reason": "sync016 source diff review: KEEP + TAKE via mlx-vlm: padded singleton routing/cancellation and strided K/V decode fixes belong to upstream language.py; local hidden-sink capture is still absent upstream. Existing local wrappers delegate non-owned paths.",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_dflash_context.py"
+      ]
     },
     {
       "kind": "derived",
@@ -582,7 +790,12 @@
       "why": "process memory limit enforcer, simplified to one asyncio loop",
       "reviewed_commit": "6feea9f95de86c772235af765914e4abb82b236f",
       "reviewed_date": "2026-10-15",
-      "review_reason": "sync016 source diff review: KEEP; BACKLOG memory: new requeue-on-pressure and Splash child-process accounting depend on upstream scheduler/engine-pool contracts; Yunshu is in-process and retains its existing reclaim/abort contract."
+      "review_reason": "sync016 source diff review: KEEP; BACKLOG memory: new requeue-on-pressure and Splash child-process accounting depend on upstream scheduler/engine-pool contracts; Yunshu is in-process and retains its existing reclaim/abort contract.",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_process_memory_enforcer.py"
+      ]
     },
     {
       "kind": "derived",
@@ -597,7 +810,12 @@
       "why": "Qwen3.5 MTP head weights driven per row, upstream draft loop",
       "reviewed_commit": "4623cf9d2633c5ee2b1ac125eeae51423447c41f",
       "reviewed_date": "2026-10-15",
-      "review_reason": "sync016 source diff review: KEEP + TAKE via mlx-vlm: MoE drafter class selection now uses MoeTextConfig type and bundled-drafter loading. Local round driver still owns exact per-request cache/verify transactions."
+      "review_reason": "sync016 source diff review: KEEP + TAKE via mlx-vlm: MoE drafter class selection now uses MoeTextConfig type and bundled-drafter loading. Local round driver still owns exact per-request cache/verify transactions.",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_mtp_head_contract.py"
+      ]
     },
     {
       "kind": "derived",
@@ -613,7 +831,13 @@
         "load() reads the mtp.<stage>.* tensors of the served checkpoint (the stock sanitize drops them) into the upstream drafter module, already in MLX layout and quantized per module",
         "per-row RotatingKVCache(128) ring per stage: absorb() of each committed tap hidden, no rollback of rejected draft positions"
       ],
-      "why": "DeepSeek-V4-Flash DSpark block drafter on the generic round-driver layer (YUNSHU_GENERIC_HEAD, experimental)"
+      "why": "DeepSeek-V4-Flash DSpark block drafter on the generic round-driver layer (YUNSHU_GENERIC_HEAD, experimental)",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_drafter_loaders_table.py",
+        "tests/unit/test_round_driver_dspark.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/constrained_spec.py",
@@ -630,7 +854,12 @@
       "why": "single-row constrained DFlash transactions and accepted target-row probabilities",
       "reviewed_commit": "4623cf9d2633c5ee2b1ac125eeae51423447c41f",
       "reviewed_date": "2026-10-15",
-      "review_reason": "sync016 source diff review: KEEP + TAKE via mlx-vlm: upstream removes a cancelled prefill row and filters speculative chunks; local constrained decoding still needs grammar snapshots, target logprobs and rollback."
+      "review_reason": "sync016 source diff review: KEEP + TAKE via mlx-vlm: upstream removes a cancelled prefill row and filters speculative chunks; local constrained decoding still needs grammar snapshots, target logprobs and rollback.",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_constrained_spec.py"
+      ]
     },
     {
       "kind": "derived",
@@ -645,7 +874,12 @@
       "why": "Native MLX main (14dc9c673) head-dim-split NAX attention body (attention_nax_dsplit) compiled for a 32-row query tile with a lane-minor score-exchange layout; same key-block order and reductions, output bit-identical to mx.fast.scaled_dot_product_attention. Installed headers are version-guarded.",
       "reviewed_commit": "14dc9c673bce9a51dca4e58f5b2ccae80736431d",
       "reviewed_date": "2026-11-19",
-      "review_reason": "Rebased on MLX main 14dc9c673 (2026-11-19): steel_attention_nax.h only gained new kernels since 0.32.4 (additive); attention_nax_dsplit is unchanged."
+      "review_reason": "Rebased on MLX main 14dc9c673 (2026-11-19): steel_attention_nax.h only gained new kernels since 0.32.4 (additive); attention_nax_dsplit is unchanged.",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_attn_prefill.py"
+      ]
     },
     {
       "kind": "derived",
@@ -660,7 +894,14 @@
       "why": "MLX 0.32.3 qmm_t_nax_tgp_impl with its own raw-layout QuantizedBlockLoader instantiated with one fixed tile configuration for every M (split-invariant prefill matmul over the unchanged MLX weight layout; decode keeps its kernels). Installed headers are version-guarded through nax_prefill.header().",
       "reviewed_commit": "43f5eaae97a342ab34216c79ee981ccc77f3d66f",
       "reviewed_date": "2026-11-19",
-      "review_reason": "Same upstream header and review window as nax_prefill.py: the post-0.32.3 changes (1-bit affine quantization, a negative-stride index fix) stay behind the mlx<0.32.4 cap; re-read when the cap is lifted."
+      "review_reason": "Same upstream header and review window as nax_prefill.py: the post-0.32.3 changes (1-bit affine quantization, a negative-stride index fix) stay behind the mlx<0.32.4 cap; re-read when the cap is lifted.",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_nax_raw_abi.py",
+        "tests/unit/test_nax_raw_check.py",
+        "tests/unit/test_nax_raw_linear.py"
+      ]
     },
     {
       "kind": "derived",
@@ -676,7 +917,12 @@
       "why": "MLX steel_gemm_fused_nax body (gemm_loop) instantiated through a custom Metal kernel with the stock full-chunk dense tile for every M, so a dense bf16 prompt row's bits do not depend on the span row count (P-2.1 split prefill without padding to the stock floor). Installed headers are version-guarded through nax_prefill.header().",
       "reviewed_commit": "14dc9c673bce9a51dca4e58f5b2ccae80736431d",
       "reviewed_date": "2026-11-22",
-      "review_reason": "Written against MLX main 14dc9c673."
+      "review_reason": "Written against MLX main 14dc9c673.",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_nax_dense_check.py"
+      ]
     },
     {
       "kind": "derived",
@@ -691,7 +937,12 @@
       "why": "MLX affine_gather_qmm_rhs_nax body (expert-sorted rows, per-expert offsets) instantiated through a custom Metal kernel with one fixed tile per bank shape, so a routed-expert row's bits do not depend on the row count (split-invariant prefill; decode keeps gather_qmv). Installed headers are version-guarded through nax_prefill.header().",
       "reviewed_commit": "43f5eaae97a342ab34216c79ee981ccc77f3d66f",
       "reviewed_date": "2026-11-21",
-      "review_reason": "Same upstream header as nax_raw.py; MLX main constant-address-space schedule_row_tile fix applied (51e422c59)."
+      "review_reason": "Same upstream header as nax_raw.py; MLX main constant-address-space schedule_row_tile fix applied (51e422c59).",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_nax_gather.py"
+      ]
     },
     {
       "kind": "derived",
@@ -707,7 +958,12 @@
       "why": "Native MLX main (14dc9c673) NAX QMM accumulation over lane-tiled weights/paired scales; only input loader and M tile differ. Installed headers are version-guarded and source-hashed into the prefill arithmetic namespace.",
       "reviewed_commit": "14dc9c673bce9a51dca4e58f5b2ccae80736431d",
       "reviewed_date": "2026-11-19",
-      "review_reason": "Rebased on MLX main 14dc9c673 (2026-11-19): qmm_t_nax_tgp_impl gained `typename U` and `k_end` (staged / split-k NAX QMM, #4682 #4741 #4781); the lane call passes both and the K loop is unchanged. Stock qmm now takes the staged kernel for aligned 16-bit rows; lane == stock bitwise is re-measured by scripts/research/mlxmain_lane_parity.py."
+      "review_reason": "Rebased on MLX main 14dc9c673 (2026-11-19): qmm_t_nax_tgp_impl gained `typename U` and `k_end` (staged / split-k NAX QMM, #4682 #4741 #4781); the lane call passes both and the K loop is unchanged. Stock qmm now takes the staged kernel for aligned 16-bit rows; lane == stock bitwise is re-measured by scripts/research/mlxmain_lane_parity.py.",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_nax_prefill.py"
+      ]
     },
     {
       "kind": "derived",
@@ -724,7 +980,13 @@
         "JointSchemaHead re-implemented functionally in MLX (float32; packed in_proj attention, pre-norm decoder layers, exact GELU), checked tensor by tensor against a torch transcription in tests/unit/test_decisions.py",
         "lexical option vectors are rows of the 4-bit lm_head dequantized on the fly; an over-long input is rejected instead of truncated; unknown head layouts fail closed"
       ],
-      "why": "serves Cloudflare Clef / Clef-flash (MLX conversions: abenzerps/Clef-MLX @ 65781a8d37979a361af4e80984142dc40b2675b6) for /v1/decisions and /v1/systemone; the model card ships joint_schema_model.py as the reference implementation"
+      "why": "serves Cloudflare Clef / Clef-flash (MLX conversions: abenzerps/Clef-MLX @ 65781a8d37979a361af4e80984142dc40b2675b6) for /v1/decisions and /v1/systemone; the model card ships joint_schema_model.py as the reference implementation",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_decisions.py",
+        "tests/unit/test_decisions_reference_parity.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/telemetry/apple.py",
@@ -738,6 +1000,11 @@
       ],
       "upstream_paths": [
         "src/mlx2/apple_telemetry.py"
+      ],
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_apple_telemetry.py"
       ]
     },
     {
@@ -756,7 +1023,12 @@
       ],
       "reviewed_commit": "a09a8a6177bacb395d27adf1f48801075732188b",
       "reviewed_date": "2026-10-15",
-      "review_reason": "sync016 source diff review: KEEP; BACKLOG telemetry: macmon adds CPU-tier vectors/M6 labels, typed CFData reads, VM/no-IOReport fallbacks and CPU ticks; Python ctypes ownership and unknown-not-zero product semantics must be retained, no direct Rust port."
+      "review_reason": "sync016 source diff review: KEEP; BACKLOG telemetry: macmon adds CPU-tier vectors/M6 labels, typed CFData reads, VM/no-IOReport fallbacks and CPU ticks; Python ctypes ownership and unknown-not-zero product semantics must be retained, no direct Rust port.",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_clpc_telemetry.py"
+      ]
     },
     {
       "path": "python/yunshu_engine/embedding_gemma2_loader.py",
@@ -771,6 +1043,11 @@
       ],
       "upstream_paths": [
         "mlx_vlm/encoder_loader.py"
+      ],
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_embedding_gemma2.py"
       ]
     },
     {
@@ -788,7 +1065,10 @@
       "local_changes": [
         "Research-only Steel FA2 harvester and exact-shape screen; kernel arithmetic retained, function constants fixed to causal aligned/no-mask/no-sinks/no-LSE and scratch supplied by caller. Not connected to inference; no winner or token parity claimed.",
         "Harvest release 0.32.4 vector TK4 bodies; fixed batch1,G6,D256 with screen-selected blocks 512/1024/1024 at 32K/64K/128K (not upstream g17s defaults). Installed MLX 0.32.3 compiles/launches. Bit differences are diagnostic, not a lossless rejection: deterministic, fp32/reference error, row/cache invariance and paired accuracy gates govern qualification."
-      ]
+      ],
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": []
     },
     {
       "path": "python/yunshu_engine/ane/native/Program.hpp",
@@ -802,7 +1082,10 @@
       ],
       "upstream_paths": [
         "runtime/ane/Program.hpp"
-      ]
+      ],
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": []
     },
     {
       "path": "python/yunshu_engine/ane/native/Program.mm",
@@ -816,7 +1099,10 @@
       ],
       "upstream_paths": [
         "runtime/ane/Program.mm"
-      ]
+      ],
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": []
     },
     {
       "path": "python/yunshu_engine/ane/native/Handoff.hpp",
@@ -830,7 +1116,10 @@
       ],
       "upstream_paths": [
         "runtime/ane/Handoff.hpp"
-      ]
+      ],
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": []
     },
     {
       "path": "python/yunshu_engine/ane/native/Handoff.mm",
@@ -844,7 +1133,10 @@
       ],
       "upstream_paths": [
         "runtime/ane/Handoff.mm"
-      ]
+      ],
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": []
     },
     {
       "path": "python/yunshu_engine/ane/native/Support.hpp",
@@ -859,7 +1151,10 @@
       "upstream_paths": [
         "runtime/AwakeClock.hpp",
         "runtime/metal/MetalBackend.hpp"
-      ]
+      ],
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": []
     },
     {
       "path": "python/yunshu_engine/ane/native/mil.py",
@@ -874,6 +1169,11 @@
       "upstream_paths": [
         "runtime/ops/AneFfn.cpp",
         "runtime/ane/Program.mm"
+      ],
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_ane_native.py"
       ]
     },
     {
@@ -888,7 +1188,10 @@
       "license": "Apache-2.0",
       "local_changes": [
         "Namespace changed to Yunshu; test-only fault arming for signature, Objective-C exception, async failure and stalled evaluation guards."
-      ]
+      ],
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": []
     },
     {
       "repo": "https://github.com/incoai/splash",
@@ -904,6 +1207,11 @@
       ],
       "local_changes": [
         "Python port of the ANE program text (functions per row count, W8A8 segments, block-Hadamard intermediate rotation, per-token scales), surfaces and rotation signs; same constants and layout."
+      ],
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_ane_ffn_split.py"
       ]
     },
     {
@@ -918,7 +1226,10 @@
       ],
       "local_changes": [
         "MLX custom-kernel form of rotate/pack/weights/row_scale/join; MLX affine and Yunshu tiled quantized weights instead of GGUF image tensors; per-tile finite flags instead of an atomic status word."
-      ]
+      ],
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": []
     },
     {
       "repo": "https://github.com/incoai/splash",
@@ -933,7 +1244,10 @@
       ],
       "local_changes": [
         "Python/MLX orchestration of AneFfn (begin/add/commit/finish, double-buffered one-layer-ahead weight staging, shared-event join, discard-and-rerun, verify); the GPU part runs through Yunshu's NAX tile kernels (bm=64)."
-      ]
+      ],
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": []
     },
     {
       "repo": "https://github.com/incoai/splash",
@@ -948,6 +1262,11 @@
       ],
       "local_changes": [
         "Direct Python port of the timing model, share choice, least-chunk rule, calibration record and breaker."
+      ],
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_ane_ffn_split.py"
       ]
     },
     {
@@ -963,7 +1282,10 @@
       ],
       "local_changes": [
         "Python port of the measurement and start decision; calibration kept as a file beside the compiled programs; no memory planner."
-      ]
+      ],
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": []
     },
     {
       "kind": "derived",
@@ -977,6 +1299,11 @@
       "license": "Apache-2.0",
       "local_changes": [
         "Separate checkpoint-wide anchor classifier from per-module recentering; preserve FP32 residual when BF16 cannot represent direct gamma minus one; MTP receives base convention explicitly."
+      ],
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_qwen4_norms.py"
       ]
     },
     {
@@ -988,12 +1315,18 @@
         "zig/kernels/metal/prefill/fn_attn.metal",
         "zig/kernels/metal/nax.h"
       ],
-      "commit": "7c22033",
+      "commit": "4ff784410f70b95767684d337e59dfd6d94fec8b",
       "license": "Apache-2.0",
       "local_changes": [
         "tf_sattn_nax and the M5 fragment helpers of nax.h ported to an mx.fast.metal_kernel; the key list is formed in the kernel from the sorted QSA block indices and the incomplete tail block instead of a precomputed id table; the fused output gate is dropped (bf16 attention output only, the model's own gate and o_proj follow); queries are read in the [1, heads, rows, dim] layout the model produces"
       ],
-      "why": "Flash-Next prefill attention on the tensor units: one threadgroup per (row, key head), 12 query heads as one operand, selected keys read once"
+      "why": "Flash-Next prefill attention on the tensor units: one threadgroup per (row, key head), 12 query heads as one operand, selected keys read once",
+      "pin_note": "was 7c22033 (an annotated tag object = v1.1.2); resolved to the commit it peels to",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_qsa_sparse_prefill.py"
+      ]
     },
     {
       "kind": "derived",
@@ -1003,10 +1336,16 @@
       "upstream_paths": [
         "zig/src/families/qwen27/dflash/runtime_context.zig"
       ],
-      "commit": "v1.2.0",
+      "commit": "a388876f41e19f863ccd82e99e028bd8e9486802",
       "license": "MIT",
       "local_changes": [
         "fillMask lines 137-146 and tests 148-183: per-query sliding context and trained-block visibility, adapted to GPU-positioned rings and non-ring dflash_context attention; trained size from checkpoint config.block_size"
+      ],
+      "pin_note": "was tag v1.2.0; resolved to its commit",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_dflash_ring.py"
       ]
     },
     {
@@ -1023,7 +1362,10 @@
       "local_changes": [
         "Diagnostic only: call installed qmm_t_impl with T partial output and the prior axis-0 sum; restrict to captured BF16 M15/K5120/N5-or-8 affine-q4/group64 geometry. No serving hook or default arithmetic changes."
       ],
-      "why": "Test whether old split-K partial staging exactly reproduces fixed-input MLX0.32.3 readouts before any end-to-end experiment."
+      "why": "Test whether old split-K partial staging exactly reproduces fixed-input MLX0.32.3 readouts before any end-to-end experiment.",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": []
     },
     {
       "kind": "derived",
@@ -1039,7 +1381,12 @@
       "local_changes": [
         "q-norm + k-norm + MRoPE in one launch reading the projection outputs and writing [B,H,L,D] (rope lines are _mrope_apply_kernel's own; RMSNorm square sums follow MLX's single-row rms kernel order), gate left in the q projection output; epilogue = transpose + sigmoid(gate) multiply + lane group sums in one launch, sigmoid expression probed against mx.sigmoid over all bf16 encodings"
       ],
-      "why": "attention prologue (about twelve dependent dispatches) and epilogue (three) on the verify/decode chain as one launch each, selected by structure"
+      "why": "attention prologue (about twelve dependent dispatches) and epilogue (three) on the verify/decode chain as one launch each, selected by structure",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_attn_chain.py"
+      ]
     },
     {
       "kind": "derived",
@@ -1055,7 +1402,13 @@
         "loads a speculators DFlash checkpoint (nested transformer_layer_config -> DFlashConfig, fc over the whole hyper-connection stream, reduced draft vocabulary mapped back with d2t)",
         "per-row sliding ring: absorb() of each committed tap row, no rollback of rejected draft positions"
       ],
-      "why": "DeepSeek-V4-Flash DFlash speculator on the generic round-driver layer (YUNSHU_DRAFT_MODEL pointing at a speculators checkpoint)"
+      "why": "DeepSeek-V4-Flash DFlash speculator on the generic round-driver layer (YUNSHU_DRAFT_MODEL pointing at a speculators checkpoint)",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_dflash_row.py",
+        "tests/unit/test_dflash_row_classes.py"
+      ]
     },
     {
       "kind": "derived",
@@ -1072,7 +1425,13 @@
         "load() reads the mtp.0.* tensors of the served checkpoint (the stock sanitize drops them), renamed by the family's declared rules, into the upstream drafter module; bits / group size read off the stored tensors",
         "per-row session (cache + position) swapped into the shared drafter; proposal = catch-up over committed positions, then chained one-token steps rolled back by trim or cache transaction (upstream's seed / draft_block / accept_verified_tokens state machine is not used)"
       ],
-      "why": "checkpoint MTP head (GLM-5.3) on the generic round-driver layer (YUNSHU_GENERIC_HEAD, experimental)"
+      "why": "checkpoint MTP head (GLM-5.3) on the generic round-driver layer (YUNSHU_GENERIC_HEAD, experimental)",
+      "status": "rewritten",
+      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
+      "tests": [
+        "tests/unit/test_round_driver_mtp_head.py",
+        "tests/unit/test_mtp_head_unloaded_is_counted.py"
+      ]
     }
   ],
   "inspired": [
@@ -4337,5 +4696,43 @@
       "reviewed_date": "2026-11-12",
       "reason": "Post-release dependency review (recorded only, no upgrade in this batch): PyPI 0.6.5 is out; pyproject floor stays mlx-audio>=0.6.4. Upgrade in a deps commit when no gpuq job uses the main .venv, with the ASR/TTS smoke. Upstream repo moved to Neywa-Labs (lead/upstream_sync_1111.md); vendor.json watch URLs still point at Blaizzy/mlx-audio, which GitHub redirects."
     }
-  }
+  },
+  "import_rewrites": [
+    [
+      "omlx.patches.qwen35_verify_qmm",
+      "yunshu_engine.kernels.omlx.verify_qmm"
+    ],
+    [
+      "omlx.patches.qwen35_gdn_prework",
+      "yunshu_engine.kernels.omlx.gdn_prework"
+    ],
+    [
+      "omlx.patches.qwen35_gdn_verify_fused",
+      "yunshu_engine.kernels.omlx.gdn_verify_fused"
+    ],
+    [
+      "omlx.patches.qwen35_verify_sdpa_split",
+      "yunshu_engine.kernels.omlx.verify_sdpa_split"
+    ],
+    [
+      "omlx.patches.qwen35_packed_linear",
+      "yunshu_engine.kernels.omlx.packed_linear"
+    ],
+    [
+      "omlx.patches.mlx_vlm_mtp.qwen35_verify_linear",
+      "yunshu_engine.kernels.omlx.verify_linear"
+    ],
+    [
+      "omlx.patches.row_exact_qmv",
+      "yunshu_engine.kernels.omlx.row_exact_qmv"
+    ],
+    [
+      "omlx.patches.module_cache",
+      "yunshu_engine.kernels.omlx.module_cache"
+    ],
+    [
+      "omlx.patches.moe_verify_gather",
+      "yunshu_engine.kernels.omlx.moe_verify_gather"
+    ]
+  ]
 }

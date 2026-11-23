@@ -72,3 +72,7 @@ dist:
 # What changed upstream for vendored kernels, watched repos and pinned packages
 vendor-check *args:
     uv run python scripts/vendor/check_upstream.py {{args}}
+
+# Review (--dry-run) or re-import one vendored kernel from upstream: just vendor-sync omlx/verify_qmm --to <rev>
+vendor-sync *args:
+    uv run python scripts/vendor/vendor_sync.py {{args}}
