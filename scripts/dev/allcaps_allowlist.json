@@ -561,5 +561,14 @@
  "yunshu_verify/tokensize.py:KIB": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_verify/trend.py:K_MAD": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_verify/trend.py:MIN_HISTORY": "unreviewed: PM-SWEEP-411 baseline",
- "yunshu_verify/trend.py:TOL_PCT": "unreviewed: PM-SWEEP-411 baseline"
+ "yunshu_verify/trend.py:TOL_PCT": "unreviewed: PM-SWEEP-411 baseline",
+ "yunshu_verify/digest.py:MIN_HISTORY": "verify tool: prior runs of a metric before its median is a trend",
+ "yunshu_verify/digest.py:ANOMALY_Z": "verify tool: robust-z threshold of the auto-digest anomaly finding",
+ "yunshu_verify/digest.py:NOISE_PCT": "verify tool: the rounds-protocol noise bound (same as ab.NOISE_MAX_PCT)",
+ "yunshu_verify/digest.py:LOAD_MAX": "verify tool: load average above which the digest flags the host",
+ "yunshu_verify/digest.py:QUEUE_DIR": "verify tool: directory name of the unread queue",
+ "yunshu_verify/publicdata.py:MIN_PAIRS": "verify tool: public bar, minimum interleaved pairs",
+ "yunshu_verify/publicdata.py:MAX_MDE_PCT": "verify tool: public bar, widest interval a published number may have",
+ "yunshu_verify/publicdata.py:LOAD_MAX": "verify tool: public bar, highest load average of a clean environment",
+ "yunshu_verify/publicdata.py:METHOD": "verify tool: the method text printed with every published number"
 }
