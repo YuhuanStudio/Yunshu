@@ -929,6 +929,9 @@ class RoundDriver:
                 with row.apc.manager.lock:
                     row.apc.manager.stats.restored_tokens += prefix
                 counted = prefix
+            elif hit:
+                # refused (layer layout or range): it served nothing, so it is not a hit
+                row.apc.manager.retract_lookup(prefix)
             row.apc.prepare_prefill(
                 [len(ids)], prefill_step_size=self.chunk, prefix_lengths=[row.hit]
             )

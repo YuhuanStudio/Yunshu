@@ -1274,9 +1274,13 @@ class TieredDiskStore(SpillDiskStore):
         is done. False when it is still being written."""
         if path in self._in_flight_paths():
             return False
-        if self._leases.get(path, 0) > 0:
-            with self._lease_lock:
+        with self._lease_lock:
+            # checked and deferred under the lock: a reader releasing in between would see no
+            # deferral, and nothing would unlink the file afterwards
+            leased = self._leases.get(path, 0) > 0
+            if leased:
                 self._deferred.add(path)
+        if leased:
             try:
                 size = path.stat().st_size
             except OSError:

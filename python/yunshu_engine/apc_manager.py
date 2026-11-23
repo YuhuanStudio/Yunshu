@@ -469,6 +469,12 @@ def _match_len(prompt, stored, max_len, block_size, trimmable) -> int:
     return int((first // block_size) * block_size)
 
 
+def _prefix_id(tokens) -> tuple[int, int]:
+    """(length, hash) of a token prefix: a head is these exact tokens, not any checkpoint of that length."""
+    t = tuple(map(int, tokens))
+    return len(t), hash(t)
+
+
 class SpillDiskStore(DiskBlockStore):
     """SSD tier that receives a checkpoint when RAM evicts it, not when it is stored.
 
@@ -487,6 +493,26 @@ class SpillDiskStore(DiskBlockStore):
     # free-space reserve, pause after a failed write. None keeps upstream's per-namespace cap.
     budget = None
     _disk_bytes: int  # kept by the write and evict paths
+
+    @property
+    def queue_max_bytes(self) -> int:
+        """The configured bound, or on the thread inside ``alone_in_queue`` the size of the one oversize entry."""
+        own = getattr(self.__dict__.get("_queue_alone"), "size", 0)
+        return max(int(self.__dict__.get("_queue_max_configured", 0)), own)
+
+    @queue_max_bytes.setter
+    def queue_max_bytes(self, value) -> None:
+        self.__dict__["_queue_max_configured"] = int(value)
+
+    @contextlib.contextmanager
+    def alone_in_queue(self, size: int):
+        """Raise the queue bound for this thread only: another thread's enqueue keeps the configured bound."""
+        local = self.__dict__.setdefault("_queue_alone", threading.local())
+        local.size = int(size)
+        try:
+            yield
+        finally:
+            local.size = 0
 
     def _snapshot_exact_cache_entry(self, c, prefix, arrays, metadata):
         """Upstream writes mlx-vlm's ``ArraysCache`` only; a text-mode hybrid's recurrent layer is mlx-lm's (same
@@ -1342,6 +1368,22 @@ class _Coordinator(APCCoordinator):
             policies.pop(tokens, None)
 
     def lookup(self, token_ids, **kwargs):
+        hit = self._lookup_hit(token_ids, **kwargs)
+        # the begin of this request (checkpoint_lengths) comes after the lookup: it stamps the
+        # restored checkpoint with its own generation, not the previous request's
+        self._restored = (
+            (tuple(map(int, token_ids[: int(hit["prefix_len"])])), kwargs["extra_hash"])
+            if hit
+            else None
+        )
+        return hit
+
+    def _adopt_restored(self) -> None:
+        restored = self.__dict__.get("_restored")
+        if restored is not None:
+            self.manager.adopt_restored(*restored, self.manager._generation)
+
+    def _lookup_hit(self, token_ids, **kwargs):
         policy = self.request(token_ids)
         if not policy or not self.is_checkpoint:
             return self._lookup_canonical(token_ids, **kwargs)
@@ -1838,48 +1880,59 @@ class _Coordinator(APCCoordinator):
         # first (the same drops ``store_exact_cache`` makes), then copy a few arrays at a
         # time across all checkpoints so the pinned buffers go as the copies appear.
         # Same operations and bits as evaluating everything at once; only the peak differs.
-        t0 = time.perf_counter()
-        release = getattr(self.manager, "release_superseded", None)
-        for tokens, _, extra_hash, _, generation, _, _ in pending:
-            if release is not None:
-                release(tokens, extra_hash, _generation=generation)
-        t_release = time.perf_counter()
-        views = share_prefix_rows(pending)
-        t_share = time.perf_counter()
-        longest = max(pending, key=lambda p: len(p[0]))
-        share_lazy = getattr(self.manager, "share_anchor_rows_lazy", None)
-        if share_lazy is not None:
-            # retained anchors give up their own rows before the new copy is made
-            views = views + share_lazy(longest[0], longest[1], longest[2])
-        materialize([entry[3] for entry in pending])
-        t_mat = time.perf_counter()
-        if views:
-            import mlx.core as mx
+        failure: Exception | None = None
+        try:
+            t0 = time.perf_counter()
+            release = getattr(self.manager, "release_superseded", None)
+            for tokens, _, extra_hash, _, generation, _, _ in pending:
+                if release is not None:
+                    release(tokens, extra_hash, _generation=generation)
+            t_release = time.perf_counter()
+            views = share_prefix_rows(pending)
+            t_share = time.perf_counter()
+            longest = max(pending, key=lambda p: len(p[0]))
+            share_lazy = getattr(self.manager, "share_anchor_rows_lazy", None)
+            if share_lazy is not None:
+                # retained anchors give up their own rows before the new copy is made
+                views = views + share_lazy(longest[0], longest[1], longest[2])
+            materialize([entry[3] for entry in pending])
+            t_mat = time.perf_counter()
+            if views:
+                import mlx.core as mx
 
-            mx.eval(views)
-        t_views = time.perf_counter()
-        store_ms = []
-        for (
-            tokens,
-            snapshot,
-            extra_hash,
-            _targets,
-            generation,
-            policy,
-            signature,
-        ) in pending:
-            kwargs = {"extra_hash": extra_hash, "_owned": True}
-            if generation is not None:
-                kwargs["_generation"] = generation
-            t_store = time.perf_counter()
-            if self.manager.store_exact_cache(tokens, snapshot, **kwargs):
-                self._publish_checkpoint_policy(tokens, extra_hash, policy, signature)
-            store_ms.append(
-                f"{len(tokens)}t:{(time.perf_counter() - t_store) * 1e3:.1f}"
-            )
-        finish = getattr(self.manager, "finish_anchor_sharing", None)
-        if finish is not None:
-            finish()
+                mx.eval(views)
+            t_views = time.perf_counter()
+            store_ms = []
+            for (
+                tokens,
+                snapshot,
+                extra_hash,
+                _targets,
+                generation,
+                policy,
+                signature,
+            ) in pending:
+                kwargs = {"extra_hash": extra_hash, "_owned": True}
+                if generation is not None:
+                    kwargs["_generation"] = generation
+                t_store = time.perf_counter()
+                try:
+                    if self.manager.store_exact_cache(tokens, snapshot, **kwargs):
+                        self._publish_checkpoint_policy(
+                            tokens, extra_hash, policy, signature
+                        )
+                except Exception as exc:  # the rest still get their turn
+                    logger.warning(
+                        "APC flush: store of %d tokens failed: %s", len(tokens), exc
+                    )
+                    failure = failure or exc
+                store_ms.append(
+                    f"{len(tokens)}t:{(time.perf_counter() - t_store) * 1e3:.1f}"
+                )
+        finally:
+            finish = getattr(self.manager, "finish_anchor_sharing", None)
+            if finish is not None:
+                finish()
         logger.info(
             "APC flush: %d checkpoint(s) %s (arrays copied %s MiB, %d shared views): release %.1f"
             " share %.1f materialize %.1f views %.1f stores [%s] finish %.1f ms",
@@ -1895,6 +1948,8 @@ class _Coordinator(APCCoordinator):
             (time.perf_counter() - t_views) * 1e3
             - sum(float(x.split(":")[1]) for x in store_ms),
         )
+        if failure is not None:
+            raise failure
 
     def discard_deferred_checkpoints(self) -> None:
         self.__dict__.pop("_deferred_checkpoints", None)
@@ -1948,6 +2003,7 @@ class _Coordinator(APCCoordinator):
             if begin:
                 mgr.begin_request()
                 self._request_generation = mgr._generation
+                self._adopt_restored()
                 self._split_lengths = False
             return sorted(set(lengths))
         lengths = {final}
@@ -2005,6 +2061,7 @@ class _Coordinator(APCCoordinator):
                 lengths.add(div)
         if begin:
             mgr.begin_request()
+            self._adopt_restored()
         self._request_generation = mgr._generation
         self._store_lengths = frozenset(lengths)
         self._split_lengths = bool(stride)
@@ -2141,7 +2198,7 @@ class YunshuAPCManager(APCManager):
         # K/V bytes of each root buffer: lets resident_bytes count a shared buffer once.
         self._kv_share: dict[int, tuple[int, int]] = {}
         self._roots: dict[int, int] = {}
-        self._head_lengths: set[int] = set()
+        self._head_prefixes: set[tuple[int, int]] = set()
         self._plock = threading.Lock()
         self.warm = None
         self._promoted: tuple[int, float] | None = None
@@ -2241,16 +2298,25 @@ class YunshuAPCManager(APCManager):
             return
         # the writer thread never waits for this lock (a store holding the manager lock could wait for the writer):
         # it leaves a note and the store that holds the lock drains again before it returns
-        if not self._persist_lock.acquire(blocking=blocking):
-            self._drain_again = True
-            return
-        try:
-            self._drain_unpersisted_locked(disk)
-            while self._drain_again:
-                self._drain_again = False
+        retry = False
+        while True:
+            if not self._persist_lock.acquire(blocking=blocking):
+                self._drain_again = True
+                return
+            try:
+                if retry:
+                    self._drain_again = False  # the drain below serves the note
                 self._drain_unpersisted_locked(disk)
-        finally:
-            self._persist_lock.release()
+                while self._drain_again:
+                    self._drain_again = False
+                    self._drain_unpersisted_locked(disk)
+            finally:
+                self._persist_lock.release()
+            # a note left after the loop's last test but before the release would otherwise be lost
+            if not self._drain_again:
+                return
+            blocking = False
+            retry = True
 
     def _drain_unpersisted_locked(self, disk) -> None:
         room = int(disk.queue_max_bytes) - int(disk.pending_bytes)
@@ -2272,15 +2338,10 @@ class YunshuAPCManager(APCManager):
             # goes alone into an empty queue: the queue holds references to the entry's own arrays,
             # not copies, so the bound adds no memory, and without this such a checkpoint reached the
             # SSD only at close(), never after a crash or SIGKILL.
-            configured = int(disk.queue_max_bytes)
-            if alone:
-                disk.queue_max_bytes = max(configured, size)
-            try:
+            with disk.alone_in_queue(size) if alone else contextlib.nullcontext():
                 queued = disk.write_now(
                     k, entry.token_ids, entry.extra_hash, entry.prompt_cache
                 )
-            finally:
-                disk.queue_max_bytes = configured
             if queued:
                 self.persist_queued += 1
 
@@ -2643,6 +2704,13 @@ class YunshuAPCManager(APCManager):
             if isinstance(self.disk, SpillDiskStore):
                 self.disk.drop_exact(key)
 
+    def adopt_restored(self, tokens, extra_hash, generation: int) -> None:
+        """The checkpoint a request restored from is that request's: its own later stores do not thin it."""
+        key = _sequence_hash(tuple(tokens), extra_hash, self.block_size)
+        with self._plock:
+            if key in self._born:
+                self._born[key] = max(self._born[key], generation)
+
     def begin_request(self) -> None:
         with self._plock:
             self._generation += 1
@@ -2697,7 +2765,7 @@ class YunshuAPCManager(APCManager):
 
     def note_head(self, head_tokens, extra_hash: int = 0) -> None:
         with self._plock:
-            self._head_lengths.add(len(head_tokens))
+            self._head_prefixes.add(_prefix_id(head_tokens))
 
     def store_exact_cache(
         self,
@@ -2729,7 +2797,7 @@ class YunshuAPCManager(APCManager):
             # A deferred checkpoint belongs to the request that captured it,
             # even when another group began prefill before publication.
             gen = self._generation if _generation is None else _generation
-            is_head = n in self._head_lengths
+            is_head = _prefix_id(token_ids) in self._head_prefixes
         self._supersede(token_ids, extra_hash, gen)
         # Retained anchors give up their own rows before the copy below is made, the way
         # the superseded checkpoints they replace were freed before it: re-point them at the
@@ -3754,7 +3822,7 @@ class YunshuAPCManager(APCManager):
                 self._anchors.clear()
                 self._kv_share.clear()
                 self._roots.clear()
-                self._head_lengths.clear()
+                self._head_prefixes.clear()
                 self._entry_hits.clear()
                 self._nbytes_memo.clear()
             return {"tier": "ram", "entries": n, "freed_bytes": int(freed)}

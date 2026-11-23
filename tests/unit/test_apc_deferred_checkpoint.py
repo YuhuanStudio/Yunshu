@@ -697,3 +697,48 @@ def test_the_checkpoint_below_the_final_serves_a_follow_up_that_diverges_after_i
     follow_up = list(range(41)) + [7777, 7778]
     _, cached = manager.lookup_exact_cache(follow_up)
     assert cached == 40
+
+
+def _two_pending(monkeypatch):
+    manager = _mgr()
+    coordinator = _coordinator(manager)
+    coordinator.defer_checkpoint_stores = True
+    for n in (32, 64):
+        kv = KVCache()
+        kv.update_and_fetch(mx.ones((1, 1, n, 4)), mx.ones((1, 1, n, 4)))
+        coordinator.store_checkpoint(list(range(n)), [kv])
+    finished = []
+    monkeypatch.setattr(
+        manager, "finish_anchor_sharing", lambda *a, **k: finished.append(1)
+    )
+    return manager, coordinator, finished
+
+
+def test_a_failing_store_does_not_lose_the_other_pending_checkpoints(monkeypatch):
+    manager, coordinator, finished = _two_pending(monkeypatch)
+    stored = []
+
+    def store(ids, cache, **kwargs):
+        if len(ids) == 32:
+            raise RuntimeError("boom")
+        stored.append(len(ids))
+        return True
+
+    monkeypatch.setattr(manager, "store_exact_cache", store)
+    with pytest.raises(RuntimeError):
+        coordinator.flush_deferred_checkpoints()
+    assert stored == [64]
+    assert finished == [1]
+
+
+def test_a_failing_materialize_still_finishes_anchor_sharing(monkeypatch):
+    manager, coordinator, finished = _two_pending(monkeypatch)
+    import yunshu_engine.apc_manager as am
+
+    def boom(*a, **k):
+        raise RuntimeError("alloc")
+
+    monkeypatch.setattr(am, "materialize", boom)
+    with pytest.raises(RuntimeError):
+        coordinator.flush_deferred_checkpoints()
+    assert finished == [1]

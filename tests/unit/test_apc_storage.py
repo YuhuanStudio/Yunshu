@@ -740,3 +740,32 @@ def test_rewrite_of_a_deferred_path_survives_the_old_readers_release(tmp_path):
     assert k2 == k and s._exact_index.get(k) == path and path.exists()
     s._release(path)  # the old reader leaves
     assert path.exists(), "the fresh file must not be unlinked by the old reader"
+
+
+def test_reader_releasing_during_remove_primary_does_not_orphan_the_file(tmp_path):
+    import threading
+    from collections import Counter
+
+    s = _store(tmp_path, soft_mb=0.2, lower=[(1e9, "raw")])
+    k = _put(s, _toks(1500, 5), 5)
+    path = s._exact_index[k]
+    s._lease(path)
+    threads = []
+
+    class Racy(Counter):
+        def get(self, key, default=None):
+            value = super().get(key, default)
+            if key == path and not threads:
+                # the reader finishes right after the leased check was read
+                t = threading.Thread(target=s._release, args=(path,))
+                threads.append(t)
+                t.start()
+                t.join(0.3)
+            return value
+
+    s._leases = Racy(s._leases)
+    s._remove_primary(path)
+    for t in threads:
+        t.join()
+    assert not path.exists(), "no lease is left to unlink it: the file is orphaned"
+    assert path not in s._deferred

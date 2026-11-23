@@ -1322,3 +1322,95 @@ def test_store_reserve_follows_policy_and_defaults_to_static():
     assert m.memory_reserve_bytes == 32768 * 1000  # a store: the next-turn estimate
     m.reserve_policy = lambda ctx, storing: None
     assert m.memory_reserve_bytes == 10 << 30
+
+
+def test_unrelated_checkpoint_of_a_head_length_is_not_a_head():
+    m = _mgr()
+    head = list(range(100, 164))
+    m.begin_request()
+    m.note_head(head)
+    other = list(range(5000, 5064))  # same length, different tokens
+    m.store_exact_cache(other, _cache(64))
+    m.store_exact_cache(head, _cache(64))
+    assert len(m._head_keys) == 1
+    (k,) = m._head_keys
+    assert tuple(m._exact_cache[k].token_ids) == tuple(head)
+
+
+def test_drain_note_left_just_before_the_holder_releases_is_not_lost():
+    import threading
+
+    from yunshu_engine.apc_manager import SpillDiskStore
+
+    m = _mgr()
+    m.disk = object.__new__(SpillDiskStore)
+    runs = []
+    m._drain_unpersisted_locked = lambda disk: runs.append(1)
+
+    class Window:
+        """The writer-idle hook runs between the holder's last loop test and release()."""
+
+        def __init__(self):
+            self.real = threading.Lock()
+            self.fired = False
+
+        def acquire(self, blocking=True):
+            return self.real.acquire(blocking)
+
+        def release(self):
+            if not self.fired:
+                self.fired = True
+                m._drain_unpersisted(blocking=False)  # fails to acquire, leaves a note
+            self.real.release()
+
+    m._persist_lock = Window()
+    m._drain_unpersisted()
+    assert len(runs) == 2
+
+
+def test_oversize_checkpoint_does_not_raise_the_queue_bound_for_other_threads():
+    import threading
+
+    from yunshu_engine.apc_manager import SpillDiskStore, _Held
+
+    m = _mgr()
+    disk = object.__new__(SpillDiskStore)
+    disk.queue_max_bytes = 64  # far below the checkpoint's size
+    disk._pending_bytes = 0
+    disk._pending_lock = __import__("threading").Lock()
+    m.disk = disk
+    ids = tuple(range(96))
+    m._exact_cache[1] = _Held(ids, 0, _cache(96))
+    m._unpersisted[1] = None
+    seen = {}
+
+    def write_now(*a, **k):
+        t = threading.Thread(target=lambda: seen.update(other=disk.queue_max_bytes))
+        t.start()
+        t.join()
+        seen["own"] = disk.queue_max_bytes
+        return True
+
+    disk.write_now = write_now
+    m._drain_unpersisted()
+    assert seen["own"] > 64  # the oversize entry may go alone into the empty queue
+    assert seen["other"] == 64  # nobody else sees a raised bound
+    assert disk.queue_max_bytes == 64
+
+
+def test_restored_checkpoint_belongs_to_the_generation_that_restored_it():
+    from yunshu_engine.apc_manager import _sequence_hash
+
+    m = _mgr()
+    c = _coordinator(m)
+    ids = list(range(1000, 1100))
+    m.begin_request()
+    m.store_exact_cache(ids[:96], _cache(96))
+    key = _sequence_hash(tuple(ids[:96]), 0, m.block_size)
+    m.begin_request()  # another request has been admitted since: the lookup sees its generation
+    c._restored = (
+        tuple(ids[:96]),
+        0,
+    )  # what the coordinator's lookup records for a hit
+    c.checkpoint_lengths(ids + [5, 6], set(), extra_hash=0)  # begins this request
+    assert m._born[key] == m._generation
