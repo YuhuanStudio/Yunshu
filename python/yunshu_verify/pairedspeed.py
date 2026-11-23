@@ -70,6 +70,7 @@ TTFT_KINDS = ("ttft_cold", "ttft_warm", "ttft_prefix")
 CONC_KIND = "conc_decode"  # tag = the number of simultaneous streams: warm prompts of ``size`` tokens decoding together, per-stream tokens/s
 CONC_SIZE = 8192  # decode under concurrency does not need a cold 32K prefill per sample (190 s, ten pairs would be an hour): the prompts are warm, the streams really overlap
 CONC_STREAMS = (1, 2)
+CONC_ASK = "\nWrite a very long, detailed story that uses as many of the notes above as you can. Do not stop early."  # a bare notes prompt is answered in ~28 tokens: the stream must run the whole decode window
 CONC_MIN_OVERLAP = 0.5  # of the shorter stream's wall time the streams must have run together (else the sample measured two solo runs)
 LONG_TOKENS = 32768  # a prompt this long is a long-context workload: a cold prefill is minutes (27B 128K: 189 s), so pair counts and chunks shrink
 LONG_MIN_PAIRS = 4  # the decision floor of a long workload (a prefill is near-deterministic; ten pairs of 128K would be an hour)
@@ -799,8 +800,8 @@ class Sampler:
                 for i in range(int(w.tag)):
                     if (w.size, i) not in self.conc:
                         # no per-arm nonce: both arms decode the same text, so the draft acceptance is the same
-                        self.conc[(w.size, i)] = f"[conc {i}] " + notes_text(
-                            self.n_facts(w.size)
+                        self.conc[(w.size, i)] = (
+                            f"[conc {i}] " + notes_text(self.n_facts(w.size)) + CONC_ASK
                         )
                         ask(client, model, self.conc[(w.size, i)], 1)
         for w in workloads:

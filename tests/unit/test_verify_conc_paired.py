@@ -132,3 +132,12 @@ def test_a_warm_prompt_that_missed_the_cache_is_refused(monkeypatch):
     s.client.cached = 0
     with pytest.raises(RuntimeError, match="cached_tokens=0"):
         s.sample(ps.conc_workloads()[0], "n")
+
+
+def test_conc_prompts_ask_for_a_long_answer_and_are_the_same_text_in_both_arms(
+    monkeypatch,
+):
+    # the first GPU run (11-23): a bare notes prompt was answered in 28 tokens, so no stream decoded a full window
+    a, b = _sampler(Client(), monkeypatch), _sampler(Client(), monkeypatch)
+    assert a.conc and a.conc == b.conc
+    assert all(t.endswith(ps.CONC_ASK) for t in a.conc.values())
