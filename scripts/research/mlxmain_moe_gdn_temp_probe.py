@@ -58,7 +58,7 @@ def main() -> int:
             mx.eval(x, idx)
             ok &= measure(
                 f"gather_qmm_{tag}_{bits}bit",
-                lambda: mx.gather_qmm(
+                lambda x=x, wq=wq, s=s, b=b, idx=idx, bits=bits: mx.gather_qmm(
                     x,
                     wq,
                     s,

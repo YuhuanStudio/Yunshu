@@ -154,7 +154,7 @@ const settingdesc = {
   YUNSHU_APC_DISK_GB:
     "APC SSD 层的大小上限（GiB），整个目录共用一份预算（跨命名空间先淘汰最久未使用的文件；0 表示不设上限，仍受剩余空间保留限制）。未设置时为卷的四分之一，最多 64 GiB。27B 检查点每个 token 约 130 KiB，因此 64 GiB 约可容纳 500K token。",
   YUNSHU_PREFILL_MATMUL:
-    "VLM prefill 矩阵乘法。通过资格的 27B／M5 Max／MLX 0.32.3 路径在 stock 下，每段都使用 NAX；短段补至 64 行再裁切，窄门与词汇 head 保留逐行不变的 lane 算术。lane 使用全 lane 路径。decode／verify 保留原 kernel，APC 以独立算术 namespace 隔离。",
+    "VLM prefill 矩阵乘法。通过资格的 27B／M5 Max／MLX 0.32.3 及以上路径在 stock 下，每段都使用 NAX；短段补至 64 行再裁切，窄门与词汇 head 保留逐行不变的 lane 算术。lane 使用全 lane 路径。decode／verify 保留原 kernel，APC 以独立算术 namespace 隔离。",
   YUNSHU_GIL_SWITCH_MS:
     "服务进程：一个 Python 线程持有 GIL 多久（毫秒）后，要让给其他想用的线程。CPython 默认的 5 ms 会让事件循环在生成线程运行 Python 时最多晚 5 ms 才醒（27B 解码：循环延迟 p99 5.3 ms，0.5 ms 降为 2.0 ms；tokens/s 不变）。仅影响调度，输出不变；0 表示沿用 CPython 默认。",
   YUNSHU_PLE_READ_THREADS:
@@ -170,7 +170,7 @@ const settingdesc = {
   YUNSHU_PREFILL_GDN:
     "VLM prefill 递归。chunked 在通过资格的 27B 路径，对每段都使用 chunked GDN，短尾以 identity updates 补至 64 行且保留 fp32 state；可续算切点只允许绝对 64 对齐。step 停用 split-invariant 模式；decode／verify 不变。",
   YUNSHU_PREFILL_ATTENTION:
-    "VLM prefill attention。通过资格的 27B／M5 Max／MLX 0.32.3 路径，tile 对所有 query 长度使用 BQ32，包含非对齐短尾；其他设置保留 1024 行门槛。stock 停用 split-invariant 模式。APC namespace 纳入此算术；decode／verify 不变。",
+    "VLM prefill attention。通过资格的 27B／M5 Max／MLX 0.32.3 及以上路径，tile 对所有 query 长度使用 BQ32，包含非对齐短尾；其他设置保留 1024 行门槛。stock 停用 split-invariant 模式。APC namespace 纳入此算术；decode／verify 不变。",
   YUNSHU_APC_DISK_TIERS:
     "SSD 目录之下的其他 APC 存储层，以逗号分隔的 `PATH[@GiB]`（外接 SSD、HDD、NAS）。启动时会测量各卷并按读取速度排序；被淘汰的检查点会下移而非删除，且仅在恢复比重新预填充更快时才由该层服务命中。未挂载的层会跳过。无损；未设置则只用 SSD。",
   YUNSHU_APC_DISK_ENCODING:

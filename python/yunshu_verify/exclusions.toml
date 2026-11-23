@@ -46,13 +46,6 @@ owner = "line-verify2"
 expires = 2026-12-31
 
 [[exclude]]
-id = "kernel:quant_kv"
-kind = "unimplemented-gap"
-reason = "the quantized-KV kernel has no op-parity cell yet"
-owner = "line-verify2"
-expires = 2026-12-31
-
-[[exclude]]
 id = "setting:YUNSHU_GENERIC_HEAD=*"
 kind = "unimplemented-gap"
 reason = "memory: ESTREAM F3 (the DSpark head arm swaps on 128 GB, so the spec stages refuse it via the catalog blocked_env); the identity table (spec on vs off, window vs T=1) gates request/default"
@@ -2012,14 +2005,6 @@ expires = 2027-01-31
 tests = ["tests/unit/test_ragged_kv.py::test_kernel_matches_sdpa_per_row"]
 
 [[exclude]]
-id = "kernel:sdpa_chunk"
-kind = "unit-tested"
-reason = "chunked SDPA equals stock attention for array masks and sinks; the causal-chunk case is marked m5_gpu and needs an M5-class GPU"
-owner = "line-verify2"
-expires = 2027-01-31
-tests = ["tests/unit/test_sdpa_chunk.py::test_array_masks_equal_stock", "tests/unit/test_sdpa_chunk.py::test_sinks_equal_stock", "tests/unit/test_sdpa_chunk.py::test_causal_chunks_equal_stock"]
-
-[[exclude]]
 id = "kernel:swiglu_xsum"
 kind = "unit-tested"
 reason = "the fused down projection is bit-identical to the separate-launch result; skips unless the lane tensor-op self-test passes (M5-class GPU)"
@@ -2031,13 +2016,6 @@ tests = ["tests/unit/test_swiglu_xsum.py::test_down_projection_is_bit_identical"
 id = "kernel:tensorfold"
 kind = "unimplemented-gap"
 reason = "audit 2026-11-16: only the lane_qmm path (tile_weight, epilogue sums) has a bit-identity test; lane_widen, lane_widen_m5, lane_m5 and inputs have no parity test"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "kernel:attn_prefill"
-kind = "unimplemented-gap"
-reason = "the prefill attention kernel has eligibility, schedule and fallback-counter tests but no test that compares its output with a reference"
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -2059,13 +2037,6 @@ expires = 2027-01-31
 id = "kernel:qmv_compat"
 kind = "unimplemented-gap"
 reason = "the qmv compat kernel has header-string tests only; no test runs it against the stock quantized matmul"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "kernel:sgate_rowwise"
-kind = "unimplemented-gap"
-reason = "its row-invariance test uses the stock gate unless an installer runs, so the installed kernel is not exercised by any test"
 owner = "line-verify2"
 expires = 2027-01-31
 

@@ -423,10 +423,8 @@ def main() -> None:
     for modality, ms in MODELS.items():
         out.append(f"- **{modality}**: {', '.join(ms)}")
     out.append(
-        "\n> ✅ Model breadth NOW PROVEN: `sweep_models.py` (full tier) runs core "
-        "correctness (greedy-determinism, non-degenerate, multi-turn template) across "
-        "all 6 LLMs (Qwen2.5-3B ×2, Qwen3.5-0.8/2/9B, gemma-4), subprocess-isolated "
-        "(36GB-safe). 6/6 pass. `sweep_perf.py` records per-model TTFT/decode/RSS.\n"
+        "\n> Model breadth is covered by the served cells (`greedy_repeat_identical`, "
+        "`sampled_top_p_contract`, `capmatrix_core`) and the speed / memory cells.\n"
     )
 
     # Summary

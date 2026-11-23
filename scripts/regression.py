@@ -74,18 +74,6 @@ def _p_passfail(out, rc):
     return (status, f"exit {rc}", {})
 
 
-def _p_mmlu(out, rc):
-    m = re.search(r"RESULT:\s*(\d+)/(\d+)\s*=\s*([\d.]+)%", out)
-    if m:
-        acc = float(m.group(3))
-        return (
-            "PASS" if rc == 0 else "FAIL",
-            f"{m.group(1)}/{m.group(2)} = {acc:.1f}%",
-            {"accuracy": acc, "correct": int(m.group(1)), "total": int(m.group(2))},
-        )
-    return ("FAIL", "no MMLU result", {})
-
-
 def _p_modalities(out, rc):
     m = re.search(r"(\d+)/(\d+) tests passed", out)
     # Keep the per-modality summary + any signal-crash lines so a FAIL is never a
@@ -196,22 +184,6 @@ def _sections():
             _p_modalities,
         ),
         (
-            "tool-call parsing (formats + brace-in-string)",
-            "smoke",
-            True,
-            [PY, "scripts/verify/verify_tool_calls.py"],
-            {},
-            _p_verify,
-        ),
-        (
-            "reasoning parser (<think> split, no leak)",
-            "smoke",
-            True,
-            [PY, "scripts/verify/verify_reasoning_parser.py"],
-            {},
-            _p_verify,
-        ),
-        (
             "sampling (temp0 determinism + seed repro/vary)",
             "smoke",
             True,
@@ -284,26 +256,10 @@ def _sections():
             _p_passfail_skip,
         ),
         (
-            "logit_bias effect + out-of-vocab guard",
-            "smoke",
-            True,
-            [PY, "scripts/verify/verify_logit_bias.py"],
-            {},
-            _p_passfail_skip,
-        ),
-        (
             "streaming tool_calls (delta reassembly + JSON args)",
             "smoke",
             True,
             [PY, "scripts/verify/verify_streaming_tool_calls.py"],
-            {},
-            _p_passfail_skip,
-        ),
-        (
-            "freq/presence penalties (reduce repetition)",
-            "smoke",
-            True,
-            [PY, "scripts/verify/verify_penalties.py"],
             {},
             _p_passfail_skip,
         ),
@@ -332,26 +288,10 @@ def _sections():
             _p_passfail_skip,
         ),
         (
-            "sampling constraints (top_k/top_p/min_p collapse)",
-            "smoke",
-            True,
-            [PY, "scripts/verify/verify_sampling_constraints.py"],
-            {},
-            _p_passfail_skip,
-        ),
-        (
             "concurrent requests (serialization, no cross-talk)",
             "smoke",
             True,
             [PY, "scripts/verify/verify_concurrent.py"],
-            {},
-            _p_passfail_skip,
-        ),
-        (
-            "KV-cache quant round-trip (4/8-bit bounded + compression)",
-            "smoke",
-            True,
-            [PY, "scripts/verify/verify_kv_quant.py"],
             {},
             _p_passfail_skip,
         ),
@@ -370,14 +310,6 @@ def _sections():
             [PY, "scripts/verify/verify_usage_accounting.py"],
             {},
             _p_passfail_skip,
-        ),
-        (
-            "quality: MMLU (Qwen3.5-9B)",
-            "standard",
-            True,
-            [PY, "scripts/bench/bench_mmlu_quick.py"],
-            {},
-            _p_mmlu,
         ),
         (
             "quality vs mlx-lm baseline",
@@ -458,14 +390,6 @@ def _sections():
             _p_passfail_skip,
         ),
         (
-            "prefill-memory guard (chat/Anthropic/Responses → 413)",
-            "smoke",
-            True,
-            [PY, "scripts/verify/verify_prefill_guard.py"],
-            {},
-            _p_passfail_skip,
-        ),
-        (
             "image diffusion-LoRA (load/effect/restore)",
             "standard",
             True,
@@ -488,17 +412,6 @@ def _sections():
             [PY, "scripts/verify/verify_controlnet.py"],
             {},
             _p_passfail_skip,
-        ),
-        (
-            "realistic cache rate",
-            "standard",
-            False,
-            [PY, "scripts/bench/bench_realistic_cache.py"],
-            {
-                "PYTHONPATH": VLM_PP,
-                "YUNSHU_BENCH_MODEL": "./models/Qwen2.5-3B-Instruct-bf16",
-            },
-            _p_metrics("REALISTIC"),
         ),
         (
             "MTP spec decode (served batch runner, token parity)",
@@ -541,14 +454,6 @@ def _sections():
                 "--wait-tflops",
                 "9",
             ],
-            {},
-            _p_table,
-        ),
-        (
-            "per-model perf sweep (TTFT/decode/peak-RSS, isolated)",
-            "full",
-            False,
-            [PY, "scripts/bench/sweep_perf.py"],
             {},
             _p_table,
         ),
@@ -796,7 +701,7 @@ agg ≈ single-stream); engine-loop concurrency is the framework section's batch
 columns (much higher). Don't read the two concurrency numbers as the same thing.
 
 **The "framework speed" section is an IN-PROCESS micro-benchmark — its batched
-columns are NOT production serving.** It drives each engine's BatchedEngine directly,
+columns are NOT production serving.** It drives each engine object directly,
 which never engages oMLX's scheduler (oMLX shows ~1.2× batched as an artifact). The
 fair production comparison — each framework's real OpenAI HTTP server, at a matched
 GPU thermal state — is `scripts/bench/bench_serve.py`, tracked in the `serve/` section of
@@ -963,7 +868,7 @@ def _write_report(tier, results, go):
         if "framework speed" in r["name"].lower():
             lines += [
                 "> ⚠️ **In-process micro-benchmark — the batched columns are NOT production serving.**",
-                "> These numbers drive each engine's `BatchedEngine` directly in-process. That is fair",
+                "> These numbers drive each engine object directly in-process. That is fair",
                 "> for single-request TTFT/decode, but the `batch8/16/32` columns MISREPRESENT cross-",
                 "> framework batched throughput — e.g. oMLX shows ~1.2× (it never engages its scheduler",
                 "> when driven this way), while in production it serves via its HTTP server. For the",

@@ -125,7 +125,7 @@ A lossy option never becomes a default because of a benchmark.
 
 ## Split-invariant prefill and idle keep-warm
 
-On the qualified Qwen3.8-27B / M5 Max / MLX 0.32.3 path (0.1.6 default) prefill uses one kernel
+On the qualified Qwen3.8-27B / M5 Max / MLX 0.32.3-or-newer path (0.1.6 default) prefill uses one kernel
 family for every piece length: NAX GEMM padded to 64 rows, BQ32 attention for any query length,
 chunked GDN padded to 64 with identity updates. Prompt pieces and APC checkpoints are cut at
 absolute 64-token boundaries (a new APC arithmetic namespace, so 0.1.5 checkpoints are not reused).

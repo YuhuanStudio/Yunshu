@@ -1,0 +1,101 @@
+# Sampling and request-guard cells that replace the direct-engine scripts verify_logit_bias, verify_penalties,
+# verify_sampling_constraints, verify_prefill_guard and verify_mtp_spec. Each runs black-box on a served model; the judging
+# logic is exercised on CPU against a toy model, with a broken twin that must FAIL (tests/unit/test_verify_parity_cells.py).
+# GPU receipt pending for all five: none has run on a real model since the migration.
+
+[cell.sampling_logit_bias]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:POST /v1/chat/completions", "route:POST /v1/tokenize"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 20
+# greedy twice is reproducible (control); the first token's id (from /v1/tokenize of its token string) biased by -100 changes the first token and the text;
+# an out-of-vocabulary and a negative id are ignored: 200 and the unbiased text
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "What color is a clear daytime sky? Answer in one word."}], max_tokens = 8, temperature = 0, enable_thinking = false, logprobs = true}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}], save = {base_text = "choices.0.message.content", base_tok = "choices.0.logprobs.content.0.token"}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "What color is a clear daytime sky? Answer in one word."}], max_tokens = 8, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${base_text}"}]},
+  {method = "POST", path = "/v1/tokenize", json = {model = "${model}", prompt = "${base_tok}", add_special_tokens = false}, expect = [{status = 200}, {json = "tokens.0", type = "int"}], save = {tid = "tokens.0"}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "What color is a clear daytime sky? Answer in one word."}], max_tokens = 8, temperature = 0, enable_thinking = false, logprobs = true, logit_bias = {"${tid}" = -100}}, expect = [{status = 200}, {json = "choices.0.logprobs.content.0.token", ne = "${base_tok}"}, {json = "choices.0.message.content", ne = "${base_text}"}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "What color is a clear daytime sky? Answer in one word."}], max_tokens = 8, temperature = 0, enable_thinking = false, logit_bias = {"999999999" = 50, "-3" = 50}}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${base_text}"}]},
+]
+
+[cell.sampling_penalties]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 20
+# a repetition-prone prompt: penalties 0 twice is reproducible (control); frequency_penalty 2 and presence_penalty 8 each change the answer and
+# make its words varied (a past bug dropped them silently); a penalty outside the documented range is a 4xx, not a silent clamp
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say the word banana over and over, many times in a row."}], max_tokens = 40, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}], save = {base = "choices.0.message.content"}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say the word banana over and over, many times in a row."}], max_tokens = 40, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${base}"}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say the word banana over and over, many times in a row."}], max_tokens = 40, temperature = 0, enable_thinking = false, frequency_penalty = 2.0}, expect = [{status = 200}, {json = "choices.0.message.content", ne = "${base}"}, {json = "choices.0.message.content", distinct_ratio_gte = 0.3}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say the word banana over and over, many times in a row."}], max_tokens = 40, temperature = 0, enable_thinking = false, presence_penalty = 8.0}, expect = [{status = 200}, {json = "choices.0.message.content", ne = "${base}"}, {json = "choices.0.message.content", distinct_ratio_gte = 0.3}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, frequency_penalty = 5.0}, expect = [{status = [400, 422]}]},
+]
+
+[cell.sampling_top_k_p_min_p]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:POST /v1/chat/completions"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 30
+# at temperature 2 two seeds of an unconstrained request differ (control); top_k 1 gives one answer whatever the seed and it differs from the unconstrained one;
+# min_p 1 and top_p 0.02 are reproducible under the same seed
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Tell me about your day in a sentence."}], max_tokens = 24, temperature = 2.0, enable_thinking = false, seed = 1}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}], save = {u1 = "choices.0.message.content"}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Tell me about your day in a sentence."}], max_tokens = 24, temperature = 2.0, enable_thinking = false, seed = 2}, expect = [{status = 200}, {json = "choices.0.message.content", ne = "${u1}"}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Tell me about your day in a sentence."}], max_tokens = 24, temperature = 2.0, enable_thinking = false, top_k = 1, seed = 1}, expect = [{status = 200}, {json = "choices.0.message.content", ne = "${u1}"}], save = {k1 = "choices.0.message.content"}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Tell me about your day in a sentence."}], max_tokens = 24, temperature = 2.0, enable_thinking = false, top_k = 1, seed = 2}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${k1}"}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Tell me about your day in a sentence."}], max_tokens = 24, temperature = 2.0, enable_thinking = false, min_p = 1.0, seed = 5}, expect = [{status = 200}], save = {m1 = "choices.0.message.content"}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Tell me about your day in a sentence."}], max_tokens = 24, temperature = 2.0, enable_thinking = false, min_p = 1.0, seed = 5}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${m1}"}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Tell me about your day in a sentence."}], max_tokens = 24, temperature = 2.0, enable_thinking = false, top_p = 0.02, seed = 5}, expect = [{status = 200}], save = {p1 = "choices.0.message.content"}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Tell me about your day in a sentence."}], max_tokens = 24, temperature = 2.0, enable_thinking = false, top_p = 0.02, seed = 5}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${p1}"}]},
+]
+
+[cell.prefill_guard_refuses_over_cap]
+tiers = ["merge", "release", "bringup"]
+covers = ["route:POST /v1/chat/completions", "route:POST /v1/messages", "route:POST /v1/responses"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+env = {YUNSHU_MAX_PREFILL_TOKENS = "12"}
+est_s = 15
+# the operator cap (12 tokens here) is honoured by all three generation entry points: an over-cap prompt is a 413 before any prefill, a one-word prompt is 200
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Tell me about the entire history of computing in great detail, please."}], max_tokens = 8}, expect = [{status = 413}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Hi"}], max_tokens = 8, enable_thinking = false}, expect = [{status = 200}]},
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 8, messages = [{role = "user", content = "Tell me about the entire history of computing in great detail, please."}]}, expect = [{status = 413}]},
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 8, messages = [{role = "user", content = "Hi"}]}, expect = [{status = 200}]},
+  {method = "POST", path = "/v1/responses", json = {model = "${model}", input = "Tell me about the entire history of computing in great detail, please.", max_output_tokens = 8}, expect = [{status = 413}]},
+  {method = "POST", path = "/v1/responses", json = {model = "${model}", input = "Hi", max_output_tokens = 8}, expect = [{status = 200}]},
+]
+
+[cell.mtp_spec_identity]
+tiers = ["release", "bringup"]
+covers = ["feature:batch_invariant_kernels@batch"]
+level = "L1"
+kind = "restart_case"
+target = ["server"]
+requires = ["mtp_head"]
+env = {VERIFY_OWN_SERVER = "1"}
+est_s = 240
+# the model's own MTP head drafts (the log says draft=mtp) and the same greedy requests with drafting off give the same text and logprobs
+phases = [
+  {env = {YUNSHU_DRAFT = "mtp"}, stop = "term", step = [
+    {method = "POST", path = "/v1/chat/completions", timeout = 900, json = {model = "${model}", messages = [{role = "user", content = "In one sentence, what lives in the ocean?"}], max_tokens = 48, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {log = true, matches = "Batch runner: .*draft=mtp"}], save = {a_text = "choices.0.message.content", a_lp = "choices.0.logprobs.content"}},
+    {method = "POST", path = "/v1/chat/completions", timeout = 900, json = {model = "${model}", messages = [{role = "user", content = "Write a Python Fibonacci function."}], max_tokens = 48, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}], save = {b_text = "choices.0.message.content", b_lp = "choices.0.logprobs.content"}},
+  ]},
+  {env = {YUNSHU_DRAFT = "off"}, stop = "term", step = [
+    {method = "POST", path = "/v1/chat/completions", timeout = 900, json = {model = "${model}", messages = [{role = "user", content = "In one sentence, what lives in the ocean?"}], max_tokens = 48, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {log = true, matches = "Batch runner: .*draft=off"}, {json = "choices.0.message.content", eq = "${a_text}"}, {json = "choices.0.logprobs.content", eq = "${a_lp}"}]},
+    {method = "POST", path = "/v1/chat/completions", timeout = 900, json = {model = "${model}", messages = [{role = "user", content = "Write a Python Fibonacci function."}], max_tokens = 48, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${b_text}"}, {json = "choices.0.logprobs.content", eq = "${b_lp}"}]},
+  ]},
+]

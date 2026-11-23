@@ -89,6 +89,23 @@ def test_rows_from_events_are_partial_and_inconclusive():
     assert ps.rows_from_events([{"t": "hb"}], [w]) == ([], [])
 
 
+def test_partial_rows_never_keep_a_deciding_verdict():
+    """Enough pairs that summarize() alone would decide (a clear 20 % regression): a worker killed before its result row must still read INCONCLUSIVE."""
+    w = ps.Workload("ttft_cold", 131072, 5)
+    ev = [
+        {"t": "pair", "workload": w.name, "base": 100.0 + i, "cand": 120.0 + i}
+        for i in range(12)
+    ]
+    decided = ps.summarize(
+        w, [e["base"] for e in ev], [e["cand"] for e in ev], ps.TOL_PCT, 1, [0] * 12
+    )
+    assert decided["verdict"] in ("ok", "improvement", "regression"), (
+        "the fixture must be decidable"
+    )
+    rows, _ = ps.rows_from_events(ev, [w])
+    assert rows[0]["verdict"] == "inconclusive" and rows[0]["partial"]
+
+
 def test_decided_long_workload_stops_at_the_long_floor():
     clock = [0.0]
     arms = {"base": _Arm(100.0, clock, 1.0), "cand": _Arm(100.0, clock, 1.0)}
@@ -207,3 +224,39 @@ def test_speed_pairs_worker_exits_3_on_deadline_without_a_complete_record(
     rows = [json.loads(x) for x in ev.read_text().splitlines()]
     assert rc == 3 and "FAILED: deadline" in capsys.readouterr().out
     assert rows[-1]["t"] == "deadline" and not any(r.get("complete") for r in rows)
+
+
+def _step_series(n, step_at, before, after, jitter):
+    return [
+        (before if i < step_at else after) + jitter[i % len(jitter)] for i in range(n)
+    ]
+
+
+def test_a_step_both_arms_took_is_void_not_a_candidate_regression():
+    """aap13-27b (A/A, same commit on both arms): ttft_warm@1k stepped 15 -> 19.5 ms at the same repeat in both arms; only the candidate's
+    growth crossed the 25 % line (26 %), so the cell was FAIL. The ratio cand/base is flat: the machine moved, the verdict is void."""
+    w = ps.Workload("ttft_warm", 1024, 80)
+    n = 48
+    base = _step_series(
+        n, 26, 15.5, 19.2, [0.0, 0.3, -0.3, 0.5, -0.5, 0.2]
+    )  # growth about 24 %
+    cand = _step_series(
+        n, 24, 15.2, 19.5, [0.2, -0.2, 0.4, -0.4, 0.1, -0.1]
+    )  # growth about 27 %
+    assert ps.drift_of(base) is None and ps.drift_of(cand) is not None, (
+        "the fixture reproduces the one-arm detection"
+    )
+    row = ps.summarize(w, base, cand)
+    assert row["verdict"] == "drift" and set(row["drift"]) == {"base", "cand"}
+    verdict, _ = ps.overall([row])
+    assert verdict == "INCONCLUSIVE"
+
+
+def test_a_candidate_only_drift_still_fails():
+    w = ps.Workload("ttft_warm", 1024, 80)
+    n = 48
+    base = [15.5 + (0.3, -0.3, 0.2)[i % 3] for i in range(n)]
+    cand = _step_series(n, 24, 15.5, 20.5, [0.2, -0.2, 0.4, -0.4])
+    row = ps.summarize(w, base, cand)
+    assert set(row["drift"]) == {"cand"}
+    assert ps.overall([row])[0] == "FAIL"

@@ -114,14 +114,14 @@ def main():
                         results.append((1e9, ks, parts, str(e)[:60]))
             results.sort(key=lambda r: r[0])
 
-            def bench_mods(fn):
+            def bench_mods(fn, count=len(stores)):
                 mx.eval(fn())
                 best = 1e9
                 for _ in range(4):
                     mx.synchronize()
                     t = time.perf_counter()
                     mx.eval(fn())
-                    best = min(best, (time.perf_counter() - t) / len(stores))
+                    best = min(best, (time.perf_counter() - t) / count)
                 return best
 
             lane_t = bench_mods(lambda: [ll(x) for ll in lanes])

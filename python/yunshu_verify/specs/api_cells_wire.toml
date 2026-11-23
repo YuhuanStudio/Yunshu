@@ -1,0 +1,132 @@
+# Apicell cells of the wire matrix that had no route-level run (the `partial` rows of python/yunshu_gateway/api_matrix.json), asserted on the wire:
+# the field is accepted and the answer keeps its normal shape. They run against the scripted engine (test_verify_wire_cells.py), so they judge the
+# routers, not a model's use of the field; a model session reruns them on a real model.
+
+[cell.api_chat_misc_extensions]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]
+covers = ["apicell:misc_extensions/chat/nonstream", "apicell:misc_extensions/chat/stream"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 10
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0, keep_alive = "5m", chat_template_kwargs = {enable_thinking = false}, logits_processors = []}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
+  {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0, stream = true, keep_alive = "5m", chat_template_kwargs = {enable_thinking = false}, logits_processors = []}, expect = [{status = 200}, {json = "done", eq = true}, {json = "events.*.choices.0.delta.content", joined_nonempty = true}]},
+]
+
+[cell.api_completions_misc_extensions]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]
+covers = ["apicell:misc_extensions/completions/nonstream", "apicell:misc_extensions/completions/stream"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 10
+step = [
+  {method = "POST", path = "/v1/completions", json = {model = "${model}", prompt = "Say hi.", max_tokens = 8, temperature = 0, keep_alive = "5m", logits_processors = []}, expect = [{status = 200}, {json = "choices.0.text", nonempty = true}]},
+  {method = "POST", path = "/v1/completions", stream = true, json = {model = "${model}", prompt = "Say hi.", max_tokens = 8, temperature = 0, stream = true, keep_alive = "5m", logits_processors = []}, expect = [{status = 200}, {json = "done", eq = true}, {json = "events.*.choices.0.text", joined_nonempty = true}]},
+]
+
+[cell.api_chat_prompt_cache_fields]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]
+covers = ["apicell:prompt_cache_fields/chat/nonstream", "apicell:prompt_cache_fields/chat/stream"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 10
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0, prompt_cache_key = "verify-key", prompt_cache_retention = "in_memory"}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
+  {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0, stream = true, prompt_cache_key = "verify-key", prompt_cache_retention = "in_memory"}, expect = [{status = 200}, {json = "done", eq = true}]},
+]
+
+[cell.api_responses_prompt_cache_background]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]
+covers = ["apicell:prompt_cache_fields/responses/background", "apicell:prompt_cache_fields/responses/stream"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 15
+step = [
+  {method = "POST", path = "/v1/responses", json = {model = "${model}", input = "Say hi.", max_output_tokens = 16, background = true, prompt_cache_key = "verify-key"}, expect = [{status = 200}, {json = "status", in = ["queued", "in_progress", "completed"]}], save = {bid = "id"}},
+  {method = "GET", path = "/v1/responses/${bid}", poll = {until = ["completed", "incomplete", "failed", "cancelled"], field = "status", every = 0.5, within = 60}, expect = [{status = 200}, {json = "status", in = ["completed", "incomplete"]}]},
+  {method = "POST", path = "/v1/responses", stream = true, json = {model = "${model}", input = "Say hi.", max_output_tokens = 16, stream = true, prompt_cache_key = "verify-key"}, expect = [{status = 200}, {json = "events.*.type", contains = "response.created"}]},
+]
+
+[cell.api_chat_cache_control_breakpoint]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]
+covers = ["apicell:cache_control/chat/nonstream", "apicell:cache_control/chat/stream"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 10
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", max_tokens = 8, temperature = 0, messages = [{role = "user", content = [{type = "text", text = "Reference text to cache.", prompt_cache_breakpoint = {type = "ephemeral"}}, {type = "text", text = "Say hi."}]}]}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
+  {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", max_tokens = 8, temperature = 0, stream = true, messages = [{role = "user", content = [{type = "text", text = "Reference text to cache.", prompt_cache_breakpoint = {type = "ephemeral"}}, {type = "text", text = "Say hi."}]}]}, expect = [{status = 200}, {json = "done", eq = true}]},
+]
+
+[cell.api_chat_prompt_logprobs_stream]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]
+covers = ["apicell:completions_legacy/chat/stream"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 10
+step = [
+  {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0, stream = true, prompt_logprobs = 1}, expect = [{status = 200}, {json = "done", eq = true}]},
+]
+
+[cell.api_messages_metadata_and_extensions]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]
+covers = ["apicell:metadata/messages/nonstream", "apicell:metadata/messages/stream", "apicell:misc_extensions/messages/nonstream", "apicell:misc_extensions/messages/stream"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 10
+step = [
+  {method = "POST", path = "/v1/messages", json = {model = "${model}", max_tokens = 8, temperature = 0, metadata = {user_id = "verify-user"}, keep_alive = "5m", messages = [{role = "user", content = "Say hi."}]}, expect = [{status = 200}, {json = "type", eq = "message"}, {json = "content.0.text", nonempty = true}]},
+  {method = "POST", path = "/v1/messages", stream = true, json = {model = "${model}", max_tokens = 8, temperature = 0, stream = true, metadata = {user_id = "verify-user"}, keep_alive = "5m", messages = [{role = "user", content = "Say hi."}]}, expect = [{status = 200}, {json = "events.*.type", contains = "message_start"}, {json = "events.*.type", contains = "message_stop"}]},
+]
+
+[cell.api_chat_file_part]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]
+covers = ["apicell:file_input/chat/nonstream", "apicell:file_input/chat/stream"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 15
+step = [
+  {method = "POST", path = "/v1/files", data = {purpose = "assistants"}, files = {file = {filename = "codeword.txt", content = "The codeword is BLUE.", type = "text/plain"}}, expect = [{status = 200}, {json = "id", nonempty = true}], save = {fid = "id"}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", max_tokens = 8, temperature = 0, messages = [{role = "user", content = [{type = "file", file = {file_id = "${fid}"}}, {type = "text", text = "What is the codeword?"}]}]}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}, {json = "usage.prompt_tokens", gt = 0}]},
+  {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", max_tokens = 8, temperature = 0, stream = true, messages = [{role = "user", content = [{type = "file", file = {file_id = "${fid}"}}, {type = "text", text = "What is the codeword?"}]}]}, expect = [{status = 200}, {json = "done", eq = true}]},
+]
+
+[cell.api_chat_image_stream]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]
+covers = ["apicell:image_input/chat/stream"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["vision"]
+est_s = 10
+step = [
+  {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", max_tokens = 8, temperature = 0, stream = true, messages = [{role = "user", content = [{type = "image_url", image_url = {url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAABqklEQVR42u3SAQkAAAjAsPcvrTUUBktw3hScJQEGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGlQCDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg2JQMCgGBYOCQTEoGBSDgkHBoBgUDAoGxaBgUAwKBgWDYlAwKAYFg4JBMSgYFIOCQcGgGBQMikHBoGBQDAoGBYNiUDAoBgWDgkExKBgUg4JBwaAYFAyKQcGgYFAMCgbFoGBQMCgGBYOCQTEoGBSDgkHBoBgUDIpBwaBgUAwKBsWgYFAwKAYFg2JQMCgYFIOCQcGgGBQMikHBoGBQDAoGxaBgUDAoBgWDYlAwKBgUg4JBMSgYFAyKQcGgYFAMCgbFoGBQMCgGBYNiUDAoGBSDgkExKBgUDIpBwaAYFAwKBsWgYFAwKAYFg2JQMCgYFIOCQTEoGBQMikHBoBgUDAoGxaBgUAwKBgWDYlAwKBgUg4JBMSgYFAyKQcGgGBQMCgbFoGBQDAoGBYNiUDAoBgWDgkExKBgUDIpBwaAYFAwKBsWgYFAMCgYFg/LSAtKgR25Lb1hXAAAAAElFTkSuQmCC"}}, {type = "text", text = "What colour is this?"}]}]}, expect = [{status = 200}, {json = "done", eq = true}]},
+]
+
+[cell.api_messages_count_tokens]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]
+covers = ["apicell:token_count/messages/nonstream"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 10
+step = [
+  {method = "POST", path = "/v1/messages/count_tokens", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}]}, expect = [{status = 200}, {json = "input_tokens", gt = 0}]},
+]

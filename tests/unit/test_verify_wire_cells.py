@@ -254,6 +254,15 @@ MODEL_ONLY |= {
 }
 
 
+# sampling effects, the operator prefill cap and the drafter on/off restart need a real model or server (their judging runs on a toy server: test_verify_parity_cells.py)
+MODEL_ONLY |= {
+    "sampling_logit_bias",
+    "sampling_penalties",
+    "sampling_top_k_p_min_p",
+    "prefill_guard_refuses_over_cap",
+    "mtp_spec_identity",
+}
+
 # engagement cells read the real engine's counters, which the scripted engine does not have
 MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.kind == "engagement_case"}
 
@@ -283,7 +292,11 @@ def test_every_in_process_cell_passes_on_the_real_app():
     from yunshu_verify import manifest, session
 
     items = manifest.build()
-    cells = [c for c in load_cells() if c.kind not in ("node_test", "playwright")]
+    cells = [
+        c
+        for c in load_cells()
+        if c.kind not in ("node_test", "playwright", "op_parity")
+    ]  # op_parity runs kernels on the device (gpuq / m3run), not on the scripted app
     plan = runner.select(cells, target="inproc")
     events: list[dict] = []
     statuses = session.run_inproc(

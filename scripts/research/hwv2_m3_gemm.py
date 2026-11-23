@@ -109,10 +109,10 @@ def main() -> int:
             x = mx.random.normal((m, k)).astype(mx.bfloat16)
             mx.eval(x)
 
-            def a():
+            def a(q=q, x=x):
                 mx.eval(q(x))
 
-            def b():
+            def b(lane=lane, x=x):
                 mx.eval(lane.lane_only(x))
 
             a(), b()  # warm (kernel compile)

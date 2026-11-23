@@ -445,34 +445,9 @@ note = "json_object yields one JSON object with no prose; a plain request is una
 # ── bench/ and realmodel/ and the regression.py entries that run them (migration of the 2026-11-16 batch) ──
 
 [[map]]
-legacy = "bench.bench_realistic_cache"
-cells = ["apc_hit_equals_cold"]
-note = "multi-turn prefix reuse: a partial hit on a grown prompt equals the cold run token for token and reports cached_tokens; the bench's hit-rate table is a measurement, not a check"
-
-[[map]]
-legacy = "regression.bench_realistic_cache"
-cells = ["apc_hit_equals_cold"]
-note = "same as bench.bench_realistic_cache"
-
-[[map]]
-legacy = "bench.sweep_perf"
-cells = ["speed_ttft", "speed_decode", "memory_ladder"]
-note = "per-model TTFT and decode in one session, and peak footprint across the context ladder; the bench's per-model table is the measurement"
-
-[[map]]
-legacy = "regression.sweep_perf"
-cells = ["speed_ttft", "speed_decode", "memory_ladder"]
-note = "same as bench.sweep_perf"
-
-[[map]]
 legacy = "realmodel.test_real_model"
 cells = ["chat_completions_wire", "chat_streaming_wire"]
 note = "a plain and a streamed chat completion on the served model (the engine-level smoke was the same request without HTTP)"
-
-[[map]]
-legacy = "bench.sweep_models"
-cells = ["greedy_repeat_identical", "sampled_top_p_contract", "capmatrix_core"]
-note = "greedy determinism, the sampled answer not degenerate (at least 12 percent distinct words once it has 8 or more), and multi-turn history"
 
 [[map]]
 legacy = "realmodel.smoke_api_extensions"
@@ -496,16 +471,6 @@ reason = "only image generation is left, and it is a second-wave modality; what 
 legacy = "realmodel.test_vlm_engine"
 cells = ["text_arithmetic_answer", "chat_streaming_wire", "vision_colour"]
 note = "the old text answer (2 + 3 = 5, finish stop), streamed generation and vision, over HTTP instead of in-process; vision_colour asserts a colour the model must name, stronger than the old unasserted vision call"
-
-[[command]]
-legacy = "bench.bench_mmlu_quick"
-command = "yunshu-verify ab --suite quality"
-note = "the paired MMLU-Pro gate (candidate against base, net correct outside the allowance) replaces the absolute 14-question score, which passed whatever its accuracy; that score is no longer produced"
-
-[[command]]
-legacy = "regression.bench_mmlu_quick"
-command = "yunshu-verify ab --suite quality"
-note = "same as bench.bench_mmlu_quick (the regression section passed on exit code, whatever the accuracy)"
 
 [[keep]]
 legacy = "realmodel.smoke_jump_forward"
@@ -919,25 +884,10 @@ legacy = "verify.verify_context_overflow"
 cells = ["context_overflow_refused"]
 note = "an over-window prompt sized from the card's context length is a 400 with a context message; a short prompt right after is 200"
 
-[[keep]]
-legacy = "verify.verify_prefill_guard"
-reason = "cell `prefill_guard_refuses_over_cap`: env YUNSHU_MAX_PREFILL_TOKENS small, an over-cap prompt is refused"
-
-[[keep]]
-legacy = "verify.verify_sampling_constraints"
-reason = "cell `sampling_top_k_p_min_p`: top_k=1 equals greedy; top_p / min_p accepted and change the sample"
-
-[[keep]]
-legacy = "verify.verify_penalties"
-reason = "cell `sampling_penalties`: presence/frequency/repetition accepted, range rejected, repeats shrink"
-
-[[keep]]
-legacy = "verify.verify_logit_bias"
-reason = "cell `sampling_logit_bias`: bias a first-token id from /tokenize; OOV id behaviour recorded"
-
-[[keep]]
+[[map]]
 legacy = "verify.verify_mtp_spec"
-reason = "cell `mtp_spec_identity`: restart_case, default drafting then YUNSHU_DRAFT=off, same output (needs: 9B (mtp_head) on M5)"
+cells = ["mtp_spec_identity"]
+note = "the model's MTP head drafting (log says draft=mtp) against YUNSHU_DRAFT=off: same text and logprobs for two prompts; the old script compared token ids on a 27B (GPU receipt pending)"
 
 [[phase]]
 legacy = "verify.verify_controlnet"
@@ -1339,3 +1289,4 @@ tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 note = "the parametrized test_probe runs the x_yunshu probe (CHECKS['x_yunshu']) for each cell: an engaged cell must pass it, a partial cell's own probe must fail"
 
 # `[[unit]]` (tests = ["tests/unit/test_x.py::test_name"]) and `[[command]]` (command = "yunshu-verify gate --stages x") rows: see coverage.Parity.
+

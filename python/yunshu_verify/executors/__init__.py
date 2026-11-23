@@ -81,6 +81,7 @@ MODULES = (
     "declp",
     "agentic",
     "modal",
+    "op_parity",
 )
 _RUN: dict[str, Callable] = {}
 _VALIDATE: dict[str, Callable] = {}

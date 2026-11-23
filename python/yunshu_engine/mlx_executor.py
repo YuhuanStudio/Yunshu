@@ -50,7 +50,7 @@ def get_mlx_executor() -> ThreadPoolExecutor:
 
     Thread-safe: concurrent callers will not create duplicate executors.
 
-    mlx-lm's BatchGenerator uses a module-level Metal stream (generation_stream),
+    mlx-lm uses a module-level Metal stream (generation_stream),
     so ALL MLX GPU operations across all models MUST be serialized onto one thread
     to prevent Metal command buffer races that cause segfaults.
     """

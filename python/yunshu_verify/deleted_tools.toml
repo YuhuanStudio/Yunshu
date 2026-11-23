@@ -211,3 +211,108 @@ script = "scripts/realmodel/smoke_sampler_features.py"
 kind = "command"
 where = "sampling_logit_bias_and_suppress_tokens, sampled_top_p_contract, responses_ignore_eos"
 why = "every check of the script is a served cell; the script ran outside the verification system"
+
+[[deleted]]
+name = "bench.bench_mmlu_quick"
+script = "scripts/bench/bench_mmlu_quick.py"
+kind = "command"
+where = "yunshu-verify ab --suite quality"
+why = "the absolute 14-question MMLU score passed whatever its accuracy; the paired MMLU-Pro stage replaces it"
+
+[[deleted]]
+name = "regression.bench_mmlu_quick"
+script = "scripts/bench/bench_mmlu_quick.py"
+kind = "command"
+where = "yunshu-verify ab --suite quality"
+why = "the regression entry of bench_mmlu_quick"
+
+[[deleted]]
+name = "verify.verify_reasoning_parser"
+script = "scripts/verify/verify_reasoning_parser.py"
+kind = "dropped"
+where = "unit tests tests/unit/test_legacy_verify_ports.py::test_reasoning_normal_think_then_answer, tests/unit/test_legacy_verify_ports.py::test_reasoning_leading_content_before_the_tag, tests/unit/test_legacy_verify_ports.py::test_reasoning_multiple_think_cycles, tests/unit/test_legacy_verify_ports.py::test_reasoning_unclosed_tag_is_all_reasoning"
+why = "every row migrated (unit); the script and its scripts/regression.py section are removed"
+
+[[deleted]]
+name = "verify.verify_tool_calls"
+script = "scripts/verify/verify_tool_calls.py"
+kind = "dropped"
+where = "unit tests tests/unit/test_legacy_verify_ports.py::test_tool_call_hermes_single, tests/unit/test_legacy_verify_ports.py::test_tool_call_braces_and_escaped_quotes_inside_a_string_argument, tests/unit/test_legacy_verify_ports.py::test_tool_call_multiple_calls_in_one_reply"
+why = "every row migrated (unit); the script and its scripts/regression.py section are removed"
+
+[[deleted]]
+name = "verify.verify_kv_quant"
+script = "scripts/verify/verify_kv_quant.py"
+kind = "dropped"
+where = "unit tests tests/unit/test_legacy_verify_ports.py::test_kv_quant_round_trip_is_bounded_monotonic_and_shape_preserving"
+why = "every row migrated (unit); the script and its scripts/regression.py section are removed"
+
+[[deleted]]
+name = "verify.verify_image_lora_remap"
+script = "scripts/verify/verify_image_lora_remap.py"
+kind = "dropped"
+where = "unit tests tests/unit/test_legacy_verify_ports.py::test_image_lora_remap_collapses_the_sequential_index_of_flat_linears"
+why = "every row migrated (unit); the script and its scripts/regression.py section are removed"
+
+[[deleted]]
+name = "verify.verify_logit_bias"
+script = "scripts/verify/verify_logit_bias.py"
+kind = "dropped"
+where = "cells sampling_logit_bias"
+why = "every row migrated (map); the script and its scripts/regression.py section are removed"
+
+[[deleted]]
+name = "verify.verify_penalties"
+script = "scripts/verify/verify_penalties.py"
+kind = "dropped"
+where = "cells sampling_penalties"
+why = "every row migrated (map); the script and its scripts/regression.py section are removed"
+
+[[deleted]]
+name = "verify.verify_sampling_constraints"
+script = "scripts/verify/verify_sampling_constraints.py"
+kind = "dropped"
+where = "cells sampling_top_k_p_min_p"
+why = "every row migrated (map); the script and its scripts/regression.py section are removed"
+
+[[deleted]]
+name = "verify.verify_prefill_guard"
+script = "scripts/verify/verify_prefill_guard.py"
+kind = "dropped"
+where = "cells prefill_guard_refuses_over_cap"
+why = "every row migrated (map); the script and its scripts/regression.py section are removed"
+
+[[deleted]]
+name = "bench.bench_realistic_cache"
+script = "scripts/bench/bench_realistic_cache.py"
+kind = "command"
+where = "apc_hit_equals_cold"
+why = "the hit-rate table was a measurement; the check is a partial hit equal to the cold run with cached_tokens reported"
+
+[[deleted]]
+name = "regression.bench_realistic_cache"
+script = "scripts/bench/bench_realistic_cache.py"
+kind = "command"
+where = "apc_hit_equals_cold"
+why = "the regression entry of bench_realistic_cache"
+
+[[deleted]]
+name = "bench.sweep_models"
+script = "scripts/bench/sweep_models.py"
+kind = "command"
+where = "greedy_repeat_identical, sampled_top_p_contract and capmatrix_core"
+why = "greedy determinism, a non-degenerate sampled answer and multi-turn history are served cells"
+
+[[deleted]]
+name = "bench.sweep_perf"
+script = "scripts/bench/sweep_perf.py"
+kind = "command"
+where = "speed_ttft, speed_decode and memory_ladder"
+why = "the per-model TTFT / decode / footprint table was a measurement; the speed and memory cells carry the same numbers"
+
+[[deleted]]
+name = "regression.sweep_perf"
+script = "scripts/bench/sweep_perf.py"
+kind = "command"
+where = "speed_ttft, speed_decode and memory_ladder"
+why = "the regression entry of sweep_perf"

@@ -157,7 +157,7 @@ class BenchmarkRunner:
 
     Usage::
 
-        engine = BatchedEngine(model_name="Qwen2.5-0.5B-Instruct-4bit")
+        engine = Engine(model_path="/path/to/mlx-model")
         await engine.start()
 
         runner = BenchmarkRunner(engine)

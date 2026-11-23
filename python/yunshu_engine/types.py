@@ -21,7 +21,7 @@ class RequestPhase(Enum):
 class EngineConfig:
     """Engine tuning parameters.
 
-    Maps to BatchGenerator constructor + oMLX's SchedulerConfig.
+    Per-engine knobs read by the round driver and the model manager (prefill chunking, cache cleanup cadence).
     """
 
     prefill_batch_size: int = 8

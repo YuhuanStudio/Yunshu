@@ -470,6 +470,30 @@ def spearman(xs: list[float]) -> float:
     return num / den if den else 0.0
 
 
+def _moves_with_base(
+    base: list[float],
+    cand: list[float],
+    halves: list[list[int]] | None,
+    finding: dict,
+) -> bool:
+    """True when the candidate's drift is shared by the base arm: the paired ratio cand/base (later half over earlier half, per residency)
+    moved by less than half of the candidate's own growth. A step the whole machine took (clocks, a neighbour job) crosses the
+    per-arm growth threshold in one arm and just misses it in the other; the ratio does not move, so it is not the candidate's state."""
+    idx = halves or [list(range(len(base)))]
+    growths = []
+    for ix in idx:
+        r = [cand[i] / base[i] for i in ix if base[i] > 0]
+        if len(r) < DRIFT_MIN_N:
+            continue
+        half = len(r) // 2
+        lo, hi = statistics.median(r[:half]), statistics.median(r[-half:])
+        if lo > 0:
+            growths.append((hi / lo - 1.0) * 100.0)
+    if not growths:
+        return False
+    return abs(statistics.median(growths)) < 0.5 * abs(finding["growth_pct"])
+
+
 def drift_of(xs: list[float], group: int = 1) -> dict | None:
     """A within-arm trend: samples of one repeated request that rise (or fall) with the repeat index are state accumulating in the
     engine, not noise. The series is judged whole, or per residency (``group`` samples between restarts); the finding names the growth
@@ -626,6 +650,11 @@ def summarize(
             f = drift_of(x, group)
             if f and a not in drift:
                 drift[a] = f
+    if set(drift) == {"cand"} and _moves_with_base(base, cand, halves, drift["cand"]):
+        drift["base"] = {
+            **drift["cand"],
+            "common_mode": True,
+        }  # both arms moved together: the machine, not the candidate
     if drift:  # fails closed: a number that moves with the repeat index is not a measurement of either arm
         verdict = "drift"
     return {

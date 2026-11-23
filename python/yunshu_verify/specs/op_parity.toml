@@ -1,0 +1,30 @@
+# Kernel op parity (P-025): each cell runs one kernel against its stock reference on the device (in process, no served model).
+# GPU: submit through gpuq, `yunshu-verify run --tier release --only 'op_parity_*'`.
+
+[cell.op_parity_attn_prefill]
+tiers = ["release"]
+covers = ["kernel:attn_prefill"]
+level = "L2"
+kind = "op_parity"
+op = "attn_prefill"
+
+[cell.op_parity_quant_kv]
+tiers = ["release"]
+covers = ["kernel:quant_kv"]
+level = "L2"
+kind = "op_parity"
+op = "quant_kv"
+
+[cell.op_parity_sgate_rowwise]
+tiers = ["release"]
+covers = ["kernel:sgate_rowwise"]
+level = "L2"
+kind = "op_parity"
+op = "sgate_rowwise"
+
+[cell.op_parity_sdpa_chunk]
+tiers = ["release"]
+covers = ["kernel:sdpa_chunk"]
+level = "L2"
+kind = "op_parity"
+op = "sdpa_chunk"

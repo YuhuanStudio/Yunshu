@@ -9,8 +9,8 @@ Two things stay behind after a request ends:
 - MLX's freed-buffer pool (bounded, kept on purpose so the next request's cache restore
   and prefill reuse buffers) is released after ``IDLE_TRIM_S`` without a request.
 
-Until that trim the weights also stay wired: upstream's BatchGenerator raises the wired
-limit while it lives and drops it on close, and after ~2 s without a command buffer Metal
+Until that trim the weights also stay wired (``hold_wired_for_generation`` raises the wired
+limit; the stock mlx-lm BatchGenerator did this while it lived), and after ~2 s without a command buffer Metal
 stops keeping the weights resident, so the next request's generator re-pins all of them
 (~200 ms for the 27B, measured 2026-10-22: idle follow-up TTFT 0.23 s within 2 s, 0.44-0.66 s
 from 4 s on). Each heartbeat (every ``HEARTBEAT_S``) holds the limit and runs a tiny kernel
@@ -237,8 +237,8 @@ def wired_held() -> bool:
 
 def hold_wired_for_generation() -> None:
     """Raise the wired limit to the recommended working set if it is not held yet. This is the hold
-    the idle heartbeat keeps and the idle trim gives back, so it spans active generation (the stock
-    BatchGenerator did this while it lived) and the idle window after it."""
+    the idle heartbeat keeps and the idle trim gives back, so it spans active generation (the removed stock
+    BatchGenerator did this) and the idle window after it."""
     import mlx.core as mx
 
     global _WIRED_BEFORE
